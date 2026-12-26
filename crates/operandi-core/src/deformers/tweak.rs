@@ -259,6 +259,9 @@ pub struct TweakOptions {
     /// Show the middle box of the handle, which moves freely in the view
     /// (EMV-37).
     pub center_handle: bool,
+    /// The Mix Mode of the tool's own falloff. Kept, but it changes
+    /// nothing: the added falloff's decides (EMV-41).
+    pub mix: crate::MixMode,
 }
 impl Default for TweakOptions {
     fn default() -> Self {
@@ -269,6 +272,7 @@ impl Default for TweakOptions {
             shape: crate::FalloffShape::Linear,
             always_raycast: true,
             center_handle: true,
+            mix: crate::MixMode::Multiply,
         }
     }
 }
@@ -523,6 +527,36 @@ pub(crate) fn tweak_plan_with(
         mirror,
         moves: crate::Shared::new(moves),
     })
+}
+
+/// EMV-41/42: mixes the falloff added on top into the plan's weights. Not
+/// cut off: a weight can pass 1 or go below 0, and points out of Range move
+/// where the result isn't 0. `scene` is the scene at the press.
+pub(crate) fn mix_falloff(
+    plan: &mut TweakPlan,
+    scene: &crate::Scene,
+    falloff: &crate::ActiveFalloff,
+    mix: crate::MixMode,
+) -> Result<()> {
+    let id = plan.grab.item;
+    let mesh = &scene.item(id).ok_or("Select a mesh")?.mesh;
+    let mut own = vec![0.; mesh.vertices.len()];
+    for &(v, w) in plan.moves.iter() {
+        own[v as usize] = w;
+    }
+    let across = |v: u32| {
+        let mirror = plan.mirror.as_ref()?;
+        let p = mesh.vertices[v as usize];
+        let far = mirror
+            .symmetry
+            .side(p, mirror.tolerance)
+            .is_some_and(|side| side != Side::Plane && side != mirror.primary);
+        far.then(|| mirror.symmetry.mirror(p))
+    };
+    let mixed = falloff.weights_over(&own, mix, scene, id, across)?;
+    let moves = (0..).zip(mixed).filter(|m| m.1 != 0.);
+    plan.moves = crate::Shared::new(moves.collect());
+    Ok(())
 }
 
 /// EMV-40: keeps only the planned points that `selection` holds, with their

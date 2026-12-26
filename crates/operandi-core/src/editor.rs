@@ -168,7 +168,8 @@ pub struct Editor {
     /// (VMF-10, VMF-11). Picking another falloff type clears them.
     pub added_falloffs: Vec<(crate::Falloff, crate::MixMode)>,
     /// The active falloff's own Mix Mode (FO-11). Shown on every layer;
-    /// on the first layer it has no effect (FO-32, measured). Picking
+    /// on the first layer it has no effect (FO-32, measured), except over
+    /// Element Move's own falloff (EMV-41). Picking
     /// another type resets it.
     pub spatial_falloff_mix: crate::MixMode,
     /// The Element falloff's pick (FO-45): the element a press on the

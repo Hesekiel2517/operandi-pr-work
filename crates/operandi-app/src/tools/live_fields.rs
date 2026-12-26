@@ -2257,9 +2257,21 @@ fn tweak_form(p: &Parameters, held: bool, f: &mut Form) {
             .map(|s| s.enabled_if(range_used, "Rigid Connections moves without a range"))
             .collect(),
     );
-    let later = "Not built yet (Tweak slice TWK-3)";
-    f.unbuilt("Mix Mode", "Multiply", later)
-        .note("Hover to see what you'd grab, then drag a vertex, edge or polygon. Range spreads the move to nearby points. Each drag is one undo step; the selection is left alone.");
+    let mixes: Vec<_> = operandi_core::MixMode::ALL
+        .iter()
+        .map(|&m| (m, m.label()))
+        .collect();
+    f.field(
+        pick(
+            "tweak-mix",
+            "Mix Mode",
+            &mixes,
+            |p| p.tweak_options.mix,
+            |p, m| p.tweak_options.mix = m,
+        )
+        .tip("Counts only on a falloff added on top: pick one in the Falloff menu and set the Mix Mode in its section below"),
+    );
+    f.note("Hover to see what you'd grab, then drag a vertex, edge or polygon. Range spreads the move to nearby points. Each drag is one undo step. With something selected, only that moves.");
 }
 
 /// Twist Bevel's panel (twist-bevel-2026-11-15 section 2), rows in the

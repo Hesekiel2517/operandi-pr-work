@@ -146,6 +146,12 @@ impl Operandi {
             self.status = format!("{} dropped", preset.label());
             return;
         }
+        // They move whole pieces by the pick, which a falloff would bend.
+        let drags = matches!(preset, SnapPreset::DragSnap | SnapPreset::DragSnapRigid);
+        if drags && self.editor.spatial_falloff.is_some() {
+            self.status = operandi_core::tool_card::falloff_refusal();
+            return;
+        }
         // A different preset: the first one's tool goes, its centre returns.
         if self.snap_preset.is_some() {
             if self.editor.session.live.is_some() {

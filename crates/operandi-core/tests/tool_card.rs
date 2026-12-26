@@ -348,7 +348,7 @@ fn the_falloff_refusal_names_the_falloff_tools() {
         tool_card::falloff_refusal(),
         "This tool doesn't work with a falloff yet; set Falloff to None, or use \
          Cube, Sphere, Cylinder, Bevel, Twist Bevel, Chamfer Edit, Extrude, Smooth Shift, Thicken, Transform, \
-         Move, Rotate, Scale, Extend, Edge Extrude, Slide, Edge Bevel, Edge Chamfer, Edge Relax, \
+         Move, Rotate, Scale, Element Move, Extend, Edge Extrude, Slide, Edge Bevel, Edge Chamfer, Edge Relax, \
          Vertex Bevel, Vertex Extrude, Merge Tool, Vertex Slide, Push, Smooth, Jitter, Quantize, Radial Align, \
          Linear Align, Bend, Inset, Shift, UV Relax, Unwrap & Relax, Box Transform or Vertex Color"
     );

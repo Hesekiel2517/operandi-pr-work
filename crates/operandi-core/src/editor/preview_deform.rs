@@ -268,14 +268,16 @@ impl Editor {
                         seeds,
                     )?;
                     plan.more.clone_from(&p.tweak_more);
+                    let element_move = self.takes_falloff(Tool::Tweak);
+                    if element_move && let Some(falloff) = self.active_falloff() {
+                        let mix = self.spatial_falloff_mix;
+                        crate::tweak::mix_falloff(&mut plan, &live.base, &falloff, mix)?;
+                    }
                     // Range and connectivity may find points outside the UV selection.
                     if let Some(points) = selected {
                         plan.moves.retain(|(v, _)| points.contains(v));
                     }
-                    let limited = uv_space.is_none()
-                        && !p.tweak_ignores_selection
-                        && !self.topology_pen_starting(Tool::Tweak);
-                    if limited {
+                    if element_move && uv_space.is_none() {
                         crate::tweak::limit_to_selection(&mut plan, base_mesh, &scene.selection)?;
                         if plan.moves.is_empty() && p.delta != DVec3::ZERO {
                             return Err(

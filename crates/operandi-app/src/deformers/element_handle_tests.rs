@@ -180,3 +180,70 @@ fn emv40_an_unselected_element_is_held_but_stays() {
     assert!(a.editor.dispatch(Command::AdjustTransformStep(p)).is_err());
     assert!(a.editor.scene == start);
 }
+
+/// EMV-41, 42: a falloff added on top mixes with the tool's own Range by
+/// its own Mix Mode, with nothing cut off; the tool's own Mix Mode changes
+/// nothing.
+#[test]
+fn emv42_an_added_falloff_mixes_by_its_own_mode() {
+    use operandi_core::{Falloff, LinearFalloff, MixMode};
+    // Own weights with Range 2 from the point (0, 0): 1, 0.5 one metre
+    // away, 0 two metres away. The added one: 1 at x = -2, 0 at x = 2.
+    let own = |x: f64, y: f64| 1. - x.hypot(y) / 2.;
+    let added = |x: f64| (2. - x) / 4.;
+    for (mix, expected) in [
+        (MixMode::Multiply, [0.5, 0.125, 0.]),
+        (MixMode::Add, [1.5, 0.75, 1.]),
+        (MixMode::Subtract, [0.5, 0.25, -1.]),
+        (MixMode::Max, [1., 0.5, 1.]),
+        (MixMode::Min, [0.5, 0.25, 0.]),
+    ] {
+        let places = [(0, 0), (1, 0), (-2, 0)];
+        for (k, &(x, y)) in places.iter().enumerate() {
+            let (x, y) = (x as f64, y as f64);
+            assert_eq!(mix.mix(own(x, y), added(x)), expected[k], "{mix:?}");
+        }
+        let (mut a, ctx) = grid_app(View::Front);
+        let field = Falloff::Linear(LinearFalloff {
+            start: DVec3::new(-2., 0., 0.),
+            end: DVec3::new(2., 0., 0.),
+            world: true,
+            ..Default::default()
+        });
+        let ends = |a: &Operandi| {
+            let f = a.editor.active_falloff().unwrap();
+            let id = a.editor.scene.active().unwrap().id;
+            f.weights(&a.editor.scene, id).unwrap()
+        };
+        a.activate(Tool::Tweak);
+        a.run(Command::SpatialFalloff(Some(field)));
+        a.run(Command::SpatialFalloffMix(mix));
+        let start_is_one = ends(&a)[point(-2, 0) as usize] == 1.;
+        assert!(start_is_one, "the falloff runs from Start to End");
+        let live = a.editor.session.live.as_mut().unwrap();
+        live.params.tweak_options.range = 2.;
+        live.params.tweak_options.mix = MixMode::Max;
+        let from = screen(&a, DVec3::ZERO);
+        // Straight up: away from the falloff's own handles.
+        drag(&mut a, &ctx, from, from - vec2(0., 40.));
+        let dy = 40. * metres_per_pixel(&a);
+        for (&(x, y), want) in places.iter().zip(expected) {
+            let moved = (at(&a, x, y).y - y as f64) / dy;
+            assert!((moved - want).abs() < 1e-6, "{mix:?} {x}: {moved}");
+        }
+    }
+}
+
+/// Topology Pen and Drag Snap still refuse a falloff.
+#[test]
+fn only_element_move_itself_takes_a_falloff() {
+    let (mut a, _) = grid_app(View::Front);
+    a.run(Command::SpatialFalloff(Some(
+        operandi_core::Falloff::Linear(Default::default()),
+    )));
+    a.activate_snap_preset(crate::snaps_panel::SnapPreset::DragSnap);
+    assert!(a.editor.session.live.is_none());
+    assert!(a.status.contains("falloff"), "{}", a.status);
+    a.activate(Tool::Tweak);
+    assert!(a.editor.session.live.is_some(), "{}", a.status);
+}

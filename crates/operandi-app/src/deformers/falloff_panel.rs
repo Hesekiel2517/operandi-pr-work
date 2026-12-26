@@ -1362,8 +1362,10 @@ fn random_rows(i: usize, rows: &mut LayerRows) {
 }
 
 /// Mix Mode, every layer's last field (FO-11).
-fn mix_mode_field(i: usize) -> tf::Field<FalloffP> {
-    let tip = if i == 0 {
+fn mix_mode_field(i: usize, over_tool: bool) -> tf::Field<FalloffP> {
+    let tip = if over_tool && i == 0 {
+        "How this falloff combines with Element Move's own Range"
+    } else if i == 0 {
         "How this falloff combines with the ones below it. On the first falloff it has no effect (FO-32)"
     } else {
         "How this falloff combines with the result of the ones before it"
@@ -1414,7 +1416,7 @@ fn layer_items(app: &Operandi, i: usize, f: Falloff) -> Vec<tf::Item<FalloffP>> 
         note: items_note,
     } = rows;
     if !matches!(f, Falloff::Invert) {
-        fields.push(mix_mode_field(i));
+        fields.push(mix_mode_field(i, app.element_move_live()));
     }
     let mut items: Vec<tf::Item<FalloffP>> = fields
         .into_iter()
@@ -1596,7 +1598,7 @@ impl Operandi {
             .session
             .live
             .as_ref()
-            .is_none_or(|l| l.tool.card().layers.falloff);
+            .is_none_or(|l| self.editor.takes_falloff(l.tool));
         if !enabled {
             ui.weak("Drop the current tool to change the falloff.");
         }

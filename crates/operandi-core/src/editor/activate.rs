@@ -38,7 +38,7 @@ impl Editor {
     pub(super) fn handle_activate_native(&mut self, t: Tool) -> Result<AfterCommand> {
         // RPT-08: a new tool session starts with nothing to repeat.
         self.session.last_transform_step = None;
-        if self.spatial_falloff.is_some() && !t.card().layers.falloff {
+        if self.spatial_falloff.is_some() && !self.takes_falloff(t) {
             return Err(crate::tool_card::falloff_refusal());
         }
         // Another open tool was dropped first by `tool_switch`.
@@ -219,6 +219,15 @@ impl Editor {
             return Err("The selected mesh is empty".into());
         }
         Ok(())
+    }
+
+    /// Whether `t`, started or live now, works with the tool falloff.
+    /// Topology Pen drags with Element Move but has its own falloff, and
+    /// Drag Snap moves whole pieces.
+    pub fn takes_falloff(&self, t: Tool) -> bool {
+        let live = self.session.live.as_ref();
+        let drag_snap = live.is_some_and(|l| l.tool == t && l.params.tweak_ignores_selection);
+        t.card().layers.falloff && !self.topology_pen_starting(t) && !drag_snap
     }
 
     /// Tweak is starting as Topology Pen (its preset row is open).

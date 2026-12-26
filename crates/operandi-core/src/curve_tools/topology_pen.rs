@@ -142,6 +142,7 @@ impl TopologyPenOptions {
             shape: self.shape,
             always_raycast: true,
             center_handle: true,
+            mix: crate::MixMode::Multiply,
         }
     }
 }

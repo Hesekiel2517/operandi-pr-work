@@ -39,7 +39,20 @@ the edge or polygon. Click another element to move the handle there.
 | **Connected Elements** | Which nearby points the range reaches: **Ignore** (any within range), **Use Connectivity**, **Rigid Connections** (the whole piece moves as one) or **Edge Loops**. | Ignore |
 | **Always Raycast** | On, only what faces you can be grabbed. Off, **Wireframe** views let you grab points and edges on the far side too (see below). | On |
 | **Shape**, **In**, **Out** | How the move fades over **Range**. | Linear |
+| **Mix Mode** | Counts only on a falloff added on top: see below. | Multiply |
 | **Slip UVs** | Moved points take the UVs the surface had where they land, so the texture stays put. | Off |
+
+## Adding a falloff
+
+Pick one in the **Falloff** menu and it works on top of **Range**. Its own
+**Mix Mode**, in its section of the panel, says how the two combine:
+
+- **Multiply**: both have to allow the move.
+- **Add**, **Subtract**: the two are added, or the falloff is taken off. A point
+  can move further than the pointer, or the other way.
+- **Max**, **Min**: the larger or the smaller of the two.
+
+**Add**, **Subtract** and **Max** also move points outside **Range**.
 
 ## Grabbing the far side
 

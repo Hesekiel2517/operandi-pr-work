@@ -14,3 +14,8 @@
   Ours does; only a new grab starts at 0 (EMV-33).
 - **EMV-Q12 (open).** Range or Connected Elements changed while an element is
   held: ours is for the next grab, and the held one keeps its weights.
+- **EMV-Q13 (open).** A third falloff: each mixes with the result before it, as
+  added falloffs do elsewhere. Symmetry: a far-side point is weighed at its
+  mirror position.
+- **EMV-Q14 (open).** A falloff edited while an element is held: ours is for the
+  next grab.

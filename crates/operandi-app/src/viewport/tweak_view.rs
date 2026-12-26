@@ -150,7 +150,7 @@ impl Operandi {
 
     /// Whether Element Move itself is live, not Topology Pen, which drags
     /// with the same tool.
-    pub(super) fn element_move_live(&self) -> bool {
+    pub(crate) fn element_move_live(&self) -> bool {
         let live = self.editor.session.live.as_ref();
         live.is_some_and(|l| l.tool == Tool::Tweak) && !self.topology_pen_open()
     }
