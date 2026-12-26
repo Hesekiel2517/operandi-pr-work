@@ -31,6 +31,8 @@
   that node's menu.
   A nodegraph port's wires, local or global, are picked, lit, take
   elbows, are cut and deleted like every other wire.
+  An open group grows to hold the title pills of the groups and stacks
+  open inside it.
   A new spec page, 08 Implementation plan, orders the work that brings
   these rules into the app, after a review of the spec for
   contradictions.

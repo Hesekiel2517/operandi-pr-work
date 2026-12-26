@@ -2564,11 +2564,21 @@ function gWidest(l) { return l.reduce((m, p) => Math.max(m, p.label.length * G_C
 // An open group's frame round its members (schematic_groups.rs frame_rect):
 // a bank on each side, deep enough for the longest name, and a wire's bend
 // of room between a bank with ports and the members.
+// A frame's rect grown to take in its title pill: above it (left of it
+// when the flow runs downward), and as long as its name needs. Sizes from
+// the .frame .ft styles: 24 thick, 6 off the frame; the marks and padding.
+const TITLE_OUT = 24 + 6, TITLE_MARKS = 62, TITLE_ICON = 22;
+function withTitle(r, name, icon) {
+  const len = textW(name, '600 12px ' + (/jsdom/.test(navigator.userAgent) ? 'sans-serif' : getComputedStyle(document.body).fontFamily)) + TITLE_MARKS + (icon ? TITLE_ICON : 0);
+  return vset().V ? { x: r.x - TITLE_OUT, y: r.y, w: r.w + TITLE_OUT, h: Math.max(r.h, len) } : { x: r.x, y: r.y - TITLE_OUT, w: Math.max(r.w, len), h: r.h + TITLE_OUT };
+}
 // What a frame goes round: its nodes and the groups inside it (as frames
 // or closed nodes), deepest first (schematic_groups.rs rects).
+// A frame inside (an open group, an unfolded stack) counts with its title
+// pill, so the pill never sticks out of the frame round it (NG-127f).
 function gContentBox(g, without) {
-  const rs = g.members.filter((k) => onPage(k) && !(without || []).includes(k)).map((k) => rigRect(k));
-  for (const c of gChildren(g)) { const r = gClosedNow(c) ? gClosedRect(c, without) : gFrame(c, without); if (r) rs.push(r); }
+  const rs = g.members.filter((k) => onPage(k) && !(without || []).includes(k)).map((k) => (S.rig.open[k] ? withTitle(rigRect(k), meshName(k) + ' Stack', true) : rigRect(k)));
+  for (const c of gChildren(g)) { const r = gClosedNow(c) ? gClosedRect(c, without) : gFrame(c, without); if (r) rs.push(gClosedNow(c) ? r : withTitle(r, c.name, false)); }
   return rs.length ? bounds(rs) : null;
 }
 function gFrame(g, without) {
