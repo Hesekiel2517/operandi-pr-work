@@ -72,8 +72,8 @@ fn every_row_is_in_view() {
     for (which, first, middle, last) in [
         (
             WorkPlane,
-            "Fixed",
-            ["Ground Grid", "Show Work Plane"],
+            "Reset Work Plane",
+            ["Edit Work Plane", "Ground Grid"],
             "Work Plane Opacity",
         ),
         (
@@ -103,6 +103,100 @@ fn every_row_is_in_view() {
         }
         assert!(rect.bottom() < SIZE.y, "all of it fits");
     }
+}
+
+/// GS-20/21/25: the reference's rows in its order, then Operandi's own.
+/// The app-wide Show Work Plane is gone (GS-10).
+#[test]
+fn work_plane_rows_follow_the_reference_order() {
+    let (mut a, ctx) = app();
+    a.open_option_popover(WorkPlane, Some(AT));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let out = draw(&mut a, &ctx, SIZE, vec![]);
+    let rect = area(&ctx, WorkPlane);
+    let texts = texts(&out);
+    let rows = [
+        "Reset Work Plane",
+        "Align Work Plane to Selection",
+        "Rotate Work Plane",
+        "Offset Work Plane",
+        "Edit Work Plane",
+        "Align to Screen",
+        "Draw Axes",
+        "Assign Bookmark…",
+        "Use Bookmark",
+        "Grid and Work Plane Settings",
+        "Fixed",
+        "Plane",
+        "Ground Grid",
+        "Ground X/Z Axes",
+        "Actual Plane Badge",
+        "Work Plane Opacity",
+    ];
+    let mut last = rect.top();
+    for row in rows {
+        let y = texts
+            .iter()
+            .find(|(t, at)| t == row && rect.contains(*at))
+            .unwrap_or_else(|| panic!("{row} is in the popover"))
+            .1
+            .y;
+        assert!(y > last, "{row} comes next");
+        last = y;
+    }
+    let gone = |t: &String| t == "Show Work Plane" || t == "Reset / Automatic";
+    assert!(!texts.iter().any(|(t, at)| gone(t) && rect.contains(*at)));
+}
+
+/// GS-22/23/24: the button opens Input > Grid and Work Plane, which holds
+/// two groups and no Viewport Fit Factor; that one is on Display.
+#[test]
+fn the_grid_settings_button_opens_the_preferences_page() {
+    use crate::preferences::Page;
+    let (mut a, ctx) = app();
+    a.preferences_ui.page = Page::Colors;
+    open_pinned(&mut a, WorkPlane, AT);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let out = draw(&mut a, &ctx, SIZE, vec![]);
+    let button = texts(&out)
+        .into_iter()
+        .find(|(t, _)| t == "Grid and Work Plane Settings")
+        .unwrap()
+        .1;
+    click(&mut a, &ctx, button + vec2(4., 4.));
+    assert!(a.show_preferences);
+    assert_eq!(a.preferences_ui.page, Page::Grid);
+
+    a.option_popovers.set_state(WorkPlane, None);
+    let page = |a: &mut Operandi| {
+        draw(a, &ctx, SIZE, vec![]);
+        let out = draw(a, &ctx, SIZE, vec![]);
+        texts(&out).into_iter().map(|(t, _)| t).collect::<Vec<_>>()
+    };
+    let grid = page(&mut a);
+    let at = |row: &str| grid.iter().position(|t| t == row).expect(row);
+    assert!(at("Work Plane and Grid") < at("Grid Type"));
+    assert!(at("Size") < at("Alignment"));
+    assert!(at("Alignment") < at("Preferred Plane"));
+    assert!(!grid.iter().any(|t| t == "Viewport Fit Factor"));
+
+    // GS-13: Preferred Plane's list opens only with a bias or the lock.
+    for (bias, lock, opens) in [(0, false, false), (0, true, true), (50, false, true)] {
+        a.units_preferences.lock_preferred = lock;
+        a.units_preferences.preferred_bias = bias;
+        draw(&mut a, &ctx, SIZE, vec![]);
+        let out = draw(&mut a, &ctx, SIZE, vec![]);
+        let shown = crate::units_preferences::PLANES[0].1;
+        let field = texts(&out).into_iter().find(|(t, _)| t == shown);
+        click(&mut a, &ctx, field.unwrap().1 + vec2(4., 4.));
+        let listed = page(&mut a);
+        let open = listed.iter().filter(|t| *t == shown).count() > 1;
+        assert_eq!(open, opens, "bias {bias}, lock {lock}");
+        // Close the list again.
+        click(&mut a, &ctx, OUTSIDE);
+    }
+    a.preferences_ui.page = Page::Display;
+    assert!(page(&mut a).iter().any(|t| t == "Viewport Fit Factor"));
 }
 
 /// UIC-62/64: a click outside closes it, unless its circle pinned it; the

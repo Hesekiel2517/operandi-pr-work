@@ -210,6 +210,9 @@ fn panel_tools() -> Vec<(String, Box<Operandi>)> {
     let mut a = Box::new(box_app());
     a.utility = Some(a.guides_utility());
     out.push(("Guides".into(), a));
+    let mut a = Box::new(box_app());
+    a.toggle_work_plane_tool();
+    out.push(("Work Plane Tool".into(), a));
     out
 }
 

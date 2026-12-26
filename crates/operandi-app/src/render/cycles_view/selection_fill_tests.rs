@@ -82,7 +82,7 @@ fn fill_stays_on_the_surface(blocker_in_same_mesh: bool) {
         app.editor.scene.active_mut().unwrap().mesh = mesh(&[floor]).into();
     }
     app.display.settings.drawing.grid = false;
-    app.viewport_preferences.workplane_display = false;
+    app.display.settings.drawing.work_plane = crate::view::view_display::WorkPlaneShow::Never;
     app.camera.view = View::Perspective;
     app.camera.target = DVec3::ZERO;
     app.camera.distance = 5.;

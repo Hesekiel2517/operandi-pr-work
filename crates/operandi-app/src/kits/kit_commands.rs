@@ -199,6 +199,8 @@ impl Operandi {
                 kit_jobs::forget(&id);
                 self.kit_pythons.changes.forget(&id);
                 kit_jobs::push(kit_jobs::stop_job(&id, &kit.name));
+                operandi_core::kit_write_folders::clear(&id);
+                operandi_core::volume_memory::forget_owner(&id);
                 operandi_core::kit_meshop::set_kit_on(&id, false);
                 changed_ops |= kit.meshops;
             }
@@ -210,6 +212,7 @@ impl Operandi {
             let py = m.python.as_ref().map_or("python", |p| p.path.as_str());
             let dir = kit.dir.to_string_lossy().into_owned();
             let py_dir = kit.dir.join(py).to_string_lossy().into_owned();
+            operandi_core::kit_write_folders::set(&id, &m.permissions.folders);
             kit_jobs::push(kit_jobs::start_job(&id, &m.kit.name, &dir, &py_dir));
             if !m.meshops.is_empty() {
                 kit_jobs::install_meshop_runner();

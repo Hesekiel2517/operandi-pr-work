@@ -34,8 +34,7 @@ impl Editor {
         let weigh = weights.as_ref().map(|w| w.weigher_from(plane, to_local));
         let weight = weigh.as_ref().map(|f| f as &dyn Fn(DVec3) -> f64);
         let mesh = radial_mesh(live.tool, p.position, radial, p, weight)?;
-        let mesh = crate::user_defaults::primitive_symmetry(self.symmetry)
-            .doubled(scene.mesh_from_workplane(mesh))?;
+        let mesh = self.new_shape_in_world(scene, mesh)?;
         // Now in world space; the item's mesh is local.
         let mesh = scene.mesh_world_to_local(item.id, mesh)?;
         crate::append_geometry(&mut scene.active_mut().ok_or("Select a mesh")?.mesh, mesh)?;
@@ -58,8 +57,7 @@ impl Editor {
             .cube_shape()
             .mesh_weighted(weigh.as_ref().map(|f| f as &dyn Fn(DVec3) -> f64))?;
         // SYM-PR-01/02.
-        let mesh = crate::user_defaults::primitive_symmetry(self.active_symmetry())
-            .doubled(scene.mesh_from_workplane(mesh))?;
+        let mesh = self.new_shape_in_world(scene, mesh)?;
         let item = scene.active().ok_or("Select an item")?;
         if !scene.shows(item) {
             return Err("The selected mesh is hidden; show it before creating geometry".into());

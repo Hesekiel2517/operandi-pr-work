@@ -9,6 +9,7 @@
     { "command": "operandi.physics.particles.add type:sphere", "label": "Add Particles (Sphere Emitter)" },
     { "command": "operandi.physics.particles.add type:surface", "label": "Add Particles (Surface Emitter)" },
     { "command": "operandi.physics.particles.add type:impacts", "label": "Add Particles (Impact Emitter)" },
+    { "command": "operandi.physics.particles.add type:crests", "label": "Add Particles (Water Crests Emitter)" },
     { "divider": "" },
     { "command": "operandi.physics.emitter.add", "label": "Add Particle Emitter" },
     { "command": "operandi.physics.particles.replicate", "label": "Replicate on Particles" }

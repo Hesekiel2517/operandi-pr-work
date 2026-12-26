@@ -62,6 +62,7 @@ pub mod volume_bricks;
 pub(crate) mod volume_channels;
 pub mod volume_memory;
 pub mod volume_sequence;
+pub mod volume_write;
 pub mod weight_map_edit;
 pub mod weight_map_falloff;
 pub mod weight_map_math;

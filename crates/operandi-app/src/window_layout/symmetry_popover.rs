@@ -45,21 +45,16 @@ impl Operandi {
             &axes,
             "The axis the two sides mirror along, or Off",
         );
-        let why = unless(
-            !current.work_plane,
-            "Work Plane is on: the mirror plane passes through its centre",
+        rows::number_d(
+            ui,
+            "Offset",
+            &mut next.offset,
+            0.,
+            Unit::Distance,
+            -MAX_OFFSET..=MAX_OFFSET,
+            "Moves the mirror plane along its axis: the mesh's own, or the work plane's \
+             with Work Plane on",
         );
-        ui.gated_ui(why, |ui| {
-            rows::number_d(
-                ui,
-                "Offset",
-                &mut next.offset,
-                0.,
-                Unit::Distance,
-                -MAX_OFFSET..=MAX_OFFSET,
-                "Moves the mirror plane along its axis, in the mesh's own coordinates",
-            );
-        });
         let why = unless(current.axis == ARBITRARY, "Set Axis to Arbitrary first");
         ui.gated_ui(why, |ui| {
             // UIC-114: one row per component, the first with the full name.
@@ -79,8 +74,10 @@ impl Operandi {
         if next.vector.length() <= MIN_VECTOR_LENGTH {
             next.vector = current.vector;
         }
-        rows::check(ui, "Work Plane", &mut next.work_plane)
-            .on_hover_text("The mirror plane passes through the work plane centre");
+        rows::check(ui, "Work Plane", &mut next.work_plane).on_hover_text(
+            "Edits mirror across the work plane's axes instead of the mesh's own. \
+                 New shapes always use the work plane",
+        );
         rows::check(ui, "Topology", &mut next.topology).on_hover_text(
             "Find mirror partners through the mesh's connectivity, so slightly moved points \
              still match",

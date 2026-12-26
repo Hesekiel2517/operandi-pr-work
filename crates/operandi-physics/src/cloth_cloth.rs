@@ -1,4 +1,4 @@
-//! Two cloths meet (`ClothDesc::push_bodies` on both): a sheet dropped on
+//! Two cloths meet (`ClothDesc::meets_cloths` on both): a sheet dropped on
 //! another lies on it and weighs it down, a flag can't pass through a
 //! curtain.
 //!
@@ -7,15 +7,21 @@
 //! of their triangles stops on its side, and a point closer to one than
 //! twice its cloth's Thickness goes out to that, with Coulomb friction
 //! along it. What that took from the point's momentum goes to the other
-//! cloth's points, which take it in the next frame, laden as with sand
-//! (`cloth_grains.rs`): the cloths step one after the other, so a cloth
+//! cloth's points, which take it in the next frame as a plain impulse
+//! (`cloth_grains.rs`; laden as sand is, a fast hit barely moved the
+//! other cloth): the cloths step one after the other, so a cloth
 //! already stepped this frame can't take it now, and the next frame keeps
 //! the push the same whichever cloth comes first. The push waits in the
 //! cloth's `pushedX/Y/Z` values, so a resumed run gives the same result.
 //!
+//! Cloths that meet step the frame in slices (`stepper_slices.rs`), so
+//! "the next frame" above is the next slice. A whole frame late, the
+//! push gave two soft balls squashed together more energy each frame than
+//! it took, until they passed into each other and turned inside out.
+//!
 //! Two cloths attached to the same body don't meet (`tied_together`).
 //!
-//! Own design, provisional: the push is a frame late, a cloth meets
+//! Own design, provisional: the push is a slice late, a cloth meets
 //! another's triangles only (a rope doesn't meet cloth yet), and cloths
 //! tied to one body pass through each other.
 
@@ -46,7 +52,7 @@ impl ClothWorld {
     /// The cloths other than `run` that it meets, where `start` has them.
     pub(super) fn others(&self, run: &ClothRun, start: &[ClothFrame]) -> Option<Others> {
         let d = &run.desc;
-        if !(d.push_bodies && d.collide) || !self.sheets.iter().any(|s| s.cloth == d.id) {
+        if !d.meets_cloths() || !self.sheets.iter().any(|s| s.cloth == d.id) {
             return None;
         }
         let others: Vec<ClothSheet> = (self.sheets.iter())
@@ -73,7 +79,7 @@ impl ClothWorld {
     /// lettuce core), so at their roots each starts inside the other's
     /// gap; pushed apart there while the ties held them, the leaves flew
     /// off within a few frames.
-    fn tied_together(&self, a: ClothId, b: ClothId) -> bool {
+    pub(super) fn tied_together(&self, a: ClothId, b: ClothId) -> bool {
         let bodies = |id: ClothId| {
             (self.cloths.iter().zip(&self.attached))
                 .find(|(run, _)| run.desc.id == id)
@@ -125,8 +131,10 @@ impl ClothWorld {
             }
             // Put out, it keeps no speed away from the other cloth that
             // the putting out gave it (its velocity comes from how far it
-            // moved).
-            let away = (x[i] - prev[i]).dot(n);
+            // moved). A point that was already leaving keeps that speed:
+            // taking it off too held a soft ball that had bounced to the
+            // ball it left.
+            let away = (x[i] - prev[i]).dot(n) - went.dot(n).max(0.0);
             if away > 0.0 {
                 prev[i] += n * away;
             }

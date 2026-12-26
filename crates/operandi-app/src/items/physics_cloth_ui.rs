@@ -336,7 +336,7 @@ fn air_rows(ui: &mut Ui, next: &mut ClothSettings, light: RowLights) {
     );
 }
 
-/// Collide, Push Bodies, Friction, Thickness, Self Collision.
+/// Collide, Push Bodies, Meet Cloths, Friction, Thickness, Self Collision.
 fn collision_rows(ui: &mut Ui, next: &mut ClothSettings, light: RowLights) {
     let new = ClothSettings::default();
     light(&["clothCollide"], next.collide != new.collide);
@@ -347,6 +347,11 @@ fn collision_rows(ui: &mut Ui, next: &mut ClothSettings, light: RowLights) {
         crate::option_row::check(ui, "Push Bodies", &mut next.push_bodies).on_hover_text(
             "The cloth pushes the Dynamic bodies it touches: a falling sheet nudges them, \
              a soft body knocks them over",
+        );
+        light(&["clothMeetCloths"], next.meet_cloths != new.meet_cloths);
+        crate::option_row::check(ui, "Meet Cloths", &mut next.meet_cloths).on_hover_text(
+            "The cloth meets other cloths that have this on: a sheet lies on a hammock, \
+             soft bodies bounce off each other",
         );
         light(&["clothFriction"], next.friction != new.friction);
         number(ui, "Friction", &mut next.friction, 0.01, (0.0, 1.0e3), "");
@@ -394,6 +399,7 @@ fn cloth_change(old: &ClothSettings, new: &ClothSettings) -> Option<ClothEdit> {
         (old.friction != new.friction).then_some(ClothEdit::Friction(new.friction)),
         (old.self_collide != new.self_collide).then_some(ClothEdit::SelfCollide(new.self_collide)),
         (old.push_bodies != new.push_bodies).then_some(ClothEdit::PushBodies(new.push_bodies)),
+        (old.meet_cloths != new.meet_cloths).then_some(ClothEdit::MeetCloths(new.meet_cloths)),
     ];
     (edits.into_iter().flatten().next())
         .or_else(|| crate::physics_cloth_solid_ui::solid_change(&old.solid, &new.solid))

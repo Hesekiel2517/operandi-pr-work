@@ -768,6 +768,10 @@ operandi_state! {
     selection_set: Option<selection_set_dialog::SelectionSetDialog>,
     set_position: Option<set_position_dialog::PositionDialog>,
     scale_offset: Option<scale_offset_dialog::ScaleOffsetDialog>,
+    /// Boxed: this struct is moved by value, and test threads' stacks are
+    /// nearly full of it.
+    work_plane_bookmarks: Box<viewport::WorkPlaneBookmarks>,
+    work_plane_tool: Box<create_tools::work_plane_tool::WorkPlaneToolMemory>,
     /// Solid Sketch's pick-up question (solid_sketch_ui.rs).
     solid_sketch_ask: Option<solid_sketch_ui::SketchAsk>,
     /// Element or Screen action center waiting for its viewport click.
@@ -1034,7 +1038,7 @@ operandi_state! {
     sync_source: Option<(u64, [u32; 2])>,
     vertex_dialog: Option<vertex_panel::VertexDialog>,
     /// Construction plane of the current Pen draft (set by its first point).
-    pen_plane: Option<(u8, DVec3)>,
+    pen_plane: Option<viewport::PenPlane>,
     /// The last Symmetry notice shown for the open tool (symmetry_ui.rs).
     symmetry_notice: Option<String>,
     /// The open tool's selection inference line (SI-08), last shown.
@@ -2133,6 +2137,15 @@ impl Operandi {
         if matches!(c, Command::Undo) && self.undo_patch_picks() {
             return true;
         }
+        // GS-43: the Work Plane Tool's clicks undo one by one while it's on.
+        let history = match &c {
+            Command::Undo => Some(HistoryAction::Undo),
+            Command::Redo => Some(HistoryAction::Redo),
+            _ => None,
+        };
+        if history.is_some_and(|action| self.work_plane_tool_history(action)) {
+            return true;
+        }
         self.cancel_mesh_curve_preview();
         let starting_uv_bend = match &c {
             Command::Activate(Tool::Bend) => true,
@@ -3153,6 +3166,10 @@ impl Operandi {
             (self.set_position.is_some(), "Set Position dialog"),
             (self.vertex_dialog.is_some(), "vertex dialog"),
             (self.scale_offset.is_some(), "Scale/Offset dialog"),
+            (
+                self.work_plane_bookmarks.dialog.is_some(),
+                "Assign Bookmark dialog",
+            ),
             (self.solid_sketch_ask.is_some(), "Solid Sketch question"),
             (self.set_material.is_some(), "Set Material dialog"),
             (self.align_notice.is_some(), "Align notice"),
@@ -3958,6 +3975,7 @@ impl Operandi {
         self.save_subdivide_settings();
         self.save_sculpt_settings();
         self.scale_offset_dialog(ctx);
+        self.assign_bookmark_dialog(ctx);
         self.solid_sketch_dialog(ctx);
         self.preferences_window(ctx);
         self.reset_preferences_dialog(ctx);

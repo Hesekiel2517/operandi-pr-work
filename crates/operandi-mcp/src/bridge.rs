@@ -1257,8 +1257,8 @@ fn described(schema: &Value, description: &str) -> Value {
 /// `tool_definitions`, no change in behaviour).
 /// `command_run`'s own defaults: a client building a scene can't see what
 /// the user has selected, so `item.create` without `parent` makes the item
-/// at the scene root instead of beside the selection as the Items list's
-/// Add menu does (MCP report, 2026-12-13).
+/// at the end of the scene root, not after the top-level item the selection
+/// is in (MCP report, 2026-12-13).
 fn script_defaults(given: &str, args: &Map<String, Value>) -> Map<String, Value> {
     let mut args = args.clone();
     let name = operandi_core::command_registry::find(given).map(|entry| entry.name);

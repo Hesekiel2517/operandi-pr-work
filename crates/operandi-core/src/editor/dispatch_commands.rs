@@ -668,7 +668,7 @@ impl Editor {
         // removing, follow the same rule provisionally).
         if let Some(mirror) = self
             .scene
-            .symmetric_counterpart(item, hit, self.active_symmetry())
+            .symmetric_counterpart(item, hit, self.symmetry_in(item))
             && mirror != hit
         {
             self.scene.select_component(item, mirror, false, remove)?;

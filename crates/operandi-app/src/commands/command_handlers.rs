@@ -1379,6 +1379,13 @@ fn menu_commands(r: &mut Commands) {
 /// Undo and Redo's answer (menus as forms): greyed with the history's own
 /// reason, titled with the step they take ("Undo Cube").
 fn history_state(a: &Operandi, action: HistoryAction, word: &str) -> CommandState {
+    if a.work_plane_tool_has_step(action) {
+        return CommandState {
+            unavailable: None,
+            on: false,
+            title: Some(format!("{word} Work Plane Tool")),
+        };
+    }
     let query = a.editor.history_eligibility(action);
     let unavailable = match &query.availability {
         HistoryAvailability::Refused(reason) => Some(reason.to_string()),

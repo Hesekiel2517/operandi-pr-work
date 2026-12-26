@@ -28,8 +28,12 @@ use crate::setup::CollisionGroup;
 /// [`stiffness_scale`]), so a 1000 kg cube at 96 substeps a second behaves
 /// like the original's.
 pub(crate) mod tuning {
-    /// How much of a contact's starting overlap is left for later steps.
-    pub const ALPHA: f32 = 0.99;
+    /// How much of a contact's starting overlap, or a joint's starting
+    /// error, is left for later steps. Lower than the original's 0.99: at
+    /// 1 % a substep an overlap left by a landing took over a second to go,
+    /// and a stack fell asleep still sunk into itself (12 bricks: 8 mm; a
+    /// bonded brick wall: 18 mm).
+    pub const ALPHA: f32 = 0.95;
     /// How fast stiffness ramps up per metre of error, per kg.
     pub const BETA: f32 = 100_000.0;
     /// How much force and stiffness carry over to the next step.
@@ -37,6 +41,12 @@ pub(crate) mod tuning {
     /// Stiffness bounds, per kg.
     pub const PENALTY_MIN: f32 = 1.0;
     pub const PENALTY_MAX: f32 = 1.0e10;
+    /// A contact is never softer than this, per kg: with the stiffness
+    /// scale, the lighter body's own mass over the squared substep, so a
+    /// new contact holds from its first sweep. Starting at
+    /// [`PENALTY_MIN`] it let every body in a stack sink about g·h² before
+    /// the stiffness ramped up, whatever the bodies' size.
+    pub const CONTACT_PENALTY_MIN: f32 = 1.0 / (REFERENCE_STEP * REFERENCE_STEP);
     /// A sliding contact moving less than this in a step sticks, metres.
     pub const STICK_THRESHOLD: f32 = 1.0e-5;
     /// Contacts are found this far apart (on top of both margins and how
@@ -288,7 +298,7 @@ fn carry_over(pair: &mut Pair, old: &Pair, a: &BodyView, b: &BodyView) {
 /// stiffness (paper, eq. 19).
 fn start_step(pair: &mut Pair, a: &BodyView, b: &BodyView, skin: f32) {
     use tuning::*;
-    let (lo, hi) = (PENALTY_MIN * pair.scale, PENALTY_MAX * pair.scale);
+    let (lo, hi) = (CONTACT_PENALTY_MIN * pair.scale, PENALTY_MAX * pair.scale);
     for p in &mut pair.points {
         let xa = a.x + a.q * p.r_a;
         let xb = b.x + b.q * p.r_b;
