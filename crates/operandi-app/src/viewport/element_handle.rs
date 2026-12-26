@@ -68,6 +68,51 @@ impl Operandi {
         Some(input::GestureKind::Handle(id, held, Tool::Tweak))
     }
 
+    /// EMV-51/55: a press anywhere in Items mode moves the selected items.
+    /// The handle goes to the pressed spot when that is on one of them,
+    /// and otherwise stays where it last was.
+    pub(super) fn begin_item_move(&mut self, p: Pos2, r: Rect) -> input::GestureKind {
+        let last = self.element_handle_frame().map(|frame| frame.center);
+        let live = self.editor.session.live.as_ref();
+        let Some(mut base) = live.map(|l| l.params.clone()) else {
+            return input::GestureKind::Blocked;
+        };
+        base.delta = DVec3::ZERO;
+        base.tweak_at = self.selected_item_spot(p, r).or(last);
+        self.clear_fields();
+        if base.tweak_at.is_some() && !self.run_ok(Command::Preview(base.clone())) {
+            return input::GestureKind::Blocked;
+        }
+        input::GestureKind::Handle(FREE_HANDLE, base, Tool::Tweak)
+    }
+
+    /// The spot under the pointer when the nearest surface there is a
+    /// selected item's.
+    fn selected_item_spot(&self, p: Pos2, r: Rect) -> Option<DVec3> {
+        let (item, _, depth) = self.pick_surface().pick(&self.camera, p, r)?;
+        let selected = self.editor.scene.selected_items().contains(&item);
+        let (origin, direction) = self.camera.ray(p, r);
+        selected.then(|| origin + direction * depth)
+    }
+
+    /// Where a drag starts from in depth: the held spot, or in Items mode
+    /// with none yet the selected item's pivot.
+    fn drag_place(&self, base: &Parameters) -> Option<DVec3> {
+        if let Some(at) = base.tweak_at {
+            return Some(at + base.delta);
+        }
+        let scene = &self.editor.scene;
+        let free = self.editor.element_move_moves_items();
+        let item = scene.active().filter(|_| free)?.id;
+        self.editor
+            .session
+            .live
+            .as_ref()?
+            .base
+            .item_pivot(item)
+            .ok()
+    }
+
     /// One sample of a handle drag. `base` holds the element and its offset
     /// at the press.
     pub(super) fn update_element_handle(
@@ -78,10 +123,9 @@ impl Operandi {
         p: Pos2,
         r: Rect,
     ) {
-        let (Some(grab), Some(at)) = (base.tweak, base.tweak_at) else {
+        let Some(place) = self.drag_place(&base) else {
             return;
         };
-        let place = at + base.delta;
         let along = if id < 3 {
             Along::Axis(DVec3::AXES[id])
         } else if is_plane_handle(id) {
@@ -107,7 +151,10 @@ impl Operandi {
             return;
         };
         // SN-12: the handle snaps; the held element's points aren't targets.
-        let own = self.grabbed_item(grab.item).map(|item| {
+        let grabbed = base
+            .tweak
+            .and_then(|grab| Some((grab, self.grabbed_item(grab.item)?)));
+        let own = grabbed.map(|(grab, item)| {
             let held = std::iter::once(grab.element).chain(base.tweak_more.iter().copied());
             held.filter_map(|e| e.points(&item.mesh).ok())
                 .flatten()
@@ -134,7 +181,7 @@ impl Operandi {
     /// sample; later samples are already there.
     fn resume_held_element(&mut self) -> bool {
         let live = self.editor.session.live.as_ref();
-        if live.is_some_and(|l| l.params.tweak.is_some()) {
+        if live.is_some_and(|l| l.params.holds()) {
             return true;
         }
         self.run_ok(Command::ContinueTransformStep)

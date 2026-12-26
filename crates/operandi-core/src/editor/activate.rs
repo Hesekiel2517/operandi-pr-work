@@ -83,7 +83,10 @@ impl Editor {
             .scene
             .active()
             .ok_or("Select a mesh; use New Mesh before creating a primitive")?;
-        let item_transform = self.scene.selection.mode.is_item_selection() && t.transforms_items();
+        // Element Move moves items in Items mode only (EMV-51).
+        let mode = self.scene.selection.mode;
+        let item_transform = mode.is_item_selection() && t.transforms_items()
+            || t == Tool::Tweak && mode == Mode::Item && !self.topology_pen_starting(t);
         if self.scene.selection.mode.edits_item_frame() && !item_transform {
             return Err("Use Move, Rotate, Scale or Transform in Center and Pivot modes".into());
         }
@@ -154,7 +157,7 @@ impl Editor {
         // dragging it would only edit the hidden own value.
         if item_transform {
             let groups: &[&str] = match t {
-                Tool::Move => &["pos"],
+                Tool::Move | Tool::Tweak => &["pos"],
                 Tool::Rotate => &["rot"],
                 Tool::Scale => &["scl"],
                 _ => &["pos", "rot", "scl"],

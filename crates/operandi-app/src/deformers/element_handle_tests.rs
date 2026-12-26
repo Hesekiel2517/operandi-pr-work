@@ -279,3 +279,100 @@ fn a_changed_map_option_ends_the_hold() {
     assert_eq!(at(&a, 1, 1), DVec3::new(1., 1., 0.));
     assert!(a.editor.session.live.as_ref().unwrap().params.slip_uvs);
 }
+
+/// `grid_app` in Items mode with Element Move on, and a second, unselected
+/// grid 5 m to the right.
+fn items_app() -> (Operandi, Context, u64, u64) {
+    let (mut a, ctx) = grid_app(View::Front);
+    let first = a.editor.scene.active().unwrap().id;
+    let mesh = a.editor.scene.active().unwrap().mesh.clone();
+    a.run(Command::NewMesh);
+    let other = a.editor.scene.active_mut().unwrap();
+    other.mesh = mesh;
+    other.transform.translation.x = 5.;
+    let second = other.id;
+    a.run(Command::Mode(Mode::Item));
+    a.run(Command::SelectItem(first));
+    a.activate(Tool::Tweak);
+    (a, ctx, first, second)
+}
+
+fn place(a: &Operandi, id: u64) -> DVec3 {
+    a.editor.scene.item(id).unwrap().transform.translation
+}
+
+/// EMV-51, 55: the selected item moves wherever the press lands. The handle
+/// goes to the pressed spot on it, and stays with it after a press on
+/// another item or on nothing.
+#[test]
+fn emv55_items_move_from_any_press() {
+    let (mut a, ctx, first, second) = items_app();
+    let selection = a.editor.scene.selection.clone();
+    let px = metres_per_pixel(&a);
+    let near = |a: &Operandi, expected: DVec3| {
+        let (origin, _) = handle(a, 0).unwrap();
+        origin.distance(screen(a, expected)) < 0.01
+    };
+    let spot = DVec3::new(0.3, 0.6, 0.);
+    let from = screen(&a, spot);
+    drag(&mut a, &ctx, from, from + vec2(40., 0.));
+    let step = DVec3::new(40. * px, 0., 0.);
+    assert!(place(&a, first).abs_diff_eq(step, 1e-6));
+    assert!(near(&a, spot + step));
+    assert!(shown(&a).abs_diff_eq(step, 1e-6));
+
+    let on_other = screen(&a, DVec3::new(5.3, 0.6, 0.));
+    drag(&mut a, &ctx, on_other, on_other - vec2(0., 20.));
+    let step = step + DVec3::new(0., 20. * px, 0.);
+    assert!(place(&a, first).abs_diff_eq(step, 1e-6));
+    assert!(near(&a, spot + step));
+
+    let empty = screen(&a, DVec3::new(0., -3.2, 0.));
+    drag(&mut a, &ctx, empty, empty + vec2(10., 0.));
+    let step = step + DVec3::new(10. * px, 0., 0.);
+    assert!(place(&a, first).abs_diff_eq(step, 1e-6));
+    assert!(near(&a, spot + step));
+
+    assert_eq!(place(&a, second), DVec3::new(5., 0., 0.));
+    assert_eq!(a.editor.scene.selection, selection);
+    assert_eq!(at(&a, 1, 1), DVec3::new(1., 1., 0.) + place(&a, first));
+}
+
+/// EMV-51: the first press can miss the item: it still moves, and shows no
+/// handle until a press lands on it. A click then moves nothing.
+#[test]
+fn emv55_a_first_press_on_nothing() {
+    let (mut a, ctx, first, _) = items_app();
+    let px = metres_per_pixel(&a);
+    let empty = screen(&a, DVec3::new(0., -3.2, 0.));
+    drag(&mut a, &ctx, empty, empty + vec2(30., 0.));
+    let moved = DVec3::new(30. * px, 0., 0.);
+    assert!(place(&a, first).abs_diff_eq(moved, 1e-6));
+    assert!(handle(&a, 0).is_none());
+    let spot = screen(&a, DVec3::new(0.3, 0.6, 0.));
+    click(&mut a, &ctx, spot);
+    assert!(place(&a, first).abs_diff_eq(moved, 1e-6));
+    assert_eq!(handle(&a, 0).unwrap().0, spot);
+    a.run(Command::Undo);
+    assert_eq!(place(&a, first), DVec3::ZERO);
+}
+
+/// EMV-55: the arrows run along the scene's axes on a turned item, and no
+/// element lights up in Items mode.
+#[test]
+fn emv55_arrows_follow_the_scene() {
+    let (mut a, ctx, first, _) = items_app();
+    a.run(Command::Drop);
+    let item = a.editor.scene.item_mut(first).unwrap();
+    item.transform.rotation.z = 0.5;
+    a.activate(Tool::Tweak);
+    let spot = screen(&a, DVec3::new(0.3, 0.6, 0.));
+    assert!(a.tweak_pick(spot, a.viewport_rect).is_none());
+    click(&mut a, &ctx, spot);
+    let (origin, tip) = handle(&a, 0).unwrap();
+    assert!((tip.y - origin.y).abs() < 0.01);
+    let grip = origin + (tip - origin) * 0.8;
+    drag(&mut a, &ctx, grip, grip + vec2(30., 25.));
+    let moved = DVec3::new(30. * metres_per_pixel(&a), 0., 0.);
+    assert!(place(&a, first).abs_diff_eq(moved, 1e-6));
+}

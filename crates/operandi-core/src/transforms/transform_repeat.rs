@@ -100,7 +100,7 @@ impl Editor {
     /// it has moved in `delta` (EMV-31..34); `None` until something is held.
     pub fn held_element(&self) -> Option<&Parameters> {
         let live = self.session.live.as_ref()?;
-        if live.tool == Tool::Tweak && live.params.tweak.is_some() {
+        if live.tool == Tool::Tweak && live.params.holds() {
             return Some(&live.params);
         }
         self.held_element_step().map(|(_, step)| &step.params)
@@ -123,6 +123,7 @@ impl Editor {
         }
         let step = self.session.last_transform_step.as_deref()?;
         let current = step.tool == Tool::Tweak
+            && step.params.holds()
             && step.editable_in_fields
             && step.after == self.scene
             && step.params.uv.is_some() == live.params.uv.is_some()
@@ -130,12 +131,13 @@ impl Editor {
             // grab: taking this one up again would put the old ones back.
             && step.params.slip_uvs == live.params.slip_uvs
             && step.params.hands_on == live.params.hands_on
-            // So is Symmetry.
-            && step
-                .params
-                .tweak_plan
-                .as_ref()
-                .is_some_and(|plan| plan.symmetry == self.active_symmetry());
+            // So is Symmetry, which a held item doesn't have.
+            && (step.params.tweak.is_none()
+                || step
+                    .params
+                    .tweak_plan
+                    .as_ref()
+                    .is_some_and(|plan| plan.symmetry == self.active_symmetry()));
         current.then_some((live, step))
     }
 

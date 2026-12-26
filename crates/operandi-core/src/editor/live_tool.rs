@@ -139,7 +139,7 @@ impl Editor {
             return Err(format!("Correct the current transform first: {error}"));
         }
         // EMV-34: a click with Element Move holds the element unmoved.
-        let holds_element = editable_in_fields && live.params.tweak.is_some();
+        let holds_element = editable_in_fields && live.params.holds();
         if !keep_zero_weight_step
             && !holds_element
             && live.base == self.scene

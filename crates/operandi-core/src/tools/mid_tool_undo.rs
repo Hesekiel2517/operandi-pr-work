@@ -437,9 +437,7 @@ impl Editor {
             let live = self.session.live.as_ref();
             start.state.scene == self.scene
                 && live.is_some_and(|l| {
-                    l.tool == Tool::Tweak
-                        && l.params.tweak.is_some()
-                        && l.params.delta == glam::DVec3::ZERO
+                    l.tool == Tool::Tweak && l.params.holds() && l.params.delta == glam::DVec3::ZERO
                 })
         };
         if let Some(start) = start.filter(|start| !only_holds(start)) {
