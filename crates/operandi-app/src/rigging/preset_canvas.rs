@@ -7,8 +7,9 @@
 //!
 //! - Tool → layers in pipe order → Preset, laid out along a row; a falloff
 //!   layer's falloff node sits under it (NG-290, NG-291, NG-296);
-//! - each value is a row of its node, `Name: Value`, orange when exposed;
-//!   click it to change it or expose it (NG-292, NG-297);
+//! - each value is a row of its node, its name (orange when exposed) and
+//!   its value, which edits in place (NG-95, `preset_values.rs`); click the
+//!   row's port to expose it (NG-292, NG-297);
 //! - drop a layer on a chain wire to move it there; right-click empty
 //!   space (end of the chain) or a chain wire (into it), or Tab, for the
 //!   Add menu of the slots not used yet; Delete removes the selected
@@ -21,7 +22,7 @@
 //! removing a layer lays the chain out again (NG-296).
 
 use super::schematic_canvas::{PresetNav, rig_style};
-use crate::node_canvas::canvas::{CanvasInput, show_fitting};
+use crate::node_canvas::canvas::{BoxFrame, CanvasInput, show_with_box_extras};
 use crate::node_canvas::events::{CanvasEvent, MoveEnd};
 use crate::node_canvas::gesture::CanvasState;
 use crate::node_canvas::model::{
@@ -36,18 +37,18 @@ use operandi_core::nodes::graph_model::PortType;
 use operandi_core::tool_preset_graph::{self as pg, PresetGraph, PresetNode, Role};
 use operandi_core::tool_preset_user::{self as user, Table, Value};
 
-/// A box's width, in page units (mockup `NW`).
-const BOX_W: f32 = 176.;
+/// A box's least width, in page units (mockup `NW`).
+pub(super) const BOX_W: f32 = 176.;
 /// The header's height, in page units.
 const HEADER_H: f32 = 24.;
 /// A row's height: the rig's (NG-75).
 const ROW_H: f32 = 20.75;
-/// From one chain node's left edge to the next one's.
-const STEP_X: f32 = BOX_W + 60.;
+/// From one chain node's right edge to the next one's left.
+const GAP_X: f32 = 60.;
 /// From a falloff layer's bottom to its falloff node's top.
 const FALLOFF_GAP: f32 = 50.;
 /// A value row's port name: this, then its key (`v:falloff.shape`).
-const VALUE: &str = "v:";
+pub(super) const VALUE: &str = "v:";
 /// A chain wire's id: this, then its place.
 const CHAIN_WIRE: &str = "chain:";
 
@@ -74,6 +75,9 @@ pub(crate) struct PresetLevel {
     /// A number being typed or dragged in the value editor, saved when
     /// the drag or the typing ends (one undo step).
     number: Option<f64>,
+    /// A number being dragged in its cell: its key and value now, saved
+    /// when the drag ends (one undo step).
+    pub(super) dragged: Option<(String, f64)>,
     /// The pointer on screen this frame: where a menu opens.
     pointer: Pos2,
     fit_selected: bool,
@@ -125,11 +129,14 @@ fn places(g: &PresetGraph, table: &Table) -> Vec<Pos2> {
                 .zip(&at)
                 .find(|(m, _)| m.falloff && m.role == Role::Layer);
             layer.map_or(Pos2::new(x, 200.), |(m, p)| {
-                Pos2::new(p.x - STEP_X / 2., p.y + box_height(m) + FALLOFF_GAP)
+                Pos2::new(
+                    p.x - (BOX_W + GAP_X) / 2.,
+                    p.y + box_height(m) + FALLOFF_GAP,
+                )
             })
         } else {
             let p = Pos2::new(x, 0.);
-            x += STEP_X;
+            x += super::preset_values::box_width(n) + GAP_X;
             p
         };
         at.push(pg::place(table, &n.key).map_or(p, |[x, y]| Pos2::new(x, y)));
@@ -216,7 +223,7 @@ fn preset_box(
         let ty = value_type(table, &r.key);
         let mut p = port(
             &format!("{VALUE}{}", r.key),
-            format!("{}: {}", r.label, r.value),
+            r.label.clone(),
             Side::Input,
             row + i,
             &ty,
@@ -239,7 +246,12 @@ fn preset_box(
     }
     CanvasBox {
         id: BoxId::new(&n.key),
-        rect: [at.x, at.y, BOX_W, box_height(n)],
+        rect: [
+            at.x,
+            at.y,
+            super::preset_values::box_width(n),
+            box_height(n),
+        ],
         ports,
         hidden: false,
         title: n.label.clone(),
@@ -258,7 +270,7 @@ fn preset_box(
         raised: false,
         banks: None,
         resize_min: None,
-        value_w: 0.,
+        value_w: super::preset_values::value_width(n),
     }
 }
 
@@ -350,12 +362,22 @@ impl Operandi {
             outside_wire: None,
             pinned: None,
         };
+        let cells = super::preset_values::cells(&g, &table, &model, &self.schematic.preset);
+        let mut edits = Vec::new();
+        let mut extras = |ui: &mut Ui, f: BoxFrame| cells.show(ui, &f, &mut edits);
         let state = &mut self.schematic.preset;
         let only = std::mem::take(&mut state.fit_selected)
             .then(|| state.selected.clone())
             .flatten();
         let fit = (!state.view.fitted).then(|| fit_bounds(&model, only.as_deref()));
-        let out = show_fitting(ui, &mut state.canvas, &mut state.view, &input, fit);
+        let out = show_with_box_extras(
+            ui,
+            &mut state.canvas,
+            &mut state.view,
+            &input,
+            fit,
+            &mut extras,
+        );
         state.view.fitted = true;
         let over = ui.rect_contains_pointer(out.response.rect);
         if let Some(p) = ui.ctx().pointer_latest_pos() {
@@ -375,6 +397,9 @@ impl Operandi {
         paint_notes(ui, &g, &table, &self.schematic.preset, out.transform);
         for event in out.events {
             self.preset_event(&g, &table, event);
+        }
+        for (key, edit) in edits {
+            self.preset_cell_edit(&g, &table, &key, edit);
         }
         // NG-297: Tab opens the Add menu, into the selected wire or at the end.
         if over
@@ -420,7 +445,7 @@ impl Operandi {
     }
 
     /// Changes `table` with `change` and saves it, or says why not.
-    fn preset_change(
+    pub(super) fn preset_change(
         &mut self,
         g: &PresetGraph,
         table: &Table,

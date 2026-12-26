@@ -15,7 +15,7 @@
   unfolded Mesh Stack included.
 - Expanded nodes have one row per channel, with its value in the middle.
   Drag the value or click it to type, right in the node. Only a value
-  driven by a wire can't be changed there.
+  driven by a wire can't be changed there. Tool presets' graphs too.
 
 ## Build log
 
@@ -36,8 +36,9 @@
   `rig_schematic::Node::value_w`; app `node_canvas/value_cell.rs`,
   `rigging/value_cells.rs`. The canvas's "+" fan now stays up while the
   pointer is over a value cell.
-- Lot 7 leaves out: tool preset rows (still "Name: Value" with a popup),
-  the status light and mini-slider arrows of NG-95, a mesh output's
+- Tool presets' rows have the same cells: `rigging/preset_values.rs`. The
+  popup stays on the row's port, for Exposed.
+- Lot 7 leaves out: the status light and mini-slider arrows of NG-95, a mesh output's
   polygon count, and rig piece nodes' values. A group's bank ports keep
   their whole label ("Sphere pos.Z"), where NG-94 shortens it.
 - Not built: the expanded node is still one per session, not saved per page,

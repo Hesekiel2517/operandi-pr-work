@@ -23,6 +23,7 @@ pub(crate) mod pose_tool_ui;
 pub(crate) mod preset_canvas;
 #[cfg(test)]
 pub(crate) mod preset_canvas_tests;
+mod preset_values;
 #[cfg(test)]
 pub(crate) mod rig_tab_tests;
 #[cfg(test)]

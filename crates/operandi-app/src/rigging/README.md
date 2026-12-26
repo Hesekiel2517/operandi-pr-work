@@ -23,6 +23,7 @@ tab and the Schematic window. Core is
   edits, and the Channels list's command for it. The cell itself is
   `node_canvas/value_cell.rs`.
 - `preset_canvas.rs`: a tool preset as a graph level (`preset:<id>`, plan 5.2): the chain Tool → layers → Preset, edited and undone like the Tool Presets form
+- `preset_values.rs`: the value cells of a preset's rows (NG-95).
 - `stack_canvas.rs`: a mesh's Mesh Stack as a graph level (`stack:<id>`)
   on the Schematic panel, drawn on the shared node canvas from core's
   `stack_level` (node graph plan 4.1) with the Schematic's style; edits
