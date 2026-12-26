@@ -347,6 +347,8 @@ mod particle_gpu_tests;
 #[cfg(test)]
 mod particle_tests;
 #[cfg(test)]
+mod particle_wall_tests;
+#[cfg(test)]
 mod radius_cohesion_tests;
 #[cfg(test)]
 mod reshape_tests;

@@ -321,6 +321,9 @@ impl ParticleWorld {
                     self.emit_events(si, p, frame, events, cap);
                 }
                 self.emit_timed(si, p, frame, t0, h, k == 0, cap);
+                // Where each particle starts the substep: Keep Apart and
+                // cohesion move it too, not only its velocity.
+                let starts = system.collide.then(|| p.positions.clone());
                 self.move_particles(system, p, (frame, fields), t1, h);
                 if system.keep_apart {
                     // Apart first: a hold sets the speed it needs, which
@@ -329,7 +332,8 @@ impl ParticleWorld {
                     crate::particle_cohesion::cohere(system, p, h);
                 }
                 if system.collide && afloat.is_empty() {
-                    let keep = self.collide(system, p, &colliders[k as usize], h, None);
+                    let ways = (starts.as_deref(), h);
+                    let keep = self.collide(system, p, &colliders[k as usize], ways, None);
                     self.stick_to_bodies(system, p, &colliders[k as usize], h);
                     retain(p, keep);
                 } else if system.collide {
@@ -340,7 +344,7 @@ impl ParticleWorld {
                     let bodies = self.colliders.iter().map(|c| c.body);
                     let mut reaction = Reaction::new(&afloat, bodies);
                     let reacting = Some((&afloat, &mut reaction));
-                    let keep = self.collide(system, p, &posed, h, reacting);
+                    let keep = self.collide(system, p, &posed, (starts.as_deref(), h), reacting);
                     let masses: Vec<f32> =
                         (p.scales.iter()).map(|s| system.mass * s.powi(3)).collect();
                     reaction.hand_over(&mut afloat, h, &masses, p);
@@ -715,7 +719,7 @@ impl ParticleWorld {
         s: &ParticleSystemDesc,
         p: &mut ParticleFrame,
         colliders: &[(usize, RPose, Vector, Vector)],
-        h: f32,
+        (starts, h): (Option<&[Vec3]>, f32),
         mut reacting: Option<(&crate::carry::Afloat, &mut Reaction)>,
     ) -> Option<Vec<bool>> {
         let boxes: Vec<_> = colliders
@@ -732,14 +736,16 @@ impl ParticleWorld {
             let mut x = vector(p.positions[i]);
             let mut v = vector(p.velocities[i]);
             // Where it was before this substep's move.
-            let from = x - v * h;
+            let from = (starts.and_then(|s| s.get(i))).map_or(x - v * h, |&s| vector(s));
             let mut hit = false;
             let stick = p.values.value(STICK, i);
             for (k, (ci, pose, lin, ang)) in colliders.iter().enumerate() {
                 let reach = boxes[k].loosened(radius);
                 let c = &self.colliders[*ci];
                 // A fast particle can pass a thin body within one
-                // substep: it goes back to where it first met it.
+                // substep, and one pushed by its neighbours can pass a
+                // wall with no inside by less than its radius: it goes
+                // back to where it first met it.
                 if let Some(at) = first_touch(&c.shape, pose, &reach, from, x, radius) {
                     x = at;
                 } else if !reach.contains_local_point(x) {
@@ -825,6 +831,10 @@ impl ParticleWorld {
                 }
                 react(v);
             }
+            if starts.is_some() && self.passes_a_wall(colliders, &boxes, from, x) {
+                // Pushed through where two faces meet: back where it was.
+                (x, v) = (from, Vector::ZERO);
+            }
             p.positions[i] = [x.x, x.y, x.z];
             p.velocities[i] = [v.x, v.y, v.z];
             if hit {
@@ -837,6 +847,31 @@ impl ParticleWorld {
             }
         }
         any_dead.then_some(keep)
+    }
+}
+
+impl ParticleWorld {
+    /// Whether the way from `from` to `to` still goes through one of
+    /// `colliders` (`boxes` around them) after the pushes out of them.
+    fn passes_a_wall(
+        &self,
+        colliders: &[(usize, RPose, Vector, Vector)],
+        boxes: &[rapier3d::parry::bounding_volume::Aabb],
+        from: Vector,
+        to: Vector,
+    ) -> bool {
+        let travel = to - from;
+        if travel.length() <= f32::EPSILON {
+            return false;
+        }
+        let (lo, hi) = (from.min(to), from.max(to));
+        let ray = rapier3d::parry::query::Ray::new(from, travel);
+        (colliders.iter().zip(boxes)).any(|((ci, pose, _, _), b)| {
+            !(hi.cmplt(b.mins).any() || lo.cmpgt(b.maxs).any())
+                && (self.colliders[*ci].shape)
+                    .cast_ray(pose, &ray, 1.0, false)
+                    .is_some_and(|toi| toi > 0.0)
+        })
     }
 }
 
@@ -916,8 +951,10 @@ fn ride(p: &mut ParticleFrame, i: usize, colliders: &[(usize, RPose, Vector, Vec
 
 /// Where a particle that moved from `from` to `to` in one substep first
 /// met `shape`, put back from the surface by just under its radius;
-/// `None` when it moved less than its radius (the overlap test catches
-/// that), started inside, or didn't reach the surface.
+/// `None` when it started inside or didn't reach the surface. A move
+/// shorter than its radius that reaches the surface without passing it
+/// is left to the overlap test; one that passes it (a wall with no
+/// inside, crossed by the centre) is not.
 fn first_touch(
     shape: &SharedShape,
     pose: &RPose,
@@ -927,7 +964,7 @@ fn first_touch(
     radius: f32,
 ) -> Option<Vector> {
     let travel = to - from;
-    if travel.length() <= radius {
+    if travel.length() <= f32::EPSILON {
         return None;
     }
     let (lo, hi) = (from.min(to), from.max(to));
@@ -937,6 +974,11 @@ fn first_touch(
     let ray = rapier3d::parry::query::Ray::new(from, travel);
     let hit = shape.cast_ray_and_get_normal(pose, &ray, 1.0, true)?;
     if hit.time_of_impact <= 0.0 || hit.normal.length() <= f32::EPSILON {
+        return None;
+    }
+    let short = travel.length() <= radius;
+    if short && shape.contains_point(pose, to) {
+        // Into a body with an inside: the overlap test pushes it out.
         return None;
     }
     Some(ray.point_at(hit.time_of_impact) + hit.normal.normalize() * (radius * 0.99))
