@@ -11,8 +11,10 @@ use serde::{Deserialize, Serialize};
 
 /// The same width as the Snapping popover.
 const WIDTH: f32 = 300.;
-/// With the popup frame's margin and edge around it.
-pub(crate) const OUTER_WIDTH: f32 = WIDTH + 14.;
+/// Work Plane Settings, so Align Work Plane to Selection fits with its key.
+const WORK_PLANE_WIDTH: f32 = 340.;
+/// The popup frame's margin and edge around it.
+const FRAME: f32 = 14.;
 /// Kept free above and below the rows, so a short window scrolls them
 /// instead of cutting off the last ones.
 const SCREEN_MARGIN: f32 = 60.;
@@ -33,6 +35,16 @@ impl OptionPopover {
             Self::Symmetry => "symmetry-popover",
             Self::WorkPlane => "work-plane-popover",
         }
+    }
+    fn width(self) -> f32 {
+        match self {
+            Self::Symmetry => WIDTH,
+            Self::WorkPlane => WORK_PLANE_WIDTH,
+        }
+    }
+    /// With its frame, for placing it under its button.
+    pub(crate) fn outer_width(self) -> f32 {
+        self.width() + FRAME
     }
     fn name(self) -> &'static str {
         match self {
@@ -154,6 +166,21 @@ impl Operandi {
     pub(crate) fn option_popovers_frame(&mut self, ctx: &Context) {
         for which in OptionPopover::ALL {
             if let Some(state) = self.option_popovers.state(which) {
+                // WP-35a: unpinned, it hides behind Rotate, Offset or Edit
+                // Work Plane and is back once that closes. The click that
+                // closes the dialog isn't a click outside.
+                if which == OptionPopover::WorkPlane
+                    && !state.pinned
+                    && self.work_plane_dialog.is_some()
+                {
+                    let hidden = PopoverState {
+                        entered: false,
+                        opening: true,
+                        ..state
+                    };
+                    self.option_popovers.set_state(which, Some(hidden));
+                    continue;
+                }
                 let fallback = self.viewport_rect.left_top() + vec2(40., 40.);
                 let click_off = self.ui_preferences.click_off();
                 let next = show_popover(ctx, which.id(), state, fallback, click_off, |ui| {
@@ -198,7 +225,7 @@ impl Operandi {
         // hides the last section.
         let height = ui.ctx().content_rect().height() - SCREEN_MARGIN;
         ui.set_max_height(height.max(SCREEN_MARGIN));
-        ui.set_width(WIDTH);
+        ui.set_width(which.width());
         ui.spacing_mut().item_spacing.y = 2.;
         let action = popover_header(ui, pinned);
         ScrollArea::vertical().show(ui, |ui| {

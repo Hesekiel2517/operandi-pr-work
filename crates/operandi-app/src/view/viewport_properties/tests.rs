@@ -993,6 +993,8 @@ fn visibility_rows_edit_the_views_settings() {
         key::SCENE_LIGHTING,
         key::FADED_GRID,
         key::GRID_AXES,
+        key::GROUND_AXES,
+        key::PLANE_BADGE,
         key::SELECTIONS,
         key::SELECTION_NORMALS,
         key::SELECTED_FILLING,

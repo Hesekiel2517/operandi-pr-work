@@ -1119,6 +1119,20 @@ pub(crate) fn button_with_key(ui: &mut Ui, key: &str, label: &str) -> Response {
     field(ui, rects.field, &row, &mut v, false)
 }
 
+/// A panel button with its shortcut, if any, dim at its right end where it
+/// fits (UIC-22).
+pub(crate) fn button_with_hint(ui: &mut Ui, label: &str, hint: Option<&str>) -> Response {
+    #[cfg(test)]
+    crate::ui_inventory::row(label);
+    let (rects, _) = frame(ui, None, "");
+    let id = ui.id().with(("hint-button", label));
+    let response = ui.interact(rects.field, id, Sense::click());
+    let fits = widgets::button_width_for(ui, label, hint) <= rects.field.width();
+    let hint = hint.filter(|_| fits);
+    widgets::paint_button(ui, rects.field, &response, label, hint, false);
+    response
+}
+
 /// A full-width toggle button (UIC-116) that stays lit in the accent
 /// colour while `on` (UIC-23). The caller flips the state on a click.
 pub(crate) fn toggle_button(ui: &mut Ui, label: &str, on: bool) -> Response {

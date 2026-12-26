@@ -162,7 +162,7 @@ impl Dialog {
         self
     }
 
-    /// Focus a name field and select its existing text when the dialog opens.
+    /// Focus a name or number field and select its text when the dialog opens.
     pub(crate) fn focus_name(mut self, key: &str) -> Self {
         self.p.fields.focus = Some(key.into());
         self.p.fields.select_on_focus = true;
