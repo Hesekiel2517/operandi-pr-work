@@ -10927,8 +10927,8 @@ Built: sections 5 and 6 on the pivot service. The side a falloff is read on is o
   Y × Z. Normal +Y gives X = -item X (was item X).
 - **AFS-Q9. *Answered: AFS-12.*** Rotate under Local with several pieces:
   the first piece turns about the world axes, piece i about Q_i · the world
-  axes, each through its own centre. Straight-line pieces among several
-  keep turning in their AC-73 frame (AC-T73a).
+  axes, each through its own centre. Straight rows of edges among
+  several keep turning in their AC-73 frame; lone edges follow LCE-21.
 - **AFS-Q10. *Answered: confirmed.*** Transform under Selection, Border and
   Local: rotation as Rotate (world axes, or Q_i under Local), Move and
   Scale along the frame.
@@ -10959,7 +10959,8 @@ Built: sections 5 and 6 on the pivot service. The side a falloff is read on is o
   180° apart under AFS-12 and Rotate would fold them into a wedge again
   (Jason's 2026-11-28 report). Built: AFS-16's polygon and edge frames
   only for the only piece; with several, each flat piece keeps AFS-02's
-  signs and edges keep AC-73. A lone point always takes AFS-16's point
+  signs. (Edges kept AC-73 until 2026-12-26; now LCE-30 and LCE-33, see
+  `docs/questions/local-separate-edges.md`.) A lone point always takes AFS-16's point
   frame. Selection / Border with one point: unchanged (World).
 
 ## Keyable Properties channels (GitHub #41, 2026-11-28, provisional)

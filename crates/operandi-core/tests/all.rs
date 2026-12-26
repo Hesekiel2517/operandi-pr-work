@@ -111,6 +111,8 @@ mod action_center_islands;
 mod action_center_local_axes;
 #[path = "action_center_local_edges.rs"]
 mod action_center_local_edges;
+#[path = "action_center_lone_edges.rs"]
+mod action_center_lone_edges;
 #[path = "action_center_rulebook.rs"]
 mod action_center_rulebook;
 #[cfg(operandi_specs)]
