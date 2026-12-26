@@ -143,6 +143,8 @@ svg.wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 .mcell.rc{position:static;flex:1;min-width:0;justify-content:flex-end}.mcell.rc.o{justify-content:flex-start}
 .mcell.rc .dv{min-width:0;flex:1;max-width:56px;padding:0 3px}.mcell.rc .zt,.mcell.rc .drv{overflow:hidden;text-overflow:ellipsis}
 .lrow.prow{display:flex;align-items:center;gap:6px}.lrow.prow .pn{width:70px;flex:none}.lrow.prow .mcell{position:static;flex:1}
+.node .row.vc3{display:flex;align-items:center}.node .row.vc3 .pl{flex:none;white-space:nowrap;overflow:hidden}.node .row.vc3 .pl.r{text-align:right}
+.node .row.vc3 .mcell.rc .dv{max-width:none;flex:none}
 .minimap .mv{position:absolute;border:1.5px solid #f2a33a;pointer-events:none}
 .side{width:290px;background:#232428;border-left:1px solid #3b3d43;display:flex;flex-direction:column;min-height:0}
 .side .sw{display:flex;border-bottom:1px solid #3b3d43}
@@ -1377,18 +1379,18 @@ function geo(n) {
     x: V ? w * (i + 1) / (list.length + 1) : side === 'in' ? 0 : w,
     y: V ? (side === 'in' ? 0 : hh) : C ? hh * (i + 1) / (list.length + 1) : HD + RH * (i + 0.5),
   }));
-  // Expanded across the flow: the chain ports pair up as before, then one
-  // row per value port with its cell, inputs first (value cells proposal).
-  const isV = (q) => isValPort(n, { name: q[0], type: q[1] });
-  if (!V && !C && (p.ins.some(isV) || p.outs.some(isV))) {
-    const ci = p.ins.filter((q) => !isV(q)), co = p.outs.filter((q) => !isV(q)), vi = p.ins.filter(isV), vo = p.outs.filter(isV);
-    const chainRows = Math.max(ci.length, co.length), at = (q, side, row) => ({ name: q[0], type: q[1], arr: q[2], val: isV(q), x: side === 'in' ? 0 : W, y: HD + RH * (row + 0.5) });
-    return { w: W, h: HD + RH * (chainRows + vi.length + vo.length), cells: true,
-      ins: [...ci.map((q, i) => at(q, 'in', i)), ...vi.map((q, j) => at(q, 'in', chainRows + j))],
-      outs: [...co.map((q, i) => at(q, 'out', i)), ...vo.map((q, j) => at(q, 'out', chainRows + vi.length + j))] };
+  // Expanded across the flow: one row per channel, three columns (input
+  // name, value, output name), the card as wide as they are.
+  if (!V && !C) {
+    const rows = cardRows(p.ins, p.outs), cols = cardCols(rows, (r) => stackOwn(n, r), Math.ceil(textW(nodeLabel0(n)) * 1.3) + (n.kind === 'step' ? 76 : 64));
+    const at = (q, side) => ({ name: q[0], type: q[1], arr: q[2], val: isValPort(n, { name: q[0], type: q[1] }), x: side === 'in' ? 0 : cols.w, y: HD + RH * (rows.findIndex((r) => (side === 'in' ? r.inP : r.outP) === q) + 0.5) });
+    return { w: cols.w, h: HD + RH * Math.max(1, rows.length), rows, cols, ins: p.ins.map((q) => at(q, 'in')), outs: p.outs.map((q) => at(q, 'out')) };
   }
   return { w, h: hh, ins: place(p.ins, 'in'), outs: place(p.outs, 'out') };
 }
+// A stack row's value: a step value is its mesh's op<id>.<key> channel, an item's port its channel.
+function stackOwn(n, r) { const p = r.inP || r.outP, m = meshOf(n); if (!m || !isValPort(n, { name: p[0], type: p[1] })) return [null, null]; return n.kind === 'ref' ? [n.rig, p[0]] : [m, chOf(n, p[0])]; }
+function nodeLabel0(n) { return n.label || ''; }
 function height(n) { return geo(n).h; }
 function portPos(st, key, name, side) {
   const n = node(st, key); const g = geo(n);
@@ -1711,14 +1713,8 @@ function drawStack(container, st, m, banks) {
     const el = h('div', { cls: 'node ' + cls + (sel ? ' sel' : '') + (VS.C ? ' compact' : '') + (n.pin ? ' pinned' : ''), 'data-key': n.key, 'data-mesh': m, style: 'left:' + n.x + 'px;top:' + n.y + 'px;width:' + g.w + 'px;height:' + g.h + 'px' },
       h('div', { cls: 'hd', style: VS.V && !VS.C ? 'margin-top:' + RH + 'px;border-radius:0' : '', onmousedown: (e) => nodeDown(e, n, m), title: n.kind === 'link' ? 'Another mesh’s Result. Double-click to open its stack.' : n.kind === 'ref' ? 'A rig item: on a Mesh Stack graph it only gives values (+ OUT). Its channels drive step values through rig links (NG-288d).' : n.kind === 'step' ? 'Drag anywhere: the place doesn’t change the order. Drop it on a chain wire to move it there.' : 'Drag anywhere.' }, ico(nodeIcon(n, m)), h('span', { cls: 'nm' }, n.label), n.kind === 'base' || n.kind === 'result' ? lockMark() : null));
     if (n.kind === 'step') { const i = order.indexOf(n.key); el.append(h('div', { cls: 'ord', title: 'Its place in the stack (from the wires)' }, i < 0 ? '–' : String(i + 1))); }
-    if (!VS.C && !VS.V && g.cells) {
-      // The chain ports' rows, then a row per value port with its cell: a step
-      // value is its mesh's op<id>.<key> channel, an item's port its channel.
-      const ci = g.ins.filter((a) => !a.val), co = g.outs.filter((b) => !b.val);
-      for (let r = 0; r < Math.max(ci.length, co.length); r++) { const a = ci[r], b = co[r]; const row = h('div', { cls: 'row' + (!a && b ? ' r' : ''), style: 'height:' + RH + 'px' }, a ? a.name + (a.arr ? ' [ ]' : '') : b ? b.name : ''); if (a && b) row.append(h('span', { style: 'margin-left:auto' }, b.name)); el.append(row); }
-      const own = (q) => (n.kind === 'ref' ? [n.rig, q.name] : [m, chOf(n, q.name)]);
-      for (const a of g.ins.filter((q) => q.val)) { const [k, c] = own(a); el.append(h('div', { cls: 'row vc', style: 'height:' + RH + 'px' }, h('span', { cls: 'pl' }, a.name), valueCell(k, c, 'in', a.type, space(st).z))); }
-      for (const b of g.outs.filter((q) => q.val)) { const [k, c] = own(b); el.append(h('div', { cls: 'row vc r', style: 'height:' + RH + 'px' }, valueCell(k, c, 'out', b.type, space(st).z), h('span', { cls: 'pl' }, b.name))); }
+    if (!VS.C && !VS.V && g.rows) {
+      for (const row of g.rows) { const r2 = cardRowEl(row, g.cols, (x) => stackOwn(n, x), space(st).z); el.append(r2); }
     } else if (!VS.C && !VS.V) {
       const rows = Math.max(1, g.ins.length, g.outs.length);
       for (let r = 0; r < rows; r++) {
@@ -1907,10 +1903,15 @@ function rigRect(k, flat) {
   const lab = (l) => l.map((q) => q[2]);
   if (V) return { key: k, x: p.x, y: p.y, w: Math.max(C ? 130 : 170, 70 * most + 16, edgeFor(lab(pr.ins), true), edgeFor(lab(pr.outs), true)), h: C ? HD + 8 : HD + 2 * RH };
   const det = !C && pieceDetail(k) ? DETAIL_H : 0;
-  return { key: k, x: p.x, y: p.y, w: C ? 130 : CELL_W, h: C ? Math.max(32, 14 * most + 10, edgeFor(lab(pr.ins), false), edgeFor(lab(pr.outs), false)) : HD + det + RH * (pr.ins.length + pr.outs.length) + 4 };
+  if (C) return { key: k, x: p.x, y: p.y, w: 130, h: Math.max(32, 14 * most + 10, edgeFor(lab(pr.ins), false), edgeFor(lab(pr.outs), false)) };
+  const rows = cardRows(pr.ins, pr.outs), cols = cardCols(rows, (r) => [k, r.name], rigTitleW(k));
+  return { key: k, x: p.x, y: p.y, w: cols.w, h: HD + det + RH * rows.length + 4 };
 }
 // Each port's dot, in rig coordinates: `outer` where the rig's wires end,
 // and on a frame `inner`, the bank's edge the stack's wires reach.
+// The room a rig card's header needs: icon, name, and a mesh's steps and buttons.
+function rigTitleW(k) { const it = rigItem(k); return Math.ceil(textW(it[1]) * 1.25) + (it[2] === 'mesh' ? 130 : 60); }
+function rigRowOf(k, name) { const pr = rigPorts(k); return cardRows(pr.ins, pr.outs).findIndex((r) => r.name === name); }
 function rigPortPos(k) {
   const { V } = vset(), C = vset().C && !raisedOf(k); const r = rigRect(k), pr = rigPorts(k), open = rigItem(k)[2] === 'mesh' && S.rig.open[k];
   const out = { ins: {}, outs: {} };
@@ -1918,13 +1919,13 @@ function rigPortPos(k) {
     if (open && V) { const x = r.x + r.w / 2 + BSTEPX * (i - (pr.ins.length - 1) / 2); out.ins[q[0]] = { outer: [x, r.y], inner: [x, r.y + FHEAD + BANKH], q }; }
     else if (open) { const y = r.y + FHEAD + FPAD / 2 + BSTEP * (i + 0.5); out.ins[q[0]] = { outer: [r.x, y], inner: [r.x + BANK, y], q }; }
     else if (V) out.ins[q[0]] = { outer: [r.x + r.w * (i + 1) / (pr.ins.length + 1), r.y], q };
-    else out.ins[q[0]] = { outer: [r.x, C ? r.y + r.h * (i + 1) / (pr.ins.length + 1) : r.y + HD + (pieceDetail(k) ? DETAIL_H : 0) + RH * (i + 0.5)], q };
+    else out.ins[q[0]] = { outer: [r.x, C ? r.y + r.h * (i + 1) / (pr.ins.length + 1) : r.y + HD + (pieceDetail(k) ? DETAIL_H : 0) + RH * (rigRowOf(k, q[0]) + 0.5)], q };
   });
   pr.outs.forEach((q, i) => {
     if (open && V) { const x = r.x + r.w / 2 + BSTEPX * (i - (pr.outs.length - 1) / 2); out.outs[q[0]] = { outer: [x, r.y + r.h], inner: [x, r.y + r.h - BANKH], q }; }
     else if (open) { const y = r.y + FHEAD + FPAD / 2 + BSTEP * (i + 0.5); out.outs[q[0]] = { outer: [r.x + r.w, y], inner: [r.x + r.w - BANK, y], q }; }
     else if (V) out.outs[q[0]] = { outer: [r.x + r.w * (i + 1) / (pr.outs.length + 1), r.y + r.h], q };
-    else out.outs[q[0]] = { outer: [r.x + r.w, C ? r.y + r.h * (i + 1) / (pr.outs.length + 1) : r.y + HD + (pieceDetail(k) ? DETAIL_H : 0) + RH * (pr.ins.length + i + 0.5)], q };
+    else out.outs[q[0]] = { outer: [r.x + r.w, C ? r.y + r.h * (i + 1) / (pr.outs.length + 1) : r.y + HD + (pieceDetail(k) ? DETAIL_H : 0) + RH * (rigRowOf(k, q[0]) + 0.5)], q };
   });
   return out;
 }
@@ -2202,14 +2203,11 @@ function rigNode(layer, k) {
     h('div', { cls: 'hd', onmousedown: (e) => rigDown(e, k), title: mesh ? 'Double-click to open its stack in its tab' : '' }, mesh ? h('span', { cls: 'fold', title: 'Unfold the stack here: an open group you edit in place', onmousedown: unfold }, '▸') : null, ico(itemIcon(k)), h('span', { cls: 'nm' }, name),
       mesh ? h('span', { cls: 'k n' }, steps ? steps + (steps === 1 ? ' step' : ' steps') : 'stack') : null, mesh ? h('span', { cls: 'gi', title: 'Open the stack in its tab', onmousedown: (e) => { e.stopPropagation(); openStackTab(k, meshName(k) + '’s stack opens in the unpinned stack tab.'); render(); } }) : null));
   if (!C && pieceDetail(k)) el.append(h('div', { cls: 'detail' }, pieceDetail(k)));
-  // One row per port, inputs first, each with its value cell.
-  if (!C && !V) {
-    for (const a of pr.ins) el.append(h('div', { cls: 'row vc', style: 'height:' + RH + 'px' }, h('span', { cls: 'pl' }, a[2]), valueCell(k, a[0], 'in', a[1], S.rig.view.z)));
-    for (const b of pr.outs) el.append(h('div', { cls: 'row vc r', style: 'height:' + RH + 'px' }, valueCell(k, b[0], 'out', b[1], S.rig.view.z), h('span', { cls: 'pl' }, b[2])));
-  }
+  // One row per channel, three columns: input name, value, output name.
+  if (!C && !V) { const rows = cardRows(pr.ins, pr.outs), own = (row) => [k, row.name], cols = cardCols(rows, own, rigTitleW(k)); for (const row of rows) el.append(cardRowEl(row, cols, own, S.rig.view.z)); }
   if (C || V) {
     const ed = (side) => (V ? (side === 'in' ? 't' : 'b') : side === 'in' ? 'l' : 'r');
-    addPills(el, [...Object.entries(pp.ins).map(([n2, d]) => [d.outer[0] - r.x, d.outer[1] - r.y, d.q[2], ed('in')]), ...Object.entries(pp.outs).map(([n2, d]) => [d.outer[0] - r.x, d.outer[1] - r.y, d.q[2], ed('out')])], S.rig.view.z);
+    addPills(el, [...Object.entries(pp.ins).map(([n2, d]) => [d.outer[0] - r.x, d.outer[1] - r.y, shortName(d.q[2]), ed('in')]), ...Object.entries(pp.outs).map(([n2, d]) => [d.outer[0] - r.x, d.outer[1] - r.y, shortName(d.q[2]), ed('out')])], S.rig.view.z);
   }
   // Items take new channels through their + buttons; pieces and constraints have none.
   if (kind !== 'piece') addPlus(el, k, r.w, r.h);
@@ -2430,7 +2428,7 @@ function gPorts(g) {
     const used = (g.feeds || []).some((f) => f[0] === kp.key);
     list.push({ key: kp.key, src: kp.src, ty: kp.src ? portTy(kp.src[0], kp.src[1]) : 'number', used, kept: true });
   }
-  const label = (p) => (g.names || {})[p.key] || (p.src ? nodeLabel(p.src[0]) + ' ' + p.src[1] : 'Input');
+  const label = (p) => (g.names || {})[p.key] || (p.src ? shortName(p.src[1]) : 'Input');
   const o = g.order || [], at = (p) => { const i = o.indexOf(p.key); return i < 0 ? 1e9 : i; };
   const ord = (l) => l.map((p) => Object.assign(p, { label: label(p) })).sort((x, y) => at(x) - at(y));
   return { ins: ord(ins), outs: ord(outs) };
@@ -3052,10 +3050,10 @@ function valueCell(k, c, side, ty, z) {
   if (drv) { cell.append(h('span', { cls: 'drv', title: 'Driven by ' + drv + ': change it there, or cut the wire' }, fmtV(inValue(k, c), ty) + ' (driven)')); return cell; }
   const v = chanStored(k, c);
   if (z < CELL_ZOOM || v == null || ty === 'matrix' || ty === 'mesh') { cell.append(h('span', { cls: 'zt' }, fmtV(v, ty))); return cell; }
-  const set = (nv) => { begin(); chanStore(k, c, nv); commit('', cellCmd(k, c, nv), nodeLabel(k) + ' › ' + c + ' set to ' + fmtV(nv, ty) + cellWhy(k, c)); render(); };
+  const set = (nv) => { begin(); chanStore(k, c, nv); commit('', cellCmd(k, c, nv), nodeLabel(k) + ' › ' + shortName(c) + ' set to ' + fmtV(nv, ty) + cellWhy(k, c)); render(); };
   if (ty === 'boolean') { const b = h('input', { type: 'checkbox' }); b.checked = !!v; b.addEventListener('change', () => set(b.checked)); cell.append(b); return cell; }
-  if (Array.isArray(v)) { v.forEach((x, i) => cell.append(dragField(x, 0.01, (nv) => { const a = v.slice(); a[i] = nv; set(a); }, false, 2))); return cell; }
-  cell.append(dragField(v, ty === 'integer' ? 0.1 : 0.01, (nv) => set(ty === 'integer' ? Math.round(nv) : nv), false, ty === 'integer' ? 0 : 3));
+  if (Array.isArray(v)) { v.forEach((x, i) => { const f = dragField(x, 0.01, (nv) => { const a = v.slice(); a[i] = nv; set(a); }, false, 2); f.style.width = (CELL_VEC - 2) + 'px'; cell.append(f); }); return cell; }
+  const f = dragField(v, ty === 'integer' ? 0.1 : 0.01, (nv) => set(ty === 'integer' ? Math.round(nv) : nv), false, ty === 'integer' ? 0 : 3); f.style.width = ((ty === 'integer' ? CELL_INT : CELL_NUM) - 2) + 'px'; cell.append(f);
   return cell;
 }
 // The item's channels in the side panel (Properties' view of the same values).
@@ -3069,6 +3067,60 @@ function itemPropsEl(k) {
   }
   box.append(h('div', { cls: 'note', style: 'border:0;color:#8a8c93' }, 'The same values as the card’s cells: a card is a view of the scene, so changing one here or there changes the item’s channel (● marks a channel that is also a port on the card).'));
   return box;
+}
+
+// ---------- Expanded cards: three columns (Sylvain, 2026-12-26) ----------
+// One row per channel: an input and an output of the same channel face
+// each other. Columns: the input's name, the value (editable while the
+// input isn't wired), the output's name; each as wide as its widest entry,
+// the card as wide as the three. A name `node.port` shows only `port`.
+const CH_W = 7, COL_GAP = 8, CARD_PAD = 10, CELL_NUM = 56, CELL_INT = 40, CELL_VEC = 44, CELL_BOOL = 16;
+function shortName(n) { const o = opChan(n); if (o) return o.v; const i = String(n).lastIndexOf(':'); return i >= 0 ? String(n).slice(i + 1).replace(/^op\d+\./, '') : n; }
+function labelOf(q) { return typeof q[2] === 'string' ? shortName(q[2]) : q[0] + (q[2] ? ' [ ]' : ''); }
+// Measured with the card's own font when a canvas is there (the estimate is the fallback).
+let measureCtx;
+function textW(t, font) {
+  try {
+    if (measureCtx === undefined) measureCtx = /jsdom/.test(navigator.userAgent) ? null : document.createElement('canvas').getContext('2d');
+    if (measureCtx && measureCtx.measureText) { measureCtx.font = font || ('11px ' + getComputedStyle(document.body).fontFamily); const w = measureCtx.measureText(String(t)).width; if (w > 0) return Math.ceil(w) + 2; }
+  } catch (e) { measureCtx = null; }
+  return Math.ceil(String(t).length * CH_W) + 4;
+}
+function cardRows(ins, outs) {
+  const rows = [];
+  for (const q of ins) rows.push({ name: q[0], inP: q });
+  for (const q of outs) { const r = rows.find((x) => x.name === q[0] && !x.outP); if (r) r.outP = q; else rows.push({ name: q[0], outP: q }); }
+  return rows;
+}
+// How wide a value cell is for channel c of k (0 when it has none).
+function cellW(k, c, side, ty) {
+  if (!k || ['mesh', 'selection', 'falloff'].includes(ty)) return 0;
+  if (side === 'out') return textW(fmtV(outValue(k, c), ty));
+  if (inDriver(k, c)) return textW(fmtV(inValue(k, c), ty) + ' (driven)');
+  const v = chanStored(k, c);
+  if (v == null || ty === 'matrix') return textW(fmtV(v, ty));
+  if (ty === 'boolean') return CELL_BOOL; if (Array.isArray(v)) return v.length * (CELL_VEC + 2); return ty === 'integer' ? CELL_INT : CELL_NUM;
+}
+// The columns' widths and the card's, for rows whose value belongs to own(row) = [k, c].
+function cardCols(rows, own, title) {
+  let a = 0, v = 0, b = 0;
+  for (const r of rows) {
+    if (r.inP) a = Math.max(a, textW(labelOf(r.inP)));
+    if (r.outP) b = Math.max(b, textW(labelOf(r.outP)));
+    const [k, c] = own(r), p = r.inP || r.outP; v = Math.max(v, cellW(k, c, r.inP ? 'in' : 'out', p[1]));
+  }
+  // The row always holds the value column (flex), plus a name column on each side that has one.
+  const gaps = ((a > 0) + (b > 0)) * COL_GAP;
+  return { a, v, b, w: Math.max(title, 2 * CARD_PAD + a + v + b + Math.max(0, gaps)) };
+}
+function cardRowEl(r, cols, own, z) {
+  const [k, c] = own(r), p = r.inP || r.outP;
+  const row = h('div', { cls: 'row vc3', style: 'height:' + RH + 'px;padding:0 ' + CARD_PAD + 'px;gap:' + COL_GAP + 'px' });
+  row.append(h('span', { cls: 'pl', style: 'width:' + cols.a + 'px' + (cols.a ? '' : ';display:none') }, r.inP ? labelOf(r.inP) : ''));
+  const cell = k ? valueCell(k, c, r.inP ? 'in' : 'out', p[1], z) : h('span', {});
+  cell.style.flex = '1'; cell.style.justifyContent = 'flex-end'; row.append(cell);
+  row.append(h('span', { cls: 'pl r', style: 'width:' + cols.b + 'px' + (cols.b ? '' : ';display:none') }, r.outP ? labelOf(r.outP) : ''));
+  return row;
 }
 
 // ---------- Side panel ----------
@@ -4221,7 +4273,7 @@ const AS_BUILT = [
 
 // ---------- Spec notes: draft rules (S) and questions (Q) ----------
 const NOTES = [
-  ['V1 Value cells (proposal, Sylvain 2026-12-26; not in the app yet).', true, 'A card is a view of the scene: each port stands for an item’s channel, a step value (op<id>.<key>) or a piece’s input, and its cell shows that very value, the one Properties shows. Expanded cards list one row per port, inputs first: a free input’s cell edits the value (drag, or click and type; Enter keeps, Esc cancels; one undo step, the same command as Properties), a wired input shows what it receives, greyed, “(driven)”, an output shows its value. Mesh, selection and falloff ports have no cell, a mesh output shows its polys. Compact cards have none (edit in Properties); under 70% zoom a cell is plain text. Rig cards are 220 wide for X Y Z cells; Mesh Stack cards keep 150. The side panel lists the selected item’s channels with the same cells. Open: cells in a downward flow (no rows there today).'],
+  ['V1 Value cells (proposal, Sylvain 2026-12-26; not in the app yet).', true, 'A card is a view of the scene: each port stands for an item’s channel, a step value (op<id>.<key>) or a piece’s input, and its cell shows that very value, the one Properties shows. An expanded card has three columns whose widths fit their content: the input’s name (when the row has an input), the value, the output’s name (when it has an output); the card is as wide as the three together (or its title, if wider). A channel that is both an input and an output sits on one row, the two names facing each other with the value between them. A port named node.port shows only port (op102.inset shows inset; a group port shows its source’s port name). A free input’s cell edits the value (drag, or click and type; Enter keeps, Esc cancels; one undo step, the same command as Properties), a wired input shows what it receives, greyed, “(driven)”, an output shows its value. Mesh, selection and falloff ports have no cell, a mesh output shows its polys. Compact cards have none (edit in Properties); under 70% zoom a cell is plain text. Same on the rig and in the Mesh Stack. The side panel lists the selected item’s channels with the same cells. Open: cells in a downward flow (no rows there today).'],
   ['S1 Tabs.', false, 'A tab is a page or graph you opened: a rig page (Workspace is there by default, and your own pages) or a Mesh Stack. Every tab has, in this order, a pin button, its name and a close button. Tabs look like the app’s other panel tabs (blue line and blue name on the active one), and you drag them to reorder. + at the end opens a rig page or a stack. A tab goes away only when you click its close button; closing it never changes what it showed. Entering a group stays in the same tab, with the breadcrumb to come back out. (Sylvain, 2026-12-19.)'],
   ['S1a Pinned and unpinned tabs.', false, 'A pinned tab keeps what it shows until you close it. Picking a mesh that has a Mesh Stack in the Items list (scene tree) brings forward the tab already showing that stack, if there is one (never two tabs on the same stack or page). Otherwise it replaces what the unpinned stack tab shows, or opens in a new unpinned tab if there is none. Pinned tabs never change. An unpinned stack tab shows only while its item is selected: picking another item in the Items list (or nothing) closes it. Picking a node in a graph selects its item but changes no tab. There is at most one unpinned stack tab: unpinning one pins the other. + opens a new pinned tab, unless the active tab is unpinned and of the same kind, which then takes the new content. Double-clicking a mesh or a linked mesh in a graph opens its stack the same way as the Items list. There is no separate Follow selection switch any more. (Sylvain, 2026-12-19.)'],
   ['S2 Free layout.', false, 'Every node on a stack level can be moved anywhere, Base Mesh and Result included. Places are saved with the stack, and a move is one undo step, as on the rig (NG-141). (Sylvain, 2026-12-19.)'],
@@ -4246,6 +4298,15 @@ const NOTES = [
   ['S13 Right mouse button.', false, 'A right click (released without moving) opens the Add menu where you clicked; a right-drag pans the whole graph, like Alt-drag or middle-drag. A right-drag never opens the menu. (Sylvain, 2026-12-19.)'],
 ];
 
+// The demo stacks start laid out (cards size to their columns, so fixed
+// demo positions would overlap); not an undo step.
+for (const st of Object.values(S.stacks)) {
+  const safe = S.prefs.safe, pos = stackLayout(st, safe * 2 + 16, safe, false);
+  const xs = st.nodes.filter((n) => pos[n.key]);
+  if (!xs.length) continue;
+  const x0 = Math.min(...xs.map((n) => pos[n.key][0])), y0 = Math.min(...xs.map((n) => pos[n.key][1]));
+  for (const n of xs) { n.x = 60 + pos[n.key][0] - x0; n.y = 40 + pos[n.key][1] - y0; }
+}
 render();
 </script>
 </body>
