@@ -818,6 +818,10 @@ impl ClothWorld {
         let d = &run.desc;
         let n = x.len();
         let mut dv = vec![self.gravity * d.gravity_scale * h; n];
+        // A cloth with air drag meets the wind through it: the wind moves
+        // the air its triangles push against (so a flag flaps) instead of
+        // pulling every point alike (which holds a flag stiff downwind).
+        let aero = d.drag_normal > 0.0 || d.drag_tangent > 0.0;
         if !self.forces.is_empty() {
             let probes: Vec<Probe> = (0..n)
                 .map(|i| Probe {
@@ -832,12 +836,12 @@ impl ClothWorld {
                 .collect();
             for (i, push) in self
                 .forces
-                .pushes_on_points(
+                .pushes_on_sheet(
                     &probes,
                     (Some(values), air),
                     frame,
                     self.slice.frame_t(t),
-                    h,
+                    (h, aero),
                 )
                 .iter()
                 .enumerate()
@@ -845,8 +849,11 @@ impl ClothWorld {
                 dv[i] += vector(push.linear);
             }
         }
-        if d.drag_normal > 0.0 || d.drag_tangent > 0.0 {
-            aerodynamics(d, x, v, &run.inv_mass, h, &mut dv);
+        if aero {
+            let points: Vec<_> = x.iter().map(|p| array(*p)).collect();
+            let air = self.forces.wind_air(BodyId(d.id.0), &points, frame);
+            let relative: Vec<Vector> = (v.iter().zip(&air)).map(|(v, a)| *v - vector(*a)).collect();
+            aerodynamics(d, x, &relative, &run.inv_mass, h, &mut dv);
         }
         if let Some(pressure) = drive.and_then(|d| d.inflate.as_deref()) {
             cloth_drive::inflate(&d.triangles, pressure, x, &run.inv_mass, h, &mut dv);
