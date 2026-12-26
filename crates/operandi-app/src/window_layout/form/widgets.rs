@@ -46,6 +46,10 @@ impl Fields {
     pub(super) fn typed(&self) -> bool {
         self.edited || !self.drafts.is_empty()
     }
+    /// Whether a number field holds text that couldn't be read.
+    pub(super) fn unread(&self) -> bool {
+        !self.drafts.is_empty()
+    }
     /// Commits the text typed into number fields (OK pressed while
     /// typing). Returns an error for text that isn't a number.
     pub(super) fn commit(
