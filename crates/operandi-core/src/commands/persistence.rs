@@ -2813,6 +2813,7 @@ fn decode_json(
     take_journal_parts(&mut doc, journal_parts)?;
     hold_old_liquids(&mut doc);
     hold_old_cloths(&mut doc);
+    crate::physics_cloth::meet_as_before(&mut doc.scene, doc.version);
     scene_features::check_version(&doc.scene, doc.version)?;
     check_newer_features(&doc)?;
     check_features_from_28(&doc)?;

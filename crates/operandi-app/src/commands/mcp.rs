@@ -509,12 +509,12 @@ impl Operandi {
                         .path
                         .as_deref()
                         .is_some_and(|p| same_file(p, path.as_ref()))
-                    && self
-                        .parked_tab_with(|p| same_file(p, path.as_ref()))
-                        .is_some()
+                    && let Some((_, changed)) =
+                        self.parked_tab_with(|p| same_file(p, path.as_ref()))
                 {
-                    // Going to another scene tab leaves this one's changes.
-                    dirty = false;
+                    // Going to another scene tab leaves this one's changes;
+                    // the ones thrown away are that tab's.
+                    dirty = changed;
                 }
                 let mut reply = self.mcp_scene_load(&message, args);
                 if reply["result"]["isError"] != true {
@@ -602,10 +602,10 @@ impl Operandi {
             return self.mcp_reread(message, "Scene reopened (MCP)");
         }
         if let Some((i, dirty)) = self.parked_tab_with(|p| same_file(p, &path)) {
-            if dirty {
+            if dirty && args.get("discard").and_then(Value::as_bool) != Some(true) {
                 return protocol::refusal(
                     message,
-                    "That file is open in another scene tab with unsaved changes; save or revert it in the app first",
+                    "That file is open in another scene tab with unsaved changes; save or revert it in the app first, or give discard:true to throw them away",
                 );
             }
             if !self.switch_scene(i) {
@@ -1677,6 +1677,44 @@ mod tests {
         assert_eq!(back["discarded_unsaved_changes"], true, "{back}");
         assert_eq!(back["active"]["faces"], 6, "{back}");
         assert!(!a.dirty_exactly());
+        let again = call(&mut a, "scene_load", load).unwrap();
+        assert_eq!(again["discarded_unsaved_changes"], false, "{again}");
+    }
+
+    /// discard also covers a file open in another scene tab: its unsaved
+    /// changes go, and the scene left behind keeps its own.
+    #[test]
+    fn scene_load_throws_another_tabs_changes_away_only_when_told() {
+        let mut a = app();
+        call(&mut a, "primitive_add", json!({"shape": "cube"})).unwrap();
+        let path = temp("discard-tab").join("reel.opscene");
+        call(&mut a, "scene_save", json!({"path": path})).unwrap();
+        call(&mut a, "primitive_add", json!({"shape": "sphere"})).unwrap();
+        assert_ne!(a.editor.scene.active().unwrap().mesh.faces.len(), 6);
+        // A second tab, with unsaved changes of its own.
+        a.do_file(crate::FileAction::New);
+        call(&mut a, "primitive_add", json!({"shape": "cube"})).unwrap();
+        assert!(a.path.is_none() && a.dirty_exactly());
+        let left = a.scenes.active;
+        let load = json!({"path": path, "discard": true});
+
+        // Only the file's tab is unsaved here: without discard, no.
+        a.saved = a.editor.scene.clone();
+        let refused = call(&mut a, "scene_load", json!({"path": path})).unwrap_err();
+        assert!(refused.contains("another scene tab"), "{refused}");
+        assert!(refused.contains("discard:true"), "says how: {refused}");
+        assert_eq!(a.scenes.active, left, "a refusal changes nothing");
+
+        call(&mut a, "primitive_add", json!({"shape": "cube"})).unwrap();
+        let kept = a.editor.scene.clone();
+        let back = call(&mut a, "scene_load", load.clone()).unwrap();
+        assert_eq!(back["discarded_unsaved_changes"], true, "{back}");
+        assert_eq!(back["active"]["faces"], 6, "{back}");
+        assert_eq!(a.path.as_deref(), Some(path.as_path()));
+        assert!(!a.dirty_exactly());
+        a.switch_scene(left);
+        assert_eq!(a.editor.scene, kept, "the scene left keeps its changes");
+        // Nothing unsaved in the file's tab: none thrown away.
         let again = call(&mut a, "scene_load", load).unwrap();
         assert_eq!(again["discarded_unsaved_changes"], false, "{again}");
     }

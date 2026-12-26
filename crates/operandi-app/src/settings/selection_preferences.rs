@@ -391,6 +391,7 @@ impl crate::Operandi {
     }
     pub(crate) fn rollovers_on(&self) -> bool {
         self.selection_preferences.rollovers != Rollovers::None
+            && !self.playblasting()
             && self.display.settings.drawing.shows_rollovers()
             && !self.brush_hides_selection()
             // With a sculpt brush a press sculpts; nothing pre-highlights
@@ -410,6 +411,8 @@ impl crate::Operandi {
     /// outline, edges and points. Off while a brush hides it.
     pub(crate) fn shows_selections(&self) -> bool {
         self.display.settings.drawing.selections
+            // A playblast leaves the overlays out (TL-71).
+            && !self.playblasting()
             && !self.brush_hides_selection()
             && !self.advanced_widgets_hidden()
     }

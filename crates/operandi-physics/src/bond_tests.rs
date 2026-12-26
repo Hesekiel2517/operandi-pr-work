@@ -83,6 +83,7 @@ fn bar(count: u64, start: Vec3, break_force: Option<f32>) -> SimSetup {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         rules: Vec::new(),
     }
 }

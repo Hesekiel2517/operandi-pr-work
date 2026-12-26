@@ -1,6 +1,8 @@
 //! Portable modeling state. No window, graphics, or platform API dependencies.
 mod transforms;
 #[allow(unused_imports)]
+pub use transforms::workplane_bookmarks;
+#[allow(unused_imports)]
 pub use transforms::workplane_edit;
 pub use transforms::workplane_fit;
 pub use transforms::workplane_frame;
@@ -10,8 +12,8 @@ pub(crate) use transforms::{absolute_scaling, set_position};
 pub use transforms::{
     action_center, align_tools, angle_snap, auto_axis, element_center, freeze, item_pivots,
     morph_mirror, multi_tools, multi_transform, part_action_center, pivot_service, selection_axes,
-    symmetrize_tool, symmetry, symmetry_fix, symmetry_sides, symmetry_support, transform_repeat,
-    units, weight_map_mirror,
+    symmetrize_tool, symmetry, symmetry_fix, symmetry_on_work_plane, symmetry_sides,
+    symmetry_support, transform_repeat, units, weight_map_mirror,
 };
 pub mod bake;
 mod sculpting;
@@ -166,7 +168,7 @@ pub use scene_items::{
     splat_bake_sequence, splat_item, stamped_items, static_mesh, statistics, statistics_edit,
     transform_stack, transform_stack_commands, usd_origin, vdb_write, vertex_color,
     vertex_map_names, vertex_map_order, volume, volume_bricks, volume_memory, volume_sequence,
-    weight_map_edit, weight_map_falloff, weight_map_math, weight_map_values,
+    volume_write, weight_map_edit, weight_map_falloff, weight_map_math, weight_map_values,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};
@@ -305,8 +307,8 @@ pub use duplication::best_fit;
 #[allow(unused_imports)]
 pub use duplication::{
     duplicate, duplicate_copier, duplicate_items, duplicate_sweep, duplicate_transform,
-    instance_source, instance_to_mesh, merge_instance, mesh_instance, radial, replica_carry,
-    replicator, transform_duplicate,
+    instance_source, instance_to_mesh, merge_instance, mesh_instance, point_filter, radial,
+    replica_carry, replicator, transform_duplicate,
 };
 #[allow(unused_imports)]
 pub(crate) use duplication::{duplicate_hierarchy, instance_stacks};
@@ -379,7 +381,8 @@ pub use kits::kit_structure;
 pub use kits::{
     command_query, kit_commands, kit_falloff_decl, kit_falloff_weights, kit_falloffs, kit_folder,
     kit_import, kit_live, kit_manifest, kit_reference, kit_render, kit_tool_background,
-    kit_tool_decl, kit_tool_events, kit_tools, live_delta, render_renderer, render_snapshot,
+    kit_tool_decl, kit_tool_events, kit_tools, kit_write_folders, live_delta, render_renderer,
+    render_snapshot,
 };
 pub mod meshblend;
 pub use axis_slice::{AxisSlice, AxisSliceMode, axis_slice_bounds, axis_slice_planes};

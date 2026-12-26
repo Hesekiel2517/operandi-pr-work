@@ -3563,6 +3563,8 @@ dependencies = [
  "pyo3-build-config",
  "serde",
  "serde_json",
+ "tempfile",
+ "vdb-rs",
 ]
 
 [[package]]

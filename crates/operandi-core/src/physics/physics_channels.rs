@@ -46,6 +46,7 @@ pub(crate) const FORCE_TYPE_WORDS: &[&str] = &[
     "turbulence",
     "surface",
     "flow",
+    "water",
 ];
 pub(crate) const FALLOFF_WORDS: &[&str] = &["none", "sphere", "box", "cylinder", "linear"];
 pub(crate) const CURVE_WORDS: &[&str] = &["linear", "easeIn", "easeOut", "smooth"];
@@ -229,6 +230,18 @@ pub(crate) static FORCE: &[Channel] = &[
         ChannelType::Int,
         |f| ChannelValue::Int(i64::from(f.seed)),
         |v| { whole(v).map(ForceEdit::Seed) }
+    ),
+    force!(
+        "forceWaterDensity",
+        ChannelType::Float,
+        |f| ChannelValue::Float(f.water_density),
+        |v| { float(v).map(ForceEdit::WaterDensity) }
+    ),
+    force!(
+        "forceWaterDrag",
+        ChannelType::Float,
+        |f| ChannelValue::Float(f.water_drag),
+        |v| { float(v).map(ForceEdit::WaterDrag) }
     ),
     force!(
         "forceFalloff",

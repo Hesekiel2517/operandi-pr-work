@@ -8,16 +8,17 @@ impl Editor {
     pub(super) fn preview_vertex_create(&self, scene: &mut Scene, p: &Parameters) -> Result<()> {
         let item = scene.active().ok_or("Select a mesh for Create")?;
         // The points are in the work plane's axes, like a new shape (WPT-10).
-        let local = scene.world_matrix(item.id)?.inverse() * scene.workplane_origin_frame();
+        let to_item = scene.world_matrix(item.id)?.inverse();
+        let plane = scene.workplane_origin_frame();
         let mut points: Vec<DVec3> = p
             .sketch_path
             .iter()
-            .map(|&q| local.transform_point3(q))
+            .map(|&q| plane.transform_point3(q))
             .collect();
         // Class F, Weld seam (SYM3-22/23): each placed point gets a
         // mirror point; one on the plane (within the matching
-        // tolerance) is made once, exactly on it.
-        let symmetry = self.active_symmetry();
+        // tolerance) is made once, exactly on it. All in the world (WPT-19f).
+        let symmetry = self.new_geometry_symmetry();
         if symmetry.axis.is_some() {
             let tolerance = crate::symmetry::match_tolerance(&item.mesh).max(
                 crate::symmetry::match_tolerance(&crate::Mesh {
@@ -34,6 +35,9 @@ impl Editor {
                 }
             }
             points.extend(mirrored);
+        }
+        for q in &mut points {
+            *q = to_item.transform_point3(*q);
         }
         let (mesh, ids) = crate::add_points(&item.mesh, &points)?;
         scene.active_mut().unwrap().mesh = mesh.into();
