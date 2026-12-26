@@ -107,7 +107,7 @@ pub(crate) struct Stepper {
     /// Their frames where the solver is now (`at`), one per world.
     pub world_state: Vec<WorldFrame>,
     /// The setup's clock: how long each step is, for the worlds.
-    clock: Clock,
+    pub(crate) clock: Clock,
     /// The user's step hook (hooks.rs); the solver gets it together with
     /// the worlds' own each frame.
     user_hook: Option<Arc<dyn crate::hooks::StepHook>>,
