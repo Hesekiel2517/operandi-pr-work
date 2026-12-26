@@ -126,7 +126,11 @@ impl Editor {
             && step.editable_in_fields
             && step.after == self.scene
             && step.params.uv.is_some() == live.params.uv.is_some()
-            // Symmetry turned on or off is for the next grab, as is the rest.
+            // Slip UVs, Normal and Morph changed since then are for the next
+            // grab: taking this one up again would put the old ones back.
+            && step.params.slip_uvs == live.params.slip_uvs
+            && step.params.hands_on == live.params.hands_on
+            // So is Symmetry.
             && step
                 .params
                 .tweak_plan

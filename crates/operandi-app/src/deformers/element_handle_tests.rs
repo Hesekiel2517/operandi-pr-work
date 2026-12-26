@@ -262,3 +262,20 @@ fn emv38_a_center_mode_drag_does_not_jump() {
     let moved = DVec3::new(40. * metres_per_pixel(&a), 0., 0.);
     assert!(at(&a, 1, 1).abs_diff_eq(DVec3::new(1., 1., 0.) + moved, 1e-6));
 }
+
+/// Slip UVs, Normal or Morph changed after a grab end the hold: typing then
+/// moves nothing and leaves the panel's new choice alone.
+#[test]
+fn a_changed_map_option_ends_the_hold() {
+    let (mut a, ctx) = grid_app(View::Front);
+    a.activate(Tool::Tweak);
+    let spot = screen(&a, DVec3::new(1., 1., 0.));
+    click(&mut a, &ctx, spot);
+    let mut p = a.editor.session.live.as_ref().unwrap().params.clone();
+    p.slip_uvs = true;
+    a.run(live_fields::configure(Tool::Tweak, p));
+    assert!(a.editor.held_element().is_none());
+    type_position(&mut a, 0, 0.4);
+    assert_eq!(at(&a, 1, 1), DVec3::new(1., 1., 0.));
+    assert!(a.editor.session.live.as_ref().unwrap().params.slip_uvs);
+}
