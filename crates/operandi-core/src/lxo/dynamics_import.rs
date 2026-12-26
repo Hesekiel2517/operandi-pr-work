@@ -2,13 +2,14 @@
 //!
 //! A Modo scene keeps its dynamics in channels on the bodies (`re…`,
 //! the dynamics package) and in its own items: the solver (`solver`),
-//! constraints (`consHinge`, `consPoint`, `consSpring`) and forces
+//! constraints (`consHinge`, `consPoint`, `consSpring`, `consPin`,
+//! `consSlideHinge`) and forces
 //! (`force.wind` …). Bodies link to the solver and their constraints
 //! through the `dynamic` graph; on a constraint, ordinal 0 is Modo's Body
 //! A and 1 its Body B (the one that moves from the constraint's place).
 //!
 //! Only what was measured in Modo (docs/questions/lxo-modo-dynamics.md,
-//! LXOD-Q01..Q10 with their sources) maps:
+//! LXOD-Q01..Q10 and Q21..Q25 with their sources) maps:
 //! - rigid bodies: Static → Collider, Kinematic → Kinematic, else
 //!   Dynamic; shapes Box, Sphere, Hull, Multi Hull and Convex
 //!   Decomposition, Mesh, Plane (a 1 km box under it, plane_ground; a
@@ -17,17 +18,20 @@
 //!   an impulse on wake as a start velocity.
 //! - the solver: gravity, iterations, time scale, and substeps from its
 //!   physics rate over the frame rate.
-//! - Hinge, Point (as Ball) and Spring (N/m) constraints: bodies, place,
-//!   limits, spring stiffness, damping and rest length, and collisions
-//!   between the two. A positive Modo hinge angle turns Body B about the
-//!   hinge's -Z, ours about X, so ours is turned a quarter about Y.
-//! - Linear (as Directional) and Radial forces, along their Y axis or
-//!   from their centre, under their parents: strength (Invert turns it
-//!   round, step_scale), on or off.
+//! - Hinge, Point (as Ball), Spring (N/m), Pin (as Fixed) and Slide
+//!   Hinge (as Custom: move and turn about X) constraints: bodies, place,
+//!   limits, spring stiffness, damping and rest length, collisions
+//!   between the two, hinge motors and break forces (Modo's are impulses
+//!   per physics step, so × the physics rate: Q22, Q23). A positive Modo
+//!   hinge angle turns Body B about the hinge's -Z, ours about X, so ours
+//!   is turned a quarter about Y.
+//! - Linear (as Directional), Radial and Drag forces, along their Y axis,
+//!   from their centre or against the velocity, under their parents:
+//!   strength (Invert turns it round, step_scale), on or off.
 //!
-//! What isn't measured yet (wind, drag, vortex and turbulence forces,
-//! break forces, hinge motors, torque impulses, wake rules, constraints
-//! under a parent: LXOD-Q11..) is left out and listed in the report.
+//! What isn't measured or has no Operandi counterpart (wind, vortex and
+//! turbulence forces, torque impulses, wake rules, constraints under a
+//! parent: LXOD-Q11..) is left out and listed in the report.
 //! Everything else is listed in the import report. When the file also
 //! holds Modo's cached result (sim_cache_import.rs), that plays back as
 //! keys and the solver comes in switched off, so the two don't fight;
@@ -95,7 +99,7 @@ pub(super) fn apply(
         report.omit("Modo dynamics (no room for a Dynamics Solver)");
         return;
     }
-    let constraints = constraints(scene, items, &grounds, &mut left);
+    let constraints = constraints(scene, items, &grounds, physics_rate(solver), &mut left);
     let forces = forces(scene, items, step_scale(scene, solver), &mut left);
     let state = if cached {
         ", the solver switched off because Modo's cached result plays back as keys"
@@ -389,6 +393,8 @@ fn constraint_type(kind: &str) -> Option<ConstraintType> {
         "consHinge" => ConstraintType::Hinge,
         "consPoint" => ConstraintType::Ball,
         "consSpring" => ConstraintType::Spring,
+        "consPin" => ConstraintType::Fixed,
+        "consSlideHinge" => ConstraintType::Custom,
         _ => return None,
     })
 }
@@ -399,6 +405,7 @@ fn constraints(
     scene: &mut Scene,
     items: &BTreeMap<u32, RawItem>,
     grounds: &BTreeMap<u64, u64>,
+    rate: f64,
     left: &mut Left,
 ) -> usize {
     let mut made = 0;
@@ -453,13 +460,7 @@ fn constraints(
         let Ok(id) = scene.add_physics_constraint(kind, ours_a, ours_b, at, &label) else {
             continue;
         };
-        settings(scene, id, raw, kind, turn, ours_b);
-        if on(raw, "breakable") {
-            left.add("constraint break forces (units not measured)");
-        }
-        if kind == ConstraintType::Hinge && on(raw, "motorEnable") {
-            left.add("hinge motors (units and direction not measured)");
-        }
+        settings(scene, id, raw, kind, turn, ours_b, rate);
         made += 1;
     }
     made
@@ -469,6 +470,8 @@ fn kind_label(kind: ConstraintType) -> String {
     match kind {
         ConstraintType::Hinge => "Hinge",
         ConstraintType::Ball => "Point",
+        ConstraintType::Fixed => "Pin",
+        ConstraintType::Custom => "Slide Hinge",
         _ => "Spring",
     }
     .to_owned()
@@ -482,6 +485,7 @@ fn settings(
     kind: ConstraintType,
     turn: DQuat,
     b: Option<u64>,
+    rate: f64,
 ) {
     let spring_end = b
         .and_then(|b| scene.world_matrix(b).ok())
@@ -498,12 +502,24 @@ fn settings(
     };
     c.enabled = number(raw, "enable") != Some(0.0);
     c.collide = on(raw, "subCollisions");
+    if on(raw, "breakable") {
+        // Modo breaks past an impulse per physics step (LXOD-Q22).
+        c.break_force = number(raw, "stressBreak").map(|s| s * rate);
+    }
     match kind {
         ConstraintType::Hinge => {
             c.limited = on(raw, "rotateLimit");
             c.lower = number(raw, "lowerRotateLimit").unwrap_or(c.lower);
             c.upper = number(raw, "upperRotateLimit").unwrap_or(c.upper);
+            if on(raw, "motorEnable") {
+                // rad/s the same way round as the angle; the most is an
+                // impulse per physics step (LXOD-Q23).
+                c.motor = true;
+                c.motor_speed = number(raw, "motorTargetVelocity").unwrap_or(c.motor_speed);
+                c.motor_force = number(raw, "motorMaxForce").map_or(c.motor_force, |f| f * rate);
+            }
         }
+        ConstraintType::Custom => slide_hinge(&mut c.axes, raw),
         ConstraintType::Spring => {
             if let Some(end) = spring_end {
                 c.spring_end = end;
@@ -516,15 +532,64 @@ fn settings(
     }
 }
 
+/// A Slide Hinge moves and turns about its X axis only (LXOD-Q24). Its
+/// limits are of Body A against Body B, ours of the moving body (Modo's
+/// B), so they turn round.
+fn slide_hinge(axes: &mut crate::physics_constraint_axes::Axes, raw: &RawItem) {
+    use crate::physics_constraint_axes::AxisMode;
+    let mirrored =
+        |lower: &str, upper: &str, a: &mut crate::physics_constraint_axes::AxisSettings| {
+            a.lower = number(raw, upper).map_or(a.lower, |u| -u);
+            a.upper = number(raw, lower).map_or(a.upper, |l| -l);
+        };
+    let slide = &mut axes[0];
+    let ends = (on(raw, "limitLowerLinear"), on(raw, "limitUpperLinear"));
+    slide.mode = if ends == (false, false) {
+        AxisMode::Free
+    } else {
+        AxisMode::Limited
+    };
+    mirrored("lowerLinearLimit", "upperLinearLimit", slide);
+    // Ours limits both ends or neither: an open end is a far one.
+    if !ends.1 {
+        slide.lower = -OPEN_END;
+    }
+    if !ends.0 {
+        slide.upper = OPEN_END;
+    }
+    let turn = &mut axes[3];
+    turn.mode = if on(raw, "rotateLimit") {
+        AxisMode::Limited
+    } else {
+        AxisMode::Free
+    };
+    mirrored("lowerRotateLimit", "upperRotateLimit", turn);
+}
+
+/// A Slide Hinge's end that Modo leaves open, metres.
+const OPEN_END: f64 = 1.0e4;
+
 /// The forces whose direction and strength were measured (LXOD-Q05,
-/// Q06); Modo's Newton force doesn't move rigid bodies at all (Q10).
+/// Q06, Q21); Modo's Newton force doesn't move rigid bodies at all (Q10).
 fn force_type(kind: &str) -> Option<ForceType> {
     Some(match kind {
         "force.linear" => ForceType::Directional,
         "force.radial" => ForceType::Radial,
+        "force.drag" => ForceType::Drag,
         _ => return None,
     })
 }
+
+/// Modo's physics rate, steps per second (LXOD-Q09; 120 when unset).
+fn physics_rate(solver: Option<&RawItem>) -> f64 {
+    solver
+        .and_then(|s| number(s, "physicsRate"))
+        .filter(|r| *r > 0.0)
+        .unwrap_or(DEFAULT_PHYSICS_RATE)
+}
+
+/// A new Modo solver's physics rate.
+const DEFAULT_PHYSICS_RATE: f64 = 120.0;
 
 /// Modo applies a force's strength once per frame spread over the
 /// solver's steps, so it acts as strength × frame rate / physics rate
@@ -569,8 +634,12 @@ fn forces(scene: &mut Scene, items: &BTreeMap<u32, RawItem>, scale: f64, left: &
             continue;
         };
         f.enabled = number(raw, "enable") != Some(0.0);
-        // A force in newtons, the same for light and heavy bodies (Q05).
-        f.per_mass = false;
+        // A force in newtons, the same for light and heavy bodies (Q05);
+        // Drag slows light and heavy bodies alike and leaves spin (Q21).
+        f.per_mass = kind == ForceType::Drag;
+        if kind == ForceType::Drag {
+            f.spin_drag = 0.0;
+        }
         if let Some(s) = modo_strength {
             f.strength = s;
         }
