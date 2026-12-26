@@ -743,6 +743,8 @@ mod mesh_cleanup_clean_spec;
 #[cfg(operandi_specs)]
 #[path = "mesh_commands_measured.rs"]
 mod mesh_commands_measured;
+#[path = "mesh_paint_instancer.rs"]
+mod mesh_paint_instancer;
 #[path = "mesh_paint_spec.rs"]
 mod mesh_paint_spec;
 #[path = "mesh_size_limit.rs"]
