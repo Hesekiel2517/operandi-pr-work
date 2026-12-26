@@ -16,10 +16,11 @@
   one node at a time, its ports drawn above its outline.
   That is all double-click does on a node or a group: a group or a stack
   opens only with its go-in mark.
+  A wire selected with a click is deleted with Delete or Backspace.
 
 ## Build log
 
 - Docs only (docs/design/node-graph). Branch ng-mockup-ref, Sylvain
-  2026-12-26. Spec: NG-17b (Q39 reversed), NG-90, NG-91, NG-94, NG-95, NG-29a, NG-120, NG-121, NG-123, NG-186, NG-76a, NG-153, NG-216, NG-127a, NG-464, NG-465,
+  2026-12-26. Spec: NG-17b (Q39 reversed), NG-90, NG-91, NG-94, NG-95, NG-29a, NG-120, NG-121, NG-123, NG-186, NG-76a, NG-153, NG-216, NG-127a, NG-464, NG-465, NG-184,
   NG-179; Q60 settled. Mockup `mesh-stack-mockup.html` replaces
   `node-graph-mockup.html` (kept in Git history). Not in the app yet.

@@ -2359,9 +2359,11 @@ function rigWireAt(cx, cy) {
 }
 // Delete takes the selected link away; Backspace takes the selected nodes off the page (SC-41).
 function rigDeleteKey(backspace) {
+  if (deleteSelWire()) return;
   if (!backspace && ngDeleteKey()) return;
-  if (S.rigElbow && !backspace) { const [wid, i] = S.rigElbow; begin(); const l = S.rig.elbows[wid]; l.splice(i, 1); if (!l.length) delete S.rig.elbows[wid]; S.rigElbow = null; commit('', elbowsLine(wid), 'Elbow removed (Delete, NG-184b).'); render(); return; }
-  if (S.rigWire && !backspace) { const w0 = S.rigWire; begin(); S.rig.wires = S.rig.wires.filter((q) => q.join('|') !== w0.join('|')); S.rigWire = null; commit('Delete', 'rig.unlink', 'Link deleted: ' + w0[1] + ' → ' + w0[3] + '.'); render(); return; }
+  // A selected wire or elbow goes with Delete or Backspace alike (Sylvain, 2026-12-26).
+  if (S.rigElbow) { const [wid, i] = S.rigElbow; begin(); const l = S.rig.elbows[wid]; l.splice(i, 1); if (!l.length) delete S.rig.elbows[wid]; S.rigElbow = null; commit('', elbowsLine(wid), 'Elbow removed (' + (backspace ? 'Backspace' : 'Delete') + ', NG-184b).'); render(); return; }
+  if (S.rigWire) { const w0 = S.rigWire; begin(); S.rig.wires = S.rig.wires.filter((q) => q.join('|') !== w0.join('|')); S.rigWire = null; commit('Delete', 'rig.unlink', 'Link deleted: ' + w0[1] + ' → ' + w0[3] + '.'); render(); return; }
   if (!S.rigSel.length) return;
   if (backspace) { rigOffPage(S.rigSel); return; }
   const pieces = S.rigSel.filter((k) => pieceOf(k));
@@ -3743,7 +3745,15 @@ function keyDown(e) {
   if ((e.key === 'Delete' || e.key === 'Backspace') && isRig() && !cur()) { rigDeleteKey(e.key === 'Backspace'); e.preventDefault(); return; }
   if (e.key === 'Delete' || e.key === 'Backspace') { deleteSelected(); e.preventDefault(); }
 }
+// A selected stack wire goes with Delete or Backspace (Sylvain, 2026-12-26),
+// as a cut would (one undo step).
+function deleteSelWire() {
+  const sw = S.selWire, st = sw && S.stacks[sw.m], x = st && st.wires[sw.i]; if (!x) return false;
+  begin(); st.wires.splice(sw.i, 1); S.selWire = null;
+  commit('Delete', 'operandi.graph.disconnect level:stack:' + meshId(sw.m) + ' from:' + x.from.join('.') + ' to:' + x.to.join('.'), 'Link deleted: ' + node(st, x.from[0]).label + ' → ' + node(st, x.to[0]).label + ' (one undo step). A step off the mesh chain is unplugged (S6).'); render(); return true;
+}
 function deleteSelected() {
+  if (!S.selected.length && deleteSelWire()) return;
   const st = cur(); if (!st || !S.selected.length) return;
   const locked = S.selected.filter((k) => k === 'base' || k === 'result');
   if (locked.length) { say('', 'Base Mesh and Result are the stack’s own: they can’t be deleted.', true); render(); return; }
