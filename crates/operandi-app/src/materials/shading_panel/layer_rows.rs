@@ -38,6 +38,7 @@ impl Operandi {
                 "Renders use these channels; the viewport still shows the Set Material \
                  values (color, Diffuse, Specular, Smoothing).",
             );
+            self.kit_material_sections(ui, node.id);
         }
         if edited != node {
             self.replace_layer(edited, continuing);

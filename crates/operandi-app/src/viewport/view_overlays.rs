@@ -314,7 +314,7 @@ impl Operandi {
         if self.advanced_widgets_hidden() || self.cycles_hides_overlays() {
             return;
         }
-        if self.plane_widget {
+        if self.display.settings.drawing.plane_badge {
             let origin = r.left_bottom() + vec2(43., -48.);
             let (_, right, up, _) = self.camera.basis();
             let project_axis = |a: DVec3| {

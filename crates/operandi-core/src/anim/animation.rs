@@ -793,6 +793,32 @@ fn user_channel_names(scene: &Scene, id: u64) -> Vec<String> {
         .collect()
 }
 
+/// Why `key` can't be keyed: its item has no channel of that name (and
+/// which ones it has instead), or the channel can't hold keys.
+pub fn cannot_key(scene: &Scene, key: &ChannelKey) -> String {
+    let name = &key.channel;
+    let known = read(scene, key).is_some()
+        || channels::names(scene, Target::Item(key.item)).contains(&split_component(name).0);
+    if known {
+        return format!("{name} can't hold keys");
+    }
+    // "shear.X" and "shear.XY" mean the channels that start with "shear".
+    let stem = split_component(name).0.split('.').next().unwrap_or(name);
+    let stem = stem.to_ascii_lowercase();
+    let near: Vec<String> = keyable_channels(scene, key.item)
+        .into_iter()
+        .filter(|c| !stem.is_empty() && c.to_ascii_lowercase().starts_with(&stem))
+        .collect();
+    if near.is_empty() {
+        format!("There is no channel {name} on that item")
+    } else {
+        format!(
+            "There is no channel {name} on that item. It has {}",
+            near.join(", ")
+        )
+    }
+}
+
 pub fn keyable_channels(scene: &Scene, id: u64) -> Vec<String> {
     if let Some(layer) = crate::layer_channels::layer_of(id) {
         // A layer's own channels, then its user channels.

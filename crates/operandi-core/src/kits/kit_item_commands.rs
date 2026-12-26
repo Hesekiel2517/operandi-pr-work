@@ -29,7 +29,6 @@ impl Editor {
     /// Kit items. Returns the undo step's label.
     pub(crate) fn item_command_kit(&mut self, cmd: Command) -> Result<&'static str> {
         Ok(match cmd {
-            Command::AddKitItem(id) => self.add_kit_item_after(&id, self.scene.selection.item)?,
             Command::AddKitMaterial { kind, selected } => {
                 let kind = crate::kits::kit_materials::kind(&kind)
                     .ok_or_else(|| format!("No turned-on kit has material type {kind}"))?;

@@ -144,6 +144,8 @@ struct ClothRun {
     bend_scale: Vec<f32>,
     /// The springs as VBD sees them; `None` with XPBD.
     springs: Option<crate::cloth_vbd::Springs>,
+    /// The lines as Cosserat rods (their bend and twist).
+    rods: Arc<crate::cloth_rod::Rods>,
     /// The cloth with its burnt points' and torn springs' triangles and
     /// lines gone, for the points last burnt (`ClothFrame::removed`) and
     /// the springs last torn: made again only when more burn or tear, and
@@ -260,6 +262,7 @@ impl ClothRun {
             edge_scale: self.edge_scale.clone(),
             bend_scale: self.bend_scale.clone(),
             springs: self.springs.clone(),
+            rods: self.rods.clone(),
             cut: Mutex::new(None),
         }
     }
@@ -341,6 +344,9 @@ pub(crate) struct ClothWorld {
     /// How much of the material leant on each point, kg
     /// (`weigh_by_grains`).
     grain_mass: Vec<(ClothId, u32, f32)>,
+    /// How the material moved where it met each cloth point in that
+    /// frame, m/s (`weigh_by_grains`).
+    grain_flow: Vec<(ClothId, u32, [f32; 3])>,
     /// The cloths that meet other cloths (`cloth_cloth.rs`), and what
     /// they pushed on each other this frame, per cloth, point and impulse.
     sheets: Vec<crate::flip_cloth::ClothSheet>,
@@ -477,6 +483,7 @@ impl ClothWorld {
             pressed: Vec::new(),
             grains: Vec::new(),
             grain_mass: Vec::new(),
+            grain_flow: Vec::new(),
             sheets: crate::flip_cloth::ClothSheet::meeting(&setup.cloths),
             between: Mutex::new(Vec::new()),
             between_mass: Mutex::new(BTreeMap::new()),
@@ -491,9 +498,16 @@ impl ClothWorld {
 
     /// How much material leant on each cloth point in that frame, kg
     /// (`cloth_grains.rs`): the point carries that along. Points left out
-    /// are laden by what their push would hold up.
-    pub fn weigh_by_grains(&mut self, masses: Vec<(ClothId, u32, f32)>) {
+    /// are laden by what their push would hold up. `flow`: how the
+    /// material moved where it met each point (m/s): no push takes a point
+    /// past it.
+    pub fn weigh_by_grains(
+        &mut self,
+        masses: Vec<(ClothId, u32, f32)>,
+        flow: Vec<(ClothId, u32, [f32; 3])>,
+    ) {
         self.grain_mass = masses;
+        self.grain_flow = flow;
     }
 
     /// What the liquids' pressure did to the cloth in the frame about to
@@ -518,6 +532,8 @@ impl ClothWorld {
                     velocities: vec![[0.0; 3]; n],
                     values,
                     torn: Vec::new(),
+                    turns: Vec::new(),
+                    spins: Vec::new(),
                 }
             })
             .collect()
@@ -574,6 +590,8 @@ impl ClothWorld {
             let grains = (Grains::of(
                 (&self.grains, &pushed),
                 (&self.grain_mass, &leant),
+                &self.grain_flow,
+                (&run.mass, &cloth.velocities),
                 (run.desc.id, n),
                 fall,
                 self.frame_seconds,
@@ -684,6 +702,12 @@ impl ClothWorld {
         // far enough (`cloth_self::Near`).
         let mut near = crate::cloth_self::Near::default();
         let holding = cloth.values.get(crate::values::HOLDING);
+        // The ropes' turns (XPBD only: VBD ropes of light hair shook
+        // without them already, and the rods' projections after the VBD
+        // solve shook a resting curl apart).
+        let rods = &run.rods;
+        let mut turning = (!rods.is_empty() && run.springs.is_none())
+            .then(|| rods.start(&cloth.turns, &cloth.spins));
         for k in 0..substeps {
             if abort.asked() {
                 return;
@@ -709,6 +733,9 @@ impl ClothWorld {
             for &(i, local) in &run.pins {
                 x[i as usize] = pin_frame.rotation * local + pin_frame.translation;
             }
+            if let Some(at) = turning.as_mut() {
+                rods.predict(at, keep, h);
+            }
             if let Some(held) = drive.and_then(|d| d.held.as_deref()) {
                 cloth_drive::hold(held, &start, t, &mut x);
             }
@@ -729,6 +756,10 @@ impl ClothWorld {
                 Vec::new()
             };
             solve_springs(run, &mut x, h, &planes);
+            if let Some(at) = turning.as_mut() {
+                let bend = (d.bend_compliance, pin_frame.rotation);
+                rods.hold(at, (&run.inv_mass, &mut x), bend, h);
+            }
             if touches {
                 solved.copy_from_slice(&x);
             }
@@ -757,22 +788,7 @@ impl ClothWorld {
                 }
             }
             if d.self_collide && d.thickness > 0.0 {
-                let before = x.clone();
-                let mut still = vec![Vector::ZERO; x.len()];
-                self_collide(run, (&rest_points, &piece), (&prev, &mut still), &mut x);
-                let contact = crate::cloth_self::SelfContact {
-                    triangles: &run.desc.triangles,
-                    edges: &run.edges,
-                    inv_mass: &run.inv_mass,
-                    rest: &rest_points,
-                    piece: &piece,
-                    gap: 2.0 * d.thickness,
-                    friction: d.friction,
-                };
-                crate::cloth_self::collide_surfaces(&contact, &mut x, &prev, &mut still, &mut near);
-                for i in 0..x.len() {
-                    prev[i] += held_share(x[i] - before[i], still[i]);
-                }
+                hold_layers_apart(run, (&rest_points, &piece), (&mut x, &mut prev), &mut near);
             }
             if touches {
                 let moves = Moves {
@@ -803,6 +819,12 @@ impl ClothWorld {
             for i in 0..n {
                 v[i] = (x[i] - prev[i]) / h;
             }
+            if let Some(at) = turning.as_mut() {
+                rods.settle(at, h);
+            }
+        }
+        if let Some(at) = &turning {
+            (cloth.turns, cloth.spins) = rods.store(at);
         }
         cloth.positions = x.iter().map(|p| array(*p)).collect();
         cloth.velocities = v.iter().map(|p| array(*p)).collect();
@@ -1250,6 +1272,34 @@ fn push_out(ids: &[usize], weights: &[f32], shift: Vector, w: &[f32], x: &mut [V
     }
 }
 
+/// Self-collision for one substep: points off the cloth's triangles,
+/// then the surfaces kept apart with their friction, which holds back
+/// some of each point's start (`prev`).
+fn hold_layers_apart(
+    run: &ClothRun,
+    (rest_points, piece): (&[Vector], &[u32]),
+    (x, prev): (&mut [Vector], &mut [Vector]),
+    near: &mut crate::cloth_self::Near,
+) {
+    let d = &run.desc;
+    let before = x.to_vec();
+    let mut still = vec![Vector::ZERO; x.len()];
+    self_collide(run, (rest_points, piece), (prev, &mut still), x);
+    let contact = crate::cloth_self::SelfContact {
+        triangles: &d.triangles,
+        edges: &run.edges,
+        inv_mass: &run.inv_mass,
+        rest: rest_points,
+        piece,
+        gap: 2.0 * d.thickness,
+        friction: d.friction,
+    };
+    crate::cloth_self::collide_surfaces(&contact, x, prev, &mut still, near);
+    for i in 0..x.len() {
+        prev[i] += held_share(x[i] - before[i], still[i]);
+    }
+}
+
 /// Each point's mass from the triangles and lines of `desc` that `keep`
 /// takes: a triangle's mass goes in thirds to its corners, a line's in
 /// halves to its ends (a line listed twice counts once).
@@ -1289,6 +1339,11 @@ fn prepare(desc: ClothDesc) -> ClothRun {
     let line_set: BTreeSet<(u32, u32)> = (desc.lines.iter())
         .map(|&[i, j]| (i.min(j), i.max(j)))
         .collect();
+    let rods = {
+        let unframe = rapier_pose(desc.frame).rotation.inverse();
+        let rods = crate::cloth_rod::Rods::new(&p, &line_set, &mass, (&desc.pinned, unframe));
+        Arc::new(rods)
+    };
     let mut along: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     for &(i, j) in &line_set {
         along.entry(i).or_default().push(j);
@@ -1380,6 +1435,7 @@ fn prepare(desc: ClothDesc) -> ClothRun {
         springs,
         closed: cloth_hold::closed(&desc.triangles),
         hold: 0.0,
+        rods,
         desc,
         inv_mass,
         mass,
@@ -1420,7 +1476,6 @@ fn solve_springs(
         (ClothSolver::Vbd { passes }, Some(springs)) => {
             let predicted = x.to_vec();
             let step = crate::cloth_vbd::Step {
-                mass: &run.mass,
                 inv_mass: &run.inv_mass,
                 predicted: &predicted,
                 planes,

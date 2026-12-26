@@ -322,7 +322,8 @@ pub(crate) static GROUPS: &[Group] = &[
     ),
     group!(
         "units",
-        [DistanceUnits, Grid],
+        // Display: Viewport Fit Factor.
+        [DistanceUnits, Grid, Display],
         units_preferences,
         units_preferences::UnitsPreferences,
         |a, old| {

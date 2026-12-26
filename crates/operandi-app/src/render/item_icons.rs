@@ -94,7 +94,33 @@ fn role(item: &Item) -> Role {
     })
 }
 
+/// The physics items' own icons. A mesh that only takes part in a
+/// simulation (a body, a cloth, a smoke source) keeps its mesh icon.
+/// Particle Surface still borrows the mesh icon until it has its own.
+fn physics_icon(item: &Item) -> Option<Icon> {
+    Some(if item.is_dynamics_solver() {
+        Icon::ListDynamicsSolver
+    } else if item.is_physics_constraint() {
+        Icon::ListDynamicsConstraint
+    } else if item.is_physics_force() {
+        Icon::ListDynamicsForce
+    } else if item.is_particle_emitter() {
+        Icon::ListParticleEmitter
+    } else if item.is_particles() {
+        Icon::ListParticles
+    } else if item.is_whitewater() {
+        Icon::ListWhitewater
+    } else if item.smoke_domain().is_some() {
+        Icon::ListSmokeDomain
+    } else {
+        return None;
+    })
+}
+
 pub(crate) fn row_icon(item: &Item) -> RowIcon {
+    if let Some(icon) = physics_icon(item) {
+        return RowIcon::Icon(icon);
+    }
     RowIcon::Icon(match role(item) {
         Role::Effector => Icon::ListEffector,
         Role::Falloff => Icon::ListFalloff,
@@ -153,5 +179,44 @@ mod tests {
             assert_eq!(row_icon(item), RowIcon::Icon(icon), "{label}");
         }
         assert_eq!(seen.len(), catalog.entries.len());
+    }
+
+    /// Every physics item draws its own picture in the lists, not the cube
+    /// or the icon of the mesh or volume it is built on.
+    #[test]
+    fn physics_items_show_their_own_icons() {
+        let mut app = Operandi::empty();
+        // One scene, in this order: a constraint needs a body to hold and
+        // an emitter needs a Particles item.
+        for (command, icon) in [
+            ("item.create mesh", Icon::ListMesh),
+            ("operandi.physics.makeDynamic", Icon::ListDynamicsSolver),
+            (
+                "operandi.physics.constraint.add type:hinge",
+                Icon::ListDynamicsConstraint,
+            ),
+            (
+                "operandi.physics.force.add type:wind",
+                Icon::ListDynamicsForce,
+            ),
+            (
+                "operandi.physics.particles.add type:disc",
+                Icon::ListParticles,
+            ),
+            (
+                "operandi.physics.emitter.add type:sphere",
+                Icon::ListParticleEmitter,
+            ),
+            ("operandi.physics.smoke.add", Icon::ListSmokeDomain),
+        ] {
+            operandi_core::command_line::run_line(&mut app.editor, command)
+                .expect("a scene command")
+                .unwrap_or_else(|e| panic!("{command}: {e}"));
+            let shown: Vec<_> = app.editor.scene.items.iter().map(row_icon).collect();
+            assert!(shown.contains(&RowIcon::Icon(icon)), "{command}: {shown:?}");
+        }
+        // The body still looks like the mesh it is.
+        let shown: Vec<_> = app.editor.scene.items.iter().map(row_icon).collect();
+        assert!(shown.contains(&RowIcon::Icon(Icon::ListMesh)), "{shown:?}");
     }
 }

@@ -304,6 +304,9 @@ impl RapierSolver {
             let angvel = body.angvel() + vector(push.angular);
             body.set_linvel(linvel, true);
             body.set_angvel(angvel, true);
+            if push.torque != [0.0; 3] {
+                body.apply_torque_impulse(vector(push.torque), true);
+            }
         }
     }
 
@@ -432,6 +435,7 @@ impl RapierSolver {
             mpms: Vec::new(),
             smokes: Vec::new(),
             whitewaters: Vec::new(),
+            worlds: Vec::new(),
             shapes: Vec::new(),
             body_values: Default::default(),
             constraint_values: Default::default(),

@@ -11,7 +11,7 @@ use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
 use operandi_core::physics_whitewater::{
     BUOYANCY_LIMIT, DRAG_LIMIT, LIFETIME_LIMIT, PARTICLE_LIMIT, RATE_LIMIT, SHARPNESS_LIMIT,
-    SPEED_LIMIT, Whitewater, WhitewaterEdit,
+    SIZE_LIMIT, SPEED_LIMIT, Whitewater, WhitewaterEdit,
 };
 use operandi_core::physics_whitewater_commands::WhitewaterCommand;
 
@@ -48,6 +48,9 @@ impl Operandi {
         });
         crate::form::rows::section(ui, "Amount", false, |ui| {
             amount_rows(ui, &mut next);
+        });
+        crate::form::rows::section(ui, "Look", false, |ui| {
+            look_rows(ui, &mut next);
         });
         if let Some(edit) = whitewater_change(&old, &next) {
             self.run(Command::Physics(PhysicsCommand::Whitewater(
@@ -158,6 +161,11 @@ fn tip(label: &str) -> &'static str {
         "Buoyancy" => "How hard bubbles rise: times gravity, against it",
         "Bubble Drag" => "How fast a bubble takes on the liquid's motion: more follows it closer",
         "Spray Drag" => "How fast the air slows spray",
+        "Size" => {
+            "A new particle's size: 1 shows points and Instancer copies as they are. \
+             It is the particle's scale value, which a rule can change"
+        }
+        "Size Random" => "How much smaller or bigger each particle is, by chance: 0 to 1",
         _ => "",
     }
 }
@@ -276,6 +284,29 @@ fn amount_rows(ui: &mut Ui, next: &mut Whitewater) {
     });
 }
 
+/// The kinds a Look switch shows, in `Whitewater::shown` order.
+const KIND_NAMES: [&str; 3] = ["Show Spray", "Show Foam", "Show Bubbles"];
+
+/// Size, Size Random, and which kinds the points show.
+fn look_rows(ui: &mut Ui, next: &mut Whitewater) {
+    number(ui, "Size", &mut next.size, (0.01, SIZE_LIMIT), "");
+    crate::option_row::field_row(ui, "Size Random", |ui| {
+        ui.add(
+            crate::numeric_tab::DragValue::new(&mut next.size_random)
+                .speed(0.01)
+                .range(0.0..=1.0)
+                .max_decimals(3),
+        )
+        .on_hover_text(tip("Size Random"));
+    });
+    for (shown, name) in next.shown.iter_mut().zip(KIND_NAMES) {
+        crate::option_row::check(ui, name, shown).on_hover_text(
+            "Off leaves this kind out of the points, and so out of an Instancer \
+             or Particle Surface on them. It is still simulated",
+        );
+    }
+}
+
 /// The one setting the tab changed this frame, as an edit.
 fn whitewater_change(old: &Whitewater, new: &Whitewater) -> Option<WhitewaterEdit> {
     use WhitewaterEdit as E;
@@ -320,6 +351,11 @@ fn whitewater_change(old: &Whitewater, new: &Whitewater) -> Option<WhitewaterEdi
         end(old.spray_drag, new.spray_drag, E::SprayDrag),
         (old.max_particles != new.max_particles).then_some(E::MaxParticles(new.max_particles)),
         (old.seed != new.seed).then_some(E::Seed(new.seed)),
+        end(old.size, new.size, E::Size),
+        end(old.size_random, new.size_random, E::SizeRandom),
+        (0..KIND_NAMES.len())
+            .find(|&k| old.shown[k] != new.shown[k])
+            .map(|k| E::Show(k, new.shown[k])),
     ];
     edits.into_iter().flatten().next()
 }

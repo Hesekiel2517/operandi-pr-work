@@ -108,6 +108,19 @@ fn holding_suspends_the_tool_and_release_brings_it_back() {
 }
 
 #[test]
+fn a_click_inside_one_slow_frame_counts() {
+    let mut r = Rig::new();
+    r.press(Key::Q);
+    let at = r.corner();
+    r.frame(vec![
+        pointer(at, true, Modifiers::NONE),
+        pointer(at, false, Modifiers::NONE),
+    ]);
+    r.release(Key::Q);
+    assert_eq!(r.tool(), Some(Tool::Move), "back on release");
+}
+
+#[test]
 fn the_tool_comes_back_on_the_new_selection() {
     let mut r = Rig::new();
     r.press(Key::Q);

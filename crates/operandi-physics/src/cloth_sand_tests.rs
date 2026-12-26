@@ -370,3 +370,68 @@ fn an_app_sheet_dropped_on_resting_sand_lands_on_it() {
         assert!(sand < 1.5, "frame {f}: the sand flies at {sand} m/s");
     }
 }
+
+/// A strip `width` wide and `length` long, two points across and `n`
+/// along, `y` up, as the app makes a light ribbon: XPBD, stiff, with air
+/// drag.
+fn ribbon(n: usize, (length, width): (f32, f32), y: f32) -> ClothDesc {
+    let at: Vec<Vec3> = (0..2 * n)
+        .map(|p| {
+            let (i, j) = ((p / 2) as f32, (p % 2) as f32);
+            [
+                -length / 2.0 + i * length / (n - 1) as f32,
+                y,
+                (j - 0.5) * width,
+            ]
+        })
+        .collect();
+    let triangles = (0..n as u32 - 1)
+        .flat_map(|i| {
+            let a = 2 * i;
+            [[a, a + 1, a + 2], [a + 1, a + 3, a + 2]]
+        })
+        .collect();
+    let mut desc = ClothDesc::new(ClothId(CLOTH), at, triangles);
+    desc.solver = ClothSolver::Xpbd;
+    desc.mass_per_area = 0.2;
+    desc.thickness = 0.01;
+    desc.stretch_compliance = 0.0;
+    desc.bend_compliance = 0.01;
+    desc.drag_normal = 0.2;
+    desc.push_bodies = true;
+    desc
+}
+
+/// A ribbon 10 cm wide (two sand points across), its points some 0.1 g
+/// each, dropped on resting
+/// sand comes to rest on it. Sand stops at the cloth as it was at the
+/// slice's start, so it met a point again every substep and handed over
+/// every stop: on the little sand that leant on it the point took many
+/// times the speed it met the sand with, the other way, and the ribbon
+/// sprang about at up to 150 m/s.
+#[test]
+fn a_light_ribbon_dropped_on_resting_sand_comes_to_rest() {
+    let frames = 48;
+    let mut strip = ribbon(9, (0.8, 0.1), 0.3);
+    strip.mass_per_area = 0.02;
+    let setup = sandy([-0.6, 0.0, -0.25], [0.6, 0.2, 0.25], strip, frames);
+    let sim = run(setup, frames);
+    for f in [12, 24, 36, frames] {
+        let strip = cloth(&sim, f);
+        let (low, shakes) = (lowest(&sim, f), fastest(&strip.velocities));
+        let high = (strip.positions.iter())
+            .map(|p| p[1])
+            .fold(f32::MIN, f32::max);
+        let sand = fastest(&points(&sim, f).velocities);
+        println!(
+            "frame {f}: ribbon from {low:.3} to {high:.3}, at most {shakes:.2} m/s, sand {sand:.2} m/s"
+        );
+        assert!(shakes < 2.0, "frame {f}: the ribbon shakes at {shakes} m/s");
+        assert!(
+            (0.12..0.3).contains(&low),
+            "frame {f}: the ribbon's lowest point at {low}"
+        );
+        assert!(high < 0.35, "frame {f}: the ribbon sprang up to {high}");
+        assert!(sand < 1.5, "frame {f}: the sand flies at {sand} m/s");
+    }
+}

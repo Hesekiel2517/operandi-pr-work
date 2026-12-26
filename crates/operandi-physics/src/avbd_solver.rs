@@ -240,6 +240,12 @@ impl AvbdSolver {
             m.still = 0.0;
             m.v += Vector::from_array(push.linear);
             m.w += Vector::from_array(push.angular);
+            let body = &self.bodies[i];
+            if push.torque != [0.0; 3] && body.inertia.determinant() > 0.0 {
+                let r = Matrix::from_quat(m.q);
+                let inv_inertia = r * body.inertia.inverse() * r.transpose();
+                m.w += inv_inertia * Vector::from_array(push.torque);
+            }
         }
     }
 
@@ -697,6 +703,7 @@ impl AvbdSolver {
             mpms: Vec::new(),
             smokes: Vec::new(),
             whitewaters: Vec::new(),
+            worlds: Vec::new(),
             shapes: Vec::new(),
             body_values: Default::default(),
             constraint_values: Default::default(),

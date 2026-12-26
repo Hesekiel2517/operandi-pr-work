@@ -300,7 +300,16 @@ fn job<'a>(b: &'a Bridge, request: &Request) -> Result<(Job<'a>, Option<u64>)> {
         .renderer
         .as_deref()
         .unwrap_or(&scene.render.renderer);
-    let kit = renderer_of(id)?;
+    job_with(b, request, renderer_of(id)?)
+}
+
+/// `job` with its renderer found: `kit`, or Cycles for `None`.
+fn job_with<'a>(
+    b: &'a Bridge,
+    request: &Request,
+    kit: Option<operandi_core::kit_render::KitRenderer>,
+) -> Result<(Job<'a>, Option<u64>)> {
+    let scene = &b.editor.scene;
     let evaluated = b.editor.evaluated(operandi_core::evaluate::Purpose::Final);
     let mut meshes = operandi_cycles::scene_meshes(&evaluated)?;
     let mut outputs = scene.shading_tree().render_outputs();
@@ -330,7 +339,7 @@ fn job<'a>(b: &'a Bridge, request: &Request) -> Result<(Job<'a>, Option<u64>)> {
         notes.extend(plan.notes.iter().cloned());
     } else {
         // Physics stage 7: smoke and fire (VDB Volume items), Cycles only.
-        notes.extend(settings.add_scene_volumes(scene));
+        notes.extend(settings.add_scene_volumes(&evaluated));
     }
     let kit = kit.zip(plan.map(|p| p.names));
     let job = Job {
@@ -492,4 +501,49 @@ pub fn shrunk_png(rgba: &[u8], width: u32, height: u32, max_size: u32) -> Result
         }
     }
     png_bytes(w, h, &out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use operandi_core::{Command, command_line};
+
+    /// A simulated Smoke Domain has no file of its own in the document:
+    /// only the evaluated scene names its current frame. The render took
+    /// the document's, so fire and smoke were missing from every still.
+    #[test]
+    fn a_simulated_fire_is_in_the_render() {
+        let mut b = Bridge::new();
+        let e = &mut b.editor;
+        e.dispatch(Command::NewMesh).unwrap();
+        let burner = e.scene.active_mut().unwrap();
+        burner.mesh = operandi_core::cube_geometry(glam::DVec3::ZERO, glam::DVec3::splat(0.3))
+            .unwrap()
+            .into();
+        burner.transform.translation = glam::dvec3(0., 0.3, 0.);
+        let burner = burner.id;
+        let source = format!("operandi.physics.smoke.source item:{burner} type:fire");
+        command_line::run_line(e, &source)
+            .expect("headless")
+            .unwrap();
+        let domain = e.scene.smoke_domains().next().unwrap().id;
+        let coarse = format!("operandi.physics.smoke.set item:{domain} attr:voxelSize value:0.2");
+        command_line::run_line(e, &coarse)
+            .expect("headless")
+            .unwrap();
+        if command_line::run_line(e, "operandi.physics.simulate frame:8")
+            .expect("headless")
+            .is_err()
+        {
+            return; // no physics in this build
+        }
+        let frame = e.scene.time.rate.tick_of(6);
+        e.set_current_time(frame, false).unwrap();
+
+        let args = json!({"path": std::env::temp_dir().join("fire.png")});
+        let request = request(args.as_object().unwrap()).unwrap();
+        let (job, _) = job_with(&b, &request, None).unwrap();
+        let volumes = job.settings.volumes.len();
+        assert_eq!(volumes, 1, "the fire's volume; notes: {:?}", job.notes);
+    }
 }

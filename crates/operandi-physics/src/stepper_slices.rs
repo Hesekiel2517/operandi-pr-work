@@ -182,7 +182,7 @@ impl Stepper {
         }
         if let (Some(mpms), Some(cloths)) = (&self.mpms, &mut self.cloths) {
             cloths.push_by_grains(mpms.take_cloth_grains());
-            cloths.weigh_by_grains(mpms.take_cloth_grain_masses());
+            cloths.weigh_by_grains(mpms.take_cloth_grain_masses(), mpms.take_cloth_grain_flow());
         }
     }
 }
@@ -201,6 +201,7 @@ fn slice_states(before: &FrameState, now: &FrameState, slice: Slice) -> (FrameSt
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         shapes: now.shapes.clone(),
         body_values: Default::default(),
         constraint_values: Default::default(),

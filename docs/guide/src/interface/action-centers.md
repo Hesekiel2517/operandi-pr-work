@@ -129,6 +129,19 @@ With the **Automatic** (or no) Action Center, the center also counts the selecte
 
 **Origin**, **Parent** and **Pivot** keep their fixed centers when Symmetry is on.
 
+### Where the mirror plane is
+
+New shapes and edits count from different places:
+
+- **New shapes** mirror across the work plane's own **X**, **Y** or **Z**, tilt included, whether **Work Plane** is on or off in the Symmetry options. So do Create points and Pen polygons. With the Automatic work plane they mirror across the world's axes, even in a mesh you have moved or turned.
+- **Edits** of points, edges and polygons you already have mirror across the mesh's own axes. Turn **Work Plane** on to mirror them across the work plane's axes instead.
+
+**Offset** moves the mirror plane along whichever axis is in use.
+
+So a pair you draw on a tilted work plane is only treated as a pair later if **Work Plane** is on. With it off, moving one half leaves the other where it is. That is meant, not a bug. The same goes for a pair drawn in a mesh you have moved or turned.
+
+In a mesh you have scaled, or that has a parent, edits with **Work Plane** on use the mesh's own axes through the work plane's center, and leave **Offset** out. The same goes for an **Arbitrary** axis with a tilted plane, and in a turned mesh for **Y**, **Z** or an **Offset**.
+
 ### Local with Symmetry
 
 Under **Local** each cluster keeps its own center, and a cluster on the other side of the mirror plane moves as the mirror image of its twin. Select a patch on each arm of a figure, choose **Local** and move along blue or red: both patches move the same distance on their own arm, as mirror images.

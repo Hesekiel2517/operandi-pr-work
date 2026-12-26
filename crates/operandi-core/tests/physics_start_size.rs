@@ -45,7 +45,8 @@ fn a_new_material_is_as_fine_as_its_mesh_is_big() {
     assert_eq!(numbers(&e, glass), (0.01, 0.2));
     assert_eq!(numbers(&e, scaled), (0.01, 0.2));
 
-    // Another type keeps what was set.
+    // Another type keeps the Resolution that was set; the Margin, still
+    // liquid's start for this mesh, takes sand's.
     ok(
         &mut e,
         &format!("operandi.physics.continuum.set item:{glass} attr:resolution value:0.008"),
@@ -54,7 +55,48 @@ fn a_new_material_is_as_fine_as_its_mesh_is_big() {
         &mut e,
         &format!("operandi.physics.continuum.make item:{glass} type:sand"),
     );
-    assert_eq!(numbers(&e, glass), (0.008, 0.2));
+    assert_eq!(numbers(&e, glass), (0.008, 0.1));
+}
+
+/// Changing the type gives a setting still at the old type's start the
+/// new type's start, and keeps one the person set (physics QA, 25.12.).
+#[test]
+fn a_new_type_takes_its_own_start_where_nothing_was_set() {
+    let mut e = Editor::default();
+    let cube = add_box(&mut e, DVec3::splat(0.1), 1.0, 0.0);
+    ok(
+        &mut e,
+        &format!("operandi.physics.continuum.make item:{cube} type:sand"),
+    );
+    let sand = numbers(&e, cube);
+    ok(
+        &mut e,
+        &format!("operandi.physics.continuum.set item:{cube} attr:type value:liquid"),
+    );
+    assert_eq!(numbers(&e, cube), (0.01, 0.2), "liquid's own start");
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(numbers(&e, cube), sand, "one undo step");
+    // The Make menu does the same.
+    ok(
+        &mut e,
+        &format!("operandi.physics.continuum.make item:{cube} type:liquid"),
+    );
+    assert_eq!(numbers(&e, cube), (0.01, 0.2));
+    ok(
+        &mut e,
+        &format!("operandi.physics.continuum.make item:{cube} type:sand"),
+    );
+    assert_eq!(numbers(&e, cube), sand, "and back");
+    // A Resolution the person set stays; the Margin still follows.
+    ok(
+        &mut e,
+        &format!("operandi.physics.continuum.set item:{cube} attr:resolution value:0.008"),
+    );
+    ok(
+        &mut e,
+        &format!("operandi.physics.continuum.set item:{cube} attr:type value:liquid"),
+    );
+    assert_eq!(numbers(&e, cube), (0.008, 0.2));
 }
 
 #[test]
