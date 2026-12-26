@@ -14,10 +14,11 @@
 //!   that corner; otherwise their end points, centre in the middle.
 //! - Nothing selected in a component mode (WP-27): the active mesh's
 //!   visible polygons. Item mode (WP-28): the first selected item's
-//!   position and axes (several items: provisional, WP-Q5).
+//!   position and axes (several items: provisional, WP-Q5); with none
+//!   selected, the ground plane at the origin, whatever the view (WP-42).
 //!
-//! When the normals cancel (all six faces of a box) or there is nothing at
-//! all, the plane takes the major plane facing the view (`view_plane`,
+//! When the normals cancel (all six faces of a box) or a component mode has
+//! nothing at all to fit, the plane takes the major plane facing the view (`view_plane`,
 //! provisional, WP-Q4). Which way a fitted normal points: the way the
 //! polygons around the selection face, else toward the positive world axes.
 use crate::workplane_frame::{TINY, frame_from, major_frame};
@@ -32,8 +33,13 @@ pub const ALIGN_TO_SELECTION: &str = "operandi.workPlane.alignToSelection";
 /// major plane the automatic work plane is on in the view (the fallback
 /// orientation); the current plane's axes are kept for a single point.
 pub fn fit_workplane(scene: &Scene, view_plane: u8) -> Workplane {
+    let items_mode = scene.selection.mode == Mode::Item;
+    if items_mode && scene.selected_items().is_empty() {
+        // WP-42: fixed, with the centre and the rotation all zero.
+        return Workplane::fixed_with_frame(DVec3::ZERO, DMat3::IDENTITY);
+    }
     let fallback = major_frame(view_plane.min(2));
-    let (center, frame) = if scene.selection.mode == Mode::Item {
+    let (center, frame) = if items_mode {
         fit_item(scene)
     } else {
         fit_components(scene, fallback)

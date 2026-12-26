@@ -335,6 +335,26 @@ fn wp28_items_take_the_first_items_position_and_axes() {
     assert!(w.frame().abs_diff_eq(expected, 1e-9), "{}", w.frame());
 }
 
+/// WP-42: in Items mode with nothing selected the plane is fixed with its
+/// centre and rotation all zero, whichever way the view faces.
+#[test]
+fn wp42_items_mode_with_nothing_selected_is_flat_at_the_origin() {
+    let mut e = box_editor(Mode::Item);
+    let id = e.scene.selection.item.unwrap();
+    e.scene.item_mut(id).unwrap().transform.translation = DVec3::new(3., 4., 5.);
+    e.dispatch(Command::SelectItems(vec![])).unwrap();
+    assert!(e.scene.selected_items().is_empty());
+    for view_plane in 0..3 {
+        let w = fit_workplane(&e.scene, view_plane);
+        assert!(w.fixed, "from view plane {view_plane}");
+        assert_eq!(
+            (w.plane, w.center, w.rotation),
+            (0, DVec3::ZERO, None),
+            "from view plane {view_plane}"
+        );
+    }
+}
+
 #[test]
 fn a_turned_plane_is_accepted_saved_and_reopened() {
     let mut e = box_editor(Mode::Polygon);
