@@ -63,19 +63,19 @@ fn sources_of(rep: &Replicator) -> BTreeSet<u64> {
 }
 
 /// The Instancer to add to: the one that copies exactly `sources`, whatever
-/// it is called (MPR-03, MPR-05, MPR-08). `None` when there is none, and
-/// also when there are several (MPR-Q02).
+/// it is called (MPR-03, MPR-05, MPR-08). Of several, the newest: our own
+/// rule until it is measured (MPR-Q02). Older builds made one per stroke,
+/// so a new one there would only make the pile longer.
 fn instancer_of(scene: &Scene, sources: &[u64]) -> Option<u64> {
     let wanted: BTreeSet<u64> = sources.iter().copied().collect();
-    let mut found = scene.items.iter().filter(|item| {
+    let matching = scene.items.iter().filter(|item| {
         item.replicator.as_deref().is_some_and(|rep| {
             rep.variants.is_empty()
                 && sources_of(rep) == wanted
                 && takes_points(scene, item.id, rep.point_source)
         })
     });
-    let only = found.next()?.id;
-    found.next().is_none().then_some(only)
+    matching.map(|item| item.id).max()
 }
 
 /// Whether points can be added to `cloud_id` for Instancer `rep` alone: it

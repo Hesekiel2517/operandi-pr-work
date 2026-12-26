@@ -229,3 +229,28 @@ fn a_model_used_as_points_is_never_painted_into() {
     assert_eq!(instancers(&e).len(), 2);
     assert_eq!(*e.scene.item(second).unwrap(), model);
 }
+
+/// Older builds made an Instancer per stroke. Painting on in such a scene
+/// adds to the newest and makes no more (MPR-Q02, our own rule).
+#[test]
+fn an_older_scene_with_an_instancer_per_stroke_gets_no_more_of_them() {
+    let (mut e, _, _) = editor(1);
+    paint(&mut e, &[0.1]);
+    let first = e.scene.items[e.scene.items.len() - 3..].to_vec();
+    let shift = 100;
+    let (group, cloud, rep) = (first[0].id, first[1].id, first[2].id);
+    for (item, old) in first.iter().zip([group, cloud, rep]) {
+        let mut copy = item.clone();
+        copy.id = old + shift;
+        copy.parent = item.parent.map(|p| p + shift);
+        if let Some(r) = copy.replicator.as_mut() {
+            r.point_source = cloud + shift;
+        }
+        e.scene.items.push(copy);
+    }
+    e.scene.next_id += 2 * shift;
+    e.scene.validate().unwrap();
+    paint(&mut e, &[0.2]);
+    paint(&mut e, &[0.3]);
+    assert_eq!(counts(&e), [1, 3]);
+}
