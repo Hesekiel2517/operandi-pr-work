@@ -736,9 +736,9 @@ struct Pt {{ p: vec4<f32>, uv: vec4<f32>, n: vec4<f32>, slot: vec4<f32> }};
 
 /// The fixture's folder, relative to the repository root (the scene stores
 /// its image paths relative to it; `fixture_scene` makes them absolute).
-const FIXTURE_DIR: &str = "fixtures/viewport-image-textures";
+pub(crate) const FIXTURE_DIR: &str = "fixtures/viewport-image-textures";
 
-fn repo_root() -> std::path::PathBuf {
+pub(crate) fn repo_root() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
@@ -940,7 +940,10 @@ fn build_fixture_scene() -> operandi_core::Scene {
 }
 
 /// `scene` with its image paths made absolute under `root`.
-fn rooted(mut scene: operandi_core::Scene, root: &std::path::Path) -> operandi_core::Scene {
+pub(crate) fn rooted(
+    mut scene: operandi_core::Scene,
+    root: &std::path::Path,
+) -> operandi_core::Scene {
     for image in &mut scene.images {
         if std::path::Path::new(&image.path).is_relative() {
             image.path = root.join(&image.path).to_string_lossy().into_owned();

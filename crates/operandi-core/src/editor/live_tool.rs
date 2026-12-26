@@ -481,6 +481,26 @@ impl Editor {
         Ok(())
     }
 
+    pub(super) fn clear_selection(&mut self) -> Result<()> {
+        self.require_idle()?;
+        let before = self.scene.clone();
+        self.scene.clear_components();
+        if self.selection_start.is_none() && self.scene != before {
+            self.record_selection("Clear Selection".into(), before);
+        }
+        Ok(())
+    }
+
+    pub(super) fn drop_items(&mut self, rows: bool) -> Result<()> {
+        self.require_idle()?;
+        let before = self.scene.clone();
+        self.scene.select_item(None);
+        if rows || self.scene != before {
+            self.record("Drop Items".into(), before);
+        }
+        Ok(())
+    }
+
     /// Sketch Extrude along an explicit world path in one step.
     pub(super) fn handle_sketch_extrude_once(&mut self, path: Vec<DVec3>) -> Result<()> {
         if self.session.live.is_some() {
@@ -630,9 +650,8 @@ impl Editor {
             )?
         };
         geometry.validate()?;
-        let geometry =
-            crate::user_defaults::primitive_symmetry(self.active_symmetry()).doubled(geometry)?;
-        // Made at the world origin like the drawn tools, then mapped into a
+        let geometry = self.new_shape_in_world(&scene, geometry)?;
+        // Made at the work plane's centre (WPT-11, WPT-14) like the drawn tools, then mapped into a
         // moved mesh's local space (provisional, PRIM-MOVED-Q01).
         let geometry = scene.mesh_world_to_local(item_id, geometry)?;
         crate::append_geometry(

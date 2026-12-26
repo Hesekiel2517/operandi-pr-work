@@ -472,7 +472,7 @@ pub fn twist_bevel_geometry(
         keep_cap_uvs: o.keep_cap_uvs,
         ..BevelOptions::default()
     };
-    let BevelResult { mesh, selected } =
+    let BevelResult { mesh, selected, .. } =
         crate::bevel::bevel_placed(mesh, selected, o.group_polygons, &bevel, &placer).map_err(
             |e| {
                 if e.contains("Bevel") {

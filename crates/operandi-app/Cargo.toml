@@ -21,6 +21,8 @@ operandi-mcp = { path = "../operandi-mcp" }
 # File > Render Viewport (Cycles); links Cycles only with the `cycles` feature.
 operandi-cycles = { path = "../operandi-cycles" }
 operandi-kit-worker = { path = "../operandi-kit-worker" }
+# Kits in their own processes: starting, watching and calling them.
+operandi-kit-host = { path = "../operandi-kit-host" }
 # Python scripting; embeds CPython only with the `python` feature (on by default).
 operandi-python = { path = "../operandi-python" }
 # File > Export ▸ USD; links OpenUSD only with the `usd` feature. Import

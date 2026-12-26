@@ -93,6 +93,9 @@ open.
 Choose **File > Import…** to add a model to the current scene. Supported
 formats include OBJ, STL, glTF, FBX, USD and [Alembic](reference/abc-files.md).
 
+If Operandi says a file is **probably damaged**, nothing was imported and
+your scene is as it was. Export or download the file again.
+
 A scene saved by a newer Operandi than the one you are running may not
 open: Operandi then says the scene was saved by a newer version. Update
 Operandi to open it. Scenes from older versions always open.
@@ -178,7 +181,8 @@ You move around with the **Alt** key held down and a mouse drag in the
 **Top**, **Bottom**, **Front**, **Back**, **Left** and **Right** views
 always face the same way: there the orbit drag slides the view instead,
 and the look around drag does nothing. To turn, switch the view to
-**Perspective** or **Orthographic** in its view menu.
+**Perspective** or **Orthographic** in its view menu. **Bottom** is
+**Top** seen from below: X points left and Z points down.
 
 As soon as you hold the keys over a view, and while you drag, the
 pointer shows what the drag does: a circular arrow to orbit (also for
@@ -244,4 +248,6 @@ drag is its own undo step.
   frame your model.
 - How to undo and redo.
 
-Next, meet the rest of the window in [Interface](interface/window.md).
+Next, meet the rest of the window in [Interface](interface/window.md), or make
+something move, bend or shine: [Animation basics](animation/basics.md),
+[Rigging basics](rigging/basics.md), [Rendering basics](rendering/basics.md).

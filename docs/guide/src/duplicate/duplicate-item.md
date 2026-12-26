@@ -20,6 +20,10 @@ Input Map.
 stay with the original. **Duplicate Hierarchy** copies every child too and
 keeps the links between them; the copies are selected.
 
+A copy made with **Duplicate**, **Duplicate Hierarchy** or **Instance** joins
+every item group its source is in. Copied children join their own sources'
+groups.
+
 In-place duplicates and item instances keep the source item's center and
 pivot, including when the source came from an imported scene.
 

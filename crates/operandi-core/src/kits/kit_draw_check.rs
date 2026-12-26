@@ -30,6 +30,11 @@ pub enum DrawError {
     UnsupportedDepth,
     /// A space the profile doesn't take (screen points in an item drawing).
     UnsupportedSpace,
+    /// A preview mesh where the profile takes none (tool guides, widgets).
+    MeshRefused,
+    /// A kit colour where the profile takes none: tool guides and widgets
+    /// keep the theme's (UIC-331 gives colours to item drawings).
+    ColorRefused,
 }
 
 impl DrawError {
@@ -42,6 +47,8 @@ impl DrawError {
             Self::HandleRefused => "item drawings can't have handles",
             Self::UnsupportedDepth => "labels and screen-space marks must use overlay depth",
             Self::UnsupportedSpace => "item drawings can't use logical points",
+            Self::MeshRefused => "only kit item drawings can have a preview mesh",
+            Self::ColorRefused => "only kit item drawings can choose their own colours",
         }
     }
 }
@@ -63,6 +70,10 @@ pub struct Profile<'a> {
     pub flat_logical: bool,
     /// A ring's normal must have a direction (a 3D ring is drawn round it).
     pub ring_normal: bool,
+    /// Preview meshes are allowed (kit item drawings).
+    pub meshes: bool,
+    /// Primitives may carry the kit's own colour (kit item drawings).
+    pub colors: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -71,6 +82,8 @@ pub enum Handles<'a> {
     Declared(&'a [HandleId]),
     /// Any handle refuses the list.
     Refused,
+    /// The list names its own; several marks may be one handle.
+    Own,
     /// Handles aren't read (widget canvases use hit regions instead).
     Ignored,
 }
@@ -97,6 +110,21 @@ impl<'a> Profile<'a> {
             max_label_bytes: MAX_LABEL_BYTES,
             flat_logical: true,
             ring_normal: true,
+            meshes: false,
+            colors: false,
+        }
+    }
+
+    /// What an event tool draws (kit_tool_events.rs). It is as long as the
+    /// tool needs: a pen has a mark for every point.
+    pub fn event_tool() -> Self {
+        /// About sixteen thousand points or lines.
+        const MAX_EVENT_TOOL_BYTES: usize = 1 << 20;
+        Self {
+            handles: Handles::Own,
+            max_primitives: None,
+            max_bytes: Some(MAX_EVENT_TOOL_BYTES),
+            ..Self::tool(&[])
         }
     }
 
@@ -115,6 +143,8 @@ impl<'a> Profile<'a> {
             max_label_bytes: MAX_LABEL_BYTES,
             flat_logical: false,
             ring_normal: false,
+            meshes: false,
+            colors: false,
         }
     }
 
@@ -131,6 +161,8 @@ impl<'a> Profile<'a> {
             max_label_bytes: MAX_LABEL_BYTES,
             flat_logical: true,
             ring_normal: true,
+            meshes: true,
+            colors: true,
         }
     }
 }
@@ -141,12 +173,23 @@ pub fn byte_size(list: &[DrawPrimitive]) -> usize {
     /// Space, depth, role, handle and the primitive's fixed numbers.
     const PRIMITIVE_BYTES: usize = 64;
     const POINT_BYTES: usize = 3 * size_of::<f64>();
+    const TRIANGLE_BYTES: usize = 3 * size_of::<u32>();
+    const COLOR_BYTES: usize = 3 * size_of::<f32>();
     list.iter()
         .map(|draw| {
             PRIMITIVE_BYTES
                 + match &draw.primitive {
                     Primitive::Polyline { points, .. } => points.len() * POINT_BYTES,
                     Primitive::Label { text, .. } => text.len(),
+                    Primitive::Mesh {
+                        points,
+                        triangles,
+                        colors,
+                    } => {
+                        points.len() * POINT_BYTES
+                            + triangles.len() * TRIANGLE_BYTES
+                            + colors.len() * COLOR_BYTES
+                    }
                     _ => 0,
                 }
         })
@@ -174,10 +217,23 @@ pub fn check(list: &[DrawPrimitive], profile: &Profile<'_>) -> Result<(), DrawEr
                 _ => {}
             }
         }
-        if draw.depth == Depth::Tested
-            && (profile.overlay_only
-                || draw.space == Space::LogicalPoints
-                || matches!(draw.primitive, Primitive::Label { .. }))
+        if let Some(color) = draw.color {
+            if !profile.colors {
+                return Err(DrawError::ColorRefused);
+            }
+            if !color.iter().all(|c| (0. ..=1.).contains(c)) {
+                return Err(DrawError::InvalidPrimitive);
+            }
+        }
+        let mesh = matches!(draw.primitive, Primitive::Mesh { .. });
+        if mesh && !profile.meshes {
+            return Err(DrawError::MeshRefused);
+        }
+        if (mesh && draw.depth == Depth::Overlay)
+            || draw.depth == Depth::Tested
+                && (profile.overlay_only
+                    || draw.space == Space::LogicalPoints
+                    || matches!(draw.primitive, Primitive::Label { .. }))
         {
             return Err(DrawError::UnsupportedDepth);
         }
@@ -215,6 +271,19 @@ fn check_primitive(draw: &DrawPrimitive, profile: &Profile<'_>) -> Result<(), Dr
         Primitive::Polyline { points, .. } => {
             points.len() >= MIN_POLYLINE_POINTS && points.iter().all(position)
         }
+        Primitive::Mesh {
+            points,
+            triangles,
+            colors,
+        } => {
+            let corner = |c: &u32| (*c as usize) < points.len();
+            let channel = |c: &f32| (0. ..=1.).contains(c);
+            !triangles.is_empty()
+                && points.iter().all(position)
+                && triangles.iter().flatten().all(corner)
+                && (colors.is_empty() || colors.len() == points.len())
+                && colors.iter().flatten().all(channel)
+        }
     };
     valid.then_some(()).ok_or(DrawError::InvalidPrimitive)
 }
@@ -223,8 +292,8 @@ fn check_primitive(draw: &DrawPrimitive, profile: &Profile<'_>) -> Result<(), Dr
 pub const RING_SEGMENTS: usize = 32;
 
 /// `primitive`'s straight pieces, in its own space: one for a line, the
-/// ring's chords, the polyline's sides (and its closing side). Points and
-/// labels have none. Dashing is the caller's: it depends on the view.
+/// ring's chords, the polyline's sides (and its closing side). Points,
+/// labels and preview meshes have none. Dashing is the caller's: it depends on the view.
 pub fn segments(primitive: &Primitive) -> Vec<[[f64; 3]; 2]> {
     match primitive {
         Primitive::Line { start, end } => vec![[*start, *end]],
@@ -248,7 +317,7 @@ pub fn segments(primitive: &Primitive) -> Vec<[[f64; 3]; 2]> {
             }
             out
         }
-        Primitive::Point { .. } | Primitive::Label { .. } => Vec::new(),
+        Primitive::Point { .. } | Primitive::Label { .. } | Primitive::Mesh { .. } => Vec::new(),
     }
 }
 
@@ -269,6 +338,15 @@ mod tests {
             role: ThemeRole::Guide,
             handle: None,
             primitive,
+            color: None,
+        }
+    }
+
+    fn triangle(triangles: Vec<[u32; 3]>, colors: Vec<[f32; 3]>) -> Primitive {
+        Primitive::Mesh {
+            points: vec![[0.; 3], [1., 0., 0.], [0., 1., 0.]],
+            triangles,
+            colors,
         }
     }
 
@@ -410,6 +488,84 @@ mod tests {
         assert_eq!(
             check(&[mark(Space::WorldMetres, Depth::Overlay, line)], &profile),
             Err(DrawError::UnsupportedSpace)
+        );
+    }
+
+    #[test]
+    fn a_preview_mesh_is_checked_whole_and_only_items_take_one() {
+        let profile = Profile::item(1 << 20);
+        let ok = mark(
+            Space::ItemMetres,
+            Depth::Tested,
+            triangle(vec![[0, 1, 2]], vec![]),
+        );
+        assert_eq!(check(std::slice::from_ref(&ok), &profile), Ok(()));
+        assert!(segments(&ok.primitive).is_empty());
+        let coloured = triangle(vec![[0, 1, 2]], vec![[1., 0., 0.]; 3]);
+        assert_eq!(
+            check(
+                &[mark(Space::ItemMetres, Depth::Tested, coloured)],
+                &profile
+            ),
+            Ok(())
+        );
+        for bad in [
+            triangle(vec![], vec![]),
+            triangle(vec![[0, 1, 3]], vec![]),
+            triangle(vec![[0, 1, 2]], vec![[1., 0., 0.]]),
+            triangle(vec![[0, 1, 2]], vec![[2., 0., 0.]; 3]),
+        ] {
+            assert_eq!(
+                check(&[mark(Space::ItemMetres, Depth::Tested, bad)], &profile),
+                Err(DrawError::InvalidPrimitive)
+            );
+        }
+        let mut overlay = ok.clone();
+        overlay.depth = Depth::Overlay;
+        assert_eq!(
+            check(&[overlay], &profile),
+            Err(DrawError::UnsupportedDepth)
+        );
+        let mut world = ok.clone();
+        world.space = Space::WorldMetres;
+        assert_eq!(
+            check(&[world.clone()], &Profile::tool(&[])),
+            Err(DrawError::MeshRefused)
+        );
+        // Points 72 B, one triangle 12 B, on top of the primitive's 64 B.
+        assert_eq!(byte_size(&[ok]), 64 + 72 + 12);
+    }
+
+    #[test]
+    fn only_item_drawings_take_a_colour_of_their_own_and_it_must_be_srgb() {
+        let mut red = mark(Space::ItemMetres, Depth::Tested, ring());
+        red.color = Some([1., 0., 0.]);
+        assert_eq!(
+            check(std::slice::from_ref(&red), &Profile::item(1 << 20)),
+            Ok(())
+        );
+        let mut bright = red.clone();
+        bright.color = Some([1.5, 0., 0.]);
+        assert_eq!(
+            check(&[bright], &Profile::item(1 << 20)),
+            Err(DrawError::InvalidPrimitive)
+        );
+        let mut nan = red.clone();
+        nan.color = Some([f32::NAN, 0., 0.]);
+        assert_eq!(
+            check(&[nan], &Profile::item(1 << 20)),
+            Err(DrawError::InvalidPrimitive)
+        );
+        red.space = Space::WorldMetres;
+        assert_eq!(
+            check(std::slice::from_ref(&red), &Profile::tool(&[])),
+            Err(DrawError::ColorRefused)
+        );
+        let mut flat = mark(Space::LogicalPoints, Depth::Overlay, ring());
+        flat.color = Some([0., 0., 1.]);
+        assert_eq!(
+            check(&[flat], &Profile::widget()),
+            Err(DrawError::ColorRefused)
         );
     }
 }

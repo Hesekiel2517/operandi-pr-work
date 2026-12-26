@@ -1,16 +1,53 @@
-//! `viewport_capture`'s `frame_item` and `full_copies` (#1966): a close
-//! look at one part without a helper camera, and Instancer copies drawn
-//! in full instead of as boxes, for this one picture. Both are put back
+//! `viewport_capture`'s `frame_item`, `full_copies` (#1966) and `clean`: a
+//! close look at one part without a helper camera, Instancer copies drawn
+//! in full instead of as boxes, and the shaded surfaces alone without
+//! wireframes, markers or grids, for this one picture. All are put back
 //! with the view once the picture is taken.
-use crate::view_display::ReplicatorDisplay;
+use crate::view_display::{
+    Drawing, Overlay, ReplicatorDisplay, Settings, ShowVertices, WorkPlaneShow,
+};
 use glam::DVec3;
 use serde_json::Value;
 
 /// What a capture changed that goes back afterwards.
 #[derive(Default)]
 pub(crate) struct CaptureRestore {
-    /// The Instancers drawing setting before `full_copies` changed it.
-    pub copies: Option<ReplicatorDisplay>,
+    /// The view's display settings before `full_copies` or `clean`
+    /// changed them.
+    pub display: Option<Settings>,
+}
+
+/// Leaves only the shaded surfaces: no wireframe, points, selection
+/// colours, glyphs, handles or grids.
+fn clean(settings: &mut Settings) {
+    settings.drawing = Drawing {
+        grid: false,
+        work_plane: WorkPlaneShow::Never,
+        item_mode_wireframe: false,
+        show_verts: false,
+        show_vertices: ShowVertices::Never,
+        uv_seams: false,
+        edge_weights: false,
+        symmetry_plane: false,
+        cameras: false,
+        lights: false,
+        locators: false,
+        texture_locators: false,
+        controls: false,
+        info: false,
+        selections: false,
+        ..settings.drawing
+    };
+    settings.active.overlay = Overlay::None;
+    settings.inactive.overlay = Overlay::None;
+}
+
+/// An on/off argument; left out is off.
+fn flag(args: &Value, key: &str) -> Result<bool, String> {
+    match args.get(key).filter(|v| !v.is_null()) {
+        None => Ok(false),
+        Some(v) => v.as_bool().ok_or_else(|| format!("{key} is true or false")),
+    }
 }
 
 /// The item ids `frame_item` names: one id or a list of them.
@@ -64,24 +101,24 @@ impl crate::Operandi {
             let (lo, hi) = frame_box(&self.editor, &ids)?;
             self.fit_view_to(lo, hi);
         }
-        let mut restore = CaptureRestore::default();
-        match args.get("full_copies").filter(|v| !v.is_null()) {
-            None => {}
-            Some(Value::Bool(false)) => {}
-            Some(Value::Bool(true)) => {
-                let drawing = &mut self.display.settings.drawing;
-                restore.copies = Some(drawing.replicators);
-                drawing.replicators = ReplicatorDisplay::All;
-            }
-            Some(_) => return Err("full_copies is true or false".into()),
+        let (copies, bare) = (flag(args, "full_copies")?, flag(args, "clean")?);
+        let settings = &mut self.display.settings;
+        let restore = CaptureRestore {
+            display: (copies || bare).then_some(*settings),
+        };
+        if copies {
+            settings.drawing.replicators = ReplicatorDisplay::All;
+        }
+        if bare {
+            clean(settings);
         }
         Ok(restore)
     }
 
     /// Puts back what [`Self::mcp_capture_setup`] changed.
     pub(crate) fn mcp_capture_restore(&mut self, restore: &mut CaptureRestore) {
-        if let Some(copies) = restore.copies.take() {
-            self.display.settings.drawing.replicators = copies;
+        if let Some(settings) = restore.display.take() {
+            self.display.settings = settings;
         }
     }
 }
@@ -89,6 +126,26 @@ impl crate::Operandi {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+
+    /// `clean` hides everything but the shaded surfaces, and the view's
+    /// own settings come back.
+    #[test]
+    fn clean_hides_the_overlays_for_one_picture() {
+        use crate::view_display::Overlay;
+        let mut a = crate::Operandi::empty();
+        a.display.settings.active.overlay = Overlay::Colored;
+        let before = a.display.settings;
+        let mut restore = a.mcp_capture_setup(&json!({"clean": true})).unwrap();
+        let shown = a.display.settings;
+        assert_eq!(shown.active.overlay, Overlay::None);
+        assert!(!shown.drawing.item_mode_wireframe && !shown.drawing.selections);
+        assert!(!shown.drawing.grid && !shown.drawing.lights && !shown.drawing.cameras);
+        assert_eq!(shown.active.style, before.active.style, "still shaded");
+        a.mcp_capture_restore(&mut restore);
+        assert_eq!(a.display.settings, before);
+        assert!(a.mcp_capture_setup(&json!({"clean": "yes"})).is_err());
+        assert_eq!(a.display.settings, before);
+    }
 
     #[test]
     fn frame_item_takes_an_id_or_a_list() {

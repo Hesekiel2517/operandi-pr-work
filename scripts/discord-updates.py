@@ -56,7 +56,7 @@ import urllib.request
 REPO = os.environ.get("GITHUB_REPOSITORY", "operandi3d/operandi")
 API = "https://api.github.com"
 HERE = os.path.dirname(os.path.abspath(__file__))
-COMMITS_MAX = 250  # the compare API's limit; a longer push lists what it can
+COMPARE_PAGE = 100  # the compare API's largest page; it pages past 250 commits
 COLOUR_MAIN = 0x8A8F98
 COLOUR_BUILD = 0xF2A93B
 
@@ -126,8 +126,8 @@ def compared_commits(old, new):
     a bigger test build, so the 2026-12-21 post listed 7 of its changes."""
     commits = []
     page = 1
-    while len(commits) < COMMITS_MAX:
-        cmp = get(f"/repos/{REPO}/compare/{old}...{new}?per_page=100&page={page}")
+    while True:
+        cmp = get(f"/repos/{REPO}/compare/{old}...{new}?per_page={COMPARE_PAGE}&page={page}")
         batch = cmp.get("commits", [])
         commits.extend(batch)
         if not batch or len(commits) >= cmp.get("total_commits", 0):
@@ -144,7 +144,6 @@ def landed_prs(old, new):
         # A force push or a deleted base: say nothing rather than guess.
         print(f"discord-updates: can't compare {old[:8]}...{new[:8]} ({e.code})", file=sys.stderr)
         return []
-    commits = commits[-COMMITS_MAX:]
     shas = {c["sha"] for c in commits}
     found = {}
     for c in commits:

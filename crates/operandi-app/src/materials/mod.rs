@@ -5,6 +5,7 @@
 pub(crate) mod display_shading;
 pub(crate) mod editor_color_ui;
 pub(crate) mod gradient_ui;
+pub(crate) mod image_sequence_ui;
 pub(crate) mod images_panel;
 #[cfg(test)]
 pub(crate) mod images_panel_tests;

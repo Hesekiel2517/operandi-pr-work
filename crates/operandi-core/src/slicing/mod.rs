@@ -5,6 +5,8 @@
 pub mod add_loop_split;
 pub mod axis_slice;
 pub mod boolean;
+pub(crate) mod boolean_smoothing;
+pub(crate) mod boolean_uvs;
 pub mod dicer;
 pub mod drill;
 pub mod multi_slice;

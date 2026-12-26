@@ -54,6 +54,52 @@ pub(crate) fn add_continua(start: &Scene, solver_id: u64, out: &mut SolverSetup)
     Ok(())
 }
 
+/// Each liquid's Take In From (PHYS-Q51), once the particles, cloths and
+/// Material Bodies are in the setup: a liquid whose item names one of
+/// them takes in its elements by Take In by Value. One that names
+/// something else is a problem and takes nothing in.
+pub(crate) fn add_takes(scene: &Scene, solver_id: u64, out: &mut SolverSetup) {
+    for k in 0..out.setup.flips.len() {
+        let id = out.setup.flips[k].id.0;
+        let Some((item, c)) = scene.item(id).and_then(|i| Some((i, i.continuum()?))) else {
+            continue;
+        };
+        let Some(from) = c.take_from else {
+            continue;
+        };
+        match take(scene, solver_id, (from, &c.take_by), &out.setup) {
+            Ok(take) => out.setup.flips[k].takes.push(take),
+            Err(e) => out.problems.push(format!("{}: {e}", item.name)),
+        }
+    }
+}
+
+fn take(
+    scene: &Scene,
+    solver_id: u64,
+    (from, by): (u64, &str),
+    setup: &op::SimSetup,
+) -> Result<op::FlipTake> {
+    use op::rules::RuleTarget;
+    if by.is_empty() {
+        return Err("give Take In by Value the value that turns elements into liquid".into());
+    }
+    let target = crate::physics::physics_rules_adapter::target_of(scene, solver_id, from, setup)?;
+    if !matches!(
+        target,
+        RuleTarget::Particles(_) | RuleTarget::Material(_) | RuleTarget::Cloth(_)
+    ) {
+        let name = scene.item(from).map_or("Take In From", |i| i.name.as_str());
+        return Err(format!(
+            "{name} isn't a Particles item, Material Body or cloth; a liquid takes in only those"
+        ));
+    }
+    Ok(op::FlipTake {
+        from: target,
+        value: by.to_string(),
+    })
+}
+
 /// A mesh's points in world space, its polygons as triangles, and its
 /// world bounds.
 pub(crate) struct WorldShape {
@@ -165,6 +211,7 @@ fn mpm_material(c: &ContinuumSettings) -> op::MpmMaterial {
             bulk_modulus: v.bulk_modulus as f32,
             viscosity: v.viscosity as f32,
         },
+        ContinuumKind::Jelly => op::MpmMaterial::Elastic,
     }
 }
 
@@ -215,8 +262,22 @@ const _: () = assert!(
 );
 
 const _: () = assert!(
+    crate::physics_estimate::MAX_GRAINS == op::MAX_MPM_POINTS as u64
+        && crate::physics_estimate::MAX_LIQUID_PARTICLES == op::MAX_FLIP_PARTICLES as u64,
+    "the estimate's limits are the solvers'"
+);
+
+const _: () = assert!(
     crate::physics_continua::MAX_NARROW_BAND == op::MAX_NARROW_BAND,
     "the settings' narrow band limit is the solver's"
+);
+// f32 to f64 isn't const, but these are whole numbers an f32 holds.
+const _: () = assert!(
+    crate::physics_continua::WATER_DENSITY as f32 == op::WATER_DENSITY
+        && crate::physics_continua::MAX_LIQUID_VISCOSITY as f32 == op::MAX_FLIP_VISCOSITY
+        && crate::physics_continua::MIN_LIQUID_DENSITY as f32 == op::MIN_LIQUID_DENSITY
+        && crate::physics_continua::MAX_LIQUID_DENSITY as f32 == op::MAX_LIQUID_DENSITY,
+    "the settings' liquid limits are the solver's"
 );
 const _: () = assert!(
     crate::physics_smoke::MAX_SUBSTEPS == op::MAX_FLIP_SUBSTEPS
@@ -237,11 +298,20 @@ fn flip_desc(
         .iter()
         .map(|t| t.map(|i| shape.points[i as usize]))
         .collect();
-    d.fills.push(op::FlipFill {
-        shape: op::FlipShape::Mesh { triangles },
-        frame: op::Pose::IDENTITY,
-        velocity: c.velocity.as_vec3().to_array(),
-    });
+    let shape = op::FlipShape::Mesh { triangles };
+    let velocity = c.velocity.as_vec3().to_array();
+    // Fill Mesh off leaves the mesh empty, and so does a source that starts
+    // later, until then.
+    if c.fill_mesh && !(c.keep_full && c.keep_full_start.is_some()) {
+        d.fills.push(op::FlipFill {
+            shape: shape.clone(),
+            frame: op::Pose::IDENTITY,
+            velocity,
+        });
+    }
+    if let Some(source) = keep_full_source(c, shape, velocity) {
+        d.sources.push(source);
+    }
     d.flip_ratio = c.flip_ratio as f32;
     d.gravity_scale = c.gravity_scale as f32;
     d.collide = c.collide;
@@ -258,10 +328,29 @@ fn flip_desc(
     d.reseed = c.reseed;
     d.keep_sheets = c.reseed;
     d.surface_tension = c.surface_tension as f32;
+    d.viscosity = c.liquid_viscosity as f32;
+    d.density = c.liquid_density as f32;
     d.narrow_band = c.narrow_band;
     d.cfl = c.cfl as f32;
     d.max_substeps = c.max_substeps.max(d.substeps);
     d
+}
+
+/// The liquid's mesh as a source (Keep Full), if it is one and fills
+/// any frame: an End before its Start never fills.
+fn keep_full_source(
+    c: &ContinuumSettings,
+    shape: op::FlipShape,
+    velocity: op::Vec3,
+) -> Option<op::FlipSource> {
+    if !c.keep_full {
+        return None;
+    }
+    let mut source = op::FlipSource::new(shape, op::Pose::IDENTITY);
+    source.velocity = velocity;
+    source.start = c.keep_full_start.unwrap_or(i32::MIN);
+    source.end = c.keep_full_end.unwrap_or(i32::MAX);
+    (source.start <= source.end).then_some(source)
 }
 
 #[cfg(test)]
@@ -289,6 +378,7 @@ mod tests {
             (ContinuumKind::Snow, op::MpmMaterial::snow()),
             (ContinuumKind::Soil, op::MpmMaterial::soil()),
             (ContinuumKind::Slurry, op::MpmMaterial::liquid()),
+            (ContinuumKind::Jelly, op::MpmMaterial::elastic()),
         ] {
             let own = kind.own_values();
             let (e, nu, rho) = material.defaults();
@@ -312,7 +402,11 @@ mod tests {
     #[test]
     fn a_body_without_fine_settings_keeps_its_material() {
         for kind in ContinuumKind::ALL {
-            let c = ContinuumSettings::of(kind);
+            // Saved before new snow started softer (`NEW_SNOW_HARDENING`).
+            let c = ContinuumSettings {
+                hardening: None,
+                ..ContinuumSettings::of(kind)
+            };
             let before = match kind {
                 ContinuumKind::Sand => op::MpmMaterial::Sand {
                     friction_angle: c.friction_angle as f32,
@@ -326,8 +420,29 @@ mod tests {
                     bulk_modulus: 2.0e5,
                     viscosity: c.viscosity as f32,
                 },
+                ContinuumKind::Jelly => op::MpmMaterial::Elastic,
             };
             assert_eq!(mpm_material(&c), before, "{kind:?}");
         }
+    }
+
+    /// New snow hardens less than snow saved without a hardening, which
+    /// keeps the reference value.
+    #[test]
+    fn new_snow_hardens_less_than_saved_snow() {
+        let new = mpm_material(&ContinuumSettings::of(ContinuumKind::Snow));
+        let saved = mpm_material(&ContinuumSettings {
+            kind: ContinuumKind::Snow,
+            ..ContinuumSettings::default()
+        });
+        let hardening = |m: op::MpmMaterial| match m {
+            op::MpmMaterial::Snow { hardening, .. } => hardening,
+            _ => unreachable!(),
+        };
+        assert_eq!(
+            hardening(new),
+            crate::physics_continua::NEW_SNOW_HARDENING as f32
+        );
+        assert_eq!(saved, op::MpmMaterial::snow());
     }
 }

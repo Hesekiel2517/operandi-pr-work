@@ -1,4 +1,5 @@
-"""An item that draws a ring with spokes, a dashed square and its name.
+"""An item that draws a ring with spokes, a dashed square, its name and a
+shaded pyramid in the middle.
 
 Each call gets the item's values and returns its whole drawing. Points are
 in the item's own space ("item_metres"): Operandi places them with the
@@ -7,9 +8,15 @@ item, so moving it never calls this again.
 
 import math
 
+# The dashed outline's own colour instead of the theme's guide colour.
+ORANGE = [1.0, 0.5, 0.0]
 
-def mark(depth, role, primitive):
-    return {"space": "item_metres", "depth": depth, "role": role, "primitive": primitive}
+
+def mark(depth, role, primitive, color=None):
+    out = {"space": "item_metres", "depth": depth, "role": role, "primitive": primitive}
+    if color is not None:
+        out["color"] = color  # sRGB, 0 to 1; the selection colour still wins
+    return out
 
 
 def draw_marker(arguments):
@@ -39,5 +46,19 @@ def draw_marker(arguments):
                        [radius, 0, radius], [-radius, 0, radius]],
             "closed": True,
             "dashed": True,
-        }))
+        }, color=ORANGE))
+    if values.get("solid", False):
+        out.append(pyramid(radius / 4))
     return out
+
+
+def pyramid(size):
+    """A shaded four-sided pyramid standing on the item's origin: a preview
+    mesh, coloured per point (sRGB, 0 to 1)."""
+    points = [[-size, 0, -size], [size, 0, -size], [size, 0, size], [-size, 0, size],
+              [0, 2 * size, 0]]
+    triangles = [[0, 1, 2], [0, 2, 3], [0, 4, 1], [1, 4, 2], [2, 4, 3], [3, 4, 0]]
+    colors = [[0.2, 0.4, 0.9]] * 4 + [[0.9, 0.9, 1.0]]
+    return mark("tested", "guide", {
+        "kind": "mesh", "points": points, "triangles": triangles, "colors": colors,
+    })

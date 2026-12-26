@@ -1,4 +1,4 @@
-//! `Tool::ALL` must list every tool exactly once. The match below has no
+//! `Tool::ALL` must list every built-in tool exactly once. The match below has no
 //! wildcard, so adding a `Tool` variant breaks the build until it is listed.
 use operandi_core::Tool;
 
@@ -69,6 +69,8 @@ fn position(tool: Tool) -> usize {
         Tool::UvBoxTransform => 63,
         Tool::SymmetryTool => 56,
         Tool::VertexColor => 64,
+        // Tools of the kits that are on are registered, never listed.
+        Tool::Kit(_) => unreachable!(),
     }
 }
 

@@ -37,11 +37,13 @@ The owner file `../viewport.rs` declares the files and shared helpers.
   `center_hover.rs`: what the pointer shows before that press (Automatic's
   snap marker, Element's polygon highlight; #1844).
 - `pick.rs`, `pick_glyphs.rs`, `select_click.rs`, `lasso_select.rs`:
-  picking and clicking.
+  picking and clicking. `wireframe_click.rs`: what a plain click takes in a
+  Wireframe view (both sides, WFP-01..08).
 - `gesture.rs`, `nav_cursor.rs`: navigation gestures and the pointer they
   show (its orbit, pan and zoom shapes: `input_devices/nav_pointer.rs`).
 - `falloff_view.rs`, `falloff_screen_view.rs`, `falloff_drag.rs`:
-  falloffs in the view.
+  falloffs in the view. `kit_falloff_view.rs`: the handles of falloffs from
+  kits.
 - `base_memo.rs`: values computed once per drag (`BaseMemo`).
 
 ## Testing

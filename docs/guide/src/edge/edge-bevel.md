@@ -59,6 +59,7 @@ The greyed rows (**Sharp**, **Coplanar** and the others below them) aren't avail
 - Where a bevelled chain turns onto an edge that lies flat, such as an inset's diagonal, the rows round the bend evenly, sliding the full Inset along the edges beside it.
 - A wide bevel pushes nearby points along their edges, or across the polygon beyond when they sit on a straight line, only as far as it needs. Corners of the solid stay where they are.
 - Small rounded corners that a wide bevel would fold over close to a single point instead.
+- The new polygons fill the space the two faces give up in the UV map. Where the edge is a UV seam, they stay joined to one of the faces and run a little past it, which can cover a neighbouring island if they are packed tight.
 
 - To make an open sheet or shell bigger, select its open edges and use Edge Chamfer: with **Boundary Extend** on, each one grows in line with its polygon and the corners stay joined. Edge Bevel can't work on open edges.
 

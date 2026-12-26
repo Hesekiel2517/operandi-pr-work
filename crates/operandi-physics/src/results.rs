@@ -51,6 +51,11 @@ pub struct FrameState {
     /// without any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub whitewaters: Vec<crate::whitewater::WhitewaterFrame>,
+    /// Every world on the common solver interface at the end of this
+    /// frame (solver_world.rs), in the order they step; empty without
+    /// any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub worlds: Vec<crate::solver_world::WorldFrame>,
     /// Every body whose shape changes (reshape.rs) at the end of this
     /// frame, in body order; empty without any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -59,6 +64,10 @@ pub struct FrameState {
     /// body id order; empty without such rules (PHYS-Q40).
     #[serde(default, skip_serializing_if = "crate::values::Values::is_empty")]
     pub body_values: crate::values::Values,
+    /// The values of the constraints rules run on (constraint_drive.rs),
+    /// in id order; empty without such rules (PHYS-Q58).
+    #[serde(default, skip_serializing_if = "crate::values::Values::is_empty")]
+    pub constraint_values: crate::values::Values,
 }
 
 impl FrameState {

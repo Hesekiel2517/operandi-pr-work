@@ -373,6 +373,37 @@ fn dropping_on_a_parent_makes_the_first_child() {
     assert_eq!(tree_order(&a), [ids[0], ids[3], ids[2], ids[1]]);
 }
 
+/// ILD-06, ILD-07: on the line under the last row, an item goes last at
+/// the top level and keeps its place in the world, a child included.
+#[test]
+fn dropping_on_the_line_under_the_last_row_goes_last_at_the_top_level() {
+    let (mut a, ctx, ids) = four_items();
+    a.run(Command::SetParent {
+        item: ids[1],
+        parent: Some(ids[0]),
+        keep_position: true,
+    });
+    a.editor
+        .scene
+        .item_mut(ids[0])
+        .unwrap()
+        .transform
+        .translation = DVec3::new(2., 1., 0.);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let place = a.editor.scene.world_matrix(ids[1]).unwrap();
+    let (from, to) = (row_at(&a, ids[1], 0.5), row_at(&a, ids[3], 0.9));
+    drag(&mut a, &ctx, from, to);
+    assert_eq!(tree_order(&a), [ids[0], ids[2], ids[3], ids[1]]);
+    assert_eq!(a.editor.scene.item(ids[1]).unwrap().parent, None);
+    assert!(
+        a.editor
+            .scene
+            .world_matrix(ids[1])
+            .unwrap()
+            .abs_diff_eq(place, 1e-9)
+    );
+}
+
 #[test]
 fn a_multi_selection_drags_together_in_list_order_to_the_end() {
     let (mut a, ctx, ids) = four_items();

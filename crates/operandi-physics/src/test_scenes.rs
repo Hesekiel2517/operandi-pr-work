@@ -128,6 +128,7 @@ pub fn falling_cubes(count: u64, frame_end: i32) -> SimSetup {
         bodies,
         colliders,
         kinematic_tracks: Vec::new(),
+        constraint_tracks: Vec::new(),
         constraints: Vec::new(),
         flips: Vec::new(),
         forces: Vec::new(),
@@ -139,6 +140,7 @@ pub fn falling_cubes(count: u64, frame_end: i32) -> SimSetup {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         rules: Vec::new(),
     }
 }
@@ -161,6 +163,7 @@ pub fn mixed_shapes(frame_end: i32) -> SimSetup {
         bodies: vec![ground],
         colliders: vec![ground_collider],
         kinematic_tracks: Vec::new(),
+        constraint_tracks: Vec::new(),
         constraints: Vec::new(),
         flips: Vec::new(),
         forces: Vec::new(),
@@ -172,6 +175,7 @@ pub fn mixed_shapes(frame_end: i32) -> SimSetup {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         rules: Vec::new(),
     };
     for (i, shape) in shapes.into_iter().enumerate() {

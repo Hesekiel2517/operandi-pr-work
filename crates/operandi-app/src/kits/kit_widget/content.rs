@@ -97,7 +97,7 @@ impl Content {
 
     pub(super) fn draw(&self, ui: &mut Ui, id: Id) -> Canvas {
         let form_height = form_tab(&self.form).map_or(0., |tab| {
-            form::panel::content_height(&tab, &Default::default())
+            form::panel::content_height(&tab, &Default::default(), 0.)
         });
         let height = (ui.available_height() - form_height).clamp(0., CANVAS_HEIGHT);
         let (area, response) =
@@ -274,5 +274,7 @@ fn paint(painter: &egui::Painter, draw: &DrawPrimitive, origin: Pos2) {
                 painter.add(egui::Shape::line(line, stroke));
             }
         }
+        // Refused for widgets (kit_draw_check `MeshRefused`).
+        Primitive::Mesh { .. } => {}
     }
 }

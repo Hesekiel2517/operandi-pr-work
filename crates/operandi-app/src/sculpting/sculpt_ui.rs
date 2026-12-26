@@ -1136,9 +1136,7 @@ impl Operandi {
         mix: operandi_core::MixMode,
         on: bool,
     ) {
-        let same = |f: &operandi_core::Falloff| {
-            std::mem::discriminant(f) == std::mem::discriminant(&falloff)
-        };
+        let same = |f: &operandi_core::Falloff| f.same_kind(falloff);
         if on {
             if self.editor.spatial_falloff.is_none() {
                 self.run(Command::SpatialFalloff(Some(falloff)));
@@ -1358,12 +1356,13 @@ impl Operandi {
     /// `brush.smooth|hard`, `sculpt.borderLock|cornerLock [on|off]`.
     pub(crate) fn sculpt_execute(&mut self, text: &str) -> bool {
         use operandi_core::command_line::{SculptLine, Switch, parse_sculpt};
+        use operandi_core::kit_falloff_line::kit_falloff_line;
         // Parsing is core's (command_line::parse_sculpt); the app runs it.
         // Morph map lines are commands of their own (MRF-10/13).
         if operandi_core::command_line::morph_map_line(text) {
             return false;
         }
-        let Some(line) = parse_sculpt(text) else {
+        let Some(line) = kit_falloff_line(text).or_else(|| parse_sculpt(text)) else {
             return false;
         };
         match line {
@@ -1408,9 +1407,7 @@ impl Operandi {
             SculptLine::Falloff { falloff, mix, on } => match on {
                 Some(on) => self.add_falloff(falloff, mix, on),
                 None => {
-                    let same = |f: &operandi_core::Falloff| {
-                        std::mem::discriminant(f) == std::mem::discriminant(&falloff)
-                    };
+                    let same = |f: &operandi_core::Falloff| f.same_kind(falloff);
                     let present = self.editor.spatial_falloff.as_ref().is_some_and(same)
                         || self.editor.added_falloffs.iter().any(|(f, _)| same(f));
                     self.status = if present { "1" } else { "0" }.into();

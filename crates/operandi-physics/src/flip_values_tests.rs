@@ -14,12 +14,14 @@ const FRAMES: i32 = 8;
 
 fn rule(when: &str, set: &str, to: &str) -> RuleDesc {
     RuleDesc {
+        every_substep: false,
         name: set.into(),
         target: RuleTarget::Liquid(dam().id),
         when: when.into(),
         set: set.into(),
         to: to.into(),
         points: Vec::new(),
+        fields: Vec::new(),
     }
 }
 

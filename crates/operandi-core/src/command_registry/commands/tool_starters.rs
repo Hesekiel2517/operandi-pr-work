@@ -45,6 +45,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().undo(),
     action("Capsule New Unit", Modeling, "Adds a 1 m capsule as a new mesh item at the scene origin, no drag (the Create tab's Shift-click).")
         .operandi().undo(),
+    // The Dynamic Toolbox's Items tools (Jason, 2026-12-24).
+    script("operandi.primitive.newItem", Tools, "Starts a primitive's tool on a new mesh item, so the shape you draw is its own item; again on the same shape drops the tool.")
+        .operandi().tool()
+        .args(&[arg("shape", ArgType::Choice(&["cube", "sphere", "cylinder", "cone", "torus", "capsule", "ellipsoid", "text"]), N)])
+        .example("operandi.primitive.newItem shape:cube"),
     action("Torus", Tools, "Starts the Torus tool.")
         .modo("tool.set prim.toroid on").tool(),
     action("Capsule", Tools, "Starts the Capsule tool.")
