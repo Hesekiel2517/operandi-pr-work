@@ -4,6 +4,7 @@
 use super::*;
 
 const ITEM: JsonArg = jopt("item", "integer", "The item; default the selected items.");
+const ONE_ITEM: JsonArg = jopt("item", "integer", "The item; default the selected one.");
 const SHATTER_ARGS: &[JsonArg] = &[
     jopt("item", "integer", "The mesh; default the selected one."),
     jopt(
@@ -862,6 +863,31 @@ pub(super) const COMMANDS: &[Entry] = &[
         .quiet()
         .operandi()
         .example("operandi.physics.query"),
+    script("operandi.physics.points", Items, "Reads a simulated item's points at a frame, with their values, as JSON.")
+        .on_editor(
+            "Read the simulated points of a Particles item, Material Body or liquid at a frame (default the current one), from the cache: how many, their box, average place and speed, each value's range and average, and every point (position, velocity, values; world space), as JSON.",
+            &[
+                ONE_ITEM,
+                jopt("frame", "integer", "The frame; default the current one."),
+                jopt("every", "integer", "List every nth point; default 1."),
+                jopt("limit", "integer", "List at most this many points; default 1000, 0 for the summary only."),
+            ],
+            crate::physics_commands::run,
+        )
+        .query()
+        .quiet()
+        .operandi()
+        .example("operandi.physics.points item:12 frame:48 every:10 limit:200"),
+    script("operandi.physics.rules", Items, "Reads the simulation rules that change one item, as JSON.")
+        .on_editor(
+            "Read every rule of every Dynamics Solver whose Target is the item: its solver, index (as rule.set and rule.remove take it), enable, when, set, to and everySubstep, as JSON.",
+            &[ONE_ITEM],
+            crate::physics_commands::run,
+        )
+        .query()
+        .quiet()
+        .operandi()
+        .example("operandi.physics.rules item:12"),
     script("operandi.physics.events", Items, "Reads what happened in the simulated frames: impacts and broken constraints, as JSON.")
         .on_editor(
             "Read every event of the simulated frames of every Dynamics Solver: impacts (two bodies that start touching at least minImpulse hard, with the place) and constraints that broke, by solver and frame, as JSON.",

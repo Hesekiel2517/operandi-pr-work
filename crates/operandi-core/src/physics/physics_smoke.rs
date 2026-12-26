@@ -272,6 +272,12 @@ impl SmokeDomain {
             ..self.clone()
         }
     }
+    /// The world box simulated for a domain item with `world` as its
+    /// world matrix: Size times the item's scale, from its place up.
+    pub fn world_box(&self, world: glam::DMat4) -> (DVec3, DVec3) {
+        let (scale, _, position) = world.to_scale_rotation_translation();
+        self.scaled(scale.abs()).box_at(position)
+    }
     /// The box in the item's own space.
     pub fn local_box(&self) -> (DVec3, DVec3) {
         self.box_at(DVec3::ZERO)
