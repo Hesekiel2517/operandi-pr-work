@@ -63,6 +63,12 @@ impl Operandi {
         crate::form::rows::section(ui, "Blobs", false, |ui| {
             blob_rows(ui, item.id, &mut next, &light);
         });
+        self.only_where_rows(
+            ui,
+            item.id,
+            &mut next.only,
+            "a value's name; empty wraps all",
+        );
         if crate::option_row::button(ui, "Freeze Surface")
             .on_hover_text(
                 "Make the surface at this frame the mesh's own and stop following the particles",
@@ -301,6 +307,14 @@ fn surface_change(old: &ParticleSurface, new: &ParticleSurface) -> Option<Surfac
             .then_some(SurfaceEdit::PointSmoothing(new.point_smoothing)),
         (old.blob_shape != new.blob_shape).then_some(SurfaceEdit::BlobShape(new.blob_shape)),
         (old.stretch != new.stretch).then_some(SurfaceEdit::Stretch(new.stretch)),
+        match (&old.only, &new.only) {
+            (a, b) if a.as_ref().map(|f| &f.value) != b.as_ref().map(|f| &f.value) => {
+                Some(SurfaceEdit::OnlyValue(b.as_ref().map(|f| f.value.clone())))
+            }
+            (Some(a), Some(b)) if a.from != b.from => Some(SurfaceEdit::OnlyFrom(b.from)),
+            (Some(a), Some(b)) if a.to != b.to => Some(SurfaceEdit::OnlyTo(b.to)),
+            _ => None,
+        },
     ];
     edits.into_iter().flatten().next()
 }

@@ -122,6 +122,8 @@ With many particles, set **Compute** to **Graphics Card** on the Dynamics Solver
 
 The copies render, export to USD and follow the Instancer's own settings, including **Density** and random offsets. In a render with motion blur, each copy blurs along its particle's path. The particles' **scale** and **member** [values](#values) size the copies and pick their meshes, and every value shows on the particles' points as a weight map of the same name.
 
+**Only Where** on the Instancer's tab copies only onto the points whose weight map of that name is from **Only Where From** to **Only Where To**; a point without the map counts as 0. Type a value's name, such as `hot`, to copy sparks only where a rule set it, or `kind` from 0 to 0 to copy droplets only onto a [whitewater's](whitewater.md) spray. It works on any mesh used as the point source, with its own weight maps too. Script: `operandi.replicator.set item:<id> settings:{"only":{"value":"hot","from":0.5,"to":1}}`.
+
 The 3D view shows the particle count for each visible simulation with particles on the current frame. If the view draws more than 100,000 Instancer copies, it also shows a warning. To draw fewer copies while you work, select the Instancer and lower **Display Density** in **Properties**. **Density** controls the copies in renders and exports.
 
 ## Turn particles into one surface

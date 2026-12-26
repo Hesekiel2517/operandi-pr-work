@@ -291,11 +291,13 @@ fn shown_points(scene: &operandi_core::Scene) -> Vec<ShownBalls> {
             crate::item_extras_ui::draw_options_color(item).unwrap_or_else(theme::viewport::locator)
         };
         // A grain is about one cell across; a particle its radius at its
-        // size.
+        // size; whitewater a fifth of its liquid's cell, times its own
+        // size (the points' sizes).
         let radius = match (item.continuum(), item.particles()) {
             (Some(c), _) => c.resolution * 0.5,
             (_, Some(p)) => p.radius * p.display_size,
-            _ => 0.0,
+            _ => (scene.whitewater_liquid(item).and_then(|l| l.continuum()))
+                .map_or(0.0, |c| c.resolution * WHITEWATER_BALL),
         };
         // Display Size grows the largest ball on screen with it, so big
         // particles up close still show the size asked for.
@@ -339,6 +341,8 @@ pub(crate) fn point_draws(
 /// Smallest and largest on-screen ball radius, points: far grains stay
 /// visible, near ones don't fill the view.
 pub(crate) const MIN_BALL: f32 = 1.5;
+/// A whitewater particle's ball radius at size 1, times its liquid's cell.
+const WHITEWATER_BALL: f64 = 0.2;
 const MAX_BALL: f32 = 24.0;
 /// Below this radius a ball is one flat dot. It was 2.5 points, which
 /// turned particles flat a short way from the camera; at 1.5 (the
