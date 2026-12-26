@@ -1,27 +1,34 @@
-//! Point operators (Particles & Replicator concept, step 3, provisional):
-//! items between a point source and an Instancer that change the points
-//! of the stream (point_set.rs) by name, each shaped by an optional
-//! falloff and a Strength, as Modo's Particle Basic Modifier sits on the
-//! wire between a generator and a Replicator.
+//! Point operators (Particles & Replicator concept, step 3): items
+//! between a point source and an Instancer that change the points of the
+//! stream (point_set.rs) by name, each by a Strength, as Modo's Particle
+//! Basic Modifier sits on the wire between a generator and a Replicator.
+//! The fixed amounts and the gradient follow the reference's measured
+//! behaviour (RP2-Q16); the random amounts, the Seed and Shade by Random
+//! or by Attribute are our own.
 //!
-//! - **Point Transform** moves, turns and scales points, by fixed amounts
-//!   and by random ones from its Seed and each point's id.
+//! - **Point Transform** turns and scales each point about its own
+//!   position (scale, then about Z by −Z, Y by −Y and X by −X, then the
+//!   turn and scale it came in with) and moves it along its incoming axes
+//!   times its incoming scale. Strength multiplies the move and the
+//!   angles; a scale becomes `1 + (Scale − 1) · Strength`.
 //! - **Point Shade** writes the `color` attribute from a two-colour
-//!   gradient, read by the point's random number, the falloff, or another
-//!   attribute.
+//!   gradient read at the point's place in the list (index / (count − 1)),
+//!   its random number or another attribute, blended over the incoming
+//!   colour s by Mode with g the gradient and a the Strength: Normal
+//!   `s + (g − s)·a`, Add `s + g·a`, Subtract `s − g·a`, Multiply `s·g·a`;
+//!   nothing is clamped. Off (the default) changes nothing.
 //!
 //! An operator keeps no state between frames and reads only its input,
-//! so frame N never needs frame N−1. Its falloff is read in world space
-//! at each point (the falloff item's own transform places it). With no
-//! falloff every point gets the full Strength. Turning it off (Enable)
-//! passes the points through unchanged.
+//! so frame N never needs frame N−1. Turning it off (Enable) passes the
+//! points through unchanged. Falloffs aren't read yet (the reference's
+//! behaviour with them isn't measured).
 //!
 //! The Instancer's Operators stack (Properties) lists the chain upstream
 //! of an Instancer and adds, removes and reorders operators there; each
 //! is one undo step. Saved data: scene-features/point_stream.feature.
 use super::point_set::{PointSet, attr};
 use crate::{Result, Scene};
-use glam::{DMat4, DQuat, DVec3, EulerRot};
+use glam::{DMat4, DQuat, DVec3};
 use serde::{Deserialize, Serialize};
 
 /// A new Point Transform's name.
@@ -44,10 +51,8 @@ pub struct PointOp {
     pub input: u64,
     /// Off: points pass through unchanged.
     pub enabled: bool,
-    /// Percent of the effect at full falloff weight.
+    /// Percent of the effect; above 100 carries on.
     pub strength: f64,
-    /// A falloff item shaping the effect (0: none, full everywhere).
-    pub falloff: u64,
     /// Drives the operator's random values.
     pub seed: u32,
     pub kind: OpKind,
@@ -94,9 +99,10 @@ impl OpKind {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct TransformOp {
-    /// Metres per axis, in the points' space.
+    /// Metres per axis, along each point's own axes times its scale.
     pub position: DVec3,
-    /// Degrees per axis, about each point's own axes.
+    /// Degrees per axis about each point's own position: Z, then Y, then
+    /// X, each turned by the negated angle (array_generator::own_turn).
     pub rotation: DVec3,
     /// Percent per axis (100: unchanged).
     pub scale: DVec3,
@@ -128,22 +134,70 @@ impl Default for TransformOp {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ShadeBy {
-    /// The point's random number (Seed and id).
+    /// The point's place in the list: index / (count − 1), 0 for one point.
     #[default]
+    Index,
+    /// The point's random number (Seed and id).
     Random,
-    /// The falloff's weight at the point.
-    Falloff,
     /// A number attribute, from Low (start colour) to High (end colour).
     Attribute,
 }
 
 impl ShadeBy {
-    pub const ALL: [ShadeBy; 3] = [ShadeBy::Random, ShadeBy::Falloff, ShadeBy::Attribute];
+    pub const ALL: [ShadeBy; 3] = [ShadeBy::Index, ShadeBy::Random, ShadeBy::Attribute];
     pub fn label(self) -> &'static str {
         match self {
+            ShadeBy::Index => "Index",
             ShadeBy::Random => "Random",
-            ShadeBy::Falloff => "Falloff",
             ShadeBy::Attribute => "Attribute",
+        }
+    }
+}
+
+/// How a Point Shade puts its gradient g over the incoming colour s, by
+/// Strength a.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ShadeMode {
+    /// Changes nothing.
+    #[default]
+    Off,
+    /// `s + (g − s)·a`.
+    Normal,
+    /// `s + g·a`.
+    Add,
+    /// `s − g·a`.
+    Subtract,
+    /// `s·g·a`.
+    Multiply,
+}
+
+impl ShadeMode {
+    pub const ALL: [ShadeMode; 5] = [
+        ShadeMode::Off,
+        ShadeMode::Normal,
+        ShadeMode::Add,
+        ShadeMode::Subtract,
+        ShadeMode::Multiply,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            ShadeMode::Off => "Off",
+            ShadeMode::Normal => "Normal",
+            ShadeMode::Add => "Add",
+            ShadeMode::Subtract => "Subtract",
+            ShadeMode::Multiply => "Multiply",
+        }
+    }
+
+    /// The colour from incoming `s`, gradient `g` and Strength `a`.
+    pub fn blend(self, s: DVec3, g: DVec3, a: f64) -> DVec3 {
+        match self {
+            ShadeMode::Off => s,
+            ShadeMode::Normal => s + (g - s) * a,
+            ShadeMode::Add => s + g * a,
+            ShadeMode::Subtract => s - g * a,
+            ShadeMode::Multiply => s * g * a,
         }
     }
 }
@@ -152,6 +206,7 @@ impl ShadeBy {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ShadeOp {
+    pub mode: ShadeMode,
     pub by: ShadeBy,
     /// Linear RGB at the gradient's start.
     pub start: DVec3,
@@ -166,7 +221,8 @@ pub struct ShadeOp {
 impl Default for ShadeOp {
     fn default() -> Self {
         Self {
-            by: ShadeBy::Random,
+            mode: ShadeMode::Off,
+            by: ShadeBy::Index,
             start: DVec3::new(0.8, 0.8, 0.8),
             end: DVec3::new(0.8, 0.2, 0.1),
             attribute: attr::AGE.into(),
@@ -183,7 +239,6 @@ impl PointOp {
             input: 0,
             enabled: true,
             strength: 100.,
-            falloff: 0,
             seed: 401,
             kind,
         }
@@ -243,49 +298,20 @@ pub fn operated(scene: &Scene, id: u64, limit: usize) -> Option<PointSet> {
     if !op.enabled || set.is_empty() {
         return Some(set);
     }
-    let weights = weights(scene, id, op, &set);
+    let strength = op.strength / 100.;
     match &op.kind {
-        OpKind::Transform(t) => transform(&mut set, t, op.seed, &weights),
-        OpKind::Shade(s) => shade(&mut set, s, op.seed, &weights),
+        OpKind::Transform(t) => transform(&mut set, t, op.seed, strength),
+        OpKind::Shade(s) => shade(&mut set, s, op.seed, strength),
     }
     Some(set)
 }
 
-/// Each point's weight: Strength × the falloff at its world position (1
-/// with no falloff; 0 where a falloff link names a gone item).
-fn weights(scene: &Scene, id: u64, op: &PointOp, set: &PointSet) -> Vec<f64> {
-    let strength = op.strength / 100.;
-    let falloff = falloff_weights(scene, id, op.falloff, set);
-    (0..set.len())
-        .map(|i| strength * falloff.as_ref().map_or(1., |w| w[i]))
-        .collect()
-}
-
-/// The falloff's weight at each point, `None` with no falloff linked.
-fn falloff_weights(scene: &Scene, id: u64, falloff: u64, set: &PointSet) -> Option<Vec<f64>> {
-    if falloff == 0 {
-        return None;
-    }
-    let chain = crate::meshop_tool_chain::resolve(
-        scene,
-        id,
-        &[crate::meshop_tool_chain::ChainLink::new(falloff)],
-    );
-    let weigh = chain.weigher();
-    Some(
-        set.positions
-            .iter()
-            .map(|p| weigh(set.world.transform_point3(*p)).clamp(0., 1.))
-            .collect(),
-    )
-}
-
-fn transform(set: &mut PointSet, t: &TransformOp, seed: u32, weights: &[f64]) {
+fn transform(set: &mut PointSet, t: &TransformOp, seed: u32, w: f64) {
     use super::replicator::signed;
-    for (i, &w) in weights.iter().enumerate() {
-        if w == 0. {
-            continue;
-        }
+    if w == 0. {
+        return;
+    }
+    for i in 0..set.len() {
         let k = set.ids[i] as usize;
         let jitter = |c: u64| {
             DVec3::new(
@@ -294,17 +320,13 @@ fn transform(set: &mut PointSet, t: &TransformOp, seed: u32, weights: &[f64]) {
                 signed(seed, k, c + 2),
             )
         };
-        let offset = t.position + jitter(CHANNEL_POSITION) * t.random_position;
-        set.positions[i] += offset * w;
+        let (turn, size) = (set.orientations[i], set.scales[i]);
+        let offset = (t.position + jitter(CHANNEL_POSITION) * t.random_position) * w;
+        set.positions[i] += turn * (size * offset);
         let angles = (t.rotation + jitter(CHANNEL_ROTATION) * t.random_rotation) * w;
         if angles != DVec3::ZERO {
-            let turn = DQuat::from_euler(
-                EulerRot::ZYX,
-                angles.z.to_radians(),
-                angles.y.to_radians(),
-                angles.x.to_radians(),
-            );
-            set.orientations[i] = (set.orientations[i] * turn).normalize();
+            let own = super::array_generator::own_turn(angles);
+            set.orientations[i] = (turn * own).normalize();
         }
         let random = jitter(CHANNEL_SCALE);
         let random = if t.uniform_scale {
@@ -313,34 +335,34 @@ fn transform(set: &mut PointSet, t: &TransformOp, seed: u32, weights: &[f64]) {
             random * t.random_scale
         };
         let factor = (t.scale + random) / 100.;
-        set.scales[i] *= DVec3::ONE + (factor - DVec3::ONE) * w;
+        set.scales[i] = size * (DVec3::ONE + (factor - DVec3::ONE) * w);
     }
 }
 
-fn shade(set: &mut PointSet, s: &ShadeOp, seed: u32, weights: &[f64]) {
+fn shade(set: &mut PointSet, s: &ShadeOp, seed: u32, a: f64) {
+    if s.mode == ShadeMode::Off {
+        return;
+    }
+    let n = set.len();
     let span = s.high - s.low;
-    let had = set.attributes.contains_key(attr::COLOR);
-    for (i, &w) in weights.iter().enumerate() {
+    for i in 0..n {
         let t = match s.by {
+            ShadeBy::Index if n > 1 => i as f64 / (n - 1) as f64,
+            ShadeBy::Index => 0.,
             ShadeBy::Random => super::replicator::random(seed, set.ids[i] as usize, CHANNEL_SHADE),
-            ShadeBy::Falloff => w,
             ShadeBy::Attribute => {
                 let v = set.number(&s.attribute, i).unwrap_or(s.low);
                 if span.abs() > f64::EPSILON {
-                    (v - s.low) / span
+                    ((v - s.low) / span).clamp(0., 1.)
                 } else {
                     0.
                 }
             }
-        }
-        .clamp(0., 1.);
-        let colour = s.start.lerp(s.end, t);
-        // Falloff picks the colour by weight, so the whole Strength
-        // applies; otherwise the weight blends over the colour already
-        // there.
-        let blend = if s.by == ShadeBy::Falloff { 1. } else { w };
-        let before = set.vector(attr::COLOR, i).filter(|_| had).unwrap_or(colour);
-        set.set_vector(attr::COLOR, i, before.lerp(colour, blend), s.start);
+        };
+        let gradient = s.start.lerp(s.end, t);
+        let before = set.vector(attr::COLOR, i).unwrap_or(DVec3::ZERO);
+        let after = s.mode.blend(before, gradient, a);
+        set.set_vector(attr::COLOR, i, after, DVec3::ZERO);
     }
 }
 
@@ -465,14 +487,6 @@ impl crate::Editor {
                 "A point operator's input is a mesh, a generator or another operator, not itself"
                     .into(),
             );
-        }
-        if settings.falloff != 0
-            && !self
-                .scene
-                .item(settings.falloff)
-                .is_some_and(|f| f.is_falloff())
-        {
-            return Err("That item isn't a falloff".into());
         }
         let before = self.scene.clone();
         let mut scene = self.scene.clone();

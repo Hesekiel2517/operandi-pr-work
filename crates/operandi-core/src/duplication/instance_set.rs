@@ -1,4 +1,4 @@
-//! The Instance Set (Particles & Replicator concept step 1, provisional):
+//! The Instance Set (Particles & Replicator concept step 1):
 //! what an Instancer hands every consumer, one row per copy it shows.
 //! Each row has the copy's stable instance id, the item copied, its world
 //! matrix and its offset from its point (`Copy`), the time it reads, its
@@ -42,17 +42,62 @@ impl Default for CopyExtra {
     }
 }
 
-impl CopyExtra {
-    /// Point `v`'s extras in `set`.
-    pub(crate) fn of(set: &PointSet, v: usize) -> Self {
+/// The attributes the Instancer reads from its point stream; a cloud
+/// read for an Instancer leaves its other maps out.
+pub(crate) const INSTANCER_READS: [&str; 4] = [
+    attr::VISIBLE,
+    attr::TIME_OFFSET,
+    attr::TIME_SCALE,
+    attr::COLOR,
+];
+
+/// The columns of [`INSTANCER_READS`] in one point set, looked up once
+/// rather than by name at every point.
+pub(crate) struct StreamReads<'a> {
+    visible: Option<&'a Column>,
+    time_offset: Option<&'a Column>,
+    time_scale: Option<&'a Column>,
+    color: Option<&'a Column>,
+}
+
+impl<'a> StreamReads<'a> {
+    pub(crate) fn of(set: &'a PointSet) -> Self {
+        let get = |name| set.attributes.get(name);
         Self {
-            time_offset: set.number(attr::TIME_OFFSET, v).unwrap_or(0.),
-            time_scale: set.number(attr::TIME_SCALE, v).unwrap_or(1.),
-            color: set.vector(attr::COLOR, v),
-            point: v,
+            visible: get(attr::VISIBLE),
+            time_offset: get(attr::TIME_OFFSET),
+            time_scale: get(attr::TIME_SCALE),
+            color: get(attr::COLOR),
         }
     }
 
+    /// Whether point `v`'s `visible` is under 0.5.
+    pub(crate) fn hidden(&self, v: usize) -> bool {
+        self.visible
+            .and_then(|c| c.number(v))
+            .is_some_and(|x| x < 0.5)
+    }
+
+    /// Whether the set carries any of them.
+    pub(crate) fn any(&self) -> bool {
+        self.visible.is_some()
+            || self.time_offset.is_some()
+            || self.time_scale.is_some()
+            || self.color.is_some()
+    }
+
+    /// Point `v`'s extras.
+    pub(crate) fn extra(&self, v: usize) -> CopyExtra {
+        CopyExtra {
+            time_offset: self.time_offset.and_then(|c| c.number(v)).unwrap_or(0.),
+            time_scale: self.time_scale.and_then(|c| c.number(v)).unwrap_or(1.),
+            color: self.color.and_then(|c| c.vector(v)),
+            point: v,
+        }
+    }
+}
+
+impl CopyExtra {
     /// Whether the point shifts or scales the copy's time.
     pub fn has_time(&self) -> bool {
         self.time_offset != 0. || self.time_scale != 1.
@@ -100,13 +145,15 @@ pub fn instance_set(scene: &Scene, rep: u64, display: bool) -> InstanceSet {
     let Some(settings) = scene.item(rep).and_then(|i| i.replicator.as_deref()) else {
         return InstanceSet::default();
     };
-    let (made, _, times) = super::replicator::timed_copies_ex(scene, rep, display);
-    let randoms = made
+    let (copies, extras, _, times) = super::replicator::timed_copies_ex(scene, rep, display);
+    let stream =
+        super::point_set::of_item(scene, settings.point_source, super::replicator::MAX_COPIES);
+    let extras = extras.unwrap_or_else(|| plain_extras(&copies, stream.as_ref()));
+    let randoms = copies
         .iter()
-        .map(|(c, _)| super::replicator::copy_shading_random(settings.seed, rep, c.id, None))
+        .map(|c| super::replicator::copy_shading_random(settings.seed, rep, c.id, None))
         .collect();
-    let attributes = gathered_attributes(scene, settings.point_source, &made);
-    let (copies, extras) = made.into_iter().unzip();
+    let attributes = stream.map_or_else(BTreeMap::new, |set| gathered_attributes(&set, &extras));
     InstanceSet {
         replicator: rep,
         copies,
@@ -117,25 +164,41 @@ pub fn instance_set(scene: &Scene, rep: u64, display: bool) -> InstanceSet {
     }
 }
 
+/// Extras for copies whose stream carries none of [`INSTANCER_READS`]:
+/// the defaults, with each copy's point found by its id.
+fn plain_extras(copies: &[Copy], stream: Option<&PointSet>) -> Vec<CopyExtra> {
+    let index: crate::fxhash::FxHashMap<u64, usize> = stream
+        .map(|set| {
+            set.ids
+                .iter()
+                .enumerate()
+                .map(|(v, &id)| (id, v))
+                .rev()
+                .collect()
+        })
+        .unwrap_or_default();
+    copies
+        .iter()
+        .map(|c| CopyExtra {
+            point: index.get(&c.id).copied().unwrap_or(0),
+            ..CopyExtra::default()
+        })
+        .collect()
+}
+
 /// The source stream's named attributes, read at each copy's point.
-fn gathered_attributes(
-    scene: &Scene,
-    source: u64,
-    made: &[(Copy, CopyExtra)],
-) -> BTreeMap<String, Column> {
-    let Some(set) = super::point_set::of_item(scene, source, super::replicator::MAX_COPIES) else {
-        return BTreeMap::new();
-    };
+fn gathered_attributes(set: &PointSet, extras: &[CopyExtra]) -> BTreeMap<String, Column> {
     set.attributes
         .iter()
         .map(|(name, column)| {
-            let at = made.iter().map(|(_, x)| x.point);
+            let fill = attr::default_of(name);
+            let at = extras.iter().map(|x| x.point);
             let picked = match column {
                 Column::Number(v) => {
-                    Column::Number(at.map(|i| v.get(i).copied().unwrap_or(0.)).collect())
+                    Column::Number(at.map(|i| v.get(i).copied().unwrap_or(fill)).collect())
                 }
                 Column::Vector(v) => Column::Vector(
-                    at.map(|i| v.get(i).copied().unwrap_or(DVec3::ZERO))
+                    at.map(|i| v.get(i).copied().unwrap_or(DVec3::splat(fill)))
                         .collect(),
                 ),
             };

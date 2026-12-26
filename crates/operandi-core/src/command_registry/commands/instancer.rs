@@ -37,7 +37,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .example("operandi.pointOp.remove item:5"),
     script("operandi.pointOp.set", Items, "Replaces a Point Transform's or Point Shade's settings.")
-        .on_editor("Sets input item ID, enabled, strength in percent, falloff item ID, seed and kind (transform or shade with their settings).", &[ITEM, SETTINGS, MERGE], command)
+        .on_editor("Sets input item ID, enabled, strength in percent, seed and kind (transform or shade with their settings, a shade with its mode).", &[ITEM, SETTINGS, MERGE], command)
         .operandi()
         .undo()
         .example(r#"operandi.pointOp.set item:5 settings:{{"strength":50}} merge:true"#),

@@ -145,7 +145,6 @@ impl Generator {
         Self {
             kind,
             array: (kind == GeneratorKind::Array).then(Default::default),
-            align: kind != GeneratorKind::Array,
             ..Self::default()
         }
     }

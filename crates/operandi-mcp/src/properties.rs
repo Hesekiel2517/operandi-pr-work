@@ -166,14 +166,17 @@ pub fn light_json(l: &LightSettings) -> Value {
 /// flood the answer.
 const MAX_LISTED_COPIES: usize = 10_000;
 
-/// Instancer `rep`'s copies as the view shows them (Display Density):
-/// instance id, item copied, world place, turn (radians, XYZ, as the
-/// bridge's other rotations) and scale,
-/// and its override when it has one. Hidden copies are listed with
-/// `hidden: true` from their override.
+/// Instancer `rep`'s copies as the view shows them (Display Density),
+/// read from its Instance Set: instance id, item copied, world place,
+/// turn (radians, XYZ, as the bridge's other rotations) and scale, its
+/// shading random number (0..1), its point's time and colour when it has
+/// them, the point stream's named attributes, and its override when it
+/// has one. Hidden copies are listed with `hidden: true` from their
+/// override.
 fn instancer_copies(e: &Editor, rep: u64) -> Value {
     let scene = e.before_replicators(operandi_core::evaluate::Purpose::Final);
-    let copies = operandi_core::replicator::copies(&scene, rep, true);
+    let set = operandi_core::duplication::instance_set::instance_set(&scene, rep, true);
+    let copies = &set.copies;
     let overrides = scene
         .item(rep)
         .and_then(|i| i.replicator.as_deref())
@@ -182,16 +185,20 @@ fn instancer_copies(e: &Editor, rep: u64) -> Value {
     let mut list: Vec<Value> = copies
         .iter()
         .take(MAX_LISTED_COPIES)
-        .map(|c| {
+        .enumerate()
+        .map(|(row, c)| {
             let (scale, turn, at) = c.world.to_scale_rotation_translation();
             let angles = operandi_core::Transform::default().angles_for(turn);
-            json!({
+            let mut copy = json!({
                 "id": c.id, "source": c.source,
                 "position": [at.x, at.y, at.z],
                 "rotation": [angles.x, angles.y, angles.z],
                 "scale": [scale.x, scale.y, scale.z],
+                "random": f64::from(set.randoms[row]) / f64::from(u32::MAX),
                 "override": overrides.get(&c.id),
-            })
+            });
+            copy_stream_values(&mut copy, &set, row);
+            copy
         })
         .collect();
     // Hidden copies aren't placed; their override still names them.
@@ -205,8 +212,40 @@ fn instancer_copies(e: &Editor, rep: u64) -> Value {
         "list": list,
         "count": copies.len(),
         "truncated": copies.len() > MAX_LISTED_COPIES,
-        "units": {"position": "m, world", "rotation": "rad, Euler XYZ, world", "scale": "factor"},
+        "units": {"position": "m, world", "rotation": "rad, Euler XYZ, world", "scale": "factor", "time_offset": "s", "color": "linear RGB, 0..1"},
     })
+}
+
+/// Row `row`'s point-stream values on its `item_get copies` entry: time
+/// (when its point shifts or scales it), colour and named attributes
+/// (when the stream has any).
+fn copy_stream_values(
+    copy: &mut Value,
+    set: &operandi_core::duplication::instance_set::InstanceSet,
+    row: usize,
+) {
+    use operandi_core::duplication::point_set::Column;
+    let extra = &set.extras[row];
+    if extra.has_time() {
+        copy["time_offset"] = json!(extra.time_offset);
+        copy["time_scale"] = json!(extra.time_scale);
+    }
+    if let Some(c) = extra.color {
+        copy["color"] = json!([c.x, c.y, c.z]);
+    }
+    if set.attributes.is_empty() {
+        return;
+    }
+    let values: serde_json::Map<String, Value> = (set.attributes.iter())
+        .map(|(name, column)| {
+            let value = match column {
+                Column::Number(v) => json!(v[row]),
+                Column::Vector(v) => json!([v[row].x, v[row].y, v[row].z]),
+            };
+            (name.clone(), value)
+        })
+        .collect();
+    copy["attributes"] = Value::Object(values);
 }
 
 /// `item_get`: one item's kind, transform and own properties.

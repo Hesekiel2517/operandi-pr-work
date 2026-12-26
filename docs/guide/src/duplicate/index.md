@@ -65,33 +65,44 @@ More on the **Instancer** tab:
   source moves the copies as one.
 - An **Array Generator** (**Add Item ▾ › Particles › Array Generator**)
   needs no Source: it lays out points as a **Grid** (**Count** and
-  **Size** per axis, **Centered** or from its origin), a **Circle**
-  (**Count**, **Radius**, **Start Angle** and **End Angle**; **Align to
-  Circle** turns each point along it) or a **Line** (**Count**, **Length**,
-  and **Step Rotation** and **Step Scale**, which each point adds to the
-  one before it, for spirals and tapering rows). Its own transform places
-  the points, so moving the generator moves every copy. **Random Ids**
-  scrambles the ids from the **Seed**, so copies get different random
-  values.
+  **Size** per axis; Z fills first, then Y, then X), a **Circle**
+  (**Count**, **Radius**, **Start Angle**, **End Angle** and **Offset**;
+  the last point sits one step before the End Angle, so a full circle
+  never repeats its first; **Align to Circle** turns each point's X
+  outward) or a **Line** (**Count**, **Start At**, and **Length** from
+  one point to the next; **Step Rotation** bends the line at each point,
+  **Rotation** turns each point in place a little more than the one
+  before, and **Step Scale** adds its change to every next point, for
+  spirals and tapering rows). **Centered** puts the points around the
+  generator (a Circle without it moves by its Radius along X). Its own
+  transform places the points, so moving the generator moves every copy.
+  **Random Ids** scrambles the ids from the **Seed**, so copies get
+  different random values while their places stay.
 - **Operators** (at the bottom of the Instancer tab) change the points
   between the Point Source and the copies. **Add Transform** adds a
   **Point Transform**: **Position**, **Rotation** and **Scale** for every
-  point, plus **Random Position**, **Rotation** and **Scale** per point.
-  **Add Shade** adds a **Point Shade**, which gives each point a colour
-  from **Start Color** to **End Color**, picked by its random number, by a
-  falloff or by a value the points carry (**Attribute**, from **Low** to
-  **High**). Every operator has a **Strength** and can take a **Falloff**
-  item, read in world space, so the effect fades out where the falloff
-  does; **Enable** off passes the points through. The rows run from the
-  Instancer at the top to the source at the bottom: **Up** and **Down**
-  reorder them and **Remove** takes one out (what read it then reads its
-  input). Each is one undo step. Operators are items too (**Add Item ▾ ›
-  Particles**), so one can feed several Instancers; the stack marks such
-  a row *shared*.
-- Points carry values by name: a vertex map on a point-cloud mesh comes
-  along under its own name. A value named `visible` under 0.5 hides that
-  copy, and `time_offset` (seconds) and `time_scale` shift and speed up
-  an animated copy's time. A Point Shade writes `color`.
+  point, each about the point itself and along its own axes, plus
+  **Random Position**, **Rotation** and **Scale** per point. **Add Shade**
+  adds a **Point Shade**, which gives each point a colour from **Start
+  Color** to **End Color**, picked by its place in the list (**Index**),
+  its random number or a value the points carry (**Attribute**, from
+  **Low** to **High**). Its **Mode** says how that colour goes over the
+  one the point brings: **Normal**, **Add**, **Subtract** or **Multiply**;
+  a new Point Shade starts **Off** and changes nothing. Every operator has
+  a **Strength** (above 100 % carries on); **Enable** off passes the
+  points through. The rows run from the Instancer at the top to the
+  source at the bottom: **Up** and **Down** reorder them and **Remove**
+  takes one out (what read it then reads its input). Each is one undo
+  step. Operators are items too (**Add Item ▾ › Particles**), so one can
+  feed several Instancers; the stack marks such a row *shared*.
+- Points carry values by name: a vertex map on a point-cloud mesh (a
+  weight map, a colour map or another map with one or three values)
+  comes along under its own name. A value named `visible` under 0.5 hides
+  that copy, and `time_offset` (seconds) and `time_scale` shift and speed
+  up an animated copy's time. A point the map doesn't cover stays shown
+  and keeps its speed. A colour map's alpha is left out. A Point Shade
+  writes `color`. An older scene whose cloud already has a map with one
+  of these names shows its copies differently now.
 - **Freeze Points** (on a generator's or operator's tab) turns its points
   into a hidden points-only mesh with every value as a vertex map. The
   Instancers and operators that read it read the mesh instead, so you can

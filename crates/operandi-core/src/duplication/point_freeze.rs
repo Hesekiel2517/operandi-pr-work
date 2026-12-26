@@ -1,8 +1,8 @@
-//! Freeze Points (Particles & Replicator concept step 2, provisional): a
-//! generator's or point operator's points become a points-only mesh, as
-//! Modo's Freeze Particle Generator does. Each point keeps its position,
-//! and its rotation, scale, id and variant go into the Replica maps an
-//! Instancer reads; every other attribute becomes a vertex map of its own
+//! Freeze Points (Particles & Replicator concept step 2; our own design,
+//! as the reference can't freeze an array to a mesh): a generator's or
+//! point operator's points become a points-only mesh. Each point keeps
+//! its position, and its rotation, scale, id and variant go into the
+//! Replica maps an Instancer reads; every other attribute becomes a vertex map of its own
 //! name (one or three values a point), so a later operator reads it again.
 //!
 //! The frozen item is new, hidden like the Replica tools' clouds, placed

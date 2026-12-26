@@ -10,14 +10,14 @@
 //! composition as an item's (`Transform::matrix`), so a cloud's copies
 //! land exactly where they did before point sets.
 //!
-//! Point stream (Particles & Replicator concept, step 1, provisional):
-//! besides those columns a set carries any number of **named
-//! attributes** ([`attr`] names the shared ones). A cloud's vertex maps
-//! other than the Replica maps come in as attributes under their own
-//! names, point operators read and write them by name, and the Instancer
-//! reads `visible`, `time_offset`, `time_scale` and `color` per copy
-//! (instance_set.rs). The Replica Member values stay their own column
-//! (`variant`), as before.
+//! Point stream (Particles & Replicator concept, step 1): besides those
+//! columns a set carries any number of **named attributes** ([`attr`]
+//! names the shared ones). A cloud's vertex maps other than the Replica
+//! maps (weight, colour and other one- or three-value maps) come in as
+//! attributes under their own names, point operators read and write
+//! them by name (point_op.rs), and the Instancer reads `visible`, `time_offset`,
+//! `time_scale` and `color` per copy (instance_set.rs). The Replica
+//! Member values stay their own column (`variant`), as before.
 use crate::{Mesh, Scene};
 use glam::{DMat4, DQuat, DVec3};
 use std::collections::BTreeMap;
@@ -54,6 +54,16 @@ pub mod attr {
     /// Names that are columns of their own, never entries of
     /// `PointSet::attributes`.
     pub const BUILT_IN: [&str; 6] = [ID, POSITION, ROTATION, SCALE, VARIANT, VELOCITY];
+
+    /// What a point without a value of attribute `name` reads: 1 for
+    /// `visible` and `time_scale` (so a map covering only some points
+    /// doesn't hide or stop the others), 0 for every other name.
+    pub fn default_of(name: &str) -> f64 {
+        match name {
+            VISIBLE | TIME_SCALE => 1.,
+            _ => 0.,
+        }
+    }
 }
 
 /// One named attribute: a number or a vector per point.
@@ -205,38 +215,9 @@ impl PointSet {
         self.attributes.get(name)?.vector(i)
     }
 
-    /// Sets point `i`'s number attribute `name`, adding the column (every
-    /// other point `fill`) when the set has none. `variant` writes the
-    /// Replica Member column (a negative value clears it).
-    pub fn set_number(&mut self, name: &str, i: usize, value: f64, fill: f64) {
-        let n = self.len();
-        if name == attr::VARIANT {
-            if self.member_rows.len() != n {
-                self.member_rows.resize(n, None);
-            }
-            if let Some(row) = self.member_rows.get_mut(i) {
-                *row = (value >= 0. && value.is_finite()).then(|| value.round() as usize);
-            }
-            return;
-        }
-        let column = self
-            .attributes
-            .entry(name.to_string())
-            .or_insert_with(|| Column::Number(vec![fill; n]));
-        match column {
-            Column::Number(v) => {
-                v.resize(n, fill);
-                v[i] = value;
-            }
-            Column::Vector(v) => {
-                v.resize(n, DVec3::splat(fill));
-                v[i] = DVec3::splat(value);
-            }
-        }
-    }
-
-    /// Sets point `i`'s vector attribute `name`, adding the column (every
-    /// other point `fill`) when the set has none.
+    /// Sets point `i`'s vector attribute `name` (nothing past the last
+    /// point), adding the column (every other point `fill`) when the set
+    /// has none.
     pub fn set_vector(&mut self, name: &str, i: usize, value: DVec3, fill: DVec3) {
         let n = self.len();
         let column = self
@@ -248,7 +229,9 @@ impl PointSet {
         }
         if let Column::Vector(v) = column {
             v.resize(n, fill);
-            v[i] = value;
+            if let Some(slot) = v.get_mut(i) {
+                *slot = value;
+            }
         }
     }
 
@@ -258,10 +241,20 @@ impl PointSet {
         self.positions.push(position);
         self.orientations.push(orientation);
         self.scales.push(scale);
-        for column in self.attributes.values_mut() {
+        if !self.attributes.is_empty() {
+            self.push_attribute_defaults();
+        }
+    }
+
+    /// Each attribute's default for a point just pushed (kept apart, so
+    /// `push` stays small for the usual set without attributes).
+    #[cold]
+    fn push_attribute_defaults(&mut self) {
+        for (name, column) in &mut self.attributes {
+            let fill = attr::default_of(name);
             match column {
-                Column::Number(v) => v.push(0.),
-                Column::Vector(v) => v.push(DVec3::ZERO),
+                Column::Number(v) => v.push(fill),
+                Column::Vector(v) => v.push(DVec3::splat(fill)),
             }
         }
     }
@@ -271,10 +264,10 @@ impl PointSet {
 /// identity): ids from [`crate::replicator::point_ids`], rotation and scale
 /// from the Replica Rotation / Replica Scale maps when the mesh has them.
 pub fn from_cloud(mesh: &Mesh) -> PointSet {
-    cloud_points(mesh, mesh.vertices.len())
+    cloud_points(mesh, mesh.vertices.len(), None)
 }
 
-fn cloud_points(mesh: &Mesh, limit: usize) -> PointSet {
+fn cloud_points(mesh: &Mesh, limit: usize, names: Option<&[&str]>) -> PointSet {
     let maps = &mesh.attributes.typed_maps;
     let read = |name: &str, v: usize| -> Option<DVec3> {
         let x = maps.get(name)?.points.get(&(v as u32))?;
@@ -311,7 +304,7 @@ fn cloud_points(mesh: &Mesh, limit: usize) -> PointSet {
             })
             .collect();
     }
-    read_attributes(mesh, &mut set);
+    read_attributes(mesh, &mut set, names);
     set
 }
 
@@ -323,46 +316,88 @@ const REPLICA_MAPS: [&str; 4] = [
     crate::replicator::ID_MAP,
 ];
 
-/// A cloud's other vertex maps with one or three values a point, as
-/// attributes under their own names (a point without a value reads 0).
-fn read_attributes(mesh: &Mesh, set: &mut PointSet) {
+/// A cloud's other vertex maps as attributes under their own names: its
+/// typed maps with one or three values a point, its weight maps (made by
+/// New Weight Map or painted) and its colour maps (RGB; an RGBA map's
+/// alpha is left out). A typed map wins over a weight or colour map of
+/// the same name. A point without a value reads [`attr::default_of`].
+/// Each map is read once over its stored values, not looked up per point.
+/// With `names`, only those are read.
+fn read_attributes(mesh: &Mesh, set: &mut PointSet, names: Option<&[&str]>) {
     let n = set.len();
-    for (name, map) in &mesh.attributes.typed_maps {
-        if REPLICA_MAPS.contains(&name.as_str()) || attr::BUILT_IN.contains(&name.as_str()) {
+    let skip = |name: &str| {
+        REPLICA_MAPS.contains(&name)
+            || attr::BUILT_IN.contains(&name)
+            || names.is_some_and(|names| !names.contains(&name))
+    };
+    let attributes = &mesh.attributes;
+    for (name, map) in &attributes.typed_maps {
+        if skip(name) {
             continue;
         }
-        let width = map.points.values().map(Vec::len).max().unwrap_or(0);
-        let column = match width {
-            1 => Column::Number(
-                (0..n)
-                    .map(|v| {
-                        map.points
-                            .get(&(v as u32))
-                            .and_then(|x| x.first().copied())
-                            .unwrap_or(0.)
-                    })
-                    .collect(),
-            ),
-            3 => Column::Vector(
-                (0..n)
-                    .map(|v| {
-                        map.points
-                            .get(&(v as u32))
-                            .filter(|x| x.len() == 3)
-                            .map_or(DVec3::ZERO, |x| DVec3::new(x[0], x[1], x[2]))
-                    })
-                    .collect(),
-            ),
+        let fill = attr::default_of(name);
+        let column = match map.points.values().map(Vec::len).max().unwrap_or(0) {
+            1 => Column::Number(spread(
+                n,
+                fill,
+                map.points.iter().map(|(&v, x)| (v, x.first().copied())),
+            )),
+            3 => Column::Vector(spread(
+                n,
+                DVec3::splat(fill),
+                (map.points.iter())
+                    .map(|(&v, x)| (v, (x.len() == 3).then(|| DVec3::new(x[0], x[1], x[2])))),
+            )),
             _ => continue,
         };
         set.attributes.insert(name.clone(), column);
     }
+    for (name, map) in &attributes.point_weights {
+        if !skip(name) && !set.attributes.contains_key(name) {
+            let values = spread(
+                n,
+                attr::default_of(name),
+                map.iter().map(|(&v, &x)| (v, Some(x))),
+            );
+            set.attributes.insert(name.clone(), Column::Number(values));
+        }
+    }
+    for (name, map) in &attributes.point_colors {
+        if !skip(name) && !set.attributes.contains_key(name) {
+            let fill = DVec3::splat(attr::default_of(name));
+            let values = spread(n, fill, map.iter().map(|(&v, c)| (v, Some(c.truncate()))));
+            set.attributes.insert(name.clone(), Column::Vector(values));
+        }
+    }
+}
+
+/// `n` values, `fill` where `values` (point index, value) gives none.
+fn spread<T: Copy>(n: usize, fill: T, values: impl Iterator<Item = (u32, Option<T>)>) -> Vec<T> {
+    let mut out = vec![fill; n];
+    for (v, x) in values {
+        if let (Some(slot), Some(x)) = (out.get_mut(v as usize), x) {
+            *slot = x;
+        }
+    }
+    out
 }
 
 /// Up to `limit` points of item `source`: a generator's, a Push Apart's,
 /// or a mesh item's own points. `None` when it gives none (gone, or
 /// neither).
 pub fn of_item(scene: &Scene, source: u64, limit: usize) -> Option<PointSet> {
+    of_item_reading(scene, source, limit, None)
+}
+
+/// [`of_item`], reading only the attributes `names` from a mesh's maps
+/// (every one with `None`). Generators and operators still read their
+/// inputs whole.
+pub(crate) fn of_item_reading(
+    scene: &Scene,
+    source: u64,
+    limit: usize,
+    names: Option<&[&str]>,
+) -> Option<PointSet> {
     let item = scene.item(source)?;
     if item.generator.is_some() {
         return super::generator::generated(scene, source, limit);
@@ -376,7 +411,7 @@ pub fn of_item(scene: &Scene, source: u64, limit: usize) -> Option<PointSet> {
     if !item.is_mesh() {
         return None;
     }
-    let mut set = cloud_points(&item.mesh, limit);
+    let mut set = cloud_points(&item.mesh, limit, names);
     set.world = scene.world_matrix(source).ok()?;
     Some(set)
 }

@@ -1,12 +1,14 @@
 //! Point operators in Properties (point_op.rs, Particles & Replicator
-//! concept step 3, provisional): the Point Transform and Point Shade tabs,
+//! concept step 3): the Point Transform and Point Shade tabs,
 //! and the Operators stack an Instancer's tab shows under its own rows.
 //! Each change is one undo step (`Command::SetPointOp` and the stack
 //! commands); a field drag ends as one step too. Rows use the option-row
 //! layout of the other item tabs (UIC-87, UIC-100).
 use crate::unavailable::Gate;
 use crate::*;
-use operandi_core::duplication::point_op::{self, OpKind, PointOp, ShadeBy, ShadeOp, TransformOp};
+use operandi_core::duplication::point_op::{
+    self, OpKind, PointOp, ShadeBy, ShadeMode, ShadeOp, TransformOp,
+};
 
 /// The Operators section's title in an Instancer's tab.
 pub(crate) const OPERATORS_SECTION: &str = "Operators";
@@ -19,15 +21,6 @@ impl Operandi {
         let mut next = current.clone();
         let scene = &self.editor.scene;
         let inputs = input_choices(scene, item.id);
-        let falloffs: Vec<(u64, String)> = std::iter::once((0, "(none)".to_string()))
-            .chain(
-                scene
-                    .items
-                    .iter()
-                    .filter(|i| i.is_falloff())
-                    .map(|i| (i.id, i.name.clone())),
-            )
-            .collect();
         let count = operandi_core::duplication::point_set::of_item(
             scene,
             item.id,
@@ -38,7 +31,7 @@ impl Operandi {
         let section = ui.scope(|ui| {
             crate::form::rows::section(ui, current.kind.name(), false, |ui| {
                 ui.gated_ui(None, |ui| {
-                    common_rows(ui, &mut next, &inputs, &falloffs);
+                    common_rows(ui, &mut next, &inputs);
                     match &mut next.kind {
                         OpKind::Transform(t) => transform_rows(ui, t),
                         OpKind::Shade(s) => shade_rows(ui, s),
@@ -210,12 +203,7 @@ fn input_choices(scene: &operandi_core::Scene, item: u64) -> Vec<(u64, String)> 
         .collect()
 }
 
-fn common_rows(
-    ui: &mut Ui,
-    next: &mut PointOp,
-    inputs: &[(u64, String)],
-    falloffs: &[(u64, String)],
-) {
+fn common_rows(ui: &mut Ui, next: &mut PointOp, inputs: &[(u64, String)]) {
     let names: Vec<(u64, &str)> = inputs.iter().map(|(id, n)| (*id, n.as_str())).collect();
     crate::option_row::choice(ui, "point-op-input", "Input", &mut next.input, &names)
         .response
@@ -227,12 +215,8 @@ fn common_rows(
         "Strength",
         &mut next.strength,
         " %",
-        "How much of the effect applies",
+        "How much of the effect applies; above 100 % carries on",
     );
-    let names: Vec<(u64, &str)> = falloffs.iter().map(|(id, n)| (*id, n.as_str())).collect();
-    crate::option_row::choice(ui, "point-op-falloff", "Falloff", &mut next.falloff, &names)
-        .response
-        .on_hover_text("Shapes the effect in world space; none: full everywhere");
     ui.horizontal(|ui| {
         crate::option_row::label(ui, "Seed");
         crate::option_row::fill(ui, |ui| {
@@ -268,14 +252,14 @@ fn transform_rows(ui: &mut Ui, t: &mut TransformOp) {
         "Position",
         &mut t.position,
         " m",
-        "Every point moves by this much",
+        "Every point moves by this much along its own axes",
     );
     vector_rows(
         ui,
         "Rotation",
         &mut t.rotation,
         "°",
-        "Every point turns by this much",
+        "Every point turns about its own position: Z, then Y, then X",
     );
     vector_rows(
         ui,
@@ -310,10 +294,16 @@ fn transform_rows(ui: &mut Ui, t: &mut TransformOp) {
 }
 
 fn shade_rows(ui: &mut Ui, s: &mut ShadeOp) {
-    let modes: Vec<(ShadeBy, &str)> = ShadeBy::ALL.iter().map(|m| (*m, m.label())).collect();
-    crate::option_row::choice(ui, "point-shade-by", "Color By", &mut s.by, &modes)
+    let modes: Vec<(ShadeMode, &str)> = ShadeMode::ALL.iter().map(|m| (*m, m.label())).collect();
+    crate::option_row::choice(ui, "point-shade-mode", "Mode", &mut s.mode, &modes)
         .response
-        .on_hover_text("What picks each point's place on the gradient");
+        .on_hover_text(
+            "How the gradient goes over the colour the points bring; Off changes nothing",
+        );
+    let by: Vec<(ShadeBy, &str)> = ShadeBy::ALL.iter().map(|m| (*m, m.label())).collect();
+    crate::option_row::choice(ui, "point-shade-by", "Color By", &mut s.by, &by)
+        .response
+        .on_hover_text("What picks each point's place on the gradient: its place in the list, its random number or a value it carries");
     colour_row(ui, "Start Color", &mut s.start);
     colour_row(ui, "End Color", &mut s.end);
     if s.by == ShadeBy::Attribute {

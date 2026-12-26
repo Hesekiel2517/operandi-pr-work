@@ -134,3 +134,38 @@ print(c[1]['position'], c[0]['scale'], operandi.item_get(rep)['picked_copies'])
         "{out}"
     );
 }
+
+/// The point stream reaches the list: a cloud's colour map and a
+/// `time_offset` weight map show on each copy, as named attributes too.
+#[test]
+fn item_get_lists_each_copys_point_values() {
+    let (mut b, rep, _) = instancer();
+    let cloud = b
+        .editor
+        .scene
+        .item(rep)
+        .unwrap()
+        .replicator
+        .as_ref()
+        .unwrap()
+        .point_source;
+    let mesh = &mut b.editor.scene.item_mut(cloud).unwrap().mesh;
+    mesh.attributes
+        .point_weights
+        .insert("time_offset".into(), [(1, 0.5)].into_iter().collect());
+    mesh.attributes.point_colors.insert(
+        "color".into(),
+        [(2, glam::DVec4::new(1., 0., 0., 1.))]
+            .into_iter()
+            .collect(),
+    );
+    let got = copies(&mut b, rep);
+    let list = got["copies"]["list"].as_array().unwrap();
+    assert!(list[0].get("time_offset").is_none(), "{}", list[0]);
+    assert_eq!(list[1]["time_offset"], 0.5);
+    assert_eq!(list[1]["time_scale"], 1.0);
+    assert_eq!(list[2]["color"], json!([1.0, 0.0, 0.0]));
+    assert_eq!(list[2]["attributes"]["color"], json!([1.0, 0.0, 0.0]));
+    let random = list[0]["random"].as_f64().unwrap();
+    assert!((0.0..=1.0).contains(&random));
+}
