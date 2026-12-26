@@ -13,7 +13,7 @@ impl Operandi {
         self.set_workplane(plane, "Work plane aligned to the selection");
     }
     /// `operandi.workPlane.reset` (WP-40): back to the automatic plane
-    /// through the origin, as Work Plane Settings > Reset / Automatic.
+    /// through the origin, as Work Plane Settings > Reset Work Plane.
     pub(crate) fn reset_workplane(&mut self) {
         self.set_workplane(
             operandi_core::Workplane::default(),
@@ -21,9 +21,8 @@ impl Operandi {
         );
     }
     /// The top bar's Work Plane button (WP-10..12): grey (automatic) aligns
-    /// the plane to the selection, lit (fixed) resets it. Either way the
-    /// work plane is shown (Jason, 2026-12-06: "if someone clicks the
-    /// button it should unhide it").
+    /// the plane to the selection and shows its grid, lit (fixed) resets it
+    /// and hides the grid.
     pub(crate) fn toggle_workplane(&mut self) {
         if self.editor.scene.workplane.fixed {
             self.execute("operandi.workPlane.reset");
@@ -35,40 +34,43 @@ impl Operandi {
     /// this view, or hides it here when the view draws it. Other views keep
     /// theirs, and the plane itself stays where it is.
     pub(crate) fn toggle_workplane_display(&mut self) {
+        use crate::view::view_display::WorkPlaneShow;
         let plane = &self.editor.scene.workplane;
         let moved = plane.fixed || plane.center != DVec3::ZERO;
         let drawing = &mut self.display.settings.drawing;
-        if self.viewport_preferences.workplane_display && drawing.work_plane_grid(moved) {
-            drawing.work_plane = crate::view::view_display::WorkPlaneShow::Never;
+        if drawing.work_plane_grid(moved) {
+            drawing.work_plane = WorkPlaneShow::Never;
         } else {
-            drawing.work_plane = crate::view::view_display::WorkPlaneShow::Always;
-            self.enable_workplane_display();
+            // Asked for by key, the automatic plane's grid draws too,
+            // until the work plane is next turned off.
+            drawing.work_plane = if moved {
+                WorkPlaneShow::Active
+            } else {
+                WorkPlaneShow::Always
+            };
         }
     }
-    /// Turn on the work plane's grid: Show Work Plane in the display
-    /// preferences and in the current view.
+    /// Turn on the work plane's grid in the current view.
     pub(crate) fn show_workplane(&mut self) {
         use crate::view::view_display::WorkPlaneShow;
-        // Active hides the automatic plane by design (#2337).
         let drawing = &mut self.display.settings.drawing;
         if drawing.work_plane == WorkPlaneShow::Never {
-            drawing.work_plane = WorkPlaneShow::Always;
+            drawing.work_plane = WorkPlaneShow::Active;
         }
-        self.enable_workplane_display();
     }
 
-    fn enable_workplane_display(&mut self) {
-        if self.viewport_preferences.workplane_display {
-            return;
-        }
-        self.viewport_preferences.workplane_display = true;
-        if let Err(error) = self
-            .viewport_preferences
-            .save(&self.environment.paths().viewport_display())
-        {
-            self.status = format!("Work plane shown; could not save display preference: {error}");
+    /// The automatic work plane draws no grid in any view (Jason,
+    /// 2026-12-25: off means only the ground grid).
+    pub(super) fn hide_automatic_workplane(&mut self) {
+        use crate::view::view_display::WorkPlaneShow;
+        let others = self.displays.values_mut().map(|d| &mut d.settings);
+        for settings in others.chain([&mut self.display.settings]) {
+            if settings.drawing.work_plane == WorkPlaneShow::Always {
+                settings.drawing.work_plane = WorkPlaneShow::Active;
+            }
         }
     }
+
     pub(crate) fn actual_plane(&self) -> u8 {
         if self.editor.scene.workplane.fixed {
             return self.editor.scene.workplane.plane;

@@ -53,10 +53,13 @@ pub enum ForceType {
     /// domain to the smoke's speed (`scene-features/flow_force.feature`,
     /// PHYS-Q50).
     Flow,
+    /// Water at the item's height (or the sea of an Ocean item) holds up
+    /// and slows the bodies in it (`scene-features/water_force.feature`).
+    Water,
 }
 
 impl ForceType {
-    pub const ALL: [ForceType; 9] = [
+    pub const ALL: [ForceType; 10] = [
         ForceType::Directional,
         ForceType::Wind,
         ForceType::Radial,
@@ -66,6 +69,7 @@ impl ForceType {
         ForceType::Turbulence,
         ForceType::Surface,
         ForceType::Flow,
+        ForceType::Water,
     ];
     pub fn word(self) -> &'static str {
         match self {
@@ -78,6 +82,7 @@ impl ForceType {
             ForceType::Turbulence => "turbulence",
             ForceType::Surface => "surface",
             ForceType::Flow => "flow",
+            ForceType::Water => "water",
         }
     }
     pub fn label(self) -> &'static str {
@@ -91,6 +96,7 @@ impl ForceType {
             ForceType::Turbulence => "Turbulence",
             ForceType::Surface => "Surface",
             ForceType::Flow => "Smoke Flow",
+            ForceType::Water => "Water (Float)",
         }
     }
     pub fn from_word(word: &str) -> Option<Self> {
@@ -100,12 +106,14 @@ impl ForceType {
                 || t.label().eq_ignore_ascii_case(word)
                 || (*t == ForceType::Directional && word.eq_ignore_ascii_case("linear"))
                 || (*t == ForceType::Newton && word.eq_ignore_ascii_case("attract"))
+                || (*t == ForceType::Water && word.eq_ignore_ascii_case("float"))
         })
     }
     /// What its strength means, for the panel.
     pub fn strength_unit(self, per_mass: bool) -> &'static str {
         match (self, per_mass) {
             (ForceType::Wind | ForceType::Flow, _) => "1/s",
+            (ForceType::Water, _) => "× lift",
             (ForceType::Drag, true) => "1/s",
             (ForceType::Drag, false) => "N·s/m",
             (_, true) => "m/s²",
@@ -253,6 +261,43 @@ pub struct PhysicsForce {
     /// (`scene-features/flow_force.feature`, PHYS-Q50).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub domain: Option<u64>,
+    /// Water: the item whose Ocean op makes the sea it reads; without one
+    /// the water is flat at the force item's height, flowing at Speed
+    /// along the item's Z axis.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub water: Option<u64>,
+    /// Water: kg/m³ of the water.
+    #[serde(skip_serializing_if = "is_fresh_water")]
+    pub water_density: f64,
+    /// Water: how fast it takes a body to its own speed, 1/s.
+    #[serde(skip_serializing_if = "is_unit_drag")]
+    pub water_drag: f64,
+    /// Water: the waves the floating bodies make, over a square around
+    /// the force item; `None` makes none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake: Option<ForceWake>,
+}
+
+/// A Water force's wake: where it is worked out and how waves die away.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ForceWake {
+    /// The square's side around the force item, m.
+    pub size: f64,
+    /// A cell's edge, m.
+    pub cell: f64,
+    /// How quickly waves die away, per second.
+    pub damping: f64,
+}
+
+impl Default for ForceWake {
+    fn default() -> Self {
+        Self {
+            size: 40.0,
+            cell: 0.25,
+            damping: 0.3,
+        }
+    }
 }
 
 impl Default for PhysicsForce {
@@ -277,8 +322,25 @@ impl Default for PhysicsForce {
             surface: None,
             by_value: None,
             domain: None,
+            water: None,
+            water_density: FRESH_WATER,
+            water_drag: UNIT_DRAG,
+            wake: None,
         }
     }
+}
+
+/// kg/m³, a Water force's density unless set.
+pub const FRESH_WATER: f64 = 1000.0;
+/// 1/s, a Water force's drag unless set.
+pub const UNIT_DRAG: f64 = 1.0;
+
+fn is_fresh_water(v: &f64) -> bool {
+    *v == FRESH_WATER
+}
+
+fn is_unit_drag(v: &f64) -> bool {
+    *v == UNIT_DRAG
 }
 
 impl PhysicsForce {
@@ -312,8 +374,34 @@ impl PhysicsForce {
             }
             // Close behind the air: sparks and ash ride a plume.
             ForceType::Flow => f.strength = 10.0,
+            // Archimedes as he is; no current.
+            ForceType::Water => {
+                f.strength = 1.0;
+                f.speed = 0.0;
+            }
         }
         f
+    }
+}
+
+impl PhysicsForce {
+    /// Switch to another type. Settings still at the old type's starting
+    /// value take the new type's, so a Wind switched to Vortex pushes as
+    /// hard as a new Vortex instead of keeping Wind's weak 2; values the
+    /// person changed stay.
+    fn change_kind(&mut self, kind: ForceType) {
+        let (old, new) = (PhysicsForce::new(self.kind), PhysicsForce::new(kind));
+        for (value, was, now) in [
+            (&mut self.strength, old.strength, new.strength),
+            (&mut self.speed, old.speed, new.speed),
+            (&mut self.softening, old.softening, new.softening),
+            (&mut self.spin_drag, old.spin_drag, new.spin_drag),
+        ] {
+            if *value == was {
+                *value = now;
+            }
+        }
+        self.kind = kind;
     }
 }
 
@@ -342,6 +430,15 @@ pub enum ForceEdit {
     ByValue(Option<String>),
     /// Smoke Flow: the Smoke Domain item it reads.
     Domain(Option<u64>),
+    /// Water: the Ocean item it reads, or `None` for flat water.
+    Water(Option<u64>),
+    WaterDensity(f64),
+    WaterDrag(f64),
+    /// Water: on makes a wake (with its last or default settings).
+    Wake(bool),
+    WakeSize(f64),
+    WakeCell(f64),
+    WakeDamping(f64),
 }
 
 impl ForceEdit {
@@ -366,6 +463,13 @@ impl ForceEdit {
             ForceEdit::Surface(_) => "Force Surface",
             ForceEdit::ByValue(_) => "Scale by Value",
             ForceEdit::Domain(_) => "Flow Domain",
+            ForceEdit::Water(_) => "Water Surface",
+            ForceEdit::WaterDensity(_) => "Water Density",
+            ForceEdit::WaterDrag(_) => "Water Drag",
+            ForceEdit::Wake(_) => "Wake",
+            ForceEdit::WakeSize(_) => "Wake Size",
+            ForceEdit::WakeCell(_) => "Wake Cell",
+            ForceEdit::WakeDamping(_) => "Wake Damping",
         }
     }
 
@@ -384,6 +488,11 @@ impl ForceEdit {
             ForceEdit::Softening(v) => between("Softening", *v, 0.0, SIZE_LIMIT),
             ForceEdit::SpinDrag(v) => between("Spin Drag", *v, 0.0, STRENGTH_LIMIT),
             ForceEdit::Inward(v) => between("Inward Pull", *v, 0.0, 1.0),
+            ForceEdit::WaterDensity(v) => between("Water Density", *v, 0.0, 100_000.0),
+            ForceEdit::WaterDrag(v) => between("Water Drag", *v, 0.0, STRENGTH_LIMIT),
+            ForceEdit::WakeSize(v) => between("Wake Size", *v, 0.1, SIZE_LIMIT),
+            ForceEdit::WakeCell(v) => between("Wake Cell", *v, 0.001, SIZE_LIMIT),
+            ForceEdit::WakeDamping(v) => between("Wake Damping", *v, 0.0, STRENGTH_LIMIT),
             ForceEdit::Frequency(v) => between(
                 "Frequency",
                 *v,
@@ -410,7 +519,7 @@ impl ForceEdit {
 
     pub fn apply(&self, f: &mut PhysicsForce) {
         match self {
-            ForceEdit::Kind(v) => f.kind = *v,
+            ForceEdit::Kind(v) => f.change_kind(*v),
             ForceEdit::Strength(v) => f.strength = *v,
             ForceEdit::PerMass(v) => f.per_mass = *v,
             ForceEdit::Speed(v) => f.speed = *v,
@@ -434,6 +543,17 @@ impl ForceEdit {
             ForceEdit::Surface(v) => f.surface = *v,
             ForceEdit::ByValue(v) => f.by_value = v.clone(),
             ForceEdit::Domain(v) => f.domain = *v,
+            ForceEdit::Water(v) => f.water = *v,
+            ForceEdit::WaterDensity(v) => f.water_density = *v,
+            ForceEdit::WaterDrag(v) => f.water_drag = *v,
+            ForceEdit::Wake(on) => {
+                f.wake = on.then(|| f.wake.clone().unwrap_or_default());
+            }
+            ForceEdit::WakeSize(v) => f.wake.get_or_insert_with(Default::default).size = *v,
+            ForceEdit::WakeCell(v) => f.wake.get_or_insert_with(Default::default).cell = *v,
+            ForceEdit::WakeDamping(v) => {
+                f.wake.get_or_insert_with(Default::default).damping = *v;
+            }
         }
     }
 }
@@ -495,6 +615,15 @@ pub(crate) fn has_flow_forces(scene: &Scene) -> bool {
         .physics_forces()
         .filter_map(Item::physics_force)
         .any(|f| f.kind == ForceType::Flow || f.domain.is_some())
+}
+
+/// Whether a scene has a Water force: an older Operandi doesn't know it
+/// (`scene-features/water_force.feature`).
+pub(crate) fn has_water_forces(scene: &Scene) -> bool {
+    scene
+        .physics_forces()
+        .filter_map(Item::physics_force)
+        .any(|f| f.kind == ForceType::Water)
 }
 
 /// What happened, for `Editor::physics_events` (stage 3 events).

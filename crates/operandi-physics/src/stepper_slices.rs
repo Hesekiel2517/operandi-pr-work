@@ -201,6 +201,7 @@ fn slice_states(before: &FrameState, now: &FrameState, slice: Slice) -> (FrameSt
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         shapes: now.shapes.clone(),
         body_values: Default::default(),
         constraint_values: Default::default(),

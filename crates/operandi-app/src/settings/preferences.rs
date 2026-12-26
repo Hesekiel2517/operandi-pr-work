@@ -304,6 +304,11 @@ impl crate::Operandi {
         // explanation; the window opens on the whole list.
         self.preferences_ui.color_filter.clear();
     }
+    /// The Preferences window, open at `page`.
+    pub(crate) fn open_preferences_page(&mut self, page: Page) {
+        self.open_preferences();
+        self.preferences_ui.page = page;
+    }
     /// The window's list of pages. With kits' pages in it, it scrolls once
     /// it is taller than `room`, what the app window has for it.
     fn preferences_page_list(&mut self, ui: &mut egui::Ui, room: f32) {
@@ -1052,20 +1057,21 @@ impl crate::Operandi {
                 u.rounding = factory.rounding;
                 u.fixed_increment = factory.fixed_increment;
                 u.color_units = factory.color_units;
+                u.color_display_space = factory.color_display_space;
                 u.factor = factory.factor;
                 u.up_axis = factory.up_axis;
                 note(self.units_preferences.save(&paths.units_preferences()));
             }
             Page::Grid => {
-                let kept = self.units_preferences;
+                let factory = crate::units_preferences::UnitsPreferences::default();
                 let u = &mut self.units_preferences;
-                *u = Default::default();
-                u.distance = kept.distance;
-                u.rounding = kept.rounding;
-                u.fixed_increment = kept.fixed_increment;
-                u.color_units = kept.color_units;
-                u.factor = kept.factor;
-                u.up_axis = kept.up_axis;
+                u.grid_type = factory.grid_type;
+                u.grid_size = factory.grid_size;
+                u.preferred_plane = factory.preferred_plane;
+                u.preferred_bias = factory.preferred_bias;
+                u.lock_preferred = factory.lock_preferred;
+                u.locked_offset = factory.locked_offset;
+                u.increments = factory.increments;
                 note(self.units_preferences.save(&paths.units_preferences()));
             }
             Page::Display => {
@@ -1073,6 +1079,10 @@ impl crate::Operandi {
                 self.viewport_preferences = Default::default();
                 self.reflatten_views(flatness);
                 note(self.viewport_preferences.save(&paths.viewport_display()));
+                // Viewport Fit Factor's row is here, its value in the units.
+                self.units_preferences.fit_factor =
+                    crate::units_preferences::UnitsPreferences::default().fit_factor;
+                note(self.units_preferences.save(&paths.units_preferences()));
             }
             Page::Colors => {
                 theme::set_overrides(&color_theme::Overrides::new());

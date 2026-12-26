@@ -13,6 +13,7 @@ use crate::materials::MaterialPrim;
 use operandi_core::interchange::IoOptions;
 use operandi_core::material::DEFAULT_MATERIAL;
 use operandi_core::subdivision::{self, BoundaryRule};
+use operandi_core::workplane_bookmarks::is_bookmark_key;
 use operandi_core::{Item, Mesh, PolygonRepresentation, Result, Scene};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -679,6 +680,7 @@ pub(crate) struct Notes<'s> {
     instance_copies: usize,
     /// Meshes with data USD gets nothing of (one line each).
     set_groups: usize,
+    bookmarks: usize,
     smoothing_labels: usize,
     sketches: usize,
     extra_normal_maps: usize,
@@ -710,6 +712,7 @@ impl<'s> Notes<'s> {
             prototype_of: BTreeMap::new(),
             instance_copies: 0,
             set_groups: 0,
+            bookmarks: 0,
             smoothing_labels: 0,
             sketches: 0,
             extra_normal_maps: 0,
@@ -768,6 +771,12 @@ impl<'s> Notes<'s> {
                 self.set_groups
             ));
         }
+        if self.bookmarks > 0 {
+            out.push(format!(
+                "Work plane bookmarks not exported ({} mesh(es))",
+                self.bookmarks
+            ));
+        }
         if self.smoothing_labels > 0 {
             out.push(format!(
                 "Smoothing group names not exported ({} mesh(es)); the normals they make are",
@@ -805,6 +814,8 @@ fn mesh_prims(
     let mesh: &Mesh = &item.mesh;
     let a = &mesh.attributes;
     notes.set_groups += usize::from(!a.set_groups.is_empty());
+    let bookmarked = a.polygon_sets.keys().any(|key| is_bookmark_key(key));
+    notes.bookmarks += usize::from(bookmarked);
     notes.smoothing_labels += usize::from(a.smoothing_labels.iter().any(Option::is_some));
     notes.sketches += usize::from(a.solid_sketch.is_some());
     notes.extra_normal_maps += usize::from(a.corner_normals.len() > 1);
@@ -1058,6 +1069,11 @@ fn mesh_prim(
         },
         &taken,
     );
+    // Work plane bookmarks share the polygon sets' storage but aren't sets.
+    prim.extras.subsets.retain(|subset| {
+        let name = subset.custom.get("name").and_then(|name| name.as_str());
+        !name.is_some_and(is_bookmark_key)
+    });
     // The material bound to the whole prim: its first polygon's (USD's
     // viewers bind per mesh first; Blender does the same).
     prim.material = faces.first().and_then(|&f| face_materials.get(f)).copied();

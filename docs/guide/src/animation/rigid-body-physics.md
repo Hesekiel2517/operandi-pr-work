@@ -196,6 +196,7 @@ A **force** pushes dynamic bodies without touching them: wind across a table, a 
 | **Turbulence** | A smooth random push that changes from place to place. **Frequency** sets how small the swirls are, **Octaves** adds finer ones, **Seed** picks another pattern and **Drift Speed** moves it along Y. |
 | **Surface** | Pulls towards the nearest point of a mesh's surface, from inside and outside, so particles and bodies gather on it. Pick the mesh in **Surface**; its shape at the start frame counts. **Softening** keeps the pull gentle close to the surface. Give the particles some **Drag** so they settle instead of swinging across it. Script: `operandi.physics.force.add type:surface`, then `operandi.physics.force.set attr:surface value:<mesh id>`. |
 | **Smoke Flow** | Moves things with a [Smoke Domain](smoke-and-fire.md)'s air: sparks and ash ride a flame's plume, and a jet of smoke blows particles, cloth, sand, water and bodies along. It reads the selected Smoke Domain, or the scene's first; pick another in **Flow Domain**. **Strength** is how quickly they take up the air's speed, per second: 10 follows closely, and however high it is they never fly faster than the air. It reads the smoke of the frame before. Outside the domain it does nothing; inside, where no smoke has been yet, the air stands still, so things there slow down and fall gently. A body feels the air just around it. Script: `operandi.physics.force.add type:flow`, then `operandi.physics.force.set attr:domain value:<domain id>`. |
+| **Water (Float)** | Floats bodies on flat water at the force's height, or on an [Ocean](ocean.md#float-things-on-it)'s waves: each body is lifted by the weight of the water it pushes aside and carried along with the water. Script: `operandi.physics.force.add type:water`. |
 
 The force's tab in **Properties** has its settings:
 
@@ -204,7 +205,7 @@ The force's tab in **Properties** has its settings:
 | **Enable** | Off keeps the force in the scene without pushing. |
 | **Strength** | How hard it pushes. With **Ignore Mass** on (the default) a light and a heavy body get the same push, in m/s²; off, it is a force in newtons and heavy bodies move less. |
 | **Falloff**, **Size**, **Curve**, **Invert** | Where the force reaches: everywhere (None), inside a sphere, box or cylinder, or along Y. It fades towards the edge along the **Curve**; **Invert** pushes outside instead. The shape is drawn dotted, and scaling the item scales it. |
-| **All Dynamic Bodies** | Off, only the bodies switched on below are pushed. |
+| **All Dynamic Bodies** | Off, only the bodies, Particles items and [Whitewater](whitewater.md#forces-on-whitewater) items switched on below are pushed. |
 | **Scale by Value** | Type a value's name, such as `windy`: the force pushes each particle, cloth point or grain by that value, 0 to 1, so only where a [rule](simulation-rules.md#forces-that-push-only-some) set it. A liquid is pushed where its particles have the value, so one force can drive the blue part of a liquid through the red; a dynamic body is pushed by its own value. Empty pushes everything. Smoke has no such values, so a force with a name in this row doesn't push it. Script: `operandi.physics.force.set attr:byValue value:windy` (`value:none` clears it). |
 
 ## Animate and wire the settings

@@ -52,6 +52,8 @@ mod meshop;
 mod put_entry;
 mod queries;
 #[cfg(feature = "python")]
+mod volume_hooks;
+#[cfg(feature = "python")]
 mod whole_mesh;
 
 use queries::Queries;

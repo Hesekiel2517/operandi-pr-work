@@ -46,6 +46,7 @@ mod view;
 mod viewport_advanced;
 mod viewport_options;
 mod viewport_transparency;
+mod workplane_bookmarks;
 mod workplane_match;
 
 /// scene.saveAs export formats (Operandi's own values: the map names no
@@ -130,6 +131,7 @@ const SECTIONS: &[&[Entry]] = &[
     item_transforms::COMMANDS,
     center_pivot::COMMANDS,
     transform_stack::COMMANDS,
+    workplane_bookmarks::COMMANDS,
     workplane_match::COMMANDS,
     nodes::COMMANDS,
     presets_layouts::COMMANDS,

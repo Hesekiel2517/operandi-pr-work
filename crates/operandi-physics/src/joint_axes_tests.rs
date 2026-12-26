@@ -88,6 +88,7 @@ fn cube_on(position: Vec3, frames: i32, axes: JointAxes, frame: Pose) -> SimSetu
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         rules: Vec::new(),
     }
 }

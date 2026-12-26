@@ -237,6 +237,14 @@ pub struct ClothFrame {
     /// none.
     #[serde(default)]
     pub torn: Vec<[u32; 2]>,
+    /// Per point, the turn (a unit quaternion, x y z w) of the rope piece
+    /// it keeps as a Cosserat rod (`cloth_rod.rs`), and its spin (rad/s);
+    /// empty for a cloth without lines. Format 4 of the cache's cloth
+    /// chunk; the formats before have none (the ropes start at rest).
+    #[serde(default)]
+    pub turns: Vec<[f32; 4]>,
+    #[serde(default)]
+    pub spins: Vec<Vec3>,
 }
 
 impl ClothFrame {
@@ -244,7 +252,9 @@ impl ClothFrame {
     pub(crate) fn is_consistent(&self) -> bool {
         let n = self.positions.len();
         let torn = (self.torn.iter()).all(|&[i, j]| i < j && (j as usize) < n);
-        self.velocities.len() == n && self.values.is_consistent(n) && torn
+        let turns = (self.turns.is_empty() || self.turns.len() == n)
+            && self.spins.len() == self.turns.len();
+        self.velocities.len() == n && self.values.is_consistent(n) && torn && turns
     }
 
     /// Which points are burnt away (`remove` above 0.5); empty when none.
