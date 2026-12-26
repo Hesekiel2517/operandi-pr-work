@@ -116,7 +116,7 @@ live). *(NG-300, NG-301)*
 | [05 Domains](05-domains.md) | What rigging, materials, mesh and tool each add | NG-250..349 |
 | [06 Commands and scripting](06-commands-scripting.md) | Addresses, the `graph.*` commands, the query, old commands, scripts, tests | NG-350..449 |
 | [07 Open questions](07-open-questions.md) | The question still open (Q36), Jason's group A decisions, and every decision made so far | Q1..Q59 |
-| [Rig mockup (older)](mockup/node-graph-mockup.html) | The first canvas mockup, older look; keeps the rig features not yet in the reference mockup (groups, elbows, chain drags) | (illustrates 03, 04, 06) |
+| [Rig mockup (older)](mockup/node-graph-mockup.html) | The first canvas mockup, older look; keeps the rig features not yet in the reference mockup (groups inside groups, several nodes of one item on a page) | (illustrates 03, 04, 06) |
 | [Reference mockup](mockup/mesh-stack-mockup.html) | The node graph as the app draws it today, every domain in one panel (Sylvain, 2026-12-26): rig pages, Mesh Stacks, tool presets (the 5.2 mockup moved here), a Material Group's board and a Node Material graph; its As built tab lists where the domains still differ, its Spec notes the rules S1–S22 | (illustrates 03, 04, 05) |
 
 ## How it fits with what's planned

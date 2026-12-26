@@ -10,7 +10,7 @@
      Group's board and a Node Material layer's graph. Standalone: open this
      file in a browser. "As built" (right panel) lists where the domains
      still differ; "Spec notes" the draft rules it illustrates. Features
-     not here yet are listed in As built B17 (node-graph-mockup.html keeps
+     not here yet are listed in As built B20 (node-graph-mockup.html keeps
      them meanwhile). -->
 <style>
 *{box-sizing:border-box}
@@ -117,6 +117,27 @@ svg.wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 .val{position:absolute;font:10.5px ui-monospace,monospace;color:#d6d7db;background:rgba(27,28,31,.92);border:1px solid #4a4d55;border-radius:999px;padding:0 6px;white-space:nowrap;pointer-events:none;z-index:3}
 .minimap{position:absolute;right:10px;bottom:10px;width:190px;height:120px;background:rgba(27,28,31,.92);border:1px solid #4a4d55;border-radius:6px;overflow:hidden;cursor:crosshair;z-index:5}
 .minimap .mr{position:absolute;background:#5a5d66;border-radius:1px}
+.minimap .mstrip{position:absolute;left:0;right:0;top:0;height:14px;background:#2c2e33;border-bottom:1px solid #4a4d55;cursor:move}
+.minimap .mx{position:absolute;right:4px;top:0;font-size:10px;line-height:14px;color:#9a9ca3;cursor:pointer}.minimap .mx:hover{color:#fff}
+.minimap .mcorner{position:absolute;right:0;bottom:0;width:10px;height:10px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 50%,#6b6e77 50%)}
+.minimap .mr.mf{background:none;border:1px dashed #8a8d96}
+.frame.grp{background:rgba(255,255,255,.025)}
+.frame.gin{border:2px solid #f2a33a}
+.frame.gout{border:1.5px dashed #e0a040}
+.gnote{position:absolute;right:8px;top:-18px;font-size:12px;color:#f2a33a;white-space:nowrap}
+.gslot{position:absolute;height:16px;line-height:16px;font-size:10.5px;color:#7d8088;text-align:center;border:1px dashed #4a4d55;border-radius:4px;cursor:pointer;box-sizing:border-box}
+.gslot:hover{color:#e6e7ea;border-color:#f2a33a}
+.gx{position:absolute;font-size:10px;color:#9a9ca3;cursor:pointer}.gx:hover{color:#ff6b5a}
+.gbar{position:absolute;background:rgba(0,0,0,.22);border:1px dashed #6b6e77}
+.gcrumb{position:absolute;left:10px;top:8px;z-index:6;font-size:12px;color:#c9cbd0;display:flex;gap:6px;align-items:center}
+.gprops{position:absolute;right:8px;top:8px;width:200px;box-sizing:border-box;padding:8px;background:#2a2c31;border:1px solid #4a4d55;border-radius:6px;z-index:7;font-size:12px;display:flex;flex-direction:column;gap:4px}
+.gprops .gpr{display:flex;align-items:center;gap:4px}.gprops .gpr .tbx{padding:0 4px}
+.node.raised{box-shadow:0 6px 18px rgba(0,0,0,.6);z-index:3}
+.plus.gplus{display:none}.node:hover>.plus.gplus{display:flex}
+.nglab{position:absolute;font-size:12px;line-height:16px;height:16px;color:#d6d7db;white-space:nowrap;cursor:grab}
+.nglab.dim{color:#7d8088}.nglab.sel{color:#f2a33a}
+.tbx.on{background:#f2a33a;color:#1b1c1f;border-color:#f2a33a}
+.pop .mi.off{opacity:.45;cursor:default}
 .minimap .mv{position:absolute;border:1.5px solid #f2a33a;pointer-events:none}
 .side{width:290px;background:#232428;border-left:1px solid #3b3d43;display:flex;flex-direction:column;min-height:0}
 .side .sw{display:flex;border-bottom:1px solid #3b3d43}
@@ -226,7 +247,7 @@ kbd{font:11px ui-monospace,monospace;padding:0 4px;border:1px solid #4a4d55;bord
   <div class="tabs" id="tabs"></div>
   <div class="crumbbar">
     <div class="crumb" id="crumb"></div>
-    <div style="color:#8a8c93;font-size:12px"><a id="prefs-open" href="#" style="color:#f2a33a">Preferences…</a> · Reference mockup: the node graph as the app draws it today · older <a href="node-graph-mockup.html" style="color:#f2a33a">rig mockup</a> (groups, elbows)</div>
+    <div style="color:#8a8c93;font-size:12px"><a id="prefs-open" href="#" style="color:#f2a33a">Preferences…</a> · Reference mockup: the node graph as the app draws it today · older <a href="node-graph-mockup.html" style="color:#f2a33a">rig mockup</a> (nested groups, several nodes per item)</div>
   </div>
   <div class="main">
     <div class="items" id="itemsbox"><h4>Items</h4><div id="items"></div></div>
@@ -1145,7 +1166,7 @@ function initial() {
     active: 'rig:1',
     item: null,
     stacks: { cube, sphere, torus },
-    rig: { nodes: { cube: { x: 420, y: 160 }, sphere: { x: 40, y: 40 }, torus: { x: 40, y: 260 }, null: { x: 200, y: 160 }, aim: { x: 640, y: 120 }, camera: { x: 860, y: 120 }, light: { x: 240, y: 420 } }, open: {}, off: {}, mapped: { cube: { ins: ['op' + bevel.key.slice(3) + '.inset'], outs: [] } }, wires: [['null', 'pos', 'cube', 'pos'], ['null', 'pos.X', 'cube', 'op' + slice.key.slice(3) + '.count'], ['cube', 'world', 'aim', 'target 1'], ['aim', 'out', 'camera', 'world', 'locked']], view: { x: 30, y: 40, z: 1 }, display: 'expanded', orient: 'h' },
+    rig: { nodes: { cube: { x: 420, y: 160 }, sphere: { x: 40, y: 40 }, torus: { x: 40, y: 260 }, null: { x: 200, y: 160 }, aim: { x: 800, y: 120 }, camera: { x: 1020, y: 120 }, light: { x: 240, y: 420 } }, open: {}, off: {}, mapped: { cube: { ins: ['op' + bevel.key.slice(3) + '.inset'], outs: [] } }, wires: [['null', 'pos', 'cube', 'pos'], ['null', 'pos.X', 'cube', 'op' + slice.key.slice(3) + '.count'], ['cube', 'world', 'aim', 'target 1'], ['aim', 'out', 'camera', 'world', 'locked'], ['null', 'pos', 'light', 'pos']], view: { x: 30, y: 40, z: 1 }, display: 'expanded', orient: 'h', groups: [{ id: 1, name: 'Camera Rig', members: ['aim', 'camera'], closed: false, kept: [], names: {}, order: [], feeds: [] }], elbows: {}, raised: {}, inside: null, ngports: [{ id: 90, name: 'Target', global: false, src: ['null', 'pos'], recv: { x: 450, y: 330 }, gives: [{ id: 91, x: 160, y: 470, feeds: [['light', 'pos']] }] }] },
     // Preferences: one per user, the same for every domain (S10).
     prefs: { domOrient: { Rig: 'h', Stack: 'h' }, sides: 'fixed', dots: 'type', selMode: 'box', mini: true, portLinks: true, safe: 24 },
     selected: [], rigSel: [], side: 'list', recent: [],
@@ -1595,6 +1616,10 @@ function renderStage() {
   if (ui.snMenu && !isRig() && cur()) stage.append(stackNodeMenuEl());
   if (ui.rigMenu && isRig()) stage.append(rigMenuEl());
   if (ui.prompt) stage.append(promptEl());
+  if (ui.confirm) stage.append(confirmEl());
+  if (isRig() && !cur()) { const gp = gPropsEl() || ngPropsEl(); if (gp) stage.append(gp); }
+  if (ui.ngAsk && isRig()) stage.append(ngAskEl());
+  if (ui.ngUse && isRig()) stage.append(ngUseEl());
   if (ui.cutLine) { const r = stage.getBoundingClientRect(), sv = svgEl('svg', { style: 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:6' }); sv.append(svgEl('polyline', { points: ui.cutLine.map((q) => (q[0] - r.left) + ',' + (q[1] - r.top)).join(' '), fill: 'none', stroke: '#ff6b5a', 'stroke-width': 1.5, 'stroke-dasharray': '4 3' })); stage.append(sv); }
   canvas.focus({ preventScroll: true });
 }
@@ -1803,7 +1828,7 @@ function portTy(k, c) { return pieceOf(k) ? "number" : valType(k, c) || chanType
 // Wires an output to an input on the rig page (graph.connect, one undo step):
 // an input takes one wire, so a new one replaces it. A mesh into a stack's
 // port adds a linked mesh to that step, as in the stack (NG-465 proposal).
-function rigConnect(a, ap, b, bp) {
+function rigConnect(a, ap, b, bp, replace) {
   if (a === b) return say('', 'A node can’t be wired to itself.', true);
   const ty = portTy(a, ap), tb = portTy(b, bp); if (!fits(ty, tb)) return say('', 'These ports don’t fit: ' + ap + ' is ' + ty + ', ' + bp + ' is ' + tb + ' (NG-22).', true);
   if (opChan(bp) && rigPorts(b).outs.some((q) => q[0] === bp)) return say('', rigItem(b)[1] + '’s ' + bp + ' is an output: one side per value (NG-17b).', true);
@@ -1818,6 +1843,10 @@ function rigConnect(a, ap, b, bp) {
   } else {
     const lock = S.rig.wires.find((q) => q[2] === b && q[3] === bp && q[4] === 'locked');
     if (lock) { ui.before = null; return say('', rigItem(b)[1] + '’s ' + bp + ' is written by ' + rigItem(lock[0])[1] + ': its own wire is locked (RG-72).', true); }
+    // An input takes one wire: the same wire again does nothing, a taken one asks first (schematic_replace_wire.rs).
+    const old = S.rig.wires.find((q) => q[2] === b && q[3] === bp && q[4] !== 'locked');
+    if (old && old[0] === a && old[1] === ap) { ui.before = null; return say('', 'Those ports are already wired'); }
+    if (old && !replace) { ui.before = null; ui.confirm = { title: 'Replace Wire', text: nodeLabel(b) + ' ' + bp + ' already has a wire from ' + nodeLabel(old[0]) + ' ' + old[1] + '. Replace it with the wire from ' + nodeLabel(a) + ' ' + ap + '?', ok: () => rigConnect(a, ap, b, bp, true) }; render(); return; }
     S.rig.wires = S.rig.wires.filter((q) => !(q[2] === b && q[3] === bp));
     S.rig.wires.push([a, ap, b, bp]);
     // Into a step value: the item comes onto that stack's level as its
@@ -1829,15 +1858,18 @@ function rigConnect(a, ap, b, bp) {
 // The end a rig wire drag can land on: a port dot, or a "+" (its menu opens).
 function rigDropAt(cx, cy) {
   let el = document.elementFromPoint(cx, cy);
-  while (el && el !== document.body && !(el.dataset && (el.dataset.port || el.dataset.plus))) el = el.parentElement;
+  while (el && el !== document.body && !(el.dataset && (el.dataset.port || el.dataset.plus || el.dataset.gslot || el.dataset.gport))) el = el.parentElement;
   return el && el.dataset ? el.dataset : null;
 }
 // The stack's nodes as a frame on the rig shows them: linked meshes come in
 // through the frame's ports instead.
 function stackBounds(st, open) { return bounds(st.nodes.filter((n) => !(open && (n.kind === 'link' || n.kind === 'ref'))).map((n) => { const g = geo(n); return { x: n.x, y: n.y, w: g.w, h: g.h }; })); }
 // Where a rig item sits, in rig coordinates: a node, or an open stack's frame.
-function rigRect(k) {
-  const { V, C } = vset(); const p = S.rig.nodes[k], it = rigItem(k), pr = rigPorts(k);
+function rigRect(k, flat) {
+  if (groupOfKey(k)) { const g = groupOfKey(k); return g.closed ? gClosedRect(g) : gFrame(g); }
+  // Expanded on a compact page: the expanded size round the compact box's centre (NG-76a).
+  if (!flat && raisedOf(k)) { const c = rigRect(k, 'compact'), e = rigRect(k, 'expanded'); return Object.assign(e, { x: Math.round(c.x + c.w / 2 - e.w / 2), y: Math.round(c.y + c.h / 2 - e.h / 2) }); }
+  const { V } = vset(), C = flat ? flat === 'compact' : vset().C; const p = S.rig.nodes[k], it = rigItem(k), pr = rigPorts(k);
   const most = Math.max(1, pr.ins.length, pr.outs.length);
   if (it[2] === 'mesh' && S.rig.open[k] && V) {
     const o = S.rig.off[k], b = stackBounds(S.stacks[k], true);
@@ -1857,7 +1889,7 @@ function rigRect(k) {
 // Each port's dot, in rig coordinates: `outer` where the rig's wires end,
 // and on a frame `inner`, the bank's edge the stack's wires reach.
 function rigPortPos(k) {
-  const { V, C } = vset(); const r = rigRect(k), pr = rigPorts(k), open = rigItem(k)[2] === 'mesh' && S.rig.open[k];
+  const { V } = vset(), C = vset().C && !raisedOf(k); const r = rigRect(k), pr = rigPorts(k), open = rigItem(k)[2] === 'mesh' && S.rig.open[k];
   const out = { ins: {}, outs: {} };
   pr.ins.forEach((q, i) => {
     if (open && V) { const x = r.x + r.w / 2 + BSTEPX * (i - (pr.ins.length - 1) / 2); out.ins[q[0]] = { outer: [x, r.y], inner: [x, r.y + FHEAD + BANKH], q }; }
@@ -1882,6 +1914,7 @@ function setBlockPos(k, x, y) { const [ox, oy] = blockOff(k); setRigPos(k, x + o
 function rigSize(k) { const r = rigBlock(k); return [r.w, r.h]; }
 function setRigPos(k, x, y) {
   if (S.rig.open[k]) { const r = rigRect(k), o = S.rig.off[k]; o.x += x - r.x; o.y += y - r.y; }
+  else if (raisedOf(k)) { const c = rigRect(k, 'compact'), e = rigRect(k); S.rig.nodes[k].x += x - e.x; S.rig.nodes[k].y += y - e.y; void c; }
   else { S.rig.nodes[k].x = x; S.rig.nodes[k].y = y; }
 }
 function openInPlace(k, on) {
@@ -2136,13 +2169,13 @@ function addPills(el, list, z) {
   }
 }
 function rigNode(layer, k) {
-  const { V, C } = vset(); const [, name, kind] = rigItem(k); const r = rigRect(k), pp = rigPortPos(k), pr = rigPorts(k);
+  const { V } = vset(), C = vset().C && !raisedOf(k); const [, name, kind] = rigItem(k); const r = rigRect(k), pp = rigPortPos(k), pr = rigPorts(k);
   const mesh = kind === 'mesh', steps = mesh ? chain(S.stacks[k]).length : 0;
   // ▸ unfolds the stack in place (S9): an open group you edit there.
   const unfold = (e) => { e.stopPropagation(); begin(); const moved = openArranged(k); ui.ctx = k; commit('Unfold', 'graph.unfold workspace:1 nodes:item:' + meshId(k) + ' on:true', name + '’s stack unfolded here, as an open group, arranged along the flow' + (moved ? '; the nodes wired to it were arranged around it, and any it covered moved past it' : '') + '. One undo step (S9, S14).'); render(); };
   // A node carrying a stack has the double contour (Sylvain, 2026-12-21).
   const fam = mesh ? 'link stk' : kind === 'constraint' ? 'fam-con' : kind === 'piece' ? (pieceOf(k).kind === 'math' ? 'fam-math' : 'fam-link') : 'fam-item';
-  const el = h('div', { cls: 'node ' + fam + (C ? ' compact' : '') + (S.rigSel.includes(k) ? ' sel' : ''), style: 'left:' + r.x + 'px;top:' + r.y + 'px;width:' + r.w + 'px;height:' + r.h + 'px' },
+  const el = h('div', { cls: 'node ' + fam + (C ? ' compact' : '') + (raisedOf(k) ? ' raised' : '') + (S.rigSel.includes(k) ? ' sel' : ''), style: 'left:' + r.x + 'px;top:' + r.y + 'px;width:' + r.w + 'px;height:' + r.h + 'px' },
     h('div', { cls: 'hd', onmousedown: (e) => rigDown(e, k), title: mesh ? 'Double-click to open its stack in its tab' : '' }, mesh ? h('span', { cls: 'fold', title: 'Unfold the stack here: an open group you edit in place', onmousedown: unfold }, '▸') : null, ico(itemIcon(k)), h('span', { cls: 'nm' }, name),
       mesh ? h('span', { cls: 'k n' }, steps ? steps + (steps === 1 ? ' step' : ' steps') : 'stack') : null, mesh ? h('span', { cls: 'gi', title: 'Open the stack in its tab', onmousedown: (e) => { e.stopPropagation(); openStackTab(k, meshName(k) + '’s stack opens in the unpinned stack tab.'); render(); } }) : null));
   if (!C && pieceDetail(k)) el.append(h('div', { cls: 'detail' }, pieceDetail(k)));
@@ -2168,10 +2201,17 @@ function renderRig(canvas) {
   const layer = h('div', { cls: 'layer', style: 'transform: translate(' + v.x + 'px,' + v.y + 'px) scale(' + v.z + ')' });
   const svg = svgEl('svg', { class: 'wires', width: 1, height: 1 }); layer.append(svg);
   const inner = [];
+  // Open groups' frames behind everything; closed groups as nodes (NG-127, NG-127a).
+  if (S.rig.inside == null) for (const g of groups()) if (!g.closed) rigGroupFrame(layer, g);
+  const raised = [];
   for (const [k, , kind] of RIG) {
+    if (rigHidden(k)) continue;
     if (kind === 'mesh' && S.rig.open[k]) rigFrame(layer, svg, k, inner);
+    else if (raisedOf(k)) raised.push(k);
     else rigNode(layer, k);
   }
+  if (S.rig.inside == null) for (const g of groups()) if (g.closed) rigClosedGroup(layer, g);
+  if (S.rig.inside != null) rigInsideBars(layer, canvas);
   // The rig's wires end on the nodes' ports, or on an open stack's frame
   // edge: the channel wires, and each mesh into the stacks that read it.
   const wires = rigWires().slice();
@@ -2179,15 +2219,17 @@ function renderRig(canvas) {
   const seen = new Set();
   for (const [a, ap, b, bp] of wires) {
     const id = a + ap + b + bp; if (seen.has(id)) continue; seen.add(id);
-    if (onPage(a) !== onPage(b)) { rigStub(svg, a, ap, b, bp); continue; }
+    if (onPage(a) !== onPage(b)) { if (!rigHidden(onPage(a) ? a : b)) rigStub(svg, a, ap, b, bp); continue; }
     if (!onPage(a)) continue;
-    const from = rigPortPos(a).outs[ap], to = rigPortPos(b).ins[bp]; if (!from || !to) continue;
-    const [x1, y1] = from.outer, [x2, y2] = to.outer;
-    const wsel = S.rigWire && S.rigWire.join('|') === [a, ap, b, bp].join('|');
-    if (wsel) svg.append(svgEl('path', { d: wirePath(x1, y1, x2, y2), stroke: '#F49C1C', 'stroke-width': 4.5, fill: 'none' }));
-    svg.append(svgEl('path', { d: wirePath(x1, y1, x2, y2), stroke: T[from.q[1]][0], 'stroke-width': 2, fill: 'none' })); addArrow(svg, x1, y1, x2, y2, T[from.q[1]][0]);
+    if (ap === 'mesh' && S.rig.open[b]) { if (rigHidden(a) || rigHidden(b)) continue; const from = rigPortPos(a).outs[ap], to = rigPortPos(b).ins[bp]; if (!from || !to) continue; const [x1, y1] = from.outer, [x2, y2] = to.outer; svg.append(svgEl('path', { d: wirePath(x1, y1, x2, y2), stroke: T.mesh[0], 'stroke-width': 2, fill: 'none' })); addArrow(svg, x1, y1, x2, y2, T.mesh[0]); continue; }
+    // Through the groups' ports (NG-127) and any elbows (NG-135c).
+    drawRigWire(svg, rigWires().find((q) => q[0] === a && q[1] === ap && q[2] === b && q[3] === bp) || [a, ap, b, bp]);
   }
+  rigGroupFeeds(svg);
+  drawNgPorts(layer, svg);
   inner.forEach((sub) => layer.append(sub));
+  // Expanded on a compact page: drawn on top with a shadow (NG-76a).
+  for (const k of raised) rigNode(layer, k);
   for (const nt of S.rig.notes || []) layer.append(noteEl(nt));
   if (ui.drag && ui.drag.kind === 'rigwire') {
     const d = ui.drag, [p1, p2] = d.from.side === 'out' ? [d.start, d.at] : [d.at, d.start];
@@ -2198,7 +2240,7 @@ function renderRig(canvas) {
   if (ui.rigBox) { const [a, b] = ui.rigBox; layer.append(h('div', { cls: 'box', style: 'left:' + Math.min(a[0], b[0]) + 'px;top:' + Math.min(a[1], b[1]) + 'px;width:' + Math.abs(a[0] - b[0]) + 'px;height:' + Math.abs(a[1] - b[1]) + 'px' })); }
   if (ui.rigLasso) svg.append(svgEl('polygon', { points: ui.rigLasso.map((q) => q.join(',')).join(' '), stroke: '#f2a33a', 'stroke-width': 1, fill: 'rgba(242,163,58,.08)', 'stroke-dasharray': '4 3' }));
   canvas.append(layer);
-  minimap(canvas, S.rig, RIG.map(([k]) => rigRect(k)));
+  minimap(canvas, S.rig, [...RIG.filter(([k]) => !rigHidden(k)).map(([k]) => rigRect(k)), ...(S.rig.inside == null ? groups().map((g) => (g.closed ? gClosedRect(g) : Object.assign(gFrame(g) || {}, { frame: true }))).filter((r) => r && r.w) : [])]);
   canvas.append(h('div', { cls: 'help' }, 'Rig page. A mesh node carries its Mesh Stack: ▸ unfolds it here as an open group. The frame takes the node’s place and keeps its ports on its edges (inputs left, outputs right), so the rig’s wires still reach it; the stack is inside, edited like its tab. ▾ folds it back. Double-click a mesh or a frame title to open the stack in its own tab. A rig channel wired to a step value (op<id>.<key>) ends on the mesh node’s port; unfolded, it goes through the frame’s bank on to the step.'));
   canvasEvents(canvas);
 }
@@ -2208,17 +2250,21 @@ function rigDown(e, k) {
   if (e.button === 2) { e.preventDefault(); const g = S.rig; S.rigSel = [k]; ui.drag = { kind: 'rpan', sx: e.clientX, sy: e.clientY, ox: g.view.x, oy: g.view.y, moved: false, onNode: true, rigKey: k }; render(); return; }
   if (e.button === 1) { ui.cutLine = [[e.clientX, e.clientY]]; ui.drag = { kind: 'cut' }; return; }
   if (e.button !== 0) return;
-  S.rigWire = null;
-  if (isDouble('rig:' + k) && rigItem(k)[2] === 'mesh') { openStackTab(k, 'Double-click: ' + meshName(k) + '’s stack opens in the unpinned stack tab.'); render(); return; }
+  S.rigWire = null; S.rigElbow = null; ui.ctxHit = true;
+  if (isDouble('rig:' + k)) {
+    // NG-76a: a plain double-click on a compact page expands or shrinks the node.
+    if (vset().C && !e.shiftKey && !e.metaKey && !e.ctrlKey) { S.rig.raised = S.rig.raised || {}; begin(); if (S.rig.raised[k]) delete S.rig.raised[k]; else S.rig.raised[k] = true; commit('', 'operandi.graph.display node:' + (RIG_IDS[k] || k) + ' display:toggle', nodeLabel(k) + (S.rig.raised[k] ? ' expanded on the compact page, on top with a shadow' : ' compact again') + ' (NG-76a).'); render(); return; }
+    if (rigItem(k)[2] === 'mesh') { openStackTab(k, 'Double-click: ' + meshName(k) + '’s stack opens in the unpinned stack tab.'); render(); return; }
+  }
   // A rig node or a stack's frame is picked like any node (Shift adds or
   // takes away); the stack being edited lets go.
   ui.ctx = null; S.selected = []; S.selWire = null;
-  if (e.shiftKey) S.rigSel = S.rigSel.includes(k) ? S.rigSel.filter((x) => x !== k) : [...S.rigSel, k];
-  else if (!S.rigSel.includes(k)) S.rigSel = [k];
+  // Shift+click adds or takes away on release; a Shift-drag moves the chain instead (NG-210a).
+  if (!e.shiftKey && !S.rigSel.includes(k)) S.rigSel = [k];
   S.item = k; say('select.item item:' + k, 'Selected ' + rigItem(k)[1] + ' in the graph: the item is selected (Items list), the tabs stay as they are.');
-  // Every picked node and frame moves with the one dragged.
-  begin(); const moving = S.rigSel.includes(k) ? S.rigSel : [k];
-  ui.drag = { kind: 'rig', k, sx: e.clientX, sy: e.clientY, start: moving.map((m) => { const r = rigRect(m); return [m, r.x, r.y]; }), z: S.rig.view.z, moved: false };
+  // Every picked node and frame moves with the one dragged; Shift takes the
+  // nodes it feeds, Cmd+Shift those feeding it; Cmd moves it into or out of a group.
+  rigDragStart(e, k, rigMovers(k, e));
 }
 
 
@@ -2242,15 +2288,19 @@ function addPiece(kind) {
 function rigWireAt(cx, cy) {
   const [px, py] = toRig(cx, cy), lim = LINK_HIT / S.rig.view.z; let best = null, bd = lim;
   for (const q of rigWires()) {
-    const [a, ap, b, bp] = q; if (a === b || !onPage(a) || !onPage(b)) continue;
-    const A = rigPortPos(a).outs[ap], B = rigPortPos(b).ins[bp]; if (!A || !B) continue;
-    const [x1, y1] = A.outer, [x2, y2] = B.outer, c = ctrl(x1, y1, x2, y2);
-    for (let t = 0; t <= 1; t += 0.02) { const u = 1 - t; const bx = u * u * u * x1 + 3 * u * u * t * c[0] + 3 * u * t * t * c[2] + t * t * t * x2, by = u * u * u * y1 + 3 * u * u * t * c[1] + 3 * u * t * t * c[3] + t * t * t * y2; const d = Math.hypot(bx - px, by - py); if (d < bd) { bd = d; best = q.slice(); } }
+    if (q[0] === q[2] || !onPage(q[0]) || !onPage(q[2])) continue;
+    const r = rigRoute(q); if (!r) continue;
+    for (const [pts, isMain] of [[rigMainPts(q, r), true], ...(r.inner || []).map((x) => [x, false])]) for (let sg = 0; sg + 1 < pts.length; sg++) {
+      const [x1, y1] = pts[sg], [x2, y2] = pts[sg + 1], c = ctrl(x1, y1, x2, y2);
+      for (let t = 0; t <= 1; t += 0.02) { const u = 1 - t; const bx = u * u * u * x1 + 3 * u * u * t * c[0] + 3 * u * t * t * c[2] + t * t * t * x2, by = u * u * u * y1 + 3 * u * u * t * c[1] + 3 * u * t * t * c[3] + t * t * t * y2; const dd = Math.hypot(bx - px, by - py); if (dd < bd) { bd = dd; best = Object.assign(q.slice(), { seg: isMain && !r.bar ? sg : -1, at: [px, py] }); } }
+    }
   }
   return best;
 }
 // Delete takes the selected link away; Backspace takes the selected nodes off the page (SC-41).
 function rigDeleteKey(backspace) {
+  if (!backspace && ngDeleteKey()) return;
+  if (S.rigElbow && !backspace) { const [wid, i] = S.rigElbow; begin(); const l = S.rig.elbows[wid]; l.splice(i, 1); if (!l.length) delete S.rig.elbows[wid]; S.rigElbow = null; commit('', elbowsLine(wid), 'Elbow removed (Delete, NG-184b).'); render(); return; }
   if (S.rigWire && !backspace) { const w0 = S.rigWire; begin(); S.rig.wires = S.rig.wires.filter((q) => q.join('|') !== w0.join('|')); S.rigWire = null; commit('Delete', 'rig.unlink', 'Link deleted: ' + w0[1] + ' → ' + w0[3] + '.'); render(); return; }
   if (!S.rigSel.length) return;
   if (backspace) { rigOffPage(S.rigSel); return; }
@@ -2315,6 +2365,525 @@ function noteEl(nt) {
   el.addEventListener('mousedown', (e) => { if (e.button === 2) { e.stopPropagation(); e.preventDefault(); } });
   el.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); begin(); S.rig.notes = S.rig.notes.filter((q) => q !== nt); commit('', 'operandi.rig.noteRemove', 'Note deleted (right-click on a note).'); render(); });
   el.append(bar, txt); return el;
+}
+
+// ---------- Rig page: groups, elbows, chain drags, Replace Wire, raised nodes (schematic_groups.rs, schematic_group_*.rs, schematic_elbows_ui.rs, schematic_replace_wire.rs, gesture.rs) ----------
+// Sizes from core's graph_group_arrange.rs, in page units.
+const G_MARGIN = 14, G_ROOM = 80, G_PAD = 14, G_CHAR = 6.5, G_ROW = 34, G_GAP = 12, G_STEP = 20, G_MIN = 20, G_CLOSED_STEP = 14, G_BAR_INSET = 4;
+const gKey = (g) => 'group:' + g.id;
+function groups() { return S.rig.groups || (S.rig.groups = []); }
+function groupById(id) { return groups().find((g) => g.id === id) || null; }
+function groupOfKey(key) { return String(key).startsWith('group:') ? groupById(+String(key).slice(6)) : null; }
+function groupOf(k) { return groups().find((g) => g.members.includes(k)) || null; }
+// Not drawn: inside a closed group, or outside the group gone into (NG-216).
+function rigHidden(k) { const g = groupOf(k); if (S.rig.inside != null) return !g || g.id !== S.rig.inside; return !!(g && g.closed); }
+function nodeLabel(k) { const r = rigItem(k); return r ? r[1] : k; }
+function raisedOf(k) { return vset().C && !!(S.rig.raised || {})[k]; }
+// A group's ports (NG-59): one per source whose wire crosses its edge, plus
+// the ports a drop on a "+" slot kept or a click made (NG-217), in the
+// user's order; a port's name is the user's, else what it's wired to (NG-127e).
+function gPorts(g) {
+  const ins = [], outs = [], inG = (k) => g.members.includes(k);
+  for (const q of S.rig.wires) {
+    const [a, ap, b, bp] = q; if (!onPage(a) || !onPage(b)) continue;
+    const key = a + '|' + ap;
+    if (!inG(a) && inG(b) && !ins.some((p) => p.key === key)) ins.push({ key, src: [a, ap], ty: portTy(a, ap), used: true });
+    if (inG(a) && !inG(b) && !outs.some((p) => p.key === key)) outs.push({ key, src: [a, ap], ty: portTy(a, ap), used: true });
+  }
+  for (const kp of g.kept || []) {
+    const list = kp.input ? ins : outs; if (list.some((p) => p.key === kp.key)) continue;
+    const used = (g.feeds || []).some((f) => f[0] === kp.key);
+    list.push({ key: kp.key, src: kp.src, ty: kp.src ? portTy(kp.src[0], kp.src[1]) : 'number', used, kept: true });
+  }
+  const label = (p) => (g.names || {})[p.key] || (p.src ? nodeLabel(p.src[0]) + ' ' + p.src[1] : 'Input');
+  const o = g.order || [], at = (p) => { const i = o.indexOf(p.key); return i < 0 ? 1e9 : i; };
+  const ord = (l) => l.map((p) => Object.assign(p, { label: label(p) })).sort((x, y) => at(x) - at(y));
+  return { ins: ord(ins), outs: ord(outs) };
+}
+function gWidest(l) { return l.reduce((m, p) => Math.max(m, p.label.length * G_CHAR), 0); }
+// An open group's frame round its members (schematic_groups.rs frame_rect):
+// a bank on each side, deep enough for the longest name, and a wire's bend
+// of room between a bank with ports and the members.
+function gFrame(g, without) {
+  const V = vset().V, p = gPorts(g), ms = g.members.filter((k) => onPage(k) && !(without || []).includes(k));
+  if (!ms.length) return null;
+  const b = bounds(ms.map((k) => rigRect(k)));
+  const depth = (l) => (!l.length ? G_MIN : V ? G_ROW : gWidest(l) + 2 * G_PAD), room = (l) => (l.length ? G_ROOM : G_MARGIN);
+  const step = V ? Math.max(gWidest(p.ins), gWidest(p.outs)) + G_GAP : G_STEP;
+  const din = depth(p.ins), dout = depth(p.outs), need = (Math.max(p.ins.length, p.outs.length) + 1) * step;
+  let r;
+  if (V) { r = { x: b[0] - G_MARGIN, y: b[1] - din - room(p.ins), w: b[2] - b[0] + 2 * G_MARGIN, h: b[3] - b[1] + din + room(p.ins) + dout + room(p.outs) }; const grow = Math.max(0, (need - r.w) / 2); r.x -= grow; r.w += 2 * grow; }
+  else r = { x: b[0] - din - room(p.ins), y: b[1] - G_MARGIN, w: b[2] - b[0] + din + room(p.ins) + dout + room(p.outs), h: Math.max(b[3] - b[1] + 2 * G_MARGIN, need + 2 * G_MARGIN) };
+  return Object.assign(r, { key: gKey(g), din, dout, step, p });
+}
+// Each port's two halves on a frame, centred on their edge, then the "+"
+// slot after the last one: `outer` where the outside wires end, `inner`
+// on the bank's inner edge, where the members' wires end.
+function gPortPos(fr) {
+  const V = vset().V, out = { ins: {}, outs: {}, slot: {} };
+  for (const [side, list] of [['ins', fr.p.ins], ['outs', fr.p.outs]]) {
+    const n = list.length + 1;
+    const place = (i) => {
+      const off = (i - (n - 1) / 2) * fr.step, inn = side === 'ins';
+      if (V) { const x = fr.x + fr.w / 2 + off, y = inn ? fr.y : fr.y + fr.h; return { outer: [x, y], inner: [x, inn ? y + fr.din : y - fr.dout] }; }
+      const y = fr.y + fr.h / 2 + off, x = inn ? fr.x : fr.x + fr.w; return { outer: [x, y], inner: [inn ? x + fr.din : x - fr.dout, y] };
+    };
+    list.forEach((p, i) => { out[side][p.key] = Object.assign(place(i), { p }); });
+    out.slot[side] = place(list.length);
+  }
+  return out;
+}
+// A closed group: one node at its frame's top-left corner (NG-127a), its
+// dots spread along its edges as on a compact node (NG-77).
+function gClosedRect(g) {
+  const fr = gFrame(g); if (!fr) return null;
+  const V = vset().V, m = Math.max(1, fr.p.ins.length, fr.p.outs.length);
+  const w = V ? Math.max(130, 70 * m + 16) : Math.max(130, g.name.length * 7 + 64), hh = V ? HD + 8 : Math.max(32, G_CLOSED_STEP * m + 10);
+  return { key: gKey(g), x: fr.x, y: fr.y, w, h: hh, p: fr.p };
+}
+function gClosedPortPos(g) {
+  const r = gClosedRect(g), V = vset().V, out = { ins: {}, outs: {} }; if (!r) return out;
+  for (const [side, list] of [['ins', r.p.ins], ['outs', r.p.outs]]) list.forEach((p, i) => { const t = (i + 1) / (list.length + 1), inn = side === 'ins'; out[side][p.key] = { outer: V ? [r.x + r.w * t, inn ? r.y : r.y + r.h] : [inn ? r.x : r.x + r.w, r.y + r.h * t], p }; });
+  return out;
+}
+// Inside a group (NG-216): its frame stretched over the visible canvas, so
+// its banks stay at the canvas's edges while panning (NG-126).
+function gInside() {
+  const g = S.rig.inside != null ? groupById(S.rig.inside) : null; if (!g) return null;
+  const st = $('stage').getBoundingClientRect(), v = S.rig.view, fr = gFrame(g); if (!fr) return null;
+  Object.assign(fr, { x: (G_BAR_INSET - v.x) / v.z, y: (G_BAR_INSET - v.y) / v.z, w: (st.width - 2 * G_BAR_INSET) / v.z, h: (st.height - 2 * G_BAR_INSET) / v.z });
+  return { g, fr, pos: gPortPos(fr) };
+}
+const rigWid = (q) => q[0] + '|' + q[1] + '>' + q[2] + '|' + q[3];
+// The stretches a rig wire is drawn as (schematic_groups.rs route): out of
+// its source through the frame round it, then into its input through the
+// frame round that; null where it isn't drawn (inside a closed group).
+function rigRoute(q) {
+  try {
+    const [a, ap, b, bp] = q, ga = groupOf(a), gb = groupOf(b), key = a + '|' + ap, ty = portTy(a, ap);
+    const src = () => rigPortPos(a).outs[ap].outer, dst = () => rigPortPos(b).ins[bp].outer;
+    const ins = gInside();
+    if (S.rig.inside != null) {
+      if (!ins) return null;
+      const ia = ga === ins.g, ib = gb === ins.g; if (!ia && !ib) return null;
+      if (ia && ib) return { pts: [src(), dst()], ty };
+      if (ib) return { pts: [ins.pos.ins[key].inner, dst()], ty, bar: true };
+      return { pts: [src(), ins.pos.outs[key].inner], ty, bar: true };
+    }
+    if (ga && ga === gb) return ga.closed ? null : { pts: [src(), dst()], ty };
+    const inner = []; let start, end;
+    if (ga) { if (ga.closed) start = gClosedPortPos(ga).outs[key].outer; else { const pp = gPortPos(gFrame(ga)).outs[key]; inner.push([src(), pp.inner]); start = pp.outer; } } else start = src();
+    if (gb) { if (gb.closed) end = gClosedPortPos(gb).ins[key].outer; else { const pp = gPortPos(gFrame(gb)).ins[key]; inner.push([pp.inner, dst()]); end = pp.outer; } } else end = dst();
+    return { pts: [start, end], inner, ty };
+  } catch (err) { return null; }
+}
+// A curve through elbows (NG-135c): one wire curve per stretch between points.
+function rigPolyPath(pts) { let d = ''; for (let i = 0; i + 1 < pts.length; i++) { const s = wirePath(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]); d += i ? s.replace(/^M[^C]*/, ' ') : s; } return d; }
+function rigMainPts(q, r) { return r.bar ? r.pts : [r.pts[0], ...((S.rig.elbows || {})[rigWid(q)] || []), r.pts[1]]; }
+function drawRigWire(svg, q) {
+  if (ngHides(q)) return;
+  const r = rigRoute(q); if (!r) return;
+  const col = (T[r.ty] || T.kit)[0], wid = rigWid(q), main = rigMainPts(q, r);
+  const wsel = S.rigWire && S.rigWire.join('|') === q.join('|');
+  for (const pts of [main, ...(r.inner || [])]) {
+    if (wsel) svg.append(svgEl('path', { d: rigPolyPath(pts), stroke: '#F49C1C', 'stroke-width': 4.5, fill: 'none' }));
+    svg.append(svgEl('path', { d: rigPolyPath(pts), stroke: col, 'stroke-width': 2, fill: 'none', 'stroke-dasharray': q[4] === 'locked' ? '' : '' }));
+  }
+  addArrow(svg, main[0][0], main[0][1], main[1][0], main[1][1], col);
+  if (r.bar) return;
+  ((S.rig.elbows || {})[wid] || []).forEach((pt, i) => {
+    const on = S.rigElbow && S.rigElbow[0] === wid && S.rigElbow[1] === i;
+    const c = svgEl('circle', { cx: pt[0], cy: pt[1], r: 4, fill: on ? '#F49C1C' : '#2b2d31', stroke: col, 'stroke-width': 1.5, style: 'pointer-events:all;cursor:move' });
+    c.append(svgEl('title', {})); c.firstChild.textContent = 'Elbow: drag it; double-click removes it; click and Delete removes it';
+    c.addEventListener('mousedown', (e) => elbowDown(e, q, i)); svg.append(c);
+  });
+}
+function elbowsLine(wid) { return 'operandi.graph.wireElbows workspace:1 wire:{' + wid + '} points:{' + ((S.rig.elbows || {})[wid] || []).map((p) => Math.round(p[0]) + '/' + Math.round(p[1])).join(',') + '}'; }
+function elbowDown(e, q, i) {
+  e.stopPropagation(); if (e.button !== 0) return; const wid = rigWid(q);
+  if (isDouble('elbow:' + wid + ':' + i)) { begin(); const l = S.rig.elbows[wid]; l.splice(i, 1); if (!l.length) delete S.rig.elbows[wid]; S.rigElbow = null; commit('', elbowsLine(wid), 'Elbow removed (double-click on an elbow, NG-135c). Layout only, one undo step.'); render(); return; }
+  S.rigElbow = [wid, i]; S.rigWire = null; S.rigSel = []; begin();
+  const pt = S.rig.elbows[wid][i];
+  ui.drag = { kind: 'elbow', pt, ox: pt[0], oy: pt[1], sx: e.clientX, sy: e.clientY, z: S.rig.view.z, moved: false, wid };
+  say('', 'Elbow picked: drag it, or Delete removes it (NG-184b).'); render();
+}
+// A double-click on a wire puts an elbow where it was clicked (NG-135c).
+function addElbow(rw) {
+  const wid = rigWid(rw); begin(); S.rig.elbows = S.rig.elbows || {}; const l = S.rig.elbows[wid] || (S.rig.elbows[wid] = []);
+  l.splice(rw.seg, 0, [Math.round(rw.at[0]), Math.round(rw.at[1])]); S.rigElbow = [wid, rw.seg]; S.rigWire = null;
+  commit('', elbowsLine(wid), 'Elbow added: drag it to shape the wire; double-click it to remove it. Elbows move only when both ends of the wire move (NG-135c). Layout only, one undo step.'); render();
+}
+// Shift+drag takes the nodes a node feeds along, Cmd+Shift+drag the ones
+// feeding it, through any number of nodes (marking.rs chain, NG-210a).
+function rigChain(start, downstream) {
+  const found = [start];
+  for (let i = 0; i < found.length; i++) for (const q of S.rig.wires) {
+    const [here, there] = downstream ? [q[0], q[2]] : [q[2], q[0]];
+    if (here === found[i] && onPage(there) && !rigHidden(there) && !found.includes(there)) found.push(there);
+  }
+  return found;
+}
+// What a drag on `k` moves: the chain, the selection, or the node; a group
+// brings its members (NG-127).
+function rigMovers(k, e) {
+  let ids = e.shiftKey ? rigChain(k, !e.metaKey) : S.rigSel.includes(k) ? S.rigSel.slice() : [k];
+  ids = ids.flatMap((m) => (groupOfKey(m) ? groupOfKey(m).members.filter(onPage) : [m]));
+  return [...new Set(ids)];
+}
+function rigDragStart(e, k, ids) {
+  begin();
+  const els = [];
+  for (const q of S.rig.wires) if (ids.includes(q[0]) && ids.includes(q[2])) for (const pt of (S.rig.elbows || {})[rigWid(q)] || []) els.push([pt, pt[0], pt[1]]);
+  ui.drag = { kind: 'rig', k, sx: e.clientX, sy: e.clientY, start: ids.map((m) => { const r = rigRect(m); return [m, r.x, r.y]; }), elbows: els, z: S.rig.view.z, moved: false, shiftClick: e.shiftKey, cmd: e.metaKey || e.ctrlKey };
+}
+// Cmd-drag (schematic_group_drag.rs): into the open frame under the dragged
+// node's centre, or out of its own frame; a plain drag only grows the frame.
+function rigGroupDropTarget(d) {
+  if (!d.cmd || groupOfKey(d.k)) return null;
+  const keys = d.start.map((q) => q[0]), r = rigRect(d.k), cx = r.x + r.w / 2, cy = r.y + r.h / 2, own = groupOf(d.k);
+  const into = groups().find((g) => g !== own && !g.closed && (() => { const f = gFrame(g, keys); return f && cx > f.x && cx < f.x + f.w && cy > f.y && cy < f.y + f.h; })());
+  if (into) return { into: into.id, out: own ? own.id : null };
+  if (own) { const f = gFrame(own, keys); if (!f || !(cx > f.x && cx < f.x + f.w && cy > f.y && cy < f.y + f.h)) return { into: null, out: own.id }; }
+  return null;
+}
+function rigGroupMove(keys, to) {
+  for (const g of groups()) g.members = g.members.filter((m) => !keys.includes(m));
+  if (to != null) groupById(to).members.push(...keys);
+  S.rig.groups = groups().filter((g) => g.members.length);
+}
+let groupUid = 2;
+// Cmd+G groups the selected nodes, Cmd+Shift+G ungroups a selected group (NG-53).
+function rigGroupKeys(e) {
+  if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'g' || !isRig() || cur()) return false;
+  e.preventDefault();
+  if (e.shiftKey) {
+    const g = S.rigSel.map(groupOfKey).find(Boolean); if (!g) { say('', 'Select a group to ungroup it.', true); return true; }
+    begin(); S.rig.groups = groups().filter((x) => x !== g); S.rigSel = g.members.slice(); if (S.rig.inside === g.id) S.rig.inside = null;
+    commit('Ungroup', 'operandi.graph.ungroup group:' + g.id, g.name + ' ungrouped: its nodes stay where they are, its wires are the same (NG-57).'); render(); return true;
+  }
+  const keys = S.rigSel.filter((k) => !groupOfKey(k) && onPage(k));
+  if (!keys.length) { say('', 'Select nodes to group them.', true); return true; }
+  begin(); rigGroupMove(keys, null); const g = { id: groupUid++, name: 'Group ' + (groups().length + 1), members: keys, closed: false, kept: [], names: {}, order: [], feeds: [] }; groups().push(g);
+  if (S.rig.inside != null) { /* a group made inside a group stays on the level */ }
+  S.rigSel = [gKey(g)];
+  commit('Group', 'operandi.graph.group nodes:{' + keys.map((k) => RIG_IDS[k] || k).join(',') + '} name:' + g.name, g.name + ' made: a frame round ' + keys.length + ' node(s); the wires crossing its edge show as its ports (NG-53, NG-59). One undo step.'); render(); return true;
+}
+function gToggle(g) {
+  begin(); g.closed = !g.closed; S.rigSel = [gKey(g)];
+  commit(g.closed ? 'Close Group' : 'Open Group', 'operandi.graph.groupOpen group:' + g.id + ' workspace:1 open:toggle', g.name + (g.closed ? ' closed: one node, its members hidden; its wires end on its ports (NG-127a).' : ' opened: a frame round its members again.')); render();
+}
+function gGoIn(g) {
+  S.rig.outView = Object.assign({}, S.rig.view); S.rig.inside = g.id; S.rigSel = [];
+  say('operandi.graph.openLevel level:group:' + g.id, 'Inside ' + g.name + ': only its nodes show; its ports are bars along the canvas’s edges. The breadcrumb or Cmd+Up goes back out (NG-216).');
+  render(); act('frameAll');
+}
+function gGoOut() {
+  if (S.rig.inside == null) return false; S.rig.inside = null; if (S.rig.outView) S.rig.view = S.rig.outView;
+  say('operandi.graph.openLevel level:rig', 'Back on the page; it kept its view (NG-82).'); render(); return true;
+}
+function gSelect(e, g) {
+  e.stopPropagation(); ui.ctxHit = true; if (e.button === 2) { e.preventDefault(); return; } if (e.button !== 0) return;
+  S.rigWire = null; S.rigElbow = null; const k = gKey(g);
+  if (isDouble('grp:' + g.id)) { gToggle(g); return; }
+  if (e.shiftKey) S.rigSel = S.rigSel.includes(k) ? S.rigSel.filter((x) => x !== k) : [...S.rigSel, k]; else if (!S.rigSel.includes(k)) S.rigSel = [k];
+  say('', g.name + ' selected: drag to move it with its members; Cmd+Shift+G ungroups; its properties are at the top right.');
+  rigDragStart(e, k, rigMovers(k, Object.assign({}, e, { shiftKey: false }))); ui.drag.k = k; render();
+}
+function goInMark(g) { return h('span', { cls: 'gi', title: 'Go into the group (NG-216)', onmousedown: (e) => { e.stopPropagation(); gGoIn(g); } }); }
+// The port dots of a group: the outer half of an input port and the inner
+// half of an output port take drops (the rig wires they stand for); the
+// other halves start a wire from the source they carry.
+function gDot(pos, p, side, g, takes) {
+  if (takes) {
+    const el = portIcon(p.ty, side, pos, !p.used, { 'data-gport': p.key, 'data-g': g.id, 'data-side': side, 'data-input': side === 'in' ? (takes === 'outer' ? '1' : '') : '', title: p.label + ' (' + p.ty + '): drop a wire here' });
+    return el;
+  }
+  const start = (e) => { e.stopPropagation(); e.preventDefault(); if (!p.src) { ui.drag = { kind: 'rigwire', from: { k: gKey(g), port: p.key, side: 'out', type: p.ty, gport: p.key, g: g.id }, start: pos, at: pos }; return; } ui.drag = { kind: 'rigwire', from: { k: p.src[0], port: p.src[1], side: 'out', type: p.ty }, start: pos, at: pos }; };
+  return portIcon(p.ty, 'out', pos, !p.used, { onmousedown: start, title: p.label + ': drag to wire it' });
+}
+function gBankLabel(layer, pos, p, side, g, w, V) {
+  const lab = h('div', { cls: 'blab', style: V ? 'left:' + (pos.outer[0] - w / 2) + 'px;top:' + ((pos.outer[1] + pos.inner[1]) / 2 - 8) + 'px;width:' + w + 'px;text-align:center' : 'left:' + (side === 'in' ? pos.outer[0] + 9 : pos.inner[0] + 9) + 'px;top:' + (pos.outer[1] - 8) + 'px;width:' + (w - 18) + 'px;text-align:' + (side === 'in' ? 'left' : 'right') }, p.label);
+  layer.append(lab);
+  if (p.kept && !p.used) layer.append(h('span', { cls: 'gx', style: V ? 'left:' + (pos.outer[0] + w / 2 - 12) + 'px;top:' + ((pos.outer[1] + pos.inner[1]) / 2 - 7) + 'px' : 'left:' + (pos.inner[0] - 6) + 'px;top:' + (pos.inner[1] + 6) + 'px', title: 'Nothing inside uses this port: remove it (NG-128a)', onmousedown: (e) => { e.stopPropagation(); gPortRemove(g, p); } }, '✕'));
+}
+function rigGroupFrame(layer, g) {
+  const fr = gFrame(g); if (!fr) return;
+  const V = vset().V, pos = gPortPos(fr), k = gKey(g), dropping = ui.gDrop || {};
+  const cls = 'frame grp' + (S.rigSel.includes(k) ? ' sel' : '') + (dropping.into === g.id ? ' gin' : '') + (dropping.out === g.id ? ' gout' : '');
+  const el = h('div', { cls, style: 'left:' + fr.x + 'px;top:' + fr.y + 'px;width:' + fr.w + 'px;height:' + fr.h + 'px', 'data-gframe': g.id },
+    h('div', { cls: 'ft' + (V ? ' v' : ''), title: 'Drag to move the group with its members; double-click to close it', onmousedown: (e) => gSelect(e, g) },
+      h('span', { style: 'color:#f2a33a;cursor:pointer', title: 'Close the group into one node', onmousedown: (e) => { e.stopPropagation(); gToggle(g); } }, '▾'), h('span', { cls: 'fn' }, g.name), goInMark(g)),
+    ...(V ? [h('div', { cls: 'bank t', style: 'top:0;height:' + fr.din + 'px' }), h('div', { cls: 'bank b', style: 'height:' + fr.dout + 'px' })]
+      : [h('div', { cls: 'bank l', style: 'top:0;width:' + fr.din + 'px' }), h('div', { cls: 'bank r', style: 'top:0;width:' + fr.dout + 'px' })]));
+  if (dropping.into === g.id || dropping.out === g.id) el.append(h('div', { cls: 'gnote' }, dropping.into === g.id ? 'drop to move in' : 'drop to move out'));
+  layer.append(el);
+  for (const [side, list, dir] of [['ins', fr.p.ins, 'in'], ['outs', fr.p.outs, 'out']]) {
+    for (const p of list) {
+      const d = pos[side][p.key];
+      layer.append(dir === 'in' ? gDot(d.outer, p, 'in', g, 'outer') : gDot(d.outer, p, 'out', g, null));
+      layer.append(dir === 'in' ? gDot(d.inner, p, 'out', g, null) : gDot(d.inner, p, 'in', g, 'inner'));
+      gBankLabel(layer, d, p, dir, g, V ? fr.step : dir === 'in' ? fr.din : fr.dout, V);
+    }
+    gSlot(layer, pos.slot[side], dir, g, V, V ? fr.step : dir === 'in' ? fr.din : fr.dout);
+  }
+}
+// A frame's empty slot (NG-217): drop a wire on it to make a port wired to
+// it; click it to make one with nothing wired (an input gets its own value).
+function gSlot(layer, d, dir, g, V, w) {
+  const at = dir === 'in' ? d.outer : d.inner;
+  layer.append(h('div', { cls: 'gslot', 'data-gslot': dir, 'data-g': g.id, style: V ? 'left:' + (d.outer[0] - w / 2) + 'px;top:' + (Math.min(d.outer[1], d.inner[1]) + 2) + 'px;width:' + w + 'px' : 'left:' + (Math.min(d.outer[0], d.inner[0]) + 4) + 'px;top:' + (at[1] - 8) + 'px;width:' + (Math.abs(d.inner[0] - d.outer[0]) - 8) + 'px', title: 'Drop a wire here to make a port; click to make an empty one (NG-217)', onmousedown: (e) => { e.stopPropagation(); if (e.button !== 0) return; gPortAdd(g, dir === 'in', null); } }, w < 60 && !V ? '+' : dir === 'in' ? '+ input' : '+ output'));
+}
+function rigClosedGroup(layer, g) {
+  const r = gClosedRect(g); if (!r) return;
+  const V = vset().V, pos = gClosedPortPos(g), k = gKey(g);
+  const el = h('div', { cls: 'node fam-item stk compact' + (S.rigSel.includes(k) ? ' sel' : ''), style: 'left:' + r.x + 'px;top:' + r.y + 'px;width:' + r.w + 'px;height:' + r.h + 'px' },
+    h('div', { cls: 'hd', onmousedown: (e) => gSelect(e, g), title: 'A closed group: double-click opens it' }, h('span', { cls: 'fold', title: 'Open the group', onmousedown: (e) => { e.stopPropagation(); gToggle(g); } }, '▸'), h('span', { cls: 'nm' }, g.name), goInMark(g)));
+  addPills(el, [...Object.values(pos.ins).map((d) => [d.outer[0] - r.x, d.outer[1] - r.y, d.p.label, V ? 't' : 'l']), ...Object.values(pos.outs).map((d) => [d.outer[0] - r.x, d.outer[1] - r.y, d.p.label, V ? 'b' : 'r'])], S.rig.view.z);
+  // Its IN and OUT "+" buttons make a port, as a frame's slot does (NG-127e).
+  for (const [dir, word] of [['in', 'IN'], ['out', 'OUT']]) el.append(h('div', { cls: 'plus gplus', 'data-gslot': dir, 'data-g': g.id, style: V ? (dir === 'in' ? 'left:calc(100% + 6px);top:0' : 'left:calc(100% + 6px);bottom:0') : (dir === 'in' ? 'left:0;top:calc(100% + 5px)' : 'right:0;top:calc(100% + 5px)'), onmousedown: (e) => { e.stopPropagation(); gPortAdd(g, dir === 'in', null); } }, '+ ' + word));
+  layer.append(el);
+  for (const d of Object.values(pos.ins)) layer.append(gDot(d.outer, d.p, 'in', g, 'outer'));
+  for (const d of Object.values(pos.outs)) layer.append(gDot(d.outer, d.p, 'out', g, null));
+}
+// Inside a group: its ports as bars along the canvas's edges (NG-126), and
+// a breadcrumb back out.
+function rigInsideBars(layer, canvas) {
+  const ins = gInside(); if (!ins) return;
+  const { g, fr, pos } = ins, V = vset().V;
+  const bar = (side) => h('div', { cls: 'gbar ' + side, style: V ? 'left:' + fr.x + 'px;width:' + fr.w + 'px;' + (side === 'l' ? 'top:' + fr.y + 'px;height:' + fr.din + 'px' : 'top:' + (fr.y + fr.h - fr.dout) + 'px;height:' + fr.dout + 'px') : 'top:' + fr.y + 'px;height:' + fr.h + 'px;' + (side === 'l' ? 'left:' + fr.x + 'px;width:' + fr.din + 'px' : 'left:' + (fr.x + fr.w - fr.dout) + 'px;width:' + fr.dout + 'px') });
+  layer.append(bar('l'), bar('r'));
+  for (const [side, list, dir] of [['ins', fr.p.ins, 'in'], ['outs', fr.p.outs, 'out']]) {
+    for (const p of list) { const d = pos[side][p.key]; layer.append(dir === 'in' ? gDot(d.inner, p, 'out', g, null) : gDot(d.inner, p, 'in', g, 'inner')); gBankLabel(layer, d, p, dir, g, V ? fr.step : dir === 'in' ? fr.din : fr.dout, V); }
+    gSlot(layer, pos.slot[side], dir, g, V, V ? fr.step : dir === 'in' ? fr.din : fr.dout);
+  }
+  canvas.append(h('div', { cls: 'gcrumb' }, h('span', { cls: 'tbx', title: 'Back out (Cmd+Up)', onmousedown: (e) => { e.stopPropagation(); gGoOut(); } }, 'Workspace'), ' › ', h('b', {}, g.name)));
+}
+// A group port's own wires (a port made by a click, NG-217): from its inner
+// half to the members it feeds.
+function rigGroupFeeds(svg) {
+  for (const g of groups()) {
+    if (!(g.feeds || []).length || (g.closed && S.rig.inside !== g.id)) continue;
+    const ins = S.rig.inside === g.id ? gInside() : null, fr = ins ? ins.fr : gFrame(g); if (!fr) continue;
+    const pos = ins ? ins.pos : gPortPos(fr);
+    for (const [key, m, mp] of g.feeds) { const P = pos.ins[key], B = rigPortPos(m).ins[mp]; if (!P || !B || rigHidden(m)) continue; svg.append(svgEl('path', { d: wirePath(P.inner[0], P.inner[1], B.outer[0], B.outer[1]), stroke: OR, 'stroke-width': 2, fill: 'none' })); }
+  }
+}
+function gPortAdd(g, input, src) {
+  begin(); g.kept = g.kept || []; const key = src ? src.join('|') : '#' + (++uid);
+  if (g.kept.some((p) => p.key === key)) { ui.before = null; return say('', 'That port is already on ' + g.name + '.', true); }
+  g.kept.push({ key, input, src }); if (!src) { g.names = g.names || {}; g.names[key] = (input ? 'Input ' : 'Output ') + (g.kept.length); }
+  commit('', 'operandi.graph.groupPortAdd group:' + g.id + ' side:' + (input ? 'input' : 'output') + (src ? (input ? ' source:{' : ' source:{') + key + '}' : ''), 'A port added on ' + g.name + '’s ' + (input ? 'input' : 'output') + ' edge' + (src ? ', carrying ' + nodeLabel(src[0]) + ' ' + src[1] + '. Drag from its other half to wire it inside.' : '; nothing is wired to it yet' + (input ? ': its own value is in the group’s properties' : '')) + ' (NG-217). One undo step.'); render();
+}
+function gPortRemove(g, p) {
+  begin();
+  g.kept = (g.kept || []).filter((x) => x.key !== p.key); g.feeds = (g.feeds || []).filter((f) => f[0] !== p.key);
+  let gone = 0;
+  if (!p.kept) { const inG = (k) => g.members.includes(k); const before = S.rig.wires.length; S.rig.wires = S.rig.wires.filter((q) => !(q[0] + '|' + q[1] === p.key && (inG(q[0]) !== inG(q[2])) && q[4] !== 'locked')); gone = before - S.rig.wires.length; }
+  commit('', 'operandi.graph.groupPortRemove group:' + g.id + ' port:{' + p.key + '}', 'Port ' + p.label + ' removed from ' + g.name + (gone ? ', with its ' + gone + ' wire(s)' : '') + '. One undo step.'); render();
+}
+// A wire let go on a group port or slot (schematic_group_wire.rs).
+function rigGroupDrop(t, f) {
+  const g = groupById(+t.g); if (!g) return;
+  const inG = (k) => g.members.includes(k), inside = S.rig.inside === g.id;
+  if (t.gslot) {
+    if (f.side !== 'out' || f.gport) return say('', 'Drag from an output onto a “+” slot.', true);
+    const input = t.gslot === 'in';
+    if (input && inG(f.k)) return say('', 'The input slot takes an outside output; ' + nodeLabel(f.k) + ' is in ' + g.name + ' (NG-55).', true);
+    if (!input && !inG(f.k)) return say('', 'The output slot takes a member’s output; ' + nodeLabel(f.k) + ' is outside ' + g.name + ' (NG-55).', true);
+    return gPortAdd(g, input, [f.k, f.port]);
+  }
+  if (f.side !== 'out') return say('', 'Wire an output to an input.', true);
+  const key = t.gport, input = !!t.input, p = [...gPorts(g).ins, ...gPorts(g).outs].find((x) => x.key === key); if (!p) return;
+  const outside = !inside;
+  if (input) {
+    // An outside output on an input port feeds every member that port feeds.
+    if (inG(f.k)) return say('', 'A port’s ends must see each other: ' + nodeLabel(f.k) + ' is inside ' + g.name + ' (NG-55).', true);
+    const fed = S.rig.wires.filter((q) => q[0] + '|' + q[1] === key && inG(q[2])).map((q) => [q[2], q[3]]).concat((g.feeds || []).filter((x) => x[0] === key).map((x) => [x[1], x[2]]));
+    if (!fed.length) return say('', 'Nothing inside uses ' + p.label + ' yet: wire it inside first.', true);
+    begin(); for (const [m, mp] of fed) { S.rig.wires = S.rig.wires.filter((q) => !(q[2] === m && q[3] === mp)); S.rig.wires.push([f.k, f.port, m, mp]); }
+    g.feeds = (g.feeds || []).filter((x) => x[0] !== key);
+    commit('Connect', 'graph.connect from:' + (RIG_IDS[f.k] || f.k) + '.' + f.port + ' to:{' + fed.map((q) => q.join('|')).join(',') + '}', nodeLabel(f.k) + ' ' + f.port + ' now feeds every member ' + p.label + ' fed (' + fed.length + '). One undo step.'); render(); return;
+  }
+  // A member's output on an output port feeds every outside input it feeds.
+  if (!inG(f.k)) return say('', 'A port’s ends must see each other: ' + nodeLabel(f.k) + ' is outside ' + g.name + ' (NG-55).', true);
+  const fed = S.rig.wires.filter((q) => q[0] + '|' + q[1] === key && !inG(q[2])).map((q) => [q[2], q[3]]);
+  if (!fed.length) return say('', 'Nothing outside uses ' + p.label + ' yet.', true);
+  begin(); for (const [m, mp] of fed) { S.rig.wires = S.rig.wires.filter((q) => !(q[2] === m && q[3] === mp)); S.rig.wires.push([f.k, f.port, m, mp]); }
+  commit('Connect', 'graph.connect from:' + (RIG_IDS[f.k] || f.k) + '.' + f.port + ' to:{' + fed.map((q) => q.join('|')).join(',') + '}', nodeLabel(f.k) + ' ' + f.port + ' now feeds everything outside ' + p.label + ' fed (' + fed.length + '). One undo step.'); render(); void outside;
+}
+// A selected group's properties (schematic_group_props.rs): a 200-wide box
+// at the canvas's top right with its name and its ports.
+function gPropsEl() {
+  const keys = S.rigSel.filter((k) => groupOfKey(k)); if (keys.length !== 1 || S.rigSel.length !== 1) return null;
+  const g = groupOfKey(keys[0]), P = gPorts(g);
+  const field = (value, ok) => { const i = h('input', { value, style: 'width:120px' }); i.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') i.blur(); }); i.addEventListener('change', () => ok(i.value.trim())); i.addEventListener('mousedown', (e) => e.stopPropagation()); return i; };
+  const box = h('div', { cls: 'gprops', onmousedown: (e) => e.stopPropagation() }, h('div', { cls: 'weak' }, 'Group'),
+    h('div', { cls: 'gpr' }, 'Name ', field(g.name, (v) => { if (!v || v === g.name) return; begin(); g.name = v; commit('', 'operandi.graph.groupRename group:' + g.id + ' name:{' + v + '}', 'Group renamed ' + v + '.'); render(); })));
+  for (const [title, list, input] of [['Inputs', P.ins, true], ['Outputs', P.outs, false]]) {
+    box.append(h('div', { cls: 'weak' }, title)); if (!list.length) box.append(h('div', { cls: 'gpr weak' }, 'None'));
+    list.forEach((p, i) => {
+      const move = (dirn) => { const l = list.map((x) => x.key), j = i + dirn; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; begin(); g.order = [...l, ...(g.order || []).filter((x) => !l.includes(x))]; commit('', 'operandi.graph.groupPortSet group:' + g.id + ' port:{' + p.key + '} index:' + j, p.label + ' moved ' + (dirn < 0 ? 'up' : 'down') + '.'); render(); };
+      const row = h('div', { cls: 'gpr' }, field(p.label, (v) => { begin(); g.names = g.names || {}; if (v) g.names[p.key] = v; else delete g.names[p.key]; commit('', 'operandi.graph.groupPortSet group:' + g.id + ' port:{' + p.key + '} name:{' + v + '}', v ? 'Port named ' + v + '.' : 'The port shows what it’s wired to again.'); render(); }),
+        h('span', { cls: 'tbx', title: 'Move up', onmousedown: () => move(-1) }, '▲'), h('span', { cls: 'tbx', title: 'Move down', onmousedown: () => move(1) }, '▼'), h('span', { cls: 'tbx', title: 'Remove the port, with its wires', onmousedown: () => gPortRemove(g, p) }, '✕'));
+      box.append(row);
+      // An own value for an input nothing outside is wired to (NG-56).
+      if (input && !p.src) { const v = (g.vals || {})[p.key] || 0; box.append(h('div', { cls: 'gpr' }, 'Value ', field(String(v), (s) => { const n = parseFloat(s); if (isNaN(n)) return; begin(); g.vals = g.vals || {}; g.vals[p.key] = n; commit('', 'operandi.graph.groupPortSet group:' + g.id + ' port:{' + p.key + '} value:' + n, p.label + ' = ' + n + ' (its own value).'); render(); }))); }
+    });
+  }
+  return box;
+}
+// The Replace Wire question (schematic_replace_wire.rs): an input takes one
+// wire, so wiring a taken one asks first.
+function confirmEl() {
+  const c = ui.confirm, done = (ok) => { ui.confirm = null; if (ok) c.ok(); else say('', 'Kept the wire that was there'); render(); };
+  return h('div', { cls: 'pop', style: 'left:36%;top:30%;max-width:340px', onmousedown: (e) => e.stopPropagation() }, h('b', {}, c.title), h('div', {}, c.text), h('div', { style: 'display:flex;gap:6px;justify-content:flex-end' }, h('span', { cls: 'tbx', onmousedown: () => done(false) }, 'Cancel'), h('span', { cls: 'tbx', onmousedown: () => done(true) }, 'OK')));
+}
+
+// ---------- Rig page: nodegraph ports (schematic_ng_ports.rs, core rigging/graph_ports.rs; NG-64..69, NG-127c, NG-188, NG-189) ----------
+// A port carries one output's value (its source) so it can be picked up
+// elsewhere without a wire across the graph. Its receiving instance takes
+// the source; each giving instance feeds inputs. The rig wires they stand
+// for (source to each fed input) stay ordinary rig wires and aren't drawn (NG-67).
+const NG_RING = 8, NG_GLOBAL = 2.5, NG_CHAR = 7, NG_GAP = 4;
+function ngPorts() { return S.rig.ngports || (S.rig.ngports = []); }
+function ngById(id) { return ngPorts().find((p) => p.id === id) || null; }
+function ngType(p) { return p.src ? portTy(p.src[0], p.src[1]) : p.ty || 'number'; }
+// The rig wires a port stands for: from its source to an input a giving instance feeds.
+function ngHides(q) { return ngPorts().some((p) => p.src && p.src[0] === q[0] && p.src[1] === q[1] && p.gives.some((gv) => gv.feeds.some((f) => f[0] === q[2] && f[1] === q[3]))); }
+const ngInstKey = (p, gv) => 'ng:' + p.id + ':' + (gv ? gv.id : 'r');
+function ngPin(layer, svg, p, inst, giving) {
+  const key = ngInstKey(p, giving ? inst : null), sel = S.rigSel.includes(key), col = (T[ngType(p)] || T.kit)[0], V = vset().V;
+  const r = NG_RING + (p.global ? NG_GLOBAL : 0), [x, y] = [inst.x, inst.y];
+  svg.append(svgEl('circle', { cx: x, cy: y, r, fill: 'none', stroke: sel ? '#f2a33a' : p.src ? col : '#6b6e77', 'stroke-width': p.global ? 1.8 : 1.2, 'stroke-dasharray': '2.5 2' }));
+  const dot = portIcon(ngType(p), giving ? 'out' : 'in', [x, y], !p.src, { title: ngTip(p), onmousedown: (e) => ngDown(e, p, inst, giving) });
+  layer.append(dot);
+  const w = p.name.length * NG_CHAR;
+  layer.append(h('div', { cls: 'nglab' + (p.src ? '' : ' dim') + (sel ? ' sel' : ''), style: V ? 'left:' + (x - w / 2) + 'px;top:' + (giving ? y - r - 18 : y + r + 2) + 'px;width:' + w + 'px;text-align:center' : (giving ? 'left:' + (x - r - NG_GAP - w) + 'px;text-align:right' : 'left:' + (x + r + NG_GAP) + 'px') + ';top:' + (y - 8) + 'px;width:' + w + 'px', title: ngTip(p), onmousedown: (e) => ngDown(e, p, inst, giving) }, p.name));
+}
+function ngTip(p) {
+  const fed = p.gives.reduce((n, gv) => n + gv.feeds.length, 0);
+  return p.name + ' (' + (p.global ? 'global' : 'local') + ')\nType: ' + ngType(p) + '\nSource: ' + (p.src ? nodeLabel(p.src[0]) + ' ' + p.src[1] : 'none (unbound)') + '\nInstances: ' + ((p.recv ? 1 : 0) + p.gives.length) + '\nInputs fed: ' + fed;
+}
+function drawNgPorts(layer, svg) {
+  if (S.rig.inside != null) return;
+  for (const p of ngPorts()) {
+    const col = (T[ngType(p)] || T.kit)[0];
+    if (p.recv && p.src && onPage(p.src[0]) && !rigHidden(p.src[0])) { const A = rigPortPos(p.src[0]).outs[p.src[1]]; if (A) { svg.append(svgEl('path', { d: wirePath(A.outer[0], A.outer[1], p.recv.x - NG_RING, p.recv.y), stroke: col, 'stroke-width': 2, fill: 'none' })); addArrow(svg, A.outer[0], A.outer[1], p.recv.x - NG_RING, p.recv.y, col); } }
+    if (p.recv) ngPin(layer, svg, p, p.recv, false);
+    for (const gv of p.gives) {
+      for (const [k, cp] of gv.feeds) { if (!onPage(k) || rigHidden(k)) continue; const B = rigPortPos(k).ins[cp]; if (!B) continue; svg.append(svgEl('path', { d: wirePath(gv.x + NG_RING, gv.y, B.outer[0], B.outer[1]), stroke: p.src ? col : '#6b6e77', 'stroke-width': 2, fill: 'none', 'stroke-dasharray': p.src ? '' : '4 3' })); }
+      ngPin(layer, svg, p, gv, true);
+    }
+  }
+}
+function ngDown(e, p, inst, giving) {
+  e.stopPropagation(); e.preventDefault(); if (e.button !== 0) return;
+  const key = ngInstKey(p, giving ? inst : null);
+  // A drag from a giving instance's dot feeds one more input (NG-189).
+  if (giving && e.target.classList && e.target.closest('.dot, svg')) { ui.drag = { kind: 'rigwire', from: { k: 'ng', port: p.id, side: 'out', type: ngType(p), ng: p.id, give: inst.id }, start: [inst.x, inst.y], at: [inst.x, inst.y] }; S.rigSel = [key]; render(); return; }
+  S.rigSel = [key]; S.rigWire = null; S.rigElbow = null; ui.ctxHit = true;
+  say('', 'Nodegraph port ' + p.name + ' (' + (giving ? 'giving' : 'receiving') + ' instance): drag to move it; Delete ' + (giving ? 'removes it with the wires it stands for.' : 'leaves the port unbound (NG-69).'));
+  begin(); ui.drag = { kind: 'ngmove', inst, ox: inst.x, oy: inst.y, sx: e.clientX, sy: e.clientY, z: S.rig.view.z, moved: false, id: p.id }; render();
+}
+// A wire from an output let go on empty background: name the new port
+// (NG-188); an output already feeding one offers another instance of it.
+function ngNewAt(f, at) {
+  const has = ngPorts().find((p) => p.src && p.src[0] === f.k && p.src[1] === f.port);
+  ui.ngAsk = { f, at, has: has ? has.id : null, name: has ? '' : nodeLabel(f.k) + ' ' + f.port, global: false };
+}
+function ngAskEl() {
+  const a = ui.ngAsk, box = h('div', { cls: 'pop', style: 'left:38%;top:28%;width:180px', onmousedown: (e) => e.stopPropagation() });
+  const close = () => { ui.ngAsk = null; render(); };
+  if (a.has) {
+    const p = ngById(a.has); box.append(h('b', {}, 'Nodegraph port'));
+    box.append(h('span', { cls: 'tbx', onmousedown: () => { ui.ngAsk = null; begin(); p.gives.push({ id: ++uid, x: Math.round(a.at[0]), y: Math.round(a.at[1]), feeds: [] }); commit('', 'operandi.graph.ngPortPlace port:' + p.id + ' at:' + Math.round(a.at[0]) + '/' + Math.round(a.at[1]), 'Another instance of ' + p.name + ' placed: drag from it to an input to feed it (NG-188).'); render(); } }, 'Place another instance of "' + p.name + '"'));
+    box.append(h('span', { cls: 'tbx', onmousedown: close }, 'Cancel')); return box;
+  }
+  box.append(h('b', {}, 'New nodegraph port'));
+  const inp = h('input', { value: a.name, style: 'width:100%' }); setTimeout(() => { inp.focus(); inp.select(); }, 0);
+  const warn = h('div', { cls: 'weak' }, '');
+  const create = () => {
+    const name = inp.value.trim(); if (!name) { warn.textContent = 'Give the port a name'; return; }
+    ui.ngAsk = null; begin(); const p = { id: ++uid, name, global: a.global, src: [a.f.k, a.f.port], recv: { x: Math.round(a.at[0]), y: Math.round(a.at[1]) }, gives: [] }; ngPorts().push(p);
+    commit('New Nodegraph Port', 'operandi.graph.ngPortAdd source:' + (RIG_IDS[a.f.k] || a.f.k) + '.' + a.f.port + ' name:{' + name + '} scope:' + (a.global ? 'global' : 'local'), 'Nodegraph port ' + name + ' made, its receiving instance where the wire was let go. Let an input’s wire go on the background to use it (NG-188, NG-189). One undo step.'); render();
+  };
+  inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') create(); if (e.key === 'Escape') close(); });
+  inp.addEventListener('input', () => { a.name = inp.value; });
+  const scope = (g, label, tip) => h('span', { cls: 'tbx' + (a.global === g ? ' on' : ''), title: tip, onmousedown: () => { a.global = g; a.name = inp.value; render(); } }, label);
+  box.append(inp, h('div', { style: 'display:flex;gap:4px' }, scope(false, 'Local', 'Usable on this level only'), scope(true, 'Global', 'Also usable inside the groups on this level')), warn,
+    h('div', { style: 'display:flex;gap:6px;justify-content:flex-end' }, h('span', { cls: 'tbx', onmousedown: close }, 'Cancel'), h('span', { cls: 'tbx', onmousedown: create }, 'Create')));
+  const unbound = ngPorts().filter((p) => !p.src);
+  if (unbound.length) {
+    box.append(h('div', { cls: 'weak' }, 'Or bind an unbound port'));
+    for (const p of unbound) box.append(h('span', { cls: 'tbx', onmousedown: () => {
+      ui.ngAsk = null; begin(); p.src = [a.f.k, a.f.port]; p.recv = { x: Math.round(a.at[0]), y: Math.round(a.at[1]) };
+      for (const gv of p.gives) for (const [k, cp] of gv.feeds) { S.rig.wires = S.rig.wires.filter((q) => !(q[2] === k && q[3] === cp)); S.rig.wires.push([a.f.k, a.f.port, k, cp]); }
+      commit('Bind Nodegraph Port', 'operandi.graph.ngPortBind port:' + p.id + ' source:' + (RIG_IDS[a.f.k] || a.f.k) + '.' + a.f.port, p.name + ' bound to ' + nodeLabel(a.f.k) + ' ' + a.f.port + ': every input its giving instances fed is wired again (NG-69). One undo step.'); render(); } }, 'Bind "' + p.name + '"'));
+  }
+  return box;
+}
+// An input's wire let go on empty background: the ports it can use (NG-189).
+function ngUseEl() {
+  const u = ui.ngUse, box = h('div', { cls: 'pop', style: 'left:' + u.sx + 'px;top:' + u.sy + 'px;width:200px', onmousedown: (e) => e.stopPropagation() });
+  const q = h('input', { value: u.q || '', placeholder: 'Search ports', style: 'width:100%' }); setTimeout(() => q.focus(), 0);
+  q.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { ui.ngUse = null; render(); } });
+  q.addEventListener('input', () => { u.q = q.value; const c = q.selectionStart; render(); const n = document.querySelector('.pop input'); if (n) { n.focus(); n.setSelectionRange(c, c); } });
+  box.append(q);
+  const list = ngPorts().filter((p) => p.name.toLowerCase().includes((u.q || '').toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
+  if (!list.length) box.append(h('div', { cls: 'weak' }, 'No nodegraph ports'));
+  for (const p of list) {
+    const why = p.src && p.src[0] === u.to[0] ? 'It comes from this node: it would read itself back' : p.src && !fits(ngType(p), portTy(u.to[0], u.to[1])) ? 'Its type (' + ngType(p) + ') doesn’t fit ' + u.to[1] : null;
+    box.append(h('div', { cls: 'mi' + (why ? ' off' : ''), title: why || ngTip(p), onmousedown: () => { if (why) return; ui.ngUse = null; ngFeed(p, null, u.to, u.at); } }, p.name + (p.global ? ' (global)' : '')));
+  }
+  box.append(h('div', { cls: 'mi', onmousedown: () => { ui.ngUse = null; render(); } }, 'Cancel'));
+  return box;
+}
+// Feeds input `to` from port `p`: the rig wire from its source (NG-67), on
+// a new giving instance at `at` or one more input for `gv`. One undo step.
+function ngFeed(p, gv, to, at) {
+  begin();
+  if (!gv) { gv = { id: ++uid, x: Math.round(at[0]), y: Math.round(at[1]), feeds: [] }; p.gives.push(gv); }
+  for (const x of p.gives) x.feeds = x.feeds.filter((f) => !(f[0] === to[0] && f[1] === to[1]));
+  gv.feeds.push(to);
+  if (p.src) { S.rig.wires = S.rig.wires.filter((q) => !(q[2] === to[0] && q[3] === to[1] && q[4] !== 'locked')); S.rig.wires.push([p.src[0], p.src[1], to[0], to[1]]); }
+  commit('Use Nodegraph Port', 'operandi.graph.ngPortFeed port:' + p.id + ' input:' + (RIG_IDS[to[0]] || to[0]) + '.' + to[1], nodeLabel(to[0]) + ' ' + to[1] + ' now reads ' + p.name + (p.src ? ' (a rig wire from ' + nodeLabel(p.src[0]) + ' ' + p.src[1] + ', not drawn: NG-67)' : ' (unbound: nothing reaches it until the port is bound)') + '. One undo step.'); render();
+}
+// Delete on a selected instance (NG-69).
+function ngDeleteKey() {
+  const key = S.rigSel.find((k) => String(k).startsWith('ng:')); if (!key) return false;
+  const [, id, which] = key.split(':'), p = ngById(+id); if (!p) return false;
+  begin();
+  if (which === 'r') {
+    for (const gv of p.gives) for (const [k, cp] of gv.feeds) S.rig.wires = S.rig.wires.filter((q) => !(p.src && q[0] === p.src[0] && q[1] === p.src[1] && q[2] === k && q[3] === cp));
+    p.ty = ngType(p); p.src = null; p.recv = null;
+    commit('', 'operandi.graph.ngPortUnbind port:' + p.id, p.name + ' is unbound: its giving instances stay, hollow, with their inputs; let an output’s wire go on the background and pick Bind to give it a source again (NG-69).');
+  } else {
+    const gv = p.gives.find((x) => x.id === +which);
+    if (p.src) for (const [k, cp] of gv.feeds) S.rig.wires = S.rig.wires.filter((q) => !(q[0] === p.src[0] && q[1] === p.src[1] && q[2] === k && q[3] === cp));
+    p.gives = p.gives.filter((x) => x !== gv);
+    commit('', 'operandi.graph.ngPortUnplace port:' + p.id + ' instance:' + gv.id, 'Giving instance removed, with the wires it stood for.');
+  }
+  S.rigSel = []; render(); return true;
+}
+function ngDeletePort(p) {
+  begin(); for (const gv of p.gives) for (const [k, cp] of gv.feeds) S.rig.wires = S.rig.wires.filter((q) => !(p.src && q[0] === p.src[0] && q[1] === p.src[1] && q[2] === k && q[3] === cp));
+  S.rig.ngports = ngPorts().filter((x) => x !== p); S.rigSel = [];
+  commit('Delete Nodegraph Port', 'operandi.graph.ngPortRemove port:' + p.id, 'Nodegraph port ' + p.name + ' deleted, with all its instances and the wires they stood for (NG-69). One undo step.'); render();
+}
+// A selected instance's port (NG-189): a box at the canvas's top right.
+function ngPropsEl() {
+  const key = S.rigSel.length === 1 && String(S.rigSel[0]).startsWith('ng:') ? S.rigSel[0] : null; if (!key) return null;
+  const p = ngById(+key.split(':')[1]); if (!p) return null;
+  const name = h('input', { value: p.name, style: 'width:120px' });
+  name.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') name.blur(); });
+  name.addEventListener('mousedown', (e) => e.stopPropagation());
+  name.addEventListener('change', () => { const v = name.value.trim(); if (!v || v === p.name) return; begin(); p.name = v; commit('', 'operandi.graph.ngPortSet port:' + p.id + ' name:{' + v + '}', 'Port renamed ' + v + '.'); render(); });
+  const scope = (g, label, tip) => h('span', { cls: 'tbx' + (p.global === g ? ' on' : ''), title: tip, onmousedown: () => { if (p.global === g) return; begin(); p.global = g; commit('', 'operandi.graph.ngPortSet port:' + p.id + ' scope:' + (g ? 'global' : 'local'), p.name + ' is ' + (g ? 'global: also usable inside the groups on this level.' : 'local: usable on this level only.')); render(); } }, label);
+  const box = h('div', { cls: 'gprops', onmousedown: (e) => e.stopPropagation() }, h('div', { cls: 'weak' }, 'Nodegraph port'), h('div', { cls: 'gpr' }, 'Name ', name),
+    h('div', { cls: 'gpr' }, scope(false, 'Local', 'Usable on this level only'), scope(true, 'Global', 'Also usable inside the groups on this level')));
+  for (const line of ngTip(p).split('\n').slice(1)) box.append(h('div', { cls: 'gpr' }, line));
+  box.append(h('span', { cls: 'tbx', onmousedown: () => ngDeletePort(p) }, 'Delete port'));
+  return box;
 }
 
 // ---------- Side panel ----------
@@ -2552,8 +3121,9 @@ function bgDown(e) {
   const st = cur();
   if (!st && isRig() && e.button === 0) {
     const rw = rigWireAt(e.clientX, e.clientY);
-    if (rw) { S.rigWire = rw; S.rigSel = []; say('', 'Link selected: ' + rigItem(rw[0])[1] + '.' + rw[1] + ' → ' + rigItem(rw[2])[1] + '.' + rw[3] + '. Delete removes it.'); render(); return; }
-    S.rigWire = null;
+    if (rw && isDouble('rw:' + rigWid(rw)) && rw.seg >= 0) { addElbow(rw); return; }
+    if (rw) { S.rigWire = rw; S.rigSel = []; S.rigElbow = null; say('', 'Link selected: ' + rigItem(rw[0])[1] + '.' + rw[1] + ' → ' + rigItem(rw[2])[1] + '.' + rw[3] + '. Delete removes it.'); render(); return; }
+    S.rigWire = null; S.rigElbow = null;
     // Empty rig page: a box or lasso picks rig nodes and frames.
     S.selWire = null; const p = toRig(e.clientX, e.clientY);
     if (S.prefs.selMode === 'lasso') ui.rigLasso = [p]; else ui.rigBox = [p, p];
@@ -2713,7 +3283,10 @@ window.addEventListener('mousemove', (e) => {
   if (d.kind === 'mini') { d.go(e); return; }
   if (d.kind === 'rpan') { if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 4) d.moved = true; if (d.moved) { const g = gr(); g.view.x = d.ox + e.clientX - d.sx; g.view.y = d.oy + e.clientY - d.sy; render(); } return; }
   if (d.kind === 'pan') { const st = gr(); st.view.x = d.ox + e.clientX - d.sx; st.view.y = d.oy + e.clientY - d.sy; render(); return; }
-  if (d.kind === 'rig') { const dx = (e.clientX - d.sx) / d.z, dy = (e.clientY - d.sy) / d.z; if (Math.hypot(dx, dy) > 2) d.moved = true; for (const [m, x, y] of d.start) setRigPos(m, Math.round(x + dx), Math.round(y + dy)); render(); return; }
+  if (d.kind === 'rig') { const dx = (e.clientX - d.sx) / d.z, dy = (e.clientY - d.sy) / d.z; if (Math.hypot(dx, dy) > 2) d.moved = true; for (const [m, x, y] of d.start) setRigPos(m, Math.round(x + dx), Math.round(y + dy)); for (const [pt, x, y] of d.elbows || []) { pt[0] = Math.round(x + dx); pt[1] = Math.round(y + dy); } d.cmd = e.metaKey || e.ctrlKey; ui.gDrop = d.moved ? rigGroupDropTarget(d) : null; render(); return; }
+  if (d.kind === 'ngmove') { const dx = (e.clientX - d.sx) / d.z, dy = (e.clientY - d.sy) / d.z; if (Math.hypot(dx, dy) > 2) d.moved = true; d.inst.x = Math.round(d.ox + dx); d.inst.y = Math.round(d.oy + dy); render(); return; }
+  if (d.kind === 'elbow') { const dx = (e.clientX - d.sx) / d.z, dy = (e.clientY - d.sy) / d.z; if (Math.hypot(dx, dy) > 2) d.moved = true; d.pt[0] = Math.round(d.ox + dx); d.pt[1] = Math.round(d.oy + dy); render(); return; }
+  if (d.kind === 'minimove' || d.kind === 'minisize') { d.go(e); return; }
   if (d.kind === 'rigwire') { d.at = toRig(e.clientX, e.clientY); render(); return; }
   if (d.kind === 'rigsel') { const p = toRig(e.clientX, e.clientY); if (ui.rigBox) ui.rigBox[1] = p; else ui.rigLasso.push(p); render(); return; }
   const st = cur(); if (!st) return;
@@ -2732,12 +3305,36 @@ window.addEventListener('mousemove', (e) => {
 window.addEventListener('mouseup', (e) => {
   const d = ui.drag; if (!d) return; ui.drag = null;
   if (d.kind === 'cut') { cutWires(ui.cutLine); ui.cutLine = null; render(); return; }
-  if (d.kind === 'pan' || d.kind === 'mini') return;
+  if (d.kind === 'pan' || d.kind === 'mini' || d.kind === 'minimove' || d.kind === 'minisize') return;
+  if (d.kind === 'ngmove') { if (d.moved) commit('', 'operandi.graph.ngPortMove port:' + d.id + ' at:' + d.inst.x + '/' + d.inst.y, 'Port instance moved (layout, one undo step).'); else ui.before = null; render(); return; }
+  if (d.kind === 'elbow') { if (d.moved) commit('', elbowsLine(d.wid), 'Elbow moved (layout, one undo step).'); else ui.before = null; render(); return; }
   if (d.kind === 'rpan') { if (!d.moved && !d.onNode && isRig() && !cur() && !d.wire) { ui.rigMenu = { key: '', x: e.clientX, y: e.clientY }; render(); } else if (!d.moved && !d.onNode) addMenuAt(e.clientX, e.clientY, d.wire); else if (!d.moved && d.onNode && !isRig()) { ui.snMenu = { key: d.key, x: e.clientX, y: e.clientY }; render(); } else if (!d.moved && d.rigKey) { ui.rigMenu = { key: d.rigKey, x: e.clientX, y: e.clientY }; render(); } return; }
-  if (d.kind === 'rig') { if (d.moved) commit('Move', 'graph.place level:rig page:rig/Workspace nodes:{' + d.start.map((q) => q[0]).join(',') + '}', 'Moved ' + d.start.length + ' node(s) together (layout, one undo step).'); else ui.before = null; render(); return; }
+  if (d.kind === 'rig') {
+    const gd = ui.gDrop; ui.gDrop = null;
+    if (!d.moved && d.shiftClick && !groupOfKey(d.k)) { S.rigSel = S.rigSel.includes(d.k) ? S.rigSel.filter((x) => x !== d.k) : [...S.rigSel, d.k]; ui.before = null; render(); return; }
+    if (d.moved && gd) {
+      const keys = d.start.map((q) => q[0]); rigGroupMove(keys, gd.into);
+      commit('Move', 'operandi.graph.groupMove nodes:{' + keys.map((k) => RIG_IDS[k] || k).join(',') + '} group:' + (gd.into == null ? 'none' : gd.into), keys.map(nodeLabel).join(', ') + (gd.into != null ? ' moved into ' + groupById(gd.into).name : ' moved out of its group') + ', and placed, in one undo step (Cmd-drag).'); render(); return;
+    }
+    if (d.moved) commit('Move', 'graph.place level:rig page:rig/Workspace nodes:{' + d.start.map((q) => q[0]).join(',') + '}', 'Moved ' + d.start.length + ' node(s) together' + (d.shiftClick ? ' (Shift-drag: ' + (d.cmd ? 'the nodes feeding it' : 'the nodes it feeds') + ', NG-210a)' : '') + ' (layout, one undo step).'); else ui.before = null; render(); return;
+  }
   if (d.kind === 'rigwire') {
     const t = rigDropAt(e.clientX, e.clientY), f = d.from;
-    if (t && t.plus) {
+    if (f.ng) {
+      // From a giving instance: one more input fed (NG-189).
+      const np = ngById(f.ng), gv = np && np.gives.find((x) => x.id === f.give);
+      if (t && t.port && t.side === 'in' && gv) ngFeed(np, gv, [t.k, t.port]); else say('', 'Drop it on an input to feed it from ' + (np ? np.name : 'the port') + '.', true);
+    } else if (!t && !f.gport) {
+      // Let go on empty background: an output makes a nodegraph port, an input lists the ports it can use (NG-188, NG-189).
+      const sr = $('stage').getBoundingClientRect();
+      if (f.side === 'out') ngNewAt(f, d.at); else ui.ngUse = { to: [f.k, f.port], at: d.at, sx: e.clientX - sr.left, sy: e.clientY - sr.top, q: '' };
+    } else if (f.gport && t && t.port && t.side === 'in') {
+      // A port made by a click feeds a member's input (its own value, NG-56).
+      const g = groupById(f.g); if (!g.members.includes(t.k)) say('', 'A port’s ends must see each other: ' + nodeLabel(t.k) + ' is outside ' + g.name + ' (NG-55).', true);
+      else { begin(); g.feeds = (g.feeds || []).filter((x) => !(x[1] === t.k && x[2] === t.port)); g.feeds.push([f.gport, t.k, t.port]); commit('Connect', 'operandi.graph.groupPortSet group:' + g.id + ' port:{' + f.gport + '} feeds:{' + t.k + '|' + t.port + '}', 'The port now feeds ' + nodeLabel(t.k) + ' ' + t.port + '. One undo step.'); }
+    } else if (f.gport) { say('', 'Drop it on a member’s input.', true); }
+    else if (t && (t.gslot || t.gport)) rigGroupDrop(t, f);
+    else if (t && t.plus) {
       // On a "+": that node's channel menu opens for the other end.
       if (t.side === f.side) say('', 'Drop on the other side’s +: this end is an ' + (f.side === 'in' ? 'input' : 'output') + '.', true);
       else if (t.k === f.k) say('', 'A node can’t be wired to itself.', true);
@@ -2750,8 +3347,8 @@ window.addEventListener('mouseup', (e) => {
   }
   if (d.kind === 'rigsel') {
     let hit = [];
-    if (ui.rigBox) { const [a, b] = ui.rigBox; const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]); hit = RIG.map(([k]) => rigRect(k)).filter((r) => r.x < x1 && r.x + r.w > x0 && r.y < y1 && r.y + r.h > y0).map((r) => r.key); }
-    else if (ui.rigLasso.length > 2) hit = RIG.map(([k]) => rigRect(k)).filter((r) => inside(ui.rigLasso, r.x + r.w / 2, r.y + r.h / 2)).map((r) => r.key);
+    if (ui.rigBox) { const [a, b] = ui.rigBox; const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]); hit = RIG.filter(([k]) => !rigHidden(k)).map(([k]) => rigRect(k)).filter((r) => r.x < x1 && r.x + r.w > x0 && r.y < y1 && r.y + r.h > y0).map((r) => r.key); }
+    else if (ui.rigLasso.length > 2) hit = RIG.filter(([k]) => !rigHidden(k)).map(([k]) => rigRect(k)).filter((r) => inside(ui.rigLasso, r.x + r.w / 2, r.y + r.h / 2)).map((r) => r.key);
     ui.rigBox = null; ui.rigLasso = null;
     S.rigSel = d.add ? [...new Set([...S.rigSel, ...hit])] : hit;
     say('', hit.length ? 'Picked ' + hit.length + ' rig node(s): ' + hit.map((k) => rigItem(k)[1]).join(', ') + '.' : 'Nothing picked.'); render(); return;
@@ -2819,6 +3416,8 @@ function wheel(e) {
   v.x = mx - (mx - v.x) * z1 / v.z; v.y = my - (my - v.y) * z1 / v.z; v.z = z1; render();
 }
 function keyDown(e) {
+  if (rigGroupKeys(e)) return;
+  if ((e.metaKey || e.ctrlKey) && e.key === 'ArrowUp' && isRig() && gGoOut()) { e.preventDefault(); return; }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); act('selectAll'); return; }
   // Fit keys as in the 3D view (NG-152): A everything, Shift+A the selection; L arranges, P pins.
   if (e.key.toLowerCase() === 'a' && !e.metaKey && !e.ctrlKey) { act(e.shiftKey ? 'frameSel' : 'frameAll'); return; }
@@ -3120,13 +3719,22 @@ function frame(g, onlySel) {
 // The minimap maps the nodes only, so the map stays still while you drag the view.
 function minimap(canvas, g, rs) {
   if (!S.prefs.mini || !rs.length) return;
-  const MW = 190, MH = 120, PAD = 10, r = $('stage').getBoundingClientRect(), v = g.view;
-  const [x0, y0, x1, y1] = bounds(rs);
-  const sc = Math.min((MW - 2 * PAD) / (x1 - x0), (MH - 2 * PAD) / (y1 - y0));
-  const ox = (MW - (x1 - x0) * sc) / 2, oy = (MH - (y1 - y0) * sc) / 2;
-  const box = h('div', { cls: 'minimap', title: 'Minimap: click or drag to move the view' });
-  for (const q of rs) box.append(h('div', { cls: 'mr', style: 'left:' + (ox + (q.x - x0) * sc) + 'px;top:' + (oy + (q.y - y0) * sc) + 'px;width:' + Math.max(2, q.w * sc) + 'px;height:' + Math.max(2, q.h * sc) + 'px' + (q.sel ? ';background:#f2a33a' : '') }));
+  const STRIP = 14, CORNER = 10, INSET = 4, MIN = [90, 60], r = $('stage').getBoundingClientRect(), v = g.view;
+  // Where it sits and its size are preferences, never undo steps.
+  const pl = S.prefs.miniRect || { w: 180, h: 120 }, MW = Math.max(MIN[0], pl.w), MH = Math.max(MIN[1], pl.h);
+  const left = pl.x == null ? r.width - MW - 8 : Math.min(Math.max(0, pl.x), r.width - MW), top = pl.y == null ? r.height - MH - 8 : Math.min(Math.max(0, pl.y), r.height - MH);
+  const BH = MH - STRIP, [x0, y0, x1, y1] = bounds(rs);
+  const sc = Math.min((MW - 2 * INSET) / Math.max(1, x1 - x0), (BH - 2 * INSET) / Math.max(1, y1 - y0));
+  const ox = (MW - (x1 - x0) * sc) / 2, oy = STRIP + (BH - (y1 - y0) * sc) / 2;
+  const box = h('div', { cls: 'minimap', style: 'left:' + left + 'px;top:' + top + 'px;right:auto;bottom:auto;width:' + MW + 'px;height:' + MH + 'px', title: 'Minimap: click or drag to move the view' });
+  const strip = h('div', { cls: 'mstrip', title: 'Drag to move the minimap' }, h('span', { cls: 'mx', title: 'Hide the minimap (Preferences or the toolbar bring it back)', onmousedown: (e) => { e.stopPropagation(); S.prefs.mini = false; say('', 'Minimap hidden (a preference).'); render(); } }, '✕'));
+  strip.addEventListener('mousedown', (e) => { e.stopPropagation(); e.preventDefault(); const sx = e.clientX, sy = e.clientY; ui.drag = { kind: 'minimove', go: (ev) => { S.prefs.miniRect = { x: left + ev.clientX - sx, y: top + ev.clientY - sy, w: MW, h: MH }; render(); } }; });
+  const corner = h('div', { cls: 'mcorner', title: 'Drag to resize the minimap' });
+  corner.addEventListener('mousedown', (e) => { e.stopPropagation(); e.preventDefault(); const sx = e.clientX, sy = e.clientY; ui.drag = { kind: 'minisize', go: (ev) => { S.prefs.miniRect = { x: left, y: top, w: Math.max(MIN[0], MW + ev.clientX - sx), h: Math.max(MIN[1], MH + ev.clientY - sy) }; render(); } }; });
+  box.append(strip);
+  for (const q of rs) box.append(h('div', { cls: 'mr' + (q.frame ? ' mf' : ''), style: 'left:' + (ox + (q.x - x0) * sc) + 'px;top:' + (oy + (q.y - y0) * sc) + 'px;width:' + Math.max(2, q.w * sc) + 'px;height:' + Math.max(2, q.h * sc) + 'px' + (q.sel ? ';background:#f2a33a' : '') }));
   box.append(h('div', { cls: 'mv', style: 'left:' + (ox + (-v.x / v.z - x0) * sc) + 'px;top:' + (oy + (-v.y / v.z - y0) * sc) + 'px;width:' + (r.width / v.z * sc) + 'px;height:' + (r.height / v.z * sc) + 'px' }));
+  box.append(corner);
   box.addEventListener('mousedown', (e) => {
     e.stopPropagation(); e.preventDefault();
     const b = box.getBoundingClientRect();
@@ -3419,7 +4027,10 @@ const AS_BUILT = [
   ['B14 Toolbar.', 'Rig: every group. Mesh Stack: Arrange, Fit, the zoom; Flow, Mode, Select, Pin, Show greyed. Presets: Arrange, Select (ng-level-shell), Fit, the zoom, Start; the rest greyed. Material: every group greyed, no zoom readout, Follow selection.'],
   ['B15 Menus.', 'Rig node: Math operations or Edit Expression…, Delete Piece, Select, Remove from Page, Cancel; background: Add Note, Rename / Clear / Delete Workspace, Cancel. Mesh Stack node: Add Step After…, Freeze, Duplicate and Freeze, Delete (Freeze All on Result, Go In / Unlink on a linked mesh), Cancel. Material box: Delete Node, Remove from Page, Hide Node, Split / Join Output, Open; background: Add ▸ (Texture, Input, Color, Value, Adjust), Add to Page, Show All. Presets: Add a layer, Cancel.'],
   ['B16 Wires both ways.', 'Rig and material board: drag from an output or an unwired input. Mesh Stack: from either end. Presets: every drag refuses.'],
-  ['B17 Not in this mockup yet.', 'Rig groups (Cmd+G, Shift+G, Cmd-drag into a group, nodegraph ports), elbows (double-click a wire), chain drags (Shift, Cmd+Shift), the Replace Wire dialog, double-click to expand one compact node, a movable minimap. The older rig mockup (node-graph-mockup.html) still shows them until they move here.'],
+  ['B17 Groups (schematic_groups.rs, NG-53..59, NG-127, NG-216, NG-217).', 'Open: a dashed frame round its members, its title chip outside (▾, name, go-in mark), a bank on each side with a port per source whose wire crosses the edge, named after what it is wired to; wires go out through the ports. A “+ input” / “+ output” slot takes a drop (a port carrying that output) or a click (an empty port with its own value). Closed: one node at the frame’s top-left with the double contour, IN / OUT + buttons. Cmd+G groups, Cmd+Shift+G ungroups, a double-click on the title or the closed node opens or closes it; dragging the chip moves the members. A plain drag grows the frame; a Cmd-drag moves a node in (“drop to move in”) or out (“drop to move out”) in one undo step. The go-in mark shows only the members, the ports as bars along the canvas edges; the breadcrumb or Cmd+Up goes back with the old view. A selected group’s properties sit at the top right: name, ports with ▲ ▼ ✕, an own value.'],
+  ['B18 Elbows, chains, Replace Wire, compact expand, minimap.', 'A double-click on a wire adds an elbow, on an elbow removes it; elbows drag, a clicked one goes with Delete, and they follow only when both ends move (NG-135c, NG-184b). Shift-drag moves the nodes a node feeds, Cmd+Shift-drag those feeding it (NG-210a). Wiring a taken input asks “Replace Wire” (Cancel: “Kept the wire that was there”; the same ports again: “Those ports are already wired”). On a compact page a double-click expands one node on top with a shadow (NG-76a). The minimap moves by its strip, resizes by its corner, hides with ✕ (preferences, NG-135a).'],
+  ['B19 Nodegraph ports (schematic_ng_ports.rs, NG-64..69, NG-127c, NG-188, NG-189).', 'An output’s wire let go on the background asks for a name and Local / Global (or offers another instance of a port it already feeds, or Bind for an unbound port); an input’s wire there lists the ports it can use, greyed with the reason. Instances are a dot in a dashed ring (wider when global) with the name; the rig wires they stand for aren’t drawn. Delete on a giving instance removes it; on the receiving one it leaves the port unbound. A selected instance shows the port’s properties with Delete port.'],
+  ['B20 Not in this mockup yet.', 'Groups inside groups (a frame in a frame, ports through several edges), several nodes of one item on a page (item:11#2, NG-14a), the hover that lights a port’s other instances. The older rig mockup (node-graph-mockup.html) keeps the first two until they move here.'],
 ];
 
 // ---------- Spec notes: draft rules (S) and questions (Q) ----------
