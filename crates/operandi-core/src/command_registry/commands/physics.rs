@@ -400,7 +400,7 @@ const PARTICLES_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "enable, solver, radius, mass, drag, gravityScale, collide, bounce, friction, roll, dieOnHit, keepApart, pushBodies, displaySize, colorBy, colorLow, colorHigh, colorFrom, colorTo, maxParticles, prototypes or seed.",
+        "enable, solver, radius, mass, drag, dragBySize, gravityScale, collide, bounce, friction, roll, dieOnHit, keepApart, pushBodies, displaySize, colorBy, colorLow, colorHigh, colorFrom, colorTo, maxParticles, prototypes or seed.",
     ),
     jreq(
         "value",

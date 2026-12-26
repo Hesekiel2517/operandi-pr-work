@@ -352,6 +352,8 @@ mod output_tests;
 mod particle_cohesion_tests;
 #[cfg(test)]
 mod particle_couple_tests;
+#[cfg(test)]
+mod particle_drag_tests;
 #[cfg(all(test, feature = "gpu"))]
 mod particle_gpu_tests;
 #[cfg(test)]

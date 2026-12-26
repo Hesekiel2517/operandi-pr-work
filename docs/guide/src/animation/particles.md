@@ -92,6 +92,7 @@ Element Values emitters run on the processor. In scripts: `operandi.physics.emit
 | **Solver** | The Dynamics Solver that simulates them. |
 | **Radius**, **Mass** | The size a particle collides with, and its weight (forces in newtons move heavy particles less). |
 | **Drag** | How quickly the air slows them. |
+| **Drag by Size** | Off (the default), every size is slowed alike. On, **Drag** is the rate for a particle of size 1, and a smaller one slows more (size 0.5: four times as fast) and a bigger one less, as air slows a fine drop far more than a big one. Use it with **Size Random** for spray and mist that spread out instead of falling as one block. |
 | **Gravity Scale** | How much of the solver's gravity pulls: 0 floats, 1 falls normally. |
 | **Max Particles** | No more than this many alive at once. |
 | **Collide**, **Bounce**, **Friction** | Bounce off bodies, how much speed they keep, and how much they slide. |

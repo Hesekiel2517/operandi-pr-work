@@ -1124,6 +1124,8 @@ mod physics_ocean;
 mod physics_pace;
 #[path = "physics_particle_display.rs"]
 mod physics_particle_display;
+#[path = "physics_particle_drag.rs"]
+mod physics_particle_drag;
 #[path = "physics_particle_push.rs"]
 mod physics_particle_push;
 #[path = "physics_particles.rs"]

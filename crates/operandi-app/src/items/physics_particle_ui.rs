@@ -551,6 +551,12 @@ fn system_rows(
     light(&["particlesDrag"], next.drag != new.drag);
     number(ui, "Drag", &mut next.drag, 0.01, (0.0, 1.0e4), " 1/s");
     light(
+        &["particlesDragBySize"],
+        next.drag_by_size != new.drag_by_size,
+    );
+    crate::option_row::check(ui, "Drag by Size", &mut next.drag_by_size)
+        .on_hover_text("Drag is the rate at size 1: smaller particles slow more, bigger ones less");
+    light(
         &["particlesGravityScale"],
         next.gravity_scale != new.gravity_scale,
     );
@@ -975,6 +981,7 @@ fn system_change(old: &ParticleSystem, new: &ParticleSystem) -> Option<SystemEdi
         (old.radius != new.radius).then_some(SystemEdit::Radius(new.radius)),
         (old.mass != new.mass).then_some(SystemEdit::Mass(new.mass)),
         (old.drag != new.drag).then_some(SystemEdit::Drag(new.drag)),
+        (old.drag_by_size != new.drag_by_size).then_some(SystemEdit::DragBySize(new.drag_by_size)),
         (old.gravity_scale != new.gravity_scale)
             .then_some(SystemEdit::GravityScale(new.gravity_scale)),
         (old.collide != new.collide).then_some(SystemEdit::Collide(new.collide)),
