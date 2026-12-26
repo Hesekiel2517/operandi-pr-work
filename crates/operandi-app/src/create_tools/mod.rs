@@ -11,6 +11,8 @@ pub(crate) mod contour_ui;
 pub(crate) mod curve_hands_on;
 pub(crate) mod curve_tab;
 #[cfg(test)]
+pub(crate) mod curves_on_work_plane_tests;
+#[cfg(test)]
 pub(crate) mod draw_point_mode_tests;
 pub(crate) mod draw_tools;
 #[cfg(test)]

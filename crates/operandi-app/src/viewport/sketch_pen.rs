@@ -116,11 +116,22 @@ impl Operandi {
         }
     }
     /// The Pen draft's construction plane: fixed by its first point, so
-    /// orbiting mid-draft cannot put points on different planes.
-    pub(super) fn pen_plane_point(&self, pos: Pos2, r: Rect) -> Option<DVec3> {
-        let (plane, center) = match (&self.editor.session.pen_draft, self.pen_plane) {
+    /// orbiting mid-draft cannot put points on different planes. A `dragged`
+    /// point off a fixed work plane keeps its height (WPT-17e).
+    pub(super) fn pen_plane_point(
+        &self,
+        pos: Pos2,
+        r: Rect,
+        dragged: Option<usize>,
+    ) -> Option<DVec3> {
+        let draft = self.editor.session.pen_draft.as_ref();
+        if self.editor.scene.workplane.fixed {
+            let own = draft.zip(dragged).and_then(|(d, i)| d.points().get(i));
+            return self.drawing_point(pos, r, *own.unwrap_or(&self.workplane_center()));
+        }
+        let (plane, center) = match (draft, self.pen_plane) {
             (Some(d), Some(fixed)) if !d.points().is_empty() => fixed,
-            _ => (self.actual_plane(), self.workplane_center()),
+            _ => self.shape_plane(),
         };
         self.work_point(pos, r, plane, center)
     }
@@ -162,7 +173,7 @@ impl Operandi {
         let draft = self.editor.session.pen_draft.as_ref()?;
         let first = draft.points().is_empty();
         let before = draft.points().len();
-        let Some(point) = self.pen_plane_point(pos, r) else {
+        let Some(point) = self.pen_plane_point(pos, r, None) else {
             self.status = "Click below the horizon: the pointer must meet the Pen plane".into();
             return None;
         };
@@ -170,7 +181,7 @@ impl Operandi {
         self.snap_session = Default::default();
         let point = self.pen_snap(point, None, r);
         // SYM3-23: a point placed near the symmetry plane lands on it.
-        let point = self.symmetry_seam_snap(point, r);
+        let point = self.new_point_seam_snap(point, r);
         // DT-15: with Merge on, a click on or near a mesh point lands on it.
         let point = self.pen_merge_point(pos, r).unwrap_or(point);
         self.sync_pen_uv_view();
@@ -188,7 +199,7 @@ impl Operandi {
         // point (now current) is the one a drag moves.
         let index = draft.current().unwrap_or(before);
         if first {
-            self.pen_plane = Some((self.actual_plane(), self.workplane_center()));
+            self.pen_plane = Some(self.shape_plane());
         }
         self.sync_pen_plane();
         Some(index)
@@ -238,8 +249,7 @@ impl Operandi {
             .and_then(|i| i.checked_sub(1))
             .and_then(|i| points.get(i))
             .copied();
-        let plane = self.pen_plane.map_or(self.actual_plane(), |p| p.0);
-        let normal = [DVec3::Y, DVec3::X, DVec3::Z][plane.min(2) as usize];
+        let normal = self.pen_plane_normal();
         let path = crate::snap_kinds::Path {
             from,
             before,
@@ -290,11 +300,11 @@ impl Operandi {
     }
     /// Drag of Pen point `index` to the pointer on the draft's plane.
     pub(super) fn pen_drag(&mut self, index: usize, pos: Pos2, r: Rect) {
-        let Some(point) = self.pen_plane_point(pos, r) else {
+        let Some(point) = self.pen_plane_point(pos, r, Some(index)) else {
             return;
         };
         let point = self.pen_snap(point, Some(index), r);
-        let point = self.symmetry_seam_snap(point, r);
+        let point = self.new_point_seam_snap(point, r);
         if self
             .editor
             .session

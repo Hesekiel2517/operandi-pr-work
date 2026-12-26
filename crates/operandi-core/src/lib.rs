@@ -1,6 +1,8 @@
 //! Portable modeling state. No window, graphics, or platform API dependencies.
 mod transforms;
 #[allow(unused_imports)]
+pub use transforms::workplane_bookmarks;
+#[allow(unused_imports)]
 pub use transforms::workplane_edit;
 pub use transforms::workplane_fit;
 pub use transforms::workplane_frame;
@@ -10,8 +12,8 @@ pub(crate) use transforms::{absolute_scaling, set_position};
 pub use transforms::{
     action_center, align_tools, angle_snap, auto_axis, element_center, freeze, item_pivots,
     morph_mirror, multi_tools, multi_transform, part_action_center, pivot_service, selection_axes,
-    symmetrize_tool, symmetry, symmetry_fix, symmetry_sides, symmetry_support, transform_repeat,
-    units, weight_map_mirror,
+    symmetrize_tool, symmetry, symmetry_fix, symmetry_on_work_plane, symmetry_sides,
+    symmetry_support, transform_repeat, units, weight_map_mirror,
 };
 pub mod bake;
 mod sculpting;

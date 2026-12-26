@@ -59,14 +59,13 @@ the left view to Top.
     A still looks active and Select All (Ctrl+A) selects A's polygons.
     Open a saved scene fresh: every mesh draws inactive until one is picked.
 14. **Visibility tab (P2).** The work plane is off by default: only the
-    floor grid shows, even after moving the work plane. Turn on Show Work
-    Plane (Work Plane Settings > Display, or Preferences > Display): the
-    work plane's blue grid shows at rest too, and stays on after a
-    restart. With Show Grid Inactive Work Plane (the default), moving the
-    work plane then hides the floor grid; Show Work Plane Active in this
-    tab shows the work plane only once it is moved. Draw Faded Grid off:
-    far grid lines no longer fade. Faded Grid Color Axes off: the floor's
-    axis lines draw plain. Show Locators off hides group locators; Show
+    floor grid shows. Click Work Plane: its blue grid is added and the
+    floor grid stays. Click again: only the floor grid. With Show Grid
+    Inactive Work Plane, turning the work plane on hides the floor grid.
+    Show Work Plane Always in this tab shows the automatic plane's grid
+    too, until the work plane is next turned off. Draw Faded Grid off:
+    far grid lines no longer fade and the floor's axis lines turn grey.
+    Faded Grid Color Axes off: they are grey too, not gone. Show Locators off hides group locators; Show
     Texture Locators on draws every texture gizmo.
 15. **Selections.** Polygon mode with polygons selected: Show Selection
     Normals draws dashed lines out of them; Show Selected Filling off
@@ -97,6 +96,18 @@ the left view to Top.
     it draws over meshes in front of it. Flat Shaded: no lighting. The
     rows grey while the mode is Normal or the style is Wireframe; the
     Inactive tab has the same rows (no Overlay).
+
+22. **Every row shows.** In a tall window press O and click each tab: the
+    panel is tall enough for the tab's last row without scrolling
+    (Visibility ends with Performance > Mesh Smoothing).
+23. **Displacements (GS-45).** Lux style, a material with a displacement
+    texture: Visibility > Performance > Displacements off puts the surface
+    back where the mesh is, in this view only. The render doesn't change.
+
+24. **Bookmarks (GS-42).** Select a polygon, Work Plane Settings > Assign
+    Bookmark…, type a name, OK. Reset Work Plane, move that polygon, then
+    pick the name in Use Bookmark: the polygon is selected, the plane lies
+    on it where it is now and the panel stays open. Undo takes it back.
 
 ## Advanced shading
 

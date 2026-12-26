@@ -21,7 +21,7 @@
 //! provisional, WP-Q4). Which way a fitted normal points: the way the
 //! polygons around the selection face, else toward the positive world axes.
 use crate::workplane_frame::{TINY, frame_from, major_frame};
-use crate::{Mesh, Mode, Scene, Workplane};
+use crate::{Item, Mesh, Mode, Scene, Workplane};
 use glam::{DMat3, DMat4, DVec3};
 
 /// The command line that aligns the work plane to the selection: what the
@@ -61,6 +61,7 @@ pub fn nearest_major_plane(normal: DVec3) -> u8 {
 
 /// The active mesh with the matrices that take its points and normals to
 /// the world.
+#[derive(Clone, Copy)]
 struct Placed<'a> {
     mesh: &'a Mesh,
     world: DMat4,
@@ -120,14 +121,33 @@ impl Placed<'_> {
     }
 }
 
-fn fit_components(scene: &Scene, fallback: DMat3) -> Option<(DVec3, DMat3)> {
-    let item = scene.active()?;
+/// GS-42b: the one fixed plane fitted to `polygons` of several meshes
+/// together, by the rule for several polygons of one (WP-21).
+/// `view_plane` is as for `fit_workplane`.
+pub(crate) fn fit_across(scene: &Scene, polygons: &[(u64, Vec<u32>)], view_plane: u8) -> Workplane {
+    let fallback = major_frame(view_plane.min(2));
+    let meshes: Vec<(Placed, &[u32])> = polygons
+        .iter()
+        .filter_map(|(id, faces)| Some((placed(scene, scene.item(*id)?)?, faces.as_slice())))
+        .collect();
+    let (center, frame) = fit_polygons(&meshes, fallback)
+        .filter(|(c, f)| c.is_finite() && f.is_finite())
+        .unwrap_or((DVec3::ZERO, fallback));
+    Workplane::fixed_with_frame(center, frame)
+}
+
+fn placed<'a>(scene: &Scene, item: &'a Item) -> Option<Placed<'a>> {
     let world = scene.world_matrix(item.id).ok()?;
-    let placed = Placed {
+    Some(Placed {
         mesh: &item.mesh,
         world,
         normals: DMat3::from_mat4(world).inverse().transpose(),
-    };
+    })
+}
+
+fn fit_components(scene: &Scene, fallback: DMat3) -> Option<(DVec3, DMat3)> {
+    let item = scene.active()?;
+    let placed = placed(scene, item)?;
     let sel = &scene.selection;
     let fitted = match sel.mode {
         Mode::Polygon => {
@@ -137,7 +157,7 @@ fn fit_components(scene: &Scene, fallback: DMat3) -> Option<(DVec3, DMat3)> {
                 .copied()
                 .filter(|&f| placed.face_ok(f))
                 .collect();
-            fit_polygons(&placed, &faces, fallback)
+            fit_polygons(&[(placed, &faces)], fallback)
         }
         Mode::Edge => fit_edges(&placed, sel.edges.as_ref(), fallback),
         Mode::Vertex => {
@@ -157,16 +177,20 @@ fn fit_components(scene: &Scene, fallback: DMat3) -> Option<(DVec3, DMat3)> {
         let faces: Vec<u32> = (0..item.mesh.faces.len() as u32)
             .filter(|f| !hidden.contains(f))
             .collect();
-        fit_polygons(&placed, &faces, fallback)
+        fit_polygons(&[(placed, &faces)], fallback)
     })
 }
 
-/// WP-20, WP-21, WP-27.
-fn fit_polygons(placed: &Placed, faces: &[u32], fallback: DMat3) -> Option<(DVec3, DMat3)> {
-    let first = *faces.first()?;
-    let center = faces.iter().map(|&f| placed.center(f)).sum::<DVec3>() / faces.len() as f64;
-    let normal: DVec3 = faces.iter().map(|&f| placed.normal(f)).sum();
-    let frame = frame_from(normal, placed.longest_edge(first)).unwrap_or(fallback);
+/// WP-20, WP-21, WP-27, over the given polygons of each mesh together.
+fn fit_polygons(meshes: &[(Placed, &[u32])], fallback: DMat3) -> Option<(DVec3, DMat3)> {
+    let all = || {
+        let each = meshes.iter();
+        each.flat_map(|(placed, faces)| faces.iter().map(move |&f| (placed, f)))
+    };
+    let (first, face) = all().next()?;
+    let center = all().map(|(p, f)| p.center(f)).sum::<DVec3>() / all().count() as f64;
+    let normal: DVec3 = all().map(|(p, f)| p.normal(f)).sum();
+    let frame = frame_from(normal, first.longest_edge(face)).unwrap_or(fallback);
     Some((center, frame))
 }
 

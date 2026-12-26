@@ -158,16 +158,11 @@ impl Editor {
         Ok(())
     }
 
-    /// The Symmetry setting in effect: with Work Plane on, its plane runs
-    /// through the work plane centre (SYM-B2-08).
-    pub fn active_symmetry(&self) -> crate::Symmetry {
-        self.symmetry.through(self.scene.workplane.center)
-    }
     /// SYM3-30: the mirror counterpart of a picked component, when
     /// Symmetry is on and it differs from the pick.
     pub(super) fn mirror_pick(&self, item: u64, hit: crate::Component) -> Option<crate::Component> {
         self.scene
-            .symmetric_counterpart(item, hit, self.active_symmetry())
+            .symmetric_counterpart(item, hit, self.symmetry_in(item))
             .filter(|&m| m != hit)
     }
     /// The live tool's frame from the pivot service (pivot_service.rs):

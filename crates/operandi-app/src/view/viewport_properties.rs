@@ -163,9 +163,8 @@ const ROLL_OFF: f32 = 8.;
 /// Space kept between the panel and the window's top and bottom edges: the
 /// panel is never taller than the window less twice this (VP-40..46).
 const SCREEN_MARGIN: f32 = 36.;
-/// Added to the shown tab's estimated height, so the estimate falling a
-/// few points short never leaves a scroll bar for those points (#213).
-const HEIGHT_SLACK: f32 = 16.;
+/// Space under the shown tab's last row.
+const BOTTOM_MARGIN: f32 = 6.;
 
 /// Row keys (also what `When` conditions name).
 pub(crate) mod key {
@@ -204,6 +203,7 @@ pub(crate) mod key {
     pub const POINT_SIZE: &str = "point_size";
     pub const ROLLOVERS: &str = "rollovers";
     pub const SMOOTHING: &str = "smoothing";
+    pub const DISPLACEMENTS: &str = "displacements";
     pub const SHADOWS: &str = "shadows";
     pub const UV_SEAMS: &str = "uv_seams";
     pub const WEIGHTS: &str = "weights";
@@ -542,9 +542,9 @@ impl Operandi {
         let content_height = if state.tab == cycles_tab {
             SETTINGS_HEIGHT
         } else {
-            panel::content_height(&tabs[state.tab], &state)
+            panel::content_height(&tabs[state.tab], &state, ui.spacing().item_spacing.y)
         };
-        let needed = (content_height + 6. + HEIGHT_SLACK).max(panel::strip_length(ui, &tabs));
+        let needed = (content_height + BOTTOM_MARGIN).max(panel::strip_length(ui, &tabs));
         let height = needed.min(room);
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));

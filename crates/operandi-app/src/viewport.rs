@@ -55,6 +55,9 @@ mod view_ui;
 mod view_world;
 mod within_lasso;
 mod work_plane;
+mod work_plane_bookmarks_ui;
+#[cfg(test)]
+mod work_plane_bookmarks_ui_tests;
 mod work_plane_moves;
 pub(crate) use crate::picking::PickCandidates;
 pub(crate) use base_memo::{BaseMemo, SymmetryMemo, VertexFrameMemo};
@@ -71,6 +74,7 @@ pub(crate) use view_components::weighted_edge_color;
 #[cfg(test)]
 pub(crate) use view_tool_handles::scale_look_handle;
 pub(crate) use view_world::{KitItemDrawings, KitItemView};
+pub(crate) use work_plane_bookmarks_ui::WorkPlaneBookmarks;
 #[cfg(test)]
 mod add_loop_gesture_tests;
 #[cfg(test)]

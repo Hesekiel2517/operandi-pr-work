@@ -86,6 +86,9 @@ pub struct Look {
     /// Show Material Transparency (Preferences > Display): see-through
     /// materials let what is behind them show (`glass_on`).
     pub material_transparency: bool,
+    /// Displacements (Viewport Properties > Performance): materials move
+    /// the surface (`displaced` in the shader).
+    pub displacements: bool,
     pub(crate) advanced: advanced_view::Options,
     pub(crate) ssao_receiver: bool,
     pub(crate) curvature_receiver: bool,
@@ -211,6 +214,7 @@ impl Look {
             weights: false,
             distortion: false,
             material_transparency: false,
+            displacements: true,
             advanced: Default::default(),
             ssao_receiver: false,
             curvature_receiver: false,
@@ -257,6 +261,7 @@ impl Look {
                     }),
                 ambient: display.settings.drawing.ambient(),
                 matcap: display.settings.drawing.matcap,
+                displacements: display.settings.drawing.displacements,
                 advanced,
                 wire_marks: active
                     && !of.fills()
@@ -351,6 +356,8 @@ impl Look {
         let [ir, ig, ib] = rgb(self.plain_wire.unwrap_or(Color32::BLACK));
         let plain = [pr, pg, pb, if self.plain_wire.is_some() { 1. } else { 0. }];
         let inactive = [ir, ig, ib, 1.];
+        let mut transparency = transparency_rows(&self.transparency);
+        transparency[2][3] = if self.displacements { 0. } else { 1. };
         let overlay = match self.overlay {
             crate::view_display::Overlay::None => 0.,
             crate::view_display::Overlay::Uniform => 1.,
@@ -373,7 +380,7 @@ impl Look {
         .chain(inactive)
         .chain(self.ambient)
         .chain([self.matcap.layer() as f32])
-        .chain(transparency_rows(&self.transparency).into_iter().flatten())
+        .chain(transparency.into_iter().flatten())
         .chain(
             self.env
                 .rows(self.advanced.screen_reflections.index() as f32),
@@ -413,7 +420,7 @@ impl Look {
 }
 /// The Look uniform's transparency rows (VP-80): front colour and opacity,
 /// back colour and opacity, then (mode: 0 Normal, 1 Ghost, 2 X-Ray; Flat
-/// Shaded; Overlay; 0).
+/// Shaded; Overlay; 0, where `tinted_bytes` puts 1 to leave displacement out).
 pub fn transparency_rows(t: &crate::view_display::Transparency) -> [[f32; 4]; 3] {
     use crate::view_display::TransparencyMode;
     let row = |c: [u8; 3], opacity: u8| {
@@ -5750,7 +5757,7 @@ fn copy_fill(in: LeanCopyOut) -> FillOut {
 // here from the per-pixel list, so it follows every drag. Corners without
 // a smooth normal (faceted polygons) stay put.
 fn displaced(p0: vec3<f32>, n: vec3<f32>, c: vec4<f32>, uv: vec2<f32>, program: u32) -> vec3<f32> {
-  if (i32(look.mode.x + 0.5) != 9 || look.advanced.x < 1.5 || look.advanced.y < 0.5 || program == 0u || place.sel.x > 0.5 || length(n) <= 0.0) { return p0; }
+  if (i32(look.mode.x + 0.5) != 9 || look.advanced.x < 1.5 || look.advanced.y < 0.5 || look.t_mode.w > 0.5 || program == 0u || place.sel.x > 0.5 || length(n) <= 0.0) { return p0; }
   let ins = op_instances[program];
   let code = (ins.w & ~{material_curvature}u) >> 1u;
   if (code == 0u) { return p0; }
