@@ -173,6 +173,7 @@
         - [Cable Grow](curve/cable-grow.md)
         - [Cable Sim](curve/cable-sim.md)
         - [Grow Strands](curve/grow-strands.md)
+        - [Strand Tubes](curve/strand-tubes.md)
         - [Curve commands](curve/curve-commands.md)
         - [Offsets, conversions and Bezier Tangent](curve/offset-convert.md)
     - [Topology tab](topology/index.md)
