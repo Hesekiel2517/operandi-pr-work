@@ -348,6 +348,62 @@ fn displacements_starts_on_above_mesh_smoothing() {
     assert!(!settings.drawing.displacements);
 }
 
+/// GS-44, GS-45: the new rows' places and starting values, and that each is
+/// the view's own.
+#[test]
+fn material_switches_and_marks_sit_and_start_as_measured() {
+    let rows: Vec<String> = all_rows(&panel_tabs(false, &[]))
+        .into_iter()
+        .map(|r| r.key)
+        .collect();
+    let at = |k: &str| rows.iter().position(|r| r == k).expect("row");
+    assert_eq!(
+        rows[at(key::DISPLACEMENTS)..][..4],
+        [
+            key::DISPLACEMENTS,
+            key::SMOOTHING,
+            key::USE_SHADER_TREE,
+            key::USE_TEXTURE
+        ]
+    );
+    assert_eq!(
+        rows[at(key::TEXTURE_LOCATORS)..][..3],
+        [key::TEXTURE_LOCATORS, key::PIVOTS, key::CENTERS]
+    );
+    let mut settings = view_display::Settings::default();
+    let start = settings.drawing;
+    assert!(start.use_shader_tree && start.use_texture);
+    assert_eq!((start.pivots, start.centers), Default::default());
+    edit(&mut settings, key::USE_SHADER_TREE, Value::Bool(false));
+    edit(&mut settings, key::USE_TEXTURE, Value::Bool(false));
+    edit(&mut settings, key::PIVOTS, Value::Choice(1));
+    edit(&mut settings, key::CENTERS, Value::Choice(2));
+    let set = settings.drawing;
+    assert!(!set.use_shader_tree && !set.use_texture);
+    assert_eq!(
+        (set.pivots, set.centers),
+        (
+            view_display::MarkShow::Selected,
+            view_display::MarkShow::All
+        )
+    );
+    let saved = serde_json::to_value(&settings).unwrap();
+    let back: view_display::Settings = serde_json::from_value(saved.clone()).unwrap();
+    assert_eq!(back.drawing, set);
+    // A view saved before these settings opens with their starting values.
+    let mut old = saved;
+    let drawing = old["drawing"].as_object_mut().unwrap();
+    for k in ["use_shader_tree", "use_texture", "pivots", "centers"] {
+        drawing.remove(k).expect("saved by name");
+    }
+    let old: view_display::Settings = serde_json::from_value(old).unwrap();
+    assert!(old.drawing.use_shader_tree && old.drawing.use_texture);
+    assert_eq!(
+        (old.drawing.pivots, old.drawing.centers),
+        Default::default()
+    );
+}
+
 #[test]
 fn o_opens_centred_and_stays_until_an_outside_click() {
     // VP-10..19, VP-10..19, VP-10..19.

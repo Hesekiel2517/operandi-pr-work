@@ -1,4 +1,4 @@
-<!-- help-ids: Center, Pivot, operandi.center.toBounds, operandi.pivot.toBounds, operandi.center.toPivot, operandi.transform.setPosition, operandi.transform.setRotation ; template: concept ; since: 0.1.1 -->
+<!-- help-ids: Center, Pivot, operandi.center.toBounds, operandi.pivot.toBounds, operandi.center.toPivot, operandi.transform.setPosition, operandi.transform.setRotation, operandi.view3d.showPivots, operandi.view3d.showCenters ; template: concept ; since: 0.1.1 -->
 # Centers and Pivots
 
 Edit a mesh's origin or the point it turns around while its geometry stays in place.
@@ -14,6 +14,20 @@ On an independent base mesh, a center edit leaves mesh points and children in th
 The exception is a center you turn while its pivot is somewhere else: the mesh slides over without turning. With **Rotate** or **Transform**, the children stay and the pivot moves. With **Setup > Set > Rotation…**, **Match** or **Set to Work Plane**, the pivot stays, and the center and the children move along with the mesh. To keep everything still, put the pivot back on the center first.
 
 With snapping on, a pivot snaps to the item's own points, edges and polygons as well as to other items, whatever **Layers** is set to. A center snaps only to other items, since the item's own points move against it. Both use the **Global** and **Items** snap types.
+
+## See centers and pivots while you model
+
+Press **O** over a 3D view for its **Viewport Properties**. At the end of
+**Visibility > Item Visibility** are **Show Pivots** and **Show Centers**, for
+that view only:
+
+| Choice | Which items show the mark |
+|---|---|
+| **None** | None, except every item in the mark's own mode (the starting value) |
+| **Selected** | The selected items. In **Vertices**, **Edges** and **Polygons** mode, the current mesh |
+| **All** | Every item, locators included. Cameras and lights only if the view shows them |
+
+You can't click these marks. To edit one, choose **Center** or **Pivot** mode.
 
 ## Place a frame on a mesh's bounding box
 

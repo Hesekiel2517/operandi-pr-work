@@ -138,11 +138,15 @@ pub fn copy_tab(tab: Tab, from: &Settings, to: &mut Settings) {
             t.rollovers = f.rollovers;
             t.smoothing = f.smoothing;
             t.displacements = f.displacements;
+            t.use_shader_tree = f.use_shader_tree;
+            t.use_texture = f.use_texture;
             t.grid_follows_work_plane = f.grid_follows_work_plane;
             t.work_plane = f.work_plane;
             t.faded_grid = f.faded_grid;
             t.grid_axes = f.grid_axes;
             t.texture_locators = f.texture_locators;
+            t.pivots = f.pivots;
+            t.centers = f.centers;
             t.scene_lighting = f.scene_lighting;
             t.selections = f.selections;
             t.selection_normals = f.selection_normals;

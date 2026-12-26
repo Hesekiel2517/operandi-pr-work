@@ -99,7 +99,7 @@ the left view to Top.
 
 22. **Every row shows.** In a tall window press O and click each tab: the
     panel is tall enough for the tab's last row without scrolling
-    (Visibility ends with Performance > Mesh Smoothing).
+    (Visibility ends with Performance > Use Texture).
 23. **Displacements (GS-45).** Lux style, a material with a displacement
     texture: Visibility > Performance > Displacements off puts the surface
     back where the mesh is, in this view only. The render doesn't change.
@@ -112,6 +112,14 @@ the left view to Top.
     Align to Screen in Work Plane Settings. The Work Plane button gets a
     star and isn't lit; the grid doesn't move. Click three Pen points, then
     orbit: they lie on a plane that faced you. In Top nothing changes.
+26. **Show Pivots, Show Centers (GS-44).** Two meshes, one with its pivot
+    moved. Show Pivots All: a diamond on each, with a line to the center
+    where they differ. Selected: only the selected mesh, in Items and in
+    Polygons mode. Clicking a mark does nothing special. The other views
+    don't change.
+27. **Use Shader Tree, Use Texture (GS-45).** A textured, coloured mesh in
+    Lux: Use Texture off shows the plain colour, Use Shader Tree off light
+    grey. Same in Default and Texture; Shaded doesn't change.
 
 ## Advanced shading
 
