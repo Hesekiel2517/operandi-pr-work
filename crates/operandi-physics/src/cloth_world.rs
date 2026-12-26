@@ -382,6 +382,20 @@ impl ClothWorld {
             .max(1)
     }
 
+    /// Whether two cloths here meet each other (`cloth_cloth.rs`): both
+    /// push bodies and collide, and they aren't tied to the same body.
+    /// Tied ones don't meet, and slicing them for nothing let the body they
+    /// hang on move only between slices, so their leaves lagged off it.
+    pub(crate) fn meets_itself(&self) -> bool {
+        let meeting: Vec<ClothId> = (self.cloths.iter())
+            .filter(|c| c.desc.push_bodies && c.desc.collide)
+            .filter(|c| self.sheets.iter().any(|s| s.cloth == c.desc.id))
+            .map(|c| c.desc.id)
+            .collect();
+        (meeting.iter().enumerate())
+            .any(|(i, a)| meeting[i + 1..].iter().any(|b| !self.tied_together(*a, *b)))
+    }
+
     /// `None` when the setup has no cloth.
     pub fn new(setup: &SimSetup, shapes: &mut ShapeCache) -> Result<Option<ClothWorld>> {
         if setup.cloths.is_empty() {

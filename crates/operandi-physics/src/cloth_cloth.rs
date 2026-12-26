@@ -13,9 +13,14 @@
 //! the push the same whichever cloth comes first. The push waits in the
 //! cloth's `pushedX/Y/Z` values, so a resumed run gives the same result.
 //!
+//! Cloths that meet step the frame in slices (`stepper_slices.rs`), so
+//! "the next frame" above is the next slice. A whole frame late, the
+//! push gave two soft balls squashed together more energy each frame than
+//! it took, until they passed into each other and turned inside out.
+//!
 //! Two cloths attached to the same body don't meet (`tied_together`).
 //!
-//! Own design, provisional: the push is a frame late, a cloth meets
+//! Own design, provisional: the push is a slice late, a cloth meets
 //! another's triangles only (a rope doesn't meet cloth yet), and cloths
 //! tied to one body pass through each other.
 
@@ -73,7 +78,7 @@ impl ClothWorld {
     /// lettuce core), so at their roots each starts inside the other's
     /// gap; pushed apart there while the ties held them, the leaves flew
     /// off within a few frames.
-    fn tied_together(&self, a: ClothId, b: ClothId) -> bool {
+    pub(super) fn tied_together(&self, a: ClothId, b: ClothId) -> bool {
         let bodies = |id: ClothId| {
             (self.cloths.iter().zip(&self.attached))
                 .find(|(run, _)| run.desc.id == id)
