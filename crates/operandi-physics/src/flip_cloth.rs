@@ -45,8 +45,17 @@ pub(crate) struct ClothSheet {
 impl ClothSheet {
     /// The cloths of `descs` that liquid that pushes bodies meets.
     pub fn of(descs: &[ClothDesc]) -> Vec<ClothSheet> {
+        Self::kept(descs, |d| d.push_bodies && d.collide)
+    }
+
+    /// The cloths of `descs` that meet other cloths (`cloth_cloth.rs`).
+    pub fn meeting(descs: &[ClothDesc]) -> Vec<ClothSheet> {
+        Self::kept(descs, ClothDesc::meets_cloths)
+    }
+
+    fn kept(descs: &[ClothDesc], keep: impl Fn(&ClothDesc) -> bool) -> Vec<ClothSheet> {
         (descs.iter())
-            .filter(|d| d.push_bodies && d.collide && !d.triangles.is_empty())
+            .filter(|d| keep(d) && !d.triangles.is_empty())
             .map(|d| ClothSheet {
                 cloth: d.id,
                 triangles: d.triangles.clone(),

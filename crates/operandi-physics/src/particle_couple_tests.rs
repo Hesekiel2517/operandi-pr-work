@@ -80,6 +80,7 @@ fn shot_at_the_box(density: f32, frames: i32) -> SimSetup {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         rules: Vec::new(),
     }
 }

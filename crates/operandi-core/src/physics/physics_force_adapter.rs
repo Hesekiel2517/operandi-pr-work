@@ -50,7 +50,8 @@ pub(crate) fn add_forces_and_goals(
         let Some(f) = item.physics_force() else {
             continue;
         };
-        if !f.enabled {
+        // Water forces float bodies (physics_water_adapter.rs).
+        if !f.enabled || f.kind == ForceType::Water {
             continue;
         }
         match force_desc(start, item, f, (&pushed, &replicas), &out.setup.smokes) {
@@ -238,6 +239,7 @@ fn kind(scene: &Scene, f: &PhysicsForce, smokes: &[op::SmokeDesc]) -> Result<op:
             softening: f.softening as f32,
         },
         ForceType::Flow => flow(scene, f, smokes)?,
+        ForceType::Water => return Err("a Water force floats bodies; it isn't a push".into()),
     })
 }
 

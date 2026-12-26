@@ -128,6 +128,11 @@ fn whitewater_edit(a: &Args) -> Result<WhitewaterEdit> {
         "sprayDrag" => WhitewaterEdit::SprayDrag(number(a)?),
         "maxParticles" => WhitewaterEdit::MaxParticles(whole(a)?),
         "seed" => WhitewaterEdit::Seed(whole(a)?),
+        "size" => WhitewaterEdit::Size(number(a)?),
+        "sizeRandom" => WhitewaterEdit::SizeRandom(number(a)?),
+        "showSpray" => WhitewaterEdit::Show(0, boolean(a)?),
+        "showFoam" => WhitewaterEdit::Show(1, boolean(a)?),
+        "showBubbles" => WhitewaterEdit::Show(2, boolean(a)?),
         other => return Err(format!("Unknown whitewater setting {other}")),
     })
 }
@@ -173,6 +178,11 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "sprayDrag": w.spray_drag,
                 "maxParticles": w.max_particles,
                 "seed": w.seed,
+                "size": w.size,
+                "sizeRandom": w.size_random,
+                "showSpray": w.shown[0],
+                "showFoam": w.shown[1],
+                "showBubbles": w.shown[2],
             })
         })
         .collect()

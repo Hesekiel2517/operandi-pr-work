@@ -2,9 +2,9 @@
 //! issue #142): the result is always a fixed plane, through the selection
 //! and turned onto it.
 //!
-//! - Polygons (WP-20, WP-21): centre = the middle of their centres; normal
-//!   = their summed normals; Z along the first polygon's longest edge
-//!   (several polygons: provisional, WP-Q2).
+//! - One polygon (WP-20): its centre and normal; Z along its longest edge.
+//!   Two or more (WP-42c): the middle of the box round them, turned by the
+//!   directions their edges run in (`workplane_mesh_fit`).
 //! - Points (WP-22..25): one point moves only the centre; two give a line
 //!   (Z along it, the normal as near world up as it can be: provisional,
 //!   WP-Q3); three give their triangle with the centre on the first; four
@@ -12,14 +12,16 @@
 //! - Edges (WP-26): one edge is its two ends with the centre at its middle;
 //!   two edges sharing a corner are their three points with the centre on
 //!   that corner; otherwise their end points, centre in the middle.
-//! - Nothing selected in a component mode (WP-27): the active mesh's
-//!   visible polygons. Item mode (WP-28): the first selected item's
-//!   position and axes (several items: provisional, WP-Q5).
+//! - Nothing selected in a component mode (WP-27, WP-42c): the visible
+//!   polygons of the active meshes together, as several polygons. Item mode (WP-28): the first selected item's
+//!   position and axes (several items: provisional, WP-Q5); with none
+//!   selected, the ground plane at the origin, whatever the view (WP-42).
 //!
-//! When the normals cancel (all six faces of a box) or there is nothing at
-//! all, the plane takes the major plane facing the view (`view_plane`,
-//! provisional, WP-Q4). Which way a fitted normal points: the way the
-//! polygons around the selection face, else toward the positive world axes.
+//! When a component mode has nothing at all to fit, the plane takes the
+//! major plane facing the view (`view_plane`, provisional, WP-Q4). Which way
+//! a plane fitted to points faces: the way the polygons around the selection
+//! do, else toward the positive world axes.
+use super::workplane_mesh_fit::MeshFit;
 use crate::workplane_frame::{TINY, frame_from, major_frame};
 use crate::{Item, Mesh, Mode, Scene, Workplane};
 use glam::{DMat3, DMat4, DVec3};
@@ -32,8 +34,13 @@ pub const ALIGN_TO_SELECTION: &str = "operandi.workPlane.alignToSelection";
 /// major plane the automatic work plane is on in the view (the fallback
 /// orientation); the current plane's axes are kept for a single point.
 pub fn fit_workplane(scene: &Scene, view_plane: u8) -> Workplane {
+    let items_mode = scene.selection.mode == Mode::Item;
+    if items_mode && scene.selected_items().is_empty() {
+        // WP-42: fixed, with the centre and the rotation all zero.
+        return Workplane::fixed_with_frame(DVec3::ZERO, DMat3::IDENTITY);
+    }
     let fallback = major_frame(view_plane.min(2));
-    let (center, frame) = if scene.selection.mode == Mode::Item {
+    let (center, frame) = if items_mode {
         fit_item(scene)
     } else {
         fit_components(scene, fallback)
@@ -122,15 +129,14 @@ impl Placed<'_> {
 }
 
 /// GS-42b: the one fixed plane fitted to `polygons` of several meshes
-/// together, by the rule for several polygons of one (WP-21).
+/// together, by the rule for several polygons of one (WP-42c).
 /// `view_plane` is as for `fit_workplane`.
 pub(crate) fn fit_across(scene: &Scene, polygons: &[(u64, Vec<u32>)], view_plane: u8) -> Workplane {
     let fallback = major_frame(view_plane.min(2));
-    let meshes: Vec<(Placed, &[u32])> = polygons
-        .iter()
-        .filter_map(|(id, faces)| Some((placed(scene, scene.item(*id)?)?, faces.as_slice())))
-        .collect();
-    let (center, frame) = fit_polygons(&meshes, fallback)
+    let mut picked = polygons.to_vec();
+    let order = scene.picked_items();
+    picked.sort_by_key(|(id, _)| order.iter().position(|o| o == id));
+    let (center, frame) = fit_picked(&visible(scene, &picked), fallback)
         .filter(|(c, f)| c.is_finite() && f.is_finite())
         .unwrap_or((DVec3::ZERO, fallback));
     Workplane::fixed_with_frame(center, frame)
@@ -151,13 +157,10 @@ fn fit_components(scene: &Scene, fallback: DMat3) -> Option<(DVec3, DMat3)> {
     let sel = &scene.selection;
     let fitted = match sel.mode {
         Mode::Polygon => {
-            let faces: Vec<u32> = sel
-                .faces
-                .iter()
-                .copied()
-                .filter(|&f| placed.face_ok(f))
+            let picked: Vec<_> = (counted_meshes(scene).into_iter())
+                .map(|id| (id, sel.faces_of(id).to_vec()))
                 .collect();
-            fit_polygons(&[(placed, &faces)], fallback)
+            fit_picked(&visible(scene, &picked), fallback)
         }
         Mode::Edge => fit_edges(&placed, sel.edges.as_ref(), fallback),
         Mode::Vertex => {
@@ -171,27 +174,119 @@ fn fit_components(scene: &Scene, fallback: DMat3) -> Option<(DVec3, DMat3)> {
         }
         Mode::Item | Mode::Center | Mode::Pivot => None,
     };
+    // WP-27: nothing (usable) selected: the visible polygons.
     fitted.or_else(|| {
-        // WP-27: nothing (usable) selected: the visible polygons.
-        let hidden = &item.elements.hidden.faces;
-        let faces: Vec<u32> = (0..item.mesh.faces.len() as u32)
-            .filter(|f| !hidden.contains(f))
+        let whole: Vec<_> = (counted_meshes(scene).into_iter())
+            .filter_map(|id| Some((id, (0..scene.item(id)?.mesh.faces.len() as u32).collect())))
             .collect();
-        fit_polygons(&[(placed, &faces)], fallback)
+        fit_together(&visible(scene, &whole), SharedEdges::Once, fallback)
     })
 }
 
-/// WP-20, WP-21, WP-27, over the given polygons of each mesh together.
-fn fit_polygons(meshes: &[(Placed, &[u32])], fallback: DMat3) -> Option<(DVec3, DMat3)> {
-    let all = || {
-        let each = meshes.iter();
-        each.flat_map(|(placed, faces)| faces.iter().map(move |&f| (placed, f)))
-    };
-    let (first, face) = all().next()?;
-    let center = all().map(|(p, f)| p.center(f)).sum::<DVec3>() / all().count() as f64;
-    let normal: DVec3 = all().map(|(p, f)| p.normal(f)).sum();
-    let frame = frame_from(normal, first.longest_edge(face)).unwrap_or(fallback);
-    Some((center, frame))
+/// The meshes a fit counts, in the order they were picked: the shown
+/// selected ones, or the primary one when none of them is shown.
+fn counted_meshes(scene: &Scene) -> Vec<u64> {
+    let shown = scene.active_meshes();
+    if shown.is_empty() {
+        return scene.selection.item.into_iter().collect();
+    }
+    let picked = scene.picked_items().into_iter();
+    picked.filter(|id| shown.contains(id)).collect()
+}
+
+/// Polygons of one mesh, by index.
+type Counted<'a> = (Placed<'a>, Vec<u32>);
+
+/// The ones of `polygons` that exist and aren't hidden (WP-42c), each
+/// mesh's in mesh order, so the order they were picked in changes nothing.
+fn visible<'a>(scene: &'a Scene, polygons: &[(u64, Vec<u32>)]) -> Vec<Counted<'a>> {
+    let each = polygons.iter().filter_map(|(id, faces)| {
+        let item = scene.item(*id)?;
+        let placed = placed(scene, item)?;
+        let hidden = &item.elements.hidden.faces;
+        let mut faces: Vec<u32> = (faces.iter().copied())
+            .filter(|f| placed.face_ok(*f) && !hidden.contains(f))
+            .collect();
+        faces.sort_unstable();
+        faces.dedup();
+        Some((placed, faces))
+    });
+    each.collect()
+}
+
+/// Selected polygons: one alone by its own rule (WP-20), more together.
+fn fit_picked(meshes: &[Counted], fallback: DMat3) -> Option<(DVec3, DMat3)> {
+    let mut all =
+        (meshes.iter()).flat_map(|(placed, faces)| faces.iter().map(move |&f| (placed, f)));
+    let (placed, face) = all.next()?;
+    if all.next().is_some() {
+        // WP-42i: every side of a closed mesh leaves no edge that isn't
+        // shared, so that is fitted as if nothing were selected.
+        return fit_together(meshes, SharedEdges::Skip, fallback)
+            .or_else(|| fit_together(meshes, SharedEdges::Once, fallback));
+    }
+    let frame = frame_from(placed.normal(face), placed.longest_edge(face)).unwrap_or(fallback);
+    Some((placed.center(face), frame))
+}
+
+/// What an edge between two of the counted polygons counts for (WP-42g).
+#[derive(Clone, Copy, PartialEq)]
+enum SharedEdges {
+    /// Nothing selected: once.
+    Once,
+    /// Selected polygons: not at all.
+    Skip,
+}
+
+/// WP-42c: polygons fitted together, in the world. `None` when no edge is
+/// left to go by.
+fn fit_together(
+    meshes: &[Counted],
+    shared: SharedEdges,
+    fallback: DMat3,
+) -> Option<(DVec3, DMat3)> {
+    let mut fit = MeshFit::default();
+    for (placed, faces) in meshes {
+        let skipped = match shared {
+            SharedEdges::Once => Default::default(),
+            SharedEdges::Skip => edges_between(placed.mesh, faces),
+        };
+        let mut used = crate::fxhash::FxHashSet::default();
+        for &f in faces {
+            fit.polygon(placed.normal(f));
+            for (a, b) in corner_pairs(placed.mesh, f) {
+                let (from, to) = (placed.point(a)?, placed.point(b)?);
+                fit.point(from);
+                let edge = (a.min(b), a.max(b));
+                if !skipped.contains(&edge) && used.insert(edge) {
+                    fit.edge(from, to);
+                }
+            }
+        }
+    }
+    fit.finish(fallback)
+}
+
+/// Polygon `f`'s edges as it goes round, the closing one last.
+fn corner_pairs(mesh: &Mesh, f: u32) -> impl Iterator<Item = (u32, u32)> + '_ {
+    let corners = &mesh.faces[f as usize].vertices;
+    let next = corners.iter().cycle().skip(1);
+    corners.iter().copied().zip(next.copied())
+}
+
+/// The edges two or more of `faces` share, lower point first.
+fn edges_between(mesh: &Mesh, faces: &[u32]) -> crate::fxhash::FxHashSet<(u32, u32)> {
+    let mut owner = crate::fxhash::FxHashMap::default();
+    let mut shared = crate::fxhash::FxHashSet::default();
+    for &f in faces {
+        for (a, b) in corner_pairs(mesh, f) {
+            let edge = (a.min(b), a.max(b));
+            if *owner.entry(edge).or_insert(f) != f {
+                shared.insert(edge);
+            }
+        }
+    }
+    shared
 }
 
 /// WP-26: edges as their end points.

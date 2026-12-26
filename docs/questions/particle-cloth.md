@@ -20,11 +20,12 @@
   where it started goes back to its side (`ClothWalls::resettle`). A
   stop faster than 0.5 m/s counts as a hit for event emitters. Such a
   system steps on the processor (`particle_cloth.rs`). All of this is
-  Operandi's own design; no reference behaviour is measured. Not
-  covered: bouncing off cloth, the cloth's Thickness (particles keep
-  their radius off the mid-surface), ropes, the cloth moving within the
-  frame (fast cloth can let a particle through, as with liquid), Die on
-  Hit and Stick on cloth, `@hit` values on cloth, particles meeting
-  cloth on the graphics card. A particle exactly over a triangle corner
+  Operandi's own design; no reference behaviour is measured. Since the
+  first version: particles bounce off cloth (Bounce, above 0.1 m/s),
+  keep the cloth's Thickness plus their radius off the mid-surface, die
+  on cloth with Die on Hit, ride it with Stick (stuck to a triangle by
+  its weights) and read `@hit` on cloth. Not covered: ropes, the cloth
+  moving within the frame (fast cloth can let a particle through, as
+  with liquid), particles meeting cloth on the graphics card. A particle exactly over a triangle corner
   can miss the cloth's nearest point for a substep (the same edge
   tolerance as liquid and sand).

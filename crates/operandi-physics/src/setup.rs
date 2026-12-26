@@ -408,6 +408,11 @@ pub struct SimSetup {
     /// after them each frame. Left out while empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub whitewaters: Vec<crate::whitewater::WhitewaterDesc>,
+    /// Worlds of the kinds on the common solver interface
+    /// (solver_world.rs, solver_registry.rs), stepped after every
+    /// built-in world each frame. Left out while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub worlds: Vec<crate::solver_world::WorldDesc>,
     /// Rules run on the particles and material points after they step,
     /// once a frame, in order. Left out while empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -435,6 +440,8 @@ impl SimSetup {
         self.mpms.sort_by_key(|m| m.id);
         self.smokes.sort_by_key(|s| s.id);
         self.whitewaters.sort_by_key(|w| w.id);
+        self.worlds
+            .sort_by(|a, b| (a.kind.as_str(), a.id).cmp(&(b.kind.as_str(), b.id)));
         self
     }
 
@@ -473,7 +480,9 @@ impl SimSetup {
         let trailing = (setup.rules.iter())
             .skip_while(|r| !on_white(r))
             .all(on_white);
-        if !setup.whitewater_reaches_out() {
+        // A registered world may read the whitewater: with one, a change
+        // to it is a change to everything.
+        if setup.worlds.is_empty() && !setup.whitewater_reaches_out() {
             setup.whitewaters.clear();
             if trailing {
                 setup.rules.retain(|r| !on_white(r));
@@ -566,6 +575,7 @@ impl SimSetup {
         self.validate_mpms(&ids)?;
         self.validate_smokes(&ids)?;
         self.validate_whitewaters(&ids)?;
+        crate::solver_registry::validate(&self.worlds)?;
         crate::rules::validate(&self.rules, |t| self.has_target(t))?;
         crate::rule_fields::validate(&self.rules, |f| match f {
             crate::rule_fields::FieldSource::Smoke(id) => self.smokes.iter().any(|s| s.id == id),

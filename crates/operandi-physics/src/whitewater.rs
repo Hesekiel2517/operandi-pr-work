@@ -60,6 +60,12 @@ pub const PARTICLE_MASS: f32 = 5.0e-7;
 /// place in the liquid says what it is. *Provisional* (PHYS-Q27).
 pub const KIND: &str = "kind";
 
+/// The value that sizes a shown whitewater particle (1: as made; 0 hides
+/// it), the same name a particle's shown size goes by. New particles get
+/// it from [`WhitewaterDesc::size`]; a rule may change it. Only the look
+/// changes: the solver never reads it.
+pub const SCALE: &str = "scale";
+
 /// What a whitewater particle is now. It changes as the particle moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WhitewaterKind {
@@ -124,6 +130,26 @@ pub struct WhitewaterDesc {
     pub max_particles: u32,
     /// Tells this whitewater's random numbers from another's.
     pub seed: u64,
+    /// A new particle's shown size (1: as made), written into its
+    /// [`SCALE`] value; `size_random` (0 to 1) is how much less or more
+    /// each gets, picked by chance. Left out of the setup at 1 and 0, so
+    /// older setups keep their hash.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub size: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub size_random: f32,
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+fn is_one(v: &f32) -> bool {
+    *v == 1.0
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 
 impl Default for WhitewaterDesc {
@@ -143,6 +169,8 @@ impl Default for WhitewaterDesc {
             spray_drag: 0.1,
             max_particles: 2_000_000,
             seed: 0,
+            size: 1.0,
+            size_random: 0.0,
         }
     }
 }
@@ -167,6 +195,11 @@ impl WhitewaterDesc {
             .or_else(|| rate("the spray drag", self.spray_drag))
             .or_else(|| {
                 (!self.buoyancy.is_finite()).then(|| "the buoyancy must be a number".to_owned())
+            })
+            .or_else(|| rate("the size", self.size))
+            .or_else(|| {
+                (!(0.0..=1.0).contains(&self.size_random))
+                    .then(|| "the size random must be from 0 to 1".to_owned())
             })
             .or_else(|| {
                 (self.max_particles > MAX_WHITEWATER_PARTICLES).then(|| {
@@ -249,6 +282,11 @@ impl WhitewaterFrame {
         let kinds = self.values.channel_mut(KIND, n);
         for (k, kind) in kinds.iter_mut().zip(&self.kinds) {
             *k = kind.number();
+        }
+        // A rule reads 1 for a particle shown as made; one that sets the
+        // size of some leaves the others as they are.
+        if self.values.get(SCALE).is_none() {
+            self.values.channel_mut(SCALE, n).fill(1.0);
         }
     }
 
@@ -643,7 +681,12 @@ impl Around<'_> {
             let whole = count.floor() as u64 + u64::from(chance(0, 0) < count.fract());
             let corner = field.corner(c);
             let liquid = field.velocity(i);
-            let given = self.values.as_ref().map_or_else(Vec::new, |v| v.at(i));
+            let mut given = self.values.as_ref().map_or_else(Vec::new, |v| v.at(i));
+            // The particle's own size, not the liquid's.
+            given.retain(|(name, _)| name != SCALE);
+            let sized = self.desc.size != 1.0
+                || self.desc.size_random != 0.0
+                || state.values.get(SCALE).is_some();
             for n in 1..=whole {
                 if state.len() >= most {
                     return;
@@ -663,6 +706,14 @@ impl Around<'_> {
                 let (mut position, mut velocity) = (position, liquid);
                 if !self.world.domain.hold(&mut position, &mut velocity, kind) {
                     continue;
+                }
+                if sized {
+                    let off = self.desc.size_random * (2.0 * chance(n, 6) - 1.0);
+                    let size = (self.desc.size * (1.0 + off)).max(0.0);
+                    match given.iter_mut().find(|(name, _)| name == SCALE) {
+                        Some(g) => g.1 = size,
+                        None => given.push((SCALE.to_owned(), size)),
+                    }
                 }
                 state.push((position, velocity), (kind, lifetime.max(1.0e-3)), &given);
             }

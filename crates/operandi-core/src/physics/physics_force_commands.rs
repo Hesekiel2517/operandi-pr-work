@@ -49,9 +49,13 @@ impl Editor {
                 let domain = (kind == ForceType::Flow)
                     .then(|| self.flow_domain())
                     .flatten();
+                let water = (kind == ForceType::Water)
+                    .then(|| self.picked_ocean())
+                    .flatten();
                 let id = self.scene.add_physics_force(kind, transform, FORCE_NAME)?;
                 if let Some(f) = self.force_mut(id) {
                     f.domain = domain;
+                    f.water = water;
                 }
                 self.scene.select_item(Some(id));
                 self.record(format!("Add {} Force", kind.label()), before);
@@ -102,6 +106,22 @@ impl Editor {
                     .is_some_and(|i| i.smoke_domain().is_some())
             })
             .or(first)
+    }
+
+    /// The sea a new Water force floats bodies on: a picked item with an
+    /// Ocean op, else none (flat water at the force).
+    #[cfg(feature = "physics")]
+    fn picked_ocean(&self) -> Option<u64> {
+        (self.scene.picked_items().into_iter()).find(|id| {
+            (self.scene.item(*id)).is_some_and(|i| {
+                crate::physics::physics_ocean::ocean_of(&self.scene, i, *id).is_some()
+            })
+        })
+    }
+
+    #[cfg(not(feature = "physics"))]
+    fn picked_ocean(&self) -> Option<u64> {
+        None
     }
 
     fn force_mut(&mut self, id: u64) -> Option<&mut PhysicsForce> {
@@ -191,6 +211,17 @@ fn force_edit(a: &Args) -> Result<ForceEdit> {
             Some(Value::String(s)) if s.eq_ignore_ascii_case("none") => None,
             _ => id_arg(a, "value")?,
         }),
+        "water" => ForceEdit::Water(match a.get("value") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) if s.eq_ignore_ascii_case("none") => None,
+            _ => id_arg(a, "value")?,
+        }),
+        "waterDensity" => ForceEdit::WaterDensity(number(a)?),
+        "waterDrag" => ForceEdit::WaterDrag(number(a)?),
+        "wake" => ForceEdit::Wake(boolean(a)?),
+        "wakeSize" => ForceEdit::WakeSize(number(a)?),
+        "wakeCell" => ForceEdit::WakeCell(number(a)?),
+        "wakeDamping" => ForceEdit::WakeDamping(number(a)?),
         "byValue" => ForceEdit::ByValue(match a.get("value") {
             None | Some(Value::Null) => None,
             Some(Value::String(s)) if s.trim().is_empty() || s.eq_ignore_ascii_case("none") => None,
@@ -271,6 +302,10 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "bodies": f.bodies,
                 "surface": f.surface,
                 "byValue": f.by_value,
+                "water": f.water,
+                "waterDensity": f.water_density,
+                "waterDrag": f.water_drag,
+                "wake": f.wake,
             })
         })
         .collect()

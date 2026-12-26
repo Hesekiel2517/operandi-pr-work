@@ -30,6 +30,7 @@ Particles are part of [rigid-body physics](rigid-body-physics.md): they belong t
 | **Particle Hits**, **Particle Deaths** | Where particles of a system (**Event System**, its own by default) hit a body or die: sparks that spray where rain lands. |
 | **Bond Breaks** | Where a Dynamics Constraint breaks, such as a [shattered](shatter.md) object's bonds: crumbs and dust where it cracks. **Rate** is particles per break; they start with the broken piece's motion times **Inherit Motion**. |
 | **Element Values** | Where particles, cloth points, material points or bodies have a value a [rule](simulation-rules.md) sets: sparks that burst from sparks, ash that falls from a burning flag, steam that leaves a popping kernel. See [Particles born from elements](#particles-born-from-elements). |
+| **Water Crests** | On the sea of a mesh with an [Ocean](ocean.md) operator (**Surface**), where it foams more than **Crest Foam**: spray and foam off breaking waves. **Size** X and Z are the half sizes of the square it covers around the emitter; **Rate** is particles a second if all of it foamed. They leave along the water's slope with the water's own motion times **Inherit Motion**. Select the sea before **Add Particles (Water Crests Emitter)**. See [Spray and foam](ocean.md#spray-and-foam). |
 
 ## Emitter settings
 
@@ -93,7 +94,7 @@ Element Values emitters run on the processor. In scripts: `operandi.physics.emit
 | **Drag** | How quickly the air slows them. |
 | **Gravity Scale** | How much of the solver's gravity pulls: 0 floats, 1 falls normally. |
 | **Max Particles** | No more than this many alive at once. |
-| **Collide**, **Bounce**, **Friction** | Bounce off bodies, how much speed they keep, and how much they slide. With Collide on, particles also meet cloth and soft bodies whose Collide is on: a ball dropped on a sheet lies on it, rain runs off an awning, a sticky particle clings to a flag. They don't bounce off cloth, only slide along it with Friction. |
+| **Collide**, **Bounce**, **Friction** | Bounce off bodies, how much speed they keep, and how much they slide. With Collide on, particles also meet cloth and soft bodies whose Collide is on: a ball dropped on a sheet lies on it, rain runs off an awning, a sticky particle clings to a flag. They bounce off cloth with Bounce and slide along it with Friction, keep the cloth's Thickness off its surface, and Die on Hit, Stick and `@hit` work on cloth as on any body. |
 | **Roll** | Friction makes particles roll and tumble rather than only slide. |
 | **Die on Hit** | A particle disappears when it touches a body. |
 | **Push Bodies** | Particles push the Dynamic bodies they hit: a hail of balls knocks a light box over, a stream of grit shoves a crate along, a heavy shot spins a door on its hinge. What a particle loses when it bounces off, the body gains, so light particles nudge and heavy ones shove. A body much lighter than the particles hitting it is carried along at their speed rather than thrown off. Cloth and soft bodies whose own Push Bodies is on are pushed too: a hail of balls dents a trampoline, a heap weighs a hammock down. Off by default. A system that pushes bodies runs on the processor. Script: `operandi.physics.particles.set attr:pushBodies value:on`. |
@@ -107,11 +108,11 @@ Every Particles setting but **Solver** is a channel too (`particlesDrag`, `parti
 
 ## Forces
 
-Every [force](rigid-body-physics.md#push-bodies-with-forces) pushes particles as well as bodies. A force whose **All Dynamic Bodies** is off can list a Particles item too.
+Every [force](rigid-body-physics.md#push-bodies-with-forces) pushes particles as well as bodies. A force whose **All Dynamic Bodies** is off can list a Particles item too. A **Water** force lifts and carries them too: particles lighter than water (by their **Mass** and **Radius**) float on top and drift, heavier ones sink slowly.
 
 ## Faster with the graphics card
 
-With many particles, set **Compute** to **Graphics Card** on the Dynamics Solver's tab (see [the solver settings](rigid-body-physics.md)). Particles then move, bounce, roll and age on the graphics card. A system that a force pushes, or that hits a Convex Hull or Mesh body, still runs on the CPU.
+With many particles, set **Compute** to **Graphics Card** on the Dynamics Solver's tab (see [the solver settings](rigid-body-physics.md)). Particles then move, bounce, roll and age on the graphics card. A system that a force pushes or water lifts, or that a Water Crests emitter feeds, or that hits a Convex Hull or Mesh body, still runs on the CPU.
 
 ## Put meshes on particles
 
@@ -120,6 +121,8 @@ With many particles, set **Compute** to **Graphics Card** on the Dynamics Solver
 3. Hide the original meshes if they shouldn't show at their own place.
 
 The copies render, export to USD and follow the Instancer's own settings, including **Density** and random offsets. In a render with motion blur, each copy blurs along its particle's path. The particles' **scale** and **member** [values](#values) size the copies and pick their meshes, and every value shows on the particles' points as a weight map of the same name.
+
+**Only Where** on the Instancer's tab copies only onto the points whose weight map of that name is from **Only Where From** to **Only Where To**; a point without the map counts as 0. Type a value's name, such as `hot`, to copy sparks only where a rule set it, or `kind` from 0 to 0 to copy droplets only onto a [whitewater's](whitewater.md) spray. It works on any mesh used as the point source, with its own weight maps too. Script: `operandi.replicator.set item:<id> settings:{"only":{"value":"hot","from":0.5,"to":1}}`.
 
 The 3D view shows the particle count for each visible simulation with particles on the current frame. If the view draws more than 100,000 Instancer copies, it also shows a warning. To draw fewer copies while you work, select the Instancer and lower **Display Density** in **Properties**. **Density** controls the copies in renders and exports.
 

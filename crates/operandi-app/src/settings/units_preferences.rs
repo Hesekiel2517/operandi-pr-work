@@ -82,6 +82,9 @@ pub struct UnitsPreferences {
     /// Locked Plane Offset in metres along the locked plane's normal.
     /// Provisional: 0.
     pub locked_offset: f64,
+    /// Align to Screen (GS-40, `viewport/align_to_screen.rs`): off to start
+    /// with. Its row is in Work Plane Settings.
+    pub align_to_screen: bool,
     /// Plane and Grid Increments: how grid spacing steps with zoom.
     pub increments: crate::grid::Increments,
     pub rounding: Rounding,
@@ -117,6 +120,7 @@ impl Default for UnitsPreferences {
             preferred_bias: 0,
             lock_preferred: false,
             locked_offset: 0.,
+            align_to_screen: false,
             increments: Default::default(),
             rounding: Rounding::None,
             fixed_increment: 0.01,

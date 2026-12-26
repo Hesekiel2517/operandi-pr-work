@@ -89,6 +89,9 @@ pub struct Look {
     /// Displacements (Viewport Properties > Performance): materials move
     /// the surface (`displaced` in the shader).
     pub displacements: bool,
+    /// Performance > Use Shader Tree and Use Texture (GS-45b).
+    pub use_shader_tree: bool,
+    pub use_texture: bool,
     pub(crate) advanced: advanced_view::Options,
     pub(crate) ssao_receiver: bool,
     pub(crate) curvature_receiver: bool,
@@ -215,6 +218,8 @@ impl Look {
             distortion: false,
             material_transparency: false,
             displacements: true,
+            use_shader_tree: true,
+            use_texture: true,
             advanced: Default::default(),
             ssao_receiver: false,
             curvature_receiver: false,
@@ -262,6 +267,8 @@ impl Look {
                 ambient: display.settings.drawing.ambient(),
                 matcap: display.settings.drawing.matcap,
                 displacements: display.settings.drawing.displacements,
+                use_shader_tree: display.settings.drawing.use_shader_tree,
+                use_texture: display.settings.drawing.use_texture,
                 advanced,
                 wire_marks: active
                     && !of.fills()
@@ -301,6 +308,24 @@ impl Look {
             f32::from(self.advanced.simple.key) / 100.,
             flag(self.advanced.simple.smooth),
         ]
+    }
+
+    /// What the view's Performance switches leave out, as the bits
+    /// `op_leaves_out` reads (display_shading.rs).
+    fn left_out(&self) -> f32 {
+        [
+            (self.displacements, 1.),
+            (self.use_texture, 2.),
+            (self.use_shader_tree, 4.),
+        ]
+        .into_iter()
+        .filter_map(|(on, bit)| (!on).then_some(bit))
+        .sum()
+    }
+    /// Whether textures reach the surfaces: the view's switches and the Lux
+    /// style's own Use Textures.
+    fn shows_textures(&self) -> bool {
+        self.use_shader_tree && self.use_texture && self.advanced.textures
     }
 
     fn fills(&self) -> bool {
@@ -357,7 +382,7 @@ impl Look {
         let plain = [pr, pg, pb, if self.plain_wire.is_some() { 1. } else { 0. }];
         let inactive = [ir, ig, ib, 1.];
         let mut transparency = transparency_rows(&self.transparency);
-        transparency[2][3] = if self.displacements { 0. } else { 1. };
+        transparency[2][3] = self.left_out();
         let overlay = match self.overlay {
             crate::view_display::Overlay::None => 0.,
             crate::view_display::Overlay::Uniform => 1.,
@@ -420,7 +445,7 @@ impl Look {
 }
 /// The Look uniform's transparency rows (VP-80): front colour and opacity,
 /// back colour and opacity, then (mode: 0 Normal, 1 Ghost, 2 X-Ray; Flat
-/// Shaded; Overlay; 0, where `tinted_bytes` puts 1 to leave displacement out).
+/// Shaded; Overlay; 0, where `tinted_bytes` puts `Look::left_out`).
 pub fn transparency_rows(t: &crate::view_display::Transparency) -> [[f32; 4]; 3] {
     use crate::view_display::TransparencyMode;
     let row = |c: [u8; 3], opacity: u8| {
@@ -5597,10 +5622,10 @@ fn project(p: vec3<f32>) -> vec4<f32> {
 // Viewport transparency: whether a corner's polygon draws see-through in
 // this look (Show Material Transparency on, a style that shows materials).
 fn untextured_surface(ins: vec4<u32>) -> bool {
-  return i32(look.mode.x + 0.5) == 9 && look.advanced.y < 0.5
-      && ins.z != 0u && op_params[ins.z - 1u].w > 0.5;
+  return op_untextured_look() && ins.z != 0u && op_params[ins.z - 1u].w > 0.5;
 }
 fn surface_clear(program: u32) -> vec4<f32> {
+  if (op_neutral_look()) { return vec4<f32>(1.0, 1.0, 1.0, 0.0); }
   let ins = op_instances[program];
   if (untextured_surface(ins)) { return op_params[ins.z - 2u]; }
   return op_clear[program];
@@ -5757,7 +5782,7 @@ fn copy_fill(in: LeanCopyOut) -> FillOut {
 // here from the per-pixel list, so it follows every drag. Corners without
 // a smooth normal (faceted polygons) stay put.
 fn displaced(p0: vec3<f32>, n: vec3<f32>, c: vec4<f32>, uv: vec2<f32>, program: u32) -> vec3<f32> {
-  if (i32(look.mode.x + 0.5) != 9 || look.advanced.x < 1.5 || look.advanced.y < 0.5 || look.t_mode.w > 0.5 || program == 0u || place.sel.x > 0.5 || length(n) <= 0.0) { return p0; }
+  if (i32(look.mode.x + 0.5) != 9 || look.advanced.x < 1.5 || look.advanced.y < 0.5 || op_leaves_out(1u) || op_leaves_out(4u) || program == 0u || place.sel.x > 0.5 || length(n) <= 0.0) { return p0; }
   let ins = op_instances[program];
   let code = (ins.w & ~{material_curvature}u) >> 1u;
   if (code == 0u) { return p0; }
@@ -5901,12 +5926,15 @@ fn fill_rgb(in: FillOut, solid: bool, opaque_pass: bool) -> vec3<f32> {
   if (look.mode.x == 9.0 && strength != 0.0) {
     curvature = fast_curvature(in, dwx, dwy, n) * abs(strength);
   }
-  let textures = style != 9 || look.advanced.y > 0.5;
+  let textures = !op_untextured_look();
+  let neutral = op_neutral_look();
   if (in.program != 0u && textures) { base = material_base(in, n, dlx, dly, dux, duy, dsx, dsy); }
   let ins = op_instances[in.program];
   if (strength < 0.0 && (ins.w & {material_curvature}u) == 0u) { curvature = 0.0; }
   let alternate = untextured_surface(ins);
   if (alternate) { base = op_encode(op_params[ins.z - 1u].rgb); }
+  // Use Shader Tree off (GS-45b); highlights (map alpha 0) keep theirs.
+  if (neutral && in.map.a >= 0.5) { base = op_neutral_grey; }
   // Random (viewport-modes trial): the item's own colour from its key.
   if (style == 10 && place.random_key != 0u) { base = op_random(place.random_key); }
   // UVT-114 Checker (approved Operandi extra): the numbered check through
@@ -5923,14 +5951,14 @@ fn fill_rgb(in: FillOut, solid: bool, opaque_pass: bool) -> vec3<f32> {
   var surface = op_default_surface();
   var list: array<vec3<f32>, {list_len}>;
   var listed = false;
-  if (in.program != 0u) {
+  if (in.program != 0u && !neutral) {
     if (alternate) {
       surface = op_surface(ins.z - 2u - {surface_rows}u);
     } else if ((ins.w & 1u) != 0u) {
       surface = op_surface(ins.z);
     }
     let code = (ins.w & ~{material_curvature}u) >> 1u;
-    if (code != 0u && style == 9 && look.advanced.x > 0.5 && look.advanced.y > 0.5) {
+    if (code != 0u && style == 9 && look.advanced.x > 0.5 && textures) {
       let s = op_points(in, n, dlx, dly, dux, duy, dsx, dsy);
       list = op_list(code, s[0], s[1], s[2], ins.z + {surface_rows}u);
       surface = op_listed_surface(surface, list);
