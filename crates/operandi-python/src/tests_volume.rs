@@ -169,3 +169,54 @@ fn what_python_cannot_write_is_refused_and_nothing_is_written() {
     assert!(out.trim().parse::<u64>().unwrap() > 0, "{out}");
     operandi_core::kit_write_folders::clear("volume_refusals");
 }
+
+#[test]
+fn a_volume_served_from_python_gives_the_bricks_its_file_gives() {
+    use operandi_core::volume_bricks::{LoadOptions, load};
+    let dir = tempfile::tempdir().unwrap();
+    let written = dir.path().join("written.vdb");
+    let served = dir.path().join("served.vdb");
+    let both = dir.path().join("both.vdb");
+    let mut e = Editor::default();
+    // Float grids only: vec3 grids aren't served (the viewport doesn't
+    // draw them), so a file with one would list one grid more.
+    let grids = "{'density': dens, 'temperature': temp}";
+    ok(
+        &mut e,
+        &format!(
+            "import operandi, array
+n = 20
+dens = array.array('f', [max(0.0, 1.0 - abs(i % n - 10) / 8.0) * (i // (n * n) % 3) for i in range(n ** 3)])
+temp = array.array('f', [v * 500.0 for v in dens])
+operandi.write_vdb({w}, (n, n, n), (0.5, -1, 2), 0.05, {g})
+operandi.serve_volume({s}, (n, n, n), (0.5, -1, 2), 0.05, {g})
+operandi.write_vdb({b}, (n, n, n), (0.5, -1, 2), 0.05, {g}, serve=True)
+",
+            w = py_path(&written),
+            s = py_path(&served),
+            b = py_path(&both),
+            g = grids
+        ),
+    );
+    assert!(!served.exists(), "serve_volume writes no file");
+    assert!(both.exists());
+    assert!(operandi_core::volume_memory::state(&served).0);
+    assert!(operandi_core::volume_memory::state(&both).0);
+    let o = LoadOptions::default();
+    let from_file = load(&written, &o).unwrap();
+    assert_eq!(load(&served, &o).unwrap(), from_file);
+    assert_eq!(load(&both, &o).unwrap(), from_file);
+    let out = ok(
+        &mut e,
+        &format!(
+            "import operandi\nprint(operandi.forget_volume({s}), operandi.forget_volume({s}))",
+            s = py_path(&served)
+        ),
+    );
+    assert_eq!(out.trim(), "True False");
+    assert!(
+        load(&served, &o).is_err(),
+        "forgotten, and there is no file"
+    );
+    operandi_core::volume_memory::forget(&both);
+}

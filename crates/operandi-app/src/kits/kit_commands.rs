@@ -200,6 +200,7 @@ impl Operandi {
                 self.kit_pythons.changes.forget(&id);
                 kit_jobs::push(kit_jobs::stop_job(&id, &kit.name));
                 operandi_core::kit_write_folders::clear(&id);
+                operandi_core::volume_memory::forget_owner(&id);
                 operandi_core::kit_meshop::set_kit_on(&id, false);
                 changed_ops |= kit.meshops;
             }

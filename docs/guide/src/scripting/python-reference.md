@@ -368,13 +368,21 @@ The active project, read-only, as a dict: name, root and folders (renders, cache
 
 Where the open scene is saved, read-only, as a dict: path and name (None before its first save) and modified (it has unsaved changes). For a kit that names what it writes after the scene. Only the app answers it.
 
-### `operandi.write_vdb(path, dims, origin, voxel_size, grids, cutoff=1e-3, kit=None)`
+### `operandi.write_vdb(path, dims, origin, voxel_size, grids, cutoff=1e-3, serve=False, kit=None)`
 
 Writes grids as an OpenVDB file at path and gives the bytes written.
 
-dims is (nx, ny, nz) voxels, origin the corner of voxel (0, 0, 0) in metres, voxel_size the voxel's width. grids maps a name ("density", "temperature", "flame", "fuel", "vel", ...) to a float32 buffer (a numpy array, array('f'), bytes) of nx*ny*nz values, x fastest, then y, then z; a vec3 grid is ("vec3", buffer) with three values per voxel. Leaves with no voxel further than cutoff from 0 are left out.
+dims is (nx, ny, nz) voxels, origin the corner of voxel (0, 0, 0) in metres, voxel_size the voxel's width. grids maps a name ("density", "temperature", "flame", "fuel", "vel", ...) to a float32 buffer (a numpy array, array('f'), bytes) of nx*ny*nz values, x fastest, then y, then z; a vec3 grid is ("vec3", buffer) with three values per voxel. Leaves with no voxel further than cutoff from 0 are left out. serve=True also does serve_volume(), so the viewport shows the voxels from memory instead of reading the file back.
 
 Inside a kit's own code (or with kit=) path must lie in one of the kit's [permissions] folders. Bad input raises ValueError, a path outside the folders PermissionError; nothing is written then. The file is written under a temporary name and renamed, so a VDB Volume showing it never reads half a file.
+
+### `operandi.serve_volume(path, dims, origin, voxel_size, grids, cutoff=1e-3, kit=None)`
+
+Hands the viewport these voxels for path from memory, without writing the file: a VDB Volume showing path shows them at once. Same arguments and checks as write_vdb. Until the file is written, Cycles and export see the last written one. The voxels are kept until forget_volume(path), until path is served again or until the kit is turned off; a kit serves at most 64 paths, the oldest is forgotten first. Vec3 grids aren't served (the viewport doesn't draw them).
+
+### `operandi.forget_volume(path, kit=None)`
+
+The viewport reads path from its file again. Only a path this kit (or, outside kits, a script) served is forgotten; gives whether it was.
 
 ### `operandi.post(fn, label="Kit", kit=None)`
 

@@ -1286,7 +1286,7 @@ def _volume_kit(kit):
     return kit or getattr(_kit_local, "kit", None)
 
 
-def write_vdb(path, dims, origin, voxel_size, grids, cutoff=1e-3, kit=None):
+def write_vdb(path, dims, origin, voxel_size, grids, cutoff=1e-3, serve=False, kit=None):
     """Writes grids as an OpenVDB file at path and gives the bytes written.
 
     dims is (nx, ny, nz) voxels, origin the corner of voxel (0, 0, 0) in
@@ -1295,16 +1295,38 @@ def write_vdb(path, dims, origin, voxel_size, grids, cutoff=1e-3, kit=None):
     numpy array, array('f'), bytes) of nx*ny*nz values, x fastest, then y,
     then z; a vec3 grid is ("vec3", buffer) with three values per voxel.
     Leaves with no voxel further than cutoff from 0 are left out.
+    serve=True also does serve_volume(), so the viewport shows the voxels
+    from memory instead of reading the file back.
 
     Inside a kit's own code (or with kit=) path must lie in one of the
     kit's [permissions] folders. Bad input raises ValueError, a path
     outside the folders PermissionError; nothing is written then. The file
     is written under a temporary name and renamed, so a VDB Volume showing
     it never reads half a file."""
-    written = _operandi.volume_write(
+    return _operandi.volume_write(
         str(path), tuple(int(d) for d in dims), tuple(float(o) for o in origin),
-        float(voxel_size), _volume_grids(grids), float(cutoff), _volume_kit(kit))
-    return written
+        float(voxel_size), _volume_grids(grids), float(cutoff), _volume_kit(kit),
+        True, bool(serve))
+
+
+def serve_volume(path, dims, origin, voxel_size, grids, cutoff=1e-3, kit=None):
+    """Hands the viewport these voxels for path from memory, without
+    writing the file: a VDB Volume showing path shows them at once. Same
+    arguments and checks as write_vdb. Until the file is written, Cycles
+    and export see the last written one. The voxels are kept until
+    forget_volume(path), until path is served again or until the kit is
+    turned off; a kit serves at most 64 paths, the oldest is forgotten
+    first. Vec3 grids aren't served (the viewport doesn't draw them)."""
+    _operandi.volume_write(
+        str(path), tuple(int(d) for d in dims), tuple(float(o) for o in origin),
+        float(voxel_size), _volume_grids(grids), float(cutoff), _volume_kit(kit),
+        False, True)
+
+
+def forget_volume(path, kit=None):
+    """The viewport reads path from its file again. Only a path this kit
+    (or, outside kits, a script) served is forgotten; gives whether it was."""
+    return _operandi.volume_forget(str(path), _volume_kit(kit))
 
 
 # -- kits (kit API 2, docs/KITS.md) ------------------------------------------

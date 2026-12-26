@@ -88,20 +88,31 @@ struct Entry {
 const CHECK_EVERY: Duration = Duration::from_millis(250);
 
 /// What tells a rewritten file from the one read: its size and
-/// modification time.
+/// modification time, and for a path whose voxels are served from memory
+/// (volume_memory.rs, `operandi.serve_volume`) its serving generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct FileStamp {
     len: Option<u64>,
     modified: Option<SystemTime>,
+    served: bool,
+    generation: u64,
 }
 
 impl FileStamp {
-    /// The path's stamp now (one `stat`).
+    /// The path's stamp now. A served path isn't looked at on disk (no
+    /// `stat`): serving it again changes its generation.
     fn of(path: &Path) -> Self {
-        let meta = std::fs::metadata(path).ok();
+        let (served, generation) = operandi_core::volume_memory::state(path);
+        let meta = if served {
+            None
+        } else {
+            std::fs::metadata(path).ok()
+        };
         FileStamp {
             len: meta.as_ref().map(|m| m.len()),
             modified: meta.and_then(|m| m.modified().ok()),
+            served,
+            generation,
         }
     }
 }
@@ -189,8 +200,8 @@ impl VolumeCache {
 
     /// `source`'s state, starting to read it the first time it is asked,
     /// and again when its file changed on disk (looked at no more often
-    /// than [`CHECK_EVERY`]). While a changed file is read the old voxels
-    /// stay on screen.
+    /// than [`CHECK_EVERY`]) or its served voxels did (at once). While a
+    /// changed file is read the old voxels stay on screen.
     pub fn get(&mut self, source: &VolumeSource) -> Option<VolumeState> {
         if source.file.trim().is_empty() {
             return None;
@@ -212,14 +223,20 @@ impl VolumeCache {
             }
         });
         entry.used = frame;
-        if entry.pending.is_none() && entry.checked.elapsed() >= CHECK_EVERY {
-            entry.checked = Instant::now();
-            let now = FileStamp::of(path);
-            if now != entry.stamp {
-                entry.stamp = now;
-                match start_read(source) {
-                    Ok(rx) => entry.pending = Some(rx),
-                    Err(e) => entry.state = VolumeState::Failed(e),
+        if entry.pending.is_none() {
+            // Served voxels change by generation, a lookup with no stat.
+            let (served, generation) = operandi_core::volume_memory::state(path);
+            let changed_served =
+                (served, generation) != (entry.stamp.served, entry.stamp.generation);
+            if changed_served || (!served && entry.checked.elapsed() >= CHECK_EVERY) {
+                entry.checked = Instant::now();
+                let now = FileStamp::of(path);
+                if now != entry.stamp {
+                    entry.stamp = now;
+                    match start_read(source) {
+                        Ok(rx) => entry.pending = Some(rx),
+                        Err(e) => entry.state = VolumeState::Failed(e),
+                    }
                 }
             }
         }
@@ -698,6 +715,54 @@ mod tests {
             ((outline[1] - outline[0]).x - 1.6).abs() < 1e-6,
             "{outline:?}"
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A kit serving a path again (operandi.serve_volume) shows the new
+    /// voxels at once, without waiting for the file check; the bricks
+    /// equal those its written file gives.
+    #[test]
+    fn serving_a_shown_path_again_shows_its_new_voxels_at_once() {
+        use operandi_core::volume_write::{GridValues, VolumeData};
+        let dir = std::env::temp_dir().join(format!("operandi-vdb-served-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("served.vdb");
+        let cube = |n: u32| VolumeData {
+            dims: [n; 3],
+            origin: glam::DVec3::ZERO,
+            voxel_size: 0.1,
+            grids: vec![(
+                "density".into(),
+                GridValues::Float(vec![1.0; (n * n * n) as usize]),
+            )],
+            cutoff: 1e-3,
+        };
+        cube(8).serve("cache_toy", path.clone()).unwrap();
+        let volume = Volume {
+            file: path.to_string_lossy().into_owned(),
+            ..Volume::default()
+        };
+        let source = volume.source_key();
+        let mut cache = VolumeCache::default();
+        let first = ready(cache.get_blocking(&source));
+        cube(16).serve("cache_toy", path.clone()).unwrap();
+        cache.get(&source);
+        assert!(cache.loading(), "read again at once");
+        wait(&mut cache);
+        let second = ready(cache.get(&source));
+        assert!(!Arc::ptr_eq(&first, &second));
+        assert!(((second.file_bounds[1] - second.file_bounds[0]).x - 1.6).abs() < 1e-6);
+        // The same voxels written to a file give the same bricks.
+        let file = dir.join("written.vdb");
+        cube(16).write(&file).unwrap();
+        let from_file =
+            operandi_core::volume_bricks::load(&file, &LoadOptions::of(&source)).unwrap();
+        assert_eq!(*second, from_file);
+        // Turning the kit off forgets the path: read from its (missing) file.
+        operandi_core::volume_memory::forget_owner("cache_toy");
+        cache.get(&source);
+        wait(&mut cache);
+        assert!(matches!(cache.get(&source), Some(VolumeState::Failed(_))));
         let _ = std::fs::remove_dir_all(dir);
     }
 }
