@@ -228,7 +228,9 @@ impl Editor {
                 Some(plan)
                     if plan.grab == grab
                         && plan.more == p.tweak_more
-                        && plan.options == options
+                        // An element held by Element Move keeps the
+                        // weights of its grab; new options are for the next.
+                        && (plan.options == options || p.tweak_at.is_some())
                         && plan.symmetry == symmetry =>
                 {
                     plan
@@ -275,7 +277,7 @@ impl Editor {
                         && !self.topology_pen_starting(Tool::Tweak);
                     if limited {
                         crate::tweak::limit_to_selection(&mut plan, base_mesh, &scene.selection)?;
-                        if plan.moves.is_empty() {
+                        if plan.moves.is_empty() && p.delta != DVec3::ZERO {
                             return Err(
                                 "Element Move: only what is selected moves. Drag a selected element, or deselect everything first"
                                     .into(),

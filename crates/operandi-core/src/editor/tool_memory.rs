@@ -117,6 +117,7 @@ impl Parameters {
         p.poly_haul_amount = rest.poly_haul_amount;
         p.tweak = rest.tweak;
         p.tweak_more = rest.tweak_more;
+        p.tweak_at = rest.tweak_at;
         p.tweak_ignores_selection = rest.tweak_ignores_selection;
         p.tweak_plan = rest.tweak_plan;
         p.uv = rest.uv;

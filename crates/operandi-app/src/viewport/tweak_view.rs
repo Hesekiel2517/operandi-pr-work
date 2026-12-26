@@ -150,7 +150,7 @@ impl Operandi {
 
     /// Whether Element Move itself is live, not Topology Pen, which drags
     /// with the same tool.
-    fn element_move_live(&self) -> bool {
+    pub(super) fn element_move_live(&self) -> bool {
         let live = self.editor.session.live.as_ref();
         live.is_some_and(|l| l.tool == Tool::Tweak) && !self.topology_pen_open()
     }
@@ -423,6 +423,7 @@ impl Operandi {
         let mut params = base.clone();
         params.tweak = Some(pick.grab);
         params.tweak_more.clone_from(&pick.more);
+        params.tweak_at = Some(pick.at);
         params.delta = target - pick.at;
         // TP-30: Topology Pen's smart snapping onto other points.
         if self.topology_pen_open() {

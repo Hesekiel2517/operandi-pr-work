@@ -256,6 +256,9 @@ pub struct TweakOptions {
     /// Grab in a Wireframe view as if it were solid (EMV-01..07). Off, the
     /// far side can be grabbed there.
     pub always_raycast: bool,
+    /// Show the middle box of the handle, which moves freely in the view
+    /// (EMV-37).
+    pub center_handle: bool,
 }
 impl Default for TweakOptions {
     fn default() -> Self {
@@ -265,6 +268,7 @@ impl Default for TweakOptions {
             connect: TweakConnect::Ignore,
             shape: crate::FalloffShape::Linear,
             always_raycast: true,
+            center_handle: true,
         }
     }
 }

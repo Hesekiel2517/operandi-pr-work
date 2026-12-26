@@ -129,6 +129,11 @@ pub struct Parameters {
     /// One use only: not kept in tool memory (tool_memory.rs).
     #[serde(skip)]
     pub tweak_ignores_selection: bool,
+    /// Where the press took hold of `tweak`, in world space: Element Move's
+    /// handle sits there, moved along with the element (EMV-35).
+    /// One use only: not kept in tool memory (tool_memory.rs).
+    #[serde(skip)]
+    pub tweak_at: Option<DVec3>,
     /// Tweak's Mode, Range, Shape and Connected Elements.
     pub tweak_options: crate::TweakOptions,
     /// What the current Tweak drag moves (weights and Symmetry
@@ -269,6 +274,7 @@ impl Default for Parameters {
             tweak: None,
             tweak_more: Vec::new(),
             tweak_ignores_selection: false,
+            tweak_at: None,
             tweak_options: Default::default(),
             tweak_plan: None,
             topology_pen: Default::default(),

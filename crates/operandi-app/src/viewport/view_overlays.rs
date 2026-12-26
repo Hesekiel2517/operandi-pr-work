@@ -392,6 +392,10 @@ impl Operandi {
                 .live
                 .as_ref()
                 .is_some_and(|l| l.tool == Tool::Tweak)
+            // A press on the handle takes the handle (EMV-34).
+            && response
+                .hover_pos()
+                .is_none_or(|p| self.handle_hit(p, r).is_none())
         {
             self.draw_tweak_hover(painter, response.hover_pos(), r);
         }

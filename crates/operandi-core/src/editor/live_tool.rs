@@ -138,7 +138,13 @@ impl Editor {
         if let Some(error) = &live.preview_error {
             return Err(format!("Correct the current transform first: {error}"));
         }
-        if !keep_zero_weight_step && live.base == self.scene && !live.point_copy_drag {
+        // EMV-34: a click with Element Move holds the element unmoved.
+        let holds_element = editable_in_fields && live.params.tweak.is_some();
+        if !keep_zero_weight_step
+            && !holds_element
+            && live.base == self.scene
+            && !live.point_copy_drag
+        {
             return Ok(());
         }
         self.scene.validate()?;
@@ -194,6 +200,7 @@ impl Editor {
         };
         next.params.tweak = None;
         next.params.tweak_more.clear();
+        next.params.tweak_at = None;
         next.params.tweak_plan = None;
         // UVT-312: the recorded step retains any drag override. The next
         // step uses the shared switch.

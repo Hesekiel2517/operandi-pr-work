@@ -6,3 +6,11 @@
   selection, and one with nothing selected moves freely, as before.
 - **EMV-Q08 (open).** Use Connectivity, Rigid Connections and Edge Loops with
   a selection: the usual points, cut down to the selected ones.
+- **EMV-Q09 (open).** The handle's axes under another Action Axis or a tilted
+  work plane: ours run along the world axes, as Position X, Y and Z do.
+- **EMV-Q10 (open).** The small rings (EMV-34, two-axis moves by their look):
+  ours are Move's plane circles.
+- **EMV-Q11 (open).** Does a drag of the handle go on counting in Position?
+  Ours does; only a new grab starts at 0 (EMV-33).
+- **EMV-Q12 (open).** Range or Connected Elements changed while an element is
+  held: ours is for the next grab, and the held one keeps its weights.

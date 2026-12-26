@@ -12,17 +12,28 @@
 2. Click **Element Move** in the **Move Tools** section of the **Deform** tool tab (key **T**).
 3. Rest the pointer on a point, edge or polygon: it lights up.
 4. Drag it. Each drag is one undo step, and the selection is left as it was.
-5. Press **Q**, or click **Drop Tool**, to keep the change and close the tool. **Cancel** takes it back.
+5. To be exact, type how far it should end up from where it was grabbed in
+   **Position**. A click without dragging takes hold of an element too.
+6. Press **Q**, or click **Drop Tool**, to keep the change and close the tool. **Cancel** takes it back.
 
 Right-drag in the view to change **Range**.
 
 In a UV view, a component selection limits what you can grab and where
 **Range** can spread the move. Shared UV corners stay joined with **Tear Off** off.
 
+## The handle
+
+The element you clicked or dragged shows a handle. An arrow moves it along one
+axis, a circle along two, and the box in the middle moves it freely in the
+view. It sits where you clicked; the **Center** modes put it in the middle of
+the edge or polygon. Click another element to move the handle there.
+
 ## Properties
 
 | Name | What it does | Default |
 |---|---|---|
+| **Position X**, **Y**, **Z** | How far the element you hold has moved since you grabbed it. The next grab starts at 0. In a UV view: **Position U** and **V**. | 0 m |
+| **Center Handle** | Shows the box in the middle of the handle. | On |
 | **Mode** | What a drag grabs: **Auto** (whatever is nearest), **Auto Center**, **Vertex**, **Edge**, **Edge Center**, **Polygon** or **Polygon Center**. | Auto |
 | **Range** | How far the move spreads to nearby points; 0 moves only the element. | 0 m |
 | **Connected Elements** | Which nearby points the range reaches: **Ignore** (any within range), **Use Connectivity**, **Rigid Connections** (the whole piece moves as one) or **Edge Loops**. | Ignore |

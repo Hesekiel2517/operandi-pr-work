@@ -94,6 +94,7 @@ pub(crate) mod click_start_view;
 mod copy_pick_click_tests;
 #[cfg(test)]
 mod copy_walks_tests;
+mod element_handle;
 pub(crate) mod falloff_screen_view;
 pub(crate) mod falloff_view;
 #[cfg(test)]

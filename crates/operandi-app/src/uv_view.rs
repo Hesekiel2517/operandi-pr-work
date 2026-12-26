@@ -997,6 +997,9 @@ impl Operandi {
                 Some((grab, axis)) => {
                     if handle.is_none() {
                         uv.tweak_clicked = None;
+                    } else {
+                        // Position keeps counting from the grab.
+                        self.run(Command::ContinueTransformStep);
                     }
                     let base = self
                         .editor
@@ -1234,7 +1237,7 @@ impl Operandi {
 
     fn uv_finish_drag(&mut self, r: Rect, uv: &mut UvView, mods: Modifiers) {
         match uv.drag.take() {
-            Some(Drag::Tool { .. } | Drag::Tweak { .. }) => {
+            Some(drag @ (Drag::Tool { .. } | Drag::Tweak { .. })) => {
                 // As in 3D, each Move / Rotate / Scale / Transform /
                 // Element Move drag ends a step of the session: the
                 // tool's start scene becomes the result, so the UV
@@ -1248,7 +1251,12 @@ impl Operandi {
                     .as_ref()
                     .is_some_and(|l| l.tool.is_transform())
                 {
-                    self.run(Command::CommitTransformStep);
+                    self.run(if matches!(drag, Drag::Tweak { .. }) {
+                        // EMV-61: Position U and V stay on this element.
+                        Command::CommitViewportTransformStep
+                    } else {
+                        Command::CommitTransformStep
+                    });
                 }
                 self.release_pointer()
             }
@@ -1299,7 +1307,8 @@ impl Operandi {
             && let Some(p) = response.interact_pointer_pos()
         {
             uv.tweak_clicked = self.uv_tweak_pick(r, uv, p);
-            if uv.tweak_clicked.is_some() {
+            if let Some(grab) = uv.tweak_clicked {
+                self.uv_hold_element(grab);
                 self.status = "Element Move: drag the U or V arrow, or the centre square".into();
             }
         }

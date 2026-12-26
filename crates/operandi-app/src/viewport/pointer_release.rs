@@ -217,7 +217,7 @@ impl Operandi {
                 // transform after the frame's initial history sample.
                 self.record_tool_values(true);
             }
-            if tool.transforms_items() {
+            if tool.transforms_items() || tool == Tool::Tweak {
                 self.run(Command::CommitViewportTransformStep);
             } else {
                 self.run(Command::CommitTransformStep);
@@ -244,7 +244,9 @@ impl Operandi {
             // the status line keeps saying why.
             let live = self.editor.session.live.as_ref();
             let moved = live.is_some_and(|l| l.params.tweak.is_some());
-            if !welded && moved {
+            if !welded && self.element_move_live() {
+                self.release_element(pick, moved);
+            } else if !welded && moved {
                 self.run(Command::CommitTransformStep);
             }
         }
