@@ -144,7 +144,7 @@ svg.wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 .mcell.rc .dv{min-width:0;flex:1;max-width:56px;padding:0 3px}.mcell.rc .zt,.mcell.rc .drv{overflow:hidden;text-overflow:ellipsis}
 .lrow.prow{display:flex;align-items:center;gap:6px}.lrow.prow .pn{width:70px;flex:none}.lrow.prow .mcell{position:static;flex:1}
 .node .row.vc3{display:flex;align-items:center}.node .row.vc3 .pl{flex:none;white-space:nowrap;overflow:hidden}.node .row.vc3 .pl.r{text-align:right}
-.node .row.vc3 .mcell.rc .dv{display:block;max-width:none;flex:1;width:auto!important;text-align:center;justify-content:center}.node .row.vc3 .mcell.rc{min-width:0}.node .row.vc3 .mcell.rc .zt,.node .row.vc3 .mcell.rc .drv{flex:1;text-align:center}.node .row.vc3 .arr{color:#f2a33a;cursor:pointer;display:inline-block;width:12px;margin-right:2px;text-align:center}
+.node .row.vc3 .mcell.rc .dv{display:block;max-width:none;flex:1;width:auto!important;text-align:center;justify-content:center}.node .row.vc3 .mcell.rc{min-width:0}.node .row.vc3 .mcell.rc .zt,.node .row.vc3 .mcell.rc .drv{flex:1;text-align:center}.dot.off{opacity:.35;cursor:not-allowed}.node .row.vc3 .arr{color:#f2a33a;cursor:pointer;display:inline-block;width:12px;margin-right:2px;text-align:center}
 .minimap .mv{position:absolute;border:1.5px solid #f2a33a;pointer-events:none}
 .side{width:290px;background:#232428;border-left:1px solid #3b3d43;display:flex;flex-direction:column;min-height:0}
 .side .sw{display:flex;border-bottom:1px solid #3b3d43}
@@ -1173,7 +1173,7 @@ function initial() {
     active: 'rig:1',
     item: null,
     stacks: { cube, sphere, torus },
-    rig: { nodes: { cube: { x: 640, y: 160 }, sphere: { x: 40, y: 40 }, torus: { x: 40, y: 300 }, null: { x: 330, y: 160 }, aim: { x: 1150, y: 120 }, camera: { x: 1720, y: 120 }, light: { x: 420, y: 470 } }, open: {}, off: {}, mapped: { cube: { ins: ['op' + bevel.key.slice(3) + '.inset'], outs: [] } }, wires: [['null', 'pos', 'cube', 'pos'], ['null', 'pos.X', 'cube', 'op' + slice.key.slice(3) + '.count'], ['cube', 'world', 'aim', 'target 1'], ['aim', 'out', 'camera', 'world', 'locked'], ['null', 'pos', 'light', 'pos']], view: { x: 30, y: 40, z: 1 }, display: 'expanded', orient: 'h', groups: [{ id: 1, name: 'Camera Rig', parent: null, members: ['aim'], closed: false, kept: [], names: {}, order: [], feeds: [] }, { id: 2, name: 'Lens', parent: 1, members: ['camera'], closed: false, kept: [], names: {}, order: [], feeds: [] }], elbows: {}, raised: {}, inside: null, vals: { 'null|pos': [1.5, 2, 0] }, ngports: [{ id: 90, name: 'Target', global: false, src: ['null', 'pos'], recv: { x: 600, y: 400 }, gives: [{ id: 91, x: 330, y: 520, feeds: [['light', 'pos']] }] }] },
+    rig: { nodes: { cube: { x: 640, y: 160 }, sphere: { x: 40, y: 40 }, torus: { x: 40, y: 300 }, null: { x: 330, y: 160 }, aim: { x: 1150, y: 120 }, camera: { x: 1720, y: 120 }, light: { x: 420, y: 470 } }, open: {}, off: {}, mapped: { cube: { ins: ['op' + bevel.key.slice(3) + '.inset'], outs: [] } }, wires: [['null', 'pos', 'cube', 'pos'], ['null', 'scl.X', 'cube', 'op' + slice.key.slice(3) + '.count'], ['cube', 'world', 'aim', 'target 1'], ['aim', 'out', 'camera', 'world', 'locked'], ['null', 'pos', 'light', 'pos']], view: { x: 30, y: 40, z: 1 }, display: 'expanded', orient: 'h', groups: [{ id: 1, name: 'Camera Rig', parent: null, members: ['aim'], closed: false, kept: [], names: {}, order: [], feeds: [] }, { id: 2, name: 'Lens', parent: 1, members: ['camera'], closed: false, kept: [], names: {}, order: [], feeds: [] }], elbows: {}, raised: {}, inside: null, vals: { 'null|pos': [1.5, 2, 0], 'null|scl': [2, 1, 1] }, ngports: [{ id: 90, name: 'Target', global: false, src: ['null', 'pos'], recv: { x: 600, y: 400 }, gives: [{ id: 91, x: 330, y: 520, feeds: [['light', 'pos']] }] }] },
     // Preferences: one per user, the same for every domain (S10).
     prefs: { domOrient: { Rig: 'h', Stack: 'h' }, sides: 'fixed', dots: 'type', selMode: 'box', mini: true, portLinks: true, safe: 24 },
     selected: [], rigSel: [], side: 'list', recent: [],
@@ -1850,6 +1850,8 @@ function portTy(k, c) { return pieceOf(k) ? "number" : valType(k, c) || chanType
 function rigConnect(a, ap, b, bp, replace) {
   if (a === b) return say('', 'A node can’t be wired to itself.', true);
   const ty = portTy(a, ap), tb = portTy(b, bp); if (!fits(ty, tb)) return say('', 'These ports don’t fit: ' + ap + ' is ' + ty + ', ' + bp + ' is ' + tb + ' (NG-22).', true);
+  if (partBlocked(b, bp, 'in')) return say('', rigItem(b)[1] + '’s ' + partWhy(b, bp), true);
+  if (partBlocked(a, ap, 'out')) return say('', rigItem(a)[1] + '’s ' + partWhy(a, ap), true);
   if (ty !== 'mesh' && dependsOn(b + '|' + bp, a + '|' + ap)) return say('', 'This would make ' + rigItem(b)[1] + '’s ' + bp + ' depend on itself (RG-50).', true);
   begin();
   const ob = opChan(bp), driven = ob && S.stacks[b] ? node(S.stacks[b], ob.key) : null;
@@ -1924,6 +1926,11 @@ function rigSplit(k, port, all) {
   render();
 }
 // A port's row; a component of a closed composed port sits on its port's row (NG-122).
+// A composed port with a whole wire on one side: its components take no wire
+// on that side while it's open (Sylvain, 2026-12-26; NG-29a).
+function wholeWired(k, port, side) { return side === 'in' ? !!inWire(k, port) : S.rig.wires.some((q) => q[0] === k && q[1] === port); }
+function partBlocked(k, port, side) { const par = compOf(port); return !!par && !!COMPOSED[portTy(k, par)] && wholeWired(k, par, side); }
+function partWhy(k, port) { return port + ' is part of ' + compOf(port) + ', which has a whole wire on that side: cut it to wire its parts (NG-29a).'; }
 function rigRowOf(k, name) { const rows = rigRows(k); const i = rows.findIndex((r) => r.name === name); return i >= 0 || !compOf(name) ? i : rows.findIndex((r) => r.name === compOf(name)); }
 function rigPortPos(k) {
   const { V } = vset(), C = vset().C && !raisedOf(k); const r = rigRect(k), pr = rigPorts(k), open = rigItem(k)[2] === 'mesh' && S.rig.open[k];
@@ -1943,8 +1950,8 @@ function rigPortPos(k) {
   // An opened composed port gives each component its own dot, to wire one part (NG-121).
   if (!C && !V && !open) rigRows(k).forEach((row, i) => {
     if (!row.part) return; const y = r.y + HD + (pieceDetail(k) ? DETAIL_H : 0) + RH * (i + 0.5);
-    if (row.inP && !out.ins[row.name]) out.ins[row.name] = { outer: [r.x, y], q: [row.name, 'number', row.name] };
-    if (row.outP && !out.outs[row.name]) out.outs[row.name] = { outer: [r.x + r.w, y], q: [row.name, 'number', row.name] };
+    if (row.inP && !out.ins[row.name]) out.ins[row.name] = { outer: [r.x, y], q: [row.name, 'number', row.name], off: partBlocked(k, row.name, 'in') };
+    if (row.outP && !out.outs[row.name]) out.outs[row.name] = { outer: [r.x + r.w, y], q: [row.name, 'number', row.name], off: partBlocked(k, row.name, 'out') };
   });
   return out;
 }
@@ -2231,8 +2238,10 @@ function rigNode(layer, k) {
   // Items take new channels through their + buttons; pieces and constraints have none.
   if (kind !== 'piece') addPlus(el, k, r.w, r.h);
   layer.append(el);
-  for (const n2 in pp.ins) layer.append(rigDot(pp.ins[n2].outer, pp.ins[n2].q[1], 'in', '', k, n2));
-  for (const n2 in pp.outs) layer.append(rigDot(pp.outs[n2].outer, pp.outs[n2].q[1], 'out', '', k, n2));
+  // A blocked component's dot is drawn faded and takes no wire (NG-29a).
+  const dot = (d, side, n2) => { const el2 = rigDot(d.outer, d.q[1], side, d.off ? 'off' : '', d.off ? null : k, n2); if (d.off) { el2.title = partWhy(k, n2); el2.dataset.k = k; el2.dataset.port = n2; el2.dataset.side = side; el2.dataset.off = '1'; } return el2; };
+  for (const n2 in pp.ins) layer.append(dot(pp.ins[n2], 'in', n2));
+  for (const n2 in pp.outs) layer.append(dot(pp.outs[n2], 'out', n2));
   if (mesh && S.rig.values && (C || V)) { const [x, y] = pp.outs.mesh.outer; layer.append(h('div', { cls: 'val', style: 'left:' + (x + 9) + 'px;top:' + (y - 19) + 'px' }, fmt(resultPolys(k)) + ' polys')); }
 }
 function renderRig(canvas) {
@@ -4322,7 +4331,7 @@ const AS_BUILT = [
 
 // ---------- Spec notes: draft rules (S) and questions (Q) ----------
 const NOTES = [
-  ['V1 Value cells (Sylvain 2026-12-26; in the spec: NG-17b, NG-90, NG-91, NG-94, NG-95, NG-120, NG-121; not in the app yet).', false, 'A card is a view of the scene: each port stands for an item’s channel, a step value (op<id>.<key>) or a piece’s input, and its value is that very value, the one Properties shows. An expanded card has three columns whose widths fit their content: the input’s name, the value, the output’s name; the card is as wide as the three together (or its title, if wider). An input and an output of one channel (a channel can be both, NG-17b) share a row, facing each other. A port named node.port shows only port. One value per row: a composed port (vector, colour) shows none, only its ▸; opened (▾, one undo step, graph.split; Alt-click opens or closes all of the node’s), each component has its row, its dot(s) and its value. An editable field fills the value column, its value centred; drag, or click and type, Enter keeps, Esc cancels, one undo step, the same command as Properties. Only a wired input blocks editing: the value is then its number only, greyed, no “(driven)”; a computed output (a piece’s result) is the same. Chain ports and matrices have no value, a mesh output shows its polygon count. Compact cards have none (edit in Properties); under 70% zoom a value is plain text. Same on the rig and in the Mesh Stack. The side panel lists the selected item’s channels with the same cells. Open: values in a downward flow (no rows there today).'],
+  ['V1 Value cells (Sylvain 2026-12-26; in the spec: NG-17b, NG-90, NG-91, NG-94, NG-95, NG-120, NG-121; not in the app yet).', false, 'A card is a view of the scene: each port stands for an item’s channel, a step value (op<id>.<key>) or a piece’s input, and its value is that very value, the one Properties shows. An expanded card has three columns whose widths fit their content: the input’s name, the value, the output’s name; the card is as wide as the three together (or its title, if wider). An input and an output of one channel (a channel can be both, NG-17b) share a row, facing each other. A port named node.port shows only port. One value per row: a composed port (vector, colour) shows none, only its ▸; opened (▾, one undo step, graph.split; Alt-click opens or closes all of the node’s), each component has its row, its dot(s) and its value; while the port has a whole wire on a side, its components’ dots on that side are faded and take no wire (NG-29a, NG-123). An editable field fills the value column, its value centred; drag, or click and type, Enter keeps, Esc cancels, one undo step, the same command as Properties. Only a wired input blocks editing: the value is then its number only, greyed, no “(driven)”; a computed output (a piece’s result) is the same. Chain ports and matrices have no value, a mesh output shows its polygon count. Compact cards have none (edit in Properties); under 70% zoom a value is plain text. Same on the rig and in the Mesh Stack. The side panel lists the selected item’s channels with the same cells. Open: values in a downward flow (no rows there today).'],
   ['S1 Tabs.', false, 'A tab is a page or graph you opened: a rig page (Workspace is there by default, and your own pages) or a Mesh Stack. Every tab has, in this order, a pin button, its name and a close button. Tabs look like the app’s other panel tabs (blue line and blue name on the active one), and you drag them to reorder. + at the end opens a rig page or a stack. A tab goes away only when you click its close button; closing it never changes what it showed. Entering a group stays in the same tab, with the breadcrumb to come back out. (Sylvain, 2026-12-19.)'],
   ['S1a Pinned and unpinned tabs.', false, 'A pinned tab keeps what it shows until you close it. Picking a mesh that has a Mesh Stack in the Items list (scene tree) brings forward the tab already showing that stack, if there is one (never two tabs on the same stack or page). Otherwise it replaces what the unpinned stack tab shows, or opens in a new unpinned tab if there is none. Pinned tabs never change. An unpinned stack tab shows only while its item is selected: picking another item in the Items list (or nothing) closes it. Picking a node in a graph selects its item but changes no tab. There is at most one unpinned stack tab: unpinning one pins the other. + opens a new pinned tab, unless the active tab is unpinned and of the same kind, which then takes the new content. Double-clicking a mesh or a linked mesh in a graph opens its stack the same way as the Items list. There is no separate Follow selection switch any more. (Sylvain, 2026-12-19.)'],
   ['S2 Free layout.', false, 'Every node on a stack level can be moved anywhere, Base Mesh and Result included. Places are saved with the stack, and a move is one undo step, as on the rig (NG-141). (Sylvain, 2026-12-19.)'],
