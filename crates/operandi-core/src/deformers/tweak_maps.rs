@@ -64,16 +64,13 @@ pub(crate) fn carry_maps(mesh: &mut Mesh, base: &Mesh, plan: &TweakPlan, options
         }
         return;
     }
-    let Some(name) = morph_name(base).filter(|_| options.morph != MorphMode::None) else {
+    let Some(name) = morph_name(base).filter(|_| options.morph == MorphMode::Keep) else {
         return;
     };
     if let Some(morph) = mesh.attributes.relative_morphs.get_mut(name) {
         for (v, by) in moved {
             let offset = morph.entry(v).or_insert(DVec3::ZERO);
-            match options.morph {
-                MorphMode::Transform => *offset += by,
-                _ => *offset -= by,
-            }
+            *offset -= by;
             if *offset == DVec3::ZERO {
                 morph.remove(&v);
             }
