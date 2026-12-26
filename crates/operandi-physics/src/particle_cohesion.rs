@@ -103,6 +103,7 @@ fn pull_pairs(g: &mut [Grain], h: f32, meets: impl Fn(&Grain, &Grain) -> bool) -
         return load;
     };
     let mut change = vec![[0.0f32; 3]; n];
+    let mut stops = vec![[0.0f32; 3]; n];
     let mut grip = vec![[0.0f32; 3]; n];
     let mut count = vec![0u32; n];
     grid.pairs(g, |i, j| {
@@ -118,6 +119,8 @@ fn pull_pairs(g: &mut [Grain], h: f32, meets: impl Fn(&Grain, &Grain) -> bool) -
         if let Some(held) = hold_pair((a, b), c, mu, h) {
             change[i] = add(change[i], scale(held.pull, a.give));
             change[j] = sub(change[j], scale(held.pull, b.give));
+            stops[i] = add(stops[i], scale(held.stop, a.give));
+            stops[j] = sub(stops[j], scale(held.stop, b.give));
             grip[i] = add(grip[i], scale(held.hold, a.give));
             grip[j] = sub(grip[j], scale(held.hold, b.give));
             count[i] += 1;
@@ -128,9 +131,13 @@ fn pull_pairs(g: &mut [Grain], h: f32, meets: impl Fn(&Grain, &Grain) -> bool) -
     });
     for (i, grain) in g.iter_mut().enumerate() {
         if count[i] > 0 {
-            let v = add(scale(change[i], 1.0 / count[i] as f32), grip[i]);
-            grain.v = add(grain.v, v);
-            grain.x = add(grain.x, scale(v, h));
+            // The move closes the gap; only the stop and the hold stay
+            // as speed, so a hanging particle doesn't overshoot into
+            // the one holding it and swing between gap and overlap.
+            let share = 1.0 / count[i] as f32;
+            let moved = add(scale(change[i], share), grip[i]);
+            grain.v = add(grain.v, add(scale(stops[i], share), grip[i]));
+            grain.x = add(grain.x, scale(moved, h));
         }
     }
     load
@@ -141,6 +148,9 @@ fn pull_pairs(g: &mut [Grain], h: f32, meets: impl Fn(&Grain, &Grain) -> bool) -
 /// its 1 / mass), and how hard it was loaded.
 struct Held {
     pull: Vec3,
+    /// The part of `pull` that takes out the parting speed; the rest
+    /// only closes the gap, as a move.
+    stop: Vec3,
     hold: Vec3,
     load: f32,
 }
@@ -161,8 +171,10 @@ fn hold_pair((a, b): (&Grain, &Grain), c: f32, mu: f32, h: f32) -> Option<Held> 
     let pair_mass = 1.0 / (a.give + b.give);
     let relative = sub(b.v, a.v);
     let (along, hold, load) = grip(relative, normal, (touch - d) / h, pair_mass, (pull, mu));
+    let stop = (dot(relative, normal).max(0.0) * pair_mass).min(along);
     Some(Held {
         pull: scale(normal, along),
+        stop: scale(normal, stop),
         hold,
         load,
     })

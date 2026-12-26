@@ -18,3 +18,9 @@
   `particle_world.rs` (`stick_to_bodies` after the collisions, `between`
   after every item stepped). Tests in `particle_cohesion_tests.rs`. Not
   hand-checked in the app.
+- A hold closes the gap to touching as a move only and keeps just the
+  stop of the parting speed, so a hanging particle no longer overshoots
+  into its holder and swings between gap and overlap (which, once Keep
+  Apart stopped turning its moves into speed, doubled `cohesionLoad`).
+  Keep Apart now runs before the pull. Found in a combined test of the
+  open particle PRs.
