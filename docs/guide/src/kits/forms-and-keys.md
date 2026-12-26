@@ -257,6 +257,10 @@ same key, the kit whose folder comes first by name has it.
 Most plain keys are taken, so pick one with several modifiers, or bring no
 key and let people choose. **Escape** can't be a kit's key.
 
+Every command of your kit has a row in the Input Map, so people can give it
+a key without your help. The row has the name your button, menu entry or
+`label` gives the command, with your kit's name.
+
 The [Input Map](../interface/input-map.md#keys-from-kits) lists every
 kit's keys, with what holds a taken one and a button to pick another.
 
