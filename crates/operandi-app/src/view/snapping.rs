@@ -956,6 +956,28 @@ impl crate::Operandi {
     /// SN2-22/23: the grid crossing nearest `handle`, on the grid the view
     /// shows, or every Grid Size from the world origin with Use Fixed Grid.
     fn grid_hit(&self, handle: DVec3, at: Pos2, r: egui::Rect) -> Option<Hit> {
+        // On a fixed work plane the grid lies along its axes (WP-62, WP-97):
+        // look for the crossing there, with the plane's centre at zero.
+        let scene = &self.editor.scene;
+        if scene.workplane.fixed
+            && !(self.snapping.use_fixed_grid && self.camera.turned().is_none())
+        {
+            let (plane, _) = self.shape_plane();
+            let step = if self.snapping.use_fixed_grid {
+                self.snapping.grid_size
+            } else {
+                crate::grid::spacing_along(
+                    &self.camera,
+                    r,
+                    self.shape_axis(super::turned_view::plane_normal(plane)),
+                    self.workplane_center(),
+                )
+            };
+            let own = self.shape_from_world(handle);
+            let distance = self.snapping.grid_distance;
+            let own = grid_crossing(own, plane, DVec3::ZERO, step, distance)?;
+            return self.grid_target(self.shape_to_world(own), at, r);
+        }
         let plane = self.actual_plane();
         let (center, step) = if self.snapping.use_fixed_grid {
             (DVec3::ZERO, self.snapping.grid_size)
@@ -964,6 +986,10 @@ impl crate::Operandi {
             (center, crate::grid::spacing(&self.camera, r, plane, center))
         };
         let point = grid_crossing(handle, plane, center, step, self.snapping.grid_distance)?;
+        self.grid_target(point, at, r)
+    }
+    /// Grid crossing `point` as a target for the pointer at `at`.
+    fn grid_target(&self, point: DVec3, at: Pos2, r: egui::Rect) -> Option<Hit> {
         let (screen, _) = self.camera.project(point, r)?;
         Some(Hit {
             point,
