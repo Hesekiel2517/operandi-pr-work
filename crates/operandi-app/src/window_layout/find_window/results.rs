@@ -3,18 +3,21 @@ use super::catalog::{CommandRow, Modes};
 use super::search::{self, SceneIndex};
 use super::{Open, Scope};
 use crate::icons::Icon;
+use crate::materials::shading_panel::ShaderKey;
 use crate::render::item_icons;
 use crate::tree_list::RowIcon;
 use crate::unavailable::TOOL_ACTIVE;
 use crate::*;
 use operandi_core::borrowed_selection::Conversion;
-use operandi_core::shader_tree::NodeId;
+use operandi_core::statistics;
 
 /// Rows a section shows on the All tab before "more".
 const COMMANDS_SHOWN: usize = 5;
 const CONVERTED_SHOWN: usize = 3;
 const ITEMS_SHOWN: usize = 6;
-const MATERIALS_SHOWN: usize = 3;
+const NAMED_SHOWN: usize = 4;
+const SHADER_ROWS_SHOWN: usize = 4;
+const WINDOWS_SHOWN: usize = 4;
 const OTHER_MODES_SHOWN: usize = 4;
 /// Rows a section shows on its own tab: more than anyone reads, few enough
 /// to lay out every frame.
@@ -26,6 +29,11 @@ const RECENT_SHOWN: usize = 4;
 /// once. Above this many elements the header leaves the number out.
 const COUNTED: usize = 200_000;
 
+/// The section of the selection sets, parts and vertex maps.
+pub(super) const NAMED: &str = "Sets, Parts and Maps";
+/// The section of the panels, windows, layouts and files.
+pub(super) const WINDOWS: &str = "Panels, Layouts and Files";
+
 /// What a row does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Pick {
@@ -34,7 +42,10 @@ pub(super) enum Pick {
     /// The same, on the selection converted to this mode.
     Convert(usize, Mode),
     Item(u64),
-    Material(NodeId),
+    /// The set, part or map with this number in the scene index.
+    Named(usize),
+    /// A row of the Shader Tree.
+    Shader(ShaderKey),
     /// "12 more in Scene": opens that tab.
     More(Scope),
 }
@@ -48,6 +59,8 @@ pub(super) struct Row {
     /// At the right: the key, or Hidden / Locked.
     pub note: String,
     pub icon: RowIcon,
+    /// A kit's picture file, drawn instead of `icon`.
+    pub picture: Option<String>,
     /// Why it can't be picked now.
     pub why: Option<String>,
 }
@@ -178,18 +191,23 @@ impl Operandi {
         }
         let words = search::words(&open.text);
         let mut results = Results::default();
-        let mut elsewhere = None;
-        if open.scope != Scope::Scene {
+        let mut after = None;
+        if matches!(open.scope, Scope::All | Scope::Commands) {
             if words.is_empty() {
                 self.commands_untyped(open, &mut results);
             } else {
-                elsewhere = self.matching_commands(open, &words, &mut results);
+                after = Some(self.matching_commands(open, &words, &mut results));
             }
         }
-        if open.scope == Scope::Scene || (open.scope == Scope::All && !words.is_empty()) {
+        let typed = open.scope == Scope::All && !words.is_empty();
+        if typed || open.scope == Scope::Scene {
             self.matching_items(open, &words, &mut results);
+            self.matching_named(open, &words, &mut results);
         }
-        results.sections.extend(elsewhere);
+        if typed || open.scope == Scope::ShaderTree {
+            matching_shader_rows(open, &words, &mut results);
+        }
+        results.sections.extend(after.into_iter().flatten());
         results.sections.retain(|s| !s.rows.is_empty());
         open.results = results;
         open.marked = open
@@ -229,14 +247,10 @@ impl Operandi {
         out.sections.push(section(&format!("{tab} commands"), own));
     }
 
-    /// Commands and Convert To; returns the commands that need another
-    /// mode, which come after the scene's sections.
-    fn matching_commands(
-        &self,
-        open: &Open,
-        words: &[String],
-        out: &mut Results,
-    ) -> Option<Section> {
+    /// Commands and Convert To; returns the panels, layouts and files, and
+    /// the commands that need another mode, which come after the scene's
+    /// sections.
+    fn matching_commands(&self, open: &Open, words: &[String], out: &mut Results) -> [Section; 2] {
         let mode = self.editor.scene.selection.mode;
         let recent = &self.panel_popovers.find.recent;
         let mut hits: Vec<_> = open
@@ -253,8 +267,13 @@ impl Operandi {
         hits.sort_unstable();
         let targets = conversions(mode);
         let (mut here, mut greyed, mut elsewhere) = (Vec::new(), Vec::new(), Vec::new());
+        let mut windows = Vec::new();
         let mut converted: Vec<Vec<usize>> = vec![Vec::new(); targets.len()];
         for (.., i) in hits {
+            if open.commands[i].window {
+                windows.push(self.command_result(open, i, None));
+                continue;
+            }
             match self.place(&open.commands[i]) {
                 Place::Here(None) => here.push(self.command_result(open, i, None)),
                 Place::Here(why) => greyed.push(self.command_result(open, i, why)),
@@ -278,7 +297,11 @@ impl Operandi {
             }
         }
         elsewhere.truncate(shown(OTHER_MODES_SHOWN));
-        Some(section("Commands in other modes", elsewhere))
+        cut(&mut windows, shown(WINDOWS_SHOWN));
+        [
+            section(WINDOWS, windows),
+            section("Commands in other modes", elsewhere),
+        ]
     }
 
     fn converted_section(&self, open: &Open, to: Mode, commands: &[usize], max: usize) -> Section {
@@ -360,6 +383,7 @@ impl Operandi {
             kind: c.place.clone(),
             note: key.map(|k| input::display_chord(k)).unwrap_or_default(),
             icon: c.icon.map_or(RowIcon::None, RowIcon::Icon),
+            picture: c.picture.clone(),
             why,
         }
     }
@@ -368,7 +392,7 @@ impl Operandi {
         let tab = open.scope == Scope::Scene;
         let items = &open.index.items;
         let max = if tab { ITEMS_TAB_SHOWN } else { ITEMS_SHOWN };
-        let (count, found) = search::best(items.iter().map(|(_, t)| t.as_str()), words, max);
+        let (count, found) = search::best(items.iter().map(|(_, t)| (t.as_str(), "")), words, max);
         let scene = &self.editor.scene;
         let mut rows: Vec<Row> = found
             .into_iter()
@@ -377,12 +401,9 @@ impl Operandi {
                 pick: Pick::Item(item.id),
                 name: item.name.clone(),
                 kind: item_icons::type_name(item).into(),
-                note: match (item.visible, item.is_locked()) {
-                    (false, _) => "Hidden".into(),
-                    (true, true) => "Locked".into(),
-                    (true, false) => String::new(),
-                },
+                note: self.item_note(item.id),
                 icon: item_icons::row_icon(item),
+                picture: None,
                 why: None,
             })
             .collect();
@@ -391,26 +412,72 @@ impl Operandi {
         }
         out.items = Some((count, items.len()));
         out.sections.push(section("Scene", rows));
+    }
+
+    /// Selection sets, parts and vertex maps. The Scene tab lists them only
+    /// once something is typed: until then it is the scene's items.
+    fn matching_named(&self, open: &Open, words: &[String], out: &mut Results) {
         if words.is_empty() {
             return;
         }
-        let all = &open.index.materials;
-        let max = if tab {
-            ITEMS_TAB_SHOWN
-        } else {
-            MATERIALS_SHOWN
-        };
-        let (_, found) = search::best(all.iter().map(|(.., t)| t.as_str()), words, max);
-        let rows = found.into_iter().map(|i| Row {
-            pick: Pick::Material(all[i].0),
-            name: all[i].1.clone(),
-            kind: "Material".into(),
-            note: String::new(),
-            icon: RowIcon::Icon(Icon::TreeMaterial),
-            why: None,
-        });
-        out.sections.push(section("Materials", rows.collect()));
+        let tab = open.scope == Scope::Scene;
+        let all = &open.index.named;
+        let max = if tab { ITEMS_TAB_SHOWN } else { NAMED_SHOWN };
+        let (count, found) = search::best(all.iter().map(|r| r.find(words)), words, max);
+        let mut rows: Vec<Row> = found
+            .into_iter()
+            .map(|i| Row {
+                pick: Pick::Named(i),
+                name: all[i].row.name().unwrap_or_default().to_owned(),
+                kind: all[i].kind.clone(),
+                note: self.item_note(all[i].item),
+                icon: RowIcon::Icon(match all[i].row {
+                    statistics::Row::Part(_) => Icon::TagPart,
+                    statistics::Row::VertexMap(..) => Icon::TreeUvMap,
+                    _ => Icon::TagSelectionSet,
+                }),
+                picture: None,
+                why: None,
+            })
+            .collect();
+        if !tab && count > rows.len() {
+            rows.push(more(count - rows.len(), Scope::Scene));
+        }
+        out.sections.push(section(NAMED, rows));
     }
+
+    /// Hidden or Locked, for the item a row is or sits on.
+    fn item_note(&self, id: u64) -> String {
+        let item = self.editor.scene.item(id);
+        match item.map(|i| (i.visible, i.is_locked())) {
+            Some((false, _)) => "Hidden".into(),
+            Some((true, true)) => "Locked".into(),
+            _ => String::new(),
+        }
+    }
+}
+
+fn matching_shader_rows(open: &Open, words: &[String], out: &mut Results) {
+    let tab = open.scope == Scope::ShaderTree;
+    let all = &open.index.shader_rows;
+    let max = if tab { TAB_SHOWN } else { SHADER_ROWS_SHOWN };
+    let (count, found) = search::best(all.iter().map(|r| r.find()), words, max);
+    let mut rows: Vec<Row> = found
+        .into_iter()
+        .map(|i| Row {
+            pick: Pick::Shader(all[i].key),
+            name: all[i].name.clone(),
+            kind: all[i].kind.clone(),
+            note: if all[i].enabled { "" } else { "Off" }.into(),
+            icon: RowIcon::Icon(all[i].icon),
+            picture: None,
+            why: None,
+        })
+        .collect();
+    if !tab && count > rows.len() {
+        rows.push(more(count - rows.len(), Scope::ShaderTree));
+    }
+    out.sections.push(section("Shader Tree", rows));
 }
 
 fn section(title: &str, rows: Vec<Row>) -> Section {
@@ -437,6 +504,7 @@ fn more(count: usize, scope: Scope) -> Row {
         kind: String::new(),
         note: String::new(),
         icon: RowIcon::None,
+        picture: None,
         why: None,
     }
 }

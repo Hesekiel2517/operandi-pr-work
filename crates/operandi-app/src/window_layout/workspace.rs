@@ -1938,6 +1938,7 @@ impl Operandi {
     pub(crate) fn workspace_dialogs(&mut self, ctx: &Context) {
         self.option_popovers_frame(ctx);
         self.diagnostics_window(ctx);
+        self.tips_frame(ctx);
     }
     pub(crate) fn load_layout(&mut self, ctx: &Context) {
         let path = self.environment.paths().layout();

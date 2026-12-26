@@ -161,8 +161,12 @@ report a problem.
     | Shift+Page Up / Shift+Page Down | Rotate 90° about the plane's X / Z axis. |
     | Alt+O | Move the centre to the surface under the pointer and keep the orientation. |
 
-    With a tilted work plane, placement tools use the nearest major plane
-    through its centre. The grid follows the full tilt.
+    New shapes and **Create** points lie along the work plane once you fix
+    it, moved or tilted: **Position**, size and **Axis** count along the
+    plane's own X, Y and Z, from its centre. Only the points are turned, so
+    the item keeps its own rotation. With Automatic they are world values.
+    The curve and pen tools still draw on the nearest upright or flat plane
+    through the centre. The grid follows the full tilt.
 16. **Axis marker**: shows which way X, Y and Z point. The line under it
     names the work plane (here **XY**, picked automatically).
 17. **Readout**: what is selected, how much the screen is drawing (**GL**),

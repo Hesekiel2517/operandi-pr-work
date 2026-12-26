@@ -1401,6 +1401,8 @@ mod shader_layer_menu;
 mod shader_settings;
 #[path = "shader_tree_stale_selection.rs"]
 mod shader_tree_stale_selection;
+#[path = "shapes_on_work_plane.rs"]
+mod shapes_on_work_plane;
 #[path = "shared_payloads.rs"]
 mod shared_payloads;
 #[path = "shots.rs"]

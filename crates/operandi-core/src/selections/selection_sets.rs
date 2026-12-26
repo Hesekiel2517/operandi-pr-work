@@ -11,7 +11,7 @@
 //! Provisional choices are logged as SET-Q01..Q08 in
 //! `docs/SPECIFICATION_QUESTIONS.md`.
 use crate::workplane_bookmarks::named_polygon_sets;
-use crate::{Editor, Mesh, Result, Scene, SetKind, SetRef};
+use crate::{Editor, Mesh, MeshAttributes, Result, Scene, SetKind, SetRef};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Polygon sets Operandi itself names that were renamed: (old, new).
@@ -60,7 +60,11 @@ pub(crate) fn is_reserved_edge_key(key: &str) -> bool {
 
 /// Names of the sets of one kind on a mesh, sorted.
 pub fn set_names(mesh: &Mesh, kind: SetKind) -> Vec<String> {
-    let a = &mesh.attributes;
+    set_names_in(&mesh.attributes, kind)
+}
+
+/// [`set_names`] from the attributes alone, which a packed mesh has too.
+pub(crate) fn set_names_in(a: &MeshAttributes, kind: SetKind) -> Vec<String> {
     match kind {
         SetKind::Vertex => a.vertex_sets.keys().cloned().collect(),
         SetKind::Edge => a

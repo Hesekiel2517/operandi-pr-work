@@ -840,6 +840,8 @@ operandi_state! {
     /// is next drawn.
     focus_command_line: bool,
     show_diagnostics: bool,
+    /// The Tips window (tips_window/).
+    tips: window_layout::tips_window::TipsWindow,
     /// Help > About Operandi (about.rs).
     show_about: bool,
     /// Text a command wants on the clipboard; the next frame copies it

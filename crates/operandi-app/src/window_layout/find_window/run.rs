@@ -1,7 +1,9 @@
 //! What picking a row does.
 use super::Open;
 use super::results::Pick;
+use crate::panel_registry::PanelKind;
 use crate::*;
+use operandi_core::statistics::Row;
 
 /// How many picked commands Find remembers while the app runs.
 const RECENT_KEPT: usize = 12;
@@ -20,9 +22,12 @@ impl Operandi {
                 return false;
             }
             Pick::Command(i) => {
-                let line = open.commands[i].line.clone();
-                self.remember_found(&line);
-                self.execute(&line);
+                let command = &open.commands[i];
+                // "Recent scene 2" is another file the next time.
+                if !command.window {
+                    self.remember_found(&command.line);
+                }
+                self.execute(&command.line);
             }
             Pick::Convert(i, to) => {
                 let command = open.commands[i].clone();
@@ -30,9 +35,15 @@ impl Operandi {
                 self.run_converted(&command.line, command.infers, to);
             }
             Pick::Item(id) => self.show_found_item(id, framed),
-            Pick::Material(layer) => {
-                self.shading.pick_layer(layer);
-                self.show_selection_in_shader_tree();
+            Pick::Named(i) => {
+                let named = &open.index.named[i];
+                self.pick_named(named.item, named.row.clone());
+            }
+            Pick::Shader(key) => {
+                if self.confirm_fields() {
+                    self.pick_shader_row(key);
+                    self.bring_to_front(PanelKind::ShaderTree);
+                }
             }
         }
         true
@@ -56,11 +67,48 @@ impl Operandi {
             return;
         }
         self.show_selection_in_items_list();
+        if self.registry_panel_open(PanelKind::Items) {
+            self.bring_to_front(PanelKind::Items);
+        }
         if framed {
             // The item itself, whatever the selection mode.
             let mode = std::mem::replace(&mut self.editor.scene.selection.mode, Mode::Item);
             self.frame_views(true);
             self.editor.scene.selection.mode = mode;
+        }
+    }
+
+    /// Selects a set's or part's elements on mesh `item`, in their own
+    /// selection mode, or picks a vertex map and shows it in its panel.
+    fn pick_named(&mut self, item: u64, row: Row) {
+        if !self.confirm_fields() {
+            return;
+        }
+        // A click that opens nothing new leaves the other selected meshes
+        // out: the row named this one.
+        self.pick_item_row(item);
+        if self.editor.scene.selection.item != Some(item) {
+            return;
+        }
+        if let Row::VertexMap(kind, name) = &row {
+            self.pick_vertex_map(*kind, name);
+            self.bring_to_front(PanelKind::VertexMaps);
+        } else {
+            self.execute(&format!(
+                "operandi.statistics.select row:{{{row}}} action:only"
+            ));
+        }
+    }
+
+    /// Shows the list the picked row is in: to the front of its tabs, and
+    /// opened as the Window menu does when it is closed.
+    fn bring_to_front(&mut self, panel: PanelKind) {
+        // Undocked side columns (no `mixed_dock` yet) hide as one.
+        let hidden = !self.layouts.mixed_dock && self.layouts.right_collapsed;
+        if (hidden || !self.front_panel(panel))
+            && let Err(e) = self.reveal_registry_panel(panel)
+        {
+            self.status = e.to_string();
         }
     }
 

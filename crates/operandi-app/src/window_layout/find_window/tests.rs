@@ -8,13 +8,21 @@
 //! 4. A picked item is selected and shown in the Items list; the view moves
 //!    only with Shift or the Frame button.
 //! 5. Hidden and locked items are found, marked and left as they are.
-//! 6. A picked material is selected in the Shader Tree.
-//! 7. A scene of 100,000 items searches within a frame or two.
+//! 6. Every Shader Tree row is found with its group; a picked one is
+//!    selected and shown, its panel in front.
+//! 7. What kits add is found while they are on; falloffs, panels, layouts
+//!    and recent files are found too.
+//! 8. Selection sets, parts and vertex maps are found on every mesh; a pick
+//!    selects that mesh's elements, or the map in its panel.
+//! 9. A scene of 100,000 items searches within a frame or two.
 use super::results::{Pick, Row, Section};
 use super::ui::RECTS;
 use super::*;
+use crate::materials::shading_panel::ShaderKey;
+use crate::panel_registry::PanelKind;
 use crate::tests::{PLATFORM_CMD, box_app, draw, draw_held, key, pointer};
 use glam::DVec3;
+use operandi_core::shader_tree::{NewLayer, Node, NodeId, NodeKind, ShaderTree, TagMask};
 
 const SIZE: Vec2 = vec2(1440., 900.);
 const AT: Pos2 = pos2(500., 200.);
@@ -464,24 +472,141 @@ fn hidden_and_locked_items_are_found_marked_and_left_alone() {
     assert!(t.a.editor.scene.items == items);
 }
 
+fn layer_mut(tree: &mut ShaderTree, id: NodeId) -> &mut Node {
+    tree.nodes.iter_mut().find(|n| n.id == id).unwrap()
+}
+
+/// Two materials, each a group with its own image layer called "Dirt",
+/// both groups closed.
+fn painted() -> (Test, [NodeId; 2]) {
+    let mut a = box_app();
+    let tree = &mut a.editor.scene.shader_tree;
+    let dirt = ["Body", "Wheels"].map(|name| {
+        let group = tree.add(NewLayer::Group, None).unwrap();
+        let node = layer_mut(tree, group);
+        node.name = format!("{name} group");
+        if let NodeKind::Group(g) = &mut node.kind {
+            g.tag = TagMask::Name(format!("{name} paint"));
+        }
+        let layer = tree.add(NewLayer::ImageMap, Some(group)).unwrap();
+        layer_mut(tree, layer).name = "Dirt".into();
+        layer
+    });
+    let mut t = Test::of(a);
+    for layer in dirt {
+        let group = t.a.editor.scene.shader_tree.get(layer).unwrap().parent;
+        t.a.shading.collapsed_for_test(group.unwrap());
+    }
+    (t, dirt)
+}
+
 #[test]
-fn a_picked_material_is_selected_in_the_shader_tree() {
-    let mut t = four_meshes();
+fn every_kind_of_shader_tree_row_is_found_with_its_group() {
+    let (mut t, dirt) = painted();
+    layer_mut(&mut t.a.editor.scene.shader_tree, dirt[1])
+        .layer
+        .enable = false;
     t.open();
-    let (id, name, _) = t
-        .find()
-        .index
-        .materials
-        .first()
-        .cloned()
-        .unwrap_or_else(|| {
-            let scene = &t.a.editor.scene;
-            super::search::SceneIndex::of(scene, 0).materials[0].clone()
-        });
-    t.search(&name.to_lowercase());
-    assert_eq!(t.row("Materials", &name).pick, Pick::Material(id));
-    t.pick("Materials", &name);
-    assert_eq!(t.a.shading.selected, vec![id]);
+    t.search("dirt");
+    let rows = &t.section("Shader Tree").rows;
+    let shown = rows.iter().map(|r| (r.kind.as_str(), r.note.as_str()));
+    let mut shown: Vec<_> = shown.collect();
+    shown.sort_unstable();
+    let want = [
+        ("Image Map in Body group", ""),
+        ("Image Map in Wheels group", "Off"),
+    ];
+    assert_eq!(shown, want);
+    // A group is found by its material, a layer also by its group.
+    t.search("wheels paint");
+    assert_eq!(t.section("Shader Tree").rows[0].name, "Wheels group");
+    t.search("body dirt");
+    assert_eq!(t.section("Shader Tree").rows.len(), 1);
+
+    // Every row the tree draws, but its lights, is in Find's list.
+    let s = &mut t.a.shading;
+    s.open_sections.extend(["Library", "Nodes", "Environments"]);
+    let found: Vec<ShaderKey> = t.find().index.shader_rows.iter().map(|r| r.key).collect();
+    for layer in dirt {
+        assert!(found.contains(&ShaderKey::Layer(layer)), "a closed group's");
+    }
+    for row in t.a.shading_tree_rows() {
+        let heading = matches!(row.key, ShaderKey::Section(s) if s != "Render");
+        assert!(heading || found.contains(&row.key), "{:?}", row.key);
+    }
+}
+
+#[test]
+fn a_picked_shader_tree_row_is_selected_and_shown() {
+    let (mut t, dirt) = painted();
+    t.a.shading.filter = crate::materials::shading_panel::ShadingFilter::Shader;
+    assert!(!t.a.front_panel(PanelKind::ShaderTree), "behind Items");
+    t.open();
+    t.search("wheels dirt");
+    let pick = t.section("Shader Tree").rows[0].pick;
+    assert_eq!(pick, Pick::Shader(ShaderKey::Layer(dirt[1])));
+    t.pick("Shader Tree", "Dirt");
+    t.frame(vec![]);
+    assert_eq!(t.a.shading.selected, vec![dirt[1]]);
+    let shows = |t: &Test, layer| {
+        let rows = t.a.shading_tree_rows();
+        rows.iter().any(|r| r.key == ShaderKey::Layer(layer))
+    };
+    assert!(
+        shows(&t, dirt[1]),
+        "its group is open and the filter is off"
+    );
+    assert!(!shows(&t, dirt[0]), "the other group stays closed");
+    assert!(t.a.front_panel(PanelKind::ShaderTree));
+
+    // A closed right side opens again for it.
+    t.a.layouts.right_collapsed = true;
+    t.open();
+    t.search("wheels dirt");
+    t.pick("Shader Tree", "Dirt");
+    assert!(!t.a.layouts.right_collapsed);
+
+    // An item brings the Items list back to the front, but a closed list
+    // stays closed.
+    let name = t.a.editor.scene.active().unwrap().name.clone();
+    t.open();
+    t.search(&name);
+    t.pick("Scene", &name);
+    assert!(t.a.front_panel(PanelKind::Items));
+    t.a.upper_frame.tabs.retain(|&k| k != PanelKind::Items);
+    t.open();
+    t.search(&name);
+    t.pick("Scene", &name);
+    assert!(!t.a.registry_panel_open(PanelKind::Items));
+}
+
+#[test]
+fn environments_and_the_render_row_can_be_picked() {
+    let mut a = box_app();
+    a.run(Command::AddItem(
+        operandi_core::item_list::AddItemKind::Environment,
+    ));
+    let mut t = Test::of(a);
+    let env = t.a.editor.scene.environments().next().unwrap();
+    let (id, name) = (env.id, env.name.clone());
+    for (text, key) in [
+        (name.as_str(), ShaderKey::Environment(id)),
+        ("render settings", ShaderKey::Section("Render")),
+    ] {
+        t.open();
+        t.a.panel_popovers.find.open.as_mut().unwrap().scope = Scope::ShaderTree;
+        t.search(text);
+        let row = t
+            .section("Shader Tree")
+            .rows
+            .iter()
+            .find(|r| r.pick == Pick::Shader(key));
+        let row = row.expect("the row").name.clone();
+        t.pick("Shader Tree", &row);
+        let rows = t.a.shading_tree_rows();
+        let row = rows.iter().find(|r| r.key == key).expect("shown");
+        assert_eq!(row.selected, crate::tree_list::Selected::Primary, "{text}");
+    }
 }
 
 #[test]
@@ -494,6 +619,10 @@ fn tab_switches_the_scope_and_the_arrows_go_round() {
     t.frame(vec![key(Key::Tab)]);
     assert_eq!(t.find().scope, Scope::Scene);
     assert_eq!(t.titles(), ["Scene"]);
+    t.frame(vec![key(Key::Tab)]);
+    assert_eq!(t.find().scope, Scope::ShaderTree);
+    t.frame(vec![chord(Key::Tab, Modifiers::SHIFT)]);
+    assert_eq!(t.find().scope, Scope::Scene);
     t.frame(vec![key(Key::ArrowUp)]);
     assert_eq!(t.find().marked, 2, "round the end");
     t.frame(vec![key(Key::ArrowDown)]);
@@ -566,7 +695,7 @@ fn a_huge_scene_searches_at_once() {
     let made = start.elapsed();
     let start = std::time::Instant::now();
     let words = search::words("99 bol");
-    let names = index.items.iter().map(|(_, text)| text.as_str());
+    let names = index.items.iter().map(|(_, text)| (text.as_str(), ""));
     let (count, found) = search::best(names, &words, 6);
     let searched = start.elapsed();
     println!("{ITEMS} items: list {made:?}, search {searched:?}");
@@ -601,4 +730,263 @@ fn print_what_find_lists() {
             }
         }
     }
+}
+
+/// Copies the example kit `id` into the Kits folder of `root` and turns it
+/// on for the next launch.
+fn add_example_kit(root: &std::path::Path, id: &str) {
+    let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/kits")
+        .join(id);
+    let mut folders = vec![(from, root.join("Kits").join(id))];
+    while let Some((from, to)) = folders.pop() {
+        std::fs::create_dir_all(&to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap().flatten() {
+            let to = to.join(entry.file_name());
+            if entry.path().is_dir() {
+                folders.push((entry.path(), to));
+            } else {
+                std::fs::copy(entry.path(), to).unwrap();
+            }
+        }
+    }
+    let path = root.join("kits.toml");
+    let mut state = operandi_core::kit_folder::KitState::read(&path);
+    state.known.insert(id.into());
+    state.enabled.insert(id.into());
+    state.write(&path).unwrap();
+}
+
+#[test]
+fn what_a_kit_adds_is_found_while_it_is_on() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let root = crate::layouts_tests::data_root();
+    let kits = ["block_shop", "line_up", "mesh_toys"];
+    for id in kits {
+        add_example_kit(&root, id);
+    }
+    let ctx = Context::default();
+    let mut a = crate::layouts_tests::launch(&root, &ctx);
+    a.load_kits();
+    crate::layouts_tests::frames(&mut a, &ctx, 3);
+    let mut t = Test { a, ctx };
+    t.frame(vec![Event::PointerMoved(AT)]);
+    t.open();
+    let from_kits = |t: &Test| -> Vec<(String, String, bool)> {
+        let all = t.find().commands.iter();
+        all.filter(|c| {
+            ["Block Shop", "Line Up", "Mesh Toys"]
+                .iter()
+                .any(|k| c.place.contains(k))
+                || c.name == "Line Up"
+        })
+        .map(|c| (c.name.clone(), c.place.clone(), c.picture.is_some()))
+        .collect()
+    };
+    let found = from_kits(&t);
+    let has = |name: &str, place: &str| found.iter().any(|(n, p, _)| n == name && p == place);
+    assert!(has("New Blockout", "Block Shop"), "a button of its tab");
+    assert!(has("Open Panel", "Line Up"), "its menu entry");
+    assert!(has("Line Up", "Panel"), "its panel");
+    assert!(
+        has("Ripple", "Mesh Stack, Mesh Toys"),
+        "its Mesh Stack step"
+    );
+
+    let button = found.iter().find(|(n, ..)| n == "New Blockout");
+    assert!(button.unwrap().2, "with the kit's own picture");
+
+    // A pick runs it.
+    let meshes = t.a.editor.scene.items.len();
+    t.search("blockout");
+    t.pick("Commands", "New Blockout");
+    assert_eq!(t.a.editor.scene.items.len(), meshes + 1);
+
+    for id in kits {
+        t.a.execute(&format!("operandi.kit.disable id:{id}"));
+    }
+    t.frame(vec![]);
+    t.open();
+    assert_eq!(from_kits(&t), []);
+}
+
+#[test]
+fn a_kits_falloff_is_found_with_operandis_own() {
+    let mut t = Test::opened(Mode::Polygon);
+    // Each falloff's row sets that falloff.
+    for (kind, _) in t.a.falloff_types() {
+        if !t.is_open() {
+            t.open();
+        }
+        t.search(&format!("{} falloff", kind.label()));
+        t.pick("Commands", kind.label());
+        let now = t.a.editor.spatial_falloff.expect("a falloff");
+        assert_eq!(now.label(), kind.label());
+    }
+    let (_on, name) = crate::deformers::kit_falloff_tests::turn_on("find_falloff");
+    t.open();
+    t.search("box falloff");
+    let i = t
+        .find()
+        .commands
+        .iter()
+        .position(|c| c.line == format!("Falloff {name}"));
+    assert_eq!(
+        t.find().commands[i.expect("listed")].place,
+        "Falloff, Box Falloff"
+    );
+}
+
+#[test]
+fn panels_layouts_and_recent_files_have_a_section_of_their_own() {
+    use super::results::WINDOWS;
+    let mut a = box_app();
+    a.recent_scenes = vec![
+        "/scenes/Old Barn.opscene".into(),
+        "/scenes/Tractor.opscene".into(),
+    ];
+    let mut t = Test::of(a);
+    t.open();
+    t.search("statistics");
+    let rows = &t.section(WINDOWS).rows;
+    assert_eq!(
+        (rows[0].name.as_str(), rows[0].kind.as_str()),
+        ("Statistics", "Panel")
+    );
+    assert_eq!(rows.iter().filter(|r| r.name == "Statistics").count(), 1);
+    t.pick(WINDOWS, "Statistics");
+    assert!(t.a.front_panel(PanelKind::Statistics));
+    assert!(t.a.panel_popovers.find.recent.is_empty(), "not a command");
+
+    t.open();
+    t.search("barn");
+    let row = &t.section(WINDOWS).rows[0];
+    assert_eq!(
+        (row.name.as_str(), row.kind.as_str()),
+        ("Old Barn.opscene", "Recent Scene")
+    );
+    let layout = t.a.layouts.names().into_iter().next().expect("a layout");
+    t.search(&layout);
+    assert!(
+        t.section(WINDOWS)
+            .rows
+            .iter()
+            .any(|r| r.kind == "Layout" && r.name == layout)
+    );
+
+    // Picking an open window keeps it open.
+    for _ in 0..2 {
+        if !t.is_open() {
+            t.open();
+        }
+        t.search("preset browser");
+        let commands = &t.find().commands;
+        let window = commands.iter().find(|c| c.place == "Window" && c.window);
+        let line = window.expect("a window").line.clone();
+        t.a.execute(&line);
+        let hash = line
+            .split("hash:")
+            .nth(1)
+            .unwrap()
+            .split(' ')
+            .next()
+            .unwrap();
+        assert!(t.a.palette_shown(hash), "{line}");
+    }
+}
+
+#[test]
+fn sets_parts_and_maps_are_found_on_their_mesh_and_selected() {
+    use super::results::NAMED;
+    use operandi_core::SetKind;
+    use operandi_core::statistics::MapKind;
+    let mut a = box_app();
+    let first = a.editor.scene.selection.item.unwrap();
+    a.run(Command::AddItem(
+        operandi_core::item_list::AddItemKind::Mesh,
+    ));
+    let scene = &mut a.editor.scene;
+    let cube = (*scene.item(first).unwrap().mesh).clone();
+    let second = scene.selection.item.unwrap();
+    assert_ne!(first, second);
+    scene.item_mut(first).unwrap().name = "Wheel".into();
+    scene.item_mut(second).unwrap().name = "Door".into();
+    for (id, face) in [(first, 0), (second, 1)] {
+        let item = scene.item_mut(id).unwrap();
+        let mut mesh = cube.clone();
+        mesh.faces[face].part = Some("Rim".into());
+        let sets = &mut mesh.attributes;
+        sets.vertex_sets.insert("Corner".into(), [0, 1, 2].into());
+        sets.polygon_sets.insert("Front".into(), [2, 3].into());
+        sets.point_weights
+            .insert("Rust".into(), [(0, 1.0)].into_iter().collect());
+        item.mesh = mesh.into();
+    }
+    let edge = scene.item(first).unwrap().mesh.edges()[4];
+    let mesh = &mut scene.item_mut(first).unwrap().mesh;
+    mesh.attributes
+        .edge_sets
+        .insert("Crease".into(), [edge].into());
+    assert_eq!(
+        operandi_core::selection_sets::set_names(mesh, SetKind::Edge),
+        ["Crease"]
+    );
+    let mut t = Test::of(a);
+
+    // Both meshes' rows, the selected mesh's first.
+    t.open();
+    t.search("rim");
+    let kinds = |t: &Test| -> Vec<String> {
+        t.section(NAMED)
+            .rows
+            .iter()
+            .map(|r| r.kind.clone())
+            .collect()
+    };
+    assert_eq!(kinds(&t), ["Part in Door", "Part in Wheel"]);
+
+    // A pick selects the elements of that mesh alone, in their mode.
+    t.search("rim wheel");
+    t.pick(NAMED, "Rim");
+    let picked = |t: &Test| {
+        let s = &t.a.editor.scene.selection;
+        (s.item, s.mode, s.component_count())
+    };
+    assert_eq!(picked(&t), (Some(first), Mode::Polygon, 1));
+    assert_eq!(t.a.editor.scene.selection.faces, [0]);
+    for (text, name, mode, count) in [
+        ("crease", "Crease", Mode::Edge, 1),
+        ("corner wheel", "Corner", Mode::Vertex, 3),
+        ("front wheel", "Front", Mode::Polygon, 2),
+    ] {
+        t.open();
+        t.search(text);
+        t.pick(NAMED, name);
+        assert_eq!(picked(&t), (Some(first), mode, count), "{text}");
+    }
+
+    // A map is picked in its panel, which comes to the front with the map's
+    // group open.
+    t.a.vertex_maps.closed.insert(MapKind::Weight);
+    t.open();
+    t.search("rust door");
+    t.pick(NAMED, "Rust");
+    assert_eq!(t.a.editor.scene.selection.item, Some(second));
+    assert_eq!(t.a.editor.selected_weight_map.as_deref(), Some("Rust"));
+    assert!(t.a.front_panel(PanelKind::VertexMaps));
+    assert!(!t.a.vertex_maps.closed.contains(&MapKind::Weight));
+
+    // Before anything is typed, the Scene tab is the items.
+    t.open();
+    // The search field takes the keyboard on the frame after.
+    t.frame(vec![]);
+    t.frame(vec![key(Key::Tab)]);
+    t.frame(vec![key(Key::Tab)]);
+    assert_eq!(t.titles(), ["Scene"]);
+    t.search("wheel");
+    assert_eq!(t.titles(), ["Scene"], "not all of its maps");
+    t.search("front");
+    assert_eq!(t.titles(), [NAMED]);
 }

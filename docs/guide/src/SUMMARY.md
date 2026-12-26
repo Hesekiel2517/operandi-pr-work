@@ -25,6 +25,7 @@
     - [Vertex Maps](panels/vertex-maps.md)
     - [Preferences](panels/preferences.md)
     - [The Diagnostics window](interface/diagnostics.md)
+    - [Tips](interface/tips.md)
     - [Updates](interface/updates.md)
     - [Projects](interface/projects.md)
     - [The Input Map](interface/input-map.md)
