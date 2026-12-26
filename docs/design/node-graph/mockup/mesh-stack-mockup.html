@@ -1839,7 +1839,9 @@ function rigPorts(k) {
     for (const n of S.stacks[k].nodes) if (n.kind === 'link') add(ins, readPort(k, n), 'mesh');
     add(outs, 'mesh', 'mesh');
   }
-  return { ins, outs };
+  // The mesh port heads its side (Sylvain, 2026-12-26): compact dots and frame banks too.
+  const first = (l) => { const i = l.findIndex((q) => q[0] === 'mesh'); if (i > 0) l.unshift(l.splice(i, 1)[0]); return l; };
+  return { ins: first(ins), outs: first(outs) };
 }
 // The sample rig: a plain link moves the cube with the locator (pos → pos);
 // a Direction Constraint aims the camera at the cube. Its output wire is the
@@ -2471,7 +2473,8 @@ function gPorts(g) {
   }
   const label = (p) => (g.names || {})[p.key] || (p.src ? shortName(p.src[1]) : 'Input');
   const o = g.order || [], at = (p) => { const i = o.indexOf(p.key); return i < 0 ? 1e9 : i; };
-  const ord = (l) => l.map((p) => Object.assign(p, { label: label(p) })).sort((x, y) => at(x) - at(y));
+  // The mesh port always heads its bank (Sylvain, 2026-12-26), then the user's order.
+  const ord = (l) => l.map((p) => Object.assign(p, { label: label(p) })).sort((x, y) => (y.ty === 'mesh') - (x.ty === 'mesh') || at(x) - at(y));
   return { ins: ord(ins), outs: ord(outs) };
 }
 function gWidest(l) { return l.reduce((m, p) => Math.max(m, p.label.length * G_CHAR), 0); }
@@ -3151,6 +3154,8 @@ function cardRows(ins, outs, isOpen) {
     rows.push(Object.assign({}, r, { head: true, open }));
     if (open) for (const c of cs) { const nm = r.name + '.' + c; rows.push({ name: nm, part: true, inP: r.inP ? [nm, 'number', c] : null, outP: r.outP ? [nm, 'number', c] : null }); }
   }
+  // The mesh port's row always comes first (Sylvain, 2026-12-26).
+  const mi = rows.findIndex((r) => r.name === 'mesh'); if (mi > 0) rows.unshift(rows.splice(mi, 1)[0]);
   return rows;
 }
 // How wide a value cell is for channel c of k (0 when it has none).

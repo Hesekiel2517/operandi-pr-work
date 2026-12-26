@@ -308,8 +308,11 @@ sizes are *provisional* and belong to the theme, not to this page.
     edge, its output's on the downstream edge. A channel that is both an
     input and an output (NG-17b), or an input and an output that share a
     name (a step's `mesh` in and `mesh` out), takes **one row**, the two
-    facing each other; any other row has one dot. Inputs come first, in
-    their order, then the outputs left over. The row's **three
+    facing each other; any other row has one dot. The **`mesh` port's
+    row always comes first** (Sylvain, 2026-12-26), then the inputs in
+    their order, then the outputs left over. The same order holds for a
+    compact node's dots and for a group's or an unfolded stack's banks:
+    the mesh port heads its side. The row's **three
     columns**, each as wide as its widest entry on that node:
     1. the **input's name**, when the row has an input;
     2. the **value** (NG-95): **one value per row**, editable while

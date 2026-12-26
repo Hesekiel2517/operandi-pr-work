@@ -17,6 +17,8 @@
   That is all double-click does on a node or a group: a group or a stack
   opens only with its go-in mark.
   A wire selected with a click is deleted with Delete or Backspace.
+  The mesh port is always the first row of a node, and the first port of a
+  group's bank.
 
 ## Build log
 
