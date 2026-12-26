@@ -2107,7 +2107,7 @@ Shader *build_surface(Scene *scene, const OcSurface &src, const OcSettings &s)
   }
   ShaderOutput *surface = bsdf->output("BSDF");
   if (src.hair != 0) {
-    /* Strands (ABI 52): Cycles' hair BSDF shades along the curve and
+    /* Strands (ABI 53): Cycles' hair BSDF shades along the curve and
      * round it, which a principled surface on a curve can't. Unset
      * inputs keep the principled defaults (grey, roughness 0.5). */
     PrincipledHairBsdfNode *hair = graph->create_node<PrincipledHairBsdfNode>();
@@ -3437,7 +3437,7 @@ void sync_mesh_motion(Object *object, Mesh *mesh, const OcMesh &src, bool own_po
   }
 }
 
-/* Strands as Cycles hair (ABI 52): round curves through the keys, each
+/* Strands as Cycles hair (ABI 53): round curves through the keys, each
  * as wide as its radius, all with `surface`. */
 void fill_hair(Hair *hair, const OcMesh &src, Shader *surface)
 {

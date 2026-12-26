@@ -4358,8 +4358,8 @@ mod abi {
     /// v50: OcBake and OcSettings.bake (texture bakes).
     /// v51: OcVolume and OcSettings volumes / volume_count (smoke and fire
     /// in renders, physics stage 7).
-    /// v52: OcMesh curve_* (strands as Cycles hair) and OcSurface.hair.
-    pub const OC_ABI_VERSION: u32 = 52;
+    /// v53: OcMesh curve_* (strands as Cycles hair) and OcSurface.hair.
+    pub const OC_ABI_VERSION: u32 = 53;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {

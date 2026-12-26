@@ -79,9 +79,9 @@ extern "C" {
 /* v51 (smoke and fire in renders, physics stage 7): OcVolume and, at the
  * end of OcSettings, volumes / volume_count. A render without volumes
  * renders exactly as in v50. */
-/* v52 (hair render): OcMesh curve_* at its end (strands as Cycles hair)
- * and OcSurface.hair. A render without strands renders as in v51. */
-#define OC_ABI_VERSION 52
+/* v53 (hair render): OcMesh curve_* at its end (strands as Cycles hair)
+ * and OcSurface.hair. A render without strands renders as in v52. */
+#define OC_ABI_VERSION 53
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
@@ -445,7 +445,7 @@ typedef struct OcSurface {
    * before the ops, so ops may read them and they may read ops. */
   const char *const *expr_sockets;
   uint32_t expr_socket_count;
-  /* 1 = the surface of strands (OcMesh curves, ABI 52): a Principled Hair
+  /* 1 = the surface of strands (OcMesh curves, ABI 53): a Principled Hair
    * BSDF (Chiang, direct colouring) with Color from the Base Color input
    * and Roughness, Radial Roughness and IOR from the Roughness and IOR
    * inputs, instead of the principled BSDF. Transparency, fog, the node
@@ -519,7 +519,7 @@ typedef struct OcMesh {
   const float *motion_transforms;
   const float *motion_positions;
   uint32_t motion_steps;
-  /* Strands (ABI 52): curve_count > 0 makes this mesh Cycles hair, round
+  /* Strands (ABI 53): curve_count > 0 makes this mesh Cycles hair, round
    * curves through curve_key_count keys of 4 floats (x, y, z in the mesh's
    * space, radius); strand c uses keys curve_firsts[c] up to
    * curve_firsts[c + 1] (curve_count + 1 entries). Such a mesh has no
