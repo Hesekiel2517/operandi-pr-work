@@ -353,9 +353,18 @@ fn combed_strands_follow_a_curved_surface() {
     );
     let mut highest = 0.0_f64;
     for s in lines(&m).iter().filter(|s| s[0].y > 0.1) {
-        // Past the first tenth a strand lies close to the ball.
-        for p in &s[s.len() / 4..] {
+        // Past its first quarter a strand lies close to the ball while
+        // the ball faces up; below its middle it falls straight.
+        for p in s[s.len() / 4..].iter().filter(|p| p.y > 0.0) {
             highest = highest.max(p.length() - r);
+        }
+        let low: Vec<&glam::DVec3> = s.iter().filter(|p| p.y < -0.05).collect();
+        for pair in low.windows(2) {
+            let way = (*pair[1] - *pair[0]).normalize();
+            assert!(
+                way.y < -0.99,
+                "below the middle it falls straight down: {way:?}"
+            );
         }
         assert!(
             s.last().unwrap().y < s[0].y,

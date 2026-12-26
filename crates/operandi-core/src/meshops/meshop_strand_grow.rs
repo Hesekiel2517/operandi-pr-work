@@ -72,6 +72,9 @@ const NO_COMB: f64 = 1.0e-6;
 /// The share of its length over which a combed strand turns from the
 /// normal to the comb (smoothly, starting along the normal).
 const LIE_DOWN: f64 = 0.15;
+/// How much of its height above the surface (up to a step) a combed
+/// strand settles back per step.
+const SETTLE: f64 = 0.5;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
@@ -244,11 +247,12 @@ impl<'a> Surface<'a> {
         })
     }
 
-    /// The smooth normal of the surface's nearest place to `p`.
-    fn normal_near(&self, p: DVec3) -> Option<DVec3> {
+    /// The smooth normal of the surface's nearest place to `p`, and how
+    /// far `p` is above it (0 below it).
+    fn near(&self, p: DVec3) -> Option<(DVec3, f64)> {
         let (grid, all) = self.grid.as_ref()?;
         let near = grid.nearest(self.mesh, &self.all_normals, all, p)?;
-        Some(near.normal)
+        Some((near.normal, (p - near.place).dot(near.normal).max(0.0)))
     }
 
     /// The share of strands kept at `root`.
@@ -330,20 +334,19 @@ impl StrandGrowOp {
         out
     }
 
-    /// The comb at `root`, with the parting's turn away from it; zero
-    /// without Lean.
-    fn comb_at(&self, root: &Root) -> DVec3 {
+    /// The comb and the parting's way away from it at `root` (zero
+    /// without Lean or a parting).
+    fn comb_at(&self, root: &Root) -> (DVec3, DVec3) {
         if self.lean <= 0.0 {
-            return DVec3::ZERO;
+            return (DVec3::ZERO, DVec3::ZERO);
         }
-        let mut comb = DVec3::new(self.comb_x, self.comb_y, self.comb_z).normalize_or_zero();
+        let comb = DVec3::new(self.comb_x, self.comb_y, self.comb_z).normalize_or_zero();
+        let mut away = DVec3::ZERO;
         if let 1..=3 = self.part_axis {
             let axis = (self.part_axis - 1) as usize;
-            let mut away = DVec3::ZERO;
             away[axis] = (root.place[axis] - self.part_offset).signum();
-            comb += away;
         }
-        comb
+        (comb, away)
     }
 
     /// One strand's points from `root`, `long` metres, its curl starting
@@ -360,7 +363,7 @@ impl StrandGrowOp {
         let step = long / f64::from(segments);
         let side = root.normal.any_orthonormal_vector();
         let other = root.normal.cross(side);
-        let comb = self.comb_at(root);
+        let (comb, away) = self.comb_at(root);
         let lean = self.lean.clamp(0.0, 1.0);
         let mut line = root.place;
         let mut points = Vec::with_capacity(segments as usize + 1);
@@ -370,17 +373,30 @@ impl StrandGrowOp {
             let angle = phase + self.curl_turns * std::f64::consts::TAU * u;
             let curl = (side * angle.cos() + other * angle.sin()) * (self.curl_radius * ramp);
             points.push(line + curl);
-            let normal = match i {
-                0 => root.normal,
-                _ => surface.normal_near(line).unwrap_or(root.normal),
+            let near = match i {
+                0 => None,
+                _ => surface.near(line),
             };
-            let flat = comb - normal * normal.dot(comb);
+            let (normal, height) = near.map_or((root.normal, 0.0), |(n, h)| (n, h));
+            // The comb laid flat while the surface faces away from it;
+            // where it turns to face it (under a head), straight on
+            // instead of wrapping under. The parting turns strands only as
+            // far as the comb has no way along the surface (on the crown).
+            let lay = |v: DVec3| v - normal * normal.dot(v).min(0.0);
+            let flat = lay(comb);
+            let flat = flat + lay(away) * (1.0 - flat.length()).max(0.0);
             let dir = if flat.length() > NO_COMB {
                 // The turn is over by Lie Down along, so hair lies down
-                // close to the surface.
+                // close to the surface, and it settles back towards it.
                 let t = (u / LIE_DOWN).min(1.0);
                 let w = lean * t * t * (3.0 - 2.0 * t);
-                normal * (1.0 - w) + flat.normalize() * w
+                let facing = normal.dot(comb) > 0.0;
+                let settle = if facing {
+                    0.0
+                } else {
+                    (height / step).min(1.0) * SETTLE * w
+                };
+                normal * (1.0 - w - settle) + flat.normalize() * w
             } else {
                 normal
             };
