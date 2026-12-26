@@ -138,13 +138,12 @@ pub(crate) fn cover(d: &Dims, s: &SmokeSource, live: &Live, at: &Moment) -> Cove
             let Some(f) = at.now.flips.iter().find(|f| f.flip == *flip) else {
                 return Cover::none();
             };
-            // Liquids carry no values: a source by a value emits nothing.
-            let w = if s.by_value.is_some() { 0.0 } else { 1.0 };
-            let points = f.positions.iter().zip(&f.velocities);
+            let weight = weights(s, &f.values, f.positions.len());
+            let points = f.positions.iter().zip(&f.velocities).zip(weight);
             balls(
                 d,
                 moved,
-                points.map(|(x, v)| (put_back(*x, *v, back), *radius, *v, w)),
+                points.map(|((x, v), w)| (put_back(*x, *v, back), *radius, *v, w)),
             )
         }
         Some(SmokeFrom::Whitewater { whitewater, radius }) => {

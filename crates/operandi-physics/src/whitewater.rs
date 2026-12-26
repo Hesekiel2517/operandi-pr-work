@@ -40,12 +40,19 @@ use crate::setup::Vec3;
 use crate::values::Values;
 use crate::whitewater_field::{Inside, LiquidField, Potentials};
 
+/// How far out of a moving body a particle it pushes is put, in voxels:
+/// so it isn't inside again from rounding.
+const PUSH_OUT: f32 = 0.01;
 /// A particle further than this out of the liquid, in voxels, is spray.
 const SPRAY_FROM: f32 = -0.5;
 /// A particle deeper than this in the liquid, in voxels, is a bubble.
 const BUBBLE_FROM: f32 = 1.0;
 /// Steps a frame: spray and bubbles cross a voxel in more than one.
 const STEPS: u32 = 4;
+
+/// kg: what a force that isn't per mass takes a spray droplet or a
+/// bubble to weigh, a water droplet of about 1 mm across. *Provisional*.
+pub const PARTICLE_MASS: f32 = 5.0e-7;
 
 /// The value the solver writes on every whitewater particle at the end
 /// of each frame: 0 spray, 1 foam, 2 bubble ([`WhitewaterKind::number`]).
@@ -216,7 +223,12 @@ impl WhitewaterFrame {
             && self.values.is_consistent(n)
     }
 
-    fn push(&mut self, position: Vec3, velocity: Vec3, kind: WhitewaterKind, lifetime: f32) {
+    fn push(
+        &mut self,
+        (position, velocity): (Vec3, Vec3),
+        (kind, lifetime): (WhitewaterKind, f32),
+        given: &[(String, f32)],
+    ) {
         let n = self.len();
         self.ids.push(self.next_id);
         self.next_id += 1;
@@ -225,7 +237,7 @@ impl WhitewaterFrame {
         self.kinds.push(kind);
         self.lifetimes.push(lifetime);
         self.ages.push(0.0);
-        self.values.push(n, &[]);
+        self.values.push(n, given);
     }
 
     /// Writes every particle's kind into [`KIND`].
@@ -268,6 +280,10 @@ impl WhitewaterFrame {
         of(&mut self.ages, keep);
         self.values.retain(keep);
     }
+}
+
+fn dot(a: Vec3, b: Vec3) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 /// From 0 at `range[0]` to 1 at `range[1]` and past it (the paper's Φ).
@@ -336,6 +352,27 @@ impl WhitewaterDomain {
 /// True for a world point inside a body (`WhitewaterWorld::bodies`).
 pub type WhitewaterBodies<'a> = Inside<'a>;
 
+/// The forces that push whitewater, and what Flow forces read.
+#[derive(Clone, Copy)]
+pub(crate) struct WhitewaterForces<'a> {
+    pub field: &'a crate::forces::ForceField,
+    pub air: &'a crate::rule_fields::Fields<'a>,
+    /// The whitewater's id, which a force's list may name.
+    pub id: WhitewaterId,
+}
+
+/// Where a body that moves meets a whitewater particle: a point on its
+/// surface, the way out there, and how fast the body moves there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BodyPush {
+    pub surface: Vec3,
+    pub normal: Vec3,
+    pub velocity: Vec3,
+}
+
+/// For a world point inside a body that moves: where it is pushed out.
+pub type WhitewaterPush<'a> = dyn Fn(Vec3) -> Option<BodyPush> + Sync + 'a;
+
 /// What whitewater moves in beside the liquid.
 #[derive(Clone, Copy)]
 pub struct WhitewaterWorld<'a> {
@@ -347,6 +384,12 @@ pub struct WhitewaterWorld<'a> {
     /// It is asked once for every voxel of the liquid's box and once or
     /// twice for every particle that moves, from many threads.
     pub bodies: Option<&'a WhitewaterBodies<'a>>,
+    /// Where a moving body pushes a particle it moves into; `None`
+    /// leaves the particle to `bodies` (spray is gone, foam and bubbles
+    /// stay before it).
+    pub push: Option<&'a WhitewaterPush<'a>>,
+    /// Forces on spray and bubbles (foam rides the liquid).
+    pub(crate) forces: Option<WhitewaterForces<'a>>,
 }
 
 impl WhitewaterWorld<'_> {
@@ -356,7 +399,58 @@ impl WhitewaterWorld<'_> {
             domain,
             gravity,
             bodies: None,
+            push: None,
+            forces: None,
         }
+    }
+}
+
+/// The liquid's values where its particles are: per liquid voxel, the
+/// mean of each value of the particles in it. New whitewater takes the
+/// values of the voxel it is made in.
+struct VoxelValues {
+    names: Vec<String>,
+    /// Per voxel with particles, its means in `names` order.
+    means: std::collections::HashMap<usize, Vec<f32>>,
+}
+
+impl VoxelValues {
+    /// `None` when the liquid has no values a new particle may take
+    /// (the names solvers write and `remove` stay behind).
+    fn new(liquid: &FlipFrame, field: &LiquidField) -> Option<VoxelValues> {
+        let channels: Vec<&crate::values::Channel> = (liquid.values.channels.iter())
+            .filter(|c| c.name != crate::values::REMOVE && crate::values::valid_name(&c.name))
+            .filter(|c| c.data.len() == liquid.positions.len())
+            .collect();
+        if channels.is_empty() {
+            return None;
+        }
+        let mut sums: std::collections::HashMap<usize, (f32, Vec<f32>)> = Default::default();
+        for (k, p) in liquid.positions.iter().enumerate() {
+            let Some(i) = field.voxel_of(*p) else {
+                continue;
+            };
+            let (count, sum) = sums.entry(i).or_insert((0.0, vec![0.0; channels.len()]));
+            *count += 1.0;
+            for (s, c) in sum.iter_mut().zip(&channels) {
+                *s += c.data[k];
+            }
+        }
+        let means = (sums.into_iter())
+            .map(|(i, (count, sum))| (i, sum.into_iter().map(|s| s / count).collect()))
+            .collect();
+        Some(VoxelValues {
+            names: channels.iter().map(|c| c.name.clone()).collect(),
+            means,
+        })
+    }
+
+    /// The values a particle made in voxel `i` takes (none where no
+    /// liquid particle is, under a narrow band).
+    fn at(&self, i: usize) -> Vec<(String, f32)> {
+        self.means.get(&i).map_or_else(Vec::new, |m| {
+            self.names.iter().cloned().zip(m.iter().copied()).collect()
+        })
     }
 }
 
@@ -365,13 +459,14 @@ struct Around<'a> {
     desc: &'a WhitewaterDesc,
     field: Option<&'a LiquidField>,
     world: &'a WhitewaterWorld<'a>,
+    values: Option<VoxelValues>,
 }
 
 impl Around<'_> {
     /// Moves one particle through `h` seconds; false when it is gone.
     fn step(
         &self,
-        h: f32,
+        (h, push): (f32, Vec3),
         p: &mut Vec3,
         v: &mut Vec3,
         kind: &mut WhitewaterKind,
@@ -394,13 +489,13 @@ impl Around<'_> {
             (WhitewaterKind::Bubble, Some(liquid)) => {
                 let pull = self.desc.bubble_drag * h;
                 *v = [0, 1, 2].map(|a| {
-                    let risen = v[a] - self.desc.buoyancy * self.world.gravity[a] * h;
+                    let risen = v[a] - self.desc.buoyancy * self.world.gravity[a] * h + push[a];
                     (risen + pull * liquid[a]) / (1.0 + pull)
                 });
             }
             _ => {
                 let slow = 1.0 + self.desc.spray_drag * h;
-                *v = [0, 1, 2].map(|a| (v[a] + self.world.gravity[a] * h) / slow);
+                *v = [0, 1, 2].map(|a| (v[a] + self.world.gravity[a] * h + push[a]) / slow);
             }
         }
         for a in 0..3 {
@@ -420,6 +515,16 @@ impl Around<'_> {
         let Some(inside) = self.world.bodies.filter(|inside| inside(*p)) else {
             return true;
         };
+        if let Some(out) = self.world.push.and_then(|push| push(*p)) {
+            // A moving body pushes it ahead: on its surface, moving with
+            // it, and sliding along it as it did.
+            let relative = [0, 1, 2].map(|a| v[a] - out.velocity[a]);
+            let into = dot(relative, out.normal).min(0.0);
+            let lift = PUSH_OUT * self.field.map_or(0.01, |f| f.voxel_size());
+            *p = [0, 1, 2].map(|a| out.surface[a] + out.normal[a] * lift);
+            *v = [0, 1, 2].map(|a| v[a] - into * out.normal[a]);
+            return p.iter().chain(v.iter()).all(|c| c.is_finite());
+        }
         if kind == WhitewaterKind::Spray || inside(from) {
             return false;
         }
@@ -428,25 +533,74 @@ impl Around<'_> {
         true
     }
 
-    /// Moves every particle through a frame of `dt` seconds and drops
-    /// the ones that are gone.
-    fn advect(&self, dt: f32, state: &mut WhitewaterFrame) {
+    /// Moves every particle through a frame of `dt` seconds into `frame`
+    /// and drops the ones that are gone.
+    fn advect(&self, dt: f32, frame: i32, state: &mut WhitewaterFrame) {
         let h = dt / STEPS as f32;
         for age in &mut state.ages {
             *age += dt;
         }
-        let keep: Vec<bool> = (
-            &mut state.positions,
-            &mut state.velocities,
-            &mut state.kinds,
-            &mut state.lifetimes,
-        )
-            .into_par_iter()
-            .map(|(p, v, kind, life)| (0..STEPS).all(|_| self.step(h, p, v, kind, life)))
-            .collect();
+        let mut keep = vec![true; state.len()];
+        for k in 0..STEPS {
+            let t = (k + 1) as f32 / STEPS as f32;
+            let pushes = self.pushes(state, (frame, t, h), &keep);
+            (
+                &mut state.positions,
+                &mut state.velocities,
+                &mut state.kinds,
+                &mut state.lifetimes,
+                &mut keep,
+            )
+                .into_par_iter()
+                .enumerate()
+                .filter(|(_, (_, _, _, _, alive))| **alive)
+                .for_each(|(i, (p, v, kind, life, alive))| {
+                    let push = pushes.get(i).copied().unwrap_or([0.0; 3]);
+                    *alive = self.step((h, push), p, v, kind, life);
+                });
+        }
         if keep.iter().any(|&k| !k) {
             state.retain(&keep);
         }
+    }
+
+    /// The forces' velocity change on each particle in one substep of
+    /// `h` seconds ending `t` through the step into `frame`; empty
+    /// without forces. Foam rides the liquid and is left alone.
+    fn pushes(
+        &self,
+        state: &WhitewaterFrame,
+        (frame, t, h): (i32, f32, f32),
+        keep: &[bool],
+    ) -> Vec<Vec3> {
+        let Some(forces) = self
+            .world
+            .forces
+            .filter(|f| f.field.reaches(crate::setup::BodyId(f.id.0)))
+        else {
+            return Vec::new();
+        };
+        let probes: Vec<crate::forces::Probe> = (0..state.len())
+            .map(|i| crate::forces::Probe {
+                id: crate::setup::BodyId(forces.id.0),
+                com: state.positions[i],
+                origin: state.positions[i],
+                rotation: crate::setup::IDENTITY_QUAT,
+                linear: state.velocities[i],
+                angular: [0.0; 3],
+                mass: PARTICLE_MASS,
+            })
+            .collect();
+        let values = (!state.values.is_empty()).then_some(&state.values);
+        let pushes = forces
+            .field
+            .pushes_on_points(&probes, (values, forces.air), frame, t, h);
+        (pushes.iter().enumerate())
+            .map(|(i, push)| {
+                let pushed = keep[i] && state.kinds[i] != WhitewaterKind::Foam;
+                if pushed { push.linear } else { [0.0; 3] }
+            })
+            .collect()
     }
 
     /// How many particles liquid voxel `i` at `c` makes in `dt` seconds,
@@ -489,6 +643,7 @@ impl Around<'_> {
             let whole = count.floor() as u64 + u64::from(chance(0, 0) < count.fract());
             let corner = field.corner(c);
             let liquid = field.velocity(i);
+            let given = self.values.as_ref().map_or_else(Vec::new, |v| v.at(i));
             for n in 1..=whole {
                 if state.len() >= most {
                     return;
@@ -509,7 +664,7 @@ impl Around<'_> {
                 if !self.world.domain.hold(&mut position, &mut velocity, kind) {
                     continue;
                 }
-                state.push(position, velocity, kind, lifetime.max(1.0e-3));
+                state.push((position, velocity), (kind, lifetime.max(1.0e-3)), &given);
             }
         }
     }
@@ -533,11 +688,13 @@ pub fn whitewater_step(
 ) {
     let bounds = [world.domain.min, world.domain.max];
     let field = LiquidField::new(liquid, bounds, world.bodies);
+    let values = field.as_ref().and_then(|f| VoxelValues::new(liquid, f));
     let around = Around {
         desc,
         field: field.as_ref(),
         world,
+        values,
     };
-    around.advect(dt, state);
+    around.advect(dt, frame, state);
     around.emit(dt, frame as u64, state);
 }

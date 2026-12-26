@@ -20,6 +20,8 @@ const WORLD: WhitewaterWorld<'static> = WhitewaterWorld {
     domain: TANK,
     gravity: GRAVITY,
     bodies: None,
+    push: None,
+    forces: None,
 };
 /// Voxels of water in the pool, from the tank's floor up.
 const DEEP: usize = 6;
@@ -373,6 +375,8 @@ fn pool_around_the_block(velocity: impl Fn(f32) -> f32) -> FlipFrame {
 fn around_the_block<'a>(bodies: &'a WhitewaterBodies<'a>) -> WhitewaterWorld<'a> {
     WhitewaterWorld {
         bodies: Some(bodies),
+        push: None,
+        forces: None,
         ..WORLD
     }
 }

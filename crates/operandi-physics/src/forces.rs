@@ -360,8 +360,8 @@ impl ForceField {
         self.forces.is_empty() && self.goals.is_empty() && self.hook.is_none()
     }
 
-    /// Whether any force pushes the body (or particle system) `id`.
-    #[cfg(feature = "gpu")]
+    /// Whether any force pushes the body (or particle system, or
+    /// whitewater) `id`.
     pub fn reaches(&self, id: BodyId) -> bool {
         self.forces
             .iter()

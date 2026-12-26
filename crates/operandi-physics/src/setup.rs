@@ -484,8 +484,8 @@ impl SimSetup {
 
     /// Whether anything but the whitewater itself reads it, or it reads
     /// more than the liquid and the bodies: a smoke source follows it, an
-    /// emitter emits from it, or a rule on it reads a field (the smoke or
-    /// a body's distance). Then it can't be made again on its own.
+    /// emitter emits from it, a rule on it reads a field (the smoke or
+    /// a body's distance), or a Flow force pushes it with the smoke. Then it can't be made again on its own.
     pub fn whitewater_reaches_out(&self) -> bool {
         use crate::rules::RuleTarget;
         let followed = (self.smokes.iter().flat_map(|s| &s.sources))
@@ -501,7 +501,13 @@ impl SimSetup {
         });
         let fields = (self.rules.iter())
             .any(|r| matches!(r.target, RuleTarget::Whitewater(_)) && !r.fields.is_empty());
-        followed || emitted || fields
+        // A Flow force pushes it with the smoke's air.
+        let white = |b: &BodyId| self.whitewaters.iter().any(|w| w.id.0 == b.0);
+        let blown = (self.forces.iter()).any(|f| {
+            matches!(f.kind, ForceKind::Flow { .. })
+                && f.bodies.as_ref().is_none_or(|b| b.iter().any(white))
+        });
+        followed || emitted || fields || (blown && !self.whitewaters.is_empty())
     }
 
     /// Checks everything a solver relies on and says what is wrong.
@@ -920,6 +926,7 @@ impl SimSetup {
                     || flips.binary_search(&crate::flip::FlipId(b.0)).is_ok()
                     || mpms.binary_search(&crate::mpm::MpmId(b.0)).is_ok()
                     || smokes.binary_search(&crate::smoke::SmokeId(b.0)).is_ok()
+                    || self.whitewaters.iter().any(|w| w.id.0 == b.0)
             })?;
             if let ForceKind::Flow { domain } = force.kind
                 && smokes.binary_search(&domain).is_err()

@@ -67,9 +67,13 @@ impl Operandi {
             .scene
             .items
             .iter()
+            // Particles and Whitewater items are pushed too, and can be
+            // picked like a body.
             .filter(|i| {
                 i.physics_body()
                     .is_some_and(|b| b.role == BodyRole::Dynamic)
+                    || i.is_particles()
+                    || i.is_whitewater()
             })
             .map(|i| (i.id, i.name.clone()))
             .collect();
@@ -559,11 +563,14 @@ fn falloff_rows(ui: &mut Ui, id: u64, next: &mut PhysicsForce, light: RowLights)
     );
 }
 
-/// All Bodies, then one switch per dynamic body.
+/// All Bodies, then one switch per dynamic body, Particles item and
+/// Whitewater item.
 fn body_rows(ui: &mut Ui, next: &mut PhysicsForce, bodies: &[(u64, String)]) {
     let mut all = next.bodies.is_empty();
-    crate::option_row::check(ui, "All Dynamic Bodies", &mut all)
-        .on_hover_text("Push every dynamic body, or only the ones switched on below");
+    crate::option_row::check(ui, "All Dynamic Bodies", &mut all).on_hover_text(
+        "Push every dynamic body, particle system and whitewater, \
+             or only the ones switched on below",
+    );
     if all {
         next.bodies.clear();
         return;

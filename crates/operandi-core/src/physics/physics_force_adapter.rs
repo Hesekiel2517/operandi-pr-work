@@ -28,12 +28,14 @@ pub(crate) fn add_forces_and_goals(
         .map(|b| b.id.0)
         .collect();
     // What forces may push: dynamic bodies, particle systems, cloth,
-    // Material Bodies, liquid and smoke (each solver applies them).
+    // Material Bodies, liquid, whitewater and smoke (each solver applies
+    // them).
     let mut pushed = dynamic.clone();
     pushed.extend(out.setup.particles.iter().map(|p| p.id.0));
     pushed.extend(out.setup.cloths.iter().map(|c| c.id.0));
     pushed.extend(out.setup.mpms.iter().map(|m| m.id.0));
     pushed.extend(out.setup.flips.iter().map(|f| f.id.0));
+    pushed.extend(out.setup.whitewaters.iter().map(|w| w.id.0));
     pushed.extend(out.setup.smokes.iter().map(|s| s.id.0));
     if pushed.is_empty() {
         return Ok(());
