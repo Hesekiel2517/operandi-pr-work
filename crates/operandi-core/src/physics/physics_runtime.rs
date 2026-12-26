@@ -36,6 +36,23 @@ use crate::{Editor, Result, Scene};
 /// File extension of the simulation cache beside a scene.
 pub const CACHE_EXTENSION: &str = "opsim";
 
+/// The error a run ends with when its solver panicked while stepping
+/// `frame`: the panic's own words, where it had any.
+fn solver_panicked(frame: i32, panic: &Box<dyn std::any::Any + Send>) -> String {
+    let said = (panic.downcast_ref::<&str>().map(|s| s.to_string()))
+        .or_else(|| panic.downcast_ref::<String>().cloned());
+    match said {
+        Some(said) => format!(
+            "The simulation stopped at frame {frame}: the solver failed ({said}). \
+             The frames before it are kept"
+        ),
+        None => format!(
+            "The simulation stopped at frame {frame}: the solver failed. \
+             The frames before it are kept"
+        ),
+    }
+}
+
 /// A second Simulate was started while the first one runs.
 const ALREADY_RUNNING: &str = "A simulation of this scene is running already; \
     wait for it or cancel it";
@@ -1922,7 +1939,16 @@ impl SimulateJob {
                 None => return Err(ALREADY_RUNNING.into()),
             }
         };
-        let stepped = step.run(cancel, abort);
+        // A solver that panics (a NaN reaching a bounds check, #2532)
+        // ends this run with an error instead of taking the worker thread
+        // down with it. The step is dropped on the way, so the
+        // simulation makes a new stepper at the next run.
+        let stepped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            #[cfg(test)]
+            fail_tests::fail_here();
+            step.run(cancel, abort)
+        }))
+        .map_err(|panic| solver_panicked(frame, &panic))?;
         let mut state = self.runtime.lock();
         // Clear Cache or another scene came while it stepped: the frame
         // belongs to the simulation that was thrown away, so it doesn't go
@@ -2002,3 +2028,7 @@ struct SteppedFrame {
     smoke: Vec<(u64, op::SmokeFrame)>,
     progress: JobProgress,
 }
+
+#[cfg(test)]
+#[path = "physics_runtime_fail_tests.rs"]
+mod fail_tests;
