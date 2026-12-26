@@ -28,3 +28,6 @@
   element's.
 - **EMV-Q18 (open).** Saving under a name that exists: ours replaces that state,
   as our other Tool States do.
+- **EMV-Q19 (open).** Duplicate Mode, Pivot, Gimbal and Child Compensate have no
+  row: what they do on this tool isn't measured (UIC-117 leaves such rows out).
+  Items mode's whole-item drag (EMV-51) is measured and not built yet.
