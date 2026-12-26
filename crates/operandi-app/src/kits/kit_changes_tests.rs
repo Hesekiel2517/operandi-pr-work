@@ -1,5 +1,6 @@
 //! `operandi.on` end to end: a kit that listens hears about what the
 //! person, its own jobs and the app do, and can only read while it does.
+use super::kit_state_changes::STATE_KINDS;
 use super::kit_tutorial_tests::{KitApp, app_with_kit, kit_table_turn, run_python, temp};
 use crate::python_ui_tests::TURN;
 use crate::*;
@@ -134,4 +135,49 @@ fn a_kit_hears_when_its_own_settings_change_and_who_changed_them() {
     assert_eq!(told(&mut a), [(json!(["speed"]), json!("edit"))]);
     a.reset_kit_settings("hears_kit").unwrap();
     assert_eq!(told(&mut a), []);
+}
+
+#[test]
+fn a_kit_hears_when_state_it_can_only_ask_for_changes() {
+    let _turns = turns();
+    let mut a = app("hears-state");
+    heard(&mut a, "heard");
+    a.kit_listens(
+        "hears_kit",
+        &STATE_KINDS
+            .iter()
+            .map(|k| k.to_string())
+            .collect::<Vec<_>>(),
+    )
+    .unwrap();
+    // How things are when it starts listening is not news.
+    a.kits_look(None, true);
+    assert!(a.kit_pythons.changes.take("hears_kit").is_empty());
+
+    for (line, kind) in [
+        ("symmetry.set x", "symmetry_changed"),
+        ("Action Center Origin", "action_center_changed"),
+        ("Snapping Toggle", "snapping_changed"),
+        ("tool.set falloff.element on", "falloff_changed"),
+        (
+            "pref.value color.viewport.colored_wire value:#ff0000",
+            "preferences_changed",
+        ),
+        ("mesh.new name:More", "history_changed"),
+    ] {
+        a.execute(line);
+        // A drag in progress holds them back.
+        a.kits_look(None, false);
+        let held = a.kit_pythons.changes.take("hears_kit");
+        assert!(held.iter().all(|e| e["kind"] != kind), "{line}: {held:?}");
+        a.kits_look(None, true);
+        let events = a.kit_pythons.changes.take("hears_kit");
+        assert_eq!(causes(&events, kind), ["edit"], "{line}: {}", a.status);
+    }
+    // Nothing moved, so nothing is told.
+    a.kits_look(None, true);
+    assert!(a.kit_pythons.changes.take("hears_kit").is_empty());
+
+    a.kit_listens("hears_kit", &["item_added".into()]).unwrap();
+    assert!(a.kit_pythons.changes.states.is_empty());
 }

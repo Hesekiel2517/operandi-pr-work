@@ -101,37 +101,37 @@ row's code has moved. It can't notice new state by itself.
 | Selection mode | `selection()` | `mode_changed` | `select()` | - |
 | Items in the scene | `items()` | `item_added`, `item_removed`, `scene_loaded` | `create_item()` | - |
 | An item's name, visibility, place and settings | `item_get()` | `item_changed` | `set_channel()` | - |
-| Item groups and the picked one | `item_groups()` | - | `operandi.itemGroup.add` | No event, and nothing sets the picked one: it is the window's own. |
+| Item groups and the picked one | `item_groups()` | `item_groups_changed` | `operandi.itemGroup.add` | Nothing sets the picked one: it is the window's own. |
 | Meshes, vertex maps and polygon tags | `mesh_read()` | `item_changed` | `mesh_write()` | - |
-| Current weight map | `vertex_maps()` | - | `select.vertexMap` | No event when another map is picked: nothing watches for it. |
-| Current UV map | `vertex_maps()` | - | `operandi.uvMap.select` | No event. |
-| Current morph and colour maps | `vertex_maps()` | - | `select.vertexMap` | No event. |
+| Current weight map | `vertex_maps()` | `vertex_maps_changed` | `select.vertexMap` | - |
+| Current UV map | `vertex_maps()` | `vertex_maps_changed` | `operandi.uvMap.select` | - |
+| Current morph and colour maps | `vertex_maps()` | `vertex_maps_changed` | `select.vertexMap` | - |
 | Shader Tree layers and materials | `shader_tree_get()` | `material_changed` | `shader_layer_set()` | - |
-| Shader Tree's selected layer | `shader_selection()` | - | - | The window owns selection. No event or setter. A Material button can request `material_context` at click time for the displayed layer, group and tag. |
+| Shader Tree's selected layer | `shader_selection()` | `shader_selection_changed` | - | The window owns selection. No setter. A Material button can request `material_context` at click time for the displayed layer, group and tag. |
 | Render output settings | `render_outputs_get()` | `material_changed` | - | No script function sets an output's file name, format or antialiasing (MCP has render_output_set). |
 | Open tool | `tool()` | `tool_changed` | `tool.set` | - |
 | Open tool's values | `tool()` | `tool_values` | `tool.attr` | - |
-| Action Center | `action_center()` | - | `Action Center` | No event. |
-| Work plane | `work_plane()` | - | `operandi.workPlane.edit` | No event. |
+| Action Center | `action_center()` | `action_center_changed` | `Action Center` | - |
+| Work plane | `work_plane()` | `work_plane_changed` | `operandi.workPlane.edit` | - |
 | Work plane bookmarks | - | - | `operandi.workPlane.addBookmark` | No event, and no script function lists them. |
-| Symmetry | `symmetry()` | - | `symmetry.set` | No event. |
-| Snapping | `snapping()` | - | `Snapping Toggle` | No event. Only the toggle has a command: targets and ranges can't be set. |
-| Falloffs | `falloff_weights()` | - | `tool.set` | No event. |
+| Symmetry | `symmetry()` | `symmetry_changed` | `symmetry.set` | - |
+| Snapping | `snapping()` | `snapping_changed` | `Snapping Toggle` | Only the toggle has a command: targets and ranges can't be set. |
+| Falloffs | `falloff_weights()` | `falloff_changed` | `tool.set` | - |
 | Current time | `operandi.anim.query` | `time_changed` | `set_time()` | - |
 | Playback | `operandi.anim.query` | `playback` | `operandi.time.play` | - |
-| Selected channels and keys | `operandi.anim.query` | - | `operandi.key.select` | No event. |
-| Selected nodes in the Schematic | `node_selection()` | - | - | No event, and nothing sets it. Selected wires can't be read. |
-| 3D view camera | `views()` | - | `viewport.fit` | No event. A script can frame the view but not place or turn its camera. |
-| 3D view shading and display options | `views()` | - | `view3d.shadingStyle` | No event, and only the shading style's name is read: none of the display options (MCP view_set sets them). |
+| Selected channels and keys | `operandi.anim.query` | `channel_selection_changed` | `operandi.key.select` | - |
+| Selected nodes in the Schematic | `node_selection()` | `node_selection_changed` | - | Nothing sets it. Selected wires can't be read. |
+| 3D view camera | `views()` | `view_changed` | `viewport.fit` | A script can frame the view but not place or turn its camera. |
+| 3D view shading and display options | `views()` | `view_changed` | `view3d.shadingStyle` | Only the shading style's name is read and heard: none of the display options (MCP view_set sets them). |
 | What is under the pointer | `pick()` | - | - | No event: a kit's own tool gets clicks and hovers, nothing else does. Nothing to change. |
 | Whether a command is greyed or lit | `enabled()` | - | `command_state()` | No event: ask again. command_state() sets it for the kit's own commands only. |
-| Layout | `layout()` | - | `layout.restore` | No event. |
-| Preferences | `pref()` | - | `pref.value` | No event for Operandi's own preferences. |
+| Layout | `layout()` | `layout_changed` | `layout.restore` | - |
+| Preferences | `pref()` | `preferences_changed` | `pref.value` | - |
 | A kit's own settings | `settings.get()` | `settings_changed` | `settings.set()` | - |
-| Paint tool and brush settings | `paint()` | - | `operandi.paint.set` | No event. |
+| Paint tool and brush settings | `paint()` | `paint_changed` | `operandi.paint.set` | - |
 | Render settings | `render_settings_get()` | - | - | No event, and no script function sets them (MCP has render_settings_set). |
 | Render in progress and finished | `render_status()` | `render_started`, `render_finished` | `render` | No event for progress: ask again. The finished picture is read from its file. |
-| Undo history | `history()` | - | `undo()` | No event. |
+| Undo history | `history()` | `history_changed` | `undo()` | - |
 | Scene file | `scene_file()` | `scene_loaded`, `scene_saved` | `scene.save` | - |
 | Project folders | `project_paths()` | - | `operandi.project.set` | No event. |
 
@@ -914,6 +914,12 @@ changes (once the pointer is let go), so the panel applies itself.
     write are refused with a `CommandError`; it calls `operandi.post(fn)`
     to edit, as a step of its own. It is not cut off when it is slow:
     Python has its own thread, so the window doesn't wait for it.
+  - What a kit can otherwise only ask for (the Action Center, work plane,
+    symmetry, the current maps, the 3D views, preferences and so on) has a
+    `*_changed` kind each. It carries only the cause, and several changes
+    between two looks come as one. Each is compared only while a kit listens
+    for it: about 0.4 ms a frame with all fifteen, in an unoptimised build on a
+    small scene.
   - `item_changed` names an item's own changes only. A child of a moved
     parent isn't in it, and polygon tags count as `mesh`.
   - `settings_changed` goes only to the kit whose settings they are, from
@@ -923,7 +929,8 @@ changes (once the pointer is let go), so the panel applies itself.
     headless bridge. `scene_closing` is left out on purpose: a kit's turn
     comes after the scene is gone, and `scene_loaded` already says so.
   - Code: `operandi-core/src/kits/scene_changes.rs` (what changed) and
-    `operandi-app/src/kits/kit_changes.rs` (who hears it). API 4 workers
+    `operandi-app/src/kits/kit_changes.rs` (who hears it) with
+    `kit_state_changes.rs` (the ask-for-it kinds). API 4 workers
     have their own events (`editor/kit_events.rs`).
 - **A Preferences page.** `[[setting]]` rows (`key`, `label`, `kind`,
   `default`, `min`/`max`, `choices`, `extensions`, `folder`, `hint`,

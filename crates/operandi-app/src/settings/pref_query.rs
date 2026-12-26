@@ -1,12 +1,22 @@
 //! Reading one preference for scripts and kits (`operandi.pref`): the same
 //! names and units as `pref.value <name> ?`, as a JSON value instead of the
 //! text the status line shows.
-use super::prefs_commands::{all_prefs, color_entry, find, group_named, leaves, map_text};
+use super::prefs_commands::{GROUPS, all_prefs, color_entry, find, group_named, leaves, map_text};
 use crate::Operandi;
 use operandi_core::channels::{ChannelValue, text};
 use serde_json::{Value, json};
 
 impl Operandi {
+    /// Every preference and colour override in one value, to tell when
+    /// any of them changes.
+    pub(crate) fn every_pref(&self) -> Value {
+        let own: Vec<String> = (all_prefs().iter())
+            .map(|pref| text(pref.ty, &(pref.get)(self)))
+            .collect();
+        let grouped: Vec<Value> = GROUPS.iter().map(|group| (group.get)(self)).collect();
+        json!([own, grouped, crate::theme::generation()])
+    }
+
     /// The preference `name`; a colour as `#rrggbb`, a percentage as a
     /// fraction and an angle in radians.
     pub(crate) fn pref_answer(&self, name: &str) -> Result<Value, String> {
