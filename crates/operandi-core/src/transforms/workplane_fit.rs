@@ -40,14 +40,32 @@ pub fn fit_workplane(scene: &Scene, view_plane: u8) -> Workplane {
         return Workplane::fixed_with_frame(DVec3::ZERO, DMat3::IDENTITY);
     }
     let fallback = major_frame(view_plane.min(2));
-    let (center, frame) = if items_mode {
+    let fitted = if items_mode {
         fit_item(scene)
     } else {
         fit_components(scene, fallback)
+    };
+    let plane = usable(fitted, view_plane);
+    if scene.selection.mode == Mode::Vertex
+        && unique(scene.selection.vertices.iter().copied()).len() == 1
+    {
+        // WP-22: one vertex moves the plane and leaves its turn alone.
+        return Workplane {
+            fixed: true,
+            center: plane.center,
+            ..scene.workplane.clone()
+        };
     }
-    .filter(|(c, f)| c.is_finite() && f.is_finite())
-    .unwrap_or((DVec3::ZERO, fallback));
-    Workplane::fixed_with_frame(center, frame)
+    plane
+}
+
+/// `fitted` as a plane; with nothing to fit, the one the view faces,
+/// unturned at the origin.
+fn usable(fitted: Option<(DVec3, DMat3)>, view_plane: u8) -> Workplane {
+    match fitted.filter(|(c, f)| c.is_finite() && f.is_finite()) {
+        Some((center, frame)) => Workplane::fixed_with_frame(center, frame),
+        None => Workplane::unturned(DVec3::ZERO, view_plane),
+    }
 }
 
 /// The major plane (0 XZ, 1 YZ, 2 XY, as `Workplane::plane`) whose normal
@@ -136,10 +154,7 @@ pub(crate) fn fit_across(scene: &Scene, polygons: &[(u64, Vec<u32>)], view_plane
     let mut picked = polygons.to_vec();
     let order = scene.picked_items();
     picked.sort_by_key(|(id, _)| order.iter().position(|o| o == id));
-    let (center, frame) = fit_picked(&visible(scene, &picked), fallback)
-        .filter(|(c, f)| c.is_finite() && f.is_finite())
-        .unwrap_or((DVec3::ZERO, fallback));
-    Workplane::fixed_with_frame(center, frame)
+    usable(fit_picked(&visible(scene, &picked), fallback), view_plane)
 }
 
 fn placed<'a>(scene: &Scene, item: &'a Item) -> Option<Placed<'a>> {
@@ -352,9 +367,10 @@ fn fit_points(
     }
 }
 
-/// WP-28: the first selected item's position and axes, without its scale.
+/// WP-28: the position and axes, without the scale, of the item picked
+/// first (`selected_items` starts with the one picked last).
 fn fit_item(scene: &Scene) -> Option<(DVec3, DMat3)> {
-    let first = *scene.selected_items().first()?;
+    let first = *scene.picked_items().first()?;
     let world = scene.world_matrix(first).ok()?;
     let x = world.x_axis.truncate();
     let y = world.y_axis.truncate();

@@ -39,7 +39,7 @@ viewport](../interface/window.md) for how the budget works and when items return
 ### Grid and Work Plane
 
 **Input > Grid and Work Plane** has two groups. **Grid and Work Plane
-Settings** in the [Work Plane panel](../interface/window.md) opens it too.
+Settings** in the [Work Plane panel](../interface/work-plane.md#settings) opens it too.
 
 | Setting | What it does |
 |---|---|

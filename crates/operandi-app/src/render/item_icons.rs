@@ -96,7 +96,6 @@ fn role(item: &Item) -> Role {
 
 /// The physics items' own icons. A mesh that only takes part in a
 /// simulation (a body, a cloth, a smoke source) keeps its mesh icon.
-/// Particle Surface still borrows the mesh icon until it has its own.
 fn physics_icon(item: &Item) -> Option<Icon> {
     Some(if item.is_dynamics_solver() {
         Icon::ListDynamicsSolver
@@ -108,6 +107,8 @@ fn physics_icon(item: &Item) -> Option<Icon> {
         Icon::ListParticleEmitter
     } else if item.is_particles() {
         Icon::ListParticles
+    } else if item.is_particle_surface() {
+        Icon::ListParticleSurface
     } else if item.is_whitewater() {
         Icon::ListWhitewater
     } else if item.smoke_domain().is_some() {
@@ -203,6 +204,7 @@ mod tests {
                 "operandi.physics.particles.add type:disc",
                 Icon::ListParticles,
             ),
+            ("operandi.physics.surface.add", Icon::ListParticleSurface),
             (
                 "operandi.physics.emitter.add type:sphere",
                 Icon::ListParticleEmitter,
