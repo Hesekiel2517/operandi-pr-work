@@ -151,6 +151,33 @@ both_solvers! {
         }
     }
 
+    fn a_stack_of_bricks_does_not_sink_into_itself() {
+        // Twelve 7 cm bricks stacked exactly touching. AVBD let each one
+        // sink about g·h² into the one below before its contacts stiffened,
+        // and the stack fell asleep 8 mm short, whatever the bricks' size.
+        let half = [0.12, 0.035, 0.0575];
+        let mut setup = falling_cubes(0, 24);
+        for n in 0..12u64 {
+            let at = [0.0, half[1] * (2 * n + 1) as f32, 0.0];
+            let mut brick = body(100 + n, BodyKind::Dynamic, at);
+            brick.mass = MassSpec::Density(1900.0);
+            setup.bodies.push(brick);
+            let shape = ColliderShape::Box { half_extents: half };
+            setup.colliders.push(collider(BodyId(100 + n), shape));
+        }
+        let sim = run(setup, 24);
+        let top = pose_of(&sim, 24, 111).position[1];
+        let sank = half[1] * 23.0 - top;
+        // Rapier's contacts are soft springs (30 Hz by default), so its
+        // stack still settles about 4 mm a brick. That is Rapier's own
+        // tuning, kept on purpose; this only guards it from getting worse.
+        let most = match sim.setup().settings.method {
+            SolverMethod::Avbd => 0.002,
+            _ => 0.06,
+        };
+        assert!(sank < most, "the top brick sank {sank} m");
+    }
+
     fn the_results_are_the_same_on_every_machine() {
         // Pinned on an Apple-silicon Mac; Linux and Windows CI check the
         // same bits. A change here means the solver's maths changed (or,
@@ -251,7 +278,7 @@ fn newtons_cradle_passes_the_swing_through() {
 
 /// The fingerprints of `mixed_shapes(48)` on each solver.
 const PINNED_RAPIER: u64 = 0x1c43_a351_2bd7_311b;
-const PINNED_AVBD: u64 = 0xed6f_0d80_0467_f6e3;
+const PINNED_AVBD: u64 = 0x949f_b7f7_357d_43f9;
 
 /// A static ramp tilted 20° about z and a unit cube resting on it.
 fn on_a_slope(friction: f32) -> SimSetup {

@@ -219,6 +219,44 @@ fn bad_attachments_are_refused() {
     assert!(e.contains("attached twice"), "{e}");
 }
 
+/// A VBD sheet with its corners tied to a falling 1 kg box falls with
+/// it. The VBD solve took the tied corners for light points while the
+/// pull moved the box as heavy as both: each substep the springs moved
+/// the corners far and the box took that as a blow, until both flew off
+/// at about 90 m/s within a second.
+#[test]
+fn a_vbd_sheet_tied_to_a_falling_box_falls_with_it() {
+    const BOX: u64 = 10;
+    const FRAMES: i32 = 24;
+    let (points, triangles) = crate::cloth_tests::grid(9, 1.0, [0.0, 30.0, 0.0], false);
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
+    desc.solver = ClothSolver::VBD;
+    desc.attachments = vec![tie(BOX, vec![0, 8, 72, 80])];
+    let mut setup = scene(desc, FRAMES);
+    let mut gift = body(BOX, BodyKind::Dynamic, [0.0, 29.6, 0.0]);
+    gift.mass = MassSpec::Mass(1.0);
+    gift.may_sleep = false;
+    setup.bodies.push(gift);
+    setup.colliders.push(collider(
+        BodyId(BOX),
+        ColliderShape::Box {
+            half_extents: [0.1; 3],
+        },
+    ));
+    let sim = run(setup, FRAMES);
+    let free = 9.81 * FRAMES as f32 / 24.0;
+    for f in [6, 12, 18, FRAMES] {
+        let fall = -state(&sim, f, BOX).velocity.linear[1];
+        let sheet = cloth(&sim, f);
+        let fastest = (sheet.velocities.iter())
+            .map(|v| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt())
+            .fold(0.0, f32::max);
+        println!("frame {f}: box falls at {fall:.2} m/s, sheet at most {fastest:.2}");
+        assert!(fall > 0.0 && fall < 1.1 * free, "frame {f}: box at {fall}");
+        assert!(fastest < 2.0 * free, "frame {f}: sheet at {fastest}");
+    }
+}
+
 /// A strip of cloth `nx` × `ny` points standing up from `base`, `size`
 /// long, leaning out along `dir` (x, z); its first row is its base.
 fn leaf(id: u64, base: Vec3, dir: [f32; 2], size: f32) -> ClothDesc {

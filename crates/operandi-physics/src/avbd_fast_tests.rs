@@ -48,17 +48,28 @@ fn z_at(setup: SimSetup, frame: i32) -> f32 {
     ends_at(setup, frame)[1].pose.position[2]
 }
 
+/// The substep counts the tests run at: the default, and up to what the
+/// solver may take on its own for a hard frame.
+const SUBSTEPS: [u32; 5] = [4, 8, 16, 32, 64];
+
 #[test]
 fn a_bullet_stops_at_a_thin_wall_in_the_first_frame() {
     // 1000 m/s at 24 fps and 4 substeps is over 10 m a substep, a
     // thousand times the wall's thickness, and the ball meets the wall
-    // within the first substep.
-    for speed in [40.0, 300.0, 1000.0] {
-        let z = z_at(ball_from(-1.0, speed, 3), 3);
-        assert!(
-            (-0.0105..0.0).contains(&z),
-            "{speed} m/s: the ball should rest against the wall at -0.01, z = {z}"
-        );
+    // within the first substep. It should rest against the wall at
+    // -0.01; the solve eases a slight overlap out again, which at many
+    // substeps sends the ball off at a few cm/s without gravity, so it
+    // may have drifted a little way back.
+    for substeps in SUBSTEPS {
+        for speed in [40.0, 300.0, 1000.0] {
+            let mut setup = ball_from(-1.0, speed, 3);
+            setup.settings.substeps = substeps;
+            let z = z_at(setup, 3);
+            assert!(
+                (-0.02..0.0).contains(&z),
+                "{speed} m/s, {substeps} substeps: the ball should rest against the wall, z = {z}"
+            );
+        }
     }
 }
 
@@ -101,13 +112,32 @@ fn hull_at_sheet(speed: f32, spin: f32) -> SimSetup {
 #[test]
 fn a_fast_hull_stops_at_a_mesh_sheet() {
     // Pushes that only ever added sent the hull back off the sheet at
-    // 69 m/s from 1000 m/s, and the next substep through it.
-    for (speed, spin) in [(60.0, 50.0), (300.0, 200.0), (1000.0, 0.0), (3000.0, 0.0)] {
-        let z = z_at(hull_at_sheet(speed, spin), 6);
-        assert!(
-            (-0.05..0.0).contains(&z),
-            "{speed} m/s, spin {spin}: the hull should rest on the sheet, z = {z}"
-        );
+    // 69 m/s from 1000 m/s, and the next substep through it. With 16
+    // passes the stop left the hull spinning at many substeps, and it came
+    // off the sheet again. Stopped exactly on the sheet, it was thrown
+    // back 1.8 m.
+    //
+    // A spinning hull rests nowhere without gravity: its corners strike
+    // the sheet as it turns, each strike pushes it off a little, and it
+    // drifts away at a fraction of its corners' speed (60 m/s with spin
+    // 50 left at about 0.2 m/s). So it only has to stay on its side and
+    // come off slowly; a hull without spin has to rest.
+    for substeps in SUBSTEPS {
+        for (speed, spin) in [(60.0, 50.0), (300.0, 200.0), (1000.0, 0.0), (3000.0, 0.0)] {
+            let mut setup = hull_at_sheet(speed, spin);
+            setup.settings.substeps = substeps;
+            let [_, hull] = ends_at(setup, 6);
+            let (z, v) = (hull.pose.position[2], hull.velocity.linear[2]);
+            let (lowest, slowest) = if spin > 0.0 {
+                (-0.2, -0.5)
+            } else {
+                (-0.05, -0.05)
+            };
+            assert!(
+                (lowest..0.0).contains(&z) && v > slowest,
+                "{speed} m/s, spin {spin}, {substeps} substeps: the hull should stay on the sheet, z = {z}, moving at {v}"
+            );
+        }
     }
 }
 
