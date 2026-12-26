@@ -249,6 +249,8 @@ mod cloth_tests;
 #[cfg(test)]
 mod cloth_vbd_tests;
 #[cfg(test)]
+mod cloth_wind_tests;
+#[cfg(test)]
 mod constraint_drive_tests;
 #[cfg(test)]
 mod constraint_tests;
