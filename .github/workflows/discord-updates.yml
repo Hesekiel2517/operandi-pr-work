@@ -39,10 +39,12 @@ on:
   release:
     types: [edited, published]
 
-# One post at a time, in order, and none skipped.
-concurrency:
-  group: discord-updates
-  cancel-in-progress: false
+# No concurrency group on purpose. GitHub keeps only ONE waiting run per
+# group and cancels the older waiting one when a third arrives, so a group
+# silently dropped posts: on 2026-12-26 the release edit that moved the test
+# build to a new commit was cancelled before it ran, and every later edit saw
+# "nothing new to compare". Each run posts its own range, so two posts may
+# land out of order when two events come seconds apart; none is lost.
 
 permissions:
   contents: read

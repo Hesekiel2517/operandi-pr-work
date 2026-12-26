@@ -87,6 +87,8 @@ fn a_setups_whitewater_is_made_from_its_liquid_frame_by_frame() {
         domain: TANK,
         gravity: EARTH_GRAVITY,
         bodies: None,
+        push: None,
+        forces: None,
     };
     let dt = settings(END).frame_rate.frame_seconds() as f32;
     let mut state = start;
@@ -409,6 +411,8 @@ fn no_whitewater_is_in_a_body_of_the_setup() {
         domain: TANK,
         gravity: EARTH_GRAVITY,
         bodies: None,
+        push: None,
+        forces: None,
     };
     let dt = settings(END).frame_rate.frame_seconds() as f32;
     let mut free = white(&sim, 1);

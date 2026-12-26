@@ -415,12 +415,16 @@ pub enum Command {
         height: Option<f64>,
     },
     /// IL-03 Add Item: one new item of that type with factory defaults at
-    /// the origin, alone selected, placed directly after the selected item
-    /// as its sibling (end of the root list with nothing selected).
+    /// the origin, alone selected, as a sibling of the selected item (the
+    /// one picked first): directly before a child, directly after a
+    /// top-level item and its children (NI-13..16); at the end of the root
+    /// list with nothing selected.
     AddItem(crate::item_list::AddItemKind),
-    /// `item.create <kit>.<name>`: one new item of a turned-on kit's kind
-    /// (kits::kit_items), placed like Add Item's, alone selected.
-    AddKitItem(String),
+    /// `item.create` without a parent (Create Locator, L, the toolbox's
+    /// Camera, Light and Mesh): one new item of `kind`, as AddItemUnder's,
+    /// at the top level whatever is selected (NI-01..03) and alone
+    /// selected.
+    CreateItem(String),
     /// `item.create` from a script: one new item of `kind` (an Add Item
     /// key or a turned-on kit's item kind) as the last child of `parent`,
     /// or at the end of the root list without one, alone selected. Unlike
