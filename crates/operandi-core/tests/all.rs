@@ -184,6 +184,8 @@ mod box_haul;
 mod bridge_clean_spec;
 #[path = "bridge_edges.rs"]
 mod bridge_edges;
+#[path = "bridge_kind.rs"]
+mod bridge_kind;
 #[path = "bridge_parity_spec.rs"]
 mod bridge_parity_spec;
 #[path = "bridge_s1.rs"]

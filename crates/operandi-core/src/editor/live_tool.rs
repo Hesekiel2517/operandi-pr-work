@@ -193,6 +193,7 @@ impl Editor {
             ..Default::default()
         };
         next.params.tweak = None;
+        next.params.tweak_more.clear();
         next.params.tweak_plan = None;
         // UVT-312: the recorded step retains any drag override. The next
         // step uses the shared switch.

@@ -147,10 +147,12 @@ fn the_reset_line_puts_the_work_plane_back_to_automatic() {
     );
 }
 
-/// Camera and pointer aimed at the front face of the box.
+/// Camera and pointer aimed at the front face of the box, in a view the
+/// work plane doesn't turn (Front would, WP-90).
 fn surface_app() -> Operandi {
     let mut app = cube_app();
-    app.camera.view = View::Front;
+    app.camera.view = View::Orthographic;
+    (app.camera.yaw, app.camera.pitch) = (0., 0.);
     app.viewport_rect = app.nav_rect();
     app.nav_pointer = Some(app.viewport_rect.center());
     app.corner.areas.insert(app.active_view, app.viewport_rect);
@@ -169,11 +171,11 @@ fn work_plane_cursor_commands_hit_the_surface_and_miss_safely() {
     assert!(aligned.normal().abs_diff_eq(DVec3::Z, 1e-9));
 
     app.execute("operandi.workPlane.edit 3 4 5 30 40 50");
-    let turned = app.editor.scene.workplane.clone();
+    // WP-88: the old turn goes, and only the depth comes from the surface.
     app.execute("operandi.workPlane.offsetToSurface");
     let moved = app.editor.scene.workplane.clone();
     assert!(moved.center.abs_diff_eq(point, 1e-9));
-    assert!(moved.frame().abs_diff_eq(turned.frame(), 1e-9));
+    assert_eq!((moved.plane, moved.rotation), (2, None));
 
     app.nav_pointer = Some(app.viewport_rect.right_top());
     for line in [

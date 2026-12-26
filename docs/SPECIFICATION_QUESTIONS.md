@@ -847,7 +847,7 @@ hands-on checks are in.
 - Slip UVs is the transform tools' shared one (TX-01), as measured for one
   point with Range 0 (2026-12-22, E3.5). With a Range or on a UV seam it
   follows TX-Q3; neither is measured on this tool.
-- Not built: Always Raycast, Mix Mode, the handle, Position X/Y/Z,
+- Not built: Mix Mode, the handle, Position X/Y/Z,
   snapping (TWK-3). Right-drag Range is built (Tweak part 3). The panel shows the options greyed.
 
 ## Tweak part 2 — 2026-11-04 (TWK-2, spec v1)

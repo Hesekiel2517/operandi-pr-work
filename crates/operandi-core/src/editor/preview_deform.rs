@@ -227,6 +227,7 @@ impl Editor {
             }) {
                 Some(plan)
                     if plan.grab == grab
+                        && plan.more == p.tweak_more
                         && plan.options == options
                         && plan.symmetry == symmetry =>
                 {
@@ -243,6 +244,16 @@ impl Editor {
                     let seeds = selected
                         .filter(|_| tear_off)
                         .map(|points| points.iter().copied().collect());
+                    let seeds = if p.tweak_more.is_empty() {
+                        seeds
+                    } else {
+                        let all = std::iter::once(grab.element).chain(p.tweak_more.clone());
+                        Some(crate::tweak::points_of_all(
+                            base_mesh,
+                            all,
+                            options.connect,
+                        )?)
+                    };
                     let mut plan = crate::tweak::tweak_plan_with(
                         base_mesh,
                         world,
@@ -254,6 +265,7 @@ impl Editor {
                             .then_some(&pieces as crate::tweak::PieceFinder<'_>),
                         seeds,
                     )?;
+                    plan.more.clone_from(&p.tweak_more);
                     // Range and connectivity may find points outside the UV selection.
                     if let Some(points) = selected {
                         plan.moves.retain(|(v, _)| points.contains(v));

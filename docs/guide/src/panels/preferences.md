@@ -30,8 +30,7 @@ meshes that exceed the viewport's memory budget appear as boxes or are
 hidden. Under **Advanced**, **Limit Card Memory** defaults to **Auto**.
 Hover over the setting to see the current Auto limit in GB when available.
 Choose **Manual** to enter a **Card Memory Limit** in GB. Use **0 GB** in
-Manual mode to use the driver's budget. See [Large scenes in the
-viewport](../interface/window.md) for how the budget works and when items return.
+Manual mode to use the driver's budget. See [Big scenes](../interface/big-scenes.md).
 
 **Viewport Fit Factor**, also on the **Display** page, sets how much room
 **Fit** leaves around what it frames: 1 is snug, 1.5 is where it starts.
@@ -39,7 +38,7 @@ viewport](../interface/window.md) for how the budget works and when items return
 ### Grid and Work Plane
 
 **Input > Grid and Work Plane** has two groups. **Grid and Work Plane
-Settings** in the [Work Plane panel](../interface/window.md) opens it too.
+Settings** in the [Work Plane panel](../interface/work-plane.md#settings) opens it too.
 
 | Setting | What it does |
 |---|---|

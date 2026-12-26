@@ -900,6 +900,7 @@ impl crate::Editor {
         live.params.rotation_delta = DVec3::ZERO;
         live.params.scale_delta = DVec3::ONE;
         live.params.tweak = None;
+        live.params.tweak_more.clear();
         live.params.tweak_plan = None;
         if redo_start {
             self.scene = live.base.clone();

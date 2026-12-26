@@ -638,6 +638,8 @@ pub fn bridge_geometry(
         }
     }
     carry_attributes(source, &mut out, &donors, &ownership, &remap);
+    let kind = bridged_kind(source, selected.iter().map(|&f| f as usize));
+    set_new_kind(&mut out, donors.iter().flatten().count(), kind);
     out.validate()?;
     Ok(BridgeResult {
         mesh: out,
@@ -647,6 +649,36 @@ pub fn bridge_geometry(
             selected.iter().filter_map(|&f| remap[f as usize]).collect()
         },
     })
+}
+
+/// What a bridge's new polygons are (Jason, 2026-12-26): subdivision
+/// (either kind) when every polygon in `ends`, the ones being joined, is
+/// that same kind; plain polygons when they aren't or are mixed. Lines and
+/// curves among the ends have no say.
+pub(crate) fn bridged_kind(
+    mesh: &Mesh,
+    ends: impl IntoIterator<Item = usize>,
+) -> PolygonRepresentation {
+    use PolygonRepresentation::{CatmullClark, Face, Subdivs};
+    let mut kinds = ends.into_iter().filter(|&f| !mesh.is_polyline(f)).map(|f| {
+        mesh.attributes
+            .representations
+            .get(f)
+            .copied()
+            .unwrap_or_default()
+    });
+    match kinds.next() {
+        Some(first @ (Subdivs | CatmullClark)) if kinds.all(|k| k == first) => first,
+        _ => Face,
+    }
+}
+
+/// Make every polygon of `out` from index `first_new` on a `kind`. A mesh
+/// with no kinds stored is all plain polygons, and so is its bridge.
+pub(crate) fn set_new_kind(out: &mut Mesh, first_new: usize, kind: PolygonRepresentation) {
+    for r in out.attributes.representations.iter_mut().skip(first_new) {
+        *r = kind;
+    }
 }
 
 /// Corner maps, polygon sets and per-polygon records for `out`, whose

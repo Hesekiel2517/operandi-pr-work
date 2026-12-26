@@ -253,6 +253,9 @@ pub struct TweakOptions {
     pub range: f64,
     pub connect: TweakConnect,
     pub shape: crate::FalloffShape,
+    /// Grab in a Wireframe view as if it were solid (EMV-01..07). Off, the
+    /// far side can be grabbed there.
+    pub always_raycast: bool,
 }
 impl Default for TweakOptions {
     fn default() -> Self {
@@ -261,6 +264,7 @@ impl Default for TweakOptions {
             range: 0.,
             connect: TweakConnect::Ignore,
             shape: crate::FalloffShape::Linear,
+            always_raycast: true,
         }
     }
 }
@@ -271,6 +275,8 @@ impl Default for TweakOptions {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TweakPlan {
     pub grab: TweakGrab,
+    /// The other elements grabbed with it.
+    pub more: Vec<TweakElement>,
     pub options: TweakOptions,
     pub symmetry: Symmetry,
     pub mirror: Option<TweakMirror>,
@@ -370,6 +376,31 @@ fn connected_points(mesh: &Mesh, seeds: &[u32]) -> Vec<bool> {
     point_seen
 }
 
+/// The points grabbing `element` holds: its own, or with Edge Loops an
+/// edge's whole loop (TWK-16).
+fn grabbed_points(mesh: &Mesh, element: TweakElement, connect: TweakConnect) -> Result<Vec<u32>> {
+    match (connect, element) {
+        (TweakConnect::EdgeLoops, TweakElement::Edge(a, b)) => Ok(edge_loop_points(mesh, a, b)),
+        _ => element.points(mesh),
+    }
+}
+
+/// The points held when several elements are grabbed together, each once,
+/// ascending.
+pub(crate) fn points_of_all(
+    mesh: &Mesh,
+    elements: impl IntoIterator<Item = TweakElement>,
+    connect: TweakConnect,
+) -> Result<Vec<u32>> {
+    let mut points = Vec::new();
+    for element in elements {
+        points.extend(grabbed_points(mesh, element, connect)?);
+    }
+    points.sort_unstable();
+    points.dedup();
+    Ok(points)
+}
+
 /// TWK-12/13/15/16: what a tweak of `grab` moves on `mesh` (the press-time
 /// mesh; `world` is its item's world matrix, since Range is a world
 /// distance).
@@ -409,10 +440,9 @@ pub(crate) fn tweak_plan_with(
     if !(options.range.is_finite() && options.range >= 0.) {
         return Err("Tweak Range must be zero or more".into());
     }
-    let seeds = match (selected, options.connect, grab.element) {
-        (Some(points), _, _) => points,
-        (None, TweakConnect::EdgeLoops, TweakElement::Edge(a, b)) => edge_loop_points(mesh, a, b),
-        (None, _, element) => element.points(mesh)?,
+    let seeds = match selected {
+        Some(points) => points,
+        None => grabbed_points(mesh, grab.element, options.connect)?,
     };
     let mirror = tweak_mirror_points(mesh, &seeds, symmetry)?;
     let mut measured = seeds.clone();
@@ -483,6 +513,7 @@ pub(crate) fn tweak_plan_with(
     moves.sort_unstable_by_key(|m| m.0);
     Ok(TweakPlan {
         grab,
+        more: Vec::new(),
         options,
         symmetry,
         mirror,

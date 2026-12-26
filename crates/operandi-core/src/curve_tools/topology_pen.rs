@@ -140,6 +140,7 @@ impl TopologyPenOptions {
                 crate::TweakConnect::Ignore
             },
             shape: self.shape,
+            always_raycast: true,
         }
     }
 }

@@ -236,7 +236,7 @@ impl Operandi {
         }
         // TWK-24: each Tweak drag is one undo step; a click
         // that didn't move records nothing.
-        if let input::GestureKind::Tweak { pick, .. } = g.kind {
+        if let input::GestureKind::Tweak { pick, .. } = &g.kind {
             // TP-30: a pen drag with a weld waiting is one
             // move-and-weld edit instead.
             if !(self.topology_pen_open() && self.pen_tweak_release(pick)) {
