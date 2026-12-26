@@ -235,6 +235,9 @@ pub(crate) fn show(
         .hint_text(hint)
         .layouter(&mut layouter)
         .show(ui);
+    // UIC-51: Tab moves on to the next field, as in every text field
+    // (indent with spaces).
+    crate::numeric_tab::register(ui, &out.response, None);
     paint_gutter(ui, &out, gutter, error_line);
     out
 }

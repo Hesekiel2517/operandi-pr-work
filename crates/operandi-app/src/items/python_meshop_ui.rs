@@ -122,18 +122,14 @@ fn script_section(
             log.and_then(|l| l.last_error_line())
                 .filter(|_| draft.1 == v.code)
         });
-        let editor = crate::controls::code_editor::show(
+        crate::controls::code_editor::show(
             ui,
             editor_id(item, op),
             &mut draft.1,
             error_line,
             14,
             "def run(mesh, channels):\n    return mesh",
-        )
-        .response;
-        // UIC-51: Tab moves on to the next field, as in every text field
-        // (indent with spaces).
-        crate::numeric_tab::register(ui, &editor, None);
+        );
         let edited = draft.1 != v.code;
         ui.gated_ui(unless(edited, "No edits to apply"), |ui| {
             if rows::button(ui, "Apply Script")
