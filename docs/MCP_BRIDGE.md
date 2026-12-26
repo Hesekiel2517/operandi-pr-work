@@ -171,7 +171,8 @@ codex mcp add operandi -- ~/.operandi/bin/operandi-mcp
   reopens the document's file, dropping unsaved changes. `scene_load` of
   the file that is already open reads it from disk again (so an edit made
   to the file shows); a file open in another scene tab is switched to and
-  read again, unless that tab has unsaved changes.
+  read again. If that tab has unsaved changes it is refused, unless
+  `discard: true` throws them away; the scene you leave keeps its own.
 - **Later answers.** `viewport_capture` and `render` are answered on a
   later frame: the request waits on its socket thread while the app keeps
   drawing, so the bridge never blocks the window. A capture gives up after
