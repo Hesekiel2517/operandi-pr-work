@@ -142,6 +142,7 @@ impl crate::Editor {
                 | Command::SelectItems(_)
                 | Command::Select { .. }
                 | Command::ClearSelection
+                | Command::DropItems { .. }
                 | Command::EndSelection { .. }
         ) || item_level(cmd)
             || self.scene.selection.item.is_some()
@@ -213,7 +214,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::LoadImage { .. }
             | Command::AddItem(..)
             | Command::AddItemUnder { .. }
-            | Command::AddKitItem(_)
+            | Command::CreateItem(_)
             | Command::SetKitItemValue { .. }
             | Command::ItemPattern { .. }
             | Command::NewCamera
@@ -260,6 +261,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::MergeItems
             | Command::UnmergeItem
             | Command::ToggleItemSelection { .. }
+            | Command::AddItemSelection(_)
             | Command::ShaderTree { .. }
             | Command::LoadPreset { .. }
             | Command::ImportScene { .. }

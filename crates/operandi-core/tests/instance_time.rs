@@ -370,3 +370,148 @@ fn the_prototypes_own_transform_follows_the_copy_time() {
         .unwrap();
     assert!(shown.world_matrix(copy.id).unwrap().x_axis.length() < 0.2);
 }
+
+/// Instancers share the scene's poses for the frames their copies read
+/// (instance_time.rs `Poses::at_times`): each copy still shows its own
+/// prototype at its own time, and an animated item no copy reads keeps
+/// the scene's time.
+#[test]
+fn instancers_sharing_poses_each_read_their_own_prototype() {
+    let (mut e, light, rep) = scene(3);
+    let cloud = e
+        .scene
+        .item(rep)
+        .unwrap()
+        .replicator
+        .as_ref()
+        .unwrap()
+        .point_source;
+    let other = add(&mut e, AddItemKind::Light(LightKind::Point));
+    let rate = e.scene.time.rate;
+    let mut curve = Curve::default();
+    for (f, v) in [(0., 0.), (48., 200.)] {
+        curve.set(animation::at_frames(rate, f), v);
+    }
+    e.scene.animation.channels.insert(
+        ChannelKey::new(other, "intensity"),
+        AnimChannel { curve, rest: 0. },
+    );
+    let rep2 = add(&mut e, AddItemKind::Replicator);
+    e.dispatch(Command::SetReplicator {
+        item: rep2,
+        settings: Box::new(Replicator {
+            point_source: cloud,
+            prototype: other,
+            any_item: true,
+            ..Default::default()
+        }),
+    })
+    .unwrap();
+    at_frame(&mut e, 48.);
+    // Half a second (12 frames) and one second (24 frames) behind.
+    let behind = |offset| InstanceTime {
+        offset,
+        ..Default::default()
+    };
+    set_time(&mut e, rep, behind(0.5)).unwrap();
+    set_time(&mut e, rep2, behind(1.)).unwrap();
+    let first = intensities(&e, rep);
+    assert!(first.iter().all(|v| near(*v, 15.)), "{first:?}");
+    let second = intensities(&e, rep2);
+    assert!(second.iter().all(|v| near(*v, 100.)), "{second:?}");
+    // The prototypes themselves stay at the scene's time.
+    let ev = e.evaluated(Purpose::Final);
+    let at = |id| ev.item(id).unwrap().light.as_ref().unwrap().intensity;
+    assert!(near(at(light), 20.) && near(at(other), 200.));
+}
+
+/// Keys `item`'s `channel` from 0 at frame 0 to `end` at frame 48.
+fn key(e: &mut Editor, item: u64, channel: &str, end: f64) {
+    let rate = e.scene.time.rate;
+    let mut curve = Curve::default();
+    curve.set(animation::at_frames(rate, 0.), 0.);
+    curve.set(animation::at_frames(rate, 48.), end);
+    e.scene.animation.channels.insert(
+        ChannelKey::new(item, channel),
+        AnimChannel { curve, rest: 0. },
+    );
+}
+
+/// One Instancer's prototype sits under the item another Instancer copies
+/// with its children: the other children still play at that Instancer's
+/// time.
+#[test]
+fn a_parent_of_another_prototype_is_copied_with_all_its_children_in_time() {
+    let (mut e, light, rep) = scene(1);
+    let cloud = (e.scene.item(rep).unwrap().replicator.as_ref().unwrap()).point_source;
+    let parent = add(&mut e, AddItemKind::Light(LightKind::Point));
+    let sibling = add(&mut e, AddItemKind::Light(LightKind::Point));
+    for child in [light, sibling] {
+        e.scene.item_mut(child).unwrap().parent = Some(parent);
+    }
+    key(&mut e, sibling, "intensity", 200.);
+    let whole = add(&mut e, AddItemKind::Replicator);
+    e.scene.item_mut(whole).unwrap().parent = None;
+    e.dispatch(Command::SetReplicator {
+        item: whole,
+        settings: Box::new(Replicator {
+            point_source: cloud,
+            prototype: parent,
+            any_item: true,
+            hierarchy: true,
+            ..Default::default()
+        }),
+    })
+    .unwrap();
+    at_frame(&mut e, 48.);
+    for r in [rep, whole] {
+        let behind = InstanceTime {
+            offset: 1.,
+            ..Default::default()
+        };
+        set_time(&mut e, r, behind).unwrap();
+    }
+    let shown = e.evaluated(Purpose::Final);
+    let mut seen: Vec<f64> = (shown.items.iter())
+        .filter(|i| replicator::copy_replicator(i.id) == Some(whole))
+        .filter(|i| i.parent.is_some())
+        .filter_map(|i| Some(i.light.as_ref()?.intensity))
+        .collect();
+    seen.sort_by(f64::total_cmp);
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert!(near(seen[0], 10.) && near(seen[1], 100.), "{seen:?}");
+}
+
+/// With Use Source Transforms, a prototype aimed at a moving target turns
+/// to where the target is at the copy's own time.
+#[test]
+fn a_prototype_aims_at_its_target_at_the_copy_time() {
+    let (mut e, light, rep) = scene(1);
+    let target = add(&mut e, AddItemKind::Locator);
+    e.scene.item_mut(target).unwrap().transform.translation = DVec3::new(0., 0., -1.);
+    key(&mut e, target, "pos.X", 100.);
+    e.scene.item_mut(light).unwrap().common.target = Some(item_target::ItemTarget {
+        item: target,
+        enable: true,
+        ..Default::default()
+    });
+    let mut settings = (e.scene.item(rep).unwrap().replicator.as_deref().unwrap()).clone();
+    settings.use_source_transforms = true;
+    e.dispatch(Command::SetReplicator {
+        item: rep,
+        settings: Box::new(settings),
+    })
+    .unwrap();
+    at_frame(&mut e, 0.);
+    let turn = |e: &Editor| replicator::copies(&e.evaluated(Purpose::Final), rep, false)[0].world;
+    let straight = turn(&e);
+    at_frame(&mut e, 48.);
+    let turned = turn(&e);
+    assert!(!turned.abs_diff_eq(straight, 0.1), "the target moved");
+    let behind = InstanceTime {
+        offset: 2.,
+        ..Default::default()
+    };
+    set_time(&mut e, rep, behind).unwrap();
+    assert!(turn(&e).abs_diff_eq(straight, 1e-6), "{:?}", turn(&e));
+}

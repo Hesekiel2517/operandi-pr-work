@@ -77,8 +77,10 @@ fn simulated(kind: &str) -> (Editor, u64) {
             "operandi.physics.continuum.set item:{block} attr:domain value:[-0.6,0,-0.6,0.6,1.4,0.6]"
         ),
     );
-    // Pushing bodies and a liquid's capped steps would need a newer file.
+    // Pushing bodies and a liquid's capped steps would need a newer file;
+    // the coarse grains keep the run short.
     for old in [
+        "resolution value:0.05",
         "pushBodies value:off",
         "cfl value:2",
         "maxSubsteps value:64",
@@ -125,7 +127,8 @@ fn make_set_and_remove_are_one_undo_step_each() {
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(
         e.scene.item(block).unwrap().continuum().unwrap().resolution,
-        0.05
+        0.02,
+        "a twentieth of the 0.4 m block"
     );
 
     ok(
@@ -196,6 +199,29 @@ fn bad_input_is_refused_and_changes_nothing() {
         &format!("operandi.physics.continuum.make item:{other}"),
     );
     assert!(e.scene.item(other).unwrap().is_cloth());
+}
+
+#[test]
+fn a_milk_drop_sized_liquid_takes_a_fifth_of_a_millimetre() {
+    let mut e = Editor::default();
+    let block = add_block(&mut e, DVec3::ZERO);
+    ok(
+        &mut e,
+        &format!("operandi.physics.continuum.make item:{block} type:liquid"),
+    );
+    ok(
+        &mut e,
+        &format!("operandi.physics.continuum.set item:{block} attr:resolution value:0.0002"),
+    );
+    let c = e.scene.item(block).unwrap().continuum().unwrap();
+    assert_eq!(c.resolution, 0.0002);
+    assert!(
+        err(
+            &mut e,
+            &format!("operandi.physics.continuum.set item:{block} attr:resolution value:0.00005"),
+        )
+        .contains("between")
+    );
 }
 
 #[test]

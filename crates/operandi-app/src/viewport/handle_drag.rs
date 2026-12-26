@@ -205,6 +205,8 @@ impl Operandi {
             self.update_precision_handle(axis, base, p, tool, r);
         } else if tool == Tool::TwistBevel {
             self.update_twist_bevel_handle(axis, base, start, p, r);
+        } else if let Tool::Kit(tool) = tool {
+            self.update_kit_tool_handle((tool, axis), base, start, p, r);
         } else if tool == Tool::EdgeExtend
             && matches!(axis, EXTEND_INSET_HANDLE | EXTEND_SHIFT_HANDLE)
         {
@@ -310,7 +312,7 @@ impl Operandi {
     /// types world lengths, else the item's scale along the world direction
     /// `along` (a mesh direction n moves W·n, whose share along `along` is
     /// n·Wᵀ·along), or its mean scale for a drag off the handles.
-    fn typed_unit(&self, tool: Tool, along: Option<DVec3>) -> f64 {
+    pub(crate) fn typed_unit(&self, tool: Tool, along: Option<DVec3>) -> f64 {
         let scene = &self.editor.scene;
         let world = scene
             .active()
@@ -641,7 +643,10 @@ impl Operandi {
     /// until the next press (HM-12a). Shared by Move/Transform hauls and
     /// Tweak so they follow the same rule (HM-70).
     pub(crate) fn haul_lock_axis(&mut self, travel: Vec2) -> Option<DVec3> {
-        let axes = crate::draw_tools::plane_axes(self.actual_plane());
+        let mut axes = crate::draw_tools::plane_axes(self.actual_plane());
+        if let Some(turned) = self.camera.turned() {
+            axes = axes.map(|axis| turned.axes * axis);
+        }
         self.lock_axis_among(travel, axes)
     }
     /// `haul_lock_axis` choosing between two given axes (a plane handle's,

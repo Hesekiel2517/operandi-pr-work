@@ -53,8 +53,8 @@ and dragging left or right sets the size. Up and down do nothing.
 | **Size** | How big the box is along X, Y and Z. A size of 0 makes one flat polygon. | 1 m |
 | **Segments** | How many rows of polygons each side has, along X, Y and Z. | 1 |
 | **Radius** | Rounds every edge and corner by this much. The box keeps its size: the flat part of each side stops this far from the edge. 0 is a sharp box. | 0 m |
-| **Radius Segments** | How many rows go across each rounded edge. | 3 |
-| **Sharp** | Adds a holding row on the flat side next to each rounded edge, so the edges stay crisp when you subdivide the box. | On |
+| **Radius Segments** | How many rows go across each rounded edge. Grey until **Radius** is above 0. | 3 |
+| **Sharp** | Adds a holding row on the flat side next to each rounded edge, so the edges stay crisp when you subdivide the box. Grey until **Radius** is above 0. | On |
 | **Bulge** | Makes the rounding fuller (above 0) or flatter (below 0). Grey until **Radius** is above 0. | 0 |
 | **Axis** | The axis the rounded corners are built around (their rows run around it), and the axis a falloff shapes the cube along. | Y |
 | **Patch** | Makes the cube's polygons subdivision polygons, so it shows as a smooth surface. The points and UVs stay the same. | Off |
@@ -65,7 +65,7 @@ and dragging left or right sets the size. Up and down do nothing.
 | **Handle Mode** | What a side handle does: **Resize** moves only that side; **Resize from Center** moves both opposite sides; **Move All** moves the box. | Resize |
 | **Min**, **Max** | The box's lowest and highest corner. Type here to place a side exactly. | from Position and Size |
 
-Rows in grey aren't available yet; they show their value only. They are **Show Corner** and **Apply**.
+**Radius Segments**, **Sharp** and **Bulge** shape the rounding, so they stay grey until there is some: set **Radius** above 0 first.
 
 - **Reset Tool Attributes** puts **Segments**, the rounding rows and
   **Axis** back to their starting values; later uses start from them too.

@@ -900,8 +900,10 @@ fn an_absolute_morph_with_init_off_starts_empty() {
     let a = values(&e, "A");
     assert!(close(a[6], [0.5, 0.75, 0.5]));
     assert_eq!(a.iter().flatten().count(), 1);
-    e.dispatch(Command::Undo).unwrap();
-    e.dispatch(Command::Undo).unwrap();
+    // The move, the switch to Vertices, then the new map.
+    for _ in 0..3 {
+        e.dispatch(Command::Undo).unwrap();
+    }
     assert!(mesh(&e).attributes.relative_morphs.is_empty());
     e.dispatch(Command::Redo).unwrap();
     assert!(mesh(&e).attributes.absolute_morphs.contains("A"));

@@ -1,4 +1,4 @@
-<!-- help-ids: Center, Pivot, operandi.center.toBounds, operandi.pivot.toBounds, operandi.center.toPivot, operandi.transform.setPosition, operandi.transform.setRotation ; template: concept ; since: 0.1.1 -->
+<!-- help-ids: Center, Pivot, operandi.center.toBounds, operandi.pivot.toBounds, operandi.center.toPivot, operandi.transform.setPosition, operandi.transform.setRotation, operandi.view3d.showPivots, operandi.view3d.showCenters ; template: concept ; since: 0.1.1 -->
 # Centers and Pivots
 
 Edit a mesh's origin or the point it turns around while its geometry stays in place.
@@ -15,6 +15,20 @@ The exception is a center you turn while its pivot is somewhere else: the mesh s
 
 With snapping on, a pivot snaps to the item's own points, edges and polygons as well as to other items, whatever **Layers** is set to. A center snaps only to other items, since the item's own points move against it. Both use the **Global** and **Items** snap types.
 
+## See centers and pivots while you model
+
+Press **O** over a 3D view for its **Viewport Properties**. At the end of
+**Visibility > Item Visibility** are **Show Pivots** and **Show Centers**, for
+that view only:
+
+| Choice | Which items show the mark |
+|---|---|
+| **None** | None, except every item in the mark's own mode (the starting value) |
+| **Selected** | The selected items. In **Vertices**, **Edges** and **Polygons** mode, the current mesh |
+| **All** | Every item, locators included. Cameras and lights only if the view shows them |
+
+You can't click these marks. To edit one, choose **Center** or **Pivot** mode.
+
 ## Place a frame on a mesh's bounding box
 
 1. Select the meshes you want to change.
@@ -25,7 +39,7 @@ With snapping on, a pivot snaps to the item's own points, edges and polygons as 
 
 In **Setup > Set**, choose **Position…** or **Rotation…** and enter X, Y and Z. **Local** adds an offset in the current frame. **World** sets an absolute position or rotation. The selection mode chooses the frame to change.
 
-Use [Set to Work Plane](../interface/window.md#place-a-locator-on-the-work-plane) in **Center** or **Pivot** mode to match that frame to the plane. In **Items** mode, **Center to Pivot** gives a mesh its pivot's position and rotation while the geometry stays in place. The item then has no separate pivot, so the pivot's values and keys are removed.
+Use [Set to Work Plane](../interface/work-plane.md#put-an-item-on-the-plane) in **Center** or **Pivot** mode to match that frame to the plane. In **Items** mode, **Center to Pivot** gives a mesh its pivot's position and rotation while the geometry stays in place. The item then has no separate pivot, so the pivot's values and keys are removed.
 
 To match another item, select the items to change first and the item to match last. Use **Setup > Match > Position** or **Rotation**. In **Center** or **Pivot** mode, the command matches that frame.
 

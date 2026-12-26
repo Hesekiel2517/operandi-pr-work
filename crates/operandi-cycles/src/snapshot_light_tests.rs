@@ -164,7 +164,9 @@ fn the_kit_snapshot_and_ors_describe_every_light_alike() {
         same("cone_angle", "cone_degrees");
         same("soft_edge", "edge_degrees");
         if let Some(ies) = &o.ies_path {
-            assert!(ies.ends_with(q["ies"].as_str().unwrap()));
+            // By folder names: Windows adds a drive and its own slashes.
+            let listed = q["ies"].as_str().unwrap();
+            assert!(std::path::Path::new(ies).ends_with(listed));
         }
         // Where it is and where it shines (−Z): ORS rows are the
         // normalised frame, the query's the world matrix.

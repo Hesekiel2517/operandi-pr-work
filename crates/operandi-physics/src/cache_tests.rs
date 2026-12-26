@@ -31,6 +31,7 @@ pub(crate) fn burst() -> SimSetup {
         bodies: vec![ground_body],
         colliders: vec![ground_collider],
         kinematic_tracks: Vec::new(),
+        constraint_tracks: Vec::new(),
         constraints: Vec::new(),
         flips: Vec::new(),
         forces: Vec::new(),
@@ -42,6 +43,7 @@ pub(crate) fn burst() -> SimSetup {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         rules: Vec::new(),
     }
 }
@@ -251,7 +253,10 @@ fn cache_with(snapshot: usize, frame: i32, points: usize) -> crate::cache::SimCa
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         shapes: Vec::new(),
+        body_values: Default::default(),
+        constraint_values: Default::default(),
     };
     let contacts = Vec::new();
     cache.store_frame(crate::solver::SolvedFrame { state, contacts });

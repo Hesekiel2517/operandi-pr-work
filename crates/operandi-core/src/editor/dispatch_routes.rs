@@ -181,6 +181,7 @@ impl Editor {
                 .as_ref()
                 .is_some_and(|l| l.tool == Tool::EdgeCrease && l.applied)
         {
+            next.settle_kit_falloff()?;
             next.keep_live_stage();
         }
         next.color_map_shown = name.is_none() && !next.picked_color_maps.is_empty();
@@ -256,14 +257,8 @@ impl Editor {
         // activating the tool by hand does. A drag in the Items list
         // (`MoveItems`: reorder, parent, unparent) does the same (#979), so
         // rows can be sorted without putting the tool down first.
-        if matches!(
-            &cmd,
-            Command::SelectItem(_)
-                | Command::SelectItems(_)
-                | Command::ToggleItemSelection(_)
-                | Command::SelectGroup(_)
-                | Command::MoveItems { .. }
-        ) && self.selection_keeps_tool()
+        if (cmd.selects_items() || matches!(&cmd, Command::MoveItems { .. }))
+            && self.selection_keeps_tool()
             && let Some(live) = self.session.live.as_ref()
         {
             let tool = live.tool;
@@ -326,21 +321,7 @@ impl Editor {
             return Ok(None);
         }
         if let Command::EnterTagMode { convert } = cmd {
-            let kind = self.polygon_tag_kind;
-            if let Some(reason) = kind.unavailable_reason() {
-                return Err(format!("{}: {reason}", kind.label()));
-            }
-            // The shared mode route drops an open tool first.
-            let mode = self.scene.selection.mode;
-            self.dispatch_mode(Mode::Polygon)?;
-            let before = self.scene.clone();
-            // Convert reads the selection of the mode we came from.
-            self.scene.selection.mode = mode;
-            self.scene.enter_tag_mode(kind, convert)?;
-            if convert && self.scene.selection.faces != before.selection.faces {
-                self.record_selection("Convert to Tags".into(), before);
-            }
-            return Ok(None);
+            return self.dispatch_tag_mode(convert).map(|()| None);
         }
         if let Command::SolidSketchStrip = &cmd {
             return self.strip_solid_sketch().map(|()| None);

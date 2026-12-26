@@ -182,25 +182,28 @@ fn t11_008_space_opens_mini_properties_alt_shift_space_cycles_and_text_priority(
         a.editor.session.live.is_some(),
         "Space no longer drops the tool"
     );
-    assert!(a.mini_properties.is_some());
     let _ = draw(
         &mut a,
         &ctx,
         vec2(1440., 900.),
         vec![release(Key::Space, Modifiers::NONE)],
+    );
+    assert!(
+        a.floating_props_shown(),
+        "the tap acts when the key comes up"
     );
     let _ = draw(&mut a, &ctx, vec2(1440., 900.), vec![key(Key::Escape)]);
-    assert!(a.mini_properties.is_some(), "Esc doesn't close it (MP-06)");
+    assert!(a.floating_props_shown(), "Esc doesn't close it (MP-06)");
     let _ = draw(&mut a, &ctx, vec2(1440., 900.), vec![key(Key::Space)]);
-    assert!(a.mini_properties.is_none(), "a second tap closes it");
-    let alt_shift = Modifiers::ALT | Modifiers::SHIFT;
-    a.run(Command::Drop);
     let _ = draw(
         &mut a,
         &ctx,
         vec2(1440., 900.),
         vec![release(Key::Space, Modifiers::NONE)],
     );
+    assert!(!a.floating_props_shown(), "a second tap closes it");
+    let alt_shift = Modifiers::ALT | Modifiers::SHIFT;
+    a.run(Command::Drop);
     let _ = draw(
         &mut a,
         &ctx,
@@ -214,7 +217,7 @@ fn t11_008_space_opens_mini_properties_alt_shift_space_cycles_and_text_priority(
         }],
     );
     assert_eq!(a.editor.scene.selection.mode, Mode::Vertex);
-    assert!(a.mini_properties.is_none());
+    assert!(!a.floating_props_shown());
     a.editor_owned_input = true;
     a.execute("move"); // focused editor guard is at keyboard boundary
     let mode = a.editor.scene.selection.mode;
@@ -222,7 +225,7 @@ fn t11_008_space_opens_mini_properties_alt_shift_space_cycles_and_text_priority(
     ctx.input_mut(|i| i.events = vec![key(Key::Space)]);
     a.keyboard(&ctx);
     assert_eq!(mode, a.editor.scene.selection.mode);
-    assert!(a.mini_properties.is_none());
+    assert!(!a.floating_props_shown());
 }
 #[test]
 fn t11_006_013_editor_enter_tab_blur_escape_and_invalid_save() {

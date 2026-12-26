@@ -596,6 +596,7 @@ fn par_combined_transform_replacement_cancel_attributes_and_native_roundtrip() {
     e.dispatch(Command::ActionContext(ActionContext::default()))
         .unwrap();
     e.dispatch(Command::Mode(Mode::Item)).unwrap();
+    let n = e.history.undo.len();
     e.scene.active_mut().unwrap().transform.zxy = true;
     let before = e.scene.clone();
     e.dispatch(Command::Activate(Tool::Transform)).unwrap();

@@ -348,7 +348,10 @@ fn work_plane_ui_commands_meet_the_edit_contract() {
         "Walk Work Plane In",
     ] {
         let mut app = Setup::Polygons.app();
-        app.camera.view = View::Front;
+        // Looking along -Z like Front, but it stays put when the plane
+        // turns the flat views.
+        app.camera.view = View::Orthographic;
+        (app.camera.yaw, app.camera.pitch) = (0., 0.);
         app.nav_pointer = Some(app.nav_rect().center());
         app.execute("operandi.workPlane.edit 1 2 3 0 20 0");
         assert!(
@@ -361,126 +364,6 @@ fn work_plane_ui_commands_meet_the_edit_contract() {
 /// Known failures as `"<command> <setup>"`, with what goes wrong. Fix the
 /// command and delete its line; the test says when a line is stale.
 pub(crate) const KNOWN: &[(&str, Broken, &str)] = &[
-    (
-        "Vertices polygons",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Vertices edges",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Vertices nothing",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Edges polygons",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Edges points",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Edges nothing",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Polygons edges",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Polygons points",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Items polygons",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Items edges",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Items points",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Items nothing",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Materials polygons",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Materials edges",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Materials points",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Materials nothing",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "select.nextMode polygons",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "select.nextMode edges",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "select.nextMode points",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "select.nextMode nothing",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Toggle Item Mode polygons",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Toggle Item Mode edges",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Toggle Item Mode points",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Toggle Item Mode nothing",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
     (
         "vert.merge polygons",
         Broken::ChangeWithoutStep,

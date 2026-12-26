@@ -685,7 +685,8 @@ fn pm_drag_uniform_primitives_geometry_history_and_roundtrip() {
                 .map_or(live.params.size, |shape| shape.radius * 2.)
                 .x;
             assert!((size - expected).abs() < 1e-4, "{size} is not {expected}");
-            assert!(live.params.position.abs_diff_eq(position, 1e-8));
+            let drawn_at = a.shape_to_world(live.params.position);
+            assert!(drawn_at.abs_diff_eq(position, 1e-8));
             if tool == Tool::Box {
                 assert!(live.params.size.abs_diff_eq(DVec3::splat(size), 1e-8));
             } else {
@@ -800,7 +801,7 @@ fn pm_drag_click_without_motion_cancel_and_combinations_preserve_base() {
 }
 
 #[test]
-fn pm_t13_t16_unit_click_size_ignores_view_grid_plane_and_refusal_keeps_pending_text() {
+fn pm_t13_t16_unit_click_follows_the_plane_not_the_view_and_refusal_keeps_pending_text() {
     for tool in [Tool::Box, Tool::Sphere, Tool::Cylinder] {
         let mut expected = None;
         for (distance, grid, plane) in [(2., true, 0), (100., false, 2)] {
@@ -819,14 +820,21 @@ fn pm_t13_t16_unit_click_size_ignores_view_grid_plane_and_refusal_keeps_pending_
             assert!(a.editor.session.live.is_none());
             // The unit Cylinder is 1.5 m tall (unit-primitive-2026-11-05).
             let half_height = if tool == Tool::Cylinder { 0.75 } else { 0.5 };
+            // A unit sits at the plane's centre along its axes (WPT-11,
+            // WPT-14): seen from the plane it is always the same.
+            let mut mesh = mesh.clone();
+            for v in &mut mesh.vertices {
+                *v = a.shape_from_world(*v);
+            }
             assert!(mesh.vertices.iter().all(
                 |v| v.x.abs().max(v.z.abs()) <= 0.5 + 1e-10 && v.y.abs() <= half_height + 1e-10
             ));
-            if let Some(expected) = &expected {
-                assert_eq!(mesh, expected);
-            } else {
-                expected = Some(mesh.clone());
+            let expected = expected.get_or_insert_with(|| mesh.clone());
+            for (v, e) in mesh.vertices.iter_mut().zip(&expected.vertices) {
+                assert!(v.abs_diff_eq(*e, 1e-10), "{tool:?}: {v} is not {e}");
+                *v = *e;
             }
+            assert_eq!(&mesh, expected);
         }
         let mut a = fixture();
         a.activate(tool);
@@ -904,10 +912,10 @@ fn ic_t07_08_09_centered_oracles_quadrants_crossing_and_captured_anchor() {
                     let across = f64::from((end.x - press.x).abs());
                     let half = across * metres_per_point(a, anchor);
                     let p = &a.editor.session.live.as_ref().unwrap().params;
+                    let drawn_at = a.shape_to_world(p.position);
                     assert!(
-                        p.position.abs_diff_eq(anchor, 1e-9),
-                        "{tool:?}/{view:?}: {:?} != {anchor:?}",
-                        p.position
+                        drawn_at.abs_diff_eq(anchor, 1e-9),
+                        "{tool:?}/{view:?}: {drawn_at:?} != {anchor:?}"
                     );
                     let size = p.radial.map_or(p.size, |r| r.radius * 2.);
                     assert!(
@@ -1189,6 +1197,46 @@ fn an_even_drag_straight_up_draws_nothing() {
         drag(&mut a, &ctx, start, start + vec2(0., 120.), CTRL_SHIFT);
         a.run(Command::Drop);
         assert!(drawn_size(&a, 0).is_none(), "{shape}");
+    }
+}
+
+/// How far apart, along `axis`, the two innermost rings of a drawn Capsule
+/// are: 0 for a sphere, which has one ring in the middle.
+fn straight_middle(a: &Operandi, axis: usize) -> f64 {
+    let points = &a.editor.scene.active().unwrap().mesh.vertices;
+    let nearest = |sign: f64| {
+        points
+            .iter()
+            .map(|p| p[axis] * sign)
+            .filter(|h| *h > -1e-6)
+            .fold(f64::MAX, f64::min)
+    };
+    nearest(1.) + nearest(-1.)
+}
+
+// CES-01..02: an even drag used to set End Size to the radius, so every
+// Capsule came out as a sphere. It stays 0.25 m; past that the middle is
+// straight.
+#[test]
+fn an_even_capsule_keeps_end_size_and_gets_a_straight_middle() {
+    for (view, axis) in [(View::Front, 2), (View::Right, 0), (View::Top, 1)] {
+        for keys in [Modifiers::CTRL, CTRL_SHIFT] {
+            for dx in [20., 60.] {
+                let (mut a, ctx, metres) = ready("Capsule", view);
+                let start = a.viewport_rect.center();
+                drag(&mut a, &ctx, start, start + vec2(dx, 0.), keys);
+                let shape = &a.editor.session.shape.as_ref().unwrap().requested;
+                let ShapeParameters::Capsule(c) = shape else {
+                    panic!("a Capsule");
+                };
+                assert_eq!((c.end_size, c.axis), (0.25, axis));
+                a.run(Command::Drop);
+                let half = f64::from(dx) * metres;
+                let expected = 2. * (half - 0.25).max(0.);
+                let middle = straight_middle(&a, axis);
+                assert!((middle - expected).abs() < 1e-3, "{dx}: {middle}");
+            }
+        }
     }
 }
 

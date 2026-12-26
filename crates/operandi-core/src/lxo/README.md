@@ -11,7 +11,9 @@ Export writes the minimal "LXE" profile Operandi reads back.
 
 - `mod.rs`: the import entry point, the `Error` type (a category plus a
   byte offset) and the safety `Limits` (`MAX_LXO_BYTES`, point and corner
-  caps) with the `Control` that charges work against them.
+  caps) with the `Control` that charges work against them. Chunks, records
+  and text have no count limit: a big scene is bounded by the memory it
+  needs, so charge for whatever a new record makes the reader store.
 - `decode.rs`: chunk and value decoding (the raw bytes).
 - `phase1.rs`: modelling content (meshes, points, polygons, maps).
 - `convert.rs`: turns decoded chunks into an Operandi `Scene` and
@@ -33,6 +35,9 @@ Export writes the minimal "LXE" profile Operandi reads back.
   `schematic_import.rs`: the rest of the scene.
 - `export.rs` (+ `export/tests.rs`) and `lxe.rs`: export and its read-back
   profile.
+- `materials_own.rs` (+ `export/materials_tests.rs`): basic materials in
+  the files we write, out and in (spec LXO-MATERIAL-WRITE, LXM-xx). Other
+  programs' materials go through `shading_import.rs`.
 - `vmap_write.rs` / `vmap_read.rs` (+ `export/vmap_tests.rs`): every vertex
   map kind other than UVs, selection sets and subdivision weights, out and
   in (spec lxo-vmaps, LXV-xx). All three readers gather their map chunks

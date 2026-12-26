@@ -216,6 +216,10 @@ pub struct Replicator {
     /// Viewport level of detail (instance_lod.rs). Native version 99.
     #[serde(skip_serializing_if = "super::instance_lod::InstanceLod::is_default")]
     pub lod: super::instance_lod::InstanceLod,
+    /// Only Where (point_filter.rs): copies only on the points whose
+    /// weight map of that name is in the range.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub only: Option<super::point_filter::PointFilter>,
 }
 
 impl Default for Replicator {
@@ -241,6 +245,7 @@ impl Default for Replicator {
             time: Default::default(),
             overrides: Default::default(),
             lod: Default::default(),
+            only: None,
         }
     }
 }
@@ -328,6 +333,9 @@ impl Replicator {
         }
         self.time.validate()?;
         self.lod.validate()?;
+        if let Some(only) = &self.only {
+            only.validate()?;
+        }
         for o in self.overrides.values() {
             o.validate()?;
         }
@@ -623,28 +631,42 @@ pub(crate) fn timed_copies(
     let settings = scene.item(id).and_then(|i| i.replicator.as_deref());
     let mut made = posed_copies(scene, id, display, None);
     let (poses, times) = copy_poses(scene, &made, settings);
-    if settings.is_some_and(|r| r.use_source_transforms) && !times.is_empty() {
-        let at: crate::fxhash::FxHashMap<u64, crate::time_tick::Tick> = made
-            .iter()
-            .map(|c| c.id)
-            .zip(times.iter().copied())
-            .collect();
-        let own = |copy: u64, member: u64| {
-            let time = at.get(&copy)?;
-            poses.at(*time).world_matrix(member).ok()
-        };
-        let timed: crate::fxhash::FxHashMap<u64, Copy> =
-            posed_copies(scene, id, display, Some(&own))
-                .into_iter()
-                .map(|c| (c.id, c))
-                .collect();
-        for c in &mut made {
-            if let Some(t) = timed.get(&c.id) {
-                *c = *t;
-            }
+    replace_at_own_times(scene, id, display, settings, &mut made, &times, &poses);
+    (made, poses, times)
+}
+
+/// With Use Source Transforms, places each copy again with its
+/// prototype's turn and size read at the copy's own time (#1957).
+fn replace_at_own_times(
+    scene: &Scene,
+    id: u64,
+    display: bool,
+    settings: Option<&Replicator>,
+    made: &mut [Copy],
+    times: &[crate::time_tick::Tick],
+    poses: &super::instance_time::Poses<'_>,
+) {
+    if !settings.is_some_and(|r| r.use_source_transforms) || times.is_empty() {
+        return;
+    }
+    let at: crate::fxhash::FxHashMap<u64, crate::time_tick::Tick> = made
+        .iter()
+        .map(|c| c.id)
+        .zip(times.iter().copied())
+        .collect();
+    let own = |copy: u64, member: u64| {
+        let time = at.get(&copy)?;
+        poses.at(*time).world_matrix(member).ok()
+    };
+    let timed: crate::fxhash::FxHashMap<u64, Copy> = posed_copies(scene, id, display, Some(&own))
+        .into_iter()
+        .map(|c| (c.id, c))
+        .collect();
+    for c in made {
+        if let Some(t) = timed.get(&c.id) {
+            *c = *t;
         }
     }
-    (made, poses, times)
 }
 
 /// The copies as [`copies`] gives them, with a copy's own turn and size
@@ -691,6 +713,27 @@ pub(crate) fn placements(
         }
     }
     out
+}
+
+/// Which of a mesh Point Source's first `n` points Only Where keeps, by
+/// the mesh's weight map of the filter's name; empty (every point) without
+/// a filter, or for points that aren't the mesh's own (`n` is `None`).
+fn only_where(rep: &Replicator, cloud: &crate::Item, n: Option<usize>) -> Vec<bool> {
+    let (Some(only), Some(n)) = (&rep.only, n) else {
+        return Vec::new();
+    };
+    if !cloud.is_mesh() || cloud.makes_points() {
+        return Vec::new();
+    }
+    let map = cloud.mesh.attributes.typed_maps.get(&only.value);
+    (0..n)
+        .map(|v| {
+            let x = map
+                .and_then(|m| m.points.get(&(v as u32)))
+                .and_then(|x| x.first());
+            only.keeps(x.copied().unwrap_or(0.0))
+        })
+        .collect()
 }
 
 /// Replicator `id`'s copies as (point index, copy with its matrix in the
@@ -760,6 +803,7 @@ fn place(
         }
     };
     let cloud_world = set.world;
+    let kept = only_where(rep, cloud, given.is_none().then_some(set.len()));
     // Cumulative weights for the Random pick (equal weights without
     // variants, which picks exactly as before).
     let mut cumulative: Vec<f64> = Vec::with_capacity(members.len());
@@ -791,7 +835,7 @@ fn place(
         }
         // Randoms and Density follow the instance id, not the index.
         let k = id as usize;
-        if share < 1. && random(seed, k, 0) >= share {
+        if (share < 1. && random(seed, k, 0) >= share) || kept.get(v) == Some(&false) {
             continue;
         }
         let from_map = || {
@@ -929,7 +973,7 @@ static EXPAND_MEMO: [std::sync::Mutex<Option<ExpandMemo>>; 2] =
 struct ExpandMemo {
     base: super::replica_carry::Base,
     time: crate::scene_time::SceneTime,
-    animation: crate::animation::Animation,
+    animation: crate::Shared<crate::animation::Animation>,
     physics: crate::physics_items::PhysicsPoses,
     out: crate::scene_items::stamped_items::StampedItems,
 }
@@ -991,24 +1035,21 @@ fn expand_those(
     if reps.is_empty() {
         return None;
     }
+    let reps: Vec<u64> = (reps.into_iter())
+        .filter(|rep| scene.item(*rep).is_some_and(&wanted))
+        .collect();
     let mut out = scene.clone();
     let mut identities = crate::scene_items::stamped_items::ReplicaIdentities::default();
     // Per-instance time for deformation: a copy at another time shows
     // its prototype's stack result at that time (instance_time_mesh.rs).
     let mut timed = super::instance_time_mesh::TimedMeshes::new(doc);
-    for rep in reps {
-        let Some(item) = scene.item(rep) else {
+    // Per-instance time: each copy reads its prototype from the scene
+    // posed at its own time (instance_time.rs).
+    let (poses, planned) = planned_copies(scene, &reps, display);
+    for (rep, made, times) in planned {
+        let Some(settings) = scene.item(rep).and_then(|i| i.replicator.as_deref()) else {
             continue;
         };
-        if !wanted(item) {
-            continue;
-        }
-        let Some(settings) = item.replicator.as_deref() else {
-            continue;
-        };
-        // Per-instance time: each copy reads its prototype from the scene
-        // posed at its own time (instance_time.rs).
-        let (made, poses, times) = timed_copies(scene, rep, display);
         // A copy's evaluated id comes from its instance id, so it stays
         // put when other points come and go; children (and any id past
         // the id space) take free numbers above the copies' ids.
@@ -1166,9 +1207,25 @@ pub(crate) fn copy_poses<'a>(
     copies: &[Copy],
     settings: Option<&Replicator>,
 ) -> (super::instance_time::Poses<'a>, Vec<crate::time_tick::Tick>) {
+    let times = copy_times(scene, copies, settings);
+    let items = if times.is_empty() {
+        Default::default()
+    } else {
+        posed_items(scene, copies.iter().map(|c| c.source).collect())
+    };
+    super::instance_time::Poses::new(scene, &times, &items)
+}
+
+/// Each copy's own time (instance_time.rs), not yet bucketed; empty when
+/// the Instancer has no time settings or nothing is animated.
+fn copy_times(
+    scene: &Scene,
+    copies: &[Copy],
+    settings: Option<&Replicator>,
+) -> Vec<crate::time_tick::Tick> {
     let timing = settings
         .filter(|settings| !settings.time.is_default() && !scene.animation.channels.is_empty());
-    let times = timing.map_or_else(Vec::new, |settings| {
+    timing.map_or_else(Vec::new, |settings| {
         copies
             .iter()
             .map(|copy| {
@@ -1177,8 +1234,75 @@ pub(crate) fn copy_poses<'a>(
                 })
             })
             .collect()
-    });
-    super::instance_time::Poses::new(scene, &times)
+    })
+}
+
+/// What copies of `sources` read from their poses: the prototypes and
+/// (for Hierarchy) everything under them, and what a prototype's world
+/// matrix reads (#1957): its parents, and the items it or they aim at.
+fn posed_items(
+    scene: &Scene,
+    sources: std::collections::HashSet<u64>,
+) -> std::collections::HashSet<u64> {
+    let mut to_place: Vec<u64> = sources.iter().copied().collect();
+    let mut items = sources;
+    let mut grew = !items.is_empty();
+    while grew {
+        grew = false;
+        for item in scene.items.iter() {
+            if item.parent.is_some_and(|p| items.contains(&p)) && items.insert(item.id) {
+                grew = true;
+            }
+        }
+    }
+    let mut placed = std::collections::HashSet::new();
+    while let Some(id) = to_place.pop() {
+        let Some(item) = scene.item(id).filter(|_| placed.insert(id)) else {
+            continue;
+        };
+        items.insert(id);
+        let target = item.common.target.as_ref().filter(|t| t.enable);
+        to_place.extend(item.parent.into_iter().chain(target.map(|t| t.item)));
+    }
+    items
+}
+
+/// One Instancer's copies and the time each reads.
+type Planned = (u64, Vec<Copy>, Vec<crate::time_tick::Tick>);
+
+/// The copies and their times of each Instancer in `reps`, with the scene posed
+/// once at each time any of them reads: Instancers whose copies read the
+/// same frame share its pose (an office of 91 Instancers posed the scene
+/// 769 times a frame, one Instancer at a time, 2026-12-22).
+fn planned_copies<'a>(
+    scene: &'a Scene,
+    reps: &[u64],
+    display: bool,
+) -> (super::instance_time::Poses<'a>, Vec<Planned>) {
+    let mut sources = std::collections::HashSet::new();
+    let mut planned = Vec::new();
+    for &rep in reps {
+        let Some(settings) = scene.item(rep).and_then(|i| i.replicator.as_deref()) else {
+            continue;
+        };
+        let made = posed_copies(scene, rep, display, None);
+        let times = copy_times(scene, &made, Some(settings));
+        let times = if times.is_empty() {
+            times
+        } else {
+            sources.extend(made.iter().map(|c| c.source));
+            super::instance_time::bucket_times(&times)
+        };
+        planned.push((rep, made, times));
+    }
+    let items = posed_items(scene, sources);
+    let all = planned.iter().flat_map(|p| p.2.iter().copied());
+    let poses = super::instance_time::Poses::at_times(scene, all, &items);
+    for (rep, made, times) in &mut planned {
+        let settings = scene.item(*rep).and_then(|i| i.replicator.as_deref());
+        replace_at_own_times(scene, *rep, display, settings, made, times, &poses);
+    }
+    (poses, planned)
 }
 
 /// The shading random id of evaluated item `shown` (RP2-Q12): a copy of
@@ -1773,33 +1897,9 @@ impl Scene {
             name,
             visible: true,
             transform: Transform::default(),
-            transform_stack: None,
             mesh: Mesh::default().into(),
-            parent: None,
-            source_id: None,
-            source_display_name: None,
-            subdivision: None,
-            backdrop: None,
-            camera: None,
-            light: None,
-            texture: None,
-            locator: None,
-            falloff: None,
-            environment: None,
-            common: Default::default(),
-            elements: Default::default(),
-            hides_children: false,
-            mesh_stack: None,
-            kit: None,
-            volume: None,
-            splats: None,
-            instance_of: None,
             replicator: Some(Box::default()),
-            multires: None,
-            usd_origin: None,
-            reference: None,
-            generator: None,
-            push_apart: None,
+            ..Default::default()
         }));
         Ok(id)
     }

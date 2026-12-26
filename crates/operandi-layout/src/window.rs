@@ -414,6 +414,7 @@ impl Layout {
             maximized: main_maximized,
             missing: build.missing,
             dock_tabs: build.dock_tabs,
+            zone_views: BTreeMap::new(),
         };
         layout.validate()?;
         Ok(ViewsFromFrames {

@@ -564,13 +564,6 @@ impl Operandi {
         self.schematic_host(Host::Panel, ui);
     }
 
-    /// The Node View tab's body (`PanelKind::NodeView`): a Schematic panel
-    /// that opens at a material level; the tab keeps its name so saved
-    /// layouts open unchanged until step 6.
-    pub(crate) fn node_view_tab(&mut self, ui: &mut Ui) {
-        self.schematic_host(Host::NodeView, ui);
-    }
-
     /// F12's window's body.
     pub(crate) fn schematic_window_panel(&mut self, ui: &mut Ui) {
         self.schematic_host(Host::Window(0), ui);
@@ -587,33 +580,32 @@ impl Operandi {
         }
     }
 
-    /// The Windows pie's Node View zone: Material Group `group` in the Node
-    /// View tab's panel.
-    pub(crate) fn node_view_tab_show_group(&mut self, group: NodeId) {
-        let id = self.schematic_instance_for(Host::NodeView);
+    /// A layout that had a Node View tab opened (#1953): the docked panel
+    /// in its place shows the material level, on the Material Group
+    /// Window ▸ Node View would show (none: the empty material level).
+    pub(crate) fn schematic_panel_show_material(&mut self) {
+        let id = self.schematic_instance_for(Host::Panel);
         self.schematic_checkout(id);
         self.schematics.current_mut().domain = Domain::Material;
-        if !self.schematics.reveal.contains(&Host::NodeView) {
-            self.schematics.reveal.push(Host::NodeView);
+        if let Some(group) = self.node_view_group() {
+            self.show_group_level(group);
         }
-        self.show_group_level(group);
-        self.graph_window.reveal = true;
     }
 
-    /// Whether the current panel is the Node View tab's.
-    pub(crate) fn schematic_in_node_view_tab(&self) -> bool {
+    /// Whether the current panel is the docked one, showing a material
+    /// (what Window ▸ Node View's key closes, node_view_open.rs).
+    pub(crate) fn schematic_panel_at_material(&self) -> bool {
         self.schematics
             .get(self.schematics.current())
-            .and_then(|i| i.host)
-            == Some(Host::NodeView)
+            .is_some_and(|i| i.host == Some(Host::Panel) && i.domain == Domain::Material)
     }
 
     /// Brings the panels material entry points chose to the front
-    /// (`node_view_frame`); the Node View tab when none was chosen.
+    /// (`node_view_frame`); the docked panel when none was chosen.
     pub(crate) fn schematic_reveal_chosen(&mut self) -> Result<()> {
         let mut hosts = std::mem::take(&mut self.schematics.reveal);
         if hosts.is_empty() {
-            hosts.push(Host::NodeView);
+            hosts.push(Host::Panel);
         }
         for host in hosts {
             self.schematic_reveal_host(host)?;
@@ -631,7 +623,6 @@ impl Operandi {
             }
             // An extra window is open while its panel exists.
             Host::Window(_) => Ok(()),
-            Host::NodeView => self.reveal_registry_panel(PanelKind::NodeView),
         }
     }
 }

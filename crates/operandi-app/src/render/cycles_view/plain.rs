@@ -33,7 +33,7 @@ pub(super) fn plain_scene(scene: &Scene) -> Scene {
         }
     }
     let mut out = scene.clone();
-    out.shader_tree = tree;
+    out.shader_tree = tree.into();
     // Dome lights stay; the ambient light goes with the bounced light.
     out.render.gi.ambient_intensity = 0.;
     out

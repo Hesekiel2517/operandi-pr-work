@@ -9,7 +9,7 @@
 //! the flat formats carry item transforms) and writes through a temporary in
 //! the destination folder, so a failed export never leaves a partial file.
 use crate::{Face, Item, Mesh, Result, Scene};
-use glam::{DMat4, DVec2, DVec3};
+use glam::{DMat3, DMat4, DVec2, DVec3};
 use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::OpenOptions;
@@ -21,9 +21,12 @@ mod bvh;
 mod cad;
 #[cfg(test)]
 mod cad_tests;
+mod damaged_file;
+pub mod export_items;
 pub mod export_selected;
 mod fbx;
 mod fbx_write;
+pub mod file_items;
 mod geo;
 mod gltf_io;
 mod gltf_material;
@@ -39,6 +42,7 @@ mod import_steps;
 pub mod lw_files;
 pub mod lw_material;
 mod lwo;
+mod lwo_edge_weight;
 pub use lwo::lwo3::lwo3_source_materialx;
 #[cfg(test)]
 mod lwo_tests;
@@ -46,6 +50,9 @@ mod lwo_write;
 pub mod lws;
 #[cfg(test)]
 mod lws_tests;
+mod material_colors;
+#[cfg(test)]
+mod material_colors_tests;
 pub mod mdd;
 mod morph_io;
 #[cfg(test)]
@@ -63,8 +70,14 @@ mod obj_read_tests;
 mod obj_static_tests;
 mod ply;
 mod publish;
+mod smooth_shape;
+#[cfg(test)]
+mod smooth_shape_tests;
 mod step;
 mod stl;
+mod surface_normals;
+#[cfg(test)]
+mod surface_normals_tests;
 mod svg;
 mod svg_read;
 #[cfg(test)]
@@ -411,6 +424,16 @@ pub struct Imported {
     pub scene: Scene,
     pub notes: Vec<String>,
 }
+impl Imported {
+    /// Gives every material its group in the Shader Tree, when the reader
+    /// (FBX, STL, 3MF...) made only tags and stored materials. Renders work
+    /// those groups out by themselves, but the Shader Tree panel and an
+    /// import into another scene only see groups that are really there.
+    pub(crate) fn with_material_groups(mut self) -> Result<Self> {
+        self.scene.map_materials_into_default_tree()?;
+        Ok(self)
+    }
+}
 
 /// Read an interchange file into a new scene. Nothing is published on error.
 /// USD files use the default import options.
@@ -418,7 +441,11 @@ pub fn import(path: &Path) -> Result<Imported> {
     import_with(path, &UsdImportOptions::default())
 }
 
+pub use damaged_file::{guarded, is_guarded};
 pub use import_steps::{CANCELED, Progress, Steps};
+/// A program whose Alembic files are read in a helper process calls this
+/// first thing in `main` (operandi-alembic's helper.rs).
+pub use operandi_alembic::serve_if_asked as serve_alembic_if_asked;
 
 /// [`import`], with `usd` as a USD file's import options.
 pub fn import_with(path: &Path, usd: &UsdImportOptions) -> Result<Imported> {
@@ -429,6 +456,11 @@ pub fn import_with(path: &Path, usd: &UsdImportOptions) -> Result<Imported> {
 /// they say the person canceled (import_steps.rs). USD files and file
 /// types a kit adds report only that they started.
 pub fn import_watched(path: &Path, usd: &UsdImportOptions, steps: Steps) -> Result<Imported> {
+    guarded(|| read_file(path, usd, steps)?.with_material_groups())
+}
+
+/// The reader for `path`'s type; [`import_watched`] finishes what it made.
+fn read_file(path: &Path, usd: &UsdImportOptions, steps: Steps) -> Result<Imported> {
     use import_steps::{BUILDING_MESHES, READING_CONTENTS, READING_FILE};
     steps.at(READING_FILE, "Reading the file")?;
     if is_usd(path) {
@@ -728,6 +760,10 @@ pub struct IoOptions {
     pub up_axis: u8,
     /// TL-83: USD export of animation.
     pub usd_animation: UsdAnimation,
+    /// Whether formats of plain polygons get smoothed meshes as their smooth
+    /// shape or their rough cage; `None` = as the format does by default
+    /// (`smooth_shape.rs`).
+    pub smooth_shape: Option<bool>,
 }
 
 /// TL-83: what a USD export writes of the scene's animation.
@@ -783,6 +819,7 @@ impl Default for IoOptions {
             gltf_short_indices: false,
             up_axis: 1,
             usd_animation: UsdAnimation::On,
+            smooth_shape: None,
         }
     }
 }
@@ -861,6 +898,12 @@ pub fn export(path: &Path, scene: &Scene, format: ExportFormat) -> Result<Export
     if format == ExportFormat::Lws {
         return lws::export(path, scene);
     }
+    let (scene, note) = smooth_shape::prepare(scene, format, io_options().smooth_shape)?;
+    export_polygons(path, &scene, format).map(|report| smooth_shape::noted(report, note))
+}
+
+/// [`export`] to a format that holds plain polygons.
+fn export_polygons(path: &Path, scene: &Scene, format: ExportFormat) -> Result<ExportReport> {
     // glTF keeps the hierarchy (gltf_write): items aren't baked.
     if matches!(format, ExportFormat::Gltf | ExportFormat::Glb) {
         let mut notes = Vec::new();
@@ -904,6 +947,9 @@ pub fn export(path: &Path, scene: &Scene, format: ExportFormat) -> Result<Export
     let turns = options.up_axis != 1 && format != ExportFormat::Svg;
     if unit != FileUnit::Meters || turns {
         for m in &mut meshes {
+            if turns {
+                surface_normals::transform_maps(&mut m.mesh, turn);
+            }
             for p in &mut m.mesh.vertices {
                 if turns {
                     *p = turn * *p;
@@ -929,6 +975,17 @@ pub fn export(path: &Path, scene: &Scene, format: ExportFormat) -> Result<Export
         report
             .notes
             .push(format!("{hidden} hidden item(s) not exported"));
+    }
+    if matches!(
+        format,
+        ExportFormat::Obj | ExportFormat::Fbx | ExportFormat::ThreeMf
+    ) && options.obj_mtl_colors
+        && let Some((materials, notes)) = material_colors::from_shader_tree(scene)
+    {
+        for m in &mut meshes {
+            m.materials.clone_from(&materials);
+        }
+        report.notes.extend(notes);
     }
     let data = match format {
         ExportFormat::Obj => {
@@ -1004,7 +1061,7 @@ fn export_lxo(path: &Path, scene: &Scene) -> Result<ExportReport> {
     // Group Locators aren't written (LXO export has no empty items yet):
     // their children move up to the locator's own parent in place, so
     // they keep their world placement (GL-08, provisional).
-    let locators: Vec<u64> = model
+    let locators: std::collections::BTreeSet<u64> = model
         .items
         .iter()
         .filter(|i| i.is_transform_locator())
@@ -1012,6 +1069,9 @@ fn export_lxo(path: &Path, scene: &Scene) -> Result<ExportReport> {
         .collect();
     if !locators.is_empty() {
         let ids: Vec<u64> = model.items.iter().map(|i| i.id).collect();
+        // `set_parent` looks through every item for Instancers whose copies
+        // must stay. Asked once here, not again for each item moved up.
+        let instancers = model.items.iter().any(|i| i.replicator.is_some());
         for id in ids {
             let up = |scene: &Scene, mut p: Option<u64>| {
                 while let Some(at) = p.filter(|at| locators.contains(at)) {
@@ -1022,7 +1082,12 @@ fn export_lxo(path: &Path, scene: &Scene) -> Result<ExportReport> {
             let parent = model.item(id).and_then(|i| i.parent);
             if parent.is_some_and(|p| locators.contains(&p)) {
                 let target = up(&model, parent);
-                model.set_parent(id, target, true).map_err(|e| {
+                let moved = if instancers {
+                    model.set_parent(id, target, true)
+                } else {
+                    model.reparent(id, target, true)
+                };
+                moved.map_err(|e| {
                     format!("LXO export leaves Group Locators out, and an item under one can't keep its place: {e}")
                 })?;
             }
@@ -1052,10 +1117,7 @@ fn export_lxo(path: &Path, scene: &Scene) -> Result<ExportReport> {
     {
         model.select_item(None);
     }
-    let skipped = scene.items.len() - locators.len() - model.items.len();
-    if skipped > 0 {
-        notes.push(format!("{skipped} Backdrop(s) not exported"));
-    }
+    notes.extend(lxo_left_out(scene, &model));
     let scene = &model;
     let data = crate::lxo::center_pivot::write(scene, &mut notes)?;
     write_atomic(path, &data)?;
@@ -1068,6 +1130,37 @@ fn export_lxo(path: &Path, scene: &Scene) -> Result<ExportReport> {
         polygons: scene.items.iter().map(|i| i.mesh.faces.len()).sum(),
         notes,
     })
+}
+
+/// What LXO export leaves out of `scene`, one line per kind: items that
+/// aren't in the written `model`. Locators have their own line, and so
+/// does what the Shader Tree loses (`lxo/materials_own.rs`).
+fn lxo_left_out(scene: &Scene, model: &Scene) -> Vec<String> {
+    let kept: std::collections::BTreeSet<u64> = model.items.iter().map(|i| i.id).collect();
+    let mut kinds = std::collections::BTreeMap::<&str, usize>::new();
+    for item in &scene.items {
+        if kept.contains(&item.id) || item.is_transform_locator() {
+            continue;
+        }
+        let kind = if item.backdrop.is_some() {
+            "Backdrop(s)"
+        } else if item.camera.is_some() {
+            "Camera(s)"
+        } else if item.light.is_some() {
+            "Light(s)"
+        } else if item.environment.is_some() {
+            "Environment(s)"
+        } else if item.is_texture_item() {
+            "Texture Locator(s) and Texture Group(s)"
+        } else {
+            "other item(s)"
+        };
+        *kinds.entry(kind).or_default() += 1;
+    }
+    kinds
+        .into_iter()
+        .map(|(kind, n)| format!("{n} {kind} not exported"))
+        .collect()
 }
 
 /// Same-folder create-new temporary, sync, rename: the destination is either
@@ -1767,6 +1860,7 @@ fn world_mesh(scene: &Scene, item: &Item) -> Result<WorldMesh> {
         *p = matrix.transform_point3(*p);
     }
     morph_io::to_world(&mut mesh, matrix);
+    surface_normals::transform_maps(&mut mesh, DMat3::from_mat4(matrix));
     let polyline: Vec<bool> = (0..mesh.faces.len()).map(|f| mesh.is_polyline(f)).collect();
     let map = mesh
         .uv_maps
@@ -1799,6 +1893,7 @@ fn world_mesh(scene: &Scene, item: &Item) -> Result<WorldMesh> {
                 uv[1..].reverse();
             }
         }
+        surface_normals::reverse_corners(&mut mesh, &polyline);
         // The mesh's own maps follow, for writers that write every map
         // (FBX's UV sets, VMO-02).
         for rows in mesh.uv_maps.values_mut() {
@@ -1817,19 +1912,13 @@ fn world_mesh(scene: &Scene, item: &Item) -> Result<WorldMesh> {
     }
     Ok(WorldMesh {
         smoothing: scene.smoothing.clone(),
-        materials: scene.materials.clone(),
+        materials: scene.materials.to_owned_value(),
         name: item.name.clone(),
         morph_strengths: morph_io::strengths(scene, item.id),
         mesh,
         polyline,
         uvs,
     })
-}
-
-/// Per-corner normals, by the scene's smoothing (SS-02) so an export
-/// shades like the viewport.
-pub(crate) fn corner_normals(m: &WorldMesh) -> Vec<Vec<DVec3>> {
-    crate::shading::mesh_corner_normals(&m.mesh, &m.smoothing)
 }
 
 /// Shortest decimal that reads back as the same f32. Interchange formats

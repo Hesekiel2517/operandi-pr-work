@@ -61,6 +61,16 @@ impl Operandi {
         }
     }
 
+    /// Bridge: the press couldn't make a bridge with the segments it
+    /// started from (two polygons on one flat strip give a flat one at 0),
+    /// so the drag makes it as soon as its segments allow it. Before, the
+    /// drag changed only the panel and nothing showed until Apply.
+    pub(crate) fn apply_bridge_while_dragging(&mut self) {
+        if self.numeric_press_applied && !self.editor.bridge_result_live() {
+            self.click_apply_bridge();
+        }
+    }
+
     /// Bridge: Apply with the panel's values; the tool stays on.
     fn click_apply_bridge(&mut self) {
         // The panel greys Apply for the same reasons (UIC-92).

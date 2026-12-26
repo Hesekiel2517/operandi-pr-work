@@ -479,7 +479,9 @@ pub struct CapsuleParameters {
     pub sides: u32,
     pub segments: u32,
     pub end_segments: u32,
-    /// Height of each rounded end.
+    /// Height of each rounded end, up to half the length: a longer End Size
+    /// leaves no straight middle. Only the built shape is limited; drawing
+    /// and resizing never write this setting (CES-01..04).
     pub end_size: f64,
     pub ends: CapsuleEnds,
     pub bulge: f64,
@@ -533,23 +535,6 @@ impl CapsuleParameters {
         self.axis = self.axis.min(2);
         self.bulge = clamp_bulge(self.bulge);
         self
-    }
-    /// Give a drawn base its height (`half` = half the total height along
-    /// the axis; Jason, 2026-11-06). The rounded ends grow first: each end
-    /// is as tall as the base's larger radius (a hemisphere, as on the unit
-    /// capsule) and is squashed while the total height is under twice that,
-    /// so a short drag gives a rounded, sphere-like shape with no straight
-    /// sides. Past that the ends stay full and the straight sides make up
-    /// the rest. End Size comes from the base every time, never from the
-    /// previous value, so dragging down and up again can't shrink the ends.
-    pub fn set_drawn_height(&mut self, half: f64) {
-        let a = self.axis.min(2);
-        let across = (0..3)
-            .filter(|&i| i != a)
-            .map(|i| self.radius[i])
-            .fold(0., f64::max);
-        self.radius[a] = half;
-        self.end_size = across.min(half);
     }
     pub fn validate(&self) -> Result<()> {
         finite_position("Capsule", self.position)?;
@@ -920,6 +905,36 @@ impl ArcParameters {
         }
         self.reorient(d);
     }
+    /// Turns the whole arc about Center so that Start points at `start`,
+    /// and takes the radius from it (the Start handle, ARC-02). The angle
+    /// and the plane stay, so the arc never changes sides.
+    pub fn turn_start_to(&mut self, start: DVec3) {
+        let d = start - self.center;
+        let flat = d - self.normal * self.normal.dot(d);
+        if flat.length() <= 1e-12 || !flat.is_finite() {
+            return;
+        }
+        self.radius = flat.length();
+        self.start_direction = flat.normalize();
+    }
+    /// The signed turn from Start along the drawn edge, in degrees: the
+    /// angle, or with Reverse the rest of the circle the other way.
+    fn sweep(&self) -> f64 {
+        if self.reverse {
+            self.angle - 360.
+        } else {
+            self.angle
+        }
+    }
+    /// How far the drawn edge runs, in degrees.
+    pub fn drawn_angle(&self) -> f64 {
+        self.sweep().abs()
+    }
+    /// The middle of the drawn edge.
+    pub fn middle(&self) -> DVec3 {
+        let half = self.sweep().to_radians() * 0.5;
+        self.center + rotate(self.start_direction, self.normal, half) * self.radius
+    }
     fn reorient(&mut self, end_direction: DVec3) {
         let normal = self.start_direction.cross(end_direction);
         if normal.length() > 1e-12 * end_direction.length() {
@@ -973,12 +988,7 @@ impl ArcParameters {
 pub fn arc_geometry(parameters: &ArcParameters) -> Result<Mesh> {
     let p = parameters.clone().normalized();
     p.validate()?;
-    let sweep = if p.reverse {
-        -(360. - p.angle)
-    } else {
-        p.angle
-    }
-    .to_radians();
+    let sweep = p.sweep().to_radians();
     let mut mesh = Mesh::default();
     for k in 0..=p.segments {
         let t = f64::from(k) / f64::from(p.segments);

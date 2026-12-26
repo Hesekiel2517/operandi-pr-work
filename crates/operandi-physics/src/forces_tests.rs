@@ -49,6 +49,7 @@ fn floating(positions: &[Vec3], frames: i32, forces: Vec<ForceDesc>) -> SimSetup
         bodies,
         colliders,
         kinematic_tracks: Vec::new(),
+        constraint_tracks: Vec::new(),
         constraints: Vec::new(),
         flips: Vec::new(),
         forces,
@@ -60,12 +61,14 @@ fn floating(positions: &[Vec3], frames: i32, forces: Vec<ForceDesc>) -> SimSetup
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         rules: Vec::new(),
     }
 }
 
 fn force(kind: ForceKind, strength: f32) -> ForceDesc {
     ForceDesc {
+        by_value: None,
         id: ForceId(1),
         kind,
         frame: Pose::IDENTITY,
@@ -317,7 +320,10 @@ fn a_broken_constraint_is_an_event_on_its_frame() {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         shapes: Vec::new(),
+        body_values: Default::default(),
+        constraint_values: Default::default(),
     };
     let before = FrameState {
         frame: 4,
@@ -329,7 +335,10 @@ fn a_broken_constraint_is_an_event_on_its_frame() {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         shapes: Vec::new(),
+        body_values: Default::default(),
+        constraint_values: Default::default(),
     };
     let view = |state| FrameView {
         state,
@@ -405,6 +414,7 @@ impl hooks::StepHook for Lift {
                 body: b.id,
                 linear: [0.0, 3.0 * step.h, 0.0],
                 angular: [0.0; 3],
+                torque: [0.0; 3],
             })
             .collect()
     }

@@ -40,6 +40,12 @@
 #include "session/output_driver.h"
 #include "session/session.h"
 #include "scene/integrator.h"
+#include "scene/volume.h"
+#if defined(WITH_OPENVDB) && defined(WITH_NANOVDB)
+#  include "scene/image_vdb.h"
+#  include <openvdb/io/File.h>
+#  include <openvdb/tools/Dense.h>
+#endif
 #include "util/colorspace.h"
 #include "util/path.h"
 
@@ -2688,6 +2694,10 @@ struct Kept {
   set<Shader *> light_shaders;
   std::string pass_signature;
   set<Pass *> passes;
+  /* Smoke and fire (OcVolume), rebuilt on every render. */
+  set<Object *> volume_objects;
+  set<Geometry *> volume_geometry;
+  set<Shader *> volume_shaders;
 };
 
 /* The Render Output passes asked for (with somewhere to go), as text. */
@@ -3623,6 +3633,230 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
   kept.loose_geometry = std::move(loose_geometry);
 }
 
+#if defined(WITH_OPENVDB) && defined(WITH_NANOVDB)
+/* A float grid from an OcVolume's dense voxels (x fastest), voxel centres
+ * placed in the volume's own space. */
+openvdb::FloatGrid::Ptr dense_grid(const OcVolume &src, const float *values, const char *name)
+{
+  openvdb::FloatGrid::Ptr grid = openvdb::FloatGrid::create(0.0f);
+  const int nx = int(src.dims[0]), ny = int(src.dims[1]), nz = int(src.dims[2]);
+  if (nx > 0 && ny > 0 && nz > 0) {
+    /* OcVolume keeps x fastest: OpenVDB's LayoutXYZ (its LayoutZYX, the
+     * default, keeps z fastest). */
+    const openvdb::CoordBBox box(0, 0, 0, nx - 1, ny - 1, nz - 1);
+    const openvdb::tools::Dense<const float, openvdb::tools::LayoutXYZ> dense(box, values);
+    openvdb::tools::copyFromDense(dense, *grid, std::max(src.cutoff, 0.0f));
+  }
+  const double dx = src.voxel_size > 0.0f ? double(src.voxel_size) : 1.0;
+  openvdb::math::Transform::Ptr xform = openvdb::math::Transform::createLinearTransform(dx);
+  xform->postTranslate(openvdb::Vec3d(double(src.origin[0]) + 0.5 * dx,
+                                      double(src.origin[1]) + 0.5 * dx,
+                                      double(src.origin[2]) + 0.5 * dx));
+  grid->setTransform(xform);
+  grid->setName(name);
+  return grid;
+}
+
+/* `name` from `file` as a float grid, or nullptr (no such grid, not a
+ * float grid, or the file can't be read). */
+openvdb::GridBase::ConstPtr file_grid(const char *file, const char *name)
+{
+  if (file == nullptr || name == nullptr || name[0] == '\0') {
+    return nullptr;
+  }
+  try {
+    /* Registers the grid types reading needs; safe to call again. */
+    openvdb::initialize();
+    openvdb::io::File vdb(file);
+    vdb.open(false);
+    if (!vdb.hasGrid(name)) {
+      return nullptr;
+    }
+    openvdb::GridBase::Ptr grid = vdb.readGrid(name);
+    vdb.close();
+    return grid->isType<openvdb::FloatGrid>() ? grid : nullptr;
+  }
+  catch (const std::exception &) {
+    return nullptr;
+  }
+}
+
+/* One grid of `src` as the volume attribute `std`, or nothing when it has
+ * no such grid. */
+bool add_volume_grid(Scene *scene,
+                     Volume *volume,
+                     const OcVolume &src,
+                     const float *values,
+                     const char *file_name,
+                     AttributeStandard std,
+                     const char *name)
+{
+  openvdb::GridBase::ConstPtr grid;
+  if (src.file != nullptr && src.file[0] != '\0') {
+    grid = file_grid(src.file, file_name);
+  }
+  else if (values != nullptr) {
+    grid = dense_grid(src, values, name);
+  }
+  if (grid == nullptr) {
+    return false;
+  }
+  unique_ptr<ImageLoader> loader = make_unique<VDBImageLoader>(
+      grid, name, std::max(src.cutoff, 0.0f));
+  ImageParams params;
+  params.frame = 0.0f;
+  Attribute *attr = volume->attributes.add(std);
+  attr->data_voxel_for_write() = scene->image_manager->add_image(std::move(loader), params, false);
+  return true;
+}
+
+/* The viewport's fire on `pv`: emission from the temperature grid mapped
+ * through fire_low .. fire_high (OcVolume.fire_*). */
+void volume_fire(ShaderGraph *graph, PrincipledVolumeNode *pv, const OcVolume &src)
+{
+  AttributeNode *temperature = graph->create_node<AttributeNode>();
+  temperature->set_attribute(ustring("temperature"));
+  MapRangeNode *heat = graph->create_node<MapRangeNode>();
+  heat->set_range_type(NODE_MAP_RANGE_LINEAR);
+  heat->set_clamp(true);
+  heat->set_from_min(src.fire_low);
+  heat->set_from_max(src.fire_high > src.fire_low ? src.fire_high : src.fire_low + 1e-5f);
+  heat->set_to_min(0.0f);
+  heat->set_to_max(1.0f);
+  graph->connect(temperature->output("Fac"), heat->input("Value"));
+  MathNode *square = graph->create_node<MathNode>();
+  square->set_math_type(NODE_MATH_POWER);
+  square->set_value2(2.0f);
+  graph->connect(heat->output("Result"), square->input("Value1"));
+  MathNode *strength = graph->create_node<MathNode>();
+  strength->set_math_type(NODE_MATH_MULTIPLY);
+  strength->set_value2(src.fire_strength);
+  graph->connect(square->output("Value"), strength->input("Value1"));
+  graph->connect(strength->output("Value"), pv->input("Emission Strength"));
+  MapRangeNode *kelvin = graph->create_node<MapRangeNode>();
+  kelvin->set_range_type(NODE_MAP_RANGE_LINEAR);
+  kelvin->set_from_min(0.0f);
+  kelvin->set_from_max(1.0f);
+  kelvin->set_to_min(800.0f);
+  kelvin->set_to_max(6500.0f);
+  graph->connect(heat->output("Result"), kelvin->input("Value"));
+  BlackbodyNode *blackbody = graph->create_node<BlackbodyNode>();
+  graph->connect(kelvin->output("Result"), blackbody->input("Temperature"));
+  /* MixColorNode, not the legacy MixNode: Cycles' volume optimiser asks
+   * the legacy node for a "Factor" input it doesn't have and crashes
+   * whenever the blend isn't folded away (0 < fire_blackbody < 1). */
+  MixColorNode *mix = graph->create_node<MixColorNode>();
+  mix->set_blend_type(NODE_MIX_BLEND);
+  mix->set_fac(std::clamp(src.fire_blackbody, 0.0f, 1.0f));
+  mix->set_a(f3(src.fire_color));
+  graph->connect(blackbody->output("Color"), mix->input("B"));
+  graph->connect(mix->output("Result"), pv->input("Emission Color"));
+}
+
+/* The Principled Volume an OcVolume renders with. */
+Shader *volume_shader(Scene *scene, const OcVolume &src, bool has_temperature, bool has_flame)
+{
+  unique_ptr<ShaderGraph> graph = make_unique<ShaderGraph>();
+  PrincipledVolumeNode *pv = graph->create_node<PrincipledVolumeNode>();
+  pv->set_color(f3(src.color));
+  pv->set_density(src.density_scale);
+  pv->set_density_attribute(ustring("density"));
+  pv->set_color_attribute(ustring());
+  pv->set_absorption_color(f3(src.absorption_color));
+  pv->set_anisotropy(src.anisotropy);
+  /* Temperature: the grid plus the offset, linked, so the attribute isn't
+   * multiplied in as Principled Volume's own Temperature Attribute is. */
+  pv->set_temperature_attribute(ustring());
+  pv->set_blackbody_intensity(has_temperature ? src.blackbody_intensity : 0.0f);
+  pv->set_blackbody_tint(f3(src.blackbody_tint));
+  if (has_temperature && src.blackbody_intensity > 0.0f) {
+    AttributeNode *temperature = graph->create_node<AttributeNode>();
+    temperature->set_attribute(ustring("temperature"));
+    MathNode *add = graph->create_node<MathNode>();
+    add->set_math_type(NODE_MATH_ADD);
+    add->set_value2(src.temperature_offset);
+    graph->connect(temperature->output("Fac"), add->input("Value1"));
+    graph->connect(add->output("Value"), pv->input("Temperature"));
+  }
+  pv->set_emission_color(f3(src.flame_color));
+  pv->set_emission_strength(0.0f);
+  if (has_flame && src.flame_strength > 0.0f) {
+    AttributeNode *flame = graph->create_node<AttributeNode>();
+    flame->set_attribute(ustring("flame"));
+    MathNode *scale = graph->create_node<MathNode>();
+    scale->set_math_type(NODE_MATH_MULTIPLY);
+    scale->set_value2(src.flame_strength);
+    graph->connect(flame->output("Fac"), scale->input("Value1"));
+    graph->connect(scale->output("Value"), pv->input("Emission Strength"));
+  }
+  if (has_temperature && src.fire_strength > 0.0f && (!has_flame || src.flame_strength <= 0.0f)) {
+    volume_fire(graph.get(), pv, src);
+  }
+  graph->connect(pv->output("Volume"), graph->output()->input("Volume"));
+  Shader *shader = scene->create_node<Shader>();
+  shader->set_volume_interpolation_method(src.smooth ? VOLUME_INTERPOLATION_CUBIC :
+                                                       VOLUME_INTERPOLATION_LINEAR);
+  shader->set_graph(std::move(graph));
+  shader->tag_update(scene);
+  return shader;
+}
+#endif
+
+/* Smoke and fire: one Cycles Volume per OcVolume, built anew each render. */
+void sync_volumes(Kept &kept, Scene *scene, const OcSettings &s)
+{
+  delete_any(scene, kept.volume_objects);
+  delete_any(scene, kept.volume_geometry);
+  delete_any(scene, kept.volume_shaders);
+  kept.volume_objects.clear();
+  kept.volume_geometry.clear();
+  kept.volume_shaders.clear();
+#if defined(WITH_OPENVDB) && defined(WITH_NANOVDB)
+  for (uint32_t k = 0; s.volumes != nullptr && k < s.volume_count; k++) {
+    const OcVolume &src = s.volumes[k];
+    Volume *volume = scene->create_node<Volume>();
+    const bool has_density = add_volume_grid(
+        scene, volume, src, src.density, src.density_grid, ATTR_STD_VOLUME_DENSITY, "density");
+    const bool has_temperature = add_volume_grid(scene,
+                                                 volume,
+                                                 src,
+                                                 src.temperature,
+                                                 src.temperature_grid,
+                                                 ATTR_STD_VOLUME_TEMPERATURE,
+                                                 "temperature");
+    const bool has_flame = add_volume_grid(
+        scene, volume, src, src.flame, src.flame_grid, ATTR_STD_VOLUME_FLAME, "flame");
+    if (!has_density && !has_temperature && !has_flame) {
+      scene->delete_node(volume);
+      continue;
+    }
+    volume->merge_grids(scene);
+    volume->set_object_space(true);
+    if (src.step_scale > 0.0f && src.voxel_size > 0.0f) {
+      volume->set_step_size(src.step_scale * src.voxel_size);
+    }
+    Shader *shader = volume_shader(scene, src, has_temperature, has_flame);
+    array<Node *> used_shaders;
+    used_shaders.push_back_slow(shader);
+    volume->set_used_shaders(used_shaders);
+    Object *object = scene->create_node<Object>();
+    object->set_geometry(volume);
+    const float *m = src.transform;
+    object->set_tfm(
+        make_transform(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11]));
+    object->name = ustring(src.name != nullptr ? src.name : "");
+    volume->tag_update(scene, true);
+    object->tag_update(scene);
+    kept.volume_objects.insert(object);
+    kept.volume_geometry.insert(volume);
+    kept.volume_shaders.insert(shader);
+  }
+#else
+  (void)scene;
+  (void)s;
+#endif
+}
+
 void sync_scene(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_count, const OcSettings &s)
 {
   sync_camera(scene, s);
@@ -3630,6 +3864,7 @@ void sync_scene(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_co
   sync_world(kept, scene, s);
   sync_lights(kept, scene, s);
   sync_meshes(kept, scene, meshes, mesh_count, s);
+  sync_volumes(kept, scene, s);
 }
 
 /* Set once a GPU render fails (no kernel for this card, a driver or HIP
@@ -4606,6 +4841,15 @@ extern "C" const char *oc_cycles_version(void)
   return CYCLES_VERSION_STRING;
 }
 
+extern "C" uint32_t oc_volumes_supported(void)
+{
+#if defined(WITH_OPENVDB) && defined(WITH_NANOVDB)
+  return 1;
+#else
+  return 0;
+#endif
+}
+
 extern "C" uint32_t oc_has_optix(void)
 {
   for (const DeviceInfo &info : Device::available_devices(DEVICE_MASK_OPTIX)) {
@@ -4665,6 +4909,8 @@ extern "C" size_t oc_struct_size(uint32_t which)
       return sizeof(OcNodeValue);
     case OC_STRUCT_NODE_LINK:
       return sizeof(OcNodeLink);
+    case OC_STRUCT_VOLUME:
+      return sizeof(OcVolume);
     default:
       return 0;
   }

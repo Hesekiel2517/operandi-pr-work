@@ -19,6 +19,9 @@ pub(crate) const PROFILES_FOLDER: &str = "Profiles";
 pub(crate) struct ProfileLibrary {
     /// The user's saved profiles, sorted by name.
     pub(crate) user: Vec<Arc<CustomProfile>>,
+    /// The same 1D profiles grouped by folder relative to Presets, with
+    /// ancestor folders included for navigation in Content Browse.
+    pub(crate) folders: BTreeMap<PathBuf, Vec<Arc<CustomProfile>>>,
     /// The open Save Profile Preset dialog.
     save: Option<SaveProfileDialog>,
 }
@@ -128,10 +131,27 @@ fn options_from(values: &form::Values) -> SaveProfileOptions {
 impl Operandi {
     /// Reads the user's profiles again (startup and after a save).
     pub(crate) fn reload_profiles(&mut self) {
-        self.profile_library.user = pp::find_profiles(&self.environment.paths().presets())
-            .into_iter()
-            .map(|(_, p)| Arc::new(p))
-            .collect();
+        let root = self.environment.paths().presets();
+        let library = &mut self.profile_library;
+        library.user.clear();
+        library.folders.clear();
+        for (path, profile) in pp::find_profiles(&root) {
+            let profile = Arc::new(profile);
+            library.user.push(profile.clone());
+            if profile.dimension == ProfileDimension::OneD
+                && let Ok(relative) = path.strip_prefix(&root)
+                && let Some(folder) = relative.parent()
+            {
+                library
+                    .folders
+                    .entry(folder.to_owned())
+                    .or_default()
+                    .push(profile);
+                for parent in folder.ancestors().skip(1) {
+                    library.folders.entry(parent.to_owned()).or_default();
+                }
+            }
+        }
     }
 
     /// Whether the active item holds a curve to save as a profile.

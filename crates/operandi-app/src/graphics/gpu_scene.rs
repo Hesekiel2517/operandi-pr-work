@@ -1567,30 +1567,50 @@ impl From<Shared<Mesh>> for MeshRef {
 /// against it, and holding the open copy here kept that copy alive for
 /// as long as the item was drawn: the packed store saved nothing, and a
 /// view of the mesh opened it again every frame.
-#[derive(Clone, PartialEq)]
+///
+/// An open key also carries the slot's `MeshSlot::content_id`, so a mesh
+/// the idle packer packed (huge-scene E3e) keeps its geometry: the open key
+/// it was built under and the packed key it has now name the same content.
+/// `Resident::reused` then swaps the stored key for the packed one, which
+/// lets go of the open copy.
+#[derive(Clone)]
 enum KeyMesh {
-    Open(MeshRef),
+    Open(MeshRef, usize),
     Packed(usize),
+}
+impl PartialEq for KeyMesh {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Open(a, _), Self::Open(b, _)) => a == b,
+            (Self::Packed(a), Self::Packed(b)) => a == b,
+            (Self::Open(_, a), Self::Packed(b)) | (Self::Packed(b), Self::Open(_, a)) => a == b,
+        }
+    }
 }
 impl KeyMesh {
     fn of(item: &Item) -> Self {
         if item.mesh.has_packed() {
             Self::Packed(item.mesh.cache_id())
         } else {
-            Self::Open(MeshRef(item.mesh.shared().clone()))
+            Self::Open(MeshRef(item.mesh.shared().clone()), item.mesh.content_id())
         }
+    }
+    /// An open key met by the same content packed: the packed key, which
+    /// holds no open copy.
+    fn packed_instead(&self, now: &Self) -> bool {
+        matches!((self, now), (Self::Open(..), Self::Packed(_)))
     }
     /// The open mesh an edit is patched against, for an editable mesh.
     fn open(&self) -> Option<&Shared<Mesh>> {
         match self {
-            Self::Open(mesh) => Some(&mesh.0),
+            Self::Open(mesh, _) => Some(&mesh.0),
             Self::Packed(_) => None,
         }
     }
     /// `MeshSlot::cache_id` of the mesh the key was made from.
     fn cache_id(&self) -> usize {
         match self {
-            Self::Open(mesh) => mesh.0.addr(),
+            Self::Open(mesh, _) => mesh.0.addr(),
             Self::Packed(id) => *id,
         }
     }
@@ -1618,7 +1638,7 @@ struct PickedMemo {
 }
 
 /// What an item's geometry depends on; equal keys reuse the geometry.
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 struct Key {
     /// Only an edited mesh below the usual compact-wire threshold can
     /// change wire format solely because the driver changed its budget.
@@ -1641,11 +1661,61 @@ struct Key {
     patched: bool,
     /// HT-5/HT-6: what the tints show.
     tints: Tints,
+    /// The item whose materials it shows (`shade_id`). Two items may still
+    /// share lists when their looks agree (`MaterialLooks::same_looks`).
+    shade: u64,
+}
+
+impl Key {
+    /// Equal but for the item whose materials they show.
+    fn alike(&self, other: &Self) -> bool {
+        let Self {
+            budget_wire,
+            mesh,
+            selected,
+            subdivision,
+            smoothing,
+            palette,
+            materials,
+            elements,
+            show_locked,
+            patched,
+            tints,
+            shade: _,
+        } = self;
+        *budget_wire == other.budget_wire
+            && *mesh == other.mesh
+            && *selected == other.selected
+            && *subdivision == other.subdivision
+            && *smoothing == other.smoothing
+            && *palette == other.palette
+            && *materials == other.materials
+            && *elements == other.elements
+            && *show_locked == other.show_locked
+            && *patched == other.patched
+            && *tints == other.tints
+    }
+}
+
+impl PartialEq for Key {
+    fn eq(&self, other: &Self) -> bool {
+        self.shade == other.shade && self.alike(other)
+    }
+}
+
+/// The item whose materials `item` shows: its own, but an Instancer's copy
+/// (or a batch of them) shows its prototype's, item masks included, as it
+/// does in renders.
+fn shade_id(item: &Item) -> u64 {
+    match operandi_core::replicator::copy_replicator(item.id) {
+        Some(_) => item.instance_of.unwrap_or(item.id),
+        None => item.id,
+    }
 }
 
 /// What the viewport takes from the scene's shader tree (shader_eval.rs):
 /// each polygon's colour is the tree folded for its item, material tag and
-/// part, the same way renders fold it, then Diffuse Color × Diffuse Amount
+/// part, the same way renders fold it, then `Surface::viewport_base`
 /// worked out on the CPU (images stand in as their average colour until
 /// the viewport draws image maps). Polygons whose colour comes out at the
 /// tree's defaults keep the theme's plain fill colour, so a scene without
@@ -1769,7 +1839,9 @@ impl MaterialLooks {
                 tree
             }
             // The Library left out, references resolved (layer menu §4).
-            _ => scene.shader_tree.resolved().into_owned(),
+            _ => scene
+                .with_shown_images(scene.shader_tree.resolved())
+                .into_owned(),
         });
         looks.mapped &= untouched;
         looks.untextured_tree = looks.tree.as_ref().and_then(untextured_tree);
@@ -1800,6 +1872,7 @@ impl MaterialLooks {
                     width: 0,
                     height: 0,
                     colorspace: Default::default(),
+                    sequence: None,
                 };
                 looks.images.insert(id, image(&picture));
                 looks.graph_images.insert(path, id);
@@ -1877,7 +1950,7 @@ impl MaterialLooks {
         let (base, textures) = self.base(item, material, part, sets)?;
         (textures && base.varies_by_pattern()).then_some(base)
     }
-    /// A polygon context's Diffuse Color × Amount, and whether the winning
+    /// A polygon context's viewport colour (`Surface::viewport_base`), and whether the winning
     /// shader shows textures in the viewport.
     fn base(
         &self,
@@ -1892,12 +1965,7 @@ impl MaterialLooks {
     fn base_of(
         surface: &operandi_core::shader_eval::Surface,
     ) -> (operandi_core::shader_eval::Expr, bool) {
-        use operandi_core::shader_eval::{Ch, Expr};
-        let base = Expr::times(
-            surface.get(Ch::DiffuseColor).clone(),
-            surface.get(Ch::DiffuseAmount).clone(),
-        );
-        (base, surface.shader.gl_display)
+        (surface.viewport_base(), surface.shader.gl_display)
     }
     /// The tree folded for one polygon context, `None` for the plain fill.
     fn surface(
@@ -1993,15 +2061,16 @@ impl MaterialLooks {
         use operandi_core::blender_principled::Params;
         use operandi_core::shader_eval::Ch;
         use operandi_core::shader_tree::ShadingModel;
-        // The other styles draw Diffuse Color × Amount; the renderer's base
-        // colour is Diffuse Color alone, except in Physically Based. A
-        // textured Amount can't be taken back out, so it stays in
-        // (provisional, VM-Q01). A polygon drawn in the plain fill shows
-        // the theme's colour, not the material's, so keeps it as it is.
+        // Principled draws Diffuse Color alone in every style. The other
+        // models draw Diffuse Color × Amount in the other styles, while the
+        // renderer multiplies only for Physically Based. A textured Amount
+        // can't be taken back out, so it stays in (provisional, VM-Q01). A
+        // polygon drawn in the plain fill shows the theme's colour, not the
+        // material's, so keeps it as it is.
         let amount = surface.get(Ch::DiffuseAmount).constant();
         let base_scale = match (surface.shading_model, amount) {
             _ if plain => 1.,
-            (ShadingModel::PhysicallyBased, _) => 1.,
+            (ShadingModel::Principled | ShadingModel::PhysicallyBased, _) => 1.,
             (_, Some([a, ..])) if a > 1e-4 => 1. / a,
             _ => 1.,
         };
@@ -2281,7 +2350,10 @@ impl MaterialLooks {
     /// surface the item shows. Says no whenever that isn't cheap to tell
     /// (selection-set masks, a changed image or locator), and when `old`'s
     /// instance numbers aren't this table's (`ProgramTable::follows`).
-    fn same_surfaces(&self, old: &Self, item: &Item) -> bool {
+    /// `moving`: items move through matrices this frame, so an item's
+    /// Texture Locator frames may differ only because it moved; its
+    /// geometry is built again when it settles (`Resident::set_moving`).
+    fn same_surfaces(&self, old: &Self, item: &Item, moving: bool) -> bool {
         let same_images = self.images.len() == old.images.len()
             && self.images.iter().zip(&old.images).all(|(a, b)| {
                 a.0 == b.0
@@ -2291,7 +2363,7 @@ impl MaterialLooks {
                         _ => false,
                     }
             });
-        let id = item.id;
+        let id = shade_id(item);
         if !self.programs.follows(&old.programs)
             || self.all_flat != old.all_flat
             || !self.set_names.is_empty()
@@ -2299,7 +2371,7 @@ impl MaterialLooks {
             || !same_images
             || self.graph_images != old.graph_images
             || self.locators != old.locators
-            || self.frames.get(&id) != old.frames.get(&id)
+            || (!moving && self.frames.get(&id) != old.frames.get(&id))
             || self.graph_spaces.get(&id) != old.graph_spaces.get(&id)
         {
             return false;
@@ -2328,7 +2400,7 @@ impl MaterialLooks {
         let from = old.programs.lock();
         let mut to = self.programs.lock();
         for (tag, part) in Self::contexts(&item.mesh.face_summary()) {
-            let key = (item.id, tag.to_owned(), part.map(str::to_owned), 0);
+            let key = (shade_id(item), tag.to_owned(), part.map(str::to_owned), 0);
             if let Some(found) = from.contexts.get(&key) {
                 to.contexts.entry(key).or_insert_with(|| found.clone());
             }
@@ -2377,10 +2449,10 @@ fn masked_set_names(tree: &operandi_core::shader_tree::ShaderTree) -> Vec<String
     names.into_iter().map(str::to_owned).collect()
 }
 
-/// Diffuse Color × Diffuse Amount of an untouched tree: polygons that
+/// The viewport colour of an untouched tree's material: polygons that
 /// come out at it keep the plain fill.
 fn plain_base() -> [f64; 3] {
-    use operandi_core::shader_eval::{Ch, Context, Expr};
+    use operandi_core::shader_eval::Context;
     static PLAIN: std::sync::OnceLock<[f64; 3]> = std::sync::OnceLock::new();
     *PLAIN.get_or_init(|| {
         let s = operandi_core::shader_tree::ShaderTree::default().evaluate(&Context {
@@ -2391,11 +2463,7 @@ fn plain_base() -> [f64; 3] {
             sets: &[],
             locators: &[],
         });
-        Expr::times(
-            s.get(Ch::DiffuseColor).clone(),
-            s.get(Ch::DiffuseAmount).clone(),
-        )
-        .eval(&|_, _| [0.; 4])
+        s.viewport_base().eval(&|_, _| [0.; 4])
     })
 }
 
@@ -2838,6 +2906,11 @@ impl Default for ProgramTable {
 /// material edits starts over (one whole rebuild) rather than grow the
 /// table without end.
 const CARRY_INSTANCES: usize = 1 << 16;
+/// Generated functions past which a table isn't carried on: a material
+/// value baked into a texture's function makes a new one each time it
+/// changes (an animated value, every frame), and the old ones are never
+/// taken out.
+const CARRY_PROGRAMS: usize = 256;
 /// Earlier tables a carried table remembers (`ProgramTable::line`): an
 /// item not drawn for this many material edits is built again.
 const CARRY_LINE: usize = 64;
@@ -2872,6 +2945,7 @@ impl ProgramTable {
     fn carried(&self, keep_textures: bool) -> Option<Self> {
         let rows = self.lock();
         if rows.instances.len() > CARRY_INSTANCES
+            || rows.bodies.len() + rows.lists.len() > CARRY_PROGRAMS
             || (!keep_textures
                 && !(rows.bodies.is_empty() && rows.lists.is_empty() && rows.images.is_empty()))
         {
@@ -3087,10 +3161,10 @@ pub struct GpuMaterials {
 /// frame so the tree is folded again only when one changes.
 #[derive(Clone, Default, PartialEq)]
 struct LookInputs {
-    tree: operandi_core::shader_tree::ShaderTree,
-    materials: std::collections::BTreeMap<String, operandi_core::Material>,
+    tree: operandi_core::Shared<operandi_core::shader_tree::ShaderTree>,
+    materials: operandi_core::Shared<std::collections::BTreeMap<String, operandi_core::Material>>,
     parents: Vec<(u64, Option<u64>)>,
-    images: Vec<operandi_core::backdrop::SceneImage>,
+    images: operandi_core::Shared<Vec<operandi_core::backdrop::SceneImage>>,
     /// Painted images' pixels (compared by buffer, not by pixel).
     paint: operandi_core::paint::PaintImages,
     locators: Vec<(
@@ -3338,6 +3412,9 @@ pub struct Resident {
     /// it was set for.
     settle_budget: usize,
     settle_pass: Option<u64>,
+    /// Items move this frame through matrices (playback, scrubbing, a
+    /// live drag: `set_moving`), and settle at their places afterwards.
+    moving: bool,
     /// Each item's selected polygons as a shared set (`picked_set`).
     picked_sets: operandi_core::fxhash::FxHashMap<u64, PickedMemo>,
     /// Whether an item kept its old geometry through a matrix this frame
@@ -3746,7 +3823,7 @@ impl Resident {
             if let Some(table) = self
                 .materials
                 .programs
-                .carried(looks.only_diffuse_edit(&self.materials))
+                .carried(looks.only_material_values_edit(&self.materials))
             {
                 looks.programs = Arc::new(table);
             }
@@ -3777,7 +3854,7 @@ impl Resident {
             // A newly assigned uniform material needs its draw reference even
             // when it starts at exactly the same colour as the old fill.
             if looks.diffuse_tag(item, entry.key.patched).is_some()
-                || !looks.same_surfaces(old, item)
+                || !looks.same_surfaces(old, item, self.moving)
             {
                 return;
             }
@@ -3895,6 +3972,11 @@ impl Resident {
         drop(table);
         self.gpu_materials = Some((ptr, version, m.clone()));
         Some(m)
+    }
+    /// The average colour of scene image `id` as the viewport reads it now.
+    #[cfg(test)]
+    pub(crate) fn shown_average(&self, id: u64) -> Option<[f64; 4]> {
+        self.materials.images.get(&id)?.as_ref()?.average
     }
     /// `set_materials` for the viewport: folds `scene`'s shader tree again
     /// only when the tree, the stored materials, the item hierarchy or the
@@ -4142,6 +4224,7 @@ impl Resident {
             show_locked: show_locked(),
             patched,
             tints: tints().for_item(item.id),
+            shade: shade_id(item),
         }
     }
 
@@ -4709,7 +4792,10 @@ impl Resident {
             // Lists given back can't be uploaded for one more item: the
             // card must still hold them.
             let usable = !source.geometry.released || on_card(source.generation);
-            (usable && key.materials.same_looks(from, item.id, &item.mesh)).then(|| {
+            let looks = key
+                .materials
+                .same_looks(source.key.shade, key.shade, &item.mesh);
+            (usable && looks).then(|| {
                 (
                     source.geometry.clone(),
                     source.generation,
@@ -4753,7 +4839,7 @@ impl Resident {
     fn sharer(&mut self, id: u64, key: &Key) -> Option<u64> {
         let addr = key.mesh.cache_id();
         let &from = self.by_mesh.get(&addr)?;
-        let fits = |other: u64, e: &Entry| other != id && e.pool != 0 && e.key == *key;
+        let fits = |other: u64, e: &Entry| other != id && e.pool != 0 && e.key.alike(key);
         match self.items.get(&from) {
             Some(e) if e.key.mesh.cache_id() == addr => fits(from, e).then_some(from),
             _ => {
@@ -4833,7 +4919,11 @@ impl Resident {
     /// The cached geometry when nothing it depends on changed: as it is,
     /// or, when only its placement did, through a matrix (`delta`).
     fn reused(&mut self, item: &Item, key: &Key, matrix: DMat4, live: bool) -> Option<Drawn> {
-        let entry = self.items.get(&item.id).filter(|e| e.key == *key)?;
+        let entry = self.items.get_mut(&item.id).filter(|e| e.key == *key)?;
+        if entry.key.mesh.packed_instead(&key.mesh) {
+            entry.key.mesh = key.mesh.clone();
+        }
+        let entry = &*entry;
         if let Some(d) = delta(matrix, entry.matrix, live) {
             return Some((entry.geometry.clone(), entry.generation, None, d));
         }
@@ -4868,6 +4958,7 @@ impl Resident {
                 && entry.key.elements == key.elements
                 && entry.key.show_locked == key.show_locked
                 && entry.key.tints == key.tints
+                && entry.key.shade == key.shade
         })
     }
 
@@ -5075,6 +5166,13 @@ impl Resident {
         (geometry, generation, None, glam::Mat4::IDENTITY)
     }
 
+    /// Whether items move through matrices this frame (the view's
+    /// `live`): a material edit then keeps the geometry of an item whose
+    /// Texture Locator frames changed only because it moved
+    /// (`MaterialLooks::same_surfaces`); it settles once time stops.
+    pub fn set_moving(&mut self, moving: bool) {
+        self.moving = moving;
+    }
     /// Starts frame `pass` (egui's pass number): placement-only rebuilds get
     /// a fresh budget. Several views drawing in one frame share it.
     pub fn begin_frame(&mut self, pass: u64) {
@@ -5978,6 +6076,8 @@ struct Source<'a> {
     /// Patch polygons whose material has a program: their UVs.
     patch_uvs: std::cell::RefCell<Vec<(usize, PatchUv)>>,
     smoothing: &'a SmoothingSettings,
+    /// The mesh's hard edges, when shading breaks at them.
+    hard: Option<operandi_core::hard_edge_map::HardShading<'a>>,
     materials: &'a MaterialLooks,
     point_faces: Held<'a, operandi_core::topology_cache::PointFaces>,
     /// The polygon across each side (`plain_sides`).
@@ -6313,6 +6413,11 @@ impl<'a> Source<'a> {
             patch_looks: Default::default(),
             patch_uvs: Default::default(),
             smoothing,
+            hard: if full {
+                operandi_core::hard_edge_map::HardShading::whole(&item.mesh, smoothing)
+            } else {
+                operandi_core::hard_edge_map::HardShading::near(&item.mesh, smoothing)
+            },
             materials,
             point_faces: match lent {
                 Some(l) => Held::Lent(l.point_faces),
@@ -6488,7 +6593,9 @@ impl<'a> Source<'a> {
         operandi_core::shading::corner_normal(
             mesh,
             self.smoothing,
+            self.hard.as_ref(),
             f,
+            v,
             self.point_faces.of(v),
             flat,
             |g| {
@@ -7000,7 +7107,10 @@ impl<'a> Source<'a> {
         self.patterned
             .borrow_mut()
             .entry(key)
-            .or_insert_with(|| self.materials.pattern(self.item.id, key.0, key.1, key.2))
+            .or_insert_with(|| {
+                self.materials
+                    .pattern(shade_id(self.item), key.0, key.1, key.2)
+            })
             .clone()
     }
 
@@ -7023,7 +7133,10 @@ impl<'a> Source<'a> {
         self.programs
             .borrow_mut()
             .entry(key)
-            .or_insert_with(|| self.materials.program(self.item.id, key.0, key.1, key.2))
+            .or_insert_with(|| {
+                self.materials
+                    .program(shade_id(self.item), key.0, key.1, key.2)
+            })
             .clone()
     }
 
@@ -7053,11 +7166,10 @@ impl<'a> Source<'a> {
 
     fn look(&self, f: usize) -> Looked {
         let key = self.look_key(f);
-        *self
-            .looked
-            .borrow_mut()
-            .entry(key)
-            .or_insert_with(|| self.materials.look(self.item.id, key.0, key.1, key.2))
+        *self.looked.borrow_mut().entry(key).or_insert_with(|| {
+            self.materials
+                .look(shade_id(self.item), key.0, key.1, key.2)
+        })
     }
 
     /// The selected polygons' wire in the selection color, drawn on top,
@@ -7129,15 +7241,18 @@ fn selection_changes(
 
 /// Polygons whose own look changed between `old` and `new` (material,
 /// part, label, smooth), for the quick update; `None` when something it
-/// can't place changed (corner colours or normals, smoothing labels), so
+/// can't place changed (corner colours or normals, smoothing labels, hard
+/// edges), so
 /// the item is built again (Astra P6-002: Set Part or Set Material on an
 /// existing tag kept the old face colours).
 pub fn look_dirty_faces(old: &Mesh, new: &Mesh) -> Option<Vec<usize>> {
+    use operandi_core::hard_edge_map::hard_edges;
     let (a, b) = (&old.attributes, &new.attributes);
     if !operandi_core::Shared::same(a, b)
         && (a.corner_colors != b.corner_colors
             || a.corner_normals != b.corner_normals
-            || a.smoothing_labels != b.smoothing_labels)
+            || a.smoothing_labels != b.smoothing_labels
+            || hard_edges(old) != hard_edges(new))
     {
         return None;
     }
@@ -9126,8 +9241,8 @@ mod tests {
         scene.materials.insert("Red".into(), red);
         let g = build(&mut resident, &scene);
         let face0 = &g.fill[g.fill_ranges[0].clone()];
-        // Diffuse Color × Diffuse Amount (80 %), as renders take it.
-        assert!(face0.iter().all(|v| v.color == linear([0.8, 0., 0.])));
+        // Diffuse Color alone (Principled), as renders take it.
+        assert!(face0.iter().all(|v| v.color == linear([1., 0., 0.])));
         // Smoothing off: zero normals, which the shader draws flat.
         assert!(face0.iter().all(|v| v.normal == [0.; 3]));
         let face1 = &g.fill[g.fill_ranges[1].clone()];
@@ -9150,9 +9265,60 @@ mod tests {
         resident.set_materials(MaterialLooks::of(&scene));
         let g = resident.item(&item, DMat4::IDENTITY, None, None, &wide).0;
         let face1 = &g.fill[g.fill_ranges[1].clone()];
-        assert!(face1.iter().all(|v| v.color == linear([0., 0., 0.8])));
+        assert!(face1.iter().all(|v| v.color == linear([0., 0., 1.])));
         let face2 = &g.fill[g.fill_ranges[2].clone()];
         assert!(face2.iter().all(|v| v.color == palette::solid()));
+    }
+
+    /// KC-63: the view breaks smoothing at hard edges as exports and renders
+    /// do, whether the mesh is built whole or some polygons are rewritten,
+    /// and marking an edge rebuilds the drawn mesh.
+    #[test]
+    fn the_view_shades_hard_edges_as_exports_do() {
+        use operandi_core::hard_edge_map::set_hard_edges;
+        let soft = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 2).unwrap();
+        let mut hard = soft.clone();
+        // The outline of the first polygon.
+        let v = hard.faces[0].vertices.clone();
+        let outline = (0..v.len())
+            .map(|i| operandi_core::topology::edge_key(v[i], v[(i + 1) % v.len()]))
+            .collect();
+        set_hard_edges(&mut hard, outline);
+        assert_eq!(look_dirty_faces(&soft, &hard), None);
+        assert_eq!(look_dirty_faces(&hard, &soft), None);
+        let mut scene = operandi_core::Scene::default();
+        scene.new_mesh().unwrap();
+        scene.items[0].mesh = hard.into();
+        let item = &scene.items[0];
+        let materials = MaterialLooks::of(&scene);
+        for crease_by_hard_edges in [true, false] {
+            let wide = SmoothingSettings {
+                angle: 100.,
+                crease_by_hard_edges,
+                ..Default::default()
+            };
+            let want = operandi_core::shading::mesh_corner_normals(&item.mesh, &wide);
+            for full in [true, false] {
+                let source = Source::patched(
+                    item,
+                    DMat4::IDENTITY,
+                    &None,
+                    None,
+                    None,
+                    &wide,
+                    &materials,
+                    full,
+                    None,
+                );
+                for (f, face) in item.mesh.faces.iter().enumerate() {
+                    let flat = source.face_normal(f);
+                    for (c, &v) in face.vertices.iter().enumerate() {
+                        let n = source.corner_normal(f, v, flat);
+                        assert!((n - want[f][c]).length() < 1e-9, "polygon {f} corner {c}");
+                    }
+                }
+            }
+        }
     }
 
     /// Selected polygons fill with the selection colour and carry the
@@ -9394,7 +9560,7 @@ mod tests {
         });
         assert!(scene.materials.is_empty());
         let g = fill_of(&scene, MaterialLooks::of(&scene));
-        assert_eq!(face_color(&g, 0), linear([0.5, 0., 0.]));
+        assert_eq!(face_color(&g, 0), linear([1., 0., 0.]));
         assert_eq!(face_color(&g, 1), palette::solid());
         // A Base Material edit colours every other polygon.
         let base = base_material(&scene.shader_tree);
@@ -9405,8 +9571,55 @@ mod tests {
             }
         });
         let g = fill_of(&scene, MaterialLooks::of(&scene));
-        assert_eq!(face_color(&g, 0), linear([0.5, 0., 0.]));
+        assert_eq!(face_color(&g, 0), linear([1., 0., 0.]));
         assert_eq!(face_color(&g, 1), linear([0., 1., 0.]));
+    }
+
+    /// DFA-01 (Jason, 2026-12-23): Principled ignores Diffuse Amount in the
+    /// viewport as it does in renders, also from a layer; the other models
+    /// multiply by it.
+    #[test]
+    fn principled_ignores_diffuse_amount_in_the_viewport() {
+        use operandi_core::shader_tree::{
+            NewLayer, NodeKind, ShadingModel, TextureEffect, TextureSource,
+        };
+        let mut scene = tagged_scene();
+        let id = scene
+            .shader_tree
+            .ensure_material("Red", &Default::default())
+            .unwrap();
+        let colour = |scene: &mut operandi_core::Scene, model, amount| {
+            set_node(&mut scene.shader_tree, id, |n| {
+                if let NodeKind::Material(m) = &mut n.kind {
+                    m.shading_model = model;
+                    m.diffuse_color = [1., 0., 0.];
+                    m.diffuse_amount = amount;
+                }
+            });
+            face_color(&fill_of(scene, MaterialLooks::of(scene)), 0)
+        };
+        for amount in [1., 0.5, 0.] {
+            let drawn = colour(&mut scene, ShadingModel::Principled, amount);
+            assert_eq!(drawn, linear([1., 0., 0.]), "{amount}");
+        }
+        for model in [ShadingModel::Traditional, ShadingModel::PhysicallyBased] {
+            let drawn = colour(&mut scene, model, 0.5);
+            assert_eq!(drawn, linear([0.5, 0., 0.]), "{model:?}");
+        }
+        let layer = scene.shader_tree.add(NewLayer::Constant, None).unwrap();
+        set_node(&mut scene.shader_tree, layer, |n| {
+            if let NodeKind::Texture(t) = &mut n.kind {
+                t.effect = TextureEffect::DiffuseAmount;
+                t.source = TextureSource::Constant {
+                    color: [1.; 3],
+                    value: 0.25,
+                };
+            }
+        });
+        let drawn = colour(&mut scene, ShadingModel::Traditional, 1.);
+        assert_eq!(drawn, linear([0.25, 0., 0.]), "the layer counts");
+        let drawn = colour(&mut scene, ShadingModel::Principled, 1.);
+        assert_eq!(drawn, linear([1., 0., 0.]));
     }
 
     /// #264: a group masked by a Selection Set (G-01) colours the polygons
@@ -9438,7 +9651,7 @@ mod tests {
                 m.diffuse_amount = 0.5;
             }
         });
-        let red = linear([0.5, 0., 0.]);
+        let red = linear([1., 0., 0.]);
         let looks = MaterialLooks::of(&scene);
         let g = fill_of(&scene, looks.clone());
         assert_eq!(face_color(&g, 1), red);
@@ -9586,6 +9799,8 @@ mod tests {
         set_node(&mut scene.shader_tree, id, |n| {
             if let NodeKind::Material(m) = &mut n.kind {
                 m.copy_from(&red);
+                // Principled draws Diffuse Color alone, so has no scale.
+                m.shading_model = operandi_core::shader_tree::ShadingModel::Traditional;
                 m.metallic = 1.;
                 m.roughness = 0.2;
             }
@@ -9755,7 +9970,6 @@ mod tests {
                 });
             });
         };
-        let amount = operandi_core::Material::default().diffuse as f32;
         // Masked to another item: this one keeps the plain fill.
         mask(&mut scene, ItemMask::Item(item + 1));
         let g = fill_of(&scene, MaterialLooks::of(&scene));
@@ -9763,7 +9977,7 @@ mod tests {
         // Masked to the item group above it: blue.
         mask(&mut scene, ItemMask::ItemGroup(item + 100));
         let g = fill_of(&scene, MaterialLooks::of(&scene));
-        assert_eq!(face_color(&g, 1), linear([0., 0., amount]));
+        assert_eq!(face_color(&g, 1), linear([0., 0., 1.]));
 
         // An image map stands in as the picture's average colour.
         set_node(&mut scene.shader_tree, constant, |n| {
@@ -9781,11 +9995,12 @@ mod tests {
             width: 1,
             height: 1,
             colorspace: Default::default(),
+            sequence: None,
         });
         let green_image = Arc::new(ImageData::new(1, 1, vec![0, 255, 0, 255]));
         let green = |_: &operandi_core::backdrop::SceneImage| Some(green_image.clone());
         let g = fill_of(&scene, MaterialLooks::with_images(&scene, green));
-        assert_eq!(face_color(&g, 1), linear([0., amount, 0.]));
+        assert_eq!(face_color(&g, 1), linear([0., 1., 0.]));
         // GL Display off on the shader: no textures in the viewport.
         let shader = scene
             .shader_tree
@@ -9836,6 +10051,7 @@ mod tests {
             width: 2,
             height: 2,
             colorspace: Default::default(),
+            sequence: None,
         });
         scene
     }

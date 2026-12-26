@@ -173,7 +173,7 @@ impl Operandi {
             .map(|i| i.name.clone())
             .unwrap_or_default();
         self.status = "LXO imported as an unsaved native document · review import results".into();
-        self.frame(false);
+        self.frame_opened_document();
     }
     /// Returns true while an import modal owns input.
     pub(crate) fn import_dialogs(&mut self, ctx: &Context) -> bool {

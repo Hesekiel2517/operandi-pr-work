@@ -173,6 +173,9 @@ pub struct PhysicsRuntime {
     /// A Simulate is running (`claim_run`). One at a time steps a scene:
     /// a second is refused, and live play leaves the stepping to it.
     running: Arc<AtomicBool>,
+    /// `operandi.physics.cancel` asked the running Simulate to stop;
+    /// whoever runs it takes the word (`take_cancel`).
+    cancel_asked: Arc<AtomicBool>,
 }
 
 /// A Simulate's claim on its runtime, given back when it ends, however
@@ -296,7 +299,7 @@ impl PhysicsRuntime {
             };
             // A frame read back from the spill file leaves memory again.
             run.sim.trim_cache();
-            Some(volume)
+            volume
         })
     }
     fn last_read(&self) -> MutexGuard<'_, LastRead> {
@@ -320,7 +323,7 @@ impl PhysicsRuntime {
             return None;
         }
         let mut points = points_at(&state, frame);
-        continua_at(&state, frame, &mut points);
+        continua_at(&state, frame, &shown_kinds(scene), &mut points);
         state.trim();
         drop(state);
         let points = points
@@ -351,6 +354,19 @@ impl PhysicsRuntime {
     /// Whether a Simulate is running.
     pub fn simulating(&self) -> bool {
         self.running.load(Ordering::Acquire)
+    }
+    /// `operandi.physics.cancel`: asks the running Simulate to stop. The
+    /// window holds the job and stops it at its next look.
+    pub(crate) fn ask_cancel(&self) -> Result<()> {
+        if !self.simulating() {
+            return Err("No simulation is running".into());
+        }
+        self.cancel_asked.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+    /// Whether `ask_cancel` was called since the last time.
+    pub fn take_cancel(&self) -> bool {
+        self.cancel_asked.swap(false, Ordering::Relaxed)
     }
     /// Setups being built are of the scene that goes: they are thrown
     /// away, and the next scene's first build is timed anew.
@@ -870,11 +886,11 @@ fn points_at(state: &State, frame: i64) -> BTreeMap<u64, Arc<PointData>> {
 }
 
 /// Every simulated cloth's points (world) at `frame`, by cloth item, and
-/// which of them are burnt. Nothing before a solver's first stepped
-/// frame: the mesh shows itself.
+/// where it is cut (burnt points, torn springs). Nothing before a
+/// solver's first stepped frame: the mesh shows itself.
 type ClothAt = (
     BTreeMap<u64, Arc<Vec<DVec3>>>,
-    BTreeMap<u64, Arc<Vec<bool>>>,
+    BTreeMap<u64, Arc<crate::physics_cloth::ClothCut>>,
 );
 /// Every reshaped body's simulated shape at `frame` from the caches, with
 /// the body's scale.
@@ -937,19 +953,36 @@ fn cloth_at(state: &State, frame: i64) -> ClothAt {
                 .collect();
             out.0.insert(c.cloth.0, Arc::new(points));
             let burnt = c.removed();
-            if !burnt.is_empty() {
-                out.1.insert(c.cloth.0, Arc::new(burnt));
+            if !burnt.is_empty() || !c.torn.is_empty() {
+                let cut = crate::physics_cloth::ClothCut {
+                    burnt,
+                    torn: c.torn.clone(),
+                };
+                out.1.insert(c.cloth.0, Arc::new(cut));
             }
         }
     }
     out
 }
 
+/// The kinds each whitewater of `scene` that hides one shows.
+fn shown_kinds(scene: &Scene) -> Vec<(u64, [bool; 3])> {
+    (scene.whitewaters())
+        .filter_map(|i| Some((i.id, i.whitewater()?.shown)))
+        .filter(|(_, shown)| *shown != [true; 3])
+        .collect()
+}
+
 /// Every simulated material body's points (sand, snow, soil: MPM; liquid:
-/// FLIP) and every whitewater's at `frame`, by item, added to `out`.
-/// Nothing before a solver's first stepped frame: the mesh shows itself
-/// until then.
-fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>>) {
+/// FLIP) and every whitewater's at `frame`, by item, added to `out`; a
+/// whitewater in `kinds` only with the kinds it shows. Nothing before a
+/// solver's first stepped frame: the mesh shows itself until then.
+fn continua_at(
+    state: &State,
+    frame: i64,
+    kinds: &[(u64, [bool; 3])],
+    out: &mut BTreeMap<u64, Arc<PointData>>,
+) {
     let v3 = |v: &op::Vec3| DVec3::from_array(v.map(f64::from));
     let data = |ids: Vec<u64>, positions: &[op::Vec3], velocities: &[op::Vec3]| {
         let n = positions.len();
@@ -961,6 +994,7 @@ fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>
             members: vec![0; n],
             prototypes: 1,
             velocities: velocities.iter().map(v3).collect(),
+            values: Vec::new(),
         }
     };
     for id in &state.order {
@@ -977,7 +1011,9 @@ fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>
         };
         for m in &view.state.mpms {
             let ids = m.ids.iter().map(|&i| u64::from(i)).collect();
-            out.insert(m.mpm.0, Arc::new(data(ids, &m.positions, &m.velocities)));
+            let mut points = data(ids, &m.positions, &m.velocities);
+            crate::physics_point_values::apply(&mut points, &m.values);
+            out.insert(m.mpm.0, Arc::new(points));
         }
         for f in &view.state.flips {
             let (ids, positions, velocities) = with_interior(f);
@@ -994,8 +1030,49 @@ fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>
             };
             points.members = w.kinds.iter().map(member).collect();
             points.prototypes = crate::physics::physics_whitewater::KINDS;
+            // Its simulation values as weight maps, like the particles'.
+            crate::physics_point_values::apply(&mut points, &w.values);
+            // `kind` on every point, so Only Where can pick a kind even
+            // when nothing in the simulation read it.
+            if !points
+                .values
+                .iter()
+                .any(|(name, _)| name == op::WHITEWATER_KIND)
+            {
+                let kinds = points.members.iter().map(|&m| m as f32).collect();
+                points.values.push((op::WHITEWATER_KIND.to_owned(), kinds));
+                points.values.sort_by(|a, b| a.0.cmp(&b.0));
+            }
+            if let Some((_, shown)) = kinds.iter().find(|(id, _)| *id == w.whitewater.0) {
+                // By the kind, whatever `member` a rule picked.
+                let keep: Vec<bool> = w.kinds.iter().map(|k| shown[member(k) as usize]).collect();
+                keep_points(&mut points, &keep);
+            }
             out.insert(w.whitewater.0, Arc::new(points));
         }
+    }
+}
+
+/// Keeps the points of `data` that `keep` holds true for, in order.
+fn keep_points(data: &mut PointData, keep: &[bool]) {
+    fn of<T>(list: &mut Vec<T>, keep: &[bool]) {
+        if list.len() != keep.len() {
+            return;
+        }
+        let mut at = 0;
+        list.retain(|_| {
+            at += 1;
+            keep[at - 1]
+        });
+    }
+    of(&mut data.ids, keep);
+    of(&mut data.positions, keep);
+    of(&mut data.orientations, keep);
+    of(&mut data.sizes, keep);
+    of(&mut data.members, keep);
+    of(&mut data.velocities, keep);
+    for (_, v) in &mut data.values {
+        of(v, keep);
     }
 }
 
@@ -1093,7 +1170,7 @@ fn smoke_at(
 
 fn point_data(p: &op::ParticleFrame, prototypes: u32) -> PointData {
     let v3 = |v: &op::Vec3| DVec3::from_array(v.map(f64::from));
-    PointData {
+    let mut data = PointData {
         ids: p.ids.clone(),
         positions: p.positions.iter().map(v3).collect(),
         orientations: p
@@ -1105,7 +1182,10 @@ fn point_data(p: &op::ParticleFrame, prototypes: u32) -> PointData {
         members: p.prototypes.clone(),
         prototypes,
         velocities: p.velocities.iter().map(v3).collect(),
-    }
+        values: Vec::new(),
+    };
+    crate::physics_point_values::apply(&mut data, &p.values);
+    data
 }
 
 impl Editor {
@@ -1196,6 +1276,7 @@ impl Editor {
             && self.scene.particle_points.is_empty()
             && self.scene.cloth_points.is_empty()
             && self.scene.body_shapes.is_empty()
+            && self.scene.water_wakes.is_empty()
             && self.scene.smoke_files.is_empty()
         {
             return;
@@ -1206,15 +1287,24 @@ impl Editor {
         }
         let (mut key, items) = shown_key(&state, frame);
         key.worlds = shown_worlds(&self.scene, &items);
+        key.kinds = shown_kinds(&self.scene);
         if self.scene.physics_shown.shows(&key, &self.scene) {
             return;
         }
         let poses = poses_at(&state, frame);
         let mut points = points_at(&state, frame);
-        continua_at(&state, frame, &mut points);
+        continua_at(&state, frame, &key.kinds, &mut points);
         let cloth = cloth_at(&state, frame);
         let motion = motion_at(&state, frame);
         let shapes = shapes_at(&state, frame);
+        let wakes = crate::physics::physics_water_adapter::wakes_at(
+            state
+                .order
+                .iter()
+                .filter_map(|id| state.runs.get(id))
+                .map(|r| &r.sim),
+            frame,
+        );
         let smoke = smoke_at(&runtime, &mut state, &self.scene, frame);
         state.trim();
         drop(state);
@@ -1227,9 +1317,10 @@ impl Editor {
             .filter_map(|(id, data)| Some((id, (data, self.scene.world_matrix(id).ok()?))))
             .collect();
         self.scene.particle_points = ParticlePoints::new(points);
-        self.scene.cloth_points = crate::physics_cloth::ClothPoints::with_burnt(cloth.0, cloth.1);
+        self.scene.cloth_points = crate::physics_cloth::ClothPoints::with_cuts(cloth.0, cloth.1);
         self.scene.smoke_files = crate::physics_smoke::SmokeFiles::new(smoke);
         self.scene.body_shapes = shown_shapes(&self.scene, shapes);
+        self.scene.water_wakes = wakes;
         // The items' places with the bodies where they were just put.
         key.worlds = shown_worlds(&self.scene, &items);
         self.scene.physics_shown = PhysicsShown::of(key, &self.scene);
@@ -1602,6 +1693,7 @@ impl Editor {
         shown.particle_points = Default::default();
         shown.cloth_points = Default::default();
         shown.body_shapes = Default::default();
+        shown.water_wakes = Default::default();
         shown.smoke_files = Default::default();
         for (id, track) in &tracks {
             crate::physics_bake::bake_track(&mut shown, *id, track)?;

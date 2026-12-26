@@ -214,7 +214,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("from", INT, N), arg("to", INT, N), opt("form", TEXT, N, None), opt("toForm", TEXT, N, None)])
         .example("operandi.form.move from:0 to:1 form:toolbox.workbench")
         .ui(),
-    script("operandi.form.set", View, "Sets property attr: to value: on control index: of form:, or on the form itself without index: (label, style, icons, iconSize, workbench, showWhen, slot, slotAt, slotSort, columns, group).")
+    script("operandi.form.set", View, "Sets property attr: to value: on control index: of form:, or on the form itself without index: (label, style, icons, iconSize, workbench, dynamic, showWhen, slot, slotAt, slotSort, columns, group).")
         .operandi()
         .args(&[arg("attr", TEXT, N), opt("value", TEXT, N, None), opt("index", INT, N, None), opt("form", TEXT, N, None)])
         .example("operandi.form.set attr:workbench value:true form:my.tools")
@@ -271,7 +271,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     // Layouts stage 3 (UIC-221/223): a toolbox placeholder for a command
     // Operandi doesn't have yet. Its state answer greys it with that
     // reason, so the button needs no UI-side logic.
-    script("operandi.mode.is", View, "Available only while the selection mode is one of these (item, vertex, edge, polygon); a form's showWhen names it. Running it says which mode is on.")
+    script("operandi.mode.is", View, "Available only while the selection mode is one of these (item, vertex, edge, polygon, material); a form's showWhen names it. Running it says which mode is on.")
         .operandi()
         .args(&[arg("modes", TEXT, N)])
         .example("operandi.mode.is vertex edge")
@@ -404,6 +404,14 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.help.reportBug screenshot:false toolState:true commands:true log:true")
         .ui().side_effect(),
     script("operandi.help.documentation", Help, "Opens the User Guide for this version of Operandi in the browser (the test guide for a test build).")
+        .operandi()
+        .ui(),
+    // Help > Star Us on GitHub (the maintainer, 2026-12-26; help_menu.rs).
+    script("operandi.help.starOnGitHub", Help, "Opens Operandi's page on GitHub in the browser, where you can give it a star.")
+        .operandi()
+        .ui(),
+    // Help > Tips (the maintainer, 2026-12-25; tips_window/).
+    script("operandi.help.tips", Help, "Opens the Tips window with every tip in it, from the one seen last.")
         .operandi()
         .ui(),
     // Help > What's This? and F1 (UIC-06, help_mode.rs).

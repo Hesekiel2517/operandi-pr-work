@@ -954,8 +954,7 @@ impl Operandi {
 impl Operandi {
     /// Painting's dialogs and windows, once a frame.
     pub(crate) fn painting_frame(&mut self, ctx: &Context) {
-        // `alt_held` reads the frame's modifiers through it (the app sets
-        // it in `update` too; test frames skip that).
+        // The app sets it in `update`; test frames skip that.
         if self.frame_ctx.is_none() {
             self.frame_ctx = Some(ctx.clone());
         }

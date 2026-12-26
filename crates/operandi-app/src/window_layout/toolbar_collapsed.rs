@@ -187,9 +187,7 @@ impl Operandi {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(STRIP_HIDE_SECONDS));
         }
         // The Tool Properties popover, beside the strip the first time.
-        if props_away {
-            self.toolbar.popout_rect = None;
-        } else {
+        if !props_away {
             let column = Rect::from_min_max(
                 area.min - Vec2::splat(toolbox::DOCK_PANEL_INSET),
                 area.max + Vec2::splat(toolbox::DOCK_PANEL_INSET),

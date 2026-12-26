@@ -371,7 +371,7 @@
       "label": "Patch Curves",
       "look": "flat",
       "icon": "draw-patch",
-      "tooltip": "Patch Curves · click three or four curves around a loop, then the first again{andBinding}"
+      "tooltip": "Patch Curves · click in the viewport to show a square on each curve, then click three or four round an outline{andBinding}"
     },
     {
       "divider": ""

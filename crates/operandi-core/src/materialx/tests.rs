@@ -248,6 +248,47 @@ fn mx_t2_a_texture_set_material_exports_and_reimports_the_same() {
     assert!((m.displacement_distance - 0.01).abs() < 1e-9);
 }
 
+/// SPA-01: a Specular Amount picture on Physically Based writes a weight
+/// that reflects the picture itself: 1 / 0.04 per unit at index 1.5.
+#[test]
+fn a_specular_picture_on_physically_based_keeps_its_reflectance() {
+    let folder = PathBuf::from("/content/Bricks");
+    let files: Vec<PathBuf> = ["Wall_Color.png", "Wall_Roughness.png"]
+        .iter()
+        .map(|f| folder.join(f))
+        .collect();
+    let refs: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
+    let (preset, _) = texture_sets(&refs)[0]
+        .material_preset(ResolutionChoice::Highest, &any_size)
+        .unwrap();
+    let (mut e, group) = editor_with(preset);
+    for n in &mut e.scene.shader_tree.nodes {
+        match &mut n.kind {
+            NodeKind::Material(m) => {
+                m.shading_model = crate::shader_tree::ShadingModel::PhysicallyBased;
+                m.specular_amount = 0.5;
+                m.more.use_refractive_index = false;
+            }
+            NodeKind::Texture(t) if t.effect == TextureEffect::DiffuseColor => {
+                t.effect = TextureEffect::SpecularAmount;
+                n.layer.opacity = 0.6;
+            }
+            _ => {}
+        }
+    }
+    let (_, _, xml) = round_trip(&e, group);
+    assert!(!xml.contains("name=\"specular_ior\""), "{xml}");
+    assert!(
+        xml.contains("name=\"specular_weight\" type=\"float\" nodename="),
+        "{xml}"
+    );
+    assert!(
+        xml.contains("name=\"bg\" type=\"float\" value=\"12.5\""),
+        "{xml}"
+    );
+    assert!(xml.contains("value=\"25\""), "{xml}");
+}
+
 #[test]
 fn layer_opacity_repeat_and_scale_round_trip() {
     let folder = PathBuf::from("/content/Bricks");
@@ -332,7 +373,8 @@ fn exports_list_layers_they_cannot_write() {
                 next_id: 2,
                 outputs: Default::default(),
                 node_graphs: Default::default(),
-            },
+            }
+            .into(),
             ..Scene::default()
         },
     });
@@ -644,7 +686,8 @@ fn openpbr_constants_round_trip_through_a_file() {
             next_id: 3,
             outputs: Default::default(),
             node_graphs: Default::default(),
-        },
+        }
+        .into(),
         ..Scene::default()
     };
     let (xml, losses) = export::material_x(&s, 1, Path::new("/x")).unwrap();

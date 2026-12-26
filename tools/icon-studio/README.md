@@ -53,6 +53,11 @@ renders before saving the PNGs and contact sheet; without it the masks
 are ignored. If the framing or geometry changes, update the masks to
 match. The 32 px mask serves both 32 px and 16 px at 2×.
 
+`prim-teapot` is Teapot Item, the Ellipsoid button's Shift face: a
+Modified Utah Teapot (University of Utah), built from the patches in
+`crates/operandi-core/src/primitives/utah_teapot.patches` with a thicker
+spout, handle and knob so it reads at 16 px.
+
 Create → Draw uses the same satin studio. Tag new faces `Mesh Ice`, curve
 strokes `Curve Ice`, and control points `Ivory`. Both ice materials share a
 color but can be edited independently. Use the same artwork on normal and
@@ -455,3 +460,22 @@ for slug in preset-browser-folder preset-browser-parent-folder; do
 done
 scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/{preset-browser-folder,preset-browser-parent-folder}.opscene
 ```
+
+## Physics, cables and point items
+
+Twenty icons for the physics items, the cable, screw and ocean steps, the
+point items and the propagate commands (maintainer's picks, 2026-12-26;
+UIC-22, UIC-23, UIC-139). Colours follow Gold & Ice: violet for procedural
+items and steps, and on the two toolbox commands gold for the source, ice
+blue for the copies and silver for what was already there.
+
+- An arrow is one connected shape: no line where the head meets the shaft.
+- Every visible edge of a box has the same ink line.
+- The scenes in `icons/16`, `icons/20` and `icons/24` hold the framing for
+  those sizes.
+
+The installed renders came from the Gold & Ice studio (`ink-satin-silver`,
+1024 samples, charcoal outline), which isn't in this folder, so rendering
+these scenes with `satin-silver.opscene` gives a slightly different picture.
+`item-list-point-shade` also carries four violet shades of its own, and only
+renders right with that scene as the studio.
