@@ -25,10 +25,12 @@
   wires, and stays there after the drop.
   A wire dragged from a "+" channel menu starts on the node, at the port
   it will make, which shows while the wire is dragged.
+  While a wire is dragged, the "+" buttons of the nearest node, closed
+  group or unfolded stack stay shown until the pointer reaches them.
 
 ## Build log
 
 - Docs only (docs/design/node-graph). Branch ng-mockup-ref, Sylvain
-  2026-12-26. Spec: NG-17b (Q39 reversed), NG-90, NG-91, NG-94, NG-95, NG-29a, NG-120, NG-121, NG-123, NG-186, NG-76a, NG-153, NG-216, NG-127a, NG-464, NG-465, NG-184, NG-130c, NG-132, NG-76b, NG-178,
+  2026-12-26. Spec: NG-17b (Q39 reversed), NG-90, NG-91, NG-94, NG-95, NG-29a, NG-120, NG-121, NG-123, NG-186, NG-76a, NG-153, NG-216, NG-127a, NG-464, NG-465, NG-184, NG-130c, NG-132, NG-76b, NG-178, NG-178d,
   NG-179; Q60 settled. Mockup `mesh-stack-mockup.html` replaces
   `node-graph-mockup.html` (kept in Git history). Not in the app yet.
