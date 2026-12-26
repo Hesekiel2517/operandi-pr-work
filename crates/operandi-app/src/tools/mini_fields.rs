@@ -286,6 +286,8 @@ const PANELS: &[(ToolPanel, &[&str])] = &[
             "pst_size2",
             "gd_current",
             "gd_mode",
+            "wpt_rotation1",
+            "wpt_preview",
         ],
     ),
 ];

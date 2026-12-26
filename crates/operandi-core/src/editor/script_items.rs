@@ -1,5 +1,6 @@
 //! Item commands that scripts give exact targets: `item.create` with a
-//! parent (or at the root) and `item.delete item:<id>`. Unlike the Items
+//! parent (or at the root, which is also where one without a parent goes)
+//! and `item.delete item:<id>`. Unlike the Items
 //! list's Add Item and Delete, they don't go by the selection, so a script
 //! building a scene gets the same result whatever happens to be selected.
 //! A group of the scene item commands (editor/dispatch_items.rs).
@@ -12,11 +13,28 @@ impl Editor {
     pub(super) fn item_command_script(&mut self, cmd: Command) -> Result<&'static str> {
         Ok(match cmd {
             Command::AddItemUnder { kind, parent } => self.add_item_under(&kind, parent)?,
+            Command::CreateItem(kind) => self.create_item(&kind)?,
             Command::DeleteGivenItems { items, children } => {
                 self.delete_given_items(&items, children)?
             }
             cmd => self.item_command_kit(cmd)?,
         })
+    }
+
+    /// One new item of `kind` at the top level (NI-02): never under the
+    /// selected item's parent, whose movement it would follow. In the list
+    /// it comes after the top-level item the selection is in, or last.
+    fn create_item(&mut self, kind: &str) -> Result<&'static str> {
+        let anchor = self.scene.selection.item.map(|picked| {
+            std::iter::successors(Some(picked), |&id| self.scene.item(id)?.parent)
+                .take(self.scene.items.len())
+                .last()
+                .unwrap_or(picked)
+        });
+        match AddItemKind::from_key(kind) {
+            Some(k) => self.add_item_after(k, anchor),
+            None => self.add_kit_item_after(kind, anchor),
+        }
     }
 
     /// One new item of `kind` as the last child of `parent`, or at the end

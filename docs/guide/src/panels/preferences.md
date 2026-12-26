@@ -33,6 +33,24 @@ Choose **Manual** to enter a **Card Memory Limit** in GB. Use **0 GB** in
 Manual mode to use the driver's budget. See [Large scenes in the
 viewport](../interface/window.md) for how the budget works and when items return.
 
+**Viewport Fit Factor**, also on the **Display** page, sets how much room
+**Fit** leaves around what it frames: 1 is snug, 1.5 is where it starts.
+
+### Grid and Work Plane
+
+**Input > Grid and Work Plane** has two groups. **Grid and Work Plane
+Settings** in the [Work Plane panel](../interface/window.md) opens it too.
+
+| Setting | What it does |
+|---|---|
+| **Grid Type** | **Dynamic** changes the grid's spacing as you zoom. **Fixed** keeps one spacing. |
+| **Size** | The fixed grid's spacing, 0.1 m to start with. Greyed while the grid is **Dynamic**. |
+| **Preferred Plane** | The plane the automatic work plane leans toward or is locked to. Greyed while **Preferred Plane Bias** is 0% and **Lock Preferred Plane** is off. |
+| **Preferred Plane Bias** | How strongly it leans. At 0% only the view decides. |
+| **Lock Preferred Plane** | The automatic work plane stays on the preferred plane whatever the view. |
+| **Locked Plane Offset** | How far the locked plane sits from the origin. |
+| **Plane and Grid Increments** | The sizes a **Dynamic** grid steps through as you zoom, repeated for every power of ten. **10, 20, 50**, the one it starts on, gives 0.1, 0.2, 0.5, 1, 2, 5 m and so on. |
+
 ### Your own mouse navigation
 
 Pick **Custom** under **Mouse Navigation** to choose the mouse button and

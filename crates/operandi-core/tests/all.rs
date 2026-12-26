@@ -1056,6 +1056,8 @@ mod physics_channels;
 mod physics_cloth;
 #[path = "physics_cloth_attach.rs"]
 mod physics_cloth_attach;
+#[path = "physics_cloth_meeting.rs"]
+mod physics_cloth_meeting;
 #[path = "physics_constraint_axes.rs"]
 mod physics_constraint_axes;
 #[path = "physics_constraint_follow.rs"]
@@ -1106,6 +1108,8 @@ mod physics_liquid_take;
 mod physics_liquid_thickness;
 #[path = "physics_motion_blur.rs"]
 mod physics_motion_blur;
+#[path = "physics_ocean.rs"]
+mod physics_ocean;
 #[path = "physics_pace.rs"]
 mod physics_pace;
 #[path = "physics_particle_display.rs"]
@@ -1494,6 +1498,8 @@ mod symmetry;
 mod symmetry_creation;
 #[path = "symmetry_movement.rs"]
 mod symmetry_movement;
+#[path = "symmetry_on_work_plane.rs"]
+mod symmetry_on_work_plane;
 #[path = "symmetry_phase2.rs"]
 mod symmetry_phase2;
 #[path = "symmetry_phase3.rs"]
@@ -1660,6 +1666,8 @@ mod weight_map_values;
 mod weld_drag;
 #[path = "workflow.rs"]
 mod workflow;
+#[path = "workplane_bookmarks.rs"]
+mod workplane_bookmarks;
 #[path = "workplane_edit.rs"]
 mod workplane_edit;
 #[path = "workplane_fit.rs"]

@@ -15,9 +15,14 @@ use crate::setup::{SimSetup, Vec3};
 use crate::shape_cache::ShapeCache;
 use crate::smoke_world::{SmokeCollider, body_colliders, vector};
 use crate::whitewater::{
-    WhitewaterBodies, WhitewaterDesc, WhitewaterDomain, WhitewaterFrame, WhitewaterWorld,
-    whitewater_step,
+    BodyPush, WhitewaterBodies, WhitewaterDesc, WhitewaterDomain, WhitewaterForces,
+    WhitewaterFrame, WhitewaterPush, WhitewaterWorld, whitewater_step,
 };
+
+/// m/s: a body moving slower than this where a particle is in it leaves
+/// the particle to the still-body rules (spray lands, foam and bubbles
+/// stay before it); faster, it pushes the particle ahead.
+const PUSHES_FROM: f32 = 0.05;
 
 /// One whitewater of the setup.
 struct Run {
@@ -39,22 +44,64 @@ struct Run {
 pub(crate) struct WhitewaterRuns {
     runs: Vec<Run>,
     colliders: Vec<SmokeCollider>,
+    /// The setup's forces, for spray and bubbles.
+    forces: crate::forces::ForceField,
     /// Simulated time: each frame's step length (slow motion).
     clock: Clock,
 }
 
-/// One body collider where it is at a frame, with the box around it.
+/// One body collider where it is at a frame, with the box around it
+/// and how the body moves.
 struct Solid<'a> {
     shape: &'a SharedShape,
     pose: RPose,
     low: Vec3,
     high: Vec3,
+    /// The body's origin, linear and angular velocity.
+    origin: Vec3,
+    linear: Vec3,
+    angular: Vec3,
 }
 
 impl Solid<'_> {
     fn holds(&self, p: Vec3) -> bool {
         (0..3).all(|a| p[a] >= self.low[a] && p[a] <= self.high[a])
             && self.shape.contains_point(&self.pose, vector(p))
+    }
+
+    /// How fast the body moves at `p`, m/s.
+    fn velocity_at(&self, p: Vec3) -> Vec3 {
+        let [wx, wy, wz] = self.angular;
+        let [rx, ry, rz] = [0, 1, 2].map(|a| p[a] - self.origin[a]);
+        let spin = [wy * rz - wz * ry, wz * rx - wx * rz, wx * ry - wy * rx];
+        [0, 1, 2].map(|a| self.linear[a] + spin[a])
+    }
+
+    /// Where it pushes `p`, inside it, when it moves there.
+    fn push(&self, p: Vec3) -> Option<BodyPush> {
+        if !self.holds(p) {
+            return None;
+        }
+        let velocity = self.velocity_at(p);
+        let speed = velocity.iter().map(|c| c * c).sum::<f32>().sqrt();
+        if speed < PUSHES_FROM {
+            return None;
+        }
+        let near = self.shape.project_point(&self.pose, vector(p), true);
+        let surface = [near.point.x, near.point.y, near.point.z];
+        let out = [0, 1, 2].map(|a| surface[a] - p[a]);
+        let length = out.iter().map(|c| c * c).sum::<f32>().sqrt();
+        // Right on the surface: out along the way the body moves.
+        let normal = if length > 1.0e-6 {
+            out.map(|c| c / length)
+        } else {
+            velocity.map(|c| c / speed)
+        };
+        Some(BodyPush {
+            surface,
+            normal,
+            velocity,
+        })
     }
 }
 
@@ -86,10 +133,12 @@ impl WhitewaterRuns {
                 })
             })
             .collect();
+        let clock = Clock::new(&setup.settings);
         Some(WhitewaterRuns {
             runs,
+            forces: crate::forces::ForceField::new(&setup.forces, &[], &clock),
             colliders: body_colliders(setup, shapes),
-            clock: Clock::new(&setup.settings),
+            clock,
         })
     }
 
@@ -125,6 +174,8 @@ impl WhitewaterRuns {
         let solids = self.solids(bodies);
         let inside = |p: Vec3| solids.iter().any(|s| s.holds(p));
         let inside: &WhitewaterBodies<'_> = &inside;
+        let push = |p: Vec3| solids.iter().find_map(|s| s.push(p));
+        let push: &WhitewaterPush<'_> = &push;
         for (run, state) in self.runs.iter().zip(state) {
             let Some(liquid) = liquids.get(run.liquid) else {
                 continue;
@@ -133,6 +184,12 @@ impl WhitewaterRuns {
                 domain: run.domain,
                 gravity: run.gravity,
                 bodies: (run.collide && !solids.is_empty()).then_some(inside),
+                push: (run.collide && !solids.is_empty()).then_some(push),
+                forces: (!self.forces.is_empty()).then_some(WhitewaterForces {
+                    field: &self.forces,
+                    air: fields,
+                    id: run.desc.id,
+                }),
             };
             whitewater_step(&run.desc, liquid, &world, seconds, frame, state);
             if run.read {
@@ -148,13 +205,17 @@ impl WhitewaterRuns {
     /// Every collider of a body `bodies` has, where it is there.
     fn solids(&self, bodies: &FrameState) -> Vec<Solid<'_>> {
         let placed = self.colliders.iter().filter_map(|c| {
-            let pose = rapier_pose(bodies.body(c.body)?.pose) * c.offset;
+            let body = bodies.body(c.body)?;
+            let pose = rapier_pose(body.pose) * c.offset;
             let aabb = c.shape.compute_aabb(&pose);
             Some(Solid {
                 shape: &c.shape,
                 pose,
                 low: [aabb.mins.x, aabb.mins.y, aabb.mins.z],
                 high: [aabb.maxs.x, aabb.maxs.y, aabb.maxs.z],
+                origin: body.pose.position,
+                linear: body.velocity.linear,
+                angular: body.velocity.angular,
             })
         });
         placed.collect()

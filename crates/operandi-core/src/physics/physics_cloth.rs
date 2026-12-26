@@ -86,6 +86,12 @@ pub struct ClothSettings {
     /// file while on.
     #[serde(skip_serializing_if = "is_true")]
     pub push_bodies: bool,
+    /// The cloth meets other cloths that meet cloths: a sheet lies on a
+    /// hammock, soft bodies bounce off each other. A cloth from a file
+    /// saved before this had its own switch takes Push Bodies
+    /// ([`meet_as_before`]). Left out of the file while on.
+    #[serde(skip_serializing_if = "is_true")]
+    pub meet_cloths: bool,
     /// Small steps per frame.
     pub substeps: u32,
     /// How strongly it pulls back toward its start shape each frame, 0 to
@@ -218,6 +224,7 @@ impl Default for ClothSettings {
             friction: 0.3,
             self_collide: false,
             push_bodies: true,
+            meet_cloths: true,
             substeps: 20,
             shape: 0.0,
             mass_per_length: MASS_PER_LENGTH,
@@ -251,6 +258,7 @@ pub enum ClothEdit {
     Friction(f64),
     SelfCollide(bool),
     PushBodies(bool),
+    MeetCloths(bool),
     Substeps(u32),
     Shape(f64),
     MassPerLength(f64),
@@ -293,6 +301,7 @@ impl ClothEdit {
             ClothEdit::Friction(_) => "Cloth Friction",
             ClothEdit::SelfCollide(_) => "Self Collision",
             ClothEdit::PushBodies(_) => "Cloth Push Bodies",
+            ClothEdit::MeetCloths(_) => "Cloth Meet Cloths",
             ClothEdit::Substeps(_) => "Cloth Substeps",
             ClothEdit::Shape(_) => "Keep Shape",
             ClothEdit::MassPerLength(_) => "Mass per Length",
@@ -352,6 +361,7 @@ impl ClothEdit {
             ClothEdit::Friction(v) => c.friction = *v,
             ClothEdit::SelfCollide(v) => c.self_collide = *v,
             ClothEdit::PushBodies(v) => c.push_bodies = *v,
+            ClothEdit::MeetCloths(v) => c.meet_cloths = *v,
             ClothEdit::Substeps(v) => c.substeps = *v,
             ClothEdit::Shape(v) => c.shape = *v,
             ClothEdit::MassPerLength(v) => c.mass_per_length = *v,
@@ -588,4 +598,25 @@ pub fn with_cloth(scene: &Scene) -> Option<Scene> {
         changed = true;
     }
     changed.then_some(out)
+}
+
+/// Whether a cloth meets other cloths otherwise than its Push Bodies says,
+/// as a build from before Meet Cloths would take it. A lone cloth meets
+/// nothing either way, so a scene needs two.
+pub(crate) fn has_own_cloth_meeting(scene: &Scene) -> bool {
+    let cloths = || scene.items.iter().filter_map(Item::cloth);
+    cloths().nth(1).is_some() && cloths().any(|c| c.meet_cloths != c.push_bodies)
+}
+
+/// A cloth from a file saved before Meet Cloths met other cloths when it
+/// pushed bodies.
+pub(crate) fn meet_as_before(scene: &mut Scene, version: u32) {
+    if version >= crate::scene_features::OWN_CLOTH_MEETING {
+        return;
+    }
+    for item in &mut scene.items {
+        if let Some(c) = item.cloth_mut() {
+            c.meet_cloths = c.push_bodies;
+        }
+    }
 }

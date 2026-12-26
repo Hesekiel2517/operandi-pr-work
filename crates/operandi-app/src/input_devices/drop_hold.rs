@@ -84,14 +84,19 @@ impl Operandi {
         };
         let key = hold.key;
         let (pressed_in_view, button_down, key_up) = ctx.input(|i| {
-            let in_view = i.pointer.press_origin().is_some_and(|p| {
-                self.viewport_rect.contains(p) || self.corner.areas.values().any(|a| a.contains(p))
+            // From the events, not the pointer's state: in a slow scene a
+            // whole click can fit in one frame, and the state then says the
+            // button is up again.
+            let pressed_in_view = i.events.iter().any(|e| {
+                matches!(e, Event::PointerButton { pos, pressed: true, .. }
+                    if self.viewport_rect.contains(*pos)
+                        || self.corner.areas.values().any(|a| a.contains(*pos)))
             });
             let up = i.events.iter().any(|e| {
                 matches!(e, Event::Key { key: k, pressed: false, .. } if *k == key)
                     || matches!(e, Event::WindowFocused(false))
             });
-            (in_view && i.pointer.any_pressed(), i.pointer.any_down(), up)
+            (pressed_in_view, i.pointer.any_down(), up)
         });
         let hold = self.drop_hold.as_mut().unwrap();
         if pressed_in_view && !hold.released {

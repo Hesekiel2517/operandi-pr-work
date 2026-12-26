@@ -4,8 +4,8 @@
 A kit (API 3) can add its own kinds of item: a renderer's light, a
 proxy that stands for a big file, a settings object. Once the kit is on:
 
-- `item.create <kit id>.<name>` adds one, placed after the selected
-  item like the Items list's Add Item, alone selected. A kit usually
+- `item.create <kit id>.<name>` adds one at the top level, alone
+  selected (`parent:<item id>` puts it under an item). A kit usually
   offers it as a Kits menu entry (`[[menu]]` with that command).
 - It is an ordinary item: it has a transform, a parent, tags and user
   channels, and moves, saves and undoes like any other. It holds no

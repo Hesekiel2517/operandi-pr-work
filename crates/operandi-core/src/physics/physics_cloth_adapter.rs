@@ -129,6 +129,7 @@ fn cloth_desc(
     d.friction = c.friction as f32;
     d.self_collide = c.self_collide;
     d.push_bodies = c.push_bodies;
+    d.meet_cloths = Some(c.meet_cloths);
     d.substeps = c.substeps;
     d.lines = lines.into_iter().collect();
     d.mass_per_length = c.mass_per_length as f32;

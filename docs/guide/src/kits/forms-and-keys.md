@@ -3,7 +3,7 @@
 
 A kit can put its buttons where people already look: in Operandi's own
 menus, as a toolbox tab, at the end of the mode bar, in a pie menu, and in
-an item's or a tool's Properties. It can bring keys for its commands and
+item, tool and Material Properties. It can bring keys for its commands and
 pictures for its buttons too. All of it is data in the kit folder, with no
 code (`api_version = 2` or later).
 
@@ -127,8 +127,8 @@ button shows without it.
 
 ## Sections in Properties
 
-`[[properties]]` adds a section to the Properties of a kind of item, or of
-a tool:
+`[[properties]]` adds a section to the Properties of a kind of item, a tool
+or a [Material layer](#a-button-on-a-material-layer). For example, on a mesh:
 
 ```toml
 [[properties]]
@@ -152,7 +152,7 @@ icon = "icons/block.svg"
   that starts a tool (`tool:Bevel`). The kinds are the words
   `operandi.item.list` answers: `mesh`, `light`, `camera`, `locator` and so
   on. A kit's own kind works too (`item:splat.cloud`), and `item:any` is
-  every item.
+  every item. Use `material` for a single Material layer.
 - **`tab`** is a tab the item has, such as `Mesh`, or a new one. Without it
   the tab has your kit's name. A tool's Properties have no tabs.
 - **`when`** is a command line; the section shows only while it can run.
@@ -178,6 +178,62 @@ command:
 `command` is one of your commands or any Operandi command. `{items}` in it
 becomes the ids of the selected items, with commas between them:
 `command = "block_shop.stack items:{items}"`.
+
+### A button on a Material layer
+
+To open a kit editor for the Material someone is looking at, put a button
+on **Material Ref**. Try this small kit first. Its `kit.toml` reads:
+
+```toml
+[kit]
+id = "finish"
+name = "Finish"
+version = "1.0.0"
+api_version = 2
+licence = "MIT"
+
+[python]
+[[python.command]]
+name = "inspect"
+label = "Inspect"
+args = ["layer", "group", "tag"]
+
+[[properties]]
+target = "material"
+label = "Finish"
+# renderer = "moonray.moonray"
+
+[[properties.button]]
+label = "Inspect"
+command = "finish.inspect"
+material_context = true
+```
+
+Put this in `python/finish.py`:
+
+```python
+def inspect(layer=None, group=None, tag=None):
+    print("Layer", layer, "group", group, "tag", tag)
+```
+
+Turn the kit on, select one Material in the Shader Tree and click
+**Inspect** under **Finish**. Look in the Script Console. For a Material
+named *Blue finish* in a group tagged *Bottle glass*, the command might be
+`finish.inspect layer:7 group:6 tag:"Bottle glass"`.
+
+- `material_context = true` adds those named arguments to the command at
+  the time of the click. Leave their names free in `command`. The values
+  arrive as text. Use the layer id to tell layers with the same name apart.
+- `group` is the nearest Material Group, looking through folders. A Material
+  directly under Render gets only `layer`. Only a named, non-inverted
+  Material tag on that group supplies `tag`. Blank tags and tags with
+  control characters are left out. Never substitute a row name.
+- Uncomment `renderer` to show the section only while that renderer is
+  active. Use the full renderer id. A Material section takes buttons only,
+  on the existing tab. It stays hidden for multiple layers.
+- For an editor that stays open, keep the target from the click. Check the
+  document and layer again before applying an edit. The button adds no
+  storage to the scene.
 
 ## Keys
 

@@ -740,6 +740,11 @@ pub struct Scene {
     /// current time (physics_shown.rs). Never saved and never compared.
     #[serde(skip)]
     pub body_shapes: crate::physics::physics_shown::BodyShapes,
+    /// The wake each Water force's floating bodies make at the current
+    /// time (physics_shown.rs), which the Ocean op shows. Never saved and
+    /// never compared.
+    #[serde(skip)]
+    pub water_wakes: crate::physics::physics_shown::WaterWakes,
     /// The written `.vdb` file of each simulated Smoke Domain at the
     /// current time (physics_smoke.rs). Never saved and never compared.
     #[serde(skip)]
@@ -814,6 +819,7 @@ impl Default for Scene {
             particle_points: Default::default(),
             cloth_points: Default::default(),
             body_shapes: Default::default(),
+            water_wakes: Default::default(),
             smoke_files: Default::default(),
             physics_shown: Default::default(),
             physics_motion: Default::default(),

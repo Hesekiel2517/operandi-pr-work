@@ -467,7 +467,13 @@ impl Operandi {
             return false;
         }
         let (plane, center) = self.shape_plane();
-        let Some(point) = self.shape_point(p, r, plane, center) else {
+        // Align to Screen acts with the automatic plane only, where a shape's
+        // own axes are the world's.
+        let point = match self.facing_normal() {
+            Some(_) => self.placed_point(p, r, center),
+            None => self.shape_point(p, r, plane, center),
+        };
+        let Some(point) = point else {
             self.status = "Create: click where the pointer meets the work plane".into();
             return true;
         };

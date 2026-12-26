@@ -50,8 +50,7 @@ impl Editor {
             true,
             target,
         )?;
-        let mut mesh = crate::user_defaults::primitive_symmetry(self.active_symmetry())
-            .doubled(self.scene.mesh_from_workplane(shape))?;
+        let mut mesh = self.new_shape_in_world(&self.scene, shape)?;
         for v in &mut mesh.vertices {
             *v = inverse.transform_point3(*v);
         }
