@@ -62,6 +62,11 @@ impl Style {
         Style::Random,
         Style::HiddenLine,
     ];
+    /// Whether the style is made of lines: its wire is the picture itself,
+    /// not an overlay on it.
+    pub fn is_lines(self) -> bool {
+        matches!(self, Style::Wireframe | Style::HiddenLine)
+    }
     /// The styles the Display menu offers (the viewport-modes trial,
     /// 2026-12-19): the others stay for saved views, scripts and
     /// Viewport Properties, hidden from the quick menu.
