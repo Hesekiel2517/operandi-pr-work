@@ -11,7 +11,10 @@ fn flag(speed: f32, drag: f32) -> SimSetup {
     let n = 21;
     let (points, triangles) = grid(n, 1.0, [0.5, 2.0, 0.0], true);
     // A hair off the plane, so the wind across it isn't exactly zero.
-    let points = points.into_iter().map(|p| [p[0], p[1], 0.001 * p[0]]).collect();
+    let points = points
+        .into_iter()
+        .map(|p| [p[0], p[1], 0.001 * p[0]])
+        .collect();
     let mut desc = ClothDesc::new(ClothId(crate::cloth_tests::CLOTH), points, triangles);
     desc.pinned = (0..n).map(|k| k * n).collect();
     desc.mass_per_area = 0.15;
@@ -26,7 +29,12 @@ fn flag(speed: f32, drag: f32) -> SimSetup {
         // Its axis (+y) turned to +x.
         frame: Pose {
             position: [0.0; 3],
-            rotation: [0.0, 0.0, -std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2],
+            rotation: [
+                0.0,
+                0.0,
+                -std::f32::consts::FRAC_1_SQRT_2,
+                std::f32::consts::FRAC_1_SQRT_2,
+            ],
         },
         strength: 2.0,
         per_mass: true,
@@ -44,7 +52,9 @@ fn flag(speed: f32, drag: f32) -> SimSetup {
 fn flapping(setup: SimSetup) -> (f32, f32) {
     let sim = run(setup, 2 * SECOND);
     let tip = 10 * 21 + 20;
-    let at: Vec<Vec3> = (SECOND..=2 * SECOND).map(|f| cloth(&sim, f).positions[tip]).collect();
+    let at: Vec<Vec3> = (SECOND..=2 * SECOND)
+        .map(|f| cloth(&sim, f).positions[tip])
+        .collect();
     let mean = at.iter().map(|p| p[2]).sum::<f32>() / at.len() as f32;
     let swing = (at.iter().map(|p| (p[2] - mean).powi(2)).sum::<f32>() / at.len() as f32).sqrt();
     let downwind = at.iter().map(|p| p[0]).sum::<f32>() / at.len() as f32;

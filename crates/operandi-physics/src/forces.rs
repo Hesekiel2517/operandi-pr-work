@@ -402,7 +402,13 @@ impl ForceField {
         t: f32,
         h: f32,
     ) -> Vec<Push> {
-        self.force_pushes(probes, (values, Air::Points(air)), frame, t, (h, false, false))
+        self.force_pushes(
+            probes,
+            (values, Air::Points(air)),
+            frame,
+            t,
+            (h, false, false),
+        )
     }
 
     /// The same for a sheet's points; with `aero` (its triangles feel the
@@ -416,7 +422,13 @@ impl ForceField {
         t: f32,
         (h, aero): (f32, bool),
     ) -> Vec<Push> {
-        self.force_pushes(probes, (values, Air::Points(air)), frame, t, (h, false, aero))
+        self.force_pushes(
+            probes,
+            (values, Air::Points(air)),
+            frame,
+            t,
+            (h, false, aero),
+        )
     }
 
     /// The air's velocity that the Wind forces blow at each point (zero
@@ -433,8 +445,12 @@ impl ForceField {
             .map(|&p| {
                 let mut air = [0.0; 3];
                 for (f, pose) in &winds {
-                    let ForceKind::Wind { speed } = f.kind else { continue };
-                    let weight = f.falloff.map_or(1.0, |fo| falloff_weight(fo, to_local(*pose, p)));
+                    let ForceKind::Wind { speed } = f.kind else {
+                        continue;
+                    };
+                    let weight = f
+                        .falloff
+                        .map_or(1.0, |fo| falloff_weight(fo, to_local(*pose, p)));
                     let axis = rotate(pose.rotation, [0.0, 1.0, 0.0]);
                     add(&mut air, scale_v(axis, speed * weight.max(0.0)));
                 }

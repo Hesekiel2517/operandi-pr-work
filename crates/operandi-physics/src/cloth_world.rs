@@ -852,7 +852,8 @@ impl ClothWorld {
         if aero {
             let points: Vec<_> = x.iter().map(|p| array(*p)).collect();
             let air = self.forces.wind_air(BodyId(d.id.0), &points, frame);
-            let relative: Vec<Vector> = (v.iter().zip(&air)).map(|(v, a)| *v - vector(*a)).collect();
+            let relative: Vec<Vector> =
+                (v.iter().zip(&air)).map(|(v, a)| *v - vector(*a)).collect();
             aerodynamics(d, x, &relative, &run.inv_mass, h, &mut dv);
         }
         if let Some(pressure) = drive.and_then(|d| d.inflate.as_deref()) {
