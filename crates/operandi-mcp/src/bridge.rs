@@ -773,11 +773,13 @@ impl Bridge {
     /// `command_run` of a command that a kit's function runs: to its end,
     /// answering what it returned as `value`.
     fn kit_function(&mut self, script: operandi_python::Script) -> Result<Value> {
+        let project_paths_answer = self.project_paths_answer.clone();
         let kits = self.kits.clone();
         let mut outcome = operandi_python::Outcome::default();
         let mut out = self.staged(|e| {
             let mut host = crate::script_host::BridgeHost {
                 editor: e,
+                project_paths_answer: project_paths_answer.as_deref(),
                 kits: &kits,
             };
             outcome = operandi_python::run_to_end(&mut host, script);
