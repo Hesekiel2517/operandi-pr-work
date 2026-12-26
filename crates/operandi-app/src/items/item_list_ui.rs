@@ -244,6 +244,8 @@ impl crate::Operandi {
         };
         let usage = usage.trim_start_matches("Help: ").to_owned();
         match (first.as_str(), args.len()) {
+            // With a parent: core's own command line runs it.
+            ("item.create", 3..) => return false,
             ("item.create", 2) => {
                 // `item.create <type>` or, as scripts write it, `type:<type>`
                 let given = args[1].strip_prefix("type:").unwrap_or(&args[1]);

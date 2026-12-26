@@ -16,3 +16,5 @@
   a child selected isn't measured yet (NI-30). New Mesh is unchanged.
 - Tests: `create_without_parent_goes_to_the_top_level`,
   `a_created_item_never_joins_the_selected_items_parent`.
+- Typing `item.create locator parent:<item id>` in the app was refused with
+  the help text; it now works, as it did for scripts.
