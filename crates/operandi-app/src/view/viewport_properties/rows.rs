@@ -394,6 +394,16 @@ fn visibility_tab() -> panel::Tab {
                         "Show Symmetry Plane",
                         "With Symmetry on, outline the mirror plane across the active mesh. Off hides only the outline; Symmetry stays on",
                     ),
+                    check(
+                        key::GROUND_AXES,
+                        "Ground X/Z Axes",
+                        "The ground grid's X and Z axis lines. They hide with the ground grid",
+                    ),
+                    check(
+                        key::PLANE_BADGE,
+                        "Actual Plane Badge",
+                        "The marker in the view's corner that shows X, Y and Z and names the plane the work plane is on",
+                    ),
                 ],
             ),
             Section::new(
@@ -430,30 +440,35 @@ fn visibility_tab() -> panel::Tab {
                     .when(When::Checked(key::SELECTIONS)),
                 ],
             ),
-            Section::new(
-                "Performance",
-                vec![
-                    check(
-                        key::DISPLACEMENTS,
-                        "Displacements",
-                        "Off: materials don't move the surface in this view, which keeps heavy scenes quick. Only the Lux style shows displacement",
-                    ),
-                    check(
-                        key::SMOOTHING,
-                        "Mesh Smoothing",
-                        "Off: every polygon in this view faceted",
-                    ),
-                    check(
-                        key::USE_SHADER_TREE,
-                        "Use Shader Tree",
-                        "Off: every surface in this view draws in one light grey, without materials or textures (the Lux, Default and Texture styles)",
-                    ),
-                    check(
-                        key::USE_TEXTURE,
-                        "Use Texture",
-                        "Off: surfaces in this view show their material's own colour without textures (the Lux, Default and Texture styles). Displacement stays",
-                    ),
-                ],
+            performance_section(),
+        ],
+    )
+}
+
+/// Visibility > Performance: what this view may leave out to stay quick.
+fn performance_section() -> panel::Section {
+    panel::Section::new(
+        "Performance",
+        vec![
+            view_check(
+                key::DISPLACEMENTS,
+                "Displacements",
+                "Off: materials don't move the surface in this view, which keeps heavy scenes quick. Only the Lux style shows displacement",
+            ),
+            view_check(
+                key::SMOOTHING,
+                "Mesh Smoothing",
+                "Off: every polygon in this view faceted",
+            ),
+            view_check(
+                key::USE_SHADER_TREE,
+                "Use Shader Tree",
+                "Off: every surface in this view draws in one light grey, without materials or textures (the Lux, Default and Texture styles)",
+            ),
+            view_check(
+                key::USE_TEXTURE,
+                "Use Texture",
+                "Off: surfaces in this view show their material's own colour without textures (the Lux, Default and Texture styles). Displacement stays",
             ),
         ],
     )
@@ -618,6 +633,8 @@ pub(super) fn panel_values(
         (key::BACKDROPS, d.backdrops),
         (key::BACKDROP_OVERLAY, d.backdrop_overlay),
         (key::SYMMETRY_PLANE, d.symmetry_plane),
+        (key::GROUND_AXES, d.ground_axes),
+        (key::PLANE_BADGE, d.plane_badge),
         (key::ROLLOVERS, d.rollovers),
         (key::ORBIT_SELECTED, d.orbit_selected),
         (key::INDEPENDENT_POINT_SIZE, d.independent_point_size),
@@ -824,6 +841,8 @@ pub(super) fn apply_value(
         key::GRID_AXES => d.grid_axes = flag(values),
         key::LOCATORS => d.locators = flag(values),
         key::SYMMETRY_PLANE => d.symmetry_plane = flag(values),
+        key::GROUND_AXES => d.ground_axes = flag(values),
+        key::PLANE_BADGE => d.plane_badge = flag(values),
         key::TEXTURE_LOCATORS => d.texture_locators = flag(values),
         key::SCENE_LIGHTING => d.scene_lighting = flag(values),
         key::SELECTIONS => d.selections = flag(values),

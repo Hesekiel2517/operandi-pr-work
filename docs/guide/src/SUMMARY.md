@@ -12,6 +12,7 @@
     - [Tool Presets](panels/tool-presets.md)
     - [Channels](panels/channels.md)
     - [The Color Picker](interface/color-picker.md)
+    - [Work Plane](interface/work-plane.md)
     - [Action Centers](interface/action-centers.md)
     - [Snapping](interface/snapping.md)
     - [Dragging tool values (hauling)](interface/hauling.md)
