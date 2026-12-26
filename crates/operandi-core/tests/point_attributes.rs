@@ -1,5 +1,5 @@
 //! Named point attributes and the Instance Set (Particles & Replicator
-//! concept step 1, provisional). Acceptance criteria:
+//! concept step 1). Acceptance criteria:
 //!
 //! 1. A point cloud's own vertex maps (one or three values a point) come
 //!    into its point set as attributes under their own names.
@@ -7,6 +7,10 @@
 //! 3. The Instance Set carries each shown copy's `color`, `time_offset`,
 //!    `time_scale`, shading random and the stream's attributes.
 //! 4. A cloud without such maps makes the same copies as before.
+//! 5. A point a map doesn't cover reads 1 for `visible` and `time_scale`
+//!    (it stays shown and keeps its speed), 0 for the others.
+//! 6. Weight and colour maps made in the app (New Weight Map, New Color
+//!    Map) arrive too; a colour map's alpha is left out.
 use glam::DVec3;
 use operandi_core::duplication::instance_set::instance_set;
 use operandi_core::duplication::point_set::{self, attr};
@@ -125,4 +129,54 @@ fn a_cloud_without_maps_makes_the_same_copies() {
             .iter()
             .all(|x| !x.has_time() && x.color.is_none())
     );
+}
+
+#[test]
+fn a_map_covering_some_points_keeps_the_others_shown_and_running() {
+    let partial = |value: f64| TypedMap {
+        points: [(1, vec![value])].into_iter().collect(),
+        ..map(1, Vec::new())
+    };
+    let (e, cloud, rep) = scene(vec![
+        (attr::VISIBLE, partial(0.)),
+        (attr::TIME_SCALE, partial(2.)),
+        ("custom", partial(5.)),
+    ]);
+    let set = point_set::of_item(&e.scene, cloud, usize::MAX).unwrap();
+    assert_eq!(set.number(attr::VISIBLE, 0), Some(1.));
+    assert_eq!(set.number(attr::TIME_SCALE, 2), Some(1.));
+    assert_eq!(set.number("custom", 0), Some(0.));
+    let ids: Vec<u64> = replicator::copies(&e.scene, rep, false)
+        .iter()
+        .map(|c| c.id)
+        .collect();
+    assert_eq!(ids, [0, 2], "only the covered point is hidden");
+    let shown = instance_set(&e.scene, rep, false);
+    assert!(shown.extras.iter().all(|x| !x.has_time()));
+}
+
+#[test]
+fn weight_and_colour_maps_made_in_the_app_arrive() {
+    let (mut e, cloud, rep) = scene(Vec::new());
+    e.dispatch(Command::SelectItem(Some(cloud))).unwrap();
+    e.dispatch(Command::NewWeightMap {
+        name: attr::VISIBLE.into(),
+        value: Some(0.),
+    })
+    .unwrap();
+    assert!(
+        replicator::copies(&e.scene, rep, false).is_empty(),
+        "a visible map at 0 hides every copy"
+    );
+    e.dispatch(Command::Undo).unwrap();
+    e.dispatch(Command::SelectItem(Some(cloud))).unwrap();
+    e.dispatch(Command::NewColorMap {
+        name: attr::COLOR.into(),
+        kind: color_maps::ColorKind::Rgba,
+        value: Some(glam::DVec4::new(0., 1., 0., 0.25)),
+    })
+    .unwrap();
+    let shown = instance_set(&e.scene, rep, false);
+    assert_eq!(shown.len(), 3);
+    assert_eq!(shown.color(0), Some(DVec3::Y), "alpha is left out");
 }
