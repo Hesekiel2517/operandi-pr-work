@@ -1,7 +1,8 @@
 //! Strand Tubes as a Mesh Stack op (`strand.tubes`, Operandi's own id):
 //! a thin tube round each polyline, so strands (Grow Strands, simulated
-//! hair, cables, grass) show with their thickness and render, since
-//! renders skip polylines.
+//! hair, cables, grass) show with their thickness in the viewport, which
+//! draws polylines one pixel wide (renders draw strands with widths as
+//! hair curves themselves, strand_export.rs in operandi-cycles).
 //!
 //! Each tube has Sides sides. Its thickness at each point is the point's
 //! value in the "widths" weight map (Grow Strands writes it, root to tip)

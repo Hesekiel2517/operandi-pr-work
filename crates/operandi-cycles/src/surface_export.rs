@@ -187,21 +187,32 @@ impl SurfaceExport<'_> {
             }
         }
         let mut groups: Vec<SurfaceGroup> = Vec::new();
-        type Key<'k> = (&'k str, Option<&'k str>, &'k [&'k str]);
+        // The last part: strands, which go to meshes of their own.
+        type Key<'k> = (&'k str, Option<&'k str>, &'k [&'k str], bool);
         let mut contexts: HashMap<Key, usize> = HashMap::new();
         // Per group: render point of each item point it uses.
         let mut splits: Vec<HashMap<u32, u32>> = Vec::new();
         let mesh = &cage.surface.mesh;
         for (index, face) in mesh.faces.iter().enumerate() {
-            let Ok(tris) = mesh.surface_triangles(index) else {
-                continue;
+            let tris = mesh.surface_triangles(index).ok();
+            let keys = match tris {
+                Some(_) => None,
+                None => match crate::strand_export::strand_keys(mesh, index) {
+                    Some(keys) => Some(keys),
+                    None => continue,
+                },
             };
             let sets: &[&str] = cage
                 .surface
                 .source(index)
                 .and_then(|f| cage_sets.get(f))
                 .map_or(&[], Vec::as_slice);
-            let key = (face.material.as_str(), face.part.as_deref(), sets);
+            let key = (
+                face.material.as_str(),
+                face.part.as_deref(),
+                sets,
+                keys.is_some(),
+            );
             let g = match contexts.get(&key) {
                 Some(&g) => g,
                 None => {
@@ -213,7 +224,7 @@ impl SurfaceExport<'_> {
                         sets: key.2,
                         locators: &locators,
                     };
-                    let g = self.group_for(&ctx, &cage, &mut groups);
+                    let g = self.group_for(&ctx, &cage, &mut groups, key.3);
                     if g == splits.len() {
                         splits.push(Default::default());
                     }
@@ -222,14 +233,24 @@ impl SurfaceExport<'_> {
                 }
             };
             let (_, r) = &mut groups[g];
-            self.push_face(&cage, index, &tris, r, &mut splits[g]);
+            match (tris, keys) {
+                (Some(tris), _) => self.push_face(&cage, index, &tris, r, &mut splits[g]),
+                (None, Some(keys)) => crate::strand_export::push_strand(r, &keys),
+                (None, None) => {}
+            }
         }
         groups
     }
 
     /// The group polygons of `ctx` go into: an existing one with the same
     /// surface and grouped outputs, or a new one at the end of `groups`.
-    fn group_for(&self, ctx: &Context, cage: &ItemCage, groups: &mut Vec<SurfaceGroup>) -> usize {
+    fn group_for(
+        &self,
+        ctx: &Context,
+        cage: &ItemCage,
+        groups: &mut Vec<SurfaceGroup>,
+        strands: bool,
+    ) -> usize {
         let scene = self.scene;
         let item = cage.item;
         // The saved graph where one is pinned (materials stage 4).
@@ -257,6 +278,7 @@ impl SurfaceExport<'_> {
             *p == principled
                 && r.shader.as_ref().map_or(0, |s| s.output_groups) == bits
                 && r.bake.double_sided == double_sided
+                && r.curve_firsts.is_empty() != strands
         }) {
             return g;
         }
@@ -281,6 +303,7 @@ impl SurfaceExport<'_> {
                     double_sided,
                     ..Default::default()
                 },
+                curve_firsts: if strands { vec![0] } else { Vec::new() },
                 ..Default::default()
             },
         ));

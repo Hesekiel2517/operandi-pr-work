@@ -43,7 +43,7 @@ Turn **Strands** on in the Cloth tab's **Strands** section and the mesh's lines 
 | **Volume Cell** | The grid's cell size, about the width of a lock of hair. | 10 mm |
 | **Volume Friction** | How much strands that rub on each other move together. | 0.2 |
 | **Volume Repulsion** | How firmly strands packed tighter than they were made push apart, so hair keeps its volume. | 0.5 |
-| **Tube Sides** | Shows and renders the simulated strands as tubes of this many sides, as thick as their **widths** weight map (Grow Strands' **Width**), like [Strand Tubes](../curve/strand-tubes.md). The simulation still moves the lines. 0 shows plain lines, which renders skip. | 0 |
+| **Tube Sides** | Shows and renders the simulated strands as tubes of this many sides, as thick as their **widths** weight map (Grow Strands' **Width**), like [Strand Tubes](../curve/strand-tubes.md). The simulation still moves the lines. 0 shows plain lines; renders then draw them as round hair as thick as their widths. | 0 |
 
 When the mesh has a **Strand Guides** weight map (from Grow Strands' **Guide Every**), only the strands whose roots it weights are simulated. Every other strand follows the three guides nearest its root, bent and turned as they are, so thick hair costs about as much as its guides.
 

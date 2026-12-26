@@ -26,6 +26,7 @@
 #include "scene/bake.h"
 #include "scene/camera.h"
 #include "scene/film.h"
+#include "scene/hair.h"
 #include "scene/light.h"
 #include "scene/mesh.h"
 #include "scene/object.h"
@@ -2105,6 +2106,22 @@ Shader *build_surface(Scene *scene, const OcSurface &src, const OcSettings &s)
     graph->connect(disp->output("Displacement"), graph->output()->input("Displacement"));
   }
   ShaderOutput *surface = bsdf->output("BSDF");
+  if (src.hair != 0) {
+    /* Strands (ABI 52): Cycles' hair BSDF shades along the curve and
+     * round it, which a principled surface on a curve can't. Unset
+     * inputs keep the principled defaults (grey, roughness 0.5). */
+    PrincipledHairBsdfNode *hair = graph->create_node<PrincipledHairBsdfNode>();
+    hair->set_model(NODE_PRINCIPLED_HAIR_CHIANG);
+    hair->set_parametrization(NODE_PRINCIPLED_HAIR_REFLECTANCE);
+    hair->set_color(make_float3(0.8f, 0.8f, 0.8f));
+    hair->set_roughness(0.5f);
+    hair->set_radial_roughness(0.5f);
+    feed(hair->input("Color"), src.inputs[OC_INPUT_BASE_COLOR]);
+    feed(hair->input("Roughness"), src.inputs[OC_INPUT_ROUGHNESS]);
+    feed(hair->input("Radial Roughness"), src.inputs[OC_INPUT_ROUGHNESS]);
+    feed(hair->input("IOR"), src.inputs[OC_INPUT_IOR]);
+    surface = hair->output("BSDF");
+  }
   if (see_through) {
     /* Transparency (translation map v0.1, fix 3): a Mix Shader between
      * the principled surface and a Transparent or Glass BSDF coloured by
@@ -3420,6 +3437,32 @@ void sync_mesh_motion(Object *object, Mesh *mesh, const OcMesh &src, bool own_po
   }
 }
 
+/* Strands as Cycles hair (ABI 52): round curves through the keys, each
+ * as wide as its radius, all with `surface`. */
+void fill_hair(Hair *hair, const OcMesh &src, Shader *surface)
+{
+  array<Node *> used_shaders;
+  used_shaders.push_back_slow(surface);
+  hair->set_used_shaders(used_shaders);
+  hair->curve_shape = CURVE_THICK;
+  const uint32_t keys = src.curve_key_count;
+  hair->resize_curves(int(src.curve_count), int(keys));
+  packed_float3 *position = hair->get_position_for_write();
+  float *radius = hair->get_radius_for_write();
+  for (uint32_t k = 0; k < keys; k++) {
+    const float *key = src.curve_keys + size_t(k) * 4;
+    position[k] = make_float3(key[0], key[1], key[2]);
+    radius[k] = std::max(key[3], 0.0f);
+  }
+  int *first_key = hair->get_curve_first_key().data();
+  for (uint32_t c = 0; c < src.curve_count; c++) {
+    first_key[c] = int(std::min(src.curve_firsts[c], keys));
+  }
+  std::fill_n(hair->get_curve_shader().data(), src.curve_count, 0);
+  hair->tag_curve_first_key_modified();
+  hair->tag_curve_shader_modified();
+}
+
 /* The meshes: each surface built once (by key) and shared by every mesh
  * that uses it, each mesh's points sent once (by key) and placed by its
  * object's transform, so equal meshes are instances of one. */
@@ -3444,10 +3487,44 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
     surface->tag_update(scene);
     return surface;
   };
+  /* Strands in clay or a plain material colour: a hair BSDF of that
+   * colour with the clay's roughness, one per colour, kept like any
+   * other keyed surface. */
+  auto hair_plain = [&](const float3 color) {
+    char buffer[96];
+    std::snprintf(
+        buffer, sizeof(buffer), "hair %a %a %a %a|", color.x, color.y, color.z, s.roughness);
+    const uint64_t key = std::hash<std::string>()(buffer + pass_signature(s)) | 1u;
+    if (auto found = shaders.find(key); found != shaders.end()) {
+      return found->second;
+    }
+    Shader *surface = nullptr;
+    if (auto old = kept.shaders.find(key); old != kept.shaders.end()) {
+      surface = old->second;
+    }
+    else {
+      unique_ptr<ShaderGraph> graph = make_unique<ShaderGraph>();
+      PrincipledHairBsdfNode *hair = graph->create_node<PrincipledHairBsdfNode>();
+      hair->set_model(NODE_PRINCIPLED_HAIR_CHIANG);
+      hair->set_parametrization(NODE_PRINCIPLED_HAIR_REFLECTANCE);
+      hair->set_color(color);
+      hair->set_roughness(s.roughness);
+      hair->set_radial_roughness(s.roughness);
+      graph->connect(hair->output("BSDF"), graph->output()->input("Surface"));
+      add_output_aovs(graph.get(), s);
+      surface = scene->create_node<Shader>();
+      surface->set_graph(std::move(graph));
+      surface->tag_update(scene);
+    }
+    shaders[key] = surface;
+    return surface;
+  };
   size_t slot = 0;
   for (uint32_t m = 0; m < mesh_count; m++) {
     const OcMesh &src = meshes[m];
-    if (src.vertex_count == 0 || src.triangle_count == 0) {
+    const bool strands = src.curve_count != 0 && src.curve_keys != nullptr &&
+                         src.curve_firsts != nullptr;
+    if (!strands && (src.vertex_count == 0 || src.triangle_count == 0)) {
       continue;
     }
     Shader *surface = scene->default_surface;
@@ -3508,12 +3585,16 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
       surface = build_material(src);
       loose_shaders.insert(surface);
     }
+    if (strands && src.surface == nullptr) {
+      /* Clay or a plain material on strands: the hair BSDF in its colour. */
+      surface = hair_plain(src.has_material != 0 ? f3(src.base_color) : f3(s.base_color));
+    }
     const Transform tfm = mesh_transform(src);
     const bool displaced = src.surface != nullptr && src.surface->displacement >= 0;
     const bool baked = s.bake.triangles != nullptr && m == s.bake.mesh;
     Mesh *mesh = nullptr;
     const std::pair<uint64_t, Shader *> mesh_key(src.geometry_key, surface);
-    if (!displaced && src.geometry_key != 0) {
+    if (!strands && !displaced && src.geometry_key != 0) {
       if (auto found = kept_meshes.find(mesh_key); found != kept_meshes.end()) {
         mesh = found->second;
       }
@@ -3544,7 +3625,7 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
         }
       }
     }
-    if (mesh == nullptr) {
+    if (!strands && mesh == nullptr) {
       mesh = scene->create_node<Mesh>();
       array<Node *> used_shaders;
       used_shaders.push_back_slow(surface);
@@ -3563,6 +3644,13 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
         loose_geometry.insert(mesh);
       }
     }
+    Geometry *geometry = mesh;
+    if (strands) {
+      Hair *hair = scene->create_node<Hair>();
+      fill_hair(hair, src, surface);
+      loose_geometry.insert(hair);
+      geometry = hair;
+    }
     Object *object = nullptr;
     if (slot < kept.objects.size()) {
       object = kept.objects[slot];
@@ -3572,9 +3660,11 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
       kept.objects.push_back(object);
     }
     slot++;
-    object->set_geometry(mesh);
+    object->set_geometry(geometry);
     object->set_tfm(tfm);
-    sync_mesh_motion(object, mesh, src, !displaced && src.geometry_key == 0);
+    if (mesh != nullptr) {
+      sync_mesh_motion(object, mesh, src, !displaced && src.geometry_key == 0);
+    }
     set_visibility(object, src, s.direct_caustics != 0, s.lamps_only != 0);
     /* Cryptomatte names and the Segment ID colour. Cycles rehashes the
      * object name only when the asset name changes, so a kept object
@@ -3595,8 +3685,8 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
     /* Tell Cycles what changed, as its Hydra delegate does: setters only
      * mark sockets, and an untagged change (a moved item) would keep the
      * old BVH. Nothing changed, nothing tagged, no geometry work. */
-    if (mesh->is_modified()) {
-      mesh->tag_update(scene, true);
+    if (geometry->is_modified()) {
+      geometry->tag_update(scene, true);
     }
     if (object->is_modified()) {
       object->tag_update(scene);
@@ -4873,7 +4963,7 @@ static_assert(sizeof(void *) != 8 || sizeof(OcEnvironment) == 176,
               "OcEnvironment changed: bump OC_ABI_VERSION");
 static_assert(sizeof(void *) != 8 || sizeof(OcEnvLayer) == 80,
               "OcEnvLayer changed: bump OC_ABI_VERSION");
-static_assert(sizeof(void *) != 8 || sizeof(OcMesh) == 232, "OcMesh changed: bump OC_ABI_VERSION");
+static_assert(sizeof(void *) != 8 || sizeof(OcMesh) == 256, "OcMesh changed: bump OC_ABI_VERSION");
 static_assert(sizeof(OcReport) == 140, "OcReport changed: bump OC_ABI_VERSION");
 static_assert(OC_INPUT_COUNT == 27, "Principled inputs changed: bump OC_ABI_VERSION");
 

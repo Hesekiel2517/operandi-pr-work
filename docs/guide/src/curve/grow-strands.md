@@ -10,7 +10,7 @@ Grow Strands is a Mesh Stack operation that grows strands out of a surface: hair
 3. To simulate the strands, turn **Keep Surface** off (so only the strands are left), freeze the stack, make the mesh a cloth and turn **Strands** on. Attach the roots to the head's rigid body (the **Strand Roots** weight map holds them), or turn **Pin Roots** on so they ride on the item. On a head that bends or changes shape (skinned, morphed or with its own Mesh Stack), turn **Pin Roots** on and set the cloth's **Ride On** to the head.
 4. For thick hair or fur, set **Guide Every** (for example 10) so only every tenth strand is simulated and the rest follow.
 5. To groom hair, set **Lean** and a **Comb** direction, and a **Part** for a parting. To grow strands only in some places or make them longer in some places, paint a weight map and name it in **Density Map** or **Length Map**, or pick a black and white picture in **Density Image** or **Length Image**.
-6. To see and render the strands' thickness, add [Strand Tubes](strand-tubes.md) after Grow Strands, or set the cloth's **Tube Sides** when they are simulated. Renders skip plain lines.
+6. Renders draw the strands as real hair: round curves as thick as their **Width**, shaded with a hair surface in the material's **Base Color** and **Roughness**. To see their thickness in the viewport as well, add [Strand Tubes](strand-tubes.md) after Grow Strands, or set the cloth's **Tube Sides** when they are simulated. Lines without the strands' widths (ordinary curves) stay out of renders.
 
 The same **Seed** always grows the same strands.
 
@@ -55,6 +55,6 @@ Pictures are read by brightness as stored, so white is 1 and black is 0. A pictu
 
 ## Related
 
-- [Strand Tubes](strand-tubes.md): the strands as thin tubes, to show and render them.
+- [Strand Tubes](strand-tubes.md): the strands as thin tubes, to see their thickness in the viewport.
 
 - [Cloth](../animation/cloth.md): Strands, for simulating hair.
