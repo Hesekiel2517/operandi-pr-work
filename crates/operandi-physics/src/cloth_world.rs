@@ -317,7 +317,8 @@ pub(crate) struct ClothWorld {
     cloths: Vec<ClothRun>,
     /// Each cloth's points attached to bodies (cloth_attach.rs), in point
     /// order, and the pairs of them on two bodies with the cloth's rest
-    /// length between them.
+    /// length between them (on XPBD cloth also each free point and its
+    /// nearest point on a dynamic body, `cloth_attach::tethers`).
     attached: Vec<Vec<Attached>>,
     spans: Vec<Vec<Span>>,
     colliders: Vec<ClothCollider>,
@@ -463,7 +464,16 @@ impl ClothWorld {
                         .map(|d| d.0)
                         .collect()
                 };
-                cloth_attach::spans(a, along)
+                let mut spans = cloth_attach::spans(a, along);
+                let dynamic: Vec<u32> = (a.iter().filter(|t| t.dynamic)).map(|t| t.point).collect();
+                // VBD solves each point with its springs' full stiffness and
+                // holds such a chain already; held straight too, it fights them.
+                let xpbd = matches!(run.desc.solver, ClothSolver::Xpbd);
+                if xpbd && !dynamic.is_empty() && run.desc.stretch_compliance <= 0.0 {
+                    let nearest = geodesic_to_pins(n, &run.edges, &dynamic);
+                    spans.extend(cloth_attach::tethers(a, &nearest));
+                }
+                spans
             })
             .collect();
         Ok(Some(ClothWorld {
@@ -725,7 +735,9 @@ impl ClothWorld {
             let posed = ((touches || !attached.is_empty()) && !afloat.is_empty())
                 .then(|| afloat.bodies_at((before, now), t, self.frame_seconds));
             // Attached points start the substep on their bodies.
-            let anchors = cloth_attach::snap(attached, posed.as_ref(), (before, now), t, &mut x);
+            let mut anchors =
+                cloth_attach::snap(attached, posed.as_ref(), (before, now), t, &mut x);
+            cloth_attach::lead(attached, afloat, h, &mut anchors, &mut x);
             if touches {
                 predicted.copy_from_slice(&x);
                 let (before, now) = posed.as_ref().map_or((before, now), |p| (p, p));
@@ -782,12 +794,12 @@ impl ClothWorld {
                 let bodies = self.colliders.iter().map(|c| c.body);
                 let mut reaction = Reaction::new(afloat, bodies, x.len());
                 self.collide(run, &mut x, moves, &colliders, h, (afloat, &mut reaction));
-                cloth_attach::pull(attached, &anchors, afloat, (h, &prev), &mut x);
+                cloth_attach::pull(attached, &anchors, afloat, h, &mut x);
                 if !afloat.is_empty() {
                     reaction.hand_over(afloat, h, &run.mass, &mut prev);
                 }
             } else if !attached.is_empty() {
-                cloth_attach::pull(attached, &anchors, afloat, (h, &prev), &mut x);
+                cloth_attach::pull(attached, &anchors, afloat, h, &mut x);
                 if !afloat.is_empty() {
                     afloat.move_on(h);
                 }
