@@ -3750,7 +3750,27 @@ void volume_fire(ShaderGraph *graph, PrincipledVolumeNode *pv, const OcVolume &s
   mix->set_fac(std::clamp(src.fire_blackbody, 0.0f, 1.0f));
   mix->set_a(f3(src.fire_color));
   graph->connect(blackbody->output("Color"), mix->input("B"));
-  graph->connect(mix->output("Result"), pv->input("Emission Color"));
+  if (src.fire_core <= 0.0f) {
+    graph->connect(mix->output("Result"), pv->input("Emission Color"));
+    return;
+  }
+  /* Flame Core: the hottest fire turns fire_core_color, as the viewport's
+   * smoothstep(fire_core_low, fire_core_high, temperature). */
+  MapRangeNode *core = graph->create_node<MapRangeNode>();
+  core->set_range_type(NODE_MAP_RANGE_SMOOTHSTEP);
+  core->set_clamp(true);
+  core->set_from_min(src.fire_core_low);
+  core->set_from_max(src.fire_core_high > src.fire_core_low ? src.fire_core_high :
+                                                              src.fire_core_low + 1e-5f);
+  core->set_to_min(0.0f);
+  core->set_to_max(1.0f);
+  graph->connect(temperature->output("Fac"), core->input("Value"));
+  MixColorNode *tint = graph->create_node<MixColorNode>();
+  tint->set_blend_type(NODE_MIX_BLEND);
+  tint->set_b(f3(src.fire_core_color));
+  graph->connect(core->output("Result"), tint->input("Factor"));
+  graph->connect(mix->output("Result"), tint->input("A"));
+  graph->connect(tint->output("Result"), pv->input("Emission Color"));
 }
 
 /* The Principled Volume an OcVolume renders with. */

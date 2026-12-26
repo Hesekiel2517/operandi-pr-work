@@ -101,6 +101,7 @@ fn volume(f: &SmokeFrame, mode: &str) -> RenderVolume {
                 high: hi,
                 color: [1.0, 0.45, 0.12],
                 blackbody: 1.0,
+                ..Default::default()
             },
             ..VolumeLook::default()
         }
