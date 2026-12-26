@@ -141,8 +141,8 @@ impl<'a> Fields<'a> {
         }
     }
 
-    /// These fields, with Flow forces reading the air past the matter
-    /// `free` marks (`smoke_free_air.rs`).
+    /// These fields, with Flow forces and smoke reads reading the air
+    /// past the matter `free` marks (`smoke_free_air.rs`).
     pub(crate) fn with_free_air(self, free: Option<&'a crate::smoke_free_air::FreeAir>) -> Self {
         Fields { free, ..self }
     }
@@ -162,9 +162,10 @@ impl<'a> Fields<'a> {
     /// What `source` holds for `read` at `at`.
     pub(crate) fn sample(&self, source: FieldSource, read: FieldRead, at: Vec3) -> f32 {
         match source {
-            FieldSource::Smoke(id) => self
-                .smoke
-                .map_or(0.0, |(world, grids)| world.sample(grids, id, read, at)),
+            FieldSource::Smoke(id) => self.smoke.map_or(0.0, |(world, grids)| match self.free {
+                Some(free) => free.sample(world, grids, id, read, at),
+                None => world.sample(grids, id, read, at),
+            }),
             FieldSource::Body(body) => self
                 .shapes
                 .map_or(FAR, |(shapes, state)| shapes.distance(state, body, at)),

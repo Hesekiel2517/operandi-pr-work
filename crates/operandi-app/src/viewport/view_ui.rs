@@ -444,13 +444,13 @@ impl Operandi {
         let r = response.rect;
         let painter = components.painter;
         let display_scene = components.display_scene;
-        let hud = components.hud;
         if !components.points_drawn {
             self.draw_view_particles(painter, r);
         }
-        if hud {
-            self.draw_view_hud(ui, ctx, painter, r);
+        if !components.hud {
+            return;
         }
+        self.draw_view_hud(ui, ctx, painter, r);
         self.draw_component_overlays(&components);
         self.draw_pointer_feedback(ui, painter, response, r);
         self.draw_plane_widget(painter, r, plane);
@@ -689,9 +689,12 @@ impl Operandi {
         }
         // The header's buttons float over the view's top edge, drawn
         // after (so over) the 3D view; presses on them stay theirs.
-        let pane = ui.max_rect();
-        self.view_dot(ui, self.drawing_view, r, pane);
-        self.view_header(ui, r);
+        // A playblast records the view without them (TL-71).
+        if !self.playblasting() {
+            let pane = ui.max_rect();
+            self.view_dot(ui, self.drawing_view, r, pane);
+            self.view_header(ui, r);
+        }
         if !self.view_passive {
             self.viewport_input(ui, response, r);
         }

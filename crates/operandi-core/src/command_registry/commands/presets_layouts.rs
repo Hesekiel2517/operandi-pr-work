@@ -406,6 +406,10 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("operandi.help.documentation", Help, "Opens the User Guide for this version of Operandi in the browser (the test guide for a test build).")
         .operandi()
         .ui(),
+    // Help > Star Us on GitHub (the maintainer, 2026-12-26; help_menu.rs).
+    script("operandi.help.starOnGitHub", Help, "Opens Operandi's page on GitHub in the browser, where you can give it a star.")
+        .operandi()
+        .ui(),
     // Help > Tips (the maintainer, 2026-12-25; tips_window/).
     script("operandi.help.tips", Help, "Opens the Tips window with every tip in it, from the one seen last.")
         .operandi()

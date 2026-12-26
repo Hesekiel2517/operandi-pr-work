@@ -770,11 +770,4 @@ impl Operandi {
     }
 }
 
-/// The axis square to a construction plane.
-pub(crate) fn plane_normal(plane: u8) -> usize {
-    match plane {
-        1 => 0,
-        2 => 2,
-        _ => 1,
-    }
-}
+pub(crate) use crate::view::turned_view::plane_normal;

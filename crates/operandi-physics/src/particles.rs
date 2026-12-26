@@ -69,6 +69,16 @@ pub enum EmitterSource {
         #[serde(default = "yes")]
         inherit_values: bool,
     },
+    /// On the surface of `water`, over the frame's XZ square of these half
+    /// sizes, where its foam is above `threshold` (breaking crests): `rate`
+    /// particles a second where all of it foams, leaving along the
+    /// surface's normal with the water's velocity times `inherit`
+    /// (water_particles.rs).
+    Water {
+        water: crate::water_float::WaterRef,
+        half_extents: [f32; 2],
+        threshold: f32,
+    },
 }
 
 fn yes() -> bool {
@@ -453,6 +463,22 @@ fn validate_emitter(
         EmitterSource::Elements { value, .. } if !crate::values::valid_name(value) => bad(format!(
             "emitter {id}: emits by value {value:?}, which needs a name of letters, digits and _"
         )),
+        EmitterSource::Water {
+            half_extents,
+            threshold,
+            ..
+        } if !finite(half_extents)
+            || half_extents.iter().any(|h| *h < 0.0)
+            || !(0.0..1.0).contains(threshold) =>
+        {
+            bad(format!(
+                "emitter {id}: its water square must be 0 or more and its foam threshold 0 to under 1"
+            ))
+        }
+        EmitterSource::Water {
+            water: crate::water_float::WaterRef::Ocean(o),
+            ..
+        } => o.validate(),
         _ => Ok(()),
     }
 }

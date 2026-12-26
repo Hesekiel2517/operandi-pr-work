@@ -1638,7 +1638,7 @@ struct PickedMemo {
 }
 
 /// What an item's geometry depends on; equal keys reuse the geometry.
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 struct Key {
     /// Only an edited mesh below the usual compact-wire threshold can
     /// change wire format solely because the driver changed its budget.
@@ -1661,6 +1661,56 @@ struct Key {
     patched: bool,
     /// HT-5/HT-6: what the tints show.
     tints: Tints,
+    /// The item whose materials it shows (`shade_id`). Two items may still
+    /// share lists when their looks agree (`MaterialLooks::same_looks`).
+    shade: u64,
+}
+
+impl Key {
+    /// Equal but for the item whose materials they show.
+    fn alike(&self, other: &Self) -> bool {
+        let Self {
+            budget_wire,
+            mesh,
+            selected,
+            subdivision,
+            smoothing,
+            palette,
+            materials,
+            elements,
+            show_locked,
+            patched,
+            tints,
+            shade: _,
+        } = self;
+        *budget_wire == other.budget_wire
+            && *mesh == other.mesh
+            && *selected == other.selected
+            && *subdivision == other.subdivision
+            && *smoothing == other.smoothing
+            && *palette == other.palette
+            && *materials == other.materials
+            && *elements == other.elements
+            && *show_locked == other.show_locked
+            && *patched == other.patched
+            && *tints == other.tints
+    }
+}
+
+impl PartialEq for Key {
+    fn eq(&self, other: &Self) -> bool {
+        self.shade == other.shade && self.alike(other)
+    }
+}
+
+/// The item whose materials `item` shows: its own, but an Instancer's copy
+/// (or a batch of them) shows its prototype's, item masks included, as it
+/// does in renders.
+fn shade_id(item: &Item) -> u64 {
+    match operandi_core::replicator::copy_replicator(item.id) {
+        Some(_) => item.instance_of.unwrap_or(item.id),
+        None => item.id,
+    }
 }
 
 /// What the viewport takes from the scene's shader tree (shader_eval.rs):
@@ -2313,7 +2363,7 @@ impl MaterialLooks {
                         _ => false,
                     }
             });
-        let id = item.id;
+        let id = shade_id(item);
         if !self.programs.follows(&old.programs)
             || self.all_flat != old.all_flat
             || !self.set_names.is_empty()
@@ -2350,7 +2400,7 @@ impl MaterialLooks {
         let from = old.programs.lock();
         let mut to = self.programs.lock();
         for (tag, part) in Self::contexts(&item.mesh.face_summary()) {
-            let key = (item.id, tag.to_owned(), part.map(str::to_owned), 0);
+            let key = (shade_id(item), tag.to_owned(), part.map(str::to_owned), 0);
             if let Some(found) = from.contexts.get(&key) {
                 to.contexts.entry(key).or_insert_with(|| found.clone());
             }
@@ -4174,6 +4224,7 @@ impl Resident {
             show_locked: show_locked(),
             patched,
             tints: tints().for_item(item.id),
+            shade: shade_id(item),
         }
     }
 
@@ -4741,7 +4792,10 @@ impl Resident {
             // Lists given back can't be uploaded for one more item: the
             // card must still hold them.
             let usable = !source.geometry.released || on_card(source.generation);
-            (usable && key.materials.same_looks(from, item.id, &item.mesh)).then(|| {
+            let looks = key
+                .materials
+                .same_looks(source.key.shade, key.shade, &item.mesh);
+            (usable && looks).then(|| {
                 (
                     source.geometry.clone(),
                     source.generation,
@@ -4785,7 +4839,7 @@ impl Resident {
     fn sharer(&mut self, id: u64, key: &Key) -> Option<u64> {
         let addr = key.mesh.cache_id();
         let &from = self.by_mesh.get(&addr)?;
-        let fits = |other: u64, e: &Entry| other != id && e.pool != 0 && e.key == *key;
+        let fits = |other: u64, e: &Entry| other != id && e.pool != 0 && e.key.alike(key);
         match self.items.get(&from) {
             Some(e) if e.key.mesh.cache_id() == addr => fits(from, e).then_some(from),
             _ => {
@@ -4904,6 +4958,7 @@ impl Resident {
                 && entry.key.elements == key.elements
                 && entry.key.show_locked == key.show_locked
                 && entry.key.tints == key.tints
+                && entry.key.shade == key.shade
         })
     }
 
@@ -7052,7 +7107,10 @@ impl<'a> Source<'a> {
         self.patterned
             .borrow_mut()
             .entry(key)
-            .or_insert_with(|| self.materials.pattern(self.item.id, key.0, key.1, key.2))
+            .or_insert_with(|| {
+                self.materials
+                    .pattern(shade_id(self.item), key.0, key.1, key.2)
+            })
             .clone()
     }
 
@@ -7075,7 +7133,10 @@ impl<'a> Source<'a> {
         self.programs
             .borrow_mut()
             .entry(key)
-            .or_insert_with(|| self.materials.program(self.item.id, key.0, key.1, key.2))
+            .or_insert_with(|| {
+                self.materials
+                    .program(shade_id(self.item), key.0, key.1, key.2)
+            })
             .clone()
     }
 
@@ -7105,11 +7166,10 @@ impl<'a> Source<'a> {
 
     fn look(&self, f: usize) -> Looked {
         let key = self.look_key(f);
-        *self
-            .looked
-            .borrow_mut()
-            .entry(key)
-            .or_insert_with(|| self.materials.look(self.item.id, key.0, key.1, key.2))
+        *self.looked.borrow_mut().entry(key).or_insert_with(|| {
+            self.materials
+                .look(shade_id(self.item), key.0, key.1, key.2)
+        })
     }
 
     /// The selected polygons' wire in the selection color, drawn on top,
