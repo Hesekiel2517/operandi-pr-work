@@ -1020,6 +1020,7 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "deform.pushInfluence.item" => "push",
         "deform.morphInfluence.item" => "vmap-set-value",
         "deform.mddPlayback.item" => "play",
+        "deform.pointCache.item" => "play",
         "deform.wrap.item" => "uv-unwrap",
         "deform.lattice.item" => "cube",
         // The studio Cage Deformer icon (#251).
