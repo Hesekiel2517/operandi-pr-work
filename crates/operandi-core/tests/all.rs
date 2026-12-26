@@ -1058,6 +1058,8 @@ mod physics_cloth;
 mod physics_cloth_attach;
 #[path = "physics_cloth_meeting.rs"]
 mod physics_cloth_meeting;
+#[path = "physics_cloth_start_velocity.rs"]
+mod physics_cloth_start_velocity;
 #[path = "physics_constraint_axes.rs"]
 mod physics_constraint_axes;
 #[path = "physics_constraint_follow.rs"]
