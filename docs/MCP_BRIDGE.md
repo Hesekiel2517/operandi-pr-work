@@ -2557,17 +2557,17 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.nodes.addToPage`** — Put boxes taken off a Material Group's board back on its page.
   - `group` (integer, required): The Material Group's layer id.
   - `node` (string, required): Box names or node graph keys (free:Noise), comma-separated.
-- **`operandi.nodes.connect`** — Wire a free node into <node>.<input> or layer:<id>.<channel>; the input's own value is kept but stops applying.
+- **`operandi.nodes.connect`** — Wire a free node into <node>.<input> or layer:<id>.<channel>, or one part of it (.r, .u, .x...); the input's own value is kept but stops applying.
   - `group` (integer, required): The Material Group's layer id.
   - `from` (string, required): The free node.
-  - `output` (string): Its output (out).
-  - `to` (string, required): <node>.<input> or layer:<id>.<channel>, e.g. layer:4.diffuse_color.
+  - `output` (string): Its output (out), or one part of it (out.x).
+  - `to` (string, required): <node>.<input> or layer:<id>.<channel>, with a part after a dot if one (layer:4.diffuse_color.g).
 - **`operandi.nodes.delete`** — Delete free nodes or layer boxes (layer:<id>) from a Material Group's node view; mixing nodes are refused.
   - `group` (integer, required): The Material Group's layer id.
   - `node` (string, required): Box names, comma-separated.
-- **`operandi.nodes.disconnect`** — Remove the wire into <node>.<input> or layer:<id>.<channel>.
+- **`operandi.nodes.disconnect`** — Remove the wires into one or more inputs.
   - `group` (integer, required): The Material Group's layer id.
-  - `to` (string, required): <node>.<input> or layer:<id>.<channel>.
+  - `to` (string, required): <node>.<input> or layer:<id>.<channel>, comma-separated for several.
 - **`operandi.nodes.hide`** — Hide boxes in a Material Group's node view; renders don't change.
   - `group` (integer, required): The Material Group's layer id.
   - `node` (string, required): Box names, comma-separated.
@@ -2579,6 +2579,14 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.nodes.removeFromPage`** — Take boxes off a Material Group's board page; renders don't change.
   - `group` (integer, required): The Material Group's layer id.
   - `node` (string, required): Box names or node graph keys (free:Noise), comma-separated.
+- **`operandi.nodes.setOperation`** — Set a Math node's Operation (add, subtract, multiply, divide, min, max or power).
+  - `group` (integer, required): The Material Group's layer id.
+  - `node` (string, required): The Math node.
+  - `op` (string, required): add, subtract, multiply, divide, min, max or power.
+- **`operandi.nodes.setSplit`** — Show a board port split into its parts (r g b, u v, x y z) or whole.
+  - `group` (integer, required): The Material Group's layer id.
+  - `port` (string, required): <node>.<port>, e.g. Mix.fg, Noise.out or layer:4.diffuse_color.
+  - `split` (boolean, required): true to split it, false to show it whole.
 - **`operandi.nodes.setValue`** — Set a free node's input value (a number, or comma-separated numbers).
   - `group` (integer, required): The Material Group's layer id.
   - `node` (string, required): The free node.

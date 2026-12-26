@@ -24,6 +24,16 @@ Material Group drawn as boxes and wires that can be edited.
   (keys `layer:`, `mix:`, `level:output`, `free:<name>`; typed ports), and
   `material_graph_query.rs`: the `operandi.graph.*` reading commands on a
   material level (#1398).
+- `material_parts.rs`: part wires on a Material Group's board (plan 3.3,
+  NG-270): a colour, UV or vector port splits into r g b (a), u v,
+  x y z (w); a wire end names a part after a dot (`fg.r`,
+  `diffuse_color.g`, `out.x`). When the board becomes MaterialX the part
+  wires go through `extract` and `combine2/3/4` nodes (undriven parts keep
+  the input's own value). Tests in `material_parts_tests.rs`.
+- `material_values.rs`: the shared value nodes (Math, Clamp, Linear
+  Blend, Switch) on a Material Group's board, saved as MaterialX float
+  nodes and read back as the shared ones, with the rig's port names
+  (NG-271).
 - `kit_links.rs`: kit node layers and the wires between kit layers'
   ports on the material board (#1412).
 

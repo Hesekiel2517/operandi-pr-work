@@ -455,7 +455,7 @@ fn as_rendered_keeps_pan_and_zoom() {
 fn graph_model_has_a_box_per_node_and_a_wire_per_resolvable_link() {
     use crate::node_canvas::model::{Interaction, PortRef, Side};
     let g = graph();
-    let m = crate::nodes::node_graph_canvas::graph_model(&g, Some(3));
+    let m = crate::nodes::node_graph_canvas::graph_model(&g, Some(3), true);
     assert_eq!(m.interaction, Interaction::ReadOnly);
     let ids: Vec<&str> = m.boxes.iter().map(|b| b.id.0.as_str()).collect();
     assert_eq!(ids, ["0", "1", "2", "3", "4"]);
@@ -546,4 +546,46 @@ fn zoom_during_pan_keeps_grabbed_point_under_cursor() {
         assert!(w.zoom > prior_zoom, "{kind} zooms");
         assert_near(drift, Vec2::ZERO, kind);
     }
+}
+
+#[test]
+fn ng311a_a_double_click_on_a_group_cards_mark_asks_to_go_in() {
+    // An original graph whose first node instances group `G` (NG-311a).
+    let g: StoredGraph = serde_json::from_value(serde_json::json!({
+        "id": 9,
+        "material": {
+            "name": "Grouped",
+            "nodes": [
+                {"name": "Tinted", "type": "ShaderNodeGroup", "props": {"group": "G"},
+                 "location": [-200, 100]},
+                {"name": "Material Output", "type": "ShaderNodeOutputMaterial",
+                 "location": [100, 100]}
+            ],
+            "links": [{"from": ["Tinted", "Shader"], "to": ["Material Output", "Surface"]}]
+        },
+        "groups": [{"name": "G", "nodes": [], "links": [], "inputs": [], "outputs": []}]
+    }))
+    .expect("a graph");
+    let model = crate::nodes::node_graph_canvas::graph_model(&g, None, true);
+    let card = &model.boxes[0];
+    assert!(card.opens);
+    let pan = vec2(450., 120.);
+    let rect = Rect::from_min_size(
+        pos2(card.rect[0], card.rect[1]),
+        vec2(card.rect[2], card.rect[3]),
+    );
+    let mark = crate::node_canvas::geometry::go_in_mark(rect, card.header_h).center() + pan;
+    let ctx = Context::default();
+    let mut w = framed(pan);
+    frame(&ctx, &g, &mut w, vec![Event::PointerMoved(mark)]);
+    for _ in 0..2 {
+        frame(&ctx, &g, &mut w, vec![pointer(mark, true, Modifiers::NONE)]);
+        frame(
+            &ctx,
+            &g,
+            &mut w,
+            vec![pointer(mark, false, Modifiers::NONE)],
+        );
+    }
+    assert_eq!(w.open, Some(0), "the window goes into the group");
 }
