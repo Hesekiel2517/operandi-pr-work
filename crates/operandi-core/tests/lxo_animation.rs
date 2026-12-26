@@ -1779,6 +1779,77 @@ fn modo_s_pin_slide_hinge_motor_break_force_and_drag_come_in_as_measured() {
     );
 }
 
+#[test]
+fn a_modo_radial_falloff_comes_in_as_a_smooth_sphere_where_it_maps() {
+    use operandi_core::physics_forces::{FalloffCurve, FalloffKind};
+    let names: Vec<&str> = dyn_names()
+        .into_iter()
+        .chain(["radius.X", "radius.Y", "radius.Z", "decayMode", "invert"])
+        .collect();
+    let id = |n: &str| names.iter().position(|x| *x == n).unwrap() as u32;
+    let mut f = File::new(&["Default"], &names);
+    dyn_body(&mut f, 1, "Box", 1., &[]);
+    f.item("scene", "", 20, &[float_channel(at("fps"), 30.)]);
+    f.item(
+        "solver",
+        "Dynamics",
+        50,
+        &[float_channel(at("physicsRate"), 120.)],
+    );
+    f.item(
+        "force.linear",
+        "Lifted",
+        70,
+        &[float_channel(at("strength"), 4.)],
+    );
+    f.item("force.linear", "Squashed", 71, &[]);
+    f.item("force.radial", "Off Centre", 72, &[]);
+    let radius = |r: [f64; 3]| {
+        vec![
+            float_channel(id("radius.X"), r[0]),
+            float_channel(id("radius.Y"), r[1]),
+            float_channel(id("radius.Z"), r[2]),
+        ]
+    };
+    // Half strength, 2 m round, 3 m up: a Linear force's push doesn't
+    // depend on where it is, so ours moves to the falloff.
+    let mut half = radius([2.; 3]);
+    half.extend([float_channel(at("strength"), 0.5), link("forceFalloff", 70)]);
+    f.item("falloff.radial", "Half", 80, &half);
+    transform(&mut f, 180, "translation", 80, 0, [0., 3., 0.], &[]);
+    let mut flat = radius([1., 0.5, 1.]);
+    flat.push(link("forceFalloff", 71));
+    f.item("falloff.radial", "Flat", 81, &flat);
+    let mut away = radius([1.; 3]);
+    away.push(link("forceFalloff", 72));
+    f.item("falloff.radial", "Away", 82, &away);
+    transform(&mut f, 182, "translation", 82, 0, [1., 0., 0.], &[]);
+    let c = import(&f.bytes()).unwrap_or_else(|e| panic!("{e}"));
+    let by = |n: &str| c.scene.items.iter().find(|i| i.name == n);
+    let lifted = by("Lifted").unwrap();
+    let push = lifted.physics_force().unwrap();
+    assert_eq!(
+        (push.falloff, push.curve),
+        (FalloffKind::Sphere, FalloffCurve::Smooth)
+    );
+    assert_eq!(push.falloff_size, [2.; 3]);
+    // 4 × 30 / 120 N, times the falloff's half strength.
+    assert!((push.strength - 0.5).abs() < 1e-9, "{}", push.strength);
+    assert!((lifted.transform.translation.y - 3.).abs() < 1e-9);
+    // A squashed falloff and a Radial force's falloff off its centre
+    // don't map: those forces stay out, reported.
+    assert!(by("Squashed").is_none() && by("Off Centre").is_none());
+    let summary = c.report.summary();
+    assert!(
+        summary.contains("forces with a falloff that isn't round"),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("forces with a falloff away from a Radial force's centre"),
+        "{summary}"
+    );
+}
+
 #[cfg(feature = "physics")]
 #[test]
 fn with_modo_s_cached_result_the_solver_comes_in_switched_off() {

@@ -24,10 +24,12 @@
   locator under the plane mesh, a stated difference, LXOD-Q12). Stress
   Break and the hinge motor's Max Force are impulses per physics step (×
   the physics rate), the motor's speed is rad/s. Pin comes in as Fixed,
-  Slide Hinge as Custom (move and turn about X, its limits mirrored).
+  Slide Hinge as Custom (move and turn about X, its limits mirrored). A
+  round Smooth Radial Falloff on a force becomes Operandi's Sphere falloff
+  with the Smooth curve (LXOD-Q26).
 - Not imported, reported (LXOD-Q11..Q18): Wind, Vortex and Turbulence
   (measured, no Operandi counterpart), torque impulses (measured, needs
   the body's inertia), wake rules, constraints under a parent, soft
   bodies, dynamic curves, shatter, compounds and glue, damping,
-  stickiness, Curve Force, falloffs, Newton.
+  stickiness, Curve Force, other falloffs, Newton.
 - Tests in `tests/lxo_animation.rs`. Not checked in the app GUI.

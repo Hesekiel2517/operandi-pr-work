@@ -9,7 +9,7 @@
 //! A and 1 its Body B (the one that moves from the constraint's place).
 //!
 //! Only what was measured in Modo (docs/questions/lxo-modo-dynamics.md,
-//! LXOD-Q01..Q10 and Q21..Q25 with their sources) maps:
+//! LXOD-Q01..Q10 and Q21..Q26 with their sources) maps:
 //! - rigid bodies: Static → Collider, Kinematic → Kinematic, else
 //!   Dynamic; shapes Box, Sphere, Hull, Multi Hull and Convex
 //!   Decomposition, Mesh, Plane (a 1 km box under it, plane_ground; a
@@ -27,7 +27,8 @@
 //!   is turned a quarter about Y.
 //! - Linear (as Directional), Radial and Drag forces, along their Y axis,
 //!   from their centre or against the velocity, under their parents:
-//!   strength (Invert turns it round, step_scale), on or off.
+//!   strength (Invert turns it round, step_scale), on or off, and a
+//!   round Smooth Radial Falloff as a Sphere falloff (force_falloff).
 //!
 //! What isn't measured or has no Operandi counterpart (wind, vortex and
 //! turbulence forces, torque impulses, wake rules, constraints under a
@@ -40,7 +41,7 @@ use super::Report;
 use super::phase1::{RawItem, number, scene_kind, text};
 use crate::Scene;
 use crate::physics_constraints::ConstraintType;
-use crate::physics_forces::ForceType;
+use crate::physics_forces::{FalloffCurve, FalloffKind, ForceType};
 use crate::physics_items::{
     self as pi, BodyRole, ColliderChoice, MassMode, PhysicsBody, PhysicsData,
 };
@@ -611,7 +612,18 @@ fn forces(scene: &mut Scene, items: &BTreeMap<u32, RawItem>, scale: f64, left: &
             left.add(&format!("{} forces (not measured)", raw.kind));
             continue;
         };
-        let (at, turn) = place(scene, items, raw.id);
+        let (mut at, turn) = place(scene, items, raw.id);
+        let falloff = match force_falloff(scene, items, raw.id, kind, at) {
+            Ok(falloff) => falloff,
+            Err(why) => {
+                left.add(&format!("forces with {why} (not measured)"));
+                continue;
+            }
+        };
+        if let Some(fo) = &falloff {
+            // Only a Radial force's push depends on where it is (Q26).
+            at = fo.centre;
+        }
         let mut transform = crate::scene::Transform {
             translation: at,
             ..Default::default()
@@ -643,7 +655,83 @@ fn forces(scene: &mut Scene, items: &BTreeMap<u32, RawItem>, scale: f64, left: &
         if let Some(s) = modo_strength {
             f.strength = s;
         }
+        if let Some(fo) = falloff {
+            f.falloff = FalloffKind::Sphere;
+            f.falloff_size = [fo.radius; 3];
+            f.curve = FalloffCurve::Smooth;
+            f.invert = fo.invert;
+            f.strength *= fo.strength;
+        }
         made += 1;
     }
     made
+}
+
+/// A Modo Radial Falloff on a force, as Operandi's sphere falloff.
+struct SphereFalloff {
+    centre: DVec3,
+    radius: f64,
+    strength: f64,
+    invert: bool,
+}
+
+/// How near two places or sizes must be to count as the same.
+const SAME: f64 = 1e-6;
+
+/// The falloff on force `id` (`None` without one), or why it doesn't map.
+/// Measured (LXOD-Q26): a Radial Falloff weighs a force by the smooth
+/// step 1 - (3t² - 2t³) of its distance over its radius, from its own
+/// place; its Strength scales that and Invert gives 1 - weight.
+fn force_falloff(
+    scene: &Scene,
+    items: &BTreeMap<u32, RawItem>,
+    id: u32,
+    kind: ForceType,
+    force_at: DVec3,
+) -> Result<Option<SphereFalloff>, &'static str> {
+    let mut on_force = items.values().filter(|i| {
+        i.links
+            .iter()
+            .any(|(graph, target, _)| graph == "forceFalloff" && *target == id)
+    });
+    let Some(raw) = on_force.next() else {
+        return Ok(None);
+    };
+    if on_force.next().is_some() {
+        return Err("more than one falloff");
+    }
+    if raw.kind != "falloff.radial" {
+        return Err("a falloff other than Radial");
+    }
+    if number(raw, "enableFalloff") == Some(0.0) {
+        return Ok(None);
+    }
+    let smooth = text(raw, "decayMode").is_none_or(|m| m == "smooth");
+    if !smooth || number(raw, "core").is_some_and(|c| c != 0.0) {
+        return Err("a Power, Gaussian or cored falloff");
+    }
+    let (scale, _, centre) = world(scene, items, raw.id).to_scale_rotation_translation();
+    let radius = vector(raw, "radius");
+    let radius = if radius == DVec3::ZERO {
+        DVec3::ONE
+    } else {
+        radius
+    } * scale;
+    if (radius.x - radius.y).abs() > SAME || (radius.x - radius.z).abs() > SAME {
+        return Err("a falloff that isn't round");
+    }
+    if kind == ForceType::Radial && centre.distance(force_at) > SAME {
+        return Err("a falloff away from a Radial force's centre");
+    }
+    let strength = number(raw, "strength").unwrap_or(1.0);
+    let invert = on(raw, "invert");
+    if invert && (strength - 1.0).abs() > SAME {
+        return Err("an inverted falloff of part strength");
+    }
+    Ok(Some(SphereFalloff {
+        centre,
+        radius: radius.x,
+        strength,
+        invert,
+    }))
 }
