@@ -190,6 +190,10 @@ impl WhitewaterRuns {
                     air: fields,
                     id: run.desc.id,
                 }),
+                read_depth: rules.reads_value(
+                    RuleTarget::Whitewater(run.desc.id),
+                    crate::whitewater::DEPTH,
+                ),
             };
             whitewater_step(&run.desc, liquid, &world, seconds, frame, state);
             if run.read {

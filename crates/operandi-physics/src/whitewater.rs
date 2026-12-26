@@ -66,6 +66,16 @@ pub const KIND: &str = "kind";
 /// changes: the solver never reads it.
 pub const SCALE: &str = "scale";
 
+/// The value that says how far below the liquid's surface a whitewater
+/// particle is, in metres: 0 at the surface, below 0 in the air. It
+/// reaches only a few voxels either way ([`DEPTH_REACH`]); further away
+/// it reads that limit. Written each frame, and only for a whitewater
+/// whose rules read it. *Provisional* (PHYS-Q27).
+pub const DEPTH: &str = "depth";
+
+/// How many voxels of the liquid [`DEPTH`] reaches either way.
+pub const DEPTH_REACH: f32 = crate::whitewater_field::REACH as f32 + 0.5;
+
 /// What a whitewater particle is now. It changes as the particle moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WhitewaterKind {
@@ -428,6 +438,8 @@ pub struct WhitewaterWorld<'a> {
     pub push: Option<&'a WhitewaterPush<'a>>,
     /// Forces on spray and bubbles (foam rides the liquid).
     pub(crate) forces: Option<WhitewaterForces<'a>>,
+    /// Whether to write each particle's [`DEPTH`] value.
+    pub read_depth: bool,
 }
 
 impl WhitewaterWorld<'_> {
@@ -439,6 +451,7 @@ impl WhitewaterWorld<'_> {
             bodies: None,
             push: None,
             forces: None,
+            read_depth: false,
         }
     }
 }
@@ -748,4 +761,25 @@ pub fn whitewater_step(
     };
     around.advect(dt, frame, state);
     around.emit(dt, frame as u64, state);
+    if world.read_depth {
+        mark_depths(field.as_ref(), liquid, state);
+    }
+}
+
+/// Writes each particle's [`DEPTH`]: how far below the liquid's surface
+/// it is, in metres, within [`DEPTH_REACH`] voxels. Without any liquid
+/// every particle is that far up in the air.
+fn mark_depths(field: Option<&LiquidField>, liquid: &FlipFrame, state: &mut WhitewaterFrame) {
+    let n = state.len();
+    let positions = &state.positions;
+    let depths = state.values.channel_mut(DEPTH, n);
+    match field {
+        Some(f) => {
+            let dx = f.voxel_size();
+            for (d, &p) in depths.iter_mut().zip(positions) {
+                *d = f.depth_at(p).clamp(-DEPTH_REACH, DEPTH_REACH) * dx;
+            }
+        }
+        None => depths.fill(-DEPTH_REACH * liquid.voxel_size.max(0.0)),
+    }
 }

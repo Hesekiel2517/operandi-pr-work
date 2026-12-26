@@ -73,7 +73,7 @@ Under the rows the tab says how many particles there are at the frame shown, or 
 Whitewater particles work like other simulated elements:
 
 - New whitewater takes the values of the liquid it is made from, the mean of the liquid particles around it. Spray from a liquid whose blue part a rule marks `blue` carries `blue` too, as a mix where the two meet.
-- A [rule](simulation-rules.md) can target the Whitewater item. It reads `@x`, `@vy`, `@speed`, `@age`, `@id`, your own values, and `@kind`: 0 for spray, 1 for foam and 2 for bubbles. It can set your own values, the velocity (`vx`, `vy`, `vz`) and `remove`. `@kind` follows where the particle is, so setting it does nothing.
+- A [rule](simulation-rules.md) can target the Whitewater item. It reads `@x`, `@vy`, `@speed`, `@age`, `@id`, your own values, `@kind`: 0 for spray, 1 for foam and 2 for bubbles, and `@depth`: how far below the liquid's surface the particle is, in metres, 0 at the surface and below 0 in the air. `@depth` reaches only about three and a half liquid voxels either way (14 cm at a resolution of 4 cm) and reads that limit further away, so it tells you what is near the surface wherever the surface is, also when the liquid rises. It can set your own values, the velocity (`vx`, `vy`, `vz`) and `remove`. `@kind` follows where the particle is, so setting it does nothing.
 - A [smoke source](smoke-and-fire.md) can **Emit From** the Whitewater item. With **Emit by Value** only the particles whose value is above 0 make smoke.
 - A [Particles](particles.md) emitter with the shape **Element Values** can have the Whitewater item as **Elements From**. With **Inherit Values** the new particles get the whitewater's values, `kind` among them.
 
@@ -83,8 +83,8 @@ The values show on the Whitewater item's points as weight maps, so a shader can 
 
 1. Let a liquid fall over an edge and add whitewater to it.
 2. Add a Smoke Domain around the fall and a smoke source with **Emit From** set to the Whitewater item and **Emit by Value** set to `mist`. Mist is thin: give the source a high **Density** (20 to 50), a little **Temperature** (20 to 50 K) so it rises, and **Inherit Motion** about 0.5 so it rolls outward.
-3. Add two rules on the Whitewater item: set `mist` to `1` when `@kind == 0 && @vy > 0 && @y < 0.25` (spray thrown up where the water lands, with 0.25 m above the pool), and set `remove` to `1` when `@mist > 0.5 && @age > 0.4`.
-4. Add a Turbulence force on the smoke so the mist drifts.
+3. Add two rules on the Whitewater item: set `mist` to `1` when `@kind == 0 && @vy > 0 && @depth > -0.1` (spray thrown up just above the water where it lands, wherever the pool's surface is as it fills), and set `remove` to `1` when `(@mist > 0.5 && @age > 0.4) || @age > 1.5`. The second part takes out all whitewater after 1.5 seconds: foam and bubbles stirred in a filling pool otherwise stay, and the count keeps growing. With it the count settles at about what the rates make in 1.5 seconds; lower **Wave Crest Rate** and **Trapped Air Rate** or the age for fewer.
+4. Add a Turbulence force on the smoke so the mist drifts. The first mist can look blocky for a few frames; a **Radius** on the source of at least one and a half of the Smoke Domain's voxels and the Turbulence soften it.
 
 The spray thrown off the landing turns into fine mist that billows up and outward, while the spray riding the falling sheet stays droplets. A rule like `remove` to `1` when `@kind == 1 && rand() < 0.02` makes foam fall apart bit by bit.
 

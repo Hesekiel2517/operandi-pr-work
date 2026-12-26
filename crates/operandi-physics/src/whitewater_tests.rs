@@ -22,6 +22,7 @@ const WORLD: WhitewaterWorld<'static> = WhitewaterWorld {
     bodies: None,
     push: None,
     forces: None,
+    read_depth: false,
 };
 /// Voxels of water in the pool, from the tank's floor up.
 const DEEP: usize = 6;
