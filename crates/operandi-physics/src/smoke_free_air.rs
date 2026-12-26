@@ -83,9 +83,50 @@ impl FreeAir {
         id: SmokeId,
         at: Vec3,
     ) -> Option<Vec3> {
+        let Some(past) = self.past(world, id, at) else {
+            return world.flow(grids, id, at);
+        };
+        let (mut sum, mut count) = ([0.0f32; 3], 0.0f32);
+        for a in past.into_iter().filter_map(|p| world.flow(grids, id, p)) {
+            (0..3).for_each(|c| sum[c] += a[c]);
+            count += 1.0;
+        }
+        (count > 0.0).then(|| sum.map(|v| v / count))
+    }
+
+    /// What domain `id` holds for `read` for a point at `at`, past the
+    /// matter where matter fills the point's voxel, the way [`FreeAir::flow`]
+    /// reads the air: a rule on a particle in the flame reads the flame,
+    /// not the particle's own empty voxel. 0 inside matter with no free
+    /// air near.
+    pub(crate) fn sample(
+        &self,
+        world: &SmokeWorld,
+        grids: &[Vec<SmokeGrid>],
+        id: SmokeId,
+        read: crate::expr::FieldRead,
+        at: Vec3,
+    ) -> f32 {
+        let Some(past) = self.past(world, id, at) else {
+            return world.sample(grids, id, read, at);
+        };
+        let n = past.len();
+        let sum: f32 = past
+            .into_iter()
+            .map(|p| world.sample(grids, id, read, p))
+            .sum();
+        if n == 0 { 0.0 } else { sum / n as f32 }
+    }
+
+    /// Where a point at `at` reads domain `id` past the matter: one point
+    /// a voxel beyond the first free voxel along each axis and side
+    /// within [`REACH`]. `None` where the matter doesn't fill the point's
+    /// voxel (or outside the domain, or without matter): it reads in
+    /// place.
+    fn past(&self, world: &SmokeWorld, id: SmokeId, at: Vec3) -> Option<Vec<Vec3>> {
         let k = world.runs.iter().position(|r| r.desc.id == id)?;
         let Some(Some(boxes)) = self.runs.get(k) else {
-            return world.flow(grids, id, at);
+            return None;
         };
         let d = &world.runs[k].d;
         let voxel: [i64; 3] = [0, 1, 2].map(|a| ((at[a] - d.origin[a]) / d.dx).floor() as i64);
@@ -99,9 +140,9 @@ impl FreeAir {
             })
         };
         if !inside(voxel) || !filled(voxel) {
-            return world.flow(grids, id, at);
+            return None;
         }
-        let (mut sum, mut count) = ([0.0f32; 3], 0.0f32);
+        let mut points = Vec::new();
         for axis in 0..3 {
             for side in [-1i64, 1] {
                 let Some(free) = (1..=REACH)
@@ -119,12 +160,9 @@ impl FreeAir {
                 // air, so the matter's own speed doesn't leak in.
                 let mut past = at;
                 past[axis] = d.origin[axis] + (free[axis] + side) as f32 * d.dx + 0.5 * d.dx;
-                if let Some(a) = world.flow(grids, id, past) {
-                    (0..3).for_each(|c| sum[c] += a[c]);
-                    count += 1.0;
-                }
+                points.push(past);
             }
         }
-        (count > 0.0).then(|| sum.map(|v| v / count))
+        Some(points)
     }
 }
