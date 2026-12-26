@@ -62,6 +62,9 @@ pub struct RapierSolver {
     /// Each piece's force-field impulse over the last substep, N·s, by
     /// body slot; empty when no bond holds.
     pushed: Vec<Vec3>,
+    /// A liquid's lift through the frame (`Solver::read_lift`): per body
+    /// slot, force and moment.
+    lifts: Vec<(RigidBodyHandle, Vector, Vector)>,
     /// The fixed body joints to the world hang on, if any.
     anchor: Option<RigidBodyHandle>,
     /// Forces and goals (forces.rs).
@@ -183,6 +186,7 @@ impl RapierSolver {
             bonds,
             alive,
             pushed: Vec::new(),
+            lifts: Vec::new(),
             anchor,
             field: ForceField::new(&setup.forces, &setup.goals, &Clock::new(s)),
             couplings: crate::joint_couple::Couplings::new(&setup.constraints, &setup.bodies),
@@ -306,6 +310,17 @@ impl RapierSolver {
             body.set_angvel(angvel, true);
             if push.torque != [0.0; 3] {
                 body.apply_torque_impulse(vector(push.torque), true);
+            }
+        }
+    }
+
+    /// Gives the bodies a liquid lifts their lift for one substep.
+    fn apply_lifts(&mut self) {
+        let h = self.world.integration_parameters.dt;
+        for &(handle, force, torque) in &self.lifts {
+            if let Some(body) = self.world.bodies.get_mut(handle) {
+                body.apply_impulse(force * h, true);
+                body.apply_torque_impulse(torque * h, true);
             }
         }
     }
@@ -665,6 +680,7 @@ impl RapierSolver {
         for substep in 0..self.substeps {
             self.drive_kinematics(frame, substep);
             self.apply_forces(frame, substep);
+            self.apply_lifts();
             self.apply_couplings();
             if self.bonds_hold() {
                 self.step_breaking(frame, substep);
@@ -921,6 +937,17 @@ impl Solver for RapierSolver {
             }
         }
         self.field.set_body_air(table);
+    }
+
+    fn read_lift(&mut self, lifts: &[(BodyId, Vec3, Vec3)]) {
+        self.lifts = (lifts.iter())
+            .filter_map(|&(id, force, torque)| {
+                let i = self.bodies.binary_search_by_key(&id, |s| s.id).ok()?;
+                let handle = self.bodies[i].handle;
+                let dynamic = self.world.bodies.get(handle)?.is_dynamic();
+                dynamic.then(|| (handle, vector(force), vector(torque)))
+            })
+            .collect();
     }
 
     fn snapshot(&self) -> Result<Vec<u8>> {

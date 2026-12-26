@@ -79,6 +79,8 @@ use crate::values::Values;
 
 #[path = "flip_couple.rs"]
 mod couple;
+#[path = "flip_lift.rs"]
+pub(crate) mod lift;
 use crate::carry::Afloat;
 use crate::mpm_world::couple as carry;
 use crate::mpm_world::{Mover, Pushed};
@@ -177,6 +179,9 @@ pub(crate) struct FlipWorld {
     /// Sand, snow and the other materials the liquid meets
     /// (`flip_matter.rs`), as they are after their step this frame.
     matter: crate::flip_matter::Matter,
+    /// Per liquid, the push ahead the rigid solver was given for the
+    /// frame being stepped (`flip_lift.rs`), which its pressure gives less.
+    lifts: std::sync::Mutex<Vec<(crate::FlipId, lift::Lift)>>,
 }
 
 /// What a liquid without given values reads.
@@ -257,6 +262,7 @@ impl FlipWorld {
             sheets: ClothSheet::of(&setup.cloths),
             cloths: Vec::new(),
             cloth_push: Default::default(),
+            lifts: Default::default(),
             matter: crate::flip_matter::Matter::of(&setup.mpms),
         }))
     }
@@ -466,6 +472,18 @@ impl FlipWorld {
     }
 
     /// Whether any liquid pushes bodies.
+    /// The push ahead the rigid solver gives bodies in the liquid `id`
+    /// through this frame (`flip_lift.rs`).
+    fn lifts_for(&self, id: crate::FlipId) -> Vec<lift::Lift> {
+        let Ok(lifts) = self.lifts.lock() else {
+            return Vec::new();
+        };
+        (lifts.iter())
+            .filter(|(f, _)| *f == id)
+            .map(|(_, l)| *l)
+            .collect()
+    }
+
     pub fn pushes_bodies(&self) -> bool {
         (self.runs.iter()).any(|r| r.desc.push_bodies && r.desc.collide)
     }
@@ -908,7 +926,6 @@ impl FlipWorld {
         );
         thin.shut(d, placed, &mut faces);
         let shut = walls.map(|w| w.shut(d, &mut faces));
-        let floaters = couple::floaters(d, afloat, &faces, placed);
         let mut targets = volume_targets(
             d,
             desc,
@@ -917,6 +934,14 @@ impl FlipWorld {
             |c| room_in(d, &nodes, c),
             h,
         );
+        let films = couple::film_faces(
+            d,
+            afloat,
+            placed,
+            (&solids.solid, desc.closed_walls),
+            &faces,
+        );
+        let floaters = couple::floaters(d, afloat, (&faces, &films), placed, &mut targets);
         if desc.narrow_band > 0 {
             hold_band_volume(d, particles, &level.liquid, h, &mut targets);
         }
@@ -971,6 +996,8 @@ impl FlipWorld {
             closed: desc.closed_walls,
             fall: vector(run.gravity) * h,
             density: f64::from(desc.density),
+            films: &films,
+            lifts: &self.lifts_for(desc.id),
         };
         couple::take_pressure(d, afloat, &wet, (&mut faces, placed), h);
         enforce_shut(vel, &faces.open, &faces.velocity);

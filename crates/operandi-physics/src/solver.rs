@@ -64,6 +64,15 @@ pub trait Solver: Send {
     /// with that air through the next frame. Not kept in a snapshot: the
     /// stepper reads it again before every frame.
     fn read_air(&mut self, air: &crate::forces::AirAt);
+    /// Forces (newtons) and their moments about each body's centre of
+    /// mass (newton metres) that push dynamic bodies through the next
+    /// frame: a liquid's lift, worked out ahead (`flip_lift.rs`), which
+    /// the liquid then gives the bodies less. Not kept in a snapshot: the
+    /// stepper sets them again before every frame.
+    fn read_lift(
+        &mut self,
+        lifts: &[(crate::setup::BodyId, crate::setup::Vec3, crate::setup::Vec3)],
+    );
     /// Everything needed to carry on later from exactly here.
     fn snapshot(&self) -> Result<Vec<u8>>;
     /// Goes back to a snapshot this solver (with the same setup) made.
