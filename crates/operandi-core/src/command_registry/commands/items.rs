@@ -3,9 +3,9 @@ use super::*;
 
 pub(super) const COMMANDS: &[Entry] = &[
     // ---------------------------------------------------------- items
-    script("item.create", Items, "Adds one item after the selected item, or under parent.")
+    script("item.create", Items, "Adds one item at the top level, or under parent.")
         .headless(
-            "Add an item from the Items list's Add menu (camera, a light, a mesh...), alone selected. Without parent it goes after the selected item, as the Add menu places it; scripts that build a scene give parent.",
+            "Add an item from the Items list's Add menu (camera, a light, a mesh...), alone selected. Without parent it goes to the top level, whatever is selected.",
             &[
             jreq(
                 "type",
@@ -15,7 +15,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt(
                 "parent",
                 "string",
-                "An item id: the new item becomes its last child (local transform at the parent's origin). \"root\": at the end of the scene root. Left out: after the selected item, as the Add menu does (the MCP bridge's command_run uses root then).",
+                "An item id: the new item becomes its last child (local transform at the parent's origin). \"root\": at the end of the scene root. Left out: at the top level, after the top-level item the selection is in (at the end over the MCP bridge).",
             ),
         ],
         )
@@ -327,7 +327,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("number", ArgType::Int, N)])
         .example("select mesh number 2"),
     // KD-03: L adds a locator (Group Locator, Operandi's only locator).
-    action("Add Locator", Items, "Adds a Locator after the selected item (L).")
+    action("Add Locator", Items, "Adds a Locator at the top level (L).")
         .undo()
         .operandi(),
     script("item.delete", Items, "Deletes the active item, or the item given; children:delete|root deletes every selected item.")
