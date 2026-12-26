@@ -102,16 +102,37 @@ fn change(e: &mut Editor, name: &str, args: &Map<String, Value>) -> Result<Value
 /// `python_run` runs scripts on.
 pub struct BridgeHost<'a> {
     pub editor: &'a mut Editor,
+    /// The app's answer to `operandi.project.paths`; none headless.
+    pub project_paths_answer: Option<&'a str>,
     /// The kits whose functions its lines may run.
     pub kits: &'a operandi_kit_host::KitCalls,
 }
 
+impl BridgeHost<'_> {
+    fn project_answer(&self, line: &str) -> Option<String> {
+        if line.split_whitespace().next()? == "operandi.project.paths" {
+            self.project_paths_answer.map(str::to_owned)
+        } else {
+            None
+        }
+    }
+}
+
 impl operandi_python::Host for BridgeHost<'_> {
     fn run(&mut self, line: &str) -> std::result::Result<Option<String>, String> {
+        if let Some(answer) = self.project_answer(line) {
+            return Ok(Some(answer));
+        }
         operandi_python::EditorHost(self.editor).run(line)
     }
     fn editor(&mut self) -> &mut Editor {
         self.editor
+    }
+    fn query(&mut self, line: &str) -> std::result::Result<String, String> {
+        match self.project_answer(line) {
+            Some(answer) => Ok(answer),
+            None => operandi_python::query_editor(self.editor, line),
+        }
     }
     fn kit_script(&mut self, line: &str) -> Option<Result<operandi_python::Script>> {
         self.kits.line(self.editor, line)

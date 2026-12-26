@@ -439,6 +439,7 @@ impl Operandi {
                 ..Default::default()
             },
             attached: true,
+            project_paths_answer: None,
             kits: self.kit_pythons.workers.calls(),
         };
         let response = protocol::handle(&mut bridge, &message);
@@ -670,9 +671,12 @@ impl Operandi {
         }
         // Kit commands this app has on run through the bridge too.
         self.share_kit_commands();
+        let project_paths_answer = (protocol::called_tool(message) == Some("python_run"))
+            .then(|| self.project_paths_answer());
         let mut bridge = operandi_mcp::Bridge {
             editor: std::mem::take(&mut self.editor),
             attached: true,
+            project_paths_answer,
             kits: self.kit_pythons.workers.calls(),
             ..Default::default()
         };
@@ -1523,6 +1527,55 @@ mod tests {
         let mut a = Operandi::empty();
         a.initialize_new_document();
         a
+    }
+
+    #[cfg(feature = "python")]
+    #[test]
+    fn python_run_reads_active_project_paths() {
+        let _turn = crate::commands::python_ui_tests::TURN
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let mut a = app();
+        assert!(a.project.is_none());
+        let out = call(
+            &mut a,
+            "python_run",
+            json!({"code": "import operandi; print(operandi.project_paths())"}),
+        )
+        .unwrap();
+        assert_eq!(out["output"], "None\n");
+        let out = call(
+            &mut a,
+            "python_run",
+            json!({"code": "import operandi; print(operandi.run('operandi.project.paths'))"}),
+        )
+        .unwrap();
+        assert_eq!(out["output"], "null\n");
+
+        let root = temp("python-project");
+        a.project = Some(operandi_core::Project::create(&root, "Shots").unwrap());
+        let out = call(
+            &mut a,
+            "python_run",
+            json!({"code": "import operandi, json; print(json.dumps(operandi.project_paths()))"}),
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+        let paths: Value = serde_json::from_str(out.unwrap()["output"].as_str().unwrap()).unwrap();
+        assert_eq!(paths["name"], "Shots");
+        assert_eq!(paths["root"], json!(root));
+        assert_eq!(paths["folders"]["renders"], json!(root.join("renders")));
+
+        // The headless sidecar still has no active project to query.
+        let error = operandi_mcp::Bridge::new()
+            .call(
+                "python_run",
+                &json!({"code": "import operandi; print(operandi.project_paths())"}),
+            )
+            .unwrap_err();
+        assert!(
+            error.contains("operandi.project.paths isn't a query"),
+            "{error}"
+        );
     }
 
     /// PF-12 in the running app (Click to Start on): tool_run edge.extend
