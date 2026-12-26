@@ -523,9 +523,6 @@ pub fn local_clusters(
     }
     let edges = selection.mode == Mode::Edge && !selection.edges.is_empty();
     let mut pieces = own_pieces(members, &mut normals, edges);
-    if edges {
-        align_disconnected_edges(&mut pieces, &rank, selection);
-    }
     if let Some((&first, _)) = rank.iter().min_by_key(|(_, key)| **key) {
         relative_to_first(&mut pieces, first);
     }
@@ -542,31 +539,6 @@ pub fn local_clusters(
         out.of.insert(v, cluster);
     }
     out
-}
-
-/// Separate edges share the longitudinal axis of the first nonzero edge.
-/// Count selected endpoints so extra points reached by falloff cannot
-/// change the axis assignment.
-fn align_disconnected_edges(
-    pieces: &mut std::collections::BTreeMap<usize, LocalPiece>,
-    rank: &std::collections::BTreeMap<usize, (u32, u32)>,
-    selection: &crate::Selection,
-) {
-    if selection.edges.len() < 2 {
-        return;
-    }
-    let endpoints: BTreeSet<_> = selection.edges.iter().flat_map(|&(a, b)| [a, b]).collect();
-    if endpoints.len() != 2 * selection.edges.len() {
-        return;
-    }
-    let reference = pieces
-        .iter()
-        .filter_map(|(r, piece)| piece.line.map(|line| (rank[r], line)))
-        .min_by_key(|(key, _)| *key)
-        .map(|(_, line)| line);
-    for piece in pieces.values_mut().filter(|piece| piece.line.is_some()) {
-        piece.line_reference = reference;
-    }
 }
 
 /// Each cluster's piece alone (`piece`), from its item-space points
@@ -656,7 +628,6 @@ fn piece(cloud: &[DVec3], center: DVec3, up: Option<DVec3>, single: Single) -> L
         center,
         axes,
         line,
-        line_reference: None,
         voted: up.is_some(),
         selection_signs: true,
         normal_z,
@@ -822,9 +793,6 @@ pub struct LocalPiece {
     /// A straight line (one edge, or edges in a row): its direction, item
     /// space. Its frame is the tool's axes turned onto it (AC-73).
     pub line: Option<DVec3>,
-    /// For disconnected edges, the first edge's direction in item space.
-    /// Its nearest tool axis is the longitudinal axis of every edge.
-    pub line_reference: Option<DVec3>,
     /// Whether Z is pointed by its polygons' normal vote; without one (a
     /// wire, or normals that cancel as round a tunnel) Z is pointed by the
     /// fixed order of `unvoted_z`.
@@ -876,11 +844,7 @@ impl LocalPiece {
         if let Some(along) = self.line {
             return ActionFrame {
                 center: world.transform_point3(self.center),
-                basis: line_frame_from_reference(
-                    fallback,
-                    linear * along,
-                    linear * self.line_reference.unwrap_or(along),
-                ),
+                basis: line_frame_basis(fallback, linear * along),
             };
         }
         // The normal (Z) goes to the world by the inverse transpose; X by
@@ -928,8 +892,6 @@ impl LocalPiece {
                 DMat3::from_cols(x, z.cross(x), z)
             }),
             line: self.line.map(|d| symmetry.mirror_vector(d)),
-            // The twin must use the same longitudinal axis as its original.
-            line_reference: self.line_reference,
             voted: self.voted,
             selection_signs: self.selection_signs,
             normal_z: self.normal_z,
@@ -1009,19 +971,14 @@ fn line_direction(points: &[DVec3]) -> DVec3 {
 /// `along` (world) is turned onto the line, keeping its sign, and the other
 /// two axes follow by the smallest rotation. Ties go to Y, then X, then Z.
 pub fn line_frame_basis(tool_axes: DMat3, along: DVec3) -> DMat3 {
-    line_frame_from_reference(tool_axes, along, along)
-}
-
-fn line_frame_from_reference(tool_axes: DMat3, along: DVec3, reference: DVec3) -> DMat3 {
     let along = along.normalize_or_zero();
     if along == DVec3::ZERO || !along.is_finite() {
         return tool_axes;
     }
-    let reference = reference.try_normalize().unwrap_or(along);
     let columns = [tool_axes.y_axis, tool_axes.x_axis, tool_axes.z_axis];
     let mut best = columns[0];
     for c in columns {
-        if c.dot(reference).abs() > best.dot(reference).abs() + 1e-12 {
+        if c.dot(along).abs() > best.dot(along).abs() + 1e-12 {
             best = c;
         }
     }

@@ -194,7 +194,6 @@ pub fn part_clusters(
                 center: back.transform_point3(part.position.point(lo, hi)),
                 axes: None,
                 line: None,
-                line_reference: None,
                 voted: false,
                 selection_signs: false,
                 normal_z: None,

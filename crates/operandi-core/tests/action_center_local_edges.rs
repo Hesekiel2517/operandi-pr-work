@@ -118,37 +118,6 @@ fn local_scale_y_lengthens_each_edge_about_its_own_centre() {
     }
 }
 
-#[test]
-fn local_scale_disconnected_edges_uses_the_same_axis() {
-    let mut e = mug(CenterMode::Local);
-    // Non-touching rim edges around the cylinder, pointing in different
-    // directions. The reference edge is closest to X, the last to Z.
-    let edges = [(10, 11), (14, 15), (12, 13)];
-    e.scene.selection.edges = edges.to_vec().into();
-    let before = points(&e);
-    let during = preview(&mut e, Tool::Scale, DVec3::new(0.5, 1., 1.));
-    e.dispatch(Command::Drop).unwrap();
-    let after = points(&e);
-    for (a, b) in edges {
-        let (a, b) = (a as usize, b as usize);
-        let center = (before[a] + before[b]) / 2.;
-        for v in [a, b] {
-            let want = center + (before[v] - center) * 0.5;
-            close(during[v], want, &format!("preview point {v}"));
-            close(after[v], want, &format!("dropped point {v}"));
-        }
-    }
-    for (i, &p) in before.iter().enumerate() {
-        if !edges
-            .iter()
-            .any(|&(a, b)| i == a as usize || i == b as usize)
-        {
-            close(during[i], p, &format!("unselected preview point {i}"));
-            close(after[i], p, &format!("unselected dropped point {i}"));
-        }
-    }
-}
-
 /// Move and Rotate use the same frames: each edge moves along the handle's
 /// own axes and turns about its own centre.
 #[test]

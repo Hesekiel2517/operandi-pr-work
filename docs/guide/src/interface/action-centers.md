@@ -77,7 +77,6 @@ A cluster on its own gets axes from its shape:
 
 With several clusters, the first one (the one holding the lowest-numbered polygon) is the reference, and every other cluster's axes are carried over from it by the turn that takes the first cluster's shape onto its own. In practice:
 
-- When you select several separate edges, the axis nearest the first edge runs along every selected edge. Scaling along that axis changes each edge's length by the same factor about its own middle.
 - **Move** and **Scale** go along each cluster's own axes when the first cluster is flat or turned. When the first cluster has the fixed axes, a turned cluster's red follows the item's Z and its green and blue turn with the cluster.
 - **Rotate** turns the first cluster about the World axes, and every other cluster about the World axes carried into it by that same turn. Two walls of a box facing each other have the same shape, so both turn about the World axes the same way and the box shears instead of folding into a wedge.
 
