@@ -627,8 +627,7 @@ fn edge_slide_takes_percent_and_distance() {
     let xs = loop_xs(&mut b, &before);
     assert!(xs.iter().all(|x| (x.abs() - 0.1).abs() < 1e-9), "{xs:?}");
     call(&mut b, "undo", json!({})).unwrap();
-    // BF-05: a Distance with explicitly selected Percent interpolation
-    // changes nothing.
+    // BF-05: a Distance while Interpolation is Percent changes nothing.
     let steps = undo_len(&mut b);
     tool(
         &mut b,

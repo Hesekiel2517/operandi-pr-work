@@ -2223,8 +2223,10 @@ fn slide_options(tool: Tool, p: &mut operandi_core::Parameters, v: &Value) -> Re
         Some("percent") => false,
         Some("distance") => true,
         Some(_) => return Err("slide interpolation is percent or distance".into()),
-        // A lone distance selects Distance interpolation for either slide,
-        // as documented in the tool_run schema (#2222).
+        // Our own rule for requests, promised by the tool_run schema (#2222):
+        // a distance alone means Distance interpolation. BF-05 is about the
+        // tool set to Percent, where a Distance moves nothing; asking for
+        // "percent" by name still does that.
         None => get("distance").is_some() && get("percent").is_none(),
     };
     p.edge_slide_distance = by_distance;
