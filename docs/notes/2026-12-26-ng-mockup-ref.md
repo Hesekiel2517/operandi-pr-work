@@ -29,6 +29,8 @@
   group or unfolded stack stay shown until the pointer reaches them, and a
   rig wire let go on the "+" of a node inside an unfolded stack opens
   that node's menu.
+  A nodegraph port's wires, local or global, are picked, lit, take
+  elbows, are cut and deleted like every other wire.
 
 ## Build log
 

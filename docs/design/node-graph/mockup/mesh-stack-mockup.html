@@ -1797,7 +1797,7 @@ function canvasEvents(canvas) {
   canvas.addEventListener('mousemove', (e) => {
     ui.pointer = [e.clientX, e.clientY];
     if (ui.drag) return;
-    const hw = wireAt(e.clientX, e.clientY), rh = !hw && isRig() && !cur() ? rigWireAt(e.clientX, e.clientY) : null;
+    const rh0 = wireAt(e.clientX, e.clientY), rh = !rh0 && isRig() && !cur() ? rigWireAt(e.clientX, e.clientY) : null, hw = rh0 || (!rh ? ngWireAt(e.clientX, e.clientY) : null);
     const key = (w) => (w ? w.id || w.m + ':' + w.i : '');
     if (key(hw) !== key(ui.hot) || (rh ? rh.join('|') : '') !== (ui.rigHot ? ui.rigHot.join('|') : '')) { ui.hot = hw; ui.rigHot = rh; render(); }
   });
@@ -2963,16 +2963,54 @@ function ngTip(p) {
   const fed = p.gives.reduce((n, gv) => n + gv.feeds.length, 0);
   return p.name + ' (' + (p.global ? 'global' : 'local') + ')\nType: ' + ngType(p) + '\nSource: ' + (p.src ? nodeLabel(p.src[0]) + ' ' + p.src[1] : 'none (unbound)') + '\nInstances: ' + ((p.recv ? 1 : 0) + p.gives.length) + '\nInputs fed: ' + fed;
 }
-function drawNgPorts(layer, svg) {
-  if (S.rig.inside != null) return;
+// A nodegraph port's wires (NG-188, NG-189) are wires like any other
+// (NG-130c): picked, lit, elbows, cut, Delete / Backspace. The receiving
+// wire runs from the source output to the receiving instance; a giving
+// wire from a giving instance to an input it feeds (it stands for the rig
+// link from the source to that input, hidden behind it).
+function ngWires() {
+  const out = []; if (S.rig.inside != null) return out;
   for (const p of ngPorts()) {
     const col = (T[ngType(p)] || T.kit)[0];
-    if (p.recv && p.src && onPage(p.src[0]) && !rigHidden(p.src[0])) { const A = rigPortPos(p.src[0]).outs[p.src[1]]; if (A) { svg.append(svgEl('path', { d: wirePath(A.outer[0], A.outer[1], p.recv.x - NG_RING, p.recv.y), stroke: col, 'stroke-width': 2, fill: 'none' })); addArrow(svg, A.outer[0], A.outer[1], p.recv.x - NG_RING, p.recv.y, col); } }
-    if (p.recv) ngPin(layer, svg, p, p.recv, false);
-    for (const gv of p.gives) {
-      for (const [k, cp] of gv.feeds) { if (!onPage(k) || rigHidden(k)) continue; const B = rigPortPos(k).ins[cp]; if (!B) continue; svg.append(svgEl('path', { d: wirePath(gv.x + NG_RING, gv.y, B.outer[0], B.outer[1]), stroke: p.src ? col : '#6b6e77', 'stroke-width': 2, fill: 'none', 'stroke-dasharray': p.src ? '' : '4 3' })); }
-      ngPin(layer, svg, p, gv, true);
+    if (p.recv && p.src && onPage(p.src[0]) && !rigHidden(p.src[0])) { const A = rigPortPos(p.src[0]).outs[p.src[1]]; if (A) out.push({ id: 'ng:' + p.id + ':r', a: A.outer, b: [p.recv.x - NG_RING, p.recv.y], col, p }); }
+    for (const gv of p.gives) for (const [k, cp] of gv.feeds) {
+      if (!onPage(k) || rigHidden(k)) continue; const B = rigPortPos(k).ins[cp]; if (!B) continue;
+      out.push({ id: 'ng:' + p.id + ':' + gv.id + ':' + k + '|' + cp, a: [gv.x + NG_RING, gv.y], b: B.outer, col: p.src ? col : '#6b6e77', dash: p.src ? '' : '4 3', p, gv, feed: [k, cp] });
     }
+  }
+  return out;
+}
+function ngWireAt(cx, cy) {
+  if (!isRig() || cur()) return null;
+  const [px, py] = toRig(cx, cy), lim = LINK_HIT / S.rig.view.z; let best = null;
+  for (const w of ngWires()) { const h0 = polyHit(wPts(w.id, w.a, w.b), px, py, lim); if (h0 && (!best || h0.d < best.d)) best = Object.assign(h0, { id: w.id, ng: true }); }
+  return best;
+}
+// Takes one nodegraph wire away (no undo step of its own: the caller's).
+// The receiving wire leaves the port unbound, its instances in place (NG-69);
+// a giving wire stops feeding that input, with the rig link it stood for.
+function ngUnwire(id) {
+  const w = ngWires().find((x) => x.id === id); if (!w) return null;
+  delete (S.rig.elbows || {})[id];
+  const p = w.p;
+  if (!w.gv) {
+    for (const gv of p.gives) for (const [k, cp] of gv.feeds) S.rig.wires = S.rig.wires.filter((q) => !(q[0] === p.src[0] && q[1] === p.src[1] && q[2] === k && q[3] === cp));
+    p.ty = ngType(p); p.src = null;
+    return p.name + ' unbound (its receiving wire)';
+  }
+  const [k, cp] = w.feed; w.gv.feeds = w.gv.feeds.filter((f) => !(f[0] === k && f[1] === cp));
+  if (p.src) S.rig.wires = S.rig.wires.filter((q) => !(q[0] === p.src[0] && q[1] === p.src[1] && q[2] === k && q[3] === cp));
+  return p.name + ' → ' + nodeLabel(k) + '.' + cp;
+}
+function drawNgPorts(layer, svg) {
+  if (S.rig.inside != null) return;
+  for (const w of ngWires()) {
+    drawWireLine(svg, wPts(w.id, w.a, w.b), w.col, { picked: S.selWire && S.selWire.id === w.id, hot: ui.hot && ui.hot.id === w.id, dash: w.dash });
+    drawWireElbows(svg, w.id, w.col, S.rig.view.z);
+  }
+  for (const p of ngPorts()) {
+    if (p.recv) ngPin(layer, svg, p, p.recv, false);
+    for (const gv of p.gives) ngPin(layer, svg, p, gv, true);
   }
 }
 function ngDown(e, p, inst, giving) {
@@ -3514,11 +3552,14 @@ function bgDown(e) {
   const hw = wireAt(e.clientX, e.clientY);
   if (hw) focusStack(hw.m);
   // Right button: a drag pans the view, a click opens the Add menu on mouse up (S13).
-  if (e.button === 2) { e.preventDefault(); ui.drag = { kind: 'rpan', sx: e.clientX, sy: e.clientY, ox: g.view.x, oy: g.view.y, moved: false, wire: hw }; return; }
+  if (e.button === 2) { e.preventDefault(); ui.drag = { kind: 'rpan', sx: e.clientX, sy: e.clientY, ox: g.view.x, oy: g.view.y, moved: false, wire: hw || ngWireAt(e.clientX, e.clientY) }; return; }
   const st = cur();
   if (!st && isRig() && e.button === 0) {
     const rw = rigWireAt(e.clientX, e.clientY);
     if (rw && isDouble('rw:' + rigWid(rw)) && rw.seg >= 0) { addElbow(rw); return; }
+    const nw = !rw && ngWireAt(e.clientX, e.clientY);
+    if (nw && isDouble('sw:' + nw.id) && nw.seg >= 0) { addElbowAt(nw.id, nw.seg, nw.at); return; }
+    if (nw) { S.selWire = nw; S.rigWire = null; S.rigSel = []; S.rigElbow = null; say('', 'Nodegraph wire selected (NG-130c): Delete or Backspace removes it; double-click adds an elbow.'); render(); return; }
     if (rw) { S.rigWire = rw; S.rigSel = []; S.rigElbow = null; say('', 'Link selected: ' + rigItem(rw[0])[1] + '.' + rw[1] + ' → ' + rigItem(rw[2])[1] + '.' + rw[3] + '. Delete removes it.'); render(); return; }
     S.rigWire = null; S.rigElbow = null;
     // Empty rig page: a box or lasso picks rig nodes and frames.
@@ -3585,6 +3626,12 @@ function cutWires(line) {
       const r = rigRoute(q); if (!r || !rigLines(q, r).some(([wp]) => cutCrossesPts(pts, wp))) return true;
       gone.push(rigItem(a)[1] + '.' + ap + ' → ' + rigItem(b)[1] + '.' + bp); return false;
     });
+  }
+  if (isRig() && !cur()) {
+    const pts = line.map((q) => toRig(q[0], q[1]));
+    // Givings first: unbinding a port rewrites the links they stand for.
+    const hit = ngWires().filter((w) => cutCrossesPts(pts, wPts(w.id, w.a, w.b))).sort((a, b) => !!b.gv - !!a.gv);
+    for (const w of hit) { const what = ngUnwire(w.id); if (what) gone.push(what); }
   }
   const ms = isRig() ? Object.keys(S.rig.open).filter((k) => S.rig.open[k]) : [curMesh()];
   for (const m of ms) {
@@ -3691,6 +3738,7 @@ function addMenuAt(cx, cy, wire) {
     if (!cur()) { say('', 'Right-click inside an unfolded stack to add to it. (Adding rig nodes is the rig mockup’s Add menu.)'); render(); return; }
     openMenu(cx, cy, null); return;
   }
+  if (wire.ng) { S.selWire = wire; say('', 'A nodegraph port’s wire carries the port’s one value: nothing goes between its ends. Add the node, then wire it.', true); render(); return; }
   focusStack(wire.m); S.selWire = wire;
   if (wire.q) { say('', 'A rig link carries one value: nothing goes between its ends here. Add the node, then wire it.', true); render(); return; }
   const st = S.stacks[wire.m], x = st.wires[wire.i], ty = portType(st, x.from[0], x.from[1], 'out');
@@ -3904,6 +3952,7 @@ function keyDown(e) {
 function deleteSelWire(key) {
   if (deleteElbowSel(key)) return true;
   const sw = S.selWire;
+  if (sw && sw.ng) { begin(); const what = ngUnwire(sw.id); S.selWire = null; if (!what) { ui.before = null; return true; } commit('Delete', 'operandi.graph.ngWireDelete wire:' + sw.id, 'Nodegraph wire deleted: ' + what + ' (' + key + ', one undo step).'); render(); return true; }
   if (sw && sw.q) { const q = sw.q; begin(); S.rig.wires = S.rig.wires.filter((w) => w !== q && w.join('|') !== q.join('|')); S.selWire = null; commit('Delete', 'rig.unlink ' + q.join(' '), 'Rig link deleted: ' + rigItem(q[0])[1] + '.' + q[1] + ' → ' + q[3] + ' (one undo step; gone from the rig page too).'); render(); return true; }
   const st = sw && S.stacks[sw.m], x = st && st.wires[sw.i]; if (!x) return false;
   begin(); st.wires.splice(sw.i, 1); S.selWire = null;
