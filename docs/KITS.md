@@ -113,6 +113,7 @@ row's code has moved. It can't notice new state by itself.
 | Open tool's values | `tool()` | `tool_values` | `tool.attr` | - |
 | Action Center | `action_center()` | - | `Action Center` | No event. |
 | Work plane | `work_plane()` | - | `operandi.workPlane.edit` | No event. |
+| Work plane bookmarks | - | - | `operandi.workPlane.addBookmark` | No event, and no script function lists them. |
 | Symmetry | `symmetry()` | - | `symmetry.set` | No event. |
 | Snapping | `snapping()` | - | `Snapping Toggle` | No event. Only the toggle has a command: targets and ranges can't be set. |
 | Falloffs | `falloff_weights()` | - | `tool.set` | No event. |

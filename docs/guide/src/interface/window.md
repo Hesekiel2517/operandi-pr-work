@@ -1,4 +1,4 @@
-<!-- help-ids: Interface, 3D View, operandi.help.whatsThis, viewport.split, viewport.maximize, viewport.detach, operandi.viewport.close, operandi.workPlane.alignToGeometry, operandi.workPlane.alignToSelection, operandi.workPlane.alignToView, operandi.workPlane.offsetToSurface, operandi.workPlane.reset, operandi.workPlane.walk, operandi.workPlane.rotate, operandi.workPlane.offset, operandi.workPlane.edit, operandi.workPlane.matchPosition, operandi.workPlane.matchRotation, operandi.workPlane.matchItemPosition, operandi.workPlane.matchItemRotation, operandi.workPlane.matchCenterPosition, operandi.workPlane.matchCenterRotation, operandi.workPlane.matchPivotPosition, operandi.workPlane.matchPivotRotation ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: operandi.workPlane.addBookmark, operandi.workPlane.useBookmark, operandi.workPlane.renameBookmark, operandi.workPlane.removeBookmark, Interface, 3D View, operandi.help.whatsThis, viewport.split, viewport.maximize, viewport.detach, operandi.viewport.close, operandi.workPlane.alignToGeometry, operandi.workPlane.alignToSelection, operandi.workPlane.alignToView, operandi.workPlane.offsetToSurface, operandi.workPlane.reset, operandi.workPlane.walk, operandi.workPlane.rotate, operandi.workPlane.offset, operandi.workPlane.edit, operandi.workPlane.matchPosition, operandi.workPlane.matchRotation, operandi.workPlane.matchItemPosition, operandi.workPlane.matchItemRotation, operandi.workPlane.matchCenterPosition, operandi.workPlane.matchCenterRotation, operandi.workPlane.matchPivotPosition, operandi.workPlane.matchPivotRotation ; template: panel ; since: 0.1.0 -->
 # Interface
 
 The Operandi window has the same parts every time you open it: tools on
@@ -145,6 +145,8 @@ report a problem.
     | **Offset Work Plane** | Choose one of the plane's own axes and a **Distance**, then click **Offset**. |
     | **Edit Work Plane** | The centre and angles in world coordinates. The angles apply in Y, X, Z order. Set all six fields to zero to return to Automatic. |
     | **Draw Axes** | Draws the plane's own axes. |
+    | **Assign Bookmark…** | Names the selected polygons, or the whole mesh with none selected, so you can bring the plane back to them later. **Mode** can also **Remove** a name or **Rename** it. The plane doesn't move. |
+    | **Use Bookmark** | Pick a name to select its polygons and align the plane to where they are now. |
     | **Grid and Work Plane Settings** | Opens [that page of Preferences](../panels/preferences.md#grid-and-work-plane). |
     | **Placement** | **Fixed** keeps the plane where it is; **Plane** picks **XZ**, **YZ** or **XY**. |
     | **Display** | The ground grid and its axes, the plane badge and **Work Plane Opacity**. |

@@ -97,6 +97,18 @@ the left view to Top.
     rows grey while the mode is Normal or the style is Wireframe; the
     Inactive tab has the same rows (no Overlay).
 
+22. **Every row shows.** In a tall window press O and click each tab: the
+    panel is tall enough for the tab's last row without scrolling
+    (Visibility ends with Performance > Mesh Smoothing).
+23. **Displacements (GS-45).** Lux style, a material with a displacement
+    texture: Visibility > Performance > Displacements off puts the surface
+    back where the mesh is, in this view only. The render doesn't change.
+
+24. **Bookmarks (GS-42).** Select a polygon, Work Plane Settings > Assign
+    Bookmark…, type a name, OK. Reset Work Plane, move that polygon, then
+    pick the name in Use Bookmark: the polygon is selected, the plane lies
+    on it where it is now and the panel stays open. Undo takes it back.
+
 ## Advanced shading
 
 1. Press **O** in each split view and check that **Advanced Options** is

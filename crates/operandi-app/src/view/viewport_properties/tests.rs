@@ -296,6 +296,58 @@ fn the_panel_is_as_tall_wherever_o_opens_it() {
     );
 }
 
+/// With room to spare every tab opens tall enough for its last row: the
+/// Visibility tab used to cut off its last one.
+#[test]
+fn every_tab_opens_showing_its_last_row() {
+    const TALL: Vec2 = vec2(1400., 1400.);
+    let mut a = box_app();
+    let ctx = Context::default();
+    for _ in 0..3 {
+        draw(&mut a, &ctx, TALL, vec![]);
+    }
+    for tab in Tab::ALL {
+        a.corner.properties.tab = tab;
+        let over = a.corner.areas[&a.active_view].center();
+        press_o_in(&mut a, &ctx, over, TALL);
+        for _ in 0..3 {
+            draw(&mut a, &ctx, TALL, vec![]);
+        }
+        let panel = a.corner.popover_rect.expect("shown");
+        let last = a
+            .corner
+            .properties
+            .rows
+            .iter()
+            .filter(|(k, _)| !k.starts_with("tab "))
+            .map(|(_, rect)| rect.bottom())
+            .fold(0., f32::max);
+        assert!(
+            last <= panel.bottom(),
+            "{tab:?}: last row ends at {last}, the panel at {}",
+            panel.bottom()
+        );
+        a.close_view_properties();
+        draw(&mut a, &ctx, TALL, vec![]);
+    }
+}
+
+/// GS-45: Displacements is on to start with, sits above Mesh Smoothing and
+/// is this view's own setting.
+#[test]
+fn displacements_starts_on_above_mesh_smoothing() {
+    let rows: Vec<String> = all_rows(&panel_tabs(false, &[]))
+        .into_iter()
+        .map(|r| r.key)
+        .collect();
+    let at = |k: &str| rows.iter().position(|r| r == k).expect("row");
+    assert_eq!(at(key::DISPLACEMENTS) + 1, at(key::SMOOTHING));
+    let mut settings = view_display::Settings::default();
+    assert!(settings.drawing.displacements);
+    edit(&mut settings, key::DISPLACEMENTS, Value::Bool(false));
+    assert!(!settings.drawing.displacements);
+}
+
 #[test]
 fn o_opens_centred_and_stays_until_an_outside_click() {
     // VP-10..19, VP-10..19, VP-10..19.

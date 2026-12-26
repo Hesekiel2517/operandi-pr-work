@@ -40,6 +40,8 @@ pub(crate) const VIEW3D: &[(&str, &str)] = &[
     ("view3d.pointSize", key::POINT_SIZE),
     ("view3d.showSelectionRollover", key::ROLLOVERS),
     ("view3d.meshSmoothing", key::SMOOTHING),
+    // GS-45: an Operandi name until the command-name map has the reference's.
+    ("operandi.view3d.showDisplacements", key::DISPLACEMENTS),
     ("view3d.showGnzShadows", key::SHADOWS),
     ("view3d.showUVBounds", key::UV_SEAMS),
     ("view3d.showweights", key::WEIGHTS),

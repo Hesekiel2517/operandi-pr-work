@@ -129,6 +129,17 @@ const SIGHT: &[Sight] = &[
         anchor: ("crates/operandi-core/src/command_registry/state_query.rs", "fn work_plane("),
     },
     Sight {
+        state: "Work plane bookmarks",
+        read: "",
+        hear: &[],
+        change: "operandi.workPlane.addBookmark",
+        gap: "No event, and no script function lists them.",
+        anchor: (
+            "crates/operandi-core/src/transforms/workplane_bookmarks.rs",
+            "pub fn bookmark_names(",
+        ),
+    },
+    Sight {
         state: "Symmetry",
         read: "symmetry()",
         hear: &[],

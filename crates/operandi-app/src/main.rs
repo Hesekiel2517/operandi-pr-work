@@ -768,6 +768,9 @@ operandi_state! {
     selection_set: Option<selection_set_dialog::SelectionSetDialog>,
     set_position: Option<set_position_dialog::PositionDialog>,
     scale_offset: Option<scale_offset_dialog::ScaleOffsetDialog>,
+    /// Boxed: this struct is moved by value, and test threads' stacks are
+    /// nearly full of it.
+    work_plane_bookmarks: Box<viewport::WorkPlaneBookmarks>,
     /// Solid Sketch's pick-up question (solid_sketch_ui.rs).
     solid_sketch_ask: Option<solid_sketch_ui::SketchAsk>,
     /// Element or Screen action center waiting for its viewport click.
@@ -3153,6 +3156,10 @@ impl Operandi {
             (self.set_position.is_some(), "Set Position dialog"),
             (self.vertex_dialog.is_some(), "vertex dialog"),
             (self.scale_offset.is_some(), "Scale/Offset dialog"),
+            (
+                self.work_plane_bookmarks.dialog.is_some(),
+                "Assign Bookmark dialog",
+            ),
             (self.solid_sketch_ask.is_some(), "Solid Sketch question"),
             (self.set_material.is_some(), "Set Material dialog"),
             (self.align_notice.is_some(), "Align notice"),
@@ -3958,6 +3965,7 @@ impl Operandi {
         self.save_subdivide_settings();
         self.save_sculpt_settings();
         self.scale_offset_dialog(ctx);
+        self.assign_bookmark_dialog(ctx);
         self.solid_sketch_dialog(ctx);
         self.preferences_window(ctx);
         self.reset_preferences_dialog(ctx);

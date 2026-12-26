@@ -122,6 +122,8 @@ fn work_plane_rows_follow_the_reference_order() {
         "Offset Work Plane",
         "Edit Work Plane",
         "Draw Axes",
+        "Assign Bookmark…",
+        "Use Bookmark",
         "Grid and Work Plane Settings",
         "Fixed",
         "Plane",

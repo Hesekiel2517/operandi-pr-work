@@ -427,6 +427,10 @@ pub struct Drawing {
     /// colours. Off, they are grey (GS-31).
     #[serde(default = "shown")]
     pub grid_axes: bool,
+    /// Performance > Displacements: materials move the surface in this view
+    /// (GS-45; only the Lux style draws it).
+    #[serde(default = "shown")]
+    pub displacements: bool,
     /// Show Texture Locators: every texture locator's gizmo draws, not only
     /// the selected one and those of the textures picked in the Shader Tree.
     #[serde(default)]
@@ -617,6 +621,7 @@ impl Default for Drawing {
             work_plane: WorkPlaneShow::default(),
             faded_grid: true,
             grid_axes: true,
+            displacements: true,
             texture_locators: false,
             scene_lighting: false,
             selections: true,
