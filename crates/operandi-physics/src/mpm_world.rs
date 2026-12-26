@@ -39,7 +39,7 @@ use rapier3d::prelude::{SharedShape, TriMeshFlags};
 use rayon::prelude::*;
 
 use crate::abort::Abort;
-use crate::clock::Clock;
+use crate::clock::{Clock, Slice};
 use crate::error::{PhysicsError, Result};
 use crate::forces::{ForceField, Probe};
 use crate::mpm::{
@@ -172,6 +172,8 @@ pub(crate) struct MpmWorld {
     /// each step, from `clock`.
     frame_seconds: f32,
     clock: Clock,
+    /// The part of the frame being stepped (`pace_slice`).
+    pub(super) slice: Slice,
     /// The cloths the material meets (`mpm_cloth.rs`), where they were
     /// at the end of the frame before (`see_cloths`).
     sheets: Vec<crate::flip_cloth::ClothSheet>,
@@ -189,7 +191,14 @@ impl MpmWorld {
     /// Takes the step length of the step into `frame` from the clock
     /// (slow motion, clock.rs). The stepper calls it before each step.
     pub fn pace(&mut self, frame: i32) {
-        self.frame_seconds = self.clock.step_seconds(frame) as f32;
+        self.pace_slice(frame, Slice::WHOLE);
+    }
+
+    /// Like `pace`, for only `slice` of the frame: the material takes
+    /// turns with the cloth through the frame (`stepper_slices.rs`).
+    pub(crate) fn pace_slice(&mut self, frame: i32, slice: Slice) {
+        self.frame_seconds = (self.clock.step_seconds(frame) * f64::from(slice.share())) as f32;
+        self.slice = slice;
     }
 
     /// `None` when the setup has no material bodies. Fills meshes with
@@ -241,6 +250,7 @@ impl MpmWorld {
             gravity: vector(s.gravity),
             frame_seconds: s.frame_rate.frame_seconds() as f32,
             clock: Clock::new(s),
+            slice: Slice::WHOLE,
             sheets: crate::flip_cloth::ClothSheet::of(&setup.cloths),
             cloths: Vec::new(),
             grains: Default::default(),
@@ -313,7 +323,7 @@ impl MpmWorld {
     fn substeps(&self, run: &MpmRun, points: &MpmFrame, gravity: Vector) -> u32 {
         let d = &run.desc;
         if d.substeps > 0 {
-            return d.substeps;
+            return self.slice.substeps(d.substeps);
         }
         let fastest = points
             .velocities
@@ -403,7 +413,7 @@ impl MpmWorld {
             }
             let own = self.pose_carried(carried, before, t, &mut posed);
             grid.follow(&mut s.x, &mut s.v);
-            let walls = self.cloth_walls(run);
+            let walls = self.cloth_walls(run, k as f32 * dt);
             let from = cloth::from_of(walls.as_ref(), &s);
             if let MpmSolver::PositionBased { iterations } = d.solver {
                 // A node's mass there is how full its cell is.
@@ -487,7 +497,7 @@ impl MpmWorld {
             &probes,
             (Some(values), air),
             frame,
-            t,
+            self.slice.frame_t(t),
             dt,
         )) {
             *v += vector(push.linear);
@@ -615,6 +625,9 @@ struct State {
     /// Each point's extra cohesion in pascals (its `cohesion` value);
     /// empty when no point has one.
     cohesion: Vec<f32>,
+    /// How wet each point is (its `wet` value, `mpm_water.rs`); empty
+    /// while it has met no liquid.
+    wet: Vec<f32>,
     /// Each point's size over the frame (mpm_swell.rs).
     swell: Swell,
 }
@@ -652,6 +665,7 @@ impl State {
             tau,
             cohesion: (p.values.get(crate::values::COHESION))
                 .map_or_else(Vec::new, <[f32]>::to_vec),
+            wet: (p.values.get(crate::values::WET)).map_or_else(Vec::new, <[f32]>::to_vec),
             swell,
         }
     }
@@ -666,6 +680,10 @@ impl State {
             Vec::new()
         };
         p.plastic = self.plastic;
+        if !self.wet.is_empty() {
+            let n = self.wet.len();
+            *p.values.channel_mut(crate::values::WET, n) = self.wet;
+        }
         self.swell.write(p);
     }
 }
@@ -1177,7 +1195,7 @@ impl Grid {
     /// G2P: every point's velocity and velocity gradient from the grid;
     /// then it moves and its material advances.
     fn gather(&self, run: &MpmRun, s: &mut State, dt: f32) {
-        let (cohesion, swell) = (&s.cohesion, &s.swell);
+        let (cohesion, wet, swell) = (&s.cohesion, &s.wet, &s.swell);
         // Every point reads the grid and writes only itself: all cores.
         (
             &mut s.x[..],
@@ -1199,6 +1217,7 @@ impl Grid {
                     Some(&pa) => run.law.with_cohesion(pa),
                     None => run.law,
                 };
+                let law = wet.get(i).map_or(law, |&w| law.wetted(w));
                 // A swollen point's deformation is kept against its size
                 // as made (mpm_swell.rs).
                 let (next_f, next_plastic, next_tau) =

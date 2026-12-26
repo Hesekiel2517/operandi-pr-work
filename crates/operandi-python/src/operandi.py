@@ -280,7 +280,9 @@ def put_items(entries, label="Put Items", instances=False):
     id per loop (left out: triangles), "scale": 1.0, "z_up_to_y_up":
     False}, welded into shared points by Operandi; material (every
     polygon's material tag, also of a mesh the item already has), tags ({type: value}; "" removes), visible,
-    position, rotation (radians, XYZ order) and scale ([x, y, z] each),
+    position, rotation (radians about X, Y and Z, in the item's own
+    Rotation Order, as item_get gives them; a new item's is XYZ) and scale
+    ([x, y, z] each), rotation_order ("XYZ", "ZXY" ...: sets that order),
     instance_of (a mesh item's id) or instance_of_entry (an entry's
     index): the item becomes a Mesh Instance showing that mesh;
     mesh_from or mesh_from_entry instead: it gets its own copy of that
@@ -368,8 +370,8 @@ def select_items(ids, mode="set"):
         if mode == "set":
             run("select.item")
             mode = "add"
-        # Added last-to-first, so the first id ends up primary.
-        for item in (reversed(ids) if mode == "add" else ids):
+        # The last one added is the primary one, so the first id goes last.
+        for item in (ids[1:] + ids[:1] if mode == "add" else ids):
             run("select.item", item=item, mode=mode)
 
 
@@ -403,7 +405,8 @@ def scene_info(under=None, name=None, kind=None, within=None, brief=False, histo
 
 def item_get(item, copies=False):
     """One item as a dict: id, name, kind, parent, visible and its local
-    transform (translation m, rotation radians XYZ, scale, shear), plus a
+    transform (translation m, rotation radians about X, Y and Z in
+    rotation_order, scale, shear), plus a
     mesh's counts and Mesh Operations, as the MCP bridge's item_get
     answers. An Instancer also answers picked_copies and, with
     copies=True, its copies (see instancer_copies). Changes nothing."""
@@ -454,8 +457,9 @@ def select(mode, item=None, vertices=None, edges=None, faces=None, add=False):
     """Sets the selection mode ("vertex", "edge", "polygon" or "item") and
     selects components of `item` (default the active item) by index:
     vertices [i, ...], edges [[a, b], ...], faces [i, ...]. Replaces the
-    selection unless add is True. One undo step. The item becomes the
-    active one, so tool_run() works on it."""
+    selection unless add is True, which also keeps what is selected on
+    other meshes. One undo step. The item becomes the active one, so
+    tool_run() works on it."""
     return _bridge("select", {"mode": mode, "item": item, "vertices": vertices,
                               "edges": edges, "faces": faces, "add": add or None})
 
@@ -1264,6 +1268,67 @@ def scene_file():
     answers it."""
     return query("operandi.scene.file")
 
+# -- volumes (docs/KITS.md, "Volumes") -----------------------------------------
+
+def _volume_grids(grids):
+    if not isinstance(grids, dict) or not grids:
+        raise ValueError("grids is a dict of name -> float32 buffer")
+    out = []
+    for name, values in grids.items():
+        kind = "float"
+        if isinstance(values, tuple) and len(values) == 2 and values[0] == "vec3":
+            kind, values = "vec3", values[1]
+        out.append((str(name), kind, values))
+    return out
+
+
+def _volume_kit(kit):
+    return kit or getattr(_kit_local, "kit", None)
+
+
+def write_vdb(path, dims, origin, voxel_size, grids, cutoff=1e-3, serve=False, kit=None):
+    """Writes grids as an OpenVDB file at path and gives the bytes written.
+
+    dims is (nx, ny, nz) voxels, origin the corner of voxel (0, 0, 0) in
+    metres, voxel_size the voxel's width. grids maps a name ("density",
+    "temperature", "flame", "fuel", "vel", ...) to a float32 buffer (a
+    numpy array, array('f'), bytes) of nx*ny*nz values, x fastest, then y,
+    then z; a vec3 grid is ("vec3", buffer) with three values per voxel.
+    Leaves with no voxel further than cutoff from 0 are left out.
+    serve=True also does serve_volume(), so the viewport shows the voxels
+    from memory instead of reading the file back.
+
+    Inside a kit's own code (or with kit=) path must lie in one of the
+    kit's [permissions] folders. Bad input raises ValueError, a path
+    outside the folders PermissionError; nothing is written then. The file
+    is written under a temporary name and renamed, so a VDB Volume showing
+    it never reads half a file."""
+    return _operandi.volume_write(
+        str(path), tuple(int(d) for d in dims), tuple(float(o) for o in origin),
+        float(voxel_size), _volume_grids(grids), float(cutoff), _volume_kit(kit),
+        True, bool(serve))
+
+
+def serve_volume(path, dims, origin, voxel_size, grids, cutoff=1e-3, kit=None):
+    """Hands the viewport these voxels for path from memory, without
+    writing the file: a VDB Volume showing path shows them at once. Same
+    arguments and checks as write_vdb. Until the file is written, Cycles
+    and export see the last written one. The voxels are kept until
+    forget_volume(path), until path is served again or until the kit is
+    turned off; a kit serves at most 64 paths, the oldest is forgotten
+    first. Vec3 grids aren't served (the viewport doesn't draw them)."""
+    _operandi.volume_write(
+        str(path), tuple(int(d) for d in dims), tuple(float(o) for o in origin),
+        float(voxel_size), _volume_grids(grids), float(cutoff), _volume_kit(kit),
+        False, True)
+
+
+def forget_volume(path, kit=None):
+    """The viewport reads path from its file again. Only a path this kit
+    (or, outside kits, a script) served is forgotten; gives whether it was."""
+    return _operandi.volume_forget(str(path), _volume_kit(kit))
+
+
 # -- kits (kit API 2, docs/KITS.md) ------------------------------------------
 
 import collections as _collections
@@ -1292,6 +1357,12 @@ class _Kit:
         self.name = name
         self.folder = folder
         self.python_folder = python_folder
+
+    @property
+    def folders(self):
+        """The kit's [permissions] folders on this computer ({cache}/...
+        expanded), where write_vdb may write."""
+        return list(_operandi.kit_folders(self.id))
 
     def __repr__(self):
         return "Kit({!r})".format(self.id)

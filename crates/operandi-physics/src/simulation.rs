@@ -191,7 +191,7 @@ impl Simulation {
         let Some(stepper) = self.stepper.as_mut() else {
             return Err(stepping_elsewhere());
         };
-        let solved = stepper.start_frame(start);
+        let solved = stepper.start_frame(start)?;
         let snapshot = stepper.snapshot()?;
         self.cache.store_frame(solved);
         self.cache.store_checkpoint(start, snapshot);
@@ -595,6 +595,7 @@ impl Simulation {
             )));
         }
         stepper.whitewater_state = stepper.whitewater_in(cached);
+        stepper.resume_worlds(cached, at)?;
         stepper.body_values = stepper.body_values_in(cached);
         stepper.constraint_values = stepper.constraint_values_in(cached, at);
         stepper.redrive(at);
@@ -645,7 +646,7 @@ impl Simulation {
 
     /// Hands a new stepper this simulation's hooks.
     fn arm(&self, stepper: &mut Stepper) {
-        stepper.solver.set_hook(self.hook.clone());
+        stepper.set_hook(self.hook.clone());
         stepper.shape_hook = self.shape_hook.clone();
     }
 
@@ -670,7 +671,7 @@ impl Simulation {
     /// cached for this hook only; stepping refuses while they differ.
     pub fn set_hook(&mut self, hook: Option<std::sync::Arc<dyn crate::hooks::StepHook>>) {
         match self.stepper.as_mut() {
-            Some(stepper) => stepper.solver.set_hook(hook.clone()),
+            Some(stepper) => stepper.set_hook(hook.clone()),
             // The step that is out has the hook before: its frame is
             // thrown away, and the next one's stepper is made with this.
             None => self.retire_step(),
@@ -722,7 +723,12 @@ impl Simulation {
     /// only, and `begin_frame` makes that again without stepping.
     fn update_whitewater(&mut self, new: SimSetup, new_hash: u64) -> Result<()> {
         match self.stepper.as_mut() {
-            Some(stepper) => stepper.whitewaters = WhitewaterRuns::new(&new, &mut self.shapes),
+            Some(stepper) => {
+                stepper.whitewaters = WhitewaterRuns::new(&new, &mut self.shapes);
+                // Only the rules on the whitewater differ, if any.
+                let clock = crate::clock::Clock::new(&new.settings);
+                stepper.rules = crate::rules::Rules::new(&new.rules, &clock)?;
+            }
             // The step that is out has the whitewater before: what it
             // brings back is thrown away, and a new stepper carries on.
             None => {

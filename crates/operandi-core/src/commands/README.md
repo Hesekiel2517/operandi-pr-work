@@ -10,6 +10,7 @@ that owns the scene is in [`editor/`](../editor/README.md).
 
 - `command_line.rs`: the tokenizer every parser shares, and `run_line`,
   which runs a typed line.
+- `kit_falloff_line.rs`: the lines that pick and set a kit's falloff.
 - `command_exec.rs`: `run`, which turns a command name and JSON arguments
   into an edit with no window open. Headless tests and the MCP sidecar use
   this.

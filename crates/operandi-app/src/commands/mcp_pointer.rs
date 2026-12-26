@@ -153,6 +153,16 @@ impl Operandi {
         Ok(out)
     }
 
+    /// Whether an `app_command` line runs a script and has to wait its turn,
+    /// as `python_run` does: the app hears that a script ended on its next
+    /// frame, a moment after whoever sent it can tell.
+    pub(super) fn mcp_script_must_wait(&self, args: &Value) -> bool {
+        let line = args.get("line").and_then(Value::as_str).unwrap_or("");
+        let command = line.split_whitespace().next().unwrap_or("");
+        command.eq_ignore_ascii_case("operandi.python.run")
+            && (self.python.running() || self.mcp.script_waits())
+    }
+
     /// The scene echo every editing call answers with.
     fn mcp_summary(&self) -> Value {
         operandi_mcp::Bridge {

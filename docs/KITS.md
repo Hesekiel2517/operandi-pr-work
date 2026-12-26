@@ -52,6 +52,7 @@ when it has a command: kit commands and Python run any command line.
 | Commands that run a function of an API 4 worker (`callback`) | Yes | `[[command]]` | `kits/kit_commands.rs`, app `kits/kit_command_run.rs` |
 | A Python part: commands and timers | Yes | `[python]` | `kits/kit_manifest.rs` |
 | Mesh operations | Yes | `[[meshop]]` | `meshops/meshop_types.rs` |
+| Selection rules for Mesh Stack steps | Yes | `[[selection_op]]` | `kits/kit_selection_op.rs` |
 | Entries in the Kits menu | Yes | `[[menu]]` | `kits/kit_manifest.rs` |
 | Panels | Yes | `[[panel]]` | `kits/kit_manifest.rs` |
 | Views | Yes | `[[view]]` | `kits/kit_manifest.rs` |
@@ -67,14 +68,14 @@ when it has a command: kit commands and Python run any command line.
 | File exporters | Planned | - | `interchange/mod.rs` |
 | Entries in Operandi's own menus, pies and toolbars | Yes | `[[form]]` | app `kits/kit_forms.rs` |
 | Buttons at the end of the mode bar | Yes | `[[form]]` | app `window_layout/mode_bar_kits.rs` |
-| Sections in item and tool Properties | Yes | `[[properties]]` | `kits/kit_properties.rs`, app `kits/kit_property_ui.rs` |
+| Sections in item, tool and native Material Properties | Yes | `[[properties]]` | `kits/kit_properties.rs`, app `kits/kit_property_ui.rs` |
 | Pictures on the kit's own buttons and tools (`iconFile`, `icon`) | Yes | - | app `kits/kit_icons.rs` |
 | Key bindings | Yes | `[[keymap]]` | app `kits/kit_keys.rs` |
 | Preferences of its own | Yes | `[[setting]]` | `kits/kit_setting_rows.rs`, app `kits/kit_setting_page.rs` |
-| Modeling tools: a function with values, drags and handles | Yes | `[[tool]]` | `kits/kit_tools.rs`, `kits/kit_tool_decl.rs`, app `tools/kit_tool_form.rs`, `viewport/kit_tool_handles.rs` |
+| Modeling tools: a function with values, drags and handles | Yes | `[[tool]]` | `kits/kit_tools.rs`, `kits/kit_tool_decl.rs`, app `tools/kit_tool_form.rs`, `viewport/kit_tool_handles.rs`; in C or C++ (API 4.1, experimental): `operandi-kit-worker/src/native/mesh.rs` |
 | Tools that react to clicks, drags and keys | Yes | `[[tool]]` | `kits/kit_tool_events.rs`, `editor/kit_event_tool.rs`, app `viewport/kit_event_tool.rs` |
 | One recorded viewport tool per API 4 kit | Yes | `[interaction]` | app `viewport/kit_tool.rs` |
-| Falloff kinds | No | - | `deformers/falloff.rs` |
+| Falloff kinds | Yes | `[[falloff]]` | `kits/kit_falloffs.rs`, `kits/kit_falloff_weights.rs`, `meshops/meshop_kit_falloff.rs`, app `deformers/kit_falloff_panel.rs`, `viewport/kit_falloff_view.rs` |
 | Other Shader Tree layer kinds | No | - | `materials/shader_tree/layers.rs` |
 | Paint inks | No | - | `painting/paint_inks.rs` |
 | Sculpt brushes | No | - | `sculpting/sculpt.rs` |
@@ -106,12 +107,13 @@ row's code has moved. It can't notice new state by itself.
 | Current UV map | `vertex_maps()` | - | `operandi.uvMap.select` | No event. |
 | Current morph and colour maps | `vertex_maps()` | - | `select.vertexMap` | No event. |
 | Shader Tree layers and materials | `shader_tree_get()` | `material_changed` | `shader_layer_set()` | - |
-| Shader Tree's selected layer | `shader_selection()` | - | - | No event, and nothing sets it: the selected row is the window's own. |
+| Shader Tree's selected layer | `shader_selection()` | - | - | The window owns selection. No event or setter. A Material button can request `material_context` at click time for the displayed layer, group and tag. |
 | Render output settings | `render_outputs_get()` | `material_changed` | - | No script function sets an output's file name, format or antialiasing (MCP has render_output_set). |
 | Open tool | `tool()` | `tool_changed` | `tool.set` | - |
 | Open tool's values | `tool()` | `tool_values` | `tool.attr` | - |
 | Action Center | `action_center()` | - | `Action Center` | No event. |
 | Work plane | `work_plane()` | - | `operandi.workPlane.edit` | No event. |
+| Work plane bookmarks | - | - | `operandi.workPlane.addBookmark` | No event, and no script function lists them. |
 | Symmetry | `symmetry()` | - | `symmetry.set` | No event. |
 | Snapping | `snapping()` | - | `Snapping Toggle` | No event. Only the toggle has a command: targets and ranges can't be set. |
 | Falloffs | `falloff_weights()` | - | `tool.set` | No event. |
@@ -182,6 +184,9 @@ Modo "the reference app", as the whole User Guide does.
 | [`examples/kits/off_import`](../examples/kits/off_import) | An importer with a compiled Rust helper and a `build-kit.sh` (API 1). |
 | [`examples/kits/panel_press`](../examples/kits/panel_press) | A modeling tool that is also a Mesh Stack step (API 4). |
 | [`examples/kits/stud_placer`](../examples/kits/stud_placer) | A tool that reacts to clicks, drags and a key (API 4). |
+| [`examples/kits/box_falloff`](../examples/kits/box_falloff) | A falloff with handles in the view (API 4). |
+| [`examples/kits/random_falloff`](../examples/kits/random_falloff) | Yoshiaki Tazaki's RandomFalloff, brought over (API 4, MPL-2.0). |
+| [`examples/kits/same_way`](../examples/kits/same_way) | A selection rule for the Mesh Stack, and a tool that selects with a click (API 4). |
 | [`examples/kits/command_macro`](../examples/kits/command_macro) | Commands only, no helper (API 2). |
 | [`examples/kits/block_shop`](../examples/kits/block_shop) | A toolbox tab, a menu entry, a pie and a key (API 2). |
 | [`examples/kits/snapshot_preview`](../examples/kits/snapshot_preview) | A renderer: a Rust helper that reads the render snapshot and writes EXR (API 3). |
@@ -450,14 +455,36 @@ op says `callback` and `effect = "mesh"` and gets `(mesh, values,
 context)`. Both, and `operandi.mesh_read`/`mesh_write`, use one packet:
 `operandi-kit-api/src/mesh_packet.rs` (bytes), core `kits/mesh_packet.rs`
 (a `Mesh` to a packet) and `kits/mesh_packet/reply.rs` (a kit's packet back
-onto its input), `operandi-python/src/operandi_mesh.py` (Python). Guide:
-[Whole meshes](guide/src/kits/mesh-packet.md).
+onto its input), `operandi-python/src/operandi_mesh.py` (Python),
+`operandi-kit-api/include/operandi_mesh_packet.h` (C and C++, for
+`op_mesh_evaluate_<name>` in a native library; the worker side is
+`operandi-kit-worker/src/native/mesh.rs`). Guides:
+[Whole meshes](guide/src/kits/mesh-packet.md),
+[Tools in C or C++](guide/src/kits/native-tools.md). The native part
+(API 4.1) is experimental: it may change until it is declared stable, and
+kit makers should expect to build again. A kit hands over the
+`OP_MESH_EVALUATE_REVISION` it was built for in `op_kit_open`, and one
+built for another revision is turned down in words before any of its
+functions is called (`Evaluators::same_revision`). The outside review of
+the header is still to come.
 
 The function must be pure: it gets data and returns data, and must not
 call Operandi (evaluation runs in the background and at any time). A
 failure makes the op pass its input through with the message, as any op
 does. A scene with the op opens without the kit: the op loads as a
 placeholder that keeps its values and runs once the kit is on.
+
+**Falloffs** (API 4). A `[[falloff]]` names a worker function,
+`weights(mesh, values, context)`, that answers one number a point, in the
+order of the points: 0 to 1, or -1 to 1 with `signed = true`. It gets the
+whole mesh packet with the points in the falloff's own space (`space =
+"item"`, `"world"` or `"none"`), is called once per mesh, selection and set
+of values, and must give the same answer for the same input. Its
+`[[falloff.handle]]` tables are data: Operandi draws them, and a drag only
+changes values. In commands and scene files it is
+`falloff.kit.<kit id>.<id>`; a scene keeps the values without the kit, and
+leaves the falloff out until the kit is on. Guide:
+[Falloffs](guide/src/kits/falloffs.md).
 
 **Permissions.** `network` names programs on this computer
 (`localhost`, `127.0.0.1` or `[::1]` with a port); kit API 2 allows no
@@ -700,7 +727,11 @@ changes (once the pointer is let go), so the panel applies itself.
   adding `key:value` for each panel value whose key is an argument of that
   command (the kit's `[[python.command]] args`, or an Operandi command's own
   arguments) and isn't on the line already. Angles are in degrees,
-  percentages as shown, choices by index. A panel needs a field, a button
+  percentages as shown, choices by index, except where the argument has a
+  type (a kit's `[[command.arg]]` or an Operandi command's own): a
+  `percent` argument gets the fraction (0.5 for 50) and a `choice` argument
+  the chosen name, when it is one of that argument's choices. A
+  `[[python.command]]`'s arguments have no type. A panel needs a field, a button
   or a status; `status` can't be a field's key. A `file` value is text
   with a Browse… button under it; the chosen path replaces the text. The
   kit can give a choice other names while it runs (a renderer's passes, a
@@ -941,6 +972,8 @@ does the rest.
   `operandi.rig.userChannelSet` or `pref.value`, so scripts do the same.
   `item.channel` also sets the fields of an API 4 kit's data on an item
   (`<package>.<field>`), which it could only read before.
+  A [Material section](guide/src/kits/forms-and-keys.md#a-button-on-a-material-layer)
+  adds buttons to Material Ref and can match an active renderer id.
 - **Keys** (`operandi-app/src/kits/kit_keys.rs`) are looked at only when no
   other binding answers a key press. Whether one works is worked out from
   the live key map each time: any binding with the same chord and an

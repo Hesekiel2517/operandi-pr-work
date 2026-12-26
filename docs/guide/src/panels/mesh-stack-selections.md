@@ -21,7 +21,8 @@ Last comes **(Add Selection)**.
   type; **Existing** has the selections already in the scene, so two
   steps (on the same mesh or on different ones) can share one. A shared
   selection's row says **shared by** and how many steps use it; changing
-  its values changes it for all of them.
+  its values changes it for all of them. Rules from a
+  [kit](../kits/selection-steps.md) are in a folder with the kit's name.
 - The eye on a selection's row turns it on or off. Drag a row to change
   the order.
 - Click a selection's row to pick it on its own (the step's row isn't

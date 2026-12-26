@@ -9,8 +9,9 @@
 use rapier3d::math::{Matrix, Pose as RPose, Rotation, Vector};
 use rapier3d::parry::bounding_volume::{Aabb, BoundingVolume};
 use rapier3d::prelude::{
-    Collider, ColliderBuilder, ColliderHandle, Group, InteractionGroups, InteractionTestMode,
-    PairContacts, PhysicsWorld, RigidBodyBuilder, RigidBodyHandle, SharedShape,
+    ActiveHooks, Collider, ColliderBuilder, ColliderHandle, Group, InteractionGroups,
+    InteractionTestMode, PairContacts, PhysicsWorld, RigidBodyBuilder, RigidBodyHandle,
+    SharedShape,
 };
 
 use crate::clock::Clock;
@@ -303,6 +304,9 @@ impl RapierSolver {
             let angvel = body.angvel() + vector(push.angular);
             body.set_linvel(linvel, true);
             body.set_angvel(angvel, true);
+            if push.torque != [0.0; 3] {
+                body.apply_torque_impulse(vector(push.torque), true);
+            }
         }
     }
 
@@ -431,6 +435,7 @@ impl RapierSolver {
             mpms: Vec::new(),
             smokes: Vec::new(),
             whitewaters: Vec::new(),
+            worlds: Vec::new(),
             shapes: Vec::new(),
             body_values: Default::default(),
             constraint_values: Default::default(),
@@ -947,6 +952,10 @@ impl Solver for RapierSolver {
         );
     }
 
+    fn set_force_values(&mut self, ids: &[BodyId], values: &crate::values::Values) {
+        self.field.set_body_values(ids, values);
+    }
+
     fn set_active(&mut self, body: BodyId, active: bool) {
         let Ok(i) = self.bodies.binary_search_by_key(&body, |s| s.id) else {
             return;
@@ -1098,6 +1107,16 @@ fn build_collider(desc: &ColliderDesc, shapes: &mut ShapeCache) -> Result<Collid
         Group::from_bits_retain(desc.group.filter),
         InteractionTestMode::And,
     );
+    // Rapier keeps a pair's contacts while the two have moved less than
+    // its recycle distance (5 cm). A mesh is many triangles: in those 5 cm
+    // a body reaches triangles the kept contacts don't hold, so it fell
+    // through a turning drum (359 of 400 stones in a second). Pairs with
+    // hooks are never recycled; the hook itself does nothing.
+    let builder = if desc.shape.is_composite() {
+        builder.active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
+    } else {
+        builder
+    };
     let collider = builder
         .position(rapier_pose(desc.offset))
         .friction(desc.friction)

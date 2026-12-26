@@ -17,12 +17,15 @@ older kits can't do:
 | Items that draw themselves | `item.draw@1` | [Item kinds](items.md#items-that-draw-themselves-api-4) |
 
 **This part is still changing.** For a kit you want to share widely, use
-API 1 to 3 if they can do the job. Three limits to know first:
+API 1 to 3 if they can do the job. Three things to know first:
 
-- An API 4 `kit.toml` can't also have commands, menus, ordinary panels,
-  importers or renderers.
-- A kit has one tool and one widget at most.
-- Operandi asks the person to approve the kit again each time it starts.
+- An API 4 `kit.toml` can also have [commands, menus, panels, importers
+  and renderers](#add-commands-menus-and-panels). Only `[python]` is
+  refused.
+- A kit has at most one tool through `tool.input@1` and one panel through
+  `ui.widget@1`. It can have several [`[[tool]]` tables](tools.md).
+- The person approves the kit when they turn it on. Operandi asks again
+  only when the kit's files have changed.
 
 The rest of this page is for people who are comfortable building Operandi
 from its source.
@@ -144,8 +147,10 @@ isolated interpreter.
 For native startup, use `[runtime.native]` with the target as the key and
 the library's package-relative path as the value. Use a lock for that target
 without `python_tag`. API 4.0 calls `op_kit_open` and checks the returned
-table. The echo probe is supplied by the worker. Native scene callbacks
-require additional table slots.
+table. The echo probe is supplied by the worker. A native library can move
+points (`op_mesh_positions_<callback>`) and, since API 4.1, run a tool or a
+whole-mesh step ([tools in C or C++](native-tools.md)). Other native scene
+callbacks require additional table slots.
 
 ## Call Operandi from the worker
 
@@ -248,7 +253,8 @@ The worker and kit communicate within the same process at this boundary.
 - Keep published offsets and signatures. Append new slots within the
   major and only write into the prefix supplied by the caller. The kit
   returns the initialized prefix size and its minor. `OpKitV4` at minor
-  zero contains only the header.
+  zero contains only the header; 4.1 appends the version of the
+  experimental [compiled tools](native-tools.md) the kit was built for.
 - `OpText` is counted UTF-8 in bytes. An empty span may use a null pointer.
   A tagged value carries a Boolean
   encoded as 0 or 1, a signed 64-bit integer, a double, text, or a scene

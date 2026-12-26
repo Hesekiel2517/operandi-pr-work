@@ -221,10 +221,11 @@ pub fn item_get(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
         "transform": {
             "translation": [t.translation.x, t.translation.y, t.translation.z],
             "rotation": [t.rotation.x, t.rotation.y, t.rotation.z],
+            "rotation_order": t.rotation_order().label(),
             "scale": [t.scale.x, t.scale.y, t.scale.z],
             "shear": [t.shear.x, t.shear.y, t.shear.z],
         },
-        "transform_units": {"translation": "m", "rotation": "rad, Euler XYZ", "scale": "factor", "shear": "lean per unit: XY, XZ, YZ"},
+        "transform_units": {"translation": "m", "rotation": format!("rad, Euler {}", t.rotation_order().label()), "scale": "factor", "shear": "lean per unit: XY, XZ, YZ"},
     });
     // An Instancer's, generator's or Push Apart's settings, in the
     // scene-file JSON its `*.set` command takes (merge:true changes some).

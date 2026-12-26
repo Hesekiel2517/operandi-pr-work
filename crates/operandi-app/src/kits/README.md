@@ -30,6 +30,11 @@ protocols are in core's [`kits/`](../../../operandi-core/src/kits/README.md).
   Kits menu. Its previews run from `kit_worker/live_tools.rs`; the panel is
   `tools/kit_tool_form.rs`, the handles `viewport/kit_tool_handles.rs`.
   A tool with `events` gets its clicks from `viewport/kit_event_tool.rs`.
+- Falloffs from kits: the menu and Tool Properties are
+  `deformers/kit_falloff_panel.rs`, the handles
+  `viewport/kit_falloff_view.rs`, Mesh Stack rows
+  `items/mesh_stack_kit_falloff_ui.rs`. `kit_worker/live_tools.rs` brings
+  the weights in.
 - `kit_picture.rs`: keeps a broken kit picture from taking the app down.
 
 ## Testing

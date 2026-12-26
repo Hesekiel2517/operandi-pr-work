@@ -589,6 +589,37 @@ impl<'a> Packet<'a> {
     }
 }
 
+/// Whether a reply may say "keep" for a stream of this kind: the mesh's own
+/// data, not what Operandi only tells the kit (selection, falloff, links).
+/// `op_mesh_is_kept_kind` in operandi_mesh_packet.h is the same rule.
+pub fn is_kept_kind(kind: u32) -> bool {
+    matches!(
+        kind,
+        stream::POSITIONS..=stream::FACE_FLAGS
+            | stream::MAP_UV..=stream::MAP_MORPH
+            | stream::ROTATIONS..=stream::MEMBERS
+            | stream::CREASE_EDGES
+            | stream::CREASE_WEIGHTS
+    )
+}
+
+/// The reply that leaves the main mesh of the packet `input` exactly as it
+/// is: every stream of it marked keep, under the names it had. It is what a
+/// compiled kit's function means when it returns without a result.
+pub fn unchanged(input: &[u8]) -> Result<Vec<u8>, String> {
+    let packet = Packet::read(input)?;
+    let mut writer = Writer::new(packet.basis, 1);
+    // In the input's order, so a name's index means the same in both.
+    for text in &packet.strings {
+        writer.string(text)?;
+    }
+    let own = |s: &&Stream| s.mesh == MAIN && is_kept_kind(s.kind);
+    for stream in packet.streams.iter().filter(own) {
+        writer.keep(Label::new(MAIN, stream.kind, stream.domain).named(stream.name));
+    }
+    Ok(writer.finish())
+}
+
 /// Numbers at fixed places in a header or a table row long enough for them.
 struct Fields<'a>(&'a [u8]);
 
@@ -639,6 +670,31 @@ mod tests {
         assert!(p.find(MAIN, stream::FACE_KIND).unwrap().keeps());
         assert!(p.rows::<u32, 1>(weight).is_err());
         assert!(p.rows::<f64, 2>(weight).is_err());
+    }
+
+    #[test]
+    fn an_unchanged_reply_keeps_every_stream_of_the_mesh_under_its_name() {
+        let mut w = Writer::new(7, 2);
+        let name = w.string("Bend").unwrap();
+        let label = |kind, domain| Label::new(MAIN, kind, domain);
+        w.write(label(stream::POSITIONS, domain::POINT), [[0.0, 0.0, 0.0]]);
+        w.write(
+            label(stream::MAP_WEIGHT, domain::POINT).named(name),
+            [[0.5]],
+        );
+        w.write(label(stream::SELECTED, domain::POINT), [[0u32]]);
+        // A linked item's mesh is not the kit's to keep.
+        w.write(
+            Label::new(1, stream::POSITIONS, domain::POINT),
+            [[1.0, 1.0, 1.0]],
+        );
+        let reply = unchanged(&w.finish()).unwrap();
+        let p = Packet::read(&reply).unwrap();
+        assert_eq!((p.basis, p.meshes), (7, 1));
+        let kept: Vec<_> = p.streams.iter().filter(|s| s.keeps()).collect();
+        assert_eq!(kept.len(), 2);
+        assert_eq!(p.name(p.find(MAIN, stream::MAP_WEIGHT).unwrap()), "Bend");
+        assert!(p.find(MAIN, stream::SELECTED).is_none());
     }
 
     #[test]

@@ -14,6 +14,8 @@ pub(crate) mod build_behind;
 #[cfg(test)]
 pub(crate) mod close_zoom_shading_tests;
 #[cfg(test)]
+pub(crate) mod copy_material_tests;
+#[cfg(test)]
 pub(crate) mod drag_patch_tests;
 pub(crate) mod draw_calls;
 #[cfg(test)]

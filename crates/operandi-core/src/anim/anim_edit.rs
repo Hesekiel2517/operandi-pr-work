@@ -281,7 +281,7 @@ impl Editor {
                 || (k.transform_part().is_none()
                     && !animation::keyable(&self.scene, k.item, &k.channel))
             {
-                return Err(format!("{} can't hold keys", k.channel));
+                return Err(animation::cannot_key(&self.scene, k));
             }
         }
         let list = channels.to_vec();

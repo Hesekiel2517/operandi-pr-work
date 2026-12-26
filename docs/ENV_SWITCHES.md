@@ -33,6 +33,7 @@ git grep -hoE '"OPERANDI_[A-Z0-9_]+"' -- crates kits | sort -u
 | `OPERANDI_CYCLES_RESOURCES` | Folder holding Cycles' kernel sources and GPU kernels. |
 | `OPERANDI_PYTHON_HOME` | Where Python's standard library is, instead of the bundled copy. |
 | `OPERANDI_USD_READER` | `rust` picks the pure-Rust USD reader when both are built in. |
+| `OPERANDI_TIPS` | `0` keeps the Tips window away at launch (for scripts that drive the app). |
 | `OPERANDI_UPDATE_FEED` | JSON file that replaces the update check's GitHub request. |
 
 ## Troubleshooting and measuring

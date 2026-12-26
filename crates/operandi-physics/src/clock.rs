@@ -132,3 +132,45 @@ impl Clock {
         (start + f64::from(self.elapsed(frame, 1.0))) as f32
     }
 }
+
+/// The part of a frame's step a solver takes at once: all of it, or one
+/// slice when two solvers take turns through the frame
+/// (`stepper_slices.rs`). `from` and `to` run from 0 to 1 through the
+/// frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Slice {
+    pub from: f32,
+    pub to: f32,
+}
+
+impl Slice {
+    pub const WHOLE: Slice = Slice { from: 0.0, to: 1.0 };
+
+    /// Slice `n` of `count` equal ones.
+    pub fn nth(n: u32, count: u32) -> Slice {
+        let count = count.max(1) as f32;
+        Slice {
+            from: n as f32 / count,
+            to: (n + 1) as f32 / count,
+        }
+    }
+
+    /// How much of the frame it covers.
+    pub fn share(self) -> f32 {
+        self.to - self.from
+    }
+
+    /// `t` through the slice as a time through the frame.
+    pub fn frame_t(self, t: f32) -> f32 {
+        self.from + t * self.share()
+    }
+
+    /// The substeps a slice takes of a solver that takes `whole` in a
+    /// frame: its share, at least one. Equal slices no more than `whole`
+    /// add up to exactly `whole`.
+    pub fn substeps(self, whole: u32) -> u32 {
+        let whole = whole.max(1) as f32;
+        let at = |t: f32| (whole * t).round() as u32;
+        at(self.to).saturating_sub(at(self.from)).max(1)
+    }
+}

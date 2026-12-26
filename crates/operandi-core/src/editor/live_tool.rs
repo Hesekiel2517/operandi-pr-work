@@ -193,6 +193,7 @@ impl Editor {
             ..Default::default()
         };
         next.params.tweak = None;
+        next.params.tweak_more.clear();
         next.params.tweak_plan = None;
         // UVT-312: the recorded step retains any drag override. The next
         // step uses the shared switch.
@@ -650,9 +651,8 @@ impl Editor {
             )?
         };
         geometry.validate()?;
-        let geometry =
-            crate::user_defaults::primitive_symmetry(self.active_symmetry()).doubled(geometry)?;
-        // Made at the world origin like the drawn tools, then mapped into a
+        let geometry = self.new_shape_in_world(&scene, geometry)?;
+        // Made at the work plane's centre (WPT-11, WPT-14) like the drawn tools, then mapped into a
         // moved mesh's local space (provisional, PRIM-MOVED-Q01).
         let geometry = scene.mesh_world_to_local(item_id, geometry)?;
         crate::append_geometry(

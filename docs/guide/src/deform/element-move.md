@@ -25,8 +25,24 @@ In a UV view, a component selection limits what you can grab and where
 | **Mode** | What a drag grabs: **Auto** (whatever is nearest), **Auto Center**, **Vertex**, **Edge**, **Edge Center**, **Polygon** or **Polygon Center**. | Auto |
 | **Range** | How far the move spreads to nearby points; 0 moves only the element. | 0 m |
 | **Connected Elements** | Which nearby points the range reaches: **Ignore** (any within range), **Use Connectivity**, **Rigid Connections** (the whole piece moves as one) or **Edge Loops**. | Ignore |
+| **Always Raycast** | On, only what faces you can be grabbed. Off, **Wireframe** views let you grab points and edges on the far side too (see below). | On |
 | **Shape**, **In**, **Out** | How the move fades over **Range**. | Linear |
 | **Slip UVs** | Moved points take the UVs the surface had where they land, so the texture stays put. | Off |
+
+## Grabbing the far side
+
+Turn **Always Raycast** off and use a **Wireframe** view:
+
+- The closest point or edge under the pointer is grabbed, near or far.
+  Elements that line up exactly are grabbed together.
+- Mode **Vertex** grabs every point within reach.
+- Mode **Polygon** grabs every polygon that meets at the point or edge under
+  the pointer. The middle of a polygon grabs nothing.
+- Everything that will move lights up first.
+
+**Preferences > Input > Selection > Polygon Selection** has a say too: **Frontface
+only** and **Always Raycast** there keep the far side out of reach, and **No
+Raycast** opens it in solid views as well.
 
 ## Related
 
