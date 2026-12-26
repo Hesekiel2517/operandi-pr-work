@@ -233,17 +233,25 @@ impl TypedOp for SymmetrizeOp {
             1 => crate::SymmetrizeSide::Negative,
             _ => return Err("Symmetrize Direction must be 0 or 1".into()),
         };
-        let mut e = Editor::default();
-        e.scene.new_mesh()?;
-        let id = e.scene.items.last().map(|i| i.id).ok_or("No mesh")?;
-        e.scene.item_mut(id).ok_or("No mesh")?.mesh = ctx.input.clone().into();
-        e.scene.select_item(Some(id));
         let symmetry = crate::Symmetry {
             axis: Some(self.axis as usize),
             offset: self.offset,
             topology: self.topology,
             ..Default::default()
         };
+        // Like the direct tool (DX-42), cut crossing polygons before
+        // replacing the target half. The selected-region path cuts its own
+        // polygons, and Topology only moves points.
+        let input = if self.topology || ctx.selection.is_some() {
+            ctx.input.clone()
+        } else {
+            crate::symmetrize_tool::cut_at_plane(ctx.input, symmetry)?
+        };
+        let mut e = Editor::default();
+        e.scene.new_mesh()?;
+        let id = e.scene.items.last().map(|i| i.id).ok_or("No mesh")?;
+        e.scene.item_mut(id).ok_or("No mesh")?.mesh = input.into();
+        e.scene.select_item(Some(id));
         // G5 (MFP-11): the Selection input's polygons are the region, as a
         // polygon selection is the tool's (DX-43a..h); Topology keeps to
         // the whole mesh (DX-43-Q3).

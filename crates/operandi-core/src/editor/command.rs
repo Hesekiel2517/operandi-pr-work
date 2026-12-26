@@ -85,6 +85,11 @@ pub enum Command {
     SurfaceStateRecall(Option<String>),
     SurfaceStateRename(String),
     SurfaceStateDelete,
+    /// Element Move's Tool States (tweak_states.rs, EMV-46..50).
+    TweakStateSave(String),
+    TweakStateRecall(Option<String>),
+    TweakStateRename(String),
+    TweakStateDelete,
 
     ArmBridge,
     ConfigureBridge(crate::BridgeParameters),

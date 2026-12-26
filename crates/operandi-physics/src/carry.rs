@@ -43,13 +43,16 @@ impl Afloat {
     }
 
     /// Moves carried body `n` so that, once the step of `dt` seconds is
-    /// over ([`Afloat::move_on`]), it has moved by `gap` more than its path:
-    /// what the change of its velocity in the step doesn't move it by
-    /// already. A cloth's point attached to the body is where the body has
-    /// to be (cloth_attach.rs).
+    /// over ([`Afloat::move_on`]), it has moved by `gap` more than its path
+    /// and what it had been pushed off it before the step carries it: the
+    /// part of `gap` that the change of its velocity in this step doesn't
+    /// move it by already. A cloth's point attached to the body is where
+    /// the body has to be (cloth_attach.rs). (Taking away what it carried
+    /// from before as well left a body pulled by a sheet losing the pull's
+    /// speed again every substep.)
     pub fn settle(&mut self, n: usize, gap: Vector, dt: f32) {
         let (was, now) = (self.changed[n].0, self.carried[n].changed().0);
-        let extra = gap - 0.5 * (was + now) * dt;
+        let extra = gap - 0.5 * (now - was) * dt;
         if extra.is_finite() && dt > 0.0 {
             self.carried[n].move_by(extra / dt, Vector::ZERO, dt);
         }

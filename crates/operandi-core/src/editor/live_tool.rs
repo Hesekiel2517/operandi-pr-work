@@ -138,7 +138,13 @@ impl Editor {
         if let Some(error) = &live.preview_error {
             return Err(format!("Correct the current transform first: {error}"));
         }
-        if !keep_zero_weight_step && live.base == self.scene && !live.point_copy_drag {
+        // EMV-34: a click with Element Move holds the element unmoved.
+        let holds_element = editable_in_fields && live.params.holds();
+        if !keep_zero_weight_step
+            && !holds_element
+            && live.base == self.scene
+            && !live.point_copy_drag
+        {
             return Ok(());
         }
         self.scene.validate()?;
@@ -193,6 +199,8 @@ impl Editor {
             ..Default::default()
         };
         next.params.tweak = None;
+        next.params.tweak_more.clear();
+        next.params.tweak_at = None;
         next.params.tweak_plan = None;
         // UVT-312: the recorded step retains any drag override. The next
         // step uses the shared switch.
@@ -605,6 +613,10 @@ impl Editor {
             scene.new_mesh()?;
             // The new item is named after the shape (unit-primitive rule 10).
             scene.active_mut().ok_or("Missing new mesh")?.name = tool.label().into();
+        } else {
+            // PNM-02..04, PNM-D1: the last selected mesh, else a new one,
+            // in this same step (primitive_target.rs).
+            self.unit_target(&mut scene)?;
         }
         let item = scene
             .active()
@@ -660,9 +672,7 @@ impl Editor {
         )?;
         scene.validate()?;
         let before = std::mem::replace(&mut self.scene, scene);
-        if destination == UnitDestination::NewMesh {
-            self.next_item_id = self.scene.next_id;
-        }
+        self.next_item_id = self.next_item_id.max(self.scene.next_id);
         self.record(format!("Unit {}", tool.label()), before);
         Ok(())
     }

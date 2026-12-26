@@ -1580,12 +1580,16 @@ fn connect(a: &Args, default: ConnectTo) -> Result<ConnectTo> {
     })
 }
 
-/// The command a `operandi.uv.*` script name runs, or `None` when the name
-/// isn't one of these.
-pub fn script_command(e: &crate::Editor, name: &str, a: &Args) -> Result<Option<crate::Command>> {
+/// The command a `operandi.uv.*` script name runs: `Some(Some(command))`
+/// to dispatch, `Some(None)` when it already ran, `None` for another name.
+pub fn script_command(
+    e: &crate::Editor,
+    name: &str,
+    a: &Args,
+) -> Result<Option<Option<crate::Command>>> {
     use crate::command_exec::opt_bool;
     if let Some(done) = direct_script_command(e, name, a)? {
-        return Ok(done);
+        return Ok(Some(done));
     }
     let op = match name {
         "operandi.uv.quickAlign" => UvOp::QuickAlign(axis_choice(a)?),
@@ -1709,7 +1713,7 @@ pub fn script_command(e: &crate::Editor, name: &str, a: &Args) -> Result<Option<
         ),
         _ => return Ok(None),
     };
-    Ok(Some(crate::Command::UvOp(op)))
+    Ok(Some(Some(crate::Command::UvOp(op))))
 }
 
 /// The `operandi.uv.*` lines that aren't a `UvOp`: seams, UV symmetry, To

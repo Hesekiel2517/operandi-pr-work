@@ -23,6 +23,12 @@ its copies with it, about the Instancer's own position. Moving the mesh
 whose points it uses moves them too; a group that holds both moves them
 once. The **Prototype**'s own position doesn't matter.
 
+To colour an Instancer's copies, select the Instancer and open **Display** in
+Properties. Click **Add Draw Options**, set **Wireframe** to **User**, and
+choose **Wireframe Color**. The colour applies to both shaded copies' wires
+and their wire boxes. With the Instancer's custom colour disabled, copies
+use their prototype's wire colour.
+
 More on the **Instancer** tab:
 
 - **Point Source** can also be a **Surface Generator** (**Add Item ▾ ›

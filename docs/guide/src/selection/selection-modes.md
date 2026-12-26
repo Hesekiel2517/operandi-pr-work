@@ -71,8 +71,20 @@ Locators** in the view's options (**O**) to see them.
 | **Shift+Ctrl**-click a second polygon (**Shift+Cmd** on a Mac) | Select the rectangle of polygons between the two |
 | Click empty space | Clear the selection |
 
-In a **Wireframe** view, paint drags reach vertices, edges and polygons on
-both sides of the mesh. With the default **Polygon Selection** and
+In a **Wireframe** view, a click reaches vertices and edges on the far side
+of the mesh too. It selects every vertex within reach of the pointer, front
+and back, or the edge closest to the pointer, whichever side it is on. Edges
+that lie exactly on top of each other are selected together. **Shift**-click adds
+and **Control**-click removes the same vertices or edges, front and back.
+Clicks on polygons, and every click while **Shortest Path Mode** is on, pick
+only what faces you. What a click will take lights up under the pointer
+first. To click only what faces
+you, set **Preferences > Input > Selection > Polygon Selection** to
+**Frontface only** or **Always Raycast**. **No Raycast** makes clicks reach
+the far side in every view style.
+
+Paint drags in a **Wireframe** view reach vertices, edges and polygons on
+both sides of the mesh, taking the closest edge at each spot. With the default **Polygon Selection** and
 **Lasso: Ignore Shading Style** settings, either lasso button also reaches
 both sides in Wireframe.
 

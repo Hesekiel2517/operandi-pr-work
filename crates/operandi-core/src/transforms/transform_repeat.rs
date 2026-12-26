@@ -34,6 +34,9 @@ impl TransformStep {
         let mut next = live.clone();
         next.base = self.base.clone();
         next.params = self.params.clone();
+        // Element Move's options are the next grab's; the element taken up
+        // again keeps the weights of its own (`tweak_plan`).
+        next.params.tweak_options = live.params.tweak_options;
         next.action_frame = self.action_frame;
         next.placed_centre = self.placed_centre;
         next.main_axis = self.main_axis;
@@ -93,9 +96,55 @@ impl Editor {
         self.editable_transform_step().map(|(_, step)| &step.params)
     }
 
+    /// The element Element Move holds after a click or a drag, with how far
+    /// it has moved in `delta` (EMV-31..34); `None` until something is held.
+    pub fn held_element(&self) -> Option<&Parameters> {
+        let live = self.session.live.as_ref()?;
+        if live.tool == Tool::Tweak && live.params.holds() {
+            return Some(&live.params);
+        }
+        self.held_element_step().map(|(_, step)| &step.params)
+    }
+
+    /// The values that move the held element on, for
+    /// `Command::AdjustTransformStep` or a drag of its handle: `delta` is
+    /// its whole offset (EMV-32).
+    pub fn held_element_params(&self) -> Option<Parameters> {
+        let live = self.session.live.as_ref()?;
+        let mut params = self.held_element()?.clone();
+        params.tweak_options = live.params.tweak_options;
+        Some(params)
+    }
+
+    fn held_element_step(&self) -> Option<(&Live, &TransformStep)> {
+        let live = self.session.live.as_ref()?;
+        if live.tool != Tool::Tweak || live.base != self.scene {
+            return None;
+        }
+        let step = self.session.last_transform_step.as_deref()?;
+        let current = step.tool == Tool::Tweak
+            && step.params.holds()
+            && step.editable_in_fields
+            && step.after == self.scene
+            && step.params.uv.is_some() == live.params.uv.is_some()
+            // Slip UVs, Normal and Morph changed since then are for the next
+            // grab: taking this one up again would put the old ones back.
+            && step.params.slip_uvs == live.params.slip_uvs
+            && step.params.hands_on == live.params.hands_on
+            // So is Symmetry, which a held item doesn't have.
+            && (step.params.tweak.is_none()
+                || step
+                    .params
+                    .tweak_plan
+                    .as_ref()
+                    .is_some_and(|plan| plan.symmetry == self.active_symmetry()));
+        current.then_some((live, step))
+    }
+
     pub(crate) fn resume_editable_transform_step(&mut self) -> Result<()> {
         let (live, step) = self
             .editable_transform_step()
+            .or_else(|| self.held_element_step())
             .ok_or("No recent 3D transform to adjust")?;
         self.session.live = Some(step.resume(live));
         Ok(())
@@ -104,7 +153,8 @@ impl Editor {
     /// HM-02: take up the last committed drag again, so a Shift-drag adds to
     /// its values. With nothing to continue the next drag starts fresh.
     pub(crate) fn continue_transform_step(&mut self) -> Result<()> {
-        let Some((live, step)) = self.current_transform_step() else {
+        let latest = self.current_transform_step();
+        let Some((live, step)) = latest.or_else(|| self.held_element_step()) else {
             return Ok(());
         };
         self.session.live = Some(step.resume(live));
