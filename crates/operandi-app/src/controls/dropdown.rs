@@ -68,6 +68,12 @@ impl ComboBox {
         }
     }
 
+    pub(crate) fn close_behavior(self, behavior: egui::PopupCloseBehavior) -> Self {
+        Self {
+            inner: self.inner.close_behavior(behavior),
+        }
+    }
+
     /// Draws the drop-down; `menu_contents` draws its list while open.
     pub(crate) fn show_ui<R>(
         self,
