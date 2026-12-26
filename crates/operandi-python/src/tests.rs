@@ -665,6 +665,50 @@ print(len(r['meshes']), len(m['points']), m['polygons'])",
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Issue #2225: a name is an ordinary Python string.
+#[test]
+fn a_name_keeps_its_quotes_and_braces() {
+    let (mut e, _) = triangle();
+    ok(
+        &mut e,
+        r#"import operandi
+names = ['5" pipe', 'A"B', 'A"B"', '"', '"A"', 'A{B', 'A}B', '{', '}', '}{', 'A{B}', '{A}',
+         '{A} {B}', 'A{"B', '"}" {', 'a}"b"{c d', 'plain', 'two words', 'key:{v']
+for name in names:
+    item = operandi.create_item('locator', name=name)
+    got = next(i['name'] for i in operandi.items() if i['id'] == item)
+    assert got == name, (name, got)
+"#,
+    );
+}
+
+/// The same characters in the texts of a list, which goes as JSON, and in
+/// a tag's value.
+#[test]
+fn lists_and_tag_values_keep_their_quotes_and_braces() {
+    let (mut e, mesh) = triangle();
+    ok(
+        &mut e,
+        &format!(
+            r#"import operandi
+for value in ['5" pipe', 'A{{B', 'A}}B', 'A{{B}}', '}}"{{']:
+    operandi.set_tag({mesh}, 'note', value)
+    got = operandi.tag({mesh}, 'note')
+    assert got == value, (value, got)
+"#
+        ),
+    );
+    for text in ["A{B", "A}B", "A\"B", "A\"{B", "{A}"] {
+        let line = ok(
+            &mut e,
+            &format!("import operandi\nprint(operandi._line('x', {{'list': [{text:?}]}}), end='')"),
+        );
+        let words = operandi_core::command_line::tokens(&line).unwrap();
+        let json = words[1].strip_prefix("list:").unwrap();
+        assert_eq!(serde_json::from_str::<Vec<String>>(json).unwrap(), [text]);
+    }
+}
+
 #[test]
 fn a_json_tag_value_reads_back_whole() {
     let (mut e, id) = triangle();

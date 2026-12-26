@@ -30,31 +30,37 @@ class Cancelled(Exception):
     usually when a progress bar's cancelled is True."""
 
 
+def _braces_pair(text):
+    """Whether every brace in text has its partner, in order."""
+    depth = 0
+    for c in text:
+        depth += (c == "{") - (c == "}")
+        if depth < 0:
+            return False
+    return depth == 0
+
+
+def _quoted(text):
+    """text as one word of a command line, which reads back as exactly
+    text. A line reads {...} and "..." as grouping and drops the marks;
+    inside braces a quote is plain text, and inside quotes a brace is."""
+    if text and not any(c.isspace() or c in '{}"' for c in text):
+        return text
+    if _braces_pair(text):
+        return "{" + text + "}"
+    # An uneven brace can't sit inside braces: quote the text around each
+    # double quote, and put the double quotes themselves in braces.
+    return '{"}'.join(f'"{part}"' if part else "" for part in text.split('"'))
+
+
 def _line(command, args):
-    if not args:
-        return command
     parts = [command]
     for key, value in args.items():
         if isinstance(value, bool):
             value = "true" if value else "false"
         elif isinstance(value, (list, dict)):
             value = _json.dumps(value, separators=(",", ":"))
-            # A typed line reads {...} as grouping and "..." as quoting and
-            # drops both, so JSON holding an object or a text needs one
-            # more pair of braces around it.
-            if "{" in value or '"' in value:
-                value = "{" + value + "}"
-        elif isinstance(value, str) and (value[:1] == "{" or '"' in value):
-            # Text that itself starts with a brace or holds a double quote
-            # (JSON written by the caller) is wrapped, or the command line
-            # would strip its braces or read its quotes. One pair also
-            # covers any spaces in it.
-            parts.append(f"{key}:{{{value}}}")
-            continue
-        value = str(value)
-        if any(c.isspace() for c in value) or value == "":
-            value = "{" + value + "}"
-        parts.append(f"{key}:{value}")
+        parts.append(f"{key}:{_quoted(str(value))}")
     return " ".join(parts)
 
 

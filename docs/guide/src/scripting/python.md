@@ -104,8 +104,9 @@ operandi.run("tool.drop")
 operandi.run("item.name {Box}")
 ```
 
-You can also give the arguments as Python keywords. Values with spaces get
-their braces for you, and `True`/`False` become `true`/`false`:
+You can also give the arguments as Python keywords. Text arrives exactly as
+you wrote it, with any spaces, quotes and braces (`name='5" pipe'`), and
+`True`/`False` become `true`/`false`:
 
 ```python
 import operandi
