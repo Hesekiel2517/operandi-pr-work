@@ -17,14 +17,19 @@ impl Operandi {
         plane.center = self.workplane_center();
         plane
     }
-    /// Make `plane` the work plane (one undo step when it changes), show
-    /// it, and say `what` happened.
+    /// Make `plane` the work plane (one undo step when it changes) and say
+    /// `what` happened. A placed plane shows its grid; back to automatic
+    /// hides it, so the Work Plane button turns fully off.
     pub(crate) fn set_workplane(&mut self, plane: operandi_core::Workplane, what: &str) {
         if plane != self.editor.scene.workplane && !self.run_ok(Command::Workplane(plane)) {
             return;
         }
         self.status = what.into();
-        self.show_workplane();
+        if self.editor.scene.workplane == operandi_core::Workplane::default() {
+            self.hide_automatic_workplane();
+        } else {
+            self.show_workplane();
+        }
     }
 
     pub(crate) fn workplane_error(&mut self, message: &str) {
@@ -131,18 +136,22 @@ const MAX_SETTINGS_ANGLE: f64 = 360.;
 /// Start the Offset control at one metre.
 const DEFAULT_OFFSET_DISTANCE: f64 = 1.;
 
-/// The Edit, Rotate and Offset rows of Work Plane Settings (WP-30..32).
+/// The Rotate, Offset and Edit rows of Work Plane Settings (WP-30..32),
+/// in the reference's order (GS-20).
 /// UIC-51/53/105: standard fields with commit/cancel and grouped rows.
 /// An `Operandi` method so the window layout area needn't name the
 /// viewport area (docs/AREA_DEPENDENCIES.md).
 impl Operandi {
     pub(crate) fn work_plane_settings_rows(&mut self, ui: &mut Ui) {
         use crate::form::rows;
-        rows::section(ui, "Position and Rotation", false, |ui| {
-            edit_settings(self, ui);
+        rows::section(ui, "Rotate Work Plane", false, |ui| {
+            rotate_settings(self, ui);
         });
-        rows::section(ui, "Rotate and Offset", false, |ui| {
-            rotate_offset_settings(self, ui);
+        rows::section(ui, "Offset Work Plane", false, |ui| {
+            offset_settings(self, ui);
+        });
+        rows::section(ui, "Edit Work Plane", false, |ui| {
+            edit_settings(self, ui);
         });
     }
 }
@@ -203,20 +212,26 @@ fn edit_settings(app: &mut Operandi, ui: &mut Ui) {
     }
 }
 
-fn rotate_offset_settings(app: &mut Operandi, ui: &mut Ui) {
+/// The plane's own axes, for Rotate and Offset.
+const OWN_AXES: [(usize, &str); 3] = [(0, "X"), (1, "Y"), (2, "Z")];
+
+/// The Axis dropdown of Rotate and of Offset; each keeps its own axis.
+fn own_axis_row(ui: &mut Ui, key: &str, axis: &mut usize, tip: &str) {
+    ui.push_id(key, |ui| {
+        crate::form::rows::choice_d(ui, "Axis", axis, &0, &OWN_AXES, tip);
+    });
+}
+
+fn rotate_settings(app: &mut Operandi, ui: &mut Ui) {
     use crate::form::{Unit, rows};
-    let id = ui.id().with("work-plane-moves");
-    let (mut axis, mut angle, mut distance): (usize, f64, f64) = ui
-        .data(|m| m.get_temp(id))
-        .unwrap_or((0, QUARTER_TURN, DEFAULT_OFFSET_DISTANCE));
-    let axes = [(0, "X"), (1, "Y"), (2, "Z")];
-    rows::choice_d(
+    let id = ui.id().with("work-plane-rotate");
+    let (mut axis, mut angle): (usize, f64) =
+        ui.data(|m| m.get_temp(id)).unwrap_or((0, QUARTER_TURN));
+    own_axis_row(
         ui,
-        "Axis",
+        "rotate",
         &mut axis,
-        &0,
-        &axes,
-        "The work plane's own axis to turn about or move along",
+        "The work plane's own axis to turn about",
     );
     rows::number_d(
         ui,
@@ -231,11 +246,24 @@ fn rotate_offset_settings(app: &mut Operandi, ui: &mut Ui) {
         .on_hover_text("Rotate the work plane about its axis")
         .clicked()
     {
-        app.execute(&format!(
-            "operandi.workPlane.rotate {} {angle}",
-            axes[axis].1
-        ));
+        let name = OWN_AXES[axis].1;
+        app.execute(&format!("operandi.workPlane.rotate {name} {angle}"));
     }
+    ui.data_mut(|m| m.insert_temp(id, (axis, angle)));
+}
+
+fn offset_settings(app: &mut Operandi, ui: &mut Ui) {
+    use crate::form::{Unit, rows};
+    let id = ui.id().with("work-plane-offset");
+    let (mut axis, mut distance): (usize, f64) = ui
+        .data(|m| m.get_temp(id))
+        .unwrap_or((0, DEFAULT_OFFSET_DISTANCE));
+    own_axis_row(
+        ui,
+        "offset",
+        &mut axis,
+        "The work plane's own axis to move along",
+    );
     rows::number_d(
         ui,
         "Distance",
@@ -249,10 +277,8 @@ fn rotate_offset_settings(app: &mut Operandi, ui: &mut Ui) {
         .on_hover_text("Offset the work plane along its axis")
         .clicked()
     {
-        app.execute(&format!(
-            "operandi.workPlane.offset {} {distance}",
-            axes[axis].1
-        ));
+        let name = OWN_AXES[axis].1;
+        app.execute(&format!("operandi.workPlane.offset {name} {distance}"));
     }
-    ui.data_mut(|m| m.insert_temp(id, (axis, angle, distance)));
+    ui.data_mut(|m| m.insert_temp(id, (axis, distance)));
 }

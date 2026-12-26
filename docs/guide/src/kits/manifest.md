@@ -362,16 +362,18 @@ API 2, from December 2026. A key for a command line. It never takes a key in use
 
 ## [[properties]]
 
-API 2, from December 2026. A section in an item's or a tool's Properties. Details: [sections in Properties](forms-and-keys.md#sections-in-properties).
+API 2, from December 2026. A section in item, tool or Material Properties. Details: [sections in Properties](forms-and-keys.md#sections-in-properties).
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `target` | text | yes | `item:<kind>` (the kinds `operandi.item.list` answers, or a kit's own, `splat.cloud`), `item:any` or `tool:<command>`. |
+| `target` | text | yes | `item:<kind>` (the kinds `operandi.item.list` answers, or a kit's own, `splat.cloud`), `item:any`, `tool:<command>` or `material`. |
 | `label` | text | yes | The section's name. |
 | `tab` | text | no | Items only: a tab the item has or a new one, up to 24 characters. Default: the kit's name. |
+| `renderer` | text | no | Material only. Show the section for this active renderer id. |
 | `when` | text | no | A command line; the section shows while it can run. |
 
-A section needs a field or a button.
+A section needs a field or a button. A [Material section](forms-and-keys.md#a-button-on-a-material-layer)
+takes buttons only and appears on **Material Ref** for one native Material layer.
 
 `[[properties.field]]` has either `channel` or `setting`:
 
@@ -387,6 +389,7 @@ A section needs a field or a button.
 |---|---|---|---|
 | `label` | text | yes | The button's name. |
 | `command` | text | yes | As for `[[menu]]`. `{items}` becomes the selected items' ids, with commas. |
+| `material_context` | boolean | no | Material only. Append `layer` and, when present, `group` and `tag` as named arguments. Default: `false`. |
 | `icon` | text | no | A square picture inside the kit folder. |
 | `hint` | text | no | The tooltip. Default: the command. |
 

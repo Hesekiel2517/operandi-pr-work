@@ -152,6 +152,10 @@ fn emitter_desc(
     if last < first {
         return Err("its start frame is after its end frame".into());
     }
+    // The solver steps into frames after its start frame, and a burst
+    // goes off in the step into the emitter's start: an emitter starting
+    // at (or Auto, at) the solver's start fires in the first step.
+    let first = first.max(settings.frame_start + 1);
     let mut d = op::EmitterDesc::new(op::EmitterId(item.id), frame, first, last);
     d.source = source;
     d.track_first_frame = settings.frame_start;

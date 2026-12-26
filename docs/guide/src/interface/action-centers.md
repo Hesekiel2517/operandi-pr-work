@@ -46,11 +46,11 @@ The **Center** and **Axis** submenus change one half of an Action Center and kee
 
 ### Automatic axes follow the work plane
 
-**Automatic** axes, which **(none)**, **Automatic** and **Selection Center Auto Axis** use, are the World axes until you set the work plane to an upright plane. Open **Work Plane…** in the **Mode bar** and set **Plane** to **YZ** or **XY**: the handle turns to that plane, with its green Y arrow along the plane's normal, the way Y stands on the ground normally. On **YZ** the green arrow points along world X; on **XY** it points along world Z. Values you type are measured along those arrows. **Reset / Automatic** in the same settings, or **Plane** set to **XZ**, gives the World axes back.
+**(none)**, **Automatic** and **Selection Center Auto Axis** use the fixed work plane's axes. Align the work plane to a slanted polygon with **Shift+Home** and the Move handle turns with it. The green Y arrow points along the plane's normal. Values you type are measured along the handle's arrows. **Reset / Automatic** returns the handle to the world axes.
 
 **Origin** follows the work plane once you fix it or align it to a selection: its center is the work plane's center and its axes are the work plane's, tilted with it. With the automatic work plane, Origin is the world origin with the World axes. Align the work plane to a part (a tuft of hair on a head, say) and choose **Origin** to turn and scale about the base of that part, along its own directions.
 
-In **Items** mode the same holds: with the work plane set to **YZ** or **XY**, **(none)** moves, turns and scales each item along the plane's axes instead of writing the values straight into the item's own channels.
+In **Items** mode, **(none)** moves each item along the fixed work plane's axes when the plane is turned away from the world axes. With the plane on **YZ** or **XY**, it also turns and scales along them. With the plane tilted any other way, **Rotate** and **Scale** under **(none)** go straight into the item's own channels; choose **Automatic** to turn an item about the plane's axes.
 
 **Element** in either list makes a press in the view pick: choose **Center > Element** and each press moves the center to what you pressed and keeps your axes; choose **Axis > Element** and each press takes its axes from what you pressed and keeps your center.
 
@@ -128,6 +128,19 @@ A selected polygon that lies across the mirror plane counts whole for the **Sele
 With the **Automatic** (or no) Action Center, the center also counts the selected points that lie on the mirror plane itself, so a patch that touches the plane scales and turns about the middle of its whole **+** side box. That holds when the selection reaches across the plane too: select a row of polygons from x = -0.5 to x = 1 and the center sits at x = 0.5, the selected points on the other side use its mirror image at x = -0.5, the points on the plane stay on it, and unselected points stay where they are even when their mirror twin moves.
 
 **Origin**, **Parent** and **Pivot** keep their fixed centers when Symmetry is on.
+
+### Where the mirror plane is
+
+New shapes and edits count from different places:
+
+- **New shapes** mirror across the work plane's own **X**, **Y** or **Z**, tilt included, whether **Work Plane** is on or off in the Symmetry options. So do Create points and Pen polygons. With the Automatic work plane they mirror across the world's axes, even in a mesh you have moved or turned.
+- **Edits** of points, edges and polygons you already have mirror across the mesh's own axes. Turn **Work Plane** on to mirror them across the work plane's axes instead.
+
+**Offset** moves the mirror plane along whichever axis is in use.
+
+So a pair you draw on a tilted work plane is only treated as a pair later if **Work Plane** is on. With it off, moving one half leaves the other where it is. That is meant, not a bug. The same goes for a pair drawn in a mesh you have moved or turned.
+
+In a mesh you have scaled, or that has a parent, edits with **Work Plane** on use the mesh's own axes through the work plane's center, and leave **Offset** out. The same goes for an **Arbitrary** axis with a tilted plane, and in a turned mesh for **Y**, **Z** or an **Offset**.
 
 ### Local with Symmetry
 

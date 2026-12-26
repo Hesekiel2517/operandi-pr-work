@@ -13,3 +13,5 @@
 213 kit_selection_ops
 214 flame_speed
 215 kit_falloffs
+216 hard_edges
+217 work_plane_bookmarks

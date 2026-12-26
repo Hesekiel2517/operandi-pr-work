@@ -506,6 +506,8 @@ struct PanelPopovers {
     offsets: Option<window_layout::popover_offset::PopoverOffsets>,
     /// The popover whose title strip is being dragged (popover_offset.rs).
     moved: Option<panel_popover::PopPanel>,
+    /// Cmd+F's search window (find_window/).
+    find: window_layout::find_window::Find,
     /// The tab each toolbox popover showed last (tool_set_popover.rs).
     tool_tabs: Vec<(toolbox::ToolSet, toolbox::Category)>,
     /// Mesh Constraint's popover (background_ui.rs).
@@ -766,6 +768,9 @@ operandi_state! {
     selection_set: Option<selection_set_dialog::SelectionSetDialog>,
     set_position: Option<set_position_dialog::PositionDialog>,
     scale_offset: Option<scale_offset_dialog::ScaleOffsetDialog>,
+    /// Boxed: this struct is moved by value, and test threads' stacks are
+    /// nearly full of it.
+    work_plane_bookmarks: Box<viewport::WorkPlaneBookmarks>,
     /// Solid Sketch's pick-up question (solid_sketch_ui.rs).
     solid_sketch_ask: Option<solid_sketch_ui::SketchAsk>,
     /// Element or Screen action center waiting for its viewport click.
@@ -835,6 +840,8 @@ operandi_state! {
     /// is next drawn.
     focus_command_line: bool,
     show_diagnostics: bool,
+    /// The Tips window (tips_window/).
+    tips: window_layout::tips_window::TipsWindow,
     /// Help > About Operandi (about.rs).
     show_about: bool,
     /// Text a command wants on the clipboard; the next frame copies it
@@ -2890,6 +2897,11 @@ impl Operandi {
         if self.uv_view_frame(selection) {
             return;
         }
+        self.frame_views(selection);
+    }
+
+    /// Frames the 3D view on everything, or on the selection.
+    pub(crate) fn frame_views(&mut self, selection: bool) {
         // Frame what the views show: an open tool's preview included, and
         // for items with a Mesh Stack their result (AR-01), not their Base
         // Mesh, which may be empty.
@@ -3144,6 +3156,10 @@ impl Operandi {
             (self.set_position.is_some(), "Set Position dialog"),
             (self.vertex_dialog.is_some(), "vertex dialog"),
             (self.scale_offset.is_some(), "Scale/Offset dialog"),
+            (
+                self.work_plane_bookmarks.dialog.is_some(),
+                "Assign Bookmark dialog",
+            ),
             (self.solid_sketch_ask.is_some(), "Solid Sketch question"),
             (self.set_material.is_some(), "Set Material dialog"),
             (self.align_notice.is_some(), "Align notice"),
@@ -3949,6 +3965,7 @@ impl Operandi {
         self.save_subdivide_settings();
         self.save_sculpt_settings();
         self.scale_offset_dialog(ctx);
+        self.assign_bookmark_dialog(ctx);
         self.solid_sketch_dialog(ctx);
         self.preferences_window(ctx);
         self.reset_preferences_dialog(ctx);

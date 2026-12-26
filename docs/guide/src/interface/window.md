@@ -1,4 +1,4 @@
-<!-- help-ids: Interface, 3D View, operandi.help.whatsThis, viewport.split, viewport.maximize, viewport.detach, operandi.viewport.close, operandi.workPlane.alignToGeometry, operandi.workPlane.alignToSelection, operandi.workPlane.alignToView, operandi.workPlane.offsetToSurface, operandi.workPlane.reset, operandi.workPlane.walk, operandi.workPlane.rotate, operandi.workPlane.offset, operandi.workPlane.edit, operandi.workPlane.matchPosition, operandi.workPlane.matchRotation, operandi.workPlane.matchItemPosition, operandi.workPlane.matchItemRotation, operandi.workPlane.matchCenterPosition, operandi.workPlane.matchCenterRotation, operandi.workPlane.matchPivotPosition, operandi.workPlane.matchPivotRotation ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: operandi.workPlane.addBookmark, operandi.workPlane.useBookmark, operandi.workPlane.renameBookmark, operandi.workPlane.removeBookmark, Interface, 3D View, operandi.help.whatsThis, viewport.split, viewport.maximize, viewport.detach, operandi.viewport.close, operandi.workPlane.alignToGeometry, operandi.workPlane.alignToSelection, operandi.workPlane.alignToView, operandi.workPlane.offsetToSurface, operandi.workPlane.reset, operandi.workPlane.walk, operandi.workPlane.rotate, operandi.workPlane.offset, operandi.workPlane.edit, operandi.workPlane.matchPosition, operandi.workPlane.matchRotation, operandi.workPlane.matchItemPosition, operandi.workPlane.matchItemRotation, operandi.workPlane.matchCenterPosition, operandi.workPlane.matchCenterRotation, operandi.workPlane.matchPivotPosition, operandi.workPlane.matchPivotRotation ; template: panel ; since: 0.1.0 -->
 # Interface
 
 The Operandi window has the same parts every time you open it: tools on
@@ -8,8 +8,8 @@ bar of modes along the bottom.
 ![The Operandi window with numbered parts](../images/window.png)
 
 This is the window on a Mac, with the default **Model** tool set, a new
-scene, no tool active and nothing selected. **Show Work Plane** is turned
-on and **Work Plane Opacity** raised to 60% so the work plane shows. The
+scene, no tool active and nothing selected. **Show Work Plane** is set
+to **Always** in **Viewport Properties** and **Work Plane Opacity** raised to 60% so the work plane shows. The
 numbers match the list below.
 
 ## Parts of the window
@@ -116,9 +116,12 @@ report a problem.
     selection is slanted, and stays there while you orbit. One polygon
     puts the plane on that polygon, with its lines along the polygon's
     longest side; points, edges and items work too, and with nothing
-    selected it lies on the visible mesh. Click it while it's lit to go
-    back to the automatic plane. Each edit shows the grid and gives you
-    one **Work Plane** undo step. A fixed plane is saved with the scene.
+    selected it lies on the visible mesh. Click it while it's lit to turn
+    it off: the plane goes back to automatic and its grid is hidden. The
+    ground grid stays either way: **Show Grid** in **Viewport Properties**
+    is its own switch.
+    **End** and **Reset Work Plane** do the same. Each edit gives you one
+    **Work Plane** undo step. A fixed plane is saved with the scene.
 
     Option-click or right-click **Work Plane**, or press **Shift+End**, to
     open **Work Plane Settings**. The panel closes when you click outside
@@ -127,13 +130,26 @@ report a problem.
     and comes back the next time you start Operandi. Click the circle
     again to close it.
     **Work Plane Opacity**, at the bottom of the panel, sets how strongly
-    the work plane's grid draws, from 0% to 100%. **Show Work Plane** above
-    it turns the grid on or off. Both are also in Preferences > Display.
-    Use **Position and Rotation** to enter the centre and angles in world
-    coordinates. The angles apply in Y, X, Z order. Set all six fields to
-    zero to return to Automatic. In **Rotate and Offset**, choose one of
-    the plane's own axes, then enter an angle and click **Rotate**, or
-    enter a distance and click **Offset**.
+    the work plane's grid draws, from 0% to 100% (50% to start with).
+    It is also in **Preferences > Display**. To work with the plane on but
+    its grid hidden in one view, set **Show Work Plane** to **Never** in
+    that view's **Viewport Properties > Visibility**, or press **Numpad \***.
+
+    From the top, the panel has:
+
+    | Row | What it does |
+    | --- | --- |
+    | **Reset Work Plane** | Back to the automatic plane. |
+    | **Align Work Plane to Selection** | Lays the plane on the selection, as the button does. |
+    | **Rotate Work Plane** | Choose one of the plane's own axes and an **Angle**, then click **Rotate**. |
+    | **Offset Work Plane** | Choose one of the plane's own axes and a **Distance**, then click **Offset**. |
+    | **Edit Work Plane** | The centre and angles in world coordinates. The angles apply in Y, X, Z order. Set all six fields to zero to return to Automatic. |
+    | **Draw Axes** | Draws the plane's own axes. |
+    | **Assign Bookmark…** | Names the selected polygons, or the whole mesh with none selected, so you can bring the plane back to them later. **Mode** can also **Remove** a name or **Rename** it. The plane doesn't move. |
+    | **Use Bookmark** | Pick a name to select its polygons and align the plane to where they are now. |
+    | **Grid and Work Plane Settings** | Opens [that page of Preferences](../panels/preferences.md#grid-and-work-plane). |
+    | **Placement** | **Fixed** keeps the plane where it is; **Plane** picks **XZ**, **YZ** or **XY**. |
+    | **Display** | The ground grid and its axes, the plane badge and **Work Plane Opacity**. |
 
     | Key | Work Plane action |
     | --- | --- |
@@ -145,8 +161,13 @@ report a problem.
     | Shift+Page Up / Shift+Page Down | Rotate 90° about the plane's X / Z axis. |
     | Alt+O | Move the centre to the surface under the pointer and keep the orientation. |
 
-    With a tilted work plane, placement tools use the nearest major plane
-    through its centre. The grid follows the full tilt.
+    New shapes and **Create** points lie along the work plane once you fix
+    it, moved or tilted: **Position**, size and **Axis** count along the
+    plane's own X, Y and Z, from its centre. Only the points are turned, so
+    the item keeps its own rotation. With Automatic they are world values.
+    **Curve**, **B-Spline**, **Bezier**, **Pen** and **Sketch** draw on the
+    plane too: each click lands on it, and the point fields count along it
+    from its centre. The grid follows the full tilt.
 16. **Axis marker**: shows which way X, Y and Z point. The line under it
     names the work plane (here **XY**, picked automatically).
 17. **Readout**: what is selected, how much the screen is drawing (**GL**),
@@ -194,7 +215,9 @@ report a problem.
     **Options**, and a click opens their options (right-click does too).
     **Symmetry**'s options open as a panel under the button: choose the
     **Axis**, its **Offset** and the rest there, or run a command such as
-    **Symmetrize Positive**. A click outside closes the panel. To keep it
+    **Symmetrize Positive**. On a moved or tilted work plane, see
+    [where the mirror plane is](action-centers.md#where-the-mirror-plane-is).
+    A click outside closes the panel. To keep it
     open, click the circle at its top right; it then comes back in the
     same place the next time you start Operandi.
 23. **Render and Preview**: make a finished picture of your scene

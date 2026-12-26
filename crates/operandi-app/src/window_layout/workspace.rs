@@ -1459,6 +1459,8 @@ impl Operandi {
                     });
                     crate::option_row::check(ui, "Crease by Smoothing Angle", &mut next.crease_by_angle)
                         .on_hover_text("Off: every connected polygon blends, except across smoothing groups");
+                    crate::option_row::check(ui, "Crease by Hard Edges", &mut next.crease_by_hard_edges)
+                        .on_hover_text("On: smoothing breaks at edges marked hard. Off: hard edges are ignored");
                     crate::option_row::choice(
                         ui,
                         "smoothing-groups",
@@ -1757,7 +1759,7 @@ impl Operandi {
 
     /// The mode bar's Work Plane button (WP-10..15): a two-state toggle,
     /// lit while the plane is fixed (UIC-23). A click aligns a grey plane
-    /// to the selection or resets a lit one, and shows the plane;
+    /// to the selection and shows its grid, or resets a lit one and hides it;
     /// Option-click or right-click opens Work Plane Settings.
     pub(crate) fn work_plane_button(&mut self, ui: &mut Ui) {
         // UIC-27: Option shows Options, at the same width (UIC-330).
@@ -1770,7 +1772,7 @@ impl Operandi {
             fixed && !settings,
         );
         let tip = if fixed {
-            "Work plane fixed · click: back to automatic (follows the view)"
+            "Work plane fixed · click: turn it off (back to automatic, grid hidden)"
         } else {
             "Work plane automatic · click: align it to the selection"
         };
@@ -1936,6 +1938,7 @@ impl Operandi {
     pub(crate) fn workspace_dialogs(&mut self, ctx: &Context) {
         self.option_popovers_frame(ctx);
         self.diagnostics_window(ctx);
+        self.tips_frame(ctx);
     }
     pub(crate) fn load_layout(&mut self, ctx: &Context) {
         let path = self.environment.paths().layout();

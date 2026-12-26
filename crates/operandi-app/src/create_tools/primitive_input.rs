@@ -69,8 +69,7 @@ impl Operandi {
         let Some(radial) = params.radial.as_mut() else {
             return;
         };
-        let direction = [DVec3::X, DVec3::Y, DVec3::Z][*axis];
-        let Some((screen, _)) = self.axis_on_screen(base.position, direction, r) else {
+        let Some((screen, _)) = self.axis_on_screen(base.position, *axis, r) else {
             return;
         };
         let mut amount = (pos - g.start).dot(screen) as f64 / screen.length_sq() as f64;
@@ -83,8 +82,7 @@ impl Operandi {
         // #1919: the snap aim follows the pointer from the side's start.
         let mut start = base.position;
         start[*axis] = side;
-        let aim = self.snap_aim(start, pos - g.start, r);
-        amount = self.snap_along_line(at, aim, direction, r)[*axis] - side;
+        amount = self.snap_shape_side(at, start, pos - g.start, *axis, r) - side;
         let Some(radial) = params.radial.as_mut() else {
             return;
         };
@@ -198,11 +196,10 @@ impl Operandi {
         if g.start.distance(pos) < 1. && *jump {
             return;
         }
-        let direction = [DVec3::X, DVec3::Y, DVec3::Z][*axis];
-        let Some((screen, end_on)) = self.axis_on_screen(params.position, direction, r) else {
+        let Some((screen, end_on)) = self.axis_on_screen(params.position, *axis, r) else {
             return;
         };
-        let Some((origin, _)) = self.camera.project(params.position, r) else {
+        let Some(origin) = self.project_shape(params.position, r) else {
             return;
         };
         // An end-on side has no screen place to jump to: it moves
@@ -236,8 +233,7 @@ impl Operandi {
             start[*axis] = original;
             (start, pos - g.start)
         };
-        let aim = self.snap_aim(start, moved, r);
-        let coordinate = self.snap_along_line(at, aim, direction, r)[*axis];
+        let coordinate = self.snap_shape_side(at, start, moved, *axis, r);
         let mode = params.box_handle_mode;
         // Ctrl makes every axis equal (#1451, PR4); Move All stays a move.
         let hauled = if g.modifiers.ctrl && mode != BoxHandleMode::MoveAll {
@@ -299,10 +295,10 @@ impl Operandi {
 impl Operandi {
     /// SN2-41: a primitive's placed point: the work plane point under
     /// `pos` after Coordinate Rounding, then snapped (the order the path
-    /// tools use: `work_point`, then the snap).
+    /// tools use: the point, then the snap).
     fn placement_point(&mut self, pos: Pos2, r: Rect, plane: u8, center: DVec3) -> Option<DVec3> {
-        let p = self.work_point(pos, r, plane, center)?;
-        Some(self.snap_placement(p, &[], r))
+        let p = self.shape_point(pos, r, plane, center)?;
+        Some(self.snap_shape_point(p, &[], r))
     }
     /// Half the size of a shape drawn with Ctrl or Ctrl+Shift held, equal
     /// on all three axes about the press point (#2120, PRD-02).
@@ -315,15 +311,15 @@ impl Operandi {
     /// The pointer brought level with the press point on screen, because up
     /// and down don't count.
     pub(crate) fn level_with(&self, press: DVec3, pos: Pos2, r: Rect) -> Option<Pos2> {
-        let (at, _) = self.camera.project(press, r)?;
+        let at = self.project_shape(press, r)?;
         Some(pos2(pos.x, at.y))
     }
     /// The construction plane and the snapped point on it a first drag of a
     /// Cube, Sphere or Cylinder starts from.
     fn primitive_press(&mut self, pos: Pos2, r: Rect) -> Option<(u8, DVec3)> {
-        let plane = self.actual_plane();
+        let (plane, center) = self.shape_plane();
         self.snap_session = Default::default();
-        let anchor = self.placement_point(pos, r, plane, self.workplane_center());
+        let anchor = self.placement_point(pos, r, plane, center);
         if anchor.is_none() {
             self.status =
                 "View is parallel to the construction plane; align the view before drawing".into();
@@ -333,6 +329,7 @@ impl Operandi {
     /// How far `side` is from the press point across the screen, in metres
     /// at the press point's own distance from the eye.
     pub(crate) fn distance_across(&self, press: DVec3, side: DVec3) -> Option<f64> {
+        let (press, side) = (self.shape_to_world(press), self.shape_to_world(side));
         let (eye, right, _, forward) = self.camera.basis();
         let mut across = (side - eye).dot(right);
         if self.camera.view == View::Perspective {
@@ -350,9 +347,9 @@ impl Operandi {
         pos: Pos2,
         r: Rect,
     ) -> input::GestureKind {
-        let plane = self.actual_plane();
+        let (plane, center) = self.shape_plane();
         self.snap_session = Default::default();
-        match self.placement_point(pos, r, plane, self.workplane_center()) {
+        match self.placement_point(pos, r, plane, center) {
             Some(anchor) => input::GestureKind::SolidDraw {
                 cone,
                 plane,
@@ -384,7 +381,7 @@ impl Operandi {
             self.solid_draw_even(cone, normal, plane, anchor, pos, r);
             return;
         }
-        let Some(q) = self.placement_point(pos, r, plane, self.workplane_center()) else {
+        let Some(q) = self.placement_point(pos, r, plane, self.shape_plane().1) else {
             return;
         };
         if q.distance(anchor) < 1e-6 {
@@ -497,7 +494,7 @@ impl Operandi {
                 if corner & 2 == 0 { -1. } else { 1. },
                 if corner & 4 == 0 { -1. } else { 1. },
             );
-            let Some((at, _)) = self.camera.project(params.position + half * sign, r) else {
+            let Some(at) = self.project_shape(params.position + half * sign, r) else {
                 return false;
             };
             outline.extend_with(at);
@@ -540,17 +537,13 @@ impl Operandi {
             );
             return input::GestureKind::Blocked;
         }
-        let plane = self.actual_plane();
-        let Some(anchor) = self.work_point(pos, r, plane, live.params.position) else {
+        let (plane, _) = self.shape_plane();
+        let Some(anchor) = self.shape_point(pos, r, plane, live.params.position) else {
             self.status =
                 "View is parallel to the construction plane; align the view before drawing".into();
             return input::GestureKind::Blocked;
         };
-        let normal = match plane {
-            1 => 0,
-            2 => 2,
-            _ => 1,
-        };
+        let normal = plane_normal(plane);
         let mut copy = live.params.clone();
         let mut at = anchor;
         at[normal] = copy.position[normal];
@@ -740,18 +733,14 @@ impl Operandi {
 }
 
 impl Operandi {
-    /// The screen vector one world unit along `direction` covers at `at`,
-    /// and whether the axis is seen end-on. An end-on axis (a Cube or
+    /// The screen vector one unit along the shape's own `axis` covers at
+    /// its point `at`, and whether the axis is seen end-on. An end-on axis (a Cube or
     /// Cylinder's depth in a Top, Front or Right view) takes a vertical
     /// drag instead: up the screen moves the side toward the viewer, at
     /// the view's own scale there (forum report 2026-11-28; provisional,
     /// PRIM-Q05).
-    pub(crate) fn axis_on_screen(
-        &self,
-        at: DVec3,
-        direction: DVec3,
-        r: Rect,
-    ) -> Option<(Vec2, bool)> {
+    pub(crate) fn axis_on_screen(&self, at: DVec3, axis: usize, r: Rect) -> Option<(Vec2, bool)> {
+        let (at, direction) = (self.shape_to_world(at), self.shape_axis(axis));
         let (screen, end_on) = self.axis_per_unit(at, direction, r)?;
         if !end_on {
             return Some((screen, false));
@@ -775,14 +764,13 @@ impl Operandi {
         let [axis] = flat[..] else {
             return None;
         };
-        let direction = [DVec3::X, DVec3::Y, DVec3::Z][axis];
-        self.axis_on_screen(at, direction, r)
+        self.axis_on_screen(at, axis, r)
             .is_some_and(|(_, end_on)| end_on)
             .then_some(axis)
     }
 }
 
-/// The world axis square to a construction plane.
+/// The axis square to a construction plane.
 pub(crate) fn plane_normal(plane: u8) -> usize {
     match plane {
         1 => 0,

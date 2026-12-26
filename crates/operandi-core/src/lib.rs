@@ -1,6 +1,8 @@
 //! Portable modeling state. No window, graphics, or platform API dependencies.
 mod transforms;
 #[allow(unused_imports)]
+pub use transforms::workplane_bookmarks;
+#[allow(unused_imports)]
 pub use transforms::workplane_edit;
 pub use transforms::workplane_fit;
 pub use transforms::workplane_frame;
@@ -10,8 +12,8 @@ pub(crate) use transforms::{absolute_scaling, set_position};
 pub use transforms::{
     action_center, align_tools, angle_snap, auto_axis, element_center, freeze, item_pivots,
     morph_mirror, multi_tools, multi_transform, part_action_center, pivot_service, selection_axes,
-    symmetrize_tool, symmetry, symmetry_fix, symmetry_sides, symmetry_support, transform_repeat,
-    units, weight_map_mirror,
+    symmetrize_tool, symmetry, symmetry_fix, symmetry_on_work_plane, symmetry_sides,
+    symmetry_support, transform_repeat, units, weight_map_mirror,
 };
 pub mod bake;
 mod sculpting;
@@ -28,8 +30,9 @@ pub use painting::{
 mod selections;
 #[allow(unused_imports)]
 pub use selections::{
-    click_select, element_state, instance_select, mesh_picks, multi_active, select_conditional,
-    select_tools, selection, selection_inference, selection_sets, tag_selection, uv_copy_selection,
+    borrowed_selection, click_select, element_state, instance_select, mesh_picks, multi_active,
+    select_conditional, select_tools, selection, selection_inference, selection_sets,
+    tag_selection, uv_copy_selection,
 };
 #[allow(unused_imports)]
 pub(crate) use selections::{
@@ -234,11 +237,11 @@ pub mod polygons;
 #[allow(unused_imports)]
 pub use polygons::{
     auto_part, bevel, correspondence, detriangulate, extrude, extrude_curve_ribbon, fix_black_dots,
-    inset, keyholes, live_extrude, loop_subdivide, mesh_cleanup, mesh_cleanup_ops, polygon,
-    polygon_collapse, polygon_make, polygon_material, polygon_merge, polygon_part, polygon_remove,
-    polygon_subdivide, polygon_tags, polygon_triple, polygon_unify, reduction, skeleton_tool,
-    smart_inset, smooth_shift, spike, straight_skeleton, topology_cleanup, twist_bevel,
-    vertex_commands, vertex_map_texture, vertex_normals,
+    hard_edge_map, inset, keyholes, live_extrude, loop_subdivide, mesh_cleanup, mesh_cleanup_ops,
+    polygon, polygon_collapse, polygon_make, polygon_material, polygon_merge, polygon_part,
+    polygon_remove, polygon_subdivide, polygon_tags, polygon_triple, polygon_unify, reduction,
+    skeleton_tool, smart_inset, smooth_shift, spike, straight_skeleton, topology_cleanup,
+    twist_bevel, vertex_commands, vertex_map_texture, vertex_normals,
 };
 #[allow(unused_imports)]
 pub(crate) use polygons::{

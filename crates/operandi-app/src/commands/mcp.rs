@@ -28,6 +28,9 @@ const CAPTURE_TIMEOUT: Duration = Duration::from_secs(10);
 /// The longest a `command_run` of `operandi.physics.simulate` waits for
 /// the run before it answers "still simulating".
 const SIMULATE_WAIT: Duration = Duration::from_secs(3600);
+/// The longest an `app_command` that runs a script waits for another script
+/// to end, as `python_run` does (`operandi_python::run_blocking`).
+const SCRIPT_TURN_TIMEOUT: Duration = Duration::from_secs(60);
 /// A render call's wait when it names none, seconds.
 const RENDER_WAIT: f64 = 120.;
 /// How many of the newest command records scene_info lists: enough for one
@@ -57,6 +60,12 @@ impl McpState {
             .iter()
             .any(|w| matches!(w.kind, Wait::Capture(_)))
     }
+    /// A line that runs a script waits its turn; later ones go after it.
+    pub(super) fn script_waits(&self) -> bool {
+        self.waiting
+            .iter()
+            .any(|w| matches!(w.kind, Wait::ScriptTurn { .. }))
+    }
 }
 
 /// A call whose answer comes on a later frame.
@@ -79,6 +88,12 @@ pub(crate) enum Wait {
     },
     /// Answered once a `pointer_stroke`'s last frame has been handled.
     Stroke,
+    /// An `app_command` that runs a script while another one still does:
+    /// run when that has ended, or refused at `deadline`.
+    ScriptTurn {
+        args: Value,
+        deadline: Instant,
+    },
     /// `operandi.physics.simulate` through `command_run`: answered when
     /// the Simulate it started on the worker ends (physics_ui.rs
     /// `SimulateAsk`), or at `deadline` with "still simulating".
@@ -309,6 +324,15 @@ impl Operandi {
         let mut i = 0;
         while i < self.mcp.waiting.len() {
             let answer = match &self.mcp.waiting[i].kind {
+                Wait::ScriptTurn { args, deadline }
+                    if !self.python.running() || now >= *deadline =>
+                {
+                    let args = args.clone();
+                    Some(match self.mcp_refusal("app_command", &args) {
+                        Some(refusal) => Err(refusal),
+                        None => self.mcp_app_command(&args),
+                    })
+                }
                 Wait::Render {
                     finished, image, ..
                 } if self.render.finished > *finished => {
@@ -510,6 +534,13 @@ impl Operandi {
                 let result = self.mcp_online_library(args);
                 Now(Some(protocol::answer(&message, result)))
             }
+            "app_command" if self.mcp_script_must_wait(args) => McpAnswer::Later(
+                message,
+                Wait::ScriptTurn {
+                    args: args.clone(),
+                    deadline: Instant::now() + SCRIPT_TURN_TIMEOUT,
+                },
+            ),
             "app_command" => {
                 let result = self.mcp_app_command(args);
                 Now(Some(protocol::answer(&message, result)))
