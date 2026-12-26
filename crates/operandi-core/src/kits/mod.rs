@@ -39,6 +39,7 @@ pub mod kit_tool_decl;
 pub mod kit_tool_events;
 pub mod kit_tools;
 pub mod kit_worker_package;
+pub mod kit_write_folders;
 pub mod live_delta;
 pub mod mesh_packet;
 pub mod no_console;

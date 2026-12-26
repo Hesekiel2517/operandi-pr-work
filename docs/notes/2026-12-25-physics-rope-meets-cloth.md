@@ -36,3 +36,8 @@
   - Nothing stops a point that crosses a rope within one substep.
   - The GPU path is not covered: such cloths step on the CPU.
   - Checked in the app only for a sheet over a line made from nodes.
+- With #2445's rods in main, the rope dropped across the test clothesline
+  slid off: the line's stretch springs gave by over 30 cm at the middle
+  (31 points between two pins don't converge in 20 substeps) and threw the
+  rope back up like a trampoline, higher with the rods. The test line now
+  has a 1 % strain limit; ropes meet as before.

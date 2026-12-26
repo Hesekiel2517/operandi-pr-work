@@ -183,7 +183,7 @@ impl LiquidField {
     }
 
     /// The voxel `p` is in, when the grid has it.
-    fn voxel_of(&self, p: Vec3) -> Option<usize> {
+    pub(crate) fn voxel_of(&self, p: Vec3) -> Option<usize> {
         let mut c = [0usize; 3];
         for a in 0..3 {
             let at = ((p[a] - self.anchor[a]) / self.dx).floor() as i64 - self.base[a];

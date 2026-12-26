@@ -178,9 +178,7 @@ pub(crate) fn register(r: &mut Commands) {
     // LS-01: Add Locator makes a plain Locator (it made a Group Locator
     // before Operandi had one).
     on(r, &["add locator"], |a, _| {
-        a.run(Command::AddItem(
-            operandi_core::item_list::AddItemKind::Locator,
-        ))
+        a.run(Command::CreateItem("locator".into()))
     });
     // MSS-Q11: Ctrl+G over the Mesh Stack panel.
     on(r, &["group stack rows"], |a, _| a.group_picked_stack_rows());

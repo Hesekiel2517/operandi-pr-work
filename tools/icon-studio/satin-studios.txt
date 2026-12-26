@@ -90,6 +90,8 @@ bspline-instance satin-silver
 bspline-replica satin-silver
 bspline-transform satin-silver
 build-skeleton satin-charcoal
+cable-geometry satin-charcoal
+cable-sim satin-charcoal
 center-all satin-silver
 center-mode satin-charcoal
 center-x satin-silver
@@ -205,6 +207,7 @@ freeze satin-silver
 geometry-to-brush satin-charcoal
 graph-editor satin-wires
 ground-align satin-silver
+grow-strands satin-charcoal
 guide-fit satin-charcoal
 guide-mirror-lr satin-charcoal
 guide-mirror-rl satin-charcoal
@@ -249,6 +252,7 @@ instance-to-mesh satin-charcoal
 isolate-curve satin-charcoal
 isolate-weights satin-charcoal
 item-list-area-light satin-silver
+item-list-array-generator satin-charcoal
 item-list-backdrop satin-silver
 item-list-bake satin-silver
 item-list-bake-textures satin-silver
@@ -257,6 +261,9 @@ item-list-curve-generator satin-silver
 item-list-cylinder-light satin-silver
 item-list-directional-light satin-silver
 item-list-dome-light satin-silver
+item-list-dynamics-constraint satin-charcoal
+item-list-dynamics-force satin-charcoal
+item-list-dynamics-solver satin-charcoal
 item-list-effector satin-silver
 item-list-falloff satin-silver
 item-list-gaussian-splats satin-silver
@@ -268,14 +275,21 @@ item-list-mesh-instance satin-silver
 item-list-mesh-light satin-silver
 item-list-mesh-stack satin-silver
 item-list-muscle satin-silver
+item-list-particle-emitter satin-charcoal
+item-list-particles satin-charcoal
 item-list-photometric-light satin-silver
 item-list-point-light satin-silver
+item-list-point-shade satin-charcoal
+item-list-point-transform satin-charcoal
 item-list-portal satin-silver
 item-list-push-apart satin-silver
+item-list-shallow-water satin-charcoal
+item-list-smoke-domain satin-charcoal
 item-list-spot-light satin-silver
 item-list-stitch-generator satin-silver
 item-list-surface-generator satin-silver
 item-list-vdb-volume satin-silver
+item-list-whitewater satin-charcoal
 item-merge satin-silver
 item-mesh satin-silver
 item-unmerge satin-silver
@@ -322,6 +336,7 @@ next-frame satin-wires
 next-key satin-wires
 normalised satin-charcoal
 normalize-weights satin-charcoal
+ocean satin-charcoal
 out-slope satin-charcoal
 pad-texture satin-charcoal
 paint-airbrush paint-charcoal
@@ -375,6 +390,7 @@ prim-teapot satin-silver
 prim-torus satin-silver
 prim-tube satin-silver
 primitive-slice satin-silver
+propagate-item satin-charcoal
 protractor satin-silver
 psd-layers satin-charcoal
 push satin-silver
@@ -391,6 +407,7 @@ remove-frame satin-charcoal
 remove-ik satin-charcoal
 render satin-charcoal
 render-preview satin-charcoal
+replace-with-instance satin-charcoal
 replica-array satin-silver
 replica-clone satin-silver
 replica-mirror satin-silver
@@ -407,6 +424,7 @@ scale-tool satin-silver
 scatter-transform satin-silver
 scene satin-charcoal
 schematic satin-charcoal
+screw satin-charcoal
 script-action satin-charcoal
 sculpt satin-silver
 sculpt-attenuate satin-silver

@@ -26,9 +26,14 @@ fn rope(id: u64, n: u32, (a, b): ([f32; 3], [f32; 3]), taut: bool) -> ClothDesc 
 }
 
 /// A clothesline 1.5 m across, 1 m up, along X, that barely stretches.
+/// Its stretch springs alone gave by over 30 cm at the middle (31 points
+/// between two pins don't converge in 20 substeps), and the line threw a
+/// rope dropped on it back up like a trampoline until it slid off; the
+/// strain limit keeps it a line.
 fn line() -> ClothDesc {
     let mut desc = rope(CLOTH, 31, ([-0.75, 1.0, 0.0], [0.75, 1.0, 0.0]), true);
     desc.stretch_compliance = 1.0e-5;
+    desc.strain_limit = Some(0.01);
     desc
 }
 

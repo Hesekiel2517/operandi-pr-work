@@ -42,7 +42,7 @@ impl Strand {
     /// The cloths of `descs` with lines that the others meet.
     pub fn of(descs: &[ClothDesc]) -> Vec<Strand> {
         (descs.iter())
-            .filter(|d| d.push_bodies && d.collide && !d.lines.is_empty())
+            .filter(|d| d.meets_cloths() && !d.lines.is_empty())
             .map(|d| Strand {
                 cloth: d.id,
                 lines: d.lines.clone(),

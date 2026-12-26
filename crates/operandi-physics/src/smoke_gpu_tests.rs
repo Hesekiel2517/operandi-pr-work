@@ -41,6 +41,7 @@ fn scene(compute: Compute) -> SimSetup {
         mpms: Vec::new(),
         smokes: vec![desc],
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         rules: Vec::new(),
     }
 }
