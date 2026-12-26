@@ -22,6 +22,10 @@ Auto Rig (a port of the ACS3 biped rig, MIT, credit Lukasz Pazera).
 - `rig_expression.rs`: the expression language for rig modifiers.
 - `rig_list.rs`, `rig_schematic.rs`, `schematic_layout.rs`,
   `schematic_pages.rs`: what the Items list and Schematic show.
+- `title_metrics.rs`: how wide a node title reads without a GUI (a
+  width per character covering both UI fonts), so a compact node's size
+  (`schematic_layout::compact_size`) fits its whole name and Arrange
+  stays repeatable (NG-75a).
 - `rig_node_maps.rs`: item nodes' mapped channels (`Rig::node_maps`,
   NG-17a) and `operandi.graph.map`; `rig_schematic::build` adds them as
   item ports. Unmapping uses `rig_commands::unwire`, the same removal as

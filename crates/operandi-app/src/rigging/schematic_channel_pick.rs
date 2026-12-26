@@ -216,7 +216,7 @@ impl Operandi {
         let dots = pick.line.is_none();
         let scene = &self.editor.scene;
         let colour = |name: &str| {
-            crate::node_canvas::port_looks::port_look(&item_channel_type(scene, pick.item, name)).0
+            crate::node_canvas::port_icons::card_colour(&item_channel_type(scene, pick.item, name))
         };
         use super::schematic_menu_list::{
             MENU_BESIDE, MENU_MARGIN, MENU_W, RowLook, menu_frame, menu_row, scrolled_rows,
@@ -255,7 +255,7 @@ impl Operandi {
                 menu_frame(ui).show(ui, |ui| {
                     ui.set_width(MENU_W);
                     let field = ui.add(
-                        egui::TextEdit::singleline(&mut pick.search)
+                        crate::controls::field_edit::singleline(&mut pick.search)
                             .hint_text("Search")
                             .frame(false)
                             .desired_width(f32::INFINITY),

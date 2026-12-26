@@ -26,7 +26,8 @@ use crate::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use view_display::{
-    Background, Overlay, ReplicatorDisplay, ShowVertices, Style, TransparencyMode, WorkPlaneShow,
+    Background, MarkShow, Overlay, ReplicatorDisplay, ShowVertices, Style, TransparencyMode,
+    WorkPlaneShow,
 };
 
 /// The panel's tabs, top to bottom on its right edge.
@@ -45,15 +46,16 @@ impl Tab {
     pub const ALL: [Tab; 5] = [
         Tab::Drawing,
         Tab::Visibility,
-        Tab::Advanced,
         Tab::Active,
         Tab::Inactive,
+        // Lux Options sits last, just above Cycles Options (Jason 12-19).
+        Tab::Advanced,
     ];
     pub fn label(self) -> &'static str {
         match self {
             Tab::Drawing => "Drawing and Control",
             Tab::Visibility => "Visibility",
-            Tab::Advanced => "Advanced Options",
+            Tab::Advanced => "Lux Options",
             Tab::Active => "Active Meshes",
             Tab::Inactive => "Inactive Meshes",
             Tab::Cycles => "Cycles Options",
@@ -148,6 +150,13 @@ impl SavedState {
 /// Input-map action: open the panel for the view under the pointer.
 pub const ACTION: &str = "Viewport Properties";
 
+/// Input-map action (OST-01/02, no factory key): flip Orbit Selected in
+/// the active view through [`TOGGLE_ORBIT_SELECTED_LINE`].
+pub const TOGGLE_ORBIT_SELECTED: &str = "Toggle Orbit Selected";
+
+/// The script line [`TOGGLE_ORBIT_SELECTED`] runs (OST-03).
+pub const TOGGLE_ORBIT_SELECTED_LINE: &str = "operandi.view3d.toggle setting:orbitSelected";
+
 /// The panel's width (points; about 400, VP-40..46).
 const POPOVER_WIDTH: f32 = 400.;
 /// VP-10..19: an unpinned panel closes once the pointer is this far outside.
@@ -155,9 +164,8 @@ const ROLL_OFF: f32 = 8.;
 /// Space kept between the panel and the window's top and bottom edges: the
 /// panel is never taller than the window less twice this (VP-40..46).
 const SCREEN_MARGIN: f32 = 36.;
-/// Added to the shown tab's estimated height, so the estimate falling a
-/// few points short never leaves a scroll bar for those points (#213).
-const HEIGHT_SLACK: f32 = 16.;
+/// Space under the shown tab's last row.
+const BOTTOM_MARGIN: f32 = 6.;
 
 /// Row keys (also what `When` conditions name).
 pub(crate) mod key {
@@ -176,6 +184,8 @@ pub(crate) mod key {
     pub const LOCATORS: &str = "locators";
     pub const REPLICATORS: &str = "replicators";
     pub const TEXTURE_LOCATORS: &str = "texture_locators";
+    pub const PIVOTS: &str = "pivots";
+    pub const CENTERS: &str = "centers";
     pub const SCENE_LIGHTING: &str = "scene_lighting";
     pub const SELECTIONS: &str = "selections";
     pub const SELECTION_NORMALS: &str = "selection_normals";
@@ -184,6 +194,8 @@ pub(crate) mod key {
     pub const BACKDROPS: &str = "backdrops";
     pub const BACKDROP_OVERLAY: &str = "backdrop_overlay";
     pub const SYMMETRY_PLANE: &str = "symmetry_plane";
+    pub const GROUND_AXES: &str = "ground_axes";
+    pub const PLANE_BADGE: &str = "plane_badge";
     pub const TRACKBALL: &str = "trackball";
     pub const ORBIT_SELECTED: &str = "orbit_selected";
     pub const CAMERA_ITEM: &str = "camera_item";
@@ -196,10 +208,14 @@ pub(crate) mod key {
     pub const POINT_SIZE: &str = "point_size";
     pub const ROLLOVERS: &str = "rollovers";
     pub const SMOOTHING: &str = "smoothing";
+    pub const DISPLACEMENTS: &str = "displacements";
+    pub const USE_SHADER_TREE: &str = "use_shader_tree";
+    pub const USE_TEXTURE: &str = "use_texture";
     pub const SHADOWS: &str = "shadows";
     pub const UV_SEAMS: &str = "uv_seams";
     pub const WEIGHTS: &str = "weights";
     pub const DISTORTION: &str = "distortion";
+    pub const EDGE_WEIGHTS: &str = "edge_weights";
     pub const SHOW_VERTICES: &str = "show_vertices";
     pub const SAME_AS_ACTIVE: &str = "inactive.same_as_active";
     pub const INVISIBLE: &str = "inactive.invisible";
@@ -255,6 +271,7 @@ impl Operandi {
         {
             self.close_mesh_constraint_popover();
         }
+        self.close_unpinned_option_popovers();
         let p = &mut self.corner.properties;
         match p.view {
             Some(open) if open == view => {}
@@ -532,9 +549,9 @@ impl Operandi {
         let content_height = if state.tab == cycles_tab {
             SETTINGS_HEIGHT
         } else {
-            panel::content_height(&tabs[state.tab], &state)
+            panel::content_height(&tabs[state.tab], &state, ui.spacing().item_spacing.y)
         };
-        let needed = (content_height + 6. + HEIGHT_SLACK).max(panel::strip_length(ui, &tabs));
+        let needed = (content_height + BOTTOM_MARGIN).max(panel::strip_length(ui, &tabs));
         let height = needed.min(room);
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
@@ -610,6 +627,7 @@ impl Operandi {
     fn mode_row(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = crate::panel_presets::MENU_GAP;
                 let all = self.header_menu(ui, "All Tabs ⏷", |a, ui| a.all_tabs_menu(ui));
                 all.on_hover_text(
                     "Presets for every tab of this view (or chosen tabs), and the \
@@ -640,13 +658,14 @@ impl Operandi {
                     if !saved.is_empty() {
                         ui.separator();
                     }
+                    a.add_preset_to_pie_menu(ui);
                     if ui.button("Save Preset…").clicked() {
                         a.open_save_viewport_preset();
                         a.close_view_properties();
                         ui.close();
                     }
                     if ui.button("Revert to Default").clicked() {
-                        a.display = view_display::ViewDisplay::default();
+                        a.display = a.new_view_display();
                         a.status = "Viewport properties reverted to defaults".into();
                         ui.close();
                     }
@@ -663,7 +682,7 @@ impl Operandi {
         text: &str,
         menu: impl FnOnce(&mut Self, &mut Ui),
     ) -> Response {
-        let button = Button::new(RichText::new(text).color(theme::text()).small()).frame(false);
+        let button = crate::panel_presets::menu_button(text);
         let response = egui::containers::menu::MenuButton::from_button(button)
             .ui(ui, |ui| {
                 self.menu_owned_input = true;
@@ -705,7 +724,7 @@ impl Operandi {
             rename.map(|(_, _, name)| draft.map_or_else(|| name.to_owned(), |(text, _)| text));
         let name = draft.as_mut().unwrap_or(&mut self.corner.properties.naming);
         let response = ui.add(
-            TextEdit::singleline(name)
+            crate::controls::field_edit::singleline(name)
                 .hint_text(hint)
                 .id_salt("viewport-preset-name")
                 .desired_width(170.),
@@ -811,7 +830,7 @@ impl Operandi {
     fn all_tabs_menu(&mut self, ui: &mut Ui) {
         use view_tab_presets::TYPE_NAME;
         let find = ui.add(
-            TextEdit::singleline(&mut self.corner.properties.find)
+            crate::controls::field_edit::singleline(&mut self.corner.properties.find)
                 .hint_text("Find")
                 .id_salt("viewport-preset-find")
                 .desired_width(170.),
@@ -926,3 +945,7 @@ pub(crate) use view3d::*;
 #[cfg(test)]
 #[path = "viewport_properties/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "viewport_properties/toggle_tests.rs"]
+mod toggle_tests;

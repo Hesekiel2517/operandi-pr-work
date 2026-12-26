@@ -155,7 +155,7 @@ impl Operandi {
     }
 
     /// A box or lasso drag ended (NG-162).
-    fn schematic_marked(
+    pub(super) fn schematic_marked(
         &mut self,
         boxes: &[BoxId],
         wires: &[String],
@@ -177,30 +177,55 @@ impl Operandi {
 
     /// The cut line ended (NG-184a): every wire it crossed is disconnected
     /// as one undo step, and the tool goes back to selecting.
-    fn schematic_cut(&mut self, wires: &[String], built: &RigModel, lines: &mut Vec<String>) {
+    pub(super) fn schematic_cut(
+        &mut self,
+        wires: &[String],
+        built: &RigModel,
+        lines: &mut Vec<String>,
+    ) {
         self.schematic.cut_armed = false;
-        let keys = Self::schematic_wire_keys(built, wires);
-        if keys.is_empty() {
+        let ids: Vec<usize> = wires.iter().filter_map(|id| id.parse().ok()).collect();
+        // A stretch beside a group port keeps the port with its other side
+        // (NG-127e): its own lines; the rest unwire their rig wire.
+        let mut out: Vec<String> = vec![];
+        let mut ported = 0;
+        for i in &ids {
+            if let Some(cut) = built.cut_lines(*i) {
+                ported += 1;
+                out.extend(cut.iter().cloned());
+            }
+        }
+        let keys: Vec<WireSelection> = ids
+            .iter()
+            .filter(|i| built.cut_lines(**i).is_none())
+            .filter_map(|i| built.wire_key(*i))
+            .collect();
+        if keys.is_empty() && ported == 0 {
             return;
         }
         for k in &keys {
             self.schematic.selected_wires.remove(k);
         }
-        let n = keys.len();
-        lines.extend(folded("Cut Wires", keys.iter().map(unwire_line).collect()));
+        out.extend(keys.iter().map(unwire_line));
+        out.extend(super::schematic_elbows_ui::cut_clears(built, &ids));
+        let out = super::schematic_group_cuts::tidy(out);
+        let n = keys.len() + ported;
+        lines.extend(folded("Cut Wires", out));
         self.status = format!("Cut {n} wire{}", if n == 1 { "" } else { "s" });
     }
 
-    /// Delete or Backspace (NG-200, today's SC-41 meaning kept): the
-    /// selected wires are disconnected and the selected nodes leave this
-    /// page (the scene keeps them), all as one undo step.
+    /// Delete or Backspace (NG-200): the selected wires are disconnected;
+    /// selected item nodes leave this page with their wires (the items
+    /// stay) and every
+    /// other selected node is deleted for good with all it holds
+    /// (`schematic_delete.rs`), all as one undo step.
     pub(super) fn schematic_delete(
         &mut self,
         page: PageId,
         view: &PageView,
         lines: &mut Vec<String>,
     ) {
-        let wires = std::mem::take(&mut self.schematic.selected_wires);
+        let mut wires = std::mem::take(&mut self.schematic.selected_wires);
         let picked = std::mem::take(&mut self.schematic.selected_nodes);
         // Selected nodegraph port instances (NG-69, NG-189).
         let port_keys: Vec<String> = picked
@@ -211,9 +236,26 @@ impl Operandi {
         let ports = self.schematic_port_delete_lines(view, &port_keys);
         let nodes: Vec<String> = picked
             .into_iter()
-            .filter(|k| view.positions.contains_key(k))
+            // Nodes on the page, and notes (NG-184c).
+            .filter(|k| {
+                view.positions.contains_key(k)
+                    || operandi_core::rigging::schematic_notes::parse_key(k).is_some()
+            })
             .collect();
+        let plan = super::schematic_delete::plan(&self.editor.scene, page, &nodes);
+        wires.extend(super::schematic_delete::item_wires(
+            &plan,
+            &view.schematic.wires,
+        ));
         let mut out: Vec<String> = wires.iter().map(unwire_line).collect();
+        let mut gone = plan.items.clone();
+        gone.extend(plan.pieces.iter().map(|p| format!("piece:{p}")));
+        out.extend(super::schematic_elbows_ui::delete_clears(
+            &self.editor.scene,
+            page,
+            view,
+            (&wires.iter().cloned().collect::<Vec<_>>(), &gone),
+        ));
         let mut status = vec![];
         if !ports.is_empty() {
             out.extend(ports);
@@ -225,16 +267,28 @@ impl Operandi {
         if !wires.is_empty() {
             status.push(format!("deleted {} wire(s)", wires.len()));
         }
-        if !nodes.is_empty() {
+        if !plan.off_page.is_empty() {
             let remove = format!(
                 "operandi.rig.schematicRemove workspace:{{ws}} nodes:{{{}}}",
-                nodes.join(",")
+                plan.off_page.join(",")
             );
             self.schematic_on_page(page, view, remove, &mut out);
+        }
+        if !plan.off_page.is_empty() {
             status.push(format!(
-                "took {} node(s) off this page (the scene keeps them)",
-                nodes.len()
+                "took {} item node(s) off this page; the items stay in the scene",
+                plan.off_page.len()
             ));
+        }
+        out.extend(plan.lines());
+        if !plan.pieces.is_empty() {
+            status.push(format!("deleted {} rig piece(s)", plan.pieces.len()));
+        }
+        if !plan.groups.is_empty() {
+            status.push(format!("deleted {} group(s)", plan.groups.len()));
+        }
+        if !plan.notes.is_empty() {
+            status.push(format!("deleted {} note(s)", plan.notes.len()));
         }
         if status.is_empty() {
             return;
@@ -263,7 +317,12 @@ impl Operandi {
                 boxes,
                 end: MoveEnd::Finished,
             } => {
-                moved_with.extend(boxes.iter().map(|(id, _, to)| (id.0.clone(), *to)));
+                // A frame's stack moves with it and keeps its own places
+                // (NG-465).
+                let rig = boxes
+                    .iter()
+                    .filter(|(id, ..)| !super::stack_frames::in_frame(&id.0));
+                moved_with.extend(rig.map(|(id, _, to)| (id.0.clone(), *to)));
             }
             CanvasEvent::MovedWith { .. } => {}
             _ => return false,
@@ -272,44 +331,48 @@ impl Operandi {
     }
 }
 
-fn unwire_line((piece, port): &WireSelection) -> String {
-    format!("operandi.rig.unwire piece:{piece} port:{{{port}}}")
-}
+pub(super) use operandi_core::rigging::graph_delete::unwire_line;
 
 impl Operandi {
     /// The toolbar's selection controls (NG-162, NG-184a, NG-200): the
     /// Box / Lasso switch, Cut, and Delete when something is selected.
     pub(super) fn schematic_select_buttons(&mut self, ui: &mut Ui, lines: &mut Vec<String>) {
+        use crate::nodes::schematic_bar_widgets::{BarGlyph, bar_icon, bar_label, bar_segments};
         let lasso = self.ui_preferences.graph_lasso;
-        ui.label("Select:");
-        for (on, name, value) in [(!lasso, "Box", "box"), (lasso, "Lasso", "lasso")] {
-            if ui
-                .selectable_label(on, name)
-                .on_hover_text(format!(
-                    "Left-drag on empty space selects with a {value}\noperandi.graph.tool value:{value}"
-                ))
-                .clicked()
-            {
-                lines.push(format!("operandi.graph.tool value:{value}"));
-            }
-        }
-        if ui
-            .selectable_label(self.schematic.cut_armed, "Cut")
-            .on_hover_text(
-                "Drag across wires to cut them (X; middle-drag cuts too)\noperandi.graph.tool value:cut",
+        bar_label(ui, "Select");
+        let tip = |value: &str| {
+            format!(
+                "{value}: left-drag on empty space selects with a {value}\noperandi.graph.tool value:{value}"
             )
-            .clicked()
-        {
+        };
+        let (b, l) = (tip("box"), tip("lasso"));
+        let items = [
+            (BarGlyph::Box, !lasso, b.as_str()),
+            (BarGlyph::Lasso, lasso, l.as_str()),
+        ];
+        if let Some(i) = bar_segments(ui, &items, None) {
+            let value = ["box", "lasso"][i];
+            lines.push(format!("operandi.graph.tool value:{value}"));
+        }
+        let tip = "Cut: drag across wires to cut them (X; middle-drag cuts too)\noperandi.graph.tool value:cut";
+        if bar_icon(ui, BarGlyph::Cut, self.schematic.cut_armed, None, tip).clicked() {
             lines.push("operandi.graph.tool value:cut".into());
         }
+    }
+
+    /// Delete (NG-200), greyed in place until nodes or wires are
+    /// selected (UIC-92), so the buttons at the bar's right end never
+    /// shift.
+    pub(super) fn schematic_delete_button(&mut self, ui: &mut Ui) {
+        use crate::controls::unavailable::Gate;
         let selected = self.schematic.selected_nodes.len() + self.schematic.selected_wires.len();
-        if selected > 0
-            && ui
-                .button("Delete")
-                .on_hover_text(
-                    "Disconnect the selected wires and take the selected nodes off this page (Delete)",
-                )
-                .clicked()
+        let why = (selected == 0).then_some("Select nodes or wires to delete them");
+        if ui
+            .gated(why, egui::Button::new("Delete"))
+            .on_hover_text(
+                "Disconnect the selected wires and take the selected nodes off this page (Delete)",
+            )
+            .clicked()
         {
             self.schematic.delete_requested = true;
         }

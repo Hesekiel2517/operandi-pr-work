@@ -1133,7 +1133,7 @@ fn menu_field(ui: &mut egui::Ui, f: &Field, id: &str, cmd: &str, run: &mut Vec<S
             }
             ColumnKind::Choice => {
                 let current = cell_text(Some(&f.value));
-                egui::ComboBox::from_id_salt(("kit-stack-menu-choice", id, &f.key))
+                ComboBox::from_id_salt(("kit-stack-menu-choice", id, &f.key))
                     .selected_text(&current)
                     .show_ui(ui, |ui| {
                         for c in &f.choices {
@@ -1166,7 +1166,7 @@ fn menu_field(ui: &mut egui::Ui, f: &Field, id: &str, cmd: &str, run: &mut Vec<S
                     .unwrap_or_else(|| base.clone());
                 let r = ui.add_sized(
                     egui::vec2(FIELD_WIDTH * 2., ROW_HEIGHT - 2.),
-                    egui::TextEdit::singleline(&mut text).id(field_id),
+                    crate::controls::field_edit::singleline(&mut text).id(field_id),
                 );
                 // UIC-51: Tab accepts the draft and moves to the next field.
                 numeric_tab::register(ui, &r, Some(&text));
@@ -1264,7 +1264,7 @@ fn stack_cell(
                 whip_handle(&mut child, row, c, state);
                 width -= WHIP_SIZE + 2.;
             }
-            egui::ComboBox::from_id_salt(("kit-stack-choice", &row.id, &c.key))
+            ComboBox::from_id_salt(("kit-stack-choice", &row.id, &c.key))
                 .width(width)
                 .selected_text(egui::RichText::new(&current).color(text_color))
                 .show_ui(&mut child, |ui| {
@@ -1519,7 +1519,8 @@ mod tests {
                         let id = ui.id().with("focused");
                         let mut text = String::new();
                         ui.ctx().memory_mut(|m| m.request_focus(id));
-                        let response = ui.add(egui::TextEdit::singleline(&mut text).id(id));
+                        let response =
+                            ui.add(crate::controls::field_edit::singleline(&mut text).id(id));
                         numeric_tab::register(ui, &response, Some(&text));
                     }
                     app.kit_stack(ui, 1, &view, ui.available_rect_before_wrap(), &mut commands);

@@ -131,6 +131,24 @@ fn dt18_inset_drag_right_insets_more() {
     }
 }
 
+/// Smart Inset drags off its handle like Inset: right insets more, left
+/// less, at the bevel rate. Its Offset stops at 0.
+#[test]
+fn smart_inset_drag_right_insets_more() {
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.activate(Tool::SmartInset);
+    let corner = rig.corner();
+    let rate = BEVEL_HAUL_RATE * per_px(&rig);
+    let points = |rig: &Rig| rig.a.editor.scene.active().unwrap().mesh.vertices.len();
+    let before = points(&rig);
+    for (dx, want) in [(100., rate * 100.), (-40., rate * 60.), (-200., 0.)] {
+        rig.drag(corner, vec2(dx, 0.));
+        let got = rig.params().smart_inset.offset;
+        assert!(close(got, want), "{dx}: {got} vs {want}: {}", rig.a.status);
+        assert_eq!(points(&rig) > before, want > 0., "{dx}: the mesh follows");
+    }
+}
+
 /// DT-09 (measured): Ctrl + drag off the handles is ten times finer, on
 /// both values (DT-Q19).
 #[test]

@@ -32,6 +32,17 @@ impl Operandi {
         .show(|ui| {
             self.menu_owned_input = true;
             ui.set_min_width(170.);
+            // RP2-Q13: copies picked by a double-click can be made real
+            // right here.
+            if self.editor.scene.selection.picked_copies().is_some()
+                && ui
+                    .button("Detach Picked Copies")
+                    .on_hover_text("Turn the picked Instancer copies into real items")
+                    .clicked()
+            {
+                self.execute("Detach Picked Copies");
+                ui.close();
+            }
             if self.context_modeling_operations(ui) {
                 ui.close();
             }
@@ -71,7 +82,7 @@ impl Operandi {
             // press or release is input, so the frames that change it
             // come by themselves. Only over a view (NC-28), and over a
             // tool's own pointer (NC-29).
-            nav_cursor::show(ui.ctx(), kind, false);
+            nav_cursor::show(ui.ctx(), self.camera.drag_kind(kind), false);
         }
     }
 
@@ -195,13 +206,19 @@ impl Operandi {
             (None, exit) => exit,
         };
         if let Some(line) = line {
-            painter.text(
-                r.left_bottom() + vec2(100., -16.),
-                Align2::LEFT_BOTTOM,
-                line,
-                FontId::proportional(11.),
-                palette::label(),
-            );
+            let font = FontId::proportional(11.);
+            let line = painter.layout_no_wrap(line, font, palette::label());
+            let at = r.left_bottom() + vec2(100., -16. - line.size().y);
+            // It gives way while the value strip stands on it (UIC-332).
+            let area = Rect::from_min_size(at, line.size());
+            let left = self.opacity_beside_value_strip(area);
+            if left > 0. {
+                painter.galley_with_override_text_color(
+                    at,
+                    line,
+                    palette::label().gamma_multiply(left),
+                );
+            }
         }
     }
 
@@ -297,9 +314,10 @@ impl Operandi {
         if self.advanced_widgets_hidden() || self.cycles_hides_overlays() {
             return;
         }
-        if self.plane_widget {
+        if self.display.settings.drawing.plane_badge {
             let origin = r.left_bottom() + vec2(43., -48.);
-            let (_, right, up, _) = self.camera.basis();
+            // The view's usual axes, also while it is turned (WP-96).
+            let (_, right, up, _) = self.camera.unturned().basis();
             let project_axis = |a: DVec3| {
                 vec2(
                     a.dot(right) as f32 * PLANE_WIDGET_AXIS,
@@ -433,6 +451,15 @@ impl Operandi {
         }
     }
 
+    /// Particles and material points where the graphics card doesn't draw
+    /// them: scene content, so a playblast records them too (only the
+    /// overlays around them stay out).
+    pub(super) fn draw_view_particles(&self, painter: &Painter, r: Rect) {
+        if !self.advanced_widgets_hidden() && !self.cycles_hides_overlays() {
+            self.draw_particles(painter, r);
+        }
+    }
+
     /// What a view draws over the scene that a playblast leaves out
     /// (TL-71): locators, labels, item handles, the camera and render
     /// frames, and the frame time.
@@ -460,7 +487,6 @@ impl Operandi {
 
     fn draw_scene_hud(&self, ctx: &Context, painter: &Painter, r: Rect) {
         self.draw_backdrop_outline(painter, r);
-        self.draw_particles(painter, r);
         self.draw_locators(painter, r);
         self.draw_selection_normals(painter, r);
         self.draw_item_labels(painter, r);
@@ -513,6 +539,7 @@ impl Operandi {
         self.draw_tool_hint_line(painter, r);
         self.draw_falloff(painter, r);
         self.draw_meshop_handles(painter, r);
+        self.draw_kit_event_tool(painter, r);
         self.draw_bend(
             painter,
             r,
@@ -534,7 +561,11 @@ impl Operandi {
         {
             response.clone().on_hover_text(text);
         }
-        self.draw_slice(painter, r);
+        self.draw_slice(
+            painter,
+            r,
+            response.hover_pos().filter(|_| self.navigation.is_none()),
+        );
         self.draw_detriangulate_preview(painter, r);
         self.draw_duplicate(painter, r);
         // G9 GD-1: guide lines draw with any tool.
@@ -563,6 +594,9 @@ impl Operandi {
             );
         }
         self.draw_tool_handles(ui, painter, response, r);
+        self.draw_arc_readout(painter, r);
+        // SW-10: Edge Weight's Show Weight labels.
+        self.draw_edge_weight_labels(painter, r);
         // TP-19: the falloff's Size boxes sit on top of the tool's
         // handles, as they win the press where both are (FO-41).
         self.draw_falloff_size_boxes(painter, r);
@@ -596,6 +630,7 @@ impl Operandi {
         }
         self.draw_symmetry_guides(painter, r);
         self.draw_pen_draft(painter, r);
+        self.draw_tube_points(painter, r, response);
         self.draw_sketch_feedback(painter, r);
         self.draw_gesture_outlines(painter);
         self.set_navigation_cursor(ui, response, r);

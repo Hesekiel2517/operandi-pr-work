@@ -351,7 +351,7 @@ fn set_material_adds_and_updates_the_tag_group() {
         faces: vec![crate::Face {
             vertices: vec![0, 1, 2],
             uv: None,
-            material: String::new(),
+            material: Default::default(),
             smooth: true,
             part: None,
             material_label: None,

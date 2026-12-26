@@ -47,6 +47,8 @@ mod ac_rules_step5_workplane;
 mod ac_rules_step6;
 #[path = "ac_rules_step7.rs"]
 mod ac_rules_step7;
+#[path = "ac_snap_memory_1844.rs"]
+mod ac_snap_memory_1844;
 #[path = "ac_symmetry_rulebook.rs"]
 mod ac_symmetry_rulebook;
 #[path = "acs3_aim.rs"]
@@ -145,6 +147,10 @@ mod backdrop;
 mod backdrop_gaps;
 #[path = "background_constraint.rs"]
 mod background_constraint;
+#[path = "bake_items.rs"]
+mod bake_items;
+#[path = "bake_textures.rs"]
+mod bake_textures;
 #[path = "bend.rs"]
 mod bend;
 #[path = "bend_spine_fit.rs"]
@@ -158,14 +164,20 @@ mod bevel_activation_clean_spec;
 mod bevel_amendment;
 #[path = "bevel_drag_clean_spec.rs"]
 mod bevel_drag_clean_spec;
+#[path = "bevel_thicken.rs"]
+mod bevel_thicken;
 #[path = "bevel_zero_weight_corners.rs"]
 mod bevel_zero_weight_corners;
 #[path = "big_mesh_probe.rs"]
 mod big_mesh_probe;
 #[path = "big_scene_save.rs"]
 mod big_scene_save;
+#[path = "boolean_smoothed_cuts.rs"]
+mod boolean_smoothed_cuts;
 #[path = "booleans.rs"]
 mod booleans;
+#[path = "borrowed_selection.rs"]
+mod borrowed_selection;
 #[path = "box_haul.rs"]
 mod box_haul;
 #[path = "bridge_clean_spec.rs"]
@@ -193,6 +205,10 @@ mod chamfer_basic;
 #[cfg(operandi_specs)]
 #[path = "chamfer_edit_clean_spec.rs"]
 mod chamfer_edit_clean_spec;
+#[path = "chamfer_edit_falloff.rs"]
+mod chamfer_edit_falloff;
+#[path = "chamfer_edit_options.rs"]
+mod chamfer_edit_options;
 #[path = "channel_copy_paste.rs"]
 mod channel_copy_paste;
 #[path = "channel_haul_drag.rs"]
@@ -212,6 +228,10 @@ mod checks_ac_mesh_stack_replay;
 mod click_start;
 #[path = "clipboard.rs"]
 mod clipboard;
+#[path = "color_map_edit.rs"]
+mod color_map_edit;
+#[path = "color_maps.rs"]
+mod color_maps;
 #[path = "command_conventions_clean_spec.rs"]
 mod command_conventions_clean_spec;
 #[path = "command_runtime.rs"]
@@ -226,6 +246,8 @@ mod cone_grid;
 mod cone_numeric;
 #[path = "contour_spec.rs"]
 mod contour_spec;
+#[path = "copy_pick.rs"]
+mod copy_pick;
 #[path = "curve_boolean.rs"]
 mod curve_boolean;
 #[path = "curve_commands.rs"]
@@ -238,16 +260,24 @@ mod curve_deformer_items;
 mod curve_edge_pieces;
 #[path = "curve_edit.rs"]
 mod curve_edit;
+#[path = "curve_extrude_bridge_1868.rs"]
+mod curve_extrude_bridge_1868;
 #[path = "curve_extrude_carry.rs"]
 mod curve_extrude_carry;
 #[path = "curve_fill_uvs.rs"]
 mod curve_fill_uvs;
 #[path = "curve_generator.rs"]
 mod curve_generator;
+#[path = "curve_in_mesh_tools_1868.rs"]
+mod curve_in_mesh_tools_1868;
 #[path = "curve_point_delete.rs"]
 mod curve_point_delete;
+#[path = "cycles_outputs.rs"]
+mod cycles_outputs;
 #[path = "cylinder_quad_grid.rs"]
 mod cylinder_quad_grid;
+#[path = "damaged_files.rs"]
+mod damaged_files;
 #[path = "deform_finish.rs"]
 mod deform_finish;
 #[path = "deform_presets.rs"]
@@ -329,6 +359,12 @@ mod edge_bevel_stuck;
 mod edge_bevel_support;
 #[path = "edge_bevel_tapered_caps.rs"]
 mod edge_bevel_tapered_caps;
+#[path = "edge_chamfer_boundary_extend.rs"]
+mod edge_chamfer_boundary_extend;
+#[path = "edge_chamfer_flat_ends.rs"]
+mod edge_chamfer_flat_ends;
+#[path = "edge_chamfer_mitering.rs"]
+mod edge_chamfer_mitering;
 #[path = "edge_commands.rs"]
 mod edge_commands;
 #[path = "edge_delete_border_points.rs"]
@@ -345,6 +381,8 @@ mod edge_loop_delete;
 mod edge_loop_double_click;
 #[path = "edge_relax_chains.rs"]
 mod edge_relax_chains;
+#[path = "edge_relax_convergence_arc.rs"]
+mod edge_relax_convergence_arc;
 #[path = "edge_relax_tension_propagate.rs"]
 mod edge_relax_tension_propagate;
 #[path = "edge_slide_duplicate.rs"]
@@ -354,8 +392,12 @@ mod edge_slide_duplicate;
 mod edge_slide_measured;
 #[path = "edge_slide_stop.rs"]
 mod edge_slide_stop;
+#[path = "edge_split.rs"]
+mod edge_split;
 #[path = "edge_zip_spec.rs"]
 mod edge_zip_spec;
+#[path = "edges_to_curves.rs"]
+mod edges_to_curves;
 #[path = "editor_color.rs"]
 mod editor_color;
 #[path = "effector_items.rs"]
@@ -364,6 +406,8 @@ mod effector_items;
 mod effector_lattice;
 #[path = "effector_procedural.rs"]
 mod effector_procedural;
+#[path = "effector_settings.rs"]
+mod effector_settings;
 #[path = "ellipsoid_clean_spec.rs"]
 mod ellipsoid_clean_spec;
 #[path = "ellipsoid_numeric.rs"]
@@ -419,6 +463,8 @@ mod falloff_reach;
 mod falloff_screen;
 #[path = "falloff_solid_core.rs"]
 mod falloff_solid_core;
+#[path = "fill_grow_quads.rs"]
+mod fill_grow_quads;
 #[path = "fix_black_dots_spec.rs"]
 mod fix_black_dots_spec;
 #[path = "flip_basic.rs"]
@@ -435,14 +481,24 @@ mod gaussian_splats;
 mod generator_ops;
 #[path = "gradient.rs"]
 mod gradient;
+#[path = "gradient_fine_detail.rs"]
+mod gradient_fine_detail;
+#[path = "graph_edit.rs"]
+mod graph_edit;
+#[path = "graph_groups.rs"]
+mod graph_groups;
 #[path = "graph_ports.rs"]
 mod graph_ports;
+#[path = "graph_query.rs"]
+mod graph_query;
 #[path = "group_locators.rs"]
 mod group_locators;
 #[path = "group_material_extras.rs"]
 mod group_material_extras;
 #[path = "grow_shrink_keeps_tool.rs"]
 mod grow_shrink_keeps_tool;
+#[path = "hard_edge_map.rs"]
+mod hard_edge_map;
 #[path = "haul.rs"]
 mod haul;
 #[path = "haul_assignments.rs"]
@@ -498,10 +554,20 @@ mod inset_clean_spec;
 mod inset_shift_tools;
 #[path = "instance_lod.rs"]
 mod instance_lod;
+#[path = "instance_mesh_stack.rs"]
+mod instance_mesh_stack;
 #[path = "instance_override.rs"]
 mod instance_override;
+#[path = "instance_select.rs"]
+mod instance_select;
+#[path = "instance_source.rs"]
+mod instance_source;
 #[path = "instance_time.rs"]
 mod instance_time;
+#[path = "instance_time_mesh.rs"]
+mod instance_time_mesh;
+#[path = "instance_to_mesh.rs"]
+mod instance_to_mesh;
 #[path = "item_gimbal_rings.rs"]
 mod item_gimbal_rings;
 #[path = "item_groups.rs"]
@@ -510,6 +576,8 @@ mod item_groups;
 mod item_list_header;
 #[path = "item_menu_many.rs"]
 mod item_menu_many;
+#[path = "item_pivot_stack.rs"]
+mod item_pivot_stack;
 #[path = "item_reorder.rs"]
 mod item_reorder;
 #[path = "item_shear.rs"]
@@ -527,12 +595,22 @@ mod kit_api_contract;
 mod kit_commands;
 #[path = "kit_compatibility.rs"]
 mod kit_compatibility;
+#[path = "kit_event_tools.rs"]
+mod kit_event_tools;
+#[path = "kit_falloffs.rs"]
+mod kit_falloffs;
+#[path = "kit_falloffs_stack.rs"]
+mod kit_falloffs_stack;
+#[path = "kit_guide.rs"]
+mod kit_guide;
 #[path = "kit_hydra.rs"]
 mod kit_hydra;
 #[path = "kit_item_kinds.rs"]
 mod kit_item_kinds;
 #[path = "kit_live.rs"]
 mod kit_live;
+#[path = "kit_material_nodes.rs"]
+mod kit_material_nodes;
 #[path = "kit_materials.rs"]
 mod kit_materials;
 #[path = "kit_meshop_bulk.rs"]
@@ -545,6 +623,14 @@ mod kit_reach;
 mod kit_reference;
 #[path = "kit_renderers.rs"]
 mod kit_renderers;
+#[path = "kit_selection_steps.rs"]
+mod kit_selection_steps;
+#[path = "kit_sight.rs"]
+mod kit_sight;
+#[path = "kit_tools.rs"]
+mod kit_tools;
+#[path = "kit_whole_mesh.rs"]
+mod kit_whole_mesh;
 #[path = "kits.rs"]
 mod kits;
 #[path = "last_mesh.rs"]
@@ -571,6 +657,8 @@ mod locator_shapes;
 mod lock_hide;
 #[path = "loop_ngon_rim.rs"]
 mod loop_ngon_rim;
+#[path = "loop_slice_cone.rs"]
+mod loop_slice_cone;
 #[path = "loop_slice_options.rs"]
 mod loop_slice_options;
 #[path = "loop_slice_selection.rs"]
@@ -590,6 +678,8 @@ mod lxo_acs3_rig_read;
 mod lxo_anim_rig_spec;
 #[path = "lxo_animation.rs"]
 mod lxo_animation;
+#[path = "lxo_big_scenes.rs"]
+mod lxo_big_scenes;
 #[path = "lxo_budget_preflight.rs"]
 mod lxo_budget_preflight;
 #[path = "lxo_kept.rs"]
@@ -624,11 +714,15 @@ mod m3_vertex_tools;
 mod make_edges_clean_spec;
 #[path = "make_polygon_symmetry.rs"]
 mod make_polygon_symmetry;
+#[path = "make_polygon_types.rs"]
+mod make_polygon_types;
 #[cfg(operandi_specs)]
 #[path = "make_split_clean_spec.rs"]
 mod make_split_clean_spec;
 #[path = "material_distance_fields.rs"]
 mod material_distance_fields;
+#[path = "material_graph.rs"]
+mod material_graph;
 #[path = "material_graphs_saved.rs"]
 mod material_graphs_saved;
 #[path = "material_rename.rs"]
@@ -707,6 +801,8 @@ mod meshop_curve_rebuild;
 mod meshop_curve_rebuild_spans;
 #[path = "meshop_curve_sweep.rs"]
 mod meshop_curve_sweep;
+#[path = "meshop_curve_sweep_keys.rs"]
+mod meshop_curve_sweep_keys;
 #[path = "meshop_curve_to_bezier.rs"]
 mod meshop_curve_to_bezier;
 #[path = "meshop_curve_winding.rs"]
@@ -781,6 +877,8 @@ mod meshop_primitive_bounds;
 mod meshop_primitive_polygon_type;
 #[path = "meshop_python.rs"]
 mod meshop_python;
+#[path = "meshop_python_history.rs"]
+mod meshop_python_history;
 #[path = "meshop_radial_sweep.rs"]
 mod meshop_radial_sweep;
 #[path = "meshop_row_picks.rs"]
@@ -801,6 +899,8 @@ mod meshop_selops_batch2;
 mod meshop_set_edge_weight;
 #[path = "meshop_slicers_batch5.rs"]
 mod meshop_slicers_batch5;
+#[path = "meshop_stash.rs"]
+mod meshop_stash;
 #[path = "meshop_text.rs"]
 mod meshop_text;
 #[path = "meshop_thicken.rs"]
@@ -823,6 +923,18 @@ mod meshop_weight_ops;
 mod mid_tool_undo;
 #[path = "mode_availability.rs"]
 mod mode_availability;
+#[path = "morph_carry.rs"]
+mod morph_carry;
+#[path = "morph_influence.rs"]
+mod morph_influence;
+#[path = "morph_maps.rs"]
+mod morph_maps;
+#[path = "morph_speed_probe.rs"]
+mod morph_speed_probe;
+#[path = "motion_blur.rs"]
+mod motion_blur;
+#[path = "move_and_sew.rs"]
+mod move_and_sew;
 #[path = "multi_active_meshes.rs"]
 mod multi_active_meshes;
 #[path = "multi_active_tools.rs"]
@@ -850,6 +962,8 @@ mod new_primitives_oracles;
 mod new_primitives_session;
 #[path = "new_scene_clean_spec.rs"]
 mod new_scene_clean_spec;
+#[path = "new_texture_size.rs"]
+mod new_texture_size;
 #[path = "nits_batch_3.rs"]
 mod nits_batch_3;
 #[path = "nits_batch_4.rs"]
@@ -932,8 +1046,22 @@ mod performance_invariants;
 mod physics_activation;
 #[path = "physics_bond_strength.rs"]
 mod physics_bond_strength;
+#[path = "physics_build.rs"]
+mod physics_build;
+#[path = "physics_cache_budget.rs"]
+mod physics_cache_budget;
+#[path = "physics_channels.rs"]
+mod physics_channels;
 #[path = "physics_cloth.rs"]
 mod physics_cloth;
+#[path = "physics_cloth_attach.rs"]
+mod physics_cloth_attach;
+#[path = "physics_cloth_meeting.rs"]
+mod physics_cloth_meeting;
+#[path = "physics_constraint_axes.rs"]
+mod physics_constraint_axes;
+#[path = "physics_constraint_follow.rs"]
+mod physics_constraint_follow;
 #[path = "physics_constraints.rs"]
 mod physics_constraints;
 #[path = "physics_continua.rs"]
@@ -944,18 +1072,60 @@ mod physics_continua_ground;
 mod physics_continua_values;
 #[path = "physics_core.rs"]
 mod physics_core;
+#[path = "physics_element_emit.rs"]
+mod physics_element_emit;
+#[path = "physics_events.rs"]
+mod physics_events;
+#[path = "physics_fire_air.rs"]
+mod physics_fire_air;
+#[path = "physics_fire_burn.rs"]
+mod physics_fire_burn;
+#[path = "physics_fire_expansion.rs"]
+mod physics_fire_expansion;
+#[path = "physics_flame_life.rs"]
+mod physics_flame_life;
+#[path = "physics_flame_speed.rs"]
+mod physics_flame_speed;
+#[path = "physics_flow_force.rs"]
+mod physics_flow_force;
 #[path = "physics_forces.rs"]
 mod physics_forces;
 #[path = "physics_gpu.rs"]
 mod physics_gpu;
 #[path = "physics_grinder.rs"]
 mod physics_grinder;
+#[path = "physics_jelly.rs"]
+mod physics_jelly;
+#[path = "physics_job.rs"]
+mod physics_job;
+#[path = "physics_liquid_source.rs"]
+mod physics_liquid_source;
+#[path = "physics_liquid_take.rs"]
+mod physics_liquid_take;
+#[path = "physics_liquid_thickness.rs"]
+mod physics_liquid_thickness;
+#[path = "physics_motion_blur.rs"]
+mod physics_motion_blur;
+#[path = "physics_ocean.rs"]
+mod physics_ocean;
+#[path = "physics_pace.rs"]
+mod physics_pace;
+#[path = "physics_particle_display.rs"]
+mod physics_particle_display;
+#[path = "physics_particle_push.rs"]
+mod physics_particle_push;
 #[path = "physics_particles.rs"]
 mod physics_particles;
+#[path = "physics_point_values.rs"]
+mod physics_point_values;
+#[path = "physics_replica_links.rs"]
+mod physics_replica_links;
 #[path = "physics_replicas.rs"]
 mod physics_replicas;
 #[path = "physics_rope.rs"]
 mod physics_rope;
+#[path = "physics_save.rs"]
+mod physics_save;
 #[path = "physics_shatter.rs"]
 mod physics_shatter;
 #[path = "physics_shatter_crumbs.rs"]
@@ -966,14 +1136,44 @@ mod physics_shatter_hit;
 mod physics_shatter_levels;
 #[path = "physics_shatter_look.rs"]
 mod physics_shatter_look;
+#[path = "physics_shown.rs"]
+mod physics_shown;
+#[path = "physics_sim_fields.rs"]
+mod physics_sim_fields;
+#[path = "physics_sim_reshape.rs"]
+mod physics_sim_reshape;
+#[path = "physics_sim_rules.rs"]
+mod physics_sim_rules;
+#[path = "physics_sim_spacing.rs"]
+mod physics_sim_spacing;
+#[path = "physics_sim_values.rs"]
+mod physics_sim_values;
 #[path = "physics_smoke.rs"]
 mod physics_smoke;
+#[path = "physics_smoke_emit_from.rs"]
+mod physics_smoke_emit_from;
+#[path = "physics_smoke_tiles.rs"]
+mod physics_smoke_tiles;
 #[path = "physics_solver_uses.rs"]
 mod physics_solver_uses;
+#[path = "physics_start_size.rs"]
+mod physics_start_size;
 #[path = "physics_surface.rs"]
 mod physics_surface;
+#[path = "physics_surface_blobs.rs"]
+mod physics_surface_blobs;
 #[path = "physics_surface_cache.rs"]
 mod physics_surface_cache;
+#[path = "physics_surface_values.rs"]
+mod physics_surface_values;
+#[path = "physics_test_scenes.rs"]
+mod physics_test_scenes;
+#[path = "physics_time_scale.rs"]
+mod physics_time_scale;
+#[path = "physics_whitewater.rs"]
+mod physics_whitewater;
+#[path = "physics_whitewater_mist.rs"]
+mod physics_whitewater_mist;
 #[path = "pick_order.rs"]
 mod pick_order;
 #[cfg(operandi_specs)]
@@ -984,6 +1184,8 @@ mod poly_haul_clean_spec;
 #[cfg(operandi_specs)]
 #[path = "poly_haul_modes_clean_spec.rs"]
 mod poly_haul_modes_clean_spec;
+#[path = "poly_haul_picked_1932.rs"]
+mod poly_haul_picked_1932;
 #[path = "poly_reduce_clean_spec.rs"]
 mod poly_reduce_clean_spec;
 #[path = "polygon_align_basic.rs"]
@@ -1044,6 +1246,8 @@ mod primitive_falloff;
 mod primitive_falloff_numeric;
 #[path = "primitive_moved_mesh.rs"]
 mod primitive_moved_mesh;
+#[path = "primitive_new_item.rs"]
+mod primitive_new_item;
 #[path = "primitive_no_mesh.rs"]
 mod primitive_no_mesh;
 #[path = "primitive_parity_options.rs"]
@@ -1073,6 +1277,8 @@ mod quadruple_clean_spec;
 mod ready_to_edit;
 #[path = "reference_item.rs"]
 mod reference_item;
+#[path = "render_add_output.rs"]
+mod render_add_output;
 #[path = "render_item.rs"]
 mod render_item;
 #[path = "render_normal_space.rs"]
@@ -1087,6 +1293,8 @@ mod render_passes;
 mod replicator;
 #[path = "replicator_any_item.rs"]
 mod replicator_any_item;
+#[path = "replicator_move.rs"]
+mod replicator_move;
 #[path = "rig_bake.rs"]
 mod rig_bake;
 #[path = "rig_expression.rs"]
@@ -1123,10 +1331,20 @@ mod scene_building_scripts;
 mod scene_transfer;
 #[path = "schematic_channels.rs"]
 mod schematic_channels;
+#[path = "schematic_elbows.rs"]
+mod schematic_elbows;
+#[path = "schematic_flow.rs"]
+mod schematic_flow;
 #[path = "schematic_layout.rs"]
 mod schematic_layout;
+#[path = "schematic_notes.rs"]
+mod schematic_notes;
 #[path = "schematic_pages.rs"]
 mod schematic_pages;
+#[path = "schematic_pins.rs"]
+mod schematic_pins;
+#[path = "schematic_values.rs"]
+mod schematic_values;
 #[path = "script_item_targets.rs"]
 mod script_item_targets;
 #[path = "script_visibility_and_text_channels.rs"]
@@ -1140,6 +1358,8 @@ mod sculpt_brush_engine;
 mod sculpt_feel_cases;
 #[path = "sculpt_selection.rs"]
 mod sculpt_selection;
+#[path = "select_more_walk.rs"]
+mod select_more_walk;
 #[path = "select_ops_keep_tool.rs"]
 mod select_ops_keep_tool;
 #[path = "select_tools.rs"]
@@ -1164,6 +1384,8 @@ mod selection_measured;
 mod selection_mixed_topology;
 #[path = "selection_next_loop.rs"]
 mod selection_next_loop;
+#[path = "selection_query.rs"]
+mod selection_query;
 #[path = "selection_sets.rs"]
 mod selection_sets;
 #[path = "set_material_existing.rs"]
@@ -1183,8 +1405,12 @@ mod shader_layer_menu;
 mod shader_settings;
 #[path = "shader_tree_stale_selection.rs"]
 mod shader_tree_stale_selection;
+#[path = "shapes_on_work_plane.rs"]
+mod shapes_on_work_plane;
 #[path = "shared_payloads.rs"]
 mod shared_payloads;
+#[path = "shots.rs"]
+mod shots;
 #[path = "skeleton.rs"]
 mod skeleton;
 #[path = "sketch_extrude_clean_spec.rs"]
@@ -1199,6 +1425,8 @@ mod skin_bind;
 mod skin_influence;
 #[path = "skin_weights.rs"]
 mod skin_weights;
+#[path = "slice_solids.rs"]
+mod slice_solids;
 #[path = "slice_tools.rs"]
 mod slice_tools;
 #[path = "smart_inset.rs"]
@@ -1232,10 +1460,24 @@ mod stab02_ownership;
 mod stab02c_activation;
 #[path = "stack_falloff_drag_probe.rs"]
 mod stack_falloff_drag_probe;
+#[path = "stack_graph_layout.rs"]
+mod stack_graph_layout;
+#[path = "stack_leftovers.rs"]
+mod stack_leftovers;
+#[path = "stack_level.rs"]
+mod stack_level;
+#[path = "stack_steps.rs"]
+mod stack_steps;
+#[path = "stack_unfold.rs"]
+mod stack_unfold;
+#[path = "state_query.rs"]
+mod state_query;
 #[path = "static_mesh.rs"]
 mod static_mesh;
 #[path = "statistics.rs"]
 mod statistics;
+#[path = "stitch.rs"]
+mod stitch;
 #[path = "straight_skeleton.rs"]
 mod straight_skeleton;
 #[path = "subdivide_loop.rs"]
@@ -1252,12 +1494,16 @@ mod symmetry;
 mod symmetry_creation;
 #[path = "symmetry_movement.rs"]
 mod symmetry_movement;
+#[path = "symmetry_on_work_plane.rs"]
+mod symmetry_on_work_plane;
 #[path = "symmetry_phase2.rs"]
 mod symmetry_phase2;
 #[path = "symmetry_phase3.rs"]
 mod symmetry_phase3;
 #[path = "symmetry_selection.rs"]
 mod symmetry_selection;
+#[path = "tangent_basis.rs"]
+mod tangent_basis;
 #[path = "taz_kits.rs"]
 mod taz_kits;
 #[path = "teapot_spec.rs"]
@@ -1273,6 +1519,8 @@ mod tool_card;
 mod tool_list;
 #[path = "tool_preset_golden.rs"]
 mod tool_preset_golden;
+#[path = "tool_preset_undo.rs"]
+mod tool_preset_undo;
 #[path = "tool_presets.rs"]
 mod tool_presets;
 #[path = "tool_speed_probe.rs"]
@@ -1285,6 +1533,8 @@ mod tool_switch_drop;
 mod tool_uvs;
 #[path = "tools_arent_modal.rs"]
 mod tools_arent_modal;
+#[path = "tools_with_curves_1868.rs"]
+mod tools_with_curves_1868;
 #[path = "topology_cleanup.rs"]
 mod topology_cleanup;
 #[path = "topology_pen.rs"]
@@ -1305,12 +1555,16 @@ mod transform_stack_commands;
 mod transform_stack_keys;
 #[path = "transform_steps.rs"]
 mod transform_steps;
+#[path = "transform_zero.rs"]
+mod transform_zero;
 #[path = "transformed_component_tools.rs"]
 mod transformed_component_tools;
 #[path = "tree_list_commands.rs"]
 mod tree_list_commands;
 #[path = "tree_select_keeps_tool.rs"]
 mod tree_select_keeps_tool;
+#[path = "tube_profile.rs"]
+mod tube_profile;
 #[cfg(operandi_specs)]
 #[path = "tweak_oracles.rs"]
 mod tweak_oracles;
@@ -1318,6 +1572,8 @@ mod tweak_oracles;
 mod twist_bevel;
 #[path = "twist_bevel_options.rs"]
 mod twist_bevel_options;
+#[path = "typed_distances_scaled_items.rs"]
+mod typed_distances_scaled_items;
 #[path = "typeop_rich_text.rs"]
 mod typeop_rich_text;
 #[path = "undo_fold.rs"]
@@ -1343,18 +1599,28 @@ mod uv_atlas_peel_export;
 mod uv_copy_pick;
 #[path = "uv_editing.rs"]
 mod uv_editing;
+#[path = "uv_errors.rs"]
+mod uv_errors;
 #[path = "uv_map_paste.rs"]
 mod uv_map_paste;
+#[path = "uv_measured_rules.rs"]
+mod uv_measured_rules;
 #[path = "uv_ops.rs"]
 mod uv_ops;
 #[path = "uv_project_relax.rs"]
 mod uv_project_relax;
 #[path = "uv_seams_symmetry.rs"]
 mod uv_seams_symmetry;
+#[path = "uv_several_meshes.rs"]
+mod uv_several_meshes;
+#[path = "uv_straighten.rs"]
+mod uv_straighten;
 #[path = "uv_tools_spec.rs"]
 mod uv_tools_spec;
 #[path = "uv_transform_pipe.rs"]
 mod uv_transform_pipe;
+#[path = "value_nodes.rs"]
+mod value_nodes;
 #[path = "vdb_deformers.rs"]
 mod vdb_deformers;
 #[path = "vdb_volumes.rs"]
@@ -1367,22 +1633,37 @@ mod vertex_bevel_round;
 mod vertex_join_shared_polygon;
 #[path = "vertex_map_falloff.rs"]
 mod vertex_map_falloff;
+#[path = "vertex_map_list.rs"]
+mod vertex_map_list;
+#[path = "vertex_map_order.rs"]
+mod vertex_map_order;
 #[path = "vertex_map_tools.rs"]
 mod vertex_map_tools;
 #[path = "vertex_merge.rs"]
 mod vertex_merge;
 #[path = "vertex_normals.rs"]
 mod vertex_normals;
+#[path = "vertex_remove_cases.rs"]
+mod vertex_remove_cases;
+#[path = "vertex_slide_duplicate.rs"]
+mod vertex_slide_duplicate;
+#[cfg(operandi_specs)]
+#[path = "vertex_subd_weights.rs"]
+mod vertex_subd_weights;
 #[path = "vertex_tool_options.rs"]
 mod vertex_tool_options;
 #[path = "vertex_tool_options_clean_spec.rs"]
 mod vertex_tool_options_clean_spec;
 #[path = "vertex_variation.rs"]
 mod vertex_variation;
+#[path = "weight_map_values.rs"]
+mod weight_map_values;
 #[path = "weld_drag.rs"]
 mod weld_drag;
 #[path = "workflow.rs"]
 mod workflow;
+#[path = "workplane_bookmarks.rs"]
+mod workplane_bookmarks;
 #[path = "workplane_edit.rs"]
 mod workplane_edit;
 #[path = "workplane_fit.rs"]

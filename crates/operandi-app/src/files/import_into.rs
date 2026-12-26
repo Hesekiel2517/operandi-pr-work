@@ -83,6 +83,14 @@ pub(crate) fn read_scene_file_with(
     path: &Path,
     kit_options: Option<&operandi_core::kit_import::OptionValues>,
 ) -> std::result::Result<(Scene, Vec<String>), String> {
+    // A reader that panics on a damaged file is an error here too.
+    operandi_core::interchange::guarded(|| read_by_extension(path, kit_options))
+}
+
+fn read_by_extension(
+    path: &Path,
+    kit_options: Option<&operandi_core::kit_import::OptionValues>,
+) -> std::result::Result<(Scene, Vec<String>), String> {
     if let Some(options) = kit_options {
         let Some(importer) = crate::kit_import_ui::kit_importer_for_path(path) else {
             return Err("options only apply to file types a kit imports".into());
@@ -183,6 +191,8 @@ impl Operandi {
         if !self.confirm_fields() {
             return false;
         }
+        // Its textures are copied into the active project (project_files.rs).
+        self.adopt_scene_files(&mut scene);
         let ok = self.run_ok(Command::ImportScene {
             scene: Box::new(scene),
         });
@@ -204,6 +214,80 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("operandi-import-into-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir.join(name)
+    }
+
+    /// With a project set, an imported file's textures are copied into the
+    /// project's sourceimages folder, like a picture chosen by hand; the
+    /// originals stay where they were.
+    #[test]
+    fn imported_textures_are_copied_into_the_project() {
+        // Its own folder: other tests here share and clear `temp`'s.
+        let base =
+            std::env::temp_dir().join(format!("operandi-import-textures-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let texture = base.join("Downloads/wood.png");
+        std::fs::create_dir_all(texture.parent().unwrap()).unwrap();
+        std::fs::write(&texture, b"wood pixels").unwrap();
+        let mut other = crate::tests::box_app().editor.scene;
+        other
+            .image_for_path(texture.to_str().unwrap(), 4, 4)
+            .unwrap();
+        let file = base.join("Downloads/crate.opscene");
+        persistence::save(&file, &other).unwrap();
+
+        let mut a = crate::tests::box_app();
+        let root = base.join("Project");
+        a.project = Some(operandi_core::Project::create(&root, "Project").unwrap());
+        a.file_io_preferences.copy_into_project = true;
+        assert!(a.import_into_current(&file, ImportKinds::default(), None));
+        let copy = root.join("sourceimages/wood.png");
+        assert!(
+            a.editor
+                .scene
+                .images
+                .iter()
+                .any(|i| std::path::Path::new(&i.path) == copy),
+            "the scene uses the copy"
+        );
+        assert_eq!(std::fs::read(&copy).unwrap(), b"wood pixels");
+        assert!(texture.is_file(), "the original stays");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A damaged file whose reader panics (glTF corner numbers stored as
+    /// fractions) says so and changes nothing, by File > Import and Open.
+    #[test]
+    fn a_damaged_file_is_a_message_and_changes_nothing() {
+        // Its own folder: `temp`'s is cleared by the other tests here while
+        // this one imports the file twice.
+        let base =
+            std::env::temp_dir().join(format!("operandi-import-damaged-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let file = base.join("damaged.gltf");
+        std::fs::write(
+            &file,
+            r#"{"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
+            "nodes": [{"mesh": 0}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]}],
+            "buffers": [{"byteLength": 36, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"}],
+            "bufferViews": [{"buffer": 0, "byteLength": 36}],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+                 "min": [0, 0, 0], "max": [1, 1, 0]},
+                {"bufferView": 0, "componentType": 5126, "count": 3, "type": "SCALAR"}]}"#,
+        )
+        .unwrap();
+        let mut a = crate::tests::box_app();
+        let before = a.editor.scene.clone();
+        let undo = a.editor.history.undo.len();
+        assert!(!a.import_into_current(&file, ImportKinds::default(), None));
+        assert!(a.status.contains("probably damaged"), "{}", a.status);
+        a.import_interchange(file);
+        let told = a.import_message.as_deref().unwrap_or_default();
+        assert!(told.contains("probably damaged"), "{told}");
+        assert!(a.editor.scene == before);
+        assert_eq!(a.editor.history.undo.len(), undo);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// PG-07: a scene's items join the current scene in one undo step,

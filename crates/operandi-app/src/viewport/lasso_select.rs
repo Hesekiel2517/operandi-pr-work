@@ -34,7 +34,7 @@ impl Operandi {
                 self.status = if self.editor.scene.selection.mode.is_item_selection() {
                     "Lasso selected the items it touched".into()
                 } else {
-                    "Lasso selected enclosed components not hidden behind a surface".into()
+                    "Lasso selected enclosed components".into()
                 };
             }
             Err(error) => {
@@ -119,14 +119,13 @@ impl Operandi {
         through: bool,
         r: Rect,
     ) -> operandi_core::Result<Vec<Component>> {
-        let partial = self.lasso_partial || self.lasso_partial_held;
-        // Shaded/right culls; shaded/middle through; Wireframe reverses it.
-        // Polygon Selection and Lasso: Ignore Shading Style (preferences).
+        let partial = self.lasso_takes_partial();
         let prefs = self.selection_preferences;
-        let cull = !through
-            && prefs
-                .polygon_selection
-                .lasso_culls(self.wireframe_view() && !prefs.lasso_ignore_shading, middle);
+        let wireframe = self.wireframe_view() && !prefs.lasso_ignore_shading;
+        // Both buttons reach through wireframe components with the default
+        // Polygon Selection setting (#2318).
+        let middle = middle && (!wireframe || self.editor.scene.selection.mode.is_item_selection());
+        let cull = !through && prefs.polygon_selection.lasso_culls(wireframe, middle);
         // Where the points show (on a smooth surface, not its cage).
         let world: Vec<_> = self
             .shown_points(item)
@@ -176,7 +175,11 @@ impl Operandi {
         match self.editor.scene.selection.mode {
             Mode::Polygon => {
                 for (index, face) in item.mesh.faces.iter().enumerate() {
-                    if accepts(&face.vertices) && unhidden(center(&face.vertices)) {
+                    // A polygon never hides its own centre (Quad Ball).
+                    let shown = |at| {
+                        !cull || surface.polygon_visible(&self.camera, at, r, item.id, index as u32)
+                    };
+                    if accepts(&face.vertices) && shown(center(&face.vertices)) {
                         hits.push(Component::Polygon(index as u32));
                     }
                 }

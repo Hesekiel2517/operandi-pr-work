@@ -22,6 +22,9 @@ fn temp_dir(tag: &str) -> PathBuf {
     dir
 }
 
+/// The test kit gives its helper 30 s: the scripts finish at once, but a
+/// busy computer can take seconds to start one. The test of the limit
+/// itself (`a_helper_that_hangs_is_stopped`) sets its own.
 fn manifest(id: &str, ext: &str, helper: &str) -> String {
     format!(
         r#"
@@ -37,7 +40,7 @@ authors = ["Tester"]
 label = "Test files"
 extensions = ["{ext}"]
 output = "ply"
-timeout_seconds = 2
+timeout_seconds = 30
 
 [importer.helper]
 any = "{helper}"
@@ -56,7 +59,7 @@ fn a_good_manifest_parses() {
     let imp = &m.importers[0];
     assert_eq!(imp.extensions, ["toy"]);
     assert_eq!(imp.helper_for(&this_platform()), Some("bin/helper"));
-    assert_eq!(imp.timeout_seconds, 2);
+    assert_eq!(imp.timeout_seconds, 30);
 }
 
 #[test]
@@ -143,7 +146,7 @@ fn bad_manifests_are_refused_with_a_reason() {
             "Unknown helper platform",
         ),
         (
-            good.replace("timeout_seconds = 2", "timeout_seconds = 0"),
+            good.replace("timeout_seconds = 30", "timeout_seconds = 0"),
             "timeout",
         ),
         (
@@ -318,8 +321,8 @@ fn structure_option_decides_whether_parts_are_picked() {
     let base = manifest("sop", "sop", "bin/helper")
         .replace("api_version = 1", "api_version = 2")
         .replace(
-            "timeout_seconds = 2\n",
-            "timeout_seconds = 2\nstructure = true\nstructure_option = \"content\"\n",
+            "timeout_seconds = 30\n",
+            "timeout_seconds = 30\nstructure = true\nstructure_option = \"content\"\n",
         );
     let choice = "[[importer.option]]\nkey = \"content\"\nlabel = \"Content\"\n\
                   kind = \"choice\"\nchoices = [\"Geometry\", \"Structure\"]\ndefault = 0\n";
@@ -584,8 +587,8 @@ mod helper_route {
     #[test]
     fn structure_reserves_the_include_key() {
         let base = manifest("res", "res", "h").replace(
-            "timeout_seconds = 2\n",
-            "timeout_seconds = 2\nstructure = true\n",
+            "timeout_seconds = 30\n",
+            "timeout_seconds = 30\nstructure = true\n",
         );
         let text = format!(
             "{base}[[importer.option]]\nkey = \"include\"\nlabel = \"Include\"\nkind = \"check\"\n"
@@ -1135,7 +1138,7 @@ fn polygon_groups_select_whole_cad_faces_and_their_borders() {
         .mesh
         .faces
         .iter()
-        .map(|f| f.part.clone())
+        .map(|f| f.part)
         .collect();
     assert_eq!(parts[0].as_deref(), Some("Face 3"));
     assert_eq!(parts[5].as_deref(), Some("Face 8"));

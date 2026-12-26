@@ -9,7 +9,8 @@
 //! Illumination tab (render_item_gi_ui.rs), Convergence Target and Max Render Time (Preview only). Left off until
 //! built (RI-14, RI-B05/B06): User Channels and Tags tabs, Apply Preset,
 //! Ray Tracing Engine, Resolution Unit / DPI, Pixel Aspect Ratio, Render
-//! Region, Antialiasing Filter, the Geometry and Displacement rows, and
+//! Region, the reference's Geometry and Displacement rows (Settings ▸
+//! Geometry holds Cycles' own, render_item_geometry_ui.rs), and
 //! the frame size's value presets and link (UIC-55/56, which the form
 //! doesn't have yet).
 use crate::form::Unit;
@@ -86,7 +87,8 @@ impl Operandi {
             if tab == SETTINGS_TAB {
                 renderer_row(ui, &mut s, &mut note);
                 renderer_settings_rows(ui, &mut s, &mut note);
-                settings_tab(ui, &mut s, &defaults, cycles_only, &mut note);
+                let cameras = self.camera_items();
+                settings_tab(ui, &mut s, &defaults, &cameras, cycles_only, &mut note);
             } else if tab == GI_TAB {
                 ui.gated_ui(cycles_only, |ui| {
                     crate::render::render_item_gi_ui::global_illumination_tab(
@@ -129,6 +131,14 @@ impl Operandi {
         self.editor.history.undo_fold = previous;
     }
 
+    /// The scene's camera items (id, name), in item order.
+    fn camera_items(&self) -> Vec<(u64, String)> {
+        (self.editor.scene.items.iter())
+            .filter(|i| i.camera.is_some())
+            .map(|i| (i.id, i.name.clone()))
+            .collect()
+    }
+
     /// The Frame tab (RI-F01, RI-F03). Returns a newly picked render
     /// camera.
     fn frame_tab(
@@ -139,12 +149,7 @@ impl Operandi {
         note: &mut impl FnMut(Response),
     ) -> Option<u64> {
         let scene = &self.editor.scene;
-        let cameras: Vec<(u64, String)> = scene
-            .items
-            .iter()
-            .filter(|i| i.camera.is_some())
-            .map(|i| (i.id, i.name.clone()))
-            .collect();
+        let cameras = self.camera_items();
         let mut picked = None;
         crate::form::rows::section(ui, "Camera", false, |ui| {
             ui.gated_ui(
@@ -386,6 +391,7 @@ fn settings_tab(
     ui: &mut Ui,
     s: &mut RenderSettings,
     defaults: &RenderSettings,
+    cameras: &[(u64, String)],
     cycles_only: Option<&str>,
     note: &mut impl FnMut(Response),
 ) {
@@ -420,7 +426,9 @@ fn settings_tab(
             filter_rows(ui, s, defaults, note);
         });
     });
-    ui.gated_ui(cycles_only, |ui| cycles_rows(ui, s, defaults, note));
+    ui.gated_ui(cycles_only, |ui| {
+        cycles_rows(ui, s, defaults, cameras, note)
+    });
 }
 
 /// RS-S05: Antialiasing Filter and Filter Width. Picking a filter sets
@@ -462,6 +470,7 @@ fn cycles_rows(
     ui: &mut Ui,
     s: &mut RenderSettings,
     defaults: &RenderSettings,
+    cameras: &[(u64, String)],
     note: &mut impl FnMut(Response),
 ) {
     crate::form::rows::section(ui, "Ray Depth", false, |ui| {
@@ -494,9 +503,12 @@ fn cycles_rows(
         ));
         crate::render::render_item_cycles_ui::ray_depth_rows(ui, s, defaults, note);
     });
+    // CP-05..CP-08: between Ray Depth and Volumes.
+    crate::render::render_item_geometry_ui::geometry_section(ui, s, defaults, cameras, note);
     crate::render::render_item_cycles_ui::volumes_section(ui, s, defaults, note);
-    // RI-12: the rows the spec keeps under More start folded.
-    crate::form::rows::section(ui, "More", true, |ui| {
+    // RI-12: the rows the spec keeps under More start folded; renamed
+    // Advanced Sampling (Cycles placement spec J3, Jason 2026-12-20).
+    crate::form::rows::section(ui, "Advanced Sampling", true, |ui| {
         note(number_d(
             ui,
             "Maximum Radiance",

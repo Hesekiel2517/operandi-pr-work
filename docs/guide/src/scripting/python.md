@@ -54,7 +54,7 @@ help(operandi)
 ## Run a script file
 
 1. Save your script as a `.py` file.
-2. Choose **System > Run Script…**.
+2. Choose **System > Run Script…**, or press **Shift+F5**.
 3. Pick the file. The panel starts in the **Scripts** folder in Operandi's
    data folder, a handy place to keep them.
 

@@ -10,6 +10,7 @@ impl Editor {
     pub(super) fn run_item_command(&mut self, cmd: Command) -> Result<()> {
         self.require_idle()?;
         let before = self.scene.clone();
+        let edits_pivots = self.edits_pivots(&cmd);
         let label = self.item_command_meshes_and_backdrops(cmd)?;
         // Deleted items leave every group.
         self.scene.prune_groups();
@@ -18,7 +19,11 @@ impl Editor {
             return Err(e);
         }
         if before != self.scene {
-            self.record(label.into(), before);
+            if edits_pivots {
+                self.record_pivot_edit(label.into(), before);
+            } else {
+                self.record(label.into(), before);
+            }
         }
         self.revision = self.revision.wrapping_add(1);
         Ok(())
@@ -147,10 +152,10 @@ impl Editor {
         })
     }
 
-    /// IL-03 Add Item: one new item of `kind`, placed directly after
-    /// `anchor` as its sibling (at the end of the root list without one),
-    /// alone selected. Returns the undo step's label.
-    pub(super) fn add_item_after(
+    /// IL-03 Add Item: one new item of `kind`, placed beside `anchor` as
+    /// its sibling (`Scene::place_new_item`; at the end of the root list
+    /// without one), alone selected. Returns the undo step's label.
+    pub(super) fn add_item_beside(
         &mut self,
         kind: crate::item_list::AddItemKind,
         anchor: Option<u64>,
@@ -209,6 +214,9 @@ impl Editor {
             AddItemKind::PushApart => {
                 self.scene.add_push_apart()?;
             }
+            AddItemKind::StitchGenerator => {
+                self.scene.add_stitches()?;
+            }
         }
         let id = self.scene.items.last().map(|i| i.id);
         // A muscle stays at the end, after the locators it
@@ -234,6 +242,7 @@ impl Editor {
             AddItemKind::SurfaceGenerator => "New Surface Generator",
             AddItemKind::CurveGenerator => "New Curve Generator",
             AddItemKind::PushApart => "New Push Apart",
+            AddItemKind::StitchGenerator => "New Stitch Generator",
         })
     }
 
@@ -241,7 +250,11 @@ impl Editor {
     /// Returns the undo step's label.
     fn item_command_add(&mut self, cmd: Command) -> Result<&'static str> {
         Ok(match cmd {
-            Command::AddItem(kind) => self.add_item_after(kind, self.scene.selection.item)?,
+            // NI-16: of several selected items, the one picked first counts.
+            Command::AddItem(kind) => {
+                let first = self.scene.picked_items().first().copied();
+                self.add_item_beside(kind, first)?
+            }
             Command::ItemPattern { query, action } => {
                 use crate::item_list::PatternAction;
                 let matches = self.scene.pattern_matches(&query);
@@ -341,7 +354,7 @@ impl Editor {
             }
             Command::EditEffector { item, edit } => {
                 self.scene.refuse_locked(&[item])?;
-                self.scene.edit_effector(item, edit)?
+                self.scene.edit_effector(item, &edit)?
             }
             Command::EditVolume { item, volume } => {
                 self.scene.refuse_locked(&[item])?;
@@ -677,8 +690,13 @@ impl Editor {
                 self.scene.drop_environment_locators(&locators);
                 "Delete Item"
             }
-            Command::InstanceItems => {
-                crate::duplicate_items::instance_selected(&mut self.scene, self.next_item_id)?;
+            Command::InstanceItems | Command::InstanceItemsAlone => {
+                let children = matches!(cmd, Command::InstanceItems);
+                crate::duplicate_items::instance_selected(
+                    &mut self.scene,
+                    self.next_item_id,
+                    children,
+                )?;
                 self.next_item_id = self.scene.next_id;
                 "Instance"
             }
@@ -735,9 +753,7 @@ impl Editor {
                         continue;
                     };
                     b.image = match b.image.and_then(|i| images.iter().find(|s| s.id == i)) {
-                        Some(source) => {
-                            Some(scene.image_for_path(&source.path, source.width, source.height)?)
-                        }
+                        Some(source) => Some(scene.adopt_image(source)?),
                         None => None,
                     };
                 }

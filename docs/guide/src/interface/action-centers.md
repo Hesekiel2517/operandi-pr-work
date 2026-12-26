@@ -38,7 +38,7 @@ The three **Item** names sit below the **Center** and **Axis** submenus. **Item 
 
 ### Read it from the button
 
-The **Action Center** button names the center in use. When the axes are not the ones that center's own name comes with, it names them too: **Pivot** reads "Action Center: Pivot", and **Pivot Center Parent Axis** reads "Action Center: Pivot · Parent Axis". With **(none)** the button reads just "Action Center" and is not lit.
+The **Action Center** button shows one word for the center in use: **Selection Border** reads "Border", **Selection** and **Selection Center Auto Axis** both read "Selection", and **Pivot**, **Pivot Center Parent Axis** and the **Item** modes read "Pivot". The menu keeps the full names, ticked where they are in force. With **(none)** the button reads just "Action Center" and is not lit. The button keeps the same width whatever it reads, so the bar never shifts.
 
 ## Mix a center and an axis
 
@@ -46,11 +46,11 @@ The **Center** and **Axis** submenus change one half of an Action Center and kee
 
 ### Automatic axes follow the work plane
 
-**Automatic** axes, which **(none)**, **Automatic** and **Selection Center Auto Axis** use, are the World axes until you set the work plane to an upright plane. Open **Work Plane…** in the **Mode bar** and set **Plane** to **YZ** or **XY**: the handle turns to that plane, with its green Y arrow along the plane's normal, the way Y stands on the ground normally. On **YZ** the green arrow points along world X; on **XY** it points along world Z. Values you type are measured along those arrows. **Reset / Automatic** in the same settings, or **Plane** set to **XZ**, gives the World axes back.
+**(none)**, **Automatic** and **Selection Center Auto Axis** use the fixed work plane's axes. Align the work plane to a slanted polygon with **Shift+Home** and the Move handle turns with it. The green Y arrow points along the plane's normal. Values you type are measured along the handle's arrows. **Reset / Automatic** returns the handle to the world axes.
 
 **Origin** follows the work plane once you fix it or align it to a selection: its center is the work plane's center and its axes are the work plane's, tilted with it. With the automatic work plane, Origin is the world origin with the World axes. Align the work plane to a part (a tuft of hair on a head, say) and choose **Origin** to turn and scale about the base of that part, along its own directions.
 
-In **Items** mode the same holds: with the work plane set to **YZ** or **XY**, **(none)** moves, turns and scales each item along the plane's axes instead of writing the values straight into the item's own channels.
+In **Items** mode, **(none)** moves each item along the fixed work plane's axes when the plane is turned away from the world axes. With the plane on **YZ** or **XY**, it also turns and scales along them. With the plane tilted any other way, **Rotate** and **Scale** under **(none)** go straight into the item's own channels; choose **Automatic** to turn an item about the plane's axes.
 
 **Element** in either list makes a press in the view pick: choose **Center > Element** and each press moves the center to what you pressed and keeps your axes; choose **Axis > Element** and each press takes its axes from what you pressed and keeps your center.
 
@@ -128,6 +128,19 @@ A selected polygon that lies across the mirror plane counts whole for the **Sele
 With the **Automatic** (or no) Action Center, the center also counts the selected points that lie on the mirror plane itself, so a patch that touches the plane scales and turns about the middle of its whole **+** side box. That holds when the selection reaches across the plane too: select a row of polygons from x = -0.5 to x = 1 and the center sits at x = 0.5, the selected points on the other side use its mirror image at x = -0.5, the points on the plane stay on it, and unselected points stay where they are even when their mirror twin moves.
 
 **Origin**, **Parent** and **Pivot** keep their fixed centers when Symmetry is on.
+
+### Where the mirror plane is
+
+New shapes and edits count from different places:
+
+- **New shapes** mirror across the work plane's own **X**, **Y** or **Z**, tilt included, whether **Work Plane** is on or off in the Symmetry options. So do Create points and Pen polygons. With the Automatic work plane they mirror across the world's axes, even in a mesh you have moved or turned.
+- **Edits** of points, edges and polygons you already have mirror across the mesh's own axes. Turn **Work Plane** on to mirror them across the work plane's axes instead.
+
+**Offset** moves the mirror plane along whichever axis is in use.
+
+So a pair you draw on a tilted work plane is only treated as a pair later if **Work Plane** is on. With it off, moving one half leaves the other where it is. That is meant, not a bug. The same goes for a pair drawn in a mesh you have moved or turned.
+
+In a mesh you have scaled, or that has a parent, edits with **Work Plane** on use the mesh's own axes through the work plane's center, and leave **Offset** out. The same goes for an **Arbitrary** axis with a tilted plane, and in a turned mesh for **Y**, **Z** or an **Offset**.
 
 ### Local with Symmetry
 
@@ -214,7 +227,7 @@ The lean is stored with the item, next to its position, rotation and scale, and 
 
 To stretch an item along its own axes instead, use an Action Center with the item's own axes (**Local**, **Pivot** or **Selection**). A scale by the same amount on all three axes never leans anything.
 
-To take a lean out, choose **Shear** from **Reset** in **Item Transform**, or bake it into the mesh with **Shear** from **Freeze** (see [Reset and Freeze transforms](../modeling/reset-freeze-transforms.md)). The Shear rows key and animate like position, rotation and scale; a script knows them as the channels `shearXY`, `shearXZ` and `shearYZ`.
+To take a lean out, choose **Shear** from **Reset** in **Item Transform**, or bake it into the mesh with **Shear** from **Freeze** (see [Reset, Freeze and Zero transforms](../modeling/reset-freeze-transforms.md)). The Shear rows key and animate like position, rotation and scale; a script knows them as the channels `shearXY`, `shearXZ` and `shearYZ`.
 
 ## Press in the view to move the center
 
@@ -240,6 +253,10 @@ The press lands on the view's work plane, the plane its grid is drawn on: usuall
 The center lands on the nearest 5 mm in each direction, so its position is a round number you can read and type again.
 
 With **Snapping** on, the center snaps to what is under the pointer: a point, an edge, a polygon or the grid, whichever your snapping settings allow. A snap wins over the 5 mm step: the center sits exactly on what it snapped to. It can snap to the selection itself, so you can put a pivot on a corner of the piece you are about to turn.
+
+Under **Automatic** with **Snapping** on for points, a point the center would snap to is marked as soon as the pointer is near it, before you press, on any mesh you can see. Aim with the marker, then click (or right-click) to put the center there. Polygon targets show no marker.
+
+A placed center lasts while the tool stays on. It goes back to the middle of your selection when you pick another tool (or the same one again), change the selection or the selection mode, choose another Action Center, or undo. **Move**, **Rotate** and **Scale** don't keep a center each. Working the tool with its handle keeps the placed center.
 
 Under **Automatic** in a **Perspective** view, the press also sets the handle's *main axis*: the one of its three axes that points most along your line of sight. Look down at the model and it is Y; look along the ground from the front and it is Z. The status bar names it, for example "Center placed; main axis Z". The handle's arrows keep their directions, and values you type mean what they did before. **(none)** has no main axis, and a press in a view without perspective leaves it as it was.
 
@@ -302,7 +319,9 @@ With a **Linear** falloff on, the right drag shapes the falloff instead: where y
 3. Press a polygon, an edge or a point. The handle jumps to it: a polygon's middle, an edge's midpoint, or the point.
 4. Press another one to move the handle there. You can do this as often as you like.
 
-It works in every selection mode, on any mesh you can see, and on parts that are not selected. Your selection does not change. A press on empty space leaves the handle where it is.
+It works in every selection mode, on the active mesh only, also on parts that are not selected. Your selection does not change. A press on empty space or on another item leaves the handle where it is. **Snapping** makes no difference: **Element** always picks what is under the pointer.
+
+In **Polygons** mode the polygon a press would pick lights up as the pointer passes over it.
 
 The axes come from what you picked:
 

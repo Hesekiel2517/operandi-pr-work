@@ -10,10 +10,9 @@
 //! D5-2: focused, else last used).
 //!
 //! Where a panel shows (its **host**): the docked Schematic panel
-//! (`PanelKind::Schematic`, one per layout), the Node View tab
-//! (`PanelKind::NodeView`, kept so saved layouts open unchanged until step
-//! 6), the Schematic's own window (F12) and further windows from
-//! `operandi.graph.newWindow`. A panel keeps its state when its host
+//! (`PanelKind::Schematic`, one per layout; since step 6 it is also the
+//! Node View, #1953), the Schematic's own window (F12) and further windows
+//! from `operandi.graph.newWindow`. A panel keeps its state when its host
 //! closes; only an extra window's panel ends with its window.
 //!
 //! Session state only: nothing here is saved (layouts keep their panel
@@ -32,8 +31,6 @@ pub(crate) const FIRST: InstanceId = 1;
 pub(crate) enum Host {
     /// The docked Schematic panel (`PanelKind::Schematic`).
     Panel,
-    /// The Node View tab (`PanelKind::NodeView`).
-    NodeView,
     /// A Schematic window: 0 is F12's (`operandi.rig.schematicView`),
     /// others come from `operandi.graph.newWindow`.
     Window(u32),
@@ -43,7 +40,6 @@ impl Host {
     pub(crate) fn name(self) -> String {
         match self {
             Host::Panel => "docked panel".into(),
-            Host::NodeView => "Node View tab".into(),
             Host::Window(0) => "Schematic window".into(),
             Host::Window(n) => format!("window {n}"),
         }
@@ -57,6 +53,10 @@ pub(crate) enum Domain {
     #[default]
     Rig,
     Material,
+    /// A mesh item's Mesh Stack (`stack:<id>`, plan 4.1).
+    Stack,
+    /// A tool preset's graph (`preset:<id>`, plan 5.2).
+    Preset,
 }
 
 /// One Schematic panel. `P` is its editor state while parked: the rig
@@ -73,6 +73,8 @@ pub(crate) struct Instance<P> {
     pub views: ViewMemory,
     /// When it was last used (a counter, larger is later).
     pub used: u64,
+    /// Its tabs (NG-450, plan 4.7).
+    pub tabs: super::schematic_tabs::Tabs,
     /// Its editor state while another panel is checked out.
     parked: Option<Box<P>>,
 }
@@ -85,6 +87,7 @@ impl<P> Instance<P> {
             follow,
             views: ViewMemory::default(),
             used: 0,
+            tabs: Default::default(),
             parked: None,
         }
     }
@@ -109,6 +112,25 @@ pub(crate) struct Instances<P> {
     pub drawing: bool,
     /// Windows opened mid-draw, and the panel whose level each copies.
     pub copy_from: BTreeMap<InstanceId, InstanceId>,
+    /// The last pick in the Items list: a counter, and the item picked
+    /// then. Each panel's unpinned stack tab answers it once (NG-451).
+    pub list_pick: (u64, Option<u64>),
+    /// The last pick in the Tool Presets list: a counter, and the preset
+    /// picked then. Each panel's unpinned preset tab answers it once
+    /// (NG-295).
+    pub preset_pick: (u64, Option<String>),
+}
+
+impl<P> Instances<P> {
+    /// An item was picked in the Items list (`None`: nothing is picked).
+    pub(crate) fn list_picked(&mut self, item: Option<u64>) {
+        self.list_pick = (self.list_pick.0 + 1, item);
+    }
+
+    /// A preset was picked in the Tool Presets list.
+    pub(crate) fn preset_picked(&mut self, id: &str) {
+        self.preset_pick = (self.preset_pick.0 + 1, Some(id.to_owned()));
+    }
 }
 
 impl<P> Default for Instances<P> {
@@ -125,6 +147,8 @@ impl<P> Default for Instances<P> {
             reveal: Vec::new(),
             drawing: false,
             copy_from: BTreeMap::new(),
+            list_pick: (0, None),
+            preset_pick: (0, None),
         }
     }
 }
@@ -304,16 +328,22 @@ impl crate::Operandi {
         if self.schematics.with_host(host).is_none()
             && let Some(other) = partner
             && !self.schematic_host_shown(other)
+            && self.schematic_host_at_rig(other)
             && let Some(id) = self.schematics.rehost(other, host)
         {
             return id;
         }
-        let domain = if host == Host::NodeView {
-            Domain::Material
-        } else {
-            Domain::Rig
-        };
-        self.schematics.for_host(host, domain)
+        self.schematics.for_host(host, Domain::Rig)
+    }
+
+    /// Whether `host`'s panel shows the rig: only then do the docked panel
+    /// and F12's window share it. The docked panel at a material level
+    /// (the Node View since #1953) keeps it.
+    fn schematic_host_at_rig(&self, host: Host) -> bool {
+        self.schematics
+            .with_host(host)
+            .and_then(|id| self.schematics.get(id))
+            .is_some_and(|i| i.domain == Domain::Rig)
     }
 
     /// Whether `host` is on screen now.
@@ -321,7 +351,6 @@ impl crate::Operandi {
         use crate::panel_registry::PanelKind;
         match host {
             Host::Panel => self.registry_panel_open(PanelKind::Schematic),
-            Host::NodeView => self.registry_panel_open(PanelKind::NodeView),
             Host::Window(0) => self.schematic.open,
             Host::Window(n) => self.schematics.windows.contains(&n),
         }
@@ -343,8 +372,8 @@ impl crate::Operandi {
     /// The panel a material entry point opens (Window ▸ Node View, its
     /// key, Show as Nodes, Show Graph): a shown panel already at a
     /// material level with Follow selection on, the current one first,
-    /// else the last used; else the Node View tab's panel when it follows
-    /// the selection; else a new window, so a panel with Follow selection
+    /// else the last used; else the docked panel when it follows the
+    /// selection (it was the Node View tab's job, #1953); else a new window, so a panel with Follow selection
     /// off keeps its level (acceptance criterion 5). It becomes current
     /// and is revealed after the frame's panels drew (`reveal`).
     pub(crate) fn schematic_route_material(&mut self) {
@@ -352,7 +381,7 @@ impl crate::Operandi {
         let id = match self.schematics.pick(Domain::Material, true, shown) {
             Some(id) => id,
             None => {
-                let tab = self.schematic_instance_for(Host::NodeView);
+                let tab = self.schematic_instance_for(Host::Panel);
                 if self.schematics.get(tab).is_some_and(|i| i.follow) {
                     tab
                 } else {

@@ -215,19 +215,21 @@ impl Operandi {
 
     /// Select Problem Edges: that item, Edges mode, just those edges.
     fn select_boolean_problem(&mut self, problem: &BooleanProblem) {
-        self.run(Command::SelectItem(Some(problem.item)));
-        self.run(Command::Mode(Mode::Edge));
-        self.run(Command::BeginSelection);
-        self.run(Command::ClearSelection);
-        for &(a, b) in &problem.edges {
-            self.run(Command::Select {
-                item: problem.item,
-                hit: operandi_core::Component::Edge(a, b),
-                replace: false,
-                remove: false,
-            });
-        }
-        self.run(Command::EndSelection { cancel: false });
+        self.as_one_step(|app| {
+            app.run(Command::SelectItem(Some(problem.item)));
+            app.run(Command::Mode(Mode::Edge));
+            app.run(Command::BeginSelection);
+            app.run(Command::ClearSelection);
+            for &(a, b) in &problem.edges {
+                app.run(Command::Select {
+                    item: problem.item,
+                    hit: operandi_core::Component::Edge(a, b),
+                    replace: false,
+                    remove: false,
+                });
+            }
+            app.run(Command::EndSelection { cancel: false });
+        });
         self.status = format!("Selected {} problem edges", problem.edges.len());
     }
 }
@@ -237,12 +239,7 @@ mod tests {
     use super::*;
 
     fn app() -> Operandi {
-        Operandi::with_environment(crate::app_environment::AppEnvironment::from_inputs(
-            None,
-            None,
-            Vec::new(),
-            env!("CARGO_MANIFEST_DIR"),
-        ))
+        Operandi::empty()
     }
 
     /// Target cube -1..1 and driver cube 0..2, the target selected.

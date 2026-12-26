@@ -38,12 +38,54 @@ impl Editor {
                 Ok(())
             }
             ModeRouteEligibility::Direct => {
+                let before = self.scene.clone();
                 self.scene.selection.mode = mode;
+                if mode != Mode::Polygon {
+                    self.uv_tear_off = false;
+                }
                 // Any mode button leaves a tag selection mode.
                 self.scene.selection.tag = None;
+                self.record_mode_switch(mode.label(), before);
                 self.revision = self.revision.wrapping_add(1);
                 Ok(())
             }
         }
+    }
+
+    /// Switching the selection mode is an undo step of its own, like any
+    /// other: it clears Redo (UDM-01, 02, 04, 06; Jason, 2026-12-23).
+    /// Choosing the mode that is already on adds none (UDM-05: not copied).
+    fn record_mode_switch(&mut self, mode: &str, before: crate::Scene) {
+        let (now, was) = (&self.scene.selection, &before.selection);
+        if now.mode != was.mode || now.tag != was.tag {
+            self.record(format!("Selection Mode: {mode}"), before);
+        }
+    }
+
+    /// `EnterTagMode`: a polygon tag mode, with `convert` turning the
+    /// selection of the mode we came from into whole regions. One undo
+    /// step for both.
+    pub(crate) fn dispatch_tag_mode(&mut self, convert: bool) -> Result<()> {
+        let kind = self.polygon_tag_kind;
+        if let Some(reason) = kind.unavailable_reason() {
+            return Err(format!("{}: {reason}", kind.label()));
+        }
+        // An open tool is dropped first, as by any mode button.
+        if self.mode_route_eligibility() == ModeRouteEligibility::DropsToolFirst {
+            let mode = self.scene.selection.mode;
+            self.dispatch_mode(mode)?;
+        }
+        let before = self.scene.clone();
+        if let Err(e) = self.scene.enter_tag_mode(kind, convert) {
+            self.scene = before;
+            return Err(e);
+        }
+        if convert && self.scene.selection.faces != before.selection.faces {
+            self.record_selection("Convert to Tags".into(), before);
+        } else {
+            self.record_mode_switch(kind.label(), before);
+        }
+        self.revision = self.revision.wrapping_add(1);
+        Ok(())
     }
 }

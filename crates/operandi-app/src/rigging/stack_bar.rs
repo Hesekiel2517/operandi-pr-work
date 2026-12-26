@@ -1,0 +1,35 @@
+//! The Mesh Stack level's groups on the Schematic's shared toolbar (node
+//! graph plan 4.8, #1763; NG-452, NG-466): Arrange, Fit and the zoom.
+
+use crate::*;
+use operandi_core::stack_level::{self, StackGraph};
+
+impl Operandi {
+    /// Arrange on a stack level: the selected nodes, or every node, go
+    /// back to the automatic layout (NG-212d on a stack: their places are
+    /// forgotten). A loose selection or falloff node keeps its place: it
+    /// is only on the level because of it. `None` when nothing moves.
+    pub(crate) fn stack_bar_arrange_line(&self) -> Option<String> {
+        let item = self.schematic.stack.item?;
+        let g = stack_level::build(&self.editor, item).ok()?;
+        let selected = &self.schematic.stack.selected;
+        let keys: Vec<&str> = (g.layout.keys())
+            .filter(|k| selected.is_empty() || selected.contains(*k))
+            .filter(|k| !loose(&g, k))
+            .map(String::as_str)
+            .collect();
+        (!keys.is_empty()).then(|| {
+            format!(
+                "operandi.meshStack.place item:{item} forget:{{{}}}",
+                keys.join(",")
+            )
+        })
+    }
+}
+
+/// A selection or falloff node no wire reaches: it leaves the level when
+/// its place goes.
+fn loose(g: &StackGraph, key: &str) -> bool {
+    (key.starts_with("sel:") || key.starts_with("falloff:"))
+        && !g.wires.iter().any(|w| w.from == key || w.to == key)
+}

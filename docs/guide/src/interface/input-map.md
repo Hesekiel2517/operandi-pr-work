@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.key.bind, operandi.key.unbind, operandi.key.query, operandi.key.exportMap, operandi.key.importMap, operandi.key.conditional ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.key.bind, operandi.key.unbind, operandi.key.query, operandi.key.exportMap, operandi.key.importMap, operandi.key.conditional, operandi.view3d.toggle ; template: concept ; since: 0.1.0 -->
 # The Input Map
 
 The **Input Map** is where you change Operandi's keys. Open it from
@@ -84,6 +84,22 @@ Scripts can do the same with **operandi.key.bind** (add
 **operandi.key.unbind**, and ask what a key does with
 **operandi.key.query**. These save the Input Map straight away.
 
+## One key to flip a view setting
+
+Some actions have no key at first, so you can pick your own.
+**Toggle Orbit Selected** is one: it turns **Orbit Selected** on or off
+in the active view (the same check box as in **Viewport Properties >
+Drawing and Control**), and the status line says which. Find it in the
+Input Map and give it a key.
+
+Any other on/off row of **Viewport Properties** can have a key the same
+way: give a key the line **operandi.view3d.toggle setting:showLights** (the
+name after `view3d.` in the row's command). A row that isn't on/off,
+such as **Point Size**, can't be flipped and nothing changes. **Show
+Grid** is the one exception: `setting:showGrid` switches it between
+**Always** and **Never** (from **Inactive Work Plane** it goes to
+**Never**).
+
 ## One key, a command by selection
 
 A **conditional command** runs a different command line depending on the
@@ -140,6 +156,19 @@ or **Undo** to put your action's key back.
 
 Only a key Operandi can't use blocks **Save Input Map**: one it can't
 read, or one the **File** menu keeps. Those show in red.
+
+## Keys from kits
+
+A [kit](../scripting/kits.md) can bring keys for its commands. They come
+last: a kit's key works only while nothing else uses that key in the same
+place. The Input Map lists them at the end, under each kit's name. A key
+in grey isn't used; next to it is why, such as the action that has it.
+
+- **Assign…** lets you press a key of your own for that command.
+- **Turn Off** stops the kit's key. **Turn On** brings it back.
+
+These two buttons work at once, without **Save Input Map**. Give a kit's
+key to something else and the kit's steps aside by itself.
 
 ## What gets saved
 

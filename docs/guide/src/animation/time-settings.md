@@ -29,6 +29,19 @@ Click the gear again, click anywhere outside the popover or press Esc to close i
 
 On a scene that takes a while to show each frame (rigs, physics, many moving items), playback doesn't hold up the rest of Operandi. Between two frames of the scene, the viewport and panels keep drawing, so you can orbit, pan, hover and click the timeline buttons while it plays. While you work (move the pointer, press keys or navigate), playback leaves more time to you. With **Play Real Time** on, it then skips frames to keep the scene's rate; with it off, it shows every frame and plays slower until you stop working.
 
+## Play and step from the keyboard
+
+In **Items** mode, with the pointer over a 3D view:
+
+| To | Press |
+|---|---|
+| Play or stop | **/** |
+| Step one frame back or forward | **,** or **.** |
+| Key the selected items' position, rotation or scale | **Shift+W**, **Shift+E** or **Shift+R** |
+| Key all three at once | **Shift+Y** |
+
+In the other selection modes these keys do other jobs: **,** and **.** zoom, for example.
+
 ## Change a frame number
 
 - **Type** a number in the box and press Enter or Tab.

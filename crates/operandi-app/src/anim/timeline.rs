@@ -187,7 +187,10 @@ impl Operandi {
             return;
         }
         let r = ui
-            .add(crate::icons::button(ui, Icon::TimelineClock, "").selected(self.timeline.open))
+            .add(theme::lit::button(
+                crate::icons::mode_bar_button(ui, Icon::TimelineClock, ""),
+                self.timeline.open,
+            ))
             .on_hover_text("Timeline: show or hide the time strip (operandi.anim.timeline)");
         if r.clicked() {
             self.execute("operandi.anim.timeline");
@@ -1534,7 +1537,7 @@ impl Operandi {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(d.label);
-                    let r = ui.text_edit_singleline(&mut d.text);
+                    let r = crate::controls::field_edit::add_singleline(ui, &mut d.text);
                     self.text_editors.insert(r.id);
                     r.request_focus();
                     if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
@@ -1582,7 +1585,14 @@ impl Operandi {
 
     // ------------------------------------------------------------ buttons
 
-    fn tb(&mut self, ui: &mut Ui, text: &str, name: &str, action: &str, line: &str) -> Response {
+    pub(crate) fn tb(
+        &mut self,
+        ui: &mut Ui,
+        text: &str,
+        name: &str,
+        action: &str,
+        line: &str,
+    ) -> Response {
         let tip = format!("{name}{}\n{line}", self.shortcut(action));
         let r = ui
             .add(egui::Button::new(text).min_size(vec2(22., 20.)))
@@ -1656,6 +1666,7 @@ impl Operandi {
                 "operandi.render.cancelRange",
             );
         }
+        self.timeline_simulation(ui);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             self.time_settings_button(ui)
         });
@@ -1664,8 +1675,7 @@ impl Operandi {
     /// TL-03 Standard / Extended toggle and the Auto Key menu (TK-30 / TL-30).
     fn timeline_mode_and_auto_key(&mut self, ui: &mut Ui, auto: AutoKey) {
         // TL-03: Standard / Extended.
-        let ext = ui
-            .selectable_label(self.timeline.extended, if self.timeline.extended { "«" } else { "»" })
+        let ext = crate::theme::lit::label(ui, self.timeline.extended, if self.timeline.extended { "«" } else { "»" })
             .on_hover_text("Extended buttons: first/last key, insert/remove frame, key position/rotation/scale (TL-03)");
         if ext.clicked() {
             self.timeline.extended = !self.timeline.extended;
@@ -1675,16 +1685,10 @@ impl Operandi {
         let label = if auto == AutoKey::Off {
             label
         } else {
-            label.color(theme::on_orange())
+            label.color(theme::lit::ink())
         };
-        let button = crate::icons::button_with(ui, Icon::AutoKey, label.into()).fill(
-            if auto == AutoKey::Off {
-                theme::control()
-            } else {
-                theme::orange()
-            },
-        );
-        let r = ui.add(button).on_hover_text("Auto Key: Off, Animated (edits key channels that have keys) or All (operandi.key.autoKey)");
+        let button = crate::icons::button_with(ui, Icon::AutoKey, label.into());
+        let r = ui.add(theme::lit::button(button, auto != AutoKey::Off)).on_hover_text("Auto Key: Off, Animated (edits key channels that have keys) or All (operandi.key.autoKey)");
         let mut picked = None;
         egui::Popup::menu(&r).show(|ui| {
             for mode in [AutoKey::Off, AutoKey::Animated, AutoKey::All] {
@@ -1735,7 +1739,7 @@ impl Operandi {
         let shown = animation::time_text(display, rate, current);
         let mut text = self.timeline.frame_text.clone().unwrap_or(shown);
         let r = ui.add(
-            egui::TextEdit::singleline(&mut text)
+            crate::controls::field_edit::singleline(&mut text)
                 .desired_width(64.)
                 .horizontal_align(Align::Center),
         );
@@ -1882,11 +1886,10 @@ impl Operandi {
             // SK-01: the Setup toggle (lit while on).
             let on = self.editor.scene.animation.setup;
             if ui
-                .add(
-                    crate::icons::button(ui, Icon::SetupPose, "")
-                        .selected(on)
-                        .min_size(vec2(22., 20.)),
-                )
+                .add(theme::lit::button(
+                    crate::icons::button(ui, Icon::SetupPose, "").min_size(vec2(22., 20.)),
+                    on,
+                ))
                 .on_hover_text("Setup: show and edit the setup (rest) pose; keys are ignored\noperandi.anim.setup")
                 .clicked()
             {
@@ -2006,7 +2009,7 @@ impl Operandi {
             .show(ui, |ui| {
                 ui.label("Frame Rate");
                 let current = rate.label();
-                egui::ComboBox::from_id_salt("fps")
+                ComboBox::from_id_salt("fps")
                     .selected_text(current.clone())
                     .show_ui(ui, |ui| {
                         for (label, fps) in [
@@ -2039,7 +2042,7 @@ impl Operandi {
                 }
                 ui.end_row();
                 ui.label("Time Display");
-                egui::ComboBox::from_id_salt("display")
+                ComboBox::from_id_salt("display")
                     .selected_text(settings.display.label())
                     .show_ui(ui, |ui| {
                         for d in [
@@ -2068,7 +2071,7 @@ impl Operandi {
                     ui.end_row();
                 }
                 ui.label("Auto Key");
-                egui::ComboBox::from_id_salt("autokey")
+                ComboBox::from_id_salt("autokey")
                     .selected_text(settings.auto_key.label())
                     .show_ui(ui, |ui| {
                         for m in [AutoKey::Off, AutoKey::Animated, AutoKey::All] {
@@ -2082,7 +2085,7 @@ impl Operandi {
                     });
                 ui.end_row();
                 ui.label("End Behavior");
-                egui::ComboBox::from_id_salt("endb")
+                ComboBox::from_id_salt("endb")
                     .selected_text(settings.end.label())
                     .show_ui(ui, |ui| {
                         for b in [EndBehavior::Hold, EndBehavior::Repeat, EndBehavior::Wrap] {

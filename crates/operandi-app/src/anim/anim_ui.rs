@@ -312,6 +312,13 @@ pub(crate) fn frame_path(folder: &std::path::Path, name: &str, frame: i64) -> Pa
     folder.join(format!("{name}_{sign}{:04}.png", frame.abs()))
 }
 
+impl AnimUi {
+    /// A playblast is drawing its frames.
+    pub(crate) fn playblasting(&self) -> bool {
+        self.job.as_ref().is_some_and(|j| j.playblast)
+    }
+}
+
 impl Operandi {
     fn open_anim_dialog(&mut self, kind: &str) {
         use form::{Row, Unit, When};
@@ -511,6 +518,9 @@ impl Operandi {
         for request in crate::form::rows::take_anim_requests() {
             self.execute(&request);
         }
+        // NG-178c: why a Properties channel menu's node port entries are
+        // greyed, for its next frame.
+        self.answer_port_menu();
         // RG-24's one-off hint, and Compensation kept in the preferences.
         if let Some(note) = self.editor.anim.note.take() {
             self.status = note;
@@ -529,6 +539,8 @@ impl Operandi {
         self.run_job(ctx);
         // Pass batch renders (render_passes_ui.rs).
         self.pass_frame();
+        // Bake items (render_bake_items.rs).
+        self.bake_frame();
         self.poll_encoding();
         self.anim_dialog(ctx);
         // The timeline's and graph editor's one-value dialogs.
@@ -919,7 +931,7 @@ impl Operandi {
     /// TL-71: a playblast is drawing its frames (the view hides its
     /// overlays meanwhile).
     pub(crate) fn playblasting(&self) -> bool {
-        self.anim_ui.job.as_ref().is_some_and(|j| j.playblast)
+        self.anim_ui.playblasting()
     }
 
     /// The movie encode finished: report it and open it.

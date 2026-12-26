@@ -312,6 +312,18 @@ impl Operandi {
             && !self.scene_busy()
     }
 
+    /// Before Save: the Items list rows folded now go into the scene, so
+    /// it opens folded as it was left (Open reads them back). Only items
+    /// still in the scene are kept.
+    pub(crate) fn keep_folded_items(&mut self) {
+        let scene = &self.editor.scene;
+        let folded = (self.collapsed_items.iter())
+            .copied()
+            .filter(|&id| scene.item(id).is_some())
+            .collect();
+        self.editor.scene.folded_items = folded;
+    }
+
     /// Before a file replaces the scene being edited: keep the current
     /// scene in its tab and edit a new, empty one, unless the current one
     /// is untouched.
@@ -408,6 +420,7 @@ impl Operandi {
                 take(&mut self.edge_frame_memo),
                 take(&mut self.selection_normal_memo),
                 take(&mut self.twist_bevel_frame_memo),
+                take(&mut self.kit_handle_centre_memo),
                 take(&mut self.whole_mesh_basis_memo),
             ),
         ));
@@ -422,7 +435,7 @@ impl Operandi {
         // A new scene's views start where the current ones are.
         for view in self.views.viewports() {
             if !self.cameras.contains_key(&view) {
-                self.cameras.insert(view, self.camera.clone());
+                self.cameras.insert(view, self.camera.unlocked());
             }
         }
         if let Some(camera) = self.cameras.get(&self.active_view) {
@@ -431,7 +444,7 @@ impl Operandi {
         self.field_focus = None;
         self.rename_item = None;
         *self.items_tree = Default::default();
-        self.item_solo = None;
+        self.isolate = None;
         self.item_fields.clear();
         self.item_field_owner = None;
         self.edge_click = None;
@@ -578,13 +591,6 @@ impl Operandi {
     /// scene's only mesh item would go, whether to delete it
     /// (`delete_items_checked`).
     pub(crate) fn request_delete(&mut self) {
-        // #162: with a mesh operation picked in the Items list, Delete
-        // removes that operation, not its mesh.
-        if let Some(op) = self.picked_mesh_op_row() {
-            self.rig_row = None;
-            self.run(Command::MeshOpDelete(vec![op]));
-            return;
-        }
         let ids = self.editor.scene.selected_items();
         if self.editor.scene.any_has_children(&ids) {
             self.scenes.confirm_delete_children = true;
@@ -1210,7 +1216,7 @@ impl Operandi {
         self.run(Command::InsertItems {
             items: branch,
             parent,
-            images,
+            images: images.into_value(),
         });
         if !self.editor.recorded_since(mark) {
             return; // refused; the status line says why

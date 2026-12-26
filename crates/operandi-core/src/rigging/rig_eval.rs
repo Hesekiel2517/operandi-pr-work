@@ -442,7 +442,7 @@ fn mix(
 /// (the pivot point is `pivot.position` in the item's own space).
 fn point_of(scene: &Scene, p: &Piece, target: u64, world: DMat4) -> DVec3 {
     if p.flag("usePivots")
-        && let Some(pivot) = scene.animation.rig.pivots.get(&target)
+        && let Some(pivot) = scene.pivot_of(target)
     {
         return world.transform_point3(pivot.position);
     }
@@ -742,7 +742,8 @@ pub fn apply(scene: &Scene, result: &RigResult, keep_source: bool) -> Option<Sce
         item.transform.translation = t;
         item.transform.rotation = item.transform.angles_for(q);
         item.transform.scale = s;
-        out.animation.rig.pivots.remove(&id);
+        // The channels above hold the whole placement now.
+        item.transform_stack = None;
     }
     out.animation.rig.pieces.clear();
     if keep_source {

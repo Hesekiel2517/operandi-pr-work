@@ -14,6 +14,7 @@
 //! readers in other languages). The snapshot itself is built from the same
 //! evaluated data the Cycles translator uses, in `operandi-cycles`
 //! (`snapshot.rs`); core reaches that builder through [`set_builder`].
+pub use super::render_snapshot_lights::{absolute, frame_rows, light, lights};
 use crate::Result;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::cell::RefCell;

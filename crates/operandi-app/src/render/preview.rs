@@ -356,10 +356,13 @@ impl Request {
         s.light_paths = self.light_paths;
         // The Render item's ray depths, clamp and caustics (RI-04); the
         // Preview keeps its own samples and noise threshold (RP spec).
-        s.rays = operandi_cycles::Rays::for_scene(scene);
+        s.rays = operandi_cycles::Rays::for_scene(scene).for_preview(&scene.render);
         s.time_limit = self.time_limit;
         s.threads = self.threads;
         s.transparent = self.transparent;
+        // CP-05..CP-08: displaced surfaces dice as in the final render.
+        s.dicing = operandi_cycles::dicing::Dicing::for_scene(scene, self.width, self.height);
+        s.mist = operandi_cycles::mist_of(scene.scene_mist());
         s
     }
 

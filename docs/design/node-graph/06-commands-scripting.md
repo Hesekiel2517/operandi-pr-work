@@ -1,6 +1,6 @@
 # Node graphs: commands and scripting
 
-**Draft 15, 2026-12-14** (graph.openLevel, Jason; group A decided by Jason: Q27, Q28, Q29, Q31; Q30 settled; nodegraph port commands; graph.zoom; graph.pin; every button is a command; graph.delete on reference nodes; reparent details; groups; targets; channel mapping; orientation and display). Part of the node graph specification. Pages 02 to
+**Draft 16, 2026-12-20** (graph.orientation: no default value, switching arranges, the domain default is a preference; graph.openLevel, Jason; group A decided by Jason: Q27, Q28, Q29, Q31; Q30 settled; nodegraph port commands; graph.zoom; graph.pin; every button is a command; graph.delete on reference nodes; reparent details; groups; targets; channel mapping; orientation and display). Part of the node graph specification. Pages 02 to
 05 say what a node graph is and what the user does with it. This page says
 which **commands** carry out every one of those rules, how they name
 levels, nodes, ports and wires, what the **query** returns, and how
@@ -134,6 +134,7 @@ has an entry (AGENTS.md, COMMAND_NAMES.md).
 |---|---|---|
 | `graph.place` | `level`, `page`, `nodes`, `along`, `across` (one pair per node) | NG-210, NG-174, NG-40a |
 | `graph.pin` | `level`, `page`, `nodes`, `on` (true, false, toggle) | NG-212e: pinned nodes stay where they are when you Arrange. |
+| `graph.pinSelection` | none | NG-212e: P over a Schematic; runs `graph.pin on:toggle` for the selected nodes on the panel last used (built, 2026-12-17). |
 | `graph.arrange` | `level`, `page`, optional `nodes` | NG-212..212d: columns by depth, fewer crossings, groups as blocks; `nodes` (the selection) arranges only those, centred where they were. Returns the crossings before and after. |
 | `graph.removeFromPage` | `level`, `page`, `nodes` | NG-201 |
 | `graph.hide` | `level`, `page`, `nodes`, `hidden` | NG-202 |
@@ -168,18 +169,19 @@ input sets its own value (NG-56).
 |---|---|---|
 | `graph.openLevel` | `level`, optional `page`, `frame` (nodes) | NG-153, NG-230. Not `graph.open`: that name belongs to the animation Graph Editor (Jason, 2026-12-14, #1283). The app's command is `operandi.graph.openLevel` (One Schematic step 5A, #1323). |
 | `graph.fit` | `selected` (true/false) | NG-152 |
-| `graph.orientation` | `value` (horizontal, vertical, toggle, default), `scope` (level, or a domain name) | NG-44, NG-156: with `scope:level` (the default) sets or clears this nodegraph's override, saved in the scene, one undo step; with a domain name sets that domain's default in the user's preferences |
+| `graph.orientation` | `value` (horizontal, vertical, toggle), `scope` (level, or a domain name) | NG-44, NG-156: with `scope:level` (the default) sets this nodegraph's orientation and arranges the whole graph along it, saved in the scene, one undo step; with a domain name sets that domain's default flow for new graphs in the user's preferences (Preferences › Node Graph), not an undo step. `value:default` is gone (Sylvain, 2026-12-20) |
+| `graph.unfold` | `workspace`, `nodes`, `on` (true, false, toggle) | NG-465, NG-212h: unfolds or folds Mesh Stacks on a rig page, arranging around the frame and putting back what it moved. Layout of the page, saved, one undo step. The app's command is `operandi.graph.unfold` (plan 4.9). |
 | `graph.portSides` | `value` (free, fixed, toggle) | NG-77: free sides on compact nodes, or always the orientation's sides. User preference. |
 | `graph.dotColours` | `value` (type, direction, toggle) | NG-110: dots coloured by type or by direction. User preference. |
 | `graph.tool` | `value` (box, lasso, cut) | NG-162, NG-184a: what a left-drag on empty space does. Box and lasso select; `cut` draws the cut line, so a trackpad user can bind it to a key. Back to the selection tool after one cut. |
 | `graph.minimap` | `on` (true, false, toggle), optional `at` (x, y in the canvas), `size` (w×h) | NG-135a, NG-152a. User preference: shown or not, where, and how big. |
 | `graph.portLinks on:true\|false\|toggle` | NG-127d: shows or hides the background links between a nodegraph port's instances; view setting, not an undo step |
 | `graph.arrangeSafeZone` | `value` (canvas units) | NG-212f: the smallest gap Arrange leaves between nodes; a user preference, not saved in the scene, not an undo step |
-| `graph.showValues` | `level`, `page`, `on` (true, false, toggle) | NG-137: labels the live value beside every connected port; saved with the page, not an undo step |
+| `graph.showValues` | `workspace` (the page), `on` (true, false, toggle) | NG-137: labels the live value beside every connected port; saved with the page, one undo step (provisional) |
 | `graph.noteAdd` / `graph.noteEdit` / `graph.noteRemove` | `level`, `page`, `at`, `text`, `size` | NG-135b, NG-184c: layout only, one undo step each |
 | `graph.elbowAdd` / `graph.elbowMove` / `graph.elbowRemove` | `level`, `page`, `wire`, `index`, `at` | NG-135c, NG-184b: layout only, one undo step each |
 | `graph.zoom` | `value` (10%..300%), optional `at` (a canvas point) | NG-151: what the wheel, Alt+Shift+drag and the zoom readout record. View, never an undo step. |
-| `graph.view` | `center` (along, across) | NG-150, NG-152a: what panning and a minimap click record. |
+| `graph.centerView` | `center` (x, y on the page) | NG-150, NG-152a: what panning and a minimap click record. (`graph.view` already belongs to the Graph Editor.) |
 | `graph.select` | `level`, `nodes`, `groups`, `wires`, `mode` (set, add, remove) | NG-160..163: a group in `groups` brings all its members; nodegraph port instances are given in `nodes` |
 | `graph.copy` | `level`, `nodes` | NG-213: returns the text `graph.paste` takes |
 | `graph.find` | `level`, `text` | NG-155 |
@@ -200,7 +202,8 @@ mockup, with the command each runs.
 
 | Button or action | Command |
 |---|---|
-| Orientation: Horizontal / Vertical | `graph.orientation value:horizontal` / `vertical` |
+| Flow: → / ↓ | `graph.orientation value:horizontal` / `vertical` (also arranges the graph, NG-156) |
+| Preferences › Node Graph › Default flow | `graph.orientation scope:rig value:…` (or `mesh`, `material`, `tool`) |
 | Nodes: Compact / Expanded (page) | `graph.display display:compact` / `expanded` |
 | Double-click a node (expand / shrink) | `graph.display node:… display:toggle` |
 | Sides: Free / Fixed | `graph.portSides value:free` / `fixed` |
@@ -211,9 +214,8 @@ mockup, with the command each runs.
 | Port links button | `graph.portLinks on:toggle` |
 | Show values button | `graph.showValues on:toggle` |
 | Safe zone menu (next to Arrange) | `graph.arrangeSafeZone value:…` |
-| Orientation: Use domain default | `graph.orientation value:default` |
 | Drag the minimap's title strip / corner | `graph.minimap at:…` / `size:…` |
-| Click or drag in the minimap | `graph.view center:…` |
+| Click or drag in the minimap | `graph.centerView center:…` |
 | Mouse wheel, Alt+Shift+drag | `graph.zoom value:… at:…` |
 | Zoom readout (click for 100%) | `graph.zoom value:100%` |
 | Undo / Redo | the app's Undo / Redo (NG-359) |
@@ -227,6 +229,10 @@ mockup, with the command each runs.
 | Group port ✕ (panel, or next to an unused port's label, NG-128a) | `graph.groupPortRemove` |
 | Drop a wire on a group's + slot | `graph.groupPortAdd` + `graph.connect`, one step |
 | Mapping row: channel, In / Out, + Add port, ✕ | `graph.map` |
+| Node's + IN / + OUT, a channel picked | `graph.map … as:input` / `as:output` |
+| Drag from a channel menu row's dot to a port | `graph.map` plus `graph.connect`, one step (NG-178b) |
+| Drag from a port (or an unfolded frame's port) to a port on the rig | `graph.connect` (NG-180, NG-465) |
+| ▸ / ▾ on a mesh node or its frame | `graph.unfold nodes:… on:true` / `on:false` (NG-465, NG-212h) |
 | Math operation | `graph.setting name:operation` |
 | Disconnect (wire selected) | `graph.disconnect` |
 | Scene items: Add node | `graph.add target:…` |

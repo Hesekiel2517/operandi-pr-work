@@ -56,6 +56,7 @@ impl Editor {
             &mut b.session.relax_constraints,
         );
         swap(&mut a.session.armed, &mut b.session.armed);
+        swap(&mut a.session.falloff_owed, &mut b.session.falloff_owed);
         swap(
             &mut a.session.extend_from_click,
             &mut b.session.extend_from_click,
@@ -149,6 +150,10 @@ fn every_field_is_sorted(e: Editor) {
         falloff_outline: _,
         falloff_image: _,
         selected_weight_map: _,
+        picked_morphs: _,
+        picked_color_maps: _,
+        color_map_shown: _,
+        morph_lens: _,
         background_constraint: _,
         background_constraint_preset: _,
         background_view: _,
@@ -218,8 +223,11 @@ fn every_history_field_is_sorted(h: crate::History) {
         // Shared: settings and bookkeeping.
         settings: _,
         undo_memory_budget: _,
+        memory_dropped: _,
         undo_fold: _,
         undo_trim_paused: _,
+        ran_lines: _,
+        recorded_as: _,
     } = h;
 }
 
@@ -235,6 +243,7 @@ fn every_session_field_is_sorted(t: crate::ToolSession) {
         relax_preview: _,
         relax_constraints: _,
         armed: _,
+        falloff_owed: _,
         extend_from_click: _,
         preset: _,
         tweaks: _,
@@ -252,6 +261,8 @@ fn every_session_field_is_sorted(t: crate::ToolSession) {
         solid_sketch: _,
         // Shared: a cache matched by content, and bookkeeping of the
         // command and drag running now.
+        // The app's log is one for every document.
+        kit_event_lines: _,
         last_transform_step: _,
         dispatch_depth: _,
         tweak_held: _,

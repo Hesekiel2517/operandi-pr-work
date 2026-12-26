@@ -67,6 +67,9 @@ impl Editor {
             if let Some(change) = &c.falloff {
                 change.before.restore(self);
             }
+            if let Some(change) = &c.tool_presets {
+                change.undo();
+            }
             let _undone = std::mem::replace(&mut self.scene, c.before.clone());
             // TK-05: undo never changes the current time.
             crate::animation::keep_time(&_undone, &mut self.scene);
@@ -130,6 +133,9 @@ impl Editor {
             if let Some(change) = &c.falloff {
                 change.after.restore(self);
             }
+            if let Some(change) = &c.tool_presets {
+                change.redo();
+            }
             let _redone = std::mem::replace(&mut self.scene, c.after.clone());
             crate::animation::keep_time(&_redone, &mut self.scene);
             crate::paint::carry_images(&_redone, &mut self.scene);
@@ -159,7 +165,20 @@ impl Editor {
         before: Scene,
         falloff: Option<super::falloff_history::FalloffChange>,
     ) {
-        let scene_changed = falloff.is_none() || before != self.scene;
+        self.record_step_with(label, before, falloff, None);
+    }
+
+    /// A step that may also change state kept outside the scene: the tool
+    /// falloff, or the user tool presets (NG-299).
+    pub(super) fn record_step_with(
+        &mut self,
+        label: String,
+        before: Scene,
+        falloff: Option<super::falloff_history::FalloffChange>,
+        tool_presets: Option<super::preset_history::PresetChange>,
+    ) {
+        let outside = falloff.is_some() || tool_presets.is_some();
+        let scene_changed = !outside || before != self.scene;
         if scene_changed {
             let explicit_kit_plan = self
                 .history
@@ -171,7 +190,7 @@ impl Editor {
         }
         // One gesture, one step: a later edit of the same gesture replaces
         // the previous step's result when nothing came in between.
-        if falloff.is_none()
+        if !outside
             && let Some(gesture) = self.history.undo_fold
             && self.history.redo.is_empty()
             && let Some(last) = self.history.undo.last_mut().map(std::sync::Arc::make_mut)
@@ -191,9 +210,10 @@ impl Editor {
             self.i2_branch();
         }
         self.history.history_mark += 1;
-        let fold = self.history.undo_fold.filter(|_| falloff.is_none());
+        let fold = self.history.undo_fold.filter(|_| !outside);
         self.history.undo.push(std::sync::Arc::new(Checkpoint {
             falloff,
+            tool_presets,
             identity_before: self.identities.record_before.clone(),
             identity_after: None,
             label,
@@ -228,6 +248,9 @@ impl Editor {
         if capture_channel_changes {
             self.auto_key_from(before);
         }
+        // A key edit inside the active shot goes into its clip (after Auto
+        // Key, so keys it adds go there too).
+        crate::shots::shot_activate::sync(&mut self.scene);
         // Mesh Instances share their sources' meshes again (an edit made
         // on an instance reaches its source and the other instances).
         self.scene.sync_instances(Some(before));
@@ -282,6 +305,7 @@ impl Editor {
             excess += 1;
         }
         self.history.undo.drain(..excess);
+        self.history.memory_dropped += excess;
     }
     /// The history's mark now; pass it to `recorded_since` or
     /// `steps_since` after running something (Astra P4-003: "did that
@@ -294,6 +318,14 @@ impl Editor {
     /// (`History::recorded_since`).
     pub fn recorded_since(&self, mark: u64) -> bool {
         self.history.recorded_since(mark)
+    }
+    /// The marks of the steps Undo and Redo would run next, to tie state
+    /// the app keeps outside the scene to one step.
+    pub fn undo_step_mark(&self) -> Option<u64> {
+        self.history.undo.last().map(|step| step.mark)
+    }
+    pub fn redo_step_mark(&self) -> Option<u64> {
+        self.history.redo.last().map(|step| step.mark)
     }
     /// How many undo steps are newer than `mark` (`History::steps_since`).
     pub fn steps_since(&self, mark: u64) -> usize {
@@ -366,6 +398,13 @@ impl crate::Editor {
             return 0;
         }
         let mut swapped = 1;
+        // The identity runtime's own scene copies share the old list too,
+        // and its identity blocks hold the meshes they were numbered from
+        // (huge-scene E3c): both would keep the open forms alive.
+        for scene in self.identities.kept_scenes() {
+            swapped += usize::from(shed(&mut scene.items));
+        }
+        self.identities.shed_open_copies();
         let history = &mut self.history;
         for step in history.undo.iter_mut().chain(history.redo.iter_mut()) {
             let stale = |scene: &Scene| scene.items.iter().any(|i| i.mesh.has_spare_open());
@@ -373,6 +412,12 @@ impl crate::Editor {
                 let step = std::sync::Arc::make_mut(step);
                 swapped += usize::from(shed(&mut step.before.items));
                 swapped += usize::from(shed(&mut step.after.items));
+            }
+            for ids in [&step.identity_before, &step.identity_after]
+                .into_iter()
+                .flatten()
+            {
+                ids.shed_open_copies();
             }
         }
         swapped

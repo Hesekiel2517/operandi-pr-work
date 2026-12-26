@@ -24,6 +24,13 @@ view highlights the current mode's selection. For example, select two vertices
 and switch to **Edges** to work on edges. Switch back to **Vertices** to see
 the two selected vertices again.
 
+Switching modes is an undo step. **Undo** goes back to the mode you were in, then to the edit before it, and **Redo** walks forward the same way. If you switch modes after an **Undo**, there is nothing left to redo. An open tool is dropped when you switch.
+
+### Pick meshes from the keyboard
+
+- **'** (**Swap Active and Background**) selects the visible meshes that aren't selected and drops the selected ones. Press it again to swap back. Hidden meshes are never picked up.
+- With the pointer over the **Items list**, **Shift+1** to **Shift+9** select the first to the ninth mesh, and **Shift+0** the tenth. They count in the order the meshes were made, not the order the list shows. Only meshes count, hidden ones too.
+
 ### Space for the selection modes
 
 To switch modes with the space bar, put **Select Next Mode** on **Space** in **Edit > Input Map…** and give **Mini Properties** another key. Then **Space** steps through the component modes and **Shift+Space** goes to **Items** and back.
@@ -59,12 +66,32 @@ Locators** in the view's options (**O**) to see them.
 | Right-click without dragging | Open a menu: with points, edges or polygons selected it starts with **Modeling Operations**, the operations for that mode (greyed where they don't apply to the selection, the reason in the tip), then the lasso options |
 | Double-click an edge | Select its whole loop (**Shift** expands every selected edge, including the one you click) |
 | Double-click a polygon | Select its whole piece. With polygons selected on several pieces, double-click one of those polygons to select all their pieces. |
-| Double-click a point, edge or polygon in a UV view | Select its whole UV island (**Shift** adds to the selection). With polygons selected on several islands, double-click one of those polygons to select all their islands. |
+| Double-click a point or polygon in a UV view | Select its whole UV island (**Shift** adds to the selection). With polygons selected on several islands, double-click one of those polygons to select all their islands. |
+| Double-click an edge in a UV view | Select its edge loop, up to the UV island's edge. On a seam or a border, select the outline of that island (**Shift** adds to the selection). |
 | **Shift+Ctrl**-click a second polygon (**Shift+Cmd** on a Mac) | Select the rectangle of polygons between the two |
 | Click empty space | Clear the selection |
 
-**Esc** with no tool active also clears the selection. Each change to the
-selection is one undo step.
+In a **Wireframe** view, a click reaches vertices and edges on the far side
+of the mesh too. It selects every vertex within reach of the pointer, front
+and back, or the edge closest to the pointer, whichever side it is on. Edges
+that lie exactly on top of each other are selected together. **Shift**- and
+**Control**-clicks, and clicks on polygons, pick only what faces you. What a
+click will take lights up under the pointer first. To click only what faces
+you, set **Preferences > Input > Selection > Polygon Selection** to
+**Frontface only** or **Always Raycast**. **No Raycast** makes clicks reach
+the far side in every view style.
+
+Paint drags in a **Wireframe** view reach vertices, edges and polygons on
+both sides of the mesh, taking the closest edge at each spot. With the default **Polygon Selection** and
+**Lasso: Ignore Shading Style** settings, either lasso button also reaches
+both sides in Wireframe.
+
+With no tool active, press **Esc** to clear the selection. In
+**Vertices**, **Edges** or **Polygons**, press it a second time to deselect
+every item and every row in the **Shader Tree** too. If no points, edges
+or polygons are selected, or you are in **Items**, one press does it. The
+pointer can be over the view, the **Items list**, the **Shader Tree** or
+**Properties**. Each change to the selection is one undo step.
 
 In **Items** mode the drags pick whole items, and they reach every item in
 the view, selected or not:
@@ -83,6 +110,7 @@ Turn on **Select > Lasso Style > Within Selection** (or **Within Selection** in 
 
 - With nothing selected, most tools work on the whole mesh. **Delete** with nothing selected in **Vertices**, **Edges** or **Polygons** mode deletes the whole active mesh, including hidden parts; **Undo** brings it back.
 - Hidden points, edges and polygons don't light up under the pointer or get picked, so you can reach what's shown in the same place.
+- In **Items** mode, **Shift+H** (**Hide Unselected**) hides the other meshes. Press **U** (**Unhide**) to show them again while keeping your selection.
 - **Alt+1**, **Alt+2** and **Alt+3** turn the current selection into points,
   edges or polygons and switch to that mode.
 

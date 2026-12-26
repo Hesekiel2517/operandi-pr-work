@@ -1659,3 +1659,23 @@ fn invert_is_not_a_falloff_type_and_stacks_on_the_current_one() {
         a.editor.added_falloffs
     );
 }
+
+/// Jason 2026-12-20: the Falloff button shows one word: "Falloff" when
+/// off, else the type, with Vertex Map as "Map" and Soft Selection as
+/// "Soft". Every type in the menu has a one-word label.
+#[test]
+fn the_falloff_button_shows_one_word() {
+    use crate::falloff_panel::falloff_word;
+    let a = app_with(Tool::Move);
+    assert_eq!(falloff_word(None), "Falloff");
+    for (kind, _) in a.falloff_types() {
+        let word = falloff_word(Some(kind));
+        assert!(!word.contains(' '), "{word}");
+        match kind {
+            Falloff::VertexMap(_) => assert_eq!(word, "Map"),
+            Falloff::SoftSelection(_) => assert_eq!(word, "Soft"),
+            _ => assert_eq!(word, kind.label()),
+        }
+    }
+    assert_eq!(falloff_word(Some(Falloff::Invert)), "Invert");
+}

@@ -9,11 +9,14 @@
 //! allocation is counted once: walking the history from the newest step
 //! back, a step pays for allocations not already held by the scene, the
 //! redo list or a newer step. Trimming the oldest step then frees about
-//! what it was charged.
+//! what it was charged. The scene's own data (animation, shader tree,
+//! materials, images) is counted the same way in undo_memory/scene_data.rs.
 use crate::{Face, Item, MeshAttributes, MeshSlot, MeshView, NormalRow, Scene, Shared};
 use glam::{DVec2, DVec3, DVec4};
 use std::collections::{BTreeMap, HashSet};
 use std::mem::size_of;
+
+mod scene_data;
 
 /// The bytes of one polygon list, remembered per allocation.
 struct FaceBytes(usize);
@@ -34,9 +37,6 @@ fn faces_bytes(faces: &Shared<Vec<Face>>) -> usize {
                                 + f.uv
                                     .as_ref()
                                     .map_or(0, |u| u.capacity() * size_of::<DVec2>())
-                                + f.material.capacity()
-                                + f.part.as_ref().map_or(0, String::capacity)
-                                + f.material_label.as_ref().map_or(0, String::capacity)
                         })
                         .sum::<usize>(),
             )
@@ -225,6 +225,7 @@ impl<'a> Tally<'a> {
             thorough: false,
         };
         tally.shared.insert(root.items.addr());
+        scene_data::count_root(&mut tally.shared, root);
         tally
     }
 
@@ -248,6 +249,11 @@ impl<'a> Tally<'a> {
                 self.add_item(root, i, None);
             }
         }
+    }
+
+    /// `add_scene`, with the scene's own data (scene_data.rs).
+    fn add_step_scene(&mut self, scene: &Scene, previous: &Scene) -> usize {
+        scene_data::add(&mut self.shared, scene, previous) + self.add_scene(scene, Some(previous))
     }
 
     /// Counts `scene`'s allocations not seen yet and returns their bytes.
@@ -325,8 +331,7 @@ impl<'a> Tally<'a> {
                 }
             }
             MeshView::Open(_) => {
-                // Open already: `shared()` doesn't open anything here.
-                let open = slot.shared();
+                let open = slot.open_handle().expect("an open view has an open form");
                 let mut bytes = 0;
                 if self.shared.insert(open.addr()) {
                     bytes += open.vertices.capacity() * size_of::<glam::DVec3>()
@@ -377,8 +382,8 @@ fn step_costs_with<'a>(
 ) -> Vec<usize> {
     let mut previous = scene;
     for step in redo {
-        tally.add_scene(&step.before, Some(previous));
-        tally.add_scene(&step.after, Some(&step.before));
+        tally.add_step_scene(&step.before, previous);
+        tally.add_step_scene(&step.after, &step.before);
         previous = &step.after;
     }
     let mut previous = scene;
@@ -386,8 +391,8 @@ fn step_costs_with<'a>(
         .iter()
         .rev()
         .map(|step| {
-            let cost = tally.add_scene(&step.after, Some(previous))
-                + tally.add_scene(&step.before, Some(&step.after));
+            let cost = tally.add_step_scene(&step.after, previous)
+                + tally.add_step_scene(&step.before, &step.after);
             previous = &step.before;
             cost
         })

@@ -107,6 +107,15 @@ fn slip_uvs_and_negative_scale_show_in_component_modes() {
 }
 
 #[test]
+fn element_move_has_one_live_slip_uvs_row() {
+    let mut a = live(Tool::Tweak, Mode::Vertex);
+    let slips = rows(&a).into_iter().filter(|r| r.1 == "Slip UVs").count();
+    assert_eq!((slips, row(&a, "slip_uvs")), (1, Some(None)));
+    toggle(&mut a, "slip_uvs");
+    assert!(a.editor.session.live.as_ref().unwrap().params.slip_uvs);
+}
+
+#[test]
 fn smooth_has_slip_uvs_but_no_morph() {
     // LO-06: Smooth's Slip UVs row, without the transform tools' Morph.
     let a = live(Tool::Smooth, Mode::Vertex);

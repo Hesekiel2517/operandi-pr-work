@@ -85,11 +85,6 @@ pub(crate) fn carry(
             scene.animation.rig.user.push(copy);
         }
     }
-    for (item, pivot) in &from.rig.pivots {
-        if let Some(&id) = map.get(item) {
-            scene.animation.rig.pivots.insert(id, *pivot);
-        }
-    }
     // Skins name their joints by id; joints' weight maps by name.
     for &new in ids.values() {
         let Some(stack) = scene.item_mut(new).and_then(|i| i.mesh_stack.as_mut()) else {

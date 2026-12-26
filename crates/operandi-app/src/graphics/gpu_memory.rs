@@ -1876,7 +1876,7 @@ impl Operandi {
         // and a big mesh's lists (gpu_scene.rs `OWN_SPACE_POLYGONS`).
         let mut sharers: operandi_core::fxhash::FxHashMap<usize, u64> = Default::default();
         for i in shown() {
-            if lean || i.mesh.polygon_count() >= crate::gpu_scene::OWN_SPACE_POLYGONS {
+            if lean || crate::gpu_scene::shares_own_space(i) {
                 *sharers.entry(i.mesh.cache_id()).or_default() += 1;
             }
         }

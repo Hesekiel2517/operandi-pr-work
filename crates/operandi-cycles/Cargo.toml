@@ -18,6 +18,7 @@ png = "0.18"
 
 [dev-dependencies]
 image = { version = "=0.25.10", default-features = false, features = ["png", "exr"] }
+operandi-physics = { path = "../operandi-physics" }
 
 [features]
 # Link liboperandi_cycles (built by scripts/build-cycles.sh). Without it the
@@ -26,4 +27,8 @@ cycles = []
 
 [[example]]
 name = "render_scene"
+required-features = ["cycles"]
+
+[[example]]
+name = "fire_probe"
 required-features = ["cycles"]

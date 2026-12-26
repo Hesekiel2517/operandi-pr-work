@@ -128,7 +128,7 @@ impl Editor {
             .ok_or("Select a mesh before Set Part")?;
         let mesh: &mut Mesh = &mut item.mesh;
         for &f in &target.faces {
-            mesh.faces[f as usize].part = Some(name.clone());
+            mesh.faces[f as usize].part = Some(name.as_str().into());
         }
         if let Err(e) = self
             .scene

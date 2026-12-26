@@ -49,6 +49,24 @@ impl Bvh {
 
     /// The closest hit along `dir` (unit length) within `max`.
     pub fn closest(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<Hit> {
+        self.closest_where(origin, dir, max, |_| true)
+    }
+
+    /// The closest triangle facing the ray (its corners run anticlockwise
+    /// seen from `origin`); it passes through the others.
+    pub fn closest_facing(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<Hit> {
+        self.closest_where(origin, dir, max, |[a, b, c]| {
+            (*b - *a).cross(*c - *a).dot(dir) < 0.0
+        })
+    }
+
+    fn closest_where(
+        &self,
+        origin: Vec3,
+        dir: Vec3,
+        max: f32,
+        wanted: impl Fn(&[Vec3; 3]) -> bool,
+    ) -> Option<Hit> {
         if self.nodes.is_empty() {
             return None;
         }
@@ -66,7 +84,10 @@ impl Bvh {
             }
             if node.count > 0 {
                 for &tri in &self.order[node.start as usize..(node.start + node.count) as usize] {
-                    if let Some(h) = intersect(&self.tris[tri as usize], origin, dir, limit) {
+                    let corners = &self.tris[tri as usize];
+                    if let Some(h) = intersect(corners, origin, dir, limit)
+                        && wanted(corners)
+                    {
                         limit = h.0;
                         best = Some(Hit {
                             tri,
@@ -170,6 +191,27 @@ fn intersect(t: &[Vec3; 3], origin: Vec3, dir: Vec3, limit: f32) -> Option<(f32,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_facing_query_passes_through_triangles_turned_away() {
+        let at = |z: f32| {
+            [
+                Vec3::new(-1., -1., z),
+                Vec3::new(1., -1., z),
+                Vec3::new(0., 1., z),
+            ]
+        };
+        let away = |z: f32| {
+            let [a, b, c] = at(z);
+            [a, c, b]
+        };
+        // Looking down from z = 5: `at` faces up, `away` down.
+        let bvh = Bvh::new(vec![away(3.0), at(2.0), at(1.0)]);
+        let hit = |b: &Bvh, z: f32| b.closest_facing(Vec3::Z * z, -Vec3::Z, 10.0).map(|h| h.tri);
+        assert_eq!(hit(&bvh, 5.0), Some(1));
+        assert_eq!(hit(&bvh, 1.5), Some(2));
+        assert_eq!(hit(&bvh, 0.5), None);
+    }
 
     #[test]
     fn finds_the_nearest_of_many_triangles_like_brute_force() {

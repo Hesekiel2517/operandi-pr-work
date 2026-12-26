@@ -11,6 +11,8 @@ The view itself (input and drawing) is in
 
 - `camera.rs`, `view_nav.rs`, `view_fov.rs`, `orbit_selected.rs`,
   `cursor_wrap.rs`, `trackball_offer.rs`: looking around.
+- `view_lock.rs`: locked flat views zoom and pan together. It compares
+  each locked view with last frame, so new navigation needs no code there.
 - `picking.rs`: the surface shared by display and component picks. Picks
   project the mesh once per pointer move.
 - `snapping.rs`, `snap_service.rs`, `snap_kinds.rs`, `snaps_panel.rs`:

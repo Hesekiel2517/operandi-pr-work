@@ -212,8 +212,8 @@ fn choice_entries_mark_the_active_one() {
             .collect::<Vec<_>>()
     };
     assert_eq!(on(marks(&a, pie_menu::VIEW)), vec![1], "Perspective");
-    a.display.set_style(view_display::Style::Gooch, false);
-    assert_eq!(on(marks(&a, pie_menu::SHADING)), vec![5], "Gooch");
+    a.execute("Viewport Preset Random");
+    assert_eq!(on(marks(&a, pie_menu::SHADING)), vec![5], "Random");
     a.run(Command::Mode(Mode::Edge));
     assert_eq!(on(marks(&a, pie_menu::SELECTION)), vec![0], "Edges");
     // Running a shading entry sets the active meshes' style.

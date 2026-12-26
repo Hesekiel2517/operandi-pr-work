@@ -246,6 +246,40 @@ fn primitive_slice_cuts_its_shape() {
     assert_eq!(faces(&mut b), 6);
 }
 
+/// SSF-01..03: the solid operations, their depths and Exponent by script; an
+/// outline that encloses nothing is refused and changes nothing.
+#[test]
+fn slices_subtract_a_solid() {
+    let mut b = Bridge::new();
+    cube(&mut b, [0.; 3]);
+    let pocket = json!({"slice": {
+        "center": [0, 0.5, 0], "half_size": [0.2, 0.2], "operation": "subtract",
+        "negative_depth": 0.1, "positive_depth": 0.3, "corner_radius": 0.1,
+        "corner_segments": 1, "exponent": 2,
+    }});
+    tool(&mut b, "Primitive Slice", pocket).unwrap();
+    // The top in two pieces, five more sides, eight walls and a floor.
+    assert_eq!(faces(&mut b), 16);
+    call(&mut b, "undo", json!({})).unwrap();
+    refused(
+        tool(
+            &mut b,
+            "Curve Slice",
+            json!({"slice": {"points": [[-1, 0.5, 0], [1, 0.5, 0]], "operation": "subtract"}}),
+        ),
+        "encloses nothing",
+    );
+    refused(
+        tool(
+            &mut b,
+            "Primitive Slice",
+            json!({"slice": {"center": [0, 0.5, 0], "exponent": -1}}),
+        ),
+        "exponent",
+    );
+    assert_eq!(faces(&mut b), 6);
+}
+
 /// BRQ-02: command_help lists the new commands and their options.
 #[test]
 fn help_lists_the_new_commands() {
@@ -260,7 +294,7 @@ fn help_lists_the_new_commands() {
     }
     let tools = Bridge::tool_definitions();
     let run = tools.iter().find(|t| t["name"] == "tool_run").unwrap();
-    let ids = run["inputSchema"]["properties"]["tool"]["enum"].to_string();
+    let ids = run["inputSchema"]["properties"]["tool"]["anyOf"][0]["enum"].to_string();
     for id in ["Curve Slice", "Primitive Slice", "poly.julienne"] {
         assert!(ids.contains(id), "{id}");
     }

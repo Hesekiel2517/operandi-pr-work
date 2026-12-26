@@ -446,16 +446,59 @@ pub fn engine_values(m: &PresetItem, notes: &mut Vec<(bool, String)>) -> (Values
     (v, extras)
 }
 
+/// A Principled material's reflectance straight on at Specular Amount
+/// 100 % (SPA-01); the other shading models reflect the amount itself.
+const PRINCIPLED_F0: f64 = 0.08;
+
+/// A Principled `advancedMaterial` as [`advanced_values`] reads the other
+/// models: Specular Amount as reflectance (SPA-01), and without the two
+/// settings Principled ignores, Diffuse Amount (DFA) and Specular Color
+/// (SPA-03).
+fn principled_source(m: &PresetItem) -> PresetItem {
+    let mut m = m.clone();
+    use crate::lxo::Value;
+    let f0 = num(&m, "specAmt", 0.04).clamp(0., 1.) * PRINCIPLED_F0;
+    m.channels.insert("specAmt".into(), Value::Float(f0));
+    m.channels.insert("diffAmt".into(), Value::Float(1.));
+    for part in ["R", "G", "B"] {
+        m.channels
+            .insert(format!("specCol.{part}"), Value::Float(1.));
+    }
+    m
+}
+
+/// Keeps a Principled material Principled, with its amounts as saved: our
+/// Principled reflects the same share of Specular Amount, and layers over
+/// either amount then act as they did in the scene.
+fn keep_principled(m: &PresetItem, mc: &mut MaterialChannels) {
+    let amount = num(m, "specAmt", 0.04).clamp(0., 1.);
+    mc.shading_model = ShadingModel::Principled;
+    mc.diffuse_amount = num(m, "diffAmt", 0.8).clamp(0., 1.);
+    mc.specular_amount = amount;
+    mc.more.use_refractive_index = flag(m, "useRefIdx", false);
+    mc.refractive_index = if flag(m, "specRefIdx", false) {
+        1. + 0.8 * amount
+    } else {
+        num(m, "refIndex", 1.5).max(1.)
+    };
+}
+
 /// The Material a scene or preset material item makes.
 pub fn material_channels(m: &PresetItem, notes: &mut Vec<(bool, String)>) -> MaterialChannels {
     let advanced = m.kind.eq_ignore_ascii_case("advancedMaterial");
-    let (values, extras) = if advanced {
+    let principled = advanced && brdf(m) == Brdf::Principled;
+    let (values, extras) = if principled {
+        advanced_values(&principled_source(m), notes)
+    } else if advanced {
         advanced_values(m, notes)
     } else {
         engine_values(m, notes)
     };
     let (mut mc, more) = openpbr::to_material(&values);
     notes.extend(more.into_iter().map(|n| (true, n)));
+    if principled {
+        keep_principled(m, &mut mc);
+    }
     // A source or Fresnel-derived index may exceed the native channel.
     // Use the validator's range so one material doesn't reject the import.
     if let Some((_, Channel::Number(index, _, max))) = mc
@@ -470,7 +513,7 @@ pub fn material_channels(m: &PresetItem, notes: &mut Vec<(bool, String)>) -> Mat
         ));
         *index = max;
     }
-    if advanced {
+    if advanced && !principled {
         // Physically Based keeps Diffuse Amount apart from the colour, so
         // a Diffuse Amount layer multiplies the base as in Modo.
         mc.shading_model = ShadingModel::PhysicallyBased;
@@ -1452,13 +1495,7 @@ pub fn convert_with(
         }
     }
     let mut scene = Scene {
-        shader_tree: ShaderTree {
-            node_views: Default::default(),
-            nodes: Vec::new(),
-            next_id: 1,
-            outputs: Default::default(),
-            node_graphs: Default::default(),
-        },
+        shader_tree: ShaderTree::of_nodes(Vec::new(), 1).into(),
         ..Scene::default()
     };
     let group_name = items
@@ -1495,6 +1532,72 @@ pub fn convert_with(
             Err(why) => dropped.push(((*l).clone(), why)),
         }
     }
+    drop_lost_gradients(&mut made, &mut dropped);
+    for (_, why) in &dropped {
+        notes.look(format!("left out {why}"));
+    }
+    let mut placements = Vec::new();
+    // Top of the group first: Operandi lists the top layer first.
+    for (l, m) in made.into_iter().rev() {
+        let mut kind = NodeKind::Texture(TextureLayer {
+            source: m.source,
+            effect: m.effect,
+            locator: None,
+            legacy_projection: None,
+            legacy_axis: None,
+            ignore_scale_group: false,
+            node_input: None,
+        });
+        if let NodeKind::Texture(t) = &mut kind
+            && let TextureSource::Procedural(_) = t.source
+            && m.locator.is_none()
+        {
+            // Procedurals without a locator: object space (§4.2 `none`).
+        }
+        let mut n = node(next, Some(1), l.label(), kind);
+        n.layer = m.layer;
+        placements.push((next, m.locator, locator_transform(items, l)));
+        next += 1;
+        nodes.push(n);
+    }
+    nodes.push(node(
+        next,
+        Some(1),
+        material.label(),
+        NodeKind::Material(Box::new(channels)),
+    ));
+    scene.shader_tree = ShaderTree::of_nodes(nodes, next + 1).into();
+    place_layers(&mut scene, placements, &mut notes)?;
+    clamp_channels(&mut scene, &mut notes);
+    scene.validate().map_err(|e| e.to_string())?;
+    let total = layers.len();
+    let n_dropped = dropped.len();
+    let partial = mostly_lost(&layers, &dropped);
+    if n_dropped > 0 {
+        notes.look("some layers not supported");
+    }
+    Ok(Converted {
+        preset: Preset {
+            header: PresetHeader {
+                kind: PresetKind::Material,
+                thumbnail: None,
+                source: None,
+            },
+            scene,
+        },
+        notes: notes.lines,
+        changed_look: notes.look,
+        layers: total,
+        dropped: n_dropped,
+        partial,
+    })
+}
+
+/// Gradients on a dropped driver layer go with it (§7.2).
+fn drop_lost_gradients(
+    made: &mut Vec<(&&PresetItem, Made)>,
+    dropped: &mut Vec<(PresetItem, String)>,
+) {
     let lost_drivers: Vec<TextureEffect> = dropped
         .iter()
         .filter_map(|(l, _)| match target(l.text("effect").unwrap_or("")) {
@@ -1529,48 +1632,17 @@ pub fn convert_with(
         }
         !gone
     });
-    for (_, why) in &dropped {
-        notes.look(format!("left out {why}"));
-    }
-    let mut placements = Vec::new();
-    // Top of the group first: Operandi lists the top layer first.
-    for (l, m) in made.into_iter().rev() {
-        let mut kind = NodeKind::Texture(TextureLayer {
-            source: m.source,
-            effect: m.effect,
-            locator: None,
-            legacy_projection: None,
-            legacy_axis: None,
-            ignore_scale_group: false,
-            node_input: None,
-        });
-        if let NodeKind::Texture(t) = &mut kind
-            && let TextureSource::Procedural(_) = t.source
-            && m.locator.is_none()
-        {
-            // Procedurals without a locator: object space (§4.2 `none`).
-        }
-        let mut n = node(next, Some(1), l.label(), kind);
-        n.layer = m.layer;
-        placements.push((next, m.locator, locator_transform(items, l)));
-        next += 1;
-        nodes.push(n);
-    }
-    nodes.push(node(
-        next,
-        Some(1),
-        material.label(),
-        NodeKind::Material(Box::new(channels)),
-    ));
-    next += 1;
-    scene.shader_tree = ShaderTree {
-        node_views: Default::default(),
-        nodes,
-        next_id: next,
-        outputs: Default::default(),
-        node_graphs: Default::default(),
-    };
-    // Each layer's own locator, with the preset's projection and size.
+}
+
+/// A made layer's id, its projection, and the preset's size and position.
+type Placement = (u64, Option<TextureLocator>, Option<([f64; 3], [f64; 3])>);
+
+/// Each layer's own locator, with the preset's projection and size.
+fn place_layers(
+    scene: &mut Scene,
+    placements: Vec<Placement>,
+    notes: &mut Notes,
+) -> Result<(), String> {
     let mut next_item = scene.next_id;
     for (layer, settings, transform) in placements {
         let source = scene.shader_tree.nodes.iter().find_map(|n| match &n.kind {
@@ -1609,7 +1681,11 @@ pub fn convert_with(
         }
     }
     scene.next_id = scene.next_id.max(next_item);
-    // Values past Operandi's ranges come in at the nearest end.
+    Ok(())
+}
+
+/// Values past Operandi's ranges come in at the nearest end.
+fn clamp_channels(scene: &mut Scene, notes: &mut Notes) {
     for n in &mut scene.shader_tree.nodes {
         let name = n.name.clone();
         let clamped: Vec<&str> = n
@@ -1621,11 +1697,11 @@ pub fn convert_with(
             notes.look(format!("{name}: {} clamped to range", clamped.join(", ")));
         }
     }
-    scene.validate().map_err(|e| e.to_string())?;
-    let total = layers.len();
-    let n_dropped = dropped.len();
-    // LXP-05: more than half dropped, or every Bump layer, or every
-    // Diffuse Color layer (provisional reading, LXP-B06).
+}
+
+/// LXP-05: more than half dropped, or every Bump layer, or every Diffuse
+/// Color layer (provisional reading, LXP-B06).
+fn mostly_lost(layers: &[&PresetItem], dropped: &[(PresetItem, String)]) -> bool {
     let effect_of = |l: &PresetItem| match target(l.text("effect").unwrap_or("diffColor")) {
         Target::To { effect, .. } => Some(effect),
         Target::Drop(_) => None,
@@ -1638,27 +1714,9 @@ pub fn convert_with(
             .count();
         total > 0 && lost == total
     };
-    let partial = n_dropped * 2 > total
+    dropped.len() * 2 > layers.len()
         || all_lost(TextureEffect::Bump)
-        || all_lost(TextureEffect::DiffuseColor);
-    if n_dropped > 0 {
-        notes.look("some layers not supported");
-    }
-    Ok(Converted {
-        preset: Preset {
-            header: PresetHeader {
-                kind: PresetKind::Material,
-                thumbnail: None,
-                source: None,
-            },
-            scene,
-        },
-        notes: notes.lines,
-        changed_look: notes.look,
-        layers: total,
-        dropped: n_dropped,
-        partial,
-    })
+        || all_lost(TextureEffect::DiffuseColor)
 }
 
 fn node(id: u64, parent: Option<u64>, name: &str, kind: NodeKind) -> Node {

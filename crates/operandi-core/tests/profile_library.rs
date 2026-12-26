@@ -31,7 +31,7 @@ fn cube() -> Mesh {
             .map(|r| Face {
                 vertices: r.to_vec(),
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: false,
                 part: None,
                 material_label: None,

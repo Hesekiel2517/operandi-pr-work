@@ -300,7 +300,8 @@ fn ht07_toggles_run_their_commands_and_follow_viewport_properties() {
 #[test]
 fn ht05_ht06_weightmaps_and_distortion_lead_the_toggles() {
     // Spec v1.1: Weightmaps, UV Distortion, Locators, Inactive
-    // Invisible, Same As Active after the separator; both off.
+    // Invisible, Same As Active after the separator; both off. Edge
+    // Weights sits beside Weightmaps (Jason, 2026-12-22), off too.
     let (a, _ctx) = one_view();
     let order: Vec<f32> = ViewToggle::ALL
         .iter()
@@ -308,7 +309,8 @@ fn ht05_ht06_weightmaps_and_distortion_lead_the_toggles() {
         .collect();
     assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
     assert_eq!(ViewToggle::ALL[0], ViewToggle::Weights);
-    assert_eq!(ViewToggle::ALL[1], ViewToggle::Distortion);
+    assert_eq!(ViewToggle::ALL[1], ViewToggle::EdgeWeights);
+    assert_eq!(ViewToggle::ALL[2], ViewToggle::Distortion);
     assert!(!a.line_state("view3d.showweights").unwrap().on);
     assert!(!a.line_state("view3d.showDistortion").unwrap().on);
     let d = view_display::Drawing::default();
@@ -356,9 +358,45 @@ fn ht20_weight_and_distortion_rows_follow_the_buttons_and_back() {
     let old = json
         .replace(",\"weights\":true", "")
         .replace(",\"distortion\":false", "");
-    assert!(!old.contains("weights"), "{old}");
+    assert!(!old.contains("\"weights\""), "{old}");
     let back: view_display::Drawing = serde_json::from_str(&old).unwrap();
     assert!(!back.weights && !back.distortion);
+}
+
+#[test]
+fn edge_weights_button_and_row_share_one_setting() {
+    let (mut a, ctx) = one_view();
+    let toggle = ViewToggle::EdgeWeights;
+    let k = crate::viewport_properties::key::EDGE_WEIGHTS;
+    // Lines, not a fill tint: usable in Wireframe too.
+    a.display.settings.active.style = view_display::Style::Wireframe;
+    assert_eq!(toggle.unavailable(&a.display.settings), None);
+    assert!(!a.line_state(toggle.command()).unwrap().on, "off at first");
+    let at = toggle_rect(&a, 0, toggle).center();
+    click(&mut a, &ctx, at);
+    assert!(a.line_state(toggle.command()).unwrap().on);
+    assert!(crate::viewport_properties::row_value_for_tests(&a, k));
+    a.execute(&format!("{} value:false", toggle.command()));
+    assert!(!a.line_state(toggle.command()).unwrap().on);
+    assert!(!crate::viewport_properties::row_value_for_tests(&a, k));
+    // Settings saved before it load it off.
+    let json = serde_json::to_string(&a.display.settings.drawing).unwrap();
+    let old = json.replace(",\"edge_weights\":false", "");
+    assert_ne!(old, json);
+    let back: view_display::Drawing = serde_json::from_str(&old).unwrap();
+    assert!(!back.edge_weights);
+}
+
+#[test]
+fn a_narrow_header_drops_edge_weights_before_the_other_toggles() {
+    let all = ViewToggle::fitting(f32::INFINITY).unwrap();
+    assert_eq!(all, ViewToggle::ALL);
+    let slot = BUTTON + GAP;
+    let full = (1 + all.len()) as f32 * slot + GROUP_GAP + SEPARATOR_GAP * 2. + 1.;
+    let fewer = ViewToggle::fitting(full - 1.).unwrap();
+    assert_eq!(fewer.len(), all.len() - 1);
+    assert!(!fewer.contains(&ViewToggle::EdgeWeights));
+    assert_eq!(ViewToggle::fitting(full - slot - 1.), None);
 }
 
 #[test]
@@ -788,7 +826,12 @@ fn work_plane_settings_allow_viewport_input() {
     let (mut a, ctx) = one_view();
     a.run(Command::Mode(Mode::Polygon));
     a.editor.scene.selection.faces = vec![0].into();
-    a.show_plane = true;
+    // Pinned (UIC-64), so using the view doesn't close it.
+    crate::window_layout::option_popovers_tests::open_pinned(
+        &mut a,
+        OptionPopover::WorkPlane,
+        egui::pos2(20., 60.),
+    );
     let over = a.viewport_rect.center();
     draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(over)]);
     let before = a.camera.distance;
@@ -811,7 +854,10 @@ fn work_plane_settings_allow_viewport_input() {
         a.editor.session.live.as_ref().map(|l| l.tool),
         Some(Tool::Move)
     );
-    assert!(a.show_plane, "Work Plane Settings stays open");
+    assert!(
+        a.option_popovers.state(OptionPopover::WorkPlane).is_some(),
+        "Work Plane Settings stays open"
+    );
 }
 
 #[test]

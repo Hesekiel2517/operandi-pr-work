@@ -156,7 +156,13 @@ impl Operandi {
 
     /// Where the pointer's ray at `p` meets the plane through `origin`
     /// with `normal`, or `None` when it runs along the plane.
-    fn ray_on_plane(&self, p: Pos2, r: Rect, origin: DVec3, normal: DVec3) -> Option<DVec3> {
+    pub(crate) fn ray_on_plane(
+        &self,
+        p: Pos2,
+        r: Rect,
+        origin: DVec3,
+        normal: DVec3,
+    ) -> Option<DVec3> {
         let (eye, direction) = self.camera.ray(p, r);
         let along = direction.dot(normal);
         if along.abs() < 1e-9 {

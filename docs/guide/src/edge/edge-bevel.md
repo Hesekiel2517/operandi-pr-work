@@ -15,7 +15,8 @@
    **Depth** of the bevel you just made instead. When the same bevel can't be made on
    those edges, the status line says why and nothing changes. Edge Chamfer
    selects nothing after a chamfer, so its middle-click chamfers every edge
-   of the mesh.
+   of the mesh. Open edges that only grew a strip (**Boundary Extend**) stay
+   selected.
 5. Press **Q**, or click **Drop Tool**, to keep the result. **Cancel** takes it back.
 
 ![The same edge cut flat with Edge Chamfer, 0.15 m](../images/edge-chamfer.png)
@@ -34,6 +35,7 @@
 | **Mode** | **Inset** measures along the sides; **Width** measures across the corner, so the sides move further on sharp corners. | Inset |
 | **Inset** (or **Width**) | How far the bevel reaches from the edge. | 0 m |
 | **Mitering Offset** | Edge Bevel: adds an edge this far beyond the bevel, one ring around it (along both sides and across the end polygons), to hold its shape when smoothed. 0 adds none. | 0 m |
+| **Mitering** | Edge Chamfer: adds an edge this far beyond the chamfer, measured along the polygons beside it, to hold its shape when smoothed. Where two chamfered edges meet, the added edges meet at one point; at a corner of exactly three edges, all chamfered, they cross and run on through the chamfer. Added edges that don't fit are left out. 0 adds none. | 0 m |
 | **Segments** | How many rows of polygons run across the bevel; 1 is a flat strip. Edge Bevel and Edge Chamfer count the same way. | 1 |
 | **Edge Shape** | **Round**, or **Square** and **Sharp** (two flat strips meeting at the original edge). Greyed while a **Profile** is picked. | Round |
 | **Profile** | Shapes the strip with one of the [profiles](../modeling/profiles.md) instead of **Edge Shape**. With **Segments** 1 the strip follows the profile's own points. | None |
@@ -45,16 +47,21 @@
 | **Stop At Edge** | Edge Chamfer: side points stop at the far end of their edge instead of running past it. | — |
 | **Auto Weld** | Edge Chamfer: merges new points that land on another point. | — |
 | **Edge End** | Edge Chamfer. **Profile**: an inner end keeps its point. **Triangle Fan**: it slides along the edge beyond and closes with triangles. | Profile |
+| **Boundary Extend** | Edge Chamfer: a selected open edge (one with a polygon on one side only) has no corner to cut, so it grows a strip of new polygons instead, in line with its polygon and as wide as the **Offset** (a little narrower in **Width** mode). **Segments** sets its rows; **Square** makes one row. Strips that meet at a corner join up. Off: open edges are left as they are. | On |
 | **Use Material**, **Material Name** | Gives the new polygons a material. | Off |
 
 The greyed rows (**Sharp**, **Coplanar** and the others below them) aren't available yet.
 
 ## Tips
 
+- On a scaled item, the distances you type are in the mesh's own units: 0.2 on an item scaled by 2 looks like 0.4 in the scene. Dragging still follows the pointer.
 - Where a bevelled loop turns a corner, every row turns it mitred, like a picture frame, whether the corner points out or in. A gentle turn makes the bevel a little narrower there; a square turn keeps the full width.
 - Where a bevelled chain turns onto an edge that lies flat, such as an inset's diagonal, the rows round the bend evenly, sliding the full Inset along the edges beside it.
 - A wide bevel pushes nearby points along their edges, or across the polygon beyond when they sit on a straight line, only as far as it needs. Corners of the solid stay where they are.
 - Small rounded corners that a wide bevel would fold over close to a single point instead.
+- The new polygons fill the space the two faces give up in the UV map. Where the edge is a UV seam, they stay joined to one of the faces and run a little past it, which can cover a neighbouring island if they are packed tight.
+
+- To make an open sheet or shell bigger, select its open edges and use Edge Chamfer: with **Boundary Extend** on, each one grows in line with its polygon and the corners stay joined. Edge Bevel can't work on open edges.
 
 ## Related
 

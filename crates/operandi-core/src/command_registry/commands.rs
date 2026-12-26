@@ -4,6 +4,7 @@ use super::*;
 
 mod animation;
 mod app_history;
+mod bake_items;
 mod center_pivot;
 mod cloud_set;
 mod curves;
@@ -18,6 +19,7 @@ mod items;
 mod kit_drivers;
 mod kits;
 mod libraries;
+mod lw_files;
 mod material_rename;
 mod nodes;
 mod phrases;
@@ -34,7 +36,9 @@ mod schematic_graph;
 mod sculpt;
 mod selection;
 mod selection_sets;
+mod shots;
 mod statistics;
+mod stitch;
 mod tool_starters;
 mod tool_tab_order;
 mod transform_stack;
@@ -42,13 +46,14 @@ mod view;
 mod viewport_advanced;
 mod viewport_options;
 mod viewport_transparency;
+mod workplane_bookmarks;
 mod workplane_match;
 
 /// scene.saveAs export formats (Operandi's own values: the map names no
 /// format strings).
 pub const EXPORT_FORMATS: ArgType = ArgType::Choice(&[
     "obj", "stl", "stlAscii", "gltf", "glb", "geo", "svg", "lxo", "ply", "plyAscii", "abc", "usd",
-    "usda", "usdc", "usdz", "fbx", "3mf", "step", "iges", "lwo", "lws",
+    "usda", "usdc", "usdz", "fbx", "3mf", "step", "iges", "lwo", "lws", "lwo3",
 ]);
 const ON_OFF_QUERY: ArgType = ArgType::Choice(&["on", "off", "?"]);
 const AXES: ArgType = ArgType::Choice(&["x", "y", "z", "xy", "yz", "zx", "all"]);
@@ -126,6 +131,7 @@ const SECTIONS: &[&[Entry]] = &[
     item_transforms::COMMANDS,
     center_pivot::COMMANDS,
     transform_stack::COMMANDS,
+    workplane_bookmarks::COMMANDS,
     workplane_match::COMMANDS,
     nodes::COMMANDS,
     presets_layouts::COMMANDS,
@@ -134,6 +140,7 @@ const SECTIONS: &[&[Entry]] = &[
     kit_drivers::COMMANDS,
     kits::COMMANDS,
     statistics::COMMANDS,
+    stitch::COMMANDS,
     selection_sets::COMMANDS,
     sculpt::COMMANDS,
     files::COMMANDS,
@@ -145,6 +152,8 @@ const SECTIONS: &[&[Entry]] = &[
     view::COMMANDS,
     render_app::COMMANDS,
     render_passes::COMMANDS,
+    bake_items::COMMANDS,
+    shots::COMMANDS,
 ];
 
 static ALL: [Entry; count(SECTIONS)] = join(SECTIONS);

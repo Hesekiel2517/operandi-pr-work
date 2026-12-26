@@ -303,6 +303,10 @@ pub fn implicit_uv(corners: usize, corner: usize) -> glam::DVec2 {
     }
 }
 
+/// A new procedural texture's size next to the longest side of what it's
+/// on (MLF-Q05).
+const PATTERN_SHARE: f64 = 0.1;
+
 /// Name of the group item new locators go into.
 pub const TEXTURE_GROUP_NAME: &str = "Texture Group";
 
@@ -374,8 +378,10 @@ pub struct LocatorFrame {
     pub normal_to_space: DMat3,
     /// Front: world position -> (u·w, v·w, w), where (u, v) runs 0..1
     /// across the Projection Camera's picture (`front_matrix`). `None`
-    /// for other types or without a usable camera.
     pub front: Option<DMat4>,
+    /// Stitch Holes: where the dots are, with `id` the Stitch Generator's
+    /// and `world_to_locator` leading to the world (stitch_holes.rs).
+    pub dots: Option<std::sync::Arc<crate::materials::dot_field::DotField>>,
 }
 impl LocatorFrame {
     /// A frame with every matrix the identity (the viewport's averages,
@@ -389,6 +395,7 @@ impl LocatorFrame {
             normal_to_locator: DMat3::IDENTITY,
             normal_to_space: DMat3::IDENTITY,
             front: None,
+            dots: None,
         }
     }
 }
@@ -475,6 +482,7 @@ impl Scene {
                 front: (settings.projection == Projection::Front)
                     .then(|| self.front_matrix(settings.projection_camera))
                     .flatten(),
+                dots: None,
             };
             if !(m.is_finite()
                 && world_to_box.is_finite()
@@ -485,6 +493,7 @@ impl Scene {
             }
             out.push(frame);
         }
+        out.extend(crate::duplication::stitch_holes::frames(self));
         out
     }
     /// Front projection (TL-Q30, provisional): the matrix taking a world
@@ -548,33 +557,9 @@ impl Scene {
             name,
             visible: true,
             transform: Transform::default(),
-            transform_stack: None,
             mesh: Default::default(),
-            parent: None,
-            source_id: None,
-            source_display_name: None,
-            subdivision: None,
-            backdrop: None,
-            camera: None,
-            light: None,
             texture: Some(texture),
-            locator: None,
-            environment: None,
-            common: Default::default(),
-            elements: Default::default(),
-            hides_children: false,
-            mesh_stack: None,
-            kit: None,
-            volume: None,
-            splats: None,
-            instance_of: None,
-            replicator: None,
-            falloff: None,
-            multires: None,
-            usd_origin: None,
-            reference: None,
-            generator: None,
-            push_apart: None,
+            ..Default::default()
         }));
         *next = id + 1;
         self.next_id = self.next_id.max(*next);
@@ -617,9 +602,42 @@ impl Scene {
             | TextureSource::VertexMap { .. }
             | TextureSource::Variation(_)
             | TextureSource::Process(_)
-            | TextureSource::Occlusion(_) => Projection::Solid,
+            | TextureSource::Occlusion(_)
+            | TextureSource::StitchHoles(_) => Projection::Solid,
         };
         TextureLocator::new(projection)
+    }
+    /// The size and place new layer `layer`'s locator starts with (measured,
+    /// MLF-Q05 in docs/questions/materials-findings-2026-12-24.md): from the
+    /// box round everything the layer applies to, in the meshes' own space.
+    /// A procedural pattern takes a tenth of the longest side on every axis;
+    /// a Gradient or Constant fills the box, 1 m where it is flat. The rest,
+    /// and layers on no polygon, keep 1 m. Set once: later edits don't move
+    /// it.
+    pub(crate) fn size_new_locator(&mut self, layer: NodeId, locator: u64) {
+        let fills = match self.shader_tree.get(layer).map(|n| &n.kind) {
+            Some(NodeKind::Texture(t)) => match t.source {
+                TextureSource::Procedural(_) => false,
+                TextureSource::Gradient(_) | TextureSource::Constant { .. } => true,
+                _ => return,
+            },
+            _ => return,
+        };
+        let Some((centre, size)) = self.auto_size_box(layer, false) else {
+            return;
+        };
+        let scale = if fills {
+            DVec3::from_array(
+                size.to_array()
+                    .map(|side| if side > 0. { side } else { 1. }),
+            )
+        } else {
+            DVec3::splat(size.max_element() * PATTERN_SHARE)
+        };
+        if let Some(item) = self.item_mut(locator) {
+            item.transform.translation = centre;
+            item.transform.scale = clamp_size(scale);
+        }
     }
     /// Give every texture layer without a locator one (older files and
     /// layers added outside the Shading panel): UV Map, repeat 1, so they
@@ -630,6 +648,8 @@ impl Scene {
             .nodes
             .iter()
             .filter_map(|n| match &n.kind {
+                // Stitch Holes lie where the stitches are.
+                NodeKind::Texture(t) if matches!(t.source, TextureSource::StitchHoles(_)) => None,
                 NodeKind::Texture(t) if t.locator.is_none() => {
                     Some((n.id, n.name.clone(), t.legacy_axis.unwrap_or(0).min(2)))
                 }
@@ -709,10 +729,12 @@ impl Scene {
                     }
                 }
             }
-            let mut checked: std::collections::HashMap<(String, Option<String>, Vec<&str>), bool> =
-                Default::default();
+            let mut checked: std::collections::HashMap<
+                (crate::Tag, Option<crate::Tag>, Vec<&str>),
+                bool,
+            > = Default::default();
             for (f, face) in item.mesh.faces.iter().enumerate() {
-                let key = (face.material.clone(), face.part.clone(), sets[f].clone());
+                let key = (face.material, face.part, sets[f].clone());
                 let applies = *checked.entry(key).or_insert_with(|| {
                     tree.layer_applies(
                         layer,

@@ -5,10 +5,15 @@
 pub mod add_loop_split;
 pub mod axis_slice;
 pub mod boolean;
+pub(crate) mod boolean_smoothing;
+pub(crate) mod boolean_uvs;
 pub mod dicer;
 pub mod drill;
 pub mod multi_slice;
 pub mod path_slice;
+pub mod point_loop;
 pub(crate) mod polygon_slice_apply;
+mod selected_cone_cut;
 pub mod slice;
+pub mod slice_solid;
 pub(crate) mod support_edges;

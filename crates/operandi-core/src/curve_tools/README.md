@@ -16,6 +16,10 @@ the Solid Sketch tool session.
   Fill, Align Winding, type conversions and offsets.
 - `curve_boolean.rs`, `curve_fit.rs`, `curve_ops.rs` (curve ops in the
   Mesh Stack).
+- `curve_tool_samples.rs`: where Extrude and Bridge cut a selected curve
+  into straight pieces (#1868).
+- `edges_to_curves.rs`: Edges To Curves (edges become Polyline, Spline,
+  Bezier or B-Spline curves), shared by the command and its Mesh Stack op.
 - `patch.rs`, `patch_live.rs`: Draw Patch, and live patches that store
   only their corners.
 - `path_tools.rs`: one path generator feeding Sweep or Clone.
@@ -30,7 +34,7 @@ the Solid Sketch tool session.
 
 ## Testing
 
-`tests/curve_*.rs`, `patch_live.rs`, `path_tools.rs`, `pen_*.rs`,
+`tests/curve_*.rs`, `edges_to_curves.rs`, `patch_live.rs`, `path_tools.rs`, `pen_*.rs`,
 `topology_pen.rs`, `contour_spec.rs`, `solid_sketch_*.rs`,
 `meshop_curve_*.rs`.
 

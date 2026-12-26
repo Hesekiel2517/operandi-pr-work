@@ -83,6 +83,17 @@ auto = true
     assert!(!p.buttons[0].auto && p.buttons[1].auto);
 }
 
+/// A command only the app has (it needs its window) is Operandi's too; a
+/// misspelled one still refuses the kit.
+#[test]
+fn a_menu_can_name_a_command_only_the_app_has() {
+    let with = |line: &str| UI_KIT.replacen("operandi.kit.manager", line, 1);
+    let popover = with("operandi.panel.popover panel:kit.ui_toy.link");
+    assert_eq!(KitManifest::parse(&popover).unwrap().menus.len(), 2);
+    let e = KitManifest::parse(&with("operandi.panel.popovr panel:x")).unwrap_err();
+    assert!(e.contains("nor an Operandi command"), "{e}");
+}
+
 #[test]
 fn bad_menus_and_panels_are_refused_with_a_reason() {
     let bad = |from: &str, to: &str, says: &str| {
@@ -275,6 +286,48 @@ fn panel_values_the_kit_hides() {
     kit_panel::set(id, ".hidden", &json!("")).unwrap();
     assert!(kit_panel::panel(id).unwrap().hidden.is_empty());
     kit_panel::forget_kit("hide_toy");
+}
+
+/// What comes back after a restart: values off their default, a choice by
+/// its name, even one the kit names only once it runs.
+#[test]
+fn panel_values_kept_and_put_back() {
+    let toml = UI_KIT.replace("ui_toy", "kept_toy");
+    let m = KitManifest::parse(&toml).unwrap();
+    let id = "kept_toy.link";
+    let fresh = || {
+        kit_panel::forget_kit("kept_toy");
+        kit_panel::set_kit_panels("kept_toy", "Kept Toy", &m.panels);
+    };
+    let kept = || kit_panel::kept_values(&kit_panel::panel(id).unwrap());
+    fresh();
+    assert!(kept().is_empty(), "defaults aren't kept");
+    kit_panel::set(id, "scale", &json!(2.5)).unwrap();
+    kit_panel::set(id, "mode.choices", &json!(["Beauty", "Z depth"])).unwrap();
+    kit_panel::set(id, "mode", &json!("Z depth")).unwrap();
+    let saved = kept();
+    assert_eq!(saved["scale"], json!(2.5));
+    assert_eq!(saved["mode"], json!("Z depth"));
+    // Started again: the kit hasn't named its choices yet.
+    fresh();
+    kit_panel::restore(id, &saved);
+    assert_eq!(kit_panel::get(id, "scale").unwrap(), json!(2.5));
+    assert_eq!(kit_panel::get(id, "mode").unwrap(), json!(0));
+    assert_eq!(kept(), saved, "still kept while it waits");
+    kit_panel::set(id, "mode.choices", &json!(["Z depth", "Alpha", "Beauty"])).unwrap();
+    assert_eq!(kit_panel::get(id, "mode").unwrap(), json!(0), "by name");
+    // A choice picked meanwhile wins.
+    fresh();
+    kit_panel::restore(id, &saved);
+    kit_panel::set(id, "mode", &json!("SubD")).unwrap();
+    kit_panel::set(id, "mode.choices", &json!(["Beauty", "SubD", "Z depth"])).unwrap();
+    assert_eq!(kit_panel::get(id, "mode").unwrap(), json!(1));
+    // Values that no longer fit are left out.
+    fresh();
+    let bad = json!({"scale": "wide", "gone": 3});
+    kit_panel::restore(id, bad.as_object().unwrap());
+    assert_eq!(kit_panel::get(id, "scale").unwrap(), json!(1.0));
+    kit_panel::forget_kit("kept_toy");
 }
 
 /// Kind `file` holds a path (Browse… in the app); a choice takes other

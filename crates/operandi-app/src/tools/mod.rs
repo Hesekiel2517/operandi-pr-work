@@ -49,6 +49,9 @@ pub(crate) mod help_mode_tests;
 pub(crate) mod huge_scene_shapes;
 #[cfg(test)]
 pub(crate) mod huge_scene_tests;
+pub(crate) mod kit_tool_form;
+#[cfg(test)]
+pub(crate) mod kit_tool_tests;
 #[cfg(test)]
 pub(crate) mod link_button_tests;
 pub(crate) mod link_mode;
@@ -73,6 +76,8 @@ pub(crate) mod poly_haul_drag;
 #[cfg(test)]
 pub(crate) mod reset_tool_tests;
 #[cfg(test)]
+pub(crate) mod shift_click_new_step_tests;
+#[cfg(test)]
 pub(crate) mod stack_drag_frames_tests;
 pub(crate) mod tag_mode_ui;
 #[cfg(test)]
@@ -92,4 +97,9 @@ pub(crate) mod tool_speed_guard_tests;
 pub(crate) mod transform_options_ui;
 #[cfg(test)]
 pub(crate) mod transform_options_ui_tests;
+pub(crate) mod value_strip;
+#[cfg(test)]
+pub(crate) mod value_strip_tests;
+#[cfg(test)]
+mod vertex_color_ui_tests;
 pub(crate) mod weld_drag;

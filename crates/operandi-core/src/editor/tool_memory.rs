@@ -32,9 +32,13 @@ impl PresetKey for LiveToolMemory {
 }
 
 /// A tool's name in the memory: its variant name, which never changes
-/// meaning (a renamed variant only forgets its old values).
+/// meaning (a renamed variant only forgets its old values). A kit tool's is
+/// its command name.
 pub fn memory_name(tool: Tool) -> String {
-    format!("{tool:?}")
+    match tool {
+        Tool::Kit(tool) => tool.info().name.clone(),
+        tool => format!("{tool:?}"),
+    }
 }
 
 /// The amounts a live tool's own drag sets (`tool_form_haul::OWN_DRAGS`
@@ -60,6 +64,11 @@ pub const PARAMETER_AMOUNTS: &[&str] = &[
     "smart_inset.offset",
     "smooth.strength",
     "symmetry_fix.threshold",
+    "twist_bevel.bend",
+    "twist_bevel.bend_direction",
+    "twist_bevel.inset",
+    "twist_bevel.rotation",
+    "twist_bevel.shift",
 ];
 
 /// The tool preset keys that hold an amount: key name, the tools that start
@@ -109,9 +118,16 @@ impl Parameters {
         p.tweak = rest.tweak;
         p.tweak_plan = rest.tweak_plan;
         p.uv = rest.uv;
+        p.kit_event = rest.kit_event;
         p.relax_session = rest.relax_session;
+        p.uv_unwrap_applied = rest.uv_unwrap_applied;
         // Pins hold one mesh's points; Save Constraints keeps them apart.
         p.uv_relax.pins.clear();
+        // #1779 (UVB-P01, UIC-77): a placed Box Transform pivot belongs to
+        // this selection. The next session starts at its own box centre.
+        if tool == Tool::UvBoxTransform {
+            p.uv_box.pivot = None;
+        }
         p.absolute_handles = rest.absolute_handles;
         p.slice = p.slice.options_only();
         p.duplicate = Box::new(p.duplicate.options_only());
@@ -121,7 +137,16 @@ impl Parameters {
             // again (TLM3-01).
             return p;
         }
-        p.without_amounts()
+        let mut kept = p.without_amounts();
+        if let Tool::Kit(tool) = tool {
+            kept.kit = tool.start_values(&self.kit);
+        }
+        // SW-06: Edge Weight's Weight field starts at its last value (an
+        // amount it keeps, unlike other tools' amounts).
+        if tool == Tool::EdgeCrease {
+            kept.shift = p.shift;
+        }
+        kept
     }
 
     /// These values with every amount ([`PARAMETER_AMOUNTS`]) back at its
@@ -360,6 +385,7 @@ fn read_every_key(p: &mut ToolPresets, saved: &serde_json::Map<String, serde_jso
     p.read_saved::<crate::slicing::drill::AxisDrillPreset>(saved);
     p.read_saved::<crate::slicing::drill::SolidDrillPreset>(saved);
     p.read_saved::<crate::slicing::slice::SlicePreset>(saved);
+    p.read_saved::<crate::tools::tool_preset::SmoothBrushPreset>(saved);
     p.read_saved::<crate::transforms::freeze::FreezePreset>(saved);
     p.read_saved::<crate::uv::uv_atlas::UvAtlasPreset>(saved);
     p.read_saved::<crate::uv::uv_tools::UvPackPreset>(saved);

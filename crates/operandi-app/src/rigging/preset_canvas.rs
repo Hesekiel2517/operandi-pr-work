@@ -1,0 +1,787 @@
+//! A tool preset's graph on the Schematic panel, the level
+//! `preset:<id>` (node graph plan 5.2, #1732; spec page 05 section 5,
+//! NG-289..299). The graph is a second view of the preset's row, as the
+//! Tool Presets form is (NG-294): each frame it is built from the row
+//! (`operandi_core::tool_preset_graph`), and every edit saves the whole
+//! row with `operandi.toolPreset.save`, one undo step (NG-299).
+//!
+//! - Tool → layers in pipe order → Preset, laid out along a row; a falloff
+//!   layer's falloff node sits under it (NG-290, NG-291, NG-296);
+//! - each value is a row of its node, `Name: Value`, orange when exposed;
+//!   click it to change it or expose it (NG-292, NG-297);
+//! - drop a layer on a chain wire to move it there; right-click empty
+//!   space (end of the chain) or a chain wire (into it), or Tab, for the
+//!   Add menu of the slots not used yet; Delete removes the selected
+//!   layer (NG-297);
+//! - wires come from the recipe: dragging one from a port is refused with
+//!   the reason (NG-293);
+//! - a factory preset's graph is read only, with Duplicate (NG-298).
+//!
+//! A user preset keeps where its nodes sit (`layout`); moving, adding or
+//! removing a layer lays the chain out again (NG-296).
+
+use super::schematic_canvas::{PresetNav, rig_style};
+use crate::node_canvas::canvas::{CanvasInput, show_fitting};
+use crate::node_canvas::events::{CanvasEvent, MoveEnd};
+use crate::node_canvas::gesture::CanvasState;
+use crate::node_canvas::model::{
+    Badge, BoxId, BoxLook, CanvasBox, CanvasModel, Display, Interaction, Port, PortDrag, PortRef,
+    Side, Wire,
+};
+use crate::node_canvas::view::CanvasView;
+use crate::unavailable::Gate;
+use crate::*;
+use eframe::egui::{Pos2, Rect};
+use operandi_core::nodes::graph_model::PortType;
+use operandi_core::tool_preset_graph::{self as pg, PresetGraph, PresetNode, Role};
+use operandi_core::tool_preset_user::{self as user, Table, Value};
+
+/// A box's width, in page units (mockup `NW`).
+const BOX_W: f32 = 176.;
+/// The header's height, in page units.
+const HEADER_H: f32 = 24.;
+/// A row's height: the rig's (NG-75).
+const ROW_H: f32 = 20.75;
+/// From one chain node's left edge to the next one's.
+const STEP_X: f32 = BOX_W + 60.;
+/// From a falloff layer's bottom to its falloff node's top.
+const FALLOFF_GAP: f32 = 50.;
+/// A value row's port name: this, then its key (`v:falloff.shape`).
+const VALUE: &str = "v:";
+/// A chain wire's id: this, then its place.
+const CHAIN_WIRE: &str = "chain:";
+
+/// One Schematic panel's preset level state (parked with the panel).
+#[derive(Default)]
+pub(crate) struct PresetLevel {
+    /// The preset shown, by id.
+    pub(crate) id: Option<String>,
+    canvas: CanvasState,
+    view: CanvasView,
+    /// The selected node, by key.
+    pub(crate) selected: Option<String>,
+    /// The selected chain wire, by place (NG-456).
+    pub(crate) selected_wire: Option<usize>,
+    /// The box being dragged and its top-left corner, in page units.
+    drag: Option<(String, Pos2)>,
+    /// The chain wire a dragged layer is over: where it goes (NG-297).
+    pub(super) drop_wire: Option<usize>,
+    /// The open Add menu: the chain wire it adds into (`None`: the end),
+    /// and where it opened on screen.
+    pub(crate) menu: Option<(Option<usize>, Pos2)>,
+    /// The value row being edited, and where its editor opened.
+    pub(crate) edit: Option<(String, Pos2)>,
+    /// A number being typed or dragged in the value editor, saved when
+    /// the drag or the typing ends (one undo step).
+    number: Option<f64>,
+    /// The pointer on screen this frame: where a menu opens.
+    pointer: Pos2,
+    fit_selected: bool,
+}
+
+impl PresetLevel {
+    /// Fit All or Fit Selected on the next frame (NG-151, NG-152).
+    pub(crate) fn fit(&mut self, selected: bool) {
+        self.view.fitted = false;
+        self.fit_selected = selected && self.selected.is_some();
+    }
+
+    pub(crate) fn zoom(&self) -> f32 {
+        self.view.zoom
+    }
+
+    pub(crate) fn zoom_reset(&mut self) {
+        self.view.zoom = 1.;
+    }
+
+    /// Show preset `id`: a fresh view, fitted on first show.
+    pub(crate) fn open(&mut self, id: &str) {
+        if self.id.as_deref() != Some(id) {
+            *self = Self {
+                id: Some(id.to_owned()),
+                ..Self::default()
+            };
+        }
+    }
+}
+
+/// A node's box height: its header and a row per port or note.
+fn box_height(n: &PresetNode) -> f32 {
+    let ports = usize::from(n.chain.0 || n.chain.1) + usize::from(n.falloff);
+    let rows = ports + n.rows.len() + n.notes.len();
+    HEADER_H + ROW_H * rows.max(1) as f32
+}
+
+/// Where each node sits: its saved place, else the chain along a row and
+/// the falloff node under its layer (NG-296).
+fn places(g: &PresetGraph, table: &Table) -> Vec<Pos2> {
+    let mut x = 0.;
+    let mut at: Vec<Pos2> = Vec::new();
+    for n in &g.nodes {
+        let p = if n.role == Role::Falloff {
+            let layer = g
+                .nodes
+                .iter()
+                .zip(&at)
+                .find(|(m, _)| m.falloff && m.role == Role::Layer);
+            layer.map_or(Pos2::new(x, 200.), |(m, p)| {
+                Pos2::new(p.x - STEP_X / 2., p.y + box_height(m) + FALLOFF_GAP)
+            })
+        } else {
+            let p = Pos2::new(x, 0.);
+            x += STEP_X;
+            p
+        };
+        at.push(pg::place(table, &n.key).map_or(p, |[x, y]| Pos2::new(x, y)));
+    }
+    at
+}
+
+/// A value's port type, for its icon: an on/off, a number, else a choice.
+fn value_type(table: &Table, key: &str) -> PortType {
+    match pg::value(table, key) {
+        Some(Value::Boolean(_)) => PortType::Boolean,
+        Some(Value::Float(_) | Value::Integer(_)) => PortType::Number,
+        _ => PortType::Integer,
+    }
+}
+
+fn port(name: &str, label: String, side: Side, row: usize, ty: &PortType, why: &str) -> Port {
+    let (colour, shape) = crate::node_canvas::port_icons::card_look(ty);
+    Port {
+        name: name.to_owned(),
+        side,
+        y: HEADER_H + ROW_H * (row as f32 + 0.5),
+        label: Some(label),
+        colour,
+        shape,
+        drag: PortDrag::Refuse(why.to_owned()),
+        declared: true,
+        ..Port::default()
+    }
+}
+
+fn preset_box(
+    ui: &Ui,
+    g: &PresetGraph,
+    table: &Table,
+    n: &PresetNode,
+    at: Pos2,
+    selected: bool,
+) -> CanvasBox {
+    let why = if g.editable {
+        pg::STRAIGHT_CHAIN
+    } else {
+        pg::READ_ONLY
+    };
+    let mut ports = Vec::new();
+    if n.chain.0 {
+        ports.push(port(
+            pg::CHAIN,
+            pg::CHAIN.into(),
+            Side::Input,
+            0,
+            &PortType::Tool,
+            why,
+        ));
+    }
+    if n.chain.1 {
+        ports.push(port(
+            pg::CHAIN,
+            pg::CHAIN.into(),
+            Side::Output,
+            0,
+            &PortType::Tool,
+            why,
+        ));
+    }
+    let mut row = usize::from(n.chain.0 || n.chain.1);
+    if n.falloff {
+        let side = if n.role == Role::Falloff {
+            Side::Output
+        } else {
+            Side::Input
+        };
+        ports.push(port(
+            "falloff",
+            "falloff".into(),
+            side,
+            row,
+            &PortType::Falloff,
+            why,
+        ));
+        row += 1;
+    }
+    for (i, r) in n.rows.iter().enumerate() {
+        let ty = value_type(table, &r.key);
+        let mut p = port(
+            &format!("{VALUE}{}", r.key),
+            format!("{}: {}", r.label, r.value),
+            Side::Input,
+            row + i,
+            &ty,
+            why,
+        );
+        if r.exposed {
+            p.label_colour = Some(super::schematic_look::MARK);
+        }
+        ports.push(p);
+    }
+    let stripe = match n.role {
+        Role::Layer => Some(super::schematic_look::STEP_STRIPE),
+        Role::Falloff => Some(super::schematic_look::FALLOFF_STRIPE),
+        Role::Tool => Some(super::schematic_look::LINK_STRIPE),
+        Role::Preset => None,
+    };
+    let mut look = super::schematic_look::node_look(ui.visuals().text_color(), stripe);
+    if n.role == Role::Preset {
+        look.header = Some(super::schematic_look::LOCKED_HEADER);
+    }
+    CanvasBox {
+        id: BoxId::new(&n.key),
+        rect: [at.x, at.y, BOX_W, box_height(n)],
+        ports,
+        hidden: false,
+        title: n.label.clone(),
+        icon: None,
+        header_h: HEADER_H,
+        look: BoxLook {
+            fill: super::schematic_look::NODE_FILL,
+            locked: !g.editable,
+            badge: n.place.map(|p| Badge::Number(p as u32)),
+            ..look
+        },
+        selected,
+        movable: g.editable,
+        opens: false,
+        display: Display::Expanded,
+        raised: false,
+        banks: None,
+        resize_min: None,
+    }
+}
+
+/// The level as the canvas shows it.
+pub(crate) fn preset_model(
+    ui: &Ui,
+    g: &PresetGraph,
+    table: &Table,
+    state: &PresetLevel,
+) -> CanvasModel {
+    let mut at = places(g, table);
+    if let Some((key, to)) = &state.drag
+        && let Some(i) = g.nodes.iter().position(|n| n.key == *key)
+    {
+        at[i] = *to;
+    }
+    let boxes = g
+        .nodes
+        .iter()
+        .zip(&at)
+        .map(|(n, p)| {
+            preset_box(
+                ui,
+                g,
+                table,
+                n,
+                *p,
+                state.selected.as_deref() == Some(n.key.as_str()),
+            )
+        })
+        .collect();
+    let lit = [state.selected_wire, state.drop_wire];
+    let wires = g
+        .wires
+        .iter()
+        .map(|w| Wire {
+            id: wire_id(w),
+            selected: w.chain.is_some() && lit.contains(&w.chain),
+            from: PortRef::new(&w.from, w.port, Side::Output),
+            to: PortRef::new(&w.to, w.port, Side::Input),
+            colour: crate::node_canvas::port_icons::card_colour(&PortType::Tool),
+            ..Wire::default()
+        })
+        .collect();
+    CanvasModel {
+        interaction: Interaction::Edit,
+        boxes,
+        wires,
+        ..CanvasModel::default()
+    }
+}
+
+fn wire_id(w: &pg::PresetWire) -> String {
+    match w.chain {
+        Some(n) => format!("{CHAIN_WIRE}{n}"),
+        None => "falloff".into(),
+    }
+}
+
+/// A chain wire's place, from its id.
+fn chain_place(id: &str) -> Option<usize> {
+    id.strip_prefix(CHAIN_WIRE)?.parse().ok()
+}
+
+impl Operandi {
+    /// The preset level's body on the current Schematic panel.
+    pub(crate) fn preset_level_body(&mut self, ui: &mut Ui) {
+        let Some(id) = self.schematic.preset.id.clone() else {
+            return;
+        };
+        let (Some(table), Ok(g)) = (user::source(&id), pg::build(&id)) else {
+            ui.weak(format!("No tool preset called {id}"));
+            return;
+        };
+        if !g.editable {
+            self.preset_read_only_banner(ui, &id);
+        }
+        let model = preset_model(ui, &g, &table, &self.schematic.preset);
+        let mut style = rig_style(ui);
+        style.wire_spread = self.wire_spread_of();
+        style.group_moves = false;
+        let accepts = |_: &PortRef, _: &PortRef| false;
+        let input = CanvasInput {
+            model: &model,
+            style: &style,
+            nav: &PresetNav(&self.input_preferences),
+            accepts: &accepts,
+            tool: None,
+            outside_wire: None,
+            pinned: None,
+        };
+        let state = &mut self.schematic.preset;
+        let only = std::mem::take(&mut state.fit_selected)
+            .then(|| state.selected.clone())
+            .flatten();
+        let fit = (!state.view.fitted).then(|| fit_bounds(&model, only.as_deref()));
+        let out = show_fitting(ui, &mut state.canvas, &mut state.view, &input, fit);
+        state.view.fitted = true;
+        let over = ui.rect_contains_pointer(out.response.rect);
+        if let Some(p) = ui.ctx().pointer_latest_pos() {
+            state.pointer = p;
+        }
+        // The chain wire under a dragged layer lights up (NG-297).
+        let dragging_layer = state
+            .drag
+            .as_ref()
+            .is_some_and(|(k, _)| k.starts_with("layer:"));
+        state.drop_wire = out
+            .hover
+            .wire
+            .as_deref()
+            .filter(|_| dragging_layer)
+            .and_then(chain_place);
+        paint_notes(ui, &g, &table, &self.schematic.preset, out.transform);
+        for event in out.events {
+            self.preset_event(&g, &table, event);
+        }
+        // NG-297: Tab opens the Add menu, into the selected wire or at the end.
+        if over
+            && self.schematic.preset.menu.is_none()
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
+        {
+            let into = self.schematic.preset.selected_wire;
+            self.preset_open_menu(&g, into, self.schematic.preset.pointer);
+        }
+        self.preset_add_menu(ui, &g, &table);
+        self.preset_value_editor(ui, &g, &table);
+    }
+
+    /// NG-298: a factory preset's banner, with Duplicate.
+    fn preset_read_only_banner(&mut self, ui: &mut Ui, id: &str) {
+        ui.horizontal(|ui| {
+            ui.colored_label(super::schematic_look::MARK, pg::READ_ONLY);
+            if ui
+                .button("Duplicate")
+                .on_hover_text("Make your own editable copy\noperandi.toolPreset.duplicate")
+                .clicked()
+            {
+                self.execute(&format!("operandi.toolPreset.duplicate preset:{id}"));
+                if let Some(copy) = self.tool_presets.selected.clone() {
+                    self.preset_show(&copy);
+                }
+            }
+        });
+    }
+
+    /// Saves `table` as preset `id`'s row: one undo step (NG-299), the
+    /// line the form's edits save with (UIC-01).
+    pub(super) fn preset_save(&mut self, id: &str, table: &Table) {
+        let json = serde_json::to_string(table).unwrap_or_default();
+        self.execute(&format!("operandi.toolPreset.save preset:{id} row:{json}"));
+        // An edit of the label may rename the row; the level follows it.
+        if let Some(new_id) = table.get("id").and_then(|v| v.as_str())
+            && new_id != id
+            && user::is_user(new_id)
+        {
+            self.schematic.preset.id = Some(new_id.to_owned());
+        }
+    }
+
+    /// Changes `table` with `change` and saves it, or says why not.
+    fn preset_change(
+        &mut self,
+        g: &PresetGraph,
+        table: &Table,
+        change: impl FnOnce(&mut Table) -> std::result::Result<(), String>,
+    ) {
+        if !g.editable {
+            self.status = pg::READ_ONLY.into();
+            return;
+        }
+        let mut t = table.clone();
+        match change(&mut t) {
+            Ok(()) if t != *table => self.preset_save(&g.id, &t),
+            Ok(()) => {}
+            Err(e) => self.status = e,
+        }
+    }
+
+    /// A test's edit of preset `id`, the way a gesture makes one.
+    #[cfg(test)]
+    pub(super) fn preset_change_for_test(
+        &mut self,
+        id: &str,
+        change: impl FnOnce(&mut Table) -> std::result::Result<(), String>,
+    ) {
+        let g = pg::build(id).unwrap();
+        let table = user::source(id).unwrap();
+        self.preset_change(&g, &table, change);
+    }
+
+    pub(super) fn preset_event(&mut self, g: &PresetGraph, table: &Table, event: CanvasEvent) {
+        match event {
+            CanvasEvent::BoxMoved { id, to } => {
+                self.schematic.preset.drag = Some((id.0, Pos2::new(to[0], to[1])));
+            }
+            CanvasEvent::MoveEnded { id, to, end, .. } => {
+                self.schematic.preset.drag = None;
+                let onto = self.schematic.preset.drop_wire.take();
+                if end != MoveEnd::Finished {
+                    return;
+                }
+                let key = id.0;
+                match (key.strip_prefix("layer:"), onto) {
+                    (Some(slot), Some(place)) => {
+                        let slot = slot.to_owned();
+                        self.preset_change(g, table, |t| pg::move_layer(t, &slot, place));
+                    }
+                    _ => self.preset_change(g, table, |t| {
+                        pg::set_place(t, &key, to);
+                        Ok(())
+                    }),
+                }
+            }
+            CanvasEvent::Clicked(hits) => {
+                let state = &mut self.schematic.preset;
+                state.selected = hits.node.as_ref().map(|n| n.0.clone());
+                state.selected_wire = hits
+                    .wire
+                    .as_deref()
+                    .filter(|_| hits.node.is_none())
+                    .and_then(chain_place);
+                state.menu = None;
+                state.number = None;
+                state.edit = hits
+                    .port
+                    .and_then(|p| p.port.strip_prefix(VALUE).map(str::to_owned))
+                    .map(|key| (key, state.pointer));
+            }
+            CanvasEvent::ContextMenu { hits, screen, .. } => {
+                if !g.editable {
+                    self.status = pg::READ_ONLY.into();
+                } else if hits.node.is_none() {
+                    let into = hits.wire.as_deref().and_then(chain_place);
+                    self.preset_open_menu(g, into, screen);
+                }
+            }
+            CanvasEvent::DeleteKey { .. } => self.preset_delete(g, table),
+            CanvasEvent::Refused(why) => self.status = why,
+            _ => {}
+        }
+    }
+
+    /// Delete: the selected layer, its falloff node with it (NG-297).
+    fn preset_delete(&mut self, g: &PresetGraph, table: &Table) {
+        let Some(key) = self.schematic.preset.selected.clone() else {
+            return;
+        };
+        let slot = match g.node(&key).map(|n| n.role) {
+            Some(Role::Layer) => key.trim_start_matches("layer:").to_owned(),
+            Some(Role::Falloff) => "falloff".to_owned(),
+            Some(_) => {
+                self.status =
+                    "The Tool and Preset nodes are the chain's two ends: they stay".into();
+                return;
+            }
+            None => return,
+        };
+        self.schematic.preset.selected = None;
+        self.preset_change(g, table, |t| pg::remove_layer(t, &slot));
+    }
+
+    fn preset_open_menu(&mut self, g: &PresetGraph, into: Option<usize>, at: Pos2) {
+        if g.editable {
+            self.schematic.preset.menu = Some((into, at));
+        } else {
+            self.status = pg::READ_ONLY.into();
+        }
+    }
+
+    /// The Add menu: the slots the recipe doesn't use yet (NG-297).
+    fn preset_add_menu(&mut self, ui: &Ui, g: &PresetGraph, table: &Table) {
+        let Some((into, at)) = self.schematic.preset.menu else {
+            return;
+        };
+        let used: Vec<String> = pg::layers(table)
+            .iter()
+            .filter_map(|l| l.get("slot").and_then(|v| v.as_str()).map(str::to_owned))
+            .collect();
+        let mut picked = None;
+        let mut close = false;
+        egui::Area::new(egui::Id::new("preset_level_menu"))
+            .fixed_pos(at)
+            .order(egui::Order::Foreground)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::menu(ui.style()).show(ui, |ui| {
+                    ui.weak(if into.is_some() {
+                        "Add a layer into this wire"
+                    } else {
+                        "Add a layer (end of the chain)"
+                    });
+                    let mut any = false;
+                    for (slot, name) in pg::SLOTS {
+                        if used.iter().any(|u| u == slot) {
+                            continue;
+                        }
+                        any = true;
+                        if ui.button(name).clicked() {
+                            picked = Some(slot);
+                        }
+                    }
+                    if !any {
+                        ui.weak("Every slot is used: one layer per slot");
+                    }
+                    ui.separator();
+                    close = ui.button("Cancel").clicked();
+                });
+            });
+        if let Some(slot) = picked {
+            self.schematic.preset.menu = None;
+            self.preset_change(g, table, |t| pg::add_layer(t, slot, into));
+        } else if close || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.schematic.preset.menu = None;
+        }
+    }
+
+    /// The clicked value's editor: its value and whether it is exposed
+    /// (NG-292, NG-297). Each change is one undo step.
+    fn preset_value_editor(&mut self, ui: &Ui, g: &PresetGraph, table: &Table) {
+        let Some((key, at)) = self.schematic.preset.edit.clone() else {
+            return;
+        };
+        let Some(old) = pg::value(table, &key) else {
+            self.schematic.preset.edit = None;
+            return;
+        };
+        let name = key.split_once('.').map_or(key.as_str(), |(_, n)| n);
+        let exposed = pg::exposed(table).contains(&key);
+        let mut new_value = None;
+        let mut expose = false;
+        let mut close = false;
+        let number = &mut self.schematic.preset.number;
+        egui::Area::new(egui::Id::new("preset_value_editor"))
+            .fixed_pos(at)
+            .order(egui::Order::Foreground)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::menu(ui.style()).show(ui, |ui| {
+                    let why = (!g.editable).then_some(pg::READ_ONLY);
+                    ui.gated_ui(why, |ui| {
+                        ui.strong(pg::value_name(name));
+                        new_value = value_widget(ui, name, &old, number);
+                        let mut on = exposed;
+                        expose = ui
+                            .checkbox(&mut on, "Exposed")
+                            .on_hover_text("Shown on the preset's own panel when it runs (NG-292)")
+                            .changed();
+                    });
+                    if !g.editable {
+                        ui.weak(pg::READ_ONLY);
+                    }
+                    close = ui.button("Close").clicked();
+                });
+            });
+        if let Some(v) = new_value {
+            self.preset_change(g, table, |t| pg::set_value(t, &key, v));
+        }
+        if expose {
+            self.preset_change(g, table, |t| {
+                pg::toggle_exposed(t, &key);
+                Ok(())
+            });
+        }
+        if close || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.schematic.preset.edit = None;
+            self.schematic.preset.number = None;
+        }
+    }
+
+    /// Shows preset `id` on the current Schematic panel (NG-295).
+    pub(crate) fn preset_show(&mut self, id: &str) {
+        self.execute(&format!("operandi.graph.openLevel level:preset:{id}"));
+    }
+
+    /// The Tool Presets form's Graph button: the Schematic, showing `id`.
+    pub(crate) fn tool_preset_open_graph(&mut self, id: &str) {
+        let docked = self.registry_panel_open(crate::panel_registry::PanelKind::Schematic);
+        if !docked && !self.schematic.open {
+            self.execute("operandi.rig.schematicView");
+        }
+        self.preset_show(id);
+    }
+}
+
+impl Operandi {
+    /// Arrange on a preset level: the chain laid out again (NG-296).
+    pub(crate) fn preset_bar_arrange(&mut self, ui: &mut Ui) {
+        use crate::nodes::schematic_bar_widgets::{BarGlyph, bar_icon};
+        let Some(id) = self.schematic.preset.id.clone() else {
+            return;
+        };
+        let (Some(table), Ok(g)) = (user::source(&id), pg::build(&id)) else {
+            return;
+        };
+        let why = if !g.editable {
+            Some(pg::READ_ONLY)
+        } else if !table.contains_key("layout") {
+            Some("Every node is where the layout puts it")
+        } else {
+            None
+        };
+        if bar_icon(
+            ui,
+            BarGlyph::Arrange,
+            false,
+            why,
+            "Arrange: put every node back where the chain's layout puts it (NG-296)",
+        )
+        .clicked()
+        {
+            self.preset_change(&g, &table, |t| {
+                t.remove("layout");
+                Ok(())
+            });
+        }
+    }
+
+    /// Fit All, Fit Selected and the zoom on a preset level.
+    pub(crate) fn preset_bar_frame(&mut self, ui: &mut Ui) {
+        use crate::nodes::schematic_bar_widgets::{BarGlyph, bar_icon, bar_label};
+        bar_label(ui, "Fit");
+        let all = "Fit All: frame every node (Frame All)";
+        if bar_icon(ui, BarGlyph::FitAll, false, None, all).clicked() {
+            self.schematic.preset.fit(false);
+        }
+        let why = self
+            .schematic
+            .preset
+            .selected
+            .is_none()
+            .then_some("Select a node first");
+        let sel = "Fit Selected: frame the selected node (Frame Selection)";
+        if bar_icon(ui, BarGlyph::FitSelected, false, why, sel).clicked() {
+            self.schematic.preset.fit(true);
+        }
+        if crate::nodes::schematic_toolbar::toolbar_zoom(ui, self.schematic.preset.zoom()) {
+            self.schematic.preset.zoom_reset();
+        }
+    }
+}
+
+/// The widget for one value; returns the new value once it is set (a
+/// number when its drag or typing ends).
+fn value_widget(ui: &mut Ui, key: &str, old: &Value, number: &mut Option<f64>) -> Option<Value> {
+    match old {
+        Value::Boolean(on) => {
+            let mut v = *on;
+            ui.checkbox(&mut v, "On")
+                .changed()
+                .then_some(Value::Boolean(v))
+        }
+        Value::String(word) => {
+            let choices = crate::presets::tool_presets_form::choices(key)?;
+            let mut picked = None;
+            crate::controls::dropdown::ComboBox::from_id_salt("preset_value_choice")
+                .selected_text(pg::words(word))
+                .show_ui(ui, |ui| {
+                    for (w, name) in choices {
+                        if ui.selectable_label(w == word, *name).clicked() {
+                            picked = Some(Value::String((*w).into()));
+                        }
+                    }
+                });
+            picked
+        }
+        Value::Float(_) | Value::Integer(_) => {
+            let was = old
+                .as_float()
+                .or_else(|| old.as_integer().map(|i| i as f64))?;
+            let n = number.get_or_insert(was);
+            let r = ui.add(egui::DragValue::new(n).speed(0.1));
+            let done = r.drag_stopped() || r.lost_focus();
+            (done && (*n - was).abs() > f64::EPSILON).then_some(Value::Float(*n))
+        }
+        _ => {
+            ui.weak(pg::value_text(old));
+            None
+        }
+    }
+}
+
+/// The Preset node's lines, "From the user: …" and "Exposed: …"
+/// (NG-290, NG-292), in its rows.
+fn paint_notes(
+    ui: &Ui,
+    g: &PresetGraph,
+    table: &Table,
+    state: &PresetLevel,
+    transform: crate::node_canvas::view::Transform,
+) {
+    let at = places(g, table);
+    let Some((n, p)) = g
+        .nodes
+        .iter()
+        .zip(&at)
+        .find(|(n, _)| n.role == Role::Preset)
+    else {
+        return;
+    };
+    let p = match &state.drag {
+        Some((k, to)) if *k == n.key => *to,
+        _ => *p,
+    };
+    let first = usize::from(n.chain.0 || n.chain.1);
+    let zoom = state.view.zoom;
+    let font = egui::FontId::proportional(11. * zoom);
+    for (i, note) in n.notes.iter().enumerate() {
+        let y = p.y + HEADER_H + ROW_H * ((first + i) as f32 + 0.5);
+        let pos = transform.to_screen(Pos2::new(p.x + 12., y));
+        ui.painter().text(
+            pos,
+            egui::Align2::LEFT_CENTER,
+            note,
+            font.clone(),
+            super::schematic_look::PORT_TEXT,
+        );
+    }
+}
+
+/// The page area Fit frames: every node, or only `only`.
+fn fit_bounds(model: &CanvasModel, only: Option<&str>) -> Rect {
+    let bounds = model.page_bounds(|b| only.is_none_or(|k| b.id.0 == k));
+    if bounds.is_negative() {
+        Rect::from_min_max(Pos2::ZERO, Pos2::ZERO)
+    } else {
+        bounds
+    }
+}

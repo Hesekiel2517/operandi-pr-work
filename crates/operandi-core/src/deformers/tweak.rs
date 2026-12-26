@@ -551,7 +551,7 @@ mod tests {
             faces: vec![Face {
                 vertices: vec![0, 1, 2, 3],
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: false,
                 part: None,
                 material_label: None,

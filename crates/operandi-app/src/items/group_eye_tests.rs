@@ -2,7 +2,7 @@
 //! 2026-11-10), clicked in the real list: with Auto Hide Child Items on
 //! (the default) a parent's eye hides its subtree while the children keep
 //! their own eyes, drawn faded; off, only the item. Ctrl+click is a plain
-//! click. Alt+click solos an item with its subtree.
+//! click. Alt+click isolates, a layer over the eyes (UIC-138).
 use crate::items_tree::{EYE, ItemKey};
 use crate::tests::{box_app, draw, draw_held, pointer};
 use crate::tree_list::Cell;
@@ -162,24 +162,99 @@ fn gv06_a_group_locator_works_like_any_parent() {
     assert!(item(&a, child).visible);
 }
 
-#[test]
-fn soloing_keeps_the_subtree_and_works_under_a_hidden_parent() {
+/// Whether item `id` draws in 3D views: its eye shows it and nothing hides
+/// it there (Display settings, a parent's eye, the isolate).
+fn drawn(a: &Operandi, id: u64) -> bool {
+    shown(a, id) && !a.editor.scene.is_display_hidden(id)
+}
+
+/// The family plus two loose meshes: (app, ctx, parent, child, one, two).
+fn family_and_two() -> (Operandi, Context, u64, u64, u64, u64) {
     let (mut a, ctx, parent, child) = family();
     a.run(Command::NewMesh);
-    let other = a.editor.scene.active().unwrap().id;
+    let one = a.editor.scene.active().unwrap().id;
+    a.run(Command::NewMesh);
+    let two = a.editor.scene.active().unwrap().id;
     draw(&mut a, &ctx, SIZE, vec![]);
+    (a, ctx, parent, child, one, two)
+}
+
+/// UIC-138 (as Modo does it, observed 2026-12-22): Alt+click on a selected
+/// item's eye isolates the selection, each with its subtree, as a layer
+/// over the eyes: no eye changes and there's no undo step. Shift+click
+/// adds an item and takes it out again. Alt+click ends it, and every item
+/// shows as its eye says, the one hidden before it stays hidden.
+#[test]
+fn isolate_shows_the_selection_over_the_eyes_and_ends_where_it_began() {
+    let (mut a, ctx, parent, child, one, two) = family_and_two();
+    a.run(Command::NewMesh);
+    let extra = a.editor.scene.active().unwrap().id;
+    draw(&mut a, &ctx, SIZE, vec![]);
+    click_eye(&mut a, &ctx, two, Modifiers::NONE);
+    assert!(!drawn(&a, two), "hidden by its own eye first");
+    a.editor.scene.selection.item = Some(parent);
+    a.editor.scene.selection.also = [one].into();
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let steps = a.editor.history.undo.len();
+    let eyes: Vec<bool> = a.editor.scene.items.iter().map(|i| i.visible).collect();
+    let rest = [extra];
+
     click_eye(&mut a, &ctx, parent, Modifiers::ALT);
-    assert!(shown(&a, parent) && shown(&a, child), "{}", a.status);
-    assert!(!shown(&a, other), "everything else hides");
-    click_eye(&mut a, &ctx, parent, Modifiers::ALT);
-    assert!(shown(&a, other), "Alt+click again brings it back");
-    // Solo of the child while its parent's eye hides it: the child shows,
-    // the parent and the rest don't.
-    click_eye(&mut a, &ctx, parent, Modifiers::NONE);
-    assert!(!shown(&a, child));
+    assert!(
+        drawn(&a, parent) && drawn(&a, child) && drawn(&a, one),
+        "{}",
+        a.status
+    );
+    assert!(
+        rest.iter().all(|&id| !drawn(&a, id)),
+        "the rest is isolated out"
+    );
+    assert!(
+        rest.iter().all(|&id| eye_cell(&a, id) == (true, true)),
+        "eye on, faded"
+    );
+    assert_eq!(eye_cell(&a, parent), (true, false));
+    let now: Vec<bool> = a.editor.scene.items.iter().map(|i| i.visible).collect();
+    assert_eq!(now, eyes, "no eye changes");
+    assert_eq!(a.editor.history.undo.len(), steps, "not an undo step");
+
+    // Shift+click adds an item, and takes it out again.
+    click_eye(&mut a, &ctx, extra, Modifiers::SHIFT);
+    assert!(drawn(&a, extra), "{}", a.status);
+    click_eye(&mut a, &ctx, extra, Modifiers::SHIFT);
+    assert!(!drawn(&a, extra));
+    // A plain click shows the hidden item by its eye, but it stays outside
+    // the isolate until it's added.
+    click_eye(&mut a, &ctx, two, Modifiers::NONE);
+    assert!(item(&a, two).visible && !drawn(&a, two));
+    click_eye(&mut a, &ctx, two, Modifiers::NONE);
+    assert!(!item(&a, two).visible);
+
+    // Alt+click on any eye ends it: back to what the eyes say.
+    click_eye(&mut a, &ctx, extra, Modifiers::ALT);
+    assert!(a.isolate.is_none(), "{}", a.status);
+    assert!(drawn(&a, parent) && drawn(&a, child) && drawn(&a, one) && drawn(&a, extra));
+    assert!(!drawn(&a, two), "hidden by its eye before, hidden after");
+    assert_eq!(eye_cell(&a, extra), (true, false));
+}
+
+/// Alt+click on an item outside the selection isolates that item alone; an
+/// isolated item a hidden parent's eye hides stays hidden (the isolate only
+/// ever hides).
+#[test]
+fn isolate_of_an_unselected_item_takes_it_alone_and_never_shows_what_eyes_hide() {
+    let (mut a, ctx, parent, child, one, two) = family_and_two();
+    a.editor.scene.selection.item = Some(one);
+    a.editor.scene.selection.also = [two].into();
+    draw(&mut a, &ctx, SIZE, vec![]);
     click_eye(&mut a, &ctx, child, Modifiers::ALT);
-    assert!(shown(&a, child), "{}", a.status);
-    assert!(!shown(&a, parent) && !shown(&a, other));
+    assert!(drawn(&a, child), "{}", a.status);
+    assert!(!drawn(&a, parent) && !drawn(&a, one) && !drawn(&a, two));
+    click_eye(&mut a, &ctx, child, Modifiers::ALT);
+    click_eye(&mut a, &ctx, parent, Modifiers::NONE);
+    assert!(!drawn(&a, child), "hidden by its parent's eye");
+    click_eye(&mut a, &ctx, child, Modifiers::ALT);
+    assert!(!drawn(&a, child) && !drawn(&a, one));
 }
 
 #[test]

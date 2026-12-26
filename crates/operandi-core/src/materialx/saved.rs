@@ -19,15 +19,17 @@
 //! polygons: renders and exports use it, so the scene renders as it was
 //! saved. A pin holds only until the layers that shade those polygons
 //! change (an edit in the Shader Tree is a new truth), and a save writes
-//! whichever is in force. The viewport still draws the layers
+//! whichever is in force. One difference is never pinned: the reflection of
+//! files from before SPA-01, which take today's. The viewport still draws the layers
 //! (provisional, MXG-Q12).
 //!
 //! Older scenes carry no graphs; they open from their layers and save
 //! their graphs from then on (the upgrade), which is exact because the
 //! graphs are made by the same code that renders them.
 use super::tree;
-use crate::shader_eval::{Context, Principled};
-use crate::shader_tree::ShaderTree;
+use crate::geometry::shared::Shared;
+use crate::shader_eval::{Context, Expr, Input, Principled, SPECULAR_IOR, Surface};
+use crate::shader_tree::{ShaderTree, ShadingModel};
 use crate::texture_locator::LocatorFrame;
 use crate::{Result, Scene};
 use serde::{Deserialize, Serialize};
@@ -95,15 +97,22 @@ pub struct Pin {
     pub name: String,
 }
 
-/// The pins of an open scene (`Scene::material_pins`).
+/// The pins of an open scene (`Scene::material_pins`). Copies of a scene
+/// share them: the view copies and compares the scene several times a
+/// frame, and every pin holds two whole surfaces (#2239).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Pins(Vec<Pin>);
+pub struct Pins(Shared<Vec<Pin>>);
 impl Pins {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
     pub fn iter(&self) -> impl Iterator<Item = &Pin> {
         self.0.iter()
+    }
+    /// Whether both are one list in memory, so copying and comparing them
+    /// costs nothing however many pins there are.
+    pub fn shared_with(&self, other: &Pins) -> bool {
+        Shared::same(&self.0, &other.0)
     }
 }
 
@@ -168,7 +177,10 @@ pub fn saves_graphs(scene: &Scene) -> bool {
 fn each_context(scene: &Scene, mut f: impl FnMut(&Context, &ShaderTree)) {
     let tree = scene.shading_tree();
     for item in &scene.items {
-        if !item.is_mesh() || item.mesh.faces.is_empty() {
+        // Read in whichever form the mesh rests, so saving doesn't open a
+        // packed mesh (huge-scene E3b).
+        let mesh = item.mesh.read().as_read();
+        if !item.is_mesh() || mesh.polygon_count() == 0 {
             continue;
         }
         // Copies shade as their prototype, which is saved for itself.
@@ -177,8 +189,8 @@ fn each_context(scene: &Scene, mut f: impl FnMut(&Context, &ShaderTree)) {
         }
         let ancestors = scene.item_ancestors(item.id);
         let locators = scene.locator_frames(item.id);
-        let mut sets: Vec<Vec<&str>> = vec![Vec::new(); item.mesh.faces.len()];
-        for (name, faces) in &item.mesh.attributes.polygon_sets {
+        let mut sets: Vec<Vec<&str>> = vec![Vec::new(); mesh.polygon_count()];
+        for (name, faces) in &mesh.attributes().polygon_sets {
             for &face in faces {
                 if let Some(list) = sets.get_mut(face as usize) {
                     list.push(name.as_str());
@@ -186,12 +198,8 @@ fn each_context(scene: &Scene, mut f: impl FnMut(&Context, &ShaderTree)) {
             }
         }
         let mut seen: std::collections::HashSet<(&str, Option<&str>, &[&str])> = Default::default();
-        for (index, face) in item.mesh.faces.iter().enumerate() {
-            let key = (
-                face.material.as_str(),
-                face.part.as_deref(),
-                sets[index].as_slice(),
-            );
+        for (index, set) in sets.iter().enumerate() {
+            let key = (mesh.material(index), mesh.part(index), set.as_slice());
             if !seen.insert(key) {
                 continue;
             }
@@ -257,6 +265,7 @@ fn reference_frames(frames: &[LocatorFrame]) -> Option<Vec<LocatorFrame>> {
                 normal_to_locator: mat3(f.id, 2),
                 normal_to_space: mat3(f.id, 3),
                 front: f.front.map(|_| mat4(f.id, 4)),
+                dots: f.dots.clone(),
             })
         })
         .collect()
@@ -396,6 +405,33 @@ pub fn graphs(scene: &Scene) -> SavedGraphs {
     out
 }
 
+/// Whether `graph` is `layers` (what `surface` gives) but for the weaker
+/// reflection files from before SPA-01 (2026-12-23) hold: every shading
+/// model reflected as Principled does, at IOR 1.5. The other models now
+/// reflect the full Specular Amount in existing scenes too (the
+/// maintainer), so such a graph isn't pinned. They never write IOR 1.5
+/// themselves, except for an amount of 4 %, where both looks agree.
+fn only_reflects_as_before_spa_01(
+    graph: &Principled,
+    layers: &Principled,
+    surface: &Surface,
+) -> bool {
+    if surface.shading_model == ShadingModel::Principled || surface.use_refractive_index {
+        return false;
+    }
+    let old_ior = graph
+        .inputs
+        .iter()
+        .any(|(i, v)| *i == Input::Ior && *v == Expr::scalar(SPECULAR_IOR));
+    let mut now = graph.clone();
+    for ((input, value), (other, new)) in now.inputs.iter_mut().zip(&layers.inputs) {
+        if input == other && matches!(input, Input::Ior | Input::SpecularIorLevel) {
+            *value = new.clone();
+        }
+    }
+    old_ior && now == *layers
+}
+
 /// On open: reads the saved graphs and pins each one whose polygons the
 /// layers would now render differently. Returns a note per pinned
 /// material. A binding whose polygons are gone (the file was edited) is
@@ -448,7 +484,8 @@ pub fn open(scene: &mut Scene, saved: &SavedGraphs) -> Result<Vec<String>> {
                 return;
             }
         }
-        let layers = tree.evaluate(ctx).principled();
+        let evaluated = tree.evaluate(ctx);
+        let layers = evaluated.principled();
         let graph = if saved_graph.placed {
             match tree::read(&place(&saved_graph.materialx, ctx.locators)) {
                 Ok(p) => p,
@@ -457,7 +494,7 @@ pub fn open(scene: &mut Scene, saved: &SavedGraphs) -> Result<Vec<String>> {
         } else {
             read[g].clone()
         };
-        if graph == layers {
+        if graph == layers || only_reflects_as_before_spa_01(&graph, &layers, &evaluated) {
             return;
         }
         let name = saved_graph.name.clone();
@@ -473,6 +510,6 @@ pub fn open(scene: &mut Scene, saved: &SavedGraphs) -> Result<Vec<String>> {
             name,
         });
     });
-    scene.material_pins = Pins(pins);
+    scene.material_pins = Pins(Shared::new(pins));
     Ok(notes)
 }
