@@ -11,6 +11,5 @@
 - Layouts save a view's own numbers (WP-91), so a flat view opens right whatever plane the scene has. No change to the scene file.
 - Our choices, from the spec: switching a view's type keeps the scene point in its middle (WP-94), and a saved plane opens with the views turned (WP-100).
 - An unturned plane that faces sideways only moves the views (WP-95), and one aligned to an upright face turns them (WP-90). Both used to be saved without a turn, so `fixed_with_frame` now stores the turn for every plane except the ground's own axes, and `Workplane::unturned` makes the other kind. Planes aligned to an upright face and saved before this read as unturned until they're aligned again.
-- **Bottom** stays half a turn from WP-90's, as our Bottom view always was (WP-Q15).
 - Not measured: `docs/questions/flat-views-on-the-work-plane.md`.
 - Tests: `view/turned_view_tests.rs`, with the spec's planes T and M. Not checked by hand on a Mac.
