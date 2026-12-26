@@ -45,6 +45,11 @@ Whitewater never pushes the liquid. So when you change a setting here, the liqui
 - **Most Particles**: no more whitewater is made while this many particles are there.
 - **Seed**: another seed gives another whitewater of the same kind.
 
+**Look**
+- **Size**: a new particle's size. 1 shows the points and [Instancer](../duplicate/index.md) copies as they are, 0.5 half as big. It is the particle's `scale` value, so a [rule](#rules-mist-and-emitters) can read it as `@scale` and change it, for example to make spray smaller than foam.
+- **Size Random**: how much smaller or bigger each particle is, by chance, from 0 (all the same) to 1 (from nothing up to twice the size).
+- **Show Spray**, **Show Foam**, **Show Bubbles**: off leaves that kind out of the item's points, and so out of an Instancer or a [Particle Surface](particle-surface.md) on them. The kind is still simulated, so switching it back on shows it at once, without simulating again.
+
 When you set a **From** above its **To**, the **To** moves up with it, and the other way round.
 
 Under the rows the tab says how many particles there are at the frame shown, or why the whitewater makes nothing (for example when its liquid is switched off).
@@ -54,7 +59,8 @@ Under the rows the tab says how many particles there are at the frame shown, or 
 - Too little whitewater: raise the two rates first, then lower **Speed From** and **Speed To**.
 - Whitewater everywhere, even on calm water: raise **Speed From**, or raise **Crest Sharpness From**.
 - A finer liquid (a smaller **Resolution**) makes more and finer whitewater, because there are more voxels to make it.
-- Each point carries which kind it is, the way a [Particles](particles.md) item's points carry which mesh they show. An [Instancer](../duplicate/index.md) with the Whitewater item as its point source and three meshes shows the first on spray, the second on foam and the third on bubbles.
+- Each point carries which kind it is, the way a [Particles](particles.md) item's points carry which mesh they show. An [Instancer](../duplicate/index.md) with the Whitewater item as its point source and three meshes shows the first on spray, the second on foam and the third on bubbles. Give each mesh its own material to shade the three kinds differently in a render.
+- To wrap only the foam in a Particle Surface, switch off **Show Spray** and **Show Bubbles**.
 - A [Particle Surface](particle-surface.md) can wrap whitewater like any other points.
 - Bodies of the solver keep whitewater out when the liquid's **Collide** is on: spray that hits a still body is gone, foam and bubbles stay in front of it. A moving body pushes whitewater ahead and takes it along, so a paddle or a ship's bow throws spray instead of swallowing it.
 
@@ -84,12 +90,12 @@ The spray thrown off the landing turns into fine mist that billows up and outwar
 
 ## Scripts
 
-`operandi.physics.whitewater.add` (on the selected liquid) and `operandi.physics.whitewater.set attr:<setting> value:<v>` (enable, source, waveCrestRate, trappedAirRate, waveCrestFrom, waveCrestTo, trappedAirFrom, trappedAirTo, speedFrom, speedTo, foamLifetimeFrom, foamLifetimeTo, buoyancy, bubbleDrag, sprayDrag, maxParticles, seed). `operandi.physics.query` lists the whitewaters under `whitewaters`.
+`operandi.physics.whitewater.add` (on the selected liquid) and `operandi.physics.whitewater.set attr:<setting> value:<v>` (enable, source, waveCrestRate, trappedAirRate, waveCrestFrom, waveCrestTo, trappedAirFrom, trappedAirTo, speedFrom, speedTo, foamLifetimeFrom, foamLifetimeTo, buoyancy, bubbleDrag, sprayDrag, maxParticles, seed, size, sizeRandom, showSpray, showFoam, showBubbles). `operandi.physics.query` lists the whitewaters under `whitewaters`.
 
 ## Good to know
 
 - Whitewater is saved in the scene's simulation cache (`.opsim`) with the liquid.
-- Whitewater has no size of its own yet, and it can't be shown as one kind only.
+- The kinds shown are one choice for the whole item: an Instancer and a Particle Surface on the same Whitewater item see the same kinds.
 - A smoke source and an emitter read the whitewater of the frame just made. A rule on whitewater that reads smoke reads the smoke of the frame before, like every rule.
 - Rules on whitewater run once a frame, not every substep.
 - Names, defaults and ranges are Operandi's own and may still change.
