@@ -643,7 +643,10 @@ impl Operandi {
     /// until the next press (HM-12a). Shared by Move/Transform hauls and
     /// Tweak so they follow the same rule (HM-70).
     pub(crate) fn haul_lock_axis(&mut self, travel: Vec2) -> Option<DVec3> {
-        let axes = crate::draw_tools::plane_axes(self.actual_plane());
+        let mut axes = crate::draw_tools::plane_axes(self.actual_plane());
+        if let Some(turned) = self.camera.turned() {
+            axes = axes.map(|axis| turned.axes * axis);
+        }
         self.lock_axis_among(travel, axes)
     }
     /// `haul_lock_axis` choosing between two given axes (a plane handle's,

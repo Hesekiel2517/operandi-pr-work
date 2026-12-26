@@ -421,7 +421,12 @@ pub(super) fn polygon_set_tags(
     let mut members: Vec<Vec<&str>> = vec![Vec::new(); mesh.faces.len()];
     let mut written_face = vec![false; mesh.faces.len()];
     kept.iter().for_each(|&f| written_face[f] = true);
-    for (set, faces) in sets {
+    for bookmark in crate::workplane_bookmarks::bookmark_names(mesh) {
+        notes.push(format!(
+            "{name}: work plane bookmark '{bookmark}' was not exported"
+        ));
+    }
+    for (set, faces) in crate::workplane_bookmarks::named_polygon_sets(&mesh.attributes) {
         if set.is_empty() {
             notes.push(format!(
                 "{name}: a polygon selection set with no name was not exported"

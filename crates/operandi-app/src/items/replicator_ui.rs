@@ -159,6 +159,7 @@ impl Operandi {
                 });
             });
         });
+        self.only_where_rows(ui, item.id, &mut next.only, ONLY_WHERE_HINT);
         // UIC-301: the Properties rows open their command’s guide page.
         self.help_region(
             section.response.rect.intersect(ui.clip_rect()),
@@ -193,6 +194,29 @@ impl Operandi {
                 });
             }
             self.run(Command::SelectItem(Some(cloud)));
+        }
+    }
+
+    /// Only Where's rows on an Instancer's or Particle Surface's tab: a
+    /// typed value name, committed on Enter like a rule's text (empty
+    /// clears the filter), then From and To once there is one.
+    pub(crate) fn only_where_rows(
+        &mut self,
+        ui: &mut Ui,
+        id: u64,
+        only: &mut Option<operandi_core::point_filter::PointFilter>,
+        hint: &str,
+    ) {
+        let name = only.as_ref().map(|o| o.value.clone()).unwrap_or_default();
+        if let Some(t) = self.rule_text(ui, (id, 0, "Only Where"), &name, hint) {
+            let t = t.trim().to_string();
+            *only = (!t.is_empty()).then(|| operandi_core::point_filter::PointFilter {
+                value: t,
+                ..only.clone().unwrap_or_default()
+            });
+        }
+        if let Some(f) = only.as_mut() {
+            only_range_rows(ui, f);
         }
     }
 
@@ -511,6 +535,38 @@ fn random_rows(ui: &mut Ui, next: &mut operandi_core::duplication::replicator::R
         0.0..=100.,
         "Share of the copies drawn in the viewport",
     );
+}
+
+/// Only Where's hint on an Instancer.
+const ONLY_WHERE_HINT: &str = "a weight map's name; empty copies on all";
+
+/// Only Where's From and To: the range of the value a point needs to be
+/// kept. Shared with the Particle Surface tab.
+pub(crate) fn only_range_rows(ui: &mut Ui, f: &mut operandi_core::point_filter::PointFilter) {
+    for (label, v, tip) in [
+        (
+            "Only Where From",
+            &mut f.from,
+            "The smallest value a point is kept with",
+        ),
+        (
+            "Only Where To",
+            &mut f.to,
+            "The largest value a point is kept with",
+        ),
+    ] {
+        crate::option_row::field_row(ui, label, |ui| {
+            ui.add(
+                crate::numeric_tab::DragValue::new(v)
+                    .speed(0.01)
+                    .max_decimals(3),
+            )
+            .on_hover_text(tip);
+        });
+    }
+    if f.from > f.to {
+        f.to = f.from;
+    }
 }
 
 /// Weighted variants (Replicators 2.0): the list of meshes with their

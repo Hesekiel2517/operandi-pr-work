@@ -1,5 +1,10 @@
 //! Cloth and material taking turns through a frame.
 //!
+//! Cloths that meet each other (`cloth_cloth.rs`) step in the same slices,
+//! with or without a material, so each takes the others' push a slice
+//! late, not a frame: a frame late, soft balls thrown at each other
+//! gained energy with every hit until they turned inside out.
+//!
 //! Stepped one after the other once a frame, sand met a sheet where the
 //! sheet was at the frame's start, and the sheet felt the sand's weight
 //! only in its own step after. A light sheet under a heap then sprang back
@@ -36,8 +41,14 @@ const MOST_SLICES: u32 = 20;
 const MOST_XPBD_SLICES: u32 = 4;
 
 impl Stepper {
-    /// Whether the cloth and the material take turns through the frame.
+    /// Whether the cloth steps the frame in slices: with a material that
+    /// meets it, or with cloths that meet each other.
     pub(crate) fn takes_turns(&self) -> bool {
+        self.material_takes_turns() || self.cloths.as_ref().is_some_and(|c| c.meets_itself())
+    }
+
+    /// Whether the cloth and the material take turns through the frame.
+    pub(crate) fn material_takes_turns(&self) -> bool {
         matches!((&self.cloths, &self.mpms), (Some(_), Some(m)) if m.meets_cloth())
     }
 
@@ -86,43 +97,21 @@ impl Stepper {
         (frame, slice): (i32, Slice),
         abort: &Abort,
     ) {
-        let (Some(mpms), Some(cloths)) = (&mut self.mpms, &mut self.cloths) else {
-            return;
-        };
-        mpms.pace_slice(frame, slice);
-        cloths.pace_slice(frame, slice);
-        mpms.see_cloths(&self.cloth_state);
-        let start = self.mpm_state.clone();
-        let movers = if mpms.pushes_bodies() {
-            self.solver.movers()
-        } else {
-            Vec::new()
-        };
-        let (from, to) = slice_states(before, &solved.state, slice);
-        let air =
-            crate::rule_fields::Fields::new(self.smokes.as_ref(), &self.smoke_state, None, &to)
-                .with_free_air(self.free_air.as_ref());
-        let pushes = mpms.step(
-            &mut self.mpm_state,
-            (&from, &to),
-            movers,
-            (frame, &air),
-            abort,
-        );
-        if abort.gave_up() {
-            return;
-        }
-        if !pushes.is_empty() {
-            self.solver.push(&pushes);
-            solved.state.bodies = self.solver.current(frame).state.bodies;
-        }
-        let Some(mpms) = &self.mpms else {
-            return;
-        };
+        let material = self.material_takes_turns();
         let Some(cloths) = &mut self.cloths else {
             return;
         };
-        cloths.push_by_grains(mpms.take_cloth_grains());
+        cloths.pace_slice(frame, slice);
+        let start = material.then(|| self.mpm_state.clone());
+        if material {
+            self.step_material_slice(solved, before, (frame, slice), abort);
+            if abort.gave_up() {
+                return;
+            }
+        }
+        let Some(cloths) = &mut self.cloths else {
+            return;
+        };
         let movers = if cloths.pushes_bodies() {
             self.solver.movers()
         } else {
@@ -150,8 +139,50 @@ impl Stepper {
             self.solver.push(&pushes);
             solved.state.bodies = self.solver.current(frame).state.bodies;
         }
-        if let Some(mpms) = &self.mpms {
-            mpms.resettle(&mut self.mpm_state, &start, (&was, &self.cloth_state));
+        if let (Some(mpms), Some(start)) = (&self.mpms, &start) {
+            mpms.resettle(&mut self.mpm_state, start, (&was, &self.cloth_state));
+        }
+    }
+
+    /// The material's step in a slice, against the cloth where the last
+    /// slice left it; what it did to the cloth goes to the cloth.
+    fn step_material_slice(
+        &mut self,
+        solved: &mut SolvedFrame,
+        before: &FrameState,
+        (frame, slice): (i32, Slice),
+        abort: &Abort,
+    ) {
+        let Some(mpms) = &mut self.mpms else {
+            return;
+        };
+        mpms.pace_slice(frame, slice);
+        mpms.see_cloths(&self.cloth_state);
+        let movers = if mpms.pushes_bodies() {
+            self.solver.movers()
+        } else {
+            Vec::new()
+        };
+        let (from, to) = slice_states(before, &solved.state, slice);
+        let air =
+            crate::rule_fields::Fields::new(self.smokes.as_ref(), &self.smoke_state, None, &to)
+                .with_free_air(self.free_air.as_ref());
+        let pushes = mpms.step(
+            &mut self.mpm_state,
+            (&from, &to),
+            movers,
+            (frame, &air),
+            abort,
+        );
+        if abort.gave_up() {
+            return;
+        }
+        if !pushes.is_empty() {
+            self.solver.push(&pushes);
+            solved.state.bodies = self.solver.current(frame).state.bodies;
+        }
+        if let (Some(mpms), Some(cloths)) = (&self.mpms, &mut self.cloths) {
+            cloths.push_by_grains(mpms.take_cloth_grains());
         }
     }
 }
@@ -170,6 +201,7 @@ fn slice_states(before: &FrameState, now: &FrameState, slice: Slice) -> (FrameSt
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         shapes: now.shapes.clone(),
         body_values: Default::default(),
         constraint_values: Default::default(),
