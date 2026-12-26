@@ -1,6 +1,9 @@
 use super::*;
 use theme::viewport as palette;
 pub(crate) mod action_axis_handle;
+mod align_to_screen;
+#[cfg(test)]
+mod align_to_screen_tests;
 mod auto_select;
 mod base_memo;
 mod center_drag;
@@ -69,6 +72,7 @@ use operandi_core::click_select::{self, Click, ClickHow};
 use operandi_core::tool_card::{HandleAnchor, HandleAxes, HandleKind};
 use plane_handles::is_plane_handle;
 pub(crate) use select_through::SelectThroughTool;
+pub(crate) use sketch_pen::PenPlane;
 #[cfg(test)]
 pub(crate) use view_components::weighted_edge_color;
 #[cfg(test)]

@@ -1763,9 +1763,15 @@ impl Operandi {
     /// Option-click or right-click opens Work Plane Settings.
     pub(crate) fn work_plane_button(&mut self, ui: &mut Ui) {
         // UIC-27: Option shows Options, at the same width (UIC-330).
-        const LABELS: [&str; 2] = ["Work Plane", "Options"];
+        // GS-40d: a star says Align to Screen is on; the button isn't lit.
+        const LABELS: [&str; 3] = ["Work Plane", "Options", "Work Plane*"];
         let settings = self.option_shown();
-        let label = LABELS[usize::from(settings)];
+        let starred = self.units_preferences.align_to_screen;
+        let label = match (settings, starred) {
+            (true, _) => LABELS[1],
+            (false, true) => LABELS[2],
+            (false, false) => LABELS[0],
+        };
         let fixed = self.editor.scene.workplane.fixed;
         let workplane = theme::lit::button(
             icons::steady_mode_bar_button(ui, icons::Icon::Workplane, label, &LABELS),
@@ -1777,7 +1783,12 @@ impl Operandi {
             "Work plane automatic · click: align it to the selection"
         };
         let workplane = ui.add(workplane).on_hover_text(format!(
-            "{tip}\nOption-click or right-click: Work Plane Settings"
+            "{tip}\nOption-click or right-click: Work Plane Settings{}",
+            if starred {
+                "\n* Align to Screen is on"
+            } else {
+                ""
+            }
         ));
         // Below the button, like the Snapping popover.
         let below = workplane.rect.left_bottom() + vec2(0., 4.);

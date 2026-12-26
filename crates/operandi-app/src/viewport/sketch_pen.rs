@@ -2,6 +2,16 @@
 //! lands on, pressing, snapping and dragging Pen points.
 use super::*;
 
+/// The plane a Pen draft lies on.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PenPlane {
+    /// 0 XZ, 1 YZ, 2 XY, in the fixed work plane's own axes.
+    pub(crate) plane: u8,
+    center: DVec3,
+    /// The normal of the plane facing the view, with Align to Screen on.
+    pub(crate) facing: Option<DVec3>,
+}
+
 impl Operandi {
     pub(crate) fn sketch_plane_point(
         camera: &Camera,
@@ -115,6 +125,15 @@ impl Operandi {
             }
         }
     }
+    /// The plane a Pen draft started now would lie on.
+    pub(crate) fn pen_plane_now(&self) -> PenPlane {
+        let (plane, center) = self.shape_plane();
+        PenPlane {
+            plane,
+            center,
+            facing: self.facing_normal(),
+        }
+    }
     /// The Pen draft's construction plane: fixed by its first point, so
     /// orbiting mid-draft cannot put points on different planes. A `dragged`
     /// point off a fixed work plane keeps its height (WPT-17e).
@@ -129,11 +148,14 @@ impl Operandi {
             let own = draft.zip(dragged).and_then(|(d, i)| d.points().get(i));
             return self.drawing_point(pos, r, *own.unwrap_or(&self.workplane_center()));
         }
-        let (plane, center) = match (draft, self.pen_plane) {
+        let plane = match (draft, self.pen_plane) {
             (Some(d), Some(fixed)) if !d.points().is_empty() => fixed,
-            _ => self.shape_plane(),
+            _ => self.pen_plane_now(),
         };
-        self.work_point(pos, r, plane, center)
+        match plane.facing {
+            Some(normal) => self.camera.normal_point(pos, r, normal, plane.center),
+            None => self.work_point(pos, r, plane.plane, plane.center),
+        }
     }
     /// Press with a Pen draft: pick a draft point under the pointer, else add
     /// one where the pointer meets the plane. Returns the point's index.
@@ -199,7 +221,7 @@ impl Operandi {
         // point (now current) is the one a drag moves.
         let index = draft.current().unwrap_or(before);
         if first {
-            self.pen_plane = Some(self.shape_plane());
+            self.pen_plane = Some(self.pen_plane_now());
         }
         self.sync_pen_plane();
         Some(index)

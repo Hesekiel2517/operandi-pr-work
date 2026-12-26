@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.workPlane.addBookmark, operandi.workPlane.useBookmark, operandi.workPlane.renameBookmark, operandi.workPlane.removeBookmark, Interface, 3D View, operandi.help.whatsThis, viewport.split, viewport.maximize, viewport.detach, operandi.viewport.close, operandi.workPlane.alignToGeometry, operandi.workPlane.alignToSelection, operandi.workPlane.alignToView, operandi.workPlane.offsetToSurface, operandi.workPlane.reset, operandi.workPlane.walk, operandi.workPlane.rotate, operandi.workPlane.offset, operandi.workPlane.edit, operandi.workPlane.matchPosition, operandi.workPlane.matchRotation, operandi.workPlane.matchItemPosition, operandi.workPlane.matchItemRotation, operandi.workPlane.matchCenterPosition, operandi.workPlane.matchCenterRotation, operandi.workPlane.matchPivotPosition, operandi.workPlane.matchPivotRotation ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: operandi.workPlane.alignToScreen, operandi.workPlane.tool, operandi.workPlane.addBookmark, operandi.workPlane.useBookmark, operandi.workPlane.renameBookmark, operandi.workPlane.removeBookmark, Interface, 3D View, operandi.help.whatsThis, viewport.split, viewport.maximize, viewport.detach, operandi.viewport.close, operandi.workPlane.alignToGeometry, operandi.workPlane.alignToSelection, operandi.workPlane.alignToView, operandi.workPlane.offsetToSurface, operandi.workPlane.reset, operandi.workPlane.walk, operandi.workPlane.rotate, operandi.workPlane.offset, operandi.workPlane.edit, operandi.workPlane.matchPosition, operandi.workPlane.matchRotation, operandi.workPlane.matchItemPosition, operandi.workPlane.matchItemRotation, operandi.workPlane.matchCenterPosition, operandi.workPlane.matchCenterRotation, operandi.workPlane.matchPivotPosition, operandi.workPlane.matchPivotRotation ; template: panel ; since: 0.1.0 -->
 # Interface
 
 The Operandi window has the same parts every time you open it: tools on
@@ -144,6 +144,8 @@ report a problem.
     | **Rotate Work Plane** | Choose one of the plane's own axes and an **Angle**, then click **Rotate**. |
     | **Offset Work Plane** | Choose one of the plane's own axes and a **Distance**, then click **Offset**. |
     | **Edit Work Plane** | The centre and angles in world coordinates. The angles apply in Y, X, Z order. Set all six fields to zero to return to Automatic. |
+    | **Work Plane Tool** | Places the plane with handles in the view: see [below](#work-plane-tool). |
+    | **Align to Screen** | For drawing freely in space: while the plane is automatic, points you click with the Pen, the curve tools and similar land on a plane facing you, through the plane's centre. The grid doesn't turn. The **Work Plane** button shows a star while it's on. |
     | **Draw Axes** | Draws the plane's own axes. |
     | **Assign Bookmark…** | Names the selected polygons, or the whole mesh with none selected, so you can bring the plane back to them later. **Mode** can also **Remove** a name or **Rename** it. The plane doesn't move. |
     | **Use Bookmark** | Pick a name to select its polygons and align the plane to where they are now. |
@@ -226,6 +228,25 @@ report a problem.
     meshes are left out, with their shadows and reflections, while the
     lights and the environment stay. **Cmd+F9** renders everything visible,
     as **F9** does.
+
+## Work Plane Tool
+
+Use it to try out a place for the work plane before you commit to it.
+
+1. Option-click **Work Plane** in the mode bar and click **Work Plane Tool**.
+2. Click in the 3D view. The plane's center goes to the point of the current
+   plane under the pointer, and the handles appear there. Click or drag again
+   to move it.
+3. Drag the red or blue square to turn the plane, or the green arrow to raise
+   or lower it. You can also type **Center** and **Rotation** in
+   [Tool Properties](../panels/tool-properties.md).
+4. Untick **Preview**. The work plane goes there and its grid shows.
+
+While **Preview** is ticked nothing in your scene changes, so dropping the
+tool (**Q**) leaves nothing behind. Clicking again ticks it again; the plane
+you set stays until you untick it once more. While the tool is on, **Undo**
+first takes back setting the plane, then your last click. The tool remembers
+its last numbers.
 
 ## Place a locator on the work plane
 

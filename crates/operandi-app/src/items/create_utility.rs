@@ -71,6 +71,7 @@ impl ToolFields for UtilityFields {
             U::Tack(_) => crate::topology_tools_ui::tack_form(&mut f),
             U::MeshPaint(s) => crate::mesh_paint_ui::mesh_paint_form(&mut f, s),
             U::Guides(e) => crate::guides_ui::guides_form(&mut f, e),
+            U::WorkPlane(_) => crate::create_tools::work_plane_tool::work_plane_tool_form(&mut f),
             U::RetopoSketch => {
                 f.note("Left-drag across a background mesh (a shown mesh that isn't selected): the stroke becomes a Curve in the active mesh, a point every 3 cm, lying on the background.");
             }
@@ -84,6 +85,10 @@ impl ToolFields for UtilityFields {
     fn publish(app: &mut Operandi, u: Utility) -> Result<()> {
         if let Utility::Guides(edit) = u {
             app.publish_guide(edit);
+            return Ok(());
+        }
+        if let Utility::WorkPlane(edit) = u {
+            app.publish_work_plane_edit(edit);
             return Ok(());
         }
         if let Utility::Dimensions { orient } = u {
@@ -421,6 +426,8 @@ pub(crate) enum Utility {
     MeshPaint(operandi_core::mesh_paint::MeshPaintSettings),
     /// The Guides tool (guides_ui.rs, G9 GD-1).
     Guides(crate::guides_ui::GuideEdit),
+    /// The Work Plane Tool (work_plane_tool.rs, GS-43).
+    WorkPlane(crate::create_tools::work_plane_tool::WorkPlaneEdit),
 }
 impl Utility {
     pub fn label(&self) -> &'static str {
@@ -437,6 +444,7 @@ impl Utility {
             Self::MeshPaint(s) if s.instances => "Mesh Paint Instance",
             Self::MeshPaint(_) => "Mesh Paint",
             Self::Guides(_) => "Guides",
+            Self::WorkPlane(_) => "Work Plane Tool",
         }
     }
 }
@@ -465,10 +473,15 @@ pub enum UtilityDrag {
     TopologyPen,
     /// Drawing the current guide from this point (guides_ui.rs, GD-1).
     Guide(DVec3),
+    /// A Work Plane Tool press: what it holds and the numbers at the press.
+    WorkPlane(
+        crate::create_tools::work_plane_tool::WorkPlaneGrab,
+        crate::create_tools::work_plane_tool::WorkPlaneEdit,
+    ),
 }
 
 /// Screen distance that grabs a handle or arrow.
-pub(super) const GRAB: f32 = 10.;
+pub(crate) const GRAB: f32 = 10.;
 /// Length of Quick Align's axis arrows on screen.
 const ARROW: f32 = 60.;
 
@@ -552,6 +565,9 @@ impl Operandi {
             ),
             Utility::Guides(_) => {
                 "Guides · drag to draw the current guide; its settings are in Tool Properties".into()
+            }
+            Utility::WorkPlane(_) => {
+                "Work Plane Tool · click to place the center, then untick Preview to set the work plane".into()
             }
         };
         if let Some(Utility::Ruler(_)) = self.utility {
@@ -748,6 +764,7 @@ impl Operandi {
             Utility::RetopoSketch => Some(self.begin_retopo_sketch(pos, r)),
             Utility::MeshPaint(_) => Some(self.mesh_paint_press(pos, r, modifiers)),
             Utility::Guides(edit) => Some(self.guide_press(edit, pos, r)),
+            Utility::WorkPlane(edit) => Some(self.work_plane_tool_press(edit, pos, r)),
             Utility::QuickAlign(q) => {
                 let Some((target, normal)) = self.quick_align_target(pos, r) else {
                     self.status = "Quick Align: press on a target element".into();
@@ -837,6 +854,9 @@ impl Operandi {
             UtilityDrag::RetopoSketch => self.retopo_sketch_drag(pos, r),
             UtilityDrag::MeshPaint => self.mesh_paint_drag(pos, r),
             UtilityDrag::Guide(start) => self.guide_drag(start, pos, r),
+            UtilityDrag::WorkPlane(grab, base) => {
+                self.work_plane_tool_drag(grab, base, start, pos, r)
+            }
             UtilityDrag::TopologyPen => self.topology_pen_drag(pos, r),
             UtilityDrag::Ruler(handle, base) => {
                 let plane = self.actual_plane();
@@ -924,6 +944,7 @@ impl Operandi {
             UtilityDrag::RetopoSketch => return self.retopo_sketch_release(),
             UtilityDrag::MeshPaint => return self.mesh_paint_release(r),
             UtilityDrag::Guide(_) => return self.guide_release(),
+            UtilityDrag::WorkPlane(..) => return self.work_plane_tool_release(),
             UtilityDrag::TopologyPen => return self.topology_pen_release(pos, r),
             _ => {}
         }
@@ -1067,6 +1088,7 @@ impl Operandi {
             // #46.4: the brush circle only over the view, not over a field
             // whose arrows are being dragged.
             Utility::MeshPaint(_) => self.draw_mesh_paint(painter, view_hover, r),
+            Utility::WorkPlane(edit) => self.draw_work_plane_tool(painter, edit, view_hover, r),
             Utility::PasteTool(_)
             | Utility::Dimensions { .. }
             | Utility::GroundAlign(_)

@@ -142,10 +142,7 @@ impl Operandi {
             });
         let at = match on_surface {
             Some(at) => at,
-            None => {
-                let plane = self.actual_plane();
-                self.work_point(pos, r, plane, self.workplane_center())?
-            }
+            None => self.placed_point(pos, r, self.workplane_center())?,
         };
         Some(self.snap_point(at, None, r).unwrap_or(at))
     }

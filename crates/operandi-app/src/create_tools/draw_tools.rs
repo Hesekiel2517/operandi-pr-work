@@ -955,7 +955,10 @@ impl Operandi {
         // A new point follows the current one; in a view without
         // perspective it keeps that point's depth (placement_center).
         let from = tool.current.and_then(|c| e.get(c * per + per / 2).copied());
-        let center = self.placement_center(from);
+        let center = match self.facing_normal() {
+            Some(_) => self.workplane_center(),
+            None => self.placement_center(from),
+        };
         // DSN-07: a placed point goes through snapping as a dragged one
         // does; with snapping off it still joins a mesh point under the
         // pointer.

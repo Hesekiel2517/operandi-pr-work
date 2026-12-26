@@ -181,6 +181,30 @@ pub(super) const COMMANDS: &[Entry] = &[
         .query()
         .ui()
         .example("operandi.view3d.showDisplacements false"),
+    script("operandi.view3d.useShaderTree", ViewportOptions, "Use Shader Tree of the active view: off, surfaces draw in one light grey without materials; ? reads it.")
+        .operandi()
+        .args(&[arg("value", TEXT, N), opt("bgmesh", INT, N, Some("0"))])
+        .query()
+        .ui()
+        .example("operandi.view3d.useShaderTree false"),
+    script("operandi.view3d.useTexture", ViewportOptions, "Use Texture of the active view: off, surfaces show their material's own colour; ? reads it.")
+        .operandi()
+        .args(&[arg("value", TEXT, N), opt("bgmesh", INT, N, Some("0"))])
+        .query()
+        .ui()
+        .example("operandi.view3d.useTexture false"),
+    script("operandi.view3d.showPivots", ViewportOptions, "Show Pivots of the active view: which items show their pivot (None, Selected or All); ? reads it.")
+        .operandi()
+        .args(&[arg("value", TEXT, N), opt("bgmesh", INT, N, Some("0"))])
+        .query()
+        .ui()
+        .example("operandi.view3d.showPivots All"),
+    script("operandi.view3d.showCenters", ViewportOptions, "Show Centers of the active view: which items show their center (None, Selected or All); ? reads it.")
+        .operandi()
+        .args(&[arg("value", TEXT, N), opt("bgmesh", INT, N, Some("0"))])
+        .query()
+        .ui()
+        .example("operandi.view3d.showCenters Selected"),
     script("view3d.showGnzShadows", ViewportOptions, "Viewport Properties setting of the active view; ? reads it.")
         .args(&[arg("value", TEXT, N), opt("bgmesh", INT, N, Some("0"))])
         .query()
