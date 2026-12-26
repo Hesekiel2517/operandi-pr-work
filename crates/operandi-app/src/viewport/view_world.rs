@@ -268,6 +268,13 @@ impl<'a> WorldFrame<'a> {
             weights: self.display.settings.drawing.weights || crate::gpu_scene::falloff_tinted(),
             distortion: self.display.settings.drawing.distortion,
             material_transparency: self.viewport_preferences.material_transparency,
+            // A playblast leaves the wire over a filled style out, with the
+            // other overlays (TL-71).
+            overlay: if self.anim_ui.playblasting() && !look.style.is_lines() {
+                crate::view_display::Overlay::None
+            } else {
+                look.overlay
+            },
             ..look
         });
         // MT7 Topology Mode: the active group's own look
