@@ -411,6 +411,10 @@ pub struct BodyPush {
 /// For a world point inside a body that moves: where it is pushed out.
 pub type WhitewaterPush<'a> = dyn Fn(Vec3) -> Option<BodyPush> + Sync + 'a;
 
+/// Where the way between two world points first meets a body's surface:
+/// the surface's normal there, facing the first point.
+pub type WhitewaterCrossing<'a> = dyn Fn(Vec3, Vec3) -> Option<Vec3> + Sync + 'a;
+
 /// What whitewater moves in beside the liquid.
 #[derive(Clone, Copy)]
 pub struct WhitewaterWorld<'a> {
@@ -426,6 +430,10 @@ pub struct WhitewaterWorld<'a> {
     /// leaves the particle to `bodies` (spray is gone, foam and bubbles
     /// stay before it).
     pub push: Option<&'a WhitewaterPush<'a>>,
+    /// Where a particle's way through a step meets a body's surface: a
+    /// thin wall it would have gone through. `None` leaves it to
+    /// `bodies`.
+    pub crosses: Option<&'a WhitewaterCrossing<'a>>,
     /// Forces on spray and bubbles (foam rides the liquid).
     pub(crate) forces: Option<WhitewaterForces<'a>>,
 }
@@ -438,6 +446,7 @@ impl WhitewaterWorld<'_> {
             gravity,
             bodies: None,
             push: None,
+            crosses: None,
             forces: None,
         }
     }
@@ -551,7 +560,7 @@ impl Around<'_> {
     /// were before it.
     fn out_of_bodies(&self, from: Vec3, p: &mut Vec3, v: &mut Vec3, kind: WhitewaterKind) -> bool {
         let Some(inside) = self.world.bodies.filter(|inside| inside(*p)) else {
-            return true;
+            return self.not_through(from, p, v, kind);
         };
         if let Some(out) = self.world.push.and_then(|push| push(*p)) {
             // A moving body pushes it ahead: on its surface, moving with
@@ -568,6 +577,32 @@ impl Around<'_> {
         }
         *p = from;
         *v = [0.0; 3];
+        true
+    }
+
+    /// Keeps a particle that moved from `from` to `p` from going through
+    /// a body's thin wall; false when it is gone. Spray lands on the
+    /// wall and is gone; foam and bubbles slide along it, or stay before
+    /// it where sliding would take them through too.
+    fn not_through(&self, from: Vec3, p: &mut Vec3, v: &mut Vec3, kind: WhitewaterKind) -> bool {
+        let Some(crosses) = self.world.crosses else {
+            return true;
+        };
+        let Some(normal) = crosses(from, *p) else {
+            return true;
+        };
+        if kind == WhitewaterKind::Spray {
+            return false;
+        }
+        let way = [0, 1, 2].map(|a| p[a] - from[a]);
+        let (into, against) = (dot(way, normal).min(0.0), dot(*v, normal).min(0.0));
+        let slid = [0, 1, 2].map(|a| from[a] + way[a] - into * normal[a]);
+        *p = if crosses(from, slid).is_some() {
+            from
+        } else {
+            slid
+        };
+        *v = [0, 1, 2].map(|a| v[a] - against * normal[a]);
         true
     }
 
@@ -698,6 +733,12 @@ impl Around<'_> {
                     [0, 1, 2].map(|a| corner[a] + chance(n, a as u64 + 1) * dx + liquid[a] * along);
                 let lifetime = life_min + chance(n, 5) * lively * (life_max - life_min);
                 if self.world.bodies.is_some_and(|inside| inside(position)) {
+                    continue;
+                }
+                // Not on the far side of a thin wall from the voxel's
+                // liquid, as where a glass's wall goes through the voxel.
+                let held = field.centre(i);
+                if (self.world.crosses).is_some_and(|crosses| crosses(held, position).is_some()) {
                     continue;
                 }
                 // The way along the liquid can end past a wall: there

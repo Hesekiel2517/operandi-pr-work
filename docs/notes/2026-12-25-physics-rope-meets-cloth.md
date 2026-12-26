@@ -41,3 +41,8 @@
   (31 points between two pins don't converge in 20 substeps) and threw the
   rope back up like a trampoline, higher with the rods. The test line now
   has a 1 % strain limit; ropes meet as before.
+- On #2562's pushes: a point put out of a sheet pushes with its own mass and
+  hands the pressing mass on, from ropes too. A rope takes its push whole,
+  with none of the pressing mass laid on it (provisional): laden with the
+  sheet's mass, the test clothesline let its sheet slide off within a
+  second instead of hanging past two.

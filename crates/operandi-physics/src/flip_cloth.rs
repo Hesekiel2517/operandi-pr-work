@@ -34,6 +34,10 @@ const MARGIN: f32 = 0.05;
 const EDGE_SLACK: f32 = 1.0e-4;
 /// Shorter than this a length counts as none.
 const TINY: f32 = 1.0e-12;
+/// At most this many (bucket, triangle) entries in one [`ClothWalls`]:
+/// past it the buckets grow. A cloth blown up to metres across filled
+/// every voxel its triangles' boxes reached and asked for gigabytes.
+const MOST_ENTRIES: usize = 1 << 21;
 
 /// A cloth the liquid meets: which one and its triangles.
 #[derive(Clone, Debug)]
@@ -61,6 +65,24 @@ impl ClothSheet {
                 triangles: d.triangles.clone(),
             })
             .collect()
+    }
+}
+
+/// The bucket size for `walls`: `dx`, doubled until the buckets their
+/// boxes reach hold at most [`MOST_ENTRIES`] entries.
+fn bucket_for(walls: &[Wall], dx: f32) -> f32 {
+    let mut bucket = dx;
+    loop {
+        let entries = walls.iter().try_fold(0usize, |sum, w| {
+            let cells = ((w.hi - w.lo) / bucket).floor() + Vector::ONE;
+            let count = (cells.x as f64) * (cells.y as f64) * (cells.z as f64);
+            let total = sum as f64 + count;
+            (total <= MOST_ENTRIES as f64).then_some(total as usize)
+        });
+        if entries.is_some() || !bucket.is_finite() {
+            return bucket;
+        }
+        bucket *= 2.0;
     }
 }
 
@@ -103,6 +125,9 @@ pub(crate) struct ClothWalls {
     /// Voxel (in cells of `dx`) to the walls whose box reaches it.
     near: HashMap<[i32; 3], Vec<u32>>,
     dx: f32,
+    /// The size of the buckets in `near`: `dx`, or larger when that would
+    /// make more than [`MOST_ENTRIES`].
+    bucket: f32,
     lo: Vector,
     hi: Vector,
 }
@@ -169,9 +194,11 @@ impl ClothWalls {
                 });
             }
         }
+        let dx = dx.max(TINY);
         let mut all = ClothWalls {
+            bucket: bucket_for(&walls, dx),
             walls,
-            dx: dx.max(TINY),
+            dx,
             lo: Vector::INFINITY,
             hi: Vector::NEG_INFINITY,
             ..ClothWalls::default()
@@ -200,8 +227,21 @@ impl ClothWalls {
         self.walls.is_empty()
     }
 
+    /// The first and last buckets of the box `lo` to `hi`, inside the
+    /// walls' own box: a point flung far away doesn't walk through
+    /// millions of empty buckets.
+    fn buckets(&self, lo: Vector, hi: Vector) -> ([i32; 3], [i32; 3]) {
+        let (a, b) = (self.voxel(lo), self.voxel(hi));
+        let (first, last) = (self.voxel(self.lo), self.voxel(self.hi));
+        (
+            [0, 1, 2].map(|c| a[c].max(first[c])),
+            [0, 1, 2].map(|c| b[c].min(last[c])),
+        )
+    }
+
+    /// The bucket of `near` that holds `p`.
     fn voxel(&self, p: Vector) -> [i32; 3] {
-        (p / self.dx).floor().as_ivec3().to_array()
+        (p / self.bucket).floor().as_ivec3().to_array()
     }
 
     /// Shuts every face of `d` whose link between voxel centres goes
@@ -339,7 +379,7 @@ impl ClothWalls {
         lo: Vector,
         hi: Vector,
     ) -> Option<(u32, f32, [f32; 3])> {
-        let (va, vb) = (self.voxel(lo), self.voxel(hi));
+        let (va, vb) = self.buckets(lo, hi);
         let mut best: Option<(u32, f32, [f32; 3])> = None;
         let mut seen: Vec<u32> = Vec::new();
         for k in va[2]..=vb[2] {
@@ -538,7 +578,7 @@ impl ClothWalls {
         let mut best: Option<(u32, f32, [f32; 3])> = None;
         let mut seen: Vec<u32> = Vec::new();
         for walls in [self, after] {
-            let (va, vb) = (walls.voxel(lo), walls.voxel(hi));
+            let (va, vb) = walls.buckets(lo, hi);
             for k in va[2]..=vb[2] {
                 for j in va[1]..=vb[1] {
                     for i in va[0]..=vb[0] {
@@ -567,7 +607,7 @@ impl ClothWalls {
     /// (its foot inside the triangle).
     fn nearest(&self, x: Vector, band: f32) -> Option<Near> {
         let pad = Vector::splat(band);
-        let (va, vb) = (self.voxel(x - pad), self.voxel(x + pad));
+        let (va, vb) = self.buckets(x - pad, x + pad);
         let mut best: Option<(f32, Near)> = None;
         let mut seen: Vec<u32> = Vec::new();
         for k in va[2]..=vb[2] {

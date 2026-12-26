@@ -116,7 +116,7 @@ and tap **Space** again to hide it (holding Space opens the
 
 To open the panel only with Space, turn off **Auto-Show Tool Properties**
 in **Preferences > Defaults > UI** (see
-[Tool bar](../interface/tool-bar.md#change-the-timings-and-scroll-bars)).
+[Tool bar](../interface/tool-bar.md#settings)).
 
 Drag the panel's top strip to move it, and its bottom-right corner to make
 it bigger or smaller. It comes back where you left it, also after a

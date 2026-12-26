@@ -27,11 +27,12 @@
 
 use parry3d::math::Vector;
 
+use super::grains::ClothPush;
 use super::{ClothRun, ClothWorld};
 use crate::cloth::{ClothFrame, ClothId};
 use crate::cloth_strands::{StrandHit, Strands};
 use crate::flip_cloth::{ClothSheet, ClothWalls};
-use crate::values::PUSHED_AT;
+use crate::values::{PUSHED_AT, PUSHED_MASS};
 
 /// Two cloths keep this many Thicknesses apart.
 const GAP_THICKNESSES: f32 = 2.0;
@@ -120,6 +121,14 @@ impl ClothWorld {
     ) {
         let d = &run.desc;
         let gap = GAP_THICKNESSES * d.thickness.max(TINY);
+        // The cloth's own masses, without what other cloths laid on it
+        // this frame (`run` is laden): pushing with those, two cloths
+        // that pressed on each other passed each other's mass back and
+        // forth, ever more of it, until they flew apart.
+        let own = (self.cloths.iter())
+            .find(|r| r.desc.id == d.id)
+            .map_or(&run.mass[..], |r| &r.mass[..]);
+        let substeps = self.substeps_of(d) as f32;
         let mut pushes = self.between.lock().unwrap_or_else(|e| e.into_inner());
         // A rope leaves an XPBD sheet to meet it (its triangles against
         // the rope's pieces in `meet_strands`): met from both sides, a
@@ -140,14 +149,18 @@ impl ClothWorld {
                     x[i] = was;
                     continue;
                 }
-                let Some(push) = put_out(run, i, (was, went), (x, prev), h) else {
+                let mass = own.get(i).copied().unwrap_or(run.mass[i]);
+                let Some(push) = put_out(run, i, (was, went), (x, prev), (h, mass)) else {
                     continue;
                 };
                 let Some(&cloth) = others.ids.get(hit.sheet as usize) else {
                     continue;
                 };
+                // The mass that pressed, a substep's share of it, so a
+                // point pressed through the whole frame carries all of it.
+                let kg = mass / substeps;
                 for (p, w) in hit.points.iter().zip(hit.weights) {
-                    pushes.push((cloth, *p, push * w));
+                    pushes.push((cloth, *p, push * w, kg * w));
                 }
             }
         }
@@ -156,7 +169,7 @@ impl ClothWorld {
         // contact planes in the solve as well), so it doesn't meet ropes
         // yet.
         if let Some(strands) = others.strands.as_ref().filter(|_| run.springs.is_none()) {
-            meet_strands(run, strands, (x, prev), (gap, h), &mut pushes);
+            meet_strands(run, strands, (x, prev), (gap, h, own), &mut pushes);
         }
     }
 
@@ -217,8 +230,8 @@ impl ClothWorld {
         }
         for cloth in state.iter_mut() {
             let n = cloth.positions.len();
-            let mine: Vec<&(ClothId, u32, Vector)> = (all.iter())
-                .filter(|(c, p, _)| *c == cloth.cloth && (*p as usize) < n)
+            let mine: Vec<&(ClothId, u32, Vector, f32)> = (all.iter())
+                .filter(|(c, p, ..)| *c == cloth.cloth && (*p as usize) < n)
                 .collect();
             if mine.is_empty() {
                 continue;
@@ -226,9 +239,14 @@ impl ClothWorld {
             for (a, name) in PUSHED_AT.iter().enumerate() {
                 let channel = cloth.values.channel_mut(name, n);
                 channel.iter_mut().for_each(|c| *c = 0.0);
-                for (_, p, push) in &mine {
+                for (_, p, push, _) in &mine {
                     channel[*p as usize] += push[a];
                 }
+            }
+            let channel = cloth.values.channel_mut(PUSHED_MASS, n);
+            channel.iter_mut().for_each(|c| *c = 0.0);
+            for (_, p, _, kg) in &mine {
+                channel[*p as usize] += kg;
             }
         }
     }
@@ -236,13 +254,14 @@ impl ClothWorld {
 
 /// Coulomb friction and the lost speed away from what the point `i` was
 /// just put out of, from `was` (where the substep left it, `went` from
-/// `prev`) to `x`; the momentum that took, for what put it out.
+/// `prev`) to `x`; the momentum that took at its own `mass` (without
+/// what other cloths laid on it), for what put it out.
 fn put_out(
     run: &ClothRun,
     i: usize,
     (was, went): (Vector, Vector),
     (x, prev): (&mut [Vector], &mut [Vector]),
-    h: f32,
+    (h, mass): (f32, f32),
 ) -> Option<Vector> {
     let moved = x[i] - was;
     let size = moved.length();
@@ -266,7 +285,7 @@ fn put_out(
     if away > 0.0 {
         prev[i] += n * away;
     }
-    Some(-((x[i] - prev[i]) - went) * (run.mass[i] / h))
+    Some(-((x[i] - prev[i]) - went) * (mass / h))
 }
 
 /// Keeps the points and rope pieces of `run` off the other cloths' ropes
@@ -276,14 +295,20 @@ fn meet_strands(
     run: &ClothRun,
     strands: &Strands,
     (x, prev): (&mut [Vector], &mut [Vector]),
-    (gap, h): (f32, f32),
-    pushes: &mut Vec<(ClothId, u32, Vector)>,
+    (gap, h, own): (f32, f32, &[f32]),
+    pushes: &mut Vec<(ClothId, u32, Vector, f32)>,
 ) {
     let w = &run.inv_mass;
+    let mass = |i: usize| own.get(i).copied().unwrap_or(run.mass[i]);
+    // A rope takes the push whole, with none of the pressing mass laid on
+    // it, unlike a sheet (`meet_cloths`). Laden with a sheet's mass, a
+    // clothesline let the sheet hanging over it slide off within a second
+    // (hanging past two seconds without), so provisional until that is
+    // understood; a heavy sheet on a light rope may take the blow too hard.
     let give = |hit: StrandHit, push: Vector, pushes: &mut Vec<_>| {
         if let Some(cloth) = strands.cloth(hit.strand) {
             for (p, share) in hit.points.iter().zip(hit.weights) {
-                pushes.push((cloth, *p, push * share));
+                pushes.push((cloth, *p, push * share, 0.0));
             }
         }
     };
@@ -293,7 +318,7 @@ fn meet_strands(
         }
         let (was, went) = (x[i], x[i] - prev[i]);
         if let Some(hit) = strands.keep_off_point(&mut x[i], gap)
-            && let Some(push) = put_out(run, i, (was, went), (x, prev), h)
+            && let Some(push) = put_out(run, i, (was, went), (x, prev), (h, mass(i)))
         {
             give(hit, push, pushes);
         }
@@ -318,8 +343,12 @@ fn meet_strands(
         if sum <= TINY {
             continue;
         }
-        let moves = [(a, ka * wa), (b, kb * wb)];
-        give(hit, shift(run, &moves, out / sum, (x, prev), h), pushes);
+        let moves = [(a, ka, wa), (b, kb, wb)];
+        give(
+            hit,
+            shift(run, &moves, out / sum, (x, prev), (h, &mass)),
+            pushes,
+        );
     }
     for tri in &run.desc.triangles {
         let [a, b, c] = tri.map(|i| i as usize);
@@ -334,45 +363,52 @@ fn meet_strands(
         if sum <= TINY {
             continue;
         }
-        let moves = [(a, k[0] * w[a]), (b, k[1] * w[b]), (c, k[2] * w[c])];
-        give(hit, shift(run, &moves, out / sum, (x, prev), h), pushes);
+        let moves = [(a, k[0], w[a]), (b, k[1], w[b]), (c, k[2], w[c])];
+        give(
+            hit,
+            shift(run, &moves, out / sum, (x, prev), (h, &mass)),
+            pushes,
+        );
     }
 }
 
-/// Moves each point of `moves` by `out` times its share, with friction
-/// (`put_out`); the momentum that took, for what put them out.
+/// Moves each point of `moves` (index, weight at the contact, inverse
+/// mass) by `out` times its weight and inverse mass, with friction
+/// (`put_out`, at each point's own `mass`); the momentum that took, for
+/// what put them out.
 fn shift(
     run: &ClothRun,
-    moves: &[(usize, f32)],
+    moves: &[(usize, f32, f32)],
     out: Vector,
     (x, prev): (&mut [Vector], &mut [Vector]),
-    h: f32,
+    (h, mass): (f32, &dyn Fn(usize) -> f32),
 ) -> Vector {
     let mut push = Vector::ZERO;
-    for &(i, k) in moves {
-        if k <= 0.0 {
+    for &(i, k, w) in moves {
+        if k * w <= 0.0 {
             continue;
         }
         let (was, went) = (x[i], x[i] - prev[i]);
-        x[i] += out * k;
-        push += put_out(run, i, (was, went), (x, prev), h).unwrap_or(Vector::ZERO);
+        x[i] += out * (k * w);
+        push += put_out(run, i, (was, went), (x, prev), (h, mass(i))).unwrap_or(Vector::ZERO);
     }
     push
 }
 
 /// The pushes other cloths left on `cloth` in the frame before, taken off
 /// it.
-pub(super) fn take_pushes(cloth: &mut ClothFrame) -> Vec<(ClothId, u32, [f32; 3])> {
+pub(super) fn take_pushes(cloth: &mut ClothFrame) -> Vec<ClothPush> {
     let values = &mut cloth.values;
-    let channels: Vec<Option<Vec<f32>>> = (PUSHED_AT.iter())
+    // A frame from before pushes carried mass has none: 0 kg.
+    let channels: Vec<Option<Vec<f32>>> = (PUSHED_AT.iter().chain([&PUSHED_MASS]))
         .map(|name| values.get(name).map(<[f32]>::to_vec))
         .collect();
-    if channels.iter().all(Option::is_none) {
+    if channels[..3].iter().all(Option::is_none) {
         return Vec::new();
     }
     values
         .channels
-        .retain(|c| !PUSHED_AT.contains(&c.name.as_str()));
+        .retain(|c| !PUSHED_AT.contains(&c.name.as_str()) && c.name != PUSHED_MASS);
     let n = cloth.positions.len();
     let at = |a: usize, i: usize| {
         (channels[a].as_ref())
@@ -384,6 +420,6 @@ pub(super) fn take_pushes(cloth: &mut ClothFrame) -> Vec<(ClothId, u32, [f32; 3]
         .map(|i| [at(0, i), at(1, i), at(2, i)])
         .enumerate()
         .filter(|(_, p)| p.iter().any(|c| *c != 0.0))
-        .map(|(i, p)| (cloth.cloth, i as u32, p))
+        .map(|(i, p)| (cloth.cloth, i as u32, p, at(3, i)))
         .collect()
 }
