@@ -19,10 +19,12 @@
   A wire selected with a click is deleted with Delete or Backspace.
   The mesh port is always the first row of a node, and the first port of a
   group's bank.
+  Every wire, on a rig page, in a Mesh Stack or in a tool preset, is picked,
+  lit, takes elbows, is cut and deleted the same way.
 
 ## Build log
 
 - Docs only (docs/design/node-graph). Branch ng-mockup-ref, Sylvain
-  2026-12-26. Spec: NG-17b (Q39 reversed), NG-90, NG-91, NG-94, NG-95, NG-29a, NG-120, NG-121, NG-123, NG-186, NG-76a, NG-153, NG-216, NG-127a, NG-464, NG-465, NG-184,
+  2026-12-26. Spec: NG-17b (Q39 reversed), NG-90, NG-91, NG-94, NG-95, NG-29a, NG-120, NG-121, NG-123, NG-186, NG-76a, NG-153, NG-216, NG-127a, NG-464, NG-465, NG-184, NG-130c, NG-132,
   NG-179; Q60 settled. Mockup `mesh-stack-mockup.html` replaces
   `node-graph-mockup.html` (kept in Git history). Not in the app yet.

@@ -531,12 +531,10 @@ function renderPresetLevel(canvas, p) {
   const layer = h('div', { cls: 'layer', style: 'transform:translate(' + v.x + 'px,' + v.y + 'px) scale(' + v.z + ')' });
   const svg = svgEl('svg', { class: 'wires', width: 1, height: 1 }); layer.append(svg);
   g.wires.forEach((wr) => {
-    const a = pPort(g.nodes.find((n) => n.key === wr.from), wr.port, 'out'), b = pPort(g.nodes.find((n) => n.key === wr.to), wr.port, 'in');
-    const lit = wr.chain != null && (ui.px.selWire === wr.chain || ui.px.dropWire === wr.chain);
-    const hot = ui.px.hotWire === (wr.chain == null ? 'f' : wr.chain);
-    if (lit) svg.append(svgEl('path', { d: wirePath(a[0], a[1], b[0], b[1]), stroke: '#F49C1C', 'stroke-width': 4.5, fill: 'none' }));
-    svg.append(svgEl('path', { d: wirePath(a[0], a[1], b[0], b[1]), stroke: OR, 'stroke-width': hot ? 3 : 1.5, fill: 'none' }));
-    addArrow(svg, a[0], a[1], b[0], b[1], OR);
+    const a = pPort(g.nodes.find((n) => n.key === wr.from), wr.port, 'out'), b = pPort(g.nodes.find((n) => n.key === wr.to), wr.port, 'in'), id = pxWid(p, wr);
+    // The same wire look and behaviour as every level (NG-130a).
+    drawWireLine(svg, wPts(id, a, b), OR, { picked: ui.px.selId === id, drop: wr.chain != null && ui.px.dropWire === wr.chain, hot: ui.px.hotWire === (wr.chain == null ? 'f' : wr.chain) });
+    drawWireElbows(svg, id, OR, v.z);
   });
   for (const n of g.nodes) layer.append(presetNodeEl(p, g, n));
   if (ui.px.box) layer.append(selBoxEl(ui.px.box));
@@ -613,18 +611,20 @@ function dragField(val, speed, done, off, digits) {
   return f;
 }
 function toLevel(v, e) { const r = $('stage').getBoundingClientRect(); return [(e.clientX - r.left - v.x) / v.z, (e.clientY - r.top - v.y) / v.z]; }
-function presetWireAt(e, p) {
-  const v = pview(p).view, [x, y] = toLevel(v, e), g = ui.pg; let best = null, bd = 8 / v.z;
+// The preset wire under the pointer: { key (its chain place, or 'f'), id, seg, at }.
+function presetWireHit(e, p) {
+  const v = pview(p).view, [x, y] = toLevel(v, e), g = ui.pg; let best = null;
   for (const wr of g.wires) {
-    const a = pPort(g.nodes.find((n) => n.key === wr.from), wr.port, 'out'), b = pPort(g.nodes.find((n) => n.key === wr.to), wr.port, 'in');
-    for (let t = 0; t <= 1; t += 0.04) { const px = a[0] + (b[0] - a[0]) * t, py = a[1] + (b[1] - a[1]) * t; const dd = Math.hypot(px - x, py - y); if (dd < bd) { bd = dd; best = wr.chain == null ? 'f' : wr.chain; } }
+    const a = pPort(g.nodes.find((n) => n.key === wr.from), wr.port, 'out'), b = pPort(g.nodes.find((n) => n.key === wr.to), wr.port, 'in'), id = pxWid(p, wr);
+    const h0 = polyHit(wPts(id, a, b), x, y, LINK_HIT / v.z); if (h0 && (!best || h0.d < best.d)) best = Object.assign(h0, { key: wr.chain == null ? 'f' : wr.chain, id });
   }
   return best;
 }
+function presetWireAt(e, p) { const r = presetWireHit(e, p); return r ? r.key : null; }
 // NG-160: a click picks one node, Shift or Cmd adds or takes it away.
 // A press on a selected node keeps the selection, and the drag moves them all (NG-210).
 function presetNodeDown(e, p, n) {
-  e.stopPropagation(); ui.px.menu = null; ui.px.edit = null; ui.px.selWire = null;
+  e.stopPropagation(); ui.px.menu = null; ui.px.edit = null; ui.px.selWire = null; ui.px.selId = null;
   if (e.button === 2) { ui.px.sel = [n.key]; ui.px.menu = { at: null, x: e.clientX, y: e.clientY }; if (p.factory) { ui.px.menu = null; say('', READ_ONLY, true); } render(); return; }
   if (e.button === 1) { presetPan(e, p); return; }
   if (e.button !== 0) return;
@@ -635,11 +635,13 @@ function presetNodeDown(e, p, n) {
   if (p.factory || mods) return;
   const v = pview(p).view, x0 = e.clientX, y0 = e.clientY, g = ui.pg;
   const start = ui.px.sel.map((k) => { const m = g.nodes.find((q) => q.key === k); return [k, m.x, m.y]; });
+  const elb = elbowsMoving(g.wires.filter((wr) => ui.px.sel.includes(wr.from) && ui.px.sel.includes(wr.to)).map((wr) => pxWid(p, wr)));
   let moved = false; begin();
   ui.px.drag = true;
   const mm = (ev) => {
     const dx = (ev.clientX - x0) / v.z, dy = (ev.clientY - y0) / v.z; if (Math.hypot(dx, dy) > 2) moved = true; if (!moved) return;
     for (const [k, x, y] of start) p.pos[k] = [Math.round(x + dx), Math.round(y + dy)];
+    for (const [pt, x, y] of elb) { pt[0] = Math.round(x + dx); pt[1] = Math.round(y + dy); }
     // The chain wire under a layer dragged alone lights up (NG-297).
     ui.px.dropWire = null;
     if (start.length === 1 && n.role === 'layer') { const w = presetWireAt(ev, p); if (typeof w === 'number' && !ui.pg.wires.some((q) => q.chain === w && (q.from === n.key || q.to === n.key))) ui.px.dropWire = w; }
@@ -674,9 +676,11 @@ function presetBgDown(e, p) {
   if (e.button !== 0 && e.button !== 1) return;
   const w = presetWireAt(e, p);
   const v = pview(p).view, a = toLevel(v, e);
-  if (ui.cut || e.button === 1) { cutDrag(e, v, a, (pts) => { const crossed = ui.pg.wires.filter((wr) => cutCrosses(pts, pPort(ui.pg.nodes.find((n) => n.key === wr.from), wr.port, 'out'), pPort(ui.pg.nodes.find((n) => n.key === wr.to), wr.port, 'in'))); ui.cut = false; if (crossed.length) say('', p.factory ? READ_ONLY : STRAIGHT_CHAIN, true); else say('graph.tool value:select', 'Nothing cut.'); }, (pts) => { ui.px.cut = pts; }); return; }
-  if (typeof w === 'number') { ui.px.selWire = w; ui.px.sel = []; say('', 'Chain wire selected: Tab or right-click adds a layer into it.'); render(); return; }
-  ui.px.selWire = null;
+  if (ui.cut || e.button === 1) { cutDrag(e, v, a, (pts) => { const crossed = ui.pg.wires.filter((wr) => cutCrossesPts(pts, wPts(pxWid(p, wr), pPort(ui.pg.nodes.find((n) => n.key === wr.from), wr.port, 'out'), pPort(ui.pg.nodes.find((n) => n.key === wr.to), wr.port, 'in')))); ui.cut = false; if (crossed.length) say('', p.factory ? READ_ONLY : STRAIGHT_CHAIN, true); else say('graph.tool value:select', 'Nothing cut.'); }, (pts) => { ui.px.cut = pts; }); return; }
+  const hit = presetWireHit(e, p);
+  if (hit && e.button === 0 && isDouble('pw:' + hit.id)) { addElbowAt(hit.id, hit.seg, hit.at); return; }
+  if (hit) { ui.px.selWire = typeof w === 'number' ? w : null; ui.px.selId = hit.id; ui.px.sel = []; S.rigElbow = null; say('', typeof w === 'number' ? 'Chain wire selected: Tab or right-click adds a layer into it.' : 'Falloff wire selected.'); render(); return; }
+  ui.px.selWire = null; ui.px.selId = null;
   // NG-162: a drag on empty space draws a box or a lasso (Select in the toolbar).
   const add = e.shiftKey || e.metaKey || e.ctrlKey, lasso = S.prefs.selMode === 'lasso';
   if (!add) ui.px.sel = [];
@@ -698,7 +702,12 @@ function presetKey(e, p) {
   if (e.key === 'Escape') { ui.px.menu = null; ui.px.edit = null; ui.cut = false; render(); return; }
   if (e.key.toLowerCase() === 'x' && !e.metaKey) { ui.cut = !ui.cut; say('graph.tool value:' + (ui.cut ? 'cut' : 'select'), ui.cut ? 'Drag across wires to cut them.' : ''); render(); return; }
   if (e.key === 'Tab') { e.preventDefault(); const [x, y] = ui.pointer; presetOpenMenu(p, { clientX: x || 400, clientY: y || 300 }, ui.px.selWire); return; }
-  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); presetDelete(p); }
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    e.preventDefault(); if (deleteElbowSel(e.key)) return;
+    // A picked wire goes with Delete or Backspace on every level; a preset's chain can't lose one (NG-130a).
+    if (ui.px.selId) { say('', p.factory ? READ_ONLY : 'A preset is a straight chain, Tool → layers → Preset: its wires can’t be deleted. Delete a layer, or drop it on another chain wire to move it.', true); render(); return; }
+    presetDelete(p);
+  }
 }
 // Removes every selected layer in one change (NG-297); the ends stay.
 function presetDelete(p) {
@@ -1679,11 +1688,11 @@ function drawStack(container, st, m, banks) {
   st.wires.forEach((x, i) => {
     const [x1, y1] = (banks && banks[x.from[0]]) || portPos(st, x.from[0], x.from[1], 'out'); const [x2, y2] = portPos(st, x.to[0], x.to[1], 'in');
     const ty = portType(st, x.from[0], x.from[1], 'out');
-    const chainW = ty === 'mesh' && x.to[1] === 'mesh', drop = mine && ui.hoverWire === i;
-    // A link lights up under the pointer and stays orange once clicked (S12).
-    const picked = S.selWire && S.selWire.m === m && S.selWire.i === i, over = ui.hot && ui.hot.m === m && ui.hot.i === i;
-    if (picked) svg.append(svgEl('path', { d: wirePath(x1, y1, x2, y2), stroke: 'rgba(242,163,58,.35)', 'stroke-width': 9, fill: 'none' }));
-    svg.append(svgEl('path', { d: wirePath(x1, y1, x2, y2), stroke: drop || picked ? '#f2a33a' : over ? '#ffe7bf' : T[ty][0], 'stroke-width': drop ? 4 : picked || over ? 3.4 : chainW ? 2.6 : 1.8, fill: 'none', opacity: chainW || drop || picked || over ? 1 : 0.85 })); addArrow(svg, x1, y1, x2, y2, drop || picked ? '#f2a33a' : over ? '#ffe7bf' : T[ty][0]);
+    const drop = mine && ui.hoverWire === i, id = stWid(m, x);
+    // The same wire look and behaviour as every level (NG-130a).
+    const picked = S.selWire && S.selWire.id === id, over = ui.hot && ui.hot.id === id;
+    drawWireLine(svg, wPts(id, [x1, y1], [x2, y2]), T[ty][0], { picked, hot: over, drop });
+    drawWireElbows(svg, id, T[ty][0], space(st).z);
   });
   // Value wires: rig links seen from the stack (NG-288b). In a frame on a
   // rig page an item's link comes in through the frame's bank: its inner
@@ -1691,7 +1700,9 @@ function drawStack(container, st, m, banks) {
   const vwire = (x1, y1, x2, y2) => { svg.append(svgEl('path', { d: wirePath(x1, y1, x2, y2), stroke: OR, 'stroke-width': 1.8, fill: 'none', opacity: 0.9 })); addArrow(svg, x1, y1, x2, y2, OR); };
   for (const vw of stackValueWires(st, m)) {
     if (!vw.from || !vw.to || (banks && !vw.from[0].startsWith('op:'))) continue;
-    const [x1, y1] = portPos(st, vw.from[0], vw.from[1], 'out'), [x2, y2] = portPos(st, vw.to[0], vw.to[1], 'in'); vwire(x1, y1, x2, y2);
+    const id = vlWid(m, vw.q), a = portPos(st, vw.from[0], vw.from[1], 'out'), b = portPos(st, vw.to[0], vw.to[1], 'in');
+    drawWireLine(svg, wPts(id, a, b), OR, { picked: S.selWire && S.selWire.id === id, hot: ui.hot && ui.hot.id === id });
+    drawWireElbows(svg, id, OR, space(st).z);
   }
   if (banks) for (const bk in banks) {
     if (!bk.startsWith('v:')) continue;
@@ -1758,8 +1769,9 @@ function canvasEvents(canvas) {
   canvas.addEventListener('mousemove', (e) => {
     ui.pointer = [e.clientX, e.clientY];
     if (ui.drag) return;
-    const hw = wireAt(e.clientX, e.clientY);
-    if ((hw && hw.m + ':' + hw.i) !== (ui.hot && ui.hot.m + ':' + ui.hot.i)) { ui.hot = hw; render(); }
+    const hw = wireAt(e.clientX, e.clientY), rh = !hw && isRig() && !cur() ? rigWireAt(e.clientX, e.clientY) : null;
+    const key = (w) => (w ? w.id || w.m + ':' + w.i : '');
+    if (key(hw) !== key(ui.hot) || (rh ? rh.join('|') : '') !== (ui.rigHot ? ui.rigHot.join('|') : '')) { ui.hot = hw; ui.rigHot = rh; render(); }
   });
 }
 function renderStack(canvas) {
@@ -2361,7 +2373,7 @@ function rigWireAt(cx, cy) {
 }
 // Delete takes the selected link away; Backspace takes the selected nodes off the page (SC-41).
 function rigDeleteKey(backspace) {
-  if (deleteSelWire()) return;
+  if (deleteSelWire(backspace ? 'Backspace' : 'Delete')) return;
   if (!backspace && ngDeleteKey()) return;
   // A selected wire or elbow goes with Delete or Backspace alike (Sylvain, 2026-12-26).
   if (S.rigElbow) { const [wid, i] = S.rigElbow; begin(); const l = S.rig.elbows[wid]; l.splice(i, 1); if (!l.length) delete S.rig.elbows[wid]; S.rigElbow = null; commit('', elbowsLine(wid), 'Elbow removed (' + (backspace ? 'Backspace' : 'Delete') + ', NG-184b).'); render(); return; }
@@ -2588,33 +2600,25 @@ function drawRigWire(svg, q) {
   if (ngHides(q)) return;
   const r = rigRoute(q); if (!r) return;
   const col = (T[r.ty] || T.kit)[0], wid = rigWid(q), lines = rigLines(q, r);
-  const wsel = S.rigWire && S.rigWire.join('|') === q.join('|');
-  for (const [pts] of lines) {
-    if (wsel) svg.append(svgEl('path', { d: rigPolyPath(pts), stroke: '#F49C1C', 'stroke-width': 4.5, fill: 'none' }));
-    svg.append(svgEl('path', { d: rigPolyPath(pts), stroke: col, 'stroke-width': 2, fill: 'none' }));
-  }
-  const first = lines[r.main >= 0 ? r.main : 0][0]; addArrow(svg, first[0][0], first[0][1], first[1][0], first[1][1], col);
+  const wsel = S.rigWire && S.rigWire.join('|') === q.join('|'), hot = ui.rigHot && ui.rigHot.join('|') === q.join('|');
+  for (const [pts] of lines) drawWireLine(svg, pts, col, { picked: wsel, hot });
   if (r.main < 0) return;
-  ((S.rig.elbows || {})[wid] || []).forEach((pt, i) => {
-    const on = S.rigElbow && S.rigElbow[0] === wid && S.rigElbow[1] === i;
-    const c = svgEl('circle', { cx: pt[0], cy: pt[1], r: 4, fill: on ? '#F49C1C' : '#2b2d31', stroke: col, 'stroke-width': 1.5, style: 'pointer-events:all;cursor:move' });
-    c.append(svgEl('title', {})); c.firstChild.textContent = 'Elbow: drag it; double-click removes it; click and Delete removes it';
-    c.addEventListener('mousedown', (e) => elbowDown(e, q, i)); svg.append(c);
-  });
+  drawWireElbows(svg, wid, col, S.rig.view.z);
 }
-function elbowsLine(wid) { return 'operandi.graph.wireElbows workspace:1 wire:{' + wid + '} points:{' + ((S.rig.elbows || {})[wid] || []).map((p) => Math.round(p[0]) + '/' + Math.round(p[1])).join(',') + '}'; }
-function elbowDown(e, q, i) {
-  e.stopPropagation(); if (e.button !== 0) return; const wid = rigWid(q);
+function elbowsLine(wid) { const where = /^(st|vl):/.test(wid) ? 'level:stack:' + meshId(wid.split(':')[1]) : /^px:/.test(wid) ? 'level:preset:' + wid.split(':')[1] : 'workspace:1'; return 'operandi.graph.wireElbows ' + where + ' wire:{' + wid + '} points:{' + ((S.rig.elbows || {})[wid] || []).map((p) => Math.round(p[0]) + '/' + Math.round(p[1])).join(',') + '}'; }
+function elbowDown(e, wid, i, z) {
+  e.stopPropagation(); if (e.button !== 0) return;
   if (isDouble('elbow:' + wid + ':' + i)) { begin(); const l = S.rig.elbows[wid]; l.splice(i, 1); if (!l.length) delete S.rig.elbows[wid]; S.rigElbow = null; commit('', elbowsLine(wid), 'Elbow removed (double-click on an elbow, NG-135c). Layout only, one undo step.'); render(); return; }
-  S.rigElbow = [wid, i]; S.rigWire = null; S.rigSel = []; begin();
+  S.rigElbow = [wid, i]; S.rigWire = null; S.rigSel = []; S.selWire = null; if (ui.px) ui.px.selWire = null; ui.px.selId = null; begin();
   const pt = S.rig.elbows[wid][i];
-  ui.drag = { kind: 'elbow', pt, ox: pt[0], oy: pt[1], sx: e.clientX, sy: e.clientY, z: S.rig.view.z, moved: false, wid };
+  ui.drag = { kind: 'elbow', pt, ox: pt[0], oy: pt[1], sx: e.clientX, sy: e.clientY, z: z || S.rig.view.z, moved: false, wid };
   say('', 'Elbow picked: drag it, or Delete removes it (NG-184b).'); render();
 }
 // A double-click on a wire puts an elbow where it was clicked (NG-135c).
-function addElbow(rw) {
-  const wid = rigWid(rw); begin(); S.rig.elbows = S.rig.elbows || {}; const l = S.rig.elbows[wid] || (S.rig.elbows[wid] = []);
-  l.splice(rw.seg, 0, [Math.round(rw.at[0]), Math.round(rw.at[1])]); S.rigElbow = [wid, rw.seg]; S.rigWire = null;
+function addElbow(rw) { addElbowAt(rigWid(rw), rw.seg, rw.at); }
+function addElbowAt(wid, seg, at) {
+  begin(); S.rig.elbows = S.rig.elbows || {}; const l = S.rig.elbows[wid] || (S.rig.elbows[wid] = []);
+  l.splice(seg, 0, [Math.round(at[0]), Math.round(at[1])]); S.rigElbow = [wid, seg]; S.rigWire = null; S.selWire = null; if (ui.px) ui.px.selWire = null; ui.px.selId = null;
   commit('', elbowsLine(wid), 'Elbow added: drag it to shape the wire; double-click it to remove it. Elbows move only when both ends of the wire move (NG-135c). Layout only, one undo step.'); render();
 }
 // Shift+drag takes the nodes a node feeds along, Cmd+Shift+drag the ones
@@ -3342,7 +3346,8 @@ function nodeDown(e, n, m) {
   else if (!isRig() || !S.selected.includes(n.key)) S.selected = [n.key];
   begin();
   const st = cur();
-  ui.drag = { kind: 'node', key: n.key, sx: e.clientX, sy: e.clientY, start: S.selected.map((k) => [k, node(st, k).x, node(st, k).y]), moved: false };
+  const m0 = curMesh(), ids = st.wires.filter((x) => S.selected.includes(x.from[0]) && S.selected.includes(x.to[0])).map((x) => stWid(m0, x));
+  ui.drag = { kind: 'node', key: n.key, sx: e.clientX, sy: e.clientY, start: S.selected.map((k) => [k, node(st, k).x, node(st, k).y]), elbows: elbowsMoving(ids), moved: false };
   if (n.kind === 'step') say('select.item item:op:' + meshId(curMesh()) + ':' + n.key.slice(3), 'Selected ' + n.label + ': its row is selected in the list, and the 3D view shows the mesh at this step.');
   render();
 }
@@ -3453,7 +3458,9 @@ function bgDown(e) {
   if (!st) { S.selWire = null; render(); return; }
   if (isRig()) S.rigSel = [];
   // Left click on a link selects it (S12).
-  if (e.button === 0 && hw) { S.selWire = hw; S.selected = []; const x = S.stacks[hw.m].wires[hw.i]; say('', 'Link selected: ' + node(S.stacks[hw.m], x.from[0]).label + ' → ' + node(S.stacks[hw.m], x.to[0]).label + '. Tab or right-click adds a node in it.'); render(); return; }
+  if (e.button === 0 && hw && isDouble('sw:' + hw.id)) { addElbowAt(hw.id, hw.seg, hw.at); return; }
+  if (e.button === 0 && hw && hw.q) { S.selWire = hw; S.selected = []; S.rigElbow = null; say('', 'Link selected: the rig link ' + rigItem(hw.q[0])[1] + '.' + hw.q[1] + ' → ' + hw.q[3] + '. Delete or Backspace removes it.'); render(); return; }
+  if (e.button === 0 && hw) { S.selWire = hw; S.selected = []; S.rigElbow = null; const x = S.stacks[hw.m].wires[hw.i]; say('', 'Link selected: ' + node(S.stacks[hw.m], x.from[0]).label + ' → ' + node(S.stacks[hw.m], x.to[0]).label + '. Tab or right-click adds a node in it.'); render(); return; }
   S.selWire = null;
   // On a stack tab a left-drag on empty space pans (stack_canvas.rs: tool None, NG-456).
   if (e.button === 0 && !isRig()) { ui.drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: g.view.x, oy: g.view.y }; S.selected = []; render(); return; }
@@ -3504,8 +3511,7 @@ function cutWires(line) {
     const pts = line.map((q) => toRig(q[0], q[1]));
     S.rig.wires = S.rig.wires.filter((q) => {
       const [a, ap, b, bp] = q; if (a === b || !onPage(a) || !onPage(b)) return true;
-      const A = rigPortPos(a).outs[ap], B = rigPortPos(b).ins[bp]; if (!A || !B) return true;
-      if (!cutCrosses(pts, A.outer, B.outer)) return true;
+      const r = rigRoute(q); if (!r || !rigLines(q, r).some(([wp]) => cutCrossesPts(pts, wp))) return true;
       gone.push(rigItem(a)[1] + '.' + ap + ' → ' + rigItem(b)[1] + '.' + bp); return false;
     });
   }
@@ -3514,13 +3520,66 @@ function cutWires(line) {
     const st = S.stacks[m]; if (!st) continue;
     const pts = line.map((q) => toPage(st, q[0], q[1]));
     st.wires = st.wires.filter((x) => {
-      if (!cutCrosses(pts, portPos(st, x.from[0], x.from[1], 'out'), portPos(st, x.to[0], x.to[1], 'in'))) return true;
+      if (!cutCrossesPts(pts, wPts(stWid(m, x), portPos(st, x.from[0], x.from[1], 'out'), portPos(st, x.to[0], x.to[1], 'in')))) return true;
       gone.push(node(st, x.from[0]).label + ' → ' + node(st, x.to[0]).label); return false;
     });
+    for (const vw of stackValueWires(st, m)) {
+      if (!vw.from || !vw.to || !S.rig.wires.includes(vw.q)) continue;
+      if (!cutCrossesPts(pts, wPts(vlWid(m, vw.q), portPos(st, vw.from[0], vw.from[1], 'out'), portPos(st, vw.to[0], vw.to[1], 'in')))) continue;
+      S.rig.wires = S.rig.wires.filter((w) => w !== vw.q); gone.push('rig link ' + rigItem(vw.q[0])[1] + '.' + vw.q[1] + ' → ' + vw.q[3]);
+    }
   }
   if (!gone.length) { ui.before = null; say('', 'Nothing cut.'); return; }
   commit('Cut', (isRig() ? 'rig.unlink' : 'operandi.graph.disconnect level:' + lvl()) + ' …', 'Cut ' + gone.length + ' wire(s): ' + gone.join(', ') + ' (NG-184a, one undo step). A step off the mesh chain is unplugged (S6).');
 }
+// ---------- One wire behaviour on every level (Sylvain, 2026-12-26; NG-130a) ----------
+// Every wire, on a rig page, a Mesh Stack (its tab or unfolded) or a tool
+// preset, is picked with a click, lights up under the pointer, takes elbows
+// (double-click to add one, drag it, double-click or Delete / Backspace to
+// remove it; they follow when both ends move), is cut by a middle-drag or the
+// X tool, and goes with Delete or Backspace. A level that can't lose a wire
+// (a preset's straight chain, a read-only level) refuses with its reason.
+// Elbows are layout, kept per wire id: a rig wire's own id, a stack wire
+// 'st:', a rig link drawn in a stack 'vl:', a preset wire 'px:'.
+function wElbows(id) { return (S.rig.elbows || {})[id] || []; }
+function wPts(id, a, b) { return [a, ...wElbows(id), b]; }
+function stWid(m, x) { return 'st:' + m + ':' + x.from.join('.') + '>' + x.to.join('.'); }
+function vlWid(m, q) { return 'vl:' + m + ':' + q[0] + '.' + q[1] + '>' + q[3]; }
+function pxWid(p, wr) { return 'px:' + p.id + ':' + wr.from + '>' + wr.to; }
+// The curve's points of the stretch a→b (as drawn), for hits and cuts.
+function curveSamples(a, b, n) { const c = ctrl(a[0], a[1], b[0], b[1]), out = []; for (let i = 0; i <= n; i++) { const t = i / n, u = 1 - t; out.push([u * u * u * a[0] + 3 * u * u * t * c[0] + 3 * u * t * t * c[2] + t * t * t * b[0], u * u * u * a[1] + 3 * u * u * t * c[1] + 3 * u * t * t * c[3] + t * t * t * b[1]]); } return out; }
+// Nearest point of a wire through pts to (px, py) within lim: { d, seg, at }.
+function polyHit(pts, px, py, lim) {
+  let best = null;
+  for (let sg = 0; sg + 1 < pts.length; sg++) for (const q of curveSamples(pts[sg], pts[sg + 1], 50)) { const d = Math.hypot(q[0] - px, q[1] - py); if (d < lim && (!best || d < best.d)) best = { d, seg: sg, at: [q[0], q[1]] }; }
+  return best;
+}
+// Does a cut line cross a wire through pts (any stretch)?
+function cutCrossesPts(line, pts) { for (let i = 0; i + 1 < pts.length; i++) if (cutCrosses(line, pts[i], pts[i + 1])) return true; return false; }
+// One wire, drawn the same on every level: an orange band under it while
+// picked (or while a dragged node would drop into it), thicker under the pointer.
+function drawWireLine(svg, pts, col, o) {
+  o = o || {}; const d = rigPolyPath(pts);
+  if (o.picked || o.drop) svg.append(svgEl('path', { d, stroke: '#F49C1C', 'stroke-width': 4.5, fill: 'none' }));
+  svg.append(svgEl('path', { d, stroke: col, 'stroke-width': o.hot ? 3 : 2, fill: 'none', 'stroke-dasharray': o.dash || 'none' }));
+  addArrow(svg, pts[0][0], pts[0][1], pts[1][0], pts[1][1], col);
+}
+function drawWireElbows(svg, id, col, z) {
+  wElbows(id).forEach((pt, i) => {
+    const on = S.rigElbow && S.rigElbow[0] === id && S.rigElbow[1] === i;
+    const c = svgEl('circle', { cx: pt[0], cy: pt[1], r: 4, fill: on ? '#F49C1C' : '#2b2d31', stroke: col, 'stroke-width': 1.5, style: 'pointer-events:all;cursor:move' });
+    c.append(svgEl('title', {})); c.firstChild.textContent = 'Elbow: drag it; double-click, or click and Delete / Backspace, removes it';
+    c.addEventListener('mousedown', (e) => elbowDown(e, id, i, z)); svg.append(c);
+  });
+}
+// A picked elbow goes with Delete or Backspace, on any level.
+function deleteElbowSel(key) {
+  if (!S.rigElbow) return false; const [wid, i] = S.rigElbow, l = (S.rig.elbows || {})[wid]; if (!l) { S.rigElbow = null; return false; }
+  begin(); l.splice(i, 1); if (!l.length) delete S.rig.elbows[wid]; S.rigElbow = null; commit('', elbowsLine(wid), 'Elbow removed (' + (key || 'Delete') + ', NG-184b). Layout only, one undo step.'); render(); return true;
+}
+// The elbows of wires whose two ends a drag moves, to move with them.
+function elbowsMoving(ids) { return ids.flatMap((id) => wElbows(id).map((pt) => [pt, pt[0], pt[1]])); }
+
 // ---------- Links: hover, select, insert (S12) ----------
 const LINK_HIT = 8; // screen pixels from a link that still count as on it
 function nearAny(st, px, py) {
@@ -3538,12 +3597,20 @@ function nearAny(st, px, py) {
   return best;
 }
 // The link under the pointer: in the stack tab, or in any unfolded stack on a rig page.
+// The stack wire under the pointer (chain, value, or rig link drawn here):
+// { m, i (a stack wire's index) or q (a rig link), id, seg, at }.
 function wireAt(cx, cy) {
   const ms = isRig() ? Object.keys(S.rig.open).filter((k) => S.rig.open[k]) : [curMesh()];
   for (const m of ms) {
     const st = S.stacks[m]; if (!st) continue;
-    const [px, py] = toPage(st, cx, cy); const i = nearAny(st, px, py);
-    if (i >= 0) return { m, i };
+    const [px, py] = toPage(st, cx, cy), lim = LINK_HIT / space(st).z, banks = isRig() ? true : null; let best = null;
+    st.wires.forEach((x, i) => { const id = stWid(m, x), h0 = polyHit(wPts(id, portPos(st, x.from[0], x.from[1], 'out'), portPos(st, x.to[0], x.to[1], 'in')), px, py, lim); if (h0 && (!best || h0.d < best.d)) best = Object.assign(h0, { m, i, id }); });
+    for (const vw of stackValueWires(st, m)) {
+      if (!vw.from || !vw.to || (banks && !vw.from[0].startsWith('op:'))) continue;
+      const id = vlWid(m, vw.q), h0 = polyHit(wPts(id, portPos(st, vw.from[0], vw.from[1], 'out'), portPos(st, vw.to[0], vw.to[1], 'in')), px, py, lim);
+      if (h0 && (!best || h0.d < best.d)) best = Object.assign(h0, { m, q: vw.q, id });
+    }
+    if (best) return best;
   }
   return null;
 }
@@ -3554,6 +3621,7 @@ function addMenuAt(cx, cy, wire) {
     openMenu(cx, cy, null); return;
   }
   focusStack(wire.m); S.selWire = wire;
+  if (wire.q) { say('', 'A rig link carries one value: nothing goes between its ends here. Add the node, then wire it.', true); render(); return; }
   const st = S.stacks[wire.m], x = st.wires[wire.i], ty = portType(st, x.from[0], x.from[1], 'out');
   if (ty === 'mesh' && x.to[1] !== 'mesh') { say('', 'This link brings another mesh into ' + node(st, x.to[0]).label + '’s ' + x.to[1] + ': nothing goes between them.', true); render(); return; }
   const hint = 'Goes between ' + node(st, x.from[0]).label + ' and ' + node(st, x.to[0]).label + '.';
@@ -3615,6 +3683,7 @@ window.addEventListener('mousemove', (e) => {
     const z = space(st).z, dx = (e.clientX - d.sx) / z, dy = (e.clientY - d.sy) / z;
     if (Math.hypot(dx, dy) > 2) d.moved = true;
     for (const [k, x, y] of d.start) { const n = node(st, k); n.x = Math.round(x + dx); n.y = Math.round(y + dy); }
+    for (const [pt, x, y] of d.elbows || []) { pt[0] = Math.round(x + dx); pt[1] = Math.round(y + dy); }
     const n = node(st, d.key); const ty = rowType(n);
     const gn = geo(n); ui.hoverWire = d.start.length === 1 && ty ? nearWire(st, n.x + gn.w / 2, n.y + gn.h / 2, n.key, ty) : -1;
     render(); return;
@@ -3752,13 +3821,16 @@ function keyDown(e) {
 }
 // A selected stack wire goes with Delete or Backspace (Sylvain, 2026-12-26),
 // as a cut would (one undo step).
-function deleteSelWire() {
-  const sw = S.selWire, st = sw && S.stacks[sw.m], x = st && st.wires[sw.i]; if (!x) return false;
+function deleteSelWire(key) {
+  if (deleteElbowSel(key)) return true;
+  const sw = S.selWire;
+  if (sw && sw.q) { const q = sw.q; begin(); S.rig.wires = S.rig.wires.filter((w) => w !== q && w.join('|') !== q.join('|')); S.selWire = null; commit('Delete', 'rig.unlink ' + q.join(' '), 'Rig link deleted: ' + rigItem(q[0])[1] + '.' + q[1] + ' → ' + q[3] + ' (one undo step; gone from the rig page too).'); render(); return true; }
+  const st = sw && S.stacks[sw.m], x = st && st.wires[sw.i]; if (!x) return false;
   begin(); st.wires.splice(sw.i, 1); S.selWire = null;
   commit('Delete', 'operandi.graph.disconnect level:stack:' + meshId(sw.m) + ' from:' + x.from.join('.') + ' to:' + x.to.join('.'), 'Link deleted: ' + node(st, x.from[0]).label + ' → ' + node(st, x.to[0]).label + ' (one undo step). A step off the mesh chain is unplugged (S6).'); render(); return true;
 }
 function deleteSelected() {
-  if (!S.selected.length && deleteSelWire()) return;
+  if (!S.selected.length && deleteSelWire(ui.lastKey)) return;
   const st = cur(); if (!st || !S.selected.length) return;
   const locked = S.selected.filter((k) => k === 'base' || k === 'result');
   if (locked.length) { say('', 'Base Mesh and Result are the stack’s own: they can’t be deleted.', true); render(); return; }
@@ -3786,6 +3858,8 @@ function deleteSelected() {
   commit('Delete', 'graph.delete level:' + lvl() + ' nodes:{' + S.selected.join(',') + '}', 'Deleted ' + names.join(', ') + '; the chain around a step joins up (S7)' + (links0 > S.rig.wires.length ? '; ' + (links0 - S.rig.wires.length) + ' value wire(s) went with it, rig links removed on the rig page too (NG-288c)' : '') + '. One undo step.');
   S.selected = []; render();
 }
+// Which key asked for a deletion, for the status text (seen before the canvas handles it).
+window.addEventListener('keydown', (e) => { ui.lastKey = e.key; }, true);
 window.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); act(e.shiftKey ? 'redo' : 'undo'); }
 });
