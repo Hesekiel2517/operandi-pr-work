@@ -40,6 +40,7 @@ pub(crate) mod mouse_map;
 pub(crate) mod mouse_map_tests;
 pub(crate) mod navigation_preferences;
 pub(crate) mod node_graph_preferences;
+pub(crate) mod pref_query;
 pub(crate) mod preferences;
 #[cfg(test)]
 pub(crate) mod preferences_tier1_tests;

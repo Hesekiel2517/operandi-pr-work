@@ -25,6 +25,7 @@
 //! Provisional (see docs/SPECIFICATION_QUESTIONS.md BOOL-Q*): the Last
 //! Selected reading (Q1), no "Close holes and retry", no BOOL-30 named
 //! result sets, and no progress bar or Esc cancel (BOOL-22) yet.
+use crate::boolean_smoothing::{Kinds, set_kinds, split_notched};
 use crate::edge_commands::{CornerBlend, OutFace, rebuild};
 use crate::topology::edge_key;
 use crate::{Editor, Mesh, Mode, Result};
@@ -823,6 +824,63 @@ pub(crate) fn regions(tris: &[[u32; 3]]) -> Vec<Vec<u32>> {
     loops
 }
 
+/// How far from flat a polygon may be, as a share of its size, and still
+/// come out of a cut as one n-gon a piece.
+const FLAT_SHARE: f64 = 1e-4;
+
+/// The triangles of one source polygon sorted into flat sheets: one sheet
+/// for a flat polygon, one for each way a bent polygon faces.
+fn flat_sheets(tris: &[[u32; 3]], pos: &[DVec3]) -> Vec<Vec<[u32; 3]>> {
+    let corners: Vec<DVec3> = tris.iter().flatten().map(|&v| pos[v as usize]).collect();
+    let (lo, hi) = bbox(&corners);
+    let off = (hi - lo).max_element() * FLAT_SHARE;
+    let normal = |t: &[u32; 3]| {
+        let [a, b, c] = t.map(|i| pos[i as usize]);
+        (b - a).cross(c - a)
+    };
+    // The largest triangles set the planes, so slivers don't.
+    let mut order: Vec<usize> = (0..tris.len()).collect();
+    order.sort_by(|&a, &b| {
+        let area = |i: usize| normal(&tris[i]).length_squared();
+        area(b).total_cmp(&area(a))
+    });
+    let mut planes: Vec<(DVec3, DVec3)> = Vec::new();
+    let mut sheet = vec![0; tris.len()];
+    for i in order {
+        let on = |(p, n): &(DVec3, DVec3)| {
+            (tris[i].iter()).all(|&v| (pos[v as usize] - *p).dot(*n).abs() <= off)
+        };
+        sheet[i] = planes.iter().position(on).unwrap_or_else(|| {
+            let n = normal(&tris[i]).normalize_or_zero();
+            planes.push((pos[tris[i][0] as usize], n));
+            planes.len() - 1
+        });
+    }
+    let mut sheets = vec![Vec::new(); planes.len()];
+    for (tri, s) in tris.iter().zip(sheet) {
+        sheets[s].push(*tri);
+    }
+    sheets
+}
+
+/// BOOL-09: one outline for each piece of a source polygon. A bent polygon that was cut gives one a flat sheet instead: an
+/// n-gon round pieces that face different ways is drawn, and cut again,
+/// over other triangles than the ones it was made of, which tears the
+/// surface. `original` says whether an outline is the polygon untouched.
+fn outlines(tris: &[[u32; 3]], pos: &[DVec3], original: impl Fn(&[u32]) -> bool) -> Vec<Vec<u32>> {
+    let whole = regions(tris);
+    if let [ring] = &whole[..]
+        && original(ring)
+    {
+        return whole;
+    }
+    let sheets = flat_sheets(tris, pos);
+    if sheets.len() < 2 {
+        return whole;
+    }
+    sheets.iter().flat_map(|sheet| regions(sheet)).collect()
+}
+
 /// Blend weights of `p` over polygon `face`'s corners: barycentric in the
 /// polygon's triangle that holds it (nearest when it is just outside).
 pub(crate) fn corner_blend(mesh: &Mesh, face: usize, p: DVec3) -> CornerBlend {
@@ -912,7 +970,13 @@ fn polygons(
         let owner = group[0].0 as usize;
         let tris: Vec<[u32; 3]> = group.iter().map(|g| g.1).collect();
         let source_face = &mesh.faces[owner];
-        for ring in regions(&tris) {
+        let untouched = |ring: &[u32]| {
+            ring.len() == source_face.vertices.len()
+                && ring
+                    .iter()
+                    .all(|&r| source[r as usize].is_some_and(|s| source_face.vertices.contains(&s)))
+        };
+        for ring in outlines(&tris, &out.pos, untouched) {
             let mut vertices: Vec<u32> = ring.iter().map(|&r| point(r, points)).collect();
             vertices.dedup();
             while vertices.len() > 1 && vertices.first() == vertices.last() {
@@ -1185,7 +1249,7 @@ impl Editor {
     pub(crate) fn boolean_result(&self, o: &BooleanOptions) -> Result<(u64, Mesh, String)> {
         let what = format!("Boolean {}", o.op.label());
         let g = self.boolean_gather(o, &what)?;
-        let (mesh, message) = boolean_gathered(&g, o.op, &what)?;
+        let (mesh, message) = boolean_with(&g, o.op, &what, true, Kinds::Plain)?;
         Ok((g.target.item, mesh, message))
     }
 
@@ -1205,6 +1269,19 @@ impl Editor {
 /// the user. The direct tool and the Boolean MeshOp share it (tool
 /// families: one engine).
 pub(crate) fn boolean_gathered(g: &Gathered, op: BooleanOp, what: &str) -> Result<(Mesh, String)> {
+    boolean_with(g, op, what, false, Kinds::Keep)
+}
+
+/// [`boolean_gathered`]; with `rim_uvs`, walls cut by a mesh without UVs
+/// take the UVs of the hole's rims (not with Add, which wasn't measured).
+/// `kinds` says what happens where a smoothed and a plain polygon meet.
+pub(crate) fn boolean_with(
+    g: &Gathered,
+    op: BooleanOp,
+    what: &str,
+    rim_uvs: bool,
+    kinds: Kinds,
+) -> Result<(Mesh, String)> {
     let o = BooleanOpOnly { op };
     let mut notes = Vec::new();
     let (mut targets, mut dropped) = preflight_targets(g, op)
@@ -1292,8 +1369,13 @@ pub(crate) fn boolean_gathered(g: &Gathered, op: BooleanOp, what: &str) -> Resul
     }
     let mut vertices = g.combined.vertices.clone();
     vertices.extend_from_slice(&points.new);
-    let rebuilt = rebuild(&g.combined, vertices, faces, &copies, what)?;
-    let mut mesh = rebuilt;
+    let faces = split_notched(faces, g, &vertices, kinds);
+    let sources: Vec<usize> = faces.iter().map(|f| f.template).collect();
+    let mut mesh = rebuild(&g.combined, vertices, faces, &copies, what)?;
+    set_kinds(&mut mesh, &sources, g, kinds);
+    if rim_uvs && op != BooleanOp::Add {
+        crate::boolean_uvs::walls_take_rim_uvs(&mut mesh, &sources, g);
+    }
     mesh.attributes.extrude_edge_uses.clear();
     if o.op == BooleanOp::Add {
         // Deliberately non-manifold along the crossing line (BOOL-04).

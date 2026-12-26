@@ -201,7 +201,7 @@ impl ViewportGpu {
                 let b = self.resident.get(id)?;
                 // VM-Q10: cut-outs (drawn in Advanced only) cast a shadow
                 // lighter by the share they cut away.
-                let lighter = look.advanced.textures
+                let lighter = look.shows_textures()
                     && ((b.clear && look.glass_on())
                         || (b.cut && look.style.shadows() && look.advanced.detail == Detail::Full));
                 (look.fills() && (b.fill_count > 0 || b.patches.is_some())).then(|| {

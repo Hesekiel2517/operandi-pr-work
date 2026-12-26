@@ -8,7 +8,10 @@
 //! - Double-click shows the image in the Image Preview window (MIT-37,
 //!   IP-01; image_preview.rs), not in the Render window.
 //! - Right-click: Rename, Delete | Reload, Replace… | Open Image Folder
-//!   (the part of MIT-38's menu Operandi has). Empty space: Load Image….
+//!   (the part of MIT-38's menu Operandi has). Empty space: Load Image…,
+//!   Load Sequence….
+//! - A picked image sequence shows its settings above the list
+//!   (image_sequence_ui.rs).
 //! - Every change is a command line (UIC-160): `operandi.clip.rename`,
 //!   `operandi.clip.delete`, `operandi.clip.replace`, `clip.reload`,
 //!   `clip.addStill`; each scene change is one undo step.
@@ -32,6 +35,9 @@ pub(crate) struct ImagesPanel {
     /// An image waiting for Delete's confirmation (MIT-42).
     pub confirm_delete: Option<u64>,
 }
+
+const LOAD_SEQUENCE_TIP: &str =
+    "Add numbered picture files (such as fire.0001.png) as one moving image; pick any one of them";
 
 /// Size and Format columns' starting widths.
 const SIZE_WIDTH: f32 = 76.;
@@ -155,6 +161,14 @@ impl TreeHooks<u64> for Hooks<'_> {
             self.app.choose_clip_file(None, "");
             ui.close();
         }
+        if ui
+            .button("Load Sequence…")
+            .on_hover_text(LOAD_SEQUENCE_TIP)
+            .clicked()
+        {
+            self.app.choose_image_sequence();
+            ui.close();
+        }
     }
 }
 
@@ -166,17 +180,22 @@ impl Operandi {
         panel
             .picked
             .take_if(|id| !images.iter().any(|i| i.id == *id));
-        let mut load = false;
+        let (mut load, mut load_sequence) = (false, false);
         tree_list::tool_row(ui, &mut panel.tree, true, |ui, side| {
-            if side == tree_list::Side::Left
-                && ui
+            if side == tree_list::Side::Left {
+                load = ui
                     .button("Load Image…")
                     .on_hover_text("Add a picture file to the scene's images")
-                    .clicked()
-            {
-                load = true;
+                    .clicked();
+                load_sequence = ui
+                    .button("Load Sequence…")
+                    .on_hover_text(LOAD_SEQUENCE_TIP)
+                    .clicked();
             }
         });
+        // A picked sequence's settings, above the list so a long list
+        // can't push them out of the panel.
+        self.image_sequence_rows(ui, panel.picked);
         if images.is_empty() {
             ui.weak("No images in this scene. Click Load Image… to add one.");
         }
@@ -216,6 +235,9 @@ impl Operandi {
         self.images_panel = panel;
         if load {
             self.choose_clip_file(None, "");
+        }
+        if load_sequence {
+            self.choose_image_sequence();
         }
         self.image_delete_dialog(ui.ctx());
     }

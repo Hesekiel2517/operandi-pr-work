@@ -104,7 +104,7 @@ pub(crate) fn pie_from_form(store: &FormStore, form: &Form) -> Pie {
 }
 
 /// A pie form's control as a slot: a command, a sub-pie, or empty.
-fn slot_entry(store: &FormStore, c: &Control) -> Option<Entry> {
+pub(crate) fn slot_entry(store: &FormStore, c: &Control) -> Option<Entry> {
     if let Some(line) = &c.command {
         let label = if c.label.is_empty() {
             line.clone()
@@ -210,7 +210,12 @@ impl Operandi {
             return Some(self.windows_pie());
         }
         let form = self.forms.get(&id)?;
-        (form.style == Style::Pie).then(|| pie_from_form(&self.forms, form))
+        (form.style == Style::Pie).then(|| {
+            let mut pie = pie_from_form(&self.forms, form);
+            // The Form Editor draws the pie without these: they are kits'.
+            self.add_kit_slots(&mut pie);
+            pie
+        })
     }
 
     /// Every pie id the Input Map can bind, sorted: the forms with style

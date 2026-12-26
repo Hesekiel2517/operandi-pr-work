@@ -137,7 +137,8 @@ fn a_build_before_reads_the_file_and_finds_the_same_bytes() {
         raw(b"PRTC") == &kind_as_before(format, &particles),
         "particles"
     );
-    assert!(raw(b"SMOK") == &kind_as_before(1, &smokes), "smoke");
+    let format = crate::opsim::SMOKES_FORMAT;
+    assert!(raw(b"SMOK") == &kind_as_before(format, &smokes), "smoke");
     let read: Vec<(i32, Vec<SmokeFrame>)> = postcard::from_bytes(&raw(b"SMOK")[1..]).unwrap();
     assert!(read == smokes, "and the reader before gets the frames");
     let _ = std::fs::remove_dir_all(folder);

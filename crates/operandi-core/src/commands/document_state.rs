@@ -56,6 +56,7 @@ impl Editor {
             &mut b.session.relax_constraints,
         );
         swap(&mut a.session.armed, &mut b.session.armed);
+        swap(&mut a.session.falloff_owed, &mut b.session.falloff_owed);
         swap(
             &mut a.session.extend_from_click,
             &mut b.session.extend_from_click,
@@ -242,6 +243,7 @@ fn every_session_field_is_sorted(t: crate::ToolSession) {
         relax_preview: _,
         relax_constraints: _,
         armed: _,
+        falloff_owed: _,
         extend_from_click: _,
         preset: _,
         tweaks: _,
@@ -259,6 +261,8 @@ fn every_session_field_is_sorted(t: crate::ToolSession) {
         solid_sketch: _,
         // Shared: a cache matched by content, and bookkeeping of the
         // command and drag running now.
+        // The app's log is one for every document.
+        kit_event_lines: _,
         last_transform_step: _,
         dispatch_depth: _,
         tweak_held: _,

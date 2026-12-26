@@ -28,6 +28,7 @@ fn cube_block(shape: &ColliderShape) -> SimSetup {
         bodies: vec![ground],
         colliders: vec![ground_collider],
         kinematic_tracks: Vec::new(),
+        constraint_tracks: Vec::new(),
         constraints: Vec::new(),
         flips: Vec::new(),
         forces: Vec::new(),
@@ -39,6 +40,7 @@ fn cube_block(shape: &ColliderShape) -> SimSetup {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         rules: Vec::new(),
     };
     for i in 0..PROBE_CUBES {
@@ -153,9 +155,11 @@ fn a_hundred_thousand_particles_per_frame() {
         bodies: vec![ground],
         colliders: vec![ground_collider],
         kinematic_tracks: Vec::new(),
+        constraint_tracks: Vec::new(),
         constraints: Vec::new(),
         flips: Vec::new(),
         forces: vec![ForceDesc {
+            by_value: None,
             id: ForceId(4),
             kind: ForceKind::Turbulence {
                 frequency: 0.5,
@@ -179,6 +183,7 @@ fn a_hundred_thousand_particles_per_frame() {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         rules: Vec::new(),
     };
     let mut sim = Simulation::new(setup).unwrap();

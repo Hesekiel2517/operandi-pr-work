@@ -314,6 +314,11 @@ fn material_sections<'c>(
                             });
                         }
                     }
+                    // Principled has no Diffuse Amount: the row hides, a
+                    // departure from UIC-92 (Jason, 2026-12-23).
+                    crate::material_layout::DIFFUSE_AMOUNT
+                        if *shading_model
+                            == Some(operandi_core::shader_tree::ShadingModel::Principled) => {}
                     _ => {
                         let found = channels
                             .iter_mut()

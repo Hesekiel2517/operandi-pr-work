@@ -22,7 +22,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     // viewport it runs one-shot with the tool's attributes (UV-Q20).
     script("uv.unwrap", Modeling, "UV Unwrap of the visible polygons into the UV map (one-shot for now); unnamed attributes keep the last values.")
         .headless(
-            "UV Unwrap of the visible polygons into the UV map (one-shot for now); unnamed attributes keep the last values.",
+            "UV Unwrap of the visible polygons of every selected mesh into the UV map (one-shot for now); unnamed attributes keep the last values. Selected edges are seams in Edges mode only. A closed shape with no seam comes out as one island per polygon.",
             &[
             jopt(
                 "iter",
@@ -60,7 +60,7 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "integer|string",
                 "0 selectedEdges, 1 seamMap, 2 selectionSet.",
             ),
-            jopt("seamName", "string", "Seam map name."),
+            jopt("seamName", "string", "Seam map name (default the one the Seams buttons use, UV Seam at first)."),
             jopt("pickName", "string", "Edge selection set name."),
         ],
         )
@@ -136,7 +136,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.uv.atlas angle:0.7854"),
     script("uv.pack", Modeling, "Pack UVs of the UV map; only the selected polygons' islands move when polygons are selected.")
         .headless(
-            "Pack UVs of the UV map; only the selected polygons' islands move when polygons are selected.",
+            "Pack UVs of the UV map; only the selected polygons' islands move when polygons are selected. Every selected mesh that has the map packs into the same square, sized by the meshes' own units (item scale doesn't count). bbox:true packs by each piece's box, much quicker with many pieces. Unnamed attributes keep the last values.",
             &[
             jopt("pack", "boolean", "Islands may move."),
             jopt(
@@ -496,9 +496,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[opt("mode", ArgType::Choice(&["connectivity", "selection"]), N, Some("connectivity"))])
         .undo()
         .example("operandi.uv.paste mode:selection"),
-    script("operandi.uv.delete", Modeling, "Delete UVs: removes the selected polygons' UVs from the map.")
+    script("operandi.uv.delete", Modeling, "Delete UVs: removes the selected polygons' UVs from the map, or every polygon's when none is selected.")
         .operandi()
-        .headless("Delete UVs (UVT-93): the selected polygons become unmapped, one undo step.", &[])
+        .headless("Delete UVs (UVT-93): the selected polygons become unmapped, or every polygon when none is selected. One undo step.", &[])
         .undo()
         .example("operandi.uv.delete"),
     script("operandi.uv.setValue", Modeling, "Set UV Value: sets U or V of the selected points.")

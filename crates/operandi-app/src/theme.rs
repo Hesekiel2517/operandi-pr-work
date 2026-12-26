@@ -163,6 +163,11 @@ pub fn popup_fill() -> Color32 {
     let t = POPUP_TRANSPARENCY.with(std::cell::Cell::get).min(90);
     window().gamma_multiply(1. - f32::from(t) / 100.)
 }
+/// Whether the colours in use are dark words on light panels.
+pub fn is_light() -> bool {
+    let brightness = |c: Color32| u32::from(c.r()) + u32::from(c.g()) + u32::from(c.b());
+    brightness(text()) < brightness(panel())
+}
 /// How text edges are drawn: egui's dark-mode curve thickens anti-aliased
 /// edges, which reads well for light text on dark panels but makes dark text
 /// on light lists and fields look fuzzy (Jason, 2026-12-17, Hazy Gray). One

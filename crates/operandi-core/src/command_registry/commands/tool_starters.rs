@@ -45,6 +45,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().undo(),
     action("Capsule New Unit", Modeling, "Adds a 1 m capsule as a new mesh item at the scene origin, no drag (the Create tab's Shift-click).")
         .operandi().undo(),
+    // The Dynamic Toolbox's Items tools (Jason, 2026-12-24).
+    script("operandi.primitive.newItem", Tools, "Starts a primitive's tool on a new mesh item, so the shape you draw is its own item; again on the same shape drops the tool.")
+        .operandi().tool()
+        .args(&[arg("shape", ArgType::Choice(&["cube", "sphere", "cylinder", "cone", "torus", "capsule", "ellipsoid", "text"]), N)])
+        .example("operandi.primitive.newItem shape:cube"),
     action("Torus", Tools, "Starts the Torus tool.")
         .modo("tool.set prim.toroid on").tool(),
     action("Capsule", Tools, "Starts the Capsule tool.")
@@ -230,6 +235,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .modo("tool.set ElementPush on").tool(),
     action("Soft Drag", Tools, "Starts Soft Drag: Move with a Screen falloff around the pointer.")
         .modo("tool.set xfrm.softDrag on").tool(),
+    action("Smooth Brush", Tools, "Starts Smooth Brush: Smooth with an Airbrush falloff; paint over the mesh to smooth it there.")
+        .operandi().tool(),
     action("Vortex", Tools, "Starts Vortex: Rotate with a Cylinder falloff; the middle turns most.")
         .modo("tool.set xfrm.vortex on").tool(),
     action("Soft Selection Move", Tools, "Starts Soft Selection Move: Move with a Soft Selection falloff about the selection.")

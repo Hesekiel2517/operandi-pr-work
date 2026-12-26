@@ -50,6 +50,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().ui(),
     action("Work Plane Settings", View, "Opens or closes Work Plane Settings.")
         .operandi().ui(),
+    action("Find", View, "Finds a command, an item or a material by name.")
+        .operandi().ui(),
     action("Go to Command Line", View, "Puts the cursor in the command line.")
         .operandi().ui(),
     action("Re-centre", View, "Moves the view centre to the point under the pointer.")
@@ -86,28 +88,44 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("operandi.workPlane.alignToView", View, "Aligns the work plane to the view through the camera target.")
         .spelled("Align Work Plane to View")
         .operandi().ui(),
-    script("operandi.workPlane.offsetToSurface", View, "Moves the work plane origin to the surface under the pointer and keeps its orientation.")
+    script("operandi.workPlane.alignToScreen", View, "Turns Align to Screen on or off, or flips it: new points land on a plane facing the view while the work plane is automatic.")
+        .args(&[opt("state", ArgType::Choice(&["on", "off"]), N, None)])
+        .example("operandi.workPlane.alignToScreen on")
+        .operandi().ui(),
+    script("operandi.workPlane.tool", View, "Turns the Work Plane Tool on or off: place the work plane with handles in the view, then untick Preview to set it.")
+        .operandi().ui(),
+    script("operandi.workPlane.offsetToSurface", View, "Puts an untilted work plane, facing the axis nearest the view, at the depth of the surface under the pointer.")
         .spelled("Offset Work Plane to Surface")
         .operandi().ui(),
     script("operandi.workPlane.walk", View, "Moves the work plane one grid step along its normal.")
         .args(&[arg("direction", ArgType::Choice(&["out", "in"]), N)])
         .example("operandi.workPlane.walk out")
         .operandi().ui(),
-    script("operandi.workPlane.rotate", View, "Turns the work plane about its local axis by the given degrees.")
-        .args(&[arg("axis", ArgType::Choice(&["x", "y", "z"]), N), arg("degrees", FLOAT, N)])
+    script("operandi.workPlane.rotate", View, "Turns the work plane about its own axis by the given degrees, opposite to the Rotation fields; bare opens the dialog.")
+        .args(&[opt("axis", ArgType::Choice(&["x", "y", "z"]), N, None), opt("degrees", FLOAT, N, None)])
         .example("operandi.workPlane.rotate x 90")
         .operandi().ui(),
-    script("operandi.workPlane.offset", View, "Moves the work plane along its local axis by the given distance in metres.")
-        .args(&[arg("axis", ArgType::Choice(&["x", "y", "z"]), N), arg("distance", FLOAT, N)])
+    script("operandi.workPlane.offset", View, "Moves the work plane along its own axis by the given distance in metres; bare opens the dialog.")
+        .args(&[opt("axis", ArgType::Choice(&["x", "y", "z"]), N, None), opt("distance", FLOAT, N, None)])
         .example("operandi.workPlane.offset y 1")
         .operandi().ui(),
-    script("operandi.workPlane.edit", View, "Sets the work plane’s world centre in metres and its rotation in degrees (Y, then X, then Z). Six zeros restore automatic.")
+    script("operandi.workPlane.edit", View, "Sets the work plane’s world centre in metres and its rotation in degrees (Y, then X, then Z). Six zeros restore automatic; bare opens the dialog.")
         .args(&[
-            arg("cx", FLOAT, N), arg("cy", FLOAT, N), arg("cz", FLOAT, N),
-            arg("rx", FLOAT, N), arg("ry", FLOAT, N), arg("rz", FLOAT, N),
+            opt("cx", FLOAT, N, None), opt("cy", FLOAT, N, None), opt("cz", FLOAT, N, None),
+            opt("rx", FLOAT, N, None), opt("ry", FLOAT, N, None), opt("rz", FLOAT, N, None),
         ])
         .example("operandi.workPlane.edit 0 1 0 0 0 0")
         .operandi().ui(),
+    script("operandi.workPlane.query", View, "Reads the work plane as JSON: automatic, or its centre and axes.")
+        .on_editor(
+            "Read the work plane as JSON: automatic (each view picks its own; center, axes and normal are then null), center [x, y, z] in world metres, axes (X and Z in the plane, Y its normal) and normal.",
+            &[],
+            crate::state_query::run,
+        )
+        .query()
+        .quiet()
+        .operandi()
+        .example("operandi.workPlane.query"),
     action("Rotate Work Plane X", View, "Turns the work plane 90 degrees about its local X axis.")
         .operandi().ui(),
     action("Rotate Work Plane Z", View, "Turns the work plane 90 degrees about its local Z axis.")

@@ -63,7 +63,7 @@ The curve is used up. **Cap Start** and **Cap End** close the ends with a polygo
 | B-Spline | B-Spline Extrude | B-Spline Clone | B-Spline Instance | B-Spline Instancer | B-Spline Transform |
 | Pen | Pen Extrude (one section per point) | Pen Clone (one copy per point, turned to follow the path) | Pen Instance | Pen Instancer | Transform Pen |
 
-**Alt**-click **Curve Clone** for **Curve Instance**.
+Hold **Alt** (**Option** on a Mac) and **Curve Clone** turns into **Curve Instance**; click it while it shows.
 
 ## Related
 

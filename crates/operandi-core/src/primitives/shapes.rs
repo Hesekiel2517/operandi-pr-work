@@ -479,7 +479,9 @@ pub struct CapsuleParameters {
     pub sides: u32,
     pub segments: u32,
     pub end_segments: u32,
-    /// Height of each rounded end.
+    /// Height of each rounded end, up to half the length: a longer End Size
+    /// leaves no straight middle. Only the built shape is limited; drawing
+    /// and resizing never write this setting (CES-01..04).
     pub end_size: f64,
     pub ends: CapsuleEnds,
     pub bulge: f64,
@@ -533,23 +535,6 @@ impl CapsuleParameters {
         self.axis = self.axis.min(2);
         self.bulge = clamp_bulge(self.bulge);
         self
-    }
-    /// Give a drawn base its height (`half` = half the total height along
-    /// the axis; Jason, 2026-11-06). The rounded ends grow first: each end
-    /// is as tall as the base's larger radius (a hemisphere, as on the unit
-    /// capsule) and is squashed while the total height is under twice that,
-    /// so a short drag gives a rounded, sphere-like shape with no straight
-    /// sides. Past that the ends stay full and the straight sides make up
-    /// the rest. End Size comes from the base every time, never from the
-    /// previous value, so dragging down and up again can't shrink the ends.
-    pub fn set_drawn_height(&mut self, half: f64) {
-        let a = self.axis.min(2);
-        let across = (0..3)
-            .filter(|&i| i != a)
-            .map(|i| self.radius[i])
-            .fold(0., f64::max);
-        self.radius[a] = half;
-        self.end_size = across.min(half);
     }
     pub fn validate(&self) -> Result<()> {
         finite_position("Capsule", self.position)?;

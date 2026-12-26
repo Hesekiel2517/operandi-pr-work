@@ -38,7 +38,14 @@ pub(crate) fn chord_text_on(binding: &str, mac: bool) -> String {
 impl crate::Operandi {
     /// UIC-04 / UIC-315: Duplicate's controls use the command names,
     /// while their editable keys have the Items-prefixed action names.
+    /// A line with no key there shows the one a kit gives it, if any.
     pub(crate) fn shortcut_binding(&self, name: &str) -> Option<&String> {
+        self.mapped_binding(name)
+            .filter(|chord| !chord.is_empty())
+            .or_else(|| self.kit_chord(name))
+    }
+
+    fn mapped_binding(&self, name: &str) -> Option<&String> {
         self.bindings.get(name).or_else(|| {
             let action = match name {
                 "Duplicate Item" => "Items: Duplicate",

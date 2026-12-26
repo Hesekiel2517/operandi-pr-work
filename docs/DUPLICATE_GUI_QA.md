@@ -20,11 +20,11 @@ do this → expect that. Spec: `docs/specs/duplicate-tools/`.
 
 1. Cube, Polygon mode, select the polygons on the −X side and Delete them
    (half a cube, seam open on X = 0). Select nothing. Mirror.
-2. The plane shows as a red square through the origin with a centre dot
-   and an edge cube. Click anywhere in the view away from them → the
-   mirrored half appears, joined at the seam: a closed cube, no seam
+2. No handle shows yet. With snapping on (X), click a point on the seam →
+   the mirrored half appears, joined at the seam: a closed cube, no seam
    points doubled, nothing inside-out (Toggle Subdivision: smooth across
-   the seam).
+   the seam). The plane's square, centre cube and edge cross appear with
+   it. Click the centre, then empty space → nothing changes.
 3. Drag the plane's centre grip diagonally in the view. The grip follows
    both directions of the drag, Axis stays X, and the copy follows the
    plane. With snapping on (X), drag near a source vertex to snap to it,

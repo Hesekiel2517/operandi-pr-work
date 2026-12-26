@@ -996,7 +996,8 @@ fn build(
             next_id: 1,
             outputs: Default::default(),
             node_graphs: Default::default(),
-        },
+        }
+        .into(),
         ..Scene::default()
     };
     let mut nodes = vec![node(1, None, name, NodeKind::Group(GroupMask::default()))];
@@ -1082,7 +1083,8 @@ fn build(
         next_id: next,
         outputs: Default::default(),
         node_graphs: Default::default(),
-    };
+    }
+    .into();
     // One locator per tiling (normally one for the whole material), with
     // the mapping's repeat and rotation.
     let mut next_item = scene.next_id.max(1);
