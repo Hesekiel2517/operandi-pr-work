@@ -789,9 +789,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`vert.weld`** — Weld vertices onto a target vertex.
   - `sources` (array of integers, required): Vertex indices to weld.
   - `target` (integer, required): Vertex index they move to.
-- **`item.create`** — Add an item from the Items list's Add menu (camera, a light, a mesh...), alone selected. Without parent it goes after the selected item, as the Add menu places it; scripts that build a scene give parent.
+- **`item.create`** — Add an item from the Items list's Add menu (camera, a light, a mesh...), alone selected. Without parent it goes to the top level, whatever is selected.
   - `type` (string, required): Item type key; see the `types` list in command_help item.create.
-  - `parent` (string): An item id: the new item becomes its last child (local transform at the parent's origin). "root": at the end of the scene root. Left out: after the selected item, as the Add menu does (the MCP bridge's command_run uses root then).
+  - `parent` (string): An item id: the new item becomes its last child (local transform at the parent's origin). "root": at the end of the scene root. Left out: at the top level, after the top-level item the selection is in (at the end over the MCP bridge).
 - **`operandi.kit.edit`** — Replay an owned kit edit plan on explicit item IDs. No running kit is required.
   - `plan` (object, required): Edit plan containing an operations array.
 - **`item.pattern`** — Select, unselect or hide the items whose names match a pattern (Items list header).
