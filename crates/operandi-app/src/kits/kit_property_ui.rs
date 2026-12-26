@@ -1,4 +1,4 @@
-//! The sections kits add to an item's and a tool's Properties
+//! The sections kits add to item, tool and Material Properties
 //! (`[[properties]]`, core `kit_properties`; docs/KITS.md). They come
 //! after Operandi's own rows, drawn with the shared rows (UIC-125), and an
 //! edit runs the command a script would (`item.channel`, `pref.value`;
@@ -182,7 +182,7 @@ impl Operandi {
             .filter(|s| s.tab == tab)
             .cloned()
             .collect();
-        self.kit_sections(ui, &here);
+        self.kit_sections(ui, &here, None);
     }
 
     /// The kits' sections for the tool that is on.
@@ -191,15 +191,57 @@ impl Operandi {
         let here: Vec<KitSection> = sections
             .filter(|s| match &s.place {
                 Place::Tool(tool) => self.line_state(tool).is_some_and(|state| state.on),
-                Place::Item(_) => false,
+                Place::Item(_) | Place::Material => false,
             })
             .filter(|s| self.section_shows(s))
             .cloned()
             .collect();
-        self.kit_sections(ui, &here);
+        self.kit_sections(ui, &here, None);
     }
 
-    fn kit_sections(&mut self, ui: &mut Ui, sections: &[KitSection]) {
+    /// Read the layer the panel is drawing, even when the active item is unrelated.
+    pub(crate) fn kit_material_sections(
+        &mut self,
+        ui: &mut Ui,
+        layer: operandi_core::shader_tree::NodeId,
+    ) {
+        let renderer = &self.editor.scene.render.renderer;
+        let here: Vec<_> = self
+            .kit_ui
+            .sections
+            .iter()
+            .filter(|s| s.place == Place::Material)
+            .filter(|s| s.decl.renderer.as_ref().is_none_or(|id| id == renderer))
+            .filter(|s| self.section_shows(s))
+            .cloned()
+            .collect();
+        if here.is_empty() {
+            return;
+        }
+        let args = self.material_arguments(layer);
+        ui.push_id(("kit-material", renderer.clone(), &args), |ui| {
+            self.kit_sections(ui, &here, Some(&args));
+        });
+    }
+
+    fn material_arguments(&self, layer: operandi_core::shader_tree::NodeId) -> String {
+        let mut args = format!(" layer:{layer}");
+        if let Some((group, tag)) = self
+            .editor
+            .scene
+            .shader_tree
+            .material_group_for_layer(layer)
+        {
+            args.push_str(&format!(" group:{group}"));
+            if let Some(tag) = tag.filter(|s| !s.contains(char::is_control)) {
+                args.push_str(" tag:");
+                args.push_str(&quoted(tag));
+            }
+        }
+        args
+    }
+
+    fn kit_sections(&mut self, ui: &mut Ui, sections: &[KitSection], material: Option<&str>) {
         if sections.is_empty() {
             return;
         }
@@ -217,7 +259,7 @@ impl Operandi {
                     if !section.decl.buttons.is_empty() {
                         ui.horizontal_wrapped(|ui| {
                             for button in &section.decl.buttons {
-                                self.kit_section_button(ui, section, button);
+                                self.kit_section_button(ui, section, button, material);
                             }
                         });
                     }
@@ -356,8 +398,20 @@ impl Operandi {
         }
     }
 
-    fn kit_section_button(&mut self, ui: &mut Ui, section: &KitSection, button: &ButtonDecl) {
-        let line = self.with_items(&button.command);
+    fn kit_section_button(
+        &mut self,
+        ui: &mut Ui,
+        section: &KitSection,
+        button: &ButtonDecl,
+        material: Option<&str>,
+    ) {
+        let mut line = self.with_items(&button.command);
+        // Append last, so a literal {items} in a tag stays literal.
+        if button.material_context
+            && let Some(args) = material
+        {
+            line.push_str(args);
+        }
         let state = self.line_state(&line);
         let why = match &state {
             Some(state) => state.unavailable.clone(),

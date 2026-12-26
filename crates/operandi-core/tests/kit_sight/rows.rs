@@ -85,7 +85,7 @@ const SIGHT: &[Sight] = &[
         read: "shader_selection()",
         hear: &[],
         change: "",
-        gap: "No event, and nothing sets it: the selected row is the window's own.",
+        gap: "The window owns selection. No event or setter. A Material button can request material_context at click time for the displayed layer, group and tag.",
         anchor: ("crates/operandi-app/src/materials/shading_panel.rs", "pub(crate) selected: Vec<NodeId>"),
     },
     Sight {
@@ -127,6 +127,17 @@ const SIGHT: &[Sight] = &[
         change: "operandi.workPlane.edit",
         gap: "No event.",
         anchor: ("crates/operandi-core/src/command_registry/state_query.rs", "fn work_plane("),
+    },
+    Sight {
+        state: "Work plane bookmarks",
+        read: "",
+        hear: &[],
+        change: "operandi.workPlane.addBookmark",
+        gap: "No event, and no script function lists them.",
+        anchor: (
+            "crates/operandi-core/src/transforms/workplane_bookmarks.rs",
+            "pub fn bookmark_names(",
+        ),
     },
     Sight {
         state: "Symmetry",

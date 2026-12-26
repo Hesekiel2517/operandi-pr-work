@@ -43,6 +43,18 @@ pub static KINDS: &[Kind] = &[
         stage: Stage::Main,
         make: crate::shallow_solver::make,
     },
+    #[cfg(test)]
+    Kind {
+        name: crate::water_float_tests::SURFACE_KIND,
+        stage: Stage::Main,
+        make: crate::water_float_tests::make_surface,
+    },
+    // Last: it reads the water surfaces the others leave.
+    Kind {
+        name: crate::water_float::FLOAT_KIND,
+        stage: Stage::Last,
+        make: crate::water_float_world::make,
+    },
     #[cfg(any(test, feature = "test-worlds"))]
     Kind {
         name: crate::test_worlds::TEST_KIND,

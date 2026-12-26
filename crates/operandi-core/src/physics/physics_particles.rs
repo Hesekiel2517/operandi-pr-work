@@ -100,6 +100,16 @@ fn is_true(v: &bool) -> bool {
     *v
 }
 
+/// The most Crest Foam can be: at full foam (1) nothing would emit.
+pub const MAX_CREST_FOAM: f64 = 0.99;
+
+/// A new Water Crests emitter's Crest Foam.
+pub const CREST_FOAM: f64 = 0.3;
+
+fn is_crest_foam(v: &f64) -> bool {
+    *v == CREST_FOAM
+}
+
 /// The smallest and largest Display Size.
 pub const DISPLAY_SIZE_RANGE: (f64, f64) = (0.01, 100.0);
 
@@ -160,10 +170,16 @@ pub enum EmitterShape {
     /// Rate is particles per element and unit of that value (native
     /// version 192, PHYS-Q49).
     Elements,
+    /// On the sea of a mesh item with an Ocean op (Surface), over the
+    /// emitter's X–Z square of Size half sizes, where the sea foams more
+    /// than Crest Foam (breaking crests): Rate particles a second where
+    /// all of it foams, leaving along the water's normal with its motion
+    /// times Inherit (spray and foam).
+    Crests,
 }
 
 impl EmitterShape {
-    pub const ALL: [EmitterShape; 10] = [
+    pub const ALL: [EmitterShape; 11] = [
         EmitterShape::Point,
         EmitterShape::Sphere,
         EmitterShape::Box,
@@ -174,6 +190,7 @@ impl EmitterShape {
         EmitterShape::Deaths,
         EmitterShape::Breaks,
         EmitterShape::Elements,
+        EmitterShape::Crests,
     ];
     pub fn word(self) -> &'static str {
         match self {
@@ -187,6 +204,7 @@ impl EmitterShape {
             EmitterShape::Deaths => "deaths",
             EmitterShape::Breaks => "breaks",
             EmitterShape::Elements => "elements",
+            EmitterShape::Crests => "crests",
         }
     }
     pub fn label(self) -> &'static str {
@@ -201,6 +219,7 @@ impl EmitterShape {
             EmitterShape::Deaths => "Particle Deaths",
             EmitterShape::Breaks => "Bond Breaks",
             EmitterShape::Elements => "Element Values",
+            EmitterShape::Crests => "Water Crests",
         }
     }
     pub fn from_word(word: &str) -> Option<Self> {
@@ -253,6 +272,9 @@ pub struct ParticleEmitter {
     pub inherit_values: bool,
     /// Body Impacts: the weakest impact that emits, N·s.
     pub min_impulse: f64,
+    /// Water Crests: the foam (0 to under 1) above which the sea emits.
+    #[serde(skip_serializing_if = "is_crest_foam")]
+    pub crest_foam: f64,
     /// Particles per second (per event for event shapes).
     pub rate: f64,
     /// Particles at once on the first frame it emits.
@@ -299,6 +321,7 @@ impl Default for ParticleEmitter {
             by_value: None,
             inherit_values: true,
             min_impulse: 1.0,
+            crest_foam: CREST_FOAM,
             rate: 50.0,
             burst: 0,
             start: None,
@@ -330,6 +353,16 @@ impl ParticleEmitter {
             e.rate = 5.0;
             e.spread = 60.0;
             e.lifetime = 1.0;
+        }
+        if shape == EmitterShape::Crests {
+            // A sea-sized square; spray flies up off the crests with
+            // the water's own motion.
+            e.extent = [20.0, 0.0, 20.0];
+            e.rate = 2000.0;
+            e.speed = 3.0;
+            e.spread = 30.0;
+            e.inherit = 1.0;
+            e.lifetime = 2.0;
         }
         if shape == EmitterShape::Breaks {
             // Crumbs fly off with the piece that breaks away.
@@ -452,6 +485,7 @@ pub enum EmitterEdit {
     ByValue(Option<String>),
     InheritValues(bool),
     MinImpulse(f64),
+    CrestFoam(f64),
     Rate(f64),
     Burst(u32),
     Start(Option<i64>),
@@ -482,6 +516,7 @@ impl EmitterEdit {
             EmitterEdit::ByValue(_) => "Emit by Value",
             EmitterEdit::InheritValues(_) => "Inherit Values",
             EmitterEdit::MinImpulse(_) => "Min Impulse",
+            EmitterEdit::CrestFoam(_) => "Crest Foam",
             EmitterEdit::Rate(_) => "Emission Rate",
             EmitterEdit::Burst(_) => "Burst",
             EmitterEdit::Start(_) => "Emitter Start",
@@ -507,6 +542,7 @@ impl EmitterEdit {
                 .iter()
                 .try_for_each(|s| between("A size", *s, 0.0, SIZE_LIMIT)),
             EmitterEdit::MinImpulse(v) => between("Min Impulse", *v, 0.0, 1.0e9),
+            EmitterEdit::CrestFoam(v) => between("Crest Foam", *v, 0.0, MAX_CREST_FOAM),
             EmitterEdit::Rate(v) => between("Rate", *v, 0.0, RATE_LIMIT),
             EmitterEdit::Burst(v) if *v > MAX_ALIVE => {
                 Err(format!("Burst must be between 0 and {MAX_ALIVE}"))
@@ -537,6 +573,7 @@ impl EmitterEdit {
             EmitterEdit::ByValue(v) => e.by_value = v.clone(),
             EmitterEdit::InheritValues(v) => e.inherit_values = *v,
             EmitterEdit::MinImpulse(v) => e.min_impulse = *v,
+            EmitterEdit::CrestFoam(v) => e.crest_foam = *v,
             EmitterEdit::Rate(v) => e.rate = *v,
             EmitterEdit::Burst(v) => e.burst = *v,
             EmitterEdit::Start(v) => e.start = *v,
@@ -910,4 +947,13 @@ pub fn with_particles(scene: &Scene) -> Option<Scene> {
         changed = true;
     }
     changed.then_some(out)
+}
+
+/// Whether a Particle Emitter emits from water crests or has a Crest Foam
+/// of its own (`scene-features/water_crests.feature`).
+pub(crate) fn has_water_crests(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| {
+        item.particle_emitter()
+            .is_some_and(|e| e.shape == EmitterShape::Crests || e.crest_foam != CREST_FOAM)
+    })
 }
