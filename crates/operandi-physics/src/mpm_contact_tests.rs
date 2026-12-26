@@ -4,7 +4,7 @@
 //! elastic jelly springs back where sand slumps.
 
 use crate::cloth_tests::cube;
-use crate::mpm_material::snow_yield;
+use crate::mpm_material::{SnowYield, snow_yield};
 use crate::mpm_tests::*;
 use crate::test_scenes::*;
 use crate::*;
@@ -73,15 +73,20 @@ fn snow_without_adhesion_falls() {
 #[test]
 fn snow_at_its_packing_limit_pushes_back() {
     use parry3d::math::Vector;
-    let (compression, stretch) = (0.025, 0.0075);
+    let compression = 0.025;
+    let law = SnowYield {
+        compression,
+        stretch: 0.0075,
+        hardening: 10.0,
+    };
     let squeezed = Vector::splat(0.9);
-    let (elastic, plastic) = snow_yield(squeezed, 0.6, compression, stretch);
+    let (elastic, plastic) = snow_yield(squeezed, 0.6, law);
     assert_eq!(plastic, 0.6, "the plastic ratio stays at its limit");
     let det = |s: Vector| s.x * s.y * s.z;
     assert!((det(elastic) * plastic - det(squeezed) * 0.6).abs() < 1.0e-5);
     assert!(det(elastic) < 0.75, "the squeeze stays elastic");
     // Inside the range it packs plastically as before.
-    let (elastic, plastic) = snow_yield(squeezed, 1.0, compression, stretch);
+    let (elastic, plastic) = snow_yield(squeezed, 1.0, law);
     assert_eq!(elastic, Vector::splat(1.0 - compression));
     assert!((plastic - 0.9f32.powi(3) / 0.975f32.powi(3)).abs() < 1.0e-5);
 }
@@ -182,4 +187,130 @@ fn the_card_hangs_snow_like_the_cpu() {
     }
     assert!(heights[1] > 0.45, "the card holds snow up ({heights:?})");
     assert!((heights[0] - heights[1]).abs() < 0.03, "{heights:?}");
+}
+
+/// A static box whose side faces -x at x = 0.35, with a block of
+/// `material` 6 cm thick on it, 60 cm above the ground, 1 cm apart.
+fn beside_a_wall(material: MpmMaterial, solver: MpmSolver) -> SimSetup {
+    let spacing = 0.01;
+    let mut wall = Vec::new();
+    for i in 0..6 {
+        for j in 0..20 {
+            for k in 0..10 {
+                let at = [i, j, k].map(|v| (v as f32 + 0.5) * spacing);
+                wall.push([0.29 + at[0], 0.6 + at[1], -0.05 + at[2]]);
+            }
+        }
+    }
+    let mut d = MpmDesc::new(
+        MpmId(50),
+        material,
+        MpmSource::Points { points: wall },
+        spacing,
+        [0.0, 0.0, -0.15],
+        [0.4, 0.9, 0.15],
+    );
+    d.solver = solver;
+    let mut s = scene(d, SECOND / 2);
+    s.bodies.push(body(2, BodyKind::Static, [0.6, 0.75, 0.0]));
+    s.colliders.push(collider(
+        BodyId(2),
+        ColliderShape::Box {
+            half_extents: [0.25, 0.5, 0.5],
+        },
+    ));
+    s
+}
+
+/// Snow pressed on a wall stays there: its adhesion holds it against
+/// sliding down too, not only against coming away; sand slides off. (MLS:
+/// a Position Based block this thick shears off inside, short of the
+/// wall, so it shows nothing about the hold.)
+#[test]
+fn snow_stays_on_a_wall_and_sand_slides_down() {
+    let frames = SECOND / 2;
+    let at = |material| {
+        mean_height(&points(
+            &run(beside_a_wall(material, MpmSolver::Mls), frames),
+            frames,
+        ))
+    };
+    let (snow, sand) = (at(MpmMaterial::snow()), at(MpmMaterial::sand()));
+    assert!(snow > 0.65, "snow stays on the wall ({snow})");
+    assert!(sand < 0.3, "sand slides down ({sand})");
+}
+
+/// Snow packed past its critical compression is stiffer, but it gives way
+/// in tension at the stress fresh snow does: its critical stretch shrinks
+/// by the hardening factor.
+#[test]
+fn packed_snow_is_no_stronger_in_tension() {
+    use parry3d::math::Vector;
+    let law = SnowYield {
+        compression: 0.025,
+        stretch: 0.0075,
+        hardening: 10.0,
+    };
+    let pulled = Vector::new(1.005, 1.0, 1.0);
+    let (fresh, fresh_plastic) = snow_yield(pulled, 1.0, law);
+    assert_eq!(fresh, pulled, "fresh snow holds a 0.5 % stretch");
+    assert_eq!(fresh_plastic, 1.0);
+    let packed = 0.8;
+    let (elastic, plastic) = snow_yield(pulled, packed, law);
+    let factor = (law.hardening * (1.0 - packed)).exp();
+    assert!((elastic.x - (1.0 + law.stretch / factor)).abs() < 1.0e-6);
+    assert!(plastic > packed, "packed snow loosens as it gives way");
+}
+
+/// A 10 cm snowball thrown at `speed` m/s at a wall whose face is at
+/// x = 0.3: the share of it on the wall and on the ground after a second.
+fn snowball_shares(speed: f32) -> (f32, f32) {
+    let spacing = 0.008;
+    let (radius, centre) = (0.05, [0.0, 0.4, 0.0]);
+    let n = (radius / spacing) as i32;
+    let mut ball = Vec::new();
+    for i in -n..=n {
+        for j in -n..=n {
+            for k in -n..=n {
+                let p = [i, j, k].map(|v| v as f32 * spacing);
+                if p.iter().map(|v| v * v).sum::<f32>() < radius * radius {
+                    ball.push(std::array::from_fn(|a| centre[a] + p[a]));
+                }
+            }
+        }
+    }
+    let mut d = MpmDesc::new(
+        MpmId(50),
+        MpmMaterial::snow(),
+        MpmSource::Points { points: ball },
+        spacing,
+        [-0.1, 0.0, -0.3],
+        [0.45, 0.7, 0.3],
+    );
+    d.initial_velocity = [speed, 0.0, 0.0];
+    let mut s = scene(d, SECOND);
+    s.bodies.push(body(2, BodyKind::Static, [0.4, 0.5, 0.0]));
+    s.colliders.push(collider(
+        BodyId(2),
+        ColliderShape::Box {
+            half_extents: [0.1, 0.5, 0.5],
+        },
+    ));
+    let snow = points(&run(s, SECOND), SECOND).positions;
+    let share = |keep: &dyn Fn(&Vec3) -> bool| {
+        snow.iter().filter(|p| keep(p)).count() as f32 / snow.len() as f32
+    };
+    (
+        share(&|p| p[0] > 0.3 - 2.0 * spacing && p[1] > 0.05),
+        share(&|p| p[1] < 0.03),
+    )
+}
+
+/// A snowball thrown at a wall at 6 m/s doesn't spring back whole: it
+/// breaks, a patch stays stuck on the wall and the rest falls.
+#[test]
+fn a_snowball_leaves_a_patch_on_the_wall() {
+    let (wall, ground) = snowball_shares(6.0);
+    assert!(wall > 0.05, "a patch stays on the wall ({wall})");
+    assert!(ground > 0.2, "the rest falls to the ground ({ground})");
 }

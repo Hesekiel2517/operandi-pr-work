@@ -82,6 +82,8 @@ pub(crate) struct GpuParams {
     /// The material's adhesion as the displacement (cells a substep) it
     /// takes off a node of unit mass that leaves a body it touches.
     pub grip: f32,
+    /// Snow's hardening (0 for the other laws).
+    pub law_c: f32,
 }
 
 /// One material body's frame.
@@ -297,7 +299,7 @@ fn params_bytes(p: &GpuParams, points: u32, nodes: u32) -> Vec<u8> {
         f(p.law_b),
         nodes,
         f(p.grip),
-        0,
+        f(p.law_c),
     ];
     u32_bytes(&words)
 }

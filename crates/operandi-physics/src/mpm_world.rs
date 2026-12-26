@@ -1454,22 +1454,26 @@ fn coulomb_gap(v: Vector, surface: Vector, n: Vector, room: f32, friction: f32) 
 
 /// [`coulomb`] for a node that touches the surface and is held to it:
 /// up to `pull` (m/s) of its velocity away from it is taken off, and that
-/// hold presses like a normal force for the friction along it.
+/// hold presses like a normal force for the friction along it. What the
+/// hold doesn't spend pulling it back also holds it against sliding, so
+/// sticky material stays on a wall instead of running down it.
 fn stick(v: Vector, surface: Vector, n: Vector, friction: f32, pull: f32) -> Vector {
     let relative = v - surface;
     let away = relative.dot(n);
-    if away <= 0.0 || pull <= 0.0 {
+    if pull <= 0.0 {
         return coulomb(v, surface, n, friction);
     }
-    let held = away.min(pull);
+    let held = away.clamp(0.0, pull);
+    let pressed = (-away).max(0.0);
     let slide = relative - n * away;
     let slide_len = slide.length();
-    let kept = if slide_len <= friction * held || slide_len <= TINY {
+    let grip = friction * (held + pressed) + (pull - held);
+    let kept = if slide_len <= grip || slide_len <= TINY {
         Vector::ZERO
     } else {
-        slide * (1.0 - friction * held / slide_len)
+        slide * (1.0 - grip / slide_len)
     };
-    surface + n * (away - held) + kept
+    surface + n * (away.max(0.0) - held) + kept
 }
 
 /// A velocity that may not move into a surface (normal `n`, moving at

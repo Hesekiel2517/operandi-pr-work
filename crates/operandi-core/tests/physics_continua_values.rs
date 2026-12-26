@@ -88,8 +88,8 @@ fn a_body_without_the_new_values_saves_as_before() {
     for kind in ["sand", "snow", "soil", "slurry", "liquid"] {
         let (e, id) = body(kind);
         let c = settings(&e, id);
-        // New snow is made with a softer hardening than snow saved before
-        // it (NEW_SNOW_HARDENING), so it writes that one value, and the
+        // New snow is made with its hardening written (NEW_SNOW_HARDENING),
+        // so it writes that one value, and the
         // file needs the version that holds material values.
         let snow = kind == "snow";
         assert_eq!(c.has_fine_material_settings(), snow, "{kind}");
