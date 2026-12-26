@@ -108,6 +108,10 @@ the left view to Top.
     Bookmark…, type a name, OK. Reset Work Plane, move that polygon, then
     pick the name in Use Bookmark: the polygon is selected, the plane lies
     on it where it is now and the panel stays open. Undo takes it back.
+25. **Align to Screen (GS-40).** Automatic plane, angled view: turn on
+    Align to Screen in Work Plane Settings. The Work Plane button gets a
+    star and isn't lit; the grid doesn't move. Click three Pen points, then
+    orbit: they lie on a plane that faced you. In Top nothing changes.
 
 ## Advanced shading
 

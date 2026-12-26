@@ -15,14 +15,10 @@ impl Operandi {
     /// point, else the plane the view would draw on now.
     pub(crate) fn pen_plane_normal(&self) -> DVec3 {
         let plane = match (&self.editor.session.pen_draft, self.pen_plane) {
-            (Some(d), Some((plane, _))) if !d.points().is_empty() => plane,
-            _ => self.actual_plane(),
+            (Some(d), Some(plane)) if !d.points().is_empty() => plane,
+            _ => self.pen_plane_now(),
         };
-        match plane {
-            0 => DVec3::Y,
-            1 => DVec3::X,
-            _ => DVec3::Z,
-        }
+        plane.normal()
     }
     /// The view Make UVs maps from (BD-62): the axis view being drawn in,
     /// when it shows Backdrops. Perspective, the free Orthographic view and

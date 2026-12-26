@@ -13,6 +13,9 @@ pub(crate) fn register(r: &mut Commands) {
     on(r, &["operandi.workPlane.alignToView"], |a, _| {
         a.align_workplane_to_view()
     });
+    on_words(r, &["operandi.workPlane.alignToScreen"], |a, c| {
+        a.align_to_screen_command(c.rest.trim())
+    });
     on(r, &["operandi.workPlane.offsetToSurface"], |a, _| {
         a.offset_workplane_to_surface()
     });

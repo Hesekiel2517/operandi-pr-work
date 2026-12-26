@@ -900,6 +900,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.workbench.topBar [on:bool]` | Shows or hides the workbench row along the top of the window (toolbar.workbench); bare toggles. Needs the window. | `operandi.workbench.topBar` |
 | `operandi.workbench.undo [form:text]` | Takes back the last workbench edit of form: made this session (workbench edits aren't scene undo steps). Needs the window. | `operandi.workbench.undo` |
 | `operandi.workPlane.alignToGeometry` | Fits the work plane to the surface under the pointer. Needs the window. | `operandi.workPlane.alignToGeometry` |
+| `operandi.workPlane.alignToScreen [state:on\|off]` | Turns Align to Screen on or off, or flips it: new points land on a plane facing the view while the work plane is automatic. Needs the window. | `operandi.workPlane.alignToScreen on` |
 | `operandi.workPlane.alignToSelection` | Fits the work plane to the selection, or to visible polygons when nothing is selected. Needs the window. | `operandi.workPlane.alignToSelection` |
 | `operandi.workPlane.alignToView` | Aligns the work plane to the view through the camera target. Needs the window. | `operandi.workPlane.alignToView` |
 | `operandi.workPlane.edit cx:number cy:number cz:number rx:number ry:number rz:number` | Sets the work plane’s world centre in metres and its rotation in degrees (Y, then X, then Z). Six zeros restore automatic. Needs the window. | `operandi.workPlane.edit 0 1 0 0 0 0` |

@@ -88,6 +88,10 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("operandi.workPlane.alignToView", View, "Aligns the work plane to the view through the camera target.")
         .spelled("Align Work Plane to View")
         .operandi().ui(),
+    script("operandi.workPlane.alignToScreen", View, "Turns Align to Screen on or off, or flips it: new points land on a plane facing the view while the work plane is automatic.")
+        .args(&[opt("state", ArgType::Choice(&["on", "off"]), N, None)])
+        .example("operandi.workPlane.alignToScreen on")
+        .operandi().ui(),
     script("operandi.workPlane.offsetToSurface", View, "Moves the work plane origin to the surface under the pointer and keeps its orientation.")
         .spelled("Offset Work Plane to Surface")
         .operandi().ui(),

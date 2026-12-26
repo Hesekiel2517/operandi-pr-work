@@ -2,6 +2,26 @@
 //! lands on, pressing, snapping and dragging Pen points.
 use super::*;
 
+/// The plane a Pen draft lies on.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PenPlane {
+    /// 0 XZ, 1 YZ, 2 XY.
+    pub(crate) plane: u8,
+    center: DVec3,
+    /// The normal of the plane facing the view, with Align to Screen on.
+    facing: Option<DVec3>,
+}
+
+impl PenPlane {
+    pub(crate) fn normal(&self) -> DVec3 {
+        self.facing.unwrap_or(match self.plane {
+            0 => DVec3::Y,
+            1 => DVec3::X,
+            _ => DVec3::Z,
+        })
+    }
+}
+
 impl Operandi {
     pub(crate) fn sketch_plane_point(
         camera: &Camera,
@@ -115,14 +135,25 @@ impl Operandi {
             }
         }
     }
+    /// The plane a Pen draft started now would lie on.
+    pub(crate) fn pen_plane_now(&self) -> PenPlane {
+        PenPlane {
+            plane: self.actual_plane(),
+            center: self.workplane_center(),
+            facing: self.facing_normal(),
+        }
+    }
     /// The Pen draft's construction plane: fixed by its first point, so
     /// orbiting mid-draft cannot put points on different planes.
     pub(super) fn pen_plane_point(&self, pos: Pos2, r: Rect) -> Option<DVec3> {
-        let (plane, center) = match (&self.editor.session.pen_draft, self.pen_plane) {
+        let plane = match (&self.editor.session.pen_draft, self.pen_plane) {
             (Some(d), Some(fixed)) if !d.points().is_empty() => fixed,
-            _ => (self.actual_plane(), self.workplane_center()),
+            _ => self.pen_plane_now(),
         };
-        self.work_point(pos, r, plane, center)
+        match plane.facing {
+            Some(normal) => self.camera.normal_point(pos, r, normal, plane.center),
+            None => self.work_point(pos, r, plane.plane, plane.center),
+        }
     }
     /// Press with a Pen draft: pick a draft point under the pointer, else add
     /// one where the pointer meets the plane. Returns the point's index.
@@ -188,7 +219,7 @@ impl Operandi {
         // point (now current) is the one a drag moves.
         let index = draft.current().unwrap_or(before);
         if first {
-            self.pen_plane = Some((self.actual_plane(), self.workplane_center()));
+            self.pen_plane = Some(self.pen_plane_now());
         }
         self.sync_pen_plane();
         Some(index)
@@ -238,8 +269,10 @@ impl Operandi {
             .and_then(|i| i.checked_sub(1))
             .and_then(|i| points.get(i))
             .copied();
-        let plane = self.pen_plane.map_or(self.actual_plane(), |p| p.0);
-        let normal = [DVec3::Y, DVec3::X, DVec3::Z][plane.min(2) as usize];
+        let normal = self
+            .pen_plane
+            .unwrap_or_else(|| self.pen_plane_now())
+            .normal();
         let path = crate::snap_kinds::Path {
             from,
             before,

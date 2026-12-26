@@ -825,7 +825,7 @@ impl Operandi {
     }
 
     fn plane_hit(&self, pos: Pos2, r: Rect, through: DVec3) -> Option<DVec3> {
-        self.work_point(pos, r, self.actual_plane(), through)
+        self.placed_point(pos, r, through)
     }
 
     /// A press while a Draw tool is on (`button`: 0 left, 1 right, 2 middle).
@@ -955,7 +955,10 @@ impl Operandi {
         // A new point follows the current one; in a view without
         // perspective it keeps that point's depth (placement_center).
         let from = tool.current.and_then(|c| e.get(c * per + per / 2).copied());
-        let center = self.placement_center(from);
+        let center = match self.facing_normal() {
+            Some(_) => self.workplane_center(),
+            None => self.placement_center(from),
+        };
         // DSN-07: a placed point goes through snapping as a dragged one
         // does; with snapping off it still joins a mesh point under the
         // pointer.
@@ -1026,7 +1029,7 @@ impl Operandi {
         let mut delta = here - d.press;
         if d.constrained {
             if d.axis.is_none() && start.distance(pos) >= 4. {
-                let [a, b] = plane_axes(self.actual_plane());
+                let [a, b] = self.drawing_axes();
                 d.axis = Some(if delta.dot(a).abs() >= delta.dot(b).abs() {
                     a
                 } else {

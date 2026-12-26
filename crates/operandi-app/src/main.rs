@@ -1037,7 +1037,7 @@ operandi_state! {
     sync_source: Option<(u64, [u32; 2])>,
     vertex_dialog: Option<vertex_panel::VertexDialog>,
     /// Construction plane of the current Pen draft (set by its first point).
-    pen_plane: Option<(u8, DVec3)>,
+    pen_plane: Option<viewport::PenPlane>,
     /// The last Symmetry notice shown for the open tool (symmetry_ui.rs).
     symmetry_notice: Option<String>,
     /// The open tool's selection inference line (SI-08), last shown.

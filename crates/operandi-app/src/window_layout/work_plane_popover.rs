@@ -9,6 +9,7 @@ impl Operandi {
     pub(crate) fn work_plane_popover_rows(&mut self, ui: &mut Ui) {
         self.work_plane_command_rows(ui);
         self.work_plane_settings_rows(ui);
+        self.align_to_screen_row(ui);
         crate::form::rows::check(ui, "Draw Axes", &mut self.axes)
             .on_hover_text("Draw the work plane's own axes");
         self.work_plane_bookmark_rows(ui);

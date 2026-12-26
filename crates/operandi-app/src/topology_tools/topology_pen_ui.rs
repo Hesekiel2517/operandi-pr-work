@@ -179,7 +179,7 @@ impl Operandi {
             self.pen.hinted = item;
             self.status = "Topology Pen: no background mesh, so points go on the work plane".into();
         }
-        self.work_point(pos, r, self.actual_plane(), self.workplane_center())
+        self.placed_point(pos, r, self.workplane_center())
     }
 
     /// The world matrix of the active mesh.
