@@ -744,6 +744,10 @@ pub(crate) fn placements(
     out
 }
 
+/// The points' world matrix, the placed copies as (point index, copy)
+/// and what their points carry besides their place.
+type Placed = (DMat4, Vec<(usize, Copy)>, Extras);
+
 /// Replicator `id`'s copies as (point index, copy with its matrix in the
 /// points' space), and the points' world matrix. `display`: Display
 /// Density, Density, or every point (`None`). `given` points stand in for
@@ -755,7 +759,7 @@ fn place(
     display: Option<bool>,
     given: Option<&super::point_set::PointSet>,
     own_at: Option<OwnAt<'_>>,
-) -> Option<(DMat4, Vec<(usize, Copy)>, Extras)> {
+) -> Option<Placed> {
     let rep = scene.item(id).and_then(|i| i.replicator.as_deref())?;
     let cloud = scene
         .item(rep.point_source)
