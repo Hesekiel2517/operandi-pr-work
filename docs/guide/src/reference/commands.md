@@ -621,7 +621,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Mesh Constraints` | Opens the Mesh Constraint popover. Needs the window. | `Mesh Constraints` |
 | `Mesh Paint` | Turns Mesh Paint on or off: paint copies of a background mesh onto the selected mesh (missing-tools-g6). Needs the window. | `Mesh Paint` |
 | `Mesh Paint Instance` | Turns Mesh Paint Instance on or off: Mesh Paint making instance items (missing-tools-g6). Needs the window. | `Mesh Paint Instance` |
-| `Mesh Paint Instancer` | Turns Mesh Paint Instancer on or off: Mesh Paint reusing an Instancer for each source mesh (missing-tools-g8 RP-7). Needs the window. Also: `Mesh Paint Replica`. | `Mesh Paint Instancer` |
+| `Mesh Paint Instancer` | Turns Mesh Paint Instancer on or off: Mesh Paint making one Instancer per stroke (missing-tools-g8 RP-7). Needs the window. Also: `Mesh Paint Replica`. | `Mesh Paint Instancer` |
 | `Mirror` | Starts Mirror. Starts a tool. | `Mirror` |
 | `Move` | Starts Move. Starts a tool. | `Move` |
 | `Paste Tool` | Toggles the Paste tool. Starts a tool. | `Paste Tool` |

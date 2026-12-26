@@ -116,8 +116,8 @@ pub struct MeshPaintSettings {
     pub source: GeometrySource,
     /// Mesh Paint Instance: new instance items instead of geometry.
     pub instances: bool,
-    /// Mesh Paint Instancer (G8 RP-7): a point per copy in the source's
-    /// Instancer, instead of geometry or instance items.
+    /// Mesh Paint Replica (G8 RP-7): the stroke makes one Replicator, a
+    /// point per copy, instead of geometry or instance items.
     pub replicas: bool,
     pub parent: crate::duplicate_items::ParentMode,
 }
@@ -536,7 +536,9 @@ impl Editor {
         if s.replicas {
             let mut ids =
                 crate::duplicate_items::Ids::starting(scene.next_id.max(self.next_item_id));
-            crate::replicator::add_painted(&mut scene, &placed, symmetry, target, &mut ids)?;
+            crate::replicator::add_painted(
+                &mut scene, &sources, &placed, symmetry, target, &mut ids,
+            )?;
             scene.next_id = ids.next();
         } else if s.instances {
             self.paint_instances(&mut scene, target, &placed, symmetry, s.parent)?;

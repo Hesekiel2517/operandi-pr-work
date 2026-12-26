@@ -263,9 +263,10 @@ fn density_shares_and_settings_validate() {
     );
 }
 
-/// #2228: each source gets one Instancer, reused across strokes.
+/// RP-7 Mesh Paint Replica: one stroke makes one Replicator with a point
+/// per dab, its prototype the background mesh; a second stroke a second.
 #[test]
-fn mesh_paint_replica_reuses_instancer_by_source() {
+fn mesh_paint_replica_makes_one_replicator_per_stroke() {
     use operandi_core::mesh_paint::*;
     let mut e = Editor::default();
     e.dispatch(Command::InsertUnit {
@@ -318,9 +319,6 @@ fn mesh_paint_replica_reuses_instancer_by_source() {
             .iter()
             .any(|w| (w.transform_point3(DVec3::ZERO).y).abs() < 1e-9)
     );
-    let first_rep = reps[0].id;
-    let first_cloud = cloud(&e).id;
-    let before = e.scene.clone();
     e.dispatch(stroke(vec![at(-0.2)])).unwrap();
     let count = e
         .scene
@@ -328,64 +326,12 @@ fn mesh_paint_replica_reuses_instancer_by_source() {
         .iter()
         .filter(|i| i.replicator.is_some())
         .count();
-    assert_eq!(count, 1, "a second stroke reuses the Instancer");
-    assert_eq!(rep_id(&e), first_rep);
-    assert_eq!(cloud(&e).id, first_cloud);
-    assert_eq!(e.scene.items.len(), before.items.len());
-    assert_eq!(cloud(&e).mesh.vertices.len(), copies.len() + 1);
-    let after = shown_copies(&e, Purpose::Final);
-    assert_eq!(&after[..copies.len()], &copies);
+    assert_eq!(count, 2, "a second stroke, a second Instancer");
+    let names: Vec<&str> = e.scene.items.iter().map(|i| i.name.as_str()).collect();
     assert!(
-        after
-            .last()
-            .unwrap()
-            .w_axis
-            .truncate()
-            .abs_diff_eq(DVec3::new(-0.2, 0., 0.), 1e-9)
+        names.iter().any(|n| n.ends_with("Instancer (2)")),
+        "{names:?}"
     );
-    let painted = e.scene.clone();
-    e.dispatch(Command::Undo).unwrap();
-    assert_eq!(e.scene, before);
-    e.dispatch(Command::Redo).unwrap();
-    assert_eq!(e.scene, painted);
-
-    // A different background gets its own Instancer. Returning to the cube
-    // uses its original Instancer even when both backgrounds are visible.
-    let plane = e.scene.selection.item.unwrap();
-    e.dispatch(Command::InsertUnit {
-        tool: Tool::Sphere,
-        destination: UnitDestination::NewMesh,
-    })
-    .unwrap();
-    let sphere = e.scene.selection.item.unwrap();
-    e.scene.select_item(Some(plane));
-    e.scene.item_mut(cube).unwrap().visible = false;
-    e.dispatch(stroke(vec![at(0.4)])).unwrap();
-    e.scene.item_mut(cube).unwrap().visible = true;
-    e.dispatch(stroke((0..20).map(|i| at(f64::from(i))).collect()))
-        .unwrap();
-    let reps: Vec<_> = e
-        .scene
-        .items
-        .iter()
-        .filter_map(|i| i.replicator.as_deref())
-        .collect();
-    assert_eq!(reps.len(), 2);
-    assert_eq!(reps[0].prototype, cube);
-    assert_eq!(reps[1].prototype, sphere);
-    assert!(reps.iter().all(|r| r.members.is_empty()));
-    assert_eq!(rep_id(&e), first_rep);
-    assert!(cloud(&e).mesh.vertices.len() > copies.len() + 1);
-    assert!(
-        e.scene
-            .item(reps[1].point_source)
-            .unwrap()
-            .mesh
-            .vertices
-            .len()
-            > 1
-    );
-    assert_eq!(shown_copies(&e, Purpose::Final).len(), copies.len() + 22);
 }
 
 /// Hidden-limits A4: a Replicator past its copy limit says how many points

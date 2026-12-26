@@ -43,7 +43,7 @@ off.
 | **Linear Count**, **Array Count X/Y**, **Radial Count** | How many copies the **Linear**, **Array** and **Radial** modes place. | 2; 2 × 2; 6 |
 | **Geometry Source** | With several background meshes: **All BG Layers** or **Random BG Layer**. | Random BG Layer |
 | **Create Instances** | Each copy is a new instance item of its background mesh instead of geometry added to the selected mesh. | Off |
-| **Create Instancer** | Adds a point per copy to a dedicated **Instancer** for each source mesh. Later strokes reuse its point cloud. | Off |
+| **Create Instancer** | Each stroke makes one **Instancer** item, with a point per copy, instead of separate copies. | Off |
 | **Parent** | Where new instance items go: **Off**, **Hierarchy**, **Root** or **Primary**. | Off |
 
 ## Tips

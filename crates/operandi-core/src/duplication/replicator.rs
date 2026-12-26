@@ -171,7 +171,7 @@ pub struct Replicator {
     /// point picks one of at random (with Any Item Type, lights, cameras
     /// and locators too).
     pub prototype: u64,
-    /// Legacy multi-source Mesh Paint Replica (RP-7): one mesh picked per
+    /// Mesh Paint Replica (RP-7): several background meshes, one picked per
     /// point (the cloud's [`MEMBER_MAP`] says which); empty otherwise.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub members: Vec<u64>,
@@ -1571,16 +1571,20 @@ pub(crate) fn add(
     Ok(rep_id)
 }
 
-/// RP-7 Mesh Paint Instancer (#2228): collect the stroke's placements by
-/// source item, and extend its existing Instancer's cloud when possible.
-/// Symmetry adds each copy's mirror.
+/// RP-7 Mesh Paint Replica: one Replicator for a stroke's copies
+/// (`placed`: the background mesh each copy shows and its world matrix),
+/// named after the first background mesh. With several, the cloud records
+/// which one each point shows. Symmetry adds each copy's mirror.
 pub(crate) fn add_painted(
     scene: &mut Scene,
+    sources: &[u64],
     placed: &[(u64, DMat4)],
     symmetry: crate::Symmetry,
     target: u64,
     ids: &mut crate::duplicate_items::Ids,
-) -> Result<()> {
+) -> Result<u64> {
+    let first = *sources.first().ok_or(NOTHING_TO_REPLICATE)?;
+    let proto = scene.item(first).ok_or(NOTHING_TO_REPLICATE)?.clone();
     let target_world = scene.world_matrix(target)?;
     let mirror = symmetry.normal().map(|n| {
         let outer = DMat3::from_cols(n * n.x, n * n.y, n * n.z);
@@ -1588,117 +1592,38 @@ pub(crate) fn add_painted(
         let shift = DMat4::from_translation(n * (2. * symmetry.offset));
         target_world * shift * reflect * target_world.inverse()
     });
-    let mut by_source = std::collections::BTreeMap::<u64, Vec<DMat4>>::new();
+    let mut places: Vec<(usize, DMat4)> = Vec::new();
     for &(source, m) in placed {
-        let places = by_source.entry(source).or_default();
-        places.push(m);
+        let index = sources.iter().position(|s| *s == source).unwrap_or(0);
+        places.push((index, m));
         if let Some(r) = mirror {
-            places.push(r * m);
+            places.push((index, r * m));
         }
     }
-    for (source, places) in by_source {
-        if let Some(rep) = painted_destination(scene, source) {
-            extend_painted_cloud(scene, rep, &places)?;
-        } else {
-            new_painted_instancer(scene, source, &places, ids)?;
-        }
-    }
-    Ok(())
-}
-
-/// A dedicated editable cloud, of the kind created by the Clone and Mesh
-/// Paint Instancer tools. Avoid changing an unrelated mesh, generator or
-/// a cloud shared by other instancers or point operators.
-fn painted_destination(scene: &Scene, source: u64) -> Option<u64> {
-    scene.items.iter().find_map(|item| {
-        let rep = item.replicator.as_deref()?;
-        if rep.prototype != source || !rep.members.is_empty() || !rep.variants.is_empty() {
-            return None;
-        }
-        let cloud = scene.item(rep.point_source)?;
-        let group = scene.item(item.parent?)?;
-        if !group.is_group_locator()
-            || cloud.parent != item.parent
-            || !cloud.is_mesh()
-            || cloud.visible
-            || !cloud.mesh.faces.is_empty()
-            || cloud.mesh_stack.is_some()
-            || cloud.instance_of.is_some()
-        {
-            return None;
-        }
-        let shared = scene.items.iter().any(|other| {
-            other.id != item.id
-                && (other
-                    .replicator
-                    .as_ref()
-                    .is_some_and(|r| r.point_source == cloud.id)
-                    || other
-                        .push_apart
-                        .as_ref()
-                        .is_some_and(|p| p.input == cloud.id)
-                    || other.instance_of == Some(cloud.id))
-        });
-        (!shared).then_some(item.id)
-    })
-}
-
-fn extend_painted_cloud(scene: &mut Scene, rep_id: u64, places: &[DMat4]) -> Result<()> {
-    let rep = scene
-        .item(rep_id)
-        .and_then(|i| i.replicator.as_deref())
-        .ok_or("Missing Instancer")?;
-    let cloud_id = rep.point_source;
-    let mesh = &scene.item(cloud_id).ok_or("Missing point cloud")?.mesh;
-    if mesh.vertices.len().saturating_add(places.len()) > MAX_COPIES {
-        return Err("Too many copies in Instancer".into());
-    }
-    let world = super::replica_carry::points_world(scene, rep_id, scene.world_matrix(cloud_id)?);
-    let transforms = places
-        .iter()
-        .map(|m| crate::duplicate_items::local_transform(world, *m))
-        .collect::<Result<Vec<_>>>()?;
-    // The existing copies keep their stable ids and their point data.
-    let next = point_ids(mesh)
-        .into_iter()
-        .chain(rep.overrides.keys().copied())
-        .max()
-        .map_or(0, |id| id.saturating_add(1));
-    if next.saturating_add(places.len() as u64) > REPLICA_ID_LIMIT {
-        return Err("Instancer point ids exhausted".into());
-    }
-    let mut incoming = cloud(&transforms);
-    incoming.attributes.typed_maps.insert(
-        ID_MAP.into(),
-        id_map(
-            (0..places.len())
-                .map(|v| (v as u32, vec![(next + v as u64) as f64]))
-                .collect(),
-        ),
-    );
-    let mut out = with_ids(mesh).unwrap_or_else(|| (**mesh).clone());
-    crate::append_mesh(&mut out, incoming)?;
-    scene.item_mut(cloud_id).ok_or("Missing point cloud")?.mesh = out.into();
-    Ok(())
-}
-
-fn new_painted_instancer(
-    scene: &mut Scene,
-    source: u64,
-    places: &[DMat4],
-    ids: &mut crate::duplicate_items::Ids,
-) -> Result<()> {
-    let proto = scene.item(source).ok_or(NOTHING_TO_REPLICATE)?.clone();
     if places.len() > MAX_COPIES {
         return Err(format!("Too many copies ({})", places.len()));
     }
-    if scene.items.len() + 3 > crate::MAX_SCENE_ITEMS {
-        return Err("Scene item/identity budget exhausted".into());
-    }
     let transforms: Vec<Transform> = places
         .iter()
-        .map(|m| crate::duplicate_items::local_transform(DMat4::IDENTITY, *m))
+        .map(|(_, m)| crate::duplicate_items::local_transform(DMat4::IDENTITY, *m))
         .collect::<Result<_>>()?;
+    let mut cloud_mesh = cloud(&transforms);
+    if sources.len() > 1 {
+        cloud_mesh.attributes.typed_maps.insert(
+            MEMBER_MAP.into(),
+            TypedMap {
+                kind: "weight1".into(),
+                dimension: 1,
+                zero_default: false,
+                points: places
+                    .iter()
+                    .enumerate()
+                    .map(|(v, (i, _))| (v as u32, vec![*i as f64]))
+                    .collect(),
+                corners: Vec::new(),
+            },
+        );
+    }
     let group_id = ids.take()?;
     let cloud_id = ids.take()?;
     let rep_id = ids.take()?;
@@ -1707,7 +1632,7 @@ fn new_painted_instancer(
     group.locator = Some(crate::locator::LocatorKind::Group);
     let cloud_name = scene.free_name(&format!("{} (Point Cloud)", proto.name));
     let mut cloud_item = blank(&proto, cloud_id, cloud_name);
-    cloud_item.mesh = cloud(&transforms).into();
+    cloud_item.mesh = cloud_mesh.into();
     cloud_item.parent = Some(group_id);
     cloud_item.visible = false;
     let rep_name = scene.free_name(&format!("{} (Instancer)", proto.name));
@@ -1715,11 +1640,16 @@ fn new_painted_instancer(
     rep.parent = Some(group_id);
     rep.replicator = Some(Box::new(Replicator {
         point_source: cloud_id,
-        prototype: source,
+        prototype: first,
+        members: if sources.len() > 1 {
+            sources.to_vec()
+        } else {
+            Vec::new()
+        },
         ..Default::default()
     }));
     scene.items.extend([group, cloud_item, rep]);
-    Ok(())
+    Ok(rep_id)
 }
 
 /// RP-5 Freeze Replicator (PROVISIONAL RP-Q2): Replicator `id` becomes one
