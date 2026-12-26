@@ -184,7 +184,12 @@ fn graph_box(
 /// One port row per socket, named and labelled by it.
 fn ports(sockets: Vec<String>, side: Side) -> impl Iterator<Item = Port> {
     sockets.into_iter().enumerate().map(move |(k, name)| Port {
-        label: Some(name.clone()),
+        // A part (NG-270: an extract or combine read back) is indented
+        // under its port, as on the board (NG-121).
+        label: Some(match operandi_core::nodes::material_parts::split(&name) {
+            (_, Some(part)) => format!("    {part}"),
+            _ => name.clone(),
+        }),
         name,
         side,
         y: ROWS_TOP + ROW_H * (k as f32 + 0.5),
@@ -208,6 +213,24 @@ fn sockets_in(n: &GraphNode, g: &StoredGraph) -> Vec<String> {
             out.push(k.clone());
         }
     }
+    under_their_port(out)
+}
+
+/// Part rows (`fg.r`) right under their port's row, in part order.
+pub(crate) fn under_their_port(sockets: Vec<String>) -> Vec<String> {
+    use operandi_core::nodes::material_parts::split;
+    let (parts, whole): (Vec<String>, Vec<String>) =
+        sockets.into_iter().partition(|s| split(s).1.is_some());
+    let mut out = Vec::new();
+    for w in &whole {
+        out.push(w.clone());
+        out.extend(parts.iter().filter(|p| split(p).0 == w).cloned());
+    }
+    out.extend(
+        parts
+            .into_iter()
+            .filter(|p| !whole.iter().any(|w| split(p).0 == w)),
+    );
     out
 }
 

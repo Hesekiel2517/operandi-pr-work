@@ -589,3 +589,17 @@ fn ng311a_a_double_click_on_a_group_cards_mark_asks_to_go_in() {
     }
     assert_eq!(w.open, Some(0), "the window goes into the group");
 }
+
+/// NG-270: on an imported graph, parts read back from extract and
+/// combine nodes sit under their port's row, in order.
+#[test]
+fn ng270_part_rows_sit_under_their_port() {
+    use crate::nodes::node_graph_canvas::under_their_port;
+    let rows = ["mix.r", "fg.g", "bg", "fg", "fg.r"]
+        .map(String::from)
+        .to_vec();
+    assert_eq!(
+        under_their_port(rows),
+        ["bg", "fg", "fg.g", "fg.r", "mix.r"].map(String::from)
+    );
+}

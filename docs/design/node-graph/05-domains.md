@@ -1,6 +1,6 @@
 # Node graphs: domains
 
-**Draft 13, 2026-12-26** (part wires on materials, NG-270a; **Draft 12, 2026-12-25**: value nodes on materials, NG-271; **Draft 11, 2026-12-25**: going into a group on a Node Material graph, NG-311a; **Draft 10, 2026-12-21**: a step node makes its mesh the active item and Properties shows the step, NG-287a; **Draft 9, 2026-12-20**: tool presets on the graph from the 5.2 mockup: a canvas beside the form, preset tabs, the chain's layout and edits, read-only factory presets, every edit an undo step, NG-294..299; the step badge and the small orange ▸ mark of the card look, NG-460, NG-465; a stack unfolds on the rig as an open group keeping its ports, NG-465; Mesh Stack graph settled with Sylvain: free layout, order from wires only, drop a step on a chain wire, unplugged steps, delete joins, linked meshes, a stack unfolds and edits on the rig: NG-459..466; group E settled: no inner branches yet, reach bands, shared value nodes, tool form first, bake, stash step, rig to mesh wires; reference nodes; groups per domain; accepted targets). Part of the node graph specification. Pages 02 to
+**Draft 14, 2026-12-26** (part wires on materials: badge, faded rows, slide, read back, NG-270a; **Draft 13, 2026-12-26**: part wires on materials, NG-270a; **Draft 12, 2026-12-25**: value nodes on materials, NG-271; **Draft 11, 2026-12-25**: going into a group on a Node Material graph, NG-311a; **Draft 10, 2026-12-21**: a step node makes its mesh the active item and Properties shows the step, NG-287a; **Draft 9, 2026-12-20**: tool presets on the graph from the 5.2 mockup: a canvas beside the form, preset tabs, the chain's layout and edits, read-only factory presets, every edit an undo step, NG-294..299; the step badge and the small orange ▸ mark of the card look, NG-460, NG-465; a stack unfolds on the rig as an open group keeping its ports, NG-465; Mesh Stack graph settled with Sylvain: free layout, order from wires only, drop a step on a chain wire, unplugged steps, delete joins, linked meshes, a stack unfolds and edits on the rig: NG-459..466; group E settled: no inner branches yet, reach bands, shared value nodes, tool form first, bake, stash step, rig to mesh wires; reference nodes; groups per domain; accepted targets). Part of the node graph specification. Pages 02 to
 04 say what every node graph shares. This page says what each **domain**
 adds on top: its levels, node kinds, types, what a wire is in its data,
 when it evaluates, and what it refuses. Rules continue the numbering,
@@ -129,11 +129,20 @@ disagree, the specs win until we've talked.
     (the render, the 3D view and a .mtlx), an output's part is an
     `extract` and a split input a `combine2`, `combine3` or `combine4`
     whose undriven parts hold the input's own value (NG-24).
-  - Not yet: the badge on a port shown whole with part wires (NG-122),
-    faded part rows under a whole wire (NG-123), the animation (NG-124),
-    and reading extract and combine nodes back as part wires on an
-    imported Node Material graph. Until then, part wires on a port shown
-    whole land on its row.
+  - **A port shown whole with part wires** (NG-122): they land on its
+    row, an orange badge after its label names the wired parts (`r b`),
+    and hovering the badge lists each part and what drives it. Dragging
+    from that row starts a new whole wire, which replaces them (NG-29a).
+    The row's dot isn't half filled: the badge says it instead.
+  - **Part rows** show their number, read-only (the port's row edits
+    it), fainter while a whole wire drives the port (NG-123).
+  - **Splitting or joining slides the rows** (NG-124): every row and the
+    box's height move to their new place in 120 ms, the box's top-left
+    staying put; new part rows come out of their port's row.
+  - **Read back:** an imported Node Material graph shows its `extract`
+    and `combine` nodes as part wires (`out.g`, `fg.r`), the part rows
+    under their port, and a combine's unwired numbers as the input's
+    value. The file itself isn't changed.
 - **NG-271** **Value nodes on materials** (plan 3.4, Sylvain,
   2026-12-25; NG-253). The board's Add menu has a **Value** section with
   Math, Clamp, Linear Blend and Switch, with the rig's names and ports.

@@ -266,7 +266,10 @@ A colour, a UV or a vector splits into its parts: **r**, **g**, **b** (and **a**
 - For a free node's output, right-click the node and choose **Split Output**. Its parts show as rows at the bottom of the node. **Join Output** shows it whole again.
 - Wire a part like any row. A part takes and gives a number.
 - Each side of a port is wired either whole or by parts, never both. Wiring the whole row, or drawing a wire from the whole output, removes the part wires on that side, and the undo step names them. While a whole wire is there, the parts' dots are faded and take no wire: cut the whole wire to wire the parts. Parts with no wire keep the row's own value.
-- Showing a port split or whole never changes the render, and each change is one undo step. A port with a wired part shows split until you choose otherwise.
+- Showing a port split or whole never changes the render, and each change is one undo step. A port with a wired part shows split until you choose otherwise. The rows slide open or closed.
+- A port shown whole with parts wired names them in orange after its label (`r b`). Hover that to see what drives each part. Dragging from the row starts a new wire for the whole port, which replaces the part wires.
+- A part row shows its number, which you change on its port's row. It is fainter while a wire drives the whole port.
+- On a Node Material graph from a MaterialX file, `extract` and `combine` nodes show as part wires, with the part rows under their port.
 
 The material is still saved as standard MaterialX, so other MaterialX tools read it: each wired part goes through an `extract` or `combine` node. A texture layer's settings and a kit's ports take whole wires only.
 

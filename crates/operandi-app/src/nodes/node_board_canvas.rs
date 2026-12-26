@@ -107,6 +107,9 @@ const PADLOCK: f32 = 0.7;
 /// units; a part row's indent under its port (NG-121).
 const ARROW_HALF: f32 = 6.;
 const PART_INDENT: &str = "    ";
+/// The room between a port's label and its parts badge (NG-122), in
+/// page units.
+const BADGE_GAP: f32 = 4.;
 /// The padlock (NE-05), in page units: its place left of the header's
 /// right end, its shackle radius and its body; in points its stroke and
 /// rounding.
@@ -140,6 +143,15 @@ pub(crate) fn board_canvas(
         let link = link_of(board, &wire.id);
         wire.selected = link.is_some() && link == w.board.selected_wire.as_ref();
     }
+    let now = ui.input(|i| i.time);
+    if let Some(slide) = &w.board.slide {
+        if slide.apply(&mut model, now) {
+            ui.ctx().request_repaint();
+        } else {
+            w.board.slide = None;
+        }
+    }
+    let before = model.clone();
     let style = board_style();
     // `zoom` 0 means "not framed yet" (opening another group resets it).
     let mut view = CanvasView {
@@ -162,7 +174,8 @@ pub(crate) fn board_canvas(
     // covers them as it covers the box (as the board did before the move).
     // Their actions still follow the gesture's, as before.
     let mut cell_actions = Vec::new();
-    let mut extras = |ui: &mut Ui, f: BoxFrame| box_extras(ui, board, tree, &f, &mut cell_actions);
+    let mut extras =
+        |ui: &mut Ui, f: BoxFrame| box_extras(ui, board, tree, group, &f, &mut cell_actions);
     let shown = show_with_box_extras(ui, &mut w.canvas, &mut view, &input, fit, &mut extras);
     w.pan = view.pan;
     w.zoom = view.zoom;
@@ -182,6 +195,75 @@ pub(crate) fn board_canvas(
     }
     keys(ui, &style, &shown, (board, tree, group), &w.board, out);
     board_menu(&shown.response, board, tree, group, &w.board, out);
+    // NG-124: a port split or joined this frame slides its rows from
+    // where they are now.
+    if out
+        .iter()
+        .any(|a| matches!(a, BoardAction::Edit(NodeEdit::SetSplit { .. })))
+    {
+        w.board.slide = Some(Slide::start(&before, now));
+    }
+}
+
+/// NG-124: after a port is split or joined, every row and box height
+/// moves from where it was to its new place in `SLIDE` seconds (under
+/// 150 ms), the box's top-left staying put; new part rows come out of
+/// their port's row.
+#[derive(Clone, Debug)]
+pub(crate) struct Slide {
+    started: f64,
+    rows: std::collections::HashMap<(String, String, bool), f32>,
+    heights: std::collections::HashMap<String, f32>,
+}
+
+/// How long rows slide (NG-124: under 150 ms), in seconds.
+const SLIDE: f64 = 0.12;
+
+impl Slide {
+    pub(crate) fn start(model: &CanvasModel, now: f64) -> Self {
+        let mut rows = std::collections::HashMap::new();
+        let mut heights = std::collections::HashMap::new();
+        for b in &model.boxes {
+            heights.insert(b.id.0.clone(), b.rect[3]);
+            for p in &b.ports {
+                rows.insert((b.id.0.clone(), p.name.clone(), p.side == Side::Input), p.y);
+            }
+        }
+        Self {
+            started: now,
+            rows,
+            heights,
+        }
+    }
+
+    /// Moves `model`'s rows and heights part of the way; false once done.
+    pub(crate) fn apply(&self, model: &mut CanvasModel, now: f64) -> bool {
+        let t = ((now - self.started) / SLIDE).clamp(0., 1.) as f32;
+        if t >= 1. {
+            return false;
+        }
+        // Ease out: fast start, soft landing.
+        let k = 1. - (1. - t) * (1. - t);
+        let lerp = |a: f32, b: f32| a + (b - a) * k;
+        for b in &mut model.boxes {
+            let id = b.id.0.clone();
+            if let Some(h) = self.heights.get(&id) {
+                b.rect[3] = lerp(*h, b.rect[3]);
+            }
+            for p in &mut b.ports {
+                let key = |name: &str| (id.clone(), name.to_string(), p.side == Side::Input);
+                let from = self.rows.get(&key(&p.name)).or_else(|| {
+                    // A new part row starts on its port's row.
+                    let (port, _) = operandi_core::nodes::material_parts::split(&p.name);
+                    self.rows.get(&key(port))
+                });
+                if let Some(from) = from {
+                    p.y = lerp(*from, p.y);
+                }
+            }
+        }
+        true
+    }
 }
 
 /// The layer a box goes into as a level (NG-81, One Schematic 5A): a Node
@@ -443,10 +525,16 @@ fn input_port(board: &Board, b: &NodeBox, k: usize, s: &Socket) -> Port {
         .links
         .iter()
         .find(|l| l.to == b.name && l.input == s.name);
+    // A port shown whole whose wires all drive parts (NG-122): a drag
+    // starts a new whole wire, which replaces them (NG-29a).
+    let parts_only = operandi_core::node_view_board::splits(b, &s.name)
+        && !operandi_core::node_view_board::shown_split(b, &s.name)
+        && !s.driven;
     // A part under a whole wire takes none (NG-29a). One an older file
     // wired anyway still lifts, so it can be cut.
     let blocked = board.input_part_refusal(&b.name, &s.name);
     let drag = match (link, &s.target) {
+        (Some(_), Some(_)) if parts_only => PortDrag::StartWire,
         (None, Some(_)) if blocked.is_some() => {
             PortDrag::Refuse(blocked.clone().unwrap_or_default())
         }
@@ -760,7 +848,7 @@ fn link_targets(board: &Board, tree: &ShaderTree, group: NodeId, l: &Link) -> Ve
 /// Cuts `links` in one undo step (NG-184, NG-184a). The stack's wires are
 /// locked (NE-05): they stay, and with nothing else to cut the board says
 /// why. A line that crossed nothing does nothing.
-fn cut_action(
+pub(crate) fn cut_action(
     board: &Board,
     tree: &ShaderTree,
     group: NodeId,
@@ -870,6 +958,7 @@ fn box_extras(
     ui: &mut Ui,
     board: &Board,
     tree: &ShaderTree,
+    group: NodeId,
     f: &BoxFrame,
     out: &mut Vec<BoardAction>,
 ) {
@@ -883,18 +972,103 @@ fn box_extras(
     for (k, s) in b.inputs.iter().enumerate() {
         let y = r.top() + row_y(k) * t.zoom;
         if s.name.contains('.') {
-            // A part row (plan 3.3) shows no cell: its port's row edits it.
+            // A part row (plan 3.3) only shows its number, faded under a
+            // whole wire (NG-123): its port's row edits it.
+            part_value(f.painter, (r, y, t), b, s);
             continue;
         }
-        if operandi_core::node_view_board::splits(b, &s.name)
-            && let Some(a) = split_arrow(ui, f, (r, y, t), b, &s.name)
-        {
-            out.push(a);
+        if operandi_core::node_view_board::splits(b, &s.name) {
+            if let Some(a) = split_arrow(ui, f, (r, y, t), b, &s.name) {
+                out.push(a);
+            }
+            part_badge(ui, f, (r, y, t), b, s, tree, group);
         }
         if let Some(a) = value(ui, f.painter, f.panel, (r, y, t), b, s, tree) {
             out.push(a);
         }
     }
+}
+
+/// A part row's number (NG-121, NG-123): faded, fainter still while a
+/// whole wire drives its port.
+fn part_value(painter: &Painter, (r, y, t): (Rect, f32, Transform), b: &NodeBox, s: &Socket) {
+    let Value::Numbers(v) = &s.value else {
+        return;
+    };
+    let tint = if s.driven && !board_part_wired(b, s) {
+        DRIVEN_TEXT
+    } else {
+        VALUE_TEXT
+    };
+    let size = LABEL.at(t.zoom).unwrap_or(LABEL.min);
+    painter.text(
+        pos2(r.right() - TEXT_PAD * t.zoom, y),
+        Align2::RIGHT_CENTER,
+        value_text(&Value::Numbers(v.clone())),
+        FontId::proportional(size),
+        theme::text().gamma_multiply(tint * fade(b)),
+    );
+}
+
+/// Whether part row `s` has a wire of its own (its port's whole wire
+/// doesn't count).
+fn board_part_wired(b: &NodeBox, s: &Socket) -> bool {
+    let (port, _) = operandi_core::nodes::material_parts::split(&s.name);
+    s.driven && b.input(port).is_some_and(|whole| !whole.driven)
+}
+
+/// NG-122: a port shown whole while some of its parts are wired names
+/// those parts beside its label (`r b`); hovering lists what drives each.
+fn part_badge(
+    ui: &mut Ui,
+    f: &BoxFrame,
+    (r, y, t): (Rect, f32, Transform),
+    b: &NodeBox,
+    s: &Socket,
+    tree: &ShaderTree,
+    group: NodeId,
+) {
+    if operandi_core::node_view_board::shown_split(b, &s.name) {
+        return;
+    }
+    let Some(whole) = &s.target else {
+        return;
+    };
+    let drivers = tree
+        .group_nodes(group)
+        .map(|g| g.part_drivers(whole, &s.ty))
+        .unwrap_or_default();
+    if drivers.is_empty() {
+        return;
+    }
+    let zoom = t.zoom;
+    let size = LABEL.at(zoom).unwrap_or(LABEL.min);
+    let font = FontId::proportional(size);
+    let label = row_label(b, s);
+    let after = f
+        .painter
+        .layout_no_wrap(label, font.clone(), theme::text())
+        .size()
+        .x;
+    let text: Vec<&str> = drivers.iter().map(|(p, _)| p.as_str()).collect();
+    let at = pos2(r.left() + (TEXT_PAD + BADGE_GAP) * zoom + after, y);
+    let painted = f.painter.text(
+        at,
+        Align2::LEFT_CENTER,
+        text.join(" "),
+        font,
+        theme::orange(),
+    );
+    if zoom < VALUE_MIN_ZOOM || !f.panel.contains_rect(painted) {
+        return;
+    }
+    let tip = std::iter::once("Driven part by part:".to_string())
+        .chain(drivers.iter().map(|(p, from)| format!("{p} ← {from}")))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let id = ui.id().with(("board-part-badge", &b.name, &s.name));
+    ui.interact(painted, id, eframe::egui::Sense::hover())
+        .on_hover_text(tip);
 }
 
 /// The arrow before a port that splits (NG-120): clicking it shows the

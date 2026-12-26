@@ -89,6 +89,26 @@ impl GroupNodes {
             })
             .collect()
     }
+    /// Each wired part of whole target `to` and what drives it
+    /// (`Noise`, `Noise out.g`), in part order: the badge on a port shown
+    /// whole (NG-122).
+    pub fn part_drivers(&self, to: &Target, ty: &str) -> Vec<(String, String)> {
+        let wires = self.part_wires(to);
+        parts::parts(ty)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|p| {
+                let w = wires
+                    .iter()
+                    .find(|w| split_target(&w.to).1.as_deref() == Some(*p))?;
+                let from = match parts::split(&w.output) {
+                    (o, Some(part)) => format!("{} {o}.{part}", w.from),
+                    _ => w.from.clone(),
+                };
+                Some(((*p).to_string(), from))
+            })
+            .collect()
+    }
     /// Whether port `<box>.<port>` shows split into its parts (NG-28,
     /// NG-29c).
     pub fn is_split(&self, key: &str) -> bool {

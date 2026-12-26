@@ -1125,6 +1125,87 @@ fn ng121_split_ports_show_part_rows_and_wire_from_a_part() {
     );
 }
 
+/// NG-124: after a split, rows slide from where they were; new part rows
+/// come out of their port's row; it ends within the slide time. NG-122:
+/// a port shown whole whose wires all drive parts starts a new wire.
+#[test]
+fn ng124_split_rows_slide_and_ng122_a_whole_port_with_parts_starts_a_wire() {
+    use crate::node_canvas::model::{PortDrag, Side};
+    use crate::nodes::node_board_canvas::{Slide, board_model};
+    let (mut tree, group) = scene(&[]);
+    let before = board_model(&tree.page_board(group).unwrap(), None);
+    let header = |m: &crate::node_canvas::model::CanvasModel, port: &str| {
+        let b = m.boxes.iter().find(|b| b.id.0 == "Multiply").unwrap();
+        (b.port(port, Side::Input).map(|p| p.y), b.rect[3])
+    };
+    let (in2_y, h0) = header(&before, "in2");
+    tree.edit_nodes(
+        group,
+        NodeEdit::SetSplit {
+            port: "Multiply.in2".into(),
+            split: true,
+        },
+    )
+    .unwrap();
+    let after = board_model(&tree.page_board(group).unwrap(), None);
+    let (r_end, h1) = header(&after, "in2.b");
+    let slide = Slide::start(&before, 10.);
+    let mut mid = after.clone();
+    assert!(slide.apply(&mut mid, 10.06));
+    let (r_mid, h_mid) = header(&mid, "in2.b");
+    let (start, end, now) = (in2_y.unwrap(), r_end.unwrap(), r_mid.unwrap());
+    assert!(start < now && now < end, "{start} < {now} < {end}");
+    assert!(h0 < h_mid && h_mid < h1);
+    let mut done = after.clone();
+    assert!(!slide.apply(&mut done, 10.2));
+    // Joined again with a part wired: the port's row starts a new wire.
+    tree.edit_nodes(
+        group,
+        NodeEdit::Connect {
+            from: "Constant".into(),
+            output: "out".into(),
+            to: Target::Free {
+                node: "Multiply".into(),
+                input: "in2.g".into(),
+            },
+        },
+    )
+    .unwrap();
+    tree.edit_nodes(
+        group,
+        NodeEdit::SetSplit {
+            port: "Multiply.in2".into(),
+            split: false,
+        },
+    )
+    .unwrap();
+    let joined = board_model(&tree.page_board(group).unwrap(), None);
+    let b = joined.boxes.iter().find(|b| b.id.0 == "Multiply").unwrap();
+    assert!(b.port("in2.g", Side::Input).is_none());
+    assert_eq!(
+        b.port("in2", Side::Input).unwrap().drag,
+        PortDrag::StartWire
+    );
+    // Cutting the wire gathered on the whole row cuts the part's (NG-184).
+    let board = tree.page_board(group).unwrap();
+    let gathered = board
+        .links
+        .iter()
+        .find(|l| l.to == "Multiply" && l.input == "in2");
+    let action =
+        crate::nodes::node_board_canvas::cut_action(&board, &tree, group, &[gathered.unwrap()]);
+    let Some(BoardAction::Edit(edit)) = action else {
+        panic!("no edit");
+    };
+    assert_eq!(
+        edit,
+        NodeEdit::Disconnect(Target::Free {
+            node: "Multiply".into(),
+            input: "in2.g".into(),
+        })
+    );
+}
+
 /// NG-29a, NG-123: under a whole wire a port's parts are faded and refuse
 /// wires with the reason, on the input's side and on the output's.
 #[test]

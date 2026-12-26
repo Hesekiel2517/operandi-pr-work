@@ -32,6 +32,8 @@ pub(crate) struct BoardState {
     pub(crate) moved: bool,
     /// What the open right-click menu is for, and where it opened.
     pub(crate) menu: Option<(Option<String>, Pos2)>,
+    /// Rows sliding after a port was split or joined (NG-124).
+    pub(crate) slide: Option<crate::nodes::node_board_canvas::Slide>,
 }
 
 /// What a frame's gestures ask for; run after the window is drawn.
