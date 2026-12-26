@@ -33,6 +33,9 @@ pub(crate) mod schematic_editor;
 #[cfg(test)]
 pub(crate) mod schematic_editor_tests;
 pub(crate) mod schematic_instances;
+pub(crate) mod schematic_level;
+#[cfg(test)]
+pub(crate) mod schematic_level_tests;
 pub(crate) mod schematic_path;
 #[cfg(test)]
 pub(crate) mod schematic_path_tests;

@@ -21,17 +21,16 @@
 //! removing a layer lays the chain out again (NG-296).
 
 use super::schematic_canvas::{PresetNav, rig_style};
-use crate::node_canvas::canvas::{CanvasInput, show_fitting};
+use crate::node_canvas::canvas::CanvasInput;
 use crate::node_canvas::events::{CanvasEvent, MoveEnd};
-use crate::node_canvas::gesture::CanvasState;
 use crate::node_canvas::model::{
     Badge, BoxId, BoxLook, CanvasBox, CanvasModel, Display, Interaction, Port, PortDrag, PortRef,
     Side, Wire,
 };
-use crate::node_canvas::view::CanvasView;
+use crate::nodes::schematic_level::{FitWords, LevelShell, level_style};
 use crate::unavailable::Gate;
 use crate::*;
-use eframe::egui::{Pos2, Rect};
+use eframe::egui::Pos2;
 use operandi_core::nodes::graph_model::PortType;
 use operandi_core::tool_preset_graph::{self as pg, PresetGraph, PresetNode, Role};
 use operandi_core::tool_preset_user::{self as user, Table, Value};
@@ -56,12 +55,9 @@ const CHAIN_WIRE: &str = "chain:";
 pub(crate) struct PresetLevel {
     /// The preset shown, by id.
     pub(crate) id: Option<String>,
-    canvas: CanvasState,
-    view: CanvasView,
-    /// The selected node, by key.
-    pub(crate) selected: Option<String>,
-    /// The selected chain wire, by place (NG-456).
-    pub(crate) selected_wire: Option<usize>,
+    /// Canvas, view, selection (one node or one chain wire, NG-456) and
+    /// pointer, as every level keeps them.
+    pub(crate) shell: LevelShell,
     /// The box being dragged and its top-left corner, in page units.
     drag: Option<(String, Pos2)>,
     /// The chain wire a dragged layer is over: where it goes (NG-297).
@@ -74,24 +70,26 @@ pub(crate) struct PresetLevel {
     /// A number being typed or dragged in the value editor, saved when
     /// the drag or the typing ends (one undo step).
     number: Option<f64>,
-    /// The pointer on screen this frame: where a menu opens.
-    pointer: Pos2,
-    fit_selected: bool,
 }
 
+/// The toolbar's Fit group on a preset level, which selects one node.
+const FIT_WORDS: FitWords = FitWords {
+    select_first: "Select a node first",
+    fit_selected: "Fit Selected: frame the selected node (Frame Selection)",
+};
+
 impl PresetLevel {
-    /// Fit All or Fit Selected on the next frame (NG-151, NG-152).
-    pub(crate) fn fit(&mut self, selected: bool) {
-        self.view.fitted = false;
-        self.fit_selected = selected && self.selected.is_some();
+    /// The selected node, by key.
+    pub(crate) fn selected(&self) -> Option<&str> {
+        self.shell.single()
     }
 
-    pub(crate) fn zoom(&self) -> f32 {
-        self.view.zoom
-    }
-
-    pub(crate) fn zoom_reset(&mut self) {
-        self.view.zoom = 1.;
+    /// The selected chain wire, by place (NG-456).
+    pub(crate) fn selected_wire(&self) -> Option<usize> {
+        self.shell
+            .selected_wires
+            .iter()
+            .find_map(|w| chain_place(w))
     }
 
     /// Show preset `id`: a fresh view, fitted on first show.
@@ -278,18 +276,9 @@ pub(crate) fn preset_model(
         .nodes
         .iter()
         .zip(&at)
-        .map(|(n, p)| {
-            preset_box(
-                ui,
-                g,
-                table,
-                n,
-                *p,
-                state.selected.as_deref() == Some(n.key.as_str()),
-            )
-        })
+        .map(|(n, p)| preset_box(ui, g, table, n, *p, state.shell.selected.contains(&n.key)))
         .collect();
-    let lit = [state.selected_wire, state.drop_wire];
+    let lit = [state.selected_wire(), state.drop_wire];
     let wires = g
         .wires
         .iter()
@@ -336,9 +325,7 @@ impl Operandi {
             self.preset_read_only_banner(ui, &id);
         }
         let model = preset_model(ui, &g, &table, &self.schematic.preset);
-        let mut style = rig_style(ui);
-        style.wire_spread = self.wire_spread_of();
-        style.group_moves = false;
+        let style = level_style(rig_style(ui), self.wire_spread_of());
         let accepts = |_: &PortRef, _: &PortRef| false;
         let input = CanvasInput {
             model: &model,
@@ -350,16 +337,8 @@ impl Operandi {
             pinned: None,
         };
         let state = &mut self.schematic.preset;
-        let only = std::mem::take(&mut state.fit_selected)
-            .then(|| state.selected.clone())
-            .flatten();
-        let fit = (!state.view.fitted).then(|| fit_bounds(&model, only.as_deref()));
-        let out = show_fitting(ui, &mut state.canvas, &mut state.view, &input, fit);
-        state.view.fitted = true;
+        let out = state.shell.show(ui, &input);
         let over = ui.rect_contains_pointer(out.response.rect);
-        if let Some(p) = ui.ctx().pointer_latest_pos() {
-            state.pointer = p;
-        }
         // The chain wire under a dragged layer lights up (NG-297).
         let dragging_layer = state
             .drag
@@ -380,8 +359,8 @@ impl Operandi {
             && self.schematic.preset.menu.is_none()
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
         {
-            let into = self.schematic.preset.selected_wire;
-            self.preset_open_menu(&g, into, self.schematic.preset.pointer);
+            let into = self.schematic.preset.selected_wire();
+            self.preset_open_menu(&g, into, self.schematic.preset.shell.pointer);
         }
         self.preset_add_menu(ui, &g, &table);
         self.preset_value_editor(ui, &g, &table);
@@ -474,18 +453,19 @@ impl Operandi {
             }
             CanvasEvent::Clicked(hits) => {
                 let state = &mut self.schematic.preset;
-                state.selected = hits.node.as_ref().map(|n| n.0.clone());
-                state.selected_wire = hits
+                let wire = hits
                     .wire
-                    .as_deref()
-                    .filter(|_| hits.node.is_none())
-                    .and_then(chain_place);
+                    .clone()
+                    .filter(|w| hits.node.is_none() && chain_place(w).is_some());
+                state
+                    .shell
+                    .select_only(hits.node.as_ref().map(|n| n.0.clone()), wire);
                 state.menu = None;
                 state.number = None;
                 state.edit = hits
                     .port
                     .and_then(|p| p.port.strip_prefix(VALUE).map(str::to_owned))
-                    .map(|key| (key, state.pointer));
+                    .map(|key| (key, state.shell.pointer));
             }
             CanvasEvent::ContextMenu { hits, screen, .. } => {
                 if !g.editable {
@@ -503,7 +483,7 @@ impl Operandi {
 
     /// Delete: the selected layer, its falloff node with it (NG-297).
     fn preset_delete(&mut self, g: &PresetGraph, table: &Table) {
-        let Some(key) = self.schematic.preset.selected.clone() else {
+        let Some(key) = self.schematic.preset.selected().map(str::to_owned) else {
             return;
         };
         let slot = match g.node(&key).map(|n| n.role) {
@@ -516,7 +496,7 @@ impl Operandi {
             }
             None => return,
         };
-        self.schematic.preset.selected = None;
+        self.schematic.preset.shell.select_only(None, None);
         self.preset_change(g, table, |t| pg::remove_layer(t, &slot));
     }
 
@@ -676,25 +656,7 @@ impl Operandi {
 
     /// Fit All, Fit Selected and the zoom on a preset level.
     pub(crate) fn preset_bar_frame(&mut self, ui: &mut Ui) {
-        use crate::nodes::schematic_bar_widgets::{BarGlyph, bar_icon, bar_label};
-        bar_label(ui, "Fit");
-        let all = "Fit All: frame every node (Frame All)";
-        if bar_icon(ui, BarGlyph::FitAll, false, None, all).clicked() {
-            self.schematic.preset.fit(false);
-        }
-        let why = self
-            .schematic
-            .preset
-            .selected
-            .is_none()
-            .then_some("Select a node first");
-        let sel = "Fit Selected: frame the selected node (Frame Selection)";
-        if bar_icon(ui, BarGlyph::FitSelected, false, why, sel).clicked() {
-            self.schematic.preset.fit(true);
-        }
-        if crate::nodes::schematic_toolbar::toolbar_zoom(ui, self.schematic.preset.zoom()) {
-            self.schematic.preset.zoom_reset();
-        }
+        self.schematic.preset.shell.bar_frame(ui, &FIT_WORDS);
     }
 }
 
@@ -761,7 +723,7 @@ fn paint_notes(
         _ => *p,
     };
     let first = usize::from(n.chain.0 || n.chain.1);
-    let zoom = state.view.zoom;
+    let zoom = state.shell.view.zoom;
     let font = egui::FontId::proportional(11. * zoom);
     for (i, note) in n.notes.iter().enumerate() {
         let y = p.y + HEADER_H + ROW_H * ((first + i) as f32 + 0.5);
@@ -773,15 +735,5 @@ fn paint_notes(
             font.clone(),
             super::schematic_look::PORT_TEXT,
         );
-    }
-}
-
-/// The page area Fit frames: every node, or only `only`.
-fn fit_bounds(model: &CanvasModel, only: Option<&str>) -> Rect {
-    let bounds = model.page_bounds(|b| only.is_none_or(|k| b.id.0 == k));
-    if bounds.is_negative() {
-        Rect::from_min_max(Pos2::ZERO, Pos2::ZERO)
-    } else {
-        bounds
     }
 }

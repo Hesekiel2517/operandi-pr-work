@@ -18,7 +18,14 @@ impl Operandi {
         let nodes: Vec<String> = match level.split(':').next().unwrap_or_default() {
             schematic_path::RIG | schematic_path::GROUP => self.rig_nodes_selected(),
             schematic_path::STACK => self.stack_nodes_selected(),
-            schematic_path::PRESET => self.schematic.preset.selected.iter().cloned().collect(),
+            schematic_path::PRESET => self
+                .schematic
+                .preset
+                .shell
+                .selected
+                .iter()
+                .cloned()
+                .collect(),
             schematic_path::MATERIAL => (w.board.selected.iter())
                 .map(|name| material_graph::key_of(name))
                 .collect(),
