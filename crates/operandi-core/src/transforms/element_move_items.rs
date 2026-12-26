@@ -30,7 +30,7 @@ pub(crate) fn move_items(
     delta: DVec3,
     options: &HandsOnOptions,
 ) -> Result<()> {
-    if crate::copy_pick::copy_targets(base).is_some() {
+    if crate::duplication::copy_pick::copy_targets(base).is_some() {
         return Err(PICKED_COPIES.into());
     }
     let selected = base.selected_items();

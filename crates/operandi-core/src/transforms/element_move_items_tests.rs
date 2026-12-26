@@ -17,7 +17,7 @@ fn family() -> (Editor, u64, u64) {
     e.scene.item_mut(child).unwrap().parent = Some(parent);
     e.scene.item_mut(child).unwrap().transform.translation = DVec3::X;
     e.dispatch(Command::Mode(Mode::Item)).unwrap();
-    e.dispatch(Command::SelectItem(parent)).unwrap();
+    e.dispatch(Command::SelectItem(Some(parent))).unwrap();
     (e, parent, child)
 }
 
@@ -68,7 +68,7 @@ fn position_in(scene: &Scene, id: u64) -> DVec3 {
 fn emv51_the_offset_is_in_the_scene() {
     let (mut e, parent, child) = family();
     e.scene.item_mut(parent).unwrap().transform.rotation = DVec3::new(0., 0.5, 0.3);
-    e.dispatch(Command::SelectItem(child)).unwrap();
+    e.dispatch(Command::SelectItem(Some(child))).unwrap();
     let before = e.scene.world_matrix(child).unwrap().w_axis.truncate();
     drag(&mut e, DVec3::X, |_| {}).unwrap();
     let after = e.scene.world_matrix(child).unwrap().w_axis.truncate();

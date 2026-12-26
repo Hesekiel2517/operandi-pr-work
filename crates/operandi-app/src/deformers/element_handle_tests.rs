@@ -292,7 +292,7 @@ fn items_app() -> (Operandi, Context, u64, u64) {
     other.transform.translation.x = 5.;
     let second = other.id;
     a.run(Command::Mode(Mode::Item));
-    a.run(Command::SelectItem(first));
+    a.run(Command::SelectItem(Some(first)));
     a.activate(Tool::Tweak);
     (a, ctx, first, second)
 }
