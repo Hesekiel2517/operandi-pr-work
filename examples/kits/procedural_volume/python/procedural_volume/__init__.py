@@ -196,10 +196,13 @@ def update(resolution="1", radius="1", noise_scale="2", time_offset="0"):
     _last.clear()
     _last.update(resolution=n, compute=t1 - t0, write_and_serve=t2 - t1,
                  bytes=written, path=path, numpy=np is not None)
-    status = "{0}^3: computed in {1:.0f} ms{2}, written and served in {3:.0f} ms ({4:.1f} MB)".format(
-        n, (t1 - t0) * 1000, "" if np is not None else " (no numpy)",
-        (t2 - t1) * 1000, written / 1e6)
+    # The panel shows only what the same settings always give, so the
+    # published-kits report stays stable; the timings vary per machine and
+    # go to the kit's output (and _last) instead.
+    status = "{0}^3: written and served ({1:.1f} MB)".format(n, written / 1e6)
+    print("procedural_volume: {0}^3 computed in {1:.0f} ms{2}, written and served in {3:.0f} ms".format(
+        n, (t1 - t0) * 1000, "" if np is not None else " (no numpy)", (t2 - t1) * 1000))
     try:
         operandi.panel_set("cloud", "status", status)
     except operandi.CommandError:
-        print(status)  # no panel (headless)
+        pass  # no panel (headless); the line above already went to the output

@@ -216,7 +216,7 @@ press procedural_volume.cloud "Update on change"
   finished true undo steps [] items 2
 after use:
 python command update "Update Cloud" ["resolution", "radius", "noise_scale", "time_offset"]
-panel procedural_volume.cloud "Procedural Cloud" status Some("128^3: computed in 283 ms, written and served in 202 ms (3.2 MB)")
+panel procedural_volume.cloud "Procedural Cloud" status Some("128^3: written and served (3.2 MB)")
   value resolution choice "Resolution" = Some(Number(1))
   value radius distance "Radius" = Some(Number(1.0))
   value noise_scale number "Noise Scale" = Some(Number(2.0))
