@@ -4,7 +4,9 @@
 //! along the line it lies and how far off it, and pulled each substep
 //! toward that place on the line as it is now. When the muscle fires its
 //! fibres shorten: the flesh along it is drawn toward the middle of the
-//! line and, keeping its volume, pushed out round it. A muscle that only
+//! line and, keeping its volume, pushed out round it. The pull is only
+//! as strong as the firing: a relaxed muscle leaves the flesh free to
+//! jiggle. A muscle that only
 //! changes shape (a Follow bone) pushes the flesh; a fibre pulls it
 //! along the muscle as well, the way a flexed muscle gathers the flesh
 //! of a limb.
@@ -150,7 +152,10 @@ pub(crate) fn pull(
         );
         a + (b - a) * t
     };
-    let om = std::f32::consts::TAU * fibre.frequency * p.weight.sqrt();
+    // A relaxed muscle is soft: the fibres pull only as hard as it fires.
+    let fire = |k: usize| fibre.firing[k].clamp(0.0, 1.0);
+    let firing = fire(k0) + (fire(k1) - fire(k0)) * t;
+    let om = std::f32::consts::TAU * fibre.frequency * (p.weight * firing).sqrt();
     if om <= 0.0 || h <= 0.0 {
         return Vector::ZERO;
     }

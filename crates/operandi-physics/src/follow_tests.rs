@@ -402,6 +402,39 @@ fn firing_fibres_gather_the_flesh_along_them_and_swell_it() {
 }
 
 #[test]
+fn a_relaxed_fibre_doesnt_hold_the_flesh() {
+    let fall = |fibre: bool| {
+        let (points, triangles) = box_points(3);
+        let mut desc = ClothDesc::new(ClothId(CLOTH), points.clone(), triangles);
+        let mut s = SolidDesc::new(0.08);
+        s.stiffness = 2.0e4;
+        desc.extensions.push(s.extension());
+        let last = SECOND / 2;
+        let mut f = follow(slid(&points, last, |_| 0.0), 0.0, 1.0);
+        if fibre {
+            f.fibres.push(FollowFibre {
+                ends: vec![[[-0.2, 1.0, 0.0], [0.2, 1.0, 0.0]]; last as usize],
+                firing: vec![0.0; last as usize],
+                reach: 0.15,
+                contraction: 0.4,
+                frequency: 10.0,
+            });
+        }
+        desc.extensions.push(f.extension());
+        desc.collide = false;
+        let sim = run(scene(desc, last), last);
+        let p = cloth(&sim, last).positions;
+        1.0 - p.iter().map(|p| p[1]).sum::<f32>() / p.len() as f32
+    };
+    let (free, relaxed) = (fall(false), fall(true));
+    assert!(free > 0.5, "it falls: {free}");
+    assert!(
+        (relaxed - free).abs() < 0.01 * free,
+        "an unfired fibre lets it fall too: {free} {relaxed}"
+    );
+}
+
+#[test]
 fn a_fibre_has_to_match_its_frames() {
     let (points, triangles) = box_points(1);
     let mut f = follow(vec![points.clone(); 3], 5.0, 0.5);
