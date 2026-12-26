@@ -772,22 +772,7 @@ impl ClothWorld {
                 }
             }
             if d.self_collide && d.thickness > 0.0 {
-                let before = x.clone();
-                let mut still = vec![Vector::ZERO; x.len()];
-                self_collide(run, (&rest_points, &piece), (&prev, &mut still), &mut x);
-                let contact = crate::cloth_self::SelfContact {
-                    triangles: &run.desc.triangles,
-                    edges: &run.edges,
-                    inv_mass: &run.inv_mass,
-                    rest: &rest_points,
-                    piece: &piece,
-                    gap: 2.0 * d.thickness,
-                    friction: d.friction,
-                };
-                crate::cloth_self::collide_surfaces(&contact, &mut x, &prev, &mut still, &mut near);
-                for i in 0..x.len() {
-                    prev[i] += held_share(x[i] - before[i], still[i]);
-                }
+                collide_self(run, (&rest_points, &piece), (&mut x, &mut prev), &mut near);
             }
             if touches {
                 let moves = Moves {
@@ -1709,6 +1694,34 @@ fn project_tethers(run: &ClothRun, x: &mut [Vector]) {
 /// Keeps the cloth's volume: what Pressure asks for, at least the liquid
 /// it holds (which can't be squeezed), and the points that held liquid
 /// out of it once the cloth tore (`cloth_hold.rs`).
+/// One substep of the cloth against itself: points first, then surfaces
+/// (`cloth_self`). The share of each move that contact held still goes into
+/// `prev`, so it doesn't come back as velocity.
+fn collide_self(
+    run: &ClothRun,
+    (rest_points, piece): (&[Vector], &[u32]),
+    (x, prev): (&mut [Vector], &mut [Vector]),
+    near: &mut crate::cloth_self::Near,
+) {
+    let d = &run.desc;
+    let before = x.to_vec();
+    let mut still = vec![Vector::ZERO; x.len()];
+    self_collide(run, (rest_points, piece), (prev, &mut still), x);
+    let contact = crate::cloth_self::SelfContact {
+        triangles: &d.triangles,
+        edges: &run.edges,
+        inv_mass: &run.inv_mass,
+        rest: rest_points,
+        piece,
+        gap: 2.0 * d.thickness,
+        friction: d.friction,
+    };
+    crate::cloth_self::collide_surfaces(&contact, x, prev, &mut still, near);
+    for i in 0..x.len() {
+        prev[i] += held_share(x[i] - before[i], still[i]);
+    }
+}
+
 fn keep_volume(
     run: &ClothRun,
     (liquid, holding): (Option<&LiquidField>, Option<&[f32]>),
