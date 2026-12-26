@@ -377,7 +377,7 @@ impl StrandGrowOp {
                 0 => None,
                 _ => surface.near(line),
             };
-            let (normal, height) = near.map_or((root.normal, 0.0), |(n, h)| (n, h));
+            let (normal, height) = near.unwrap_or((root.normal, 0.0));
             // The comb laid flat while the surface faces away from it;
             // where it turns to face it (under a head), straight on
             // instead of wrapping under. The parting turns strands only as

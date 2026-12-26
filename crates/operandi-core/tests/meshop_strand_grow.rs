@@ -170,13 +170,15 @@ fn clump_gathers_tips_and_frizz_shakes_them_but_not_the_roots() {
 /// A 2 m square floor facing +Y, UVs 0 to 1 across X and Z.
 fn floor() -> operandi_core::Mesh {
     use glam::{DVec2, DVec3};
-    let mut m = operandi_core::Mesh::default();
-    m.vertices = vec![
-        DVec3::new(-1.0, 0.0, -1.0),
-        DVec3::new(-1.0, 0.0, 1.0),
-        DVec3::new(1.0, 0.0, 1.0),
-        DVec3::new(1.0, 0.0, -1.0),
-    ];
+    let mut m = operandi_core::Mesh {
+        vertices: vec![
+            DVec3::new(-1.0, 0.0, -1.0),
+            DVec3::new(-1.0, 0.0, 1.0),
+            DVec3::new(1.0, 0.0, 1.0),
+            DVec3::new(1.0, 0.0, -1.0),
+        ],
+        ..Default::default()
+    };
     m.faces.push(operandi_core::Face {
         vertices: vec![0, 1, 2, 3],
         uv: None,
