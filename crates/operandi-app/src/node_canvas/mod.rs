@@ -12,6 +12,7 @@ pub(crate) mod compact_fit;
 pub(crate) mod dots;
 #[cfg(test)]
 pub(crate) mod dots_tests;
+pub(crate) mod elbow_edit;
 pub(crate) mod events;
 pub(crate) mod geometry;
 #[cfg(test)]

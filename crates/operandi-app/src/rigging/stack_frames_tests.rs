@@ -17,7 +17,7 @@ use operandi_core::stack_level;
 const LEFT: PointerButton = PointerButton::Primary;
 
 /// The rig scene with a Mesh Stack on its first item; that item's id.
-fn rig() -> (Rig, u64) {
+pub(super) fn rig() -> (Rig, u64) {
     let mut rig = Rig::new();
     let id = rig.s.ids[0];
     let a = &mut rig.s.a;
@@ -33,7 +33,7 @@ fn ws(rig: &Rig) -> u64 {
     rig.s.a.editor.scene.animation.rig.workspaces[0].id
 }
 
-fn unfold(rig: &mut Rig, id: u64) {
+pub(super) fn unfold(rig: &mut Rig, id: u64) {
     let ws = ws(rig);
     rig.s.a.execute(&format!(
         "operandi.graph.unfold workspace:{ws} nodes:item:{id} on:true"
@@ -60,7 +60,7 @@ fn text(rig: &mut Rig, t: &str) -> Pos2 {
         .unwrap_or_else(|| panic!("no \"{t}\" on the canvas"))
 }
 
-fn click(rig: &mut Rig, p: Pos2) -> Vec<String> {
+pub(super) fn click(rig: &mut Rig, p: Pos2) -> Vec<String> {
     let mut lines = vec![];
     for events in [
         vec![Event::PointerMoved(p)],
@@ -73,7 +73,7 @@ fn click(rig: &mut Rig, p: Pos2) -> Vec<String> {
     lines
 }
 
-fn drag(rig: &mut Rig, from: Pos2, to: Pos2) -> Vec<String> {
+pub(super) fn drag(rig: &mut Rig, from: Pos2, to: Pos2) -> Vec<String> {
     let first = from + (to - from).normalized() * FIRST_STEP;
     let mut lines = vec![];
     for events in [

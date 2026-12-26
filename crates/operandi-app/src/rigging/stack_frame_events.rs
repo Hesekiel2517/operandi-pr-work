@@ -266,6 +266,17 @@ impl Operandi {
                 });
             }
             CanvasEvent::MoveStarted { id, .. } => return in_frame(&id.0),
+            CanvasEvent::ElbowMoved { wire, index, to }
+                if super::stack_elbows::is_stacks(wire)
+                    && let Some((item, key)) = split(wire) =>
+            {
+                let event = CanvasEvent::ElbowMoved {
+                    wire: key.to_owned(),
+                    index: *index,
+                    to: self.stack_frame_corner(item, to),
+                };
+                self.stack_frame_event(item, event);
+            }
             CanvasEvent::OpenLevel(id) => {
                 let Some((item, key)) = split(&id.0) else {
                     return false;
@@ -275,7 +286,9 @@ impl Operandi {
             CanvasEvent::WireDropped { from, lifted, drop } => {
                 return self.stack_frames_wire(from, lifted.as_ref(), drop, lines);
             }
-            CanvasEvent::DoubleClicked(h) => return self.stack_frames_double(h),
+            CanvasEvent::DoubleClicked(h) => {
+                return self.stack_frames_double(h, at.map(|p| t.to_page(p)));
+            }
             CanvasEvent::ContextMenu {
                 hits,
                 page: p,
@@ -283,10 +296,11 @@ impl Operandi {
             } => return self.stack_frames_menu(hits, *p, *screen),
             CanvasEvent::DeleteKey { .. } => {
                 let st = &self.schematic.frame;
-                let Some(item) = st
-                    .item
-                    .filter(|_| !st.selected.is_empty() || st.selected_wire.is_some())
-                else {
+                let Some(item) = st.item.filter(|_| {
+                    !st.selected.is_empty()
+                        || st.selected_wire.is_some()
+                        || st.selected_elbow.is_some()
+                }) else {
                     return false;
                 };
                 self.stack_frame_event(item, event.clone());
@@ -377,11 +391,13 @@ impl Operandi {
             self.schematic.frame.open(item);
             self.schematic.frame.selected.clear();
             self.schematic.frame.selected_wire = None;
+            self.schematic.frame.selected_elbow = None;
             return false;
         }
         self.schematic.selected_nodes.clear();
         self.schematic.selected_wires.clear();
         self.schematic.selected_port_wires.clear();
+        self.schematic.selected_elbow = None;
         self.stack_frame_event(item, CanvasEvent::Clicked(hits_back(h)));
         true
     }
@@ -468,7 +484,21 @@ impl Operandi {
 
     /// A double-click on a frame's title band opens nothing (NG-76a); on a
     /// box in it, what it does on the level.
-    fn stack_frames_double(&mut self, h: &Hits) -> bool {
+    fn stack_frames_double(&mut self, h: &Hits, at: Option<Pos2>) -> bool {
+        // On a stack's wire: an elbow, at the stack's own page point.
+        if let (None, Some(id), Some(at)) = (&h.node, h.wire.as_deref(), at)
+            && super::stack_elbows::is_stacks(id)
+            && let Some((item, _)) = split(id)
+        {
+            let at = self.stack_frame_back(item, at);
+            let event = CanvasEvent::DoubleClicked(hits_back(h));
+            self.stack_frame_run(item, |a, f, lines| {
+                a.schematic.stack.pointer_page = at;
+                let level = stack_level::address(item);
+                a.stack_event(&f.graph, &level, item, event, lines);
+            });
+            return true;
+        }
         let Some(node) = &h.node else {
             return false;
         };

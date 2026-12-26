@@ -41,6 +41,8 @@ editor uses yet, which fails the build once it is no longer needed.
   starts: the level's navigation, then middle or secondary pan, then (in
   `Interaction::Edit`) the port's `PortDrag` rule or moving a movable
   box, else pan.
+- `elbow_edit.rs`: what a gesture does to a wire's elbows, the same on
+  the rig, a Mesh Stack and a tool preset (NG-130c).
 - `events.rs`: what the canvas reports (`CanvasEvent`). The canvas
   changes only its view; moves, wiring, deleting and menus are the
   level's, done with its existing commands.

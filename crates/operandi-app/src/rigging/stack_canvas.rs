@@ -31,6 +31,7 @@
 
 use super::schematic_canvas::{PresetNav, rig_style};
 use crate::node_canvas::canvas::{BoxFrame, CanvasInput, show_with_box_extras};
+use crate::node_canvas::elbow_edit::PickedElbow;
 use crate::node_canvas::events::{CanvasEvent, WireDrop};
 use crate::node_canvas::gesture::CanvasState;
 use crate::node_canvas::model::{
@@ -91,6 +92,8 @@ pub(crate) struct StackLevel {
     pub(super) drop_wire: Option<String>,
     /// The selected wire, by `stack_add::wire_id` (NG-456).
     pub(super) selected_wire: Option<String>,
+    /// The clicked wire elbow (NG-184b).
+    pub(super) selected_elbow: PickedElbow,
     /// The open Add browser: where the picked step goes (NG-170, NG-457,
     /// NG-458).
     pub(super) add_to: Option<AddTo>,
@@ -500,6 +503,7 @@ impl Operandi {
             state.drag.as_ref(),
             &lit,
         );
+        super::stack_elbows::fill(&g, &state.selected_elbow, &mut model);
         // NG-90a: each node shows the icon of its step or item.
         super::node_icons::add_stack_icons(
             ui,
@@ -633,6 +637,9 @@ impl Operandi {
         event: CanvasEvent,
         lines: &mut Vec<String>,
     ) {
+        if self.stack_elbow_event(g, &event, lines) {
+            return;
+        }
         match event {
             CanvasEvent::WireDropped {
                 from,
@@ -736,11 +743,13 @@ impl Operandi {
             // crossed, as Delete does a selected one (Sylvain's QA).
             CanvasEvent::Cut { wires } => {
                 for id in wires {
+                    lines.extend(super::stack_elbows::clear(g, &id));
                     lines.extend(stack_wire_delete(g, level, &id));
                 }
             }
             CanvasEvent::DeleteKey { .. } => {
                 if let Some(id) = self.schematic.stack.selected_wire.take() {
+                    lines.extend(super::stack_elbows::clear(g, &id));
                     lines.extend(stack_wire_delete(g, level, &id));
                 }
                 let keys: Vec<String> = self.schematic.stack.selected.iter().cloned().collect();

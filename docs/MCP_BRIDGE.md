@@ -1311,8 +1311,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
   - `nodes` (string, required): Mesh node keys, comma-separated (item:<id>); each needs a Mesh Stack to unfold.
   - `on` (string): true, false or toggle (the default).
-- **`operandi.graph.wireElbows`** — Set the wire's elbows on the workspace, one undo step: layout only, never a change to the rig. No points clears them.
-  - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
+- **`operandi.graph.wireElbows`** — Set the wire's elbows on the workspace, or on a Mesh Stack's graph level (level:stack:<item>, its nodes base, result, op:<id>...), one undo step: layout only, never a change to the rig. No points clears them.
+  - `workspace` (integer): The workspace id (operandi.rig.workspaces); not with level.
+  - `level` (string): A Mesh Stack's graph level instead: stack:<item>.
   - `wire` (string, required): The wire, by its ends: from|port>to|port, such as item:3|pos.X>piece:7|A.
   - `points` (string): The elbows from the output end: x/y,x/y in page units; none clears them.
 - **`operandi.graph.noteAdd`** — Place a note, one undo step: layout only, saved with the page, never a change to the rig. text is percent-escaped: %0A a line break, %22 a quote, %25 a percent sign.

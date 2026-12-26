@@ -100,6 +100,9 @@ mod stack_bar;
 pub(crate) mod stack_canvas;
 #[cfg(test)]
 pub(crate) mod stack_canvas_tests;
+mod stack_elbows;
+#[cfg(test)]
+mod stack_elbows_tests;
 mod stack_frame_events;
 mod stack_frame_flow;
 mod stack_frame_push;

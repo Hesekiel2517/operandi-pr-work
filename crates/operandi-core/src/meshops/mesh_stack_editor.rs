@@ -783,6 +783,7 @@ impl Editor {
         let stack = item.mesh_stack.as_ref().expect("checked");
         let below = MeshStack {
             layout: Default::default(),
+            elbows: Vec::new(),
             ops: stack.ops[..=i].to_vec(),
             next_id: stack.next_id,
         };
@@ -813,6 +814,7 @@ impl Editor {
         let next_id = stack.next_id;
         let rest = (!above.is_empty()).then_some(MeshStack {
             layout: Default::default(),
+            elbows: Vec::new(),
             ops: above,
             next_id,
         });

@@ -23,6 +23,7 @@
 
 use super::schematic_canvas::{PresetNav, rig_style};
 use crate::node_canvas::canvas::{BoxFrame, CanvasInput, show_with_box_extras};
+use crate::node_canvas::elbow_edit::{ElbowEdit, PickedElbow, elbow_edit};
 use crate::node_canvas::events::{CanvasEvent, MoveEnd};
 use crate::node_canvas::gesture::CanvasState;
 use crate::node_canvas::model::{
@@ -63,6 +64,8 @@ pub(crate) struct PresetLevel {
     pub(crate) selected: Option<String>,
     /// The selected chain wire, by place (NG-456).
     pub(crate) selected_wire: Option<usize>,
+    /// The clicked wire elbow (NG-184b).
+    selected_elbow: PickedElbow,
     /// The box being dragged and its top-left corner, in page units.
     drag: Option<(String, Pos2)>,
     /// The chain wire a dragged layer is over: where it goes (NG-297).
@@ -80,6 +83,8 @@ pub(crate) struct PresetLevel {
     pub(super) dragged: Option<(String, f64)>,
     /// The pointer on screen this frame: where a menu opens.
     pointer: Pos2,
+    /// The pointer on the page this frame: where an elbow goes.
+    pub(super) pointer_page: Pos2,
     fit_selected: bool,
 }
 
@@ -307,6 +312,12 @@ pub(crate) fn preset_model(
         .wires
         .iter()
         .map(|w| Wire {
+            elbows: pg::elbows(table, &pg::elbow_key(w)),
+            selected_elbow: state
+                .selected_elbow
+                .as_ref()
+                .filter(|(key, _)| *key == pg::elbow_key(w))
+                .map(|(_, i)| *i),
             id: wire_id(w),
             selected: w.chain.is_some() && lit.contains(&w.chain),
             from: PortRef::new(&w.from, w.port, Side::Output),
@@ -382,6 +393,7 @@ impl Operandi {
         let over = ui.rect_contains_pointer(out.response.rect);
         if let Some(p) = ui.ctx().pointer_latest_pos() {
             state.pointer = p;
+            state.pointer_page = out.transform.to_page(p);
         }
         // The chain wire under a dragged layer lights up (NG-297).
         let dragging_layer = state
@@ -475,7 +487,35 @@ impl Operandi {
         self.preset_change(&g, &table, change);
     }
 
+    /// An elbow's gesture (NG-130c); true for an event handled here.
+    fn preset_elbow_event(&mut self, g: &PresetGraph, table: &Table, event: &CanvasEvent) -> bool {
+        let state = &mut self.schematic.preset;
+        let saved = |id: &str| {
+            let w = g.wires.iter().find(|w| wire_id(w) == id)?;
+            let key = pg::elbow_key(w);
+            let points = pg::elbows(table, &key);
+            Some((key, points))
+        };
+        let at = Some(state.pointer_page);
+        let named = |key: &str| Some(pg::elbows(table, key));
+        let edit = elbow_edit(event, &mut state.selected_elbow, at, saved, named);
+        if edit != ElbowEdit::None && matches!(event, CanvasEvent::Clicked(_)) {
+            state.selected = None;
+            state.selected_wire = None;
+        }
+        if let ElbowEdit::Set(key, points) = &edit {
+            self.preset_change(g, table, |t| {
+                pg::set_elbows(t, key, points);
+                Ok(())
+            });
+        }
+        edit != ElbowEdit::None
+    }
+
     pub(super) fn preset_event(&mut self, g: &PresetGraph, table: &Table, event: CanvasEvent) {
+        if self.preset_elbow_event(g, table, &event) {
+            return;
+        }
         match event {
             CanvasEvent::BoxMoved { id, to } => {
                 self.schematic.preset.drag = Some((id.0, Pos2::new(to[0], to[1])));
@@ -679,7 +719,7 @@ impl Operandi {
         };
         let why = if !g.editable {
             Some(pg::READ_ONLY)
-        } else if !table.contains_key("layout") {
+        } else if !table.contains_key("layout") && !table.contains_key("elbows") {
             Some("Every node is where the layout puts it")
         } else {
             None
@@ -694,7 +734,7 @@ impl Operandi {
         .clicked()
         {
             self.preset_change(&g, &table, |t| {
-                t.remove("layout");
+                pg::relayout(t);
                 Ok(())
             });
         }

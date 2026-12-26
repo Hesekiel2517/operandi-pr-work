@@ -183,6 +183,8 @@ An elbow is a point a wire passes through, so you can lead a wire around nodes i
 
 Each change is one undo step (`operandi.graph.wireElbows`). The Unplaced page has no elbows: save it as a page first.
 
+The wires inside a Mesh Stack's graph and a tool preset's graph take elbows the same way. A Mesh Stack keeps its elbows itself, so they are the same in its own tab and unfolded on a page.
+
 ## Work with nodes and wires
 
 - Drag a node to move it. Its new place is saved with the scene, and the move is one undo step.

@@ -9,6 +9,8 @@
 - An open group's frame always holds the frames inside it, title included.
 - The wires of nodegraph ports can be selected, bent, cut and deleted like
   any other wire.
+- Wires in a Mesh Stack's graph and a tool preset's graph take elbows, as
+  the rig's do: double-click to add or remove one, drag, Delete.
 - A wire dragged out of a **+** menu starts at the port it will make on the
   node, and letting it go on empty space changes nothing. While you drag a
   wire, the nearest node keeps its **+** buttons shown, steps inside an
@@ -19,7 +21,7 @@
 
 ## Build log
 
-- Node graph canvas rules, lots 1 to 4, 6 and 7 of the implementation plan
+- Node graph canvas rules, lots 1 to 7 of the implementation plan
   (Sylvain, 2026-12-26; #1283, branch ng-canvas-rules). The rules' wording
   is on branch ng-mockup-ref (`docs/design/node-graph/`).
 - Lot 1, NG-132 and NG-76b: `node_canvas/lift.rs`, `paint.rs` `BAND_EXTRA`.
@@ -30,6 +32,10 @@
   opens on one click on the material board too (shared canvas).
 - Lot 4, NG-130c: `graph_ports.rs` (`operandi.graph.ngPortUnfeed`),
   `schematic_ng_ports.rs`, `schematic_select.rs`, `schematic_elbows_ui.rs`.
+- Lot 5, NG-130c and NG-135c: `node_canvas/elbow_edit.rs` (the gesture,
+  shared), `rigging/stack_elbows.rs`, `preset_canvas.rs`; core
+  `MeshStack::elbows` (scene feature `stack_elbows`), `ToolPreset::elbows`,
+  `operandi.graph.wireElbows level:stack:<item>`.
 - Lot 6, NG-178b and NG-178d: `schematic_menu_wire.rs`, `gesture.rs`
   `wire_near`, `stack_ports.rs` `StackPlus`.
 - Lot 7, NG-90, NG-91, NG-94, NG-95: core `node_rows.rs`,

@@ -85,6 +85,10 @@ pub(super) fn shape_inner(model: &mut CanvasModel, g: &StackGraph, flow: FrameFl
             b.header_h = h;
         }
     }
+    for p in model.wires.iter_mut().flat_map(|w| &mut w.elbows) {
+        let at = flow.turn(pos2(p[0], p[1]));
+        *p = [at.x, at.y];
+    }
 }
 
 /// The frame's inside laid out along the flow (NG-212, NG-212f, at the
@@ -131,15 +135,18 @@ fn size_entry(key: &str, [w, h]: [f32; 2]) -> String {
     format!("{key}@{}/{}", w.round(), h.round())
 }
 
-/// `operandi.meshStack.place item:<item> place:{...}`.
+/// `operandi.meshStack.place item:<item> place:{...} forget:{...}`: the
+/// nodes laid out afresh, their wires' elbows cleared (NG-135c).
 pub(super) fn place_line(item: u64, places: &[(String, [f32; 2])]) -> String {
     let list: Vec<String> = places
         .iter()
         .map(|(k, p)| format!("{k}@{}/{}", p[0], p[1]))
         .collect();
+    let keys: Vec<&str> = places.iter().map(|(k, _)| k.as_str()).collect();
     format!(
-        "operandi.meshStack.place item:{item} place:{{{}}}",
-        list.join(",")
+        "operandi.meshStack.place item:{item} place:{{{}}} forget:{{{}}}",
+        list.join(","),
+        keys.join(",")
     )
 }
 

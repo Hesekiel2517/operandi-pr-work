@@ -28,6 +28,9 @@ tab and the Schematic window. Core is
   on the Schematic panel, drawn on the shared node canvas from core's
   `stack_level` (node graph plan 4.1) with the Schematic's style; edits
   run `operandi.graph.*` lines.
+- `stack_elbows.rs`: wire elbows on the stack level and in unfolded
+  stacks, saved with the stack (NG-130c, NG-135c). The gestures are
+  `node_canvas/elbow_edit.rs`, shared with the rig and presets.
 - `stack_ports.rs`: value ports on the stack level (plans 4.10, 6.1;
   NG-288b..288d): + IN / + OUT on steps, + OUT on items, the channel
   menu scoped to a step's values, a wire let go on "+", the ✕.

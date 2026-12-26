@@ -355,3 +355,39 @@ fn ng95_a_factory_presets_cells_are_locked() {
     }
     assert!(seen > 0);
 }
+
+#[test]
+fn ng130c_a_presets_wire_takes_elbows_and_a_new_order_clears_them() {
+    let mut app = box_app();
+    let id = copy_shown(&mut app, "SoftSelectionMove");
+    let g = pg::build(&id).unwrap();
+    let key = pg::elbow_key(g.wires.iter().find(|w| w.chain == Some(0)).unwrap());
+    let saved = |id: &str| pg::elbows(&user::source(id).unwrap(), &key);
+    let on = |elbow| Hits {
+        wire: Some("chain:0".into()),
+        segment: Some(0),
+        elbow,
+        ..Hits::default()
+    };
+    app.schematic.preset.pointer_page = Pos2::new(12., 34.);
+    event(&mut app, &id, CanvasEvent::DoubleClicked(on(None)));
+    assert_eq!(saved(&id), [[12., 34.]], "{}", app.status);
+    let moved = CanvasEvent::ElbowMoved {
+        wire: "chain:0".into(),
+        index: 0,
+        to: [20., 40.],
+    };
+    event(&mut app, &id, moved);
+    assert_eq!(saved(&id), [[20., 40.]]);
+    // Picked, Delete takes the elbow and leaves the layers.
+    let layers = slots(&id);
+    event(&mut app, &id, CanvasEvent::Clicked(on(Some(0))));
+    event(&mut app, &id, CanvasEvent::DeleteKey { backspace: false });
+    assert!(saved(&id).is_empty());
+    assert_eq!(slots(&id), layers);
+    app.run(Command::Undo);
+    assert_eq!(saved(&id), [[20., 40.]]);
+    app.preset_change_for_test(&id, |t| pg::move_layer(t, "falloff", 0));
+    assert!(saved(&id).is_empty());
+    app.execute(&format!("operandi.toolPreset.delete preset:{id}"));
+}

@@ -725,6 +725,9 @@ fn inner_model(
             w.id = inner_key(item, &w.id);
             w.from.node = BoxId::new(inner_key(item, &w.from.node.0));
             w.to.node = BoxId::new(inner_key(item, &w.to.node.0));
+            for p in &mut w.elbows {
+                *p = [p[0] + offset.x, p[1] + offset.y];
+            }
             w
         })
         .collect();
@@ -962,6 +965,8 @@ impl Operandi {
             st.drag.as_ref().filter(|_| editing),
             &lit,
         );
+        let picked = st.selected_elbow.clone().filter(|_| editing);
+        super::stack_elbows::fill(g, &picked, &mut model);
         // NG-90a: the stack's nodes show their icons in the frame too, at
         // the rig page's zoom.
         let zoom = self.schematic.page.map_or(1., |p| self.schematic.view(p).1);
