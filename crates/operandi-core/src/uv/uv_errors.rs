@@ -160,6 +160,66 @@ fn error_faces(mesh: &Mesh, rows: &UvRows, tests: &ErrorTests) -> Vec<u32> {
         .collect()
 }
 
+/// How one mesh's UV map is laid out, for reports (`mesh_check`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UvReport {
+    pub islands: usize,
+    /// Polygons with no UVs in the map, curves left out.
+    pub without_uvs: usize,
+    /// Polygons lying over another, facing away, or squashed to nothing.
+    pub overlapping: usize,
+    pub flipped: usize,
+    pub zero_area: usize,
+    /// Polygons reaching outside the 0-1 tile.
+    pub outside_tile: usize,
+}
+
+/// `map` on `mesh`, or `None` when it has no such map.
+pub fn report(mesh: &Mesh, map: &str) -> Option<UvReport> {
+    let rows = mesh.uv_maps.get(map)?;
+    let count = |tests: ErrorTests| error_faces(mesh, rows, &tests).len();
+    let none = ErrorTests {
+        map: None,
+        cross: false,
+        self_intersection: false,
+        flipped: false,
+        stacked: false,
+        udim_border: false,
+        zero_area: false,
+    };
+    let mapped: Vec<Vec<(u32, DVec2)>> = (mesh.faces.iter().enumerate())
+        .filter(|&(f, _)| !mesh.is_polyline(f))
+        .filter_map(|(f, face)| {
+            let uvs = rows.get(f)?.iter().copied().collect::<Option<Vec<_>>>()?;
+            Some(face.vertices.iter().copied().zip(uvs).collect())
+        })
+        .collect();
+    let polygons = (0..mesh.faces.len())
+        .filter(|&f| !mesh.is_polyline(f))
+        .count();
+    let outside = |p: DVec2| p.min_element() < -ZERO_AREA || p.max_element() > 1. + ZERO_AREA;
+    Some(UvReport {
+        islands: operandi_uv::pack::uv_islands(&mapped).1,
+        without_uvs: polygons - mapped.len(),
+        overlapping: count(ErrorTests {
+            cross: true,
+            stacked: true,
+            ..none.clone()
+        }),
+        flipped: count(ErrorTests {
+            flipped: true,
+            ..none.clone()
+        }),
+        zero_area: count(ErrorTests {
+            zero_area: true,
+            ..none
+        }),
+        outside_tile: (mapped.iter())
+            .filter(|f| f.iter().any(|c| outside(c.1)))
+            .count(),
+    })
+}
+
 /// What a run found, for the status line.
 #[derive(Default)]
 struct Found {

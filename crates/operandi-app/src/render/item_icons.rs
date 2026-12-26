@@ -49,17 +49,30 @@ pub(crate) fn has_stack(item: &Item) -> bool {
     })
 }
 
-pub(crate) fn row_icon(item: &Item) -> RowIcon {
+/// What an item is, for its icon and its type name.
+enum Role {
+    Effector,
+    Falloff,
+    /// The two texture locators draw their glyph, not a picture.
+    Texture(LocatorGlyph),
+    Instance,
+    /// Any other item without a mesh.
+    Other,
+    MeshWithStack,
+    Listed(Kind),
+}
+
+fn role(item: &Item) -> Role {
     // An effector can also be a locator. Classify the more specific role first.
     if item.is_effector() {
-        return RowIcon::Icon(Icon::ListEffector);
+        return Role::Effector;
     }
     if item.is_falloff() {
-        return RowIcon::Icon(Icon::ListFalloff);
+        return Role::Falloff;
     }
-    let kind = match LocatorGlyph::of(item) {
+    Role::Listed(match LocatorGlyph::of(item) {
         Some(glyph @ (LocatorGlyph::TextureGroup | LocatorGlyph::TextureLocator)) => {
-            return RowIcon::Locator(glyph);
+            return Role::Texture(glyph);
         }
         Some(LocatorGlyph::Camera) => Kind::Camera,
         Some(LocatorGlyph::Light(kind)) => Kind::Light(kind),
@@ -81,13 +94,38 @@ pub(crate) fn row_icon(item: &Item) -> RowIcon {
             GeneratorKind::Array => Kind::ArrayGenerator,
             GeneratorKind::Stitch => Kind::StitchGenerator,
         },
-        None if item.instance_of.is_some() => return RowIcon::Icon(Icon::ListMeshInstance),
+        None if item.instance_of.is_some() => return Role::Instance,
         None if operandi_core::muscle::is_muscle(item) => Kind::Muscle,
-        None if !item.is_mesh() => return RowIcon::Icon(Icon::Cube),
-        None if has_stack(item) => return RowIcon::Icon(Icon::ListMeshStack),
+        None if !item.is_mesh() => return Role::Other,
+        None if has_stack(item) => return Role::MeshWithStack,
         None => Kind::Mesh,
-    };
-    RowIcon::Icon(add_icon(kind))
+    })
+}
+
+pub(crate) fn row_icon(item: &Item) -> RowIcon {
+    RowIcon::Icon(match role(item) {
+        Role::Effector => Icon::ListEffector,
+        Role::Falloff => Icon::ListFalloff,
+        Role::Texture(glyph) => return RowIcon::Locator(glyph),
+        Role::Instance => Icon::ListMeshInstance,
+        Role::Other => Icon::Cube,
+        Role::MeshWithStack => Icon::ListMeshStack,
+        Role::Listed(kind) => add_icon(kind),
+    })
+}
+
+/// The item's type in words, as Find shows and searches it.
+pub(crate) fn type_name(item: &Item) -> &'static str {
+    match role(item) {
+        Role::Effector => "Effector",
+        Role::Falloff => "Falloff",
+        Role::Texture(LocatorGlyph::TextureGroup) => "Texture Group",
+        Role::Texture(_) => "Texture Locator",
+        Role::Instance => "Mesh Instance",
+        Role::Other => "Item",
+        Role::MeshWithStack => "Mesh",
+        Role::Listed(kind) => kind.label(),
+    }
 }
 
 #[cfg(test)]

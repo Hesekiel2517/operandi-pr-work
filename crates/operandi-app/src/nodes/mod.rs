@@ -20,6 +20,7 @@ pub(crate) mod node_graph_canvas_tests;
 pub(crate) mod node_material_ui;
 #[cfg(test)]
 pub(crate) mod node_material_ui_tests;
+pub(crate) mod node_selection;
 #[cfg(test)]
 pub(crate) mod node_view_close_tests;
 pub(crate) mod node_view_open;

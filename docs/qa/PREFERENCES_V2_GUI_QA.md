@@ -60,10 +60,11 @@ once at the end to see it all kept.
     Texture Map "UVs": a new Box's map is UVs. Default Scene: Choose… a
     saved scene; File > New starts from it, untitled. Use OS Color Picker:
     a light's colour swatch opens the macOS colour panel.
-11. **Work plane.** Grid and Work Plane > Lock Preferred Plane with YZ and
+11. **Work plane.** Grid and Work Plane > Preferred Plane is greyed with Bias 0 %
+    and Lock Preferred Plane off. Lock Preferred Plane with YZ and
     offset 1 m: the grid stands on YZ at X = 1 m in every view. Bias 50 %
     (unlocked) keeps the ground plane longer as you orbit. Increments
-    Powers of 2: zooming steps the grid 0.5, 1, 2, 4.
+    10, 25, 50: zooming steps the grid 0.1, 0.25, 0.5, 1, 2.5, 5.
 12. **Colours.** Colors > Selection Rollovers: Catmull-Clark red; Shift+Tab
     a polygon to Catmull-Clark and hover it: red. Falloff Range Cool/Warm
     change the falloff weight dots.

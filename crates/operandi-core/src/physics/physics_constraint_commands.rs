@@ -85,6 +85,18 @@ impl Editor {
                     {
                         return Err(format!("Item {id} isn't a physics body"));
                     }
+                    ConstraintEdit::Follow(Some(id))
+                        if self
+                            .scene
+                            .item(id)
+                            .and_then(|i| i.physics_constraint())
+                            .is_none() =>
+                    {
+                        return Err(format!("Item {id} isn't a Dynamics Constraint"));
+                    }
+                    ConstraintEdit::Follow(Some(id)) if items.contains(&id) => {
+                        return Err("A constraint can't follow itself".into());
+                    }
                     _ => {}
                 }
                 let items: Vec<u64> = items
@@ -331,6 +343,8 @@ fn constraint_edit(a: &Args) -> Result<ConstraintEdit> {
         "breakTorque" => ConstraintEdit::BreakTorque(optional_number(a, true)?),
         "collide" => ConstraintEdit::Collide(boolean(a)?),
         "enabled" => ConstraintEdit::Enabled(boolean(a)?),
+        "follow" => ConstraintEdit::Follow(optional_id(a)?),
+        "followRatio" => ConstraintEdit::FollowRatio(number(a)?),
         other => return Err(format!("Unknown constraint setting {other}")),
     })
 }
@@ -428,6 +442,8 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "breakTorque": c.break_torque,
                 "collide": c.collide,
                 "enabled": c.enabled,
+                "follow": c.follow,
+                "followRatio": c.follow_ratio,
                 "axes": axes_query(c),
                 "broken": broken.contains(&item.id),
             })

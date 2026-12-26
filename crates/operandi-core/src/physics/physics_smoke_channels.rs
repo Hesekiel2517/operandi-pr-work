@@ -176,6 +176,18 @@ pub(crate) static DOMAIN: &[Channel] = &[
         |v| float(v).map(DomainEdit::RichLimit)
     ),
     domain!(
+        "smokeFlameLife",
+        ChannelType::Float,
+        |x| ChannelValue::Float(x.flame_life),
+        |v| float(v).map(DomainEdit::FlameLife)
+    ),
+    domain!(
+        "smokeFlameSpeed",
+        ChannelType::Float,
+        |x| ChannelValue::Float(x.flame_speed),
+        |v| float(v).map(DomainEdit::FlameSpeed)
+    ),
+    domain!(
         "smokeSubsteps",
         ChannelType::Int,
         |x| ChannelValue::Int(i64::from(x.substeps)),

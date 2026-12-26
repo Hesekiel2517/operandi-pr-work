@@ -94,6 +94,16 @@ An [Instancer](../duplicate/index.md) can be a body too: select it and choose **
 - **Freeze Simulation** (on the Physics tab, or Animate > Dynamics > Bodies) writes where the copies are at the current frame into the Instancer's Point Source and stops simulating them, so a settled pile stays put. One undo step.
 - Copies can't be Kinematic, have no goal and aren't baked by **Bake to Keys**: freeze them instead.
 
+### Link the copies: chains, tracks and bead strings
+
+Under **Link Copies**, an Instancer's copies can be joined one to the next with a constraint: a chain of links along a curve, a tank's track, a string of beads, the planks of a rope bridge.
+
+1. Make the Instancer Dynamic.
+2. Choose **Add Link Constraint** (or pick an existing constraint under **Link With**). It makes a Ball constraint that is the pattern for every link.
+3. Change the pattern's **Type** and settings on its own tab: a Hinge for chain links that only fold one way, limits so a track can't bend backwards, a Spring for a soft string, a Break Force for a chain that snaps.
+
+Each pair of neighbours, in the order of the Point Source's points, gets a constraint halfway between the two copies with the pattern's settings. The pattern item's turn says how each joint sits on the first copy of the pair: its X axis, in the copy's own axes, is a hinge's axle. **Closed Loop** joins the last copy back to the first. The pattern itself joins nothing. Scripts use `operandi.physics.set attr:link value:<constraint item>` and `attr:linkClosed value:on`.
+
 ## Join bodies with constraints
 
 A **constraint** holds two bodies together, or one body to the world, in a chosen way: a door on a hinge, a drawer on a slider, a lamp on a ball joint, a weight on a spring.
@@ -150,6 +160,23 @@ When more than one turn is free or limited, each turn is measured on its own abo
 
 Scripts set an axis with `operandi.physics.constraint.set attr:<axis>.<field>`, for example `attr:turnX.mode value:limited` or `attr:moveY.stiffness value:20000`, and every row is a channel such as `constraintTurnXMode` or `constraintMoveYStiffness`.
 
+### Couple constraints: gears, racks and pulleys
+
+A hinge, slider or Custom constraint can follow another one's motion. Pick the other constraint under **Follow > Follows** and set **Ratio**, its motion per unit of the other's. No teeth, belt or rope has to be modelled, and the pull goes both ways: the follower's load slows the leader down.
+
+| Machine | Constraints | Ratio |
+|---|---|---|
+| Two gears of one size | Two hinges, one follows the other | −1 |
+| A small gear driving one twice as big | The big gear's hinge follows the small one's | −0.5 |
+| A belt or chain between two wheels | The second wheel's hinge follows the first | the first wheel's radius over the second's |
+| Rack and pinion | The rack's slider follows the pinion's hinge | the pinion's radius in metres |
+| A rope over a pulley | Two sliders, one follows the other | −1 |
+| A block and tackle | The load's slider follows the rope end's | −0.5 |
+
+A constraint is measured on its moving axis: a hinge's turn, a slider's move, a Custom constraint's driven axis or else its first free one. Several couplings can be chained (a gear train), but not in a circle. Turn **Collide Connected** off, or keep the gears' collision shapes apart, so the meshes' teeth don't catch as well.
+
+Scripts use `operandi.physics.constraint.set attr:follow value:<constraint item>` and `attr:followRatio value:-0.5`; **Ratio** is the channel `constraintFollowRatio`.
+
 ## Push bodies with forces
 
 A **force** pushes dynamic bodies without touching them: wind across a table, a magnet's pull, a whirlpool, a gust that tumbles them at random.
@@ -168,6 +195,7 @@ A **force** pushes dynamic bodies without touching them: wind across a table, a 
 | **Vortex** | Turns bodies around the Y axis; **Inward** also pulls them towards it. |
 | **Turbulence** | A smooth random push that changes from place to place. **Frequency** sets how small the swirls are, **Octaves** adds finer ones, **Seed** picks another pattern and **Drift Speed** moves it along Y. |
 | **Surface** | Pulls towards the nearest point of a mesh's surface, from inside and outside, so particles and bodies gather on it. Pick the mesh in **Surface**; its shape at the start frame counts. **Softening** keeps the pull gentle close to the surface. Give the particles some **Drag** so they settle instead of swinging across it. Script: `operandi.physics.force.add type:surface`, then `operandi.physics.force.set attr:surface value:<mesh id>`. |
+| **Smoke Flow** | Moves things with a [Smoke Domain](smoke-and-fire.md)'s air: sparks and ash ride a flame's plume, and a jet of smoke blows particles, cloth, sand, water and bodies along. It reads the selected Smoke Domain, or the scene's first; pick another in **Flow Domain**. **Strength** is how quickly they take up the air's speed, per second: 10 follows closely, and however high it is they never fly faster than the air. It reads the smoke of the frame before. Outside the domain it does nothing; inside, where no smoke has been yet, the air stands still, so things there slow down and fall gently. A body feels the air just around it. Script: `operandi.physics.force.add type:flow`, then `operandi.physics.force.set attr:domain value:<domain id>`. |
 
 The force's tab in **Properties** has its settings:
 
@@ -177,7 +205,7 @@ The force's tab in **Properties** has its settings:
 | **Strength** | How hard it pushes. With **Ignore Mass** on (the default) a light and a heavy body get the same push, in m/s²; off, it is a force in newtons and heavy bodies move less. |
 | **Falloff**, **Size**, **Curve**, **Invert** | Where the force reaches: everywhere (None), inside a sphere, box or cylinder, or along Y. It fades towards the edge along the **Curve**; **Invert** pushes outside instead. The shape is drawn dotted, and scaling the item scales it. |
 | **All Dynamic Bodies** | Off, only the bodies switched on below are pushed. |
-| **Scale by Value** | Type a value's name, such as `windy`: the force pushes each particle, cloth point or grain by that value, 0 to 1, so only where a [rule](simulation-rules.md#forces-that-push-only-some) set it. Empty pushes everything. Bodies, liquids and smoke have no such values here, so a force with a name in this row doesn't push them. Script: `operandi.physics.force.set attr:byValue value:windy` (`value:none` clears it). |
+| **Scale by Value** | Type a value's name, such as `windy`: the force pushes each particle, cloth point or grain by that value, 0 to 1, so only where a [rule](simulation-rules.md#forces-that-push-only-some) set it. A liquid is pushed where its particles have the value, so one force can drive the blue part of a liquid through the red; a dynamic body is pushed by its own value. Empty pushes everything. Smoke has no such values, so a force with a name in this row doesn't push it. Script: `operandi.physics.force.set attr:byValue value:windy` (`value:none` clears it). |
 
 ## Animate and wire the settings
 

@@ -236,6 +236,82 @@ impl Operandi {
         };
         Some(input::GestureKind::Blocked)
     }
+    pub(super) fn paint_selection(&mut self, g: &input::Navigation, pos: Pos2, r: Rect) {
+        let mode = self.editor.scene.selection.mode;
+        // A press on an item drags it to the Items list (#55).
+        if mode == Mode::Item && self.select_press_hit {
+            return;
+        }
+        // UIC-161: the editable remove chord was translated at press time.
+        let remove = g.modifiers.ctrl;
+        let steps = g.last.distance(pos).ceil().clamp(1., 8192.) as usize;
+        // Selecting doesn't change geometry. Project candidates once per move.
+        let candidates = self.pick_candidates(g.last, pos, r);
+        let through = self.wireframe_view() && !mode.is_item_selection() && pos != g.last;
+        if through && mode == Mode::Vertex {
+            // Every candidate is already within reach of the stroke.
+            for (item, vertex, _, _) in candidates.points {
+                self.paint_selection_hit(item, Component::Vertex(vertex), remove);
+            }
+            return;
+        }
+        let surface = self.pick_surface();
+        let camera = self.camera.clone();
+        let only = self.pick_only();
+        let radius = self.pick_radius();
+        // The press picked one element. Cover the start when it becomes a
+        // through stroke so all layers at that sample get painted.
+        let first = usize::from(!through || g.last != g.start);
+        for step in first..=steps {
+            let sample = g.last + (pos - g.last) * (step as f32 / steps as f32);
+            if through {
+                match mode {
+                    Mode::Edge => {
+                        for &(item, a, b, [(qa, _), (qb, _)], _) in &candidates.edges {
+                            if input::segment_distance(sample, qa, qb) < radius {
+                                self.paint_selection_hit(item, Component::Edge(a, b), remove);
+                            }
+                        }
+                    }
+                    Mode::Polygon => surface.paint_through_polygons(
+                        &camera,
+                        sample,
+                        r,
+                        picking::limit(&only),
+                        |item, face| {
+                            self.paint_selection_hit(item, Component::Polygon(face), remove);
+                        },
+                    ),
+                    _ => {}
+                }
+            } else {
+                let hit = match mode {
+                    Mode::Vertex | Mode::Edge => self.pick_among(sample, r, &surface, &candidates),
+                    _ => self.pick_component_on(sample, r, &surface),
+                };
+                if let Some((item, hit)) = hit {
+                    self.paint_selection_hit(item, hit, remove);
+                }
+            }
+        }
+    }
+
+    fn paint_selection_hit(&mut self, item: u64, hit: Component, remove: bool) {
+        // Most samples land on a component the stroke has already painted.
+        if self.paint_changes(item, hit, remove) {
+            self.click_select(Click {
+                hit: Some((item, hit)),
+                how: if remove {
+                    ClickHow::Remove
+                } else {
+                    ClickHow::Add
+                },
+                over_skipped_mesh: false,
+            });
+            self.selection_status();
+        }
+    }
+
     /// Whether painting `hit` (adding it, or removing it with `remove`)
     /// would change the selection, counting its Symmetry counterpart.
     pub(super) fn paint_changes(&self, item: u64, hit: Component, remove: bool) -> bool {
@@ -272,7 +348,7 @@ impl Operandi {
             Component::Polygon(f) => s.faces_of(item).contains(&f),
             Component::Item => s.item == Some(item) || s.also.contains(&item),
         };
-        let mirror = scene.symmetric_counterpart(item, hit, self.editor.active_symmetry());
+        let mirror = scene.symmetric_counterpart(item, hit, self.editor.symmetry_in(item));
         [Some(hit), mirror]
             .into_iter()
             .flatten()

@@ -595,6 +595,30 @@ fn kinds_lxo_cannot_hold_are_named_in_the_notes() {
     );
 }
 
+/// KC-68: the Hard Edge map is written as `HARD`, not as a selection set,
+/// and comes back through both readers.
+#[test]
+fn hard_edges_are_a_hard_map_and_round_trip() {
+    use crate::hard_edge_map::{hard_edges, set_hard_edges};
+    let mut mesh = cube();
+    let want = BTreeSet::from([(0, 3), (4, 5)]);
+    set_hard_edges(&mut mesh, want.clone());
+    let (bytes, _) = export(mesh);
+    assert!(point_records(&bytes, b"HARD", "Hard Edge").is_empty());
+    assert_values(
+        &edge_records(&bytes, b"HARD", "Hard Edge"),
+        &[((0, 3), vec![]), ((4, 5), vec![])],
+    );
+    assert!(!maps(&bytes).keys().any(|k| &k.1 == b"EPCK"));
+    let mut all = chunks(&bytes);
+    let appv = all.iter_mut().find(|c| &c.0 == b"APPV").unwrap();
+    appv.1[4..8].copy_from_slice(&4000u32.to_be_bytes());
+    for file in [bytes, form(&all)] {
+        let read = import(&file);
+        assert_eq!(hard_edges(&read.scene.items[0].mesh), Some(&want));
+    }
+}
+
 /// LXV-14 case 03: a 0.4 vertex SubD weight on point 6 and a 0.25 edge
 /// weight on edge (0, 3) of the cube.
 fn case_03() -> Mesh {

@@ -676,6 +676,7 @@ pub(super) fn kind_named(name: &str) -> Option<PanelKind> {
         .iter()
         .find(|t| t.name.eq_ignore_ascii_case(name))
         .map(|t| t.kind)
+        .or_else(|| crate::window_layout::kit_panel_tab::kind_named(name))
 }
 
 /// A tab group from a file's slots: unknown kinds become named empty tabs
@@ -725,7 +726,9 @@ impl Operandi {
         self.layouts = Layouts::read(&shipped(), Some(&folder));
         // The toolbox forms' user copies sit in the same Layouts folder
         // (LAY-87).
-        self.forms = crate::toolbox_form::shipped_store(Some(&folder));
+        let forms = crate::toolbox_form::shipped_store(Some(&folder));
+        let before = std::mem::replace(&mut self.forms, forms);
+        self.forms.keep_kit_forms(before);
         for problem in &self.forms.problems {
             log_ring::log_line!("Forms: {problem}");
         }
@@ -1075,7 +1078,7 @@ impl Operandi {
     }
 
     pub(super) fn registry_slot(&self, group: &PanelGroup, kind: PanelKind) -> Slot {
-        let mut slot = Slot::new(&group.name(kind));
+        let mut slot = Slot::new(&group.saved_name(kind));
         if kind == PanelKind::Items && self.item_list.filter != ListFilter::default() {
             slot.settings = serde_json::json!({ "filter": self.item_list.filter });
         }

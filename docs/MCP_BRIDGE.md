@@ -52,7 +52,24 @@ cargo build -p operandi-mcp
 claude mcp add operandi -- /path/to/target/debug/operandi-mcp
 # Batch mode, no client: run a recipe and print one JSON line per step.
 target/debug/operandi-mcp --recipe recipe.json
+# With the kits that are on in Operandi (--recipe may follow).
+target/debug/operandi-mcp --kits [DATA_FOLDER]
 ```
+
+`--kits` turns on the kits of the installed Operandi's data folder
+(`OPERANDI_DEV_DATA`, or the folder given) in the headless scene:
+
+- Kit API 4 kits start if their files are the ones the person approved in the
+  Kit Manager. Their commands, Mesh Stack steps, channel drivers, timers,
+  `start` and `stop` run. Tools, widgets and item drawings need the window.
+- From kits of API 1 to 3 it takes commands made of command lines, importers,
+  item kinds and materials. `[python]` parts and renderers aren't started.
+- What kits print, and why one didn't start, goes to stderr.
+- It is off unless asked for, so a recipe gives the same result on every
+  machine. Nothing in the session can approve a kit.
+
+`command_run` of a command that a kit's function runs waits for it, in the
+running app too, and answers with what it returned as `value`.
 
 A recipe is a JSON array of `{"tool": "<mcp tool>", "arguments": {...}}`.
 It stops at the first failing step and exits 1.
@@ -64,6 +81,7 @@ The app answers the same messages against the scene on screen. Two ways in:
 | Launch command | Scene it drives |
 |---|---|
 | `operandi-mcp` | its own headless scene (no window, no GPU) |
+| `operandi-mcp --kits [FOLDER]` | the same, with the person's approved kits |
 | `operandi-mcp --attach [SOCKET or N]` | the running app's scene, via Window > MCP Bridge |
 | `operandi-mcp --list` | prints the running copies' numbers, sockets and process ids |
 
@@ -142,7 +160,7 @@ codex mcp add operandi -- ~/.operandi/bin/operandi-mcp
   the person). `app_command` and `pointer_stroke` act as the person does,
   so an active tool doesn't refuse them; a dialog or a drag still does.
   `scene_new` / `scene_load` are refused while the
-  document has unsaved changes (`scene_new` with `discard: true` throws
+  document has unsaved changes (`discard: true` throws
   them away instead, and says so in `discarded_unsaved_changes` and the
   status bar; never without it), and go through the app's own New/Open paths
   so app-wide settings, the saved copy and the title stay right.
@@ -170,30 +188,30 @@ codex mcp add operandi -- ~/.operandi/bin/operandi-mcp
 | `scene_load` / `scene_save` | `.opscene` files (`scene_save {path, copy?}`) | `persistence::load`, `Editor::save_committed` (app: File > Save As) |
 | `scene_revert` | app only: reopen the document's file, dropping unsaved changes | app's open path |
 | `scene_import` | add an OBJ, STL, glTF/GLB, GEO, PLY, FBX, Alembic, 3MF or USD file's meshes to the open scene (`{"path": "/x/vase.obj"}`): same reader and File I/O preferences as File > Import, but the scene is kept (File > Import replaces it); the meshes come in as separate items with no hierarchy and their transforms baked into the points, except USD (.usd/.usda/.usdc/.usdz), whose Xform hierarchy arrives as parented items with local transforms (the import dialog's defaults; docs/BEHAVIOR-USD-IMPORT.md); the file's material groups join when the scene has none for their tags, the new items become the selection; one undo step "Import <file>"; answers `imported` [{id, name, parent}] and the reader's `notes`. Never opens a dialog: a missing, unreadable or unsupported file (`.lxo`, `.opscene`) is an error and nothing changes. Scripts reach the same step as `operandi.scene.import` (Python `operandi.import_file`) | `Editor::import_into` (`interchange/import_into.rs`) → `LoadPreset` (Assembly) |
-| `select` | mode plus vertices/edges/faces by index; replace or add; `item` makes that item active in any mode; one "Selection" undo step | `Mode`, `SelectItem`, `BeginSelection`, `ClearSelection`, `Select`, `EndSelection` |
+| `select` | mode plus vertices/edges/faces by index; replace or add (add keeps what is selected on other meshes); `item` makes that item active in any mode; one "Selection" undo step | `Mode`, `SelectItem`, `AddItemSelection`, `BeginSelection`, `ClearSelection`, `Select`, `EndSelection` |
 | `selection_op` | grow, shrink, loop, ring, all, invert, connected, boundary, more, less, between, close_loop, convert | `Selection(SelectionOperation)` |
 | `tool_run` | activate a tool, set parameters, commit; one undo step (Element Move: `{"tool": "ElementMove", "params": {"tweak": {"vertex": 3}, "delta": [x, y, z]}}`, also `edge: [a, b]` or `polygon: n`; optional `"tweak_options": {"mode": "Auto Center", "range": 1.5, "connect": "Use Connectivity", "shape": "Smooth"}`) | `Activate` → `Preview` (or `ConfigureSmoothShift`) → `Apply` for primitives and Smooth Shift/Thicken → `Drop` |
 | `command_run` | one-shot commands (poly.*, edge.*, vert.*, item.*, symmetry.set, select.symmetrical, smoothing.set); an argument the command doesn't take is an error | the matching `Command` variant |
-| `command_help` | every command's arguments: name, type, unit, default (below); `command` also takes a Mesh Operation type (`curve.sweep`) or a selection operation type (`operandi.edgeAngle.selop`) and answers its values, units and defaults (`command_help_types.rs`) | `crates/operandi-mcp/src/commands.rs` |
+| `command_help` | a short list of every command; `command` gives one's arguments: name, type, unit, default (below); `find` gives every command with those words, at most 20 in full; `command` also takes a Mesh Operation type (`curve.sweep`) or a selection operation type (`operandi.edgeAngle.selop`) and answers its values, units and defaults (`command_help_types.rs`) | `crates/operandi-mcp/src/commands.rs` |
 | `primitive_add` | Cube, Sphere, Cylinder, Cone, Ellipsoid, Torus, Capsule, Arc or Tube (any case) on the active mesh from the tool's Reset values plus the given settings; `position` is the centre in **world space** (below), e.g. `{"shape": "torus", "params": {"ring_radius": 1, "sides": 32}}` or `{"shape": "tube", "params": {"points": [[0,0,0],[0,1,0]]}}`; one undo step | Cube/Sphere/Cylinder: `Activate` → `Preview` → `Apply` → `Drop`; others `ArmCone`/`ArmEllipsoid`/`ArmShape` → `Configure…` → `Apply` → `Drop` |
-| `item_get` | one item's kind, transform and own properties (camera lens, film, clipping, depth of field, resolution; light type, intensity, colour, shape; a mesh's subdivision levels and polygon kinds, and its `mesh_stack`: each step's values, selection rows, `falloffs` (the falloff items it uses, with enable, invert and blend) and status; an Instancer's, generator's or Push Apart's settings as their `*.set` command takes them, which `merge: true` changes in part; an Instancer's `picked_copies`, and with `copies: true` each copy the view shows: instance id, item copied, world position, rotation in radians, scale, shading random, its point's time offset and speed, colour and named attributes when it has them, override, at most 10,000), each with its unit | reads `Scene` |
-| `shader_tree_get` | the shader tree top row first (id, parent, depth, name, type, effect, eye, group tag); with `layer`, one layer in full: Layer block, channels with units, Gradient input and keys, Vertex Map map, Image Map image | `Scene::render_shader_tree` |
+| `item_get` | one item's kind, transform and own properties (camera lens, film, clipping, depth of field, resolution; light type, intensity, colour, shape; a mesh's counts, `evaluated` after its Mesh Stack and `smoothed` with its smoothed polygons refined (`view_faces`, `render_faces`), its subdivision levels and polygon kinds, and its `mesh_stack`: each step's values, selection rows, `falloffs` (the falloff items it uses, with enable, invert and blend) and status; an Instancer's, generator's or Push Apart's settings as their `*.set` command takes them, which `merge: true` changes in part; an Instancer's `picked_copies`, and with `copies: true` each copy the view shows: instance id, item copied, world position, rotation in radians, scale, shading random, its point's time offset and speed, colour and named attributes when it has them, override, at most 10,000), each with its unit | reads `Scene` |
+| `shader_tree_get` | the shader tree top row first (id, parent, depth, name, type, effect (textures, shaders and outputs), eye, group tag, material); with `layer`, one layer in full: Layer block, channels with units, Gradient input and keys, Vertex Map map, Image Map image | `Scene::render_shader_tree` |
 | `graph_query` / `graph_kinds` / `graph_types` / `graph_can_connect` | the node graph's read tools (NG-392): a level's nodes, typed ports (channel, own `value`, `live` with `live: true`), wires, groups and nodegraph ports; the kinds the Add menu makes; the port types; whether a wire can be made and what it would replace, or why not. Nodes may be given by name (`{name:Arm}`). Make the wire with `command_run operandi.graph.connect`. Read only | `rigging/graph_query.rs` |
 | `material_get` / `material_set` | one Material's channels by material tag (`poly.setMaterial` name, default "Default"), Material layer name or `layer` id, e.g. `{"material": "Red", "diffuse_color": [0.8, 0.05, 0.05], "roughness": 0.25, "metallic": 1}`; also shading_model, name, enable, opacity, blend; a material tag with no Material yet gets one (as `poly.setMaterial` makes it) in the same undo step | `ShaderTreeEdit::Replace` (the Shading panel's edit) |
-| `shader_layer_add` / `shader_layer_set` | add a layer (material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, or a procedural) into `parent` or a `material`'s group, then set it; or change one layer: effect, Gradient `input` and `value_keys` / `color_keys`, Vertex Map `map`, Image Map `image` (PNG/JPEG path or scene image id), group `tag`, `channels` (a channel can also go at the top level, e.g. `"roughness": 0.3`, as in `material_set`); one undo step | `ShaderTreeEdit::Add`, `Replace`, `SetImage` |
-| `subdivision_set` | Shift+Tab / Tab (`toggle`: subdivision or catmull_clark) on the selected polygons (all when none, or outside Polygon mode) and the mesh's levels and boundary rules; one undo step | `ToggleSubdivision`, `SetSubdivision` |
+| `shader_layer_add` / `shader_layer_set` | add a layer (material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, or a procedural) into `parent` or a `material`'s group, then set it; or change one layer: effect, Gradient `input` and `value_keys` / `color_keys`, Vertex Map `map`, Image Map `image` (PNG/JPEG path or scene image id), group `tag`, `channels` (a channel can also go at the top level, e.g. `"roughness": 0.3`, as in `material_set`); one undo step; `texture_size` in metres sizes a texture not placed by UVs. `shader_layer_add` also answers the layer's `locator` item. Both, and `material_set`, answer a `note` when the settings can't show (`shading_notes.rs`) | `ShaderTreeEdit::Add`, `Replace`, `SetImage` |
+| `subdivision_set` | make polygons `polygon_type` (face, subdivision or catmull_clark) whatever they were, or Shift+Tab / Tab (`toggle`: subdivision or catmull_clark), on the selected polygons (all when none, or outside Polygon mode) and the mesh's levels and boundary rules; one undo step | `ToggleSubdivision`, `SetSubdivision` |
 | `camera_set` / `light_set` | camera or light properties, one undo step | `EditCamera` / `EditLight` (the panels' edits), `SetRenderCamera` |
 | `environment_set` | the environment (Shader Tree > Environments): type, zenith/sky/ground/nadir colours, exponents, haze, intensity, visibility, fog (stored; not rendered yet) and `image` (an HDRI, as Load Image…); default the top environment, made when there is none; one undo step "Environment Properties"; answers the environment as `item_get` reports it (`item_get` on an environment item gives the same `environment` block) | `item.channel` on the environment and its Environment Material, `SetEnvironmentImage` |
 | `view_set` | app only: a view shows a named view or looks through a camera, and its `shading` style (wireframe, solid, vertex_map, shaded, texture, default, advanced, gooch, cel, reflection; the Display menu's names work too); `viewport` (index, 0 = first) picks the view and makes it active, default the active view; answers view, shading, viewport and the viewport count. Not saved with the scene, not an undo step | Camera view; `view3d.shadingStyle` |
 | `panel_show` | app only: bring a side panel's tab to the front (`items`, `shader_tree`, `groups`, `properties`), adding a closed one back to its group, so a capture or screenshot shows it; answers both groups' tabs and front tab. Layout only: runs with a dialog open, opens none | panel groups (the tab strip's click) |
-| `app_command` | app only: one of the app's own command lines, as typed on its command line (`{"line": "operandi.paint.airbrush"}`): paint tools, `operandi.paint.set`, `operandi.paint.addTexture …`, `operandi.image.*` and every other app command `command_run` can't reach; recorded in the History tab as a bridge line; answers the state echo, `line` and `status` | the app's command line (`execute_reporting`, source bridge) |
+| `app_command` | app only: one of the app's own command lines, as typed on its command line (`{"line": "operandi.paint.airbrush"}`): paint tools, `operandi.paint.set`, `operandi.paint.addTexture …`, `operandi.image.*` and every other app command `command_run` can't reach; an `operandi.python.run` line waits up to a minute for a script that still runs, then starts its own; recorded in the History tab as a bridge line; answers the state echo, `line` and `status` | the app's command line (`execute_reporting`, source bridge) |
 | `pointer_stroke` | app only: press, drag and release in a viewport, one point per frame (below); answered after the release | scripted pointer events in `raw_input_hook` (`commands/mcp_pointer.rs`) |
-| `viewport_capture` | app only: PNG of the active view (current, a named view, or through a camera), saved and returned as an image; `frame_item` (an id or a list) fits the view to those items for the picture, `full_copies` draws Instancer copies shaded instead of as boxes; both go back afterwards | eframe screenshot, cropped to the view |
+| `viewport_capture` | app only: PNG of the active view (current, a named view, or through a camera), saved and returned as an image; `frame_item` (an id or a list) fits the view to those items for the picture, `full_copies` draws Instancer copies shaded instead of as boxes, `clean` hides wireframes, points, selection colors, glyphs and grids; all go back afterwards | eframe screenshot, cropped to the view |
 | `layout_check` | checks one part of a multi-agent build against its layout, in millimetres, changing nothing: the layout (inline `layout`, a JSON `layout_file`, or neither: the session's blocking items tagged `layout.part`, see `layout_get`) gives each part `proxies` (boxes `min`/`max` and upright cylinders `centre`/`radius`/`height`, world space, Y up), `contacts` (`floor` with `y` default 0, `wall` with `z`, `top` with `y`, `on` with `y`, `point` [x, z] and `radius`), `allowed_overlaps` and `tolerance_hull` / `tolerance_contact` (default 0.005 m); the part's geometry is the given `items` (a Reference item covers its file, an item its children), else the items named like the part (an item called the part, or a Reference item whose file is `<part>.opscene`), else, with a `layout` or `layout_file` (a worker's own scene), every shown mesh but tagged proxies; reading the layout from the scene's tags needs `items` or a named item; answers `pass`, `bounds`, `hull` (worst point outside the part's proxies), each contact's `off_mm` and `collisions` (other parts' proxies its vertices or polygon centres reach into, deepest first, with `allowed`; `depth_mm` is the deepest point's distance to that proxy's nearest face). A moved part fails both its contact and its hull. Storm pictures have no shadows on the Mac, so a floating or sunk part can look right in a preview; this measures it. Before handing a part over, a low-sample Cycles render of the merged scene shows shadows and contact | reads the evaluated `Scene` |
 | `layout_get` | the layout the session's blocking describes, as the JSON `layout_check` takes; with `path`, also written there for headless workers. Mesh items tagged `layout.part` (`item.channel name:"tag:layout.part" value:<part>`) are proxies of that part: their world bounds as a box, or with `layout.shape` `cylinder` an upright cylinder. `layout.contacts` holds the part's contacts, `;`-separated (`floor`, `floor y=0.1`, `wall z=-1.35`, `top y=0.55`, `on y=0.55 x=0.85 z=0.12 r=0.03`); `layout.allow` names parts it may reach into, comma-separated. The tags are Item tags, saved with the scene; `layout_check` leaves tagged items out of the part's geometry | reads the evaluated `Scene` |
-| `mesh_check` | checks meshes for mistakes without a layout, changing nothing, so an agent can run it after each step: for each shown mesh (or the given `items`, an item covering its children and a Reference item its file), as the view shows it, in world space: `closed`, `open_edges`, `nonmanifold_edges` (3+ polygons on an edge, or a flipped polygon), `pieces`, `holes` (handles through a closed solid), `volume` (m³, closed only), `area`, `bounds`, `open_at` (the middle of the first leaking edge), `inside_out` and `issues` in plain words; `meshes` lists only meshes with issues unless `all` is true or `items` is given. `near_misses` lists pairs of meshes closer than `gap` (metres; default 2 % of the smaller mesh's bounding-box diagonal) that neither touch nor overlap, smallest first, with `gap_mm` and the nearest point on each (`near_misses_total` counts them; each list shows at most 50); gaps are measured from each mesh's points to the other's polygons, so two edges passing close mid-span are not seen. Scripts call it as `operandi.mesh_check(items, gap, all)`. The idea follows Bob's per-part checks (github.com/bndrwe/bob, MIT); no code was copied | reads the evaluated `Scene` (`geometry/mesh_report.rs`, `geometry/near_miss.rs`) |
+| `mesh_check` | checks meshes for mistakes without a layout, changing nothing, so an agent can run it after each step: for each shown mesh (or the given `items`, an item covering its children and a Reference item its file), as the view shows it with its Mesh Stack applied, in world space: `closed`, `open_edges`, `nonmanifold_edges` (3+ polygons on an edge, or a flipped polygon), `pieces`, `holes` (handles through a closed solid), `volume` (m³, closed only), `area`, `bounds`, `open_at` (the middle of the first leaking edge), `inside_out` and `issues` in plain words; `meshes` lists only meshes with issues unless `all` is true or `items` is given. `near_misses` lists pairs of meshes closer than `gap` (metres; default 2 % of the smaller mesh's bounding-box diagonal) that neither touch nor overlap, smallest first, with `gap_mm` and the nearest point on each (`near_misses_total` counts them; each list shows at most 50); gaps are measured from each mesh's points to the other's polygons, so two edges passing close mid-span are not seen. Scripts call it as `operandi.mesh_check(items, gap, all)`. The idea follows Bob's per-part checks (github.com/bndrwe/bob, MIT); no code was copied; `uvs: true` adds each mesh's selected UV map: `islands`, and how many polygons are `overlapping`, `flipped`, `zero_area`, `outside_tile` or `without_uvs` | reads the evaluated `Scene` (`geometry/mesh_report.rs`, `geometry/near_miss.rs`) |
 | `render_outputs_get` / `render_output_set` | Render Output layers (Add Layer > Special > Render Output): list each output's layer id, name, effect, enable and settings; add one by `effect` (`depth`, `shading_normal`, `geometric_normal`, `segment_id`, `cryptomatte`, `ambient_occlusion` ...; it goes to the top of the tree) or change one by `output` id; `settings` changes only the keys it names (`filename`, `format`, `max_depth`, `remap`, `normalize`, `cryptomatte_type`, `cryptomatte_levels`, `lpe` ...); normals are world space; one undo step | `ShaderTreeEdit::Add`, `Replace`, `SetOutput` |
-| `render_settings_get` / `render_settings_set` | render settings: samples, denoise, adaptive threshold (scene, saved, native version 27), render camera resolution, and the Final Color output's exposure, white level, ISO and gamma; one undo step | `SetRenderSettings`, `EditCamera`, `ShaderTreeEdit::SetOutput` |
+| `render_settings_get` / `render_settings_set` | render settings: samples, denoise, adaptive threshold (scene, saved, native version 27), render camera resolution, and the Final Color output's exposure, white level, ISO, gamma and tone mapping; one undo step | `SetRenderSettings`, `EditCamera`, `ShaderTreeEdit::SetOutput` |
 | `render` / `render_status` | `render`: a final render to a file at a chosen size and sample count; the answer returns the picture as an image (`include_image`, default true; `max_size`, default 1024 px longest side), as `viewport_capture` does. In the app it renders with the scene's renderer. Headless it always waits and writes a `.png` (default a new file in the temporary folder), takes `renderer` (`hydra.storm`: Storm from the bundled Hydra kit, fast and needing no Cycles; `cycles`: needs `--features cycles`; default the scene's), and without a render camera frames every mesh at 960 x 540; it reads only the bundled kits (`OPERANDI_BUNDLED_KITS` or beside the program) and saves only the picture, not the other Render Outputs. A scene with no light and no environment (a new headless scene) renders black; `notes` says so. Storm needs the GPU, so it fails inside a sandbox without GPU access, where Cycles still renders on the CPU. `render_status` (app only) gives progress and the last result, and its picture with `include_image: true` | Render > Render Viewport |
 | `undo` / `redo` | `count` steps; refuses more than the stack holds | `Undo` / `Redo` |
 | `pymeshop_list` / `pymeshop_get` | every Python Mesh Op (`op:<item>:<op>`, approved, channels, state); one in full: code, channels, error with traceback, printed text, input and result counts; `include_help` adds the scripting contract | reads `Scene`, `Runtime::current`, `Runtime::op_result` |
@@ -213,6 +231,18 @@ tools' own options go in `transform_options`: `translate`, `rotate` and
 `scale` (Transform's part switches), `negative_scale`, `slip_uvs`, and
 the stored-only rows (`morph`, `pivot`, `haul`, Radial Align's `center`
 and `radial_handle`...); an option the tool doesn't have is refused.
+
+`tool_run kit.<kit id>.<tool id>` runs a kit's `[[tool]]` while the kit is
+on; `params` holds the tool's own values by key. A kit tool that reacts to
+clicks and keys (`events` in its manifest) also takes `events`, a list of
+what the pointer and the keyboard do: `{"kind": "press", "position": [x, y,
+z]}`, `drag`, `release` and `{"kind": "key", "key": "backspace"}`, with what
+the tool reads beside them (`hit`, `handle`, `shift`...). While such a tool
+is on, the command `tool.event <tool> {[...]}` sends it the same list.
+
+A kit's `[[falloff]]` goes in `falloffs` by its name, with its values beside
+it: `{"type": "falloff.kit.box_falloff.box", "sizeX": 2}`. A choice is its
+place in the list or its name.
 
 `tool_run poly.loopSlice` (Loop Slice, #2006) cuts several edge loops
 across each ring in one undo step. Its options go in `params.slice` and
@@ -325,9 +355,20 @@ used in the app; `primitive_add` always starts from the Reset values.
 `command_help` returns this list; a test keeps it the same as here.
 
 <!-- command-args -->
+- **`operandi.command.query`** — Read the commands as JSON. With name, one command in full: name, area, help, usage, example, aliases, args (what a typed line takes: name, type, choices, unit, default, required), json_args (what it takes without a window: name, type, required, help), class (undoable, UI, side effect or quiet), query and headless. Otherwise a list of names; filter keeps the ones in that area or with that word in their name. Commands a kit writes as [[command]] are in it; its [[python.command]] ones are not.
+  - `name` (string): One command, by name or alias.
+  - `filter` (string): An area (command.list shows them) or part of a name.
+- **`tool.event`** — Use a kit's event tool that is on (tool.set starts it) as the pointer and the keyboard would, one event after the other; every answer of the kit is there when the command returns. A press, its drags and its release are one undo step.
+  - `tool` (string, required): The tool, as kit.<kit id>.<tool id>.
+  - `events` (array, required): Objects with kind (press, drag, release or key) and what the tool reads of: position [x, y, z] (world metres; left out, it is snapped, hit.position or plane), snapped, plane, hit {item, polygon, position, normal}, ray {origin, direction}, screen [x, y], handle (the id of a mark the tool drew), button (left), key (one of the tool's keys), shift, control, alt, command. A press needs its release.
+- **`operandi.tool.query`** — Read the open tool as JSON, or null with no tool: name (stays the same when the label is reworded), label, preset (the tool preset's id, or null), armed (waiting for its first click), error (why there is no preview, or null), values (as its Properties hold them; null for a tool with none), falloffs [{type, mix, values}], action_center and symmetry (as operandi.actionCenter.query and operandi.symmetry.query answer). No arguments.
+- **`operandi.actionCenter.query`** — Read the Action Center as JSON: name (the menu's name, or null for a mixed pair), center_mode, axis_mode, center [x, y, z] in world metres, axes (the X, Y and Z axes as world directions), and groups [{item, center, axes}], one per piece that moves about its own centre (Local) or per item in Items mode. With a transform tool open these are that tool's; otherwise the ones Move would start with. With nothing to act on, center and axes are null and reason says why. No arguments.
+- **`operandi.falloff.weights`** — Read the whole falloff stack's weight for every point of a mesh, in point order, or null with no falloff.
+  - `item` (integer): The mesh; the active one when left out.
+- **`operandi.symmetry.query`** — Read Symmetry as JSON: on, axis (x, y, z, arbitrary, or null when off), normal and offset (metres; the plane is normal . p = offset in the mesh's own space), work_plane (the plane runs through the work plane's centre) and topology. No arguments.
 - **`poly.setPart`** — Set the Part tag of the selected polygons.
   - `name` (string, required): Part name.
-- **`uv.unwrap`** — UV Unwrap of the visible polygons into the UV map (one-shot for now); unnamed attributes keep the last values.
+- **`uv.unwrap`** — UV Unwrap of the visible polygons of every selected mesh into the UV map (one-shot for now); unnamed attributes keep the last values. Selected edges are seams in Edges mode only. A closed shape with no seam comes out as one island per polygon.
   - `iter` (integer): 0 keeps the Initial Projection (default 100).
   - `gaps` (number): Relative Gap Size, 0-1 (default 0.2).
   - `matr` (boolean): Segment by Material.
@@ -344,7 +385,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `symmComp` (integer|string): Mirror Axis: 0 u, 1 v.
   - `name` (string): UV map; made when missing (default Texture).
   - `seam` (integer|string): 0 selectedEdges, 1 seamMap, 2 selectionSet.
-  - `seamName` (string): Seam map name.
+  - `seamName` (string): Seam map name (default the one the Seams buttons use, UV Seam at first).
   - `pickName` (string): Edge selection set name.
 - **`uv.relax`** — UV Relax of the active mesh's UV map on its visible polygons, one undo step. A polygon selection doesn't limit it; with noEdge false, islands holding a selected edge stay still. Unnamed attributes take the tool's Reset values; iter 0 (the Reset value) changes nothing.
   - `mode` (integer|string): 0 spring, 1 conformal (default), 2 angleBased, 3 adaptive.
@@ -360,7 +401,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `angle` (number): Most a chart bends, radians (default 1.0472, 60°).
   - `gaps` (number): Space around each chart in texels at resolution (default 4).
   - `resolution` (integer): Texture size the gaps are measured at (default 1024).
-- **`uv.pack`** — Pack UVs of the UV map; only the selected polygons' islands move when polygons are selected.
+- **`uv.pack`** — Pack UVs of the UV map; only the selected polygons' islands move when polygons are selected. Every selected mesh that has the map packs into the same square, sized by the meshes' own units (item scale doesn't count). bbox:true packs by each piece's box, much quicker with many pieces. Unnamed attributes keep the last values.
   - `pack` (boolean): Islands may move.
   - `stretch` (boolean): Match each island's UV area to its 3D area first.
   - `orient` (boolean): Islands may rotate.
@@ -449,7 +490,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.uv.cut`** — Cut UVs (UVT-90): copy, then remove the selected polygons' UVs, one undo step. No arguments.
 - **`operandi.uv.paste`** — Paste UVs (UVT-91): write the clipboard onto the selected polygons, matched by topology or by selection order, one undo step.
   - `mode` (string): connectivity (default) or selection.
-- **`operandi.uv.delete`** — Delete UVs (UVT-93): the selected polygons become unmapped, one undo step. No arguments.
+- **`operandi.uv.delete`** — Delete UVs (UVT-93): the selected polygons become unmapped, or every polygon when none is selected. One undo step. No arguments.
 - **`operandi.uv.setValue`** — Set UV Value (UVT-94): set U, V or both of the selected UVs, one undo step.
   - `u` (number): The U value.
   - `v` (number): The V value.
@@ -595,7 +636,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `offset` (number, required): Metres.
 - **`@ppi_flatten_ngons.py`** — Flatten the selected polygons of more than four sides. No arguments.
 - **`operandi.mesh.fixBlackDots`** — Fix Black Dots (MT2): every pair of polygons sharing two or more edges in a row (inner points used by those two only) becomes one polygon; the inner points are kept unused and selected with the run's ends, Vertex mode, one undo step. 'No black dots found.' when there are none. No arguments.
-- **`operandi.mesh.setData`** — Set Mesh Data (K9): sets a mesh item's points (a list of [x, y, z] in item space, metres) and, when polygons is given, its polygons (lists of point indices; the mesh is rebuilt and its UV maps, vertex maps and component selection go). Points alone must keep the point count. Per-polygon data comes in the same step: materials, parts, kinds and uvs (one entry per polygon), and the point maps weights, colors, morphs and creases, in the shapes a Python Mesh Op uses; each one given replaces the mesh's own. One undo step; a bad mesh is refused and nothing changes.
+- **`operandi.mesh.setData`** — Set Mesh Data (K9): sets a mesh item's points (a list of [x, y, z] in item space, metres) and, when polygons is given, its polygons (lists of point indices; the mesh is rebuilt and its UV maps, vertex maps and component selection go). Points alone must keep the point count. New polygons on a mesh that is all Subdivision Surfaces or all Catmull-Clark stay that kind unless kinds is given. Per-polygon data comes in the same step: materials, parts, kinds and uvs (one entry per polygon), and the point maps weights, colors, morphs and creases, in the shapes a Python Mesh Op uses; each one given replaces the mesh's own. One undo step; a bad mesh is refused and nothing changes.
   - `item` (integer): Mesh item id; default the active item.
   - `points` (array, required): Points as [x, y, z] lists.
   - `polygons` (array): Polygons as lists of point indices.
@@ -709,8 +750,14 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`edge.split`** — Split the mesh along the selected edges.
   - `caps` (boolean): Cap Sections: close both sides of a closed loop with a polygon (default false).
   - `gap` (number): Distance between the two sides, in metres (default 0).
+- **`hardedge.select`** — Select the edges marked hard with hardedge.set, or with type soft every edge that isn't, on every selected mesh. Switches to Edges mode. One undo step.
+  - `type` (string): hard (default) or soft.
+  - `mode` (string): set (default) replaces the edge selection; add or remove changes it.
+- **`hardedge.set`** — Mark edges hard or soft on every selected mesh, one undo step. Smooth shading breaks at hard edges with no normal map needed; a vertex normal map wins over them. Edges mode: the selected edges. Vertices mode: every edge touching a selected point. Polygons mode: the selection's outline goes hard (or soft) and the edges inside go soft, leaving the mesh's own border alone. Nothing selected, or Items mode: every edge; in Polygons mode with nothing selected every polygon counts, so every inside edge goes soft.
+  - `type` (string): hard (default) or soft.
+  - `mode` (string): Which edges: default or auto, by the selection as described.
 - **`edge.spinQuads`** — Spin the selected edges. No arguments.
-- **`edge.join`** — Join each selected edge's ends.
+- **`edge.join`** — Join the selected edges in pairs, by selection order from the last one back.
   - `average` (boolean): At their average position (true) or not (false, default).
 - **`edge.collapse`** — Collapse the selected edges. No arguments.
 - **`edge.remove`** — Remove the selected edges. No arguments.
@@ -771,6 +818,12 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.item.list`** — Read the items as JSON: id, name, kind (mesh, groupLocator, locator, camera, light, backdrop, environment, kit), parent, visible, tags {type: value} and groups (the item groups it is in, by name), in Items-list order. tag keeps the items that have a tag of that type; value also its value.
   - `tag` (string): Only items with a tag of this type.
   - `value` (string): With tag: only items whose tag has this value.
+- **`operandi.scene.raycast`** — Read what a ray hits as JSON, or null: item, face, distance (metres), position and normal (world). It tests the polygons of the visible meshes as modelled: not a Mesh Stack's or a subdivision's result, and hidden polygons don't stop it.
+  - `origin` ([x, y, z], required): Where the ray starts, world metres.
+  - `direction` ([x, y, z], required): Which way it goes (any length).
+  - `near` (number): Skip hits nearer than this, metres; default 0.
+  - `far` (number): Skip hits farther than this, metres; default no limit.
+  - `items` (array of integers): Test only these items.
 - **`operandi.scene.snapshot`** — Read the evaluated scene as JSON (kit API 2, docs/KITS.md): time {current, fps, start, end} (seconds), render {width, height, samples}, camera {world rows, fov (horizontal degrees), projection, lens_shift, focus_distance, dof, aperture_radius}, materials {tag: values, image files and OSL texture shaders (albedo_osl, roughness_osl, metallic_osl, specular_osl, opacity_osl, bump_osl) for inputs that change across a surface}, environment {image, intensity} or {kind, zenith, sky, ground, nadir, horizon, sky_exponent, ground_exponent, sun, sun_light, haze, disc_size, disc_color, disc_in_scatter, sky_gamma, clamp_sky_brightness, ground_albedo, intensity, visible_to_camera} or null, lights [{id, name, kind, world, intensity, color, shadows, sizes and angles}], scatters [{id, replicator, source, count, revision, matrices}], outputs [{id, name, effect, max_depth, occlusion_range, cryptomatte, filename, format}], meshes [{id, name, parent, visible, world, revision, instance_of, render {camera, shadows, reflection, refraction}}]. It reads the scene renders read (mesh stacks, animation at the current time). geometry adds points, polygons, tags, uvs and normals (per polygon corner) for those meshes. maps:all (or map names) adds maps [{name, kind (uv, weight, color), domain (point or corner), values (null where unset), selected (UV maps)}] to those meshes, in the mesh's vertex map order, following the render subdivision; maps it can't send are listed in notes [{name, kind, reason}]. matrices: none (or scatter ids) leaves the copies' rows out of the other scatters, so a bridge that polls asks for them only when a scatter's revision changed. lxo:true adds the records an LXO import kept for kits. transforms:true answers only where things are, without evaluating materials, geometry or the environment: camera, lights and meshes {id, visible, world}, cheap enough for every tick.
   - `geometry` (string): Mesh item ids, comma-separated, or all: their evaluated geometry too.
   - `maps` (string): all, or vertex map names, comma-separated: the geometry meshes' vertex maps too, in their map order (uv, weight, color; per point or corner; null where unset).
@@ -811,10 +864,10 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`item.delete`** — Delete the active item; with `item`, that item whatever is selected (the rest of the selection stays); with only `children`, every selected item.
   - `children` (string): "delete" deletes their child items too; "root" moves them to the scene root in place (default).
   - `item` (item reference): The item to delete (an item id), or a mesh operation written op:<item>:<op> (Mesh Stack).
-- **`item.name`** — Rename the active item, a shader-tree layer, or a Mesh Stack or selection operation.
+- **`item.name`** — Rename the active item or another one, a shader-tree layer, or a Mesh Stack or selection operation.
   - `name` (string, required): New name, 1–1024 bytes.
   - `layer` (integer): A shader-tree layer id to rename instead (Operandi's own argument).
-  - `item` (string): A mesh operation op:<item>:<op> or selection operation selop:<id>.
+  - `item` (item reference): An item id, a mesh operation op:<item>:<op> or a selection operation selop:<id>; default the active item.
 - **`item.visibility`** — Show or hide an item, as its eye in the Items list does: visible true shows it, false hides it, left out toggles. A hidden item hides its children in the 3D view too unless children is false.
   - `item` (integer): Item id; default the active item.
   - `visible` (boolean): true shows the item, false hides it; left out, the eye toggles.
@@ -830,7 +883,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `category` (string): Accepted, not used yet.
   - `applyDefaultPreset` (boolean): Accepted, not used yet.
 - **`meshop.falloffAdd`** — Add a new falloff item (Linear, Radial, Cylinder or Noise) placed where the mesh is and fitted to the operation's shape, and link it into the operation's Falloffs as a new row on top. The falloff shapes only the operations it is linked to.
-  - `type` (string, required): linear, radial, cylinder or noise; weightmap adds a Weight Map Falloff (set its map with meshop.falloffSet map:); group adds a new, empty falloff group.
+  - `type` (string, required): linear, radial, cylinder or noise; weightmap adds a Weight Map Falloff (set its map with meshop.falloffSet map:); the name of a kit's falloff (falloff.kit.loom.box) adds that one while its kit is on; group adds a new, empty falloff group.
   - `op` (string): The op, op:<item>:<op>; default the selected one.
   - `group` (integer): A falloff group's item id: work on that group's rows instead of the op's own.
 - **`meshop.falloffGroup`** — Wrap falloff rows in a new falloff group where the lowest of them was, as the row menu's Group does. The rows keep their order and settings; the group row gets a new row's settings.
@@ -853,11 +906,12 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `position` (integer, required): The row's new place, 0 = bottom.
   - `op` (string): The op, op:<item>:<op>; default the selected one.
   - `group` (integer): A falloff group's item id: work on that group's rows instead of the op's own.
-- **`meshop.falloffSet`** — Set a falloff item's layers: {"first": <falloff>, "added": [[<falloff>, <mix>], ...]}, as scene files save them. Only Linear, Radial, Cylinder and Noise layers (and Invert) are taken. For a Weight Map Falloff, give map and/or strength instead.
+- **`meshop.falloffSet`** — Set a falloff item's layers: {"first": <falloff>, "added": [[<falloff>, <mix>], ...]}, as scene files save them. Only Linear, Radial, Cylinder and Noise layers (and Invert) are taken. For a Weight Map Falloff, give map and/or strength instead; for a falloff from a kit, give values.
   - `falloff` (integer, required): The falloff item's id.
   - `layers` (object): The layers, as JSON.
   - `map` (string): A Weight Map Falloff's weight map, by name; none reads no map (every point weighs 1).
   - `strength` (number): A Weight Map Falloff's Strength, percent (100 = full).
+  - `values` (object): Values of a kit's falloff, by key; the others stay.
 - **`meshop.falloffUnlink`** — Take a falloff item out of a mesh operation's Falloffs. The falloff item stays in the scene (delete it with item.delete).
   - `falloff` (integer, required): The falloff item's id.
   - `op` (string): The op, op:<item>:<op>; default the selected one.
@@ -1658,7 +1712,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `bodyA` (integer): The body that moves; default the first selected body.
   - `bodyB` (integer): The body it is held to; default the second selected body, else the world.
 - **`operandi.physics.constraint.set`** — Set one setting of the selected (or given) Dynamics Constraints. One undo step.
-  - `attr` (string, required): type, bodyA, bodyB, limits, lower, upper, motor, motorSpeed, motorStrength, springEnd, restLength, stiffness, damping, breakForce, breakTorque, collide or enabled; for a custom constraint also <axis>.<field>, axis moveX, moveY, moveZ, turnX, turnY or turnZ and field mode (free, locked, limited), lower, upper, drive (none, motor, spring), velocity, maxForce, target, stiffness or damping.
+  - `attr` (string, required): type, bodyA, bodyB, limits, lower, upper, motor, motorSpeed, motorStrength, springEnd, restLength, stiffness, damping, breakForce, breakTorque, collide, enabled, follow (a constraint item to follow, or none) or followRatio; for a custom constraint also <axis>.<field>, axis moveX, moveY, moveZ, turnX, turnY or turnZ and field mode (free, locked, limited), lower, upper, drive (none, motor, spring), velocity, maxForce, target, stiffness or damping.
   - `value` (any, required): The new value: a word, a number, on/off, an item id (bodyB 0 or world: the world) or [x, y, z] for springEnd. SI units (rad or m, rad/s or m/s, N·m or N, N/m); breakForce and breakTorque none or 0 never break, restLength auto keeps the start distance.
   - `item` (integer): The constraint; default the selected ones.
 - **`operandi.physics.constraint.strength`** — Multiply the Break Force and Break Torque of the selected bonds (or of every bond under or joined to the selected pieces or shattered group) by factor, as much as the active falloff weighs each bond's position: weight 1 takes the whole factor, weight 0 keeps the bond as it is. With no falloff every bond gets the whole factor. Reads Linear, Radial, Cylinder and Noise falloffs. One undo step.
@@ -1667,11 +1721,11 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.glue`** — Join every pair of the selected physics bodies whose bounding boxes touch (or are at most distance apart) with a fixed constraint; pairs glued already are skipped. One undo step.
   - `distance` (number): How far apart two bodies may be and still be glued, metres; default 0.001.
 - **`operandi.physics.force.add`** — Add a Dynamics Force of the given type at the middle of the selection (or position), its axis along world Y; it pushes every dynamic body of every solver until its falloff or body list says otherwise. One undo step.
-  - `type` (string): directional, wind, radial, newton, drag, vortex, turbulence or surface; default directional.
+  - `type` (string): directional, wind, radial, newton, drag, vortex, turbulence, surface or flow (a Smoke Domain's air); default directional.
   - `position` (array): Where it goes, [x, y, z] in metres; default the middle of the selection, else the origin.
 - **`operandi.physics.force.set`** — Set one setting of the selected (or given) Dynamics Forces. One undo step.
-  - `attr` (string, required): type, strength, ignoreMass, speed, softening, spinDrag, inward, frequency, octaves, seed, falloff, falloffSize, curve, invert, bodies, enable, surface or byValue.
-  - `value` (any, required): The new value: a word, a number, on/off, [x, y, z] for falloffSize, a list of body item ids (or all) for bodies, a mesh item id (or none) for surface, a simulation value's name (or none) for byValue (the push on each particle, cloth point or grain is scaled by that value, 0 to 1). SI units: strength in N (m/s² with ignoreMass; wind 1/s), speed m/s, sizes m; softening is where a Surface force fades out near the surface.
+  - `attr` (string, required): type, strength, ignoreMass, speed, softening, spinDrag, inward, frequency, octaves, seed, falloff, falloffSize, curve, invert, bodies, enable, surface, domain or byValue.
+  - `value` (any, required): The new value: a word, a number, on/off, [x, y, z] for falloffSize, a list of body item ids (or all) for bodies, a mesh item id (or none) for surface, a Smoke Domain item id (or none) for domain, a simulation value's name (or none) for byValue (the push on each particle, cloth point or grain is scaled by that value, 0 to 1). SI units: strength in N (m/s² with ignoreMass; wind and flow 1/s), speed m/s, sizes m; softening is where a Surface force fades out near the surface.
   - `item` (integer): The force; default the selected ones.
 - **`operandi.physics.particles.add`** — Add a Particles item (its points are the simulated particles) and a Particle Emitter of the given type at the middle of the selection (or position), shooting along world Y; a surface emitter emits from the selected mesh. Adds a Dynamics Solver when the scene has none. One undo step.
   - `type` (string): point, sphere, box, disc, surface (a mesh's polygons), impacts (where bodies hit), hits or deaths (of particles), breaks (where constraints break), elements (where elements have a value, by byValue); default point.
@@ -1717,14 +1771,14 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `attached` (boolean): false takes them off; default true.
 - **`operandi.physics.cloth.freeze`** — Freeze Simulation on the selected (or given) cloth meshes: their points take the simulated shape at the current frame and the meshes stop being cloth. One undo step.
   - `item` (integer): The item; default the selected items.
-- **`operandi.physics.continuum.make`** — Make the selected (or given) closed meshes sand, snow, soil, slurry or liquid: at the solver's start frame their inside fills with material points (liquid: FLIP particles) that fall, pile, splash and collide with the physics bodies inside a box around the mesh. The simulated frames show the mesh as one point per grain, which a Replicator can instance. A mesh that already is one changes type. Adds a Dynamics Solver when the scene has none. One undo step.
-  - `type` (string): sand (default), snow, soil, slurry (a thick liquid on the material-point solver) or liquid (the FLIP solver).
+- **`operandi.physics.continuum.make`** — Make the selected (or given) closed meshes sand, snow, soil, slurry, liquid or jelly: at the solver's start frame their inside fills with material points (liquid: FLIP particles) that fall, pile, splash and collide with the physics bodies inside a box around the mesh. The simulated frames show the mesh as one point per grain, which a Replicator can instance. A mesh that already is one changes type. Adds a Dynamics Solver when the scene has none. One undo step.
+  - `type` (string): sand (default), snow, soil, slurry (a thick liquid on the material-point solver), liquid (the FLIP solver) or jelly (an elastic solid: jelly, rubber, foam).
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.continuum.remove`** — Take the material settings off the selected (or given) meshes. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.continuum.set`** — Set one setting of the selected (or given) sand, snow, soil or liquid meshes. One undo step.
-  - `attr` (string, required): enable, solver, type, preset, resolution, domainMargin, domain, grow, velocity, gravityScale, collide, pushBodies, friction, frictionAngle, cohesion, stiffness, density, poissonRatio, criticalCompression, criticalStretch, hardening, bulkModulus, viscosity, splash, noSlip, openTop, apic, reseed, surfaceTension, liquidViscosity, liquidDensity, narrowBand, cfl, maxSubsteps, method, iterations or value.
-  - `value` (any, required): The new value: a number, on/off, a type word, [x, y, z] (velocity), auto or [minX, minY, minZ, maxX, maxY, maxZ] (domain), or an item id (solver; none for the first). SI units: resolution and domainMargin m, frictionAngle degrees, cohesion and stiffness Pa (0 the material's own), density kg/m³ (0 the material's own), poissonRatio 0 to 0.49, criticalCompression and criticalStretch shares of 1 (snow), hardening (snow), bulkModulus Pa (slurry) (these five: own for the type's own value), viscosity Pa·s (slurry), surfaceTension N/m, liquidViscosity Pa·s (0 to 10000) and liquidDensity kg/m³ (1 to 25000, water 1000) (liquid); splash 0 calm to 1 lively; narrowBand 0 (off) or 2 to 16 voxels; cfl 0.5 to 16 voxels a step and maxSubsteps 1 to 64 steps a frame (liquid); method mls or positionBased (sand, snow, soil, slurry); iterations 1 to 64 (positionBased); value a number or none (with name). preset fills the type and every material value: drySand, gravel, fineSand, packedSnow, powderSnow, wetSnow, crustySnow, dampSoil, wetSand, clay, slurry, mud, honey or water.
+  - `attr` (string, required): enable, solver, type, preset, resolution, domainMargin, domain, grow, velocity, gravityScale, collide, pushBodies, friction, frictionAngle, cohesion, stiffness, density, poissonRatio, criticalCompression, criticalStretch, hardening, bulkModulus, viscosity, splash, noSlip, openTop, apic, reseed, surfaceTension, liquidViscosity, liquidDensity, keepFull, keepFullStart, keepFullEnd, narrowBand, cfl, maxSubsteps, method, iterations, value, fillMesh, takeFrom or takeBy.
+  - `value` (any, required): The new value: a number, on/off, a type word, [x, y, z] (velocity), auto or [minX, minY, minZ, maxX, maxY, maxZ] (domain), or an item id (solver; none for the first). SI units: resolution and domainMargin m, frictionAngle degrees, cohesion and stiffness Pa (0 the material's own), density kg/m³ (0 the material's own), poissonRatio 0 to 0.49, criticalCompression and criticalStretch shares of 1 (snow), hardening (snow), bulkModulus Pa (slurry) (these five: own for the type's own value), viscosity Pa·s (slurry), surfaceTension N/m, liquidViscosity Pa·s (0 to 10000) and liquidDensity kg/m³ (1 to 25000, water 1000), keepFull on/off, keepFullStart and keepFullEnd a frame or auto (liquid); splash 0 calm to 1 lively; narrowBand 0 (off) or 2 to 16 voxels; cfl 0.5 to 16 voxels a step and maxSubsteps 1 to 64 steps a frame (liquid); method mls or positionBased (sand, snow, soil, slurry); iterations 1 to 64 (positionBased); value a number or none (with name); fillMesh on/off, takeFrom the Particles item, Material Body or cloth a liquid takes in (none for nothing) and takeBy the value that turns them into liquid (none for none). preset fills the type and every material value: drySand, gravel, fineSand, packedSnow, powderSnow, wetSnow, crustySnow, dampSoil, wetSand, clay, slurry, mud, honey or water.
   - `name` (string): With attr:value: the simulation value's name, letters, digits and _ (stick, sleep, remove or one of your own); value none takes it away.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.shatter`** — Shatter a closed mesh: Voronoi pieces of it (seeds placed evenly or crowded around an impact point) become Dynamic mesh items under a new group, and every two pieces that share a cut face are glued by a Fixed Dynamics Constraint with a Break Force. Cut faces get the material Shatter Inside. The mesh is hidden. Adds a Dynamics Solver when the scene has none. One undo step.
@@ -1748,8 +1802,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.smoke.remove`** — Take the smoke settings off the selected (or given) Smoke Domains and sources; a domain stays a VDB Volume. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.smoke.set`** — Set one setting of the selected (or given) Smoke Domains. One undo step.
-  - `attr` (string, required): enable, solver, voxelSize, size, buoyancy, weight, fade, cooling, swirl, collide, closedFloor, grow, ignition, burnMode, burnRate, flameHeat, flameSmoke, expansion, richLimit, substeps, cfl or maxSubsteps.
-  - `value` (any, required): The new value: a number, on/off, [x, y, z] (size, m), or an item id (solver; none for the first). voxelSize m; buoyancy m/s² per kelvin; weight m/s² per density; fade and cooling share lost per second; ignition and flameHeat kelvin; burnMode proportional (burnRate is the share of the fuel burnt a second) or fixed (burnRate units a second); expansion 0 to 50 (gas made per unit of fuel burnt); richLimit the fuel too thick to burn, 0 (none) to 10000; substeps the fewest and maxSubsteps the most steps a frame (1 to 64); cfl 0.5 to 16 voxels a step.
+  - `attr` (string, required): enable, solver, voxelSize, size, buoyancy, weight, fade, cooling, swirl, collide, closedFloor, grow, ignition, burnMode, burnRate, flameHeat, flameSmoke, expansion, richLimit, flameLife, flameSpeed, substeps, cfl or maxSubsteps.
+  - `value` (any, required): The new value: a number, on/off, [x, y, z] (size, m), or an item id (solver; none for the first). voxelSize m; buoyancy m/s² per kelvin; weight m/s² per density; fade and cooling share lost per second; ignition and flameHeat kelvin; burnMode proportional (burnRate is the share of the fuel burnt a second) or fixed (burnRate units a second); expansion 0 to 50 (gas made per unit of fuel burnt); richLimit the fuel too thick to burn, 0 (none) to 10000; flameLife seconds the flame lasts, 0 (only where fuel burns) to 10; flameSpeed metres a second the flame moves on through fuel beside it, 0 (it catches only from the hot air) to 20; substeps the fewest and maxSubsteps the most steps a frame (1 to 64); cfl 0.5 to 16 voxels a step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.smoke.source`** — Make the selected (or given) meshes or locators smoke sources (type:fire: fuel that burns once hot). A mesh emits from a shell around its surface, a locator from a ball. Adds a Smoke Domain under the first when the scene has none, and a Dynamics Solver. One undo step.
   - `type` (string): smoke (default) or fire (fuel that burns).
@@ -2010,14 +2064,14 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.weight.adjust`** — Change a weight map over the points, one undo step: additive (default) adds weight (negative lowers), off sets it; normalize lowers the other maps so totals stay at most 100%.
   - `item` (integer): The mesh (default the selected one).
   - `map` (string): The weight map (default the selected one).
-  - `points` (string): Point indices, comma separated (default the selected points, else all).
+  - `points` (string): Point indices, comma separated (default the points of the selected points, edges or polygons, else all).
   - `weight` (number, required): The amount (0-1; negative lowers when additive).
   - `additive` (boolean): Add (default true) or set.
   - `normalize` (boolean): Keep totals at most 100% by lowering the other maps.
 - **`operandi.weight.isolate`** — Remove the map's values outside the points (default the selected points), one undo step.
   - `item` (integer): The mesh (default the selected one).
   - `map` (string): The weight map (default the selected one).
-  - `points` (string): Point indices, comma separated (default the selected points, else all).
+  - `points` (string): Point indices, comma separated (default the points of the selected points, edges or polygons, else all).
 - **`operandi.weight.merge`** — Add map from into map into (default the selected map), capped at 1, and remove from unless remove is false; one undo step.
   - `item` (integer): The mesh (default the selected one).
   - `from` (string, required): The map merged in.
@@ -2034,7 +2088,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.weight.normalize`** — Scale each point's weights (the skin's joint maps on a bound mesh, else every weight map) to add up to 1, over the points (default selected, else all); one undo step.
   - `item` (integer): The mesh (default the selected one).
   - `map` (string): The weight map (default the selected one).
-  - `points` (string): Point indices, comma separated (default the selected points, else all).
+  - `points` (string): Point indices, comma separated (default the points of the selected points, edges or polygons, else all).
 - **`operandi.weight.query`** — Read weight maps as JSON: item, maps, skin (its joint maps), selected; with map, values (point: weight) or with vertex its value; with vertex alone, weights (map: weight) and total.
   - `item` (integer): The mesh (default the selected one).
   - `map` (string): The weight map (default the selected one).
@@ -2049,7 +2103,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.weight.smooth`** — Blur the map once over the points (default selected, else all): each moves amount (default 0.5) of the way to its neighbours' mean; one undo step.
   - `item` (integer): The mesh (default the selected one).
   - `map` (string): The weight map (default the selected one).
-  - `points` (string): Point indices, comma separated (default the selected points, else all).
+  - `points` (string): Point indices, comma separated (default the points of the selected points, edges or polygons, else all).
   - `amount` (number): 0 to 1 (default 0.5).
 - **`operandi.weight.split`** — Split map by the side of axis (default X): + side into map_L, − side into map_R, points on the plane half to each; removes the map unless remove is false; one undo step.
   - `item` (integer): The mesh (default the selected one).
@@ -2061,7 +2115,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.weight.transfer`** — Copy every weight map (or map) of mesh from onto this mesh's points (default selected, else all): each takes the nearest source point's weights in world space; one undo step.
   - `item` (integer): The mesh (default the selected one).
   - `map` (string): The weight map (default the selected one).
-  - `points` (string): Point indices, comma separated (default the selected points, else all).
+  - `points` (string): Point indices, comma separated (default the points of the selected points, edges or polygons, else all).
   - `from` (integer, required): The source mesh item.
 - **`operandi.eval.graph`** — Read the evaluation graph as JSON: nodes (id, kind time/channel/field/transform/shownMesh, item, name, label, dirty) and edges [from, to] (to reads from). item limits it to one item's nodes and the edges touching them.
   - `item` (integer): Only this item's nodes.
@@ -2390,7 +2444,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (integer): Item id; default the active item.
 - **`light.mesh`** — Set a Mesh Light's Prototype mesh (or none).
   - `light` (integer): The Mesh Light's item id; default the active item.
-  - `mesh` (string, required): The mesh item id, or "none".
+  - `mesh` (string, required): The mesh item id, or "none". A Mesh Light that renders replaces this mesh in the render, so hiding the light from the camera hides the mesh too: give it a copy to keep the part.
 - **`texture.setIMap`** — Set an Image Map layer's Image: a scene image by name or file path, or none.
   - `image` (string, required): Scene image name or file path, or "none".
   - `name` (string): Not supported yet (the map's name); leave it out.
@@ -2429,10 +2483,11 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`environment.light`** — Set Physical Sun: the directional light whose direction places the sun of a Physically-based Daylight environment (environments-2026-11-09 §3). One undo step.
   - `envMaterial` (integer): The Environment Material's layer id; default the active environment's.
   - `sunLight` (any, required): A directional light's item id, or none.
-- **`smoothing.set`** — Set the smooth-shading rule (one for every mesh: the default material's smoothing). Fields not given keep their value. Viewport, exports and renders all use it.
+- **`smoothing.set`** — Set the smooth-shading rule (one for every mesh: the default material's smoothing). Fields not given keep their value. Viewport, exports and renders all use it; a material's own smoothing and smoothing_angle are kept but not used yet.
   - `amount` (number): How far corners bend toward the averaged normal: 0 flat, 1 fully smooth (the default); -1..2 allowed.
   - `angle` (number): Smoothing angle, radians: neighbouring polygons within this angle blend (default 40° = 0.698).
   - `crease_by_angle` (boolean): Off blends every connected polygon (creases only from groups); default true.
+  - `crease_by_hard_edges` (boolean): Smoothing breaks at hard edges (hardedge.set); default true.
   - `groups` (string): Smoothing groups: "off", "crease" (default) or "force".
 - **`operandi.shader.tree`** — Read the Shader Tree as JSON: layers [{layer, parent, depth, name, type, enable, library, tag_type and tag (Material Groups), kit (a kit's material kind)}], top row first. The ids work with layer: arguments (operandi.shader.create, operandi.shader.addGroup, item.channel, mask.setPTag). No arguments.
 - **`Center`** — Center selection mode. No arguments.
@@ -2477,6 +2532,16 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (integer): Item id; default the active item.
 - **`operandi.transform.zero`** — Move part of every selected item's transform into a new entry of its transform stack, named Position Zero, Rotation Zero or Scale Zero, and set the item's own value to 0 (100% for scale), so nothing moves on screen. Locked items are skipped. One undo step, none when nothing changes.
   - `type` (string): translation, rotation, scale or all; default all.
+- **`operandi.workPlane.addBookmark`** — Give the selected polygons a work plane bookmark, or every polygon of the active mesh when none is selected. A bookmark is only a name on polygons: it holds no position.
+  - `name` (string, required): The bookmark's name.
+- **`operandi.workPlane.useBookmark`** — Select the polygons carrying a work plane bookmark and align the work plane to them where they are now. Switches to Polygons mode.
+  - `name` (string, required): The bookmark's name.
+  - `plane` (integer): The plane to take when the polygons face every way, as a closed mesh's do: 0 XZ (default), 1 YZ, 2 XY.
+- **`operandi.workPlane.renameBookmark`** — Rename a work plane bookmark on the selected polygons that carry it, or on all of them when none is selected.
+  - `name` (string, required): The bookmark's name.
+  - `to` (string, required): The new name.
+- **`operandi.workPlane.removeBookmark`** — Remove a work plane bookmark from the whole active mesh, whatever is selected.
+  - `name` (string, required): The bookmark's name.
 - **`operandi.workPlane.matchPosition`** — Move to the Work Plane origin. No arguments.
 - **`operandi.workPlane.matchRotation`** — Turn to the Work Plane axes. No arguments.
 - **`operandi.workPlane.matchItemPosition`** — Move the selected items to the Work Plane origin. No arguments.
@@ -2626,6 +2691,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `name` (string): The map's name; left out selects none.
   - `type` (string): "weight" (default) or "wght"; "morf" or "spot" picks morph maps: set picks only this one, add adds it after the picked ones (edits go to the first), remove takes it out; no name picks none (MRF-13). "rgb" or "rgba" picks the colour map that colour edits write and the Vertex Map style shows, one at a time (CLR-10).
   - `mode` (string): "set" (default) or "add" select it; "remove" selects none.
+- **`operandi.vertexMap.query`** — Read the vertex maps edits go to as JSON: weight (a name or null), morphs and colors (lists, the first picked is the one edits write), item (the mesh read) and uv (that mesh's current UV map, or null). Weight, morph and colour maps are picked by name for every mesh, so a mesh may not have them.
+  - `item` (integer): The mesh whose UV map to read; the active one when left out.
 - **`operandi.colorMap.clamp`** — Lower every component of the picked colour map that is above cutoff to cutoff. With nothing selected it acts on every point and on every corner that has a colour of its own; selected polygons limit it to their points and their own corners; selected points or edges to the points alone. One undo step.
   - `cutoff` (number, required): The highest component left (1 = full).
 - **`operandi.colorMap.jitter`** — Add to each component of the picked colour map its own random offset, anywhere from -amount to amount. With nothing selected it acts on every point and on every corner that has a colour of its own; selected polygons limit it to their points and their own corners; selected points or edges to the points alone. Points with no colour stay empty. One undo step.
@@ -2698,9 +2765,10 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `format` (string): obj, stl, stlAscii, gltf, glb, geo, svg, lxo, ply, plyAscii, abc, usd, usda, usdc, usdz, fbx, 3mf, step, iges, lwo or lws; default from the file's extension (.stl and .ply mean binary, .stp and .igs are STEP and IGES). USD needs the running app's exporter (operandi-mcp --attach).
   - `export` (boolean): Accepted; here scene.saveAs always exports.
   - `animation` (string): USD: on (default; time samples once a frame over the scene range), off, or current (the current frame only).
-  - `items` (string): Export only these item ids (comma-separated), in this order. An item whose parent is left out keeps its world place.
+  - `items` (string): Export only these item ids (comma-separated), in this order; a group brings everything inside it. An item whose parent is left out keeps its world place.
   - `local` (boolean): With items: write each item in its own coordinates (no parent, no placement). Default false.
   - `selected` (boolean): true: only the selected items, everything under them and the items above them (which keep them in place); the rest is left out as if deleted. Default false, the whole scene.
+  - `smooth` (boolean): true writes smoothed (subdivision) meshes as their smooth shape at the render level, false as their rough unsmoothed cage, in the formats that hold plain polygons (OBJ, STL, PLY, glTF, FBX, Alembic, 3MF, GEO, SVG). Default: smooth for STL and 3MF, the cage for the others unless the File I/O preference Smooth Shape is on. LXO, LWO, LWS and USD keep the smoothing itself; STEP and IGES are always smooth.
 - **`operandi.mdd.attach`** — Attach standard MDD in pivot-relative or absolute LWO coordinates, or explicitly attach a Layout MDDE world cache. The cache rest points must match the editable mesh in order.
   - `filename` (string): The existing MDD cache. Omit in the app to choose a file.
   - `item` (integer): The mesh item. Defaults to the active item.
@@ -2733,6 +2801,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`hide.unsel`** — Hide the elements of the active mesh that aren't selected, one undo step. No arguments.
 - **`hide.invert`** — Swap which elements of the active mesh are hidden, one undo step. No arguments.
 - **`unhide`** — Show every hidden element of the selected meshes (every mesh in Item mode or when no mesh is selected), one undo step. No arguments.
+- **`operandi.selection.query`** — Read the selection as JSON: mode (vertex, edge, polygon, item, center, pivot), tag_mode (material, part, selection_set, or null), item (the active one), items (every selected one, active first), vertices, edges ([a, b]) and faces of the active mesh in pick order, meshes [{item, vertices, edges, faces}] for every active mesh, and on_stack {level, vertices, edges, faces} or null: components picked on the active mesh's Mesh Stack result, whose numbers are that result's (level: top, base, or an operation's id). Each mode keeps its own list, also while another mode is on. With item, the lists are that mesh's and meshes is left out.
+  - `item` (integer): Read this mesh's own vertices, edges and polygons.
 - **`operandi.falloff.setCurve`** — Choose Shape Curve and replace its keys in one undo step.
   - `keys` (array, required): Ordered [position, weight] pairs from position 0 to 1.
   - `layer` (integer): Layer index. 0 is the first layer and the default.
@@ -2740,6 +2810,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.falloff.getCurve`** — Read the Curve's keys as ordered [position, weight] pairs.
   - `layer` (integer): Layer index. 0 is the first layer and the default.
   - `falloff` (integer): Mesh Stack falloff item ID. Omit for a tool falloff.
+- **`operandi.workPlane.query`** — Read the work plane as JSON: automatic (each view picks its own; center, axes and normal are then null), center [x, y, z] in world metres, axes (X and Z in the plane, Y its normal) and normal. No arguments.
 - **`operandi.render.addPerLightOutputs`** — Add one Light Path Expressions Render Output per renderable light, skipping lights that already have one. No arguments.
 - **`operandi.render.addOutput`** — Add a Render Output of type effect (its Shader Tree name, e.g. Depth or Shading Normal) on top of the Shader Tree.
   - `effect` (string, required): The output's type, as the Shader Tree names it.

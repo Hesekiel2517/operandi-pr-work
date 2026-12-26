@@ -222,7 +222,7 @@ fn every_preset_applies_and_its_type_presets_are_the_types_own() {
     }
     let refused = err(
         &mut e,
-        "operandi.physics.continuum.set attr:preset value:jelly",
+        "operandi.physics.continuum.set attr:preset value:lava",
     );
     assert!(refused.contains("drySand"), "{refused}");
 }

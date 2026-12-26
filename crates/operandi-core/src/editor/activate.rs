@@ -55,6 +55,12 @@ impl Editor {
             self.activate_on_meshes(t, &targets)?;
             return Ok(AfterCommand::BumpRevision);
         }
+        if let Tool::Kit(tool) = t
+            && tool.hears_events()
+        {
+            self.activate_event_tool(tool)?;
+            return Ok(AfterCommand::BumpRevision);
+        }
         // A Backdrop is moved, rotated and scaled like any item (BD-41),
         // whatever the selection mode: its transform tools switch to Item
         // mode (Jason, 2026-11-04). It has no components to keep.
@@ -96,6 +102,8 @@ impl Editor {
             params,
             applied: false,
             preview_error: None,
+            kit_waiting: Vec::new(),
+            kit_events: Default::default(),
             point_copy_drag: false,
             pivots: Default::default(),
             morph_on_base: false,
@@ -241,7 +249,22 @@ impl Editor {
                 } else {
                     faces
                 };
-                item.mesh.validate_extrude_selection(faces)?;
+                // CM-05: curves are swept into strips (checked by the
+                // preview); the faces are checked as before.
+                let polygons = item.mesh.without_curves(faces);
+                let picked = !self.scene.selection.faces.is_empty();
+                let curves = if picked {
+                    item.mesh.curves_in(faces)
+                } else {
+                    (0..item.mesh.faces.len() as u32)
+                        .filter(|&f| item.mesh.is_polyline(f as usize))
+                        .collect()
+                };
+                if !polygons.is_empty() || curves.is_empty() {
+                    item.mesh.validate_extrude_selection(&polygons)?;
+                } else if picked {
+                    crate::extrude_curve_ribbon::check_ribbon_curves(&item.mesh, &curves)?;
+                }
             } else if t.is_bevel() && self.scene.selection.faces.is_empty() {
                 // PB-O-01: with nothing selected Bevel works on every polygon.
                 // Checked per polygon here; a closed mesh grouped as one
@@ -287,7 +310,12 @@ impl Editor {
         t: Tool,
     ) -> Result<(Parameters, Option<crate::ActionFrame>)> {
         let params = Parameters {
-            position: self.scene.workplane.center,
+            // A shape's position counts from the plane's centre (WPT-10).
+            position: if t.is_primitive() && self.scene.workplane.fixed {
+                DVec3::ZERO
+            } else {
+                self.scene.workplane.center
+            },
             // User-admitted Operandi sample settings, not factory defaults.
             radial: t.initial_radial(),
             delta: if t == Tool::Scale {
@@ -305,7 +333,12 @@ impl Editor {
         // Bend v2 (BN-02, BN-24 revised): the pivot is the action centre
         // and the spine is fitted from it over the target's box.
         let mut bend_frame = None;
-        let params = if t == Tool::Bend {
+        let params = if let Tool::Kit(tool) = t {
+            Parameters {
+                kit: tool.start_values(&params.kit),
+                ..params
+            }
+        } else if t == Tool::Bend {
             let plane = self.scene.workplane.plane;
             // With Symmetry on, the centre and spine come from the side the
             // user works on; the other side bends with the mirror image
@@ -468,6 +501,11 @@ impl Editor {
         // The action-centre layer: a tool that needs the neutral context
         // refuses any other, and the modes its card leaves out.
         let card = t.card();
+        if card.family == crate::tool_card::Family::Kit
+            && !card.modes.contains(self.scene.selection.mode)
+        {
+            return Err(format!("{} works in {}", t.label(), card.modes.describe()));
+        }
         if card.layers.action_centre == crate::tool_card::ActionCentre::Neutral
             && (!card.modes.contains(self.scene.selection.mode)
                 || self.action_context != crate::ActionContext::default()

@@ -137,6 +137,7 @@ pub fn copy_tab(tab: Tab, from: &Settings, to: &mut Settings) {
             t.symmetry_plane = f.symmetry_plane;
             t.rollovers = f.rollovers;
             t.smoothing = f.smoothing;
+            t.displacements = f.displacements;
             t.grid_follows_work_plane = f.grid_follows_work_plane;
             t.work_plane = f.work_plane;
             t.faded_grid = f.faded_grid;

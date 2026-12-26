@@ -825,7 +825,7 @@ impl Operandi {
     }
 
     fn plane_hit(&self, pos: Pos2, r: Rect, through: DVec3) -> Option<DVec3> {
-        self.work_point(pos, r, self.actual_plane(), through)
+        self.drawing_point(pos, r, through)
     }
 
     /// A press while a Draw tool is on (`button`: 0 left, 1 right, 2 middle).
@@ -1026,7 +1026,7 @@ impl Operandi {
         let mut delta = here - d.press;
         if d.constrained {
             if d.axis.is_none() && start.distance(pos) >= 4. {
-                let [a, b] = plane_axes(self.actual_plane());
+                let [a, b] = self.drawing_axes();
                 d.axis = Some(if delta.dot(a).abs() >= delta.dot(b).abs() {
                     a
                 } else {
@@ -1335,14 +1335,6 @@ impl Operandi {
 // ------------------------------------------------------------- Sketch
 
 impl Operandi {
-    fn plane_normal(&self) -> DVec3 {
-        match self.actual_plane() {
-            0 => DVec3::Y,
-            1 => DVec3::X,
-            _ => DVec3::Z,
-        }
-    }
-
     fn sketch_press(&mut self, pos: Pos2, r: Rect, button: u8) -> Option<input::GestureKind> {
         if button != 0 {
             return Some(input::GestureKind::Blocked);
@@ -1368,8 +1360,14 @@ impl Operandi {
         }))
     }
 
+    /// A stroke point: on the plane, but not rounded (WPT-17d).
+    fn stroke_point(&self, pos: Pos2, r: Rect, through: DVec3) -> Option<DVec3> {
+        self.camera
+            .normal_point(pos, r, self.drawing_normal(), through)
+    }
+
     fn sketch_move(&mut self, d: &DrawDrag, pos: Pos2, r: Rect) {
-        let Some(p) = self.plane_hit(pos, r, d.origin) else {
+        let Some(p) = self.stroke_point(pos, r, d.origin) else {
             return;
         };
         if let Some(t) = self.draw.as_mut()
@@ -1383,8 +1381,8 @@ impl Operandi {
     /// Spacing in world units: Precision pixels at the stroke's start
     /// (SKT-Q01 choice).
     fn sketch_spacing(&self, start: Pos2, r: Rect, precision: f64, through: DVec3) -> f64 {
-        let a = self.plane_hit(start, r, through);
-        let b = self.plane_hit(start + vec2(precision as f32, 0.), r, through);
+        let a = self.stroke_point(start, r, through);
+        let b = self.stroke_point(start + vec2(precision as f32, 0.), r, through);
         match (a, b) {
             (Some(a), Some(b)) if (b - a).length() > 1e-12 => (b - a).length(),
             _ => 0.1,
@@ -1407,7 +1405,7 @@ impl Operandi {
             self.status = "Sketch: drag further to draw a stroke".into();
             return;
         }
-        let normal = self.plane_normal();
+        let normal = self.drawing_normal();
         self.add_sketch(samples, spacing, normal, &tool.sketch);
     }
 
@@ -1495,7 +1493,7 @@ pub(crate) struct DrawFields;
 #[derive(Clone, PartialEq)]
 pub(crate) struct DrawP {
     tool: DrawTool,
-    points: Vec<DVec3>,
+    pub(crate) points: Vec<DVec3>,
 }
 
 impl ToolFields for DrawFields {
@@ -1504,7 +1502,7 @@ impl ToolFields for DrawFields {
     fn params(app: &Operandi) -> Option<DrawP> {
         let tool = app.draw.clone()?;
         let points = if tool.kind.edits_points() {
-            app.editable(&tool)
+            app.panel_points(&app.editable(&tool))
         } else {
             Vec::new()
         };
@@ -1543,8 +1541,10 @@ impl ToolFields for DrawFields {
             return Ok(());
         }
         let label = tool.kind.label();
-        if d.points != app.editable(&tool) {
-            app.commit_curve(d.points.clone(), &format!("Move {label} Point"));
+        let world = app.editable(&tool);
+        if d.points != app.panel_points(&world) {
+            let points = app.world_points(&d.points, &world);
+            app.commit_curve(points, &format!("Move {label} Point"));
         }
         let Some(now) = app.draw.clone() else {
             return Ok(());
@@ -1602,7 +1602,8 @@ fn curve_form(d: &DrawP, f: &mut ToolForm<DrawP>) {
     );
     let per = if tool.kind == DrawKind::Bezier { 3 } else { 1 };
     let count = d.points.len() / per;
-    // PC-01: typing a count adds points at the origin or removes them from
+    // PC-01: typing a count adds points at the origin (the work
+    // plane's centre once it is fixed, WPT-17) or removes them from
     // the end (provisional); the point fields then edit each in turn.
     f.field(
         tf::count(

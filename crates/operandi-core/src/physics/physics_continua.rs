@@ -46,15 +46,19 @@ pub enum ContinuumKind {
     Slurry,
     /// A liquid on the FLIP solver: keeps its volume, splashes.
     Liquid,
+    /// A purely elastic solid (MPM): jelly, rubber, foam. It springs back
+    /// to its shape however far it is pushed and never gives for good.
+    Jelly,
 }
 
 impl ContinuumKind {
-    pub const ALL: [ContinuumKind; 5] = [
+    pub const ALL: [ContinuumKind; 6] = [
         ContinuumKind::Sand,
         ContinuumKind::Snow,
         ContinuumKind::Soil,
         ContinuumKind::Slurry,
         ContinuumKind::Liquid,
+        ContinuumKind::Jelly,
     ];
     pub fn word(self) -> &'static str {
         match self {
@@ -63,6 +67,7 @@ impl ContinuumKind {
             ContinuumKind::Soil => "soil",
             ContinuumKind::Slurry => "slurry",
             ContinuumKind::Liquid => "liquid",
+            ContinuumKind::Jelly => "jelly",
         }
     }
     pub fn label(self) -> &'static str {
@@ -72,6 +77,7 @@ impl ContinuumKind {
             ContinuumKind::Soil => "Soil",
             ContinuumKind::Slurry => "Slurry",
             ContinuumKind::Liquid => "Liquid",
+            ContinuumKind::Jelly => "Jelly",
         }
     }
     pub fn from_word(word: &str) -> Option<Self> {
@@ -88,12 +94,12 @@ impl ContinuumKind {
     pub fn default_friction_angle(self) -> f64 {
         self.own_values().friction_angle
     }
-    /// Whether it is a solid on the MPM solver (sand, snow, soil): only
-    /// those have a stiffness and a Poisson's ratio.
+    /// Whether it is a solid on the MPM solver (sand, snow, soil, jelly):
+    /// only those have a stiffness and a Poisson's ratio.
     pub fn is_mpm_solid(self) -> bool {
         matches!(
             self,
-            ContinuumKind::Sand | ContinuumKind::Snow | ContinuumKind::Soil
+            ContinuumKind::Sand | ContinuumKind::Snow | ContinuumKind::Soil | ContinuumKind::Jelly
         )
     }
 }
@@ -224,6 +230,19 @@ pub struct ContinuumSettings {
     /// 202). The MPM types' is `density`.
     #[serde(skip_serializing_if = "is_water_density")]
     pub liquid_density: f64,
+    /// Liquid: the mesh is a source, kept full of liquid from Keep Full
+    /// Start to Keep Full End, and what leaves it at Velocity pours on: a
+    /// tap or a nozzle (PHYS-Q61, `scene-features/keep_full.feature`). Off
+    /// fills the mesh once, at the start.
+    #[serde(skip_serializing_if = "is_false")]
+    pub keep_full: bool,
+    /// The first frame the source fills (`None`: the solver's start, and
+    /// the mesh starts full). With a frame, the mesh starts empty.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep_full_start: Option<i32>,
+    /// The last frame it fills (`None`: to the solver's end).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep_full_end: Option<i32>,
     /// Voxels of particles under the surface (Liquid); the liquid deeper
     /// down is kept on the grid, which is far cheaper. 0 is off
     /// (particles everywhere), else 2 to 16.
@@ -274,6 +293,19 @@ pub struct ContinuumSettings {
     /// native version 162); sand, snow, soil and slurry only.
     #[serde(skip_serializing_if = "GivenValues::is_empty")]
     pub values: GivenValues,
+    /// Liquid: starts with its mesh full of liquid. Off, it starts empty
+    /// and the mesh only sets the domain
+    /// (`scene-features/liquid_take.feature`).
+    #[serde(skip_serializing_if = "is_true")]
+    pub fill_mesh: bool,
+    /// Liquid: the Particles item, Material Body or cloth whose elements
+    /// it takes in (PHYS-Q51, `scene-features/liquid_take.feature`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub take_from: Option<u64>,
+    /// Liquid: the value that turns an element of Take In From into
+    /// liquid when it is above 0.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub take_by: String,
 }
 
 fn is_mls(value: &ContinuumMethod) -> bool {
@@ -294,6 +326,10 @@ fn is_zero_tension(value: &f64) -> bool {
 
 fn is_water_density(value: &f64) -> bool {
     *value == WATER_DENSITY
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 fn is_zero_band(value: &u32) -> bool {
@@ -338,6 +374,9 @@ impl Default for ContinuumSettings {
             surface_tension: 0.0,
             liquid_viscosity: 0.0,
             liquid_density: WATER_DENSITY,
+            keep_full: false,
+            keep_full_start: None,
+            keep_full_end: None,
             narrow_band: 0,
             cfl: crate::physics_smoke::DEFAULT_CFL,
             max_substeps: crate::physics_smoke::DEFAULT_MAX_SUBSTEPS,
@@ -349,6 +388,9 @@ impl Default for ContinuumSettings {
             method: ContinuumMethod::Mls,
             iterations: DEFAULT_ITERATIONS,
             values: GivenValues::new(),
+            fill_mesh: true,
+            take_from: None,
+            take_by: String::new(),
         }
     }
 }
@@ -466,6 +508,11 @@ pub enum ContinuumEdit {
     SurfaceTension(f64),
     LiquidViscosity(f64),
     LiquidDensity(f64),
+    /// Liquid: the mesh is a source that stays full.
+    KeepFull(bool),
+    /// Liquid: the source's first and last frame (`None`: the solver's).
+    KeepFullStart(Option<i32>),
+    KeepFullEnd(Option<i32>),
     NarrowBand(u32),
     /// Liquid: the CFL number.
     Cfl(f64),
@@ -481,6 +528,12 @@ pub enum ContinuumEdit {
     Iterations(u32),
     /// A simulation value, or `None` to take it away.
     Value(String, Option<f64>),
+    /// Liquid: start with the mesh full.
+    FillMesh(bool),
+    /// Liquid: the item whose elements it takes in, or `None`.
+    TakeFrom(Option<u64>),
+    /// Liquid: the value it takes them in by; empty is none.
+    TakeBy(String),
     /// Fills the type and every material value from a preset
     /// (`physics_continua_presets.rs`); the values stay editable.
     Preset(&'static ContinuumPreset),
@@ -550,6 +603,9 @@ impl ContinuumEdit {
             ContinuumEdit::SurfaceTension(_) => "Surface Tension",
             ContinuumEdit::LiquidViscosity(_) => "Liquid Viscosity",
             ContinuumEdit::LiquidDensity(_) => "Liquid Density",
+            ContinuumEdit::KeepFull(_) => "Keep Full",
+            ContinuumEdit::KeepFullStart(_) => "Keep Full Start",
+            ContinuumEdit::KeepFullEnd(_) => "Keep Full End",
             ContinuumEdit::NarrowBand(_) => "Narrow Band",
             ContinuumEdit::Cfl(_) => "Liquid CFL Number",
             ContinuumEdit::MaxSubsteps(_) => "Liquid Max Substeps",
@@ -562,6 +618,9 @@ impl ContinuumEdit {
             ContinuumEdit::Iterations(_) => "Iterations",
             ContinuumEdit::Preset(_) => "Material Preset",
             ContinuumEdit::Value(..) => "Material Value",
+            ContinuumEdit::FillMesh(_) => "Fill Mesh",
+            ContinuumEdit::TakeFrom(_) => "Take In From",
+            ContinuumEdit::TakeBy(_) => "Take In by Value",
         }
     }
 
@@ -627,6 +686,10 @@ impl ContinuumEdit {
                 Err(format!("Iterations must be between 1 and {MAX_ITERATIONS}"))
             }
             ContinuumEdit::Value(name, v) => crate::physics_values::check(name, *v),
+            // A value rules set, as Emit From Elements reads.
+            ContinuumEdit::TakeBy(name) if !name.is_empty() => {
+                crate::physics_values::check(name, None)
+            }
             _ => Ok(()),
         }
     }
@@ -663,6 +726,9 @@ impl ContinuumEdit {
             ContinuumEdit::SurfaceTension(v) => c.surface_tension = *v,
             ContinuumEdit::LiquidViscosity(v) => c.liquid_viscosity = *v,
             ContinuumEdit::LiquidDensity(v) => c.liquid_density = *v,
+            ContinuumEdit::KeepFull(v) => c.keep_full = *v,
+            ContinuumEdit::KeepFullStart(v) => c.keep_full_start = *v,
+            ContinuumEdit::KeepFullEnd(v) => c.keep_full_end = *v,
             ContinuumEdit::NarrowBand(v) => c.narrow_band = *v,
             ContinuumEdit::Cfl(v) => c.cfl = *v,
             ContinuumEdit::MaxSubsteps(v) => c.max_substeps = *v,
@@ -675,6 +741,9 @@ impl ContinuumEdit {
             ContinuumEdit::Iterations(v) => c.iterations = *v,
             ContinuumEdit::Preset(p) => p.apply(c),
             ContinuumEdit::Value(name, v) => crate::physics_values::set(&mut c.values, name, *v),
+            ContinuumEdit::FillMesh(v) => c.fill_mesh = *v,
+            ContinuumEdit::TakeFrom(v) => c.take_from = *v,
+            ContinuumEdit::TakeBy(v) => c.take_by = v.clone(),
         }
     }
 }
@@ -725,4 +794,33 @@ impl Scene {
         }
         self.dynamics_solvers().next().map(|s| s.id)
     }
+}
+
+/// Whether a scene has a liquid whose mesh stays full (Keep Full, or its
+/// frames): an older Operandi would fill it once
+/// (`scene-features/keep_full.feature`).
+pub(crate) fn has_keep_full(scene: &Scene) -> bool {
+    scene
+        .continua()
+        .filter_map(Item::continuum)
+        .any(|c| c.keep_full || c.keep_full_start.is_some() || c.keep_full_end.is_some())
+}
+
+/// Whether a scene has a liquid that starts empty (Fill Mesh off) or takes
+/// in other elements: an older Operandi doesn't know the fields
+/// (`scene-features/liquid_take.feature`).
+pub(crate) fn has_liquid_takes(scene: &Scene) -> bool {
+    scene
+        .continua()
+        .filter_map(Item::continuum)
+        .any(|c| !c.fill_mesh || c.take_from.is_some() || !c.take_by.is_empty())
+}
+
+/// Whether the scene has a Jelly body (`scene-features/jelly.feature`):
+/// Operandi before it can't read the type.
+pub(crate) fn has_jelly(scene: &Scene) -> bool {
+    scene
+        .continua()
+        .filter_map(Item::continuum)
+        .any(|c| c.kind == ContinuumKind::Jelly)
 }

@@ -50,7 +50,7 @@ Points can also hang on a rigid body: a rope on a crane's hook with a load at it
 2. Select the cloth's points to attach.
 3. On the Cloth tab, under **Attachments**, pick the body and choose **Attach Selected Points**.
 
-The points move with the body. On a Dynamic body the pull goes both ways: a load hangs from its rope, swings on it and stretches it no further than the rope is long, and a cloth tied to a box drags the box along. Each attached body gets a weight map (**Attach** and the body's id), so you can paint it too. **Detach** takes all of a body's points off again. An attached point isn't pinned, and a point hangs on one body only. Ropes, cloth and soft bodies all attach the same way.
+The points move with the body. On a Dynamic body the pull goes both ways: a load hangs from its rope, swings on it and stretches it no further than the rope is long, and a cloth tied to a box drags the box along. Each attached body gets a weight map (**Attach** and the body's id), so you can paint it too. **Detach** takes all of a body's points off again. An attached point isn't pinned, and a point hangs on one body only. A cloth doesn't collide with a body it is attached to, and cloths attached to the same body don't collide with each other, so leaves rooted in a lettuce core can start inside it and inside each other. They can also pass through each other further out. Ropes, cloth and soft bodies all attach the same way.
 
 The command is `operandi.physics.cloth.attach body:<item>` (`points:`, `map:`, `attached:false`).
 
@@ -74,7 +74,7 @@ The command is `operandi.physics.cloth.attach body:<item>` (`points:`, `map:`, `
 | **Mass per Length** | kg per metre of the mesh's lines (ropes). |
 | **Drag**, **Drag Along** | Air pushing against the cloth's face (it flutters and floats) and along it. |
 | **Collide**, **Friction** | Rest on the physics bodies, and how much it slides on them and, with **Self Collision**, on itself. |
-| **Push Bodies** | The cloth pushes the Dynamic bodies it touches: a sheet that lands on a light box nudges it, a soft ball knocks a stack over, a heavy blanket presses on what it lies on. A body much lighter than the cloth is carried along at the cloth's speed. With a Liquid whose Push Bodies is on too, cloth and water push each other: water can't flow through the cloth (a hammock holds what is poured in, a sheet swept through a tank pushes the water ahead), a light sheet floats on the water, water resting on cloth weighs it down, and a current drags cloth along. On for a new cloth; a cloth from a file saved before it was there leaves the bodies alone, as it did then. |
+| **Push Bodies** | The cloth pushes the Dynamic bodies it touches: a sheet that lands on a light box nudges it, a soft ball knocks a stack over, a heavy blanket presses on what it lies on. A body much lighter than the cloth is carried along at the cloth's speed. With a Liquid whose Push Bodies is on too, cloth and water push each other: water can't flow through the cloth (a hammock holds what is poured in, a sheet swept through a tank pushes the water ahead), a light sheet floats on the water, water resting on cloth weighs it down, and a current drags cloth along. With sand, snow, soil or another material whose Push Bodies is on too, the material can't pass through the cloth either: sand poured on a sheet stays on it and weighs it down, and a sheet dragged through a heap pushes the sand ahead. Two cloths that both have it on meet each other too: a sheet dropped on a hammock lies on it and weighs it down, a flag can't pass through a curtain. On for a new cloth; a cloth from a file saved before it was there leaves the bodies alone, as it did then. |
 | **Thickness** | How far the cloth keeps from bodies and, with **Self Collision**, from itself. |
 | **Self Collision** | Folds of the cloth don't pass through each other: each point keeps out of the cloth's other polygons and each edge out of its other edges, by twice the **Thickness**. It costs time on large cloth that piles up. |
 
@@ -96,12 +96,13 @@ Then add a Fire Source with **Emit From** the flag and **Emit by Value** `fire` 
 
 ## Values the cloth reads
 
-Besides **remove**, the cloth solver reads five values on each point. Add them under **Values** for the whole cloth, or set them on single points with [rules](simulation-rules.md). A change made by a rule takes hold in the next frame.
+Besides **remove**, the cloth solver reads six values on each point. Add them under **Values** for the whole cloth, or set them on single points with [rules](simulation-rules.md). A change made by a rule takes hold in the next frame.
 
 | Value | What it does |
 |---|---|
 | **inflate** | Pushes the point along the cloth's normal with this pressure in pascals; below 0 it sucks in. On a closed mesh whose normals face out, a positive value blows it up. Try 1 to 20 for light cloth. |
 | **stiffness** | How stiff the cloth is at the point, times its **Stretch** and **Bend** settings: 1 is as set, 2 stiffer, 0.1 much softer, 0 lets go there. Below 1 even a cloth that doesn't stretch gives. |
+| **restScale** | How long the cloth wants to be at the point, times its modelled size: 1 is as modelled, 0.5 pulls in to half like stretched rubber or shrink film, 1.5 grows and wrinkles. Tearing goes by this length too. |
 | **pin** | Above 0.5 the point is held and the cloth hangs from it. On its own it stays where it is. With **pinX**, **pinY** or **pinZ** it moves there over the frame, on each axis that has one. |
 | **goal** | 0 to 1: how much of the way the point is pulled each frame to **goalX**, **goalY**, **goalZ**, or to its start place on an axis without one. At 1 it holds its start shape. |
 | **breakStretch** | Above 0 the cloth tears at the point once it stretches that much past its own length: 0.5 tears where it gets half as long again. The polygons on the tear are gone, and both points get **torn** 1, which rules can read. 0 never tears. |
@@ -113,6 +114,8 @@ A few things you can build with them:
 - A cloth that traces a shape and falls: **goalY** on a height, **goal** going from 1 to 0 over a second.
 - An air mattress that bursts: **inflate** rising with `time * 10` and **breakStretch** 0.3. Once a point reads `@torn`, a rule can let the pressure out: **When** `around(@torn, 0.5) > 0`, **Set** `inflate`, **To** `@inflate * 0.97`.
 
+- A water balloon that pops: a closed sphere as cloth with **restScale** 0.8, so the rubber is stretched and pulls in, and a slightly smaller sphere of liquid inside it that holds it out (**Push Bodies** on both). Give the cloth **breakStretch** 0.5, then let a hot tip tear it: **When** `near(Tip) < 0.005`, **Set** `breakStretch`, **To** `0.01`. The tear runs on by itself, because the stretched rubber pulls the gap open, and the water stays in the balloon's shape for a moment as the skin snaps away. Slow it down with the solver's **Time Scale**.
+
 A tear checks the cloth at the end of each frame and opens a gap one polygon wide, not a clean cut.
 
 ## Keep the shape
@@ -123,9 +126,12 @@ A tear checks the cloth at the end of each frame and opens a gap one polygon wid
 
 ## Good to know
 
-- With **Push Bodies** off, cloth pushes nothing: bodies move it, it doesn't move bodies, and liquid runs through it.
-- With liquid, the cloth meets the water as it was a frame before: a sheet that moves fast against water can let a few drops through. The cloth's own buoyancy comes from its Thickness. Ropes don't meet liquid yet.
-- A pinned point doesn't push: only the cloth that moves freely does. Cloth pushes bodies but not liquid, sand or smoke yet.
+- With **Push Bodies** off, cloth pushes nothing: bodies move it, it doesn't move bodies, and liquid and sand run through it.
+- With liquid, the cloth meets the water as it was a frame before: a sheet that moves fast against water can let a few drops through. The cloth's own buoyancy comes from its Thickness. Ropes don't meet liquid or sand yet.
+- A closed cloth with liquid inside (**Push Bodies** on both) holds it: the liquid can't be squeezed, so the cloth keeps room for it, and the liquid's weight hangs on whatever holds the cloth. A water balloon tied at the top keeps its water and its size. Once the cloth tears or burns open, the liquid runs out through the gap. The weight is spread over the whole cloth, not pressed hardest at the bottom, and air in a half-full cloth doesn't push back.
+- A pinned point doesn't push: only the cloth that moves freely does. Cloth doesn't push smoke yet.
+- Two cloths keep twice the moving cloth's Thickness apart. One feels the other's weight a frame late, and ropes don't meet cloth yet. While one cloth pushes another, its points carry the push in the values **pushedX**, **pushedY** and **pushedZ** (N·s) until the next frame.
+- For a heap much heavier than the cloth, use the **VBD** solver: an XPBD sheet holds the sand but keeps shaking under it. A clump that falls fast onto cloth stops on it more softly than it should, and a heap far heavier than a sheet held only at its corners keeps bouncing up and down with it for a while.
 - In a render with motion blur, cloth blurs as it moves at its simulated speed (keep **Deformation Blur** on in its **Render** section).
 - The cloth uses the mesh without its Mesh Stack. With deformers or operations on it, simulate the mesh before them.
 - If you edit the mesh's points or polygons, the simulation runs again from the start.

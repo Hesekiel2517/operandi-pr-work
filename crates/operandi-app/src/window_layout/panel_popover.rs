@@ -214,6 +214,9 @@ pub(crate) struct PanelPopover {
     /// Its top-left; `None` until it first draws, near the pointer then.
     pub at: Option<Pos2>,
     pub pinned: bool,
+    /// Open only while its key is down (space_hold.rs): clicks outside,
+    /// rolling off and moving it neither close nor pin it.
+    pub held: bool,
     /// The pointer has been over it since it opened: rolling off closes it
     /// only after that.
     entered: bool,
@@ -276,7 +279,13 @@ impl Operandi {
             .as_ref()
             .is_some_and(|p| p.panel == panel)
         {
-            self.panel_popovers.active = None;
+            // Its own key while Space holds it open: it stays (UIC-66).
+            self.panel_popovers.active = self
+                .panel_popovers
+                .active
+                .take()
+                .filter(|p| p.held)
+                .map(|p| PanelPopover { held: false, ..p });
             return;
         }
         if let Some(i) = self
@@ -300,6 +309,7 @@ impl Operandi {
             at: None,
             opened_from: None,
             pinned: false,
+            held: false,
             entered: false,
             rect: None,
         });
@@ -348,6 +358,7 @@ impl Operandi {
         rects.extend(self.open_popover_frame(ctx));
         self.remember_popover_offset(ctx);
         rects.extend(self.add_item_browser_frame(ctx));
+        rects.extend(self.find_frame(ctx));
         rects
     }
 
@@ -439,9 +450,7 @@ impl Operandi {
                             PopPanel::Kind(PanelKind::Properties) => {
                                 self.properties_body(ui, body, "popover-properties-category")
                             }
-                            PopPanel::Kind(kind) => {
-                                (panel_registry::panel_type(*kind).draw)(self, ui, body)
-                            }
+                            PopPanel::Kind(kind) => kind.draw(self, ui, body),
                             PopPanel::Toolbox => self.toolbox_full(ui),
                             PopPanel::ToolSet(set) => self.tool_set_popover_ui(ui, *set),
                             PopPanel::Timeline => self.timeline_ui(ui),
@@ -493,11 +502,13 @@ impl Operandi {
             }
             crate::popup_title::TitleAction::Circle => {
                 p.pinned = true;
+                p.held = false;
                 p.opened_from = None;
             }
-            // UIC-185: a drag pins it, so it stays where it is dropped.
+            // UIC-185: a drag pins it, so it stays where it is dropped. A
+            // held one only moves, and opens there next time.
             crate::popup_title::TitleAction::Drag(delta) => {
-                p.pinned = true;
+                p.pinned = !p.held;
                 p.at = Some(rect.min + delta);
                 self.panel_popovers.moved = Some(open.panel.clone());
             }
@@ -520,7 +531,7 @@ impl Operandi {
         if egui::Popup::is_any_open(ctx) || crate::colour_picker::is_open() {
             return Some(rect);
         }
-        let entered = p.entered;
+        let (entered, held) = (p.entered, p.held);
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.panel_popovers.active = None;
             return Some(rect);
@@ -534,7 +545,7 @@ impl Operandi {
             && entered
             && !ctx.input(|i| i.pointer.any_down())
             && hover.is_some_and(|q| !near(q));
-        if rolled_off || clicked_outside {
+        if !held && (rolled_off || clicked_outside) {
             self.panel_popovers.active = None;
         }
         Some(rect)

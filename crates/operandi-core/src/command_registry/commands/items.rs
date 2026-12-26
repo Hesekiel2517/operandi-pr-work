@@ -124,6 +124,16 @@ pub(super) const COMMANDS: &[Entry] = &[
         .quiet()
         .operandi()
         .example("operandi.item.list tag:PLID"),
+    script("operandi.scene.raycast", Items, "Reads the nearest visible polygon a world ray crosses as JSON; null for a miss.")
+        .on_editor(
+            "Read what a ray hits as JSON, or null: item, face, distance (metres), position and normal (world). It tests the polygons of the visible meshes as modelled: not a Mesh Stack's or a subdivision's result, and hidden polygons don't stop it.",
+            &[jreq("origin", "[x, y, z]", "Where the ray starts, world metres."), jreq("direction", "[x, y, z]", "Which way it goes (any length)."), jopt("near", "number", "Skip hits nearer than this, metres; default 0."), jopt("far", "number", "Skip hits farther than this, metres; default no limit."), jopt("items", "array of integers", "Test only these items.")],
+            crate::state_query::run,
+        )
+        .query()
+        .quiet()
+        .operandi()
+        .example("operandi.scene.raycast origin:[0,5,0] direction:[0,-1,0]"),
     script("operandi.scene.snapshot", Items, "Reads the evaluated scene for a bridge to an outside renderer as JSON: render size, render camera, shown meshes with world matrix and revision, materials by tag, environment, lights, Replicators as scatters, Render Outputs; geometry: adds points, polygons, tags, UVs and normals; maps: all (or map names) adds those meshes' vertex maps.")
         .on_editor(
             "Read the evaluated scene as JSON (kit API 2, docs/KITS.md): time {current, fps, start, end} (seconds), render {width, height, samples}, camera {world rows, fov (horizontal degrees), projection, lens_shift, focus_distance, dof, aperture_radius}, materials {tag: values, image files and OSL texture shaders (albedo_osl, roughness_osl, metallic_osl, specular_osl, opacity_osl, bump_osl) for inputs that change across a surface}, environment {image, intensity} or {kind, zenith, sky, ground, nadir, horizon, sky_exponent, ground_exponent, sun, sun_light, haze, disc_size, disc_color, disc_in_scatter, sky_gamma, clamp_sky_brightness, ground_albedo, intensity, visible_to_camera} or null, lights [{id, name, kind, world, intensity, color, shadows, sizes and angles}], scatters [{id, replicator, source, count, revision, matrices}], outputs [{id, name, effect, max_depth, occlusion_range, cryptomatte, filename, format}], meshes [{id, name, parent, visible, world, revision, instance_of, render {camera, shadows, reflection, refraction}}]. It reads the scene renders read (mesh stacks, animation at the current time). geometry adds points, polygons, tags, uvs and normals (per polygon corner) for those meshes. maps:all (or map names) adds maps [{name, kind (uv, weight, color), domain (point or corner), values (null where unset), selected (UV maps)}] to those meshes, in the mesh's vertex map order, following the render subdivision; maps it can't send are listed in notes [{name, kind, reason}]. matrices: none (or scatter ids) leaves the copies' rows out of the other scatters, so a bridge that polls asks for them only when a scatter's revision changed. lxo:true adds the records an LXO import kept for kits. transforms:true answers only where things are, without evaluating materials, geometry or the environment: camera, lights and meshes {id, visible, world}, cheap enough for every tick.",
@@ -340,7 +350,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("item.name", Items, "Renames the active item.")
         .undo()
         .headless(
-            "Rename the active item, a shader-tree layer, or a Mesh Stack or selection operation.",
+            "Rename the active item or another one, a shader-tree layer, or a Mesh Stack or selection operation.",
             &[
             jreq("name", "string", "New name, 1–1024 bytes."),
             jopt(
@@ -348,7 +358,7 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "integer",
                 "A shader-tree layer id to rename instead (Operandi's own argument).",
             ),
-            jopt("item", "string", "A mesh operation op:<item>:<op> or selection operation selop:<id>."),
+            jopt("item", "item reference", "An item id, a mesh operation op:<item>:<op> or a selection operation selop:<id>; default the active item."),
         ],
         )
         .example("item.name Base"),
@@ -420,7 +430,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .headless(
             "Add a new falloff item (Linear, Radial, Cylinder or Noise) placed where the mesh is and fitted to the operation's shape, and link it into the operation's Falloffs as a new row on top. The falloff shapes only the operations it is linked to.",
             &[
-            jreq("type", "string", "linear, radial, cylinder or noise; weightmap adds a Weight Map Falloff (set its map with meshop.falloffSet map:); group adds a new, empty falloff group."),
+            jreq("type", "string", "linear, radial, cylinder or noise; weightmap adds a Weight Map Falloff (set its map with meshop.falloffSet map:); the name of a kit's falloff (falloff.kit.loom.box) adds that one while its kit is on; group adds a new, empty falloff group."),
             jopt("op", "string", "The op, op:<item>:<op>; default the selected one."),
             jopt("group", "integer", "A falloff group's item id: work on that group's rows instead of the op's own."),
         ],
@@ -478,19 +488,21 @@ pub(super) const COMMANDS: &[Entry] = &[
         ],
         )
         .example("meshop.falloffMove falloff:7 position:0"),
-    script("meshop.falloffSet", Modeling, "Sets a falloff item's layers, or a Weight Map Falloff's map and strength.")
+    script("meshop.falloffSet", Modeling, "Sets a falloff item's layers, a Weight Map Falloff's map and strength, or a kit falloff's values.")
         .operandi()
         .undo()
         .headless(
-            "Set a falloff item's layers: {\"first\": <falloff>, \"added\": [[<falloff>, <mix>], ...]}, as scene files save them. Only Linear, Radial, Cylinder and Noise layers (and Invert) are taken. For a Weight Map Falloff, give map and/or strength instead.",
+            "Set a falloff item's layers: {\"first\": <falloff>, \"added\": [[<falloff>, <mix>], ...]}, as scene files save them. Only Linear, Radial, Cylinder and Noise layers (and Invert) are taken. For a Weight Map Falloff, give map and/or strength instead; for a falloff from a kit, give values.",
             &[
             jreq("falloff", "integer", "The falloff item's id."),
             jopt("layers", "object", "The layers, as JSON."),
             jopt("map", "string", "A Weight Map Falloff's weight map, by name; none reads no map (every point weighs 1)."),
             jopt("strength", "number", "A Weight Map Falloff's Strength, percent (100 = full)."),
+            jopt("values", "object", "Values of a kit's falloff, by key; the others stay."),
         ],
         )
-        .example("meshop.falloffSet falloff:7 map:Weight strength:50"),
+        .example("meshop.falloffSet falloff:7 map:Weight strength:50")
+        .example("meshop.falloffSet falloff:7 values:{{\"height\": 2}}"),
     script("meshop.falloffUnlink", Modeling, "Takes a falloff item out of a mesh operation's Falloffs; the falloff item stays.")
         .operandi()
         .undo()

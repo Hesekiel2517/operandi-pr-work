@@ -965,20 +965,20 @@ dev-dependency of operandi-cycles for its example renderer.
 | fmt | 12.1.0 | MIT | inside OpenImageIO | [source](https://github.com/fmtlib/fmt) |
 | robin-map | 1.3.0 | MIT | inside OpenImageIO | [source](https://github.com/Tessil/robin-map) |
 | libdeflate | 1.18 | MIT | inside OpenImageIO, OpenEXRCore | [source](https://github.com/ebiggers/libdeflate) |
-| zlib | 1.3.1 | Zlib | inside OpenImageIO, OpenColorIO | [source](https://zlib.net) |
+| zlib | 1.3.1 | Zlib | inside OpenImageIO, OpenColorIO, libopenvdb | [source](https://zlib.net) |
 | zstd | 1.5.7 | BSD-3-Clause | inside OpenImageIO, OpenColorIO, liboperandi_cycles | [source](https://github.com/facebook/zstd) |
 | yaml-cpp | 0.8.0 | MIT | inside OpenColorIO | [source](https://github.com/jbeder/yaml-cpp) |
 | Expat | 2.7.5 | MIT | inside OpenColorIO | [source](https://github.com/libexpat/libexpat) |
 | minizip-ng | 4.2.2 | Zlib | inside OpenColorIO | [source](https://github.com/zlib-ng/minizip-ng) |
 | pystring | 1.1.3 | BSD-3-Clause | inside OpenColorIO | [source](https://github.com/imageworks/pystring) |
 | OpenVDB (with NanoVDB) | 13.0.0 | Apache-2.0 | libopenvdb (the same file the USD build ships); NanoVDB's headers inside liboperandi_cycles and Cycles' kernels | [source](https://github.com/AcademySoftwareFoundation/openvdb) |
+| c-blosc | 1.21.1 | BSD-3-Clause (with FastLZ and Bitshuffle, MIT; its LZ4, BSD-2-Clause) | inside libopenvdb | [source](https://github.com/Blosc/c-blosc) |
 
 Versions come from the pack's `deps.md`; "inside" entries were confirmed by
 the version strings in the built libraries (2026-11-05). OpenVDB was added
 for smoke, fire and VDB Volumes in renders (physics stage 7, 2026-12-22);
-its version is the one the USD table lists, to be re-checked against the
-pack's `deps.md` on the first Mac build, together with any library it
-brings along (such as Blosc). OpenImageIO's own
+its version, and those of the c-blosc and zlib built into it, were checked
+on the first Mac build (2026-12-24). OpenImageIO's own
 list of code it borrows is in `docs/licenses/native/openimageio-3.1.16.0/THIRD-PARTY.md`.
 Re-check this table whenever `build-cycles.sh` changes its pinned commit.
 
@@ -1037,7 +1037,7 @@ Imath, OpenEXR, OpenImageIO, OpenColorIO, OpenJPH) are the same files.
 | OpenUSD | 26.08 | TOST-1.0 | libusd_ms | [source](https://github.com/PixarAnimationStudios/OpenUSD) |
 | OpenSubdiv | 3.7.0 | TOST-1.0 | libosdCPU, libosdGPU | [source](https://github.com/PixarAnimationStudios/OpenSubdiv) |
 | MaterialX | 1.39.4 | Apache-2.0 | libMaterialX* | [source](https://github.com/AcademySoftwareFoundation/MaterialX) |
-| OpenVDB | 13.0.0 | Apache-2.0 | libopenvdb | [source](https://github.com/AcademySoftwareFoundation/openvdb) |
+| OpenVDB | 13.0.0 | Apache-2.0 | libopenvdb (with c-blosc and zlib, listed under Cycles) | [source](https://github.com/AcademySoftwareFoundation/openvdb) |
 | CPython | 3.13.13 | PSF-2.0 | inside liboperandi_usd (symbols only) | [source](https://github.com/python/cpython) |
 
 ## Hydra renderer kit (2026-11-29, `kits/hydra`)
@@ -1418,7 +1418,8 @@ its source and keeps its notice.
 - Auto Part by Distance (`polygons/auto_part.rs`): AutoPartByDistance at
   b99d7e4, MPL-2.0.
 - Random falloff (`deformers/falloff_random.rs`): RandomFalloff at 25cc815,
-  MPL-2.0.
+  MPL-2.0. The example kit `examples/kits/random_falloff` is the same port
+  in Python, also MPL-2.0.
 - Heat Weight (`deformers/heat_weight.rs`) and the Geodesic Weight Advanced
   Solver (`geometry/heat_geodesic.rs`): only the idea of the heat_weight kit
   (weights from geodesic distance); the solver is written from the paper
@@ -1546,6 +1547,23 @@ Operandi's own `run(mesh, channels)` API. The MCP tools (`pymeshop_*`,
 MIT text is in `LICENSES/MIT-pyMop.txt` and at the top of
 `meshop_runtime.py`. No new crate.
 
+## Python Mesh Op presets and particles from pyMop (2026-12-24, `operandi-core/src/meshops/python_presets/`)
+
+Eight shipped presets are rewritten from pyMop's presets of the same
+names (`py_nodes/py_mop_presets` and `py_nodes/py_mop/presets` in
+https://github.com/Pixel-Fondue/modini; Copyright (c) 2020 ShawnFrueh;
+MIT): Detriangulate, Gradient Channel, Icosahedron, Particle to Vert,
+Plexus, Recaman's Sequence, ReOrient Mesh and Spin Edge. Each keeps the
+original's idea and, where it has one, its algorithm (Icosahedron's
+golden rectangles, Plexus's shuffled nearest links, Recaman's
+half-circles, Spin Edge's rotated outline), written for Operandi's
+`run(mesh, channels)` API; none of the Modo mesh API, storage objects or
+visitors is used. The particles a script reads (`particles`, also
+`particle_list`, `operandi-core/src/meshops/meshop_python_particles.rs`
+and `Particles` in `operandi-python/src/meshop_runtime.py`) follow the
+idea of pyMop's `particle_list`, with Operandi's own data. The MIT text
+is in `LICENSES/MIT-pyMop.txt`. No new crate.
+
 ## Convert to Instancer from h3d_propagate_tools (2026-11-30, `operandi-core/src/duplication/best_fit.rs`)
 
 `best_fit.rs` (the best-fit rigid transform with one uniform scale, the
@@ -1571,7 +1589,8 @@ feature after the feature freeze.
 - **parry3d 0.31.1** (Apache-2.0): Rapier's collision library; used directly
   from stage 1 (convex hulls and decomposition).
 - **postcard 1.2.0** (MIT OR Apache-2.0): the binary form of a solver
-  checkpoint.
+  checkpoint, and of a worker kit's calls into Operandi
+  (`operandi-python/src/kit_wire.rs`).
 - **zstd 0.13.6**, zstd-safe 7.4.2 (BSD-3-Clause), zstd-sys 2.2.0+zstd.1.6.0
   (BSD-3-Clause AND BSD-2-Clause; builds the zstd C library with `cc`,
   already in the tree): `.opsim` chunk compression.

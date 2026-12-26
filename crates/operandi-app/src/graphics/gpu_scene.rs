@@ -1789,7 +1789,9 @@ impl MaterialLooks {
                 tree
             }
             // The Library left out, references resolved (layer menu §4).
-            _ => scene.shader_tree.resolved().into_owned(),
+            _ => scene
+                .with_shown_images(scene.shader_tree.resolved())
+                .into_owned(),
         });
         looks.mapped &= untouched;
         looks.untextured_tree = looks.tree.as_ref().and_then(untextured_tree);
@@ -1820,6 +1822,7 @@ impl MaterialLooks {
                     width: 0,
                     height: 0,
                     colorspace: Default::default(),
+                    sequence: None,
                 };
                 looks.images.insert(id, image(&picture));
                 looks.graph_images.insert(path, id);
@@ -3920,6 +3923,11 @@ impl Resident {
         self.gpu_materials = Some((ptr, version, m.clone()));
         Some(m)
     }
+    /// The average colour of scene image `id` as the viewport reads it now.
+    #[cfg(test)]
+    pub(crate) fn shown_average(&self, id: u64) -> Option<[f64; 4]> {
+        self.materials.images.get(&id)?.as_ref()?.average
+    }
     /// `set_materials` for the viewport: folds `scene`'s shader tree again
     /// only when the tree, the stored materials, the item hierarchy or the
     /// images changed, reading each image file once. `all_flat` shades every
@@ -6013,6 +6021,8 @@ struct Source<'a> {
     /// Patch polygons whose material has a program: their UVs.
     patch_uvs: std::cell::RefCell<Vec<(usize, PatchUv)>>,
     smoothing: &'a SmoothingSettings,
+    /// The mesh's hard edges, when shading breaks at them.
+    hard: Option<operandi_core::hard_edge_map::HardShading<'a>>,
     materials: &'a MaterialLooks,
     point_faces: Held<'a, operandi_core::topology_cache::PointFaces>,
     /// The polygon across each side (`plain_sides`).
@@ -6348,6 +6358,11 @@ impl<'a> Source<'a> {
             patch_looks: Default::default(),
             patch_uvs: Default::default(),
             smoothing,
+            hard: if full {
+                operandi_core::hard_edge_map::HardShading::whole(&item.mesh, smoothing)
+            } else {
+                operandi_core::hard_edge_map::HardShading::near(&item.mesh, smoothing)
+            },
             materials,
             point_faces: match lent {
                 Some(l) => Held::Lent(l.point_faces),
@@ -6523,7 +6538,9 @@ impl<'a> Source<'a> {
         operandi_core::shading::corner_normal(
             mesh,
             self.smoothing,
+            self.hard.as_ref(),
             f,
+            v,
             self.point_faces.of(v),
             flat,
             |g| {
@@ -7164,15 +7181,18 @@ fn selection_changes(
 
 /// Polygons whose own look changed between `old` and `new` (material,
 /// part, label, smooth), for the quick update; `None` when something it
-/// can't place changed (corner colours or normals, smoothing labels), so
+/// can't place changed (corner colours or normals, smoothing labels, hard
+/// edges), so
 /// the item is built again (Astra P6-002: Set Part or Set Material on an
 /// existing tag kept the old face colours).
 pub fn look_dirty_faces(old: &Mesh, new: &Mesh) -> Option<Vec<usize>> {
+    use operandi_core::hard_edge_map::hard_edges;
     let (a, b) = (&old.attributes, &new.attributes);
     if !operandi_core::Shared::same(a, b)
         && (a.corner_colors != b.corner_colors
             || a.corner_normals != b.corner_normals
-            || a.smoothing_labels != b.smoothing_labels)
+            || a.smoothing_labels != b.smoothing_labels
+            || hard_edges(old) != hard_edges(new))
     {
         return None;
     }
@@ -9190,6 +9210,57 @@ mod tests {
         assert!(face2.iter().all(|v| v.color == palette::solid()));
     }
 
+    /// KC-63: the view breaks smoothing at hard edges as exports and renders
+    /// do, whether the mesh is built whole or some polygons are rewritten,
+    /// and marking an edge rebuilds the drawn mesh.
+    #[test]
+    fn the_view_shades_hard_edges_as_exports_do() {
+        use operandi_core::hard_edge_map::set_hard_edges;
+        let soft = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 2).unwrap();
+        let mut hard = soft.clone();
+        // The outline of the first polygon.
+        let v = hard.faces[0].vertices.clone();
+        let outline = (0..v.len())
+            .map(|i| operandi_core::topology::edge_key(v[i], v[(i + 1) % v.len()]))
+            .collect();
+        set_hard_edges(&mut hard, outline);
+        assert_eq!(look_dirty_faces(&soft, &hard), None);
+        assert_eq!(look_dirty_faces(&hard, &soft), None);
+        let mut scene = operandi_core::Scene::default();
+        scene.new_mesh().unwrap();
+        scene.items[0].mesh = hard.into();
+        let item = &scene.items[0];
+        let materials = MaterialLooks::of(&scene);
+        for crease_by_hard_edges in [true, false] {
+            let wide = SmoothingSettings {
+                angle: 100.,
+                crease_by_hard_edges,
+                ..Default::default()
+            };
+            let want = operandi_core::shading::mesh_corner_normals(&item.mesh, &wide);
+            for full in [true, false] {
+                let source = Source::patched(
+                    item,
+                    DMat4::IDENTITY,
+                    &None,
+                    None,
+                    None,
+                    &wide,
+                    &materials,
+                    full,
+                    None,
+                );
+                for (f, face) in item.mesh.faces.iter().enumerate() {
+                    let flat = source.face_normal(f);
+                    for (c, &v) in face.vertices.iter().enumerate() {
+                        let n = source.corner_normal(f, v, flat);
+                        assert!((n - want[f][c]).length() < 1e-9, "polygon {f} corner {c}");
+                    }
+                }
+            }
+        }
+    }
+
     /// Selected polygons fill with the selection colour and carry the
     /// highlight mark (map alpha 0) so the shader puts it on top of the
     /// display style; the others carry none.
@@ -9864,6 +9935,7 @@ mod tests {
             width: 1,
             height: 1,
             colorspace: Default::default(),
+            sequence: None,
         });
         let green_image = Arc::new(ImageData::new(1, 1, vec![0, 255, 0, 255]));
         let green = |_: &operandi_core::backdrop::SceneImage| Some(green_image.clone());
@@ -9919,6 +9991,7 @@ mod tests {
             width: 2,
             height: 2,
             colorspace: Default::default(),
+            sequence: None,
         });
         scene
     }

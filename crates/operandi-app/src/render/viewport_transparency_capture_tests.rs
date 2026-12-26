@@ -345,7 +345,7 @@ enum Drawn {
 /// a Displacement layer of `value` on its material (Displacement Distance
 /// 0.3 m), drawn `drawn`. `None` without a graphics device. With
 /// `OPERANDI_CAPTURE_DIR` set, the view is also saved there as a PNG.
-fn displaced_cube_pixels(value: f64, drawn: Drawn) -> Option<usize> {
+fn displaced_cube_pixels(value: f64, drawn: Drawn, displacements: bool) -> Option<usize> {
     use crate::view_display::{Overlay, Style};
     use operandi_core::shader_tree::{
         Layer, Node, NodeKind, TextureEffect, TextureLayer, TextureSource,
@@ -353,6 +353,7 @@ fn displaced_cube_pixels(value: f64, drawn: Drawn) -> Option<usize> {
     let state = crate::performance_tests::headless_gpu()?;
     let mut a = Operandi::empty();
     a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
+    a.display.settings.drawing.displacements = displacements;
     for group in [
         &mut a.display.settings.active,
         &mut a.display.settings.inactive,
@@ -449,8 +450,8 @@ fn displaced_cube_pixels(value: f64, drawn: Drawn) -> Option<usize> {
 /// Whether pushing the cube out (`displaced_cube_pixels`) changes what it
 /// covers by more than a tenth. `None` without a graphics device.
 fn displacement_moves(drawn: Drawn) -> Option<(usize, usize, bool)> {
-    let flat = displaced_cube_pixels(0., drawn)?;
-    let pushed = displaced_cube_pixels(1., drawn).expect("graphics device");
+    let flat = displaced_cube_pixels(0., drawn, true)?;
+    let pushed = displaced_cube_pixels(1., drawn, true).expect("graphics device");
     let moved = (pushed as f64 - flat as f64).abs() > flat as f64 * 0.1;
     Some((flat, pushed, moved))
 }
@@ -465,6 +466,21 @@ fn displacement_moves_the_surface_in_advanced() {
         return;
     };
     assert!(moved, "displaced {pushed} vs flat {flat}");
+}
+
+/// GS-45: with Displacements off (Viewport Properties > Performance) the
+/// displaced box covers exactly what the flat one does, cage and
+/// subdivided alike.
+#[test]
+fn displacements_off_leaves_the_surface_where_it_is() {
+    for drawn in [Drawn::Cage, Drawn::Patches] {
+        let Some(flat) = displaced_cube_pixels(0., drawn, true) else {
+            println!("no graphics device; skipped");
+            return;
+        };
+        let off = displaced_cube_pixels(1., drawn, false).expect("graphics device");
+        assert_eq!(off, flat, "{drawn:?}");
+    }
 }
 
 /// VM-Q11 on a Subdivision surface: the subdivided surface moves too,

@@ -172,8 +172,12 @@ mod bevel_zero_weight_corners;
 mod big_mesh_probe;
 #[path = "big_scene_save.rs"]
 mod big_scene_save;
+#[path = "boolean_smoothed_cuts.rs"]
+mod boolean_smoothed_cuts;
 #[path = "booleans.rs"]
 mod booleans;
+#[path = "borrowed_selection.rs"]
+mod borrowed_selection;
 #[path = "box_haul.rs"]
 mod box_haul;
 #[path = "bridge_clean_spec.rs"]
@@ -256,6 +260,8 @@ mod curve_deformer_items;
 mod curve_edge_pieces;
 #[path = "curve_edit.rs"]
 mod curve_edit;
+#[path = "curve_extrude_bridge_1868.rs"]
+mod curve_extrude_bridge_1868;
 #[path = "curve_extrude_carry.rs"]
 mod curve_extrude_carry;
 #[path = "curve_fill_uvs.rs"]
@@ -475,6 +481,8 @@ mod gaussian_splats;
 mod generator_ops;
 #[path = "gradient.rs"]
 mod gradient;
+#[path = "gradient_fine_detail.rs"]
+mod gradient_fine_detail;
 #[path = "graph_edit.rs"]
 mod graph_edit;
 #[path = "graph_groups.rs"]
@@ -489,6 +497,8 @@ mod group_locators;
 mod group_material_extras;
 #[path = "grow_shrink_keeps_tool.rs"]
 mod grow_shrink_keeps_tool;
+#[path = "hard_edge_map.rs"]
+mod hard_edge_map;
 #[path = "haul.rs"]
 mod haul;
 #[path = "haul_assignments.rs"]
@@ -544,6 +554,8 @@ mod inset_clean_spec;
 mod inset_shift_tools;
 #[path = "instance_lod.rs"]
 mod instance_lod;
+#[path = "instance_mesh_stack.rs"]
+mod instance_mesh_stack;
 #[path = "instance_override.rs"]
 mod instance_override;
 #[path = "instance_select.rs"]
@@ -583,6 +595,14 @@ mod kit_api_contract;
 mod kit_commands;
 #[path = "kit_compatibility.rs"]
 mod kit_compatibility;
+#[path = "kit_event_tools.rs"]
+mod kit_event_tools;
+#[path = "kit_falloffs.rs"]
+mod kit_falloffs;
+#[path = "kit_falloffs_stack.rs"]
+mod kit_falloffs_stack;
+#[path = "kit_guide.rs"]
+mod kit_guide;
 #[path = "kit_hydra.rs"]
 mod kit_hydra;
 #[path = "kit_item_kinds.rs"]
@@ -603,6 +623,14 @@ mod kit_reach;
 mod kit_reference;
 #[path = "kit_renderers.rs"]
 mod kit_renderers;
+#[path = "kit_selection_steps.rs"]
+mod kit_selection_steps;
+#[path = "kit_sight.rs"]
+mod kit_sight;
+#[path = "kit_tools.rs"]
+mod kit_tools;
+#[path = "kit_whole_mesh.rs"]
+mod kit_whole_mesh;
 #[path = "kits.rs"]
 mod kits;
 #[path = "last_mesh.rs"]
@@ -934,6 +962,8 @@ mod new_primitives_oracles;
 mod new_primitives_session;
 #[path = "new_scene_clean_spec.rs"]
 mod new_scene_clean_spec;
+#[path = "new_texture_size.rs"]
+mod new_texture_size;
 #[path = "nits_batch_3.rs"]
 mod nits_batch_3;
 #[path = "nits_batch_4.rs"]
@@ -1028,6 +1058,8 @@ mod physics_cloth;
 mod physics_cloth_attach;
 #[path = "physics_constraint_axes.rs"]
 mod physics_constraint_axes;
+#[path = "physics_constraint_follow.rs"]
+mod physics_constraint_follow;
 #[path = "physics_constraints.rs"]
 mod physics_constraints;
 #[path = "physics_continua.rs"]
@@ -1048,14 +1080,26 @@ mod physics_fire_air;
 mod physics_fire_burn;
 #[path = "physics_fire_expansion.rs"]
 mod physics_fire_expansion;
+#[path = "physics_flame_life.rs"]
+mod physics_flame_life;
+#[path = "physics_flame_speed.rs"]
+mod physics_flame_speed;
+#[path = "physics_flow_force.rs"]
+mod physics_flow_force;
 #[path = "physics_forces.rs"]
 mod physics_forces;
 #[path = "physics_gpu.rs"]
 mod physics_gpu;
 #[path = "physics_grinder.rs"]
 mod physics_grinder;
+#[path = "physics_jelly.rs"]
+mod physics_jelly;
 #[path = "physics_job.rs"]
 mod physics_job;
+#[path = "physics_liquid_source.rs"]
+mod physics_liquid_source;
+#[path = "physics_liquid_take.rs"]
+mod physics_liquid_take;
 #[path = "physics_liquid_thickness.rs"]
 mod physics_liquid_thickness;
 #[path = "physics_motion_blur.rs"]
@@ -1070,6 +1114,8 @@ mod physics_particle_push;
 mod physics_particles;
 #[path = "physics_point_values.rs"]
 mod physics_point_values;
+#[path = "physics_replica_links.rs"]
+mod physics_replica_links;
 #[path = "physics_replicas.rs"]
 mod physics_replicas;
 #[path = "physics_rope.rs"]
@@ -1122,6 +1168,8 @@ mod physics_test_scenes;
 mod physics_time_scale;
 #[path = "physics_whitewater.rs"]
 mod physics_whitewater;
+#[path = "physics_whitewater_mist.rs"]
+mod physics_whitewater_mist;
 #[path = "pick_order.rs"]
 mod pick_order;
 #[path = "point_attributes.rs"]
@@ -1336,6 +1384,8 @@ mod selection_measured;
 mod selection_mixed_topology;
 #[path = "selection_next_loop.rs"]
 mod selection_next_loop;
+#[path = "selection_query.rs"]
+mod selection_query;
 #[path = "selection_sets.rs"]
 mod selection_sets;
 #[path = "set_material_existing.rs"]
@@ -1355,6 +1405,8 @@ mod shader_layer_menu;
 mod shader_settings;
 #[path = "shader_tree_stale_selection.rs"]
 mod shader_tree_stale_selection;
+#[path = "shapes_on_work_plane.rs"]
+mod shapes_on_work_plane;
 #[path = "shared_payloads.rs"]
 mod shared_payloads;
 #[path = "shots.rs"]
@@ -1410,12 +1462,16 @@ mod stab02c_activation;
 mod stack_falloff_drag_probe;
 #[path = "stack_graph_layout.rs"]
 mod stack_graph_layout;
+#[path = "stack_leftovers.rs"]
+mod stack_leftovers;
 #[path = "stack_level.rs"]
 mod stack_level;
 #[path = "stack_steps.rs"]
 mod stack_steps;
 #[path = "stack_unfold.rs"]
 mod stack_unfold;
+#[path = "state_query.rs"]
+mod state_query;
 #[path = "static_mesh.rs"]
 mod static_mesh;
 #[path = "statistics.rs"]
@@ -1438,6 +1494,8 @@ mod symmetry;
 mod symmetry_creation;
 #[path = "symmetry_movement.rs"]
 mod symmetry_movement;
+#[path = "symmetry_on_work_plane.rs"]
+mod symmetry_on_work_plane;
 #[path = "symmetry_phase2.rs"]
 mod symmetry_phase2;
 #[path = "symmetry_phase3.rs"]
@@ -1545,12 +1603,16 @@ mod uv_editing;
 mod uv_errors;
 #[path = "uv_map_paste.rs"]
 mod uv_map_paste;
+#[path = "uv_measured_rules.rs"]
+mod uv_measured_rules;
 #[path = "uv_ops.rs"]
 mod uv_ops;
 #[path = "uv_project_relax.rs"]
 mod uv_project_relax;
 #[path = "uv_seams_symmetry.rs"]
 mod uv_seams_symmetry;
+#[path = "uv_several_meshes.rs"]
+mod uv_several_meshes;
 #[path = "uv_straighten.rs"]
 mod uv_straighten;
 #[path = "uv_tools_spec.rs"]
@@ -1600,6 +1662,8 @@ mod weight_map_values;
 mod weld_drag;
 #[path = "workflow.rs"]
 mod workflow;
+#[path = "workplane_bookmarks.rs"]
+mod workplane_bookmarks;
 #[path = "workplane_edit.rs"]
 mod workplane_edit;
 #[path = "workplane_fit.rs"]

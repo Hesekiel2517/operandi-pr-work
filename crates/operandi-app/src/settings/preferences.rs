@@ -240,8 +240,11 @@ pub enum Page {
     NodeGraph,
     /// Defaults > Default Tools (PNT-214).
     DefaultTools,
+    /// Kits > the kit named in [`PreferencesUi::kit`] (kit_setting_page.rs).
+    Kit,
 }
 impl Page {
+    /// Operandi's own pages.
     pub const ALL: [Self; 21] = [
         Self::Input,
         Self::Remapping,
@@ -271,6 +274,8 @@ impl Page {
 #[derive(Default)]
 pub struct PreferencesUi {
     pub page: Page,
+    /// The id of the kit whose page [`Page::Kit`] is.
+    pub(crate) kit: String,
     /// The scheme last loaded or saved (also kept in the colour file).
     pub scheme: Option<color_theme::Scheme>,
     /// That scheme's colours, to tell whether the user has edited since.
@@ -299,6 +304,66 @@ impl crate::Operandi {
         // explanation; the window opens on the whole list.
         self.preferences_ui.color_filter.clear();
     }
+    /// The Preferences window, open at `page`.
+    pub(crate) fn open_preferences_page(&mut self, page: Page) {
+        self.open_preferences();
+        self.preferences_ui.page = page;
+    }
+    /// The window's list of pages. With kits' pages in it, it scrolls once
+    /// it is taller than `room`, what the app window has for it.
+    fn preferences_page_list(&mut self, ui: &mut egui::Ui, room: f32) {
+        let kits = self.kit_setting_pages();
+        let shown = &mut self.preferences_ui;
+        if shown.page == Page::Kit && !kits.iter().any(|(id, _)| *id == shown.kit) {
+            // Its kit went off.
+            shown.page = Page::default();
+        }
+        if kits.is_empty() {
+            return self.own_page_list(ui);
+        }
+        // The list may be taller than the page beside it, as it is without
+        // kits.
+        ui.set_max_height(room.max(200.));
+        egui::ScrollArea::vertical()
+            .id_salt("preferences-pages")
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                self.own_page_list(ui);
+                self.kit_setting_page_list(ui, &kits);
+            });
+    }
+    /// Operandi's own pages.
+    fn own_page_list(&mut self, ui: &mut egui::Ui) {
+        let page = &mut self.preferences_ui.page;
+        ui.selectable_value(page, Page::Input, "Input");
+        ui.indent("preferences-input", |ui| {
+            ui.selectable_value(page, Page::Remapping, "Remapping");
+            ui.selectable_value(page, Page::Selection, "Selection");
+            ui.selectable_value(page, Page::DistanceUnits, "Distance Units");
+            ui.selectable_value(page, Page::Grid, "Grid and Work Plane");
+            ui.selectable_value(page, Page::SpaceMouse, "3D Mouse");
+        });
+        ui.selectable_value(page, Page::Display, "Display");
+        ui.indent("preferences-display", |ui| {
+            ui.selectable_value(page, Page::Colors, "Colors");
+            ui.selectable_value(page, Page::ToolHandles, "Tool Handles");
+            ui.selectable_value(page, Page::Overlays, "3D Information Overlays");
+        });
+        ui.label("Defaults");
+        ui.indent("preferences-defaults", |ui| {
+            ui.selectable_value(page, Page::Application, "Application");
+            ui.selectable_value(page, Page::AutoSave, "Auto-Save");
+            ui.selectable_value(page, Page::MeshItems, "Mesh Items");
+            ui.selectable_value(page, Page::Ui, "UI");
+            ui.selectable_value(page, Page::ToolSettings, "Tool Settings");
+            ui.selectable_value(page, Page::FileInfo, "Scene Save/Export");
+            ui.selectable_value(page, Page::DefaultTools, "Default Tools");
+        });
+        ui.selectable_value(page, Page::FileIo, "File I/O");
+        ui.selectable_value(page, Page::NodeGraph, "Node Graph");
+        ui.selectable_value(page, Page::Rendering, "Rendering");
+        ui.selectable_value(page, Page::ImagesPainting, "Images & Painting");
+    }
     /// Settings apply and save as they change; Close or Escape dismisses.
     pub(crate) fn preferences_window(&mut self, ctx: &egui::Context) {
         if !self.show_preferences {
@@ -319,35 +384,7 @@ impl crate::Operandi {
             ui.horizontal_top(|ui| {
                 ui.allocate_ui_with_layout(egui::vec2(120., height), top_down, |ui| {
                     ui.set_min_size(egui::vec2(120., height));
-                    let page = &mut self.preferences_ui.page;
-                    ui.selectable_value(page, Page::Input, "Input");
-                    ui.indent("preferences-input", |ui| {
-                        ui.selectable_value(page, Page::Remapping, "Remapping");
-                        ui.selectable_value(page, Page::Selection, "Selection");
-                        ui.selectable_value(page, Page::DistanceUnits, "Distance Units");
-                        ui.selectable_value(page, Page::Grid, "Grid and Work Plane");
-                        ui.selectable_value(page, Page::SpaceMouse, "3D Mouse");
-                    });
-                    ui.selectable_value(page, Page::Display, "Display");
-                    ui.indent("preferences-display", |ui| {
-                        ui.selectable_value(page, Page::Colors, "Colors");
-                        ui.selectable_value(page, Page::ToolHandles, "Tool Handles");
-                        ui.selectable_value(page, Page::Overlays, "3D Information Overlays");
-                    });
-                    ui.label("Defaults");
-                    ui.indent("preferences-defaults", |ui| {
-                        ui.selectable_value(page, Page::Application, "Application");
-                        ui.selectable_value(page, Page::AutoSave, "Auto-Save");
-                        ui.selectable_value(page, Page::MeshItems, "Mesh Items");
-                        ui.selectable_value(page, Page::Ui, "UI");
-                        ui.selectable_value(page, Page::ToolSettings, "Tool Settings");
-                        ui.selectable_value(page, Page::FileInfo, "Scene Save/Export");
-                        ui.selectable_value(page, Page::DefaultTools, "Default Tools");
-                    });
-                    ui.selectable_value(page, Page::FileIo, "File I/O");
-                    ui.selectable_value(page, Page::NodeGraph, "Node Graph");
-                    ui.selectable_value(page, Page::Rendering, "Rendering");
-                    ui.selectable_value(page, Page::ImagesPainting, "Images & Painting");
+                    self.preferences_page_list(ui, ctx.content_rect().height() - 160.);
                 });
                 let (divider, _) =
                     ui.allocate_exact_size(egui::vec2(9., height), egui::Sense::hover());
@@ -386,6 +423,7 @@ impl crate::Operandi {
                         Page::ImagesPainting => self.images_painting_page(ui),
                         Page::DefaultTools => self.default_tools_page(ui),
                         Page::NodeGraph => self.node_graph_page(ui),
+                        Page::Kit => self.kit_setting_page(ui),
                     });
                     self.pref_rows_through_commands(before);
                 });
@@ -415,6 +453,7 @@ impl crate::Operandi {
         if let Some(error) = self.save_colors_when_released(pressed && !leaving) {
             self.color_status(error);
         }
+        self.keep_kit_setting_edits(pressed && !close);
         if open_input_map {
             self.show_preferences = false;
             self.open_input_map();
@@ -1018,20 +1057,21 @@ impl crate::Operandi {
                 u.rounding = factory.rounding;
                 u.fixed_increment = factory.fixed_increment;
                 u.color_units = factory.color_units;
+                u.color_display_space = factory.color_display_space;
                 u.factor = factory.factor;
                 u.up_axis = factory.up_axis;
                 note(self.units_preferences.save(&paths.units_preferences()));
             }
             Page::Grid => {
-                let kept = self.units_preferences;
+                let factory = crate::units_preferences::UnitsPreferences::default();
                 let u = &mut self.units_preferences;
-                *u = Default::default();
-                u.distance = kept.distance;
-                u.rounding = kept.rounding;
-                u.fixed_increment = kept.fixed_increment;
-                u.color_units = kept.color_units;
-                u.factor = kept.factor;
-                u.up_axis = kept.up_axis;
+                u.grid_type = factory.grid_type;
+                u.grid_size = factory.grid_size;
+                u.preferred_plane = factory.preferred_plane;
+                u.preferred_bias = factory.preferred_bias;
+                u.lock_preferred = factory.lock_preferred;
+                u.locked_offset = factory.locked_offset;
+                u.increments = factory.increments;
                 note(self.units_preferences.save(&paths.units_preferences()));
             }
             Page::Display => {
@@ -1039,6 +1079,10 @@ impl crate::Operandi {
                 self.viewport_preferences = Default::default();
                 self.reflatten_views(flatness);
                 note(self.viewport_preferences.save(&paths.viewport_display()));
+                // Viewport Fit Factor's row is here, its value in the units.
+                self.units_preferences.fit_factor =
+                    crate::units_preferences::UnitsPreferences::default().fit_factor;
+                note(self.units_preferences.save(&paths.units_preferences()));
             }
             Page::Colors => {
                 theme::set_overrides(&color_theme::Overrides::new());
@@ -1168,6 +1212,10 @@ impl crate::Operandi {
                 }
             }
             Page::NodeGraph => note(self.reset_node_graph_preferences()),
+            Page::Kit => {
+                let kit = self.preferences_ui.kit.clone();
+                note(self.reset_kit_settings(&kit));
+            }
             Page::Ui => {
                 // Lit Button Transparency's row is on the Colors page, so it
                 // resets there.
@@ -1184,8 +1232,14 @@ impl crate::Operandi {
     /// Every page back to factory values (Edit > Reset Preferences…). The
     /// input map, saved colour schemes and viewport presets are kept.
     pub(crate) fn reset_all_preferences(&mut self) {
+        let mut unsaved = None;
         for page in Page::ALL {
             self.reset_page(page);
+        }
+        for (kit, _) in self.kit_setting_pages() {
+            if let Err(error) = self.reset_kit_settings(&kit) {
+                unsaved = Some(error);
+            }
         }
         let factory_snapping = crate::snapping::SnappingPreferences::default();
         self.snapping = factory_snapping;
@@ -1193,7 +1247,10 @@ impl crate::Operandi {
             .snapping
             .save(&self.environment.paths().snapping_preferences());
         self.apply_preferences();
-        self.status = "Preferences reset to factory values".into();
+        self.status = match unsaved {
+            None => "Preferences reset to factory values".into(),
+            Some(error) => format!("Reset; could not save: {error}"),
+        };
     }
     /// Make the live state follow the preferences after a reset.
     fn apply_preferences(&mut self) {

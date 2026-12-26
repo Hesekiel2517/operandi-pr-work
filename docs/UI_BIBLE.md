@@ -301,7 +301,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   it. [ref] Popover vs floating window: section 13.
 - **UIC-62** An unpinned panel popover stays open until a click outside
   (the maintainer, 2026-12-10). **Force Roll-Off** in Preferences > Defaults > UI
-  also closes it when the pointer leaves by more than 8 px. Field menus and
+  also closes it when the pointer leaves by more than 8 px. Exception: the
+  Dynamic Toolbox while Space is held (UIC-66) stays until the key comes up.
+  Field menus and
   colour pickers have their own dismissal rules.
 - **UIC-63** Alt+Space (Option+Space on macOS) opens the **Windows pie**
   (fold-away Left/Right/Lower viewport zones and layout switching, PR #129).
@@ -315,20 +317,34 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   popovers come back on the next launch. [ref]
 - **UIC-65** A popover whose content becomes empty hides itself, and shows
   again by itself when content returns. [ref]
-- **UIC-66** A tap or hold of **Space** toggles a pinned, draggable
-  **Mini Properties** popover at the pointer: the active tool's short list
-  of properties, or the selected item's when no tool is on. Only Space or
-  its x closes it (not Esc, clicks or the pointer leaving; it overrides
-  UIC-62). **Q** and **Esc** drop the active tool. **Alt+Shift+Space**
-  cycles selection modes. [ref] (the maintainer, 2026-11-10, curve tool thread.)
-  Its bottom-right corner drags to resize it; it keeps its top-left corner
-  while you drag, and opens at that size until you quit. (the maintainer,
-  2026-11-24, issue #8.)
+- **UIC-66** A tap of **Space** shows and hides **Mini Properties**, which
+  is the floating **Tool Properties** panel (TMB-29): one panel, with
+  every row, the active tool's name at the top. In Compact and Collapsed
+  it hides or brings back the panel that opened with the tool; hidden, it
+  stays hidden for that tool and returns with the next. In Open it opens
+  the panel as well as the docked Tool Properties, and it stays until
+  Space or its circle closes it (not Esc, clicks or the pointer leaving;
+  it overrides UIC-62). With no tool on it shows the active item's Name
+  and Item Transform under the item's name, also with nothing picked. It
+  opens where it was last left, not at the pointer. **Q** and **Esc** drop
+  the active tool. **Alt+Shift+Space** cycles selection modes. [OP]
+  **Holding Space** (0.2 s) opens the **Dynamic Toolbox** beside the
+  pointer, tool on or not, and letting go closes it; the tap acts when the
+  key comes up. While held, clicks outside don't close it (it overrides
+  UIC-62) and dragging its strip moves it without pinning it (UIC-185);
+  its circle, its pencil or Ctrl+` keeps it open. Clicking a tool starts
+  the tool; a Tool Properties panel that opens by itself for it waits for
+  the release. A toolbox that was open already is left alone. Key Toggles
+  off turns the hold off. (the maintainer, 2026-12-25.)
+  (the maintainer, 2026-12-24; replaces the separate short-list popover at the
+  pointer of 2026-11-10 and 2026-11-24, whose code is kept, switched off.)
+  Its background is slightly see-through (95% solid, on top of Popup
+  Transparency); its text and fields stay solid. (the maintainer, 2026-12-24.)
   Its key is the Input Map's **Mini Properties** action: **Space** by
   default, but remappable like any other key, and plain Space can be bound
   to any action (for example Space for Select Next Mode and Shift+Space
   for Items). Whatever key opens it closes it. (the maintainer, 2026-11-30.)
-  **C** (Channel Haul) opens the same popover as the **Channel Haul
+  **C** (Channel Haul) opens a popover of its own, the **Channel Haul
   panel**: one row per channel being hauled (name, value you can drag or
   type, a yellow dot on a value changed since the panel opened that puts
   it back when clicked). It opens centred just above the bottom of the 3D
@@ -1168,6 +1184,32 @@ Added 2026-11-14, the maintainer's OK.
   another unpinned popover closes the first. [OP] Viewport Properties
   opened with O is centred on the pointer, not hung by its corner near it
   (the maintainer 2026-12-02, #427 for GitHub #212).
+- **UIC-333** **Find** (Cmd+F, Ctrl+F on Windows and Linux) is one search at
+  the pointer for commands, items and Shader Tree rows. Its sections keep one
+  order: Commands (the mode's own first), Convert To (the other component
+  modes' commands), Scene, Sets, Parts and Maps, Shader Tree,
+  Panels, Layouts and Files, Commands in other modes. Kits' commands are in
+  Commands, each with its kit's name, while the kit is on. It stays open until
+  a pick, Esc, its key or a click outside; Force Roll-Off (UIC-62) doesn't
+  apply. A Convert To header says what the selection gives before
+  the click (polygons give their outline). The user's selection and mode
+  come back afterwards, except going up to polygons, which takes only whole
+  polygons and ends in Polygons mode. A row that can't run is greyed with
+  the reason. A pick is shown in its list: closed groups open and the panel
+  comes to the front; a closed Shader Tree panel opens. (the maintainer, 2026-12-25.)
+- **UIC-334** **Tips** is a floating window of its own kind: one picture,
+  a title and one or two sentences, with the arrows and "1 of 4" at the
+  bottom center, **Don't show this again** at the bottom right, and **Try
+  It** at the bottom left when there is something to open. It opens by
+  itself at launch, last: after the first frame, the recovery question, the
+  crash prompt and the update question, and never on top of another. Each
+  launch shows the next tip. The checkbox stops that, but a tip marked as
+  news still shows once, after the update that brings it. Help > Tips opens
+  it any time. Esc closes it (exception to UIC-183: nobody asked for it to
+  open), and Left and Right change the tip. Try It opens the panel beside
+  it, pinned where it can be, and the window stays. Keys in a tip are the
+  user's own, and a tip never names another app. (the maintainer,
+  2026-12-25.)
 - **UIC-182** **Changes in a popover apply live**, as you make them. No OK,
   Cancel or Apply. Each change is one undo step (a whole drag counts as one).
   Closing it, any way, keeps the changes. Esc during a drag cancels only that
@@ -1196,7 +1238,9 @@ Added 2026-11-14, the maintainer's OK.
   moving one pinned with its circle, or being edited, isn't remembered. The
   strip's circle and pencil take only a click let go without a drag; a drag
   from them moves the popover
-  (the maintainer, 2026-12-24).
+  (the maintainer, 2026-12-24). Exception: dragging the Dynamic Toolbox
+  while Space is held (UIC-66) moves it without pinning it
+  (the maintainer, 2026-12-25).
 - **UIC-187** **Popovers never tear off.** No grip, no dragging out into a
   floating window, no leaving the main window (this overrides UIC-71 for
   popovers). Only floating panels tear off or move outside the main window.
@@ -1464,6 +1508,10 @@ TMB-32, TMB-43..45.
   title strip drags it, its corner grip resizes it, and it comes back
   where and how big it was left; its circle drops the tool (revised
   2026-11-28/29, the maintainer).
+  **Auto-Show Tool Properties** (Preferences > Defaults > UI, on by
+  default) off: picking a tool in Compact or Collapsed doesn't open it,
+  only Space does (UIC-66), and its circle then just closes it. (the maintainer,
+  2026-12-24.)
 - **TMB-43..45** (added 2026-11-29) Tool Properties is also a panel
   kind: a tab in any panel group (beside Items), torn off, docked or
   floated; one at a time. While it is anywhere in the layout it is the
@@ -1672,3 +1720,5 @@ UIC-328 · 7 Viewports · Move cross on the transform handle's centre.
 UIC-329 · 7 Viewports · Viewport clicks act on mouse down; buttons on release.
 UIC-331 · 7 Viewports · Kit item drawings act like locators; kit colours, selection wins.
 UIC-332 · 7 Viewports · Value strip: dragged values at the view's bottom, Tab to type.
+UIC-333 · 13 Popovers · Find: one search for commands, items and Shader Tree rows.
+UIC-334 · 13 Popovers · Tips: a tip at launch and from Help > Tips.

@@ -1,17 +1,23 @@
 //! What a cloth's point values make its solver do (values.rs): `inflate`
-//! pushes along the normal, `stiffness` scales the springs, `pin` holds a
-//! point (and moves it to `pinX/Y/Z`), `goal` pulls it to `goalX/Y/Z` or
-//! its start place. The values are read once at the start of a frame;
-//! a rule that changes them takes hold in the next frame.
+//! pushes along the normal, `stiffness` scales the springs, `restScale`
+//! scales their rest lengths, `pin` holds a point (and moves it to
+//! `pinX/Y/Z`), `goal` pulls it to `goalX/Y/Z` or its start place. The
+//! values are read once at the start of a frame; a rule that changes them
+//! takes hold in the next frame.
 //!
-//! Every name and unit is Operandi's own and *provisional* (PHYS-Q37).
+//! Every name and unit is Operandi's own and *provisional* (PHYS-Q37,
+//! PHYS-Q65).
 
 use rapier3d::math::Vector;
 
-use crate::values::{GOAL, GOAL_AT, INFLATE, PIN, PIN_AT, STIFFNESS, Values};
+use crate::values::{GOAL, GOAL_AT, INFLATE, PIN, PIN_AT, REST_SCALE, STIFFNESS, Values};
 
 /// A pin value above this holds the point.
 const HELD: f32 = 0.5;
+/// The range a point's `restScale` is held to: a spring can shrink to a
+/// twentieth of its length or grow twentyfold (our own choice).
+pub const MIN_REST_SCALE: f32 = 0.05;
+pub const MAX_REST_SCALE: f32 = 20.0;
 /// The compliance (m/N) a spring of a cloth that doesn't stretch gets at
 /// stiffness 1/2: below 1, `stiffness` softens even such a cloth.
 /// Provisional.
@@ -25,6 +31,8 @@ pub(crate) struct Drive {
     pub inflate: Option<Vec<f32>>,
     /// Spring scale per point.
     pub stiffness: Option<Vec<f32>>,
+    /// Rest length scale per point.
+    pub rest_scale: Option<Vec<f32>>,
     /// Per point: held, and where it is at the end of the frame (where it
     /// starts on an axis without a target).
     pub held: Option<Vec<Option<Vector>>>,
@@ -49,6 +57,13 @@ impl Drive {
         let stiffness = channel(STIFFNESS)
             .filter(|d| d.iter().any(|v| *v != 1.0))
             .map(|d| finite(d, 1.0).into_iter().map(|v| v.max(0.0)).collect());
+        let rest_scale = channel(REST_SCALE)
+            .filter(|d| d.iter().any(|v| *v != 1.0 && v.is_finite()))
+            .map(|d| {
+                (finite(d, 1.0).into_iter())
+                    .map(|v| v.clamp(MIN_REST_SCALE, MAX_REST_SCALE))
+                    .collect()
+            });
         let held = channel(PIN)
             .filter(|d| d.iter().any(|v| *v > HELD))
             .map(|d| {
@@ -76,11 +91,13 @@ impl Drive {
         let drive = Drive {
             inflate,
             stiffness,
+            rest_scale,
             held,
             goal,
         };
         let any = drive.inflate.is_some()
             || drive.stiffness.is_some()
+            || drive.rest_scale.is_some()
             || drive.held.is_some()
             || drive.goal.is_some();
         any.then_some(drive)
@@ -89,7 +106,7 @@ impl Drive {
     /// Whether the cloth's springs or masses change: it needs a run of its
     /// own this frame.
     pub fn reshapes(&self) -> bool {
-        self.stiffness.is_some() || self.held.is_some()
+        self.stiffness.is_some() || self.rest_scale.is_some() || self.held.is_some()
     }
 
     /// Which points are held.
@@ -114,10 +131,18 @@ fn target(at: &[Option<&[f32]>; 3], i: usize, or: Vector) -> Vector {
 }
 
 /// The scale of the spring between `i` and `j`: the mean of their
-/// stiffness.
-pub(crate) fn pair_scale(stiffness: &[f32], i: u32, j: u32) -> f32 {
-    let at = |k: u32| stiffness.get(k as usize).copied().unwrap_or(1.0);
+/// `scale` (stiffness or rest scale; 1 past the end).
+pub(crate) fn pair_scale(scale: &[f32], i: u32, j: u32) -> f32 {
+    let at = |k: u32| scale.get(k as usize).copied().unwrap_or(1.0);
     0.5 * (at(i) + at(j))
+}
+
+/// `pairs` (two points and a rest length) with each rest length times
+/// the mean of its points' `scale` (`pair_scale`).
+pub(crate) fn scaled_rest(pairs: &[(u32, u32, f32)], scale: &[f32]) -> Vec<(u32, u32, f32)> {
+    (pairs.iter())
+        .map(|&(i, j, rest)| (i, j, rest * pair_scale(scale, i, j)))
+        .collect()
 }
 
 /// The compliance of a spring of `compliance` at `scale` (`pair_scale`);
