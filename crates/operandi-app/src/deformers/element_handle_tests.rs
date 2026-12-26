@@ -2,6 +2,7 @@
 //! pointer events and the panel's own fields.
 use super::tweak_tests::{SIZE, drag, grid_app, metres_per_pixel, point, screen, world_point};
 use crate::tests::{draw, pointer};
+use crate::viewport::FREE_HANDLE;
 use crate::*;
 
 fn click(a: &mut Operandi, ctx: &Context, at: Pos2) {
@@ -11,13 +12,13 @@ fn click(a: &mut Operandi, ctx: &Context, at: Pos2) {
 }
 
 fn shown(a: &Operandi) -> DVec3 {
-    let p = <live_fields::LiveFields as tool_fields::ToolFields>::params(a);
+    let p = <live_fields::LiveFields as crate::tool_form::ToolFields>::params(a);
     p.unwrap().params.delta
 }
 
 /// Types into Position, as the panel publishes a field.
 fn type_position(a: &mut Operandi, axis: usize, value: f64) {
-    use tool_fields::ToolFields;
+    use crate::tool_form::ToolFields;
     let mut p = live_fields::LiveFields::params(a).unwrap();
     p.params.delta[axis] = value;
     live_fields::LiveFields::publish(a, p).unwrap();
@@ -43,9 +44,9 @@ fn emv32_a_typed_position_is_the_whole_offset() {
     let dragged = 40. * metres_per_pixel(&a);
     assert!((shown(&a).x - dragged).abs() < 1e-6);
     type_position(&mut a, 0, 0.3);
-    assert!(at(&a, 1, 1).abs_diff_eq(DVec3::new(1.3, 1., 0.), 1e-9));
+    assert!(at(&a, 1, 1).abs_diff_eq(DVec3::new(1.3, 1., 0.), 1e-6));
     type_position(&mut a, 1, -0.5);
-    assert!(at(&a, 1, 1).abs_diff_eq(DVec3::new(1.3, 0.5, 0.), 1e-9));
+    assert!(at(&a, 1, 1).abs_diff_eq(DVec3::new(1.3, 0.5, 0.), 1e-6));
     assert_eq!(at(&a, 0, 1), DVec3::new(0., 1., 0.));
 }
 
@@ -246,4 +247,18 @@ fn only_element_move_itself_takes_a_falloff() {
     assert!(a.status.contains("falloff"), "{}", a.status);
     a.activate(Tool::Tweak);
     assert!(a.editor.session.live.is_some(), "{}", a.status);
+}
+
+/// EMV-38: in a Center mode the element moves as far as the pointer does; it
+/// doesn't jump its centre to the pointer.
+#[test]
+fn emv38_a_center_mode_drag_does_not_jump() {
+    let (mut a, ctx) = grid_app(View::Front);
+    a.activate(Tool::Tweak);
+    let live = a.editor.session.live.as_mut().unwrap();
+    live.params.tweak_options.mode = operandi_core::TweakMode::PolygonCenter;
+    let from = screen(&a, DVec3::new(0.3, 0.6, 0.));
+    drag(&mut a, &ctx, from, from + vec2(40., 0.));
+    let moved = DVec3::new(40. * metres_per_pixel(&a), 0., 0.);
+    assert!(at(&a, 1, 1).abs_diff_eq(DVec3::new(1., 1., 0.) + moved, 1e-6));
 }

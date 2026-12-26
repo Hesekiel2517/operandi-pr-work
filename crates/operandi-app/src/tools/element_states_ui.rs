@@ -140,6 +140,11 @@ mod tests {
     fn save_and_delete_ask_first() {
         let mut a = Operandi::empty();
         a.run(Command::NewMesh);
+        a.editor.scene.active_mut().unwrap().mesh = operandi_core::Mesh {
+            vertices: vec![DVec3::ZERO, DVec3::X, DVec3::Y],
+            ..Default::default()
+        }
+        .into();
         a.run(Command::Activate(Tool::Tweak));
         let ctx = Context::default();
         let size = vec2(900., 700.);

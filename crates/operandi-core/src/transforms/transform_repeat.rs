@@ -125,7 +125,13 @@ impl Editor {
         let current = step.tool == Tool::Tweak
             && step.editable_in_fields
             && step.after == self.scene
-            && step.params.uv.is_some() == live.params.uv.is_some();
+            && step.params.uv.is_some() == live.params.uv.is_some()
+            // Symmetry turned on or off is for the next grab, as is the rest.
+            && step
+                .params
+                .tweak_plan
+                .as_ref()
+                .is_some_and(|plan| plan.symmetry == self.active_symmetry());
         current.then_some((live, step))
     }
 

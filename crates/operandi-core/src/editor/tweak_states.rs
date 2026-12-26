@@ -148,11 +148,17 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ToolMemory, TweakMode};
+    use crate::TweakMode;
+    use crate::tool_memory::ToolMemory;
 
     fn element_move() -> Editor {
         let mut e = Editor::default();
         e.dispatch(Command::NewMesh).unwrap();
+        e.scene.active_mut().unwrap().mesh = crate::Mesh {
+            vertices: vec![glam::DVec3::ZERO, glam::DVec3::X, glam::DVec3::Y],
+            ..Default::default()
+        }
+        .into();
         e.dispatch(Command::Activate(Tool::Tweak)).unwrap();
         e
     }

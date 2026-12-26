@@ -401,6 +401,11 @@ impl Operandi {
         p: Pos2,
         r: Rect,
     ) {
+        // EMV-34: a click without a move leaves everything where it is.
+        let live = self.editor.session.live.as_ref();
+        if p == start && live.is_none_or(|l| l.params.tweak.is_none()) {
+            return;
+        }
         let (_, _, _, forward) = self.camera.basis();
         let (origin, direction) = self.camera.ray(p, r);
         let along = direction.dot(forward);
@@ -408,6 +413,14 @@ impl Operandi {
             return;
         }
         let mut target = origin + direction * ((pick.at - origin).dot(forward) / along);
+        // In the Center modes the grab point isn't under the pointer: it
+        // moves as far as the pointer does.
+        if base.tweak_options.mode.centered() {
+            let Some(moved) = self.camera.view_plane_drag(pick.at, start, p, r) else {
+                return;
+            };
+            target = pick.at + moved;
+        }
         // SN-12: the grab point snaps like a handle; the grabbed element's
         // own points aren't targets.
         let grabbed: std::collections::BTreeSet<u32> = self

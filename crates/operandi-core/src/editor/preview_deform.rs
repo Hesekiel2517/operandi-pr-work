@@ -279,16 +279,20 @@ impl Editor {
                     }
                     if element_move && uv_space.is_none() {
                         crate::tweak::limit_to_selection(&mut plan, base_mesh, &scene.selection)?;
-                        if plan.moves.is_empty() && p.delta != DVec3::ZERO {
-                            return Err(
-                                "Element Move: only what is selected moves. Drag a selected element, or deselect everything first"
-                                    .into(),
-                            );
-                        }
                     }
                     plan
                 }
             };
+            if uv_space.is_none()
+                && self.takes_falloff(Tool::Tweak)
+                && plan.moves.is_empty()
+                && p.delta != DVec3::ZERO
+            {
+                return Err(
+                    "Element Move: only what is selected moves. Drag a selected element, or deselect everything first"
+                        .into(),
+                );
+            }
             let item = scene.active_mut().ok_or("Select a mesh")?;
             crate::tweak_apply(&mut item.mesh, base_mesh, &plan, offset)?;
             // With a morph picked the drag edits that morph (EMV-45).

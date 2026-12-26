@@ -431,7 +431,18 @@ impl Editor {
             self.session.tweaks = ToolTweaks::default();
             return;
         }
-        if let Some(start) = start {
+        // EMV-34: a click that takes hold of an element moved nothing, so
+        // there is nothing to undo.
+        let only_holds = |start: &TweakStart| {
+            let live = self.session.live.as_ref();
+            start.state.scene == self.scene
+                && live.is_some_and(|l| {
+                    l.tool == Tool::Tweak
+                        && l.params.tweak.is_some()
+                        && l.params.delta == glam::DVec3::ZERO
+                })
+        };
+        if let Some(start) = start.filter(|start| !only_holds(start)) {
             let changed = start.state.scene != self.scene
                 || self
                     .session_snapshot()
