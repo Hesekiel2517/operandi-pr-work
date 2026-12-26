@@ -369,6 +369,12 @@ impl OpKind {
                 .is_some_and(|d| d.effector_settings().iter().any(|f| f.key == k))
         };
         for (k, v) in changes {
+            if def
+                .as_ref()
+                .is_some_and(|d| d.unsupported_fields().contains(&k.as_str()))
+            {
+                return Err(format!("{}: “{k}” is not implemented yet", kind.label()));
+            }
             if !map.contains_key(k) && !moved(k) {
                 let names: Vec<_> = map.keys().cloned().collect();
                 return Err(format!(

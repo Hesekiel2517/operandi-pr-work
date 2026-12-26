@@ -743,6 +743,8 @@ mod mesh_cleanup_clean_spec;
 #[cfg(operandi_specs)]
 #[path = "mesh_commands_measured.rs"]
 mod mesh_commands_measured;
+#[path = "mesh_paint_instancer.rs"]
+mod mesh_paint_instancer;
 #[path = "mesh_paint_spec.rs"]
 mod mesh_paint_spec;
 #[path = "mesh_size_limit.rs"]
@@ -1100,6 +1102,8 @@ mod physics_grinder;
 mod physics_jelly;
 #[path = "physics_job.rs"]
 mod physics_job;
+#[path = "physics_liquid_asleep.rs"]
+mod physics_liquid_asleep;
 #[path = "physics_liquid_source.rs"]
 mod physics_liquid_source;
 #[path = "physics_liquid_take.rs"]
@@ -1120,6 +1124,12 @@ mod physics_particle_push;
 mod physics_particles;
 #[path = "physics_point_values.rs"]
 mod physics_point_values;
+#[path = "physics_reel_bugs.rs"]
+mod physics_reel_bugs;
+#[path = "physics_reel_mesh.rs"]
+mod physics_reel_mesh;
+#[path = "physics_reel_rules.rs"]
+mod physics_reel_rules;
 #[path = "physics_replica_links.rs"]
 mod physics_replica_links;
 #[path = "physics_replicas.rs"]

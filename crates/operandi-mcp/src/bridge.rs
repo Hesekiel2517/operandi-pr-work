@@ -103,6 +103,9 @@ pub struct Bridge {
     /// Inside the running app (attached): app-only jobs such as frame
     /// renders and playblasts are left for the app to run.
     pub attached: bool,
+    /// The app's read-only project query answer for `python_run`. The JSON
+    /// text can be "null"; `None` means there is no app to answer it.
+    pub project_paths_answer: Option<String>,
     /// The kits that run in their own processes (the app's, or `kits.rs`).
     pub kits: operandi_kit_host::KitCalls,
 }
@@ -196,6 +199,7 @@ impl Bridge {
             editor,
             document: Document { path: None, saved },
             attached: false,
+            project_paths_answer: None,
             kits: Default::default(),
         }
     }
@@ -676,12 +680,14 @@ impl Bridge {
     /// `python_run`: runs Python against a staged copy and returns what it printed.
     fn python_run(&mut self, args: &Map<String, Value>) -> Result<Value> {
         let code = req_str(args, "code")?.to_owned();
+        let project_paths_answer = self.project_paths_answer.clone();
         let mut printed = String::new();
         let kits = self.kits.clone();
         let mut out = self.staged(|e| {
             let outcome = operandi_python::run_blocking(
                 &mut crate::script_host::BridgeHost {
                     editor: e,
+                    project_paths_answer: project_paths_answer.as_deref(),
                     kits: &kits,
                 },
                 operandi_python::Source::file_text(code, "<bridge>"),
@@ -767,11 +773,13 @@ impl Bridge {
     /// `command_run` of a command that a kit's function runs: to its end,
     /// answering what it returned as `value`.
     fn kit_function(&mut self, script: operandi_python::Script) -> Result<Value> {
+        let project_paths_answer = self.project_paths_answer.clone();
         let kits = self.kits.clone();
         let mut outcome = operandi_python::Outcome::default();
         let mut out = self.staged(|e| {
             let mut host = crate::script_host::BridgeHost {
                 editor: e,
+                project_paths_answer: project_paths_answer.as_deref(),
                 kits: &kits,
             };
             outcome = operandi_python::run_to_end(&mut host, script);

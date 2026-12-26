@@ -24,6 +24,7 @@ use crate::flip::{FlipFrame, FlipId};
 use crate::mpm::{MpmFrame, MpmId};
 use crate::particles::{ParticleFrame, ParticleSystemId};
 use crate::rule_fields::{FieldSource, Fields, RuleField};
+use crate::setup::BodyId;
 use crate::setup::Vec3;
 use crate::values::{Values, valid_name};
 use crate::whitewater::{WhitewaterFrame, WhitewaterId};
@@ -57,12 +58,26 @@ impl RuleTarget {
 }
 
 /// A point `near()` measures to: where it is at `first_frame` and every
-/// frame after (the last one holds).
+/// frame after (the last one holds), from the item's own animation. When
+/// this simulation moves the item, `follows` says how, and `near()`
+/// measures to where the simulation has it (#2515).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RulePoint {
     pub name: String,
     pub first_frame: i32,
     pub positions: Vec<Vec3>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follows: Option<PointSource>,
+}
+
+/// What moves a rule point in the simulation.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum PointSource {
+    /// A dynamic body: the point is the body's position.
+    Body(BodyId),
+    /// A cloth or soft body: the point moves as the centre of its points
+    /// does, from `start`, that centre at the start frame (world).
+    Cloth { id: ClothId, start: Vec3 },
 }
 
 /// One rule as core gives it.
@@ -351,10 +366,55 @@ impl Scope for Element<'_> {
     }
 }
 
-/// The track's point at `frame`.
-fn point_at(p: &RulePoint, frame: i32) -> Vec3 {
+/// The track's point at `frame`, or where the simulation has it now when
+/// it moves the item and `fields` sees it there.
+fn point_at(p: &RulePoint, frame: i32, fields: &Fields) -> Vec3 {
     let k = (frame - p.first_frame).clamp(0, p.positions.len() as i32 - 1);
-    p.positions[k as usize]
+    let tracked = p.positions[k as usize];
+    match p.follows {
+        Some(PointSource::Body(id)) => fields.body_position(id).unwrap_or(tracked),
+        Some(PointSource::Cloth { id, start }) => match fields.cloth_centre(id) {
+            Some(now) => [0, 1, 2].map(|a| tracked[a] + now[a] - start[a]),
+            None => tracked,
+        },
+        None => tracked,
+    }
+}
+
+impl Rules {
+    /// The centre of each cloth a rule point follows, in `frames`: what
+    /// [`Fields::with_centres`] takes. Empty when no rule follows one.
+    pub(crate) fn cloth_centres(&self, frames: &[ClothFrame]) -> Vec<(ClothId, Vec3)> {
+        let followed = (self.rules.iter())
+            .flat_map(|r| r.points.iter())
+            .filter_map(|p| match p.follows {
+                Some(PointSource::Cloth { id, .. }) => Some(id),
+                _ => None,
+            });
+        let mut out: Vec<(ClothId, Vec3)> = Vec::new();
+        for id in followed {
+            if out.iter().any(|(c, _)| *c == id) {
+                continue;
+            }
+            let Some(f) = frames.iter().find(|f| f.cloth == id) else {
+                continue;
+            };
+            out.push((id, centre(&f.positions)));
+        }
+        out
+    }
+}
+
+/// The mean of `points`; the origin for none.
+pub fn centre(points: &[Vec3]) -> Vec3 {
+    let mut sum = [0.0f64; 3];
+    for p in points {
+        for a in 0..3 {
+            sum[a] += f64::from(p[a]);
+        }
+    }
+    let n = points.len().max(1) as f64;
+    sum.map(|v| (v / n) as f32)
 }
 
 /// The parts of one list of elements a rule reads and writes.
@@ -595,7 +655,7 @@ impl Rules {
             };
             let near = |at: &[usize]| -> Vec<Vec3> {
                 at.iter()
-                    .map(|&k| point_at(&rule.points[k], frame))
+                    .map(|&k| point_at(&rule.points[k], frame, fields))
                     .collect()
             };
             let (when_near, to_near) = (near(&rule.when_points), near(&rule.to_points));

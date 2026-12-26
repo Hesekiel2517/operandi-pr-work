@@ -19,7 +19,7 @@ interactive-tool side.
 - `bend.rs`: Bend (`xfrm.bend`).
 - `deform_finish.rs`: Jitter, Quantize, Radial and Linear Align, Relax.
 - `tweak.rs`: Tweak (key T), grab an element under the pointer without
-  selecting it.
+  selecting it. `tweak_maps.rs`: what it does to normal and morph maps.
 - `poly_haul.rs`, `poly_haul_modes.rs`: Poly Haul and its modes.
 - `smooth_step.rs`: what one iteration of Smooth does to each point;
   `smooth_preserve.rs`: its Preserve Volume.

@@ -26,11 +26,11 @@ Type in **When** or **To** and press Enter. Rules run in their order, so a later
 - `@cohesionLoad` is how hard a sticky particle was pulled against its **cohesion** in the frame, as a share of what it holds: 0.5 hangs at half its strength, above 1 it slipped. A rule such as **When** `@cohesionLoad > 0.8`, **Set** `cohesion`, **To** `0` lets a clump break apart for good once it is loaded too hard, instead of sticking again when it touches. Only items with a sticky particle get it.
 - `@x`, `@y`, `@z` are where it is, `@vx`, `@vy`, `@vz` how fast it moves along each axis, `@speed` how fast it moves, `@age` how many seconds a particle has lived, `@id` its number.
 - `frame`, `time` (seconds), `dt` (seconds per frame) and `pi`.
-- `near(Ember)` is the distance to the item named Ember, which may be animated. Put names with spaces in quotes: `near("Big Ember")`.
+- `near(Ember)` is the distance to the item named Ember, which may be animated. When this solver simulates Ember, it is measured to where the simulation has it: a dynamic body where it is now, and a cloth or soft body moved as the middle of its points has moved since the start. Put names with spaces in quotes: `near("Big Ember")`.
 - `posx(Ember)`, `posy(Ember)`, `posz(Ember)` are where that item is, for a target such as a cloth's `pinX` (see [Cloth](cloth.md#values-the-cloth-reads)).
 - `rand()` is a random number from 0 to 1, different for each particle and each frame, the same every time you simulate.
 - `density(Steam)`, `temperature(Steam)` and `fuel(Steam)` are what the [Smoke Domain](smoke-and-fire.md) named Steam holds where the particle or point is; `flowx(Steam)`, `flowy(Steam)`, `flowz(Steam)` are how fast its air moves there, in m/s. Outside the domain they are 0. See [Reading smoke and bodies](#reading-smoke-and-bodies).
-- `dist(Pan)` is how far the particle or point is from the surface of the body named Pan, in metres, below 0 inside it.
+- `dist(Pan)` is how far the particle or point is from the surface of the body named Pan, in metres, below 0 inside it. It names a rigid body; for a cloth or soft body, use `near()`.
 - `around(@burn, 0.05)` is the largest `burn` among the other particles or points of the same target within 0.05 m (0 when there are none). This is how something spreads from neighbour to neighbour: fire along a cloth, a glow through a heap of grains. The distance is a plain number.
 - `+ - * / % ^`, brackets, and `abs`, `min`, `max`, `clamp(x, low, high)`, `sqrt`, `sin`, `cos`, `floor`, `smoothstep(low, high, x)`, `if(condition, then, otherwise)`.
 - Comparisons `<`, `<=`, `>`, `>=`, `==`, `!=` give 1 or 0; join them with `&&` (and), `||` (or), `!` (not).

@@ -8,6 +8,8 @@ pub(crate) mod deform_panel;
 #[cfg(test)]
 pub(crate) mod deform_tab_tests;
 #[cfg(test)]
+mod element_handle_tests;
+#[cfg(test)]
 pub(crate) mod falloff_batch2_tests;
 #[cfg(test)]
 pub(crate) mod falloff_batch3_tests;

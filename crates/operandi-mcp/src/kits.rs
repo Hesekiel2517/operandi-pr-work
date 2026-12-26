@@ -106,6 +106,7 @@ impl HeadlessKits {
             };
             let mut host = BridgeHost {
                 editor: &mut bridge.editor,
+                project_paths_answer: bridge.project_paths_answer.as_deref(),
                 kits: &bridge.kits,
             };
             let error = match started {

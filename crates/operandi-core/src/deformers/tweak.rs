@@ -256,6 +256,12 @@ pub struct TweakOptions {
     /// Grab in a Wireframe view as if it were solid (EMV-01..07). Off, the
     /// far side can be grabbed there.
     pub always_raycast: bool,
+    /// Show the middle box of the handle, which moves freely in the view
+    /// (EMV-37).
+    pub center_handle: bool,
+    /// The Mix Mode of the tool's own falloff. Kept, but it changes
+    /// nothing: the added falloff's decides (EMV-41).
+    pub mix: crate::MixMode,
 }
 impl Default for TweakOptions {
     fn default() -> Self {
@@ -265,6 +271,8 @@ impl Default for TweakOptions {
             connect: TweakConnect::Ignore,
             shape: crate::FalloffShape::Linear,
             always_raycast: true,
+            center_handle: true,
+            mix: crate::MixMode::Multiply,
         }
     }
 }
@@ -519,6 +527,68 @@ pub(crate) fn tweak_plan_with(
         mirror,
         moves: crate::Shared::new(moves),
     })
+}
+
+/// EMV-41/42: mixes the falloff added on top into the plan's weights. Not
+/// cut off: a weight can pass 1 or go below 0, and points out of Range move
+/// where the result isn't 0. `scene` is the scene at the press.
+pub(crate) fn mix_falloff(
+    plan: &mut TweakPlan,
+    scene: &crate::Scene,
+    falloff: &crate::ActiveFalloff,
+    mix: crate::MixMode,
+) -> Result<()> {
+    let id = plan.grab.item;
+    let mesh = &scene.item(id).ok_or("Select a mesh")?.mesh;
+    let mut own = vec![0.; mesh.vertices.len()];
+    for &(v, w) in plan.moves.iter() {
+        own[v as usize] = w;
+    }
+    let across = |v: u32| {
+        let mirror = plan.mirror.as_ref()?;
+        let p = mesh.vertices[v as usize];
+        let far = mirror
+            .symmetry
+            .side(p, mirror.tolerance)
+            .is_some_and(|side| side != Side::Plane && side != mirror.primary);
+        far.then(|| mirror.symmetry.mirror(p))
+    };
+    let mixed = falloff.weights_over(&own, mix, scene, id, across)?;
+    let moves = (0..).zip(mixed).filter(|m| m.1 != 0.);
+    plan.moves = crate::Shared::new(moves.collect());
+    Ok(())
+}
+
+/// EMV-40: keeps only the planned points that `selection` holds, with their
+/// weights; nothing selected keeps them all. With Symmetry a selected
+/// point's counterpart moves too, so the mesh stays symmetric (ours).
+pub(crate) fn limit_to_selection(
+    plan: &mut TweakPlan,
+    mesh: &Mesh,
+    selection: &crate::Selection,
+) -> Result<()> {
+    let count = mesh.vertices.len();
+    let selected: Vec<u32> = selection
+        .points(mesh)
+        .into_iter()
+        .filter(|&v| (v as usize) < count)
+        .collect();
+    if selected.is_empty() {
+        return Ok(());
+    }
+    let mirror = tweak_mirror_points(mesh, &selected, plan.symmetry)?;
+    let mirrored = mirror
+        .iter()
+        .flat_map(|m| m.pairs.iter().map(|pair| pair.1));
+    let mut held = vec![false; count];
+    for v in selected.iter().copied().chain(mirrored) {
+        if let Some(on) = held.get_mut(v as usize) {
+            *on = true;
+        }
+    }
+    let moves = plan.moves.iter().filter(|m| held[m.0 as usize]);
+    plan.moves = crate::Shared::new(moves.copied().collect());
+    Ok(())
 }
 
 /// Places a tweak on `mesh`: each planned point at its press-time position

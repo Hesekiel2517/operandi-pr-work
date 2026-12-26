@@ -30,7 +30,7 @@ impl Editor {
             .session
             .live
             .as_ref()
-            .is_some_and(|l| !l.tool.card().layers.falloff)
+            .is_some_and(|l| !self.takes_falloff(l.tool))
         {
             return Err(crate::tool_card::falloff_refusal());
         }
@@ -102,7 +102,9 @@ impl Editor {
         if self.spatial_falloff.is_none() {
             return Err("Pick a falloff first".into());
         }
-        // FO-32: no effect on the first layer, so nothing re-applies.
+        // FO-32: no effect on the first layer, so nothing re-applies. With
+        // Element Move it sits on the tool's own falloff, and the next
+        // grab reads it (EMV-41).
         self.spatial_falloff_mix = mix;
         Ok(())
     }

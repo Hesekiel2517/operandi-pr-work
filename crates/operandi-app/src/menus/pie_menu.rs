@@ -864,7 +864,7 @@ impl Operandi {
                 .session
                 .live
                 .as_ref()
-                .is_none_or(|l| l.tool.card().layers.falloff);
+                .is_none_or(|l| self.editor.takes_falloff(l.tool));
             return (
                 unless(ok, "The active tool has no falloff; drop it first").map(str::to_owned),
                 Mark::Choice(active),
