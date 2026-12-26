@@ -982,6 +982,7 @@ impl Stepper {
         };
         self.flip_start =
             (self.cloths.is_some() && world.meets_cloth()).then(|| self.flip_state.clone());
+        world.wake_touched(&mut self.flip_state, (before, &solved.state));
         let taken: Vec<_> = (self.flip_state.iter_mut())
             .map(crate::flip_values::take)
             .collect();

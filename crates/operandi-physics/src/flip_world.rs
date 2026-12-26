@@ -365,6 +365,14 @@ impl FlipWorld {
         // The next liquid meets the bodies where this one left them.
         let mut now = std::borrow::Cow::Borrowed(now);
         for (n, (run, particles)) in self.runs.iter().zip(state.iter_mut()).enumerate() {
+            if taken
+                .get(n)
+                .is_some_and(|(ids, v)| crate::flip_sleep::asleep_in(ids.len(), v))
+            {
+                // Asleep and untouched (`wake_touched`): held still.
+                crate::flip_sleep::hold(particles);
+                continue;
+            }
             let mut afloat = self.carry(run, particles, (before, &now), &movers);
             let values = (taken.get(n)).map(|(ids, v)| StepValues::new(ids, v, &run.desc.values));
             self.step_run(
@@ -384,6 +392,22 @@ impl FlipWorld {
             }
         }
         pushes
+    }
+
+    /// Before the frame's step (flip_sleep.rs), with the particles'
+    /// values still on them: an asleep liquid that a moving body touches
+    /// where the frame ends wakes, and so does one a rule woke part of.
+    /// One still asleep then sleeps through the step.
+    pub fn wake_touched(&self, state: &mut [FlipFrame], (before, now): (&FrameState, &FrameState)) {
+        for (run, particles) in self.runs.iter().zip(state.iter_mut()) {
+            let touched = crate::flip_sleep::asleep(particles) && {
+                let placed = self.placed(run.d.dx, before, now, 1.0);
+                crate::flip_sleep::touched(particles, &placed, run.d.dx)
+            };
+            if touched || !crate::flip_sleep::asleep(particles) {
+                crate::flip_sleep::wake(particles);
+            }
+        }
     }
 
     /// Puts what each liquid takes in this frame (flip_take.rs, in the
