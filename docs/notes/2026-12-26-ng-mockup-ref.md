@@ -12,10 +12,12 @@
   the value centred; a value that can't be edited is its greyed number only.
   While a vector or colour port has a whole wire, its components take no wire
   on that side.
+  On a compact graph, double-clicking a node expands it to reach its values,
+  one node at a time, its ports drawn above its outline.
 
 ## Build log
 
 - Docs only (docs/design/node-graph). Branch ng-mockup-ref, Sylvain
-  2026-12-26. Spec: NG-17b (Q39 reversed), NG-90, NG-91, NG-94, NG-95, NG-29a, NG-120, NG-121, NG-123, NG-186,
+  2026-12-26. Spec: NG-17b (Q39 reversed), NG-90, NG-91, NG-94, NG-95, NG-29a, NG-120, NG-121, NG-123, NG-186, NG-76a,
   NG-179; Q60 settled. Mockup `mesh-stack-mockup.html` replaces
   `node-graph-mockup.html` (kept in Git history). Not in the app yet.
