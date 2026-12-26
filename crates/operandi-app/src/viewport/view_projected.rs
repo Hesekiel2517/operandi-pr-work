@@ -405,7 +405,8 @@ impl Operandi {
             ) else {
                 continue;
             };
-            let color = box_colour(self.plain_wire_as(items.active_now.contains(&id)));
+            let color = crate::item_extras_ui::draw_options_color(item)
+                .unwrap_or_else(|| box_colour(self.plain_wire_as(items.active_now.contains(&id))));
             let projector = self.camera.projector(items.r);
             for (i, [a, b]) in super::dense_box::box_edges(bounds, matrix)
                 .into_iter()

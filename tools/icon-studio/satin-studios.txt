@@ -91,6 +91,7 @@ bspline-replica satin-silver
 bspline-transform satin-silver
 build-skeleton satin-charcoal
 cable-geometry satin-charcoal
+cable-grow satin-charcoal
 cable-sim satin-charcoal
 center-all satin-silver
 center-mode satin-charcoal
@@ -276,6 +277,7 @@ item-list-mesh-light satin-silver
 item-list-mesh-stack satin-silver
 item-list-muscle satin-silver
 item-list-particle-emitter satin-charcoal
+item-list-particle-surface satin-charcoal
 item-list-particles satin-charcoal
 item-list-photometric-light satin-silver
 item-list-point-light satin-silver

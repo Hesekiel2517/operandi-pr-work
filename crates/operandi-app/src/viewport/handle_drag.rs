@@ -195,7 +195,9 @@ impl Operandi {
         tool: Tool,
         r: Rect,
     ) -> Option<Parameters> {
-        if axis == FREE_HANDLE {
+        if tool == Tool::Tweak {
+            self.update_element_handle(axis, base, start, p, r);
+        } else if axis == FREE_HANDLE {
             self.update_free_handle(base, start, p, tool, r);
         } else if is_off_handle(axis) {
             self.update_off_handle(axis, base, start, p, tool, r);
@@ -643,7 +645,10 @@ impl Operandi {
     /// until the next press (HM-12a). Shared by Move/Transform hauls and
     /// Tweak so they follow the same rule (HM-70).
     pub(crate) fn haul_lock_axis(&mut self, travel: Vec2) -> Option<DVec3> {
-        let axes = crate::draw_tools::plane_axes(self.actual_plane());
+        let mut axes = crate::draw_tools::plane_axes(self.actual_plane());
+        if let Some(turned) = self.camera.turned() {
+            axes = axes.map(|axis| turned.axes * axis);
+        }
         self.lock_axis_among(travel, axes)
     }
     /// `haul_lock_axis` choosing between two given axes (a plane handle's,
@@ -972,7 +977,7 @@ fn has_no_axis_drag(tool: Tool, axis: usize) -> bool {
         // gesture; only the move arrows (0..3) drag here.
         Tool::Sphere | Tool::Cylinder => axis >= 3,
         // Twist Bevel's handles have their own drags (twist_bevel_handles.rs).
-        // Tweak has no handles in TWK-1; it drags through its own gesture.
+        // Element Move's too (element_handle.rs).
         Tool::TwistBevel | Tool::PolyHaul | Tool::SketchExtrude | Tool::Tweak => true,
         // No handles: they drag anywhere (`update_off_handle`).
         Tool::Smooth | Tool::SymmetryTool | Tool::VertexColor => true,

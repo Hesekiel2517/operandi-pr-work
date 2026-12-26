@@ -408,10 +408,26 @@ impl Scene {
             .collect()
     }
 
-    /// IL-03 point 4: move the last item (just made) to directly after the
-    /// selected item, as its sibling. With nothing selected it stays at
-    /// the end of the root list. The render camera does not change.
+    /// Move the last item (just made) beside `anchor`, as its sibling:
+    /// directly before a child (NI-13), directly after a top-level item
+    /// and its children (IL-03 point 4, NI-14). Without an anchor it stays
+    /// at the end of the root list. The render camera does not change.
     pub(crate) fn place_new_item(&mut self, anchor: Option<u64>, render_camera: Option<u64>) {
+        let before = anchor
+            .and_then(|a| self.item(a))
+            .is_some_and(|a| a.parent.is_some());
+        self.place_last_item(anchor, before, render_camera);
+    }
+
+    /// Move the last item (just made) to directly before or after `anchor`
+    /// in the list, as its sibling; without an anchor it stays at the end
+    /// of the root list. The render camera does not change.
+    pub(crate) fn place_last_item(
+        &mut self,
+        anchor: Option<u64>,
+        before: bool,
+        render_camera: Option<u64>,
+    ) {
         let Some(new) = self.items.pop() else {
             return;
         };
@@ -419,7 +435,7 @@ impl Scene {
         match anchor.and_then(|a| self.item_index(a)) {
             Some(at) => {
                 new.parent = self.items[at].parent;
-                self.items.insert(at + 1, new);
+                self.items.insert(if before { at } else { at + 1 }, new);
             }
             None => {
                 new.parent = None;

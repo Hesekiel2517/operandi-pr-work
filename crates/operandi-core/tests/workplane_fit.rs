@@ -2,7 +2,6 @@
 //! plane is fixed through the selection and turned to face it.
 use glam::{DMat3, DQuat, DVec3};
 use operandi_core::workplane_fit::{fit_workplane, nearest_major_plane};
-use operandi_core::workplane_frame::major_frame;
 use operandi_core::*;
 
 /// The spec's measured box: 1 x 2 x 3 m around (5, 1, 2), as the active
@@ -170,8 +169,9 @@ fn wp20_one_polygon_its_centre_its_normal_z_along_its_longest_edge() {
             "Z {} for {normal}",
             frame.z_axis
         );
-        // A major-plane face needs no stored turn (older builds read it).
-        assert_eq!(w.rotation.is_some(), frame != major_frame(w.plane));
+        // Only the ground's own axes need no stored turn: the flat views
+        // turn onto an upright face too (WP-90).
+        assert_eq!(w.rotation.is_some(), frame != DMat3::IDENTITY);
     }
 }
 
@@ -553,6 +553,36 @@ fn wp28_items_take_the_first_items_position_and_axes() {
     assert!(w.frame().abs_diff_eq(expected, 1e-9), "{}", w.frame());
 }
 
+/// WP-28: with several items the one picked first sets the plane, not the
+/// one picked last.
+#[test]
+fn wp28_the_item_picked_first_sets_the_plane() {
+    let mut e = box_editor(Mode::Item);
+    let mut ids = vec![e.scene.selection.item.unwrap()];
+    for _ in 0..2 {
+        e.scene.new_mesh().unwrap();
+        ids.push(e.scene.selection.item.unwrap());
+    }
+    for (&id, at) in ids.iter().zip([3., 6., 9.]) {
+        let item = e.scene.item_mut(id).unwrap();
+        item.transform.translation = DVec3::new(at, 0., 0.);
+        item.transform.rotation = DVec3::new(0., (10. * at).to_radians(), 0.);
+    }
+    // Picked in another order than the Item List's.
+    for (order, at) in [([1, 2, 0], 6.), ([2, 0, 1], 9.), ([0, 1, 2], 3.)] {
+        e.dispatch(Command::SelectItems(vec![ids[order[0]]]))
+            .unwrap();
+        for &later in &order[1..] {
+            e.dispatch(Command::ToggleItemSelection(ids[later]))
+                .unwrap();
+        }
+        let w = fit_workplane(&e.scene, 0);
+        assert!(close(w.center, DVec3::new(at, 0., 0.)), "{}", w.center);
+        let expected = DMat3::from_rotation_y((10. * at).to_radians());
+        assert!(w.frame().abs_diff_eq(expected, 1e-9), "{}", w.frame());
+    }
+}
+
 /// WP-42: in Items mode with nothing selected the plane is fixed with its
 /// centre and rotation all zero, whichever way the view faces.
 #[test]
@@ -593,8 +623,13 @@ fn a_turned_plane_is_accepted_saved_and_reopened() {
     let again = persistence::decode(&bytes).unwrap();
     assert!(again.workplane.frame().abs_diff_eq(w.frame(), 1e-12));
 
-    // A plane on a major plane keeps the older number.
-    e.scene.workplane = Workplane::fixed_with_frame(DVec3::ONE, major_frame(1));
+    // An unturned plane keeps the older number.
+    e.scene.workplane = Workplane {
+        fixed: true,
+        plane: 1,
+        center: DVec3::ONE,
+        rotation: None,
+    };
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert!(doc["version"].as_u64().unwrap() < 95);

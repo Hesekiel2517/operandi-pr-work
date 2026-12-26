@@ -29,6 +29,7 @@ impl Operandi {
         } else {
             self.show_workplane();
         }
+        self.face_work_plane();
     }
 
     pub(crate) fn workplane_error(&mut self, message: &str) {
@@ -66,12 +67,12 @@ impl Operandi {
             None => self.status = "Align Work Plane to Geometry: point at a surface".into(),
         }
     }
-    /// `operandi.workPlane.offsetToSurface` (WP-31, Alt+O): the centre to
-    /// the surface point under the pointer, the axes kept.
+    /// `operandi.workPlane.offsetToSurface` (WP-88, Alt+O): an unturned plane
+    /// facing the view, as high as the surface point under the pointer.
     pub(crate) fn offset_workplane_to_surface(&mut self) {
         match self.surface_under_pointer() {
             Some((point, _)) => {
-                let plane = edit::moved_to(&self.current_workplane(), point);
+                let plane = edit::unturned_at(point, self.camera.basis().3);
                 self.set_workplane(plane, "Work plane moved to the surface");
             }
             None => self.status = "Offset Work Plane to Surface: point at a surface".into(),

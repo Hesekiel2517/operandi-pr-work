@@ -947,7 +947,8 @@ impl crate::Editor {
             it.mesh = mesh.into();
         }
         let id = self.scene.items.last().map(|i| i.id);
-        self.scene.place_new_item(Some(source), render_camera);
+        self.scene
+            .place_last_item(Some(source), false, render_camera);
         self.scene.select_item(id);
         self.next_item_id = self.scene.next_id;
         if let Err(e) = self.scene.validate() {

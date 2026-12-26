@@ -37,17 +37,6 @@ pub enum PathDrag {
     },
 }
 
-/// The work plane index (Operandi's 0 = XZ, 1 = YZ, 2 = XY) of a normal.
-fn plane_of(normal: DVec3) -> u8 {
-    if normal == DVec3::X {
-        1
-    } else if normal == DVec3::Z {
-        2
-    } else {
-        0
-    }
-}
-
 /// The world axis closest to `v`, with its sign, skipping `not`.
 fn nearest_axis(v: DVec3, not: Option<usize>) -> (usize, f64) {
     (0..3)
@@ -60,7 +49,7 @@ fn nearest_axis(v: DVec3, not: Option<usize>) -> (usize, f64) {
 impl Operandi {
     /// The drawing plane of Pen and Curve Slice: fixed by the first point
     /// (its normal is kept in the tool), else the plane the view draws on.
-    fn path_slice_plane(&self, p: &Parameters, tool: Tool) -> (u8, DVec3) {
+    fn path_slice_plane(&self, p: &Parameters, tool: Tool) -> DVec3 {
         let (points, normal) = match tool {
             Tool::PenSlice => (&p.slice.pen_slice.points, p.slice.pen_slice.plane_normal),
             _ => (
@@ -69,15 +58,9 @@ impl Operandi {
             ),
         };
         if points.is_empty() {
-            let plane = self.actual_plane();
-            let normal = match plane {
-                1 => DVec3::X,
-                2 => DVec3::Z,
-                _ => DVec3::Y,
-            };
-            (plane, normal)
+            self.camera.plane_normal(self.actual_plane())
         } else {
-            (plane_of(normal), normal)
+            normal
         }
     }
 
@@ -152,8 +135,9 @@ impl Operandi {
                 if let Some((index, _)) = hit {
                     return Some(PathDrag::Point { index, start: pos });
                 }
-                let (plane, normal) = self.path_slice_plane(&p, tool);
-                let Some(at) = self.work_point(pos, r, plane, self.workplane_center()) else {
+                let normal = self.path_slice_plane(&p, tool);
+                let Some(at) = self.work_point_along(pos, r, normal, self.workplane_center())
+                else {
                     self.status =
                         format!("{}: the view is edge-on to the work plane", tool.label());
                     return None;
@@ -275,8 +259,9 @@ impl Operandi {
         let _ = mods;
         match *drag {
             PathDrag::Point { index, start } => {
-                let (plane, normal) = self.path_slice_plane(&p, tool);
-                let Some(at) = self.work_point(pos, r, plane, self.workplane_center()) else {
+                let normal = self.path_slice_plane(&p, tool);
+                let Some(at) = self.work_point_along(pos, r, normal, self.workplane_center())
+                else {
                     return;
                 };
                 if tool == Tool::PenSlice {
