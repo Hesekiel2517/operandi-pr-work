@@ -387,7 +387,7 @@ fn material_switches_and_marks_sit_and_start_as_measured() {
             view_display::MarkShow::All
         )
     );
-    let saved = serde_json::to_value(&settings).unwrap();
+    let saved = serde_json::to_value(settings).unwrap();
     let back: view_display::Settings = serde_json::from_value(saved.clone()).unwrap();
     assert_eq!(back.drawing, set);
     // A view saved before these settings opens with their starting values.

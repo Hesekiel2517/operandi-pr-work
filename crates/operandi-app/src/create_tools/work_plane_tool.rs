@@ -21,6 +21,8 @@ use operandi_core::workplane_edit as edit;
 const ARROW_POINTS: f32 = 72.;
 /// How far out the turning squares sit, in arrow lengths.
 const SQUARE_REACH: f32 = 1.5;
+/// How far the centre square's colour goes from the work plane's to white.
+const CENTER_PALE: f32 = 0.5;
 /// A normal this close to a world axis lies on that major plane.
 const ON_AXIS: f64 = 1. - 1e-9;
 
@@ -376,7 +378,9 @@ impl Operandi {
                 Stroke::new(line, lit(Part::Arrow, green)),
             );
         }
-        square(handles.center, theme::viewport::work_plane());
+        // Paler than the blue square, which is Z's.
+        let pale = theme::viewport::work_plane().lerp_to_gamma(Color32::WHITE, CENTER_PALE);
+        square(handles.center, pale);
     }
 }
 
