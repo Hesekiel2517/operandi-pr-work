@@ -967,8 +967,7 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "typeop.richtext.item" => "text",
         "typeop.modifier.item" => "transform",
         "prim.arc.item" => "arc",
-        // Placeholder icon until the icon studio has a screw (#185).
-        "qk.screws" => "cylinder",
+        "qk.screws" => "screw",
         "poly.bevel.item" => "bevel",
         "poly.smshift.item" => "smooth-shift",
         "subdivide.tool.item" => "subdivide-smooth",
@@ -1020,8 +1019,7 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "deform.pushInfluence.item" => "push",
         "deform.morphInfluence.item" => "vmap-set-value",
         "deform.mddPlayback.item" => "play",
-        // Placeholder until the icon studio draws a wave for the Ocean.
-        "physics.ocean" => "jitter",
+        "physics.ocean" => "ocean",
         "deform.wrap.item" => "uv-unwrap",
         "deform.lattice.item" => "cube",
         // The studio Cage Deformer icon (#251).
@@ -1060,11 +1058,10 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         | "curve.star.item" => "bezier-curve",
         "curve.extrude.item" => "sketch-extrude",
         "curve.sweep" | "laceGeom" => "curve-extrude",
-        // Placeholder icon: cable.geometry (borrowed until a studio icon).
         // Placeholder icon: cable.grow (borrowed until a studio icon).
         "cable.grow" => "curve",
-        "cable.sim" => "curve",
-        "cable.geometry" => "curve-extrude",
+        "cable.sim" => "cable-sim",
+        "cable.geometry" => "cable-geometry",
         "curve.clone.item" | "pen.clone.item" | "scatter.clone.item" => "clone",
         "surfaceConstraint.meshop.item" => "pen",
         "uvrect.meshop.item" | "uvfit.meshop.item" | "vertexmaptransfer" => "tree-uv-map",
