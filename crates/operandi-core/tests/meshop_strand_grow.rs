@@ -340,3 +340,32 @@ fn widths_taper_from_root_to_tip_and_strands_take_the_material() {
     let none = grown(json!({ "count": 3, "width": 0.0 }));
     assert!(!none.attributes.typed_maps.contains_key("widths"));
 }
+
+#[test]
+fn combed_strands_follow_a_curved_surface() {
+    // Half a metre round, combed down at full Lean from the top half.
+    let ball = operandi_core::preset::matcap::sphere(48, 24, "").unwrap();
+    let r = operandi_core::preset::matcap::RADIUS;
+    let m = grown_on(
+        ball,
+        json!({ "count": 200, "length": 0.5, "lengthRandom": 0.0, "segments": 20,
+                "lean": 1.0, "partAxis": 1, "keepSurface": false }),
+    );
+    let mut highest = 0.0_f64;
+    for s in lines(&m).iter().filter(|s| s[0].y > 0.1) {
+        // Past the first tenth a strand lies close to the ball.
+        for p in &s[s.len() / 4..] {
+            highest = highest.max(p.length() - r);
+        }
+        assert!(
+            s.last().unwrap().y < s[0].y,
+            "combed down: {:?} to {:?}",
+            s[0],
+            s.last().unwrap()
+        );
+    }
+    assert!(
+        highest < 0.1,
+        "the strands hug the ball: up to {highest} off it"
+    );
+}

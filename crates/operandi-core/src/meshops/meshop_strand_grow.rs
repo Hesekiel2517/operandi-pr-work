@@ -69,9 +69,9 @@ const CURL_RAMP: f64 = 0.1;
 /// A comb laid flat on the surface shorter than this (the comb points
 /// along the normal) leaves the strand along the normal.
 const NO_COMB: f64 = 1.0e-6;
-/// How quickly a combed strand turns from the normal to the comb: the
-/// power of (1 − the distance along) the turn still to come falls by.
-const LIE_DOWN: i32 = 3;
+/// The share of its length over which a combed strand turns from the
+/// normal to the comb (smoothly, starting along the normal).
+const LIE_DOWN: f64 = 0.15;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
@@ -376,8 +376,10 @@ impl StrandGrowOp {
             };
             let flat = comb - normal * normal.dot(comb);
             let dir = if flat.length() > NO_COMB {
-                // Most of the turn comes near the root, so hair lies down.
-                let w = lean * (1.0 - (1.0 - u).powi(LIE_DOWN));
+                // The turn is over by Lie Down along, so hair lies down
+                // close to the surface.
+                let t = (u / LIE_DOWN).min(1.0);
+                let w = lean * t * t * (3.0 - 2.0 * t);
                 normal * (1.0 - w) + flat.normalize() * w
             } else {
                 normal

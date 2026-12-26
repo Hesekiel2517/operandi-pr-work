@@ -188,8 +188,8 @@ pub(crate) struct SurfaceGrid {
 
 /// Cubes of the grid across the surface's longest side at least.
 const GRID_CELLS: f64 = 64.0;
-/// How many rings of cubes round a point are searched.
-const GRID_REACH: i64 = 2;
+/// How many rings of cubes round a point are searched at most.
+const GRID_REACH: i64 = 24;
 /// The most cubes one triangle is listed in along one side.
 const MOST_SPAN: i64 = 8;
 
@@ -233,21 +233,21 @@ impl SurfaceGrid {
     ) -> Option<Root> {
         let at = key(p, self.cell);
         let mut best: Option<(f64, usize, DVec3)> = None;
-        for x in -GRID_REACH..=GRID_REACH {
-            for y in -GRID_REACH..=GRID_REACH {
-                for z in -GRID_REACH..=GRID_REACH {
-                    let Some(list) = self.cells.get(&[at[0] + x, at[1] + y, at[2] + z]) else {
-                        continue;
-                    };
-                    for &k in list {
-                        let [a, b, c] = tris[k].corners.map(|i| mesh.vertices[i as usize]);
-                        let q = crate::background_constraint::closest_on_triangle(p, a, b, c);
-                        let d = q.distance_squared(p);
-                        if best.is_none_or(|(e, _, _)| d < e) {
-                            best = Some((d, k, q));
-                        }
+        for ring in 0..=GRID_REACH {
+            for cell in shell(at, ring) {
+                for &k in self.cells.get(&cell).into_iter().flatten() {
+                    let [a, b, c] = tris[k].corners.map(|i| mesh.vertices[i as usize]);
+                    let q = crate::background_constraint::closest_on_triangle(p, a, b, c);
+                    let d = q.distance_squared(p);
+                    if best.is_none_or(|(e, _, _)| d < e) {
+                        best = Some((d, k, q));
                     }
                 }
+            }
+            // Anything nearer than the best so far lies within the rings
+            // searched once they reach as far as it.
+            if best.is_some_and(|(d, _, _)| d.sqrt() <= ring as f64 * self.cell) {
+                break;
             }
         }
         let (_, k, q) = best?;
@@ -264,6 +264,24 @@ impl SurfaceGrid {
             w,
         })
     }
+}
+
+/// The cubes `ring` cubes from `at` in the grid (its own cube for 0).
+fn shell(at: [i64; 3], ring: i64) -> impl Iterator<Item = [i64; 3]> {
+    let span = -ring..=ring;
+    span.clone()
+        .flat_map(move |x| span.clone().map(move |y| (x, y)))
+        .flat_map(move |(x, y)| {
+            let on_side = x.abs() == ring || y.abs() == ring;
+            let zs: Vec<i64> = if on_side {
+                (-ring..=ring).collect()
+            } else {
+                vec![-ring, ring]
+            };
+            zs.into_iter()
+                .map(move |z| [at[0] + x, at[1] + y, at[2] + z])
+        })
+        .filter(move |c| ring > 0 || *c == at)
 }
 
 fn key(p: DVec3, cell: f64) -> [i64; 3] {
