@@ -113,6 +113,7 @@ pub(crate) mod meshop_spline_deformer;
 pub mod meshop_stash;
 pub mod meshop_strand_grow;
 pub(crate) mod meshop_strand_surface;
+pub mod meshop_strand_tubes;
 pub(crate) mod meshop_text;
 pub(crate) mod meshop_thicken;
 pub mod meshop_tool_chain;

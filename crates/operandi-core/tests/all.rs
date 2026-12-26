@@ -903,6 +903,7 @@ mod meshop_slicers_batch5;
 mod meshop_stash;
 #[path = "meshop_strand_grow.rs"]
 mod meshop_strand_grow;
+mod meshop_strand_tubes;
 #[path = "meshop_text.rs"]
 mod meshop_text;
 #[path = "meshop_thicken.rs"]

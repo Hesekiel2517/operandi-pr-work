@@ -4,6 +4,7 @@
 use crate::mesh_stack_tools::{add, cube, ok, with_base};
 use operandi_core::meshop_strand_grow::{ALONG_MAP, GUIDES_MAP, ROOTS_MAP};
 use operandi_core::physics_cloth::{PIN_MAP, set_weights, weighted_points};
+use operandi_core::mesh_stack::OpStatus;
 use serde_json::json;
 
 fn grown(values: serde_json::Value) -> operandi_core::Mesh {
@@ -76,8 +77,15 @@ fn curls_wind_round_the_line_and_lean_turns_strands_down() {
         moved > 0.005 && moved < 0.011,
         "the curl moves tips by its radius: {moved}"
     );
-    let lower = (tips(&straight).iter().zip(tips(&leaning))).all(|(a, b)| b.y <= a.y + 1e-9);
-    assert!(lower, "leaning strands end lower");
+    // On the sides the comb (−Y) lies flat on the surface as it is; on the
+    // top and bottom it has (nearly) no direction there.
+    let roots: Vec<glam::DVec3> = (6..leaning.faces.len())
+        .map(|f| leaning.vertices[leaning.faces[f].vertices[0] as usize])
+        .collect();
+    let pairs = tips(&straight).into_iter().zip(tips(&leaning)).zip(roots);
+    for ((a, b), root) in pairs.filter(|(_, r)| r.y.abs() < 0.5 - 1e-9) {
+        assert!(b.y < a.y, "a leaning strand from {root:?} ends lower: {a:?} {b:?}");
+    }
 }
 
 /// Each strand's points, root first (after the cube's six quads).
@@ -154,4 +162,167 @@ fn clump_gathers_tips_and_frizz_shakes_them_but_not_the_roots() {
         );
     }
     assert_ne!(plain.vertices, frizzy.vertices);
+}
+
+/// A 2 m square floor facing +Y, UVs 0 to 1 across X and Z.
+fn floor() -> operandi_core::Mesh {
+    use glam::{DVec2, DVec3};
+    let mut m = operandi_core::Mesh::default();
+    m.vertices = vec![
+        DVec3::new(-1.0, 0.0, -1.0),
+        DVec3::new(-1.0, 0.0, 1.0),
+        DVec3::new(1.0, 0.0, 1.0),
+        DVec3::new(1.0, 0.0, -1.0),
+    ];
+    m.faces.push(operandi_core::Face {
+        vertices: vec![0, 1, 2, 3],
+        uv: None,
+        material: Default::default(),
+        smooth: false,
+        part: None,
+        material_label: None,
+    });
+    let uv = |x: f64, z: f64| Some(DVec2::new((x + 1.0) / 2.0, (z + 1.0) / 2.0));
+    let corners = vec![uv(-1.0, -1.0), uv(-1.0, 1.0), uv(1.0, 1.0), uv(1.0, -1.0)];
+    m.uv_maps.insert("Texture".into(), vec![corners]);
+    m
+}
+
+fn grown_on(base: operandi_core::Mesh, values: serde_json::Value) -> operandi_core::Mesh {
+    let (mut e, id) = with_base(base);
+    add(&mut e, id, "strand.grow", values);
+    ok(&e, id)
+}
+
+/// Each strand's points, root first, of a mesh of strands only.
+fn lines(m: &operandi_core::Mesh) -> Vec<Vec<glam::DVec3>> {
+    (m.faces.iter())
+        .map(|f| f.vertices.iter().map(|&v| m.vertices[v as usize]).collect())
+        .collect()
+}
+
+#[test]
+fn lean_lays_strands_along_the_comb_flat_on_the_surface() {
+    let m = grown_on(
+        floor(),
+        json!({ "count": 40, "lean": 1.0, "combX": 1.0, "combY": 0.0,
+                "lengthRandom": 0.0, "keepSurface": false }),
+    );
+    for s in lines(&m) {
+        let way = *s.last().unwrap() - s[0];
+        assert!(way.x > 0.05, "combed towards +X: {way:?}");
+        assert!(way.z.abs() < 1e-9, "not sideways: {way:?}");
+        assert!(way.y > 0.0, "it leaves the floor first: {way:?}");
+    }
+    // The comb straight down along the normal has no direction on the
+    // floor, so the strands stand up.
+    let down = grown_on(
+        floor(),
+        json!({ "count": 10, "lean": 1.0, "lengthRandom": 0.0, "keepSurface": false }),
+    );
+    for s in lines(&down) {
+        let way = *s.last().unwrap() - s[0];
+        assert!(way.x.abs() < 1e-9 && way.z.abs() < 1e-9, "upright: {way:?}");
+    }
+}
+
+#[test]
+fn a_parting_combs_each_side_away_from_it() {
+    let m = grown_on(
+        floor(),
+        json!({ "count": 60, "lean": 1.0, "partAxis": 1, "partOffset": 0.2,
+                "keepSurface": false }),
+    );
+    for s in lines(&m) {
+        let (root, tip) = (s[0], *s.last().unwrap());
+        let away = (root.x - 0.2).signum();
+        assert!((tip.x - root.x) * away > 0.0, "root {root:?} combs away");
+    }
+}
+
+#[test]
+fn a_length_map_scales_strands_and_grows_none_where_it_is_zero() {
+    let mut base = floor();
+    // Weight 1 on the +X side, 0 on the −X side.
+    set_weights(&mut base, "Long", &[2, 3], true);
+    let m = grown_on(
+        base,
+        json!({ "count": 50, "length": 0.2, "lengthRandom": 0.0,
+                "lengthMap": "Long", "keepSurface": false }),
+    );
+    assert!(!lines(&m).is_empty());
+    for s in lines(&m) {
+        let (root, long) = (s[0], s[0].distance(*s.last().unwrap()));
+        let want = 0.2 * (root.x + 1.0) / 2.0;
+        assert!((long - want).abs() < 1e-6, "{long} at {root:?}");
+    }
+}
+
+/// Writes a 2 × 1 picture, black on the left and white on the right.
+fn half_white(dir: &std::path::Path) -> String {
+    let path = dir.join("half.png");
+    let mut picture = image::GrayImage::new(2, 1);
+    picture.put_pixel(1, 0, image::Luma([255]));
+    picture.save(&path).unwrap();
+    path.display().to_string()
+}
+
+#[test]
+fn images_set_where_strands_grow_and_how_long_they_are() {
+    let dir = tempfile::tempdir().unwrap();
+    let picture = half_white(dir.path());
+    let dense = grown_on(
+        floor(),
+        json!({ "count": 200, "densityImage": picture, "keepSurface": false }),
+    );
+    let roots: Vec<f64> = lines(&dense).iter().map(|s| s[0].x).collect();
+    assert_eq!(roots.len(), 200, "every strand still grows");
+    // Brightness rises from black to white across the middle half.
+    let right = roots.iter().filter(|&&x| x > 0.0).count();
+    assert!(right > 150, "most grow where it is bright: {right}");
+    assert!(roots.iter().all(|&x| x > -0.5), "none where it is black");
+    let long = grown_on(
+        floor(),
+        json!({ "count": 80, "length": 0.2, "lengthRandom": 0.0,
+                "lengthImage": picture, "keepSurface": false }),
+    );
+    for s in lines(&long) {
+        let (root, long) = (s[0], s[0].distance(*s.last().unwrap()));
+        assert!(root.x > -0.5, "no strand where it is black: {root:?}");
+        if root.x > 0.5 {
+            assert!((long - 0.2).abs() < 1e-6, "full length where white: {long}");
+        }
+    }
+}
+
+#[test]
+fn a_missing_image_or_uv_map_is_an_error() {
+    let failed = |base: operandi_core::Mesh, values: serde_json::Value| {
+        let (mut e, id) = with_base(base);
+        add(&mut e, id, "strand.grow", values);
+        let r = (e.mesh_stack)
+            .current(&e.scene, e.scene.item(id).unwrap())
+            .unwrap();
+        r.statuses.iter().any(|s| *s != OpStatus::Ok)
+    };
+    assert!(failed(floor(), json!({ "densityImage": "/no/such.png" })));
+    let dir = tempfile::tempdir().unwrap();
+    let picture = half_white(dir.path());
+    assert!(failed(cube(), json!({ "lengthImage": picture.clone(), "uvMap": "None" })));
+    assert!(!failed(floor(), json!({ "lengthImage": picture })));
+}
+
+#[test]
+fn widths_taper_from_root_to_tip_and_strands_take_the_material() {
+    let m = grown(json!({
+        "count": 3, "segments": 4, "width": 0.002, "tipWidth": 0.25,
+        "material": "Hair", "keepSurface": false
+    }));
+    let widths = &m.attributes.typed_maps[operandi_core::meshop_strand_grow::WIDTHS_MAP].points;
+    assert_eq!(widths[&0], vec![0.002]);
+    assert!((widths[&4][0] - 0.0005).abs() < 1e-12, "tip: {:?}", widths[&4]);
+    assert!((widths[&2][0] - 0.00125).abs() < 1e-12, "middle: {:?}", widths[&2]);
+    assert!(m.faces.iter().all(|f| f.material == "Hair"));
+    let none = grown(json!({ "count": 3, "width": 0.0 }));
+    assert!(!none.attributes.typed_maps.contains_key("widths"));
 }

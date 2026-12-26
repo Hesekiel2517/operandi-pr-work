@@ -39,23 +39,35 @@ impl ImageValues {
     }
 
     /// The brightness at `uv`, blended between the four nearest pixels.
-    /// UV (0, 0) is the picture's lower left; it repeats outside 0 to 1.
+    /// UV (0, 0) is the picture's lower left; it repeats outside 0 to 1, and
+    /// the edge pixels hold out to the picture's edges.
     pub(crate) fn at(&self, u: f64, v: f64) -> f64 {
         if self.width == 0 || self.height == 0 {
             return 0.0;
         }
-        let x = u.rem_euclid(1.0) * self.width as f64 - 0.5;
-        let y = (1.0 - v.rem_euclid(1.0)) * self.height as f64 - 0.5;
+        let x = repeat(u) * self.width as f64 - 0.5;
+        let y = (1.0 - repeat(v)) * self.height as f64 - 0.5;
         let (x0, y0) = (x.floor(), y.floor());
         let (fx, fy) = (x - x0, y - y0);
+        // The edge pixels hold to the edge: a mask black on one side
+        // doesn't bleed into the other.
         let px = |x: f64, y: f64| {
-            let i = (x as i64).rem_euclid(self.width as i64) as usize;
-            let j = (y as i64).rem_euclid(self.height as i64) as usize;
+            let i = (x.max(0.0) as usize).min(self.width - 1);
+            let j = (y.max(0.0) as usize).min(self.height - 1);
             f64::from(self.values[j * self.width + i])
         };
         let top = px(x0, y0) * (1.0 - fx) + px(x0 + 1.0, y0) * fx;
         let low = px(x0, y0 + 1.0) * (1.0 - fx) + px(x0 + 1.0, y0 + 1.0) * fx;
         top * (1.0 - fy) + low * fy
+    }
+}
+
+/// `a` inside 0 to 1, repeating outside (1 itself stays 1).
+fn repeat(a: f64) -> f64 {
+    if (0.0..=1.0).contains(&a) {
+        a
+    } else {
+        a.rem_euclid(1.0)
     }
 }
 
@@ -121,6 +133,8 @@ mod tests {
         assert!((image.at(0.25, 0.5) - 0.0).abs() < 1e-9);
         assert!((image.at(0.75, 0.5) - 1.0).abs() < 1e-9);
         assert!((image.at(0.5, 0.5) - 0.5).abs() < 1e-9);
+        assert!((image.at(0.0, 0.5) - 0.0).abs() < 1e-9, "the edge holds");
+        assert!((image.at(1.0, 0.5) - 1.0).abs() < 1e-9, "the edge holds");
         assert!((image.at(1.75, 0.5) - 1.0).abs() < 1e-9, "repeats");
     }
 
