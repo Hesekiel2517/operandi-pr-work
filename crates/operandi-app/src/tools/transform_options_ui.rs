@@ -71,6 +71,9 @@ impl Operandi {
                 morph_row(f, Some(NOT_MEASURED));
             }
         }
+        if tool == Tool::Tweak && self.editor.takes_falloff(tool) {
+            element_item_rows(item_mode && !in_uv_view, in_uv_view, f);
+        }
         match tool {
             Tool::Jitter => {
                 f.field(
@@ -273,6 +276,34 @@ fn morph_row(f: &mut ToolForm<LiveP>, why: Option<&'static str>) {
         )
         .tip("Works on every morph map. Transform: the morphed shapes move along. Keep Positions: they stay where they were. None: a relative morph moves along, an absolute one stays")
         .enabled_if(why.is_none(), why.unwrap_or(NOT_MEASURED)),
+    );
+}
+
+/// Element Move's Pivot and Child Compensate (EMV-30, EMV-56..58). The UV
+/// editor has Pivot only (EMV-61).
+fn element_item_rows(moves_items: bool, in_uv_view: bool, f: &mut ToolForm<LiveP>) {
+    f.field(
+        tf::check(
+            "element_pivot",
+            "Pivot",
+            |p: &LiveP| p.params.hands_on.pivot,
+            |p, on| p.params.hands_on.pivot = on,
+        )
+        .tip("Move the selected items' pivots and leave the items where they are")
+        .enabled_if(moves_items, ITEMS_ONLY),
+    );
+    if in_uv_view {
+        return;
+    }
+    f.field(
+        tf::check(
+            "element_child_compensate",
+            "Child Compensate",
+            |p: &LiveP| p.params.hands_on.compensation,
+            |p, on| p.params.hands_on.compensation = on,
+        )
+        .tip("Children stay where they are while their parent moves")
+        .enabled_if(moves_items, ITEMS_ONLY),
     );
 }
 

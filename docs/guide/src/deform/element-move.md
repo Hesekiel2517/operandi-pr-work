@@ -28,6 +28,13 @@ axis, a circle along two, and the box in the middle moves it freely in the
 view. It sits where you clicked; the **Center** modes put it in the middle of
 the edge or polygon. Click another element to move the handle there.
 
+## Moving whole items
+
+In **Items** mode a drag moves the selected items, wherever you press. It never
+picks another item, and the selection stays as it was. Press on a selected item
+to put the handle on that spot; a press anywhere else leaves the handle where it
+is.
+
 ## Properties
 
 | Name | What it does | Default |
@@ -43,6 +50,14 @@ the edge or polygon. Click another element to move the handle there.
 | **Slip UVs** | Moved points take the UVs the surface had where they land, so the texture stays put. | Off |
 | **Morph** | What the mesh's morph maps do while the points move. **Transform**: the morphed shapes move along. **Keep Positions**: they stay where they were. **None**: a relative morph moves along, an absolute one stays. With a morph map picked, a drag edits that morph instead. | None |
 | **Normal** | For a mesh with a vertex normal map: **Update** leans the moved points' normals with the move, **Edit** leans them and leaves the points where they are. | None |
+
+**Pivot** and **Child Compensate** work in **Items** mode, where **Slip UVs**,
+**Morph** and **Normal** don't apply.
+
+| Name | What it does | Default |
+|---|---|---|
+| **Pivot** | The drag moves the selected items' pivots; the items stay where they are. | Off |
+| **Child Compensate** | Children stay where they are in the scene while their parent moves. | Off |
 
 ## Tool States
 

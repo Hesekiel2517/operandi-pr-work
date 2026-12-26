@@ -171,6 +171,10 @@ impl Operandi {
     /// distances aren't measured (TWK-Q02); these are the selection
     /// pre-highlight's.
     pub(crate) fn tweak_pick(&self, p: Pos2, r: Rect) -> Option<TweakPick> {
+        // EMV-51: in Items mode it never picks an element.
+        if self.editor.element_move_moves_items() {
+            return None;
+        }
         let mode = self.tweak_options().mode;
         let mut pick = self.tweak_pick_in(p, r, mode)?;
         if mode.centered() {
@@ -371,6 +375,9 @@ impl Operandi {
     /// start dragging it. Over empty space nothing happens (TWK-23,
     /// provisional).
     pub(crate) fn begin_tweak(&mut self, p: Pos2, r: Rect) -> input::GestureKind {
+        if self.editor.element_move_moves_items() {
+            return self.begin_item_move(p, r);
+        }
         let Some(pick) = self.tweak_pick(p, r) else {
             self.status = "Tweak: press on a vertex, edge or polygon of the active mesh".into();
             return input::GestureKind::Blocked;

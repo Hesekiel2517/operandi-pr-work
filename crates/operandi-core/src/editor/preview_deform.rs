@@ -190,6 +190,20 @@ impl Editor {
         if !p.delta.is_finite() {
             return Err("Tweak offset must be finite".into());
         }
+        // EMV-51: in Items mode the selected items move. A script can still
+        // name an element.
+        if p.tweak.is_none() && self.element_move_moves_items() {
+            return if p.holds() || p.delta != DVec3::ZERO {
+                crate::transforms::element_move_items::move_items(
+                    scene,
+                    &live.base,
+                    p.delta,
+                    &p.hands_on,
+                )
+            } else {
+                Ok(())
+            };
+        }
         if let Some(grab) = p.tweak {
             let item = scene.active().ok_or("Select a mesh")?;
             if item.id != grab.item {

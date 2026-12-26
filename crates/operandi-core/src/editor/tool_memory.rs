@@ -107,6 +107,12 @@ pub fn preset_amounts_of(tool: Tool) -> Vec<(&'static str, &'static [&'static st
 }
 
 impl Parameters {
+    /// Element Move holds something: an element, or in Items mode the
+    /// selected items by a spot on one of them.
+    pub fn holds(&self) -> bool {
+        self.tweak.is_some() || self.tweak_at.is_some()
+    }
+
     /// What `tool` keeps of these values for its next use: everything but
     /// what belongs to this one use.
     pub fn remembered(&self, tool: Tool) -> Parameters {

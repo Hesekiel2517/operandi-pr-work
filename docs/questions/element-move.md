@@ -31,5 +31,10 @@
   as our other Tool States do.
 - **EMV-Q19 (open).** What Ctrl+Shift dragging does with Duplicate Mode, so that
   row is left out (UIC-117). Gimbal is always grey in the reference: left out.
-  Items mode with Pivot and Child Compensate (EMV-51, EMV-55..58) is measured
-  and comes in its own PR.
+- **EMV-Q20 (open).** Items mode, first press beside the item, so the handle has
+  no last place yet: ours moves the item and shows no handle until a press lands
+  on it.
+- **EMV-Q21 (open).** Child Compensate with a child selected too: ours moves both.
+  Pivot with a parent and its child selected: ours moves both pivots.
+- **EMV-Q22 (open).** A falloff in Items mode: ours changes nothing, as with Move.
+- **EMV-Q23 (open).** Picked Instancer copies: ours refuses and points to Move.
