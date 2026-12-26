@@ -449,6 +449,14 @@ impl Rules {
         })
     }
 
+    /// Whether a rule on `target` reads the value `name`.
+    pub fn reads_value(&self, target: RuleTarget, name: &str) -> bool {
+        (self.rules.iter().filter(|r| r.target == target)).any(|r| {
+            let read = |p: &Parsed| p.values.iter().any(|n| n == name);
+            read(&r.to) || r.when.as_ref().is_some_and(read)
+        })
+    }
+
     /// Whether a rule changes particle system `id`.
     pub fn touch_particles(&self, id: ParticleSystemId) -> bool {
         (self.rules.iter()).any(|r| r.target == RuleTarget::Particles(id))
