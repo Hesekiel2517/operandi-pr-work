@@ -1106,6 +1106,8 @@ mod physics_liquid_take;
 mod physics_liquid_thickness;
 #[path = "physics_motion_blur.rs"]
 mod physics_motion_blur;
+#[path = "physics_ocean.rs"]
+mod physics_ocean;
 #[path = "physics_pace.rs"]
 mod physics_pace;
 #[path = "physics_particle_display.rs"]

@@ -323,14 +323,14 @@ fn solver_and_force_rows_are_keyable_and_listed() {
     a.editor.scene.select_item(Some(force));
     // Each type shows its own settings; together they are all of them.
     let mut rows = Vec::new();
-    for kind in ["wind", "newton", "drag", "vortex", "turbulence"] {
+    for kind in ["wind", "newton", "drag", "vortex", "turbulence", "water"] {
         a.run_command_line(&format!(
             "item.channel item:{force} name:forceType value:{kind}"
         ));
         rows.extend(row_channels(&mut a, &ctx, Operandi::physics_force_tab));
     }
     let listed = of(&a, force, "force");
-    assert_eq!(listed.len(), 17, "{listed:?}");
+    assert_eq!(listed.len(), 19, "{listed:?}");
     for name in &listed {
         assert!(rows.contains(name), "{name} has no key light: {rows:?}");
     }
@@ -357,4 +357,25 @@ fn reshape_each_frame_is_a_body_row() {
         a.editor.scene.item(body).unwrap().physics_body().cloned(),
         before
     );
+}
+
+/// A Water force floats whole bodies by the water they push aside, so its
+/// tab leaves out the rows that do nothing for it: Ignore Mass and the
+/// Falloff (found in the app, 2026-12-25).
+#[test]
+fn a_water_force_shows_only_rows_that_work() {
+    let (mut a, ctx, _) = setup();
+    a.run_command_line("operandi.physics.force.add type:water");
+    let force = a.editor.scene.physics_forces().next().unwrap().id;
+    a.editor.scene.select_item(Some(force));
+    let rows = row_channels(&mut a, &ctx, Operandi::physics_force_tab);
+    assert!(rows.iter().any(|r| r == "forceStrength"), "{rows:?}");
+    for gone in [
+        "forceIgnoreMass",
+        "forceFalloff",
+        "forceCurve",
+        "forceInvert",
+    ] {
+        assert!(!rows.iter().any(|r| r == gone), "{gone} shown: {rows:?}");
+    }
 }

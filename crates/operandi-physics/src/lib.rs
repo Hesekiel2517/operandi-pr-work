@@ -68,6 +68,7 @@ mod flip_thin;
 mod flip_values;
 mod flip_viscosity;
 mod flip_world;
+pub mod foam_field;
 mod forces;
 mod hits;
 pub mod hooks;
@@ -82,6 +83,7 @@ mod mpm_material;
 mod mpm_pb;
 mod mpm_swell;
 mod mpm_world;
+pub mod ocean;
 pub mod opsim;
 mod opsim_read;
 mod particle_cohesion;
@@ -129,9 +131,23 @@ mod stepper;
 mod stepper_slices;
 mod usd_samples;
 pub mod values;
+pub mod water_float;
+mod water_float_world;
+pub mod water_particles;
+pub mod water_surface;
+pub mod water_wake;
 mod whitewater;
 mod whitewater_field;
 mod whitewater_world;
+
+#[cfg(test)]
+mod ocean_tests;
+#[cfg(test)]
+mod water_float_tests;
+#[cfg(test)]
+mod water_particles_tests;
+#[cfg(test)]
+mod water_wake_tests;
 
 pub use cache::{CacheMemory, DEFAULT_CACHE_BUDGET};
 pub use cloth::{ClothAttachment, ClothDesc, ClothFrame, ClothId, ClothSolver, DEFAULT_VBD_PASSES};

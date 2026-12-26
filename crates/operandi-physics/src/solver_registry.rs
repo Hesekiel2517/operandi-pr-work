@@ -40,6 +40,18 @@ pub struct Kind {
 pub static KINDS: &[Kind] = &[
     #[cfg(test)]
     Kind {
+        name: crate::water_float_tests::SURFACE_KIND,
+        stage: Stage::Main,
+        make: crate::water_float_tests::make_surface,
+    },
+    // Last: it reads the water surfaces the others leave.
+    Kind {
+        name: crate::water_float::FLOAT_KIND,
+        stage: Stage::Last,
+        make: crate::water_float_world::make,
+    },
+    #[cfg(test)]
+    Kind {
         name: crate::solver_world_tests::TEST_KIND,
         stage: Stage::Main,
         make: crate::solver_world_tests::make,
