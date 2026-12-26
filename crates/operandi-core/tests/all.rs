@@ -1118,6 +1118,10 @@ mod physics_particle_push;
 mod physics_particles;
 #[path = "physics_point_values.rs"]
 mod physics_point_values;
+#[path = "physics_reel_mesh.rs"]
+mod physics_reel_mesh;
+#[path = "physics_reel_rules.rs"]
+mod physics_reel_rules;
 #[path = "physics_replica_links.rs"]
 mod physics_replica_links;
 #[path = "physics_replicas.rs"]

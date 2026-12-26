@@ -56,6 +56,8 @@ mod couple;
 mod gpu;
 #[path = "cloth_grains.rs"]
 mod grains;
+#[path = "cloth_mesh_spans.rs"]
+mod mesh_spans;
 use grains::Grains;
 #[path = "cloth_cloth.rs"]
 mod between;
@@ -1115,7 +1117,9 @@ impl ClothWorld {
                 if !near.intersects(&element.local_aabb()) {
                     continue;
                 }
-                let Some((point, normal, depth)) = span_contact(&element, pose, shape, r) else {
+                let found = mesh_spans::mesh_span_contact(&element, pose, shape, r)
+                    .unwrap_or_else(|| span_contact(&element, pose, shape, r));
+                let Some((point, normal, depth)) = found else {
                     continue;
                 };
                 let weights = barycentric(x[a], x[b], x[c], point);
