@@ -25,5 +25,7 @@
   plane is automatic: `docs/questions/work-plane-panel.md`.
 - Tests: `work_plane_dialogs_tests.rs`, `work_plane_rows_follow_the_reference_order`,
   `visibility_rows_edit_the_views_settings`. Not checked by hand on a Mac.
+- Its buttons and checkboxes span the panel (`form::rows::wide`), now the rule
+  for popovers made mostly of buttons: UIC-116, the maintainer, 2026-12-26.
 - The launch tip "Keep Symmetry and Work Plane open" shows the new panel
   (`assets/tips/30-pin-panels.png`).
