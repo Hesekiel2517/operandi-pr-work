@@ -31,12 +31,12 @@
 use crate::curves::CurveKind;
 use crate::mesh_stack_builtin::{check, choice, count, distance};
 use crate::meshop_curve_common::push_curve;
+use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
 use crate::meshops::meshop_image_values::{ImageValues, image_values};
 use crate::meshops::meshop_strand_surface::{
     Root, TINY, Tri, image_share, kept_share, point_values, root_on, smooth_normals, triangles,
     uv_at, uv_map, value_at,
 };
-use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
 use crate::{Mesh, Result, Tag, TypedMap};
 use glam::{DVec2, DVec3};
 use serde::{Deserialize, Serialize};

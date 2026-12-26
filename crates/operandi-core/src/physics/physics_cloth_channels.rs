@@ -220,6 +220,12 @@ pub(crate) static CLOTH: &[Channel] = &[
         |x| ChannelValue::Float(x.strands.volume_repulsion),
         |v| float(v).map(|v| ClothEdit::Strand(StrandEdit::VolumeRepulsion(v)))
     ),
+    cloth!(
+        "clothTubeSides",
+        ChannelType::Int,
+        |x| ChannelValue::Int(i64::from(x.strands.tube_sides)),
+        |v| whole(v).map(|v| ClothEdit::Strand(StrandEdit::TubeSides(v)))
+    ),
 ];
 
 /// Applies a cloth edit straight to `items` with no undo step

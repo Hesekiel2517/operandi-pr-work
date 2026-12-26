@@ -129,7 +129,11 @@ pub(crate) fn value_at(values: &[f64], tri: &Tri, root: &Root) -> f64 {
 /// triangle's highest (1 without a density map).
 pub(crate) fn kept_share(density: Option<&[f64]>, tri: &Tri, root: &Root) -> f64 {
     density.map_or(1.0, |d| {
-        let most = tri.corners.iter().map(|&i| d[i as usize]).fold(0.0, f64::max);
+        let most = tri
+            .corners
+            .iter()
+            .map(|&i| d[i as usize])
+            .fold(0.0, f64::max);
         if most > TINY {
             value_at(d, tri, root) / most
         } else {

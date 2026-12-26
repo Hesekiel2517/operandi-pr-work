@@ -227,3 +227,35 @@ fn hair_rides_on_a_turning_head_with_guides() {
         assert!(off < 1e-3, "root {r} turned with the head, off by {off}");
     }
 }
+
+#[test]
+fn simulated_strands_show_as_tubes_with_tube_sides() {
+    let mut e = Editor::default();
+    let (_, hair, _) = head_and_hair_with(&mut e, json!({ "width": 0.002 }));
+    ok(&mut e, &format!("operandi.physics.cloth.make item:{hair}"));
+    ok(
+        &mut e,
+        &format!("operandi.physics.cloth.set item:{hair} attr:strands value:true"),
+    );
+    ok(
+        &mut e,
+        &format!("operandi.physics.cloth.set item:{hair} attr:tubeSides value:3"),
+    );
+    ok(&mut e, "operandi.physics.simulate frame:6");
+    go_to(&mut e, 6);
+    let lines = e.scene.item(hair).unwrap().mesh.vertices.len();
+    let shown = e.evaluated(Purpose::Final).item(hair).unwrap().mesh.clone();
+    assert_eq!(shown.vertices.len(), lines * 3, "a ring of three per point");
+    assert!((0..shown.faces.len()).all(|f| !shown.is_polyline(f)));
+    assert!(shown.vertices.iter().all(|p| p.is_finite()));
+    // The document keeps its lines; undo takes the tubes away.
+    assert_eq!(e.scene.item(hair).unwrap().mesh.vertices.len(), lines);
+    e.dispatch(Command::Undo).unwrap();
+    let shown = e.evaluated(Purpose::Final).item(hair).unwrap().mesh.clone();
+    assert_eq!(shown.vertices.len(), lines, "lines again after undo");
+    let refused = command_line::run_line(
+        &mut e,
+        &format!("operandi.physics.cloth.set item:{hair} attr:tubeSides value:99"),
+    );
+    assert!(matches!(refused, Some(Err(_))), "too many sides are refused");
+}

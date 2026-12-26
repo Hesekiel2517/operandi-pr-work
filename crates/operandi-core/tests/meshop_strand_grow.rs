@@ -2,9 +2,9 @@
 //! surface as polylines, with their roots and the distance along them in
 //! weight maps.
 use crate::mesh_stack_tools::{add, cube, ok, with_base};
+use operandi_core::mesh_stack::OpStatus;
 use operandi_core::meshop_strand_grow::{ALONG_MAP, GUIDES_MAP, ROOTS_MAP};
 use operandi_core::physics_cloth::{PIN_MAP, set_weights, weighted_points};
-use operandi_core::mesh_stack::OpStatus;
 use serde_json::json;
 
 fn grown(values: serde_json::Value) -> operandi_core::Mesh {
@@ -84,7 +84,10 @@ fn curls_wind_round_the_line_and_lean_turns_strands_down() {
         .collect();
     let pairs = tips(&straight).into_iter().zip(tips(&leaning)).zip(roots);
     for ((a, b), root) in pairs.filter(|(_, r)| r.y.abs() < 0.5 - 1e-9) {
-        assert!(b.y < a.y, "a leaning strand from {root:?} ends lower: {a:?} {b:?}");
+        assert!(
+            b.y < a.y,
+            "a leaning strand from {root:?} ends lower: {a:?} {b:?}"
+        );
     }
 }
 
@@ -308,7 +311,10 @@ fn a_missing_image_or_uv_map_is_an_error() {
     assert!(failed(floor(), json!({ "densityImage": "/no/such.png" })));
     let dir = tempfile::tempdir().unwrap();
     let picture = half_white(dir.path());
-    assert!(failed(cube(), json!({ "lengthImage": picture.clone(), "uvMap": "None" })));
+    assert!(failed(
+        cube(),
+        json!({ "lengthImage": picture.clone(), "uvMap": "None" })
+    ));
     assert!(!failed(floor(), json!({ "lengthImage": picture })));
 }
 
@@ -320,8 +326,16 @@ fn widths_taper_from_root_to_tip_and_strands_take_the_material() {
     }));
     let widths = &m.attributes.typed_maps[operandi_core::meshop_strand_grow::WIDTHS_MAP].points;
     assert_eq!(widths[&0], vec![0.002]);
-    assert!((widths[&4][0] - 0.0005).abs() < 1e-12, "tip: {:?}", widths[&4]);
-    assert!((widths[&2][0] - 0.00125).abs() < 1e-12, "middle: {:?}", widths[&2]);
+    assert!(
+        (widths[&4][0] - 0.0005).abs() < 1e-12,
+        "tip: {:?}",
+        widths[&4]
+    );
+    assert!(
+        (widths[&2][0] - 0.00125).abs() < 1e-12,
+        "middle: {:?}",
+        widths[&2]
+    );
     assert!(m.faces.iter().all(|f| f.material == "Hair"));
     let none = grown(json!({ "count": 3, "width": 0.0 }));
     assert!(!none.attributes.typed_maps.contains_key("widths"));

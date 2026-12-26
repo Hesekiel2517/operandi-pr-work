@@ -16,7 +16,10 @@ fn each_strand_becomes_a_tube_and_the_lines_go() {
         json!({ "count": 5, "segments": 6, "keepSurface": false, "material": "Hair" }),
         json!({ "sides": 4 }),
     );
-    assert!((0..m.faces.len()).all(|f| !m.is_polyline(f)), "no lines left");
+    assert!(
+        (0..m.faces.len()).all(|f| !m.is_polyline(f)),
+        "no lines left"
+    );
     assert_eq!(m.faces.len(), 5 * 6 * 4, "spans × sides quads");
     assert_eq!(m.vertices.len(), 5 * 7 * 4, "a ring per point");
     assert!(m.faces.iter().all(|f| f.material == "Hair" && f.smooth));
@@ -24,7 +27,9 @@ fn each_strand_becomes_a_tube_and_the_lines_go() {
         json!({ "count": 5, "segments": 6, "keepSurface": false }),
         json!({ "keepStrands": true }),
     );
-    let lines = (0..kept.faces.len()).filter(|&f| kept.is_polyline(f)).count();
+    let lines = (0..kept.faces.len())
+        .filter(|&f| kept.is_polyline(f))
+        .count();
     assert_eq!(lines, 5, "Keep Strands keeps them");
 }
 

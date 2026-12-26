@@ -372,6 +372,7 @@ fn cloth_edit(a: &Args) -> Result<ClothEdit> {
         "volumeCell" => ClothEdit::Strand(StrandEdit::VolumeCell(number(a)?)),
         "volumeFriction" => ClothEdit::Strand(StrandEdit::VolumeFriction(number(a)?)),
         "volumeRepulsion" => ClothEdit::Strand(StrandEdit::VolumeRepulsion(number(a)?)),
+        "tubeSides" => ClothEdit::Strand(StrandEdit::TubeSides(whole(a, "tubeSides")?)),
         "value" => {
             let (name, v) = crate::physics_values::args(a)?;
             ClothEdit::Value(name, v)
