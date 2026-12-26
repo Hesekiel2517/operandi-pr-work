@@ -16,7 +16,7 @@ written for. A newer Operandi keeps loading older kits unchanged.
 | 1 | `[kit]`, `[[importer]]`, helper protocol 1 | first kit release |
 | 2 | `[[command]]`, `[[menu]]`, `[[panel]]`, `[[view]]`, `[python]`, `[[meshop]]`, `[permissions]`, `[[importer.option]]`; `[[setting]]`, `[[form]]`, `[[keymap]]`, `[[properties]]` (December 2026) | kit commands; the Kits menu, panels and views; a Preferences page; Python in kits; mesh operations |
 | 3 | `[[renderer]]`, helper protocol 2; `[hydra]`, `[[item]]`, `[[material]]` (December 2026) | renderer kits; Hydra plug-in kits; kit item kinds and materials |
-| 4 | `[runtime]`, `[interaction]`, `[[channel_driver]]`, `[[tool]]`, and its own `[[item]]` and `[[meshop]]` keys | worker kits; still changing |
+| 4 | `[runtime]`, `[interaction]`, `[[channel_driver]]`, `[[tool]]`, `[[falloff]]`, `[[selection_op]]`, and its own `[[item]]` and `[[meshop]]` keys | worker kits; still changing |
 
 API 4 is a preview: kits whose code runs in its own process
 ([API 4 contract preview](api4-contract.md)). An API 4 `kit.toml` takes
@@ -220,9 +220,27 @@ behaviour is on [mesh operations](mesh-operations.md).
 | `callback`, `effect` | text | API 4 | The function in the kit's program, and `"positions"` or `"mesh"`. See [mesh operations](mesh-operations.md#steps-that-get-the-whole-mesh). |
 | `[[meshop.field]]` | tables | no | Its values; see [field kinds](#field-kinds). |
 
+## [[selection_op]]
+
+API 4. One table per rule for a step's **Selection** in the Mesh Stack; needs
+`[runtime]` with Python. The full behaviour is on [selection
+steps](selection-steps.md).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | text | yes | Lower-case letters, digits and `_`; the type is `<kit id>.<id>.selop`. |
+| `label`, `hint` | text | `label` | Its name, and a line under its values. |
+| `callback` | text | yes | The Python function. |
+| `picks` | text | no | `"points"`, `"edges"` or `"polygons"`. |
+| `blend` | text | no | `"add"` (default), `"override"`, `"subtract"` or `"multiply"`. |
+| `space`, `time` | true/false | no | It has a Space; its result depends on the scene time. |
+| `[[selection_op.field]]` | tables | no | Its values; see [field kinds](#field-kinds). |
+
 ## [[tool]]
 
-API 4. One table per modeling tool; needs `[runtime]` with Python. The full
+API 4. One table per modeling tool; needs `[runtime]` with Python, or
+`[runtime.native]` for a tool with `evaluate`
+([tools in C or C++](native-tools.md)). The full
 behaviour is on [modeling tools](tools.md) and [tools that react to
 clicks](click-tools.md).
 
@@ -231,8 +249,8 @@ clicks](click-tools.md).
 | `id` | text | yes | Lower-case letters, digits and `_`; the tool is `kit.<kit id>.<id>` in commands. |
 | `label`, `hint` | text | `label` | Its name, and its tooltip. |
 | `icon` | text | no | A square picture in the kit's folder, for the buttons that start it. |
-| `evaluate` | text | this or `events` | The Python function that changes the mesh. |
-| `events` | text | this or `evaluate` | The Python function that hears clicks and keys. |
+| `evaluate` | text | this or `events` | The function that changes the mesh: a Python function, or `op_mesh_evaluate_<name>` in a compiled library. |
+| `events` | text | this or `evaluate` | The Python function that hears clicks and keys. Python only. |
 | `keys` | list of text | no | With `events`: `"enter"`, `"backspace"`, `"delete"`, `"up"`, `"down"`, `"left"`, `"right"`. |
 | `hover`, `mesh` | true/false | no | With `events`: also hears the pointer move; gets the active mesh and may change it. |
 | `takes` | text | no | `"points"`, `"edges"` or `"polygons"`. |
@@ -244,9 +262,24 @@ clicks](click-tools.md).
 | `[[tool.field]]` | tables | no | Its values; see [field kinds](#field-kinds). `haul` names the drag that sets one. |
 | `[[tool.handle]]` | tables | no | [Handles in the 3D view](tools.md#toolhandle): `kind`, `field` or `fields`, `anchor`, `axis`. |
 
+## [[falloff]]
+
+API 4. One table per falloff; needs `[runtime]` with Python. The full
+behaviour is on [falloffs](falloffs.md).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | text | yes | Lower-case letters, digits and `_`; the falloff is `falloff.kit.<kit id>.<id>` in commands. |
+| `label`, `hint` | text | `label` | Its name, and its tooltip. |
+| `weights` | text | yes | The Python function that gives one weight a point. |
+| `space` | text | no | `"item"` (default), `"world"` or `"none"`: where the points it gets are. |
+| `signed` | true/false | no | Weights may go down to -1. |
+| `[[falloff.field]]` | tables | no | Its values, 16 at most; see [field kinds](#field-kinds). |
+| `[[falloff.handle]]` | tables | no | [Handles in the 3D view](falloffs.md#falloffhandle): `kind`, `field` or `fields`, `from`, `axis`, `outline`. |
+
 ## Field kinds
 
-`[[meshop.field]]`, `[[tool.field]]`, `[[item.field]]`, `[[material.field]]`,
+`[[meshop.field]]`, `[[selection_op.field]]`, `[[tool.field]]`, `[[falloff.field]]`, `[[item.field]]`, `[[material.field]]`,
 `[[importer.option]]`, `[[setting]]` and `[[panel.field]]` describe a value
 the same way:
 
@@ -329,16 +362,18 @@ API 2, from December 2026. A key for a command line. It never takes a key in use
 
 ## [[properties]]
 
-API 2, from December 2026. A section in an item's or a tool's Properties. Details: [sections in Properties](forms-and-keys.md#sections-in-properties).
+API 2, from December 2026. A section in item, tool or Material Properties. Details: [sections in Properties](forms-and-keys.md#sections-in-properties).
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `target` | text | yes | `item:<kind>` (the kinds `operandi.item.list` answers, or a kit's own, `splat.cloud`), `item:any` or `tool:<command>`. |
+| `target` | text | yes | `item:<kind>` (the kinds `operandi.item.list` answers, or a kit's own, `splat.cloud`), `item:any`, `tool:<command>` or `material`. |
 | `label` | text | yes | The section's name. |
 | `tab` | text | no | Items only: a tab the item has or a new one, up to 24 characters. Default: the kit's name. |
+| `renderer` | text | no | Material only. Show the section for this active renderer id. |
 | `when` | text | no | A command line; the section shows while it can run. |
 
-A section needs a field or a button.
+A section needs a field or a button. A [Material section](forms-and-keys.md#a-button-on-a-material-layer)
+takes buttons only and appears on **Material Ref** for one native Material layer.
 
 `[[properties.field]]` has either `channel` or `setting`:
 
@@ -354,6 +389,7 @@ A section needs a field or a button.
 |---|---|---|---|
 | `label` | text | yes | The button's name. |
 | `command` | text | yes | As for `[[menu]]`. `{items}` becomes the selected items' ids, with commas. |
+| `material_context` | boolean | no | Material only. Append `layer` and, when present, `group` and `tag` as named arguments. Default: `false`. |
 | `icon` | text | no | A square picture inside the kit folder. |
 | `hint` | text | no | The tooltip. Default: the command. |
 

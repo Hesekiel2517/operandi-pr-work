@@ -60,7 +60,7 @@ pub(crate) static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Runs a script from the command line and draws frames until it ends.
 #[cfg(feature = "python")]
-fn run_script(a: &mut Operandi, ctx: &Context, code: &str) -> operandi_python::Outcome {
+pub(crate) fn run_script(a: &mut Operandi, ctx: &Context, code: &str) -> operandi_python::Outcome {
     a.python.last = None;
     a.execute(&format!("operandi.python.run code:{{{code}}}"));
     for _ in 0..500 {

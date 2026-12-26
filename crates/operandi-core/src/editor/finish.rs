@@ -23,6 +23,7 @@ impl Editor {
 
     /// Apply the live tool or numeric session.
     pub(super) fn handle_apply(&mut self) -> Result<AfterCommand> {
+        self.settle_kit_falloff()?;
         // PF-12: Apply on an Edge Extend still at its Reset values adds the
         // new zero-width row, as a click start does (`extend_from_click`);
         // a live preview at those values leaves the mesh alone.
@@ -247,6 +248,7 @@ impl Editor {
 
     pub(super) fn handle_drop(&mut self) -> Result<AfterCommand> {
         self.settle_kit_tool()?;
+        self.settle_kit_falloff()?;
         // Sessions whose Drop only closes them (their work is recorded).
         if self.session.channel_haul.take().is_some()
             || self.session.bridge.take().is_some()

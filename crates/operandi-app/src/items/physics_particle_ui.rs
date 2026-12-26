@@ -37,6 +37,7 @@ const COLLIDE_OFF: &str = "Switch Collide on first";
 const SURFACE_ONLY: &str = "Only a Surface emitter emits from a mesh";
 const EVENTS_ONLY: &str = "Only a Particle Hits or Deaths emitter follows another system";
 const IMPACTS_ONLY: &str = "Only a Body Impacts emitter has a minimum";
+const CRESTS_ONLY: &str = "Only a Water Crests emitter emits where the sea foams";
 const ELEMENTS_ONLY: &str = "Only an Element Values emitter emits from elements";
 /// Width of the Emit by Value field.
 const VALUE_NAME_WIDTH: f32 = 120.;
@@ -216,7 +217,7 @@ impl Operandi {
         let glyph = glam::DMat4::from_rotation_translation(turn, at);
         let mut marks = emitter_glyph(glyph, e.shape, half);
         marks.extend(shape_marks(world, e));
-        if e.shape == EmitterShape::Surface
+        if matches!(e.shape, EmitterShape::Surface | EmitterShape::Crests)
             && let Some(mesh) = e.surface.and_then(|id| scene.world_matrix(id).ok())
         {
             marks.push(Mark::Dotted([at, mesh.transform_point3(DVec3::ZERO)]));
@@ -290,11 +291,13 @@ fn shown_points(scene: &operandi_core::Scene) -> Vec<ShownBalls> {
             crate::item_extras_ui::draw_options_color(item).unwrap_or_else(theme::viewport::locator)
         };
         // A grain is about one cell across; a particle its radius at its
-        // size.
+        // size; whitewater a fifth of its liquid's cell, times its own
+        // size (the points' sizes).
         let radius = match (item.continuum(), item.particles()) {
             (Some(c), _) => c.resolution * 0.5,
             (_, Some(p)) => p.radius * p.display_size,
-            _ => 0.0,
+            _ => (scene.whitewater_liquid(item).and_then(|l| l.continuum()))
+                .map_or(0.0, |c| c.resolution * WHITEWATER_BALL),
         };
         // Display Size grows the largest ball on screen with it, so big
         // particles up close still show the size asked for.
@@ -338,6 +341,8 @@ pub(crate) fn point_draws(
 /// Smallest and largest on-screen ball radius, points: far grains stay
 /// visible, near ones don't fill the view.
 pub(crate) const MIN_BALL: f32 = 1.5;
+/// A whitewater particle's ball radius at size 1, times its liquid's cell.
+const WHITEWATER_BALL: f64 = 0.2;
 const MAX_BALL: f32 = 24.0;
 /// Below this radius a ball is one flat dot. It was 2.5 points, which
 /// turned particles flat a short way from the camera; at 1.5 (the
@@ -434,7 +439,7 @@ fn shape_marks(world: glam::DMat4, e: &ParticleEmitter) -> Vec<Mark> {
             marks
         }
         EmitterShape::Disc => ring(flat, x, x, 0.0, n, true),
-        EmitterShape::Box => {
+        EmitterShape::Box | EmitterShape::Crests => {
             let c = |i: usize| {
                 world.transform_point3(DVec3::new(
                     if i & 1 == 0 { -x } else { x },
@@ -641,11 +646,12 @@ fn emitter_rows(
     .on_hover_text(
         "Point, Sphere, Box and Disc emit from the emitter; Surface from a mesh; \
          Body Impacts, Particle Hits and Deaths, and Bond Breaks where those happen; \
-         Element Values where particles, cloth points or bodies have a value",
+         Element Values where particles, cloth points or bodies have a value; \
+         Water Crests where an Ocean's sea foams",
     );
     let sized = matches!(
         next.shape,
-        EmitterShape::Sphere | EmitterShape::Box | EmitterShape::Disc
+        EmitterShape::Sphere | EmitterShape::Box | EmitterShape::Disc | EmitterShape::Crests
     );
     ui.gated_ui((!sized).then_some(SIZE_OFF), |ui| {
         let mut size = next.extent;
@@ -657,7 +663,8 @@ fn emitter_rows(
             ui,
             "Size",
             &["X", "Y", "Z"],
-            "Radius in X; box half sizes in X, Y and Z (scaled with the item)",
+            "Radius in X; box half sizes in X, Y and Z; Water Crests: the sea's half sizes \
+             in X and Z (scaled with the item)",
             |ui, k| {
                 ui.add(
                     crate::numeric_tab::DragValue::new(&mut size[k])
@@ -669,22 +676,23 @@ fn emitter_rows(
         );
         next.extent = size;
     });
-    ui.gated_ui(
-        (next.shape != EmitterShape::Surface).then_some(SURFACE_ONLY),
-        |ui| {
-            let choices: Vec<(Option<u64>, &str)> =
-                meshes.iter().map(|(i, n)| (*i, n.as_str())).collect();
-            crate::option_row::choice(
-                ui,
-                &format!("emitter-surface-{id}"),
-                "Surface",
-                &mut next.surface,
-                &choices,
-            )
-            .response
-            .on_hover_text("The mesh whose polygons emit, along their normals");
-        },
-    );
+    let from_mesh = matches!(next.shape, EmitterShape::Surface | EmitterShape::Crests);
+    ui.gated_ui((!from_mesh).then_some(SURFACE_ONLY), |ui| {
+        let choices: Vec<(Option<u64>, &str)> =
+            meshes.iter().map(|(i, n)| (*i, n.as_str())).collect();
+        crate::option_row::choice(
+            ui,
+            &format!("emitter-surface-{id}"),
+            "Surface",
+            &mut next.surface,
+            &choices,
+        )
+        .response
+        .on_hover_text(
+            "The mesh whose polygons emit, along their normals; Water Crests: \
+                 the mesh with an Ocean op whose sea emits",
+        );
+    });
     let follows = matches!(next.shape, EmitterShape::Hits | EmitterShape::Deaths);
     ui.gated_ui((!follows).then_some(EVENTS_ONLY), |ui| {
         let choices: Vec<(Option<u64>, &str)> = std::iter::once((None, "Its Own"))
@@ -719,15 +727,39 @@ fn emitter_rows(
             );
         },
     );
+    crest_rows(ui, next, light);
+}
+
+/// Crest Foam, for a Water Crests emitter.
+fn crest_rows(ui: &mut Ui, next: &mut ParticleEmitter, light: RowLights) {
+    ui.gated_ui(
+        (next.shape != EmitterShape::Crests).then_some(CRESTS_ONLY),
+        |ui| {
+            light(
+                &["emitterCrestFoam"],
+                next.crest_foam != operandi_core::physics_particles::CREST_FOAM,
+            );
+            number(
+                ui,
+                "Crest Foam",
+                &mut next.crest_foam,
+                0.01,
+                (0.0, operandi_core::physics_particles::MAX_CREST_FOAM),
+                "",
+            );
+        },
+    );
 }
 
 /// What an Element Values emitter can emit from: Particles items, cloths,
-/// Material Bodies, rigid bodies and Dynamics Solvers (all their bodies).
+/// Material Bodies, Whitewaters, rigid bodies and Dynamics Solvers (all
+/// their bodies).
 fn element_sources(scene: &operandi_core::Scene) -> Vec<ItemChoice> {
     let fits = |i: &&operandi_core::Item| {
         i.is_particles()
             || i.cloth().is_some()
             || i.continuum().is_some()
+            || i.whitewater().is_some()
             || i.physics_body().is_some()
     };
     let solvers = scene
@@ -758,7 +790,7 @@ fn element_rows(ui: &mut Ui, id: u64, next: &mut ParticleEmitter, sources: &[Ite
         )
         .response
         .on_hover_text(
-            "The particles, cloth points, material points or bodies new particles are born at",
+            "The particles, cloth points, material points, whitewater or bodies new particles are born at",
         );
         by_value_row(ui, id, next);
         crate::option_row::check(ui, "Inherit Values", &mut next.inherit_values).on_hover_text(
@@ -949,6 +981,7 @@ fn emitter_change(old: &ParticleEmitter, new: &ParticleEmitter) -> Option<Emitte
         (old.inherit_values != new.inherit_values)
             .then_some(EmitterEdit::InheritValues(new.inherit_values)),
         (old.min_impulse != new.min_impulse).then_some(EmitterEdit::MinImpulse(new.min_impulse)),
+        (old.crest_foam != new.crest_foam).then_some(EmitterEdit::CrestFoam(new.crest_foam)),
         (old.rate != new.rate).then_some(EmitterEdit::Rate(new.rate)),
         (old.burst != new.burst).then_some(EmitterEdit::Burst(new.burst)),
         (old.start != new.start).then_some(EmitterEdit::Start(new.start)),

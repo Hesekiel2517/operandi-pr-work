@@ -73,6 +73,10 @@ pub trait Solver: Send {
     /// `active`). Not kept in a snapshot: the stepper sets it again before
     /// every frame.
     fn set_active(&mut self, body: crate::setup::BodyId, active: bool);
+    /// The dynamic bodies' values (`ids` in the order of `values`) that
+    /// forces with Scale by Value read through the next frame. Not kept in
+    /// a snapshot: the stepper sets them again before every frame.
+    fn set_force_values(&mut self, ids: &[crate::setup::BodyId], values: &crate::values::Values);
     /// Gives a constraint the settings of `desc` (its own id, bodies and
     /// frame; only its numbers and modes change) and turns it on or off,
     /// from the next step on (constraint_drive.rs); `wake` wakes its

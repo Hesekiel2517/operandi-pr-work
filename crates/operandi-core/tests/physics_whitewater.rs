@@ -134,6 +134,10 @@ fn every_setting_is_set_by_its_name_and_a_range_keeps_its_order() {
         ("sprayDrag", "0.5"),
         ("maxParticles", "1000"),
         ("seed", "12"),
+        ("size", "0.5"),
+        ("sizeRandom", "0.25"),
+        ("showSpray", "off"),
+        ("showBubbles", "off"),
     ] {
         set(&mut e, w, attr, value);
     }
@@ -151,6 +155,9 @@ fn every_setting_is_set_by_its_name_and_a_range_keeps_its_order() {
         spray_drag: 0.5,
         max_particles: 1000,
         seed: 12,
+        size: 0.5,
+        size_random: 0.25,
+        shown: [false, true, false],
     };
     assert_eq!(settings(&e, w), all);
     // operandi.physics.query lists it under the same names.
@@ -180,9 +187,14 @@ fn every_setting_is_set_by_its_name_and_a_range_keeps_its_order() {
         ("sprayDrag", 0.5),
         ("maxParticles", 1000.0),
         ("seed", 12.0),
+        ("size", 0.5),
+        ("sizeRandom", 0.25),
     ] {
         assert_eq!(listed[name].as_f64(), Some(value), "{name}");
     }
+    assert_eq!(listed["showSpray"], false);
+    assert_eq!(listed["showFoam"], true);
+    assert_eq!(listed["showBubbles"], false);
     // A From above its To takes the To with it, and the other way round.
     set(&mut e, w, "speedFrom", "20");
     assert_eq!(settings(&e, w).speed_range, [20.0, 20.0]);
@@ -548,4 +560,215 @@ fn an_instancer_shows_another_mesh_on_each_kind() {
         kinds += usize::from(of_kind > 0);
     }
     assert!(kinds >= 2, "a splash makes more than one kind");
+}
+
+/// A whitewater's size: new particles get Size, more or less by Size
+/// Random, as their `scale` value, which sizes the shown points; a rule
+/// reads it as 1 where it was never set and can change it.
+#[cfg(feature = "physics")]
+#[test]
+fn whitewater_particles_get_a_size_that_a_rule_can_change() {
+    let (mut e, _, w) = splash();
+    set(&mut e, w, "size", "2");
+    set(&mut e, w, "sizeRandom", "0.5");
+    simulate(&mut e);
+    go_to(&mut e, LAST);
+    let data = e
+        .scene
+        .particle_points
+        .get(w)
+        .expect("simulated")
+        .data
+        .clone();
+    assert!(data.sizes.iter().all(|s| (1.0..=3.0).contains(s)));
+    assert!(data.sizes.iter().any(|&s| s < 1.8) && data.sizes.iter().any(|&s| s > 2.2));
+    let scale = &data
+        .values
+        .iter()
+        .find(|(n, _)| n == "scale")
+        .expect("a value")
+        .1;
+    assert_eq!(scale.len(), data.len());
+
+    // Back to 1: a rule sets the spray's to 0.5; foam and bubbles that
+    // were never spray keep theirs.
+    set(&mut e, w, "size", "1");
+    set(&mut e, w, "sizeRandom", "0");
+    ok(
+        &mut e,
+        &format!("operandi.physics.rule.add target:{w} when:\"@kind == 0\" set:scale to:0.5"),
+    );
+    simulate(&mut e);
+    go_to(&mut e, LAST);
+    let data = e
+        .scene
+        .particle_points
+        .get(w)
+        .expect("simulated")
+        .data
+        .clone();
+    let pairs: Vec<(u32, f64)> = data
+        .members
+        .iter()
+        .copied()
+        .zip(data.sizes.iter().copied())
+        .collect();
+    assert!(pairs.iter().all(|&(_, s)| s == 0.5 || s == 1.0));
+    assert!(pairs.iter().filter(|p| p.0 == 0).all(|p| p.1 == 0.5));
+    assert!(pairs.iter().any(|&(m, s)| m != 0 && s == 1.0));
+}
+
+/// Show Spray, Show Foam and Show Bubbles leave a kind out of the points
+/// without simulating again; the scene saves them.
+#[cfg(feature = "physics")]
+#[test]
+fn a_hidden_kind_is_left_out_of_the_points() {
+    let (mut e, _, w) = splash();
+    simulate(&mut e);
+    go_to(&mut e, LAST);
+    let all = e
+        .scene
+        .particle_points
+        .get(w)
+        .expect("simulated")
+        .data
+        .clone();
+    let foam = all.members.iter().filter(|&&m| m == 1).count();
+    assert!(foam > 0 && foam < all.len(), "{foam} of {}", all.len());
+    let before = statuses(&e);
+    set(&mut e, w, "showSpray", "off");
+    set(&mut e, w, "showBubbles", "off");
+    assert_eq!(statuses(&e), before, "nothing is simulated again");
+    go_to(&mut e, LAST - 1);
+    go_to(&mut e, LAST);
+    let shown = e
+        .scene
+        .particle_points
+        .get(w)
+        .expect("simulated")
+        .data
+        .clone();
+    assert_eq!(shown.len(), foam);
+    assert!(shown.members.iter().all(|&m| m == 1));
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let back = persistence::decode(&bytes).unwrap();
+    assert_eq!(
+        back.item(w).unwrap().whitewater().unwrap().shown,
+        [false, true, false]
+    );
+}
+
+/// Only Where on a Particle Surface and an Instancer: from one Whitewater
+/// item, a surface wraps only the foam (`kind` 1) while an Instancer
+/// copies a mesh onto the spray only (`kind` 0).
+#[cfg(feature = "physics")]
+#[test]
+fn only_where_takes_one_kind_for_a_surface_and_another_for_an_instancer() {
+    use operandi_core::point_filter::PointFilter;
+    let (mut e, _, w) = splash();
+    ok(&mut e, &format!("operandi.physics.surface.add item:{w}"));
+    let surface = e.scene.particle_surfaces().next().unwrap().id;
+    for (attr, value) in [
+        ("radius", "0.03"),
+        ("onlyValue", "kind"),
+        ("onlyFrom", "1"),
+        ("onlyTo", "1"),
+    ] {
+        ok(
+            &mut e,
+            &format!("operandi.physics.surface.set item:{surface} attr:{attr} value:{value}"),
+        );
+    }
+    let only = e
+        .scene
+        .item(surface)
+        .unwrap()
+        .particle_surface()
+        .unwrap()
+        .only
+        .clone();
+    assert_eq!(
+        only,
+        Some(PointFilter {
+            value: "kind".into(),
+            from: 1.0,
+            to: 1.0
+        })
+    );
+    let drop = add_block(&mut e, dvec3(3., 0., 0.));
+    let rep_id = e.scene.add_replicator().unwrap();
+    let rep = e
+        .scene
+        .item_mut(rep_id)
+        .unwrap()
+        .replicator
+        .as_deref_mut()
+        .unwrap();
+    rep.point_source = w;
+    rep.prototype = drop;
+    rep.only = Some(PointFilter {
+        value: "kind".into(),
+        from: 0.0,
+        to: 0.0,
+    });
+    simulate(&mut e);
+    go_to(&mut e, LAST);
+    let data = e
+        .scene
+        .particle_points
+        .get(w)
+        .expect("simulated")
+        .data
+        .clone();
+    let spray = data.members.iter().filter(|&&m| m == 0).count();
+    let foam = data.members.iter().filter(|&&m| m == 1).count();
+    assert!(spray > 0 && foam > 0 && spray + foam < data.len());
+    let shown = e.evaluated(Purpose::Final);
+    let copies = (shown.items.iter())
+        .filter(|i| i.instance_of == Some(drop))
+        .count();
+    assert_eq!(copies, spray, "copies on the spray only");
+    let only_foam = shown.item(surface).unwrap().mesh.faces.len();
+    assert!(only_foam > 0);
+    // Without the filter the surface wraps every kind, so it is bigger.
+    ok(
+        &mut e,
+        &format!("operandi.physics.surface.set item:{surface} attr:onlyValue value:none"),
+    );
+    go_to(&mut e, LAST);
+    let all = e
+        .evaluated(Purpose::Final)
+        .item(surface)
+        .unwrap()
+        .mesh
+        .faces
+        .len();
+    assert!(all > only_foam, "{all} > {only_foam}");
+    // A name that no point has keeps nothing at a range above 0.
+    ok(
+        &mut e,
+        &format!("operandi.physics.surface.set item:{surface} attr:onlyValue value:nothere"),
+    );
+    go_to(&mut e, LAST);
+    assert_eq!(
+        e.evaluated(Purpose::Final)
+            .item(surface)
+            .unwrap()
+            .mesh
+            .faces
+            .len(),
+        0
+    );
+    // It saves.
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let back = persistence::decode(&bytes).unwrap();
+    assert!(
+        back.item(rep_id)
+            .unwrap()
+            .replicator
+            .as_deref()
+            .unwrap()
+            .only
+            .is_some()
+    );
 }

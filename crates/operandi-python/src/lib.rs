@@ -48,7 +48,11 @@ mod kit_wire;
 pub mod kit_worker;
 #[cfg(feature = "python")]
 mod meshop;
+#[cfg(feature = "python")]
+mod put_entry;
 mod queries;
+#[cfg(feature = "python")]
+mod volume_hooks;
 #[cfg(feature = "python")]
 mod whole_mesh;
 
@@ -469,10 +473,10 @@ pub fn answer_editor(e: &Editor, line: &str) -> Option<Result<String, String>> {
     // it as a typed line. Reading its arguments here refused it ("can't run
     // from a script") before the app ever saw it.
     command_exec::spec(entry.name)?;
-    let args = match command_line::json_args(entry.name, &words[1..]) {
-        Ok(a) => a,
-        Err(e) => return Some(Err(e)),
-    };
+    // Words the headless form doesn't take can still be a line the app
+    // reads (`edge.addPoint position:0.5`), so they aren't refused here:
+    // running the line says what is wrong with it.
+    let args = command_line::json_args(entry.name, &words[1..]).ok()?;
     command_exec::answer(e, name, &args)
 }
 
@@ -1016,6 +1020,8 @@ impl Script {
                     && e.steps_since(mark) > least
                 {
                     operandi_core::command_exec::fold_steps(e, mark, &self.label);
+                } else if let Some(mark) = self.start {
+                    operandi_core::command_exec::keep_last_selection(e, mark);
                 }
                 self.done = Some(finished);
             }
@@ -1302,6 +1308,8 @@ pub fn run_to_end(host: &mut dyn Host, mut script: Script) -> Outcome {
 
 #[cfg(all(test, feature = "python"))]
 mod meshop_history_tests;
+#[cfg(all(test, feature = "python"))]
+mod meshop_preset_tests;
 #[cfg(all(test, feature = "python"))]
 mod meshop_tests;
 #[cfg(all(test, feature = "python"))]

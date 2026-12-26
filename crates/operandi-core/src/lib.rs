@@ -1,6 +1,8 @@
 //! Portable modeling state. No window, graphics, or platform API dependencies.
 mod transforms;
 #[allow(unused_imports)]
+pub use transforms::workplane_bookmarks;
+#[allow(unused_imports)]
 pub use transforms::workplane_edit;
 pub use transforms::workplane_fit;
 pub use transforms::workplane_frame;
@@ -10,8 +12,8 @@ pub(crate) use transforms::{absolute_scaling, set_position};
 pub use transforms::{
     action_center, align_tools, angle_snap, auto_axis, element_center, freeze, item_pivots,
     morph_mirror, multi_tools, multi_transform, part_action_center, pivot_service, selection_axes,
-    symmetrize_tool, symmetry, symmetry_fix, symmetry_sides, symmetry_support, transform_repeat,
-    units, weight_map_mirror,
+    symmetrize_tool, symmetry, symmetry_fix, symmetry_on_work_plane, symmetry_sides,
+    symmetry_support, transform_repeat, units, weight_map_mirror,
 };
 pub mod bake;
 mod sculpting;
@@ -28,8 +30,9 @@ pub use painting::{
 mod selections;
 #[allow(unused_imports)]
 pub use selections::{
-    click_select, element_state, instance_select, mesh_picks, multi_active, select_conditional,
-    select_tools, selection, selection_inference, selection_sets, tag_selection, uv_copy_selection,
+    borrowed_selection, click_select, element_state, instance_select, mesh_picks, multi_active,
+    select_conditional, select_tools, selection, selection_inference, selection_sets,
+    tag_selection, uv_copy_selection,
 };
 #[allow(unused_imports)]
 pub(crate) use selections::{
@@ -93,7 +96,7 @@ mod commands;
 #[allow(unused_imports)]
 pub use commands::{
     clipboard, command_args, command_exec, command_line, command_names, command_record,
-    command_runtime, journal_parts, persistence, scene_features, user_defaults,
+    command_runtime, journal_parts, kit_falloff_line, persistence, scene_features, user_defaults,
 };
 #[allow(unused_imports)]
 pub(crate) use commands::{
@@ -115,6 +118,7 @@ pub use meshops::meshop_cable_geometry;
 pub(crate) use meshops::meshop_cable_grow;
 #[allow(unused_imports)]
 pub use meshops::meshop_cable_sim;
+pub use meshops::meshop_kit_falloff;
 pub use meshops::meshop_mdd;
 #[allow(unused_imports)]
 pub use meshops::meshop_python;
@@ -165,7 +169,7 @@ pub use scene_items::{
     splat_bake_sequence, splat_item, stamped_items, static_mesh, statistics, statistics_edit,
     transform_stack, transform_stack_commands, usd_origin, vdb_write, vertex_color,
     vertex_map_names, vertex_map_order, volume, volume_bricks, volume_memory, volume_sequence,
-    weight_map_edit, weight_map_falloff, weight_map_math, weight_map_values,
+    volume_write, weight_map_edit, weight_map_falloff, weight_map_math, weight_map_values,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};
@@ -234,11 +238,11 @@ pub mod polygons;
 #[allow(unused_imports)]
 pub use polygons::{
     auto_part, bevel, correspondence, detriangulate, extrude, extrude_curve_ribbon, fix_black_dots,
-    inset, keyholes, live_extrude, loop_subdivide, mesh_cleanup, mesh_cleanup_ops, polygon,
-    polygon_collapse, polygon_make, polygon_material, polygon_merge, polygon_part, polygon_remove,
-    polygon_subdivide, polygon_tags, polygon_triple, polygon_unify, reduction, skeleton_tool,
-    smart_inset, smooth_shift, spike, straight_skeleton, topology_cleanup, twist_bevel,
-    vertex_commands, vertex_map_texture, vertex_normals,
+    hard_edge_map, inset, keyholes, live_extrude, loop_subdivide, mesh_cleanup, mesh_cleanup_ops,
+    polygon, polygon_collapse, polygon_make, polygon_material, polygon_merge, polygon_part,
+    polygon_remove, polygon_subdivide, polygon_tags, polygon_triple, polygon_unify, reduction,
+    skeleton_tool, smart_inset, smooth_shift, spike, straight_skeleton, topology_cleanup,
+    twist_bevel, vertex_commands, vertex_map_texture, vertex_normals,
 };
 #[allow(unused_imports)]
 pub(crate) use polygons::{
@@ -304,8 +308,8 @@ pub use duplication::best_fit;
 #[allow(unused_imports)]
 pub use duplication::{
     duplicate, duplicate_copier, duplicate_items, duplicate_sweep, duplicate_transform,
-    instance_source, instance_to_mesh, merge_instance, mesh_instance, radial, replica_carry,
-    replicator, transform_duplicate,
+    instance_source, instance_to_mesh, merge_instance, mesh_instance, point_filter, radial,
+    replica_carry, replicator, transform_duplicate,
 };
 #[allow(unused_imports)]
 pub(crate) use duplication::{duplicate_hierarchy, instance_stacks};
@@ -376,9 +380,10 @@ pub use kits::kit_progress;
 pub use kits::kit_structure;
 #[allow(unused_imports)]
 pub use kits::{
-    command_query, kit_commands, kit_folder, kit_import, kit_live, kit_manifest, kit_reference,
-    kit_render, kit_tool_background, kit_tool_decl, kit_tool_events, kit_tools, live_delta,
-    render_renderer, render_snapshot,
+    command_query, kit_commands, kit_falloff_decl, kit_falloff_weights, kit_falloffs, kit_folder,
+    kit_import, kit_live, kit_manifest, kit_reference, kit_render, kit_tool_background,
+    kit_tool_decl, kit_tool_events, kit_tools, kit_write_folders, live_delta, render_renderer,
+    render_snapshot,
 };
 pub mod meshblend;
 pub use axis_slice::{AxisSlice, AxisSliceMode, axis_slice_bounds, axis_slice_planes};

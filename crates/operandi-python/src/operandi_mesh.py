@@ -1516,7 +1516,7 @@ _TOLD = ("current_uvs", "selected", "selected_element", "falloff", "mirror_point
 
 
 class Context:
-    """What a Mesh Stack step or a tool runs in.
+    """What a Mesh Stack step, a tool or a falloff runs in.
 
     time           the scene time in seconds, or None for one that doesn't
                    say `time = true`
@@ -1525,6 +1525,8 @@ class Context:
     symmetry       the mirror plane, in the item's space: `normal`, `offset`
                    and `mirror(point)`. None while Symmetry is off or
                    without that layer.
+    mode           a falloff's: what is being selected, "point", "edge",
+                   "polygon" or "item". None for the others
 
     An event tool also has:
 
@@ -1535,8 +1537,10 @@ class Context:
     to_item(p)     a point of the world in the space of `mesh`
     to_world(p)    and back"""
 
-    def __init__(self, time, action_center=None, symmetry=None, mesh=None, item=None, world=None):
+    def __init__(self, time, action_center=None, symmetry=None, mesh=None, item=None, world=None,
+                 mode=None):
         self.mesh = mesh
+        self.mode = mode
         self.state = None
         self.item = item
         self._world = world
@@ -1615,6 +1619,38 @@ def _answer(mesh, answer):
     return answer
 
 
+def _run_selection(function, data, *rest):
+    """Calls a kit's selection step with the packet's mesh; what it picks as
+    a packet. What the function does to the mesh itself is left behind."""
+    mesh = Mesh._read(data)
+    element = mesh.selected_element
+    count = {"point": len(mesh.points), "polygon": len(mesh.polygons)}.get(element)
+    picked = _picks(function(mesh, *rest), element, count)
+    answer = Mesh._read(data)
+    answer.selected, answer.selected_element = picked, element
+    return answer._write(answer._basis != 0, True)
+
+
+def _picks(answer, element, count):
+    """What a selection step returned, as numbers or pairs of points."""
+    what = "pairs of points" if element == "edge" else f"{element} numbers"
+    if answer is None or isinstance(answer, (Mesh, _Mapping, str)):
+        raise TypeError(
+            f"return the {what} it picks (an empty list for none), not {type(answer).__name__}")
+    if not _is_array(answer):
+        answer = list(answer)
+        flags = bool(answer) and all(isinstance(value, bool) for value in answer)
+    else:
+        flags = answer.dtype.kind == "b"
+    if not flags:
+        return answer
+    # One True or False for each, rather than numbers.
+    if count is None or len(answer) != count:
+        need = "edges are picked by their two points" if count is None else f"there are {count}"
+        raise ValueError(f"{len(answer)} times True or False, but {need}")
+    return [n for n, picked in enumerate(answer) if picked]
+
+
 # The packets a live tool goes on from, by their number: while its values
 # change, Operandi sends the mesh once.
 _inputs = {}
@@ -1626,18 +1662,31 @@ def _forget(numbers):
         _inputs.pop(number, None)
 
 
-def _run_tool(function, data, values, seconds, tool):
-    """Calls a kit's tool. `data` is empty for a mesh that was sent before."""
-    number = tool["input"]
+def _input(data, number):
+    """The mesh of a packet. `data` is empty for one that was sent before."""
     if data:
         _inputs[number] = data
-    mesh = Mesh._read(_inputs[number])
+    return Mesh._read(_inputs[number])
+
+
+def _run_tool(function, data, values, seconds, tool):
+    """Calls a kit's tool."""
+    mesh = _input(data, tool["input"])
     told = mesh._picked()
     answer = _answer(mesh, function(mesh, values, Context(seconds, **tool["context"])))
     same = answer._basis == mesh._basis
     # Only a selection the tool made itself; Operandi follows the old one.
     picked = answer._picked() != told if same else answer.selected is not None
     return answer._write(same, picked)
+
+
+def _run_weights(function, data, values, tool):
+    """Calls a kit's falloff; its weights as bytes. Operandi checks them."""
+    mesh = _input(data, tool["input"])
+    answer = function(mesh, values, Context(None, **tool["context"]))
+    if answer is None or isinstance(answer, (_Mapping, str)):
+        raise TypeError(f"return a weight for every point, not {type(answer).__name__}")
+    return _flat(answer, "d", 1, "weights").tobytes()
 
 
 class Hit:
@@ -1706,7 +1755,7 @@ def _plain(value):
     """What JSON has no word for: rows, arrays and NumPy numbers."""
     if hasattr(value, "tolist"):
         return value.tolist()
-    if isinstance(value, _MutableSequence):
+    if isinstance(value, (_MutableSequence, set, frozenset)):
         return list(value)
     raise TypeError(f"a tool can't answer with a {type(value).__name__}")
 

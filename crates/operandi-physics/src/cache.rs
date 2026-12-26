@@ -34,6 +34,7 @@ use crate::particles::ParticleFrame;
 use crate::results::FrameState;
 use crate::smoke::SmokeFrame;
 use crate::solver::SolvedFrame;
+use crate::solver_world::WorldFrame;
 use crate::spill::{Extent, SpillFile};
 use crate::whitewater::WhitewaterFrame;
 
@@ -75,16 +76,19 @@ pub(crate) enum Kind {
     Mpms,
     Smokes,
     Whitewaters,
+    /// The worlds on the common solver interface (solver_world.rs).
+    Worlds,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 6] = [
+    pub const ALL: [Kind; 7] = [
         Kind::Particles,
         Kind::Cloths,
         Kind::Flips,
         Kind::Mpms,
         Kind::Smokes,
         Kind::Whitewaters,
+        Kind::Worlds,
     ];
 
     fn bit(self) -> u8 {
@@ -101,6 +105,7 @@ fn kinds_of(state: &FrameState) -> u8 {
         | bit(Kind::Mpms, state.mpms.is_empty())
         | bit(Kind::Smokes, state.smokes.is_empty())
         | bit(Kind::Whitewaters, state.whitewaters.is_empty())
+        | bit(Kind::Worlds, state.worlds.is_empty())
 }
 
 /// One frame in the cache.
@@ -142,6 +147,7 @@ type Lists = (
     Vec<MpmFrame>,
     Vec<SmokeFrame>,
     Vec<WhitewaterFrame>,
+    Vec<WorldFrame>,
 );
 
 /// The same lists, borrowed: they serialise to the same bytes.
@@ -152,6 +158,7 @@ type ListsRef<'a> = (
     &'a Vec<MpmFrame>,
     &'a Vec<SmokeFrame>,
     &'a Vec<WhitewaterFrame>,
+    &'a Vec<WorldFrame>,
 );
 
 fn lists_of(state: &FrameState) -> ListsRef<'_> {
@@ -162,6 +169,7 @@ fn lists_of(state: &FrameState) -> ListsRef<'_> {
         &state.mpms,
         &state.smokes,
         &state.whitewaters,
+        &state.worlds,
     )
 }
 
@@ -178,6 +186,7 @@ fn small_copy(solved: &SolvedFrame) -> SolvedFrame {
             mpms: Vec::new(),
             smokes: Vec::new(),
             whitewaters: Vec::new(),
+            worlds: Vec::new(),
             // Small: they stay with the bodies.
             shapes: solved.state.shapes.clone(),
             body_values: solved.state.body_values.clone(),
@@ -231,6 +240,12 @@ impl Peeked<'_> {
             Peeked::Read(lists) => &lists.5,
         }
     }
+    pub fn worlds(&self) -> &Vec<WorldFrame> {
+        match self {
+            Peeked::Held(state) => &state.worlds,
+            Peeked::Read(lists) => &lists.6,
+        }
+    }
 }
 
 fn put_lists(state: &mut FrameState, lists: Lists) {
@@ -241,6 +256,7 @@ fn put_lists(state: &mut FrameState, lists: Lists) {
         state.mpms,
         state.smokes,
         state.whitewaters,
+        state.worlds,
     ) = lists;
 }
 
@@ -320,6 +336,7 @@ pub(crate) fn list_bytes(state: &FrameState) -> usize {
         + mpms.sum::<usize>()
         + smokes.sum::<usize>()
         + whitewaters.sum::<usize>()
+        + state.worlds.iter().map(WorldFrame::bytes).sum::<usize>()
 }
 
 impl CachedFrame {

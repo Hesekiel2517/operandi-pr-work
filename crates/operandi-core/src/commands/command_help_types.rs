@@ -1,19 +1,20 @@
 //! `command_help` for the types `meshop.create` and `selop.create` take:
 //! which there are, and each one's values with their units and defaults.
 //! Read from the types themselves, so a new one (a kit's too) is listed.
+use crate::kits::kit_selection_op::KitSelectionOp;
 use crate::meshop_selection::{SelKind, SelOp};
-use crate::meshop_types::{FieldKind, OpDef, op_def};
+use crate::meshop_types::{Field, FieldKind, OpDef, op_def};
 use serde_json::{Value, json};
 
 /// Every selection operation type `selop.create` takes. Several menu rows
 /// make the same type with other values, so a type lists all its labels.
 pub(super) fn selection_types() -> Value {
-    let mut types: Vec<(String, Vec<&str>)> = Vec::new();
+    let mut types: Vec<(String, Vec<String>)> = Vec::new();
     for (label, kind) in SelKind::creatable() {
         let Some(id) = kind.type_id() else { continue };
         match types.iter_mut().find(|(t, _)| *t == id) {
-            Some((_, labels)) => labels.push(label),
-            None => types.push((id, vec![label])),
+            Some((_, labels)) => labels.push(label.into()),
+            None => types.push((id, vec![label.into()])),
         }
     }
     types
@@ -34,19 +35,8 @@ fn operation_entry(def: &dyn OpDef) -> Value {
     // What a newly added step holds, which a type may set itself.
     let mut defaults = def.defaults();
     def.created(&mut defaults, &[]);
-    let values: Vec<Value> = def
-        .fields()
-        .iter()
-        .filter(|f| f.kind != FieldKind::Hidden)
-        .map(|f| {
-            json!({
-                "name": &*f.key,
-                "label": &*f.label,
-                "type": value_type(&f.kind),
-                "default": defaults.get(&*f.key),
-            })
-        })
-        .collect();
+    let none = serde_json::Map::new();
+    let values = fields_help(def.fields(), defaults.as_object().unwrap_or(&none));
     json!({
         "meshop_type": def.id(),
         "label": def.label(),
@@ -61,6 +51,9 @@ fn selection_entry(id: &str) -> Option<Value> {
     let (label, kind) = SelKind::creatable()
         .into_iter()
         .find(|(_, k)| k.type_id().as_deref() == Some(id))?;
+    if let SelKind::Kit(pick) = &kind {
+        return kit_selection_entry(&*pick.rule()?, &kind);
+    }
     let mut defaults = serde_json::to_value(SelOp::new(kind)).ok()?;
     defaults.as_object_mut()?.remove("type");
     Some(json!({
@@ -70,6 +63,37 @@ fn selection_entry(id: &str) -> Option<Value> {
                   Angles are in degrees, distances in metres.",
         "defaults": defaults,
     }))
+}
+
+/// A kit's rule: its own values, as a Mesh Operation's are listed.
+fn kit_selection_entry(rule: &KitSelectionOp, kind: &SelKind) -> Option<Value> {
+    let defaults = rule.defaults();
+    let row = SelOp::new(kind.clone());
+    Some(json!({
+        "selop_type": rule.id(),
+        "label": rule.decl().label,
+        "kit": rule.kit_name(),
+        "about": rule.decl().hint.as_deref().unwrap_or(
+            "Add it with selop.create, change its values with selop.edit."
+        ),
+        "values": fields_help(rule.fields(), &defaults),
+        "defaults": { "blendmode": row.blend, "space": row.space },
+    }))
+}
+
+fn fields_help(fields: &[Field], defaults: &serde_json::Map<String, Value>) -> Vec<Value> {
+    fields
+        .iter()
+        .filter(|f| f.kind != FieldKind::Hidden)
+        .map(|f| {
+            json!({
+                "name": &*f.key,
+                "label": &*f.label,
+                "type": value_type(&f.kind),
+                "default": defaults.get(&*f.key),
+            })
+        })
+        .collect()
 }
 
 /// What a value is, in words, with its unit.

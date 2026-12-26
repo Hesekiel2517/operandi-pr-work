@@ -55,6 +55,15 @@ impl Seen {
     }
 }
 
+impl ViewLock {
+    /// The work plane the view is turned onto changed, which isn't a pan.
+    pub(super) fn carry(&mut self, carried: impl Fn(DVec3) -> DVec3) {
+        if let Some(seen) = &mut self.seen {
+            seen.target = carried(seen.target);
+        }
+    }
+}
+
 /// One view's own movement, for the others to follow.
 struct Move {
     /// The view that moved.
@@ -63,22 +72,23 @@ struct Move {
     ratio: f64,
     /// How far its centre went (world).
     pan: DVec3,
-    /// The world axes it shows.
+    /// The axes it shows (world directions).
     axes: [DVec3; 2],
     /// It ended closer than a zoom goes: Fit on something tiny. The limit
     /// doesn't stop Fit, so it doesn't stop the views following it either.
     past_limit: bool,
 }
 
-/// The two world axes a flat view shows (its right and up).
+/// The two axes a flat view shows (its right and up): the world's, or the
+/// fixed work plane's.
 fn shown_axes(camera: &Camera) -> [DVec3; 2] {
     let (_, right, up, _) = camera.basis();
     [right, up]
 }
 
-/// Whether a view with `axes` shows world axis `axis` (either way round).
+/// Whether a view with `axes` shows axis `axis` (either way round).
 fn shows(axes: [DVec3; 2], axis: DVec3) -> bool {
-    // Flat views' axes are world axes, so the dot is 0 or ±1.
+    // Flat views share one set of axes, so the dot is 0 or ±1.
     axes.iter().any(|a| a.dot(axis).abs() > 0.5)
 }
 

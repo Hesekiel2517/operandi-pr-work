@@ -9,9 +9,9 @@ Rules belong to a Dynamics Solver. Select the solver; its **Rules** section list
 | Row | What it does |
 |---|---|
 | **Rule 1**, **Rule 2**… | Turns the rule on or off. The ✕ deletes it. |
-| **Target** | The Particles item, the Material Body (liquids too), the cloth, the dynamic body or the constraint it changes. Pick the Dynamics Solver itself for all its dynamic bodies. |
+| **Target** | The Particles item, the Material Body (liquids too), the cloth, the [Whitewater](whitewater.md#rules-mist-and-emitters), the dynamic body or the constraint it changes. Pick the Dynamics Solver itself for all its dynamic bodies. |
 | **When** | The condition. Empty means everywhere. |
-| **Set** | The value it sets: a name such as `sleep`, `stick`, `remove`, a particle's `radius`, sand's `cohesion` and `swell`, a cloth's `inflate`, `stiffness`, `pin`, `goal`, a body's `active` and `goal`, a constraint's `enabled` or `motorSpeed` (see [Rules on constraints](#rules-on-constraints)), or one of your own, or `vx`, `vy`, `vz` for the speed along an axis. |
+| **Set** | The value it sets: a name such as `sleep`, `stick`, `remove`, a particle's `radius`, `cohesion` (sand and soil, and particles that stick to each other), sand's `swell`, a cloth's `inflate`, `stiffness`, `pin`, `goal`, a body's `active` and `goal`, a constraint's `enabled` or `motorSpeed` (see [Rules on constraints](#rules-on-constraints)), or one of your own, or `vx`, `vy`, `vz` for the speed along an axis. |
 | **To** | The new value. |
 | **Every Substep** | Runs the rule after every small step of the solver instead of once a frame. Only for rules on particles. |
 
@@ -23,6 +23,7 @@ Type in **When** or **To** and press Enter. Rules run in their order, so a later
 
 - `@name` reads one of its values: `@heat`, `@sleep`, `@stick`. A value it doesn't have yet is 0 (`stiffness` is 1). `@torn` is 1 on a cloth point whose cloth has torn there. `@pushedX`, `@pushedY` and `@pushedZ` are the push another cloth gave a cloth point in the frame before (N·s), which it takes in the next.
 - `@hit` is 1 while the particle or point touches a body at the end of the frame, else 0. `@hitX`, `@hitY`, `@hitZ` are where on the body it touches, `@hitNX`, `@hitNY`, `@hitNZ` the way out of the body there, and `@hitSpeed` how fast it moves against the body. Only a target whose rules read one of them gets them. A touch that starts and ends between two frames is missed.
+- `@cohesionLoad` is how hard a sticky particle was pulled against its **cohesion** in the frame, as a share of what it holds: 0.5 hangs at half its strength, above 1 it slipped. A rule such as **When** `@cohesionLoad > 0.8`, **Set** `cohesion`, **To** `0` lets a clump break apart for good once it is loaded too hard, instead of sticking again when it touches. Only items with a sticky particle get it.
 - `@x`, `@y`, `@z` are where it is, `@vx`, `@vy`, `@vz` how fast it moves along each axis, `@speed` how fast it moves, `@age` how many seconds a particle has lived, `@id` its number.
 - `frame`, `time` (seconds), `dt` (seconds per frame) and `pi`.
 - `near(Ember)` is the distance to the item named Ember, which may be animated. Put names with spaces in quotes: `near("Big Ember")`.
@@ -87,7 +88,7 @@ A rule runs once a frame, after the solver's small steps (substeps) for that fra
 
 ## Forces that push only some
 
-A force's **Scale by Value** row (see [Rigid-body physics](rigid-body-physics.md#push-bodies-with-forces)) names a value: the force then pushes each particle, cloth point or grain by that value, from 0 to 1. A rule decides where:
+A force's **Scale by Value** row (see [Rigid-body physics](rigid-body-physics.md#push-bodies-with-forces)) names a value: the force then pushes each particle, cloth point, grain, liquid particle or dynamic body by that value, from 0 to 1. A rule decides where:
 
 - Hot smoke particles rise, cold ones don't: a Directional force up with **Scale by Value** `hot`, and a rule **Set** `hot`, **To** `smoothstep(0.2, 0.8, @heat)`.
 - A leaf blower only reaches what it touches first: **Set** `blown`, **To** `max(@blown, near(Blower) < 0.5)`.

@@ -62,6 +62,7 @@ use crate::flip_seed::{PlacedCollider, StepTime, emit, fill};
 use crate::flip_sheet::keep_sheets;
 use crate::flip_solid_cache::{At, SolidCache};
 use crate::flip_source::{hold_sources, keep_full};
+use crate::flip_step_values::StepValues;
 use crate::flip_thin::{ThinWalls, is_thin, stay_on_side};
 use crate::flip_viscosity::{ViscousGrid, apply_viscosity};
 use crate::forces::{ForceField, Probe};
@@ -74,6 +75,7 @@ use crate::smoke_advect::{Dims, par_map};
 use crate::smoke_pressure::for_each_face;
 use crate::smoke_window::Window;
 use crate::smoke_world::{SmokeCollider, Solids, array, body_colliders, mark_solids, vector};
+use crate::values::Values;
 
 #[path = "flip_couple.rs"]
 mod couple;
@@ -177,6 +179,11 @@ pub(crate) struct FlipWorld {
     matter: crate::flip_matter::Matter,
 }
 
+/// What a liquid without given values reads.
+static NO_VALUES: Values = Values {
+    channels: Vec::new(),
+};
+
 /// The bodies and the moment of one step.
 pub(crate) struct Moment<'a> {
     pub before: &'a FrameState,
@@ -191,6 +198,9 @@ pub(crate) struct Moment<'a> {
     pub air: &'a crate::rule_fields::Fields<'a>,
     /// The cloths the liquid meets this step (`flip_cloth.rs`).
     pub walls: Option<&'a ClothWalls>,
+    /// The liquid's particle values as the frame began
+    /// (`flip_step_values.rs`); `None` reads every value as its default.
+    pub values: Option<&'a StepValues<'a>>,
 }
 
 impl FlipWorld {
@@ -328,24 +338,40 @@ impl FlipWorld {
     /// the solver left them. Returns how far the liquid pushed them, to be
     /// done in order. Told to give up by `abort`, it leaves between two
     /// steps with the state part-way.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn step(
+        &self,
+        state: &mut [FlipFrame],
+        bodies: (&FrameState, &FrameState),
+        movers: Vec<Mover>,
+        (frame, air): (i32, &crate::rule_fields::Fields),
+        abort: &Abort,
+    ) -> Vec<Pushed> {
+        self.step_with_values(state, bodies, movers, (frame, air, &[]), abort)
+    }
+
+    /// [`Self::step`], with each liquid's particle values as the frame
+    /// began (`taken`: ids and values, in the liquids' order; a liquid
+    /// past its end reads only defaults).
+    pub fn step_with_values(
         &self,
         state: &mut [FlipFrame],
         (before, now): (&FrameState, &FrameState),
         mut movers: Vec<Mover>,
-        (frame, air): (i32, &crate::rule_fields::Fields),
+        (frame, air, taken): (i32, &crate::rule_fields::Fields, &[(Vec<u64>, Values)]),
         abort: &Abort,
     ) -> Vec<Pushed> {
         let mut pushes = Vec::new();
         // The next liquid meets the bodies where this one left them.
         let mut now = std::borrow::Cow::Borrowed(now);
-        for (run, particles) in self.runs.iter().zip(state.iter_mut()) {
+        for (n, (run, particles)) in self.runs.iter().zip(state.iter_mut()).enumerate() {
             let mut afloat = self.carry(run, particles, (before, &now), &movers);
+            let values = (taken.get(n)).map(|(ids, v)| StepValues::new(ids, v, &run.desc.values));
             self.step_run(
                 run,
                 particles,
                 (before, &now),
-                (frame, air, abort),
+                (frame, air, values.as_ref(), abort),
                 &mut afloat,
             );
             if abort.gave_up() {
@@ -449,7 +475,12 @@ impl FlipWorld {
         run: &FlipRun,
         particles: &mut FlipFrame,
         (before, now): (&FrameState, &FrameState),
-        (frame, air, abort): (i32, &crate::rule_fields::Fields, &Abort),
+        (frame, air, values, abort): (
+            i32,
+            &crate::rule_fields::Fields,
+            Option<&StepValues>,
+            &Abort,
+        ),
         afloat: &mut Afloat,
     ) {
         let mut steps = self.steps_for(run, particles);
@@ -505,6 +536,7 @@ impl FlipWorld {
                 step: k,
                 air,
                 walls: walls.as_ref().filter(|w| !w.is_empty()),
+                values,
             };
             self.step_boxes(run, particles, reach, &moment, afloat);
             afloat.move_on(h);
@@ -707,7 +739,7 @@ impl FlipWorld {
             }
         }
         if !self.forces.is_empty() {
-            self.add_field_forces(run, &mut vel, &liquid, m);
+            self.add_field_forces(run, particles, &mut vel, &liquid, m);
         }
         let mut viscous = None;
         if run.desc.viscosity > 0.0 {
@@ -985,7 +1017,16 @@ impl FlipWorld {
 
     /// The setup's force fields on each liquid voxel's water; each face
     /// gets the mean of the liquid voxels on either side.
-    fn add_field_forces(&self, run: &FlipRun, vel: &mut Faces, liquid: &[bool], m: &Moment) {
+    /// A force with Scale by Value pushes each voxel by the mean of that
+    /// value over its particles (`flip_step_values.rs`).
+    fn add_field_forces(
+        &self,
+        run: &FlipRun,
+        particles: &FlipFrame,
+        vel: &mut Faces,
+        liquid: &[bool],
+        m: &Moment,
+    ) {
         let d = &run.d;
         let centres = centre_velocities(d, vel);
         // A force in newtons acts on a voxel's worth of the liquid.
@@ -1013,9 +1054,15 @@ impl FlipWorld {
                 }
             }
         }
-        let pushes = self
-            .forces
-            .pushes_on_points(&probes, (None, m.air), m.frame, m.t, m.h);
+        let names = self.forces.value_names();
+        let shares = (!names.is_empty()).then(|| {
+            let none = StepValues::new(&[], &NO_VALUES, &run.desc.values);
+            let values = m.values.unwrap_or(&none);
+            values.cell_means(d, particles, &cells, &names, crate::forces::share_of)
+        });
+        let pushes =
+            self.forces
+                .pushes_on_points(&probes, (shares.as_ref(), m.air), m.frame, m.t, m.h);
         let mut dv = vec![[0.0f32; 3]; d.cells()];
         for (&c, push) in cells.iter().zip(&pushes) {
             dv[c] = push.linear;

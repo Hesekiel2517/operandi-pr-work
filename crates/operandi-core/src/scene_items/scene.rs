@@ -740,6 +740,11 @@ pub struct Scene {
     /// current time (physics_shown.rs). Never saved and never compared.
     #[serde(skip)]
     pub body_shapes: crate::physics::physics_shown::BodyShapes,
+    /// The wake each Water force's floating bodies make at the current
+    /// time (physics_shown.rs), which the Ocean op shows. Never saved and
+    /// never compared.
+    #[serde(skip)]
+    pub water_wakes: crate::physics::physics_shown::WaterWakes,
     /// The written `.vdb` file of each simulated Smoke Domain at the
     /// current time (physics_smoke.rs). Never saved and never compared.
     #[serde(skip)]
@@ -814,6 +819,7 @@ impl Default for Scene {
             particle_points: Default::default(),
             cloth_points: Default::default(),
             body_shapes: Default::default(),
+            water_wakes: Default::default(),
             smoke_files: Default::default(),
             physics_shown: Default::default(),
             physics_motion: Default::default(),
@@ -996,6 +1002,15 @@ impl Scene {
             }
         } else {
             self.select_item(Some(id));
+        }
+    }
+    /// Makes `id` the primary item, as the newest pick, without letting go
+    /// of the others. Every mesh keeps its components.
+    pub(crate) fn add_item_pick(&mut self, id: u64) {
+        if self.selection.item != Some(id) {
+            // Its components wait in `others`, where `toggle_item` finds them.
+            self.selection.also.retain(|&a| a != id);
+            self.toggle_item(id);
         }
     }
     pub(crate) fn validate_for_import(&self) -> std::result::Result<(), SceneValidationError> {

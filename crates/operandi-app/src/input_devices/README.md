@@ -13,6 +13,8 @@ shortcut text, pen tablets (pressure, tilt), and 3D mice (SpaceMouse).
   shows (#1144), drawn in code and shown through the patched egui-winit.
 - `key_toggles.rs`, `drop_keys.rs`: hold-to-use and the way out of any
   tool.
+- `space_hold.rs`: tap Space for Tool Properties, hold it for the Dynamic
+  Toolbox.
 - `lasso_partial_key.rs`: 8, tapped or held, for Lasso Partial.
 - `tablet.rs`: pen tablet input.
 - `space_mouse/`: 3D mice (decode, motion, buttons, preferences, and the

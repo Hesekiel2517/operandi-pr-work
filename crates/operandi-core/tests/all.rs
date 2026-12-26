@@ -176,12 +176,16 @@ mod big_scene_save;
 mod boolean_smoothed_cuts;
 #[path = "booleans.rs"]
 mod booleans;
+#[path = "borrowed_selection.rs"]
+mod borrowed_selection;
 #[path = "box_haul.rs"]
 mod box_haul;
 #[path = "bridge_clean_spec.rs"]
 mod bridge_clean_spec;
 #[path = "bridge_edges.rs"]
 mod bridge_edges;
+#[path = "bridge_kind.rs"]
+mod bridge_kind;
 #[path = "bridge_parity_spec.rs"]
 mod bridge_parity_spec;
 #[path = "bridge_s1.rs"]
@@ -495,6 +499,8 @@ mod group_locators;
 mod group_material_extras;
 #[path = "grow_shrink_keeps_tool.rs"]
 mod grow_shrink_keeps_tool;
+#[path = "hard_edge_map.rs"]
+mod hard_edge_map;
 #[path = "haul.rs"]
 mod haul;
 #[path = "haul_assignments.rs"]
@@ -593,6 +599,10 @@ mod kit_commands;
 mod kit_compatibility;
 #[path = "kit_event_tools.rs"]
 mod kit_event_tools;
+#[path = "kit_falloffs.rs"]
+mod kit_falloffs;
+#[path = "kit_falloffs_stack.rs"]
+mod kit_falloffs_stack;
 #[path = "kit_guide.rs"]
 mod kit_guide;
 #[path = "kit_hydra.rs"]
@@ -615,6 +625,8 @@ mod kit_reach;
 mod kit_reference;
 #[path = "kit_renderers.rs"]
 mod kit_renderers;
+#[path = "kit_selection_steps.rs"]
+mod kit_selection_steps;
 #[path = "kit_sight.rs"]
 mod kit_sight;
 #[path = "kit_tools.rs"]
@@ -1046,6 +1058,8 @@ mod physics_channels;
 mod physics_cloth;
 #[path = "physics_cloth_attach.rs"]
 mod physics_cloth_attach;
+#[path = "physics_cloth_meeting.rs"]
+mod physics_cloth_meeting;
 #[path = "physics_constraint_axes.rs"]
 mod physics_constraint_axes;
 #[path = "physics_constraint_follow.rs"]
@@ -1072,6 +1086,8 @@ mod physics_fire_burn;
 mod physics_fire_expansion;
 #[path = "physics_flame_life.rs"]
 mod physics_flame_life;
+#[path = "physics_flame_speed.rs"]
+mod physics_flame_speed;
 #[path = "physics_flow_force.rs"]
 mod physics_flow_force;
 #[path = "physics_forces.rs"]
@@ -1092,6 +1108,8 @@ mod physics_liquid_take;
 mod physics_liquid_thickness;
 #[path = "physics_motion_blur.rs"]
 mod physics_motion_blur;
+#[path = "physics_ocean.rs"]
+mod physics_ocean;
 #[path = "physics_pace.rs"]
 mod physics_pace;
 #[path = "physics_particle_display.rs"]
@@ -1156,6 +1174,8 @@ mod physics_test_scenes;
 mod physics_time_scale;
 #[path = "physics_whitewater.rs"]
 mod physics_whitewater;
+#[path = "physics_whitewater_mist.rs"]
+mod physics_whitewater_mist;
 #[path = "pick_order.rs"]
 mod pick_order;
 #[cfg(operandi_specs)]
@@ -1387,6 +1407,8 @@ mod shader_layer_menu;
 mod shader_settings;
 #[path = "shader_tree_stale_selection.rs"]
 mod shader_tree_stale_selection;
+#[path = "shapes_on_work_plane.rs"]
+mod shapes_on_work_plane;
 #[path = "shared_payloads.rs"]
 mod shared_payloads;
 #[path = "shots.rs"]
@@ -1442,6 +1464,8 @@ mod stab02c_activation;
 mod stack_falloff_drag_probe;
 #[path = "stack_graph_layout.rs"]
 mod stack_graph_layout;
+#[path = "stack_leftovers.rs"]
+mod stack_leftovers;
 #[path = "stack_level.rs"]
 mod stack_level;
 #[path = "stack_steps.rs"]
@@ -1472,6 +1496,8 @@ mod symmetry;
 mod symmetry_creation;
 #[path = "symmetry_movement.rs"]
 mod symmetry_movement;
+#[path = "symmetry_on_work_plane.rs"]
+mod symmetry_on_work_plane;
 #[path = "symmetry_phase2.rs"]
 mod symmetry_phase2;
 #[path = "symmetry_phase3.rs"]
@@ -1638,6 +1664,8 @@ mod weight_map_values;
 mod weld_drag;
 #[path = "workflow.rs"]
 mod workflow;
+#[path = "workplane_bookmarks.rs"]
+mod workplane_bookmarks;
 #[path = "workplane_edit.rs"]
 mod workplane_edit;
 #[path = "workplane_fit.rs"]

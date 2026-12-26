@@ -394,6 +394,69 @@ fn a_kits_whole_mesh_step_and_command_with_the_app_program() {
     assert_eq!(shown(&bench.app).faces.len(), 1);
 }
 
+const PICKY_TABLES: &str = r#"
+[[tool]]
+id = "raise"
+label = "Raise"
+evaluate = "raise_points"
+
+[[tool.field]]
+key = "height"
+kind = "distance"
+default = 0.0
+"#;
+
+const PICKY_ENTRY: &str = r#"
+def raise_points(mesh, values, context):
+    if values['height'] > 5:
+        raise ValueError('Raise goes no higher than 5 m')
+    for p, (x, y, z) in enumerate(mesh.points):
+        mesh.points[p] = (x, y + values['height'], z)
+"#;
+
+/// A tool that says no to a value is still there for the next value: the
+/// sentence shows, the mesh keeps its last good result and the kit stays on.
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_kits_tool_that_refuses_a_value_stays_on_with_the_app_program() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut bench = Bench::new("picky");
+    bench.turn_on("jobs_picky", PICKY_TABLES, PICKY_ENTRY);
+    let editor = &mut bench.app.editor;
+    editor.dispatch(Command::NewMesh).unwrap();
+    let id = editor.scene.selection.item.unwrap();
+    editor.scene.item_mut(id).unwrap().mesh = crate::drag_anywhere_tests::grid().into();
+    let base = editor.scene.item(id).unwrap().mesh.vertices[0].y;
+    let height =
+        move |app: &Operandi| app.editor.scene.item(id).unwrap().mesh.open().vertices[0].y - base;
+    bench.app.execute("tool.set kit.jobs_picky.raise on");
+    bench
+        .app
+        .execute("tool.attr kit.jobs_picky.raise height 2m");
+    bench.until("the first value", |app| (height(app) - 2.).abs() < 1e-9);
+    bench
+        .app
+        .execute("tool.attr kit.jobs_picky.raise height 6m");
+    bench.until("the kit's sentence", |app| {
+        app.status.contains("Raise goes no higher than 5 m")
+    });
+    assert!(
+        (height(&bench.app) - 2.).abs() < 1e-9,
+        "the last good result stays"
+    );
+    bench
+        .app
+        .execute("tool.attr kit.jobs_picky.raise height 3m");
+    bench.until("the next value", |app| (height(app) - 3.).abs() < 1e-9);
+    assert_eq!(
+        bench.app.kit_pythons.workers.status("jobs_picky"),
+        (true, "Worker on")
+    );
+    bench.app.execute("tool.set kit.jobs_picky.raise off");
+}
+
 const ASKS: &str = r#"
 import operandi
 
@@ -642,6 +705,98 @@ fn a_kits_click_tool_with_the_app_program() {
     assert_eq!(bench.app.editor.scene.items.len(), before);
 }
 
+/// The example kit's falloff through a live tool and a Mesh Stack step,
+/// weighed by its own process.
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_kits_falloff_with_the_app_program() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    const MANIFEST: &str = include_str!("../../../../../examples/kits/box_falloff/kit.toml");
+    const BOX: &str = include_str!("../../../../../examples/kits/box_falloff/box.py");
+    let (_, tables) = MANIFEST.split_once("python = \"box.py\"").unwrap();
+    let mut bench = Bench::new("falloff");
+    bench.turn_on("jobs_falloff", tables, BOX);
+    let editor = &mut bench.app.editor;
+    editor.dispatch(Command::NewMesh).unwrap();
+    let id = editor.scene.selection.item.unwrap();
+    editor.scene.item_mut(id).unwrap().mesh = crate::drag_anywhere_tests::grid().into();
+    editor.dispatch(Command::Mode(Mode::Polygon)).unwrap();
+    // The grid's points are 1 m apart from (0, 0): the box has the middle
+    // of its first side and fades to nothing 2 m from there.
+    let depths = |app: &Operandi, purpose: Option<operandi_core::evaluate::Purpose>| {
+        let of = |scene: &operandi_core::Scene| {
+            let mesh = scene.item(id).unwrap().mesh.open();
+            let row = mesh.vertices.iter().filter(|p| p.y.abs() < 1e-9);
+            let mut row: Vec<_> = row.map(|p| (p.x, p.z)).collect();
+            row.sort_by(|a, b| a.0.total_cmp(&b.0));
+            row.into_iter().map(|(_, z)| z).collect::<Vec<_>>()
+        };
+        match purpose {
+            Some(purpose) => of(&app.editor.evaluated(purpose)),
+            None => of(&app.editor.scene),
+        }
+    };
+    let flat = depths(&bench.app, None);
+    let faded: Vec<f64> = (0..flat.len())
+        .map(|n| (1.0 - n as f64 / 2.0).max(0.0))
+        .collect();
+    let name = "falloff.kit.jobs_falloff.box";
+    let sizes = "sizeX:2 sizeY:9 sizeZ:9 soft:1";
+    bench.app.execute(&format!("{name} {sizes}"));
+    bench.app.execute("tool.set TransformMove on");
+    bench.app.execute("tool.attr TransformMove delta2 1m");
+    bench.until("the kit's weights", |app| depths(app, None) == faded);
+    // Drop straight after a change keeps that change.
+    bench.app.execute("Falloff none");
+    bench
+        .app
+        .execute(&format!("{name} sizeX:0.5 sizeY:9 sizeZ:9 soft:0"));
+    bench.app.execute("tool.set TransformMove off");
+    let mut first = vec![0.0; flat.len()];
+    first[0] = 1.0;
+    assert_eq!(depths(&bench.app, None), first, "{}", bench.app.status);
+    bench.app.execute("app.undo");
+    assert_eq!(depths(&bench.app, None), flat);
+
+    // An AI app: the tool under the falloff, in one call.
+    let call = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "tool_run", "arguments":
+            {"tool": "TransformMove", "params": {"delta": [0.0, 0.0, 1.0]}, "falloffs":
+                [{"type": name, "sizeX": 2, "sizeY": 9, "sizeZ": 9, "soft": 1}]}}});
+    let answer = bench.app.mcp_answer(&call.to_string()).unwrap();
+    assert_ne!(answer["result"]["isError"], true, "{answer}");
+    assert_eq!(depths(&bench.app, None), faded, "{answer}");
+    bench.app.execute("app.undo");
+
+    // The same falloff on a Mesh Stack step.
+    bench.app.execute("meshop.create type:xfrm.push.item");
+    let stack = bench.app.editor.scene.item(id).unwrap();
+    let op = stack.mesh_stack.as_ref().unwrap().ops.last().unwrap().id;
+    let set = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "meshop_set", "arguments":
+            {"op": format!("op:{id}:{op}"), "values": {"dist": 1.0}}}});
+    let answer = bench.app.mcp_answer(&set.to_string()).unwrap();
+    assert_ne!(answer["result"]["isError"], true, "{answer}");
+    let made = Some(operandi_core::evaluate::Purpose::Final);
+    let everywhere = depths(&bench.app, made);
+    assert!(everywhere.iter().all(|z| z.abs() == 1.0), "{everywhere:?}");
+    bench.app.execute(&format!("meshop.falloffAdd type:{name}"));
+    let items = bench.app.editor.scene.items.iter();
+    let falloff = items.filter(|i| i.falloff.is_some()).map(|i| i.id).max();
+    let falloff = falloff.unwrap_or_else(|| panic!("{}", bench.app.status));
+    let values = serde_json::json!({"sizeX": 2, "sizeY": 9, "sizeZ": 9, "soft": 1});
+    bench.app.execute(&format!(
+        "meshop.falloffSet falloff:{falloff} values:{{{values}}}"
+    ));
+    let weighed: Vec<f64> = depths(&bench.app, made).iter().map(|z| z.abs()).collect();
+    assert_eq!(weighed, faded, "{}", bench.app.status);
+    // Off, the step does without it.
+    bench.app.kit_pythons.workers.stop("jobs_falloff");
+    assert_eq!(depths(&bench.app, made), everywhere);
+}
+
 const HEARS: &str = r#"
 import operandi
 
@@ -681,4 +836,92 @@ fn a_kit_in_its_own_process_hears_of_changes_with_the_app_program() {
     bench.until("it is forgotten", |app| {
         !app.kit_pythons.changes.listens("jobs_hears")
     });
+}
+
+/// The example kit whose rule is a selection in the Mesh Stack and a tool:
+/// added, changed, kept while the kit is off, and clicked.
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_kits_selection_step_with_the_app_program() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    const MANIFEST: &str = include_str!("../../../../../examples/kits/same_way/kit.toml");
+    const PYTHON: &str = include_str!("../../../../../examples/kits/same_way/same_way.py");
+    let (_, tables) = MANIFEST.split_once("python = \"same_way.py\"").unwrap();
+    let mut bench = Bench::new("picks");
+    bench.turn_on("jobs_picks", tables, PYTHON);
+
+    let editor = &mut bench.app.editor;
+    editor.dispatch(Command::NewMesh).unwrap();
+    let id = editor.scene.selection.item.unwrap();
+    editor.scene.item_mut(id).unwrap().mesh = crate::drag_anywhere_tests::grid().into();
+    let edges = editor.scene.item(id).unwrap().mesh.open().edges();
+    // Every edge of the flat grid runs one of two ways: half of them each.
+    let half = edges.len() / 2;
+
+    bench.app.execute("meshop.create type:setvmap.subd.item");
+    let editor = &mut bench.app.editor;
+    let item = editor.scene.item(id).unwrap();
+    let op = item.mesh_stack.as_ref().unwrap().ops[0].id;
+    let values = [("MapValue".into(), 1.0.into())].into_iter().collect();
+    let op = operandi_core::mesh_stack_editor::OpRef { item: id, op };
+    editor.dispatch(Command::MeshOpSet { op, values }).unwrap();
+    bench.app.execute("selop.create type:index.selop.item");
+    bench
+        .app
+        .execute("selop.create type:jobs_picks.edges.selop");
+    let picked = |app: &mut Operandi| {
+        let shown = app
+            .editor
+            .evaluated(operandi_core::evaluate::Purpose::Final);
+        shown.item(id).unwrap().mesh.open().attributes.creases.len()
+    };
+    let status = |app: &Operandi| {
+        let item = app.editor.scene.item(id).unwrap();
+        let result = app.editor.mesh_stack.current(&app.editor.scene, item);
+        format!("{:?}", result.unwrap().statuses)
+    };
+    let edit = |app: &mut Operandi, index: usize, values: serde_json::Value| {
+        let args = serde_json::json!({"index": index, "values": values});
+        operandi_core::command_exec::run(&mut app.editor, "selop.edit", args.as_object().unwrap())
+            .unwrap();
+    };
+    edit(&mut bench.app, 0, serde_json::json!({"index": "0"}));
+    assert_eq!(picked(&mut bench.app), half, "{}", status(&bench.app));
+    // A quarter turn finds the others as well.
+    let quarter = std::f64::consts::FRAC_PI_2;
+    edit(&mut bench.app, 1, serde_json::json!({"angle": quarter}));
+    assert_eq!(picked(&mut bench.app), 2 * half, "{}", status(&bench.app));
+    bench.app.execute("app.undo");
+    assert_eq!(picked(&mut bench.app), half);
+
+    // The tool selects on the mesh itself: the stack goes first.
+    for _ in 0..5 {
+        bench.app.execute("app.undo");
+    }
+    let stack = &bench.app.editor.scene.item(id).unwrap().mesh_stack;
+    assert!(stack.is_none(), "{:?}", bench.labels());
+    let press = format!(
+        r#"{{"kind":"press","position":[0.5,0.01,0],"hit":{{"item":{id},"polygon":0,"position":[0.5,0.01,0],"normal":[0,0,1]}}}},{{"kind":"release"}}"#
+    );
+    bench.app.execute("tool.set kit.jobs_picks.click on");
+    bench
+        .app
+        .execute(&format!("tool.event kit.jobs_picks.click {{[{press}]}}"));
+    let selection = &bench.app.editor.scene.selection;
+    assert_eq!(selection.mode, Mode::Edge, "{}", bench.app.status);
+    assert_eq!(selection.edges.len(), half);
+    bench.app.execute("tool.set kit.jobs_picks.click off");
+    assert_eq!(bench.app.editor.scene.selection.edges.len(), half);
+
+    // With the kit off, the step is kept and says what it needs.
+    bench.app.execute("meshop.create type:setvmap.subd.item");
+    bench
+        .app
+        .execute("selop.create type:jobs_picks.edges.selop");
+    bench.app.kit_pythons.workers.stop("jobs_picks");
+    picked(&mut bench.app);
+    let said = status(&bench.app);
+    assert!(said.contains("needs the kit"), "{said}");
 }

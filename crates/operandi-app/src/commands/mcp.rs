@@ -28,6 +28,9 @@ const CAPTURE_TIMEOUT: Duration = Duration::from_secs(10);
 /// The longest a `command_run` of `operandi.physics.simulate` waits for
 /// the run before it answers "still simulating".
 const SIMULATE_WAIT: Duration = Duration::from_secs(3600);
+/// The longest an `app_command` that runs a script waits for another script
+/// to end, as `python_run` does (`operandi_python::run_blocking`).
+const SCRIPT_TURN_TIMEOUT: Duration = Duration::from_secs(60);
 /// A render call's wait when it names none, seconds.
 const RENDER_WAIT: f64 = 120.;
 /// How many of the newest command records scene_info lists: enough for one
@@ -57,6 +60,12 @@ impl McpState {
             .iter()
             .any(|w| matches!(w.kind, Wait::Capture(_)))
     }
+    /// A line that runs a script waits its turn; later ones go after it.
+    pub(super) fn script_waits(&self) -> bool {
+        self.waiting
+            .iter()
+            .any(|w| matches!(w.kind, Wait::ScriptTurn { .. }))
+    }
 }
 
 /// A call whose answer comes on a later frame.
@@ -79,6 +88,12 @@ pub(crate) enum Wait {
     },
     /// Answered once a `pointer_stroke`'s last frame has been handled.
     Stroke,
+    /// An `app_command` that runs a script while another one still does:
+    /// run when that has ended, or refused at `deadline`.
+    ScriptTurn {
+        args: Value,
+        deadline: Instant,
+    },
     /// `operandi.physics.simulate` through `command_run`: answered when
     /// the Simulate it started on the worker ends (physics_ui.rs
     /// `SimulateAsk`), or at `deadline` with "still simulating".
@@ -309,6 +324,15 @@ impl Operandi {
         let mut i = 0;
         while i < self.mcp.waiting.len() {
             let answer = match &self.mcp.waiting[i].kind {
+                Wait::ScriptTurn { args, deadline }
+                    if !self.python.running() || now >= *deadline =>
+                {
+                    let args = args.clone();
+                    Some(match self.mcp_refusal("app_command", &args) {
+                        Some(refusal) => Err(refusal),
+                        None => self.mcp_app_command(&args),
+                    })
+                }
                 Wait::Render {
                     finished, image, ..
                 } if self.render.finished > *finished => {
@@ -485,12 +509,12 @@ impl Operandi {
                         .path
                         .as_deref()
                         .is_some_and(|p| same_file(p, path.as_ref()))
-                    && self
-                        .parked_tab_with(|p| same_file(p, path.as_ref()))
-                        .is_some()
+                    && let Some((_, changed)) =
+                        self.parked_tab_with(|p| same_file(p, path.as_ref()))
                 {
-                    // Going to another scene tab leaves this one's changes.
-                    dirty = false;
+                    // Going to another scene tab leaves this one's changes;
+                    // the ones thrown away are that tab's.
+                    dirty = changed;
                 }
                 let mut reply = self.mcp_scene_load(&message, args);
                 if reply["result"]["isError"] != true {
@@ -510,6 +534,13 @@ impl Operandi {
                 let result = self.mcp_online_library(args);
                 Now(Some(protocol::answer(&message, result)))
             }
+            "app_command" if self.mcp_script_must_wait(args) => McpAnswer::Later(
+                message,
+                Wait::ScriptTurn {
+                    args: args.clone(),
+                    deadline: Instant::now() + SCRIPT_TURN_TIMEOUT,
+                },
+            ),
             "app_command" => {
                 let result = self.mcp_app_command(args);
                 Now(Some(protocol::answer(&message, result)))
@@ -571,10 +602,10 @@ impl Operandi {
             return self.mcp_reread(message, "Scene reopened (MCP)");
         }
         if let Some((i, dirty)) = self.parked_tab_with(|p| same_file(p, &path)) {
-            if dirty {
+            if dirty && args.get("discard").and_then(Value::as_bool) != Some(true) {
                 return protocol::refusal(
                     message,
-                    "That file is open in another scene tab with unsaved changes; save or revert it in the app first",
+                    "That file is open in another scene tab with unsaved changes; save or revert it in the app first, or give discard:true to throw them away",
                 );
             }
             if !self.switch_scene(i) {
@@ -1646,6 +1677,44 @@ mod tests {
         assert_eq!(back["discarded_unsaved_changes"], true, "{back}");
         assert_eq!(back["active"]["faces"], 6, "{back}");
         assert!(!a.dirty_exactly());
+        let again = call(&mut a, "scene_load", load).unwrap();
+        assert_eq!(again["discarded_unsaved_changes"], false, "{again}");
+    }
+
+    /// discard also covers a file open in another scene tab: its unsaved
+    /// changes go, and the scene left behind keeps its own.
+    #[test]
+    fn scene_load_throws_another_tabs_changes_away_only_when_told() {
+        let mut a = app();
+        call(&mut a, "primitive_add", json!({"shape": "cube"})).unwrap();
+        let path = temp("discard-tab").join("reel.opscene");
+        call(&mut a, "scene_save", json!({"path": path})).unwrap();
+        call(&mut a, "primitive_add", json!({"shape": "sphere"})).unwrap();
+        assert_ne!(a.editor.scene.active().unwrap().mesh.faces.len(), 6);
+        // A second tab, with unsaved changes of its own.
+        a.do_file(crate::FileAction::New);
+        call(&mut a, "primitive_add", json!({"shape": "cube"})).unwrap();
+        assert!(a.path.is_none() && a.dirty_exactly());
+        let left = a.scenes.active;
+        let load = json!({"path": path, "discard": true});
+
+        // Only the file's tab is unsaved here: without discard, no.
+        a.saved = a.editor.scene.clone();
+        let refused = call(&mut a, "scene_load", json!({"path": path})).unwrap_err();
+        assert!(refused.contains("another scene tab"), "{refused}");
+        assert!(refused.contains("discard:true"), "says how: {refused}");
+        assert_eq!(a.scenes.active, left, "a refusal changes nothing");
+
+        call(&mut a, "primitive_add", json!({"shape": "cube"})).unwrap();
+        let kept = a.editor.scene.clone();
+        let back = call(&mut a, "scene_load", load.clone()).unwrap();
+        assert_eq!(back["discarded_unsaved_changes"], true, "{back}");
+        assert_eq!(back["active"]["faces"], 6, "{back}");
+        assert_eq!(a.path.as_deref(), Some(path.as_path()));
+        assert!(!a.dirty_exactly());
+        a.switch_scene(left);
+        assert_eq!(a.editor.scene, kept, "the scene left keeps its changes");
+        // Nothing unsaved in the file's tab: none thrown away.
         let again = call(&mut a, "scene_load", load).unwrap();
         assert_eq!(again["discarded_unsaved_changes"], false, "{again}");
     }

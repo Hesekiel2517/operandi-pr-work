@@ -173,6 +173,7 @@ impl Operandi {
                 let mut p = self.editor.session.live.as_ref().unwrap().params.clone();
                 p.tweak_options.mode = TweakMode::Auto;
                 p.tweak_options.range = 0.;
+                p.tweak_options.always_raycast = true;
                 p.tweak_options.connect = if preset == SnapPreset::DragSnap {
                     TweakConnect::Connectivity
                 } else {

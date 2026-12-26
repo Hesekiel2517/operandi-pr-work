@@ -150,6 +150,8 @@ pub(crate) fn target_of(
         op::rules::RuleTarget::Cloth(op::ClothId(id))
     } else if setup.flips.iter().any(|f| f.id.0 == id) {
         op::rules::RuleTarget::Liquid(op::FlipId(id))
+    } else if setup.whitewaters.iter().any(|w| w.id.0 == id) {
+        op::rules::RuleTarget::Whitewater(op::WhitewaterId(id))
     } else {
         let name = scene
             .item(id)

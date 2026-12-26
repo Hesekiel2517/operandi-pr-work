@@ -15,12 +15,13 @@ use crate::command_record::{CommandClass, CommandRecord, Source};
 use crate::kit_tool_events::{EventCall, Heard, NewItem, Plan, Session, Step};
 use crate::kit_tools::KitTool;
 use crate::kits::kit_tool_decl::ToolLayer;
+use crate::kits::mesh_packet::Picked;
 use glam::DMat4;
 use operandi_kit_api::identity::ItemId;
 use operandi_kit_api::tool_event::{EventKind, ItemRef, ToolEvent};
 use operandi_kit_api::value::{ChannelAddress, Value as ChannelValue};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The items a plan made, by their keys.
 type Made<'a> = HashMap<&'a str, u64>;
@@ -349,6 +350,14 @@ impl Editor {
     fn make_plan(&mut self, plan: &Plan, edits_channels: bool) -> Result<Vec<String>> {
         let mut made = Made::new();
         let mut notes = Vec::new();
+        // A new item becomes the selected one. What is about the active
+        // mesh is about the one the tool started on.
+        let start = self.scene.selection.clone();
+        let back = |scene: &mut Scene| {
+            if scene.selection.item != start.item {
+                scene.selection = start.clone();
+            }
+        };
         for (key, step) in plan.steps() {
             let done = match step {
                 Step::Item(item) => self.make_plan_item(item, &made).map(|id| {
@@ -364,13 +373,17 @@ impl Editor {
                     match item {
                         Some(name) => self.set_plan_mesh(made.get(name.as_str()), mesh),
                         None => {
-                            let selected = self.scene.selection.item;
+                            back(&mut self.scene);
                             put(&mut self.scene, mesh.clone());
-                            debug_assert_eq!(selected, self.scene.selection.item);
                             Ok(())
                         }
                     }
                 }
+                Step::Select(picked) => {
+                    back(&mut self.scene);
+                    select_elements(&mut self.scene, picked)
+                }
+                Step::SelectItems(items) => self.select_plan_items(items, &made),
             };
             done.map_err(|e| format!("\"{key}\": {e}"))?;
         }
@@ -446,6 +459,25 @@ impl Editor {
         kit_channels::set(&mut self.scene, &address, None, &value)
     }
 
+    fn select_plan_items(&mut self, items: &[ItemRef], made: &Made<'_>) -> Result<()> {
+        let mut ids: Vec<u64> = Vec::with_capacity(items.len());
+        for item in items {
+            let id = item_id(item, made)?;
+            if self.scene.item(id).is_none() {
+                return Err(format!("there is no item {id} to select"));
+            }
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        let mut ids = ids.into_iter();
+        self.scene.select_item(ids.next());
+        self.scene.selection.also = ids.collect();
+        self.scene.selection.mode = Mode::Item;
+        self.scene.selection.tag = None;
+        Ok(())
+    }
+
     fn set_plan_mesh(&mut self, item: Option<&u64>, made: &crate::kit_tools::Made) -> Result<()> {
         let item = item.and_then(|id| self.scene.item_mut(*id));
         let item = item.filter(|item| item.is_mesh());
@@ -465,6 +497,59 @@ impl Editor {
         live.kit_events.clear();
         self.kit_event(ToolEvent::new(EventKind::Start))
     }
+}
+
+/// Selects `picked` on the active mesh, in its own selection mode. As with
+/// a click, what is hidden or locked can't be selected.
+fn select_elements(scene: &mut Scene, picked: &Picked) -> Result<()> {
+    let item = scene.active().ok_or("Select a mesh")?;
+    let mesh = &item.mesh;
+    let guard = crate::Protection::of(mesh, &item.elements);
+    let free = |blocked: &dyn Fn(&crate::Protection) -> bool| !guard.as_ref().is_some_and(blocked);
+    let there = |number: u32, count: usize, what: &str| {
+        if (number as usize) < count {
+            return Ok(());
+        }
+        Err(format!(
+            "it selects {what} {number}, but the mesh has {count}"
+        ))
+    };
+    let selection = match picked {
+        Picked::Points(points) => {
+            let count = mesh.vertices.len();
+            points.iter().try_for_each(|&v| there(v, count, "point"))?;
+            let points = points.iter().copied();
+            Picked::Points(points.filter(|&v| free(&|g| g.vertex_blocked(v))).collect())
+        }
+        Picked::Edges(edges) => {
+            let all: HashSet<(u32, u32)> = mesh.edges().into_iter().collect();
+            if let Some((a, b)) = edges.iter().find(|edge| !all.contains(edge)) {
+                return Err(format!(
+                    "it selects the edge between points {a} and {b}, which the mesh doesn't have"
+                ));
+            }
+            let edges = edges.iter().copied();
+            Picked::Edges(
+                edges
+                    .filter(|&(a, b)| free(&|g| g.edge_blocked(a, b)))
+                    .collect(),
+            )
+        }
+        Picked::Polygons(faces) => {
+            let count = mesh.faces.len();
+            faces.iter().try_for_each(|&f| there(f, count, "polygon"))?;
+            let faces = faces.iter().copied();
+            Picked::Polygons(faces.filter(|&f| free(&|g| g.face_blocked(f))).collect())
+        }
+    };
+    let now = &mut scene.selection;
+    now.tag = None;
+    match selection {
+        Picked::Points(points) => (now.mode, now.vertices) = (Mode::Vertex, points.into()),
+        Picked::Edges(edges) => (now.mode, now.edges) = (Mode::Edge, edges.into()),
+        Picked::Polygons(faces) => (now.mode, now.faces) = (Mode::Polygon, faces.into()),
+    }
+    Ok(())
 }
 
 /// As the Items list allows.

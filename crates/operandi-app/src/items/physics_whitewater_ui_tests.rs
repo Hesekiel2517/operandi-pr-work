@@ -51,6 +51,11 @@ fn add_whitewater_gives_the_new_item_its_tab() {
     let item = a.editor.scene.item(white).unwrap();
     assert_eq!(item.whitewater().unwrap().source, Some(block));
     assert_eq!(item.whitewater().unwrap().wave_crest_rate, 4000.0);
+    // Its own picture in the lists, and the liquid keeps the mesh's.
+    use crate::{icons::Icon, render::item_icons::row_icon, tree_list::RowIcon};
+    assert_eq!(row_icon(item), RowIcon::Icon(Icon::ListWhitewater));
+    let liquid = a.editor.scene.item(block).unwrap();
+    assert_eq!(row_icon(liquid), RowIcon::Icon(Icon::ListMesh));
     assert!(a.property_tabs().contains(&WHITEWATER_TAB));
     for label in [
         "Enable",

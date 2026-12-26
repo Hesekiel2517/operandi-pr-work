@@ -70,11 +70,9 @@ impl Operandi {
             hud,
             ..
         } = *frame;
-        let hovered_component = if self.hovers_points_or_edges() {
-            hover_pos.and_then(|p| self.rollover_component_on(p, r, &surface()))
-        } else {
-            None
-        };
+        let hovered: Vec<(u64, Component)> = hover_pos
+            .filter(|_| self.hovers_points_or_edges())
+            .map_or_else(Vec::new, |p| self.rollover_hits(p, r, &surface()));
         // Every shown active mesh draws its points and edges
         // (multi_active.rs).
         // A set, for the same reason as `active_ids` above.
@@ -96,10 +94,10 @@ impl Operandi {
         for item in display_scene.items.iter().filter(|i| {
             shown_active.contains(&i.id) && !i.is_static_mesh() && !self.gpu_memory.unloaded(i.id)
         }) {
-            self.draw_loose_points(frame, item, hovered_component);
-            self.draw_hovered_edge(frame, item, hovered_component);
+            self.draw_loose_points(frame, item, &hovered);
+            self.draw_hovered_edge(frame, item, &hovered);
             if display_scene.selection.mode == Mode::Edge || shows_weights {
-                self.draw_edge_mode_edges(frame, item, hovered_component);
+                self.draw_edge_mode_edges(frame, item, &hovered);
             }
         }
     }
@@ -111,7 +109,7 @@ impl Operandi {
         &self,
         frame: &ComponentOverlay,
         item: &operandi_core::Item,
-        hovered_component: Option<(u64, Component)>,
+        hovered: &[(u64, Component)],
     ) {
         let ComponentOverlay {
             painter,
@@ -133,12 +131,11 @@ impl Operandi {
         let on_gpu = resident.contains(&item.id);
         let count = item.mesh.vertices.len();
         let candidates: Vec<usize> = if on_gpu {
-            match hovered_component {
-                Some((id, Component::Vertex(h))) if id == item.id && (h as usize) < count => {
-                    vec![h as usize]
-                }
-                _ => Vec::new(),
-            }
+            let on_item = hovered.iter().filter_map(|&hit| match hit {
+                (id, Component::Vertex(h)) if id == item.id => Some(h as usize),
+                _ => None,
+            });
+            on_item.filter(|&h| h < count).collect()
         } else {
             (0..count).collect()
         };
@@ -175,37 +172,44 @@ impl Operandi {
             None => selected.contains(&(i as u32)),
         };
         let shown = (!candidates.is_empty()).then(|| self.shown_points(item));
+        // What a click takes through the mesh lights up there too.
+        let through = self.click_reaches_through();
         for i in candidates {
             let v = shown.as_ref().map_or(item.mesh.vertices[i], |s| s[i]);
             let selected_i = is_selected(i);
             // MV-C03: with Show Vertices off, Vertex mode draws
             // only the selected and pre-highlighted points.
-            let hovered = matches!(hovered_component,Some((id,Component::Vertex(v))) if id==item.id&&v==i as u32);
-            if !hovered && connected(i) {
+            let rolled = hovered.contains(&(item.id, Component::Vertex(i as u32)));
+            if !rolled && connected(i) {
                 continue;
             }
-            if s.mode == Mode::Vertex && !all_points && !selected_i && !hovered {
+            if s.mode == Mode::Vertex && !all_points && !selected_i && !rolled {
                 continue;
             }
-            if surface().visible(&self.camera, display_scene.world_point(item.id, v), r)
-                && let Some(p) = project(display_scene.world_point(item.id, v))
+            let at = display_scene.world_point(item.id, v);
+            if ((rolled && through) || surface().visible(&self.camera, at, r))
+                && let Some(p) = project(at)
             {
                 painter.circle_filled(
-                        p,
-                        if selected_i {
-                            self.selection_preferences.selected_point_radius()
-                        } else {
-                            self.selection_preferences.point_radius()
-                        },
-                        if matches!(hovered_component,Some((id,Component::Vertex(v))) if id==item.id&&v==i as u32) {palette::rollover()}
-                        else if selected_i && display_scene.selection.item == Some(item.id) && mirror_vertices.contains(&(i as u32)) {
-                            palette::mirror_selection()
-                        } else if selected_i {
-                            palette::selection()
-                        } else {
-                            palette::vertex()
-                        },
-                    );
+                    p,
+                    if selected_i {
+                        self.selection_preferences.selected_point_radius()
+                    } else {
+                        self.selection_preferences.point_radius()
+                    },
+                    if rolled {
+                        palette::rollover()
+                    } else if selected_i
+                        && display_scene.selection.item == Some(item.id)
+                        && mirror_vertices.contains(&(i as u32))
+                    {
+                        palette::mirror_selection()
+                    } else if selected_i {
+                        palette::selection()
+                    } else {
+                        palette::vertex()
+                    },
+                );
             }
         }
     }
@@ -216,7 +220,7 @@ impl Operandi {
         &self,
         frame: &ComponentOverlay,
         item: &operandi_core::Item,
-        hovered_component: Option<(u64, Component)>,
+        hovered: &[(u64, Component)],
     ) {
         let ComponentOverlay {
             painter,
@@ -227,7 +231,7 @@ impl Operandi {
         let s = &display_scene.selection;
         let project = |p| self.camera.project(p, r).map(|p| p.0);
         if s.mode != Mode::Edge
-            && let Some((id, Component::Edge(a, b))) = hovered_component
+            && let Some(&(id, Component::Edge(a, b))) = hovered.first()
             && id == item.id
             && let Ok(matrix) = display_scene.world_matrix(item.id)
         {
@@ -257,7 +261,7 @@ impl Operandi {
         &self,
         frame: &ComponentOverlay,
         item: &operandi_core::Item,
-        hovered_component: Option<(u64, Component)>,
+        hovered: &[(u64, Component)],
     ) {
         let ComponentOverlay {
             painter,
@@ -297,12 +301,15 @@ impl Operandi {
             })
             .filter(|&(_, w)| w > 0.)
             .collect();
-        let pre = match hovered_component {
-            Some((id, Component::Edge(x, y))) if edge_mode && id == item.id => {
-                Some((x.min(y), x.max(y)))
-            }
-            _ => None,
-        };
+        let pre: Vec<(u32, u32)> = hovered
+            .iter()
+            .filter_map(|&hit| match hit {
+                (id, Component::Edge(x, y)) if edge_mode && id == item.id => {
+                    Some((x.min(y), x.max(y)))
+                }
+                _ => None,
+            })
+            .collect();
         let selected: std::collections::BTreeSet<(u32, u32)> = s
             .edges_of(item.id)
             .iter()
@@ -313,7 +320,7 @@ impl Operandi {
             .keys()
             .copied()
             .chain(selected.iter().copied())
-            .chain(pre)
+            .chain(pre.iter().copied())
             .collect();
         let paths = match display_scene.world_matrix(item.id) {
             Ok(matrix) => crate::subdivision_view::edge_segments(
@@ -345,8 +352,11 @@ impl Operandi {
                 }
             }
         }
+        // What a click takes through the mesh lights up there too.
+        let through = self.click_reaches_through();
         for (edge, segments) in &paths {
-            let pre = pre == Some(*edge);
+            let pre = pre.contains(edge);
+            let through = pre && through;
             if !pre && !selected.contains(edge) {
                 continue;
             }
@@ -360,11 +370,11 @@ impl Operandi {
                 for step in 0..HIDDEN_LINE_STEPS {
                     let t = step as f64 / HIDDEN_LINE_STEPS as f64;
                     let u = (step + 1) as f64 / HIDDEN_LINE_STEPS as f64;
-                    if surface().visible(&self.camera, va.lerp(vb, (t + u) * 0.5), r) {
+                    if through || surface().visible(&self.camera, va.lerp(vb, (t + u) * 0.5), r) {
                         segment(va.lerp(vb, t), va.lerp(vb, u), color, HIGHLIGHT_EDGE_WIDTH);
                     }
                 }
-            } else if shown(*edge) {
+            } else if through || shown(*edge) {
                 for &(va, vb) in segments {
                     segment(va, vb, color, HIGHLIGHT_EDGE_WIDTH);
                 }

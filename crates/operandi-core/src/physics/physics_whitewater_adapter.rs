@@ -42,6 +42,8 @@ fn desc(id: u64, liquid: op::FlipId, w: &Whitewater) -> op::WhitewaterDesc {
         spray_drag: w.spray_drag as f32,
         max_particles: w.max_particles,
         seed: u64::from(w.seed),
+        size: w.size as f32,
+        size_random: w.size_random as f32,
     }
 }
 

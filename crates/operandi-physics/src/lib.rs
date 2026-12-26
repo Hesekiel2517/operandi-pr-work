@@ -13,6 +13,7 @@ mod avbd_joints;
 mod avbd_math;
 mod avbd_restitution;
 mod avbd_solver;
+mod avbd_substeps;
 pub mod bake;
 mod body_rules;
 mod cache;
@@ -29,6 +30,7 @@ mod cloth_gpu;
 mod cloth_gpu_shapes;
 mod cloth_hold;
 mod cloth_liquid;
+mod cloth_rod;
 mod cloth_self;
 mod cloth_tear;
 mod cloth_vbd;
@@ -60,11 +62,13 @@ mod flip_seed;
 mod flip_sheet;
 mod flip_solid_cache;
 mod flip_source;
+mod flip_step_values;
 mod flip_take;
 mod flip_thin;
 mod flip_values;
 mod flip_viscosity;
 mod flip_world;
+pub mod foam_field;
 mod forces;
 mod hits;
 pub mod hooks;
@@ -79,8 +83,10 @@ mod mpm_material;
 mod mpm_pb;
 mod mpm_swell;
 mod mpm_world;
+pub mod ocean;
 pub mod opsim;
 mod opsim_read;
+mod particle_cohesion;
 #[cfg(feature = "gpu")]
 mod particle_gpu;
 mod particle_world;
@@ -101,6 +107,7 @@ mod shape_cache;
 mod simulation;
 mod smoke;
 mod smoke_advect;
+mod smoke_flame_speed;
 mod smoke_frame_tiles;
 mod smoke_free_air;
 #[cfg(feature = "gpu")]
@@ -115,13 +122,32 @@ mod smoke_pressure;
 mod smoke_window;
 mod smoke_world;
 pub mod solver;
+pub(crate) mod solver_registry;
+pub mod solver_world;
+#[cfg(test)]
+mod solver_world_tests;
 mod spill;
 mod stepper;
+mod stepper_slices;
 mod usd_samples;
 pub mod values;
+pub mod water_float;
+mod water_float_world;
+pub mod water_particles;
+pub mod water_surface;
+pub mod water_wake;
 mod whitewater;
 mod whitewater_field;
 mod whitewater_world;
+
+#[cfg(test)]
+mod ocean_tests;
+#[cfg(test)]
+mod water_float_tests;
+#[cfg(test)]
+mod water_particles_tests;
+#[cfg(test)]
+mod water_wake_tests;
 
 pub use cache::{CacheMemory, DEFAULT_CACHE_BUDGET};
 pub use cloth::{ClothAttachment, ClothDesc, ClothFrame, ClothId, ClothSolver, DEFAULT_VBD_PASSES};
@@ -162,14 +188,16 @@ pub use setup::{
 pub use simulation::{FrameEnd, FrameView, Simulation};
 pub use smoke::{
     BurnMode, FRAME_TILE, FRAME_TILE_VOXELS, FireSettings, MAX_DOMAIN_VOXELS,
-    MAX_EXPANSION as MAX_SMOKE_EXPANSION, MAX_FLAME_LIFE, MAX_SUBSTEPS as MAX_SMOKE_SUBSTEPS,
-    MAX_VOXELS, SmokeAdvection, SmokeChannel, SmokeDesc, SmokeFrame, SmokeFrom, SmokeId,
-    SmokeShape, SmokeSource,
+    MAX_EXPANSION as MAX_SMOKE_EXPANSION, MAX_FLAME_LIFE, MAX_FLAME_SPEED,
+    MAX_SUBSTEPS as MAX_SMOKE_SUBSTEPS, MAX_VOXELS, SmokeAdvection, SmokeChannel, SmokeDesc,
+    SmokeFrame, SmokeFrom, SmokeId, SmokeShape, SmokeSource,
 };
 pub use stepper::{FrameStep, Stepped};
 pub use whitewater::{
-    MAX_WHITEWATER_PARTICLES, WhitewaterBodies, WhitewaterDesc, WhitewaterDomain, WhitewaterFrame,
-    WhitewaterId, WhitewaterKind, WhitewaterWorld, whitewater_step,
+    BodyPush as WhitewaterBodyPush, KIND as WHITEWATER_KIND, MAX_WHITEWATER_PARTICLES,
+    PARTICLE_MASS as WHITEWATER_PARTICLE_MASS, SCALE as WHITEWATER_SCALE, WhitewaterBodies,
+    WhitewaterDesc, WhitewaterDomain, WhitewaterFrame, WhitewaterId, WhitewaterKind,
+    WhitewaterPush, WhitewaterWorld, whitewater_step,
 };
 
 #[cfg(test)]
@@ -194,6 +222,8 @@ mod cloth_cloth_tests;
 mod cloth_contact_tests;
 #[cfg(test)]
 mod cloth_couple_tests;
+#[cfg(test)]
+mod cloth_curl_tests;
 #[cfg(test)]
 mod cloth_drive_tests;
 #[cfg(all(test, feature = "gpu"))]
@@ -233,11 +263,15 @@ mod fire_expansion_tests;
 #[cfg(test)]
 mod flame_life_tests;
 #[cfg(test)]
+mod flame_speed_tests;
+#[cfg(test)]
 mod flip_apic_tests;
 #[cfg(test)]
 mod flip_couple_tests;
 #[cfg(test)]
 mod flip_density_tests;
+#[cfg(test)]
+mod flip_force_value_tests;
 #[cfg(all(test, feature = "gpu"))]
 mod flip_gpu_tests;
 #[cfg(test)]
@@ -279,6 +313,8 @@ mod joint_axes_tests;
 #[cfg(test)]
 mod joint_couple_tests;
 #[cfg(test)]
+mod mesh_container_tests;
+#[cfg(test)]
 mod mpm_contact_tests;
 #[cfg(test)]
 mod mpm_couple_tests;
@@ -302,6 +338,8 @@ mod opsim_stream_tests;
 mod opsim_tests;
 #[cfg(test)]
 mod output_tests;
+#[cfg(test)]
+mod particle_cohesion_tests;
 #[cfg(test)]
 mod particle_couple_tests;
 #[cfg(all(test, feature = "gpu"))]
@@ -360,6 +398,10 @@ mod test_scenes;
 mod track_tests;
 #[cfg(test)]
 mod values_tests;
+#[cfg(test)]
+mod whitewater_push_tests;
+#[cfg(test)]
+mod whitewater_rules_tests;
 #[cfg(test)]
 mod whitewater_sim_tests;
 #[cfg(test)]

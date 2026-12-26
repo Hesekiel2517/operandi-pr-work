@@ -668,7 +668,7 @@ impl Editor {
         // removing, follow the same rule provisionally).
         if let Some(mirror) = self
             .scene
-            .symmetric_counterpart(item, hit, self.active_symmetry())
+            .symmetric_counterpart(item, hit, self.symmetry_in(item))
             && mirror != hit
         {
             self.scene.select_component(item, mirror, false, remove)?;
@@ -826,16 +826,21 @@ impl Editor {
                 self.scene.select_item(ids.first().copied());
                 self.scene.selection.also = ids.into_iter().skip(1).collect();
             }
-            Command::ToggleItemSelection(id) => {
-                self.require_idle()?;
-                if !self.scene.item(id).is_some() {
-                    return Err("Missing item".into());
-                }
-                self.scene.toggle_item(id);
-            }
+            Command::ToggleItemSelection(id) => self.pick_item(id, Scene::toggle_item)?,
+            Command::AddItemSelection(id) => self.pick_item(id, Scene::add_item_pick)?,
             cmd => return self.run_item_command(cmd),
         }
         self.revision = self.revision.wrapping_add(1);
+        Ok(())
+    }
+
+    /// Changes the item selection by one item, with `pick`.
+    fn pick_item(&mut self, id: u64, pick: fn(&mut Scene, u64)) -> Result<()> {
+        self.require_idle()?;
+        if self.scene.item(id).is_none() {
+            return Err("Missing item".into());
+        }
+        pick(&mut self.scene, id);
         Ok(())
     }
 

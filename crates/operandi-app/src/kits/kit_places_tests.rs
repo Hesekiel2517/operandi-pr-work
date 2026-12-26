@@ -102,19 +102,18 @@ fn a_picture_that_cannot_show_says_why_and_its_button_stays() {
     write(&root.0, "broken.png", "hello");
     write(&root.0, "twin.svg", SQUARE);
     write(&root.0, "twin.light.svg", WIDE);
-    let mut cases = vec![
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&secret, root.0.join("Kits/toy/link.svg")).unwrap();
+    let cases = [
         ("wide.svg", "must be square"),
         ("gone.svg", "no such file"),
         ("notes.txt", ".png, .jpg or .svg"),
         ("broken.png", "can't show"),
         ("../../secret.svg", "inside the kit folder"),
         ("twin.svg", "twin.light.svg"),
+        #[cfg(unix)]
+        ("link.svg", "inside the kit folder"),
     ];
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(&secret, root.0.join("Kits/toy/link.svg")).unwrap();
-        cases.push(("link.svg", "inside the kit folder"));
-    }
     let names: Vec<String> = (0..cases.len()).map(|i| format!("f{i}.json")).collect();
     let texts: Vec<String> = cases
         .iter()
@@ -205,7 +204,8 @@ fn a_kits_tool_brings_its_picture_to_every_button() {
         icon_file: file.map(str::to_owned),
         ..Default::default()
     };
-    let press = root.0.join("Kits/toy/press.svg").display().to_string();
+    let press = root.0.join("Kits").join("toy").join("press.svg");
+    let press = press.display().to_string();
     let wears = |c: Control| a.control_picture_file(&c);
     let line = "tool.set kit.Toy.press on";
     assert_eq!(wears(button(line, None, None)), Some(press));
@@ -622,4 +622,107 @@ fn an_unknown_tool_is_a_problem_and_a_button_gets_the_selected_items() {
     a.execute("item.create light.point");
     let id = a.editor.scene.active().unwrap().id;
     assert_eq!(a.with_items("do {items}"), format!("do {id}"));
+}
+
+#[test]
+fn material_section_follows_the_displayed_layer_and_renderer() {
+    let _turn = turn();
+    let root = Root(data_root());
+    put_kit(
+        &root.0,
+        "toy",
+        r#"
+[[properties]]
+target = "material"
+renderer = "toy.fast"
+label = "Finish"
+[[properties.button]]
+label = "Edit"
+command = "toy.block"
+"#,
+        &[],
+    );
+    let (mut a, ctx) = start(&root.0);
+    assert!(a.kits.problems.is_empty(), "{:?}", a.kits.problems);
+    let row = key("Finish", "Edit");
+    a.upper_frame.show_page(1);
+    a.properties_tab = crate::material_layout::MATERIAL_REF_TAB.into();
+    a.shading.selected = vec![4];
+    settle(&mut a, &ctx);
+    assert!(!a.form_rects.contains_key(&row));
+    a.editor.scene.render.renderer = "toy.fast".into();
+    settle(&mut a, &ctx);
+    assert!(a.form_rects.contains_key(&row));
+    for selection in [vec![3], vec![3, 4]] {
+        a.shading.selected = selection;
+        settle(&mut a, &ctx);
+        assert!(!a.form_rects.contains_key(&row));
+    }
+}
+
+#[test]
+fn material_button_passes_exact_arguments_to_python() {
+    use operandi_python::kit_jobs;
+    let _turn = turn();
+    kit_jobs::own_queue_on_this_thread();
+    let root = Root(data_root());
+    write(
+        &root.0,
+        "python/toy.py",
+        "def inspect(layer=None, group=None, tag=None):\n    pass\n",
+    );
+    put_kit(
+        &root.0,
+        "toy",
+        r#"
+[python]
+[[python.command]]
+name = "inspect"
+label = "Inspect"
+args = ["layer", "group", "tag"]
+[[properties]]
+target = "material"
+label = "Finish"
+[[properties.button]]
+label = "Inspect"
+command = "toy.inspect"
+material_context = true
+"#,
+        &[],
+    );
+    let (mut a, ctx) = start(&root.0);
+    assert!(a.kits.problems.is_empty(), "{:?}", a.kits.problems);
+    kit_jobs::forget("toy");
+    let tag = r#"Bottle "Blue" {items} layer:8"#;
+    let tree = &mut a.editor.scene.shader_tree;
+    let layer = tree
+        .ensure_material(tag, &operandi_core::Material::default())
+        .unwrap();
+    let group = tree.get(layer).unwrap().parent.unwrap();
+    // Draw just the sections, so the app can't consume the job before we inspect it.
+    let mut frame = |id, events| {
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| a.kit_material_sections(ui, id));
+        });
+        a.form_rects[&key("Finish", "Inspect")].center()
+    };
+    for (id, args) in [
+        (
+            layer,
+            json!({"layer":layer.to_string(), "group":group.to_string(), "tag":tag}),
+        ),
+        (4, json!({"layer":"4"})),
+    ] {
+        let at = frame(id, vec![]);
+        frame(id, vec![Event::PointerMoved(at)]);
+        frame(id, vec![pointer(at, true, Modifiers::NONE)]);
+        frame(id, vec![pointer(at, false, Modifiers::NONE)]);
+        let job = kit_jobs::next().expect("queued the Material button");
+        let expected = kit_jobs::command_job("toy", "inspect", "", args.as_object().unwrap());
+        assert_eq!(job.code, expected.code);
+    }
 }
