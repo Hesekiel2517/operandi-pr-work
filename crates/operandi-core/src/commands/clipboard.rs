@@ -22,6 +22,7 @@
 use crate::{Editor, Face, Mesh, Mode, PolygonRepresentation, Result};
 use glam::{DMat4, DVec3};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 /// What Cut or Copy last took, in world space.
 #[derive(Clone, Debug, PartialEq)]
@@ -262,7 +263,7 @@ impl Editor {
             return self.copy_items();
         }
         let (_, mode, mesh) = self.clipboard_source("Copy")?;
-        self.clipboard = Some(Box::new(Clipboard {
+        self.clipboard = Some(Arc::new(Clipboard {
             mode,
             mesh,
             items: None,
@@ -301,7 +302,7 @@ impl Editor {
             self.identities.current = ids_before;
             return Err(e);
         }
-        self.clipboard = Some(Box::new(Clipboard {
+        self.clipboard = Some(Arc::new(Clipboard {
             mode,
             mesh,
             items: None,
@@ -320,10 +321,10 @@ impl Editor {
             .clipboard
             .clone()
             .ok_or("Nothing to paste; Cut or Copy first")?;
-        if let Some(items) = clip.items {
-            return self.paste_items(*items, placement);
+        if let Some(items) = &clip.items {
+            return self.paste_items((**items).clone(), placement);
         }
-        let mut mesh = clip.mesh;
+        let mut mesh = clip.mesh.clone();
         if let Some(p) = placement {
             if !(p.center.is_finite() && p.size.is_finite() && p.bias.is_finite())
                 || p.size.min_element() <= 0.

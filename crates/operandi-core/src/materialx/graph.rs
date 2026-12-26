@@ -87,7 +87,8 @@ pub fn preset(
                 graphs: vec![graph],
                 ..Default::default()
             },
-        },
+        }
+        .into(),
         ..Scene::default()
     };
     scene.validate()?;

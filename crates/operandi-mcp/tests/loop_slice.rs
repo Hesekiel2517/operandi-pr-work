@@ -190,7 +190,7 @@ fn refusals_leave_the_mesh_as_it_was() {
 fn tool_run_lists_loop_slice() {
     let tools = Bridge::tool_definitions();
     let run = tools.iter().find(|t| t["name"] == "tool_run").unwrap();
-    let ids = run["inputSchema"]["properties"]["tool"]["enum"].to_string();
+    let ids = run["inputSchema"]["properties"]["tool"]["anyOf"][0]["enum"].to_string();
     assert!(ids.contains("poly.loopSlice"), "{ids}");
     let slice = &run["inputSchema"]["properties"]["params"]["properties"]["slice"];
     for key in ["rings", "count", "positions"] {

@@ -1,7 +1,7 @@
 //! Rule expressions (expr.rs): what parses, what each part gives, and
 //! the messages for text that doesn't parse.
 
-use crate::expr::{Global, OWN, Scope, eval, parse};
+use crate::expr::{FieldRead, Global, OWN, Scope, eval, parse};
 
 /// An element at (1, 2, 3) moving (0, -4, 0), age 0.5, id 7, with
 /// values heat = 0.25 and fuel = 2, at frame 10 of 24 per second, 3 m
@@ -43,6 +43,19 @@ impl Scope for Fixed {
     }
     fn rand(&self) -> f32 {
         0.75
+    }
+    /// Field item 0 holds density 0.5, temperature 300, fuel 0.125, air
+    /// flow (1, 2, 3) and a distance of -0.25; item 1 holds ten times as
+    /// much.
+    fn field(&self, k: usize, read: FieldRead) -> f32 {
+        let one = match read {
+            FieldRead::Density => 0.5,
+            FieldRead::Temperature => 300.0,
+            FieldRead::Fuel => 0.125,
+            FieldRead::Flow(axis) => [1.0, 2.0, 3.0][axis],
+            FieldRead::Distance => -0.25,
+        };
+        one * [1.0, 10.0][k]
     }
 }
 
@@ -165,4 +178,38 @@ fn pos_reads_where_an_item_is_and_shares_its_name_with_near() {
     );
     let e = parse("posx(1)").unwrap_err();
     assert!(e.message.starts_with("posx( ) takes an item"), "{e}");
+}
+
+#[test]
+fn field_functions_read_their_item_and_share_its_name() {
+    assert_eq!(value("density(Steam)"), 0.5);
+    assert_eq!(value("temperature(Steam) + fuel(Steam)"), 300.125);
+    assert_eq!(
+        value("flowx(Steam) + flowy(Steam) * 10 + flowz(Steam) * 100"),
+        321.0
+    );
+    assert_eq!(value("dist(Pan)"), -0.25);
+    // A second item is a second field; one item read twice is one field.
+    assert_eq!(value("density(Steam) + density(\"Hot air\")"), 5.5);
+    let p = parse("dist(Pan) < 0.01 && temperature(Steam) > dist(Pan)").unwrap();
+    assert_eq!(p.fields, ["Pan", "Steam"]);
+    assert_eq!(
+        p.field_reads(),
+        [(0, FieldRead::Distance), (1, FieldRead::Temperature)]
+    );
+    // Fields and near() points are separate lists.
+    let p = parse("near(Pan) + dist(Pan)").unwrap();
+    assert_eq!((p.points.len(), p.fields.len()), (1, 1));
+}
+
+#[test]
+fn a_field_function_needs_an_item() {
+    for (text, start) in [
+        ("density(2)", "density( ) takes an item"),
+        ("dist()", "dist( ) takes an item"),
+        ("flowy(@heat)", "flowy( ) takes an item"),
+    ] {
+        let e = parse(text).unwrap_err();
+        assert!(e.message.starts_with(start), "{text}: {e}");
+    }
 }

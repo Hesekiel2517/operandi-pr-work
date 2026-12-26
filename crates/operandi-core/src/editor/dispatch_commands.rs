@@ -132,6 +132,7 @@ impl Editor {
             Command::ConfigureShape(p) => self.configure_shape(p)?,
             Command::ResetShape => self.reset_shape()?,
             Command::ArmCone => self.arm_cone()?,
+            Command::PrimitiveInNewItem(shape) => self.primitive_in_new_item(shape)?,
             Command::ConfigureCone(p) => self.configure_cone(p)?,
             Command::InsertUnit { tool, destination } => self.insert_unit(tool, destination)?,
             Command::ActionContext(context) => self.handle_action_context(context)?,
@@ -479,7 +480,8 @@ impl Editor {
                 if let Err(error) = self.preview(p, false) {
                     if let Some(live) = self.session.live.as_mut()
                         && (matches!(live.tool, Tool::Bevel | Tool::TwistBevel | Tool::Extrude)
-                            || live.tool.is_smooth_shift())
+                            || live.tool.is_smooth_shift()
+                            || matches!(live.tool, Tool::Kit(tool) if !tool.hears_events()))
                     {
                         live.preview_error = Some(error.clone());
                     }
@@ -666,7 +668,7 @@ impl Editor {
         // removing, follow the same rule provisionally).
         if let Some(mirror) = self
             .scene
-            .symmetric_counterpart(item, hit, self.active_symmetry())
+            .symmetric_counterpart(item, hit, self.symmetry_in(item))
             && mirror != hit
         {
             self.scene.select_component(item, mirror, false, remove)?;
@@ -788,14 +790,7 @@ impl Editor {
             Command::SelectPolygonIslands { seeds, uv_map } => {
                 self.select_polygon_islands(&seeds, uv_map)?;
             }
-            Command::ClearSelection => {
-                self.require_idle()?;
-                let before = self.scene.clone();
-                self.scene.clear_components();
-                if self.selection_start.is_none() && self.scene != before {
-                    self.record_selection("Clear Selection".into(), before);
-                }
-            }
+            Command::ClearSelection => self.clear_selection()?,
             Command::Workplane(plane) => {
                 self.require_idle()?;
                 if !plane.is_valid() {
@@ -809,6 +804,7 @@ impl Editor {
                     self.record("Work Plane".into(), before);
                 }
             }
+            Command::DropItems { rows } => self.drop_items(rows)?,
             Command::SelectItem(id) => self.handle_select_item(id)?,
             Command::SelectGroup(group) => {
                 self.require_idle()?;
@@ -830,16 +826,21 @@ impl Editor {
                 self.scene.select_item(ids.first().copied());
                 self.scene.selection.also = ids.into_iter().skip(1).collect();
             }
-            Command::ToggleItemSelection(id) => {
-                self.require_idle()?;
-                if !self.scene.item(id).is_some() {
-                    return Err("Missing item".into());
-                }
-                self.scene.toggle_item(id);
-            }
+            Command::ToggleItemSelection(id) => self.pick_item(id, Scene::toggle_item)?,
+            Command::AddItemSelection(id) => self.pick_item(id, Scene::add_item_pick)?,
             cmd => return self.run_item_command(cmd),
         }
         self.revision = self.revision.wrapping_add(1);
+        Ok(())
+    }
+
+    /// Changes the item selection by one item, with `pick`.
+    fn pick_item(&mut self, id: u64, pick: fn(&mut Scene, u64)) -> Result<()> {
+        self.require_idle()?;
+        if self.scene.item(id).is_none() {
+            return Err("Missing item".into());
+        }
+        pick(&mut self.scene, id);
         Ok(())
     }
 

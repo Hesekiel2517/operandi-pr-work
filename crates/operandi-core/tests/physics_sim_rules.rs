@@ -1,8 +1,9 @@
 //! Simulation rules on a Dynamics Solver, core side (physics_rules.rs):
 //! the rule commands and what they refuse, a rule that wakes sleeping
 //! particles near an item, rules the solver can't run reported on its
-//! tab, and save and reopen as version 163. Names and the expression
-//! language are Operandi's own provisional ones (PHYS-Q30).
+//! tab, save and reopen as version 163, and rules reading a Smoke
+//! Domain or a body's distance. Names and the expression language are
+//! Operandi's own provisional ones (PHYS-Q30, PHYS-Q48).
 #![cfg(feature = "physics")]
 use glam::{DVec3, dvec3};
 use operandi_core::evaluate::Purpose;
@@ -278,5 +279,157 @@ fn a_rule_holds_a_dynamic_body_in_the_air() {
             "held ({on_solver})"
         );
         assert!(height(&mut e, 30) < 2.9, "falls once let go ({on_solver})");
+    }
+}
+
+/// Every Substep (PHYS-Q43): set by command, listed, saved as native
+/// version 191 (older files refuse it), and refused on anything but
+/// particles with a problem on the solver's tab.
+#[test]
+fn a_rule_runs_every_substep_and_saves_as_191() {
+    let (mut e, s, solver) = sleeping();
+    ok(
+        &mut e,
+        &format!("operandi.physics.rule.add target:{s} set:n to:\"@n + 1\" everySubstep:on"),
+    );
+    assert!(rules(&e, solver)[0].every_substep);
+    let q: Value = serde_json::from_str(
+        &command_line::run_line(&mut e, "operandi.physics.query")
+            .unwrap()
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(q["solvers"][0]["rules"][0]["everySubstep"], true);
+    e.physics_sync();
+    assert!(e.physics_problems(solver).is_empty());
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(doc["version"], 191);
+    let back = persistence::decode(&bytes).unwrap();
+    assert_eq!(
+        back.item(solver).unwrap().dynamics_solver().unwrap().rules,
+        rules(&e, solver)
+    );
+    doc["version"] = 190.into();
+    let older = serde_json::to_vec(&doc).unwrap();
+    assert!(persistence::decode(&older).unwrap_err().contains("191"));
+    ok(
+        &mut e,
+        &format!("operandi.physics.rule.set index:1 attr:target value:{solver}"),
+    );
+    e.physics_sync();
+    let problems = e.physics_problems(solver);
+    assert!(
+        problems.iter().any(|p| p.contains("Every Substep")),
+        "{problems:?}"
+    );
+}
+
+/// `dist(Item)` reads how far a particle is from a body's surface: the
+/// particles wake only where the collider Ember stands close (PHYS-Q48).
+#[test]
+fn a_rule_reads_the_distance_to_a_body() {
+    let run = |ember_at: DVec3| {
+        let (mut e, s, _) = sleeping();
+        let ember = e.scene.items.iter().find(|i| i.name == "Ember").unwrap().id;
+        e.scene.item_mut(ember).unwrap().transform.translation = ember_at;
+        ok(
+            &mut e,
+            &format!("operandi.physics.makeCollider item:{ember}"),
+        );
+        ok(
+            &mut e,
+            &format!(
+                "operandi.physics.rule.add target:{s} when:\"dist(Ember) < 0.5\" set:sleep to:0"
+            ),
+        );
+        lowest(&mut e, s, 20)
+    };
+    let still = run(dvec3(5., 1., 0.));
+    assert!(still > 0.95, "Ember 5 m off: they sleep: {still}");
+    let woke = run(dvec3(0.4, 1., 0.));
+    assert!(woke < 0.5, "Ember 0.35 m off: they fall: {woke}");
+}
+
+/// `temperature(Item)` reads a Smoke Domain's heat where a particle is:
+/// a flame below the sleeping particles wakes them once its heat rises
+/// to them, and a threshold the heat never reaches keeps them asleep.
+#[test]
+fn a_rule_reads_the_heat_of_a_smoke_domain() {
+    let run = |threshold: &str| {
+        let (mut e, s, _) = sleeping();
+        e.dispatch(Command::NewMesh).unwrap();
+        let item = e.scene.active_mut().unwrap();
+        item.mesh = cube_geometry(DVec3::ZERO, DVec3::splat(0.3))
+            .unwrap()
+            .into();
+        item.transform.translation = dvec3(0., 0.3, 0.);
+        let burner = item.id;
+        ok(
+            &mut e,
+            &format!("operandi.physics.smoke.source item:{burner} type:fire"),
+        );
+        let d = e.scene.smoke_domains().next().unwrap().id;
+        e.scene.item_mut(d).unwrap().name = "Steam".into();
+        for set in ["voxelSize value:0.1", "size value:[1,2,1]"] {
+            ok(
+                &mut e,
+                &format!("operandi.physics.smoke.set item:{d} attr:{set}"),
+            );
+        }
+        let rule = format!("temperature(Steam) > {threshold}");
+        ok(
+            &mut e,
+            &format!("operandi.physics.rule.add target:{s} when:\"{rule}\" set:sleep to:0"),
+        );
+        lowest(&mut e, s, 30)
+    };
+    let still = run("1000000");
+    assert!(still > 0.95, "the heat never gets that high: {still}");
+    let woke = run("1");
+    assert!(woke < 0.5, "the flame's heat wakes them: {woke}");
+}
+
+#[test]
+fn field_rules_naming_the_wrong_item_are_reported() {
+    let (mut e, s, solver) = sleeping();
+    let problems = |e: &mut Editor| {
+        e.physics_sync();
+        e.physics_problems(solver)
+    };
+    ok(
+        &mut e,
+        &format!("operandi.physics.rule.add target:{s} set:a to:\"dist(Ember)\""),
+    );
+    let got = problems(&mut e);
+    assert!(
+        got.iter()
+            .any(|p| p.contains("dist(Ember): Ember isn't simulated by this solver")),
+        "{got:?}"
+    );
+    let ember = e.scene.items.iter().find(|i| i.name == "Ember").unwrap().id;
+    ok(
+        &mut e,
+        &format!("operandi.physics.makeCollider item:{ember}"),
+    );
+    assert!(problems(&mut e).is_empty(), "a collider has a distance");
+    for (text, says) in [
+        (
+            "temperature(Ember)",
+            "temperature(Ember): Ember isn't a Smoke Domain",
+        ),
+        (
+            "dist(Nobody)",
+            "dist(Nobody): there is no item named Nobody",
+        ),
+    ] {
+        ok(
+            &mut e,
+            &format!("operandi.physics.rule.add target:{s} set:b to:\"{text}\""),
+        );
+        let got = problems(&mut e);
+        assert!(got.iter().any(|p| p.contains(says)), "{text}: {got:?}");
+        ok(&mut e, "operandi.physics.rule.remove index:2");
     }
 }

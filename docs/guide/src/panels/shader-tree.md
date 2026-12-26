@@ -93,7 +93,10 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   the right edge of **Properties**, under the layer's own tab), set **Position**,
   **Rotation** and **Size**. The chain button on each group's first row
   links X, Y and Z, as on an item's transform: off, same value, scale
-  together or add together.
+  together or add together. A new pattern starts in the middle of the
+  shapes its material is on, at a tenth of their longest side. A new
+  **Gradient** or **Constant** starts at their full size. That happens
+  once: change **Size** yourself if the model grows later.
 
 ## Add Image Maps from files
 
@@ -172,11 +175,11 @@ before. Scripts use `item.channel layer:<id> name:colorspace value:raw`
 
 ## In the 3D view
 
-Set a view's shading to **Texture** or **Advanced** to see the layers on
-the meshes. Image maps and procedural textures (such as **Checker** or
+Set a view's shading to **Performance** or **Quality** to see the layers on the meshes. Image maps and procedural textures (such as **Checker** or
 **Noise**) are drawn pixel by pixel, so a pattern shows on a mesh with few
 polygons too, and on subdivision surfaces.
 
 ## Related
 
+- [Materials basics](../materials/basics.md)
 - [Set Part and Set Material](../polygon/part-material.md)

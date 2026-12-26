@@ -1,6 +1,8 @@
 //! Hidden-limits sweep A1: the undo history counts the mesh data its steps
 //! keep, so edits of a big mesh trim old steps instead of filling memory.
 use glam::DVec3;
+use operandi_core::anim_curve::{Curve, Key};
+use operandi_core::animation::{AnimChannel, ChannelKey};
 use operandi_core::*;
 
 /// A flat grid of `n` x `n` quads as the only mesh, in Polygon mode.
@@ -168,5 +170,141 @@ fn undo_bytes_match_growth() {
         grew as f64 / 1e6,
         reported as f64 / 1e6,
         reported as f64 * 100. / grew as f64
+    );
+}
+
+/// The shader tree, the materials and the image list are shared by the
+/// copies every command and undo step makes, until one of them changes.
+#[test]
+fn commands_and_undo_steps_share_the_shading() {
+    let mut e = grid(4);
+    e.scene
+        .materials
+        .insert("Paint".into(), Material::default());
+    e.scene.images.push(backdrop::SceneImage {
+        id: 1,
+        name: "Wood".into(),
+        path: "wood.png".into(),
+        width: 1,
+        height: 1,
+        colorspace: Default::default(),
+        sequence: None,
+    });
+    let before = e.scene.clone();
+    let shares = |a: &Scene, b: &Scene| {
+        Shared::same(&a.shader_tree, &b.shader_tree)
+            && Shared::same(&a.materials, &b.materials)
+            && Shared::same(&a.images, &b.images)
+    };
+    e.dispatch(Command::FlipPolygons).unwrap();
+    assert!(shares(&before, &e.scene), "a mesh edit copies no shading");
+    let step = e.history.undo.last().unwrap();
+    assert!(shares(&step.before, &step.after));
+
+    // A change goes into the changed scene only.
+    e.scene.materials.remove("Paint");
+    assert!(before.materials.contains_key("Paint"));
+    e.scene.shader_tree.nodes.clear();
+    assert!(before.shader_tree.is_default());
+}
+
+/// `grid`, whose item's position is animated with `keys` keys a channel.
+fn animated(keys: i64) -> (Editor, ChannelKey) {
+    let mut e = grid(2);
+    let id = e.scene.items[0].id;
+    for name in ["pos.X", "pos.Y", "pos.Z"] {
+        let keys = (0..keys)
+            .map(|f| Key::new(e.scene.time.rate.tick_of(f), f as f64))
+            .collect();
+        let curve = Curve {
+            keys,
+            ..Default::default()
+        };
+        let channel = AnimChannel { curve, rest: 0. };
+        let key = ChannelKey::new(id, name);
+        e.scene.animation.channels.insert(key, channel);
+    }
+    (e, ChannelKey::new(id, "pos.X"))
+}
+
+/// Keys `channel` at frame `f`, one undo step.
+fn key_at(e: &mut Editor, channel: &ChannelKey, f: i64) {
+    let at = e.scene.time.rate.tick_of(f);
+    e.set_key_time(Some(at));
+    e.key_channels(std::slice::from_ref(channel), "Set Key")
+        .unwrap();
+}
+
+#[test]
+fn animation_keys_are_charged_to_the_step_that_changed_them() {
+    let keys = 5_000;
+    let one_channel = keys as usize * std::mem::size_of::<Key>();
+    let (mut e, x) = animated(keys);
+    e.dispatch(Command::FlipPolygons).unwrap();
+    e.dispatch(Command::FlipPolygons).unwrap();
+    assert!(
+        e.undo_memory_bytes() < one_channel / 2,
+        "steps that leave the animation alone are not charged for it: {}",
+        e.undo_memory_bytes()
+    );
+
+    // Each of these keeps an older copy of one channel's keys, of three. A
+    // list that grew by one key may hold room for as many again.
+    e.history.undo.clear();
+    for f in 0..4 {
+        key_at(&mut e, &x, keys + f);
+    }
+    let counted = e.undo_memory_bytes();
+    assert!(
+        (one_channel * 4..one_channel * 8 + one_channel / 2).contains(&counted),
+        "four steps, one channel each: {counted}, a channel is {one_channel}"
+    );
+    assert_eq!(counted, e.undo_memory_bytes(), "asked again, the same");
+
+    // Past the budget the oldest steps go, and the kept ones still undo.
+    e.history.undo_memory_budget = Some(one_channel * 10);
+    for f in 4..14 {
+        key_at(&mut e, &x, keys + f);
+    }
+    assert!(e.undo_memory_bytes() <= one_channel * 10);
+    let kept = e.history.undo.len();
+    assert!((4..=10).contains(&kept), "{kept} steps kept");
+    for _ in 0..kept {
+        e.dispatch(Command::Undo).unwrap();
+    }
+    let left = e.scene.animation.channels[&x].curve.keys.len();
+    assert_eq!(left, keys as usize + 14 - kept);
+}
+
+#[test]
+fn shading_is_charged_to_the_step_that_changed_it() {
+    let mut e = grid(2);
+    for m in 0..300 {
+        e.scene
+            .materials
+            .insert(format!("Paint {m}"), Material::default());
+    }
+    e.scene.map_materials_into_default_tree().unwrap();
+    e.synchronize_identities().unwrap();
+    let tree = e.scene.shader_tree.nodes.len() * std::mem::size_of::<shader_tree::Node>();
+    e.dispatch(Command::FlipPolygons).unwrap();
+    assert!(e.undo_memory_bytes() < tree / 2, "a mesh edit pays nothing");
+
+    e.history.undo.clear();
+    let layer = e.scene.shader_tree.nodes[0].id;
+    for k in 1..=3 {
+        let mut node = e.scene.shader_tree.get(layer).unwrap().clone();
+        node.layer.opacity = 0.1 * k as f64;
+        e.dispatch(Command::ShaderTree(shader_tree::ShaderTreeEdit::Replace {
+            node,
+            continuing: false,
+        }))
+        .unwrap();
+    }
+    assert_eq!(e.history.undo.len(), 3);
+    assert!(
+        e.undo_memory_bytes() > tree * 3,
+        "each step keeps the tree it changed: {} for trees of {tree}",
+        e.undo_memory_bytes()
     );
 }

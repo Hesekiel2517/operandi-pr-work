@@ -17,7 +17,9 @@ use crate::physics_items::PhysicsData;
 use crate::{Command, Scene};
 
 /// The type words, in the order of `ConstraintType::ALL` (checked by a test).
-pub(crate) const TYPE_WORDS: &[&str] = &["fixed", "ball", "hinge", "slider", "spring", "bond"];
+pub(crate) const TYPE_WORDS: &[&str] = &[
+    "fixed", "ball", "hinge", "slider", "spring", "bond", "custom",
+];
 
 /// A constraint channel: how it reads the constraint (`|x| ...`) and the
 /// edit a value makes (`|v| ...`, the same edit as the Properties row).
@@ -135,6 +137,18 @@ pub(crate) static CONSTRAINT: &[Channel] = &[
         ChannelType::Bool,
         |x| ChannelValue::Bool(x.collide),
         |v| boolean(v).map(ConstraintEdit::Collide)
+    ),
+    constraint!(
+        "constraintEnabled",
+        ChannelType::Bool,
+        |x| ChannelValue::Bool(x.enabled),
+        |v| boolean(v).map(ConstraintEdit::Enabled)
+    ),
+    constraint!(
+        "constraintFollowRatio",
+        ChannelType::Float,
+        |x| ChannelValue::Float(x.follow_ratio),
+        |v| float(v).map(ConstraintEdit::FollowRatio)
     ),
 ];
 

@@ -3236,6 +3236,42 @@
     },
     {
       "expect": [
+        "Find"
+      ],
+      "keys": "cmd+f",
+      "mode": "V",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Find"
+      ],
+      "keys": "cmd+f",
+      "mode": "E",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Find"
+      ],
+      "keys": "cmd+f",
+      "mode": "P",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Find"
+      ],
+      "keys": "cmd+f",
+      "mode": "I",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
         "Load Image"
       ],
       "keys": "cmd+i",

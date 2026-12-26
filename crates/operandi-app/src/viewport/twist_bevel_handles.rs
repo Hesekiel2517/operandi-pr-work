@@ -152,7 +152,7 @@ impl Operandi {
     }
 
     /// World radius of a ring of `pixels` on screen at `center`.
-    fn spine_ring_radius(&self, center: DVec3, pixels: f64, r: Rect) -> Option<f64> {
+    pub(super) fn spine_ring_radius(&self, center: DVec3, pixels: f64, r: Rect) -> Option<f64> {
         let (_, depth) = self.camera.project(center, r)?;
         let pixels = pixels * self.handle_scale_at(center) as f64;
         Some(

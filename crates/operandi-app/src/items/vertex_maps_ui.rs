@@ -535,6 +535,20 @@ impl Operandi {
         ));
     }
 
+    /// Picks one map as a plain click on its row does, its group open.
+    pub(crate) fn pick_vertex_map(&mut self, kind: MapKind, name: &str) {
+        let mut panel = std::mem::take(&mut self.vertex_maps);
+        panel.closed.remove(&kind);
+        let list = entries(&self.listed_meshes(), &panel.closed);
+        let map = Entry::Map(kind, name.to_owned());
+        if let Some(key) = list.iter().position(|e| *e == map) {
+            let how = ClickHow::Only;
+            self.vertex_maps_event(&mut panel, &list, TreeEvent::Click { key, how });
+            panel.tree.scroll_to = Some(key);
+        }
+        self.vertex_maps = panel;
+    }
+
     /// Makes a weight map the selected one, or a UV map the current one;
     /// other kinds have no editor-wide choice and are only picked.
     pub(crate) fn select_vertex_map(&mut self, kind: MapKind, name: &str) {

@@ -24,7 +24,7 @@ pub const PREFIX: &str = "project:";
 pub enum PathRole {
     Image(u64),
     Input,
-    /// A cache or capture (VDB, Gaussian Splats, MDD): often gigabytes,
+    /// A cache, capture or image sequence (VDB, Gaussian Splats, MDD): often gigabytes,
     /// so never copied into the project, only saved relative to it.
     Cache,
     /// A scene file the item links (a Reference item, a USD origin):
@@ -34,11 +34,20 @@ pub enum PathRole {
     Directory,
 }
 
+/// A sequence's path is one of many files, so it is never copied into the
+/// project on its own.
+fn image_role(image: &crate::backdrop::SceneImage) -> PathRole {
+    match image.sequence {
+        Some(_) => PathRole::Cache,
+        None => PathRole::Image(image.id),
+    }
+}
+
 /// Every saved external path. Add new path fields here so they move with
 /// the project.
 pub fn for_each_path_mut(scene: &mut Scene, mut f: impl FnMut(PathRole, &mut String)) {
     for image in &mut scene.images {
-        f(PathRole::Image(image.id), &mut image.path);
+        f(image_role(image), &mut image.path);
     }
     for item in &mut scene.items {
         if let Some(light) = &mut item.light {
@@ -86,7 +95,7 @@ pub fn for_each_path_mut(scene: &mut Scene, mut f: impl FnMut(PathRole, &mut Str
 /// Read-only twin of [`for_each_path_mut`]; keep the two in step.
 fn for_each_path(scene: &Scene, mut f: impl FnMut(PathRole, &str)) {
     for image in &scene.images {
-        f(PathRole::Image(image.id), &image.path);
+        f(image_role(image), &image.path);
     }
     for item in &scene.items {
         if let Some(light) = &item.light {
