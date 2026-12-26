@@ -2612,6 +2612,32 @@ mod tests {
         assert!(!a.dirty_exactly());
     }
 
+    #[test]
+    fn uv_export_reports_success_through_both_bridge_commands() {
+        let mut a = app();
+        call(&mut a, "tool_run", json!({"tool": "prim.cube"})).unwrap();
+        let dir = temp("uv-export");
+        let svg = dir.join("layout.svg");
+        let typed_svg = dir.join("typed layout.svg");
+        let command = call(
+            &mut a,
+            "command_run",
+            json!({"command": "operandi.uv.export", "args": {"filename": svg}}),
+        );
+        let typed = call(
+            &mut a,
+            "app_command",
+            json!({"line": format!("operandi.uv.export filename:\"{}\"", typed_svg.display())}),
+        );
+        let drawing = std::fs::read_to_string(&svg).unwrap();
+        let typed_drawing = std::fs::read_to_string(&typed_svg).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(drawing.contains("<svg") && drawing.contains("<line"));
+        assert_eq!(drawing, typed_drawing);
+        command.unwrap();
+        typed.unwrap();
+    }
+
     /// command_run scene.saveAs exports from the scene on screen; the
     /// document keeps its file and saved state, and USD reaches the
     /// exporter the app registers.
