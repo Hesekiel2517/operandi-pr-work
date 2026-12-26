@@ -89,6 +89,27 @@ fn a_sheet_dropped_on_a_hammock_lies_on_it() {
     assert!(mean_y(&of(&through, FRAMES, TOP)) < 0.5);
 }
 
+/// Meeting other cloths has its own switch (`ClothDesc::meet_cloths`):
+/// with Push Bodies off on both, the sheet still lies on the hammock, and
+/// turned off, it falls through although both push bodies. Left unset,
+/// it follows Push Bodies, as it did before it had a switch.
+#[test]
+fn meeting_cloths_has_its_own_switch() {
+    let pair = |meet: Option<bool>, push: bool| {
+        let mut setup = two(hammock(), sheet(TOP, 1.2));
+        for c in &mut setup.cloths {
+            c.meet_cloths = meet;
+            c.push_bodies = push;
+        }
+        mean_y(&of(&run(setup, FRAMES), FRAMES, TOP))
+    };
+    let lies = |y: f32| y > 0.8;
+    assert!(lies(pair(Some(true), false)), "meets without pushing");
+    assert!(!lies(pair(Some(false), true)), "pushes without meeting");
+    assert!(lies(pair(None, true)), "unset follows Push Bodies");
+    assert!(!lies(pair(None, false)), "unset follows Push Bodies off");
+}
+
 #[test]
 fn which_cloth_comes_first_changes_little() {
     // The hammock first, then the sheet first (ids set the order).
@@ -229,4 +250,65 @@ fn soft_balls_thrown_at_each_other_hold() {
             assert!(fastest(c) < 5.0, "frame {f}: ball {k} flies apart");
         }
     }
+}
+
+/// Two soft balls (pressure 1, XPBD, no friction) thrown at each other at
+/// 1.2 m/s, a little off centre, without gravity. The push one ball gave
+/// the other came in as a load meant for a heap at rest, capped near
+/// 0.04 m/s a frame, and a point leaving the other ball was held to it.
+/// The balls stuck and passed into each other. They now bounce apart and
+/// keep going.
+#[test]
+fn soft_balls_that_meet_bounce_apart() {
+    const FRAMES: i32 = 24;
+    let mut setup = scene(sheet(TOP, 1.0), 1);
+    setup.cloths.clear();
+    setup.bodies.clear();
+    setup.colliders.clear();
+    setup.settings = crate::test_scenes::settings(FRAMES);
+    setup.settings.gravity = [0.0; 3];
+    for (k, (at, speed)) in [([-0.15, 0.0, 0.0], 1.2), ([0.15, 0.013, 0.007], -1.2)]
+        .into_iter()
+        .enumerate()
+    {
+        let id = ClothId(if std::env::var("IDS").is_ok() {
+            CLOTH + k as u64
+        } else {
+            CLOTH + 20 + k as u64
+        });
+        let (points, triangles) = ball(at, 0.06, 10);
+        let mut desc = ClothDesc::new(id, points, triangles);
+        desc.pressure = Some(1.0);
+        desc.mass_per_area = 0.5;
+        desc.thickness = 0.004;
+        desc.friction = 0.0;
+        desc.solver = ClothSolver::Xpbd;
+        desc.push_bodies = true;
+        setup.cloths.push(desc);
+        setup.rules.push(RuleDesc {
+            every_substep: false,
+            name: format!("throw {k}"),
+            target: RuleTarget::Cloth(id),
+            when: "frame < 2".into(),
+            set: "vx".into(),
+            to: format!("{speed}"),
+            points: Vec::new(),
+            fields: Vec::new(),
+        });
+    }
+    let sim = run(setup, FRAMES);
+    let centre = |f: i32, k: usize| {
+        let c = &sim.frame(f).unwrap().state.cloths[k];
+        c.positions.iter().map(|p| p[0]).sum::<f32>() / c.positions.len() as f32
+    };
+    let gap = |f: i32| centre(f, 1) - centre(f, 0);
+    println!("gap: frame 12 {:.3}, frame 24 {:.3}", gap(12), gap(FRAMES));
+    // They touch at frame 3 (gap 0.12); apart at 2 × 0.7 m/s or more they
+    // are 0.5 m apart by frame 24.
+    assert!(gap(12) > 0.3, "frame 12: gap {}", gap(12));
+    assert!(
+        gap(FRAMES) > gap(12) + 0.3,
+        "frame {FRAMES}: gap {}",
+        gap(FRAMES)
+    );
 }
