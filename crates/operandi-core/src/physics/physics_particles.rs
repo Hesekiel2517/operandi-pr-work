@@ -90,6 +90,9 @@ pub struct ParticleSystem {
     /// read it, so changing it keeps the cache.
     #[serde(skip_serializing_if = "is_one")]
     pub display_size: f64,
+    /// Shows the particles in colours by a value (only the drawing).
+    #[serde(skip_serializing_if = "crate::physics_point_values::ColorByValue::is_default")]
+    pub color_by: Box<crate::physics_point_values::ColorByValue>,
 }
 
 fn is_one(v: &f64) -> bool {
@@ -133,6 +136,7 @@ impl Default for ParticleSystem {
             keep_apart: false,
             push_bodies: false,
             display_size: 1.0,
+            color_by: Default::default(),
         }
     }
 }
@@ -391,6 +395,7 @@ pub enum SystemEdit {
     KeepApart(bool),
     PushBodies(bool),
     DisplaySize(f64),
+    Color(crate::physics_point_values::ColorEdit),
     MaxParticles(u32),
     Prototypes(u32),
     Seed(u32),
@@ -421,6 +426,7 @@ impl SystemEdit {
             SystemEdit::KeepApart(_) => "Keep Apart",
             SystemEdit::PushBodies(_) => "Particle Push Bodies",
             SystemEdit::DisplaySize(_) => "Particle Display Size",
+            SystemEdit::Color(c) => c.label(),
             SystemEdit::MaxParticles(_) => "Max Particles",
             SystemEdit::Prototypes(_) => "Prototypes",
             SystemEdit::Seed(_) => "Particle Seed",
@@ -440,6 +446,7 @@ impl SystemEdit {
                 let (lo, hi) = DISPLAY_SIZE_RANGE;
                 between("Display Size", *v, lo, hi)
             }
+            SystemEdit::Color(c) => c.check(),
             SystemEdit::MaxParticles(v) if !(1..=MAX_ALIVE).contains(v) => {
                 Err(format!("Max Particles must be between 1 and {MAX_ALIVE}"))
             }
@@ -466,6 +473,7 @@ impl SystemEdit {
             SystemEdit::KeepApart(v) => s.keep_apart = *v,
             SystemEdit::PushBodies(v) => s.push_bodies = *v,
             SystemEdit::DisplaySize(v) => s.display_size = *v,
+            SystemEdit::Color(c) => c.apply(&mut s.color_by),
             SystemEdit::MaxParticles(v) => s.max_particles = *v,
             SystemEdit::Prototypes(v) => s.prototypes = *v,
             SystemEdit::Seed(v) => s.seed = *v,

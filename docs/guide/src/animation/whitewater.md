@@ -50,6 +50,9 @@ Whitewater never pushes the liquid. So when you change a setting here, the liqui
 - **Size Random**: how much smaller or bigger each particle is, by chance, from 0 (all the same) to 1 (from nothing up to twice the size).
 - **Show Spray**, **Show Foam**, **Show Bubbles**: off leaves that kind out of the item's points, and so out of an Instancer or a [Particle Surface](particle-surface.md) on them. The kind is still simulated, so switching it back on shows it at once, without simulating again.
 
+**Display**
+- **Color By**, **Low Color**, **High Color**, **Color From** and **Color To**: colour the points in the viewport by one of their [values](particles.md#values), as on [particles](particles.md), for example `age` from blue to red over two seconds. Only the drawing.
+
 When you set a **From** above its **To**, the **To** moves up with it, and the other way round.
 
 Under the rows the tab says how many particles there are at the frame shown, or why the whitewater makes nothing (for example when its liquid is switched off).

@@ -101,6 +101,7 @@ Element Values emitters run on the processor. In scripts: `operandi.physics.emit
 | **Keep Apart** | Particles push each other apart to their radius instead of passing through. Particles made at one point spread out, and particles pulled onto a surface spread over it. Held particles (asleep or stuck) don't move but still push others. With a **cohesion** value they also stick to each other, also across two Particles items that keep apart (see [Values](#values)). Runs on the processor only. Script: `operandi.physics.particles.set attr:keepApart value:on`. |
 | **Prototypes**, **Seed** | How many meshes an Instancer picks from, and which pattern of random values the particles get. |
 | **Display Size** | How big the viewport draws the particles, times their own radius and size (1 is their real size). Only the drawing changes: the simulation and its cache stay as they are. Script: `operandi.physics.particles.set attr:displaySize value:3`. |
+| **Color By** | The name of a [value](#values) that colours the particles in the viewport: **Low Color** at **Color From** and below, **High Color** at **Color To** and above, a blend between. Empty keeps the item's one colour. Selected, the particles show the selection colour. Only the drawing: in renders a [Replicator](../duplicate/index.md)'s copies take a value through a Vertex Map texture. Script: `operandi.physics.particles.set attr:colorBy value:heat`, then `colorLow`, `colorHigh` as `[r, g, b]` and `colorFrom`, `colorTo`. |
 
 The tab also says how many particles there are at the current frame.
 

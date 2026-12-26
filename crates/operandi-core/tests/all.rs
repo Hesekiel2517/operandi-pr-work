@@ -1064,6 +1064,8 @@ mod physics_cloth_attach;
 mod physics_cloth_meeting;
 #[path = "physics_cloth_start_velocity.rs"]
 mod physics_cloth_start_velocity;
+#[path = "physics_color_by.rs"]
+mod physics_color_by;
 #[path = "physics_constraint_axes.rs"]
 mod physics_constraint_axes;
 #[path = "physics_constraint_follow.rs"]

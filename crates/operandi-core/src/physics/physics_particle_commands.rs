@@ -350,7 +350,11 @@ fn attr(a: &Args) -> Result<&str> {
 
 /// `operandi.physics.particles.set attr:<name> value:<v>`'s edit.
 fn system_edit(a: &Args) -> Result<SystemEdit> {
-    Ok(match attr(a)? {
+    let name = attr(a)?;
+    if let Some(edit) = crate::physics_point_values::ColorEdit::from_command(name, a.get("value")) {
+        return edit.map(SystemEdit::Color);
+    }
+    Ok(match name {
         "solver" => SystemEdit::Solver(optional_id(a)?),
         "enable" => SystemEdit::Enabled(boolean(a)?),
         "radius" => SystemEdit::Radius(number(a)?),
@@ -542,6 +546,7 @@ pub fn query(e: &Editor) -> (Vec<Value>, Vec<Value>) {
                 "keepApart": s.keep_apart,
                 "pushBodies": s.push_bodies,
                 "displaySize": s.display_size,
+                "colorBy": s.color_by,
                 "maxParticles": s.max_particles,
                 "prototypes": s.prototypes,
                 "seed": s.seed,
