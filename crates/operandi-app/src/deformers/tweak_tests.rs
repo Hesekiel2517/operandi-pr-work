@@ -142,7 +142,8 @@ fn auto_picks_a_point_then_an_edge_then_the_polygon() {
 fn dragging_a_point_moves_only_it_and_keeps_it_under_the_pointer() {
     let (mut a, ctx) = grid_app(View::Front);
     a.run(Command::Mode(Mode::Polygon));
-    a.editor.scene.selection.faces = vec![0, 1].into();
+    // Polygon 10 holds the dragged point (EMV-40).
+    a.editor.scene.selection.faces = vec![0, 10].into();
     a.activate(Tool::Tweak);
     let before = a.editor.scene.clone();
     let v = point(1, 1);
@@ -1149,4 +1150,98 @@ fn symmetry_toggles_with_every_session_open() {
         assert_eq!(a.editor.symmetry.axis, Some(0), "{word}: {}", a.status);
         assert_eq!(a.editor.session.active_task(), task, "{word}");
     }
+}
+
+/// Points the drag moved, with how far each went along x as a share of `dx`.
+fn moved_weights(a: &Operandi, before: &[DVec3], dx: f64) -> Vec<(u32, f64)> {
+    let after = &a.editor.scene.active().unwrap().mesh.vertices;
+    let moves = before.iter().zip(after).enumerate();
+    moves
+        .filter(|(_, (b, now))| b != now)
+        .map(|(v, (b, now))| (v as u32, (now.x - b.x) / dx))
+        .collect()
+}
+
+/// EMV-40: a selected polygon moves; dragging another one moves nothing,
+/// though it still lights up as what a press would grab.
+#[test]
+fn emv40_only_the_selected_polygon_moves() {
+    // Polygon 10's corners are (0, 0) to (1, 1); polygon 0 is far from it.
+    for (x, y, expected) in [(0.5, 0.5, 4), (-1.5, -1.5, 0)] {
+        let (mut a, ctx) = grid_app(View::Front);
+        a.run(Command::Mode(Mode::Polygon));
+        a.editor.scene.selection.faces = vec![10].into();
+        a.activate(Tool::Tweak);
+        let before = a.editor.scene.active().unwrap().mesh.vertices.clone();
+        let from = screen(&a, DVec3::new(x, y, 0.));
+        assert!(a.tweak_pick(from, a.viewport_rect).is_some());
+        drag(&mut a, &ctx, from, from + vec2(50., 0.));
+        let dx = 50. * metres_per_pixel(&a);
+        assert_eq!(moved_weights(&a, &before, dx).len(), expected);
+        assert_eq!(a.editor.scene.selection.faces.to_vec(), [10]);
+        assert_eq!(a.status.contains("only what is selected"), expected == 0);
+    }
+}
+
+/// EMV-40: with Range, only selected points follow, with their usual
+/// weights, also when the dragged point itself isn't selected.
+#[test]
+fn emv40_range_reaches_only_selected_points() {
+    let selected = [point(0, 0), point(1, 0), point(2, 0)];
+    for (dragged, expected) in [
+        (0, vec![(point(0, 0), 1.), (point(1, 0), 0.5)]),
+        (-1, vec![(point(0, 0), 0.5)]),
+    ] {
+        let (mut a, ctx) = grid_app(View::Front);
+        a.run(Command::Mode(Mode::Vertex));
+        a.editor.scene.selection.vertices = selected.to_vec().into();
+        a.activate(Tool::Tweak);
+        set_options(&mut a, |o| o.range = 2.);
+        let before = a.editor.scene.active().unwrap().mesh.vertices.clone();
+        let from = screen(&a, DVec3::new(dragged as f64, 0., 0.));
+        drag(&mut a, &ctx, from, from + vec2(50., 0.));
+        let got = moved_weights(&a, &before, 50. * metres_per_pixel(&a));
+        assert_eq!(got.len(), expected.len(), "{got:?}");
+        for ((v, w), (ev, ew)) in got.iter().zip(&expected) {
+            assert_eq!(v, ev);
+            assert!((w - ew).abs() < 1e-6, "{got:?}");
+        }
+    }
+}
+
+/// With Symmetry on, a selected point's counterpart still follows it.
+#[test]
+fn emv40_keeps_a_symmetric_mesh_symmetric() {
+    let (mut a, ctx) = grid_app(View::Front);
+    a.run(Command::Symmetry(operandi_core::Symmetry::x()));
+    a.run(Command::Mode(Mode::Vertex));
+    a.editor.scene.selection.vertices = vec![point(1, 1)].into();
+    a.activate(Tool::Tweak);
+    let before = a.editor.scene.active().unwrap().mesh.vertices.clone();
+    let from = screen(&a, DVec3::new(1., 1., 0.));
+    drag(&mut a, &ctx, from, from + vec2(50., 0.));
+    let got = moved_weights(&a, &before, 50. * metres_per_pixel(&a));
+    let points: Vec<u32> = got.iter().map(|m| m.0).collect();
+    assert_eq!(points, [point(-1, 1), point(1, 1)]);
+    assert!((got[0].1 + got[1].1).abs() < 1e-6, "{got:?}");
+}
+
+/// Drag Snap still drags anything, whatever is selected.
+#[test]
+fn drag_snap_ignores_the_selection() {
+    let (mut a, ctx) = grid_app(View::Front);
+    a.run(Command::Mode(Mode::Vertex));
+    a.editor.scene.selection.vertices = vec![point(-2, -2)].into();
+    a.activate_snap_preset(crate::snaps_panel::SnapPreset::DragSnap);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let before = a.editor.scene.active().unwrap().mesh.vertices.clone();
+    let from = screen(&a, DVec3::new(1., 1., 0.));
+    drag(&mut a, &ctx, from, from + vec2(50., 20.));
+    let after = &a.editor.scene.active().unwrap().mesh.vertices;
+    assert_ne!(after[point(1, 1) as usize], before[point(1, 1) as usize]);
+    // Element Move picked afterwards keeps to the selection again.
+    a.run(Command::Drop);
+    a.activate(Tool::Tweak);
+    let live = a.editor.session.live.as_ref().unwrap();
+    assert!(!live.params.tweak_ignores_selection);
 }

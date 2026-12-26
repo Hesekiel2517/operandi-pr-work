@@ -521,6 +521,38 @@ pub(crate) fn tweak_plan_with(
     })
 }
 
+/// EMV-40: keeps only the planned points that `selection` holds, with their
+/// weights; nothing selected keeps them all. With Symmetry a selected
+/// point's counterpart moves too, so the mesh stays symmetric (ours).
+pub(crate) fn limit_to_selection(
+    plan: &mut TweakPlan,
+    mesh: &Mesh,
+    selection: &crate::Selection,
+) -> Result<()> {
+    let count = mesh.vertices.len();
+    let selected: Vec<u32> = selection
+        .points(mesh)
+        .into_iter()
+        .filter(|&v| (v as usize) < count)
+        .collect();
+    if selected.is_empty() {
+        return Ok(());
+    }
+    let mirror = tweak_mirror_points(mesh, &selected, plan.symmetry)?;
+    let mirrored = mirror
+        .iter()
+        .flat_map(|m| m.pairs.iter().map(|pair| pair.1));
+    let mut held = vec![false; count];
+    for v in selected.iter().copied().chain(mirrored) {
+        if let Some(on) = held.get_mut(v as usize) {
+            *on = true;
+        }
+    }
+    let moves = plan.moves.iter().filter(|m| held[m.0 as usize]);
+    plan.moves = crate::Shared::new(moves.copied().collect());
+    Ok(())
+}
+
 /// Places a tweak on `mesh`: each planned point at its press-time position
 /// plus weight × `offset` (mesh coordinates). With Symmetry, points on the
 /// far side take the mirrored offset and points on the plane stay on it.

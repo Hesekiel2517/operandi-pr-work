@@ -270,6 +270,18 @@ impl Editor {
                     if let Some(points) = selected {
                         plan.moves.retain(|(v, _)| points.contains(v));
                     }
+                    let limited = uv_space.is_none()
+                        && !p.tweak_ignores_selection
+                        && !self.topology_pen_starting(Tool::Tweak);
+                    if limited {
+                        crate::tweak::limit_to_selection(&mut plan, base_mesh, &scene.selection)?;
+                        if plan.moves.is_empty() {
+                            return Err(
+                                "Element Move: only what is selected moves. Drag a selected element, or deselect everything first"
+                                    .into(),
+                            );
+                        }
+                    }
                     plan
                 }
             };

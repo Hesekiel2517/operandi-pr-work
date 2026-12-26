@@ -124,6 +124,11 @@ pub struct Parameters {
     /// One use only: not kept in tool memory (tool_memory.rs).
     #[serde(skip)]
     pub tweak_more: Vec<crate::TweakElement>,
+    /// Drag Snap and Drag Snap Rigid run Element Move on anything, whatever
+    /// is selected (EMV-40 was measured on Element Move alone).
+    /// One use only: not kept in tool memory (tool_memory.rs).
+    #[serde(skip)]
+    pub tweak_ignores_selection: bool,
     /// Tweak's Mode, Range, Shape and Connected Elements.
     pub tweak_options: crate::TweakOptions,
     /// What the current Tweak drag moves (weights and Symmetry
@@ -263,6 +268,7 @@ impl Default for Parameters {
             vertex_color: Default::default(),
             tweak: None,
             tweak_more: Vec::new(),
+            tweak_ignores_selection: false,
             tweak_options: Default::default(),
             tweak_plan: None,
             topology_pen: Default::default(),

@@ -7,7 +7,8 @@
 
 ## How to use
 
-1. Select what you want to change, or nothing to work on the whole mesh.
+1. Select what you want to change, or nothing to work on the whole mesh. With a
+   selection, only the selected points move, also within **Range**.
 2. Click **Element Move** in the **Move Tools** section of the **Deform** tool tab (key **T**).
 3. Rest the pointer on a point, edge or polygon: it lights up.
 4. Drag it. Each drag is one undo step, and the selection is left as it was.

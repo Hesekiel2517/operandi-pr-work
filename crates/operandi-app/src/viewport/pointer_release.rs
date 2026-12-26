@@ -239,7 +239,12 @@ impl Operandi {
         if let input::GestureKind::Tweak { pick, .. } = &g.kind {
             // TP-30: a pen drag with a weld waiting is one
             // move-and-weld edit instead.
-            if !(self.topology_pen_open() && self.pen_tweak_release(pick)) {
+            let welded = self.topology_pen_open() && self.pen_tweak_release(pick);
+            // Nothing moved (a click, or an element outside the selection):
+            // the status line keeps saying why.
+            let live = self.editor.session.live.as_ref();
+            let moved = live.is_some_and(|l| l.params.tweak.is_some());
+            if !welded && moved {
                 self.run(Command::CommitTransformStep);
             }
         }
