@@ -5,7 +5,7 @@
 //! stretching, the pairs of points across each inner edge resist bending,
 //! pinned points follow their frame (the item's animation), and the rest
 //! fall, flutter in forces and the air, collide with the rigid bodies
-//! (one way: cloth doesn't push bodies yet) and, when asked, with itself.
+//! (and, with `push_bodies`, push them back) and, when asked, with itself.
 //! A closed cloth can hold a pressure (a balloon or a soft cushion).
 //!
 //! The same model makes ropes and soft bodies: a rope is a chain of
@@ -24,7 +24,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::{PhysicsError, Result};
-use crate::setup::{Pose, Vec3};
+use crate::setup::{BodyId, Pose, Vec3};
 use crate::values::Values;
 
 /// A cloth's identity: core derives it from the item, in the same number
@@ -35,6 +35,14 @@ use crate::values::Values;
 )]
 #[serde(transparent)]
 pub struct ClothId(pub u64);
+
+/// Points of a cloth held to a body (cloth_attach.rs): each keeps its
+/// place on the body, and on a dynamic body the pull goes both ways.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ClothAttachment {
+    pub body: BodyId,
+    pub points: Vec<u32>,
+}
 
 /// One piece of cloth.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -100,6 +108,19 @@ pub struct ClothDesc {
     /// edge with.
     #[serde(default)]
     pub self_collide: bool,
+    /// The cloth pushes the dynamic bodies it touches back
+    /// (`cloth_couple.rs`): a sheet that falls on a box nudges it, a soft
+    /// body knocks others over. Off: the bodies don't feel the cloth.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub push_bodies: bool,
+    /// The cloth meets other cloths that meet cloths (`cloth_cloth.rs`):
+    /// a sheet lies on a hammock, two soft balls bounce apart. `None`
+    /// follows `push_bodies`, as it did before this had its own switch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meet_cloths: Option<bool>,
+    /// Points held to bodies (cloth_attach.rs). Left out while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<ClothAttachment>,
     /// Small steps per frame (each one projection).
     pub substeps: u32,
     /// How the springs are solved each substep: XPBD projections (the
@@ -144,6 +165,12 @@ impl ClothSolver {
 pub const DEFAULT_VBD_PASSES: u32 = 8;
 
 impl ClothDesc {
+    /// Whether the cloth meets other cloths (`meet_cloths`, else
+    /// `push_bodies`); it must collide too.
+    pub fn meets_cloths(&self) -> bool {
+        self.collide && self.meet_cloths.unwrap_or(self.push_bodies)
+    }
+
     /// A cloth of these points and triangles with the provisional defaults
     /// (PHYS-Q15): light cotton, no stretch, soft bending, a little air
     /// drag, colliding with bodies at 1 cm, 20 substeps.
@@ -173,6 +200,9 @@ impl ClothDesc {
             thickness: 0.01,
             friction: 0.3,
             self_collide: false,
+            push_bodies: false,
+            meet_cloths: None,
+            attachments: Vec::new(),
             substeps: 20,
             solver: ClothSolver::Xpbd,
             values: Vec::new(),
@@ -201,13 +231,30 @@ pub struct ClothFrame {
     /// cloth chunk; format 1 has none.
     #[serde(default)]
     pub values: Values,
+    /// The springs torn so far (`breakStretch`), each as its two points,
+    /// lower first, sorted: the triangles and lines on them are out of the
+    /// cloth. Format 3 of the cache's cloth chunk; the formats before have
+    /// none.
+    #[serde(default)]
+    pub torn: Vec<[u32; 2]>,
+    /// Per point, the turn (a unit quaternion, x y z w) of the rope piece
+    /// it keeps as a Cosserat rod (`cloth_rod.rs`), and its spin (rad/s);
+    /// empty for a cloth without lines. Format 4 of the cache's cloth
+    /// chunk; the formats before have none (the ropes start at rest).
+    #[serde(default)]
+    pub turns: Vec<[f32; 4]>,
+    #[serde(default)]
+    pub spins: Vec<Vec3>,
 }
 
 impl ClothFrame {
     /// Whether every list has one entry per point.
     pub(crate) fn is_consistent(&self) -> bool {
         let n = self.positions.len();
-        self.velocities.len() == n && self.values.is_consistent(n)
+        let torn = (self.torn.iter()).all(|&[i, j]| i < j && (j as usize) < n);
+        let turns = (self.turns.is_empty() || self.turns.len() == n)
+            && self.spins.len() == self.turns.len();
+        self.velocities.len() == n && self.values.is_consistent(n) && torn && turns
     }
 
     /// Which points are burnt away (`remove` above 0.5); empty when none.
@@ -228,6 +275,34 @@ fn bad<T>(message: String) -> Result<T> {
 }
 
 /// Checks a cloth.
+/// Every attachment names a body of the setup (`bodies` in order) and
+/// points of the cloth, none of them pinned.
+pub(crate) fn validate_attachments(c: &ClothDesc, bodies: &[BodyId]) -> Result<()> {
+    let id = c.id.0;
+    let n = c.points.len();
+    let mut seen = std::collections::BTreeSet::new();
+    for a in &c.attachments {
+        if let Some(p) = a.points.iter().find(|&&p| !seen.insert(p)) {
+            return bad(format!("point {p} of cloth {id} is attached twice"));
+        }
+        if bodies.binary_search(&a.body).is_err() {
+            return bad(format!(
+                "cloth {id} is attached to missing body {}",
+                a.body.0
+            ));
+        }
+        if let Some(p) = a.points.iter().find(|&&p| p as usize >= n) {
+            return bad(format!("cloth {id} has no point {p} to attach"));
+        }
+        if let Some(p) = a.points.iter().find(|p| c.pinned.contains(p)) {
+            return bad(format!(
+                "point {p} of cloth {id} is both pinned and attached"
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_cloth(c: &ClothDesc, pose_ok: impl Fn(&Pose) -> bool) -> Result<()> {
     let id = c.id.0;
     let n = c.points.len();

@@ -81,6 +81,19 @@ Loop works on triangles only. If the selection holds any other polygon, nothing 
 
 Each pass makes about four times as many polygons. When the result would take more than half of the memory that is free right now, Subdivide asks first; **OK** goes ahead and **Cancel** changes nothing. It still asks when the result needs more than is free: your computer makes room by compressing and moving things aside, so it may slow down for a while, but it works. Only a result bigger than all of your computer's memory is refused, and the status bar gives the numbers.
 
+## Exporting a smoothed mesh
+
+Most file formats hold plain polygons only, so an export has to pick the smooth shape or the rough shape you model with.
+
+| Format | A smoothed mesh is written as |
+|---|---|
+| STL, 3MF | The smooth shape, at the mesh's render level |
+| OBJ, PLY, glTF, FBX, Alembic, GEO, SVG | The rough shape. The status line says so. |
+| LXO, LWO, LWS, USD | The rough shape, marked as smoothed where the format can |
+| STEP, IGES | The exact smooth surface. See [CAD export](../reference/cad-export.md). |
+
+To write the smooth shape in every plain polygon format, turn on **Smooth Shape** under **Preferences > File I/O > Export**. In a script, add `smooth:true` or `smooth:false` to `scene.saveAs` for one export. FBX and glTF files keep their morphs either way.
+
 ## Related
 
 - [Edit tab](index.md)

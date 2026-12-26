@@ -137,6 +137,11 @@ pub struct UiPreferences {
     /// wheel, drag, flick and arrows are the design; the bar is for those
     /// who ask for one).
     pub toolbar_scroll_bars: bool,
+    /// Auto-Show Tool Properties: picking a tool with the tool bar Compact
+    /// or Collapsed opens the floating Tool Properties panel
+    /// (floating_props.rs). On by default (Jason, 2026-12-24); off, only
+    /// the Mini Properties key opens it.
+    pub auto_show_tool_properties: bool,
     /// Where Compact's Tool Properties popover was left and its size, in
     /// points: x, y, width, height (Jason, 2026-11-28). Not on the page.
     pub tool_properties_popover: Option<[i32; 4]>,
@@ -191,6 +196,7 @@ impl Default for UiPreferences {
             compact_tooltip_ms: 250,
             stack_hold_ms: 350,
             toolbar_scroll_bars: false,
+            auto_show_tool_properties: true,
             tool_properties_popover: None,
             graph_lasso: false,
             graph_compact: true,
@@ -321,6 +327,14 @@ impl crate::Operandi {
                 d.toolbar_scroll_bars,
                 "Show a scroll bar beside the tool bar's tools when they don't all \
                  fit. Without it, scroll with the wheel, a drag or the arrows",
+            );
+            rows::check_d(
+                ui,
+                "Auto-Show Tool Properties",
+                &mut p.auto_show_tool_properties,
+                d.auto_show_tool_properties,
+                "Open the floating Tool Properties panel when you pick a tool, \
+                 while the tool bar is compact or collapsed. Off, Space opens it",
             );
             rows::check_d(
                 ui,

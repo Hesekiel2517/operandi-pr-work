@@ -21,12 +21,14 @@ use crate::error::{PhysicsError, Result};
 use crate::flip::FlipFrame;
 use crate::mpm::MpmFrame;
 use crate::opsim::{
-    CLOTHS_FORMAT, CLOTHS_FORMAT_NO_VALUES, CODEC_STORED, CODEC_ZSTD, FLAG_ASLEEP,
-    FLAG_ONLY_WHITEWATER, FLAG_STALE, FLIPS_FORMAT, FLIPS_FORMAT_NO_AFFINE,
-    FLIPS_FORMAT_NO_INTERIOR, FLIPS_FORMAT_NO_REST, MAGIC, MPMS_FORMAT, MPMS_FORMAT_NO_REST,
+    BODY_VALUES_FORMAT, CLOTHS_FORMAT, CLOTHS_FORMAT_NO_RODS, CLOTHS_FORMAT_NO_TEARS,
+    CLOTHS_FORMAT_NO_VALUES, CODEC_STORED, CODEC_ZSTD, FLAG_ASLEEP, FLAG_ONLY_WHITEWATER,
+    FLAG_STALE, FLIPS_FORMAT, FLIPS_FORMAT_NO_AFFINE, FLIPS_FORMAT_NO_INTERIOR,
+    FLIPS_FORMAT_NO_REST, FLIPS_FORMAT_NO_VALUES, MAGIC, MPMS_FORMAT, MPMS_FORMAT_NO_REST,
     MPMS_FORMAT_NO_VALUES, PARTICLES_FORMAT, PARTICLES_FORMAT_NO_VALUES, PATH_CPU, PATH_GPU,
-    SHAPES_FORMAT, SMOKES_FORMAT, TAG_BROKEN, TAG_CHECKPOINT, TAG_FRAMES, TAG_MADE_BY, TAG_SHAPES,
-    VERSION, WHITEWATERS_FORMAT,
+    SHAPES_FORMAT, SMOKES_FORMAT, SMOKES_FORMAT_DENSE, TAG_BODY_VALUES, TAG_BROKEN, TAG_CHECKPOINT,
+    TAG_CONSTRAINT_VALUES, TAG_FRAMES, TAG_MADE_BY, TAG_SHAPES, VERSION, WHITEWATERS_FORMAT,
+    WHITEWATERS_FORMAT_NO_VALUES, WORLDS_FORMAT,
 };
 use crate::particles::ParticleFrame;
 use crate::results::{BodyState, Contact, FrameState};
@@ -149,6 +151,12 @@ impl CacheFile {
             match chunk.tag {
                 TAG_MADE_BY => made_by = decode_made_by(&self.raw(chunk)?.rest()?)?,
                 TAG_SHAPES => decode_shapes(&self.raw(chunk)?.rest()?, cache)?,
+                TAG_BODY_VALUES => {
+                    decode_values(&self.raw(chunk)?.rest()?, cache, |s| &mut s.body_values)?
+                }
+                TAG_CONSTRAINT_VALUES => decode_values(&self.raw(chunk)?.rest()?, cache, |s| {
+                    &mut s.constraint_values
+                })?,
                 TAG_CHECKPOINT if keep.checkpoints => {
                     let mut raw = self.raw(chunk)?;
                     let frame = raw.i32()?;
@@ -402,7 +410,10 @@ fn read_frames<R: Read>(src: &mut Source<R>, cache: &mut SimCache, keep: &Keep) 
                 mpms: Vec::new(),
                 smokes: Vec::new(),
                 whitewaters: Vec::new(),
+                worlds: Vec::new(),
                 shapes: Vec::new(),
+                body_values: Default::default(),
+                constraint_values: Default::default(),
             },
             contacts,
         };
@@ -448,6 +459,31 @@ fn decode_shapes(raw: &[u8], cache: &mut SimCache) -> Result<()> {
     for (frame, shapes) in frames {
         if let Some(cached) = cache.frames.get_mut(&frame) {
             cached.solved_mut().state.shapes = shapes;
+        }
+    }
+    Ok(())
+}
+
+/// The body values onto their frames. A format this build doesn't know
+/// leaves the frames without them (the rules give them again).
+fn decode_values(
+    raw: &[u8],
+    cache: &mut SimCache,
+    into: impl Fn(&mut crate::results::FrameState) -> &mut crate::values::Values,
+) -> Result<()> {
+    let Some((&format, rest)) = raw.split_first() else {
+        return format_error("an empty chunk (values)");
+    };
+    if format != BODY_VALUES_FORMAT {
+        return Ok(());
+    }
+    let frames: Vec<(i32, crate::values::Values)> = match postcard::from_bytes(rest) {
+        Ok(frames) => frames,
+        Err(e) => return format_error(&format!("the values don't read: {e}")),
+    };
+    for (frame, values) in frames {
+        if let Some(cached) = cache.frames.get_mut(&frame) {
+            *into(&mut cached.solved_mut().state) = values;
         }
     }
     Ok(())
@@ -511,6 +547,24 @@ fn read_kind<R: Read>(
                 put(cache, keep, frame, |state| state.cloths = list)
             })
         }
+        Kind::Cloths if format == CLOTHS_FORMAT_NO_RODS => {
+            each_pair::<ClothFrameNoRods, _, _>(&mut pairs, what, |frame, list: Vec<ClothFrame>| {
+                if list.iter().any(|c| !c.is_consistent()) {
+                    return format_error("a cloth frame's lists differ in length");
+                }
+                put(cache, keep, frame, |state| state.cloths = list)
+            })
+        }
+        Kind::Cloths if format == CLOTHS_FORMAT_NO_TEARS => each_pair::<ClothFrameNoTears, _, _>(
+            &mut pairs,
+            what,
+            |frame, list: Vec<ClothFrame>| {
+                if list.iter().any(|c| !c.is_consistent()) {
+                    return format_error("a cloth frame's lists differ in length");
+                }
+                put(cache, keep, frame, |state| state.cloths = list)
+            },
+        ),
         Kind::Cloths if format == CLOTHS_FORMAT_NO_VALUES => each_pair::<ClothFrameNoValues, _, _>(
             &mut pairs,
             what,
@@ -539,24 +593,45 @@ fn read_kind<R: Read>(
             })?;
             Ok(())
         }
-        Kind::Smokes if format == SMOKES_FORMAT => {
-            each_pair::<SmokeFrame, _, _>(&mut pairs, what, |frame, list: Vec<SmokeFrame>| {
+        Kind::Smokes => {
+            each_smoke_pair(format, &mut pairs, |frame, list| {
                 if list.iter().any(|s| !s.is_consistent()) {
                     return format_error("a smoke frame's channels don't fit its box");
                 }
                 put(cache, keep, frame, |state| state.smokes = list)
-            })
+            })?;
+            Ok(())
         }
-        Kind::Whitewaters if format == WHITEWATERS_FORMAT => each_pair::<WhitewaterFrame, _, _>(
-            &mut pairs,
-            what,
-            |frame, list: Vec<WhitewaterFrame>| {
+        Kind::Whitewaters => {
+            let each = |frame, list: Vec<WhitewaterFrame>| {
                 if list.iter().any(|w| !w.is_consistent()) {
                     return format_error("a whitewater frame's lists differ in length");
                 }
                 put(cache, keep, frame, |state| state.whitewaters = list)
-            },
-        ),
+            };
+            match format {
+                WHITEWATERS_FORMAT => each_pair::<WhitewaterFrame, _, _>(&mut pairs, what, each),
+                WHITEWATERS_FORMAT_NO_VALUES => {
+                    each_pair::<WhitewaterFrameNoValues, _, _>(&mut pairs, what, each)
+                }
+                _ => Ok(()), // a later format
+            }
+        }
+        Kind::Worlds if format == WORLDS_FORMAT => {
+            each_pair::<crate::solver_world::WorldFrame, _, _>(
+                &mut pairs,
+                what,
+                |frame, list: Vec<crate::solver_world::WorldFrame>| {
+                    if list
+                        .iter()
+                        .any(|w| w.grids.iter().any(|g| !g.is_consistent()))
+                    {
+                        return format_error("a world's grid holds the wrong number of cells");
+                    }
+                    put(cache, keep, frame, |state| state.worlds = list)
+                },
+            )
+        }
         _ => Ok(()), // a later format
     }
 }
@@ -587,6 +662,7 @@ fn each_flip_pair<R: Read>(
         FLIPS_FORMAT_NO_AFFINE => each_pair::<FlipFrameNoAffine, _, _>(pairs, what, each)?,
         FLIPS_FORMAT_NO_REST => each_pair::<FlipFrameNoRest, _, _>(pairs, what, each)?,
         FLIPS_FORMAT_NO_INTERIOR => each_pair::<FlipFrameNoInterior, _, _>(pairs, what, each)?,
+        FLIPS_FORMAT_NO_VALUES => each_pair::<FlipFrameNoValues, _, _>(pairs, what, each)?,
         _ => return Ok(false),
     }
     Ok(true)
@@ -612,6 +688,77 @@ pub(crate) fn flip_frames(format: u8, body: &[u8]) -> Result<Option<FlipFrames>>
     Ok(known.then_some(frames))
 }
 
+/// Each `(frame, domains)` pair of a smoke chunk's body in `format`;
+/// `false` for a format this reader doesn't know (a later one).
+fn each_smoke_pair<R: Read>(
+    format: u8,
+    pairs: &mut Pairs<R>,
+    each: impl FnMut(i32, Vec<SmokeFrame>) -> Result<()>,
+) -> Result<bool> {
+    let what = Kind::Smokes.name();
+    match format {
+        SMOKES_FORMAT => each_pair::<SmokeFrame, _, _>(pairs, what, each)?,
+        SMOKES_FORMAT_DENSE => each_pair::<SmokeFrameDense, _, _>(pairs, what, each)?,
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Each frame's smoke domains.
+#[cfg(test)]
+pub(crate) type SmokeFrames = Vec<(i32, Vec<SmokeFrame>)>;
+
+/// The `(frame, domains)` pairs of a smoke chunk's body in `format`, or
+/// `None` for a format this reader doesn't know.
+#[cfg(test)]
+pub(crate) fn smoke_frames(format: u8, body: &[u8]) -> Result<Option<SmokeFrames>> {
+    let mut frames = Vec::new();
+    let source = Source {
+        reader: body,
+        left: body.len() as u64,
+    };
+    let known = each_smoke_pair(format, &mut Pairs::new(source), |frame, list| {
+        frames.push((frame, list));
+        Ok(())
+    })?;
+    Ok(known.then_some(frames))
+}
+
+/// A smoke frame as format 1 wrote it, always dense over its box.
+#[derive(serde::Deserialize)]
+struct SmokeFrameDense {
+    smoke: crate::smoke::SmokeId,
+    dims: [u32; 3],
+    origin: [f32; 3],
+    voxel_size: f32,
+    active_min: [u32; 3],
+    active_max: [u32; 3],
+    density: Vec<f32>,
+    temperature: Vec<f32>,
+    fuel: Vec<f32>,
+    flame: Vec<f32>,
+    velocity: Vec<[f32; 3]>,
+}
+
+impl From<SmokeFrameDense> for SmokeFrame {
+    fn from(f: SmokeFrameDense) -> SmokeFrame {
+        SmokeFrame {
+            smoke: f.smoke,
+            dims: f.dims,
+            origin: f.origin,
+            voxel_size: f.voxel_size,
+            active_min: f.active_min,
+            active_max: f.active_max,
+            density: f.density,
+            temperature: f.temperature,
+            fuel: f.fuel,
+            flame: f.flame,
+            velocity: f.velocity,
+            tiles: Vec::new(),
+        }
+    }
+}
+
 /// A cloth frame as format 1 wrote it, before simulation values.
 #[derive(serde::Deserialize)]
 struct ClothFrameNoValues {
@@ -627,6 +774,56 @@ impl From<ClothFrameNoValues> for ClothFrame {
             positions: f.positions,
             velocities: f.velocities,
             values: crate::values::Values::default(),
+            torn: Vec::new(),
+            turns: Vec::new(),
+            spins: Vec::new(),
+        }
+    }
+}
+
+/// A cloth frame as format 3 wrote it, before rope turns.
+#[derive(serde::Deserialize)]
+struct ClothFrameNoRods {
+    cloth: crate::cloth::ClothId,
+    positions: Vec<[f32; 3]>,
+    velocities: Vec<[f32; 3]>,
+    values: crate::values::Values,
+    torn: Vec<[u32; 2]>,
+}
+
+impl From<ClothFrameNoRods> for ClothFrame {
+    fn from(f: ClothFrameNoRods) -> ClothFrame {
+        ClothFrame {
+            cloth: f.cloth,
+            positions: f.positions,
+            velocities: f.velocities,
+            values: f.values,
+            torn: f.torn,
+            turns: Vec::new(),
+            spins: Vec::new(),
+        }
+    }
+}
+
+/// A cloth frame as format 2 wrote it, before torn springs.
+#[derive(serde::Deserialize)]
+struct ClothFrameNoTears {
+    cloth: crate::cloth::ClothId,
+    positions: Vec<[f32; 3]>,
+    velocities: Vec<[f32; 3]>,
+    values: crate::values::Values,
+}
+
+impl From<ClothFrameNoTears> for ClothFrame {
+    fn from(f: ClothFrameNoTears) -> ClothFrame {
+        ClothFrame {
+            cloth: f.cloth,
+            positions: f.positions,
+            velocities: f.velocities,
+            values: f.values,
+            torn: Vec::new(),
+            turns: Vec::new(),
+            spins: Vec::new(),
         }
     }
 }
@@ -667,6 +864,75 @@ impl From<ParticleFrameNoValues> for ParticleFrame {
             carry: f.carry,
             hits: f.hits,
             deaths: f.deaths,
+            values: Default::default(),
+        }
+    }
+}
+
+/// A whitewater frame as format 1 wrote it, before ages and values.
+#[derive(serde::Deserialize)]
+struct WhitewaterFrameNoValues {
+    whitewater: crate::whitewater::WhitewaterId,
+    ids: Vec<u64>,
+    positions: Vec<[f32; 3]>,
+    velocities: Vec<[f32; 3]>,
+    kinds: Vec<crate::whitewater::WhitewaterKind>,
+    lifetimes: Vec<f32>,
+    next_id: u64,
+}
+
+impl From<WhitewaterFrameNoValues> for WhitewaterFrame {
+    fn from(w: WhitewaterFrameNoValues) -> WhitewaterFrame {
+        WhitewaterFrame {
+            ages: vec![0.0; w.ids.len()],
+            whitewater: w.whitewater,
+            ids: w.ids,
+            positions: w.positions,
+            velocities: w.velocities,
+            kinds: w.kinds,
+            lifetimes: w.lifetimes,
+            values: Default::default(),
+            next_id: w.next_id,
+        }
+    }
+}
+
+/// A liquid frame as format 4 wrote it, before simulation values.
+#[derive(serde::Deserialize)]
+struct FlipFrameNoValues {
+    flip: crate::flip::FlipId,
+    ids: Vec<u64>,
+    positions: Vec<[f32; 3]>,
+    velocities: Vec<[f32; 3]>,
+    affine: Vec<[f32; 9]>,
+    rest: Vec<[f32; 3]>,
+    rest_distortion: Vec<f32>,
+    next_id: u64,
+    particle_volume: f32,
+    voxel_size: f32,
+    interior: Vec<crate::flip::InteriorCell>,
+    grid_origin: [f32; 3],
+    grid_size: [u32; 3],
+    band_volume: f64,
+}
+
+impl From<FlipFrameNoValues> for FlipFrame {
+    fn from(f: FlipFrameNoValues) -> FlipFrame {
+        FlipFrame {
+            flip: f.flip,
+            ids: f.ids,
+            positions: f.positions,
+            velocities: f.velocities,
+            affine: f.affine,
+            rest: f.rest,
+            rest_distortion: f.rest_distortion,
+            next_id: f.next_id,
+            particle_volume: f.particle_volume,
+            voxel_size: f.voxel_size,
+            interior: f.interior,
+            grid_origin: f.grid_origin,
+            grid_size: f.grid_size,
+            band_volume: f.band_volume,
             values: Default::default(),
         }
     }

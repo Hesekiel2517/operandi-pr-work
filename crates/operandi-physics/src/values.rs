@@ -1,11 +1,15 @@
 //! Simulation values: named numbers on every element a solver steps
 //! (particles, material points, ...). Solvers read a short list of fixed
 //! names ([`STICK`], [`SLEEP`], [`REMOVE`], and on cloth points
-//! [`INFLATE`], [`STIFFNESS`], [`PIN`], [`GOAL`] with their targets); any
+//! [`INFLATE`], [`STIFFNESS`], [`PIN`], [`GOAL`] with their targets,
+//! [`BREAK_STRETCH`], on rigid bodies [`ACTIVE`] and [`GOAL`]), and
+//! write [`STUCK`], [`TORN`], [`SWOLLEN`] and the [`HIT`]
+//! names; any
 //! other name is the user's own and travels with its element untouched.
 //! An element without a channel has the name's default ([`default_of`]).
 //!
-//! The names are Operandi's own and *provisional* (PHYS-Q29, PHYS-Q37).
+//! The names are Operandi's own and *provisional* (PHYS-Q29, PHYS-Q37,
+//! PHYS-Q38, PHYS-Q39, PHYS-Q40).
 
 use serde::{Deserialize, Serialize};
 
@@ -26,16 +30,62 @@ pub const INFLATE: &str = "inflate";
 /// stiffness (a spring takes the mean of its two points). 1 by default;
 /// 0 leaves the spring out.
 pub const STIFFNESS: &str = "stiffness";
+/// Cloth: the springs on the point are this many times their rest
+/// length (a spring takes the mean of its two points). 1 by default;
+/// below 1 the cloth pulls in like stretched rubber or shrink film,
+/// above 1 it grows.
+pub const REST_SCALE: &str = "restScale";
 /// Cloth: above 0.5 the point is held. It moves to `pinX/Y/Z` over the
 /// frame on every axis that has one and keeps its place on the others;
 /// the cloth around it hangs from it.
 pub const PIN: &str = "pin";
 pub const PIN_AT: [&str; 3] = ["pinX", "pinY", "pinZ"];
-/// Cloth: 0 to 1, the share of the way to `goalX/Y/Z` (each axis without
-/// one: the point's start place) the point is pulled each frame, spread
-/// over the substeps.
+/// Cloth and rigid bodies: 0 to 1, the share of the way to `goalX/Y/Z`
+/// (each axis without one: the start place) the point or body is pulled
+/// each frame (for cloth spread over the substeps).
 pub const GOAL: &str = "goal";
 pub const GOAL_AT: [&str; 3] = ["goalX", "goalY", "goalZ"];
+
+/// Rigid bodies (body_rules.rs): below 0.5 the body is held where it is
+/// (others still meet it); 1 by default.
+pub const ACTIVE: &str = "active";
+
+/// Cloth: above 0, how far a spring on the point may stretch past its
+/// rest length (0.5: half as long again) before it tears; a spring takes
+/// the smaller of its two points' (where both have one). The triangles on
+/// a torn spring leave the cloth. 0 or less never tears.
+pub const BREAK_STRETCH: &str = "breakStretch";
+/// Read by material bodies of sand and soil: extra cohesion in pascals
+/// on top of the material's own, so a wet patch holds together
+/// (PHYS-Q44). Read by particles: pascals over the particle's
+/// cross-section that pull it onto the bodies and (with Keep Apart) the
+/// particles within reach and hold it against sliding
+/// (`particle_cohesion.rs`, PHYS-Q72).
+pub const COHESION: &str = "cohesion";
+/// Material points (`mpm_water.rs`): 0 to 1, how wet the point is. It
+/// gets wetter while it touches a liquid (both with Push Bodies on) and
+/// stays so; a wet point of sand or soil loses that share of its
+/// cohesion, so water washes a damp heap down. Written while the body
+/// meets a liquid; set from outside, it is how wet the point starts.
+pub const WET: &str = "wet";
+/// Read by material bodies that keep a shape (elastic, snow, sand, soil;
+/// mpm_swell.rs): how many times its size as made the point wants to be,
+/// 1 by default, held to `SWELL_RANGE`; its mass stays. An elastic body
+/// grows or shrinks to it like rising dough or popping corn. Grains only
+/// push: swollen sand, soil and snow push apart and keep going, and
+/// below 1 they don't pull together. Liquids leave it aside (PHYS-Q64).
+pub const SWELL: &str = "swell";
+/// The sizes `swell` is held to.
+pub const SWELL_RANGE: (f32, f32) = (0.2, 5.0);
+/// Read by particles: the particle's radius in metres; above 0 it sets
+/// the particle's scale (size, mass and collisions) before each frame
+/// (PHYS-Q44).
+pub const RADIUS: &str = "radius";
+
+/// How many times a particle's line was born from an element: an
+/// emitter that emits from elements (element_emit.rs) gives each new
+/// particle its element's generation plus one (PHYS-Q49).
+pub const GENERATION: &str = "generation";
 
 /// Names the solvers write; set from outside they are overwritten.
 /// `stuck`: 1 + the index of the collider a stuck particle rides, 0 when
@@ -43,11 +93,44 @@ pub const GOAL_AT: [&str; 3] = ["goalX", "goalY", "goalZ"];
 /// frame.
 pub const STUCK: &str = "stuck";
 pub const STUCK_AT: [&str; 3] = ["stuckX", "stuckY", "stuckZ"];
+/// Particles (particle_cohesion.rs): how hard the particle was pulled
+/// against its `cohesion` in the frame, as a share of what it holds
+/// (the most of any pair or body); above 1 it slipped. A rule can set
+/// `cohesion` to 0 when it is high, so the particle breaks off for good.
+/// Only while a particle of its item has cohesion.
+pub const COHESION_LOAD: &str = "cohesionLoad";
+/// Cloth: 1 on a point once a spring on it has torn, else 0.
+pub const TORN: &str = "torn";
+/// Cloth (cloth_hold.rs): 1 on the points of a closed cloth that holds
+/// liquid; they keep out of the liquid even once the cloth tears, until
+/// they are out of it and go back to 0.
+pub const HOLDING: &str = "holding";
+/// Material points: the size a point had swollen to at the end of the
+/// frame (mpm_swell.rs), which a new `swell` is eased in from.
+pub const SWOLLEN: &str = "swollen";
+/// Cloth: the push (N·s, per axis) other cloths gave the point in the
+/// frame before, which it takes in the next (`cloth_cloth.rs`); only
+/// while one did.
+pub const PUSHED_AT: [&str; 3] = ["pushedX", "pushedY", "pushedZ"];
+/// Particles, material points, cloth points (hits.rs): 1 while the
+/// element touches a body at the end of a frame, else 0; where on the
+/// body (`hitX/Y/Z`), the way out of it there (`hitNX/NY/NZ`) and how fast
+/// it moves against the body's surface (`hitSpeed`). Written only for
+/// targets whose rules read one of them.
+pub const HIT: &str = "hit";
+pub const HIT_SPEED: &str = "hitSpeed";
+pub const HIT_AT: [&str; 3] = ["hitX", "hitY", "hitZ"];
+pub const HIT_NORMAL: [&str; 3] = ["hitNX", "hitNY", "hitNZ"];
+
+/// Whether `name` is one hits.rs writes.
+pub fn is_hit(name: &str) -> bool {
+    name == HIT || name == HIT_SPEED || HIT_AT.contains(&name) || HIT_NORMAL.contains(&name)
+}
 
 /// The value an element without the channel has.
 pub fn default_of(name: &str) -> f32 {
     match name {
-        STIFFNESS => 1.0,
+        STIFFNESS | ACTIVE | REST_SCALE | SWELL | SWOLLEN => 1.0,
         _ => 0.0,
     }
 }
@@ -150,7 +233,7 @@ pub(crate) fn validate_given(given: &[(String, f32)], what: &str) -> crate::erro
     });
     match bad {
         Some((_, (name, _))) => Err(crate::error::PhysicsError::InvalidSetup(format!(
-            "{what}: value {name:?} needs a name of letters, digits and _ (given once, not stuck or stuckX/Y/Z) and a finite number"
+            "{what}: value {name:?} needs a name of letters, digits and _ (given once, not stuck, stuckX/Y/Z, torn, pushedX/Y/Z or a hit name) and a finite number"
         ))),
         None => Ok(()),
     }
@@ -161,6 +244,10 @@ pub(crate) fn validate_given(given: &[(String, f32)], what: &str) -> crate::erro
 pub fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name != STUCK
+        && name != TORN
+        && name != SWOLLEN
+        && !is_hit(name)
         && !STUCK_AT.contains(&name)
+        && !PUSHED_AT.contains(&name)
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }

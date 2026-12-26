@@ -203,10 +203,22 @@ impl Scene {
             .filter_map(|i| Some((i.id, before.instance_source(i.id)?)))
             .filter(|(_, source)| self.item(*source).is_none())
             .collect();
+        // The one the others follow takes the source's Mesh Stack, so it
+        // can't be one that has a stack of its own (instance_stacks.rs).
+        for &(id, source) in &orphans {
+            if self.item(id).is_some_and(|i| i.mesh_stack.is_none()) {
+                first.entry(source).or_insert(id);
+            }
+        }
         for (id, source) in orphans {
             let new = *first.entry(source).or_insert(id);
             if let Some(item) = self.item_mut(id) {
                 item.instance_of = (new != id).then_some(new);
+                if new == id
+                    && let Some(shown) = before.instance_stack_source(id)
+                {
+                    item.mesh_stack = shown.mesh_stack.clone();
+                }
             }
         }
         self.sync_instances(None);

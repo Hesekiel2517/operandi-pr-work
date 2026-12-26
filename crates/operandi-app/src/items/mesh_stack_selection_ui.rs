@@ -15,6 +15,7 @@ use crate::mesh_stack_ui::OpKey;
 use crate::tree_list::{Cell, DropAt, RowIcon, TreeRow};
 use crate::unavailable::Gate;
 use crate::*;
+use operandi_core::kits::kit_selection_op;
 use operandi_core::mesh_stack_editor::{IndexEdit, OpRef, SelOpEdit};
 use operandi_core::meshop_selection::{Blend, GROUP_LABEL, SelKind, SelOp};
 use operandi_core::meshop_selection_items::SelLink;
@@ -62,6 +63,9 @@ pub(crate) struct StackInputs {
 
 /// The Add browser for an op's Selection input.
 pub(crate) const ADD_SELECTION: &str = "add-selection";
+/// What the Add browser's ids of the kits' rules start with; the rule's id
+/// follows, since two kits may use one label.
+const KIT_ENTRY: &str = "kit:";
 /// The Selection slot row's name (MSS-02).
 pub(crate) const SELECTION_SLOT: &str = "Selection";
 /// The row that opens the Add browser.
@@ -96,6 +100,17 @@ pub(crate) fn selection_catalog(scene: &operandi_core::Scene) -> crate::add_brow
         folder: vec!["New".into()],
         icon: Some(crate::icons::Icon::TreeGroup),
     });
+    // The kits' rules, in a folder per kit.
+    entries.extend(
+        kit_selection_op::on()
+            .iter()
+            .map(|rule| crate::add_browser::Entry {
+                id: format!("{KIT_ENTRY}{}", rule.id()),
+                label: rule.decl().label.clone(),
+                folder: vec!["New".into(), rule.kit_name().into()],
+                icon,
+            }),
+    );
     entries.extend(
         scene
             .selection_items
@@ -122,6 +137,11 @@ pub(crate) fn picked_selection(id: &str) -> Option<SelOpEdit> {
             rows: Vec::new(),
             resolved: Vec::new(),
         })));
+    }
+    if let Some(id) = id.strip_prefix(KIT_ENTRY) {
+        let rules = kit_selection_op::on();
+        let rule = rules.iter().find(|rule| rule.id() == id)?;
+        return Some(SelOpEdit::Add(SelOp::new(rule.kind())));
     }
     if let Some(label) = id.strip_prefix("new:") {
         let (_, kind) = SelKind::menu().into_iter().find(|(l, _)| *l == label)?;

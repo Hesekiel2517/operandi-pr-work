@@ -147,6 +147,7 @@ fn fresh(item: &Item, id: u64, instance_of: Option<u64>) -> crate::Item {
     copy.source_display_name = None;
     if instance_of.is_some() {
         copy.instance_of = instance_of;
+        crate::instance_stacks::leave_stack_to_source(&mut copy, item);
     }
     copy
 }
@@ -473,6 +474,9 @@ pub fn instance_selected(scene: &mut Scene, next_item_id: u64, children: bool) -
                 copy.parent = Some(under);
             }
         }
+    }
+    for (&id, &copy) in &made {
+        scene.join_groups_of(id, copy);
     }
     let picked: Vec<u64> = sources.iter().map(|id| made[id]).collect();
     scene.select_item(picked.first().copied());

@@ -72,36 +72,6 @@ const PATCH_KNOWN: &[(&str, Broken, &str)] = &[
         Broken::ChangeWithoutStep,
         "changes the selection with no undo step when there are no points to merge",
     ),
-    (
-        "Vertices patch",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Edges patch",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Items patch",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Materials patch",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "select.nextMode patch",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
-    (
-        "Toggle Item Mode patch",
-        Broken::ChangeWithoutStep,
-        "registry marks it undoable, but a mode switch records no undo step",
-    ),
 ];
 
 /// Every registry command, run on the patch setup, keeps the contract.

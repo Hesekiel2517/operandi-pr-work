@@ -322,7 +322,8 @@ pub(crate) static GROUPS: &[Group] = &[
     ),
     group!(
         "units",
-        [DistanceUnits, Grid],
+        // Display: Viewport Fit Factor.
+        [DistanceUnits, Grid, Display],
         units_preferences,
         units_preferences::UnitsPreferences,
         |a, old| {
@@ -479,7 +480,11 @@ fn save_input_group(a: &mut Operandi, _: serde_json::Value) {
 }
 
 /// Every leaf of `value` as (dotted path, leaf); arrays are leaves.
-fn leaves(prefix: &str, value: &serde_json::Value, out: &mut Vec<(String, serde_json::Value)>) {
+pub(super) fn leaves(
+    prefix: &str,
+    value: &serde_json::Value,
+    out: &mut Vec<(String, serde_json::Value)>,
+) {
     match value {
         serde_json::Value::Object(map) => {
             for (k, v) in map {
@@ -558,7 +563,7 @@ fn stored(key: &str) -> Option<Stored> {
 }
 
 /// A stored leaf as command text in map units.
-fn map_text(key: &str, leaf: &serde_json::Value) -> String {
+pub(super) fn map_text(key: &str, leaf: &serde_json::Value) -> String {
     match (stored(key), leaf.as_f64()) {
         (Some(Stored::Percent100), Some(v)) => format!("{}", v / 100.),
         (Some(Stored::Degrees), Some(v)) => format!("{}", v.to_radians()),
@@ -674,7 +679,7 @@ fn range_of(group: &str, path: &str) -> Option<(f64, f64)> {
         .map(|(_, _, min, max)| (min, max))
 }
 
-fn group_named(name: &str) -> Option<&'static Group> {
+pub(super) fn group_named(name: &str) -> Option<&'static Group> {
     GROUPS.iter().find(|g| g.name.eq_ignore_ascii_case(name))
 }
 
@@ -719,7 +724,7 @@ pub(crate) const NOT_IN_GROUP: &[&str] = &[
 
 /// `color.<key>`: one Display > Colors colour (theme::COLORS), as
 /// `#rrggbb` (or `#rrggbbaa`), or `default` to clear the override.
-fn color_entry(key: &str) -> Option<&'static crate::theme::ColorEntry> {
+pub(super) fn color_entry(key: &str) -> Option<&'static crate::theme::ColorEntry> {
     let key = key.strip_prefix("color.")?;
     crate::theme::COLORS
         .iter()
@@ -734,7 +739,7 @@ fn save_colors(a: &mut Operandi) {
 }
 
 /// Every preference: [`PREFS`], plus painting's in painting builds.
-pub(crate) fn all_prefs() -> &'static [Pref] {
+pub(super) fn all_prefs() -> &'static [Pref] {
     {
         static ALL: std::sync::LazyLock<Vec<Pref>> = std::sync::LazyLock::new(|| {
             PREFS
@@ -747,7 +752,7 @@ pub(crate) fn all_prefs() -> &'static [Pref] {
     }
 }
 
-fn find(key: &str) -> Option<&'static Pref> {
+pub(super) fn find(key: &str) -> Option<&'static Pref> {
     all_prefs().iter().find(|p| p.key.eq_ignore_ascii_case(key))
 }
 
@@ -784,6 +789,9 @@ impl Operandi {
             self.status = "Use pref.value <name> <value|?>; command.list prefs lists none yet, help pref.value lists the names".into();
             return true;
         };
+        if self.kit_pref_value(name, value) {
+            return true;
+        }
         if let Some(entry) = color_entry(name) {
             if value == "?" {
                 let c = crate::theme::override_of(entry.id).unwrap_or(entry.default);

@@ -20,10 +20,11 @@ use operandi_core::{Command, Editor};
 use serde_json::{Map, Value, json};
 
 /// Notes for agents writing scripts (pymeshop_help): (name, text).
-pub const NOTES: [(&str, &str); 3] = [
+pub const NOTES: [(&str, &str); 4] = [
     ("api", include_str!("pymeshop_notes/api.md")),
     ("channels", include_str!("pymeshop_notes/channels.md")),
     ("lessons", include_str!("pymeshop_notes/lessons.md")),
+    ("motion", include_str!("pymeshop_notes/motion.md")),
 ];
 
 /// The sandbox's rules, for agents.
@@ -94,7 +95,7 @@ pub fn definitions() -> Vec<Value> {
         ),
         def(
             "pymeshop_help",
-            "Notes for writing Python Mesh Op scripts: without arguments the scripting contract (the Mesh object, maps, inputs, selection, falloff, the sandbox) and the list of notes; note gives one note in full (api, channels, lessons); query gives the paragraphs of every note that mention all its words.",
+            "Notes for writing Python Mesh Op scripts: without arguments the scripting contract (the Mesh object, maps, inputs, selection, falloff, the sandbox) and the list of notes; note gives one note in full (api, channels, lessons, motion: history and state for secondary motion); query gives the paragraphs of every note that mention all its words.",
             json!({"type": "object", "properties": {
                 "note": {"type": "string"},
                 "query": {"type": "string"}
@@ -511,17 +512,22 @@ fn set_code(b: &mut Bridge, args: &Map<String, Value>) -> Result<Value> {
     Ok(out)
 }
 
+/// The list `args` gives for `key` (none when left out); anything else is
+/// an error, so a wrong shape isn't silently ignored.
+fn rows<'a>(args: &'a Map<String, Value>, key: &str, shape: &str) -> Result<&'a [Value]> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(&[]),
+        Some(Value::Array(list)) => Ok(list),
+        Some(_) => Err(format!("{key} is {shape}")),
+    }
+}
+
 fn channels(b: &mut Bridge, args: &Map<String, Value>) -> Result<Value> {
     let r = resolve(&b.editor, args, false)?.ok_or("no Python Mesh Op")?;
     let mut v = op_values(&b.editor, r)?;
     let mut changed = Vec::new();
     let mut removed = Vec::new();
-    for row in args
-        .get("set")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
+    for row in rows(args, "set", "a list of {name, type, value, label}")? {
         let row = row.as_object().ok_or("each set row is an object")?;
         let name = req_str(row, "name")?;
         py::check_name(name)?;
@@ -560,12 +566,7 @@ fn channels(b: &mut Bridge, args: &Map<String, Value>) -> Result<Value> {
         }
         changed.push(name.to_owned());
     }
-    for name in args
-        .get("remove")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
+    for name in rows(args, "remove", "a list of channel names")? {
         let name = name.as_str().ok_or("remove takes channel names")?;
         let before = v.channels.len();
         v.channels.retain(|c| c.name != name);
@@ -629,7 +630,7 @@ fn help(args: &Map<String, Value>) -> Result<Value> {
         let (n, text) = NOTES
             .iter()
             .find(|(n, _)| n.eq_ignore_ascii_case(name.trim()))
-            .ok_or_else(|| format!("No note “{name}” (notes: api, channels, lessons)"))?;
+            .ok_or_else(|| format!("No note “{name}” (notes: api, channels, lessons, motion)"))?;
         return Ok(json!({"note": n, "text": text}));
     }
     if let Some(query) = args.get("query").and_then(Value::as_str) {

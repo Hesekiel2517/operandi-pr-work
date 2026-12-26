@@ -49,8 +49,8 @@ impl Operandi {
             return input::GestureKind::Numeric(NumericDrag::Reduction(session.parameters, count));
         }
         if self.editor.session.shape.is_some() {
-            let plane = self.actual_plane();
-            return match self.work_point(pos, r, plane, self.workplane_center()) {
+            let (plane, center) = self.shape_plane();
+            return match self.shape_point(pos, r, plane, center) {
                 Some(anchor) if self.tube_points().is_some() => {
                     self.begin_tube_point(plane, anchor, pos, r)
                 }
@@ -105,6 +105,7 @@ impl Operandi {
                     let mut p = *base;
                     p.segments = segments;
                     self.run(Command::ConfigureBridge(p));
+                    self.apply_bridge_while_dragging();
                 }
             }
             NumericDrag::Reduction(base, count) => {
@@ -131,7 +132,7 @@ impl Operandi {
                 self.shape_draw(*plane, *anchor, pos, r, uniform)
             }
             NumericDrag::TubePoint { plane, index } => {
-                if let Some(q) = self.work_point(pos, r, *plane, self.workplane_center()) {
+                if let Some(q) = self.shape_point(pos, r, *plane, self.shape_plane().1) {
                     let q = self.tube_snap(q, Some(*index), r);
                     self.set_tube_points(|points| {
                         if let Some(p) = points.get_mut(*index) {
@@ -193,8 +194,7 @@ impl Operandi {
             .filter(|&(i, _)| Some(i) != index)
             .map(|(_, &p)| p)
             .collect();
-        self.snap_draw_point(point, &[], &own, None, r)
-            .unwrap_or(point)
+        self.snap_shape_point(point, &own, r)
     }
 
     fn set_tube_points(&mut self, edit: impl FnOnce(&mut Vec<DVec3>)) {
@@ -223,12 +223,66 @@ impl Operandi {
             .iter()
             .enumerate()
             .filter_map(|(i, &p)| {
-                let (screen, _) = self.camera.project(p, r)?;
+                let screen = self.project_shape(p, r)?;
                 let d = screen.distance(pos);
                 (d <= GRAB_PIXELS).then_some((i, d))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(i, _)| i)
+    }
+
+    /// Draw the live Tube path points over the preview, including the first
+    /// point before there is any geometry to draw (#2145).
+    pub(super) fn draw_tube_points(&self, painter: &Painter, r: Rect, response: &Response) {
+        use crate::draw_tools::DrawMode;
+        // Match the curve tools' square point handles.
+        const POINT_SIZE: f32 = 7.;
+        const OUTLINE_WIDTH: f32 = 1.5;
+        let Some(points) = self.tube_points() else {
+            return;
+        };
+        let current = self
+            .point_modes
+            .tube_current
+            .filter(|&i| i < points.len())
+            .or(points.len().checked_sub(1));
+        let hovered = response
+            .hover_pos()
+            .filter(|_| self.navigation.is_none())
+            .and_then(|p| self.tube_hit(p, r));
+        let deleting = self.point_modes.tube == DrawMode::Delete;
+        let active = theme::viewport::handle_active();
+        for (i, &point) in points.iter().enumerate() {
+            let Some(q) = self.project_shape(point, r) else {
+                continue;
+            };
+            // UIC-01: fill the current point; use the same hover and Delete
+            // mode colours as the Curve tool.
+            let (fill, outline) = if hovered == Some(i) && deleting {
+                (Color32::TRANSPARENT, theme::error())
+            } else if current == Some(i) {
+                (active, active)
+            } else if hovered == Some(i) {
+                (Color32::TRANSPARENT, active)
+            } else {
+                (Color32::TRANSPARENT, theme::viewport::handle())
+            };
+            painter.rect(
+                Rect::from_center_size(q, Vec2::splat(POINT_SIZE)),
+                0.,
+                fill,
+                Stroke::new(OUTLINE_WIDTH, outline),
+                egui::StrokeKind::Middle,
+            );
+        }
+        // UIC-05: describe what grabbing the highlighted point does.
+        if hovered.is_some() {
+            response.clone().on_hover_text(if deleting {
+                "Click to delete this tube point"
+            } else {
+                "Drag to move this tube point"
+            });
+        }
     }
 
     /// DPM-04/06/08: remove Tube path point `index` (with `and_after`, it
@@ -293,12 +347,13 @@ impl Operandi {
 
     /// A Torus or Capsule drawn with Ctrl or Ctrl+Shift held (#2120): as
     /// wide as twice the pointer's sideways distance from the press, its
-    /// middle. The Capsule is as long as it is wide; the Torus keeps its
-    /// proportions, a third as deep as it is wide to start with (PRD-04).
+    /// middle. The Capsule is as long as it is wide and keeps its End Size
+    /// (CES-01); the Torus keeps its proportions, a third as deep as it is
+    /// wide to start with (PRD-04).
     fn shape_draw_even(&mut self, plane: u8, anchor: DVec3, pos: Pos2, r: Rect) {
         let radius = self
             .level_with(anchor, pos, r)
-            .and_then(|level| self.work_point(level, r, plane, self.workplane_center()))
+            .and_then(|level| self.shape_point(level, r, plane, self.shape_plane().1))
             .and_then(|side| self.distance_across(anchor, side));
         let (Some(radius), Some(session)) = (radius, &self.editor.session.shape) else {
             return;
@@ -326,7 +381,6 @@ impl Operandi {
                 c.position = anchor;
                 c.axis = normal;
                 c.radius = DVec3::splat(radius);
-                c.set_drawn_height(radius);
             }
             _ => return,
         }
@@ -351,7 +405,7 @@ impl Operandi {
         if uniform && sized_evenly {
             return self.shape_draw_even(plane, anchor, pos, r);
         }
-        let Some(q) = self.work_point(pos, r, plane, self.workplane_center()) else {
+        let Some(q) = self.shape_point(pos, r, plane, self.shape_plane().1) else {
             return;
         };
         let size = q.distance(anchor);

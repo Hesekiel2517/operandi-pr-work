@@ -349,6 +349,7 @@ mod tests {
             Icon::Capsule,
             Icon::Text,
             Icon::PrimPlane,
+            Icon::PrimTeapot,
             Icon::Transform,
             Icon::Move,
             Icon::Rotate,

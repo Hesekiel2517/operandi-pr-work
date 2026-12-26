@@ -65,7 +65,7 @@ These are in **Tool Properties** while Bevel is active. Distances use your
 | **Square Corner** | Keeps corners square where one polygon meets the bevel. | Off |
 | **Edge Rail** | Slides the new edges along the existing edges of the group, so the bevel follows them. Needs **Group Polygons**. | Off |
 | **Offset Even** | Keeps the inset the same distance from every edge, so corners stay crisp. Off, each corner moves by **Inset** along its own diagonal. | On |
-| **Thicken Polygon** | Keeps a reversed copy of the original polygons behind the bevel, so the result is a closed, thick piece. | Off |
+| **Thicken Polygon** | Keeps a reversed copy of the original polygons behind the bevel, so the result is a closed, thick piece. Connected polygons get no copy if any of them shares an edge with a polygon you didn't select; touching one at a corner point is fine. Afterwards the copy is selected too with **Group Polygons** on; with it off, only the raised polygons are. | Off |
 | **Max. Smoothing Angle** | Polygons that meet at less than this angle push out together, as one smooth surface; sharper corners push out separately. | 89.9° |
 | **Use Vertex Normal Map** | Pushes the cap along the mesh's vertex normal map instead of its polygon normals. | Off |
 | **Open Boundary** | Keeps points on an open edge of the mesh on that edge, so an open border doesn't pull in. | Off |

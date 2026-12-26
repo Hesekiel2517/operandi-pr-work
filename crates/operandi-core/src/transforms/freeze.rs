@@ -154,7 +154,7 @@ pub fn freeze(
     }
     // G7 PC-7: live patches freeze first, into cells x cells polygons
     // (the first in the patch's place), while their curves are still
-    // there to read. Broken ones stay (PC-Q5).
+    // there to read. Broken ones stay.
     let patched =
         crate::patch_live::tessellate(mesh, settings.patch_subdivisions, Some(&chosen), false)?;
     let froze_patches = patched.is_some();

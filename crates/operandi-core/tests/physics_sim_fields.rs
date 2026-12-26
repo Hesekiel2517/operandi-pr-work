@@ -61,6 +61,11 @@ fn curtain() -> (Editor, u64, u64) {
     item.transform.translation = dvec3(0., 2., 0.);
     let flag = item.id;
     ok(&mut e, &format!("operandi.physics.cloth.make item:{flag}"));
+    // Pushing bodies would ask for version 195; these tests are about 164.
+    ok(
+        &mut e,
+        &format!("operandi.physics.cloth.set item:{flag} attr:pushBodies value:off"),
+    );
     let top: Vec<String> = (0..N).map(|i| i.to_string()).collect();
     ok(
         &mut e,
@@ -123,6 +128,28 @@ fn burnt_cloth_polygons_go_from_the_shown_mesh_and_from_a_freeze() {
     assert!(frozen.cloth().is_none());
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(e.scene.item(flag).unwrap().mesh.faces.len(), 64, "undo");
+}
+
+/// A soft curtain that tears under its own weight (`breakStretch`) loses
+/// the polygons on its torn springs from the shown mesh, and Freeze
+/// Simulation keeps them out (PHYS-Q38).
+#[test]
+fn torn_cloth_polygons_go_from_the_shown_mesh_and_from_a_freeze() {
+    let (mut e, flag, _) = curtain();
+    for (name, value) in [("stiffness", 0.02), ("breakStretch", 0.1)] {
+        ok(
+            &mut e,
+            &format!("operandi.physics.cloth.set item:{flag} attr:value name:{name} value:{value}"),
+        );
+    }
+    go_to(&mut e, 40);
+    let left = shown_faces(&e, flag);
+    assert!(left > 0 && left < 64, "some polygons tore away: {left}");
+    ok(
+        &mut e,
+        &format!("operandi.physics.cloth.freeze item:{flag}"),
+    );
+    assert_eq!(e.scene.item(flag).unwrap().mesh.faces.len(), left);
 }
 
 #[test]

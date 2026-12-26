@@ -45,6 +45,10 @@ Each mesh holds at most 100 million points and 100 million polygons
   items are re-wound so normals stay outward. Hidden items are skipped and
   the status line says so. glTF is the exception (below): it keeps the
   hierarchy.
+- Smoothed (subdivision) meshes: STL and 3MF get the smooth shape at the
+  render level; OBJ, PLY, glTF, FBX, Alembic, GEO and SVG get the cage and a
+  note, unless Smooth Shape (Preferences > File I/O) or `smooth:true` says
+  otherwise (`interchange/smooth_shape.rs`).
 - glTF export (stage 1, 2026-11-28, `interchange/gltf_write.rs`) writes
   every visible mesh item, Group Locator, camera and light the File I/O
   choice covers as a node with its local transform, under the nearest
@@ -147,7 +151,10 @@ Each mesh holds at most 100 million points and 100 million polygons
   the base colour and Specular as KHR_materials_specular, no longer
   Color × Diffuse and an IOR) and Operandi's exact settings in `extras`; a
   glTF material from elsewhere imports as a shader tree group (above).
-  LXO and OBJ keep only the tag names for now (MAT-Q06, MAT-Q07).
+  LXO keeps only the tag names for now (MAT-Q06). OBJ, FBX and 3MF carry
+  one plain colour per material, read from the Shader Tree
+  (`interchange/material_colors.rs`); a picture or pattern becomes its
+  average, with a note.
 - Non-manifold or mismatched-winding edges import as protected exceptions
   (tools refuse to edit them) and zero-area polygons as recorded degenerate
   faces, instead of failing the import.

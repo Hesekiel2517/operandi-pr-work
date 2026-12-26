@@ -314,7 +314,7 @@ mod material {
                 &mut state,
                 (&bodies, &bodies),
                 Vec::new(),
-                frame,
+                (frame, &Default::default()),
                 &Abort::never(),
             );
         }

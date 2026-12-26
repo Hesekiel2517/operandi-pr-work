@@ -200,17 +200,17 @@ pub fn toward(a: DMat4, b: DMat4, centre: DVec3, t: f64) -> Option<DMat4> {
 /// Every simulated cloth's points `frames` from the shown frame.
 fn moved_cloth(cloth: &ClothPoints, parts: &MotionParts, frames: f64) -> ClothPoints {
     let mut points = BTreeMap::new();
-    let mut burnt = BTreeMap::new();
+    let mut cuts = BTreeMap::new();
     for (id, now) in cloth.iter() {
         let moved = (parts.cloth.get(&id).zip(parts.seconds.get(&id)))
             .filter(|(v, _)| v.len() == now.len())
             .map(|(v, s)| Arc::new(ahead(now, v, s * frames)));
         points.insert(id, moved.unwrap_or_else(|| Arc::clone(now)));
-        if let Some(b) = cloth.burnt(id) {
-            burnt.insert(id, Arc::clone(b));
+        if let Some(cut) = cloth.cut(id) {
+            cuts.insert(id, Arc::clone(cut));
         }
     }
-    ClothPoints::with_burnt(points, burnt)
+    ClothPoints::with_cuts(points, cuts)
 }
 
 /// Every shown system's points `frames` from the shown frame, each in its
@@ -240,4 +240,32 @@ fn ahead(points: &[DVec3], velocities: &[DVec3], seconds: f64) -> Vec<DVec3> {
     (points.iter().zip(velocities))
         .map(|(p, v)| *p + *v * seconds)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::physics_cloth::ClothCut;
+
+    /// A torn, burnt cloth stays cut while motion blur moves it.
+    #[test]
+    fn a_blurred_cloth_keeps_its_cuts() {
+        let cut = Arc::new(ClothCut {
+            burnt: vec![false, true],
+            torn: vec![[0, 1]],
+        });
+        let still = ClothPoints::with_cuts(
+            BTreeMap::from([(7, Arc::new(vec![DVec3::ZERO; 2]))]),
+            BTreeMap::from([(7, Arc::clone(&cut))]),
+        );
+        let parts = MotionParts {
+            frame: 1,
+            bodies: BTreeMap::new(),
+            cloth: BTreeMap::from([(7, Arc::new(vec![DVec3::X; 2]))]),
+            seconds: BTreeMap::from([(7, 0.5)]),
+        };
+        let moved = moved_cloth(&still, &parts, 1.0);
+        assert_eq!(moved.get(7).unwrap()[0], DVec3::X * 0.5);
+        assert_eq!(moved.cut(7), Some(&cut));
+    }
 }

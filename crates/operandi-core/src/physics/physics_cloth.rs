@@ -29,6 +29,21 @@ use crate::{Result, TypedMap};
 /// The weight map whose points (weight above one half) are pinned.
 pub const PIN_MAP: &str = "Pin";
 
+/// Points of a cloth held on a rigid body (native version 197): the
+/// points weighted above one half in the mesh's weight map `map` move
+/// with body item `body`, and a dynamic body feels their pull. An
+/// attached point isn't pinned.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClothAttach {
+    pub body: u64,
+    pub map: String,
+}
+
+/// The weight map attaching points to body `body` unless named.
+pub fn attach_map(body: u64) -> String {
+    format!("Attach {body}")
+}
+
 /// A cloth's settings (`PhysicsData::Cloth` on a mesh item). SI units.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -66,6 +81,17 @@ pub struct ClothSettings {
     pub friction: f64,
     /// The cloth keeps Thickness apart from itself.
     pub self_collide: bool,
+    /// The cloth pushes the dynamic bodies it touches back (native
+    /// version 195); a cloth from an older file doesn't. Left out of the
+    /// file while on.
+    #[serde(skip_serializing_if = "is_true")]
+    pub push_bodies: bool,
+    /// The cloth meets other cloths that meet cloths: a sheet lies on a
+    /// hammock, soft bodies bounce off each other. A cloth from a file
+    /// saved before this had its own switch takes Push Bodies
+    /// ([`meet_as_before`]). Left out of the file while on.
+    #[serde(skip_serializing_if = "is_true")]
+    pub meet_cloths: bool,
     /// Small steps per frame.
     pub substeps: u32,
     /// How strongly it pulls back toward its start shape each frame, 0 to
@@ -90,6 +116,10 @@ pub struct ClothSettings {
     /// native version 164); `remove` burns a point away.
     #[serde(skip_serializing_if = "crate::physics_values::GivenValues::is_empty")]
     pub values: crate::physics_values::GivenValues,
+    /// Points held on rigid bodies (native version 197). Left out of the
+    /// file while there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<ClothAttach>,
 }
 
 /// How a cloth's springs are solved (`operandi_physics::ClothSolver`).
@@ -140,6 +170,10 @@ fn is_default_passes(v: &u32) -> bool {
 /// A rope's mass per metre unless set.
 pub const MASS_PER_LENGTH: f64 = 0.05;
 
+fn is_true(v: &bool) -> bool {
+    *v
+}
+
 fn is_zero(v: &f64) -> bool {
     *v == 0.0
 }
@@ -181,12 +215,15 @@ impl Default for ClothSettings {
             thickness: 0.01,
             friction: 0.3,
             self_collide: false,
+            push_bodies: true,
+            meet_cloths: true,
             substeps: 20,
             shape: 0.0,
             mass_per_length: MASS_PER_LENGTH,
             method: ClothMethod::Xpbd,
             passes: PASSES,
             values: crate::physics_values::GivenValues::new(),
+            attachments: Vec::new(),
         }
     }
 }
@@ -210,6 +247,8 @@ pub enum ClothEdit {
     Thickness(f64),
     Friction(f64),
     SelfCollide(bool),
+    PushBodies(bool),
+    MeetCloths(bool),
     Substeps(u32),
     Shape(f64),
     MassPerLength(f64),
@@ -249,6 +288,8 @@ impl ClothEdit {
             ClothEdit::Thickness(_) => "Cloth Thickness",
             ClothEdit::Friction(_) => "Cloth Friction",
             ClothEdit::SelfCollide(_) => "Self Collision",
+            ClothEdit::PushBodies(_) => "Cloth Push Bodies",
+            ClothEdit::MeetCloths(_) => "Cloth Meet Cloths",
             ClothEdit::Substeps(_) => "Cloth Substeps",
             ClothEdit::Shape(_) => "Keep Shape",
             ClothEdit::MassPerLength(_) => "Mass per Length",
@@ -303,6 +344,8 @@ impl ClothEdit {
             ClothEdit::Thickness(v) => c.thickness = *v,
             ClothEdit::Friction(v) => c.friction = *v,
             ClothEdit::SelfCollide(v) => c.self_collide = *v,
+            ClothEdit::PushBodies(v) => c.push_bodies = *v,
+            ClothEdit::MeetCloths(v) => c.meet_cloths = *v,
             ClothEdit::Substeps(v) => c.substeps = *v,
             ClothEdit::Shape(v) => c.shape = *v,
             ClothEdit::MassPerLength(v) => c.mass_per_length = *v,
@@ -364,7 +407,12 @@ impl Scene {
 
 /// The pinned points of `mesh`: weight above one half in its Pin map.
 pub fn pinned_points(mesh: &crate::Mesh) -> Vec<u32> {
-    let Some(map) = mesh.attributes.typed_maps.get(PIN_MAP) else {
+    weighted_points(mesh, PIN_MAP)
+}
+
+/// The points of `mesh` weighted above one half in weight map `name`.
+pub fn weighted_points(mesh: &crate::Mesh, name: &str) -> Vec<u32> {
+    let Some(map) = mesh.attributes.typed_maps.get(name) else {
         return Vec::new();
     };
     map.points
@@ -379,8 +427,14 @@ pub fn pinned_points(mesh: &crate::Mesh) -> Vec<u32> {
 /// `mesh` with `points` pinned (or unpinned): their weight in the Pin map
 /// set to 1 (or taken out). The map goes when nothing is pinned.
 pub fn set_pins(mesh: &mut crate::Mesh, points: &[u32], pinned: bool) {
+    set_weights(mesh, PIN_MAP, points, pinned);
+}
+
+/// `mesh` with `points` weighted 1 in weight map `name` (or taken out of
+/// it). The map goes when it holds nothing.
+pub fn set_weights(mesh: &mut crate::Mesh, name: &str, points: &[u32], on: bool) {
     let maps = &mut mesh.attributes.typed_maps;
-    let map = maps.entry(PIN_MAP.into()).or_insert_with(|| TypedMap {
+    let map = maps.entry(name.into()).or_insert_with(|| TypedMap {
         kind: "weight1".into(),
         dimension: 1,
         zero_default: true,
@@ -388,14 +442,14 @@ pub fn set_pins(mesh: &mut crate::Mesh, points: &[u32], pinned: bool) {
         corners: Vec::new(),
     });
     for &v in points {
-        if pinned {
+        if on {
             map.points.insert(v, vec![1.0]);
         } else {
             map.points.remove(&v);
         }
     }
     if map.points.is_empty() {
-        maps.remove(PIN_MAP);
+        maps.remove(name);
     }
 }
 
@@ -406,22 +460,31 @@ pub fn set_pins(mesh: &mut crate::Mesh, points: &[u32], pinned: bool) {
 #[derive(Clone, Default)]
 pub struct ClothPoints {
     points: Arc<BTreeMap<u64, Arc<Vec<DVec3>>>>,
-    /// Per cloth with burnt points (`remove`), which points are burnt:
-    /// the polygons on them are gone.
-    burnt: Arc<BTreeMap<u64, Arc<Vec<bool>>>>,
+    /// Per cloth with burnt points (`remove`) or torn springs
+    /// (`breakStretch`), where it is cut: the polygons there are gone.
+    cuts: Arc<BTreeMap<u64, Arc<ClothCut>>>,
+}
+
+/// Where a simulated cloth is cut.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ClothCut {
+    /// Per point, whether it is burnt; empty when none is.
+    pub burnt: Vec<bool>,
+    /// The torn springs, each as its two points, lower first, sorted.
+    pub torn: Vec<[u32; 2]>,
 }
 
 impl ClothPoints {
     pub fn new(points: BTreeMap<u64, Arc<Vec<DVec3>>>) -> Self {
-        Self::with_burnt(points, BTreeMap::new())
+        Self::with_cuts(points, BTreeMap::new())
     }
-    pub fn with_burnt(
+    pub fn with_cuts(
         points: BTreeMap<u64, Arc<Vec<DVec3>>>,
-        burnt: BTreeMap<u64, Arc<Vec<bool>>>,
+        cuts: BTreeMap<u64, Arc<ClothCut>>,
     ) -> Self {
         Self {
             points: Arc::new(points),
-            burnt: Arc::new(burnt),
+            cuts: Arc::new(cuts),
         }
     }
     /// Cache identity, as `PhysicsPoses::same_snapshot`.
@@ -431,9 +494,9 @@ impl ClothPoints {
     pub fn get(&self, id: u64) -> Option<&Arc<Vec<DVec3>>> {
         self.points.get(&id)
     }
-    /// Which points of cloth `id` are burnt; `None` when none is.
-    pub fn burnt(&self, id: u64) -> Option<&Arc<Vec<bool>>> {
-        self.burnt.get(&id)
+    /// Where cloth `id` is cut; `None` when it is whole.
+    pub fn cut(&self, id: u64) -> Option<&Arc<ClothCut>> {
+        self.cuts.get(&id)
     }
     pub fn is_empty(&self) -> bool {
         self.points.is_empty()
@@ -444,12 +507,12 @@ impl ClothPoints {
     /// These cloths without the ones in `gone`.
     pub(crate) fn without(&self, gone: &[u64]) -> Self {
         let keep = |id: &u64| !gone.contains(id);
-        Self::with_burnt(
+        Self::with_cuts(
             (self.points.iter())
                 .filter(|(id, _)| keep(id))
                 .map(|(&id, p)| (id, p.clone()))
                 .collect(),
-            (self.burnt.iter())
+            (self.cuts.iter())
                 .filter(|(id, _)| keep(id))
                 .map(|(&id, b)| (id, b.clone()))
                 .collect(),
@@ -457,10 +520,13 @@ impl ClothPoints {
     }
 }
 
-/// Takes the polygons with a burnt point out of `mesh`.
-pub(crate) fn drop_burnt(mesh: &mut crate::Mesh, burnt: &[bool]) -> crate::Result<()> {
+/// Takes the polygons with a burnt point, or with both points of a torn
+/// spring, out of `mesh`.
+pub(crate) fn drop_cut(mesh: &mut crate::Mesh, cut: &ClothCut) -> crate::Result<()> {
+    let burnt = |v: u32| cut.burnt.get(v as usize) == Some(&true);
+    let torn = |f: &[u32]| (cut.torn.iter()).any(|[a, b]| f.contains(a) && f.contains(b));
     let gone: std::collections::BTreeSet<usize> = (mesh.faces.iter().enumerate())
-        .filter(|(_, f)| (f.vertices.iter()).any(|&v| burnt.get(v as usize) == Some(&true)))
+        .filter(|(_, f)| f.vertices.iter().any(|&v| burnt(v)) || torn(&f.vertices))
         .map(|(n, _)| n)
         .collect();
     mesh.remove_faces(&gone)
@@ -507,11 +573,32 @@ pub fn with_cloth(scene: &Scene) -> Option<Scene> {
             continue;
         };
         out.items[n].mesh.vertices = local_points(points, world);
-        if let Some(burnt) = scene.cloth_points.burnt(id) {
+        if let Some(cut) = scene.cloth_points.cut(id) {
             // Faces that can't be taken out leave the mesh whole.
-            let _ = drop_burnt(&mut out.items[n].mesh, burnt);
+            let _ = drop_cut(&mut out.items[n].mesh, cut);
         }
         changed = true;
     }
     changed.then_some(out)
+}
+
+/// Whether a cloth meets other cloths otherwise than its Push Bodies says,
+/// as a build from before Meet Cloths would take it. A lone cloth meets
+/// nothing either way, so a scene needs two.
+pub(crate) fn has_own_cloth_meeting(scene: &Scene) -> bool {
+    let cloths = || scene.items.iter().filter_map(Item::cloth);
+    cloths().nth(1).is_some() && cloths().any(|c| c.meet_cloths != c.push_bodies)
+}
+
+/// A cloth from a file saved before Meet Cloths met other cloths when it
+/// pushed bodies.
+pub(crate) fn meet_as_before(scene: &mut Scene, version: u32) {
+    if version >= crate::scene_features::OWN_CLOTH_MEETING {
+        return;
+    }
+    for item in &mut scene.items {
+        if let Some(c) = item.cloth_mut() {
+            c.meet_cloths = c.push_bodies;
+        }
+    }
 }

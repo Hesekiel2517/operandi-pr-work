@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use crate::abort::Abort;
 use crate::cache::{checkpoint_due_after, list_bytes};
+use crate::clock::Clock;
 use crate::cloth::ClothFrame;
 use crate::cloth_world::ClothWorld;
 use crate::error::Result;
@@ -27,12 +28,14 @@ use crate::particle_world::{Impact, ParticleWorld, crack};
 use crate::particles::ParticleFrame;
 use crate::reshape::{ShapeFrame, ShapeHook, ShapeStep};
 use crate::results::{FrameState, FrameStatus};
+use crate::rule_fields::{FieldShapes, Fields};
 use crate::rules::Rules;
 use crate::setup::SimSetup;
 use crate::shape_cache::ShapeCache;
 use crate::simulation::FrameView;
 use crate::smoke_world::{SmokeGrid, SmokeWorld};
 use crate::solver::{ComputePath, SolvedFrame, Solver, new_solver_reusing};
+use crate::solver_world::{SolverWorld, WorldFrame};
 use crate::whitewater::WhitewaterFrame;
 use crate::whitewater_world::WhitewaterRuns;
 
@@ -42,6 +45,10 @@ use crate::whitewater_world::WhitewaterRuns;
 /// triangles) isn't worth a copy every frame; the run then goes on from
 /// the checkpoint before.
 const ROLLBACK_ROOM: usize = 8 << 20;
+
+/// The worlds on the common solver interface, as the stepper steps them.
+#[path = "stepper_worlds.rs"]
+mod worlds;
 
 /// The solver and the worlds stepped after it, with their state.
 pub(crate) struct Stepper {
@@ -59,6 +66,18 @@ pub(crate) struct Stepper {
     pub cloths: Option<ClothWorld>,
     /// The cloth where the solver is now (`at`).
     pub cloth_state: Vec<ClothFrame>,
+    /// The liquids as the frame in hand began, while cloth meets them
+    /// (`FlipWorld::resettle`); not kept between frames.
+    flip_start: Option<Vec<crate::flip::FlipFrame>>,
+    /// Where the matter fills the smoke at the start of the frame in
+    /// hand, for Flow forces on points (`smoke_free_air.rs`); `None`
+    /// without a Flow force or smoke. Made again every frame.
+    pub(crate) free_air: Option<crate::smoke_free_air::FreeAir>,
+    /// Whether the setup has a Smoke Flow force or a rule that reads a
+    /// smoke domain: both read the air past the matter.
+    reads_flow: bool,
+    /// The materials likewise (`MpmWorld::resettle`).
+    mpm_start: Option<Vec<crate::mpm::MpmFrame>>,
     /// Sand, snow, soil and liquid (stage 8), stepped after the
     /// solver, whose bodies it may push; `None` without any.
     pub mpms: Option<MpmWorld>,
@@ -82,9 +101,36 @@ pub(crate) struct Stepper {
     /// The whitewater where the solver is now (`at`); a cached frame
     /// holds all of it.
     pub whitewater_state: Vec<WhitewaterFrame>,
+    /// The worlds on the common solver interface (solver_world.rs), in
+    /// the order they step, after every built-in world.
+    pub worlds: Vec<Box<dyn SolverWorld>>,
+    /// Their frames where the solver is now (`at`), one per world.
+    pub world_state: Vec<WorldFrame>,
+    /// The setup's clock: how long each step is, for the worlds.
+    clock: Clock,
+    /// The user's step hook (hooks.rs); the solver gets it together with
+    /// the worlds' own each frame.
+    user_hook: Option<Arc<dyn crate::hooks::StepHook>>,
     /// The setup's rules, run on the particles and material points at the
     /// start frame and after each frame's step.
     pub rules: Rules,
+    /// Contacts as values (hits.rs), for the targets whose rules read
+    /// them; `None` when none does.
+    hits: Option<crate::hits::HitRun>,
+    /// The dynamic bodies rules run on (body_rules.rs); `None` when no
+    /// rule does.
+    bodies: Option<crate::body_rules::BodyRun>,
+    /// The colliders of the bodies rules measure to (rule_fields.rs);
+    /// `None` when no rule does.
+    field_shapes: Option<FieldShapes>,
+    /// Their values where the solver is now (`at`); a cached frame holds
+    /// them.
+    pub body_values: crate::values::Values,
+    /// The constraints whose settings change during the run
+    /// (constraint_drive.rs); `None` when none does.
+    constraints: Option<crate::constraint_drive::ConstraintRun>,
+    /// Their rule values where the solver is now (`at`).
+    pub constraint_values: crate::values::Values,
     /// The shape hook (reshape.rs) that gives reshaping bodies their next
     /// shape; without it they keep theirs.
     pub shape_hook: Option<Arc<dyn ShapeHook>>,
@@ -98,6 +144,11 @@ impl Stepper {
     /// A stepper for `setup` that has to be brought to a frame first
     /// (`start_frame`, or a checkpoint's `restore`).
     pub fn new(setup: &SimSetup, shapes: &mut ShapeCache) -> Result<Stepper> {
+        let rules = Rules::new(&setup.rules, &Clock::new(&setup.settings))?;
+        let hits = crate::hits::HitRun::new(setup, shapes, &rules);
+        let bodies = crate::body_rules::BodyRun::new(setup, &rules);
+        let constraints = crate::constraint_drive::ConstraintRun::new(setup, &rules);
+        let field_shapes = FieldShapes::new(setup, shapes);
         Ok(Stepper {
             solver: new_solver_reusing(setup, shapes)?,
             at: None,
@@ -105,6 +156,13 @@ impl Stepper {
             particle_state: Vec::new(),
             cloths: ClothWorld::new(setup, shapes)?,
             cloth_state: Vec::new(),
+            flip_start: None,
+            free_air: None,
+            reads_flow: (setup.forces.iter())
+                .any(|f| matches!(f.kind, crate::forces::ForceKind::Flow { .. }))
+                || (setup.rules.iter().flat_map(|r| &r.fields))
+                    .any(|f| matches!(f.source, crate::rule_fields::FieldSource::Smoke(_))),
+            mpm_start: None,
             mpms: MpmWorld::new(setup, shapes)?,
             mpm_state: Vec::new(),
             smokes: SmokeWorld::new(setup, shapes)?,
@@ -113,10 +171,17 @@ impl Stepper {
             flip_state: Vec::new(),
             whitewaters: WhitewaterRuns::new(setup, shapes),
             whitewater_state: Vec::new(),
-            rules: Rules::new(
-                &setup.rules,
-                setup.settings.frame_rate.frame_seconds() as f32,
-            )?,
+            worlds: crate::solver_registry::make_all(setup, shapes)?,
+            world_state: Vec::new(),
+            clock: Clock::new(&setup.settings),
+            user_hook: None,
+            rules,
+            hits,
+            bodies,
+            field_shapes,
+            body_values: crate::values::Values::default(),
+            constraints,
+            constraint_values: crate::values::Values::default(),
             shape_hook: None,
             start_shapes: (setup.bodies.iter())
                 .filter_map(|b| {
@@ -148,18 +213,81 @@ impl Stepper {
 
     /// Puts everything at its untouched start and returns that as frame
     /// `start`.
-    pub fn start_frame(&mut self, start: i32) -> SolvedFrame {
+    pub fn start_frame(&mut self, start: i32) -> Result<SolvedFrame> {
         let mut solved = self.solver.current(start);
+        // First: the rules below read the smoke, empty at the start.
+        self.smoke_state = self.smokes.as_ref().map_or_else(Vec::new, |w| w.start());
+        if let Some(run) = &self.bodies {
+            let fields = Fields::new(
+                self.smokes.as_ref(),
+                &self.smoke_state,
+                self.field_shapes.as_ref(),
+                &solved.state,
+            )
+            .with_free_air(self.free_air.as_ref());
+            self.body_values = run.start(&self.rules, &solved.state, (start, &fields));
+            run.hold(&self.body_values, self.solver.as_mut());
+            solved.state.body_values = self.body_values.clone();
+        }
+        if let Some(run) = &self.constraints {
+            let fields = Fields::new(
+                self.smokes.as_ref(),
+                &self.smoke_state,
+                self.field_shapes.as_ref(),
+                &solved.state,
+            )
+            .with_free_air(self.free_air.as_ref());
+            self.constraint_values = run.start(&self.rules, &solved.state, (start, &fields));
+            run.drive(
+                &self.constraint_values,
+                self.solver.as_mut(),
+                start + 1,
+                true,
+            );
+            solved.state.constraint_values = self.constraint_values.clone();
+        }
         self.particle_state = self.particles.as_ref().map_or_else(Vec::new, |w| w.start());
-        self.rules.apply_particles(&mut self.particle_state, start);
+        if let Some(h) = &self.hits {
+            h.mark_particles(&mut self.particle_state, &solved.state);
+        }
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            &solved.state,
+        )
+        .with_free_air(self.free_air.as_ref());
+        self.rules
+            .apply_particles(&mut self.particle_state, start, &fields);
         solved.state.particles = self.particle_state.clone();
         self.cloth_state = self.cloths.as_ref().map_or_else(Vec::new, |w| w.start());
-        self.rules.apply_cloths(&mut self.cloth_state, start);
+        if let Some(h) = &self.hits {
+            h.mark_cloths(&mut self.cloth_state, &solved.state);
+        }
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            &solved.state,
+        )
+        .with_free_air(self.free_air.as_ref());
+        self.rules
+            .apply_cloths(&mut self.cloth_state, start, &fields);
         solved.state.cloths = self.cloth_state.clone();
         self.mpm_state = self.mpms.as_ref().map_or_else(Vec::new, |w| w.start());
-        self.rules.apply_material(&mut self.mpm_state, start);
+        if let Some(h) = &self.hits {
+            h.mark_material(&mut self.mpm_state, &solved.state);
+        }
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            &solved.state,
+        )
+        .with_free_air(self.free_air.as_ref());
+        self.rules
+            .apply_material(&mut self.mpm_state, start, &fields);
         solved.state.mpms = self.mpm_state.clone();
-        self.smoke_state = self.smokes.as_ref().map_or_else(Vec::new, |w| w.start());
         solved.state.smokes = self
             .smokes
             .as_ref()
@@ -168,13 +296,51 @@ impl Stepper {
             .flips
             .as_ref()
             .map_or_else(Vec::new, |w| w.start(&solved.state));
+        if let Some(world) = &self.flips {
+            for (f, run) in self.flip_state.iter_mut().zip(&world.runs) {
+                crate::flip_values::follow(f, &[], Default::default(), &run.desc.values);
+            }
+        }
+        self.rules_on_liquids(&solved.state, start);
         solved.state.flips = self.flip_state.clone();
         self.whitewater_state = self.fresh_whitewater();
         solved.state.whitewaters = self.whitewater_state.clone();
         self.shape_state = self.start_shapes.clone();
         solved.state.shapes = self.shape_state.clone();
+        self.start_worlds(&mut solved, start)?;
         self.at = Some(start);
-        solved
+        Ok(solved)
+    }
+
+    /// The body values a cached frame's `state` holds, when they fit this
+    /// setup's bodies; else none (the rules give them again).
+    pub fn body_values_in(&self, state: Option<&FrameState>) -> crate::values::Values {
+        let len = self.bodies.as_ref().map_or(0, |run| run.len());
+        match state {
+            Some(state) if state.body_values.is_consistent(len) => state.body_values.clone(),
+            _ => crate::values::Values::default(),
+        }
+    }
+
+    /// The constraint values a cached frame (`frame`) holds, when they fit
+    /// this setup's constraints; else their settings at that frame.
+    pub fn constraint_values_in(
+        &self,
+        state: Option<&FrameState>,
+        frame: i32,
+    ) -> crate::values::Values {
+        match &self.constraints {
+            Some(run) => run.values_in(state.map(|s| &s.constraint_values), frame),
+            None => crate::values::Values::default(),
+        }
+    }
+
+    /// Gives the solver the constraints' settings for the step after `at`
+    /// again, after a restore: nothing wakes.
+    pub fn redrive(&mut self, at: i32) {
+        if let Some(run) = &self.constraints {
+            run.drive(&self.constraint_values, self.solver.as_mut(), at + 1, false);
+        }
     }
 
     /// The reshaping bodies a cached frame's `state` holds, when they are
@@ -245,6 +411,17 @@ impl Stepper {
         if let Some(path) = self.mpms.as_ref().and_then(|w| w.compute_path()) {
             return path;
         }
+        #[cfg(feature = "gpu")]
+        if let Some(path) = self.cloths.as_ref().and_then(|w| w.compute_path()) {
+            return path;
+        }
+        #[cfg(feature = "gpu")]
+        if let Some(path) = self.flips.as_ref().and_then(|w| w.compute_path()) {
+            return path;
+        }
+        if let Some(path) = self.worlds.iter().find_map(|w| w.compute_path()) {
+            return path;
+        }
         self.solver.compute_path()
     }
 
@@ -265,6 +442,7 @@ impl Stepper {
             || self.mpms.is_some()
             || self.smokes.is_some()
             || self.flips.is_some()
+            || self.worlds.iter().any(|w| w.can_give_up())
     }
 
     /// The solver's snapshot, with the smoke's whole state after it.
@@ -273,6 +451,12 @@ impl Stepper {
         if self.smokes.is_some() {
             crate::smoke_world::append_state(&mut bytes, &self.smoke_state)?;
         }
+        if !self.worlds.is_empty() {
+            let worlds = (self.worlds.iter())
+                .map(|w| w.snapshot())
+                .collect::<Result<Vec<_>>>()?;
+            crate::solver_world::append_snapshots(&mut bytes, &worlds)?;
+        }
         Ok(bytes)
     }
 
@@ -280,6 +464,13 @@ impl Stepper {
     /// smoke. The particles, cloth, material points and liquid come from
     /// the cached frame (`Simulation::load_lists`).
     pub fn restore(&mut self, snapshot: &[u8]) -> Result<()> {
+        let (snapshot, worlds) = match self.worlds.len() {
+            0 => (snapshot, Vec::new()),
+            n => crate::solver_world::split_snapshots(snapshot, n)?,
+        };
+        for (world, bytes) in self.worlds.iter_mut().zip(&worlds) {
+            world.restore(bytes)?;
+        }
         let (snapshot, smoke) = match &self.smokes {
             Some(_) => crate::smoke_world::split_state(snapshot)?,
             None => (snapshot, Vec::new()),
@@ -302,26 +493,204 @@ impl Stepper {
     ) -> Result<Option<SolvedFrame>> {
         #[cfg(test)]
         crate::simulation::STEPPED.with(|n| n.set(n.get() + 1));
+        self.pace(frame);
+        if let Some(run) = &self.bodies {
+            run.hold(&self.body_values, self.solver.as_mut());
+        }
+        // Before anything moves: the elements that emit read the frame
+        // before.
+        let parents = self.element_parents(before, frame);
+        let takes = self.liquid_takes(setup);
+        self.give_bodies_air();
+        self.give_points_air();
+        self.give_bodies_hooks(frame);
         let mut solved = self.solver.step_frame(frame)?;
         self.step_shapes(&mut solved, frame)?;
+        self.step_body_rules(&mut solved, frame);
+        self.step_constraint_rules(&mut solved, frame);
         // First: it may push the bodies, and the others meet them where
         // they end up.
         self.step_mpms(&mut solved, before, frame, abort);
-        self.step_flips(&mut solved, before, frame, abort);
-        self.step_particles(setup, &mut solved, before, frame, abort);
+        self.step_flips(&mut solved, (before, &takes), frame, abort);
+        self.step_particles(setup, &mut solved, (before, &parents), frame, abort);
         self.step_cloths(&mut solved, before, frame, abort);
-        self.step_smokes(&mut solved, before, frame, abort);
+        // Before the smoke: a source may follow it. It reads the smoke of
+        // the frame before, like every rule.
         self.step_whitewaters(&mut solved, frame, abort);
+        self.step_smokes(&mut solved, before, frame, abort);
+        self.step_worlds(&mut solved, before, frame, abort)?;
         Ok((!abort.gave_up()).then_some(solved))
     }
 
+    /// What each liquid takes in this frame (flip_take.rs): the lists as
+    /// the frame before left them.
+    fn liquid_takes(&self, setup: &SimSetup) -> Vec<crate::flip_take::Taken> {
+        let Some(world) = &self.flips else {
+            return Vec::new();
+        };
+        let sources = crate::flip_take::Sources {
+            particles: &self.particle_state,
+            cloths: &self.cloth_state,
+            mpms: &self.mpm_state,
+            setup,
+        };
+        crate::flip_take::gather(world.runs.iter().map(|r| &r.desc), sources)
+    }
+
+    /// Flow forces push cloth, particles, material points and liquid with
+    /// the smoke of the frame before, read past the matter that fills it
+    /// where that frame left it (`smoke_free_air.rs`).
+    fn give_points_air(&mut self) {
+        self.free_air = None;
+        let Some(world) = self.smokes.as_ref().filter(|_| self.reads_flow) else {
+            return;
+        };
+        // Lent to the frame state and given back: no copy.
+        let now = FrameState {
+            frame: self.at.unwrap_or_default(),
+            bodies: Vec::new(),
+            broken: Vec::new(),
+            flips: std::mem::take(&mut self.flip_state),
+            particles: std::mem::take(&mut self.particle_state),
+            cloths: std::mem::take(&mut self.cloth_state),
+            mpms: std::mem::take(&mut self.mpm_state),
+            smokes: Vec::new(),
+            whitewaters: Vec::new(),
+            worlds: Vec::new(),
+            shapes: Vec::new(),
+            body_values: Default::default(),
+            constraint_values: Default::default(),
+        };
+        self.free_air = Some(world.free_air(&self.smoke_state, &now));
+        self.flip_state = now.flips;
+        self.particle_state = now.particles;
+        self.cloth_state = now.cloths;
+        self.mpm_state = now.mpms;
+    }
+
+    /// Flow forces push bodies with the smoke of the frame before, read
+    /// once a frame around each body where it is now.
+    fn give_bodies_air(&mut self) {
+        let grids = &self.smoke_state;
+        match &self.smokes {
+            Some(world) => {
+                let air = |id, at, reach| world.air_around(grids, id, at, reach);
+                self.solver.read_air(&air);
+            }
+            None => self.solver.read_air(&|_, _, _| None),
+        }
+    }
+
+    /// Gives every world the length of the step into `frame` (slow
+    /// motion, clock.rs). The solver and the whitewater ask their own
+    /// clock.
+    fn pace(&mut self, frame: i32) {
+        if let Some(w) = &mut self.particles {
+            w.pace(frame);
+        }
+        if let Some(w) = &mut self.cloths {
+            w.pace(frame);
+        }
+        if let Some(w) = &mut self.mpms {
+            w.pace(frame);
+            // Where the cloth was left a frame ago (`mpm_cloth.rs`).
+            w.see_cloths(&self.cloth_state);
+            // And the liquid (`mpm_water.rs`).
+            w.see_liquids(&self.flip_state);
+        }
+        if let Some(w) = &mut self.smokes {
+            w.pace(frame);
+        }
+        if let Some(w) = &mut self.flips {
+            w.pace(frame);
+            // Where the cloth was left a frame ago (`flip_cloth.rs`).
+            w.see_cloths(&self.cloth_state);
+        }
+    }
+
+    /// Runs goals and rules on the bodies just stepped into `frame`; a
+    /// body they move is taken from the solver again.
+    fn step_body_rules(&mut self, solved: &mut SolvedFrame, frame: i32) {
+        let Some(run) = &self.bodies else {
+            return;
+        };
+        let solver = self.solver.as_mut();
+        let values = &mut self.body_values;
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            &solved.state,
+        )
+        .with_free_air(self.free_air.as_ref());
+        if run.after_step(&self.rules, &solved.state, values, solver, (frame, &fields)) {
+            solved.state.bodies = self.solver.current(frame).state.bodies;
+        }
+        solved.state.body_values = self.body_values.clone();
+    }
+
+    /// Runs the rules on the constraints at the end of `frame` and gives
+    /// the solver their settings for the next step.
+    fn step_constraint_rules(&mut self, solved: &mut SolvedFrame, frame: i32) {
+        let Some(run) = &self.constraints else {
+            return;
+        };
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            &solved.state,
+        )
+        .with_free_air(self.free_air.as_ref());
+        run.after_step(
+            &self.rules,
+            &solved.state,
+            &mut self.constraint_values,
+            (frame, &fields),
+        );
+        run.drive(
+            &self.constraint_values,
+            self.solver.as_mut(),
+            frame + 1,
+            true,
+        );
+        solved.state.constraint_values = self.constraint_values.clone();
+    }
+
     /// Steps the particles into `frame` against the bodies of the frame
-    /// before and of `solved`, and puts them in `solved`.
+    /// The elements Element Values emitters emit from in the step into
+    /// `frame`: the lists where the stepper is now, the frame before's
+    /// bodies.
+    fn element_parents(
+        &self,
+        before: Option<&SolvedFrame>,
+        frame: i32,
+    ) -> crate::particle_world::element_emit::Parents {
+        let Some(world) = &self.particles else {
+            return Default::default();
+        };
+        let lists = crate::particle_world::element_emit::Lists {
+            particles: &self.particle_state,
+            cloths: &self.cloth_state,
+            mpms: &self.mpm_state,
+            flips: &self.flip_state,
+            whitewaters: &self.whitewater_state,
+            bodies: before.map(|b| &b.state),
+            body_values: &self.body_values,
+        };
+        world.parents(lists, frame)
+    }
+
+    /// before and of `solved`, and puts them in `solved`, with the bodies
+    /// where the particles pushed them.
     fn step_particles(
         &mut self,
         setup: &SimSetup,
         solved: &mut SolvedFrame,
-        before: Option<&SolvedFrame>,
+        (before, parents): (
+            Option<&SolvedFrame>,
+            &crate::particle_world::element_emit::Parents,
+        ),
         frame: i32,
         abort: &Abort,
     ) {
@@ -354,22 +723,52 @@ impl Stepper {
             })
             .collect();
         let before_state = before.map_or(&solved.state, |b| b.state);
-        world.step(
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            &solved.state,
+        )
+        .with_free_air(self.free_air.as_ref());
+        let movers = if world.pushes_bodies() {
+            self.solver.movers()
+        } else {
+            Vec::new()
+        };
+        let pushes = world.step(
             &mut self.particle_state,
             (before_state, &solved.state),
-            &impacts,
-            frame,
+            (&impacts, parents),
+            movers,
+            (frame, &self.rules, &fields),
             abort,
         );
         if abort.gave_up() {
             return;
         }
-        self.rules.apply_particles(&mut self.particle_state, frame);
+        if !pushes.is_empty() {
+            self.solver.push(&pushes);
+            solved.state.bodies = self.solver.current(frame).state.bodies;
+        }
+        if let Some(h) = &self.hits {
+            h.mark_particles(&mut self.particle_state, &solved.state);
+        }
+        // Made again: the particles may have pushed the bodies.
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            &solved.state,
+        )
+        .with_free_air(self.free_air.as_ref());
+        self.rules
+            .apply_particles(&mut self.particle_state, frame, &fields);
         solved.state.particles = self.particle_state.clone();
     }
 
     /// Steps the cloth into `frame` against the bodies of the frame before
-    /// and of `solved`, and puts it in `solved`.
+    /// and of `solved`, and puts it in `solved`, with the bodies where the
+    /// cloth pushed them.
     fn step_cloths(
         &mut self,
         solved: &mut SolvedFrame,
@@ -377,19 +776,93 @@ impl Stepper {
         frame: i32,
         abort: &Abort,
     ) {
-        let Some(world) = &self.cloths else {
-            return;
-        };
-        if abort.asked() {
+        if self.cloths.is_none() || abort.asked() {
             return;
         }
-        let before = before.map_or(&solved.state, |b| &b.state);
-        world.step(&mut self.cloth_state, before, &solved.state, frame, abort);
+        // The first frame has no frame before: the bodies stand still.
+        let still;
+        let before = match before {
+            Some(b) => &b.state,
+            None => {
+                still = solved.state.clone();
+                &still
+            }
+        };
+        let meet = self.flip_start.is_some() || self.mpm_start.is_some();
+        let turns = self.takes_turns();
+        let was = (meet || turns).then(|| self.cloth_state.clone());
+        if turns {
+            self.step_in_turns(solved, before, frame, abort);
+        } else {
+            self.step_cloth_world(solved, before, frame, abort);
+        }
         if abort.gave_up() {
             return;
         }
-        self.rules.apply_cloths(&mut self.cloth_state, frame);
+        if self.material_takes_turns() {
+            self.finish_mpms(solved, frame);
+        }
+        if let (Some(flips), Some(was), Some(start)) = (&self.flips, &was, self.flip_start.take()) {
+            flips.resettle(&mut self.flip_state, &start, (was, &self.cloth_state));
+            solved.state.flips = self.flip_state.clone();
+        }
+        if let (Some(mpms), Some(was), Some(start)) = (&self.mpms, &was, self.mpm_start.take()) {
+            mpms.resettle(&mut self.mpm_state, &start, (was, &self.cloth_state));
+            solved.state.mpms = self.mpm_state.clone();
+        }
+        if let Some(h) = &self.hits {
+            h.mark_cloths(&mut self.cloth_state, &solved.state);
+        }
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            &solved.state,
+        )
+        .with_free_air(self.free_air.as_ref());
+        self.rules
+            .apply_cloths(&mut self.cloth_state, frame, &fields);
         solved.state.cloths = self.cloth_state.clone();
+    }
+
+    /// The cloth's own step into `frame`, after the liquid and the
+    /// material, with what they did to it.
+    fn step_cloth_world(
+        &mut self,
+        solved: &mut SolvedFrame,
+        before: &FrameState,
+        frame: i32,
+        abort: &Abort,
+    ) {
+        let movers = match &self.cloths {
+            Some(w) if w.pushes_bodies() => self.solver.movers(),
+            _ => Vec::new(),
+        };
+        if let (Some(flips), Some(cloths)) = (&self.flips, &mut self.cloths) {
+            cloths.push_by_liquid(flips.take_cloth_push());
+        }
+        if let (Some(mpms), Some(cloths)) = (&self.mpms, &mut self.cloths) {
+            cloths.push_by_grains(mpms.take_cloth_grains());
+        }
+        let Some(world) = &self.cloths else {
+            return;
+        };
+        let air = Fields::new(self.smokes.as_ref(), &self.smoke_state, None, &solved.state)
+            .with_free_air(self.free_air.as_ref());
+        let pushes = world.step(
+            &mut self.cloth_state,
+            (before, &solved.state),
+            movers,
+            (frame, &air),
+            abort,
+        );
+        if abort.gave_up() {
+            return;
+        }
+        if !pushes.is_empty() {
+            self.solver.push(&pushes);
+            solved.state.bodies = self.solver.current(frame).state.bodies;
+        }
     }
 
     /// Steps the material bodies into `frame` against the bodies of the
@@ -408,17 +881,26 @@ impl Stepper {
         if abort.asked() {
             return;
         }
+        if self.material_takes_turns() {
+            // Stepped with the cloth (`stepper_slices.rs`).
+            return;
+        }
         let before = before.map_or(&solved.state, |b| &b.state);
         let movers = if world.pushes_bodies() {
             self.solver.movers()
         } else {
             Vec::new()
         };
+        // Flow forces read the smoke of the frame before.
+        let air = Fields::new(self.smokes.as_ref(), &self.smoke_state, None, &solved.state)
+            .with_free_air(self.free_air.as_ref());
+        self.mpm_start =
+            (self.cloths.is_some() && world.meets_cloth()).then(|| self.mpm_state.clone());
         let pushes = world.step(
             &mut self.mpm_state,
             (before, &solved.state),
             movers,
-            frame,
+            (frame, &air),
             abort,
         );
         if abort.gave_up() {
@@ -428,7 +910,24 @@ impl Stepper {
             self.solver.push(&pushes);
             solved.state.bodies = self.solver.current(frame).state.bodies;
         }
-        self.rules.apply_material(&mut self.mpm_state, frame);
+        self.finish_mpms(solved, frame);
+    }
+
+    /// The material's hits and rules after its step into `frame`, and the
+    /// material in `solved`.
+    fn finish_mpms(&mut self, solved: &mut SolvedFrame, frame: i32) {
+        if let Some(h) = &self.hits {
+            h.mark_material(&mut self.mpm_state, &solved.state);
+        }
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            &solved.state,
+        )
+        .with_free_air(self.free_air.as_ref());
+        self.rules
+            .apply_material(&mut self.mpm_state, frame, &fields);
         solved.state.mpms = self.mpm_state.clone();
     }
 
@@ -461,10 +960,14 @@ impl Stepper {
     fn step_flips(
         &mut self,
         solved: &mut SolvedFrame,
-        before: Option<&SolvedFrame>,
+        (before, takes): (Option<&SolvedFrame>, &[crate::flip_take::Taken]),
         frame: i32,
         abort: &Abort,
     ) {
+        if let Some(w) = &mut self.flips {
+            // The material as its step left it (`flip_matter.rs`).
+            w.see_matter(&self.mpm_state);
+        }
         let Some(world) = &self.flips else {
             return;
         };
@@ -477,21 +980,60 @@ impl Stepper {
         } else {
             Vec::new()
         };
-        let pushes = world.step(
+        self.flip_start =
+            (self.cloths.is_some() && world.meets_cloth()).then(|| self.flip_state.clone());
+        let taken: Vec<_> = (self.flip_state.iter_mut())
+            .map(crate::flip_values::take)
+            .collect();
+        // After the values are put aside: what comes in starts at the
+        // liquid's own.
+        world.take_in(&mut self.flip_state, takes, frame);
+        let air = Fields::new(self.smokes.as_ref(), &self.smoke_state, None, &solved.state)
+            .with_free_air(self.free_air.as_ref());
+        let pushes = world.step_with_values(
             &mut self.flip_state,
             (before, &solved.state),
             movers,
-            frame,
+            (frame, &air, &taken),
             abort,
         );
         if abort.gave_up() {
             return;
         }
+        for ((f, (ids, values)), run) in (self.flip_state.iter_mut()).zip(taken).zip(&world.runs) {
+            crate::flip_values::follow(f, &ids, values, &run.desc.values);
+        }
         if !pushes.is_empty() {
             self.solver.push(&pushes);
             solved.state.bodies = self.solver.current(frame).state.bodies;
         }
+        self.rules_on_liquids(&solved.state, frame);
         solved.state.flips = self.flip_state.clone();
+    }
+
+    /// Contacts, then the rules, on the liquids just stepped into `frame`.
+    fn rules_on_liquids(&mut self, state: &FrameState, frame: i32) {
+        if let Some(h) = &self.hits {
+            h.mark_liquids(&mut self.flip_state, state);
+        }
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            state,
+        )
+        .with_free_air(self.free_air.as_ref());
+        self.rules
+            .apply_liquids(&mut self.flip_state, frame, &fields);
+        for f in &mut self.flip_state {
+            let Some(remove) = f.values.get(crate::values::REMOVE) else {
+                continue;
+            };
+            let keep: Vec<bool> = remove.iter().map(|r| *r <= 0.5).collect();
+            if keep.contains(&false) {
+                f.retain(&keep);
+            }
+        }
     }
 
     /// Steps the whitewater into `frame` over the liquid and around the
@@ -505,7 +1047,21 @@ impl Stepper {
             return;
         }
         let state = &solved.state;
-        runs.step(&mut self.whitewater_state, &state.flips, state, frame);
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            state,
+        )
+        .with_free_air(self.free_air.as_ref());
+        let around = (&self.rules, &fields);
+        runs.step(
+            &mut self.whitewater_state,
+            &state.flips,
+            state,
+            frame,
+            around,
+        );
         solved.state.whitewaters = self.whitewater_state.clone();
     }
 }
@@ -524,7 +1080,10 @@ pub(crate) fn bodies_of(frame: &SolvedFrame) -> SolvedFrame {
             mpms: Vec::new(),
             smokes: Vec::new(),
             whitewaters: Vec::new(),
+            worlds: Vec::new(),
             shapes: Vec::new(),
+            body_values: Default::default(),
+            constraint_values: Default::default(),
         },
         contacts: frame.contacts.clone(),
     }
@@ -677,7 +1236,10 @@ impl FrameStep {
         let Remake { mut state, held } = remake;
         let remade = (!abort.asked()).then(|| {
             if let Some(runs) = &self.stepper.whitewaters {
-                runs.step(&mut state, &held.flips, &held, self.frame);
+                // Its rules read no field: one that does makes the
+                // whitewater reach out, and it is never made on its own.
+                let around = (&self.stepper.rules, &Fields::default());
+                runs.step(&mut state, &held.flips, &held, self.frame, around);
             }
             state
         });

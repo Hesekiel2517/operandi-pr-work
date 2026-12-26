@@ -86,6 +86,7 @@ fn fountain(frames: i32) -> SimSetup {
         bodies: vec![ground_body, ball, pole],
         colliders: vec![ground_collider, ball_collider, pole_collider],
         kinematic_tracks: Vec::new(),
+        constraint_tracks: Vec::new(),
         constraints: Vec::new(),
         flips: Vec::new(),
         forces: Vec::new(),
@@ -97,6 +98,7 @@ fn fountain(frames: i32) -> SimSetup {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         rules: Vec::new(),
     }
 }
@@ -282,6 +284,7 @@ fn a_force_or_a_hull_keeps_the_system_on_the_cpu() {
     let with_force = || {
         let mut s = fountain(12);
         s.forces.push(ForceDesc {
+            by_value: None,
             id: ForceId(300),
             kind: ForceKind::Directional,
             frame: Pose::IDENTITY,

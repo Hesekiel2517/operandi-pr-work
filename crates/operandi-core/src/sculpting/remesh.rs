@@ -894,7 +894,7 @@ impl crate::Editor {
             .take()
             .filter(|p| p.revision == self.revision && p.item == item && p.op == op);
         let out = match prepared {
-            Some(p) => p.mesh,
+            Some(p) => std::sync::Arc::unwrap_or_clone(p).mesh,
             None => {
                 let mesh = &self.scene.active().ok_or("Select a mesh")?.mesh;
                 let scale = self.remesh_world_scale(item);
@@ -947,7 +947,8 @@ impl crate::Editor {
             it.mesh = mesh.into();
         }
         let id = self.scene.items.last().map(|i| i.id);
-        self.scene.place_new_item(Some(source), render_camera);
+        self.scene
+            .place_last_item(Some(source), false, render_camera);
         self.scene.select_item(id);
         self.next_item_id = self.scene.next_id;
         if let Err(e) = self.scene.validate() {

@@ -213,7 +213,7 @@ impl Operandi {
                     .images
                     .iter()
                     .find(|i| i.id == id)
-                    .map(|i| (i.path.clone(), i.width, i.height))
+                    .map(|i| (i.pick_text(), i.width, i.height))
             });
             // Runs texture.setIMap (UIC-164/165) when the line builds this
             // exact edit.
@@ -247,6 +247,9 @@ impl Operandi {
             self.choose_shader_image(node.id);
         }
         self.image_colorspace_row(ui, node.id, image);
+        if !mixed {
+            self.image_sequence_rows(ui, image);
+        }
         self.psd_layer_row(ui, node.id);
     }
 
@@ -259,7 +262,7 @@ impl Operandi {
                 .images
                 .iter()
                 .find(|i| i.id == id)
-                .map(|i| (i.path.clone(), i.width, i.height))
+                .map(|i| (i.pick_text(), i.width, i.height))
         });
         let tree = &self.editor.scene.shader_tree;
         let changing: Vec<NodeId> = ids

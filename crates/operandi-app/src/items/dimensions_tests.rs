@@ -113,6 +113,46 @@ fn the_sizes_follow_a_scale_before_it_is_dropped() {
 }
 
 #[test]
+fn dimensions_measure_multiple_meshes_in_world_space() {
+    let mut a = Operandi::empty();
+    let ids = [0., 4.].map(|x| {
+        a.run(Command::NewMesh);
+        let item = a.editor.scene.active_mut().unwrap();
+        item.mesh = operandi_core::Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0)
+            .unwrap()
+            .into();
+        item.transform.translation = DVec3::X * x;
+        item.id
+    });
+    a.editor.synchronize_identities().unwrap();
+    a.run(Command::Mode(Mode::Item));
+    a.run(Command::SelectItems(ids.to_vec()));
+    a.execute("dimensions");
+    let bounds = |a: &Operandi| {
+        let (size, centre, _) = a.dimension_box().unwrap();
+        (size, centre)
+    };
+    let whole = (DVec3::new(5., 1., 1.), DVec3::X * 2.);
+    assert_eq!(bounds(&a), whole);
+
+    a.run(Command::Mode(Mode::Vertex));
+    assert_eq!(bounds(&a), whole);
+
+    let pick = |a: &mut Operandi, item, vertex, replace| {
+        a.run(Command::Select {
+            item,
+            hit: operandi_core::Component::Vertex(vertex),
+            replace,
+            remove: false,
+        });
+    };
+    pick(&mut a, ids[1], 0, true);
+    assert_eq!(bounds(&a), (DVec3::ZERO, DVec3::new(3.5, -0.5, -0.5)));
+    pick(&mut a, ids[0], 1, false);
+    assert_eq!(bounds(&a), (DVec3::X * 3., DVec3::new(2., -0.5, -0.5)));
+}
+
+#[test]
 fn q_drops_only_the_other_tool_and_escape_drops_dimensions_last() {
     let ctx = Context::default();
     let mut a = app(&ctx);
