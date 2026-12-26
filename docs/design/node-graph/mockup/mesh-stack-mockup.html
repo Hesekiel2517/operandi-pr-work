@@ -1924,7 +1924,7 @@ function rigConnect(a, ap, b, bp, replace) {
 // The end a rig wire drag can land on: a port dot, or a "+" (its menu opens).
 function rigDropAt(cx, cy) {
   let el = document.elementFromPoint(cx, cy);
-  while (el && el !== document.body && !(el.dataset && (el.dataset.port || el.dataset.plus || el.dataset.gslot || el.dataset.gport))) el = el.parentElement;
+  while (el && el !== document.body && !(el.dataset && (el.dataset.port || el.dataset.plus || el.dataset.splus || el.dataset.gslot || el.dataset.gport))) el = el.parentElement;
   return el && el.dataset ? el.dataset : null;
 }
 // The stack's nodes as a frame on the rig shows them: linked meshes come in
@@ -2094,7 +2094,8 @@ function rigFrame(layer, svg, k, inner) {
 // unfolded stack nearest the pointer stay shown (NG-178d): the pointer is
 // "near" a box within PLUS_NEAR screen points of it, which takes in its
 // buttons, and the box it was near stays chosen while it stays near, so
-// the buttons don't vanish on the way to them. A box the pointer is in
+// the buttons don't vanish on the way to them, even inside a box that
+// holds it (a node in an unfolded stack). A box the pointer is in
 // wins over one it is only near; the smallest wins among those.
 const PLUS_NEAR = 44;
 function plusId(b) { return b.dataset.k || (b.dataset.key ? b.dataset.mesh + '/' + b.dataset.key : '') || (b.dataset.g ? 'g' + b.dataset.g : ''); }
@@ -2106,11 +2107,13 @@ function stickyPlus() {
     const r = el.getBoundingClientRect(); if (!r.width) continue;
     const dx = Math.max(r.left - x, 0, x - r.right), dy = Math.max(r.top - y, 0, y - r.bottom);
     if (dx > PLUS_NEAR || dy > PLUS_NEAR) continue;
-    boxes.push({ btn, id: plusId(btn[0]), inside: !dx && !dy, area: r.width * r.height });
+    boxes.push({ btn, r, id: plusId(btn[0]), inside: !dx && !dy, area: r.width * r.height });
   }
   // Kept while near and not inside another box, or while over one of its buttons.
   const prev = boxes.find((b) => b.id === ui.plusNear), onBtn = prev && prev.btn.some((b) => { b.classList.add('show'); const r = b.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; });
-  const keep = prev && (onBtn || !boxes.some((b) => b.inside && b !== prev)) ? prev : null;
+  // A box around the chosen one (the unfolded stack a node sits in) doesn't take over.
+  const holds = (a, b) => a.r.left <= b.r.left && a.r.top <= b.r.top && a.r.right >= b.r.right && a.r.bottom >= b.r.bottom;
+  const keep = prev && (onBtn || !boxes.some((b) => b.inside && b !== prev && !holds(b, prev))) ? prev : null;
   if (prev && !keep) prev.btn.forEach((b) => b.classList.remove('show'));
   const pick = keep || boxes.sort((a, b) => b.inside - a.inside || a.area - b.area)[0];
   ui.plusNear = pick ? pick.id : null;
@@ -2142,7 +2145,7 @@ function addPlus(el, k, w, hgt) {
   for (const [side, cx, cy] of spots) {
     const before = side === 'out' && !V;
     const style = (before ? 'right:' + (w - cx - R) + 'px;transform-origin:calc(100% - ' + R + 'px) ' + R + 'px;' : 'left:' + (cx - R) + 'px;transform-origin:' + R + 'px ' + R + 'px;') + 'top:' + (cy - R) + 'px;transform:scale(' + 1 / z + ')';
-    el.append(h('div', { cls: 'plus' + (before ? ' before' : '') + (ui.plusMenu && ui.plusMenu.k === k ? ' show' : ''), style, 'data-plus': '1', 'data-k': k, 'data-side': side, title: 'Add a channel as an ' + (side === 'in' ? 'input' : 'output') + ' port (graph.map)',
+    el.append(h('div', { cls: 'plus' + (before ? ' before' : '') + (ui.plusMenu && ui.plusMenu.k === k && !ui.plusMenu.only ? ' show' : ''), style, 'data-plus': '1', 'data-k': k, 'data-side': side, title: 'Add a channel as an ' + (side === 'in' ? 'input' : 'output') + ' port (graph.map)',
       onmousedown: (e) => { e.stopPropagation(); ui.plusMenu = Object.assign({ k, side }, besidePlus(e.currentTarget, before)); render(); } }, h('i'), side === 'in' ? 'IN' : 'OUT'));
   }
 }
@@ -2194,7 +2197,7 @@ function chanMenu(M, title, rows, onPick, onDrag, onClose) {
     const dot = h('span', { cls: 'mdot', style: 'background:' + (T[r.ty] || T.kit)[0], title: 'Drag to wire ' + r.c,
       onmousedown: (e) => { e.stopPropagation(); e.preventDefault(); if (!r.off) onDrag(r, e); } });
     list.append(h('div', { cls: 'ent mrow' + (inSide ? '' : ' out') + (r.off ? ' off' : ''), 'data-c': r.c, title: r.why || '',
-      onmousedown: (e) => { e.stopPropagation(); if (!r.off) onPick(r); } }, dot, h('span', {}, r.c), h('small', {}, r.ty)));
+      onmousedown: (e) => { e.stopPropagation(); if (!r.off) onPick(r); } }, dot, h('span', {}, r.label || r.c), h('small', {}, r.ty)));
   }
   if (!rows.length) list.append(h('div', { cls: 'hint' }, 'No channel to map.'));
   filt();
@@ -2218,9 +2221,10 @@ function renderPlusMenu() {
   // An item's channels; a mesh's also its steps' values, `op<id>.<key>` (NG-288b).
   const chans = ITEM_CHANS.slice();
   if (S.stacks[m.k]) for (const n of S.stacks[m.k].nodes) if (n.kind === 'step') for (const [v] of OP_VALS[n.op] || []) chans.push(chOf(n, v));
-  const rows = chans.map((c) => {
+  // Opened from a step in an unfolded stack: only that step's values.
+  const rows = chans.filter((c) => !m.only || c.startsWith(m.only)).map((c) => {
     const ty = portTy(m.k, c), taken = have.includes(c) && !m.wire, misfit = m.wire && !fits(m.wire.type, ty);
-    return { c, ty, off: taken || misfit, why: misfit ? c + ' is ' + ty + '; the wire carries ' + m.wire.type + ' (NG-22)' : taken ? 'Already a port on this side' : '' };
+    return { c, label: m.only ? c.slice(m.only.length) : null, ty, off: taken || misfit, why: misfit ? c + ' is ' + ty + '; the wire carries ' + m.wire.type + ' (NG-22)' : taken ? 'Already a port on this side' : '' };
   });
   const pick = (r) => {
     const c = r.c; ui.plusMenu = null;
@@ -2230,7 +2234,7 @@ function renderPlusMenu() {
   };
   // The wire starts on the node, at the port the drop makes, not on the menu row (NG-178).
   const drag = (r, e) => { const at = toRig(e.clientX, e.clientY), pp = withMapped(m.k, r.c, m.side, () => rigPortPos(m.k)[inSide ? 'ins' : 'outs'][r.c]); ui.plusMenu = null; ui.drag = { kind: 'rigwire', fresh: true, from: { k: m.k, port: r.c, side: m.side, type: r.ty }, start: pp ? pp.outer : at, at }; render(); };
-  ui.plusBox = chanMenu(m, (inSide ? 'Input' : 'Output') + ' channel' + (m.wire ? ' · wire from ' + rigItem(m.wire.k)[1] + ' ' + m.wire.port : ''), rows, pick, drag, () => { ui.plusMenu = null; render(); });
+  ui.plusBox = chanMenu(m, (m.label ? m.label + ' · ' : '') + (inSide ? 'Input' : 'Output') + ' channel' + (m.wire ? ' · wire from ' + rigItem(m.wire.k)[1] + ' ' + m.wire.port : ''), rows, pick, drag, () => { ui.plusMenu = null; render(); });
 }
 // A stack node's "+" menu (NG-288c, NG-288d): a step lists its values by
 // key, an item node its channels' parts (numbers). Picking maps the value
@@ -3792,7 +3796,15 @@ window.addEventListener('mouseup', (e) => {
       else { begin(); g.feeds = (g.feeds || []).filter((x) => !(x[1] === t.k && x[2] === t.port)); g.feeds.push([f.gport, t.k, t.port]); commit('Connect', 'operandi.graph.groupPortSet group:' + g.id + ' port:{' + f.gport + '} feeds:{' + t.k + '|' + t.port + '}', 'The port now feeds ' + nodeLabel(t.k) + ' ' + t.port + '. One undo step.'); }
     } else if (f.gport) { say('', 'Drop it on a member’s input.', true); }
     else if (t && (t.gslot || t.gport)) rigGroupDrop(t, f);
-    else if (t && t.plus) {
+    else if (t && t.splus) {
+      // On the "+" of a node in an unfolded stack: a step lists its values,
+      // a rig item's node its channels, as its own menu does (NG-178, NG-288c).
+      const n = S.stacks[t.mesh] && node(S.stacks[t.mesh], t.key), k = n && (n.kind === 'ref' ? n.rig : t.mesh);
+      if (!n) say('', 'That node is gone.', true);
+      else if (t.side === f.side) say('', 'Drop on the other side’s +: this end is an ' + (f.side === 'in' ? 'input' : 'output') + '.', true);
+      else if (k === f.k) say('', 'A node can’t be wired to itself.', true);
+      else ui.plusMenu = { k, side: t.side, x: e.clientX, y: e.clientY + 10, q: '', wire: f, only: n.kind === 'step' ? chOf(n, '') : null, label: n.label };
+    } else if (t && t.plus) {
       // On a "+": that node's channel menu opens for the other end.
       if (t.side === f.side) say('', 'Drop on the other side’s +: this end is an ' + (f.side === 'in' ? 'input' : 'output') + '.', true);
       else if (t.k === f.k) say('', 'A node can’t be wired to itself.', true);

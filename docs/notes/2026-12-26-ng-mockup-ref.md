@@ -26,7 +26,9 @@
   A wire dragged from a "+" channel menu starts on the node, at the port
   it will make, which shows while the wire is dragged.
   While a wire is dragged, the "+" buttons of the nearest node, closed
-  group or unfolded stack stay shown until the pointer reaches them.
+  group or unfolded stack stay shown until the pointer reaches them, and a
+  rig wire let go on the "+" of a node inside an unfolded stack opens
+  that node's menu.
 
 ## Build log
 
