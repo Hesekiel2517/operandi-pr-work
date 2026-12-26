@@ -216,6 +216,10 @@ pub struct Replicator {
     /// Viewport level of detail (instance_lod.rs). Native version 99.
     #[serde(skip_serializing_if = "super::instance_lod::InstanceLod::is_default")]
     pub lod: super::instance_lod::InstanceLod,
+    /// Only Where (point_filter.rs): copies only on the points whose
+    /// weight map of that name is in the range.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub only: Option<super::point_filter::PointFilter>,
 }
 
 impl Default for Replicator {
@@ -241,6 +245,7 @@ impl Default for Replicator {
             time: Default::default(),
             overrides: Default::default(),
             lod: Default::default(),
+            only: None,
         }
     }
 }
@@ -328,6 +333,9 @@ impl Replicator {
         }
         self.time.validate()?;
         self.lod.validate()?;
+        if let Some(only) = &self.only {
+            only.validate()?;
+        }
         for o in self.overrides.values() {
             o.validate()?;
         }
@@ -707,6 +715,27 @@ pub(crate) fn placements(
     out
 }
 
+/// Which of a mesh Point Source's first `n` points Only Where keeps, by
+/// the mesh's weight map of the filter's name; empty (every point) without
+/// a filter, or for points that aren't the mesh's own (`n` is `None`).
+fn only_where(rep: &Replicator, cloud: &crate::Item, n: Option<usize>) -> Vec<bool> {
+    let (Some(only), Some(n)) = (&rep.only, n) else {
+        return Vec::new();
+    };
+    if !cloud.is_mesh() || cloud.makes_points() {
+        return Vec::new();
+    }
+    let map = cloud.mesh.attributes.typed_maps.get(&only.value);
+    (0..n)
+        .map(|v| {
+            let x = map
+                .and_then(|m| m.points.get(&(v as u32)))
+                .and_then(|x| x.first());
+            only.keeps(x.copied().unwrap_or(0.0))
+        })
+        .collect()
+}
+
 /// Replicator `id`'s copies as (point index, copy with its matrix in the
 /// points' space), and the points' world matrix. `display`: Display
 /// Density, Density, or every point (`None`). `given` points stand in for
@@ -774,6 +803,7 @@ fn place(
         }
     };
     let cloud_world = set.world;
+    let kept = only_where(rep, cloud, given.is_none().then_some(set.len()));
     // Cumulative weights for the Random pick (equal weights without
     // variants, which picks exactly as before).
     let mut cumulative: Vec<f64> = Vec::with_capacity(members.len());
@@ -805,7 +835,7 @@ fn place(
         }
         // Randoms and Density follow the instance id, not the index.
         let k = id as usize;
-        if share < 1. && random(seed, k, 0) >= share {
+        if (share < 1. && random(seed, k, 0) >= share) || kept.get(v) == Some(&false) {
             continue;
         }
         let from_map = || {

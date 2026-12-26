@@ -773,6 +773,7 @@ impl Operandi {
     /// The view area: every view in the main window, then torn-off views in
     /// their own windows.
     pub fn viewport(&mut self, ctx: &Context) {
+        self.face_work_plane();
         self.cameras.insert(self.active_view, self.camera.clone());
         self.displays.insert(self.active_view, self.display.clone());
         let count = self.views.viewports().len();

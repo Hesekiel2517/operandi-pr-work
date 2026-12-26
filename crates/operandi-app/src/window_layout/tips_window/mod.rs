@@ -65,9 +65,13 @@ struct Open {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Did {
     Close,
-    Step { back: bool },
+    Step {
+        back: bool,
+    },
     Hide(bool),
     Try(TryIt),
+    /// Star Us on GitHub.
+    Star,
 }
 
 /// What decides whether the launch's tip can show yet.
@@ -207,6 +211,8 @@ impl Operandi {
                 self.change_tips(|seen| seen.hide = hide);
             }
             Some(Did::Try(what)) => self.try_tip(ctx, what, place),
+            // The command Help > Star Us on GitHub runs.
+            Some(Did::Star) => self.execute("operandi.help.starOnGitHub"),
             None => {}
         }
         self.tips.open = Some(open);

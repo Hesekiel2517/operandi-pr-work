@@ -542,8 +542,7 @@ impl Editor {
     /// What Drop would add as the draft's mirror half, in world space;
     /// `None` with Symmetry off or nothing drawn yet.
     pub fn pen_mirror_preview(&self) -> Option<PenMirrorPreview> {
-        let symmetry = self.active_symmetry();
-        symmetry.axis?;
+        self.symmetry.axis?;
         let draft = self.session.pen_draft.as_ref()?;
         if draft.points.is_empty() {
             return None;
@@ -558,13 +557,10 @@ impl Editor {
         options.make_uvs = false;
         let world = self.scene.world_matrix(draft.target).ok()?;
         let local = world.inverse();
-        let mut mesh = pen_geometry(&draft.points, &options).ok()?;
+        let mesh = pen_geometry(&draft.points, &options).ok()?;
         let open = matches!(options.output, PenType::Polyline | PenType::BSpline) && !options.close;
-        for v in &mut mesh.vertices {
-            *v = local.transform_point3(*v);
-        }
         let (n, m) = (mesh.vertices.len(), mesh.faces.len());
-        let (out, creation) = symmetry.welded(mesh).ok()?;
+        let (out, creation) = self.welded_in_item(mesh, local).ok()?;
         let to_world = |v: u32| world.transform_point3(out.vertices[v as usize]);
         Some(PenMirrorPreview {
             points: (n..out.vertices.len())
@@ -927,16 +923,13 @@ impl Editor {
         {
             backdrop_uvs(&mut mesh, &frame);
         }
-        for v in &mut mesh.vertices {
-            *v = local.transform_point3(*v);
-        }
         // The polygon is built as entered, even through repeated points
         // (pen-2026-11-05 rules 1 and 6).
         mesh.validate()?;
         // Symmetry's creation path, Weld seam (SYM3-20..25): the mirror half
         // shares the points drawn on the plane. Strips along the seam and
         // polygons crossing it are made once.
-        let (mesh, creation) = self.active_symmetry().welded(mesh)?;
+        let (mesh, creation) = self.welded_in_item(mesh, local)?;
         self.symmetry_note = creation.message().map(String::from);
         let elements = mesh.faces.len() as u32;
         let points_made = mesh.vertices.len() as u32;

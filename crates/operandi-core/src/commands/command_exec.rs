@@ -572,9 +572,8 @@ fn built_in_scene_items(
                 return Err(format!("Unknown item type {kind}"));
             }
             match (known, create_parent(a)?) {
-                // No parent: after the selected item, as Add Item.
-                (Some(k), None) => Command::AddItem(k),
-                (None, None) => Command::AddKitItem(kind.into()),
+                // No parent: the top level, whatever is selected (NI-02).
+                (_, None) => Command::CreateItem(kind.into()),
                 (_, Some(parent)) => Command::AddItemUnder {
                     kind: kind.into(),
                     parent,
