@@ -59,6 +59,9 @@ pub(crate) struct LiquidField {
     fill: Vec<f32>,
     /// m/s: the liquid's mean velocity in each voxel.
     velocity: Vec<Vec3>,
+    /// Where the liquid in each voxel is on average: on its side of a
+    /// thin wall through the voxel.
+    centre: Vec<Vec3>,
     /// Voxels to the surface: 1 for liquid that touches air, 2 behind
     /// it and so on; -1 for air that touches liquid, -2 behind it;
     /// `WALL` outside the domain and inside a body.
@@ -131,6 +134,7 @@ impl LiquidField {
             n,
             fill: vec![0.0; voxels],
             velocity: vec![[0.0; 3]; voxels],
+            centre: vec![[0.0; 3]; voxels],
             level: Vec::new(),
             normal: Vec::new(),
         };
@@ -160,19 +164,30 @@ impl LiquidField {
             for (sum, x) in self.velocity[i].iter_mut().zip(v) {
                 *sum += x;
             }
+            for (sum, x) in self.centre[i].iter_mut().zip(p) {
+                *sum += x;
+            }
         }
-        for (count, v) in self.fill.iter_mut().zip(&mut self.velocity) {
+        let sums = self
+            .fill
+            .iter_mut()
+            .zip(&mut self.velocity)
+            .zip(&mut self.centre);
+        for ((count, v), at) in sums {
             if *count > 0.0 {
                 *v = v.map(|c| c / *count);
+                *at = at.map(|c| c / *count);
                 *count = (*count / full).min(1.0);
             }
         }
         for c in &frame.interior {
-            let Some(i) = self.voxel_of(frame.interior_centre(c)) else {
+            let at = frame.interior_centre(c);
+            let Some(i) = self.voxel_of(at) else {
                 continue;
             };
             if self.fill[i] == 0.0 {
                 self.velocity[i] = c.velocity;
+                self.centre[i] = at;
             }
             self.fill[i] = 1.0;
         }
@@ -337,6 +352,11 @@ impl LiquidField {
     /// The low corner of voxel `c` in the world.
     pub fn corner(&self, c: [usize; 3]) -> Vec3 {
         [0, 1, 2].map(|a| self.anchor[a] + (self.base[a] + c[a] as i64) as f32 * self.dx)
+    }
+
+    /// Where the liquid in voxel `i` is on average.
+    pub fn centre(&self, i: usize) -> Vec3 {
+        self.centre[i]
     }
 
     pub fn velocity(&self, i: usize) -> Vec3 {

@@ -498,9 +498,10 @@ fn primitive_or_transform_card(tool: Tool) -> Option<ToolCard> {
             .plane_circles()
             .transforms_items()
             .undo_per_drag(),
-        // Element Move grabs elements directly; its click-to-show handle is TWK-3.
+        // Element Move grabs elements directly; its handle shows on the one
+        // it holds. The falloff mixes with its own Range (EMV-41).
         Tool::Tweak => c(tool, F::Transform, Modes::ALL)
-            .layers(Unused, NO_FALLOFF, Built, Snap::Grab)
+            .layers(Unused, FALLOFF, Built, Snap::Grab)
             .undo_per_drag(),
         _ => return None,
     };

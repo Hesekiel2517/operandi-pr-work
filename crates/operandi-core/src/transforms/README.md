@@ -12,6 +12,7 @@ distance units.
 - `pivot_service.rs`: one place that answers "where is the centre and
   which way are the axes" for the active tool. Item mode uses the same
   rule table (`item_pivots.rs`).
+- Element Move in Items mode: `element_move_items.rs`.
 - `action_center.rs`, `element_center.rs`, `selection_axes.rs`,
   `part_action_center.rs`: the individual centre rules.
 - `center_placement.rs`: the placement press (C-AUTO, C-SCREEN): where a

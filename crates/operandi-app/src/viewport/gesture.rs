@@ -214,7 +214,7 @@ impl Operandi {
                 self.note_drag_readout(*axis, *tool);
             }
             input::GestureKind::Tweak { pick, base } => {
-                self.tweak_drag(*pick, base, g.start, pos, r)
+                self.tweak_drag(pick, base, g.start, pos, r)
             }
             input::GestureKind::Numeric(drag) => {
                 self.numeric_drag(drag, g.start, pos, r, g.modifiers.ctrl)

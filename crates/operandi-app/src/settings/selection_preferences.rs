@@ -31,7 +31,8 @@ impl Rollovers {
     }
 }
 
-/// Which polygons a lasso can pick (the reference's Polygon Selection).
+/// Which polygons a lasso can pick (the reference's Polygon Selection), and
+/// whether a click reaches far-side points and edges (WFP-10).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PolygonSelection {
     /// Front faces only, except in wireframe views (provisional default,
@@ -365,7 +366,8 @@ impl crate::Operandi {
         });
         rows::note(
             ui,
-            "Polygon Selection applies to the lasso. Not built yet: Double-Sided \
+            "Polygon Selection applies to the lasso and to clicks on points and \
+             edges. Not built yet: Double-Sided \
              Selection (materials have no Double Sided switch).",
         );
         self.selection_preferences.lasso_partial = self.lasso_partial;
@@ -573,7 +575,8 @@ fn selection_section(
         &mut s.polygon_selection,
         &d.polygon_selection,
         &polygon,
-        "Which polygons the lasso takes",
+        "Which elements a lasso takes, and whether a click on a point or edge \
+         reaches the far side of the mesh",
     );
     rows::number_d(
         ui,

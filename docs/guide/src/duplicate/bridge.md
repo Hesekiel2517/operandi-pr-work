@@ -27,6 +27,13 @@ space or use **Apply**. The previous bridge is kept, and the same settings
 are ready for the next one. With Select Through off, press **Q**, select
 the next pair, and pick **Bridge** again.
 
+## Subdivision surfaces
+
+When every polygon you join is a subdivision polygon of the same kind
+(Subdivision or Catmull-Clark), the bridge is that kind too, so it stays
+smooth with the rest. If none are, or they are mixed, the bridge is made of
+normal polygons. For edges, the polygons the selected edges belong to decide.
+
 ## Bridging lines
 
 Bridge also joins lines: elements made only of points and edges, with no

@@ -321,16 +321,28 @@ impl Operandi {
         candidates: &PickCandidates,
         only: &[u64],
     ) -> Option<(u64, Component)> {
+        let only = crate::picking::limit(only);
+        self.nearest_candidate(p, candidates, |world| {
+            surface.visible_in(&self.camera, world, r, only)
+        })
+    }
+    /// The candidate nearest `p` on screen among those whose picked point
+    /// `reachable` accepts.
+    pub(super) fn nearest_candidate(
+        &self,
+        p: Pos2,
+        candidates: &PickCandidates,
+        reachable: impl Fn(DVec3) -> bool,
+    ) -> Option<(u64, Component)> {
         let radius = self.pick_radius();
         // Point Selection Priority: a point counts this much nearer when
         // weighed against edges (it only matters when both are candidates).
         let priority = self.selection_preferences.point_priority as f32;
         let mut best: Option<(f32, u64, Component)> = None;
         let mut nearest_point = radius;
-        let only = crate::picking::limit(only);
         for &(id, v, q, world) in &candidates.points {
             let d = q.distance(p);
-            if d < nearest_point && surface.visible_in(&self.camera, world, r, only) {
+            if d < nearest_point && reachable(world) {
                 nearest_point = d;
                 best = Some((d - priority, id, Component::Vertex(v)));
             }
@@ -340,12 +352,7 @@ impl Operandi {
             let t = ((p - qa).dot(d) / d.length_sq().max(1e-8)).clamp(0., 1.);
             let distance = input::segment_distance(p, qa, qb);
             if distance < best.as_ref().map_or(radius, |b| b.0)
-                && surface.visible_in(
-                    &self.camera,
-                    wa.lerp(wb, picking::span_world_parameter(&self.camera, t, za, zb)),
-                    r,
-                    only,
-                )
+                && reachable(wa.lerp(wb, picking::span_world_parameter(&self.camera, t, za, zb)))
             {
                 best = Some((distance, id, Component::Edge(a, b)));
             }
