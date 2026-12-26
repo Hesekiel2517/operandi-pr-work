@@ -264,7 +264,6 @@ impl Operandi {
         let surface = self.pick_surface();
         let camera = self.camera.clone();
         let only = self.pick_only();
-        let radius = self.pick_radius();
         // The press picked one element. Cover the start when it becomes a
         // through stroke so all layers at that sample get painted.
         let first = usize::from(!through || g.last != g.start);
@@ -273,10 +272,9 @@ impl Operandi {
             if through {
                 match mode {
                     Mode::Edge => {
-                        for &(item, a, b, [(qa, _), (qb, _)], _) in &candidates.edges {
-                            if input::segment_distance(sample, qa, qb) < radius {
-                                self.paint_selection_hit(item, Component::Edge(a, b), remove);
-                            }
+                        // Only the closest at each spot, as a click (WFP-32).
+                        for (item, edge) in self.hits_through_among(sample, &candidates) {
+                            self.paint_selection_hit(item, edge, remove);
                         }
                     }
                     Mode::Polygon => surface.paint_through_polygons(

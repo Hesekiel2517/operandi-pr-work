@@ -58,8 +58,7 @@ fn close(a: DVec3, b: DVec3, within: f64) {
 fn all_six_flat_views_look_along_the_planes_axes() {
     let directions = [
         (View::Top, DVec3::X, -DVec3::Z),
-        // Ours, half a turn from the reference's (WP-Q15).
-        (View::Bottom, DVec3::X, DVec3::Z),
+        (View::Bottom, -DVec3::X, -DVec3::Z),
         (View::Front, DVec3::X, DVec3::Y),
         (View::Back, -DVec3::X, DVec3::Y),
         (View::Left, DVec3::Z, DVec3::Y),
@@ -68,6 +67,7 @@ fn all_six_flat_views_look_along_the_planes_axes() {
     for (view, right, up) in directions {
         let (mut a, ctx) = app(flat(view, DVec3::ZERO));
         let usual = a.camera.basis();
+        assert_eq!((usual.1, usual.2), (right, up), "{view:?}");
         set_plane(&mut a, &ctx, CENTER, TILT);
         let axes = a.editor.scene.workplane.frame();
         let (_, r, u, _) = a.camera.basis();

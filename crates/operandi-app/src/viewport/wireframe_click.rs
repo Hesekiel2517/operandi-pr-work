@@ -61,8 +61,17 @@ impl Operandi {
     /// with those on top of it (WFP-04..06). Nothing blocks, not even
     /// another mesh drawn solid (WFP-13).
     fn hits_through(&self, p: Pos2, r: Rect) -> Vec<(u64, Component)> {
+        self.hits_through_among(p, &self.pick_candidates(p, p, r))
+    }
+
+    /// `hits_through` among `candidates`: a paint stroke gathers them once
+    /// per move and asks at every spot along it (WFP-31).
+    pub(super) fn hits_through_among(
+        &self,
+        p: Pos2,
+        candidates: &PickCandidates,
+    ) -> Vec<(u64, Component)> {
         let radius = self.pick_radius();
-        let candidates = self.pick_candidates(p, p, r);
         let points = candidates
             .points
             .iter()
