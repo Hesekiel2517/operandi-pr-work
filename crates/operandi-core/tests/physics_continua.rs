@@ -77,8 +77,10 @@ fn simulated(kind: &str) -> (Editor, u64) {
             "operandi.physics.continuum.set item:{block} attr:domain value:[-0.6,0,-0.6,0.6,1.4,0.6]"
         ),
     );
-    // Pushing bodies and a liquid's capped steps would need a newer file.
+    // Pushing bodies and a liquid's capped steps would need a newer file;
+    // the coarse grains keep the run short.
     for old in [
+        "resolution value:0.05",
         "pushBodies value:off",
         "cfl value:2",
         "maxSubsteps value:64",
@@ -125,7 +127,8 @@ fn make_set_and_remove_are_one_undo_step_each() {
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(
         e.scene.item(block).unwrap().continuum().unwrap().resolution,
-        0.05
+        0.02,
+        "a twentieth of the 0.4 m block"
     );
 
     ok(

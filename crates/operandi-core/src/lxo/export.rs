@@ -348,13 +348,13 @@ fn exported_meshes<'a>(
 ) -> Result<(Vec<&'a Item>, Vec<Layer<'a>>)> {
     // Empty meshes are LXE-Q04: unverified, so they are left out. One that
     // parents other items can't be left out without moving its children.
-    let has_children = |id| scene.items.iter().any(|i| i.parent == Some(id));
+    let parents: BTreeSet<u64> = scene.items.iter().filter_map(|i| i.parent).collect();
     let mut items = Vec::new();
     let mut layers = Vec::new();
     for item in &scene.items {
         let l = layer(&item.name, &item.mesh, notes)?;
         if l.polygons.is_empty() {
-            if has_children(item.id) {
+            if parents.contains(&item.id) {
                 return Err(format!(
                     "'{}' has no polygons but parents other items; LXO export can't write empty meshes yet",
                     item.name

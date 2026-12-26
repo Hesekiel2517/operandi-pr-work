@@ -25,7 +25,7 @@ impl Operandi {
             (
                 &live.base,
                 std::borrow::Cow::Borrowed(&self.editor.scene),
-                Some(live.params.position),
+                Some(self.shape_to_world(live.params.position)),
             )
         } else {
             let preview = self.editor.tool_preview_display()?;

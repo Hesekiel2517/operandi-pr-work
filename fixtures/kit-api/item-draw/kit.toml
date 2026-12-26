@@ -32,3 +32,9 @@ draw = "draw_marker"
   label = "Dashed Outline"
   kind = "check"
   default = true
+
+  [[item.field]]
+  key = "solid"
+  label = "Solid Marker"
+  kind = "check"
+  default = true

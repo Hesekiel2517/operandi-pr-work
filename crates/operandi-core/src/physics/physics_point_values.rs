@@ -5,6 +5,10 @@
 //! * `scale` multiplies a point's size: the viewport's balls and a
 //!   Replicator's copies grow and shrink with it (a spark that shrinks as
 //!   it cools, a pebble picked bigger by a rule).
+//! * `swollen`, which the solver writes for a material point that swells
+//!   (`swell`), multiplies its size too: a Particle Surface's blob and a
+//!   copy grow with the point, so a far-swollen body shows whole and not
+//!   as layers of small blobs with gaps between them.
 //! * `member` picks which of a Replicator's prototypes a point shows
 //!   (rounded, held to the prototypes there are).
 //! * Every value becomes a weight map of its own name on the shown
@@ -24,15 +28,17 @@ pub const SCALE: &str = "scale";
 /// The value that picks a shown point's prototype.
 pub const MEMBER: &str = "member";
 
-/// `values` (one per point of `data`) on `data`: sizes times `scale`,
-/// prototypes from `member`, and every value kept by name.
+/// `values` (one per point of `data`) on `data`: sizes times `scale` and
+/// `swollen`, prototypes from `member`, and every value kept by name.
 #[cfg(feature = "physics")]
 pub(crate) fn apply(data: &mut PointData, values: &op::values::Values) {
     let n = data.len();
-    if let Some(scale) = values.get(SCALE) {
-        data.sizes.resize(n, 1.0);
-        for (size, &s) in data.sizes.iter_mut().zip(scale) {
-            *size *= shown_scale(s);
+    for name in [SCALE, op::values::SWOLLEN] {
+        if let Some(scale) = values.get(name) {
+            data.sizes.resize(n, 1.0);
+            for (size, &s) in data.sizes.iter_mut().zip(scale) {
+                *size *= shown_scale(s);
+            }
         }
     }
     if let Some(member) = values.get(MEMBER) {
@@ -118,6 +124,21 @@ mod tests {
         let mut d = three(1);
         apply(&mut d, &values(SCALE, vec![-1.0, 3.0, 1.0]));
         assert_eq!(d.sizes, vec![0.0, 6.0, 1.0]);
+    }
+
+    #[test]
+    fn a_swollen_point_shows_that_much_bigger_times_its_scale() {
+        let mut d = three(1);
+        apply(&mut d, &values(op::values::SWOLLEN, vec![3.0, 1.5, 1.0]));
+        assert_eq!(d.sizes, vec![3.0, 3.0, 1.0]);
+        let mut d = three(1);
+        let mut both = values(SCALE, vec![0.5, 1.0, 2.0]);
+        both.channels.push(op::values::Channel {
+            name: op::values::SWOLLEN.into(),
+            data: vec![2.0, 2.0, 2.0],
+        });
+        apply(&mut d, &both);
+        assert_eq!(d.sizes, vec![1.0, 4.0, 4.0]);
     }
 
     #[test]

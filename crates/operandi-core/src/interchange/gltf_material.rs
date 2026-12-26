@@ -280,7 +280,8 @@ fn value_of(e: Option<&Expr>, default: [f64; 3], name: &str, notes: &mut Notes) 
     }
 }
 
-fn average(e: &Expr) -> [f64; 3] {
+/// An input that is no constant or picture, with every picture mid grey.
+pub(super) fn average(e: &Expr) -> [f64; 3] {
     let [r, g, b, _] = {
         let v = e.eval(&|_, _| [0.5; 4]);
         [v[0], v[1], v[2], 1.]

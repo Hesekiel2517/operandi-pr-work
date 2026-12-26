@@ -55,6 +55,13 @@ impl Operandi {
             {
                 part = Some(RulePart::Target(target));
             }
+            let mut every = r.every_substep;
+            if crate::option_row::check(ui, "Every Substep", &mut every)
+                .on_hover_text("Run after every substep instead of once a frame (particles only)")
+                .changed()
+            {
+                part = Some(RulePart::EverySubstep(every));
+            }
             for (label, text, hint, make) in [
                 (
                     "When",
@@ -97,7 +104,7 @@ impl Operandi {
     }
 
     /// A rule's text row, committed on Enter or focus loss (UIC-51).
-    fn rule_text(
+    pub(crate) fn rule_text(
         &mut self,
         ui: &mut Ui,
         key: (u64, usize, &str),

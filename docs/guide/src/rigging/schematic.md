@@ -10,7 +10,7 @@ When a link moves or turns a mesh, its origin follows in the viewport. In **Vert
 The Schematic is one editor for every kind of box and wire in a scene. It shows one **level** at a time:
 
 - **Scene**: the rig, on its workspaces (below).
-- **A Material Group**: its layers as a board. Window > Node View, **Show as Nodes** in the Shader Tree and the Windows pie's Node View zone open a group here.
+- **A Material Group**: its layers as a board. Window > Panels > Node View (**Ctrl+Shift+N**) and **Show as Nodes** in the Shader Tree open a group here, in the docked Schematic panel; with no Schematic in the layout, one docks under the views. Press **Ctrl+Shift+N** again to close it while it shows a material.
 - **A node graph**: the graph inside a Node Material layer. **Show Graph** opens it here. A node graph is read only.
 - **A group on the rig**: only the nodes inside it (see [Groups](#groups)).
 
@@ -59,7 +59,7 @@ Click **New Window** in the toolbar to open the level you're on in another Schem
 
 **Follow selection** shows in the toolbar of a Schematic that shows a material. On, it shows the material you select in the Shader Tree, and Node View and Show as Nodes may open their material in it. Off, it stays on its level; those commands open a new window instead. New windows start with it off.
 
-The Node View tab of earlier layouts is a Schematic too, so saved layouts open as before.
+There is no separate Node View panel any more. A layout or viewport zone saved with a Node View opens the Schematic in its place, showing a material; a layout that had both keeps one Schematic. F12 still opens the Schematic's own window.
 
 ## Workspaces
 

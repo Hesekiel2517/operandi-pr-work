@@ -168,9 +168,10 @@ fn a_refused_bezier_changes_nothing() {
     for (n, close) in [(3, false), (2, true), (4, true)] {
         let mut e = picked(n);
         let before = e.scene.clone();
+        let steps = e.history.undo.len();
         assert!(make(&mut e, MakeType::Bezier, close).is_err());
         assert_eq!(e.scene, before);
-        assert!(e.history.undo.is_empty());
+        assert_eq!(e.history.undo.len(), steps);
     }
 }
 

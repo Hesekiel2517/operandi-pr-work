@@ -157,6 +157,19 @@ or **Undo** to put your action's key back.
 Only a key Operandi can't use blocks **Save Input Map**: one it can't
 read, or one the **File** menu keeps. Those show in red.
 
+## Keys from kits
+
+A [kit](../scripting/kits.md) can bring keys for its commands. They come
+last: a kit's key works only while nothing else uses that key in the same
+place. The Input Map lists them at the end, under each kit's name. A key
+in grey isn't used; next to it is why, such as the action that has it.
+
+- **Assign…** lets you press a key of your own for that command.
+- **Turn Off** stops the kit's key. **Turn On** brings it back.
+
+These two buttons work at once, without **Save Input Map**. Give a kit's
+key to something else and the kit's steps aside by itself.
+
 ## What gets saved
 
 Operandi saves only the keys you changed, added or took away. Keys that

@@ -148,6 +148,7 @@ impl Operandi {
         if response.clicked() {
             self.execute(&line);
         }
+        self.pick_opener_menu(&response, &line);
     }
 
     /// The "▾" button with the sets that didn't fit, one per line (UIC-155).

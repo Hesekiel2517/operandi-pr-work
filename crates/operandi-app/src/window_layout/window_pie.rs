@@ -115,6 +115,9 @@ impl Zone {
             Zone::Lower => "Lower Viewport",
         }
     }
+    fn at(side: Side) -> Option<Zone> {
+        Zone::BUILD.into_iter().find(|zone| zone.side() == side)
+    }
     fn side(self) -> Side {
         match self {
             Zone::Left => Side::Left,
@@ -154,7 +157,7 @@ pub enum Content {
 }
 
 /// The contents a zone offers, in strip order: name and icon slug.
-pub const CONTENTS: [(Content, &str, &str); 12] = [
+pub const CONTENTS: [(Content, &str, &str); 11] = [
     (Content::View3d, "3D View", "cube"),
     (Content::Uv, "UV View", "uv-unwrap"),
     (Content::Panel(PanelKind::Preview), "Preview", "eye"),
@@ -168,11 +171,6 @@ pub const CONTENTS: [(Content, &str, &str); 12] = [
         Content::Panel(PanelKind::Schematic),
         "Schematic",
         "schematic",
-    ),
-    (
-        Content::Panel(PanelKind::NodeView),
-        "Node View",
-        "tree-node-material",
     ),
     (
         Content::Panel(PanelKind::ShaderTree),
@@ -214,6 +212,15 @@ impl Content {
             },
         }
     }
+    /// The name people see: a kit panel's label, else [`Self::name`].
+    pub(crate) fn label(self) -> String {
+        match self {
+            Content::Panel(kind @ PanelKind::Kit(_)) => {
+                crate::window_layout::kit_panel_tab::label(kind)
+            }
+            content => content.name().to_owned(),
+        }
+    }
     /// The content called `name`: one of the strip's, or any registered
     /// panel (#1454: a zone shows any panel, as a normal viewport does).
     pub fn named(name: &str) -> Option<Content> {
@@ -228,6 +235,7 @@ impl Content {
                     .find(|t| t.name.eq_ignore_ascii_case(name))
                     .map(|t| Content::Panel(t.kind))
             })
+            .or_else(|| crate::window_layout::kit_panel_tab::kind_named(name).map(Content::Panel))
     }
     /// One of the strip's quick contents (the zone's presets).
     pub fn quick(self) -> bool {
@@ -259,8 +267,9 @@ impl PrefsFile for ZonePrefs {
 #[derive(Default)]
 pub(crate) struct WindowPie {
     prefs: Option<ZonePrefs>,
-    /// Zone 3D and UV views, by view key.
-    views: BTreeMap<u32, Zone>,
+    /// Whether a zone is open, noted before the views draw (the dock tree
+    /// is out while they do).
+    any_open: bool,
     /// The layout as it was before the first zone put the side columns
     /// into the dock tree; closing the last zone puts it back.
     before: Option<(Layout, Option<String>)>,
@@ -369,7 +378,9 @@ impl Operandi {
     pub(crate) fn zone_of(&self, layout: &Layout, pane: Pane) -> Option<Zone> {
         match pane {
             Pane::DockTab(key) => layout.dock_tabs.get(&key).and_then(slot_zone),
-            Pane::Viewport(key) | Pane::Uv(key) => self.window_pie.views.get(&key).copied(),
+            Pane::Viewport(key) | Pane::Uv(key) => {
+                layout.zone_views.get(&key).copied().and_then(Zone::at)
+            }
             _ => None,
         }
     }
@@ -509,7 +520,7 @@ impl Operandi {
                     if group.tabs.len() < 2 {
                         return Err(format!(
                             "{} is its group's only tab",
-                            panel_registry::panel_type(kind).name
+                            crate::window_layout::kit_panel_tab::label(kind)
                         ));
                     }
                     let front = group.front() == Some(kind);
@@ -544,7 +555,7 @@ impl Operandi {
                     next.dock_tabs.remove(&key);
                 }
                 Pane::Viewport(key) | Pane::Uv(key) => {
-                    self.window_pie.views.remove(&key);
+                    next.zone_views.remove(&key);
                     self.uv_views.remove(&key);
                 }
                 _ => {}
@@ -570,6 +581,14 @@ impl Operandi {
         if placed.is_empty() {
             self.window_pie.before = None;
         }
+        // MN-08: a maximised panel gives way when it would hide a zone.
+        if let Some(pane) = self.panel_maximized
+            && crate::panel_maximize::siblings(&self.views.main, pane)
+                .into_iter()
+                .any(|tile| self.holds_zone(&self.views.main, tile))
+        {
+            self.panel_maximized = None;
+        }
         self.forget_unlisted_views();
         // Side-column panels no zone shows any more go back to their tab.
         let shown: Vec<Content> = want.values().copied().collect();
@@ -588,14 +607,8 @@ impl Operandi {
             }
         }
         for content in want.values() {
-            match content {
-                Content::Panel(PanelKind::Schematic) => self.schematic.open = false,
-                Content::Panel(PanelKind::NodeView) => {
-                    if let Some(group) = self.node_view_group() {
-                        self.node_view_tab_show_group(group);
-                    }
-                }
-                _ => {}
+            if *content == Content::Panel(PanelKind::Schematic) {
+                self.schematic.open = false;
             }
         }
         // The Preview runs while a zone shows it, and stops when none does
@@ -702,7 +715,7 @@ impl Operandi {
                 let key = next.new_viewport_key();
                 self.cameras.insert(key, self.camera.unlocked());
                 self.displays.insert(key, self.display.clone());
-                self.window_pie.views.insert(key, zone);
+                next.zone_views.insert(key, zone.side());
                 if content == Content::Uv {
                     self.uv_views.entry(key).or_default();
                     Pane::Uv(key)
@@ -805,7 +818,7 @@ impl Operandi {
             }
         }
         self.status = if on {
-            format!("{} shows {}", zone.title(), content.name())
+            format!("{} shows {}", zone.title(), content.label())
         } else {
             format!("{} closed", zone.title())
         };
@@ -849,7 +862,7 @@ impl Operandi {
         }
         let zone = self.zone_of(&self.views, pane);
         let view = pane.view_key().filter(|_| zone.is_none());
-        if zone.is_none() && (view.is_none() || !self.any_zone_drawn()) {
+        if zone.is_none() && (view.is_none() || !self.window_pie.any_open) {
             return None;
         }
         let rect = ui.max_rect();
@@ -931,12 +944,25 @@ impl Operandi {
         ))
     }
 
-    fn any_zone_drawn(&self) -> bool {
-        self.views
-            .dock_tabs
-            .values()
-            .any(|s| slot_zone(s).is_some())
-            || !self.window_pie.views.is_empty()
+    /// Note whether a zone is open, before the views draw.
+    pub(crate) fn note_open_zones(&mut self) {
+        self.window_pie.any_open = !self.zone_panes(&self.views).is_empty();
+    }
+
+    /// Whether `tile` holds a zone. Zones open and close on their own, so
+    /// collapsing a side column or the bottom panel row leaves them.
+    pub(crate) fn holds_zone(
+        &self,
+        tree: &egui_tiles::Tree<Pane>,
+        tile: egui_tiles::TileId,
+    ) -> bool {
+        match tree.tiles.get(tile) {
+            Some(egui_tiles::Tile::Pane(pane)) => self.zone_of(&self.views, *pane).is_some(),
+            Some(egui_tiles::Tile::Container(c)) => {
+                c.children().any(|&child| self.holds_zone(tree, child))
+            }
+            None => false,
+        }
     }
 
     fn dock_tab_kind(&self, key: u32) -> Option<PanelKind> {
@@ -984,7 +1010,7 @@ pub(crate) fn register(r: &mut Commands) {
         table::script(
             ZONE,
             Area::View,
-            "Opens or closes viewport zone: (left, right or lower) around the view area, or with show: makes it show that (3D View, UV View, Preview, Render, Mesh Stack, Schematic, Node View, Shader Tree, Items, or any other panel by name, such as Properties or Channels) and opens it. Closing gives the views exactly their room back; each layout keeps its zones. Bare: toggles.",
+            "Opens or closes viewport zone: (left, right or lower) around the view area, or with show: makes it show that (3D View, UV View, Preview, Render, Mesh Stack, Schematic, Shader Tree, Items, or any other panel by name, such as Properties or Channels) and opens it. Closing gives the views exactly their room back; each layout keeps its zones. Bare: toggles.",
         )
         .args(ZONE_ARGS)
         .example("operandi.layout.zone zone:left show:Preview")

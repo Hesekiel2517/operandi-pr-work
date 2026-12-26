@@ -13,6 +13,7 @@ pub mod environment;
 pub(crate) mod environment_channels;
 pub mod global_illumination;
 pub mod image_colorspace;
+pub mod image_sequence;
 pub mod light_path_expressions;
 pub mod locator;
 pub mod locator_shape;

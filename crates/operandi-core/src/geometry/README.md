@@ -32,7 +32,14 @@ possible.
   readers: `mesh_slot::read_opens` counts hidden opens,
   `OPERANDI_TRACE_OPENS=1` prints each one's backtrace, and
   `record_open_sites` lists every reader by function (the app's
-  `hidden_opens_probe` runs it over every command).
+  `hidden_opens_probe` runs it over every command). `MeshSlot::pack_job`
+  packs an open mesh on another thread, once for every copy of its
+  content (undo steps too); `Editor::shed_open_copies` then frees the open
+  form everywhere the editor keeps it.
+- `mesh_report.rs`, `near_miss.rs`: checks for agents (the MCP tool
+  `mesh_check`): is a mesh a closed solid, its open and non-manifold
+  edges, pieces, holes, volume and where it leaks; and pairs of meshes
+  that almost touch without being joined. They read the mesh only.
 - `mesh_carry.rs`: `MeshCarry`, the one place that carries a mesh's extra
   data (UV maps, weights, normals, sets, labels) through polygon changes.
   Every field of `Mesh` and `MeshAttributes` is named there with no `..`,
@@ -45,7 +52,9 @@ possible.
   Duplicate via `clipboard::subset`). Step 4: `mesh_carry/rebuilt.rs`
   (new polygons from old ones: `OutFace` donors and `CornerBlend`s,
   `PointOrigin::Copy`/`Average` for new points); the edge commands'
-  `rebuild` and Polygon Subdivide call it. Old-vs-new checks reuse the
+  `rebuild` and Polygon Subdivide call it. Step 5: `mesh_carry/sourced.rs`
+  (points and polygons from outside, each saying which old one it was; a
+  kit's whole mesh, `kits/mesh_packet/reply.rs`). Old-vs-new checks reuse the
   random valid meshes in `mesh_carry/test_meshes.rs`.
   `mesh_carry/morph_carry.rs`: morph values of averaged and welded points
   (MRF-41/44/45); `rebuilt` and the Join/Merge welds use it.

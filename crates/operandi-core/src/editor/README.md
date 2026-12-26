@@ -31,6 +31,8 @@ tool) and `Checkpoint` (undo step) structs.
   `preview_primitives.rs`, `preview_edges.rs`, `preview_vertices.rs`,
   `preview_polygons.rs`, `preview_extrude.rs`, `preview_deform.rs` or
   `preview_transform.rs`.
+- `falloff_commands.rs`: the tool falloff's commands; `preview_falloff.rs`:
+  a preview that doesn't wait for a kit's falloff.
 - `finish.rs`: Apply, Drop and Cancel.
 - `history.rs`: undo, redo, marks and the memory budget.
 - `parameters.rs`: every tool's live settings and their Reset values.

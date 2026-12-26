@@ -4,6 +4,7 @@
 
 pub mod auto_part;
 pub mod bevel;
+pub(crate) mod bevel_back;
 pub(crate) mod bevel_editor;
 pub(crate) mod bevel_profile;
 pub(crate) mod bevel_weld;
@@ -12,12 +13,14 @@ pub(crate) mod convex_partition;
 pub mod correspondence;
 pub mod detriangulate;
 pub mod extrude;
+pub mod extrude_curve_ribbon;
 pub(crate) mod extrude_weld;
 pub mod falloff_topology;
 pub mod fix_black_dots;
 pub(crate) mod flatten_ngons;
 pub(crate) mod flip;
 pub(crate) mod flip_it;
+pub mod hard_edge_map;
 pub mod inset;
 pub mod keyholes;
 pub mod live_extrude;

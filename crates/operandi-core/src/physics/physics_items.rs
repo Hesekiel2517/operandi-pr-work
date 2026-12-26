@@ -53,6 +53,9 @@ pub const MARGIN_RANGE: std::ops::RangeInclusive<f64> = 0.0..=1.0;
 pub const SPEED_LIMIT: f64 = 1.0e4;
 /// m/s², per axis.
 pub const GRAVITY_LIMIT: f64 = 1.0e4;
+/// Time Scale's range: a thousandth of real time (slow motion) to a
+/// hundred times it. Operandi's own and *provisional* (PHYS-Q01).
+pub const TIME_SCALE_RANGE: std::ops::RangeInclusive<f64> = 0.001..=100.0;
 /// Metres, a locator body's collider size.
 pub const SIZE_RANGE: std::ops::RangeInclusive<f64> = 1.0e-4..=1.0e4;
 
@@ -222,6 +225,15 @@ pub struct PhysicsBody {
     /// Whether the goal turns the body too.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub goal_turn: bool,
+    /// An Instancer's copies joined one to the next (scene feature `replica_links`;
+    /// physics_replica_links.rs): the Dynamics Constraint item whose
+    /// settings every link takes. A chain, a track, a bead string.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<u64>,
+    /// The last copy is joined back to the first: a closed loop (a
+    /// tank's track, a necklace).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub link_closed: bool,
 }
 
 /// A goal's pull until it is set, 1/s² (about a 1.6 Hz spring).
@@ -272,6 +284,8 @@ impl Default for PhysicsBody {
             goal_stiffness: DEFAULT_GOAL_STIFFNESS,
             goal_damping: DEFAULT_GOAL_DAMPING,
             goal_turn: false,
+            link: None,
+            link_closed: false,
         }
     }
 }
@@ -376,6 +390,16 @@ pub struct DynamicsSolver {
     /// (physics_rules.rs, native version 163).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<crate::physics_rules::SimRule>,
+    /// Slow motion: the simulated seconds of each frame as a share of the
+    /// frame (1 real time, 0.1 ten times slower). A keyed channel is read
+    /// on every frame (physics_adapter.rs). Left out of the scene file at
+    /// 1 (native version 203).
+    #[serde(skip_serializing_if = "is_real_time")]
+    pub time_scale: f64,
+}
+
+fn is_real_time(v: &f64) -> bool {
+    *v == 1.0
 }
 
 impl Default for DynamicsSolver {
@@ -392,6 +416,7 @@ impl Default for DynamicsSolver {
             method: SolverMethod::Rapier,
             compute: SolverCompute::Cpu,
             rules: Vec::new(),
+            time_scale: 1.0,
         }
     }
 }
@@ -420,6 +445,9 @@ pub enum BodyEdit {
     GoalStiffness(f64),
     GoalDamping(f64),
     GoalTurn(bool),
+    /// The constraint item that joins an Instancer's copies, or none.
+    Link(Option<u64>),
+    LinkClosed(bool),
 }
 
 impl BodyEdit {
@@ -447,6 +475,8 @@ impl BodyEdit {
             BodyEdit::GoalStiffness(_) => "Goal Strength",
             BodyEdit::GoalDamping(_) => "Goal Damping",
             BodyEdit::GoalTurn(_) => "Goal Turns",
+            BodyEdit::Link(_) => "Link Copies",
+            BodyEdit::LinkClosed(_) => "Close the Loop",
         }
     }
 
@@ -510,6 +540,8 @@ impl BodyEdit {
             BodyEdit::GoalStiffness(v) => body.goal_stiffness = v,
             BodyEdit::GoalDamping(v) => body.goal_damping = v,
             BodyEdit::GoalTurn(v) => body.goal_turn = v,
+            BodyEdit::Link(v) => body.link = v,
+            BodyEdit::LinkClosed(v) => body.link_closed = v,
         }
     }
 }
@@ -527,6 +559,7 @@ pub enum SolverEdit {
     CheckpointInterval(u32),
     Method(SolverMethod),
     Compute(SolverCompute),
+    TimeScale(f64),
     /// The whole list of rules.
     Rules(Vec<crate::physics_rules::SimRule>),
 }
@@ -544,6 +577,7 @@ impl SolverEdit {
             SolverEdit::CheckpointInterval(_) => "Checkpoint Interval",
             SolverEdit::Method(_) => "Solver Method",
             SolverEdit::Compute(_) => "Solver Compute",
+            SolverEdit::TimeScale(_) => "Time Scale",
             SolverEdit::Rules(_) => "Simulation Rules",
         }
     }
@@ -576,6 +610,11 @@ impl SolverEdit {
             {
                 Err("That frame is out of range".into())
             }
+            SolverEdit::TimeScale(v) if !TIME_SCALE_RANGE.contains(v) => Err(format!(
+                "Time Scale must be between {} and {}",
+                TIME_SCALE_RANGE.start(),
+                TIME_SCALE_RANGE.end()
+            )),
             SolverEdit::Rules(rules) => crate::physics_rules::check(rules),
             _ => Ok(()),
         }
@@ -597,6 +636,7 @@ impl SolverEdit {
             SolverEdit::CheckpointInterval(v) => solver.checkpoint_interval = v,
             SolverEdit::Method(v) => solver.method = v,
             SolverEdit::Compute(v) => solver.compute = v,
+            SolverEdit::TimeScale(v) => solver.time_scale = v,
             SolverEdit::Rules(_) => {}
         }
     }
@@ -800,4 +840,12 @@ impl Scene {
         item.transform = Transform::default();
         Ok(id)
     }
+}
+
+/// Whether an Instancer in `scene` links its copies
+/// (`scene-features/replica_links.feature`).
+pub(crate) fn has_replica_links(scene: &crate::Scene) -> bool {
+    (scene.items.iter())
+        .filter_map(|i| i.physics_body())
+        .any(|b| b.link.is_some() || b.link_closed)
 }

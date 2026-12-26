@@ -191,6 +191,7 @@ impl<'a> WorldFrame<'a> {
         self.add_edge_mode_edges(&mut draw, selection, &pass);
         self.add_tag_outline(&mut draw, selection);
         self.add_kit_drawings(&mut draw, &pass);
+        super::kit_event_tool::add_tested(self.editor, self.camera, self.r, &mut draw);
         self.resident_cache.retain(&self.sets.held);
         self.gpu_memory
             .restoring
@@ -267,6 +268,13 @@ impl<'a> WorldFrame<'a> {
             weights: self.display.settings.drawing.weights || crate::gpu_scene::falloff_tinted(),
             distortion: self.display.settings.drawing.distortion,
             material_transparency: self.viewport_preferences.material_transparency,
+            // A playblast leaves the wire over a filled style out, with the
+            // other overlays (TL-71).
+            overlay: if self.anim_ui.playblasting() && !look.style.is_lines() {
+                crate::view_display::Overlay::None
+            } else {
+                look.overlay
+            },
             ..look
         });
         // MT7 Topology Mode: the active group's own look
@@ -422,6 +430,7 @@ impl<'a> WorldFrame<'a> {
             || self.editor.anim.playing.is_some()
             || self.anim_ui.time_moved;
         self.resident_cache.begin_frame(ctx.cumulative_pass_nr());
+        self.resident_cache.set_moving(live);
         // A giant mesh is built behind the frames, unless this one must
         // show everything (a picture capture).
         self.resident_cache.set_behind(self.gpu_memory.fill.waits());
@@ -1542,8 +1551,9 @@ impl<'a> WorldFrame<'a> {
 }
 
 impl WorldFrame<'_> {
-    /// Kit items that draw themselves: their depth-tested strokes, kept on
-    /// the graphics card, and their depth-tested points for this frame.
+    /// Kit items that draw themselves: their depth-tested strokes and
+    /// preview meshes, kept on the graphics card, and their depth-tested
+    /// points for this frame.
     /// The overlay marks and labels are painted with the locators
     /// (camera_light_ui.rs `draw_kit_item_drawing`).
     fn add_kit_drawings(&mut self, draw: &mut crate::gpu::WorldDraw, pass: &ItemPass) {

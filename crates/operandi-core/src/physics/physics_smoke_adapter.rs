@@ -6,8 +6,23 @@ use operandi_physics as op;
 
 use crate::physics_adapter::{SolverSetup, pose};
 use crate::physics_force_adapter::frame_parts;
-use crate::physics_smoke::{SmokeDomain, SmokeSource};
+use crate::physics_smoke::{BurnMode, SmokeDomain, SmokeSource};
 use crate::{Item, Result, Scene};
+
+const _: () = assert!(
+    crate::physics_smoke::MAX_EXPANSION as f32 == op::MAX_SMOKE_EXPANSION,
+    "the setting's expansion limit is the solver's"
+);
+
+const _: () = assert!(
+    crate::physics_smoke::MAX_FLAME_LIFE as f32 == op::MAX_FLAME_LIFE,
+    "the setting's flame life limit is the solver's"
+);
+
+const _: () = assert!(
+    crate::physics_smoke::MAX_FLAME_SPEED as f32 == op::MAX_FLAME_SPEED,
+    "the setting's flame speed limit is the solver's"
+);
 
 /// Adds every enabled Smoke Domain of solver `solver_id`, with the sources
 /// that feed it. `start` is the scene at the start frame; `scene` the
@@ -57,6 +72,14 @@ pub(crate) fn add_smokes(
                 burn_rate: d.burn_rate as f32,
                 heat: d.flame_heat as f32,
                 smoke: d.flame_smoke as f32,
+                expansion: d.expansion as f32,
+                burn: match d.burn_mode {
+                    BurnMode::Fixed => op::BurnMode::Fixed,
+                    BurnMode::Proportional => op::BurnMode::Proportional,
+                },
+                rich_limit: d.rich_limit as f32,
+                flame_life: d.flame_life as f32,
+                flame_speed: d.flame_speed as f32,
             });
         }
         out.setup.smokes.push(desc);
@@ -74,11 +97,6 @@ fn domain_desc(scene: &Scene, item: &Item, d: &SmokeDomain) -> Result<op::SmokeD
         hi.as_vec3().to_array(),
         d.voxel_size as f32,
     );
-    if desc.dims().is_none() {
-        return Err(
-            "the domain has too many voxels (at most 256³); use a larger Voxel Size".into(),
-        );
-    }
     desc.heat_lift = d.buoyancy as f32;
     desc.density_weight = d.weight as f32;
     desc.density_dissipation = d.fade as f32;
@@ -90,6 +108,11 @@ fn domain_desc(scene: &Scene, item: &Item, d: &SmokeDomain) -> Result<op::SmokeD
     desc.grow = d.grow;
     desc.substeps = d.substeps;
     desc.cfl = d.cfl as f32;
+    if desc.dims().is_none() {
+        return Err(
+            "the domain has too many voxels (at most 2048³); use a larger Voxel Size".into(),
+        );
+    }
     desc.max_substeps = d.max_substeps.max(d.substeps);
     Ok(desc)
 }
@@ -165,6 +188,11 @@ fn follow(
     } else if setup.flips.iter().any(|f| f.id.0 == id) {
         op::SmokeFrom::Liquid {
             flip: op::FlipId(id),
+            radius,
+        }
+    } else if setup.whitewaters.iter().any(|w| w.id.0 == id) {
+        op::SmokeFrom::Whitewater {
+            whitewater: op::WhitewaterId(id),
             radius,
         }
     } else if setup.cloths.iter().any(|c| c.id.0 == id) {

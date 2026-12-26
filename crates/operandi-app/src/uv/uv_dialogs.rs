@@ -148,7 +148,7 @@ pub(crate) fn unwrap_rows(o: &UnwrapOptions, edge_sets: Vec<String>) -> Vec<form
             if seam_type == 1 { &seam_name } else { "" },
         )
         .when(When::ChoiceIn("seam_type", vec![1]))
-        .tip("Operandi has no seam maps yet, so this cuts nothing"),
+        .tip("The seam map whose edges are cut; empty means UV Seam"),
         Row::text(
             "seam_set",
             "Selection Set",
@@ -480,7 +480,8 @@ impl Operandi {
                 match check {
                     Ok(()) => {
                         if self.run_ok(command) {
-                            self.status = format!("{name} done");
+                            let note = self.editor.command_note.take();
+                            self.status = note.unwrap_or_else(|| format!("{name} done"));
                         }
                     }
                     Err(e) => {

@@ -13,7 +13,9 @@
 //! just right of the pointer.
 //! Opening another popover while one is pinned keeps the pinned one, so
 //! several pinned popovers can float together (UIC-185).
-//! Provisional: each panel's size, and that a pinned popover doesn't come
+//! A form popover's corner resizes it (popover_size.rs), and it opens as
+//! far from the pointer as it was dragged (popover_offset.rs).
+//! Provisional: each panel's usual size, and that a pinned popover doesn't come
 //! back after a relaunch.
 use crate::command_handlers::Commands;
 use crate::panel_registry::{self, PanelKind};
@@ -34,7 +36,8 @@ const NEAR_POINTER: Vec2 = vec2(14., 12.);
 /// "a dynamic toolbar just to the right of your mouse"): its top-left is
 /// this far right of and up from it.
 const RIGHT_OF_POINTER: Vec2 = vec2(16., -12.);
-/// A form popover's size (provisional): a toolbox column.
+/// A form popover's size until its corner is dragged (provisional): a
+/// toolbox column.
 const FORM_SIZE: Vec2 = vec2(260., 520.);
 /// What a form popover's panel id starts with.
 const FORM_PREFIX: &str = "form.";
@@ -164,8 +167,8 @@ impl PopPanel {
         }
     }
 
-    /// Its size (provisional): narrow lists, wide strips.
-    fn size(&self) -> Vec2 {
+    /// Its usual size (provisional): narrow lists, wide strips.
+    pub(crate) fn size(&self) -> Vec2 {
         match self {
             PopPanel::Toolbox => vec2(260., 600.),
             PopPanel::ToolSet(_) => vec2(300., 760.),
@@ -180,7 +183,7 @@ impl PopPanel {
 
     /// Where it opens: a form just right of the pointer, the rest with
     /// the pointer inside.
-    fn opening_offset(&self) -> Vec2 {
+    pub(crate) fn opening_offset(&self) -> Vec2 {
         match self {
             PopPanel::Form(_) => RIGHT_OF_POINTER,
             _ => -NEAR_POINTER,
@@ -211,9 +214,16 @@ pub(crate) struct PanelPopover {
     /// Its top-left; `None` until it first draws, near the pointer then.
     pub at: Option<Pos2>,
     pub pinned: bool,
+    /// Open only while its key is down (space_hold.rs): clicks outside,
+    /// rolling off and moving it neither close nor pin it.
+    pub held: bool,
     /// The pointer has been over it since it opened: rolling off closes it
     /// only after that.
     entered: bool,
+    /// Where the pointer was when it opened: a drag is remembered as the
+    /// distance from here (popover_offset.rs). `None` once it is pinned to
+    /// stay where it is.
+    pub opened_from: Option<Pos2>,
     /// Where it drew last frame.
     pub rect: Option<Rect>,
 }
@@ -269,7 +279,13 @@ impl Operandi {
             .as_ref()
             .is_some_and(|p| p.panel == panel)
         {
-            self.panel_popovers.active = None;
+            // Its own key while Space holds it open: it stays (UIC-66).
+            self.panel_popovers.active = self
+                .panel_popovers
+                .active
+                .take()
+                .filter(|p| p.held)
+                .map(|p| PanelPopover { held: false, ..p });
             return;
         }
         if let Some(i) = self
@@ -291,7 +307,9 @@ impl Operandi {
         self.panel_popovers.active = Some(PanelPopover {
             panel,
             at: None,
+            opened_from: None,
             pinned: false,
+            held: false,
             entered: false,
             rect: None,
         });
@@ -338,7 +356,9 @@ impl Operandi {
         }
         let mut rects = self.pinned_popovers_frame(ctx);
         rects.extend(self.open_popover_frame(ctx));
+        self.remember_popover_offset(ctx);
         rects.extend(self.add_item_browser_frame(ctx));
+        rects.extend(self.find_frame(ctx));
         rects
     }
 
@@ -373,7 +393,10 @@ impl Operandi {
                 crate::popup_title::TitleAction::Circle => {
                     self.panel_popovers.pinned.remove(i);
                 }
-                crate::popup_title::TitleAction::Drag(delta) => p.at = Some(rect.min + delta),
+                crate::popup_title::TitleAction::Drag(delta) => {
+                    p.at = Some(rect.min + delta);
+                    self.panel_popovers.moved = Some(open.panel.clone());
+                }
                 crate::popup_title::TitleAction::None => {}
             }
         }
@@ -387,12 +410,9 @@ impl Operandi {
         open: &PanelPopover,
     ) -> (Rect, crate::popup_title::TitleAction) {
         let screen = ctx.content_rect();
-        let size = open.panel.size().min(screen.size() - vec2(16., 16.));
-        let at = open.at.unwrap_or_else(|| {
-            ctx.input(|i| i.pointer.latest_pos())
-                .unwrap_or(screen.center())
-                + open.panel.opening_offset()
-        });
+        let size = self.popover_size(&open.panel, screen);
+        // Set when it opened (popover_offset.rs).
+        let at = open.at.unwrap_or(screen.center());
         let mut title = crate::popup_title::TitleAction::None;
         // A form's strip shows its own name.
         let name = match &open.panel {
@@ -414,7 +434,13 @@ impl Operandi {
                     ui.set_min_size(inner);
                     ui.set_max_size(inner);
                     ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
+                    let bar_start = ui.available_rect_before_wrap().min;
                     title = crate::popup_title::title_bar(ui, &name, open.pinned);
+                    if let PopPanel::Form(id) = &open.panel
+                        && self.edits_in_place(id)
+                    {
+                        self.edit_pencil(ui, bar_start, id);
+                    }
                     let body = ui.available_rect_before_wrap();
                     let salt = area;
                     let ctx = ui.ctx().clone();
@@ -424,9 +450,7 @@ impl Operandi {
                             PopPanel::Kind(PanelKind::Properties) => {
                                 self.properties_body(ui, body, "popover-properties-category")
                             }
-                            PopPanel::Kind(kind) => {
-                                (panel_registry::panel_type(*kind).draw)(self, ui, body)
-                            }
+                            PopPanel::Kind(kind) => kind.draw(self, ui, body),
                             PopPanel::Toolbox => self.toolbox_full(ui),
                             PopPanel::ToolSet(set) => self.tool_set_popover_ui(ui, *set),
                             PopPanel::Timeline => self.timeline_ui(ui),
@@ -436,22 +460,30 @@ impl Operandi {
                                     .auto_shrink([false, false])
                                     .show(ui, |ui| self.kit_panel_ui(ui, id));
                             }
+                            PopPanel::Form(id) if self.edits_in_place(id) => {
+                                self.edited_toolbox_ui(ui, id)
+                            }
                             PopPanel::Form(id) => {
                                 egui::ScrollArea::vertical()
                                     .auto_shrink([false, false])
-                                    .show(ui, |ui| self.draw_form(ui, id));
+                                    .show(ui, |ui| self.draw_form_columns(ui, id));
                             }
                         })
                     });
                 });
+                if matches!(open.panel, PopPanel::Form(_)) {
+                    self.popover_corner(ui, ui.min_rect(), &open.panel);
+                }
             });
         (shown.response.rect, title)
     }
 
     /// The open popover: pinning, dragging and closing it.
     fn open_popover_frame(&mut self, ctx: &Context) -> Option<Rect> {
+        self.place_new_popover(ctx);
         let open = self.panel_popovers.active.clone()?;
         let (rect, title) = self.draw_popover(ctx, &open);
+        let resizing = self.panel_popovers.resizing.is_some();
         let Some(p) = self
             .panel_popovers
             .active
@@ -468,11 +500,17 @@ impl Operandi {
                 self.panel_popovers.active = None;
                 return Some(rect);
             }
-            crate::popup_title::TitleAction::Circle => p.pinned = true,
-            // UIC-185: a drag pins it, so it stays where it is dropped.
-            crate::popup_title::TitleAction::Drag(delta) => {
+            crate::popup_title::TitleAction::Circle => {
                 p.pinned = true;
+                p.held = false;
+                p.opened_from = None;
+            }
+            // UIC-185: a drag pins it, so it stays where it is dropped. A
+            // held one only moves, and opens there next time.
+            crate::popup_title::TitleAction::Drag(delta) => {
+                p.pinned = !p.held;
                 p.at = Some(rect.min + delta);
+                self.panel_popovers.moved = Some(open.panel.clone());
             }
             crate::popup_title::TitleAction::None => {}
         }
@@ -480,6 +518,10 @@ impl Operandi {
         let near = |q: Pos2| rect.expand(ROLL_OFF).contains(q);
         if hover.is_some_and(near) {
             p.entered = true;
+        }
+        // Letting go of the corner past the smallest size isn't leaving.
+        if resizing {
+            p.entered = false;
         }
         if p.pinned {
             return Some(rect);
@@ -489,7 +531,7 @@ impl Operandi {
         if egui::Popup::is_any_open(ctx) || crate::colour_picker::is_open() {
             return Some(rect);
         }
-        let entered = p.entered;
+        let (entered, held) = (p.entered, p.held);
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             self.panel_popovers.active = None;
             return Some(rect);
@@ -503,7 +545,7 @@ impl Operandi {
             && entered
             && !ctx.input(|i| i.pointer.any_down())
             && hover.is_some_and(|q| !near(q));
-        if rolled_off || clicked_outside {
+        if !held && (rolled_off || clicked_outside) {
             self.panel_popovers.active = None;
         }
         Some(rect)

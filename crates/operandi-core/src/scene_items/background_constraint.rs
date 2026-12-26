@@ -256,6 +256,28 @@ impl Background {
         )?;
         Ok(Self::build(points, tris))
     }
+    /// These triangles of `points` as they are.
+    pub(crate) fn of_triangles(points: Vec<DVec3>, triangles: Vec<[u32; 3]>) -> Self {
+        let tris = triangles.into_iter().map(|v| {
+            let [a, b, c] = v.map(|k| points[k as usize]);
+            let n = (b - a).cross(c - a).normalize_or_zero();
+            Tri { v, n }
+        });
+        let tris = tris.collect();
+        Self::build(points, tris)
+    }
+    /// Where the line through `p` along unit `dir` meets the surface nearest
+    /// to `p`, either way.
+    pub(crate) fn nearest_on_line(&self, p: DVec3, dir: DVec3) -> Option<DVec3> {
+        // Both searches start a hair behind `p`, which may be on the surface.
+        let back = self.bounds()?.1 * 1e-9;
+        [dir, -dir]
+            .into_iter()
+            .filter_map(|d| self.ray(p - d * back, d, true))
+            .map(|(along, hit)| ((along - back).abs(), hit.point))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, point)| point)
+    }
     /// The three corners of triangle `t`.
     fn corners(&self, t: usize) -> (DVec3, DVec3, DVec3) {
         let [a, b, c] = self.tris[t].v;

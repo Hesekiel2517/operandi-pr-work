@@ -12,8 +12,9 @@
 //! The voxels from memory must give the same bricks as the file: the
 //! tests in volume_bricks.rs compare the two.
 use glam::DVec3;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
 /// A volume as plain voxel arrays: what a `.vdb` file written by
@@ -36,28 +37,139 @@ pub struct DenseVolume {
 /// (the file is read then).
 pub type Source = Arc<dyn Fn() -> Option<DenseVolume> + Send + Sync>;
 
-static SOURCES: LazyLock<Mutex<HashMap<PathBuf, Source>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+/// The registered paths, and how often each path's voxels changed.
+#[derive(Default)]
+struct Registry {
+    sources: HashMap<PathBuf, Source>,
+    /// Bumped whenever a path is served or forgotten, so a reader that
+    /// keeps what it read (the app's volume cache) knows to read again.
+    generations: HashMap<PathBuf, u64>,
+    /// The paths each owner (a kit's id; "" for scripts) served with
+    /// [`serve_dense`], oldest first.
+    owned: HashMap<String, VecDeque<PathBuf>>,
+}
 
-fn sources() -> std::sync::MutexGuard<'static, HashMap<PathBuf, Source>> {
-    SOURCES.lock().unwrap_or_else(|e| e.into_inner())
+/// Most paths one owner serves with [`serve_dense`] at once (enough for a
+/// sequence's read-ahead); serving one more forgets its oldest.
+pub const MAX_SERVED_PER_OWNER: usize = 64;
+
+static REGISTRY: LazyLock<Mutex<Registry>> = LazyLock::new(Mutex::default);
+static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+fn registry() -> std::sync::MutexGuard<'static, Registry> {
+    REGISTRY.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Registry {
+    fn bump(&mut self, path: &Path) {
+        let g = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
+        self.generations.insert(path.to_path_buf(), g);
+    }
+
+    fn remove(&mut self, path: &Path) {
+        if self.sources.remove(path).is_some() {
+            self.bump(path);
+        }
+        for paths in self.owned.values_mut() {
+            paths.retain(|p| p != path);
+        }
+    }
 }
 
 /// From now on `path` is read from `source`.
 pub fn serve(path: PathBuf, source: Source) {
-    sources().insert(path, source);
+    let mut r = registry();
+    r.bump(&path);
+    r.sources.insert(path, source);
+}
+
+/// From now on `path` is read from `volume`, a copy kept here until
+/// [`forget`], [`forget_owner`] or `owner` serves the path again
+/// (`operandi.serve_volume` in kit Python). An owner holds at most
+/// [`MAX_SERVED_PER_OWNER`] paths; the oldest is forgotten first.
+pub fn serve_dense(owner: &str, path: PathBuf, volume: DenseVolume) {
+    let volume = Arc::new(volume);
+    let mut r = registry();
+    r.remove(&path);
+    r.bump(&path);
+    r.sources
+        .insert(path.clone(), Arc::new(move || Some((*volume).clone())));
+    let paths = r.owned.entry(owner.to_string()).or_default();
+    paths.push_back(path);
+    let over = paths.len().saturating_sub(MAX_SERVED_PER_OWNER);
+    let dropped: Vec<PathBuf> = paths.drain(..over).collect();
+    for p in dropped {
+        r.remove(&p);
+    }
+}
+
+/// `path` is read from its file again.
+pub fn forget(path: &Path) {
+    registry().remove(path);
+}
+
+/// [`forget`] for a path `owner` served with [`serve_dense`]; false (and
+/// nothing forgotten) for any other path.
+pub fn forget_owned(owner: &str, path: &Path) -> bool {
+    let mut r = registry();
+    let owns = r
+        .owned
+        .get(owner)
+        .is_some_and(|p| p.iter().any(|p| p == path));
+    if owns {
+        r.remove(path);
+    }
+    owns
+}
+
+/// Every path `owner` served is read from its file again (the kit was
+/// turned off).
+pub fn forget_owner(owner: &str) {
+    let mut r = registry();
+    for p in r.owned.remove(owner).unwrap_or_default() {
+        r.remove(&p);
+    }
+}
+
+/// The paths `owner` serves, oldest first.
+pub fn served_by(owner: &str) -> Vec<PathBuf> {
+    registry()
+        .owned
+        .get(owner)
+        .map(|p| p.iter().cloned().collect())
+        .unwrap_or_default()
 }
 
 /// Every path in `folder` is read from its file again.
 pub fn forget_folder(folder: &Path) {
-    sources().retain(|path, _| !path.starts_with(folder));
+    let paths: Vec<PathBuf> = (registry().sources.keys())
+        .filter(|p| p.starts_with(folder))
+        .cloned()
+        .collect();
+    let mut r = registry();
+    for p in paths {
+        r.remove(&p);
+    }
+}
+
+/// Where `path`'s voxels come from now: whether something serves them,
+/// and a number that changes whenever they are served or forgotten (0
+/// for a path never served). A reader that keeps voxels compares the
+/// number with the one it read at; a served path needs no look at its
+/// file.
+pub fn state(path: &Path) -> (bool, u64) {
+    let r = registry();
+    (
+        r.sources.contains_key(path),
+        r.generations.get(path).copied().unwrap_or(0),
+    )
 }
 
 /// `path`'s voxels from its source, if it has one that still has them.
 /// The source runs outside the registry's lock, so a slow one holds no
 /// other path's read.
 pub fn voxels(path: &Path) -> Option<DenseVolume> {
-    let source = sources().get(path).cloned()?;
+    let source = registry().sources.get(path).cloned()?;
     source()
 }
 
@@ -158,5 +270,68 @@ mod tests {
         serve(file.clone(), Arc::new(|| None));
         let o = LoadOptions::default();
         assert!(load(&file, &o).is_ok());
+    }
+
+    /// A kit's served volume gives the bricks its written file gives,
+    /// serving again or forgetting changes the generation, and turning
+    /// the kit off forgets every path it served.
+    #[test]
+    fn a_kit_s_served_voxels_match_its_file_and_go_with_the_kit() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("kit.vdb");
+        let served = dir.path().join("served.vdb");
+        let v = volume();
+        write(&v, &file);
+        assert_eq!(state(&served), (false, 0));
+        serve_dense("served_toy", served.clone(), v.clone());
+        let (on, first) = state(&served);
+        assert!(on && first > 0);
+        for o in [
+            LoadOptions::default(),
+            LoadOptions {
+                max_bytes: 20 * 512 * 4,
+                ..LoadOptions::default()
+            },
+        ] {
+            assert_eq!(load(&served, &o), load(&file, &o), "{o:?}");
+        }
+        serve_dense("served_toy", served.clone(), v.clone());
+        assert!(
+            state(&served).1 > first,
+            "serving again bumps the generation"
+        );
+        assert!(!forget_owned("someone_else", &served));
+        assert!(state(&served).0);
+        let other = dir.path().join("other.vdb");
+        serve_dense("served_toy", other.clone(), v);
+        assert_eq!(served_by("served_toy"), vec![served.clone(), other.clone()]);
+        forget_owner("served_toy");
+        assert!(served_by("served_toy").is_empty());
+        assert!(!state(&served).0 && !state(&other).0);
+        assert!(load(&served, &LoadOptions::default()).is_err(), "no file");
+    }
+
+    #[test]
+    fn an_owner_serves_at_most_64_paths_and_forgets_the_oldest() {
+        let dir = tempfile::tempdir().unwrap();
+        let tiny = DenseVolume {
+            dims: [1, 1, 1],
+            origin: DVec3::ZERO,
+            voxel_size: 1.0,
+            grids: vec![("density".into(), vec![1.0])],
+            cutoff: 0.0,
+        };
+        let path = |i: usize| dir.path().join(format!("v.{i:04}.vdb"));
+        for i in 0..MAX_SERVED_PER_OWNER + 3 {
+            serve_dense("cap_toy", path(i), tiny.clone());
+        }
+        let held = served_by("cap_toy");
+        assert_eq!(held.len(), MAX_SERVED_PER_OWNER);
+        assert_eq!(held[0], path(3));
+        assert!(!state(&path(2)).0 && state(&path(3)).0);
+        // Serving a held path again makes it the newest.
+        serve_dense("cap_toy", path(3), tiny.clone());
+        assert_eq!(served_by("cap_toy").last(), Some(&path(3)));
+        forget_owner("cap_toy");
     }
 }

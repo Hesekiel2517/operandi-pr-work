@@ -21,7 +21,8 @@ Last comes **(Add Selection)**.
   type; **Existing** has the selections already in the scene, so two
   steps (on the same mesh or on different ones) can share one. A shared
   selection's row says **shared by** and how many steps use it; changing
-  its values changes it for all of them.
+  its values changes it for all of them. Rules from a
+  [kit](../kits/selection-steps.md) are in a folder with the kit's name.
 - The eye on a selection's row turns it on or off. Drag a row to change
   the order.
 - Click a selection's row to pick it on its own (the step's row isn't
@@ -205,8 +206,14 @@ Edge step) is used first.
 A rule or random pick often gives patches that touch only at a corner,
 or every polygon of a closed shape. With **Group Polygons** on, a
 **Polygon Bevel** step bevels each patch as its own group, and a patch
-that can't be grouped (a whole closed shape) polygon by polygon. A rule
-that picks nothing leaves the mesh as it is.
+that can't be grouped (a whole closed shape) polygon by polygon.
+
+## When nothing is picked
+
+A step whose selection picks nothing leaves the mesh as it is. Rest the
+pointer on the step's row and its tip says so. If a **Select by Previous Operation** asks for a group the other
+step doesn't make, the message lists the groups it does make. Group names
+are case-sensitive.
 
 ## Order
 

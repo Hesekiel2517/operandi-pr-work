@@ -510,8 +510,9 @@ fn component_tools_refuse_a_backdrop_and_transform_tools_work_in_any_mode() {
     assert_eq!(t.translation, DVec3::new(1., 3., 0.));
     assert_eq!(
         e.history.undo.len(),
-        6,
-        "one step per drop after create and image"
+        9,
+        "one step per drop and per switch to Vertices after create and image; \
+         a tool's own switch to Items adds none"
     );
 }
 
@@ -612,7 +613,7 @@ fn moving_a_backdrop_to_another_scene_keeps_its_picture() {
     dst.dispatch(Command::InsertItems {
         items: src.scene.branch(id).unwrap(),
         parent: None,
-        images: src.scene.images.clone(),
+        images: src.scene.images.to_owned_value(),
     })
     .unwrap();
     let moved = dst.scene.active().unwrap();
@@ -636,6 +637,7 @@ fn moving_a_backdrop_to_another_scene_keeps_its_picture() {
                 width: 1,
                 height: 1,
                 colorspace: Default::default(),
+                sequence: None,
             }],
         })
         .is_err()

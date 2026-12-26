@@ -1,7 +1,7 @@
 //! Simulation values on a Particle Emitter and a Material Body, core side
 //! (physics_values.rs): the `attr:value` commands and what they refuse,
 //! particles that stick to a body or sleep, Material Body points that
-//! sleep, a liquid that reports it can't take them, and save and reopen
+//! sleep or swell, a liquid that reports it can't take them, and save and reopen
 //! as version 162. Names and defaults are Operandi's own provisional ones
 //! (PHYS-Q29).
 #![cfg(feature = "physics")]
@@ -96,6 +96,7 @@ fn values_are_set_removed_checked_and_undone() {
     for (rest, says) in [
         ("name:stuck value:1", "stuck"),
         ("name:stuckX value:1", "stuck"),
+        ("name:swollen value:1", "stuck"),
         ("name:\"a b\" value:1", "letters"),
         ("value:1", "name"),
         ("name:x value:nan", "finite"),
@@ -212,6 +213,42 @@ fn sleeping_material_points_hold_still() {
     let held = lowest(true);
     assert!(fell < 0.6, "awake sand falls: {fell}");
     assert!(held > 0.75, "asleep it stays near y = 0.8: {held}");
+}
+
+/// Sand told to swell grows: its grains push apart, so it ends wider than
+/// the same sand as made (PHYS-Q64). A swell added from the list starts
+/// at 1, as made.
+#[test]
+fn swelling_sand_pushes_apart() {
+    let width = |swell: Option<f64>| {
+        let mut e = Editor::default();
+        let id = add_box(&mut e, "Sand", dvec3(0., 0.2, 0.), DVec3::splat(0.4));
+        ok(
+            &mut e,
+            &format!("operandi.physics.continuum.make item:{id} type:sand"),
+        );
+        ok(
+            &mut e,
+            &format!(
+                "operandi.physics.continuum.set item:{id} attr:domain value:[-0.6,0,-0.6,0.6,1.4,0.6]"
+            ),
+        );
+        if let Some(v) = swell {
+            ok(
+                &mut e,
+                &format!(
+                    "operandi.physics.continuum.set item:{id} attr:value name:swell value:{v}"
+                ),
+            );
+        }
+        let pts = points_at(&mut e, id, 12);
+        let xs = pts.iter().map(|p| p.x);
+        xs.clone().fold(f64::MIN, f64::max) - xs.fold(f64::MAX, f64::min)
+    };
+    let made = width(None);
+    let swollen = width(Some(1.5));
+    assert!(swollen > made * 1.2, "{made} -> {swollen}");
+    assert_eq!(physics_values::start_of("swell"), 1.0);
 }
 
 /// A liquid takes values and rules (PHYS-Q41): a rule that takes out
