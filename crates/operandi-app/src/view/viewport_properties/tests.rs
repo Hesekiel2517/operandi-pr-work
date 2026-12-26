@@ -903,51 +903,69 @@ fn visibility_rows_edit_the_views_settings() {
     }
 }
 
+/// Jason, 2026-12-25: off shows the ground grid alone, on adds the work
+/// plane's grid, and the ground grid only hides when Show Grid says so.
 #[test]
-fn show_grid_and_show_work_plane_draw_one_grid_by_default() {
+fn show_grid_and_show_work_plane_are_separate_by_default() {
     let mut s = view_display::Settings::default();
     let d = s.drawing;
-    // Show Work Plane defaults to Always: the app-wide Show Work Plane
-    // switch (off by default) decides whether it draws at all.
-    assert!(d.work_plane_grid(false) && d.work_plane_grid(true));
-    // At rest: the floor grid. Moved: the work plane's grid takes over,
-    // but only when it is actually drawn.
-    assert!(d.floor_grid(false, true) && d.floor_grid(false, false));
-    assert!(
-        !d.floor_grid(true, true),
-        "the drawn work plane replaces it"
-    );
-    assert!(d.floor_grid(true, false), "work plane off keeps the floor");
+    assert!(!d.work_plane_grid(false) && d.work_plane_grid(true));
+    assert!(d.floor_grid(false, false) && d.floor_grid(true, true));
     let tabs = panel_tabs(false, &[]);
-    let values = panel_values(&all_rows(&tabs), &s, Some(View::Top), false);
-    assert_eq!(
-        names(&SHOW_GRID)[values.choice(key::GRID)],
-        "Inactive Work Plane"
-    );
-    assert_eq!(
-        names(&SHOW_WORK_PLANE)[values.choice(key::WORK_PLANE)],
-        "Always"
-    );
-    // Active: only once moved.
-    edit(&mut s, key::WORK_PLANE, Value::Choice(1));
-    assert!(!s.drawing.work_plane_grid(false) && s.drawing.work_plane_grid(true));
-    // Show Grid Always: the floor grid whatever the work plane does.
-    edit(&mut s, key::GRID, Value::Choice(0));
+    let label = |s: &view_display::Settings, k: &str| {
+        let values = panel_values(&all_rows(&tabs), s, Some(View::Top), false);
+        let choices = if k == key::GRID {
+            names(&SHOW_GRID)
+        } else {
+            names(&SHOW_WORK_PLANE)
+        };
+        choices[values.choice(k)].to_owned()
+    };
+    assert_eq!(label(&s, key::GRID), "Always");
+    assert_eq!(label(&s, key::WORK_PLANE), "Active");
+    // Inactive Work Plane: the drawn work plane replaces the ground grid.
+    edit(&mut s, key::GRID, Value::Choice(1));
+    assert_eq!(label(&s, key::GRID), "Inactive Work Plane");
+    assert!(s.drawing.floor_grid(false, true) && !s.drawing.floor_grid(true, true));
+    assert!(s.drawing.floor_grid(true, false), "no plane drawn: kept");
+    // Always: the automatic plane too.
     edit(&mut s, key::WORK_PLANE, Value::Choice(0));
-    assert!(s.drawing.floor_grid(true, true) && s.drawing.work_plane_grid(false));
+    assert!(s.drawing.work_plane_grid(false));
     // Never / Never: none.
     edit(&mut s, key::GRID, Value::Choice(2));
     edit(&mut s, key::WORK_PLANE, Value::Choice(2));
-    assert!(!s.drawing.grid && !s.drawing.floor_grid(false, false));
-    assert!(!s.drawing.work_plane_grid(true));
-    // The Display menu's grid toggle is the same setting: back on, it
-    // follows the work plane again.
+    assert!(!s.drawing.floor_grid(false, false) && !s.drawing.work_plane_grid(true));
+    assert_eq!(label(&s, key::GRID), "Never");
+    // Back on from the Display menu: always.
     s.drawing.grid = true;
-    let values = panel_values(&all_rows(&tabs), &s, Some(View::Top), false);
-    assert_eq!(
-        names(&SHOW_GRID)[values.choice(key::GRID)],
-        "Inactive Work Plane"
-    );
+    assert_eq!(label(&s, key::GRID), "Always");
+}
+
+/// Views saved with the old defaults load with the new ones; the same
+/// choices picked from now on are kept.
+#[test]
+fn saved_views_leave_the_old_grid_defaults_behind() {
+    use view_display::{Drawing, WorkPlaneShow};
+    let mut old = serde_json::to_value(Drawing::default()).unwrap();
+    old["grid_follows_work_plane"] = true.into();
+    old["work_plane"] = "Always".into();
+    let loaded: Drawing = serde_json::from_value(old).unwrap();
+    assert_eq!(loaded, Drawing::default());
+    for work_plane in [
+        WorkPlaneShow::Always,
+        WorkPlaneShow::Active,
+        WorkPlaneShow::Never,
+    ] {
+        for grid_follows_work_plane in [false, true] {
+            let picked = Drawing {
+                work_plane,
+                grid_follows_work_plane,
+                ..Default::default()
+            };
+            let text = serde_json::to_string(&picked).unwrap();
+            assert_eq!(serde_json::from_str::<Drawing>(&text).unwrap(), picked);
+        }
+    }
 }
 
 #[test]

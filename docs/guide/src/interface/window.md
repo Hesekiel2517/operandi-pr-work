@@ -8,8 +8,8 @@ bar of modes along the bottom.
 ![The Operandi window with numbered parts](../images/window.png)
 
 This is the window on a Mac, with the default **Model** tool set, a new
-scene, no tool active and nothing selected. **Show Work Plane** is turned
-on and **Work Plane Opacity** raised to 60% so the work plane shows. The
+scene, no tool active and nothing selected. **Show Work Plane** is set
+to **Always** in **Viewport Properties** and **Work Plane Opacity** raised to 60% so the work plane shows. The
 numbers match the list below.
 
 ## Parts of the window
@@ -116,9 +116,12 @@ report a problem.
     selection is slanted, and stays there while you orbit. One polygon
     puts the plane on that polygon, with its lines along the polygon's
     longest side; points, edges and items work too, and with nothing
-    selected it lies on the visible mesh. Click it while it's lit to go
-    back to the automatic plane. Each edit shows the grid and gives you
-    one **Work Plane** undo step. A fixed plane is saved with the scene.
+    selected it lies on the visible mesh. Click it while it's lit to turn
+    it off: the plane goes back to automatic and its grid is hidden. The
+    ground grid stays either way: **Show Grid** in **Viewport Properties**
+    is its own switch.
+    **End** and **Reset / Automatic** do the same. Each edit gives you one
+    **Work Plane** undo step. A fixed plane is saved with the scene.
 
     Option-click or right-click **Work Plane**, or press **Shift+End**, to
     open **Work Plane Settings**. The panel closes when you click outside
@@ -127,8 +130,9 @@ report a problem.
     and comes back the next time you start Operandi. Click the circle
     again to close it.
     **Work Plane Opacity**, at the bottom of the panel, sets how strongly
-    the work plane's grid draws, from 0% to 100%. **Show Work Plane** above
-    it turns the grid on or off. Both are also in Preferences > Display.
+    the work plane's grid draws, from 0% to 100% (50% to start with).
+    Untick **Show Work Plane** above it to work with the plane on but its
+    grid hidden. Both are also in Preferences > Display.
     Use **Position and Rotation** to enter the centre and angles in world
     coordinates. The angles apply in Y, X, Z order. Set all six fields to
     zero to return to Automatic. In **Rotate and Offset**, choose one of

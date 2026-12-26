@@ -17,14 +17,19 @@ impl Operandi {
         plane.center = self.workplane_center();
         plane
     }
-    /// Make `plane` the work plane (one undo step when it changes), show
-    /// it, and say `what` happened.
+    /// Make `plane` the work plane (one undo step when it changes) and say
+    /// `what` happened. A placed plane shows its grid; back to automatic
+    /// hides it, so the Work Plane button turns fully off.
     pub(crate) fn set_workplane(&mut self, plane: operandi_core::Workplane, what: &str) {
         if plane != self.editor.scene.workplane && !self.run_ok(Command::Workplane(plane)) {
             return;
         }
         self.status = what.into();
-        self.show_workplane();
+        if self.editor.scene.workplane == operandi_core::Workplane::default() {
+            self.hide_automatic_workplane();
+        } else {
+            self.show_workplane();
+        }
     }
 
     pub(crate) fn workplane_error(&mut self, message: &str) {
