@@ -37,9 +37,10 @@ layer, piloted on tool presets). File references are to that code.
 - Leftovers of the old NG-17b refusal and of "double-click goes in" in
   the inventory and the mockup are gone.
 
-**Still open, for Sylvain:** NG-29a against open PR #2522 (Node graph
-3.3, part wires on the material board), which follows the old rule (a
-component wire replaces a whole wire). See the decisions below.
+NG-29a against open PR #2522 (Node graph 3.3, part wires on the
+material board), which followed the old rule (a component wire replaces
+a whole wire): #2522 is brought to the new rule (Sylvain, 2026-12-26,
+lot 0 below).
 
 ## Order of work
 
@@ -53,6 +54,7 @@ merges `main` in once they land. **Lane:** `node_canvas/` and the
 
 | Lot | Rules | Where | Size | Needs |
 |---|---|---|---|---|
+| 0 | NG-29a on the material board | A commit on #2522 (`ng-component-wires`), merged up into #2549 (`ng-part-finish`): under a whole wire the part dots are faded and refuse, with the reason | S | Material files, "merge it" |
 | 1 | NG-132 selected look; NG-76b dragged on top | `node_canvas/paint.rs` (band under the wire; per-box wire pass and a lift order kept by each level) | M | Lane only for paint; each level passes its order |
 | 2 | NG-17b both sides | Core `rig_node_maps.rs` `plan()` / `apply()`, the refusal tests | S | Core, "merge it" |
 | 3 | NG-76a double-click | `schematic_groups.rs`, `stack_frame_events.rs`, `stack_canvas.rs`; one expanded node per page in `schematic_ui.rs` | S | "merge it" |
@@ -60,10 +62,12 @@ merges `main` in once they land. **Lane:** `node_canvas/` and the
 | 5 | NG-130c elbows on stack and preset wires | Elbow store per level (stack places, preset layout) beside the rig's `schematic_elbows.rs`; the shared elbow gestures | M | New saved data: a file in `scene-features/`; "merge it" |
 | 6 | NG-178b, NG-178d "+" wiring | `schematic_channel_pick.rs`, `schematic_menu_wire.rs`, `dots.rs`, `gesture.rs`; `stack_frame_events.rs` / `stack_ports.rs` for the rig-to-stack drop | M | "merge it" |
 | 7a | NG-90, 91, 94 rows | Three-column layout in `schematic_layout.rs`, shared in/out rows, mesh first, short names, for `rig_box` and `stack_box`; display only | M | "merge it" |
-| 7b | NG-95 value cells | A shared value-cell widget in `node_canvas` (from the board's `box_value`), fed per level: rig channels through `channel_value_editors`, step values through the step's command | L | Lane for the widget; "merge it" for the levels |
+| 7b | NG-95 value cells | A shared value-cell widget in `node_canvas` (from the board's `box_value`), fed per level: rig channels through `channel_value_editors`, step values through the step's command, tool preset layers' values (their rows take the three columns too; the popup editor stays for values a cell can't hold, a falloff curve) | L | Lane for the widget; "merge it" for the levels |
 | 8 | NG-29a, NG-120..123 composed ports on rig and stack | Split ports, component rows with their cells (needs 7b), faded refusing dots; core `graph_components.rs` refuses instead of replacing | L | Core, "merge it" |
+| 9 | NG-130c insert into a rig link | Tab or a right-click on a rig link opens the pieces menu filtered by the link's type; the piece goes between the two ends, one undo step. In the mockup first | M | "merge it" |
 
-Lot 1 goes first because every later lot draws through it. Lot 2 comes
+Lot 0 can go at once, on its own branch. Lot 1 goes first among the
+rest because every later lot draws through it. Lot 2 comes
 before 7a, whose shared rows need a channel mapped on both sides. Lot 8
 comes last because component rows carry value cells. Lots 3 to 6 don't
 depend on each other.
@@ -72,14 +76,11 @@ The material levels take all of this when they move onto the shared
 canvas (step 3.6, #2548), so no lot here touches the material board,
 except as the decisions below say.
 
-## Decisions waiting
+## Decisions taken (Sylvain, 2026-12-26)
 
-- **NG-29a on the material board.** Open PR #2522 replaces a whole wire
-  by component wires (the old rule). Either #2522 is brought to the new
-  rule now, or the material board keeps the old rule until step 3.6.
-- **Value cells on tool presets.** NG-95 is written for nodes with
-  channel rows. Presets show "Name: Value" rows edited in a popup. Do
-  they get the same cells in the node, or keep the popup?
-- **Insert into a rig wire.** NG-130c allows Tab or a right-click into a
-  wire "where the domain allows". The rig has no insert today. Leave it
-  out, or let a piece (a Math node) go into a rig link?
+- **NG-29a on the material board:** #2522 follows the new rule now
+  (lot 0), not at step 3.6.
+- **Value cells on tool presets:** the same cells in the node as on the
+  rig and the stacks (lot 7b); the popup stays for values a cell can't
+  hold.
+- **Insert into a rig link:** a piece goes in (lot 9, NG-130c).
