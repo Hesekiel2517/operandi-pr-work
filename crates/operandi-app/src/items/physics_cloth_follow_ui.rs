@@ -5,7 +5,7 @@
 //! `physics_cloth_follow.rs`). Bones are closed meshes inside the flesh
 //! that hold the points round them exactly. Every edit is
 //! `ClothEdit::Follow`, the same as `operandi.physics.cloth.set
-//! attr:follow|followFrequency|followDamping|followMap|followBones|followBoneMargin|followSlide|followFibres`
+//! attr:follow|followFrequency|followDamping|followMap|followBones|followBoneMargin|followSlide|followFibres|followSurface`
 //! (UIC-225).
 //! Labels and defaults are provisional (PHYS-Q15).
 use crate::physics_force_ui::RowLights;
@@ -23,6 +23,8 @@ const FOLLOW_OFF: &str = "Switch Follow Animation on first";
 pub(crate) struct FollowChoices {
     pub maps: Vec<String>,
     pub meshes: Vec<(u64, String)>,
+    /// The other cloth items, whose simulated surface it can follow.
+    pub cloths: Vec<(u64, String)>,
 }
 
 /// Follow Animation, Frequency, Damping, Map, then the bones.
@@ -66,6 +68,7 @@ pub(crate) fn follow_rows(
                  the animation, lower swings looser, 0 is free. Without the map every point is \
                  pulled by the full spring",
             );
+        surface_row(ui, f, &choices.cloths);
         number(ui, "Slide", &mut f.slide, 0.01, 1.0, "").on_hover_text(
             "How freely the mesh slides along its animated surface: 0 keeps every point to its \
              place, 1 only keeps it on the surface, so a skin layer rides out and in with the \
@@ -73,6 +76,23 @@ pub(crate) fn follow_rows(
         );
         bone_rows(ui, f, &choices.meshes);
     });
+}
+
+/// Follow: the item's own animation, or another cloth's simulated
+/// surface (a skin on a body of flesh).
+fn surface_row(ui: &mut Ui, f: &mut FollowAnimation, cloths: &[(u64, String)]) {
+    let own = "Own Animation".to_string();
+    let mut shown: Vec<(u64, &str)> = vec![(0, own.as_str())];
+    shown.extend(cloths.iter().map(|(id, name)| (*id, name.as_str())));
+    if !shown.iter().any(|c| c.0 == f.surface) {
+        shown.push((f.surface, "(gone)"));
+    }
+    crate::option_row::choice(ui, "cloth-follow-surface", "Follow", &mut f.surface, &shown)
+        .response
+        .on_hover_text(
+            "What the points follow: the item's own animation, or another cloth's simulated \
+             surface, such as skin on a solid body of flesh. With Slide the skin slides over it",
+        );
 }
 
 /// Each bone with Remove, a mesh to add as a bone, Muscle Fibres and
@@ -169,6 +189,7 @@ pub(crate) fn follow_change(old: &FollowAnimation, new: &FollowAnimation) -> Opt
         (old.bone_margin != new.bone_margin).then_some(FollowEdit::BoneMargin(new.bone_margin)),
         (old.slide != new.slide).then_some(FollowEdit::Slide(new.slide)),
         (old.fibres != new.fibres).then_some(FollowEdit::Fibres(new.fibres)),
+        (old.surface != new.surface).then_some(FollowEdit::Surface(new.surface)),
     ];
     edits.into_iter().flatten().next().map(ClothEdit::Follow)
 }
@@ -178,6 +199,14 @@ pub(crate) fn follow_change(old: &FollowAnimation, new: &FollowAnimation) -> Opt
 pub(crate) fn bone_meshes(scene: &operandi_core::Scene, own: u64) -> Vec<(u64, String)> {
     (scene.items.iter())
         .filter(|i| i.id != own && !i.mesh.faces.is_empty())
+        .map(|i| (i.id, i.name.clone()))
+        .collect()
+}
+
+/// The cloth items other than `own`, by id and name.
+pub(crate) fn other_cloths(scene: &operandi_core::Scene, own: u64) -> Vec<(u64, String)> {
+    (scene.cloths())
+        .filter(|i| i.id != own)
         .map(|i| (i.id, i.name.clone()))
         .collect()
 }

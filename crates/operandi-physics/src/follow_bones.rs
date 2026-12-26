@@ -126,7 +126,7 @@ pub(crate) fn place_at(h: &Held, bones: &[FollowBone], (k0, k1): (usize, usize),
 }
 
 /// A triangle's frame: along its first edge, across, and its normal.
-fn frame(a: Vector, b: Vector, c: Vector) -> Matrix {
+pub(crate) fn frame(a: Vector, b: Vector, c: Vector) -> Matrix {
     let along = (b - a).normalize_or(Vector::X);
     let normal = (b - a).cross(c - a).normalize_or(Vector::Y);
     let across = normal.cross(along);
@@ -164,7 +164,7 @@ fn contains(p: Vector, bone: &FollowBone) -> bool {
 
 /// The barycentric weights of the point of triangle abc nearest `p`
 /// (Ericson, Real-Time Collision Detection §5.1.5).
-fn nearest_weights(p: Vector, a: Vector, b: Vector, c: Vector) -> [f32; 3] {
+pub(crate) fn nearest_weights(p: Vector, a: Vector, b: Vector, c: Vector) -> [f32; 3] {
     let (ab, ac, ap) = (b - a, c - a, p - a);
     let (d1, d2) = (ab.dot(ap), ac.dot(ap));
     if d1 <= 0.0 && d2 <= 0.0 {

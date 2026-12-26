@@ -38,7 +38,7 @@ use parry3d::math::Matrix;
 use rapier3d::math::Vector;
 use serde::{Deserialize, Serialize};
 
-use crate::cloth::{ClothDesc, ClothId};
+use crate::cloth::{ClothDesc, ClothFrame, ClothId};
 use crate::error::{PhysicsError, Result};
 
 /// One extension of a cloth: its kind and the kind's own settings.
@@ -147,6 +147,23 @@ pub trait ClothExtension: Send + Sync {
 
     /// The scratch for one frame, from the points where the frame starts.
     fn frame(&self, x: &[Vector]) -> Box<dyn ClothExtensionFrame + '_>;
+
+    /// The other cloth whose points this extension reads each frame (a
+    /// skin layer on a simulated body), if any.
+    fn reads_cloth(&self) -> Option<ClothId> {
+        None
+    }
+
+    /// [`frame`](Self::frame) with where the cloth of
+    /// [`reads_cloth`](Self::reads_cloth) was when the frame started (its
+    /// positions and velocities), when it is in the same world.
+    fn frame_reading(
+        &self,
+        x: &[Vector],
+        _read: Option<&ClothFrame>,
+    ) -> Box<dyn ClothExtensionFrame + '_> {
+        self.frame(x)
+    }
 }
 
 /// A point carried on others ([`ClothExtension::carried`]): it is at
@@ -255,8 +272,25 @@ pub(crate) type Extensions = Vec<Arc<dyn ClothExtension>>;
 /// The frames of a cloth's extensions for one frame.
 pub(crate) type Frames<'a> = Vec<Box<dyn ClothExtensionFrame + 'a>>;
 
-pub(crate) fn frames<'a>(extensions: &'a Extensions, x: &[Vector]) -> Frames<'a> {
-    extensions.iter().map(|e| e.frame(x)).collect()
+/// The frames of `extensions`, each that reads another cloth given its
+/// frame-start state from `cloths` (every cloth of the world, when one
+/// is read at all).
+pub(crate) fn frames<'a>(
+    extensions: &'a Extensions,
+    x: &[Vector],
+    cloths: Option<&[ClothFrame]>,
+) -> Frames<'a> {
+    (extensions.iter())
+        .map(|e| match (e.reads_cloth(), cloths) {
+            (Some(id), Some(all)) => e.frame_reading(x, all.iter().find(|c| c.cloth == id)),
+            _ => e.frame(x),
+        })
+        .collect()
+}
+
+/// Whether any of `extensions` reads another cloth each frame.
+pub(crate) fn reads_cloths(extensions: &Extensions) -> bool {
+    extensions.iter().any(|e| e.reads_cloth().is_some())
 }
 
 pub(crate) fn replace_springs(extensions: &Extensions) -> bool {

@@ -71,6 +71,7 @@ mod flip_world;
 mod follow_bones;
 mod follow_extension;
 mod follow_fibres;
+mod follow_surface;
 #[cfg(test)]
 mod follow_tests;
 mod forces;
@@ -156,8 +157,9 @@ pub use flip::{
     WATER_DENSITY,
 };
 pub use follow_bones::FollowBone;
-pub use follow_extension::FollowDesc;
+pub use follow_extension::{FollowDesc, KIND as FOLLOW_KIND};
 pub use follow_fibres::FollowFibre;
+pub use follow_surface::FollowSurface;
 pub use forces::{
     FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceSurface,
     ForceTrack, GoalDesc,

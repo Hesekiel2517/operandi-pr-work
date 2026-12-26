@@ -58,6 +58,11 @@ pub struct FollowAnimation {
     /// How much a fully tensed Muscle bone's fibres shorten the flesh
     /// round them, as a share of its length; 0 leaves fibres off.
     pub fibres: f64,
+    /// Another cloth item whose simulated surface the mesh follows in
+    /// place of its own animation (a skin on a body of flesh); 0 for
+    /// none.
+    #[serde(skip_serializing_if = "is_none")]
+    pub surface: u64,
     /// How freely the mesh slides along its animated surface, 0 to 1: a
     /// skin layer that rides out and in with the flesh under it but
     /// slides over it.
@@ -74,9 +79,14 @@ impl Default for FollowAnimation {
             bones: Vec::new(),
             bone_margin: 0.0,
             fibres: 0.0,
+            surface: 0,
             slide: 0.0,
         }
     }
+}
+
+fn is_none(id: &u64) -> bool {
+    *id == 0
 }
 
 impl FollowAnimation {
@@ -96,6 +106,7 @@ pub enum FollowEdit {
     BoneMargin(f64),
     Slide(f64),
     Fibres(f64),
+    Surface(u64),
 }
 
 impl FollowEdit {
@@ -109,6 +120,7 @@ impl FollowEdit {
             FollowEdit::BoneMargin(_) => "Bone Margin",
             FollowEdit::Slide(_) => "Follow Slide",
             FollowEdit::Fibres(_) => "Muscle Fibres",
+            FollowEdit::Surface(_) => "Follow Surface",
         }
     }
 
@@ -133,6 +145,7 @@ impl FollowEdit {
             FollowEdit::Bones(_) => Ok(()),
             FollowEdit::Slide(v) => between("Follow Slide", *v, 1.0),
             FollowEdit::Fibres(v) => between("Muscle Fibres", *v, MAX_FIBRES),
+            FollowEdit::Surface(_) => Ok(()),
         }
     }
 
@@ -151,6 +164,7 @@ impl FollowEdit {
             FollowEdit::BoneMargin(v) => f.bone_margin = *v,
             FollowEdit::Slide(v) => f.slide = *v,
             FollowEdit::Fibres(v) => f.fibres = *v,
+            FollowEdit::Surface(v) => f.surface = *v,
         }
     }
 
@@ -165,6 +179,7 @@ impl FollowEdit {
             "followBoneMargin": f.bone_margin,
             "followSlide": f.slide,
             "followFibres": f.fibres,
+            "followSurface": f.surface,
         })
     }
 }
@@ -196,8 +211,16 @@ pub fn follow_weights(mesh: &crate::Mesh, name: &str) -> Vec<f32> {
 /// The bone items of `followBones`'s value: an id, a list of ids, or
 /// their text ("3, 5"); empty or null clears them.
 pub(crate) fn bone_ids(a: &serde_json::Map<String, serde_json::Value>) -> Result<Vec<u64>> {
+    item_ids(a, "followBones")
+}
+
+/// The items of attribute `name`'s value, as [`bone_ids`] reads them.
+pub(crate) fn item_ids(
+    a: &serde_json::Map<String, serde_json::Value>,
+    name: &str,
+) -> Result<Vec<u64>> {
     use serde_json::Value;
-    let bad = || "followBones takes item ids".to_string();
+    let bad = || format!("{name} takes item ids");
     let one = |v: &Value| -> Result<u64> {
         match v {
             Value::Number(n) => n.as_u64().ok_or_else(bad),
@@ -220,7 +243,7 @@ pub(crate) fn bone_ids(a: &serde_json::Map<String, serde_json::Value>) -> Result
 }
 
 #[cfg(feature = "physics")]
-pub(crate) use sampler::add_follow;
+pub(crate) use sampler::{add_follow, follow_surfaces};
 
 #[cfg(feature = "physics")]
 mod sampler {
@@ -270,6 +293,7 @@ mod sampler {
             bones,
             slide: follow.slide as f32,
             fibres,
+            surface: None,
             triangles: if follow.slide > 0.0 {
                 triangles
             } else {
@@ -278,6 +302,48 @@ mod sampler {
         };
         cloth.extensions.push(desc.extension());
         Ok(())
+    }
+
+    /// Gives each cloth of `cloths` whose Follow follows another cloth's
+    /// surface that cloth's starting points and triangles; `follows` are
+    /// (follower, followed) item ids. A followed item that isn't cloth on
+    /// the same solver is a problem, named in the answer.
+    pub(crate) fn follow_surfaces(
+        scene: &Scene,
+        cloths: &mut [op::ClothDesc],
+        follows: &[(u64, u64)],
+    ) -> Vec<String> {
+        let mut problems = Vec::new();
+        for &(skin, body) in follows {
+            let name = |id: u64| scene.item(id).map_or_else(String::new, |i| i.name.clone());
+            let found = (cloths.iter().find(|c| c.id.0 == body)).map(|c| op::FollowSurface {
+                cloth: c.id,
+                triangles: c.triangles.clone(),
+                rest: c.points.clone(),
+            });
+            let Some(surface) = found.filter(|s| !s.triangles.is_empty()) else {
+                problems.push(format!(
+                    "{}: Follow Surface {} isn't a cloth with polygons on the same solver",
+                    name(skin),
+                    name(body)
+                ));
+                continue;
+            };
+            let Some(desc) = cloths.iter_mut().find(|c| c.id.0 == skin) else {
+                continue;
+            };
+            for ext in desc
+                .extensions
+                .iter_mut()
+                .filter(|e| e.kind == op::FOLLOW_KIND)
+            {
+                if let Ok(mut f) = ext.read::<op::FollowDesc>() {
+                    f.surface = Some(surface.clone());
+                    *ext = f.extension();
+                }
+            }
+        }
+        problems
     }
 
     /// How far from a muscle's line its fibres reach, in muscle radii.

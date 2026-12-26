@@ -71,6 +71,9 @@ struct Outside<'a> {
     grains: Option<&'a Grains>,
     /// The other cloths (`cloth_cloth.rs`).
     cloths: Option<&'a Others>,
+    /// Every cloth where the frame started, for an extension that reads
+    /// another cloth (`ClothExtension::reads_cloth`).
+    read: Option<&'a [ClothFrame]>,
 }
 use crate::cloth_liquid::{LiquidField, LiquidOf, Sheet, wet_cloth};
 use couple::{Press, Reaction};
@@ -510,6 +513,10 @@ impl ClothWorld {
         let field = (!self.liquids.is_empty()).then(|| LiquidField::new(&self.liquids, &now));
         // Where the frame before left every cloth (`cloth_cloth.rs`).
         let start = (self.sheets.len() > 1).then(|| state.to_vec());
+        // Where every cloth started, for extensions that read another.
+        let read = (self.cloths.iter())
+            .any(|r| extension::reads_cloths(&r.extensions))
+            .then(|| state.to_vec());
         let cloths = self.cloths.iter().zip(&self.attached).zip(&self.spans);
         for (((run, attached), spans), cloth) in cloths.zip(state.iter_mut()) {
             let removed = cloth.removed();
@@ -553,6 +560,7 @@ impl ClothWorld {
                     .map(|f| (f, pressed.as_slice())),
                 grains: grains.as_ref(),
                 cloths: others.as_ref(),
+                read: read.as_deref(),
             };
             // The card can't tell a body how hard the cloth pushed it, feel
             // a liquid, sand or another cloth or hold points on bodies, so
@@ -633,7 +641,7 @@ impl ClothWorld {
         // far enough (`cloth_self::Near`).
         let mut near = crate::cloth_self::Near::default();
         let holding = cloth.values.get(crate::values::HOLDING);
-        let mut more = extension::frames(&run.extensions, &x);
+        let mut more = extension::frames(&run.extensions, &x, outside.read);
         for k in 0..substeps {
             if abort.asked() {
                 return;

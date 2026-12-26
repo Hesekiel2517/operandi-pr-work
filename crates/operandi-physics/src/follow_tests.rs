@@ -33,6 +33,7 @@ fn follow(frames: Vec<Vec<Vec3>>, frequency: f32, damping: f32) -> FollowDesc {
         bones: Vec::new(),
         slide: 0.0,
         fibres: Vec::new(),
+        surface: None,
         triangles: Vec::new(),
     }
 }
@@ -410,6 +411,89 @@ fn a_fibre_has_to_match_its_frames() {
         reach: 0.1,
         contraction: 0.3,
         frequency: 5.0,
+    });
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
+    desc.extensions.push(f.extension());
+    assert!(Simulation::new(scene(desc, 3)).is_err());
+}
+
+/// A body sheet that follows targets rising 10 cm and moving 20 cm
+/// along X over the first half second, and a skin sheet 2 cm over it
+/// following the body's simulated surface with `slide`. Returns the
+/// skin's mean rise and mean shift along X at the end, and the body's.
+fn skin_on_body(slide: f32) -> ((f32, f32), (f32, f32)) {
+    const BODY: u64 = CLOTH + 1;
+    let (points, triangles) = grid(6, 0.4, [0.0, 1.0, 0.0], false);
+    let last = SECOND;
+    let frames: Vec<Vec<Vec3>> = (1..=last)
+        .map(|f| {
+            let k = ((f - 1) as f32 / (SECOND / 2) as f32).min(1.0);
+            (points.iter())
+                .map(|p| [p[0] + 0.2 * k, p[1] + 0.1 * k, p[2]])
+                .collect()
+        })
+        .collect();
+    let calm = |d: &mut ClothDesc| {
+        d.gravity_scale = 0.0;
+        d.drag_normal = 0.0;
+        d.drag_tangent = 0.0;
+        d.collide = false;
+    };
+    let mut body = ClothDesc::new(ClothId(BODY), points.clone(), triangles.clone());
+    body.extensions.push(follow(frames, 30.0, 1.0).extension());
+    calm(&mut body);
+    let skin_points: Vec<Vec3> = points.iter().map(|p| [p[0], p[1] + 0.02, p[2]]).collect();
+    let mut skin = ClothDesc::new(ClothId(CLOTH), skin_points.clone(), triangles.clone());
+    let mut f = follow(vec![skin_points.clone(); last as usize], 15.0, 1.0);
+    f.slide = slide;
+    f.surface = Some(FollowSurface {
+        cloth: ClothId(BODY),
+        triangles,
+        rest: points.clone(),
+    });
+    skin.extensions.push(f.extension());
+    calm(&mut skin);
+    let mut setup = scene(skin, last);
+    setup.cloths.push(body);
+    let sim = run(setup, last);
+    let state = &sim.frame(last).unwrap().state.cloths;
+    let moved = |id: u64, from: &[Vec3]| {
+        let end = &state.iter().find(|c| c.cloth.0 == id).unwrap().positions;
+        let mean = |k: usize| {
+            end.iter().zip(from).map(|(e, p)| e[k] - p[k]).sum::<f32>() / from.len() as f32
+        };
+        (mean(1), mean(0))
+    };
+    (moved(CLOTH, &skin_points), moved(BODY, &points))
+}
+
+#[test]
+fn a_skin_rides_on_a_simulated_body_and_slides_over_it() {
+    let (skin, body) = skin_on_body(0.0);
+    assert!(
+        (body.0 - 0.1).abs() < 0.01 && (body.1 - 0.2).abs() < 0.01,
+        "body {body:?}"
+    );
+    assert!(
+        (skin.0 - 0.1).abs() < 0.01 && (skin.1 - 0.2).abs() < 0.02,
+        "skin goes along {skin:?}"
+    );
+    let (skin, _) = skin_on_body(1.0);
+    assert!(
+        (skin.0 - 0.1).abs() < 0.01,
+        "it still rides up with the body: {skin:?}"
+    );
+    assert!(skin.1.abs() < 0.03, "it slides over the body: {skin:?}");
+}
+
+#[test]
+fn a_cloth_cant_follow_its_own_surface() {
+    let (points, triangles) = box_points(1);
+    let mut f = follow(vec![points.clone()], 5.0, 0.5);
+    f.surface = Some(FollowSurface {
+        cloth: ClothId(CLOTH),
+        triangles: triangles.clone(),
+        rest: points.clone(),
     });
     let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
     desc.extensions.push(f.extension());

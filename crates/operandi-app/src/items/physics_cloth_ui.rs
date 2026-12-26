@@ -55,6 +55,7 @@ impl Operandi {
             let choices = follow::FollowChoices {
                 maps: follow::weight_maps(&item.mesh),
                 meshes: follow::bone_meshes(&self.editor.scene, item.id),
+                cloths: follow::other_cloths(&self.editor.scene, item.id),
             };
             follow::follow_rows(ui, &mut next, &choices, &light);
         });

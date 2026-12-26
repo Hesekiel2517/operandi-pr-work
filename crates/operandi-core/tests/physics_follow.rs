@@ -550,3 +550,73 @@ fn a_tensed_muscles_fibres_gather_the_flesh_toward_its_middle() {
     let set = format!("operandi.physics.cloth.set item:{flesh} attr:followFibres value:");
     assert!(err(&mut e, &format!("{set}0.95")).contains("between 0 and 0.9"));
 }
+
+/// A body sheet keyed 20 cm along X and 10 cm up over frames 1 to 10,
+/// following its animation, and a skin sheet 2 cm over it following the
+/// body's simulated surface with Follow Slide `slide`. Returns how far
+/// the skin's points moved along X and up by frame 30, on average.
+fn skin_over_body(slide: f64) -> (f64, f64) {
+    let mut e = Editor::default();
+    let sheet_at = |e: &mut Editor, y: f64| {
+        e.scene.new_mesh().unwrap();
+        let id = last(e);
+        let item = e.scene.item_mut(id).unwrap();
+        item.mesh = sheet().into();
+        item.transform.translation = DVec3::new(0., y, 0.);
+        id
+    };
+    let body = sheet_at(&mut e, 1.0);
+    let skin = sheet_at(&mut e, 1.02);
+    for (frame, x, y) in [(1, 0.0, 1.0), (10, 0.2, 1.1)] {
+        for (axis, v) in [("X", x), ("Y", y)] {
+            ok(
+                &mut e,
+                &format!("operandi.key.add channel:{body}:pos.{axis} frame:{frame} value:{v}"),
+            );
+        }
+    }
+    for (id, more) in [
+        (body, vec!["attr:followFrequency value:30".to_string()]),
+        (
+            skin,
+            vec![
+                "attr:followFrequency value:15".to_string(),
+                format!("attr:followSurface value:{body}"),
+                format!("attr:followSlide value:{slide}"),
+            ],
+        ),
+    ] {
+        ok(&mut e, &format!("operandi.physics.cloth.make item:{id}"));
+        let mut sets = vec![
+            "attr:follow value:true".to_string(),
+            "attr:followDamping value:1".to_string(),
+            "attr:gravityScale value:0".to_string(),
+            "attr:collide value:false".to_string(),
+        ];
+        sets.extend(more);
+        for set in sets {
+            ok(
+                &mut e,
+                &format!("operandi.physics.cloth.set item:{id} {set}"),
+            );
+        }
+    }
+    ok(&mut e, "operandi.physics.simulate frame:30");
+    let rest = shown_at(&mut e, skin, 1);
+    let end = shown_at(&mut e, skin, 30);
+    let moved: DVec3 = end.iter().zip(&rest).map(|(e, r)| *e - *r).sum();
+    let moved = moved / rest.len() as f64;
+    (moved.x, moved.y)
+}
+
+#[test]
+fn a_skin_follows_a_simulated_body_and_slides_over_it() {
+    let (along, up) = skin_over_body(0.0);
+    assert!(
+        (along - 0.2).abs() < 0.02 && (up - 0.1).abs() < 0.01,
+        "it goes with the body: {along} {up}"
+    );
+    let (along, up) = skin_over_body(1.0);
+    assert!((up - 0.1).abs() < 0.01, "it rides up with the body: {up}");
+    assert!(along.abs() < 0.03, "it slides over it: {along}");
+}

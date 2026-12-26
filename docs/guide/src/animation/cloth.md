@@ -67,7 +67,9 @@ A [Muscle](../rigging/muscles.md) works as a bone too, since a bone is read as i
 
 **Slide** lets a layer keep to its animated surface but move along it. At 0 every point is pulled to its own place; at 1 only the pull out from or into the surface is left, so the layer rides out and in with what is under it but slides over it. Use it for skin: give the skin mesh its rig and **Muscle Push** as usual, make it cloth, turn on **Follow Animation** with **Slide** near 1, and it swells over the muscles and slides across them, bunching into folds where it is pushed together (more **Bend** gives broader folds). Slide works on the mesh's own points; the inside of a solid body follows in full.
 
-The commands are `operandi.physics.cloth.set attr:follow value:true`, and `attr:followFrequency`, `attr:followDamping`, `attr:followMap`, `attr:followBones` (an item id or a list such as `value:"3,5"`; `value:none` clears them) `attr:followBoneMargin` (metres) and `attr:followSlide` (0 to 1) and `attr:followFibres` (0 to 0.9).
+**Follow** picks what the points follow: **Own Animation**, or another cloth on the same Dynamics Solver. Pick the solid body of flesh there and the skin follows the flesh as it is simulated, jiggle and all, instead of its own animation. Each skin point keeps its distance from the flesh's surface under it; with **Slide** near 1 it slides over the flesh instead of keeping to one spot, and bunches where it is pushed together. Turn **Collisions** off on the skin when it sits right on the flesh, so the two don't push each other apart. The skin reads the flesh where each frame starts, so on very fast motion it trails the flesh by up to a frame, and it doesn't push back on the flesh.
+
+The commands are `operandi.physics.cloth.set attr:follow value:true`, and `attr:followFrequency`, `attr:followDamping`, `attr:followMap`, `attr:followBones` (an item id or a list such as `value:"3,5"`; `value:none` clears them) `attr:followBoneMargin` (metres) and `attr:followSlide` (0 to 1) , `attr:followFibres` (0 to 0.9) and `attr:followSurface` (a cloth item's id; `value:none` for its own animation).
 
 ## Pin points
 

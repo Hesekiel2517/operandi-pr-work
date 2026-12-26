@@ -40,13 +40,14 @@
 use rapier3d::math::Vector;
 use serde::{Deserialize, Serialize};
 
-use crate::cloth::ClothDesc;
+use crate::cloth::{ClothDesc, ClothFrame, ClothId};
 use crate::cloth_extension::{
     ClothExtension, ClothExtensionDesc, ClothExtensionFrame, ClothSubstep,
 };
 use crate::error::{PhysicsError, Result};
 use crate::follow_bones::{FollowBone, Held};
 use crate::follow_fibres::{FollowFibre, Pulled};
+use crate::follow_surface::{Bound, FollowSurface, Moving};
 use crate::setup::Vec3;
 
 /// The kind name a cloth lists Follow Animation by. Never changes once a
@@ -89,8 +90,12 @@ pub struct FollowDesc {
     /// (`follow_fibres.rs`), on the same frames.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fibres: Vec<FollowFibre>,
+    /// Another cloth whose simulated surface the mesh follows in place of
+    /// its own animation (`follow_surface.rs`): a skin on a body.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<FollowSurface>,
     /// The mesh's triangles, for the surface's normals; needed when
-    /// `slide` is above 0.
+    /// `slide` is above 0 (without a `surface`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub triangles: Vec<[u32; 3]>,
 }
@@ -153,7 +158,10 @@ impl FollowDesc {
         if !(0.0..=1.0).contains(&self.slide) {
             return bad("the slide is between 0 and 1");
         }
-        if self.slide > 0.0 && self.triangles.is_empty() {
+        if let Some(surface) = &self.surface {
+            surface.validate(id)?;
+        }
+        if self.slide > 0.0 && self.triangles.is_empty() && self.surface.is_none() {
             return bad("sliding needs the mesh's triangles");
         }
         if self.triangles.iter().flatten().any(|&v| v as usize >= n) {
@@ -173,6 +181,7 @@ pub(crate) fn make(desc: &ClothExtensionDesc) -> Result<Box<dyn ClothExtension>>
         held: Vec::new(),
         pulled: Vec::new(),
         normals: Vec::new(),
+        bound: Vec::new(),
     }))
 }
 
@@ -201,11 +210,19 @@ struct Follow {
     /// Per frame, each mesh point's surface normal (empty unless it
     /// slides).
     normals: Vec<Vec<Vector>>,
+    /// Per mesh point, where it is bound on the followed surface (empty
+    /// without one).
+    bound: Vec<Bound>,
 }
 
 impl Follow {
-    /// Mesh point `j`'s target `t` through the step into `frame`.
-    fn mesh_target(&self, frame: i32, t: f32, j: usize) -> Vector {
+    /// Mesh point `j`'s target `t` through the step into `frame`: on the
+    /// followed surface where it was bound, when `on` is that surface
+    /// this frame, else its own animation.
+    fn mesh_target(&self, frame: i32, t: f32, j: usize, on: Option<&Moving>) -> Vector {
+        if let (Some(m), Some(s), Some(b)) = (on, &self.desc.surface, self.bound.get(j)) {
+            return m.bound_place(s, b, t);
+        }
         let last = self.desc.frames.len() as i32 - 1;
         let at = |f: i32| -> Vector {
             let k = (f - self.desc.first_frame).clamp(0, last) as usize;
@@ -223,15 +240,15 @@ impl Follow {
     }
 
     /// Point `i`'s target `t` through the step into `frame`.
-    fn target(&self, frame: i32, t: f32, i: usize) -> Vector {
+    fn target(&self, frame: i32, t: f32, i: usize, on: Option<&Moving>) -> Vector {
         let n = self.desc.points();
         if i < n {
-            return self.mesh_target(frame, t, i);
+            return self.mesh_target(frame, t, i, on);
         }
         let a = &self.added[i - n];
         let start = |j: u32| -> Vector { self.desc.frames[0][j as usize].into() };
         let moved: Vector = (a.by.iter())
-            .map(|&(j, w)| (self.mesh_target(frame, t, j as usize) - start(j)) * w)
+            .map(|&(j, w)| (self.mesh_target(frame, t, j as usize, on) - start(j)) * w)
             .sum();
         a.rest + moved
     }
@@ -267,7 +284,9 @@ impl ClothExtension for Follow {
         let mut pulled = crate::follow_fibres::bind(&rest, &self.desc.fibres);
         pulled.retain(|p| (self.held.binary_search_by_key(&p.point, |h| h.point)).is_err());
         self.pulled = pulled;
-        if self.desc.slide > 0.0 {
+        if let Some(surface) = &self.desc.surface {
+            self.bound = crate::follow_surface::bind(&start, surface);
+        } else if self.desc.slide > 0.0 {
             self.normals = (self.desc.frames.iter())
                 .map(|f| normals(f, &self.desc.triangles))
                 .collect();
@@ -279,6 +298,27 @@ impl ClothExtension for Follow {
         Box::new(FollowFrame {
             follow: self,
             t: 0.0,
+            on: None,
+        })
+    }
+
+    fn reads_cloth(&self) -> Option<ClothId> {
+        self.desc.surface.as_ref().map(|s| s.cloth)
+    }
+
+    fn frame_reading(
+        &self,
+        x: &[Vector],
+        read: Option<&ClothFrame>,
+    ) -> Box<dyn ClothExtensionFrame + '_> {
+        let n = self.desc.points().min(x.len());
+        let on = (self.desc.surface.as_ref())
+            .zip(read)
+            .and_then(|(s, r)| Moving::of(s, r, &x[..n]));
+        Box::new(FollowFrame {
+            follow: self,
+            t: 0.0,
+            on,
         })
     }
 }
@@ -324,6 +364,8 @@ fn nearest(p: Vector, points: &[Vector]) -> Vec<(u32, f32)> {
 struct FollowFrame<'a> {
     follow: &'a Follow,
     t: f32,
+    /// The followed surface this frame, when there is one.
+    on: Option<Moving>,
 }
 
 impl ClothExtensionFrame for FollowFrame<'_> {
@@ -332,6 +374,10 @@ impl ClothExtensionFrame for FollowFrame<'_> {
         // Where the substep began, as a share of the frame.
         let t0 = std::mem::replace(&mut self.t, s.t);
         let step = f.step(s.frame);
+        if let Some(m) = self.on.as_mut() {
+            m.time(s.h, s.t);
+        }
+        let on = self.on.as_ref();
         let mut next_held = f.held.iter().peekable();
         let omega = std::f32::consts::TAU * f.desc.frequency;
         for i in 0..s.x.len().min(f.weight.len()) {
@@ -347,7 +393,14 @@ impl ClothExtensionFrame for FollowFrame<'_> {
             if w <= 0.0 || omega <= 0.0 || s.h <= 0.0 {
                 continue;
             }
-            let (to, from) = (f.target(s.frame, s.t, i), f.target(s.frame, t0, i));
+            let (to, from) = (f.target(s.frame, s.t, i, on), f.target(s.frame, t0, i, on));
+            let springs = (omega * w.sqrt(), s.h, f.desc.damping);
+            if let Some(pull) =
+                f.on_surface((i, w, on), (to, from), (s.x[i], s.prev[i]), springs, s.t)
+            {
+                s.x[i] += pull;
+                continue;
+            }
             let pull = if w >= HELD && !f.unweighted {
                 to - s.x[i]
             } else {
@@ -372,6 +425,46 @@ impl ClothExtensionFrame for FollowFrame<'_> {
 }
 
 impl Follow {
+    /// The pull on mesh point `i` (weight `w`) at `x` toward the followed
+    /// surface `on`: whole along the normal under it, to keep its distance
+    /// from the surface wherever it has slid; toward `to`, where it was
+    /// bound, by the share `1 - slide` along the surface. `None` for an
+    /// added point or without a surface this frame.
+    fn on_surface(
+        &self,
+        (i, w, on): (usize, f32, Option<&Moving>),
+        (to, from): (Vector, Vector),
+        (x, prev): (Vector, Vector),
+        (om, h, damping): (f32, f32, f32),
+        t: f32,
+    ) -> Option<Vector> {
+        let (on, surface, b) = (on?, self.desc.surface.as_ref()?, self.bound.get(i)?);
+        let (n, gap) = on.normal_gap(surface, (i, b), x, t)?;
+        let (a, k) = if w >= HELD && !self.unweighted {
+            (f32::INFINITY, 0.0)
+        } else {
+            (om * om * h * h, 2.0 * damping * om * h)
+        };
+        let share = |off: f32, slip: f32| -> f32 {
+            if a.is_infinite() {
+                off
+            } else {
+                (off * a + slip * k) / (1.0 + a + k)
+            }
+        };
+        let slip = (to - from) - (x - prev);
+        let along_normal = n * share(gap, n.dot(slip));
+        let off = to - x;
+        let tangent = |v: Vector| v - n * n.dot(v);
+        let (off_t, slip_t) = (tangent(off), tangent(slip));
+        let along = if a.is_infinite() {
+            off_t
+        } else {
+            (off_t * a + slip_t * k) / (1.0 + a + k)
+        };
+        Some(along_normal + along * (1.0 - self.desc.slide))
+    }
+
     /// `pull` on mesh point `i` with the share `slide` of it along the
     /// animated surface dropped; other points' pull is whole.
     fn slid(&self, pull: Vector, (k0, k1): (usize, usize), t: f32, i: usize) -> Vector {
