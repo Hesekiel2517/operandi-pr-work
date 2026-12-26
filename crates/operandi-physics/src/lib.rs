@@ -315,6 +315,8 @@ mod joint_couple_tests;
 #[cfg(test)]
 mod mesh_container_tests;
 #[cfg(test)]
+mod mesh_skin_tests;
+#[cfg(test)]
 mod mpm_contact_tests;
 #[cfg(test)]
 mod mpm_couple_tests;

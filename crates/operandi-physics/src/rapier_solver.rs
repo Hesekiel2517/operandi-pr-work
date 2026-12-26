@@ -141,6 +141,7 @@ impl RapierSolver {
                 b.recompute_mass_properties_from_colliders(&world.colliders);
             }
         }
+        thicken_meshes(&mut world);
         shapes.retain_only(setup.colliders.iter().map(|c| &c.shape));
         // A joint on a piece of a compound hangs on the compound's body.
         let handles: Vec<(BodyId, RigidBodyHandle, Pose)> = setup
@@ -786,6 +787,51 @@ fn fast_body_substeps(
         }
     }
     needed.min(set.saturating_mul(MAX_FAST_SUBSTEP_FACTOR))
+}
+
+/// A mesh collider left at margin 0 keeps bodies this share of the
+/// thinnest dynamic shape's half size off its triangles.
+const MESH_SKIN_SHARE: f32 = 1.5;
+
+/// The automatic margin of a mesh is at most this, m: what a body rests
+/// above a mesh floor with nothing on it.
+const MAX_MESH_SKIN: f32 = 0.004;
+
+/// Gives every mesh collider left at margin 0 a margin: one and a half
+/// times the half size of the thinnest dynamic shape in the scene, at
+/// most [`MAX_MESH_SKIN`].
+///
+/// A mesh has no thickness. A body pressed into it past its own middle
+/// (a small stone under a pile on a drum's wall) finds the far side
+/// nearer, and the contact pushes it on through. In a drum of 400 stones
+/// from 1 to 6 cm turning at 20 rpm, 15 small ones went through the
+/// wall in 2 s, at any substep or iteration count. Rapier's contact skin
+/// keeps bodies the margin off the triangles, so a body has to sink in
+/// more than its whole half size again before it can cross: none
+/// crossed in 6 s. Four 1 cm pebbles under a 35 kg plate went
+/// through a mesh floor within a second; now they rest 2 mm above it.
+/// A body rests up to the margin above a mesh (less under load), so the
+/// margin stays small: under the smallest body's size, and 4 mm at most.
+/// A margin set on the collider is kept as it is.
+fn thicken_meshes(world: &mut PhysicsWorld) {
+    let dynamic = |c: &Collider| {
+        c.parent()
+            .and_then(|b| world.bodies.get(b))
+            .is_some_and(|b| b.is_dynamic())
+    };
+    let thinnest = (world.colliders.iter())
+        .filter(|(_, c)| dynamic(c) && c.shape().as_composite_shape().is_none())
+        .map(|(_, c)| c.shape().ccd_thickness())
+        .fold(f32::MAX, f32::min);
+    if thinnest == f32::MAX {
+        return;
+    }
+    let skin = (MESH_SKIN_SHARE * thinnest).min(MAX_MESH_SKIN);
+    for (_, collider) in world.colliders.iter_mut() {
+        if collider.shape().as_trimesh().is_some() && collider.contact_skin() == 0.0 {
+            collider.set_contact_skin(skin);
+        }
+    }
 }
 
 /// One moving body, for [`fast_body_substeps`].
