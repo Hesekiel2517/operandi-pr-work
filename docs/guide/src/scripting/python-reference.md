@@ -368,6 +368,14 @@ The active project, read-only, as a dict: name, root and folders (renders, cache
 
 Where the open scene is saved, read-only, as a dict: path and name (None before its first save) and modified (it has unsaved changes). For a kit that names what it writes after the scene. Only the app answers it.
 
+### `operandi.write_vdb(path, dims, origin, voxel_size, grids, cutoff=1e-3, kit=None)`
+
+Writes grids as an OpenVDB file at path and gives the bytes written.
+
+dims is (nx, ny, nz) voxels, origin the corner of voxel (0, 0, 0) in metres, voxel_size the voxel's width. grids maps a name ("density", "temperature", "flame", "fuel", "vel", ...) to a float32 buffer (a numpy array, array('f'), bytes) of nx*ny*nz values, x fastest, then y, then z; a vec3 grid is ("vec3", buffer) with three values per voxel. Leaves with no voxel further than cutoff from 0 are left out.
+
+Inside a kit's own code (or with kit=) path must lie in one of the kit's [permissions] folders. Bad input raises ValueError, a path outside the folders PermissionError; nothing is written then. The file is written under a temporary name and renamed, so a VDB Volume showing it never reads half a file.
+
 ### `operandi.post(fn, label="Kit", kit=None)`
 
 Runs fn() on Operandi's turn, as its own undo step named label. Any thread may post (a socket thread, a timer); fn itself may call everything in this module. Inside a kit's code kit= is known.

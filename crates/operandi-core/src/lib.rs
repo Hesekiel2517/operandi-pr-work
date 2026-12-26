@@ -168,7 +168,7 @@ pub use scene_items::{
     splat_bake_sequence, splat_item, stamped_items, static_mesh, statistics, statistics_edit,
     transform_stack, transform_stack_commands, usd_origin, vdb_write, vertex_color,
     vertex_map_names, vertex_map_order, volume, volume_bricks, volume_memory, volume_sequence,
-    weight_map_edit, weight_map_falloff, weight_map_math, weight_map_values,
+    volume_write, weight_map_edit, weight_map_falloff, weight_map_math, weight_map_values,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};
@@ -381,7 +381,8 @@ pub use kits::kit_structure;
 pub use kits::{
     command_query, kit_commands, kit_falloff_decl, kit_falloff_weights, kit_falloffs, kit_folder,
     kit_import, kit_live, kit_manifest, kit_reference, kit_render, kit_tool_background,
-    kit_tool_decl, kit_tool_events, kit_tools, live_delta, render_renderer, render_snapshot,
+    kit_tool_decl, kit_tool_events, kit_tools, kit_write_folders, live_delta, render_renderer,
+    render_snapshot,
 };
 pub mod meshblend;
 pub use axis_slice::{AxisSlice, AxisSliceMode, axis_slice_bounds, axis_slice_planes};

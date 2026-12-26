@@ -1268,6 +1268,45 @@ def scene_file():
     answers it."""
     return query("operandi.scene.file")
 
+# -- volumes (docs/KITS.md, "Volumes") -----------------------------------------
+
+def _volume_grids(grids):
+    if not isinstance(grids, dict) or not grids:
+        raise ValueError("grids is a dict of name -> float32 buffer")
+    out = []
+    for name, values in grids.items():
+        kind = "float"
+        if isinstance(values, tuple) and len(values) == 2 and values[0] == "vec3":
+            kind, values = "vec3", values[1]
+        out.append((str(name), kind, values))
+    return out
+
+
+def _volume_kit(kit):
+    return kit or getattr(_kit_local, "kit", None)
+
+
+def write_vdb(path, dims, origin, voxel_size, grids, cutoff=1e-3, kit=None):
+    """Writes grids as an OpenVDB file at path and gives the bytes written.
+
+    dims is (nx, ny, nz) voxels, origin the corner of voxel (0, 0, 0) in
+    metres, voxel_size the voxel's width. grids maps a name ("density",
+    "temperature", "flame", "fuel", "vel", ...) to a float32 buffer (a
+    numpy array, array('f'), bytes) of nx*ny*nz values, x fastest, then y,
+    then z; a vec3 grid is ("vec3", buffer) with three values per voxel.
+    Leaves with no voxel further than cutoff from 0 are left out.
+
+    Inside a kit's own code (or with kit=) path must lie in one of the
+    kit's [permissions] folders. Bad input raises ValueError, a path
+    outside the folders PermissionError; nothing is written then. The file
+    is written under a temporary name and renamed, so a VDB Volume showing
+    it never reads half a file."""
+    written = _operandi.volume_write(
+        str(path), tuple(int(d) for d in dims), tuple(float(o) for o in origin),
+        float(voxel_size), _volume_grids(grids), float(cutoff), _volume_kit(kit))
+    return written
+
+
 # -- kits (kit API 2, docs/KITS.md) ------------------------------------------
 
 import collections as _collections
@@ -1296,6 +1335,12 @@ class _Kit:
         self.name = name
         self.folder = folder
         self.python_folder = python_folder
+
+    @property
+    def folders(self):
+        """The kit's [permissions] folders on this computer ({cache}/...
+        expanded), where write_vdb may write."""
+        return list(_operandi.kit_folders(self.id))
 
     def __repr__(self):
         return "Kit({!r})".format(self.id)
