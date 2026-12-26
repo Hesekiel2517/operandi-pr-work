@@ -71,6 +71,12 @@ Locators** in the view's options (**O**) to see them.
 | **Shift+Ctrl**-click a second polygon (**Shift+Cmd** on a Mac) | Select the rectangle of polygons between the two |
 | Click empty space | Clear the selection |
 
+Clicking near several vertices selects every one you can see within reach of
+the pointer, not just the nearest. **Shift**-click adds and **Control**-click
+removes the same ones. To pick a single vertex in a dense mesh, zoom in, or make
+**Preferences > Input > Selection > Selection Hit Size** smaller. An edge click takes only
+the closest edge.
+
 In a **Wireframe** view, a click reaches vertices and edges on the far side
 of the mesh too. It selects every vertex within reach of the pointer, front
 and back, or the edge closest to the pointer, whichever side it is on. Edges
