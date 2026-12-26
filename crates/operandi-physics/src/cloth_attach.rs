@@ -6,21 +6,24 @@
 //! frame at the start frame. On a body the cloth can't move (static,
 //! kinematic, or a dynamic one it doesn't carry this frame) the point is
 //! put there every substep, like a pinned point on its pin frame. On a
-//! dynamic body the pull goes both ways. The point weighs as much as the
-//! body while the springs are solved, so a light rope can't stretch away
-//! from a heavy load (a chain of light points pulling on a heavy end
-//! barely holds it). Every substep the point starts on the body; how far
-//! the springs and contacts then move it is how far the body has to
-//! follow, and the body takes the impulse that moves it there at the
-//! point (`Carried::take_push`, as for cloth that pushes a body,
-//! `cloth_couple.rs`). At the end of the frame the solver's body is moved
-//! to where the cloth left it.
+//! dynamic body the pull goes both ways. The points on one body share its
+//! mass while the springs are solved, each weighing its share of the body
+//! on top of its own, so a light rope can't stretch away from a heavy load
+//! (a chain of light points pulling on a heavy end barely holds it) and a
+//! body held by many points isn't counted many times. Every substep each
+//! point starts on the body; how far the springs and contacts then move
+//! it is how far the body has to follow there. The body takes all its
+//! points' moves at once ([`follow_points`]): points pulling evenly move
+//! it along, one point off its centre also turns it (`Carried::take_push`,
+//! as for cloth that pushes a body, `cloth_couple.rs`). At the end of the
+//! frame the solver's body is moved to where the cloth left it.
 //!
 //! Own design. One thread, attachments in order: the same input gives the
 //! same bits.
 
-use parry3d::math::Vector;
+use parry3d::math::{Matrix, Vector};
 
+use crate::avbd_math::System6;
 use crate::carry::Afloat;
 use crate::cloth::ClothDesc;
 use crate::rapier_solver::rapier_pose;
@@ -42,12 +45,17 @@ pub(crate) struct Attached {
     /// The body's mass as this cloth sees it, kg (0 when it isn't
     /// dynamic): times [`Attached::share`]'s count of cloths.
     pub mass: f32,
+    /// The share of the body's mass this point carries: the body's mass
+    /// (as this cloth sees it) over the number of points of this cloth
+    /// attached to it, so the springs weigh the body once however many
+    /// points hold it.
+    pub share: f32,
     /// 1 over how many cloths are attached to the body. The cloths step
     /// one after another from the same start, and each moved the body as
     /// if it hung there alone: with several leaves round one core, they
     /// all corrected the same sag and threw the core off together. Each
     /// now gives its share, and sees the body that much heavier.
-    pub share: f32,
+    pub cloth_share: f32,
 }
 
 /// Every attached point of `desc`, with its place on its body at the
@@ -83,13 +91,25 @@ pub(crate) fn attached(
                 local: start.inverse().transform_point(Vector::from_array(*p)),
                 dynamic: dynamic && mass > 0.0,
                 mass: mass * sharing,
-                share: 1.0 / sharing,
+                share: mass * sharing,
+                cloth_share: 1.0 / sharing,
             });
         }
     }
     out.sort_by_key(|a| a.point);
     out.dedup_by_key(|a| a.point);
+    share_out(&mut out);
     out
+}
+
+/// Spreads each body's mass over the points attached to it.
+fn share_out(attached: &mut [Attached]) {
+    let counts: Vec<usize> = (attached.iter())
+        .map(|a| attached.iter().filter(|b| b.body == a.body).count())
+        .collect();
+    for (a, count) in attached.iter_mut().zip(counts) {
+        a.share = a.mass / count.max(1) as f32;
+    }
 }
 
 /// A body's mass from its mass setting and its colliders' shapes.
@@ -105,7 +125,7 @@ pub(crate) fn body_mass<'a>(
 
 /// The inverse masses the springs see: an attached point on a body the
 /// cloth can't move holds still (0), one on a dynamic body weighs the
-/// point and the body together.
+/// point and its share of the body together.
 pub(crate) fn weigh(attached: &[Attached], mass: &[f32], inv_mass: &mut [f32]) {
     for a in attached {
         let i = a.point as usize;
@@ -113,7 +133,7 @@ pub(crate) fn weigh(attached: &[Attached], mass: &[f32], inv_mass: &mut [f32]) {
             continue;
         }
         inv_mass[i] = if a.dynamic {
-            1.0 / (mass[i] + a.mass).max(TINY)
+            1.0 / (mass[i] + a.share).max(TINY)
         } else {
             0.0
         };
@@ -150,21 +170,58 @@ pub(crate) fn snap(
         .collect()
 }
 
+/// Moves every attached point on a body the cloth carries on by what the
+/// cloth has given that body so far, over the substep of `dt` seconds
+/// (`anchors` and `x`): where the body is about to be, which
+/// `Afloat::bodies_at` doesn't put it yet ([`Afloat::move_on`] moves it
+/// after the step). Measured from where it was, a load the rope had just
+/// caught moved on twice as fast as it should and bounced off the rope's
+/// end every frame.
+pub(crate) fn lead(
+    attached: &[Attached],
+    afloat: &Afloat,
+    dt: f32,
+    anchors: &mut [Option<Vector>],
+    x: &mut [Vector],
+) {
+    for (a, anchor) in attached.iter().zip(anchors.iter_mut()) {
+        let Some(at) = anchor.as_mut() else {
+            continue;
+        };
+        let Some(n) = a.dynamic.then(|| afloat.holding(a.body)).flatten() else {
+            continue;
+        };
+        let (dv, dw) = afloat.carried[n].changed();
+        let ahead = (dv + dw.cross(*at - afloat.com[n])) * dt;
+        if !ahead.is_finite() {
+            continue;
+        }
+        *at += ahead;
+        if let Some(p) = x.get_mut(a.point as usize) {
+            *p = *at;
+        }
+    }
+}
+
 /// The springs and contacts have moved the points this substep of `dt`
-/// seconds (from `prev`): each dynamic body the cloth carries takes, at
-/// its attached points, the impulse that makes the body there move as the
-/// point moved, and is moved onto them (on average, when it has several).
-/// A body the cloth doesn't carry keeps its point instead. The spring
-/// solve already moved the point as heavy as point and body together, so
-/// the body taking the point's motion is the two moving as one.
+/// seconds: each dynamic body the cloth carries changes its motion so that
+/// its attached points move as they were moved off it (how far each one
+/// moved off its place on the body, over `dt`), all of them at once
+/// ([`follow_points`]), and is moved onto them (on average, when it has
+/// several). The spring solve already moved each point as heavy as the
+/// point and its share of the body. A body the cloth doesn't carry keeps
+/// its point instead.
 pub(crate) fn pull(
     attached: &[Attached],
     anchors: &[Option<Vector>],
     afloat: &mut Afloat,
-    (dt, prev): (f32, &[Vector]),
+    dt: f32,
     x: &mut [Vector],
 ) {
-    let mut gaps = vec![(Vector::ZERO, 0u32); afloat.carried.len()];
+    let bodies = afloat.carried.len();
+    let mut gaps = vec![(Vector::ZERO, 0u32); bodies];
+    let mut moves: Vec<Vec<PointMove>> = vec![Vec::new(); bodies];
+    let mut cloth_shares = vec![1.0f32; bodies];
     for (a, anchor) in attached.iter().zip(anchors) {
         let i = a.point as usize;
         let (Some(anchor), Some(p)) = (*anchor, x.get(i).copied()) else {
@@ -175,29 +232,86 @@ pub(crate) fn pull(
             x[i] = anchor;
             continue;
         };
-        gaps[n].0 += (p - anchor) * a.share;
+        let gap = p - anchor;
+        gaps[n].0 += gap;
         gaps[n].1 += 1;
+        cloth_shares[n] = a.cloth_share;
         let arm = anchor - afloat.com[n];
-        let (v, w) = afloat.carried[n].velocity();
-        let off = (p - prev[i]) / dt - (v + w.cross(arm));
-        let speed = off.length();
-        if speed <= TINY || !off.is_finite() {
-            continue;
-        }
-        let m = afloat.carried[n].mover();
-        let lever = arm.cross(off / speed);
-        let light = 1.0 / m.mass.max(TINY) + lever.dot(m.inertia.inverse() * lever);
-        if !(light.is_finite() && light > 0.0) {
-            continue;
-        }
-        let impulse = off / light * a.share;
-        afloat.carried[n].take_push(impulse, arm.cross(impulse), dt);
-    }
-    for (n, (gap, count)) in gaps.into_iter().enumerate() {
-        if count > 0 {
-            afloat.settle(n, gap / count as f32, dt);
+        let velocity = gap / dt;
+        if velocity.is_finite() {
+            moves[n].push(PointMove {
+                arm,
+                velocity,
+                share: a.share,
+            });
         }
     }
+    for (n, ((gap, count), moves)) in gaps.into_iter().zip(moves).enumerate() {
+        if count == 0 {
+            continue;
+        }
+        // This cloth sees the body as heavy as all the cloths on it, and
+        // gives it its share of what that body would do.
+        let (m, cloth) = (afloat.carried[n].mover(), cloth_shares[n]);
+        if let Some((push, spin)) = follow_points(m.mass / cloth, m.inertia * (1.0 / cloth), &moves)
+        {
+            afloat.carried[n].take_push(push * cloth, spin * cloth, dt);
+        }
+        afloat.settle(n, gap / count as f32 * cloth, dt);
+    }
+}
+
+/// How much more weight than the body itself the points' motions get in
+/// [`follow_points`]: enough that the body follows them closely.
+const FOLLOW_WEIGHT: f32 = 1.0e4;
+
+/// An attached point's motion off its body this substep.
+#[derive(Clone, Copy)]
+struct PointMove {
+    /// From the body's centre of mass.
+    arm: Vector,
+    velocity: Vector,
+    /// Its share of the body's mass.
+    share: f32,
+}
+
+/// The impulse and its moment about the centre of mass that change a body
+/// of `mass` and world `inertia` so its points move as `moves` ask: the
+/// change of the least energy that keeps every point close to its motion
+/// (each weighted by its share). Points pulling evenly move the body
+/// along; one point off the centre also turns it, as much as its arm
+/// lets it. `None` when nothing pulls.
+fn follow_points(mass: f32, inertia: Matrix, moves: &[PointMove]) -> Option<(Vector, Vector)> {
+    if moves.iter().all(|p| p.velocity.length() <= TINY) {
+        return None;
+    }
+    let mut sys = System6 {
+        lin: Matrix::from_diagonal(Vector::splat(mass)),
+        ang: inertia,
+        cross: Matrix::ZERO,
+    };
+    let (mut lin, mut ang) = (Vector::ZERO, Vector::ZERO);
+    for p in moves {
+        let weight = FOLLOW_WEIGHT * p.share;
+        let arm = skew(p.arm);
+        sys.lin += Matrix::from_diagonal(Vector::splat(weight));
+        sys.cross += arm * weight;
+        sys.ang += arm * arm.transpose() * weight;
+        lin += p.velocity * weight;
+        ang += arm * p.velocity * weight;
+    }
+    let (dv, dw) = sys.solve(lin, ang)?;
+    let (push, spin) = (dv * mass, inertia * dw);
+    (push.is_finite() && spin.is_finite()).then_some((push, spin))
+}
+
+/// `a × ·` as a matrix.
+fn skew(a: Vector) -> Matrix {
+    Matrix::from_cols(
+        Vector::new(0.0, a.z, -a.y),
+        Vector::new(-a.z, 0.0, a.x),
+        Vector::new(a.y, -a.x, 0.0),
+    )
 }
 
 /// Whether the cloth is attached to `body`: then it doesn't meet that
@@ -226,6 +340,30 @@ pub(crate) fn spans(attached: &[Attached], along: impl Fn(u32) -> Vec<f32>) -> V
         }
     }
     out
+}
+
+/// Every free point held no farther from the nearest point tied to a
+/// dynamic body than the cloth between them is long (`nearest` gives each
+/// point's rest distance along the cloth to that point, and which point
+/// it is). Like the tethers to pins, but the tied end gives too: a long
+/// chain of light points tied to a heavy body passes on little of its pull
+/// in a substep's one pass (each spring hands the next point the pull of a
+/// point a thousandth of the body's weight), so ribbons and ropes
+/// stretched under the load and the drag on a canopy never reached the
+/// box under it. Held straight to the tied point, every point pulls on the
+/// body with its own momentum. (For XPBD cloth: VBD solves each point
+/// with its springs' full stiffness and holds such a chain already.)
+pub(crate) fn tethers(attached: &[Attached], nearest: &[(f32, u32)]) -> Vec<Span> {
+    (nearest.iter().enumerate())
+        .filter(|&(i, &(most, tied))| {
+            most.is_finite()
+                && i as u32 != tied
+                && attached
+                    .binary_search_by_key(&(i as u32), |a| a.point)
+                    .is_err()
+        })
+        .map(|(i, &(most, tied))| (i as u32, tied, most))
+        .collect()
 }
 
 /// Keeps every pair of attached points no farther apart than the cloth

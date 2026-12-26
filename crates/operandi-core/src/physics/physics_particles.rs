@@ -771,37 +771,66 @@ impl ShownPoints {
 /// The simulated particles at the current time, by Particles item
 /// (`Scene::particle_points`). Shared by scene copies, never saved, and
 /// equal to any other: like `PhysicsPoses`, a view of the cache.
+///
+/// At and before a solver's start frame its items show their own mesh,
+/// so they have no shown points; their start-frame particles are kept
+/// apart (`held`) for whoever wraps them, such as a Particle Surface,
+/// which is then already full on the first frame (#2517).
 #[derive(Clone, Default)]
-pub struct ParticlePoints(Arc<BTreeMap<u64, ShownPoints>>);
+pub struct ParticlePoints(
+    Arc<BTreeMap<u64, ShownPoints>>,
+    Arc<BTreeMap<u64, ShownPoints>>,
+);
+
+/// Each system's points as shown points.
+fn shown_map(points: BTreeMap<u64, (Arc<PointData>, DMat4)>) -> BTreeMap<u64, ShownPoints> {
+    points
+        .into_iter()
+        .map(|(id, (data, world))| {
+            let shown = ShownPoints {
+                data,
+                world,
+                bare: OnceLock::new(),
+                mapped: OnceLock::new(),
+                bounds: OnceLock::new(),
+            };
+            (id, shown)
+        })
+        .collect()
+}
 
 impl ParticlePoints {
     /// The points of each system, with each item's world matrix now.
     pub fn new(points: BTreeMap<u64, (Arc<PointData>, DMat4)>) -> Self {
-        Self(Arc::new(
-            points
-                .into_iter()
-                .map(|(id, (data, world))| {
-                    let shown = ShownPoints {
-                        data,
-                        world,
-                        bare: OnceLock::new(),
-                        mapped: OnceLock::new(),
-                        bounds: OnceLock::new(),
-                    };
-                    (id, shown)
-                })
-                .collect(),
-        ))
+        Self(Arc::new(shown_map(points)), Arc::default())
+    }
+    /// The same, with `held`: the start-frame particles of the systems
+    /// whose solver hasn't started at the current time.
+    pub fn with_held(self, held: BTreeMap<u64, (Arc<PointData>, DMat4)>) -> Self {
+        Self(self.0, Arc::new(shown_map(held)))
     }
     /// Cache identity, as `PhysicsPoses::same_snapshot`.
     pub(crate) fn same_snapshot(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0) || (self.is_empty() && other.is_empty())
+        let shown = Arc::ptr_eq(&self.0, &other.0) || (self.0.is_empty() && other.0.is_empty());
+        let held = Arc::ptr_eq(&self.1, &other.1) || (self.1.is_empty() && other.1.is_empty());
+        shown && held
+    }
+    /// System `id`'s start-frame particles while its solver hasn't
+    /// started (the item itself shows its mesh then).
+    pub fn held(&self, id: u64) -> Option<&ShownPoints> {
+        self.1.get(&id)
+    }
+    /// The same map of held particles, for points moved for motion blur
+    /// (a solver that hasn't started moves nothing).
+    pub(crate) fn held_from(self, other: &Self) -> Self {
+        Self(self.0, Arc::clone(&other.1))
     }
     pub fn get(&self, id: u64) -> Option<&ShownPoints> {
         self.0.get(&id)
     }
+    /// No shown points and none held.
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.0.is_empty() && self.1.is_empty()
     }
     pub fn len(&self) -> usize {
         self.0.len()

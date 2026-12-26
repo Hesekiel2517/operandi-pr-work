@@ -13,6 +13,7 @@ use crate::physics_continua::{
     ContinuumSettings, continuum_preset,
 };
 use crate::physics_items::PhysicsData;
+use crate::physics_values::SLEEP;
 use crate::{Command, Editor, Result, physics_start_size};
 
 type Args = Map<String, Value>;
@@ -279,6 +280,8 @@ fn continuum_edit(a: &Args) -> Result<ContinuumEdit> {
         "domain" => ContinuumEdit::Domain(domain(a)?),
         "grow" => ContinuumEdit::Grow(boolean(a)?),
         "velocity" => ContinuumEdit::Velocity(vector(a)?),
+        // Start Asleep: the `sleep` value (a liquid waits until touched).
+        "asleep" => ContinuumEdit::Value(SLEEP.into(), boolean(a)?.then_some(1.0)),
         "gravityScale" => ContinuumEdit::GravityScale(number(a)?),
         "collide" => ContinuumEdit::Collide(boolean(a)?),
         "pushBodies" => ContinuumEdit::PushBodies(boolean(a)?),

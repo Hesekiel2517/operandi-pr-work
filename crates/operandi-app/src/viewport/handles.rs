@@ -139,8 +139,11 @@ impl Operandi {
         }
         let s_at = |center: DVec3| self.note_handle_scale(center);
         // The handle layout is on the tool's card. Tools without handles
-        // grab, paint, draw or click (Tweak's click-to-show handle is TWK-3).
+        // grab, paint, draw or click; Element Move's shows once it holds something.
         let card = l.tool.card().handles;
+        if l.tool == Tool::Tweak {
+            return self.element_handles(r);
+        }
         if card.kind == HandleKind::None {
             return Vec::new();
         }
@@ -238,7 +241,7 @@ impl Operandi {
     /// The size handles at `center` draw at, remembered for this draw:
     /// Handle Scale: Standard, times (with original-compatible A1) the zoom
     /// at the handle's centre.
-    fn note_handle_scale(&self, center: DVec3) -> f32 {
+    pub(super) fn note_handle_scale(&self, center: DVec3) -> f32 {
         let zoom = self.handle_zoom_at(center);
         self.handle_zoom.set(zoom);
         self.handle_preferences.scale * zoom
@@ -487,6 +490,10 @@ impl Operandi {
     pub(crate) fn handle_axis(&self, axis: usize) -> DVec3 {
         // Frame-based tools point their handles along their card's frame.
         if let Some(l) = self.editor.session.live.as_ref() {
+            // Element Move's arrows run along Position X, Y and Z.
+            if l.tool == Tool::Tweak && axis < 3 {
+                return DVec3::AXES[axis];
+            }
             match l.tool.card().handles.axes {
                 HandleAxes::Tool => {}
                 HandleAxes::VertexRail | HandleAxes::VertexNormal => {
@@ -734,6 +741,9 @@ impl Operandi {
     /// centre for component tools. Snapping measures in this same frame.
     pub(crate) fn transform_handle_frame(&self) -> Option<operandi_core::ActionFrame> {
         let l = self.editor.session.live.as_ref()?;
+        if l.tool == Tool::Tweak {
+            return self.element_handle_frame();
+        }
         let frame = l.action_frame?;
         // The pivot service places the frame (ACS-01/07); the polygon
         // stage's handle follows its live caps.
@@ -780,7 +790,10 @@ impl Operandi {
         self.transform_handle_frame()
             .map(|frame| {
                 frame.center
-                    + if matches!(l.tool, Tool::Move | Tool::Transform | Tool::EdgeExtend) {
+                    + if matches!(
+                        l.tool,
+                        Tool::Move | Tool::Transform | Tool::EdgeExtend | Tool::Tweak
+                    ) {
                         // #917: a lone child's values are along its
                         // parent's world axes, so the handle rides with it.
                         self.move_axes(l.tool, frame.basis) * l.params.delta
@@ -968,7 +981,10 @@ impl Operandi {
             return self.kit_tool_hit(tool, p, r);
         }
         if let Some(live) = &self.editor.session.live
-            && matches!(live.tool, Tool::Move | Tool::Rotate | Tool::Transform)
+            && matches!(
+                live.tool,
+                Tool::Move | Tool::Rotate | Tool::Transform | Tool::Tweak
+            )
             && let Some(free) = self.handles(r).into_iter().find(|h| {
                 h.0 == FREE_HANDLE && Rect::from_center_size(h.2, vec2(12., 12.)).contains(p)
             })

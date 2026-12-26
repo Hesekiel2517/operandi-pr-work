@@ -94,6 +94,7 @@ pub(crate) mod click_start_view;
 mod copy_pick_click_tests;
 #[cfg(test)]
 mod copy_walks_tests;
+mod element_handle;
 pub(crate) mod falloff_screen_view;
 pub(crate) mod falloff_view;
 #[cfg(test)]
@@ -124,11 +125,15 @@ mod select_through_tests;
 mod selection_highlight_tests;
 #[cfg(test)]
 pub(crate) mod transform_switch_handles_tests;
+mod tweak_through;
 pub(crate) mod tweak_view;
 pub(crate) mod twist_bevel_handles;
 pub(crate) mod vertex_slide_drag;
 #[cfg(test)]
 pub(crate) mod vertex_slide_drag_tests;
+mod wireframe_click;
+#[cfg(test)]
+mod wireframe_click_tests;
 #[cfg(test)]
 pub(crate) mod work_plane_tests;
 

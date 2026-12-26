@@ -9,8 +9,8 @@ use operandi_core::Editor;
 use serde_json::{Map, Value};
 
 /// The calls a script may make, sorted. Each is the MCP tool of the same
-/// name, minus the staging the bridge adds around it (the whole script is
-/// already one undo step).
+/// name. The whole script is one undo step, but a tool run also needs its
+/// own staging in case the script catches an error and carries on.
 pub const CALLS: &[&str] = &[
     "backdrop_set",
     "camera_set",
@@ -87,7 +87,14 @@ fn change(e: &mut Editor, name: &str, args: &Map<String, Value>) -> Result<Value
         "selection_op" => crate::bridge::selection_op(e, args),
         "shader_layer_set" => crate::shading::layer_set(e, args),
         "subdivision_set" => crate::shading::subdivision_set(e, args),
-        "tool_run" => crate::bridge::tool_run(e, args),
+        "tool_run" => {
+            // A caught CommandError must discard the entire failed tool
+            // run, including activation, just like a direct bridge call.
+            let mut staged = e.clone();
+            crate::bridge::tool_run(&mut staged, args)?;
+            *e = staged;
+            Ok(())
+        }
         _ => {
             return Err(format!(
                 "{name} isn't a bridge call scripts can make; they are: {}",
@@ -102,16 +109,37 @@ fn change(e: &mut Editor, name: &str, args: &Map<String, Value>) -> Result<Value
 /// `python_run` runs scripts on.
 pub struct BridgeHost<'a> {
     pub editor: &'a mut Editor,
+    /// The app's answer to `operandi.project.paths`; none headless.
+    pub project_paths_answer: Option<&'a str>,
     /// The kits whose functions its lines may run.
     pub kits: &'a operandi_kit_host::KitCalls,
 }
 
+impl BridgeHost<'_> {
+    fn project_answer(&self, line: &str) -> Option<String> {
+        if line.split_whitespace().next()? == "operandi.project.paths" {
+            self.project_paths_answer.map(str::to_owned)
+        } else {
+            None
+        }
+    }
+}
+
 impl operandi_python::Host for BridgeHost<'_> {
     fn run(&mut self, line: &str) -> std::result::Result<Option<String>, String> {
+        if let Some(answer) = self.project_answer(line) {
+            return Ok(Some(answer));
+        }
         operandi_python::EditorHost(self.editor).run(line)
     }
     fn editor(&mut self) -> &mut Editor {
         self.editor
+    }
+    fn query(&mut self, line: &str) -> std::result::Result<String, String> {
+        match self.project_answer(line) {
+            Some(answer) => Ok(answer),
+            None => operandi_python::query_editor(self.editor, line),
+        }
     }
     fn kit_script(&mut self, line: &str) -> Option<Result<operandi_python::Script>> {
         self.kits.line(self.editor, line)
