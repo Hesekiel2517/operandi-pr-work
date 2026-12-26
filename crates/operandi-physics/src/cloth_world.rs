@@ -362,7 +362,7 @@ pub(crate) struct ClothWorld {
     /// The cloths that meet other cloths (`cloth_cloth.rs`), and what
     /// they pushed on each other this frame, per cloth, point and impulse.
     sheets: Vec<crate::flip_cloth::ClothSheet>,
-    between: Mutex<Vec<(ClothId, u32, Vector)>>,
+    between: Mutex<Vec<(ClothId, u32, Vector, f32)>>,
 }
 
 impl ClothWorld {
@@ -581,11 +581,10 @@ impl ClothWorld {
                 cloth_hold::mark(&mut cloth.values, held.is_some(), f, &x);
             }
             let fall = self.gravity * run.desc.gravity_scale;
-            let n = cloth.positions.len();
             let pushed = take_pushes(cloth);
             let grains = (Grains::of(
                 (&self.grains, &pushed),
-                (run.desc.id, n),
+                (run.desc.id, &run.mass),
                 fall,
                 self.frame_seconds,
             ))
