@@ -100,6 +100,7 @@ The port under the pointer lights up with a ring, so you can see what a press wi
 - Pointing at an item's node (compact or expanded) also shows its two **+** buttons, **(+) IN** and **OUT (+)**, each on a black label drawn over any node nearby. When the flow runs left to right they sit under the node, IN at its left corner and OUT at its right; when it runs downward they sit on its right, IN near the top and OUT near the bottom (on a node too short for both, one above the other around its middle). They stay the same size and the same small distance from the node at any zoom, and moving the pointer from the node onto them keeps them up. Constraints and modifiers have none.
 - Drag from a port to wire it. While you drag a wire, every node labels the ports that can take it and shows its **+** buttons.
 - Double-click a node to **expand** it and see every port with its value; double-click it again to shrink it back. One node is expanded at a time: expanding another shrinks the first. That is all a double-click does on a node: it never opens a group or a Mesh Stack. An expanded node grows from its middle and sits on top of the others, with a shadow.
+- An expanded node has **one row per channel**, in three columns: the input's name on the left, the value in the middle, the output's name on the right. A channel that is both an input and an output has one row, its two ports facing each other. The mesh comes first, then the inputs, then the other outputs. Each node is just wide enough for its names and values.
 - **Mode** in the toolbar (compact or expanded) switches the page in front between the two looks. Each page keeps its own, saved with the scene, and switching is one undo step. When the new sizes would leave two nodes closer than the safe zone (or on top of each other), the whole page is arranged again in that same step; otherwise every node stays where it is. Expanding one node by double-click never arranges anything. A new page starts the way **Preferences > Node Graph > Default Nodes** says.
 
 ## The flow
@@ -139,6 +140,18 @@ A small map in the bottom right corner of the canvas shows the whole page: each 
 - The **✕** in its corner hides it; **Show ▾ > Minimap** in the toolbar shows or hides it (`operandi.graph.minimap`).
 
 Whether the map shows, where it sits and its size are your preferences, kept for next time and never saved in the scene.
+
+## Editing values in a node
+
+On an expanded node, the middle column holds each channel's value, the same one **Properties** and the **Channels** list show. Changing it is one undo step.
+
+- **Drag** a number left or right to change it. Hold **Shift** for bigger steps, **Option** (Alt) or **Ctrl** for finer ones. **Esc** while you drag puts the old value back.
+- **Click** a number or a text to type. **Enter** keeps what you typed, **Esc** drops it.
+- Click a checkbox to switch it, and a choice to pick from its list.
+- Only a wire **into** the input stops you: the row then shows the number it receives, in grey. Point at it to see what drives it. A channel whose output is wired still edits, and everything it drives follows.
+- A vector, a colour or a transform shows no value. Constraint and modifier nodes show none either: edit them in Properties.
+
+Zoomed out below 60%, values are plain text. Compact nodes have no value column: double-click one to expand it.
 
 ## Live values
 

@@ -113,6 +113,7 @@ fn the_schematic_draws_and_its_drops_become_rig_lines() {
             outputs: vec![],
             broken: false,
             column: 0,
+            value_w: 0.,
         });
     }
     use crate::schematic_ui::connect_line;

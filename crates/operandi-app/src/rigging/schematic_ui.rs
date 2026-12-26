@@ -1198,6 +1198,7 @@ fn with_item_node(model: &Schematic, item: u64) -> Schematic {
             outputs: vec![],
             broken: false,
             column: 0,
+            value_w: 0.,
         });
     }
     model

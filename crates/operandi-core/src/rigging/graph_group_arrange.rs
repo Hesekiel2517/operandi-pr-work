@@ -280,6 +280,7 @@ fn stand_in(key: String) -> Node {
         outputs: vec![],
         broken: false,
         column: 1,
+        value_w: 0.,
     }
 }
 

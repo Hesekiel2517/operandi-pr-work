@@ -258,6 +258,7 @@ fn preset_box(
         raised: false,
         banks: None,
         resize_min: None,
+        value_w: 0.,
     }
 }
 

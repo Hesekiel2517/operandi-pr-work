@@ -189,6 +189,7 @@ pub fn item_node(scene: &Scene, id: u64) -> Option<Node> {
         outputs: Vec::new(),
         broken: false,
         column: 0,
+        value_w: 0.,
     })
 }
 

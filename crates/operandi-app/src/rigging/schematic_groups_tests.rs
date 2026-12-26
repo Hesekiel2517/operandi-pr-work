@@ -768,6 +768,7 @@ fn ng1_11_a_closed_group_takes_a_compact_node_s_size() {
         outputs: vec!["out".into()],
         broken: false,
         column: 1,
+        value_w: 0.,
     };
     for vertical in [false, true] {
         let group = super::schematic_groups::closed_size(&g, &ports, vertical);

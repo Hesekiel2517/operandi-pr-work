@@ -18,6 +18,10 @@ tab and the Schematic window. Core is
   mockup's) for the rig, the Mesh Stack level and their frames: node
   cards, role stripes, frames, the page and its dot grid, the orange
   marks.
+- `value_cells.rs`: the value column of expanded nodes on the rig, the
+  Mesh Stack level and unfolded stacks (NG-95): which channel each row
+  edits, and the Channels list's command for it. The cell itself is
+  `node_canvas/value_cell.rs`.
 - `preset_canvas.rs`: a tool preset as a graph level (`preset:<id>`, plan 5.2): the chain Tool → layers → Preset, edited and undone like the Tool Presets form
 - `stack_canvas.rs`: a mesh's Mesh Stack as a graph level (`stack:<id>`)
   on the Schematic panel, drawn on the shared node canvas from core's

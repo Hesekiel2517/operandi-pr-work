@@ -37,6 +37,7 @@ use operandi_core::rig_schematic::Node;
 use operandi_core::rigging::graph_group_arrange::{
     BANK_GAP, BANK_MIN, BANK_PAD, BANK_ROW, CHAR_W, MARGIN, PORT_STEP,
 };
+use operandi_core::rigging::node_rows;
 use operandi_core::rigging::schematic_pages::PageId;
 use operandi_core::rigging::schematic_unfold;
 use operandi_core::schematic_layout::{self, Metrics};
@@ -64,8 +65,6 @@ const FOLD_MARK: char = '▾';
 /// (`in:<step>.<field>`), named as group frames name their bank ports.
 pub(super) const MESH_OUT: &str = "out:mesh";
 const FIELD_IN: &str = "in:";
-/// The step between two ports added under a node's own, in page units.
-const ROW: f32 = 16.;
 
 /// One frame shown this frame.
 #[derive(Clone)]
@@ -467,27 +466,47 @@ fn mesh_port(name: &str, side: Side, y: f32, label: Option<&str>) -> Port {
     }
 }
 
-/// Adds a mesh port to a folded node, under its own on that side (an
-/// expanded node grows to hold it).
+/// An expanded node's rows once its mesh ports are in: the mesh first, a
+/// channel in and out on one row (NG-90), the box as tall and wide as
+/// they need.
+fn lay_rows(b: &mut CanvasBox) {
+    if b.display != Display::Expanded {
+        return;
+    }
+    let m = Metrics::default();
+    // A mesh item's node has no detail line under its header.
+    let head = b.header_h;
+    let list = |side: Side| -> Vec<String> {
+        let ports = b.ports.iter().filter(|p| p.side == side && !p.button);
+        ports.map(|p| p.name.clone()).collect()
+    };
+    let (ins, outs) = (list(Side::Input), list(Side::Output));
+    let rows = node_rows::port_rows(&ins, &outs);
+    let label = |side: Side| {
+        let ports = b.ports.iter().filter(move |p| p.side == side && !p.button);
+        ports.map(|p| p.label.as_deref().unwrap_or(&p.name))
+    };
+    let columns = node_rows::columns(label(Side::Input), b.value_w, label(Side::Output));
+    b.rect[2] = b.rect[2].max(node_rows::body_width(columns));
+    b.rect[3] = head + rows.len().max(1) as f32 * m.row_h + 6.;
+    let mut at = [0, 0];
+    for p in b.ports.iter_mut().filter(|p| !p.button) {
+        let output = p.side == Side::Output;
+        let i = &mut at[usize::from(output)];
+        if let Some(row) = node_rows::row_of(&rows, *i, output) {
+            p.y = head + (row as f32 + 0.5) * m.row_h;
+        }
+        *i += 1;
+    }
+}
+
+/// Adds a mesh port to a folded node (`lay_rows` then gives an expanded
+/// node's ports their rows).
 fn add_node_port(b: &mut CanvasBox, name: &str, side: Side, label: &str) {
     if b.port(name, side).is_some() {
         return;
     }
-    let expanded = b.display == Display::Expanded;
-    let last = b
-        .ports
-        .iter()
-        .filter(|p| p.side == side && !p.button)
-        .map(|p| p.y)
-        .fold(b.header_h / 2., f32::max);
-    let y = if expanded {
-        last + ROW
-    } else {
-        b.header_h / 2.
-    };
-    if expanded {
-        b.rect[3] = b.rect[3].max(y + ROW / 2.);
-    }
+    let y = b.header_h / 2.;
     b.ports.push(mesh_port(name, side, y, Some(label)));
 }
 
@@ -987,6 +1006,7 @@ fn stack_mesh_ports(item: u64, g: &StackGraph, built: &mut RigModel) {
             add_node_port(b, &field_port(&step, &field), Side::Input, &field);
         }
         add_node_port(b, MESH_OUT, Side::Output, stack_level::MESH);
+        lay_rows(b);
     }
     let colour = crate::node_canvas::port_icons::card_colour(&PortType::Mesh);
     for (linked, step, field) in mesh_links(g) {
@@ -995,6 +1015,7 @@ fn stack_mesh_ports(item: u64, g: &StackGraph, built: &mut RigModel) {
             continue;
         };
         add_node_port(b, MESH_OUT, Side::Output, stack_level::MESH);
+        lay_rows(b);
         built.push_display_wire(Wire {
             id: format!("{INNER}link/{from}/{key}/{step}.{field}"),
             from: PortRef::new(&from, MESH_OUT, Side::Output),

@@ -317,6 +317,7 @@ fn group_box(
         opens: closed,
         banks: (!closed).then(|| banks(ports, s.vertical)),
         resize_min: None,
+        value_w: 0.,
     }
 }
 

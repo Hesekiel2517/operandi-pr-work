@@ -51,6 +51,7 @@ pub(crate) mod robustness_tests;
 pub(crate) mod style;
 #[cfg(test)]
 pub(crate) mod style_tests;
+pub(crate) mod value_cell;
 pub(crate) mod view;
 #[cfg(test)]
 pub(crate) mod view_extremes_tests;

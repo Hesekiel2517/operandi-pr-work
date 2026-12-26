@@ -100,6 +100,7 @@ fn instance_box(
         raised: false,
         banks: None,
         resize_min: None,
+        value_w: 0.,
         id: BoxId::new(graph_ports::instance_key(p.id, n)),
         rect: [i.x, i.y, w, h],
         ports: vec![Port {

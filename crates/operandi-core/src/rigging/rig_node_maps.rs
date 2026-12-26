@@ -398,6 +398,7 @@ pub fn extend(model: &mut Schematic, scene: &Scene) {
                     outputs: Vec::new(),
                     broken: scene.item(m.item).is_none(),
                     column: 2,
+                    value_w: 0.,
                 });
                 model.nodes.len() - 1
             }

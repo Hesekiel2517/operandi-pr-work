@@ -39,6 +39,13 @@ back to the rig.
   a step, brown for a selection node, lilac for a falloff node, blue for
   a linked mesh. **Base Mesh** and **Result** have a plain header and a
   padlock.
+- A box has one row per port, with the mesh first: the input's name on
+  the left, the value in the middle, the output's name on the right.
+- A step's value edits in its row: drag it, or click it and type. It's
+  the value Properties shows, and each change is one undo step. A value
+  driven by a wire is grey and shows what it receives. It works the same
+  on a stack unfolded on a rig page while that page shows expanded nodes
+  (see [Editing values in a node](../rigging/schematic.md#editing-values-in-a-node)).
 - Each box shows an icon before its title, the same one the rest of the
   app uses: a step its Mesh Stack list icon, **Base Mesh** the mesh
   icon, **Result** the icon of a mesh with a stack, a linked mesh its

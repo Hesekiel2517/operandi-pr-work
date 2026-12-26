@@ -26,6 +26,7 @@ use crate::node_canvas::style::{
 use crate::node_canvas::view::CanvasView;
 use crate::*;
 use operandi_core::rig_schematic::driver_projection;
+use operandi_core::rigging::node_rows;
 use operandi_core::schematic_layout::{ADD, Metrics};
 use operandi_core::schematic_pages::{self, PageId, PageView};
 use std::collections::{BTreeMap, BTreeSet};
@@ -418,7 +419,7 @@ fn rig_box(
                 label: Some(match (port == ADD, output) {
                     (true, false) => "IN".to_owned(),
                     (true, true) => "OUT".to_owned(),
-                    _ => port.clone(),
+                    _ => node_rows::short_name(port).to_owned(),
                 }),
                 label_colour: None,
                 colour,
@@ -447,6 +448,7 @@ fn rig_box(
         raised: place.raised,
         banks: None,
         resize_min: None,
+        value_w: n.value_w,
         id: BoxId::new(&n.key),
         rect: place.rect,
         ports,
@@ -479,7 +481,8 @@ fn paint_detail(f: &BoxFrame, details: &BTreeMap<&str, &str>, metrics: &Metrics,
     let Some(detail) = details.get(f.canvas_box.id.0.as_str()) else {
         return;
     };
-    let fits = ((metrics.node_w - 2. * DETAIL_LEFT) / DETAIL_CHAR_W)
+    let width = f.canvas_box.rect[2];
+    let fits = ((width - 2. * DETAIL_LEFT) / DETAIL_CHAR_W)
         .floor()
         .max(DETAIL_MIN_CHARS) as usize;
     let shown: String = if detail.chars().count() > fits {
@@ -641,6 +644,8 @@ impl Operandi {
             (key(enter), key(leave))
         });
         let steps = self.schematic.steps.clone();
+        let cells = self.value_cells(&built.model, None);
+        let mut edits = Vec::new();
         let mut extras = |ui: &mut Ui, f: BoxFrame| {
             if let Some((enter, leave)) = &drop {
                 if enter.as_deref() == Some(f.canvas_box.id.0.as_str()) {
@@ -651,6 +656,7 @@ impl Operandi {
             }
             super::stack_frames::paint_mark(&f, &steps);
             paint_detail(&f, &details, &metrics, weak);
+            cells.show(ui, &f, &mut edits);
             if let Some(ring) = rings.get(f.canvas_box.id.0.as_str()) {
                 super::schematic_ng_ports::paint_ring(&f, *ring, vertical);
             }
@@ -659,6 +665,7 @@ impl Operandi {
         let shown = show_with_box_extras(ui, state, &mut canvas_view, &input, fit, &mut extras);
         self.schematic
             .set_view(page, canvas_view.pan, canvas_view.zoom);
+        self.value_cells_edit(edits);
         self.schematic_after_canvas(ui, &shown, &built, (page, view), &metrics, bars_view, lines);
     }
 
@@ -761,14 +768,12 @@ impl Operandi {
             if !keep {
                 continue;
             }
-            let h = view
-                .schematic
-                .nodes
-                .iter()
-                .find(|n| &n.key == k)
-                .map_or(40., |n| metrics.height(n));
+            let node = view.schematic.nodes.iter().find(|n| &n.key == k);
+            let [w, h] = node.map_or([metrics.node_w, 40.], |n| {
+                super::stack_frames::rig_expanded_size(scene, n, metrics)
+            });
             let [x, y] = *p;
-            bounds = bounds.union(Rect::from_min_size(pos2(x, y), vec2(metrics.node_w, h)));
+            bounds = bounds.union(Rect::from_min_size(pos2(x, y), vec2(w, h)));
         }
         // Room for the port bars along the edges (NG-126).
         if let Some(g) = inside {

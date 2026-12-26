@@ -387,6 +387,7 @@ impl Rig {
             .expect(key);
         let m = Metrics::default();
         let y = m.port_y(n, port, output).expect(port);
+        let [w, _] = operandi_core::schematic_layout::expanded_size(n, &m);
         let corner = self.node_screen(key).expect(key);
         if port == ADD {
             // The IN / OUT "+" buttons sit under the node (`y` is its
@@ -394,9 +395,9 @@ impl Rig {
             // in from its corners, in screen points (dots.rs, NG-115).
             use crate::node_canvas::dots::{PLUS_HALF, PLUS_IN, PLUS_OUT};
             let (out, inset) = (PLUS_OUT + PLUS_HALF, PLUS_IN + PLUS_HALF);
-            return corner + vec2(if output { m.node_w - inset } else { inset }, y + out);
+            return corner + vec2(if output { w - inset } else { inset }, y + out);
         }
-        corner + vec2(if output { m.node_w } else { 0. }, y)
+        corner + vec2(if output { w } else { 0. }, y)
     }
 
     /// Inside a node's title row.

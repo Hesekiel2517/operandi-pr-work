@@ -269,6 +269,9 @@ pub(crate) struct CanvasBox {
     pub raised: bool,
     /// A frame's port banks (NG-127e); `None` on other boxes.
     pub banks: Option<Banks>,
+    /// The room its widest value needs in an expanded box's middle column
+    /// (NG-91), in page units; 0 shows no values (`value_cell.rs`).
+    pub value_w: f32,
     /// The smallest `[width, height]` a drag on its bottom-right corner
     /// can make it, in page units; `None` when it can't be resized
     /// (NG-184c, notes).

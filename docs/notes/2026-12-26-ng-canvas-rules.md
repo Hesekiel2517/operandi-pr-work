@@ -13,10 +13,13 @@
   node, and letting it go on empty space changes nothing. While you drag a
   wire, the nearest node keeps its **+** buttons shown, steps inside an
   unfolded Mesh Stack included.
+- Expanded nodes have one row per channel, with its value in the middle.
+  Drag the value or click it to type, right in the node. Only a value
+  driven by a wire can't be changed there.
 
 ## Build log
 
-- Node graph canvas rules, lots 1 to 4 and 6 of the implementation plan
+- Node graph canvas rules, lots 1 to 4, 6 and 7 of the implementation plan
   (Sylvain, 2026-12-26; #1283, branch ng-canvas-rules). The rules' wording
   is on branch ng-mockup-ref (`docs/design/node-graph/`).
 - Lot 1, NG-132 and NG-76b: `node_canvas/lift.rs`, `paint.rs` `BAND_EXTRA`.
@@ -29,6 +32,14 @@
   `schematic_ng_ports.rs`, `schematic_select.rs`, `schematic_elbows_ui.rs`.
 - Lot 6, NG-178b and NG-178d: `schematic_menu_wire.rs`, `gesture.rs`
   `wire_near`, `stack_ports.rs` `StackPlus`.
+- Lot 7, NG-90, NG-91, NG-94, NG-95: core `node_rows.rs`,
+  `rig_schematic::Node::value_w`; app `node_canvas/value_cell.rs`,
+  `rigging/value_cells.rs`. The canvas's "+" fan now stays up while the
+  pointer is over a value cell.
+- Lot 7 leaves out: tool preset rows (still "Name: Value" with a popup),
+  the status light and mini-slider arrows of NG-95, a mesh output's
+  polygon count, and rig piece nodes' values. A group's bank ports keep
+  their whole label ("Sphere pos.Z"), where NG-94 shortens it.
 - Not built: the expanded node is still one per session, not saved per page,
   and a compact Mesh Stack level has no double-click expand (NG-76a).
   Not hand-checked.

@@ -1132,6 +1132,7 @@ fn ng178d_a_rig_wire_let_go_on_a_steps_plus_in_a_frame_links_the_picked_value() 
         outputs: vec!["pos.X".into()],
         broken: false,
         column: 0,
+        value_w: 0.,
     });
     let a = &mut rig.s.a;
     a.schematic_drop(

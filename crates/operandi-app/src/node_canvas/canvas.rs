@@ -135,7 +135,9 @@ fn show_in_order(
     let fan_pointer = if held {
         frame.press_origin
     } else {
-        frame.pos.filter(|_| frame.hovered)
+        // Over a value cell too, which takes the canvas's hover: the node
+        // keeps its "+" buttons as the pointer crosses its values.
+        frame.pos.filter(|_| response.contains_pointer())
     };
     // Drawn with a whole-point offset, so a scroll moves every shape in
     // whole pixels together (`Transform::snapped`).

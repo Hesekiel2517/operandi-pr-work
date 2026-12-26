@@ -27,6 +27,9 @@ editor uses yet, which fails the build once it is no longer needed.
 - `style.rs`: the numbers a canvas is tuned by. Each editor's preset lives
   with that editor, not here.
 - `nav.rs`: the `CanvasNav` trait a level passes in, and `SimpleNav`.
+- `value_cell.rs`: one value field in an expanded box's middle column
+  (NG-95): drag, type, switch or pick. The level gives it its value and
+  runs the edit.
 - `canvas.rs`: `show`, the one call a level makes each frame. It turns
   egui input into a `PointerFrame`, steps the gesture and draws.
   `show_fitting` frames page bounds first (a level's fit on first show).

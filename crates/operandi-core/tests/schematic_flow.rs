@@ -4,7 +4,7 @@
 use operandi_core::rig_schematic::{Node, Schematic, Wire};
 use operandi_core::rigging::graph_group_arrange::{SAFE_ZONE, plus_room};
 use operandi_core::rigging::schematic_flow::{Display, Flow};
-use operandi_core::schematic_layout::{Metrics, layout_sized};
+use operandi_core::schematic_layout::{Metrics, expanded_size, layout_sized};
 use operandi_core::*;
 use std::collections::BTreeMap;
 
@@ -62,7 +62,8 @@ fn rects(e: &Editor, ws: u64) -> BTreeMap<String, [f32; 4]> {
         .map(|n| {
             let x = model.nodes.iter().find(|x| x.key == n.key);
             let x = x.unwrap_or_else(|| panic!("{} not drawn on the page", n.key));
-            (n.key.clone(), [n.x, n.y, n.x + m.node_w, n.y + m.height(x)])
+            let [w, h] = expanded_size(x, &m);
+            (n.key.clone(), [n.x, n.y, n.x + w, n.y + h])
         })
         .collect()
 }
@@ -211,7 +212,8 @@ fn across_gap(vertical: bool) -> f32 {
     let r = rects(&e, ws);
     let (p, q) = (r[&l1], r[&l2]);
     if vertical {
-        p[0].max(q[0]) - (p[0].min(q[0]) + Metrics::default().node_w)
+        let (left, right) = if p[0] < q[0] { (p, q) } else { (q, p) };
+        right[0] - left[2]
     } else {
         let (top, bottom) = if p[1] < q[1] { (p, q) } else { (q, p) };
         bottom[1] - top[3]
@@ -287,6 +289,7 @@ fn node(key: &str, inputs: &[&str], outputs: &[&str]) -> Node {
         outputs: outputs.iter().map(|s| s.to_string()).collect(),
         broken: false,
         column: 0,
+        value_w: 0.,
     }
 }
 

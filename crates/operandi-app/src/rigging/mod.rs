@@ -110,3 +110,6 @@ mod stack_ports;
 #[cfg(test)]
 mod stack_ports_tests;
 mod stack_value_wires;
+mod value_cells;
+#[cfg(test)]
+mod value_cells_tests;

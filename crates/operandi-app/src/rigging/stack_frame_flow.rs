@@ -10,7 +10,7 @@
 //! swap, so the chain that reads left to right in its tab reads top to
 //! bottom in the frame.
 
-use super::stack_canvas::{BOX_W, box_height};
+use super::stack_canvas::box_size;
 use super::stack_frames::{
     Frame, frame_banks_for, frame_geometry, rig_compact_size, rig_expanded_size,
 };
@@ -50,9 +50,7 @@ impl FrameFlow {
 /// tab's size, or a rig node's compact size for its ports (NG-75, NG-91).
 pub(super) fn inner_size(n: &StackNode, flow: FrameFlow) -> [f32; 2] {
     if !flow.compact_boxes() {
-        // As wide as its whole name after its icon (NG-75a).
-        let room = operandi_core::schematic_layout::name_room(&n.label, true);
-        return [BOX_W.max(room), box_height(n)];
+        return box_size(n);
     }
     let names = |list: &[StackPort]| list.iter().map(|p| p.name.clone()).collect();
     let node = Node {
@@ -66,6 +64,7 @@ pub(super) fn inner_size(n: &StackNode, flow: FrameFlow) -> [f32; 2] {
         outputs: names(&n.outputs),
         broken: false,
         column: 1,
+        value_w: 0.,
     };
     // Its whole title after its icon, in both flows (NG-75a).
     compact_size(&node, flow.vertical)
