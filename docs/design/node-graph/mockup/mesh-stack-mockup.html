@@ -62,7 +62,7 @@ button{font:inherit;color:inherit}
 .pin{display:flex;align-items:center;gap:6px;padding:3px 8px;border:1px solid #474a52;border-radius:6px;cursor:pointer;color:#9a9ca3;user-select:none}
 .pin.on{border-color:#f2a33a;color:#f2c27a}
 .main{flex:1;display:flex;min-height:0}
-.items{width:150px;background:#232428;border-right:1px solid #3b3d43;padding:8px 0;overflow:auto}
+.items{width:190px;background:#232428;border-right:1px solid #3b3d43;padding:8px 0;overflow:auto}
 .items h4,.side h4{margin:4px 10px 6px;font-size:11px;font-weight:600;color:#9a9ca3;text-transform:uppercase;letter-spacing:.5px}
 .item{padding:4px 12px;cursor:pointer;display:flex;justify-content:space-between;gap:6px}
 .item:hover{background:#2c2e33}.item.on{background:#3a3020;color:#ffd39a}
@@ -182,6 +182,31 @@ svg.wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 .frame.sel{border-style:solid;border-color:#f2a33a;box-shadow:0 0 0 1px #f2a33a}
 .frame.on{border-color:#f2a33a;background:rgba(242,163,58,.04)}
 .help{position:absolute;left:12px;bottom:10px;max-width:520px;font-size:11.5px;color:#8a8c93;line-height:1.5;pointer-events:none}
+.banner{position:absolute;left:0;right:0;top:0;height:34px;display:flex;align-items:center;gap:10px;padding:0 12px;background:#2a2620;border-bottom:1px solid #4a4d55;z-index:4}
+.pop{position:absolute;z-index:40;min-width:180px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:8px 10px;background:#2b2c31;border:1px solid #4a4d55;border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.pop .mi{align-self:stretch;padding:3px 8px;border-radius:4px;cursor:pointer;position:relative;white-space:nowrap}.pop .mi:hover{background:#3a3c43}
+.pop .mi.off{opacity:.4;cursor:default}.pop .mi.off:hover{background:none}
+.pop .fly{display:none;position:absolute;left:100%;top:-6px;min-width:170px;padding:6px;background:#2b2c31;border:1px solid #4a4d55;border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.pop .mi.sub:hover>.fly{display:block}
+.pop .weak{color:#8a8c93;font-size:12px}.pop .sep{align-self:stretch;border-top:1px solid #3b3d43}
+.dv{display:inline-block;min-width:38px;padding:0 6px;height:15px;line-height:15px;font-size:10.5px;color:#e9edf2;background:#3d444f;border:1px solid #1b1f24;border-radius:2px;cursor:ew-resize;text-align:right}
+.dv.off{opacity:.5;cursor:default}.dvin{width:56px;font:10.5px Inter,sans-serif;background:#1f2024;color:#e4e5e8;border:1px solid #f2a33a;border-radius:2px}
+.grp2{padding:6px 12px 2px;font-size:10px;color:#7d7f86}
+/* The material board (nodes/node_board_canvas.rs): 190 wide, corner 4, the whole header tinted. */
+.mbox{position:absolute;border-radius:4px;background:#2e3035;border:1px solid #4a4d55;box-shadow:0 2px 0 rgba(0,0,0,.35);user-select:none}
+.mbox.sel{border-color:#7fb6e6;box-shadow:0 0 0 1px #7fb6e6}
+.mbox.dim{background:rgba(37,38,42,.8)}.mbox.dim .mhd .nm,.mbox.dim .mlab{opacity:.45}
+.mhd{height:22px;display:flex;align-items:center;gap:6px;padding:0 8px;border-radius:3px 3px 0 0;font-size:11px;color:#e9edf2;cursor:grab;white-space:nowrap;overflow:hidden}
+.mhd .nm{overflow:hidden;text-overflow:ellipsis}.mhd .mlock{margin-left:auto;display:flex;color:rgba(163,166,169,.7)}
+.mcirc{position:absolute;width:6px;height:6px;border-radius:50%;border:1.5px solid rgba(93,95,97,.4);cursor:crosshair}.mcirc.on{background:#e9edf2}
+.mlab{position:absolute;left:7px;right:7px;height:14px;line-height:14px;font-size:10px;color:rgba(198,201,206,.85);white-space:nowrap;pointer-events:none}
+.mlab.r{text-align:right}.mlab.faded{opacity:.5}
+.mlab .arr{pointer-events:auto;cursor:pointer;color:#c6c9ce}
+.pbadge{margin-left:6px;padding:0 4px;border-radius:7px;background:#f2a33a;color:#1b1c1f;font-size:9px;font-weight:700;pointer-events:auto}
+.mcell{position:absolute;display:flex;gap:2px;justify-content:flex-end;align-items:center}
+.mcell .drv{font-size:10px;color:rgba(93,95,97,.6);white-space:nowrap}.mcell .zt{font-size:10px;color:rgba(140,142,145,.6)}
+.mcombo{font:11px Inter,sans-serif;color:#e9edf2;background:#3d444f;border:1px solid #1b1f24;border-radius:2px;width:100%;height:100%}
+.mswatch{width:20px;height:16px;padding:0;border:1px solid #3d444f;border-radius:2px;background:none}
 kbd{font:11px ui-monospace,monospace;padding:0 4px;border:1px solid #4a4d55;border-radius:3px;color:#c9cbd0}
 </style>
 </head>
@@ -364,6 +389,716 @@ function makeStack(spec) {
 }
 function w(a, ap, b, bp) { return { from: [a, ap], to: [b, bp] }; }
 
+// ====================================================================
+// Tool presets and materials: the same panel, tabs and toolbar (Sylvain,
+// 2026-12-26: one reference mockup for the whole node graph, as the app
+// draws it today). Each level below reproduces the app's own code:
+//   preset level   rigging/preset_canvas.rs (+ nodes/schematic_level.rs, branch ng-level-shell)
+//   material board nodes/node_board_canvas.rs, node_edit_ui.rs (golden files
+//                  node_board_canvas_shapes.txt and _gestures.txt)
+//   Node Material  nodes/node_graph_canvas.rs (read only, groups open)
+// ====================================================================
+
+// ---------- Tool presets: the record (core presets/factory-tool-presets.toml) ----------
+const SLOTS = {
+  action_center: { label: 'Action Center', values: [['center', 'Center', ['automatic', 'selection', 'selection_border', 'element', 'origin'], 'automatic']] },
+  action_axis: { label: 'Action Axis', values: [['axis', 'Axis', ['world', 'selection', 'selection_all', 'auto'], 'world']] },
+  falloff: { label: 'Falloff', values: [] },
+  snapping: { label: 'Snapping', values: [['target', 'Target', ['points'], 'points'], ['radius_px', 'Radius', 'px', 12]] },
+};
+const SLOT_ORDER = ['action_center', 'action_axis', 'falloff', 'snapping'];
+const FALLOFF_KINDS = ['linear', 'radial', 'selection', 'cylinder', 'soft_selection', 'element', 'screen'];
+const FALLOFF_VALUES = [['kind', 'Kind', FALLOFF_KINDS, 'linear'], ['shape', 'Shape', ['linear', 'ease_in', 'ease_out', 'smooth'], 'linear'], ['at_tool', 'Start at Tool', 'bool', false]];
+const TOOLS = {
+  Move: [], Rotate: [['angle_by_weight', 'Angle by Weight', 'bool', false], ['single_ring', 'Single Ring', 'bool', false]],
+  Scale: [], Transform: [], Push: [], Bend: [], Thicken: [['shift', 'Shift', 'm', 0], ['scale', 'Scale', '', 1], ['max_smoothing_angle', 'Max Smoothing Angle', '°', 90.1]],
+};
+// The app's messages (core tools/tool_preset_graph.rs).
+const STRAIGHT_CHAIN = 'A preset is a straight chain, Tool → layers → Preset, so a layer can’t feed two or take two. Drop a layer on a chain wire to move it';
+const READ_ONLY = 'Factory presets are read only: Duplicate it to make your own';
+const words = (v) => String(v).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+function presetRec(id, label, group, factory, tool, layers, toolValues) {
+  const p = { id, label, group, factory, tool, toolValues: toolValues || {}, layers: [], exposed: [], pos: {} };
+  for (const [slot, vals] of layers) p.layers.push({ slot, v: Object.assign({}, ...SLOTS[slot].values.map((x) => ({ [x[0]]: x[3] })), slot === 'falloff' ? Object.fromEntries(FALLOFF_VALUES.map((x) => [x[0], x[3]])) : {}, vals) });
+  return p;
+}
+function initialPresets() {
+  return [
+    presetRec('Flex', 'Flex', 'deform.move', true, 'Transform', [['action_center', { center: 'selection_border' }], ['action_axis', { axis: 'selection' }], ['falloff', { kind: 'selection' }]]),
+    presetRec('SoftSelectionMove', 'Soft Selection Move', 'deform.move', true, 'Move', [['action_center', { center: 'selection' }], ['action_axis', { axis: 'selection_all' }], ['falloff', { kind: 'soft_selection' }]]),
+    presetRec('xfrm.vortex', 'Vortex', 'deform.rotate', true, 'Rotate', [['action_center', { center: 'automatic' }], ['falloff', { kind: 'cylinder' }]], { angle_by_weight: true }),
+    presetRec('Thicken', 'Thicken', 'mesh.edit', true, 'Thicken', [], { shift: 0, scale: 1, max_smoothing_angle: 90.1 }),
+    Object.assign(presetRec('my.flare', 'My Flare', 'deform.scale', false, 'Push', [['action_center', { center: 'automatic' }], ['action_axis', { axis: 'world' }], ['falloff', { kind: 'radial', shape: 'smooth', at_tool: true }]]), { exposed: ['falloff.shape'] }),
+  ];
+}
+function presetOf(id) { return S.presets.find((p) => p.id === id) || null; }
+function tabPreset() { const t = activeTab(); return t && t.preset ? presetOf(t.preset) : null; }
+function pview(p) { return (S.pview[p.id] = S.pview[p.id] || { view: { x: 40, y: 70, z: 1 }, orient: 'h', display: 'expanded' }); }
+
+// The graph the record shows (NG-290): Tool → layers → Preset; a falloff
+// layer reads its falloff node. 176 wide, header 24, rows 20.75.
+const PW = 176, PHD = 24, PRH = 20.75, PSTEP = PW + 60, PFALL = 50;
+const pValType = (x) => (x[2] === 'bool' ? 'boolean' : Array.isArray(x[2]) ? 'integer' : 'number');
+const pFmt = (x, v) => (x[2] === 'bool' ? (v ? 'On' : 'Off') : Array.isArray(x[2]) ? words(v) : v + (x[2] ? ' ' + x[2] : ''));
+function pLabel(p, k) { const [a, b] = k.split('.'); const defs = a === 'tool' ? TOOLS[p.tool] : a === 'falloff' ? FALLOFF_VALUES : SLOTS[a].values; const d = (defs || []).find((x) => x[0] === b); return d ? d[1] : k; }
+function pValue(p, k) { const [a, b] = k.split('.'); return a === 'tool' ? p.toolValues[b] : (p.layers.find((l) => l.slot === a) || { v: {} }).v[b]; }
+function pgraph(p) {
+  const nodes = [], wires = [];
+  const vrow = (x, owner) => ({ key: owner + '.' + x[0], def: x, type: pValType(x) });
+  nodes.push({ key: 'tool', role: 'tool', label: p.tool, chain: [false, true], rows: (TOOLS[p.tool] || []).map((x) => vrow(x, 'tool')) });
+  p.layers.forEach((l, i) => {
+    nodes.push({ key: 'layer:' + l.slot, role: 'layer', slot: l.slot, place: i + 1, label: SLOTS[l.slot].label, chain: [true, true], falloff: l.slot === 'falloff', rows: SLOTS[l.slot].values.map((x) => vrow(x, l.slot)) });
+    if (l.slot === 'falloff') {
+      nodes.push({ key: 'fo', role: 'falloff', label: words(l.v.kind) + ' Falloff', chain: [false, false], falloff: true, rows: FALLOFF_VALUES.map((x) => vrow(x, 'falloff')) });
+      wires.push({ from: 'fo', to: 'layer:falloff', port: 'falloff', chain: null });
+    }
+  });
+  const unused = SLOT_ORDER.filter((s) => !p.layers.some((l) => l.slot === s)).map((s) => SLOTS[s].label);
+  const ex = p.exposed.map((k) => pLabel(p, k));
+  nodes.push({ key: 'preset', role: 'preset', label: p.label, chain: [true, false], rows: [], notes: ['From the user: ' + (unused.join(', ') || 'none'), 'Exposed: ' + (ex.join(', ') || 'none')] });
+  const keys = ['tool', ...p.layers.map((l) => 'layer:' + l.slot), 'preset'];
+  for (let i = 1; i < keys.length; i++) wires.push({ from: keys[i - 1], to: keys[i], port: 'tool', chain: i - 1 });
+  // Places: the saved one, else the chain on a row and the falloff node under its layer.
+  keys.forEach((k, i) => { const n = nodes.find((x) => x.key === k); [n.x, n.y] = p.pos[k] || [i * PSTEP, 0]; });
+  const fo = nodes.find((x) => x.key === 'fo');
+  if (fo) { const l = nodes.find((x) => x.key === 'layer:falloff'); [fo.x, fo.y] = p.pos.fo || [l.x - PSTEP / 2, l.y + pHeight(l) + PFALL]; }
+  return { nodes, wires };
+}
+function pFirstRow(n) { return (n.chain[0] || n.chain[1] ? 1 : 0) + (n.falloff ? 1 : 0); }
+function pHeight(n) { return PHD + (pFirstRow(n) + n.rows.length + (n.notes ? n.notes.length : 0)) * PRH + 6; }
+function pPort(n, name, side) {
+  const row = name === 'tool' ? 0 : name === 'falloff' ? (n.chain[0] || n.chain[1] ? 1 : 0) : pFirstRow(n) + n.rows.findIndex((r) => r.key === name);
+  return [n.x + (side === 'in' ? 0 : PW), n.y + PHD + (row + 0.5) * PRH];
+}
+function pSave(p, msg) { say('operandi.toolPreset.save preset:' + p.id + ' row:{…}', msg + ' Saved to tool-presets.toml; one undo step (NG-299).'); }
+function pChange(p, run, msg) { if (p.factory) { say('', READ_ONLY, true); return false; } begin(); run(); commit('', '', ''); pSave(p, msg); return true; }
+
+// ---------- Tool presets: the level ----------
+function renderPresetLevel(canvas, p) {
+  const pv = pview(p), v = pv.view, g = pgraph(p); ui.pg = g;
+  canvas.style.top = p.factory ? '34px' : '0';
+  if (p.factory) $('stage').append(h('div', { cls: 'banner' }, h('span', { style: 'color:#f2a33a' }, READ_ONLY), h('span', { cls: 'tbx', onmousedown: (e) => { e.stopPropagation(); duplicatePreset(p); } }, 'Duplicate')));
+  const layer = h('div', { cls: 'layer', style: 'transform:translate(' + v.x + 'px,' + v.y + 'px) scale(' + v.z + ')' });
+  const svg = svgEl('svg', { class: 'wires', width: 1, height: 1 }); layer.append(svg);
+  g.wires.forEach((wr) => {
+    const a = pPort(g.nodes.find((n) => n.key === wr.from), wr.port, 'out'), b = pPort(g.nodes.find((n) => n.key === wr.to), wr.port, 'in');
+    const lit = wr.chain != null && (ui.px.selWire === wr.chain || ui.px.dropWire === wr.chain);
+    const hot = ui.px.hotWire === (wr.chain == null ? 'f' : wr.chain);
+    if (lit) svg.append(svgEl('path', { d: wirePath(a[0], a[1], b[0], b[1]), stroke: '#F49C1C', 'stroke-width': 4.5, fill: 'none' }));
+    svg.append(svgEl('path', { d: wirePath(a[0], a[1], b[0], b[1]), stroke: OR, 'stroke-width': hot ? 3 : 1.5, fill: 'none' }));
+    addArrow(svg, a[0], a[1], b[0], b[1], OR);
+  });
+  for (const n of g.nodes) layer.append(presetNodeEl(p, g, n));
+  if (ui.px.box) layer.append(selBoxEl(ui.px.box));
+  if (ui.px.lasso) layer.append(lassoEl(ui.px.lasso));
+  if (ui.px.cut) layer.append(cutLineEl(ui.px.cut));
+  canvas.append(layer);
+  canvas.addEventListener('mousedown', (e) => presetBgDown(e, p));
+  canvas.addEventListener('mousemove', (e) => { ui.pointer = [e.clientX, e.clientY]; if (ui.px.drag) return; const w = presetWireAt(e, p); const k = w == null ? null : w; if (k !== ui.px.hotWire) { ui.px.hotWire = k; render(); } });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('wheel', wheel, { passive: false });
+  canvas.addEventListener('keydown', (e) => presetKey(e, p));
+  if (ui.px.menu) $('stage').append(presetMenuEl(p));
+  if (ui.px.edit) $('stage').append(presetEditorEl(p));
+}
+function presetNodeEl(p, g, n) {
+  const cls = { tool: 'link', layer: 'step', falloff: 'falloff', preset: 'locked' }[n.role];
+  const sel = ui.px.sel.includes(n.key);
+  const el = h('div', { cls: 'node ' + cls + (sel ? ' sel' : ''), style: 'left:' + n.x + 'px;top:' + n.y + 'px;width:' + PW + 'px;height:' + pHeight(n) + 'px' });
+  const hd = h('div', { cls: 'hd', onmousedown: (e) => presetNodeDown(e, p, n) }, h('span', { cls: 'nm' }, n.label));
+  if (p.factory) hd.append(lockMark());
+  if (n.place) hd.append(h('span', { cls: 'ord' }, String(n.place)));
+  el.append(hd);
+  const why = p.factory ? READ_ONLY : STRAIGHT_CHAIN;
+  const refuse = (e) => { e.stopPropagation(); say('', why, true); render(); };
+  const rowY = (i) => PHD + (i + 0.5) * PRH;
+  if (n.chain[0]) el.append(portIcon('tool', 'in', [0, rowY(0)], false, { onmousedown: refuse }), h('div', { cls: 'row', style: 'position:absolute;top:' + (rowY(0) - 9) + 'px;left:0;right:0' }, 'tool'));
+  if (n.chain[1]) el.append(portIcon('tool', 'out', [PW, rowY(0)], false, { onmousedown: refuse }), h('div', { cls: 'row r', style: 'position:absolute;top:' + (rowY(0) - 9) + 'px;left:0;right:0' + (n.chain[0] ? ';display:none' : '') }, 'tool'));
+  if (n.falloff) { const i = n.chain[0] || n.chain[1] ? 1 : 0; el.append(portIcon('falloff', n.role === 'falloff' ? 'out' : 'in', [n.role === 'falloff' ? PW : 0, rowY(i)], false, { onmousedown: refuse }), h('div', { cls: 'row' + (n.role === 'falloff' ? ' r' : ''), style: 'position:absolute;top:' + (rowY(i) - 9) + 'px;left:0;right:0' }, 'falloff')); }
+  n.rows.forEach((r, j) => {
+    const i = pFirstRow(n) + j, on = p.exposed.includes(r.key);
+    el.append(portIcon(r.type, 'in', [0, rowY(i)], true, { onmousedown: refuse }));
+    // A value row: "Label: value"; exposed ones in the accent (NG-292). Click opens its editor.
+    el.append(h('div', { cls: 'row vrow', title: 'Click to edit' + (on ? ' (exposed: shown on the preset’s panel when it runs)' : ''), style: 'position:absolute;top:' + (rowY(i) - 9) + 'px;left:0;right:0;cursor:pointer' + (on ? ';color:#f2a33a' : ''),
+      onmousedown: (e) => { e.stopPropagation(); if (e.button !== 0) return; ui.px.sel = [n.key]; ui.px.edit = { key: r.key, x: e.clientX, y: e.clientY }; ui.px.num = null; render(); } }, pLabel(p, r.key) + ': ' + pFmt(r.def, pValue(p, r.key))));
+  });
+  (n.notes || []).forEach((t, j) => el.append(h('div', { cls: 'row', style: 'position:absolute;top:' + (rowY(pFirstRow(n) + j) - 9) + 'px;left:0;right:0;color:#b9bbc1' }, t)));
+  return el;
+}
+// The clicked value's editor, at the pointer: name, widget, Exposed, Close (NG-292, NG-297).
+function presetEditorEl(p) {
+  const r = $('stage').getBoundingClientRect(), k = ui.px.edit.key, [a, b] = k.split('.');
+  const defs = a === 'tool' ? TOOLS[p.tool] : a === 'falloff' ? FALLOFF_VALUES : SLOTS[a].values, d = defs.find((x) => x[0] === b), val = pValue(p, k);
+  const box = h('div', { cls: 'pop', style: 'left:' + (ui.px.edit.x - r.left) + 'px;top:' + (ui.px.edit.y - r.top) + 'px', onmousedown: (e) => e.stopPropagation() });
+  box.append(h('b', {}, d[1]));
+  const set = (nv) => pChange(p, () => { (a === 'tool' ? p.toolValues : p.layers.find((l) => l.slot === a).v)[b] = nv; }, d[1] + ' set to ' + pFmt(d, nv) + '.');
+  if (d[2] === 'bool') { const cb = h('input', { type: 'checkbox' }); cb.checked = !!val; cb.disabled = p.factory; cb.addEventListener('change', () => { set(cb.checked); render(); }); box.append(h('label', {}, cb, ' On')); }
+  else if (Array.isArray(d[2])) { const s = h('select', {}); s.disabled = p.factory; for (const o of d[2]) { const op = h('option', { value: o }, words(o)); if (o === val) op.setAttribute('selected', ''); s.append(op); } s.addEventListener('change', () => { set(s.value); render(); }); box.append(s); }
+  else box.append(dragField(val, 0.1, (nv) => { set(nv); render(); }, p.factory, 2));
+  const cb = h('input', { type: 'checkbox' }); cb.checked = p.exposed.includes(k); cb.disabled = p.factory;
+  cb.addEventListener('change', () => { pChange(p, () => { const i = p.exposed.indexOf(k); if (i >= 0) p.exposed.splice(i, 1); else p.exposed.push(k); }, d[1] + (cb.checked ? ' is exposed: it shows on the preset’s panel when it runs (NG-292).' : ' is fixed by the preset again.')); render(); });
+  box.append(h('label', { title: 'Shown on the preset’s own panel when it runs (NG-292)' }, cb, ' Exposed'));
+  if (p.factory) box.append(h('div', { cls: 'weak' }, READ_ONLY));
+  box.append(h('span', { cls: 'tbx', onmousedown: () => { ui.px.edit = null; render(); } }, 'Close'));
+  return box;
+}
+// A number field as egui's DragValue: drag sideways to change it, click to type.
+// The value is set once, when the drag or the typing ends (one undo step).
+function dragField(val, speed, done, off, digits) {
+  const f = h('span', { cls: 'dv' + (off ? ' off' : '') }, Number(val).toFixed(digits == null ? 3 : digits));
+  f.addEventListener('mousedown', (e) => {
+    e.stopPropagation(); if (off || e.button !== 0) return;
+    const x0 = e.clientX, v0 = +val; let moved = false, nv = v0;
+    const mm = (ev) => { if (Math.abs(ev.clientX - x0) > 2) moved = true; if (moved) { nv = +(v0 + (ev.clientX - x0) * speed).toFixed(4); f.textContent = nv.toFixed(digits == null ? 3 : digits); } };
+    const mu = () => {
+      removeEventListener('mousemove', mm); removeEventListener('mouseup', mu);
+      if (moved) { if (nv !== v0) done(nv); return; }
+      const inp = h('input', { cls: 'dvin', value: String(v0) }); f.replaceWith(inp); inp.focus(); inp.select();
+      const end = (ok) => { if (ok && inp.value !== '' && !isNaN(+inp.value) && +inp.value !== v0) done(+inp.value); else render(); };
+      inp.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') end(true); if (ev.key === 'Escape') end(false); });
+      inp.addEventListener('blur', () => end(true)); inp.addEventListener('mousedown', (ev) => ev.stopPropagation());
+    };
+    addEventListener('mousemove', mm); addEventListener('mouseup', mu);
+  });
+  return f;
+}
+function toLevel(v, e) { const r = $('stage').getBoundingClientRect(); return [(e.clientX - r.left - v.x) / v.z, (e.clientY - r.top - v.y) / v.z]; }
+function presetWireAt(e, p) {
+  const v = pview(p).view, [x, y] = toLevel(v, e), g = ui.pg; let best = null, bd = 8 / v.z;
+  for (const wr of g.wires) {
+    const a = pPort(g.nodes.find((n) => n.key === wr.from), wr.port, 'out'), b = pPort(g.nodes.find((n) => n.key === wr.to), wr.port, 'in');
+    for (let t = 0; t <= 1; t += 0.04) { const px = a[0] + (b[0] - a[0]) * t, py = a[1] + (b[1] - a[1]) * t; const dd = Math.hypot(px - x, py - y); if (dd < bd) { bd = dd; best = wr.chain == null ? 'f' : wr.chain; } }
+  }
+  return best;
+}
+// NG-160: a click picks one node, Shift or Cmd adds or takes it away.
+// A press on a selected node keeps the selection, and the drag moves them all (NG-210).
+function presetNodeDown(e, p, n) {
+  e.stopPropagation(); ui.px.menu = null; ui.px.edit = null; ui.px.selWire = null;
+  if (e.button === 2) { ui.px.sel = [n.key]; ui.px.menu = { at: null, x: e.clientX, y: e.clientY }; if (p.factory) { ui.px.menu = null; say('', READ_ONLY, true); } render(); return; }
+  if (e.button === 1) { presetPan(e, p); return; }
+  if (e.button !== 0) return;
+  const mods = e.shiftKey || e.metaKey || e.ctrlKey;
+  if (mods) ui.px.sel = ui.px.sel.includes(n.key) ? ui.px.sel.filter((k) => k !== n.key) : [...ui.px.sel, n.key];
+  else if (!ui.px.sel.includes(n.key)) ui.px.sel = [n.key];
+  render();
+  if (p.factory || mods) return;
+  const v = pview(p).view, x0 = e.clientX, y0 = e.clientY, g = ui.pg;
+  const start = ui.px.sel.map((k) => { const m = g.nodes.find((q) => q.key === k); return [k, m.x, m.y]; });
+  let moved = false; begin();
+  ui.px.drag = true;
+  const mm = (ev) => {
+    const dx = (ev.clientX - x0) / v.z, dy = (ev.clientY - y0) / v.z; if (Math.hypot(dx, dy) > 2) moved = true; if (!moved) return;
+    for (const [k, x, y] of start) p.pos[k] = [Math.round(x + dx), Math.round(y + dy)];
+    // The chain wire under a layer dragged alone lights up (NG-297).
+    ui.px.dropWire = null;
+    if (start.length === 1 && n.role === 'layer') { const w = presetWireAt(ev, p); if (typeof w === 'number' && !ui.pg.wires.some((q) => q.chain === w && (q.from === n.key || q.to === n.key))) ui.px.dropWire = w; }
+    render();
+  };
+  const mu = () => {
+    removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); ui.px.drag = false;
+    if (!moved) { ui.before = null; return; }
+    const drop = ui.px.dropWire; ui.px.dropWire = null;
+    if (drop != null) {
+      const from = p.layers.findIndex((l) => l.slot === n.slot);
+      const [l] = p.layers.splice(from, 1); p.layers.splice(drop > from ? drop - 1 : drop, 0, l); p.pos = {};
+      commit('', '', ''); pSave(p, SLOTS[n.slot].label + ' moved in the pipe order; the chain is laid out again.');
+    } else { commit('', '', ''); pSave(p, 'Moved ' + start.length + ' node(s) together: every place saved in one change. Only the chain sets the pipe order: drop a layer on a chain wire to move it there.'); }
+    render();
+  };
+  addEventListener('mousemove', mm); addEventListener('mouseup', mu);
+}
+function presetPan(e, p) {
+  e.preventDefault(); const v = pview(p).view, x0 = e.clientX, y0 = e.clientY, ox = v.x, oy = v.y; let moved = false; ui.px.drag = true;
+  const mm = (ev) => { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 4) moved = true; v.x = ox + ev.clientX - x0; v.y = oy + ev.clientY - y0; render(); };
+  const mu = (ev) => { removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); ui.px.drag = false; if (!moved && e.button === 2) presetOpenMenu(p, ev, ui.px.hotWire); };
+  addEventListener('mousemove', mm); addEventListener('mouseup', mu);
+}
+function presetOpenMenu(p, e, wire) {
+  if (p.factory) { say('', READ_ONLY, true); render(); return; }
+  ui.px.menu = { at: typeof wire === 'number' ? wire : null, x: e.clientX, y: e.clientY }; render();
+}
+function presetBgDown(e, p) {
+  ui.px.menu = null; ui.px.edit = null;
+  if (e.button === 2 || (e.button === 0 && e.altKey)) { presetPan(e, p); return; }
+  if (e.button !== 0 && e.button !== 1) return;
+  const w = presetWireAt(e, p);
+  const v = pview(p).view, a = toLevel(v, e);
+  if (ui.cut || e.button === 1) { cutDrag(e, v, a, (pts) => { const crossed = ui.pg.wires.filter((wr) => cutCrosses(pts, pPort(ui.pg.nodes.find((n) => n.key === wr.from), wr.port, 'out'), pPort(ui.pg.nodes.find((n) => n.key === wr.to), wr.port, 'in'))); ui.cut = false; if (crossed.length) say('', p.factory ? READ_ONLY : STRAIGHT_CHAIN, true); else say('graph.tool value:select', 'Nothing cut.'); }, (pts) => { ui.px.cut = pts; }); return; }
+  if (typeof w === 'number') { ui.px.selWire = w; ui.px.sel = []; say('', 'Chain wire selected: Tab or right-click adds a layer into it.'); render(); return; }
+  ui.px.selWire = null;
+  // NG-162: a drag on empty space draws a box or a lasso (Select in the toolbar).
+  const add = e.shiftKey || e.metaKey || e.ctrlKey, lasso = S.prefs.selMode === 'lasso';
+  if (!add) ui.px.sel = [];
+  if (lasso) ui.px.lasso = [a]; else ui.px.box = [a, a];
+  ui.px.drag = true; render();
+  const mm = (ev) => { const q = toLevel(v, ev); if (lasso) ui.px.lasso.push(q); else ui.px.box[1] = q; render(); };
+  const mu = () => {
+    removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); ui.px.drag = false;
+    const rects = ui.pg.nodes.map((n) => ({ key: n.key, x: n.x, y: n.y, w: PW, h: pHeight(n) }));
+    const hit = pickRects(rects, ui.px.box, ui.px.lasso); ui.px.box = null; ui.px.lasso = null;
+    ui.px.sel = add ? [...new Set([...ui.px.sel, ...hit])] : hit;
+    if (hit.length) say('', 'Selected ' + ui.px.sel.length + ' node(s).');
+    render();
+  };
+  addEventListener('mousemove', mm); addEventListener('mouseup', mu);
+}
+function presetKey(e, p) {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') return;
+  if (e.key === 'Escape') { ui.px.menu = null; ui.px.edit = null; ui.cut = false; render(); return; }
+  if (e.key.toLowerCase() === 'x' && !e.metaKey) { ui.cut = !ui.cut; say('graph.tool value:' + (ui.cut ? 'cut' : 'select'), ui.cut ? 'Drag across wires to cut them.' : ''); render(); return; }
+  if (e.key === 'Tab') { e.preventDefault(); const [x, y] = ui.pointer; presetOpenMenu(p, { clientX: x || 400, clientY: y || 300 }, ui.px.selWire); return; }
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); presetDelete(p); }
+}
+// Removes every selected layer in one change (NG-297); the ends stay.
+function presetDelete(p) {
+  const g = ui.pg, layers = ui.px.sel.map((k) => g.nodes.find((n) => n.key === k)).filter((n) => n && (n.role === 'layer' || n.role === 'falloff'));
+  if (!ui.px.sel.length) return;
+  if (p.factory) { say('', READ_ONLY, true); render(); return; }
+  if (!layers.length) { say('', 'The Tool and Preset nodes are the chain’s two ends: they stay', true); render(); return; }
+  const slots = [...new Set(layers.map((n) => (n.role === 'falloff' ? 'falloff' : n.slot)))];
+  pChange(p, () => { p.layers = p.layers.filter((l) => !slots.includes(l.slot)); p.exposed = p.exposed.filter((k) => !slots.includes(k.split('.')[0])); p.pos = {}; }, slots.map((s) => SLOTS[s].label).join(', ') + ' removed; the user’s own settings apply there again.');
+  ui.px.sel = []; render();
+}
+function presetMenuEl(p) {
+  const r = $('stage').getBoundingClientRect(), m = ui.px.menu;
+  const free = SLOT_ORDER.filter((s) => !p.layers.some((l) => l.slot === s));
+  const box = h('div', { cls: 'pop', style: 'left:' + (m.x - r.left) + 'px;top:' + (m.y - r.top) + 'px', onmousedown: (e) => e.stopPropagation() });
+  box.append(h('b', {}, m.at == null ? 'Add a layer (end of the chain)' : 'Add a layer into this wire'));
+  for (const s of free) box.append(h('div', { cls: 'mi', onmousedown: () => { ui.px.menu = null; pChange(p, () => { const l = { slot: s, v: Object.assign({}, ...SLOTS[s].values.map((x) => ({ [x[0]]: x[3] })), s === 'falloff' ? Object.fromEntries(FALLOFF_VALUES.map((x) => [x[0], x[3]])) : {}) }; p.layers.splice(m.at == null ? p.layers.length : m.at, 0, l); p.pos = {}; }, SLOTS[s].label + ' added to the chain; the chain is laid out again.'); render(); } }, SLOTS[s].label));
+  if (!free.length) box.append(h('div', { cls: 'weak' }, 'Every slot is used: one layer per slot'));
+  box.append(h('div', { cls: 'sep' }), h('span', { cls: 'tbx', onmousedown: () => { ui.px.menu = null; render(); } }, 'Cancel'));
+  return box;
+}
+function duplicatePreset(p) {
+  begin(); const c = JSON.parse(JSON.stringify(p)); c.id = 'user.' + p.id.toLowerCase(); while (S.presets.some((x) => x.id === c.id)) c.id += '2';
+  c.label = p.label + ' Copy'; c.factory = false; S.presets.push(c);
+  commit('', 'operandi.toolPreset.duplicate preset:' + p.id, p.label + ' copied as ' + c.label + ', editable; the level shows the copy. One undo step.');
+  showPreset(c.id); render();
+}
+// NG-295: picking a preset shows it in the unpinned preset tab (or the tab already showing it).
+function showPreset(id) {
+  const open = S.tabs.find((t) => t.preset === id);
+  if (open) { showTab(open.id, presetOf(id).label + ' already has a tab: that tab comes forward.'); return; }
+  let t = S.tabs.find((t) => t.preset && !t.pin);
+  if (t) t.preset = id; else { t = { id: 'preset:' + S.nextTab++, preset: id, pin: false }; S.tabs.push(t); }
+  showTab(t.id, 'Picked ' + presetOf(id).label + ' in the Tool Presets list: it shows in the unpinned preset tab (NG-295).');
+}
+
+// ---------- Shared bits: box, lasso, cut ----------
+function selBoxEl([a, b]) { return h('div', { cls: 'box', style: 'left:' + Math.min(a[0], b[0]) + 'px;top:' + Math.min(a[1], b[1]) + 'px;width:' + Math.abs(b[0] - a[0]) + 'px;height:' + Math.abs(b[1] - a[1]) + 'px' }); }
+function lassoEl(pts) { const s = svgEl('svg', { class: 'wires', width: 1, height: 1 }); s.append(svgEl('polygon', { points: pts.map((q) => q.join(',')).join(' '), fill: 'rgba(242,163,58,.08)', stroke: '#f2a33a', 'stroke-width': 1 })); return s; }
+function cutLineEl(pts) { const s = svgEl('svg', { class: 'wires', width: 1, height: 1 }); s.append(svgEl('polyline', { points: pts.map((q) => q.join(',')).join(' '), fill: 'none', stroke: '#ff6b5a', 'stroke-width': 1.5, 'stroke-dasharray': '4 3' })); return s; }
+function pickRects(rects, box, lasso) {
+  if (box) { const [a, b] = box; const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]); return rects.filter((r) => r.x < x1 && r.x + r.w > x0 && r.y < y1 && r.y + r.h > y0).map((r) => r.key); }
+  if (lasso && lasso.length > 2) return rects.filter((r) => inside(lasso, r.x + r.w / 2, r.y + r.h / 2)).map((r) => r.key);
+  return [];
+}
+function cutDrag(e, v, a, done, show) {
+  const pts = [a]; show(pts); render();
+  const mm = (ev) => { pts.push(toLevel(v, ev)); show(pts); render(); };
+  const mu = () => { removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); show(null); done(pts); render(); };
+  addEventListener('mousemove', mm); addEventListener('mouseup', mu);
+}
+// Does the cut stroke cross the wire a→b (sampled as its curve)?
+function cutCrosses(pts, a, b) {
+  const c = ctrl(a[0], a[1], b[0], b[1]), P = [a, [c[0], c[1]], [c[2], c[3]], b], at = (t) => [0, 1].map((i) => (1 - t) ** 3 * P[0][i] + 3 * (1 - t) ** 2 * t * P[1][i] + 3 * (1 - t) * t * t * P[2][i] + t ** 3 * P[3][i]);
+  const seg = (p1, p2, p3, p4) => { const d = (p2[0] - p1[0]) * (p4[1] - p3[1]) - (p2[1] - p1[1]) * (p4[0] - p3[0]); if (!d) return false; const u = ((p3[0] - p1[0]) * (p4[1] - p3[1]) - (p3[1] - p1[1]) * (p4[0] - p3[0])) / d, t = ((p3[0] - p1[0]) * (p2[1] - p1[1]) - (p3[1] - p1[1]) * (p2[0] - p1[0])) / d; return u >= 0 && u <= 1 && t >= 0 && t <= 1; };
+  for (let i = 0; i < 20; i++) for (let j = 1; j < pts.length; j++) if (seg(at(i / 20), at((i + 1) / 20), pts[j - 1], pts[j])) return true;
+  return false;
+}
+
+// ---------- Materials: the Shader Tree and one Material Group's board ----------
+// A board box as node_view_board builds it: a layer (its channels), its
+// locked mixing node, the Material Output, and the group's free nodes.
+// Socket: name, label, type, value, target (wireable), driven.
+// Box: 190 wide, header 22, rows from 26, 18 apart, foot 6.
+const MBW = 190, MHD = 22, MROW0 = 26, MRH = 18, MFOOT = 6;
+// Header colours (nodes/node_board_canvas.rs ML): the whole header is tinted.
+const ML = { texture: '#bea078', layer: '#c882a0', math: '#aa8cd2', output: '#dcc878', unsupported: '#d25046' };
+const BLENDS = ['Normal', 'Add', 'Subtract', 'Difference', 'Normal Multiply', 'Divide', 'Multiply', 'Screen', 'Overlay', 'Soft Light', 'Hard Light', 'Darken', 'Lighten'];
+const MCATALOG = [
+  ['Texture', [['Noise', 'noise3d', 'color3'], ['Noise (Float)', 'noise3d', 'float'], ['Fractal Noise', 'fractal3d', 'color3'], ['Fractal Noise (Float)', 'fractal3d', 'float'], ['Cell Noise', 'cellnoise3d', 'float'], ['Checkerboard', 'checkerboard', 'color3']]],
+  ['Input', [['Constant Color', 'constant', 'color3'], ['Constant', 'constant', 'float'], ['Position', 'position', 'vector3'], ['Texture Coordinates', 'texcoord', 'vector2']]],
+  ['Color', [['Add', 'add', 'color3'], ['Subtract', 'subtract', 'color3'], ['Multiply', 'multiply', 'color3'], ['Mix', 'mix', 'color3']]],
+  ['Value', [['Math', 'add', 'float'], ['Clamp', 'clamp', 'float'], ['Linear Blend', 'mix', 'float'], ['Switch', 'switch', 'float'], ['Invert', 'invert', 'float']]],
+  ['Adjust', [['Remap', 'remap', 'float'], ['Smooth Step', 'smoothstep', 'float'], ['Luminance', 'luminance', 'color3']]],
+];
+const MPARTS = { color3: ['r', 'g', 'b'], color4: ['r', 'g', 'b', 'a'], vector2: ['x', 'y'], vector3: ['x', 'y', 'z'] };
+const sock = (name, label, ty, value, target, extra) => Object.assign({ name, label, ty, value, target: target !== false }, extra || {});
+function freeBox(key, title, type, ty, x, y) {
+  const ins = {
+    noise3d: [sock('amplitude', 'amplitude', 'vector3', [1, 1, 1]), sock('pivot', 'pivot', 'float', [0]), sock('position', 'position', 'vector3', [0, 0, 0])],
+    multiply: [sock('in1', 'in1', ty, [0, 0, 0]), sock('in2', 'in2', ty, [1, 1, 1])], add: [sock('in1', 'in1', ty, [0, 0, 0]), sock('in2', 'in2', ty, [0, 0, 0])], subtract: [sock('in1', 'in1', ty, [0, 0, 0]), sock('in2', 'in2', ty, [0, 0, 0])],
+    mix: [sock('fg', 'fg', ty, ty === 'float' ? [0] : [0, 0, 0]), sock('bg', 'bg', ty, ty === 'float' ? [0] : [0, 0, 0]), sock('mix', 'mix', 'float', [0.5])],
+    texcoord: [sock('index', 'index', 'integer', [0])], constant: [sock('value', 'value', ty, ty === 'float' ? [0] : [0.5, 0.5, 0.5])],
+    clamp: [sock('in', 'in', 'float', [0]), sock('low', 'low', 'float', [0]), sock('high', 'high', 'float', [1])], switch: [sock('in1', 'in1', 'float', [0]), sock('in2', 'in2', 'float', [0]), sock('which', 'which', 'float', [0])],
+  }[type] || [sock('in', 'in', ty, ty === 'float' ? [0] : [0, 0, 0])];
+  const stripe = ['add', 'subtract', 'multiply', 'mix', 'clamp', 'switch', 'invert', 'remap', 'smoothstep'].includes(type) ? 'math' : 'texture';
+  return { key, title, role: 'free', type, stripe, x, y, ins, outs: [sock('out', 'out', ty, null)] };
+}
+function initialMats() {
+  // Base Material: a layer reading Noise into its Diffuse Color; Rust: a Node
+  // Material layer (its own graph, opened with the go-in mark, NG-153).
+  const layerIns = (diff) => [sock('diffuse_color', 'Diffuse Color', 'color3', diff), sock('diffuse_amount', 'Diffuse Amount', 'float', [0.8]), sock('specular_amount', 'Specular Amount', 'float', [0.5]), sock('roughness', 'Roughness', 'float', [0.4]), sock('metallic', 'Metallic', 'float', [0]), sock('luminous_color', 'Luminous Color', 'color3', [1, 1, 1])];
+  const boxes = [
+    { key: 'L4', title: 'Base Material ((all))', role: 'layer', stripe: 'layer', x: 260, y: 0, ins: layerIns([0.6, 0.6, 0.6]), outs: [sock('out', 'out', 'shader', null)] },
+    { key: 'L4.mix', title: 'Base Material Mix', role: 'mix', stripe: 'math', locked: true, x: 520, y: 0, ins: [sock('layer', 'Layer', 'shader', null, false), sock('opacity', 'Opacity', 'float', [1], false, { cell: true }), sock('blend', 'Blend', 'choice', 0, false)], outs: [sock('out', 'out', 'shader', null)] },
+    { key: 'L7', title: 'Rust (Node Material)', role: 'layer', stripe: 'layer', opens: 'rust', x: 260, y: 200, ins: [], outs: [sock('out', 'out', 'shader', null)] },
+    { key: 'L7.mix', title: 'Rust Mix', role: 'mix', stripe: 'math', locked: true, x: 520, y: 170, ins: [sock('below', 'Below', 'shader', null, false), sock('layer', 'Layer', 'shader', null, false), sock('opacity', 'Opacity', 'float', [0.35], false, { cell: true }), sock('blend', 'Blend', 'choice', 6, false)], outs: [sock('out', 'out', 'shader', null)] },
+    { key: 'OUT', title: 'Material Output', role: 'output', stripe: 'output', x: 780, y: 170, ins: [sock('surface', 'Surface', 'shader', null, false), sock('shader', 'Shader', 'shader', null, false)], outs: [] },
+    freeBox('Noise', 'Noise', 'noise3d', 'color3', 0, 0),
+    freeBox('Multiply', 'Multiply', 'multiply', 'color3', 0, 300),
+    freeBox('TexCoord', 'Texture Coordinates', 'texcoord', 'vector2', 0, 440),
+    Object.assign(freeBox('Constant', 'Constant', 'constant', 'float', -260, 300), { removed: true }),
+  ];
+  const links = [
+    { from: 'Noise', output: 'out', to: 'L4', input: 'diffuse_color' },
+    { from: 'L4', output: 'out', to: 'L4.mix', input: 'layer', locked: true },
+    { from: 'L4.mix', output: 'out', to: 'L7.mix', input: 'below', locked: true },
+    { from: 'L7', output: 'out', to: 'L7.mix', input: 'layer', locked: true },
+    { from: 'L7.mix', output: 'out', to: 'OUT', input: 'surface', locked: true },
+    { from: 'Constant', output: 'out', to: 'Multiply', input: 'in2' },
+  ];
+  return { g1: { name: 'Base Material Group', view: { x: 60, y: 60, z: 0.9 }, orient: 'h', display: 'expanded', boxes, links, split: {}, sel: null, asRendered: false } };
+}
+function tabMat() { const t = activeTab(); return t && t.mat ? S.mats[t.mat] : null; }
+function mBox(g, key) { return g.boxes.find((b) => b.key === key); }
+function mParts(ty) { return MPARTS[ty] || null; }
+function mSplit(g, b, port) { return !!g.split[b.key + '.' + port]; }
+// The rows a box shows: inputs (each split input followed by its parts),
+// then outputs (a split output's parts at the bottom, NG-121).
+function mRows(g, b) {
+  const rows = [];
+  for (const s of b.ins) { rows.push({ side: 'in', s }); if (mParts(s.ty) && mSplit(g, b, s.name)) for (const part of mParts(s.ty)) rows.push({ side: 'in', s, part }); }
+  for (const s of b.outs) { rows.push({ side: 'out', s }); if (mParts(s.ty) && mSplit(g, b, s.name)) for (const part of mParts(s.ty)) rows.push({ side: 'out', s, part }); }
+  // An output shares the first row with the first input, as the app lays them out.
+  return rows;
+}
+function mLayout(g, b) {
+  const rows = mRows(g, b), ins = rows.filter((r) => r.side === 'in'), outs = rows.filter((r) => r.side === 'out');
+  const outWhole = outs.filter((r) => !r.part), outParts = outs.filter((r) => r.part);
+  // Whole outputs sit on the first rows (beside the first inputs); split output parts go to the bottom.
+  const n = Math.max(ins.length, outWhole.length) + outParts.length;
+  const at = new Map(); ins.forEach((r, i) => at.set(r, i)); outWhole.forEach((r, i) => at.set(r, i)); outParts.forEach((r, i) => at.set(r, Math.max(ins.length, outWhole.length) + i));
+  return { rows, at, h: MROW0 + n * MRH + MFOOT };
+}
+function mPortPos(g, b, name, side, part) {
+  const L = mLayout(g, b); const r = L.rows.find((q) => q.side === side && q.s.name === name && (q.part || null) === (part || null));
+  const i = r ? L.at.get(r) : 0; return [b.x + (side === 'in' ? 0 : MBW), b.y + MROW0 + i * MRH + MRH / 2];
+}
+// Boxes that don't reach the Material Output are dimmed.
+function mReaches(g) {
+  const live = new Set(['OUT']); let grew = true;
+  while (grew) { grew = false; for (const l of g.links) if (live.has(l.to) && !live.has(l.from)) { live.add(l.from); grew = true; } }
+  return live;
+}
+function mDriven(g, b, s, part) { return g.links.some((l) => l.to === b.key && l.input === s.name + (part ? '.' + part : '')); }
+function mPartsDriven(g, b, s) { return (mParts(s.ty) || []).filter((part) => mDriven(g, b, s, part)); }
+function mFits(a, b) { const num = (t) => ['float', 'integer'].includes(t); return a === b || (num(a) && num(b)); }
+// Value text as the board shows it below 60% zoom, or for a driven socket.
+function mText(s) { if (s.ty === 'choice') return BLENDS[s.value]; return (s.value || []).map((x) => (+x).toFixed(2)).join(', '); }
+
+function renderMatBoard(canvas, g) {
+  const v = g.view; ui.mg = g;
+  const layer = h('div', { cls: 'layer', style: 'transform:translate(' + v.x + 'px,' + v.y + 'px) scale(' + v.z + ')' });
+  const svg = svgEl('svg', { class: 'wires', width: 1, height: 1 }); layer.append(svg);
+  const live = mReaches(g);
+  for (const l of g.links) {
+    const a0 = mBox(g, l.from), b0 = mBox(g, l.to); if (!a0 || !b0 || b0.removed || b0.hidden) continue;
+    const [inName, part] = l.input.split('.');
+    const b = mPortPos(g, b0, inName, 'in', part && mSplit(g, b0, inName) ? part : null);
+    const col = live.has(l.to) ? OR : 'rgba(82,83,85,.35)';
+    if (a0.removed || a0.hidden) {
+      // NG-201: a source taken off the page shows as a stub: a short tail and a ring (double-click shows it).
+      svg.append(svgEl('line', { x1: b[0], y1: b[1], x2: b[0] - 24, y2: b[1], stroke: OR, 'stroke-width': 1.5 }));
+      const ring = svgEl('circle', { cx: b[0] - 24, cy: b[1], r: 4, fill: '#222327', stroke: OR, 'stroke-width': 1.5, style: 'pointer-events:all;cursor:pointer' });
+      ring.addEventListener('dblclick', (e) => { e.stopPropagation(); mEdit(g, () => { a0.removed = false; a0.hidden = false; }, 'operandi.nodes.show nodes:{' + a0.key + '}', a0.title + ' is on the page again (NE-07).'); });
+      svg.append(ring, svgEl('circle', { cx: b[0] - 24, cy: b[1], r: 1.5, fill: OR })); continue;
+    }
+    const a = mPortPos(g, a0, 'out', 'out');
+    const lit = ui.mx.liftOf === l;
+    if (lit) continue;
+    svg.append(svgEl('path', { d: wirePath(a[0], a[1], b[0], b[1]), stroke: l.locked ? 'rgba(82,83,85,.35)' : col, 'stroke-width': 1.5, fill: 'none' }));
+    addArrow(svg, a[0], a[1], b[0], b[1], l.locked ? 'rgba(82,83,85,.35)' : col);
+  }
+  if (ui.mx.wire) { const w = ui.mx.wire; svg.append(svgEl('path', { d: w.fromSide === 'out' ? wirePath(w.a[0], w.a[1], w.at[0], w.at[1]) : wirePath(w.at[0], w.at[1], w.a[0], w.a[1]), stroke: OR, 'stroke-width': 1.5, fill: 'none', 'stroke-dasharray': '5 3' })); }
+  for (const b of g.boxes) if (!b.removed && !b.hidden) layer.append(matBoxEl(g, b, live.has(b.key) || b.role !== 'free'));
+  canvas.append(layer);
+  canvas.addEventListener('mousedown', (e) => matBgDown(e, g));
+  canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); ui.mx.menu = { on: null, x: e.clientX, y: e.clientY, at: toLevel(v, e) }; render(); });
+  canvas.addEventListener('wheel', wheel, { passive: false });
+  canvas.addEventListener('keydown', (e) => matKey(e, g));
+  if (ui.mx.menu) $('stage').append(matMenuEl(g));
+}
+function matBoxEl(g, b, lit) {
+  const L = mLayout(g, b), sel = g.sel === b.key, zoomOk = g.view.z >= 0.6;
+  const el = h('div', { cls: 'mbox' + (sel ? ' sel' : '') + (lit ? '' : ' dim'), style: 'left:' + b.x + 'px;top:' + b.y + 'px;width:' + MBW + 'px;height:' + L.h + 'px' });
+  const hd = h('div', { cls: 'mhd', style: 'background:' + ML[b.stripe], onmousedown: (e) => matBoxDown(e, g, b) }, h('span', { cls: 'nm' }, b.title));
+  if (b.locked) { const lk = h('span', { cls: 'mlock', title: 'Mixing nodes are locked: reorder layers in the Shader Tree' }); lk.innerHTML = LOCK; hd.append(lk); }
+  if (b.opens) hd.append(h('span', { cls: 'gi', title: 'Go into this level (double-click)', onmousedown: (e) => { e.stopPropagation(); if (isDouble('go:' + b.key)) openMtlGraph(b); } }));
+  hd.addEventListener('dblclick', () => { if (b.opens) openMtlGraph(b); });
+  el.append(hd);
+  for (const r of L.rows) {
+    const i = L.at.get(r), y = MROW0 + i * MRH + MRH / 2, s = r.s;
+    const wired = r.side === 'in' ? mDriven(g, b, s, r.part) : g.links.some((l) => l.from === b.key && l.output === s.name);
+    const port = (x, side) => {
+      const el2 = s.target === false || s.ty === 'choice'
+        ? h('div', { cls: 'mcirc' + (wired ? ' on' : ''), style: 'left:' + (x - 3) + 'px;top:' + (y - 3) + 'px', onmousedown: (e) => matPortDown(e, g, b, s, side, r.part) })
+        : portIcon(r.part ? 'number' : s.ty === 'float' ? 'number' : s.ty, side, [x, y], !wired, { onmousedown: (e) => matPortDown(e, g, b, s, side, r.part) });
+      el2._port = [b, s, side, r.part || null]; return el2;
+    };
+    if (r.side === 'in') {
+      el.append(port(0, 'in'));
+      const arrow = mParts(s.ty) && !r.part ? h('span', { cls: 'arr', title: (mSplit(g, b, s.name) ? 'Join' : 'Split') + ': show its parts as their own rows, to wire one part (NG-120)', onmousedown: (e) => { e.stopPropagation(); mToggleSplit(g, b, s.name); } }, mSplit(g, b, s.name) ? '▾ ' : '▸ ') : null;
+      const fade = r.part && mDriven(g, b, s) ? ' faded' : '';
+      const lab = h('div', { cls: 'mlab' + fade, style: 'top:' + (y - 7) + 'px' + (r.part ? ';padding-left:20px' : '') }, arrow, r.part ? r.part : s.label);
+      // A port shown whole but wired part by part: an orange badge naming the parts (NG-122).
+      const pd = !r.part && !mSplit(g, b, s.name) ? mPartsDriven(g, b, s) : [];
+      if (pd.length) lab.append(h('span', { cls: 'pbadge', title: 'Driven part by part:\n' + pd.map((q) => q + ' ← ' + g.links.find((l) => l.to === b.key && l.input === s.name + '.' + q).from).join('\n') }, pd.join(' ')));
+      el.append(lab);
+      if (!r.part) el.append(matCell(g, b, s, y, zoomOk, wired));
+    } else {
+      el.append(port(MBW, 'out'));
+      el.append(h('div', { cls: 'mlab r', style: 'top:' + (y - 7) + 'px' }, r.part ? r.part : (mParts(s.ty) ? h('span', { cls: 'arr', onmousedown: (e) => { e.stopPropagation(); mToggleSplit(g, b, s.name); } }, mSplit(g, b, s.name) ? '▾ ' : '▸ ') : null), ''));
+    }
+  }
+  return el;
+}
+// One value on a box (NE-01, NE-05): numbers as drag fields, a colour as its
+// swatch, a blend mode as a menu; from 48% of the width to 6 from the right.
+// A wired value reads "(driven)"; under 60% zoom the value is plain text.
+function matCell(g, b, s, y, zoomOk, wired) {
+  const cell = h('div', { cls: 'mcell', style: 'top:' + (y - MRH * 0.45) + 'px;left:' + Math.round(MBW * 0.48) + 'px;right:6px;height:' + (MRH * 0.9) + 'px', onmousedown: (e) => e.stopPropagation() });
+  if (s.value == null || (s.target === false && !s.cell && s.ty !== 'choice')) return h('span');
+  if (wired) { cell.append(h('span', { cls: 'drv' }, mText(s) + ' (driven)')); return cell; }
+  if (!zoomOk) { cell.append(h('span', { cls: 'zt' }, mText(s))); return cell; }
+  const set = (nv, what) => mEdit(g, () => { s.value = nv; }, b.role === 'free' ? 'operandi.nodes.setValue node:' + b.key + ' input:' + s.name : 'item.channel layer:' + b.key + ' ' + s.name, b.title + ' › ' + s.label + ' set to ' + what + '.' + (b.role === 'layer' || b.role === 'mix' ? ' The layer’s own channel changed, as Properties would (one undo step).' : ' One undo step.'));
+  if (s.ty === 'choice') {
+    const sel = h('select', { cls: 'mcombo' }); BLENDS.forEach((n, i) => { const o = h('option', { value: i }, n); if (i === s.value) o.setAttribute('selected', ''); sel.append(o); });
+    sel.addEventListener('change', () => set(+sel.value, BLENDS[+sel.value])); cell.append(sel); return cell;
+  }
+  if (s.ty.startsWith('color')) {
+    const hex = '#' + s.value.slice(0, 3).map((x) => Math.round(Math.min(1, Math.max(0, x)) * 255).toString(16).padStart(2, '0')).join('');
+    const sw = h('input', { type: 'color', cls: 'mswatch', value: hex });
+    sw.addEventListener('change', () => { const c = [1, 3, 5].map((i) => parseInt(sw.value.slice(i, i + 2), 16) / 255); set(c.map((x) => +x.toFixed(3)), c.map((x) => x.toFixed(2)).join(', ')); });
+    cell.append(sw); return cell;
+  }
+  s.value.forEach((x, i) => cell.append(dragField(x, 0.005, (nv) => { const c = s.value.slice(); c[i] = nv; set(c, c.map((q) => (+q).toFixed(3)).join(', ')); })));
+  return cell;
+}
+function mEdit(g, run, cmd, msg) { begin(); run(); commit('', cmd, msg); render(); }
+function mToggleSplit(g, b, port) { const k = b.key + '.' + port, on = !g.split[k]; mEdit(g, () => { if (on) g.split[k] = true; else delete g.split[k]; }, 'operandi.nodes.split port:' + k + ' split:' + on, (on ? 'Split: its parts show as their own rows (NG-120).' : 'Joined: its part rows fold away.')); }
+// Gestures (node_board_canvas_gestures.txt): a click picks one box, a drag
+// moves it with any button (D1); empty space pans; the wheel zooms.
+function matBoxDown(e, g, b) {
+  e.stopPropagation(); ui.mx.menu = null; g.sel = b.key; render();
+  if (e.button === 2) { ui.mx.menu = { on: b.key, x: e.clientX, y: e.clientY }; render(); return; }
+  const v = g.view, x0 = e.clientX, y0 = e.clientY, bx = b.x, by = b.y; let moved = false; begin();
+  const mm = (ev) => { const dx = (ev.clientX - x0) / v.z, dy = (ev.clientY - y0) / v.z; if (Math.hypot(dx, dy) > 2) moved = true; if (moved) { b.x = Math.round(bx + dx); b.y = Math.round(by + dy); render(); } };
+  const mu = () => { removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); if (moved) commit('', 'operandi.nodes.move node:' + b.key, 'Moved ' + b.title + ' (layout, one undo step; NE-16 folds the drag into one).'); else ui.before = null; render(); };
+  addEventListener('mousemove', mm); addEventListener('mouseup', mu);
+}
+function matBgDown(e, g) {
+  ui.mx.menu = null; if (e.button === 2) return;
+  if (e.button === 0) { g.sel = null; }
+  const v = g.view, x0 = e.clientX, y0 = e.clientY, ox = v.x, oy = v.y;
+  const mm = (ev) => { v.x = ox + ev.clientX - x0; v.y = oy + ev.clientY - y0; render(); };
+  const mu = () => { removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); };
+  addEventListener('mousemove', mm); addEventListener('mouseup', mu); render();
+}
+// A port: a free node's output starts a wire; a wired input lifts its wire;
+// an unwired input draws a wire to an output (NG-180). Layer outputs and the
+// mixing nodes' inputs refuse, and the drag pans instead.
+function matPortDown(e, g, b, s, side, part) {
+  e.stopPropagation(); if (e.button === 2) return;
+  const input = s.name + (part ? '.' + part : '');
+  if (side === 'out' && b.role !== 'free') { say('', 'Only free nodes’ and kit nodes’ outputs take new wires; the layers stack in the Shader Tree', true); matBgDown(e, g); return; }
+  if (side === 'in' && (b.locked || b.role === 'output' || s.target === false)) { say('', 'Mixing nodes are locked: reorder layers in the Shader Tree', true); matBgDown(e, g); return; }
+  const lift = side === 'in' ? g.links.find((l) => l.to === b.key && l.input === input) : null;
+  const a = mPortPos(g, b, s.name, side, part);
+  let fromSide = side, from = { b, s, part };
+  if (lift) { const src = mBox(g, lift.from); ui.mx.liftOf = lift; fromSide = 'out'; from = { b: src, s: src.outs[0] }; }
+  ui.mx.wire = { a: lift ? mPortPos(g, from.b, from.s.name, 'out') : a, at: a, fromSide }; render();
+  const mm = (ev) => { ui.mx.wire.at = toLevel(g.view, ev); render(); };
+  const mu = (ev) => {
+    removeEventListener('mousemove', mm); removeEventListener('mouseup', mu);
+    const t = document.elementFromPoint(ev.clientX, ev.clientY), dot = t && t.closest('.dot,.mcirc'); const was = lift; ui.mx.wire = null; ui.mx.liftOf = null;
+    const target = dot && dot._port;
+    if (!target) { if (was) mEdit(g, () => { g.links = g.links.filter((l) => l !== was); }, 'operandi.nodes.disconnect node:' + b.key + ' input:' + input, 'Wire lifted off: ' + b.title + ' › ' + s.label + ' is no longer driven.'); else render(); return; }
+    const [tb, ts, tside, tpart] = target;
+    if (tside === fromSide) { render(); return; }
+    const outEnd = fromSide === 'out' ? from : { b: tb, s: ts }, inEnd = fromSide === 'out' ? { b: tb, s: ts, part: tpart } : from;
+    if (outEnd.b.role !== 'free') { render(); return; }
+    if (inEnd.b.locked || inEnd.b.role === 'output' || inEnd.s.target === false || inEnd.b === outEnd.b || !mFits(outEnd.s.ty, inEnd.part ? 'float' : inEnd.s.ty)) { if (was && tb === was.to) { render(); return; } say('', 'Those types don’t fit: nothing was wired', true); render(); return; }
+    const inp = inEnd.s.name + (inEnd.part ? '.' + inEnd.part : '');
+    mEdit(g, () => {
+      if (was) g.links = g.links.filter((l) => l !== was);
+      // NG-29a: a whole wire replaces the part wires, and a part wire the whole one.
+      g.links = g.links.filter((l) => !(l.to === inEnd.b.key && (l.input === inp || (inEnd.part ? l.input === inEnd.s.name : l.input.startsWith(inEnd.s.name + '.')))));
+      g.links.push({ from: outEnd.b.key, output: outEnd.s.name, to: inEnd.b.key, input: inp });
+    }, 'operandi.nodes.connect from:' + outEnd.b.key + ' to:' + inEnd.b.key + ' input:' + inp, outEnd.b.title + ' now drives ' + inEnd.b.title + ' › ' + inEnd.s.label + (inEnd.part ? ' (' + inEnd.part + ' only)' : '') + '.');
+  };
+  addEventListener('mousemove', mm); addEventListener('mouseup', mu);
+}
+function matKey(e, g) {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') return;
+  const b = g.sel && mBox(g, g.sel); if (!b) return;
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); if (e.shiftKey) matRemove(g, b); else matDelete(g, b); }
+  if (e.key.toLowerCase() === 'h') mEdit(g, () => { b.hidden = true; g.sel = null; }, 'operandi.nodes.hide nodes:{' + b.key + '}', b.title + ' is hidden (NG-202): Show All brings it back.');
+}
+function matDeleteWhy(b) { return b.locked ? 'Mixing nodes are locked: delete the layer in the Shader Tree' : b.role === 'output' ? 'The Material Output can’t be deleted' : b.role === 'layer' ? 'Delete the layer in the Shader Tree' : ''; }
+function matDelete(g, b) { const why = matDeleteWhy(b); if (why) { say('', why, true); render(); return; } mEdit(g, () => { g.boxes = g.boxes.filter((x) => x !== b); g.links = g.links.filter((l) => l.from !== b.key && l.to !== b.key); g.sel = null; }, 'operandi.nodes.delete nodes:{' + b.key + '}', b.title + ' deleted, with its wires.'); }
+function matRemove(g, b) { if (b.locked || b.role === 'output') { say('', 'It belongs to the material and stays on the page', true); render(); return; } mEdit(g, () => { b.removed = true; g.sel = null; }, 'operandi.nodes.removeFromPage nodes:{' + b.key + '}', b.title + ' is off this page; it stays in the material and its wires show as stubs (NG-201).'); }
+function matMenuEl(g) {
+  const r = $('stage').getBoundingClientRect(), m = ui.mx.menu;
+  const box = h('div', { cls: 'pop', style: 'left:' + (m.x - r.left) + 'px;top:' + (m.y - r.top) + 'px', onmousedown: (e) => e.stopPropagation() });
+  const item = (label, why, run) => box.append(h('div', { cls: 'mi' + (why ? ' off' : ''), title: why || '', onmousedown: () => { if (why) return; ui.mx.menu = null; run(); render(); } }, label));
+  if (m.on) {
+    const b = mBox(g, m.on);
+    item('Delete Node', b.role === 'layer' ? '' : matDeleteWhy(b), () => (b.role === 'layer' ? say('', 'Delete the layer in the Shader Tree', true) : matDelete(g, b)));
+    item('Remove from Page', b.locked || b.role === 'output' ? 'It belongs to the material and stays on the page' : '', () => matRemove(g, b));
+    item('Hide Node', '', () => mEdit(g, () => { b.hidden = true; g.sel = null; }, 'operandi.nodes.hide nodes:{' + b.key + '}', b.title + ' is hidden (NG-202).'));
+    if (b.outs[0] && mParts(b.outs[0].ty)) item(mSplit(g, b, 'out') ? 'Join Output' : 'Split Output', '', () => mToggleSplit(g, b, 'out'));
+    if (b.opens) item('Open', '', () => openMtlGraph(b));
+  } else {
+    const add = h('div', { cls: 'mi sub' }, 'Add ▸'); const fly = h('div', { cls: 'fly' });
+    for (const [grp, kinds] of MCATALOG) {
+      const gi = h('div', { cls: 'mi sub' }, grp + ' ▸'); const f2 = h('div', { cls: 'fly' });
+      for (const [label, type, ty] of kinds) f2.append(h('div', { cls: 'mi', onmousedown: () => { ui.mx.menu = null; const key = label.replace(/\W/g, '') + (++uid); mEdit(g, () => { g.boxes.push(freeBox(key, label, type, ty, Math.round(m.at[0]), Math.round(m.at[1]))); g.sel = key; }, 'operandi.nodes.add category:' + grp + ' type:' + type, label + ' added where you right-clicked.'); } }, label));
+      gi.append(f2); fly.append(gi);
+    }
+    add.append(fly); box.append(add);
+    const removed = g.boxes.filter((b) => b.removed);
+    if (!removed.length) item('Add to Page', 'No nodes were taken off this page', null);
+    else { const ap = h('div', { cls: 'mi sub' }, 'Add to Page ▸'), f = h('div', { cls: 'fly' }); for (const b of removed) f.append(h('div', { cls: 'mi', onmousedown: () => { ui.mx.menu = null; mEdit(g, () => { b.removed = false; }, 'operandi.nodes.addToPage nodes:{' + b.key + '}', b.title + ' is back on the page.'); } }, b.title)); ap.append(f); box.append(ap); }
+    item('Show All', g.boxes.some((b) => b.hidden) ? '' : 'No hidden nodes', () => mEdit(g, () => g.boxes.forEach((b) => { b.hidden = false; }), 'operandi.nodes.showAll', 'Every hidden node shows again.'));
+  }
+  return box;
+}
+
+// ---------- The Node Material graph (imported MaterialX / Blender JSON): read only ----------
+// 160 wide, header 22, rows 16. Groups (Blender groups, MaterialX
+// nodegraphs) show as group cards with a double contour and open (NG-311).
+const NGW = 160, NGHD = 22, NGRH = 16;
+function initialMtlGraphs() {
+  const n = (key, title, x, y, ins, outs, extra) => Object.assign({ key, title, x, y, ins, outs }, extra || {});
+  return {
+    rust: { name: 'Rust', view: { x: 60, y: 60, z: 1 }, orient: 'h', display: 'expanded', path: [], sel: null,
+      nodes: [n('noise', 'Noise', 0, 0, ['Scale'], ['Fac', 'Color']), n('mask', 'Rust Mask', 0, 120, ['Fac'], ['Mask'], { group: 'mask' }), n('shader', 'Shader', 240, 20, ['Roughness', 'Base Color', 'Emission Color', 'Normal', 'Metallic'], ['BSDF']), n('out', 'Material Output', 480, 20, ['Surface'], [])],
+      links: [['noise', 'Color', 'shader', 'Base Color'], ['mask', 'Mask', 'shader', 'Roughness'], ['noise', 'Fac', 'mask', 'Fac'], ['shader', 'BSDF', 'out', 'Surface']],
+      groups: { mask: { nodes: [n('in', 'Group Input', 0, 20, [], ['Fac']), n('ramp', 'Color Ramp', 200, 0, ['Fac'], ['Color', 'Alpha']), n('gout', 'Group Output', 420, 20, ['Mask'], [])], links: [['in', 'Fac', 'ramp', 'Fac'], ['ramp', 'Color', 'gout', 'Mask']] } } },
+  };
+}
+function tabGraph() { const t = activeTab(); return t && t.mgraph ? S.mgraphs[t.mgraph] : null; }
+function openMtlGraph(b) {
+  const id = b.opens, open = S.tabs.find((t) => t.mgraph === id);
+  if (open) { showTab(open.id, S.mgraphs[id].name + ' already has a tab: that tab comes forward.'); render(); return; }
+  const t = { id: 'mgraph:' + S.nextTab++, mgraph: id, pin: true }; S.tabs.push(t);
+  showTab(t.id, 'Went into ' + S.mgraphs[id].name + ' (NG-153): its imported graph, read only.'); render();
+}
+function renderMtlGraph(canvas, G) {
+  const v = G.view, lv = G.path.length ? G.groups[G.path[G.path.length - 1]] : G;
+  const layer = h('div', { cls: 'layer', style: 'transform:translate(' + v.x + 'px,' + v.y + 'px) scale(' + v.z + ')' });
+  const svg = svgEl('svg', { class: 'wires', width: 1, height: 1 }); layer.append(svg);
+  const pos = (nd, name, side) => { const list = side === 'in' ? nd.ins : nd.outs; const i = side === 'in' ? nd.outs.length + list.indexOf(name) : list.indexOf(name); return [nd.x + (side === 'in' ? 0 : NGW), nd.y + NGHD + (i + 0.5) * NGRH + 4]; };
+  for (const [a, ao, b, bi] of lv.links) { const A = pos(lv.nodes.find((q) => q.key === a), ao, 'out'), B = pos(lv.nodes.find((q) => q.key === b), bi, 'in'); svg.append(svgEl('path', { d: wirePath(A[0], A[1], B[0], B[1]), stroke: OR, 'stroke-width': 1.5, fill: 'none' })); addArrow(svg, A[0], A[1], B[0], B[1], OR); }
+  for (const nd of lv.nodes) {
+    const hgt = NGHD + (nd.ins.length + nd.outs.length) * NGRH + 8;
+    const el = h('div', { cls: 'node' + (nd.group ? ' stk' : '') + (G.sel === nd.key ? ' sel' : ''), style: 'left:' + nd.x + 'px;top:' + nd.y + 'px;width:' + NGW + 'px;height:' + hgt + 'px' });
+    const hd = h('div', { cls: 'hd', style: 'height:' + NGHD + 'px', onmousedown: (e) => { e.stopPropagation(); G.sel = nd.key; if (nd.group && isDouble('g:' + nd.key)) { G.path.push(nd.group); G.sel = null; say('operandi.graph.openLevel', 'Inside the group ' + nd.title + ' (NG-311): read only, as the whole graph.'); } render(); } }, h('span', { cls: 'nm' }, nd.title));
+    if (nd.group) hd.append(h('span', { cls: 'gi', title: 'Open the group (double-click)', onmousedown: (e) => { e.stopPropagation(); G.path.push(nd.group); G.sel = null; render(); } }));
+    el.append(hd);
+    nd.outs.forEach((o, i) => { const y = NGHD + (i + 0.5) * NGRH + 4; el.append(portIcon('number', 'out', [NGW, y], false), h('div', { cls: 'row r', style: 'position:absolute;height:' + NGRH + 'px;top:' + (y - 8) + 'px;left:0;right:0' }, o)); });
+    nd.ins.forEach((o, i) => { const y = NGHD + (nd.outs.length + i + 0.5) * NGRH + 4; el.append(portIcon('number', 'in', [0, y], !lv.links.some((l) => l[2] === nd.key && l[3] === o)), h('div', { cls: 'row', style: 'position:absolute;height:' + NGRH + 'px;top:' + (y - 8) + 'px;left:0;right:0' }, o)); });
+    layer.append(el);
+  }
+  canvas.append(layer);
+  canvas.addEventListener('mousedown', (e) => { G.sel = null; const x0 = e.clientX, y0 = e.clientY, ox = v.x, oy = v.y; const mm = (ev) => { v.x = ox + ev.clientX - x0; v.y = oy + ev.clientY - y0; render(); }; const mu = () => { removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); }; addEventListener('mousemove', mm); addEventListener('mouseup', mu); render(); });
+  canvas.addEventListener('wheel', wheel, { passive: false });
+  canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); say('', 'Imported graphs are read only here: edit them in their own file, or convert the layer.', true); render(); });
+  canvas.addEventListener('keydown', (e) => { if (e.key === 'Escape' || (e.metaKey && e.key === 'ArrowUp')) { if (G.path.length) { G.path.pop(); say('operandi.graph.openLevel', 'Back to the graph (Cmd+Up).'); render(); } } });
+}
+
+// ---------- Left panel lists, side panels, toolbar for these levels ----------
+function renderPresetList(box) {
+  box.append(h('h4', { style: 'margin-top:14px' }, 'Tool Presets'));
+  const groups = {}; for (const p of S.presets) (groups[p.group] = groups[p.group] || []).push(p);
+  for (const g of Object.keys(groups).sort()) {
+    box.append(h('div', { cls: 'grp2' }, g));
+    for (const p of groups[g]) box.append(h('div', { cls: 'item' + (tabPreset() === p ? ' on' : ''), onclick: () => { showPreset(p.id); render(); } }, h('span', {}, p.label), h('small', {}, p.factory ? 'factory' : 'user')));
+  }
+}
+function renderShaderTree(box) {
+  box.append(h('h4', { style: 'margin-top:14px' }, 'Shader Tree'));
+  const g = S.mats.g1, on = tabMat() === g;
+  box.append(h('div', { cls: 'item' + (on ? ' on' : ''), title: 'A Material Group: its board opens in the Schematic', onclick: () => { openMatTab('g1'); render(); } }, h('span', {}, '▾ ' + g.name), h('small', {}, 'group')));
+  for (const b of g.boxes.filter((x) => x.role === 'layer').slice().reverse()) box.append(h('div', { cls: 'item', style: 'padding-left:24px', onclick: () => { if (b.opens) openMtlGraph(b); else { openMatTab('g1'); g.sel = b.key; render(); } } }, h('span', {}, b.title.replace(/ \(.*$/, '')), h('small', {}, b.opens ? 'nodes' : 'layer')));
+}
+function openMatTab(id) {
+  const open = S.tabs.find((t) => t.mat === id);
+  if (open) { showTab(open.id, S.mats[id].name + ' already has a tab: that tab comes forward.'); return; }
+  let t = S.tabs.find((t) => t.mat && !t.pin);
+  if (t) t.mat = id; else { t = { id: 'mat:' + S.nextTab++, mat: id, pin: false }; S.tabs.push(t); }
+  showTab(t.id, 'Picked ' + S.mats[id].name + ' in the Shader Tree: its board shows in the unpinned material tab.');
+}
+function renderSideOther(box, dom) {
+  if (dom === 'Preset') {
+    const p = tabPreset(); box.append(h('h4', {}, 'Tool Presets form · ' + p.label));
+    box.append(h('div', { cls: 'lrow', style: 'color:#8a8c93;white-space:normal' }, 'The form, the list and the graph are three views of one record (NG-289): every edit is one undo step and saves tool-presets.toml.'));
+    p.layers.forEach((l, i) => box.append(h('div', { cls: 'lrow' }, (i + 1) + '. ' + SLOTS[l.slot].label)));
+    if (!p.layers.length) box.append(h('div', { cls: 'lrow', style: 'color:#8a8c93' }, 'No layers: the user’s own settings apply.'));
+    box.append(h('div', { cls: 'lrow base' }, 'Tool: ' + p.tool));
+    return;
+  }
+  if (dom === 'Material') {
+    const g = tabMat(), G = tabGraph();
+    if (G) { box.append(h('h4', {}, G.name + (G.path.length ? ' › ' + G.path.join(' › ') : '')), h('div', { cls: 'lrow', style: 'color:#8a8c93;white-space:normal' }, 'An imported Node Material graph: read only here. Double-click a group card to go in, Cmd+Up to come back.')); return; }
+    box.append(h('h4', {}, g.name), h('div', { cls: 'lrow', style: 'color:#8a8c93' }, 'Right-click to add nodes · drag between ports to wire'));
+    const cb = h('input', { type: 'checkbox' }); cb.checked = g.asRendered; cb.addEventListener('change', () => { g.asRendered = cb.checked; say('', g.asRendered ? 'As rendered: the read-only expanded form the renderer uses.' : 'Back to the board.'); render(); });
+    box.append(h('label', { cls: 'lrow' }, cb, ' As rendered'));
+  }
+}
+// The toolbar on a tool preset or material level (nodes/schematic_toolbar.rs):
+// groups a level doesn't have yet are greyed, with the reason.
+function renderToolbarOther(dom) {
+  const bar = $('toolbar'); bar.innerHTML = '';
+  const what = { Preset: 'a tool preset graph', Material: 'a material graph' }[dom];
+  const not = (w) => w + ' isn’t on ' + what + ' yet: it works on rig pages';
+  const grp = () => { const g = h('div', { cls: 'tg' }); bar.append(g); return g; };
+  const greyed = (label, icons, w) => { const g = grp(); if (label) g.append(h('span', { cls: 'tl' }, label)); for (const ic of icons) g.append(icBtn(ic, '', () => {}, false, not(w))); return g; };
+  grp().append(h('span', { cls: 'tbt' }, 'Schematic'));
+  const p = tabPreset();
+  if (dom === 'Preset') {
+    const g = greyed('Flow', ['flowR', 'flowD'], 'Flow');
+    g.append(icBtn('arrange', 'Arrange: put every node back where the chain’s layout puts it (NG-296)', () => { pChange(p, () => { p.pos = {}; }, 'Every node is back where the chain’s layout puts it.'); render(); }, false, Object.keys(p.pos).length ? (p.factory ? READ_ONLY : '') : 'Every node is where the layout puts it'));
+  } else greyed('Flow', ['flowR', 'flowD', 'arrange'], 'Flow and Arrange');
+  greyed('Mode', ['compact', 'expanded'], 'Compact and Expanded');
+  if (dom === 'Preset') {
+    // Select, as on the rig (branch ng-level-shell): box or lasso, and Cut.
+    const g = grp(); g.append(icSeg('Select', [['box', 'box', 'Box: a left-drag on empty space draws a box'], ['lasso', 'lasso', 'Lasso: a left-drag on empty space draws a lasso']], S.prefs.selMode, 'selMode'));
+    g.append(icBtn('cut', 'Cut: drag across wires to cut them (X)', () => { ui.cut = !ui.cut; say('graph.tool value:' + (ui.cut ? 'cut' : 'select'), ui.cut ? 'Drag across wires to cut them.' : ''); render(); }, !!ui.cut));
+  } else greyed('Select', ['box', 'lasso', 'cut'], 'Lasso and Cut');
+  greyed('', ['pin'], 'Pin');
+  if (dom === 'Preset') {
+    const g = grp(); g.append(h('span', { cls: 'tl' }, 'Fit'));
+    g.append(icBtn('frameAll', 'Fit All: frame every node (Frame All)', () => { frameOther(false); render(); }), icBtn('frameSel', 'Fit Selected: frame the selected nodes (Frame Selection)', () => { frameOther(true); render(); }, false, ui.px.sel.length ? '' : 'Select a node first'));
+    g.append(h('div', { cls: 'zoom', title: 'The zoom. Click for 100%', onmousedown: (e) => { e.stopPropagation(); zoomTo(gr(), 1); render(); } }, Math.round(gr().view.z * 100) + '%'));
+  } else greyed('Fit', ['frameAll', 'frameSel'], 'Framing');
+  greyed('', ['show'], 'Values, port links and the minimap');
+  const dm = h('div', { cls: 'tg', style: 'margin-left:auto;border-right:0;padding-right:0' }); bar.append(dm);
+  if (dom === 'Preset') dm.append(tbText('Start', 'Start the preset, as its button does\ntool.set ' + p.id + ' on', () => { say('tool.set ' + p.id + ' on', p.label + ' starts in the 3D view, as its button does.'); render(); }));
+  dm.append(tbText('Preferences…', 'Open Preferences › Node Graph', () => { ui.prefs = true; render(); }), tbText('New Window', 'Open this level in another Schematic window, which keeps it', () => { say('operandi.graph.newWindow', 'Another Schematic window opens on this level.'); render(); }));
+  if (dom === 'Material') { const cb = h('input', { type: 'checkbox' }); cb.checked = S.follow; cb.addEventListener('change', () => { S.follow = cb.checked; say('operandi.graph.followSelection', S.follow ? 'This panel follows the Shader Tree selection.' : 'This panel keeps its level.'); render(); }); dm.append(h('label', { cls: 'tl', title: 'On: this panel follows the Shader Tree selection, and Node View and Show as Nodes may show their material here. Off: it keeps its level' }, cb, ' Follow selection')); }
+}
+function frameOther(only) {
+  const p = tabPreset(); if (!p) return;
+  const rs = ui.pg.nodes.filter((n) => !only || ui.px.sel.includes(n.key)).map((n) => ({ x: n.x, y: n.y, w: PW, h: pHeight(n) })); if (!rs.length) return;
+  const [x0, y0, x1, y1] = bounds(rs), r = $('stage').getBoundingClientRect(), v = pview(p).view;
+  const z = Math.min(2, Math.max(0.35, Math.min((r.width - 80) / (x1 - x0), (r.height - 80) / (y1 - y0))));
+  v.z = z; v.x = r.width / 2 - (x0 + x1) / 2 * z; v.y = r.height / 2 - (y0 + y1) / 2 * z;
+}
+
 function initial() {
   const cube = makeStack({ steps: ['poly.loopslice.item', 'poly.bevel.item', 'pmodel.meshmerge', 'subdivide.tool.item'] });
   // Bevel's selection chain and falloff; Merge reads Sphere.
@@ -391,14 +1126,16 @@ function initial() {
     // Preferences: one per user, the same for every domain (S10).
     prefs: { domOrient: { Rig: 'h', Stack: 'h' }, sides: 'fixed', dots: 'type', selMode: 'box', mini: true, portLinks: true, safe: 24 },
     selected: [], rigSel: [], side: 'list', recent: [],
+    // Tool presets and materials (one reference mockup, 2026-12-26).
+    presets: initialPresets(), pview: {}, mats: initialMats(), mgraphs: initialMtlGraphs(), follow: true,
   };
 }
 
 let S = initial();
 const undo = [], redo = [];
-let ui = { stackPlus: null, hot: null, ctx: null, ctxHit: false, lasso: null, menu: null, drag: null, cmd: '', msg: '', err: false, hoverWire: -1, box: null, pointer: [0, 0] };
+let ui = { px: { sel: [], selWire: null, hotWire: null, dropWire: null, menu: null, edit: null }, mx: { menu: null, wire: null, liftOf: null }, stackPlus: null, hot: null, ctx: null, ctxHit: false, lasso: null, menu: null, drag: null, cmd: '', msg: '', err: false, hoverWire: -1, box: null, pointer: [0, 0] };
 
-function snapshot() { return JSON.stringify({ stacks: S.stacks, rig: S.rig }); }
+function snapshot() { return JSON.stringify({ stacks: S.stacks, rig: S.rig, presets: S.presets, mats: S.mats }); }
 function commit(label, cmd, msg) {
   // Every gesture is one undo step (NG-141).
   undo.push(ui.before); redo.length = 0; ui.before = null;
@@ -407,7 +1144,7 @@ function commit(label, cmd, msg) {
 }
 function begin() { ui.before = snapshot(); }
 function say(cmd, msg, err) { ui.cmd = cmd || ''; ui.msg = msg || ''; ui.err = !!err; }
-function restore(text) { const o = JSON.parse(text); S.stacks = o.stacks; S.rig = o.rig; S.selWire = null; ui.hot = null; }
+function restore(text) { const o = JSON.parse(text); S.stacks = o.stacks; S.rig = o.rig; S.presets = o.presets; S.mats = o.mats; S.tabs = S.tabs.filter((t) => !t.preset || presetOf(t.preset)); if (!S.tabs.some((t) => t.id === S.active)) S.active = (S.tabs[0] || {}).id || null; ui.px.sel = []; S.selWire = null; ui.hot = null; }
 
 // ---------- Stack logic ----------
 function isRig() { return !!S.active && S.active.startsWith('rig:'); }
@@ -558,8 +1295,8 @@ function unmapValue(m, n, c, side) {
 // Everything else is a preference, the same for every domain.
 // An unpinned stack tab shows the mesh last picked in the Items list (S1a).
 function tabMesh(t) { return t ? t.mesh : null; }
-function gr() { if (isRig()) return S.rig; const t = S.tabs.find((t) => t.id === S.active); return S.stacks[tabMesh(t)]; }
-function domOf() { return S.active && S.active.startsWith('stack:') ? 'Stack' : 'Rig'; }
+function gr() { if (isRig()) return S.rig; const t = S.tabs.find((t) => t.id === S.active); if (t && t.preset) return pview(presetOf(t.preset)); if (t && t.mat) return S.mats[t.mat]; if (t && t.mgraph) return S.mgraphs[t.mgraph]; return S.stacks[tabMesh(t)]; }
+function domOf() { const a = S.active || ''; return a.startsWith('stack:') ? 'Stack' : a.startsWith('preset:') ? 'Preset' : a.startsWith('mat:') || a.startsWith('mgraph:') ? 'Material' : 'Rig'; }
 function orientOf(g) { return (g && g.orient) || S.prefs.domOrient[g === S.rig ? 'Rig' : 'Stack']; }
 function vset() { const g = gr(); return { V: orientOf(g) === 'v', C: !!g && g.display === 'compact' }; }
 // A node's size and its ports' places: horizontal graphs put inputs on the
@@ -695,6 +1432,12 @@ function render() {
     const stage = $('stage'); stage.innerHTML = ''; stage.append(h('div', { cls: 'empty' }, 'Every tab is closed. + opens a rig page or a Mesh Stack; picking a mesh with a stack in the Items list opens its stack.'));
     $('cmd').textContent = ui.cmd ? '› ' + ui.cmd : ''; $('msg').textContent = ui.msg; return;
   }
+  const dom = domOf();
+  if (dom === 'Preset' || dom === 'Material') {
+    $('crumb').innerHTML = dom === 'Preset' ? '<span>Tool Presets ›</span> ' + tabLabel(t) + (tabPreset().factory ? ' <span>· read only</span>' : '') : '<span>Shader Tree ›</span> ' + tabLabel(t) + (tabGraph() && tabGraph().path.length ? ' <span>› ' + tabGraph().path.join(' › ') + '</span>' : '');
+    renderToolbarOther(dom); renderTabs(); renderItems(); renderStage(); renderSide(); renderPrefs();
+    $('cmd').textContent = ui.cmd ? '› ' + ui.cmd : ''; $('msg').textContent = ui.msg; $('msg').className = 'msg' + (ui.err ? ' err' : ''); return;
+  }
   $('crumb').innerHTML = tabMesh(t) ? '<span>Scene ›</span> ' + meshName(tabMesh(t)) + ' Stack' : '<span>Scene › Rig ›</span> ' + t.page + (cur() ? ' <span>› editing ' + meshName(curMesh()) + ' Stack in place</span>' : '');
   renderToolbar(); renderTabs(); renderItems(); renderStage(); renderSide(); renderPrefs(); if (ui.plusBox) { ui.plusBox.remove(); ui.plusBox = null; } if (ui.splusBox) { ui.splusBox.remove(); ui.splusBox = null; } if (isRig()) renderPlusMenu(); renderStackPlusMenu();
   $('cmd').textContent = ui.cmd ? '› ' + ui.cmd : '';
@@ -709,8 +1452,8 @@ function tabIcon(name, filled) {
   const body = name === 'pin' && !filled ? '<g transform="rotate(40 10 10)">' + TAB_ICON[name] + '</g>' : TAB_ICON[name];
   return '<svg width="16" height="16" viewBox="0 0 20 20" fill="' + (filled ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + body + '</svg>';
 }
-function tabLabel(t) { return t.mesh ? meshName(t.mesh) + ' Stack' : t.page; }
-function tabLevel(t) { return t.mesh ? 'stack:' + meshId(t.mesh) : 'rig page:rig/' + t.page; }
+function tabLabel(t) { return t.mesh ? meshName(t.mesh) + ' Stack' : t.preset ? presetOf(t.preset).label : t.mat ? S.mats[t.mat].name : t.mgraph ? S.mgraphs[t.mgraph].name : t.page; }
+function tabLevel(t) { return t.mesh ? 'stack:' + meshId(t.mesh) : t.preset ? 'preset:' + t.preset : t.mat ? 'material:' + t.mat : t.mgraph ? 'layer:' + t.mgraph : 'rig page:rig/' + t.page; }
 function showTab(id, why) { S.active = id; S.selected = []; ui.ctx = null; ui.menu = null; ui.tabMenu = null; say('graph.openLevel level:' + tabLevel(activeTab()), why || ''); }
 function renderTabs() {
   const box = $('tabs'); box.innerHTML = '';
@@ -719,7 +1462,7 @@ function renderTabs() {
     pin.innerHTML = tabIcon('pin', t.pin);
     const close = h('span', { cls: 'ti', title: 'Close this tab (what it shows is kept)', onclick: (e) => { e.stopPropagation(); closeTab(t.id); } });
     close.innerHTML = tabIcon('close');
-    const tab = h('div', { cls: 'tab' + (t.id === S.active ? ' on' : ''), draggable: 'true', title: (t.mesh ? 'The Mesh Stack of ' + meshName(t.mesh) : 'A rig page') + '. Drag to reorder.',
+    const tab = h('div', { cls: 'tab' + (t.id === S.active ? ' on' : ''), draggable: 'true', title: (t.mesh ? 'The Mesh Stack of ' + meshName(t.mesh) : t.preset ? 'A tool preset' : t.mat ? 'A Material Group’s board' : t.mgraph ? 'A Node Material layer’s graph' : 'A rig page') + '. Drag to reorder.',
       onclick: () => { showTab(t.id); render(); } }, pin, tabLabel(t), close);
     tab.addEventListener('dragstart', (e) => { ui.dragTab = t.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.id); });
     tab.addEventListener('dragover', (e) => { if (!ui.dragTab || ui.dragTab === t.id) return; e.preventDefault(); tab.classList.add('drop'); });
@@ -748,6 +1491,10 @@ function tabMenu() {
   for (const page of RIG_PAGES) entry(page, () => openTab({ page }));
   box.append(h('div', { cls: 'mh' }, 'Mesh Stacks'));
   for (const [m, name] of MESH_ITEMS) entry(name + ' Stack', () => openTab({ mesh: m }));
+  box.append(h('div', { cls: 'mh' }, 'Tool Presets'));
+  for (const p of S.presets) entry(p.label, () => openTab({ preset: p.id }));
+  box.append(h('div', { cls: 'mh' }, 'Materials'));
+  for (const k in S.mats) entry(S.mats[k].name, () => openTab({ mat: k }));
   return box;
 }
 // + opens a new pinned tab, unless the active tab of the same kind is
@@ -756,8 +1503,8 @@ function openTab(what) {
   const open = tabShowing(what);
   if (open) { showTab(open.id, tabLabel(what) + ' already has a tab: that tab comes forward.'); return; }
   const t = activeTab();
-  if (t && !t.pin && !!t.mesh === !!what.mesh) { Object.assign(t, what); showTab(t.id, 'The unpinned tab now shows ' + tabLabel(t) + '. Pin it to keep it.'); return; }
-  const id = (what.mesh ? 'stack:' : 'rig:') + S.nextTab++;
+  if (t && !t.pin && tabKind(t) === tabKind(what)) { Object.assign(t, what); showTab(t.id, 'The unpinned tab now shows ' + tabLabel(t) + '. Pin it to keep it.'); return; }
+  const id = tabKind(what) + ':' + S.nextTab++;
   S.tabs.push({ id, pin: true, ...what }); showTab(id, tabLabel(what) + ' opens in a new pinned tab.');
 }
 function togglePin(t) {
@@ -776,7 +1523,8 @@ function closeTab(id) {
 // Double-click a mesh in a graph: its stack in the unpinned stack tab (or a new one).
 function openStackTab(mesh, why) { S.item = mesh; showStack(mesh, why); }
 // One tab per stack or page: if one already shows it, that tab comes forward.
-function tabShowing(what) { return S.tabs.find((t) => what.mesh ? t.mesh === what.mesh : t.page === what.page); }
+function tabShowing(what) { return S.tabs.find((t) => what.mesh ? t.mesh === what.mesh : what.preset ? t.preset === what.preset : what.mat ? t.mat === what.mat : t.page && t.page === what.page); }
+const tabKind = (t) => (t.mesh ? 'stack' : t.preset ? 'preset' : t.mat ? 'mat' : t.mgraph ? 'mgraph' : 'rig');
 function showStack(mesh, why) {
   const open = tabShowing({ mesh });
   if (open) { showTab(open.id, meshName(mesh) + ' Stack already has a tab: that tab comes forward (one tab per stack).'); return; }
@@ -791,6 +1539,7 @@ function renderItems() {
     box.append(h('div', { cls: 'item' + (S.item === m ? ' on' : ''), onclick: () => pickItem(m) }, h('span', { cls: 'il' }, ico(itemIcon(m)), name), h('small', {}, n ? n + ' steps' : 'no steps')));
   }
   for (const [m, name] of OTHER_ITEMS) box.append(h('div', { cls: 'item' + (S.item === m ? ' on' : ''), onclick: () => pickItem(m) }, h('span', { cls: 'il' }, ico(itemIcon(m)), name), h('small', {}, '')));
+  renderShaderTree(box); renderPresetList(box);
 }
 // Picking in the Items list (scene tree) is what moves the unpinned stack
 // tab; picking a node in a graph selects the item but changes no tab (S1a).
@@ -815,8 +1564,12 @@ function renderStage() {
   const stage = $('stage'); stage.innerHTML = '';
   const canvas = h('div', { cls: 'canvas', tabindex: '0' });
   stage.append(canvas);
-  if (isRig()) renderRig(canvas); else renderStack(canvas);
+  const t = activeTab();
+  if (t.preset) renderPresetLevel(canvas, presetOf(t.preset)); else if (t.mat) renderMatBoard(canvas, S.mats[t.mat]); else if (t.mgraph) renderMtlGraph(canvas, S.mgraphs[t.mgraph]);
+  else if (isRig()) renderRig(canvas); else renderStack(canvas);
   if (ui.menu) renderMenu(stage);
+  if (ui.snMenu && !isRig() && cur()) stage.append(stackNodeMenuEl());
+  if (ui.cutLine) { const r = stage.getBoundingClientRect(), sv = svgEl('svg', { style: 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:6' }); sv.append(svgEl('polyline', { points: ui.cutLine.map((q) => (q[0] - r.left) + ',' + (q[1] - r.top)).join(' '), fill: 'none', stroke: '#ff6b5a', 'stroke-width': 1.5, 'stroke-dasharray': '4 3' })); stage.append(sv); }
   canvas.focus({ preventScroll: true });
 }
 
@@ -1431,6 +2184,7 @@ function renderSide() {
   $('sw-list').className = S.side === 'list' ? 'on' : ''; $('sw-notes').className = S.side === 'notes' ? 'on' : '';
   const box = $('side'); box.innerHTML = '';
   if (S.side === 'notes') { for (const [id, q, text] of NOTES) box.append(h('div', { cls: 'note' + (q ? ' q' : '') }, h('b', {}, id), ' ', text)); return; }
+  if (domOf() === 'Preset' || domOf() === 'Material') { renderSideOther(box, domOf()); return; }
   const m = curMesh() || (S.stacks[S.item] ? S.item : null);
   if (!m) { box.append(h('div', { cls: 'lrow', style: 'color:#8a8c93' }, 'Select a mesh to see its Mesh Stack.')); return; }
   const st = S.stacks[m]; const order = chain(st);
@@ -1548,14 +2302,15 @@ function isDouble(key) { const t = Date.now(); const yes = lastPress.key === key
 function focusStack(m) { ui.ctxHit = true; if (isRig()) S.rigSel = []; if (isRig() && ui.ctx !== m) { ui.ctx = m; S.selected = []; } }
 function nodeDown(e, n, m) {
   focusStack(m);
-  if (e.button === 2) { const g = gr(); e.stopPropagation(); e.preventDefault(); ui.drag = { kind: 'rpan', sx: e.clientX, sy: e.clientY, ox: g.view.x, oy: g.view.y, moved: false, onNode: true }; return; }
+  if (e.button === 2) { const g = gr(); e.stopPropagation(); e.preventDefault(); ui.drag = { kind: 'rpan', sx: e.clientX, sy: e.clientY, ox: g.view.x, oy: g.view.y, moved: false, onNode: true, key: n.key, m }; return; }
   e.stopPropagation(); if (e.button !== 0) return;
   ui.menu = null;
   if (isDouble(n.key) && n.kind === 'link') { openStackTab(n.mesh, 'Double-click a linked mesh: its own stack opens in the unpinned stack tab (S8).'); render(); return; }
   if (n.kind === 'ref') { S.item = n.rig; say('select.item item:' + n.rig, 'Selected ' + n.label + ' in the graph: the item is selected, the tabs stay as they are.'); }
   if (n.kind === 'link') { S.item = n.mesh; say('select.item item:' + n.mesh, 'Selected ' + meshName(n.mesh) + ' in the graph: the item is selected, the tabs stay as they are.'); }
-  if (e.shiftKey) S.selected = S.selected.includes(n.key) ? S.selected.filter((k) => k !== n.key) : [...S.selected, n.key];
-  else if (!S.selected.includes(n.key)) S.selected = [n.key];
+  // A stack tab picks one node at a time (stack_canvas.rs: tool None); the rig's frames keep the rig's selection.
+  if (e.shiftKey && isRig()) S.selected = S.selected.includes(n.key) ? S.selected.filter((k) => k !== n.key) : [...S.selected, n.key];
+  else if (!isRig() || !S.selected.includes(n.key)) S.selected = [n.key];
   begin();
   const st = cur();
   ui.drag = { kind: 'node', key: n.key, sx: e.clientX, sy: e.clientY, start: S.selected.map((k) => [k, node(st, k).x, node(st, k).y]), moved: false };
@@ -1643,6 +2398,8 @@ function valueDrop(e, d, el, sp) {
 }
 function bgDown(e) {
   ui.menu = null;
+  // NG-184a: with Cut on (X or the toolbar), or a middle-drag, a stroke across wires cuts them.
+  if ((ui.cut && e.button === 0) || e.button === 1) { e.preventDefault(); ui.cutLine = [[e.clientX, e.clientY]]; ui.drag = { kind: 'cut' }; render(); return; }
   const pan = e.button === 1 || (e.button === 0 && e.altKey);
   // A press outside every unfolded stack leaves the one being edited.
   if (isRig() && !ui.ctxHit) { if (ui.ctx) S.selected = []; ui.ctx = null; }
@@ -1665,6 +2422,8 @@ function bgDown(e) {
   // Left click on a link selects it (S12).
   if (e.button === 0 && hw) { S.selWire = hw; S.selected = []; const x = S.stacks[hw.m].wires[hw.i]; say('', 'Link selected: ' + node(S.stacks[hw.m], x.from[0]).label + ' → ' + node(S.stacks[hw.m], x.to[0]).label + '. Tab or right-click adds a node in it.'); render(); return; }
   S.selWire = null;
+  // On a stack tab a left-drag on empty space pans (stack_canvas.rs: tool None, NG-456).
+  if (e.button === 0 && !isRig()) { ui.drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: g.view.x, oy: g.view.y }; S.selected = []; render(); return; }
   if (e.button === 0) {
     const p = toPage(st, e.clientX, e.clientY);
     // A left-drag on empty space draws a box or a lasso (a preference, S10).
@@ -1672,6 +2431,62 @@ function bgDown(e) {
     else { ui.box = [p, p]; ui.drag = { kind: 'box', add: e.shiftKey }; }
     if (!e.shiftKey) S.selected = []; render();
   }
+}
+
+// A stack node's menu (rigging/stack_menu.rs): Add Step After… on a chain
+// step or the Base Mesh, Stash entries on a Stash step, then the node's own.
+function stackNodeMenuEl() {
+  const st = cur(), m = curMesh(), n = node(st, ui.snMenu.key), r = $('stage').getBoundingClientRect();
+  const box = h('div', { cls: 'pop', style: 'left:' + (ui.snMenu.x - r.left) + 'px;top:' + (ui.snMenu.y - r.top) + 'px', onmousedown: (e) => e.stopPropagation() });
+  const item = (label, tip, run) => box.append(h('div', { cls: 'mi', title: tip || '', onmousedown: () => { ui.snMenu = null; run(); render(); } }, label));
+  const sep = () => box.append(h('div', { cls: 'sep' }));
+  if (!n) { ui.snMenu = null; return box; }
+  const on = chain(st).includes(n.key);
+  if ((n.kind === 'step' || n.kind === 'base') && on) { item('Add Step After…', 'A new mesh operation, from the Add Operator list (Tab)\noperandi.graph.add', () => addMenuAt(ui.snMenu ? ui.snMenu.x : 400, 300, null)); sep(); }
+  const freeze = 'deformer.freeze deformer:op:' + meshId(m) + ':' + (n.key.slice(3));
+  if (n.kind === 'step') {
+    item('Freeze', 'Bake this step and those below it into the Base Mesh\ndeformer.freeze', () => say(freeze, 'Froze ' + n.label + ' and the steps below it into the Base Mesh (one undo step).'));
+    item('Duplicate and Freeze', 'A new mesh item with this step and those below it baked; this one is left as it is\ndeformer.freeze duplicate:true', () => say(freeze + ' duplicate:true', 'A new mesh item with ' + n.label + ' and the steps below it baked; this one is left as it is.'));
+    sep(); item('Delete', 'operandi.graph.delete', () => { S.selected = [n.key]; deleteSelected(); });
+  } else if (n.kind === 'result') {
+    const steps = st.nodes.filter((q) => q.kind === 'step');
+    if (steps.length) item('Freeze All', 'Bake the whole stack into the Base Mesh (NG-288)\ndeformer.freeze', () => say('deformer.freeze', 'The whole stack is baked into the Base Mesh.'));
+    else box.append(h('div', { cls: 'weak' }, 'The stack is empty'));
+  } else if (n.kind === 'link') {
+    item('Go In', 'This mesh’s own stack\noperandi.graph.openLevel', () => openStackTab(n.mesh, 'Went into ' + meshName(n.mesh) + '’s own stack.'));
+    item('Unlink', 'operandi.graph.delete', () => { S.selected = [n.key]; deleteSelected(); });
+  } else if (n.kind === 'sel' || n.kind === 'falloff') {
+    item('Unlink', 'Take this row off its step\noperandi.graph.delete', () => { S.selected = [n.key]; deleteSelected(); });
+  } else if (n.kind === 'base') box.append(h('div', { cls: 'weak' }, 'Right-click a step to Freeze it'));
+  item('Cancel', '', () => {});
+  return box;
+}
+
+// The wires a cut stroke (screen points) crossed: rig links between nodes,
+// and stack wires in the stack tab or in unfolded frames. One undo step.
+function cutWires(line) {
+  if (!line || line.length < 2) return;
+  begin(); const gone = [];
+  if (isRig()) {
+    const pts = line.map((q) => toRig(q[0], q[1]));
+    S.rig.wires = S.rig.wires.filter((q) => {
+      const [a, ap, b, bp] = q; if (a === b) return true;
+      const A = rigPortPos(a).outs[ap], B = rigPortPos(b).ins[bp]; if (!A || !B) return true;
+      if (!cutCrosses(pts, A.outer, B.outer)) return true;
+      gone.push(rigItem(a)[1] + '.' + ap + ' → ' + rigItem(b)[1] + '.' + bp); return false;
+    });
+  }
+  const ms = isRig() ? Object.keys(S.rig.open).filter((k) => S.rig.open[k]) : [curMesh()];
+  for (const m of ms) {
+    const st = S.stacks[m]; if (!st) continue;
+    const pts = line.map((q) => toPage(st, q[0], q[1]));
+    st.wires = st.wires.filter((x) => {
+      if (!cutCrosses(pts, portPos(st, x.from[0], x.from[1], 'out'), portPos(st, x.to[0], x.to[1], 'in'))) return true;
+      gone.push(node(st, x.from[0]).label + ' → ' + node(st, x.to[0]).label); return false;
+    });
+  }
+  if (!gone.length) { ui.before = null; say('', 'Nothing cut.'); return; }
+  commit('Cut', (isRig() ? 'rig.unlink' : 'operandi.graph.disconnect level:' + lvl()) + ' …', 'Cut ' + gone.length + ' wire(s): ' + gone.join(', ') + ' (NG-184a, one undo step). A step off the mesh chain is unplugged (S6).');
 }
 // ---------- Links: hover, select, insert (S12) ----------
 const LINK_HIT = 8; // screen pixels from a link that still count as on it
@@ -1752,6 +2567,7 @@ function nearWire(st, px, py, skip, type) {
 function rowType(n) { return n.kind === 'step' ? 'mesh' : n.kind === 'sel' ? 'selection' : n.kind === 'falloff' ? 'falloff' : null; }
 window.addEventListener('mousemove', (e) => {
   const d = ui.drag; if (!d) return;
+  if (d.kind === 'cut') { ui.cutLine.push([e.clientX, e.clientY]); render(); return; }
   if (d.kind === 'mini') { d.go(e); return; }
   if (d.kind === 'rpan') { if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 4) d.moved = true; if (d.moved) { const g = gr(); g.view.x = d.ox + e.clientX - d.sx; g.view.y = d.oy + e.clientY - d.sy; render(); } return; }
   if (d.kind === 'pan') { const st = gr(); st.view.x = d.ox + e.clientX - d.sx; st.view.y = d.oy + e.clientY - d.sy; render(); return; }
@@ -1773,8 +2589,9 @@ window.addEventListener('mousemove', (e) => {
 });
 window.addEventListener('mouseup', (e) => {
   const d = ui.drag; if (!d) return; ui.drag = null;
+  if (d.kind === 'cut') { cutWires(ui.cutLine); ui.cutLine = null; render(); return; }
   if (d.kind === 'pan' || d.kind === 'mini') return;
-  if (d.kind === 'rpan') { if (!d.moved && !d.onNode) addMenuAt(e.clientX, e.clientY, d.wire); return; }
+  if (d.kind === 'rpan') { if (!d.moved && !d.onNode) addMenuAt(e.clientX, e.clientY, d.wire); else if (!d.moved && d.onNode && !isRig()) { ui.snMenu = { key: d.key, x: e.clientX, y: e.clientY }; render(); } return; }
   if (d.kind === 'rig') { if (d.moved) commit('Move', 'graph.place level:rig page:rig/Workspace nodes:{' + d.start.map((q) => q[0]).join(',') + '}', 'Moved ' + d.start.length + ' node(s) together (layout, one undo step).'); else ui.before = null; render(); return; }
   if (d.kind === 'rigwire') {
     const t = rigDropAt(e.clientX, e.clientY), f = d.from;
@@ -1865,6 +2682,8 @@ function keyDown(e) {
   if (e.key.toLowerCase() === 'a' && !e.metaKey && !e.ctrlKey) { act(e.shiftKey ? 'frameSel' : 'frameAll'); return; }
   if (e.key.toLowerCase() === 'l' && !e.metaKey && !e.ctrlKey) { act('arrange'); return; }
   if (e.key.toLowerCase() === 'p' && !e.metaKey && !e.ctrlKey) { act('pin'); return; }
+  if (e.key.toLowerCase() === 'x' && !e.metaKey && !e.ctrlKey) { ui.cut = !ui.cut; say('graph.tool value:' + (ui.cut ? 'cut' : 'select'), ui.cut ? 'Drag across wires to cut them (Esc or X stops).' : ''); render(); return; }
+  if (e.key === 'Escape' && ui.cut) { ui.cut = false; say('graph.tool value:select', ''); render(); return; }
   if (e.key === 'Tab') { e.preventDefault(); const [cx, cy] = ui.pointer; addMenuAt(cx || 400, cy || 300, S.selWire); return; }
   if (e.key === 'Delete' || e.key === 'Backspace') { deleteSelected(); e.preventDefault(); }
 }
@@ -2046,7 +2865,7 @@ function renderPrefs() {
 }
 // Clicking the Items list's empty space selects nothing.
 document.getElementById('itemsbox').addEventListener('click', (e) => { if (e.target.id === 'itemsbox' || e.target.tagName === 'H4') pickItem(null); });
-window.addEventListener('mousedown', () => { if (ui.more || ui.show || ui.tabMenu || ui.plusMenu || ui.stackPlus) { ui.more = false; ui.show = false; ui.tabMenu = null; ui.plusMenu = null; closeStackPlus(); render(); } });
+window.addEventListener('mousedown', () => { if (ui.snMenu) { ui.snMenu = null; render(); } if (ui.more || ui.show || ui.tabMenu || ui.plusMenu || ui.stackPlus) { ui.more = false; ui.show = false; ui.tabMenu = null; ui.plusMenu = null; closeStackPlus(); render(); } });
 
 // The commands a toolbar control runs (the app's own names; dot colours and port sides are still proposals).
 function cmdFor(key, v) {
