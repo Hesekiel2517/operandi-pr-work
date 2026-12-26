@@ -26,7 +26,8 @@ use crate::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use view_display::{
-    Background, Overlay, ReplicatorDisplay, ShowVertices, Style, TransparencyMode, WorkPlaneShow,
+    Background, MarkShow, Overlay, ReplicatorDisplay, ShowVertices, Style, TransparencyMode,
+    WorkPlaneShow,
 };
 
 /// The panel's tabs, top to bottom on its right edge.
@@ -183,6 +184,8 @@ pub(crate) mod key {
     pub const LOCATORS: &str = "locators";
     pub const REPLICATORS: &str = "replicators";
     pub const TEXTURE_LOCATORS: &str = "texture_locators";
+    pub const PIVOTS: &str = "pivots";
+    pub const CENTERS: &str = "centers";
     pub const SCENE_LIGHTING: &str = "scene_lighting";
     pub const SELECTIONS: &str = "selections";
     pub const SELECTION_NORMALS: &str = "selection_normals";
@@ -204,6 +207,8 @@ pub(crate) mod key {
     pub const ROLLOVERS: &str = "rollovers";
     pub const SMOOTHING: &str = "smoothing";
     pub const DISPLACEMENTS: &str = "displacements";
+    pub const USE_SHADER_TREE: &str = "use_shader_tree";
+    pub const USE_TEXTURE: &str = "use_texture";
     pub const SHADOWS: &str = "shadows";
     pub const UV_SEAMS: &str = "uv_seams";
     pub const WEIGHTS: &str = "weights";

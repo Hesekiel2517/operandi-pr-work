@@ -121,6 +121,7 @@ fn work_plane_rows_follow_the_reference_order() {
         "Rotate Work Plane",
         "Offset Work Plane",
         "Edit Work Plane",
+        "Align to Screen",
         "Draw Axes",
         "Assign Bookmark…",
         "Use Bookmark",

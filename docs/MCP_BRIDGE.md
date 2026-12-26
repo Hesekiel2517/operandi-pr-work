@@ -171,7 +171,8 @@ codex mcp add operandi -- ~/.operandi/bin/operandi-mcp
   reopens the document's file, dropping unsaved changes. `scene_load` of
   the file that is already open reads it from disk again (so an edit made
   to the file shows); a file open in another scene tab is switched to and
-  read again, unless that tab has unsaved changes.
+  read again. If that tab has unsaved changes it is refused, unless
+  `discard: true` throws them away; the scene you leave keeps its own.
 - **Later answers.** `viewport_capture` and `render` are answered on a
   later frame: the request waits on its socket thread while the app keeps
   drawing, so the bridge never blocks the window. A capture gives up after
@@ -1706,11 +1707,11 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.glue`** — Join every pair of the selected physics bodies whose bounding boxes touch (or are at most distance apart) with a fixed constraint; pairs glued already are skipped. One undo step.
   - `distance` (number): How far apart two bodies may be and still be glued, metres; default 0.001.
 - **`operandi.physics.force.add`** — Add a Dynamics Force of the given type at the middle of the selection (or position), its axis along world Y; it pushes every dynamic body of every solver until its falloff or body list says otherwise. One undo step.
-  - `type` (string): directional, wind, radial, newton, drag, vortex, turbulence, surface or flow (a Smoke Domain's air); default directional.
+  - `type` (string): directional, wind, radial, newton, drag, vortex, turbulence, surface, flow (a Smoke Domain's air) or water (floats bodies on flat water at the force, or on the picked Ocean item's sea); default directional.
   - `position` (array): Where it goes, [x, y, z] in metres; default the middle of the selection, else the origin.
 - **`operandi.physics.force.set`** — Set one setting of the selected (or given) Dynamics Forces. One undo step.
-  - `attr` (string, required): type, strength, ignoreMass, speed, softening, spinDrag, inward, frequency, octaves, seed, falloff, falloffSize, curve, invert, bodies, enable, surface, domain or byValue.
-  - `value` (any, required): The new value: a word, a number, on/off, [x, y, z] for falloffSize, a list of body item ids (or all) for bodies, a mesh item id (or none) for surface, a Smoke Domain item id (or none) for domain, a simulation value's name (or none) for byValue (the push on each particle, cloth point or grain is scaled by that value, 0 to 1). SI units: strength in N (m/s² with ignoreMass; wind and flow 1/s), speed m/s, sizes m; softening is where a Surface force fades out near the surface.
+  - `attr` (string, required): type, strength, ignoreMass, speed, softening, spinDrag, inward, frequency, octaves, seed, falloff, falloffSize, curve, invert, bodies, enable, surface, domain, byValue, water, waterDensity, waterDrag, wake, wakeSize, wakeCell or wakeDamping.
+  - `value` (any, required): The new value: a word, a number, on/off, [x, y, z] for falloffSize, a list of body item ids (or all) for bodies, a mesh item id (or none) for surface, a Smoke Domain item id (or none) for domain, a simulation value's name (or none) for byValue (the push on each particle, cloth point or grain is scaled by that value, 0 to 1), an item with an Ocean op (or none for flat water at the force) for water. SI units: strength in N (m/s² with ignoreMass; wind and flow 1/s; water × Archimedes' lift), speed m/s (water: the current along the force's Z axis), sizes m, waterDensity kg/m³, waterDrag 1/s; wake on/off makes the floating bodies' waves over a square wakeSize m wide around the force, wakeCell m cells, wakeDamping 1/s; softening is where a Surface force fades out near the surface.
   - `item` (integer): The force; default the selected ones.
 - **`operandi.physics.particles.add`** — Add a Particles item (its points are the simulated particles) and a Particle Emitter of the given type at the middle of the selection (or position), shooting along world Y; a surface emitter emits from the selected mesh. Adds a Dynamics Solver when the scene has none. One undo step.
   - `type` (string): point, sphere, box, disc, surface (a mesh's polygons), impacts (where bodies hit), hits or deaths (of particles), breaks (where constraints break), elements (where elements have a value, by byValue); default point.

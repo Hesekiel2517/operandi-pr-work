@@ -62,6 +62,11 @@ impl Style {
         Style::Random,
         Style::HiddenLine,
     ];
+    /// Whether the style is made of lines: its wire is the picture itself,
+    /// not an overlay on it.
+    pub fn is_lines(self) -> bool {
+        matches!(self, Style::Wireframe | Style::HiddenLine)
+    }
     /// The styles the Display menu offers (the viewport-modes trial,
     /// 2026-12-19): the others stay for saved views, scripts and
     /// Viewport Properties, hidden from the quick menu.
@@ -311,6 +316,19 @@ impl ReplicatorDisplay {
     }
 }
 
+/// Show Pivots and Show Centers: which items show that mark in a view
+/// outside its own mode (GS-44).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MarkShow {
+    /// Only in the mark's own mode, which shows it on every item.
+    #[default]
+    None,
+    /// The selected items; editing components, the current mesh.
+    Selected,
+    /// Every item; cameras and lights only where the view shows them.
+    All,
+}
+
 /// The view's quick toggles and overrides.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -431,10 +449,23 @@ pub struct Drawing {
     /// (GS-45; only the Lux style draws it).
     #[serde(default = "shown")]
     pub displacements: bool,
+    /// Performance > Use Shader Tree: off, the styles that draw materials
+    /// show every surface in one light grey (GS-45b).
+    #[serde(default = "shown")]
+    pub use_shader_tree: bool,
+    /// Performance > Use Texture: off, they show each material's own colour
+    /// without its texture layers (GS-45b).
+    #[serde(default = "shown")]
+    pub use_texture: bool,
     /// Show Texture Locators: every texture locator's gizmo draws, not only
     /// the selected one and those of the textures picked in the Shader Tree.
     #[serde(default)]
     pub texture_locators: bool,
+    /// Show Pivots and Show Centers (GS-44).
+    #[serde(default)]
+    pub pivots: MarkShow,
+    #[serde(default)]
+    pub centers: MarkShow,
     /// Show Scene Lighting: the scene's lights light this view (the
     /// Advanced style); off, the view's own light does.
     #[serde(default)]
@@ -622,6 +653,10 @@ impl Default for Drawing {
             faded_grid: true,
             grid_axes: true,
             displacements: true,
+            use_shader_tree: true,
+            use_texture: true,
+            pivots: MarkShow::None,
+            centers: MarkShow::None,
             texture_locators: false,
             scene_lighting: false,
             selections: true,

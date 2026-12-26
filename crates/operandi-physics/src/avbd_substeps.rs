@@ -34,6 +34,11 @@ pub(crate) const MAX_SHARE: f32 = 1.0;
 pub(crate) const FAST_SHARE: f32 = 10.0;
 /// At most this many times the scene's substeps in one frame.
 pub(crate) const MAX_FACTOR: u32 = 8;
+/// And at most this many substeps in one frame in all. A scene that
+/// already runs this many asks for no more: at 64 substeps the factor
+/// made 512, and a hull stopped from 60 m/s on a mesh sheet came 7 cm
+/// back off it, while at 64 it rests.
+pub(crate) const MAX_SUBSTEPS: u32 = 64;
 
 /// A collider as the frame's substep count sees it.
 pub(crate) struct Traveller {
@@ -48,7 +53,8 @@ pub(crate) struct Traveller {
 }
 
 /// How many times the scene's `substeps` this frame needs: a power of
-/// two from 1 to [`MAX_FACTOR`].
+/// two from 1 to [`MAX_FACTOR`], cut so the frame has no more than
+/// [`MAX_SUBSTEPS`] (or the scene's own count, if that is more).
 pub(crate) fn substep_factor(colliders: &[Traveller], substeps: u32) -> u32 {
     let wanted = |c: &Traveller| -> f32 {
         let Some(thin) = c.thin.filter(|&thin| thin > 0.0) else {
@@ -75,7 +81,8 @@ pub(crate) fn substep_factor(colliders: &[Traveller], substeps: u32) -> u32 {
             .any(|j| colliders[j].body != colliders[i].body && swept[i].intersects(&swept[j]));
         if near {
             let factor = wanted(&colliders[i]).ceil() as u32;
-            return factor.next_power_of_two().min(MAX_FACTOR);
+            let room = (MAX_SUBSTEPS / substeps.max(1)).max(1);
+            return factor.next_power_of_two().min(MAX_FACTOR).min(room);
         }
     }
     1

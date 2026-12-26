@@ -26,10 +26,14 @@ use crate::results::{BodyState, FrameState};
 use crate::setup::{BodyId, Pose, Quat, SimSetup, Vec3};
 use crate::shape_cache::ShapeCache;
 use crate::values::{REMOVE, SLEEP, STICK, STUCK, STUCK_AT};
+use crate::water_particles::{Floats, Sea};
 
 /// A particle counts as hitting a body (for events and Die on Hit) when it
 /// comes in at least this fast, m/s; slower touches are resting contact.
 const HIT_SPEED: f32 = 0.5;
+/// Keeps a Water Crests emitter's tries apart from its particles' own
+/// random numbers.
+const CREST_SALT: u64 = 0x63e5_7a11_0f0a_3c21;
 /// The part of a solid ball's slip that one friction impulse per mass
 /// removes when it stops the slip outright (2/7: linear and turning
 /// share it, with I = 2/5 m r²).
@@ -70,6 +74,10 @@ pub(crate) struct ParticleWorld {
     systems: Vec<ParticleSystemDesc>,
     colliders: Vec<ParticleCollider>,
     surfaces: Vec<SurfacePick>,
+    /// The water each Water Crests emitter reads, by system and emitter.
+    seas: Vec<(usize, usize, Sea)>,
+    /// The floating forces that lift particles (water_particles.rs).
+    floats: Floats,
     forces: ForceField,
     gravity: Vec3,
     /// Simulated seconds of the step being taken: set by `pace` before
@@ -161,6 +169,17 @@ impl ParticleWorld {
                 }
             }
         }
+        let mut seas = Vec::new();
+        for (si, s) in systems.iter().enumerate() {
+            for (ei, e) in s.emitters.iter().enumerate() {
+                if let EmitterSource::Water { water, .. } = &e.source
+                    && let Some(sea) = Sea::new(water, setup)?
+                {
+                    seas.push((si, ei, sea));
+                }
+            }
+        }
+        let floats = Floats::new(setup)?;
         let s = &setup.settings;
         let forces = ForceField::new(&setup.forces, &[], &Clock::new(s));
         #[cfg(feature = "gpu")]
@@ -173,6 +192,9 @@ impl ParticleWorld {
                 .map(|sys| {
                     gpu.is_some()
                         && !forces.reaches(BodyId(sys.id.0))
+                        && !floats.reaches(sys.id)
+                        && !(sys.emitters.iter())
+                            .any(|e| matches!(e.source, EmitterSource::Water { .. }))
                         && sys.emitters.iter().all(|e| e.values.is_empty())
                         && !(sys.emitters.iter())
                             .any(|e| matches!(e.source, EmitterSource::Elements { .. }))
@@ -194,6 +216,8 @@ impl ParticleWorld {
             systems,
             colliders,
             surfaces,
+            seas,
+            floats,
             forces,
             gravity: s.gravity,
             frame_seconds: s.frame_rate.frame_seconds() as f32,
@@ -434,6 +458,10 @@ impl ParticleWorld {
             p.carry[slot].1 = carry - whole;
             count = count.saturating_add(whole as u32);
             let (pose, velocity) = self.emitter_at(e, frame, t);
+            if let EmitterSource::Water { .. } = &e.source {
+                self.emit_crests((si, ei), p, (frame, t), (pose, count), cap);
+                continue;
+            }
             for _ in 0..count {
                 let r = Rand::new(system.seed, p.next_id);
                 let (at, dir) = self.sample_source(si, ei, e, &r);
@@ -451,6 +479,62 @@ impl ParticleWorld {
                 );
             }
         }
+    }
+
+    /// A Water Crests emitter's `count` tries at `t` through the step into
+    /// `frame`: each picks a point of its square and emits there as
+    /// strongly as the water foams.
+    fn emit_crests(
+        &self,
+        (si, ei): (usize, usize),
+        p: &mut ParticleFrame,
+        (frame, t): (i32, f32),
+        (pose, count): (Pose, u32),
+        cap: usize,
+    ) {
+        let system = &self.systems[si];
+        let e = &system.emitters[ei];
+        let EmitterSource::Water {
+            half_extents: [hx, hz],
+            threshold,
+            ..
+        } = &e.source
+        else {
+            return;
+        };
+        let Some((_, _, sea)) = self.seas.iter().find(|(s, i, _)| *s == si && *i == ei) else {
+            return;
+        };
+        let span = sea.span(frame, self.water_speed(frame));
+        // Tries are numbered within the step, so each picks its own point
+        // whether or not the ones before emitted.
+        let salt = (frame as u64) << 32 ^ u64::from(t.to_bits()) ^ e.id.0.rotate_left(17);
+        for k in 0..u64::from(count) {
+            let r = Rand::new(system.seed ^ CREST_SALT, salt.wrapping_add(k << 8));
+            let local = [
+                (r.get(1) * 2.0 - 1.0) * hx,
+                0.0,
+                (r.get(2) * 2.0 - 1.0) * hz,
+            ];
+            let at = add(pose.position, rotate(pose.rotation, local));
+            let Some(water) = span.sample(at[0], at[2], t) else {
+                continue;
+            };
+            if r.get(3) >= crate::water_particles::crest(&water, *threshold) {
+                continue;
+            }
+            let r = Rand::new(system.seed, p.next_id);
+            let dir = cone(water.normal, e.spread, &r);
+            let at = [at[0], water.height, at[2]];
+            let carried = scale(water.velocity, e.inherit);
+            spawn(system, e, p, at, dir, carried, pose.rotation, cap);
+        }
+    }
+
+    /// How much faster than real the sea's water moves in the step into
+    /// `frame` (slow motion, water_float_world.rs).
+    fn water_speed(&self, frame: i32) -> f32 {
+        (1.0 / self.clock.scale(frame)) as f32
     }
 
     /// Event emitters, once per frame at its first substep.
@@ -610,6 +694,11 @@ impl ParticleWorld {
             p.velocities[i] = v;
             p.positions[i] = add(p.positions[i], scale(v, h));
             p.orientations[i] = integrate(p.orientations[i], p.spins[i], h);
+        }
+        if self.floats.reaches(s.id) {
+            let gravity = scale(self.gravity, s.gravity_scale);
+            let water = (gravity, self.water_speed(frame));
+            self.floats.push(s, p, (frame, t, h), water);
         }
     }
 

@@ -30,6 +30,7 @@ Particles are part of [rigid-body physics](rigid-body-physics.md): they belong t
 | **Particle Hits**, **Particle Deaths** | Where particles of a system (**Event System**, its own by default) hit a body or die: sparks that spray where rain lands. |
 | **Bond Breaks** | Where a Dynamics Constraint breaks, such as a [shattered](shatter.md) object's bonds: crumbs and dust where it cracks. **Rate** is particles per break; they start with the broken piece's motion times **Inherit Motion**. |
 | **Element Values** | Where particles, cloth points, material points or bodies have a value a [rule](simulation-rules.md) sets: sparks that burst from sparks, ash that falls from a burning flag, steam that leaves a popping kernel. See [Particles born from elements](#particles-born-from-elements). |
+| **Water Crests** | On the sea of a mesh with an [Ocean](ocean.md) operator (**Surface**), where it foams more than **Crest Foam**: spray and foam off breaking waves. **Size** X and Z are the half sizes of the square it covers around the emitter; **Rate** is particles a second if all of it foamed. They leave along the water's slope with the water's own motion times **Inherit Motion**. Select the sea before **Add Particles (Water Crests Emitter)**. See [Spray and foam](ocean.md#spray-and-foam). |
 
 ## Emitter settings
 
@@ -107,11 +108,11 @@ Every Particles setting but **Solver** is a channel too (`particlesDrag`, `parti
 
 ## Forces
 
-Every [force](rigid-body-physics.md#push-bodies-with-forces) pushes particles as well as bodies. A force whose **All Dynamic Bodies** is off can list a Particles item too.
+Every [force](rigid-body-physics.md#push-bodies-with-forces) pushes particles as well as bodies. A force whose **All Dynamic Bodies** is off can list a Particles item too. A **Water** force lifts and carries them too: particles lighter than water (by their **Mass** and **Radius**) float on top and drift, heavier ones sink slowly.
 
 ## Faster with the graphics card
 
-With many particles, set **Compute** to **Graphics Card** on the Dynamics Solver's tab (see [the solver settings](rigid-body-physics.md)). Particles then move, bounce, roll and age on the graphics card. A system that a force pushes, or that hits a Convex Hull or Mesh body, still runs on the CPU.
+With many particles, set **Compute** to **Graphics Card** on the Dynamics Solver's tab (see [the solver settings](rigid-body-physics.md)). Particles then move, bounce, roll and age on the graphics card. A system that a force pushes or water lifts, or that a Water Crests emitter feeds, or that hits a Convex Hull or Mesh body, still runs on the CPU.
 
 ## Put meshes on particles
 

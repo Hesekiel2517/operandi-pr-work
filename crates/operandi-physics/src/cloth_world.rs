@@ -372,7 +372,7 @@ impl ClothWorld {
     /// cloth that pushes takes.
     pub(crate) fn slices(&self, (most, most_xpbd): (u32, u32)) -> u32 {
         (self.cloths.iter())
-            .filter(|c| c.desc.push_bodies)
+            .filter(|c| c.desc.push_bodies || c.desc.meets_cloths())
             .map(|c| match c.desc.solver {
                 ClothSolver::Vbd { .. } => c.desc.substeps.min(most),
                 ClothSolver::Xpbd => c.desc.substeps.min(most_xpbd),
@@ -380,6 +380,20 @@ impl ClothWorld {
             .min()
             .unwrap_or(1)
             .max(1)
+    }
+
+    /// Whether two cloths here meet each other (`cloth_cloth.rs`): both
+    /// meet cloths and aren't tied to the same body. Tied ones don't meet,
+    /// and slicing them for nothing let the body they hang on move only
+    /// between slices, so their leaves lagged off it.
+    pub(crate) fn meets_itself(&self) -> bool {
+        let meeting: Vec<ClothId> = (self.cloths.iter())
+            .filter(|c| c.desc.meets_cloths())
+            .filter(|c| self.sheets.iter().any(|s| s.cloth == c.desc.id))
+            .map(|c| c.desc.id)
+            .collect();
+        (meeting.iter().enumerate())
+            .any(|(i, a)| meeting[i + 1..].iter().any(|b| !self.tied_together(*a, *b)))
     }
 
     /// `None` when the setup has no cloth.
@@ -463,7 +477,7 @@ impl ClothWorld {
             liquids: LiquidOf::of(&setup.flips),
             pressed: Vec::new(),
             grains: Vec::new(),
-            sheets: crate::flip_cloth::ClothSheet::of(&setup.cloths),
+            sheets: crate::flip_cloth::ClothSheet::meeting(&setup.cloths),
             between: Mutex::new(Vec::new()),
         }))
     }
@@ -550,10 +564,14 @@ impl ClothWorld {
             }
             let fall = self.gravity * run.desc.gravity_scale;
             let n = cloth.positions.len();
-            let mut pushed = take_pushes(cloth);
-            pushed.extend_from_slice(&self.grains);
-            let grains = (Grains::of(&pushed, (run.desc.id, n), fall, self.frame_seconds))
-                .filter(|_| run.desc.push_bodies);
+            let pushed = take_pushes(cloth);
+            let grains = (Grains::of(
+                (&self.grains, &pushed),
+                (run.desc.id, n),
+                fall,
+                self.frame_seconds,
+            ))
+            .filter(|_| run.desc.push_bodies || run.desc.meets_cloths());
             let others = start.as_deref().and_then(|s| self.others(run, s));
             let laden = grains.as_ref().map(|g| run.laden(&g.load));
             let run = laden.as_ref().unwrap_or(run);
@@ -1432,7 +1450,6 @@ fn solve_springs(
         (ClothSolver::Vbd { passes }, Some(springs)) => {
             let predicted = x.to_vec();
             let step = crate::cloth_vbd::Step {
-                mass: &run.mass,
                 inv_mass: &run.inv_mass,
                 predicted: &predicted,
                 planes,
