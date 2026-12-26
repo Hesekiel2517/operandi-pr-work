@@ -916,6 +916,11 @@ impl Operandi {
                 (Scope::Layout, false) => "Uses the global key".into(),
             };
             ui.label(label).on_hover_text(from + &runs);
+            // A kit button's name can say little without its tab ("1 cm"),
+            // so one with arguments shows its line.
+            if !runs.is_empty() && name.contains(' ') {
+                ui.label(RichText::new(name).small().color(theme::weak_text()));
+            }
             // UIC-201: a key the current layout sets or hides is marked,
             // and the tooltip names the layout.
             match &mark {
