@@ -185,8 +185,12 @@ mod tests {
     /// or the icon of the mesh or volume it is built on.
     #[test]
     fn physics_items_show_their_own_icons() {
+        let mut app = Operandi::empty();
+        // One scene, in this order: a constraint needs a body to hold and
+        // an emitter needs a Particles item.
         for (command, icon) in [
-            ("operandi.physics.solver.add", Icon::ListDynamicsSolver),
+            ("item.create mesh", Icon::ListMesh),
+            ("operandi.physics.makeDynamic", Icon::ListDynamicsSolver),
             (
                 "operandi.physics.constraint.add type:hinge",
                 Icon::ListDynamicsConstraint,
@@ -196,21 +200,23 @@ mod tests {
                 Icon::ListDynamicsForce,
             ),
             (
-                "operandi.physics.emitter.add type:sphere",
-                Icon::ListParticleEmitter,
-            ),
-            (
                 "operandi.physics.particles.add type:disc",
                 Icon::ListParticles,
             ),
+            (
+                "operandi.physics.emitter.add type:sphere",
+                Icon::ListParticleEmitter,
+            ),
             ("operandi.physics.smoke.add", Icon::ListSmokeDomain),
         ] {
-            let mut app = Operandi::empty();
             operandi_core::command_line::run_line(&mut app.editor, command)
                 .expect("a scene command")
                 .unwrap_or_else(|e| panic!("{command}: {e}"));
             let shown: Vec<_> = app.editor.scene.items.iter().map(row_icon).collect();
             assert!(shown.contains(&RowIcon::Icon(icon)), "{command}: {shown:?}");
         }
+        // The body still looks like the mesh it is.
+        let shown: Vec<_> = app.editor.scene.items.iter().map(row_icon).collect();
+        assert!(shown.contains(&RowIcon::Icon(Icon::ListMesh)), "{shown:?}");
     }
 }
