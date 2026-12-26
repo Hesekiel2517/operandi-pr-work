@@ -61,6 +61,9 @@ mod work_plane;
 mod work_plane_bookmarks_ui;
 #[cfg(test)]
 mod work_plane_bookmarks_ui_tests;
+pub(crate) mod work_plane_dialogs;
+#[cfg(test)]
+mod work_plane_dialogs_tests;
 mod work_plane_moves;
 pub(crate) use crate::picking::PickCandidates;
 pub(crate) use base_memo::{BaseMemo, SymmetryMemo, VertexFrameMemo};
@@ -121,11 +124,15 @@ mod select_through_tests;
 mod selection_highlight_tests;
 #[cfg(test)]
 pub(crate) mod transform_switch_handles_tests;
+mod tweak_through;
 pub(crate) mod tweak_view;
 pub(crate) mod twist_bevel_handles;
 pub(crate) mod vertex_slide_drag;
 #[cfg(test)]
 pub(crate) mod vertex_slide_drag_tests;
+mod wireframe_click;
+#[cfg(test)]
+mod wireframe_click_tests;
 #[cfg(test)]
 pub(crate) mod work_plane_tests;
 

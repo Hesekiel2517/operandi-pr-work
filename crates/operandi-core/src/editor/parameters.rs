@@ -119,6 +119,11 @@ pub struct Parameters {
     /// One use only: not kept in tool memory (tool_memory.rs).
     #[serde(skip)]
     pub tweak: Option<crate::TweakGrab>,
+    /// Other elements of the same item that the drag holds with `tweak`:
+    /// Element Move's Always Raycast off grabs all that line up (EMV-21..25).
+    /// One use only: not kept in tool memory (tool_memory.rs).
+    #[serde(skip)]
+    pub tweak_more: Vec<crate::TweakElement>,
     /// Tweak's Mode, Range, Shape and Connected Elements.
     pub tweak_options: crate::TweakOptions,
     /// What the current Tweak drag moves (weights and Symmetry
@@ -257,6 +262,7 @@ impl Default for Parameters {
             edge_weight_fine: false,
             vertex_color: Default::default(),
             tweak: None,
+            tweak_more: Vec::new(),
             tweak_options: Default::default(),
             tweak_plan: None,
             topology_pen: Default::default(),

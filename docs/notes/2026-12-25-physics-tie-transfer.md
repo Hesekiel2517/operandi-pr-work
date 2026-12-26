@@ -37,3 +37,15 @@
   is now that 1 over the number of cloths on the body. Each cloth sees the
   body that much heavier in its spring solve and in `follow_points`, and
   hands it that share of the push, the turn and the settle.
+- The body followed its points' motions exactly, turning included. Points
+  tied a centimetre or two from a body's centre (leaves round a lettuce
+  core) then made its turn from their rounding noise: a single leaf spun
+  its core up to 277 rad/s and threw it 2.9 m off the floor, ten leaves
+  threw it 37 m. The body still moves along with its points as closely as
+  before, but what is left of their motions turns it only as a push of
+  each point's share of the body at its arm would (`follow_points`). Test:
+  `a_leaf_tied_near_a_cores_centre_lets_it_land_and_rest`, both rigid
+  solvers; fails without the change. In the showcase lettuce (ten cupped,
+  self-colliding leaves) the core lands and stays; the leaves keep swaying
+  at 0.5 to 0.8 m/s against main's 0.1 to 0.4 m/s, and the core turns on
+  its point at about 7 rad/s, which it doesn't without self-collision.

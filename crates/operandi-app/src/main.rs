@@ -771,6 +771,8 @@ operandi_state! {
     /// Boxed: this struct is moved by value, and test threads' stacks are
     /// nearly full of it.
     work_plane_bookmarks: Box<viewport::WorkPlaneBookmarks>,
+    /// Rotate, Offset or Edit Work Plane while it is open.
+    work_plane_dialog: Option<Box<viewport::work_plane_dialogs::WorkPlaneDialog>>,
     work_plane_tool: Box<create_tools::work_plane_tool::WorkPlaneToolMemory>,
     /// Solid Sketch's pick-up question (solid_sketch_ui.rs).
     solid_sketch_ask: Option<solid_sketch_ui::SketchAsk>,
@@ -1091,7 +1093,6 @@ operandi_state! {
     held_panel: Option<file_chooser::HeldAnswer>,
     pending: Option<FileAction>,
     allow_close: bool,
-    ground_axes: bool = true,
     /// Orbit Selected's last pivot (orbit_selected.rs).
     orbit_pivot_memo: Option<Box<orbit_selected::PivotMemo>>,
     viewport_preferences: viewport_preferences::ViewportPreferences,
@@ -1205,7 +1206,6 @@ operandi_state! {
     awake: render_preferences::Awake,
     autosave: undo_autosave::Autosave,
     axes: bool,
-    plane_widget: bool = true,
     gpu: String = "GPU unavailable".into(),
     viewport_gpu: Option<gpu::ViewportGpu>,
     last_drawable: [u32; 2],
@@ -3170,6 +3170,7 @@ impl Operandi {
                 self.work_plane_bookmarks.dialog.is_some(),
                 "Assign Bookmark dialog",
             ),
+            (self.work_plane_dialog.is_some(), "work plane dialog"),
             (self.solid_sketch_ask.is_some(), "Solid Sketch question"),
             (self.set_material.is_some(), "Set Material dialog"),
             (self.align_notice.is_some(), "Align notice"),
@@ -3975,7 +3976,7 @@ impl Operandi {
         self.save_subdivide_settings();
         self.save_sculpt_settings();
         self.scale_offset_dialog(ctx);
-        self.assign_bookmark_dialog(ctx);
+        self.work_plane_dialogs(ctx);
         self.solid_sketch_dialog(ctx);
         self.preferences_window(ctx);
         self.reset_preferences_dialog(ctx);
