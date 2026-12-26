@@ -1,18 +1,14 @@
 ## What's new
 
-- **Burst** works with the automatic Start: an emitter with Burst 1 and
-  Rate 0 makes its particle on the frame after the solver's start, where
-  before it made none.
 - **Keep Apart** no longer throws particles born on one spot metres
   apart, and **Roll** has rolling resistance: rolling particles come to
   rest. A pour from a point emitter stays a small patch.
 
 ## Build log
 
-- Burst on the automatic start (branch physics-particle-emit-fixes):
-  `physics_particle_adapter.rs` starts an emitter no earlier than the
-  frame after the solver's start frame, which is never stepped. Test:
-  `physics_emitter_burst.rs`. Found in the app.
+- Burst on the automatic start: the fix is #2457's (on main); this branch
+  keeps its test `physics_emitter_burst.rs`, which also checks a later
+  Start.
 - Keep Apart moves no longer become speed (`APART_SPEED` is gone): two
   overlapping particles lose only their closing speed. Roll slows by
   `ROLL_RESIST` (0.2 of the friction impulse) per contact, on the processor

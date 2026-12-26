@@ -58,6 +58,7 @@ fn dropped() -> SimSetup {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         rules: Vec::new(),
     }
 }

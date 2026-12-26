@@ -355,6 +355,7 @@ pub fn markdown() -> String {
 /// index, so it still works when Max Undo Level trimmed the history while
 /// they were recorded (Astra P4-003).
 pub fn fold_steps(e: &mut Editor, mark: u64, label: &str) {
+    keep_last_selection(e, mark);
     let from = e.history.undo.len() - e.steps_since(mark);
     if e.history.undo.len() <= from + 1 {
         if e.history.undo.len() == from + 1
@@ -380,6 +381,22 @@ pub fn fold_steps(e: &mut Editor, mark: u64, label: &str) {
     merge_falloff_changes(&mut first, last.falloff);
     first.label = label.into();
     e.history.undo.push(Arc::new(first));
+}
+
+/// Selecting items is no undo step, so a command that selects after its
+/// last edit left that out of its step, and Redo brought back the selection
+/// the edit had. Gives the newest step, when it came since `mark`, the
+/// selection as it is now.
+pub fn keep_last_selection(e: &mut Editor, mark: u64) {
+    // A tool that is still on has its own idea of what is selected.
+    if e.steps_since(mark) == 0 || e.session.has_active_task() {
+        return;
+    }
+    if let Some(last) = e.history.undo.last_mut()
+        && last.after.selection != e.scene.selection
+    {
+        std::sync::Arc::make_mut(last).after.selection = e.scene.selection.clone();
+    }
 }
 
 fn merge_falloff_changes(
@@ -528,6 +545,9 @@ fn built_in_scene_items(
             if let Some(v) = a.get("crease_by_angle") {
                 s.crease_by_angle = boolean(v)?;
             }
+            if let Some(v) = a.get("crease_by_hard_edges") {
+                s.crease_by_hard_edges = boolean(v)?;
+            }
             if let Some(v) = a.get("groups") {
                 use crate::shading::SmoothingGroups as G;
                 s.groups = match v.as_str().map(str::to_ascii_lowercase).as_deref() {
@@ -552,9 +572,8 @@ fn built_in_scene_items(
                 return Err(format!("Unknown item type {kind}"));
             }
             match (known, create_parent(a)?) {
-                // No parent: after the selected item, as Add Item.
-                (Some(k), None) => Command::AddItem(k),
-                (None, None) => Command::AddKitItem(kind.into()),
+                // No parent: the top level, whatever is selected (NI-02).
+                (_, None) => Command::CreateItem(kind.into()),
                 (_, Some(parent)) => Command::AddItemUnder {
                     kind: kind.into(),
                     parent,

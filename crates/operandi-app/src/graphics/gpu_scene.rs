@@ -1638,7 +1638,7 @@ struct PickedMemo {
 }
 
 /// What an item's geometry depends on; equal keys reuse the geometry.
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 struct Key {
     /// Only an edited mesh below the usual compact-wire threshold can
     /// change wire format solely because the driver changed its budget.
@@ -1661,6 +1661,56 @@ struct Key {
     patched: bool,
     /// HT-5/HT-6: what the tints show.
     tints: Tints,
+    /// The item whose materials it shows (`shade_id`). Two items may still
+    /// share lists when their looks agree (`MaterialLooks::same_looks`).
+    shade: u64,
+}
+
+impl Key {
+    /// Equal but for the item whose materials they show.
+    fn alike(&self, other: &Self) -> bool {
+        let Self {
+            budget_wire,
+            mesh,
+            selected,
+            subdivision,
+            smoothing,
+            palette,
+            materials,
+            elements,
+            show_locked,
+            patched,
+            tints,
+            shade: _,
+        } = self;
+        *budget_wire == other.budget_wire
+            && *mesh == other.mesh
+            && *selected == other.selected
+            && *subdivision == other.subdivision
+            && *smoothing == other.smoothing
+            && *palette == other.palette
+            && *materials == other.materials
+            && *elements == other.elements
+            && *show_locked == other.show_locked
+            && *patched == other.patched
+            && *tints == other.tints
+    }
+}
+
+impl PartialEq for Key {
+    fn eq(&self, other: &Self) -> bool {
+        self.shade == other.shade && self.alike(other)
+    }
+}
+
+/// The item whose materials `item` shows: its own, but an Instancer's copy
+/// (or a batch of them) shows its prototype's, item masks included, as it
+/// does in renders.
+fn shade_id(item: &Item) -> u64 {
+    match operandi_core::replicator::copy_replicator(item.id) {
+        Some(_) => item.instance_of.unwrap_or(item.id),
+        None => item.id,
+    }
 }
 
 /// What the viewport takes from the scene's shader tree (shader_eval.rs):
@@ -2313,7 +2363,7 @@ impl MaterialLooks {
                         _ => false,
                     }
             });
-        let id = item.id;
+        let id = shade_id(item);
         if !self.programs.follows(&old.programs)
             || self.all_flat != old.all_flat
             || !self.set_names.is_empty()
@@ -2350,7 +2400,7 @@ impl MaterialLooks {
         let from = old.programs.lock();
         let mut to = self.programs.lock();
         for (tag, part) in Self::contexts(&item.mesh.face_summary()) {
-            let key = (item.id, tag.to_owned(), part.map(str::to_owned), 0);
+            let key = (shade_id(item), tag.to_owned(), part.map(str::to_owned), 0);
             if let Some(found) = from.contexts.get(&key) {
                 to.contexts.entry(key).or_insert_with(|| found.clone());
             }
@@ -4174,6 +4224,7 @@ impl Resident {
             show_locked: show_locked(),
             patched,
             tints: tints().for_item(item.id),
+            shade: shade_id(item),
         }
     }
 
@@ -4741,7 +4792,10 @@ impl Resident {
             // Lists given back can't be uploaded for one more item: the
             // card must still hold them.
             let usable = !source.geometry.released || on_card(source.generation);
-            (usable && key.materials.same_looks(from, item.id, &item.mesh)).then(|| {
+            let looks = key
+                .materials
+                .same_looks(source.key.shade, key.shade, &item.mesh);
+            (usable && looks).then(|| {
                 (
                     source.geometry.clone(),
                     source.generation,
@@ -4785,7 +4839,7 @@ impl Resident {
     fn sharer(&mut self, id: u64, key: &Key) -> Option<u64> {
         let addr = key.mesh.cache_id();
         let &from = self.by_mesh.get(&addr)?;
-        let fits = |other: u64, e: &Entry| other != id && e.pool != 0 && e.key == *key;
+        let fits = |other: u64, e: &Entry| other != id && e.pool != 0 && e.key.alike(key);
         match self.items.get(&from) {
             Some(e) if e.key.mesh.cache_id() == addr => fits(from, e).then_some(from),
             _ => {
@@ -4904,6 +4958,7 @@ impl Resident {
                 && entry.key.elements == key.elements
                 && entry.key.show_locked == key.show_locked
                 && entry.key.tints == key.tints
+                && entry.key.shade == key.shade
         })
     }
 
@@ -6021,6 +6076,8 @@ struct Source<'a> {
     /// Patch polygons whose material has a program: their UVs.
     patch_uvs: std::cell::RefCell<Vec<(usize, PatchUv)>>,
     smoothing: &'a SmoothingSettings,
+    /// The mesh's hard edges, when shading breaks at them.
+    hard: Option<operandi_core::hard_edge_map::HardShading<'a>>,
     materials: &'a MaterialLooks,
     point_faces: Held<'a, operandi_core::topology_cache::PointFaces>,
     /// The polygon across each side (`plain_sides`).
@@ -6356,6 +6413,11 @@ impl<'a> Source<'a> {
             patch_looks: Default::default(),
             patch_uvs: Default::default(),
             smoothing,
+            hard: if full {
+                operandi_core::hard_edge_map::HardShading::whole(&item.mesh, smoothing)
+            } else {
+                operandi_core::hard_edge_map::HardShading::near(&item.mesh, smoothing)
+            },
             materials,
             point_faces: match lent {
                 Some(l) => Held::Lent(l.point_faces),
@@ -6531,7 +6593,9 @@ impl<'a> Source<'a> {
         operandi_core::shading::corner_normal(
             mesh,
             self.smoothing,
+            self.hard.as_ref(),
             f,
+            v,
             self.point_faces.of(v),
             flat,
             |g| {
@@ -7043,7 +7107,10 @@ impl<'a> Source<'a> {
         self.patterned
             .borrow_mut()
             .entry(key)
-            .or_insert_with(|| self.materials.pattern(self.item.id, key.0, key.1, key.2))
+            .or_insert_with(|| {
+                self.materials
+                    .pattern(shade_id(self.item), key.0, key.1, key.2)
+            })
             .clone()
     }
 
@@ -7066,7 +7133,10 @@ impl<'a> Source<'a> {
         self.programs
             .borrow_mut()
             .entry(key)
-            .or_insert_with(|| self.materials.program(self.item.id, key.0, key.1, key.2))
+            .or_insert_with(|| {
+                self.materials
+                    .program(shade_id(self.item), key.0, key.1, key.2)
+            })
             .clone()
     }
 
@@ -7096,11 +7166,10 @@ impl<'a> Source<'a> {
 
     fn look(&self, f: usize) -> Looked {
         let key = self.look_key(f);
-        *self
-            .looked
-            .borrow_mut()
-            .entry(key)
-            .or_insert_with(|| self.materials.look(self.item.id, key.0, key.1, key.2))
+        *self.looked.borrow_mut().entry(key).or_insert_with(|| {
+            self.materials
+                .look(shade_id(self.item), key.0, key.1, key.2)
+        })
     }
 
     /// The selected polygons' wire in the selection color, drawn on top,
@@ -7172,15 +7241,18 @@ fn selection_changes(
 
 /// Polygons whose own look changed between `old` and `new` (material,
 /// part, label, smooth), for the quick update; `None` when something it
-/// can't place changed (corner colours or normals, smoothing labels), so
+/// can't place changed (corner colours or normals, smoothing labels, hard
+/// edges), so
 /// the item is built again (Astra P6-002: Set Part or Set Material on an
 /// existing tag kept the old face colours).
 pub fn look_dirty_faces(old: &Mesh, new: &Mesh) -> Option<Vec<usize>> {
+    use operandi_core::hard_edge_map::hard_edges;
     let (a, b) = (&old.attributes, &new.attributes);
     if !operandi_core::Shared::same(a, b)
         && (a.corner_colors != b.corner_colors
             || a.corner_normals != b.corner_normals
-            || a.smoothing_labels != b.smoothing_labels)
+            || a.smoothing_labels != b.smoothing_labels
+            || hard_edges(old) != hard_edges(new))
     {
         return None;
     }
@@ -9196,6 +9268,57 @@ mod tests {
         assert!(face1.iter().all(|v| v.color == linear([0., 0., 1.])));
         let face2 = &g.fill[g.fill_ranges[2].clone()];
         assert!(face2.iter().all(|v| v.color == palette::solid()));
+    }
+
+    /// KC-63: the view breaks smoothing at hard edges as exports and renders
+    /// do, whether the mesh is built whole or some polygons are rewritten,
+    /// and marking an edge rebuilds the drawn mesh.
+    #[test]
+    fn the_view_shades_hard_edges_as_exports_do() {
+        use operandi_core::hard_edge_map::set_hard_edges;
+        let soft = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 2).unwrap();
+        let mut hard = soft.clone();
+        // The outline of the first polygon.
+        let v = hard.faces[0].vertices.clone();
+        let outline = (0..v.len())
+            .map(|i| operandi_core::topology::edge_key(v[i], v[(i + 1) % v.len()]))
+            .collect();
+        set_hard_edges(&mut hard, outline);
+        assert_eq!(look_dirty_faces(&soft, &hard), None);
+        assert_eq!(look_dirty_faces(&hard, &soft), None);
+        let mut scene = operandi_core::Scene::default();
+        scene.new_mesh().unwrap();
+        scene.items[0].mesh = hard.into();
+        let item = &scene.items[0];
+        let materials = MaterialLooks::of(&scene);
+        for crease_by_hard_edges in [true, false] {
+            let wide = SmoothingSettings {
+                angle: 100.,
+                crease_by_hard_edges,
+                ..Default::default()
+            };
+            let want = operandi_core::shading::mesh_corner_normals(&item.mesh, &wide);
+            for full in [true, false] {
+                let source = Source::patched(
+                    item,
+                    DMat4::IDENTITY,
+                    &None,
+                    None,
+                    None,
+                    &wide,
+                    &materials,
+                    full,
+                    None,
+                );
+                for (f, face) in item.mesh.faces.iter().enumerate() {
+                    let flat = source.face_normal(f);
+                    for (c, &v) in face.vertices.iter().enumerate() {
+                        let n = source.corner_normal(f, v, flat);
+                        assert!((n - want[f][c]).length() < 1e-9, "polygon {f} corner {c}");
+                    }
+                }
+            }
+        }
     }
 
     /// Selected polygons fill with the selection colour and carry the

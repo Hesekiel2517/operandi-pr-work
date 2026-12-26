@@ -17,12 +17,15 @@ older kits can't do:
 | Items that draw themselves | `item.draw@1` | [Item kinds](items.md#items-that-draw-themselves-api-4) |
 
 **This part is still changing.** For a kit you want to share widely, use
-API 1 to 3 if they can do the job. Three limits to know first:
+API 1 to 3 if they can do the job. Three things to know first:
 
-- An API 4 `kit.toml` can't also have commands, menus, ordinary panels,
-  importers or renderers.
-- A kit has one tool and one widget at most.
-- Operandi asks the person to approve the kit again each time it starts.
+- An API 4 `kit.toml` can also have [commands, menus, panels, importers
+  and renderers](#add-commands-menus-and-panels). Only `[python]` is
+  refused.
+- A kit has at most one tool through `tool.input@1` and one panel through
+  `ui.widget@1`. It can have several [`[[tool]]` tables](tools.md).
+- The person approves the kit when they turn it on. Operandi asks again
+  only when the kit's files have changed.
 
 The rest of this page is for people who are comfortable building Operandi
 from its source.

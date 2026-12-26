@@ -406,6 +406,10 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("operandi.help.documentation", Help, "Opens the User Guide for this version of Operandi in the browser (the test guide for a test build).")
         .operandi()
         .ui(),
+    // Help > Tips (the maintainer, 2026-12-25; tips_window/).
+    script("operandi.help.tips", Help, "Opens the Tips window with every tip in it, from the one seen last.")
+        .operandi()
+        .ui(),
     // Help > What's This? and F1 (UIC-06, help_mode.rs).
     script("operandi.help.whatsThis", Help, "Help mode: the next click on any control, panel or view opens its page in the User Guide instead of using it. Esc or a right-click leaves without opening anything; run it again to leave too.")
         .operandi()

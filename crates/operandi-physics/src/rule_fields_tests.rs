@@ -302,3 +302,19 @@ fn a_body_the_frame_doesnt_have_reads_far() {
     let read = shapes.sample(FieldSource::Smoke(SmokeId(5)), FieldRead::Density, [0.0; 3]);
     assert_eq!(read, 0.0);
 }
+
+/// A particle big enough to fill its voxel blocks the smoke there, so
+/// reading in place would read its own empty voxel: it reads the smoke
+/// around it, past itself, as a Flow force does.
+#[test]
+fn a_particle_that_fills_its_voxel_reads_the_smoke_around_it() {
+    let at = [0.0, 0.35, 0.0];
+    let mut setup = steam_scene(&[at], 10);
+    setup.smokes[0].collide = true;
+    setup.particles[0].radius = 0.08;
+    setup.particles[0].collide = true;
+    setup.rules = vec![on_particles("heat", "temperature(Steam)", &[STEAM_FIELD])];
+    let sim = run(setup, 10);
+    let heat = value_at(&sim, 10, "heat", at);
+    assert!(heat > 1.0, "reads the steam's heat around it: {heat}");
+}

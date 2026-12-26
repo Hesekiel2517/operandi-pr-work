@@ -62,6 +62,11 @@ impl Style {
         Style::Random,
         Style::HiddenLine,
     ];
+    /// Whether the style is made of lines: its wire is the picture itself,
+    /// not an overlay on it.
+    pub fn is_lines(self) -> bool {
+        matches!(self, Style::Wireframe | Style::HiddenLine)
+    }
     /// The styles the Display menu offers (the viewport-modes trial,
     /// 2026-12-19): the others stay for saved views, scripts and
     /// Viewport Properties, hidden from the quick menu.
@@ -311,6 +316,19 @@ impl ReplicatorDisplay {
     }
 }
 
+/// Show Pivots and Show Centers: which items show that mark in a view
+/// outside its own mode (GS-44).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MarkShow {
+    /// Only in the mark's own mode, which shows it on every item.
+    #[default]
+    None,
+    /// The selected items; editing components, the current mesh.
+    Selected,
+    /// Every item; cameras and lights only where the view shows them.
+    All,
+}
+
 /// The view's quick toggles and overrides.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -413,8 +431,9 @@ pub struct Drawing {
     pub trackball: Option<bool>,
     /// Show Grid's Inactive Work Plane choice (VP spec v2.1 section 8): with
     /// `grid` on, the floor grid shows only while the work plane is at rest,
-    /// so only one grid is drawn. Off is Show Grid: Always.
-    #[serde(default = "shown")]
+    /// so only one grid is drawn. Off, the default, is Show Grid: Always
+    /// (Jason, 2026-12-25: the ground grid never hides by itself).
+    #[serde(default, with = "grid_link")]
     pub grid_follows_work_plane: bool,
     /// Show Work Plane: when this view draws the work plane's grid.
     #[serde(default)]
@@ -423,13 +442,38 @@ pub struct Drawing {
     #[serde(default = "shown")]
     pub faded_grid: bool,
     /// Faded Grid Color Axes: the floor's main axis lines in the axis
-    /// colours (with View > Ground Axes on).
+    /// colours. Off, they are grey (GS-31).
     #[serde(default = "shown")]
     pub grid_axes: bool,
+    /// Ground X/Z Axes (an Operandi extra): the ground grid's two axis
+    /// lines. They still hide with the ground grid (GS-31a).
+    #[serde(default = "shown")]
+    pub ground_axes: bool,
+    /// Actual Plane Badge (an Operandi extra): the corner marker that shows
+    /// X, Y and Z and names the plane the work plane is on.
+    #[serde(default = "shown")]
+    pub plane_badge: bool,
+    /// Performance > Displacements: materials move the surface in this view
+    /// (GS-45; only the Lux style draws it).
+    #[serde(default = "shown")]
+    pub displacements: bool,
+    /// Performance > Use Shader Tree: off, the styles that draw materials
+    /// show every surface in one light grey (GS-45b).
+    #[serde(default = "shown")]
+    pub use_shader_tree: bool,
+    /// Performance > Use Texture: off, they show each material's own colour
+    /// without its texture layers (GS-45b).
+    #[serde(default = "shown")]
+    pub use_texture: bool,
     /// Show Texture Locators: every texture locator's gizmo draws, not only
     /// the selected one and those of the textures picked in the Shader Tree.
     #[serde(default)]
     pub texture_locators: bool,
+    /// Show Pivots and Show Centers (GS-44).
+    #[serde(default)]
+    pub pivots: MarkShow,
+    #[serde(default)]
+    pub centers: MarkShow,
     /// Show Scene Lighting: the scene's lights light this view (the
     /// Advanced style); off, the view's own light does.
     #[serde(default)]
@@ -485,15 +529,50 @@ fn point_size() -> f32 {
 /// Visibility > Show Work Plane).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WorkPlaneShow {
-    /// The default (Jason, 2026-11-23): the work plane's own display
-    /// (Show Work Plane, off by default) is the switch, so turning it on
-    /// shows the work plane at rest too.
-    #[default]
+    /// The automatic plane too. Saved under a new name: views saved before
+    /// 2026-12-25 hold "Always" only because it was the default.
+    #[serde(rename = "AutomaticToo")]
     Always,
-    /// Only once the work plane has been moved or rotated away from its
-    /// resting place (provisional: fixed, or centred off the origin).
+    /// Only while the work plane is on: fixed, or centred off the origin.
+    /// The default (Jason, 2026-12-25): off shows the ground grid alone.
+    #[default]
+    #[serde(alias = "Always")]
     Active,
     Never,
+}
+
+/// `grid_follows_work_plane` in saved views. It used to be saved as `true`
+/// by default, so an old `true` loads as off; picking Inactive Work Plane
+/// now saves its name.
+mod grid_link {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(untagged)]
+    enum Saved {
+        Plain(bool),
+        Picked(Picked),
+    }
+    #[derive(Serialize, Deserialize)]
+    enum Picked {
+        InactiveWorkPlane,
+    }
+
+    pub fn serialize<S: Serializer>(follows: &bool, serializer: S) -> Result<S::Ok, S::Error> {
+        let saved = if *follows {
+            Saved::Picked(Picked::InactiveWorkPlane)
+        } else {
+            Saved::Plain(false)
+        };
+        saved.serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+        Ok(matches!(
+            Saved::deserialize(deserializer)?,
+            Saved::Picked(Picked::InactiveWorkPlane)
+        ))
+    }
 }
 impl Drawing {
     /// Whether the floor grid draws, given whether the work plane is moved
@@ -577,10 +656,17 @@ impl Default for Drawing {
             meshes: true,
             rollovers: true,
             trackball: None,
-            grid_follows_work_plane: true,
+            grid_follows_work_plane: false,
             work_plane: WorkPlaneShow::default(),
             faded_grid: true,
             grid_axes: true,
+            ground_axes: true,
+            plane_badge: true,
+            displacements: true,
+            use_shader_tree: true,
+            use_texture: true,
+            pivots: MarkShow::None,
+            centers: MarkShow::None,
             texture_locators: false,
             scene_lighting: false,
             selections: true,

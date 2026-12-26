@@ -628,8 +628,9 @@ showing its key. Nothing else.
   stays the same width and no label runs past its edge (e.g. "Skip This
   Build") [OP, the maintainer 2026-11-27].
 - **UIC-85** Keys: Enter = OK and Esc = Cancel, wherever focus is in the
-  dialog. [ref] While a field is being typed in, the first Enter only
-  commits that field; the next Enter is OK [OP][Q].
+  dialog, also while a field is being typed in: one Enter takes the typed
+  value and is OK. [ref; the maintainer, 2026-12-26] Text the field can't
+  read keeps the dialog open.
 
 ### Form
 - **UIC-86** One control per row, in two columns: **labels right-aligned**
@@ -847,7 +848,10 @@ small header row at the top holds the preset pop-ups.
   and stacked one per row. A button that opens a list shows ▾ at its
   right end (pop-up button, UIC-25). A button that belongs to a field sits
   on the row right under that field (e.g. a file path field, then
-  "Browse…"). [ref]
+  "Browse…"). [ref] In a popover made mostly of buttons (Work Plane
+  Settings), buttons and checkboxes span the whole popover instead, and
+  the rows with a label keep it beside their field (the maintainer,
+  2026-12-26).
 - **UIC-117** **Greyed, never hidden:** a setting that doesn't apply
   (because of another setting, or because it is read-only) keeps its row.
   Its label, circle and field dim and stop responding, and this updates
@@ -1184,6 +1188,32 @@ Added 2026-11-14, the maintainer's OK.
   another unpinned popover closes the first. [OP] Viewport Properties
   opened with O is centred on the pointer, not hung by its corner near it
   (the maintainer 2026-12-02, #427 for GitHub #212).
+- **UIC-333** **Find** (Cmd+F, Ctrl+F on Windows and Linux) is one search at
+  the pointer for commands, items and Shader Tree rows. Its sections keep one
+  order: Commands (the mode's own first), Convert To (the other component
+  modes' commands), Scene, Sets, Parts and Maps, Shader Tree,
+  Panels, Layouts and Files, Commands in other modes. Kits' commands are in
+  Commands, each with its kit's name, while the kit is on. It stays open until
+  a pick, Esc, its key or a click outside; Force Roll-Off (UIC-62) doesn't
+  apply. A Convert To header says what the selection gives before
+  the click (polygons give their outline). The user's selection and mode
+  come back afterwards, except going up to polygons, which takes only whole
+  polygons and ends in Polygons mode. A row that can't run is greyed with
+  the reason. A pick is shown in its list: closed groups open and the panel
+  comes to the front; a closed Shader Tree panel opens. (the maintainer, 2026-12-25.)
+- **UIC-334** **Tips** is a floating window of its own kind: one picture,
+  a title and one or two sentences, with the arrows and "1 of 4" at the
+  bottom center, **Don't show this again** at the bottom right, and **Try
+  It** at the bottom left when there is something to open. It opens by
+  itself at launch, last: after the first frame, the recovery question, the
+  crash prompt and the update question, and never on top of another. Each
+  launch shows the next tip. The checkbox stops that, but a tip marked as
+  news still shows once, after the update that brings it. Help > Tips opens
+  it any time. Esc closes it (exception to UIC-183: nobody asked for it to
+  open), and Left and Right change the tip. Try It opens the panel beside
+  it, pinned where it can be, and the window stays. Keys in a tip are the
+  user's own, and a tip never names another app. (the maintainer,
+  2026-12-25.)
 - **UIC-182** **Changes in a popover apply live**, as you make them. No OK,
   Cancel or Apply. Each change is one undo step (a whole drag counts as one).
   Closing it, any way, keeps the changes. Esc during a drag cancels only that
@@ -1694,3 +1724,5 @@ UIC-328 · 7 Viewports · Move cross on the transform handle's centre.
 UIC-329 · 7 Viewports · Viewport clicks act on mouse down; buttons on release.
 UIC-331 · 7 Viewports · Kit item drawings act like locators; kit colours, selection wins.
 UIC-332 · 7 Viewports · Value strip: dragged values at the view's bottom, Tab to type.
+UIC-333 · 13 Popovers · Find: one search for commands, items and Shader Tree rows.
+UIC-334 · 13 Popovers · Tips: a tip at launch and from Help > Tips.

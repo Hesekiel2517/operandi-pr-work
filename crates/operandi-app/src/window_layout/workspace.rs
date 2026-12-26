@@ -1459,6 +1459,8 @@ impl Operandi {
                     });
                     crate::option_row::check(ui, "Crease by Smoothing Angle", &mut next.crease_by_angle)
                         .on_hover_text("Off: every connected polygon blends, except across smoothing groups");
+                    crate::option_row::check(ui, "Crease by Hard Edges", &mut next.crease_by_hard_edges)
+                        .on_hover_text("On: smoothing breaks at edges marked hard. Off: hard edges are ignored");
                     crate::option_row::choice(
                         ui,
                         "smoothing-groups",
@@ -1757,25 +1759,36 @@ impl Operandi {
 
     /// The mode bar's Work Plane button (WP-10..15): a two-state toggle,
     /// lit while the plane is fixed (UIC-23). A click aligns a grey plane
-    /// to the selection or resets a lit one, and shows the plane;
+    /// to the selection and shows its grid, or resets a lit one and hides it;
     /// Option-click or right-click opens Work Plane Settings.
     pub(crate) fn work_plane_button(&mut self, ui: &mut Ui) {
         // UIC-27: Option shows Options, at the same width (UIC-330).
-        const LABELS: [&str; 2] = ["Work Plane", "Options"];
+        // GS-40d: a star says Align to Screen is on; the button isn't lit.
+        const LABELS: [&str; 3] = ["Work Plane", "Options", "Work Plane*"];
         let settings = self.option_shown();
-        let label = LABELS[usize::from(settings)];
+        let starred = self.units_preferences.align_to_screen;
+        let label = match (settings, starred) {
+            (true, _) => LABELS[1],
+            (false, true) => LABELS[2],
+            (false, false) => LABELS[0],
+        };
         let fixed = self.editor.scene.workplane.fixed;
         let workplane = theme::lit::button(
             icons::steady_mode_bar_button(ui, icons::Icon::Workplane, label, &LABELS),
             fixed && !settings,
         );
         let tip = if fixed {
-            "Work plane fixed · click: back to automatic (follows the view)"
+            "Work plane fixed · click: turn it off (back to automatic, grid hidden)"
         } else {
             "Work plane automatic · click: align it to the selection"
         };
         let workplane = ui.add(workplane).on_hover_text(format!(
-            "{tip}\nOption-click or right-click: Work Plane Settings"
+            "{tip}\nOption-click or right-click: Work Plane Settings{}",
+            if starred {
+                "\n* Align to Screen is on"
+            } else {
+                ""
+            }
         ));
         // Below the button, like the Snapping popover.
         let below = workplane.rect.left_bottom() + vec2(0., 4.);
@@ -1936,6 +1949,7 @@ impl Operandi {
     pub(crate) fn workspace_dialogs(&mut self, ctx: &Context) {
         self.option_popovers_frame(ctx);
         self.diagnostics_window(ctx);
+        self.tips_frame(ctx);
     }
     pub(crate) fn load_layout(&mut self, ctx: &Context) {
         let path = self.environment.paths().layout();
