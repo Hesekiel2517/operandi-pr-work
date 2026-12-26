@@ -5,11 +5,11 @@ use crate::tests::{draw, face, key, pointer};
 use crate::*;
 use operandi_core::{TweakElement, TweakGrab};
 
-const SIZE: Vec2 = vec2(1200., 800.);
+pub(super) const SIZE: Vec2 = vec2(1200., 800.);
 
 /// The spec's fixture: a 4×4 grid of 1 m quads in the XY plane, here
 /// centered on the origin (points at whole metres from −2 to 2).
-fn grid_app(view: View) -> (Operandi, Context) {
+pub(super) fn grid_app(view: View) -> (Operandi, Context) {
     let mut a = Operandi::empty();
     a.run(Command::NewMesh);
     let mut mesh = operandi_core::Mesh::default();
@@ -40,15 +40,15 @@ fn grid_app(view: View) -> (Operandi, Context) {
 }
 
 /// Index of the grid point at (x, y).
-fn point(x: i32, y: i32) -> u32 {
+pub(super) fn point(x: i32, y: i32) -> u32 {
     ((y + 2) * 5 + x + 2) as u32
 }
 
-fn screen(a: &Operandi, world: DVec3) -> Pos2 {
+pub(super) fn screen(a: &Operandi, world: DVec3) -> Pos2 {
     a.camera.project(world, a.viewport_rect).unwrap().0
 }
 
-fn world_point(a: &Operandi, v: u32) -> DVec3 {
+pub(super) fn world_point(a: &Operandi, v: u32) -> DVec3 {
     let item = a.editor.scene.active().unwrap();
     a.editor
         .scene
@@ -56,7 +56,7 @@ fn world_point(a: &Operandi, v: u32) -> DVec3 {
 }
 
 /// Hover, press, move in a few steps and release, as a hand would.
-fn drag(a: &mut Operandi, ctx: &Context, from: Pos2, to: Pos2) {
+pub(super) fn drag(a: &mut Operandi, ctx: &Context, from: Pos2, to: Pos2) {
     draw(a, ctx, SIZE, vec![Event::PointerMoved(from)]);
     draw(a, ctx, SIZE, vec![pointer(from, true, Modifiers::NONE)]);
     for k in 1..=4 {
@@ -67,7 +67,7 @@ fn drag(a: &mut Operandi, ctx: &Context, from: Pos2, to: Pos2) {
 }
 
 /// World metres per screen pixel in an orthographic view.
-fn metres_per_pixel(a: &Operandi) -> f64 {
+pub(super) fn metres_per_pixel(a: &Operandi) -> f64 {
     a.camera.distance / (a.viewport_rect.height() as f64 * 0.9)
 }
 

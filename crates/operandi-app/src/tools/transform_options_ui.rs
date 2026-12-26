@@ -16,6 +16,10 @@ use operandi_core::editor::transform_options::{
 
 /// Why a hands-on row is greyed.
 const NOT_MEASURED: &str = "Not measured yet: waits for the hands-on pass";
+/// Why Slip UVs and Morph are greyed with Element Move's Normal on (EMV-30).
+const NORMAL_ON: &str = "Set Normal to None first";
+/// With a morph picked, a drag edits that morph (EMV-45).
+const MORPH_PICKED: &str = "A picked morph map takes the move itself";
 /// Why an item-only row is greyed in a component mode (TX-05).
 const ITEMS_ONLY: &str = "Only applies to items";
 
@@ -47,6 +51,7 @@ impl Operandi {
             f.items.splice(at..at, switches.items);
             item_option_rows(item_mode, f);
         }
+        let normal_on = tool == Tool::Tweak && p.hands_on.normal_maps != NormalMaps::None;
         if slips_uvs(tool) && !item_mode && !in_uv_view {
             f.field(
                 tf::check(
@@ -55,11 +60,15 @@ impl Operandi {
                     |p: &LiveP| p.params.slip_uvs,
                     |p, on| p.params.slip_uvs = on,
                 )
-                .tip("Moved points take the UVs of the surface where they land, so the texture stays put"),
+                .tip("Moved points take the UVs of the surface where they land, so the texture stays put")
+                // EMV-30.
+                .enabled_if(!normal_on, NORMAL_ON),
             );
             // Smooth has Slip UVs but no Morph row (LO-06).
-            if tool != Tool::Smooth {
-                morph_row(f);
+            if tool == Tool::Tweak {
+                self.element_map_rows(normal_on, f);
+            } else if tool != Tool::Smooth {
+                morph_row(f, Some(NOT_MEASURED));
             }
         }
         match tool {
@@ -215,8 +224,41 @@ fn grey_switched_off_rows(p: &Parameters, f: &mut ToolForm<LiveP>) {
     }
 }
 
-/// Morph (TX-02), stored and greyed until it's measured.
-fn morph_row(f: &mut ToolForm<LiveP>) {
+impl Operandi {
+    /// Element Move's Morph and Normal (EMV-30, EMV-43..45), greyed with
+    /// why where they have nothing to act on.
+    fn element_map_rows(&self, normal_on: bool, f: &mut ToolForm<LiveP>) {
+        use operandi_core::tweak_maps;
+        let refused = |why: fn(&operandi_core::Mesh) -> Option<&'static str>| {
+            let mesh = self.editor.scene.active().filter(|i| i.is_mesh());
+            mesh.map_or(Some("Select a mesh"), |item| why(&item.mesh))
+        };
+        let picked = self.editor.edit_morph().map(|_| MORPH_PICKED);
+        let morph = picked
+            .or_else(|| normal_on.then_some(NORMAL_ON))
+            .or_else(|| refused(tweak_maps::morph_refusal));
+        morph_row(f, morph);
+        let normal = picked.or_else(|| refused(tweak_maps::normal_refusal));
+        f.field(
+            tf::choice(
+                "element_normal",
+                "Normal",
+                &[
+                    (NormalMaps::None, "None"),
+                    (NormalMaps::Edit, "Edit"),
+                    (NormalMaps::Update, "Update"),
+                ],
+                |p: &LiveP| p.params.hands_on.normal_maps,
+                |p, n| p.params.hands_on.normal_maps = n,
+            )
+            .tip("None: stored normals stay. Update: the moved points' normals lean with the move. Edit: only the normals lean, the points stay")
+            .enabled_if(normal.is_none(), normal.unwrap_or("Nothing to work on")),
+        );
+    }
+}
+
+/// Morph (TX-02), greyed with `why`: outside Element Move it isn't measured.
+fn morph_row(f: &mut ToolForm<LiveP>, why: Option<&'static str>) {
     f.field(
         tf::choice(
             "transform_morph",
@@ -224,13 +266,13 @@ fn morph_row(f: &mut ToolForm<LiveP>) {
             &[
                 (MorphMode::None, "None"),
                 (MorphMode::Transform, "Transform"),
-                (MorphMode::Keep, "Keep"),
+                (MorphMode::Keep, "Keep Positions"),
             ],
             |p: &LiveP| p.params.hands_on.morph,
             |p, m| p.params.hands_on.morph = m,
         )
-        .tip("What the tool does to the selected morph map")
-        .enabled_if(false, NOT_MEASURED),
+        .tip("Works on every morph map. Transform: the morphed shapes move along. Keep Positions: they stay where they were. None: a relative morph moves along, an absolute one stays")
+        .enabled_if(why.is_none(), why.unwrap_or(NOT_MEASURED)),
     );
 }
 

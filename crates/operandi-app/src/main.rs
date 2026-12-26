@@ -314,9 +314,10 @@ use window_layout::{
 mod tools;
 #[allow(unused_imports)]
 use tools::{
-    click_finish, drag_readout, drop_action_ui, empty_expand, field_handoff, help_mode,
-    kit_tool_form, link_mode, live_fields, mini_properties, numeric_draft, poly_haul_drag,
-    tag_mode_ui, tool_exit_hint, tool_framing, tool_info, tool_memory_sync, weld_drag,
+    click_finish, drag_readout, drop_action_ui, element_states_ui, empty_expand, field_handoff,
+    help_mode, kit_tool_form, link_mode, live_fields, mini_properties, numeric_draft,
+    poly_haul_drag, tag_mode_ui, tool_exit_hint, tool_framing, tool_info, tool_memory_sync,
+    weld_drag,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -767,6 +768,7 @@ operandi_state! {
     last_set_part: Option<String>,
     selection_set: Option<selection_set_dialog::SelectionSetDialog>,
     set_position: Option<set_position_dialog::PositionDialog>,
+    element_state: Option<element_states_ui::ElementStateDialog>,
     scale_offset: Option<scale_offset_dialog::ScaleOffsetDialog>,
     /// Boxed: this struct is moved by value, and test threads' stacks are
     /// nearly full of it.
@@ -3164,6 +3166,7 @@ impl Operandi {
             (self.saving_profile(), "Save Profile Preset dialog"),
             (self.selection_set.is_some(), "Selection Set dialog"),
             (self.set_position.is_some(), "Set Position dialog"),
+            (self.element_state.is_some(), "Tool State dialog"),
             (self.vertex_dialog.is_some(), "vertex dialog"),
             (self.scale_offset.is_some(), "Scale/Offset dialog"),
             (
@@ -3941,6 +3944,7 @@ impl Operandi {
         self.channels_list_user_dialog(ctx);
         self.preset_dialog_window(ctx);
         self.set_position_dialog(ctx);
+        self.element_state_dialog(ctx);
         self.vertex_dialog_window(ctx);
         self.set_material_dialog(ctx);
         self.align_notice_dialog(ctx);

@@ -196,7 +196,9 @@ impl Operandi {
             let ctrl_only =
                 modifiers.ctrl && !modifiers.shift && !modifiers.alt && !modifiers.mac_cmd;
             if modifiers.is_none() || ctrl_only {
-                self.begin_tweak(pos, r)
+                // EMV-34: the handle of the held element wins.
+                self.element_handle_press(pos, r)
+                    .unwrap_or_else(|| self.begin_tweak(pos, r))
             } else {
                 self.status =
                     "Tweak: drag without modifier keys, or with Ctrl to keep to one axis".into();
