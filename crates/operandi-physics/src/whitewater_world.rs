@@ -3,6 +3,7 @@
 //! and where the bodies are at a frame.
 
 use rapier3d::math::Pose as RPose;
+use rapier3d::parry::query::Ray;
 use rapier3d::prelude::SharedShape;
 
 use crate::clock::Clock;
@@ -15,8 +16,8 @@ use crate::setup::{SimSetup, Vec3};
 use crate::shape_cache::ShapeCache;
 use crate::smoke_world::{SmokeCollider, body_colliders, vector};
 use crate::whitewater::{
-    BodyPush, WhitewaterBodies, WhitewaterDesc, WhitewaterDomain, WhitewaterForces,
-    WhitewaterFrame, WhitewaterPush, WhitewaterWorld, whitewater_step,
+    BodyPush, WhitewaterBodies, WhitewaterCrossing, WhitewaterDesc, WhitewaterDomain,
+    WhitewaterForces, WhitewaterFrame, WhitewaterPush, WhitewaterWorld, whitewater_step,
 };
 
 /// m/s: a body moving slower than this where a particle is in it leaves
@@ -75,6 +76,26 @@ impl Solid<'_> {
         let [rx, ry, rz] = [0, 1, 2].map(|a| p[a] - self.origin[a]);
         let spin = [wy * rz - wz * ry, wz * rx - wx * rz, wx * ry - wy * rx];
         [0, 1, 2].map(|a| self.linear[a] + spin[a])
+    }
+
+    /// Where the way from `from` to `to` first meets its surface: the
+    /// surface's normal there, facing `from`. A thin wall (a mesh with
+    /// no inside, as a glass is) holds no point, so [`Solid::holds`]
+    /// alone let whitewater straight through it.
+    fn crossing(&self, from: Vec3, to: Vec3) -> Option<Vec3> {
+        let way = [0, 1, 2].map(|a| to[a] - from[a]);
+        let apart =
+            (0..3).any(|a| from[a].max(to[a]) < self.low[a] || from[a].min(to[a]) > self.high[a]);
+        if apart || way == [0.0; 3] {
+            return None;
+        }
+        let ray = Ray::new(vector(from), vector(way));
+        let hit = self
+            .shape
+            .cast_ray_and_get_normal(&self.pose, &ray, 1.0, false)?;
+        let n = hit.normal;
+        let facing = if n.dot(vector(way)) > 0.0 { -n } else { n };
+        Some([facing.x, facing.y, facing.z])
     }
 
     /// Where it pushes `p`, inside it, when it moves there.
@@ -176,6 +197,8 @@ impl WhitewaterRuns {
         let inside: &WhitewaterBodies<'_> = &inside;
         let push = |p: Vec3| solids.iter().find_map(|s| s.push(p));
         let push: &WhitewaterPush<'_> = &push;
+        let crosses = |from: Vec3, to: Vec3| solids.iter().find_map(|s| s.crossing(from, to));
+        let crosses: &WhitewaterCrossing<'_> = &crosses;
         for (run, state) in self.runs.iter().zip(state) {
             let Some(liquid) = liquids.get(run.liquid) else {
                 continue;
@@ -185,6 +208,7 @@ impl WhitewaterRuns {
                 gravity: run.gravity,
                 bodies: (run.collide && !solids.is_empty()).then_some(inside),
                 push: (run.collide && !solids.is_empty()).then_some(push),
+                crosses: (run.collide && !solids.is_empty()).then_some(crosses),
                 forces: (!self.forces.is_empty()).then_some(WhitewaterForces {
                     field: &self.forces,
                     air: fields,

@@ -406,3 +406,5 @@ mod whitewater_rules_tests;
 mod whitewater_sim_tests;
 #[cfg(test)]
 mod whitewater_tests;
+#[cfg(test)]
+mod whitewater_wall_tests;

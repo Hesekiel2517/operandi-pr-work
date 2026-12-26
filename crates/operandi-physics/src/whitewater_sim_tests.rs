@@ -88,6 +88,7 @@ fn a_setups_whitewater_is_made_from_its_liquid_frame_by_frame() {
         gravity: EARTH_GRAVITY,
         bodies: None,
         push: None,
+        crosses: None,
         forces: None,
     };
     let dt = settings(END).frame_rate.frame_seconds() as f32;
@@ -412,6 +413,7 @@ fn no_whitewater_is_in_a_body_of_the_setup() {
         gravity: EARTH_GRAVITY,
         bodies: None,
         push: None,
+        crosses: None,
         forces: None,
     };
     let dt = settings(END).frame_rate.frame_seconds() as f32;

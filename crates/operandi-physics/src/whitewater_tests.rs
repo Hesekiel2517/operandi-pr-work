@@ -21,6 +21,7 @@ const WORLD: WhitewaterWorld<'static> = WhitewaterWorld {
     gravity: GRAVITY,
     bodies: None,
     push: None,
+    crosses: None,
     forces: None,
 };
 /// Voxels of water in the pool, from the tank's floor up.
@@ -376,6 +377,7 @@ fn around_the_block<'a>(bodies: &'a WhitewaterBodies<'a>) -> WhitewaterWorld<'a>
     WhitewaterWorld {
         bodies: Some(bodies),
         push: None,
+        crosses: None,
         forces: None,
         ..WORLD
     }
