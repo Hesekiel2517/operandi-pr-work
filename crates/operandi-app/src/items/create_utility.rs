@@ -62,229 +62,12 @@ impl ToolFields for UtilityFields {
         let mut f = ToolForm::new();
         f.title(u.label());
         match u {
-            U::PasteTool(_) => {
-                utility_vec(
-                    &mut f,
-                    "pst_center",
-                    "Center",
-                    Unit::Distance,
-                    |u| matches!(u, U::PasteTool(_)).then(|| paste(u).center),
-                    |u, a, v| {
-                        if let U::PasteTool(p) = u {
-                            p.center[a] = v;
-                        }
-                    },
-                );
-                utility_vec(
-                    &mut f,
-                    "pst_size",
-                    "Size",
-                    Unit::Percent,
-                    |u| matches!(u, U::PasteTool(_)).then(|| paste(u).size * 100.),
-                    |u, a, v| {
-                        if let U::PasteTool(p) = u {
-                            p.size[a] = v / 100.;
-                        }
-                    },
-                );
-                utility_vec(
-                    &mut f,
-                    "pst_bias",
-                    "Bias",
-                    Unit::Distance,
-                    |u| matches!(u, U::PasteTool(_)).then(|| paste(u).bias),
-                    |u, a, v| {
-                        if let U::PasteTool(p) = u {
-                            p.bias[a] = v;
-                        }
-                    },
-                );
-                f.wide(
-                    tf::Button::run("Apply", |app: &mut Operandi| {
-                        if let Some(U::PasteTool(p)) = app.utility {
-                            app.run(Command::PasteAt(p));
-                        }
-                    })
-                    .tip("Add one copy at Center"),
-                );
-            }
-            U::Ruler(ruler) => {
-                for (key, label, end) in [("rul_start", "Start", false), ("rul_end", "End", true)] {
-                    utility_vec(
-                        &mut f,
-                        key,
-                        label,
-                        Unit::Distance,
-                        move |u| match u {
-                            U::Ruler(r) => Some(if end { r.end } else { r.start }),
-                            _ => None,
-                        },
-                        move |u, a, v| {
-                            if let U::Ruler(r) = u {
-                                if end {
-                                    r.end[a] = v;
-                                } else {
-                                    r.start[a] = v;
-                                }
-                            }
-                        },
-                    );
-                }
-                let d = ruler.end - ruler.start;
-                f.field(tf::check(
-                    "rul_snap",
-                    "Angle Snap",
-                    |u: &Utility| matches!(u, U::Ruler(r) if r.angle_snap),
-                    |u, on| {
-                        if let U::Ruler(r) = u {
-                            r.angle_snap = on;
-                        }
-                    },
-                ))
-                .note(format!(
-                    "Length {} · X {} · Y {} · Z {}",
-                    workspace::number_text(d.length(), " m"),
-                    workspace::number_text(d.x, " m"),
-                    workspace::number_text(d.y, " m"),
-                    workspace::number_text(d.z, " m")
-                ));
-            }
-            U::Protractor(pr) => {
-                for (key, label, which) in [
-                    ("pro_center", "Center", 0),
-                    ("pro_start", "Start", 1),
-                    ("pro_end", "End", 2),
-                ] {
-                    utility_vec(
-                        &mut f,
-                        key,
-                        label,
-                        Unit::Distance,
-                        move |u| match u {
-                            U::Protractor(p) => Some([p.center, p.start, p.end][which]),
-                            _ => None,
-                        },
-                        move |u, a, v| {
-                            if let U::Protractor(p) = u {
-                                [&mut p.center, &mut p.start, &mut p.end][which][a] = v;
-                            }
-                        },
-                    );
-                }
-                f.field(tf::axis(
-                    |u: &Utility| match u {
-                        U::Protractor(p) => p.axis,
-                        _ => 1,
-                    },
-                    |u, a| {
-                        if let U::Protractor(p) = u {
-                            p.axis = a;
-                        }
-                    },
-                ))
-                .note(format!("Angle {:.4}°", pr.angle()));
-            }
-            U::Dimensions { .. } => {
-                f.field(tf::check(
-                    "dim_orient",
-                    "Orient to Selection",
-                    |u: &Utility| matches!(u, U::Dimensions { orient: true }),
-                    |u, on| {
-                        if let U::Dimensions { orient } = u {
-                            *orient = on;
-                        }
-                    },
-                ));
-                if let Some((size, _, _)) = app.dimension_box() {
-                    f.note(format!(
-                        "X {} · Y {} · Z {}",
-                        workspace::number_text(size.x, " m"),
-                        workspace::number_text(size.y, " m"),
-                        workspace::number_text(size.z, " m")
-                    ));
-                }
-            }
-            U::GroundAlign(_) => {
-                let ground = |u: &mut Utility, edit: &dyn Fn(&mut GroundAlign)| {
-                    if let U::GroundAlign(g) = u {
-                        edit(g);
-                    }
-                };
-                // GAL-07: Connected is always on when the whole mesh moves.
-                let whole = app.nothing_selected();
-                f.field(tf::choice(
-                    "gal-mode",
-                    "Mode",
-                    &[
-                        (GroundMode::DropToGround, "Drop To Ground"),
-                        (GroundMode::DropToOrigin, "Drop To Origin"),
-                        (GroundMode::RotateToGround, "Rotate To Ground"),
-                    ],
-                    |u: &Utility| match u {
-                        U::GroundAlign(g) => g.mode,
-                        _ => GroundMode::DropToGround,
-                    },
-                    move |u, m| ground(u, &|g| g.mode = m),
-                ))
-                .field(
-                    tf::check(
-                        "gal_connected",
-                        "Connected Geometry",
-                        |u: &Utility| matches!(u, U::GroundAlign(g) if g.connected),
-                        move |u, on| ground(u, &|g| g.connected = on),
-                    )
-                    .enabled_if(!whole, "With nothing selected the whole mesh moves, so Connected is always on"),
-                )
-                .field(tf::check(
-                    "gal_by_selection",
-                    "By Selection",
-                    |u: &Utility| matches!(u, U::GroundAlign(g) if g.by_selection),
-                    move |u, on| ground(u, &|g| g.by_selection = on),
-                ))
-                .note("Click in the viewport to apply. Ctrl-click: Drop To Origin. Shift-click: By Selection.");
-            }
-            U::QuickAlign(_) => {
-                let quick = |u: &mut Utility, edit: &dyn Fn(&mut QuickAlignOptions)| {
-                    if let U::QuickAlign(q) = u {
-                        edit(q);
-                    }
-                };
-                let read = |u: &Utility| match u {
-                    U::QuickAlign(q) => *q,
-                    _ => QuickAlignOptions::default(),
-                };
-                f.field(tf::choice(
-                    "qal-mode",
-                    "Mode",
-                    &[(false, "Position"), (true, "Orientation")],
-                    move |u: &Utility| read(u).orientation,
-                    move |u, o| quick(u, &|q| q.orientation = o),
-                ))
-                .field(tf::choice(
-                    "qal-axis-mode",
-                    "Selection Axis",
-                    &[
-                        (SelectionAxisMode::SelectionIsland, "Selection Island"),
-                        (SelectionAxisMode::MeshIsland, "Mesh Island"),
-                        (SelectionAxisMode::TotalSelection, "Total Selection"),
-                    ],
-                    move |u: &Utility| read(u).islands,
-                    move |u, m| quick(u, &|q| q.islands = m),
-                ))
-                .field(tf::check(
-                    "qal_connected",
-                    "Connected",
-                    move |u: &Utility| read(u).connected,
-                    move |u, on| quick(u, &|q| q.connected = on),
-                ))
-                .field(tf::check(
-                    "qal_flatten",
-                    "Flatten",
-                    move |u: &Utility| read(u).flatten,
-                    move |u, on| quick(u, &|q| q.flatten = on),
-                ))
-                .note("Press on a target element, move to an arrow and release. Shift: Connected. Ctrl: Flatten.");
-            }
+            U::PasteTool(_) => paste_tool_form(&mut f),
+            U::Ruler(ruler) => ruler_form(&mut f, ruler),
+            U::Protractor(pr) => protractor_form(&mut f, pr),
+            U::Dimensions { .. } => dimensions_form(&mut f, app),
+            U::GroundAlign(_) => ground_align_form(&mut f, app),
+            U::QuickAlign(_) => quick_align_form(&mut f),
             U::Tack(_) => crate::topology_tools_ui::tack_form(&mut f),
             U::MeshPaint(s) => crate::mesh_paint_ui::mesh_paint_form(&mut f, s),
             U::Guides(e) => crate::guides_ui::guides_form(&mut f, e),
@@ -316,6 +99,252 @@ impl ToolFields for UtilityFields {
         }
         Ok(())
     }
+}
+
+/// The Paste Tool's rows.
+fn paste_tool_form(f: &mut ToolForm<Utility>) {
+    use Utility as U;
+    utility_vec(
+        f,
+        "pst_center",
+        "Center",
+        Unit::Distance,
+        |u| matches!(u, U::PasteTool(_)).then(|| paste(u).center),
+        |u, a, v| {
+            if let U::PasteTool(p) = u {
+                p.center[a] = v;
+            }
+        },
+    );
+    utility_vec(
+        f,
+        "pst_size",
+        "Size",
+        Unit::Percent,
+        |u| matches!(u, U::PasteTool(_)).then(|| paste(u).size * 100.),
+        |u, a, v| {
+            if let U::PasteTool(p) = u {
+                p.size[a] = v / 100.;
+            }
+        },
+    );
+    utility_vec(
+        f,
+        "pst_bias",
+        "Bias",
+        Unit::Distance,
+        |u| matches!(u, U::PasteTool(_)).then(|| paste(u).bias),
+        |u, a, v| {
+            if let U::PasteTool(p) = u {
+                p.bias[a] = v;
+            }
+        },
+    );
+    f.wide(
+        tf::Button::run("Apply", |app: &mut Operandi| {
+            if let Some(U::PasteTool(p)) = app.utility {
+                app.run(Command::PasteAt(p));
+            }
+        })
+        .tip("Add one copy at Center"),
+    );
+}
+
+/// The Ruler's rows.
+fn ruler_form(f: &mut ToolForm<Utility>, ruler: &Ruler) {
+    use Utility as U;
+    for (key, label, end) in [("rul_start", "Start", false), ("rul_end", "End", true)] {
+        utility_vec(
+            f,
+            key,
+            label,
+            Unit::Distance,
+            move |u| match u {
+                U::Ruler(r) => Some(if end { r.end } else { r.start }),
+                _ => None,
+            },
+            move |u, a, v| {
+                if let U::Ruler(r) = u {
+                    if end {
+                        r.end[a] = v;
+                    } else {
+                        r.start[a] = v;
+                    }
+                }
+            },
+        );
+    }
+    let d = ruler.end - ruler.start;
+    f.field(tf::check(
+        "rul_snap",
+        "Angle Snap",
+        |u: &Utility| matches!(u, U::Ruler(r) if r.angle_snap),
+        |u, on| {
+            if let U::Ruler(r) = u {
+                r.angle_snap = on;
+            }
+        },
+    ))
+    .note(format!(
+        "Length {} · X {} · Y {} · Z {}",
+        workspace::number_text(d.length(), " m"),
+        workspace::number_text(d.x, " m"),
+        workspace::number_text(d.y, " m"),
+        workspace::number_text(d.z, " m")
+    ));
+}
+
+/// The Protractor's rows.
+fn protractor_form(f: &mut ToolForm<Utility>, pr: &Protractor) {
+    use Utility as U;
+    for (key, label, which) in [
+        ("pro_center", "Center", 0),
+        ("pro_start", "Start", 1),
+        ("pro_end", "End", 2),
+    ] {
+        utility_vec(
+            f,
+            key,
+            label,
+            Unit::Distance,
+            move |u| match u {
+                U::Protractor(p) => Some([p.center, p.start, p.end][which]),
+                _ => None,
+            },
+            move |u, a, v| {
+                if let U::Protractor(p) = u {
+                    [&mut p.center, &mut p.start, &mut p.end][which][a] = v;
+                }
+            },
+        );
+    }
+    f.field(tf::axis(
+        |u: &Utility| match u {
+            U::Protractor(p) => p.axis,
+            _ => 1,
+        },
+        |u, a| {
+            if let U::Protractor(p) = u {
+                p.axis = a;
+            }
+        },
+    ))
+    .note(format!("Angle {:.4}°", pr.angle()));
+}
+
+/// The Dimensions rows.
+fn dimensions_form(f: &mut ToolForm<Utility>, app: &Operandi) {
+    use Utility as U;
+    f.field(tf::check(
+        "dim_orient",
+        "Orient to Selection",
+        |u: &Utility| matches!(u, U::Dimensions { orient: true }),
+        |u, on| {
+            if let U::Dimensions { orient } = u {
+                *orient = on;
+            }
+        },
+    ));
+    if let Some((size, _, _)) = app.dimension_box() {
+        f.note(format!(
+            "X {} · Y {} · Z {}",
+            workspace::number_text(size.x, " m"),
+            workspace::number_text(size.y, " m"),
+            workspace::number_text(size.z, " m")
+        ));
+    }
+}
+
+/// Ground Align's rows.
+fn ground_align_form(f: &mut ToolForm<Utility>, app: &Operandi) {
+    use Utility as U;
+    let ground = |u: &mut Utility, edit: &dyn Fn(&mut GroundAlign)| {
+        if let U::GroundAlign(g) = u {
+            edit(g);
+        }
+    };
+    // GAL-07: Connected is always on when the whole mesh moves.
+    let whole = app.nothing_selected();
+    f.field(tf::choice(
+        "gal-mode",
+        "Mode",
+        &[
+            (GroundMode::DropToGround, "Drop To Ground"),
+            (GroundMode::DropToOrigin, "Drop To Origin"),
+            (GroundMode::RotateToGround, "Rotate To Ground"),
+        ],
+        |u: &Utility| match u {
+            U::GroundAlign(g) => g.mode,
+            _ => GroundMode::DropToGround,
+        },
+        move |u, m| ground(u, &|g| g.mode = m),
+    ))
+    .field(
+        tf::check(
+            "gal_connected",
+            "Connected Geometry",
+            |u: &Utility| matches!(u, U::GroundAlign(g) if g.connected),
+            move |u, on| ground(u, &|g| g.connected = on),
+        )
+        .enabled_if(
+            !whole,
+            "With nothing selected the whole mesh moves, so Connected is always on",
+        ),
+    )
+    .field(tf::check(
+        "gal_by_selection",
+        "By Selection",
+        |u: &Utility| matches!(u, U::GroundAlign(g) if g.by_selection),
+        move |u, on| ground(u, &|g| g.by_selection = on),
+    ))
+    .note("Click in the viewport to apply. Ctrl-click: Drop To Origin. Shift-click: By Selection.");
+}
+
+/// Quick Align's rows.
+fn quick_align_form(f: &mut ToolForm<Utility>) {
+    use Utility as U;
+    let quick = |u: &mut Utility, edit: &dyn Fn(&mut QuickAlignOptions)| {
+        if let U::QuickAlign(q) = u {
+            edit(q);
+        }
+    };
+    let read = |u: &Utility| match u {
+        U::QuickAlign(q) => *q,
+        _ => QuickAlignOptions::default(),
+    };
+    f.field(tf::choice(
+        "qal-mode",
+        "Mode",
+        &[(false, "Position"), (true, "Orientation")],
+        move |u: &Utility| read(u).orientation,
+        move |u, o| quick(u, &|q| q.orientation = o),
+    ))
+    .field(tf::choice(
+        "qal-axis-mode",
+        "Selection Axis",
+        &[
+            (SelectionAxisMode::SelectionIsland, "Selection Island"),
+            (SelectionAxisMode::MeshIsland, "Mesh Island"),
+            (SelectionAxisMode::TotalSelection, "Total Selection"),
+        ],
+        move |u: &Utility| read(u).islands,
+        move |u, m| quick(u, &|q| q.islands = m),
+    ))
+    .field(tf::check(
+        "qal_connected",
+        "Connected",
+        move |u: &Utility| read(u).connected,
+        move |u, on| quick(u, &|q| q.connected = on),
+    ))
+    .field(tf::check(
+        "qal_flatten",
+        "Flatten",
+        move |u: &Utility| read(u).flatten,
+        move |u, on| quick(u, &|q| q.flatten = on),
+    ))
+    .note(
+        "Press on a target element, move to an arrow and release. Shift: Connected. Ctrl: Flatten.",
+    );
 }
 
 /// The Paste Tool's placement (or the default).
