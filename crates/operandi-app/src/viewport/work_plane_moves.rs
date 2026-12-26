@@ -11,7 +11,7 @@ use operandi_core::workplane_edit as edit;
 impl Operandi {
     /// The plane as it acts now: the fixed one, or the automatic one on
     /// the view's major plane.
-    fn current_workplane(&self) -> operandi_core::Workplane {
+    pub(crate) fn current_workplane(&self) -> operandi_core::Workplane {
         let view_plane = self.units_preferences.view_plane(self.camera.basis().3);
         let mut plane = edit::effective(&self.editor.scene.workplane, view_plane);
         plane.center = self.workplane_center();

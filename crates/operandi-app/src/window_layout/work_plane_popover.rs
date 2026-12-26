@@ -9,6 +9,7 @@ impl Operandi {
     pub(crate) fn work_plane_popover_rows(&mut self, ui: &mut Ui) {
         self.work_plane_command_rows(ui);
         self.work_plane_settings_rows(ui);
+        self.work_plane_tool_row(ui);
         self.align_to_screen_row(ui);
         crate::form::rows::check(ui, "Draw Axes", &mut self.axes)
             .on_hover_text("Draw the work plane's own axes");
@@ -51,6 +52,19 @@ impl Operandi {
             {
                 self.execute(line);
             }
+        }
+    }
+
+    /// GS-43: a tool, so its button stays lit while it's on.
+    fn work_plane_tool_row(&mut self, ui: &mut Ui) {
+        let on = self.work_plane_tool_on();
+        if crate::form::rows::toggle_button(ui, "Work Plane Tool", on)
+            .on_hover_text(
+                "Place the work plane with handles in the view. Nothing changes until you untick Preview in Tool Properties",
+            )
+            .clicked()
+        {
+            self.execute("operandi.workPlane.tool");
         }
     }
 

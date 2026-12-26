@@ -909,6 +909,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.workPlane.query` | Reads the work plane as JSON: automatic, or its centre and axes. Query: use `operandi.query`. | `operandi.workPlane.query` |
 | `operandi.workPlane.reset` | Puts the work plane back to automatic: it follows the view again, through the origin. Needs the window. | `operandi.workPlane.reset` |
 | `operandi.workPlane.rotate axis:x\|y\|z degrees:number` | Turns the work plane about its local axis by the given degrees. Needs the window. | `operandi.workPlane.rotate x 90` |
+| `operandi.workPlane.tool` | Turns the Work Plane Tool on or off: place the work plane with handles in the view, then untick Preview to set it. Needs the window. | `operandi.workPlane.tool` |
 | `operandi.workPlane.walk direction:out\|in` | Moves the work plane one grid step along its normal. Needs the window. | `operandi.workPlane.walk out` |
 | `viewport.detach` | Tears the active view off into a window of its own (View > Tear Off View); a window's only view stays. Needs the window. | `viewport.detach` |
 | `viewport.fit [selected:bool=false]` | Frames everything (selected:true frames the selection). Needs the window. | `viewport.fit` |

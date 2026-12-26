@@ -4,6 +4,7 @@
 //! from naming the viewport area (docs/AREA_DEPENDENCIES.md).
 use crate::command_handlers::{Commands, on, on_words};
 use crate::*;
+use operandi_core::command_runtime::CommandState;
 
 /// Each work plane command line and what it runs.
 pub(crate) fn register(r: &mut Commands) {
@@ -16,6 +17,13 @@ pub(crate) fn register(r: &mut Commands) {
     on_words(r, &["operandi.workPlane.alignToScreen"], |a, c| {
         a.align_to_screen_command(c.rest.trim())
     });
+    on(r, &["operandi.workPlane.tool"], |a, _| {
+        a.toggle_work_plane_tool()
+    });
+    r.answer("operandi.workPlane.tool", |a, _| {
+        CommandState::lit(a.work_plane_tool_on())
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
     on(r, &["operandi.workPlane.offsetToSurface"], |a, _| {
         a.offset_workplane_to_surface()
     });

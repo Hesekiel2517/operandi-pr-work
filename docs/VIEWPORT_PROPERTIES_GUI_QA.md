@@ -120,6 +120,13 @@ the left view to Top.
 27. **Use Shader Tree, Use Texture (GS-45).** A textured, coloured mesh in
     Lux: Use Texture off shows the plain colour, Use Shader Tree off light
     grey. Same in Default and Texture; Shaded doesn't change.
+28. **Work Plane Tool (GS-43).** Turn it on in Work Plane Settings. Click on
+    the ground: a light blue square, a green arrow and a red and a blue
+    square appear; the grid doesn't move. Drag the red square: it turns.
+    Drag the green arrow: it lifts. Untick Preview: the handles go, the
+    grid moves there, the Work Plane button lights. Undo twice: first the
+    plane goes back and the handles return, then the last change. Drop the
+    tool with Preview ticked: nothing is left.
 
 ## Advanced shading
 

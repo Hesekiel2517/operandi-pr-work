@@ -771,6 +771,7 @@ operandi_state! {
     /// Boxed: this struct is moved by value, and test threads' stacks are
     /// nearly full of it.
     work_plane_bookmarks: Box<viewport::WorkPlaneBookmarks>,
+    work_plane_tool: Box<create_tools::work_plane_tool::WorkPlaneToolMemory>,
     /// Solid Sketch's pick-up question (solid_sketch_ui.rs).
     solid_sketch_ask: Option<solid_sketch_ui::SketchAsk>,
     /// Element or Screen action center waiting for its viewport click.
@@ -2134,6 +2135,15 @@ impl Operandi {
             return ok;
         }
         if matches!(c, Command::Undo) && self.undo_patch_picks() {
+            return true;
+        }
+        // GS-43: the Work Plane Tool's clicks undo one by one while it's on.
+        let history = match &c {
+            Command::Undo => Some(HistoryAction::Undo),
+            Command::Redo => Some(HistoryAction::Redo),
+            _ => None,
+        };
+        if history.is_some_and(|action| self.work_plane_tool_history(action)) {
             return true;
         }
         self.cancel_mesh_curve_preview();

@@ -92,6 +92,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[opt("state", ArgType::Choice(&["on", "off"]), N, None)])
         .example("operandi.workPlane.alignToScreen on")
         .operandi().ui(),
+    script("operandi.workPlane.tool", View, "Turns the Work Plane Tool on or off: place the work plane with handles in the view, then untick Preview to set it.")
+        .operandi().ui(),
     script("operandi.workPlane.offsetToSurface", View, "Moves the work plane origin to the surface under the pointer and keeps its orientation.")
         .spelled("Offset Work Plane to Surface")
         .operandi().ui(),
