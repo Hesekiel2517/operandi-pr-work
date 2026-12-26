@@ -1655,6 +1655,28 @@ mod tests {
         assert_eq!(last["source"], "key");
     }
 
+    #[cfg(feature = "python")]
+    #[test]
+    fn python_run_distinguishes_unknown_and_app_only_commands() {
+        let mut a = app();
+        let unknown = call(
+            &mut a,
+            "command_run",
+            json!({"command": "nonsense.command"}),
+        )
+        .unwrap_err();
+        assert_eq!(unknown, "Unknown command nonsense.command");
+        let out = call(
+            &mut a,
+            "python_run",
+            json!({"code": "import operandi\nfor command in ['nonsense.command', 'copy', 'Copy Selection']:\n    try:\n        operandi.run(command)\n    except operandi.CommandError as err:\n        print(err)"}),
+        )
+        .unwrap();
+        let messages = out["output"].as_str().unwrap();
+        let app_only = "copy is unavailable in this Python session. Use app_command through the running app's MCP bridge.";
+        assert_eq!(messages, format!("{unknown}\n{app_only}\n{app_only}\n"));
+    }
+
     #[test]
     fn the_person_at_the_keyboard_wins() {
         let mut a = app();

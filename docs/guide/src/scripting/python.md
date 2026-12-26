@@ -135,6 +135,11 @@ except operandi.CommandError as error:
     print("Didn't work:", error)
 ```
 
+Through the MCP bridge's `python_run`, a mistyped command reports
+`Unknown command` with its name. A command that needs the app's command
+handler, such as `copy`, reports that it is unavailable in this Python
+session. Run that line with the bridge's `app_command` tool on the running app.
+
 Or pass `check=False` to get `False` back instead of an error:
 
 ```python

@@ -565,6 +565,93 @@ fn mesh_cleanup_merges_coincident_points() {
 // ---- Deform ----
 
 #[test]
+fn radial_align_reports_unsupported_selection_sets() {
+    let mut base = operandi_core::segmented_cube(DVec3::ZERO, DVec3::ONE, [4, 1, 4]).unwrap();
+    let rim: std::collections::BTreeSet<u32> = base
+        .vertices
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.y == 0.5 && (p.x.abs() == 0.5 || p.z.abs() == 0.5))
+        .map(|(i, _)| i as u32)
+        .collect();
+    let edges: std::collections::BTreeSet<_> = base
+        .edges()
+        .into_iter()
+        .filter(|(a, b)| rim.contains(a) && rim.contains(b))
+        .collect();
+    assert_eq!(rim.len(), 16);
+    assert_eq!(edges.len(), 16);
+    base.attributes.vertex_sets.insert("Point Rim".into(), rim);
+    base.attributes.edge_sets.insert("Edge Rim".into(), edges);
+    let top: std::collections::BTreeSet<u32> = base
+        .faces
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| {
+            f.vertices
+                .iter()
+                .all(|&v| base.vertices[v as usize].y == 0.5)
+        })
+        .map(|(i, _)| i as u32)
+        .collect();
+    assert_eq!(top.len(), 16);
+    base.attributes.polygon_sets.insert("Top".into(), top);
+
+    let (mut e, id) = with_base(base.clone());
+    let op = add(
+        &mut e,
+        id,
+        "xfrm.radialAlign.item",
+        json!({ "radius": 0.3 }),
+    );
+    let selection = |name: &str| SelOp::new(SelKind::SelectionSet { name: name.into() });
+    e.dispatch(Command::MeshOpSelOp {
+        op,
+        edit: SelOpEdit::Add(selection("Top")),
+    })
+    .unwrap();
+    assert_ne!(ok(&e, id).vertices, base.vertices);
+
+    for name in ["Edge Rim", "Point Rim"] {
+        e.dispatch(Command::MeshOpSelOp {
+            op,
+            edit: SelOpEdit::Set(0, selection(name)),
+        })
+        .unwrap();
+        let result = e
+            .mesh_stack
+            .current(&e.scene, e.scene.item(id).unwrap())
+            .unwrap();
+        let OpStatus::Failed(reason) = &result.statuses[0] else {
+            panic!("{name}: {:?}", result.statuses);
+        };
+        assert!(
+            reason.contains(name) && reason.contains("polygons"),
+            "{reason}"
+        );
+        assert_eq!(*result.mesh, base);
+    }
+
+    // A missing set and an explicitly converted rim that covers no whole
+    // polygon are still empty picks, as with other selection rules.
+    let mut converted = selection("Edge Rim");
+    converted.convert = Some(operandi_core::meshop_types::SelElement::Edge);
+    for row in [selection("Missing"), converted] {
+        e.dispatch(Command::MeshOpSelOp {
+            op,
+            edit: SelOpEdit::Set(0, row),
+        })
+        .unwrap();
+        let result = e
+            .mesh_stack
+            .current(&e.scene, e.scene.item(id).unwrap())
+            .unwrap();
+        assert!(picks_nothing(&result.statuses[0]), "{:?}", result.statuses);
+        assert_eq!(*result.mesh, base);
+    }
+}
+
+#[test]
 fn jitter_is_seeded_and_push_moves_points() {
     let (mut e, id) = with_base(cube());
     let op = add(

@@ -34,6 +34,8 @@ A **Weight Map Falloff** shapes a step with the values you painted into a
    it, for example **Weight Map Falloff (Weight)**.
 3. Set **Strength** to scale every value (100% uses them as painted).
 
+A Weight Map Falloff has no handles in the 3D view.
+
 Each point takes its value from the map exactly: 0.5 moves it half as far,
 a negative value pushes the other way and a value over 1 goes further.
 Points with no value in the map don't move. With **Weight Map** set to

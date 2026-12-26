@@ -509,10 +509,20 @@ impl Host for EditorHost<'_> {
             return self.0.dispatch(cmd).map(|_| None);
         }
         operandi_core::command_line::run_line(self.0, line).unwrap_or_else(|| {
-            let name = line.split_whitespace().next().unwrap_or(line);
-            Err(format!(
-                "{name} needs the running app (it has no headless form)"
-            ))
+            use operandi_core::{command_line, command_registry};
+            let words = command_line::tokens(line)?;
+            let name = words.first().map(String::as_str).unwrap_or(line);
+            // The registry also knows commands that have no headless form (UIC-160).
+            let entry = command_registry::find_line(line)
+                .map(|(entry, _)| entry)
+                .or_else(|| command_registry::find(name));
+            match entry {
+                Some(entry) => Err(format!(
+                    "{} is unavailable in this Python session. Use app_command through the running app's MCP bridge.",
+                    entry.name
+                )),
+                None => Err(format!("Unknown command {name}")),
+            }
         })
     }
     fn editor(&mut self) -> &mut Editor {
