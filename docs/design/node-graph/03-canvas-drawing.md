@@ -1,6 +1,6 @@
 # Node graphs: canvas and drawing
 
-**Draft 38, 2026-12-26** (value cells: an expanded node is three columns sized to their content, an input and an output of one channel face each other, a port named node.port shows port, only a wired input blocks editing, a value that doesn't edit is its greyed number only, a composed port shows no value until opened and the field fills the value column, its parts take no wire under a whole wire (NG-123), a node expanded on a compact page is one at a time on every level with its dots above its outline (NG-76a), NG-90, NG-91, NG-94, NG-95, NG-120, NG-121; **Draft 37, 2026-12-22**: the Node View is the Schematic panel, NG-453a; **Draft 36, 2026-12-21**: a closed group is drawn like any node: a compact node's size and port places, ▸ before its name, go-in square at its header's right end, the double contour the only difference, NG-75b, NG-90b; **Draft 35, 2026-12-21**: an expanded node fits its whole name too, NG-75a; the go-in mark is Sylvain's open-in-a-tab icon, NG-81; **Draft 34, 2026-12-20**: a compact node, group or stack is as wide as its whole name, NG-75a; expanded port rows 20.75, NG-75; one orange go-in square on closed and open groups and stacks, NG-90b; wire handles capped by h/2 along the port, at least the Gap, NG-130b; toolbar laid out as Sylvain drew it: name, icon segments, domain buttons at the right end, no Undo/Redo, NG-452; one icon per port type on a dark disc or rounded square, values orange and meshes blue, unwired ports faded, NG-110, NG-111; a node carrying a stack has a double contour, ▸ before its icon, its steps count and a go-in mark, NG-90b; the mockup's card look for the rig, Mesh Stack level and frames, NG-90b; port names on hover in black pills that never overlap, NG-91, NG-94; a node shows its item's or operation's icon instead of its kind word, NG-90a; the + IN / + OUT buttons follow the flow, keep their screen size and sit on a black pill, NG-115; the toolbar loses the domain default and moves Arrange after Flow, NG-452, NG-452a; an unfolded stack frame shows its item's + buttons, NG-127e; tabs for open pages and stacks, pinned and unpinned tabs, one toolbar for every domain, one panel kind with several windows, links light up under the pointer: NG-450..454; read-only layout saved per user; group C settled: families, type colours, live values, notes, elbows, pinned sides; port links; nodegraph port instances; unused mapped ports get a ✕; hover "+" on compact nodes; array inputs as pills; locked rig wires; connected channels not editable; channel rows are Properties rows; one expanded node at a time; expanded nodes on top with a shadow; pin mark; group frames keep room for port labels; ✕ on unused group ports; minimap move and resize; minimap, Q13 settled; double-click expands a node, Q43 settled; node dims behind its port fan; pill port labels; reference nodes; values centred in their rows; selected nodes expand; port fan; wire arrows; gesture overlays; closing in place; drop feedback; looks for the domain types; groups; targets; channel mapping; orientation, compact nodes, free port sides). Part of the node graph specification. It says how
+**Draft 38, 2026-12-26** (value cells: an expanded node is three columns sized to their content, an input and an output of one channel face each other, a port named node.port shows port, only a wired input blocks editing, a value that doesn't edit is its greyed number only, a composed port shows no value until opened and the field fills the value column, its parts take no wire under a whole wire (NG-123), a node expanded on a compact page is one at a time on every level with its dots above its outline, and double-click does nothing else on a node or a frame: only the go-in mark opens a group or a stack (NG-76a, NG-81, NG-127a), NG-90, NG-91, NG-94, NG-95, NG-120, NG-121; **Draft 37, 2026-12-22**: the Node View is the Schematic panel, NG-453a; **Draft 36, 2026-12-21**: a closed group is drawn like any node: a compact node's size and port places, ▸ before its name, go-in square at its header's right end, the double contour the only difference, NG-75b, NG-90b; **Draft 35, 2026-12-21**: an expanded node fits its whole name too, NG-75a; the go-in mark is Sylvain's open-in-a-tab icon, NG-81; **Draft 34, 2026-12-20**: a compact node, group or stack is as wide as its whole name, NG-75a; expanded port rows 20.75, NG-75; one orange go-in square on closed and open groups and stacks, NG-90b; wire handles capped by h/2 along the port, at least the Gap, NG-130b; toolbar laid out as Sylvain drew it: name, icon segments, domain buttons at the right end, no Undo/Redo, NG-452; one icon per port type on a dark disc or rounded square, values orange and meshes blue, unwired ports faded, NG-110, NG-111; a node carrying a stack has a double contour, ▸ before its icon, its steps count and a go-in mark, NG-90b; the mockup's card look for the rig, Mesh Stack level and frames, NG-90b; port names on hover in black pills that never overlap, NG-91, NG-94; a node shows its item's or operation's icon instead of its kind word, NG-90a; the + IN / + OUT buttons follow the flow, keep their screen size and sit on a black pill, NG-115; the toolbar loses the domain default and moves Arrange after Flow, NG-452, NG-452a; an unfolded stack frame shows its item's + buttons, NG-127e; tabs for open pages and stacks, pinned and unpinned tabs, one toolbar for every domain, one panel kind with several windows, links light up under the pointer: NG-450..454; read-only layout saved per user; group C settled: families, type colours, live values, notes, elbows, pinned sides; port links; nodegraph port instances; unused mapped ports get a ✕; hover "+" on compact nodes; array inputs as pills; locked rig wires; connected channels not editable; channel rows are Properties rows; one expanded node at a time; expanded nodes on top with a shadow; pin mark; group frames keep room for port labels; ✕ on unused group ports; minimap move and resize; minimap, Q13 settled; double-click expands a node, Q43 settled; node dims behind its port fan; pill port labels; reference nodes; values centred in their rows; selected nodes expand; port fan; wire arrows; gesture overlays; closing in place; drop feedback; looks for the domain types; groups; targets; channel mapping; orientation, compact nodes, free port sides). Part of the node graph specification. It says how
 every node graph is drawn: the panel, levels and pages, nodes, ports,
 wires, stubs and their states. What gestures do comes in the interaction
 page. The words come from `02-glossary-data-model.md`; rules continue its
@@ -105,8 +105,11 @@ sizes are *provisional* and belong to the theme, not to this page.
   (NG-76); the centre used to choose free sides (NG-77) stays the
   compact node's centre, so its wires don't flip. On an expanded page
   every node is already expanded and double-click does nothing (the
-  status bar says so). Double-click on a node's go-in mark (NG-81) still
-  goes into its level (NG-153).
+  status bar says so). **That is all double-click does on a node, a
+  closed group or a frame's title** (Sylvain, 2026-12-26): it never
+  opens a group, a stack or a level, in place or in a tab, on any page
+  and in either display. Only a **click on the go-in mark** (NG-81) does
+  (NG-153).
   A node expanded this way is drawn **on top of every other node**, with
   its own dots and labels, and a **deep drop shadow**, so it reads
   clearly where it overlaps its neighbours (Sylvain, 2026-12-13). Other
@@ -212,8 +215,9 @@ sizes are *provisional* and belong to the theme, not to this page.
   another item in the list (one without a stack too) closes it. Picking
   a node in a graph selects its item but changes no tab. **+** opens a
   new pinned tab, unless the active tab is unpinned and of the same kind,
-  which then takes the new content. Double-clicking a mesh node or a
-  linked mesh (page 05, NG-281) opens its stack as the Items list does.
+  which then takes the new content. A click on a mesh node's or a
+  linked mesh's go-in mark (page 05, NG-281) opens its stack as the
+  Items list does; double-click doesn't (NG-76a).
   There is no Follow selection switch for stacks: the pin is the switch.
   (Follow selection stays for material panels, step 5A.)
 - **NG-452** **One toolbar for every domain** (Sylvain, 2026-12-19;
@@ -397,7 +401,8 @@ sizes are *provisional* and belong to the theme, not to this page.
     frame, its left end on the frame's left edge; flowing down it is a
     column 4 left of the frame, its top on the frame's top, the title
     turned to read upward. The chip is the frame's hit area (click,
-    drag, double-click); ▾ folds or closes it, the go-in mark opens its
+    drag; a double-click does nothing, NG-76a); ▾ folds or closes it,
+    the go-in mark opens its
     content (a stack in its own tab, a group gone into). Its room (22,
     the core's title room) is part of the frame's block for Arrange and
     the pushes (NG-212h), so nothing lands on it. Banks: black at 18% with a 1-point `#3a3c42`
@@ -700,8 +705,8 @@ sizes are *provisional* and belong to the theme, not to this page.
   uses the same margins (NG-212c).
 - **NG-127a** **Closing and opening in place.** An open frame's title
   tab carries a ▾ mark: clicking it closes the group into one node
-  (NG-125) at the frame's top-left corner; the closed node's ▸ mark, or a
-  double-click, opens it again. Wires inside a closed group are hidden,
+  (NG-125) at the frame's top-left corner; the closed node's ▸ mark
+  opens it again (a double-click doesn't, NG-76a). Wires inside a closed group are hidden,
   not removed. This is page layout (NG-40), not a scene change.
   Opening arranges the group's inside and what's wired to it, and
   closing puts back what the opening moved (page 04, NG-212h; Sylvain,

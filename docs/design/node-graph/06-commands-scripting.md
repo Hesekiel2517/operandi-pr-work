@@ -1,6 +1,6 @@
 # Node graphs: commands and scripting
 
-**Draft 16, 2026-12-20** (graph.orientation: no default value, switching arranges, the domain default is a preference; graph.openLevel, Jason; group A decided by Jason: Q27, Q28, Q29, Q31; Q30 settled; nodegraph port commands; graph.zoom; graph.pin; every button is a command; graph.delete on reference nodes; reparent details; groups; targets; channel mapping; orientation and display). Part of the node graph specification. Pages 02 to
+**Draft 17, 2026-12-26** (a double-click on a closed group no longer opens it; **Draft 16, 2026-12-20**: graph.orientation: no default value, switching arranges, the domain default is a preference; graph.openLevel, Jason; group A decided by Jason: Q27, Q28, Q29, Q31; Q30 settled; nodegraph port commands; graph.zoom; graph.pin; every button is a command; graph.delete on reference nodes; reparent details; groups; targets; channel mapping; orientation and display). Part of the node graph specification. Pages 02 to
 05 say what a node graph is and what the user does with it. This page says
 which **commands** carry out every one of those rules, how they name
 levels, nodes, ports and wires, what the **query** returns, and how
@@ -224,7 +224,7 @@ mockup, with the command each runs.
 | Fit All / Fit Selected | `graph.fit selected:false` / `true` |
 | Delete | `graph.delete` (or `graph.disconnect` with a wire selected) |
 | Group (button, Cmd+G) / Ungroup | `graph.group` / `graph.ungroup` |
-| Group tab ▾ / ▸, double-click a closed group | `graph.groupOpen open:toggle` |
+| Group tab ▾ / ▸ | `graph.groupOpen open:toggle` |
 | Group name field | `graph.groupRename` |
 | Group port ✕ (panel, or next to an unused port's label, NG-128a) | `graph.groupPortRemove` |
 | Drop a wire on a group's + slot | `graph.groupPortAdd` + `graph.connect`, one step |

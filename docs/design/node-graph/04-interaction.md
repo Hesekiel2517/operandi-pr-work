@@ -1,6 +1,6 @@
 # Node graphs: interaction
 
-**Draft 36, 2026-12-26** (a channel can be mapped on both sides, NG-179; a component under a whole wire takes no wire, NG-186; **Draft 35, 2026-12-25**: a step value's menu maps it on its step node, NG-178c; **Draft 34, 2026-12-21**: Add Node Port In / Out on a channel's menu in Properties and the Channels list, NG-178c; **Draft 33, 2026-12-20**: switching the flow arranges the whole graph, NG-156; Compact / Expanded arranges when nodes end up too close, NG-157; a wire dragged from the + menu, NG-178b; Arrange puts sources before what reads them, unwired nodes after the rest, and keeps room for the + buttons, NG-212f, NG-212g; opening and folding a group or stack arrange around it, NG-212h; right button: click opens the Add menu, drag pans, needs Jason's OK; adding on empty space places an unwired node; adding into a link: NG-455..458; group A decided by Jason: Q4, Q14, Q19; Q47 settled: group to group in one drag; Q16, Q17, Q18, Q20 settled; Arrange packs nodes down to a safe zone; orientation per domain with a nodegraph override; wire elbows; notes; Q46 settled: Cmd on macOS; groups reached by Shift+drag move as one block; Ctrl+Shift+drag moves upstream; box and lasso select groups and nodegraph ports; Shift+drag a group; Ctrl+drag into and out of groups; Shift+drag moves downstream; attached nodegraph port instances; drop menu with nodegraph ports; paste makes another node of the same target (Q38); wire to add connector opens a searchable channel menu (Q40); zoom like the viewport; X cut tool; channel editing as in Properties; pinned nodes; Arrange: fewer crossings, groups as blocks; every button is a command; minimap gestures; double-click expands; Delete on reference nodes, Q15 settled; Alt+Shift+drag cuts; pan, box/lasso, cut line, port fan; Ctrl/Cmd+G; moving nodes in and out with a modifier; groups; targets; the user-built channel mapping; orientation and compact nodes). Part of the node graph specification. It covers
+**Draft 36, 2026-12-26** (double-click never opens a level, only the go-in mark does, NG-153, NG-216; a channel can be mapped on both sides, NG-179; a component under a whole wire takes no wire, NG-186; **Draft 35, 2026-12-25**: a step value's menu maps it on its step node, NG-178c; **Draft 34, 2026-12-21**: Add Node Port In / Out on a channel's menu in Properties and the Channels list, NG-178c; **Draft 33, 2026-12-20**: switching the flow arranges the whole graph, NG-156; Compact / Expanded arranges when nodes end up too close, NG-157; a wire dragged from the + menu, NG-178b; Arrange puts sources before what reads them, unwired nodes after the rest, and keeps room for the + buttons, NG-212f, NG-212g; opening and folding a group or stack arrange around it, NG-212h; right button: click opens the Add menu, drag pans, needs Jason's OK; adding on empty space places an unwired node; adding into a link: NG-455..458; group A decided by Jason: Q4, Q14, Q19; Q47 settled: group to group in one drag; Q16, Q17, Q18, Q20 settled; Arrange packs nodes down to a safe zone; orientation per domain with a nodegraph override; wire elbows; notes; Q46 settled: Cmd on macOS; groups reached by Shift+drag move as one block; Ctrl+Shift+drag moves upstream; box and lasso select groups and nodegraph ports; Shift+drag a group; Ctrl+drag into and out of groups; Shift+drag moves downstream; attached nodegraph port instances; drop menu with nodegraph ports; paste makes another node of the same target (Q38); wire to add connector opens a searchable channel menu (Q40); zoom like the viewport; X cut tool; channel editing as in Properties; pinned nodes; Arrange: fewer crossings, groups as blocks; every button is a command; minimap gestures; double-click expands; Delete on reference nodes, Q15 settled; Alt+Shift+drag cuts; pan, box/lasso, cut line, port fan; Ctrl/Cmd+G; moving nodes in and out with a modifier; groups; targets; the user-built channel mapping; orientation and compact nodes). Part of the node graph specification. It covers
 what the user does with a node graph: moving around, selecting, adding
 nodes, connecting, splitting a composed port, deleting, arranging, editing
 values, and how the graph links to the rest of Operandi. The words come
@@ -69,8 +69,9 @@ Default keys are *provisional*: every one lives in the editable Input Map.
 - **NG-152a** **Minimap** (NG-135a): a click in it centres the view on
   that spot; dragging in it slides the view. Like panning, it's never an
   undo step.
-- **NG-153** **Going into a level:** double-click a node's go-in mark
-  (NG-81), or its menu's *Open*. **Going out:** a breadcrumb part
+- **NG-153** **Going into a level:** a click on a node's go-in mark
+  (NG-81), or its menu's *Open*; a double-click never goes in (page 03,
+  NG-76a; Sylvain, 2026-12-26). **Going out:** a breadcrumb part
   (NG-80), or the go-out key. The level you leave keeps its view (NG-82).
 - **NG-154** **Pages:** the page picker in the top bar switches pages.
   Creating, renaming and deleting a page are commands; deleting a page
@@ -582,8 +583,8 @@ the material board; this section makes them one.
   members back in its parent and restores the direct wires. Each is one
   undo step; the result never changes (NG-57).
 - **NG-216** **Go in and out**: a click on a group's go-in mark, left of
-  its ▾ / ▸ mark, goes in (a double-click on the title band already
-  closes and opens the group, NG-127a; *provisional*, 2026-12-17); the
+  its ▾ / ▸ mark, goes in (a double-click on the title band does
+  nothing, NG-76a; Sylvain, 2026-12-26); the
   breadcrumb or the go-out key comes back out (NG-153). Inside, the
   group's ports are the port bars (NG-126), and `graph.openLevel
   level:group:<id>` goes straight in.
