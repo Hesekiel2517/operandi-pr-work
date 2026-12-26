@@ -15,6 +15,8 @@
     - [The Color Picker](interface/color-picker.md)
     - [Work Plane](interface/work-plane.md)
     - [Action Centers](interface/action-centers.md)
+    - [Falloffs](interface/falloffs.md)
+    - [Symmetry](interface/symmetry.md)
     - [Snapping](interface/snapping.md)
     - [Dragging tool values (hauling)](interface/hauling.md)
     - [Properties panel](panels/properties.md)
