@@ -172,6 +172,13 @@ impl Operandi {
                 self.preset_bar_arrange(ui);
             }
             (Group::Frame, Domain::Preset) => self.preset_bar_frame(ui),
+            (Group::Select, Domain::Preset) => {
+                let (lasso, armed) = (
+                    self.ui_preferences.graph_lasso,
+                    self.schematic.preset.shell.cut_armed,
+                );
+                crate::nodes::schematic_level::bar_select(ui, lasso, armed, lines);
+            }
             (g, _) => toolbar_greyed(ui, g, domain),
         }
     }

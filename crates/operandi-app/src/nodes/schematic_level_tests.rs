@@ -1,8 +1,10 @@
 //! The shared Schematic level shell (plan 3.6, #2548).
 
+use crate::node_canvas::events::CanvasEvent;
+use crate::node_canvas::marking::{CanvasTool, SelectOp};
 use crate::node_canvas::model::{BoxId, CanvasBox, CanvasModel};
 use crate::nodes::schematic_level::{LevelShell, fit_bounds};
-use eframe::egui::{Pos2, Rect};
+use eframe::egui::{Modifiers, Pos2, Rect};
 use std::collections::BTreeSet;
 
 fn model() -> CanvasModel {
@@ -36,20 +38,56 @@ fn fit_frames_every_node_or_only_the_selected_ones() {
 }
 
 #[test]
-fn single_is_the_one_selected_node_only() {
+fn a_click_selects_alone_and_shift_or_cmd_click_toggles_ng160() {
     let mut s = LevelShell::default();
-    assert_eq!(s.single(), None);
-    s.select_only(Some("a".into()), None);
-    assert_eq!(s.single(), Some("a"));
-    assert!(s.selected_wires.is_empty());
-    s.selected.insert("b".into());
-    assert_eq!(s.single(), None, "two nodes: no single one");
-    s.select_only(None, Some("chain:1".into()));
+    s.clicked(Some("a".into()), None, Modifiers::NONE);
+    s.clicked(Some("b".into()), None, Modifiers::SHIFT);
+    assert_eq!(keys(&s.selected), ["a", "b"]);
+    s.clicked(Some("a".into()), None, Modifiers::COMMAND);
+    assert_eq!(keys(&s.selected), ["b"], "a click that adds toggles");
+    s.clicked(None, Some("w1".into()), Modifiers::NONE);
     assert!(s.selected.is_empty());
-    assert_eq!(
-        s.selected_wires.iter().next().map(String::as_str),
-        Some("chain:1")
+    assert_eq!(keys(&s.selected_wires), ["w1"]);
+    s.select_only(None, None);
+    assert!(s.selected.is_empty() && s.selected_wires.is_empty());
+}
+
+#[test]
+fn a_box_drag_selects_and_a_cut_disarms_and_passes_on_ng162_ng184a() {
+    let mut s = LevelShell::default();
+    let marked = CanvasEvent::Marked {
+        boxes: vec![BoxId::new("a"), BoxId::new("b")],
+        wires: vec!["w".into()],
+        op: SelectOp::Replace,
+    };
+    assert!(s.take_selection(marked).is_none(), "the shell keeps it");
+    assert_eq!(keys(&s.selected), ["a", "b"]);
+    assert_eq!(keys(&s.selected_wires), ["w"]);
+    let add = CanvasEvent::Marked {
+        boxes: vec![BoxId::new("c")],
+        wires: vec![],
+        op: SelectOp::Add,
+    };
+    s.take_selection(add);
+    assert_eq!(keys(&s.selected), ["a", "b", "c"]);
+    s.cut_armed = true;
+    assert_eq!(s.tool(false), CanvasTool::Cut);
+    let cut = s.take_selection(CanvasEvent::Cut {
+        wires: vec!["w".into()],
+    });
+    assert!(
+        matches!(cut, Some(CanvasEvent::Cut { .. })),
+        "the level cuts"
     );
+    assert!(!s.cut_armed);
+    assert_eq!(s.tool(false), CanvasTool::Box);
+    assert_eq!(s.tool(true), CanvasTool::Lasso);
+    let other = s.take_selection(CanvasEvent::DeleteKey { backspace: false });
+    assert!(matches!(other, Some(CanvasEvent::DeleteKey { .. })));
+}
+
+fn keys(set: &BTreeSet<String>) -> Vec<&str> {
+    set.iter().map(String::as_str).collect()
 }
 
 #[test]

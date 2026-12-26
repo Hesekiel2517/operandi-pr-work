@@ -1,7 +1,8 @@
 //! What every level of the Schematic panel shares (node graph plan 3.6,
 //! #2548; spec page 04, NG-140 onwards): its canvas state and view, its
 //! selection, the pointer, Fit All / Fit Selected and the zoom, and the
-//! Fit group of the toolbar.
+//! Fit group of the toolbar, and selecting (NG-160, NG-162, NG-184a):
+//! click, Shift / Cmd click, box or lasso, and the cut line.
 //!
 //! A level (a tool preset, and in later steps a Mesh Stack and a
 //! material) keeps one [`LevelShell`] and supplies the rest: its model,
@@ -10,12 +11,14 @@
 //! layer grows (selection tools, notes, minimap, value cells).
 
 use crate::node_canvas::canvas::{CanvasInput, CanvasOutput, show_fitting};
+use crate::node_canvas::events::CanvasEvent;
 use crate::node_canvas::gesture::CanvasState;
+use crate::node_canvas::marking::{CanvasTool, SelectOp};
 use crate::node_canvas::model::CanvasModel;
 use crate::node_canvas::style::CanvasStyle;
 use crate::node_canvas::view::CanvasView;
-use crate::nodes::schematic_bar_widgets::{BarGlyph, bar_icon, bar_label};
-use eframe::egui::{Pos2, Rect, Ui};
+use crate::nodes::schematic_bar_widgets::{BarGlyph, bar_icon, bar_label, bar_segments};
+use eframe::egui::{Modifiers, Pos2, Rect, Ui};
 use std::collections::BTreeSet;
 
 /// One level's shared state, parked with its Schematic panel.
@@ -33,6 +36,8 @@ pub(crate) struct LevelShell {
     pub(crate) pointer_page: Pos2,
     /// The next fit frames only the selected nodes (Fit Selected).
     fit_selected: bool,
+    /// The next left-drag on empty space cuts (NG-184a).
+    pub(crate) cut_armed: bool,
 }
 
 /// What the toolbar's Fit group says on a level: the disabled Fit
@@ -59,19 +64,55 @@ impl LevelShell {
         self.view.zoom = 1.;
     }
 
-    /// The one selected node, when exactly one is.
-    pub(crate) fn single(&self) -> Option<&str> {
-        let mut it = self.selected.iter();
-        match (it.next(), it.next()) {
-            (Some(k), None) => Some(k),
-            _ => None,
-        }
-    }
-
     /// Selects `node` alone (or nothing), and `wire` alone (or nothing).
     pub(crate) fn select_only(&mut self, node: Option<String>, wire: Option<String>) {
         self.selected = node.into_iter().collect();
         self.selected_wires = wire.into_iter().collect();
+    }
+
+    /// What a left-drag on empty space does: the cut line once armed,
+    /// else the user's Box or Lasso (NG-162).
+    pub(crate) fn tool(&self, lasso: bool) -> CanvasTool {
+        if self.cut_armed {
+            CanvasTool::Cut
+        } else if lasso {
+            CanvasTool::Lasso
+        } else {
+            CanvasTool::Box
+        }
+    }
+
+    /// A click (NG-160): alone it selects only what is under the pointer;
+    /// Shift or Cmd adds or takes out the node and wire under it.
+    pub(crate) fn clicked(&mut self, node: Option<String>, wire: Option<String>, mods: Modifiers) {
+        let op = match SelectOp::from_mods(mods) {
+            SelectOp::Replace => SelectOp::Replace,
+            _ => SelectOp::Toggle,
+        };
+        let node: Vec<String> = node.into_iter().collect();
+        let wire: Vec<String> = wire.into_iter().collect();
+        op.apply(&mut self.selected, &node);
+        op.apply(&mut self.selected_wires, &wire);
+    }
+
+    /// Takes the selection events: a box or lasso drag that ended selects
+    /// (NG-162), and a cut line puts the tool back to selecting (NG-184a)
+    /// and is passed on, since which wires go is the level's. Every other
+    /// event is passed on as it came.
+    pub(crate) fn take_selection(&mut self, event: CanvasEvent) -> Option<CanvasEvent> {
+        match event {
+            CanvasEvent::Marked { boxes, wires, op } => {
+                let keys: Vec<String> = boxes.into_iter().map(|b| b.0).collect();
+                op.apply(&mut self.selected, &keys);
+                op.apply(&mut self.selected_wires, &wires);
+                None
+            }
+            CanvasEvent::Cut { wires } => {
+                self.cut_armed = false;
+                Some(CanvasEvent::Cut { wires })
+            }
+            other => Some(other),
+        }
     }
 
     /// Draws `input` on the canvas, fitting first when a fit is due, and
@@ -81,6 +122,13 @@ impl LevelShell {
         let fit = (!self.view.fitted).then(|| fit_bounds(input.model, only));
         let out = show_fitting(ui, &mut self.canvas, &mut self.view, input, fit);
         self.view.fitted = true;
+        // Esc over the canvas puts the cut line away (NG-184a).
+        if self.cut_armed
+            && out.response.hovered()
+            && ui.input(|i| i.key_pressed(eframe::egui::Key::Escape))
+        {
+            self.cut_armed = false;
+        }
         if let Some(p) = ui.ctx().pointer_latest_pos() {
             self.pointer = p;
             self.pointer_page = out.transform.to_page(p);
@@ -102,6 +150,31 @@ impl LevelShell {
         if crate::nodes::schematic_toolbar::toolbar_zoom(ui, self.zoom()) {
             self.zoom_reset();
         }
+    }
+}
+
+/// The toolbar's Select group (NG-162, NG-184a): the Box / Lasso switch
+/// (the user's preference) and Cut, armed or not; the command lines go to
+/// `lines`.
+pub(crate) fn bar_select(ui: &mut Ui, lasso: bool, cut_armed: bool, lines: &mut Vec<String>) {
+    bar_label(ui, "Select");
+    let tip = |value: &str| {
+        format!(
+            "{value}: left-drag on empty space selects with a {value}\noperandi.graph.tool value:{value}"
+        )
+    };
+    let (b, l) = (tip("box"), tip("lasso"));
+    let items = [
+        (BarGlyph::Box, !lasso, b.as_str()),
+        (BarGlyph::Lasso, lasso, l.as_str()),
+    ];
+    if let Some(i) = bar_segments(ui, &items, None) {
+        let value = ["box", "lasso"][i];
+        lines.push(format!("operandi.graph.tool value:{value}"));
+    }
+    let tip = "Cut: drag across wires to cut them (X; middle-drag cuts too)\noperandi.graph.tool value:cut";
+    if bar_icon(ui, BarGlyph::Cut, cut_armed, None, tip).clicked() {
+        lines.push("operandi.graph.tool value:cut".into());
     }
 }
 

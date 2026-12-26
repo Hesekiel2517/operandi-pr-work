@@ -268,3 +268,97 @@ fn ng290_the_canvas_draws_the_chain_with_its_value_rows() {
     assert_eq!(label.as_deref(), Some("Center: Selection Border"));
     assert!(model.boxes.iter().all(|b| !b.movable), "factory: read only");
 }
+
+/// Runs one canvas event through the shared shell first, as the body does.
+fn shell_event(app: &mut crate::Operandi, id: &str, e: CanvasEvent) {
+    if let Some(e) = app.schematic.preset.shell.take_selection(e) {
+        event(app, id, e);
+    }
+}
+
+#[test]
+fn ng3_6_box_select_then_delete_removes_every_selected_layer_as_one_step() {
+    let mut app = box_app();
+    let id = copy_shown(&mut app, "SoftSelectionTransform");
+    let before = slots(&id);
+    assert!(before.len() >= 2, "{before:?}");
+    let (a, b) = (pg::layer_key(&before[0]), pg::layer_key(&before[1]));
+    shell_event(
+        &mut app,
+        &id,
+        CanvasEvent::Marked {
+            boxes: vec![BoxId::new(&a), BoxId::new(&b), BoxId::new("tool")],
+            wires: vec![],
+            op: crate::node_canvas::marking::SelectOp::Replace,
+        },
+    );
+    shell_event(&mut app, &id, CanvasEvent::DeleteKey { backspace: false });
+    assert_eq!(slots(&id), before[2..].to_vec(), "{}", app.status);
+    assert!(app.schematic.preset.shell.selected.is_empty());
+    app.run(Command::Undo);
+    assert_eq!(slots(&id), before, "one undo step brings both back");
+    app.execute(&format!("operandi.toolPreset.delete preset:{id}"));
+}
+
+#[test]
+fn ng160_shift_click_adds_and_ng210_a_selection_moves_as_one_step() {
+    let mut app = box_app();
+    let id = copy_shown(&mut app, "SoftSelectionTransform");
+    event(&mut app, &id, CanvasEvent::Clicked(hits_node("tool")));
+    app.schematic.preset.mods = eframe::egui::Modifiers::SHIFT;
+    event(&mut app, &id, CanvasEvent::Clicked(hits_node("preset")));
+    app.schematic.preset.mods = eframe::egui::Modifiers::NONE;
+    let picked: Vec<&str> = app
+        .schematic
+        .preset
+        .shell
+        .selected
+        .iter()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(picked, ["preset", "tool"]);
+    event(
+        &mut app,
+        &id,
+        CanvasEvent::MovedWith {
+            boxes: vec![(BoxId::new("preset"), [0., 0.], [500., 80.])],
+            end: MoveEnd::Finished,
+        },
+    );
+    event(
+        &mut app,
+        &id,
+        CanvasEvent::MoveEnded {
+            id: BoxId::new("tool"),
+            from: [0., 0.],
+            to: [-60., 80.],
+            end: MoveEnd::Finished,
+        },
+    );
+    let t = user::source(&id).unwrap();
+    assert_eq!(pg::place(&t, "tool"), Some([-60., 80.]));
+    assert_eq!(pg::place(&t, "preset"), Some([500., 80.]));
+    app.run(Command::Undo);
+    let t = user::source(&id).unwrap();
+    assert_eq!(pg::place(&t, "tool"), None, "one undo step");
+    assert_eq!(pg::place(&t, "preset"), None);
+    app.execute(&format!("operandi.toolPreset.delete preset:{id}"));
+}
+
+#[test]
+fn ng184a_cut_arms_on_the_preset_level_and_its_wires_refuse() {
+    let mut app = box_app();
+    app.execute("operandi.graph.openLevel level:preset:Flex");
+    app.execute("operandi.graph.tool value:cut");
+    assert!(app.schematic.preset.shell.cut_armed, "{}", app.status);
+    assert!(!app.schematic.cut_armed, "the rig's stays put");
+    let g = pg::build("Flex").unwrap();
+    let table = user::source("Flex").unwrap();
+    if let Some(e) = app.schematic.preset.shell.take_selection(CanvasEvent::Cut {
+        wires: vec!["chain:0".into()],
+    }) {
+        app.preset_event(&g, &table, e);
+    }
+    assert!(!app.schematic.preset.shell.cut_armed, "back to selecting");
+    assert_eq!(app.status, pg::READ_ONLY);
+}

@@ -70,6 +70,11 @@ pub(crate) struct PresetLevel {
     /// A number being typed or dragged in the value editor, saved when
     /// the drag or the typing ends (one undo step).
     number: Option<f64>,
+    /// The nodes that moved along with the dragged one (NG-210), saved
+    /// with it as one undo step.
+    moved_with: Vec<(String, [f32; 2])>,
+    /// The modifiers held this frame: Shift / Cmd click adds (NG-160).
+    pub(super) mods: egui::Modifiers,
 }
 
 /// The toolbar's Fit group on a preset level, which selects one node.
@@ -79,11 +84,6 @@ const FIT_WORDS: FitWords = FitWords {
 };
 
 impl PresetLevel {
-    /// The selected node, by key.
-    pub(crate) fn selected(&self) -> Option<&str> {
-        self.shell.single()
-    }
-
     /// The selected chain wire, by place (NG-456).
     pub(crate) fn selected_wire(&self) -> Option<usize> {
         self.shell
@@ -325,18 +325,26 @@ impl Operandi {
             self.preset_read_only_banner(ui, &id);
         }
         let model = preset_model(ui, &g, &table, &self.schematic.preset);
-        let style = level_style(rig_style(ui), self.wire_spread_of());
+        let mut style = level_style(rig_style(ui), self.wire_spread_of());
+        // A selected node drags the rest of the selection (NG-210).
+        style.group_moves = true;
         let accepts = |_: &PortRef, _: &PortRef| false;
         let input = CanvasInput {
             model: &model,
             style: &style,
             nav: &PresetNav(&self.input_preferences),
             accepts: &accepts,
-            tool: None,
+            tool: Some(
+                self.schematic
+                    .preset
+                    .shell
+                    .tool(self.ui_preferences.graph_lasso),
+            ),
             outside_wire: None,
             pinned: None,
         };
         let state = &mut self.schematic.preset;
+        state.mods = ui.input(|i| i.modifiers);
         let out = state.shell.show(ui, &input);
         let over = ui.rect_contains_pointer(out.response.rect);
         // The chain wire under a dragged layer lights up (NG-297).
@@ -352,7 +360,9 @@ impl Operandi {
             .and_then(chain_place);
         paint_notes(ui, &g, &table, &self.schematic.preset, out.transform);
         for event in out.events {
-            self.preset_event(&g, &table, event);
+            if let Some(event) = self.schematic.preset.shell.take_selection(event) {
+                self.preset_event(&g, &table, event);
+            }
         }
         // NG-297: Tab opens the Add menu, into the selected wire or at the end.
         if over
@@ -433,23 +443,45 @@ impl Operandi {
             CanvasEvent::BoxMoved { id, to } => {
                 self.schematic.preset.drag = Some((id.0, Pos2::new(to[0], to[1])));
             }
+            CanvasEvent::MovedWith { boxes, end } => {
+                self.schematic.preset.moved_with = if end == MoveEnd::Finished {
+                    boxes.into_iter().map(|(id, _, to)| (id.0, to)).collect()
+                } else {
+                    vec![]
+                };
+            }
             CanvasEvent::MoveEnded { id, to, end, .. } => {
                 self.schematic.preset.drag = None;
                 let onto = self.schematic.preset.drop_wire.take();
+                let with = std::mem::take(&mut self.schematic.preset.moved_with);
                 if end != MoveEnd::Finished {
                     return;
                 }
                 let key = id.0;
+                // A layer dropped alone on a chain wire goes there (NG-297);
+                // anything else keeps where it was let go, as one step.
                 match (key.strip_prefix("layer:"), onto) {
-                    (Some(slot), Some(place)) => {
+                    (Some(slot), Some(place)) if with.is_empty() => {
                         let slot = slot.to_owned();
                         self.preset_change(g, table, |t| pg::move_layer(t, &slot, place));
                     }
                     _ => self.preset_change(g, table, |t| {
                         pg::set_place(t, &key, to);
+                        for (k, at) in &with {
+                            pg::set_place(t, k, *at);
+                        }
                         Ok(())
                     }),
                 }
+            }
+            CanvasEvent::Cut { wires } if !wires.is_empty() => {
+                // A preset's wires come from its recipe (NG-293).
+                self.status = if g.editable {
+                    pg::STRAIGHT_CHAIN
+                } else {
+                    pg::READ_ONLY
+                }
+                .into();
             }
             CanvasEvent::Clicked(hits) => {
                 let state = &mut self.schematic.preset;
@@ -457,9 +489,8 @@ impl Operandi {
                     .wire
                     .clone()
                     .filter(|w| hits.node.is_none() && chain_place(w).is_some());
-                state
-                    .shell
-                    .select_only(hits.node.as_ref().map(|n| n.0.clone()), wire);
+                let node = hits.node.as_ref().map(|n| n.0.clone());
+                state.shell.clicked(node, wire, state.mods);
                 state.menu = None;
                 state.number = None;
                 state.edit = hits
@@ -481,23 +512,41 @@ impl Operandi {
         }
     }
 
-    /// Delete: the selected layer, its falloff node with it (NG-297).
+    /// Delete: the selected layers, a falloff layer's node with it
+    /// (NG-297), as one undo step. The Tool and Preset nodes stay.
     fn preset_delete(&mut self, g: &PresetGraph, table: &Table) {
-        let Some(key) = self.schematic.preset.selected().map(str::to_owned) else {
-            return;
-        };
-        let slot = match g.node(&key).map(|n| n.role) {
-            Some(Role::Layer) => key.trim_start_matches("layer:").to_owned(),
-            Some(Role::Falloff) => "falloff".to_owned(),
-            Some(_) => {
+        let selected = &self.schematic.preset.shell.selected;
+        let mut slots: Vec<String> = Vec::new();
+        let mut ends = false;
+        for key in selected {
+            match g.node(key).map(|n| n.role) {
+                Some(Role::Layer) => slots.push(key.trim_start_matches("layer:").to_owned()),
+                Some(Role::Falloff) => slots.push("falloff".to_owned()),
+                Some(_) => ends = true,
+                None => {}
+            }
+        }
+        if slots.is_empty() {
+            if ends {
                 self.status =
                     "The Tool and Preset nodes are the chain's two ends: they stay".into();
-                return;
             }
-            None => return,
-        };
+            return;
+        }
+        slots.dedup();
         self.schematic.preset.shell.select_only(None, None);
-        self.preset_change(g, table, |t| pg::remove_layer(t, &slot));
+        self.preset_change(g, table, |t| {
+            for slot in &slots {
+                // A falloff layer's node may already be gone with it.
+                if pg::layers(t)
+                    .iter()
+                    .any(|l| l.get("slot").and_then(|v| v.as_str()) == Some(slot))
+                {
+                    pg::remove_layer(t, slot)?;
+                }
+            }
+            Ok(())
+        });
     }
 
     fn preset_open_menu(&mut self, g: &PresetGraph, into: Option<usize>, at: Pos2) {

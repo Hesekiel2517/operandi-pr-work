@@ -68,12 +68,17 @@ is a row of its node; an exposed value is written in orange.
   chain, or right-click a chain wire (or press **Tab** with a wire
   selected) to add it into that wire. Only the layers the preset doesn't
   have yet are offered.
-- **Remove a layer**: select it and press **Delete**. The Tool and
-  Preset nodes stay.
+- **Select several nodes**: drag a box (or a lasso, from **Select** in
+  the toolbar) on empty space, or **Shift**-click or **Cmd**-click nodes
+  to add or take them out. Dragging a selected node moves the others with
+  it, as one undo step. Dropping a layer on a chain wire moves it there
+  only when it is dragged alone.
+- **Remove layers**: select them and press **Delete**, as one undo step.
+  The Tool and Preset nodes stay.
 - **Start** in the toolbar starts the preset, to try it.
 
-Wires can't be drawn by hand: a preset is a straight chain, so the canvas
-says why and nothing changes. A built-in preset's graph is read only: a
+Wires can't be drawn or cut by hand: a preset is a straight chain, so the
+canvas says why and nothing changes. A built-in preset's graph is read only: a
 banner says so, with a **Duplicate** button.
 
 ## Commands

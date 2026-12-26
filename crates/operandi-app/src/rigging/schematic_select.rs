@@ -94,14 +94,15 @@ impl Operandi {
         let value = rest.trim().trim_start_matches("value:").trim();
         match value {
             "box" | "lasso" => {
-                self.schematic.cut_armed = false;
+                *self.level_cut_armed() = false;
                 self.ui_preferences.graph_lasso = value == "lasso";
                 self.save_ui_preferences();
                 self.status = format!("Schematic selection: {value}");
             }
             "cut" => {
-                self.schematic.cut_armed = !self.schematic.cut_armed;
-                self.status = if self.schematic.cut_armed {
+                let armed = self.level_cut_armed();
+                *armed = !*armed;
+                self.status = if *armed {
                     "Drag across wires to cut them (X or Esc cancels)".into()
                 } else {
                     "Cut cancelled".into()
@@ -112,6 +113,17 @@ impl Operandi {
                     format!("operandi.graph.tool: value is box, lasso or cut, not \"{other}\"");
                 self.last_failure = Some(self.status.clone());
             }
+        }
+    }
+
+    /// The cut line's switch of the level shown: a tool preset keeps its
+    /// own (plan 3.6); the other levels use the rig's for now.
+    fn level_cut_armed(&mut self) -> &mut bool {
+        use crate::nodes::schematic_instances::Domain;
+        if self.schematics.current_mut().domain == Domain::Preset {
+            &mut self.schematic.preset.shell.cut_armed
+        } else {
+            &mut self.schematic.cut_armed
         }
     }
 
@@ -337,27 +349,8 @@ impl Operandi {
     /// The toolbar's selection controls (NG-162, NG-184a, NG-200): the
     /// Box / Lasso switch, Cut, and Delete when something is selected.
     pub(super) fn schematic_select_buttons(&mut self, ui: &mut Ui, lines: &mut Vec<String>) {
-        use crate::nodes::schematic_bar_widgets::{BarGlyph, bar_icon, bar_label, bar_segments};
-        let lasso = self.ui_preferences.graph_lasso;
-        bar_label(ui, "Select");
-        let tip = |value: &str| {
-            format!(
-                "{value}: left-drag on empty space selects with a {value}\noperandi.graph.tool value:{value}"
-            )
-        };
-        let (b, l) = (tip("box"), tip("lasso"));
-        let items = [
-            (BarGlyph::Box, !lasso, b.as_str()),
-            (BarGlyph::Lasso, lasso, l.as_str()),
-        ];
-        if let Some(i) = bar_segments(ui, &items, None) {
-            let value = ["box", "lasso"][i];
-            lines.push(format!("operandi.graph.tool value:{value}"));
-        }
-        let tip = "Cut: drag across wires to cut them (X; middle-drag cuts too)\noperandi.graph.tool value:cut";
-        if bar_icon(ui, BarGlyph::Cut, self.schematic.cut_armed, None, tip).clicked() {
-            lines.push("operandi.graph.tool value:cut".into());
-        }
+        let (lasso, armed) = (self.ui_preferences.graph_lasso, self.schematic.cut_armed);
+        crate::nodes::schematic_level::bar_select(ui, lasso, armed, lines);
     }
 
     /// Delete (NG-200), greyed in place until nodes or wires are

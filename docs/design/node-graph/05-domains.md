@@ -1,6 +1,6 @@
 # Node graphs: domains
 
-**Draft 10, 2026-12-21** (a step node makes its mesh the active item and Properties shows the step, NG-287a; **Draft 9, 2026-12-20**: tool presets on the graph from the 5.2 mockup: a canvas beside the form, preset tabs, the chain's layout and edits, read-only factory presets, every edit an undo step, NG-294..299; the step badge and the small orange ▸ mark of the card look, NG-460, NG-465; a stack unfolds on the rig as an open group keeping its ports, NG-465; Mesh Stack graph settled with Sylvain: free layout, order from wires only, drop a step on a chain wire, unplugged steps, delete joins, linked meshes, a stack unfolds and edits on the rig: NG-459..466; group E settled: no inner branches yet, reach bands, shared value nodes, tool form first, bake, stash step, rig to mesh wires; reference nodes; groups per domain; accepted targets). Part of the node graph specification. Pages 02 to
+**Draft 11, 2026-12-26** (tool presets select like the rig: click, Shift / Cmd click, box, lasso, moving a selection, Delete on several layers, NG-297; **Draft 10, 2026-12-21**: a step node makes its mesh the active item and Properties shows the step, NG-287a; **Draft 9, 2026-12-20**: tool presets on the graph from the 5.2 mockup: a canvas beside the form, preset tabs, the chain's layout and edits, read-only factory presets, every edit an undo step, NG-294..299; the step badge and the small orange ▸ mark of the card look, NG-460, NG-465; a stack unfolds on the rig as an open group keeping its ports, NG-465; Mesh Stack graph settled with Sylvain: free layout, order from wires only, drop a step on a chain wire, unplugged steps, delete joins, linked meshes, a stack unfolds and edits on the rig: NG-459..466; group E settled: no inner branches yet, reach bands, shared value nodes, tool form first, bake, stash step, rig to mesh wires; reference nodes; groups per domain; accepted targets). Part of the node graph specification. Pages 02 to
 04 say what every node graph shares. This page says what each **domain**
 adds on top: its levels, node kinds, types, what a wire is in its data,
 when it evaluates, and what it refuses. Rules continue the numbering,
@@ -431,10 +431,16 @@ planned with the same format. The graph builds one recipe.
     before the Preset node. Right-click a chain wire, or press Tab with
     a chain wire selected, to put it into that wire. When every slot is
     used the menu says so. The form's Add layer… is the same.
-  - **Remove**: Delete removes the selected layer (its falloff node
-    too); its slot goes back to the user (NG-290). The tool node and the
-    Preset node are the chain's two ends and can't be deleted; Delete on
-    one says so.
+  - **Remove**: Delete removes the selected layers (a falloff layer's
+    node too), as one undo step; their slots go back to the user
+    (NG-290). The tool node and the Preset node are the chain's two ends
+    and can't be deleted; Delete on only those says so.
+  - **Select** (plan 3.6, Sylvain, 2026-12-26; the shared level layer):
+    click, Shift / Cmd click (NG-160), box or lasso (NG-162); dragging a
+    selected node moves the selection as one undo step (NG-210). A layer
+    dropped on a chain wire moves there only when dragged alone. The cut
+    line (NG-184a) arms like on the rig, and cutting a preset's wire is
+    refused like drawing one (NG-293).
   - **Values**: clicking a value row opens a small editor at the
     pointer (a choice, an on/off, a number, and Exposed); a number is
     saved when its drag or typing ends. Or in the form.
