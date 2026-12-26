@@ -104,6 +104,10 @@ pub(crate) const SMOKES_FORMAT_DENSE: u8 = 1;
 const TAG_WHITEWATERS: [u8; 4] = *b"WHWT";
 pub(crate) const WHITEWATERS_FORMAT: u8 = 2;
 pub(crate) const WHITEWATERS_FORMAT_NO_VALUES: u8 = 1;
+/// The worlds on the common solver interface: each frame's `WorldFrame`s.
+/// Builds before it skip the chunk.
+const TAG_WORLDS: [u8; 4] = *b"WRLD";
+pub(crate) const WORLDS_FORMAT: u8 = 1;
 pub(crate) const PATH_CPU: u8 = 0;
 pub(crate) const PATH_GPU: u8 = 1;
 pub(crate) const CODEC_STORED: u8 = 0;
@@ -171,6 +175,7 @@ impl Kind {
             Kind::Mpms => TAG_MPMS,
             Kind::Smokes => TAG_SMOKES,
             Kind::Whitewaters => TAG_WHITEWATERS,
+            Kind::Worlds => TAG_WORLDS,
         }
     }
 
@@ -183,6 +188,7 @@ impl Kind {
             Kind::Mpms => MPMS_FORMAT,
             Kind::Smokes => SMOKES_FORMAT,
             Kind::Whitewaters => WHITEWATERS_FORMAT,
+            Kind::Worlds => WORLDS_FORMAT,
         }
     }
 
@@ -195,6 +201,7 @@ impl Kind {
             Kind::Mpms => "material points",
             Kind::Smokes => "smoke",
             Kind::Whitewaters => "whitewater",
+            Kind::Worlds => "worlds",
         }
     }
 }
@@ -634,6 +641,7 @@ fn write_kind(
             Kind::Mpms => chunk.postcard(&(frame, lists.mpms()), what)?,
             Kind::Smokes => chunk.postcard(&(frame, lists.smokes()), what)?,
             Kind::Whitewaters => chunk.postcard(&(frame, lists.whitewaters()), what)?,
+            Kind::Worlds => chunk.postcard(&(frame, lists.worlds()), what)?,
         }
         drop(lists);
         if !later.iter().any(|&k| cached.has(k)) {

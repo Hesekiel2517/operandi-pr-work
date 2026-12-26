@@ -120,6 +120,10 @@ mod smoke_pressure;
 mod smoke_window;
 mod smoke_world;
 pub mod solver;
+pub(crate) mod solver_registry;
+pub mod solver_world;
+#[cfg(test)]
+mod solver_world_tests;
 mod spill;
 mod stepper;
 mod stepper_slices;

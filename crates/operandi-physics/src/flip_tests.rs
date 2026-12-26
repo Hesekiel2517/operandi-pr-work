@@ -69,6 +69,7 @@ pub(crate) fn scene(desc: FlipDesc, frames: i32) -> SimSetup {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         rules: Vec::new(),
     }
 }
@@ -254,6 +255,7 @@ fn projected_velocity_is_divergence_free() {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         shapes: Vec::new(),
         body_values: Default::default(),
         constraint_values: Default::default(),

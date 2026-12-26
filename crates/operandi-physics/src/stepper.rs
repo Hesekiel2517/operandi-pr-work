@@ -35,6 +35,7 @@ use crate::shape_cache::ShapeCache;
 use crate::simulation::FrameView;
 use crate::smoke_world::{SmokeGrid, SmokeWorld};
 use crate::solver::{ComputePath, SolvedFrame, Solver, new_solver_reusing};
+use crate::solver_world::{SolverWorld, WorldFrame};
 use crate::whitewater::WhitewaterFrame;
 use crate::whitewater_world::WhitewaterRuns;
 
@@ -44,6 +45,10 @@ use crate::whitewater_world::WhitewaterRuns;
 /// triangles) isn't worth a copy every frame; the run then goes on from
 /// the checkpoint before.
 const ROLLBACK_ROOM: usize = 8 << 20;
+
+/// The worlds on the common solver interface, as the stepper steps them.
+#[path = "stepper_worlds.rs"]
+mod worlds;
 
 /// The solver and the worlds stepped after it, with their state.
 pub(crate) struct Stepper {
@@ -96,6 +101,16 @@ pub(crate) struct Stepper {
     /// The whitewater where the solver is now (`at`); a cached frame
     /// holds all of it.
     pub whitewater_state: Vec<WhitewaterFrame>,
+    /// The worlds on the common solver interface (solver_world.rs), in
+    /// the order they step, after every built-in world.
+    pub worlds: Vec<Box<dyn SolverWorld>>,
+    /// Their frames where the solver is now (`at`), one per world.
+    pub world_state: Vec<WorldFrame>,
+    /// The setup's clock: how long each step is, for the worlds.
+    clock: Clock,
+    /// The user's step hook (hooks.rs); the solver gets it together with
+    /// the worlds' own each frame.
+    user_hook: Option<Arc<dyn crate::hooks::StepHook>>,
     /// The setup's rules, run on the particles and material points at the
     /// start frame and after each frame's step.
     pub rules: Rules,
@@ -156,6 +171,10 @@ impl Stepper {
             flip_state: Vec::new(),
             whitewaters: WhitewaterRuns::new(setup, shapes),
             whitewater_state: Vec::new(),
+            worlds: crate::solver_registry::make_all(setup, shapes)?,
+            world_state: Vec::new(),
+            clock: Clock::new(&setup.settings),
+            user_hook: None,
             rules,
             hits,
             bodies,
@@ -194,7 +213,7 @@ impl Stepper {
 
     /// Puts everything at its untouched start and returns that as frame
     /// `start`.
-    pub fn start_frame(&mut self, start: i32) -> SolvedFrame {
+    pub fn start_frame(&mut self, start: i32) -> Result<SolvedFrame> {
         let mut solved = self.solver.current(start);
         // First: the rules below read the smoke, empty at the start.
         self.smoke_state = self.smokes.as_ref().map_or_else(Vec::new, |w| w.start());
@@ -288,8 +307,9 @@ impl Stepper {
         solved.state.whitewaters = self.whitewater_state.clone();
         self.shape_state = self.start_shapes.clone();
         solved.state.shapes = self.shape_state.clone();
+        self.start_worlds(&mut solved, start)?;
         self.at = Some(start);
-        solved
+        Ok(solved)
     }
 
     /// The body values a cached frame's `state` holds, when they fit this
@@ -399,6 +419,9 @@ impl Stepper {
         if let Some(path) = self.flips.as_ref().and_then(|w| w.compute_path()) {
             return path;
         }
+        if let Some(path) = self.worlds.iter().find_map(|w| w.compute_path()) {
+            return path;
+        }
         self.solver.compute_path()
     }
 
@@ -419,6 +442,7 @@ impl Stepper {
             || self.mpms.is_some()
             || self.smokes.is_some()
             || self.flips.is_some()
+            || self.worlds.iter().any(|w| w.can_give_up())
     }
 
     /// The solver's snapshot, with the smoke's whole state after it.
@@ -427,6 +451,12 @@ impl Stepper {
         if self.smokes.is_some() {
             crate::smoke_world::append_state(&mut bytes, &self.smoke_state)?;
         }
+        if !self.worlds.is_empty() {
+            let worlds = (self.worlds.iter())
+                .map(|w| w.snapshot())
+                .collect::<Result<Vec<_>>>()?;
+            crate::solver_world::append_snapshots(&mut bytes, &worlds)?;
+        }
         Ok(bytes)
     }
 
@@ -434,6 +464,13 @@ impl Stepper {
     /// smoke. The particles, cloth, material points and liquid come from
     /// the cached frame (`Simulation::load_lists`).
     pub fn restore(&mut self, snapshot: &[u8]) -> Result<()> {
+        let (snapshot, worlds) = match self.worlds.len() {
+            0 => (snapshot, Vec::new()),
+            n => crate::solver_world::split_snapshots(snapshot, n)?,
+        };
+        for (world, bytes) in self.worlds.iter_mut().zip(&worlds) {
+            world.restore(bytes)?;
+        }
         let (snapshot, smoke) = match &self.smokes {
             Some(_) => crate::smoke_world::split_state(snapshot)?,
             None => (snapshot, Vec::new()),
@@ -466,6 +503,7 @@ impl Stepper {
         let takes = self.liquid_takes(setup);
         self.give_bodies_air();
         self.give_points_air();
+        self.give_bodies_hooks(frame);
         let mut solved = self.solver.step_frame(frame)?;
         self.step_shapes(&mut solved, frame)?;
         self.step_body_rules(&mut solved, frame);
@@ -480,6 +518,7 @@ impl Stepper {
         // the frame before, like every rule.
         self.step_whitewaters(&mut solved, frame, abort);
         self.step_smokes(&mut solved, before, frame, abort);
+        self.step_worlds(&mut solved, before, frame, abort)?;
         Ok((!abort.gave_up()).then_some(solved))
     }
 
@@ -517,6 +556,7 @@ impl Stepper {
             mpms: std::mem::take(&mut self.mpm_state),
             smokes: Vec::new(),
             whitewaters: Vec::new(),
+            worlds: Vec::new(),
             shapes: Vec::new(),
             body_values: Default::default(),
             constraint_values: Default::default(),
@@ -1040,6 +1080,7 @@ pub(crate) fn bodies_of(frame: &SolvedFrame) -> SolvedFrame {
             mpms: Vec::new(),
             smokes: Vec::new(),
             whitewaters: Vec::new(),
+            worlds: Vec::new(),
             shapes: Vec::new(),
             body_values: Default::default(),
             constraint_values: Default::default(),

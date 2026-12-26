@@ -28,7 +28,7 @@ use crate::opsim::{
     MPMS_FORMAT_NO_VALUES, PARTICLES_FORMAT, PARTICLES_FORMAT_NO_VALUES, PATH_CPU, PATH_GPU,
     SHAPES_FORMAT, SMOKES_FORMAT, SMOKES_FORMAT_DENSE, TAG_BODY_VALUES, TAG_BROKEN, TAG_CHECKPOINT,
     TAG_CONSTRAINT_VALUES, TAG_FRAMES, TAG_MADE_BY, TAG_SHAPES, VERSION, WHITEWATERS_FORMAT,
-    WHITEWATERS_FORMAT_NO_VALUES,
+    WHITEWATERS_FORMAT_NO_VALUES, WORLDS_FORMAT,
 };
 use crate::particles::ParticleFrame;
 use crate::results::{BodyState, Contact, FrameState};
@@ -410,6 +410,7 @@ fn read_frames<R: Read>(src: &mut Source<R>, cache: &mut SimCache, keep: &Keep) 
                 mpms: Vec::new(),
                 smokes: Vec::new(),
                 whitewaters: Vec::new(),
+                worlds: Vec::new(),
                 shapes: Vec::new(),
                 body_values: Default::default(),
                 constraint_values: Default::default(),
@@ -615,6 +616,21 @@ fn read_kind<R: Read>(
                 }
                 _ => Ok(()), // a later format
             }
+        }
+        Kind::Worlds if format == WORLDS_FORMAT => {
+            each_pair::<crate::solver_world::WorldFrame, _, _>(
+                &mut pairs,
+                what,
+                |frame, list: Vec<crate::solver_world::WorldFrame>| {
+                    if list
+                        .iter()
+                        .any(|w| w.grids.iter().any(|g| !g.is_consistent()))
+                    {
+                        return format_error("a world's grid holds the wrong number of cells");
+                    }
+                    put(cache, keep, frame, |state| state.worlds = list)
+                },
+            )
         }
         _ => Ok(()), // a later format
     }
