@@ -60,6 +60,7 @@ mod flip_pressure;
 mod flip_reseed;
 mod flip_seed;
 mod flip_sheet;
+mod flip_sleep;
 mod flip_solid_cache;
 mod flip_source;
 mod flip_step_values;
@@ -286,6 +287,8 @@ mod flip_quality_tests;
 mod flip_rest_tests;
 #[cfg(test)]
 mod flip_shallow_tests;
+#[cfg(test)]
+mod flip_sleep_tests;
 #[cfg(test)]
 mod flip_solid_cache_tests;
 #[cfg(test)]

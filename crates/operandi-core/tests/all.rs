@@ -1102,6 +1102,8 @@ mod physics_grinder;
 mod physics_jelly;
 #[path = "physics_job.rs"]
 mod physics_job;
+#[path = "physics_liquid_asleep.rs"]
+mod physics_liquid_asleep;
 #[path = "physics_liquid_source.rs"]
 mod physics_liquid_source;
 #[path = "physics_liquid_take.rs"]
