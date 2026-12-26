@@ -322,15 +322,10 @@ impl PhysicsRuntime {
         if state.runs.is_empty() {
             return None;
         }
-        let mut points = points_at(&state, frame);
-        continua_at(&state, frame, &shown_kinds(scene), &mut points);
+        let points = particles_at(&state, frame, &shown_kinds(scene), scene);
         state.trim();
         drop(state);
-        let points = points
-            .into_iter()
-            .filter_map(|(id, data)| Some((id, (data, scene.world_matrix(id).ok()?))))
-            .collect();
-        Some(ParticlePoints::new(points))
+        Some(particle_points(scene, points))
     }
     /// Forgets every simulation (a new or opened scene). A Simulate
     /// that runs ends; the frame it is stepping is given up.
@@ -843,20 +838,63 @@ fn motion_at(state: &State, frame: i64) -> MotionParts {
     parts
 }
 
+/// Points by item: the shown ones and the held ones.
+type PointsAt = (BTreeMap<u64, Arc<PointData>>, BTreeMap<u64, Arc<PointData>>);
+
+/// Every system's particles at `frame` ([`points_at`], [`continua_at`]),
+/// and, while `scene` has a Particle Surface, the start-frame particles
+/// of the solvers that haven't started, which it wraps then (#2517).
+fn particles_at(state: &State, frame: i64, kinds: &[(u64, [bool; 3])], scene: &Scene) -> PointsAt {
+    let mut shown = points_at(state, frame, false);
+    continua_at(state, (frame, false), kinds, &mut shown);
+    let mut held = BTreeMap::new();
+    if scene.particle_surfaces().next().is_some() {
+        held = points_at(state, frame, true);
+        continua_at(state, (frame, true), kinds, &mut held);
+    }
+    (shown, held)
+}
+
+/// [`particles_at`]'s points with each item's world matrix in `scene` now.
+fn particle_points(scene: &Scene, (shown, held): PointsAt) -> ParticlePoints {
+    let placed = |points: BTreeMap<u64, Arc<PointData>>| {
+        (points.into_iter())
+            .filter_map(|(id, data)| Some((id, (data, scene.world_matrix(id).ok()?))))
+            .collect()
+    };
+    ParticlePoints::new(placed(shown)).with_held(placed(held))
+}
+
+/// Which cached frame of a solver from `start` to `end` shows `frame`:
+/// the frame itself (at most `end`) after the start, none at or before
+/// it. `held` asks the other way round: the start frame, kept for a
+/// Particle Surface while the solver hasn't started
+/// ([`ParticlePoints::held`]), none after it.
+fn frame_to_read(frame: i64, (start, end): (i32, i32), held: bool) -> Option<i32> {
+    let (from, to) = (i64::from(start), i64::from(end));
+    match (held, frame > from) {
+        (false, true) => Some(frame.min(to) as i32),
+        (true, false) => Some(start),
+        _ => None,
+    }
+}
+
 /// The particles `state`'s caches hold at `frame`, by Particles item:
 /// none (an empty list) at or before a solver's start or where the frame
-/// isn't simulated yet.
-fn points_at(state: &State, frame: i64) -> BTreeMap<u64, Arc<PointData>> {
+/// isn't simulated yet. With `held`, only the solvers that haven't
+/// started, with their start frame's particles ([`frame_to_read`]).
+fn points_at(state: &State, frame: i64, held: bool) -> BTreeMap<u64, Arc<PointData>> {
     let mut out = BTreeMap::new();
     for id in &state.order {
         let Some(run) = state.runs.get(id) else {
             continue;
         };
         let s = &run.sim.setup().settings;
-        let (start, end) = (i64::from(s.frame_start), i64::from(s.frame_end));
-        let view = (frame > start)
-            .then(|| run.sim.frame(frame.min(end) as i32))
-            .flatten();
+        let read = frame_to_read(frame, (s.frame_start, s.frame_end), held);
+        if held && read.is_none() {
+            continue;
+        }
+        let view = read.and_then(|f| run.sim.frame(f));
         for &system in &run.systems {
             let prototypes = run
                 .sim
@@ -976,10 +1014,12 @@ fn shown_kinds(scene: &Scene) -> Vec<(u64, [bool; 3])> {
 /// Every simulated material body's points (sand, snow, soil: MPM; liquid:
 /// FLIP) and every whitewater's at `frame`, by item, added to `out`; a
 /// whitewater in `kinds` only with the kinds it shows. Nothing before a
-/// solver's first stepped frame: the mesh shows itself until then.
+/// solver's first stepped frame: the mesh shows itself until then. With
+/// `held`, only the solvers that haven't started, at their start frame
+/// ([`frame_to_read`]).
 fn continua_at(
     state: &State,
-    frame: i64,
+    (frame, held): (i64, bool),
     kinds: &[(u64, [bool; 3])],
     out: &mut BTreeMap<u64, Arc<PointData>>,
 ) {
@@ -1002,11 +1042,8 @@ fn continua_at(
             continue;
         };
         let s = &run.sim.setup().settings;
-        let (start, end) = (i64::from(s.frame_start), i64::from(s.frame_end));
-        if frame <= start {
-            continue;
-        }
-        let Some(view) = run.sim.frame(frame.min(end) as i32) else {
+        let read = frame_to_read(frame, (s.frame_start, s.frame_end), held);
+        let Some(view) = read.and_then(|f| run.sim.frame(f)) else {
             continue;
         };
         for m in &view.state.mpms {
@@ -1292,8 +1329,7 @@ impl Editor {
             return;
         }
         let poses = poses_at(&state, frame);
-        let mut points = points_at(&state, frame);
-        continua_at(&state, frame, &key.kinds, &mut points);
+        let points = particles_at(&state, frame, &key.kinds, &self.scene);
         let cloth = cloth_at(&state, frame);
         let motion = motion_at(&state, frame);
         let shapes = shapes_at(&state, frame);
@@ -1312,11 +1348,7 @@ impl Editor {
         self.scene.physics_motion = PhysicsMotion::new(motion);
         // Each system's points in its item's space, for the world matrix
         // it has now (bodies already in their simulated place).
-        let points = points
-            .into_iter()
-            .filter_map(|(id, data)| Some((id, (data, self.scene.world_matrix(id).ok()?))))
-            .collect();
-        self.scene.particle_points = ParticlePoints::new(points);
+        self.scene.particle_points = particle_points(&self.scene, points);
         self.scene.cloth_points = crate::physics_cloth::ClothPoints::with_cuts(cloth.0, cloth.1);
         self.scene.smoke_files = crate::physics_smoke::SmokeFiles::new(smoke);
         self.scene.body_shapes = shown_shapes(&self.scene, shapes);
