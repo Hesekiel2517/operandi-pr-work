@@ -9,8 +9,8 @@ use operandi_core::Editor;
 use serde_json::{Map, Value};
 
 /// The calls a script may make, sorted. Each is the MCP tool of the same
-/// name, minus the staging the bridge adds around it (the whole script is
-/// already one undo step).
+/// name. The whole script is one undo step, but a tool run also needs its
+/// own staging in case the script catches an error and carries on.
 pub const CALLS: &[&str] = &[
     "backdrop_set",
     "camera_set",
@@ -87,7 +87,14 @@ fn change(e: &mut Editor, name: &str, args: &Map<String, Value>) -> Result<Value
         "selection_op" => crate::bridge::selection_op(e, args),
         "shader_layer_set" => crate::shading::layer_set(e, args),
         "subdivision_set" => crate::shading::subdivision_set(e, args),
-        "tool_run" => crate::bridge::tool_run(e, args),
+        "tool_run" => {
+            // A caught CommandError must discard the entire failed tool
+            // run, including activation, just like a direct bridge call.
+            let mut staged = e.clone();
+            crate::bridge::tool_run(&mut staged, args)?;
+            *e = staged;
+            Ok(())
+        }
         _ => {
             return Err(format!(
                 "{name} isn't a bridge call scripts can make; they are: {}",

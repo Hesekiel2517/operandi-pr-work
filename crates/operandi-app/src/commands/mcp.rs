@@ -1644,6 +1644,33 @@ mod tests {
         assert!(a.editor.scene.active().unwrap().mesh.faces.is_empty());
     }
 
+    #[cfg(feature = "python")]
+    #[test]
+    fn python_tool_run_error_leaves_no_active_tool() {
+        let mut a = app();
+        call(&mut a, "primitive_add", json!({"shape": "cube"})).unwrap();
+        call(&mut a, "select", json!({"mode": "edge", "edges": [[0, 1]]})).unwrap();
+        let before = a.editor.scene.clone();
+        let undo = a.editor.history.undo.len();
+        let out = call(
+            &mut a,
+            "python_run",
+            json!({"code": "import operandi
+try:
+    operandi.tool_run('edge.crease', {'weight': 1.0})
+except operandi.CommandError as e:
+    print(e)
+"}),
+        )
+        .unwrap();
+        assert_eq!(out["output"], "Unknown parameter weight\n");
+        assert_eq!(a.editor.scene, before);
+        assert_eq!(a.editor.history.undo.len(), undo);
+        assert!(!a.editor.session.has_active_task());
+        call(&mut a, "select", json!({"mode": "edge", "edges": [[0, 1]]})).unwrap();
+        call(&mut a, "scene_new", json!({"discard": true})).unwrap();
+    }
+
     #[test]
     fn scene_info_lists_recent_commands_with_their_source() {
         let mut a = app();

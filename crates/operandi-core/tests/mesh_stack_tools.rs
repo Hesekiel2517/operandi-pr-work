@@ -188,6 +188,32 @@ fn symmetrize_copies_one_side_onto_the_other() {
 }
 
 #[test]
+fn symmetrize_meshop_cuts_crossing_polygons() {
+    // #2233: cubes with odd segment counts have no edge loop on X = 0.
+    for (segments, expected_faces) in [(1, 10), (2, 10), (3, 18)] {
+        for direction in [0, 1] {
+            let base =
+                operandi_core::segmented_cube(DVec3::ZERO, DVec3::ONE, [segments, 1, 1]).unwrap();
+            let (mut e, id) = with_base(base.clone());
+            add(
+                &mut e,
+                id,
+                "symmetrize.meshop.item",
+                json!({ "direction": direction }),
+            );
+            let m = ok(&e, id);
+            assert_eq!(
+                m.faces.len(),
+                expected_faces,
+                "segments={segments}, direction={direction}"
+            );
+            assert!(m.edge_counts().values().all(|&n| n == 2));
+            assert_eq!(*e.scene.item(id).unwrap().mesh, base);
+        }
+    }
+}
+
+#[test]
 fn detriangulate_and_triangulate_round_trip() {
     let (mut e, id) = with_base(cube());
     add(&mut e, id, "pmodel.triangulate.item", json!({}));
