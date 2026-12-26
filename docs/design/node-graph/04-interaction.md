@@ -256,14 +256,15 @@ Default keys are *provisional*: every one lives in the editable Input Map.
   on the node, not on the menu row: while it is dragged the node shows
   the channel's port where letting go would make it (its row on an
   expanded node, its dot on a compact one), and the wire leaves from that
-  dot (Sylvain, 2026-12-26). Letting go on empty space takes the port
-  away again. The canvas
+  dot (Sylvain, 2026-12-26). The canvas
   lights the ports that can take it. Letting go on a port maps the
   channel and connects the wire, **one undo step** (`graph.map` plus
   `graph.connect`). Letting go on another node's "+" opens that node's
   channel menu to pick the other end (NG-178): channels whose type
   doesn't fit are faded, with the reason. Letting go on empty space
-  changes nothing. Clicking a row's name still maps the channel with no
+  changes nothing: the port shown during the drag goes away, and no
+  nodegraph port is made (NG-188 is for a wire dragged from a port on a
+  node). Clicking a row's name still maps the channel with no
   wire (NG-178a). Rows taken on that side, or that don't fit a wire the
   menu was opened with, are grey, dot included, and can't be dragged.
 - **NG-178c** **A node port from the Properties and Channels panels**

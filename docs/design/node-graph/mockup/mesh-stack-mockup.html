@@ -2246,8 +2246,8 @@ function renderStackPlusMenu() {
   const inSide = M.side === 'in', p = ports(n), have = p[inSide ? 'ins' : 'outs'].map((q) => q[0]), other = p[inSide ? 'outs' : 'ins'].map((q) => q[0]);
   const list = n.kind === 'ref' ? ITEM_CHANS.filter((c) => c.includes('.')).map((c) => [c, portTy(n.rig, c)]) : OP_VALS[n.op] || [];
   const rows = list.map(([c, ty]) => {
-    const taken = have.includes(c) && !M.wire, twice = false, misfit = M.wire && !fits(M.wire.type, ty);
-    return { c, ty, off: taken || twice || misfit, why: misfit ? c + ' is ' + ty + ' and the wire carries a ' + M.wire.type + ': they don’t connect' : twice ? 'Already a port on the other side: one side per value (NG-17b)' : taken ? 'Already a port on this side' : '' };
+    const taken = have.includes(c) && !M.wire, misfit = M.wire && !fits(M.wire.type, ty);
+    return { c, ty, off: taken || misfit, why: misfit ? c + ' is ' + ty + ' and the wire carries a ' + M.wire.type + ': they don’t connect' : taken ? 'Already a port on this side' : '' };
   });
   const pick = (r) => {
     ui.stackPlus = null;
@@ -3834,6 +3834,9 @@ window.addEventListener('mouseup', (e) => {
       // From a giving instance: one more input fed (NG-189).
       const np = ngById(f.ng), gv = np && np.gives.find((x) => x.id === f.give);
       if (t && t.port && t.side === 'in' && gv) ngFeed(np, gv, [t.k, t.port]); else say('', 'Drop it on an input to feed it from ' + (np ? np.name : 'the port') + '.', true);
+    } else if (!t && d.fresh) {
+      // From a "+" menu row, empty space changes nothing (NG-178b).
+      say('', 'Let go on empty space: nothing changes (NG-178b). Drop it on a port, or on another node’s +.');
     } else if (!t && !f.gport) {
       // Let go on empty background: an output makes a nodegraph port, an input lists the ports it can use (NG-188, NG-189).
       const sr = $('stage').getBoundingClientRect();

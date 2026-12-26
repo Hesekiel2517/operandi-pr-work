@@ -440,7 +440,7 @@ sizes are *provisional* and belong to the theme, not to this page.
   down, every compact node has the same height and is as wide as its
   ports need, a longer name being cut with "…". "What its ports need"
   includes the room for their name pills (NG-94; Sylvain, 2026-12-20).
-  *Provisional:* header 22 (+14 with a detail line), rows 18, side
+  *Provisional:* header 22 (+14 with a detail line), rows 20.75 (NG-75), side
   padding 10, 8 between columns; a number cell 56 wide, a count 40, a
   three-number value three cells of 44 (the reference mockup).
 - **NG-92** **Header tint by family.** The header carries a thin strip in
@@ -518,8 +518,9 @@ sizes are *provisional* and belong to the theme, not to this page.
     follows. The edit controls come back as soon as the input's wire
     goes. *(This departs from UIC-53, where a greyed field keeps greyed
     arrows: to raise with Jason.)* A node's computed output that isn't a
-    channel (a Math result) is a read-only value, its greyed number
-    only, with no light and no arrows;
+    channel (a Math result), and a channel the scene doesn't let anyone
+    set (a read-only channel, which can only be an output, NG-179), is a
+    read-only value, its greyed number only, with no light and no arrows;
   - **chain ports** (mesh, selection, falloff) and matrices have no
     value, except a mesh output, which shows its polygon count, greyed;
   - zoomed out below 70%, a value is plain text and doesn't edit
