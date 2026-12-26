@@ -413,6 +413,36 @@ both_solvers! {
     }
 }
 
+/// A leaf as one grows round a lettuce core: `size` long, standing up
+/// from `y` 3.5 cm out from the core's axis, narrow at its root (its first
+/// row, tied to the core) and widest two thirds up, cupped across.
+fn lettuce_leaf(id: u64, y: f32, size: f32) -> ClothDesc {
+    let (nx, ny) = (7usize, 11usize);
+    let mut points = Vec::new();
+    for j in 0..ny {
+        let v = j as f32 / (ny - 1) as f32;
+        let width = size * 0.8 * (0.25 + (v * std::f32::consts::PI * 0.8).sin());
+        for i in 0..nx {
+            let x = (i as f32 / (nx - 1) as f32 - 0.5) * width;
+            points.push([x, y + v * size, 0.035 + 1.2 * x * x / size]);
+        }
+    }
+    let mut triangles = Vec::new();
+    for j in 0..ny - 1 {
+        for i in 0..nx - 1 {
+            let a = (j * nx + i) as u32;
+            let (b, c, d) = (a + 1, a + nx as u32, a + nx as u32 + 1);
+            triangles.push([a, b, c]);
+            triangles.push([b, d, c]);
+        }
+    }
+    let mut desc = ClothDesc::new(ClothId(id), points, triangles);
+    desc.mass_per_area = 0.25;
+    desc.thickness = 0.002;
+    desc.attachments = vec![tie(LOAD, (0..nx as u32).collect())];
+    desc
+}
+
 /// A strip of cloth `nx` × `ny` points standing up from `base`, `size`
 /// long, leaning out along `dir` (x, z); its first row is its base.
 fn leaf(id: u64, base: Vec3, dir: [f32; 2], size: f32) -> ClothDesc {
@@ -548,5 +578,32 @@ both_solvers! {
             assert!((0.0..0.1).contains(&y), "frame {frame}: the core is at {y} m");
             assert!(fastest < 8.0, "frame {frame}: a leaf moves {fastest} m/s");
         }
+    }
+}
+
+both_solvers! {
+    fn a_leaf_tied_near_a_cores_centre_lets_it_land_and_rest() {
+        // One light leaf tied a centimetre or two from the centre of a
+        // small core dropped on the floor. The core turned exactly as the
+        // leaf's roots moved off it, so it turned with their rounding
+        // noise, spun up and hopped off the floor again and again.
+        let frames = 72;
+        let drop = 0.8;
+        let mut setup = scene(lettuce_leaf(CLOTH, drop - 0.02, 0.14), frames);
+        let mut core = body(LOAD, BodyKind::Dynamic, [0.0, drop, 0.0]);
+        core.mass = MassSpec::Density(900.0);
+        core.may_sleep = false;
+        setup.bodies.push(core);
+        setup.colliders.push(collider(BodyId(LOAD), ColliderShape::Sphere { radius: 0.03 }));
+        let sim = run(setup, frames);
+        let (mut high, mut spin) = (0.0f32, 0.0f32);
+        for frame in 24..=frames {
+            let core = state(&sim, frame, LOAD);
+            high = high.max(core.pose.position[1]);
+            spin = spin.max(length(core.velocity.angular, [0.0; 3]));
+        }
+        println!("after landing: core at most {high:.3} m up, spinning at most {spin:.2} rad/s");
+        assert!(high < 0.05, "the core hopped up to {high} m");
+        assert!(spin < 3.0, "the core spun at {spin} rad/s");
     }
 }

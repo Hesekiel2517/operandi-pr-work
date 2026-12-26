@@ -144,6 +144,8 @@ pub fn copy_tab(tab: Tab, from: &Settings, to: &mut Settings) {
             t.work_plane = f.work_plane;
             t.faded_grid = f.faded_grid;
             t.grid_axes = f.grid_axes;
+            t.ground_axes = f.ground_axes;
+            t.plane_badge = f.plane_badge;
             t.texture_locators = f.texture_locators;
             t.pivots = f.pivots;
             t.centers = f.centers;

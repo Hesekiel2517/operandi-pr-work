@@ -10,12 +10,18 @@ pub(super) const TEXT_HEIGHT: f32 = 104.;
 const ROW_HEIGHT: f32 = 48.;
 const SIZE: Vec2 = vec2(PICTURE.x, PICTURE.y + TEXT_HEIGHT + ROW_HEIGHT);
 const MARGIN: f32 = 24.;
+/// Above the title.
+const TEXT_TOP: f32 = 12.;
 const TITLE_SIZE: f32 = 18.;
 const TEXT_SIZE: f32 = 14.;
 const TRY_SIZE: Vec2 = vec2(72., 26.);
 const ARROW_SIZE: Vec2 = vec2(36., 26.);
 /// "1 of 4", between the arrows.
 const COUNTER_WIDTH: f32 = 64.;
+/// The link to the project's page, at the right of the title.
+const STAR: &str = "Star Us on GitHub";
+const STAR_TIP: &str = "Opens Operandi's page on GitHub in your browser";
+const STAR_SIZE: f32 = 12.;
 const HIDE_TIP: &str =
     "Big news still shows once after an update. Help > Tips opens this any time.";
 
@@ -90,13 +96,15 @@ impl Operandi {
         let text = Rect::from_min_max(pos2(area.left(), row.top() - TEXT_HEIGHT), row.right_top());
         let picture = Rect::from_min_max(area.min, text.right_top());
         self.tip_picture(ui, picture, open, tip);
-        self.tip_text(ui, text.shrink2(vec2(MARGIN, 0.)), tip);
+        let text = text.shrink2(vec2(MARGIN, 0.));
+        self.tip_text(ui, text, tip);
+        let star = star_link(ui, text);
         ui.painter().hline(
             row.x_range(),
             row.top(),
             Stroke::new(1_f32, theme::border()),
         );
-        bottom_row(ui, row.shrink2(vec2(16., 0.)), open, tip)
+        bottom_row(ui, row.shrink2(vec2(16., 0.)), open, tip).or(star)
     }
 
     fn tip_picture(&self, ui: &Ui, area: Rect, open: &mut Open, tip: &Tip) {
@@ -128,12 +136,13 @@ impl Operandi {
         let words = |text: &str| with_keys(text, |action| self.tip_key(action));
         let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(area));
         ui.spacing_mut().item_spacing.y = 6.;
-        ui.add_space(12.);
+        ui.add_space(TEXT_TOP);
         ui.label(
             egui::RichText::new(words(&tip.title))
                 .size(TITLE_SIZE)
                 .color(theme::text()),
         );
+        record("title", ui.min_rect());
         ui.label(
             egui::RichText::new(words(&tip.text))
                 .size(TEXT_SIZE)
@@ -163,6 +172,24 @@ fn keys(ctx: &Context) -> Option<Did> {
             None
         }
     })
+}
+
+/// A quiet link in the same corner on every tip.
+fn star_link(ui: &mut Ui, area: Rect) -> Option<Did> {
+    let mut corner = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(Rect::from_min_max(area.min + vec2(0., TEXT_TOP), area.max))
+            .layout(egui::Layout::right_to_left(egui::Align::Min)),
+    );
+    let link = corner
+        .link(
+            egui::RichText::new(STAR)
+                .size(STAR_SIZE)
+                .color(theme::orange()),
+        )
+        .on_hover_text(STAR_TIP);
+    record("star", link.rect);
+    link.clicked().then_some(Did::Star)
 }
 
 /// Try It at the left, the arrows in the middle, the checkbox at the right.

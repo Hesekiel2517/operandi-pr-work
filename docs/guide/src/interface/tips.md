@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.help.tips ; template: concept ; since: 0.1.2 -->
+<!-- help-ids: operandi.help.tips, operandi.help.starOnGitHub ; template: concept ; since: 0.1.2 -->
 # Tips
 
 The **Tips** window shows one short tip at a time: a new feature, or
@@ -10,6 +10,9 @@ update. Each start shows the next tip.
   tips.
 - **Try It**, on some tips, opens the feature beside the window. The window
   stays, so you can read and try at the same time.
+- **Star Us on GitHub** opens Operandi's page on GitHub in your browser. A star
+  there helps other people find Operandi. **Help > Star Us on GitHub** does the
+  same.
 - Esc or the close button closes the window.
 
 The keys a tip mentions are the ones you have set in the **Input Map**.

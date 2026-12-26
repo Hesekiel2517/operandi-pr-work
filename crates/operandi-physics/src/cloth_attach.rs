@@ -23,7 +23,6 @@
 
 use parry3d::math::{Matrix, Vector};
 
-use crate::avbd_math::System6;
 use crate::carry::Afloat;
 use crate::cloth::ClothDesc;
 use crate::rapier_solver::rapier_pose;
@@ -276,31 +275,37 @@ struct PointMove {
 }
 
 /// The impulse and its moment about the centre of mass that change a body
-/// of `mass` and world `inertia` so its points move as `moves` ask: the
-/// change of the least energy that keeps every point close to its motion
-/// (each weighted by its share). Points pulling evenly move the body
-/// along; one point off the centre also turns it, as much as its arm
-/// lets it. `None` when nothing pulls.
+/// of `mass` and world `inertia` so its points move as `moves` ask. The
+/// body moves along with its points as closely as their weight lets it
+/// (each weighted by its share): points pulling evenly move it along.
+/// What is left of each point's motion turns it as a push of the point's
+/// share of the body at its arm would, so one point off the centre turns
+/// it as much as its arm lets it. Matched exactly, the points' motions
+/// turned the body too: leaves tied a centimetre or two from a lettuce
+/// core's centre made its turn from their rounding noise, which spun the
+/// core up to 75 rad/s and threw it off the floor. `None` when nothing
+/// pulls.
 fn follow_points(mass: f32, inertia: Matrix, moves: &[PointMove]) -> Option<(Vector, Vector)> {
     if moves.iter().all(|p| p.velocity.length() <= TINY) {
         return None;
     }
-    let mut sys = System6 {
-        lin: Matrix::from_diagonal(Vector::splat(mass)),
-        ang: inertia,
-        cross: Matrix::ZERO,
-    };
-    let (mut lin, mut ang) = (Vector::ZERO, Vector::ZERO);
+    let (mut weight, mut lin) = (0.0f32, Vector::ZERO);
     for p in moves {
-        let weight = FOLLOW_WEIGHT * p.share;
-        let arm = skew(p.arm);
-        sys.lin += Matrix::from_diagonal(Vector::splat(weight));
-        sys.cross += arm * weight;
-        sys.ang += arm * arm.transpose() * weight;
-        lin += p.velocity * weight;
-        ang += arm * p.velocity * weight;
+        let w = FOLLOW_WEIGHT * p.share;
+        weight += w;
+        lin += p.velocity * w;
     }
-    let (dv, dw) = sys.solve(lin, ang)?;
+    let dv = lin / (mass + weight);
+    // The points as masses on the body: they add their share at their arm
+    // to how hard it is to turn, and push it round with what of their
+    // motion the body's move doesn't take.
+    let (mut turning, mut moment) = (inertia, Vector::ZERO);
+    for p in moves {
+        let arm = skew(p.arm);
+        turning += arm * arm.transpose() * p.share;
+        moment += p.arm.cross((p.velocity - dv) * p.share);
+    }
+    let dw = (turning.determinant().abs() > 0.0).then(|| turning.inverse() * moment)?;
     let (push, spin) = (dv * mass, inertia * dw);
     (push.is_finite() && spin.is_finite()).then_some((push, spin))
 }
