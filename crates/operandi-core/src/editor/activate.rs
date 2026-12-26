@@ -222,7 +222,7 @@ impl Editor {
     }
 
     /// Tweak is starting as Topology Pen (its preset row is open).
-    fn topology_pen_starting(&self, t: Tool) -> bool {
+    pub(super) fn topology_pen_starting(&self, t: Tool) -> bool {
         t == Tool::Tweak
             && self
                 .session

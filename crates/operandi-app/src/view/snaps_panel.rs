@@ -174,6 +174,7 @@ impl Operandi {
                 p.tweak_options.mode = TweakMode::Auto;
                 p.tweak_options.range = 0.;
                 p.tweak_options.always_raycast = true;
+                p.tweak_ignores_selection = true;
                 p.tweak_options.connect = if preset == SnapPreset::DragSnap {
                     TweakConnect::Connectivity
                 } else {
