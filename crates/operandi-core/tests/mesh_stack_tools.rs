@@ -646,11 +646,7 @@ fn radial_align_reports_unsupported_selection_sets() {
             .mesh_stack
             .current(&e.scene, e.scene.item(id).unwrap())
             .unwrap();
-        assert!(
-            picks_nothing(&result.statuses[0]),
-            "{:?}",
-            result.statuses
-        );
+        assert!(picks_nothing(&result.statuses[0]), "{:?}", result.statuses);
         assert_eq!(*result.mesh, base);
     }
 }
