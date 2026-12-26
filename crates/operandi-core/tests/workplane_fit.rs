@@ -240,6 +240,22 @@ fn assert_plane(w: &Workplane, center: [f64; 3], x: [f64; 3], y: [f64; 3], what:
     }
 }
 
+/// WP-42h's skewed box (H).
+fn skewed_box() -> Editor {
+    let points = [
+        [0.3, 1.4, 1.6],
+        [0.7, 1.6, 2.7],
+        [1.7, -0.2, 0.5],
+        [2.1, 0., 1.6],
+        [-1.2, 1.4, 1.6],
+        [-0.8, 1.6, 2.7],
+        [0.2, -0.2, 0.5],
+        [0.6, 0., 1.6],
+    ];
+    let [a, b, c, d, e, f] = BOX_SIDES;
+    mesh_editor(&points, &[f, c, a, b, d, e])
+}
+
 /// The measured whole meshes of WP-42h, from every view plane: the view
 /// plays no part.
 #[test]
@@ -259,7 +275,14 @@ fn wp42_whole_meshes_match_the_measured_planes() {
         [0.3, 0.1, 1.7],
         [0.4, 1.3, 0.2],
     ];
-    let cases: [(&str, Editor, [[f64; 3]; 3]); 5] = [
+    let strip = [
+        [0.134, 0.202, 0.177],
+        [0.856, -0.416, 1.424],
+        [1.692, -0.362, 0.144],
+        [2.6, -0.482, 1.33],
+        [3.339, 0.082, 0.044],
+    ];
+    let cases: [(&str, Editor, [[f64; 3]; 3]); 7] = [
         (
             "A, a box",
             mesh_editor(&box_corners([4., 5., 6.], [1., 2., 3.]), &BOX_SIDES),
@@ -289,6 +312,24 @@ fn wp42_whole_meshes_match_the_measured_planes() {
             mesh_editor(&cube, &without(3)),
             [[0.; 3], x, y],
         ),
+        (
+            "H, a skewed box",
+            skewed_box(),
+            [
+                [0.45, 0.7, 1.6],
+                [0.385, 0.145, 0.912],
+                [-0.856, 0.427, 0.293],
+            ],
+        ),
+        (
+            "I, a strip of triangles",
+            mesh_editor(&strip, &[&[0, 1, 2], &[2, 1, 3], &[2, 3, 4]]),
+            [
+                [1.7365, -0.14, 0.734],
+                [-0.980, 0.065, -0.189],
+                [0.026, 0.979, 0.202],
+            ],
+        ),
     ];
     for (what, e, [center, x, y]) in cases {
         for view_plane in 0..3 {
@@ -313,6 +354,32 @@ fn wp42_several_polygons_are_fitted_together_in_any_order() {
     assert!(close(w.center, DVec3::ZERO), "{}", w.center);
     assert!(close(w.normal(), DVec3::new(1., 1., 0.).normalize()));
     assert_frame(w.frame());
+}
+
+/// WP-42g: an edge two selected polygons share is left out (mesh J), unless
+/// that leaves none (WP-42i).
+#[test]
+fn wp42_edges_between_selected_polygons_do_not_count() {
+    let mut e = skewed_box();
+    e.scene.selection.faces = vec![0, 1].into();
+    let (x, y) = ([-0.950, 0.257, 0.176], [0.285, 0.490, 0.824]);
+    assert_plane(&fit_workplane(&e.scene, 0), [0.45, 0.8, 2.15], x, y, "J");
+
+    let mut e = mesh_editor(&box_corners([4., 5., 6.], [1., 2., 3.]), &BOX_SIDES);
+    let nothing_selected = fit_workplane(&e.scene, 0);
+    e.scene.selection.faces = (0..6).collect::<Vec<u32>>().into();
+    assert_eq!(fit_workplane(&e.scene, 0), nothing_selected);
+}
+
+/// WP-42g: with no two edges running the same way, the second one is X.
+#[test]
+fn wp42_a_lone_near_even_triangle_follows_its_second_edge() {
+    let points = [[0., 0., 0.], [2., 0., 0.], [1., 0., -1.75]];
+    let e = mesh_editor(&points, &[&[0, 1, 2]]);
+    let frame = fit_workplane(&e.scene, 0).frame();
+    let second = DVec3::new(-1., 0., -1.75).normalize();
+    assert!(close(frame.x_axis, second), "{}", frame.x_axis);
+    assert!(close(frame.y_axis, DVec3::Y), "{}", frame.y_axis);
 }
 
 #[test]

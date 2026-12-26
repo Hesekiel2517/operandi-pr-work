@@ -11,7 +11,7 @@ use glam::{DMat3, DVec3};
 const SAME_DIRECTION: f64 = 0.55;
 /// The polygons face every way (a closed mesh) when their average normal is
 /// shorter than this.
-const NORMALS_CANCEL: f64 = 1e-4;
+const NORMALS_CANCEL: f64 = 0.01;
 /// The best direction runs too nearly along the normal to lie in the plane
 /// when the cosine between them is above this.
 const ALONG_NORMAL: f64 = 0.9;
@@ -86,10 +86,10 @@ impl MeshFit {
             }),
         }
     }
-    /// The plane, or `None` with nothing to fit. `fallback` is for polygons
-    /// without any size, which have no direction.
+    /// The plane, or `None` without a polygon or an edge to go by.
+    /// `fallback` is for edges that all run one way.
     pub(crate) fn finish(self, fallback: DMat3) -> Option<Fit> {
-        let (low, high) = self.bounds?;
+        let (low, high) = self.bounds.filter(|_| !self.groups.is_empty())?;
         let normal = self.normals / self.polygons.max(1) as f64;
         let frame = if normal.length() < NORMALS_CANCEL {
             closed_frame(&self.groups)
@@ -116,14 +116,19 @@ fn closed_frame(groups: &[Group]) -> Option<DMat3> {
 
 /// The polygons face one way more than others: `normal`. The best direction
 /// is the plane's X, turned to point up. On a tie the steepest direction
-/// wins, then the group found last.
+/// wins, then the group found last; when no direction has two edges, the
+/// second one found.
 fn open_frame(groups: &[Group], normal: DVec3) -> Option<DMat3> {
     let steepness = |g: &Group| round(g.direction.y.abs());
     // `max_by` keeps the last of equals.
-    let best = groups.iter().max_by(|a, b| {
+    let ranked = groups.iter().max_by(|a, b| {
         let score = a.score().total_cmp(&b.score());
         score.then(steepness(a).total_cmp(&steepness(b)))
     })?;
+    let best = match groups {
+        [_, second, ..] if ranked.score() == 0. => second,
+        _ => ranked,
+    };
     let mut x = best.direction;
     if x.dot(normal).abs() > ALONG_NORMAL {
         return Some(DMat3::IDENTITY);

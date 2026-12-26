@@ -179,7 +179,7 @@ fn fit_components(scene: &Scene, fallback: DMat3) -> Option<(DVec3, DMat3)> {
         let whole: Vec<_> = (counted_meshes(scene).into_iter())
             .filter_map(|id| Some((id, (0..scene.item(id)?.mesh.faces.len() as u32).collect())))
             .collect();
-        fit_together(&visible(scene, &whole), fallback)
+        fit_together(&visible(scene, &whole), SharedEdges::Once, fallback)
     })
 }
 
@@ -220,31 +220,73 @@ fn fit_picked(meshes: &[Counted], fallback: DMat3) -> Option<(DVec3, DMat3)> {
         (meshes.iter()).flat_map(|(placed, faces)| faces.iter().map(move |&f| (placed, f)));
     let (placed, face) = all.next()?;
     if all.next().is_some() {
-        return fit_together(meshes, fallback);
+        // WP-42i: every side of a closed mesh leaves no edge that isn't
+        // shared, so that is fitted as if nothing were selected.
+        return fit_together(meshes, SharedEdges::Skip, fallback)
+            .or_else(|| fit_together(meshes, SharedEdges::Once, fallback));
     }
     let frame = frame_from(placed.normal(face), placed.longest_edge(face)).unwrap_or(fallback);
     Some((placed.center(face), frame))
 }
 
-/// WP-42c: polygons fitted together, in the world.
-fn fit_together(meshes: &[Counted], fallback: DMat3) -> Option<(DVec3, DMat3)> {
+/// What an edge between two of the counted polygons counts for (WP-42g).
+#[derive(Clone, Copy, PartialEq)]
+enum SharedEdges {
+    /// Nothing selected: once.
+    Once,
+    /// Selected polygons: not at all.
+    Skip,
+}
+
+/// WP-42c: polygons fitted together, in the world. `None` when no edge is
+/// left to go by.
+fn fit_together(
+    meshes: &[Counted],
+    shared: SharedEdges,
+    fallback: DMat3,
+) -> Option<(DVec3, DMat3)> {
     let mut fit = MeshFit::default();
     for (placed, faces) in meshes {
+        let skipped = match shared {
+            SharedEdges::Once => Default::default(),
+            SharedEdges::Skip => edges_between(placed.mesh, faces),
+        };
         let mut used = crate::fxhash::FxHashSet::default();
         for &f in faces {
             fit.polygon(placed.normal(f));
-            let corners = &placed.mesh.faces[f as usize].vertices;
-            for (i, &a) in corners.iter().enumerate() {
-                let b = corners[(i + 1) % corners.len()];
+            for (a, b) in corner_pairs(placed.mesh, f) {
                 let (from, to) = (placed.point(a)?, placed.point(b)?);
                 fit.point(from);
-                if used.insert((a.min(b), a.max(b))) {
+                let edge = (a.min(b), a.max(b));
+                if !skipped.contains(&edge) && used.insert(edge) {
                     fit.edge(from, to);
                 }
             }
         }
     }
     fit.finish(fallback)
+}
+
+/// Polygon `f`'s edges as it goes round, the closing one last.
+fn corner_pairs(mesh: &Mesh, f: u32) -> impl Iterator<Item = (u32, u32)> + '_ {
+    let corners = &mesh.faces[f as usize].vertices;
+    let next = corners.iter().cycle().skip(1);
+    corners.iter().copied().zip(next.copied())
+}
+
+/// The edges two or more of `faces` share, lower point first.
+fn edges_between(mesh: &Mesh, faces: &[u32]) -> crate::fxhash::FxHashSet<(u32, u32)> {
+    let mut owner = crate::fxhash::FxHashMap::default();
+    let mut shared = crate::fxhash::FxHashSet::default();
+    for &f in faces {
+        for (a, b) in corner_pairs(mesh, f) {
+            let edge = (a.min(b), a.max(b));
+            if *owner.entry(edge).or_insert(f) != f {
+                shared.insert(edge);
+            }
+        }
+    }
+    shared
 }
 
 /// WP-26: edges as their end points.
