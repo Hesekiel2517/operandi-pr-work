@@ -39,10 +39,10 @@ OPERANDI_QA_VIEW = "Perspective"
 # A fresh scene, as File > New makes it; the opened empty file is closed again
 # so the Items list shows only the new scene.
 OPERANDI_QA_COMMAND = "scene.new; operandi.scene.current index:0; scene.close"
-# Show Work Plane on (Work Plane Settings > Display; off in a fresh install),
+# Show Work Plane Always (Viewport Properties > Visibility; Active at first),
 # so the picture shows the work plane apart from the ground grid.
 OPERANDI_QA_PLANE_DISPLAY = "On"
-# Work Plane Opacity up from 25% so the plane reads at guide size.
+# Work Plane Opacity up from 50% so the plane reads at guide size.
 OPERANDI_QA_WORKPLANE_OPACITY = "60"
 # Numbers match the list on interface/window.md. A 60-point margin round the
 # capture holds the markers at y -30 / 1110 and x -30 / 1950.

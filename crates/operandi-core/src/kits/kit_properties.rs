@@ -25,13 +25,15 @@ pub enum Place {
     Item(Option<String>),
     /// The tool this command starts.
     Tool(String),
+    /// One native Material layer in the Shader Tree.
+    Material,
 }
 
 /// One `[[properties]]`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SectionDecl {
-    /// `item:<kind>`, `item:any` or `tool:<command>`.
+    /// `item:<kind>`, `item:any`, `tool:<command>` or `material`.
     pub target: String,
     /// The section's name.
     pub label: String,
@@ -39,6 +41,9 @@ pub struct SectionDecl {
     /// Without it, a tab named after the kit.
     #[serde(default)]
     pub tab: Option<String>,
+    /// Material only: show for this active renderer id.
+    #[serde(default)]
+    pub renderer: Option<String>,
     /// The section shows only while this line can run (UIC-215).
     #[serde(default)]
     pub when: Option<String>,
@@ -82,6 +87,9 @@ pub struct ButtonDecl {
     pub label: String,
     /// The line it runs; `{items}` becomes the selected items' ids.
     pub command: String,
+    /// Append the displayed layer and, when present, its group and tag.
+    #[serde(default)]
+    pub material_context: bool,
     /// A square picture in the kit folder.
     #[serde(default)]
     pub icon: Option<String>,
@@ -98,7 +106,7 @@ impl Place {
                 crate::item_query::kind(item) == kind
                     || item.kit.as_ref().is_some_and(|kit| kit.kind == *kind)
             }
-            Self::Tool(_) => false,
+            Self::Tool(_) | Self::Material => false,
         }
     }
 }
@@ -106,6 +114,9 @@ impl Place {
 impl SectionDecl {
     /// Where it goes; an error says what `target` may be.
     pub fn place(&self) -> Result<Place> {
+        if self.target == "material" {
+            return Ok(Place::Material);
+        }
         let kinds = crate::item_query::KINDS;
         match self.target.split_once(':') {
             Some(("item", ANY)) => Ok(Place::Item(None)),
@@ -121,7 +132,7 @@ impl SectionDecl {
                 Ok(Place::Tool(tool.trim().to_owned()))
             }
             _ => Err(format!(
-                "target \"{}\" must be item:<kind> or tool:<command>",
+                "target \"{}\" must be item:<kind>, tool:<command> or material",
                 self.target
             )),
         }
@@ -226,7 +237,18 @@ impl KitManifest {
         if section.label.trim().is_empty() {
             return Err("it needs a label".into());
         }
-        let on_item = matches!(section.place()?, Place::Item(_));
+        let place = section.place()?;
+        let on_item = matches!(place, Place::Item(_));
+        if place == Place::Material && (!section.fields.is_empty() || section.tab.is_some()) {
+            return Err("a material section takes buttons only, on Material Ref".into());
+        }
+        if let Some(renderer) = &section.renderer
+            && (place != Place::Material
+                || renderer.is_empty()
+                || renderer.contains(char::is_whitespace))
+        {
+            return Err("renderer needs a renderer id on a material section".into());
+        }
         if let Some(tab) = &section.tab {
             if !on_item {
                 return Err("a tool's Properties have no tabs".into());
@@ -248,6 +270,9 @@ impl KitManifest {
             field.check(self, on_item)?;
         }
         for button in &section.buttons {
+            if button.material_context && place != Place::Material {
+                return Err("material_context needs a material section".into());
+            }
             if button.label.trim().is_empty() {
                 return Err("a button needs a label".into());
             }
@@ -310,6 +335,42 @@ command = "Bevel"
         assert_eq!(item.fields[0].row().unwrap().label, "Radius");
         assert_eq!(item.fields[1].row(), None);
         assert_eq!(tool.place(), Ok(Place::Tool("Bevel".into())));
+    }
+
+    #[test]
+    fn material_sections_take_buttons_and_an_optional_renderer() {
+        let tables = r#"
+[[properties]]
+target = "material"
+label = "Finish"
+renderer = "toy.fast"
+[[properties.button]]
+label = "Edit"
+command = "tool.set Move"
+material_context = true
+"#;
+        let kit = parse(3, tables).unwrap();
+        let section = &kit.properties[0];
+        assert_eq!(section.place(), Ok(Place::Material));
+        assert_eq!(section.renderer.as_deref(), Some("toy.fast"));
+        assert!(section.buttons[0].material_context);
+        let unfiltered = tables.replace("renderer = \"toy.fast\"", "");
+        assert!(parse(3, &unfiltered).is_ok());
+        for (bad, why) in [
+            (tables.replace("toy.fast", " "), "renderer"),
+            (tables.replace("material\"", "item:mesh\""), "renderer"),
+            (
+                unfiltered.replace("material\"", "tool:Move\""),
+                "material_context",
+            ),
+            (tables.replace("renderer =", "tab ="), "buttons only"),
+            (
+                format!("{tables}\n[[properties.field]]\nsetting = \"gain\""),
+                "buttons only",
+            ),
+        ] {
+            assert!(parse(3, &bad).unwrap_err().contains(why), "{bad}");
+        }
     }
 
     #[test]

@@ -61,6 +61,7 @@ fn floating(positions: &[Vec3], frames: i32, forces: Vec<ForceDesc>) -> SimSetup
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         rules: Vec::new(),
     }
 }
@@ -319,6 +320,7 @@ fn a_broken_constraint_is_an_event_on_its_frame() {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         shapes: Vec::new(),
         body_values: Default::default(),
         constraint_values: Default::default(),
@@ -333,6 +335,7 @@ fn a_broken_constraint_is_an_event_on_its_frame() {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         shapes: Vec::new(),
         body_values: Default::default(),
         constraint_values: Default::default(),
@@ -411,6 +414,7 @@ impl hooks::StepHook for Lift {
                 body: b.id,
                 linear: [0.0, 3.0 * step.h, 0.0],
                 angular: [0.0; 3],
+                torque: [0.0; 3],
             })
             .collect()
     }

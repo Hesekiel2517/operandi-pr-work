@@ -152,10 +152,10 @@ impl Editor {
         })
     }
 
-    /// IL-03 Add Item: one new item of `kind`, placed directly after
-    /// `anchor` as its sibling (at the end of the root list without one),
-    /// alone selected. Returns the undo step's label.
-    pub(super) fn add_item_after(
+    /// IL-03 Add Item: one new item of `kind`, placed beside `anchor` as
+    /// its sibling (`Scene::place_new_item`; at the end of the root list
+    /// without one), alone selected. Returns the undo step's label.
+    pub(super) fn add_item_beside(
         &mut self,
         kind: crate::item_list::AddItemKind,
         anchor: Option<u64>,
@@ -250,7 +250,11 @@ impl Editor {
     /// Returns the undo step's label.
     fn item_command_add(&mut self, cmd: Command) -> Result<&'static str> {
         Ok(match cmd {
-            Command::AddItem(kind) => self.add_item_after(kind, self.scene.selection.item)?,
+            // NI-16: of several selected items, the one picked first counts.
+            Command::AddItem(kind) => {
+                let first = self.scene.picked_items().first().copied();
+                self.add_item_beside(kind, first)?
+            }
             Command::ItemPattern { query, action } => {
                 use crate::item_list::PatternAction;
                 let matches = self.scene.pattern_matches(&query);

@@ -31,14 +31,17 @@ pub fn fixed_grid_segments(
     if !(size.is_finite() && size > 0.) {
         return Vec::new();
     }
-    let (normal, axes) = match plane {
-        1 => (DVec3::X, [1usize, 2]),
-        2 => (DVec3::Z, [0, 1]),
-        _ => (DVec3::Y, [0, 2]),
+    let axes = match plane {
+        1 => [1usize, 2],
+        2 => [0, 1],
+        _ => [0, 2],
     };
-    let Some(middle) = camera.normal_point(r.center(), r, normal, center) else {
+    let Some(middle) = camera.plane_point(r.center(), r, plane, center) else {
         return Vec::new();
     };
+    // A turned view's squares count along the work plane, from its centre.
+    let turned = camera.turned();
+    let middle = turned.map_or(middle, |t| t.numbers_of(middle));
     // The crossing nearest the view's middle, on the plane through `center`.
     let mut origin = middle;
     for a in axes {
@@ -48,6 +51,7 @@ pub fn fixed_grid_segments(
         let mut p = origin;
         p[axes[0]] += i as f64 * size;
         p[axes[1]] += j as f64 * size;
+        let p = turned.map_or(p, |t| t.to_world(p));
         camera.project(p, r).map(|(s, _)| s)
     };
     let (Some(a), Some(b)) = (at(0, 0), at(1, 0)) else {
