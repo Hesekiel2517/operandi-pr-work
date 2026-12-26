@@ -108,6 +108,7 @@ row's code has moved. It can't notice new state by itself.
 | Current morph and colour maps | `vertex_maps()` | - | `select.vertexMap` | No event. |
 | Shader Tree layers and materials | `shader_tree_get()` | `material_changed` | `shader_layer_set()` | - |
 | Shader Tree's selected layer | `shader_selection()` | - | - | The window owns selection. No event or setter. A Material button can request `material_context` at click time for the displayed layer, group and tag. |
+| Renderer kit fields on Material Ref | `operandi.render.rendererSetting` | - | `operandi.render.rendererSetting` | No event. Read or replace the map for the active renderer. |
 | Render output settings | `render_outputs_get()` | `material_changed` | - | No script function sets an output's file name, format or antialiasing (MCP has render_output_set). |
 | Open tool | `tool()` | `tool_changed` | `tool.set` | - |
 | Open tool's values | `tool()` | `tool_values` | `tool.attr` | - |
@@ -974,6 +975,8 @@ does the rest.
   (`<package>.<field>`), which it could only read before.
   A [Material section](guide/src/kits/forms-and-keys.md#a-button-on-a-material-layer)
   adds buttons to Material Ref and can match an active renderer id.
+  API 3 renderer kits can also bind [inline fields](guide/src/kits/forms-and-keys.md#edit-a-renderer-setting-on-a-material-layer)
+  to a renderer setting keyed by exact Material tag.
 - **Keys** (`operandi-app/src/kits/kit_keys.rs`) are looked at only when no
   other binding answers a key press. Whether one works is worked out from
   the live key map each time: any binding with the same chord and an

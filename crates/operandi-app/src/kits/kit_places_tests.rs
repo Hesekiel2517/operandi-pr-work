@@ -726,3 +726,202 @@ material_context = true
         assert_eq!(job.code, expected.code);
     }
 }
+
+/// The real kit loader registers the renderer. Supply its list response
+/// directly so the test needs no helper executable or Python.
+fn finish_kit(root: &Root) -> (Operandi, Context) {
+    use operandi_core::kit_render::{self, RendererSetting, SettingKind, SettingValue};
+    put_kit(&root.0, "toy", "", &[]);
+    write(
+        &root.0,
+        "kit.toml",
+        r#"
+[kit]
+id = "toy"
+name = "Toy"
+version = "1.0.0"
+api_version = 3
+licence = "MIT"
+[[renderer]]
+name = "fast"
+label = "Fast"
+[renderer.helper]
+linux-x86_64 = "helper"
+[[properties]]
+target = "material"
+label = "Finish"
+renderer = "toy.fast"
+material_map = "finishes"
+[[properties.field]]
+material = "polished"
+label = "Polished"
+kind = "check"
+[[properties.field]]
+material = "coat"
+label = "Extra Coat"
+kind = "check"
+enabled_by = "polished"
+[[properties.field]]
+material = "edge"
+label = "Edge"
+kind = "choice"
+choices = ["Both", "Outer", "Inner"]
+[[properties.field]]
+material = "radius"
+label = "Radius"
+kind = "distance"
+min = 0.0
+max = 1.0
+"#,
+    );
+    write(&root.0, "helper", "");
+    let (mut a, ctx) = start(&root.0);
+    assert!(a.kits.problems.is_empty(), "{:?}", a.kits.problems);
+    let mut renderer = kit_render::renderer("toy.fast").unwrap();
+    renderer.settings.push(RendererSetting {
+        key: "finishes".into(),
+        label: "Finishes".into(),
+        kind: SettingKind::String,
+        default: SettingValue::Text("{}".into()),
+    });
+    renderer.settings.push(RendererSetting {
+        key: "passes".into(),
+        label: "Passes".into(),
+        kind: SettingKind::Int,
+        default: SettingValue::Int(1),
+    });
+    kit_render::set_kit_renderers(vec![renderer]);
+    a.editor.scene.render.renderer = "toy.fast".into();
+    (a, ctx)
+}
+
+#[test]
+fn material_inline_fields_follow_tags_and_undo_and_reopen() {
+    use operandi_core::{Material, kit_render, persistence};
+    let _turn = turn();
+    let root = Root(data_root());
+    let (mut a, ctx) = finish_kit(&root);
+    let tag = r#"Clear "Blue" {items} layer:8"#;
+    let tree = &mut a.editor.scene.shader_tree;
+    let first = tree.ensure_material(tag, &Material::default()).unwrap();
+    let other = tree.ensure_material("Other", &Material::default()).unwrap();
+    let steps = a.editor.history.undo.len();
+    let tick = |a: &mut Operandi, layer, field: &str| {
+        let mut frame = |events| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| a.kit_material_sections(ui, layer));
+            });
+            a.form_rects[&key("Finish", field)].center()
+        };
+        let at = frame(vec![]);
+        frame(vec![Event::PointerMoved(at)]);
+        frame(vec![pointer(at, true, Modifiers::NONE)]);
+        frame(vec![pointer(at, false, Modifiers::NONE)]);
+    };
+    tick(&mut a, 4, "polished");
+    tick(&mut a, first, "coat");
+    assert_eq!(a.editor.history.undo.len(), steps);
+    tick(&mut a, first, "polished");
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    let values = |a: &Operandi| {
+        let map = &a.editor.scene.render.renderer_settings["toy.fast"]["finishes"];
+        serde_json::from_str::<serde_json::Value>(&map.to_string()).unwrap()
+    };
+    assert_eq!(values(&a), json!({(tag): {"polished": true}}));
+    tick(&mut a, first, "coat");
+    tick(&mut a, other, "coat");
+    assert_eq!(a.editor.history.undo.len(), steps + 2);
+    tick(&mut a, other, "polished");
+    let both = json!({(tag): {"polished":true, "coat":true}, "Other":{"polished":true}});
+    assert_eq!(values(&a), both);
+    a.execute("Undo");
+    assert!(values(&a).get("Other").is_none());
+    a.execute("Redo");
+    assert_eq!(values(&a), both);
+    let saved = persistence::encode(&a.editor.scene).unwrap();
+    let opened = persistence::decode(&saved).unwrap();
+    assert_eq!(
+        opened.render.renderer_settings,
+        a.editor.scene.render.renderer_settings
+    );
+    tick(&mut a, other, "polished");
+    tick(&mut a, first, "coat");
+    tick(&mut a, first, "polished");
+    assert!(a.editor.scene.render.renderer_settings.is_empty());
+    kit_render::set_kit_renderers(Vec::new());
+}
+
+#[test]
+fn material_map_keeps_unknown_values_and_refuses_bad_data() {
+    use operandi_core::kit_render::{self, SettingValue};
+    use operandi_core::kits::kit_material_map::MaterialMap;
+    let _turn = turn();
+    let root = Root(data_root());
+    let (a, _ctx) = finish_kit(&root);
+    let mut render = a.editor.scene.render.clone();
+    let read = |s: &operandi_core::render_settings::RenderSettings| {
+        MaterialMap::read(s, "toy", "finishes", Some("A"))
+    };
+    assert!(MaterialMap::read(&render, "other", "finishes", Some("A")).is_err());
+    assert!(MaterialMap::read(&render, "toy", "missing", Some("A")).is_err());
+    let manifest = std::fs::read_to_string(root.0.join("Kits/toy/kit.toml")).unwrap();
+    let kit = operandi_core::kit_manifest::KitManifest::parse(&manifest).unwrap();
+    let fields = &kit.properties[0].fields;
+    let edge = fields[2].row().unwrap();
+    let radius = fields[3].row().unwrap();
+    assert!(
+        read(&render)
+            .unwrap()
+            .edit(&render, &radius, &json!(1.1))
+            .is_err()
+    );
+    for bad in ["broken", "[]", r#"{"A":true}"#] {
+        render
+            .renderer_settings
+            .entry("toy.fast".into())
+            .or_default()
+            .insert("finishes".into(), SettingValue::Text(bad.into()));
+        assert!(read(&render).is_err());
+    }
+    let old = json!({"A":{"future":42,"radius":"bad"},"B":{"edge":"Inner"}});
+    render
+        .renderer_settings
+        .get_mut("toy.fast")
+        .unwrap()
+        .insert("finishes".into(), SettingValue::Text(old.to_string()));
+    assert!(read(&render).unwrap().value(&radius).is_err());
+    let after = read(&render)
+        .unwrap()
+        .edit(&render, &edge, &json!(1))
+        .unwrap();
+    let mut expected = old;
+    expected["A"]["edge"] = json!("Outer");
+    let saved = after.renderer_settings["toy.fast"]["finishes"].to_string();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
+        expected
+    );
+    assert_eq!(read(&after).unwrap().value(&edge).unwrap(), json!(1));
+    kit_render::set_kit_renderers(Vec::new());
+}
+
+#[test]
+fn material_map_replaces_only_its_own_raw_render_row() {
+    let _turn = turn();
+    let root = Root(data_root());
+    let (mut a, ctx) = finish_kit(&root);
+    a.upper_frame.show_page(1);
+    a.select_render_item();
+    a.properties_tab = crate::render_item_ui::SETTINGS_TAB.into();
+    settle(&mut a, &ctx);
+    crate::ui_inventory::take_rects();
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let rows = crate::ui_inventory::take_rects();
+    operandi_core::kit_render::set_kit_renderers(Vec::new());
+    assert!(rows.contains_key("Passes"), "{:?}", rows.keys());
+    assert!(!rows.contains_key("Finishes"));
+}
