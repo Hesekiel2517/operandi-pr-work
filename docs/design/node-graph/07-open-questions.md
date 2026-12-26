@@ -85,7 +85,7 @@ says otherwise.
 
 ## H. Tool presets on the graph, from the 5.2 mockup (2026-12-20)
 
-The tool preset mockup (`mockup/tool-preset-mockup.html`) is written into
+The tool preset mockup (since 2026-12-26 part of `mockup/mesh-stack-mockup.html`, the reference mockup) is written into
 page 05 (NG-292..299) and approved by Sylvain (2026-12-20). Settled with
 him: the canvas comes now, beside the form, rather than waiting for
 shared falloffs (updates Q24); **every preset edit, canvas or form, is an
