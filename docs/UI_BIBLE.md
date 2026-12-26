@@ -628,8 +628,9 @@ showing its key. Nothing else.
   stays the same width and no label runs past its edge (e.g. "Skip This
   Build") [OP, the maintainer 2026-11-27].
 - **UIC-85** Keys: Enter = OK and Esc = Cancel, wherever focus is in the
-  dialog. [ref] While a field is being typed in, the first Enter only
-  commits that field; the next Enter is OK [OP][Q].
+  dialog, also while a field is being typed in: one Enter takes the typed
+  value and is OK. [ref; the maintainer, 2026-12-26] Text the field can't
+  read keeps the dialog open.
 
 ### Form
 - **UIC-86** One control per row, in two columns: **labels right-aligned**

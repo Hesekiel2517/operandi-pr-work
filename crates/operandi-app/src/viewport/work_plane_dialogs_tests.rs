@@ -37,10 +37,10 @@ fn type_in(a: &mut Operandi, ctx: &Context, text: &str) {
     draw(a, ctx, SIZE, vec![Event::Text(text.into())]);
 }
 
-/// UIC-85: the first Return takes the field's number, the next is OK.
+/// WP-37, UIC-85: one Return takes the field's number and is OK.
 fn accept(a: &mut Operandi, ctx: &Context) {
     key(a, ctx, Key::Enter);
-    key(a, ctx, Key::Enter);
+    draw(a, ctx, SIZE, vec![]);
     assert!(a.work_plane_dialog.is_none(), "{}", a.status);
 }
 
@@ -97,11 +97,7 @@ fn rotate_starts_on_y_and_zero_every_time() {
         assert_eq!((values.choice("axis"), values.number("angle")), (1, 0.));
         type_in(&mut a, &ctx, degrees);
         assert_eq!(a.editor.scene.workplane, before);
-        // UIC-85: the first Return takes the number, the next is OK.
-        key(&mut a, &ctx, Key::Enter);
-        assert_eq!(a.editor.scene.workplane, before);
-        key(&mut a, &ctx, Key::Enter);
-        assert!(a.work_plane_dialog.is_none());
+        accept(&mut a, &ctx);
     }
     near(&a, [1.5, 0.7, -2.2], [25., 10., -15.]);
 }
