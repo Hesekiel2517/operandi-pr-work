@@ -250,7 +250,11 @@ fn tweak_moves_one_element_and_keeps_the_selection() {
     cube(&mut b);
     let before = call(&mut b, "mesh_get", json!({})).unwrap();
     // EMV-40: only selected points move, so pick a polygon on vertex 0.
-    let on_zero = |f: &Value| f.as_array().is_some_and(|f| f.contains(&json!(0)));
+    let on_zero = |f: &Value| {
+        f["vertices"]
+            .as_array()
+            .is_some_and(|f| f.contains(&json!(0)))
+    };
     let faces = before["faces"].as_array().unwrap();
     let face = faces.iter().position(on_zero).unwrap();
     call(
