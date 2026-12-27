@@ -10200,6 +10200,8 @@ mod snapshot_displacement_tests;
 #[cfg(test)]
 mod snapshot_light_tests;
 #[cfg(test)]
+mod snapshot_stack_tests;
+#[cfg(test)]
 mod snapshot_tests;
 
 #[cfg(test)]

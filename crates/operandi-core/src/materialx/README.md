@@ -37,7 +37,9 @@ points). The bundled `.mtlx` library files are in
 - `expand.rs`, `graph_surface.rs`: a MaterialX graph's surface as standard
   nodes and OpenPBR inputs (nodegraphs and custom nodes written out).
 - `openpbr_mix.rs`, `tree_graph_layer.rs`: two surfaces mixed input by
-  input, and a Node Material layer mixed over the layers below it.
+  input, and a Node Material layer mixed over the layers below it. With
+  layers above the graph, the whole stack goes in as one graph
+  (docs/GRAPH_STACKING.md).
   `constants.rs` works out nodes on plain values.
 - `cycles.rs`: MaterialX graphs translated to Cycles nodes (`switch` as a
   chain of comparisons and mixes, NG-271).
@@ -53,7 +55,7 @@ library against the tree's own sums with a small evaluator),
 `tree_standard_tests.rs`, `tree_patterns_tests.rs`, `from_cycles/tests.rs` and
 `tree_graph_layer_tests.rs` (converted graphs against `graph_view`'s sums
 with `graph_eval.rs`, whose noises and `rotate3d` follow MaterialX's own
-shader code). Run `cargo test --locked --workspace -- materialx::`.
+shader code). `tree_covered_tests.rs` has layers above graphs. Run `cargo test --locked --workspace -- materialx::`.
 
 ## Gotchas
 

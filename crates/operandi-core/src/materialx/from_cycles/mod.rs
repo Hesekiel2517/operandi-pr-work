@@ -186,6 +186,29 @@ pub fn surface(flat: &FlatGraph, options: Options<'_>) -> GraphSurface {
     }
 }
 
+/// Output `at` of `flat` as nodes that give a colour, the name of the last
+/// one, and notes on what doesn't map. Mid grey when it doesn't at all.
+pub fn output(
+    flat: &FlatGraph,
+    (node, socket): (usize, &str),
+    options: Options<'_>,
+) -> (Vec<Element>, String, Vec<String>) {
+    let mut c = Conv::new(flat, options);
+    let base = c.label(node);
+    let src = c.output(node, socket).unwrap_or(Src::float(MIDDLE));
+    let name = match c.cast(&base, src, "color3") {
+        Src::Node { name, .. } => name,
+        value => {
+            let port = Conv::port("value", "color3", &value);
+            match c.push(&base, "constant", "color3", vec![port]) {
+                Src::Node { name, .. } => name,
+                Src::Value { .. } => unreachable!("push adds a node"),
+            }
+        }
+    };
+    (c.elements, name, c.notes.into_iter().collect())
+}
+
 impl<'a> Conv<'a> {
     fn new(flat: &'a FlatGraph, options: Options<'a>) -> Self {
         Conv {

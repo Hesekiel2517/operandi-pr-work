@@ -288,6 +288,56 @@ fn storm_draws_a_graph_layer_over_part_of_what_is_under_it() {
     });
 }
 
+/// A Material over the graph by a checker, as the tree gives it (GST-02).
+#[test]
+fn storm_draws_a_masked_material_over_a_graph() {
+    use operandi_core::shader_tree::{NewLayer, NodeKind};
+    /// The Material's opacity, which the checker takes the place of.
+    const MARK: f64 = 0.37;
+    let mut scene = wall();
+    let graph = (scene.shader_tree)
+        .import_node_graphs(graphs(), None)
+        .unwrap()[0];
+    let above = (scene.shader_tree)
+        .add(NewLayer::Material, Some(graph))
+        .unwrap();
+    let mut node = scene.shader_tree.get(above).unwrap().clone();
+    node.layer.opacity = MARK;
+    if let NodeKind::Material(m) = &mut node.kind {
+        m.diffuse_color = [0.; 3];
+        m.specular_amount = 0.;
+        m.luminous_color = [0.2; 3];
+        m.luminous_intensity = 1.;
+    }
+    scene.shader_tree.replace(node).unwrap();
+    let ctx = operandi_core::shader_eval::Context {
+        item: scene.items.last().unwrap().id,
+        ancestors: &[],
+        material: operandi_core::material::DEFAULT_MATERIAL,
+        part: None,
+        sets: &[],
+        locators: &[],
+    };
+    let checker = Procedural::new(ProceduralKind::Checker).pattern;
+    let mask = Expr::Pattern(Box::new(PatternLookup {
+        pattern: checker.clone(),
+        axis: 2,
+        vector: here(),
+    }));
+    let covered = scene.shader_tree.evaluate(&ctx).principled();
+    let p = covered.map_values(&mut |e| {
+        e.map(&mut |part| (*part == Expr::scalar(MARK)).then(|| mask.clone()))
+    });
+    assert_ne!(p.stack, covered.stack, "the mask is in the stack");
+    let Some((image, notes)) = drawn("covered-graph", &scene, Some(&p)) else {
+        return;
+    };
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_drawn("covered graph", &image, |at| {
+        0.9 - 0.7 * checker.value(2, at).clamp(0., 1.)
+    });
+}
+
 /// A MaterialX graph with surface `S`, given as text, and nodes for it:
 /// `glow`, a grey sRGB picture times one read as a number, and `bent`, a
 /// normal map.
