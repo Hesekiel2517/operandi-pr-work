@@ -5,6 +5,7 @@
 //! from `materialx::tree_standard`), so a node that gains a standard
 //! version there reaches renderers with nothing to do here.
 use operandi_core::materialx::network::{self, NetValue, Network};
+use operandi_core::materialx::network_simplify;
 use operandi_core::render_snapshot::absolute;
 use operandi_core::scene::Scene;
 use operandi_core::shader_eval::{Expr, Input, Principled, SeeThroughKind};
@@ -32,7 +33,11 @@ pub(super) struct Standard {
 pub(super) fn standard(scene: &Scene, p: &Principled, name: &str) -> Result<Standard, String> {
     let (net, mut left_out) = match whole_graph(scene, p)? {
         Some(net) => (net, Vec::new()),
-        None => network::tree_network(scene, &clear_as_opacity(p), name, None)?,
+        None => {
+            let (mut net, notes) = network::tree_network(scene, &clear_as_opacity(p), name, None)?;
+            network_simplify::simplify(&mut net);
+            (net, notes)
+        }
     };
     left_out.retain(|n| !NOT_LOST.contains(&n.as_str()));
     let file = |value: &NetValue| -> Option<String> {

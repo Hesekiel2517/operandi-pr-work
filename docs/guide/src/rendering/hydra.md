@@ -209,6 +209,9 @@ render's notes instead of guessing. Things to expect there:
   each for colour, roughness, metalness, coat, emission, opacity and the
   normal. Blended layers, sheen, subsurface and thin film don't show.
   Other renderers, and Storm on Linux and Windows, get the whole material.
+- **Materials with more than 28 image maps, in Storm on Linux and Windows,**
+  are simplified the same way: graphics drivers limit how many one material
+  can read.
 - **No shadows on the Mac**: Storm lights every surface a light faces,
   whatever stands in between, and the render's notes say "Storm can't
   draw shadows on macOS yet". Storm's shadow maps don't draw with the

@@ -58,12 +58,15 @@ namespace fs = std::filesystem;
 
 namespace operandi_hydra {
 
-bool storm_needs_preview_surface() {
-    if (const char* v = std::getenv("OPERANDI_HYDRA_MATERIALX_IMAGES"); v && *v) return *v == '0';
+size_t storm_picture_limit() {
+    if (const char* v = std::getenv("OPERANDI_HYDRA_MATERIALX_IMAGES"); v && *v) {
+        return *v == '0' ? 0 : BuildOptions::no_limit;
+    }
 #ifdef __APPLE__
-    return true;
+    return 0;
 #else
-    return false;
+    // Storm's own: one for every object, three for a dome light.
+    return 32 - 4;
 #endif
 }
 
@@ -508,7 +511,7 @@ struct NetworkWriter {
     // By "<graph>/<node>", "/<node>" outside every graph.
     std::map<std::string, UsdShadeShader> shaders;
     std::map<std::string, UsdShadeNodeGraph> graphs;
-    bool reads_images = false;
+    size_t pictures = 0;
 
     bool write(const JsObject& json, std::string* why) {
         const JsArray* nodes = array_at(json, "nodes");
@@ -643,7 +646,7 @@ private:
             const std::string type = string_at(in, "type"), text = string_at(in, "value");
             const VtValue value = mtlx_value(type, text);
             if (!value.IsEmpty()) input.Set(value);
-            if (type == "filename" && !text.empty()) reads_images = true;
+            if (type == "filename" && !text.empty()) ++pictures;
         }
         const std::string space = string_at(in, "colorspace", "");
         if (!space.empty()) input.GetAttr().SetColorSpace(TfToken(space));
@@ -700,16 +703,16 @@ public:
         material_.CreateSurfaceOutput(TfToken("mtlx")).ConnectToSource(out);
         for (const SdfPath& p : flat_mtlx_) stage_->RemovePrim(p);
         flat_mtlx_.clear();
-        textured_ = textured_ || w.reads_images;
+        pictures_ = w.pictures;
         return true;
     }
 
-    // Whether any parameter reads an image.
-    bool textured() const { return textured_; }
+    // How many pictures the MaterialX network reads.
+    size_t pictures() const { return pictures_; }
 
     // Leave the MaterialX network out of Storm's choice, so Storm draws
     // the UsdPreviewSurface twin (it prefers a material's MaterialX output;
-    // storm_needs_preview_surface says when that draws black).
+    // storm_picture_limit says when that is needed).
     void prefer_preview_surface() {
         material_.GetPrim().RemoveProperty(TfToken("outputs:mtlx:surface"));
     }
@@ -759,7 +762,7 @@ public:
     void normal_map(const JsObject& read) {
         const std::string file = string_at(read, "image");
         if (file.empty()) return;
-        textured_ = true;
+        ++pictures_;
         UsdShadeShader img = shader("normal_image", "ND_image_vector3");
         img.CreateInput(TfToken("file"), SdfValueTypeNames->Asset).Set(SdfAssetPath(file));
         connect_uv(img, read, "normal");
@@ -858,7 +861,7 @@ private:
                UsdShadeInput& prev, double preview_scale) {
         const std::string file = string_at(read, "image");
         if (file.empty()) return;
-        textured_ = true;
+        ++pictures_;
         const std::string channel = string_at(read, "channel", colour ? "rgb" : "r");
         const std::string space = string_at(read, "colour_space", colour ? "srgb" : "raw");
         const double scale = number_at(read, "scale", 1.0);
@@ -949,7 +952,7 @@ private:
     UsdShadeMaterial material_;
     UsdShadeShader openpbr_;
     UsdShadeShader preview_;
-    bool textured_ = false;
+    size_t pictures_ = 0;
     // The flat form's MaterialX shaders, which `network` replaces.
     std::vector<SdfPath> flat_mtlx_;
 };
@@ -1062,7 +1065,7 @@ std::vector<UsdShadeMaterial> build_materials(const JsObject& json, const BuildO
                 out->notes.push_back(name + ": not carried over: " + TfStringJoin(parts, ", "));
             }
         }
-        if (b.textured() && options.preview_surface_for_textures) {
+        if (b.pictures() > options.picture_limit) {
             b.prefer_preview_surface();
             textured.push_back(name);
         }
@@ -1074,8 +1077,7 @@ std::vector<UsdShadeMaterial> build_materials(const JsObject& json, const BuildO
                              TfStringJoin(approximate, ", "));
     }
     if (!textured.empty()) {
-        out->notes.push_back("Materials with image maps drawn through UsdPreviewSurface (Storm's "
-                             "MaterialX image reads don't draw yet): " +
+        out->notes.push_back("Materials with more image maps than Storm can draw here, drawn simplified: " +
                              TfStringJoin(textured, ", "));
     }
     if (!transmissive.empty()) {

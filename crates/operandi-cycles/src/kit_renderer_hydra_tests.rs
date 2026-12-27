@@ -345,7 +345,7 @@ fn the_hydra_helper_carries_copies_every_light_kind_and_an_image_map() {
         "def CylinderLight",
         "ShapingAPI",
         "float inputs:shaping:cone:angle",
-        "ND_image_color3",
+        "ND_image_color4",
         "UsdUVTexture",
     ] {
         assert!(usda.contains(wanted), "no {wanted} in the stage:\n{usda}");
@@ -387,7 +387,7 @@ fn the_hydra_kit_renders_an_imported_usdz_material_s_maps() {
             file.display()
         );
     }
-    for wanted in ["ND_image_color3", "UsdUVTexture"] {
+    for wanted in ["ND_image_color4", "UsdUVTexture"] {
         assert!(usda.contains(wanted), "no {wanted} in the stage:\n{usda}");
     }
     // Storm gets the whole material, the occlusion map included.
@@ -719,30 +719,32 @@ fn the_hydra_kit_draws_a_materialx_graph_s_colour_map() {
 fn pictured_cube(
     kits: &std::path::Path,
     tag: &str,
-    picture: [u8; 3],
+    pictures: &[[u8; 3]],
     change: impl Fn(&mut operandi_core::shader_tree::Node),
 ) -> (OrsSnapshot, String, [f32; 4]) {
     use operandi_core::shader_tree::{NewLayer, ShaderTreeEdit};
     let dir = temp(tag);
-    let path = dir.join("picture.png");
-    image::RgbImage::from_pixel(4, 4, image::Rgb(picture))
-        .save(&path)
-        .unwrap();
     let mut e = lit_cube();
-    let layer = e.scene.shader_tree.next_id;
-    e.dispatch(Command::ShaderTree(ShaderTreeEdit::Add {
-        layer: NewLayer::ImageMap,
-        selected: Some(4),
-    }))
-    .unwrap();
-    e.dispatch(Command::ShaderTree(ShaderTreeEdit::SetImage {
-        node: layer,
-        image: Some((path.to_string_lossy().into_owned(), 4, 4)),
-    }))
-    .unwrap();
-    let mut node = e.scene.shader_tree.get(layer).unwrap().clone();
-    change(&mut node);
-    e.scene.shader_tree.replace(node).unwrap();
+    for (k, colour) in pictures.iter().enumerate() {
+        let path = dir.join(format!("{k}.png"));
+        image::RgbImage::from_pixel(4, 4, image::Rgb(*colour))
+            .save(&path)
+            .unwrap();
+        let layer = e.scene.shader_tree.next_id;
+        e.dispatch(Command::ShaderTree(ShaderTreeEdit::Add {
+            layer: NewLayer::ImageMap,
+            selected: Some(4),
+        }))
+        .unwrap();
+        e.dispatch(Command::ShaderTree(ShaderTreeEdit::SetImage {
+            node: layer,
+            image: Some((path.to_string_lossy().into_owned(), 4, 4)),
+        }))
+        .unwrap();
+        let mut node = e.scene.shader_tree.get(layer).unwrap().clone();
+        change(&mut node);
+        e.scene.shader_tree.replace(node).unwrap();
+    }
     let scene = e.evaluated(operandi_core::evaluate::Purpose::Final);
     let meshes = scene_meshes(&scene).unwrap();
     let settings = final_settings(&scene, 64, 48, view(), &[]);
@@ -771,7 +773,7 @@ fn storm_blends_a_half_strength_picture() {
         return;
     }
     let Some(kits) = built_kit() else { return };
-    let red = [255, 0, 0];
+    let red = &[[255, 0, 0]];
     let (_, _, full) = pictured_cube(&kits, "full", red, |_| {});
     let (_, usda, half) = pictured_cube(&kits, "half", red, |n| n.layer.opacity = 0.5);
     assert!(usda.contains("ND_mix_color3"), "{usda}");
@@ -786,6 +788,16 @@ fn storm_blends_a_half_strength_picture() {
 }
 
 #[test]
+fn storm_draws_a_material_with_more_pictures_than_it_can_read() {
+    // Past the driver's limit the shader didn't link and the cube was black.
+    let Some(kits) = built_kit() else { return };
+    let many = vec![[255, 0, 0]; 40];
+    let (snap, _, centre) = pictured_cube(&kits, "many", &many, |_| {});
+    assert_eq!(snap.images.len(), 40);
+    assert!(centre[0] > 0.05, "drawn, not black: {centre:?}");
+}
+
+#[test]
 fn a_transparent_amount_picture_cuts_the_right_way_round() {
     use operandi_core::shader_tree::{NodeKind, TextureEffect};
     let Some(kits) = built_kit() else { return };
@@ -796,8 +808,8 @@ fn a_transparent_amount_picture_cuts_the_right_way_round() {
         t.effect = TextureEffect::TransparentAmount;
     };
     // Black: not see-through at all. White: gone.
-    let (snap, _, solid) = pictured_cube(&kits, "solid", [0; 3], see_through);
-    let (_, _, clear) = pictured_cube(&kits, "clear", [255; 3], see_through);
+    let (snap, _, solid) = pictured_cube(&kits, "solid", &[[0; 3]], see_through);
+    let (_, _, clear) = pictured_cube(&kits, "clear", &[[255; 3]], see_through);
     let opacity = snap
         .materials
         .iter()
