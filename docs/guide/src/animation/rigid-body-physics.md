@@ -229,7 +229,7 @@ To hold or pull bodies only where or when something happens (a crate that hangs 
 
 ## See what happened
 
-Short marks just above the cache bar show what happened at each frame: a light mark where bodies hit each other hard (an impact of at least 1 N·s), a red one where a constraint broke. Scripts can read the same list, with the bodies, the place and how hard, with `operandi.physics.events`.
+Short marks just above the cache bar show what happened at each frame: a light mark where bodies hit each other hard (an impact of at least 1 N·s), a red one where a constraint broke. Scripts can read the same list, with the bodies, the place and how hard, with `operandi.physics.events`. `operandi.physics.points` reads where the particles, sand or liquid of one item are at a frame, with their values (see [Simulation rules](simulation-rules.md#scripts)).
 
 ## Keep the result
 

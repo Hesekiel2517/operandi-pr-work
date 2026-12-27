@@ -101,8 +101,18 @@ impl Editor {
     /// Record the live transform tool's change since its last step as one
     /// undo step, then keep the tool live from the result with zero offset.
     /// The center follows a move so the handle stays on the moved
-    /// selection. The 3D tool fields can still refine the saved step.
+    /// selection.
     pub(crate) fn commit_transform_step(&mut self) -> Result<()> {
+        self.end_transform_drag(false)
+    }
+
+    /// [`Self::commit_transform_step`] for a drag in a view: the tool's
+    /// fields keep showing the saved step and can still refine it.
+    pub(crate) fn commit_viewport_transform_step(&mut self) -> Result<()> {
+        self.end_transform_drag(true)
+    }
+
+    fn end_transform_drag(&mut self, editable_in_fields: bool) -> Result<()> {
         // Relax reuses the UV Box handles, but keeps one undo step per
         // Relax session (UVS-1 §3).
         if self
@@ -113,7 +123,7 @@ impl Editor {
         {
             return Ok(());
         }
-        self.finish_transform_step(false, false)?;
+        self.finish_transform_step(false, editable_in_fields)?;
         // A drag that returned to its start may have no step to record,
         // but its modifier override still ends with the drag (UVT-312).
         if let Some(live) = self.session.live.as_mut()

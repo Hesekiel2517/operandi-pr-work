@@ -976,6 +976,8 @@ operandi_state! {
     painting: painting::Painting,
     /// Views showing UV space instead of 3D (uv_view.rs), by view id.
     uv_views: BTreeMap<u32, uv_view::UvView>,
+    /// Which view a transform tool works in (uv_view/tool_view.rs).
+    tool_view: uv_view::ToolView,
     /// UV views whose "3D" button was pressed this frame.
     uv_views_to_close: Vec<u32>,
     /// The open Boolean dialog (BOOL-23) and its refusal notice (BOOL-19).
@@ -2154,6 +2156,9 @@ impl Operandi {
             Command::ActivatePreset(id) => id == operandi_core::tool_preset::BEND_ROW,
             _ => false,
         } && self.is_uv_view(self.active_view);
+        if matches!(&c, Command::Activate(_) | Command::ActivatePreset(_)) {
+            self.note_tool_started();
+        }
         let undo = matches!(c, Command::Undo);
         let redo = matches!(c, Command::Redo);
         let ok = self.run_ok_inner(c);
@@ -3555,11 +3560,11 @@ impl Operandi {
                         location,
                     };
                     let event_commands = self.key_event_commands(&scope, press);
-                    // #1851: holding Select More continues the selection.
-                    // Resolve the normal binding first, respecting remaps and
-                    // panel scope. Tool toggles and other keys remain one-shot.
+                    // #1851, #2619: resolve the normal binding first, so
+                    // remaps and panel scope hold for a held key too.
                     if *repeat
-                        && !matches!(event_commands.as_slice(), [command] if command == "Select More")
+                        && !matches!(event_commands.as_slice(),
+                            [command] if input_devices::key_dispatch::repeats_while_held(command))
                     {
                         continue;
                     }
@@ -3624,6 +3629,7 @@ impl Operandi {
             }
             let before = self.editor.session.active_task();
             let line = self.action_center_key_line(&c);
+            self.tool_view.hovered = scope.pointer_over_view.then_some(scope.hovered_view);
             self.execute_from(operandi_core::Source::Key, &line);
             if let Some(&(_, key)) = command_keys.iter().find(|(a, _)| *a == c) {
                 if c == "Drop" {
@@ -4468,6 +4474,7 @@ fn main() -> eframe::Result {
         viewport: window
             .apply(egui::ViewportBuilder::default())
             .with_app_id("org.operandi.rust.m15.dev"),
+        event_loop_builder: Some(input_devices::window_menu_key::hook()),
         ..Default::default()
     };
     // The logo Dock tile as the window/Dock icon.

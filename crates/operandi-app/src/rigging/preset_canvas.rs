@@ -223,19 +223,19 @@ fn preset_box(
             why,
         );
         if r.exposed {
-            p.label_colour = Some(super::schematic_look::MARK);
+            p.label_colour = Some(crate::node_canvas::schematic_look::MARK);
         }
         ports.push(p);
     }
     let stripe = match n.role {
-        Role::Layer => Some(super::schematic_look::STEP_STRIPE),
-        Role::Falloff => Some(super::schematic_look::FALLOFF_STRIPE),
-        Role::Tool => Some(super::schematic_look::LINK_STRIPE),
+        Role::Layer => Some(crate::node_canvas::schematic_look::STEP_STRIPE),
+        Role::Falloff => Some(crate::node_canvas::schematic_look::FALLOFF_STRIPE),
+        Role::Tool => Some(crate::node_canvas::schematic_look::LINK_STRIPE),
         Role::Preset => None,
     };
-    let mut look = super::schematic_look::node_look(ui.visuals().text_color(), stripe);
+    let mut look = crate::node_canvas::schematic_look::node_look(ui.visuals().text_color(), stripe);
     if n.role == Role::Preset {
-        look.header = Some(super::schematic_look::LOCKED_HEADER);
+        look.header = Some(crate::node_canvas::schematic_look::LOCKED_HEADER);
     }
     CanvasBox {
         id: BoxId::new(&n.key),
@@ -246,7 +246,7 @@ fn preset_box(
         icon: None,
         header_h: HEADER_H,
         look: BoxLook {
-            fill: super::schematic_look::NODE_FILL,
+            fill: crate::node_canvas::schematic_look::NODE_FILL,
             locked: !g.editable,
             badge: n.place.map(|p| Badge::Number(p as u32)),
             ..look
@@ -390,7 +390,7 @@ impl Operandi {
     /// NG-298: a factory preset's banner, with Duplicate.
     fn preset_read_only_banner(&mut self, ui: &mut Ui, id: &str) {
         ui.horizontal(|ui| {
-            ui.colored_label(super::schematic_look::MARK, pg::READ_ONLY);
+            ui.colored_label(crate::node_canvas::schematic_look::MARK, pg::READ_ONLY);
             if ui
                 .button("Duplicate")
                 .on_hover_text("Make your own editable copy\noperandi.toolPreset.duplicate")
@@ -771,7 +771,7 @@ fn paint_notes(
             egui::Align2::LEFT_CENTER,
             note,
             font.clone(),
-            super::schematic_look::PORT_TEXT,
+            crate::node_canvas::schematic_look::PORT_TEXT,
         );
     }
 }

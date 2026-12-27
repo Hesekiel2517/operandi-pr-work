@@ -218,6 +218,7 @@ impl ParticleWorld {
                         && !(sys.emitters.iter())
                             .any(|e| matches!(e.source, EmitterSource::Elements { .. }))
                         && !sys.keep_apart
+                        && !sys.drag_by_size
                         && !(sys.push_bodies && sys.collide)
                         && !(sys.collide && !(sheets.is_empty() && strands.is_empty()))
                         && !(setup.rules.iter())
@@ -722,7 +723,6 @@ impl ParticleWorld {
             self.forces
                 .pushes_on_points(&probes, (Some(&p.values), air), frame, t, h)
         };
-        let drag = 1.0 / (1.0 + s.drag * h);
         for i in 0..p.len() {
             if p.values.value(SLEEP, i) > 0.5 {
                 p.velocities[i] = [0.0; 3];
@@ -737,7 +737,7 @@ impl ParticleWorld {
                 v = add(v, push.linear);
                 p.spins[i] = add(p.spins[i], push.angular);
             }
-            v = scale(v, drag);
+            v = scale(v, 1.0 / (1.0 + drag_rate(s, p.scales[i]) * h));
             p.velocities[i] = v;
             p.positions[i] = add(p.positions[i], scale(v, h));
             p.orientations[i] = integrate(p.orientations[i], p.spins[i], h);
@@ -1059,6 +1059,20 @@ fn first_touch(
         return None;
     }
     Some(ray.point_at(hit.time_of_impact) + hit.normal.normalize() * (radius * 0.99))
+}
+
+/// The smallest size [`drag_rate`] divides by, so a particle of size 0
+/// isn't slowed infinitely fast.
+const DRAG_SIZE_FLOOR: f32 = 1.0e-3;
+
+/// How fast the air slows a particle of size `size`, 1/s: the system's
+/// Drag, over the size squared with Drag by Size.
+fn drag_rate(s: &ParticleSystemDesc, size: f32) -> f32 {
+    if s.drag_by_size {
+        s.drag / size.max(DRAG_SIZE_FLOOR).powi(2)
+    } else {
+        s.drag
+    }
 }
 
 /// Passes of [`keep_apart`] per substep.

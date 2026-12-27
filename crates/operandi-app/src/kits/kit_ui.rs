@@ -73,6 +73,11 @@ impl KitUi {
         self.names.get(id).map_or(id, String::as_str).to_owned()
     }
 
+    /// Whether kit `id` is on.
+    pub(crate) fn is_on(&self, id: &str) -> bool {
+        self.names.contains_key(id)
+    }
+
     /// The `[[python.command]]`s that work without arguments, by the line
     /// that runs them, with their labels. The others get theirs from the
     /// kit's own panel.

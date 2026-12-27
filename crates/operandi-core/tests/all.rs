@@ -111,6 +111,8 @@ mod action_center_islands;
 mod action_center_local_axes;
 #[path = "action_center_local_edges.rs"]
 mod action_center_local_edges;
+#[path = "action_center_lone_edges.rs"]
+mod action_center_lone_edges;
 #[path = "action_center_rulebook.rs"]
 mod action_center_rulebook;
 #[cfg(operandi_specs)]
@@ -367,6 +369,10 @@ mod edge_chamfer_boundary_extend;
 mod edge_chamfer_flat_ends;
 #[path = "edge_chamfer_mitering.rs"]
 mod edge_chamfer_mitering;
+#[path = "edge_chamfer_pocket.rs"]
+mod edge_chamfer_pocket;
+#[path = "edge_chamfer_stop.rs"]
+mod edge_chamfer_stop;
 #[path = "edge_commands.rs"]
 mod edge_commands;
 #[path = "edge_delete_border_points.rs"]
@@ -619,6 +625,8 @@ mod kit_materials;
 mod kit_meshop_bulk;
 #[path = "kit_packages.rs"]
 mod kit_packages;
+#[path = "kit_partial.rs"]
+mod kit_partial;
 #[path = "kit_reach.rs"]
 mod kit_reach;
 #[path = "kit_reference.rs"]
@@ -1062,6 +1070,10 @@ mod physics_cloth;
 mod physics_cloth_attach;
 #[path = "physics_cloth_meeting.rs"]
 mod physics_cloth_meeting;
+#[path = "physics_cloth_start_velocity.rs"]
+mod physics_cloth_start_velocity;
+#[path = "physics_color_by.rs"]
+mod physics_color_by;
 #[path = "physics_constraint_axes.rs"]
 mod physics_constraint_axes;
 #[path = "physics_constraint_follow.rs"]
@@ -1118,6 +1130,8 @@ mod physics_ocean;
 mod physics_pace;
 #[path = "physics_particle_display.rs"]
 mod physics_particle_display;
+#[path = "physics_particle_drag.rs"]
+mod physics_particle_drag;
 #[path = "physics_particle_push.rs"]
 mod physics_particle_push;
 #[path = "physics_particles.rs"]

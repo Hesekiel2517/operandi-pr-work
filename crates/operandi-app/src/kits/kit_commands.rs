@@ -163,6 +163,9 @@ impl Operandi {
         added.extend(self.sync_kit_sections(&found, &state));
         added.extend(self.sync_kit_keys(&found, &state));
         added.extend(self.sync_kit_tool_pictures(&found, &state));
+        if self.show_bindings {
+            self.note_input_map_kits();
+        }
         problems.extend(added.iter().map(|(id, why)| format!("Kit {id}: {why}")));
         self.kits.problems.extend(added);
         problems.extend(self.sync_kit_pythons(&found, &state, restart));

@@ -29,6 +29,7 @@ pub mod point_set;
 pub mod push_apart;
 pub mod radial;
 pub mod replica_carry;
+pub mod replica_point_maps;
 pub mod replicator;
 pub mod stitch;
 pub mod stitch_holes;

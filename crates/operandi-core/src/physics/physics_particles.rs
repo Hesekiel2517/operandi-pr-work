@@ -61,6 +61,11 @@ pub struct ParticleSystem {
     pub mass: f64,
     /// How fast the air slows particles, 1/s.
     pub drag: f64,
+    /// Drag is the rate at size 1 and a particle of size `s` is slowed at
+    /// Drag / s², as air slows a small drop more than a big one; off,
+    /// every size is slowed alike (scene feature `particle_drag_by_size`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drag_by_size: bool,
     /// How much of the solver's gravity pulls (1: all of it).
     pub gravity_scale: f64,
     /// Bounce off bodies; off, particles pass through them.
@@ -90,6 +95,9 @@ pub struct ParticleSystem {
     /// read it, so changing it keeps the cache.
     #[serde(skip_serializing_if = "is_one")]
     pub display_size: f64,
+    /// Shows the particles in colours by a value (only the drawing).
+    #[serde(skip_serializing_if = "crate::physics_point_values::ColorByValue::is_default")]
+    pub color_by: Box<crate::physics_point_values::ColorByValue>,
 }
 
 fn is_one(v: &f64) -> bool {
@@ -121,6 +129,7 @@ impl Default for ParticleSystem {
             radius: 0.05,
             mass: 0.1,
             drag: 0.1,
+            drag_by_size: false,
             gravity_scale: 1.0,
             collide: true,
             bounce: 0.3,
@@ -133,6 +142,7 @@ impl Default for ParticleSystem {
             keep_apart: false,
             push_bodies: false,
             display_size: 1.0,
+            color_by: Default::default(),
         }
     }
 }
@@ -382,6 +392,7 @@ pub enum SystemEdit {
     Radius(f64),
     Mass(f64),
     Drag(f64),
+    DragBySize(bool),
     GravityScale(f64),
     Collide(bool),
     Bounce(f64),
@@ -391,6 +402,7 @@ pub enum SystemEdit {
     KeepApart(bool),
     PushBodies(bool),
     DisplaySize(f64),
+    Color(crate::physics_point_values::ColorEdit),
     MaxParticles(u32),
     Prototypes(u32),
     Seed(u32),
@@ -417,10 +429,12 @@ impl SystemEdit {
             SystemEdit::Bounce(_) => "Particle Bounce",
             SystemEdit::Friction(_) => "Particle Friction",
             SystemEdit::Roll(_) => "Particle Roll",
+            SystemEdit::DragBySize(_) => "Particle Drag by Size",
             SystemEdit::DieOnHit(_) => "Die on Hit",
             SystemEdit::KeepApart(_) => "Keep Apart",
             SystemEdit::PushBodies(_) => "Particle Push Bodies",
             SystemEdit::DisplaySize(_) => "Particle Display Size",
+            SystemEdit::Color(c) => c.label(),
             SystemEdit::MaxParticles(_) => "Max Particles",
             SystemEdit::Prototypes(_) => "Prototypes",
             SystemEdit::Seed(_) => "Particle Seed",
@@ -440,6 +454,7 @@ impl SystemEdit {
                 let (lo, hi) = DISPLAY_SIZE_RANGE;
                 between("Display Size", *v, lo, hi)
             }
+            SystemEdit::Color(c) => c.check(),
             SystemEdit::MaxParticles(v) if !(1..=MAX_ALIVE).contains(v) => {
                 Err(format!("Max Particles must be between 1 and {MAX_ALIVE}"))
             }
@@ -462,10 +477,12 @@ impl SystemEdit {
             SystemEdit::Bounce(v) => s.bounce = *v,
             SystemEdit::Friction(v) => s.friction = *v,
             SystemEdit::Roll(v) => s.roll = *v,
+            SystemEdit::DragBySize(v) => s.drag_by_size = *v,
             SystemEdit::DieOnHit(v) => s.die_on_hit = *v,
             SystemEdit::KeepApart(v) => s.keep_apart = *v,
             SystemEdit::PushBodies(v) => s.push_bodies = *v,
             SystemEdit::DisplaySize(v) => s.display_size = *v,
+            SystemEdit::Color(c) => c.apply(&mut s.color_by),
             SystemEdit::MaxParticles(v) => s.max_particles = *v,
             SystemEdit::Prototypes(v) => s.prototypes = *v,
             SystemEdit::Seed(v) => s.seed = *v,
@@ -980,6 +997,11 @@ pub fn with_particles(scene: &Scene) -> Option<Scene> {
 
 /// Whether a Particle Emitter emits from water crests or has a Crest Foam
 /// of its own (`scene-features/water_crests.feature`).
+/// Whether a Particles item of `scene` has Drag by Size on.
+pub(crate) fn has_drag_by_size(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| item.particles().is_some_and(|s| s.drag_by_size))
+}
+
 pub(crate) fn has_water_crests(scene: &Scene) -> bool {
     (scene.items.iter()).any(|item| {
         item.particle_emitter()
