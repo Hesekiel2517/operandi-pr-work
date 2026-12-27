@@ -345,13 +345,12 @@ fn each_cell_has_its_own_randoms() {
                 .collect();
             pairs.sort_unstable();
             pairs.dedup();
-            let count = |k: fn(&([u64; 3], [u64; 3])) -> [u64; 3]| {
-                let mut v: Vec<_> = pairs.iter().map(k).collect();
-                v.sort_unstable();
-                v.dedup();
-                v.len()
+            let count = |colours: Vec<[u64; 3]>| {
+                let different: std::collections::BTreeSet<_> = colours.into_iter().collect();
+                different.len()
             };
-            let (tree, here) = (count(|p| p.0), count(|p| p.1));
+            let (tree, here) = pairs.iter().copied().unzip();
+            let (tree, here) = (count(tree), count(here));
             assert_eq!((tree, here), (pairs.len(), pairs.len()), "{p:?} {axis}");
             assert!(tree > 3, "{p:?} {axis}: {tree} cells");
         }

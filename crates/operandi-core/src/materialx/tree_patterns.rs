@@ -296,7 +296,7 @@ impl G {
         self.op("modulo", x, f(by))
     }
     /// How far `x` is from the middle of its unit, signed (one read).
-    fn from_middle(&mut self, x: S) -> S {
+    fn off_middle(&mut self, x: S) -> S {
         let m = self.modulo(x, 1.);
         self.sub(m, f(0.5))
     }
@@ -434,7 +434,7 @@ fn grid(g: &mut G, kind: GridType, [width, transition]: [f64; 2], axis: u8) -> S
     let half = width * 0.5;
     // `line_dist` of a coordinate.
     let clear = |g: &mut G, x: S, scale: f64| {
-        let m = g.from_middle(x);
+        let m = g.off_middle(x);
         let d = g.unary("absval", m);
         let d = g.line(d, scale, 0.);
         g.uncover(d, half, transition)
@@ -486,7 +486,7 @@ fn hex_depths(g: &mut G, axis: u8) -> [S; 2] {
     let tall = 3f64.sqrt();
     [0., 0.5].map(|shift| {
         let x = g.plane(axis, 0, 1., -shift);
-        let x = g.from_middle(x);
+        let x = g.off_middle(x);
         let x = g.unary("absval", x);
         let y = g.plane(axis, 1, 1., -shift * tall);
         let y = g.modulo(y, tall);
@@ -526,7 +526,7 @@ fn dot_distance(g: &mut G, kind: DotsType, axis: u8) -> S {
             return g.length3(p);
         }
     };
-    let (x, y) = (g.from_middle(u), g.from_middle(v));
+    let (x, y) = (g.off_middle(u), g.off_middle(v));
     g.length2(x, y)
 }
 
@@ -786,7 +786,7 @@ fn weave(g: &mut G, width: f64, roundness: f64, axis: u8) -> S {
     // and its shading there (0 where it doesn't).
     let yarn = |g: &mut G, k: usize| {
         let x = g.plane(axis, k, 2., 0.);
-        let x = g.from_middle(x);
+        let x = g.off_middle(x);
         let x = g.unary("absval", x);
         let x = g.mul(x, f(1. / half));
         let on = g.cond("ifgreatereq", "float", x.clone(), f(1.), f(0.), f(1.));
@@ -989,7 +989,7 @@ fn ramp(
         v.resize(4, "0".into());
         S::V(v.join(", "))
     };
-    let through: Vec<(S, &[(f64, f64, [f64; 3])])> = steps
+    let through: Vec<(S, &[_])> = steps
         .chunks(4)
         .map(|chunk| {
             let x = g.axis(0);
