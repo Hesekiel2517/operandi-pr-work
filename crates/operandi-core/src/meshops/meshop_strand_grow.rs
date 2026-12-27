@@ -71,7 +71,7 @@ const CURL_RAMP: f64 = 0.1;
 const NO_COMB: f64 = 1.0e-6;
 /// The share of its length over which a combed strand turns from the
 /// normal to the comb (smoothly, starting along the normal).
-const LIE_DOWN: f64 = 0.15;
+const LIE_DOWN: f64 = 0.3;
 /// How much of its height above the surface (up to a step) a combed
 /// strand settles back per step.
 const SETTLE: f64 = 0.5;
@@ -402,7 +402,9 @@ impl StrandGrowOp {
                 // hangs along it: no push out, no settle.
                 let f = (normal.dot(comb) / HANG_BAND).clamp(0.0, 1.0);
                 let hang = f * f * (3.0 - 2.0 * f);
-                let settle = (height / step).min(1.0) * SETTLE * w * (1.0 - hang);
+                // Settling starts as the turn does, so the root doesn't
+                // hook back onto the surface after its first step.
+                let settle = (height / step).min(1.0) * SETTLE * w * t * (1.0 - hang);
                 normal * ((1.0 - w) * (1.0 - hang) - settle) + flat.normalize() * w
             } else {
                 normal

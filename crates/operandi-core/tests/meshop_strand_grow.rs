@@ -356,11 +356,12 @@ fn combed_strands_follow_a_curved_surface() {
     let mut highest = 0.0_f64;
     for s in lines(&m).iter().filter(|s| s[0].y > 0.1) {
         // Past its first quarter a strand lies close to the ball while
-        // the ball faces up; below its middle it falls straight.
+        // the ball faces up; well below its middle (past the band where
+        // it blends into hanging) it falls straight.
         for p in s[s.len() / 4..].iter().filter(|p| p.y > 0.0) {
             highest = highest.max(p.length() - r);
         }
-        let low: Vec<&glam::DVec3> = s.iter().filter(|p| p.y < -0.05).collect();
+        let low: Vec<&glam::DVec3> = s.iter().filter(|p| p.y < -0.16).collect();
         for pair in low.windows(2) {
             let way = (*pair[1] - *pair[0]).normalize();
             assert!(
@@ -413,4 +414,26 @@ fn hair_from_above_and_below_the_widest_point_meets_without_a_step() {
             "no step between root bands: {bands:?}"
         );
     }
+}
+
+#[test]
+fn combed_roots_bend_gently_instead_of_hooking() {
+    // A ball combed down at Lean 0.6 in eight segments: no strand turns
+    // sharply between its first and second step (before, many went
+    // straight out one step and then hooked down onto the ball).
+    let ball = operandi_core::preset::matcap::sphere(48, 24, "").unwrap();
+    let m = grown_on(
+        ball,
+        json!({ "count": 1000, "length": 0.4, "segments": 8, "lean": 0.6,
+                "keepSurface": false }),
+    );
+    let mut sharpest = 0.0_f64;
+    for s in lines(&m).iter().filter(|s| s[0].y > 0.0) {
+        let (a, b) = ((s[1] - s[0]).normalize(), (s[2] - s[1]).normalize());
+        sharpest = sharpest.max(a.angle_between(b).to_degrees());
+    }
+    assert!(
+        sharpest < 40.0,
+        "roots bend at most 40° between their first steps: {sharpest:.1}°"
+    );
 }
