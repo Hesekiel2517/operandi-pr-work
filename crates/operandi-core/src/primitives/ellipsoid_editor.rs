@@ -32,18 +32,8 @@ impl Editor {
         // PNM-02..04, PNM-D1: find or make the mesh.
         let target = self.primitive_target()?;
         self.ellipsoid_target(target)?;
-        if self
-            .presets
-            .get::<crate::EllipsoidPreset>()
-            .radius
-            .to_array()
-            .contains(&0.)
-        {
-            // Spec: EA-Q01
-            return Err(
-                "Can't resume an Ellipsoid with zero radius; use Reset or enter the values".into(),
-            );
-        }
+        // A flat base kept by Drop leaves a zero radius behind. Like the Cone,
+        // the tool still opens: the next drag sets every size (#2668).
         self.session.ellipsoid = Some(NumericEllipsoid::armed(
             target,
             self.presets.get::<crate::EllipsoidPreset>().clone(),
