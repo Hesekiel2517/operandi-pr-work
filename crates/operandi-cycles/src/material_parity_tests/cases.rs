@@ -9,6 +9,7 @@
 //! A new layer type stops this file compiling (`tested_by`): add
 //! cases for it.
 use super::*;
+use glam::DVec2;
 use operandi_core::backdrop::ImageColorspace;
 use operandi_core::curves::CurveKind;
 use operandi_core::gradient::{Curve, Gradient, GradientInput, Key, KeyShape};
@@ -92,9 +93,16 @@ fn cube() -> Editor {
     let mut e = Editor::default();
     e.dispatch(Command::NewMesh).unwrap();
     let mut mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0).unwrap();
-    for f in &mut mesh.faces {
+    // Each side has its own third by third of the UV square: a bake needs
+    // UVs that don't overlap.
+    for (k, f) in mesh.faces.iter_mut().enumerate() {
+        let corner = DVec2::new((k % 3) as f64, (k / 3) as f64);
         let corners = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
-        f.uv = Some(corners.map(glam::DVec2::from_array).to_vec());
+        f.uv = Some(
+            corners
+                .map(|c| (corner + DVec2::from_array(c)) / 3.)
+                .to_vec(),
+        );
     }
     for p in 0..mesh.vertices.len() as u32 {
         let v = f64::from(p) / 8.;
