@@ -1,0 +1,162 @@
+use super::*;
+use crate::materialx::doc::{Document, Element};
+use crate::materialx::{cycles, stdlib};
+use std::collections::BTreeSet;
+
+const PICTURE: &str = "picture.png";
+
+fn wire(input: &str, ty: &str, from: &str) -> Port {
+    Port {
+        name: input.into(),
+        ty: ty.into(),
+        nodename: Some(from.into()),
+        ..Port::default()
+    }
+}
+
+fn node(category: &str, name: &str, ty: &str, inputs: Vec<Port>) -> Element {
+    Element {
+        category: category.into(),
+        name: name.into(),
+        ty: ty.into(),
+        inputs,
+        ..Element::default()
+    }
+}
+
+/// The surface input that shows what a node of type `ty` gives.
+fn shown_by(kind: &Kind) -> (&'static str, &'static str) {
+    match (kind.category, kind.ty) {
+        ("normalmap", _) => ("geometry_normal", "vector3"),
+        (_, "float") => ("specular_roughness", "float"),
+        _ => ("base_color", "color3"),
+    }
+}
+
+/// A graph holding a new node of kind `kind`, wired so that it shows. A
+/// picture node reads `picture`.
+fn graph_with(kind: &Kind, picture: &str) -> Document {
+    let mut inputs = starting_inputs(kind);
+    for p in inputs.iter_mut().filter(|p| p.name == "file") {
+        p.value = Some(picture.into());
+    }
+    let added = node(kind.category, "added", kind.ty, inputs);
+    let mut elements = vec![added];
+    let surface = if kind.ty == "surfaceshader" {
+        "added"
+    } else {
+        // Texture coordinates show through a pattern that reads them.
+        let from = if kind.ty == "vector2" {
+            let read = vec![wire("texcoord", "vector2", "added")];
+            elements.push(node("checkerboard", "pattern", "color3", read));
+            "pattern"
+        } else {
+            "added"
+        };
+        let (input, ty) = shown_by(kind);
+        let read = vec![wire(input, ty, from)];
+        elements.push(node("open_pbr_surface", "surface", "surfaceshader", read));
+        "surface"
+    };
+    let read = vec![wire("surfaceshader", "surfaceshader", surface)];
+    elements.push(node("surfacematerial", "M", "material", read));
+    Document {
+        elements,
+        version: "1.39".into(),
+        ..Document::default()
+    }
+}
+
+#[test]
+fn the_list_adds_pictures_and_a_surface_to_the_boards() {
+    for (category, ty) in [
+        ("open_pbr_surface", "surfaceshader"),
+        ("image", "color3"),
+        ("image", "float"),
+        ("tiledimage", "color3"),
+        ("noise3d", "color3"),
+    ] {
+        assert!(graph_kind(category, ty).is_some(), "{category} {ty}");
+    }
+    // The material board's own list is as it was.
+    assert!(crate::node_view::kind("image", "color3").is_none());
+    let mut seen = BTreeSet::new();
+    for k in graph_kinds() {
+        assert!(seen.insert((k.category, k.ty)), "{} twice", k.label);
+    }
+    let labels: BTreeSet<_> = graph_kinds().map(|k| k.label).collect();
+    assert_eq!(labels.len(), seen.len(), "two entries share a label");
+}
+
+/// Hydra renderers know MaterialX's own nodes, by definition name.
+#[test]
+fn every_entry_is_a_standard_node() {
+    for k in graph_kinds() {
+        let def = stdlib::standard_def(k.nodedef)
+            .or_else(|| stdlib::nodedef_named(k.nodedef))
+            .unwrap_or_else(|| panic!("{} isn't a MaterialX definition", k.nodedef));
+        assert_eq!(
+            def.attrs.get("node").map(String::as_str),
+            Some(k.category),
+            "{}",
+            k.nodedef
+        );
+        let gives = def.outputs.first().map_or(def.ty.as_str(), |o| &o.ty);
+        assert_eq!(gives, k.ty, "{}", k.nodedef);
+        for p in starting_inputs(k) {
+            assert!(def.input(&p.name).is_some(), "{} {}", k.label, p.name);
+        }
+    }
+}
+
+#[test]
+fn every_entry_draws_in_cycles_and_the_3d_view() {
+    let mut wrong = Vec::new();
+    for k in graph_kinds() {
+        for picture in ["", PICTURE] {
+            let doc = graph_with(k, picture);
+            let folder = std::path::Path::new("/pictures");
+            let flat = match cycles::translate(&doc, Some("M"), folder) {
+                Ok(t) => t.graph,
+                Err(r) => {
+                    wrong.push(format!("{}: Cycles: {r}", k.label));
+                    continue;
+                }
+            };
+            let view =
+                crate::graph_view::surface(&flat, &[], &Default::default(), &mut |_| Some(1));
+            match view {
+                None => wrong.push(format!("{}: no surface in the 3D view", k.label)),
+                Some(v) if !v.missing.is_empty() => {
+                    wrong.push(format!("{}: 3D view: {:?}", k.label, v.missing))
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The picture itself reaches the renderer, read as colour or as data.
+#[test]
+fn a_picked_picture_is_read_in_its_own_color_space() {
+    for k in graph_kinds().filter(|k| !starting_inputs(k).is_empty()) {
+        let doc = graph_with(k, PICTURE);
+        let folder = std::path::Path::new("/pictures");
+        let flat = cycles::translate(&doc, Some("M"), folder).unwrap().graph;
+        let i = flat
+            .nodes
+            .iter()
+            .position(|n| n.cycles == "image_texture")
+            .unwrap_or_else(|| panic!("{} reads no picture", k.label));
+        let Some(crate::node_graph::FlatValue::Text(space)) = flat.value(i, "Colorspace") else {
+            panic!("{} has no color space", k.label)
+        };
+        let want = if k.ty == "color3" {
+            "__builtin_srgb"
+        } else {
+            "data"
+        };
+        assert_eq!(space, want, "{}", k.label);
+    }
+}

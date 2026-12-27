@@ -25,7 +25,7 @@ fn library() -> &'static Vec<Document> {
 }
 
 /// A bundled node definition by its name.
-pub(super) fn nodedef_named(name: &str) -> Option<&'static Element> {
+pub(crate) fn nodedef_named(name: &str) -> Option<&'static Element> {
     nodedef_by_name(name)
 }
 
