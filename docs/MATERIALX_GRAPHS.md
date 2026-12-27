@@ -18,6 +18,7 @@ reference application or the research side's tree-to-USD work.
 |---|---|---|
 | Reader | `operandi-core/src/materialx/doc.rs` | `.mtlx` text to plain data |
 | Writer | `materialx/write.rs` | one material and what it reads back to text, prefixes folded |
+| Lossless text | `materialx/source.rs` | a stored graph's own text, edited in place: comments, slider ranges, positions and unwired nodes stay |
 | Translator | `materialx/cycles.rs` | a material to Cycles nodes (`node_graph::FlatGraph`), constants folded |
 | Graph layer | `materialx/graph.rs` | a material the tree can't show as a Node Material layer with a MaterialX graph |
 | New graph | `nodes/new_graph.rs` | the graph a new Node Material layer starts with: an `open_pbr_surface` wired to the output |

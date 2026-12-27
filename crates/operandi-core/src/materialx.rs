@@ -36,6 +36,7 @@ pub mod network_pictures;
 pub mod network_simplify;
 mod openpbr_mix;
 pub mod saved;
+pub mod source;
 pub mod stdlib;
 pub mod tree;
 pub mod tree_graph_layer;
@@ -69,12 +70,16 @@ pub(crate) fn check_file_size(bytes: u64) -> Result<()> {
 
 /// Read and parse a `.mtlx` file.
 pub fn read(path: &Path) -> Result<doc::Document> {
+    doc::parse(&read_text(path)?)
+}
+
+/// A `.mtlx` file's text.
+fn read_text(path: &Path) -> Result<String> {
     let size = std::fs::metadata(path)
         .map_err(|e| format!("{}: {e}", path.display()))?
         .len();
     check_file_size(size).map_err(|e| format!("{}: {e}", path.display()))?;
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    doc::parse(&text)
+    std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// The materials a file holds, by name.
@@ -93,9 +98,10 @@ pub fn material_preset(
     material: Option<&str>,
     size_of: &dyn Fn(&Path) -> Option<(u32, u32)>,
 ) -> Result<(Preset, Vec<String>)> {
-    let doc = read(path)?;
+    let text = read_text(path)?;
+    let doc = doc::parse(&text)?;
     let folder = path.parent().unwrap_or(Path::new(""));
-    import::preset(&doc, material, folder, size_of)
+    import::preset_from_text(&doc, &text, material, folder, size_of)
 }
 
 /// How `file` is written in a `.mtlx` file saved in `folder`: relative when
