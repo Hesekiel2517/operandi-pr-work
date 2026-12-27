@@ -233,7 +233,7 @@ Ripples, as a number: Size: roughness isn't sent
 Ripples, as a number: Trough Alpha: roughness is sent as one flat value
 Ripples, as a number: Trough Value: roughness is sent as one flat value
 Ripples, as a number: Wavelength: roughness isn't sent
-Weave, as a colour: Bias: base_color isn't sent
+Weave, as a colour: Bias: base_color is sent as one flat value
 Weave, as a colour: Gain: base_color isn't sent
 Weave, as a colour: Gap Alpha: base_color is sent as one flat value
 Weave, as a colour: Gap Color: base_color is sent as one flat value
@@ -242,7 +242,7 @@ Weave, as a colour: Size: base_color isn't sent
 Weave, as a colour: Yarn Alpha: base_color is sent as one flat value
 Weave, as a colour: Yarn Color: base_color is sent as one flat value
 Weave, as a colour: Yarn Width: base_color isn't sent
-Weave, as a number: Bias: roughness isn't sent
+Weave, as a number: Bias: roughness is sent as one flat value
 Weave, as a number: Gain: roughness isn't sent
 Weave, as a number: Gap Alpha: roughness is sent as one flat value
 Weave, as a number: Gap Value: roughness is sent as one flat value
