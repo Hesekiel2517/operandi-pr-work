@@ -231,10 +231,7 @@ impl Out<'_> {
                 .push(format!("{}: image adjustments left out", layer.name));
         }
         let path = Path::new(&pic.path);
-        let file = path
-            .strip_prefix(self.folder)
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| pic.path.clone());
+        let file = super::written_path(path, self.folder);
         let space = space_of(path, colour && !normal);
         let texcoord = self.placement(layer, t);
         let channel = match s.swizzle {
@@ -491,8 +488,7 @@ fn place_pictures(e: &mut super::doc::Element, from: &Path, to: &Path) {
             continue;
         };
         let whole = from.join(format!("{}{value}", p.fileprefix));
-        let placed = whole.strip_prefix(to).unwrap_or(&whole);
-        *value = placed.to_string_lossy().into_owned();
+        *value = super::written_path(&whole, to);
         p.fileprefix.clear();
     }
     for c in &mut e.children {

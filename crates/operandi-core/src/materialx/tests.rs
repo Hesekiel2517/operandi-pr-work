@@ -1037,6 +1037,24 @@ fn a_group_of_only_a_graph_exports_the_graph_and_finds_its_pictures() {
 }
 
 #[test]
+fn picture_paths_are_written_with_forward_slashes() {
+    // As on Windows, whichever system runs this.
+    assert_eq!(
+        with_slashes(r"materials\maps/c.png", '\\'),
+        "materials/maps/c.png"
+    );
+    assert_eq!(with_slashes(r"C:\maps\c.png", '\\'), "C:/maps/c.png");
+    // Elsewhere a backslash is part of the name.
+    assert_eq!(with_slashes(r"maps/a\b.png", '/'), r"maps/a\b.png");
+    // Built with this system's own separator, so Windows checks it too.
+    let folder = Path::new("scenes").join("shot");
+    let file = folder.join("maps").join("c.png");
+    assert_eq!(written_path(&file, &folder), "maps/c.png");
+    let elsewhere = Path::new("other").join("c.png");
+    assert_eq!(written_path(&elsewhere, &folder), "other/c.png");
+}
+
+#[test]
 fn a_four_part_colour_keeps_its_constant_alpha_beside_a_wired_part() {
     for red in [r#"value="0.5""#, r#"nodename="n""#] {
         let text = format!(
