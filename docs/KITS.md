@@ -35,6 +35,17 @@ in `[kit]`; an older Operandi refuses it with "needs Operandi 0.2.0 or
 newer", and the install dialog shows "Works with Operandi 0.2.0 or newer"
 ([kit.toml reference](guide/src/kits/manifest.md#which-operandi-min_operandi)).
 
+## Mistakes in kit.toml
+
+The manifest is strict: a mistake is reported, never ignored. For an
+**installed** kit, a mistake in a `[[command]]`, `[[python.command]]`,
+`[[menu]]`, `[[panel]]`, `[[view]]`, `[[properties]]`, `[[form]]` or
+`[[keymap]]` row leaves out that row, whole, and lists it as a problem
+(`kits/kit_partial.rs`). What runs a left-out command goes with it: menu
+entries, keys, buttons, and `[[command]]`s with it among their lines. A
+mistake anywhere else stops the kit, and so does a kit that needs a newer
+API or Operandi. Installing and packing refuse any mistake.
+
 ## Kit reach
 
 Every kind of thing Operandi has, and whether a kit can add one. When a
