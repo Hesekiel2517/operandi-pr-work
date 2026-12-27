@@ -857,6 +857,9 @@ fn what_cannot_come_in_is_listed() {
     f.item("noise", "Lost", 41, &[("parent", 40, 0)], &effect);
     f.item("environment", "Sky", 50, &[], &[]);
     f.item("gradient", "Sky colors", 51, &[("parent", 50, 0)], &effect);
+    // Loose layers, with no parent in the file.
+    f.item("gradient", "Loose", 52, &[], &effect);
+    f.item("imageMap", "Loose picture", 53, &[], &effect);
     let c = f.import();
     let kept = inside(&c, Some("Paint"));
     assert_eq!(kept, ["Shift 2", "Under", "Stays", "Paint Material"]);
@@ -874,7 +877,8 @@ fn what_cannot_come_in_is_listed() {
         ("Flatness", 1),
         ("mask layers from the Render tree (limited to an item", 1),
         ("noise layers from the Render tree (inside a layer", 1),
-        ("gradient layers outside the surface tree", 1),
+        ("gradient layers outside the surface tree", 2),
+        ("imageMap layers outside the surface tree", 1),
     ] {
         assert_eq!(left_out(&c, part), n, "{part}: {:?}", c.report.omissions);
     }

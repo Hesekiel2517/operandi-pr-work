@@ -119,8 +119,13 @@ pub(super) fn build(
         tree.next_id += 1;
     }
     lost.drop_dependants(&mut tree, &mut nodes, items, report);
-    // Textures the walk never reached: environments, lights, the library.
-    for (_, item) in children.values().flatten() {
+    // Textures the walk never reached: environments, lights, the library,
+    // and loose ones with no parent at all.
+    let loose = items
+        .values()
+        .filter(|item| !item.links.iter().any(|(graph, _, _)| graph == "parent"));
+    let unreached = children.values().flatten().map(|(_, item)| *item);
+    for item in unreached.chain(loose) {
         if texture_import::is_picture_or_pattern(item) {
             report.omit(format!("{} layers outside the surface tree", item.kind));
         }
