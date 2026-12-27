@@ -1277,9 +1277,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `at` (string): x/y on the page for items not on it yet.
   - `as` (string): output (the default) or input.
 - **`operandi.graph.map`** — Map a channel on an item node, one undo step: as:input lets the graph drive it, as:output lets the graph read it, as:none removes the port and its wires. The mapping is the node's, the same on every Schematic page. Refused with the reason when it would loop, is already mapped, or would remove a locked wire.
-  - `level` (string): The graph level; only rig for now (the default).
-  - `node` (string, required): The item node: item:<id>.
-  - `channel` (string, required): The channel: pos, pos.X, world, or a user channel's name.
+  - `level` (string): The graph level: rig (the default) or stack:<mesh id>, a Mesh Stack graph.
+  - `node` (string, required): The node: item:<id>, or on a stack level op:<step id> (a step's value).
+  - `channel` (string, required): The channel: pos, pos.X, world, a user channel's name, or a step value's key (count, size.X).
   - `as` (string, required): input, output or none.
 - **`operandi.graph.group`** — Group the nodes, one undo step: nodes (and groups) that sit in the same group, or at the top, go into a new group there. The group's ports follow from the wires that cross its edge (NG-59), so the result never changes. Refused with fewer than two nodes or nodes from different groups.
   - `nodes` (string, required): Node or group keys, comma-separated: item:3,piece:7,group:12.
