@@ -7,6 +7,7 @@ use operandi_core::kit_panel;
 use operandi_python::kit_jobs;
 use serde_json::json;
 use std::path::{Path, PathBuf};
+use std::sync::MutexGuard;
 use std::time::{Duration, Instant};
 
 /// Long enough for a busy build machine to run a kit's few lines.
@@ -20,10 +21,21 @@ pub(super) fn temp(tag: &str) -> PathBuf {
 }
 
 /// Kits replace the process-wide kit tables: take turns (render_kit_tests).
-pub(super) fn kit_table_turn() -> std::sync::MutexGuard<'static, ()> {
+pub(super) fn kit_table_turn() -> MutexGuard<'static, ()> {
     crate::render_kit_tests::TABLE
         .lock()
         .unwrap_or_else(|e| e.into_inner())
+}
+
+/// For a test that needs the kit tables and Python: the tables first, then
+/// Python. Always take both here: two tests that take them in opposite
+/// orders wait for each other forever.
+pub(super) fn kit_table_and_python_turns() -> (MutexGuard<'static, ()>, MutexGuard<'static, ()>) {
+    let table = kit_table_turn();
+    let python = crate::python_ui_tests::TURN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    (table, python)
 }
 
 /// An app with one kit on, which turns the kit off when the test ends,
