@@ -3555,11 +3555,11 @@ impl Operandi {
                         location,
                     };
                     let event_commands = self.key_event_commands(&scope, press);
-                    // #1851: holding Select More continues the selection.
-                    // Resolve the normal binding first, respecting remaps and
-                    // panel scope. Tool toggles and other keys remain one-shot.
+                    // #1851, #2619: resolve the normal binding first, so
+                    // remaps and panel scope hold for a held key too.
                     if *repeat
-                        && !matches!(event_commands.as_slice(), [command] if command == "Select More")
+                        && !matches!(event_commands.as_slice(),
+                            [command] if input_devices::key_dispatch::repeats_while_held(command))
                     {
                         continue;
                     }
