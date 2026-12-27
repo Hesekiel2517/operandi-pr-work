@@ -161,10 +161,13 @@ pub(crate) fn cage(
                 }
                 cubes += 1;
                 for path in KUHN {
-                    let mut c = [i, j, k];
+                    // Every other cube is mirrored. With all diagonals
+                    // the same way the body would give more to one side.
+                    let odd = [i & 1, j & 1, k & 1];
+                    let mut c = [i + odd[0], j + odd[1], k + odd[2]];
                     let mut tet = [node(c, &mut interior); 4];
                     for (step, &axis) in path.iter().enumerate() {
-                        c[axis] += 1;
+                        c[axis] += 1 - 2 * odd[axis];
                         tet[step + 1] = node(c, &mut interior);
                     }
                     tets.push(tet);
@@ -190,8 +193,8 @@ pub(crate) fn cage(
     })
 }
 
-/// The six paths from a cube's first corner to its last, one axis at a
-/// time: Kuhn's six tetrahedra.
+/// The six paths from one corner of a cube to the opposite one, one axis
+/// at a time: Kuhn's six tetrahedra.
 const KUHN: [[usize; 3]; 6] = [
     [0, 1, 2],
     [0, 2, 1],
