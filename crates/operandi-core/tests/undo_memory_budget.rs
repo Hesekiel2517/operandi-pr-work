@@ -302,9 +302,13 @@ fn shading_is_charged_to_the_step_that_changed_it() {
         .unwrap();
     }
     assert_eq!(e.history.undo.len(), 3);
+    // A step keeps its own list and the one layer it changed; the others
+    // are shared with the steps around it.
+    let layer = std::mem::size_of::<shader_tree::Node>();
+    let list = e.scene.shader_tree.nodes.len() * std::mem::size_of::<usize>();
+    let held = e.undo_memory_bytes();
     assert!(
-        e.undo_memory_bytes() > tree * 3,
-        "each step keeps the tree it changed: {} for trees of {tree}",
-        e.undo_memory_bytes()
+        held >= (layer + list) * 3 && held < tree,
+        "{held} for 3 steps on a tree of {tree}"
     );
 }

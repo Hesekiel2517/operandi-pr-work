@@ -280,7 +280,7 @@ fn mesh_paint_replica_makes_one_replicator() {
         UnitDestination::NewMesh,
     ))
     .unwrap();
-    let cube = e.scene.items[0].id;
+    let cube = e.scene.items[1].id;
     let steps = e.history.undo.len();
     let stroke = |points: Vec<PaintPoint>| {
         Command::MeshPaint(Box::new(MeshPaintStroke {

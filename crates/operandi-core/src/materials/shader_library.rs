@@ -98,7 +98,7 @@ impl ShaderTree {
             return Cow::Borrowed(self);
         }
         let mut out = ShaderTree {
-            nodes: Vec::with_capacity(self.nodes.len()),
+            nodes: Default::default(),
             next_id: self.next_id,
             outputs: self.outputs.clone(),
             node_graphs: self.node_graphs.clone(),

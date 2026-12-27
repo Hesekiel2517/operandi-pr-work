@@ -1010,7 +1010,6 @@ impl ShaderTree {
     /// layers below it count. Masks keep working wherever they sit, and
     /// Groups/Folders still blend what they hold below the shader.
     pub(super) fn above_winning_shader(&self, ctx: &Context) -> std::collections::HashSet<NodeId> {
-        let rows = self.rows(&|_| false);
         // A shader applies when it and every layer around it are enabled
         // and every Material Group around it matches.
         let applies = |id: NodeId| {
@@ -1031,24 +1030,24 @@ impl ShaderTree {
             }
             false
         };
-        let Some(top) = rows
-            .iter()
-            .position(|(n, _)| matches!(n.kind, NodeKind::Shader(_)) && applies(n.id))
-        else {
-            return Default::default();
-        };
-        rows[..top]
-            .iter()
-            .filter(|(n, _)| match &n.kind {
+        // Stops at the shader, usually the top row: this runs for every
+        // material whenever one changes.
+        let mut above = std::collections::HashSet::new();
+        for (n, _) in self.walk(|_| false) {
+            let surfaces = match &n.kind {
+                NodeKind::Shader(_) if applies(n.id) => return above,
                 NodeKind::Material(_) | NodeKind::NodeMaterial(_) => true,
                 NodeKind::Texture(t) => !matches!(
                     t.effect,
                     TextureEffect::LayerMask | TextureEffect::GroupMask
                 ),
                 _ => false,
-            })
-            .map(|(n, _)| n.id)
-            .collect()
+            };
+            if surfaces {
+                above.insert(n.id);
+            }
+        }
+        Default::default()
     }
 
     /// Folds `parent`'s children bottom to top onto `state`, leaving out
