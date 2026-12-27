@@ -437,33 +437,27 @@ fn imported_materials_live_in_the_layers() {
             item.mesh = operandi_core::cube_geometry(DVec3::ZERO, DVec3::ONE)
                 .unwrap()
                 .into();
+            // Its layers go into a group that shades everything.
+            let group = add(&mut e, NewLayer::Group, None);
+            let node = (e.scene.shader_tree.nodes.iter_mut()).find(|n| n.id == group);
+            if let NodeKind::Group(mask) = &mut node.unwrap().kind {
+                (mask.item, mask.tag) = (ItemMask::All, TagMask::All);
+            }
+            let before = saved::graphs(&e.scene);
             e.dispatch(Command::LoadPreset {
                 preset: Box::new(preset),
-                group: None,
+                group: Some(group),
             })
             .unwrap();
-            // The cube takes the material's own tag, if it has one.
-            let tag = (e.scene.shader_tree.nodes.iter()).find_map(|n| match &n.kind {
-                NodeKind::Group(g) => match &g.tag {
-                    TagMask::Name(tag) => Some(tag.clone()),
-                    _ => None,
-                },
-                _ => None,
-            });
-            if let Some(tag) = tag {
-                let item = e.scene.items.iter_mut().find(|i| i.is_mesh()).unwrap();
-                for face in &mut item.mesh.faces {
-                    face.material = tag.as_str().into();
-                }
-            }
+            let after = saved::graphs(&e.scene);
+            assert_ne!(after, before, "{name} shades the cube");
             let file = text(&e.scene);
-            assert!(!saved::graphs(&e.scene).is_empty(), "{name} saves a copy");
             assert!(told(&file).is_empty(), "{name}: the layers give it all");
             // And with the copy taken out of the file, nothing is lost.
             let mut bare: serde_json::Value = serde_json::from_str(&file).unwrap();
             bare.as_object_mut().unwrap().remove("material_graphs");
             let opened = persistence::decode(bare.to_string().as_bytes()).unwrap();
-            assert_eq!(saved::graphs(&opened), saved::graphs(&e.scene), "{name}");
+            assert_eq!(saved::graphs(&opened), after, "{name}");
             count += 1;
         }
     }
