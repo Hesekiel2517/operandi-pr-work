@@ -62,11 +62,12 @@ size_t storm_picture_limit() {
     if (const char* v = std::getenv("OPERANDI_HYDRA_MATERIALX_IMAGES"); v && *v) {
         return *v == '0' ? 0 : BuildOptions::no_limit;
     }
-#ifdef __APPLE__
-    return 0;
-#else
     // Storm's own: one for every object, three for a dome light.
-    return 32 - 4;
+    constexpr size_t own = 4;
+#ifdef __APPLE__
+    return 64 - own;
+#else
+    return 32 - own;
 #endif
 }
 
