@@ -1099,13 +1099,14 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.graph.removeFromPage page:Arms nodes:{item:3}"),
-    script("operandi.graph.set", Items, "Sets an input port's own value: an item channel, as Properties does (node graph 1.9, NG-24, NG-220).")
+    script("operandi.graph.set", Items, "Sets an input port's own value: an item channel, as Properties does, or a value in a Node Material's graph (node graph 1.9, NG-24, NG-220).")
         .on_editor(
-            "Set the own value of port, one undo step (runs operandi.channel.setValues, the same channel edit as Properties). Rig pieces' inputs have no own value.",
+            "Set the own value of port, one undo step (on the rig, runs operandi.channel.setValues, the same channel edit as Properties). Rig pieces' inputs have no own value. On a Node Material's graph every layer using the graph follows; an input with a wire is refused.",
             &[
-            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
-            jreq("port", "string", "The port, <node>.<port>: item:3.pos.X."),
-            jreq("value", "number", "The value."),
+            jopt("level", "string", "The level: rig (the default), stack:<mesh item id> for a Mesh Stack, or mtlx:<graph id> for a Node Material's graph (mtlxgroup:<graph id>-n<k> inside one of its groups)."),
+            jreq("port", "string", "The port, <node>.<port>: item:3.pos.X, or free:Noise.amplitude on a Node Material's graph."),
+            jopt("value", "any", "The value: a number; on a Node Material's graph also {0.5,0.5,0.5}, true, false or text."),
+            jopt("reset", "boolean", "On a Node Material's graph: put back the input's default instead of a value."),
             ],
             crate::rigging::graph_edit::run,
         )

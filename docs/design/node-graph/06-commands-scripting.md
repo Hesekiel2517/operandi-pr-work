@@ -122,7 +122,7 @@ has an entry (AGENTS.md, COMMAND_NAMES.md).
 | `graph.connect` | `level`, `from`, `to` | NG-180..187, NG-29a, NG-31 |
 | `graph.reorder` | `level`, `to` (an array input), `from:N`, `at:N` | NG-31a, NG-110a: moves one wire of an array input to another place |
 | `graph.disconnect` | `level`, `to` | NG-184 |
-| `graph.set` | `level`, `port` (an input), `value` | NG-24, NG-220: an input's own value. On a channel port it runs the same channel edit as Properties (NG-16), so the record shows that line. |
+| `graph.set` | `level`, `port` (an input), `value` | NG-24, NG-220: an input's own value. On a channel port it runs the same channel edit as Properties (NG-16), so the record shows that line. On a MaterialX graph (`mtlx:`) the value is MaterialX's (`{0.5,0.5,0.5}`, `true`, text), and `reset:true` puts the default back. |
 | `graph.setting` | `level`, `node`, `name`, `value` | NG-221, NG-223: a node setting (Math operation, Expression formula) |
 | `graph.paste` | `level`, `page`, `along`, `across`, `data` | NG-213, NG-214. `data` is the text `graph.copy` returned. |
 | `graph.enable` | `level`, `node`, `on` | NG-286 |

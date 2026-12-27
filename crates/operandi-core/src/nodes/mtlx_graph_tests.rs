@@ -194,7 +194,7 @@ fn a_graph_says_who_uses_it_and_why_it_can_t_be_edited() {
     let mut e = editor(SAMPLE);
     let g = level(&e, "mtlx:1").unwrap();
     assert_eq!(g.used_by, [2]);
-    assert!(g.read_only.is_some());
+    assert_eq!(g.read_only, None);
     // Its layer deleted, the graph's id is not handed to the next graph,
     // so an old address never shows another graph.
     let stored = e.scene.shader_tree.node_graphs.graphs[0].clone();

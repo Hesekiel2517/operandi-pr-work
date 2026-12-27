@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::material_graph::{FREE, OUTPUT_KEY, port_type};
 use crate::materialx::doc::{Document, Element, Port as MtlxPort, numbers};
-use crate::materialx::{stdlib, view};
+use crate::materialx::{declared, view};
 use crate::node_graph::{GraphLink, GraphNode, SocketType, StoredGraph};
 use crate::node_view;
 use crate::nodes::graph_model::{
@@ -166,16 +166,13 @@ pub struct GraphLevel {
 
 /// Why graph `g`, used by `used_by`, can't be edited; `None` when it can.
 pub fn edit_block(g: &StoredGraph, used_by: &[NodeId]) -> Option<String> {
-    Some(
-        if g.materialx.is_none() {
-            "This is a Blender-style graph: it can be looked at, not edited"
-        } else if used_by.is_empty() {
-            "No layer uses this graph any more"
-        } else {
-            "Node Material graphs can't be edited yet"
-        }
-        .into(),
-    )
+    if g.materialx.is_none() {
+        Some("This is a Blender-style graph: it can be looked at, not edited".into())
+    } else if used_by.is_empty() {
+        Some("No layer uses this graph any more".into())
+    } else {
+        None
+    }
 }
 
 /// The layers using graph `id`, in tree order.
@@ -408,7 +405,7 @@ impl<'a> Reader<'a> {
         let declared = if e.category == "nodegraph" {
             None
         } else {
-            stdlib::declaration(self.doc, e)
+            declared::of(self.doc, e).map(|d| (d.inputs, d.outputs))
         };
         let (mut inputs, outputs) = declared.unwrap_or_default();
         for p in &e.inputs {

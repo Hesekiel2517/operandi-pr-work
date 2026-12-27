@@ -16,6 +16,8 @@ points). The bundled `.mtlx` library files are in
 - `source.rs`: a graph's own text as a tree that can be edited and
   written back with everything else unchanged. Every edit of a stored
   graph goes through it.
+- `declared.rs`: which definition a node means, and so its inputs with
+  their types and defaults, and its outputs.
 - `import.rs`, `export.rs`: `.mtlx` import (surface shader → OpenPBR
   inputs) and export (a Material Group → `open_pbr_surface`).
 - `tree_relief.rs`: bump and normal maps as standard nodes, only in the

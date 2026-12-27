@@ -20,6 +20,7 @@ pub mod baked;
 pub mod colour;
 mod constants;
 pub mod cycles;
+pub mod declared;
 pub mod doc;
 mod expand;
 pub mod export;

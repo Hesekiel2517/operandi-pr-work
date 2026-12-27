@@ -25,6 +25,12 @@ Material Group drawn as boxes and wires that can be edited.
   (keys `layer:`, `mix:`, `level:output`, `free:<name>`; typed ports), and
   `material_graph_query.rs`: the `operandi.graph.*` reading commands on a
   material level (#1398).
+- `graph_layer_edit.rs`: edits of a Node Material's own MaterialX graph
+  (`ShaderTreeEdit::Graph`): values, checked against what the
+  nodes declare, with a reason for each refusal. A drag sends
+  `Gesture::Start`, then `Continue`, and `CancelGraphDrag` on Escape
+  (`../editor/graph_drag.rs`). `graph_layer_commands.rs` is the same for
+  scripts (`operandi.graph.set level:mtlx:<id>`).
 - `mtlx_graph.rs`: a Node Material's graph on the graph model (levels
   `mtlx:<id>` and `mtlxgroup:<id>-n<k>`): typed ports, own values, places,
   why it can't be edited, and the real node behind each part wire.

@@ -128,13 +128,13 @@ fn a_value_changed_and_changed_back_gives_the_same_text() {
     ];
     for (node, input, ty, old) in cases {
         let mut s = Source::parse(FULL).unwrap();
-        s.set_value(&node, input, ty, Some("0.25")).unwrap();
+        s.set_value(&node, input, ty, "0.25").unwrap();
         let changed = s.text();
         // One attribute value is all that differs.
         let differ = FULL.lines().zip(changed.lines()).filter(|(a, b)| a != b);
         assert_eq!(differ.count(), 1, "{changed}");
         assert_eq!(FULL.lines().count(), changed.lines().count());
-        s.set_value(&node, input, ty, Some(old)).unwrap();
+        s.set_value(&node, input, ty, old).unwrap();
         assert_eq!(s.text(), FULL);
     }
 }
@@ -143,8 +143,7 @@ fn a_value_changed_and_changed_back_gives_the_same_text() {
 fn an_input_that_was_not_set_comes_and_goes_without_a_trace() {
     let mut s = Source::parse(FULL).unwrap();
     let node = NodeAt::top("Shown");
-    s.set_value(&node, "coat_weight", "float", Some("0.5"))
-        .unwrap();
+    s.set_value(&node, "coat_weight", "float", "0.5").unwrap();
     let text = s.text();
     assert!(
         text.contains(
@@ -152,13 +151,13 @@ fn an_input_that_was_not_set_comes_and_goes_without_a_trace() {
         ),
         "{text}"
     );
-    s.set_value(&node, "coat_weight", "float", None).unwrap();
+    s.reset_value(&node, "coat_weight", None).unwrap();
     assert_eq!(s.text(), FULL);
     // A node with no inputs yet opens up, and closes again.
     let small =
         "<materialx version=\"1.39\">\n  <noise3d name=\"N\" type=\"float\" />\n</materialx>";
     let mut s = Source::parse(small).unwrap();
-    s.set_value(&NodeAt::top("N"), "pivot", "float", Some("0.5"))
+    s.set_value(&NodeAt::top("N"), "pivot", "float", "0.5")
         .unwrap();
     assert!(
         s.text().contains(
@@ -167,28 +166,24 @@ fn an_input_that_was_not_set_comes_and_goes_without_a_trace() {
         "{}",
         s.text()
     );
-    s.set_value(&NodeAt::top("N"), "pivot", "float", None)
-        .unwrap();
+    s.reset_value(&NodeAt::top("N"), "pivot", None).unwrap();
     assert_eq!(s.text(), small);
 }
 
 #[test]
-fn an_input_keeps_its_wire_and_its_slider_range_when_its_value_goes() {
+fn an_input_keeps_what_else_it_says_when_its_value_is_reset() {
     let mut s = Source::parse(FULL).unwrap();
     let node = NodeAt::top("Noise");
-    s.set_value(&node, "amplitude", "vector3", None).unwrap();
+    s.reset_value(&node, "amplitude", Some("1, 1, 1")).unwrap();
     let input = s.node(&node).unwrap().port("input", "amplitude").unwrap();
-    assert_eq!(input.attr("value"), None);
+    assert_eq!(input.attr("value").as_deref(), Some("1, 1, 1"));
     assert_eq!(input.attr("uimax").as_deref(), Some("1, 1, 1"));
     let node = NodeAt::top("Shown");
-    s.set_value(&node, "base_color", "color3", Some("1, 0, 0"))
+    s.set_value(&node, "base_color", "color3", "1, 0, 0")
         .unwrap();
     let input = s.node(&node).unwrap().port("input", "base_color").unwrap();
     assert_eq!(input.attr("nodename").as_deref(), Some("Noise"));
-    assert!(
-        s.set_value(&NodeAt::top("Gone"), "a", "float", None)
-            .is_err()
-    );
+    assert!(s.reset_value(&NodeAt::top("Gone"), "a", None).is_err());
 }
 
 #[test]
@@ -198,7 +193,7 @@ fn a_picture_path_is_not_read_with_a_prefix_from_further_up() {
   <image name="b" type="color3"><input name="file" type="filename" value="b.png"/></image>
 </materialx>"#;
     let mut s = Source::parse(text).unwrap();
-    s.set_value(&NodeAt::top("b"), "file", "filename", Some("new.png"))
+    s.set_value(&NodeAt::top("b"), "file", "filename", "new.png")
         .unwrap();
     let doc = doc::parse(&s.text()).unwrap();
     let folder = Path::new("/p");
