@@ -90,7 +90,10 @@ fn ends<'a>(from: &'a PortRef, to: &'a PortRef) -> (&'a PortRef, &'a PortRef) {
 /// stack decides (as on its level); a mesh's `mesh` output into another
 /// mesh's field input links it; between a frame's inside and the rig,
 /// never; on the rig, the rig decides as before (always offered).
-pub(super) fn accepts(frames: &[Frame], a: &PortRef, b: &PortRef) -> bool {
+/// `menu` is the port a wire dragged out of a "+" menu starts at: from a
+/// step's menu it may also go out to the rig, where the step's value is a
+/// channel of its mesh.
+pub(super) fn accepts(frames: &[Frame], menu: Option<&PortRef>, a: &PortRef, b: &PortRef) -> bool {
     if inner_mesh(a) || inner_mesh(b) {
         return false;
     }
@@ -105,14 +108,11 @@ pub(super) fn accepts(frames: &[Frame], a: &PortRef, b: &PortRef) -> bool {
         (None, None) => true,
         // A rig wire let go on a "+" opens that node's menu (NG-178d).
         (None, Some(_)) => b.port == ADD,
-        (Some(_), None) => a.port == ADD,
-        (Some((x, _)), Some((y, _))) if x == y => {
-            frames.iter().find(|f| f.item == x).is_some_and(|f| {
-                let (from, to) = ends(a, b);
-                let address = |p: &PortRef| format!("{}.{}", port_back(p).node.0, p.port);
-                stack_level::connect(&f.graph, &address(from), &address(to)).is_ok()
-            })
-        }
+        (Some(_), None) => a.port == ADD || menu == Some(a),
+        (Some((x, _)), Some((y, _))) if x == y => frames
+            .iter()
+            .find(|f| f.item == x)
+            .is_some_and(|f| super::stack_ports::accepts(&f.graph, &port_back(a), &port_back(b))),
         _ => false,
     }
 }
@@ -197,11 +197,17 @@ impl Operandi {
         };
         // Measured from where the content sat when the drag began: the
         // frame drawn during it already shows the other nodes in place.
-        let (start, rect_min) = match self.schematic.frame_held {
-            Some(h) if h.item == item => (h.min, h.rect_min),
-            _ => (bounds(false).min, f.rect.min),
+        let (start, size, rect_min) = match self.schematic.frame_held {
+            Some(h) if h.item == item => (h.min, h.size, h.rect_min),
+            _ => {
+                let now = bounds(false);
+                (now.min, now.size(), f.rect.min)
+            }
         };
-        let d = bounds(true).min - start;
+        let after = bounds(true);
+        // Content smaller than its banks is centred in the frame, so a new
+        // size alone would slide it (Sylvain's QA, 2026-12-27).
+        let d = after.min - start - (f.lead(after.size()) - f.lead(size));
         if d.length() < 0.5 {
             return None;
         }

@@ -84,7 +84,8 @@ exposed value's name is orange.
 
 Wires can't be drawn or cut by hand: a preset is a straight chain, so the
 canvas says why and nothing changes. A built-in preset's graph is read only: a
-banner says so, with a **Duplicate** button.
+banner says so, with a **Duplicate** button, and lights up when you try to
+change something.
 
 ## Commands
 

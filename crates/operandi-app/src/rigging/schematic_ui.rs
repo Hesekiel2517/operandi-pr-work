@@ -751,9 +751,11 @@ impl Operandi {
     /// Runs the frame's lines; a line that made a workspace shows it and
     /// runs what was waiting for it.
     pub(crate) fn schematic_run(&mut self, lines: Vec<String>) {
+        let aside = self.graph_tool_aside(&lines);
         for l in lines {
             self.schematic_run_one(&l);
         }
+        self.graph_tool_back(aside);
         self.schematic.after_save.clear();
     }
 
@@ -815,7 +817,7 @@ impl Operandi {
         lines: &mut Vec<String>,
     ) {
         self.schematic_context_menu(ui, view, page, lines);
-        self.schematic_channel_menu(ui, &view.schematic, lines);
+        self.schematic_channel_menu(ui, Some(&view.schematic), lines);
         self.schematic_port_dialog(ui, view, page, lines);
         self.schematic_port_choice(ui, view, page, lines);
         self.schematic_workspace_prompt(ui, lines);

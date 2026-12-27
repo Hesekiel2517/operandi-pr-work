@@ -78,7 +78,14 @@ pub(crate) struct PresetLevel {
     /// A number being dragged in its cell: its key and value now, saved
     /// when the drag ends (one undo step).
     pub(super) dragged: Option<(String, f64)>,
+    /// An edit was just refused on a factory preset: its banner lights up.
+    pub(super) refused: bool,
+    /// Until when the banner stays lit, in egui's time.
+    lit_until: f64,
 }
+
+/// How long a refused edit keeps the read-only banner lit, in seconds.
+const BANNER_LIT: f64 = 3.;
 
 /// The toolbar's Fit group on a preset level, which selects one node.
 const FIT_WORDS: FitWords = FitWords {
@@ -347,6 +354,7 @@ impl Operandi {
         let mut style = level_style(rig_style(ui), self.wire_spread_of());
         // A selected node drags the rest of the selection (NG-210).
         style.group_moves = true;
+        style.locked_drag = (!g.editable).then_some(pg::READ_ONLY);
         let accepts = |_: &PortRef, _: &PortRef| false;
         let input = CanvasInput {
             model: &model,
@@ -400,20 +408,47 @@ impl Operandi {
         self.preset_value_editor(ui, &g, &table);
     }
 
-    /// NG-298: a factory preset's banner, with Duplicate.
+    /// A refused edit on a factory preset: says why, and lights the banner
+    /// with its Duplicate button (NG-298).
+    pub(super) fn preset_refuse(&mut self) {
+        self.status = pg::READ_ONLY.into();
+        self.schematic.preset.refused = true;
+    }
+
+    /// NG-298: a factory preset's banner, with Duplicate. It lights up for
+    /// a moment when an edit is refused, so the refusal is seen where the
+    /// person is looking (Sylvain's QA, 2026-12-27).
     fn preset_read_only_banner(&mut self, ui: &mut Ui, id: &str) {
-        ui.horizontal(|ui| {
-            ui.colored_label(crate::node_canvas::schematic_look::MARK, pg::READ_ONLY);
-            if ui
-                .button("Duplicate")
-                .on_hover_text("Make your own editable copy\noperandi.toolPreset.duplicate")
-                .clicked()
-            {
-                self.execute(&format!("operandi.toolPreset.duplicate preset:{id}"));
-                if let Some(copy) = self.tool_presets.selected.clone() {
-                    self.preset_show(&copy);
+        let now = ui.input(|i| i.time);
+        let state = &mut self.schematic.preset;
+        if std::mem::take(&mut state.refused) {
+            state.lit_until = now + BANNER_LIT;
+        }
+        let left = state.lit_until - now;
+        let lit = left > 0.;
+        let mark = crate::node_canvas::schematic_look::MARK;
+        let (fill, text) = if lit {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f64(left));
+            (mark, Color32::BLACK)
+        } else {
+            (Color32::TRANSPARENT, mark)
+        };
+        egui::Frame::new().fill(fill).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.colored_label(text, pg::READ_ONLY);
+                if ui
+                    .button("Duplicate")
+                    .on_hover_text("Make your own editable copy\noperandi.toolPreset.duplicate")
+                    .clicked()
+                {
+                    self.execute(&format!("operandi.toolPreset.duplicate preset:{id}"));
+                    if let Some(copy) = self.tool_presets.selected.clone() {
+                        self.preset_show(&copy);
+                    }
                 }
-            }
+                ui.allocate_space(vec2(ui.available_width(), 0.));
+            });
         });
     }
 
@@ -439,7 +474,7 @@ impl Operandi {
         change: impl FnOnce(&mut Table) -> std::result::Result<(), String>,
     ) {
         if !g.editable {
-            self.status = pg::READ_ONLY.into();
+            self.preset_refuse();
             return;
         }
         let mut t = table.clone();
@@ -527,12 +562,11 @@ impl Operandi {
             }
             CanvasEvent::Cut { wires } if !wires.is_empty() => {
                 // A preset's wires come from its recipe (NG-293).
-                self.status = if g.editable {
-                    pg::STRAIGHT_CHAIN
+                if g.editable {
+                    self.status = pg::STRAIGHT_CHAIN.into();
                 } else {
-                    pg::READ_ONLY
+                    self.preset_refuse();
                 }
-                .into();
             }
             CanvasEvent::Clicked(hits) => {
                 let state = &mut self.schematic.preset;
@@ -551,13 +585,14 @@ impl Operandi {
             }
             CanvasEvent::ContextMenu { hits, screen, .. } => {
                 if !g.editable {
-                    self.status = pg::READ_ONLY.into();
+                    self.preset_refuse();
                 } else if hits.node.is_none() {
                     let into = hits.wire.as_deref().and_then(chain_place);
                     self.preset_open_menu(g, into, screen);
                 }
             }
             CanvasEvent::DeleteKey { .. } => self.preset_delete(g, table),
+            CanvasEvent::Refused(_) if !g.editable => self.preset_refuse(),
             CanvasEvent::Refused(why) => self.status = why,
             _ => {}
         }
@@ -566,6 +601,11 @@ impl Operandi {
     /// Delete: the selected layers, a falloff layer's node with it
     /// (NG-297), as one undo step. The Tool and Preset nodes stay.
     fn preset_delete(&mut self, g: &PresetGraph, table: &Table) {
+        // Read only: the selection stays as it is.
+        if !g.editable {
+            self.preset_refuse();
+            return;
+        }
         let selected = &self.schematic.preset.shell.selected;
         let mut slots: Vec<String> = Vec::new();
         let mut ends = false;
@@ -604,7 +644,7 @@ impl Operandi {
         if g.editable {
             self.schematic.preset.menu = Some((into, at));
         } else {
-            self.status = pg::READ_ONLY.into();
+            self.preset_refuse();
         }
     }
 

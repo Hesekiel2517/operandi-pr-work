@@ -264,7 +264,9 @@ set an Array's count.
   menu; type to search. An input can be driven; an output can drive
   something else. The port is the step's own, so the same port shows on
   the mesh's node on a rig page (as `op<id>.<value>`), and the other way
-  round. It's one undo step and is saved with the scene.
+  round. It's one undo step and is saved with the scene. Each value in
+  the menu has a dot: drag from it to another step's port, or to its **+**,
+  to make the wire straight away.
 - **From the panels:** with the step selected, right-click a value's
   name in **Properties**, or its row in the **Channels** list, and choose
   **Add Node Port In** or **Add Node Port Out**. The port appears on the

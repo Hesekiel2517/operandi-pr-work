@@ -13,7 +13,7 @@ use crate::node_canvas::model::{CanvasModel, Port, PortDrag, PortRef, Side};
 use crate::*;
 use operandi_core::rigging::rig_node_maps;
 use operandi_core::schematic_layout::ADD;
-use operandi_core::stack_level::{StackGraph, StackNode};
+use operandi_core::stack_level::{self, StackGraph, StackNode};
 use operandi_core::stack_values;
 
 /// Which sides of `n` have a "+": a step both, an item its output only
@@ -81,6 +81,48 @@ pub(super) fn keep_wired(scene: &Scene, g: &StackGraph, model: &mut CanvasModel)
                 .is_none_or(|(item, c)| !rig_node_maps::is_wired(&rig, item, &c, input));
         }
     }
+}
+
+/// Whether a wire from `a` may end on `b`, two ports of the stack: a value
+/// on another node's "+" (its menu then opens, NG-178d), or a connection
+/// the stack takes.
+pub(super) fn accepts(g: &StackGraph, a: &PortRef, b: &PortRef) -> bool {
+    if a.side == b.side || a.node == b.node {
+        return false;
+    }
+    let (out, into) = if a.side == Side::Input {
+        (b, a)
+    } else {
+        (a, b)
+    };
+    let value = |p: &PortRef| {
+        g.node(&p.node.0)
+            .and_then(|n| match p.side {
+                Side::Input => n.input(&p.port),
+                Side::Output => n.output(&p.port),
+            })
+            .is_some_and(stack_values::is_value)
+    };
+    match (out.port == ADD, into.port == ADD) {
+        (true, true) => false,
+        (true, false) => value(into),
+        (false, true) => value(out),
+        (false, false) => {
+            let end = |p: &PortRef| format!("{}.{}", p.node.0, p.port);
+            stack_level::connect(g, &end(out), &end(into)).is_ok()
+        }
+    }
+}
+
+/// `g` with the port a wire dragged out of a "+" menu would make on its
+/// node, so it is drawn there while dragged (NG-178b).
+pub(super) fn show_menu_port(g: &mut StackGraph, scene: &Scene, from: &PortRef) {
+    let end = format!("{}.{}", from.node.0, from.port);
+    let (out, into) = match from.side {
+        Side::Output => (Some(end.as_str()), None),
+        Side::Input => (None, Some(end.as_str())),
+    };
+    stack_values::with_ends(g, scene, out, into);
 }
 
 /// The menu for `node`'s side on mesh `mesh`'s level: the item whose
@@ -158,6 +200,15 @@ impl Operandi {
             scope,
             taken,
         })
+    }
+
+    /// The rig port a value port inside an unfolded stack stands for: a
+    /// step's value is its mesh's `op<id>.<key>`.
+    pub(super) fn stack_rig_port(&self, p: &PortRef) -> Option<PortRef> {
+        let (mesh, key) = super::stack_frames::split(&p.node.0)?;
+        let g = &self.schematic.frames.iter().find(|f| f.item == mesh)?.graph;
+        let (item, channel) = stack_values::port_channel(g, g.node(key)?, &p.port)?;
+        Some(PortRef::new(format!("item:{item}"), channel, p.side))
     }
 
     /// `event`, with a rig wire's drop on a stack node's "+" taken to the
@@ -288,9 +339,37 @@ impl Operandi {
     pub(super) fn stack_channel_menu(&mut self, ui: &Ui) -> Vec<String> {
         let mut lines = Vec::new();
         if self.schematic.pick.is_some() {
-            let none = operandi_core::rig_schematic::Schematic::default();
-            self.schematic_channel_menu(ui, &none, &mut lines);
+            self.schematic_channel_menu(ui, None, &mut lines);
         }
         lines
+    }
+
+    /// A wire dragged out of a "+" menu let go on the stack level: on a
+    /// port or another "+", what a wire drawn there does (NG-178b).
+    /// Returns whether something was done, so the menu closes.
+    pub(super) fn stack_drop_menu_wire(
+        &mut self,
+        over_menu: bool,
+        lines: &mut Vec<String>,
+    ) -> bool {
+        let wire = self.schematic.menu_wire.take();
+        let target = self.schematic.wire_target.take();
+        let (Some(wire), Some(to), false) = (wire, target, over_menu) else {
+            return false;
+        };
+        let Some(item) = self.schematic.stack.item else {
+            return false;
+        };
+        let Ok(mut g) = stack_level::build(&self.editor, item) else {
+            return false;
+        };
+        show_menu_port(&mut g, &self.editor.scene, &wire.from);
+        let event = CanvasEvent::WireDropped {
+            from: wire.from,
+            lifted: None,
+            drop: WireDrop::Compatible { to },
+        };
+        self.stack_event(&g, &stack_level::address(item), item, event, lines);
+        true
     }
 }

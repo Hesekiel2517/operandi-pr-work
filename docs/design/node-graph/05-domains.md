@@ -587,7 +587,10 @@ planned with the same format. The graph builds one recipe.
   read only: Duplicate it to make your own" with a **Duplicate** button.
   Its nodes can be selected and looked at; every edit (a value, a
   toggle, a move, the Add menu, Delete, a wire) is refused with that
-  sentence, and the form is greyed with Delete off. Duplicate makes an
+  sentence, and the form is greyed with Delete off. A refused edit
+  **lights the banner** for a moment; a drag on a node is refused too and
+  never pans the view, and Delete leaves the selection as it is (Sylvain's
+  QA, 2026-12-27). Duplicate makes an
   editable user preset ("<label> Copy") and shows it in the preset tab.
 - **NG-299** **Every edit is an undo step** (Sylvain, 2026-12-20, 5.2).
   Each change to a user preset, from the canvas or from the form, and

@@ -478,7 +478,7 @@ impl Operandi {
         let Some(item) = self.schematic.stack.item else {
             return;
         };
-        let g = match stack_level::build(&self.editor, item) {
+        let mut g = match stack_level::build(&self.editor, item) {
             Ok(g) => g,
             Err(reason) => {
                 ui.weak(reason);
@@ -486,6 +486,11 @@ impl Operandi {
                 return;
             }
         };
+        // The port a wire dragged out of a "+" menu would make (NG-178b).
+        if let Some(wire) = &self.schematic.menu_wire {
+            super::stack_ports::show_menu_port(&mut g, &self.editor.scene, &wire.from);
+        }
+        let g = g;
         let level = stack_level::address(item);
         let row = self.stack_selected_row(item);
         let state = &self.schematic.stack;
@@ -510,27 +515,21 @@ impl Operandi {
         let mut style = level_style(rig_style(ui), self.wire_spread_of());
         // A selected node drags the rest of the selection (NG-210).
         style.group_moves = true;
-        let accepts = |from: &PortRef, to: &PortRef| {
-            let (a, b) = if from.side == Side::Input {
-                (to, from)
-            } else {
-                (from, to)
-            };
-            stack_level::connect(&g, &address(a), &address(b)).is_ok()
-        };
+        let accepts = |a: &PortRef, b: &PortRef| super::stack_ports::accepts(&g, a, b);
         let input = CanvasInput {
             model: &model,
             style: &style,
             nav: &PresetNav(&self.input_preferences),
             accepts: &accepts,
             tool: Some(state.shell.tool(self.ui_preferences.graph_lasso)),
-            outside_wire: None,
+            outside_wire: self.schematic.menu_wire.as_ref().map(|w| w.from.clone()),
             pinned: None,
         };
         let cells = self.value_cells(&model, Some(item));
         let mut edits = Vec::new();
         let mut extras = |ui: &mut Ui, f: BoxFrame| cells.show(ui, &f, &mut edits);
         let out = (self.schematic.stack.shell).show(ui, &input, &mut extras);
+        self.schematic_track_menu_wire(&out);
         self.value_cells_edit(edits);
         if let Some(key) = out.hover.node.as_ref()
             && let Some(n) = g.node(&key.0)
@@ -577,6 +576,7 @@ impl Operandi {
     /// Runs one gesture's lines as one undo step (a linked wire moved to
     /// another input unlinks it there and links it here).
     pub(super) fn stack_run(&mut self, lines: Vec<String>) {
+        let aside = self.graph_tool_aside(&lines);
         let mark = self.editor.history_mark();
         for line in &lines {
             self.execute(line);
@@ -587,6 +587,7 @@ impl Operandi {
         if self.editor.steps_since(mark) > 1 {
             operandi_core::command_exec::fold_steps(&mut self.editor, mark, "Move Mesh Link");
         }
+        self.graph_tool_back(aside);
         self.stack_leave_if_gone();
     }
 

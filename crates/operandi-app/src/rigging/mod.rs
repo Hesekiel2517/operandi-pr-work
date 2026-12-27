@@ -85,6 +85,7 @@ pub(crate) mod schematic_replace_wire_tests;
 pub(crate) mod schematic_select;
 #[cfg(test)]
 pub(crate) mod schematic_select_tests;
+pub(crate) mod schematic_tool_aside;
 pub(crate) mod schematic_ui;
 #[cfg(test)]
 pub(crate) mod schematic_unmap_tests;

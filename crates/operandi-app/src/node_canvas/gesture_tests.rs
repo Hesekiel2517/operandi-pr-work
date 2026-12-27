@@ -226,6 +226,21 @@ fn a_box_that_is_not_movable_pans_instead() {
     assert_eq!(rig.view.pan, vec2(40., 30.));
 }
 
+/// NG-298: on a read-only level a drag on a node says why, and the view
+/// stays; empty canvas still pans.
+#[test]
+fn a_drag_on_a_locked_levels_node_is_refused_and_the_view_stays() {
+    let mut model = editable();
+    model.boxes[0].movable = false;
+    let mut rig = Rig::new(model);
+    rig.style.locked_drag = Some("read only");
+    let events = rig.drag(pos2(50., 40.), pos2(90., 70.));
+    assert_eq!(events, [CanvasEvent::Refused("read only".into())]);
+    assert_eq!(rig.view.pan, vec2(0., 0.));
+    rig.drag(EMPTY, EMPTY + vec2(10., 0.));
+    assert_eq!(rig.view.pan, vec2(10., 0.));
+}
+
 #[test]
 fn a_wire_dropped_on_each_kind_of_target_reports_its_outcome() {
     let a_out = || PortRef::new("a", "out", Side::Output);

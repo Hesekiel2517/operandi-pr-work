@@ -225,6 +225,20 @@ fn ng298_a_factory_presets_graph_refuses_every_edit() {
         CanvasEvent::DeleteKey { backspace: false },
     );
     assert_eq!(app.status, pg::READ_ONLY);
+    // The banner lights up, and the node stays selected (Sylvain's QA,
+    // 2026-12-27).
+    assert!(std::mem::take(&mut app.schematic.preset.refused));
+    assert!(
+        app.schematic
+            .preset
+            .shell
+            .selected
+            .contains("layer:falloff")
+    );
+    app.status.clear();
+    event(&mut app, "Flex", CanvasEvent::Refused(pg::READ_ONLY.into()));
+    assert_eq!(app.status, pg::READ_ONLY);
+    assert!(app.schematic.preset.refused);
     event(
         &mut app,
         "Flex",

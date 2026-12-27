@@ -297,3 +297,53 @@ fn ng288c_a_value_wired_outside_the_stack_has_no_remove_button() {
     assert!(wired(&app), "{}", app.status);
     assert!(!offered(&app), "wired outside the stack");
 }
+
+/// Sylvain's QA, 2026-12-27: a wire drawn on the stack's own graph never
+/// brought up the "+" of the step it was held over (NG-178d).
+#[test]
+fn ng178d_a_value_may_end_on_another_steps_plus() {
+    let (mut app, mesh, op, _) = setup();
+    app.editor
+        .dispatch(Command::MeshOpCreate(CUBE.into()))
+        .unwrap();
+    let mut g = stack_level::build(&app.editor, mesh).unwrap();
+    let steps: Vec<String> = (g.nodes.iter())
+        .filter(|n| n.role == "step")
+        .map(|n| n.key.clone())
+        .collect();
+    let one = format!("op:{op}");
+    let two = steps.iter().find(|k| **k != one).expect("a second step");
+    let key = operandi_core::meshop_channels::names(&app.editor.scene, mesh)
+        .iter()
+        .find_map(|n| n.strip_prefix(&format!("op{op}.")).map(str::to_owned))
+        .expect("a value");
+    let from = PortRef::new(&one, &key, Side::Output);
+    let accepts = super::stack_ports::accepts;
+    assert!(!accepts(&g, &from, &plus(two, Side::Input)), "no port yet");
+    super::stack_ports::show_menu_port(&mut g, &app.editor.scene, &from);
+    assert!(accepts(&g, &from, &plus(two, Side::Input)));
+    assert!(!accepts(&g, &from, &plus(two, Side::Output)), "same side");
+    assert!(!accepts(&g, &from, &plus(&one, Side::Input)), "itself");
+    // The mesh wire isn't a value.
+    let mesh_out = PortRef::new(&one, "mesh", Side::Output);
+    assert!(!accepts(&g, &mesh_out, &plus(two, Side::Input)));
+
+    // Dragged out of the first step's OUT menu and let go on that "+",
+    // the second step's menu opens to finish the wire (NG-178b).
+    let wire = super::schematic_menu_wire::MenuWire::new(from, eframe::egui::Pos2::ZERO);
+    app.schematic.menu_wire = Some(wire);
+    app.schematic.wire_target = Some(plus(two, Side::Input));
+    let mut lines = vec![];
+    assert!(app.stack_drop_menu_wire(false, &mut lines));
+    assert!(lines.is_empty(), "{lines:?}");
+    let pick = app.schematic.pick.take().expect("the other step's menu");
+    app.stack_run(vec![pick_line(&pick, &key)]);
+    let g = stack_level::build(&app.editor, mesh).unwrap();
+    assert!(
+        g.wires
+            .iter()
+            .any(|w| w.from == one && w.from_port == key && w.to == *two && w.to_port == key),
+        "{}",
+        app.status
+    );
+}

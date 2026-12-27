@@ -835,3 +835,52 @@ fn ng130c_a_port_wire_is_cut_and_bent_as_any_other() {
     assert!(p.instances[1].feeds.is_empty(), "cut: {}", rig.s.a.status);
     assert_eq!(elbows(&rig), 0, "its elbows go with it");
 }
+
+/// Sylvain's QA, 2026-12-27: the menu only gave `pos.X`, `pos.Y`, `pos.Z`,
+/// so there was no vector port to open (NG-17d, NG-120).
+#[test]
+fn ng17d_the_menu_offers_each_transform_vector_before_its_parts() {
+    let rig = Rig::compact();
+    let id = rig.s.ids[0];
+    let scene = &rig.s.a.editor.scene;
+    let mut pick = menu(&rig, id, false);
+    let names: Vec<String> = pick_rows(scene, &pick)
+        .into_iter()
+        .map(|r| r.name)
+        .collect();
+    for whole in ["pos", "rot", "scl"] {
+        let at = names.iter().position(|n| n == whole).expect(whole);
+        assert_eq!(names[at + 1], format!("{whole}.X"));
+        assert_eq!(names.iter().filter(|n| *n == whole).count(), 1);
+    }
+    // A number's wire can't take the whole vector.
+    pick.wire = Some(PortType::Number);
+    let rows = pick_rows(scene, &pick);
+    let refused = |n: &str| rows.iter().find(|r| r.name == n).unwrap().refused.is_some();
+    assert!(refused("pos") && !refused("pos.X"));
+    // A side holds the whole vector or its parts, not both.
+    pick.wire = None;
+    for (taken, grey, free) in [("pos", "pos.Y", "rot.Y"), ("pos.X", "pos", "pos.Y")] {
+        pick.taken = vec![taken.into()];
+        let rows = pick_rows(scene, &pick);
+        let row = |n: &str| rows.iter().find(|r| r.name == n).unwrap();
+        assert!(row(grey).refused.is_some(), "{grey} beside {taken}");
+        assert!(row(free).refused.is_none(), "{free} beside {taken}");
+    }
+}
+
+#[test]
+fn ng120_a_vector_picked_in_the_menu_becomes_one_port_that_opens() {
+    let mut rig = Rig::compact();
+    let id = rig.s.ids[0];
+    let line = pick_line(&menu(&rig, id, true), "pos");
+    rig.s.a.schematic_run(vec![line]);
+    let map = operandi_core::rigging::rig_node_maps::map_of(&rig.s.a.editor.scene, id).cloned();
+    assert_eq!(map.expect("mapped").inputs, ["pos"]);
+    let page = rig.s.a.schematic.page.unwrap();
+    let view = rig.s.a.schematic_page(page);
+    let key = format!("item:{id}");
+    let n = view.schematic.nodes.iter().find(|n| n.key == key).unwrap();
+    let open = operandi_core::rigging::composed_ports::composed(&rig.s.a.editor.scene, n);
+    assert_eq!(open, ["pos"]);
+}
