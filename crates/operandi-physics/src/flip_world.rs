@@ -54,8 +54,8 @@ use crate::flip_grid::{
 use crate::flip_islands::{boxes, members, rejoin};
 use crate::flip_level::{SolidFaces, liquid_level_on, node_distances, room_in, solid_faces_from};
 use crate::flip_pressure::{
-    LiquidBoundary, enforce_shut, face_impulse, liquid_outflow, particle_counts, project_liquid,
-    volume_targets, with_solid_neighbours,
+    LiquidBoundary, enforce_shut, face_impulse, hold_deep_fill, liquid_outflow, particle_counts,
+    project_liquid, volume_targets, with_solid_neighbours,
 };
 use crate::flip_reseed::{ReseedTime, reseed};
 use crate::flip_seed::{PlacedCollider, StepTime, emit, fill};
@@ -968,6 +968,9 @@ impl FlipWorld {
         let floaters = couple::floaters(d, afloat, (&faces, &films), placed, &mut targets);
         if desc.narrow_band > 0 {
             hold_band_volume(d, particles, &level.liquid, h, &mut targets);
+        } else {
+            let cells = (&level.liquid[..], &solids.solid[..]);
+            hold_deep_fill(d, desc, &count, cells, h, &mut targets);
         }
         let surface = (desc.surface_tension > 0.0).then(|| {
             let scale = desc.surface_tension * h / desc.density;
