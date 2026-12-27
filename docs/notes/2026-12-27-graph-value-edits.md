@@ -14,5 +14,9 @@
   at the undo limit (`editor/graph_drag.rs`).
 - An input with a wire is refused: MaterialX allows a value or a wire, not
   both. Blender-style graphs stay read only.
+- `declared.rs` replaces the reader the typed levels had (`mtlx_graph.rs`),
+  so both agree. A `standard_surface` now shows the defaults of its current
+  version (base 1.0): the older version was picked because the newer one
+  inherits its output.
 - The Schematic doesn't send these edits yet. Tests:
   `graph_layer_edit_tests.rs`.

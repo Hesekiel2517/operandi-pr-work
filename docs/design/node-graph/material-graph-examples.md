@@ -7,11 +7,12 @@ The Schematic never reads or writes MaterialX. It asks for a level, draws
 what comes back, and sends one edit per gesture. After an edit it asks for
 the level again.
 
-**What works today:** everything under "Reading". Those answers are checked
-by a test (`mtlx_graph_tests.rs`), so this page can't drift from the code.
-**What is still being built:** everything under "Editing". The shapes there
-are agreed on the core side and can still change if something doesn't suit
-the Schematic.
+**What works today:** everything under "Reading", and under "Editing" setting
+a value, dragging one and cancelling a drag. The answers under "Reading" are
+checked by a test (`mtlx_graph_tests.rs`), so that part can't drift from the
+code. **What is still being built:** the other edits. The shapes there are
+agreed on the core side and can still change if something doesn't suit the
+Schematic.
 
 ## The sample graph
 
@@ -94,8 +95,7 @@ Core sends back:
 {
   "level": "mtlx:1",
   "name": "Painted_Wood",
-  "readOnly": true,
-  "readOnlyReason": "Node Material graphs can't be edited yet",
+  "readOnly": false,
   "usedBy": ["layer:2"],
   "problems": [],
   "nodes": [
@@ -207,7 +207,6 @@ the next graph. A Schematic left open on it gets the same graph back, with
 
 | Reason | When |
 |---|---|
-| Node Material graphs can't be edited yet | until value edits land |
 | This is a Blender-style graph: it can be looked at, not edited | an imported Blender-style graph |
 | No layer uses this graph any more | its last layer was deleted |
 
@@ -215,7 +214,7 @@ the next graph. A Schematic left open on it gets the same graph back, with
 each entry has a `reason` and, when known, the `node` it is about. A node
 with something missing also has `"state": ["broken"]` and its own `reason`.
 
-## Editing (being built)
+## Editing
 
 Every edit follows the same rules:
 

@@ -12,7 +12,8 @@ use crate::materialx::declared::{self, Declared};
 use crate::materialx::doc::{Document, Element, Port};
 use crate::materialx::source::{NodeAt, Source};
 use crate::node_graph::MaterialXGraph;
-use crate::shader_tree::{NodeKind, ShaderTree};
+use crate::nodes::mtlx_graph;
+use crate::shader_tree::ShaderTree;
 
 /// One change to a graph.
 #[derive(Clone, Debug, PartialEq)]
@@ -164,19 +165,10 @@ impl MaterialXGraph {
 impl ShaderTree {
     /// Why graph `graph` can't be edited, `None` when it can.
     pub fn graph_edit_block(&self, graph: u64) -> Option<String> {
-        let Some(stored) = self.node_graphs.get(graph) else {
-            return Some(format!("There's no graph {graph} in this scene any more"));
-        };
-        if stored.materialx.is_none() {
-            return Some(
-                "Only MaterialX graphs can be edited, and this one came from Blender".into(),
-            );
+        match self.node_graphs.get(graph) {
+            Some(g) => mtlx_graph::edit_block(g, &mtlx_graph::used_by(self, graph)),
+            None => Some(format!("There's no graph {graph} in this scene any more")),
         }
-        let used = self
-            .nodes
-            .iter()
-            .any(|n| matches!(&n.kind, NodeKind::NodeMaterial(m) if m.graph == Some(graph)));
-        (!used).then(|| "No layer uses this graph any more".into())
     }
 
     /// Runs `edit` on graph `graph`; the undo step's name.
