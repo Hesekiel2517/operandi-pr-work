@@ -248,6 +248,16 @@ impl TextureLocator {
     pub fn reads_uvs(&self) -> bool {
         matches!(self.projection, Projection::UvMap | Projection::ImplicitUv)
     }
+    /// Whether anything on this locator reads Repeat U and V: as measured,
+    /// flat projections don't (LTL-121).
+    pub fn reads_repeats(&self) -> bool {
+        use Projection as P;
+        let flat = matches!(
+            self.projection,
+            P::Planar | P::Cubic | P::Box | P::Triplanar | P::Solid
+        );
+        !(self.measured && flat)
+    }
     /// Triplanar's weight exponent: k = 1 + 31 h² (spec §4).
     pub fn triplanar_exponent(&self) -> f64 {
         1. + 31. * self.triplanar_hardness * self.triplanar_hardness
@@ -397,6 +407,9 @@ pub struct LocatorFrame {
     pub normal_to_locator: DMat3,
     /// World normal -> the point space (item or world; Box).
     pub normal_to_space: DMat3,
+    /// The locator's own Size along X and Y: what a pattern on UV Map
+    /// counts in (LTL-122).
+    pub size: [f64; 2],
     /// Front: world position -> (u·w, v·w, w), where (u, v) runs 0..1
     /// across the Projection Camera's picture (`front_matrix`). `None`
     pub front: Option<DMat4>,
@@ -415,6 +428,7 @@ impl LocatorFrame {
             world_to_box: DMat4::IDENTITY,
             normal_to_locator: DMat3::IDENTITY,
             normal_to_space: DMat3::IDENTITY,
+            size: [1., 1.],
             front: None,
             dots: None,
         }
@@ -446,18 +460,6 @@ impl Scene {
     }
     pub fn texture_locator(&self, id: u64) -> Option<&TextureLocator> {
         self.item(id).and_then(|i| i.texture_locator())
-    }
-    /// Whether any layer on this locator reads its Repeat U and V. A
-    /// picture on a measured Planar locator doesn't (LTL-14).
-    pub fn repeats_apply(&self, locator: u64) -> bool {
-        let ignored = |l: &TextureLocator| l.measured && l.projection == Projection::Planar;
-        if !self.texture_locator(locator).is_some_and(ignored) {
-            return true;
-        }
-        self.shader_tree.nodes.iter().any(|n| {
-            matches!(&n.kind, NodeKind::Texture(t) if t.locator == Some(locator)
-                && !matches!(t.source, TextureSource::ImageMap { .. }))
-        })
     }
     /// The matrix taking world positions on `item` into the space of
     /// locator `locator`.
@@ -512,6 +514,10 @@ impl Scene {
                 world_to_box,
                 normal_to_locator: normal_of(&m),
                 normal_to_space: normal_of(&space_from_world),
+                size: self.item(id).map_or([1., 1.], |i| {
+                    let size = clamp_size(i.transform.scale);
+                    [size.x, size.y]
+                }),
                 front: (settings.projection == Projection::Front)
                     .then(|| self.front_matrix(settings.projection_camera))
                     .flatten(),
@@ -1931,25 +1937,6 @@ mod behaviour_tests {
                     .rendered_projection(),
                 projection
             );
-        }
-    }
-
-    /// LTL-14: Repeat is greyed out only where nothing reads it.
-    #[test]
-    fn only_a_measured_planar_picture_ignores_repeats() {
-        let mut e = Editor::default();
-        let (_, locator) = image_layer(&mut e);
-        for (projection, measured, apply) in [
-            (Projection::Planar, true, false),
-            (Projection::Planar, false, true),
-            (Projection::UvMap, true, true),
-        ] {
-            let item = e.scene.item_mut(locator).unwrap();
-            let Some(TextureItem::Locator(l)) = &mut item.texture else {
-                panic!("a locator");
-            };
-            (l.projection, l.measured) = (projection, measured);
-            assert_eq!(e.scene.repeats_apply(locator), apply, "{projection:?}");
         }
     }
 }

@@ -60,7 +60,7 @@ where
 /// (stage 1).
 const STORED: &str = "Stored with the scene; renders in a later stage";
 /// Why Repeat U and V are greyed out (UIC-92).
-const NO_REPEATS: &str = "A Planar picture doesn't use Repeat. Change its Size instead";
+const NO_REPEATS: &str = "This Projection Type doesn't use Repeat. Change Size instead";
 
 /// A Texture Locator number field. True while a drag continues, so one
 /// drag is one undo step.
@@ -175,9 +175,8 @@ impl Operandi {
         }
         let mut s = primary.settings.clone();
         let mut tr = primary.transform.clone();
-        let repeats = targets
-            .iter()
-            .any(|(id, _)| self.editor.scene.repeats_apply(*id));
+        let repeats = primary.settings.reads_repeats()
+            || others.iter().any(|(_, p)| p.settings.reads_repeats());
         // Set while a drag continues, so one drag is one undo step.
         let mut dragging = self.locator_transform_rows(ui, &mut tr);
         let auto_size = locator_auto_size_row(ui);

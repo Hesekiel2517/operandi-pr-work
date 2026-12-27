@@ -701,7 +701,7 @@ struct PatternBuilder {
   /* procedural.rs yarn_height */
   Val yarn_height(Val u, Val v, float width, float roundness)
   {
-    Val pu = mul(u, c(10.0f)), pv = mul(v, c(10.0f));
+    Val pu = mul(u, c(2.0f)), pv = mul(v, c(2.0f));
     Val upright = yarn(pu, pv, 1.0f, width, roundness);
     Val flat = yarn(pv, pu, -1.0f, width, roundness);
     return max_(max_(upright, flat), c(0.0f));

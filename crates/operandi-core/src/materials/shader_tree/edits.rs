@@ -696,6 +696,10 @@ fn apply_scale(candidate: &mut crate::Scene, group: NodeId) -> crate::Result<Str
                 if sc.uv {
                     l.repeat = l.repeat.map(|r| r / sc.scale);
                 }
+                // Patterns count in the Size too (LTL-132).
+                if sc.size && l.measured {
+                    item.transform.scale *= sc.scale;
+                }
             } else if sc.size {
                 item.transform.scale *= sc.scale;
             }

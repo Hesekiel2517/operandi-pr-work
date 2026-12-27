@@ -21,14 +21,15 @@ measured keeps Operandi's starting value and the import report counts it
 - **LTX-Q05, Q07 (answered, LTL-01..03, 100, 101).** Numbers, choices and
   switches count from the action list only; without one, the built-in value.
 - **LTX-Q06 (answered, LTL-60, 61, 61b).** Weave: its channels and formula.
-  New and imported ones draw ten yarns per unit; older ones keep two.
-- **LTX-Q08 (decided by the maintainer 2026-12-27; LTL-12..17, 90..95).** New
+  New and imported ones draw the measured yarns; older ones keep theirs.
+- **LTX-Q08 (decided by the maintainer 2026-12-27; LTL-12..17, 90..132).** New
   and imported textures draw as measured; layers saved before keep their look
   (`measured` on the locator, the picture's settings and Weave). Not measured
-  yet, so drawn as before on new layers too: repeats on Cylindrical,
-  Spherical, Cubic, Box and Triplanar; **Reset** with a repeat above 1 on
-  UVs; whether patterns follow the picture's rules on planar X and Y and on
-  UVs; a group's Scale on UVs; where Weave starts on UVs; environments.
+  yet, so drawn as before on new layers too: patterns on Cylindrical,
+  Spherical, Cubic, Box and Triplanar; Front, Implicit UV and Light Probe;
+  environments. Asked 2026-12-27 for patterns on UVs: which axes of an uneven
+  Size count (now X for U, Y for V), whether a scaled parent does (now not),
+  and whether **Reset** cuts a pattern (now not).
 - **LTX-Q09 (open).** The units of gradient inputs LTL-51 doesn't list
   (`diffAmount`, `backFacing`, `thickness`, `incidenceNobump`, `screenY`
   ...). Those gradients are left out and listed.

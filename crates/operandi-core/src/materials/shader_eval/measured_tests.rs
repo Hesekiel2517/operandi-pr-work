@@ -163,6 +163,95 @@ fn cubic_solid_box_and_triplanar_land_as_measured() {
     }
 }
 
+/// LTL-121: the flat projections ignore the repeats and turn about the
+/// middle; cylinder and sphere repeat from 0, then turn, a cylinder's
+/// height about the middle.
+#[test]
+fn repeats_and_turns_on_every_projection() {
+    let turn = |[u, v]: [f64; 2]| {
+        let (s, c) = 30f64.to_radians().sin_cos();
+        let (a, b) = (u - 0.5, v - 0.5);
+        [c * a - s * b + 0.5, s * a + c * b + 0.5]
+    };
+    let p = at(POINT, FACES[0], [0.; 2]);
+    for projection in [P::Planar, P::Cubic, P::Box, P::Triplanar, P::Solid] {
+        let plain = locator(projection, 1);
+        assert!(!plain.reads_repeats());
+        let changed = TextureLocator {
+            repeat: [2., 3.],
+            uv_rotation: 30.,
+            ..plain.clone()
+        };
+        let what = format!("{projection:?}");
+        assert_near(lands(&changed, &p), turn(lands(&plain, &p)), &what);
+    }
+    for projection in [P::Cylindrical, P::Spherical] {
+        let plain = locator(projection, 1);
+        assert!(plain.reads_repeats());
+        let changed = TextureLocator {
+            repeat: [2., 3.],
+            uv_rotation: 30.,
+            ..plain.clone()
+        };
+        let [u, v] = lands(&plain, &p);
+        let v = if projection == P::Cylindrical {
+            (v - 0.5) * 3. + 0.5
+        } else {
+            v * 3.
+        };
+        let what = format!("{projection:?}");
+        assert_near(lands(&changed, &p), turn([u * 2., v]), &what);
+    }
+}
+
+/// Where a pattern placed by `l`, Size `size`, is read.
+fn pattern_lands(l: &TextureLocator, size: [f64; 2], p: &ShadingPoint) -> [f64; 2] {
+    let frames = [LocatorFrame {
+        size,
+        ..LocatorFrame::unplaced(LOCATOR, l.clone())
+    }];
+    let ctx = Context {
+        item: 1,
+        ancestors: &[],
+        material: "",
+        part: None,
+        sets: &[],
+        locators: &frames,
+    };
+    let t = layer(TextureSource::Procedural(Box::new(Procedural::new(
+        ProceduralKind::Checker,
+    ))));
+    let v = Placement::of(&t, &ctx).procedural_vector();
+    let v = v.eval_at(p, &|_: &ImageLookup, _: [f64; 2]| [0.; 4]);
+    [v[0], v[1]]
+}
+
+/// LTL-122: a pattern reads where a picture does, after the tiling; on UV
+/// it counts from the corner in the locator's Size.
+#[test]
+fn patterns_read_where_pictures_do() {
+    let wrap = |uv: [f64; 2]| uv.map(|c| c - c.floor());
+    for axis in 0..3 {
+        let mut l = locator(P::Planar, axis);
+        l.uv_rotation = 30.;
+        let p = at([0.7, -1.2, 0.4], FACES[4], [0.; 2]);
+        let want = wrap(lands(&l, &p));
+        assert_near(pattern_lands(&l, [1., 1.], &p), want, "planar");
+    }
+    let mut l = locator(P::UvMap, 2);
+    l.repeat = [2., 1.];
+    let p = at([0.; 3], FACES[4], [0.9, 0.3]);
+    let want = [0.3 / 0.5, 0.3 / 0.25];
+    assert_near(pattern_lands(&l, [0.5, 0.25], &p), want, "UV");
+    // The end of the picture's edge stretches the pattern's too.
+    l.tiling = [crate::texture_locator::Tiling::Edge; 2];
+    let want = [1. / 0.5, 0.3 / 0.25];
+    assert_near(pattern_lands(&l, [0.5, 0.25], &p), want, "UV, edge");
+    // As before without the marker: no turn, tiling or Size.
+    let old = l.placed_as_before();
+    assert_near(pattern_lands(&old, [0.5, 0.25], &p), [1.8, 0.3], "older");
+}
+
 /// The value and coverage a picture of one flat `colour` gives.
 fn adjusted(s: ImageSettings, colour: [f64; 3], color: bool) -> [f64; 3] {
     let lookup = ImageLookup::uv(1, crate::shader_tree::Filtering::Bilinear);
@@ -210,23 +299,23 @@ fn adjustments_go_in_the_measured_order() {
 
 /// LTL-61.
 #[test]
-fn weave_has_ten_yarns_with_the_upright_one_on_top_at_the_origin() {
+fn weave_has_two_yarns_with_the_upright_one_on_top_at_the_origin() {
     let (w, r) = (0.6, 0.6);
     // A crossing's middle: the top yarn at its highest.
-    assert!((yarn_height(0.05, 0.05, w, r) - 1.).abs() < 1e-9);
+    assert!((yarn_height(0.25, 0.25, w, r) - 1.).abs() < 1e-9);
     // Between yarns there is nothing.
-    assert_eq!(yarn_height(0.1, 0.1, w, r), 0.);
+    assert_eq!(yarn_height(0.5, 0.5, w, r), 0.);
     // Between two crossings the upright yarn is halfway down.
-    assert!((yarn_height(0.05, 0.1, w, r) - 0.75).abs() < 1e-9);
+    assert!((yarn_height(0.25, 0.5, w, r) - 0.75).abs() < 1e-9);
     // Its edge has dropped by roundness x width, less the last of the curve.
-    let near_edge = yarn_height(0.05 + 0.03 - 1e-9, 0.05, w, r);
+    let near_edge = yarn_height(0.25 + 0.15 - 1e-9, 0.25, w, r);
     assert!((near_edge - (1. - r * w)).abs() < 1e-3, "{near_edge}");
     // The next cell along has the flat yarn on top, as high.
-    assert!((yarn_height(0.15, 0.05, w, r) - 1.).abs() < 1e-9);
+    assert!((yarn_height(0.75, 0.25, w, r) - 1.).abs() < 1e-9);
     // Zone 1 (the first color) is the top.
     let new = Procedural::new(ProceduralKind::Weave).pattern;
     assert!(matches!(new, Pattern::Weave { measured: true, .. }));
-    assert!(new.value(2, [0.05, 0.05, 0.]).abs() < 1e-9);
+    assert!(new.value(2, [0.25, 0.25, 0.]).abs() < 1e-9);
 }
 
 /// LTL-61's Bias and Gain, against its formulas.

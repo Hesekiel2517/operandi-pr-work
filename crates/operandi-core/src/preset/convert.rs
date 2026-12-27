@@ -981,6 +981,17 @@ pub fn material_channels(p: &GraphNode, notes: &mut Vec<String>) -> MaterialChan
     m
 }
 
+/// A UV Map locator with a graph's repeat and turn, which go about (0, 0).
+fn uv_locator(repeat: [f64; 2], rotation: f64, tiling: Tiling) -> TextureLocator {
+    TextureLocator {
+        repeat,
+        uv_rotation: rotation,
+        tiling: [tiling, tiling],
+        measured: UvRead::is_about_middle(repeat, rotation, [0., 0.]),
+        ..TextureLocator::new(crate::shader_tree::Projection::UvMap)
+    }
+}
+
 /// Layers from an analysed graph: group, image layers (top first), the
 /// material at the bottom, one shared Texture Locator.
 fn build(
@@ -1109,18 +1120,7 @@ fn build(
                 let l = scene.add_texture_locator(
                     &mut next_item,
                     name,
-                    TextureLocator {
-                        repeat: a.mapping.repeat,
-                        uv_rotation: a.mapping.rotation,
-                        tiling: [tiling, tiling],
-                        // The graph repeats and turns about (0, 0).
-                        measured: UvRead::is_about_middle(
-                            a.mapping.repeat,
-                            a.mapping.rotation,
-                            [0., 0.],
-                        ),
-                        ..TextureLocator::new(crate::shader_tree::Projection::UvMap)
-                    },
+                    uv_locator(a.mapping.repeat, a.mapping.rotation, tiling),
                 )?;
                 locators.insert(key, l);
                 l

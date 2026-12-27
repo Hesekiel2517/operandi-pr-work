@@ -143,8 +143,8 @@ float op_yarn(float across, float along, float over, float width, float roundnes
   return 0.75 + 0.25 * wave - roundness * width * edge;
 }
 float op_yarn_height(float uu, float vv, float width, float roundness) {
-  float pu = 10.0 * uu;
-  float pv = 10.0 * vv;
+  float pu = 2.0 * uu;
+  float pv = 2.0 * vv;
   float upright = op_yarn(pu, pv, 1.0, width, roundness);
   float flat = op_yarn(pv, pu, -1.0, width, roundness);
   return max(max(upright, flat), 0.0);

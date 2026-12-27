@@ -652,17 +652,24 @@ fn texture_value(
     below: Below,
 ) -> Option<(Expr, Expr)> {
     // Group Scale (group extras §1): the layer's locator as if its Size
-    // were × Scale (or, for UV Map, its repeat counts ÷ Scale).
+    // were × Scale (or, for UV Map, its repeat counts ÷ Scale, LTL-130).
     let scaled: Option<Vec<crate::texture_locator::LocatorFrame>> = (!t.ignore_scale_group)
         .then(|| {
             let id = t.locator?;
             let frame = ctx.locators.iter().find(|f| f.id == id)?;
             let uv = frame.settings.reads_uvs();
             let k = below.state.scale[if uv { ScaleOf::Uv } else { ScaleOf::Size } as usize];
-            if k == 1. || k <= 0. || !k.is_finite() {
-                return None;
-            }
             let mut f = frame.clone();
+            // A pattern on measured UVs gets both: Scale 2 makes it 4 times
+            // as big (LTL-132).
+            let size = below.state.scale[ScaleOf::Size as usize];
+            let resized = uv && f.settings.measured && size > 0. && size.is_finite();
+            if resized {
+                f.size = f.size.map(|s| s * size);
+            }
+            if k <= 0. || !k.is_finite() || k == 1. {
+                return resized.then_some(vec![f]);
+            }
             if uv {
                 f.settings.repeat = f.settings.repeat.map(|r| r / k);
             } else {

@@ -181,9 +181,8 @@ pub enum Pattern {
     Weave {
         yarn_width: f64,
         roundness: f64,
-        /// Ten yarns to a unit, shaped as the reference was measured
-        /// (LTL-61). Off in scenes saved before the marker: two yarns to a
-        /// unit, as they were made.
+        /// Yarns shaped as the reference was measured (LTL-61). Off in
+        /// scenes saved before the marker, which keep their look.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         measured: bool,
     },
@@ -1217,7 +1216,7 @@ fn hex_centre(u: f64, v: f64) -> [f64; 2] {
 }
 
 /// Yarns to a unit in the measured weave, each way.
-const YARNS: f64 = 10.;
+const YARNS: f64 = 2.;
 
 /// How high the measured weave's top yarn lies at (u, v), 0 in a gap
 /// (LTL-61): plain over-under, each yarn rising and falling along a cosine.
@@ -2141,8 +2140,10 @@ mod layer_tests {
             }
         });
         assert!((at(&e, [0.3, 0.6, 7.], [0.; 2]) - 0.5).abs() < 1e-9);
-        // UV Map: (U × repeat U, V × repeat V); UV Rotation and tiling
-        // don't apply.
+        // UV Map in an older scene: (U × repeat U, V × repeat V); UV
+        // Rotation and tiling don't apply (as measured:
+        // shader_eval/measured_tests.rs).
+        e.scene.legacy_textures();
         change(&mut e, id, |n| {
             procedural(n).pattern = Pattern::Checker {
                 kind: CheckerType::Square,

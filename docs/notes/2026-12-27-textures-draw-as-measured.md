@@ -1,23 +1,28 @@
 ## What's new
 
-- **New and imported textures sit where Modo puts them.** **Repeat U**,
-  **Repeat V** and **UV Rotation** now work from the middle of a picture.
-  **Planar** on X and Y is no longer mirrored, pictures show on **Solid**,
+- **New and imported textures sit where Modo puts them.** On **UV Map**,
+  **Repeat U**, **Repeat V** and **UV Rotation** now work from the middle of
+  a picture. **Planar** on X and Y matches Modo, pictures show on **Solid**,
+  **UV Rotation** works on every projection but the ball and camera ones,
   **Brightness** adds instead of multiplying, and **Low Value** and **High
   Value** work on colors too. Scenes you saved before keep their look.
-- **Weave** has ten rounded yarns per unit, and comes in from LXO scenes.
-- **Repeat U** and **Repeat V** are greyed out for a **Planar** picture,
-  which doesn't use them. Change its **Size**.
+- **Patterns on UV Map** follow the rotation and tiling, and the locator's
+  **Size** sets how big they are.
+- **Weave** has rounded yarns that rise and dip, and comes in from LXO scenes.
+- **Repeat U** and **Repeat V** are greyed out where they do nothing:
+  **Planar**, **Cubic**, **Box**, **Triplanar** and **Solid**. Change **Size**.
 
 ## Build log
 
-- LTL-12..17, 33, 61, 61b, 90..95 (branch textures-draw-as-measured). A saved
+- LTL-12..17, 33, 61, 61b, 90..95, 120..132 (branch textures-draw-as-measured). A saved
   `measured` marker sits on `TextureLocator`, `ImageSettings` and
   `Pattern::Weave`: on for new and imported things, off in any file without
   it. Placement and picture adjustments stay `Expr` trees, so the 3D view,
   Cycles, OSL, MaterialX and bakes follow; only Weave has code per back end.
 - `Placement::of_picture` is where Solid becomes Cubic for pictures. Patterns
-  keep their placement (not measured); Weave only changes shape.
+  read what a picture does on Planar and UV Map (`pattern_reads`), so noise
+  wraps with the tiling; on the other projections they keep their placement
+  (not measured).
 - Pictures carry a UV offset to glTF, LWO, MaterialX, USD and Hydra, because
   a repeat about the middle is a repeat plus a shift. `operandi_usd.h` is ABI
   13. `operandi_cycles.cpp` changed with no ABI bump: rerun

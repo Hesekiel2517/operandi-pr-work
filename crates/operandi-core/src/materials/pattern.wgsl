@@ -119,7 +119,7 @@ fn op_pt_yarn(across: f32, along: f32, over: f32, width: f32, roundness: f32) ->
   return 0.75 + 0.25 * wave - roundness * width * edge;
 }
 fn op_pt_yarn_height(u: f32, v: f32, width: f32, roundness: f32) -> f32 {
-  let p = vec2<f32>(u, v) * 10.0;
+  let p = vec2<f32>(u, v) * 2.0;
   let upright = op_pt_yarn(p.x, p.y, 1.0, width, roundness);
   let flat = op_pt_yarn(p.y, p.x, -1.0, width, roundness);
   return max(max(upright, flat), 0.0);
