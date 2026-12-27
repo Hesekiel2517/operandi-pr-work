@@ -1068,6 +1068,8 @@ mod physics_channels;
 mod physics_cloth;
 #[path = "physics_cloth_attach.rs"]
 mod physics_cloth_attach;
+#[path = "physics_cloth_copy.rs"]
+mod physics_cloth_copy;
 #[path = "physics_cloth_meeting.rs"]
 mod physics_cloth_meeting;
 #[path = "physics_cloth_start_velocity.rs"]
