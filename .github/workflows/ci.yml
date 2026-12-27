@@ -206,6 +206,18 @@ jobs:
           df -h /
           nohup sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL >/dev/null 2>&1 &
 
+      # The app's and core's test programs take 7-8 GB each to compile, and
+      # the app itself 5. When all three meet, the machine's 16 GB run out
+      # and GitHub stops the job without a word.
+      - name: Add swap
+        run: |
+          sudo fallocate -l 12G /mnt/build-swap
+          sudo chmod 600 /mnt/build-swap
+          sudo mkswap /mnt/build-swap
+          sudo swapon /mnt/build-swap
+          free -g
+          df -h / /mnt
+
       # rustup is preinstalled; this installs the version pinned in
       # rust-toolchain.toml (with clippy and rustfmt).
       - name: Install Rust from rust-toolchain.toml
