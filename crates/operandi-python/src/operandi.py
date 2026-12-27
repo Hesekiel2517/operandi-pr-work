@@ -1462,10 +1462,15 @@ def every(seconds, fn, label="Kit", kit=None):
 
 
 _CHANGE_KINDS = (
-    "item_added", "item_changed", "item_removed", "material_changed",
-    "mode_changed", "playback", "render_finished", "render_started",
+    "action_center_changed", "channel_selection_changed", "falloff_changed",
+    "history_changed", "item_added", "item_changed", "item_groups_changed",
+    "item_removed", "layout_changed", "material_changed", "mode_changed",
+    "node_selection_changed", "paint_changed", "playback",
+    "preferences_changed", "render_finished", "render_started",
     "scene_loaded", "scene_saved", "selection_changed", "settings_changed",
-    "time_changed", "tool_changed", "tool_values")
+    "shader_selection_changed", "snapping_changed", "symmetry_changed",
+    "time_changed", "tool_changed", "tool_values", "vertex_maps_changed",
+    "view_changed", "work_plane_changed")
 
 
 class _Subscription:
@@ -1524,6 +1529,15 @@ def on(kind, fn, items=None, what=None, kit=None):
     "scene_saved": path. "render_started": path. "render_finished": path,
     error (None when it worked) and seconds. "settings_changed": keys, of
     this kit's own settings.
+    These carry nothing but the cause; ask the function named for what is
+    there now: "action_center_changed" (action_center(); the mode, not the
+    centre moving), "work_plane_changed", "symmetry_changed",
+    "snapping_changed", "falloff_changed" (the falloffs themselves),
+    "vertex_maps_changed", "view_changed" (views()), "layout_changed",
+    "preferences_changed" (pref()), "paint_changed", "item_groups_changed",
+    "shader_selection_changed", "node_selection_changed",
+    "channel_selection_changed" (query("operandi.anim.query")) and
+    "history_changed" (history()). They wait for a drag to end.
     cause is "edit", "undo", "redo", "load", "time", or "kit:<id>" for a
     kit's own job, so a kit can pass over what it did itself.
     With items= (a list of ids) and what= (a word or a list) fn hears only
