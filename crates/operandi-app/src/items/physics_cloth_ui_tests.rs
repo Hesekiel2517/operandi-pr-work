@@ -41,10 +41,12 @@ fn make_cloth_gives_the_mesh_its_cloth_tab() {
             Some("operandi.physics.cloth.set")
         );
     }
-    assert_eq!(
-        physics_ui::control_command(physics_cloth_ui::CLOTH_TAB, "Freeze Simulation"),
-        Some("operandi.physics.cloth.freeze")
-    );
+    for label in ["Freeze Simulation", "Duplicate and Freeze"] {
+        assert_eq!(
+            physics_ui::control_command(physics_cloth_ui::CLOTH_TAB, label),
+            Some("operandi.physics.cloth.freeze")
+        );
+    }
     draw(&mut a, &ctx, SIZE, vec![]);
     a.run(Command::Undo);
     assert!(!a.editor.scene.item(sheet).unwrap().is_cloth());

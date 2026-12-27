@@ -470,22 +470,6 @@ pub(crate) struct ToolFace<'a> {
     pub binding: Option<&'a str>,
 }
 
-/// A small tag in a cell's top-left corner (the primitives' "Item" and
-/// "Unit" while Shift or Ctrl shows that variant).
-pub(crate) fn paint_corner_tag(ui: &Ui, rect: Rect, tag: &str, active: bool) {
-    ui.painter().text(
-        rect.left_top() + vec2(2., 1.),
-        Align2::LEFT_TOP,
-        tag,
-        FontId::proportional(9.),
-        if active {
-            theme::lit::toolbox_ink()
-        } else {
-            chrome::text()
-        },
-    );
-}
-
 /// How a [`CommandButton`] arranges its content.
 #[derive(Clone, Copy)]
 pub(crate) enum ButtonStyle {
@@ -520,6 +504,24 @@ impl ButtonStyle {
     /// An icon cell, not a row.
     fn is_cell(self) -> bool {
         matches!(self, Self::Cell(_) | Self::PictureCell(_) | Self::Initials)
+    }
+    /// Where the button at `rect` draws its icon or picture, if it has one.
+    pub(crate) fn icon_rect(self, rect: Rect) -> Option<Rect> {
+        match self {
+            Self::Cell(_) => Some(Rect::from_center_size(
+                rect.center(),
+                Vec2::splat(cell_icon()),
+            )),
+            Self::PictureCell(_) => {
+                let side = cell_icon().min(rect.height() - 4.).min(rect.width() - 4.);
+                Some(Rect::from_center_size(rect.center(), Vec2::splat(side)))
+            }
+            Self::IconRow(_) | Self::Picture(_) => Some(row_icon_rect(rect, row_icon())),
+            Self::CommandRow(Some(_), _) | Self::PictureCommand(_) => {
+                Some(row_icon_rect(rect, command_icon()))
+            }
+            Self::CommandRow(None, _) | Self::TextRow | Self::Centered | Self::Initials => None,
+        }
     }
 }
 
@@ -564,13 +566,8 @@ pub(crate) struct CommandButton<'a> {
 /// Paints the picture from disk of a button of look `style`; a disabled
 /// one's is faded.
 fn paint_picture(ui: &Ui, rect: Rect, style: ButtonStyle, texture: TextureId, enabled: bool) {
-    let at = match style {
-        ButtonStyle::PictureCell(_) => {
-            let side = cell_icon().min(rect.height() - 4.).min(rect.width() - 4.);
-            Rect::from_center_size(rect.center(), vec2(side, side))
-        }
-        ButtonStyle::PictureCommand(_) => row_icon_rect(rect, command_icon()),
-        _ => row_icon_rect(rect, row_icon()),
+    let Some(at) = style.icon_rect(rect) else {
+        return;
     };
     let tint = if enabled {
         Color32::WHITE
@@ -864,7 +861,8 @@ impl Operandi {
             icons::paint(ui, icon_rect, tool_info::info(tool).icon);
         }
         if let Some(tag) = face.tag {
-            paint_corner_tag(ui, rect, tag, active);
+            let badged = (!text_only).then_some(icon_rect);
+            crate::button_badge::paint(ui, rect, badged, tag, active);
         }
         let text = chrome::button_ink(&response, active);
         if !icon_only {

@@ -23,6 +23,7 @@ pub mod render_card;
 pub mod render_device;
 pub mod section_cut;
 pub mod snapshot;
+mod snapshot_network;
 mod surface_export;
 pub mod volumes;
 use operandi_core::camera_light::{
@@ -10110,6 +10111,12 @@ mod session_tests;
 
 #[cfg(all(test, feature = "cycles"))]
 mod live_tests;
+
+#[cfg(test)]
+mod material_parity_tests;
+
+#[cfg(test)]
+mod material_start_time_tests;
 
 #[cfg(test)]
 mod materialx_graph_tests;

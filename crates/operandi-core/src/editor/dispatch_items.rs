@@ -42,10 +42,10 @@ impl Editor {
                 if next >= u64::MAX - 1 || self.scene.items.len() >= crate::MAX_SCENE_ITEMS {
                     return Err("Scene item/identity budget exhausted".into());
                 }
-                // Item list New: the selected item's parent (NM08),
-                // just above it in the list (the tester, 2026-11-27).
+                // Item list New: the parent of the item picked first (NM08,
+                // NI-11), just above it in the list (the tester, 2026-11-27).
                 let beside = match cmd {
-                    Command::NewMeshBeside => self.scene.selection.item,
+                    Command::NewMeshBeside => self.scene.picked_items().first().copied(),
                     _ => None,
                 };
                 let parent = beside

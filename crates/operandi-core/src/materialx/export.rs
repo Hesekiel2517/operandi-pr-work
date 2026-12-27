@@ -108,22 +108,6 @@ fn iv(name: &str, ty: &str, value: &str) -> String {
     )
 }
 
-/// The colour space attribute of picture `path`: none where it isn't read
-/// as a colour (`colour`).
-fn space_of(path: &Path, colour: bool) -> &'static str {
-    let ext = path
-        .extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
-    if !colour {
-        ""
-    } else if matches!(ext.as_str(), "exr" | "hdr") {
-        " colorspace=\"lin_rec709\""
-    } else {
-        " colorspace=\"srgb_texture\""
-    }
-}
-
 /// Collected nodes and losses while writing.
 struct Out<'a> {
     scene: &'a Scene,
@@ -140,6 +124,16 @@ impl Out<'_> {
     fn fresh(&mut self, what: &str) -> String {
         self.count += 1;
         format!("{}_{what}_{}", self.base, self.count)
+    }
+
+    /// The colour space attribute of picture `path`: none where it isn't
+    /// read as a colour (`colour`).
+    fn space_of(&self, path: &str, colour: bool) -> String {
+        if !colour {
+            return String::new();
+        }
+        let space = super::tree_standard::picture_space(self.scene, path, true);
+        format!(" colorspace=\"{}\"", space.unwrap_or("lin_rec709"))
     }
 
     /// The texture coordinates `layer`'s locator asks for (its repeat and
@@ -231,11 +225,8 @@ impl Out<'_> {
                 .push(format!("{}: image adjustments left out", layer.name));
         }
         let path = Path::new(&pic.path);
-        let file = path
-            .strip_prefix(self.folder)
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| pic.path.clone());
-        let space = space_of(path, colour && !normal);
+        let file = super::written_path(path, self.folder);
+        let space = self.space_of(&pic.path, colour && !normal);
         let texcoord = self.placement(layer, t);
         let channel = match s.swizzle {
             Swizzle::Red => Some(0),
@@ -491,8 +482,7 @@ fn place_pictures(e: &mut super::doc::Element, from: &Path, to: &Path) {
             continue;
         };
         let whole = from.join(format!("{}{value}", p.fileprefix));
-        let placed = whole.strip_prefix(to).unwrap_or(&whole);
-        *value = placed.to_string_lossy().into_owned();
+        *value = super::written_path(&whole, to);
         p.fileprefix.clear();
     }
     for c in &mut e.children {

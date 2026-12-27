@@ -21,6 +21,15 @@ pub(super) const COMMANDS: &[Entry] = &[
         )
         .args(&[arg("filename", ArgType::Path, N), opt("layer", INT, N, None)])
         .undo(),
+    script("operandi.nodeMaterial.makeUnique", Shading, "Gives a Node Material layer its own copy of the graph it shares with other layers, so editing it leaves them alone (NM-04). One undo step.")
+        .operandi()
+        .headless(
+            "Give a Node Material layer its own copy of the graph it shares with other layers, one undo step. Refused when no other layer uses the graph.",
+            &[jreq("layer", "integer", "The Node Material layer's id (shader_tree_get lists layers).")],
+        )
+        .args(&[arg("layer", INT, N)])
+        .undo()
+        .example("operandi.nodeMaterial.makeUnique layer:5"),
     script("operandi.nodeMaterial.showGraph", Shading, "Shows a Node Material's graph read-only in the Node View panel, docking it under the views if it isn't open (NM-15); bare, the selected Node Material layer's. A Material Group shows its own MaterialX graph (Show as Nodes).")
         .operandi()
         .ui()

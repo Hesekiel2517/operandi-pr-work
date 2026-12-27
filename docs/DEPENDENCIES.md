@@ -879,7 +879,7 @@ at commit `3eb35f85996baa6c1b2e19bf297b22745c85e321` (2026-10-26, 5.3.0
 alpha), pinned in `scripts/build-cycles.sh`, with Operandi's changes in
 `crates/operandi-cycles/cycles/patches/` (each file says what it changes
 and why; Apache-2.0 §4(b): changed files carry an "Operandi:" comment).
-These include caustics-only lights and the viewport memory reservation after GPU kernels load.
+These include caustics-only lights, the viewport memory reservation after GPU kernels load, and Metal kernels shared safely between renders.
 `crates/operandi-cycles`
 links it only when built with `--features cycles`; default builds contain
 none of it. Its licence, contributor list and the licences of the parts
