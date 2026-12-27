@@ -159,6 +159,10 @@ pub(super) fn field_port(step: &str, field: &str) -> String {
 
 /// A field input's step and field.
 pub(super) fn field_of(port: &str) -> Option<(&str, &str)> {
+    // A step value's bank port (`in:op5.count`) isn't a mesh field.
+    if value_of(port).is_some() {
+        return None;
+    }
     port.strip_prefix(FIELD_IN)?.rsplit_once('.')
 }
 
@@ -172,14 +176,73 @@ pub(super) fn outer_mesh(p: &PortRef) -> bool {
         }
 }
 
-/// Whether `p` is the inside end of a frame's mesh port (wired by the
-/// frame itself, nothing to drag).
+/// Whether `p` is the inside end of a frame's mesh or value port (wired
+/// by the frame itself, nothing to drag).
 pub(super) fn inner_mesh(p: &PortRef) -> bool {
     item_of(&p.node.0).is_some()
         && match p.side {
-            Side::Input => p.port == MESH_OUT,
-            Side::Output => field_of(&p.port).is_some(),
+            Side::Input => p.port == MESH_OUT || value_of(&p.port) == Some(false),
+            Side::Output => field_of(&p.port).is_some() || value_of(&p.port) == Some(true),
         }
+}
+
+/// A frame's step value port (NG-288c): `in:op5.count` for a value the
+/// rig drives, `out:op5.count` for one that drives the rig. True for the
+/// upstream (`in:`) bank.
+pub(super) fn value_of(port: &str) -> Option<bool> {
+    let (upstream, channel) = match port.split_once(':')? {
+        ("in", c) => (true, c),
+        ("out", c) => (false, c),
+        _ => return None,
+    };
+    operandi_core::stack_values::split(channel).map(|_| upstream)
+}
+
+/// The frame port name of mesh node channel `channel` on side `side`,
+/// when it's a step's value (the rig's wires end there).
+pub(super) fn value_port(channel: &str, side: Side) -> Option<String> {
+    operandi_core::stack_values::split(channel)?;
+    Some(match side {
+        Side::Input => format!("in:{channel}"),
+        Side::Output => format!("out:{channel}"),
+    })
+}
+
+/// An event as the rig reads it: a frame's value port by its channel
+/// name (the frame renames the mesh node's ports, the rig's wires don't
+/// know it).
+pub(super) fn rig_event(
+    event: &crate::node_canvas::events::CanvasEvent,
+) -> crate::node_canvas::events::CanvasEvent {
+    use crate::node_canvas::events::{CanvasEvent, WireDrop};
+    let back = |p: &PortRef| {
+        let mut p = p.clone();
+        if item_of(&p.node.0).is_some() {
+            p.port = rig_port(&p.port).to_owned();
+        }
+        p
+    };
+    match event {
+        CanvasEvent::WireDropped { from, lifted, drop } => CanvasEvent::WireDropped {
+            from: back(from),
+            lifted: lifted.as_ref().map(back),
+            drop: match drop {
+                WireDrop::Compatible { to } => WireDrop::Compatible { to: back(to) },
+                WireDrop::Incompatible { to } => WireDrop::Incompatible { to: back(to) },
+                other => other.clone(),
+            },
+        },
+        CanvasEvent::RemovePort(p) => CanvasEvent::RemovePort(back(p)),
+        other => other.clone(),
+    }
+}
+
+/// A frame port's rig name: `in:op5.count` is the mesh node's `op5.count`.
+pub(super) fn rig_port(port: &str) -> &str {
+    match value_of(port) {
+        Some(_) => port.split_once(':').map_or(port, |(_, c)| c),
+        None => port,
+    }
 }
 
 /// Each step's fields that read another mesh, in chain order: `(step,
@@ -444,6 +507,8 @@ pub(super) fn upstream(p: &Port) -> bool {
         false
     } else if field_of(&p.name).is_some() {
         true
+    } else if let Some(up) = value_of(&p.name) {
+        up
     } else {
         p.side == Side::Input
     }
@@ -529,13 +594,31 @@ pub(super) fn frame_names(b: &CanvasBox, g: &StackGraph) -> [Vec<String>; 2] {
 
 /// A frame's ports: the node's own, and its mesh ports in two halves (the
 /// outside one for rig wires, the inside one wired to the stack).
-fn frame_ports(b: &mut CanvasBox, fields: &[(String, String)]) {
+pub(super) fn frame_ports(b: &mut CanvasBox, fields: &[(String, String)]) {
     // The frame places its ports itself (centred on their edge).
     b.ports
         .retain(|p| p.name != MESH_OUT && field_of(&p.name).is_none());
     for p in &mut b.ports {
         p.y = 0.;
     }
+    // A step value the rig drives (or that drives it) comes in (or goes
+    // out) through the bank too: both halves, the inner one wired to the
+    // step (NG-288c, Sylvain's QA, 2026-12-25).
+    let mut halves = Vec::new();
+    for p in &mut b.ports {
+        if p.button {
+            continue;
+        }
+        if let Some(name) = value_port(&p.name, p.side) {
+            p.name = name;
+            halves.push(Port {
+                side: p.side.other(),
+                removable: false,
+                ..p.clone()
+            });
+        }
+    }
+    b.ports.extend(halves);
     for (step, field) in fields {
         let name = field_port(step, field);
         b.ports.push(mesh_port(&name, Side::Input, 0., None));
@@ -581,6 +664,7 @@ fn inner_model(
     g: &StackGraph,
     mut model: CanvasModel,
     offset: Vec2,
+    values: &[(String, bool)],
 ) -> (Vec<CanvasBox>, Vec<Wire>) {
     let linked: BTreeSet<&str> = g
         .nodes
@@ -626,6 +710,35 @@ fn inner_model(
             from: PortRef::new(&frame, field_port(&step, &field), Side::Output),
             to: PortRef::new(inner_key(item, &step), &field, Side::Input),
             colour,
+            ignores_pointer: true,
+            ..Wire::default()
+        });
+    }
+    let value = crate::node_canvas::port_icons::card_colour(&PortType::Number);
+    for (name, upstream) in values {
+        let Some((op, key)) = operandi_core::stack_values::split(rig_port(name)) else {
+            continue;
+        };
+        let step = PortRef::new(
+            inner_key(item, &stack_level::op_key(op)),
+            key,
+            if *upstream { Side::Input } else { Side::Output },
+        );
+        let bank = PortRef::new(
+            &frame,
+            name,
+            if *upstream { Side::Output } else { Side::Input },
+        );
+        let (from, to) = if *upstream {
+            (bank, step)
+        } else {
+            (step, bank)
+        };
+        wires.push(Wire {
+            id: inner_key(item, &format!("bank/{name}")),
+            from,
+            to,
+            colour: value,
             ignores_pointer: true,
             ..Wire::default()
         });
@@ -714,6 +827,20 @@ impl Operandi {
         let b = &mut built.model.boxes[i];
         let corner = b.page_rect().min;
         into_frame(b, title, &mesh_fields(g));
+        // The frame's value ports (once each, by bank), and the rig's
+        // wires on them renamed to match.
+        let mut values: Vec<(String, bool)> = Vec::new();
+        for p in b
+            .ports
+            .iter()
+            .filter(|p| p.side == Side::Input || p.side == Side::Output)
+        {
+            if let Some(up) = value_of(&p.name)
+                && !values.iter().any(|(n, _)| *n == p.name)
+            {
+                values.push((p.name.clone(), up));
+            }
+        }
         let names = bank_names(b);
         let (banks, busiest) = frame_banks(b, vertical);
         let (mut rect, mut at) = frame_geometry(corner, bounds.size(), &banks, busiest, vertical);
@@ -745,7 +872,7 @@ impl Operandi {
         off[0] += d.x;
         off[1] += d.y;
         let offset = at - bounds.min;
-        let (boxes, wires) = inner_model(item, g, model, offset);
+        let (boxes, wires) = inner_model(item, g, model, offset, &values);
         let carried: Vec<BoxId> = boxes.iter().map(|b| b.id.clone()).collect();
         let inner = boxes
             .iter()
@@ -755,6 +882,15 @@ impl Operandi {
         // flow's sides (the mockup's Fixed sides on a stack).
         built.model.fixed_sides.extend(carried.iter().cloned());
         built.model.carries.insert(BoxId::new(&key), carried);
+        for w in built.model.wires.iter_mut() {
+            for end in [&mut w.from, &mut w.to] {
+                if end.node.0 == key
+                    && let Some(name) = value_port(&end.port, end.side)
+                {
+                    end.port = name;
+                }
+            }
+        }
         built.model.boxes.extend(boxes);
         for w in wires {
             built.push_display_wire(w);

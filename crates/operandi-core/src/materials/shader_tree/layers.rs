@@ -283,7 +283,8 @@ pub enum NewLayer {
     Variation,
     Process,
     Occlusion,
-    /// A Node Material with no graph yet (NM-10).
+    /// A Node Material (NM-10). The edit that adds it gives it a graph
+    /// (`nodes/new_graph.rs`).
     NodeMaterial,
 }
 impl NewLayer {

@@ -1,6 +1,6 @@
 # Node graphs: glossary and data model
 
-**Draft 21, 2026-12-21** (a channel is mapped from its menu in Properties and the Channels list too, NG-17c, NG-178c; **Draft 20, 2026-12-20**: each nodegraph keeps its own orientation, the domain defaults move to Preferences, switching re-arranges, NG-40a, NG-44; group A decided by Jason: Q6, Q7; Q32 to Q35 settled; assemblies proposed; Q42, Q44, Q45 settled; nodegraph ports, NG-64..69; Q38 settled: several nodes for one target; Q39, Q40 settled; mapping works like group ports; Q1d, Q1e, Q2, Q3, Q5 settled: curve type, one mesh per wire, free: keys, array inputs, locked rig wires; Q1, Q1b, Q1c settled: Euler rotation, T/R/S matrix split, colours and UVs are vectors; Q43 settled; reference nodes: deleting one never deletes its target; moving nodes in and out of groups; every port typed; composed / decomposed ports; domain types for meshes and tools; groups; nodes as views of targets; the user-built channel mapping; orientation-free layout). Part of the node graph specification. It defines
+**Draft 22, 2026-12-25** (a port follows its channel: deleted with it, renamed with it, NG-17a; rig → mesh wires are rig links, drawn on both levels, NG-35; **Draft 21, 2026-12-21**: a channel is mapped from its menu in Properties and the Channels list too, NG-17c, NG-178c; **Draft 20, 2026-12-20**: each nodegraph keeps its own orientation, the domain defaults move to Preferences, switching re-arranges, NG-40a, NG-44; group A decided by Jason: Q6, Q7; Q32 to Q35 settled; assemblies proposed; Q42, Q44, Q45 settled; nodegraph ports, NG-64..69; Q38 settled: several nodes for one target; Q39, Q40 settled; mapping works like group ports; Q1d, Q1e, Q2, Q3, Q5 settled: curve type, one mesh per wire, free: keys, array inputs, locked rig wires; Q1, Q1b, Q1c settled: Euler rotation, T/R/S matrix split, colours and UVs are vectors; Q43 settled; reference nodes: deleting one never deletes its target; moving nodes in and out of groups; every port typed; composed / decomposed ports; domain types for meshes and tools; groups; nodes as views of targets; the user-built channel mapping; orientation-free layout). Part of the node graph specification. It defines
 the words and the structure every Operandi node graph shares (rig
 Schematic, material board, imported material graphs, and future levels
 such as procedural modelling). UI and interaction come in later pages.
@@ -173,6 +173,11 @@ targets its nodes may reference.
   which wires can exist, so it's saved with the node (the same on every
   page) and every change is a command and one undo step. A mapped port
   with no wire changes nothing; results only change once a wire is made.
+  **A port follows its channel** (Sylvain, 2026-12-25): deleting a user
+  channel takes its port off every node that showed it, on every page
+  and level, in the same undo step as its links; renaming it renames
+  the port. A mapped channel that is gone some other way (a step deleted
+  from the Mesh Stack list, a script's channel removed) shows no port; its saved entry is dropped the next time that node's ports change, and `graph.map … as:none` removes it outright.
 - **NG-17b** **One direction per channel per node.** Mapping the same
   channel as both an input and an output on one node would read a value
   the graph is driving: it's refused with the reason ("pos is already an
@@ -416,7 +421,10 @@ the two.
   rig → mesh (page 05, NG-288b) (Jason, 2026-12-13, Q6; built after One Schematic steps 4 to 6):
   - the source comes in through a **reference node** in the receiving
     level, mapping only outputs;
-  - the **receiving domain owns the wire** and stores it with its input;
+  - the **receiving domain owns the wire** and stores it with its input
+    (rig → mesh is the exception, Sylvain 2026-12-25: a step value is a
+    channel of its mesh, so the wire is a rig link, drawn on both
+    levels; page 05, NG-288b);
   - the **source domain is evaluated first**, then the receiving one;
   - a loop across domains is refused.
 

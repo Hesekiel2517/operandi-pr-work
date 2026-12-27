@@ -73,6 +73,16 @@ graph again when the new sizes bring nodes closer than the safe zone
 a port and shows no + IN / + OUT; only an unfolded stack frame shows its
 item's (NG-127e).
 
+## G2. Wires between levels, rig → mesh (2026-12-25)
+
+Settled with Sylvain for plan 6.1 (NG-288b..288d): a rig → mesh wire is a
+**rig link** into the step value's channel (`op<id>.<key>` on the mesh),
+drawn on the Mesh Stack graph and on the rig page, rather than a new
+field stored with the step. No scene version bump, no new evaluation
+pass. **For Jason:** this departs from Q6's "the receiving domain owns
+the wire"; the other pairs (rig → material…) still follow Q6 unless he
+says otherwise.
+
 ## H. Tool presets on the graph, from the 5.2 mockup (2026-12-20)
 
 The tool preset mockup (`mockup/tool-preset-mockup.html`) is written into
