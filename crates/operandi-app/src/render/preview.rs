@@ -346,9 +346,18 @@ pub struct Request {
 impl Request {
     /// Cycles settings for the full-size pass.
     pub fn settings(&self, scene: &operandi_core::Scene) -> operandi_cycles::Settings {
+        self.settings_lit(scene, &operandi_cycles::SceneLighting::of(scene))
+    }
+
+    /// `settings` with `scene`'s lighting worked out earlier.
+    pub fn settings_lit(
+        &self,
+        scene: &operandi_core::Scene,
+        lighting: &operandi_cycles::SceneLighting,
+    ) -> operandi_cycles::Settings {
         // ENV §6: the scene's environments replace the studio sky.
         let mut s = operandi_cycles::Settings::studio(self.width, self.height, self.view)
-            .with_only_scene_lights(scene)
+            .with_scene_lighting(lighting)
             .with_scene_world(scene);
         s.samples = self.samples.max(1);
         s.denoise = self.denoise;

@@ -2796,10 +2796,15 @@ impl Settings {
     /// user didn't, so an environment-only scene is lit by the
     /// environment (and glowing surfaces) alone. Thumbnails and tests
     /// keep the studio sun through `with_scene_lights`.
-    pub fn with_only_scene_lights(mut self, scene: &Scene) -> Self {
-        self.lights = Some(scene_lights(scene));
-        self.dome = scene_dome(scene);
-        self.light_groups = scene_light_groups(scene);
+    pub fn with_only_scene_lights(self, scene: &Scene) -> Self {
+        self.with_scene_lighting(&SceneLighting::of(scene))
+    }
+
+    /// `with_only_scene_lights`, from lighting worked out earlier.
+    pub fn with_scene_lighting(mut self, lighting: &SceneLighting) -> Self {
+        self.lights = Some(lighting.lights.clone());
+        self.dome = lighting.dome;
+        self.light_groups = lighting.light_groups.clone();
         self
     }
 
@@ -2825,6 +2830,26 @@ impl Settings {
     /// Cycles takes the field of view across the image's shorter side.
     pub fn cycles_fov(&self) -> f64 {
         dicing::cycles_fov(&self.view, self.width, self.height)
+    }
+}
+
+/// What a scene's light items give its render. It depends on the scene
+/// alone, and working it out can read every polygon (`link_sets`), so a
+/// live view keeps it while only the camera or a view setting changes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SceneLighting {
+    lights: Vec<SceneLight>,
+    dome: [f32; 3],
+    light_groups: Vec<String>,
+}
+
+impl SceneLighting {
+    pub fn of(scene: &Scene) -> Self {
+        Self {
+            lights: scene_lights(scene),
+            dome: scene_dome(scene),
+            light_groups: scene_light_groups(scene),
+        }
     }
 }
 
