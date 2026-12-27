@@ -80,11 +80,8 @@ fn whole_graph(scene: &Scene, p: &Principled) -> Result<Option<Network>, String>
     let Some(graph) = graph.filter(|_| covers) else {
         return Ok(None);
     };
-    let mut net = network::flat_network(
-        &graph.document()?,
-        &graph.material,
-        Path::new(&graph.folder),
-    )?;
+    let doc = graph.document()?;
+    let mut net = network::flat_network(&doc, &graph.material, Path::new(&graph.folder))?;
     network::scene_pictures(scene, &mut net);
     Ok(Some(net))
 }
