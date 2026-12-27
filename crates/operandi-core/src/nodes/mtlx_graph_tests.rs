@@ -11,8 +11,10 @@ const EXAMPLES: &str =
 fn editor(text: &str) -> Editor {
     let doc = crate::materialx::doc::parse(text).unwrap();
     let (preset, _) = crate::materialx::graph::preset(&doc, None, Path::new("")).unwrap();
-    let mut e = Editor::default();
-    e.scene = Scene::default();
+    let mut e = Editor {
+        scene: Scene::default(),
+        ..Editor::default()
+    };
     e.scene.shader_tree = preset.scene.shader_tree;
     e
 }

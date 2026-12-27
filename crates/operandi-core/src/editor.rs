@@ -14,7 +14,7 @@ mod dispatch_routes;
 mod falloff_commands;
 pub(crate) mod falloff_history;
 mod finish;
-pub(crate) mod graph_drag;
+pub mod graph_drag;
 mod history;
 pub mod kit_edit;
 mod kit_event_tool;
