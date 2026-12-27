@@ -164,6 +164,9 @@ svg.wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 .mdot{width:9px;height:9px;border-radius:50%;flex:none;cursor:crosshair;box-shadow:0 0 0 1.5px #1b1c1f}
 .mdot:hover{transform:scale(1.3)}
 .menu .hint{padding:2px 10px 6px;font-size:11px;color:#8a8c93}
+/* A mapped value port with no wire: its ✕ unmaps it (NG-128b, NG-288c). */
+.unmap{position:absolute;width:14px;height:14px;line-height:14px;text-align:center;font-size:10px;color:#d77;background:#1b1c1f;border-radius:50%;cursor:pointer;z-index:3}
+.unmap:hover{color:#fff;background:#a33}
 .frame{position:absolute;border:1px dashed #6b6e77;border-radius:8px;background:rgba(120,190,230,.05)}
 .frame .ft{position:absolute;left:0;bottom:calc(100% + 6px);height:24px;box-sizing:border-box;white-space:nowrap;width:max-content;padding:0 6px 0 10px;border-radius:999px;background:#34363c;border:1px solid #4a4d55;box-shadow:0 2px 6px rgba(0,0,0,.35);font-size:12px;display:flex;align-items:center;gap:6px;cursor:grab;z-index:4}
 .frame .ft.v{left:auto;right:calc(100% + 6px);bottom:auto;top:0;width:24px;height:auto;flex-direction:column;padding:10px 0 6px}
@@ -250,6 +253,7 @@ const OPS = [
   ['prim.cube.item', 'Cube', 'Create', false, false],
   ['prim.sphere.item', 'Sphere', 'Create', false, false],
   ['prim.cylinder.item', 'Cylinder', 'Create', false, false],
+  ['poly.loopslice.item', 'Loop Slice', 'Modify', true, false],
   ['poly.bevel.item', 'Bevel', 'Modify', true, true],
   ['poly.extrude.item', 'Extrude', 'Modify', true, true],
   ['subdivide.tool.item', 'Subdivide', 'Modify', true, false],
@@ -264,6 +268,34 @@ const OPS = [
   ['deform.twist.item', 'Twist', 'Deform', true, true],
   ['xfrm.jitter.item', 'Jitter', 'Deform', true, true],
 ];
+// Each operation's values that are channels (NG-288c): [key, type, default].
+// A step value is a channel of its mesh, `op<id>.<key>`; a three-number
+// value lists its `.X`, `.Y`, `.Z` parts. Counts and choices are integers,
+// switches booleans, distances, angles and percentages numbers.
+const OP_VALS = {
+  'prim.cube.item': [['size.X', 'number', 1], ['size.Y', 'number', 1], ['size.Z', 'number', 1], ['segments', 'integer', 1]],
+  'prim.sphere.item': [['radius', 'number', 0.5], ['sides', 'integer', 24], ['segments', 'integer', 12]],
+  'prim.cylinder.item': [['radius', 'number', 0.5], ['height', 'number', 1], ['sides', 'integer', 24]],
+  'poly.loopslice.item': [['count', 'integer', 1], ['gap', 'number', 0], ['uniform', 'boolean', true]],
+  'poly.bevel.item': [['inset', 'number', 0.1], ['shift', 'number', 0], ['segments', 'integer', 1]],
+  'poly.extrude.item': [['shift', 'number', 0.2], ['segments', 'integer', 1]],
+  'subdivide.tool.item': [['level', 'integer', 1], ['smooth', 'boolean', true]],
+  'poly.smshift.item': [['shift', 'number', 0.1], ['inset', 'number', 0]],
+  'poly.thicken.item': [['thickness', 'number', 0.05], ['segments', 'integer', 1]],
+  'mirror.clone.item': [['merge', 'boolean', true], ['axis', 'integer', 0]],
+  'array.clone.item': [['count', 'integer', 3], ['offset.X', 'number', 1], ['offset.Y', 'number', 0], ['offset.Z', 'number', 0]],
+  'radial.array.item': [['count', 'integer', 8], ['angle', 'number', 360]],
+  'pmodel.meshmerge': [['weld', 'boolean', false], ['distance', 'number', 0.001]],
+  'boolean.meshop.item': [['mode', 'integer', 0], ['keep', 'boolean', false]],
+  'deform.bend.item': [['angle', 'number', 90], ['strength', 'number', 1]],
+  'deform.twist.item': [['angle', 'number', 45], ['strength', 'number', 1]],
+  'xfrm.jitter.item': [['amount', 'number', 0.05], ['seed', 'integer', 1]],
+};
+// A rig item's channels as the + menus list them: each vector and its parts.
+const ITEM_CHANS = ['pos', 'pos.X', 'pos.Y', 'pos.Z', 'rot', 'rot.X', 'rot.Y', 'rot.Z', 'scl', 'scl.X', 'scl.Y', 'scl.Z', 'world'];
+const isVal = (t) => t === 'number' || t === 'integer' || t === 'boolean';
+// Numbers, counts and switches feed each other (the rig link converts the value).
+const fits = (a, b) => a === b || (isVal(a) && isVal(b));
 const SELS = [['sel.index', 'Select by Index'], ['sel.loop', 'Select by Loop'], ['sel.expand', 'Expand'], ['sel.symmetric', 'Symmetric'], ['sel.material', 'Select by Material']];
 const FALLS = [['falloff.linear', 'Linear Falloff'], ['falloff.radial', 'Radial Falloff'], ['falloff.noise', 'Noise Falloff'], ['falloff.vmap', 'Vertex Map Falloff']];
 const MESH_ITEMS = [['cube', 'Cube', 12], ['sphere', 'Sphere', 14], ['torus', 'Torus', 16]];
@@ -272,6 +304,11 @@ const OTHER_ITEMS = [['null', 'Locator'], ['camera', 'Camera'], ['light', 'Direc
 // each constraint. A plain link is only a wire between two items.
 const RIG = [...MESH_ITEMS.map(([k, n]) => [k, n, 'mesh']), ['null', 'Locator', 'locator'], ['aim', 'Direction Constraint', 'constraint'], ['camera', 'Camera', 'camera'], ['light', 'Directional Light', 'light']];
 function rigItem(k) { return RIG.find((r) => r[0] === k); }
+// The ids the commands name (graph.connect, graph.map).
+const RIG_IDS = { cube: 'item:12', sphere: 'item:14', torus: 'item:16', null: 'item:20', aim: 'piece:7', camera: 'item:21', light: 'item:22' };
+// The rig items a Mesh Stack graph's Add menu offers under Items: each comes
+// in as a reference node that only gives values (NG-288d).
+const REF_ITEMS = RIG.filter((r) => r[2] !== 'mesh' && r[2] !== 'constraint').map((r) => r[0]);
 const W = 150, HD = 24, RH = 20.75; // expanded port rows, +15% (Sylvain, 2026-12-21)
 
 function opDef(kind) { return OPS.find((o) => o[0] === kind); }
@@ -282,7 +319,7 @@ function opDef(kind) { return OPS.find((o) => o[0] === kind); }
 // the dark theme uses, render/item_icons.rs); operations the Mesh Stack
 // list's (items/mesh_stack_ui.rs, op_icon). A constraint has none.
 const ICONS = '../../../../crates/operandi-app/assets/';
-const OP_ICON = { 'prim.cube.item': 'cube', 'prim.sphere.item': 'sphere', 'prim.cylinder.item': 'cylinder', 'poly.bevel.item': 'bevel', 'poly.extrude.item': 'extrude', 'subdivide.tool.item': 'subdivide-smooth', 'poly.smshift.item': 'smooth-shift', 'poly.thicken.item': 'thicken', 'mirror.clone.item': 'mirror', 'array.clone.item': 'array', 'radial.array.item': 'radial-array', 'pmodel.meshmerge': 'merge', 'boolean.meshop.item': 'boolean', 'deform.bend.item': 'bend', 'deform.twist.item': 'twist', 'xfrm.jitter.item': 'jitter' };
+const OP_ICON = { 'prim.cube.item': 'cube', 'prim.sphere.item': 'sphere', 'prim.cylinder.item': 'cylinder', 'poly.loopslice.item': 'loop-slice', 'poly.bevel.item': 'bevel', 'poly.extrude.item': 'extrude', 'subdivide.tool.item': 'subdivide-smooth', 'poly.smshift.item': 'smooth-shift', 'poly.thicken.item': 'thicken', 'mirror.clone.item': 'mirror', 'array.clone.item': 'array', 'radial.array.item': 'radial-array', 'pmodel.meshmerge': 'merge', 'boolean.meshop.item': 'boolean', 'deform.bend.item': 'bend', 'deform.twist.item': 'twist', 'xfrm.jitter.item': 'jitter' };
 const listIcon = (name) => ICONS + 'rendered-icons/light-outline/item-list-' + name + '-32.png';
 function hasStack(m) { return !!(S.stacks[m] && chain(S.stacks[m]).length); }
 function itemIcon(k) {
@@ -295,6 +332,7 @@ function nodeIcon(n, m) {
   if (n.kind === 'base') return listIcon('mesh');
   if (n.kind === 'result') return listIcon('mesh-stack');
   if (n.kind === 'link') return listIcon(hasStack(n.mesh) ? 'mesh-stack' : 'mesh');
+  if (n.kind === 'ref') return itemIcon(n.rig);
   if (n.kind === 'falloff') return listIcon('falloff');
   if (n.kind === 'sel') return ICONS + 'icons/tag-selection-set.svg';
   return null;
@@ -310,6 +348,9 @@ function step(kind, x, y) { const d = opDef(kind); return { key: 'op:' + (++uid)
 function selNode(kind, x, y) { return { key: 'sel:' + (++uid), kind: 'sel', op: kind, label: SELS.find((s) => s[0] === kind)[1], x, y }; }
 function fallNode(kind, x, y) { return { key: 'falloff:' + (++uid), kind: 'falloff', op: kind, label: FALLS.find((s) => s[0] === kind)[1], x, y }; }
 function linkNode(mesh, x, y) { return { key: 'item:' + meshId(mesh), kind: 'link', mesh, label: meshName(mesh) + ' (Result)', x, y }; }
+// A rig item on a stack level (NG-288d): one node, `item:<id>`, giving its
+// channels as outputs to drive step values.
+function refNode(k, x, y) { return { key: RIG_IDS[k], kind: 'ref', rig: k, label: rigItem(k)[1], x, y }; }
 
 function makeStack(spec) {
   // spec: list of steps; chain wires Base → steps → Result.
@@ -324,12 +365,16 @@ function makeStack(spec) {
 function w(a, ap, b, bp) { return { from: [a, ap], to: [b, bp] }; }
 
 function initial() {
-  const cube = makeStack({ steps: ['poly.bevel.item', 'pmodel.meshmerge', 'subdivide.tool.item'] });
+  const cube = makeStack({ steps: ['poly.loopslice.item', 'poly.bevel.item', 'pmodel.meshmerge', 'subdivide.tool.item'] });
   // Bevel's selection chain and falloff; Merge reads Sphere.
-  const bevel = cube.nodes[1], merge = cube.nodes[2];
-  const s1 = selNode('sel.index', 20, 280), s2 = selNode('sel.expand', 200, 280), f1 = fallNode('falloff.linear', 200, 370);
-  const ln = linkNode('sphere', 230, -20);
-  cube.nodes.push(s1, s2, f1, ln);
+  const slice = cube.nodes[1], bevel = cube.nodes[2], merge = cube.nodes[3];
+  const s1 = selNode('sel.index', 220, 280), s2 = selNode('sel.expand', 400, 280), f1 = fallNode('falloff.linear', 400, 370);
+  const ln = linkNode('sphere', 430, -20);
+  // The Locator's pos.X drives Loop Slice's count (NG-288b): one rig link,
+  // drawn here from the Locator's node and on the rig page from the
+  // Locator to Cube's op<id>.count port.
+  const loc = refNode('null', 20, 230);
+  cube.nodes.push(s1, s2, f1, ln, loc);
   cube.wires.push(w(s1.key, 'selection', s2.key, 'selection'), w(s2.key, 'selection', bevel.key, 'selection'), w(f1.key, 'falloff', bevel.key, 'falloff'), w(ln.key, 'mesh', merge.key, 'sources'));
   const sphere = makeStack({ steps: ['deform.twist.item', 'radial.array.item'] });
   const torus = makeStack({ steps: [] });
@@ -342,7 +387,7 @@ function initial() {
     active: 'rig:1',
     item: null,
     stacks: { cube, sphere, torus },
-    rig: { nodes: { cube: { x: 420, y: 160 }, sphere: { x: 40, y: 40 }, torus: { x: 40, y: 260 }, null: { x: 200, y: 160 }, aim: { x: 640, y: 120 }, camera: { x: 860, y: 120 }, light: { x: 240, y: 420 } }, open: {}, off: {}, mapped: {}, wires: [['null', 'pos', 'cube', 'pos'], ['cube', 'world', 'aim', 'target 1'], ['aim', 'out', 'camera', 'world', 'locked']], view: { x: 30, y: 40, z: 1 }, display: 'expanded', orient: 'h' },
+    rig: { nodes: { cube: { x: 420, y: 160 }, sphere: { x: 40, y: 40 }, torus: { x: 40, y: 260 }, null: { x: 200, y: 160 }, aim: { x: 640, y: 120 }, camera: { x: 860, y: 120 }, light: { x: 240, y: 420 } }, open: {}, off: {}, mapped: { cube: { ins: ['op' + bevel.key.slice(3) + '.inset'], outs: [] } }, wires: [['null', 'pos', 'cube', 'pos'], ['null', 'pos.X', 'cube', 'op' + slice.key.slice(3) + '.count'], ['cube', 'world', 'aim', 'target 1'], ['aim', 'out', 'camera', 'world', 'locked']], view: { x: 30, y: 40, z: 1 }, display: 'expanded', orient: 'h' },
     // Preferences: one per user, the same for every domain (S10).
     prefs: { domOrient: { Rig: 'h', Stack: 'h' }, sides: 'fixed', dots: 'type', selMode: 'box', mini: true, portLinks: true, safe: 24 },
     selected: [], rigSel: [], side: 'list', recent: [],
@@ -351,7 +396,7 @@ function initial() {
 
 let S = initial();
 const undo = [], redo = [];
-let ui = { hot: null, ctx: null, ctxHit: false, lasso: null, menu: null, drag: null, cmd: '', msg: '', err: false, hoverWire: -1, box: null, pointer: [0, 0] };
+let ui = { stackPlus: null, hot: null, ctx: null, ctxHit: false, lasso: null, menu: null, drag: null, cmd: '', msg: '', err: false, hoverWire: -1, box: null, pointer: [0, 0] };
 
 function snapshot() { return JSON.stringify({ stacks: S.stacks, rig: S.rig }); }
 function commit(label, cmd, msg) {
@@ -390,7 +435,122 @@ function ports(n) {
   }
   if (n.kind === 'sel') { ins.push(['selection', 'selection']); outs.push(['selection', 'selection']); }
   if (n.kind === 'falloff') { ins.push(['falloff', 'falloff']); outs.push(['falloff', 'falloff']); }
+  if (n.kind === 'step' || n.kind === 'ref') valuePorts(n, meshOf(n), ins, outs);
   return { ins, outs };
+}
+// ---------- Step values and rig links (NG-288b..288d) ----------
+// The mesh whose stack holds node n.
+function meshOf(n) { return Object.keys(S.stacks).find((k) => S.stacks[k].nodes.includes(n)); }
+// `op102.count` → { key: 'op:102', v: 'count' }.
+function opChan(c) { const r = /^op(\d+)\.(.+)$/.exec(c || ''); return r ? { key: 'op:' + r[1], v: r[2] } : null; }
+// A step value's channel on its mesh: `op<id>.<key>`.
+function chOf(n, key) { return 'op' + n.key.slice(3) + '.' + key; }
+function valDef(n, key) { return n && n.kind === 'step' ? (OP_VALS[n.op] || []).find((q) => q[0] === key) : null; }
+// The type of a mesh channel `op<id>.<key>` (null if c isn't a step value).
+function valType(m, c) { const o = opChan(c); if (!o || !S.stacks[m]) return null; const d = valDef(node(S.stacks[m], o.key), o.v); return d ? d[1] : 'number'; }
+function refOn(st, k) { return st.nodes.find((n) => n.kind === 'ref' && n.rig === k); }
+function nodeRef(n) { return n.kind === 'ref' ? RIG_IDS[n.rig] : n.key; }
+// The id a rig link names: `<item id>:<channel>`.
+function linkId(k, c) { return (MESH_ITEMS.some((x) => x[0] === k) ? meshId(k) : RIG_IDS[k].split(':')[1]) + ':' + c; }
+const REF_IN = 'On a Mesh Stack graph an item only gives values: map it as an output';
+// A step's value ports: those mapped on its mesh's node map and those a rig
+// link uses (a wired value shows its port even when not mapped). An item
+// node's outputs: its channels that drive this stack's steps and those
+// mapped as outputs on its own node map. One store, S.rig: the rig page
+// shows the same ports on the mesh's and the item's nodes.
+function valuePorts(n, m, ins, outs) {
+  if (!m) return;
+  const add = (l, name, type) => { if (!l.some((q) => q[0] === name)) l.push([name, type]); };
+  if (n.kind === 'step') {
+    const pre = 'op' + n.key.slice(3) + '.', mp = S.rig.mapped[m] || { ins: [], outs: [] };
+    for (const c of mp.ins) if (c.startsWith(pre)) add(ins, c.slice(pre.length), valType(m, c));
+    for (const c of mp.outs) if (c.startsWith(pre)) add(outs, c.slice(pre.length), valType(m, c));
+    for (const [a, ap, b, bp] of S.rig.wires) { if (b === m && bp.startsWith(pre)) add(ins, bp.slice(pre.length), valType(m, bp)); if (a === m && ap.startsWith(pre)) add(outs, ap.slice(pre.length), valType(m, ap)); }
+  } else {
+    for (const [a, ap, b, bp] of S.rig.wires) if (a === n.rig && b === m && opChan(bp)) add(outs, ap, portTy(a, ap));
+    for (const c of (S.rig.mapped[n.rig] || { outs: [] }).outs) add(outs, c, portTy(n.rig, c));
+  }
+  // While a value wire is dragged from a menu row or lifted, its end keeps a port to start from.
+  const d = ui.drag;
+  if (d && d.kind === 'wire' && d.value && d.m === m && d.key === n.key) add(d.side === 'in' ? ins : outs, d.port, d.type);
+}
+// A value port's type, whether or not it is a port yet.
+function vt(m, n, name, side) {
+  if (n.kind === 'ref') return portTy(n.rig, name);
+  const d = valDef(n, name); return d ? d[1] : portType(S.stacks[m], n.key, name, side);
+}
+function isValPort(n, p) { return n.kind === 'ref' || (n.kind === 'step' && isVal(p.type)); }
+// Has this value port a wire on this stack?
+function vWired(m, n, name, side) {
+  if (n.kind === 'ref') return S.rig.wires.some((q) => q[0] === n.rig && q[1] === name && q[2] === m);
+  const c = chOf(n, name);
+  return S.rig.wires.some((q) => (side === 'in' ? q[2] === m && q[3] === c : q[0] === m && q[1] === c));
+}
+// Mapped on the node map, with no wire at all: it shows its ✕.
+function mappedOnly(m, n, name, side) {
+  const k = n.kind === 'ref' ? n.rig : m, c = n.kind === 'ref' ? name : chOf(n, name), mp = S.rig.mapped[k];
+  if (!mp || !mp[side === 'in' ? 'ins' : 'outs'].includes(c)) return false;
+  return n.kind === 'ref' ? !S.rig.wires.some((q) => q[0] === k && q[1] === c) : !vWired(m, n, name, side);
+}
+// Does channel `from` (`item|channel`) already drive `to`, through the rig's links?
+function dependsOn(from, to) {
+  const seen = new Set(), todo = [from];
+  while (todo.length) {
+    const x = todo.pop(); if (x === to) return true; if (seen.has(x)) continue; seen.add(x);
+    for (const [a, ap, b, bp] of S.rig.wires) if (a + '|' + ap === x) todo.push(b + '|' + bp);
+  }
+  return false;
+}
+// The value wires a stack level draws, from the rig links: from an item
+// node or a step's value output, to a step's value input (`to` null: the
+// step's value drives a rig item, a wire that only the rig page draws).
+function stackValueWires(st, m) {
+  const out = [];
+  for (const q of S.rig.wires) {
+    const [a, ap, b, bp] = q, ob = opChan(bp), oa = opChan(ap);
+    const to = b === m && ob && node(st, ob.key) ? [ob.key, ob.v] : null;
+    const fromStep = a === m && oa && node(st, oa.key) ? [oa.key, oa.v] : null;
+    const ref = !fromStep && to ? refOn(st, a) : null;
+    const from = fromStep || (ref ? [ref.key, ap] : null);
+    if (to || fromStep) out.push({ q, from, to });
+  }
+  return out;
+}
+// Wire the value output A into the step value B on stack m: a rig link
+// (rig.linkAdd), the one wire both levels draw. Returns { err } or { cmd, msg }.
+function valueConnect(m, A, B) {
+  const st = S.stacks[m], na = node(st, A[0]), nb = node(st, B[0]);
+  if (!na || !nb) return { err: 'Wire an output into an input' };
+  if (nb.kind === 'ref') return { err: REF_IN };
+  const ta = vt(m, na, A[1], 'out'), tb = vt(m, nb, B[1], 'in');
+  if (!ta || !tb) return { err: 'Wire an output into an input' };
+  const an = (t) => (/^[aeiou]/.test(t) ? 'an ' : 'a ') + t;
+  if (!fits(ta, tb)) return { err: na.label + ' gives ' + an(ta) + ' and ' + nb.label + '’s ' + B[1] + ' takes ' + an(tb) + ': they don’t connect' };
+  if (nb.kind === 'step' && ((S.rig.mapped[m] || { outs: [] }).outs.includes(chOf(nb, B[1])) || S.rig.wires.some((q) => q[0] === m && q[1] === chOf(nb, B[1])))) return { err: nb.label + '’s ' + B[1] + ' is an output: one side per value (NG-17b)' };
+  if (nb.kind !== 'step') return { err: 'A value goes into a step’s value port' };
+  const a = na.kind === 'ref' ? na.rig : m, ap = na.kind === 'ref' ? A[1] : chOf(na, A[1]), bp = chOf(nb, B[1]);
+  if ((a === m && ap === bp) || dependsOn(m + '|' + bp, a + '|' + ap)) return { err: 'This would make ' + nb.label + '’s ' + B[1] + ' depend on itself' };
+  // An input takes one wire: a new one replaces it.
+  S.rig.wires = S.rig.wires.filter((q) => !(q[2] === m && q[3] === bp));
+  S.rig.wires.push([a, ap, m, bp]);
+  return { cmd: 'graph.connect level:stack:' + meshId(m) + ' from:' + nodeRef(na) + '.' + A[1] + ' to:' + nb.key + '.' + B[1],
+    msg: na.label + ' ' + A[1] + ' → ' + nb.label + ' ' + B[1] + ': a rig link (rig.linkAdd driven:' + linkId(m, bp) + ' driver:' + linkId(a, ap) + '). ' + (na.kind === 'ref' ? 'The rig page shows the same wire, ' + na.label + ' → ' + meshName(m) + '’s ' + bp : 'Both ends are in this stack: on the rig page it shows only inside the unfolded frame') + ' (NG-288b). One undo step.' };
+}
+// Map a step value (or an item channel) as a port, unwired (graph.map).
+function mapValue(m, n, c, inSide) {
+  const cmd = 'graph.map level:stack:' + meshId(m) + ' node:' + nodeRef(n) + ' channel:' + c + ' as:' + (inSide ? 'input' : 'output');
+  if (n.kind === 'ref' && inSide) { ui.before = null; say(cmd, REF_IN, true); return; }
+  if (!ui.before) begin();
+  const k = n.kind === 'ref' ? n.rig : m, ch = n.kind === 'ref' ? c : chOf(n, c);
+  const mp = (S.rig.mapped[k] = S.rig.mapped[k] || { ins: [], outs: [] }); mp[inSide ? 'ins' : 'outs'].push(ch);
+  commit('Map', cmd, n.label + ' now has ' + c + ' as an ' + (inSide ? 'input' : 'output') + ' port, unwired (its ✕ removes it). It is saved in ' + (n.kind === 'ref' ? n.label + '’s node map, so its node on the rig page shows it too' : meshName(m) + '’s node map as ' + ch + ', so the mesh’s node on the rig page shows the same port') + ' (NG-288c). One undo step.');
+}
+function unmapValue(m, n, c, side) {
+  begin();
+  const k = n.kind === 'ref' ? n.rig : m, ch = n.kind === 'ref' ? c : chOf(n, c), l = side === 'in' ? 'ins' : 'outs', mp = S.rig.mapped[k];
+  mp[l] = mp[l].filter((x) => x !== ch);
+  commit('Unmap', 'graph.map level:stack:' + meshId(m) + ' node:' + nodeRef(n) + ' channel:' + c + ' as:none', c + ' is no longer a port of ' + n.label + ' (NG-128b). One undo step.');
+  render();
 }
 // ---------- Display settings (S10) ----------
 // Per graph, saved with it and one undo step: orientation (or the domain's
@@ -536,7 +696,7 @@ function render() {
     $('cmd').textContent = ui.cmd ? '› ' + ui.cmd : ''; $('msg').textContent = ui.msg; return;
   }
   $('crumb').innerHTML = tabMesh(t) ? '<span>Scene ›</span> ' + meshName(tabMesh(t)) + ' Stack' : '<span>Scene › Rig ›</span> ' + t.page + (cur() ? ' <span>› editing ' + meshName(curMesh()) + ' Stack in place</span>' : '');
-  renderToolbar(); renderTabs(); renderItems(); renderStage(); renderSide(); renderPrefs(); if (ui.plusBox) { ui.plusBox.remove(); ui.plusBox = null; } if (isRig()) renderPlusMenu();
+  renderToolbar(); renderTabs(); renderItems(); renderStage(); renderSide(); renderPrefs(); if (ui.plusBox) { ui.plusBox.remove(); ui.plusBox = null; } if (ui.splusBox) { ui.splusBox.remove(); ui.splusBox = null; } if (isRig()) renderPlusMenu(); renderStackPlusMenu();
   $('cmd').textContent = ui.cmd ? '› ' + ui.cmd : '';
   $('msg').textContent = ui.msg; $('msg').className = 'msg' + (ui.err ? ' err' : '');
 }
@@ -701,6 +861,20 @@ function drawStack(container, st, m, banks) {
     if (picked) svg.append(svgEl('path', { d: wirePath(x1, y1, x2, y2), stroke: 'rgba(242,163,58,.35)', 'stroke-width': 9, fill: 'none' }));
     svg.append(svgEl('path', { d: wirePath(x1, y1, x2, y2), stroke: drop || picked ? '#f2a33a' : over ? '#ffe7bf' : T[ty][0], 'stroke-width': drop ? 4 : picked || over ? 3.4 : chainW ? 2.6 : 1.8, fill: 'none', opacity: chainW || drop || picked || over ? 1 : 0.85 })); addArrow(svg, x1, y1, x2, y2, drop || picked ? '#f2a33a' : over ? '#ffe7bf' : T[ty][0]);
   });
+  // Value wires: rig links seen from the stack (NG-288b). In a frame on a
+  // rig page an item's link comes in through the frame's bank: its inner
+  // half is wired to the step's value port, as a field port is (NG-288c).
+  const vwire = (x1, y1, x2, y2) => { svg.append(svgEl('path', { d: wirePath(x1, y1, x2, y2), stroke: OR, 'stroke-width': 1.8, fill: 'none', opacity: 0.9 })); addArrow(svg, x1, y1, x2, y2, OR); };
+  for (const vw of stackValueWires(st, m)) {
+    if (!vw.from || !vw.to || (banks && !vw.from[0].startsWith('op:'))) continue;
+    const [x1, y1] = portPos(st, vw.from[0], vw.from[1], 'out'), [x2, y2] = portPos(st, vw.to[0], vw.to[1], 'in'); vwire(x1, y1, x2, y2);
+  }
+  if (banks) for (const bk in banks) {
+    if (!bk.startsWith('v:')) continue;
+    const [, side, ch] = bk.split(':'), o = opChan(ch); if (!o || !node(st, o.key)) continue;
+    const [sx, sy] = portPos(st, o.key, o.v, side), [bx, by] = banks[bk];
+    if (side === 'in') vwire(bx, by, sx, sy); else vwire(sx, sy, bx, by);
+  }
   if (mine && ui.drag && ui.drag.kind === 'wire') {
     const d = ui.drag; const [px, py] = d.at;
     const [ax, ay] = portPos(st, d.key, d.port, d.side);
@@ -711,10 +885,12 @@ function drawStack(container, st, m, banks) {
   for (const n of st.nodes) {
     // On a rig page a linked mesh comes in through the frame's port (S9).
     if (banks && banks[n.key]) continue;
+    // ...and an item giving values through the frame's bank (NG-288c).
+    if (banks && n.kind === 'ref') continue;
     const g = geo(n); const sel = mine && S.selected.includes(n.key);
-    const cls = { base: 'locked', result: 'locked', step: 'step', sel: 'selnode', falloff: 'falloff', link: 'link' }[n.kind];
+    const cls = { base: 'locked', result: 'locked', step: 'step', sel: 'selnode', falloff: 'falloff', link: 'link', ref: 'link' }[n.kind];
     const el = h('div', { cls: 'node ' + cls + (sel ? ' sel' : '') + (VS.C ? ' compact' : '') + (n.pin ? ' pinned' : ''), 'data-key': n.key, 'data-mesh': m, style: 'left:' + n.x + 'px;top:' + n.y + 'px;width:' + g.w + 'px;height:' + g.h + 'px' },
-      h('div', { cls: 'hd', style: VS.V && !VS.C ? 'margin-top:' + RH + 'px;border-radius:0' : '', onmousedown: (e) => nodeDown(e, n, m), title: n.kind === 'link' ? 'Another mesh’s Result. Double-click to open its stack.' : n.kind === 'step' ? 'Drag anywhere: the place doesn’t change the order. Drop it on a chain wire to move it there.' : 'Drag anywhere.' }, ico(nodeIcon(n, m)), h('span', { cls: 'nm' }, n.label), n.kind === 'base' || n.kind === 'result' ? lockMark() : null));
+      h('div', { cls: 'hd', style: VS.V && !VS.C ? 'margin-top:' + RH + 'px;border-radius:0' : '', onmousedown: (e) => nodeDown(e, n, m), title: n.kind === 'link' ? 'Another mesh’s Result. Double-click to open its stack.' : n.kind === 'ref' ? 'A rig item: on a Mesh Stack graph it only gives values (+ OUT). Its channels drive step values through rig links (NG-288d).' : n.kind === 'step' ? 'Drag anywhere: the place doesn’t change the order. Drop it on a chain wire to move it there.' : 'Drag anywhere.' }, ico(nodeIcon(n, m)), h('span', { cls: 'nm' }, n.label), n.kind === 'base' || n.kind === 'result' ? lockMark() : null));
     if (n.kind === 'step') { const i = order.indexOf(n.key); el.append(h('div', { cls: 'ord', title: 'Its place in the stack (from the wires)' }, i < 0 ? '–' : String(i + 1))); }
     if (!VS.C && !VS.V) {
       const rows = Math.max(1, g.ins.length, g.outs.length);
@@ -732,6 +908,13 @@ function drawStack(container, st, m, banks) {
     if (VS.C) addPills(el, [...g.ins.map((a) => [a.x, a.y, a.name, VS.V ? 't' : 'l']), ...g.outs.map((b) => [b.x, b.y, b.name, VS.V ? 'b' : 'r'])], space(st).z);
     for (const a of g.ins) el.append(dot(n, a, 'in', m));
     for (const b of g.outs) el.append(dot(n, b, 'out', m));
+    // A mapped value port with no wire shows its ✕ (NG-128b, NG-288c).
+    if (n.kind === 'step' || n.kind === 'ref') for (const [side, list] of [['in', g.ins], ['out', g.outs]]) for (const p of list) {
+      if (!mappedOnly(m, n, p.name, side)) continue;
+      const [ux, uy] = side === 'in' ? (VS.V ? [p.x - 7, p.y - 28] : [p.x - 28, p.y - 7]) : (VS.V ? [p.x - 7, p.y + 14] : [p.x + 14, p.y - 7]);
+      el.append(h('div', { cls: 'unmap', style: 'left:' + ux + 'px;top:' + uy + 'px', title: 'Mapped, no wire: remove this port (graph.map … as:none)', onmousedown: (e) => { e.stopPropagation(); e.preventDefault(); focusStack(m); unmapValue(m, n, p.name, side); } }, '✕'));
+    }
+    addStackPlus(el, n, m, g.w, g.h);
     if (gr().values) for (const b of g.outs) el.append(h('div', { cls: 'val', style: VS.V ? 'left:' + (b.x + 9) + 'px;top:' + (b.y + 3) + 'px' : 'left:' + (b.x + 9) + 'px;top:' + (b.y - 19) + 'px' }, valueText(st, n, b, m)));
     container.append(el);
   }
@@ -758,7 +941,7 @@ function renderStack(canvas) {
   drawStack(layer, st, curMesh());
   canvas.append(layer);
   minimap(canvas, st, st.nodes.map((n) => { const g = geo(n); return { x: n.x, y: n.y, w: g.w, h: g.h, sel: S.selected.includes(n.key) }; }));
-  canvas.append(h('div', { cls: 'help' }, 'Right-click (or ', h('kbd', {}, 'Tab'), ') to add where you clicked; right-click a link, or select it and press Tab, to add into it. Right-drag pans. Drag nodes anywhere: only the orange mesh wires set the order (numbers). Drop a step on a chain wire to move it there. Drag from a port to wire; let a wire go on empty space to add something there. ', h('kbd', {}, 'Delete'), ' removes the selection, ', h('kbd', {}, '⌘Z'), ' undoes. Middle-drag or ', h('kbd', {}, 'Alt'), '+drag pans, the wheel zooms.'));
+  canvas.append(h('div', { cls: 'help' }, 'Right-click (or ', h('kbd', {}, 'Tab'), ') to add where you clicked; right-click a link, or select it and press Tab, to add into it. Right-drag pans. Drag nodes anywhere: only the orange mesh wires set the order (numbers). Drop a step on a chain wire to move it there. Drag from a port to wire; let a wire go on empty space to add something there. Hover a step for + IN / + OUT: map one of its values as a port; an item (Add menu › Items) only gives values. A value wire is a rig link, also drawn on the rig page. ', h('kbd', {}, 'Delete'), ' removes the selection, ', h('kbd', {}, '⌘Z'), ' undoes. Middle-drag or ', h('kbd', {}, 'Alt'), '+drag pans, the wheel zooms.'));
   canvasEvents(canvas);
 }
 // Port dots: coloured by type, or by direction (in / out), a preference.
@@ -769,7 +952,7 @@ function dot(n, p, side, m) {
   const down = (e) => portDown(e, n, p, side, m);
   if (S.prefs.dots === 'dir') return h('div', { cls: 'dot ' + side + ' ' + shape + (vset().V ? ' v' : ''), style: 'left:' + (p.x - 5.5) + 'px;top:' + (p.y - 5.5) + 'px;background:' + c, title, onmousedown: down });
   const st = S.stacks[m]; const end = side === 'in' ? 'to' : 'from';
-  const wired = st && st.wires.some((x) => x[end][0] === n.key && x[end][1] === p.name);
+  const wired = st && (isValPort(n, p) ? vWired(m, n, p.name, side) : st.wires.some((x) => x[end][0] === n.key && x[end][1] === p.name));
   return portIcon(p.type, side, [p.x, p.y], !wired, { title, onmousedown: down });
 }
 
@@ -814,10 +997,12 @@ function readPort(m, link) { const wi = S.stacks[m].wires.find((q) => q.from[0] 
 // through `out`. Proposal (NG-465): a mesh with a stack also has a `mesh`
 // output, its result, and an input per step field that reads another mesh.
 function rigPorts(k) {
-  const ty = (port) => (port === 'world' ? 'matrix' : port === 'out' ? 'matrix' : port.startsWith('target') ? 'matrix' : port.includes('.') ? 'number' : 'vector3');
+  // A step value `op<id>.<key>` is a channel of its mesh, typed from the value (NG-288c).
+  const ty = (port) => portTy(k, port);
   const ins = [], outs = [];
   const add = (list, port, type) => { if (!list.some((q) => q[0] === port)) list.push([port, type, port]); };
-  for (const [a, ap, b, bp] of rigWires()) { if (b === k) add(ins, bp, ty(bp)); if (a === k) add(outs, ap, ty(ap)); }
+  // A link between two values of one stack stays inside it: no port on the edge.
+  for (const [a, ap, b, bp] of rigWires()) { if (a === b) continue; if (b === k) add(ins, bp, ty(bp)); if (a === k) add(outs, ap, ty(ap)); }
   const mp = (S.rig.mapped || {})[k] || { ins: [], outs: [] };
   for (const c of mp.ins) add(ins, c, ty(c));
   for (const c of mp.outs) add(outs, c, ty(c));
@@ -831,16 +1016,19 @@ function rigPorts(k) {
 // a Direction Constraint aims the camera at the cube. Its output wire is the
 // constraint's own, drawn locked (RG-72).
 function rigWires() { return S.rig.wires; }
-// The ids the commands name (graph.connect, graph.map).
-const RIG_IDS = { cube: 'item:12', sphere: 'item:14', torus: 'item:16', null: 'item:20', aim: 'piece:7', camera: 'item:21', light: 'item:22' };
 const chanType = (c) => (c === 'world' || c === 'out' || c.startsWith('target') ? 'matrix' : c === 'mesh' || c === 'sources' || c === 'driver' ? 'mesh' : c.includes('.') ? 'number' : 'vector3');
+// An item's channel type; a mesh's `op<id>.<key>` takes its step value's type.
+function portTy(k, c) { return valType(k, c) || chanType(c); }
 // Wires an output to an input on the rig page (graph.connect, one undo step):
 // an input takes one wire, so a new one replaces it. A mesh into a stack's
 // port adds a linked mesh to that step, as in the stack (NG-465 proposal).
 function rigConnect(a, ap, b, bp) {
   if (a === b) return say('', 'A node can’t be wired to itself.', true);
-  const ty = chanType(ap); if (ty !== chanType(bp)) return say('', 'These ports don’t fit: ' + ap + ' is ' + ty + ', ' + bp + ' is ' + chanType(bp) + ' (NG-22).', true);
+  const ty = portTy(a, ap), tb = portTy(b, bp); if (!fits(ty, tb)) return say('', 'These ports don’t fit: ' + ap + ' is ' + ty + ', ' + bp + ' is ' + tb + ' (NG-22).', true);
+  if (opChan(bp) && rigPorts(b).outs.some((q) => q[0] === bp)) return say('', rigItem(b)[1] + '’s ' + bp + ' is an output: one side per value (NG-17b).', true);
+  if (ty !== 'mesh' && dependsOn(b + '|' + bp, a + '|' + ap)) return say('', 'This would make ' + rigItem(b)[1] + '’s ' + bp + ' depend on itself (RG-50).', true);
   begin();
+  const ob = opChan(bp), driven = ob && S.stacks[b] ? node(S.stacks[b], ob.key) : null;
   if (ty === 'mesh') {
     const st = S.stacks[b], first = st.nodes.find((n) => n.kind === 'link' && readPort(b, n) === bp);
     const to = first ? st.wires.find((q) => q.from[0] === first.key).to[0] : null;
@@ -851,8 +1039,11 @@ function rigConnect(a, ap, b, bp) {
     if (lock) { ui.before = null; return say('', rigItem(b)[1] + '’s ' + bp + ' is written by ' + rigItem(lock[0])[1] + ': its own wire is locked (RG-72).', true); }
     S.rig.wires = S.rig.wires.filter((q) => !(q[2] === b && q[3] === bp));
     S.rig.wires.push([a, ap, b, bp]);
+    // Into a step value: the item comes onto that stack's level as its
+    // reference node, so the stack draws the same wire (NG-288d).
+    if (driven && REF_ITEMS.includes(a) && !refOn(S.stacks[b], a)) S.stacks[b].nodes.push(refNode(a, driven.x - 200, driven.y + geo(driven).h + 30));
   }
-  commit('Connect', 'graph.connect from:' + RIG_IDS[a] + '.' + ap + ' to:' + RIG_IDS[b] + '.' + bp, rigItem(a)[1] + ' ' + ap + ' → ' + rigItem(b)[1] + ' ' + bp + ' (one undo step).');
+  commit('Connect', 'graph.connect from:' + RIG_IDS[a] + '.' + ap + ' to:' + RIG_IDS[b] + '.' + bp, rigItem(a)[1] + ' ' + ap + ' → ' + rigItem(b)[1] + ' ' + bp + (driven ? ': a rig link driving ' + driven.label + '’s ' + ob.v + ' (rig.linkAdd driven:' + linkId(b, bp) + ' driver:' + linkId(a, ap) + '); ' + meshName(b) + '’s Mesh Stack graph shows the same wire (NG-288b)' : '') + ' (one undo step).');
 }
 // The end a rig wire drag can land on: a port dot, or a "+" (its menu opens).
 function rigDropAt(cx, cy) {
@@ -862,7 +1053,7 @@ function rigDropAt(cx, cy) {
 }
 // The stack's nodes as a frame on the rig shows them: linked meshes come in
 // through the frame's ports instead.
-function stackBounds(st, open) { return bounds(st.nodes.filter((n) => !(open && n.kind === 'link')).map((n) => { const g = geo(n); return { x: n.x, y: n.y, w: g.w, h: g.h }; })); }
+function stackBounds(st, open) { return bounds(st.nodes.filter((n) => !(open && (n.kind === 'link' || n.kind === 'ref'))).map((n) => { const g = geo(n); return { x: n.x, y: n.y, w: g.w, h: g.h }; })); }
 // Where a rig item sits, in rig coordinates: a node, or an open stack's frame.
 function rigRect(k) {
   const { V, C } = vset(); const p = S.rig.nodes[k], it = rigItem(k), pr = rigPorts(k);
@@ -959,7 +1150,8 @@ function rigFrame(layer, svg, k, inner) {
   for (const side of ['ins', 'outs']) for (const name2 in pp[side]) {
     const d = pp[side][name2], dir = side === 'ins' ? 'in' : 'out';
     layer.append(rigDot(d.outer, d.q[1], dir, '', k, name2));
-    if (d.q[1] === 'mesh') layer.append(rigDot(d.inner, d.q[1], dir === 'in' ? 'out' : 'in'));
+    // A field port and a step value port have an inner half on the bank's inner edge (NG-288c).
+    if (d.q[1] === 'mesh' || opChan(name2)) layer.append(rigDot(d.inner, d.q[1], dir === 'in' ? 'out' : 'in'));
     if (vset().V) {
       // In the row, the name sits between its two dots.
       const my = (d.outer[1] + d.inner[1]) / 2;
@@ -972,6 +1164,8 @@ function rigFrame(layer, svg, k, inner) {
   // Inside: linked meshes come from their input port's inner dot.
   const banks = {};
   for (const n of st.nodes) if (n.kind === 'link' && pp.ins[readPort(k, n)]) { const [x, y] = pp.ins[readPort(k, n)].inner; banks[n.key] = [x - o.x, y - o.y]; }
+  // A step value port's inner half: wired inside to the step's value (Sylvain's QA, 2026-12-25).
+  for (const side of ['ins', 'outs']) for (const nm in pp[side]) if (opChan(nm)) { const [x, y] = pp[side][nm].inner; banks['v:' + (side === 'ins' ? 'in' : 'out') + ':' + nm] = [x - o.x, y - o.y]; }
   const sub = h('div', { cls: 'layer', style: 'transform: translate(' + o.x + 'px,' + o.y + 'px)' });
   drawStack(sub, st, k, banks); inner.push(sub);
   // Result feeds the mesh output. The item's own channels (pos, world...)
@@ -1012,8 +1206,66 @@ function addPlus(el, k, w, hgt) {
     const before = side === 'out' && !V;
     const style = (before ? 'right:' + (w - cx - R) + 'px;transform-origin:calc(100% - ' + R + 'px) ' + R + 'px;' : 'left:' + (cx - R) + 'px;transform-origin:' + R + 'px ' + R + 'px;') + 'top:' + (cy - R) + 'px;transform:scale(' + 1 / z + ')';
     el.append(h('div', { cls: 'plus' + (before ? ' before' : '') + (ui.plusMenu && ui.plusMenu.k === k ? ' show' : ''), style, 'data-plus': '1', 'data-k': k, 'data-side': side, title: 'Add a channel as an ' + (side === 'in' ? 'input' : 'output') + ' port (graph.map)',
-      onmousedown: (e) => { e.stopPropagation(); ui.plusMenu = { k, side, x: e.clientX, y: e.clientY }; render(); } }, h('i'), side === 'in' ? 'IN' : 'OUT'));
+      onmousedown: (e) => { e.stopPropagation(); ui.plusMenu = Object.assign({ k, side }, besidePlus(e.currentTarget, before)); render(); } }, h('i'), side === 'in' ? 'IN' : 'OUT'));
   }
+}
+// The channel menu opens next to the "+" clicked, under it, lined up with
+// its outer end (never at a fixed corner: Sylvain's QA, 2026-12-25).
+const CHAN_W = 180;
+function besidePlus(el, before) { const b = el.getBoundingClientRect(); return { x: before ? b.right - CHAN_W : b.left, y: b.bottom + 4, q: '' }; }
+// A step's "+ IN" / "+ OUT" (NG-288c), and an item node's "+ OUT" only
+// (NG-288d), placed as on the rig's nodes, the same size on screen at any zoom.
+function addStackPlus(el, n, m, w, hgt) {
+  const sides = n.kind === 'step' ? ['in', 'out'] : n.kind === 'ref' ? ['out'] : [];
+  if (!sides.length) return;
+  const z = space(S.stacks[m]).z, V = vset().V, R = PLUS_R + PLUS_PAD, inset = (PLUS_IN + R) / z, out = (PLUS_OUT + R) / z;
+  const reach = (PLUS_OUT + 2 * R + 4) / z;
+  const padTop = Math.min(0, hgt / 2 - (2 * R + PLUS_GAP) / z), padH = hgt - 2 * padTop;
+  el.append(h('div', { cls: 'hpad', style: V ? 'left:' + w + 'px;top:' + padTop + 'px;width:' + reach + 'px;height:' + padH + 'px' : 'left:0;top:' + hgt + 'px;width:' + w + 'px;height:' + reach + 'px' }));
+  let yIn = inset, yOut = hgt - inset;
+  const apart = (2 * R + PLUS_GAP) / z;
+  if (V && yOut - yIn < apart) { yIn = hgt / 2 - apart / 2; yOut = hgt / 2 + apart / 2; }
+  const spots = V ? [['in', w + out, yIn], ['out', w + out, yOut]] : [['in', inset, hgt + out], ['out', w - inset, hgt + out]];
+  const open = ui.stackPlus && ui.stackPlus.m === m && ui.stackPlus.key === n.key;
+  for (const [side, cx, cy] of spots) {
+    if (!sides.includes(side)) continue;
+    const before = side === 'out' && !V;
+    const style = (before ? 'right:' + (w - cx - R) + 'px;transform-origin:calc(100% - ' + R + 'px) ' + R + 'px;' : 'left:' + (cx - R) + 'px;transform-origin:' + R + 'px ' + R + 'px;') + 'top:' + (cy - R) + 'px;transform:scale(' + 1 / z + ')';
+    el.append(h('div', { cls: 'plus' + (before ? ' before' : '') + (open ? ' show' : ''), style, 'data-splus': '1', 'data-key': n.key, 'data-mesh': m, 'data-side': side, title: 'Map one of ' + n.label + '’s ' + (n.kind === 'ref' ? 'channels' : 'values') + ' as an ' + (side === 'in' ? 'input' : 'output') + ' port (graph.map)',
+      onmousedown: (e) => { e.stopPropagation(); e.preventDefault(); focusStack(m); ui.stackPlus = Object.assign({ m, key: n.key, side }, besidePlus(e.currentTarget, before)); render(); } }, h('i'), side === 'in' ? 'IN' : 'OUT'));
+  }
+}
+// The searchable channel menu (NG-178), shared by the rig's and the stack's
+// "+": a search field, then one row per channel with its port dot (on the
+// right in the OUT menu, on the left in the IN menu). Pressing a row picks
+// it; pressing its dot and dragging wires it. Rows already a port, or whose
+// type doesn't fit the wire that opened the menu, are greyed with the reason.
+// rows: { c, ty, off, why }.
+function chanMenu(M, title, rows, onPick, onDrag, onClose) {
+  const inSide = M.side === 'in';
+  const list = h('div', { cls: 'list' });
+  const input = h('input', { placeholder: 'Search…', value: M.q || '', 'aria-label': 'Search channels' });
+  const shown = () => [...list.children].filter((r) => r.style.display !== 'none');
+  const filt = () => { const q = (M.q || '').toLowerCase(); for (const r of list.children) r.style.display = !q || r.dataset.c.toLowerCase().includes(q) ? '' : 'none'; };
+  input.addEventListener('input', () => { M.q = input.value; filt(); });
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Escape') onClose();
+    if (e.key === 'Enter') { const r = shown().find((x) => !x.classList.contains('off')); if (r) onPick(rows.find((q) => q.c === r.dataset.c)); }
+  });
+  for (const r of rows) {
+    const dot = h('span', { cls: 'mdot', style: 'background:' + (T[r.ty] || T.kit)[0], title: 'Drag to wire ' + r.c,
+      onmousedown: (e) => { e.stopPropagation(); e.preventDefault(); if (!r.off) onDrag(r, e); } });
+    list.append(h('div', { cls: 'ent mrow' + (inSide ? '' : ' out') + (r.off ? ' off' : ''), 'data-c': r.c, title: r.why || '',
+      onmousedown: (e) => { e.stopPropagation(); if (!r.off) onPick(r); } }, dot, h('span', {}, r.c), h('small', {}, r.ty)));
+  }
+  if (!rows.length) list.append(h('div', { cls: 'hint' }, 'No channel to map.'));
+  filt();
+  const left = Math.max(4, Math.min(M.x, window.innerWidth - CHAN_W - 4)), top = Math.max(4, Math.min(M.y, window.innerHeight - 280));
+  const box = h('div', { cls: 'menu', style: 'position:fixed;left:' + left + 'px;top:' + top + 'px;width:' + CHAN_W + 'px;max-height:280px', onmousedown: (e) => e.stopPropagation() }, h('div', { cls: 'grp' }, title), input, list);
+  document.body.append(box);
+  setTimeout(() => input.focus({ preventScroll: true }), 0);
+  return box;
 }
 // The channel menu a "+" opens: the item's channels not already a port on that side.
 // The channel menu a "+" opens (NG-178, schematic_channel_pick.rs): the
@@ -1026,22 +1278,51 @@ function addPlus(el, k, w, hgt) {
 function renderPlusMenu() {
   const m = ui.plusMenu; if (!m) return;
   const inSide = m.side === 'in', have = rigPorts(m.k)[inSide ? 'ins' : 'outs'].map((q) => q[0]);
-  const list = h('div', { cls: 'list' });
-  for (const c of ['pos', 'rot', 'scl', 'world']) {
-    const ty = chanType(c), taken = have.includes(c) && !m.wire, misfit = m.wire && m.wire.type !== ty;
-    const dot = h('span', { cls: 'mdot', style: 'background:' + T[ty][0], title: 'Drag to wire ' + c,
-      onmousedown: (e) => { e.stopPropagation(); e.preventDefault(); if (taken || misfit) return; const at = toRig(e.clientX, e.clientY); ui.plusMenu = null; ui.drag = { kind: 'rigwire', from: { k: m.k, port: c, side: m.side, type: ty }, start: at, at }; render(); } });
-    const row = h('div', { cls: 'ent mrow' + (inSide ? '' : ' out') + (taken || misfit ? ' off' : ''), title: misfit ? c + ' is ' + ty + '; the wire carries ' + m.wire.type + ' (NG-22)' : taken ? 'Already a port on this side' : '',
-      onmousedown: (e) => {
-        e.stopPropagation(); if (taken || misfit) return; ui.plusMenu = null;
-        if (m.wire) { const f = m.wire; if (inSide) rigConnect(f.k, f.port, m.k, c); else rigConnect(m.k, c, f.k, f.port); render(); return; }
-        begin(); const mp = (S.rig.mapped[m.k] = S.rig.mapped[m.k] || { ins: [], outs: [] }); mp[inSide ? 'ins' : 'outs'].push(c);
-        commit('Map', 'graph.map node:' + RIG_IDS[m.k] + ' channel:' + c + ' as:' + (inSide ? 'input' : 'output'), rigItem(m.k)[1] + ' now has ' + c + ' as an ' + (inSide ? 'input' : 'output') + ' port, unwired (its ✕ removes it). One undo step.'); render();
-      } }, dot, h('span', {}, c), h('small', {}, ty));
-    list.append(row);
-  }
-  const box = h('div', { cls: 'menu', style: 'position:fixed;left:' + m.x + 'px;top:' + (m.y + 10) + 'px;width:150px', onmousedown: (e) => e.stopPropagation() }, h('div', { cls: 'grp' }, (inSide ? 'Input' : 'Output') + ' channel' + (m.wire ? ' · wire from ' + rigItem(m.wire.k)[1] + ' ' + m.wire.port : '')), list);
-  document.body.append(box); ui.plusBox = box;
+  // An item's channels; a mesh's also its steps' values, `op<id>.<key>` (NG-288b).
+  const chans = ITEM_CHANS.slice();
+  if (S.stacks[m.k]) for (const n of S.stacks[m.k].nodes) if (n.kind === 'step') for (const [v] of OP_VALS[n.op] || []) chans.push(chOf(n, v));
+  const rows = chans.map((c) => {
+    const ty = portTy(m.k, c), taken = have.includes(c) && !m.wire, misfit = m.wire && !fits(m.wire.type, ty);
+    return { c, ty, off: taken || misfit, why: misfit ? c + ' is ' + ty + '; the wire carries ' + m.wire.type + ' (NG-22)' : taken ? 'Already a port on this side' : '' };
+  });
+  const pick = (r) => {
+    const c = r.c; ui.plusMenu = null;
+    if (m.wire) { const f = m.wire; if (inSide) rigConnect(f.k, f.port, m.k, c); else rigConnect(m.k, c, f.k, f.port); render(); return; }
+    begin(); const mp = (S.rig.mapped[m.k] = S.rig.mapped[m.k] || { ins: [], outs: [] }); mp[inSide ? 'ins' : 'outs'].push(c);
+    commit('Map', 'graph.map node:' + RIG_IDS[m.k] + ' channel:' + c + ' as:' + (inSide ? 'input' : 'output'), rigItem(m.k)[1] + ' now has ' + c + ' as an ' + (inSide ? 'input' : 'output') + ' port, unwired (its ✕ removes it). One undo step.'); render();
+  };
+  const drag = (r, e) => { const at = toRig(e.clientX, e.clientY); ui.plusMenu = null; ui.drag = { kind: 'rigwire', from: { k: m.k, port: r.c, side: m.side, type: r.ty }, start: at, at }; render(); };
+  ui.plusBox = chanMenu(m, (inSide ? 'Input' : 'Output') + ' channel' + (m.wire ? ' · wire from ' + rigItem(m.wire.k)[1] + ' ' + m.wire.port : ''), rows, pick, drag, () => { ui.plusMenu = null; render(); });
+}
+// A stack node's "+" menu (NG-288c, NG-288d): a step lists its values by
+// key, an item node its channels' parts (numbers). Picking maps the value
+// as a port on that side; opened by a wire let go on the "+", picking
+// wires it too, in the same undo step.
+function renderStackPlusMenu() {
+  const M = ui.stackPlus; if (!M) return;
+  const st = S.stacks[M.m], n = st && node(st, M.key); if (!n) { ui.stackPlus = null; return; }
+  const inSide = M.side === 'in', p = ports(n), have = p[inSide ? 'ins' : 'outs'].map((q) => q[0]), other = p[inSide ? 'outs' : 'ins'].map((q) => q[0]);
+  const list = n.kind === 'ref' ? ITEM_CHANS.filter((c) => c.includes('.')).map((c) => [c, portTy(n.rig, c)]) : OP_VALS[n.op] || [];
+  const rows = list.map(([c, ty]) => {
+    const taken = have.includes(c) && !M.wire, twice = n.kind === 'step' && other.includes(c), misfit = M.wire && !fits(M.wire.type, ty);
+    return { c, ty, off: taken || twice || misfit, why: misfit ? c + ' is ' + ty + ' and the wire carries a ' + M.wire.type + ': they don’t connect' : twice ? 'Already a port on the other side: one side per value (NG-17b)' : taken ? 'Already a port on this side' : '' };
+  });
+  const pick = (r) => {
+    ui.stackPlus = null;
+    if (!M.wire) { mapValue(M.m, n, r.c, inSide); render(); return; }
+    const f = M.wire, res = inSide ? valueConnect(M.m, [f.key, f.port], [n.key, r.c]) : valueConnect(M.m, [n.key, r.c], [f.key, f.port]);
+    if (res.err) { if (f.lifted) commit('Unlink', f.liftCmd, f.liftMsg); else ui.before = null; say('', res.err, true); }
+    else commit('Connect', res.cmd, res.msg.replace(' One undo step.', ' Picked from the menu the wire opened: mapping and wiring are one undo step.'));
+    render();
+  };
+  const drag = (r, e) => { ui.stackPlus = null; if (!ui.before) begin(); ui.drag = { kind: 'wire', value: true, m: M.m, key: n.key, port: r.c, side: M.side, type: r.ty, at: toPage(st, e.clientX, e.clientY), lifted: false }; render(); };
+  const title = n.label + ' · ' + (inSide ? 'input' : 'output') + ' value' + (M.wire ? ' · wire from ' + node(st, M.wire.key).label + ' ' + M.wire.port : '');
+  ui.splusBox = chanMenu(M, title, rows, pick, drag, () => { closeStackPlus(); render(); });
+}
+// Closing the stack "+" menu: a wire lifted to open it stays off (one undo step).
+function closeStackPlus() {
+  const M = ui.stackPlus; if (!M) return; ui.stackPlus = null;
+  if (M.wire && M.wire.lifted) commit('Unlink', M.wire.liftCmd, M.wire.liftMsg); else if (M.wire) ui.before = null;
 }
 // The port names of a node that doesn't write them in its rows (compact,
 // or a vertical rig node), shown while the pointer is over it, each in a
@@ -1128,7 +1409,7 @@ function renderRig(canvas) {
   if (ui.rigLasso) svg.append(svgEl('polygon', { points: ui.rigLasso.map((q) => q.join(',')).join(' '), stroke: '#f2a33a', 'stroke-width': 1, fill: 'rgba(242,163,58,.08)', 'stroke-dasharray': '4 3' }));
   canvas.append(layer);
   minimap(canvas, S.rig, RIG.map(([k]) => rigRect(k)));
-  canvas.append(h('div', { cls: 'help' }, 'Rig page. A mesh node carries its Mesh Stack: ▸ unfolds it here as an open group. The frame takes the node’s place and keeps its ports on its edges (inputs left, outputs right), so the rig’s wires still reach it; the stack is inside, edited like its tab. ▾ folds it back. Double-click a mesh or a frame title to open the stack in its own tab.'));
+  canvas.append(h('div', { cls: 'help' }, 'Rig page. A mesh node carries its Mesh Stack: ▸ unfolds it here as an open group. The frame takes the node’s place and keeps its ports on its edges (inputs left, outputs right), so the rig’s wires still reach it; the stack is inside, edited like its tab. ▾ folds it back. Double-click a mesh or a frame title to open the stack in its own tab. A rig channel wired to a step value (op<id>.<key>) ends on the mesh node’s port; unfolded, it goes through the frame’s bank on to the step.'));
   canvasEvents(canvas);
 }
 function rigDown(e, k) {
@@ -1182,6 +1463,8 @@ function menuEntries(filter) {
   if (!filter || filter === 'selection') for (const s of SELS) add('Selections', s[0], s[1], 'sel');
   if (!filter || filter === 'falloff') for (const f of FALLS) add('Falloffs', f[0], f[1], 'falloff');
   if (!filter || filter === 'link') for (const [m, name] of MESH_ITEMS) if (m !== curMesh()) add('Linked meshes', m, name + ' (Result)', 'link');
+  // The scene's rig items, each a node that gives values (NG-288d).
+  if (!filter) for (const k of REF_ITEMS) add('Items', k, rigItem(k)[1], 'ref');
   return g;
 }
 function openMenu(cx, cy, from) {
@@ -1209,7 +1492,7 @@ function renderMenu(stage) {
   const lst = h('div', { cls: 'list' }); let last = '';
   list.forEach((e, i) => {
     if (e.grp !== last) { lst.append(h('div', { cls: 'grp' }, e.grp)); last = e.grp; }
-    lst.append(h('div', { cls: 'ent' + (i === M.hi ? ' hi' : ''), onclick: () => pick(e) }, e.label, h('small', {}, e.kind === 'step' ? '' : e.kind === 'sel' ? 'selection' : e.kind === 'falloff' ? 'falloff' : 'mesh')));
+    lst.append(h('div', { cls: 'ent' + (i === M.hi ? ' hi' : ''), onclick: () => pick(e) }, e.label, h('small', {}, e.kind === 'step' ? '' : e.kind === 'sel' ? 'selection' : e.kind === 'falloff' ? 'falloff' : e.kind === 'ref' ? 'item · values' : 'mesh')));
   });
   if (!list.length) lst.append(h('div', { cls: 'hint' }, 'Nothing matches.'));
   menu.append(lst); stage.append(menu);
@@ -1227,11 +1510,12 @@ function pick(e) {
   const st = cur(); const M = ui.menu; ui.menu = null;
   const [x, y] = toPage(st, M.cx, M.cy);
   if (e.kind === 'link' && st.nodes.some((n) => n.key === 'item:' + meshId(e.id))) { say('', meshName(e.id) + ' is already on this level: wire its node.', true); render(); return; }
+  if (e.kind === 'ref' && refOn(st, e.id)) { say('', rigItem(e.id)[1] + ' is already on this level: wire its node.', true); render(); return; }
   begin();
-  const n = e.kind === 'step' ? step(e.id, x, y) : e.kind === 'sel' ? selNode(e.id, x, y) : e.kind === 'falloff' ? fallNode(e.id, x, y) : linkNode(e.id, x, y);
+  const n = e.kind === 'step' ? step(e.id, x, y) : e.kind === 'sel' ? selNode(e.id, x, y) : e.kind === 'falloff' ? fallNode(e.id, x, y) : e.kind === 'ref' ? refNode(e.id, x, y) : linkNode(e.id, x, y);
   st.nodes.push(n);
   S.recent = [{ id: e.id, label: e.label, kind: e.kind }, ...S.recent.filter((r) => r.id !== e.id)].slice(0, 3);
-  let cmd = 'graph.add level:' + lvl() + ' kind:' + e.id + ' at:' + Math.round(x) + ',' + Math.round(y);
+  let cmd = 'graph.add level:' + lvl() + (e.kind === 'ref' ? ' item:' + RIG_IDS[e.id] : ' kind:' + e.id) + ' at:' + Math.round(x) + ',' + Math.round(y);
   let msg = 'Added ' + n.label + ' where the menu opened.';
   const F = M.from;
   if (F && F.wire) {
@@ -1245,6 +1529,8 @@ function pick(e) {
     else if (!err) msg = 'Added ' + n.label + ' and wired it into ' + node(st, F.key).label + '.';
   } else if (e.kind === 'step') {
     msg = 'Added ' + n.label + ', unplugged: it does nothing until you wire it into the chain (drag a chain wire onto it, or wire its mesh ports). It shows under “Unplugged” in the list (S4, S6).';
+  } else if (e.kind === 'ref') {
+    msg = 'Added ' + n.label + ': on a Mesh Stack graph an item only gives values. Its + OUT maps a channel (pos.X…); wire it into a step’s value to drive it with a rig link (NG-288d).';
   } else msg += ' Wire it into a step’s ' + (e.kind === 'sel' ? 'selection' : e.kind === 'falloff' ? 'falloff' : 'sources or driver') + ' input.';
   S.selected = [n.key];
   commit('Add', cmd, msg); render();
@@ -1266,6 +1552,7 @@ function nodeDown(e, n, m) {
   e.stopPropagation(); if (e.button !== 0) return;
   ui.menu = null;
   if (isDouble(n.key) && n.kind === 'link') { openStackTab(n.mesh, 'Double-click a linked mesh: its own stack opens in the unpinned stack tab (S8).'); render(); return; }
+  if (n.kind === 'ref') { S.item = n.rig; say('select.item item:' + n.rig, 'Selected ' + n.label + ' in the graph: the item is selected, the tabs stay as they are.'); }
   if (n.kind === 'link') { S.item = n.mesh; say('select.item item:' + n.mesh, 'Selected ' + meshName(n.mesh) + ' in the graph: the item is selected, the tabs stay as they are.'); }
   if (e.shiftKey) S.selected = S.selected.includes(n.key) ? S.selected.filter((k) => k !== n.key) : [...S.selected, n.key];
   else if (!S.selected.includes(n.key)) S.selected = [n.key];
@@ -1280,6 +1567,7 @@ function portDown(e, n, p, side, m) {
   e.stopPropagation(); if (e.button !== 0) return;
   const st = cur(); ui.menu = null;
   let key = n.key, port = p.name;
+  if (isValPort(n, p)) { valueDown(e, st, n, p, side, m); return; }
   // Pulling a step's chain input unplugs it: its neighbours join, and the
   // wire follows the pointer to plug it in somewhere else (S6).
   if (side === 'in' && p.name === 'mesh' && n.kind === 'step' && chain(st).includes(n.key)) {
@@ -1294,6 +1582,64 @@ function portDown(e, n, p, side, m) {
   begin();
   ui.drag = { kind: 'wire', key, port, side, type: p.type, at: toPage(st, e.clientX, e.clientY), lifted: false };
   render();
+}
+// A press on a value port (NG-288c): a wired step input lifts its rig link,
+// which follows the pointer from its driver; anything else starts a new wire.
+function valueDown(e, st, n, p, side, m) {
+  begin();
+  const at = toPage(st, e.clientX, e.clientY);
+  if (side === 'in' && n.kind === 'step') {
+    const ch = chOf(n, p.name), wi = S.rig.wires.findIndex((q) => q[2] === m && q[3] === ch);
+    if (wi >= 0) {
+      const [a, ap] = S.rig.wires[wi], oa = a === m ? opChan(ap) : null, ref = oa ? null : refOn(st, a);
+      const from = oa ? [oa.key, oa.v] : ref ? [ref.key, ap] : null;
+      const type = from ? vt(m, node(st, from[0]), from[1], 'out') : p.type;
+      S.rig.wires.splice(wi, 1);
+      const liftCmd = 'graph.disconnect level:stack:' + meshId(m) + ' to:' + n.key + '.' + p.name;
+      const liftMsg = 'Value wire let go off a port: removed (rig.linkRemove driven:' + linkId(m, ch) + '), on the rig page too (NG-288b). One undo step.';
+      if (!from) { commit('Unlink', liftCmd, liftMsg); render(); return; }
+      ui.drag = { kind: 'wire', value: true, m, key: from[0], port: from[1], side: 'out', type, at, lifted: true, liftCmd, liftMsg }; render(); return;
+    }
+  }
+  ui.drag = { kind: 'wire', value: true, m, key: n.key, port: p.name, side, type: p.type, at, lifted: false }; render();
+}
+// A value wire let go (NG-288b, NG-288c): on a value port it becomes a rig
+// link; on a step's "+" (or an item node's "+ OUT") that node's menu opens
+// and the value picked gets wired; elsewhere a lifted wire is removed.
+function valueDrop(e, d, el, sp) {
+  const st = cur(), m = curMesh();
+  const fail = (cmd, why) => {
+    if (d.unplug) commit('Unplug', 'graph.disconnect level:' + lvl() + ' to:' + d.key + '.mesh', 'Unplugged.');
+    else if (d.lifted) commit('Unlink', d.liftCmd || 'graph.disconnect level:' + lvl(), d.liftMsg || 'Wire taken off.');
+    else ui.before = null;
+    say(cmd || '', why, true); render();
+  };
+  if (!d.value) return fail('', node(st, d.key).label + '’s ' + d.port + ' is a ' + d.type + ' and a step’s values are numbers: they don’t connect');
+  if (sp) {
+    if (sp.dataset.mesh !== m) return fail('', 'Wires stay inside one stack; an item comes onto this level as its own node.');
+    const tn = node(st, sp.dataset.key), side2 = sp.dataset.side;
+    if (side2 === d.side) return fail('', tn.kind === 'ref' && d.side === 'out' ? REF_IN : 'Drop on the other side’s +: this end is an ' + (d.side === 'in' ? 'input' : 'output') + '.');
+    if (tn.key === d.key) return fail('', 'A node can’t be wired to itself.');
+    ui.stackPlus = Object.assign({ m, key: tn.key, side: side2, wire: { key: d.key, port: d.port, side: d.side, type: d.type, lifted: d.lifted, liftCmd: d.liftCmd, liftMsg: d.liftMsg } }, besidePlus(sp, side2 === 'out' && !vset().V));
+    say('', 'Pick the value of ' + tn.label + ' to wire ' + node(st, d.key).label + ' ' + d.port + (side2 === 'in' ? ' into' : ' from') + ' (NG-288c).');
+    render(); return;
+  }
+  const nodeEl = el && el.closest ? el.closest('.node') : null;
+  const tn = nodeEl && nodeEl.getAttribute('data-mesh') === m ? node(st, nodeEl.getAttribute('data-key')) : null;
+  if (tn && tn.kind === 'ref' && d.side === 'out') return fail('graph.map level:' + lvl() + ' node:' + nodeRef(tn) + ' as:input', REF_IN);
+  const hit = el && el.classList.contains('dot') ? el : null;
+  if (hit) {
+    if (!tn) return fail('', 'Wires stay inside one stack; an item comes onto this level as its own node.');
+    const side2 = hit.classList.contains('in') ? 'in' : 'out', pname = hit.title.split(' (')[0];
+    if (side2 === d.side) return fail('', 'Wire an output into an input.');
+    const A = d.side === 'out' ? [d.key, d.port] : [tn.key, pname], B = d.side === 'out' ? [tn.key, pname] : [d.key, d.port];
+    const res = valueConnect(m, A, B);
+    if (res.err) return fail('graph.canConnect level:' + lvl() + ' from:' + A.join('.') + ' to:' + B.join('.'), res.err);
+    commit('Connect', res.cmd, res.msg); render(); return;
+  }
+  // Let go on empty space: a lifted value wire is removed.
+  if (d.lifted) { commit('Unlink', d.liftCmd, d.liftMsg); render(); return; }
+  ui.before = null; say('', 'A value wire goes into a step’s value port, or onto its + IN to pick the value (NG-288c).'); render();
 }
 function bgDown(e) {
   ui.menu = null;
@@ -1436,7 +1782,7 @@ window.addEventListener('mouseup', (e) => {
       // On a "+": that node's channel menu opens for the other end.
       if (t.side === f.side) say('', 'Drop on the other side’s +: this end is an ' + (f.side === 'in' ? 'input' : 'output') + '.', true);
       else if (t.k === f.k) say('', 'A node can’t be wired to itself.', true);
-      else ui.plusMenu = { k: t.k, side: t.side, x: e.clientX, y: e.clientY, wire: f };
+      else ui.plusMenu = { k: t.k, side: t.side, x: e.clientX, y: e.clientY + 10, q: '', wire: f };
     } else if (t && t.port) {
       if (t.side === f.side) say('', 'Wire an output to an input.', true);
       else if (f.side === 'out') rigConnect(f.k, f.port, t.k, t.port); else rigConnect(t.k, t.port, f.k, f.port);
@@ -1476,6 +1822,8 @@ window.addEventListener('mouseup', (e) => {
   }
   if (d.kind === 'wire') {
     const target = document.elementFromPoint(e.clientX, e.clientY);
+    const sp = target && target.closest ? target.closest('[data-splus]') : null;
+    if (d.value || sp) { valueDrop(e, d, target, sp); return; }
     const hit = target && target.classList.contains('dot') ? target : null;
     if (hit) {
       const nodeEl = hit.closest('.node');
@@ -1525,10 +1873,18 @@ function deleteSelected() {
   const locked = S.selected.filter((k) => k === 'base' || k === 'result');
   if (locked.length) { say('', 'Base Mesh and Result are the stack’s own: they can’t be deleted.', true); render(); return; }
   begin();
-  const names = S.selected.map((k) => node(st, k).label);
+  const names = S.selected.map((k) => node(st, k).label), m = curMesh(), links0 = S.rig.wires.length;
   for (const k of S.selected) {
     const n = node(st, k);
-    if (n.kind === 'step') unchain(st, k);
+    if (n.kind === 'step') {
+      unchain(st, k);
+      // Its value links and mapped values go with it (NG-288c).
+      const pre = 'op' + k.slice(3) + '.', mp = S.rig.mapped[m];
+      S.rig.wires = S.rig.wires.filter((q) => !((q[0] === m && q[1].startsWith(pre)) || (q[2] === m && q[3].startsWith(pre))));
+      if (mp) { mp.ins = mp.ins.filter((c) => !c.startsWith(pre)); mp.outs = mp.outs.filter((c) => !c.startsWith(pre)); }
+    }
+    // An item node takes its value links into this stack; the item stays (NG-288d).
+    if (n.kind === 'ref') S.rig.wires = S.rig.wires.filter((q) => !(q[0] === n.rig && q[2] === m && opChan(q[3])));
     if (n.kind === 'sel' || n.kind === 'falloff') {
       // Rows around it join up.
       const ty = rowType(n); const a = st.wires.find((x) => x.to[0] === k && x.to[1] === ty); const b = st.wires.find((x) => x.from[0] === k);
@@ -1537,7 +1893,7 @@ function deleteSelected() {
     st.wires = st.wires.filter((x) => x.from[0] !== k && x.to[0] !== k);
     st.nodes = st.nodes.filter((x) => x.key !== k);
   }
-  commit('Delete', 'graph.delete level:' + lvl() + ' nodes:{' + S.selected.join(',') + '}', 'Deleted ' + names.join(', ') + '; the chain around a step joins up (S7). One undo step.');
+  commit('Delete', 'graph.delete level:' + lvl() + ' nodes:{' + S.selected.join(',') + '}', 'Deleted ' + names.join(', ') + '; the chain around a step joins up (S7)' + (links0 > S.rig.wires.length ? '; ' + (links0 - S.rig.wires.length) + ' value wire(s) went with it, rig links removed on the rig page too (NG-288c)' : '') + '. One undo step.');
   S.selected = []; render();
 }
 window.addEventListener('keydown', (e) => {
@@ -1690,7 +2046,7 @@ function renderPrefs() {
 }
 // Clicking the Items list's empty space selects nothing.
 document.getElementById('itemsbox').addEventListener('click', (e) => { if (e.target.id === 'itemsbox' || e.target.tagName === 'H4') pickItem(null); });
-window.addEventListener('mousedown', () => { if (ui.more || ui.show || ui.tabMenu || ui.plusMenu) { ui.more = false; ui.show = false; ui.tabMenu = null; ui.plusMenu = null; render(); } });
+window.addEventListener('mousedown', () => { if (ui.more || ui.show || ui.tabMenu || ui.plusMenu || ui.stackPlus) { ui.more = false; ui.show = false; ui.tabMenu = null; ui.plusMenu = null; closeStackPlus(); render(); } });
 
 // The commands a toolbar control runs (the app's own names; dot colours and port sides are still proposals).
 function cmdFor(key, v) {
@@ -1824,7 +2180,7 @@ function inside(poly, x, y) {
 }
 
 // ---------- Values (Show values) ----------
-const GROW = { 'poly.bevel.item': (p) => p * 3, 'subdivide.tool.item': (p) => p * 4, 'poly.extrude.item': (p) => p + 8, 'poly.smshift.item': (p) => p + 8, 'poly.thicken.item': (p) => p * 2 + 12, 'mirror.clone.item': (p) => p * 2, 'array.clone.item': (p) => p * 3, 'radial.array.item': (p) => p * 8, 'prim.cube.item': () => 6, 'prim.sphere.item': () => 96, 'prim.cylinder.item': () => 34 };
+const GROW = { 'poly.loopslice.item': (p) => p * 2, 'poly.bevel.item': (p) => p * 3, 'subdivide.tool.item': (p) => p * 4, 'poly.extrude.item': (p) => p + 8, 'poly.smshift.item': (p) => p + 8, 'poly.thicken.item': (p) => p * 2 + 12, 'mirror.clone.item': (p) => p * 2, 'array.clone.item': (p) => p * 3, 'radial.array.item': (p) => p * 8, 'prim.cube.item': () => 6, 'prim.sphere.item': () => 96, 'prim.cylinder.item': () => 34 };
 const BASE_POLYS = { cube: 6, sphere: 96, torus: 192 };
 function fmt(n) { return n.toLocaleString('en-US'); }
 function polysAt(m, key, seen) {
@@ -1847,6 +2203,8 @@ function valueText(st, n, port, m) {
   if (n.kind === 'step' && !chain(st).includes(n.key)) return 'not evaluated';
   if (port.type === 'mesh') return fmt(polysAt(m, n.key, new Set([m]))) + ' polys';
   if (port.type === 'selection') return picked(st, n.key) + ' polys picked';
+  if (n.kind === 'ref') return '0.0';
+  if (isVal(port.type)) { const d = valDef(n, port.name); return d ? String(d[2]) : '0'; }
   return n.op === 'falloff.noise' ? 'weights 0–1 · noise' : 'weights 0–1';
 }
 
@@ -1989,16 +2347,19 @@ function layered(keys, edges, size, gapA, gapX) {
 // linked meshes out: they come in through its ports (S9).
 function stackLayout(st, gapA, gapX, inFrame) {
   const { V } = vset();
-  const keys = st.nodes.filter((n) => !(inFrame && n.kind === 'link')).map((n) => n.key);
+  const keys = st.nodes.filter((n) => !(inFrame && (n.kind === 'link' || n.kind === 'ref'))).map((n) => n.key);
   const size = (k) => { const q = geo(node(st, k)); return V ? [q.h, q.w] : [q.w, q.h]; };
   const frac = (k, name, side) => { const l = ports(node(st, k))[side]; const i = l.findIndex((q) => q[0] === name); return l.length > 1 ? Math.max(0, i) / l.length : 0; };
-  return layered(keys, st.wires.map((x) => [x.from[0], x.to[0], frac(x.from[0], x.from[1], 'outs'), frac(x.to[0], x.to[1], 'ins')]), size, gapA, gapX);
+  // Value wires (rig links seen from the stack) count too.
+  const m = Object.keys(S.stacks).find((k) => S.stacks[k] === st);
+  const vals = stackValueWires(st, m).filter((vw) => vw.from && vw.to && keys.includes(vw.from[0])).map((vw) => [vw.from[0], vw.to[0], frac(vw.from[0], vw.from[1], 'outs'), frac(vw.to[0], vw.to[1], 'ins')]);
+  return layered(keys, st.wires.map((x) => [x.from[0], x.to[0], frac(x.from[0], x.from[1], 'outs'), frac(x.to[0], x.to[1], 'ins')]).concat(vals), size, gapA, gapX);
 }
 // The rig page's items and frames, wired by the rig's wires and the meshes
 // stacks read.
 function rigEdges() {
   const frac = (k, name, side) => { const l = rigPorts(k)[side]; const i = l.findIndex((q) => q[0] === name); return l.length > 1 ? Math.max(0, i) / l.length : 0; };
-  const e = rigWires().map(([a, ap, b, bp]) => [a, b, frac(a, ap, 'outs'), frac(b, bp, 'ins')]);
+  const e = rigWires().filter(([a, , b]) => a !== b).map(([a, ap, b, bp]) => [a, b, frac(a, ap, 'outs'), frac(b, bp, 'ins')]);
   for (const [m] of MESH_ITEMS) for (const n of S.stacks[m].nodes) if (n.kind === 'link') e.push([n.mesh, m, frac(n.mesh, 'mesh', 'outs'), frac(m, readPort(m, n), 'ins')]);
   return e;
 }
@@ -2096,6 +2457,7 @@ const NOTES = [
   ['S21 Port names on hover.', false, 'While the pointer is over a compact node (or a vertical rig node, which has no rows), each port’s name shows in a black pill beside its dot, away from the box, the same size on screen at any zoom (NG-78, NG-94; as the app’s port fan). Ports are spaced so their pills never overlap: 20 points apart down a side edge, a pill’s width plus 6 along a top or bottom edge, so a node grows to fit; zoomed out, the pills of an edge spread from their middle. (Sylvain, 2026-12-20.)'],
   ['S17 The + IN / + OUT buttons.', false, 'While the pointer is over an item’s node, or its open stack’s frame, its + IN and + OUT buttons show (a constraint has none). In a horizontal flow they sit under the box, IN at its left corner and OUT at its right; in a vertical flow on its right, IN at the top and OUT at the bottom. The same in compact and expanded display. Their distance to the box (5 points, to the pill’s edge) and their size stay the same on screen at any zoom. A click opens the channel menu; the channel picked becomes a port, unwired, one undo step (graph.map). On the rig, Arrange’s gap across the flow is the safe zone plus the room the buttons take: their height (25 points) in a horizontal flow, their width (56 points) in a vertical one. Each button sits on a black pill and is drawn above any node near it, so it stays readable and clickable. Today the app puts an expanded box’s buttons under it whatever the flow, and scales their distance with the zoom: both change. (Sylvain, 2026-12-20.)'],
   ['S18 Wiring on the rig page.', false, 'Drag from any port dot of a node, or an open stack frame’s exposed port, to a port of another node or frame: an output to an input, started from either end. Types must fit (NG-22), else nothing changes and the status says why. An input takes one wire: a new one replaces it (the app asks first, NG-182; the mockup doesn’t), except a constraint’s own locked wire (RG-72). A mesh dropped on a stack’s port (Merge Meshes’ sources) adds that mesh to the step, as in the stack. One undo step (graph.connect). The + menu’s rows each have their port dot: drag from it to wire that channel straight away; drop on another node’s + and its menu opens to pick the other end. A wire dropped on a + opens that menu too; channels that don’t fit are faded. As the app does today (schematic_menu_wire.rs). (Sylvain, 2026-12-20.)'],
+  ['S22 Step values and rig → mesh wires.', false, 'Hovering a step shows + IN and + OUT, placed as on the rig’s nodes; each opens the searchable channel menu next to the button, listing the step’s values by key (count, gap, size.X…), those already a port greyed. The value picked becomes a typed port on that side (graph.map … as:input|output); a mapped port with no wire shows its ✕ (as:none). A rig item comes onto a stack level from the Add menu’s Items as one node, item:<id>, with + OUT only: it gives values, and mapping it as an input is refused. A wire from an item’s channel (or a step’s value output) into a step’s value is a rig link (rig.linkAdd driven:<mesh>:op<id>.<key> driver:<item>:<channel>): it is stored once and drawn on both levels, item node → step here, item → the mesh node’s op<id>.<key> port on the rig page. Numbers, counts and switches connect to each other; meshes, selections and falloffs don’t; a loop is refused. Unfolded on the rig page, the port sits in the frame’s bank like a field port: outer half on the frame’s edge, inner half wired to the step’s value. Deleting a step takes its value links and mapped values; deleting the item node takes its links into the stack, the item stays. (NG-288b, NG-288c, NG-288d; Sylvain, 2026-12-25.)'],
   ['S13 Right mouse button.', false, 'A right click (released without moving) opens the Add menu where you clicked; a right-drag pans the whole graph, like Alt-drag or middle-drag. A right-drag never opens the menu. (Sylvain, 2026-12-19.)'],
 ];
 

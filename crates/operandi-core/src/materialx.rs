@@ -85,6 +85,20 @@ pub fn material_preset(
     import::preset(&doc, material, folder, size_of)
 }
 
+/// How `file` is written in a `.mtlx` file saved in `folder`: relative when
+/// it's under it, else whole. Always with `/`, which every system reads; a
+/// Mac or Linux machine takes Windows' `\` for part of a file's name.
+pub(crate) fn written_path(file: &Path, folder: &Path) -> String {
+    let placed = file.strip_prefix(folder).unwrap_or(file);
+    with_slashes(&placed.to_string_lossy(), std::path::MAIN_SEPARATOR)
+}
+
+/// `path` from a system that separates folders with `separator`, with `/`.
+/// Only that one changes: on a Mac or Linux a `\` can be in a file's name.
+fn with_slashes(path: &str, separator: char) -> String {
+    path.replace(separator, "/")
+}
+
 /// Every picture file the document reads, as paths from its folder.
 pub fn pictures(doc: &doc::Document, folder: &Path) -> Vec<PathBuf> {
     fn walk(els: &[doc::Element], folder: &Path, out: &mut Vec<PathBuf>) {
@@ -140,9 +154,7 @@ pub fn export(scene: &crate::Scene, node: NodeId, path: &Path) -> Result<Vec<Str
                 .iter()
                 .map(|i| {
                     let mut i = i.clone();
-                    if let Ok(rel) = Path::new(&i.path).strip_prefix(folder) {
-                        i.path = rel.to_string_lossy().into_owned();
-                    }
+                    i.path = written_path(Path::new(&i.path), folder);
                     i
                 })
                 .collect(),

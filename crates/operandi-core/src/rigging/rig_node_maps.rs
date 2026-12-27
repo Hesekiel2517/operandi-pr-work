@@ -125,6 +125,13 @@ fn mapped(list: &[String], channel: &str) -> bool {
     list.iter().any(|c| channels_overlap(c, channel))
 }
 
+/// Whether a rig wire uses the item's `channel` on that side: into the
+/// item for an input, out of it for an output.
+pub fn is_wired(model: &Schematic, item: u64, channel: &str, input: bool) -> bool {
+    let (ins, outs) = wires_on(model, item, channel);
+    !(if input { ins } else { outs }).is_empty()
+}
+
 /// Works out a mapping change, or why it's refused (NG-34). Refusals
 /// change nothing.
 pub fn plan(
@@ -139,6 +146,18 @@ pub fn plan(
         .map(|i| i.name.clone())
         .ok_or(format!("No item {item}"))?;
     if !is_channel(scene, item, channel) {
+        // A mapping left by a channel deleted in an earlier version can
+        // still be taken off (Sylvain's QA, 2026-12-25); it has no wires.
+        let stale = map_of(scene, item)
+            .is_some_and(|m| mapped(&m.inputs, channel) || mapped(&m.outputs, channel));
+        if to == MapAs::None && stale {
+            return Ok(MapPlan {
+                item,
+                channel: channel.to_owned(),
+                to,
+                unwire: Vec::new(),
+            });
+        }
         return Err(format!("{name} has no channel {channel}"));
     }
     let (ins, outs) = wires_on(model, item, channel);
@@ -194,6 +213,18 @@ pub fn apply(scene: &mut Scene, plan: &MapPlan) -> Result<(), String> {
             crate::rigging::rig_commands::unwire(scene, w.piece, &w.port)?;
         }
     }
+    // Entries whose channel is gone (deleted in an earlier version) are
+    // dropped whenever this item's ports change.
+    let stale: Vec<String> = map_of(scene, plan.item)
+        .map(|m| {
+            m.inputs
+                .iter()
+                .chain(&m.outputs)
+                .filter(|c| !is_channel(scene, plan.item, c))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
     let maps = &mut scene.animation.rig.node_maps;
     let at = match maps.iter().position(|m| m.item == plan.item) {
         Some(at) => at,
@@ -206,8 +237,9 @@ pub fn apply(scene: &mut Scene, plan: &MapPlan) -> Result<(), String> {
         }
     };
     let m = &mut maps[at];
-    m.inputs.retain(|c| !channels_overlap(c, &plan.channel));
-    m.outputs.retain(|c| !channels_overlap(c, &plan.channel));
+    let keep = |c: &String| !channels_overlap(c, &plan.channel) && !stale.contains(c);
+    m.inputs.retain(keep);
+    m.outputs.retain(keep);
     match plan.to {
         MapAs::Input => m.inputs.push(plan.channel.clone()),
         MapAs::Output => m.outputs.push(plan.channel.clone()),
@@ -246,6 +278,48 @@ pub fn map_quietly(
         }
     }
     changed
+}
+
+/// Takes item `item`'s channels `names` (and their parts) off its node
+/// map: a deleted user channel leaves no port behind on any page or
+/// level (Sylvain's QA, 2026-12-25).
+pub fn forget_channels(scene: &mut Scene, item: u64, names: &[String]) {
+    let maps = &mut scene.animation.rig.node_maps;
+    for m in maps.iter_mut().filter(|m| m.item == item) {
+        let gone = |c: &String| names.iter().any(|n| channels_overlap(c, n));
+        m.inputs.retain(|c| !gone(c));
+        m.outputs.retain(|c| !gone(c));
+    }
+    maps.retain(|m| !(m.inputs.is_empty() && m.outputs.is_empty()));
+}
+
+/// Renames item `item`'s mapped channel `old` to `new` (a renamed user
+/// channel keeps its ports).
+pub fn rename_channel(scene: &mut Scene, item: u64, old: &str, new: &str) {
+    for m in scene
+        .animation
+        .rig
+        .node_maps
+        .iter_mut()
+        .filter(|m| m.item == item)
+    {
+        for c in m.inputs.iter_mut().chain(m.outputs.iter_mut()) {
+            if c == old {
+                *c = new.to_owned();
+            }
+        }
+    }
+}
+
+/// The item's mapped channels on one side that still exist: a channel
+/// gone some other way (a step deleted from the Mesh Stack list, a Python
+/// op's channel removed) shows no port.
+pub fn live<'a>(
+    scene: &'a Scene,
+    item: u64,
+    list: &'a [String],
+) -> impl Iterator<Item = &'a String> {
+    list.iter().filter(move |c| is_channel(scene, item, c))
 }
 
 /// Old files (#54, before node graph 2.2b) kept the channels dragged onto
@@ -303,12 +377,12 @@ pub fn extend(model: &mut Schematic, scene: &Scene) {
             }
         };
         let node = &mut model.nodes[at];
-        for c in &m.inputs {
+        for c in live(scene, m.item, &m.inputs) {
             if !node.inputs.contains(c) {
                 node.inputs.push(c.clone());
             }
         }
-        for c in &m.outputs {
+        for c in live(scene, m.item, &m.outputs) {
             if !node.outputs.contains(c) {
                 node.outputs.push(c.clone());
             }
@@ -344,26 +418,63 @@ fn node_item(node: &str) -> Result<u64, String> {
         .map_err(|_| format!("node is item:<id>, not {node}"))
 }
 
+/// The item and channel a node on mesh `mesh`'s stack level maps
+/// (NG-288c, NG-288d): a step's value is the mesh's `op<id>.<key>`; an
+/// item there only gives values, so it maps outputs.
+fn stack_target(
+    e: &Editor,
+    mesh: u64,
+    node: &str,
+    channel: &str,
+    to: MapAs,
+) -> Result<(u64, String), String> {
+    let node = node.trim();
+    if let Some(op) = node.strip_prefix("op:") {
+        let op: u64 = op
+            .parse()
+            .map_err(|_| format!("node is op:<id>, not {node}"))?;
+        let has = e
+            .scene
+            .item(mesh)
+            .and_then(|i| i.mesh_stack.as_ref())
+            .is_some_and(|s| s.ops.iter().any(|o| o.id == op));
+        if !has {
+            return Err(format!("There is no step {op} on stack:{mesh}"));
+        }
+        return Ok((mesh, crate::stack_values::channel(op, channel)));
+    }
+    let item = node_item(node)?;
+    if to == MapAs::Input {
+        return Err("On a Mesh Stack graph an item only gives values: map it as an output".into());
+    }
+    Ok((item, channel.to_owned()))
+}
+
 /// `operandi.graph.map`: map a channel on an item node as an input or an
 /// output, or unmap it (as:none, which removes its wires). One undo step.
 pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<crate::Command>, String> {
     if name != "operandi.graph.map" {
         return Err(format!("{name} isn't a mapping command"));
     }
-    if let Some(level) = text(a, "level")?
-        && !level.trim().eq_ignore_ascii_case("rig")
-    {
-        return Err(format!(
-            "Only the rig level maps channels for now, not {level}"
-        ));
-    }
-    let item = node_item(text(a, "node")?.ok_or("Give node:item:<id>")?)?;
+    let node = text(a, "node")?.ok_or("Give node:item:<id>")?;
     let channel = text(a, "channel")?
         .map(str::trim)
         .filter(|c| !c.is_empty())
         .ok_or("Give channel")?
         .to_owned();
     let to = MapAs::parse(text(a, "as")?.ok_or("Give as:input, output or none")?)?;
+    let (item, channel) = match text(a, "level")?.map(str::trim) {
+        None => (node_item(node)?, channel),
+        Some(l) if l.eq_ignore_ascii_case("rig") => (node_item(node)?, channel),
+        Some(l) => match crate::stack_level::level_item(l) {
+            Some(mesh) => stack_target(e, mesh?, node, &channel, to)?,
+            None => {
+                return Err(format!(
+                    "Only the rig level and Mesh Stack levels map channels, not {l}"
+                ));
+            }
+        },
+    };
     let model = rig_schematic::build_with_drivers(&e.scene, &e.eval.driver_catalog());
     let plan = plan(&e.scene, &model, item, &channel, to)?;
     let label = match to {

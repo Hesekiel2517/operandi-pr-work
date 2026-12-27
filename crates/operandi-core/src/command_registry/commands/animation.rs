@@ -635,9 +635,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Map a channel on an item node, one undo step: as:input lets the graph drive it, as:output lets the graph read it, as:none removes the port and its wires. The mapping is the node's, the same on every Schematic page. Refused with the reason when it would loop, is already mapped, or would remove a locked wire.",
             &[
-            jopt("level", "string", "The graph level; only rig for now (the default)."),
-            jreq("node", "string", "The item node: item:<id>."),
-            jreq("channel", "string", "The channel: pos, pos.X, world, or a user channel's name."),
+            jopt("level", "string", "The graph level: rig (the default) or stack:<mesh id>, a Mesh Stack graph."),
+            jreq("node", "string", "The node: item:<id>, or on a stack level op:<step id> (a step's value)."),
+            jreq("channel", "string", "The channel: pos, pos.X, world, a user channel's name, or a step value's key (count, size.X)."),
             jreq("as", "string", "input, output or none."),
         ],
             crate::rigging::rig_node_maps::run,
