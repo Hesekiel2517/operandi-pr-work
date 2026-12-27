@@ -23,6 +23,7 @@ reference application or the research side's tree-to-USD work.
 | Edits | `nodes/graph_layer_edit.rs`, `editor/graph_drag.rs` | a checked change to a stored graph, and a drag as one undo step that Escape takes back; `operandi.graph.set` runs it from a script |
 | Translator | `materialx/cycles.rs` | a material to Cycles nodes (`node_graph::FlatGraph`), constants folded |
 | Graph layer | `materialx/graph.rs` | a material the tree can't show as a Node Material layer with a MaterialX graph |
+| New graph | `nodes/new_graph.rs` | the graph a new Node Material layer starts with: an `open_pbr_surface` wired to the output |
 | Storage | `node_graph::StoredGraph::materialx` | the material's MaterialX text, its picture folder; native version 54 |
 | Render | `operandi-cycles` `compile_graph` | unchanged: a stored graph flattens and goes through the general node list (NM-30) |
 | Tree form | `materialx/tree.rs` | a tree surface (`shader_eval::Principled`, the layer stack composed) to `operandi_*` MaterialX and back, exactly |

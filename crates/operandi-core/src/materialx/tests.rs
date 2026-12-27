@@ -1,5 +1,6 @@
 //! MX-T1..T4 and the round trip (MX-06).
 use super::*;
+use crate::node_graph::{FlatGraph, FlatValue};
 use crate::openpbr::Param;
 use crate::preset::texture_set::{ResolutionChoice, texture_sets};
 use crate::shader_tree::{
@@ -1002,6 +1003,18 @@ fn an_exported_group_with_two_materials_gives_the_one_that_shows() {
     assert_eq!(base(&shown), base(&alone));
 }
 
+/// `graph` with its picture paths spelled with this system's separator:
+/// Windows takes `a/b` and `a\b` for the same file.
+fn one_spelling(mut graph: FlatGraph) -> FlatGraph {
+    for (name, value) in graph.nodes.iter_mut().flat_map(|n| &mut n.values) {
+        if let (true, FlatValue::Text(path)) = (*name == "Filename", value) {
+            let spelled: PathBuf = Path::new(path).components().collect();
+            *path = spelled.to_string_lossy().into_owned();
+        }
+    }
+    graph
+}
+
 #[test]
 fn a_group_of_only_a_graph_exports_the_graph_and_finds_its_pictures() {
     let noise = r#"<nodegraph name="g"><noise3d name="n" type="float"/><output name="out" type="float" nodename="n"/></nodegraph>"#;
@@ -1030,12 +1043,33 @@ fn a_group_of_only_a_graph_exports_the_graph_and_finds_its_pictures() {
     // The file renders as the graph does.
     let back = cycles::translate(&doc::parse(&text).unwrap(), None, dir.path()).unwrap();
     let graph = &e.scene.shader_tree.node_graphs.graphs[0];
-    assert_eq!(back.graph, graph.flatten(&Default::default()).unwrap());
+    assert_eq!(
+        one_spelling(back.graph),
+        one_spelling(graph.flatten(&Default::default()).unwrap())
+    );
     // A partly see-through graph isn't the whole look: refused, not half
     // written.
     e.scene.shader_tree.nodes[layer].layer.opacity = 0.5;
     let err = export(&e.scene, group, &path).unwrap_err();
     assert!(err.contains("covers the whole surface"), "{err}");
+}
+
+#[test]
+fn picture_paths_are_written_with_forward_slashes() {
+    // As on Windows, whichever system runs this.
+    assert_eq!(
+        with_slashes(r"materials\maps/c.png", '\\'),
+        "materials/maps/c.png"
+    );
+    assert_eq!(with_slashes(r"C:\maps\c.png", '\\'), "C:/maps/c.png");
+    // Elsewhere a backslash is part of the name.
+    assert_eq!(with_slashes(r"maps/a\b.png", '/'), r"maps/a\b.png");
+    // Built with this system's own separator, so Windows checks it too.
+    let folder = Path::new("scenes").join("shot");
+    let file = folder.join("maps").join("c.png");
+    assert_eq!(written_path(&file, &folder), "maps/c.png");
+    let elsewhere = Path::new("other").join("c.png");
+    assert_eq!(written_path(&elsewhere, &folder), "other/c.png");
 }
 
 #[test]
