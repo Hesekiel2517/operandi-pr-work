@@ -62,12 +62,17 @@ size_t storm_picture_limit() {
     if (const char* v = std::getenv("OPERANDI_HYDRA_MATERIALX_IMAGES"); v && *v) {
         return *v == '0' ? 0 : BuildOptions::no_limit;
     }
-    // Storm's own: one for every object, three for a dome light.
-    constexpr size_t own = 4;
+    // Storm's own: up to four for a dome light and the light on every
+    // object, and with shadows a fixed row of shadow maps
+    // (HdStSimpleLightingShader::GetMaxShadows), used or not. Shadows can
+    // come on in a live view with the materials as they are, so the row
+    // always counts, but for Metal, where shadows are off.
+    constexpr size_t dome = 4;
 #ifdef __APPLE__
-    return 64 - own;
+    return 64 - dome;
 #else
-    return 32 - own;
+    constexpr size_t shadow_maps = 16;
+    return 32 - shadow_maps - dome;
 #endif
 }
 

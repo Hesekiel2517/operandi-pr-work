@@ -786,12 +786,27 @@ fn storm_blends_a_half_strength_picture() {
 
 #[test]
 fn storm_draws_a_material_with_more_pictures_than_it_can_read() {
-    // Past the driver's limit the shader didn't link and the cube was black.
+    // Past the driver's limit the shader didn't link and the cube was plain
+    // grey: 16 did that with a light that casts shadows, on Linux.
+    if std::env::var_os("OPERANDI_HYDRA_MATERIALX_IMAGES").is_some() {
+        return; // The limit is off, or everything is simplified.
+    }
     let Some(kits) = built_kit() else { return };
-    let many = vec![[255, 0, 0]; 40];
-    let (snap, _, centre) = pictured_cube(&kits, "many", &many, |_| {});
-    assert_eq!(snap.images.len(), 40);
-    assert!(centre[0] > 0.05, "drawn, not black: {centre:?}");
+    let mut whole = Vec::new();
+    for count in [12, 16, 40] {
+        let many = vec![[255, 0, 0]; count];
+        let (_, usda, centre) = pictured_cube(&kits, "many", &many, |_| {});
+        assert!(centre[0] > 0.05, "{count}: drawn, not black: {centre:?}");
+        if usda.contains("/Network.outputs:surface>") {
+            whole.push(count);
+            assert!(
+                centre[1] < 0.2 * centre[0],
+                "{count} red pictures are red: {centre:?}"
+            );
+        }
+    }
+    let mac = cfg!(target_os = "macos");
+    assert_eq!(whole, if mac { vec![12, 16, 40] } else { vec![12] });
 }
 
 #[test]
@@ -823,4 +838,72 @@ fn a_transparent_amount_picture_cuts_the_right_way_round() {
         light(clear) < 0.1 * light(solid),
         "white cuts it away: {clear:?}"
     );
+}
+
+#[test]
+fn storm_leans_a_normal_map_along_the_uvs() {
+    // The light comes from above, a little to the right. Storm works out
+    // which way a normal map's red and green point from the UVs, so the
+    // same lean has to follow them when they are mirrored or turned.
+    if storm_simplifies_pictures() {
+        return;
+    }
+    let Some(kits) = built_kit() else { return };
+    let shade = |uv: fn(glam::DVec2) -> glam::DVec2, colour: [u8; 3]| {
+        let dir = temp("normal-lean");
+        let picture = dir.join("lean.png");
+        image::RgbImage::from_pixel(4, 4, image::Rgb(colour))
+            .save(&picture)
+            .unwrap();
+        let mut e = normal_mapped_cube(Some(&picture));
+        let item = e.scene.active_mut().unwrap();
+        let mut mesh = (*item.mesh).clone();
+        let map = mesh.uv_maps.get_mut("Texture").unwrap();
+        for corner in map.iter_mut().flatten().flatten() {
+            *corner = uv(*corner);
+        }
+        item.mesh = mesh.into();
+        let scene = e.evaluated(operandi_core::evaluate::Purpose::Final);
+        let meshes = scene_meshes(&scene).unwrap();
+        let settings = final_settings(&scene, 64, 48, view(), &[]);
+        let names = vec!["combined".to_owned()];
+        let image = kit_renderer::render(
+            &storm(&kits, &dir.join("caches")),
+            snapshot::prepare(&scene, &meshes, &settings, &names),
+            &meshes,
+            &settings,
+            None,
+            &RenderControl::default(),
+        )
+        .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        image.rgba[(24 * 64 + 32) * 4]
+    };
+    let (more_red, less_red) = ([230, 128, 160], [26, 128, 160]);
+    let (more_green, less_green) = ([128, 230, 160], [128, 26, 160]);
+    // Each layout of the UVs, with the picture that leans right and the one
+    // that leans left on it.
+    type Layout = fn(glam::DVec2) -> glam::DVec2;
+    let layouts: [(&str, Layout, [u8; 3], [u8; 3]); 3] = [
+        ("straight", |p| p, more_red, less_red),
+        (
+            "mirrored",
+            |p| glam::DVec2::new(-p.x, p.y),
+            less_red,
+            more_red,
+        ),
+        (
+            "turned",
+            |p| glam::DVec2::new(p.y, 1. - p.x),
+            less_green,
+            more_green,
+        ),
+    ];
+    for (name, uv, right, left) in layouts {
+        let (right, left) = (shade(uv, right), shade(uv, left));
+        assert!(
+            right > left + 0.05,
+            "{name}: leaning to the light is brighter: {right} vs {left}"
+        );
+    }
 }
