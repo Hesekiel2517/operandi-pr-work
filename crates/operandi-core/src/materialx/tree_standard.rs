@@ -15,6 +15,7 @@ use super::doc::{self, Element, Port};
 use super::{tree, tree_library, write};
 use crate::Result;
 use crate::Scene;
+use crate::backdrop::ImageColorspace;
 use crate::openpbr::{NANOMETRES_PER_MICROMETRE, STRENGTH_PER_NIT};
 use crate::shader_eval::{Input, Principled, SeeThroughKind};
 use std::collections::BTreeSet;
@@ -220,8 +221,18 @@ fn pictures_under(d: &doc::Document, name: &str, out: &mut BTreeSet<String>) {
 }
 
 /// Marks the picture a colour input reads through node `el` as sRGB, unless
-/// its file type is always linear.
-fn mark_srgb(el: &mut Element) {
+/// its file type is always linear or its scene image's Colorspace is Linear
+/// or Raw, which win over what it is plugged into (RP-02; as Cycles reads
+/// it, `RenderShader::apply_image_colorspaces`).
+fn mark_srgb(el: &mut Element, scene: &Scene) {
+    let id = el.input("image").and_then(|p| p.value.as_deref());
+    let plain = |i: &crate::backdrop::SceneImage| {
+        matches!(i.colorspace, ImageColorspace::Linear | ImageColorspace::Raw)
+            && Some(i.id.to_string().as_str()) == id
+    };
+    if scene.images.iter().any(plain) {
+        return;
+    }
     for p in el.inputs.iter_mut().filter(|p| p.ty == "filename") {
         let ext = std::path::Path::new(p.value.as_deref().unwrap_or_default())
             .extension()
@@ -315,7 +326,7 @@ pub fn document_with(
                 used.insert(cat.to_owned());
                 let mut el = el.clone();
                 if colour_pictures.contains(&el.name) {
-                    mark_srgb(&mut el);
+                    mark_srgb(&mut el, scene);
                 }
                 write::element(&mut body, &el, "  ");
             }

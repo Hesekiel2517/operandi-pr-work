@@ -928,6 +928,8 @@ pub use fold::*;
 mod baked_value;
 pub use baked_value::*;
 
+mod map;
+
 #[path = "shader_eval/principled.rs"]
 mod principled;
 pub use principled::*;

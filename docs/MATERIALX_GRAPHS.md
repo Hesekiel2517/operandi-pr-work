@@ -26,6 +26,7 @@ reference application or the research side's tree-to-USD work.
 | Node library | `materialx/tree_library.rs` | `ND_operandi_*` nodedefs; standard-node nodegraphs for most nodes (see stage 3), checked against the tree at shading points |
 | Tree render | `operandi-cycles` `RenderShader::compile_through_graph` | every tree surface is written as its MaterialX form and rendered from the form read back |
 | Standard form | `materialx/tree_standard.rs` | a tree surface as standard MaterialX onto `open_pbr_surface`, for USD and other readers |
+| Baked pictures | `materialx/baked.rs` | a tree surface with Gabor Noise, Occlusion and Stitch Holes as picture lookups, for the standard form (not called by the exporters yet) |
 | Tree to USD | `operandi-usd` `materialx_out::tree_network` | the standard form as a flat UsdShade network, custom nodes expanded (`materialx_graph_out`) |
 | Saved graphs | `materialx/saved.rs` | every surface's graph and its bindings in `.opscene` (native 65); pins a saved graph where the layers now differ |
 
@@ -79,7 +80,8 @@ reference application or the research side's tree-to-USD work.
    falls back to MX-05 with a note. File ▸ Export Material as MaterialX
    makes the same choice (the group's surface is read on the first item
    carrying its tag). Pictures that drive a colour input are marked
-   `srgb_texture` (EXR/HDR stay linear), the rest are read as numbers;
+   `srgb_texture` (EXR/HDR, and pictures whose Colorspace is Linear or Raw,
+   stay as they are), the rest are read as numbers;
    a picture used both ways is read as a colour, with a note. The direct
    route retired with stage 4.
 4. **The graph is the saved truth.**
