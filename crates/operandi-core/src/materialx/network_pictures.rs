@@ -19,16 +19,18 @@ pub(super) fn name_plain_numbers(net: &mut Network) {
     }
 }
 
+/// The channels of the picture file at `path`, from the start of the file;
+/// `None` for one that can't be read.
+pub(super) fn kind(path: &Path) -> Option<image::ColorType> {
+    let reader = image::ImageReader::open(path).ok()?;
+    let decoder = reader.with_guessed_format().ok()?.into_decoder().ok()?;
+    Some(image::ImageDecoder::color_type(&decoder))
+}
+
 /// Whether the picture file at `path` holds one grey channel (with or
-/// without alpha). Reads only the start of the file; `false` for one that
-/// can't be read.
+/// without alpha); `false` for one that can't be read.
 pub fn is_grey(path: &Path) -> bool {
-    let kind = || {
-        let reader = image::ImageReader::open(path).ok()?;
-        let decoder = reader.with_guessed_format().ok()?.into_decoder().ok()?;
-        Some(image::ImageDecoder::color_type(&decoder))
-    };
-    kind().is_some_and(|c| !c.has_color())
+    kind(path).is_some_and(|c| !c.has_color())
 }
 
 /// Colours read from pictures that `grey` says hold one grey channel take
