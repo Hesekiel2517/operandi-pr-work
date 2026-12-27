@@ -20,6 +20,14 @@ rendered through it) and `src/main.rs` (the `operandi-icon-studio` command:
 the Cycles renders, outline and contact sheet). The app ships only the
 finished PNGs.
 
+## Button badges
+
+`badge-unit` is the ruler bar drawn over a shape's icon while Control is
+held (`window_layout/button_badge.rs`). It is shown at 16 px, so every edge
+sits on a whole pixel there, and its ink border is a mask in
+`wires/badge-unit/` that keeps the one-pixel line crisp. The Item badge
+reuses `item-list-mesh`.
+
 ## Gold & Ice
 
 The app ships the reviewed Gold & Ice PNGs for 740 registered icons.
