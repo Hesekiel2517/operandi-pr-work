@@ -1,8 +1,8 @@
 //! Section cuts: the box cut (`box_cut`) and the filled cut face
 //! (`section_fill`), on surfaces already in the box's space (-1 to 1).
 use glam::{DVec2, DVec3};
-use operandi_core::slicing::box_cut::{Side, cut_box, section};
-use operandi_core::slicing::section_fill::{Fill, fill};
+use operandi_core::slicing::box_cut::{self, Side, cut_box, section};
+use operandi_core::slicing::section_fill::{Fill, Line, fill};
 
 type Surface = (Vec<DVec3>, Vec<[u32; 3]>);
 
@@ -50,20 +50,40 @@ fn inside_out((points, triangles): Surface) -> Surface {
     )
 }
 
-fn fills((points, triangles): &Surface) -> Vec<(Side, Fill)> {
+fn boxed((points, triangles): &Surface) -> box_cut::Surface<'_> {
+    box_cut::Surface {
+        points,
+        triangles,
+        mirrored: false,
+    }
+}
+
+/// A solid's outline on one side, all of it from surface `surface`.
+fn outline(solid: &Surface, side: Side, surface: usize) -> Vec<Line> {
+    let lines = section(boxed(solid), side).into_iter();
+    lines.map(|ends| Line { ends, surface }).collect()
+}
+
+fn fills(surface: &Surface) -> Vec<(Side, Fill)> {
     Side::ALL
-        .map(|s| (s, fill(&section(points, triangles, s)).unwrap()))
+        .map(|s| (s, fill(&[outline(surface, s, 0)]).unwrap()))
         .into()
+}
+
+fn triangles(fill: &Fill) -> impl Iterator<Item = [DVec2; 3]> {
+    fill.faces.iter().flat_map(|f| f.triangles.clone())
 }
 
 /// Everything the cut leaves, with its cut faces, as loose triangles.
 fn cut_and_filled(surface: &Surface) -> Vec<[DVec3; 3]> {
-    let cut = cut_box(&surface.0, &surface.1);
+    let cut = cut_box(boxed(surface));
     let whole = (cut.whole.iter()).map(|&n| surface.1[n].map(|i| surface.0[i as usize]));
     let pieces = cut.pieces.iter().map(|p| p.corners.map(|c| c.point));
-    let faces = fills(surface)
-        .into_iter()
-        .flat_map(|(s, f)| f.triangles.into_iter().map(move |t| t.map(|q| s.place(q))));
+    let faces = fills(surface).into_iter().flat_map(|(s, f)| {
+        triangles(&f)
+            .map(|t| t.map(|q| s.place(q)))
+            .collect::<Vec<_>>()
+    });
     whole.chain(pieces).chain(faces).collect()
 }
 
@@ -75,9 +95,8 @@ fn volume(triangles: &[[DVec3; 3]]) -> f64 {
 }
 
 fn area(fill: &Fill) -> f64 {
-    fill.triangles
-        .iter()
-        .map(|[a, b, c]| (*b - *a).perp_dot(*c - *a) / 2.)
+    triangles(fill)
+        .map(|[a, b, c]| (b - a).perp_dot(c - a) / 2.)
         .sum()
 }
 
@@ -98,7 +117,7 @@ fn a_cut_corner_leaves_a_closed_solid() {
 #[test]
 fn a_box_inside_a_solid_leaves_a_room() {
     let block = solid(DVec3::splat(-2.), DVec3::splat(2.));
-    assert!(!cut_box(&block.0, &block.1).touched, "no surface is cut");
+    assert!(!cut_box(boxed(&block)).touched, "no surface is cut");
     let left = cut_and_filled(&block);
     assert!(close(volume(&left), 64. - 8.), "{}", volume(&left));
 }
@@ -106,19 +125,19 @@ fn a_box_inside_a_solid_leaves_a_room() {
 #[test]
 fn a_solid_inside_the_box_goes() {
     let block = solid(DVec3::splat(-0.5), DVec3::splat(0.5));
-    let cut = cut_box(&block.0, &block.1);
+    let cut = cut_box(boxed(&block));
     assert!(cut.touched && cut.whole.is_empty() && cut.pieces.is_empty());
-    assert!(fills(&block).iter().all(|(_, f)| f.triangles.is_empty()));
+    assert!(fills(&block).iter().all(|(_, f)| f.faces.is_empty()));
 }
 
 #[test]
 fn a_solid_past_the_box_is_left_alone() {
     // It crosses planes of the box, but beside the box itself.
     let block = solid(DVec3::new(0., 2., 0.), DVec3::new(3., 3., 3.));
-    let cut = cut_box(&block.0, &block.1);
+    let cut = cut_box(boxed(&block));
     assert!(!cut.touched);
     assert_eq!(cut.whole.len(), 12);
-    assert!(fills(&block).iter().all(|(_, f)| f.triangles.is_empty()));
+    assert!(fills(&block).iter().all(|(_, f)| f.faces.is_empty()));
 }
 
 #[test]
@@ -151,7 +170,7 @@ fn an_open_mesh_is_cut_and_its_face_reported() {
     block.1.remove(5);
     let whole = solid(DVec3::new(0., 0.6, 0.6), DVec3::new(3., 0.9, 0.9));
     let both = joined(&[block, whole]);
-    assert!(cut_box(&both.0, &both.1).touched);
+    assert!(cut_box(boxed(&both)).touched);
     let face = &fills(&both)[1].1;
     assert_eq!(face.open, 1);
     assert!(close(area(face), 0.09), "the closed one still fills");
@@ -164,7 +183,7 @@ fn cut_corners_know_where_they_came_from() {
         DVec3::new(2.7, 0.4, -0.3),
         DVec3::new(0.1, 1.9, 0.6),
     ];
-    let cut = cut_box(&points, &[[0, 1, 2]]);
+    let cut = cut_box(boxed(&(points.to_vec(), vec![[0, 1, 2]])));
     assert!(!cut.pieces.is_empty());
     for corner in cut.pieces.iter().flat_map(|p| p.corners) {
         let blended: DVec3 = (0..3).map(|k| points[k] * corner.weights[k]).sum();
@@ -204,10 +223,9 @@ fn neighbours_agree_on_cut_points_to_the_last_bit() {
             }
         }
     }
-    for side in Side::ALL {
-        assert_eq!(fill(&section(&points, &triangles, side)).unwrap().open, 0);
-    }
-    let left = cut_and_filled(&(points, triangles));
+    let ball = (points, triangles);
+    assert!(fills(&ball).iter().all(|(_, f)| f.open == 0));
+    let left = cut_and_filled(&ball);
     let around: DVec3 = left.iter().map(|[a, b, c]| (b - a).cross(c - a)).sum();
     assert!(around.length() < 1e-9, "not closed: {around}");
 }
@@ -225,4 +243,79 @@ fn sides_place_and_face_into_the_box() {
         assert!((b - a).cross(c - a).dot(side.facing()) > 0.);
         assert!(a.dot(side.facing()) < 0.);
     }
+}
+
+#[test]
+fn a_solid_flush_with_a_side_goes_with_its_lid() {
+    // It ends exactly at the side x = 1: nothing stays there, and the
+    // solid that starts there keeps its own face without a cut face.
+    let inside = solid(DVec3::new(-0.5, -0.5, -0.5), DVec3::new(1., 0.5, 0.5));
+    let cut = cut_box(boxed(&inside));
+    assert!(cut.whole.is_empty() && cut.pieces.is_empty());
+    assert!(area(&fills(&inside)[1].1) == 0.);
+    let beside = solid(DVec3::new(1., -0.5, -0.5), DVec3::new(2., 0.5, 0.5));
+    assert!(!cut_box(boxed(&beside)).touched);
+    assert!(area(&fills(&beside)[1].1) == 0.);
+    // Mirrored into the box's space, both are the same.
+    let (points, triangles) = inside_out(inside);
+    let mirrored = box_cut::Surface {
+        points: &points,
+        triangles: &triangles,
+        mirrored: true,
+    };
+    let cut = cut_box(mirrored);
+    assert!(cut.whole.is_empty() && cut.pieces.is_empty());
+}
+
+#[test]
+fn a_polygon_turned_round_still_fills() {
+    let mut block = solid(DVec3::new(0., -0.5, -0.5), DVec3::new(3., 0.5, 0.5));
+    // The quad y = 0.5, which the side x = 1 crosses.
+    block.1[6].swap(1, 2);
+    block.1[7].swap(1, 2);
+    let face = &fills(&block)[1].1;
+    assert_eq!(face.open, 0);
+    assert!(close(area(face), 1.), "{}", area(face));
+}
+
+#[test]
+fn an_inside_out_solid_has_no_cut_face() {
+    let block = inside_out(solid(DVec3::new(0., -0.5, -0.5), DVec3::new(3., 0.5, 0.5)));
+    assert!(fills(&block)[1].1.faces.is_empty());
+}
+
+#[test]
+fn a_small_solid_shows_in_a_bigger_one() {
+    let wall = solid(DVec3::new(0., -0.8, -0.8), DVec3::new(3., 0.8, 0.8));
+    let pipe = solid(DVec3::new(0., -0.1, -0.1), DVec3::new(3., 0.1, 0.1));
+    let at = Side::ALL[1];
+    // In either order of the items.
+    for solids in [
+        [outline(&wall, at, 0), outline(&pipe, at, 1)],
+        [outline(&pipe, at, 1), outline(&wall, at, 0)],
+    ] {
+        let filled = fill(&solids).unwrap();
+        let sizes: Vec<(usize, f64)> = filled
+            .faces
+            .iter()
+            .map(|f| {
+                let faces = vec![f.clone()];
+                (f.surface, area(&Fill { faces, open: 0 }))
+            })
+            .collect();
+        assert_eq!((sizes[0].0, sizes[1].0), (0, 1));
+        assert!(close(sizes[0].1, 2.56 - 0.04) && close(sizes[1].1, 0.04));
+    }
+}
+
+#[test]
+fn a_cavity_made_by_another_item_stays_open() {
+    let outer = solid(DVec3::new(0., -0.5, -0.5), DVec3::new(3., 0.5, 0.5));
+    let inner = inside_out(solid(
+        DVec3::new(0.2, -0.3, -0.3),
+        DVec3::new(2.8, 0.3, 0.3),
+    ));
+    let at = Side::ALL[1];
+    let filled = fill(&[outline(&outer, at, 0), outline(&inner, at, 1)]).unwrap();
+    assert!(close(area(&filled), 1. - 0.36));
 }

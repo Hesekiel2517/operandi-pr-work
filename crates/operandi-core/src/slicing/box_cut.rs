@@ -43,7 +43,7 @@ impl Side {
     }
 
     /// How far `p` is on the box's side of the plane; 0 or less is outside
-    /// the box, so a surface lying on a side stays.
+    /// the box.
     fn depth(self, p: DVec3) -> f64 {
         1. - self.sign() * p[self.axis]
     }
@@ -107,13 +107,42 @@ pub struct BoxCut {
     pub touched: bool,
 }
 
-/// Cuts the box out of `triangles` (corner indices into `points`, which are
-/// in the box's space). A triangle without a finite place stays as it is.
-pub fn cut_box(points: &[DVec3], triangles: &[[u32; 3]]) -> BoxCut {
+/// Triangles in the box's space.
+#[derive(Clone, Copy, Debug)]
+pub struct Surface<'a> {
+    pub points: &'a [DVec3],
+    /// Corner indices into `points`.
+    pub triangles: &'a [[u32; 3]],
+    /// The way into the box's space mirrors them, so their corners turn
+    /// the other way round there.
+    pub mirrored: bool,
+}
+
+impl Surface<'_> {
+    fn corners(&self, triangle: [u32; 3]) -> [DVec3; 3] {
+        triangle.map(|i| self.points[i as usize])
+    }
+
+    /// The side a triangle lies on with its solid in the box: that part of
+    /// the surface goes with the solid. One whose solid only touches the
+    /// box from outside stays.
+    fn lid_of(&self, p: [DVec3; 3]) -> Option<Side> {
+        let side = Side::ALL
+            .into_iter()
+            .find(|side| p.iter().all(|&q| side.depth(q) == 0.))?;
+        let normal = (p[1] - p[0]).cross(p[2] - p[0]);
+        let inward = normal.dot(side.facing()) > 0.;
+        (inward == self.mirrored).then_some(side)
+    }
+}
+
+/// Cuts the box out of `surface`. A triangle without a finite place stays
+/// as it is.
+pub fn cut_box(surface: Surface) -> BoxCut {
     let mut out = BoxCut::default();
-    for (n, t) in triangles.iter().enumerate() {
-        let p = t.map(|i| points[i as usize]);
-        match cut_triangle(p) {
+    for (n, &t) in surface.triangles.iter().enumerate() {
+        let p = surface.corners(t);
+        match cut_triangle(p, surface.lid_of(p)) {
             None => out.whole.push(n),
             Some(kept) => {
                 out.touched = true;
@@ -128,10 +157,12 @@ pub fn cut_box(points: &[DVec3], triangles: &[[u32; 3]]) -> BoxCut {
     out
 }
 
-/// What is left of one triangle; `None` when the box doesn't touch it.
-fn cut_triangle(p: [DVec3; 3]) -> Option<Vec<[Corner; 3]>> {
+/// What is left of one triangle; `None` when the box doesn't touch it. It
+/// counts as inside the side `lid` it lies on.
+fn cut_triangle(p: [DVec3; 3], lid: Option<Side>) -> Option<Vec<[Corner; 3]>> {
+    let sides = || Side::ALL.into_iter().filter(|&side| Some(side) != lid);
     let misses = |side: Side| p.iter().all(|&q| side.depth(q) <= 0.);
-    if p.iter().any(|q| !q.is_finite()) || Side::ALL.into_iter().any(misses) {
+    if p.iter().any(|q| !q.is_finite()) || sides().any(misses) {
         return None;
     }
     let mut kept = Vec::new();
@@ -143,7 +174,7 @@ fn cut_triangle(p: [DVec3; 3]) -> Option<Vec<[Corner; 3]>> {
             weights: DVec3::AXES[k],
         })
         .collect();
-    for side in Side::ALL {
+    for side in sides() {
         let (within, outside) = split(&inside, side);
         push_fan(&outside, &mut kept);
         inside = within;
@@ -186,6 +217,11 @@ fn crossing(a: DVec3, b: DVec3, side: Side) -> (DVec3, f64) {
     let swap = a.to_array().map(f64::to_bits) > b.to_array().map(f64::to_bits);
     let (p, q) = if swap { (b, a) } else { (a, b) };
     let (dp, dq) = (side.depth(p), side.depth(q));
+    // An end on the plane is the crossing itself.
+    if dp == 0. || dq == 0. {
+        let at_b = side.depth(b) == 0.;
+        return if at_b { (b, 1.) } else { (a, 0.) };
+    }
     let t = dp / (dp - dq);
     let mut point = p + (q - p) * t;
     point[side.axis] = side.sign();
@@ -207,12 +243,24 @@ fn push_fan(polygon: &[Corner], out: &mut Vec<[Corner; 3]>) {
 /// coordinates, over the whole plane and not only the box's side: the
 /// outline of a solid closes only when it is all there. The solid is on the
 /// left of each line for a surface facing out.
-pub fn section(points: &[DVec3], triangles: &[[u32; 3]], side: Side) -> Vec<[DVec2; 2]> {
+///
+/// Where the solid ends exactly at the plane there is nothing to close: its
+/// outline is taken again the other way, round its own polygons there.
+pub fn section(surface: Surface, side: Side) -> Vec<[DVec2; 2]> {
     let mut out = Vec::new();
-    for t in triangles {
-        let p = t.map(|i| points[i as usize]);
+    for &t in surface.triangles {
+        let mut p = surface.corners(t);
         if p.iter().any(|q| !q.is_finite()) {
             continue;
+        }
+        if surface.lid_of(p) == Some(side) {
+            let [a, b, c] = p.map(|q| side.flat(q));
+            let lines = [[a, b], [b, c], [c, a]];
+            out.extend(lines.map(|[a, b]| if surface.mirrored { [b, a] } else { [a, b] }));
+            continue;
+        }
+        if surface.mirrored {
+            p.swap(1, 2);
         }
         let within = p.map(|q| side.depth(q) > 0.);
         let (mut enters, mut leaves) = (None, None);
@@ -231,7 +279,7 @@ pub fn section(points: &[DVec3], triangles: &[[u32; 3]], side: Side) -> Vec<[DVe
         if let (Some(enters), Some(leaves)) = (enters, leaves)
             && enters != leaves
         {
-            out.push([enters, leaves]);
+            out.push([leaves, enters]);
         }
     }
     out

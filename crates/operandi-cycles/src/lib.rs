@@ -21,7 +21,7 @@ mod normal_depth_outputs;
 mod outputs;
 pub mod render_card;
 pub mod render_device;
-pub mod section_cut;
+mod section_cut;
 pub mod snapshot;
 mod snapshot_network;
 mod surface_export;
@@ -99,6 +99,11 @@ pub struct RenderMesh {
     /// What a texture bake knows of the triangles (bake.rs); empty in any
     /// other render. Cycles doesn't read it.
     pub bake: bake::BakeFaces,
+    /// Section Cuts leave it whole: its material's Clip Enable is off.
+    pub uncut: bool,
+    /// A Section Cut cut it or it is a cut face (section_cut.rs): its
+    /// points are other ones at another time.
+    pub section_cut: bool,
 }
 
 /// A mesh's places (and shapes) across an open shutter, for Cycles'
@@ -114,6 +119,24 @@ pub struct MeshMotion {
 }
 
 impl RenderMesh {
+    /// Everything but its points, polygons and what they hold.
+    pub(crate) fn clone_without_geometry(&self) -> Self {
+        Self {
+            shader: self.shader.clone(),
+            light_set: self.light_set,
+            light_membership: self.light_membership,
+            transform: self.transform,
+            name: self.name.clone(),
+            asset_name: self.asset_name.clone(),
+            material_name: self.material_name.clone(),
+            segment_color: self.segment_color,
+            random_id: self.random_id,
+            item_id: self.item_id,
+            principled: self.principled.clone(),
+            ..Default::default()
+        }
+    }
+
     /// The points in world space (`transform` applied).
     pub fn world_positions(&self) -> Vec<[f32; 3]> {
         let Some(m) = self.transform else {
@@ -3350,6 +3373,8 @@ pub fn light_meshes(scene: &Scene, render_level: bool) -> Result<Vec<RenderMesh>
                     item_id: item.id,
                     principled: None,
                     motion: MeshMotion::default(),
+                    uncut: false,
+                    section_cut: false,
                 });
             }
             LightKind::Mesh => {
@@ -3553,6 +3578,7 @@ fn scene_meshes_of(
         uv_output,
         render_level,
         bake,
+        section_cuts: scene.items.iter().any(|i| i.section_cut.is_some()),
     };
     let prototypes = if with_lights {
         mesh_light_prototypes(scene)
@@ -3565,6 +3591,16 @@ fn scene_meshes_of(
         out.extend(light_volumes(scene)?);
     }
     let lights_done = out.len();
+    // LP-30..32: the receiver light set of the item, or of its surfaces
+    // whose shader links lights of its own (shader item v1).
+    let lit_mesh = |item: u64, (p, mut r): surface_export::SurfaceGroup| {
+        let rule = p
+            .as_ref()
+            .map(|p| ShaderLightRule::of(&p.shader, scene))
+            .unwrap_or_default();
+        r.light_set = links.set_for(item, &rule);
+        r
+    };
     // G8 RP-4: a Replicator's copies (Mesh Instances in the evaluated
     // scene) are built once per prototype mesh and placed by their own
     // matrix; equal geometry keys then make the Cycles session instance
@@ -3619,19 +3655,12 @@ fn scene_meshes_of(
         }
         let first = out.len();
         let groups = export.item_surfaces(item, world, shade_id);
-        // LP-30..32: the receiver light set of the item, or of its
-        // surfaces whose shader links lights of its own (shader item v1).
         out.extend(
             groups
                 .into_iter()
-                .map(|(p, mut r)| {
-                    let rule = p
-                        .as_ref()
-                        .map(|p| ShaderLightRule::of(&p.shader, scene))
-                        .unwrap_or_default();
-                    r.light_set = links.set_for(item.id, &rule);
-                    r.random_id = random_id;
-                    r
+                .map(|group| RenderMesh {
+                    random_id,
+                    ..lit_mesh(item.id, group)
                 })
                 .filter(|r| !r.triangles.is_empty()),
         );
@@ -3646,7 +3675,12 @@ fn scene_meshes_of(
             replicas.insert(replica_key, first..out.len());
         }
     }
-    let _ = lights_done;
+    // A texture bake goes over the whole surface.
+    if bake.is_none() {
+        let mut surfaces = out.split_off(lights_done);
+        section_cut::cut_meshes(&export, &mut surfaces, lit_mesh)?;
+        out.append(&mut surfaces);
+    }
     Ok(out)
 }
 
