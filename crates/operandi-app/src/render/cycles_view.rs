@@ -338,7 +338,13 @@ impl CyclesView {
         self.note = Some(note);
     }
 
-    fn scene_serial(&mut self, scene: &Scene) -> u64 {
+    /// The number of the scene's current look: a new one after each change
+    /// the picture shows. While a brush stroke goes on (`painting`) it
+    /// stays, and the stroke counts once it ends.
+    fn scene_serial(&mut self, scene: &Scene, painting: bool) -> u64 {
+        if painting && self.last_scene.is_some() {
+            return self.scene_serial;
+        }
         if self.last_scene.as_ref().is_none_or(|old| {
             old.items.stamp() != scene.items.stamp()
                 || old.time != scene.time
@@ -428,6 +434,7 @@ impl CyclesView {
     fn start(
         &mut self,
         editor: &operandi_core::Editor,
+        files: &mut crate::painted_files::PaintedFiles,
         (request, block, fixed): (ViewRequest, u32, bool),
         ctx: &egui::Context,
     ) {
@@ -436,6 +443,8 @@ impl CyclesView {
             let mut scene = editor.evaluated(Purpose::Final).into_owned();
             if request.plain {
                 scene = plain::plain_scene(&scene);
+            } else if let Err(e) = files.name_in(editor, &mut scene) {
+                crate::log_ring::log_line!("Cycles view: {e}");
             }
             self.evaluated = Some((serial, Arc::new(scene)));
         }
@@ -717,6 +726,7 @@ impl Operandi {
         pixels: [u32; 2],
     ) -> Option<ViewportPicture> {
         let primitive_preview = self.primitive_live_item(&self.editor.scene).is_some();
+        let painting = self.paint_stroke_running();
         let cycles = self
             .storm_views
             .cycles
@@ -757,13 +767,13 @@ impl Operandi {
                 render_subdivision: false,
                 only_selected: false,
                 only_visible: true,
-                scene_serial: cycles.scene_serial(scene),
+                scene_serial: cycles.scene_serial(scene, painting),
             },
         };
         cycles.update_request(request, now);
         cycles.take_picture(ctx, now);
         if let Some(job) = cycles.ready(now, ctx) {
-            cycles.start(&self.editor, job, ctx);
+            cycles.start(&self.editor, &mut self.painting.files, job, ctx);
         }
         cycles.displayed_picture()
     }

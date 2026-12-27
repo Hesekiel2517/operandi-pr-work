@@ -77,6 +77,13 @@ The line under the settings names the file that shows now.
   project folder. Keep them inside it if you want to move them together.
 - You can't paint on a sequence, and its settings can't be animated yet.
 
+## Painted images
+
+The Preview, the Cycles and Storm views, bakes and final renders show an
+image as it is painted now, even before you save it. While a brush stroke
+goes on they wait for its end. Your paint is still only in Operandi until
+you save it with **File > Save Image**.
+
 ## The row menu
 
 Right-click an image:

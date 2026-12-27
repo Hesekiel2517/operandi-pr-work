@@ -415,6 +415,7 @@ pub(super) fn render_settings_differ(a: &operandi_core::Scene, b: &operandi_core
         || a.render != b.render
         || a.shader_tree != b.shader_tree
         || a.images != b.images
+        || !a.paint.same_pictures(&b.paint)
 }
 
 /// True when two scenes would render differently: everything but the

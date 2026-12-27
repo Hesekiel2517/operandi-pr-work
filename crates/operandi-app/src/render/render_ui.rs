@@ -544,7 +544,7 @@ impl Operandi {
         self.render.open = true;
         // RP-Q9: never two Cycles renders flat out; the Preview waits.
         self.hold_preview_for_final();
-        match self.prepare_render(pixels_per_point, region) {
+        match self.with_painted_files(|a| a.prepare_render(pixels_per_point, region)) {
             Ok(note) => {
                 let id = self.editor.scene.render.renderer.clone();
                 let cycles = operandi_core::kit_render::is_built_in(&id);

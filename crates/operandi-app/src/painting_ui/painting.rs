@@ -86,6 +86,8 @@ pub(crate) struct Painting {
     /// The open scene's own image state; each parked tab keeps its own
     /// (`SceneState::images`, swapped by `exchange`; Astra P9-004/P9-005).
     pub(crate) doc: DocImages,
+    /// Unsaved paint as files the renderers read (painted_files.rs).
+    pub(crate) files: crate::painted_files::PaintedFiles,
     /// An image whose file changed on disk while it has unsaved paint.
     pub(crate) reload_ask: Option<u64>,
     /// Frames since the last check for changed files.
