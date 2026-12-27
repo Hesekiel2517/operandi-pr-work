@@ -232,16 +232,12 @@ impl SurfaceExport<'_> {
     fn group_for(&self, ctx: &Context, cage: &ItemCage, groups: &mut Vec<SurfaceGroup>) -> usize {
         let scene = self.scene;
         let item = cage.item;
-        // The saved graph where one is pinned (materials stage 4).
         // Only a bake asks: nothing else splits meshes by it.
         let double_sided = self.bake.is_some() && self.tree.double_sided(ctx);
-        let mut surface = operandi_core::materialx::saved::surface(
-            scene,
-            ctx,
-            self.tree
-                .evaluate(ctx)
-                .principled_with_values(&self.material_values),
-        );
+        let mut surface = self
+            .tree
+            .evaluate(ctx)
+            .principled_with_values(&self.material_values);
         if !cage.has_uvs {
             surface = surface.without_uvs();
         }

@@ -151,7 +151,24 @@ impl Scope<'_> {
 
     fn port_inner(&mut self, port: &Port) -> Result<Option<Src>> {
         if let Some(i) = &port.interfacename {
-            return Ok(self.interface.and_then(|m| m.get(i)).cloned());
+            if let Some(m) = self.interface {
+                return Ok(m.get(i).cloned());
+            }
+            // A nodegraph's own input: its value or what it is wired to
+            // outside the graph.
+            let Some(outer) = self.graph.and_then(|g| g.input(i)).cloned() else {
+                return Ok(None);
+            };
+            let mut top = Scope {
+                doc: self.doc,
+                graph: None,
+                interface: None,
+                folder: self.folder,
+                notes: self.notes,
+                depth: self.depth,
+                constants: BTreeMap::new(),
+            };
+            return top.port(&outer);
         }
         if let Some(g) = &port.nodegraph {
             let graph = self
