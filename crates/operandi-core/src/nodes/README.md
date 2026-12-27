@@ -24,6 +24,12 @@ Material Group drawn as boxes and wires that can be edited.
   (keys `layer:`, `mix:`, `level:output`, `free:<name>`; typed ports), and
   `material_graph_query.rs`: the `operandi.graph.*` reading commands on a
   material level (#1398).
+- `mtlx_graph.rs`: a Node Material's graph on the graph model (levels
+  `mtlx:<id>` and `mtlxgroup:<id>-n<k>`): typed ports, own values, places,
+  why it can't be edited, and the real node behind each part wire.
+  `mtlx_graph_query.rs`: the reading commands on it. Worked examples:
+  [material-graph-examples.md](../../../../docs/design/node-graph/material-graph-examples.md)
+  (its answers are checked by `mtlx_graph_tests.rs`).
 - `material_parts.rs`: part wires on a Material Group's board (plan 3.3,
   NG-270): a colour, UV or vector port splits into r g b (a), u v,
   x y z (w); a wire end names a part after a dot (`fg.r`,
