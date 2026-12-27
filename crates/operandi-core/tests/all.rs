@@ -623,6 +623,8 @@ mod kit_materials;
 mod kit_meshop_bulk;
 #[path = "kit_packages.rs"]
 mod kit_packages;
+#[path = "kit_partial.rs"]
+mod kit_partial;
 #[path = "kit_reach.rs"]
 mod kit_reach;
 #[path = "kit_reference.rs"]
