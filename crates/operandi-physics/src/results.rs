@@ -14,6 +14,8 @@ use crate::setup::{BodyId, Pose, Vec3, Velocity};
 pub struct BodyState {
     pub id: BodyId,
     pub pose: Pose,
+    /// `linear` is the centre of mass's for a dynamic body, and the origin's
+    /// for an animated one, which turns about it.
     pub velocity: Velocity,
     pub asleep: bool,
 }
