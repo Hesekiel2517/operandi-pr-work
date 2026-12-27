@@ -21,6 +21,10 @@ Shader: Linear fog: fog isn't sent
 Shader: Underwater fog: fog isn't sent
 Shader: Use Environment Color: fog isn't sent
 
+# Nothing is lost: Cycles calls these plain numbers "data" by default and
+# "linear" when told, and reads them the same. Hydra gets one name for both.
+Picture, as a number: Colorspace Linear: roughness isn't sent
+
 # Glass: absorption, scattering, its own roughness and refractive index, and
 # the tint of a surface that is see-through without bending light.
 Material, clear glass: Transparent Color: see_through_color isn't sent
@@ -44,7 +48,3 @@ Gradient by Screen R: base_color is sent as one flat value
 Gradient by Screen X: base_color is sent as one flat value
 Gradient by Screen Y: base_color is sent as one flat value
 Variation by Particle: base_color is sent as one flat value
-
-# Nothing lost: a picture of plain numbers is already sent as linear, so
-# picking Linear for it changes nothing.
-Picture, as a number: Colorspace Linear: roughness isn't sent
