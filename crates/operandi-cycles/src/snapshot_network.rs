@@ -1,11 +1,12 @@
 //! A snapshot material's whole network in standard MaterialX nodes (the
 //! `network` key, docs/guide/src/kits/ors.md): what Hydra renderers draw.
 //!
-//! It is the form USD export writes (`materialx::network::tree_network`,
-//! from `materialx::tree_standard`), so a node that gains a standard
-//! version there reaches renderers with nothing to do here.
+//! It is the form USD export writes (`materialx::tree_standard`) plus the
+//! surface's bump (`materialx::network::renderer_network`), so a node that
+//! gains a standard version there reaches renderers with nothing to do
+//! here.
 use operandi_core::materialx::network::{self, NetValue, Network};
-use operandi_core::materialx::network_simplify;
+use operandi_core::materialx::{network_pictures, network_simplify};
 use operandi_core::render_snapshot::absolute;
 use operandi_core::scene::Scene;
 use operandi_core::shader_eval::{Expr, Input, Principled, SeeThroughKind};
@@ -42,10 +43,10 @@ pub(super) fn standard(scene: &Scene, p: &Principled, name: &str) -> Result<Stan
             _ => None,
         }
     };
-    let (net, mut left_out) = match whole_graph(scene, p)? {
-        Some(net) => (net, Vec::new()),
+    let (mut net, mut left_out) = match whole_graph(scene, p)? {
+        Some((net, left_out)) => (net, left_out),
         None => {
-            let (mut net, notes) = network::tree_network(scene, &clear_as_opacity(p), name, None)?;
+            let (mut net, notes) = network::renderer_network(scene, &clear_as_opacity(p), name)?;
             network_simplify::no_alpha_is_solid(&mut net, &|picture| {
                 file(picture).is_some_and(|p| network_simplify::has_no_alpha(Path::new(&p)))
             });
@@ -54,6 +55,9 @@ pub(super) fn standard(scene: &Scene, p: &Principled, name: &str) -> Result<Stan
         }
     };
     left_out.retain(|n| !NOT_LOST.contains(&n.as_str()));
+    network_pictures::spread_grey(&mut net, &|picture| {
+        file(picture).is_some_and(|path| network_pictures::is_grey(Path::new(&path)))
+    });
     let mut pictures: Vec<String> = net.inputs().filter_map(|i| file(&i.value)).collect();
     pictures.sort();
     pictures.dedup();
@@ -65,8 +69,8 @@ pub(super) fn standard(scene: &Scene, p: &Principled, name: &str) -> Result<Stan
 }
 
 /// The MaterialX graph of a Node Material layer that hides everything
-/// under it, as it is.
-fn whole_graph(scene: &Scene, p: &Principled) -> Result<Option<Network>, String> {
+/// under it, as it is, and what of it isn't carried.
+fn whole_graph(scene: &Scene, p: &Principled) -> Result<Option<(Network, Vec<String>)>, String> {
     let Some(node) = &p.node else { return Ok(None) };
     let covers = node
         .coverage
@@ -80,10 +84,16 @@ fn whole_graph(scene: &Scene, p: &Principled) -> Result<Option<Network>, String>
     let Some(graph) = graph.filter(|_| covers) else {
         return Ok(None);
     };
-    let doc = graph.document()?;
-    let mut net = network::flat_network(&doc, &graph.material, Path::new(&graph.folder))?;
+    let document = graph.document()?;
+    let mut net = network::flat_network(&document, &graph.material, Path::new(&graph.folder))?;
     network::scene_pictures(scene, &mut net);
-    Ok(Some(net))
+    // The triangles are displaced by the layers' height only
+    // (snapshot_displacement.rs).
+    let displaces = document
+        .all("surfacematerial")
+        .any(|m| m.name == graph.material && m.input("displacementshader").is_some());
+    let left_out = displaces.then(|| "displacement inside its graph".to_owned());
+    Ok(Some((net, left_out.into_iter().collect())))
 }
 
 /// `p` with a see-through part that doesn't bend light as opacity, which

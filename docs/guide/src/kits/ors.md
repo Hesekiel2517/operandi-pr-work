@@ -192,8 +192,10 @@ two meshes with the same `id`.
 | `object_id` | 1-based, the same for every piece of one item. |
 | `segment_color` | The Segment output's colour for this piece. |
 
-Subdivision surfaces, displacement as Cycles gets it, deformers and the
-Mesh Stack are already in the triangles. (A later version may send
+Subdivision surfaces, displacement, deformers and the Mesh Stack are
+already in the triangles. A displaced surface arrives split and moved, cut
+as finely as Settings > Geometry says for the picture it is for (a live
+view's is cut the same wherever its camera is). (A later version may send
 subdivision cages un-diced, as an optional `subdivision` key.)
 
 ## instances
@@ -201,7 +203,8 @@ subdivision cages un-diced, as an optional `subdivision` key.)
 More copies of a mesh, where Operandi already shares one between copies
 (Replicators): `prototype` (index into `meshes`), `transforms`
 (`f32x12`, one per copy), `ids` and `names` (the copy items). The
-prototype also renders at its own transform.
+prototype also renders at its own transform. A copy whose displacement
+depends on where it stands is a mesh of its own instead.
 
 Curves (hair, strands) aren't in version 1 yet.
 
@@ -213,7 +216,7 @@ Curves (hair, strands) aren't in version 1 yet.
 | `name` | The material's name. |
 | `materialx` | `materials/<id>.mtlx`, or `null` for the studio clay (untouched polygons). |
 | `openpbr` | A flat OpenPBR form: parameter name to a value. |
-| `approximate` | Some value is only the nearest the flat form can give (a procedural, a layered blend, bump or displacement): the MaterialX document has the whole material. |
+| `approximate` | Some value is only the nearest the flat form can give (a procedural, a layered blend, or bump): the MaterialX document has the whole material. |
 | `network` | Optional. The whole material in standard MaterialX nodes ([below](#the-network)). Absent for the clay, and for a material with a layer that has no standard form yet. |
 | `network_notes` | Optional. What `network` leaves out, as text; when `network` is absent, why. |
 

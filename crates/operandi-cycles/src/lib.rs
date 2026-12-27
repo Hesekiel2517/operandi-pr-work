@@ -22,6 +22,7 @@ mod outputs;
 pub mod render_card;
 pub mod render_device;
 pub mod snapshot;
+mod snapshot_displacement;
 mod snapshot_network;
 mod surface_export;
 pub mod volumes;
@@ -10188,6 +10189,8 @@ mod replica_point_maps_tests;
 mod replica_render_tests;
 
 #[cfg(test)]
+mod snapshot_displacement_tests;
+#[cfg(test)]
 mod snapshot_light_tests;
 #[cfg(test)]
 mod snapshot_tests;
@@ -10201,6 +10204,8 @@ mod kit_renderer_3delight_tests;
 #[cfg(test)]
 mod kit_renderer_arnold_tests;
 
+#[cfg(test)]
+mod kit_renderer_hydra_relief_tests;
 #[cfg(test)]
 mod kit_renderer_hydra_tests;
 

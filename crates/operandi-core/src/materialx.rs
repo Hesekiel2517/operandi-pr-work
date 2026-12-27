@@ -26,12 +26,14 @@ pub mod import;
 #[cfg(test)]
 mod library_probe;
 pub mod network;
+pub mod network_pictures;
 pub mod network_simplify;
 pub mod saved;
 pub mod source;
 pub mod stdlib;
 pub mod tree;
 pub mod tree_library;
+mod tree_relief;
 pub mod tree_standard;
 pub mod view;
 pub mod write;
