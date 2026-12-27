@@ -976,6 +976,8 @@ operandi_state! {
     painting: painting::Painting,
     /// Views showing UV space instead of 3D (uv_view.rs), by view id.
     uv_views: BTreeMap<u32, uv_view::UvView>,
+    /// Which view a transform tool works in (uv_view/tool_view.rs).
+    tool_view: uv_view::ToolView,
     /// UV views whose "3D" button was pressed this frame.
     uv_views_to_close: Vec<u32>,
     /// The open Boolean dialog (BOOL-23) and its refusal notice (BOOL-19).
@@ -2154,6 +2156,9 @@ impl Operandi {
             Command::ActivatePreset(id) => id == operandi_core::tool_preset::BEND_ROW,
             _ => false,
         } && self.is_uv_view(self.active_view);
+        if matches!(&c, Command::Activate(_) | Command::ActivatePreset(_)) {
+            self.note_tool_started();
+        }
         let undo = matches!(c, Command::Undo);
         let redo = matches!(c, Command::Redo);
         let ok = self.run_ok_inner(c);
@@ -3624,6 +3629,7 @@ impl Operandi {
             }
             let before = self.editor.session.active_task();
             let line = self.action_center_key_line(&c);
+            self.tool_view.hovered = scope.pointer_over_view.then_some(scope.hovered_view);
             self.execute_from(operandi_core::Source::Key, &line);
             if let Some(&(_, key)) = command_keys.iter().find(|(a, _)| *a == c) {
                 if c == "Drop" {

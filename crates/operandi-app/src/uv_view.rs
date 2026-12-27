@@ -33,6 +33,7 @@ mod input_tests;
 mod seam_tests;
 #[cfg(test)]
 pub(crate) mod speed_tests;
+mod tool_view;
 mod tools;
 mod uv_bend;
 mod uv_cache;
@@ -41,6 +42,7 @@ mod uv_copy_pick;
 mod uv_falloff;
 mod uv_gpu;
 mod uv_islands;
+pub(crate) use tool_view::ToolView;
 #[cfg(test)]
 pub(crate) use uv_gpu::UPLOAD_BYTES;
 mod uv_layers;
@@ -1290,6 +1292,13 @@ impl Operandi {
         {
             return;
         }
+        if response.clicked()
+            && mods.is_none()
+            && let Some(p) = response.interact_pointer_pos()
+            && self.uv_place_tool_center(r, uv, p)
+        {
+            return;
+        }
         // Relax Interactive: a click pins a UV point (Ctrl/Cmd removes).
         if response.clicked()
             && let Some(p) = response.interact_pointer_pos()
@@ -1333,7 +1342,10 @@ impl Operandi {
     /// Put an open, untouched Move / Rotate / Scale / Transform in UV space
     /// while a UV view is active (`in_uv`), and back in 3D when a 3D view
     /// is; once it has changed something it stays where it started.
+    /// A transform tool goes by the view that decided for it instead
+    /// (tool_view.rs).
     pub(super) fn sync_uv_tool_space(&mut self, in_uv: bool) {
+        let in_uv = self.tool_belongs_in_uv(in_uv);
         let Some(live) = self.editor.session.live.as_ref() else {
             return;
         };
@@ -1346,12 +1358,10 @@ impl Operandi {
         {
             return;
         }
-        let has_map = self
-            .editor
-            .scene
-            .active()
-            .is_some_and(|i| !i.mesh.read().as_read().uv_map_names().is_empty());
-        match (in_uv && has_map, live.params.uv.is_some()) {
+        match (
+            in_uv && self.active_mesh_has_uvs(),
+            live.params.uv.is_some(),
+        ) {
             (true, false) => {
                 let _ = self.editor.dispatch(Command::UvToolSpace(Some(None)));
             }
