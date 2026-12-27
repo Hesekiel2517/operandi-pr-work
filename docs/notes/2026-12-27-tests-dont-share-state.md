@@ -1,5 +1,13 @@
+## What's new
+
+- On Linux, a kit you only just installed no longer fails now and then with
+  "can't start its helper program: Text file busy".
+
 ## Build log
 
+- Kit helpers start through `kits/helper_start.rs`, which tries again for up
+  to 2 seconds when the program file is still held open by another program
+  starting at that moment. Repeated runs of the kit tests showed it.
 - Five tests no longer fail when another test runs at the same moment
   (#2618, and four from bug loop batch 2026-12-27_0715). Each read something
   that the whole test process shares:
