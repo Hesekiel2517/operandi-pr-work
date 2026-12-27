@@ -745,8 +745,8 @@ impl PivotRequest<'_> {
 /// (`Group::turn`) for an item with world matrix `world`: its turn relative
 /// to the first piece under Local's axes (`LocalPiece::world_turn`), the
 /// world axes under any other axis rule. Straight lines among `several`
-/// pieces keep turning in their own AC-73 frame (AC-T73a: a leaning edge
-/// spins about itself); `tool_axes` is the frame a line's is turned from.
+/// pieces that aren't a lone edge (edges in a row) keep turning in their
+/// own AC-73 frame; `tool_axes` is the frame a line's is turned from.
 fn piece_turn(
     piece: LocalPiece,
     world: DMat4,

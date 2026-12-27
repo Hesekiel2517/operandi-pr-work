@@ -150,6 +150,7 @@ fn cloth_desc(
         };
         d.extensions.push(solid.extension());
     }
+    d.start_velocity = c.velocity.as_vec3().to_array();
     Ok(d)
 }
 

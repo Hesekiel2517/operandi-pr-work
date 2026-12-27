@@ -30,7 +30,7 @@ pub(crate) const PLANE_HANDLE_PICK_SLACK: f32 = 2.;
 /// this close to along it (|plane normal · view direction| below this).
 pub(crate) const PLANE_HANDLE_EDGE_ON: f64 = 0.2;
 /// On-screen arrow length at Handle Scale 1, the same as the axis arrows.
-const ARROW_PIXELS: f32 = 72.;
+pub(super) const ARROW_PIXELS: f32 = 72.;
 /// Points per outline, enough for a smooth ellipse at these sizes.
 const RIM_SEGMENTS: usize = 32;
 
@@ -42,6 +42,10 @@ fn plane_axes_of(id: usize) -> (usize, usize, usize) {
     let n = id - PLANE_HANDLE_BASE;
     let (a, b) = ((n + 1) % 3, (n + 2) % 3);
     (n, a.min(b), a.max(b))
+}
+/// The axis circle `id` doesn't move along.
+pub(super) fn plane_normal_axis(id: usize) -> usize {
+    plane_axes_of(id).0
 }
 fn plane_name(id: usize) -> &'static str {
     ["YZ", "XZ", "XY"][id - PLANE_HANDLE_BASE]
@@ -112,6 +116,10 @@ impl Operandi {
             .is_some_and(|parts| !parts.translate)
         {
             return false;
+        }
+        // EMV-34: Element Move's show with its handle.
+        if tool == Tool::Tweak {
+            return self.element_handle_frame().is_some();
         }
         Self::tool_has_plane_handles(tool)
             || (tool == Tool::EdgeExtend && self.extend_plane() != ExtendPlane::None)

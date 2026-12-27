@@ -188,3 +188,21 @@ fn negative_scale_greys_with_scale_off() {
         Some(Some("Turn on Scale first".into()))
     );
 }
+
+/// EMV-30, EMV-56, EMV-57: Element Move's Pivot and Child Compensate work
+/// in Items mode and are greyed with why in the others.
+#[test]
+fn element_move_has_its_item_rows() {
+    for mode in [Mode::Vertex, Mode::Edge, Mode::Polygon, Mode::Item] {
+        let a = live(Tool::Tweak, mode);
+        let why = (mode != Mode::Item).then(|| "Only applies to items".to_string());
+        for key in ["element_pivot", "element_child_compensate"] {
+            assert_eq!(row(&a, key), Some(why.clone()), "{mode:?} {key}");
+        }
+        assert_eq!(row(&a, "transform_morph").is_none(), mode == Mode::Item);
+    }
+    let mut a = live(Tool::Tweak, Mode::Item);
+    toggle(&mut a, "element_child_compensate");
+    let hands_on = a.editor.session.live.as_ref().unwrap().params.hands_on;
+    assert!(hands_on.compensation && !hands_on.pivot);
+}

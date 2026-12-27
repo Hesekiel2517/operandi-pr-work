@@ -194,8 +194,17 @@ impl Law {
             Law::Snow {
                 compression,
                 stretch,
+                hardening,
                 ..
-            } => snow_yield(s, plastic, compression, stretch),
+            } => snow_yield(
+                s,
+                plastic,
+                SnowYield {
+                    compression,
+                    stretch,
+                    hardening,
+                },
+            ),
             Law::DruckerPrager {
                 mu,
                 lambda,
@@ -219,7 +228,7 @@ impl Law {
                 ..
             } => {
                 // Fixed corotated: τ = 2μ(F − R)Fᵀ + λJ(J − 1)I.
-                let h = (hardening * (1.0 - plastic)).exp();
+                let h = snow_hardening(hardening, plastic);
                 let j = s.x * s.y * s.z;
                 let volume = lambda * h * j * (j - 1.0);
                 (s - Vector::ONE) * s * (2.0 * mu * h) + Vector::splat(volume)
@@ -239,6 +248,21 @@ impl Law {
     }
 }
 
+/// Snow's yield numbers: its critical compression and stretch and its
+/// hardening.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SnowYield {
+    pub compression: f32,
+    pub stretch: f32,
+    pub hardening: f32,
+}
+
+/// How many times stiffer snow is at plastic volume ratio `plastic`
+/// (Stomakhin et al.'s exp(ξ(1 − Jp))).
+pub(crate) fn snow_hardening(hardening: f32, plastic: f32) -> f32 {
+    (hardening * (1.0 - plastic.clamp(SNOW_JP_RANGE.0, SNOW_JP_RANGE.1))).exp()
+}
+
 /// Stomakhin et al.'s snow plasticity on the principal stretches `s`:
 /// what lies past the critical compression and stretch becomes plastic
 /// and moves the plastic volume ratio. Once that ratio reaches the end of
@@ -246,9 +270,16 @@ impl Law {
 /// of the volume change stays elastic and pushes back. Clamping the ratio
 /// alone would let packed snow lose volume without resisting at all, so a
 /// ball hitting a wall compacted into a puck instead of spreading.
-pub(crate) fn snow_yield(s: Vector, plastic: f32, compression: f32, stretch: f32) -> (Vector, f32) {
+///
+/// Packed snow grows stiffer, but how far it may be pulled before it gives
+/// way shrinks by the same factor, so its strength in tension stays that
+/// of the snow as made: snow packed by an impact still breaks off rather
+/// than springing back whole like rubber. Loosened snow keeps the
+/// critical stretch.
+pub(crate) fn snow_yield(s: Vector, plastic: f32, law: SnowYield) -> (Vector, f32) {
+    let stretch = law.stretch / snow_hardening(law.hardening, plastic).max(1.0);
     let clamped = s.clamp(
-        Vector::splat(1.0 - compression),
+        Vector::splat(1.0 - law.compression),
         Vector::splat(1.0 + stretch),
     );
     let ratio = (s.x * s.y * s.z) / (clamped.x * clamped.y * clamped.z);

@@ -48,6 +48,8 @@ For a detailed mesh, turn on **Cage**: the solver then fills a coarse cage of cu
 
 The commands are `operandi.physics.cloth.make preset:solidBody`, `operandi.physics.cloth.set attr:solid value:true`, and `attr:tetSize`, `attr:cage`, `attr:density`, `attr:stiffness` and `attr:poisson`.
 
+To throw it, give it a **Start Velocity**, the same as a rigid body's: X 4 sends it off sideways at 4 m/s on the first frame, and gravity takes over from there.
+
 ### Follow the animation (jiggle)
 
 A cloth or solid body can also follow its own item's animation: keys, a skin rig, morphs and Mesh Stack steps. Every point is pulled toward where the animation puts it by a spring. Where the pull is strong the body moves with its rig; where it is weak it lags behind, swings past and settles. That is the jiggle of flesh on a moving figure (a belly, cheeks, a tail), or a soft prop that should keep to its keyed shape.
@@ -100,6 +102,7 @@ The command is `operandi.physics.cloth.attach body:<item>` (`points:`, `map:`, `
 | **Enable**, **Solver** | Simulate it or not, and which Dynamics Solver does. |
 | **Mass** | kg per square metre: 0.1 to 0.3 for cotton, more for heavy fabric. |
 | **Gravity Scale** | How much of the solver's gravity pulls. |
+| **Start Velocity** | m/s the cloth or soft body has on the start frame, in world space: a ball thrown at a wall. Pinned and attached points don't take it; they follow their item or body. |
 | **Damping** | How fast motion dies down. |
 | **Substeps** | Small steps per frame: more makes stiffer, steadier cloth and a slower simulation. |
 | **Method** | How each step works out the cloth. **XPBD**, the default, is fast; stiff cloth needs many substeps. **VBD** takes a few passes per step and keeps stiff cloth stiff with fewer substeps. Switching makes the cache out of date. |

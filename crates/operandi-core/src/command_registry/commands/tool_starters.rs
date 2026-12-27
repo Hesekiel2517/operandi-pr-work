@@ -178,7 +178,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().ui(),
     action("Guides", Tools, "Turns the Guides tool on or off: up to ten construction lines that draw in the views and that points snap to (missing-tools-g9 GD-0).")
         .operandi().ui(),
-    action("Mesh Paint Instancer", Tools, "Turns Mesh Paint Instancer on or off: Mesh Paint making one Instancer per stroke (missing-tools-g8 RP-7).")
+    action("Mesh Paint Instancer", Tools, "Turns Mesh Paint Instancer on or off: Mesh Paint adding its copies to one Instancer per source mesh (missing-tools-g8 RP-7, MPR-02).")
         .aliases(&["Mesh Paint Replica"]).operandi().ui(),
     action("Retopo Sketch", Tools, "Turns Retopo Sketch on or off: drag across a background mesh to draw a guide curve on it.")
         .operandi().ui(),

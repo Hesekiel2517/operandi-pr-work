@@ -41,7 +41,52 @@ fn title(name: &str) -> String {
     crate::anim::channels_list_ui::title_case(name.rsplit('.').next().unwrap_or(name))
 }
 
+/// A command, tool, falloff or Mesh Stack step of a kit that is on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct KitCommandLine {
+    pub line: String,
+    /// The name Find shows it by.
+    pub name: String,
+    pub kit_name: String,
+}
+
 impl Operandi {
+    /// What the kits that are on add, for the Input Map. Not the lines of
+    /// their buttons that run Operandi's own commands or open a panel.
+    pub(crate) fn kit_command_lines(&self) -> Vec<KitCommandLine> {
+        let mut out = Gather::default();
+        self.gather_kits(&mut out);
+        out.rows
+            .into_iter()
+            .filter_map(|row| {
+                let kit_name = self.kit_ui.name_of(self.kit_in_line(&row.line)?);
+                Some(KitCommandLine {
+                    line: row.line,
+                    name: row.name,
+                    kit_name,
+                })
+            })
+            .collect()
+    }
+
+    /// The kit whose command, tool, falloff or step `line` names
+    /// (`kekit.nailgun`, `meshop.create type:kekit.step.item`).
+    fn kit_in_line<'a>(&self, line: &'a str) -> Option<&'a str> {
+        line.split_whitespace().find_map(|word| {
+            let value = word.rsplit(':').next()?.trim_matches(['{', '}', '"']);
+            let (kit, _) = value.split_once('.')?;
+            self.kit_ui.is_on(kit).then_some(kit)
+        })
+    }
+
+    /// `line` as the kit command it names is written.
+    pub(crate) fn kit_command_line(&self, line: &str) -> Option<String> {
+        self.kit_command_lines()
+            .into_iter()
+            .map(|c| c.line)
+            .find(|l| l.eq_ignore_ascii_case(line))
+    }
+
     /// The kits' own: buttons, menu entries and tools first, as they carry
     /// the names and pictures their makers chose, then the commands that
     /// sit on none, the falloffs and the Mesh Stack steps.

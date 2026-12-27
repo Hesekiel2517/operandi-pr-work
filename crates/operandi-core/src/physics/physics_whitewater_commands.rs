@@ -104,6 +104,9 @@ fn whitewater_edit(a: &Args) -> Result<WhitewaterEdit> {
         .get("attr")
         .and_then(Value::as_str)
         .ok_or("attr names the setting")?;
+    if let Some(edit) = crate::physics_point_values::ColorEdit::from_command(attr, a.get("value")) {
+        return edit.map(WhitewaterEdit::Color);
+    }
     Ok(match attr {
         "source" => {
             let v = number(a)?;
@@ -183,6 +186,7 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "showSpray": w.shown[0],
                 "showFoam": w.shown[1],
                 "showBubbles": w.shown[2],
+                "colorBy": w.color_by,
             })
         })
         .collect()
