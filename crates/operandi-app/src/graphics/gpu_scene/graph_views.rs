@@ -5,7 +5,7 @@
 use super::*;
 use operandi_core::graph_view::{self, GraphSpace, ViewGraph};
 use operandi_core::node_graph::{ExposedValues, FlatGraph, FlatValue, NodeSection, StoredGraph};
-use operandi_core::shader_eval::{Expr, NodeUse, Surface};
+use operandi_core::shader_eval::{Context, Expr, NodeUse, Surface};
 use operandi_core::shader_tree::ShaderTree;
 
 /// Whether two scenes' graphs differ only in the numbers and colours their
@@ -139,10 +139,30 @@ impl GraphViews {
 }
 
 impl MaterialLooks {
+    /// A folded surface with its graphs drawn, and the layers above them.
+    pub(super) fn with_graphs(
+        &self,
+        tree: &ShaderTree,
+        ctx: &Context,
+        surface: Surface,
+    ) -> Surface {
+        if !surface.graph_is_covered() {
+            return self.with_graph(tree, surface, ctx.item);
+        }
+        // Layers above a graph, or graphs over graphs (GST-01 to GST-08).
+        let mut draw = |n: &NodeUse| match self.graph_view(tree, n, ctx.item) {
+            Some(view) => (*view).clone(),
+            None => ViewGraph {
+                channels: graph_stand_in(tree, n).to_vec(),
+                missing: Vec::new(),
+            },
+        };
+        tree.graphs_in_view(ctx, surface, &mut draw)
+    }
     /// A surface with its Node Material drawn from the graph's nodes
     /// (MaterialX stage 5), or as NM-40's stand-in colour when the graph's
     /// surface can't be drawn.
-    pub(super) fn with_graph(&self, tree: &ShaderTree, surface: Surface, item: u64) -> Surface {
+    fn with_graph(&self, tree: &ShaderTree, surface: Surface, item: u64) -> Surface {
         let Some(n) = surface.node.clone() else {
             return surface;
         };
@@ -188,6 +208,10 @@ impl MaterialLooks {
         };
         let layers = self.layers_in(now, item, material, part, 0);
         if layers != old.layers_in(was, item, material, part, 0) {
+            return false;
+        }
+        // Layers above a graph, or a graph under this one, draw too.
+        if layers.as_ref().is_some_and(Surface::graph_is_covered) {
             return false;
         }
         let Some(n) = layers.and_then(|surface| surface.node) else {

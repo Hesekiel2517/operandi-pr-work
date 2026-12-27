@@ -1970,10 +1970,11 @@ impl MaterialLooks {
         part: Option<&str>,
         sets: SetMask,
     ) -> Option<operandi_core::shader_eval::Surface> {
-        let surface = self.layers_in(tree, item, material, part, sets)?;
-        Some(self.with_graph(tree, surface, item))
+        self.in_context(item, material, part, sets, |ctx| {
+            self.with_graphs(tree, ctx, tree.evaluate_for_viewport(ctx))
+        })
     }
-    /// The surface as its layers fold, its Node Material not drawn yet.
+    /// The surface as its layers fold, its Node Materials not drawn yet.
     fn layers_in(
         &self,
         tree: &operandi_core::shader_tree::ShaderTree,
@@ -1982,6 +1983,19 @@ impl MaterialLooks {
         part: Option<&str>,
         sets: SetMask,
     ) -> Option<operandi_core::shader_eval::Surface> {
+        self.in_context(item, material, part, sets, |ctx| {
+            tree.evaluate_for_viewport(ctx)
+        })
+    }
+    /// `fold` for one polygon context, `None` for the plain fill.
+    fn in_context<T>(
+        &self,
+        item: u64,
+        material: &str,
+        part: Option<&str>,
+        sets: SetMask,
+        fold: impl FnOnce(&operandi_core::shader_eval::Context) -> T,
+    ) -> Option<T> {
         if self.mapped
             && !operandi_core::material::is_default_name(material)
             && !self.stored.contains(material)
@@ -2000,16 +2014,14 @@ impl MaterialLooks {
         // The masked selection sets this polygon is in (G-01), as renders
         // fold them (#264).
         let sets: Vec<&str> = self.set_names_in(sets).collect();
-        Some(
-            tree.evaluate_for_viewport(&operandi_core::shader_eval::Context {
-                item,
-                ancestors: &ancestors,
-                material,
-                part,
-                sets: &sets,
-                locators: self.frames.get(&item).unwrap_or(&self.locators),
-            }),
-        )
+        Some(fold(&operandi_core::shader_eval::Context {
+            item,
+            ancestors: &ancestors,
+            material,
+            part,
+            sets: &sets,
+            locators: self.frames.get(&item).unwrap_or(&self.locators),
+        }))
     }
     /// The Advanced style's principled values for a folded surface (images
     /// as their average), `None` when they are the plain fill's.
@@ -8292,17 +8304,32 @@ fn node_stand_in(
     tree: &operandi_core::shader_tree::ShaderTree,
     mut surface: operandi_core::shader_eval::Surface,
 ) -> operandi_core::shader_eval::Surface {
-    use operandi_core::shader_eval::{Ch, Expr, Mix};
+    use operandi_core::shader_eval::{Expr, Mix};
     let Some(n) = surface.node.clone() else {
         return surface;
     };
-    let colour = tree.node_viewport_colour(&n);
-    for (ch, value) in [(Ch::DiffuseColor, colour), (Ch::DiffuseAmount, [1.; 3])] {
+    for (ch, value) in graph_stand_in(tree, &n) {
         let i = ch as usize;
         let below = std::mem::replace(&mut surface.channels[i], Expr::scalar(0.));
-        surface.channels[i] = Expr::mix(Mix::Blend, n.coverage.clone(), below, Expr::Const(value));
+        surface.channels[i] = Expr::mix(Mix::Blend, n.coverage.clone(), below, value);
     }
     surface
+}
+
+/// NM-40's one colour for a graph the viewport can't draw.
+fn graph_stand_in(
+    tree: &operandi_core::shader_tree::ShaderTree,
+    n: &operandi_core::shader_eval::NodeUse,
+) -> [(
+    operandi_core::shader_eval::Ch,
+    operandi_core::shader_eval::Expr,
+); 2] {
+    use operandi_core::shader_eval::{Ch, Expr};
+    let colour = tree.node_viewport_colour(n);
+    [
+        (Ch::DiffuseColor, Expr::Const(colour)),
+        (Ch::DiffuseAmount, Expr::scalar(1.)),
+    ]
 }
 
 #[cfg(test)]

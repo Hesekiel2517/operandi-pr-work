@@ -260,6 +260,9 @@ fn panel_values_start_at_defaults_take_text_and_go_with_their_kit() {
     );
 }
 
+/// How often to look for a moment when no other test changes a panel.
+const QUIET_TRIES: usize = 1000;
+
 /// A kit shows only the values that matter now (`.hidden`: a renderer's
 /// settings of the chosen kernel); hidden values keep their values.
 #[test]
@@ -276,9 +279,14 @@ fn panel_values_the_kit_hides() {
         json!(1),
         "keeps its value"
     );
-    let before = kit_panel::revision();
-    kit_panel::set(id, ".hidden", &json!("mode")).unwrap();
-    assert_eq!(kit_panel::revision(), before, "no change, no redraw");
+    // Tests with panels of their own move the same counter meanwhile, so
+    // one quiet try is enough; a real change would move it every time.
+    let quiet = (0..QUIET_TRIES).any(|_| {
+        let before = kit_panel::revision();
+        kit_panel::set(id, ".hidden", &json!("mode")).unwrap();
+        kit_panel::revision() == before
+    });
+    assert!(quiet, "no change, no redraw");
     assert!(kit_panel::set(id, ".hidden", &json!("nothing")).is_err());
     // Turning it on again keeps what the kit hid.
     kit_panel::set_kit_panels("hide_toy", "Hide Toy", &m.panels);

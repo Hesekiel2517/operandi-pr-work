@@ -9,7 +9,7 @@ use operandi_core::shader_tree::{NewLayer, NodeKind, TextureSource};
 
 /// Noise -> Color Ramp -> Emission, with an exposed Tint (a Mix Color
 /// multiply after the ramp) and an exposed glow Strength.
-const GLOW: &str = r#"{"format":"operandi-node-graph","format_version":1,"materials":[{
+pub(super) const GLOW: &str = r#"{"format":"operandi-node-graph","format_version":1,"materials":[{
   "name":"Glow","nodes":[
     {"name":"Noise","type":"ShaderNodeTexNoise","props":{"noise_dimensions":"3D","noise_type":"FBM"},
      "inputs":{"Scale":{"type":"VALUE","value":6.0},"Detail":{"type":"VALUE","value":2.0}}},
@@ -27,7 +27,7 @@ const GLOW: &str = r#"{"format":"operandi-node-graph","format_version":1,"materi
   "exposed":[{"name":"Tint","to":["Mix","B","B_Color"],"type":"RGBA","default":[1,1,1,1]}]}]}"#;
 
 /// One flat green glow.
-const GREEN: &str = r#"{"format":"operandi-node-graph","format_version":1,"materials":[{
+pub(super) const GREEN: &str = r#"{"format":"operandi-node-graph","format_version":1,"materials":[{
   "name":"Green","nodes":[
     {"name":"Emission","type":"ShaderNodeEmission","inputs":{
       "Color":{"type":"RGBA","value":[0,1,0,1]},"Strength":{"type":"VALUE","value":1.0}}},
@@ -37,7 +37,7 @@ const GREEN: &str = r#"{"format":"operandi-node-graph","format_version":1,"mater
 
 /// A square at z = 0.5 facing the camera; the Base Material glows red
 /// (diffuse black). `graph` is imported as a Node Material; its layer id.
-fn square(graph: &str) -> (Scene, u64) {
+pub(super) fn square(graph: &str) -> (Scene, u64) {
     let mut scene = Scene::default();
     scene.new_mesh().unwrap();
     let item = scene.items.last_mut().unwrap();
@@ -64,7 +64,7 @@ fn square(graph: &str) -> (Scene, u64) {
     (scene, id)
 }
 
-fn picture(scene: &Scene, size: u32) -> Vec<[f32; 3]> {
+pub(super) fn picture(scene: &Scene, size: u32) -> Vec<[f32; 3]> {
     let eye = DVec3::new(0.0, 0.0, 5.5);
     let mut settings = Settings::studio(
         size,
@@ -80,7 +80,7 @@ fn picture(scene: &Scene, size: u32) -> Vec<[f32; 3]> {
     img.rgba.chunks(4).map(|p| [p[0], p[1], p[2]]).collect()
 }
 
-fn mean(px: &[[f32; 3]]) -> [f32; 3] {
+pub(super) fn mean(px: &[[f32; 3]]) -> [f32; 3] {
     let mut m = [0.0; 3];
     for p in px {
         for k in 0..3 {
@@ -90,13 +90,13 @@ fn mean(px: &[[f32; 3]]) -> [f32; 3] {
     m
 }
 
-fn set_opacity(scene: &mut Scene, id: u64, opacity: f64) {
+pub(super) fn set_opacity(scene: &mut Scene, id: u64, opacity: f64) {
     let mut node = scene.shader_tree.get(id).unwrap().clone();
     node.layer.opacity = opacity;
     scene.shader_tree.replace(node).unwrap();
 }
 
-fn shader_of(scene: &Scene) -> RenderShader {
+pub(super) fn shader_of(scene: &Scene) -> RenderShader {
     scene_meshes(scene).unwrap()[0].shader.clone().unwrap()
 }
 

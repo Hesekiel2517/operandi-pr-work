@@ -4,6 +4,7 @@ use super::*;
 use operandi_core::Scene;
 use operandi_core::node_graph::{GraphMaterial, MaterialXGraph, StoredGraph};
 use operandi_core::shader_eval::{Ch, Surface};
+use operandi_core::shader_tree::NodeKind;
 
 fn text(colour: &str) -> String {
     format!(
@@ -139,6 +140,26 @@ fn views_nothing_draws_are_let_go() {
     }
 }
 
+/// A box wearing `tag`.
+fn add_box(scene: &mut Scene, tag: &str) {
+    let mut mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap();
+    for face in mesh.faces.iter_mut() {
+        face.material = tag.into();
+    }
+    scene.new_mesh().unwrap();
+    scene.items.last_mut().unwrap().mesh = mesh.into();
+}
+
+/// The scene's meshes, as the 3D view gets them after an edit.
+fn draw(resident: &mut Resident, scene: &Scene) -> Vec<Arc<ItemGeometry>> {
+    resident.set_materials(MaterialLooks::of(scene));
+    let settings = SmoothingSettings::default();
+    let meshes = scene.items.iter().filter(|i| i.is_mesh());
+    meshes
+        .map(|i| resident.item(i, DMat4::IDENTITY, None, None, &settings).0)
+        .collect()
+}
+
 /// Dragging a number in one graph rebuilds the mesh wearing it and no
 /// other, and both draw what a scene opened that way draws.
 #[test]
@@ -146,21 +167,8 @@ fn a_drag_in_one_graph_keeps_the_meshes_wearing_others() {
     let mut scene = two_graphs();
     for (which, tag) in ["A", "B"].into_iter().enumerate() {
         scene.shader_tree.node_graphs.graphs[which].materialx = Some(by_position(0.5));
-        let mut mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap();
-        for face in mesh.faces.iter_mut() {
-            face.material = tag.into();
-        }
-        scene.new_mesh().unwrap();
-        scene.items.last_mut().unwrap().mesh = mesh.into();
+        add_box(&mut scene, tag);
     }
-    let draw = |resident: &mut Resident, scene: &Scene| {
-        resident.set_materials(MaterialLooks::of(scene));
-        let settings = SmoothingSettings::default();
-        let meshes = scene.items.iter().filter(|i| i.is_mesh());
-        meshes
-            .map(|i| resident.item(i, DMat4::IDENTITY, None, None, &settings).0)
-            .collect::<Vec<_>>()
-    };
     let mut resident = Resident::default();
     let before = draw(&mut resident, &scene);
     let built = resident.builds();
@@ -219,4 +227,43 @@ fn only_numbers_and_colours_count_as_values() {
     };
     assert!(only_values_differ(&picture("a.png"), &picture("a.png")));
     assert!(!only_values_differ(&picture("a.png"), &picture("b.png")));
+}
+
+/// Half of a graph over another one: dragging a number in the lower one
+/// shows, and a mesh wearing neither is kept.
+#[test]
+fn a_drag_in_a_graph_under_another_rebuilds_its_mesh() {
+    let mut scene = two_graphs();
+    let tree = &mut scene.shader_tree;
+    let lower = &tree.node_graphs.graphs[0];
+    let is_lower = |k: &NodeKind| matches!(k, NodeKind::NodeMaterial(m) if m.graph == Some(lower.id));
+    let below = tree.nodes.iter().find(|n| is_lower(&n.kind)).unwrap().id;
+    let upper = tree
+        .import_node_graphs(vec![stored("0.7, 0.8, 0.9")], Some(below))
+        .unwrap()[0];
+    let mut layer = tree.get(upper).unwrap().clone();
+    layer.layer.opacity = 0.5;
+    tree.replace(layer).unwrap();
+    tree.node_graphs.graphs[0].materialx = Some(by_position(0.5));
+    for tag in ["A", "B"] {
+        add_box(&mut scene, tag);
+    }
+
+    let old = MaterialLooks::of(&scene);
+    let was = surface(&old, "A");
+    let mut resident = Resident::default();
+    let before = draw(&mut resident, &scene);
+    let built = resident.builds();
+
+    scene.shader_tree.node_graphs.graphs[0].materialx = Some(by_position(0.7));
+    let new = carried(&scene, &old);
+    assert_ne!(surface(&new, "A"), was);
+    assert_eq!(surface(&new, "A"), surface(&MaterialLooks::of(&scene), "A"));
+    let same = |tag| new.same_fold(&old, |looks| looks.tree.as_ref(), (0, tag, None));
+    assert!(!same("A") && same("B"));
+
+    let after = draw(&mut resident, &scene);
+    assert!(!Arc::ptr_eq(&before[0], &after[0]), "A shows the edit");
+    assert!(Arc::ptr_eq(&before[1], &after[1]), "B was built again");
+    assert_eq!(resident.builds(), built + 1);
 }
