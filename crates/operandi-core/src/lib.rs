@@ -254,7 +254,7 @@ pub mod deformers;
 pub use deformers::{
     bend, deform, deform_finish, falloff, falloff_path, falloff_pattern, falloff_random,
     falloff_reach, falloff_screen, heat_weight, laplacian_smooth, poly_haul, poly_haul_modes,
-    tweak,
+    tweak, tweak_maps,
 };
 pub mod interchange;
 pub mod lxo;
@@ -308,7 +308,7 @@ pub use duplication::best_fit;
 pub use duplication::{
     duplicate, duplicate_copier, duplicate_items, duplicate_sweep, duplicate_transform,
     instance_source, instance_to_mesh, merge_instance, mesh_instance, point_filter, radial,
-    replica_carry, replicator, transform_duplicate,
+    replica_carry, replica_point_maps, replicator, transform_duplicate,
 };
 #[allow(unused_imports)]
 pub(crate) use duplication::{duplicate_hierarchy, instance_stacks};

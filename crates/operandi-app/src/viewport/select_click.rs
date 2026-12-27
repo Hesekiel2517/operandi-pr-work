@@ -207,7 +207,7 @@ impl Operandi {
         }
         // Picked only on the second press, so an ordinary click on a big
         // mesh still costs one pick.
-        let Some((item, Component::Edge(a, b))) = self.pick_component(pos, r) else {
+        let Some(&(item, Component::Edge(a, b))) = self.click_hits(pos, r).first() else {
             return None;
         };
         let selection = &self.editor.scene.selection;
@@ -244,6 +244,11 @@ impl Operandi {
         }
         // UIC-161: the editable remove chord was translated at press time.
         let remove = g.modifiers.ctrl;
+        // The press already took everything here (`click_hits`). Until the
+        // pointer moves there is no stroke to add a visible element for.
+        if pos == g.last && self.click_reaches_through() {
+            return;
+        }
         let steps = g.last.distance(pos).ceil().clamp(1., 8192.) as usize;
         // Selecting doesn't change geometry. Project candidates once per move.
         let candidates = self.pick_candidates(g.last, pos, r);
@@ -258,7 +263,6 @@ impl Operandi {
         let surface = self.pick_surface();
         let camera = self.camera.clone();
         let only = self.pick_only();
-        let radius = self.pick_radius();
         // The press picked one element. Cover the start when it becomes a
         // through stroke so all layers at that sample get painted.
         let first = usize::from(!through || g.last != g.start);
@@ -267,10 +271,9 @@ impl Operandi {
             if through {
                 match mode {
                     Mode::Edge => {
-                        for &(item, a, b, [(qa, _), (qb, _)], _) in &candidates.edges {
-                            if input::segment_distance(sample, qa, qb) < radius {
-                                self.paint_selection_hit(item, Component::Edge(a, b), remove);
-                            }
+                        // Only the closest at each spot, as a click (WFP-32).
+                        for (item, edge) in self.hits_through_among(sample, &candidates) {
+                            self.paint_selection_hit(item, edge, remove);
                         }
                     }
                     Mode::Polygon => surface.paint_through_polygons(
@@ -365,16 +368,20 @@ impl Operandi {
             .is_none()
             .then(|| self.pick_replica_copy(p, r))
             .flatten();
-        let hit = copy_hit
-            .map(|(rep, _)| (rep, Component::Item))
-            .or_else(|| self.pick_component(p, r))
+        let how = ClickHow::from_keys(mods.shift, mods.ctrl);
+        let picked = match copy_hit {
+            Some((rep, _)) => vec![(rep, Component::Item)],
+            None => self.click_hits(p, r),
+        };
+        let hit = picked
+            .first()
+            .copied()
             .or_else(|| {
                 self.pick_reference_member(p, r)
                     .map(|id| (id, Component::Item))
             })
             // UIC-243: Backdrops go through the same click selection service.
             .or_else(|| self.pick_backdrop(p, r).map(|id| (id, Component::Item)));
-        let how = ClickHow::from_keys(mods.shift, mods.ctrl);
         // Only a plain click on nothing needs to know what it missed.
         let over_skipped_mesh =
             hit.is_none() && how == ClickHow::Replace && self.on_other_mesh(p, r);
@@ -384,6 +391,18 @@ impl Operandi {
             over_skipped_mesh,
         }) {
             return hit.is_some();
+        }
+        // A Wireframe click acts on every point in reach (WFP-03, 40).
+        let how_others = match how {
+            ClickHow::Remove => ClickHow::Remove,
+            ClickHow::Replace | ClickHow::Add => ClickHow::Add,
+        };
+        for &other in picked.iter().skip(1) {
+            self.click_select(Click {
+                hit: Some(other),
+                how: how_others,
+                over_skipped_mesh: false,
+            });
         }
         if hit.is_some() {
             // SL-03: Shortest Path Mode adds the path to a Shift+clicked element.

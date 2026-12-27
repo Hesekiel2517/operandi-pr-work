@@ -38,6 +38,8 @@ With a fixed work plane, **Axis**, **Center** and **Free Rotation** use the work
 | **Invert Polygons** | Turns the copies' normals the other way. | Off |
 | **Merge Vertices**, **Distance** | Welds copy points that land within **Distance** of another point. | Off, 0 m |
 
+With **Merge Vertices** on, a polygon that ends up back to back with its mirror image, such as a cap lying on the plane, is removed together with that image, so the inside stays hollow. Where the copy lands exactly on the original, as with a closed box centred on the plane, the original polygons stay and the copies on top of them are removed.
+
 Hold **Alt** (**Option** on a Mac) and the button turns into the **Instance** version; click it while it shows. The tab also has an **Instancer** and, for items, a **Transform** version; see [Duplicate tab](index.md).
 
 ## Related

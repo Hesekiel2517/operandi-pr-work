@@ -29,6 +29,9 @@ animation graph editor (curves over time).
 - `node_material_ui.rs`: Node Materials and the material level's body.
 - `node_graph_canvas.rs`: the read-only Node Material graph on the
   shared node canvas (`node_canvas/`), with its own style preset.
+- `node_graph_scope.rs`: what one level of that graph shows (NG-311a):
+  MaterialX nodegraphs folded into group cards, and a group's inside with
+  Group Input and Group Output nodes; the steps of `mtlxgroup:` levels.
 - `node_selection.rs`: the selected nodes, for scripts and kits
   (`operandi.graph.selection`).
 - `node_view_open.rs`: Window > Panels > Node View

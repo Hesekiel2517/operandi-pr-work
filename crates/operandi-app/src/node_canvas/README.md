@@ -78,9 +78,13 @@ editor uses yet, which fails the build once it is no longer needed.
   with a shadow, the family stripe down the header's left end and a
   left-aligned title cut before `BoxLook::end_room`; frames with a dashed
   border and a title chip led by `BoxLook::lead`; the step badge
-  (`BoxLook::badge`); the dot grid. Only the rig Schematic and the Mesh
-  Stack level turn it on (`rigging/schematic_look.rs` has their colours);
-  the board and the Node Material graph keep the plain look.
+  (`BoxLook::badge`); the dot grid. Every node graph level turns it on:
+  the rig Schematic, the Mesh Stack level, the material board and the Node
+  Material graph.
+- `schematic_look.rs`: the card look's colours (NG-90b, the node graph
+  mockup's): node cards, role stripes, frames, the page and its dot grid,
+  the orange marks. Material levels add their own stripes in
+  `nodes/material_look.rs`.
 
 ## Gotchas
 

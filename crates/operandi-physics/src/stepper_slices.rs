@@ -23,9 +23,14 @@
 //! steps here, at the cloth's turn, so the liquid (stepped between them)
 //! sees it where the frame before left it.
 
+use parry3d::math::Rotation;
+
 use crate::abort::Abort;
+use crate::avbd_math::turned;
 use crate::clock::Slice;
+use crate::mpm_world::Pushed;
 use crate::particle_world::blend;
+use crate::rapier_solver::rapier_pose;
 use crate::results::{BodyState, FrameState};
 use crate::solver::SolvedFrame;
 use crate::stepper::Stepper;
@@ -70,11 +75,13 @@ impl Stepper {
             // The liquid's push is for the whole frame: given once.
             cloths.push_by_liquid(pressed);
         }
+        // Where the bodies are at the start of each slice.
+        let mut start = bodies_of(before, before.bodies.clone());
         for n in 0..count {
             if abort.asked() {
                 break;
             }
-            self.step_slice(solved, before, (frame, Slice::nth(n, count)), abort);
+            self.step_slice(solved, &mut start, (frame, Slice::nth(n, count)), abort);
             if let Some(cloths) = &mut self.cloths {
                 cloths.push_by_liquid(Vec::new());
             }
@@ -92,7 +99,7 @@ impl Stepper {
     fn step_slice(
         &mut self,
         solved: &mut SolvedFrame,
-        before: &FrameState,
+        before: &mut FrameState,
         (frame, slice): (i32, Slice),
         abort: &Abort,
     ) {
@@ -102,8 +109,11 @@ impl Stepper {
         };
         cloths.pace_slice(frame, slice);
         let start = material.then(|| self.mpm_state.clone());
+        // Where the bodies would get to in this slice, pushed or not.
+        let (_, reached) = slice_states(before, &solved.state, slice);
+        let mut given = Vec::new();
         if material {
-            self.step_material_slice(solved, before, (frame, slice), abort);
+            given = self.step_material_slice(solved, before, (frame, slice), abort);
             if abort.gave_up() {
                 return;
             }
@@ -135,12 +145,15 @@ impl Stepper {
             return;
         }
         if !pushes.is_empty() {
-            self.solver.push(&pushes);
+            let rest = (1.0 - slice.to) * self.clock.step_seconds(frame) as f32;
+            self.solver.push(&carried_on(pushes.clone(), rest));
             solved.state.bodies = self.solver.current(frame).state.bodies;
+            given.extend(pushes);
         }
         if let (Some(mpms), Some(start)) = (&self.mpms, &start) {
             mpms.resettle(&mut self.mpm_state, start, (&was, &self.cloth_state));
         }
+        *before = bodies_of(before, moved(reached.bodies, &given));
     }
 
     /// The material's step in a slice, against the cloth where the last
@@ -151,9 +164,9 @@ impl Stepper {
         before: &FrameState,
         (frame, slice): (i32, Slice),
         abort: &Abort,
-    ) {
+    ) -> Vec<Pushed> {
         let Some(mpms) = &mut self.mpms else {
-            return;
+            return Vec::new();
         };
         mpms.pace_slice(frame, slice);
         mpms.see_cloths(&self.cloth_state);
@@ -174,17 +187,71 @@ impl Stepper {
             abort,
         );
         if abort.gave_up() {
-            return;
+            return Vec::new();
         }
         if !pushes.is_empty() {
-            self.solver.push(&pushes);
+            let rest = (1.0 - slice.to) * self.clock.step_seconds(frame) as f32;
+            self.solver.push(&carried_on(pushes.clone(), rest));
             solved.state.bodies = self.solver.current(frame).state.bodies;
         }
         if let (Some(mpms), Some(cloths)) = (&self.mpms, &mut self.cloths) {
             cloths.push_by_grains(mpms.take_cloth_grains());
             cloths.weigh_by_grains(mpms.take_cloth_grain_masses(), mpms.take_cloth_grain_flow());
         }
+        pushes
     }
+}
+
+/// `pushes` given at the end of a slice, `rest` seconds before the frame
+/// ends: a body whose speed they change also ends the frame elsewhere, as
+/// far as the change carries it in that time. The solver has the body
+/// where it was going to be at the frame's end, and the slices after this
+/// one blend it from the frame before towards there: a box sinking into
+/// snow, stopped in the first slice, still sank on along its old path in
+/// every slice after, and the snow stopped it again each time, four times
+/// over, until it flew up at 11 m/s.
+fn carried_on(mut pushes: Vec<Pushed>, rest: f32) -> Vec<Pushed> {
+    for p in &mut pushes {
+        p.shift += p.linear * rest;
+        p.turn = (turned(Rotation::IDENTITY, p.angular * rest) * p.turn).normalize();
+    }
+    pushes
+}
+
+/// `state` with only `bodies`, the rest of it left out (all a slice reads
+/// of where the bodies start).
+fn bodies_of(state: &FrameState, bodies: Vec<BodyState>) -> FrameState {
+    FrameState {
+        frame: state.frame,
+        bodies,
+        broken: state.broken.clone(),
+        flips: Vec::new(),
+        particles: Vec::new(),
+        cloths: Vec::new(),
+        mpms: Vec::new(),
+        smokes: Vec::new(),
+        whitewaters: Vec::new(),
+        worlds: Vec::new(),
+        shapes: state.shapes.clone(),
+        body_values: Default::default(),
+        constraint_values: Default::default(),
+    }
+}
+
+/// `bodies` moved as `given` moved them (each by its shift and turn, the
+/// turn about where the body is).
+fn moved(mut bodies: Vec<BodyState>, given: &[Pushed]) -> Vec<BodyState> {
+    for p in given {
+        let Some(b) = bodies.iter_mut().find(|b| b.id == p.body) else {
+            continue;
+        };
+        let at = rapier_pose(b.pose);
+        let pose = p.moved(at.translation, at);
+        let q = pose.rotation;
+        b.pose.position = pose.translation.to_array();
+        b.pose.rotation = [q.x, q.y, q.z, q.w];
+    }
+    bodies
 }
 
 /// The bodies at the start and the end of `slice`: blended between the
@@ -193,7 +260,13 @@ impl Stepper {
 fn slice_states(before: &FrameState, now: &FrameState, slice: Slice) -> (FrameState, FrameState) {
     let at = |t: f32| FrameState {
         frame: now.frame,
-        bodies: bodies_at(before, now, t),
+        // `before` is where the slice starts: the rest of the frame from
+        // there, the body moving on as the solver now has it end.
+        bodies: bodies_at(
+            before,
+            now,
+            (t - slice.from) / (1.0 - slice.from).max(f32::EPSILON),
+        ),
         broken: now.broken.clone(),
         flips: Vec::new(),
         particles: Vec::new(),

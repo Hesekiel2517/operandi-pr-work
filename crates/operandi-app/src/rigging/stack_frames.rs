@@ -322,7 +322,7 @@ pub(super) fn paint_mark(
         egui::Align2::RIGHT_CENTER,
         text,
         egui::FontId::proportional(MARK_SIZE * zoom),
-        super::schematic_look::MARK,
+        crate::node_canvas::schematic_look::MARK,
     );
 }
 
@@ -514,7 +514,7 @@ fn into_frame(b: &mut CanvasBox, title: String, fields: &[(String, String)]) {
     b.look = BoxLook {
         lead: Some(FOLD_MARK),
         chip_open: true,
-        ..super::schematic_look::frame_look(b.look.text)
+        ..crate::node_canvas::schematic_look::frame_look(b.look.text)
     };
     frame_ports(b, fields);
 }
@@ -686,7 +686,7 @@ impl Operandi {
                 // A node carrying a stack (NG-90b, Sylvain's image 2):
                 // ▸ before its icon and the double blue contour.
                 b.look.lead = Some('▸');
-                b.look.contour = Some(super::schematic_look::STACK_CONTOUR);
+                b.look.contour = Some(crate::node_canvas::schematic_look::STACK_CONTOUR);
                 fold_mark_room(ui, b, &text, vertical, title_size);
             }
         }

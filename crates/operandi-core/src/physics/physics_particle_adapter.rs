@@ -63,6 +63,7 @@ fn system_desc(id: u64, s: &ParticleSystem) -> op::ParticleSystemDesc {
         radius: s.radius as f32,
         mass: s.mass as f32,
         drag: s.drag as f32,
+        drag_by_size: s.drag_by_size,
         gravity_scale: s.gravity_scale as f32,
         collide: s.collide,
         bounce: s.bounce as f32,
