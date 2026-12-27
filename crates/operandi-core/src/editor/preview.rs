@@ -3,7 +3,13 @@
 use super::*;
 
 impl Editor {
+    /// Shows `p`. A preview doesn't wait for a falloff's kit; what `apply`
+    /// keeps does (`preview_falloff.rs`).
     pub(crate) fn preview(&mut self, p: Parameters, apply: bool) -> Result<()> {
+        self.preview_sparing(!apply, p, apply)
+    }
+    /// [`Self::preview`] with the weights it has.
+    pub(super) fn preview_now(&mut self, p: Parameters, apply: bool) -> Result<()> {
         if let Some(Tool::Kit(tool)) = self.session.live.as_ref().map(|l| l.tool) {
             return self.preview_kit(tool, p, apply);
         }
@@ -56,7 +62,11 @@ impl Editor {
             return;
         };
         let p = &live.params;
+        // EMV-30: Slip UVs steps aside while Element Move works on normals.
+        let on_normals = live.tool == Tool::Tweak
+            && p.hands_on.normal_maps != super::transform_options::NormalMaps::None;
         if !p.slip_uvs
+            || on_normals
             || p.uv.is_some()
             || self.scene.selection.mode.is_item_selection()
             || !crate::transforms::transform_options::slips_uvs(live.tool)

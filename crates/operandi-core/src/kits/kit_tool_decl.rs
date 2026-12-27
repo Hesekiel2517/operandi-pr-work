@@ -37,7 +37,7 @@ pub const EVENT_KEYS: [&str; 7] = [
     "right",
 ];
 
-/// The most characters a tool's label has; it stands on a button.
+/// The most characters a label has; it stands on a button.
 const MAX_LABEL: usize = 64;
 
 /// One `[[tool]]` table.
@@ -190,7 +190,7 @@ impl From<RawField> for ToolField {
 }
 
 /// `corner_radius` as "Corner Radius".
-fn words(key: &str) -> String {
+pub(super) fn words(key: &str) -> String {
     key.split('_')
         .filter(|word| !word.is_empty())
         .map(|word| {
@@ -434,15 +434,7 @@ impl ToolDecl {
             ));
         }
         let owner = format!("Tool {}", self.id);
-        let label = self.label.trim();
-        if label.is_empty()
-            || label.chars().count() > MAX_LABEL
-            || label.chars().any(char::is_control)
-        {
-            return Err(format!(
-                "{owner} needs a label of 1 to {MAX_LABEL} characters"
-            ));
-        }
+        check_label(&owner, &self.label)?;
         if let Some(icon) = &self.icon {
             check_inside(icon).map_err(|why| format!("{owner}: icon {why}"))?;
         }
@@ -565,6 +557,18 @@ impl ToolDecl {
         }
         Ok(())
     }
+}
+
+/// Refuses a label that couldn't stand on a button.
+pub(super) fn check_label(owner: &str, label: &str) -> Result<()> {
+    let label = label.trim();
+    if label.is_empty() || label.chars().count() > MAX_LABEL || label.chars().any(char::is_control)
+    {
+        return Err(format!(
+            "{owner} needs a label of 1 to {MAX_LABEL} characters"
+        ));
+    }
+    Ok(())
 }
 
 /// Whether a drag can change a value of `kind`.

@@ -35,10 +35,19 @@ use crate::avbd_contacts::Pair;
 /// together at 55 m/s). Slower than this, the solve brings them to rest
 /// well, and stopping every slow touch here would fight resting contact.
 const STOP_ABOVE: f32 = 1.0;
+/// A stopped point stops this far (m) short of touching; the solve closes
+/// the rest. Stopped exactly on a mesh, a hull touched it at distance 0,
+/// where the contact normals of a triangle it touched only along an edge
+/// came out tilted (0.66, -0.67, 0.33): the next stop set the hull
+/// spinning at 9900 rad/s and threw it back off the sheet.
+const STOP_SHORT: f32 = 1.0e-4;
 
 /// Most passes over the bouncing points in one substep: enough for a
-/// row of this many touching bodies in the worst order.
-const MAX_PASSES: usize = 16;
+/// row of this many touching bodies in the worst order, and for a hull
+/// stopping on eight corners at once (16 passes left a hull stopped from
+/// 1000 m/s at 32 substeps spinning, and it came off the sheet again).
+/// The passes end early once nothing changes.
+const MAX_PASSES: usize = 64;
 /// A change of speed below this (m/s) doesn't need another pass.
 const SETTLED: f32 = 1.0e-4;
 
@@ -167,8 +176,9 @@ impl Hit {
         let wanted = if pair.restitution > 0.0 {
             -pair.restitution * track.came_in
         } else {
-            // Stopped, not bounced: close the gap it still has, no more.
-            -p.c0.x.max(0.0) / self.h
+            // Stopped, not bounced: close the gap it still has, all but
+            // STOP_SHORT, and no more.
+            -(p.c0.x - STOP_SHORT).max(0.0) / self.h
         };
         apply(pair, p, wanted, now, &mut track.pushed, bodies)
     }
@@ -193,6 +203,14 @@ fn apply(
 ) -> f32 {
     let [ia, ib] = pair.bodies.map(|b| b as usize);
     let n = p.basis[0];
+    // Parry gives no normal when two shapes touch exactly (a hull's corner
+    // right on the edge between two mesh triangles), and the contact's
+    // normal is NaN. Pushed along it, the NaN reached both bodies, even a
+    // kinematic one (NaN times its zero inverse mass), and crashed the
+    // mixer's step.
+    if !n.is_finite() {
+        return 0.0;
+    }
     let (a, b) = (&bodies[ia], &bodies[ib]);
     let (ra, rb) = (a.q * p.r_a, b.q * p.r_b);
     let (ca, cb) = (ra.cross(n), rb.cross(n));

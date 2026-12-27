@@ -181,6 +181,7 @@ impl Editor {
                 .as_ref()
                 .is_some_and(|l| l.tool == Tool::EdgeCrease && l.applied)
         {
+            next.settle_kit_falloff()?;
             next.keep_live_stage();
         }
         next.color_map_shown = name.is_none() && !next.picked_color_maps.is_empty();
@@ -279,6 +280,9 @@ impl Editor {
             && let Some(live) = self.session.live.as_ref()
         {
             return self.retarget_transform(live.tool, cmd).map(|()| None);
+        }
+        if self.convert_drops_tool(&cmd) {
+            return self.drop_tool_then(cmd).map(|()| None);
         }
         // Grow and Shrink (Shift+Up/Down) re-target a live transform tool
         // the same way in component modes (UIC-306, Jason 2026-11-27), and

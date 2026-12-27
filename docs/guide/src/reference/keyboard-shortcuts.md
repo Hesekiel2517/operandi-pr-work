@@ -91,7 +91,7 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Scale | **R** |
 | Drop | **Q** |
 | Mini Properties | **Space** |
-| Select Next Mode | **Alt+Shift+Space** |
+| Select Next Mode | **Control+Shift+Space** |
 | Toggle Item Mode | **Shift+Space** |
 | Undo | **Ctrl+Z** |
 | Cut Selection | **Ctrl+X** |
@@ -122,6 +122,7 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Unparent | **Control+Shift+P** |
 | Add Locator | **L** |
 | Add Item | **Shift+N** |
+| Find | **Ctrl+F** |
 | operandi.panel.popover panel:modelingTools | **F2** |
 | operandi.panel.popover panel:brushTools | **F3** |
 | operandi.panel.popover panel:setupTools | **F4** |

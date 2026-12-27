@@ -20,6 +20,10 @@ const WORLD: WhitewaterWorld<'static> = WhitewaterWorld {
     domain: TANK,
     gravity: GRAVITY,
     bodies: None,
+    push: None,
+    crosses: None,
+    forces: None,
+    read_depth: false,
 };
 /// Voxels of water in the pool, from the tank's floor up.
 const DEEP: usize = 6;
@@ -57,7 +61,9 @@ fn one(position: Vec3, velocity: Vec3, lifetime: f32) -> WhitewaterFrame {
         velocities: vec![velocity],
         kinds: vec![WhitewaterKind::Spray],
         lifetimes: vec![lifetime],
+        ages: vec![0.0],
         next_id: 1,
+        ..WhitewaterFrame::default()
     }
 }
 
@@ -371,6 +377,9 @@ fn pool_around_the_block(velocity: impl Fn(f32) -> f32) -> FlipFrame {
 fn around_the_block<'a>(bodies: &'a WhitewaterBodies<'a>) -> WhitewaterWorld<'a> {
     WhitewaterWorld {
         bodies: Some(bodies),
+        push: None,
+        crosses: None,
+        forces: None,
         ..WORLD
     }
 }

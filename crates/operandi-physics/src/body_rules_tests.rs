@@ -1,6 +1,7 @@
 //! Values and rules on rigid bodies (body_rules.rs): `active` holds a
 //! body, `goal` pulls it to a place, a rule's velocity moves it, a rule
-//! on one body leaves the others alone, and the values survive the cache
+//! on one body leaves the others alone, a force with Scale by Value
+//! pushes only the bodies with that value, and the values survive the cache
 //! file and a resume.
 
 use std::sync::atomic::AtomicBool;
@@ -49,7 +50,31 @@ fn height(sim: &Simulation, frame: i32, body: BodyId) -> f32 {
     state.body(body).unwrap().pose.position[1]
 }
 
+/// An upward push of twice gravity that scales by `lift`.
+fn lift_force() -> ForceDesc {
+    ForceDesc {
+        id: ForceId(1),
+        kind: ForceKind::Directional,
+        frame: Pose::at([0.0; 3]),
+        strength: 19.62,
+        per_mass: true,
+        falloff: None,
+        bodies: None,
+        track: None,
+        surface: None,
+        by_value: Some("lift".into()),
+    }
+}
+
 both_solvers! {
+    fn a_force_by_value_lifts_only_the_body_with_the_value() {
+        let mut setup = cubes(vec![rule(RuleTarget::Body(OTHER), "", "lift", "1")]);
+        setup.forces.push(lift_force());
+        let sim = run(setup, 20);
+        assert!(height(&sim, 20, OTHER) > 3.0, "lifted: {}", height(&sim, 20, OTHER));
+        assert!(height(&sim, 20, CUBE) < 1.0, "falls: {}", height(&sim, 20, CUBE));
+    }
+
     fn active_holds_a_body_until_a_rule_frees_it() {
         let free_at = 15;
         let to = format!("if(frame < {free_at}, 0, 1)");

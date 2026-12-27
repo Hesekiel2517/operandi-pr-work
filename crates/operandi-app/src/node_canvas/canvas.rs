@@ -345,7 +345,7 @@ fn overlay(geo: &ScreenGeometry, input: &CanvasInput, preview: &Preview, hover: 
             // otherwise), and never over a port that ignores drops (D2).
             let refused = hover.port.is_some()
                 && geo
-                    .drop_port_at(*at)
+                    .drop_port_at(*at, from)
                     .is_some_and(|to| &to != from && !(input.accepts)(from, &to));
             Overlay::Wire {
                 from: start.pos,

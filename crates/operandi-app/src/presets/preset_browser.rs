@@ -1910,7 +1910,12 @@ impl Operandi {
         {
             return Some(point);
         }
-        camera.plane_point(at, rect, self.actual_plane(), self.workplane_center())
+        // The drop may be over another view than the active one.
+        let plane = match camera.turned() {
+            Some(turned) => camera.plane_faced(turned.axes),
+            None => self.world_plane(),
+        };
+        camera.plane_point(at, rect, plane, self.workplane_center())
     }
 
     /// The mesh and polygon under a main-window point, if it's a mesh with

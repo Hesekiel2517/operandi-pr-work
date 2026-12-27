@@ -30,15 +30,15 @@ impl Editor {
             .session
             .live
             .as_ref()
-            .is_some_and(|l| !l.tool.card().layers.falloff)
+            .is_some_and(|l| !self.takes_falloff(l.tool))
         {
             return Err(crate::tool_card::falloff_refusal());
         }
         let mut next = self.clone();
         // VMF-10: picking another type replaces the whole stack; editing
         // the active falloff's fields keeps what was added on top.
-        let same_kind = matches!((self.spatial_falloff, field), (Some(a), Some(b))
-            if std::mem::discriminant(&a) == std::mem::discriminant(&b));
+        let same_kind =
+            matches!((self.spatial_falloff, field), (Some(a), Some(b)) if a.same_kind(b));
         if !same_kind {
             next.added_falloffs.clear();
             next.spatial_falloff_mix = MixMode::default();
@@ -102,7 +102,9 @@ impl Editor {
         if self.spatial_falloff.is_none() {
             return Err("Pick a falloff first".into());
         }
-        // FO-32: no effect on the first layer, so nothing re-applies.
+        // FO-32: no effect on the first layer, so nothing re-applies. With
+        // Element Move it sits on the tool's own falloff, and the next
+        // grab reads it (EMV-41).
         self.spatial_falloff_mix = mix;
         Ok(())
     }

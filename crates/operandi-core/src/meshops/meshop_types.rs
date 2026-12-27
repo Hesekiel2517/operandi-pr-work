@@ -106,6 +106,10 @@ pub struct Source {
     /// Source local → this item's local in the source's setup (rest)
     /// pose (ACS-API-31): the skin's bind pose (skin.rs).
     pub rest: DMat4,
+    /// A Particles item's simulated points now (world space), with what
+    /// they carry (velocity, size, values); `mesh` is then those points.
+    /// `None` for any other item. The Python Mesh Op reads it.
+    pub points: Option<std::sync::Arc<crate::physics_particles::PointData>>,
 }
 impl Source {
     /// The source's mesh moved into the reading item's space. Vertex
@@ -141,6 +145,11 @@ impl Linked {
                     && match (&a.source, &b.source) {
                         (Ok(x), Ok(y)) => {
                             Shared::same(&x.mesh, &y.mesh)
+                                && match (&x.points, &y.points) {
+                                    (Some(p), Some(q)) => std::sync::Arc::ptr_eq(p, q),
+                                    (None, None) => true,
+                                    _ => false,
+                                }
                                 && x.to_local == y.to_local
                                 && x.world == y.world
                                 && x.rest == y.rest
@@ -334,6 +343,10 @@ pub trait OpDef: Send + Sync {
     }
     /// The Properties form, in order. Every saved value has a field.
     fn fields(&self) -> &[Field];
+    /// Reserved values kept in files but refused as edits until implemented.
+    fn unsupported_fields(&self) -> &[&str] {
+        &[]
+    }
     /// Every value at its default (MO-40: the direct tool's defaults).
     fn defaults(&self) -> serde_json::Value;
     /// Values saved at `version`, checked and upgraded to this version, or
@@ -444,6 +457,8 @@ pub fn field_links(fields: &[Field], values: &serde_json::Value) -> Vec<u64> {
 pub trait TypedOp: Serialize + DeserializeOwned + Default + Send + Sync + 'static {
     /// Older versions remain readable through serde defaults and aliases.
     const VERSION: u32 = 1;
+    /// Reserved values that have no implemented effect.
+    const UNSUPPORTED_FIELDS: &'static [&'static str] = &[];
     fn validate(&self) -> Result<()> {
         Ok(())
     }
@@ -537,6 +552,9 @@ impl<T: TypedOp> OpDef for Typed<T> {
     }
     fn fields(&self) -> &[Field] {
         &self.fields
+    }
+    fn unsupported_fields(&self) -> &[&str] {
+        T::UNSUPPORTED_FIELDS
     }
     fn defaults(&self) -> serde_json::Value {
         serde_json::to_value(T::default()).unwrap_or(serde_json::Value::Null)
@@ -634,6 +652,9 @@ impl OpDef for WithElement {
     }
     fn fields(&self) -> &[Field] {
         self.inner.fields()
+    }
+    fn unsupported_fields(&self) -> &[&str] {
+        self.inner.unsupported_fields()
     }
     fn defaults(&self) -> serde_json::Value {
         self.inner.defaults()

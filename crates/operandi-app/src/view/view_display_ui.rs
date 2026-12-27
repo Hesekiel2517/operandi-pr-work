@@ -2,7 +2,7 @@
 //! (view_display.rs holds the settings and their rules).
 use crate::unavailable::Gate;
 use crate::*;
-use view_display::{Group, Include, ShowVertices, Style};
+use view_display::{Group, Include, Overlay, ShowVertices, Style};
 
 /// Save Viewport Preset… or Delete Preset…, in the shared form dialog
 /// (UIC-80..99).
@@ -52,6 +52,14 @@ impl Operandi {
             self.display
                 .group(active)
                 .map(|g| self.display.effective(g, self.editor.scene.selection.mode))
+                .map(|mut g| {
+                    // A playblast leaves the wire over a filled style out
+                    // (TL-71), as the graphics-card path does.
+                    if self.playblasting() && !g.style.is_lines() {
+                        g.overlay = Overlay::None;
+                    }
+                    g
+                })
         })
     }
 

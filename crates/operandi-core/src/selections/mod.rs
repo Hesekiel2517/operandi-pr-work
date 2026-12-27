@@ -2,6 +2,7 @@
 //! from the crate root with `#[path]`; the root re-exports them, so
 //! `crate::<module>` paths still work.
 
+pub mod borrowed_selection;
 pub mod click_select;
 pub mod element_state;
 pub mod instance_select;

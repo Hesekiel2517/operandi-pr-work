@@ -9,6 +9,7 @@ three places:
 |---|---|
 | A step in the **Mesh Stack** | A `[[meshop]]` with `effect = "mesh"` (API 4) or `data = "full"` (API 2 and 3). See [mesh operations](mesh-operations.md#steps-that-get-the-whole-mesh). |
 | A modeling tool | A `[[tool]]` (API 4). See [modeling tools](tools.md). |
+| A falloff | A `[[falloff]]` (API 4). It reads the mesh and answers weights. See [falloffs](falloffs.md). |
 | A command, a timer or a script | `operandi.mesh_read()` and `operandi.mesh_write(mesh)` |
 
 One rule holds everywhere: **what you leave alone stays as it is.** Change
@@ -156,8 +157,11 @@ You only need this to read a mesh without Python. The layout is a header, a
 table with one 64-byte entry per stream, and the streams. All numbers are
 little-endian and every stream starts at a multiple of 8. The exact fields
 and stream numbers are in
-[`mesh_packet.rs`](https://github.com/operandi3d/operandi/blob/main/crates/operandi-kit-api/src/mesh_packet.rs),
-under the MIT license.
+[`mesh_packet.rs`](https://github.com/operandi3d/operandi/blob/main/crates/operandi-kit-api/src/mesh_packet.rs)
+and, for C and C++, in
+[`operandi_mesh_packet.h`](https://github.com/operandi3d/operandi/blob/main/crates/operandi-kit-api/include/operandi_mesh_packet.h),
+both under the MIT license. [Tools in C or C++](native-tools.md) shows how
+a compiled kit reads and writes one.
 
 - Each entry says which mesh it is for (0 is the main one, then the linked
   items), what it is, whether it has a row per point, polygon, corner or

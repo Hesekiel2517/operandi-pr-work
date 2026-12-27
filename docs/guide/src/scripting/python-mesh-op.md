@@ -68,6 +68,11 @@ def run(mesh, channels):
   `.name`. It carries the input's parts, kinds, UVs and vertex maps as
   well, so `inputs[0].copy()` is a whole copy. Use it to bend along a
   curve or copy another mesh.
+- `particles` lists the inputs that are point sources: a physics
+  **Particles** item, or a mesh that is only points (a point cloud for a
+  Replicator). Each is a list of particles in this item's space, and
+  `inputs[0].particles` gives the same for any input. See
+  [Particles](#particles).
 
 Return a new `Mesh` to replace the mesh below. To move points only, edit
 `mesh.points` and return `None`: when the polygons stay the same, the
@@ -142,7 +147,14 @@ the top, and **Apply Script** adds any that are missing:
 One `name: type = value` per line, with an optional label in quotes.
 The types are `float`, `integer`, `boolean`, `string`, `distance`
 (metres), `angle` (radians, shown in degrees), `percent` (a fraction,
-shown as a percentage), `xyz` and `rgb`.
+shown as a percentage), `xyz`, `rgb` and `gradient`.
+
+A `gradient` channel is a curve: `channels["lift"](x)` gives its value
+at `x`. Write its keys as `(input, output)` pairs, which run in straight
+lines (`lift: gradient = [(0.0, 0.0), (1.0, 1.0)]`), and edit them in
+**Properties** on the curve strip or in the key list below it, where
+each key's shape can be Smooth, Linear or Stepped. A gradient channel
+can't be keyed.
 
 You can also add one with **New Channel**, **Type** and **Add Channel**,
 and take one away with **Remove Channel**.
@@ -167,6 +179,41 @@ In Properties, each number row of an operation (these channels and the
 operation's own numbers) has a key light and a haul cell at its left,
 so you can key it, or pick it for [Channel Haul](../animation/channel-haul.md)
 and drag it in a 3D view.
+
+## Particles
+
+Link a **Particles** item, or a mesh of points, under **Inputs**, and
+`particles` hands the script its points, one list per source:
+
+```python
+def run(mesh, channels):
+    out = Mesh()
+    for system in particles:
+        for p in system:
+            v = out.add_point(p["pos"])
+            out.rotations[v] = p["rotation"]
+    return out
+```
+
+Each particle is a dict, in this item's space:
+
+| Key | What it is |
+| --- | --- |
+| `pos`, `position` | Where it is, `(x, y, z)` in metres. |
+| `velocity` | How fast it moves, metres a second (0 for a mesh). |
+| `id` | Its number, which stays with it from frame to frame. |
+| `size`, `scale` | Its size (1 = the system's **Radius**), and per axis. |
+| `rotation` | Its turn as XYZ angles in radians, as `mesh.rotations` holds them. |
+| `orientation` | The same turn as a quaternion `(x, y, z, w)`. |
+| `matrix` | Its three axes, scaled, as rows. |
+| any other name | A value the source carries: a simulation value such as `age`, or a mesh's weight map. |
+
+A Particles item gives its particles at the current time, so the
+operation plays with the simulation. A mesh's points come with the
+**Replicator** maps it has (**Replica Rotation**, **Replica Scale**,
+**Replica Id**), and don't move. `system.positions`,
+`system.velocities` and the other columns give the same data as lists,
+which is quicker for many particles.
 
 ## Secondary motion
 
@@ -254,10 +301,15 @@ bakes a state script correctly from its first frame.
 ## Examples
 
 **Load Preset** has these: **Color Gradient**, **Curve Deform**,
-**Falloff Weight**, **Fish Scales**, **Flip Poly**, **Jiggle Follow**,
-**Jitter**, **Matrix**, **Pyramid**, **Rail Curve**, **Replicator Merge**,
-**Spikes**, **Triangle**, **Vertex Maps** and **Wave**. Curve Deform,
-Rail Curve and Replicator Merge need an item under **Inputs**.
+**Detriangulate**, **Falloff Weight**, **Fish Scales**, **Flip Poly**,
+**Gradient Channel**, **Icosahedron**, **Jiggle Follow**, **Jitter**,
+**Matrix**, **Particle to Vert**, **Plexus**, **Pyramid**, **Rail Curve**,
+**Recaman's Sequence**, **ReOrient Mesh**, **Replicator Merge**,
+**Spikes**, **Spin Edge**, **Triangle**, **Vertex Maps** and **Wave**.
+Curve Deform, Rail Curve and Replicator Merge need an item under
+**Inputs**; Particle to Vert and Plexus need a Particles item or a mesh
+of points there. Spin Edge works on pairs of polygons picked with the
+operation's **Selection**.
 
 ## Approving scripts
 

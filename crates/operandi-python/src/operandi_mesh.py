@@ -1516,7 +1516,7 @@ _TOLD = ("current_uvs", "selected", "selected_element", "falloff", "mirror_point
 
 
 class Context:
-    """What a Mesh Stack step or a tool runs in.
+    """What a Mesh Stack step, a tool or a falloff runs in.
 
     time           the scene time in seconds, or None for one that doesn't
                    say `time = true`
@@ -1525,6 +1525,8 @@ class Context:
     symmetry       the mirror plane, in the item's space: `normal`, `offset`
                    and `mirror(point)`. None while Symmetry is off or
                    without that layer.
+    mode           a falloff's: what is being selected, "point", "edge",
+                   "polygon" or "item". None for the others
 
     An event tool also has:
 
@@ -1535,8 +1537,10 @@ class Context:
     to_item(p)     a point of the world in the space of `mesh`
     to_world(p)    and back"""
 
-    def __init__(self, time, action_center=None, symmetry=None, mesh=None, item=None, world=None):
+    def __init__(self, time, action_center=None, symmetry=None, mesh=None, item=None, world=None,
+                 mode=None):
         self.mesh = mesh
+        self.mode = mode
         self.state = None
         self.item = item
         self._world = world
@@ -1658,18 +1662,31 @@ def _forget(numbers):
         _inputs.pop(number, None)
 
 
-def _run_tool(function, data, values, seconds, tool):
-    """Calls a kit's tool. `data` is empty for a mesh that was sent before."""
-    number = tool["input"]
+def _input(data, number):
+    """The mesh of a packet. `data` is empty for one that was sent before."""
     if data:
         _inputs[number] = data
-    mesh = Mesh._read(_inputs[number])
+    return Mesh._read(_inputs[number])
+
+
+def _run_tool(function, data, values, seconds, tool):
+    """Calls a kit's tool."""
+    mesh = _input(data, tool["input"])
     told = mesh._picked()
     answer = _answer(mesh, function(mesh, values, Context(seconds, **tool["context"])))
     same = answer._basis == mesh._basis
     # Only a selection the tool made itself; Operandi follows the old one.
     picked = answer._picked() != told if same else answer.selected is not None
     return answer._write(same, picked)
+
+
+def _run_weights(function, data, values, tool):
+    """Calls a kit's falloff; its weights as bytes. Operandi checks them."""
+    mesh = _input(data, tool["input"])
+    answer = function(mesh, values, Context(None, **tool["context"]))
+    if answer is None or isinstance(answer, (_Mapping, str)):
+        raise TypeError(f"return a weight for every point, not {type(answer).__name__}")
+    return _flat(answer, "d", 1, "weights").tobytes()
 
 
 class Hit:

@@ -76,7 +76,7 @@ impl MpmWorld {
         else {
             return false;
         };
-        let (law, law_a, law_b) = law_numbers(&run.law);
+        let (law, law_a, law_b, law_c) = law_numbers(&run.law);
         let job = GpuJob {
             params: GpuParams {
                 dims: [dims[0], dims[1], dims[2]],
@@ -90,6 +90,7 @@ impl MpmWorld {
                 law_a,
                 law_b,
                 grip: d.adhesion * dx * dx * dt / (d.density * dx * dx * dx) * (dt / dx),
+                law_c,
             },
             substeps,
             iterations,
@@ -266,18 +267,19 @@ fn node_gap(
 }
 
 /// The shader's law number and its two values.
-fn law_numbers(law: &Law) -> (u32, f32, f32) {
+fn law_numbers(law: &Law) -> (u32, f32, f32, f32) {
     match *law {
-        Law::Liquid { .. } => (0, 0.0, 0.0),
+        Law::Liquid { .. } => (0, 0.0, 0.0, 0.0),
         Law::Snow {
             compression,
             stretch,
+            hardening,
             ..
-        } => (1, compression, stretch),
+        } => (1, compression, stretch, hardening),
         Law::DruckerPrager {
             alpha, cohesion, ..
-        } => (2, alpha, cohesion),
-        Law::Elastic { .. } => (3, 0.0, 0.0),
+        } => (2, alpha, cohesion, 0.0),
+        Law::Elastic { .. } => (3, 0.0, 0.0, 0.0),
     }
 }
 

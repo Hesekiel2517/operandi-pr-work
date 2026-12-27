@@ -21,6 +21,9 @@ pub(crate) const VIEW3D: &[(&str, &str)] = &[
     ("view3d.fadedGridAxes", key::GRID_AXES),
     ("view3d.showLocators", key::LOCATORS),
     ("view3d.showTextureLocators", key::TEXTURE_LOCATORS),
+    // GS-44: Operandi names until the command-name map has the reference's.
+    ("operandi.view3d.showPivots", key::PIVOTS),
+    ("operandi.view3d.showCenters", key::CENTERS),
     ("view3d.showLightIllumination", key::SCENE_LIGHTING),
     ("view3d.showSelections", key::SELECTIONS),
     ("view3d.selectedNormals", key::SELECTION_NORMALS),
@@ -32,6 +35,9 @@ pub(crate) const VIEW3D: &[(&str, &str)] = &[
     ("operandi.view3d.backdropOverlay", key::BACKDROP_OVERLAY),
     // An Operandi extra (Jason, 2026-11-14): hide the symmetry plane outline.
     ("operandi.view3d.showSymmetryPlane", key::SYMMETRY_PLANE),
+    // Operandi extras, moved here from Work Plane Settings.
+    ("operandi.view3d.showGroundAxes", key::GROUND_AXES),
+    ("operandi.view3d.showPlaneBadge", key::PLANE_BADGE),
     ("view3d.useTrackball", key::TRACKBALL),
     ("view3d.orbitSelected", key::ORBIT_SELECTED),
     ("view3d.gnzAmbientIntensity", key::AMBIENT_INTENSITY),
@@ -40,6 +46,10 @@ pub(crate) const VIEW3D: &[(&str, &str)] = &[
     ("view3d.pointSize", key::POINT_SIZE),
     ("view3d.showSelectionRollover", key::ROLLOVERS),
     ("view3d.meshSmoothing", key::SMOOTHING),
+    // GS-45: an Operandi name until the command-name map has the reference's.
+    ("operandi.view3d.showDisplacements", key::DISPLACEMENTS),
+    ("operandi.view3d.useShaderTree", key::USE_SHADER_TREE),
+    ("operandi.view3d.useTexture", key::USE_TEXTURE),
     ("view3d.showGnzShadows", key::SHADOWS),
     ("view3d.showUVBounds", key::UV_SEAMS),
     ("view3d.showweights", key::WEIGHTS),

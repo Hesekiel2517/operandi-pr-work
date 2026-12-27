@@ -188,6 +188,36 @@ pub(crate) struct SurfaceSource {
     pub(crate) values: Vec<(String, Vec<f32>)>,
 }
 
+impl SurfaceSource {
+    /// Only the points `only` keeps, by their value of its name.
+    pub(crate) fn only_where(self, only: &crate::point_filter::PointFilter) -> Self {
+        let n = self.points.len();
+        let values = (self.values.iter())
+            .find(|(name, _)| *name == only.value)
+            .map(|(_, v)| v.as_slice());
+        let keep = only.keep_mask(n, values);
+        Self {
+            points: kept_of(self.points, &keep),
+            sizes: kept_of(self.sizes, &keep),
+            values: (self.values.into_iter())
+                .map(|(name, v)| (name, kept_of(v, &keep)))
+                .collect(),
+        }
+    }
+}
+
+/// The entries of `list` that `keep` holds true for; `list` as it is when
+/// it isn't one per point.
+fn kept_of<T>(list: Vec<T>, keep: &[bool]) -> Vec<T> {
+    if list.len() != keep.len() {
+        return list;
+    }
+    (list.into_iter().zip(keep))
+        .filter(|(_, k)| **k)
+        .map(|(x, _)| x)
+        .collect()
+}
+
 impl SurfaceJob {
     pub(crate) fn new(source: SurfaceSource, settings: &ParticleSurface, world: DMat4) -> Self {
         let SurfaceSource {

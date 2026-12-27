@@ -106,6 +106,31 @@ fn run_tool(
     bytes_of(&answer)
 }
 
+/// A kit's falloff: `(mesh, values, context)`, for a weight at every point.
+pub(crate) fn falloff(
+    callback: &Py<PyAny>,
+    arguments: &serde_json::Value,
+    packet: &[u8],
+) -> Result<Vec<u8>, String> {
+    Python::attach(|py| {
+        let run = || {
+            let (function, tool) = (callback.bind(py), &arguments["tool"]);
+            if tool.get("forget").is_some() {
+                return run_tool(function, packet, &serde_json::Value::Null, None, tool);
+            }
+            let json = py.import("json")?;
+            let read = |value: &serde_json::Value| json.call_method1("loads", (value.to_string(),));
+            let data = PyBytes::new(py, packet);
+            let answer = py.import("operandi_mesh")?.call_method1(
+                "_run_weights",
+                (function, data, read(&arguments["values"])?, read(tool)?),
+            )?;
+            bytes_of(&answer)
+        };
+        run().map_err(|e| short(py, &e))
+    })
+}
+
 /// A worker kit's selection step (`[[selection_op]]`):
 /// `(mesh, values, context)`, answering what it picks.
 pub(crate) fn selection(

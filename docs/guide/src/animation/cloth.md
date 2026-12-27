@@ -32,6 +32,8 @@ A soft body is a closed mesh that keeps its form: it falls, lands, wobbles and t
 
 **Keep Shape** (0 to 1) is how strongly it pulls back to its start shape each frame: 0 is plain cloth, 1 is almost rigid. Lower values wobble more. For a squashy ball that also stays round, add some **Pressure**.
 
+To throw it, give it a **Start Velocity**, the same as a rigid body's: X 4 sends it off sideways at 4 m/s on the first frame, and gravity takes over from there.
+
 ## Pin points
 
 Pinned points don't fall: they move with the item.
@@ -50,7 +52,7 @@ Points can also hang on a rigid body: a rope on a crane's hook with a load at it
 2. Select the cloth's points to attach.
 3. On the Cloth tab, under **Attachments**, pick the body and choose **Attach Selected Points**.
 
-The points move with the body. On a Dynamic body the pull goes both ways: a load hangs from its rope, swings on it and stretches it no further than the rope is long, and a cloth tied to a box drags the box along. Each attached body gets a weight map (**Attach** and the body's id), so you can paint it too. **Detach** takes all of a body's points off again. An attached point isn't pinned, and a point hangs on one body only. Ropes, cloth and soft bodies all attach the same way.
+The points move with the body. On a Dynamic body the pull goes both ways: a load hangs from its rope, swings on it and stretches it no further than the rope is long, and a cloth tied to a box drags the box along. Each attached body gets a weight map (**Attach** and the body's id), so you can paint it too. **Detach** takes all of a body's points off again. An attached point isn't pinned, and a point hangs on one body only. A cloth doesn't collide with a body it is attached to, and cloths attached to the same body don't collide with each other, so leaves rooted in a lettuce core can start inside it and inside each other. They can also pass through each other further out. Ropes, cloth and soft bodies all attach the same way.
 
 The command is `operandi.physics.cloth.attach body:<item>` (`points:`, `map:`, `attached:false`).
 
@@ -61,6 +63,7 @@ The command is `operandi.physics.cloth.attach body:<item>` (`points:`, `map:`, `
 | **Enable**, **Solver** | Simulate it or not, and which Dynamics Solver does. |
 | **Mass** | kg per square metre: 0.1 to 0.3 for cotton, more for heavy fabric. |
 | **Gravity Scale** | How much of the solver's gravity pulls. |
+| **Start Velocity** | m/s the cloth or soft body has on the start frame, in world space: a ball thrown at a wall. Pinned and attached points don't take it; they follow their item or body. |
 | **Damping** | How fast motion dies down. |
 | **Substeps** | Small steps per frame: more makes stiffer, steadier cloth and a slower simulation. |
 | **Method** | How each step works out the cloth. **XPBD**, the default, is fast; stiff cloth needs many substeps. **VBD** takes a few passes per step and keeps stiff cloth stiff with fewer substeps. Switching makes the cache out of date. |
@@ -74,7 +77,8 @@ The command is `operandi.physics.cloth.attach body:<item>` (`points:`, `map:`, `
 | **Mass per Length** | kg per metre of the mesh's lines (ropes). |
 | **Drag**, **Drag Along** | Air pushing against the cloth's face (it flutters and floats) and along it. |
 | **Collide**, **Friction** | Rest on the physics bodies, and how much it slides on them and, with **Self Collision**, on itself. |
-| **Push Bodies** | The cloth pushes the Dynamic bodies it touches: a sheet that lands on a light box nudges it, a soft ball knocks a stack over, a heavy blanket presses on what it lies on. A body much lighter than the cloth is carried along at the cloth's speed. With a Liquid whose Push Bodies is on too, cloth and water push each other: water can't flow through the cloth (a hammock holds what is poured in, a sheet swept through a tank pushes the water ahead), a light sheet floats on the water, water resting on cloth weighs it down, and a current drags cloth along. With sand, snow, soil or another material whose Push Bodies is on too, the material can't pass through the cloth either: sand poured on a sheet stays on it and weighs it down, and a sheet dragged through a heap pushes the sand ahead. Two cloths that both have it on meet each other too: a sheet dropped on a hammock lies on it and weighs it down, a flag can't pass through a curtain. On for a new cloth; a cloth from a file saved before it was there leaves the bodies alone, as it did then. |
+| **Push Bodies** | The cloth pushes the Dynamic bodies it touches: a sheet that lands on a light box nudges it, a soft ball knocks a stack over, a heavy blanket presses on what it lies on. A body much lighter than the cloth is carried along at the cloth's speed. With a Liquid whose Push Bodies is on too, cloth and water push each other: water can't flow through the cloth (a hammock holds what is poured in, a sheet swept through a tank pushes the water ahead), a light sheet floats on the water, water resting on cloth weighs it down, and a current drags cloth along. With sand, snow, soil or another material whose Push Bodies is on too, the material can't pass through the cloth either: sand poured on a sheet stays on it and weighs it down, and a sheet dragged through a heap pushes the sand ahead. On for a new cloth; a cloth from a file saved before it was there leaves the bodies alone, as it did then. |
+| **Meet Cloths** | Two cloths that both have it on meet each other: a sheet dropped on a hammock lies on it and weighs it down, a flag can't pass through a curtain, and soft balls thrown at each other bounce apart without passing through. It doesn't need **Push Bodies**, but it needs **Collide**. On for a new cloth; a cloth from a file saved before it was there meets other cloths only if its **Push Bodies** is on, as it did then. |
 | **Thickness** | How far the cloth keeps from bodies and, with **Self Collision**, from itself. |
 | **Self Collision** | Folds of the cloth don't pass through each other: each point keeps out of the cloth's other polygons and each edge out of its other edges, by twice the **Thickness**. It costs time on large cloth that piles up. |
 
@@ -126,12 +130,12 @@ A tear checks the cloth at the end of each frame and opens a gap one polygon wid
 
 ## Good to know
 
-- With **Push Bodies** off, cloth pushes nothing: bodies move it, it doesn't move bodies, and liquid and sand run through it.
+- With **Push Bodies** off, cloth pushes nothing: bodies move it, it doesn't move bodies, and liquid and sand run through it. It still meets other cloths while **Meet Cloths** is on.
 - With liquid, the cloth meets the water as it was a frame before: a sheet that moves fast against water can let a few drops through. The cloth's own buoyancy comes from its Thickness. Ropes don't meet liquid or sand yet.
 - A closed cloth with liquid inside (**Push Bodies** on both) holds it: the liquid can't be squeezed, so the cloth keeps room for it, and the liquid's weight hangs on whatever holds the cloth. A water balloon tied at the top keeps its water and its size. Once the cloth tears or burns open, the liquid runs out through the gap. The weight is spread over the whole cloth, not pressed hardest at the bottom, and air in a half-full cloth doesn't push back.
 - A pinned point doesn't push: only the cloth that moves freely does. Cloth doesn't push smoke yet.
-- Two cloths keep twice the moving cloth's Thickness apart. One feels the other's weight a frame late, and ropes don't meet cloth yet. While one cloth pushes another, its points carry the push in the values **pushedX**, **pushedY** and **pushedZ** (N·s) until the next frame.
-- For a heap much heavier than the cloth, use the **VBD** solver: an XPBD sheet holds the sand but keeps shaking under it. A clump that falls fast onto cloth stops on it more softly than it should.
+- Two cloths keep twice the moving cloth's Thickness apart. When cloths meet, the frame is cut into slices (one per substep, at most 20; 4 for XPBD cloth), and one feels the other's push a slice late. Ropes don't meet cloth yet. While one cloth pushes another, its points carry the push in the values **pushedX**, **pushedY** and **pushedZ** (N·s) until the next slice.
+- For a heap much heavier than the cloth, use the **VBD** solver: an XPBD sheet holds the sand but keeps shaking under it. A clump that falls fast onto cloth stops on it more softly than it should, and a heap far heavier than a sheet held only at its corners keeps bouncing up and down with it for a while.
 - In a render with motion blur, cloth blurs as it moves at its simulated speed (keep **Deformation Blur** on in its **Render** section).
 - The cloth uses the mesh without its Mesh Stack. With deformers or operations on it, simulate the mesh before them.
 - If you edit the mesh's points or polygons, the simulation runs again from the start.

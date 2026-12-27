@@ -200,3 +200,111 @@ fn sand_on_a_sheet_resumes_the_same() {
         assert_eq!(points(&straight, f), points(&loaded, f), "frame {f}");
     }
 }
+
+/// A square sheet of `n` × `n` points, `half` metres each way from the
+/// middle, `y` up, held only at its corners: loose enough to spring back
+/// under a heap.
+fn loose_sheet(n: usize, half: f32, y: f32) -> ClothDesc {
+    let at: Vec<Vec3> = (0..n * n)
+        .map(|p| {
+            let (i, j) = ((p % n) as f32, (p / n) as f32);
+            let step = 2.0 * half / (n - 1) as f32;
+            [-half + i * step, y, -half + j * step]
+        })
+        .collect();
+    let mut triangles = Vec::new();
+    for j in 0..n - 1 {
+        for i in 0..n - 1 {
+            let a = (j * n + i) as u32;
+            let (b, c, d) = (a + 1, a + n as u32, a + n as u32 + 1);
+            triangles.push([a, c, b]);
+            triangles.push([b, c, d]);
+        }
+    }
+    let mut desc = ClothDesc::new(ClothId(CLOTH), at, triangles);
+    desc.mass_per_area = 0.3;
+    desc.thickness = 0.01;
+    desc.stretch_compliance = 1.0e-5;
+    desc.bend_compliance = 0.5;
+    desc.damping = 0.1;
+    let last = (n - 1) as u32;
+    let n = n as u32;
+    desc.pinned = vec![0, last, last * n, last * n + last];
+    desc.solver = ClothSolver::VBD;
+    desc.push_bodies = true;
+    desc
+}
+
+/// A column of sand of radius `r` from `lo` to `hi` up, its points
+/// `spacing` apart, each moved a little off the lattice.
+fn column(spacing: f32, (r, lo, hi): (f32, f32, f32)) -> Vec<Vec3> {
+    // A fixed scatter, so every run starts the same.
+    let jitter = |k: u64| {
+        let x = k.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        ((x >> 40) as f32 / (1u64 << 24) as f32) - 0.5
+    };
+    let n = (r / spacing).ceil() as i32;
+    let m = ((hi - lo) / spacing).ceil() as i32;
+    let mut out = Vec::new();
+    let mut k = 0u64;
+    for j in 0..m {
+        for i in -n..=n {
+            for l in -n..=n {
+                k += 3;
+                let x = (i as f32 + jitter(k)) * spacing;
+                let z = (l as f32 + jitter(k + 1)) * spacing;
+                if x * x + z * z <= r * r {
+                    out.push([x, lo + (j as f32 + 0.5 + jitter(k + 2)) * spacing, z]);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The sand points more than a centimetre under the sheet point above
+/// them (`n` × `n` points, `half` each way).
+fn under_sheet(sim: &Simulation, f: i32, (n, half): (usize, f32)) -> usize {
+    let sheet = cloth(sim, f);
+    let cell = |x: f32| (((x + half) / (2.0 * half)) * (n - 1) as f32).round();
+    (points(sim, f).positions.iter())
+        .filter(|p| {
+            let (i, j) = (cell(p[0]), cell(p[2]));
+            if i < 0.0 || j < 0.0 || i > (n - 1) as f32 || j > (n - 1) as f32 {
+                return false;
+            }
+            p[1] < sheet.positions[j as usize * n + i as usize][1] - 0.01
+        })
+        .count()
+}
+
+#[test]
+fn a_heap_on_a_loose_sheet_stays_on_top() {
+    // Sand met the sheet once a frame where the frame before had left it;
+    // a light sheet that sprang back under the heap went through grains
+    // that had settled, and some ended up under it. Taking turns through
+    // the frame (stepper_slices.rs) none do.
+    let (n, half) = (25usize, 0.3f32);
+    let frames = 16;
+    let spacing = 0.012;
+    let mut sand = MpmDesc::new(
+        MpmId(crate::mpm_tests::MPM),
+        MpmMaterial::sand(),
+        MpmSource::Points {
+            points: column(spacing, (0.08, 0.56, 0.9)),
+        },
+        spacing,
+        [-0.45, 0.0, -0.45],
+        [0.45, 1.25, 0.45],
+    );
+    sand.push_bodies = true;
+    sand.friction = 0.5;
+    let mut setup = scene(sand, frames);
+    setup.cloths.push(loose_sheet(n, half, 0.55));
+    let sim = run(setup, frames);
+    for f in [8, 12, frames] {
+        let under = under_sheet(&sim, f, (n, half));
+        println!("frame {f}: {under} grains under the sheet");
+        assert_eq!(under, 0, "frame {f}: {under} grains got under the sheet");
+    }
+}

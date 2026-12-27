@@ -1,5 +1,5 @@
 //! Tool Properties of a kit's tool: a row per `[[tool.field]]`, in the
-//! manifest's order. The rows drive `Parameters::kit`, so typing, hauls,
+//! manifest's order. A kit's falloff has the same rows ([`value_row`]). The rows drive `Parameters::kit`, so typing, hauls,
 //! the value strip and `tool.attr` work as for Operandi's own tools.
 use crate::form::Unit;
 use crate::tool_form::{self as tf, Field, ToolForm};
@@ -14,10 +14,10 @@ pub(crate) fn kit_tool_form(tool: KitTool, f: &mut ToolForm<Parameters>) {
     let amounts = decl.amounts();
     for tool_field in &decl.fields {
         let field = &tool_field.field;
-        let Some(mut row) = row(field) else { continue };
-        if let Some(hint) = &field.hint {
-            row = row.tip(hint);
-        }
+        let key = &field.key;
+        let Some(mut row) = value_row(key, field, get(key), put(key)) else {
+            continue;
+        };
         // PF-03: the short view has what a drag changes, or every value of
         // a tool without drags.
         if amounts.is_empty() || amounts.contains(field.key.as_str()) {
@@ -43,18 +43,23 @@ fn put(key: &str) -> impl Fn(&mut Parameters, Value) + 'static {
     }
 }
 
-/// `None` for a kind the manifest reader doesn't let through.
-fn row(field: &MeshOpField) -> Option<Field<Parameters>> {
-    let MeshOpField { key, label, .. } = field;
-    let (get, put) = (get(key), put(key));
-    Some(match field.kind.as_str() {
-        "distance" => number(key, label, Unit::Distance, get, put),
-        "angle" => number(key, label, Unit::Angle, get, put),
-        "percent" => number(key, label, Unit::Percent, get, put),
-        "number" => number(key, label, Unit::Scalar, get, put),
-        "count" => count(field, get, put),
+/// The row of one value of a kit, known to the form as `id`. `None` for a
+/// kind the manifest reader doesn't let through.
+pub(crate) fn value_row<P: 'static>(
+    id: &str,
+    field: &MeshOpField,
+    get: impl Fn(&P) -> Value + 'static,
+    put: impl Fn(&mut P, Value) + 'static,
+) -> Option<Field<P>> {
+    let label = &field.label;
+    let row = match field.kind.as_str() {
+        "distance" => number(id, label, Unit::Distance, get, put),
+        "angle" => number(id, label, Unit::Angle, get, put),
+        "percent" => number(id, label, Unit::Percent, get, put),
+        "number" => number(id, label, Unit::Scalar, get, put),
+        "count" => count(id, field, get, put),
         "check" => tf::check(
-            key,
+            id,
             label,
             move |p| get(p).as_bool().unwrap_or_default(),
             move |p, on| put(p, json!(on)),
@@ -64,7 +69,7 @@ fn row(field: &MeshOpField) -> Option<Field<Parameters>> {
                 .zip(field.choices.iter().map(String::as_str))
                 .collect();
             tf::choice(
-                key,
+                id,
                 label,
                 &options,
                 move |p| get(p).as_u64().unwrap_or_default(),
@@ -72,24 +77,28 @@ fn row(field: &MeshOpField) -> Option<Field<Parameters>> {
             )
         }
         "text" => tf::text(
-            key,
+            id,
             label,
             move |p| get(p).as_str().unwrap_or_default().to_owned(),
             move |p, text| put(p, json!(text)),
         ),
         _ => return None,
+    };
+    Some(match &field.hint {
+        Some(hint) => row.tip(hint),
+        None => row,
     })
 }
 
 /// A number in the unit it is typed in; the kit gets metres, radians and
 /// fractions (1 is 100 %), as a Mesh Stack step does.
-fn number(
+fn number<P: 'static>(
     key: &str,
     label: &str,
     unit: Unit,
-    get: impl Fn(&Parameters) -> Value + 'static,
-    put: impl Fn(&mut Parameters, Value) + 'static,
-) -> Field<Parameters> {
+    get: impl Fn(&P) -> Value + 'static,
+    put: impl Fn(&mut P, Value) + 'static,
+) -> Field<P> {
     let shown = match unit {
         Unit::Angle => f64::to_degrees(1.),
         Unit::Percent => 100.,
@@ -110,14 +119,15 @@ fn number(
     )
 }
 
-fn count(
+fn count<P: 'static>(
+    key: &str,
     field: &MeshOpField,
-    get: impl Fn(&Parameters) -> Value + 'static,
-    put: impl Fn(&mut Parameters, Value) + 'static,
-) -> Field<Parameters> {
+    get: impl Fn(&P) -> Value + 'static,
+    put: impl Fn(&mut P, Value) + 'static,
+) -> Field<P> {
     let (least, most) = field.count_range();
     let mut row = tf::number(
-        &field.key,
+        key,
         &field.label,
         Unit::Count,
         move |p| get(p).as_f64().unwrap_or_default(),
