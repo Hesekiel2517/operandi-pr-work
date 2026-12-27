@@ -693,12 +693,7 @@ impl ClothWorld {
         let n = x.len();
         let mut prev = x.clone();
         let start = x.clone();
-        let (rest_points, piece): (Vec<Vector>, Vec<u32>) = if d.self_collide {
-            let rest = d.points.iter().map(|p| vector(*p)).collect();
-            (rest, crate::cloth_self::pieces(n, &run.edges))
-        } else {
-            (Vec::new(), Vec::new())
-        };
+        let (rest_points, piece) = self_rest(run, n);
         // Where each point would be this substep with nothing holding it
         // (after the forces, before the springs and the bodies).
         let mut predicted = x.clone();
@@ -1402,6 +1397,16 @@ fn tied_start(
             proj.is_inside || (p - proj.point).length() <= reach
         })
     })
+}
+
+/// What Self Collide compares against: each of the `n` points at rest and
+/// the piece of cloth it belongs to; empty without it.
+fn self_rest(run: &ClothRun, n: usize) -> (Vec<Vector>, Vec<u32>) {
+    if !run.desc.self_collide {
+        return (Vec::new(), Vec::new());
+    }
+    let rest = run.desc.points.iter().map(|p| vector(*p)).collect();
+    (rest, crate::cloth_self::pieces(n, &run.edges))
 }
 
 fn hold_rods(
