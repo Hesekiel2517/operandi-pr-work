@@ -154,30 +154,23 @@ fn scale_y_follows_the_edges_of_a_stretched_item() {
     }
 }
 
-/// Y along each edge and Z its normal, on its positive side among several
-/// (LCE-33: these polygons face down); alone, the measured table has it.
+/// The single-edge table (LCE), which every one of several edges has too.
 #[test]
-fn every_edge_has_y_along_itself() {
+fn every_edge_has_its_own_single_edge_frame() {
     let e = strips(&on_the_ground());
     let item = e.scene.active().unwrap();
     let moved = [0, 1, 4, 5, 8, 9].into_iter().collect();
     let clusters = local_clusters(&item.mesh, &moved, &e.scene.selection);
-    let want = [DVec3::X, DVec3::Z, thirty()];
-    for (i, (piece, y)) in clusters.pieces.iter().zip(want).enumerate() {
+    let want = [
+        (DVec3::NEG_Z, DVec3::X),
+        (DVec3::X, DVec3::Z),
+        (DVec3::new(0.5, 0., -thirty().x), thirty()),
+    ];
+    for (i, (piece, (x, y))) in clusters.pieces.iter().zip(want).enumerate() {
         let axes = piece.axes.unwrap();
+        close(axes.x_axis, x, &format!("X of edge {i}"));
         close(axes.y_axis, y, &format!("Y of edge {i}"));
-        close(axes.z_axis, DVec3::Y, &format!("Z of edge {i}"));
-        close(axes.x_axis, y.cross(DVec3::Y), &format!("X of edge {i}"));
-    }
-    let table = [DVec3::NEG_Z, DVec3::X, DVec3::new(0.5, 0., -thirty().x)];
-    for (i, (strip, x)) in on_the_ground().into_iter().zip(table).enumerate() {
-        let e = strips(&[strip]);
-        let item = e.scene.active().unwrap();
-        let moved = [0, 1].into_iter().collect();
-        let alone = local_clusters(&item.mesh, &moved, &e.scene.selection).pieces[0];
-        let axes = alone.axes.unwrap();
-        close(axes.x_axis, x, &format!("X of edge {i} alone"));
-        close(axes.z_axis, DVec3::NEG_Y, &format!("Z of edge {i} alone"));
+        close(axes.z_axis, DVec3::NEG_Y, &format!("Z of edge {i}"));
     }
 }
 
@@ -215,10 +208,11 @@ fn rotate_does_the_same_to_every_edge() {
     }
 }
 
-/// LCE-33: two parallel edges move and turn the same way, whichever way
-/// their polygons face.
+/// LCE-33: two parallel edges turn the same way, whichever way their
+/// polygons face. Move Z still pushes each out along its own normal, so
+/// edges on opposite walls go apart (LCE-10), and Move Y along itself.
 #[test]
-fn parallel_edges_move_and_turn_the_same_way() {
+fn parallel_edges_turn_together_and_move_along_their_normals() {
     for (up, facing) in [
         (DVec3::Y, DVec3::Y),
         (DVec3::Y, DVec3::NEG_Y),
@@ -226,39 +220,39 @@ fn parallel_edges_move_and_turn_the_same_way() {
         // A cube edge's normal: two parts tie for the largest.
         (DVec3::new(0., 1., -1.), DVec3::new(0., -1., 1.)),
     ] {
+        let (up, facing) = (up.normalize(), facing.normalize());
         let at = DVec3::splat(3.);
-        let mut e = strips(&[
-            (DVec3::ZERO, DVec3::X, up.normalize()),
-            (at, at + DVec3::X, facing.normalize()),
-        ]);
+        let mut e = strips(&[(DVec3::ZERO, DVec3::X, up), (at, at + DVec3::X, facing)]);
         for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
-            let what = format!("{facing} along {axis}");
             let p = apply(&mut e, Tool::Rotate, axis * 30.);
-            close(p[5] - p[4], p[1] - p[0], &format!("turned, {what}"));
-            let p = apply(&mut e, Tool::Move, axis);
-            close(p[4] - at, p[0], &format!("moved, {what}"));
+            close(p[5] - p[4], p[1] - p[0], &format!("{facing} about {axis}"));
+        }
+        for (delta, first, second) in [
+            (DVec3::X, DVec3::X.cross(up), DVec3::X.cross(facing)),
+            (DVec3::Y, DVec3::X, DVec3::X),
+            (DVec3::Z, up, facing),
+        ] {
+            let p = apply(&mut e, Tool::Move, delta);
+            close(p[0], first, &format!("{up} moved {delta}"));
+            close(p[4], at + second, &format!("{facing} moved {delta}"));
         }
     }
 }
 
-/// Rounding noise in a normal whose parts tie never flips an edge's Z.
+/// Rounding noise in a normal whose parts tie never turns two edges with
+/// the same normal against each other.
 #[test]
-fn a_tied_normal_keeps_its_side_under_rounding_noise() {
-    let z_of = |normal: DVec3| {
-        let e = strips(&[
-            (DVec3::ZERO, DVec3::X, normal),
-            (DVec3::Z * 5., DVec3::Z * 5. + DVec3::X, DVec3::Y),
-        ]);
-        let moved = [0, 1, 4, 5].into_iter().collect();
-        let mesh = &e.scene.active().unwrap().mesh;
-        let clusters = local_clusters(mesh, &moved, &e.scene.selection);
-        clusters.pieces[0].axes.unwrap().z_axis
-    };
+fn a_tied_normal_turns_the_same_under_rounding_noise() {
     let tied = DVec3::new(0., 1., -1.).normalize();
-    for noise in [-1e-13, 0., 1e-13] {
+    let at = DVec3::splat(3.);
+    for noise in [-1e-13, 1e-13] {
         for side in [1., -1.] {
-            let z = z_of((tied + DVec3::new(0., noise, noise)) * side);
-            assert!((z - tied).length() < 1e-9, "{noise} {side}: {z:?}");
+            let noisy = (tied + DVec3::new(0., noise, noise)) * side;
+            let mut e = strips(&[(DVec3::ZERO, DVec3::X, tied), (at, at + DVec3::X, noisy)]);
+            for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
+                let p = apply(&mut e, Tool::Rotate, axis * 30.);
+                close(p[5] - p[4], p[1] - p[0], &format!("{noise} {side} {axis}"));
+            }
         }
     }
 }

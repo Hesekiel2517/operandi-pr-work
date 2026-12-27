@@ -613,7 +613,7 @@ fn piece(cloud: &[DVec3], center: DVec3, up: Option<DVec3>, only: bool, edges: b
     let own_normal = only.then_some(up).flatten();
     let line = (edge.is_none() && is_line(cloud)).then(|| line_direction(cloud));
     let (axes, normal_z) = match (edge, line, up) {
-        (Some(frame), _, _) => (Some(frame), Some(NormalFrame::Edge { only })),
+        (Some(frame), _, _) => (Some(frame), Some(NormalFrame::Edge)),
         (None, Some(_), _) => (None, None),
         (None, None, Some(normal)) if cloud.len() == 1 => (lone_point_axes(normal), None),
         (None, None, _) => match single_piece_axes(cloud, up, own_normal) {
@@ -628,30 +628,30 @@ fn piece(cloud: &[DVec3], center: DVec3, up: Option<DVec3>, only: bool, edges: b
         voted: up.is_some(),
         selection_signs: true,
         normal_z,
-        turn: axes.map(|f| turn_frame(f, edge.is_some())),
+        turn: match edge {
+            Some(frame) => Some(turn_frame(edge_z_positive(frame), true)),
+            None => axes.map(|f| turn_frame(f, false)),
+        },
     }
 }
 
-/// LCE-30, LCE-33 (our own rules, deliberate differences; Jason,
-/// 2026-12-26, #2178): a lone edge has Y along it however many pieces there
-/// are, so one Scale Y stretches each of several edges along itself.
-///
-/// - The `only` piece: AFS-16, Z the normal as it faces.
-/// - One of several: Z points to its positive side (AFS-02), as a polygon
-///   piece's does, so parallel edges on opposite walls move and turn the
-///   same way. (Measured: Z keeps facing outward there.)
+/// LCE-30 (our own rule, a deliberate difference; Jason, 2026-12-26,
+/// #2178): a lone edge has the frame it gets when it is selected alone
+/// (AFS-16), Y along it, so one Scale Y stretches each of several edges
+/// along itself. Z is its normal as it faces, so Move Z pushes edges on
+/// opposite walls apart, as measured (LCE-10).
 ///
 /// A wire edge, or one whose polygons' normals cancel, has no normal: among
-/// several it gets `wire_edge_axes` (LCE-Q02), alone it keeps AC-73.
+/// several it gets `wire_edge_axes` (LCE-Q02), as the `only` piece it keeps
+/// AC-73.
 fn lone_edge_axes(a: DVec3, b: DVec3, up: Option<DVec3>, only: bool) -> Option<DMat3> {
-    let own = up.and_then(|normal| crate::selection_axes::edge_frame(a, b, normal));
-    if only {
-        return own;
-    }
-    own.or_else(|| wire_edge_axes(b - a)).map(edge_z_positive)
+    up.and_then(|normal| crate::selection_axes::edge_frame(a, b, normal))
+        .or_else(|| (!only).then(|| wire_edge_axes(b - a)).flatten())
 }
 
-/// An edge frame with Z on its positive side (LCE-33): Y stays, X = Y × Z.
+/// An edge frame with Z on its positive side (AFS-02), Y kept, X = Y × Z:
+/// what its turn is worked out from, as a polygon piece's is, so parallel
+/// edges on opposite walls turn the same way (LCE-33, our own rule).
 fn edge_z_positive(f: DMat3) -> DMat3 {
     let z = crate::selection_axes::largest_part_positive(f.z_axis);
     DMat3::from_cols(f.y_axis.cross(z), f.y_axis, z)
@@ -773,7 +773,7 @@ fn relative_to_first(pieces: &mut std::collections::BTreeMap<usize, LocalPiece>,
         }
         return;
     };
-    let is_edge = |piece: &LocalPiece| matches!(piece.normal_z, Some(NormalFrame::Edge { .. }));
+    let is_edge = |piece: &LocalPiece| piece.normal_z == Some(NormalFrame::Edge);
     let after_edge = is_edge(&first_piece);
     for (&r, piece) in pieces.iter_mut() {
         let lone_edge = is_edge(piece);
@@ -852,10 +852,8 @@ pub struct LocalPiece {
 pub enum NormalFrame {
     /// One polygon or a flat patch: X its largest in-plane spread.
     Polygon,
-    /// One edge: Y along it (LCE-30, `lone_edge_axes`). `only`: it is the
-    /// only piece, so Z is its normal as it faces; among several pieces Z
-    /// points to its positive side (LCE-33).
-    Edge { only: bool },
+    /// One edge: Y along it (LCE-30, `lone_edge_axes`).
+    Edge,
 }
 
 impl LocalPiece {
@@ -888,7 +886,7 @@ impl LocalPiece {
         // Y goes by the matrix instead, so it runs along the edge in a
         // stretched item too.
         let placed = |a: DMat3| match self.normal_z {
-            Some(NormalFrame::Edge { .. }) => {
+            Some(NormalFrame::Edge) => {
                 let normal = linear.inverse().transpose() * a.z_axis;
                 let along = (linear * a.y_axis).normalize_or_zero();
                 let z = (normal - along * normal.dot(along)).normalize_or_zero();
@@ -920,14 +918,12 @@ impl LocalPiece {
                     let z = symmetry.mirror_vector(a.z_axis);
                     return match self.normal_z {
                         // AFS-16: the twin's own edge frame, Y along it.
-                        Some(NormalFrame::Edge { only }) => {
+                        Some(NormalFrame::Edge) => {
                             let y = sign(symmetry.mirror_vector(a.y_axis));
-                            let twin = if self.voted {
-                                DMat3::from_cols(y.cross(z), y, z)
-                            } else {
-                                wire_edge_axes(y).unwrap_or(a)
-                            };
-                            if only { twin } else { edge_z_positive(twin) }
+                            if !self.voted {
+                                return wire_edge_axes(y).unwrap_or(a);
+                            }
+                            DMat3::from_cols(y.cross(z), y, z)
                         }
                         Some(NormalFrame::Polygon) => DMat3::from_cols(x, z.cross(x), z),
                         None => {

@@ -10,15 +10,18 @@ The rules are LCE-01 to LCE-33 (#2178; `transforms/action_center.rs`
   edges at right angles share one set of axes.
 - **LCE-32.** Rotate follows from that: the first piece turns about the world's
   axes and every other edge gets the same turn in its own axes.
-- **LCE-33.** Among several pieces, an edge's Z points to its positive side
-  (largest part positive), as a polygon piece's does. In the reference Z keeps
-  facing outward, so Move Z pushes opposite-facing edges apart; here they all
-  go the same way. An edge selected alone keeps its measured frame.
+- **LCE-33 (Rotate only).** A piece's turn is worked out with Z on its positive
+  side (largest part positive), as a polygon piece's is, so parallel edges on
+  opposite walls turn the same way.
+
+Move follows the measurement: Z faces outward for each edge, so Move Z pushes
+edges on opposite walls apart (LCE-10). X and the direction of Y are what the
+edge has when it is selected alone (LCE-31, our own rule; LCE-17 is open).
 
 Open:
 
 - **LCE-Q01 (open).** Round a cylinder the positive side changes over at two
-  places, so two neighbouring edges there move and turn against each other.
+  places, so two neighbouring edges there turn against each other.
   Polygon pieces have the same.
 - **LCE-Q02 (open).** An edge on no polygon, or between polygons whose normals
   cancel, isn't measured among several pieces. Operandi runs Y along it and

@@ -117,18 +117,20 @@ fn local_scale_y_lengthens_each_edge_about_its_own_centre() {
     }
 }
 
-/// Each edge moves along its own axes (Y up the wall, Z the normal on its
-/// positive side, X = Y × Z) and turns about its own centre (LCE-20, 33).
+/// Each edge moves along its own axes (Y up the wall, Z out along its
+/// normal, X = Y × Z) and turns about its own centre (LCE-10, 20, 33).
 #[test]
 fn local_move_and_rotate_act_on_each_edge_in_its_own_axes() {
     let mut e = mug(CenterMode::Local);
     let before = points(&e);
     let moved = preview(&mut e, Tool::Move, DVec3::new(0.5, 0., 0.));
     e.dispatch(Command::Cancel).unwrap();
-    for v in [8, 16, 12, 20] {
+    // The mug's walls face inward: X = Y × -X on the wall at +X, and
+    // Y × +X on the one opposite.
+    for (v, x) in [(8, 0.5), (16, 0.5), (12, -0.5), (20, -0.5)] {
         close(
             moved[v],
-            before[v] - DVec3::new(0., 0., 0.5),
+            before[v] + DVec3::new(0., 0., x),
             &format!("moved {v}"),
         );
     }
