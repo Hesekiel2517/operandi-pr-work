@@ -22,7 +22,7 @@
 //! The list is checked in so the nightly needs no Rust. When a shortcut or
 //! its command changes, rewrite it:
 //! `OPERANDI_WRITE_REAL_KEYS=1 cargo test -p operandi-app real_key_sweep`.
-use super::shortcut_spec_tests::SPEC;
+use super::shortcut_spec_tests::{SPEC, on_each_row};
 use crate::input_devices::input;
 use crate::tests::{box_app, draw_held};
 use crate::*;
@@ -155,11 +155,11 @@ fn records_after(chord: &str, mode: char, tool: bool, over_view: bool) -> Option
 
 /// Every pressable row in every mode it names, in SPEC order.
 fn presses() -> Vec<Press> {
-    let mut out = vec![];
-    for line in SPEC {
+    on_each_row(SPEC, |line| {
+        let mut out = vec![];
         let parts: Vec<&str> = line.split(" | ").collect();
         let Some(keys) = helper_chord(parts[1]) else {
-            continue;
+            return out;
         };
         let tool = parts[2].ends_with('t');
         for mode in parts[2].trim_end_matches('t').chars() {
@@ -179,8 +179,8 @@ fn presses() -> Vec<Press> {
                 expect: away,
             });
         }
-    }
-    out
+        out
+    })
 }
 
 fn list(presses: &[Press]) -> Value {
