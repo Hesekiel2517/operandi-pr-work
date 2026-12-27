@@ -437,7 +437,7 @@ fn converts_layers_drops_plugins_and_badges_partial() {
         c.notes
     );
     // Every layer has its own locator.
-    for n in &tree.nodes[1..3] {
+    for n in tree.nodes.iter().skip(1).take(2) {
         assert!(matches!(&n.kind, NodeKind::Texture(t) if t.locator.is_some()));
     }
 }
