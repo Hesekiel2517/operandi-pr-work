@@ -6,7 +6,8 @@ Material Group drawn as boxes and wires that can be edited.
 
 ## Start here
 
-- `node_graph.rs`: node graphs for the Node Material layer.
+- `node_graph.rs`: node graphs for the Node Material layer;
+  `node_graph_flatten.rs` turns one into Cycles nodes.
 - `node_material.rs`: that layer in the shader tree.
 - `node_graph_reader.rs`: the shared `operandi-node-graph` JSON (written
   by an outside exporter in `tools/blender-export/`).
