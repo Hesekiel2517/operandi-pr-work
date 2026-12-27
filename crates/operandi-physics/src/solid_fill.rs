@@ -128,7 +128,12 @@ pub(crate) fn cage(
     let cell = f64::from(cell);
     let inside = Inside::new(&surface, triangles, cell);
     let (lo, hi) = bounds(&surface);
-    let count = |a: f64, b: f64| ((b - a) / cell).ceil().max(1.0) as i64 + 2;
+    // An even number of cubes each way: with every other one mirrored, the
+    // cage of a symmetric body is then symmetric too.
+    let count = |a: f64, b: f64| {
+        let cubes = ((b - a) / cell).ceil().max(1.0) as i64 + 2;
+        cubes + cubes % 2
+    };
     let dims = [count(lo.x, hi.x), count(lo.y, hi.y), count(lo.z, hi.z)];
     if dims.iter().product::<i64>() > 8 * MAX_INTERIOR as i64 {
         return Err("the cage's cubes are too small for this body".into());

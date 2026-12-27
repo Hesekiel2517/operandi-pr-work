@@ -270,3 +270,37 @@ fn a_cage_holds_every_point_of_a_detailed_ball() {
         );
     }
 }
+
+/// The cage of a body that is the same left and right, front and back is
+/// so too, whatever number of cubes the body needs. Otherwise it gives
+/// more to one side, and a ball bounces off sideways.
+#[test]
+fn a_cage_of_a_symmetric_body_is_symmetric() {
+    let (points, triangles) = ball(0.15, [0.0, 0.3, 0.0], 2);
+    for cell in [0.05, 0.06, 0.07] {
+        let f = crate::solid_fill::cage(&points, &triangles, cell).unwrap();
+        // Each tetrahedron as its corners' places in thousandths of a cell.
+        let tets = |flip: [f32; 3]| -> std::collections::BTreeSet<Vec<[i32; 3]>> {
+            (f.tets.iter())
+                .map(|t| {
+                    let mut corners: Vec<[i32; 3]> = (t.iter())
+                        .map(|&v| {
+                            let p = f.interior[v as usize - points.len()];
+                            std::array::from_fn(|a| (p[a] * flip[a] / cell * 1000.0).round() as i32)
+                        })
+                        .collect();
+                    corners.sort_unstable();
+                    corners
+                })
+                .collect()
+        };
+        assert!(
+            tets([1.0; 3]) == tets([-1.0, 1.0, 1.0]),
+            "left and right, cell {cell}"
+        );
+        assert!(
+            tets([1.0; 3]) == tets([1.0, 1.0, -1.0]),
+            "front and back, cell {cell}"
+        );
+    }
+}

@@ -6,6 +6,10 @@ use std::collections::HashMap;
 use super::*;
 use crate::cloth_extension::Carried;
 
+/// Even passes over the carried points per substep. One leaves much of
+/// the blow to the last, uneven pass.
+const SHARED_PASSES: usize = 4;
+
 /// Where a carried point is inside a body's thickness: the way out and
 /// how far, and the place on the body's surface.
 struct Touch {
@@ -19,10 +23,10 @@ impl ClothWorld {
     /// Pushes carried points out of the bodies by moving the points that
     /// carry them, with friction, and sets the carried points to match.
     ///
-    /// The first pass works out every push from the same positions and
-    /// shares them out evenly. One after the other, the first point to
+    /// The first passes work out every push from the same positions and
+    /// share them out evenly. One after the other, the first point to
     /// land would take most of the blow and tip the body to its side. The
-    /// second pass, one after the other, sees to whatever is left inside.
+    /// last pass, one after the other, sees to whatever is left inside.
     pub(super) fn collide_carried(
         &self,
         run: &ClothRun,
@@ -37,7 +41,11 @@ impl ClothWorld {
         if extras.carried.is_empty() {
             return;
         }
-        self.share_carried(run, (x, prev), colliders, h, (afloat, reaction));
+        for _ in 0..SHARED_PASSES {
+            if !self.share_carried(run, (x, prev), colliders, h, (afloat, reaction)) {
+                break;
+            }
+        }
         for c in &extras.carried {
             let corners = c.by.map(|v| v as usize);
             for posed in colliders {
@@ -57,7 +65,7 @@ impl ClothWorld {
 
     /// The even pass: each carrying point moves by the average of the
     /// pushes it gets, weighted by how much it carries of each touching
-    /// point.
+    /// point. False if nothing touches.
     fn share_carried(
         &self,
         run: &ClothRun,
@@ -65,7 +73,7 @@ impl ClothWorld {
         colliders: &[PosedCollider],
         h: f32,
         (afloat, reaction): (&Afloat, &mut Reaction),
-    ) {
+    ) -> bool {
         let carried = run.extras.as_deref().map_or(&[][..], |e| &e.carried);
         let mut touches = Vec::new();
         let mut shares: HashMap<usize, f32> = HashMap::new();
@@ -81,6 +89,7 @@ impl ClothWorld {
                 touches.push((c, touch, posed.0, moved));
             }
         }
+        let any = !touches.is_empty();
         for (c, touch, collider, moved) in touches {
             let share: [f32; 4] = std::array::from_fn(|k| {
                 let all = shares[&(c.by[k] as usize)];
@@ -97,6 +106,7 @@ impl ClothWorld {
                 (afloat, reaction),
             );
         }
+        any
     }
 
     /// Whether `c` is inside the thickness of a body now, or went through

@@ -11,9 +11,12 @@
 - Points a cage carries stop at a Mesh collider they would have crossed in
   one substep, like a cloth's own points (#2516): `cloth_world.rs`
   `collide_carried`. Test: `a_fast_caged_ball_stops_on_a_thin_mesh_floor`.
-- A caged body dropped straight down no longer wanders off to one side as it
-  bounces: every other cube of the cage is mirrored (`solid_fill.rs`), and
-  points that land together share the push (`cloth_carried.rs`, split out of
-  `cloth_world.rs`). In the drop scene a rubber ball ended 0.56 m to the side
-  after three seconds, now 0.09 m. A small drift stays. Test:
-  `a_caged_ball_dropped_straight_bounces_straight`.
+- A caged body dropped straight down drifts off to one side much less as it
+  bounces. The cage of a symmetric body is now symmetric: it has an even
+  number of cubes each way and every other one is mirrored
+  (`solid_fill.rs`). Points that land together share the push
+  (`cloth_carried.rs`, split out of `cloth_world.rs`). In the drop scene the
+  jelly, foam and rubber balls ended 0.26, 0.16 and 0.56 m to the side after
+  three seconds, now 0.08, 0.04 and 0.12 m. Tests:
+  `a_caged_ball_dropped_straight_bounces_straight`,
+  `a_cage_of_a_symmetric_body_is_symmetric`.
