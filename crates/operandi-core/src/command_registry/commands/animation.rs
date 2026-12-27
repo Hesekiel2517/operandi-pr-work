@@ -236,7 +236,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             "Link driven (item:channel) to driver (item:channel), one undo step. mode direct (default: the raw value, no unit conversion) or relationship (through a curve keyed with operandi.rig.relationshipKey). Groups (pos, a vector user channel) link component by component; text channels are refused.",
             &[
             jreq("driven", "string", "The driven channel, item:name."),
-            jreq("driver", "string", "The driver channel, item:name."),
+            jreq("driver", "string", "The driver channel, item:name, or a modifier's output, <modifier id>:out."),
             jopt("mode", "string", "direct (default) or relationship."),
         ],
             crate::rig_commands::run,
@@ -517,15 +517,15 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.rig.bindUserChannel channel:3:pos.Y target:4"),
-    script("operandi.rig.modifierAdd", Items, "Adds a modifier (RG-60..62): Expression, Linear Blend, Math, Clamp or Switch; wired only as far as its arguments say (RG-71).")
+    script("operandi.rig.modifierAdd", Items, "Adds a modifier (RG-60..62): Expression, Linear Blend, Math, Math Multi, Logic, Clamp, Switch, Measure Distance or Random; wired only as far as its arguments say (RG-71).")
         .on_editor(
-            "Add a modifier, one undo step. kind expression, blend, math, clamp or switch; output item:channel it drives (optional: a modifier added without one only exists until wired); inputs as name=item:channel,... (A, B, Blend, Min, Max, Index, or an expression's variable names; up to 16); expr the expression (RG-60 syntax); op for math: add, subtract, multiply, divide, min, max or power.",
+            "Add a modifier, one undo step. kind expression, blend, math, mathMulti, logic, clamp, switch, measureDistance or random; output item:channel it drives (optional: a modifier added without one only exists until wired); inputs as name=item:channel,... (A, B, Blend, Min, Max, Index, Seed, AX to BZ, or an expression's variable names; up to 16), where <modifier id>:out reads another modifier's output; expr the expression (RG-60 syntax); op for math: add, subtract, multiply, divide, min, max or power; for mathMulti the same without power, and average; for logic: equal, notEqual, greaterThan, greaterThanOrEqual, lessThan, lessThanOrEqual, and, or.",
             &[
             jreq("kind", "string", "Modifier kind."),
             jopt("output", "string", "The driven channel, item:name."),
             jopt("inputs", "string", "Inputs, name=item:channel, comma separated."),
             jopt("expr", "string", "Expression text."),
-            jopt("op", "string", "Math operation."),
+            jopt("op", "string", "Operation of a Math, Math Multi or Logic."),
             jopt("item", "integer", "Item it belongs to before its output is wired. Defaults to the selected item. Use 0 to add it without an item."),
         ],
             crate::rig_commands::run,
@@ -535,13 +535,13 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.rig.modifierAdd kind:expression output:3:rot.Z inputs:dist=4:pos.X expr:{dist / (2*pi*0.5) * 2*pi}"),
     script("operandi.rig.modifierSet", Items, "Wires or edits a modifier: its output, inputs (an empty channel unwires), expression or operation.")
         .on_editor(
-            "Edit a modifier, one undo step: output item:channel, inputs name=item:channel,... (name= unwires), expr, op. Loops are refused.",
+            "Edit a modifier, one undo step: output item:channel, inputs name=item:channel,... (name= unwires; <modifier id>:out reads another modifier), expr, op. Loops are refused.",
             &[
             jreq("piece", "integer", "The modifier id."),
             jopt("output", "string", "The driven channel, item:name."),
             jopt("inputs", "string", "Inputs, name=item:channel, comma separated."),
             jopt("expr", "string", "Expression text."),
-            jopt("op", "string", "Math operation."),
+            jopt("op", "string", "Operation of a Math, Math Multi or Logic."),
         ],
             crate::rig_commands::run,
         )
@@ -1099,9 +1099,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.graph.removeFromPage page:Arms nodes:{item:3}"),
-    script("operandi.graph.set", Items, "Sets an input port's own value: an item channel, as Properties does (node graph 1.9, NG-24, NG-220).")
+    script("operandi.graph.set", Items, "Sets an input port's own value: an item channel, or an unwired input of a modifier, as Properties does (node graph 1.9, NG-24, NG-220).")
         .on_editor(
-            "Set the own value of port, one undo step (runs operandi.channel.setValues, the same channel edit as Properties). Rig pieces' inputs have no own value.",
+            "Set the own value of port, one undo step (runs operandi.channel.setValues, the same channel edit as Properties). A modifier's unwired A, B, Min and so on hold a value too (it runs operandi.rig.set); a wired input is refused.",
             &[
             jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
             jreq("port", "string", "The port, <node>.<port>: item:3.pos.X."),
@@ -1112,9 +1112,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.graph.set port:item:3.pos.X value:0.5"),
-    script("operandi.graph.setting", Items, "Changes a node setting: a Math node's operation, an Expression node's formula (node graph 1.9, NG-221).")
+    script("operandi.graph.setting", Items, "Changes a node setting: a Math, Math Multi or Logic node's operation, an Expression node's formula (node graph 1.9, NG-221).")
         .on_editor(
-            "Change a node setting, one undo step (runs operandi.rig.modifierSet): name operation on a Math node, expression on an Expression node.",
+            "Change a node setting, one undo step (runs operandi.rig.modifierSet): name operation on a Math, Math Multi or Logic node, expression on an Expression node.",
             &[
             jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
             jreq("node", "string", "The node, piece:<id>."),

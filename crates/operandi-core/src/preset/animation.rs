@@ -31,7 +31,8 @@ pub(crate) fn carry(
     let had_keys = !scene.animation.channels.is_empty();
     // Pieces whose item came along get new ids from the item counter.
     let mut map = ids.clone();
-    for p in from.rig.pieces.iter().filter(|p| ids.contains_key(&p.item)) {
+    let taken = with_inputs(source, ids);
+    for p in from.rig.pieces.iter().filter(|p| taken.contains(&p.id)) {
         let start = (*next).max(scene.next_id);
         map.insert(p.id, start);
         *next = start + 1;
@@ -43,7 +44,11 @@ pub(crate) fn carry(
         };
         let mut copy = p.clone();
         copy.id = id;
-        copy.item = map[&p.item];
+        // A modifier taken for its output alone leaves its own item behind.
+        copy.item = map.get(&p.item).copied().unwrap_or_else(|| {
+            copy.names.remove("driven");
+            crate::rig::UNBOUND_MODIFIER_ITEM
+        });
         copy.targets = p
             .targets
             .iter()
@@ -115,4 +120,27 @@ pub(crate) fn carry(
     }
     crate::animation::pose(scene, scene.time.current);
     Ok(())
+}
+
+/// The pieces to copy with the items `ids`: those on them, and every
+/// modifier that feeds one of these through other modifiers.
+fn with_inputs(source: &Scene, ids: &BTreeMap<u64, u64>) -> std::collections::BTreeSet<u64> {
+    let rig = &source.animation.rig;
+    let mut taken = std::collections::BTreeSet::new();
+    let mut next: Vec<&crate::rig::Piece> = rig
+        .pieces
+        .iter()
+        .filter(|p| ids.contains_key(&p.item))
+        .collect();
+    while let Some(p) = next.pop() {
+        if !taken.insert(p.id) {
+            continue;
+        }
+        let wired = crate::rig::modifier_inputs(p)
+            .into_iter()
+            .map(|(_, k)| k.item);
+        let sources = wired.chain(p.targets.iter().copied());
+        next.extend(sources.filter_map(|id| rig.piece(id)));
+    }
+    taken
 }

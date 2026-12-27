@@ -126,7 +126,7 @@ fn ng253_a_rig_modifier_shows_and_computes_the_shared_node() {
         &format!("operandi.rig.modifierAdd kind:clamp inputs:A={a}:pos.X output:{b}:pos.Y"),
     );
     let piece = e.scene.animation.rig.pieces.last().unwrap().clone();
-    assert_eq!(rig::channel_names(&piece), ["enable", "min", "max"]);
+    assert_eq!(rig::channel_names(&piece), ["enable", "a", "min", "max"]);
     let model = rig_schematic::build(&e.scene);
     let node = model.nodes.iter().find(|n| n.piece).unwrap();
     assert_eq!(node.inputs, ["A", "Min", "Max"], "the shared inputs");
@@ -155,11 +155,24 @@ fn ng253_kinds_lists_the_shared_set_with_settings_and_materialx() {
         .iter()
         .map(|k| k["valueNode"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, ["expression", "blend", "math", "clamp", "switch"]);
+    assert_eq!(
+        ids,
+        [
+            "expression",
+            "blend",
+            "math",
+            "mathMulti",
+            "logic",
+            "clamp",
+            "switch",
+            "measureDistance",
+            "random"
+        ]
+    );
     let clamp = values.iter().find(|k| k["valueNode"] == "clamp").unwrap();
     assert_eq!(clamp["materialx"], "clamp");
-    assert_eq!(clamp["settings"][1]["name"], "max");
-    assert_eq!(clamp["settings"][1]["default"], 1.);
+    assert_eq!(clamp["settings"][2]["name"], "max");
+    assert_eq!(clamp["settings"][2]["default"], 1.);
     let math = values.iter().find(|k| k["valueNode"] == "math").unwrap();
     assert_eq!(math["ops"][1]["op"], "subtract");
     assert_eq!(math["ops"][1]["materialx"], "subtract");
@@ -168,4 +181,7 @@ fn ng253_kinds_lists_the_shared_set_with_settings_and_materialx() {
         .find(|k| k["valueNode"] == "expression")
         .unwrap();
     assert!(expression["materialx"].is_null(), "no MaterialX node");
+    let logic = values.iter().find(|k| k["valueNode"] == "logic").unwrap();
+    assert_eq!(logic["ops"][1]["op"], "notEqual");
+    assert!(logic["ops"][1]["materialx"].is_null());
 }

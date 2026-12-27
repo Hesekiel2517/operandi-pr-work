@@ -463,6 +463,21 @@ fn set(e: &Editor, a: &Args) -> Result<Plan, String> {
     let at = need(a, "port", "an input, <node>.<port>")?;
     let (node, port) = split_port(at)?;
     let value = number(a.get("value").ok_or("Give value (a number)")?, "value")?;
+    // A modifier's unwired input: its fixed value.
+    let id = node.strip_prefix("piece:").and_then(|i| i.parse().ok());
+    let piece = id.and_then(|id| e.scene.animation.rig.piece(id));
+    if let Some((p, setting)) = piece.and_then(|p| Some((p, rig::fixed_input(p, port)?))) {
+        if p.names.contains_key(&format!("in.{port}")) {
+            return Err(format!("{at} takes its value from its wire"));
+        }
+        return Ok(Plan::new(
+            "Set Value",
+            vec![format!(
+                "operandi.rig.set piece:{} channel:{setting} value:{value}",
+                p.id
+            )],
+        ));
+    }
     let Some(item) = node
         .strip_prefix("item:")
         .and_then(|i| i.parse::<u64>().ok())
@@ -503,13 +518,18 @@ fn setting(e: &Editor, a: &Args) -> Result<Plan, String> {
         .piece(id)
         .ok_or_else(|| format!("No rig piece {id}"))?;
     let line = match (piece.kind.as_str(), name) {
-        ("mod.math", "operation" | "op") => {
+        (_, "operation" | "op") if rig::operation(piece).is_some() => {
             format!("operandi.rig.modifierSet piece:{id} op:{value}")
         }
         ("mod.expression", "expression" | "formula" | "expr") => {
             format!("operandi.rig.modifierSet piece:{id} expr:{{{value}}}")
         }
-        ("mod.math", _) => return Err(format!("A Math node's setting is operation, not {name}")),
+        (kind, _) if rig::operation(piece).is_some() => {
+            return Err(format!(
+                "A {} node's setting is operation, not {name}",
+                rig::label(kind)
+            ));
+        }
         ("mod.expression", _) => {
             return Err(format!(
                 "An Expression node's setting is expression, not {name}"

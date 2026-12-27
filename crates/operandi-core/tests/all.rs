@@ -1329,6 +1329,8 @@ mod rig_expression;
 mod rig_links;
 #[path = "rig_list.rs"]
 mod rig_list;
+#[path = "rig_logic.rs"]
+mod rig_logic;
 #[path = "rig_milestones.rs"]
 mod rig_milestones;
 #[path = "rig_modifiers.rs"]

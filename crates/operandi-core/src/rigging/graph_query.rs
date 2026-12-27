@@ -393,11 +393,14 @@ fn value_node_json(node: &value_nodes::ValueNode) -> serde_json::Map<String, Val
     out.insert("valueNode".into(), json!(node.id));
     out.insert("settings".into(), Value::Array(settings));
     out.insert("materialx".into(), json!(node.materialx));
-    if node.id == "math" {
-        let ops: Vec<Value> = value_nodes::MATH_OPS
-            .iter()
-            .map(|m| json!({ "op": m.name, "formula": m.formula, "materialx": m.materialx }))
-            .collect();
+    let ops: Vec<Value> = value_nodes::ops(node.id)
+        .iter()
+        .map(|m| {
+            let materialx = Some(m.materialx).filter(|x| !x.is_empty());
+            json!({ "op": m.name, "formula": m.formula, "materialx": materialx })
+        })
+        .collect();
+    if !ops.is_empty() {
         out.insert("ops".into(), Value::Array(ops));
     }
     out

@@ -354,6 +354,23 @@ impl Scene {
         }
     }
 
+    /// On an evaluated copy: turns `id`'s eye the way a link or modifier
+    /// set its Visible, so what it hides is hidden in renders and exports
+    /// too, not only in the 3D views. Default leaves the eye as it is.
+    pub(crate) fn follow_driven_visible(&mut self, id: u64) {
+        let Some(item) = self.item_mut(id) else {
+            return;
+        };
+        match item.common.display.visible {
+            DisplayVisible::Default => {}
+            DisplayVisible::Yes => item.visible = true,
+            DisplayVisible::No => (item.visible, item.hides_children) = (false, false),
+            DisplayVisible::NoHideChildren => {
+                (item.visible, item.hides_children) = (false, true);
+            }
+        }
+    }
+
     /// Whether `item`'s eye shows it: its own eye is on and no ancestor's
     /// eye is "all off" (GV-01/02). A child under a hidden parent keeps its
     /// own `visible` flag; it is hidden through the parent.
