@@ -23,6 +23,8 @@ from the shader tree) and streams progressive renders back.
   `src/snapshot_network.rs`: its materials as standard MaterialX nodes,
   which Hydra renderers draw.
 - `src/surface_export.rs`: one item's polygons as render meshes, grouped by shader tree surface.
+- `src/section_cut.rs`: Section Cuts taken out of those meshes, and their
+  cut faces, before any renderer gets them.
 - `src/kit_renderer.rs`, `kit_outputs.rs`: outside renderers through kits.
 - `src/volumes.rs`: smoke, fire and VDB Volumes as Cycles volumes (OpenVDB
   files read by OpenVDB in the library, or dense voxels from memory);

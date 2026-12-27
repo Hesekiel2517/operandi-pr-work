@@ -358,7 +358,10 @@ fn face_of_target(target: &RenderMesh, place: &DMat4, cap: &Cap) -> RenderMesh {
     let corners = triangles.len() * 3;
     let mut uvs: Vec<[f32; 2]> = cap.uvs.iter().map(|uv| uv.to_array()).collect();
     if place.determinant() < 0. {
-        uvs.chunks_exact_mut(3).for_each(|t| t.swap(1, 2));
+        uvs.as_chunks_mut::<3>()
+            .0
+            .iter_mut()
+            .for_each(|t| t.swap(1, 2));
     }
     // Vertex maps have no value inside a solid either: the first corner's
     // stands in, which is the right one for what varies by part.
@@ -403,7 +406,7 @@ fn cap_item(cutter: &Cutter, caps: &[Cap]) -> operandi_core::Item {
     let mut mesh = operandi_core::Mesh::default();
     for cap in caps {
         let (triangles, _) = local(cap, &cutter.world);
-        for (t, uvs) in triangles.iter().zip(cap.uvs.chunks_exact(3)) {
+        for (t, uvs) in triangles.iter().zip(cap.uvs.as_chunks::<3>().0) {
             let first = mesh.vertices.len() as u32;
             mesh.vertices.extend(t);
             let mut uv: Vec<_> = uvs.iter().map(|uv| uv.as_dvec2()).collect();
