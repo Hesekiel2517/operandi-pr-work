@@ -838,6 +838,15 @@ pub struct FlatGraph {
     pub links: Vec<FlatLink>,
 }
 impl FlatGraph {
+    /// Moves every `FlatValue::Driven` on by `by`, for a graph whose drivers
+    /// follow others in one list.
+    pub fn offset_drivers(&mut self, by: usize) {
+        for (_, v) in self.nodes.iter_mut().flat_map(|n| &mut n.values) {
+            if let FlatValue::Driven(k) = v {
+                *k += by;
+            }
+        }
+    }
     /// The output node's index (always present after a flatten).
     pub fn output(&self) -> Option<usize> {
         self.nodes.iter().position(|n| n.cycles == "output")

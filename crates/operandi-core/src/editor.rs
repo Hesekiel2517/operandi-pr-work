@@ -337,8 +337,8 @@ pub struct Editor {
     /// (item_transform_ops.rs, spec section 7).
     pub transform_note: Option<String>,
     /// Why the selection on a Mesh Stack was cleared or not captured
-    /// (MSS-32, MSS-41, mesh_stack_selection.rs); the app shows and
-    /// clears it.
+    /// (MSS-32, MSS-41, mesh_stack_selection.rs), or that Cut removed
+    /// nothing from it (CPD-11, clipboard.rs); the app shows and clears it.
     pub stack_selection_note: Option<String>,
 }
 pub const BACKDROP_NO_GEOMETRY: &str =

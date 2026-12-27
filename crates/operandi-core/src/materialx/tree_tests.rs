@@ -189,6 +189,7 @@ fn surface_with(exprs: &[Expr]) -> Principled {
             values: [("Base Color".to_owned(), vec![0.1, 0.2, 0.3])].into(),
             drivers: vec![("Roughness".into(), pick(9)), ("Tint".into(), pick(10))],
         }),
+        stack: None,
         values: MaterialValue::ALL
             .into_iter()
             .enumerate()
@@ -244,6 +245,7 @@ fn a_plain_surface_has_no_optional_parts() {
         thin_walled: false,
         glass_principled: false,
         node: None,
+        stack: None,
         values: Vec::new(),
     };
     let text = write(&p, &Scene::default(), "Plain");

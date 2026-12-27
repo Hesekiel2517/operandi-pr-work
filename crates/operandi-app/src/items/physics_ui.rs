@@ -391,7 +391,7 @@ impl RunningJob {
     }
 
     /// Whether the frame on its way is being given up.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "physics"))]
     pub(crate) fn giving_up(&self) -> bool {
         self.abort.load(Ordering::Relaxed)
     }

@@ -104,8 +104,8 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   Layouts button in the bottom toolbar and from the Layout menu ("Recent
   Layouts…"); a Layout > Layouts sub-menu lists them all; a pie version
   opens on Ctrl+Alt+` (the backtick/tilde key), the real Ctrl key on a Mac
-  [Owner-approved, 2026-12-22: Ctrl+` opens the Dynamic Toolbox beside the
-  pointer instead].
+  [Owner-approved, 2026-12-22; Ctrl+` itself has had no default since
+  2026-12-27].
   [ref] The switcher has **no default key**: Ctrl+Shift+Tab pages the tool
   tabs instead (Ctrl+Tab next, Ctrl+Shift+Tab previous). A user who binds a
   held chord to it in the Input Map gets the held behaviour: each further
@@ -334,7 +334,8 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   pointer, tool on or not, and letting go closes it; the tap acts when the
   key comes up. While held, clicks outside don't close it (it overrides
   UIC-62) and dragging its strip moves it without pinning it (UIC-185);
-  its circle, its pencil or Ctrl+` keeps it open. Clicking a tool starts
+  its circle or its pencil keeps it open. The toolbox has no default key of
+  its own (the maintainer, 2026-12-27; it was Ctrl+`). Clicking a tool starts
   the tool; a Tool Properties panel that opens by itself for it waits for
   the release. A toolbox that was open already is left alone. Key Toggles
   off turns the hold off. (the maintainer, 2026-12-25.)
