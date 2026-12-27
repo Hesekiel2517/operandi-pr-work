@@ -10,9 +10,32 @@ const SIZE: [u32; 2] = [320, 240];
 /// The lit cube, all matt, drawn by Storm with `relief` set on its
 /// surface.
 fn cube(tag: &str, relief: impl Fn(&mut Principled)) -> Option<Image> {
+    cube_reading(tag, None, relief)
+}
+
+/// The scene image [`cube_reading`] adds.
+const PICTURE: u64 = 71;
+
+/// [`cube`], in a scene with `picture` loaded.
+fn cube_reading(
+    tag: &str,
+    picture: Option<&std::path::Path>,
+    relief: impl Fn(&mut Principled),
+) -> Option<Image> {
     let kits = built_kit()?;
     let dir = temp(tag);
-    let e = lit_cube();
+    let mut e = lit_cube();
+    if let Some(path) = picture {
+        e.scene.images.push(operandi_core::backdrop::SceneImage {
+            id: PICTURE,
+            name: "height".into(),
+            path: path.to_string_lossy().into_owned(),
+            width: 256,
+            height: 1,
+            colorspace: Default::default(),
+            sequence: None,
+        });
+    }
     let mut meshes = scene_meshes(&e.scene).unwrap();
     for m in &mut meshes {
         let p = m.principled.get_or_insert_with(|| Arc::new(matt()));
@@ -85,6 +108,16 @@ fn storm_tilts_a_bumped_face_by_its_slope_in_metres() {
             p.bump = Some(Expr::times(along, Expr::scalar(slope)));
         }
     };
+    for slope in [0.3, -0.3, 0.8] {
+        let bumped = cube("bump", climbing(slope)).unwrap();
+        let want = tilted(slope);
+        let got = middle(&bumped) / middle(&flat);
+        assert!((got - want).abs() < 0.03 * want, "{slope}: {got} {want}");
+    }
+}
+
+/// How much brighter the face gets when tilted by `slope` along X.
+fn tilted(slope: f64) -> f32 {
     // lit_cube's light, seen from the face.
     let turn = glam::DQuat::from_euler(
         glam::EulerRot::ZYX,
@@ -93,13 +126,46 @@ fn storm_tilts_a_bumped_face_by_its_slope_in_metres() {
         -50f64.to_radians(),
     );
     let light = turn * DVec3::Z;
-    for slope in [0.3, -0.3, 0.8] {
-        let bumped = cube("bump", climbing(slope)).unwrap();
-        let normal = DVec3::new(-slope, 0., 1.).normalize();
-        let want = (normal.dot(light) / light.z) as f32;
-        let got = middle(&bumped) / middle(&flat);
-        assert!((got - want).abs() < 0.03 * want, "{slope}: {got} {want}");
+    let normal = DVec3::new(-slope, 0., 1.).normalize();
+    (normal.dot(light) / light.z) as f32
+}
+
+#[test]
+fn storm_reads_a_height_from_a_grey_and_a_colour_picture_alike() {
+    use operandi_core::shader_eval::ImageLookup;
+    use operandi_core::shader_tree::Filtering;
+    if std::env::var("OPERANDI_HYDRA_MATERIALX_IMAGES").is_ok_and(|v| v.starts_with('0')) {
+        return; // Materials with pictures are simplified: no bump.
     }
+    let Some(flat) = cube("picture-flat", |_| {}) else {
+        return;
+    };
+    // Black to white from left to right, one metre across the face.
+    let dir = temp("height-pictures");
+    let grey = image::ImageBuffer::from_fn(256, 1, |x, _| image::Luma([x as u16 * 257]));
+    let grey = image::DynamicImage::ImageLuma16(grey);
+    let slope = 0.3;
+    for (name, picture) in [
+        ("grey-alpha.png", grey.to_luma_alpha16().into()),
+        ("colour.png", grey.to_rgb16().into()),
+        ("grey.png", grey),
+    ] {
+        let path = dir.join(name);
+        image::DynamicImage::save(&picture, &path).unwrap();
+        let bumped = cube_reading("picture", Some(&path), |p| {
+            let across = Expr::plus(Expr::DistanceTo([-40., 0., 0.]), Expr::scalar(-39.5));
+            let lookup = ImageLookup {
+                vector: across,
+                ..ImageLookup::uv(PICTURE, Filtering::Bilinear)
+            };
+            let height = Expr::luma(Expr::ImageColor(Box::new(lookup)));
+            p.bump = Some(Expr::times(height, Expr::scalar(slope)));
+        })
+        .unwrap();
+        let (got, want) = (middle(&bumped) / middle(&flat), tilted(slope));
+        assert!((got - want).abs() < 0.03 * want, "{name}: {got} {want}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

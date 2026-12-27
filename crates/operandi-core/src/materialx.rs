@@ -32,6 +32,7 @@ pub mod import;
 #[cfg(test)]
 mod library_probe;
 pub mod network;
+pub mod network_pictures;
 pub mod network_simplify;
 mod openpbr_mix;
 pub mod saved;
