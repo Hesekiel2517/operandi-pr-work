@@ -545,3 +545,39 @@ fn any_change_to_an_items_ports_drops_its_stale_mappings() {
     assert!(m.inputs.is_empty());
     assert_eq!(m.outputs, vec!["pos.X".to_owned()]);
 }
+
+fn links(e: &Editor) -> usize {
+    let pieces = &e.scene.animation.rig.pieces;
+    pieces.iter().filter(|p| p.kind == "link").count()
+}
+
+/// Jason's review of #2456: the wire both steps share went with the first
+/// one, and the second was refused.
+#[test]
+fn two_steps_joined_by_a_value_wire_delete_together() {
+    let Setup {
+        mut e,
+        mesh,
+        op,
+        count,
+        ..
+    } = setup();
+    e.dispatch(Command::MeshOpCreate(CUBE.into())).unwrap();
+    let second = e.scene.item(mesh).unwrap().mesh_stack.as_ref().unwrap().ops[1].id;
+    ok(
+        &mut e,
+        &format!(
+            "operandi.graph.connect level:stack:{mesh} from:op:{op}.{count} to:op:{second}.{count}"
+        ),
+    );
+    assert_eq!(links(&e), 1);
+    ok(
+        &mut e,
+        &format!("operandi.graph.delete level:stack:{mesh} nodes:{{op:{op},op:{second}}}"),
+    );
+    assert_eq!(links(&e), 0);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(links(&e), 1);
+    let stack = e.scene.item(mesh).unwrap().mesh_stack.as_ref().unwrap();
+    assert_eq!(stack.ops.len(), 2);
+}

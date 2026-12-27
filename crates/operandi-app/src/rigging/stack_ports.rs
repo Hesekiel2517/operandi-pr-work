@@ -8,8 +8,9 @@
 
 use super::schematic_channel_pick::{ChannelPick, StackScope};
 use crate::node_canvas::geometry::Hits;
-use crate::node_canvas::model::{Port, PortDrag, PortRef, Side};
+use crate::node_canvas::model::{CanvasModel, Port, PortDrag, PortRef, Side};
 use crate::*;
+use operandi_core::rigging::rig_node_maps;
 use operandi_core::schematic_layout::ADD;
 use operandi_core::stack_level::{StackGraph, StackNode};
 use operandi_core::stack_values;
@@ -60,6 +61,28 @@ pub(super) fn removable(g: &StackGraph, n: &StackNode, port: &str, side: Side) -
         }
     });
     value && !wired
+}
+
+/// Takes the ✕ off value ports the rig wires somewhere this graph doesn't
+/// show, such as a step's value driving a locator: unmapping one deletes
+/// its wires, and nobody should lose a wire they can't see. Both sides
+/// count: `as:none` takes the wires into the value and out of it.
+pub(super) fn keep_wired(scene: &Scene, g: &StackGraph, model: &mut CanvasModel) {
+    let removable = |p: &Port| p.removable;
+    if !model.boxes.iter().any(|b| b.ports.iter().any(removable)) {
+        return;
+    }
+    let rig = operandi_core::rig_schematic::build(scene);
+    for b in &mut model.boxes {
+        let Some(n) = g.node(&b.id.0) else { continue };
+        for p in b.ports.iter_mut().filter(|p| p.removable) {
+            p.removable = stack_values::port_channel(g, n, &p.name).is_none_or(|(item, c)| {
+                [true, false]
+                    .into_iter()
+                    .all(|input| !rig_node_maps::is_wired(&rig, item, &c, input))
+            });
+        }
+    }
 }
 
 /// The menu for `node`'s side on mesh `mesh`'s level: the item whose
