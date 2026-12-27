@@ -340,6 +340,10 @@ pub(crate) struct CanvasStyle {
     /// wires as the primary does, instead of always panning (the board,
     /// D1).
     pub edit_any_button: bool,
+    /// A wire lands only on a port on the other side than the one it was
+    /// drawn from (the board: wires start at either end, NG-180, and a
+    /// lifted wire let go on its own output still disconnects, D2).
+    pub drops_other_side: bool,
     /// A wire's curve leaves its port horizontally by half the distance
     /// between its ends, but at least this many page units.
     pub wire_spread: f32,
@@ -445,6 +449,7 @@ impl Default for CanvasStyle {
             port_pick: PortPick::Nearest,
             drag_hit: DragHit::Press,
             edit_any_button: false,
+            drops_other_side: false,
             wire_spread: WIRE_SPREAD,
             wire_hit: WIRE_HIT,
             wire_pick: WirePick::Segments,

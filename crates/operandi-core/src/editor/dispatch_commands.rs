@@ -7,6 +7,20 @@ use super::*;
 use crate::Falloff;
 
 impl Editor {
+    /// The first press of an Extrude outside the I2 stage: the walls in
+    /// place, at zero distance.
+    fn start_extrude(&mut self) -> Result<()> {
+        let live = self
+            .session
+            .live
+            .as_ref()
+            .filter(|l| l.tool == Tool::Extrude && !l.applied)
+            .ok_or("Activate Extrude first")?;
+        let mut p = live.params.clone();
+        p.extent = DVec3::ZERO;
+        self.preview(p, true)
+    }
+
     /// The tool sessions' commands: Extrude's start, Smooth Shift, Bridge,
     /// Spike, Reduction, the numeric primitives, the action context.
     /// A command that isn't one of these goes on to the next group.
@@ -53,17 +67,7 @@ impl Editor {
                 unreachable!("Solid Sketch is handled before session routing")
             }
             Command::BeginExtrude => unreachable!("handled by I2 boundary"),
-            Command::StartExtrude => {
-                let live = self
-                    .session
-                    .live
-                    .as_ref()
-                    .filter(|l| l.tool == Tool::Extrude && !l.applied)
-                    .ok_or("Activate Extrude first")?;
-                let mut p = live.params.clone();
-                p.extent = DVec3::ZERO;
-                self.preview(p, true)?;
-            }
+            Command::StartExtrude => self.start_extrude()?,
             cmd @ (Command::ConfigureSmoothShift(_)
             | Command::ResetSmoothShift
             | Command::CloneSmoothShift
@@ -71,6 +75,10 @@ impl Editor {
             | Command::SurfaceStateRecall(_)
             | Command::SurfaceStateRename(_)
             | Command::SurfaceStateDelete) => self.dispatch_surface(cmd)?,
+            cmd @ (Command::TweakStateSave(_)
+            | Command::TweakStateRecall(_)
+            | Command::TweakStateRename(_)
+            | Command::TweakStateDelete) => self.dispatch_tweak_state(cmd)?,
             Command::ArmBridge => self.arm_bridge()?,
             Command::ConfigureBridge(p) => self.configure_bridge(p)?,
             Command::ResetBridge => self.configure_bridge(Default::default())?,
@@ -251,7 +259,7 @@ impl Editor {
                 }
             }
             Command::CommitTransformStep => self.commit_transform_step()?,
-            Command::CommitViewportTransformStep => self.finish_transform_step(false, true)?,
+            Command::CommitViewportTransformStep => self.commit_viewport_transform_step()?,
             Command::ContinueTransformStep => self.continue_transform_step()?,
             Command::DuplicateSelectedPolygons => {
                 self.require_idle()?;

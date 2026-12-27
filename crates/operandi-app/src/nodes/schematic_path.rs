@@ -16,6 +16,9 @@ pub(crate) const GROUP: &str = "group";
 pub(crate) const MATERIAL: &str = "material";
 /// An imported node graph, read only (NG-360).
 pub(crate) const MTLX: &str = "mtlx";
+/// A group gone into on a Node Material graph (NG-311a):
+/// `mtlxgroup:<graph id>-<step>…`.
+pub(crate) const MTLXGROUP: &str = "mtlxgroup";
 /// A mesh item's Mesh Stack (NG-360, plan 4.1).
 pub(crate) const STACK: &str = "stack";
 /// A tool preset's graph (plan 5.2, NG-295): `preset:<id>`.

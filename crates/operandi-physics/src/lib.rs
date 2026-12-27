@@ -60,6 +60,7 @@ mod flip_pressure;
 mod flip_reseed;
 mod flip_seed;
 mod flip_sheet;
+mod flip_sleep;
 mod flip_solid_cache;
 mod flip_source;
 mod flip_step_values;
@@ -194,7 +195,8 @@ pub use smoke::{
 };
 pub use stepper::{FrameStep, Stepped};
 pub use whitewater::{
-    BodyPush as WhitewaterBodyPush, KIND as WHITEWATER_KIND, MAX_WHITEWATER_PARTICLES,
+    BodyPush as WhitewaterBodyPush, DEPTH as WHITEWATER_DEPTH,
+    DEPTH_REACH as WHITEWATER_DEPTH_REACH, KIND as WHITEWATER_KIND, MAX_WHITEWATER_PARTICLES,
     PARTICLE_MASS as WHITEWATER_PARTICLE_MASS, SCALE as WHITEWATER_SCALE, WhitewaterBodies,
     WhitewaterDesc, WhitewaterDomain, WhitewaterFrame, WhitewaterId, WhitewaterKind,
     WhitewaterPush, WhitewaterWorld, whitewater_step,
@@ -249,6 +251,8 @@ mod cloth_tests;
 #[cfg(test)]
 mod cloth_vbd_tests;
 #[cfg(test)]
+mod cloth_wind_tests;
+#[cfg(test)]
 mod constraint_drive_tests;
 #[cfg(test)]
 mod constraint_tests;
@@ -285,6 +289,8 @@ mod flip_rest_tests;
 #[cfg(test)]
 mod flip_shallow_tests;
 #[cfg(test)]
+mod flip_sleep_tests;
+#[cfg(test)]
 mod flip_solid_cache_tests;
 #[cfg(test)]
 mod flip_source_tests;
@@ -317,6 +323,8 @@ mod joint_couple_tests;
 #[cfg(test)]
 mod mesh_container_tests;
 #[cfg(test)]
+mod mesh_skin_tests;
+#[cfg(test)]
 mod mpm_contact_tests;
 #[cfg(test)]
 mod mpm_couple_tests;
@@ -344,10 +352,14 @@ mod output_tests;
 mod particle_cohesion_tests;
 #[cfg(test)]
 mod particle_couple_tests;
+#[cfg(test)]
+mod particle_drag_tests;
 #[cfg(all(test, feature = "gpu"))]
 mod particle_gpu_tests;
 #[cfg(test)]
 mod particle_tests;
+#[cfg(test)]
+mod particle_wall_tests;
 #[cfg(test)]
 mod radius_cohesion_tests;
 #[cfg(test)]
@@ -408,3 +420,5 @@ mod whitewater_rules_tests;
 mod whitewater_sim_tests;
 #[cfg(test)]
 mod whitewater_tests;
+#[cfg(test)]
+mod whitewater_wall_tests;

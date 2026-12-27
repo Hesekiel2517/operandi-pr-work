@@ -69,6 +69,7 @@ fn ember() -> RulePoint {
         positions: (1..=FRAMES)
             .map(|f| [(f - 1) as f32 / (FRAMES - 1) as f32, 1.0, 0.0])
             .collect(),
+        follows: None,
     }
 }
 
