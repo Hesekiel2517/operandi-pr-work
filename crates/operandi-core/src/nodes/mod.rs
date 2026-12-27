@@ -8,6 +8,7 @@ pub mod graph_model;
 mod graph_types;
 pub mod graph_view;
 pub mod kit_links;
+pub mod make_unique;
 pub mod material_graph;
 pub mod material_graph_query;
 pub mod material_parts;

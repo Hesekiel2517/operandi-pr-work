@@ -161,6 +161,9 @@ pub enum ShaderTreeEdit {
         value: Vec<f64>,
         continuing: bool,
     },
+    /// Make Unique: a Node Material layer gets its own copy of the graph
+    /// it shares with others (`nodes/make_unique.rs`).
+    MakeNodeGraphUnique(NodeId),
     /// A node-view change in Material Group `group` (node_view.rs,
     /// NE-02..NE-16): one undo step, named after it (NE-18).
     Nodes {
@@ -304,6 +307,10 @@ fn apply_edit(
                 *fold = Some(graph);
             }
             format!("Edit {input}")
+        }
+        ShaderTreeEdit::MakeNodeGraphUnique(layer) => {
+            candidate.shader_tree.make_node_graph_unique(layer)?;
+            "Make Unique".into()
         }
         ShaderTreeEdit::Nodes { group, edit } => node_edit(candidate, fold, group, edit)?,
         ShaderTreeEdit::AutoSize { layer } => auto_size(candidate, layer)?,
