@@ -327,3 +327,42 @@ fn links_and_drivers_stay_in_range() {
         1
     );
 }
+
+/// The tree's graph with a displacement of 1, over layers that move the
+/// surface by `layers`: what feeds the output's displacement.
+fn displacement(opacity: f64, layers: Option<f64>) -> (GraphStack, usize) {
+    let mut flat = FlatGraph::default();
+    let own = add(&mut flat, "displacement");
+    let out = add(&mut flat, "output");
+    connect(&mut flat, (own, "Displacement".into()), out, "Displacement");
+    let s = GraphStack::alone(flat, Vec::new(), Expr::scalar(opacity))
+        .over_displacement(layers.map(Expr::scalar).as_ref());
+    let from = s.flat.feeding("Displacement").unwrap().0;
+    (s, from)
+}
+
+#[test]
+fn a_graphs_displacement_counts_by_its_coverage() {
+    // In full: the graph's own node, and nothing of the layers.
+    let (s, from) = displacement(1., Some(0.2));
+    assert_eq!((from, s.flat.nodes.len()), (0, 2));
+    // A quarter: scaled, and the layers give the other three quarters.
+    let (s, from) = displacement(0.25, None);
+    assert_eq!(input(&s, from, "Scale"), Some(Expr::scalar(0.25)));
+    let (s, from) = displacement(0.25, Some(0.2));
+    assert!(s.flat.is_linked(from, "Vector1") && s.flat.is_linked(from, "Vector2"));
+    let layers = (s.flat.nodes.iter())
+        .rposition(|n| n.cycles == "displacement")
+        .unwrap();
+    let height = input(&s, layers, "Height").unwrap().constant().unwrap()[0];
+    assert!((height - 0.15).abs() < 1e-9, "{height}");
+}
+
+#[test]
+fn a_graph_that_moves_nothing_leaves_displacement_to_the_layers() {
+    let mut flat = FlatGraph::default();
+    add(&mut flat, "output");
+    let s = GraphStack::alone(flat, Vec::new(), Expr::scalar(0.5))
+        .over_displacement(Some(&Expr::scalar(0.2)));
+    assert_eq!(s.flat.feeding("Displacement"), None);
+}

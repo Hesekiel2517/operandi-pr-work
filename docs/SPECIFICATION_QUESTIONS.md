@@ -5618,7 +5618,10 @@ The spec's VM-Q01..Q12 stand; these are the builds chosen.
   axis spans 2 m), in the mesh's space.
 - **NM-Q09 Displacement.** A graph linked into the Material Output's
   Displacement replaces the layers' displacement and is true displacement
-  (diced), as the tree does today; Bump-only isn't offered.
+  (diced), as the tree does today; Bump-only isn't offered. Corrected
+  2026-12-27: until branch graph-displacement the mesh wasn't diced for it
+  and its layer's opacity did nothing; now it is, and it counts by the
+  layer's coverage (GST-05).
 - **NM-Q10 Preset badge.** `Preset::has_nodes` is there for the "Nodes"
   badge; the preset browser isn't on main yet, so nothing draws it.
 

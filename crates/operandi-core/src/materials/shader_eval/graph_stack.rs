@@ -35,6 +35,47 @@ struct Part {
 /// An output socket of a node.
 type Out = (usize, String);
 
+impl GraphStack {
+    /// One graph with nothing above it, as `exposed` reads it.
+    pub fn alone(flat: FlatGraph, drivers: Vec<Expr>, coverage: Expr) -> Self {
+        let part = Part {
+            flat,
+            drivers: drivers.into_iter().map(|e| (e, true)).collect(),
+            coverage,
+            changed: false,
+            raised: None,
+        };
+        part.moved_by_coverage()
+    }
+
+    /// The surface with the layers' own displacement, `height` in scene
+    /// units, under the graphs': it counts where they don't cover (GST-05).
+    /// Graphs that move nothing leave it to the layers.
+    pub fn over_displacement(self, height: Option<&Expr>) -> Self {
+        let Some(own) = self.flat.feeding("Displacement") else {
+            return self;
+        };
+        let rest = Expr::times(
+            height.cloned().unwrap_or(Expr::scalar(0.)),
+            Expr::one_minus(self.coverage.clone()),
+        );
+        if rest == Expr::scalar(0.) {
+            return self;
+        }
+        let own = (own.0, own.1.to_string());
+        let mut all = Part {
+            flat: self.flat,
+            drivers: self.drivers,
+            coverage: self.coverage,
+            changed: true,
+            raised: None,
+        };
+        let moved = all.raise(Some(own), rest);
+        all.move_by(moved);
+        all.done()
+    }
+}
+
 impl ShaderTree {
     /// Gives `surface` its [`GraphStack`] when something covers a graph,
     /// and drops the graphs Materials above hide.
@@ -414,10 +455,9 @@ fn connect(flat: &mut FlatGraph, from: Out, to: usize, socket: &str) {
 }
 
 /// The graphs, bottom to top, as one: each over the ones below by its
-/// coverage. Their displacements blend the same way.
+/// coverage. Their displacements blend the same way, over none.
 fn joined(parts: Vec<Part>) -> GraphStack {
     let displaces = (parts.iter()).any(|p| p.flat.feeding("Displacement").is_some());
-    let single = parts.len() == 1;
     let mut all = Part {
         flat: FlatGraph::default(),
         drivers: Vec::new(),
@@ -446,16 +486,11 @@ fn joined(parts: Vec<Part>) -> GraphStack {
             }
             (below, above) => above.or(below),
         };
-        // One graph's displacement counts in full, as without layers above.
-        moved = if single {
-            height
-        } else {
-            let below = moved.map(|m| all.scaled(m, Expr::one_minus(own.clone())));
-            let above = height.map(|m| all.scaled(m, own));
-            match (below, above) {
-                (Some(a), Some(b)) => Some(all.sum(a, b)),
-                (a, b) => a.or(b),
-            }
+        let below = moved.map(|m| all.scaled(m, Expr::one_minus(own.clone())));
+        let above = height.map(|m| all.scaled(m, own));
+        moved = match (below, above) {
+            (Some(a), Some(b)) => Some(all.sum(a, b)),
+            (a, b) => a.or(b),
         };
         all.coverage = total;
     }
@@ -465,11 +500,7 @@ fn joined(parts: Vec<Part>) -> GraphStack {
             connect(&mut all.flat, from, out, socket);
         }
     }
-    GraphStack {
-        flat: all.flat,
-        drivers: all.drivers,
-        coverage: all.coverage,
-    }
+    all.done()
 }
 
 impl Part {
@@ -503,6 +534,32 @@ impl Part {
             .extend(nodes.filter(|(i, _)| Some(*i) != end).map(|(_, n)| n));
         self.drivers.extend(part.drivers);
         fed
+    }
+    fn done(self) -> GraphStack {
+        GraphStack {
+            flat: self.flat,
+            drivers: self.drivers,
+            coverage: self.coverage,
+        }
+    }
+    /// A whole graph whose displacement counts by its coverage.
+    fn moved_by_coverage(mut self) -> GraphStack {
+        let own = (self.flat.feeding("Displacement")).map(|(n, from)| (n, from.to_string()));
+        if let Some(own) = own {
+            let moved = self.scaled(own, self.coverage.clone());
+            self.move_by(moved);
+        }
+        self.done()
+    }
+    /// Makes `from` the displacement of the graph's output.
+    fn move_by(&mut self, from: Out) {
+        let Some(output) = self.flat.output() else {
+            return;
+        };
+        self.flat
+            .links
+            .retain(|l| !(l.to == output && l.to_socket == "Displacement"));
+        connect(&mut self.flat, from, output, "Displacement");
     }
     /// Displacement layers of `height` on top of the graph's own.
     fn raise(&mut self, own: Option<Out>, height: Expr) -> Out {
