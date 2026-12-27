@@ -290,15 +290,15 @@ fn group_box(
         look: if closed {
             BoxLook {
                 lead: Some('▸'),
-                contour: Some(super::schematic_look::STACK_CONTOUR),
-                ..super::schematic_look::node_look(colour, None)
+                contour: Some(crate::node_canvas::schematic_look::STACK_CONTOUR),
+                ..crate::node_canvas::schematic_look::node_look(colour, None)
             }
         } else {
             BoxLook {
                 lead: Some('▾'),
                 chip_open: true,
                 chip_left: s.vertical,
-                ..super::schematic_look::frame_look(colour)
+                ..crate::node_canvas::schematic_look::frame_look(colour)
             }
         },
         selected,

@@ -30,6 +30,9 @@ use crate::cloth::ClothId;
 
 /// A push on one cloth point: the cloth, the point, the impulse (N·s).
 pub(crate) type PointPush = (ClothId, u32, [f32; 3]);
+/// Another cloth's push on one cloth point: as [`PointPush`], and how
+/// much of the pushing cloth's mass pressed on the point (kg).
+pub(crate) type ClothPush = (ClothId, u32, [f32; 3], f32);
 
 /// Below this (m/s²) the load is counted as if gravity were this strong,
 /// so that without gravity a push still meets a mass.
@@ -54,11 +57,12 @@ impl Grains {
     /// and from other cloths in `cloths`; `None` when there is none.
     /// `gravity`: on the cloth, `frame_seconds`: the frame's length.
     pub fn of(
-        (all, cloths): (&[PointPush], &[PointPush]),
-        (id, n): (ClothId, usize),
+        (all, cloths): (&[PointPush], &[ClothPush]),
+        (id, own): (ClothId, &[f32]),
         fall: Vector,
         frame_seconds: f32,
     ) -> Option<Grains> {
+        let n = own.len();
         let mut push = vec![Vector::ZERO; n];
         let mut any = false;
         for (cloth, p, v) in all {
@@ -68,30 +72,51 @@ impl Grains {
             }
         }
         // Another cloth's push is only the share of the hit that cloth
-        // didn't take itself (`cloth_cloth.rs`): the point takes it on its
-        // own mass, with no load.
+        // didn't take itself (`cloth_cloth.rs`). The point takes it with
+        // the mass that pressed on it as its load: a heavy body's push
+        // taken on a light sheet's own mass, a frame late, threw the sheet
+        // up into the body and blew both apart (#2530). With the mass
+        // known, a fast hit isn't mistaken for a heavy load either.
         let mut hit = vec![Vector::ZERO; n];
-        for (cloth, p, v) in cloths {
+        let mut pressing = vec![0.0f32; n];
+        for (cloth, p, v, kg) in cloths {
             if *cloth == id && (*p as usize) < n {
                 hit[*p as usize] += Vector::from_array(*v);
+                pressing[*p as usize] += kg.max(0.0);
                 any = true;
             }
         }
         if !any {
             return None;
         }
+        // The pushing cloth has already taken its own speed to the
+        // point's; carrying that cloth's mass, the point moves with it, so
+        // of the push it takes only its own mass's share. Taken whole,
+        // both swapped speeds every slice and a hammock under a heavy box
+        // shook at 1 m/s and more.
+        for ((h, kg), own) in hit.iter_mut().zip(&pressing).zip(own) {
+            if *kg > 0.0 && *own > 0.0 {
+                *h *= own / (own + kg);
+            }
+        }
         let per_kg = fall.length().max(LEAST_FALL) * frame_seconds.max(TINY);
         let down = fall.normalize_or_zero();
-        let load = push.iter().map(|j| j.length() / per_kg).collect();
+        // How much of a push's mass its share along gravity holds up.
+        let held_up = |j: &Vector| match down == Vector::ZERO {
+            true => j.length() / per_kg,
+            false => j.dot(down).max(0.0) / per_kg,
+        };
+        let load = (push.iter().zip(&pressing))
+            .map(|(j, kg)| j.length() / per_kg + kg)
+            .collect();
         // Only the push's share along gravity holds the load up. Counted
         // whole, a push across a sloping sheet lifted it as well (`apply`
         // takes gravity off the weight), which shook a hammock under a heap
-        // apart once the push came every slice (`stepper_slices.rs`).
-        let weight = (push.iter())
-            .map(|j| match down == Vector::ZERO {
-                true => j.length() / per_kg,
-                false => j.dot(down).max(0.0) / per_kg,
-            })
+        // apart once the push came every slice (`stepper_slices.rs`). A
+        // cloth holds up no more than the mass that pressed on it: the
+        // rest of its push is a hit.
+        let weight = (push.iter().zip(hit.iter().zip(&pressing)))
+            .map(|(j, (h, kg))| held_up(j) + held_up(h).min(*kg))
             .collect();
         for (p, h) in push.iter_mut().zip(hit) {
             *p += h;

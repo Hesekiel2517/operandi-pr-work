@@ -328,7 +328,7 @@ mod tests {
         a.mini_properties_opened_by_key();
         a.answer_space_offer(SpaceAnswer::SelectionModes);
         assert_eq!(a.bindings[NEXT_MODE_ACTION], "Space");
-        assert_eq!(a.bindings[mini_properties::ACTION], "Alt+Shift+Space");
+        assert_eq!(a.bindings[mini_properties::ACTION], "Ctrl+Shift+Space");
         assert_eq!(a.bindings[TOGGLE_ACTION], "Shift+Space");
         assert!(!a.floating_props_shown(), "the pop-over Space opened goes");
         let saved = input::load_bindings(&a.environment.paths().input_map());

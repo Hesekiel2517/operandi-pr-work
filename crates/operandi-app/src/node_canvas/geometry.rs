@@ -654,11 +654,16 @@ impl<'a> ScreenGeometry<'a> {
         self.pick_port(p, |_| true)
     }
 
-    /// The port a wire let go at `p` lands on: `port_at` among the ports
-    /// that don't ignore drops (D2), so an output beside an input doesn't
-    /// hide it.
-    pub(crate) fn drop_port_at(&self, p: Pos2) -> Option<PortRef> {
-        self.pick_port(p, |port| !port.drops_ignored)
+    /// The port a wire drawn from `from` and let go at `p` lands on:
+    /// `port_at` among the ports that don't ignore drops (D2), so an
+    /// output beside an input doesn't hide it. With
+    /// `CanvasStyle::drops_other_side`, only ports on the other side
+    /// than `from` count (the board, NG-180).
+    pub(crate) fn drop_port_at(&self, p: Pos2, from: &PortRef) -> Option<PortRef> {
+        let other_side = self.style.drops_other_side;
+        self.pick_port(p, |port| {
+            !port.drops_ignored && !(other_side && port.side == from.side)
+        })
     }
 
     fn pick_port(&self, p: Pos2, keep: impl Fn(&Port) -> bool) -> Option<PortRef> {

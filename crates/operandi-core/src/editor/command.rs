@@ -85,6 +85,11 @@ pub enum Command {
     SurfaceStateRecall(Option<String>),
     SurfaceStateRename(String),
     SurfaceStateDelete,
+    /// Element Move's Tool States (tweak_states.rs, EMV-46..50).
+    TweakStateSave(String),
+    TweakStateRecall(Option<String>),
+    TweakStateRename(String),
+    TweakStateDelete,
 
     ArmBridge,
     ConfigureBridge(crate::BridgeParameters),
@@ -291,7 +296,7 @@ pub enum Command {
     /// zero. Nothing to continue (no drag yet, or the scene changed since)
     /// is not an error: the drag then starts fresh.
     ContinueTransformStep,
-    /// Refine the most recent 3D transform drag from its original base.
+    /// Refine the most recent transform drag from its original base.
     AdjustTransformStep(Parameters),
     /// HM-06 in Vertex/Edge/Polygon mode: copy the whole polygons the
     /// selection covers into the same mesh and select the copy, so a

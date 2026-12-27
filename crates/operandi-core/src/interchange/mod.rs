@@ -1182,7 +1182,34 @@ fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
 fn write_atomic_with(path: &Path, fill: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
     refuse_scene_file(path)?;
     path.file_name().ok_or("Choose a file to export to")?;
-    operandi_files::write_atomic_with(path, fill)
+    if DISK_WAIT.with(std::cell::Cell::get) {
+        operandi_files::write_atomic_with(path, fill)
+    } else {
+        operandi_files::write_atomic_unsynced_with(path, fill)
+    }
+}
+
+thread_local! {
+    /// Whether this thread's exports wait for the disk (`without_disk_wait`).
+    static DISK_WAIT: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Runs `f` with this thread's exports not waiting for the disk: each file
+/// still replaces the old one whole (never half written), but isn't forced
+/// onto the disk first, so a power cut straight after may lose it. For
+/// files another program reads at once and that are written again when
+/// they change, like a bridge's (Python `export_file(sync=False)`): the two
+/// forced writes per file took about 60% of each export of a
+/// 1,500-mesh send to LightWave.
+pub fn without_disk_wait<T>(f: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            DISK_WAIT.with(|w| w.set(self.0));
+        }
+    }
+    let _restore = Restore(DISK_WAIT.with(|w| w.replace(false)));
+    f()
 }
 
 /// Export never replaces an Operandi scene.
