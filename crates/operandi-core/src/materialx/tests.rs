@@ -944,3 +944,148 @@ fn a_baked_pattern_goes_beside_the_exported_file() {
     assert_eq!(written[0].parent(), Some(&*dir.path().join(BAKED_FOLDER)));
     assert!(written[0].is_file());
 }
+
+/// A graph material whose roughness reads `nodegraph`'s output.
+fn graph_material(nodegraph: &str) -> String {
+    format!(
+        r#"<materialx version="1.39">
+  {nodegraph}
+  <image name="col" type="color3"><input name="file" type="filename" value="maps/c.png"/></image>
+  <open_pbr_surface name="s" type="surfaceshader">
+    <input name="base_color" type="color3" nodename="col" />
+    <input name="specular_roughness" type="float" nodegraph="g" output="out" />
+  </open_pbr_surface>
+  <surfacematerial name="M" type="material"><input name="surfaceshader" type="surfaceshader" nodename="s"/></surfacematerial>
+</materialx>"#
+    )
+}
+
+#[test]
+fn a_nodegraph_input_gives_its_value_to_the_constant_reading_it() {
+    let graph = |input: &str| {
+        graph_material(&format!(
+            r#"<constant name="outside" type="float"><input name="value" type="float" value="0.3"/></constant>
+  <nodegraph name="g"><input name="r" type="float" {input}/>
+    <constant name="c" type="float"><input name="value" type="float" interfacename="r"/></constant>
+    <output name="out" type="float" nodename="c"/></nodegraph>"#
+        ))
+    };
+    for (input, roughness) in [(r#"value="0.7""#, 0.7), (r#"nodename="outside""#, 0.3)] {
+        let (p, _) = from_text(&graph(input), Path::new("/x")).unwrap();
+        assert!(p.scene.shader_tree.node_graphs.is_empty(), "layers");
+        assert!((material(&p.scene).roughness - roughness).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn a_nodegraph_that_feeds_itself_is_refused_not_followed_forever() {
+    let itself = r#"<nodegraph name="g"><output name="out" type="float" nodegraph="g" output="out"/></nodegraph>"#;
+    let each_other = r#"<nodegraph name="g"><output name="out" type="float" nodegraph="h" output="out"/></nodegraph>
+  <nodegraph name="h"><output name="out" type="float" nodegraph="g" output="out"/></nodegraph>"#;
+    let through_an_input = r#"<nodegraph name="g"><input name="i" type="float" nodegraph="g" output="out"/><output name="out" type="float" interfacename="i"/></nodegraph>"#;
+    for nodegraph in [itself, each_other, through_an_input] {
+        let doc = doc::parse(&graph_material(nodegraph)).unwrap();
+        let err = cycles::translate(&doc, None, Path::new("/x")).unwrap_err();
+        assert!(err.reason.contains("feeds itself"), "{}", err.reason);
+        // The graph still opens in the view, with that input unwired.
+        let shown = view::graph(&doc, None).unwrap();
+        let wired = |port: &str| shown.links.iter().any(|l| l.to == node_socket("s", port));
+        assert!(wired("base_color") && !wired("specular_roughness"));
+    }
+}
+
+fn node_socket(node: &str, port: &str) -> crate::node_graph::SocketRef {
+    crate::node_graph::SocketRef::new(node, port)
+}
+
+#[test]
+fn an_exported_group_with_two_materials_gives_the_one_that_shows() {
+    let mut e = Editor::default();
+    let mut add = |layer, selected| {
+        e.dispatch(Command::ShaderTree(ShaderTreeEdit::Add { layer, selected }))
+            .unwrap();
+        e.scene.shader_tree.next_id - 1
+    };
+    let group = add(NewLayer::Group, None);
+    let red = add(NewLayer::Material, Some(group));
+    let blue = add(NewLayer::Material, Some(group));
+    for (id, colour) in [(red, [1., 0., 0.]), (blue, [0., 0., 1.])] {
+        let nodes = &mut e.scene.shader_tree.nodes;
+        let n = nodes.iter_mut().find(|n| n.id == id).unwrap();
+        let NodeKind::Material(m) = &mut n.kind else {
+            unreachable!()
+        };
+        m.diffuse_color = colour;
+    }
+    let children: Vec<NodeId> = (e.scene.shader_tree.children(Some(group)))
+        .map(|n| n.id)
+        .collect();
+    assert_eq!(children, [blue, red], "blue on top");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("two.mtlx");
+    let colour = |e: &Editor| {
+        export(&e.scene, group, &path).unwrap();
+        let d = doc::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let t = cycles::translate(&d, None, dir.path()).unwrap();
+        format!("{:?}", t.graph)
+    };
+    let shown = colour(&e);
+    let nodes = &mut e.scene.shader_tree.nodes;
+    nodes.retain(|n| n.id != red);
+    let alone = colour(&e);
+    let base = |g: &str| {
+        let at = g.find("\"Base Color\"").expect("a base colour");
+        g[at..].chars().take(60).collect::<String>()
+    };
+    assert_eq!(base(&shown), base(&alone));
+}
+
+#[test]
+fn a_group_of_only_a_graph_exports_the_graph_and_finds_its_pictures() {
+    let noise = r#"<nodegraph name="g"><noise3d name="n" type="float"/><output name="out" type="float" nodename="n"/></nodegraph>"#;
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("materials");
+    let (p, _) = from_text(&graph_material(noise), &from).unwrap();
+    let mut e = Editor::default();
+    e.dispatch(Command::InsertMaterialPreset {
+        preset: Box::new(p),
+        beside: None,
+    })
+    .unwrap();
+    let nodes = &e.scene.shader_tree.nodes;
+    let layer = nodes
+        .iter()
+        .position(|n| matches!(n.kind, NodeKind::NodeMaterial(_)))
+        .unwrap();
+    let group = nodes[layer].parent.unwrap();
+    let path = dir.path().join("out.mtlx");
+    assert_eq!(
+        export(&e.scene, group, &path).unwrap(),
+        Vec::<String>::new()
+    );
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\"materials/maps/c.png\""), "{text}");
+    // The file renders as the graph does.
+    let back = cycles::translate(&doc::parse(&text).unwrap(), None, dir.path()).unwrap();
+    let graph = &e.scene.shader_tree.node_graphs.graphs[0];
+    assert_eq!(back.graph, graph.flatten(&Default::default()).unwrap());
+    // A partly see-through graph isn't the whole look: refused, not half
+    // written.
+    e.scene.shader_tree.nodes[layer].layer.opacity = 0.5;
+    let err = export(&e.scene, group, &path).unwrap_err();
+    assert!(err.contains("covers the whole surface"), "{err}");
+}
+
+#[test]
+fn a_four_part_colour_keeps_its_constant_alpha_beside_a_wired_part() {
+    for red in [r#"value="0.5""#, r#"nodename="n""#] {
+        let text = format!(
+            r#"<materialx version="1.39"><noise3d name="n" type="float"/>
+  <combine4 name="k" type="color4"><input name="in1" type="float" {red}/><input name="in4" type="float" value="0.25"/></combine4>
+  <extract name="x" type="float"><input name="in" type="color4" nodename="k"/><input name="index" type="integer" value="3"/></extract></materialx>"#
+        );
+        let doc = doc::parse(&text).unwrap();
+        let (_, alpha) = cycles::translate_output(&doc, "x", "out", Path::new("/x")).unwrap();
+        assert_eq!(alpha, cycles::Output::Const(vec![0.25]), "{red}");
+    }
+}
