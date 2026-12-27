@@ -69,7 +69,6 @@ pub(super) enum Side {
 }
 
 pub(super) fn side(node: &NodeAt) -> Option<Side> {
-    node.nodegraph.as_ref()?;
     match node.name.as_str() {
         mtlx_graph::INPUT_KEY => Some(Side::Input),
         OUTPUT_KEY => Some(Side::Output),

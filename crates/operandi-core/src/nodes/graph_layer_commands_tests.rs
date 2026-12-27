@@ -480,9 +480,37 @@ fn the_inside_of_a_group_wires_to_its_own_ports() {
         "connect from:level:output.out to:free:Sum.in1",
         "connect from:free:Sum.out to:level:output.gone",
         "connect from:free:Mix.out to:level:output.out",
+        "connect from:level:input.base to:level:output.out",
     ] {
         let before = graph(&e).text.clone();
         inside(&mut e, rest).unwrap_err();
         assert_eq!(graph(&e).text, before, "{rest}");
     }
+}
+
+/// A file can wire a group's input without giving it a value, and have an
+/// output of its own at the top.
+#[test]
+fn a_group_input_without_a_value_gets_one_when_its_wire_goes() {
+    let (mut e, id) = editor();
+    let text = GRAPH
+        .replace(
+            r#"name="base" type="float" value="0.4""#,
+            r#"name="base" type="float" nodename="Fine""#,
+        )
+        .replace(
+            "</materialx>",
+            "  <output name=\"extra\" type=\"float\" nodename=\"Fine\" />\n</materialx>",
+        );
+    let tree = &mut e.scene.shader_tree.node_graphs.graphs[0];
+    let old = tree.materialx.clone().unwrap();
+    let source = crate::materialx::source::Source::parse(&text).unwrap();
+    tree.materialx = Some(old.with_source(&source).unwrap());
+    run_line(&mut e, id, "disconnect to:group:Rough.base").unwrap();
+    // Add's in1 starts at 0.
+    assert_eq!(value(&doc(&e), "Rough", "base").as_deref(), Some("0.0"));
+    e.dispatch(Command::Undo).unwrap();
+    run_line(&mut e, id, "delete nodes:{free:Fine}").unwrap();
+    assert_eq!(value(&doc(&e), "Rough", "base").as_deref(), Some("0.0"));
+    assert!(!graph(&e).text.contains("Fine"));
 }
