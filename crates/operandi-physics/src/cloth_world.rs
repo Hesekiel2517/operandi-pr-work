@@ -50,6 +50,8 @@ use crate::rule_fields::Fields;
 use crate::setup::{BodyId, IDENTITY_QUAT, Pose, SimSetup};
 use crate::shape_cache::ShapeCache;
 
+#[path = "cloth_carried.rs"]
+mod carried;
 #[path = "cloth_couple.rs"]
 mod couple;
 #[cfg(feature = "gpu")]
@@ -1088,82 +1090,6 @@ impl ClothWorld {
             (afloat, reaction),
         );
         self.collide_carried(run, (x, prev), colliders, h, (afloat, reaction));
-    }
-
-    /// Pushes carried points (`ClothExtension::carried`, a mesh riding in
-    /// a solid's cage) out of bodies: they can't move themselves, so one
-    /// that comes closer than `thickness` moves its four carriers (an XPBD
-    /// contact on the weighted point, like a triangle's). Without it the
-    /// cage's corners rested on the ground and the mesh floated up to half
-    /// a cube over it.
-    fn collide_carried(
-        &self,
-        run: &ClothRun,
-        (x, prev): (&mut [Vector], &[Vector]),
-        colliders: &[PosedCollider],
-        h: f32,
-        (afloat, reaction): (&Afloat, &mut Reaction),
-    ) {
-        let Some(extras) = run.extras.as_deref() else {
-            return;
-        };
-        let d = &run.desc;
-        let r = d.thickness;
-        for c in &extras.carried {
-            let (p, corners, weights) = (c.point as usize, c.by.map(|v| v as usize), c.weights);
-            for (ci, pose, lin, ang, aabb) in colliders {
-                let at: Vector = corners.iter().zip(weights).map(|(&i, b)| x[i] * b).sum();
-                if !aabb.loosened(r).contains_local_point(at) {
-                    continue;
-                }
-                let shape = &*self.colliders[*ci].shape;
-                // Past a Mesh floor already: look from where it met it.
-                let from: Vector = corners.iter().zip(weights).map(|(&i, b)| prev[i] * b).sum();
-                let seen = through_mesh(shape, pose, from, at, r).unwrap_or(at);
-                let proj = shape.project_point(pose, seen, false);
-                let offset = seen - proj.point;
-                let distance = offset.length();
-                if distance <= TINY {
-                    continue;
-                }
-                let signed = if proj.is_inside { -distance } else { distance };
-                let normal = if proj.is_inside { -offset } else { offset } / distance;
-                let depth = r - signed + (seen - at).dot(normal);
-                if depth <= 0.0 {
-                    continue;
-                }
-                let contact = Contact {
-                    pose,
-                    lin: *lin,
-                    ang: *ang,
-                    friction: d.friction,
-                    h,
-                };
-                let was = corners.map(|i| x[i]);
-                contact.resolve(
-                    &corners,
-                    &weights,
-                    at,
-                    normal,
-                    depth,
-                    &run.inv_mass,
-                    x,
-                    prev,
-                );
-                if reaction.carries(*ci) {
-                    let mass: f32 = corners
-                        .iter()
-                        .zip(weights)
-                        .map(|(&i, b)| run.mass[i] * b)
-                        .sum();
-                    let gained: Vec<(usize, Vector)> = (corners.iter().zip(was))
-                        .map(|(&i, w)| (i, (x[i] - w) * (run.mass[i] / h)))
-                        .collect();
-                    reaction.add(afloat, *ci, proj.point, &gained, mass);
-                }
-            }
-            x[p] = corners.iter().zip(weights).map(|(&i, b)| x[i] * b).sum();
-        }
     }
 
     /// For VBD: each point's nearest body surface within twice the

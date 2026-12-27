@@ -341,3 +341,56 @@ fn a_fast_caged_ball_stops_on_a_thin_mesh_floor() {
         assert!(low > -0.02, "frame {f}: through the floor, {low}");
     }
 }
+
+/// A ball of rings and sides around the vertical, the same to all sides.
+fn round_ball(radius: f32, y: f32, rings: u32, sides: u32) -> (Vec<Vec3>, Vec<[u32; 3]>) {
+    let mut points = vec![[0.0, y + radius, 0.0]];
+    for r in 1..rings {
+        let (out, up) = (r as f32 / rings as f32 * std::f32::consts::PI).sin_cos();
+        for s in 0..sides {
+            let (z, x) = (s as f32 / sides as f32 * std::f32::consts::TAU).sin_cos();
+            points.push([radius * out * x, y + radius * up, radius * out * z]);
+        }
+    }
+    points.push([0.0, y - radius, 0.0]);
+    let bottom = points.len() as u32 - 1;
+    let at = |r: u32, s: u32| 1 + (r - 1) * sides + s % sides;
+    let mut triangles = Vec::new();
+    for s in 0..sides {
+        triangles.push([0, at(1, s + 1), at(1, s)]);
+        triangles.push([bottom, at(rings - 1, s), at(rings - 1, s + 1)]);
+        for r in 1..rings - 1 {
+            triangles.push([at(r, s), at(r, s + 1), at(r + 1, s)]);
+            triangles.push([at(r, s + 1), at(r + 1, s + 1), at(r + 1, s)]);
+        }
+    }
+    (points, triangles)
+}
+
+/// A stiff caged ball dropped straight down on a flat floor bounces
+/// straight up. With the cage's diagonals all one way, or with the first
+/// point to land taking the whole blow, it went off to one side.
+#[test]
+fn a_caged_ball_dropped_straight_bounces_straight() {
+    const FRAMES: i32 = 10;
+    let (points, triangles) = round_ball(0.15, 0.3, 12, 24);
+    let n = points.len();
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
+    let mut solid = SolidDesc::new(0.05);
+    solid.cage = true;
+    solid.stiffness = 1.0e6;
+    desc.extensions.push(solid.extension());
+    desc.solver = ClothSolver::VBD;
+    desc.substeps = 40;
+    desc.thickness = 0.004;
+    desc.start_velocity = [0.0, -4.0, 0.0];
+    let sim = crate::cloth_tests::run(crate::cloth_tests::scene(desc, FRAMES), FRAMES);
+    let mean = |f: i32, axis: usize| {
+        let c = &sim.frame(f).unwrap().state.cloths[0];
+        c.positions[..n].iter().map(|p| p[axis]).sum::<f32>() / n as f32
+    };
+    let (x, y, z) = (mean(FRAMES, 0), mean(FRAMES, 1), mean(FRAMES, 2));
+    println!("caged ball after its bounce: {x:.4} {y:.4} {z:.4}");
+    assert!(y > 0.3, "it bounced: {y}");
+    assert!(x.hypot(z) < 0.01, "straight up: {x} {z}");
+}

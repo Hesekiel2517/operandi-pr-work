@@ -11,3 +11,9 @@
 - Points a cage carries stop at a Mesh collider they would have crossed in
   one substep, like a cloth's own points (#2516): `cloth_world.rs`
   `collide_carried`. Test: `a_fast_caged_ball_stops_on_a_thin_mesh_floor`.
+- A caged body dropped straight down no longer wanders off to one side as it
+  bounces: every other cube of the cage is mirrored (`solid_fill.rs`), and
+  points that land together share the push (`cloth_carried.rs`, split out of
+  `cloth_world.rs`). In the drop scene a rubber ball ended 0.56 m to the side
+  after three seconds, now 0.09 m. A small drift stays. Test:
+  `a_caged_ball_dropped_straight_bounces_straight`.
