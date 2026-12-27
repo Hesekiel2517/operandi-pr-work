@@ -263,6 +263,21 @@ fn ng288c_a_cut_across_a_value_wire_removes_its_link() {
     assert!(g.wires.iter().any(|w| w.to_port == key));
 }
 
+/// Whether the stack graph offers the ✕ on `step`'s port `name`.
+fn offers_remove(app: &crate::Operandi, mesh: u64, step: &str, name: &str) -> bool {
+    let g = stack_level::build(&app.editor, mesh).unwrap();
+    let found = std::cell::Cell::new(false);
+    eframe::egui::__run_test_ui(|ui| {
+        let none = Default::default();
+        let mut model = super::stack_canvas::stack_model(ui, &g, &none, None, None, &[]);
+        super::stack_ports::keep_wired(&app.editor.scene, &g, &mut model);
+        let node = model.boxes.iter().find(|b| b.id.0 == step).unwrap();
+        let port = node.ports.iter().find(|p| p.name == name);
+        found.set(port.expect("the port shows").removable);
+    });
+    found.get()
+}
+
 /// Jason's review of #2456: the ✕ unmaps a port and deletes its wires, so
 /// a value driving something outside the stack doesn't offer it.
 #[test]
@@ -273,20 +288,10 @@ fn ng288c_a_value_wired_outside_the_stack_has_no_remove_button() {
     let pick = app.schematic.pick.take().expect("the menu opened");
     let name = pick_rows(&app.editor.scene, &pick)[0].name.clone();
     app.stack_run(vec![pick_line(&pick, &name)]);
-    let offered = |app: &crate::Operandi| {
-        let g = stack_level::build(&app.editor, mesh).unwrap();
-        let found = std::cell::Cell::new(false);
-        eframe::egui::__run_test_ui(|ui| {
-            let none = Default::default();
-            let mut model = super::stack_canvas::stack_model(ui, &g, &none, None, None, &[]);
-            super::stack_ports::keep_wired(&app.editor.scene, &g, &mut model);
-            let node = model.boxes.iter().find(|b| b.id.0 == step).unwrap();
-            let port = node.ports.iter().find(|p| p.name == name);
-            found.set(port.expect("the port shows").removable);
-        });
-        found.get()
-    };
-    assert!(offered(&app), "mapped with no wire: it can be removed");
+    assert!(
+        offers_remove(&app, mesh, &step, &name),
+        "mapped with no wire: it can be removed"
+    );
     app.execute(&format!(
         "operandi.rig.linkAdd driven:{locator}:pos.X driver:{mesh}:op{op}.{name}"
     ));
@@ -295,5 +300,40 @@ fn ng288c_a_value_wired_outside_the_stack_has_no_remove_button() {
         pieces.iter().any(|p| p.kind == "link")
     };
     assert!(wired(&app), "{}", app.status);
-    assert!(!offered(&app), "wired outside the stack");
+    assert!(
+        !offers_remove(&app, mesh, &step, &name),
+        "wired outside the stack"
+    );
+}
+
+/// A Math modifier drives a value that is also mapped as an output, with
+/// no wire there: the ✕ takes off that side only, so it may stay, and the
+/// modifier's wire, not drawn on the stack graph, isn't touched.
+#[test]
+fn ng288c_removing_a_values_unwired_side_keeps_the_modifier_driving_it() {
+    let (mut app, mesh, op, locator) = setup();
+    let step = format!("op:{op}");
+    event(&mut app, mesh, click(&step, Side::Output));
+    let pick = app.schematic.pick.take().expect("the menu opened");
+    let name = pick_rows(&app.editor.scene, &pick)[0].name.clone();
+    app.stack_run(vec![pick_line(&pick, &name)]);
+    assert!(offers_remove(&app, mesh, &step, &name));
+    app.execute(&format!(
+        "operandi.rig.modifierAdd kind:math output:{mesh}:op{op}.{name} \
+         inputs:a={locator}:pos.X,b={locator}:pos.Y op:add"
+    ));
+    let pieces = &app.editor.scene.animation.rig.pieces;
+    assert!(
+        pieces.iter().any(|p| p.kind == "mod.math"),
+        "{}",
+        app.status
+    );
+    assert!(offers_remove(&app, mesh, &step, &name));
+    let port = PortRef::new(&step, &name, Side::Output);
+    event(&mut app, mesh, CanvasEvent::RemovePort(port));
+    assert!(map_of(&app.editor.scene, mesh).is_none_or(|m| m.outputs.is_empty()));
+    let driven = format!("op{op}.{name}");
+    let model = operandi_core::rig_schematic::build(&app.editor.scene);
+    let wired = operandi_core::rigging::rig_node_maps::is_wired(&model, mesh, &driven, true);
+    assert!(wired, "the modifier still drives it: {}", app.status);
 }
