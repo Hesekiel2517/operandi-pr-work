@@ -42,6 +42,8 @@ pub(crate) struct ScreenGeometry<'a> {
     /// The wire under the pointer, drawn highlighted (Sylvain's QA,
     /// 2026-12-18).
     hovered_wire: Option<String>,
+    /// The boxes drawn on top, with the wires that end on them (NG-76b).
+    lifted: std::collections::BTreeSet<BoxId>,
 }
 
 /// Everything under one point. A click reports all of it (the Schematic
@@ -172,6 +174,7 @@ impl<'a> ScreenGeometry<'a> {
             frames_held: false,
             elbow_drag: None,
             hovered_wire: None,
+            lifted: Default::default(),
         };
         geo.insets = (0..model.boxes.len())
             .filter_map(|i| {
@@ -351,6 +354,17 @@ impl<'a> ScreenGeometry<'a> {
     pub(super) fn with_hovered_wire(mut self, id: Option<String>) -> Self {
         self.hovered_wire = id;
         self
+    }
+
+    /// Draws `lifted` above every other box (NG-76b).
+    pub(super) fn with_lifted(mut self, lifted: std::collections::BTreeSet<BoxId>) -> Self {
+        self.lifted = lifted;
+        self
+    }
+
+    /// The boxes drawn above the others.
+    pub(super) fn lifted(&self) -> &std::collections::BTreeSet<BoxId> {
+        &self.lifted
     }
 
     /// The wire drawn highlighted.
@@ -654,11 +668,16 @@ impl<'a> ScreenGeometry<'a> {
         self.pick_port(p, |_| true)
     }
 
-    /// The port a wire let go at `p` lands on: `port_at` among the ports
-    /// that don't ignore drops (D2), so an output beside an input doesn't
-    /// hide it.
-    pub(crate) fn drop_port_at(&self, p: Pos2) -> Option<PortRef> {
-        self.pick_port(p, |port| !port.drops_ignored)
+    /// The port a wire drawn from `from` and let go at `p` lands on:
+    /// `port_at` among the ports that don't ignore drops (D2), so an
+    /// output beside an input doesn't hide it. With
+    /// `CanvasStyle::drops_other_side`, only ports on the other side
+    /// than `from` count (the board, NG-180).
+    pub(crate) fn drop_port_at(&self, p: Pos2, from: &PortRef) -> Option<PortRef> {
+        let other_side = self.style.drops_other_side;
+        self.pick_port(p, |port| {
+            !port.drops_ignored && !(other_side && port.side == from.side)
+        })
     }
 
     fn pick_port(&self, p: Pos2, keep: impl Fn(&Port) -> bool) -> Option<PortRef> {

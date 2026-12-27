@@ -32,8 +32,8 @@ impl Editor {
                 .unwrap_or(picked)
         });
         match AddItemKind::from_key(kind) {
-            Some(k) => self.add_item_after(k, anchor),
-            None => self.add_kit_item_after(kind, anchor),
+            Some(k) => self.add_item_beside(k, anchor),
+            None => self.add_kit_item_beside(kind, anchor),
         }
     }
 
@@ -55,8 +55,8 @@ impl Editor {
             Some(AddItemKind::Environment | AddItemKind::Muscle) if parent.is_some() => {
                 return Err(format!("A {kind} item can't be created under a parent"));
             }
-            Some(k) => self.add_item_after(k, None)?,
-            None => self.add_kit_item_after(kind, None)?,
+            Some(k) => self.add_item_beside(k, None)?,
+            None => self.add_kit_item_beside(kind, None)?,
         };
         if let Some(p) = parent {
             let render_camera = self.scene.render_camera();

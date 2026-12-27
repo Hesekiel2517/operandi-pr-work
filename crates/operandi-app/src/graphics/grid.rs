@@ -141,14 +141,7 @@ pub fn axis_view_plane(camera: &Camera) -> Option<u8> {
     if matches!(camera.view, View::Perspective | View::Orthographic) {
         return None;
     }
-    let f = camera.basis().3.abs();
-    Some(if f.y >= f.x && f.y >= f.z {
-        0
-    } else if f.x >= f.z {
-        1
-    } else {
-        2
-    })
+    Some(camera.plane_faced(DMat3::IDENTITY))
 }
 /// How a grid layer draws its plane's two axis lines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -182,6 +182,7 @@ pub fn apply(
                 pinned: true,
                 pin: false,
                 unfolded: false,
+                split: BTreeMap::new(),
                 channels: Vec::new(),
             });
         }

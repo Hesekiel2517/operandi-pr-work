@@ -1,5 +1,6 @@
 //! Node graph 4.9: a Mesh Stack unfolded on a rig page (NG-465), through
 //! real egui input on the rig canvas.
+use super::schematic_canvas_tests::key as key_event;
 use super::schematic_canvas_tests::{FIRST_STEP, Rig, button, key};
 use super::stack_frame_events::accepts;
 use super::stack_frames::{MESH_OUT, field_port, frame_key, key_in, mesh_fields};
@@ -16,7 +17,7 @@ use operandi_core::stack_level;
 const LEFT: PointerButton = PointerButton::Primary;
 
 /// The rig scene with a Mesh Stack on its first item; that item's id.
-fn rig() -> (Rig, u64) {
+pub(super) fn rig() -> (Rig, u64) {
     let mut rig = Rig::new();
     let id = rig.s.ids[0];
     let a = &mut rig.s.a;
@@ -32,7 +33,7 @@ fn ws(rig: &Rig) -> u64 {
     rig.s.a.editor.scene.animation.rig.workspaces[0].id
 }
 
-fn unfold(rig: &mut Rig, id: u64) {
+pub(super) fn unfold(rig: &mut Rig, id: u64) {
     let ws = ws(rig);
     rig.s.a.execute(&format!(
         "operandi.graph.unfold workspace:{ws} nodes:item:{id} on:true"
@@ -59,7 +60,7 @@ fn text(rig: &mut Rig, t: &str) -> Pos2 {
         .unwrap_or_else(|| panic!("no \"{t}\" on the canvas"))
 }
 
-fn click(rig: &mut Rig, p: Pos2) -> Vec<String> {
+pub(super) fn click(rig: &mut Rig, p: Pos2) -> Vec<String> {
     let mut lines = vec![];
     for events in [
         vec![Event::PointerMoved(p)],
@@ -72,7 +73,7 @@ fn click(rig: &mut Rig, p: Pos2) -> Vec<String> {
     lines
 }
 
-fn drag(rig: &mut Rig, from: Pos2, to: Pos2) -> Vec<String> {
+pub(super) fn drag(rig: &mut Rig, from: Pos2, to: Pos2) -> Vec<String> {
     let first = from + (to - from).normalized() * FIRST_STEP;
     let mut lines = vec![];
     for events in [
@@ -314,7 +315,7 @@ fn ng465_a_click_in_the_frame_edits_that_stack_and_one_outside_lets_it_go() {
     let lines = click(&mut rig, base);
     assert_eq!(lines, [format!("select.item item:op:{id}:base")]);
     assert_eq!(rig.s.a.schematic.frame.item, Some(id));
-    assert!(rig.s.a.schematic.frame.selected.contains("base"));
+    assert!(rig.s.a.schematic.frame.shell.selected.contains("base"));
     let path = rig.s.a.schematic_path();
     assert!(
         path.0.last().unwrap().label.ends_with("Stack in place"),
@@ -395,6 +396,7 @@ fn ng465_delete_in_the_frame_deletes_the_stack_step() {
             .a
             .schematic
             .frame
+            .shell
             .selected
             .contains(&format!("op:{op}"))
     );
@@ -625,10 +627,10 @@ fn the_unfold_mark_reads_after_the_name_small_and_in_the_mark_colour() {
     assert!(title.right() < mark.left(), "{title:?} {mark:?}");
     let (lead, lead_format) = text_shape(&shapes, "▸");
     assert!(lead.right() < title.left(), "{lead:?} {title:?}");
-    assert_eq!(lead_format.color, super::schematic_look::MARK);
+    assert_eq!(lead_format.color, crate::node_canvas::schematic_look::MARK);
     assert!((title.center().y - mark.center().y).abs() < 4.);
     assert!((format.font_id.size - 10. * zoom).abs() < 0.01);
-    assert_eq!(format.color, super::schematic_look::MARK);
+    assert_eq!(format.color, crate::node_canvas::schematic_look::MARK);
 }
 
 #[test]
@@ -669,7 +671,7 @@ fn the_stack_frame_leads_its_chip_with_the_fold_mark_and_tints_while_edited() {
     // Mockup `.ft`: ▾ in the mark colour leads the title in its chip.
     let (lead, format) = text_shape(&shapes, "▾");
     let (title, _) = text_shape(&shapes, &name);
-    assert_eq!(format.color, super::schematic_look::MARK);
+    assert_eq!(format.color, crate::node_canvas::schematic_look::MARK);
     assert!(lead.right() < title.left() && (lead.center().y - title.center().y).abs() < 4.);
     // A click inside edits that stack in place (mockup `.frame.on`): its
     // border dashed in a fainter accent, no selected ring round it.
@@ -825,7 +827,7 @@ fn ng465_compact_stack_nodes_are_wide_enough_for_their_names() {
 fn ng287a_a_step_in_a_frame_selects_its_mesh_and_shows_the_step() {
     let (mut rig, id) = rig();
     unfold(&mut rig, id);
-    let other = rig.s.ids[1];
+    let other = rig.s.ids[2];
     rig.s.a.execute(&format!("select.item {other}"));
     rig.frame(vec![]);
     let g = stack_level::build(&rig.s.a.editor, id).unwrap();
@@ -841,4 +843,412 @@ fn ng287a_a_step_in_a_frame_selects_its_mesh_and_shows_the_step() {
     assert_eq!(rig.s.a.editor.scene.active().map(|i| i.id), Some(id));
     let (mesh, picked) = rig.s.a.selected_mesh_op().expect("Properties shows a step");
     assert_eq!((mesh.id, picked), (id, op));
+}
+
+#[test]
+fn ng288c_a_frame_carries_a_driven_step_value_through_its_bank() {
+    use super::stack_frames::{frame_ports, rig_event, rig_port, value_of, value_port};
+    use crate::node_canvas::events::CanvasEvent;
+    use crate::node_canvas::model::{CanvasBox, Port};
+    // The names: a driven value comes in upstream, a driving one goes out.
+    assert_eq!(
+        value_port("op5.count", Side::Input).as_deref(),
+        Some("in:op5.count")
+    );
+    assert_eq!(
+        value_port("op5.count", Side::Output).as_deref(),
+        Some("out:op5.count")
+    );
+    assert_eq!(value_port("pos.X", Side::Input), None);
+    assert_eq!(value_of("in:op5.count"), Some(true));
+    assert_eq!(value_of("out:op5.size.X"), Some(false));
+    assert_eq!(value_of("in:op:5.driver"), None, "a mesh field port");
+    assert_eq!(rig_port("in:op5.count"), "op5.count");
+    assert_eq!(rig_port("in:op:5.driver"), "in:op:5.driver");
+    // Sylvain's QA: a channel wired onto the frame's value port is a rig
+    // wire, not a mesh one.
+    assert_eq!(super::stack_frames::field_of("in:op5.count"), None);
+    assert!(super::stack_frames::field_of("in:op:5.driver").is_some());
+    let from = PortRef::new("item:20", "Count", Side::Output);
+    let to = PortRef::new("item:7", "in:op5.count", Side::Input);
+    assert!(accepts(&[], &from, &to));
+    // The mesh node's channel port gets its inside half in the frame.
+    let mut b = CanvasBox {
+        ports: vec![Port {
+            name: "op5.count".into(),
+            side: Side::Input,
+            ..Port::default()
+        }],
+        ..CanvasBox::default()
+    };
+    frame_ports(&mut b, &[]);
+    for side in [Side::Input, Side::Output] {
+        assert!(
+            b.port("in:op5.count", side).is_some(),
+            "{side:?}: {:?}",
+            b.ports
+        );
+    }
+    assert!(b.port("op5.count", Side::Input).is_none());
+    // A gesture on it reads back as the mesh node's channel for the rig.
+    let p = PortRef::new("item:7", "in:op5.count", Side::Input);
+    match rig_event(&CanvasEvent::RemovePort(p)) {
+        CanvasEvent::RemovePort(q) => assert_eq!(q.port, "op5.count"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn ng288c_a_frame_opened_by_a_gesture_keeps_the_pointer_for_its_menu() {
+    let (mut rig, _) = rig();
+    let st = &mut rig.s.a.schematic.frame;
+    st.shell.pointer = Pos2::new(300., 200.);
+    st.open(4242);
+    assert_eq!(st.shell.pointer, Pos2::new(300., 200.));
+}
+
+/// A rig page with a Mesh Stack shown open, a user channel `count` on
+/// another item driving one of its step's values: the rig, the mesh, the
+/// driver, the step and the value's key.
+fn driven_frame() -> (Rig, u64, u64, u64, String) {
+    let (mut rig, id) = rig();
+    let other = rig.s.ids[2];
+    let a = &mut rig.s.a;
+    let op = a
+        .editor
+        .scene
+        .item(id)
+        .unwrap()
+        .mesh_stack
+        .as_ref()
+        .unwrap()
+        .ops[0]
+        .id;
+    let prefix = format!("op{op}.");
+    let key = operandi_core::meshop_channels::names(&a.editor.scene, id)
+        .into_iter()
+        .find_map(|c| {
+            c.strip_prefix(&prefix)
+                .filter(|k| !k.contains('.'))
+                .map(str::to_owned)
+        })
+        .expect("a plain value");
+    a.execute(&format!(
+        "operandi.rig.userChannelAdd item:{other} name:count type:integer default:2"
+    ));
+    a.execute(&format!(
+        "operandi.rig.linkAdd driven:{id}:op{op}.{key} driver:{other}:count"
+    ));
+    unfold(&mut rig, id);
+    (rig, id, other, op, key)
+}
+
+/// The value wire's two stretches on screen: (outside, inside) curves'
+/// end points. The outside one ends on the frame's edge, level with the
+/// inside one's start.
+fn value_stretches(rig: &mut Rig) -> ([Pos2; 4], [Pos2; 4]) {
+    let orange = crate::node_canvas::port_icons::card_colour(
+        &operandi_core::nodes::graph_model::PortType::Number,
+    );
+    let (shapes, _) = rig.frame(vec![]);
+    let curves: Vec<[Pos2; 4]> = shapes
+        .iter()
+        .filter_map(|s| match s {
+            Shape::CubicBezier(b)
+                if b.stroke.color == eframe::egui::epaint::ColorMode::Solid(orange) =>
+            {
+                Some(b.points)
+            }
+            _ => None,
+        })
+        .collect();
+    // The pair closest across the frame's bank.
+    let mut best: Option<(f32, [Pos2; 4], [Pos2; 4])> = None;
+    for o in &curves {
+        for i in &curves {
+            let gap = i[0].x - o[3].x;
+            if (o[3].y - i[0].y).abs() < 0.5 && gap > 0. && best.is_none_or(|b| gap < b.0) {
+                best = Some((gap, *o, *i));
+            }
+        }
+    }
+    let (_, o, i) = best.unwrap_or_else(|| panic!("no value wire through the frame: {curves:?}"));
+    (o, i)
+}
+
+fn point(c: [Pos2; 4], t: f32) -> Pos2 {
+    eframe::egui::epaint::CubicBezierShape::from_points_stroke(
+        c,
+        false,
+        eframe::egui::Color32::TRANSPARENT,
+        eframe::egui::Stroke::NONE,
+    )
+    .sample(t)
+}
+
+fn mesh_maps(rig: &Rig, item: u64) -> (Vec<String>, Vec<String>) {
+    operandi_core::rigging::rig_node_maps::map_of(&rig.s.a.editor.scene, item)
+        .map(|m| (m.inputs.clone(), m.outputs.clone()))
+        .unwrap_or_default()
+}
+
+fn linked(rig: &Rig, id: u64, channel: &str) -> bool {
+    rig.s.a.editor.scene.animation.rig.pieces.iter().any(|p| {
+        p.kind == "link"
+            && p.item == id
+            && p.names.get("driven").map(String::as_str) == Some(channel)
+    })
+}
+
+/// Sylvain's QA: the inside stretch of a value wire is picked by a click
+/// and Delete takes the step's value port, the frame's port and the link
+/// away (one undo step).
+#[test]
+fn ng288c_deleting_a_value_wire_inside_a_frame_unmaps_the_value() {
+    let (mut rig, id, _, op, key) = driven_frame();
+    let channel = format!("op{op}.{key}");
+    let (_, inside) = value_stretches(&mut rig);
+    click(&mut rig, point(inside, 0.5));
+    assert_eq!(
+        rig.s.a.schematic.frame.selected_wire().map(String::as_str),
+        Some(format!("bank/in:{channel}").as_str())
+    );
+    let (_, lines) = rig.frame(vec![key_event(Key::Delete)]);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains(&format!("node:op:{op} channel:{key} as:none"))),
+        "{lines:?}"
+    );
+    assert!(!linked(&rig, id, &channel));
+    assert!(!mesh_maps(&rig, id).0.contains(&channel));
+    rig.s.a.run(Command::Undo);
+    assert!(linked(&rig, id, &channel));
+}
+
+/// Sylvain's QA: outside the frame the value wire is the rig link: a click
+/// picks it and Delete removes the link only; both its ports stay.
+#[test]
+fn ng288c_deleting_a_value_wire_outside_a_frame_keeps_its_ports() {
+    let (mut rig, id, other, op, key) = driven_frame();
+    let channel = format!("op{op}.{key}");
+    let (outside, _) = value_stretches(&mut rig);
+    // Somewhere along it clear of the other wires.
+    for t in [0.5, 0.4, 0.6, 0.3, 0.7, 0.9] {
+        click(&mut rig, point(outside, t));
+        if !rig.s.a.schematic.selected_wires.is_empty() {
+            break;
+        }
+    }
+    assert!(
+        rig.s
+            .a
+            .schematic
+            .selected_wires
+            .iter()
+            .any(|(_, p)| *p == channel),
+        "{:?}",
+        rig.s.a.schematic.selected_wires
+    );
+    rig.frame(vec![key_event(Key::Delete)]);
+    assert!(!linked(&rig, id, &channel));
+    assert!(
+        mesh_maps(&rig, id).0.contains(&channel),
+        "the step's port stays"
+    );
+    assert!(
+        mesh_maps(&rig, other).1.contains(&"count".to_owned()),
+        "the driver's port stays"
+    );
+}
+
+/// Sylvain's QA: a middle-drag across the inside stretch cuts it as Delete
+/// does.
+#[test]
+fn ng288c_a_cut_across_a_frames_value_wire_unmaps_the_value() {
+    let (mut rig, id, _, op, key) = driven_frame();
+    let channel = format!("op{op}.{key}");
+    let (_, inside) = value_stretches(&mut rig);
+    let p = point(inside, 0.5);
+    let (a, b) = (p - vec2(6., 14.), p + vec2(6., 14.));
+    let first = a + (b - a).normalized() * FIRST_STEP;
+    let middle = PointerButton::Middle;
+    for events in [
+        vec![Event::PointerMoved(a)],
+        vec![button(a, middle, true, Modifiers::NONE)],
+        vec![Event::PointerMoved(first)],
+        vec![Event::PointerMoved(b)],
+        vec![button(b, middle, false, Modifiers::NONE)],
+        vec![],
+    ] {
+        rig.frame(events);
+    }
+    assert!(!linked(&rig, id, &channel));
+    assert!(!mesh_maps(&rig, id).0.contains(&channel));
+}
+
+#[test]
+fn ng178d_a_rig_wire_let_go_on_a_steps_plus_in_a_frame_links_the_picked_value() {
+    use super::schematic_channel_pick::{pick_line, pick_rows};
+    let (mut rig, id) = rig();
+    unfold(&mut rig, id);
+    let op = rig.s.a.editor.scene.item(id).unwrap().mesh_stack.as_ref();
+    let op = op.unwrap().ops[0].id;
+    let frames = rig.s.a.schematic.frames.clone();
+    let from = PortRef::new(rig.item(2), "pos.X", Side::Output);
+    let step = key_in(id, &format!("op:{op}"));
+    let plus = PortRef::new(step.clone(), "+", Side::Input);
+    assert!(accepts(&frames, &from, &plus));
+    let size = PortRef::new(step, "size", Side::Input);
+    assert!(!accepts(&frames, &from, &size), "only its + takes it");
+    let mut took = None;
+    let event = rig.s.a.stack_plus_event(
+        &crate::node_canvas::events::CanvasEvent::WireDropped {
+            from: from.clone(),
+            lifted: None,
+            drop: WireDrop::Compatible { to: plus },
+        },
+        &mut took,
+    );
+    let crate::node_canvas::events::CanvasEvent::WireDropped {
+        drop: WireDrop::Compatible { to },
+        ..
+    } = event
+    else {
+        panic!("still a drop");
+    };
+    assert_eq!(to.node.0, frame_key(id));
+    // The rig's own drop opens the menu; it lists the step's values.
+    let model = operandi_core::rig_schematic::Schematic::default();
+    let source: u64 = from.node.0["item:".len()..].parse().unwrap();
+    let mut model = model;
+    model.nodes.push(operandi_core::rig_schematic::Node {
+        key: from.node.0.clone(),
+        label: String::new(),
+        id: source,
+        piece: false,
+        kind: None,
+        detail: None,
+        inputs: vec![],
+        outputs: vec!["pos.X".into()],
+        broken: false,
+        column: 0,
+        value_w: 0.,
+        composed: Vec::new(),
+    });
+    let a = &mut rig.s.a;
+    a.schematic_drop(
+        &model,
+        &from.node.0,
+        "pos.X",
+        &to.node.0,
+        &to.port,
+        None,
+        &mut vec![],
+    );
+    a.stack_plus_scope(took);
+    let pick = a.schematic.pick.take().expect("the menu opened");
+    let rows = pick_rows(&a.editor.scene, &pick);
+    assert!(rows.iter().all(|r| r.name != "pos.X"), "{rows:?}");
+    let row = rows
+        .into_iter()
+        .find(|r| r.refused.is_none())
+        .expect("a value that fits a number");
+    let line = pick_line(&pick, &row.name);
+    assert_eq!(
+        line,
+        format!(
+            "operandi.rig.linkAdd driven:{id}:op{op}.{} driver:{source}:pos.X",
+            row.name
+        )
+    );
+    a.execute(&line);
+    let ok = a.history.log.records.back().is_some_and(|r| r.ok);
+    assert!(ok, "{}", a.status);
+}
+
+/// The rig's stack with a selection linked to its first step, unfolded;
+/// the mesh, its step and the selection item's id and name.
+fn frame_with_selection() -> (Rig, u64, u64, u64, String) {
+    use operandi_core::mesh_stack_editor::{OpRef, SelOpEdit};
+    use operandi_core::meshop_selection::{SelKind, SelOp};
+    let (mut rig, id) = rig();
+    let e = &mut rig.s.a.editor;
+    e.dispatch(Command::MeshOpCreate("poly.extrude.item".into()))
+        .unwrap();
+    let op = (e.scene.item(id).unwrap().mesh_stack.as_ref().unwrap().ops)
+        .iter()
+        .find(|o| o.kind.takes_selection())
+        .expect("a step that takes a selection")
+        .id;
+    let (_, kind) = SelKind::menu().into_iter().next().unwrap();
+    e.dispatch(Command::MeshOpSelOp {
+        op: OpRef { item: id, op },
+        edit: SelOpEdit::Add(SelOp::new(kind)),
+    })
+    .unwrap();
+    let sel = e.scene.selection_items.items[0].clone();
+    unfold(&mut rig, id);
+    (rig, id, op, sel.id, sel.name)
+}
+
+/// Sylvain's QA, 2026-12-27: a selection node dragged in a frame moves
+/// itself, live; the rest of the stack stays where it is drawn.
+#[test]
+fn a_selection_node_dragged_in_a_frame_moves_alone_while_dragged() {
+    let (mut rig, _, _, _, name) = frame_with_selection();
+    let grab = text(&mut rig, &name);
+    click(&mut rig, grab);
+    let result = text(&mut rig, "Result");
+    let step = vec2(-10., 12.);
+    rig.frame(vec![Event::PointerMoved(grab)]);
+    rig.frame(vec![button(grab, LEFT, true, Modifiers::NONE)]);
+    for i in 1..=4 {
+        rig.frame(vec![Event::PointerMoved(grab + step * i as f32)]);
+    }
+    let end = grab + step * 4.;
+    let close = |a: Pos2, b: Pos2| (a - b).length() < 1.5;
+    let (sel_now, result_now) = (text(&mut rig, &name), text(&mut rig, "Result"));
+    assert!(
+        close(result_now, result),
+        "Result went {result:?} -> {result_now:?}"
+    );
+    assert!(
+        close(sel_now, end),
+        "the node is at {sel_now:?}, not {end:?}"
+    );
+    rig.frame(vec![button(end, LEFT, false, Modifiers::NONE)]);
+    rig.frame(vec![]);
+    rig.frame(vec![]);
+    let (sel_now, result_now) = (text(&mut rig, &name), text(&mut rig, "Result"));
+    assert!(
+        close(result_now, result),
+        "Result went {result:?} -> {result_now:?}"
+    );
+    assert!(
+        close(sel_now, end),
+        "the node landed at {sel_now:?}, not {end:?}"
+    );
+}
+
+/// Sylvain's QA, 2026-12-27: a click on a selection node shows that
+/// selection in Properties, as picking its row in the list does.
+#[test]
+fn ng287b_a_selection_node_in_a_frame_shows_its_selection_in_properties() {
+    let (mut rig, id, op, _, name) = frame_with_selection();
+    let other = rig.s.ids[2];
+    rig.s.a.execute(&format!("select.item {other}"));
+    rig.frame(vec![]);
+    let at = text(&mut rig, &name);
+    click(&mut rig, at);
+    let (r, n) = rig
+        .s
+        .a
+        .picked_row_alone()
+        .expect("a selection row is shown");
+    assert_eq!((r.item, r.op, n), (id, op, 0));
+    assert_eq!(
+        rig.s.a.row_tab_name(r, n),
+        Some(rig.s.a.properties_tab.clone())
+    );
 }

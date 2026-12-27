@@ -59,7 +59,7 @@ impl Operandi {
         } else {
             &s.frame
         };
-        shown.selected.iter().cloned().collect()
+        shown.shell.selected.iter().cloned().collect()
     }
 
     fn graph_node_selected(&self) -> Option<String> {

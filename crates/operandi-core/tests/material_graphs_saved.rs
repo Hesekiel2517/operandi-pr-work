@@ -527,6 +527,7 @@ fn copies_of_a_scene_share_its_pins() {
     let mesh = opened.items.iter_mut().find(|i| i.is_mesh()).unwrap();
     mesh.mesh_stack = Some(MeshStack {
         layout: Default::default(),
+        elbows: Vec::new(),
         ops: Vec::new(),
         next_id: 0,
     });

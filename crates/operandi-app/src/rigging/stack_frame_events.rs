@@ -17,6 +17,7 @@ use crate::node_canvas::view::Transform;
 use crate::*;
 use eframe::egui::Pos2;
 use operandi_core::rigging::schematic_pages::PageId;
+use operandi_core::schematic_layout::ADD;
 use operandi_core::stack_level;
 
 /// A port taken back to its stack's own key.
@@ -102,6 +103,9 @@ pub(super) fn accepts(frames: &[Frame], a: &PortRef, b: &PortRef) -> bool {
     }
     match (split(&a.node.0), split(&b.node.0)) {
         (None, None) => true,
+        // A rig wire let go on a "+" opens that node's menu (NG-178d).
+        (None, Some(_)) => b.port == ADD,
+        (Some(_), None) => a.port == ADD,
         (Some((x, _)), Some((y, _))) if x == y => {
             frames.iter().find(|f| f.item == x).is_some_and(|f| {
                 let (from, to) = ends(a, b);
@@ -225,6 +229,11 @@ impl Operandi {
         (page, t, at): (PageId, Transform, Option<Pos2>),
         lines: &mut Vec<String>,
     ) -> bool {
+        // Menus a gesture opens in a frame (a "+", the Add browser) open
+        // at the pointer, whichever stack is being edited.
+        if let Some(p) = at {
+            self.schematic.frame.shell.pointer = p;
+        }
         match event {
             CanvasEvent::Clicked(h) => {
                 return self.stack_frames_clicked(h, built, (page, t, at), lines);
@@ -257,6 +266,17 @@ impl Operandi {
                 });
             }
             CanvasEvent::MoveStarted { id, .. } => return in_frame(&id.0),
+            CanvasEvent::ElbowMoved { wire, index, to }
+                if super::stack_elbows::is_stacks(wire)
+                    && let Some((item, key)) = split(wire) =>
+            {
+                let event = CanvasEvent::ElbowMoved {
+                    wire: key.to_owned(),
+                    index: *index,
+                    to: self.stack_frame_corner(item, to),
+                };
+                self.stack_frame_event(item, event);
+            }
             CanvasEvent::OpenLevel(id) => {
                 let Some((item, key)) = split(&id.0) else {
                     return false;
@@ -266,7 +286,9 @@ impl Operandi {
             CanvasEvent::WireDropped { from, lifted, drop } => {
                 return self.stack_frames_wire(from, lifted.as_ref(), drop, lines);
             }
-            CanvasEvent::DoubleClicked(h) => return self.stack_frames_double(h, lines),
+            CanvasEvent::DoubleClicked(h) => {
+                return self.stack_frames_double(h, at.map(|p| t.to_page(p)));
+            }
             CanvasEvent::ContextMenu {
                 hits,
                 page: p,
@@ -274,10 +296,12 @@ impl Operandi {
             } => return self.stack_frames_menu(hits, *p, *screen),
             CanvasEvent::DeleteKey { .. } => {
                 let st = &self.schematic.frame;
-                let Some(item) = st
-                    .item
-                    .filter(|_| !st.selected.is_empty() || st.selected_wire.is_some())
-                else {
+                let shell = &st.shell;
+                let Some(item) = st.item.filter(|_| {
+                    !shell.selected.is_empty()
+                        || !shell.selected_wires.is_empty()
+                        || shell.selected_elbow.is_some()
+                }) else {
                     return false;
                 };
                 self.stack_frame_event(item, event.clone());
@@ -291,7 +315,15 @@ impl Operandi {
                 let wires: Vec<String> = wires.iter().filter(|w| !in_frame(w)).cloned().collect();
                 self.schematic_marked(&boxes, &wires, *op, built, lines);
             }
+            // A cut across a frame cuts its stack's wires there too.
             CanvasEvent::Cut { wires } if wires.iter().any(|w| in_frame(w)) => {
+                let mut stacks: std::collections::BTreeMap<u64, Vec<String>> = Default::default();
+                for (item, id) in wires.iter().filter_map(|w| split(w)) {
+                    stacks.entry(item).or_default().push(id.to_owned());
+                }
+                for (item, wires) in stacks {
+                    self.stack_frame_event(item, CanvasEvent::Cut { wires });
+                }
                 let wires: Vec<String> = wires.iter().filter(|w| !in_frame(w)).cloned().collect();
                 self.schematic_cut(&wires, built, lines);
             }
@@ -358,12 +390,14 @@ impl Operandi {
             // The frame's title band is the mesh's node: the rig selects
             // it, and its stack becomes the one edited.
             self.schematic.frame.open(item);
-            self.schematic.frame.selected.clear();
-            self.schematic.frame.selected_wire = None;
+            self.schematic.frame.shell.select_only(None, None);
+            self.schematic.frame.shell.selected_elbow = None;
             return false;
         }
         self.schematic.selected_nodes.clear();
         self.schematic.selected_wires.clear();
+        self.schematic.selected_port_wires.clear();
+        self.schematic.selected_elbow = None;
         self.stack_frame_event(item, CanvasEvent::Clicked(hits_back(h)));
         true
     }
@@ -448,14 +482,28 @@ impl Operandi {
         }
     }
 
-    /// A double-click on a frame's title band opens its stack in a tab
-    /// (NG-451, NG-465); on a box in it, what it does on the level.
-    fn stack_frames_double(&mut self, h: &Hits, lines: &mut Vec<String>) -> bool {
+    /// A double-click on a frame's title band opens nothing (NG-76a); on a
+    /// box in it, what it does on the level.
+    fn stack_frames_double(&mut self, h: &Hits, at: Option<Pos2>) -> bool {
+        // On a stack's wire: an elbow, at the stack's own page point.
+        if let (None, Some(id), Some(at)) = (&h.node, h.wire.as_deref(), at)
+            && super::stack_elbows::is_stacks(id)
+            && let Some((item, _)) = split(id)
+        {
+            let at = self.stack_frame_back(item, at);
+            let event = CanvasEvent::DoubleClicked(hits_back(h));
+            self.stack_frame_run(item, |a, f, lines| {
+                a.schematic.stack.shell.pointer_page = at;
+                let level = stack_level::address(item);
+                a.stack_event(&f.graph, &level, item, event, lines);
+            });
+            return true;
+        }
         let Some(node) = &h.node else {
             return false;
         };
-        if let Some(item) = frame_of(&self.schematic.frames, &node.0) {
-            lines.push(format!("operandi.graph.openLevel level:stack:{item}"));
+        if frame_of(&self.schematic.frames, &node.0).is_some() {
+            self.status = "Click the stack's go-in mark to open it in a tab".into();
             return true;
         }
         let Some((item, _)) = split(&node.0) else {
@@ -479,13 +527,13 @@ impl Operandi {
         {
             self.schematic.frame.open(item);
             if let Some(p) = pointer {
-                self.schematic.frame.pointer = p;
-                self.schematic.frame.pointer_page = self.stack_frame_back(item, t.to_page(p));
+                self.schematic.frame.shell.pointer = p;
+                self.schematic.frame.shell.pointer_page = self.stack_frame_back(item, t.to_page(p));
             }
             let graph = self.schematic.frames.iter().find(|f| f.item == item);
             if let Some(g) = graph.map(|f| f.graph.clone()) {
                 let to = self.schematic.frame.tab_target(&g);
-                let screen = self.schematic.frame.pointer;
+                let screen = self.schematic.frame.shell.pointer;
                 self.stack_frame_run(item, |a, _, _| a.stack_add_open(to, screen));
             }
         }
@@ -493,8 +541,8 @@ impl Operandi {
             return;
         };
         if let Some(p) = pointer {
-            self.schematic.frame.pointer = p;
-            self.schematic.frame.pointer_page = self.stack_frame_back(item, t.to_page(p));
+            self.schematic.frame.shell.pointer = p;
+            self.schematic.frame.shell.pointer_page = self.stack_frame_back(item, t.to_page(p));
         }
         self.stack_frame_run(item, |a, f, lines| {
             let level = stack_level::address(item);

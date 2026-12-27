@@ -57,10 +57,15 @@ order they run (each numbered), then the **Preset** node. A Falloff
 layer has its own falloff node under it, wired into it, holding the
 falloff's kind, shape and **Start at Tool**. The Preset node lists the
 layers left to you ("From the user") and the exposed values. Each value
-is a row of its node; an exposed value is written in orange.
+is a row of its node, its name on the left and its value in a field; an
+exposed value's name is orange.
 
-- **Change a value**: click its row. A small editor opens with the value
-  and an **Exposed** check box. **Close** or **Esc** closes it.
+- **Change a value**: edit it in its field. Drag a number, or click it
+  and type (**Enter** keeps, **Esc** drops); click a check box or pick
+  from a list. Each change is one undo step.
+- **Expose a value**: click the port at the left of its row. A small
+  editor opens with the value and an **Exposed** check box. **Close** or
+  **Esc** closes it.
 - **Change the order**: drag a layer node onto a wire of the chain; it
   moves there. Dragging any node elsewhere just moves it, and the preset
   keeps where you put it. **Arrange** puts every node back in line.

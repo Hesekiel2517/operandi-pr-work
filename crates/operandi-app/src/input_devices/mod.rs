@@ -70,3 +70,4 @@ pub(crate) mod space_mouse;
 pub(crate) mod tablet;
 #[cfg(test)]
 pub(crate) mod tool_keys_tests;
+pub(crate) mod window_menu_key;

@@ -92,6 +92,201 @@ pub(crate) fn value_maps(data: &PointData) -> impl Iterator<Item = (String, Type
     })
 }
 
+/// Shows simulated points in colours by one of their values: a point
+/// at `from` or below takes `low`, at `to` or above `high`, and between
+/// them a blend. Only the viewport's drawing reads it. An empty `value`
+/// (the default) keeps the item's one colour, as does a value the points
+/// don't carry. Names are Operandi's own and provisional (PHYS-Q74).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ColorByValue {
+    pub value: String,
+    /// Linear RGB, 0 to 1.
+    pub low: [f64; 3],
+    pub high: [f64; 3],
+    pub from: f64,
+    pub to: f64,
+}
+
+impl Default for ColorByValue {
+    fn default() -> Self {
+        Self {
+            value: String::new(),
+            low: [0.15, 0.35, 1.0],
+            high: [1.0, 0.2, 0.1],
+            from: 0.0,
+            to: 1.0,
+        }
+    }
+}
+
+impl ColorByValue {
+    /// Whether it colours anything: a value is named.
+    pub fn is_on(&self) -> bool {
+        !self.value.is_empty()
+    }
+
+    /// Whether it is as made (so it isn't saved).
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The colour of a point whose value is `v` (sRGB bytes).
+    pub fn color_of(&self, v: f32) -> [u8; 3] {
+        let span = self.to - self.from;
+        let t = if span.abs() < 1e-12 {
+            if f64::from(v) >= self.to { 1.0 } else { 0.0 }
+        } else {
+            ((f64::from(v) - self.from) / span).clamp(0.0, 1.0)
+        };
+        let t = if t.is_finite() { t } else { 0.0 };
+        [0, 1, 2].map(|c| {
+            let linear = self.low[c] + (self.high[c] - self.low[c]) * t;
+            linear_to_byte(linear)
+        })
+    }
+
+    /// Every point's colour in `data`, in point order; `None` while it is
+    /// off or the points don't carry its value.
+    pub fn colors(&self, data: &PointData) -> Option<Vec<[u8; 3]>> {
+        if !self.is_on() {
+            return None;
+        }
+        let (_, values) = data.values.iter().find(|(name, _)| *name == self.value)?;
+        Some(values.iter().map(|&v| self.color_of(v)).collect())
+    }
+}
+
+/// A linear 0..1 channel as an sRGB byte.
+fn linear_to_byte(v: f64) -> u8 {
+    let v = if v.is_finite() {
+        v.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let s = if v <= 0.003_130_8 {
+        12.92 * v
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    };
+    (s * 255.0).round() as u8
+}
+
+/// One change to a [`ColorByValue`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum ColorEdit {
+    Value(String),
+    Low([f64; 3]),
+    High([f64; 3]),
+    From(f64),
+    To(f64),
+}
+
+impl ColorEdit {
+    pub fn label(&self) -> &'static str {
+        match self {
+            ColorEdit::Value(_) => "Color By",
+            ColorEdit::Low(_) => "Low Color",
+            ColorEdit::High(_) => "High Color",
+            ColorEdit::From(_) => "Color From",
+            ColorEdit::To(_) => "Color To",
+        }
+    }
+
+    /// Refuses a colour outside 0 to 1, a range that isn't a number, or a
+    /// name that isn't a value's.
+    pub fn check(&self) -> crate::Result<()> {
+        let unit = |c: &[f64; 3]| c.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v));
+        match self {
+            ColorEdit::Value(name)
+                if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') =>
+            {
+                Err("Color By is a value's name: letters, digits and _".into())
+            }
+            ColorEdit::Low(c) | ColorEdit::High(c) if !unit(c) => {
+                Err("A colour's channels go from 0 to 1".into())
+            }
+            ColorEdit::From(v) | ColorEdit::To(v) if !v.is_finite() || v.abs() > 1.0e9 => {
+                Err("Color From and To must be numbers within 1e9".into())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    pub fn apply(&self, c: &mut ColorByValue) {
+        match self {
+            ColorEdit::Value(v) => c.value = v.clone(),
+            ColorEdit::Low(v) => c.low = *v,
+            ColorEdit::High(v) => c.high = *v,
+            ColorEdit::From(v) => c.from = *v,
+            ColorEdit::To(v) => c.to = *v,
+        }
+    }
+
+    /// The edit for command attribute `attr` (colorBy, colorLow,
+    /// colorHigh, colorFrom, colorTo) with `value`; `None` for another
+    /// attribute.
+    pub fn from_command(
+        attr: &str,
+        value: Option<&serde_json::Value>,
+    ) -> Option<crate::Result<Self>> {
+        use serde_json::Value;
+        let number = || -> crate::Result<f64> {
+            match value {
+                Some(Value::Number(n)) => n.as_f64().ok_or_else(|| "value is a number".into()),
+                Some(Value::String(s)) => s.trim().parse().map_err(|_| "value is a number".into()),
+                _ => Err("value is a number".into()),
+            }
+        };
+        let color = || -> crate::Result<[f64; 3]> {
+            let bad = || "value is a colour [r, g, b], 0 to 1".to_string();
+            let list: Vec<f64> = match value {
+                Some(Value::Array(v)) => v
+                    .iter()
+                    .map(|x| x.as_f64().ok_or_else(bad))
+                    .collect::<crate::Result<_>>()?,
+                Some(Value::String(s)) => (s
+                    .trim()
+                    .trim_start_matches('[')
+                    .trim_end_matches(']')
+                    .split(','))
+                .map(|p| p.trim().parse().map_err(|_| bad()))
+                .collect::<crate::Result<_>>()?,
+                _ => return Err(bad()),
+            };
+            match list[..] {
+                [r, g, b] => Ok([r, g, b]),
+                _ => Err(bad()),
+            }
+        };
+        Some(match attr {
+            "colorBy" => match value {
+                Some(Value::String(s)) if s.eq_ignore_ascii_case("none") => {
+                    Ok(ColorEdit::Value(String::new()))
+                }
+                Some(Value::String(s)) => Ok(ColorEdit::Value(s.trim().to_string())),
+                Some(Value::Null) => Ok(ColorEdit::Value(String::new())),
+                _ => Err("value is a value's name, or none".into()),
+            },
+            "colorLow" => color().map(ColorEdit::Low),
+            "colorHigh" => color().map(ColorEdit::High),
+            "colorFrom" => number().map(ColorEdit::From),
+            "colorTo" => number().map(ColorEdit::To),
+            _ => return None,
+        })
+    }
+}
+
+/// Whether any Particles item or material body colours its points by a
+/// value (the `color_by_value` scene feature).
+pub(crate) fn has_color_by(scene: &crate::Scene) -> bool {
+    scene.items.iter().any(|i| {
+        i.particles().is_some_and(|p| !p.color_by.is_default())
+            || i.continuum().is_some_and(|c| !c.color_by.is_default())
+            || i.whitewater().is_some_and(|w| !w.color_by.is_default())
+    })
+}
+
 #[cfg(all(test, feature = "physics"))]
 mod tests {
     use super::*;

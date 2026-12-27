@@ -23,6 +23,7 @@ pub(crate) mod pose_tool_ui;
 pub(crate) mod preset_canvas;
 #[cfg(test)]
 pub(crate) mod preset_canvas_tests;
+mod preset_values;
 #[cfg(test)]
 pub(crate) mod rig_tab_tests;
 #[cfg(test)]
@@ -62,7 +63,6 @@ pub(crate) mod schematic_item_drop;
 pub(crate) mod schematic_item_drop_tests;
 #[cfg(test)]
 pub(crate) mod schematic_kit_wire_tests;
-pub(crate) mod schematic_look;
 #[cfg(test)]
 pub(crate) mod schematic_lost_drag_tests;
 pub(crate) mod schematic_menu_list;
@@ -94,11 +94,17 @@ pub(crate) mod schematic_values_ui;
 #[cfg(test)]
 pub(crate) mod skeleton_tool_tests;
 pub(crate) mod skeleton_tool_ui;
+mod split_ports;
+#[cfg(test)]
+mod split_ports_tests;
 mod stack_add;
 mod stack_bar;
 pub(crate) mod stack_canvas;
 #[cfg(test)]
 pub(crate) mod stack_canvas_tests;
+mod stack_elbows;
+#[cfg(test)]
+mod stack_elbows_tests;
 mod stack_frame_events;
 mod stack_frame_flow;
 mod stack_frame_push;
@@ -106,3 +112,10 @@ mod stack_frames;
 #[cfg(test)]
 mod stack_frames_tests;
 mod stack_menu;
+mod stack_ports;
+#[cfg(test)]
+mod stack_ports_tests;
+mod stack_value_wires;
+mod value_cells;
+#[cfg(test)]
+mod value_cells_tests;

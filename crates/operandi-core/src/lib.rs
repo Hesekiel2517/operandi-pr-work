@@ -139,6 +139,7 @@ pub use meshops::{
     meshop_lattice, meshop_morph_influence, meshop_screw, meshop_selection, meshop_selection_items,
     meshop_stash, meshop_tool_chain, meshop_tool_pipe, meshop_types, meshop_uv_transform,
     meshop_wrap, procedural, screw_parts, script_mesh, splat_stack, stack_level, stack_steps,
+    stack_values,
 };
 #[allow(unused_imports)]
 pub(crate) use meshops::{
@@ -254,7 +255,7 @@ pub mod deformers;
 pub use deformers::{
     bend, deform, deform_finish, falloff, falloff_path, falloff_pattern, falloff_random,
     falloff_reach, falloff_screen, heat_weight, laplacian_smooth, poly_haul, poly_haul_modes,
-    tweak,
+    tweak, tweak_maps,
 };
 pub mod interchange;
 pub mod lxo;
@@ -308,7 +309,7 @@ pub use duplication::best_fit;
 pub use duplication::{
     duplicate, duplicate_copier, duplicate_items, duplicate_sweep, duplicate_transform,
     instance_source, instance_to_mesh, merge_instance, mesh_instance, point_filter, radial,
-    replica_carry, replicator, transform_duplicate,
+    replica_carry, replica_point_maps, replicator, transform_duplicate,
 };
 #[allow(unused_imports)]
 pub(crate) use duplication::{duplicate_hierarchy, instance_stacks};

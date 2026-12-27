@@ -12,7 +12,7 @@ before you start it**:
 
 | When you... | Read |
 |---|---|
-| get "check for bugs", "check the PRs", "merge it", "make a test build" | [docs/agents/COMMON_REQUESTS.md](docs/agents/COMMON_REQUESTS.md) |
+| get "check for bugs", "check the PRs", "merge it", "make a test build" | [docs/agents/COMMON_REQUESTS.md](docs/agents/COMMON_REQUESTS.md) and the matching skill in `.claude/skills/` |
 | run checks, a merge check, a GUI pass or a QA build | [docs/agents/CHECKS.md](docs/agents/CHECKS.md) |
 | write or review code, icons, or a drag tool | [docs/agents/CODE.md](docs/agents/CODE.md) |
 | open or review a small bug or parity fix | [docs/agents/SELF_MERGE.md](docs/agents/SELF_MERGE.md) |

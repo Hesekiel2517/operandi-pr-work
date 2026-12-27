@@ -4,13 +4,14 @@
 //! Fit group of the toolbar, and selecting (NG-160, NG-162, NG-184a):
 //! click, Shift / Cmd click, box or lasso, and the cut line.
 //!
-//! A level (a tool preset, and in later steps a Mesh Stack and a
-//! material) keeps one [`LevelShell`] and supplies the rest: its model,
+//! A level (a tool preset, a Mesh Stack, and in later steps a material)
+//! keeps one [`LevelShell`] and supplies the rest: its model,
 //! its menus, and how the canvas's events become its commands. The rig's
 //! page keeps its own state for now; it moves onto this as the shared
 //! layer grows (selection tools, notes, minimap, value cells).
 
-use crate::node_canvas::canvas::{CanvasInput, CanvasOutput, show_fitting};
+use crate::node_canvas::canvas::{BoxFrame, CanvasInput, CanvasOutput, show_with_box_extras};
+use crate::node_canvas::elbow_edit::PickedElbow;
 use crate::node_canvas::events::CanvasEvent;
 use crate::node_canvas::gesture::CanvasState;
 use crate::node_canvas::marking::{CanvasTool, SelectOp};
@@ -30,10 +31,14 @@ pub(crate) struct LevelShell {
     pub(crate) selected: BTreeSet<String>,
     /// Selected wires, by the level's wire id (NG-456).
     pub(crate) selected_wires: BTreeSet<String>,
+    /// The clicked wire elbow (NG-184b).
+    pub(crate) selected_elbow: PickedElbow,
     /// The pointer on screen this frame: where a menu opens.
     pub(crate) pointer: Pos2,
     /// The pointer on the page this frame: where Tab adds (NG-457).
     pub(crate) pointer_page: Pos2,
+    /// The modifiers held this frame: Shift / Cmd click adds (NG-160).
+    pub(crate) mods: Modifiers,
     /// The next fit frames only the selected nodes (Fit Selected).
     fit_selected: bool,
     /// The next left-drag on empty space cuts (NG-184a).
@@ -48,6 +53,16 @@ pub(crate) struct FitWords {
 }
 
 impl LevelShell {
+    /// The state for another graph on the same panel: all new but the
+    /// pointer, where a menu the opening gesture asks for opens.
+    pub(crate) fn fresh(&self) -> Self {
+        Self {
+            pointer: self.pointer,
+            pointer_page: self.pointer_page,
+            ..Self::default()
+        }
+    }
+
     /// Fit All or Fit Selected on the next frame (NG-151, NG-152).
     pub(crate) fn fit(&mut self, selected: bool) {
         self.view.fitted = false;
@@ -84,8 +99,8 @@ impl LevelShell {
 
     /// A click (NG-160): alone it selects only what is under the pointer;
     /// Shift or Cmd adds or takes out the node and wire under it.
-    pub(crate) fn clicked(&mut self, node: Option<String>, wire: Option<String>, mods: Modifiers) {
-        let op = match SelectOp::from_mods(mods) {
+    pub(crate) fn clicked(&mut self, node: Option<String>, wire: Option<String>) {
+        let op = match SelectOp::from_mods(self.mods) {
             SelectOp::Replace => SelectOp::Replace,
             _ => SelectOp::Toggle,
         };
@@ -116,11 +131,18 @@ impl LevelShell {
     }
 
     /// Draws `input` on the canvas, fitting first when a fit is due, and
-    /// notes where the pointer is.
-    pub(crate) fn show(&mut self, ui: &mut Ui, input: &CanvasInput) -> CanvasOutput {
+    /// notes where the pointer is. `extras` draws with each box what the
+    /// level adds to it: its value cells (NG-95).
+    pub(crate) fn show(
+        &mut self,
+        ui: &mut Ui,
+        input: &CanvasInput,
+        extras: &mut dyn FnMut(&mut Ui, BoxFrame),
+    ) -> CanvasOutput {
+        self.mods = ui.input(|i| i.modifiers);
         let only = std::mem::take(&mut self.fit_selected).then_some(&self.selected);
         let fit = (!self.view.fitted).then(|| fit_bounds(input.model, only));
-        let out = show_fitting(ui, &mut self.canvas, &mut self.view, input, fit);
+        let out = show_with_box_extras(ui, &mut self.canvas, &mut self.view, input, fit, extras);
         self.view.fitted = true;
         // Esc over the canvas puts the cut line away (NG-184a).
         if self.cut_armed

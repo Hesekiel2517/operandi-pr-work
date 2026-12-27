@@ -37,6 +37,7 @@ use operandi_core::rig_schematic::Node;
 use operandi_core::rigging::graph_group_arrange::{
     BANK_GAP, BANK_MIN, BANK_PAD, BANK_ROW, CHAR_W, MARGIN, PORT_STEP,
 };
+use operandi_core::rigging::node_rows;
 use operandi_core::rigging::schematic_pages::PageId;
 use operandi_core::rigging::schematic_unfold;
 use operandi_core::schematic_layout::{self, Metrics};
@@ -64,8 +65,6 @@ const FOLD_MARK: char = '▾';
 /// (`in:<step>.<field>`), named as group frames name their bank ports.
 pub(super) const MESH_OUT: &str = "out:mesh";
 const FIELD_IN: &str = "in:";
-/// The step between two ports added under a node's own, in page units.
-const ROW: f32 = 16.;
 
 /// One frame shown this frame.
 #[derive(Clone)]
@@ -159,6 +158,10 @@ pub(super) fn field_port(step: &str, field: &str) -> String {
 
 /// A field input's step and field.
 pub(super) fn field_of(port: &str) -> Option<(&str, &str)> {
+    // A step value's bank port (`in:op5.count`) isn't a mesh field.
+    if value_of(port).is_some() {
+        return None;
+    }
     port.strip_prefix(FIELD_IN)?.rsplit_once('.')
 }
 
@@ -172,14 +175,73 @@ pub(super) fn outer_mesh(p: &PortRef) -> bool {
         }
 }
 
-/// Whether `p` is the inside end of a frame's mesh port (wired by the
-/// frame itself, nothing to drag).
+/// Whether `p` is the inside end of a frame's mesh or value port (wired
+/// by the frame itself, nothing to drag).
 pub(super) fn inner_mesh(p: &PortRef) -> bool {
     item_of(&p.node.0).is_some()
         && match p.side {
-            Side::Input => p.port == MESH_OUT,
-            Side::Output => field_of(&p.port).is_some(),
+            Side::Input => p.port == MESH_OUT || value_of(&p.port) == Some(false),
+            Side::Output => field_of(&p.port).is_some() || value_of(&p.port) == Some(true),
         }
+}
+
+/// A frame's step value port (NG-288c): `in:op5.count` for a value the
+/// rig drives, `out:op5.count` for one that drives the rig. True for the
+/// upstream (`in:`) bank.
+pub(super) fn value_of(port: &str) -> Option<bool> {
+    let (upstream, channel) = match port.split_once(':')? {
+        ("in", c) => (true, c),
+        ("out", c) => (false, c),
+        _ => return None,
+    };
+    operandi_core::stack_values::split(channel).map(|_| upstream)
+}
+
+/// The frame port name of mesh node channel `channel` on side `side`,
+/// when it's a step's value (the rig's wires end there).
+pub(super) fn value_port(channel: &str, side: Side) -> Option<String> {
+    operandi_core::stack_values::split(channel)?;
+    Some(match side {
+        Side::Input => format!("in:{channel}"),
+        Side::Output => format!("out:{channel}"),
+    })
+}
+
+/// An event as the rig reads it: a frame's value port by its channel
+/// name (the frame renames the mesh node's ports, the rig's wires don't
+/// know it).
+pub(super) fn rig_event(
+    event: &crate::node_canvas::events::CanvasEvent,
+) -> crate::node_canvas::events::CanvasEvent {
+    use crate::node_canvas::events::{CanvasEvent, WireDrop};
+    let back = |p: &PortRef| {
+        let mut p = p.clone();
+        if item_of(&p.node.0).is_some() {
+            p.port = rig_port(&p.port).to_owned();
+        }
+        p
+    };
+    match event {
+        CanvasEvent::WireDropped { from, lifted, drop } => CanvasEvent::WireDropped {
+            from: back(from),
+            lifted: lifted.as_ref().map(back),
+            drop: match drop {
+                WireDrop::Compatible { to } => WireDrop::Compatible { to: back(to) },
+                WireDrop::Incompatible { to } => WireDrop::Incompatible { to: back(to) },
+                other => other.clone(),
+            },
+        },
+        CanvasEvent::RemovePort(p) => CanvasEvent::RemovePort(back(p)),
+        other => other.clone(),
+    }
+}
+
+/// A frame port's rig name: `in:op5.count` is the mesh node's `op5.count`.
+pub(super) fn rig_port(port: &str) -> &str {
+    match value_of(port) {
+        Some(_) => port.split_once(':').map_or(port, |(_, c)| c),
+        None => port,
+    }
 }
 
 /// Each step's fields that read another mesh, in chain order: `(step,
@@ -204,6 +266,13 @@ fn mesh_links(g: &StackGraph) -> Vec<(u64, String, String)> {
     g.wires
         .iter()
         .filter_map(|w| {
+            // Only what reads the item's mesh or curve: a value wire from
+            // its channels is a rig link, drawn by the rig (NG-288b).
+            if operandi_core::stack_values::split(&w.to_port).is_some()
+                || !matches!(w.from_port.as_str(), stack_level::MESH | stack_level::CURVE)
+            {
+                return None;
+            }
             let from = g.node(&w.from).filter(|n| n.role == "item")?;
             Some((item_of(&from.key)?, w.to.clone(), w.to_port.clone()))
         })
@@ -322,7 +391,7 @@ pub(super) fn paint_mark(
         egui::Align2::RIGHT_CENTER,
         text,
         egui::FontId::proportional(MARK_SIZE * zoom),
-        super::schematic_look::MARK,
+        crate::node_canvas::schematic_look::MARK,
     );
 }
 
@@ -397,27 +466,47 @@ fn mesh_port(name: &str, side: Side, y: f32, label: Option<&str>) -> Port {
     }
 }
 
-/// Adds a mesh port to a folded node, under its own on that side (an
-/// expanded node grows to hold it).
+/// An expanded node's rows once its mesh ports are in: the mesh first, a
+/// channel in and out on one row (NG-90), the box as tall and wide as
+/// they need.
+fn lay_rows(b: &mut CanvasBox) {
+    if b.display != Display::Expanded {
+        return;
+    }
+    let m = Metrics::default();
+    // A mesh item's node has no detail line under its header.
+    let head = b.header_h;
+    let list = |side: Side| -> Vec<String> {
+        let ports = b.ports.iter().filter(|p| p.side == side && !p.button);
+        ports.map(|p| p.name.clone()).collect()
+    };
+    let (ins, outs) = (list(Side::Input), list(Side::Output));
+    let rows = node_rows::port_rows(&ins, &outs);
+    let label = |side: Side| {
+        let ports = b.ports.iter().filter(move |p| p.side == side && !p.button);
+        ports.map(|p| p.label.as_deref().unwrap_or(&p.name))
+    };
+    let columns = node_rows::columns(label(Side::Input), b.value_w, label(Side::Output));
+    b.rect[2] = b.rect[2].max(node_rows::body_width(columns));
+    b.rect[3] = head + rows.len().max(1) as f32 * m.row_h + 6.;
+    let mut at = [0, 0];
+    for p in b.ports.iter_mut().filter(|p| !p.button) {
+        let output = p.side == Side::Output;
+        let i = &mut at[usize::from(output)];
+        if let Some(row) = node_rows::row_of(&rows, *i, output) {
+            p.y = head + (row as f32 + 0.5) * m.row_h;
+        }
+        *i += 1;
+    }
+}
+
+/// Adds a mesh port to a folded node (`lay_rows` then gives an expanded
+/// node's ports their rows).
 fn add_node_port(b: &mut CanvasBox, name: &str, side: Side, label: &str) {
     if b.port(name, side).is_some() {
         return;
     }
-    let expanded = b.display == Display::Expanded;
-    let last = b
-        .ports
-        .iter()
-        .filter(|p| p.side == side && !p.button)
-        .map(|p| p.y)
-        .fold(b.header_h / 2., f32::max);
-    let y = if expanded {
-        last + ROW
-    } else {
-        b.header_h / 2.
-    };
-    if expanded {
-        b.rect[3] = b.rect[3].max(y + ROW / 2.);
-    }
+    let y = b.header_h / 2.;
     b.ports.push(mesh_port(name, side, y, Some(label)));
 }
 
@@ -444,6 +533,8 @@ pub(super) fn upstream(p: &Port) -> bool {
         false
     } else if field_of(&p.name).is_some() {
         true
+    } else if let Some(up) = value_of(&p.name) {
+        up
     } else {
         p.side == Side::Input
     }
@@ -514,7 +605,7 @@ fn into_frame(b: &mut CanvasBox, title: String, fields: &[(String, String)]) {
     b.look = BoxLook {
         lead: Some(FOLD_MARK),
         chip_open: true,
-        ..super::schematic_look::frame_look(b.look.text)
+        ..crate::node_canvas::schematic_look::frame_look(b.look.text)
     };
     frame_ports(b, fields);
 }
@@ -529,13 +620,31 @@ pub(super) fn frame_names(b: &CanvasBox, g: &StackGraph) -> [Vec<String>; 2] {
 
 /// A frame's ports: the node's own, and its mesh ports in two halves (the
 /// outside one for rig wires, the inside one wired to the stack).
-fn frame_ports(b: &mut CanvasBox, fields: &[(String, String)]) {
+pub(super) fn frame_ports(b: &mut CanvasBox, fields: &[(String, String)]) {
     // The frame places its ports itself (centred on their edge).
     b.ports
         .retain(|p| p.name != MESH_OUT && field_of(&p.name).is_none());
     for p in &mut b.ports {
         p.y = 0.;
     }
+    // A step value the rig drives (or that drives it) comes in (or goes
+    // out) through the bank too: both halves, the inner one wired to the
+    // step (NG-288c, Sylvain's QA, 2026-12-25).
+    let mut halves = Vec::new();
+    for p in &mut b.ports {
+        if p.button {
+            continue;
+        }
+        if let Some(name) = value_port(&p.name, p.side) {
+            p.name = name;
+            halves.push(Port {
+                side: p.side.other(),
+                removable: false,
+                ..p.clone()
+            });
+        }
+    }
+    b.ports.extend(halves);
     for (step, field) in fields {
         let name = field_port(step, field);
         b.ports.push(mesh_port(&name, Side::Input, 0., None));
@@ -581,6 +690,7 @@ fn inner_model(
     g: &StackGraph,
     mut model: CanvasModel,
     offset: Vec2,
+    values: &[(String, bool)],
 ) -> (Vec<CanvasBox>, Vec<Wire>) {
     let linked: BTreeSet<&str> = g
         .nodes
@@ -615,6 +725,9 @@ fn inner_model(
             w.id = inner_key(item, &w.id);
             w.from.node = BoxId::new(inner_key(item, &w.from.node.0));
             w.to.node = BoxId::new(inner_key(item, &w.to.node.0));
+            for p in &mut w.elbows {
+                *p = [p[0] + offset.x, p[1] + offset.y];
+            }
             w
         })
         .collect();
@@ -627,6 +740,35 @@ fn inner_model(
             to: PortRef::new(inner_key(item, &step), &field, Side::Input),
             colour,
             ignores_pointer: true,
+            ..Wire::default()
+        });
+    }
+    let value = crate::node_canvas::port_icons::card_colour(&PortType::Number);
+    for (name, upstream) in values {
+        let Some((op, key)) = operandi_core::stack_values::split(rig_port(name)) else {
+            continue;
+        };
+        let step = PortRef::new(
+            inner_key(item, &stack_level::op_key(op)),
+            key,
+            if *upstream { Side::Input } else { Side::Output },
+        );
+        let bank = PortRef::new(
+            &frame,
+            name,
+            if *upstream { Side::Output } else { Side::Input },
+        );
+        let (from, to) = if *upstream {
+            (bank, step)
+        } else {
+            (step, bank)
+        };
+        // Picked, deleted and cut as the step's value port (Sylvain's QA).
+        wires.push(Wire {
+            id: inner_key(item, &format!("bank/{name}")),
+            from,
+            to,
+            colour: value,
             ..Wire::default()
         });
     }
@@ -686,7 +828,7 @@ impl Operandi {
                 // A node carrying a stack (NG-90b, Sylvain's image 2):
                 // ▸ before its icon and the double blue contour.
                 b.look.lead = Some('▸');
-                b.look.contour = Some(super::schematic_look::STACK_CONTOUR);
+                b.look.contour = Some(crate::node_canvas::schematic_look::STACK_CONTOUR);
                 fold_mark_room(ui, b, &text, vertical, title_size);
             }
         }
@@ -714,6 +856,20 @@ impl Operandi {
         let b = &mut built.model.boxes[i];
         let corner = b.page_rect().min;
         into_frame(b, title, &mesh_fields(g));
+        // The frame's value ports (once each, by bank), and the rig's
+        // wires on them renamed to match.
+        let mut values: Vec<(String, bool)> = Vec::new();
+        for p in b
+            .ports
+            .iter()
+            .filter(|p| p.side == Side::Input || p.side == Side::Output)
+        {
+            if let Some(up) = value_of(&p.name)
+                && !values.iter().any(|(n, _)| *n == p.name)
+            {
+                values.push((p.name.clone(), up));
+            }
+        }
         let names = bank_names(b);
         let (banks, busiest) = frame_banks(b, vertical);
         let (mut rect, mut at) = frame_geometry(corner, bounds.size(), &banks, busiest, vertical);
@@ -745,7 +901,7 @@ impl Operandi {
         off[0] += d.x;
         off[1] += d.y;
         let offset = at - bounds.min;
-        let (boxes, wires) = inner_model(item, g, model, offset);
+        let (boxes, wires) = inner_model(item, g, model, offset, &values);
         let carried: Vec<BoxId> = boxes.iter().map(|b| b.id.clone()).collect();
         let inner = boxes
             .iter()
@@ -754,9 +910,23 @@ impl Operandi {
         // A stack's wires all run along its chain: its ports keep the
         // flow's sides (the mockup's Fixed sides on a stack).
         built.model.fixed_sides.extend(carried.iter().cloned());
+        built.model.moves_alone.extend(carried.iter().cloned());
         built.model.carries.insert(BoxId::new(&key), carried);
+        for w in built.model.wires.iter_mut() {
+            for end in [&mut w.from, &mut w.to] {
+                if end.node.0 == key
+                    && let Some(name) = value_port(&end.port, end.side)
+                {
+                    end.port = name;
+                }
+            }
+        }
         built.model.boxes.extend(boxes);
-        for w in wires {
+        // A value's inside stretch is the stack's: it shows selected
+        // when the stack being edited picked it (Sylvain's QA).
+        let picked = self.schematic.frame.shell.selected_wires.clone();
+        for mut w in wires {
+            w.selected |= split(&w.id).is_some_and(|(_, k)| editing && picked.contains(k));
             built.push_display_wire(w);
         }
         self.schematic.frames.push(Frame {
@@ -776,21 +946,18 @@ impl Operandi {
         let st = &self.schematic.frame;
         let editing = st.item == Some(item);
         let none = BTreeSet::new();
-        let lit: Vec<&str> = [&st.selected_wire, &st.drop_wire]
-            .into_iter()
-            .flatten()
-            .filter(|_| editing)
-            .map(String::as_str)
-            .collect();
+        let lit = if editing { st.lit() } else { vec![] };
         let row = self.stack_selected_row(item);
         let mut model = stack_model(
             ui,
             g,
-            if editing { &st.selected } else { &none },
+            if editing { &st.shell.selected } else { &none },
             row.as_deref(),
             st.drag.as_ref().filter(|_| editing),
             &lit,
         );
+        let picked = st.shell.selected_elbow.clone().filter(|_| editing);
+        super::stack_elbows::fill(g, &picked, &mut model);
         // NG-90a: the stack's nodes show their icons in the frame too, at
         // the rig page's zoom.
         let zoom = self.schematic.page.map_or(1., |p| self.schematic.view(p).1);
@@ -835,6 +1002,7 @@ fn stack_mesh_ports(item: u64, g: &StackGraph, built: &mut RigModel) {
             add_node_port(b, &field_port(&step, &field), Side::Input, &field);
         }
         add_node_port(b, MESH_OUT, Side::Output, stack_level::MESH);
+        lay_rows(b);
     }
     let colour = crate::node_canvas::port_icons::card_colour(&PortType::Mesh);
     for (linked, step, field) in mesh_links(g) {
@@ -843,6 +1011,7 @@ fn stack_mesh_ports(item: u64, g: &StackGraph, built: &mut RigModel) {
             continue;
         };
         add_node_port(b, MESH_OUT, Side::Output, stack_level::MESH);
+        lay_rows(b);
         built.push_display_wire(Wire {
             id: format!("{INNER}link/{from}/{key}/{step}.{field}"),
             from: PortRef::new(&from, MESH_OUT, Side::Output),

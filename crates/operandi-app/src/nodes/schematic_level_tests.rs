@@ -40,12 +40,16 @@ fn fit_frames_every_node_or_only_the_selected_ones() {
 #[test]
 fn a_click_selects_alone_and_shift_or_cmd_click_toggles_ng160() {
     let mut s = LevelShell::default();
-    s.clicked(Some("a".into()), None, Modifiers::NONE);
-    s.clicked(Some("b".into()), None, Modifiers::SHIFT);
+    s.mods = Modifiers::NONE;
+    s.clicked(Some("a".into()), None);
+    s.mods = Modifiers::SHIFT;
+    s.clicked(Some("b".into()), None);
     assert_eq!(keys(&s.selected), ["a", "b"]);
-    s.clicked(Some("a".into()), None, Modifiers::COMMAND);
+    s.mods = Modifiers::COMMAND;
+    s.clicked(Some("a".into()), None);
     assert_eq!(keys(&s.selected), ["b"], "a click that adds toggles");
-    s.clicked(None, Some("w1".into()), Modifiers::NONE);
+    s.mods = Modifiers::NONE;
+    s.clicked(None, Some("w1".into()));
     assert!(s.selected.is_empty());
     assert_eq!(keys(&s.selected_wires), ["w1"]);
     s.select_only(None, None);

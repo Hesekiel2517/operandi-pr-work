@@ -11,7 +11,7 @@ the list.
 - In the Mesh Stack panel, click **Graph** (it shows once the mesh has a
   step). The Schematic opens on the stack.
 - On the Schematic, a mesh item whose stack has steps has a go-in mark in
-  its header's corner: double-click the mark.
+  its header's corner: click the mark.
 
 - On a rig page, click the **▸** beside that go-in mark to open the
   stack right there, in the mesh node's place (see
@@ -39,6 +39,13 @@ back to the rig.
   a step, brown for a selection node, lilac for a falloff node, blue for
   a linked mesh. **Base Mesh** and **Result** have a plain header and a
   padlock.
+- A box has one row per port, with the mesh first: the input's name on
+  the left, the value in the middle, the output's name on the right.
+- A step's value edits in its row: drag it, or click it and type. It's
+  the value Properties shows, and each change is one undo step. A value
+  driven by a wire is grey and shows what it receives. It works the same
+  on a stack unfolded on a rig page while that page shows expanded nodes
+  (see [Editing values in a node](../rigging/schematic.md#editing-values-in-a-node)).
 - Each box shows an icon before its title, the same one the rest of the
   app uses: a step its Mesh Stack list icon, **Base Mesh** the mesh
   icon, **Result** the icon of a mesh with a stack, a linked mesh its
@@ -93,8 +100,11 @@ joins two ports of the same type:
 The Schematic's toolbar (see [The toolbar](../rigging/schematic.md#the-toolbar)) works on a stack too:
 
 - **Arrange** puts the selected boxes, or every box when none is selected, back where the graph lays them out by itself, forgetting where you moved them. It's one undo step. A selection or falloff box no step uses keeps its place, since it's only on the graph because of it.
+- Click a selection or falloff node to show its settings in Properties, as
+  clicking its row in the Mesh Stack list does.
 - **Fit** frames every box (Fit All) or the selected ones (Fit Selected), and the zoom goes back to 100% when you click it.
-- Flow, Mode, Select and Cut, Show and Pin are greyed for now: they work on rig pages.
+- **Select** picks what a drag on empty space does, **Box** or **Lasso**, and **Cut** (or **X**) makes the next drag cut the wires it crosses. Esc puts Cut away.
+- Flow, Mode, Show and Pin are greyed for now: they work on rig pages.
 
 ## Unfolded on a rig page
 
@@ -227,12 +237,70 @@ nodes:item:<id>` (add `on:true` or `on:false`; without it, it toggles).
   mesh's stack, or a stack unfolded on a rig page), the mesh becomes the
   selected item, so the **Properties** panel shows the step's settings.
   Click Base Mesh to select its row and see the mesh's own properties.
-  Clicking empty canvas leaves the selection as it is.
-- **Delete:** select a step and press Delete. Deleting a linked mesh's,
+  Clicking empty canvas deselects the nodes; the row stays picked in the
+  Mesh Stack panel.
+- **Select several:** drag a box (or a lasso) on empty space, or
+  **Shift**-click or **Cmd**-click (Ctrl on Windows and Linux) nodes and
+  wires to add them or take them out. Drag one of the selected nodes and
+  they all move, as one undo step; a group doesn't go into a wire it's
+  dropped on. In an unfolded stack on a rig page, nodes are still
+  selected one at a time.
+- **Delete:** select steps or wires and press Delete; it's one undo step.
+  Base Mesh and Result stay. Deleting a linked mesh's,
   selection's or falloff's node unlinks it from the steps; the item
   itself stays in the scene.
-- **Go into another mesh:** double-click a linked mesh's node (or the
-  go-in mark) to show that mesh's own stack.
+- **Go into another mesh:** click the go-in mark on a linked mesh's node
+  to show that mesh's own stack.
+
+## Driving a step's values
+
+Every number, count, angle, percentage, choice or switch of a step can
+be a port on its node, and a channel of another item can drive it: a
+locator's position can set a Bevel's width, a slider on a control can
+set an Array's count.
+
+- **Show a value as a port:** point at a step: **+ IN** and **+ OUT**
+  appear. Click one (or press and hold it) and pick a value from the
+  menu; type to search. An input can be driven; an output can drive
+  something else. The port is the step's own, so the same port shows on
+  the mesh's node on a rig page (as `op<id>.<value>`), and the other way
+  round. It's one undo step and is saved with the scene.
+- **From the panels:** with the step selected, right-click a value's
+  name in **Properties**, or its row in the **Channels** list, and choose
+  **Add Node Port In** or **Add Node Port Out**. The port appears on the
+  step's node, as if you'd picked it from its **+**. A value with X, Y
+  and Z parts becomes one port. The entry is greyed, with the reason in
+  its hover text, when the value is already a port on that side.
+- **Bring in an item:** right-click empty space or press **Tab**, and
+  pick it under **Items** in the browser. Its node gives values only: it
+  has **+ OUT**, where you pick the channels to show (Position X…).
+- **Drive a value:** drag from the item's channel to the step's value
+  port. Or let the wire go on the step's **+ IN**: the menu opens, and
+  the value you pick is wired. A step's value output can drive another
+  step's value the same way.
+- **Unfolded on a rig page:** the wire comes into the stack's frame
+  through its left edge (top edge in a downward flow), like a linked
+  mesh, and carries on inside the frame to the step's value. A value
+  that drives something outside leaves through the other edge.
+- **Remove a value wire:** click it to select it and press Delete, or
+  middle-drag across it to cut it. On a rig page the two parts differ:
+  removing the part **outside** the stack's frame removes the link and
+  leaves both ports in place, ready to wire again; removing the part
+  **inside** the frame takes the value off the step, so the step's
+  port, the frame's port and the link all go. On the Mesh Stack graph,
+  a middle-drag cuts every wire it crosses.
+- **What the wire is:** a link from the item's channel into the step's
+  value, the same kind of link a wire between two items makes on a rig
+  page ([Schematic](../rigging/schematic.md)). It shows on the rig page
+  too, between the item's node and the mesh's node. The rig
+  works out first, then the stack: move the locator and the step follows
+  it. The value saved in the step stays as it was; Properties shows it.
+- **Take a wire off:** drag it off the value port into empty space, or
+  click it and press Delete. A wire that would make a value depend on
+  itself is refused, and the status line says why.
+- **Remove a port:** an unwired port you added has a ✕ beside it.
+  Deleting a step removes its value wires and ports with it; deleting an
+  item's node removes its wires into this stack, and the item stays.
 
 ## Baking steps into the Base Mesh
 

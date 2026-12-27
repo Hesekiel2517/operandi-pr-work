@@ -11,12 +11,14 @@ The Schematic is one editor for every kind of box and wire in a scene. It shows 
 
 - **Scene**: the rig, on its workspaces (below).
 - **A Material Group**: its layers as a board. Window > Panels > Node View (**Ctrl+Shift+N**) and **Show as Nodes** in the Shader Tree open a group here, in the docked Schematic panel; with no Schematic in the layout, one docks under the views. Press **Ctrl+Shift+N** again to close it while it shows a material.
-- **A node graph**: the graph inside a Node Material layer. **Show Graph** opens it here. A node graph is read only.
+- **A node graph**: the graph inside a Node Material layer. **Show Graph** opens it here. A node graph is read only. A group in it (a group node of an imported graph, or a MaterialX nodegraph) shows as one closed group card, with ▸ before its name and a double outline. Double-click its go-in mark to see only its nodes, with **Group Input** and **Group Output** nodes for the wires that cross its edge; the trail adds the group's name.
+
+Material levels use the same cards as the rig: a dark page, grey cards with a coloured stripe down their left end for the kind of node (textures, layers, maths, the material output; a node the renderer can't show is red), and a type icon on each port that takes wires (a colour, a number, a vector, a shader…). Wires take the colour of what they carry and have an arrow that points the way the value flows. A row that takes no wire, such as a mix's blend mode, keeps a plain hollow dot. On a Node Material graph every port is a plain orange dot, since its ports have no types yet. The stripe colours on material levels are provisional.
 - **A group on the rig**: only the nodes inside it (see [Groups](#groups)).
 
 The bar at the top of every Schematic shows where you are, as a trail such as **Scene › Wood › Grain**. Click a part of the trail to go back to that level. With the pointer over the Schematic, **Ctrl+Up** (Cmd+Up on a Mac) goes up one level. A level you can't change says **Read only** in the bar.
 
-A box that opens a level, such as a Material Group inside the one you're in or a Node Material layer with a graph, has a small go-in mark in the corner of its header: an orange square with an arrow pointing out of its top-right corner, the same on compact and expanded nodes. Double-click the mark, or right-click the box and choose **Open**, to go in.
+A box that opens a level, such as a Material Group inside the one you're in or a Node Material layer with a graph, has a small go-in mark in the corner of its header: an orange square with an arrow pointing out of its top-right corner, the same on compact and expanded nodes. Click the mark, or right-click the box and choose **Open**, to go in. Double-clicking a box never opens its level.
 
 Each level remembers where you were looking, so going out and back in again brings you back to the same view.
 
@@ -99,7 +101,8 @@ The port under the pointer lights up with a ring, so you can see what a press wi
 - Hover a compact node to see each port's name in a black label beside its dot, away from the node: outputs after their dot, inputs before it (above and below when the flow runs downward). The labels keep the same size at any zoom and never overlap: zoomed far out, the labels of one edge spread apart so each stays readable. They're drawn over neighbouring nodes and don't block the pointer, so you can still drag from the dot under a label.
 - Pointing at an item's node (compact or expanded) also shows its two **+** buttons, **(+) IN** and **OUT (+)**, each on a black label drawn over any node nearby. When the flow runs left to right they sit under the node, IN at its left corner and OUT at its right; when it runs downward they sit on its right, IN near the top and OUT near the bottom (on a node too short for both, one above the other around its middle). They stay the same size and the same small distance from the node at any zoom, and moving the pointer from the node onto them keeps them up. Constraints and modifiers have none.
 - Drag from a port to wire it. While you drag a wire, every node labels the ports that can take it and shows its **+** buttons.
-- Double-click a node to **expand** it and see every port with its value; double-click it again to shrink it back. One node is expanded at a time: expanding another shrinks the first. An expanded node grows from its middle and sits on top of the others, with a shadow.
+- Double-click a node to **expand** it and see every port with its value; double-click it again to shrink it back. One node is expanded at a time: expanding another shrinks the first. That is all a double-click does on a node: it never opens a group or a Mesh Stack. An expanded node grows from its middle and sits on top of the others, with a shadow.
+- An expanded node has **one row per channel**, in three columns: the input's name on the left, the value in the middle, the output's name on the right. A channel that is both an input and an output has one row, its two ports facing each other. The mesh comes first, then the inputs, then the other outputs. Each node is just wide enough for its names and values.
 - **Mode** in the toolbar (compact or expanded) switches the page in front between the two looks. Each page keeps its own, saved with the scene, and switching is one undo step. When the new sizes would leave two nodes closer than the safe zone (or on top of each other), the whole page is arranged again in that same step; otherwise every node stays where it is. Expanding one node by double-click never arranges anything. A new page starts the way **Preferences > Node Graph > Default Nodes** says.
 
 ## The flow
@@ -140,6 +143,18 @@ A small map in the bottom right corner of the canvas shows the whole page: each 
 
 Whether the map shows, where it sits and its size are your preferences, kept for next time and never saved in the scene.
 
+## Editing values in a node
+
+On an expanded node, the middle column holds each channel's value, the same one **Properties** and the **Channels** list show. Changing it is one undo step.
+
+- **Drag** a number left or right to change it. Hold **Shift** for bigger steps, **Option** (Alt) or **Ctrl** for finer ones. **Esc** while you drag puts the old value back.
+- **Click** a number or a text to type. **Enter** keeps what you typed, **Esc** drops it.
+- Click a checkbox to switch it, and a choice to pick from its list.
+- Only a wire **into** the input stops you: the row then shows the number it receives, in grey. Point at it to see what drives it. A channel whose output is wired still edits, and everything it drives follows.
+- A vector, a colour or a transform shows no value. Constraint and modifier nodes show none either: edit them in Properties.
+
+Zoomed out below 60%, values are plain text. Compact nodes have no value column: double-click one to expand it.
+
 ## Live values
 
 Hover a port's dot or a wire to see the value it carries at the current frame. A rig piece's port shows the item channel at the other end of its wire: what feeds an input, or what an output drives.
@@ -158,6 +173,18 @@ A note is a block of text on the page that explains part of the rig. It only cha
 
 Each of these is one undo step (`operandi.graph.noteAdd`, `noteSet`, `noteRemove`). The Unplaced page has no notes: save it as a page first.
 
+## Vectors and colours
+
+A position, rotation, scale or colour is one port made of three values. On an expanded node, a small arrow before its name opens it.
+
+- Click **▸** to open the port into a row per part (X, Y, Z or R, G, B), each with its own value and its own dot. Click **▾** to close it. Hold Alt and click to open or close every such port of the node.
+- Wire the whole port, or wire its parts one by one. Wiring the whole port replaces the wires on its parts, after asking.
+- While the whole port has a wire, its parts take none on that side: their dots are faded and their values greyed. Cut the wire to wire the parts.
+- Wiring X, Y and Z of one port to X, Y and Z of another is the same as wiring the whole port, so the three become one wire. Cutting it removes all three.
+- A closed port whose parts are wired gathers those wires on its dot, with a small badge such as **x z**. Hover the badge to see what each part is wired to.
+
+Each open or closed port is saved with the page, and changing one is one undo step (`operandi.graph.split`). It never changes a wire. The Unplaced page can't keep the choice, so its arrows don't click.
+
 ## Wire elbows
 
 An elbow is a point a wire passes through, so you can lead a wire around nodes instead of across them. Like notes, elbows only change the page's layout, never the rig.
@@ -170,6 +197,8 @@ An elbow is a point a wire passes through, so you can lead a wire around nodes i
 
 Each change is one undo step (`operandi.graph.wireElbows`). The Unplaced page has no elbows: save it as a page first.
 
+The wires inside a Mesh Stack's graph and a tool preset's graph take elbows the same way. A Mesh Stack keeps its elbows itself, so they are the same in its own tab and unfolded on a page.
+
 ## Work with nodes and wires
 
 - Drag a node to move it. Its new place is saved with the scene, and the move is one undo step.
@@ -179,12 +208,13 @@ Each change is one undo step (`operandi.graph.wireElbows`). The Unplaced page ha
 
 A nodegraph port carries the value of one output across the page, so other nodes can use it without a long wire.
 
-- Drag a wire from an output (or from a channel's dot in a node's **OUT** menu) and let go on empty background. A small window asks for the port's **name** (it starts as the node and channel, such as "Camera 1 pos.X") and whether it is **Local** (used on this level only) or **Global** (also inside the groups on this level). **Create** (or Enter) makes it where you let go, in one undo step; **Cancel** or Esc changes nothing.
+- Drag a wire from an output on a node and let go on empty background. (Add the output first if it isn't on the node: click the channel in the node's **OUT** menu.) A small window asks for the port's **name** (it starts as the node and channel, such as "Camera 1 pos.X") and whether it is **Local** (used on this level only) or **Global** (also inside the groups on this level). **Create** (or Enter) makes it where you let go, in one undo step; **Cancel** or Esc changes nothing.
 - The port is drawn as its dot ringed with a dashed circle (wider for a global port) and its name. When the flow runs left to right, the name sits beside the ring, level with the dot. When it runs top to bottom, the name sits under the ring of the instance wired from the output, and over the ring of an instance that feeds inputs.
 - A thick dashed link, a little lighter than the background and curved like a wire, joins the first instance to each other instance on the page, under the wires, so you can see which belong together. It isn't a wire and can't be selected. **Show ▾ > Port links** in the toolbar shows or hides these links (`operandi.graph.portLinks`); they are shown by default.
-- To use a port, open a node's **IN** menu, drag a channel's dot and let go on empty background: a list of the level's ports opens (type to search). Pick one and a second instance of the port appears there, wired to that input, in one undo step. Ports that come from the same node are greyed (it would read itself back).
+- To use a port, drag a wire from an input on a node (click the channel in the node's **IN** menu to add it) and let go on empty background: a list of the level's ports opens (type to search). Pick one and a second instance of the port appears there, wired to that input, in one undo step. Ports that come from the same node are greyed (it would read itself back).
 - Drag from that instance's dot to other inputs to feed them too.
 - The rig keeps an ordinary wire from the port's source to each input; the page draws it through the instance instead.
+- An instance's wires work like any other wire: click one to select it, add elbows, cut it, or press Delete or Backspace. Without the wire from the source, the port is left unbound; without a wire to an input, the port stops feeding that input.
 - Drag an instance to move it; its dashed ring moves with it. Select an instance and press Delete: a second instance goes with the wires it stands for. Deleting the first one (the one wired from the source) leaves the port **unbound**: its other instances stay, drawn hollow with a dim name, and the inputs they fed go back to their own values. A port whose source node is deleted is unbound too.
 - To bind an unbound port again, drag a wire from any output and let go on empty background: the window lists **Bind "name"** for each unbound port. Pick one and the port takes that output as its source, with its first instance where you let go, and every input it fed is wired to the new source again, in one undo step.
 - An output that already feeds a port can't make a second one: letting its wire go on empty background offers **Place another instance of "name"** instead (or press Enter).
@@ -199,7 +229,7 @@ A group gathers several nodes in a frame so a big rig reads in parts. Grouping o
 - An open group is drawn as a dashed frame around its members, with its name in a small label at its top-left corner. The strip along the frame's top edge, where the label sits, is its title band: it isn't drawn, but it's where you click and drag the frame. Each wire that comes in from outside gets one port on the frame's upstream edge, and each value a member sends out gets one port on its downstream edge; the ports sit in the middle of their edge. The wires run through those ports.
 - Only the title band picks the group: click it to select the group. Inside the frame is ordinary canvas, so a box or lasso drag can start there to pick members. A box or lasso picks the group itself only when it takes in the whole frame.
 - Drag the title band to move the group with everything inside. Moving a member resizes the frame around it as you drag.
-- Double-click the title band to close the group: it becomes one compact node with its ports, and its members are hidden on this workspace. A closed group looks and sizes like any compact node, as wide as its whole name, with its ports on the same edges; only its double dashed blue outline tells it apart. Double-click it again to open it. Each workspace remembers which groups are closed.
+- Click the **▾** before the title to close the group: it becomes one compact node with its ports, and its members are hidden on this workspace. A closed group looks and sizes like any compact node, as wide as its whole name, with its ports on the same edges; only its double dashed blue outline tells it apart. Click its **▸** to open it again. An open group's frame always holds the frames inside it, their title labels included. Each workspace remembers which groups are closed.
 - Select a group and press **Cmd+Shift+G** to ungroup it: its members stay where they are.
 - The **▾** at the right of a frame's title band closes the group; the **▸** before a closed group's name opens it again.
 - **Going inside:** click the go-in mark (the orange square at the end of a frame's label, or at the right end of a closed group's header) to open the group in a new tab, named after its page and the group (or bring that tab to the front if one is open). Only its nodes show, and its ports become two bars along the canvas's edges, inputs on the left and outputs on the right, which stay there as you pan. Wire to and from them as you would to the banks. The trail at the top shows the group (**Scene › Legs**); click **Scene**, or press Ctrl+Up (Cmd+Up on a Mac), to come back out, to the view you left. Scripts go in with `operandi.graph.openLevel level:group:<id>`.
@@ -222,14 +252,21 @@ A group gathers several nodes in a frame so a big rig reads in parts. Grouping o
 - A **Math** node shows its operation under its name (A + B, A − B, A × B, A ÷ B, min(A, B), max(A, B) or A ^ B). To change it, right-click the node and pick **Add**, **Subtract**, **Multiply**, **Divide**, **Minimum**, **Maximum** or **Power** at the top of the menu; the ticked one is the current operation. Each change is one undo step.
 - Drag from an output port (right side) to an input port (left side), or from an input to an output, to wire them. An output can feed many inputs, but an input takes only one wire: let a wire go on an input that already has one and a **Replace Wire** question asks first. **OK** replaces the old wire with the new one (one undo step); **Cancel** keeps the old one. Let an output's wire go on empty background to make a nodegraph port from it; let an input's wire go there to pick a port to feed it.
 - Every item node has a **+** button for each side (on a compact node, hover it to see them). Drop a wire on **+** and a menu asks which channel to use: type to search, and pick one to wire it, in one undo step. Channels already on that side are greyed, and so are channels whose type doesn't fit the wire; hovering one says why. Esc or a click outside closes the menu without changing anything.
-- Press **+** without a wire and the same menu opens beside it (to the right of **OUT**, to the left of **IN**), to add a channel to that side of the node, ready to wire later. Each channel in it has its own port dot (on the right in the OUT menu, on the left in the IN menu): drag from that dot to a port on another node to link the channel straight away, in one undo step. Let go on another node's **+** and that node's menu opens to pick the other end. Keep the button down, move onto a channel (it lights up) and let go to pick it; or let go where you pressed and the menu stays open, to type a search or click a channel. Enter takes the first channel in the list. When there are more channels than fit, a small arrow above or below the list shows it; rest the pointer on the arrow, or use the scroll wheel, to scroll.
-- A channel you added that has no wire shows a small round **✕** beside its name while the node's ports fan out, or while the node is expanded. Click it to take the channel off the node (one undo step). Channels with a wire have no ✕: delete the wire first.
-- Press Delete (or **Delete** in the toolbar) to delete the selected wires and nodes, as one undo step:
+- Press **+** without a wire and the same menu opens beside it (to the right of **OUT**, to the left of **IN**), to add a channel to that side of the node, ready to wire later. Each channel in it has its own port dot (on the right in the OUT menu, on the left in the IN menu): drag from that dot to a port on another node to link the channel straight away, in one undo step. While you drag, the node shows the port you're about to make and the wire starts from it. Let go on another node's **+** and that node's menu opens to pick the other end; let go on empty space and nothing changes. While any wire is dragged, the node nearest the pointer keeps its **+** buttons shown so you can reach them, steps inside an unfolded Mesh Stack included: their menu lists the step's values. Keep the button down, move onto a channel (it lights up) and let go to pick it; or let go where you pressed and the menu stays open, to type a search or click a channel. Enter takes the first channel in the list. When there are more channels than fit, a small arrow above or below the list shows it; rest the pointer on the arrow, or use the scroll wheel, to scroll.
+- A channel you added that has no wire shows a small round **✕** beside its name while the node's ports fan out, or while the node is expanded. Click it to take the channel off the node (one undo step). Channels with a wire have no ✕: delete the wire first. Deleting or cutting a wire never takes its ports away: they stay on both nodes until you click their ✕.
+- A port follows its channel. Delete a user channel (Channels panel) and its port leaves every node that showed it, on every page and in Mesh Stack graphs, with its wires, in one undo step; rename it and the port takes the new name. A port whose channel is gone some other way (a step removed from the Mesh Stack, or a channel deleted in an older version) isn't shown, and is cleared from the scene the next time you add or take off a port on that node.
+- A selected wire keeps its colour and gets a band of the highlight colour under it.
+- Nodes you drag come in front of everything else, with their ports and wires, and stay there until you drag others.
+- Press Delete or Backspace (or **Delete** in the toolbar) to delete the selected wires and nodes, as one undo step:
   - a rig piece node (a constraint, modifier or relationship link) is deleted from the rig, with its wires;
   - an item's node leaves the current page only, and the wires to and from it are deleted. The item itself stays in the scene, and its node stays on other pages;
   - a group is deleted with everything inside it: its pieces are deleted, its items' nodes leave the page, and groups inside it go too.
 
   To take a node off the page but keep its wires, right-click it and choose **Remove from Page**.
+
+## Wiring (Material Groups)
+
+On a Material Group's board, drag from a free node's output (its dot on the right) to an input row, or from an empty input row to a free node's output, to wire them, as on the rig. Rows only take wires of their own type. Drag from a wired input to pick its wire up: let it go on another input to move it, or on empty space to remove it. To cut a wire, click it and press **Delete** or **Backspace**, middle-drag a line across it, or press **X** and left-drag a line across it (**Esc** puts the cut line away); every wire the line crosses goes, in one undo step. A layer's output and the mixing nodes' wires are locked: the layers stack in the Shader Tree. To move the board, drag empty space. Each wire is one undo step.
 
 ## Delete, take off the page, hide (Material Groups)
 
@@ -240,6 +277,32 @@ On a Material Group's board, three keys do three different things to the selecte
 - **H** (or right-click > **Hide Node**) folds it out of sight but keeps it on the board: double-click a stub, or **Show All**, shows it again.
 
 Each is one undo step, and none of them changes the render except Delete.
+
+## Value nodes (Material Groups)
+
+Right-click empty space on a Material Group's board and open **Add > Value** for the same value nodes as on the rig: **Math**, **Clamp**, **Linear Blend** and **Switch**. They have the rig's names and ports (A, B, Min, Max, Blend, Index), and the material is saved as standard MaterialX, so other MaterialX tools read it.
+
+- Select a **Math** node to change its **Operation** in the values panel on the right: Add, Subtract, Multiply, Divide, Minimum, Maximum or Power. The node's title shows the operation, such as Math (subtract). Its values and wires stay, and the change is one undo step.
+- A **Switch** has ten choices, A to J. **Index** picks one by position, rounded down: 0 gives A, 1 gives B, and so on. Below 0 gives A and above 9 gives J, whether that input is wired or not.
+- On a material, these nodes calculate as MaterialX does, which differs from the rig only at the edges: Linear Blend goes past A and B when Blend is outside 0 to 1, and Clamp gives Max when Min is above Max.
+- Expression isn't offered on materials: MaterialX has no node for a formula.
+
+The colour maths (Add, Subtract, Multiply and Mix for colours) are under **Add > Color**. **Invert** (one minus a number) is under **Add > Value**.
+
+## Wiring one part of a colour (Material Groups)
+
+A colour, a UV or a vector splits into its parts: **r**, **g**, **b** (and **a**), **u** and **v**, or **x**, **y** and **z**. Use this to drive only the green of a colour, or to feed one part of a colour into a number.
+
+- Click the arrow (**▸**) before a colour or vector row, on a free node or a material, to show its parts as rows of their own under it. Click it again (**▾**) to show it whole.
+- For a free node's output, right-click the node and choose **Split Output**. Its parts show as rows at the bottom of the node. **Join Output** shows it whole again.
+- Wire a part like any row. A part takes and gives a number.
+- Each side of a port is wired either whole or by parts, never both. Wiring the whole row, or drawing a wire from the whole output, removes the part wires on that side, and the undo step names them. While a whole wire is there, the parts' dots are faded and take no wire: cut the whole wire to wire the parts. Parts with no wire keep the row's own value.
+- Showing a port split or whole never changes the render, and each change is one undo step. A port with a wired part shows split until you choose otherwise. The rows slide open or closed.
+- A port shown whole with parts wired names them in orange after its label (`r b`). Hover that to see what drives each part. Dragging from the row starts a new wire for the whole port, which replaces the part wires.
+- A part row shows its number, which you change on its port's row. It is fainter while a wire drives the whole port.
+- On a Node Material graph from a MaterialX file, `extract` and `combine` nodes show as part wires, with the part rows under their port.
+
+The material is still saved as standard MaterialX, so other MaterialX tools read it: each wired part goes through an `extract` or `combine` node. A texture layer's settings and a kit's ports take whole wires only.
 
 ## Kit nodes (Material Groups)
 
@@ -288,6 +351,7 @@ Each mesh item with a Mesh Stack is a level of its own too, `stack:<item id>` (`
 - On a rig page, a mesh's stack can also be unfolded in a frame under its node and edited there: `operandi.graph.unfold workspace:40 nodes:item:12` unfolds or folds it, one undo step, saved with the page (see [Unfolded on a rig page](../panels/mesh-stack-graph.md#unfolded-on-a-rig-page)).
 - `operandi.graph.delete level:stack:12 nodes:{op:5}` deletes a step. Deleting a linked item's node stops every step reading it; the item stays in the scene. Base Mesh and Result can't be deleted.
 - A step can't read another step of its own stack: the list couldn't show that branch, so it's refused. Wire in another mesh item instead.
+- A step's values are ports too ([Driving a step's values](../panels/mesh-stack-graph.md#driving-a-steps-values)): `operandi.graph.map level:stack:12 node:op:5 channel:width as:input` shows step 5's `width`; `operandi.graph.connect level:stack:12 from:item:9.pos.X to:op:5.width` drives it from item 9's Position X with a rig link (`operandi.rig.linkAdd driven:12:op5.width driver:9:pos.X`), and `operandi.graph.disconnect level:stack:12 to:op:5.width` removes it. On a stack level an item node maps outputs only.
 
 ## Scenes from other apps
 

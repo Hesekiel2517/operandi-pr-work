@@ -194,6 +194,8 @@ pub(crate) mod key {
     pub const BACKDROPS: &str = "backdrops";
     pub const BACKDROP_OVERLAY: &str = "backdrop_overlay";
     pub const SYMMETRY_PLANE: &str = "symmetry_plane";
+    pub const GROUND_AXES: &str = "ground_axes";
+    pub const PLANE_BADGE: &str = "plane_badge";
     pub const TRACKBALL: &str = "trackball";
     pub const ORBIT_SELECTED: &str = "orbit_selected";
     pub const CAMERA_ITEM: &str = "camera_item";

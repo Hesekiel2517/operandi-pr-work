@@ -19,9 +19,9 @@ animation graph editor (curves over time).
   `schematic_route_material`).
 - `schematic_level.rs`: what every Schematic level shares (plan 3.6,
   #2548): `LevelShell` (canvas state, view, selection, pointer, Fit All /
-  Fit Selected, zoom, the toolbar's Fit group), `level_style` and
-  `fit_bounds`. Tool presets use it; the Mesh Stack, materials and the
-  rig move onto it step by step.
+  Fit Selected, zoom, the toolbar's Fit and Select groups), `level_style`
+  and `fit_bounds`. Tool presets and the Mesh Stack use it; materials and
+  the rig move onto it step by step.
 - `schematic_path.rs`: level addresses, breadcrumbs and per-page view
   memory (pure).
 - `node_edit_ui.rs`: editing a node view: its state, menu, value cells
@@ -34,6 +34,9 @@ animation graph editor (curves over time).
 - `node_material_ui.rs`: Node Materials and the material level's body.
 - `node_graph_canvas.rs`: the read-only Node Material graph on the
   shared node canvas (`node_canvas/`), with its own style preset.
+- `node_graph_scope.rs`: what one level of that graph shows (NG-311a):
+  MaterialX nodegraphs folded into group cards, and a group's inside with
+  Group Input and Group Output nodes; the steps of `mtlxgroup:` levels.
 - `node_selection.rs`: the selected nodes, for scripts and kits
   (`operandi.graph.selection`).
 - `node_view_open.rs`: Window > Panels > Node View

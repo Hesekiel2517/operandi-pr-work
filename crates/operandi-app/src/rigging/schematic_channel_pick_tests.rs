@@ -21,6 +21,7 @@ fn menu(rig: &Rig, item: u64, input: bool) -> ChannelPick {
         at: Pos2::ZERO,
         search: String::new(),
         held: false,
+        stack: None,
     }
 }
 
@@ -273,29 +274,74 @@ fn a_channel_s_dot_in_the_menu_drags_a_wire_that_links_it_to_the_port_it_is_let_
     assert!(rig.s.a.schematic.pick.is_none(), "the menu closes");
 }
 
-#[test]
-fn ng188_a_menu_wire_let_go_on_empty_background_asks_for_a_nodegraph_port() {
-    let mut rig = Rig::compact();
+/// Opens the OUT menu on the rig's first item and drags `pos.Y` out of it
+/// to `by` from its row; the button stays down.
+fn drag_menu_wire(rig: &mut Rig, by: eframe::egui::Vec2) -> (Pos2, Pos2) {
     let item = rig.item(0);
     let at = rig.plus_dot(&item, true);
     rig.click_plus(at);
     let dot = rig.menu_dot("pos.Y");
-    let empty = dot + eframe::egui::vec2(120., 140.);
     for events in [
         vec![eframe::egui::Event::PointerMoved(dot)],
         vec![button(dot, PointerButton::Primary, true, Modifiers::NONE)],
-        vec![eframe::egui::Event::PointerMoved(empty)],
-        vec![],
-        vec![button(
-            empty,
-            PointerButton::Primary,
-            false,
-            Modifiers::NONE,
-        )],
+        vec![eframe::egui::Event::PointerMoved(dot + by)],
         vec![],
     ] {
         rig.frame(events);
     }
+    (dot, dot + by)
+}
+
+#[test]
+fn ng178b_a_menu_wire_leaves_from_the_port_it_would_make() {
+    let mut rig = Rig::compact();
+    let item = rig.item(0);
+    let middle = rig.middle_of(&item);
+    let (row, _) = drag_menu_wire(&mut rig, eframe::egui::vec2(120., 140.));
+    let wire = rig
+        .s
+        .a
+        .schematic
+        .menu_wire
+        .clone()
+        .expect("a wire is drawn");
+    assert_ne!(wire.start, row, "not from the menu's row");
+    assert!(
+        (wire.start.y - middle.y).abs() < 60. && wire.start.x > middle.x,
+        "on the node's output side: {:?}, node at {middle:?}",
+        wire.start
+    );
+    let map = |rig: &Rig| {
+        operandi_core::rigging::rig_node_maps::map_of(&rig.s.a.editor.scene, rig.s.ids[0]).cloned()
+    };
+    assert!(map(&rig).is_none(), "shown, not mapped yet");
+}
+
+#[test]
+fn ng178b_a_menu_wire_let_go_on_empty_background_changes_nothing() {
+    let mut rig = Rig::compact();
+    let (_, empty) = drag_menu_wire(&mut rig, eframe::egui::vec2(120., 140.));
+    let up = button(empty, PointerButton::Primary, false, Modifiers::NONE);
+    let mut lines = rig.frame(vec![up]).1;
+    lines.extend(rig.frame(vec![]).1);
+    assert!(lines.is_empty(), "{lines:?}");
+    assert!(rig.s.a.schematic.menu_wire.is_none());
+    assert!(rig.s.a.schematic.port_draft.is_none(), "no nodegraph port");
+}
+
+#[test]
+fn ng188_a_ports_wire_let_go_on_empty_background_asks_for_a_nodegraph_port() {
+    let mut rig = Rig::compact();
+    let item = rig.item(0);
+    let from = crate::node_canvas::model::PortRef::new(
+        item.clone(),
+        "pos.Y",
+        crate::node_canvas::model::Side::Output,
+    );
+    let empty = rig.middle_of(&item) + eframe::egui::vec2(120., 140.);
+    let t = rig.s.a.schematic.transform.expect("drawn");
+    rig.s.a.schematic_port_draft(&from, empty, t);
+    rig.frame(vec![]);
     let draft = rig
         .s
         .a
@@ -691,4 +737,101 @@ fn ng189_a_selected_instance_shows_its_port_and_delete_port_removes_it() {
         "{lines:?}"
     );
     assert!(rig.s.a.editor.scene.animation.rig.graph_ports.is_empty());
+}
+
+/// A point on the port wire `key`, found by clicking the middle of every
+/// wire drawn; it is left picked.
+fn pick_port_wire(rig: &mut Rig, key: &str) -> Pos2 {
+    use eframe::egui::epaint::Shape;
+    let mids: Vec<Pos2> = rig
+        .frame(vec![])
+        .0
+        .iter()
+        .filter_map(|s| match s {
+            Shape::CubicBezier(c) => Some(c.sample(0.5)),
+            _ => None,
+        })
+        .collect();
+    for at in mids {
+        for pressed in [None, Some(true), Some(false)] {
+            let e = match pressed {
+                None => eframe::egui::Event::PointerMoved(at),
+                Some(p) => button(at, PointerButton::Primary, p, Modifiers::NONE),
+            };
+            rig.frame(vec![e]);
+        }
+        rig.frame(vec![]);
+        if rig.s.a.schematic.selected_port_wires.contains(key) {
+            return at;
+        }
+    }
+    panic!("no wire {key} to click");
+}
+
+#[test]
+fn ng130c_a_port_wire_is_picked_and_deleted_as_any_other() {
+    let mut rig = Rig::compact();
+    let (receiving, giving) = lift_port(&mut rig);
+    let (item, piece) = (rig.item(0), rig.piece_key());
+    let feeds = |rig: &Rig| {
+        let p = &rig.s.a.editor.scene.animation.rig.graph_ports[0];
+        p.instances.iter().map(|i| i.feeds.len()).sum::<usize>()
+    };
+    // The giving wire: the input is no longer fed, both instances stay.
+    pick_port_wire(&mut rig, &format!("{giving}|out>{piece}|B"));
+    let undo = rig.s.a.editor.history.undo.len();
+    assert!(rig.s.a.schematic.selected_wires.is_empty());
+    let lines = rig.frame(vec![key(Key::Delete)]).1;
+    assert!(lines.iter().any(|l| l.contains("rig.unwire")), "{lines:?}");
+    assert_eq!(feeds(&rig), 0, "{lines:?} ({})", rig.s.a.status);
+    assert!(rig.s.a.schematic.selected_port_wires.is_empty());
+    let p = &rig.s.a.editor.scene.animation.rig.graph_ports[0];
+    assert_eq!(p.instances.len(), 2);
+    assert_eq!(rig.s.a.editor.history.undo.len(), undo + 1, "one undo step");
+    rig.s.a.run(operandi_core::Command::Undo);
+    rig.frame(vec![]);
+    assert_eq!(feeds(&rig), 1);
+    // The receiving wire: the port is unbound, its giving instance stays.
+    pick_port_wire(&mut rig, &format!("{item}|pos.Y>{receiving}|in"));
+    rig.frame(vec![key(Key::Backspace)]);
+    let p = &rig.s.a.editor.scene.animation.rig.graph_ports[0];
+    assert!(p.node.is_empty(), "unbound");
+    assert_eq!((p.instances.len(), feeds(&rig)), (1, 1));
+}
+
+#[test]
+fn ng130c_a_port_wire_is_cut_and_bent_as_any_other() {
+    let mut rig = Rig::compact();
+    let (_, giving) = lift_port(&mut rig);
+    let wire = format!("{giving}|out>{}|B", rig.piece_key());
+    let ws = rig.s.a.editor.scene.animation.rig.workspaces[0].id;
+    let at = pick_port_wire(&mut rig, &wire);
+    // Past the time a third click would count with the first two.
+    for _ in 0..30 {
+        rig.frame(vec![]);
+    }
+    rig.double_click(at);
+    let elbows = |rig: &Rig| {
+        let scene = &rig.s.a.editor.scene;
+        operandi_core::rigging::schematic_elbows::elbows(scene, ws, &wire).len()
+    };
+    assert_eq!(elbows(&rig), 1, "{}", rig.s.a.status);
+    // A middle-drag across it, near where the elbow is.
+    let (a, b) = (
+        at - eframe::egui::vec2(30., 41.),
+        at + eframe::egui::vec2(30., 40.),
+    );
+    for events in [
+        vec![eframe::egui::Event::PointerMoved(a)],
+        vec![button(a, PointerButton::Middle, true, Modifiers::NONE)],
+        vec![eframe::egui::Event::PointerMoved(a + (b - a) * 0.4)],
+        vec![eframe::egui::Event::PointerMoved(b)],
+        vec![button(b, PointerButton::Middle, false, Modifiers::NONE)],
+        vec![],
+    ] {
+        rig.frame(events);
+    }
+    let p = &rig.s.a.editor.scene.animation.rig.graph_ports[0];
+    assert!(p.instances[1].feeds.is_empty(), "cut: {}", rig.s.a.status);
+    assert_eq!(elbows(&rig), 0, "its elbows go with it");
 }

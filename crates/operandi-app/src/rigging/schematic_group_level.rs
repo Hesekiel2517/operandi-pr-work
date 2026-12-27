@@ -71,6 +71,7 @@ impl Operandi {
         self.schematic.inside = target;
         self.schematic.selected_nodes.clear();
         self.schematic.selected_wires.clear();
+        self.schematic.selected_port_wires.clear();
     }
 
     /// The group gone into was ungrouped or undone away: back to the top.

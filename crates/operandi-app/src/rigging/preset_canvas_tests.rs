@@ -5,6 +5,7 @@
 use crate::node_canvas::events::{CanvasEvent, MoveEnd};
 use crate::node_canvas::geometry::Hits;
 use crate::node_canvas::model::BoxId;
+use crate::node_canvas::value_cell::{CellEdit, CellKind, ValueCell};
 use crate::nodes::schematic_instances::Domain;
 use crate::nodes::schematic_tabs::Tab;
 use crate::tests::box_app;
@@ -265,8 +266,130 @@ fn ng290_the_canvas_draws_the_chain_with_its_value_rows() {
         .ports
         .iter()
         .find_map(|p| p.label.clone().filter(|l| l.starts_with("Center")));
-    assert_eq!(label.as_deref(), Some("Center: Selection Border"));
+    assert_eq!(label.as_deref(), Some("Center"));
     assert!(model.boxes.iter().all(|b| !b.movable), "factory: read only");
+}
+
+/// Value `key`'s cell on the preset shown, as the level draws it.
+fn cell(app: &crate::Operandi, id: &str, node: &str, key: &str) -> ValueCell {
+    let (g, table) = (pg::build(id).unwrap(), user::source(id).unwrap());
+    let state = &app.schematic.preset;
+    let mut model = None;
+    let ctx = eframe::egui::Context::default();
+    let _ = ctx.run(Default::default(), |ctx| {
+        eframe::egui::CentralPanel::default().show(ctx, |ui| {
+            model = Some(super::preset_canvas::preset_model(ui, &g, &table, state));
+        });
+    });
+    let cells = super::preset_values::cells(&g, &table, &model.unwrap(), state);
+    let found = cells.of(node).iter().find(|(k, _)| k == key);
+    found.unwrap_or_else(|| panic!("{node} {key}")).1.clone()
+}
+
+fn edit_cell(app: &mut crate::Operandi, id: &str, key: &str, edit: CellEdit) {
+    let (g, table) = (pg::build(id).unwrap(), user::source(id).unwrap());
+    app.preset_cell_edit(&g, &table, key, edit);
+}
+
+#[test]
+fn ng95_a_presets_values_edit_in_their_cells_one_step_each() {
+    let mut app = box_app();
+    let id = copy_shown(&mut app, "SmoothBrush");
+    // Its falloff's own kind isn't in the list; Linear is.
+    app.preset_change_for_test(&id, |t| {
+        pg::set_value(t, "falloff.kind", user::Value::String("linear".into()))
+    });
+    let steps = |app: &crate::Operandi| app.editor.history.undo.len();
+    let value = |key: &str| pg::value(&user::source(&id).unwrap(), key).unwrap();
+    // A choice picks from its list.
+    let start = steps(&app);
+    let find = |app: &crate::Operandi, wanted: fn(&CellKind) -> bool| {
+        let g = pg::build(&id).unwrap();
+        g.nodes
+            .iter()
+            .flat_map(|n| n.rows.iter().map(|r| (n.key.clone(), r.key.clone())))
+            .find(|(n, k)| wanted(&cell(app, &id, n, k).kind))
+            .expect("a value of that kind")
+    };
+    let (node, key) = find(&app, |k| matches!(k, CellKind::Choice(..)));
+    let CellKind::Choice(names, now) = cell(&app, &id, &node, &key).kind else {
+        unreachable!()
+    };
+    let other = usize::from(now == 0);
+    edit_cell(&mut app, &id, &key, CellEdit::Picked(other));
+    assert_eq!(cell(&app, &id, &node, &key).text, names[other]);
+    assert_eq!(steps(&app), start + 1);
+    // A number drags: shown as it goes, saved once on release.
+    let (node, key) = find(&app, |k| *k == CellKind::Number);
+    let (before, shown) = (value(&key), cell(&app, &id, &node, &key).text);
+    let drag = |dx, started, stopped, cancel| CellEdit::Drag {
+        dx,
+        started,
+        stopped,
+        cancel,
+    };
+    edit_cell(&mut app, &id, &key, drag(100., true, false, false));
+    assert_ne!(cell(&app, &id, &node, &key).text, shown);
+    assert_eq!((value(&key), steps(&app)), (before.clone(), start + 1));
+    edit_cell(&mut app, &id, &key, drag(0., false, true, true));
+    assert_eq!(value(&key), before, "Esc drops it");
+    edit_cell(&mut app, &id, &key, drag(100., true, false, false));
+    edit_cell(&mut app, &id, &key, drag(0., false, true, false));
+    assert_ne!(value(&key), before);
+    assert_eq!(steps(&app), start + 2);
+    app.execute(&format!("operandi.toolPreset.delete preset:{id}"));
+}
+
+#[test]
+fn ng95_a_factory_presets_cells_are_locked() {
+    let mut app = box_app();
+    app.execute("operandi.graph.openLevel level:preset:Flex");
+    let g = pg::build("Flex").unwrap();
+    let mut seen = 0;
+    for n in &g.nodes {
+        for r in &n.rows {
+            let c = cell(&app, "Flex", &n.key, &r.key);
+            assert_eq!(c.locked.as_deref(), Some(pg::READ_ONLY));
+            seen += 1;
+        }
+    }
+    assert!(seen > 0);
+}
+
+#[test]
+fn ng130c_a_presets_wire_takes_elbows_and_a_new_order_clears_them() {
+    let mut app = box_app();
+    let id = copy_shown(&mut app, "SoftSelectionMove");
+    let g = pg::build(&id).unwrap();
+    let key = pg::elbow_key(g.wires.iter().find(|w| w.chain == Some(0)).unwrap());
+    let saved = |id: &str| pg::elbows(&user::source(id).unwrap(), &key);
+    let on = |elbow| Hits {
+        wire: Some("chain:0".into()),
+        segment: Some(0),
+        elbow,
+        ..Hits::default()
+    };
+    app.schematic.preset.shell.pointer_page = Pos2::new(12., 34.);
+    event(&mut app, &id, CanvasEvent::DoubleClicked(on(None)));
+    assert_eq!(saved(&id), [[12., 34.]], "{}", app.status);
+    let moved = CanvasEvent::ElbowMoved {
+        wire: "chain:0".into(),
+        index: 0,
+        to: [20., 40.],
+    };
+    event(&mut app, &id, moved);
+    assert_eq!(saved(&id), [[20., 40.]]);
+    // Picked, Delete takes the elbow and leaves the layers.
+    let layers = slots(&id);
+    event(&mut app, &id, CanvasEvent::Clicked(on(Some(0))));
+    event(&mut app, &id, CanvasEvent::DeleteKey { backspace: false });
+    assert!(saved(&id).is_empty());
+    assert_eq!(slots(&id), layers);
+    app.run(Command::Undo);
+    assert_eq!(saved(&id), [[20., 40.]]);
+    app.preset_change_for_test(&id, |t| pg::move_layer(t, "falloff", 0));
+    assert!(saved(&id).is_empty());
+    app.execute(&format!("operandi.toolPreset.delete preset:{id}"));
 }
 
 /// Runs one canvas event through the shared shell first, as the body does.
@@ -305,9 +428,9 @@ fn ng160_shift_click_adds_and_ng210_a_selection_moves_as_one_step() {
     let mut app = box_app();
     let id = copy_shown(&mut app, "SoftSelectionTransform");
     event(&mut app, &id, CanvasEvent::Clicked(hits_node("tool")));
-    app.schematic.preset.mods = eframe::egui::Modifiers::SHIFT;
+    app.schematic.preset.shell.mods = eframe::egui::Modifiers::SHIFT;
     event(&mut app, &id, CanvasEvent::Clicked(hits_node("preset")));
-    app.schematic.preset.mods = eframe::egui::Modifiers::NONE;
+    app.schematic.preset.shell.mods = eframe::egui::Modifiers::NONE;
     let picked: Vec<&str> = app
         .schematic
         .preset

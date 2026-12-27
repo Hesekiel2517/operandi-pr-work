@@ -10,8 +10,8 @@
 use crate::controls::dropdown::ComboBox;
 use crate::form::rows;
 use eframe::egui::{
-    Align, Align2, Color32, InnerResponse, Layout, Rect, Response, Sense, TextStyle, Ui, Vec2,
-    pos2, vec2,
+    Align, Align2, Color32, InnerResponse, Layout, PopupCloseBehavior, Rect, Response, Sense,
+    TextStyle, Ui, Vec2, pos2, vec2,
 };
 
 /// Height of one option row (UIC-120).
@@ -133,10 +133,30 @@ pub(crate) fn dropdown<R: Default>(
     shown: &str,
     contents: impl FnOnce(&mut Ui) -> R,
 ) -> InnerResponse<R> {
+    dropdown_with_close_behavior(
+        ui,
+        id,
+        label,
+        shown,
+        PopupCloseBehavior::CloseOnClick,
+        contents,
+    )
+}
+
+/// A dropdown that can keep its popup open during clicks on an editor.
+pub(crate) fn dropdown_with_close_behavior<R: Default>(
+    ui: &mut Ui,
+    id: &str,
+    label: &str,
+    shown: &str,
+    close: PopupCloseBehavior,
+    contents: impl FnOnce(&mut Ui) -> R,
+) -> InnerResponse<R> {
     rows::row(ui, label, |ui| {
         let combo = ComboBox::from_id_salt(id)
             .width(ui.available_width().max(40.))
             .height(320.)
+            .close_behavior(close)
             // Long names truncate instead of widening the panel.
             .truncate()
             .selected_text(shown)
