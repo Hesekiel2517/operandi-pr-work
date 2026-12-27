@@ -261,6 +261,12 @@ impl SchematicView {
     pub(super) fn set_view(&mut self, page: PageId, pan: Vec2, zoom: f32) {
         self.views.insert(page, (pan, zoom));
     }
+
+    /// Every page opens at the starting view again: for when no page is
+    /// left, since a page made after an undo can get an old page's id.
+    pub(super) fn forget_views(&mut self) {
+        self.views.clear();
+    }
 }
 
 /// The line that joins an output port to an input port, or why not:
@@ -680,22 +686,11 @@ impl Operandi {
     }
 
     fn schematic_empty(&mut self, ui: &Ui, canvas: &CanvasArea, lines: &mut Vec<String>) {
-        // #54: channels dropped on an empty Schematic start a workspace.
-        if let Some(drag) = canvas
-            .response
-            .dnd_release_payload::<crate::form::rows::ChannelDrag>()
-            && let Some(line) = self.schematic_channels_line(&drag, Pos2::ZERO)
-        {
-            lines.push(format!(
-                "operandi.rig.workspaceAdd name:Workspace{}",
-                self.new_page_looks()
-            ));
-            self.schematic.after_save.push(line);
-        }
+        self.schematic_empty_drops(ui, canvas.rect, &canvas.response, lines);
         canvas.painter.text(
             canvas.rect.center(),
             egui::Align2::CENTER_CENTER,
-            "No rig yet. Select items and use Add Selected, or New Workspace…",
+            "No rig yet. Drag items or channels here, use Add Selected, or New Workspace…",
             egui::FontId::proportional(13.),
             ui.visuals().weak_text_color(),
         );
