@@ -1031,6 +1031,39 @@ impl ShaderTree {
         self.nodes[i] = node;
         Ok(())
     }
+    /// The nearest enclosing Material Group, through any folders. Report
+    /// its own named material mask only, never a display name or a guess
+    /// at which polygons the full stack shades.
+    pub fn material_group_for_layer(&self, layer: NodeId) -> Option<(NodeId, Option<&str>)> {
+        let node = self.get(layer)?;
+        if !matches!(node.kind, NodeKind::Material(_)) {
+            return None;
+        }
+        let mut parent = node.parent;
+        // Bound the walk as in is_within, in case folders form a loop.
+        for _ in 0..self.nodes.len() {
+            let node = self.get(parent?)?;
+            match &node.kind {
+                NodeKind::Folder => parent = node.parent,
+                NodeKind::Group(mask) => {
+                    let tag = match &mask.tag {
+                        TagMask::Name(name)
+                            if mask.tag_type == TagType::Material
+                                && !node.layer.invert
+                                && !name.trim().is_empty() =>
+                        {
+                            Some(name.as_str())
+                        }
+                        _ => None,
+                    };
+                    return Some((node.id, tag));
+                }
+                _ => return None,
+            }
+        }
+        None
+    }
+
     /// The Material a material tag shades with: the lowest Material
     /// directly under Render for `Default`, else the first Material inside
     /// the first Material Group masked by that tag.

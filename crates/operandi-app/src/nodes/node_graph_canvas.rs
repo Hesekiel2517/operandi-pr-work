@@ -10,11 +10,14 @@ use crate::node_canvas::model::{
     BoxId, BoxLook, CanvasBox, CanvasModel, Interaction, Port, PortDrag, PortRef, Side, Wire,
 };
 use crate::node_canvas::nav::SimpleNav;
+use crate::node_canvas::port_icons;
+use crate::node_canvas::schematic_look;
 use crate::node_canvas::style::{
     CanvasStyle, HeaderCorners, PanAnchor, SmallText, TextSize, WireWidth,
 };
 use crate::node_canvas::view::CanvasView;
 use crate::node_material_ui::{GraphWindow, layout};
+use crate::nodes::{material_look, node_graph_scope};
 use crate::theme;
 use eframe::egui::{Pos2, Rect, Ui};
 use operandi_core::node_graph::{GraphNode, StoredGraph};
@@ -47,19 +50,13 @@ const LABEL: TextSize = TextSize {
     max: 14.,
     small: SmallText::Clamp,
 };
-/// How strongly the theme's colours show in each part (gamma multipliers).
-const LINK_TINT: f32 = 0.6;
-const LABEL_TINT: f32 = 0.8;
-const OUTLINE_TINT: f32 = 0.3;
-/// The header band: the accent for a node this build renders, the error
-/// colour for one it doesn't.
-const SUPPORTED_TINT: f32 = 0.35;
-const UNSUPPORTED_TINT: f32 = 0.5;
 
 /// The read-only graph view: boxes, socket rows and links; drag to pan,
 /// scroll or pinch to zoom, click a node to select it.
 pub(crate) fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
-    let model = graph_model(g, w.selected);
+    // Groups open on a graph level only, not on a Material Group "As
+    // rendered" (NG-311a).
+    let model = graph_model(g, w.selected, w.group.is_none());
     let style = graph_style();
     // `zoom` 0 means "not framed yet" (opening another graph resets it).
     let mut view = CanvasView {
@@ -81,8 +78,11 @@ pub(crate) fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
     w.pan = view.pan;
     w.zoom = view.zoom;
     for event in out.events {
-        if let CanvasEvent::Clicked(hits) = event {
-            w.selected = hits.node.and_then(|id| node_index(&id));
+        match event {
+            CanvasEvent::Clicked(hits) => w.selected = hits.node.and_then(|id| node_index(&id)),
+            // Reported only for a box that opens a group (NG-153).
+            CanvasEvent::OpenLevel(id) => w.open = node_index(&id),
+            _ => {}
         }
     }
 }
@@ -105,8 +105,9 @@ fn node_index(id: &BoxId) -> Option<usize> {
 
 /// The graph as the canvas shows it: a box per node where `layout` puts
 /// it, in the material's order (a later node is drawn over an earlier
-/// one), and a wire per link whose ends exist.
-pub(crate) fn graph_model(g: &StoredGraph, selected: Option<usize>) -> CanvasModel {
+/// one), and a wire per link whose ends exist. With `groups`, a group's
+/// card has its go-in mark (NG-311a).
+pub(crate) fn graph_model(g: &StoredGraph, selected: Option<usize>, groups: bool) -> CanvasModel {
     let places = layout(g);
     let boxes = g
         .material
@@ -114,7 +115,10 @@ pub(crate) fn graph_model(g: &StoredGraph, selected: Option<usize>) -> CanvasMod
         .iter()
         .zip(&places)
         .enumerate()
-        .map(|(i, (n, at))| graph_box(g, i, n, *at, selected == Some(i)))
+        .map(|(i, (n, at))| {
+            let group = groups && node_graph_scope::is_group(g, n);
+            graph_box(g, i, n, *at, selected == Some(i), group)
+        })
         .collect();
     CanvasModel {
         interaction: Interaction::ReadOnly,
@@ -127,14 +131,30 @@ pub(crate) fn graph_model(g: &StoredGraph, selected: Option<usize>) -> CanvasMod
     }
 }
 
-fn graph_box(g: &StoredGraph, i: usize, n: &GraphNode, at: Pos2, selected: bool) -> CanvasBox {
-    // A MaterialX node renders through the MaterialX translation.
-    let supported = operandi_core::node_graph::is_supported(&n.idname)
+fn graph_box(
+    g: &StoredGraph,
+    i: usize,
+    n: &GraphNode,
+    at: Pos2,
+    selected: bool,
+    group: bool,
+) -> CanvasBox {
+    // A MaterialX node renders through the MaterialX translation; a
+    // folded nodegraph renders through its nodes.
+    let supported = group
+        || operandi_core::node_graph::is_supported(&n.idname)
         || operandi_core::materialx::view::category(&n.idname).is_some();
-    let header = if supported {
-        theme::orange().gamma_multiply(SUPPORTED_TINT)
+    let card = material_look::node_look(theme::text(), material_look::graph_family(supported), 1.);
+    // A group is drawn like a closed rig group (NG-311a): ▸ before its
+    // name, the double contour, the go-in mark.
+    let look = if group {
+        BoxLook {
+            lead: Some('▸'),
+            contour: Some(schematic_look::STACK_CONTOUR),
+            ..card
+        }
     } else {
-        theme::error().gamma_multiply(UNSUPPORTED_TINT)
+        card
     };
     let ins = sockets_in(n, g);
     let outs = sockets_out(n, g);
@@ -152,30 +172,29 @@ fn graph_box(g: &StoredGraph, i: usize, n: &GraphNode, at: Pos2, selected: bool)
         title: n.name.clone(),
         icon: None,
         header_h: HEADER_H,
-        look: BoxLook {
-            strip: None,
-            fill: theme::panel(),
-            header: Some(header),
-            outline: theme::text().gamma_multiply(OUTLINE_TINT),
-            text: theme::text(),
-            locked: false,
-            pinned: false,
-            ..BoxLook::default()
-        },
+        // The card look (plan 3.5, NG-90b): a red stripe on a node the
+        // graph can't render.
+        look,
         selected,
         movable: false,
-        opens: false,
+        opens: group,
     }
 }
 
 /// One port row per socket, named and labelled by it.
 fn ports(sockets: Vec<String>, side: Side) -> impl Iterator<Item = Port> {
     sockets.into_iter().enumerate().map(move |(k, name)| Port {
-        label: Some(name.clone()),
+        // A part (NG-270: an extract or combine read back) is indented
+        // under its port, as on the board (NG-121).
+        label: Some(match operandi_core::nodes::material_parts::split(&name) {
+            (_, Some(part)) => format!("    {part}"),
+            _ => name.clone(),
+        }),
         name,
         side,
         y: ROWS_TOP + ROW_H * (k as f32 + 0.5),
-        colour: theme::text(),
+        // The graph's sockets carry no types: plain value dots (NG-110).
+        colour: port_icons::ORANGE,
         drag: PortDrag::None,
         ..Port::default()
     })
@@ -194,6 +213,24 @@ fn sockets_in(n: &GraphNode, g: &StoredGraph) -> Vec<String> {
             out.push(k.clone());
         }
     }
+    under_their_port(out)
+}
+
+/// Part rows (`fg.r`) right under their port's row, in part order.
+pub(crate) fn under_their_port(sockets: Vec<String>) -> Vec<String> {
+    use operandi_core::nodes::material_parts::split;
+    let (parts, whole): (Vec<String>, Vec<String>) =
+        sockets.into_iter().partition(|s| split(s).1.is_some());
+    let mut out = Vec::new();
+    for w in &whole {
+        out.push(w.clone());
+        out.extend(parts.iter().filter(|p| split(p).0 == w).cloned());
+    }
+    out.extend(
+        parts
+            .into_iter()
+            .filter(|p| !whole.iter().any(|w| split(p).0 == w)),
+    );
     out
 }
 
@@ -213,7 +250,7 @@ fn sockets_out(n: &GraphNode, g: &StoredGraph) -> Vec<String> {
 fn graph_wires(g: &StoredGraph) -> Vec<Wire> {
     let nodes = &g.material.nodes;
     let index = |name: &str| nodes.iter().position(|n| n.name == name);
-    let colour = theme::text().gamma_multiply(LINK_TINT);
+    let colour = port_icons::ORANGE;
     g.material
         .links
         .iter()
@@ -245,7 +282,11 @@ pub(crate) fn graph_style() -> CanvasStyle {
         ..CanvasStyle::default()
     };
     let p = &mut style.paint;
-    p.background = Some(theme::workspace::list());
+    // The card look (plan 3.5, NG-90b), with the wires' direction
+    // (NG-130a).
+    p.background = Some(crate::node_canvas::schematic_look::CANVAS);
+    p.card = Some(crate::node_canvas::schematic_look::card());
+    p.wire_arrows = true;
     p.wire_width = WireWidth::Fixed(WIRE_WIDTH);
     p.accent = theme::orange();
     p.port_radius = PORT_RADIUS;
@@ -253,8 +294,8 @@ pub(crate) fn graph_style() -> CanvasStyle {
     p.label_min_zoom = 0.;
     p.title = TITLE;
     p.label = LABEL;
-    p.label_colour = Some(theme::text().gamma_multiply(LABEL_TINT));
+    p.label_colour = Some(crate::node_canvas::schematic_look::PORT_TEXT);
     p.corner = CORNER;
-    p.header_corners = HeaderCorners::All;
+    p.header_corners = HeaderCorners::Top;
     style
 }

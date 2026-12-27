@@ -911,3 +911,26 @@ fn named_parts_build_time() {
         println!("B1 named parts {parts}: scene_from {took:.2?}");
     }
 }
+
+#[test]
+fn an_export_without_disk_wait_writes_the_same_file_and_then_waits_again() {
+    let dir = scratch("no-disk-wait");
+    let scene = box_scene();
+    let (waited, quick) = (dir.join("waited.lwo"), dir.join("quick.lwo"));
+    export(&waited, &scene, ExportFormat::Lwo3).unwrap();
+    without_disk_wait(|| {
+        assert!(!DISK_WAIT.with(std::cell::Cell::get));
+        export(&quick, &scene, ExportFormat::Lwo3).unwrap();
+        // Replacing a file works the same way.
+        export(&quick, &scene, ExportFormat::Lwo3).unwrap();
+    });
+    assert_eq!(fs::read(&waited).unwrap(), fs::read(&quick).unwrap());
+    // No temporary is left beside it.
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+    assert!(DISK_WAIT.with(std::cell::Cell::get));
+    // A failed export puts the wait back too.
+    let refused = without_disk_wait(|| export(&dir.join("x.opscene"), &scene, ExportFormat::Lwo3));
+    assert!(refused.is_err());
+    assert!(DISK_WAIT.with(std::cell::Cell::get));
+    fs::remove_dir_all(dir).unwrap();
+}

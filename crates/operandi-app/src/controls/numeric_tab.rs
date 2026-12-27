@@ -14,7 +14,9 @@
 //! are drawn, and every other value box is this module's [`DragValue`], a
 //! thin wrapper of egui's that registers the box it draws. Tests keep
 //! `egui::DragValue` out of the rest of the app and find any `TextEdit`
-//! that doesn't register.
+//! that doesn't register. The one exception is Find's search field
+//! (find_window/ui.rs): it is alone in its window, and Tab switches Find's
+//! tabs.
 //!
 //! "The same panel" is the same layer (window, popover or the main window)
 //! and the same clip rectangle, which is what a panel's scroll area or
@@ -1006,9 +1008,12 @@ mod tests {
 
     /// Every text field in the app registers, so Tab reaches it: each
     /// `TextEdit` is followed, within a few lines, by a `register` call.
+    /// Find's field is left out on purpose: Tab switches its tabs
+    /// (`tab_switches_the_scope_and_the_arrows_go_round`).
     #[test]
     fn every_text_edit_is_registered() {
         const WITHIN: usize = 30;
+        const TAB_IS_ITS_OWN: &str = "find_window/ui.rs";
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
         let mut offenders = Vec::new();
         let mut dirs = vec![std::path::PathBuf::from(root)];
@@ -1039,10 +1044,10 @@ mod tests {
                         continue;
                     }
                     let end = (at + WITHIN).min(lines.len());
-                    if !lines[at..end]
+                    let registers = lines[at..end]
                         .iter()
-                        .any(|l| l.contains("numeric_tab::register("))
-                    {
+                        .any(|l| l.contains("numeric_tab::register("));
+                    if !registers && !path.ends_with(TAB_IS_ITS_OWN) {
                         offenders.push(format!("{}:{}", path.display(), at + 1));
                     }
                 }

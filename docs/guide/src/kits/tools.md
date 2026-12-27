@@ -3,7 +3,8 @@
 
 A kit can add a modeling tool that works like Operandi's own: you pick it,
 drag in the 3D view or pull its handles, change its values in **Tool
-Properties**, and drop it. The kit writes one Python function. Operandi does
+Properties**, and drop it. The kit writes one function, in Python or
+[in C or C++](native-tools.md). Operandi does
 the rest: the drags, the handles, the live result, undo, **Apply** and
 cancel.
 
@@ -80,7 +81,7 @@ middle. Run its `package.py` to make a folder you can install.
 | `label` | yes | Its name on buttons and in the menu, 64 characters at most. |
 | `hint` | no | A sentence of help, shown as a tooltip. |
 | `icon` | no | A square `.png`, `.jpg` or `.svg` picture in the kit's folder. Buttons that start the tool show it when they have no icon of their own. In a pie, name it with `iconFile`. |
-| `evaluate` | yes | The function in the kit's Python file. |
+| `evaluate` | yes | The function in the kit's Python file, or `op_mesh_evaluate_<name>` in its [compiled library](native-tools.md). |
 | `takes` | no | `"points"`, `"edges"` or `"polygons"`: what it works on. A selection of another kind is converted. Without it the function gets whatever is selected. |
 | `modes` | no | The selection modes it starts in: a list of `"vertex"`, `"edge"`, `"polygon"` and `"item"`. Without it, the mode that fits `takes`. |
 | `start` | no | `"live"` (default) shows its result at once. `"click"` waits for a click in the view first. |
@@ -200,4 +201,6 @@ A tool that one of your own `[[menu]]` lines starts isn't added to the
 
 ## Not yet
 
-- Tools need Python. A kit with a native library can't add one yet.
+- A tool in [C or C++](native-tools.md) is experimental: its header may
+  change until it is declared stable, and a kit built on it may need
+  building again. Tools that react to clicks need Python.

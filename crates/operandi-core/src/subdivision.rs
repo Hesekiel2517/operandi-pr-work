@@ -1431,10 +1431,29 @@ fn surface_with(
             .filter(|c| kept.contains(&(c.a, c.b)))
             .cloned()
             .collect();
+        freeze_hard_edges(mesh, &traced, &mut out);
     }
     drop_unused(&mut out);
     out.uv_maps = uvs.into();
     Ok((out, sources, traced))
+}
+
+/// KC-64b: a hard edge stays hard through Freeze, as every small edge it
+/// became. `traced` names the cage edge under each side of `out`.
+fn freeze_hard_edges(mesh: &Mesh, traced: &[Vec<Side>], out: &mut Mesh) {
+    let Some(hard) = crate::hard_edge_map::hard_edges(mesh) else {
+        return;
+    };
+    let mut edges = BTreeSet::new();
+    for (face, sides) in out.faces.iter().zip(traced) {
+        let v = &face.vertices;
+        for (i, side) in sides.iter().enumerate() {
+            if side.is_some_and(|cage| hard.contains(&cage)) {
+                edges.insert(edge_key(v[i], v[(i + 1) % v.len()]));
+            }
+        }
+    }
+    crate::hard_edge_map::set_hard_edges(out, edges);
 }
 
 /// Append the UVs of one source polygon's refined polygons, in refinement
@@ -1611,6 +1630,11 @@ fn drop_unused(mesh: &mut Mesh) {
         (c.a, c.b) = (a.min(b), a.max(b));
     }
     mesh.attributes.creases.sort_by_key(|c| (c.a, c.b));
+    if let Some(hard) = crate::hard_edge_map::hard_edges(mesh) {
+        let moved = |&(a, b): &(u32, u32)| edge_key(remap[a as usize], remap[b as usize]);
+        let hard = hard.iter().map(moved).collect();
+        crate::hard_edge_map::set_hard_edges(mesh, hard);
+    }
 }
 
 /// SDV-12 Freeze: smooth polygons become plain Face quads at the display
@@ -1619,7 +1643,7 @@ fn drop_unused(mesh: &mut Mesh) {
 /// linear subdivision of each polygon's UVs with Linear UVs on (SUV-07,
 /// SDV-15). Weights on
 /// frozen edges and other corner attributes are dropped (EW-10); edges of
-/// Face polygons keep their weights.
+/// Face polygons keep their weights. Hard edges stay hard (KC-64b).
 pub fn freeze(mesh: &Mesh, settings: &SubdivisionSettings) -> Result<Mesh> {
     freeze_only(mesh, settings, None)
 }

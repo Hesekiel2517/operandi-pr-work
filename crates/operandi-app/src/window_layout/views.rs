@@ -773,6 +773,7 @@ impl Operandi {
     /// The view area: every view in the main window, then torn-off views in
     /// their own windows.
     pub fn viewport(&mut self, ctx: &Context) {
+        self.face_work_plane();
         self.cameras.insert(self.active_view, self.camera.clone());
         self.displays.insert(self.active_view, self.display.clone());
         let count = self.views.viewports().len();
@@ -1559,6 +1560,7 @@ impl Operandi {
         if pressed_here && self.navigation.is_none() {
             self.view_pressed();
             self.activate_view(view);
+            self.tool_view_pressed(view);
         }
         self.drawing_view = view;
         let mut pane = UiBuilder::new().id_salt(("view", view));

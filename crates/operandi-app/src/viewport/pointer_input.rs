@@ -132,7 +132,7 @@ impl Operandi {
                     pressed: true,
                     modifiers,
                 } if r.contains(pos) => {
-                    if self.plane_widget && badge.contains(pos) {
+                    if self.display.settings.drawing.plane_badge && badge.contains(pos) {
                         continue;
                     }
                     self.primary_press(

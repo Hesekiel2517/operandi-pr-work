@@ -12,6 +12,7 @@
     { "command": "operandi.physics.force.add type:vortex", "label": "Add Vortex Force" },
     { "command": "operandi.physics.force.add type:turbulence", "label": "Add Turbulence Force" },
     { "command": "operandi.physics.force.add type:flow", "label": "Add Smoke Flow Force" },
-    { "command": "operandi.physics.force.add type:surface", "label": "Add Surface Force" }
+    { "command": "operandi.physics.force.add type:surface", "label": "Add Surface Force" },
+    { "command": "operandi.physics.force.add type:water", "label": "Add Water Force" }
   ]
 }

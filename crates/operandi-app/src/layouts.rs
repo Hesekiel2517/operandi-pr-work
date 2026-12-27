@@ -124,7 +124,8 @@ impl From<&Camera> for ViewCamera {
     fn from(camera: &Camera) -> Self {
         Self {
             view: camera.view,
-            target: camera.target,
+            // The view's own numbers: it opens in a scene with another plane.
+            target: camera.own_target(),
             distance: camera.distance,
             yaw: camera.yaw,
             pitch: camera.pitch,

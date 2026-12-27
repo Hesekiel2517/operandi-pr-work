@@ -19,7 +19,8 @@ points). The bundled `.mtlx` library files are in
   MaterialX form, its `operandi_*` node definitions, and the same as
   standard MaterialX.
 - `graph.rs`, `saved.rs`: graphs kept whole, and what a scene file saves.
-- `cycles.rs`: MaterialX graphs translated to Cycles nodes.
+- `cycles.rs`: MaterialX graphs translated to Cycles nodes (`switch` as a
+  chain of comparisons and mixes, NG-271).
 - `view.rs`: a graph as boxes and links for the Node View panel.
 - `colour.rs`, `stdlib.rs`, `library_probe.rs`: colour spaces, the
   bundled library, an opt-in probe.

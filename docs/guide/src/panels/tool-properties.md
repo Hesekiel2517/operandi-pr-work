@@ -101,7 +101,8 @@ falloff by hand.
 
 **Mini Properties** is Tool Properties in a small floating panel over the
 3D view, with the active tool's name at the top. Tap **Space** to show it
-and **Space** again to hide it:
+and tap **Space** again to hide it (holding Space opens the
+[Dynamic Toolbox](../interface/form-editor.md#dynamic-toolbox) instead):
 
 - **Tool bar in Compact or Collapsed**: the panel opens by itself when you
   pick a tool, and Space hides it or brings it back. If you hide it, it
@@ -115,7 +116,7 @@ and **Space** again to hide it:
 
 To open the panel only with Space, turn off **Auto-Show Tool Properties**
 in **Preferences > Defaults > UI** (see
-[Tool bar](../interface/tool-bar.md#change-the-timings-and-scroll-bars)).
+[Tool bar](../interface/tool-bar.md#settings)).
 
 Drag the panel's top strip to move it, and its bottom-right corner to make
 it bigger or smaller. It comes back where you left it, also after a

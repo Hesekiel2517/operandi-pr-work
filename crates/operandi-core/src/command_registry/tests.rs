@@ -106,7 +106,8 @@ fn map_names() -> BTreeSet<String> {
 /// ui-architecture-2026-11-16 (CMD-40, HIS-11, HIS-22, HIS-50);
 /// componentMode.autoSelect by selection-mode-buttons-2026-12-20 (SMB-40);
 /// the three select.item* instance commands by instance-select-2026-12-21
-/// (IS-02); the stitchPtGen.* commands by STITCH-MESH 2026-12-22 (STM-13).
+/// (IS-02); the stitchPtGen.* commands by STITCH-MESH 2026-12-22 (STM-13);
+/// the hardedge.* commands by KIT-COMMANDS 2026-12-25 (KC-61, KC-62).
 const RECORDED: &[&str] = &[
     "componentMode.autoSelect",
     "transform.reset",
@@ -114,6 +115,8 @@ const RECORDED: &[&str] = &[
     "layout.restore",
     "cmds.batch",
     "cmds.undoTo",
+    "hardedge.select",
+    "hardedge.set",
     "history.clear",
     "history.max",
     "history.resultsMax",

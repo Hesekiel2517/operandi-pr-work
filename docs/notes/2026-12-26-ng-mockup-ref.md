@@ -42,4 +42,7 @@
 - Docs only (docs/design/node-graph). Branch ng-mockup-ref, Sylvain
   2026-12-26. Spec: NG-17b (Q39 reversed), NG-90, NG-91, NG-94, NG-95, NG-29a, NG-120, NG-121, NG-123, NG-186, NG-76a, NG-153, NG-216, NG-127a, NG-464, NG-465, NG-184, NG-130c, NG-132, NG-76b, NG-178, NG-178d,
   NG-179; Q60 settled. Mockup `mesh-stack-mockup.html` replaces
-  `node-graph-mockup.html` (kept in Git history). Not in the app yet.
+  `node-graph-mockup.html` (kept in Git history). The app side is lots 1 to
+  8 of page 08, on branch ng-canvas-rules; lot 9 isn't built.
+- 2026-12-27, from Sylvain's QA: NG-128c (a deleted wire leaves its ports),
+  NG-287b (a stack's selection node shows in Properties), port text size.

@@ -214,7 +214,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::LoadImage { .. }
             | Command::AddItem(..)
             | Command::AddItemUnder { .. }
-            | Command::AddKitItem(_)
+            | Command::CreateItem(_)
             | Command::SetKitItemValue { .. }
             | Command::ItemPattern { .. }
             | Command::NewCamera

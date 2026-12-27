@@ -37,7 +37,7 @@ Each choice is one undo step for the whole selection. If nothing would change, n
 - Locked items are skipped, and the status line says how many. When every selected item is locked, nothing happens and Operandi tells you so.
 - Freeze skips an item with a scale of zero. The status line names the item.
 - Freezing only the rotation of an unevenly scaled parent can leave a turned child leaning. The child stays exactly where it was, and its **Shear** rows show the lean; **Freeze Shear** on the child bakes it in.
-- An item picks up a shear when an uneven scale leans it (see [Action Centers](../interface/action-centers.md)).
+- An item leans when you scale it by different amounts along directions that aren't its own. The **Shear** rows in **Item Transform** show how much. Scale with the [Action Center](../interface/action-centers.md) on **Local** or **Pivot** to avoid it.
 - Freezing a negative (mirrored) scale reverses the polygons so they still face outward. UVs, weights and materials are kept as they are.
 - Freeze keeps a [pivot](center-pivot.md)'s values as they are. **Freeze Position** therefore moves the pivot by the item's old position.
 - Use Zero to set a rest pose before you animate: the item's keys then start from 0. The new entries are in the [Channels list](../panels/channels.md), right above the values they came from, and work on every item type. Using Zero again adds to the same entries.
