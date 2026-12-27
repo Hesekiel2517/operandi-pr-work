@@ -219,6 +219,20 @@ fn pictures_under(d: &doc::Document, name: &str, out: &mut BTreeSet<String>) {
     }
 }
 
+/// Marks the picture a colour input reads through node `el` as sRGB, unless
+/// its file type is always linear.
+fn mark_srgb(el: &mut Element) {
+    for p in el.inputs.iter_mut().filter(|p| p.ty == "filename") {
+        let ext = std::path::Path::new(p.value.as_deref().unwrap_or_default())
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        if !matches!(ext.as_str(), "exr" | "hdr") {
+            p.colorspace = Some("srgb_texture".into());
+        }
+    }
+}
+
 /// Surface `p` as a standalone standard MaterialX document named `name`,
 /// with notes on what it leaves out.
 pub fn document(p: &Principled, scene: &Scene, name: &str) -> Result<(String, Vec<String>)> {
@@ -301,15 +315,7 @@ pub fn document_with(
                 used.insert(cat.to_owned());
                 let mut el = el.clone();
                 if colour_pictures.contains(&el.name) {
-                    for p in el.inputs.iter_mut().filter(|p| p.ty == "filename") {
-                        let ext = std::path::Path::new(p.value.as_deref().unwrap_or_default())
-                            .extension()
-                            .map(|e| e.to_string_lossy().to_ascii_lowercase())
-                            .unwrap_or_default();
-                        if !matches!(ext.as_str(), "exr" | "hdr") {
-                            p.colorspace = Some("srgb_texture".into());
-                        }
-                    }
+                    mark_srgb(&mut el);
                 }
                 write::element(&mut body, &el, "  ");
             }
