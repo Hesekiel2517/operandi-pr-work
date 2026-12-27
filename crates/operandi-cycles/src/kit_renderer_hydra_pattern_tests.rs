@@ -230,50 +230,141 @@ fn storm_draws_a_gradient_over_the_angle_to_the_viewer() {
     });
 }
 
-#[test]
-fn storm_draws_a_graph_layer_over_part_of_what_is_under_it() {
-    let graph = r#"{
-      "format": "operandi-node-graph", "format_version": 1,
-      "materials": [{
-        "name": "Glow", "output": "Out",
-        "nodes": [
-          {"name": "Out", "type": "ShaderNodeOutputMaterial"},
-          {"name": "surface", "type": "ShaderNodeBsdfPrincipled",
-           "inputs": {"Base Color": {"type": "RGBA", "value": [0, 0, 0, 1]},
-                      "Specular IOR Level": {"type": "VALUE", "value": 0.0},
-                      "Emission Strength": {"type": "VALUE", "value": 1.0}}},
-          {"name": "Tint", "type": "ShaderNodeRGB",
-           "outputs": {"Color": {"value": [0.9, 0.9, 0.9, 1.0]}}}
-        ],
-        "links": [
-          {"from": ["surface", "BSDF"], "to": ["Out", "Surface"]},
-          {"from": ["Tint", "Color"], "to": ["surface", "Emission Color"]}
-        ]
-      }]
-    }"#;
-    let mut scene = wall();
-    let mut graphs = operandi_core::node_graph::import(graph, None).unwrap();
+/// A Blender graph that glows light grey.
+const GLOWING_GRAPH: &str = r#"{
+  "format": "operandi-node-graph", "format_version": 1,
+  "materials": [{
+    "name": "Glow", "output": "Out",
+    "nodes": [
+      {"name": "Out", "type": "ShaderNodeOutputMaterial"},
+      {"name": "surface", "type": "ShaderNodeBsdfPrincipled",
+       "inputs": {"Base Color": {"type": "RGBA", "value": [0, 0, 0, 1]},
+                  "Specular IOR Level": {"type": "VALUE", "value": 0.0},
+                  "Emission Strength": {"type": "VALUE", "value": 1.0}}},
+      {"name": "Tint", "type": "ShaderNodeRGB",
+       "outputs": {"Color": {"value": [0.9, 0.9, 0.9, 1.0]}}}
+    ],
+    "links": [
+      {"from": ["surface", "BSDF"], "to": ["Out", "Surface"]},
+      {"from": ["Tint", "Color"], "to": ["surface", "Emission Color"]}
+    ]
+  }]
+}"#;
+
+/// It as graph 7 of a scene.
+fn graphs() -> Vec<operandi_core::node_graph::StoredGraph> {
+    let mut graphs = operandi_core::node_graph::import(GLOWING_GRAPH, None).unwrap();
     graphs[0].id = 7;
-    scene.shader_tree.node_graphs.graphs = graphs;
-    let checker = Procedural::new(ProceduralKind::Checker).pattern;
-    let mut p = glowing(Expr::Const([0.2; 3]));
-    p.node = Some(NodeUse {
+    graphs
+}
+
+/// `coverage` of graph 7.
+fn graph_layer(coverage: Expr) -> NodeUse {
+    NodeUse {
         layer: 1,
         graph: 7,
-        coverage: Expr::Pattern(Box::new(PatternLookup {
-            pattern: checker.clone(),
-            axis: 2,
-            vector: here(),
-        })),
+        coverage,
         values: Default::default(),
         drivers: Vec::new(),
-    });
+    }
+}
+
+#[test]
+fn storm_draws_a_graph_layer_over_part_of_what_is_under_it() {
+    let mut scene = wall();
+    scene.shader_tree.node_graphs.graphs = graphs();
+    let checker = Procedural::new(ProceduralKind::Checker).pattern;
+    let mut p = glowing(Expr::Const([0.2; 3]));
+    p.node = Some(graph_layer(Expr::Pattern(Box::new(PatternLookup {
+        pattern: checker.clone(),
+        axis: 2,
+        vector: here(),
+    }))));
     let Some((image, _)) = drawn("graph-layer", &scene, Some(&p)) else {
         return;
     };
     assert_drawn("graph layer", &image, |at| {
         0.2 + 0.7 * checker.value(2, at).clamp(0., 1.)
     });
+}
+
+/// A MaterialX graph with surface `S`, given as text, and nodes for it:
+/// `glow`, a grey sRGB picture times one read as a number, and `bent`, a
+/// normal map.
+fn picture_graph(surface: &str) -> String {
+    format!(
+        r#"<materialx version="1.39" colorspace="lin_rec709">
+  <image name="colour" type="color3">
+    <input name="file" type="filename" value="colour.png" colorspace="srgb_texture" />
+  </image>
+  <tiledimage name="number" type="float">
+    <input name="file" type="filename" value="number.png" />
+  </tiledimage>
+  <image name="dents" type="vector3">
+    <input name="file" type="filename" value="dents.png" />
+  </image>
+  <multiply name="glow" type="color3">
+    <input name="in1" type="color3" nodename="colour" />
+    <input name="in2" type="float" nodename="number" />
+  </multiply>
+  <normalmap name="bent" type="vector3">
+    <input name="in" type="vector3" nodename="dents" />
+  </normalmap>
+  {surface}
+  <surfacematerial name="M" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="S" />
+  </surfacematerial>
+</materialx>"#
+    )
+}
+
+#[test]
+fn storm_draws_the_pictures_of_a_materialx_graph_layer() {
+    let dir = temp("graph-pictures");
+    for (name, rgb) in [
+        ("colour.png", [188; 3]),
+        ("number.png", [204; 3]),
+        ("dents.png", [160, 128, 240]),
+    ] {
+        let picture = image::RgbImage::from_pixel(4, 4, image::Rgb(rgb));
+        picture.save(dir.join(name)).unwrap();
+    }
+    // sRGB 188 is half the light, and 204 as a number is 0.8.
+    let glow = 0.503 * 0.8;
+    let mut scene = Scene::default();
+    scene.new_mesh().unwrap();
+    scene.items.last_mut().unwrap().mesh = uv_square(2., FACE).into();
+    for surface in [
+        r#"<open_pbr_surface name="S" type="surfaceshader">
+             <input name="emission_color" type="color3" nodename="glow" />
+             <input name="emission_luminance" type="float" value="1" />
+             <input name="geometry_normal" type="vector3" nodename="bent" />
+           </open_pbr_surface>"#,
+        r#"<UsdPreviewSurface name="S" type="surfaceshader">
+             <input name="emissiveColor" type="color3" nodename="glow" />
+           </UsdPreviewSurface>"#,
+    ] {
+        let mut graphs = graphs();
+        let text = picture_graph(surface);
+        let graph = operandi_core::node_graph::MaterialXGraph::new("M", &dir, text);
+        graphs[0].materialx = Some(graph);
+        scene.shader_tree.node_graphs.graphs = graphs;
+        for coverage in [1., 0.5] {
+            let mut p = glowing(Expr::Const([0.1; 3]));
+            p.node = Some(graph_layer(Expr::scalar(coverage)));
+            let Some((image, notes)) = drawn("picture-graph", &scene, Some(&p)) else {
+                return;
+            };
+            let want = 0.1 + (glow - 0.1) * coverage;
+            for (at, got) in samples(&image) {
+                assert!(
+                    (got[0] - want).abs() < NEAR,
+                    "{surface} at {coverage}: {got:?} {want} at {at:?} {notes:?}"
+                );
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

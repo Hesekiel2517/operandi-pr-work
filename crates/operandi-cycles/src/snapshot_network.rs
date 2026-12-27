@@ -32,9 +32,11 @@ pub(super) struct Standard {
 /// Surface `p` as a network of standard nodes; the error says why it has
 /// none.
 pub(super) fn standard(scene: &Scene, p: &Principled, name: &str) -> Result<Standard, String> {
-    let (net, mut left_out) = match whole_graph(scene, p)? {
-        Some((net, left_out)) => (net, left_out),
-        None => {
+    // A graph that can't go out as it is (a UsdPreviewSurface) is turned into
+    // standard nodes like one that covers a part.
+    let (net, mut left_out) = match whole_graph(scene, p) {
+        Ok(Some((net, left_out))) => (net, left_out),
+        Ok(None) | Err(_) => {
             let (mut net, left_out) = network::renderer_network(scene, &clear_as_opacity(p), name)?;
             network_simplify::simplify(&mut net);
             (net, left_out)
