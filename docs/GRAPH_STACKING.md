@@ -4,11 +4,12 @@ A material graph sits in the Shader Tree as one layer, a **Node Material**.
 This page says what a layer above it does, and what two graphs do. The
 rules are Operandi's own design, not a claim about any other application.
 
-**Status:** proposed. GST-Q01 in [questions/graph-stacking.md](questions/graph-stacking.md)
-is the maintainer's to answer. Until the code that follows these rules
-lands, "Today" below is what you see.
+**Status:** decided by the maintainer on 2026-12-27
+([GST-Q01](questions/graph-stacking.md)). The 3D view and Cycles come first,
+then Hydra, USD and MaterialX export (GST-08). Until the code for a place
+lands, "Before these rules" is what you see there.
 
-## Today
+## Before these rules
 
 - Layers **below** a graph show through it by the graph's opacity, masks
   and groups. That stays.
