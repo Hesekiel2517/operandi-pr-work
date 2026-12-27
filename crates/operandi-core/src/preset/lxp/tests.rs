@@ -386,7 +386,7 @@ fn sample() -> PresetItems {
     envelopes.insert(
         9,
         Envelope {
-            keys: vec![(0., 1.), (std::f64::consts::FRAC_PI_2, 0.5)],
+            keys: vec![(0., 1.), (1., 0.5)],
         },
     );
     PresetItems {
@@ -419,8 +419,8 @@ fn converts_layers_drops_plugins_and_badges_partial() {
         panic!("{names:?}")
     };
     assert_eq!(g.input, GradientInput::Incidence);
-    // Radians onto degrees.
-    assert!((g.value.keys[1].at - 90.).abs() < 1e-9);
+    // Stored as 1 - cos(angle) (LTL-51): 1 is edge-on.
+    assert!((g.value.keys.last().unwrap().at - 90.).abs() < 1e-9);
     assert_eq!(tree.nodes[1].layer.blend, BlendMode::Multiply);
     assert!(matches!(&tree.nodes[2].kind, NodeKind::Texture(t) if t.effect == TextureEffect::Bump));
     assert!(matches!(tree.nodes[3].kind, NodeKind::Material(_)));
@@ -455,7 +455,7 @@ fn percent_gradient_keys_are_fractions_and_not_clamped() {
         panic!()
     };
     assert_eq!(g.value.keys[0].out, 1.);
-    assert_eq!(g.value.keys[1].out, 1.5);
+    assert_eq!(g.value.keys.last().unwrap().out, 1.5);
 }
 
 #[test]

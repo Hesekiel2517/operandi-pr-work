@@ -9,8 +9,8 @@ use operandi_core::gradient::{GradientInput, KeyShape};
 use operandi_core::lxo::{self, Candidate, Control};
 use operandi_core::procedural::Pattern;
 use operandi_core::shader_tree::{
-    BlendMode, Filtering, ImageAlpha, ImageSettings, Node, NodeKind, Projection, Swizzle, TagType,
-    TextureEffect, TextureLayer, TextureSource,
+    BlendMode, Filtering, ImageAlpha, ImageSettings, Node, NodeKind, Projection, Swizzle, TagMask,
+    TagType, TextureEffect, TextureLayer, TextureSource,
 };
 use operandi_core::texture_locator::{
     FalloffType, FrontCulling, TextureItem, TextureLocator, Tiling,
@@ -445,7 +445,11 @@ fn settings_that_stay_behind_are_listed() {
         "",
         21,
         &[("parent", 30, 0)],
-        &[("randOffset", T("item")), ("overscan", N(0.))],
+        &[
+            ("randOffset", T("item")),
+            ("textureOffsetAmplitude", N(0.5)),
+            ("overscan", N(0.)),
+        ],
     );
     f.item(
         "noise",
@@ -464,7 +468,7 @@ fn settings_that_stay_behind_are_listed() {
     let c = f.import();
     assert!(has(&c, "Grain"));
     assert_eq!(
-        left_out(&c, "Random Offsets"),
+        left_out(&c, "Random Texture Offsets"),
         1,
         "{:?}",
         c.report.omissions
@@ -520,6 +524,10 @@ fn values_come_from_the_action_list() {
         ],
         &[],
     );
+    let color = [effect, ("color.R", N(0.9)), ("value", N(0.9))];
+    f.item_with("constant", "Tint", 11, &[("parent", 3, 2)], &color, &[]);
+    let color = [effect, ("color1.R", N(0.9))];
+    f.item_with("wood", "Plank", 12, &[("parent", 3, 3)], &color, &[]);
     let records = [f.record("value2", &N(0.4)), f.record("opacity", &N(0.5))];
     f.action("setup", 80, 10, &records);
     let record = f.record("wrapV", &N(3.));
@@ -535,6 +543,18 @@ fn values_come_from_the_action_list() {
     assert!(matches!(&p.pattern, Pattern::Noise(n) if n.frequencies == 4));
     assert_eq!(layer(&c, "Grain").layer.opacity, 0.5);
     assert_eq!(texture(&c, "Grain").effect, TextureEffect::Roughness);
+    assert!(matches!(
+        texture(&c, "Tint").source,
+        TextureSource::Constant {
+            color: [0., 0., 0.],
+            value: 1.
+        }
+    ));
+    let TextureSource::Procedural(p) = &texture(&c, "Plank").source else {
+        panic!("a wood");
+    };
+    assert_eq!(p.zones.zone1_color, [0.4, 0.25, 0.1]);
+    assert_eq!(p.zones.zone2_color, [0.6, 0.45, 0.3]);
     let (_, l) = locator(&c, "Grain");
     assert_eq!(l.repeat, [1., 3.]);
     assert_eq!((l.projection, l.axis), (Projection::Planar, 2));
@@ -591,12 +611,13 @@ fn locator_and_picture_settings_come_in() {
         &[("parent", 3, 1), ("shadeLoc", 21, 0)],
         &[("effect", T("diffColor"))],
     );
-    let pictures: [(&str, &[(&str, Set)]); 5] = [
+    let pictures: [(&str, &[(&str, Set)]); 6] = [
         ("Ignored", &[("alpha", T("ignore")), ("clamp", N(1.))]),
         ("Alpha", &[("alpha", T("only")), ("pixBlend", T("nearest"))]),
         ("Off", &[("rgba", T("red")), ("swizzling", N(0.))]),
         ("Red", &[("rgba", T("red")), ("swizzling", N(1.))]),
         ("Whole", &[("rgba", T("use")), ("swizzling", N(1.))]),
+        ("Opaque", &[]),
     ];
     for (id, (name, settings)) in (30..).step_by(2).zip(pictures) {
         let mut channels = vec![("effect", T("diffColor"))];
@@ -608,7 +629,10 @@ fn locator_and_picture_settings_come_in() {
             "clip",
             id + 1,
             &[],
-            &[("filename", T("a.png"))],
+            &[
+                ("filename", T("a.png")),
+                ("alphaMode", N(if name == "Opaque" { 0. } else { 1. })),
+            ],
         );
     }
     let c = f.import();
@@ -636,6 +660,7 @@ fn locator_and_picture_settings_come_in() {
     );
     assert_eq!(of("Red"), (Swizzle::Red, ImageAlpha::Ignore));
     assert_eq!(of("Whole"), (Swizzle::Rgba, ImageAlpha::Use));
+    assert_eq!(of("Opaque"), (Swizzle::Rgba, ImageAlpha::Ignore));
 }
 
 /// LTL-17: a picture whose locator is on Solid shows as on Cubic; a pattern
@@ -743,6 +768,14 @@ fn gradients_keep_their_curves() {
         &[("effect", T("rough")), ("param", T("hairLength"))],
         &[curve("value", 1, 0)],
     );
+    f.item_with(
+        "gradient",
+        "Behind",
+        13,
+        &[("parent", 3, 4)],
+        &[("effect", T("rough")), ("param", T("backFacing"))],
+        &[curve("value", 1, 0)],
+    );
     let blue = f.channel("color.B");
     let mut record = blue.to_be_bytes().to_vec();
     record.extend_from_slice(&2u16.to_be_bytes());
@@ -753,20 +786,27 @@ fn gradients_keep_their_curves() {
         panic!("a gradient");
     };
     assert_eq!(rim.input, GradientInput::Incidence);
-    let keys: Vec<_> = rim.color.keys.iter().map(|k| (k.out, k.shape)).collect();
-    assert_eq!(
-        keys,
-        [
-            ([0., 0., 1., 1.], KeyShape::Linear),
-            ([1., 1., 0., 1.], KeyShape::Linear)
-        ]
-    );
+    let ends = [rim.color.keys.first(), rim.color.keys.last()].map(|k| k.unwrap().out);
+    assert_eq!(ends, [[0., 0., 1., 1.], [1., 1., 0., 1.]]);
     let TextureSource::Gradient(falling) = &texture(&c, "Falling").source else {
         panic!("a gradient");
     };
     assert_eq!(falling.value.keys[1].out, 1.);
+    // LTL-51: key positions are 1 - cos(angle), so a straight line in the
+    // file bends over the angle; 1 is edge-on.
+    assert_eq!(falling.value.keys[1].at, 90.);
+    for degrees in [0., 20., 45., 70., 90.] {
+        let expected = 1. - f64::to_radians(degrees).cos();
+        let got = rim.color.sample(degrees);
+        assert!((got[0] - expected).abs() < 0.01, "{degrees}: {got:?}");
+        assert!((got[2] - (1. - expected)).abs() < 0.01);
+    }
     assert_eq!(falling.value.keys[0].shape, KeyShape::Stepped);
-    assert!(!has(&c, "Hair"));
+    assert!(!has(&c, "Hair") && !has(&c, "Behind"));
+    assert_eq!(
+        left_out(&c, "input backFacing, whose units aren't known"),
+        1
+    );
     assert_eq!(left_out(&c, "gradient input hairLength"), 1);
 }
 
@@ -879,12 +919,22 @@ fn selection_set_groups_come_in() {
         &[("ptyp", T("Selection Set")), ("ptag", T("Doors"))],
     );
     f.item("advancedMaterial", "Door", 41, &[("parent", 40, 0)], &[]);
+    let empty = [("ptyp", T("Selection Set")), ("ptag", T(""))];
+    f.item("mask", "Nothing", 42, &[("parent", 1, 3)], &empty);
+    f.item("mask", "Everything", 43, &[("parent", 1, 4)], &[]);
     let c = f.import();
     let NodeKind::Group(g) = &layer(&c, "Panel").kind else {
         panic!("a group");
     };
     assert_eq!(g.tag_type, TagType::SelectionSet);
     assert_eq!(inside(&c, Some("Panel")), ["Door"]);
+    let tag = |name| match &layer(&c, name).kind {
+        NodeKind::Group(g) => g.tag.clone(),
+        _ => panic!("a group"),
+    };
+    // LTL-81: a set without a name covers nothing; no tag, everything.
+    assert_eq!(tag("Nothing"), TagMask::None);
+    assert_eq!(tag("Everything"), TagMask::All);
 }
 
 /// One layer with impossible numbers is clamped or left out; the scene

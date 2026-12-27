@@ -21,6 +21,7 @@ use crate::scene_items::transform_stack::TransformStack;
 use crate::shader_tree::{Layer, Node, NodeKind, Projection, TextureLayer, TextureSource};
 use crate::texture_locator::{TextureItem, TextureLocator, clamp_size};
 use std::collections::{BTreeMap, BTreeSet};
+use std::f64::consts::{FRAC_PI_4, PI};
 use std::path::{Path, PathBuf};
 
 /// The item type of a Texture Locator, and of a still picture.
@@ -121,20 +122,28 @@ pub(super) fn is_picture_or_pattern(item: &RawItem) -> bool {
     LAYER_TYPES.contains(&item.kind.as_str()) || (item.kind.contains('.') && is_texture(item))
 }
 
-/// Item types whose numbers, choices and switches count only from the
-/// action list, and whose built-in values are known (LTL-01, LTL-05). The
-/// other types keep the item record's value where no action has one
-/// (LTX-Q07).
-const FROM_ACTIONS: [&str; 4] = [LOCATOR, "imageMap", "noise", "gradient"];
+/// Built-in values that differ from what the converter starts with
+/// (LTL-03, LTL-101): type, channel, value.
+const BUILT_IN: [(&str, &str, f64); 10] = [
+    (LOCATOR, "projAxis", 2.),
+    ("constant", "color.R", 0.),
+    ("constant", "color.G", 0.),
+    ("constant", "color.B", 0.),
+    ("wood", "color1.R", 0.4),
+    ("wood", "color1.G", 0.25),
+    ("wood", "color1.B", 0.1),
+    ("wood", "color2.R", 0.6),
+    ("wood", "color2.G", 0.45),
+    ("wood", "color2.B", 0.3),
+];
 /// Channels that are plain text, which the item record holds (LTL-02), and
 /// the two the Texture Locator falls back to it for (LTL-03).
 const FROM_ITEM: [&str; 5] = ["effect", "param", "uvMap", "projType", "projAxis"];
-/// The projection axis of a locator that names none (LTL-03): Z.
-const USUAL_AXIS: f64 = 2.;
 
-/// `item` with the values that count in the scene: the action list's, over
-/// the item record's (LTL-01). A channel some render pass changes keeps the
-/// item record's, which has the active pass applied (LRP-08).
+/// `item` with the values that count in the scene: the action list's,
+/// then the built-in ones; the item record's numbers, choices and switches
+/// are ignored (LTL-01, LTL-100). A channel some render pass changes keeps
+/// the item record's, which has the active pass applied (LRP-08).
 fn settled(item: &RawItem, extras: &Extras) -> RawItem {
     let actions = &extras.actions;
     let passes = pass_layers(extras);
@@ -154,7 +163,8 @@ fn settled(item: &RawItem, extras: &Extras) -> RawItem {
         .filter_map(|layer| layer.records.get(&item.id))
         .collect();
     let mut out = item.clone();
-    if FROM_ACTIONS.contains(&item.kind.as_str()) {
+    let kind = item.kind.as_str();
+    if kind == LOCATOR || LAYER_TYPES.contains(&kind) {
         out.channels.retain(|name, _| {
             FROM_ITEM.contains(&name.as_str())
                 || in_pass(name)
@@ -167,10 +177,10 @@ fn settled(item: &RawItem, extras: &Extras) -> RawItem {
             out.channels.insert(name.clone(), value.clone());
         }
     }
-    if item.kind == LOCATOR {
+    for (_, channel, value) in BUILT_IN.iter().filter(|(of, ..)| *of == kind) {
         out.channels
-            .entry("projAxis".into())
-            .or_insert(Value::Number(USUAL_AXIS));
+            .entry((*channel).into())
+            .or_insert(Value::Number(*value));
     }
     out
 }
@@ -347,16 +357,21 @@ impl Source {
         let clip = (layer.kind == "imageMap")
             .then(|| linked(&self.items, item, PICTURE))
             .flatten();
+        let own = match layer.kind.as_str() {
+            "imageMap" => IMAGE_UNREAD,
+            "occlusion" => OCCLUSION_UNREAD,
+            _ => &[],
+        };
         for (owner, settings) in [
-            (Some(layer), IMAGE_UNREAD),
+            (Some(layer), own),
             (locator, LOCATOR_UNREAD),
             (clip, CLIP_UNREAD),
         ] {
             let Some(owner) = owner else { continue };
             for (channel, usual, label) in settings {
-                if (owner.kind == "imageMap" || owner.id != item)
-                    && !is_usual(owner, channel, usual)
-                {
+                let idle =
+                    *channel == OFFSET_STRENGTH && is_usual(owner, "randOffset", &Word("none"));
+                if !idle && !is_usual(owner, channel, usual) {
                     report.omit(format!("{label} on texture layers (not read yet)"));
                 }
             }
@@ -393,7 +408,7 @@ type Unread = (&'static str, Usual, &'static str);
 
 /// Settings whose meaning isn't measured, or that Operandi doesn't show.
 const LOCATOR_UNREAD: &[Unread] = &[
-    ("randOffset", Word("none"), "Random Offsets"),
+    (OFFSET_STRENGTH, Number(0.), "Random Texture Offsets"),
     ("useRealSize", Number(0.), "Use Real World Size"),
     ("overscan", Number(0.), "Overscan"),
     (
@@ -406,6 +421,14 @@ const IMAGE_UNREAD: &[Unread] = &[
     ("sourceLow", Number(0.), "Source Low"),
     ("sourceHigh", Number(-1.), "Source High"),
 ];
+const OCCLUSION_UNREAD: &[Unread] = &[
+    ("minAngle", Number(0.), "Occlusion angle limits"),
+    ("maxAngle", Number(FRAC_PI_4), "Occlusion angle limits"),
+    ("cutoff", Number(PI / 18.), "Occlusion angle limits"),
+    ("varAmp", Number(0.), "Occlusion variance"),
+];
+/// Does nothing while Random Texture Offsets is none (LTL-110).
+const OFFSET_STRENGTH: &str = "textureOffsetAmplitude";
 const CLIP_UNREAD: &[Unread] = &[("udim", Number(1001.), "UDIM")];
 
 fn is_usual(item: &PresetItem, channel: &str, usual: &Usual) -> bool {
@@ -486,6 +509,9 @@ pub(super) fn convert(
     if !LAYER_TYPES.contains(&m.kind.as_str()) {
         return Err(if m.kind.contains('.') {
             "from a plug-in".into()
+        } else if m.kind == "weave" {
+            // LTX-Q06: ours has other yarns.
+            "Operandi's Weave draws differently for now".into()
         } else {
             "a type Operandi doesn't have".into()
         });

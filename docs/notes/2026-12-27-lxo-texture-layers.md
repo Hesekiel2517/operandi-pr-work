@@ -8,7 +8,7 @@
   layer that can't come in and why, and **File > Import** names them in the
   status line.
 - Modo material presets keep their textures' repeat counts and each
-  picture's color space.
+  picture's color space, and gradients on Incidence have the right shape.
 
 ## Build log
 
@@ -19,13 +19,17 @@
   `locator_of` read `repeatU`/`repeatV`, which files don't have (they store
   `wrapU`/`wrapV`), and a clip's color space was only noted. Adopting an
   image into another scene lost its Colorspace. Tests: `lxo_textures`.
-- LTL-01..36 (measured 2026-12-27): `settled` takes numbers, choices and
-  switches from the action list; a channel a render pass changes keeps the
-  item record's (LRP-08). UV rotation, spaces, falloff, culling, alpha,
-  swizzling, filtering and clamp come in, for presets too. A texture
-  parented to an item follows it. A picture on Solid comes in as Cubic.
+- LTL-01..110 (measured 2026-12-27): `settled` takes numbers, choices and
+  switches from the action list, then the built-in values; a channel a render
+  pass changes keeps the item record's (LRP-08). UV rotation, spaces,
+  falloff, culling, alpha, swizzling, filtering and clamp come in, for
+  presets too. A texture parented to an item follows it. A picture on Solid
+  comes in as Cubic. A group on a nameless selection set covers nothing.
+- Incidence gradients store 1 - cos(angle), not radians (LTL-51), so the
+  preset converter read them wrong; `over_angle` adds keys to keep the
+  shape. Gradient inputs with unknown units are left out and listed.
 - Checked by hand against the two lxo-scene-shading fixtures: every layer of
-  cases.json is in place. Open: LTX-Q04, Q06..Q08 in
-  `docs/questions/lxo-texture-layers.md`. Not built: Weave (names not
-  measured), image sequences, environment and light textures, keys, formats
-  2.x to 4.x (that reader has no Shader Tree).
+  cases.json is in place. Open: `docs/questions/lxo-texture-layers.md`. Not
+  built: Weave (ours draws differently, LTX-Q06), image sequences,
+  environment and light textures, keys, formats 2.x to 4.x (that reader has
+  no Shader Tree).

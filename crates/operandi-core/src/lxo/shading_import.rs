@@ -380,6 +380,8 @@ fn group_mask(
     };
     let tag = match text(item, "ptag").filter(|tag| !tag.trim().is_empty()) {
         Some(tag) => TagMask::Name(tag.to_owned()),
+        // A group on a set without a name covers nothing (LTL-81).
+        None if tag_type == TagType::SelectionSet => TagMask::None,
         None => TagMask::All,
     };
     let item = match item.link("shadeLoc") {

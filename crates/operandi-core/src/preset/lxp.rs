@@ -27,7 +27,9 @@ use crate::shader_tree::{
     Node, NodeKind, Projection, ShaderTree, ShadingModel, Swizzle, TextureEffect, TextureLayer,
     TextureSource, TwoZone,
 };
-use crate::texture_locator::{FalloffType, FrontCulling, TangentType, TextureLocator, Tiling};
+use crate::texture_locator::{
+    FalloffType, FrontCulling, RandomOffsets, TangentType, TextureLocator, Tiling,
+};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -669,10 +671,14 @@ pub(crate) fn image_colorspace(stored: Option<&str>) -> Option<ImageColorspace> 
     let stored = stored.unwrap_or("").trim().to_ascii_lowercase();
     match stored.as_str() {
         "" | "(default)" => Some(ImageColorspace::Default),
-        "(none)" | "raw" => Some(ImageColorspace::Raw),
-        "linear" => Some(ImageColorspace::Linear),
-        s if s.contains("srgb") => Some(ImageColorspace::Srgb),
-        _ => None,
+        "(none)" => Some(ImageColorspace::Raw),
+        // The usual names carry their set's name (LTL-40, LTL-41).
+        name => match name.strip_prefix("nuke-default:").unwrap_or(name) {
+            "raw" => Some(ImageColorspace::Raw),
+            "linear" => Some(ImageColorspace::Linear),
+            "srgb" => Some(ImageColorspace::Srgb),
+            _ => None,
+        },
     }
 }
 
@@ -684,7 +690,7 @@ pub(crate) fn blend_mode(m: &PresetItem) -> Option<BlendMode> {
         "add" => BlendMode::Add,
         "subtract" | "sub" => BlendMode::Subtract,
         "difference" | "diff" => BlendMode::Difference,
-        "normalmultiply" | "normmult" => BlendMode::NormalMultiply,
+        "normalmultiply" | "normalmult" | "normmult" => BlendMode::NormalMultiply,
         "divide" | "div" => BlendMode::Divide,
         "multiply" | "mult" => BlendMode::Multiply,
         "screen" => BlendMode::Screen,
@@ -695,7 +701,7 @@ pub(crate) fn blend_mode(m: &PresetItem) -> Option<BlendMode> {
         "darken" => BlendMode::Darken,
         "colordodge" | "dodge" => BlendMode::ColorDodge,
         "colorburn" | "burn" => BlendMode::ColorBurn,
-        "normalmapblend" | "normalmap" => BlendMode::NormalMapBlend,
+        "normalmapblend" | "normalblend" | "normalmap" => BlendMode::NormalMapBlend,
         _ => return None,
     })
 }
@@ -907,6 +913,10 @@ pub fn occlusion(m: &PresetItem) -> Occlusion {
             Some("downslope") => OcclusionType::DownSlope,
             Some("reflection") => OcclusionType::Reflection,
             Some("concavity") => OcclusionType::Concavity,
+            Some("convexity") => OcclusionType::Convexity,
+            Some("both") => OcclusionType::ConcavityConvexity,
+            Some("thickness") => OcclusionType::Thickness,
+            Some("curvature") => OcclusionType::Curvature,
             _ => OcclusionType::Uniform,
         },
         rays: num(m, "rays", f64::from(d.rays)).round().clamp(1., 1024.) as u32,
@@ -933,7 +943,12 @@ pub fn gradient_input(param: &str) -> Option<GradientInput> {
         "driverd" => Some(GradientInput::DriverD),
         "slope" => Some(GradientInput::Slope),
         "texvalue" | "texturevalue" => Some(GradientInput::TextureValue),
-        "camdistance" | "distancetocamera" | "cameradist" => Some(GradientInput::DistanceToCamera),
+        "camdistance" | "distancetocamera" | "cameradist" | "cameradistance" => {
+            Some(GradientInput::DistanceToCamera)
+        }
+        "distance" | "objdistance" => Some(GradientInput::DistanceToLocator),
+        "locatorincangle" => Some(GradientInput::LocatorIncidence),
+        "rough" => Some(GradientInput::Roughness),
         _ => None,
     };
     // Otherwise by the label without spaces ("diffAmount" no, but
@@ -944,6 +959,78 @@ pub fn gradient_input(param: &str) -> Option<GradientInput> {
             .copied()
             .find(|i| i.label().to_ascii_lowercase().replace(' ', "") == key)
     })
+}
+
+/// Whether what a gradient's key positions mean is known for `input`
+/// (LTL-51; Driver B to D as LXP §7.2 has them).
+fn has_known_positions(input: GradientInput) -> bool {
+    use GradientInput as I;
+    is_facing(input)
+        || matches!(
+            input,
+            I::Slope
+                | I::DistanceToCamera
+                | I::DistanceToLocator
+                | I::TextureValue
+                | I::TextureU
+                | I::TextureV
+                | I::ScreenX
+                | I::ScreenR
+                | I::Roughness
+                | I::DriverA
+                | I::DriverB
+                | I::DriverC
+                | I::DriverD
+        )
+}
+
+/// Inputs stored as 1 - cos(angle), 0 facing and 1 edge-on (LTL-51).
+fn is_facing(input: GradientInput) -> bool {
+    matches!(
+        input,
+        GradientInput::Incidence | GradientInput::LocatorIncidence
+    )
+}
+
+/// Keys put in place of one stretch of a curve over 1 - cos(angle).
+const FACING_STEPS: usize = 8;
+/// 1 - cos(angle) runs from 0 (facing) to 2 (facing away).
+const FACING_END: f64 = 2.;
+
+/// A curve over 1 - cos(angle) as one over the angle in degrees. A straight
+/// line over one bends over the other, so each stretch gets keys between
+/// its ends that keep the shape; a stepped one needs none.
+fn over_angle<V: crate::gradient::CurveOut>(file: &Curve<V>) -> Curve<V> {
+    let last = file.keys.len().saturating_sub(1);
+    let steps = (crate::gradient::MAX_KEYS / file.keys.len().max(1)).clamp(1, FACING_STEPS);
+    let degrees = |x: f64| (1. - x.clamp(0., FACING_END)).acos().to_degrees();
+    let mut keys = Vec::new();
+    for (i, key) in file.keys.iter().enumerate() {
+        let from = degrees(key.at);
+        let stepped = key.shape == KeyShape::Stepped;
+        keys.push(Key {
+            at: from,
+            out: file.sample(key.at.clamp(0., FACING_END)),
+            shape: if stepped {
+                KeyShape::Stepped
+            } else {
+                KeyShape::Linear
+            },
+        });
+        if i == last || stepped {
+            continue;
+        }
+        let to = degrees(file.keys[i + 1].at);
+        keys.extend((1..steps).filter(|_| to > from).map(|step| {
+            let at = from + (to - from) * step as f64 / steps as f64;
+            Key {
+                at,
+                out: file.sample(1. - at.to_radians().cos()),
+                shape: KeyShape::Linear,
+            }
+        }));
+    }
+    Curve { keys }
 }
 
 /// A gradient record's interpolation flag as our key shape (LXP-B07:
@@ -1001,7 +1088,11 @@ fn gradient(
     if m.gradients.is_empty() {
         return Err("gradient with no curve".into());
     }
-    let unit = input.unit();
+    if !has_known_positions(input) {
+        return Err(format!("gradient input {param}, whose units aren't known"));
+    }
+    let facing = is_facing(input);
+    let unit = if facing { Unit::Number } else { input.unit() };
     let mut approximated = false;
     let mut truncated = false;
     // Each record's curve, by channel name; records without readable
@@ -1079,6 +1170,15 @@ fn gradient(
             value: value.clone(),
             color: d.color,
         }
+    };
+    let g = if facing {
+        Gradient {
+            value: over_angle(&g.value),
+            color: over_angle(&g.color),
+            ..g
+        }
+    } else {
+        g
     };
     if approximated {
         notes.look(format!("{label}: gradient curve approximated"));
@@ -1298,6 +1398,12 @@ fn locator_details(loc: &PresetItem, l: &mut TextureLocator) {
         Some("flippedv") => FrontCulling::FlipVBackfacing,
         _ => FrontCulling::ProjectThrough,
     };
+    l.random_offsets = match word(loc, "randOffset").as_deref() {
+        Some("particle") => RandomOffsets::ParticlesAndReplicas,
+        Some("meshpart") => RandomOffsets::MeshParts,
+        Some("item") => RandomOffsets::Surfaces,
+        _ => RandomOffsets::None,
+    };
     l.tangent = match word(loc, "tngtType").as_deref() {
         Some("dpducross") => TangentType::DpduCross,
         _ => TangentType::DpduDpdv,
@@ -1426,9 +1532,14 @@ fn image_source(
             ));
         }
     }
+    let mut settings = image_settings(m);
+    // LTL-42: the clip can leave its alpha out for every layer.
+    if settings.alpha == ImageAlpha::Use && clip.number("alphaMode") == Some(0.) {
+        settings.alpha = ImageAlpha::Ignore;
+    }
     TextureSource::ImageMap {
         image,
-        settings: Box::new(image_settings(m)),
+        settings: Box::new(settings),
     }
 }
 
