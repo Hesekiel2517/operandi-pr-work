@@ -277,3 +277,60 @@ fn copy_without_a_loaded_cache_takes_the_simulated_shape() {
     let pasted = copy_into_new_mesh(&mut fresh, sheet, Mode::Polygon, &[]);
     assert!(furthest(&own_world(&fresh, pasted), &draped) < 1e-9);
 }
+
+/// Cut puts the simulated shape on the clipboard; the points that stay in
+/// the cloth keep their own stored places (CPD-10).
+#[test]
+fn cut_takes_the_simulated_shape_and_leaves_the_stored_points() {
+    let mut e = Editor::default();
+    let sheet = bed_spread(&mut e);
+    let rest = e.scene.item(sheet).unwrap().mesh.vertices.clone();
+    simulate_to(&mut e, DRAPED);
+    let draped = shown_world(&e, sheet);
+    e.scene.select_item(Some(sheet));
+    e.scene.selection.mode = Mode::Polygon;
+    // The first polygon: only its corner point 0 belongs to no other.
+    e.scene.selection.faces = vec![0].into();
+    e.dispatch(Command::CutSelection).unwrap();
+    let left = e.scene.item(sheet).unwrap();
+    assert_eq!(left.mesh.faces.len(), 63);
+    assert_eq!(left.mesh.vertices, rest[1..], "stored places kept");
+    e.dispatch(Command::NewMesh).unwrap();
+    let target = e.scene.active().unwrap().id;
+    e.dispatch(Command::PasteSelection).unwrap();
+    let got = own_world(&e, target);
+    assert_eq!(got.len(), 4);
+    for want in [0, 1, N, N + 1].map(|v| draped[v as usize]) {
+        assert!(got.iter().any(|p| p.distance(want) < 1e-9), "{want}");
+    }
+}
+
+/// A cloth that is switched off, or whose solver is, copies its stored
+/// points, also when it was simulated before (CPD-03). The caches are read
+/// again first, as the app does on every redraw.
+#[test]
+fn a_switched_off_cloth_copies_its_stored_points() {
+    for solver_too in [false, true] {
+        let mut e = Editor::default();
+        let sheet = bed_spread(&mut e);
+        let rest = own_world(&e, sheet);
+        simulate_to(&mut e, DRAPED);
+        if solver_too {
+            let solver = e.scene.dynamics_solvers().next().unwrap().id;
+            ok(
+                &mut e,
+                &format!("operandi.physics.solver.set item:{solver} attr:enable value:false"),
+            );
+        } else {
+            ok(
+                &mut e,
+                &format!("operandi.physics.cloth.set item:{sheet} attr:enable value:false"),
+            );
+        }
+        e.physics_sync_now();
+        e.physics_show_current(false);
+        let pasted = copy_into_new_mesh(&mut e, sheet, Mode::Polygon, &[]);
+        let off = furthest(&own_world(&e, pasted), &rest);
+        assert!(off < 1e-9, "solver {solver_too}: {off}");
+    }
+}
