@@ -1960,9 +1960,15 @@ fn absolute_args(a: &Map<String, Value>) -> Result<crate::AbsoluteScale> {
 
 /// `scene.saveAs`'s export (filename, format, items, local, animation)
 /// without touching the document, giving the export's notes: what it
-/// left out or approximated. Kit Python's `export_file` uses it.
+/// left out or approximated. Kit Python's `export_file` uses it, and its
+/// `sync: false` (not a `scene.saveAs` argument) writes without waiting
+/// for the disk (`interchange::without_disk_wait`).
 pub fn export_notes(e: &Editor, a: &Map<String, Value>) -> Result<Vec<String>> {
-    let mut notes = export_scene(e, a)?.notes;
+    let report = match opt_bool(a, "sync")? {
+        Some(false) => crate::interchange::without_disk_wait(|| export_scene(e, a)),
+        _ => export_scene(e, a),
+    };
+    let mut notes = report?.notes;
     if let Some(saved) = opt_str(a, "filename")?.and_then(relative_file) {
         notes.push(format!("Saved to {}", saved.display()));
     }
