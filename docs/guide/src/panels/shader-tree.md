@@ -89,6 +89,13 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   **Physically Based**, then lower **Diffuse Amount**. A **Principled**
   material has no Diffuse Amount: the row is hidden, and layers with that
   Effect don't change it. Lower **Diffuse Color** instead.
+- **Start a node graph**: click **Add Layer ▾** and choose **Node
+  Material**. The layer starts with a small graph of its own: one grey
+  surface node wired to the material output. It covers the layers below at
+  once, like any other layer, and **Opacity** and masks work on it.
+  Double-click the layer to see its graph in the
+  [Schematic](../rigging/schematic.md#levels-and-the-bar-at-the-top). Delete
+  the layer without changing its graph and the graph goes too.
 - **Place a texture**: on its **Texture Locator** tab (in the strip down
   the right edge of **Properties**, under the layer's own tab), set **Position**,
   **Rotation** and **Size**. The chain button on each group's first row

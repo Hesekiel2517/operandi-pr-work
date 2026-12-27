@@ -14,6 +14,7 @@ pub mod material_parts;
 pub mod material_values;
 pub mod mtlx_graph;
 pub mod mtlx_graph_query;
+mod new_graph;
 pub mod node_graph;
 pub mod node_graph_reader;
 pub mod node_material;
