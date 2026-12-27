@@ -454,33 +454,14 @@ pub fn covering_graph(
         }
         return Ok(None);
     };
-    let mut doc = mx.document()?;
-    for e in &mut doc.elements {
-        place_pictures(e, Path::new(&mx.folder), folder);
-    }
+    let mut source = super::source::Source::parse(&mx.text)?;
+    source.place_pictures(Path::new(&mx.folder), folder);
+    source.mark_graph();
     let mut notes = Vec::new();
     if surface.is_some_and(|p| p.displacement.is_some()) {
         notes.push("the displacement of the layers around the graph".into());
     }
-    Ok(Some((super::write::material(&doc, &mx.material), notes)))
-}
-
-/// Points the pictures `e` reads, relative to `from`, at the same files
-/// from `to`: relative when they're under it, else whole paths.
-fn place_pictures(e: &mut super::doc::Element, from: &Path, to: &Path) {
-    let ports = e.inputs.iter_mut().chain(&mut e.outputs);
-    for p in ports.filter(|p| p.ty == "filename") {
-        let Some(value) = p.value.as_mut().filter(|v| !v.is_empty()) else {
-            continue;
-        };
-        let whole = from.join(format!("{}{value}", p.fileprefix));
-        let placed = whole.strip_prefix(to).unwrap_or(&whole);
-        *value = placed.to_string_lossy().into_owned();
-        p.fileprefix.clear();
-    }
-    for c in &mut e.children {
-        place_pictures(c, from, to);
-    }
+    Ok(Some((source.text(), notes)))
 }
 
 /// The group's material as MaterialX text, and what was left out.

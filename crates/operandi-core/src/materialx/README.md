@@ -13,6 +13,9 @@ points). The bundled `.mtlx` library files are in
 
 - `doc.rs`, `write.rs`: a MaterialX document as plain data, and back to
   text.
+- `source.rs`: a graph's own text as a tree that can be edited and
+  written back with everything else unchanged. Every edit of a stored
+  graph goes through it.
 - `import.rs`, `export.rs`: `.mtlx` import (surface shader → OpenPBR
   inputs) and export (a Material Group → `open_pbr_surface`).
 - `tree.rs`, `tree_library.rs`, `tree_standard.rs`: the shader tree's
@@ -28,6 +31,7 @@ points). The bundled `.mtlx` library files are in
 ## Testing
 
 Unit tests in this folder: `tests.rs` (MX-T1..T4 and the round trip),
+`source_tests.rs` (edits lose nothing; export and import give the same graph),
 `cycles_tests.rs`, `tree_tests.rs`, `tree_library_tests.rs` (checks the
 library against the tree's own sums with a small evaluator),
 `tree_standard_tests.rs`. Run `cargo test --locked --workspace -- materialx::`.
@@ -64,6 +68,12 @@ library against the tree's own sums with a small evaluator),
   `import/relief.rs` uses the same shape for bump over an optional normal
   map and keeps displacement at zero. Other coefficients, connected
   weights and additional placement controls keep the whole graph.
+- `doc.rs` + `write.rs` keep only what a render needs: comments, slider
+  ranges and nodes nothing reads are gone. Use `source.rs` to change or
+  export a stored graph, and `MaterialXGraph::with_source` to store it.
+- An exported graph layer has `operandi_graph="true"` on its
+  `<materialx>` tag, so importing it gives a graph again even when plain
+  layers could show it. The mark isn't stored.
 - Changing a tree node's maths means changing `tree_library.rs` too; its
   tests compare the two.
 

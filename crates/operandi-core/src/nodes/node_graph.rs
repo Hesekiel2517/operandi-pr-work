@@ -367,6 +367,18 @@ impl MaterialXGraph {
         }
     }
 
+    /// This graph with its text as `source` has it now: how every edit of a
+    /// stored graph ends. Text that doesn't read back is refused.
+    pub fn with_source(&self, source: &crate::materialx::source::Source) -> crate::Result<Self> {
+        let text = source.text();
+        crate::materialx::doc::parse(&text)?;
+        Ok(Self::new(
+            &self.material,
+            std::path::Path::new(&self.folder),
+            text,
+        ))
+    }
+
     pub fn document(&self) -> crate::Result<crate::materialx::doc::Document> {
         crate::materialx::doc::parse(&self.text)
     }
