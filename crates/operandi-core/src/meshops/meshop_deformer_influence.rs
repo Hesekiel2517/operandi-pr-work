@@ -87,7 +87,9 @@ pub fn names_on(mesh: &Mesh, kind: InfluenceType) -> Vec<String> {
         InfluenceType::EntireMesh => BTreeSet::new(),
         InfluenceType::WeightMap => a.point_weights.keys().cloned().collect(),
         InfluenceType::VertexSet => a.vertex_sets.keys().cloned().collect(),
-        InfluenceType::PolygonSet => a.polygon_sets.keys().cloned().collect(),
+        InfluenceType::PolygonSet => crate::workplane_bookmarks::named_polygon_sets(a)
+            .map(|(name, _)| name.clone())
+            .collect(),
         InfluenceType::Material => mesh
             .faces
             .iter()

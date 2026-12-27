@@ -498,9 +498,10 @@ fn primitive_or_transform_card(tool: Tool) -> Option<ToolCard> {
             .plane_circles()
             .transforms_items()
             .undo_per_drag(),
-        // Element Move grabs elements directly; its click-to-show handle is TWK-3.
+        // Element Move grabs elements directly; its handle shows on the one
+        // it holds. The falloff mixes with its own Range (EMV-41).
         Tool::Tweak => c(tool, F::Transform, Modes::ALL)
-            .layers(Unused, NO_FALLOFF, Built, Snap::Grab)
+            .layers(Unused, FALLOFF, Built, Snap::Grab)
             .undo_per_drag(),
         _ => return None,
     };
@@ -615,8 +616,8 @@ fn component_card(tool: Tool) -> Option<ToolCard> {
             .multi_mesh(),
         // Edge Bevel (2026-11-23): the bevel arrow follows the selected
         // edges' normal; the second handle, into the first edge's polygon,
-        // sets Support Edges. Edge Chamfer's one arrow still points into
-        // that polygon.
+        // sets Support Edges. Edge Chamfer's one arrow points the same way
+        // out of the shape as the bevel's (CSE-22, 27 Dec 2026).
         Tool::EdgeBevel => c(tool, F::Edge, Modes::EDGE)
             .takes(Takes::Edges)
             .layers(Unused, FALLOFF, ViaSelection, Snap::None)
@@ -626,7 +627,7 @@ fn component_card(tool: Tool) -> Option<ToolCard> {
         Tool::EdgeChamfer => c(tool, F::Edge, Modes::EDGE)
             .takes(Takes::Edges)
             .layers(Unused, FALLOFF, ViaSelection, Snap::None)
-            .handles(K::Single, At::Edge, Ax::EdgeSide)
+            .handles(K::Single, At::Edge, Ax::SelectionNormal)
             .drag_anywhere()
             .multi_mesh(),
         // No handle: drag anywhere (ACS-Q-HANDLE1). A falloff weighs

@@ -416,8 +416,9 @@ impl Operandi {
     fn mirror_centre_point(&mut self, pos: Pos2, r: Rect, press: bool) -> Option<(DVec3, bool)> {
         let plane = self.actual_plane();
         let work = &self.editor.scene.workplane;
-        // A turned work plane has a normal of its own.
-        let at = if work.fixed && work.rotation.is_some() {
+        // A turned work plane has a normal of its own; a flat view turned
+        // onto it draws on the plane it faces.
+        let at = if work.fixed && work.rotation.is_some() && self.camera.turned().is_none() {
             self.camera.normal_point(pos, r, work.normal(), work.center)
         } else {
             self.work_point(pos, r, plane, self.workplane_center())
@@ -452,7 +453,7 @@ impl Operandi {
         let frame = scene.workplane_origin_frame();
         // A fixed plane's own frame has its normal on Y.
         let normal = match self.actual_plane() {
-            _ if scene.workplane.fixed => 1,
+            _ if scene.workplane.fixed && self.camera.turned().is_none() => 1,
             1 => 0,
             2 => 2,
             _ => 1,

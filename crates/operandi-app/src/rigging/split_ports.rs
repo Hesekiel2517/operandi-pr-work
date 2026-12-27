@@ -198,7 +198,7 @@ impl Arrows {
                 Side::Output => f.rect.right() - (ARROW_LEFT + half) * zoom,
             };
             let rect = Rect::from_center_size(Pos2::new(x, y), vec2(ARROW_W, ARROW_W) * zoom);
-            let mut colour = super::schematic_look::MARK;
+            let mut colour = crate::node_canvas::schematic_look::MARK;
             if live && f.panel.contains_rect(rect) {
                 let id = ui.id().with(("split-port", node, &a.port));
                 let hit = ui.interact(rect, id, Sense::click());
@@ -262,7 +262,7 @@ fn badge(ui: &Ui, f: &BoxFrame, (node, a): (&str, &Arrow), side: Side, parts: &[
     let rect = Rect::from_center_size(Pos2::new(x, y), size);
     let round = CornerRadius::same((size.y / 2.) as u8);
     f.painter
-        .rect_filled(rect, round, super::schematic_look::MARK);
+        .rect_filled(rect, round, crate::node_canvas::schematic_look::MARK);
     f.painter
         .galley(rect.center() - text.size() / 2., text, Color32::BLACK);
     let id: Id = ui.id().with(("split-badge", node, &a.port, side));

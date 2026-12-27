@@ -102,19 +102,18 @@ fn a_picture_that_cannot_show_says_why_and_its_button_stays() {
     write(&root.0, "broken.png", "hello");
     write(&root.0, "twin.svg", SQUARE);
     write(&root.0, "twin.light.svg", WIDE);
-    let mut cases = vec![
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&secret, root.0.join("Kits/toy/link.svg")).unwrap();
+    let cases = [
         ("wide.svg", "must be square"),
         ("gone.svg", "no such file"),
         ("notes.txt", ".png, .jpg or .svg"),
         ("broken.png", "can't show"),
         ("../../secret.svg", "inside the kit folder"),
         ("twin.svg", "twin.light.svg"),
+        #[cfg(unix)]
+        ("link.svg", "inside the kit folder"),
     ];
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(&secret, root.0.join("Kits/toy/link.svg")).unwrap();
-        cases.push(("link.svg", "inside the kit folder"));
-    }
     let names: Vec<String> = (0..cases.len()).map(|i| format!("f{i}.json")).collect();
     let texts: Vec<String> = cases
         .iter()
@@ -205,7 +204,8 @@ fn a_kits_tool_brings_its_picture_to_every_button() {
         icon_file: file.map(str::to_owned),
         ..Default::default()
     };
-    let press = root.0.join("Kits/toy/press.svg").display().to_string();
+    let press = root.0.join("Kits").join("toy").join("press.svg");
+    let press = press.display().to_string();
     let wears = |c: Control| a.control_picture_file(&c);
     let line = "tool.set kit.Toy.press on";
     assert_eq!(wears(button(line, None, None)), Some(press));
@@ -622,4 +622,372 @@ fn an_unknown_tool_is_a_problem_and_a_button_gets_the_selected_items() {
     a.execute("item.create light.point");
     let id = a.editor.scene.active().unwrap().id;
     assert_eq!(a.with_items("do {items}"), format!("do {id}"));
+}
+
+#[test]
+fn material_section_follows_the_displayed_layer_and_renderer() {
+    let _turn = turn();
+    let root = Root(data_root());
+    put_kit(
+        &root.0,
+        "toy",
+        r#"
+[[properties]]
+target = "material"
+renderer = "toy.fast"
+label = "Finish"
+[[properties.button]]
+label = "Edit"
+command = "toy.block"
+"#,
+        &[],
+    );
+    let (mut a, ctx) = start(&root.0);
+    assert!(a.kits.problems.is_empty(), "{:?}", a.kits.problems);
+    let row = key("Finish", "Edit");
+    a.upper_frame.show_page(1);
+    a.properties_tab = crate::material_layout::MATERIAL_REF_TAB.into();
+    a.shading.selected = vec![4];
+    settle(&mut a, &ctx);
+    assert!(!a.form_rects.contains_key(&row));
+    a.editor.scene.render.renderer = "toy.fast".into();
+    settle(&mut a, &ctx);
+    assert!(a.form_rects.contains_key(&row));
+    for selection in [vec![3], vec![3, 4]] {
+        a.shading.selected = selection;
+        settle(&mut a, &ctx);
+        assert!(!a.form_rects.contains_key(&row));
+    }
+}
+
+#[test]
+fn material_button_passes_exact_arguments_to_python() {
+    use operandi_python::kit_jobs;
+    let _turn = turn();
+    kit_jobs::own_queue_on_this_thread();
+    let root = Root(data_root());
+    write(
+        &root.0,
+        "python/toy.py",
+        "def inspect(layer=None, group=None, tag=None):\n    pass\n",
+    );
+    put_kit(
+        &root.0,
+        "toy",
+        r#"
+[python]
+[[python.command]]
+name = "inspect"
+label = "Inspect"
+args = ["layer", "group", "tag"]
+[[properties]]
+target = "material"
+label = "Finish"
+[[properties.button]]
+label = "Inspect"
+command = "toy.inspect"
+material_context = true
+"#,
+        &[],
+    );
+    let (mut a, ctx) = start(&root.0);
+    assert!(a.kits.problems.is_empty(), "{:?}", a.kits.problems);
+    kit_jobs::forget("toy");
+    let tag = r#"Bottle "Blue" {items} layer:8"#;
+    let tree = &mut a.editor.scene.shader_tree;
+    let layer = tree
+        .ensure_material(tag, &operandi_core::Material::default())
+        .unwrap();
+    let group = tree.get(layer).unwrap().parent.unwrap();
+    // Draw just the sections, so the app can't consume the job before we inspect it.
+    let mut frame = |id, events| {
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| a.kit_material_sections(ui, id));
+        });
+        a.form_rects[&key("Finish", "Inspect")].center()
+    };
+    for (id, args) in [
+        (
+            layer,
+            json!({"layer":layer.to_string(), "group":group.to_string(), "tag":tag}),
+        ),
+        (4, json!({"layer":"4"})),
+    ] {
+        let at = frame(id, vec![]);
+        frame(id, vec![Event::PointerMoved(at)]);
+        frame(id, vec![pointer(at, true, Modifiers::NONE)]);
+        frame(id, vec![pointer(at, false, Modifiers::NONE)]);
+        let job = kit_jobs::next().expect("queued the Material button");
+        let expected = kit_jobs::command_job("toy", "inspect", "", args.as_object().unwrap());
+        assert_eq!(job.code, expected.code);
+    }
+}
+
+/// The real kit loader registers the renderer. Supply its list response
+/// directly so the test needs no helper executable or Python.
+fn finish_kit(root: &Root) -> (Operandi, Context) {
+    use operandi_core::kit_render::{self, RendererSetting, SettingKind, SettingValue};
+    put_kit(&root.0, "toy", "", &[]);
+    write(
+        &root.0,
+        "kit.toml",
+        r#"
+[kit]
+id = "toy"
+name = "Toy"
+version = "1.0.0"
+api_version = 3
+licence = "MIT"
+[[renderer]]
+name = "fast"
+label = "Fast"
+[renderer.helper]
+linux-x86_64 = "helper"
+[[properties]]
+target = "material"
+label = "Finish"
+renderer = "toy.fast"
+material_map = "finishes"
+[[properties.field]]
+material = "polished"
+label = "Polished"
+kind = "check"
+[[properties.field]]
+material = "coat"
+label = "Extra Coat"
+kind = "check"
+enabled_by = "polished"
+[[properties.field]]
+material = "edge"
+label = "Edge"
+kind = "choice"
+choices = ["Both", "Outer", "Inner"]
+[[properties.field]]
+material = "radius"
+label = "Radius"
+kind = "distance"
+min = 0.0
+max = 1.0
+"#,
+    );
+    write(&root.0, "helper", "");
+    let (mut a, ctx) = start(&root.0);
+    assert!(a.kits.problems.is_empty(), "{:?}", a.kits.problems);
+    let mut renderer = kit_render::renderer("toy.fast").unwrap();
+    renderer.settings.push(RendererSetting {
+        key: "finishes".into(),
+        label: "Finishes".into(),
+        kind: SettingKind::String,
+        default: SettingValue::Text("{}".into()),
+    });
+    renderer.settings.push(RendererSetting {
+        key: "passes".into(),
+        label: "Passes".into(),
+        kind: SettingKind::Int,
+        default: SettingValue::Int(1),
+    });
+    kit_render::set_kit_renderers(vec![renderer]);
+    a.editor.scene.render.renderer = "toy.fast".into();
+    (a, ctx)
+}
+
+fn tick_material_field(
+    a: &mut Operandi,
+    ctx: &Context,
+    layer: operandi_core::shader_tree::NodeId,
+    field: &str,
+) {
+    let mut frame = |events| {
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| a.kit_material_sections(ui, layer));
+        });
+        a.form_rects[&key("Finish", field)].center()
+    };
+    let at = frame(vec![]);
+    frame(vec![Event::PointerMoved(at)]);
+    frame(vec![pointer(at, true, Modifiers::NONE)]);
+    frame(vec![pointer(at, false, Modifiers::NONE)]);
+}
+
+#[test]
+fn material_inline_fields_follow_tags_and_undo_and_reopen() {
+    use operandi_core::{Material, kit_render, persistence};
+    let _turn = turn();
+    let root = Root(data_root());
+    let (mut a, ctx) = finish_kit(&root);
+    let tag = r#"Clear "Blue" {items} layer:8"#;
+    let tree = &mut a.editor.scene.shader_tree;
+    let first = tree.ensure_material(tag, &Material::default()).unwrap();
+    let other = tree.ensure_material("Other", &Material::default()).unwrap();
+    let steps = a.editor.history.undo.len();
+    tick_material_field(&mut a, &ctx, 4, "polished");
+    tick_material_field(&mut a, &ctx, first, "coat");
+    assert_eq!(a.editor.history.undo.len(), steps);
+    tick_material_field(&mut a, &ctx, first, "polished");
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    let values = |a: &Operandi| {
+        let map = &a.editor.scene.render.renderer_settings["toy.fast"]["finishes"];
+        serde_json::from_str::<serde_json::Value>(&map.to_string()).unwrap()
+    };
+    assert_eq!(values(&a), json!({(tag): {"polished": true}}));
+    tick_material_field(&mut a, &ctx, first, "coat");
+    tick_material_field(&mut a, &ctx, other, "coat");
+    assert_eq!(a.editor.history.undo.len(), steps + 2);
+    tick_material_field(&mut a, &ctx, other, "polished");
+    let both = json!({(tag): {"polished":true, "coat":true}, "Other":{"polished":true}});
+    assert_eq!(values(&a), both);
+    a.execute("Undo");
+    assert!(values(&a).get("Other").is_none());
+    a.execute("Redo");
+    assert_eq!(values(&a), both);
+    let saved = persistence::encode(&a.editor.scene).unwrap();
+    let opened = persistence::decode(&saved).unwrap();
+    assert_eq!(
+        opened.render.renderer_settings,
+        a.editor.scene.render.renderer_settings
+    );
+    tick_material_field(&mut a, &ctx, other, "polished");
+    tick_material_field(&mut a, &ctx, first, "coat");
+    tick_material_field(&mut a, &ctx, first, "polished");
+    assert!(a.editor.scene.render.renderer_settings.is_empty());
+    kit_render::set_kit_renderers(Vec::new());
+}
+
+#[test]
+fn material_inline_repairs_one_invalid_field_and_undo_restores_it() {
+    use operandi_core::kit_render::{self, SettingValue};
+    let _turn = turn();
+    let root = Root(data_root());
+    let (mut a, ctx) = finish_kit(&root);
+    let layer = a
+        .editor
+        .scene
+        .shader_tree
+        .ensure_material("A", &Default::default())
+        .unwrap();
+    let mut values = json!({"A":{"polished":"bad","future":42},"B":{"polished":true}});
+    a.editor
+        .scene
+        .render
+        .renderer_settings
+        .entry("toy.fast".into())
+        .or_default()
+        .insert("finishes".into(), SettingValue::Text(values.to_string()));
+    let before = a.editor.scene.render.renderer_settings.clone();
+    let steps = a.editor.history.undo.len();
+
+    // Drawing the fallback must neither save it nor enable a dependent row.
+    tick_material_field(&mut a, &ctx, layer, "coat");
+    assert_eq!(a.editor.scene.render.renderer_settings, before);
+    assert_eq!(a.editor.history.undo.len(), steps);
+    tick_material_field(&mut a, &ctx, layer, "polished");
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    values["A"]["polished"] = json!(true);
+    let after = a.editor.scene.render.renderer_settings.clone();
+    let saved = after["toy.fast"]["finishes"].to_string();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
+        values
+    );
+    a.execute("Undo");
+    assert_eq!(a.editor.scene.render.renderer_settings, before);
+    a.execute("Redo");
+    assert_eq!(a.editor.scene.render.renderer_settings, after);
+    kit_render::set_kit_renderers(Vec::new());
+}
+
+#[test]
+fn material_map_keeps_unknown_values_and_refuses_bad_data() {
+    use operandi_core::kit_render::{self, SettingValue};
+    use operandi_core::kits::kit_material_map::MaterialMap;
+    let _turn = turn();
+    let root = Root(data_root());
+    let (a, _ctx) = finish_kit(&root);
+    let mut render = a.editor.scene.render.clone();
+    let read = |s: &operandi_core::render_settings::RenderSettings| {
+        MaterialMap::read(s, "toy", "finishes", Some("A"))
+    };
+    assert!(MaterialMap::read(&render, "other", "finishes", Some("A")).is_err());
+    assert!(MaterialMap::read(&render, "toy", "missing", Some("A")).is_err());
+    let manifest = std::fs::read_to_string(root.0.join("Kits/toy/kit.toml")).unwrap();
+    let kit = operandi_core::kit_manifest::KitManifest::parse(&manifest).unwrap();
+    let fields = &kit.properties[0].fields;
+    let edge = fields[2].row().unwrap();
+    let radius = fields[3].row().unwrap();
+    assert!(
+        read(&render)
+            .unwrap()
+            .edit(&render, &radius, &json!(1.1))
+            .is_err()
+    );
+    for bad in ["broken", "[]", r#"{"A":true}"#] {
+        render
+            .renderer_settings
+            .entry("toy.fast".into())
+            .or_default()
+            .insert("finishes".into(), SettingValue::Text(bad.into()));
+        assert!(read(&render).is_err());
+    }
+    let old = json!({"A":{"future":42,"radius":"bad"},"B":{"edge":"Inner"}});
+    render
+        .renderer_settings
+        .get_mut("toy.fast")
+        .unwrap()
+        .insert("finishes".into(), SettingValue::Text(old.to_string()));
+    assert!(read(&render).unwrap().value(&radius).is_err());
+    let after = read(&render)
+        .unwrap()
+        .edit(&render, &edge, &json!(1))
+        .unwrap();
+    let mut expected = old;
+    expected["A"]["edge"] = json!("Outer");
+    let saved = after.renderer_settings["toy.fast"]["finishes"].to_string();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
+        expected
+    );
+    assert_eq!(read(&after).unwrap().value(&edge).unwrap(), json!(1));
+    let map = read(&after).unwrap();
+    assert!(map.edit(&after, &radius, &json!(1.1)).is_err());
+    let fixed = read(&after)
+        .unwrap()
+        .edit(&after, &radius, &json!(0.25))
+        .unwrap();
+    assert_eq!(read(&fixed).unwrap().value(&radius).unwrap(), json!(0.25));
+    let reset = read(&after)
+        .unwrap()
+        .edit(&after, &radius, &radius.default_value())
+        .unwrap();
+    let saved = reset.renderer_settings["toy.fast"]["finishes"].to_string();
+    expected["A"].as_object_mut().unwrap().remove("radius");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
+        expected
+    );
+    kit_render::set_kit_renderers(Vec::new());
+}
+
+#[test]
+fn material_map_replaces_only_its_own_raw_render_row() {
+    let _turn = turn();
+    let root = Root(data_root());
+    let (mut a, ctx) = finish_kit(&root);
+    a.upper_frame.show_page(1);
+    a.select_render_item();
+    a.properties_tab = crate::render_item_ui::SETTINGS_TAB.into();
+    settle(&mut a, &ctx);
+    crate::ui_inventory::take_rects();
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let rows = crate::ui_inventory::take_rects();
+    operandi_core::kit_render::set_kit_renderers(Vec::new());
+    assert!(rows.contains_key("Passes"), "{:?}", rows.keys());
+    assert!(!rows.contains_key("Finishes"));
 }

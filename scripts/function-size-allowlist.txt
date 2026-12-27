@@ -12,7 +12,6 @@
 162 crates/operandi-app/src/files/image_viewer_ui.rs viewer_picture
 157 crates/operandi-app/src/graphics/frame_stats.rs step_drag_bench
 209 crates/operandi-app/src/graphics/splat_gpu.rs prepare
-240 crates/operandi-app/src/items/create_utility.rs form
 194 crates/operandi-app/src/items/meshblend_ui.rs sections
 361 crates/operandi-app/src/items/statistics_ui.rs stats_lines
 219 crates/operandi-app/src/items/volume_ui.rs volume_properties
@@ -38,7 +37,6 @@
 157 crates/operandi-app/src/render/render_ui.rs poll_render
 192 crates/operandi-app/src/tools/live_fields.rs bevel_form
 216 crates/operandi-app/src/topology_tools/topology_pen_ui.rs pen_form
-314 crates/operandi-app/src/viewport/handles.rs all_handles
 164 crates/operandi-app/src/window_layout/form/dialog.rs contents
 164 crates/operandi-app/src/window_layout/layout.rs layout_input
 212 crates/operandi-app/src/window_layout/layouts_edit.rs content_menu
@@ -54,7 +52,6 @@
 164 crates/operandi-core/src/commands/command_line.rs parse_vertex
 195 crates/operandi-core/src/commands/history_policy.rs history_eligibility
 267 crates/operandi-core/src/curve_tools/pen_interactive.rs interactive_pen_command
-168 crates/operandi-core/src/duplication/duplicate.rs weld_new
 179 crates/operandi-core/src/edges/diagonal_redirect.rs diagonal_redirect_geometry
 219 crates/operandi-core/src/edges/edge_bevel_junctions.rs corner_patch_wrapped
 257 crates/operandi-core/src/editor/dispatch.rs dispatch_inner

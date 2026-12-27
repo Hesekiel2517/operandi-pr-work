@@ -22,7 +22,7 @@ Meshes in front of the volume hide it, and a mesh inside the smoke shows through
 | Name | What it does | Default |
 |---|---|---|
 | **VDB File** | The file to show. | None |
-| **Reload File** | Reads the file again after it changed on disk. | |
+| **Reload File** | Reads the file again after it changed on disk. A file shown in the viewport is also looked at about four times a second and read again when it changed (a kit or another program rewrote it); the old voxels stay on screen until the new ones are read. | |
 | **Density Grid** | The grid that makes the smoke. **(automatic)** takes a grid named density, smoke or d, else the first float grid. | (automatic) |
 | **Temperature Grid** | The grid that makes fire. **(automatic)** takes a grid named temperature, flames, flame, heat, fire or temp; a file without one has no fire. | (automatic) |
 | **Density Cutoff** | Parts of the volume with no voxel denser than this are left out. Higher uses less memory but loses thin wisps. | 0.001 |
@@ -69,7 +69,7 @@ Meshes in front of the volume hide it, and a mesh inside the smoke shows through
 
 ## Play a cache
 
-Pick any frame of the cache with **Browse...** and turn on **Sequence**. The note under it says which frames are on disk and which file shows now. While a frame is still being read the nearest frame that is read stands in, and the next frames are read ahead, so playback catches up after the first pass. Fire keeps one colour scale over the whole cache instead of flickering as each frame's hottest voxel changes. After the cache changed on disk (more frames, a new simulation), press **Reload File**.
+Pick any frame of the cache with **Browse...** and turn on **Sequence**. The note under it says which frames are on disk and which file shows now. While a frame is still being read the nearest frame that is read stands in, and the next frames are read ahead, so playback catches up after the first pass. Fire keeps one colour scale over the whole cache instead of flickering as each frame's hottest voxel changes. The shown frame and the frames read ahead are read again by themselves when they change on disk; after frames were added or removed (more frames, a new simulation), press **Reload File** so the range on disk is scanned again.
 
 ## Deform
 

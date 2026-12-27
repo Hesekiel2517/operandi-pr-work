@@ -14,10 +14,6 @@ tab and the Schematic window. Core is
   core's `PageView` each frame, draws the detail lines with each node
   (`show_with_box_extras`), and turns canvas events into the same
   `operandi.rig.*` lines as before.
-- `schematic_look.rs`: the card look's colours (NG-90b, the node graph
-  mockup's) for the rig, the Mesh Stack level and their frames: node
-  cards, role stripes, frames, the page and its dot grid, the orange
-  marks.
 - `value_cells.rs`: the value column of expanded nodes on the rig, the
   Mesh Stack level and unfolded stacks (NG-95): which channel each row
   edits, and the Channels list's command for it. The cell itself is

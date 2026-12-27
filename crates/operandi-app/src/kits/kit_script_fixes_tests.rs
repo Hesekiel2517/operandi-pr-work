@@ -201,3 +201,75 @@ fn a_panel_button_gives_a_typed_command_its_name_and_fraction() {
     let line = button_line(&panel, 0, &plain).unwrap();
     assert_eq!(line, "panelvals.grow axis:{1} amount:{50.0}");
 }
+
+/// One edit and then a selection: Undo and Redo bring both items back.
+#[cfg(feature = "python")]
+#[test]
+fn redo_brings_back_what_a_script_selected_last() {
+    let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+    let (ctx, mut a) = (Context::default(), crate::tests::box_app());
+    a.run(Command::Drop);
+    let first = a.editor.scene.active().unwrap().id;
+    for made in ["", "operandi.run('mesh.new')\n"] {
+        let code = format!(
+            "import operandi\noperandi.run('mesh.new')\n{made}\
+             new = operandi.selection()['item']\noperandi.select_items([{first}, new])"
+        );
+        let out = run_script(&mut a, &ctx, &code);
+        assert!(out.error.is_none(), "{out:?}");
+        let selected = a.editor.scene.selected_items();
+        assert_eq!(selected.len(), 2);
+        a.run(Command::Undo);
+        a.run(Command::Redo);
+        assert_eq!(a.editor.scene.selected_items(), selected);
+    }
+}
+
+/// Two `app_command` lines that run scripts, the second sent while the
+/// first still runs: it waits its turn, as `python_run` does.
+#[cfg(feature = "python")]
+#[test]
+fn a_script_sent_while_another_runs_waits_its_turn() {
+    use std::sync::{Arc, Mutex};
+    let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+    let (ctx, mut a) = (Context::default(), crate::tests::box_app());
+    a.run(Command::Drop);
+    let answers: Arc<Mutex<Vec<serde_json::Value>>> = Arc::default();
+    for name in ["first", "second", "third"] {
+        let code =
+            format!("import operandi, time; time.sleep(0.1); operandi.run('mesh.new name:{name}')");
+        let line = format!("operandi.python.run code:{{{code}}}");
+        let call = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "app_command", "arguments": {"line": line}}});
+        let answers = answers.clone();
+        a.mcp_queue(
+            &call.to_string(),
+            Box::new(move |v| answers.lock().unwrap().extend(v)),
+        );
+    }
+    assert_eq!(answers.lock().unwrap().len(), 1, "two of them wait");
+    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while (answers.lock().unwrap().len() < 3 || a.python.running())
+        && std::time::Instant::now() < give_up
+    {
+        a.python_frame(&ctx);
+        a.serve_mcp(&ctx);
+    }
+    let answers = answers.lock().unwrap();
+    assert_eq!(answers.len(), 3);
+    for answer in answers.iter() {
+        assert_ne!(answer["result"]["isError"], true, "{answer}");
+    }
+    let names: Vec<&str> = a
+        .editor
+        .scene
+        .items
+        .iter()
+        .map(|i| i.name.as_str())
+        .collect();
+    let places = ["first", "second", "third"].map(|n| names.iter().position(|i| *i == n));
+    assert!(
+        places.iter().all(Option::is_some) && places.is_sorted(),
+        "{names:?}"
+    );
+}

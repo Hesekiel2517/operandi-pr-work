@@ -36,7 +36,8 @@ pub enum Tool {
     EdgeChamfer,
     /// ME-T06 Edge Relax: Offset in `shift`.
     EdgeRelax,
-    /// MV-T01 Create: clicked world points in `sketch_path`.
+    /// MV-T01 Create: clicked points in `sketch_path`, in the work plane's
+    /// axes (WPT-10).
     VertexCreate,
     /// MV-T02 Vertex Bevel: Inset in `inset`.
     VertexBevel,

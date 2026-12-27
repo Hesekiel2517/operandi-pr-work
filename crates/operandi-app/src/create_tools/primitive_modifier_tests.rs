@@ -212,14 +212,17 @@ fn pm_t05_t06_t08_t10_unit_clicks_route_by_event_and_preserve_live_task_guards()
             }
         }
     }
-    // An empty scene is not an implied destination or a new mesh request.
+    // An empty scene: the Unit gets a new mesh in its one step (PNM-D1,
+    // Jason 2026-12-16; it used to add nothing).
     let mut a = Operandi::empty();
     let ctx = Context::default();
     frame(&mut a, &ctx, Modifiers::NONE, true, vec![]);
     let p = a.toolbox_rects["Sphere"].center();
-    let before = a.editor.clone();
     drag(&mut a, &ctx, p, p, Modifiers::CTRL);
-    assert_unchanged(&a, &before);
+    assert_eq!(a.editor.scene.items.len(), 1);
+    assert!(!a.editor.scene.items[0].mesh.faces.is_empty());
+    assert_eq!(a.editor.history.undo.len(), 1);
+    assert!(a.editor.session.live.is_none());
     a.run(Command::NewMesh);
     // Release before click routes ordinary activation, never a stale unit action.
     frame(&mut a, &ctx, Modifiers::CTRL, true, vec![]);
@@ -685,7 +688,8 @@ fn pm_drag_uniform_primitives_geometry_history_and_roundtrip() {
                 .map_or(live.params.size, |shape| shape.radius * 2.)
                 .x;
             assert!((size - expected).abs() < 1e-4, "{size} is not {expected}");
-            assert!(live.params.position.abs_diff_eq(position, 1e-8));
+            let drawn_at = a.shape_to_world(live.params.position);
+            assert!(drawn_at.abs_diff_eq(position, 1e-8));
             if tool == Tool::Box {
                 assert!(live.params.size.abs_diff_eq(DVec3::splat(size), 1e-8));
             } else {
@@ -800,7 +804,7 @@ fn pm_drag_click_without_motion_cancel_and_combinations_preserve_base() {
 }
 
 #[test]
-fn pm_t13_t16_unit_click_size_ignores_view_grid_plane_and_refusal_keeps_pending_text() {
+fn pm_t13_t16_unit_click_follows_the_plane_not_the_view_and_refusal_keeps_pending_text() {
     for tool in [Tool::Box, Tool::Sphere, Tool::Cylinder] {
         let mut expected = None;
         for (distance, grid, plane) in [(2., true, 0), (100., false, 2)] {
@@ -819,14 +823,21 @@ fn pm_t13_t16_unit_click_size_ignores_view_grid_plane_and_refusal_keeps_pending_
             assert!(a.editor.session.live.is_none());
             // The unit Cylinder is 1.5 m tall (unit-primitive-2026-11-05).
             let half_height = if tool == Tool::Cylinder { 0.75 } else { 0.5 };
+            // A unit sits at the plane's centre along its axes (WPT-11,
+            // WPT-14): seen from the plane it is always the same.
+            let mut mesh = mesh.clone();
+            for v in &mut mesh.vertices {
+                *v = a.shape_from_world(*v);
+            }
             assert!(mesh.vertices.iter().all(
                 |v| v.x.abs().max(v.z.abs()) <= 0.5 + 1e-10 && v.y.abs() <= half_height + 1e-10
             ));
-            if let Some(expected) = &expected {
-                assert_eq!(mesh, expected);
-            } else {
-                expected = Some(mesh.clone());
+            let expected = expected.get_or_insert_with(|| mesh.clone());
+            for (v, e) in mesh.vertices.iter_mut().zip(&expected.vertices) {
+                assert!(v.abs_diff_eq(*e, 1e-10), "{tool:?}: {v} is not {e}");
+                *v = *e;
             }
+            assert_eq!(&mesh, expected);
         }
         let mut a = fixture();
         a.activate(tool);
@@ -904,10 +915,10 @@ fn ic_t07_08_09_centered_oracles_quadrants_crossing_and_captured_anchor() {
                     let across = f64::from((end.x - press.x).abs());
                     let half = across * metres_per_point(a, anchor);
                     let p = &a.editor.session.live.as_ref().unwrap().params;
+                    let drawn_at = a.shape_to_world(p.position);
                     assert!(
-                        p.position.abs_diff_eq(anchor, 1e-9),
-                        "{tool:?}/{view:?}: {:?} != {anchor:?}",
-                        p.position
+                        drawn_at.abs_diff_eq(anchor, 1e-9),
+                        "{tool:?}/{view:?}: {drawn_at:?} != {anchor:?}"
                     );
                     let size = p.radial.map_or(p.size, |r| r.radius * 2.);
                     assert!(

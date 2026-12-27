@@ -10,13 +10,11 @@ use operandi_core::bake_items::BakeRequest;
 const SIZE: egui::Vec2 = vec2(420., 1100.);
 
 fn draw(a: &mut Operandi, ctx: &Context, events: Vec<Event>) -> Vec<(String, Pos2)> {
-    let mut input = egui::RawInput {
+    let input = egui::RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
         events,
         ..Default::default()
     };
-    // The app's own step for drop-downs: a click leaves the list open.
-    crate::controls::dropdown::take_input(ctx, &mut input);
     let out = ctx.run(input, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             let area = ui.max_rect();
@@ -143,6 +141,37 @@ fn typing_becomes_one_undo_step_when_it_is_done_and_escape_drops_it() {
     // Cleared again by hand.
     a.run(Command::Undo);
     assert_eq!(a.editor.scene.bake_item(id).unwrap().uv_map, "");
+}
+
+#[test]
+fn browsing_bake_folder_keeps_filename() {
+    let (mut a, ctx, id) = app("save:true");
+    let answer: crate::file_chooser::HeldAnswer = Default::default();
+    a.held_panel = Some(answer.clone());
+    type_into(&mut a, &ctx, "File Name", "wall");
+    let shown = draw(&mut a, &ctx, vec![]);
+    let browse = shown.iter().find(|(s, _)| s == "Browse…").unwrap().1;
+    click(&mut a, &ctx, browse);
+    assert!(a.choosing.is_some(), "the folder panel is open");
+    let folder = std::env::temp_dir();
+    *answer.borrow_mut() = Some(Some(folder.clone()));
+    a.poll_choice(&ctx);
+    draw(&mut a, &ctx, vec![]);
+    let item = a.editor.scene.bake_item(id).unwrap();
+    assert_eq!(item.folder, folder.to_string_lossy());
+    assert_eq!(item.pattern, "wall");
+
+    // Browsing again and cancelling also keeps the saved settings.
+    let shown = draw(&mut a, &ctx, vec![]);
+    let browse = shown.iter().find(|(s, _)| s == "Browse…").unwrap().1;
+    click(&mut a, &ctx, browse);
+    assert!(a.choosing.is_some());
+    *answer.borrow_mut() = Some(None);
+    a.poll_choice(&ctx);
+    draw(&mut a, &ctx, vec![]);
+    let item = a.editor.scene.bake_item(id).unwrap();
+    assert_eq!(item.folder, folder.to_string_lossy());
+    assert_eq!(item.pattern, "wall");
 }
 
 #[test]

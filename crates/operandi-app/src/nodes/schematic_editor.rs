@@ -20,9 +20,11 @@
 //! `panels`.
 use super::schematic_instances::{Domain, FIRST, Host, InstanceId};
 use super::schematic_path::{
-    Crumb, DEFAULT_PAGE, GROUP, LevelAddress, LevelPath, MATERIAL, MTLX, PRESET, RIG, SCENE, STACK,
-    word_arg,
+    Crumb, DEFAULT_PAGE, GROUP, LevelAddress, LevelPath, MATERIAL, MTLX, MTLXGROUP, PRESET, RIG,
+    SCENE, STACK, word_arg,
 };
+use crate::nodes::node_graph_scope::{self, Step};
+use crate::nodes::node_material_ui::graph_shown;
 use crate::*;
 use operandi_core::shader_tree::{NodeId, NodeKind, ShaderTree};
 
@@ -208,6 +210,15 @@ impl Operandi {
                 address: LevelAddress::of(MTLX, graph),
                 label: label.unwrap_or_else(|| format!("Graph {graph}")),
             });
+            // The groups gone into on the graph (NG-311a).
+            let mut id = graph.to_string();
+            for (step, name) in &w.inside {
+                id = format!("{id}-{}", step.word());
+                crumbs.push(Crumb {
+                    address: LevelAddress::named(MTLXGROUP, &id),
+                    label: name.clone(),
+                });
+            }
         }
         LevelPath(crumbs)
     }
@@ -340,6 +351,7 @@ impl Operandi {
                 self.schematics.current_mut().domain = Domain::Material;
                 self.show_graph_level(graph, layer);
             }
+            (MTLXGROUP, _) => self.schematic_open_graph_group(level)?,
             _ => return Err(format!("There is no level {level}")),
         }
         if let Some(page) = page
@@ -347,6 +359,44 @@ impl Operandi {
             && page != DEFAULT_PAGE
         {
             return Err(format!("{level} has one page, {DEFAULT_PAGE}"));
+        }
+        Ok(())
+    }
+
+    /// `mtlxgroup:<graph>-<step>…` (NG-311a): the graph's level, then
+    /// into each group in turn. Refused unless every step names a group.
+    fn schematic_open_graph_group(
+        &mut self,
+        level: &LevelAddress,
+    ) -> std::result::Result<(), String> {
+        let missing = || format!("There is no level {level}");
+        let mut words = level.id().unwrap_or_default().split('-');
+        let graph: u64 = words
+            .next()
+            .and_then(|w| w.parse().ok())
+            .ok_or_else(missing)?;
+        let steps: Vec<Step> = words
+            .map(Step::parse)
+            .collect::<Option<_>>()
+            .ok_or_else(missing)?;
+        let tree = &self.editor.scene.shader_tree;
+        let (whole, _) = graph_shown(tree, graph).ok_or_else(missing)?;
+        if steps.is_empty() || node_graph_scope::level(&whole, &steps).is_none() {
+            return Err(missing());
+        }
+        let inside: Vec<_> = steps
+            .iter()
+            .map(|s| (*s, s.name(&whole).unwrap_or_default()))
+            .collect();
+        let layer = graph_layer(tree, graph, self.graph_window.group);
+        self.schematics.current_mut().domain = Domain::Material;
+        self.show_graph_level(graph, layer);
+        let w = &mut self.graph_window;
+        if w.inside != inside {
+            w.inside = inside;
+            w.selected = None;
+            w.pan = Vec2::ZERO;
+            w.zoom = 0.;
         }
         Ok(())
     }

@@ -355,6 +355,7 @@ pub fn markdown() -> String {
 /// index, so it still works when Max Undo Level trimmed the history while
 /// they were recorded (Astra P4-003).
 pub fn fold_steps(e: &mut Editor, mark: u64, label: &str) {
+    keep_last_selection(e, mark);
     let from = e.history.undo.len() - e.steps_since(mark);
     if e.history.undo.len() <= from + 1 {
         if e.history.undo.len() == from + 1
@@ -365,33 +366,28 @@ pub fn fold_steps(e: &mut Editor, mark: u64, label: &str) {
         return;
     }
     use std::sync::Arc;
-    let mut steps = e.history.undo.split_off(from);
-    let last = Arc::unwrap_or_clone(steps.pop().expect("more than one step"));
-    let mut steps = steps.into_iter();
+    let mut steps = e.history.undo.split_off(from).into_iter();
     let mut first = Arc::unwrap_or_clone(steps.next().expect("more than one step"));
     for step in steps {
-        let step = Arc::unwrap_or_clone(step);
-        first.records.0.extend(step.records.0);
-        merge_falloff_changes(&mut first, step.falloff);
+        first.join(Arc::unwrap_or_clone(step), usize::MAX);
     }
-    first.records.0.extend(last.records.0);
-    first.after = last.after;
-    first.identity_after = last.identity_after;
-    merge_falloff_changes(&mut first, last.falloff);
     first.label = label.into();
     e.history.undo.push(Arc::new(first));
 }
 
-fn merge_falloff_changes(
-    step: &mut crate::Checkpoint,
-    next: Option<crate::editor::falloff_history::FalloffChange>,
-) {
-    if let Some(next) = next {
-        if let Some(change) = &mut step.falloff {
-            change.after = next.after;
-        } else {
-            step.falloff = Some(next);
-        }
+/// Selecting items is no undo step, so a command that selects after its
+/// last edit left that out of its step, and Redo brought back the selection
+/// the edit had. Gives the newest step, when it came since `mark`, the
+/// selection as it is now.
+pub fn keep_last_selection(e: &mut Editor, mark: u64) {
+    // A tool that is still on has its own idea of what is selected.
+    if e.steps_since(mark) == 0 || e.session.has_active_task() {
+        return;
+    }
+    if let Some(last) = e.history.undo.last_mut()
+        && last.after.selection != e.scene.selection
+    {
+        std::sync::Arc::make_mut(last).after.selection = e.scene.selection.clone();
     }
 }
 
@@ -481,8 +477,8 @@ pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Op
     if let Some(cmd) = crate::mesh_stack_editor::script_command(e, name, a)? {
         return Ok(Some(cmd));
     }
-    if let Some(cmd) = crate::uv_ops::script_command(e, name, a)? {
-        return Ok(Some(cmd));
+    if let Some(ran) = crate::uv_ops::script_command(e, name, a)? {
+        return Ok(ran);
     }
     if let Some(cmd) = crate::bridge_commands::script_command(e, name, a)? {
         return Ok(Some(cmd));
@@ -528,6 +524,9 @@ fn built_in_scene_items(
             if let Some(v) = a.get("crease_by_angle") {
                 s.crease_by_angle = boolean(v)?;
             }
+            if let Some(v) = a.get("crease_by_hard_edges") {
+                s.crease_by_hard_edges = boolean(v)?;
+            }
             if let Some(v) = a.get("groups") {
                 use crate::shading::SmoothingGroups as G;
                 s.groups = match v.as_str().map(str::to_ascii_lowercase).as_deref() {
@@ -552,9 +551,8 @@ fn built_in_scene_items(
                 return Err(format!("Unknown item type {kind}"));
             }
             match (known, create_parent(a)?) {
-                // No parent: after the selected item, as Add Item.
-                (Some(k), None) => Command::AddItem(k),
-                (None, None) => Command::AddKitItem(kind.into()),
+                // No parent: the top level, whatever is selected (NI-02).
+                (_, None) => Command::CreateItem(kind.into()),
                 (_, Some(parent)) => Command::AddItemUnder {
                     kind: kind.into(),
                     parent,
@@ -1962,9 +1960,15 @@ fn absolute_args(a: &Map<String, Value>) -> Result<crate::AbsoluteScale> {
 
 /// `scene.saveAs`'s export (filename, format, items, local, animation)
 /// without touching the document, giving the export's notes: what it
-/// left out or approximated. Kit Python's `export_file` uses it.
+/// left out or approximated. Kit Python's `export_file` uses it, and its
+/// `sync: false` (not a `scene.saveAs` argument) writes without waiting
+/// for the disk (`interchange::without_disk_wait`).
 pub fn export_notes(e: &Editor, a: &Map<String, Value>) -> Result<Vec<String>> {
-    let mut notes = export_scene(e, a)?.notes;
+    let report = match opt_bool(a, "sync")? {
+        Some(false) => crate::interchange::without_disk_wait(|| export_scene(e, a)),
+        _ => export_scene(e, a),
+    };
+    let mut notes = report?.notes;
     if let Some(saved) = opt_str(a, "filename")?.and_then(relative_file) {
         notes.push(format!("Saved to {}", saved.display()));
     }
