@@ -14,7 +14,7 @@ use operandi_core::backdrop::ImageColorspace;
 use operandi_core::curves::CurveKind;
 use operandi_core::gradient::{Curve, Gradient, GradientInput, Key, KeyShape};
 use operandi_core::mesh::Mesh;
-use operandi_core::procedural::ProceduralKind;
+use operandi_core::procedural::{Pattern, ProceduralKind};
 use operandi_core::process_occlusion::OcclusionType;
 use operandi_core::shader_tree::{
     AlphaType, BlendMode, Channel, Filtering, FogType, ImageAlpha, ImageSettings, MaterialChannels,
@@ -674,6 +674,7 @@ fn patterns(check: &mut Check) {
                 let mut e = cube();
                 let id = add(&mut e, NewLayer::Procedural(*kind), |n| {
                     set_effect(n, effect);
+                    use_every_setting(n);
                 });
                 place(&mut e, id, size, |_| {});
                 (e, id)
@@ -682,6 +683,21 @@ fn patterns(check: &mut Check) {
             check(&format!("{name}: Size"), make(0.3).0, make(0.5).0);
             every_setting(&name, &|| make(0.3), check);
         }
+    }
+}
+
+/// Gives a pattern several octaves and flow: what sets the step between
+/// octaves, and the flow's phase, does nothing without them.
+fn use_every_setting(n: &mut Node) {
+    let TextureSource::Procedural(p) = source(n) else {
+        panic!("a pattern")
+    };
+    match &mut p.pattern {
+        Pattern::Noise(n) => n.flow = true,
+        Pattern::Cellular { frequencies, .. } | Pattern::Poisson { frequencies, .. } => {
+            *frequencies = 3;
+        }
+        _ => {}
     }
 }
 
