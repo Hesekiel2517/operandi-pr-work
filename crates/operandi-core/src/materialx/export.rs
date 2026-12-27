@@ -8,6 +8,7 @@
 //! the returned losses. The importer reads every chain written here back
 //! into the same layers (MX-06).
 use crate::openpbr::{self, Kind, Param, Value};
+use crate::shader_eval::Expr;
 use crate::shader_tree::{
     BlendMode, ImageSettings, MaterialChannels, Node, NodeId, NodeKind, Swizzle, TextureEffect,
     TextureSource,
@@ -422,6 +423,66 @@ fn write_inputs(xml: &mut String, values: &openpbr::Values, wired: &[(Param, Str
     }
 }
 
+/// The MaterialX graph that covers the surface of `node`'s group whole, as
+/// a file in `folder` (picture paths relative to it where they're under
+/// it), and what it leaves out. `None` when no graph of the group does, so
+/// the layers are written; an error when the group has only graphs and
+/// none can be written.
+pub fn covering_graph(
+    scene: &Scene,
+    node: NodeId,
+    folder: &Path,
+) -> Result<Option<(String, Vec<String>)>> {
+    let group = group_of(scene, node)?;
+    let tree = &scene.shader_tree;
+    let surface = super::tree_standard::group_surface(scene, group);
+    let covering = surface.as_ref().and_then(|p| {
+        let n = p.node.as_ref()?;
+        (n.coverage == Expr::scalar(1.) && tree.is_within(n.layer, group))
+            .then(|| tree.node_graphs.get(n.graph)?.materialx.as_ref())?
+    });
+    let Some(mx) = covering else {
+        let mut shown = tree.children(Some(group)).filter(|n| n.layer.enable);
+        let material = shown.any(|n| matches!(n.kind, NodeKind::Material(_)));
+        let mut shown = tree.children(Some(group)).filter(|n| n.layer.enable);
+        if !material && shown.any(|n| matches!(n.kind, NodeKind::NodeMaterial(_))) {
+            return Err(
+                "Only a MaterialX graph that covers the whole surface can be exported \
+                 without a Material in its group"
+                    .into(),
+            );
+        }
+        return Ok(None);
+    };
+    let mut doc = mx.document()?;
+    for e in &mut doc.elements {
+        place_pictures(e, Path::new(&mx.folder), folder);
+    }
+    let mut notes = Vec::new();
+    if surface.is_some_and(|p| p.displacement.is_some()) {
+        notes.push("the displacement of the layers around the graph".into());
+    }
+    Ok(Some((super::write::material(&doc, &mx.material), notes)))
+}
+
+/// Points the pictures `e` reads, relative to `from`, at the same files
+/// from `to`: relative when they're under it, else whole paths.
+fn place_pictures(e: &mut super::doc::Element, from: &Path, to: &Path) {
+    let ports = e.inputs.iter_mut().chain(&mut e.outputs);
+    for p in ports.filter(|p| p.ty == "filename") {
+        let Some(value) = p.value.as_mut().filter(|v| !v.is_empty()) else {
+            continue;
+        };
+        let whole = from.join(format!("{}{value}", p.fileprefix));
+        let placed = whole.strip_prefix(to).unwrap_or(&whole);
+        *value = placed.to_string_lossy().into_owned();
+        p.fileprefix.clear();
+    }
+    for c in &mut e.children {
+        place_pictures(c, from, to);
+    }
+}
+
 /// The group's material as MaterialX text, and what was left out.
 pub fn material_x(scene: &Scene, node: NodeId, folder: &Path) -> Result<(String, Vec<String>)> {
     let group = group_of(scene, node)?;
@@ -430,11 +491,11 @@ pub fn material_x(scene: &Scene, node: NodeId, folder: &Path) -> Result<(String,
     let name = mx_name(&gnode.name);
     // Top of the group first.
     let children: Vec<&Node> = tree.children(Some(group)).collect();
-    let material: MaterialChannels = children
+    let (bottom, material): (NodeId, MaterialChannels) = children
         .iter()
         .rev()
         .find_map(|n| match &n.kind {
-            NodeKind::Material(m) if n.layer.enable => Some((**m).clone()),
+            NodeKind::Material(m) if n.layer.enable => Some((n.id, (**m).clone())),
             _ => None,
         })
         .ok_or("The group has no Material")?;
@@ -472,6 +533,11 @@ pub fn material_x(scene: &Scene, node: NodeId, folder: &Path) -> Result<(String,
                     }
                     _ => out.losses.push(format!("{}: left out", n.name)),
                 }
+            }
+            // One Material goes in here; another shown above it changes the
+            // look, so it counts as left out (the standard form has both).
+            NodeKind::Material(_) if n.layer.enable && n.id != bottom => {
+                out.losses.push(format!("{}: left out", n.name));
             }
             NodeKind::Material(_) | NodeKind::Texture(_) => {}
             _ => out.losses.push(format!("{}: left out", n.name)),
