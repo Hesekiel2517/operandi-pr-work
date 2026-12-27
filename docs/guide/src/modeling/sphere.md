@@ -30,7 +30,8 @@ and dragging left or right sets the size. Up and down do nothing.
 - **Shift**-click **Sphere** adds a 1 m sphere as a new mesh item at
   the scene's origin.
 - **Control**-click **Sphere** adds a 1 m sphere to the selected mesh, at
-  its origin.
+  its origin. With no mesh selected, it goes into the
+  mesh you selected last, or into a new **Mesh** item if there is none.
 
 ## Handles
 

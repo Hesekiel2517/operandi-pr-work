@@ -141,6 +141,15 @@ pub struct ClothDesc {
     /// (`cloth_surface.rs`). Left out when `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface: Option<crate::cloth_surface::SurfaceTrack>,
+    /// m/s every free point starts with (a thrown soft ball); pinned and
+    /// attached points follow their frame or body instead. Left out while
+    /// still.
+    #[serde(default, skip_serializing_if = "is_still")]
+    pub start_velocity: Vec3,
+}
+
+fn is_still(v: &Vec3) -> bool {
+    *v == [0.0; 3]
 }
 
 /// How a cloth's stretch and bend springs are solved each substep.
@@ -216,7 +225,24 @@ impl ClothDesc {
             values: Vec::new(),
             strands: None,
             surface: None,
+            start_velocity: [0.0; 3],
         }
+    }
+
+    /// Each point's velocity at the start frame: `start_velocity`, but
+    /// still where the point is pinned or attached to a body.
+    pub(crate) fn start_velocities(&self) -> Vec<Vec3> {
+        let mut out = vec![self.start_velocity; self.points.len()];
+        if is_still(&self.start_velocity) {
+            return out;
+        }
+        let held = (self.pinned.iter()).chain(self.attachments.iter().flat_map(|a| &a.points));
+        for &p in held {
+            if let Some(v) = out.get_mut(p as usize) {
+                *v = [0.0; 3];
+            }
+        }
+        out
     }
 }
 
@@ -334,6 +360,9 @@ pub(crate) fn validate_cloth(c: &ClothDesc, pose_ok: impl Fn(&Pose) -> bool) -> 
     }
     if !c.points.iter().flatten().all(|v| v.is_finite()) {
         return bad(format!("cloth {id} has a bad point"));
+    }
+    if !c.start_velocity.iter().all(|v| v.is_finite()) {
+        return bad(format!("cloth {id} has a bad start velocity"));
     }
     if c.triangles
         .iter()

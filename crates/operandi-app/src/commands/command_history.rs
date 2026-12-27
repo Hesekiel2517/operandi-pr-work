@@ -215,7 +215,9 @@ impl Operandi {
         self.last_failure = None;
         self.history.current = Some(record.clone());
         self.history.depth = 1;
+        self.tool_line_starts();
         self.execute_line(text);
+        self.tool_line_ran(source);
         self.history.depth = 0;
         if let Some(current) = self.history.current.take() {
             record = current;

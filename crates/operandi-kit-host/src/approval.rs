@@ -14,7 +14,7 @@ pub const CHANGED: &str =
 
 /// The installed kit `id`, when `state` allows the files it has now.
 pub fn read_allowed(kits: &Path, id: &str, state: &KitState) -> Result<WorkerPackage> {
-    let package = WorkerPackage::read(&kits.join(id))?;
+    let package = WorkerPackage::read_installed(&kits.join(id))?;
     if package.manifest.kit.id != id {
         return Err(format!(
             "Kit folder must be named {}",

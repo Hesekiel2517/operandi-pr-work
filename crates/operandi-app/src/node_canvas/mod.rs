@@ -45,6 +45,7 @@ pub(crate) mod port_icons;
 pub(crate) mod rig_options_tests;
 #[cfg(test)]
 pub(crate) mod robustness_tests;
+pub(crate) mod schematic_look;
 pub(crate) mod style;
 #[cfg(test)]
 pub(crate) mod style_tests;

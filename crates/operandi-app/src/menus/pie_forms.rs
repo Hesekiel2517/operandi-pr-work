@@ -235,14 +235,16 @@ impl Operandi {
     }
 
     /// What the Input Map calls an action: a pie's line reads "Pie: " and
-    /// its name, the rest their own names.
+    /// its name, a kit command's its label and kit, the rest their own names.
     pub(crate) fn action_label(&self, action: &str) -> String {
         if let Some(title) = pie_menu::shipped_title(action) {
             return title.to_owned();
         }
         match pie_menu::pie_id(action).and_then(|id| self.pie_named(&id)) {
             Some(pie) => format!("Pie: {}", pie.title),
-            None => action.to_owned(),
+            None => (self.input_map_ui.kit_lines.get(action))
+                .map_or(action, String::as_str)
+                .to_owned(),
         }
     }
 

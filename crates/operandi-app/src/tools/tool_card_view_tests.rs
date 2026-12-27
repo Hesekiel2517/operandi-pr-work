@@ -192,7 +192,11 @@ fn old_local_origin(tool: Tool) -> bool {
 fn old_axes(tool: Tool) -> HandleAxes {
     // The Bevels follow the selection's normal (2026-11-23).
     // PF-11c (2026-12-14): Push's arrow too.
-    if matches!(tool, Tool::EdgeBevel | Tool::VertexBevel | Tool::Push) {
+    // CSE-22 (2026-12-27): so does Edge Chamfer's.
+    if matches!(
+        tool,
+        Tool::EdgeBevel | Tool::EdgeChamfer | Tool::VertexBevel | Tool::Push
+    ) {
         return HandleAxes::SelectionNormal;
     }
     if matches!(
@@ -208,7 +212,7 @@ fn old_axes(tool: Tool) -> HandleAxes {
     if tool == Tool::EdgeSlide {
         return HandleAxes::EdgeRail;
     }
-    if matches!(tool, Tool::EdgeChamfer | Tool::EdgeRelax) {
+    if tool == Tool::EdgeRelax {
         return HandleAxes::EdgeSide;
     }
     if tool == Tool::EdgeExtrude {

@@ -98,13 +98,15 @@ impl Stepper {
                 Vec::new()
             };
             let step = {
+                let centres = self.rules.cloth_centres(&self.cloth_state);
                 let fields = Fields::new(
                     self.smokes.as_ref(),
                     &self.smoke_state,
                     self.field_shapes.as_ref(),
                     &solved.state,
                 )
-                .with_free_air(self.free_air.as_ref());
+                .with_free_air(self.free_air.as_ref())
+                .with_centres(&centres);
                 let at = Coupling {
                     frame,
                     seconds,

@@ -70,7 +70,7 @@ stays green. Right-click another camera and choose
   you right-click a selected mesh, the menu action applies to all
   selected meshes. The meshes still appear in renders and render
   previews. A manual unload stays in effect for that open scene until
-  you load the mesh again. See [Open a very big scene](../interface/window.md#open-a-very-big-scene).
+  you load the mesh again. See [Big scenes](../interface/big-scenes.md).
 - **Choose the item to transform about**: in **Items** mode, click the
   cross next to an item. It becomes the transform target and the handle
   of **Move**, **Rotate** or **Scale** jumps to it. The other selected

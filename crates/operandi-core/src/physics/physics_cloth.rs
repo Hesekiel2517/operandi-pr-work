@@ -128,6 +128,15 @@ pub struct ClothSettings {
     /// shape (physics_cloth_surface.rs); `None`: they ride on the item.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ride_on: Option<u64>,
+    /// m/s the cloth or soft body starts with, world space: a thrown
+    /// ball (#2518). Pinned and attached points don't take it. Left out
+    /// of the file while still (`scene-features/cloth_start_velocity.feature`).
+    #[serde(default, skip_serializing_if = "is_still")]
+    pub velocity: DVec3,
+}
+
+fn is_still(v: &DVec3) -> bool {
+    *v == DVec3::ZERO
 }
 
 /// How a cloth's springs are solved (`operandi_physics::ClothSolver`).
@@ -234,6 +243,7 @@ impl Default for ClothSettings {
             attachments: Vec::new(),
             strands: Default::default(),
             ride_on: None,
+            velocity: DVec3::ZERO,
         }
     }
 }
@@ -264,6 +274,7 @@ pub enum ClothEdit {
     MassPerLength(f64),
     Method(ClothMethod),
     Passes(u32),
+    Velocity(DVec3),
     /// A simulation value, or `None` to take it away.
     Value(String, Option<f64>),
     /// A strand setting (physics_strands.rs).
@@ -310,6 +321,7 @@ impl ClothEdit {
             ClothEdit::MassPerLength(_) => "Mass per Length",
             ClothEdit::Method(_) => "Cloth Method",
             ClothEdit::Passes(_) => "Cloth Passes",
+            ClothEdit::Velocity(_) => "Cloth Start Velocity",
             ClothEdit::Value(..) => "Cloth Value",
             ClothEdit::Strand(e) => e.label(),
         }
@@ -339,6 +351,7 @@ impl ClothEdit {
             }
             ClothEdit::Value(name, v) => crate::physics_values::check(name, *v),
             ClothEdit::Strand(e) => e.check(),
+            ClothEdit::Velocity(v) if !v.is_finite() => Err("Start Velocity must be finite".into()),
             _ => Ok(()),
         }
     }
@@ -369,6 +382,7 @@ impl ClothEdit {
             ClothEdit::MassPerLength(v) => c.mass_per_length = *v,
             ClothEdit::Method(v) => c.method = *v,
             ClothEdit::Passes(v) => c.passes = *v,
+            ClothEdit::Velocity(v) => c.velocity = *v,
             ClothEdit::Value(name, v) => crate::physics_values::set(&mut c.values, name, *v),
             ClothEdit::Strand(e) => e.apply(&mut c.strands),
         }
@@ -614,6 +628,11 @@ pub(crate) fn has_ride_on_cloths(scene: &crate::Scene) -> bool {
 pub(crate) fn has_own_cloth_meeting(scene: &Scene) -> bool {
     let cloths = || scene.items.iter().filter_map(Item::cloth);
     cloths().nth(1).is_some() && cloths().any(|c| c.meet_cloths != c.push_bodies)
+}
+
+/// Whether a cloth or soft body starts moving (Start Velocity).
+pub(crate) fn has_cloth_start_velocity(scene: &Scene) -> bool {
+    (scene.items.iter().filter_map(Item::cloth)).any(|c| c.velocity != DVec3::ZERO)
 }
 
 /// A cloth from a file saved before Meet Cloths met other cloths when it

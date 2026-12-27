@@ -3,7 +3,7 @@
 //! emitter's Elements From; its values show as weight maps on its points;
 //! and a waterfall whose spray turns into mist is built from the nodes
 //! alone (a liquid tap over a ledge, Whitewater, a Smoke Domain, a smoke
-//! source and two rules). With `OPERANDI_WRITE_PHYSICS_SCENES=<folder>`
+//! source and two rules, the guide's). With `OPERANDI_WRITE_PHYSICS_SCENES=<folder>`
 //! the waterfall is also written to `<folder>/waterfall_mist.opscene`, to
 //! open in the app (like physics_test_scenes.rs). Names are Operandi's
 //! own provisional ones (PHYS-Q27, PHYS-Q30).
@@ -86,8 +86,9 @@ fn waterfall() -> (Editor, u64, u64) {
 }
 
 /// Mist for the waterfall: a Smoke Domain around the fall, a cold source
-/// that emits from the whitewater by `mist`, and two rules: spray that
-/// has flown a moment is mist, and mist goes a little later. Gives the
+/// that emits from the whitewater by `mist`, and the guide's two rules
+/// (whitewater.md): spray thrown up just above the water is mist, mist
+/// goes a little later and everything after 1.5 seconds. Gives the
 /// Smoke Domain.
 fn add_mist(e: &mut Editor, w: u64) -> u64 {
     ok(e, "operandi.physics.smoke.add position:[0,0,0]");
@@ -114,13 +115,13 @@ fn add_mist(e: &mut Editor, w: u64) -> u64 {
     ok(
         e,
         &format!(
-            "operandi.physics.rule.add target:{w} when:\"@kind == 0 && @age > 0.05\" set:mist to:1"
+            "operandi.physics.rule.add target:{w} when:\"@kind == 0 && @vy > 0 && @depth > -0.1\" set:mist to:1"
         ),
     );
     ok(
         e,
         &format!(
-            "operandi.physics.rule.add target:{w} when:\"@mist > 0.5 && @age > 0.4\" set:remove to:1"
+            "operandi.physics.rule.add target:{w} when:\"(@mist > 0.5 && @age > 0.4) || @age > 1.5\" set:remove to:1"
         ),
     );
     domain
