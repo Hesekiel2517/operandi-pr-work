@@ -155,17 +155,20 @@ pub fn standard_to_openpbr() -> &'static Element {
         .expect("bundled translation graph")
 }
 
-/// A node definition with every input it declares, inherited ones first.
+/// A node definition with every input and output it declares, inherited ones
+/// first.
 struct Definition<'a> {
     def: &'a Element,
     inputs: Vec<Port>,
+    outputs: Vec<Port>,
 }
 
 impl<'a> Definition<'a> {
     fn new(def: &'a Element) -> Self {
         Definition {
             def,
-            inputs: declared_inputs(def),
+            inputs: declared(def, |d| &d.inputs),
+            outputs: declared(def, |d| &d.outputs),
         }
     }
 
@@ -173,8 +176,8 @@ impl<'a> Definition<'a> {
     fn gives(&self, el: &Element) -> bool {
         match el.ty.as_str() {
             "" => true,
-            "multioutput" => self.def.outputs.len() > 1,
-            ty => self.def.outputs.iter().any(|o| o.ty == ty),
+            "multioutput" => self.outputs.len() > 1,
+            ty => self.outputs.iter().any(|o| o.ty == ty),
         }
     }
 
@@ -192,15 +195,15 @@ impl<'a> Definition<'a> {
     }
 }
 
-/// The inputs `def` declares, those it inherits first.
-fn declared_inputs(def: &Element) -> Vec<Port> {
+/// The `ports` (inputs or outputs) `def` declares, those it inherits first.
+fn declared(def: &Element, ports: fn(&Element) -> &Vec<Port>) -> Vec<Port> {
     let base = def.attrs.get("inherit").and_then(|n| nodedef_by_name(n));
     let mut out = match base {
         // A definition can't inherit itself.
-        Some(b) if b.name != def.name => declared_inputs(b),
+        Some(b) if b.name != def.name => declared(b, ports),
         _ => Vec::new(),
     };
-    for p in &def.inputs {
+    for p in ports(def) {
         match out.iter_mut().find(|i| i.name == p.name) {
             Some(i) => *i = p.clone(),
             None => out.push(p.clone()),
@@ -251,7 +254,7 @@ pub fn declaration(doc: &Document, el: &Element) -> Option<(Vec<Port>, Vec<Port>
         .or_else(|| candidates.iter().find(|d| d.is_default() && d.takes(el)))
         .or_else(|| candidates.iter().find(|d| d.takes(el)))
         .or(candidates.first())?;
-    Some((def.inputs.clone(), def.def.outputs.clone()))
+    Some((def.inputs.clone(), def.outputs.clone()))
 }
 
 #[cfg(test)]
@@ -302,5 +305,21 @@ mod tests {
         assert!(
             !standard_to_openpbr().outputs.is_empty() || !standard_to_openpbr().children.is_empty()
         );
+    }
+
+    /// Standard Surface 1.0.1 inherits its output from 1.0.0, whose `base`
+    /// starts at 0.8.
+    #[test]
+    fn a_definition_that_inherits_its_output_is_found() {
+        let el = Element {
+            category: "standard_surface".to_owned(),
+            name: "Surface".to_owned(),
+            ty: "surfaceshader".to_owned(),
+            ..Element::default()
+        };
+        let (inputs, outputs) = declaration(&Document::default(), &el).expect("bundled");
+        let base = inputs.iter().find(|p| p.name == "base").expect("base");
+        assert_eq!(base.value.as_deref(), Some("1.0"));
+        assert_eq!(outputs.len(), 1);
     }
 }
