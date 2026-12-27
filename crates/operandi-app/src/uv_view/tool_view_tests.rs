@@ -67,7 +67,11 @@ impl Side {
     }
     fn press_key(&mut self, k: Key) {
         self.frame(vec![key(k)]);
-        self.frame(vec![]);
+        let mut up = key(k);
+        if let Event::Key { pressed, .. } = &mut up {
+            *pressed = false;
+        }
+        self.frame(vec![up]);
     }
     /// Handles in the UV view, and only there (UVH-01), or the reverse.
     #[track_caller]

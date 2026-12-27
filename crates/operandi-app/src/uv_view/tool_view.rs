@@ -128,7 +128,9 @@ impl Operandi {
 
     /// Ends what the open tool did so far and starts it again at 0.
     fn keep_tool_step(&mut self, tool: Tool) {
-        if self.editor.session.live.as_ref().is_some_and(|l| l.applied) {
+        let session = &self.editor.session;
+        if session.live.as_ref().is_some_and(|l| l.applied) || session.last_transform_step.is_some()
+        {
             self.run(Command::Drop);
             self.activate(tool);
         }
