@@ -335,10 +335,11 @@ if [ -z "$CI" ]; then
     echo "merge-check: cloud CI: no result found for $(git rev-parse --short "$CHECK_SHA") (not pushed yet, or no gh). Check it on GitHub before merging."
 else
     # The Mac half covers macOS, so the cloud macOS, Linux and Windows
-    # jobs are advisory: reported, never waited for (Jason, 2026-12-08;
+    # jobs (Linux's parts too: "Linux checks", "Linux tests (1 of 4)") are
+    # advisory: reported, never waited for (Jason, 2026-12-08;
     # AGENTS.md "Merge it"). The rest (USD conformance, sign-off, split
     # when touched) still gate.
-    ADVISORY='^(macOS|Linux|Windows)$'
+    ADVISORY='^(macOS|Linux|Windows)( .*)?$'
     GATE=$(printf '%s\n' "$CI" | awk -F'\t' -v adv="$ADVISORY" '$1 !~ adv')
     SIDE=$(printf '%s\n' "$CI" | awk -F'\t' -v adv="$ADVISORY" '$1 ~ adv')
     FAILS=$(printf '%s\n' "$GATE" | awk -F'\t' 'NF && $2 == "completed" && $3 != "success" && $3 != "skipped" && $3 != "neutral" { print $1 }' | sort -u | tr '\n' ' ')
