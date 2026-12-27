@@ -2025,7 +2025,7 @@ fn edge_chamfer_fields(f: &mut Form) {
             |p| p.edge_bevel.stop_at_edge,
             |p, on| p.edge_bevel.stop_at_edge = on,
         )
-        .tip("Side points stop at the far end of their edge instead of running past it"),
+        .tip("Stop the whole chamfer where its new points first meet, or reach the end of an edge"),
     )
     .field(
         check(
