@@ -29,8 +29,17 @@ const HYDRA_PLATFORM: bool = cfg!(any(
     all(target_os = "windows", target_arch = "x86_64")
 ));
 
+/// Storm draws materials with pictures through a simplified twin on the Mac
+/// (`storm_needs_preview_surface` in the helper).
+fn storm_simplifies_pictures() -> bool {
+    match std::env::var("OPERANDI_HYDRA_MATERIALX_IMAGES") {
+        Ok(v) if !v.is_empty() => v.starts_with('0'),
+        _ => cfg!(target_os = "macos"),
+    }
+}
+
 /// The kit folder the build script lays out, when it's there.
-fn built_kit() -> Option<PathBuf> {
+pub(super) fn built_kit() -> Option<PathBuf> {
     let kits = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../development/hydra/kit");
     let helper = hydra_helper(&kits);
     if HYDRA_PLATFORM && helper.is_file() {
@@ -41,7 +50,7 @@ fn built_kit() -> Option<PathBuf> {
     }
 }
 
-fn storm(kits: &std::path::Path, caches: &std::path::Path) -> KitRenderer {
+pub(super) fn storm(kits: &std::path::Path, caches: &std::path::Path) -> KitRenderer {
     // A bundled kit is on unless the user turned it off; this one is read
     // as an ordinary kit, so turn it on.
     let mut state = KitState::default();
@@ -57,7 +66,7 @@ fn storm(kits: &std::path::Path, caches: &std::path::Path) -> KitRenderer {
     renderer
 }
 
-fn temp(tag: &str) -> PathBuf {
+pub(super) fn temp(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("oc-hydra-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -66,7 +75,7 @@ fn temp(tag: &str) -> PathBuf {
 
 /// A 1 m cube on the origin lit by one directional light from above and
 /// in front.
-fn lit_cube() -> Editor {
+pub(super) fn lit_cube() -> Editor {
     let mut e = Editor::default();
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.active_mut().unwrap().mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0).unwrap().into();
@@ -82,7 +91,7 @@ fn lit_cube() -> Editor {
     e
 }
 
-fn view() -> View {
+pub(super) fn view() -> View {
     View::perspective(DVec3::new(0., 0., 4.), DVec3::X, DVec3::Y, -DVec3::Z, 0.4)
 }
 
@@ -359,7 +368,7 @@ fn the_hydra_kit_renders_an_imported_usdz_material_s_maps() {
     let Some(kits) = built_kit() else { return };
     let dir = temp("usdz-maps");
     let mut e = lit_cube();
-    let [colour, _ao, metal, rough] = super::snapshot_tests::usdz_style_maps(
+    let [colour, ao, metal, rough] = super::snapshot_tests::usdz_style_maps(
         &mut e,
         &dir.join("toy_biplane_textures"),
         [255, 0, 0],
@@ -378,16 +387,15 @@ fn the_hydra_kit_renders_an_imported_usdz_material_s_maps() {
             file.display()
         );
     }
-    for wanted in ["ND_image_color3", "ND_extract_color4", "UsdUVTexture"] {
+    for wanted in ["ND_image_color3", "UsdUVTexture"] {
         assert!(usda.contains(wanted), "no {wanted} in the stage:\n{usda}");
     }
-    // Storm's MaterialX image reads draw black, so a textured material
-    // offers Storm only its UsdPreviewSurface (provisional).
-    assert!(!usda.contains("outputs:mtlx:surface"), "{usda}");
-    assert!(
-        stdout.contains("Materials with image maps drawn through UsdPreviewSurface"),
-        "{stdout}"
-    );
+    // Storm gets the whole material, the occlusion map included.
+    if !storm_simplifies_pictures() {
+        assert!(usda.contains("/Network.outputs:surface>"), "{usda}");
+        assert!(usda.contains(&format!("@{}@", ao.display())), "{usda}");
+        assert!(!stdout.contains("UsdPreviewSurface"), "{stdout}");
+    }
     // The picture: the cube is the colour map's red.
     let renderer = storm(&kits, &dir.join("caches"));
     let prepared = snapshot::prepare(&scene, &meshes, &settings, &names);
@@ -703,4 +711,107 @@ fn the_hydra_kit_draws_a_materialx_graph_s_colour_map() {
         "the square is drawn with its red map: {centre:?}"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The lit cube with a one-colour picture layer over a white material,
+/// after `change` has set the layer up, drawn by Storm: the stage and the
+/// colour at the cube's middle. The cube has no UVs of its own.
+fn pictured_cube(
+    kits: &std::path::Path,
+    tag: &str,
+    picture: [u8; 3],
+    change: impl Fn(&mut operandi_core::shader_tree::Node),
+) -> (OrsSnapshot, String, [f32; 4]) {
+    use operandi_core::shader_tree::{NewLayer, ShaderTreeEdit};
+    let dir = temp(tag);
+    let path = dir.join("picture.png");
+    image::RgbImage::from_pixel(4, 4, image::Rgb(picture))
+        .save(&path)
+        .unwrap();
+    let mut e = lit_cube();
+    let layer = e.scene.shader_tree.next_id;
+    e.dispatch(Command::ShaderTree(ShaderTreeEdit::Add {
+        layer: NewLayer::ImageMap,
+        selected: Some(4),
+    }))
+    .unwrap();
+    e.dispatch(Command::ShaderTree(ShaderTreeEdit::SetImage {
+        node: layer,
+        image: Some((path.to_string_lossy().into_owned(), 4, 4)),
+    }))
+    .unwrap();
+    let mut node = e.scene.shader_tree.get(layer).unwrap().clone();
+    change(&mut node);
+    e.scene.shader_tree.replace(node).unwrap();
+    let scene = e.evaluated(operandi_core::evaluate::Purpose::Final);
+    let meshes = scene_meshes(&scene).unwrap();
+    let settings = final_settings(&scene, 64, 48, view(), &[]);
+    let names = vec!["combined".to_owned()];
+    let snap = snapshot::snapshot(&scene, &meshes, &settings, &names);
+    let (_, usda) = render_with_dump(kits, &snap, &dir);
+    let image = kit_renderer::render(
+        &storm(kits, &dir.join("caches")),
+        snapshot::prepare(&scene, &meshes, &settings, &names),
+        &meshes,
+        &settings,
+        None,
+        &RenderControl::default(),
+    )
+    .unwrap();
+    let centre = image.rgba[(24 * 64 + 32) * 4..][..4].try_into().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    (snap, usda, centre)
+}
+
+#[test]
+fn storm_blends_a_half_strength_picture() {
+    // The flat form had no way to say "half a picture": the colour became
+    // a plain grey.
+    if storm_simplifies_pictures() {
+        return;
+    }
+    let Some(kits) = built_kit() else { return };
+    let red = [255, 0, 0];
+    let (_, _, full) = pictured_cube(&kits, "full", red, |_| {});
+    let (_, usda, half) = pictured_cube(&kits, "half", red, |n| n.layer.opacity = 0.5);
+    assert!(usda.contains("ND_mix_color3"), "{usda}");
+    assert!(
+        full[0] > 0.05 && full[1] < 0.2 * full[0],
+        "the picture alone is red: {full:?}"
+    );
+    assert!(
+        half[1] > 0.2 * half[0] && half[1] < 0.9 * half[0],
+        "half of it is pink, not grey: {half:?}"
+    );
+}
+
+#[test]
+fn a_transparent_amount_picture_cuts_the_right_way_round() {
+    use operandi_core::shader_tree::{NodeKind, TextureEffect};
+    let Some(kits) = built_kit() else { return };
+    let see_through = |n: &mut operandi_core::shader_tree::Node| {
+        let NodeKind::Texture(t) = &mut n.kind else {
+            panic!("an image map layer")
+        };
+        t.effect = TextureEffect::TransparentAmount;
+    };
+    // Black: not see-through at all. White: gone.
+    let (snap, _, solid) = pictured_cube(&kits, "solid", [0; 3], see_through);
+    let (_, _, clear) = pictured_cube(&kits, "clear", [255; 3], see_through);
+    let opacity = snap
+        .materials
+        .iter()
+        .find_map(|m| m.openpbr.get("geometry_opacity"));
+    assert!(
+        matches!(opacity, Some(render_snapshot::Param::Image(r)) if r.invert),
+        "{opacity:?}"
+    );
+    // The background is black.
+    let light = |c: [f32; 4]| c[0] + c[1] + c[2];
+    assert!(light(solid) > 0.05, "black keeps the cube: {solid:?}");
+    // UsdPreviewSurface keeps a faint highlight where it is cut away.
+    assert!(
+        light(clear) < 0.1 * light(solid),
+        "white cuts it away: {clear:?}"
+    );
 }

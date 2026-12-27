@@ -23,6 +23,7 @@ pub mod render_card;
 pub mod render_device;
 pub mod snapshot;
 mod snapshot_displacement;
+mod snapshot_network;
 mod surface_export;
 pub mod volumes;
 use operandi_core::camera_light::{
@@ -10156,6 +10157,8 @@ mod kit_renderer_3delight_tests;
 #[cfg(test)]
 mod kit_renderer_arnold_tests;
 
+#[cfg(test)]
+mod kit_renderer_hydra_relief_tests;
 #[cfg(test)]
 mod kit_renderer_hydra_tests;
 

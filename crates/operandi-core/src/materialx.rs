@@ -24,10 +24,12 @@ pub mod graph;
 pub mod import;
 #[cfg(test)]
 mod library_probe;
+pub mod network;
 pub mod saved;
 pub mod stdlib;
 pub mod tree;
 pub mod tree_library;
+mod tree_relief;
 pub mod tree_standard;
 pub mod view;
 pub mod write;

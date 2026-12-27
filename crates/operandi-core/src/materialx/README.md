@@ -15,6 +15,10 @@ points). The bundled `.mtlx` library files are in
   text.
 - `import.rs`, `export.rs`: `.mtlx` import (surface shader → OpenPBR
   inputs) and export (a Material Group → `open_pbr_surface`).
+- `tree_relief.rs`: bump and normal maps as standard nodes, only in the
+  form renderers get (`document_for_renderer`).
+- `network.rs`: a material as plain standard nodes and wires, for USD
+  export and Hydra renderers.
 - `tree.rs`, `tree_library.rs`, `tree_standard.rs`: the shader tree's
   MaterialX form, its `operandi_*` node definitions, and the same as
   standard MaterialX.

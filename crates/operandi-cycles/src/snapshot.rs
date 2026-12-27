@@ -18,7 +18,10 @@
 //! This is the adapter route of the renderer-kits spec ("One source of
 //! truth"): nothing here evaluates the scene a second time.
 use super::snapshot_displacement::{self, Displacement};
-use super::{EnvironmentLayer, EnvironmentTextureSource, RenderMesh, Settings, View, mix_of_code};
+use super::{
+    EnvironmentLayer, EnvironmentTextureSource, RenderMesh, Settings, View, mix_of_code,
+    snapshot_network,
+};
 use glam::{DMat3, DMat4};
 use operandi_core::render_snapshot::{
     self as ors, F32s, ImageFile, ImageRead, Instances, Material, Mesh, Param, Snapshot, U32s,
@@ -538,6 +541,8 @@ fn material(
             ]
             .into(),
             approximate: false,
+            network: None,
+            network_notes: Vec::new(),
             materialx_text: None,
         };
     };
@@ -582,17 +587,18 @@ fn material(
             operandi_core::shader_eval::SeeThroughKind::Transparent => {
                 let opacity = match amount {
                     Param::Number(a) => Param::Number(1.0 - a),
-                    other => {
-                        approximate = true;
-                        other
+                    Param::Image(mut read) => {
+                        read.invert = true;
+                        Param::Image(read)
                     }
+                    other => other,
                 };
                 openpbr.insert("geometry_opacity".into(), opacity);
             }
         }
     }
     if p.thin_walled {
-        openpbr.insert("geometry_thin_walled".into(), Param::Number(1.0));
+        openpbr.insert("geometry_thin_walled".into(), Param::Flag(true));
     }
     if let Some(e) = &p.normal_map {
         let (value, exact) = flatten(e, true, 1.0, "raw", scene, images);
@@ -617,6 +623,17 @@ fn material(
     } else {
         name.to_owned()
     };
+    // The whole material for renderers that take MaterialX's standard
+    // nodes; the flat form above stays for the rest, and as the fallback.
+    let (network, network_notes) = match snapshot_network::standard(scene, p, &mx_name) {
+        Ok(s) => {
+            for path in &s.pictures {
+                images.add(path);
+            }
+            (Some(s.network), s.left_out)
+        }
+        Err(why) => (None, vec![why]),
+    };
     Material {
         materialx: Some(format!("{}/{id}.mtlx", ors::MATERIALS_DIR)),
         materialx_text: Some(operandi_core::materialx::tree::write(p, scene, &mx_name)),
@@ -624,6 +641,8 @@ fn material(
         name: mx_name,
         openpbr,
         approximate,
+        network,
+        network_notes,
     }
 }
 
@@ -722,6 +741,7 @@ fn node_flat(
                 under: under
                     .as_ref()
                     .map(|c| [0, 1, 2].map(|k| c.get(k).or(c.first()).copied().unwrap_or(0.0))),
+                invert: false,
             }),
         );
     }
@@ -809,6 +829,7 @@ fn flatten(
                 wrap: wrap.into(),
                 scale: (factor != 1.0).then_some([factor; 3]),
                 under,
+                invert: false,
             }),
             true,
         );

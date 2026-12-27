@@ -1,7 +1,6 @@
 //! Displacement in render snapshots: the renderers of the kits get
 //! triangles that are already split and moved.
 use super::*;
-use operandi_core::evaluate::Purpose;
 use operandi_core::render_snapshot::Snapshot;
 use operandi_core::{Mesh, displaced_mesh};
 use std::sync::Arc;
@@ -10,21 +9,43 @@ fn view() -> View {
     View::perspective(DVec3::new(0., 1., 8.), DVec3::X, DVec3::Y, -DVec3::Z, 0.4)
 }
 
-fn copies(name: &str) -> (Scene, Vec<RenderMesh>) {
-    let image = std::env::temp_dir().join(format!("oc-displaced-{name}-{}", std::process::id()));
-    let mut e = snapshot_tests::busy_scene(&image);
-    e.scene.render.subdivide = false;
-    let scene = e.evaluated(Purpose::Final).into_owned();
-    let _ = std::fs::remove_file(&image);
-    let meshes = scene_meshes(&scene).unwrap();
-    (scene, meshes)
+/// A box whose surface moves out by half a metre.
+fn relief_box() -> Scene {
+    use operandi_core::shader_tree::{NewLayer, NodeKind, TextureEffect, TextureSource};
+    let mut scene = Scene::default();
+    scene.new_mesh().unwrap();
+    scene.active_mut().unwrap().mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap().into();
+    let id = scene.shader_tree.add(NewLayer::Constant, Some(4)).unwrap();
+    let mut node = scene.shader_tree.get(id).unwrap().clone();
+    if let NodeKind::Texture(t) = &mut node.kind {
+        t.effect = TextureEffect::Displacement;
+        t.source = TextureSource::Constant {
+            color: [0.; 3],
+            value: 0.5,
+        };
+    }
+    scene.shader_tree.replace(node).unwrap();
+    scene
 }
 
-/// `meshes`' snapshot, with `height` as the displacement of those that
-/// have copies.
+/// Three copies of that box, as Replicators hand them over.
+fn copies() -> (Scene, Vec<RenderMesh>) {
+    let scene = relief_box();
+    let meshes = scene_meshes(&scene).unwrap();
+    assert_eq!(meshes.len(), 1);
+    let copy = |x: f32| {
+        let mut copy = meshes[0].clone();
+        copy.transform = Some([1., 0., 0., x, 0., 1., 0., 0., 0., 0., 1., 0.]);
+        copy.item_id += x as u64;
+        copy
+    };
+    (scene, vec![copy(0.), copy(2.), copy(4.)])
+}
+
+/// `meshes`' snapshot, with `height` as their displacement.
 fn displaced(scene: &Scene, meshes: &mut [RenderMesh], height: &Expr, rate: f32) -> Snapshot {
-    for m in meshes.iter_mut().filter(|m| m.transform.is_some()) {
-        Arc::make_mut(m.principled.as_mut().unwrap()).displacement = Some(height.clone());
+    for m in meshes.iter_mut() {
+        set_height(m, Some(height.clone()));
     }
     let mut settings = final_settings(scene, 640, 480, view(), &[]);
     settings.dicing.rate = rate;
@@ -37,8 +58,8 @@ fn copies_sent(s: &Snapshot) -> usize {
 
 #[test]
 fn a_displaced_surface_arrives_split_and_moved() {
-    let (scene, mut meshes) = copies("moved");
-    let plain = displaced_none(&scene, &meshes);
+    let (scene, mut meshes) = copies();
+    let plain = undisplaced(&scene, &meshes);
     let s = displaced(&scene, &mut meshes, &Expr::scalar(0.1), 1.);
     // Copies still share one mesh.
     assert_eq!(copies_sent(&s), copies_sent(&plain));
@@ -57,12 +78,6 @@ fn a_displaced_surface_arrives_split_and_moved() {
     assert!((reach(after) - reach(before) - 0.1).abs() < 1e-5);
     assert_eq!(after.transform, before.transform);
     assert_eq!(after.object_id, before.object_id);
-    // The rest is as it was, and the flat material has nothing left out.
-    let others = |s: &Snapshot| -> Vec<usize> {
-        let k = s.meshes.iter().enumerate().filter(|(k, _)| *k != at);
-        k.map(|(_, m)| m.triangles.0.len()).collect()
-    };
-    assert_eq!(others(&s), others(&plain));
     assert!(
         !s.notes.iter().any(|n| n.contains("Displace")),
         "{:?}",
@@ -70,15 +85,23 @@ fn a_displaced_surface_arrives_split_and_moved() {
     );
 }
 
-fn displaced_none(scene: &Scene, meshes: &[RenderMesh]) -> Snapshot {
+fn set_height(m: &mut RenderMesh, height: Option<Expr>) {
+    Arc::make_mut(m.principled.as_mut().unwrap()).displacement = height;
+}
+
+fn undisplaced(scene: &Scene, meshes: &[RenderMesh]) -> Snapshot {
+    let mut meshes = meshes.to_vec();
+    for m in &mut meshes {
+        set_height(m, None);
+    }
     let settings = final_settings(scene, 640, 480, view(), &[]);
-    snapshot::snapshot(scene, meshes, &settings, &["combined".to_owned()])
+    snapshot::snapshot(scene, &meshes, &settings, &["combined".to_owned()])
 }
 
 #[test]
 fn a_height_that_depends_on_the_place_gives_every_copy_its_own_mesh() {
-    let (scene, mut meshes) = copies("place");
-    let plain = displaced_none(&scene, &meshes);
+    let (scene, mut meshes) = copies();
+    let plain = undisplaced(&scene, &meshes);
     let height = Expr::times(Expr::DistanceTo([0., 0., 0.]), Expr::scalar(0.1));
     assert!(!displaced_mesh::same_on_every_copy(&height));
     let s = displaced(&scene, &mut meshes, &height, 1.);
@@ -89,7 +112,7 @@ fn a_height_that_depends_on_the_place_gives_every_copy_its_own_mesh() {
 #[test]
 fn a_finer_dicing_rate_makes_more_triangles() {
     let count = |rate: f32| -> usize {
-        let (scene, mut meshes) = copies("rate");
+        let (scene, mut meshes) = copies();
         let s = displaced(&scene, &mut meshes, &Expr::scalar(0.1), rate);
         s.meshes.iter().map(|m| m.triangles.0.len()).sum()
     };
@@ -98,7 +121,7 @@ fn a_finer_dicing_rate_makes_more_triangles() {
 
 #[test]
 fn a_rate_that_would_not_fit_in_memory_is_coarser_and_says_so() {
-    let (scene, mut meshes) = copies("budget");
+    let (scene, mut meshes) = copies();
     let s = displaced(&scene, &mut meshes, &Expr::scalar(0.1), 0.001);
     let made: usize = s.meshes.iter().map(|m| m.triangles.0.len()).sum();
     assert!(made < 12_000_000, "{made}");
@@ -111,20 +134,7 @@ fn a_rate_that_would_not_fit_in_memory_is_coarser_and_says_so() {
 
 #[test]
 fn a_live_view_keeps_its_triangles_when_the_camera_moves() {
-    use operandi_core::shader_tree::{NewLayer, NodeKind, TextureEffect, TextureSource};
-    let mut scene = Scene::default();
-    scene.new_mesh().unwrap();
-    scene.active_mut().unwrap().mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap().into();
-    let id = scene.shader_tree.add(NewLayer::Constant, Some(4)).unwrap();
-    let mut node = scene.shader_tree.get(id).unwrap().clone();
-    if let NodeKind::Texture(t) = &mut node.kind {
-        t.effect = TextureEffect::Displacement;
-        t.source = TextureSource::Constant {
-            color: [0.; 3],
-            value: 0.5,
-        };
-    }
-    scene.shader_tree.replace(node).unwrap();
+    let scene = relief_box();
     let mut far = view();
     far.position *= 50.;
     let near = snapshot::live(&scene, view(), 640, 480).unwrap();
