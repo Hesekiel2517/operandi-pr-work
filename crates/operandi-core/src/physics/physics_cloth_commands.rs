@@ -13,7 +13,7 @@ use crate::physics_cloth::{
     set_weights, weighted_points,
 };
 use crate::physics_cloth_solid::SolidEdit;
-use crate::physics_commands::{PhysicsCommand, boolean, id_arg, number, text};
+use crate::physics_commands::{PhysicsCommand, boolean, id_arg, number, text, vector};
 use crate::physics_items::PhysicsData;
 use crate::{Command, Editor, Result};
 
@@ -412,6 +412,7 @@ fn cloth_edit(a: &Args) -> Result<ClothEdit> {
         "stiffness" => ClothEdit::Solid(SolidEdit::Stiffness(number(a)?)),
         "poisson" => ClothEdit::Solid(SolidEdit::Poisson(number(a)?)),
         "cage" => ClothEdit::Solid(SolidEdit::Cage(boolean(a)?)),
+        "velocity" => ClothEdit::Velocity(vector(a)?),
         "value" => {
             let (name, v) = crate::physics_values::args(a)?;
             ClothEdit::Value(name, v)
@@ -571,6 +572,7 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "method": c.method.name(),
                 "passes": c.passes,
                 "fill": crate::physics_cloth_solid::SolidEdit::json(&c.solid),
+                "velocity": c.velocity.to_array(),
                 "pinned": pinned_points(&item.mesh),
                 "attachments": c.attachments.iter().map(|a| json!({
                     "body": a.body,

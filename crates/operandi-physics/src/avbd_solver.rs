@@ -116,6 +116,9 @@ pub struct AvbdSolver {
     gravity: Vector,
     /// Forces and goals (forces.rs).
     field: ForceField,
+    /// A liquid's lift through the frame (`Solver::read_lift`): per body
+    /// index, force and moment.
+    lifts: Vec<(usize, Vector, Vector)>,
     /// Joints that follow other joints (joint_couple.rs).
     couplings: crate::joint_couple::Couplings,
     /// Simulated time: each frame's step length (slow motion). Joints
@@ -170,6 +173,7 @@ impl AvbdSolver {
             h,
             gravity: Vector::from_array(s.gravity),
             field: ForceField::new(&setup.forces, &setup.goals, &Clock::new(s)),
+            lifts: Vec::new(),
             couplings: crate::joint_couple::Couplings::new(&setup.constraints, &setup.bodies),
             clock: Clock::new(s),
         })
@@ -182,6 +186,7 @@ impl AvbdSolver {
     /// One substep towards `frame`; `t` is how far through the frame it ends.
     fn substep(&mut self, frame: i32, t: f32) {
         self.apply_forces(frame, t);
+        self.apply_lifts();
         self.apply_couplings();
         let mut starts = self.start_bodies(frame, t);
         self.start_joints(&starts);
@@ -245,6 +250,24 @@ impl AvbdSolver {
                 let r = Matrix::from_quat(m.q);
                 let inv_inertia = r * body.inertia.inverse() * r.transpose();
                 m.w += inv_inertia * Vector::from_array(push.torque);
+            }
+        }
+    }
+
+    /// Gives the bodies a liquid lifts their lift for one substep.
+    fn apply_lifts(&mut self) {
+        for &(i, force, torque) in &self.lifts {
+            let (body, m) = (&self.bodies[i], &mut self.motions[i]);
+            if body.mass <= 0.0 {
+                continue;
+            }
+            m.asleep = false;
+            m.still = 0.0;
+            m.v += force * (self.h / body.mass);
+            if body.inertia.determinant() > 0.0 {
+                let r = Matrix::from_quat(m.q);
+                let inv_inertia = r * body.inertia.inverse() * r.transpose();
+                m.w += inv_inertia * torque * self.h;
             }
         }
     }
@@ -904,6 +927,16 @@ impl Solver for AvbdSolver {
             }
         }
         self.field.set_body_air(table);
+    }
+
+    fn read_lift(&mut self, lifts: &[(BodyId, crate::Vec3, crate::Vec3)]) {
+        self.lifts = (lifts.iter())
+            .filter_map(|&(id, force, torque)| {
+                let i = self.bodies.binary_search_by_key(&id, |b| b.id).ok()?;
+                (self.bodies[i].kind == BodyKind::Dynamic)
+                    .then(|| (i, Vector::from_array(force), Vector::from_array(torque)))
+            })
+            .collect();
     }
 
     fn snapshot(&self) -> Result<Vec<u8>> {

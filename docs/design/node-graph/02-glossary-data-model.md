@@ -351,11 +351,18 @@ the two.
   component** (`to node.port` or `to node.port.component`; the same on the
   output side). Types follow NG-22: a component wire connects component
   types (`pos.x` is a `number`).
-- **NG-29a** An input is driven **either whole or per component, not
-  both.** Connecting a whole wire replaces its component wires; connecting
-  a component wire replaces a whole wire. Either way it's one undo step
-  and the command says what it removed (extends NG-31). Undriven
-  components keep their own values (NG-24).
+- **NG-29a** A port is wired **either whole or per component, not
+  both**, on each side. Connecting a whole wire replaces its component
+  wires (one undo step; the command says what it removed, extends
+  NG-31). **While a composed port has a whole wire** on a side (an input
+  receiving one, or an output feeding one), **its components take no
+  wire on that side** (Sylvain, 2026-12-26; replaces "a component wire
+  replaces a whole wire"): opened, their dots on that side are faded,
+  dragging to or from them is refused with the reason ("pos.X is part
+  of pos, which has a whole wire on that side: cut it to wire its
+  parts"). An input's components then show what the whole wire gives,
+  greyed; an output's stay editable (only wires are blocked). Cut the
+  whole wire to wire the parts. Undriven components keep their own values (NG-24).
 - **NG-29b** Switching a port to **composed** while it has component wires
   doesn't touch them: they're drawn gathered onto the composed port with a
   mark saying it's driven part by part. Switching to **decomposed** while

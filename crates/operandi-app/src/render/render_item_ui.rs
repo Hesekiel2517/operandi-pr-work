@@ -86,7 +86,7 @@ impl Operandi {
             let cycles_only = crate::unavailable::unless(!s.uses_kit_renderer(), CYCLES_ONLY);
             if tab == SETTINGS_TAB {
                 renderer_row(ui, &mut s, &mut note);
-                renderer_settings_rows(ui, &mut s, &mut note);
+                renderer_settings_rows(self, ui, &mut s, &mut note);
                 let cameras = self.camera_items();
                 settings_tab(ui, &mut s, &defaults, &cameras, cycles_only, &mut note);
             } else if tab == GI_TAB {
@@ -300,16 +300,26 @@ fn title_case(label: &str) -> String {
 /// renderer's default (UIC-112) and a tooltip naming the renderer's key
 /// (UIC-119). Values go into the scene through the same Render Settings
 /// undo step as every other row (RI-04).
-fn renderer_settings_rows(ui: &mut Ui, s: &mut RenderSettings, note: &mut impl FnMut(Response)) {
+fn renderer_settings_rows(
+    app: &Operandi,
+    ui: &mut Ui,
+    s: &mut RenderSettings,
+    note: &mut impl FnMut(Response),
+) {
     use operandi_core::kit_render::{self, SettingKind, SettingValue};
     let Some(renderer) = kit_render::renderer(&s.renderer) else {
         return;
     };
-    if renderer.settings.is_empty() {
+    let mut rows = renderer
+        .settings
+        .iter()
+        .filter(|s| !app.has_material_map(&renderer, s))
+        .peekable();
+    if rows.peek().is_none() {
         return;
     }
     crate::form::rows::section(ui, "Renderer Settings", false, |ui| {
-        for setting in &renderer.settings {
+        for setting in rows {
             let current = kit_render::setting_value(s, &renderer.id, setting);
             let label = title_case(&setting.label);
             let tip = format!(

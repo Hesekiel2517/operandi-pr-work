@@ -85,6 +85,11 @@ pub enum Command {
     SurfaceStateRecall(Option<String>),
     SurfaceStateRename(String),
     SurfaceStateDelete,
+    /// Element Move's Tool States (tweak_states.rs, EMV-46..50).
+    TweakStateSave(String),
+    TweakStateRecall(Option<String>),
+    TweakStateRename(String),
+    TweakStateDelete,
 
     ArmBridge,
     ConfigureBridge(crate::BridgeParameters),
@@ -291,7 +296,7 @@ pub enum Command {
     /// zero. Nothing to continue (no drag yet, or the scene changed since)
     /// is not an error: the drag then starts fresh.
     ContinueTransformStep,
-    /// Refine the most recent 3D transform drag from its original base.
+    /// Refine the most recent transform drag from its original base.
     AdjustTransformStep(Parameters),
     /// HM-06 in Vertex/Edge/Polygon mode: copy the whole polygons the
     /// selection covers into the same mesh and select the copy, so a
@@ -415,8 +420,10 @@ pub enum Command {
         height: Option<f64>,
     },
     /// IL-03 Add Item: one new item of that type with factory defaults at
-    /// the origin, alone selected, placed directly after the selected item
-    /// as its sibling (end of the root list with nothing selected).
+    /// the origin, alone selected, as a sibling of the selected item (the
+    /// one picked first): directly before a child, directly after a
+    /// top-level item and its children (NI-13..16); at the end of the root
+    /// list with nothing selected.
     AddItem(crate::item_list::AddItemKind),
     /// `item.create` without a parent (Create Locator, L, the toolbox's
     /// Camera, Light and Mesh): one new item of `kind`, as AddItemUnder's,

@@ -102,6 +102,7 @@ bspline-transform BsplineTransform
 bug Bug
 build-skeleton BuildSkeleton
 cable-geometry CableGeometry
+cable-grow CableGrow
 cable-sim CableSim
 cage-deformer CageDeformer
 camera Camera
@@ -318,6 +319,7 @@ item-list-mesh-light ListMeshLight
 item-list-mesh-stack ListMeshStack
 item-list-muscle ListMuscle
 item-list-particle-emitter ListParticleEmitter
+item-list-particle-surface ListParticleSurface
 item-list-particles ListParticles
 item-list-photometric-light ListPhotometricLight
 item-list-point-light ListPointLight

@@ -71,7 +71,22 @@ impl Operandi {
         }
     }
 
+    /// The plane this view draws on: 0 XZ, 1 YZ, 2 XY. In a flat view
+    /// turned onto a fixed work plane that is counted in the work plane's
+    /// axes (`Camera::plane_normal`): Top draws on the plane itself, Front
+    /// on the one through its centre that faces the view (WP-98).
     pub(crate) fn actual_plane(&self) -> u8 {
+        if let Some(turned) = self.camera.turned() {
+            return self.camera.plane_faced(turned.axes);
+        }
+        self.world_plane()
+    }
+    /// `actual_plane` as the nearest of the world's own planes, for tools
+    /// that start on one of those.
+    pub(crate) fn world_plane(&self) -> u8 {
+        if self.camera.turned().is_some() {
+            return self.camera.plane_faced(glam::DMat3::IDENTITY);
+        }
         if self.editor.scene.workplane.fixed {
             return self.editor.scene.workplane.plane;
         }

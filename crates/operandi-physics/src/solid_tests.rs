@@ -304,3 +304,40 @@ fn a_pinned_caged_bar_holds_itself_out() {
         "the tip droops a little: {dropped} m"
     );
 }
+
+/// The caged ball thrown at a Mesh floor at 6 m/s with a Thickness of
+/// 4 mm: it goes further than that in a substep, and a Mesh has no
+/// inside, so its carried points must stop where they crossed it, as a
+/// cloth's own points do.
+#[test]
+fn a_fast_caged_ball_stops_on_a_thin_mesh_floor() {
+    let (points, triangles) = crate::solid_fill_tests::ball(0.25, [0.0, 0.5, 0.0], 4);
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
+    let mut solid = SolidDesc::new(0.1);
+    solid.cage = true;
+    desc.extensions.push(solid.extension());
+    desc.solver = ClothSolver::VBD;
+    desc.thickness = 0.004;
+    desc.start_velocity = [0.0, -6.0, 0.0];
+    let n = desc.points.len();
+    let mut setup = crate::cloth_tests::scene(desc, 24);
+    setup.colliders[0].offset = Default::default();
+    setup.colliders[0].shape = ColliderShape::TriMesh {
+        points: vec![
+            [-3.0, 0.5, -3.0],
+            [3.0, 0.5, -3.0],
+            [3.0, 0.5, 3.0],
+            [-3.0, 0.5, 3.0],
+        ],
+        triangles: vec![[0, 2, 1], [0, 3, 2]],
+    };
+    let sim = crate::cloth_tests::run(setup, 24);
+    for f in 1..=24 {
+        let c = &sim.frame(f).unwrap().state.cloths[0];
+        let low = c.positions[..n]
+            .iter()
+            .map(|p| p[1])
+            .fold(f32::MAX, f32::min);
+        assert!(low > -0.02, "frame {f}: through the floor, {low}");
+    }
+}

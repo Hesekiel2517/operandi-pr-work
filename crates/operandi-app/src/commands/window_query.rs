@@ -62,7 +62,7 @@ impl Operandi {
         rect.is_positive().then_some(rect)
     }
 
-    fn view_list(&self) -> Value {
+    pub(crate) fn view_list(&self) -> Value {
         self.views
             .viewports()
             .into_iter()
@@ -170,7 +170,7 @@ impl Operandi {
 
     /// `targets` are the ones for the selection mode in use, also while
     /// snapping is off.
-    fn snapping_answer(&self) -> Value {
+    pub(crate) fn snapping_answer(&self) -> Value {
         let s = &self.snapping;
         json!({
             "on": s.enabled,
@@ -182,7 +182,7 @@ impl Operandi {
     }
 
     /// The layout showing and the ones there are, in the switcher's order.
-    fn layout_answer(&self) -> Value {
+    pub(crate) fn layout_answer(&self) -> Value {
         json!({"name": self.layouts.current, "names": self.layouts.names()})
     }
 

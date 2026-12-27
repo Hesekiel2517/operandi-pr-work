@@ -244,13 +244,22 @@ impl SettingChange {
 const READS_ONLY: &str = "A function given to operandi.on can only read. \
      To edit, call operandi.post(fn) in it";
 
+/// The bridge calls that only read, besides the `_get` ones.
+const READ_CALLS: [&str; 5] = [
+    "layout_check",
+    "mesh_check",
+    "pymeshop_list",
+    "pymeshop_validate",
+    "scene_info",
+];
+
 impl Request {
     /// Whether it changes the scene (or opens a tool that will).
     fn edits(&self) -> bool {
         match self {
             Request::Run(line) => line_edits(line),
             Request::Bridge(name, _) => {
-                !(name.ends_with("_get") || name == "mesh_check" || name == "scene_info")
+                !(name.ends_with("_get") || READ_CALLS.contains(&name.as_str()))
             }
             Request::MaterialSet(..)
             | Request::AnimSet(..)
@@ -509,10 +518,20 @@ impl Host for EditorHost<'_> {
             return self.0.dispatch(cmd).map(|_| None);
         }
         operandi_core::command_line::run_line(self.0, line).unwrap_or_else(|| {
-            let name = line.split_whitespace().next().unwrap_or(line);
-            Err(format!(
-                "{name} needs the running app (it has no headless form)"
-            ))
+            use operandi_core::{command_line, command_registry};
+            let words = command_line::tokens(line)?;
+            let name = words.first().map(String::as_str).unwrap_or(line);
+            // The registry also knows commands that have no headless form (UIC-160).
+            let entry = command_registry::find_line(line)
+                .map(|(entry, _)| entry)
+                .or_else(|| command_registry::find(name));
+            match entry {
+                Some(entry) => Err(format!(
+                    "{} is unavailable in this Python session. Use app_command through the running app's MCP bridge.",
+                    entry.name
+                )),
+                None => Err(format!("Unknown command {name}")),
+            }
         })
     }
     fn editor(&mut self) -> &mut Editor {
@@ -660,7 +679,8 @@ pub struct Script {
     answer: Option<String>,
     /// The script waits for the person ([`Reply::Waiting`]).
     waiting: bool,
-    rewind: Rewind,
+    /// Stopped after Cancel.
+    canceled: bool,
     queries: Queries,
     done: Option<Outcome>,
 }
@@ -702,49 +722,21 @@ fn scene_data_reply(e: &mut Editor, kit: &str, change: Option<SettingChange>) ->
     }
 }
 
-/// What a canceled script needs to take back what it did.
-#[derive(Default)]
-struct Rewind {
-    /// Stopped after Cancel.
-    canceled: bool,
-    /// The newest undo step before the script's first.
-    before: Option<u64>,
-    /// `History::memory_dropped` when it started.
-    dropped: usize,
-    /// Undo no longer reaches back to its start.
-    lost: bool,
-}
-
-impl Rewind {
-    /// Notes whether the history still holds every step since `mark`: the
-    /// oldest go first, so it does while it holds the one before them.
-    fn look(&mut self, e: &Editor, mark: u64) {
-        let history = &e.history;
-        self.lost |= match self.before {
-            Some(before) => !history.undo.iter().any(|step| step.mark == before),
-            None => {
-                history.memory_dropped != self.dropped
-                    || history.steps_since(mark) >= history.settings.max_undo_level.max(1)
-            }
-        };
-    }
-
-    /// Undoes every step since `mark` and forgets them, so Redo doesn't
-    /// bring a canceled job back. `false` when some changes may remain.
-    fn undo(&mut self, host: &mut dyn Host, mark: u64) -> bool {
-        self.look(host.editor(), mark);
-        loop {
-            let left = host.editor().steps_since(mark);
-            if left == 0 {
-                break;
-            }
-            if host.run("app.undo").is_err() || host.editor().steps_since(mark) >= left {
-                return false;
-            }
+/// Undoes every step since `mark` and forgets them, so Redo doesn't bring a
+/// canceled job back. `false` when some changes may remain.
+fn undo_since(host: &mut dyn Host, mark: u64) -> bool {
+    loop {
+        let left = host.editor().steps_since(mark);
+        if left == 0 {
+            break;
         }
-        host.editor().history.redo.retain(|step| step.mark <= mark);
-        !self.lost
+        if host.run("app.undo").is_err() || host.editor().steps_since(mark) >= left {
+            return false;
+        }
     }
+    let history = &mut host.editor().history;
+    history.redo.retain(|step| step.mark <= mark);
+    history.dropped_mark <= mark
 }
 
 /// Where a script runs, for its answers and Stop.
@@ -858,7 +850,7 @@ impl Script {
             reads_only: false,
             answer: None,
             waiting: false,
-            rewind: Rewind::default(),
+            canceled: false,
             queries: Queries::default(),
             done: None,
         }
@@ -881,7 +873,7 @@ impl Script {
 
     /// Stop after Cancel: ends the script and takes back what it did.
     pub fn cancel(&mut self) {
-        self.rewind.canceled = true;
+        self.canceled = true;
         self.stop();
     }
 
@@ -900,13 +892,20 @@ impl Script {
     /// the outcome once the script has ended. Returns at once while the
     /// script waits for the person ([`Script::waiting`]).
     pub fn pump(&mut self, host: &mut dyn Host, budget: Duration) -> Option<Outcome> {
-        let until = Instant::now() + budget;
-        if self.start.is_none() {
-            let e = host.editor();
-            self.start = Some(e.history_mark());
-            self.rewind.before = e.undo_step_mark();
-            self.rewind.dropped = e.history.memory_dropped;
-        }
+        let e = host.editor();
+        let start = *self.start.get_or_insert(e.history_mark());
+        // The script is one undo step however many it makes, so the history
+        // limits mustn't drop its beginning (#2219). A script inside
+        // another is part of that one's step.
+        let outer = e.history.open_group;
+        e.history.open_group = outer.or(Some(start));
+        let outcome = self.serve_until(host, Instant::now() + budget);
+        host.editor().history.open_group = outer;
+        outcome
+    }
+
+    /// Answers the script until it ends or `until` comes.
+    fn serve_until(&mut self, host: &mut dyn Host, until: Instant) -> Option<Outcome> {
         loop {
             if let Some(done) = self.done.take() {
                 return Some(done);
@@ -1000,8 +999,8 @@ impl Script {
             }
             Msg::Done(outcome) => {
                 let mut finished = self.finish(outcome);
-                if finished.canceled.is_some() || (self.rewind.canceled && !finished.ok) {
-                    let undone = self.start.is_none_or(|mark| self.rewind.undo(host, mark));
+                if finished.canceled.is_some() || (self.canceled && !finished.ok) {
+                    let undone = self.start.is_none_or(|mark| undo_since(host, mark));
                     finished.canceled = Some(if undone {
                         Canceled::Undone
                     } else {
@@ -1036,7 +1035,6 @@ impl Script {
             && let Some(mark) = self.start
         {
             let e = host.editor();
-            self.rewind.look(e, mark);
             // An open tool counts its own steps, and so does an open group.
             if self.groups.is_empty() && e.history.tool_steps.is_none() && e.steps_since(mark) > 1 {
                 operandi_core::command_exec::fold_steps(e, mark, &self.label);

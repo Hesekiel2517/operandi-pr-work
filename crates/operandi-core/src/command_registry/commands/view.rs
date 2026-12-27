@@ -94,7 +94,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().ui(),
     script("operandi.workPlane.tool", View, "Turns the Work Plane Tool on or off: place the work plane with handles in the view, then untick Preview to set it.")
         .operandi().ui(),
-    script("operandi.workPlane.offsetToSurface", View, "Moves the work plane origin to the surface under the pointer and keeps its orientation.")
+    script("operandi.workPlane.offsetToSurface", View, "Puts an untilted work plane, facing the axis nearest the view, at the depth of the surface under the pointer.")
         .spelled("Offset Work Plane to Surface")
         .operandi().ui(),
     script("operandi.workPlane.walk", View, "Moves the work plane one grid step along its normal.")
