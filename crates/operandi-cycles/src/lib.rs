@@ -1280,6 +1280,7 @@ impl RenderShader {
     /// The layers' displacement for the library, which divides a mesh finely
     /// when there is one. A graph that moves the surface alone needs that
     /// too, so it gives an op past the end of the list: no height to read.
+    #[cfg(feature = "cycles")]
     fn displacement_op(&self) -> i32 {
         if self.displacement < 0 && self.displaces() {
             i32::MAX
