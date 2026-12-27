@@ -756,6 +756,7 @@ impl ClothWorld {
                 predicted.copy_from_slice(&x);
                 let (before, now) = posed.as_ref().map_or((before, now), |p| (p, p));
                 self.collider_poses(before, now, t, &mut colliders);
+                self.tied_first(attached, &mut colliders);
             }
             let planes = if touches && run.springs.is_some() {
                 self.contact_planes(run, &x, &colliders)
@@ -1061,6 +1062,16 @@ impl ClothWorld {
         );
     }
 
+    /// Puts the bodies a cloth is tied to first, so every other body has
+    /// the last word on where its points go. A tied body doesn't give way
+    /// to its cloth: met last, a lettuce core resting on the floor pushed
+    /// its own leaves down through it.
+    fn tied_first(&self, attached: &[Attached], colliders: &mut [PosedCollider]) {
+        if !attached.is_empty() {
+            colliders.sort_by_key(|c| !cloth_attach::tied_to(attached, self.colliders[c.0].body));
+        }
+    }
+
     /// For VBD: each point's nearest body surface within twice the
     /// thickness, as a plane at the thickness (`cloth_vbd::Plane`).
     fn contact_planes(
@@ -1356,13 +1367,6 @@ fn hold_layers_apart(
     }
 }
 
-/// Each point's mass from the triangles and lines of `desc` that `keep`
-/// takes: a triangle's mass goes in thirds to its corners, a line's in
-/// halves to its ends (a line listed twice counts once).
-/// One substep's rods and strands, after the springs: strand roots on
-/// their bodies, the rods' bend and twist, then the strands' style and
-/// volume (strand_run.rs). `held` is the attached points with where their
-/// bodies are `t` through the frame.
 /// Pinned points onto their frame `pin`, then those riding a surface
 /// onto it, `t` through the step into `frame`.
 fn place_pins(run: &ClothRun, pin: &RPose, (frame, t): (i32, f32), x: &mut [Vector]) {
@@ -1409,6 +1413,10 @@ fn self_rest(run: &ClothRun, n: usize) -> (Vec<Vector>, Vec<u32>) {
     (rest, crate::cloth_self::pieces(n, &run.edges))
 }
 
+/// One substep's rods and strands, after the springs: strand roots on
+/// their bodies, the rods' bend and twist, then the strands' style and
+/// volume (strand_run.rs). `held` is the attached points with where their
+/// bodies are `t` through the frame.
 fn hold_rods(
     run: &ClothRun,
     turning: Option<&mut crate::cloth_rod::Turning>,
@@ -1447,6 +1455,9 @@ fn hold_rods(
     }
 }
 
+/// Each point's mass from the triangles and lines of `desc` that `keep`
+/// takes: a triangle's mass goes in thirds to its corners, a line's in
+/// halves to its ends (a line listed twice counts once).
 fn point_masses(desc: &ClothDesc, keep: impl Fn(&[u32]) -> bool) -> Vec<f32> {
     let p: Vec<Vector> = desc.points.iter().map(|q| vector(*q)).collect();
     let mut mass = vec![0.0f32; p.len()];
