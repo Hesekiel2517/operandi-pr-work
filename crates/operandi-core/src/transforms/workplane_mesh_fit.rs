@@ -1,5 +1,5 @@
-//! The work plane fitted to a whole mesh, or to two or more polygons (Work
-//! Plane spec WP-42c, WP-42g). The steps and their numbers were fitted to
+//! The work plane fitted to a whole mesh, to two or more polygons (Work
+//! Plane spec WP-42c, WP-42g) or to edges of one polygon (WPE-3). The steps and their numbers were fitted to
 //! measured results, so they are kept together here and followed as
 //! written, rounding included: a number may still move.
 //!
@@ -22,7 +22,7 @@ const POINTS_DOWN: f64 = -1e-6;
 const TIE: f64 = 1e4;
 
 /// Where a fitted plane goes: its centre and its axes (Y is the normal).
-type Fit = (DVec3, DMat3);
+pub(super) type Fit = (DVec3, DMat3);
 
 /// Edges that run about the same way, either way round.
 struct Group {
@@ -86,6 +86,13 @@ impl MeshFit {
             }),
         }
     }
+    /// The way every edge runs, when they all run one way.
+    pub(crate) fn one_way(&self) -> Option<DVec3> {
+        match &self.groups[..] {
+            [only] => Some(only.direction),
+            _ => None,
+        }
+    }
     /// The plane, or `None` without a polygon or an edge to go by.
     /// `fallback` is for edges that all run one way.
     pub(crate) fn finish(self, fallback: DMat3) -> Option<Fit> {
@@ -141,7 +148,7 @@ fn open_frame(groups: &[Group], normal: DVec3) -> Option<DMat3> {
 }
 
 /// `v` with the part along the unit axis `axis` taken out.
-fn square_to(v: DVec3, axis: DVec3) -> Option<DVec3> {
+pub(super) fn square_to(v: DVec3, axis: DVec3) -> Option<DVec3> {
     (v - axis * v.dot(axis)).try_normalize()
 }
 

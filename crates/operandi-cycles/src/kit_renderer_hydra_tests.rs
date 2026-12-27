@@ -524,7 +524,10 @@ fn the_hydra_kit_lists_storm_with_its_settings_and_outputs() {
     let r = storm(&kits, &dir.join("caches"));
     assert_eq!(r.name, "storm");
     assert!(r.unavailable.is_none());
-    assert_eq!(r.outputs, ["combined", "depth", "normal", "segment"]);
+    assert_eq!(
+        r.outputs,
+        ["combined", "depth", "normal", "segment", "albedo"]
+    );
     let max = r
         .setting("maxLights")
         .expect("Storm's Maximum number of lights");
@@ -537,6 +540,36 @@ fn the_hydra_kit_lists_storm_with_its_settings_and_outputs() {
     // The scene decides these itself, so they aren't offered.
     assert!(r.setting("domeLightCameraVisibility").is_none());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn storm_normals_keep_their_negative_side() {
+    let Some(kits) = built_kit() else { return };
+    let dir = temp("normal-signs");
+    let renderer = storm(&kits, &dir.join("caches"));
+    let e = lit_cube();
+    let meshes = scene_meshes(&e.scene).unwrap();
+    // From the front left: the cube's -X face points left of the camera.
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let corner = View::perspective(
+        DVec3::new(-4. * half, 0., 4. * half),
+        DVec3::new(half, 0., half),
+        DVec3::Y,
+        DVec3::new(half, 0., -half),
+        0.4,
+    );
+    let settings = final_settings(&e.scene, 64, 48, corner, &[]);
+    let names = ["combined", "normal"].map(str::to_owned).to_vec();
+    let prepared = snapshot::prepare(&e.scene, &meshes, &settings, &names);
+    let control = RenderControl::default();
+    let image =
+        kit_renderer::render(&renderer, prepared, &meshes, &settings, None, &control).unwrap();
+    let pass = crate::kit_outputs::name_pass("normal").unwrap();
+    let (_, v) = image.passes.iter().find(|(q, _)| *q == pass).unwrap();
+    let at = |x: usize| [0, 1, 2].map(|k| v[(24 * 64 + x) * 4 + k]);
+    let (left, right) = (at(27), at(37));
+    assert!(left[0] < -0.99 && left[2].abs() < 0.05, "{left:?}");
+    assert!(right[2] > 0.99 && right[0].abs() < 0.05, "{right:?}");
 }
 
 #[test]

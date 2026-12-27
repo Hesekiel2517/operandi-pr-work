@@ -1008,7 +1008,7 @@ fn shader_layer_edits_round_trip_through_commands() {
         a.shading.selected.clear();
         a.shading_add(layer);
     }
-    let nodes: Vec<Node> = a.editor.scene.shader_tree.nodes.clone();
+    let nodes: Vec<Node> = a.editor.scene.shader_tree.nodes.iter().cloned().collect();
     let (mut tried, mut matched) = (0, 0);
     let check = |a: &mut Operandi, edited: &Node| -> bool {
         let Some(line) = a.layer_edit_line(edited) else {
