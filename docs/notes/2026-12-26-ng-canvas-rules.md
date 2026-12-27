@@ -22,6 +22,10 @@
   Drag the value or click it to type, right in the node. Only a value
   driven by a wire can't be changed there. Tool presets' graphs too.
 
+- Deleting a wire leaves its ports on both nodes, until you click their ✕.
+- Clicking a selection or falloff node in a Mesh Stack's graph shows its
+  settings in Properties.
+
 ## Build log
 
 - Node graph canvas rules, lots 1 to 8 of the implementation plan
@@ -62,6 +66,15 @@
 - Lot 7 leaves out: the status light and mini-slider arrows of NG-95, a mesh output's
   polygon count, and rig piece nodes' values. A group's bank ports keep
   their whole label ("Sphere pos.Z"), where NG-94 shortens it.
+- Sylvain's QA, 2026-12-27. NG-128c: `operandi.rig.unwire` maps the ports
+  its wire leaves (`rig_node_maps.rs` `wire_ports`, `keep`), so every way
+  of deleting a rig wire does. Taking a value off inside a stack's frame
+  still removes its port (NG-288c). NG-287b: `stack_canvas.rs`
+  `stack_input_clicked`. A stack's node dragged in its frame moves alone
+  (`CanvasModel::moves_alone`); before, the frame came along when its mesh
+  was selected. A drag refused by a port moves nothing, where it panned the
+  page (every canvas). Port names and value cells stop growing at the size
+  of a compact node's port labels.
 - Not built: the expanded node is still one per session, not saved per page,
   and a compact Mesh Stack level has no double-click expand (NG-76a).
   Not hand-checked.

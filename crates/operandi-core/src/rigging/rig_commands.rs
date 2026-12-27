@@ -1398,8 +1398,11 @@ fn rig_unwire(e: &mut Editor, a: &Args) -> Out {
         .cloned()
         .ok_or(format!("No rig piece {piece}"))?;
     refuse_locked_wire(&p, &port)?;
+    let ports = super::rig_node_maps::wire_ports(&e.scene, piece, &port);
     e.anim_step("Delete Wire", |e| {
-        unwire(&mut e.scene, piece, &port).map(|()| true)
+        unwire(&mut e.scene, piece, &port)?;
+        super::rig_node_maps::keep(&mut e.scene, &ports);
+        Ok(true)
     })?;
     Ok(None)
 }

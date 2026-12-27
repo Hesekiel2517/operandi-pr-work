@@ -306,6 +306,41 @@ pub fn map_quietly(
     changed
 }
 
+/// The item ports at the ends of the wire `operandi.rig.unwire` takes off
+/// for `piece` and `port`: the item, its channel and its side.
+pub(crate) fn wire_ports(scene: &Scene, piece: u64, port: &str) -> Vec<(u64, String, MapAs)> {
+    let model = rig_schematic::build(scene);
+    let ends = |w: &rig_schematic::Wire| {
+        [
+            (w.from.clone(), w.from_port.clone(), MapAs::Output),
+            (w.to.clone(), w.to_port.clone(), MapAs::Input),
+        ]
+    };
+    model
+        .wires
+        .iter()
+        .filter(|w| w.piece == piece && (w.to_port == port || w.from_port == port))
+        .flat_map(ends)
+        .filter_map(|(node, channel, side)| {
+            let item = node.strip_prefix("item:")?.parse().ok()?;
+            Some((item, channel, side))
+        })
+        .collect()
+}
+
+/// Keeps the ports a deleted wire leaves behind (NG-128c): each one not
+/// shown on its side any more is mapped there, so only its ✕ takes it
+/// off. A port that is no channel (a constraint's own) has nothing to map.
+pub(crate) fn keep(scene: &mut Scene, ports: &[(u64, String, MapAs)]) {
+    for (item, channel, side) in ports {
+        let model = rig_schematic::build(scene);
+        if let Ok(p) = plan(scene, &model, *item, channel, *side) {
+            // A mapping alone unwires nothing, so it can't fail.
+            let _ = apply(scene, &p);
+        }
+    }
+}
+
 /// Takes item `item`'s channels `names` (and their parts) off its node
 /// map: a deleted user channel leaves no port behind on any page or
 /// level (Sylvain's QA, 2026-12-25).

@@ -545,7 +545,7 @@ impl CanvasState {
                     return vec![];
                 }
                 PortDrag::Refuse(message) => {
-                    self.gesture = pan;
+                    self.gesture = Gesture::Hold;
                     return vec![CanvasEvent::Refused(message)];
                 }
                 PortDrag::Pan => {
@@ -892,7 +892,7 @@ fn move_ended(
 /// rest of the selection when `id` is selected. None without the style's
 /// `group_moves`.
 fn movers(cx: &StepInput, id: &BoxId, mods: Modifiers) -> Vec<(BoxId, [f32; 2])> {
-    if !cx.style.group_moves {
+    if !cx.style.group_moves || cx.model.moves_alone.contains(id) {
         return vec![];
     }
     let ids: Vec<BoxId> = if mods.shift {

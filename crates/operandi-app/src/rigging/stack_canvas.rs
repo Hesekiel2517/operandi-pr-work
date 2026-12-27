@@ -41,9 +41,12 @@ use crate::node_canvas::model::{
 use crate::node_canvas::view::CanvasView;
 use crate::*;
 use eframe::egui::{Pos2, Rect};
+use operandi_core::mesh_stack_editor::OpRef;
 use operandi_core::nodes::graph_model::PortType;
 use operandi_core::rigging::node_rows;
-use operandi_core::stack_level::{self, MESH, StackGraph, StackNode, StackPort, StackWire};
+use operandi_core::stack_level::{
+    self, MESH, StackChain, StackGraph, StackNode, StackPort, StackWire,
+};
 use std::collections::BTreeSet;
 
 use super::stack_add::{AddTo, wire_id};
@@ -629,6 +632,41 @@ impl Operandi {
         }
     }
 
+    /// A click on a selection or falloff node picks its row in the Mesh
+    /// Operations list, so Properties shows its item (NG-287b). One that
+    /// several steps read is picked on the step already shown, else on
+    /// the first that reads it.
+    fn stack_input_clicked(&mut self, g: &StackGraph, item: u64, key: &str) {
+        let reads =
+            |c: &&StackChain| (c.ids.iter()).any(|id| stack_level::chain_key(c.port, *id) == key);
+        let shown = self.editor.meshop_row.and_then(|r| r.op);
+        let chains = || g.chains.iter().filter(reads);
+        let Some(chain) = chains()
+            .find(|c| Some(c.op) == shown)
+            .or_else(|| chains().next())
+        else {
+            return;
+        };
+        let Some(id) = key.rsplit(':').next().and_then(|i| i.parse::<u64>().ok()) else {
+            return;
+        };
+        if self.editor.stack_owner().map(|i| i.id) != Some(item) {
+            self.execute(&format!("select.item {item}"));
+        }
+        let op = OpRef { item, op: chain.op };
+        if chain.port != stack_level::SELECTION {
+            self.pick_op_falloff(op, id);
+            return;
+        }
+        // The row's place counts the empty rows the chain leaves out.
+        let row = self
+            .stack_op(op)
+            .and_then(|o| o.selection.iter().position(|l| l.item == id));
+        if let Some(n) = row {
+            self.pick_op_selection(op, n);
+        }
+    }
+
     pub(super) fn stack_event(
         &mut self,
         g: &StackGraph,
@@ -729,6 +767,8 @@ impl Operandi {
                         lines.push(format!("select.item {item}"));
                     }
                     lines.push(format!("select.item item:{row}"));
+                } else {
+                    self.stack_input_clicked(g, item, &node.0);
                 }
             }
             CanvasEvent::OpenLevel(id) => {

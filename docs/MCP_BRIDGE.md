@@ -1269,6 +1269,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `node` (string, required): The node: item:<id>, or on a stack level op:<step id> (a step's value).
   - `channel` (string, required): The channel: pos, pos.X, world, a user channel's name, or a step value's key (count, size.X).
   - `as` (string, required): input, output or none.
+  - `side` (string): With as:none, the side to take off: input or output (default both).
 - **`operandi.graph.group`** — Group the nodes, one undo step: nodes (and groups) that sit in the same group, or at the top, go into a new group there. The group's ports follow from the wires that cross its edge (NG-59), so the result never changes. Refused with fewer than two nodes or nodes from different groups.
   - `nodes` (string, required): Node or group keys, comma-separated: item:3,piece:7,group:12.
   - `name` (string): The group's name (Group, Group 2... by default).

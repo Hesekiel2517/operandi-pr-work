@@ -115,8 +115,8 @@ pub(crate) enum PortDrag {
     /// Pick up the wire arriving here, which comes from `from`; dropped
     /// on empty space it is disconnected.
     LiftWire { from: PortRef },
-    /// Refuse with this message (NE-05: mixing wires are locked); the
-    /// drag pans instead.
+    /// Refuse with this message (NE-05: mixing wires are locked), and
+    /// nothing moves until the button is let go.
     Refuse(String),
     /// Pan, with no message (the board's unwired inputs, D3 in the step 3
     /// plan).
@@ -367,6 +367,10 @@ pub(crate) struct CanvasModel {
     /// outputs downstream, whatever their wires face (a Mesh Stack's
     /// nodes: every wire runs along the chain; the mockup's Fixed sides).
     pub fixed_sides: std::collections::BTreeSet<BoxId>,
+    /// Boxes a drag moves on their own, whatever else is selected (a Mesh
+    /// Stack's nodes in its frame: picking one also selects the mesh, so
+    /// the frame, which must stay put).
+    pub moves_alone: std::collections::BTreeSet<BoxId>,
 }
 
 /// Lookups for one immutable canvas model. The model's vectors still

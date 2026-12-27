@@ -100,6 +100,8 @@ joins two ports of the same type:
 The Schematic's toolbar (see [The toolbar](../rigging/schematic.md#the-toolbar)) works on a stack too:
 
 - **Arrange** puts the selected boxes, or every box when none is selected, back where the graph lays them out by itself, forgetting where you moved them. It's one undo step. A selection or falloff box no step uses keeps its place, since it's only on the graph because of it.
+- Click a selection or falloff node to show its settings in Properties, as
+  clicking its row in the Mesh Stack list does.
 - **Fit** frames every box (Fit All) or the selected ones (Fit Selected), and the zoom goes back to 100% when you click it.
 - Flow, Mode, Select and Cut, Show and Pin are greyed for now: they work on rig pages.
 

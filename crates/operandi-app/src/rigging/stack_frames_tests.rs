@@ -1165,3 +1165,89 @@ fn ng178d_a_rig_wire_let_go_on_a_steps_plus_in_a_frame_links_the_picked_value() 
     let ok = a.history.log.records.back().is_some_and(|r| r.ok);
     assert!(ok, "{}", a.status);
 }
+
+/// The rig's stack with a selection linked to its first step, unfolded;
+/// the mesh, its step and the selection item's id and name.
+fn frame_with_selection() -> (Rig, u64, u64, u64, String) {
+    use operandi_core::mesh_stack_editor::{OpRef, SelOpEdit};
+    use operandi_core::meshop_selection::{SelKind, SelOp};
+    let (mut rig, id) = rig();
+    let e = &mut rig.s.a.editor;
+    e.dispatch(Command::MeshOpCreate("poly.extrude.item".into()))
+        .unwrap();
+    let op = (e.scene.item(id).unwrap().mesh_stack.as_ref().unwrap().ops)
+        .iter()
+        .find(|o| o.kind.takes_selection())
+        .expect("a step that takes a selection")
+        .id;
+    let (_, kind) = SelKind::menu().into_iter().next().unwrap();
+    e.dispatch(Command::MeshOpSelOp {
+        op: OpRef { item: id, op },
+        edit: SelOpEdit::Add(SelOp::new(kind)),
+    })
+    .unwrap();
+    let sel = e.scene.selection_items.items[0].clone();
+    unfold(&mut rig, id);
+    (rig, id, op, sel.id, sel.name)
+}
+
+/// Sylvain's QA, 2026-12-27: a selection node dragged in a frame moves
+/// itself, live; the rest of the stack stays where it is drawn.
+#[test]
+fn a_selection_node_dragged_in_a_frame_moves_alone_while_dragged() {
+    let (mut rig, _, _, _, name) = frame_with_selection();
+    let grab = text(&mut rig, &name);
+    click(&mut rig, grab);
+    let result = text(&mut rig, "Result");
+    let step = vec2(-10., 12.);
+    rig.frame(vec![Event::PointerMoved(grab)]);
+    rig.frame(vec![button(grab, LEFT, true, Modifiers::NONE)]);
+    for i in 1..=4 {
+        rig.frame(vec![Event::PointerMoved(grab + step * i as f32)]);
+    }
+    let end = grab + step * 4.;
+    let close = |a: Pos2, b: Pos2| (a - b).length() < 1.5;
+    let (sel_now, result_now) = (text(&mut rig, &name), text(&mut rig, "Result"));
+    assert!(
+        close(result_now, result),
+        "Result went {result:?} -> {result_now:?}"
+    );
+    assert!(
+        close(sel_now, end),
+        "the node is at {sel_now:?}, not {end:?}"
+    );
+    rig.frame(vec![button(end, LEFT, false, Modifiers::NONE)]);
+    rig.frame(vec![]);
+    rig.frame(vec![]);
+    let (sel_now, result_now) = (text(&mut rig, &name), text(&mut rig, "Result"));
+    assert!(
+        close(result_now, result),
+        "Result went {result:?} -> {result_now:?}"
+    );
+    assert!(
+        close(sel_now, end),
+        "the node landed at {sel_now:?}, not {end:?}"
+    );
+}
+
+/// Sylvain's QA, 2026-12-27: a click on a selection node shows that
+/// selection in Properties, as picking its row in the list does.
+#[test]
+fn ng287b_a_selection_node_in_a_frame_shows_its_selection_in_properties() {
+    let (mut rig, id, op, _, name) = frame_with_selection();
+    let other = rig.s.ids[2];
+    rig.s.a.execute(&format!("select.item {other}"));
+    rig.frame(vec![]);
+    let at = text(&mut rig, &name);
+    click(&mut rig, at);
+    let (r, n) = rig
+        .s
+        .a
+        .picked_row_alone()
+        .expect("a selection row is shown");
+    assert_eq!((r.item, r.op, n), (id, op, 0));
+    assert_eq!(
+        rig.s.a.row_tab_name(r, n),
+        Some(rig.s.a.properties_tab.clone())
+    );
+}

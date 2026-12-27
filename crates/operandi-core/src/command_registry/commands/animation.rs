@@ -1304,7 +1304,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .quiet()
         .operandi()
         .example("operandi.rig.workspaces"),
-    script("operandi.rig.unwire", Items, "Deletes a Schematic wire (RG-72): a link goes, a modifier input or output is unwired, a constraint loses that target.")
+    script("operandi.rig.unwire", Items, "Deletes a Schematic wire (RG-72): a link goes, a modifier input or output is unwired, a constraint loses that target. The items' ports stay on their nodes.")
         .on_editor(
             "Delete the wire at piece's port (a link: the link; a modifier: that input, or out; a constraint or dynamic parent: that target, the piece with its last), one undo step.",
             &[

@@ -309,11 +309,11 @@ fn a_lifted_wire_keeps_its_far_end_and_disconnects_on_empty_space() {
 }
 
 #[test]
-fn a_locked_port_refuses_and_the_drag_pans() {
+fn a_locked_port_refuses_and_the_drag_moves_nothing() {
     let mut rig = Rig::new(editable());
     let events = rig.drag(C_IN, C_IN + vec2(-40., 0.));
     assert_eq!(events, [CanvasEvent::Refused("locked".into())]);
-    assert_eq!(rig.view.pan, vec2(-40., 0.));
+    assert_eq!(rig.view.pan, vec2(0., 0.));
 }
 
 #[test]

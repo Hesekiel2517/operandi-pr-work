@@ -124,6 +124,7 @@ pub(crate) fn graph_model(g: &StoredGraph, selected: Option<usize>) -> CanvasMod
         links: vec![],
         carries: Default::default(),
         fixed_sides: Default::default(),
+        moves_alone: Default::default(),
     }
 }
 

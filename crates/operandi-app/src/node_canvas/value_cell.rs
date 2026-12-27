@@ -7,6 +7,7 @@
 //! The cell knows nothing of channels: the level hands it what to show
 //! and turns the [`CellEdit`] into its own command.
 use super::canvas::BoxFrame;
+use super::paint_fan::FAN_TEXT;
 use crate::*;
 
 /// Below this zoom a value is plain text and doesn't edit (the material
@@ -77,7 +78,8 @@ impl ValueCell {
     pub(crate) fn show(&self, ui: &mut Ui, f: &BoxFrame, id: Id) -> Option<CellEdit> {
         let zoom = f.transform.zoom;
         let rect = self.rect(f);
-        let font = FontId::proportional(TEXT * zoom);
+        // Never bigger on screen than a compact node's port labels.
+        let font = FontId::proportional((TEXT * zoom).min(FAN_TEXT));
         let live = zoom >= MIN_ZOOM && f.panel.contains_rect(rect);
         if let Some(why) = &self.locked {
             self.write(f, rect, &font, theme::weak_text());

@@ -910,6 +910,7 @@ impl Operandi {
         // A stack's wires all run along its chain: its ports keep the
         // flow's sides (the mockup's Fixed sides on a stack).
         built.model.fixed_sides.extend(carried.iter().cloned());
+        built.model.moves_alone.extend(carried.iter().cloned());
         built.model.carries.insert(BoxId::new(&key), carried);
         for w in built.model.wires.iter_mut() {
             for end in [&mut w.from, &mut w.to] {
