@@ -610,6 +610,26 @@ pub struct ShaderTree {
     pub node_views: std::collections::BTreeMap<NodeId, crate::node_view::GroupNodes>,
 }
 
+impl ShaderTree {
+    /// Whether this tree gives the same picture as `other`: the same but for
+    /// where the nodes of its MaterialX graphs sit, so tidying a graph
+    /// doesn't restart a render.
+    pub fn same_picture(&self, other: &Self) -> bool {
+        let Self {
+            nodes,
+            next_id,
+            outputs,
+            node_graphs,
+            node_views,
+        } = self;
+        *next_id == other.next_id
+            && *nodes == other.nodes
+            && *outputs == other.outputs
+            && *node_views == other.node_views
+            && node_graphs.same_picture(&other.node_graphs)
+    }
+}
+
 impl Default for ShaderTree {
     /// The default new-scene tree (§3), top to bottom under Render.
     fn default() -> Self {

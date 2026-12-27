@@ -494,6 +494,11 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String, String>
                 .and_then(|v| serde_json::to_string(&v).map_err(|e| e.to_string())),
         );
     }
+    if name == "operandi.graph.canConnect"
+        && let Some(value) = crate::nodes::graph_layer_commands::can_connect(e, a)
+    {
+        return Some(value.and_then(|v| serde_json::to_string(&v).map_err(|e| e.to_string())));
+    }
     let material = crate::nodes::material_graph_query::answer(e, name, a);
     let value = match (name, material) {
         (_, Some(value)) => value,

@@ -1,0 +1,796 @@
+//! Wires, new nodes and deleted nodes in a Node Material's MaterialX graph
+//! (J4): the part of [`super::graph_layer_edit`] that changes the graph's
+//! shape, and the rules for what may connect.
+//!
+//! MaterialX wants the two ends of a wire to have the same type, and an
+//! input to have a value or a wire, never both. So a wired input's own
+//! value waits in [`HELD_VALUE`], and is there again once the wire goes.
+//!
+//! MaterialX has no wire to one part of a port. `Noise.out.g` is an
+//! `extract` node behind the scenes and `Mix.fg.r` a `combine` node; the
+//! Schematic shows neither. They are made here when a part is wired and go
+//! with the last wire that needs them.
+use super::graph_layer_edit::{Editing, wired};
+use super::material_parts::{self, combine_name, end_type, extract_name, numbers, parts, split};
+use crate::Result;
+use crate::materialx::declared::{self, MULTI_OUTPUT};
+use crate::materialx::doc::{Port, parse};
+use crate::materialx::source::{Element, NodeAt};
+use std::collections::BTreeSet;
+
+/// Where a wired input keeps its own value, and its own type when the wire
+/// needed another. Not MaterialX's, so other applications skip them.
+const HELD_VALUE: &str = "operandi_value";
+const HELD_TYPE: &str = "operandi_type";
+/// The attributes that wire an input to something.
+const WIRE: [&str; 4] = ["nodename", "nodegraph", "output", "interfacename"];
+/// How the step of a new node starts; the rest is the node's name.
+pub(super) const ADD_LABEL: &str = "Add Node ";
+/// The most nodes one graph may have.
+const MAX_NODES: usize = crate::node_graph::MAX_GRAPH_NODES;
+
+/// Whether an element of a graph is its material: the end of the graph,
+/// always there.
+fn is_material(e: &Element) -> bool {
+    e.category() == "surfacematerial"
+}
+
+/// The parts of the value a `combine` node builds, when it is one that can
+/// stand for part wires: one number per part.
+fn combined(e: &Element) -> Option<&'static [&'static str]> {
+    let list = parts(&e.attr("type")?)?;
+    let numbers = e
+        .children()
+        .filter(|c| c.category() == "input")
+        .all(|c| c.attr("type").as_deref() == Some("float"));
+    (e.category() == format!("combine{}", list.len()) && numbers).then_some(list)
+}
+
+/// Whether an `extract` node can stand for a part wire: it is wired, and
+/// takes a part its source has.
+fn extracts(e: &Element) -> bool {
+    let Some(from) = e.port("input", "in") else {
+        return false;
+    };
+    let Some(list) = from.attr("type").and_then(|t| parts(&t)) else {
+        return false;
+    };
+    let part = match e.port("input", "index") {
+        None => Some(0),
+        Some(i) => i.attr("value").and_then(|v| v.trim().parse::<usize>().ok()),
+    };
+    e.category() == "extract"
+        && from.attr("nodename").is_some()
+        && part.is_some_and(|k| k < list.len())
+}
+
+/// The input of a `combine` node that builds part `k`.
+fn part_input(k: usize) -> String {
+    format!("in{}", k + 1)
+}
+
+/// What reads a node: an input of a node, or an output of the node graph
+/// around it.
+struct Reader {
+    /// `None` for the node graph's own output.
+    node: Option<String>,
+    port: String,
+}
+
+impl Editing {
+    /// The nodes and ports standing where `at` does.
+    fn siblings(&self, at: &NodeAt) -> impl Iterator<Item = &Element> {
+        self.source
+            .holder(at.nodegraph.as_deref())
+            .into_iter()
+            .flat_map(Element::children)
+    }
+
+    fn el(&self, at: &NodeAt) -> Result<&Element> {
+        self.element(at)?;
+        self.source
+            .node(at)
+            .ok_or_else(|| format!("There's no node free:{} on this level", at.name))
+    }
+
+    fn el_mut(&mut self, at: &NodeAt) -> Result<&mut Element> {
+        self.source
+            .node_mut(at)
+            .ok_or_else(|| format!("There's no node free:{} on this level", at.name))
+    }
+
+    /// Reads the text again after a change, for what the nodes declare.
+    fn refresh(&mut self) -> Result<()> {
+        self.doc = parse(&self.source.text())?;
+        Ok(())
+    }
+
+    /// Everything wired to `at`'s outputs.
+    fn readers(&self, at: &NodeAt) -> Vec<Reader> {
+        let reads = |p: &Element| {
+            ["nodename", "nodegraph"]
+                .iter()
+                .any(|a| p.attr(a).as_deref() == Some(&at.name))
+        };
+        let mut out = Vec::new();
+        for e in self.siblings(at) {
+            if e.category() == "output" {
+                if reads(e) {
+                    out.push(Reader {
+                        node: None,
+                        port: e.name(),
+                    });
+                }
+                continue;
+            }
+            for p in e.children().filter(|p| p.category() == "input") {
+                if reads(p) {
+                    out.push(Reader {
+                        node: Some(e.name()),
+                        port: p.name(),
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether `node`, or anything it reads, is `on`.
+    fn depends(&self, node: &NodeAt, on: &NodeAt) -> bool {
+        let mut seen = BTreeSet::new();
+        let mut todo = vec![node.name.clone()];
+        while let Some(name) = todo.pop() {
+            if name == on.name {
+                return true;
+            }
+            if !seen.insert(name.clone()) {
+                continue;
+            }
+            let Some(e) = self.siblings(on).find(|e| e.name() == name) else {
+                continue;
+            };
+            for p in e.children().filter(|p| p.category() == "input") {
+                todo.extend(["nodename", "nodegraph"].iter().filter_map(|a| p.attr(a)));
+            }
+        }
+        false
+    }
+
+    /// The `combine` node that builds input `input` of `at` from part
+    /// wires, if it has any.
+    pub(super) fn combine_for(&self, at: &NodeAt, input: &str) -> Option<NodeAt> {
+        let from = self.source.node(at)?.port("input", input)?;
+        let combine = NodeAt {
+            nodegraph: at.nodegraph.clone(),
+            name: from.attr("nodename")?,
+        };
+        let e = self.source.node(&combine)?;
+        combined(e)?;
+        (self.readers(&combine).len() == 1).then_some(combine)
+    }
+
+    /// Input `input` of `at`, or the input of the hidden node behind it
+    /// when it names a part that is wired apart from the others. `None`
+    /// when no part of the port is.
+    pub(super) fn part_end(
+        &self,
+        at: &NodeAt,
+        port: &Port,
+        part: &str,
+    ) -> Option<(NodeAt, String)> {
+        let k = parts(&port.ty)?.iter().position(|p| *p == part)?;
+        Some((self.combine_for(at, &port.name)?, part_input(k)))
+    }
+
+    /// The names of the hidden nodes that something reads now.
+    fn hidden(&self, at: &NodeAt) -> BTreeSet<String> {
+        self.siblings(at)
+            .filter(|e| {
+                let readers = || {
+                    self.readers(&NodeAt {
+                        nodegraph: at.nodegraph.clone(),
+                        name: e.name(),
+                    })
+                    .len()
+                };
+                (extracts(e) && readers() > 0) || (combined(e).is_some() && readers() == 1)
+            })
+            .map(Element::name)
+            .collect()
+    }
+
+    /// Takes out those of `hidden` that nothing reads any more: with their
+    /// wire gone nobody would see them.
+    fn sweep(&mut self, at: &NodeAt, mut hidden: BTreeSet<String>) {
+        loop {
+            let gone = hidden.iter().find(|name| {
+                let node = NodeAt {
+                    nodegraph: at.nodegraph.clone(),
+                    name: (*name).clone(),
+                };
+                self.source.node(&node).is_some() && self.readers(&node).is_empty()
+            });
+            let Some(gone) = gone.cloned() else { return };
+            hidden.remove(&gone);
+            if let Some(h) = self.source.holder_mut(at.nodegraph.as_deref()) {
+                h.remove(|e| e.name() == gone);
+            }
+        }
+    }
+
+    /// A name nothing on `at`'s level has: `base`, or `base2`, `base3`...
+    pub(super) fn free_name(&self, nodegraph: Option<&str>, base: &str) -> String {
+        let taken: BTreeSet<String> = self
+            .source
+            .holder(nodegraph)
+            .into_iter()
+            .flat_map(Element::children)
+            .map(Element::name)
+            .collect();
+        std::iter::once(base.to_string())
+            .chain((2..).map(|i| format!("{base}{i}")))
+            .find(|n| !taken.contains(n))
+            .expect("one of endless names is free")
+    }
+
+    /// Puts a new node after the others of `nodegraph`, before its outputs
+    /// or the material.
+    fn put(&mut self, nodegraph: Option<&str>, new: Element) -> Result<()> {
+        if self.siblings_count(nodegraph) >= MAX_NODES {
+            return Err("This graph has too many nodes".into());
+        }
+        let indent = match nodegraph {
+            None => String::new(),
+            Some(_) => self.source.indent(None),
+        };
+        let holder = self
+            .source
+            .holder_mut(nodegraph)
+            .ok_or("There's no such group in this graph any more")?;
+        holder.insert_after(
+            new,
+            |e| !is_material(e) && e.category() != "output",
+            &indent,
+        );
+        Ok(())
+    }
+
+    fn siblings_count(&self, nodegraph: Option<&str>) -> usize {
+        self.source
+            .holder(nodegraph)
+            .map_or(0, |h| h.children().count())
+    }
+
+    /// The type output `output` of `at` gives, whole.
+    fn output_type(&self, at: &NodeAt, output: &str) -> Result<String> {
+        if is_material(self.el(at)?) {
+            return Err(format!(
+                "{} is where the graph ends: nothing comes out of it",
+                at.name
+            ));
+        }
+        let el = self.element(at)?;
+        let found = match declared::of(&self.doc, el) {
+            Some(d) => d.output(output).map(|p| p.ty.clone()),
+            // A node this build doesn't know still says its one type.
+            None => (output == "out" && !el.ty.is_empty() && el.ty != MULTI_OUTPUT)
+                .then(|| el.ty.clone()),
+        };
+        found.ok_or_else(|| format!("{} has no output {output}", at.name))
+    }
+
+    /// Connects `from`'s `output` to `to`'s `input`; either may name a part
+    /// (`out.g`). A wire already there is replaced.
+    pub(super) fn connect(
+        &mut self,
+        from: &NodeAt,
+        output: &str,
+        to: &NodeAt,
+        input: &str,
+    ) -> Result<String> {
+        let (out, out_part) = split(output);
+        let (inp, in_part) = split(input);
+        let gives = end_type(
+            &self.output_type(from, out)?,
+            out_part,
+            &format!("{}'s {out}", from.name),
+        )?;
+        let (port, own) = self.input(to, inp)?;
+        let takes = end_type(&port.ty, in_part, &format!("{}'s {inp}", to.name))?;
+        if from.nodegraph != to.nodegraph {
+            return Err("Wires stay on one level: those nodes aren't on the same one".into());
+        }
+        if self.depends(from, to) {
+            return Err(format!(
+                "That wire would make a loop: {} already feeds {}",
+                to.name, from.name
+            ));
+        }
+        let mut retyped = false;
+        if gives != takes {
+            retyped = in_part.is_none() && self.has_variant(to, inp, &gives)?;
+            if !retyped {
+                return Err(format!(
+                    "{}'s {output} gives a {gives} and {}'s {input} takes a {takes}",
+                    from.name, to.name
+                ));
+            }
+        }
+        let hidden = self.hidden(to);
+        // The end of the wire: the input itself, or its part's.
+        let (end, end_port) = match in_part {
+            Some(part) => match self.part_end(to, &port, part) {
+                Some(end) => end,
+                None if own.as_ref().is_some_and(wired) => {
+                    return Err(material_parts::under_whole(
+                        &format!("{}.{input}", to.name),
+                        inp,
+                    ));
+                }
+                None => {
+                    self.split_input(to, &port, own.as_ref())?;
+                    self.part_end(to, &port, part)
+                        .ok_or("That part can't be wired")?
+                }
+            },
+            None => {
+                self.join_parts(to, inp)?;
+                (to.clone(), inp.to_string())
+            }
+        };
+        let source = match out_part {
+            Some(part) => (self.extract(from, out, part)?, "out".to_string()),
+            None => (from.clone(), out.to_string()),
+        };
+        self.set_wire(&source.0, &source.1, &end, &end_port, &gives, retyped)?;
+        self.sweep(to, hidden);
+        Ok(format!("Connect {} > {}.{input}", from.name, to.name))
+    }
+
+    /// Whether `at`'s kind of node also comes with input `input` of type
+    /// `ty`, its other inputs and its output as they are.
+    fn has_variant(&self, at: &NodeAt, input: &str, ty: &str) -> Result<bool> {
+        let mut el = self.element(at)?.clone();
+        if el.category == "nodegraph" {
+            return Ok(false);
+        }
+        el.attrs.remove("nodedef");
+        match el.inputs.iter_mut().find(|p| p.name == input) {
+            Some(p) => p.ty = ty.to_string(),
+            None => el.inputs.push(Port {
+                name: input.to_string(),
+                ty: ty.to_string(),
+                ..Port::default()
+            }),
+        }
+        let Some(d) = declared::of(&self.doc, &el) else {
+            return Ok(false);
+        };
+        Ok(el
+            .inputs
+            .iter()
+            .all(|p| d.input(&p.name).is_some_and(|i| i.ty == p.ty)))
+    }
+
+    /// Writes the wire on input `input` of `to`, whose own value waits
+    /// under it.
+    fn set_wire(
+        &mut self,
+        from: &NodeAt,
+        output: &str,
+        to: &NodeAt,
+        input: &str,
+        ty: &str,
+        retyped: bool,
+    ) -> Result<()> {
+        let source = self.el(from)?;
+        let is_group = source.category() == "nodegraph";
+        let several = source.attr("type").as_deref() == Some(MULTI_OUTPUT);
+        let indent = self.source.indent(to.nodegraph.as_deref());
+        let node = self.el_mut(to)?;
+        if retyped {
+            node.remove_attr("nodedef");
+        }
+        if node.port("input", input).is_none() {
+            let new = Element::new("input", &[("name", input), ("type", ty)]);
+            node.insert(new, &["input"], &indent);
+        }
+        let p = node.port_mut("input", input).expect("just added");
+        for a in WIRE {
+            p.remove_attr(a);
+        }
+        p.rename_attr("value", HELD_VALUE);
+        if let Some(old) = p.attr("type").filter(|t| t != ty) {
+            if p.attr(HELD_TYPE).is_none() {
+                p.set_attr(HELD_TYPE, &old);
+            }
+            p.set_attr("type", ty);
+        }
+        p.set_attr(if is_group { "nodegraph" } else { "nodename" }, &from.name);
+        if is_group || several {
+            p.set_attr("output", output);
+        }
+        Ok(())
+    }
+
+    /// Takes the wire off input `input` of `at`; its own value applies
+    /// again, or the default.
+    fn clear_wire(&mut self, at: &NodeAt, input: &str) -> Result<()> {
+        let default = match self.input(at, input) {
+            Ok((port, _)) => port.value,
+            Err(_) => None,
+        };
+        let p = self
+            .el_mut(at)?
+            .port_mut("input", input)
+            .ok_or_else(|| format!("{} has no input {input}", at.name))?;
+        for a in WIRE {
+            p.remove_attr(a);
+        }
+        if let Some(ty) = p.attr(HELD_TYPE) {
+            p.set_attr("type", &ty);
+            p.remove_attr(HELD_TYPE);
+        }
+        if !p.rename_attr(HELD_VALUE, "value") {
+            self.source.reset_value(at, input, default.as_deref())?;
+        }
+        Ok(())
+    }
+
+    /// Gives input `port` of `at` a `combine` node, its parts' own values
+    /// in it, so each part can be wired.
+    fn split_input(&mut self, at: &NodeAt, port: &Port, own: Option<&Port>) -> Result<()> {
+        let list = parts(&port.ty).ok_or_else(|| format!("{} doesn't split", port.name))?;
+        let value = own
+            .and_then(|p| p.value.clone())
+            .or_else(|| port.value.clone())
+            .unwrap_or_default();
+        let nodegraph = at.nodegraph.as_deref();
+        let name = self.free_name(nodegraph, &combine_name(&at.name, &port.name));
+        let tag = format!("combine{}", list.len());
+        let mut combine = Element::new(&tag, &[("name", &name), ("type", &port.ty)]);
+        let mut indent = self.source.indent(nodegraph);
+        for (k, v) in numbers(&value, list.len()).iter().enumerate() {
+            let (name, v) = (part_input(k), v.to_string());
+            let input = Element::new(
+                "input",
+                &[("name", &name), ("type", "float"), ("value", &v)],
+            );
+            combine.insert(input, &["input"], &indent);
+        }
+        indent.clear();
+        self.put(nodegraph, combine)?;
+        self.refresh()?;
+        let combine = NodeAt {
+            nodegraph: at.nodegraph.clone(),
+            name,
+        };
+        self.set_wire(&combine, "out", at, &port.name, &port.ty, false)
+    }
+
+    /// Puts input `input` of `at` together again when it is wired part by
+    /// part: the wires go, and the parts' own values are its value.
+    fn join_parts(&mut self, at: &NodeAt, input: &str) -> Result<()> {
+        let Some(combine) = self.combine_for(at, input) else {
+            return Ok(());
+        };
+        let wired: Vec<String> = self
+            .el(&combine)?
+            .children()
+            .filter(|p| p.attr("nodename").is_some() || p.attr("nodegraph").is_some())
+            .map(Element::name)
+            .collect();
+        for p in wired {
+            self.clear_wire(&combine, &p)?;
+        }
+        self.collapse(at, input)
+    }
+
+    /// Takes the `combine` node away from input `input` of `at` once none
+    /// of its parts is wired.
+    fn collapse(&mut self, at: &NodeAt, input: &str) -> Result<()> {
+        let Some(combine) = self.combine_for(at, input) else {
+            return Ok(());
+        };
+        let e = self.el(&combine)?;
+        let Some(list) = combined(e) else {
+            return Ok(());
+        };
+        let inputs: Vec<&Element> = e.children().collect();
+        if inputs
+            .iter()
+            .any(|p| WIRE.iter().any(|a| p.attr(a).is_some()))
+        {
+            return Ok(());
+        }
+        let own: Vec<f64> = (0..list.len())
+            .map(|k| {
+                e.port("input", &part_input(k))
+                    .and_then(|p| p.attr("value")?.trim().parse().ok())
+                    .unwrap_or(0.)
+            })
+            .collect();
+        let ty = e.attr("type").unwrap_or_default();
+        self.clear_wire(at, input)?;
+        let holder = self.source.holder_mut(at.nodegraph.as_deref());
+        if let Some(h) = holder {
+            h.remove(|e| e.name() == combine.name);
+        }
+        self.refresh()?;
+        let (port, now) = self.input(at, input)?;
+        let value = now.and_then(|p| p.value).or(port.value).unwrap_or_default();
+        if numbers(&value, list.len()) != own {
+            let text: Vec<String> = own.iter().map(f64::to_string).collect();
+            self.source.set_value(at, input, &ty, &text.join(", "))?;
+        }
+        Ok(())
+    }
+
+    /// The `extract` node that takes part `part` of `from`'s output, made
+    /// if there is none.
+    fn extract(&mut self, from: &NodeAt, output: &str, part: &str) -> Result<NodeAt> {
+        let ty = self.output_type(from, output)?;
+        let k = parts(&ty)
+            .and_then(|l| l.iter().position(|p| *p == part))
+            .ok_or_else(|| format!("{output} has no part {part}"))?;
+        let here = |name: String| NodeAt {
+            nodegraph: from.nodegraph.clone(),
+            name,
+        };
+        let found = self.siblings(from).find(|e| {
+            let Some(p) = e.port("input", "in") else {
+                return false;
+            };
+            let index = e
+                .port("input", "index")
+                .and_then(|i| i.attr("value")?.trim().parse().ok());
+            extracts(e)
+                && p.attr("nodename").as_deref() == Some(&from.name)
+                && p.attr("output").is_none_or(|o| o == output)
+                && index.unwrap_or(0) == k
+        });
+        if let Some(e) = found {
+            return Ok(here(e.name()));
+        }
+        let nodegraph = from.nodegraph.as_deref();
+        let name = self.free_name(nodegraph, &extract_name(&from.name, output, part));
+        let mut new = Element::new("extract", &[("name", &name), ("type", "float")]);
+        let indent = self.source.indent(nodegraph);
+        let (index, ty) = (k.to_string(), ty.as_str());
+        new.insert(
+            Element::new("input", &[("name", "in"), ("type", ty)]),
+            &["input"],
+            &indent,
+        );
+        new.insert(
+            Element::new(
+                "input",
+                &[("name", "index"), ("type", "integer"), ("value", &index)],
+            ),
+            &["input"],
+            &indent,
+        );
+        self.put(nodegraph, new)?;
+        let new = here(name);
+        self.set_wire(from, output, &new, "in", ty, false)?;
+        self.refresh()?;
+        Ok(new)
+    }
+
+    /// Takes the wires off several inputs; each may name a part.
+    pub(super) fn disconnect(&mut self, ends: &[(NodeAt, String)]) -> Result<String> {
+        let mut seen: Vec<&(NodeAt, String)> = Vec::new();
+        for end in ends {
+            if seen.contains(&end) {
+                continue;
+            }
+            seen.push(end);
+            self.disconnect_one(&end.0, &end.1)?;
+            self.refresh()?;
+        }
+        match seen.as_slice() {
+            [] => Err("Give the inputs to disconnect".into()),
+            [(node, input)] => Ok(format!("Disconnect {}.{input}", node.name)),
+            several => Ok(format!("Cut {} Wires", several.len())),
+        }
+    }
+
+    fn disconnect_one(&mut self, at: &NodeAt, input: &str) -> Result<()> {
+        let no_wire = || format!("{}'s {input} has no wire", at.name);
+        let (whole, part) = split(input);
+        let (port, own) = self.input(at, whole)?;
+        end_type(&port.ty, part, &format!("{}'s {whole}", at.name))?;
+        let hidden = self.hidden(at);
+        if let Some(part) = part {
+            let (combine, end) = self.part_end(at, &port, part).ok_or_else(no_wire)?;
+            if !self.is_wired(&combine, &end) {
+                return Err(no_wire());
+            }
+            self.clear_wire(&combine, &end)?;
+            self.collapse(at, whole)?;
+        } else if self.combine_for(at, whole).is_some() {
+            self.join_parts(at, whole)?;
+        } else if own.as_ref().is_some_and(wired) {
+            self.clear_wire(at, whole)?;
+        } else {
+            return Err(no_wire());
+        }
+        self.sweep(at, hidden);
+        Ok(())
+    }
+
+    fn is_wired(&self, at: &NodeAt, input: &str) -> bool {
+        self.source
+            .node(at)
+            .and_then(|e| e.port("input", input))
+            .is_some_and(|p| WIRE.iter().any(|a| p.attr(a).is_some()))
+    }
+
+    /// Deletes nodes with their wires.
+    pub(super) fn delete(&mut self, nodes: &[NodeAt]) -> Result<String> {
+        for n in nodes {
+            if is_material(self.el(n)?) {
+                return Err(format!("{} is where the graph ends, so it stays", n.name));
+            }
+        }
+        for n in nodes {
+            // Named twice, or gone with another.
+            if self.source.node(n).is_none() {
+                continue;
+            }
+            let hidden = self.hidden(n);
+            self.delete_one(n)?;
+            self.sweep(n, hidden);
+            self.refresh()?;
+        }
+        match nodes {
+            [] => Err("Give the nodes to delete".into()),
+            [one] => Ok(format!("Delete Node {}", one.name)),
+            _ => Ok("Delete Nodes".into()),
+        }
+    }
+
+    fn delete_one(&mut self, at: &NodeAt) -> Result<()> {
+        for reader in self.readers(at) {
+            let Some(name) = reader.node else {
+                // An output of the group reads nothing until it is wired
+                // again.
+                let holder = self.source.holder_mut(at.nodegraph.as_deref());
+                if let Some(p) = holder.and_then(|h| h.port_mut("output", &reader.port)) {
+                    for a in WIRE {
+                        p.remove_attr(a);
+                    }
+                }
+                continue;
+            };
+            let node = NodeAt {
+                nodegraph: at.nodegraph.clone(),
+                name,
+            };
+            // A hidden node goes with the wire it stands for.
+            if self.source.node(&node).is_some_and(extracts) {
+                self.delete_one(&node)?;
+                continue;
+            }
+            self.clear_wire(&node, &reader.port)?;
+            let combines = self
+                .source
+                .node(&node)
+                .is_some_and(|e| combined(e).is_some());
+            if combines
+                && let [
+                    Reader {
+                        node: Some(to),
+                        port,
+                    },
+                ] = self.readers(&node).as_slice()
+            {
+                let to = NodeAt {
+                    nodegraph: at.nodegraph.clone(),
+                    name: to.clone(),
+                };
+                self.collapse(&to, port)?;
+            }
+        }
+        if let Some(h) = self.source.holder_mut(at.nodegraph.as_deref()) {
+            h.remove(|e| e.category() != "output" && e.name() == at.name);
+        }
+        Ok(())
+    }
+
+    /// Adds a node of a listed kind at a place in MaterialX units, named
+    /// `name` or after its kind.
+    pub(super) fn add(
+        &mut self,
+        nodegraph: Option<&str>,
+        category: &str,
+        ty: &str,
+        name: Option<&str>,
+        at: [f64; 2],
+    ) -> Result<String> {
+        let kind = listed(category, ty)?;
+        let name = match name {
+            None => self.free_name(nodegraph, &base_name(kind.label)),
+            Some(n) => {
+                check_name(n)?;
+                if self.free_name(nodegraph, n) != n {
+                    return Err(format!("This level already has something called {n}"));
+                }
+                n.to_string()
+            }
+        };
+        let (x, y) = (place_text(at[0])?, place_text(at[1])?);
+        let mut attrs = vec![("name", name.as_str()), ("type", ty)];
+        // The definition is only written when the node alone would be read
+        // as another one.
+        let alone = crate::materialx::doc::Element {
+            category: category.into(),
+            ty: ty.into(),
+            ..Default::default()
+        };
+        if declared::of(&self.doc, &alone).is_none_or(|d| d.def != kind.nodedef) {
+            attrs.push(("nodedef", kind.nodedef));
+        }
+        attrs.extend([("xpos", x.as_str()), ("ypos", y.as_str())]);
+        self.put(nodegraph, Element::new(category, &attrs))?;
+        Ok(format!("{ADD_LABEL}{name}"))
+    }
+
+    /// Moves nodes to places in MaterialX units.
+    pub(super) fn place(&mut self, places: &[(NodeAt, [f64; 2])]) -> Result<String> {
+        for (node, at) in places {
+            let (x, y) = (place_text(at[0])?, place_text(at[1])?);
+            self.el(node)?;
+            let e = self.el_mut(node)?;
+            for (axis, text) in [("xpos", x), ("ypos", y)] {
+                let same = e
+                    .attr(axis)
+                    .and_then(|old| old.trim().parse::<f64>().ok())
+                    .is_some_and(|old| text.parse() == Ok(old));
+                if !same {
+                    e.set_attr(axis, &text);
+                }
+            }
+        }
+        match places {
+            [] => Err("Give the nodes to move".into()),
+            [_] => Ok("Move Node".into()),
+            _ => Ok("Move Nodes".into()),
+        }
+    }
+}
+
+/// The kind of node `category` with output `ty` on the list of nodes people
+/// can add. All of them are standard MaterialX.
+pub(super) fn listed(category: &str, ty: &str) -> Result<&'static super::node_view::Kind> {
+    super::node_view::kind(category, ty)
+        .ok_or_else(|| format!("{category} ({ty}) isn't on the list of nodes to add"))
+}
+
+/// A new node's name, from its kind's label.
+fn base_name(label: &str) -> String {
+    label.chars().filter(char::is_ascii_alphanumeric).collect()
+}
+
+/// MaterialX names are letters, digits and underscores.
+pub(super) fn check_name(name: &str) -> Result<()> {
+    let good = name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && !name.is_empty();
+    good.then_some(()).ok_or_else(|| {
+        format!(
+            "\"{name}\" can't be a node's name: use letters, digits and _, and start with a letter"
+        )
+    })
+}
+
+/// A position as MaterialX writes it.
+fn place_text(v: f64) -> Result<String> {
+    /// Four decimals of a unit about a node wide: finer than a pixel.
+    const STEPS: f64 = 10_000.;
+    if !v.is_finite() {
+        return Err("A place must be two finite numbers".into());
+    }
+    // Adding zero turns -0 into 0.
+    Ok(((v * STEPS).round() / STEPS + 0.).to_string())
+}

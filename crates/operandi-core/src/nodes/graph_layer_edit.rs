@@ -1,4 +1,5 @@
-//! Edits of a Node Material layer's MaterialX graph (J3).
+//! Edits of a Node Material layer's MaterialX graph (J3, J4). Wires, new and
+//! deleted nodes are in `graph_layer_wires.rs`.
 //!
 //! The graph's text is the only copy there is (`MaterialXGraph::text`), so
 //! an edit reads it, checks what is asked against what the nodes declare,
@@ -12,6 +13,7 @@ use crate::materialx::declared::{self, Declared};
 use crate::materialx::doc::{Document, Element, Port};
 use crate::materialx::source::{NodeAt, Source};
 use crate::node_graph::MaterialXGraph;
+use crate::nodes::material_parts;
 use crate::shader_tree::{NodeKind, ShaderTree};
 
 /// One change to a graph.
@@ -25,6 +27,30 @@ pub enum GraphEdit {
         input: String,
         value: Option<String>,
     },
+    /// Wires `from`'s `output` into `to`'s `input`, replacing the wire
+    /// there. Either port may name a part of itself (`out.g`, `fg.r`).
+    Connect {
+        from: NodeAt,
+        output: String,
+        to: NodeAt,
+        input: String,
+    },
+    /// Takes the wires off these inputs, so their own values apply again:
+    /// one wire, or all a cut line crossed.
+    Disconnect(Vec<(NodeAt, String)>),
+    /// A new node of a listed kind (`noise3d`, `color3`), at a place in
+    /// MaterialX units. Without a name it is named after its kind.
+    Add {
+        nodegraph: Option<String>,
+        category: String,
+        ty: String,
+        name: Option<String>,
+        at: [f64; 2],
+    },
+    /// Deletes nodes with their wires.
+    Delete(Vec<NodeAt>),
+    /// Moves nodes to places in MaterialX units. The picture stays the same.
+    Move(Vec<(NodeAt, [f64; 2])>),
 }
 
 /// Where an edit stands in a mouse gesture. A gesture is one undo step
@@ -47,14 +73,14 @@ fn key(node: &NodeAt) -> String {
 
 /// An edit's view of the graph: what its nodes declare, and the text to
 /// change.
-struct Editing {
-    doc: Document,
-    source: Source,
+pub(super) struct Editing {
+    pub(super) doc: Document,
+    pub(super) source: Source,
 }
 
 impl Editing {
     /// The element of `node`: a node, or a node graph as a node.
-    fn element(&self, node: &NodeAt) -> Result<&Element> {
+    pub(super) fn element(&self, node: &NodeAt) -> Result<&Element> {
         let found = match &node.nodegraph {
             None => self.doc.element(&node.name),
             Some(g) => self
@@ -73,7 +99,7 @@ impl Editing {
     }
 
     /// Input `input` of `node` as declared, and as the node has it now.
-    fn input(&self, node: &NodeAt, input: &str) -> Result<(Port, Option<Port>)> {
+    pub(super) fn input(&self, node: &NodeAt, input: &str) -> Result<(Port, Option<Port>)> {
         let own = self.element(node)?.input(input).cloned();
         let declared = match self.declared(node) {
             Ok(d) => d.input(input).cloned(),
@@ -88,6 +114,12 @@ impl Editing {
     }
 
     fn set_value(&mut self, node: &NodeAt, input: &str, value: Option<&str>) -> Result<String> {
+        let label = format!("Edit {} {input}", node.name);
+        let (whole, part) = material_parts::split(input);
+        if part.is_some() || self.combine_for(node, whole).is_some() {
+            self.set_parts(node, whole, part, value)?;
+            return Ok(label);
+        }
         let (port, own) = self.input(node, input)?;
         if let Some(p) = &own {
             if let Some(from) = &p.interfacename {
@@ -119,12 +151,69 @@ impl Editing {
                 .source
                 .reset_value(node, input, port.value.as_deref())?,
         }
-        Ok(format!("Edit {} {input}", node.name))
+        Ok(label)
+    }
+
+    /// A value for one part of input `input`, or for the whole of one whose
+    /// parts are wired apart: those keep their wires.
+    fn set_parts(
+        &mut self,
+        node: &NodeAt,
+        input: &str,
+        part: Option<&str>,
+        value: Option<&str>,
+    ) -> Result<()> {
+        let (port, own) = self.input(node, input)?;
+        material_parts::end_type(&port.ty, part, &format!("{}'s {input}", node.name))?;
+        let list = material_parts::parts(&port.ty).unwrap_or_default();
+        let given = match value {
+            Some(v) if part.is_some() => tidy_value("float", v)?,
+            Some(v) => tidy_value(&port.ty, v)?,
+            None => port.value.clone().unwrap_or_default(),
+        };
+        let given = material_parts::numbers(&given, list.len());
+        let split = self.combine_for(node, input).is_some();
+        if !split {
+            let now = own.as_ref().and_then(|p| p.value.clone()).or(port.value);
+            let mut now = material_parts::numbers(&now.unwrap_or_default(), list.len());
+            for (k, p) in list.iter().enumerate() {
+                if part == Some(*p) {
+                    now[k] = given[k];
+                }
+            }
+            let text: Vec<String> = now.iter().map(f64::to_string).collect();
+            return self
+                .set_value(node, input, Some(&text.join(", ")))
+                .map(|_| ());
+        }
+        for (k, p) in list.iter().enumerate() {
+            if part.is_some_and(|only| only != *p) {
+                continue;
+            }
+            let Some((combine, end)) = self.part_end(node, &port, p) else {
+                continue;
+            };
+            let is_wired = self.input(&combine, &end)?.1.as_ref().is_some_and(wired);
+            match (is_wired, part) {
+                (true, Some(_)) => {
+                    return Err(format!(
+                        "{}'s {input}.{p} is wired: unplug it to give it a value",
+                        node.name
+                    ));
+                }
+                (true, None) => {}
+                (false, _) => {
+                    let text = given[k].to_string();
+                    self.source.set_value(&combine, &end, "float", &text)?;
+                }
+            }
+        }
+        Ok(())
     }
 }
 
 /// Whether a port takes its value from another node.
-fn wired(p: &Port) -> bool {
+pub(super) fn wired(p: &Port) -> bool {
     p.nodename.is_some() || p.nodegraph.is_some() || p.output.is_some()
 }
 
@@ -156,6 +245,22 @@ impl MaterialXGraph {
             GraphEdit::SetValue { node, input, value } => {
                 e.set_value(node, input, value.as_deref())?
             }
+            GraphEdit::Connect {
+                from,
+                output,
+                to,
+                input,
+            } => e.connect(from, output, to, input)?,
+            GraphEdit::Disconnect(ends) => e.disconnect(ends)?,
+            GraphEdit::Add {
+                nodegraph,
+                category,
+                ty,
+                name,
+                at,
+            } => e.add(nodegraph.as_deref(), category, ty, name.as_deref(), *at)?,
+            GraphEdit::Delete(nodes) => e.delete(nodes)?,
+            GraphEdit::Move(places) => e.place(places)?,
         };
         Ok((self.with_source(&e.source)?, label))
     }

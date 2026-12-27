@@ -204,6 +204,11 @@ impl Element {
         self.attrs.retain(|a| a.name != name);
         self.attrs.len() != before
     }
+    /// Renames an attribute where it stands; whether it was there.
+    pub fn rename_attr(&mut self, name: &str, to: &str) -> bool {
+        let found = self.attrs.iter_mut().find(|a| a.name == name);
+        found.map(|a| a.name = to.to_string()).is_some()
+    }
     fn items(&self) -> &[Item] {
         self.body.as_ref().map_or(&[], |b| &b.items)
     }
@@ -235,6 +240,11 @@ impl Element {
     /// or first when there is none, on a line of its own if its
     /// neighbours have one. `indent` is this element's own indentation.
     pub fn insert(&mut self, child: Element, after: &[&str], indent: &str) {
+        self.insert_after(child, |e| after.contains(&e.category()), indent);
+    }
+
+    /// [`Self::insert`] after the last element `after` says.
+    pub fn insert_after(&mut self, child: Element, after: impl Fn(&Element) -> bool, indent: &str) {
         let close = format!("</{}>", self.tag);
         if self.body.is_none() {
             self.tail.clear();
@@ -260,7 +270,7 @@ impl Element {
         let last = body
             .items
             .iter()
-            .rposition(|i| matches!(i, Item::Element(e) if after.contains(&e.category())));
+            .rposition(|i| matches!(i, Item::Element(e) if after(e)));
         let first = body.items.iter().position(is_element);
         // The white space its neighbour is indented by.
         let space = last
