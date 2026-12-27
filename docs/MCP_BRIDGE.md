@@ -2551,6 +2551,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.nodeMaterial.import`** — Import a node graph file (JSON) as Node Material layers, placed as Add Layer places one; all or nothing per material. One undo step.
   - `filename` (string, required): The node graph file.
   - `layer` (integer): A shader-tree layer the new layers go next to; default as Add Layer with nothing selected.
+- **`operandi.nodeMaterial.makeUnique`** — Give a Node Material layer its own copy of the graph it shares with other layers, one undo step. Refused when no other layer uses the graph.
+  - `layer` (integer, required): The Node Material layer's id (shader_tree_get lists layers).
 - **`operandi.nodeMaterial.setDefault`** — Set a node graph's shared exposed default (layers without their own value follow), one undo step; value "?" answers the current default.
   - `graph` (integer, required): The graph's id (shader_tree_get lists node graphs).
   - `input` (string, required): The exposed input's name, e.g. Tint.
