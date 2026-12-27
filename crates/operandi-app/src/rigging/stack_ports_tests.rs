@@ -262,3 +262,38 @@ fn ng288c_a_cut_across_a_value_wire_removes_its_link() {
     let g = stack_level::build(&app.editor, mesh).unwrap();
     assert!(g.wires.iter().any(|w| w.to_port == key));
 }
+
+/// Jason's review of #2456: the ✕ unmaps a port and deletes its wires, so
+/// a value driving something outside the stack doesn't offer it.
+#[test]
+fn ng288c_a_value_wired_outside_the_stack_has_no_remove_button() {
+    let (mut app, mesh, op, locator) = setup();
+    let step = format!("op:{op}");
+    event(&mut app, mesh, click(&step, Side::Output));
+    let pick = app.schematic.pick.take().expect("the menu opened");
+    let name = pick_rows(&app.editor.scene, &pick)[0].name.clone();
+    app.stack_run(vec![pick_line(&pick, &name)]);
+    let offered = |app: &crate::Operandi| {
+        let g = stack_level::build(&app.editor, mesh).unwrap();
+        let found = std::cell::Cell::new(false);
+        eframe::egui::__run_test_ui(|ui| {
+            let none = Default::default();
+            let mut model = super::stack_canvas::stack_model(ui, &g, &none, None, None, &[]);
+            super::stack_ports::keep_wired(&app.editor.scene, &g, &mut model);
+            let node = model.boxes.iter().find(|b| b.id.0 == step).unwrap();
+            let port = node.ports.iter().find(|p| p.name == name);
+            found.set(port.expect("the port shows").removable);
+        });
+        found.get()
+    };
+    assert!(offered(&app), "mapped with no wire: it can be removed");
+    app.execute(&format!(
+        "operandi.rig.linkAdd driven:{locator}:pos.X driver:{mesh}:op{op}.{name}"
+    ));
+    let wired = |app: &crate::Operandi| {
+        let pieces = &app.editor.scene.animation.rig.pieces;
+        pieces.iter().any(|p| p.kind == "link")
+    };
+    assert!(wired(&app), "{}", app.status);
+    assert!(!offered(&app), "wired outside the stack");
+}
