@@ -9,6 +9,7 @@
 //! Every layer that uses the graph follows, because they all read the same
 //! one. The undo side of a drag is in `editor/graph_drag.rs`.
 use crate::Result;
+pub use crate::editor::graph_drag::Gesture;
 use crate::materialx::declared::{self, Declared};
 use crate::materialx::doc::{Document, Element, Port};
 use crate::materialx::source::{NodeAt, Source};
@@ -54,19 +55,6 @@ pub enum GraphEdit {
     Move(Vec<(NodeAt, [f64; 2])>),
 }
 
-/// Where an edit stands in a mouse gesture. A gesture is one undo step
-/// however many edits it sends.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Gesture {
-    /// An edit of its own: a click, a typed value, a script's line.
-    #[default]
-    Once,
-    /// The first edit of a drag.
-    Start,
-    /// A later edit of the drag that [`Gesture::Start`] began.
-    Continue,
-}
-
 /// The key the Schematic and scripts give a node of a graph.
 fn key(node: &NodeAt) -> String {
     format!("free:{}", node.name)
@@ -81,7 +69,6 @@ pub(super) enum Side {
 }
 
 pub(super) fn side(node: &NodeAt) -> Option<Side> {
-    node.nodegraph.as_ref()?;
     match node.name.as_str() {
         mtlx_graph::INPUT_KEY => Some(Side::Input),
         OUTPUT_KEY => Some(Side::Output),

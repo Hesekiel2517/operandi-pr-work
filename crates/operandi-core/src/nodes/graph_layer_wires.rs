@@ -329,6 +329,9 @@ impl Editing {
         if from.nodegraph != to.nodegraph {
             return Err("Wires stay on one level: those nodes aren't on the same one".into());
         }
+        if (side(from), side(to)) == (Some(Side::Input), Some(Side::Output)) {
+            return Err("Put a node between Group Input and Group Output".into());
+        }
         if self.depends(from, to) {
             return Err("That wire would make a loop".into());
         }
@@ -462,6 +465,7 @@ impl Editing {
             Ok((port, _)) => port.value,
             Err(_) => None,
         };
+        let group_default = self.group_default(at, input);
         let p = self
             .end_mut(at, input)
             .ok_or_else(|| format!("{} has no input {input}", shown(at)))?;
@@ -473,10 +477,29 @@ impl Editing {
             p.remove_attr(HELD_TYPE);
         }
         // An output has no value of its own to go back to.
-        if !p.rename_attr(HELD_VALUE, "value") && side(at).is_none() {
+        if p.rename_attr(HELD_VALUE, "value") {
+            return Ok(());
+        }
+        if let Some(value) = group_default {
+            p.set_attr("value", &value);
+        } else if side(at).is_none() {
             self.source.reset_value(at, input, default.as_deref())?;
         }
         Ok(())
+    }
+
+    /// What input `input` of group `at` goes back to when it never had a
+    /// value: the default of the first node inside that reads it. `None`
+    /// when `at` isn't a group.
+    fn group_default(&self, at: &NodeAt, input: &str) -> Option<String> {
+        let group = at.nodegraph.is_none().then(|| self.group(Some(&at.name)));
+        let group = group.flatten()?;
+        let of_reader = group.children.iter().find_map(|e| {
+            let reads = |p: &&Port| p.interfacename.as_deref() == Some(input);
+            let name = &e.inputs.iter().find(reads)?.name;
+            declared::of(&self.doc, e)?.input(name)?.value.clone()
+        });
+        of_reader.or_else(|| zero(&group.input(input)?.ty))
     }
 
     /// Gives input `port` of `at` a `combine` node, its parts' own values
@@ -787,6 +810,19 @@ impl Editing {
 pub(super) fn listed(category: &str, ty: &str) -> Result<&'static super::node_view::Kind> {
     super::graph_add_list::graph_kind(category, ty)
         .ok_or_else(|| format!("{category} ({ty}) isn't on the list of nodes to add"))
+}
+
+/// Nothing, as a value of type `ty`; `None` for a shader, which has none.
+fn zero(ty: &str) -> Option<String> {
+    if let Some(list) = parts(ty) {
+        return Some(vec!["0"; list.len()].join(", "));
+    }
+    match ty {
+        "float" | "integer" => Some("0".into()),
+        "boolean" => Some("false".into()),
+        "string" | "filename" => Some(String::new()),
+        _ => None,
+    }
 }
 
 /// `label` as part of a MaterialX name.
