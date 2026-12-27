@@ -14,7 +14,7 @@ pub(crate) enum ToolAside {
     /// No tool in the way.
     Free,
     /// Set aside: what starts it again.
-    Aside(Command),
+    Aside(Box<Command>),
     /// It couldn't be set aside: the lines are refused.
     InTheWay,
 }
@@ -53,7 +53,7 @@ impl Operandi {
         if self.editor.session.has_active_task() {
             return ToolAside::InTheWay;
         }
-        ToolAside::Aside(restart)
+        ToolAside::Aside(Box::new(restart))
     }
 
     /// Starts the tool set aside again, keeping what the lines reported;
@@ -64,7 +64,7 @@ impl Operandi {
             ToolAside::Free => {}
             ToolAside::Aside(restart) => {
                 let (status, failure) = (self.status.clone(), self.last_failure.take());
-                self.run(restart);
+                self.run(*restart);
                 self.status = status;
                 self.last_failure = failure;
             }
