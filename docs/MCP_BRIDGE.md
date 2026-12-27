@@ -1276,11 +1276,12 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `channels` (string, required): item:name pairs, comma-separated: 3:pos.X,3:rot.Y.
   - `at` (string): x/y on the page for items not on it yet.
   - `as` (string): output (the default) or input.
-- **`operandi.graph.map`** — Map a channel on an item node, one undo step: as:input lets the graph drive it, as:output lets the graph read it, as:none removes the port and its wires. The mapping is the node's, the same on every Schematic page. Refused with the reason when it would loop, is already mapped, or would remove a locked wire.
+- **`operandi.graph.map`** — Map a channel on an item node, one undo step: as:input lets the graph drive it, as:output lets the graph read it, as:none removes the port and its wires. A channel can be both: its output then gives the value its input sets; side: takes off just one of the two. The mapping is the node's, the same on every Schematic page. Refused with the reason when it is already mapped on that side or would remove a locked wire.
   - `level` (string): The graph level: rig (the default) or stack:<mesh id>, a Mesh Stack graph.
   - `node` (string, required): The node: item:<id>, or on a stack level op:<step id> (a step's value).
   - `channel` (string, required): The channel: pos, pos.X, world, a user channel's name, or a step value's key (count, size.X).
   - `as` (string, required): input, output or none.
+  - `side` (string): With as:none, the side to take off: input or output (default both).
 - **`operandi.graph.group`** — Group the nodes, one undo step: nodes (and groups) that sit in the same group, or at the top, go into a new group there. The group's ports follow from the wires that cross its edge (NG-59), so the result never changes. Refused with fewer than two nodes or nodes from different groups.
   - `nodes` (string, required): Node or group keys, comma-separated: item:3,piece:7,group:12.
   - `name` (string): The group's name (Group, Group 2... by default).
@@ -1319,12 +1320,18 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
   - `nodes` (string, required): Node keys, comma-separated (item:<id>, piece:<id>).
   - `on` (string): true, false or toggle (the default).
+- **`operandi.graph.split`** — Open or close composed ports of the nodes, one undo step: a layout choice kept with the page, never a change to a wire. Toggle opens them all unless every one is open.
+  - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
+  - `nodes` (string, required): Item node keys, comma-separated (item:<id>).
+  - `port` (string): One composed port (pos, rot, scl or a colour); every one when left out.
+  - `on` (string): true, false or toggle (the default).
 - **`operandi.graph.unfold`** — Unfold or fold the mesh nodes' stacks, one undo step: a layout flag on the page, never a change to the stack. Toggle unfolds them all unless every one is unfolded.
   - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
   - `nodes` (string, required): Mesh node keys, comma-separated (item:<id>); each needs a Mesh Stack to unfold.
   - `on` (string): true, false or toggle (the default).
-- **`operandi.graph.wireElbows`** — Set the wire's elbows on the workspace, one undo step: layout only, never a change to the rig. No points clears them.
-  - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
+- **`operandi.graph.wireElbows`** — Set the wire's elbows on the workspace, or on a Mesh Stack's graph level (level:stack:<item>, its nodes base, result, op:<id>...), one undo step: layout only, never a change to the rig. No points clears them.
+  - `workspace` (integer): The workspace id (operandi.rig.workspaces); not with level.
+  - `level` (string): A Mesh Stack's graph level instead: stack:<item>.
   - `wire` (string, required): The wire, by its ends: from|port>to|port, such as item:3|pos.X>piece:7|A.
   - `points` (string): The elbows from the output end: x/y,x/y in page units; none clears them.
 - **`operandi.graph.noteAdd`** — Place a note, one undo step: layout only, saved with the page, never a change to the rig. text is percent-escaped: %0A a line break, %22 a quote, %25 a percent sign.
@@ -1359,6 +1366,10 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `at` (string, required): Where the instance goes on the page: x/y.
   - `feeds` (string): Inputs it feeds, node|channel, comma-separated: piece:7|A.
 - **`operandi.graph.ngPortFeed`** — Add inputs the giving instance feeds, one undo step (each also needs its ordinary wire from the port's source). Refused on the receiving instance.
+  - `port` (integer, required): The port id.
+  - `instance` (integer, required): The giving instance.
+  - `feeds` (string, required): Inputs, node|channel, comma-separated.
+- **`operandi.graph.ngPortUnfeed`** — Stop the giving instance feeding these inputs, one undo step (the ordinary wires from the port's source are removed separately). Refused for an input it doesn't feed.
   - `port` (integer, required): The port id.
   - `instance` (integer, required): The giving instance.
   - `feeds` (string, required): Inputs, node|channel, comma-separated.

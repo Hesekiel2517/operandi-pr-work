@@ -464,6 +464,7 @@ pub(crate) fn board_model(board: &Board, selected: Option<&str>) -> CanvasModel 
         links: vec![],
         carries: Default::default(),
         fixed_sides: Default::default(),
+        moves_alone: Default::default(),
     }
 }
 
@@ -489,6 +490,7 @@ fn board_box(board: &Board, b: &NodeBox, at: Pos2, selected: bool) -> CanvasBox 
         raised: false,
         banks: None,
         resize_min: None,
+        value_w: 0.,
         id: BoxId::new(b.name.clone()),
         rect: [at.x, at.y, NODE_W, box_height(b)],
         ports: inputs.chain(outputs).collect(),
@@ -560,6 +562,7 @@ fn input_port(board: &Board, b: &NodeBox, k: usize, s: &Socket) -> Port {
         side: Side::Input,
         y: row_y(k),
         label: Some(row_label(b, s)),
+        indent: 0.,
         label_colour: Some(theme::text().gamma_multiply(INPUT_LABEL * fade(b))),
         colour,
         drag,
@@ -615,6 +618,7 @@ pub(crate) fn output_port(board: &Board, b: &NodeBox, k: usize, name: &str) -> P
             Some(p) => Some(p.to_string()),
             None => b.inputs.is_empty().then(|| name.to_string()),
         },
+        indent: 0.,
         label_colour: Some(theme::text().gamma_multiply(OUTPUT_LABEL * fade(b))),
         colour,
         // A blocked part refuses a drop with its reason.

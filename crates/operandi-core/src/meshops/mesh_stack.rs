@@ -29,6 +29,7 @@ use crate::meshop_selection::SelOp;
 use crate::meshop_selection_items::SelLink;
 use crate::meshop_types::{Linked, OpContext, OpDef, Source, op_def};
 pub use crate::meshop_types::{op_defs, register};
+use crate::rigging::schematic_elbows::WireElbows;
 use crate::time_tick::Tick;
 use crate::{Mesh, Result, Shared};
 use glam::DMat4;
@@ -55,6 +56,10 @@ pub struct MeshStack {
     /// Saved from native version 157; empty means "arrange it".
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub layout: std::collections::BTreeMap<String, [f32; 2]>,
+    /// The elbows its graph's wires pass through, in the level's own page
+    /// units (NG-135c). Layout only, as `layout`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub elbows: Vec<WireElbows>,
 }
 impl Default for MeshStack {
     fn default() -> Self {
@@ -62,6 +67,7 @@ impl Default for MeshStack {
             ops: Vec::new(),
             next_id: 1,
             layout: Default::default(),
+            elbows: Vec::new(),
         }
     }
 }
@@ -79,6 +85,8 @@ struct SavedStack {
     /// The node graph layout (native version 157).
     #[serde(default)]
     layout: std::collections::BTreeMap<String, [f32; 2]>,
+    #[serde(default)]
+    elbows: Vec<WireElbows>,
 }
 impl From<SavedStack> for MeshStack {
     fn from(saved: SavedStack) -> Self {
@@ -86,6 +94,7 @@ impl From<SavedStack> for MeshStack {
             mut ops,
             mut next_id,
             layout,
+            elbows,
         } = saved;
         if let Some(op) = ops.iter_mut().find(|o| o.id == 0) {
             next_id = next_id.max(1);
@@ -110,6 +119,7 @@ impl From<SavedStack> for MeshStack {
             ops,
             next_id,
             layout,
+            elbows,
         }
     }
 }
@@ -1983,6 +1993,7 @@ mod tests {
         let n = kinds.len() as u64;
         MeshStack {
             layout: Default::default(),
+            elbows: Vec::new(),
             ops: kinds
                 .into_iter()
                 .enumerate()
@@ -2136,6 +2147,7 @@ mod tests {
         );
         let s = MeshStack {
             layout: Default::default(),
+            elbows: Vec::new(),
             ops: vec![op],
             next_id: 1,
         };

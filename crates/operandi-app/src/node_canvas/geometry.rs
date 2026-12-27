@@ -42,6 +42,8 @@ pub(crate) struct ScreenGeometry<'a> {
     /// The wire under the pointer, drawn highlighted (Sylvain's QA,
     /// 2026-12-18).
     hovered_wire: Option<String>,
+    /// The boxes drawn on top, with the wires that end on them (NG-76b).
+    lifted: std::collections::BTreeSet<BoxId>,
 }
 
 /// Everything under one point. A click reports all of it (the Schematic
@@ -172,6 +174,7 @@ impl<'a> ScreenGeometry<'a> {
             frames_held: false,
             elbow_drag: None,
             hovered_wire: None,
+            lifted: Default::default(),
         };
         geo.insets = (0..model.boxes.len())
             .filter_map(|i| {
@@ -351,6 +354,17 @@ impl<'a> ScreenGeometry<'a> {
     pub(super) fn with_hovered_wire(mut self, id: Option<String>) -> Self {
         self.hovered_wire = id;
         self
+    }
+
+    /// Draws `lifted` above every other box (NG-76b).
+    pub(super) fn with_lifted(mut self, lifted: std::collections::BTreeSet<BoxId>) -> Self {
+        self.lifted = lifted;
+        self
+    }
+
+    /// The boxes drawn above the others.
+    pub(super) fn lifted(&self) -> &std::collections::BTreeSet<BoxId> {
+        &self.lifted
     }
 
     /// The wire drawn highlighted.

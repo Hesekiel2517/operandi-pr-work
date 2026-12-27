@@ -38,6 +38,14 @@ impl Side {
             Side::Output => Side::Input,
         }
     }
+
+    /// As a command's argument names it.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Side::Input => "input",
+            Side::Output => "output",
+        }
+    }
 }
 
 /// One port of one box.
@@ -107,8 +115,8 @@ pub(crate) enum PortDrag {
     /// Pick up the wire arriving here, which comes from `from`; dropped
     /// on empty space it is disconnected.
     LiftWire { from: PortRef },
-    /// Refuse with this message (NE-05: mixing wires are locked); the
-    /// drag pans instead.
+    /// Refuse with this message (NE-05: mixing wires are locked), and
+    /// nothing moves until the button is let go.
     Refuse(String),
     /// Pan, with no message (the board's unwired inputs, D3 in the step 3
     /// plan).
@@ -129,6 +137,9 @@ pub(crate) struct Port {
     pub y: f32,
     /// The text beside it; `None` shows none.
     pub label: Option<String>,
+    /// How far the label is set in from its usual place, in page units: a
+    /// composed port's arrow, or a part's row under it (NG-120, NG-121).
+    pub indent: f32,
     /// The label's colour; `None` uses the style's, then the box's text.
     pub label_colour: Option<Color32>,
     pub colour: Color32,
@@ -253,7 +264,7 @@ pub(crate) struct CanvasBox {
     /// Whether a drag may move it.
     pub movable: bool,
     /// It opens another level (NG-81): a go-in mark in its header's
-    /// corner; a double-click on the mark reports `OpenLevel`.
+    /// corner; a click on the mark reports `OpenLevel`.
     pub opens: bool,
     pub display: Display,
     /// Drawn with a deep drop shadow (NG-76a: the node expanded on a
@@ -261,6 +272,9 @@ pub(crate) struct CanvasBox {
     pub raised: bool,
     /// A frame's port banks (NG-127e); `None` on other boxes.
     pub banks: Option<Banks>,
+    /// The room its widest value needs in an expanded box's middle column
+    /// (NG-91), in page units; 0 shows no values (`value_cell.rs`).
+    pub value_w: f32,
     /// The smallest `[width, height]` a drag on its bottom-right corner
     /// can make it, in page units; `None` when it can't be resized
     /// (NG-184c, notes).
@@ -353,6 +367,10 @@ pub(crate) struct CanvasModel {
     /// outputs downstream, whatever their wires face (a Mesh Stack's
     /// nodes: every wire runs along the chain; the mockup's Fixed sides).
     pub fixed_sides: std::collections::BTreeSet<BoxId>,
+    /// Boxes a drag moves on their own, whatever else is selected (a Mesh
+    /// Stack's nodes in its frame: picking one also selects the mesh, so
+    /// the frame, which must stay put).
+    pub moves_alone: std::collections::BTreeSet<BoxId>,
 }
 
 /// Lookups for one immutable canvas model. The model's vectors still

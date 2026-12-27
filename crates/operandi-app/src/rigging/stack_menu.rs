@@ -82,7 +82,7 @@ impl Operandi {
             self.stack_add_open(super::stack_add::AddTo::After(after), at);
         }
         if !lines.is_empty() {
-            self.schematic.stack.selected.clear();
+            self.schematic.stack.shell.selected.clear();
         }
         lines
     }

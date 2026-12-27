@@ -265,8 +265,15 @@ Default keys are *provisional*: every one lives in the editable Input Map.
   changes nothing: the port shown during the drag goes away, and no
   nodegraph port is made (NG-188 is for a wire dragged from a port on a
   node). Clicking a row's name still maps the channel with no
-  wire (NG-178a). Rows taken on that side, or that don't fit a wire the
+  wire (NG-178a). The menu works the same on a Mesh Stack's graph and in
+  a stack unfolded on a rig page (Sylvain's QA, 2026-12-27); from there a
+  step's value may also be let go on a rig node, as its mesh's channel.
+  Rows taken on that side, or that don't fit a wire the
   menu was opened with, are grey, dot included, and can't be dragged.
+  An item's transform vectors (`pos`, `rot`, `scl`) are rows of their own,
+  each before its X, Y and Z: picked, one is mapped whole (NG-17d) and
+  opens on the node (NG-120). A side holds a vector or its parts, not
+  both, so the others are grey with the reason.
 - **NG-178c** **A node port from the Properties and Channels panels**
   (Sylvain, 2026-12-20; plan 1.10). Right-clicking a channel's name in
   **Properties**, or a channel row in the **Channels** list, offers
