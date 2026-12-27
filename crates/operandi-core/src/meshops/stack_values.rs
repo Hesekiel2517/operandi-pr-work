@@ -114,12 +114,16 @@ pub fn step_ports(scene: &Scene, mesh: u64, op: u64) -> (Vec<StackPort>, Vec<Sta
     let mut ins = Vec::new();
     let mut outs = Vec::new();
     if let Some(m) = map_of(scene, mesh) {
-        live(scene, mesh, &m.inputs)
-            .filter(|c| c.starts_with(&own))
-            .for_each(|c| push(&mut ins, c));
-        live(scene, mesh, &m.outputs)
-            .filter(|c| c.starts_with(&own))
-            .for_each(|c| push(&mut outs, c));
+        // This step's own values first: telling whether a channel is live
+        // reads it, and a mesh can have many mapped.
+        let mine = |list: &[String]| -> Vec<String> {
+            list.iter()
+                .filter(|c| c.starts_with(&own))
+                .cloned()
+                .collect()
+        };
+        live(scene, mesh, &mine(&m.inputs)).for_each(|c| push(&mut ins, c));
+        live(scene, mesh, &mine(&m.outputs)).for_each(|c| push(&mut outs, c));
     }
     for l in links(scene) {
         if l.driven == mesh && l.driven_channel.starts_with(&own) {
@@ -233,24 +237,6 @@ pub fn disconnect(g: &StackGraph, target: &StackNode, to_port: &str) -> Option<S
     Some(format!(
         "operandi.rig.linkRemove driven:{driven}:{driven_channel}"
     ))
-}
-
-/// What deleting step `node` does to its values: each mapped or wired
-/// value is unmapped, which takes its links with it (NG-288c).
-pub fn forget_step(g: &StackGraph, node: &StackNode) -> Vec<String> {
-    let mut seen = Vec::new();
-    node.inputs
-        .iter()
-        .chain(&node.outputs)
-        .filter(|p| is_value(p))
-        .filter_map(|p| port_channel(g, node, &p.name))
-        .filter(|(_, c)| {
-            let new = !seen.contains(c);
-            seen.push(c.clone());
-            new
-        })
-        .map(|(item, c)| format!("operandi.graph.map node:item:{item} channel:{c} as:none"))
-        .collect()
 }
 
 /// The lines taking reference node `from`'s value wires into the level's

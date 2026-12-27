@@ -981,14 +981,11 @@ pub fn delete(g: &StackGraph, keys: &[String]) -> Edit {
         }
     }
     let mut lines = Vec::new();
-    // Value wires and mapped values first (NG-288c, NG-288d).
-    for key in keys {
-        let node = g.node(key).expect("checked above");
-        if node.role == "step" {
-            lines.extend(stack_values::forget_step(g, node));
-        } else {
-            lines.extend(stack_values::unlink_from(g, key, keys));
-        }
+    // A reference node's value wires first (NG-288d). A step's own go with
+    // it: deleting it forgets its links and mapped values (NG-288c,
+    // stack_leftovers.rs), also when two deleted steps share a wire.
+    for key in &refs {
+        lines.extend(stack_values::unlink_from(g, key, keys));
     }
     // Unlinked first, from the steps that stay.
     for target in g.nodes.iter().filter(|n| n.role == "step") {
