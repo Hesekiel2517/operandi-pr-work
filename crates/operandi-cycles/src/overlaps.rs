@@ -39,6 +39,15 @@ const TOUCHING: f64 = 16.0 * ULP;
 /// chain (a row of overlapping planks) reuses the steps below, so its end
 /// never drifts visibly.
 const LAYERS: f64 = 16.0;
+/// Of many copies lying in exactly the same place only this many, the top
+/// ones, are kept apart; nobody sees the ones buried under them. Without
+/// this the pairs grow with the square of the copies.
+const TOP_LAYERS: usize = 4;
+/// The same for faces that aren't exact copies: a face looks no further up
+/// once the faces over it add up to this many times its own area.
+const COVERED: f64 = 8.0;
+/// Cells along one side of a plane's grid, at most.
+const MOST_CELLS: f64 = 1e9;
 /// Directions are sorted into cells this many to a unit.
 const DIRECTION_CELLS: f64 = 512.0;
 /// Triangles looked at in one go; a bigger scene takes several, so the
@@ -86,6 +95,8 @@ struct Unit {
     stretch: f64,
     triangles: usize,
     light: bool,
+    /// Under [`TOP_LAYERS`] items with its geometry in its very place.
+    buried: bool,
     /// Its geometry (`RenderMesh::shared_geometry`) and the size of its
     /// coordinates, when known: what [`CLEAN`] remembers it by.
     key: Option<(u64, i32)>,
@@ -239,6 +250,7 @@ fn place(meshes: &[RenderMesh]) -> (Vec<Placed<'_>>, Vec<Unit>) {
                 stretch: 1.0,
                 triangles: 0,
                 light: mesh.light_membership.is_some(),
+                buried: false,
                 key: None,
             });
             reach.push(world.w_axis.truncate().abs().max_element() / scale.max(f64::MIN_POSITIVE));
@@ -259,14 +271,27 @@ fn place(meshes: &[RenderMesh]) -> (Vec<Placed<'_>>, Vec<Unit>) {
             units[u].key = Some((key, size));
         }
     }
+    let mut place_of = vec![[0; 12]; units.len()];
+    for p in &placed {
+        let place = p.mesh.transform.unwrap_or_default();
+        place_of[p.unit as usize] = place.map(f32::to_bits);
+    }
     for members in groups.values().filter(|m| m.len() > 1) {
+        let mut above: HashMap<[u32; 12], usize> = HashMap::new();
+        for &u in members.iter().rev() {
+            let layers = above.entry(place_of[u]).or_default();
+            units[u].buried = *layers >= TOP_LAYERS;
+            *layers += 1;
+        }
+        let shown = members.iter().copied().find(|&u| !units[u].buried);
+        let first = shown.unwrap_or(members[0]);
         let furthest = members.iter().map(|&u| reach[u]).fold(0.0, f64::max);
-        for (n, &u) in members.iter().enumerate() {
+        for &u in members {
             units[u].shared = true;
-            units[u].first = n == 0;
+            units[u].first = u == first;
         }
         // 1: the geometry's own size, about 1 or more in its own units.
-        units[members[0]].stretch = (1.0 + furthest) / (1.0 + reach[members[0]]);
+        units[first].stretch = (1.0 + furthest) / (1.0 + reach[first]);
     }
     (placed, units)
 }
@@ -430,6 +455,9 @@ fn looks(placed: &[Placed], units: &[Unit]) -> Vec<Look> {
         .collect();
     for (a, b) in pairs {
         for (unit, other) in [(a, b), (b, a)] {
+            if units[unit as usize].buried {
+                continue;
+            }
             if let Look::Near(near) = &mut looks[unit as usize] {
                 let other = bounds[other as usize];
                 if near.len() < NEIGHBOURS {
@@ -562,6 +590,7 @@ struct Flat {
     low: DVec2,
     high: DVec2,
     size: f64,
+    rank: Rank,
 }
 
 /// The overlaps among the triangles of one group.
@@ -576,7 +605,7 @@ fn group_contacts(placed: &[Placed], units: &[Unit], group: &[Entry]) -> Vec<Con
     } else {
         2
     };
-    let flat: Vec<Flat> = group
+    let mut flat: Vec<Flat> = group
         .par_iter()
         .with_min_len(CHUNK)
         .filter_map(|e| {
@@ -592,28 +621,29 @@ fn group_contacts(placed: &[Placed], units: &[Unit], group: &[Entry]) -> Vec<Con
                 low: points[0].min(points[1]).min(points[2]),
                 high: points[0].max(points[1]).max(points[2]),
                 size: c.size,
+                rank: rank(placed, units, e.at),
             })
         })
         .collect();
-    let test = |a: &Flat, b: &Flat| {
-        (boxes_overlap(a, b) && triangles_overlap(a, b))
-            .then(|| contact(placed, units, a, b))
-            .flatten()
-    };
+    // The top one first. A triangle on a border is listed twice.
+    flat.par_sort_unstable_by_key(|f| std::cmp::Reverse(f.rank));
+    flat.dedup_by_key(|f| f.at);
     if flat.len() <= SMALL_GROUP {
-        let mut found = Vec::new();
-        for (i, a) in flat.iter().enumerate() {
-            found.extend(flat[i + 1..].iter().filter_map(|b| test(a, b)));
-        }
-        return found;
+        let all: Vec<&Flat> = flat.iter().collect();
+        return stacked(placed, units, &all, |_, _| true);
     }
-    // A grid with about as many cells as triangles.
+    // A grid with cells of about a triangle's size, so that a pile of dense
+    // meshes puts few in each and a big triangle still fills few cells.
     let low = flat.iter().fold(DVec2::INFINITY, |v, f| v.min(f.low));
     let high = flat.iter().fold(DVec2::NEG_INFINITY, |v, f| v.max(f.high));
-    let extent = (high - low).max(DVec2::splat(f64::MIN_POSITIVE));
-    let step = (extent.x * extent.y / flat.len() as f64)
+    let mean = |of: fn(DVec2) -> f64| {
+        flat.iter().map(|f| of(f.high - f.low)).sum::<f64>() / flat.len() as f64
+    };
+    let step = mean(|size| size.x * size.y)
         .sqrt()
-        .max(extent.max_element() / flat.len() as f64);
+        .max(mean(|size| size.max_element()))
+        .max((high - low).max_element() / MOST_CELLS)
+        .max(f64::MIN_POSITIVE);
     let cell = |p: DVec2| ((p - low) / step).floor().as_u64vec2();
     let across = cell(high).x + 1;
     let mut cells: Vec<(u64, u32)> = flat
@@ -628,24 +658,86 @@ fn group_contacts(placed: &[Placed], units: &[Unit], group: &[Entry]) -> Vec<Con
         .collect();
     cells.par_sort_unstable();
     let in_cell = |run: &[(u64, u32)]| {
-        let mut found = Vec::new();
-        for (i, &(id, a)) in run.iter().enumerate() {
-            let a = &flat[a as usize];
-            for &(_, b) in &run[i + 1..] {
-                let b = &flat[b as usize];
-                // A pair can meet in several cells; the first of them has it.
-                let both = cell(a.low.max(b.low));
-                if boxes_overlap(a, b) && both.y * across + both.x == id {
-                    found.extend(test(a, b));
-                }
-            }
-        }
-        found
+        let id = run[0].0;
+        let all: Vec<&Flat> = run.iter().map(|r| &flat[r.1 as usize]).collect();
+        // A pair can meet in several cells; the first of them has it.
+        stacked(placed, units, &all, |a, b| {
+            let both = cell(a.low.max(b.low));
+            both.y * across + both.x == id
+        })
     };
     cells
         .par_chunk_by(|a, b| a.0 == b.0)
         .flat_map_iter(in_cell)
         .collect()
+}
+
+/// The overlaps among `all`, the top one first; `here` says whether a pair
+/// is this caller's to report.
+fn stacked(
+    placed: &[Placed],
+    units: &[Unit],
+    all: &[&Flat],
+    here: impl Fn(&Flat, &Flat) -> bool,
+) -> Vec<Contact> {
+    let mut found = Vec::new();
+    for (i, under) in all.iter().enumerate() {
+        let area = triangle_area(&under.points);
+        let mut above = 0.0;
+        for over in &all[..i] {
+            if !boxes_overlap(under, over) || !triangles_overlap(under, over) {
+                continue;
+            }
+            let Some(c) = contact(placed, units, under, over) else {
+                continue;
+            };
+            if c.same_way {
+                above += shared_area(under, over);
+            }
+            if here(under, over) {
+                found.push(c);
+            }
+            if above > COVERED * area {
+                break;
+            }
+        }
+    }
+    found
+}
+
+/// The area two triangles have in common: `a` cut by each side of `b`.
+fn shared_area(a: &Flat, b: &Flat) -> f64 {
+    let turn = (b.points[1] - b.points[0]).perp_dot(b.points[2] - b.points[0]);
+    // Three points and at most one more for each side.
+    let mut shape = [DVec2::ZERO; 6];
+    shape[..3].copy_from_slice(&a.points);
+    let mut n = 3;
+    for i in 0..3 {
+        let from = b.points[i];
+        let side = (b.points[(i + 1) % 3] - from) * turn.signum();
+        let inside = |p: DVec2| side.perp_dot(p - from);
+        let (old, count) = (shape, n);
+        n = 0;
+        for j in 0..count {
+            let (p, q) = (old[j], old[(j + 1) % count]);
+            let (at_p, at_q) = (inside(p), inside(q));
+            if at_p >= 0.0 {
+                shape[n] = p;
+                n += 1;
+            }
+            if (at_p >= 0.0) != (at_q >= 0.0) && n < shape.len() {
+                shape[n] = p.lerp(q, at_p / (at_p - at_q));
+                n += 1;
+            }
+        }
+    }
+    (2..n)
+        .map(|i| triangle_area(&[shape[0], shape[i - 1], shape[i]]))
+        .sum()
+}
+
+fn triangle_area(p: &[DVec2; 3]) -> f64 {
+    (p[1] - p[0]).perp_dot(p[2] - p[0]).abs() / 2.0
 }
 
 fn boxes_overlap(a: &Flat, b: &Flat) -> bool {
@@ -691,7 +783,7 @@ fn contact(placed: &[Placed], units: &[Unit], a: &Flat, b: &Flat) -> Option<Cont
     if !other.points.iter().all(near) {
         return None;
     }
-    let (under, over) = if rank(placed, units, a.at) < rank(placed, units, b.at) {
+    let (under, over) = if a.rank < b.rank {
         (a.at, b.at)
     } else {
         (b.at, a.at)
@@ -705,8 +797,11 @@ fn contact(placed: &[Placed], units: &[Unit], a: &Flat, b: &Flat) -> Option<Cont
     })
 }
 
+/// Light or not, item, polygon and triangle.
+type Rank = (bool, u32, u32, TriRef);
+
 /// The later of two overlapping faces shows; lights over everything.
-fn rank(placed: &[Placed], units: &[Unit], t: TriRef) -> (bool, u32, u32, TriRef) {
+fn rank(placed: &[Placed], units: &[Unit], t: TriRef) -> Rank {
     let p = &placed[t.mesh as usize];
     let polygon = p.mesh.polygon_order.get(t.tri as usize).copied();
     (

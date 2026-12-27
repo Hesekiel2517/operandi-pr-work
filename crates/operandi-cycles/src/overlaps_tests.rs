@@ -174,6 +174,36 @@ fn copies_keep_sharing_their_geometry() {
     assert!(meshes[1].motion.transforms.iter().all(|t| *t == place));
 }
 
+/// Many copies left in the same place, as items and as polygons of one
+/// mesh: only the top layers come apart, so the work stays small.
+#[test]
+fn a_tall_stack_separates_only_its_top_layers() {
+    let first = [[0, 1, 2], [0, 2, 3]];
+    let mut one_mesh = [sheet(first.repeat(300))];
+    let contacts = separate_overlaps(&mut one_mesh);
+    assert!(contacts <= 300 * 2 * 9, "{contacts}");
+    let z = |m: &RenderMesh, t: usize| m.positions[m.triangles[t][0] as usize][2];
+    let top = z(&one_mesh[0], 599);
+    assert!(
+        (0..598).all(|t| z(&one_mesh[0], t) < top),
+        "the last is on top"
+    );
+
+    let one = scene_of(&[(WIDE.0, WIDE.1, "Red")]);
+    let one = scene_meshes(&one).unwrap().remove(0);
+    let mut items: Vec<RenderMesh> = (0..300)
+        .map(|item_id| RenderMesh {
+            item_id,
+            ..one.clone()
+        })
+        .collect();
+    let contacts = separate_overlaps(&mut items);
+    assert!(contacts > 0 && contacts <= 12 * 6, "{contacts}");
+    let top = front(&items[299]);
+    assert!(items[..299].iter().all(|m| front(m) < top));
+    assert!(top < 1e-4, "{top}");
+}
+
 /// An item sliding over a floor keeps its points (Cycles would load them
 /// again each frame), and the heavier floor is left alone.
 #[test]

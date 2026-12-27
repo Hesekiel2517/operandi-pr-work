@@ -15,7 +15,13 @@
   thumbnails; not by kit renderers or texture bakes. Tests: `overlaps_tests.rs`.
 - Cost on 4 cloud cores: 2M-triangle sculpt 0.23 s the first time, 3 ms for
   later edits elsewhere in the scene (its hand-off takes 1.4 s); 8M 1.6 s and
-  10 ms (6.1 s). Two 1M-triangle grids lying in each other: 2.9 s every time.
+  10 ms (6.1 s). Two 1M-triangle grids lying in each other: 3.2 s every time.
+- Piles: of exact copies in one place only the top 4 are kept apart, and a
+  face stops looking up once the faces over it add up to 8 times its area, so
+  the work no longer grows with the square of the pile. 120 separate meshes of
+  12,800 triangles in one place: 6 s. The ones buried at
+  the bottom still share a place, which shows only from behind or through
+  glass.
 - Left: a tilted face over 1 km wide under a small item can still show some
   dark; a camera hundreds of times further away than the item is large can
   too. Not checked on a graphics card or by hand.
