@@ -369,7 +369,10 @@ the two.
   of pos, which has a whole wire on that side: cut it to wire its
   parts"). An input's components then show what the whole wire gives,
   greyed; an output's stay editable (only wires are blocked). Cut the
-  whole wire to wire the parts. Undriven components keep their own values (NG-24).
+  whole wire to wire the parts. A refused drag moves nothing: the page
+  doesn't pan. **On the rig a whole wire isn't saved**: it is the three
+  links between matching parts of two ports, drawn, cut and deleted as
+  one (Sylvain, 2026-12-26). Undriven components keep their own values (NG-24).
 - **NG-29b** Switching a port to **composed** while it has component wires
   doesn't touch them: they're drawn gathered onto the composed port with a
   mark saying it's driven part by part. Switching to **decomposed** while
