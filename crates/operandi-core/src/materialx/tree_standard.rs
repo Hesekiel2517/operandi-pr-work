@@ -194,12 +194,7 @@ pub fn group_surface(scene: &Scene, group: crate::shader_tree::NodeId) -> Option
         sets: &[],
         locators: &locators,
     };
-    // The saved graph where one is pinned (materials stage 4).
-    Some(super::saved::surface(
-        scene,
-        &ctx,
-        tree.evaluate(&ctx).principled(),
-    ))
+    Some(tree.evaluate(&ctx).principled())
 }
 
 /// The colour picture nodes (`operandi_image`, not alpha) node `name`
@@ -219,26 +214,13 @@ fn pictures_under(d: &doc::Document, name: &str, out: &mut BTreeSet<String>) {
     }
 }
 
-/// Surface `p` as a standalone standard MaterialX document named `name`,
-/// with notes on what it leaves out.
-pub fn document(p: &Principled, scene: &Scene, name: &str) -> Result<(String, Vec<String>)> {
-    document_with(p, scene, name, None)
-}
-
-/// [`document`] with Material Group `free`'s free nodes too: every one,
-/// wired or not, with its box place as `xpos`/`ypos` (NE-09, NE-10).
-pub fn document_with(
-    p: &Principled,
-    scene: &Scene,
-    name: &str,
-    free: Option<&crate::node_view::GroupNodes>,
-) -> Result<(String, Vec<String>)> {
-    let text = tree::write(p, scene, name);
-    let d = doc::parse(&text)?;
-    let source = d
-        .all(tree::SURFACE)
-        .next()
-        .ok_or("the tree form has no surface")?;
+/// The pictures of `d` read as sRGB because they drive a colour of the
+/// surface `source`.
+fn colour_pictures(
+    d: &doc::Document,
+    source: &Element,
+    notes: &mut Vec<String>,
+) -> BTreeSet<String> {
     // Pictures are read as sRGB where they drive a colour, as plain
     // numbers otherwise (as Cycles reads them: RenderShader::compile).
     let colour_inputs: Vec<&str> = SURFACE_MAP
@@ -256,10 +238,9 @@ pub fn document_with(
             &mut number_pictures
         };
         if let Some(n) = &port.nodename {
-            pictures_under(&d, n, into);
+            pictures_under(d, n, into);
         }
     }
-    let mut notes = Vec::new();
     if colour_pictures
         .intersection(&number_pictures)
         .next()
@@ -267,6 +248,16 @@ pub fn document_with(
     {
         notes.push("pictures used as both colours and numbers are read as colours".into());
     }
+    colour_pictures
+}
+
+/// The tree's nodes (and Material Group `free`'s free ones) as text, with
+/// the `operandi_*` kinds among them.
+fn nodes(
+    d: &doc::Document,
+    free: Option<&crate::node_view::GroupNodes>,
+    colour_pictures: &BTreeSet<String>,
+) -> Result<(BTreeSet<String>, String)> {
     let mut used = BTreeSet::new();
     let mut body = String::new();
     // Free nodes the surface doesn't read still go in, and every free
@@ -315,6 +306,105 @@ pub fn document_with(
             }
         }
     }
+    Ok((used, body))
+}
+
+/// The see-through part, over the surface's own transmission.
+fn see_through(s: &mut Surface, p: &Principled, notes: &mut Vec<String>) {
+    let Some(st) = &p.see_through else { return };
+    for (from, to, colour) in [
+        ("see_through_amount", "transmission_weight", false),
+        ("see_through_color", "transmission_color", true),
+    ] {
+        if let Some(port) = s.port(from).cloned() {
+            s.set(to, &port, colour, 1.);
+        }
+    }
+    if st.kind == SeeThroughKind::Glass {
+        if let Some(port) = s.port("see_through_ior").cloned() {
+            s.set("specular_ior", &port, false, 1.);
+        }
+        let rough = p
+            .inputs
+            .iter()
+            .find(|(i, _)| *i == Input::Roughness)
+            .map(|(_, e)| e);
+        if rough != Some(&st.roughness) {
+            notes.push(
+                "the see-through part's own roughness (OpenPBR shares specular_roughness)".into(),
+            );
+        }
+    }
+}
+
+/// The normal map as OpenPBR's normal.
+fn normal_map(s: &mut Surface) {
+    if let Some(port) = s.port("normal_map").cloned() {
+        let v = s.fresh("normal_in");
+        let map = s.fresh("normalmap");
+        let src = s.colour(&port, 1.);
+        let _ = write!(
+            s.nodes,
+            "  <convert name=\"{v}\" type=\"vector3\">\n    <input name=\"in\" type=\"color3\" {src} />\n  </convert>\n  <normalmap name=\"{map}\" type=\"vector3\">\n    <input name=\"in\" type=\"vector3\" nodename=\"{v}\" />\n  </normalmap>\n"
+        );
+        s.inputs.push((
+            "geometry_normal".into(),
+            "vector3".into(),
+            format!("nodename=\"{map}\""),
+        ));
+    }
+}
+
+/// What `p` has that isn't carried.
+fn left_out(p: &Principled) -> Vec<String> {
+    let left_out = [
+        (p.bump.is_some(), "bump heights"),
+        (p.displacement.is_some(), "displacement"),
+        (p.rounded_edge.is_some(), "rounded edges"),
+        (
+            p.absorption.is_some() || p.scatter.is_some(),
+            "the see-through inside's absorption and scattering",
+        ),
+        (
+            p.node.is_some(),
+            "a Node Material layer mixed over the surface",
+        ),
+        (!p.values.is_empty(), "material-value outputs"),
+        (
+            p.shader != Default::default(),
+            "the Shader's settings (visibility, alpha type, fog)",
+        ),
+    ];
+    left_out
+        .into_iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, what)| what.to_string())
+        .collect()
+}
+
+/// Surface `p` as a standalone standard MaterialX document named `name`,
+/// with notes on what it leaves out.
+pub fn document(p: &Principled, scene: &Scene, name: &str) -> Result<(String, Vec<String>)> {
+    document_with(p, scene, name, None)
+}
+
+/// [`document`] with Material Group `free`'s free nodes too: every one,
+/// wired or not, with its box place as `xpos`/`ypos` (NE-09, NE-10).
+pub fn document_with(
+    p: &Principled,
+    scene: &Scene,
+    name: &str,
+    free: Option<&crate::node_view::GroupNodes>,
+) -> Result<(String, Vec<String>)> {
+    let text = tree::write(p, scene, name);
+    let d = doc::parse(&text)?;
+    let source = d
+        .all(tree::SURFACE)
+        .next()
+        .ok_or("the tree form has no surface")?;
+    let mut notes = Vec::new();
+    let colour_pictures = colour_pictures(&d, source, &mut notes);
+    let (used, body) = nodes(&d, free, &colour_pictures)?;
     let mut s = Surface {
         nodes: String::new(),
         n: 0,
@@ -337,32 +427,7 @@ pub fn document_with(
             "value=\"1\"".into(),
         ));
     }
-    if let Some(st) = &p.see_through {
-        for (from, to, colour) in [
-            ("see_through_amount", "transmission_weight", false),
-            ("see_through_color", "transmission_color", true),
-        ] {
-            if let Some(port) = s.port(from).cloned() {
-                s.set(to, &port, colour, 1.);
-            }
-        }
-        if st.kind == SeeThroughKind::Glass {
-            if let Some(port) = s.port("see_through_ior").cloned() {
-                s.set("specular_ior", &port, false, 1.);
-            }
-            let rough = p
-                .inputs
-                .iter()
-                .find(|(i, _)| *i == Input::Roughness)
-                .map(|(_, e)| e);
-            if rough != Some(&st.roughness) {
-                notes.push(
-                    "the see-through part's own roughness (OpenPBR shares specular_roughness)"
-                        .into(),
-                );
-            }
-        }
-    }
+    see_through(&mut s, p, &mut notes);
     if p.thin_walled {
         s.inputs.push((
             "geometry_thin_walled".into(),
@@ -370,44 +435,8 @@ pub fn document_with(
             "value=\"true\"".into(),
         ));
     }
-    if let Some(port) = s.port("normal_map").cloned() {
-        let v = s.fresh("normal_in");
-        let map = s.fresh("normalmap");
-        let src = s.colour(&port, 1.);
-        let _ = write!(
-            s.nodes,
-            "  <convert name=\"{v}\" type=\"vector3\">\n    <input name=\"in\" type=\"color3\" {src} />\n  </convert>\n  <normalmap name=\"{map}\" type=\"vector3\">\n    <input name=\"in\" type=\"vector3\" nodename=\"{v}\" />\n  </normalmap>\n"
-        );
-        s.inputs.push((
-            "geometry_normal".into(),
-            "vector3".into(),
-            format!("nodename=\"{map}\""),
-        ));
-    }
-    let left_out = [
-        (p.bump.is_some(), "bump heights"),
-        (p.displacement.is_some(), "displacement"),
-        (p.rounded_edge.is_some(), "rounded edges"),
-        (
-            p.absorption.is_some() || p.scatter.is_some(),
-            "the see-through inside's absorption and scattering",
-        ),
-        (
-            p.node.is_some(),
-            "a Node Material layer mixed over the surface",
-        ),
-        (!p.values.is_empty(), "material-value outputs"),
-        (
-            p.shader != Default::default(),
-            "the Shader's settings (visibility, alpha type, fog)",
-        ),
-    ];
-    notes.extend(
-        left_out
-            .iter()
-            .filter(|(on, _)| *on)
-            .map(|(_, what)| (*what).to_string()),
-    );
+    normal_map(&mut s);
+    notes.extend(left_out(p));
     let mut out = String::from("<?xml version=\"1.0\"?>\n<materialx version=\"1.39\">\n");
     // The definitions and implementations of the operandi_* nodes used.
     for cat in &used {

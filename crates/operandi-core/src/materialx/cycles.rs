@@ -214,7 +214,14 @@ struct Out {
     node: usize,
     socket: &'static str,
     size: usize,
-    alpha: Option<(usize, &'static str)>,
+    alpha: Option<Alpha>,
+}
+
+/// The fourth channel of a value whose first three come from a socket.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Alpha {
+    Socket(usize, &'static str),
+    Const(f64),
 }
 
 fn link(node: usize, socket: &'static str, size: usize) -> Src {
@@ -576,7 +583,20 @@ impl<'a> Tx<'a> {
             None => ng.outputs.first(),
         }
         .ok_or_else(|| refuse(ng, "the nodegraph has no such output"))?;
-        self.port(frame, out)
+        // An output may read another nodegraph's with no node between, so
+        // the loop check in `node_out` alone doesn't stop here. No node has
+        // an empty name.
+        let key = (frame, String::new(), out.name.clone());
+        if self.busy.contains(&key) {
+            return Err(problem(format!("MaterialX nodegraph {name} feeds itself")));
+        }
+        if self.busy.len() >= MAX_DEPTH {
+            return Err(problem("The MaterialX graph is too deep"));
+        }
+        self.busy.push(key);
+        let r = self.port(frame, out);
+        self.busy.pop();
+        r
     }
 
     /// Output `output` of node `name` in frame `f`, translated once.
@@ -794,7 +814,8 @@ impl<'a> Tx<'a> {
             Src::Unset => Ok(Src::Const(vec![0.])),
             Src::Const(c) => Ok(Src::Const(vec![c.get(index).copied().unwrap_or(0.)])),
             Src::Link(o) if index == 3 => match o.alpha {
-                Some((node, socket)) => Ok(link(node, socket, 1)),
+                Some(Alpha::Socket(node, socket)) => Ok(link(node, socket, 1)),
+                Some(Alpha::Const(a)) => Ok(Src::Const(vec![a])),
                 None => Ok(Src::Const(vec![1.])),
             },
             Src::Link(o) if o.size <= 1 => Ok(Src::Link(o)),
@@ -944,10 +965,10 @@ impl<'a> Tx<'a> {
                 for (k, axis) in ["X", "Y", "Z"].iter().enumerate().take(n.min(3)) {
                     self.put(c, axis, &parts[k], 1);
                 }
-                let alpha = match parts.get(3) {
-                    Some(Src::Link(o)) => Some((o.node, o.socket)),
-                    _ => None,
-                };
+                let alpha = parts.get(3).map(|p| match p {
+                    Src::Link(o) => Alpha::Socket(o.node, o.socket),
+                    p => Alpha::Const(konst(p).and_then(|c| c.first().copied()).unwrap_or(0.)),
+                });
                 Ok(Src::Link(Out {
                     node: c,
                     socket: "Vector",
@@ -1679,7 +1700,7 @@ impl<'a> Tx<'a> {
                 node: img,
                 socket: "Color",
                 size: 4,
-                alpha: Some((img, "Alpha")),
+                alpha: Some(Alpha::Socket(img, "Alpha")),
             }),
             n => link(img, "Color", n),
         })

@@ -77,7 +77,7 @@ or "is computed from".
 
 A few fields are marked `#[serde(skip)]`: they live on the scene for
 convenience but are never saved (the item index, the "last active mesh",
-paint pixels, MaterialX pins). A scene opened from a file rebuilds them.
+paint pixels). A scene opened from a file rebuilds them.
 
 ### Items and the hierarchy
 
@@ -310,20 +310,19 @@ Three layers, from what the user edits to what is kept:
    a parent and its order among siblings. Groups are masked to items,
    tags or selection sets. `Scene::materials` (`materials/material.rs`) is
    the simpler table of base settings by tag that the tree mirrors.
-3. **MaterialX graphs: the saved master copy** (`materialx/saved.rs`,
+3. **MaterialX graphs: a saved copy** (`materialx/saved.rs`,
    [MATERIALX_GRAPHS.md](MATERIALX_GRAPHS.md)). A save writes every
    distinct surface the polygons render with as a MaterialX graph, plus a
    table of **bindings**: which item, material tag, part tag and selection
-   sets use which graph. The Shader Tree's layers are saved beside them as
-   the layout of the view.
+   sets use which graph.
 
-On open, the graphs are the truth. Where the layers would now give a
-different surface than the saved graph (a file from a build whose sums
-differed, or a graph edited in another program), the saved graph is
-**pinned** to those polygons and renders and exports use it, until the
-user edits the layers that shade them. The pins are session data
-(`Scene::material_pins`, not saved as such). Older files without graphs
-open from their layers and gain graphs on their next save.
+The Shader Tree's layers are the material. The viewport, renders and
+exports read only them. On open the copy is compared with what the layers
+give now, and the user is told which materials may look different (a file
+from a build whose sums differed, or a copy edited in another program).
+The next save writes the copy again from the layers. A copy that can't be
+read never keeps a scene from opening. Older files have no copy and gain
+one on their next save.
 
 ## Selections
 
