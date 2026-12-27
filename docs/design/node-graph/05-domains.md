@@ -395,7 +395,16 @@ second view of that stack.
     port, or on the column's empty space, lists the scene's items, then
     the picked item's channels, or its mesh for a `mesh` port. It makes
     the same link as wiring it on the rig, one undo step, and takes the
-    place of the Add menu's **Item** entry.
+    place of the Add menu's **Item** entry. From the empty space no step
+    is known yet, so a last list asks which step value (or mesh field)
+    takes it.
+  - **Wiring with the columns** (*proposed*, shown in the mockup). A drag
+    from a fed left port to another step's input, or onto its **+ IN**,
+    feeds that step from the same source. A step's input dropped on the
+    empty left column opens the list above for that input; a step's
+    output dropped on the right column becomes an output port of the
+    stack (NG-288c). A port with nothing outside linked to it yet has a
+    dashed wire.
 - **NG-466** **Stack levels use the shared canvas** (Sylvain, 2026-12-19).
   The toolbar (page 03, NG-452), the Add menu (page 04, NG-170, NG-457,
   NG-458), link hover and selection (NG-454, NG-456) and the right
