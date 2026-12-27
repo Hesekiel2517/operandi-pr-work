@@ -143,16 +143,17 @@ fn a_form_opens_just_right_of_the_pointer() {
     assert!(a.status.contains("no form toolbox.nowhere"), "{}", a.status);
 }
 
-/// The shipped Dynamic Toolbox is the same as a new one, and Ctrl+` opens
-/// it right of the pointer (Jason, 2026-12-22; Layouts moved to Ctrl+Alt+`).
+/// The shipped Dynamic Toolbox is the same as a new one, and no key of
+/// its own opens it until the user gives it one (Jason, 2026-12-27: Ctrl+`
+/// went when holding Space came).
 #[test]
-fn ctrl_backtick_opens_the_shipped_dynamic_toolbox() {
+fn the_shipped_dynamic_toolbox_opens_only_on_a_key_the_user_gives_it() {
     use crate::form_editor::dynamic;
     let root = data_root();
     let (mut a, ctx) = app(&root);
     let shipped = a.forms.get(dynamic::SHIPPED).cloned().expect("shipped");
     assert_eq!(shipped.controls, dynamic::controls());
-    assert_eq!(a.bindings[dynamic::OPEN_LINE], "Ctrl+`");
+    assert_eq!(a.bindings[dynamic::OPEN_LINE], "");
     let size = crate::layouts_tests::SIZE;
     let at = pos2(500., 400.);
     crate::tests::draw(&mut a, &ctx, size, vec![Event::PointerMoved(at)]);
@@ -160,14 +161,19 @@ fn ctrl_backtick_opens_the_shipped_dynamic_toolbox() {
         ctrl: true,
         ..Modifiers::NONE
     };
-    let press = Event::Key {
+    let key = |pressed: bool| Event::Key {
         key: Key::Backtick,
         physical_key: None,
-        pressed: true,
+        pressed,
         repeat: false,
         modifiers: ctrl,
     };
-    crate::tests::draw(&mut a, &ctx, size, vec![press]);
+    crate::tests::draw(&mut a, &ctx, size, vec![key(true), key(false)]);
+    assert!(a.panel_popovers.active.is_none(), "no factory key");
+    assert!(a.pie.is_none(), "not the Layouts pie either");
+    a.bindings
+        .insert(dynamic::OPEN_LINE.into(), "Ctrl+`".into());
+    crate::tests::draw(&mut a, &ctx, size, vec![key(true)]);
     assert_eq!(
         a.panel_popovers.active.as_ref().map(|p| p.panel.clone()),
         Some(PopPanel::Form(dynamic::SHIPPED.into()))

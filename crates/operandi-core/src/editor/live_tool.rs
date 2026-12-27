@@ -620,9 +620,7 @@ impl Editor {
                 return Err("Scene item/identity budget exhausted".into());
             }
             scene.next_id = next;
-            scene.new_mesh()?;
-            // The new item is named after the shape (unit-primitive rule 10).
-            scene.active_mut().ok_or("Missing new mesh")?.name = tool.label().into();
+            scene.new_unit_mesh(tool.label())?;
         } else {
             // PNM-02..04, PNM-D1: the last selected mesh, else a new one,
             // in this same step (primitive_target.rs).
@@ -637,7 +635,7 @@ impl Editor {
         if !item.is_mesh() {
             return Err(LOCATOR_NO_GEOMETRY.into());
         }
-        if !scene.shows(item) {
+        if destination == UnitDestination::ExistingMesh && !scene.shows(item) {
             return Err("Unit insertion requires one visible mesh".into());
         }
         let item_id = item.id;

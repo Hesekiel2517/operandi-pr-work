@@ -826,6 +826,15 @@ pub struct FlatGraph {
     pub links: Vec<FlatLink>,
 }
 impl FlatGraph {
+    /// Moves every `FlatValue::Driven` on by `by`, for a graph whose drivers
+    /// follow others in one list.
+    pub fn offset_drivers(&mut self, by: usize) {
+        for (_, v) in self.nodes.iter_mut().flat_map(|n| &mut n.values) {
+            if let FlatValue::Driven(k) = v {
+                *k += by;
+            }
+        }
+    }
     /// The output node's index (always present after a flatten).
     pub fn output(&self) -> Option<usize> {
         self.nodes.iter().position(|n| n.cycles == "output")
@@ -863,6 +872,9 @@ pub struct ExposedValues {
     pub values: BTreeMap<String, Vec<f64>>,
     pub drivers: BTreeMap<String, usize>,
 }
+
+#[path = "node_graph_flatten.rs"]
+mod flatten;
 
 /// One node during flattening: its full name, its definition and, for a
 /// node inside a group, the group node it sits in.
@@ -911,247 +923,6 @@ impl StoredGraph {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         text.hash(&mut h);
         h.finish()
-    }
-
-    /// The graph as Cycles nodes, with `exposed` applied.
-    pub fn flatten(&self, exposed: &ExposedValues) -> crate::Result<FlatGraph> {
-        if let Some(mx) = &self.materialx {
-            return mx.translate().map(|t| t.graph);
-        }
-        let m = &self.material;
-        if let Some((node, idname)) = self.unsupported().first() {
-            return Err(format!(
-                "{}: node “{node}” is a {idname}, which Node Materials can't render",
-                m.name
-            ));
-        }
-        // Every node, groups inlined.
-        let mut raws: Vec<Raw> = Vec::new();
-        self.collect(&m.nodes, "", None, 0, &mut raws)?;
-        check_graph_node_count(raws.len(), &m.name)?;
-        let find = |name: &str| raws.iter().position(|r| r.name == name);
-        // Links by consumer (full names).
-        let mut links: BTreeMap<(String, String), (String, String)> = BTreeMap::new();
-        let mut add_links = |list: &[GraphLink], prefix: &str| -> crate::Result<()> {
-            for l in list {
-                let from = format!("{prefix}{}", l.from.node());
-                let to = format!("{prefix}{}", l.to.node());
-                links.insert((to, l.to.key().into()), (from, l.from.key().into()));
-            }
-            Ok(())
-        };
-        add_links(&m.links, "")?;
-        for r in &raws {
-            if let (Some(g), Some(inner)) = (r.group, &r.inner) {
-                add_links(&g.links, inner)?;
-            }
-        }
-        for ((to, _), (from, _)) in &links {
-            if find(to).is_none() || find(from).is_none() {
-                return Err(format!(
-                    "{}: a link names a node that isn't there (“{}”)",
-                    m.name,
-                    if find(to).is_none() { to } else { from }
-                ));
-            }
-        }
-        // The output node.
-        let output = find(&m.output)
-            .filter(|&i| role(&raws[i].node.idname) == Some(Role::Output))
-            .or_else(|| {
-                raws.iter()
-                    .position(|r| r.parent.is_none() && role(&r.node.idname) == Some(Role::Output))
-            })
-            .ok_or_else(|| format!("{}: no Material Output node", m.name))?;
-
-        // Exposed sockets, by (full node name, socket key).
-        let mut exposed_at: BTreeMap<(String, String), FlatValue> = BTreeMap::new();
-        for e in &m.exposed {
-            let at = (e.to.node().to_string(), e.to.key().to_string());
-            let v = if let Some(&d) = exposed.drivers.get(&e.name) {
-                FlatValue::Driven(d)
-            } else {
-                let n = exposed
-                    .values
-                    .get(&e.name)
-                    .cloned()
-                    .unwrap_or_else(|| e.default_value());
-                match e.value_kind() {
-                    ValueKind::Float => FlatValue::Float(n.first().copied().unwrap_or(0.)),
-                    _ => {
-                        let n = ValueKind::Color.fit(&n);
-                        FlatValue::Vec3([n[0], n[1], n[2]])
-                    }
-                }
-            };
-            exposed_at.insert(at, v);
-        }
-
-        // Resolve a consumer input through pass-through nodes.
-        let resolve = |node: usize, key: &str| -> Source {
-            let mut at = (node, key.to_string());
-            for _ in 0..=raws.len() * 2 + 2 {
-                let r = &raws[at.0];
-                let Some((from, fkey)) = links.get(&(r.name.clone(), at.1.clone())) else {
-                    // Unlinked: the node's own value, if any.
-                    return r
-                        .node
-                        .inputs
-                        .get(&at.1)
-                        .or_else(|| {
-                            r.node
-                                .inputs
-                                .iter()
-                                .find(|(k, _)| socket_base(k) == socket_base(&at.1))
-                                .map(|(_, v)| v)
-                        })
-                        .cloned()
-                        .map_or(Source::None, Source::Value);
-                };
-                let Some(fi) = find(from) else {
-                    return Source::None;
-                };
-                let src = &raws[fi];
-                match role(&src.node.idname) {
-                    Some(Role::Cycles(_)) => return Source::Out(fi, fkey.clone()),
-                    Some(Role::PassThrough) => match src.node.idname.as_str() {
-                        "NodeReroute" => at = (fi, "Input".into()),
-                        // A group node's output: what its Group Output receives.
-                        "ShaderNodeGroup" => {
-                            let Some(go) = raws.iter().position(|x| {
-                                x.parent == Some(fi) && x.node.idname == "NodeGroupOutput"
-                            }) else {
-                                return Source::None;
-                            };
-                            at = (go, fkey.clone());
-                        }
-                        // A Group Input's socket: the group node's input.
-                        "NodeGroupInput" => {
-                            let Some(g) = src.parent else {
-                                return Source::None;
-                            };
-                            let fallback = raws[g].group.and_then(|grp| {
-                                grp.inputs.iter().find(|s| s.key() == fkey).and_then(|s| {
-                                    s.kind.map(|kind| SocketValue {
-                                        kind,
-                                        value: s.default.clone(),
-                                    })
-                                })
-                            });
-                            if !links.contains_key(&(raws[g].name.clone(), fkey.clone()))
-                                && !raws[g].node.inputs.contains_key(fkey)
-                            {
-                                return fallback.map_or(Source::None, Source::Value);
-                            }
-                            at = (g, fkey.clone());
-                        }
-                        _ => return Source::None,
-                    },
-                    _ => return Source::None,
-                }
-            }
-            Source::None
-        };
-
-        // Build the flat graph.
-        let mut flat = FlatGraph::default();
-        let mut index: Vec<Option<usize>> = vec![None; raws.len()];
-        for (i, r) in raws.iter().enumerate() {
-            let cycles = match role(&r.node.idname) {
-                Some(Role::Cycles(c)) => cycles_type(r.node, c),
-                Some(Role::Output) if i == output => "output",
-                _ => continue,
-            };
-            index[i] = Some(flat.nodes.len());
-            flat.nodes.push(FlatNode {
-                cycles,
-                name: r.name.clone(),
-                values: props(r.node, cycles),
-            });
-        }
-        for (i, r) in raws.iter().enumerate() {
-            let Some(to) = index[i] else { continue };
-            // Every socket this node has a link or a value for.
-            let mut keys: Vec<String> = r.node.inputs.keys().cloned().collect();
-            for (to_name, key) in links.keys() {
-                if *to_name == r.name && !keys.contains(key) {
-                    keys.push(key.clone());
-                }
-            }
-            for key in keys {
-                let cycles = flat.nodes[to].cycles;
-                let Some(socket) = cycles_input(&r.node.idname, cycles, &key) else {
-                    continue;
-                };
-                if let Some(v) = exposed_at.get(&(r.name.clone(), key.clone())) {
-                    flat.nodes[to].values.retain(|(s, _)| *s != socket);
-                    flat.nodes[to].values.push((socket, v.clone()));
-                    continue;
-                }
-                match resolve(i, &key) {
-                    Source::Out(from, fkey) => {
-                        let Some(from_flat) = index[from] else {
-                            continue;
-                        };
-                        let fnode = raws[from].node;
-                        let from_socket =
-                            cycles_output(&fnode.idname, flat.nodes[from_flat].cycles, &fkey);
-                        flat.links.push(FlatLink {
-                            from: from_flat,
-                            from_socket,
-                            to,
-                            to_socket: socket,
-                        });
-                    }
-                    Source::Value(v) => {
-                        if let Some(fv) = flat_value(&v) {
-                            flat.nodes[to].values.retain(|(s, _)| *s != socket);
-                            flat.nodes[to].values.push((socket, fv));
-                        }
-                    }
-                    Source::None => {}
-                }
-            }
-        }
-        // Exposed inputs whose socket had neither link nor value.
-        for ((node, key), v) in &exposed_at {
-            let Some(i) = find(node) else {
-                return Err(format!(
-                    "{}: exposed input names a missing node “{node}”",
-                    m.name
-                ));
-            };
-            let Some(to) = index[i] else { continue };
-            if let Some(socket) = cycles_input(&raws[i].node.idname, flat.nodes[to].cycles, key)
-                && !flat.nodes[to].values.iter().any(|(s, _)| *s == socket)
-            {
-                flat.links
-                    .retain(|l| !(l.to == to && l.to_socket == socket));
-                flat.nodes[to].values.push((socket, v.clone()));
-            }
-        }
-        // A driven socket takes no link from the graph.
-        let driven: Vec<(usize, String)> = flat
-            .nodes
-            .iter()
-            .enumerate()
-            .flat_map(|(i, n)| {
-                n.values
-                    .iter()
-                    .filter(|(_, v)| matches!(v, FlatValue::Driven(_)))
-                    .map(move |(s, _)| (i, s.clone()))
-            })
-            .collect();
-        flat.links
-            .retain(|l| !driven.iter().any(|(i, s)| *i == l.to && *s == l.to_socket));
-        check_acyclic(&flat).map_err(|e| format!("{}: {e}", m.name))?;
-        if flat.feeding("Surface").is_none() && flat.feeding("Displacement").is_none() {
-            return Err(format!(
-                "{}: nothing is connected to the Material Output",
-                m.name
-            ));
-        }
-        Ok(flat)
     }
 
     /// Adds `nodes` (in a group when `parent` is set) and, recursively, the

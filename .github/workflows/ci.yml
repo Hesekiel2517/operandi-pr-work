@@ -184,6 +184,19 @@ jobs:
           export OPERANDI_USD_LIB_DIR="$RUNNER_TEMP/no-libraries"
           cargo clippy --locked $SCOPE --all-targets --features operandi-app/cycles,operandi-app/usd -- -D warnings
 
+      # The app and its tests without Python and physics, which is how the
+      # nightly huge-scene test builds them on Windows
+      # (scripts/huge-scene-test.sh). Nothing else does, so a test that needed
+      # Python stopped that build for three nights before anyone saw it
+      # (2026-12-25 to 27).
+      - name: Clippy without Python and physics
+        run: |
+          case " $SCOPE " in
+            *" --workspace "* | *" -p operandi-app "*) ;;
+            *) echo "The app isn't in this scope ($SCOPE): nothing to compile."; exit 0 ;;
+          esac
+          cargo clippy --locked -p operandi-app --all-targets --no-default-features -- -D warnings
+
   # Builds the test programs once for the four machines below, and runs what
   # needs Cargo and the build folder: doc tests and the published kits.
   linux-build:
@@ -352,7 +365,9 @@ jobs:
     # Not on pull requests (see the top of this file).
     if: github.event_name != 'pull_request'
     runs-on: macos-latest
-    timeout-minutes: 90
+    # GitHub's Macs differ a lot: building the tests took 22 minutes on one and
+    # 68 on another the same day (2026-12-27).
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
 
@@ -390,7 +405,7 @@ jobs:
       # time left to save the cache.
       - name: Test
         if: ${{ !cancelled() }}
-        timeout-minutes: 68
+        timeout-minutes: 120
         run: |
           cargo test --locked --workspace --lib --no-run
           cargo test --locked --workspace

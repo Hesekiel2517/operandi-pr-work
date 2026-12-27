@@ -78,6 +78,7 @@ axis-drill AxisDrill
 axis-slice AxisSlice
 backdrop Backdrop
 background-multires BackgroundMultires
+badge-unit BadgeUnit
 bake-curvature BakeCurvature
 bake-keys BakeKeys
 bake-thickness BakeThickness

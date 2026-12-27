@@ -635,9 +635,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Map a channel on an item node, one undo step: as:input lets the graph drive it, as:output lets the graph read it, as:none removes the port and its wires. The mapping is the node's, the same on every Schematic page. Refused with the reason when it would loop, is already mapped, or would remove a locked wire.",
             &[
-            jopt("level", "string", "The graph level; only rig for now (the default)."),
-            jreq("node", "string", "The item node: item:<id>."),
-            jreq("channel", "string", "The channel: pos, pos.X, world, or a user channel's name."),
+            jopt("level", "string", "The graph level: rig (the default) or stack:<mesh id>, a Mesh Stack graph."),
+            jreq("node", "string", "The node: item:<id>, or on a stack level op:<step id> (a step's value)."),
+            jreq("channel", "string", "The channel: pos, pos.X, world, a user channel's name, or a step value's key (count, size.X)."),
             jreq("as", "string", "input, output or none."),
         ],
             crate::rigging::rig_node_maps::run,
@@ -1130,7 +1130,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Check a wire without making it: ok, the line the wire would run and the wire it would replace, or the reason, in the Schematic's own words (NG-403).",
             &[
-            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
+            jopt("level", "string", "The level: rig (the default), stack:<mesh item id> for a Mesh Stack, material:<group layer id> for a Material Group, or mtlx:<graph id> for a Node Material's graph."),
             jreq("from", "string", "The output port, <node>.<port>: item:3.pos.X, piece:7.out."),
             jreq("to", "string", "The input port, <node>.<port>: piece:7.a, item:12.rot.Y."),
             ],
@@ -1143,7 +1143,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("operandi.graph.kinds", Items, "Reads the kinds of node a level's Add menu makes, with their ports and types, as JSON (node graph 1.9, NG-170).")
         .on_editor(
             "Read the kinds of node the Add menu makes on the level: kind, name, and the inputs and outputs a new one has, with their types.",
-            &[jopt("level", "string", "The level: rig, or stack:<mesh item id> (its op types, with label and folder).")],
+            &[jopt("level", "string", "The level: rig, stack:<mesh item id> (its op types, with label and folder), material:<group layer id> or mtlx:<graph id>.")],
             crate::rigging::graph_query::run,
         )
         .query()
@@ -1164,7 +1164,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Read the level: nodes (key, kind, name, target, state, inputs and outputs with type and channel, parent group, and with a page its layout), wires (from and to ports, locked), groups, nodegraph ports, and with a page its stubs. Without a page, every node of the level and no layout.",
             &[
-            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
+            jopt("level", "string", "The level: rig (the default), stack:<mesh item id> for a Mesh Stack, material:<group layer id> for a Material Group, or mtlx:<graph id> for a Node Material's graph."),
             jopt("page", "string", "The page: a workspace id, its name, or rig/<name>."),
             jopt("nodes", "string", "Only these nodes and their wires: keys, comma-separated."),
             jopt("live", "boolean", "Also give each port's live value, what it carries at the current frame (NG-371a)."),

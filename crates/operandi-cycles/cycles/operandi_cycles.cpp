@@ -16,6 +16,7 @@
 #include <cstring>
 #include <exception>
 #include <map>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -51,6 +52,7 @@
 
 #include <filesystem>
 #include "util/set.h"
+#include "util/string.h"
 #include "util/transform.h"
 #include "util/version.h"
 
@@ -1306,11 +1308,15 @@ std::string cryptomatte_pass_name(uint32_t which)
  * to the socket's own type. Values of the wrong kind are skipped. */
 /* A node type's input socket by its UI name ("Base Color"), which is what
  * graphs and ShaderNode::input use; NodeType::find_input takes the
- * internal name ("base_color"), tried second. */
+ * internal name ("base_color"), tried second.
+ *
+ * Every texture node starts with Cycles' own texture mapping sockets
+ * (`tex_mapping.scale` and so on). They share UI names with the node's
+ * real inputs ("Scale", "Type", "Projection") and a graph never means them. */
 const SocketType *find_socket(const NodeType *type, const ustring name)
 {
   for (const SocketType &socket : type->inputs) {
-    if (socket.ui_name == name) {
+    if (socket.ui_name == name && !string_startswith(socket.name, "tex_mapping.")) {
       return &socket;
     }
   }
@@ -4010,6 +4016,22 @@ std::string cards_description(const vector<DeviceInfo> &cards)
   return joined;
 }
 
+/* Tells Cycles where its files are. Cycles keeps the folder in one plain
+ * string for the whole program, and path_init() writes it without a lock.
+ * Renders that started together all wrote it at once, which damaged memory
+ * another thread then crashed on. One writer at a time, and only when the
+ * folder changes, so later renders can read it safely. */
+void set_resource_path(const char *path)
+{
+  static std::mutex mutex;
+  static std::string current;
+  const std::lock_guard<std::mutex> lock(mutex);
+  if (current != path) {
+    path_init(path);
+    current = path;
+  }
+}
+
 /* The device s.use_gpu asks for (OC_DEVICE_*): the best graphics card that
  * is present, allowed and hasn't failed this run, otherwise the CPU. Unless
  * s.single_gpu, every other allowed card of the best card's kind (OptiX,
@@ -4027,7 +4049,7 @@ DeviceInfo pick_device(const OcSettings &s)
    * program found none and every render stayed on the CPU (Windows test
    * build, 2026-12-06). */
   if (s.resource_path != nullptr && s.resource_path[0] != '\0') {
-    path_init(s.resource_path);
+    set_resource_path(s.resource_path);
   }
   const vector<DeviceInfo> gpus = allowed_gpus(s);
   const DeviceInfo *best = nullptr;

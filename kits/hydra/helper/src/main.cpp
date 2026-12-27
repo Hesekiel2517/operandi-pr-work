@@ -195,10 +195,11 @@ int render_snapshot(int argc, char** argv) {
     say("status", "Building the USD stage");
     BuildOptions options;
     if (const char* cache = std::getenv("OPERANDI_KIT_CACHE")) options.cache_dir = cache;
-    // Only Storm draws textured materials through UsdPreviewSurface
-    // (BuildOptions); "" picks Storm (delegate_named).
+    // Only Storm has a picture limit (BuildOptions); "" picks Storm
+    // (delegate_named).
     if (const char* renderer = std::getenv("OPERANDI_KIT_RENDERER"); renderer && *renderer) {
-        options.preview_surface_for_textures = std::strcmp(renderer, "storm") == 0;
+        options.picture_limit =
+            std::strcmp(renderer, "storm") == 0 ? storm_picture_limit() : BuildOptions::no_limit;
     }
     BuiltScene scene;
     if (!build_stage(snapshot, options, &scene, &error)) {

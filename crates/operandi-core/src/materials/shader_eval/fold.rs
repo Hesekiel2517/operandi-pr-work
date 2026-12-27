@@ -27,8 +27,18 @@ pub struct Surface {
     /// and Size factors are read (texture placement); the distances are
     /// scaled on the group's result.
     pub scale: [f64; 6],
-    /// The Node Material reaching this context (NM-11), if any.
+    /// The topmost Node Material showing in this context (NM-11), if any.
     pub node: Option<NodeUse>,
+    /// The Node Materials showing below it, bottom to top (GST-06).
+    pub under: Vec<NodeUse>,
+    /// What the layers above `node` cover of it, `None` without a graph.
+    pub cover: Option<Cover>,
+    /// The channels are one graph's with the layers above it, not the
+    /// whole surface's (`Fold::look`).
+    pub(super) alone: bool,
+    /// The graphs with the layers above them mixed in, for the renderer;
+    /// `None` when nothing covers a graph (`graph_stack.rs`).
+    pub stack: Option<std::sync::Arc<GraphStack>>,
     /// The value a texture bake takes from here (baked_value.rs).
     pub baked: Option<BakedValue>,
 }
@@ -70,7 +80,7 @@ impl Surface {
     pub fn get(&self, ch: Ch) -> &Expr {
         &self.channels[ch as usize]
     }
-    fn start() -> Self {
+    pub(super) fn start() -> Self {
         let m = MaterialChannels::default();
         Self {
             channels: Ch::ALL
@@ -87,6 +97,10 @@ impl Surface {
             subsurface_uses_diffuse: m.openpbr.subsurface_uses_diffuse,
             scale: [1.; 6],
             node: None,
+            under: Vec::new(),
+            cover: None,
+            alone: false,
+            stack: None,
             baked: None,
         }
     }
@@ -926,7 +940,8 @@ impl ShaderTree {
     pub fn evaluate(&self, ctx: &Context) -> Surface {
         let mut left_out = self.above_winning_shader(ctx);
         left_out.extend(self.over_baked(ctx));
-        let mut surface = self.fold(None, Surface::start(), ctx, &left_out);
+        let mut surface = self.fold(None, Surface::start(), ctx, &Fold::plain(&left_out));
+        self.stack_graphs(ctx, &left_out, &mut surface);
         surface.baked = self.baked_value();
         surface
     }
@@ -934,7 +949,7 @@ impl ShaderTree {
     /// Fold viewport material values and resolve the Curvature layer opt-in.
     pub fn evaluate_for_viewport(&self, ctx: &Context) -> Surface {
         let above = self.above_winning_shader(ctx);
-        let mut surface = self.fold(None, Surface::start(), ctx, &above);
+        let mut surface = self.fold(None, Surface::start(), ctx, &Fold::plain(&above));
         surface.viewport_curvature = self.nodes.iter().any(|node| {
             matches!(
                 &node.kind,
@@ -1010,7 +1025,6 @@ impl ShaderTree {
     /// layers below it count. Masks keep working wherever they sit, and
     /// Groups/Folders still blend what they hold below the shader.
     pub(super) fn above_winning_shader(&self, ctx: &Context) -> std::collections::HashSet<NodeId> {
-        let rows = self.rows(&|_| false);
         // A shader applies when it and every layer around it are enabled
         // and every Material Group around it matches.
         let applies = |id: NodeId| {
@@ -1031,34 +1045,33 @@ impl ShaderTree {
             }
             false
         };
-        let Some(top) = rows
-            .iter()
-            .position(|(n, _)| matches!(n.kind, NodeKind::Shader(_)) && applies(n.id))
-        else {
-            return Default::default();
-        };
-        rows[..top]
-            .iter()
-            .filter(|(n, _)| match &n.kind {
+        // Stops at the shader, usually the top row: this runs for every
+        // material whenever one changes.
+        let mut above = std::collections::HashSet::new();
+        for (n, _) in self.walk(|_| false) {
+            let surfaces = match &n.kind {
+                NodeKind::Shader(_) if applies(n.id) => return above,
                 NodeKind::Material(_) | NodeKind::NodeMaterial(_) => true,
                 NodeKind::Texture(t) => !matches!(
                     t.effect,
                     TextureEffect::LayerMask | TextureEffect::GroupMask
                 ),
                 _ => false,
-            })
-            .map(|(n, _)| n.id)
-            .collect()
+            };
+            if surfaces {
+                above.insert(n.id);
+            }
+        }
+        Default::default()
     }
 
-    /// Folds `parent`'s children bottom to top onto `state`, leaving out
-    /// the layers in `skip`.
-    fn fold(
+    /// Folds `parent`'s children bottom to top onto `state`, as `how` says.
+    pub(super) fn fold(
         &self,
         parent: Option<NodeId>,
         mut state: Surface,
         ctx: &Context,
-        skip: &std::collections::HashSet<NodeId>,
+        how: &Fold,
     ) -> Surface {
         let children: Vec<_> = self.children(parent).collect();
         // A Layer Mask waiting for the layer directly above it.
@@ -1073,7 +1086,7 @@ impl ShaderTree {
             let drives = self.texture_drives(node);
             let layer = &node.layer;
             let mask = pending.take();
-            if skip.contains(&node.id) {
+            if how.skip.contains(&node.id) {
                 continue;
             }
             let coverage = |extra: Expr| {
@@ -1104,10 +1117,9 @@ impl ShaderTree {
                     self.fold_node_input(t, layer, ctx, &drives, &mut state, &coverage);
                 }
                 NodeKind::NodeMaterial(m) => {
-                    // Only the topmost Node Material in a context renders
-                    // (provisional, NM-Q05).
-                    let used = self.node_use(node.id, m, coverage(Expr::scalar(1.)));
-                    state.node = used.or(state.node);
+                    if let Some(used) = self.node_use(node.id, m, coverage(Expr::scalar(1.))) {
+                        state.show_graph(used, how);
+                    }
                 }
                 NodeKind::Texture(t) => match t.effect {
                     TextureEffect::LayerMask => {
@@ -1129,6 +1141,7 @@ impl ShaderTree {
                     // hard cut where its alpha is below 50 % (SQ-1).
                     TextureEffect::Rgba => {
                         fold_rgba(t, layer, ctx, &drives, &mut state, &coverage);
+                        state.cover_graph(&coverage(Expr::scalar(1.)), false);
                     }
                     effect => {
                         let Some(ch) = Ch::of_effect(effect) else {
@@ -1147,6 +1160,9 @@ impl ShaderTree {
                         let i = ch as usize;
                         let below = std::mem::replace(&mut state.channels[i], Expr::scalar(0.));
                         let cov = coverage(a);
+                        if ch.shows() {
+                            state.cover_graph(&cov, false);
+                        }
                         last = Some(Folded {
                             ch,
                             below: below.clone(),
@@ -1158,25 +1174,7 @@ impl ShaderTree {
                     }
                 },
                 NodeKind::Material(m) => {
-                    let c = coverage(Expr::scalar(1.));
-                    for ch in Ch::ALL {
-                        if ch.is_texture_only() {
-                            continue;
-                        }
-                        let i = ch as usize;
-                        let below = std::mem::replace(&mut state.channels[i], Expr::scalar(0.));
-                        // NE-03: a wire from a free node drives the channel;
-                        // the layer's own value stays stored.
-                        let value = self
-                            .driven_value(node.id, ch)
-                            .unwrap_or_else(|| Expr::Const(material_value(m, ch)));
-                        state.channels[i] = blend(layer.blend, below, value, c.clone());
-                    }
-                    state.shading_model = m.shading_model;
-                    state.match_specular = m.match_specular;
-                    state.use_refractive_index = m.more.use_refractive_index;
-                    state.thin_walled = m.openpbr.thin_walled;
-                    state.subsurface_uses_diffuse = m.openpbr.subsurface_uses_diffuse;
+                    self.fold_material(node.id, m, layer, &mut state, coverage(Expr::scalar(1.)));
                 }
                 NodeKind::Shader(s) => {
                     // Topmost applicable shader wins (§8 item 8), section
@@ -1200,11 +1198,42 @@ impl ShaderTree {
                     {
                         continue;
                     }
-                    self.fold_group(node, ctx, skip, &mut state, &coverage);
+                    self.fold_group(node, ctx, how, &mut state, &coverage);
                 }
             }
         }
         state
+    }
+
+    /// Folds Material layer `m` over every channel it has.
+    fn fold_material(
+        &self,
+        id: NodeId,
+        m: &MaterialChannels,
+        layer: &crate::shader_tree::Layer,
+        state: &mut Surface,
+        c: Expr,
+    ) {
+        state.rescale_specular(m.shading_model);
+        state.cover_graph(&c, true);
+        for ch in Ch::ALL {
+            if ch.is_texture_only() {
+                continue;
+            }
+            let i = ch as usize;
+            let below = std::mem::replace(&mut state.channels[i], Expr::scalar(0.));
+            // NE-03: a wire from a free node drives the channel;
+            // the layer's own value stays stored.
+            let value = self
+                .driven_value(id, ch)
+                .unwrap_or_else(|| Expr::Const(material_value(m, ch)));
+            state.channels[i] = blend(layer.blend, below, value, c.clone());
+        }
+        state.shading_model = m.shading_model;
+        state.match_specular = m.match_specular;
+        state.use_refractive_index = m.more.use_refractive_index;
+        state.thin_walled = m.openpbr.thin_walled;
+        state.subsurface_uses_diffuse = m.openpbr.subsurface_uses_diffuse;
     }
 
     /// Node Material layer `layer` as it covers the surface; `None` when it
@@ -1240,7 +1269,7 @@ impl ShaderTree {
         &self,
         node: &crate::shader_tree::Node,
         ctx: &Context,
-        skip: &std::collections::HashSet<NodeId>,
+        how: &Fold,
         state: &mut Surface,
         coverage: &dyn Fn(Expr) -> Expr,
     ) {
@@ -1264,7 +1293,7 @@ impl ShaderTree {
                 }
             }
         }
-        let mut inner = self.fold(Some(node.id), start, ctx, skip);
+        let mut inner = self.fold(Some(node.id), start, ctx, how);
         // The material distances of the surfaces in the group
         // (group extras §1), wherever their material sits.
         if let NodeKind::Group(g) = &node.kind
@@ -1280,48 +1309,29 @@ impl ShaderTree {
                 if on {
                     let i = ch as usize;
                     let v = std::mem::replace(&mut inner.channels[i], Expr::scalar(0.));
-                    inner.channels[i] = Expr::times(v, Expr::scalar(sc.scale));
+                    let scale = inner.material_scale(ch, sc.scale);
+                    inner.channels[i] = Expr::times(v, scale);
                 }
             }
         }
-        // The group acts as one layer over every channel (§8 item 7).
+        // The group acts as one layer over every channel (§8 item 7); a
+        // graph shown alone from inside it isn't mixed with what lies
+        // under the group: its coverage does that.
         let c = coverage(group_mask);
-        for (i, value) in inner.channels.into_iter().enumerate() {
+        let alone = inner.shows_alone() && !state.shows_alone();
+        for (i, value) in std::mem::take(&mut inner.channels).into_iter().enumerate() {
             let below = std::mem::replace(&mut state.channels[i], Expr::scalar(0.));
-            state.channels[i] = blend(layer.blend, below, value, c.clone());
+            state.channels[i] = if alone {
+                value
+            } else {
+                blend(layer.blend, below, value, c.clone())
+            };
         }
         if inner.shader != state.shader || inner.shader_mask != state.shader_mask {
-            state.shader = inner.shader;
-            state.shader_mask = inner.shader_mask;
+            state.shader = inner.shader.clone();
+            state.shader_mask = inner.shader_mask.take();
         }
-        // A Node Material inside the group is covered by the
-        // group like any channel; drivers of one from below the
-        // group blend by it too.
-        match (inner.node, &mut state.node) {
-            (Some(mut n), Some(outer)) if n.layer == outer.layer => {
-                for (name, e) in n.drivers.drain(..) {
-                    let under = outer.driver(&name).cloned();
-                    let under = under.unwrap_or_else(|| {
-                        let v = outer.values.get(&name).cloned().unwrap_or_default();
-                        if v.len() >= 3 {
-                            Expr::Const([v[0], v[1], v[2]])
-                        } else {
-                            Expr::scalar(v.first().copied().unwrap_or(0.))
-                        }
-                    });
-                    let value = blend(BlendMode::Normal, under, e, c.clone());
-                    outer.drivers.retain(|(x, _)| *x != name);
-                    outer.drivers.push((name, value));
-                }
-            }
-            (Some(mut n), _) => {
-                n.coverage = Expr::times(n.coverage, c.clone());
-                if n.coverage != Expr::scalar(0.) {
-                    state.node = Some(n);
-                }
-            }
-            (None, _) => {}
-        }
+        state.take_graphs(&mut inner, &c, alone);
         state.shading_model = inner.shading_model;
         state.match_specular = inner.match_specular;
         state.use_refractive_index = inner.use_refractive_index;

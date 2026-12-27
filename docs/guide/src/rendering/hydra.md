@@ -185,7 +185,7 @@ them from a script.
 | Part of the scene | In Storm |
 |---|---|
 | Meshes, UVs, smoothing | As Cycles gets them. Both sides of every polygon are drawn. |
-| Materials | From each material's OpenPBR values, as MaterialX (with image maps, as USD's preview surface; see below): colours, roughness, metalness, coat, emission, opacity, and image maps with their UV set, repeat, rotation and wrap. |
+| Materials | The whole material as MaterialX: blended and layered image maps, masks and locator projections as well as plain values. In Storm, a material with very many image maps is simplified (see below). |
 | Directional, point, spot, area and cylinder lights | Yes, with the same strength units as Cycles. On Linux directional lights cast shadows; on the Mac no light does (see below). |
 | Normal maps | Yes, including those of imported USD materials. |
 | Photometric lights | Lit as point lights; Storm doesn't read the IES profile. |
@@ -195,20 +195,22 @@ them from a script.
 When something can't be carried over, the Render window lists it in the
 render's notes instead of guessing. Things to expect there:
 
-- **Shader Tree layers with no MaterialX form yet** (procedurals, layered
-  blends, bump): the material is drawn from its nearest flat values. An
-  image layer that only changes the one below it, such as an ambient
-  occlusion map multiplied over the colour (imported USD materials have
-  these), is left out, and the image under it is drawn.
+- **Shader Tree layers with no standard MaterialX form yet** (patterns
+  such as Noise and Checker, varying gradients, occlusion): one of these
+  makes the whole material simplified. Each value becomes a plain one or
+  a single image map, and the notes name the material.
+- **Bump and displacement** aren't drawn. The notes name the materials
+  that have them.
 - **Node Materials kept as MaterialX graphs** (an imported material
-  whose network Operandi can't turn into layers): Storm draws the
-  graph's plain values and image maps; an input that is computed some
-  other way (a noise, say) is left at its default.
-- **Materials with image maps** are drawn by Storm through USD's preview
-  surface rather than MaterialX in this version (other renderers get
-  MaterialX): colour, roughness, metalness,
-  coat, emission, opacity and normal maps all show, but OpenPBR's other
-  lobes (sheen, subsurface, thin film) don't.
+  whose network Operandi can't turn into layers) are drawn whole when
+  they cover the surface.
+- **Materials with very many image maps** (more than 60 on the Mac, 12 on
+  Linux and Windows) are drawn by Storm through USD's preview surface, a
+  simpler material: one image map or plain value each for colour,
+  roughness, metalness, coat, emission, opacity and the normal. Blended
+  layers, sheen, subsurface and thin film don't show, and the notes name
+  the material. Graphics drivers limit how many image maps one material
+  can read. Other renderers get the whole material.
 - **No shadows on the Mac**: Storm lights every surface a light faces,
   whatever stands in between, and the render's notes say "Storm can't
   draw shadows on macOS yet". Storm's shadow maps don't draw with the
@@ -373,6 +375,9 @@ snapshot. To look at that stage:
 2. Render. The render's notes say where `scene.usda` was written.
 3. Open it in any USD viewer. Without `OPERANDI_KEEP_RENDER_SNAPSHOT`,
    the copy kept is `last-scene.usda` in the kit's cache folder.
+
+`OPERANDI_HYDRA_MATERIALX_IMAGES=0` makes Storm draw every material with
+image maps through the preview surface; `1` lifts the limit on their number.
 
 The kit's helper is its own program, `operandi-hydra`, under the Apache
 licence; it reads the snapshot described in [The render snapshot
