@@ -104,12 +104,19 @@ pub fn pictures(doc: &doc::Document, folder: &Path) -> Vec<PathBuf> {
 /// Write the Material Group holding `node` as MaterialX at `path`.
 /// Returns what couldn't be written (MX-05's warning).
 ///
+/// A group whose surface is a MaterialX graph covering it whole is written
+/// as that graph. Otherwise:
+///
 /// A group the Material and Image Map writer (MX-05) can't write whole is
 /// written as its surface's standard MaterialX form instead
 /// (tree_standard), when every node it uses has a standard version; the
 /// notes then say what that form leaves out.
 pub fn export(scene: &crate::Scene, node: NodeId, path: &Path) -> Result<Vec<String>> {
     let folder = path.parent().unwrap_or(Path::new(""));
+    if let Some((text, notes)) = export::covering_graph(scene, node, folder)? {
+        crate::persistence::write_atomic(path, text.as_bytes())?;
+        return Ok(notes);
+    }
     let (simple, losses) = export::material_x(scene, node, folder)?;
     if losses.is_empty() {
         crate::persistence::write_atomic(path, simple.as_bytes())?;
