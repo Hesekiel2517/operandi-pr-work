@@ -161,16 +161,10 @@ impl Out<'_> {
             .strip_prefix(self.folder)
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_else(|_| pic.path.clone());
-        let ext = path
-            .extension()
-            .map(|e| e.to_string_lossy().to_ascii_lowercase())
-            .unwrap_or_default();
-        let space = if !colour || normal {
-            ""
-        } else if matches!(ext.as_str(), "exr" | "hdr") {
-            " colorspace=\"lin_rec709\""
-        } else {
-            " colorspace=\"srgb_texture\""
+        let space = match super::tree_standard::picture_space(self.scene, &pic.path, colour) {
+            Some(space) if colour && !normal => format!(" colorspace=\"{space}\""),
+            _ if colour && !normal => " colorspace=\"lin_rec709\"".into(),
+            _ => String::new(),
         };
         // Texture coordinates: the locator's repeat and rotation.
         let mut texcoord = None;

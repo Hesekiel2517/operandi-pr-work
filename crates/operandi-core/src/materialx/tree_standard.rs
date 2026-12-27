@@ -256,10 +256,31 @@ fn colour_pictures(
     colour_pictures
 }
 
+/// MaterialX's name for the colour space picture `file` is read in, by a
+/// colour (`colour`) or a number. The scene image's own Colorspace wins;
+/// Default goes by what reads it, as Cycles does (RP-02). Images are
+/// matched by path, the first one deciding.
+pub(super) fn picture_space(scene: &Scene, file: &str, colour: bool) -> Option<&'static str> {
+    use crate::backdrop::ImageColorspace as C;
+    let own = scene.images.iter().find(|i| i.path == file);
+    match own.map(|i| i.colorspace).unwrap_or_default() {
+        C::Srgb => Some("srgb_texture"),
+        C::Linear | C::Raw => Some("lin_rec709"),
+        C::Default => {
+            let ext = std::path::Path::new(file)
+                .extension()
+                .map(|e| e.to_string_lossy().to_ascii_lowercase())
+                .unwrap_or_default();
+            (colour && !matches!(ext.as_str(), "exr" | "hdr")).then_some("srgb_texture")
+        }
+    }
+}
+
 /// The tree's nodes (and Material Group `free`'s free ones) as text, with
 /// the `operandi_*` kinds among them.
 fn nodes(
     d: &doc::Document,
+    scene: &Scene,
     free: Option<&crate::node_view::GroupNodes>,
     colour_pictures: &BTreeSet<String>,
 ) -> Result<(BTreeSet<String>, String)> {
@@ -296,15 +317,11 @@ fn nodes(
                 }
                 used.insert(cat.to_owned());
                 let mut el = el.clone();
-                if colour_pictures.contains(&el.name) {
+                if el.category.starts_with("operandi_image") {
+                    let colour = colour_pictures.contains(&el.name);
                     for p in el.inputs.iter_mut().filter(|p| p.ty == "filename") {
-                        let ext = std::path::Path::new(p.value.as_deref().unwrap_or_default())
-                            .extension()
-                            .map(|e| e.to_string_lossy().to_ascii_lowercase())
-                            .unwrap_or_default();
-                        if !matches!(ext.as_str(), "exr" | "hdr") {
-                            p.colorspace = Some("srgb_texture".into());
-                        }
+                        let file = p.value.as_deref().unwrap_or_default();
+                        p.colorspace = picture_space(scene, file, colour).map(Into::into);
                     }
                 }
                 write::element(&mut body, &el, "  ");
@@ -409,7 +426,7 @@ pub fn document_with(
         .ok_or("the tree form has no surface")?;
     let mut notes = Vec::new();
     let colour_pictures = colour_pictures(&d, source, &mut notes);
-    let (used, body) = nodes(&d, free, &colour_pictures)?;
+    let (used, body) = nodes(&d, scene, free, &colour_pictures)?;
     let mut s = Surface {
         nodes: String::new(),
         n: 0,

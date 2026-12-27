@@ -379,7 +379,8 @@ impl<'a> Flat<'a> {
     }
 
     /// An input of the network: `p` with `value`, keeping its colour
-    /// space where it differs from the document's (`space` overrides it).
+    /// space where it differs from the document's (`space` overrides it). A
+    /// picture always keeps the one it names, or a renderer would guess.
     fn input(&self, p: &Port, value: NetValue, space: Option<Option<String>>) -> NetInput {
         let space = space.unwrap_or_else(|| p.colorspace.clone());
         NetInput {
@@ -388,7 +389,7 @@ impl<'a> Flat<'a> {
             value,
             colorspace: space
                 .filter(|_| matches!(p.ty.as_str(), "filename" | "color3" | "color4"))
-                .filter(|c| Some(c) != self.doc.colorspace.as_ref()),
+                .filter(|c| p.ty == "filename" || Some(c) != self.doc.colorspace.as_ref()),
         }
     }
 
