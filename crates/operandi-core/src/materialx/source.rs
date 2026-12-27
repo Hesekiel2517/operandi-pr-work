@@ -612,8 +612,7 @@ impl Source {
                 && let Some(v) = e.attr("value").filter(|v| !v.is_empty())
             {
                 let whole = from.join(v);
-                let placed = whole.strip_prefix(to).unwrap_or(&whole);
-                e.set_attr("value", &placed.to_string_lossy());
+                e.set_attr("value", &super::written_path(&whole, to));
             }
             for c in e.children_mut() {
                 place(c, from, to);

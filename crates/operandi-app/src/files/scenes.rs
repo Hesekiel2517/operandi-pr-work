@@ -336,6 +336,8 @@ impl Operandi {
         } else {
             self.gpu_memory.clear_automatic_unloads();
             self.gpu_memory.manual_unloads.clear();
+            // Image ids are per scene: the file's images are other ones.
+            self.painting.doc = Default::default();
         }
     }
 
