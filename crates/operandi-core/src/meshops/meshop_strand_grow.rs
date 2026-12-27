@@ -75,6 +75,11 @@ const LIE_DOWN: f64 = 0.15;
 /// How much of its height above the surface (up to a step) a combed
 /// strand settles back per step.
 const SETTLE: f64 = 0.5;
+/// How far past side-on (normal · comb, 0 to 1) the surface turns to
+/// face the comb before a combed strand hangs along it outright, with no
+/// push out from the surface or settle back onto it. Blending over this
+/// band leaves no step where hair from above meets hair rooted below.
+const HANG_BAND: f64 = 0.3;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
@@ -388,15 +393,17 @@ impl StrandGrowOp {
             let dir = if flat.length() > NO_COMB {
                 // The turn is over by Lie Down along, so hair lies down
                 // close to the surface, and it settles back towards it.
-                let t = (u / LIE_DOWN).min(1.0);
+                // Measured at the middle of the step, so the first step
+                // already leans instead of standing straight up (which
+                // left small arches where hair lies flat at once).
+                let t = ((u + 0.5 / f64::from(segments)) / LIE_DOWN).min(1.0);
                 let w = lean * t * t * (3.0 - 2.0 * t);
-                let facing = normal.dot(comb) > 0.0;
-                let settle = if facing {
-                    0.0
-                } else {
-                    (height / step).min(1.0) * SETTLE * w
-                };
-                normal * (1.0 - w - settle) + flat.normalize() * w
+                // Where the surface turns to face the comb the strand
+                // hangs along it: no push out, no settle.
+                let f = (normal.dot(comb) / HANG_BAND).clamp(0.0, 1.0);
+                let hang = f * f * (3.0 - 2.0 * f);
+                let settle = (height / step).min(1.0) * SETTLE * w * (1.0 - hang);
+                normal * ((1.0 - w) * (1.0 - hang) - settle) + flat.normalize() * w
             } else {
                 normal
             };

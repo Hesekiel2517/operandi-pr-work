@@ -380,3 +380,37 @@ fn combed_strands_follow_a_curved_surface() {
         "the strands hug the ball: up to {highest} off it"
     );
 }
+
+#[test]
+fn hair_from_above_and_below_the_widest_point_meets_without_a_step() {
+    // A ball combed down at Lean 0.6: how far each strand's middle points
+    // out from the ball, in bands of root height. It changes smoothly
+    // across the middle (before: strands rooted just above it stood out,
+    // a jump of 0.36 between neighbouring bands).
+    let ball = operandi_core::preset::matcap::sphere(48, 24, "").unwrap();
+    let m = grown_on(
+        ball,
+        json!({ "count": 2000, "length": 0.4, "segments": 8, "lean": 0.6,
+                "keepSurface": false }),
+    );
+    let strands = lines(&m);
+    let out = |lo: f64| {
+        let ways: Vec<f64> = strands
+            .iter()
+            .filter(|s| s[0].y > lo && s[0].y < lo + BAND)
+            .map(|s| {
+                let (a, b) = (s[s.len() / 2], s[s.len() / 2 + 1]);
+                (b - a).normalize().dot(a.normalize())
+            })
+            .collect();
+        ways.iter().sum::<f64>() / ways.len().max(1) as f64
+    };
+    const BAND: f64 = 0.0625;
+    let bands: Vec<f64> = (-4..4).map(|b| out(f64::from(b) * BAND)).collect();
+    for pair in bands.windows(2) {
+        assert!(
+            (pair[1] - pair[0]).abs() < 0.2,
+            "no step between root bands: {bands:?}"
+        );
+    }
+}
