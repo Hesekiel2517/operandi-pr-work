@@ -242,7 +242,11 @@ fn a_typed_uv_offset_refines_the_last_drag() {
     let mut typed = a.editor.transform_field_params().unwrap().clone();
     typed.delta.x = 0.25;
     a.run(Command::AdjustTransformStep(typed));
-    assert!((uvs(&a)[0][0].x - start - 0.25).abs() < 1e-9, "{}", a.status);
+    assert!(
+        (uvs(&a)[0][0].x - start - 0.25).abs() < 1e-9,
+        "{}",
+        a.status
+    );
     assert_eq!(a.editor.transform_field_params().unwrap().delta.x, 0.25);
     // Still one undo step for the whole session.
     let steps = a.editor.history.undo.len();
