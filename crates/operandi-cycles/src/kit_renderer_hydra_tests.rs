@@ -31,7 +31,12 @@ const HYDRA_PLATFORM: bool = cfg!(any(
 
 /// Storm draws materials with pictures through a simplified twin on the Mac
 /// (`storm_needs_preview_surface` in the helper).
-const STORM_DRAWS_SIMPLIFIED_PICTURES: bool = cfg!(target_os = "macos");
+fn storm_simplifies_pictures() -> bool {
+    match std::env::var("OPERANDI_HYDRA_MATERIALX_IMAGES") {
+        Ok(v) if !v.is_empty() => v.starts_with('0'),
+        _ => cfg!(target_os = "macos"),
+    }
+}
 
 /// The kit folder the build script lays out, when it's there.
 fn built_kit() -> Option<PathBuf> {
@@ -386,7 +391,7 @@ fn the_hydra_kit_renders_an_imported_usdz_material_s_maps() {
         assert!(usda.contains(wanted), "no {wanted} in the stage:\n{usda}");
     }
     // Storm gets the whole material, the occlusion map included.
-    if !STORM_DRAWS_SIMPLIFIED_PICTURES {
+    if !storm_simplifies_pictures() {
         assert!(usda.contains("/Network.outputs:surface>"), "{usda}");
         assert!(usda.contains(&format!("@{}@", ao.display())), "{usda}");
         assert!(!stdout.contains("UsdPreviewSurface"), "{stdout}");
@@ -762,7 +767,7 @@ fn pictured_cube(
 fn storm_blends_a_half_strength_picture() {
     // The flat form had no way to say "half a picture": the colour became
     // a plain grey.
-    if STORM_DRAWS_SIMPLIFIED_PICTURES {
+    if storm_simplifies_pictures() {
         return;
     }
     let Some(kits) = built_kit() else { return };
