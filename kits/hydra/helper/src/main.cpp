@@ -198,7 +198,8 @@ int render_snapshot(int argc, char** argv) {
     // Only Storm draws textured materials through UsdPreviewSurface
     // (BuildOptions); "" picks Storm (delegate_named).
     if (const char* renderer = std::getenv("OPERANDI_KIT_RENDERER"); renderer && *renderer) {
-        options.preview_surface_for_textures = std::strcmp(renderer, "storm") == 0;
+        options.preview_surface_for_textures =
+            storm_needs_preview_surface() && std::strcmp(renderer, "storm") == 0;
     }
     BuiltScene scene;
     if (!build_stage(snapshot, options, &scene, &error)) {

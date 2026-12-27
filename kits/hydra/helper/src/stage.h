@@ -19,6 +19,11 @@
 
 namespace operandi_hydra {
 
+// Whether Storm must draw textured materials through UsdPreviewSurface: on
+// the Mac, where MaterialX image reads drew black with Metal. OpenGL draws
+// them. OPERANDI_HYDRA_MATERIALX_IMAGES=1 (or 0) overrides it, to retest.
+bool storm_needs_preview_surface();
+
 struct BuildOptions {
     // Where baked helpers (the world's dome picture) may be written and
     // reused between renders: OPERANDI_KIT_CACHE.
@@ -26,12 +31,11 @@ struct BuildOptions {
     // Live sessions: build into this stage (its root layer cleared first)
     // instead of a new one, so the Hydra engine drawing it keeps going.
     pxr::UsdStageRefPtr reuse;
-    // Textured materials keep only their UsdPreviewSurface network: Storm's
-    // MaterialX image reads draw black. Only for Storm: other delegates
-    // (3Delight) have no MaterialX shader for UsdPreviewSurface's primvar
-    // reader, so that network fails there and the surface renders black;
-    // they get the OpenPBR MaterialX network, image reads included.
-    bool preview_surface_for_textures = true;
+    // Textured materials keep only their UsdPreviewSurface network, a
+    // simplified one. Only for Storm where its MaterialX image reads draw
+    // black (storm_needs_preview_surface); other delegates (3Delight) have
+    // no MaterialX shader for UsdPreviewSurface's primvar reader.
+    bool preview_surface_for_textures = storm_needs_preview_surface();
 };
 
 struct BuiltScene {
