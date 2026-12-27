@@ -52,6 +52,7 @@
 
 #include <filesystem>
 #include "util/set.h"
+#include "util/string.h"
 #include "util/transform.h"
 #include "util/version.h"
 
@@ -1307,11 +1308,15 @@ std::string cryptomatte_pass_name(uint32_t which)
  * to the socket's own type. Values of the wrong kind are skipped. */
 /* A node type's input socket by its UI name ("Base Color"), which is what
  * graphs and ShaderNode::input use; NodeType::find_input takes the
- * internal name ("base_color"), tried second. */
+ * internal name ("base_color"), tried second.
+ *
+ * Every texture node starts with Cycles' own texture mapping sockets
+ * (`tex_mapping.scale` and so on). They share UI names with the node's
+ * real inputs ("Scale", "Type", "Projection") and a graph never means them. */
 const SocketType *find_socket(const NodeType *type, const ustring name)
 {
   for (const SocketType &socket : type->inputs) {
-    if (socket.ui_name == name) {
+    if (socket.ui_name == name && !string_startswith(socket.name, "tex_mapping.")) {
       return &socket;
     }
   }

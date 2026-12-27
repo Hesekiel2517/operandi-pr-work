@@ -1070,6 +1070,8 @@ mod physics_channels;
 mod physics_cloth;
 #[path = "physics_cloth_attach.rs"]
 mod physics_cloth_attach;
+#[path = "physics_cloth_copy.rs"]
+mod physics_cloth_copy;
 #[path = "physics_cloth_meeting.rs"]
 mod physics_cloth_meeting;
 #[path = "physics_cloth_start_velocity.rs"]
@@ -1498,6 +1500,8 @@ mod stack_level;
 mod stack_steps;
 #[path = "stack_unfold.rs"]
 mod stack_unfold;
+#[path = "stack_values.rs"]
+mod stack_values;
 #[path = "state_query.rs"]
 mod state_query;
 #[path = "static_mesh.rs"]

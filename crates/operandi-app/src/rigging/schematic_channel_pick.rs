@@ -41,6 +41,21 @@ pub(crate) struct ChannelPick {
     /// Opened by a press that is still down: letting go over a row picks
     /// it.
     pub(crate) held: bool,
+    /// On a Mesh Stack graph (NG-288c, NG-288d): the level, the node and,
+    /// for a step, its values' channel prefix (`op3.`). `None` on the rig.
+    pub(crate) stack: Option<StackScope>,
+}
+
+/// Where a stack level's channel menu maps or wires.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct StackScope {
+    /// `stack:<mesh>`.
+    pub(crate) level: String,
+    /// `op:<id>` or `item:<id>`.
+    pub(crate) node: String,
+    /// A step's channel prefix, `op<id>.`: only its values are listed,
+    /// by their key.
+    pub(crate) prefix: Option<String>,
 }
 
 /// One row of the menu: a channel, and why it can't take the wire.
@@ -58,6 +73,14 @@ const CLICK_SLOP: f32 = 4.;
 /// the name).
 pub(crate) fn pick_rows(scene: &Scene, pick: &ChannelPick) -> Vec<PickRow> {
     let mut names = operandi_core::animation::keyable_channels(scene, pick.item);
+    // A step lists its own values, by key (NG-288c).
+    if let Some(prefix) = pick.stack.as_ref().and_then(|s| s.prefix.as_deref()) {
+        names = names
+            .iter()
+            .filter_map(|n| n.strip_prefix(prefix))
+            .map(str::to_owned)
+            .collect();
+    }
     if pick.matrix {
         names.extend(operandi_core::rig::matrix_channel_names());
     }
@@ -73,7 +96,7 @@ pub(crate) fn pick_rows(scene: &Scene, pick: &ChannelPick) -> Vec<PickRow> {
                 return PickRow { name, refused };
             }
             let refused = pick.wire.as_ref().and_then(|wire| {
-                let ty = item_channel_type(scene, pick.item, &name);
+                let ty = channel_type(scene, pick, &name);
                 // The wire drives the channel (input) or the channel
                 // drives the wire (output).
                 let fits = if pick.input {
@@ -88,11 +111,27 @@ pub(crate) fn pick_rows(scene: &Scene, pick: &ChannelPick) -> Vec<PickRow> {
         .collect()
 }
 
+/// The type of a row's channel: a step's value as the stack types it.
+pub(crate) fn channel_type(scene: &Scene, pick: &ChannelPick, name: &str) -> PortType {
+    match pick.stack.as_ref().and_then(|s| s.prefix.as_deref()) {
+        Some(prefix) => {
+            operandi_core::stack_values::value_type(scene, pick.item, &format!("{prefix}{name}"))
+        }
+        None => item_channel_type(scene, pick.item, name),
+    }
+}
+
 /// The line a picked channel runs.
 pub(crate) fn pick_line(pick: &ChannelPick, channel: &str) -> String {
-    match &pick.line {
-        Some(line) => line.replace("{}", channel),
-        None => format!(
+    match (&pick.line, &pick.stack) {
+        (Some(line), _) => line.replace("{}", channel),
+        (None, Some(s)) => format!(
+            "operandi.graph.map level:{} node:{} channel:{{{channel}}} as:{}",
+            s.level,
+            s.node,
+            if pick.input { "input" } else { "output" }
+        ),
+        (None, None) => format!(
             "operandi.graph.map node:item:{} channel:{{{channel}}} as:{}",
             pick.item,
             if pick.input { "input" } else { "output" }
@@ -167,6 +206,7 @@ impl Operandi {
             at: at.unwrap_or_default(),
             search: String::new(),
             held: false,
+            stack: None,
         });
         true
     }
@@ -212,11 +252,16 @@ impl Operandi {
         let mut released_on = None;
         let mut wire_from = None;
         // Each channel has a port dot to drag a wire from, unless the menu
-        // finishes a wire already (NG-178).
-        let dots = pick.line.is_none();
+        // finishes a wire already (NG-178). A stack level's menu maps or
+        // finishes a wire only.
+        let dots = pick.line.is_none() && pick.stack.is_none();
         let scene = &self.editor.scene;
+        let typing = ChannelPick {
+            search: String::new(),
+            ..pick.clone()
+        };
         let colour = |name: &str| {
-            crate::node_canvas::port_icons::card_colour(&item_channel_type(scene, pick.item, name))
+            crate::node_canvas::port_icons::card_colour(&channel_type(scene, &typing, name))
         };
         use super::schematic_menu_list::{
             MENU_BESIDE, MENU_MARGIN, MENU_W, RowLook, menu_frame, menu_row, scrolled_rows,
