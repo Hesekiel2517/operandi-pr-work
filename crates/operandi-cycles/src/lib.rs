@@ -22,6 +22,7 @@ mod outputs;
 pub mod render_card;
 pub mod render_device;
 pub mod snapshot;
+mod snapshot_network;
 mod surface_export;
 pub mod volumes;
 use operandi_core::camera_light::{
