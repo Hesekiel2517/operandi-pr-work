@@ -19,7 +19,11 @@ type Sub = ([u8; 4], Vec<u8>);
 
 fn text(out: &mut Vec<u8>, s: &str) {
     out.extend_from_slice(s.as_bytes());
-    out.extend_from_slice(if s.len() % 2 == 0 { &[0, 0] } else { &[0] });
+    out.extend_from_slice(if s.len().is_multiple_of(2) {
+        &[0, 0]
+    } else {
+        &[0]
+    });
 }
 fn word(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_be_bytes());
