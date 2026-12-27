@@ -372,8 +372,9 @@ struct CyclesNodes(std::result::Result<Arc<FlatGraph>, Refusal>);
 /// The Schematic's view of it, or why there's none.
 struct Shown(crate::Result<Arc<GraphMaterial>>);
 
-/// About how many bytes the kept readings take per byte of text.
-const READINGS_PER_TEXT_BYTE: usize = 16;
+/// About how many bytes the kept readings take per byte of text (measured:
+/// 16 for the document, 5 for the Cycles nodes, 13 for the Schematic's view).
+const READINGS_PER_TEXT_BYTE: usize = 34;
 
 impl std::ops::Deref for MaterialXGraph {
     type Target = MaterialXSource;

@@ -5,7 +5,8 @@
 //!
 //! `cargo test --release -p operandi-app material_graph_drag_probe -- --ignored --nocapture`
 //! `OPERANDI_GRAPH_NODES=10,400` picks the sizes, `OPERANDI_OTHER_GRAPHS=0,20`
-//! how many graphs nobody touches sit beside the dragged one.
+//! how many graphs nobody touches sit beside the dragged one, and
+//! `OPERANDI_OTHERS_WORN=1` puts each of those on a box of its own.
 use crate::tests::draw;
 use crate::*;
 use operandi_core::materialx::source::NodeAt;
@@ -64,17 +65,8 @@ fn stored(nodes: usize, roughness: f64) -> StoredGraph {
     }
 }
 
-/// A box wearing a graph of `nodes` nodes, and `others` graphs like it on
-/// materials nothing wears. Returns the box's graph.
-fn graph_scene(
-    nodes: usize,
-    others: usize,
-    card: Option<&egui_wgpu::RenderState>,
-) -> (Operandi, u64) {
-    let mut a = Operandi::empty();
-    if let Some(card) = card {
-        a.viewport_gpu = Some(gpu::ViewportGpu::new(card.clone()));
-    }
+/// A new box wearing material `tag`.
+fn add_box(a: &mut Operandi, tag: &str) {
     a.run(Command::NewMesh);
     a.activate(Tool::Box);
     a.run(Command::Preview(Parameters {
@@ -85,8 +77,26 @@ fn graph_scene(
     a.run(Command::Drop);
     let item = a.editor.scene.items.last_mut().unwrap();
     for face in item.mesh.faces.iter_mut() {
-        face.material = "M".into();
+        face.material = tag.into();
     }
+}
+
+/// A box wearing a graph of `nodes` nodes, and `others` graphs like it on
+/// materials nothing wears, or on a box each. Returns the first box's graph.
+fn graph_scene(
+    nodes: usize,
+    others: usize,
+    card: Option<&egui_wgpu::RenderState>,
+) -> (Operandi, u64) {
+    let mut a = Operandi::empty();
+    if let Some(card) = card {
+        a.viewport_gpu = Some(gpu::ViewportGpu::new(card.clone()));
+    }
+    let worn = std::env::var("OPERANDI_OTHERS_WORN").is_ok_and(|v| v == "1");
+    for k in 0..if worn { others } else { 0 } {
+        add_box(&mut a, &format!("Other {k}"));
+    }
+    add_box(&mut a, "M");
     let scene = &mut a.editor.scene;
     scene
         .put_node_graph_for_tag("M", stored(nodes, 0.3))
@@ -130,16 +140,17 @@ fn set_roughness(a: &mut Operandi, graph: u64, value: f64) {
 }
 
 /// One drag step's work for the 3D view before the card draws anything: the
-/// materials folded again and the box coloured with them.
+/// materials folded again and the boxes coloured with them.
 fn look_ms(a: &mut Operandi, id: u64) -> f64 {
     let mut resident = gpu_scene::Resident::default();
     let step = |a: &mut Operandi, resident: &mut gpu_scene::Resident, value: f64| {
         set_roughness(a, id, value);
         let scene = &a.editor.scene;
         resident.sync_materials(scene, false);
-        let item = scene.items.last().unwrap();
-        let world = scene.world_matrix(item.id).unwrap();
-        std::hint::black_box(resident.item(item, world, None, None, &Default::default()));
+        for item in scene.items.iter().filter(|i| i.is_mesh()) {
+            let world = scene.world_matrix(item.id).unwrap();
+            std::hint::black_box(resident.item(item, world, None, None, &Default::default()));
+        }
         std::hint::black_box(resident.gpu_materials());
     };
     step(a, &mut resident, 0.6);

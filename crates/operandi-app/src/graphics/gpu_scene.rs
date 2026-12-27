@@ -15,6 +15,7 @@ mod diffuse_tests;
 
 mod diffuse;
 mod face_looks;
+mod graph_views;
 pub(crate) mod triangle_counts;
 pub(crate) use face_looks::FaceLooks;
 
@@ -1761,8 +1762,8 @@ pub struct MaterialLooks {
     graph_spaces: std::collections::BTreeMap<u64, operandi_core::graph_view::GraphSpace>,
     /// Graph pictures by path, as their ids in `images`.
     graph_images: std::collections::BTreeMap<String, u64>,
-    /// Graphs flattened per layer settings (derived data, like `programs`).
-    graph_flats: Arc<GraphFlats>,
+    /// What the graph layers draw as (derived data, like `programs`).
+    graph_views: Arc<graph_views::GraphViews>,
     /// The selection sets the tree's groups mask by (G-01), sorted. A
     /// polygon's context names the ones it is in as a bit mask over this
     /// list (`SetMask`), so polygons in no masked set share one look.
@@ -1775,22 +1776,6 @@ pub type SetMask = u64;
 /// The colour a polygon context folds to, or `None` for the plain fill.
 type Looked = Option<Color32>;
 
-/// Flattened node graphs by graph id and exposed values, so folding a
-/// polygon context doesn't flatten (or translate a MaterialX graph) again.
-#[derive(Default)]
-pub struct GraphFlats(
-    std::sync::Mutex<HashMap<String, Option<Arc<operandi_core::node_graph::FlatGraph>>>>,
-);
-impl std::fmt::Debug for GraphFlats {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "GraphFlats")
-    }
-}
-impl PartialEq for GraphFlats {
-    fn eq(&self, _: &Self) -> bool {
-        true
-    }
-}
 fn untextured_tree(
     tree: &operandi_core::shader_tree::ShaderTree,
 ) -> Option<operandi_core::shader_tree::ShaderTree> {
@@ -1986,6 +1971,18 @@ impl MaterialLooks {
         part: Option<&str>,
         sets: SetMask,
     ) -> Option<operandi_core::shader_eval::Surface> {
+        let surface = self.layers_in(tree, item, material, part, sets)?;
+        Some(self.with_graph(tree, surface, item))
+    }
+    /// The surface as its layers fold, its Node Material not drawn yet.
+    fn layers_in(
+        &self,
+        tree: &operandi_core::shader_tree::ShaderTree,
+        item: u64,
+        material: &str,
+        part: Option<&str>,
+        sets: SetMask,
+    ) -> Option<operandi_core::shader_eval::Surface> {
         if self.mapped
             && !operandi_core::material::is_default_name(material)
             && !self.stored.contains(material)
@@ -2004,51 +2001,16 @@ impl MaterialLooks {
         // The masked selection sets this polygon is in (G-01), as renders
         // fold them (#264).
         let sets: Vec<&str> = self.set_names_in(sets).collect();
-        let surface = tree.evaluate_for_viewport(&operandi_core::shader_eval::Context {
-            item,
-            ancestors: &ancestors,
-            material,
-            part,
-            sets: &sets,
-            locators: self.frames.get(&item).unwrap_or(&self.locators),
-        });
-        Some(self.with_graph(tree, surface, item))
-    }
-    /// A surface with its Node Material drawn from the graph's nodes
-    /// (MaterialX stage 5), or as NM-40's stand-in colour when the graph's
-    /// surface can't be drawn.
-    fn with_graph(
-        &self,
-        tree: &operandi_core::shader_tree::ShaderTree,
-        surface: operandi_core::shader_eval::Surface,
-        item: u64,
-    ) -> operandi_core::shader_eval::Surface {
-        use operandi_core::graph_view;
-        let Some(n) = surface.node.clone() else {
-            return surface;
-        };
-        let (exposed, drivers) = graph_view::exposed(&n);
-        let key = format!("{}|{:?}|{:?}", n.graph, exposed.values, exposed.drivers);
-        let flat = {
-            let mut flats = self.graph_flats.0.lock().unwrap_or_else(|e| e.into_inner());
-            flats
-                .entry(key)
-                .or_insert_with(|| {
-                    let g = tree.node_graphs.get(n.graph)?;
-                    g.flattened(&exposed).ok()
-                })
-                .clone()
-        };
-        let space = self.graph_spaces.get(&item).cloned().unwrap_or_default();
-        let view = flat.and_then(|f| {
-            graph_view::surface(&f, &drivers, &space, &mut |path| {
-                self.graph_images.get(path).copied()
-            })
-        });
-        match view {
-            Some(v) => graph_view::apply(surface, &n.coverage, &v),
-            None => node_stand_in(tree, surface),
-        }
+        Some(
+            tree.evaluate_for_viewport(&operandi_core::shader_eval::Context {
+                item,
+                ancestors: &ancestors,
+                material,
+                part,
+                sets: &sets,
+                locators: self.frames.get(&item).unwrap_or(&self.locators),
+            }),
+        )
     }
     /// The Advanced style's principled values for a folded surface (images
     /// as their average), `None` when they are the plain fill's.
@@ -3832,6 +3794,7 @@ impl Resident {
             {
                 looks.programs = Arc::new(table);
             }
+            looks.carry_graph_views(&self.materials);
             looks.prepare_diffuse();
             self.materials = LooksRef(Arc::new(looks));
             self.looks_swapped = true;

@@ -1,0 +1,154 @@
+//! What the graph layers of one set of looks draw as, worked out once per
+//! graph and carried to the next looks: a material edit makes new looks on
+//! every step of a drag, and only the graph it changed needs working out
+//! again.
+use super::*;
+use operandi_core::graph_view::{self, GraphSpace, ViewGraph};
+use operandi_core::node_graph::{ExposedValues, FlatGraph};
+use operandi_core::shader_eval::{Expr, NodeUse, Surface};
+use operandi_core::shader_tree::ShaderTree;
+
+/// A graph layer's nodes and what they draw as (`None`: its stand-in).
+/// The view holds for these very nodes, drivers and coordinates only.
+struct View {
+    flat: Arc<FlatGraph>,
+    drivers: Vec<Expr>,
+    space: GraphSpace,
+    drawn: Option<Arc<ViewGraph>>,
+}
+impl View {
+    fn is_of(&self, flat: &Arc<FlatGraph>, drivers: &[Expr], space: &GraphSpace) -> bool {
+        (Arc::ptr_eq(&self.flat, flat) || self.flat == *flat)
+            && self.drivers == drivers
+            && self.space == *space
+    }
+}
+
+#[derive(Default)]
+struct Kept {
+    /// Flattened node graphs by graph id and exposed values.
+    flats: HashMap<String, Option<Arc<FlatGraph>>>,
+    /// By the same key: a graph layer has one view per mesh wearing it
+    /// (Generated coordinates follow each mesh's bounds).
+    views: HashMap<String, Vec<Arc<View>>>,
+    /// The views of the looks before, for the ones that still hold. Only
+    /// one step back, so views nothing draws any more are let go.
+    before: HashMap<String, Vec<Arc<View>>>,
+}
+
+/// Derived data, like `ProgramTable`: equal looks compare equal whatever
+/// this holds.
+#[derive(Default)]
+pub struct GraphViews(std::sync::Mutex<Kept>);
+impl std::fmt::Debug for GraphViews {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "GraphViews")
+    }
+}
+impl PartialEq for GraphViews {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl GraphViews {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Kept> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+    /// For the next looks, when they read the same pictures.
+    pub(super) fn carried(&self) -> Self {
+        Self(std::sync::Mutex::new(Kept {
+            before: self.lock().views.clone(),
+            ..Default::default()
+        }))
+    }
+    fn flat(
+        &self,
+        key: &str,
+        tree: &ShaderTree,
+        n: &NodeUse,
+        exposed: &ExposedValues,
+    ) -> Option<Arc<FlatGraph>> {
+        if let Some(found) = self.lock().flats.get(key) {
+            return found.clone();
+        }
+        let made = tree
+            .node_graphs
+            .get(n.graph)
+            .and_then(|g| g.flattened(exposed).ok());
+        self.lock().flats.insert(key.to_owned(), made.clone());
+        made
+    }
+    /// A view already worked out, by these looks or the ones before.
+    fn found(
+        &self,
+        key: &str,
+        flat: &Arc<FlatGraph>,
+        drivers: &[Expr],
+        space: &GraphSpace,
+    ) -> Option<Arc<View>> {
+        let mut kept = self.lock();
+        let of = |views: &HashMap<String, Vec<Arc<View>>>| {
+            let mut all = views.get(key)?.iter();
+            all.find(|v| v.is_of(flat, drivers, space)).cloned()
+        };
+        if let Some(view) = of(&kept.views) {
+            return Some(view);
+        }
+        let view = of(&kept.before)?;
+        kept.views
+            .entry(key.to_owned())
+            .or_default()
+            .push(view.clone());
+        Some(view)
+    }
+}
+
+impl MaterialLooks {
+    /// A surface with its Node Material drawn from the graph's nodes
+    /// (MaterialX stage 5), or as NM-40's stand-in colour when the graph's
+    /// surface can't be drawn.
+    pub(super) fn with_graph(&self, tree: &ShaderTree, surface: Surface, item: u64) -> Surface {
+        let Some(n) = surface.node.clone() else {
+            return surface;
+        };
+        match self.graph_view(tree, &n, item) {
+            Some(v) => graph_view::apply(surface, &n.coverage, &v),
+            None => node_stand_in(tree, surface),
+        }
+    }
+    fn graph_view(&self, tree: &ShaderTree, n: &NodeUse, item: u64) -> Option<Arc<ViewGraph>> {
+        let (exposed, drivers) = graph_view::exposed(n);
+        let key = format!("{}|{:?}|{:?}", n.graph, exposed.values, exposed.drivers);
+        let flat = self.graph_views.flat(&key, tree, n, &exposed)?;
+        let space = self.graph_spaces.get(&item).cloned().unwrap_or_default();
+        if let Some(view) = self.graph_views.found(&key, &flat, &drivers, &space) {
+            return view.drawn.clone();
+        }
+        let drawn = graph_view::surface(&flat, &drivers, &space, &mut |path| {
+            self.graph_images.get(path).copied()
+        })
+        .map(Arc::new);
+        let view = Arc::new(View {
+            flat,
+            drivers,
+            space,
+            drawn: drawn.clone(),
+        });
+        let mut kept = self.graph_views.lock();
+        kept.views.entry(key).or_default().push(view);
+        drawn
+    }
+    /// Takes over what `old`'s graphs drew as, where the pictures are the
+    /// same ones (a view names them by id).
+    pub(super) fn carry_graph_views(&mut self, old: &Self) {
+        if self.graph_images == old.graph_images {
+            self.graph_views = Arc::new(old.graph_views.carried());
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "graph_views_tests.rs"]
+mod tests;

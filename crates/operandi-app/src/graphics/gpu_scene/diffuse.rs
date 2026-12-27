@@ -21,7 +21,14 @@ impl MaterialLooks {
         });
         let tags = self.diffuse_tags();
         for tag in tags {
-            let Some(surface) = default.as_ref().unwrap_or(self).surface(0, &tag, None, 0) else {
+            // A Node Material is never one plain colour, so its graph isn't
+            // worked out here.
+            let looks = default.as_ref().unwrap_or(self);
+            let Some(surface) = looks
+                .tree
+                .as_ref()
+                .and_then(|tree| looks.layers_in(tree, 0, &tag, None, 0))
+            else {
                 continue;
             };
             if surface.viewport_curvature
