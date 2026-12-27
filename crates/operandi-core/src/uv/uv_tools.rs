@@ -852,13 +852,12 @@ pub fn pack_mesh_with(
                     PackTag::Material => face.material.to_string(),
                     PackTag::Part => face.part.map(String::from).unwrap_or_default(),
                     PackTag::SmoothingGroup => face.smooth.to_string(),
-                    PackTag::SelectionSet => mesh
-                        .attributes
-                        .polygon_sets
-                        .iter()
-                        .find(|(_, set)| set.contains(&(f as u32)))
-                        .map(|(n, _)| n.clone())
-                        .unwrap_or_default(),
+                    PackTag::SelectionSet => {
+                        crate::workplane_bookmarks::named_polygon_sets(&mesh.attributes)
+                            .find(|(_, set)| set.contains(&(f as u32)))
+                            .map(|(n, _)| n.clone())
+                            .unwrap_or_default()
+                    }
                 }
             };
             let mut by_tag: BTreeMap<String, Vec<usize>> = BTreeMap::new();

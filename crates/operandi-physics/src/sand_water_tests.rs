@@ -115,3 +115,78 @@ fn sand_in_water_resumes_the_same() {
         assert_eq!(liquid(&straight, f), liquid(&loaded, f), "frame {f}");
     }
 }
+
+/// A damp tower 12 cm across and 24 cm high, points 2 cm apart, and a
+/// 20 cm wall of water 30 cm off that breaks against it (`water` off:
+/// the tower stands alone).
+fn castle(water: bool) -> SimSetup {
+    let spacing = 0.02;
+    let mut points = Vec::new();
+    for k in 0..6 {
+        for j in 0..12 {
+            for i in 0..6 {
+                let at = |n: i32| (n as f32 + 0.5) * spacing;
+                points.push([at(i - 3), at(j), at(k - 3)]);
+            }
+        }
+    }
+    let mut m = MpmDesc::new(
+        MpmId(crate::mpm_tests::MPM),
+        MpmMaterial::soil(),
+        MpmSource::Points { points },
+        spacing,
+        [-0.6, 0.0, -0.45],
+        [0.6, 0.5, 0.45],
+    );
+    m.push_bodies = true;
+    let mut setup = scene(m, 72);
+    let mut flip = FlipDesc::new(FlipId(700), TANK_MIN, TANK_MAX, 0.02);
+    flip.fills = vec![block_fill([-0.6, 0.0, -0.25], [-0.25, 0.35, 0.25])];
+    flip.push_bodies = true;
+    if water {
+        setup.flips.push(flip);
+    }
+    setup
+}
+
+/// How many points stand above `y`.
+fn standing(sim: &Simulation, f: i32, y: f32) -> usize {
+    points(sim, f).positions.iter().filter(|p| p[1] > y).count()
+}
+
+/// How far out the points have spread from the tower's axis.
+fn spread(sim: &Simulation, f: i32) -> f32 {
+    (points(sim, f).positions.iter())
+        .map(|x| x[0].abs().max(x[2].abs()))
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn a_wave_washes_a_damp_tower_down() {
+    let wave = run(castle(true), 72);
+    let dry = run(castle(false), 72);
+    let (high, high_dry) = (standing(&wave, 72, 0.12), standing(&dry, 72, 0.12));
+    let (out, out_dry) = (spread(&wave, 72), spread(&dry, 72));
+    let wet = points(&wave, 36)
+        .values
+        .get(crate::values::WET)
+        .map(<[f32]>::to_vec)
+        .unwrap_or_default();
+    let soaked = wet.iter().filter(|w| **w > 0.5).count();
+    println!(
+        "after 3 s: {high} points above 12 cm ({high_dry} dry), spread to {out:.2} m ({out_dry:.2} dry), \
+         {soaked} of {} soaked",
+        wet.len()
+    );
+    assert!(
+        out_dry < 0.07 && high_dry == 216,
+        "the dry tower doesn't stand"
+    );
+    assert!(
+        out > out_dry + 0.04,
+        "the wave spread the tower only to {out}"
+    );
+    assert!(high < high_dry * 17 / 20, "{high} points still stand");
+    // The top stays dry: the water is kept out of the tower.
+    assert!(soaked < wet.len(), "every point soaked");
+}

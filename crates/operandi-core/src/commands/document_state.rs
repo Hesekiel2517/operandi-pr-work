@@ -35,6 +35,7 @@ impl Editor {
         swap(&mut a.history.redo, &mut b.history.redo);
         swap(&mut a.history.history_serial, &mut b.history.history_serial);
         swap(&mut a.history.history_mark, &mut b.history.history_mark);
+        swap(&mut a.history.dropped_mark, &mut b.history.dropped_mark);
         swap(
             &mut a.history.pending_records,
             &mut b.history.pending_records,
@@ -56,6 +57,7 @@ impl Editor {
             &mut b.session.relax_constraints,
         );
         swap(&mut a.session.armed, &mut b.session.armed);
+        swap(&mut a.session.falloff_owed, &mut b.session.falloff_owed);
         swap(
             &mut a.session.extend_from_click,
             &mut b.session.extend_from_click,
@@ -215,6 +217,7 @@ fn every_history_field_is_sorted(h: crate::History) {
         redo: _,
         history_serial: _,
         history_mark: _,
+        dropped_mark: _,
         pending_records: _,
         selection_run: _,
         tool_steps: _,
@@ -225,6 +228,7 @@ fn every_history_field_is_sorted(h: crate::History) {
         memory_dropped: _,
         undo_fold: _,
         undo_trim_paused: _,
+        open_group: _,
         ran_lines: _,
         recorded_as: _,
     } = h;
@@ -242,6 +246,7 @@ fn every_session_field_is_sorted(t: crate::ToolSession) {
         relax_preview: _,
         relax_constraints: _,
         armed: _,
+        falloff_owed: _,
         extend_from_click: _,
         preset: _,
         tweaks: _,

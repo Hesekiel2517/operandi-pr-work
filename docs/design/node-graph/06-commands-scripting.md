@@ -1,6 +1,6 @@
 # Node graphs: commands and scripting
 
-**Draft 16, 2026-12-20** (graph.orientation: no default value, switching arranges, the domain default is a preference; graph.openLevel, Jason; group A decided by Jason: Q27, Q28, Q29, Q31; Q30 settled; nodegraph port commands; graph.zoom; graph.pin; every button is a command; graph.delete on reference nodes; reparent details; groups; targets; channel mapping; orientation and display). Part of the node graph specification. Pages 02 to
+**Draft 19, 2026-12-26** (part wires and operandi.nodes.setSplit on materials, NG-270a; **Draft 18, 2026-12-25**: operandi.nodes.setOperation, NG-271; **Draft 17, 2026-12-25**: level address of a group on a Node Material graph, NG-360; **Draft 16, 2026-12-20**: graph.orientation: no default value, switching arranges, the domain default is a preference; graph.openLevel, Jason; group A decided by Jason: Q27, Q28, Q29, Q31; Q30 settled; nodegraph port commands; graph.zoom; graph.pin; every button is a command; graph.delete on reference nodes; reparent details; groups; targets; channel mapping; orientation and display). Part of the node graph specification. Pages 02 to
 05 say what a node graph is and what the user does with it. This page says
 which **commands** carry out every one of those rules, how they name
 levels, nodes, ports and wires, what the **query** returns, and how
@@ -68,7 +68,7 @@ command names here are *provisional*.
   | Domain | Level address | Example |
   |---|---|---|
   | Rigging | `rig` | `rig` |
-  | Materials | `material:<group item id>`, `mtlx:<graph id>`, `rendered:<group item id>` | `material:42` |
+  | Materials | `material:<group item id>`, `mtlx:<graph id>`, `rendered:<group item id>`, `mtlxgroup:<graph id>-<step>…` (a group on a Node Material graph, NG-311a: each step is `g<n>`, the graph's n-th Blender group, or `n<n>`, its n-th MaterialX nodegraph) | `material:42`, `mtlxgroup:7-n0` |
   | Mesh | `stack:<mesh item id>` | `stack:17` |
   | Tool | `preset:<preset id>` | `preset:xfrm.magnet` |
 
@@ -326,6 +326,9 @@ spec.
 | `operandi.nodes.hide`, `show`, `showAll` | `graph.hide` |
 | `operandi.nodes.move` | `graph.place` |
 | `operandi.nodes.setValue` | `graph.set` |
+| `operandi.nodes.setOperation` (a Math node's Operation, NG-271) | `graph.setting` |
+| `operandi.nodes.setSplit` (a board port shown split or whole, NG-270a) | `graph.split` |
+| `operandi.nodes.connect … to:Mix.fg.r` / `output:out.x` (a part wire, NG-270a) | `graph.connect` with a component end |
 | `meshop.create`, Mesh Stack row edits | `graph.add level:stack:…`, `graph.connect` (reorder) |
 | `meshop.falloffAdd`, `falloffLink`, `falloffUnlink` | `graph.add` / `graph.connect` / `graph.disconnect` on a stack level |
 | `tool.set <id> on` | unchanged: starts a preset; editing it is `graph.*` on `preset:<id>` |

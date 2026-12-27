@@ -55,6 +55,7 @@ pub(crate) mod mesh_stack_group_rows_ui;
 #[cfg(test)]
 pub(crate) mod mesh_stack_helpers_tests;
 pub(crate) mod mesh_stack_helpers_ui;
+pub(crate) mod mesh_stack_kit_falloff_ui;
 pub(crate) mod mesh_stack_rename_ui;
 #[cfg(test)]
 pub(crate) mod mesh_stack_selection_groups_tests;
@@ -78,6 +79,7 @@ pub(crate) mod physics_awake;
 pub(crate) mod physics_cloth_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_cloth_ui_tests;
+pub(crate) mod physics_color_by_ui;
 pub(crate) mod physics_constraint_axes_ui;
 #[cfg(test)]
 mod physics_constraint_axes_ui_tests;

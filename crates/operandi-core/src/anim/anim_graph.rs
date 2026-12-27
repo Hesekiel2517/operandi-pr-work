@@ -291,7 +291,7 @@ impl Editor {
         if channel.transform_part().is_none()
             && !animation::keyable(&self.scene, channel.item, &channel.channel)
         {
-            return Err(format!("{} can't hold keys", channel.channel));
+            return Err(animation::cannot_key(&self.scene, channel));
         }
         let rate = self.scene.time.rate;
         let t = if self.scene.animation.settings.snap {

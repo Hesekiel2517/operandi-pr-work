@@ -50,12 +50,13 @@ impl CallbackHost {
                 .poll(Some(call.request.basis))
                 .map_err(|e| e.to_string())?
             {
-                Some(Event::Reply(reply)) => queue.finish(*reply, None),
+                Some(Event::Reply(reply)) => queue.finish(Ok((*reply, None))),
+                Some(Event::Refused(reason)) => queue.finish(Err(reason)),
                 Some(Event::BulkReply(reply, page)) => {
                     let bytes = worker.pages().read(page);
                     worker.pages().release(page);
                     let bytes = bytes.ok_or("Kit worker bulk reply expired")?;
-                    queue.finish(*reply, Some(bytes));
+                    queue.finish(Ok((*reply, Some(bytes))));
                 }
                 Some(_) => return Err("Unexpected kit callback response".into()),
                 None => return Ok(true),
@@ -111,7 +112,8 @@ impl CallbackHost {
 }
 
 impl Queue {
-    fn finish(&mut self, mut reply: Response, bytes: Option<PageRead>) {
+    /// The call that was out has its answer, or the kit's reason for none.
+    fn finish(&mut self, answer: Result<(Response, Option<PageRead>), String>) {
         let call = self.in_flight.take().expect("polled an in-flight callback");
         if carries_mesh(&call.request.target) {
             // What waited behind it starts its own time now.
@@ -121,9 +123,12 @@ impl Queue {
             }
         }
         if !call.canceled {
-            reply.stamp = call.request.stamp;
-            self.replies
-                .push_back((reply.stamp, call.request.target, Ok((reply, bytes))));
+            let stamp = call.request.stamp;
+            let answer = answer.map(|(mut reply, bytes)| {
+                reply.stamp = stamp;
+                (reply, bytes)
+            });
+            self.replies.push_back((stamp, call.request.target, answer));
         }
     }
 

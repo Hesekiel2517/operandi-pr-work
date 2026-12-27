@@ -58,6 +58,9 @@ properties change this:
 | **UV Boundary Rule** | On **Catmull-Clark** polygons, **Crease** keeps the corners of a UV island's border where you put them; **Smooth** and **Crease Edges** let them round off. **Subdivision** polygons round them off either way. | Crease |
 | **Linear UVs** | Splits the UVs straight across each polygon instead of smoothing them. | Off |
 
+With **Linear UVs** off, the UV view draws the smooth surface's UV wire
+alongside the editable cage. Turn it on to show the straight UV cage alone.
+
 **Freeze** keeps the UVs as the surface shows them.
 
 ## Subdivide options

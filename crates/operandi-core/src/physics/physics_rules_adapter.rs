@@ -65,13 +65,14 @@ fn desc(
             if points.iter().any(|p: &op::rules::RulePoint| p.name == name) {
                 continue;
             }
-            if !scene.items.iter().any(|i| i.name == name) {
+            let Some(item) = scene.items.iter().find(|i| i.name == name) else {
                 return Err(format!("near({name}): there is no item named {name}"));
-            }
+            };
             points.push(op::rules::RulePoint {
                 name,
                 first_frame: setup.settings.frame_start,
                 positions: Vec::new(),
+                follows: follows(item.id, setup),
             });
         }
     }
@@ -84,6 +85,20 @@ fn desc(
         to: r.to.clone(),
         points,
         fields,
+    })
+}
+
+/// How this solver moves item `id`, if it does: `near()` then measures
+/// to where the simulation has it, not to its own animation (#2515).
+fn follows(id: u64, setup: &op::SimSetup) -> Option<op::rules::PointSource> {
+    let dynamic = |b: &op::BodyDesc| b.id.0 == id && b.kind == op::BodyKind::Dynamic;
+    if setup.bodies.iter().any(dynamic) {
+        return Some(op::rules::PointSource::Body(op::BodyId(id)));
+    }
+    let cloth = setup.cloths.iter().find(|c| c.id.0 == id)?;
+    Some(op::rules::PointSource::Cloth {
+        id: cloth.id,
+        start: op::rules::centre(&cloth.points),
     })
 }
 
@@ -150,6 +165,8 @@ pub(crate) fn target_of(
         op::rules::RuleTarget::Cloth(op::ClothId(id))
     } else if setup.flips.iter().any(|f| f.id.0 == id) {
         op::rules::RuleTarget::Liquid(op::FlipId(id))
+    } else if setup.whitewaters.iter().any(|w| w.id.0 == id) {
+        op::rules::RuleTarget::Whitewater(op::WhitewaterId(id))
     } else {
         let name = scene
             .item(id)

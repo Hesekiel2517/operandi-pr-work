@@ -93,6 +93,9 @@ pub(crate) fn falloff_catalog(
             icon: Some(crate::icons::Icon::Falloff),
         });
     }
+    if op_type.is_some_and(operandi_core::meshop_kit_falloff::takes_kit_falloff) {
+        entries.extend(super::mesh_stack_kit_falloff_ui::entries());
+    }
     // MSS-80: a group, after the falloff types.
     entries.push(crate::add_browser::Entry {
         id: crate::items::mesh_stack_falloff_groups_ui::NEW_GROUP_ID.into(),
@@ -122,6 +125,9 @@ pub(crate) fn picked_edit(id: &str, op: OpRef) -> Option<FalloffEdit> {
     }
     if id == crate::items::mesh_stack_weight_map_falloff_ui::NEW_WEIGHT_MAP_ID {
         return Some(FalloffEdit::AddWeightMap { op });
+    }
+    if let Some(edit) = super::mesh_stack_kit_falloff_ui::picked_edit(id, op) {
+        return Some(edit);
     }
     if let Some(word) = id.strip_prefix("new:") {
         return Some(FalloffEdit::Add {
@@ -619,6 +625,10 @@ impl Operandi {
         let Some(f) = item.and_then(|i| i.falloff.as_ref()) else {
             return Vec::new();
         };
+        // A kit's falloff leaves its layers unused.
+        if f.kit.is_some() {
+            return Vec::new();
+        }
         let mut first = f.layers.first;
         handle_vectors(&mut first)
             .into_iter()
@@ -703,6 +713,7 @@ impl Operandi {
             .and_then(|(op, link)| edit_falloff_row(ui, op, link, &chain));
         let mut next = None;
         let mut map_edit = None;
+        let mut kit_edit = None;
         let mut curve_edit = None;
         let mut unlink = false;
         let mut select = false;
@@ -714,6 +725,8 @@ impl Operandi {
             let weight_map = item.falloff.as_ref().and_then(|f| f.weight_map.as_ref());
             if item.falloff.as_ref().is_some_and(|f| f.is_group()) {
                 rows::note(ui, GROUP_NOTE);
+            } else if let Some(kit) = item.falloff.as_ref().and_then(|f| f.kit) {
+                kit_edit = super::mesh_stack_kit_falloff_ui::rows(ui, kit);
             } else if let Some(settings) = weight_map {
                 let meshes = users
                     .iter()
@@ -783,6 +796,9 @@ impl Operandi {
                     strength,
                 },
             )));
+        }
+        if let Some(values) = kit_edit {
+            self.set_kit_falloff_values(ui, falloff, values);
         }
         if let Some(edit) = row_edit {
             self.run(Command::MeshOpFalloff(Box::new(edit)));

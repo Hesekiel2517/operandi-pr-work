@@ -1379,6 +1379,13 @@ fn menu_commands(r: &mut Commands) {
 /// Undo and Redo's answer (menus as forms): greyed with the history's own
 /// reason, titled with the step they take ("Undo Cube").
 fn history_state(a: &Operandi, action: HistoryAction, word: &str) -> CommandState {
+    if a.work_plane_tool_has_step(action) {
+        return CommandState {
+            unavailable: None,
+            on: false,
+            title: Some(format!("{word} Work Plane Tool")),
+        };
+    }
     let query = a.editor.history_eligibility(action);
     let unavailable = match &query.availability {
         HistoryAvailability::Refused(reason) => Some(reason.to_string()),
@@ -2488,6 +2495,9 @@ fn snapping_and_view_phrases(r: &mut Commands) {
         }));
     });
     on_words(r, &["Falloff"], |a, c| {
+        if operandi_core::kit_falloffs::is_name(c.rest) {
+            return a.choose_kit_falloff(c.rest);
+        }
         let falloff = match c.rest.to_ascii_lowercase().as_str() {
             "linear" => Some(a.editor.linear_falloff_preset.into()),
             "radial" => Some(a.editor.radial_falloff_preset.into()),

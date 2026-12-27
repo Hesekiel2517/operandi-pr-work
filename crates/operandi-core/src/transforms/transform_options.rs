@@ -106,7 +106,8 @@ pub enum NormalMaps {
 }
 
 /// Options stored with the reference's defaults until the hands-on pass
-/// measures them (TX-02, TX-05, TX-06). None of them changes a result yet.
+/// measures them (TX-02, TX-05, TX-06). Element Move reads `morph` and
+/// `normal_maps` (EMV-43/44); nothing else changes a result yet.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct HandsOnOptions {

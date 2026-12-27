@@ -35,6 +35,7 @@ tutorial closest to what you want.
 | A page in the Preferences window | `[[setting]]` | 2 | [A Preferences page](ui.md#a-preferences-page) |
 | A pane in the layout with a picture or a stack of layers | `[[view]]` | 2 | [Kit views](views.md) |
 | An operation in the Mesh Stack | `[[meshop]]` | 2 | [Mesh operations](mesh-operations.md) |
+| A selection rule for the steps in the Mesh Stack | `[[selection_op]]` | 4 | [Selection steps](selection-steps.md) |
 | To read or change UVs, weights, colors or morphs | `operandi.mesh_read` | 2 | [Whole meshes](mesh-packet.md) |
 | A link to another program | `[python]`, `[permissions]` | 2 | [Timers and threads](python.md#timers-and-threads) |
 | A new file type to import | `[[importer]]` | 1 | [Importers](importers.md) |
@@ -44,6 +45,7 @@ tutorial closest to what you want.
 | Another renderer | `[[renderer]]` | 3 | [Renderers](renderers.md) |
 | A Hydra renderer plug-in | `[hydra]` | 3 | [kit.toml reference](manifest.md#hydra) |
 | A modeling tool with drags, handles and Tool Properties | `[[tool]]` | 4 | [Modeling tools](tools.md) |
+| A falloff, with handles, for tools and the Mesh Stack | `[[falloff]]` | 4 | [Falloffs](falloffs.md) |
 | A channel driver, an item that draws itself, a tool that reacts to every click | a worker | 4 | [API 4 worker kits](api4-contract.md) |
 
 **API** is the `api_version` your `kit.toml` needs. Write the lowest one
@@ -62,8 +64,9 @@ Knowing this before you start saves an afternoon:
 - draw its own dialogs. It can ask through Operandi's
   (`operandi.ask_values` and others in the
   [Python reference](../scripting/python-reference.md));
-- add compiled plug-ins to Operandi itself. That code goes in a helper
-  program.
+- add compiled plug-ins to Operandi itself. Compiled code goes in a helper
+  program, or in the kit's own library for a
+  [tool or Mesh Stack step](native-tools.md).
 
 ## Looking things up
 
@@ -88,7 +91,11 @@ Knowing this before you start saves an afternoon:
 | [`command_macro`](https://github.com/operandi3d/operandi/tree/main/examples/kits/command_macro) | Commands only, no helper (API 2). |
 | [`block_shop`](https://github.com/operandi3d/operandi/tree/main/examples/kits/block_shop) | A toolbox tab, a menu entry, a pie and a key, no code (API 2). |
 | [`panel_press`](https://github.com/operandi3d/operandi/tree/main/examples/kits/panel_press) | A modeling tool that is also a Mesh Stack step (API 4). |
+| [`native_demo`](https://github.com/operandi3d/operandi/tree/main/examples/kits/native_demo) | Two modeling tools written in C (API 4). |
 | [`stud_placer`](https://github.com/operandi3d/operandi/tree/main/examples/kits/stud_placer) | A tool that reacts to clicks, drags and a key (API 4). |
+| [`box_falloff`](https://github.com/operandi3d/operandi/tree/main/examples/kits/box_falloff) | A falloff with handles in the view (API 4). |
+| [`random_falloff`](https://github.com/operandi3d/operandi/tree/main/examples/kits/random_falloff) | Yoshiaki Tazaki's RandomFalloff, brought over (API 4, MPL-2.0). |
+| [`same_way`](https://github.com/operandi3d/operandi/tree/main/examples/kits/same_way) | A selection rule for the Mesh Stack, and a tool that selects with a click (API 4). |
 | [`snapshot_preview`](https://github.com/operandi3d/operandi/tree/main/examples/kits/snapshot_preview) | A renderer: a Rust helper that reads the render snapshot and writes EXR (API 3). |
 | [`fixtures/kits/reference_demo`](https://github.com/operandi3d/operandi/tree/main/fixtures/kits/reference_demo) | A hand-written reference-style kit for `operandi.kit.check`. |
 
@@ -97,7 +104,9 @@ Knowing this before you start saves an afternoon:
 Your kit can use any licence you choose, open or closed, free or paid.
 The kit SDK (the Kit API headers, the Python `operandi` module, these
 pages and the example kits) is under the MIT licence, so you can copy
-from it freely; keep the MIT notice with anything you copy. Operandi
+from it freely; keep the MIT notice with anything you copy. One example,
+`random_falloff`, is somebody else's work under MPL-2.0; its folder has
+that licence. Operandi
 itself is GPL with a kit exception: a kit that uses only the documented
 kit interface doesn't have to be GPL. The details are in
 [LICENSE-SDK](https://github.com/operandi3d/operandi/blob/main/LICENSE-SDK)

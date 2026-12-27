@@ -68,7 +68,11 @@ icon = "duplicate-item"     # optional: a built-in icon, by its icon-grid name
   side by side. Run the line again to close it.
 - A button runs its line, adding `key:value` for each panel value whose key
   is an argument of that command (a kit command's `[[command.arg]]`s, or an
-  Operandi command's own arguments) and isn't on the line already.
+  Operandi command's own arguments) and isn't on the line already. A
+  `[[python.command]]` gets a choice as its index and a percentage as shown
+  (50). A `[[command]]` or an Operandi command gets what its argument's type
+  asks for: a `choice` the chosen name, a `percent` the fraction (0.5).
+  Give the panel's choice the same names as the argument's.
 - A button with `auto = true` isn't shown: the panel applies itself. It
   runs whenever you change one of the panel's values, once you let go of
   the mouse, so a dragged number runs it once.

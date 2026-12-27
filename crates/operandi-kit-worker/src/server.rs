@@ -156,6 +156,11 @@ fn reply(
             outbox.send(&Message::Reply(Box::new(Response { stamp, body })), &packet)
         }
         Ok(_) => outbox.send(&Message::Failed("Kit bulk reply is too large".into()), &[]),
+        // A tool or step that can't work with these values says so and
+        // stays on for the next ones.
+        Err(reason) if crate::worker::carries_mesh(&target) => {
+            outbox.send(&Message::Refused(reason), &[])
+        }
         Err(reason) => outbox.send(&Message::Failed(reason), &[]),
     }
 }

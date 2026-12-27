@@ -225,7 +225,7 @@ fn symmetry(e: &Editor) -> Value {
     let s = e.active_symmetry();
     json!({
         "on": s.axis.is_some(),
-        "axis": s.axis.map(|a| ["x", "y", "z"].get(a).copied().unwrap_or("arbitrary")),
+        "axis": e.symmetry.axis.map(|a| ["x", "y", "z"].get(a).copied().unwrap_or("arbitrary")),
         "normal": s.normal().map(|n| n.to_array()),
         "offset": s.offset,
         "work_plane": s.work_plane,

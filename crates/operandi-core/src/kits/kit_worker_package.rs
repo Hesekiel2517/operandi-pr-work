@@ -5,8 +5,10 @@ use super::kit_contract::KitContract;
 use super::kit_driver_package::{self, DriverContribution};
 use super::kit_get::sha256_hex;
 use super::kit_manifest::{
-    ItemKindDecl, KitManifest, MANIFEST_FILE, check_inside, check_item_decls, this_platform,
+    ItemKindDecl, KitInfo, KitManifest, MANIFEST_FILE, check_inside, check_item_decls,
+    this_platform,
 };
+use super::kit_partial::{self, Partial};
 use crate::Result;
 use crate::interchange::zip::Entry;
 use operandi_kit_api::MANIFEST_API;
@@ -24,7 +26,7 @@ const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 pub const ECHO_CAPABILITY: &str = "fixture.echo@1";
 /// What a kit whose `[[item]]`s draw themselves must require.
 pub const ITEM_DRAW_CAPABILITY: &str = "item.draw@1";
-/// Whole meshes, for a Python program. A `[[meshop]]` that returns one says
+/// Whole meshes, for a kit's program. A `[[meshop]]` that returns one says
 /// so itself, so a kit needn't require it.
 pub const MESH_CAPABILITY: &str = "mesh.packet@1";
 pub const LOCK_FILE: &str = "runtime.lock";
@@ -106,11 +108,22 @@ pub struct WorkerPackage {
     items: Vec<ItemKindDecl>,
     files: Vec<Entry>,
     wheels: Vec<wheel::Wheel>,
+    /// What [`Self::read_installed`] left out, a sentence each.
+    pub problems: Vec<String>,
 }
 
 impl WorkerPackage {
+    /// Read and check the kit in `dir`: any mistake is an error.
     pub fn read(dir: &Path) -> Result<Self> {
         Self::from_files(read_worker_folder(dir)?)
+    }
+
+    /// Read an installed kit, leaving out the commands, panels and other
+    /// interface parts with a mistake (`kit_partial.rs`).
+    pub fn read_installed(dir: &Path) -> Result<Self> {
+        Self::from_files_with(read_worker_folder(dir)?, |kit, parts| {
+            kit_partial::read(parts, |parts| KitManifest::with_parts(kit, parts))
+        })
     }
 
     pub fn bytes(&self, entry: &str) -> Option<&[u8]> {
@@ -154,7 +167,20 @@ impl WorkerPackage {
         (self.manifest, self.files)
     }
 
-    pub(super) fn from_files(mut files: Vec<Entry>) -> Result<Self> {
+    pub(super) fn from_files(files: Vec<Entry>) -> Result<Self> {
+        Self::from_files_with(files, |kit, parts| {
+            Ok(Partial {
+                manifest: KitManifest::with_parts(kit, parts)?,
+                problems: Vec::new(),
+            })
+        })
+    }
+
+    /// `read_parts` reads the tables shared with API 1-3.
+    fn from_files_with(
+        mut files: Vec<Entry>,
+        read_parts: impl FnOnce(&KitInfo, toml::Table) -> Result<Partial>,
+    ) -> Result<Self> {
         files.sort_by(|a, b| a.0.cmp(&b.0));
         validate_entries(&files)?;
         let manifest_text = text(&files, MANIFEST_FILE)?;
@@ -174,20 +200,32 @@ impl WorkerPackage {
             || !drivers.is_empty()
             || !contract.meshops.is_empty()
             || !contract.tools.is_empty()
+            || !contract.falloffs.is_empty()
+            || !contract.selection_ops.is_empty()
             || contract.asks_capabilities()
             || items.iter().any(|item| item.draw.is_some())
             || has_callback_command(&parts);
         let (entry, wheels) = entry_point(runtime, needs_worker, &files)?;
         kit_driver_package::check(&contract.kit.id, &entry, &drivers)?;
         check_items(&entry, &items)?;
-        let manifest = KitManifest::with_parts(contract.kit.clone(), parts)?;
+        let Partial { manifest, problems } = read_parts(&contract.kit, parts)?;
         if !matches!(entry, EntryPoint::Python { .. })
             && manifest.commands.iter().any(|c| c.callback.is_some())
         {
             return Err("[[command]] callback needs a Python [runtime]".into());
         }
-        if !matches!(entry, EntryPoint::Python { .. }) && !contract.tools.is_empty() {
-            return Err("[[tool]] evaluate needs a Python [runtime] for now".into());
+        // A compiled kit's tools are functions of the mesh (`evaluate`,
+        // operandi_kit_v4.h); hearing clicks has no C interface yet.
+        if !matches!(entry, EntryPoint::Python { .. })
+            && contract.tools.iter().any(|tool| tool.events.is_some())
+        {
+            return Err("[[tool]] events needs a Python [runtime] for now".into());
+        }
+        if !matches!(entry, EntryPoint::Python { .. }) && !contract.falloffs.is_empty() {
+            return Err("[[falloff]] weights needs a Python [runtime] for now".into());
+        }
+        if !matches!(entry, EntryPoint::Python { .. }) && !contract.selection_ops.is_empty() {
+            return Err("[[selection_op]] callback needs a Python [runtime] for now".into());
         }
         if interaction.widget.is_some() {
             check_widget_id(&manifest)?;
@@ -203,14 +241,15 @@ impl WorkerPackage {
             items,
             files,
             wheels,
+            problems,
         })
     }
 }
 
 /// The tables an API 4 manifest shares with API 1-3: the same fields, checks
 /// and loaders ([`KitManifest::with_parts`]). They need no worker. The other
-/// tables (`[runtime]`, `[interaction]`, `[[meshop]]`, `[[tool]]`, `[[item]]`,
-/// `[[channel_driver]]`) are API 4's own.
+/// tables (`[runtime]`, `[interaction]`, `[[meshop]]`, `[[tool]]`, `[[falloff]]`,
+/// `[[selection_op]]`, `[[item]]`, `[[channel_driver]]`) are API 4's own.
 const SHARED_TABLES: [&str; 13] = [
     "importer",
     "command",

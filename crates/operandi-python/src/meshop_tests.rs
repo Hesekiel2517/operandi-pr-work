@@ -8,7 +8,7 @@ use operandi_core::mesh_stack_editor::OpRef;
 use operandi_core::meshop_python::{self as py, PYTHON_MESHOP, PyOpValues};
 
 /// An editor with a unit cube, active, and a Python Mesh Op on it.
-fn cube_with_op() -> (Editor, OpRef) {
+pub(crate) fn cube_with_op() -> (Editor, OpRef) {
     install_meshop_engine();
     let mut e = Editor::default();
     operandi_core::command_line::run_line(&mut e, "mesh.new")
@@ -45,7 +45,7 @@ fn cube_with_op() -> (Editor, OpRef) {
 
 /// Sets the op's code (approved unless `approve` is false) with the
 /// channels its header declares.
-fn set(e: &mut Editor, r: OpRef, code: &str, approve: bool) {
+pub(crate) fn set(e: &mut Editor, r: OpRef, code: &str, approve: bool) {
     let mut v = PyOpValues::default();
     py::add_declared(&mut v, code);
     v.code = code.into();
@@ -58,8 +58,22 @@ fn set(e: &mut Editor, r: OpRef, code: &str, approve: bool) {
     e.dispatch(Command::MeshOpSet { op: r, values }).unwrap();
 }
 
+/// Held for reading while a test runs a script, and for writing by the
+/// one test that shortens the time limit for every script: a script queued
+/// behind its looping one gave up after three times the short limit on a
+/// busy machine ("an earlier mesh op script is still running").
+static SHORT_LIMIT: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
 /// The stack's result and the op's status.
-fn evaluate(e: &Editor, r: OpRef) -> (operandi_core::Mesh, OpStatus) {
+pub(crate) fn evaluate(e: &Editor, r: OpRef) -> (operandi_core::Mesh, OpStatus) {
+    let _turn = SHORT_LIMIT
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    evaluate_now(e, r)
+}
+
+/// [`evaluate`] for the test already holding [`SHORT_LIMIT`].
+fn evaluate_now(e: &Editor, r: OpRef) -> (operandi_core::Mesh, OpStatus) {
     let item = e.scene.item(r.item).unwrap();
     let ev = e.mesh_stack.current(&e.scene, item).unwrap();
     (ev.mesh.to_owned_value(), ev.statuses[0].clone())
@@ -260,6 +274,9 @@ fn a_script_without_run_or_with_bad_syntax_is_refused_by_the_check() {
 #[test]
 fn a_script_that_loops_for_ever_is_stopped() {
     let (mut e, r) = cube_with_op();
+    let _alone = SHORT_LIMIT
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     meshop::set_time_limit(std::time::Duration::from_millis(500));
     set(
         &mut e,
@@ -267,17 +284,17 @@ fn a_script_that_loops_for_ever_is_stopped() {
         "def run(mesh, channels):\n    while True:\n        pass\n",
         true,
     );
-    let (mesh, status) = evaluate(&e, r);
+    let (mesh, status) = evaluate_now(&e, r);
     meshop::set_time_limit(std::time::Duration::from_secs(10));
     assert!(failed(&status).contains("ran too long"), "{status:?}");
     assert_eq!(mesh.vertices.len(), 8);
     // Asking again doesn't run it again: the failure is kept.
     let runs = e.mesh_stack.op_runs();
-    assert!(failed(&evaluate(&e, r).1).contains("ran too long"));
+    assert!(failed(&evaluate_now(&e, r).1).contains("ran too long"));
     assert_eq!(e.mesh_stack.op_runs(), runs);
     // The thread is free again for the next script.
     set(&mut e, r, py::preset("Pyramid").unwrap().code, true);
-    assert!(matches!(evaluate(&e, r).1, OpStatus::Ok));
+    assert!(matches!(evaluate_now(&e, r).1, OpStatus::Ok));
 }
 
 #[test]
@@ -347,7 +364,7 @@ fn the_wave_preset_follows_the_scene_time() {
 // ---- what a script sees besides points and polygons (meshop_python_data.rs) ----
 
 /// Sets the op's values from `v`.
-fn put(e: &mut Editor, r: OpRef, v: &PyOpValues) {
+pub(crate) fn put(e: &mut Editor, r: OpRef, v: &PyOpValues) {
     let serde_json::Value::Object(values) = v.to_value() else {
         unreachable!()
     };
@@ -355,7 +372,7 @@ fn put(e: &mut Editor, r: OpRef, v: &PyOpValues) {
 }
 
 /// The op's values.
-fn values_of(e: &Editor, r: OpRef) -> PyOpValues {
+pub(crate) fn values_of(e: &Editor, r: OpRef) -> PyOpValues {
     let item = e.scene.item(r.item).unwrap();
     let op = item
         .mesh_stack
@@ -635,7 +652,7 @@ fn replicator_merge_puts_the_input_on_every_point() {
 }
 
 /// `set`, keeping the op's input items.
-fn set_keep_sources(e: &mut Editor, r: OpRef, code: &str) {
+pub(crate) fn set_keep_sources(e: &mut Editor, r: OpRef, code: &str) {
     let mut v = values_of(e, r);
     py::add_declared(&mut v, code);
     v.code = code.into();

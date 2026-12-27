@@ -578,9 +578,9 @@ fn ng462_the_mesh_stack_list_shows_unplugged_steps_below_base_mesh() {
 
 #[test]
 fn each_role_has_its_card_stripe_and_steps_their_order_badge() {
-    use super::schematic_look as look;
     use super::stack_canvas::{badge, role_look};
     use crate::node_canvas::model::Badge;
+    use crate::node_canvas::schematic_look as look;
     let node = |role: &'static str| operandi_core::stack_level::StackNode {
         key: role.into(),
         label: role.into(),

@@ -74,7 +74,7 @@ Refused when the item changed after the mesh was read. Returns a list of sentenc
 
 ### `operandi.put_items(entries, label="Put Items", instances=False)`
 
-Creates and changes many items as one undo step and returns their ids, in order. Much faster than one command per item for a bridge bringing a whole file in. Each entry is a dict: item (an id to change; left out makes a new item), kind ("mesh" or "group"), name, parent (an id, or "root"), parent_entry (the index of an earlier or later entry in this list), points and polygons (as for mesh_set), or weld instead of them: {"positions": x, y, z per loop corner as array("f"), "indices": array("i"), "faces": array("i") face id per loop (left out: triangles), "scale": 1.0, "z_up_to_y_up": False}, welded into shared points by Operandi; material (every polygon's material tag, also of a mesh the item already has), tags ({type: value}; "" removes), visible, position, rotation (radians, XYZ order) and scale ([x, y, z] each), instance_of (a mesh item's id) or instance_of_entry (an entry's index): the item becomes a Mesh Instance showing that mesh; mesh_from or mesh_from_entry instead: it gets its own copy of that mesh (normals, hard edges, UVs), which later edits don't share. instances=True finds copies among the entries' meshes (the same polygons, the points turned, moved, scaled or mirrored) and makes them instances of the first, placed by position, rotation and scale. Any problem refuses the whole call.
+Creates and changes many items as one undo step and returns their ids, in order. Much faster than one command per item for a bridge bringing a whole file in. Each entry is a dict: item (an id to change; left out makes a new item), kind ("mesh" or "group"), name, parent (an id, or "root"), parent_entry (the index of an earlier or later entry in this list), points and polygons (as for mesh_set), or weld instead of them: {"positions": x, y, z per loop corner as array("f"), "indices": array("i"), "faces": array("i") face id per loop (left out: triangles), "scale": 1.0, "z_up_to_y_up": False}, welded into shared points by Operandi; material (every polygon's material tag, also of a mesh the item already has), tags ({type: value}; "" removes), visible, position, rotation (radians about X, Y and Z, in the item's own Rotation Order, as item_get gives them; a new item's is XYZ) and scale ([x, y, z] each), rotation_order ("XYZ", "ZXY" ...: sets that order), instance_of (a mesh item's id) or instance_of_entry (an entry's index): the item becomes a Mesh Instance showing that mesh; mesh_from or mesh_from_entry instead: it gets its own copy of that mesh (normals, hard edges, UVs), which later edits don't share. instances=True finds copies among the entries' meshes (the same polygons, the points turned, moved, scaled or mirrored) and makes them instances of the first, placed by position, rotation and scale. Any problem refuses the whole call.
 
 ### `operandi.cloud_set(points, rotations=None, scales=None, item=None)`
 
@@ -84,9 +84,9 @@ Makes mesh item `item` (default the active item) a points-only cloud for Replica
 
 Adds the meshes of an interchange file (OBJ, STL, glTF/GLB, PLY, FBX, Alembic, 3MF, USD ...) to the open scene as one undo step, as File > Import does but without a dialog, and returns the new items' ids. The new items become the item selection.
 
-### `operandi.export_file(path, format=None, items=None, local=False, selected=False, smooth=None)`
+### `operandi.export_file(path, format=None, items=None, local=False, selected=False, smooth=None, sync=True)`
 
-Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). The document keeps its own file name and saved state. With items (a list of item ids) only those items are written, in that order; local=True writes each in its own coordinates (no parent, no placement). selected=True instead writes only the selected items, what is under them and the items above them. smooth=True writes smoothed meshes as their smooth shape in formats that hold plain polygons (obj, stl, ply, glb, fbx, abc, 3mf), smooth=False as their rough cage; left out, stl and 3mf are smooth and the others follow the File I/O preference (the cage unless it is on). Returns the export's notes: a list of what it left out or approximated (empty when nothing was).
+Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). The document keeps its own file name and saved state. With items (a list of item ids) only those items are written, in that order; local=True writes each in its own coordinates (no parent, no placement). selected=True instead writes only the selected items, what is under them and the items above them. smooth=True writes smoothed meshes as their smooth shape in formats that hold plain polygons (obj, stl, ply, glb, fbx, abc, 3mf), smooth=False as their rough cage; left out, stl and 3mf are smooth and the others follow the File I/O preference (the cage unless it is on). Returns the export's notes: a list of what it left out or approximated (empty when nothing was). sync=False doesn't wait for the file to reach the disk: it still replaces the old file whole, but a power cut straight after may lose it. Much faster for many files another program reads at once, such as a bridge's (USD files always wait).
 
 ### `operandi.select_items(ids, mode="set")`
 
@@ -98,7 +98,7 @@ The scene as a dict, as the MCP bridge's scene_info answers: items (id, name, ki
 
 ### `operandi.item_get(item, copies=False)`
 
-One item as a dict: id, name, kind, parent, visible and its local transform (translation m, rotation radians XYZ, scale, shear), plus a mesh's counts and Mesh Operations, as the MCP bridge's item_get answers. An Instancer also answers picked_copies and, with copies=True, its copies (see instancer_copies). Changes nothing.
+One item as a dict: id, name, kind, parent, visible and its local transform (translation m, rotation radians about X, Y and Z in rotation_order, scale, shear), plus a mesh's counts and Mesh Operations, as the MCP bridge's item_get answers. An Instancer also answers picked_copies and, with copies=True, its copies (see instancer_copies). Changes nothing.
 
 ### `operandi.instancer_copies(item)`
 
@@ -118,7 +118,7 @@ Checks meshes for mistakes, as the MCP bridge's mesh_check does, and changes not
 
 ### `operandi.select(mode, item=None, vertices=None, edges=None, faces=None, add=False)`
 
-Sets the selection mode ("vertex", "edge", "polygon" or "item") and selects components of `item` (default the active item) by index: vertices [i, ...], edges [[a, b], ...], faces [i, ...]. Replaces the selection unless add is True. One undo step. The item becomes the active one, so tool_run() works on it.
+Sets the selection mode ("vertex", "edge", "polygon" or "item") and selects components of `item` (default the active item) by index: vertices [i, ...], edges [[a, b], ...], faces [i, ...]. Replaces the selection unless add is True, which also keeps what is selected on other meshes. One undo step. The item becomes the active one, so tool_run() works on it.
 
 ### `operandi.selection(item=None)`
 
@@ -195,6 +195,54 @@ The final render's settings as a dict: samples, denoise, frame (the picture's si
 ### `operandi.render_outputs_get()`
 
 The Shader Tree's Render Outputs as a dict: outputs, top to bottom, each {"output", "name", "effect", "enable", "settings"} (output is its layer id; settings has filename, format, antialiasing and more), and effects, the kinds there are. Changes nothing.
+
+### `operandi.render_settings_set(**settings)`
+
+Changes the final render's settings, named as render_settings_get names them: render_settings_set(samples=256, denoise=True). One undo step.
+
+### `operandi.render_output_set(output=None, effect=None, name=None, enable=None, settings=None)`
+
+Adds a Render Output, or changes the one with layer id `output`, as the bridge's render_output_set does (settings: filename, format ... as render_outputs_get shows them). The answer's "output" is it. One undo step.
+
+### `operandi.preset_save(path, kind, node=None, lights=None, meshes=None, cameras=None)`
+
+Saves a .oppreset file to path. kind: "item" or "assembly" (the selected items), "environment" (lights, meshes, cameras say what goes with it), "renderSettings" or "material" (node is its Shader Tree layer id). The answer has saved, kind and notes.
+
+### `operandi.preset_load(path, group=None)`
+
+Loads a .oppreset file into the scene as one undo step. group is the Shader Tree group a material goes into.
+
+### `operandi.primitive_add(shape, **params)`
+
+Makes a primitive with numbers, as the bridge's primitive_add does: primitive_add("torus", position=[0, 0.5, 0], radius=[1, 0.25, 1]). shape is cube, sphere, cylinder, cone, ellipsoid, torus, capsule, arc or tube; positions and sizes are in metres. One undo step.
+
+### `operandi.layout_check(part, layout=None, layout_file=None, items=None)`
+
+Checks a multi-part build against its layout, as the bridge's layout_check does, and changes nothing.
+
+### `operandi.layout_get(path=None)`
+
+The layout the scene's tagged blocking describes, as the dict layout_check takes; with path, also written there as JSON.
+
+### `operandi.pymeshop_list()`
+
+Every Python Mesh Op in the scene, with its state. Changes nothing.
+
+### `operandi.pymeshop_get(op=None, item=None, include_help=None)`
+
+One Python Mesh Op in full: code, channels, approved, state, error. op is as pymeshop_list gives it, or item is its mesh. Changes nothing.
+
+### `operandi.pymeshop_validate(code, op=None)`
+
+Checks a Python Mesh Op script without running it. Changes nothing.
+
+### `operandi.pymeshop_set_code(code=None, op=None, item=None, preset=None, inputs=None, create_channels=None, force=None)`
+
+Writes a Python Mesh Op's script (adding the op when the mesh has none) as one undo step. It does not approve it: new code runs only once the person approves it in Properties.
+
+### `operandi.pymeshop_channels(op=None, item=None, set=None, remove=None, sync=None)`
+
+Adds, changes or removes a Python Mesh Op's channels, as the bridge's pymeshop_channels does. One undo step.
 
 ### `operandi.shader_layer_add(type, **settings)`
 
@@ -368,6 +416,22 @@ The active project, read-only, as a dict: name, root and folders (renders, cache
 
 Where the open scene is saved, read-only, as a dict: path and name (None before its first save) and modified (it has unsaved changes). For a kit that names what it writes after the scene. Only the app answers it.
 
+### `operandi.write_vdb(path, dims, origin, voxel_size, grids, cutoff=1e-3, serve=False, kit=None)`
+
+Writes grids as an OpenVDB file at path and gives the bytes written.
+
+dims is (nx, ny, nz) voxels, origin the corner of voxel (0, 0, 0) in metres, voxel_size the voxel's width. grids maps a name ("density", "temperature", "flame", "fuel", "vel", ...) to a float32 buffer (a numpy array, array('f'), bytes) of nx*ny*nz values, x fastest, then y, then z; a vec3 grid is ("vec3", buffer) with three values per voxel. Leaves with no voxel further than cutoff from 0 are left out. serve=True also does serve_volume(), so the viewport shows the voxels from memory instead of reading the file back.
+
+Inside a kit's own code (or with kit=) path must lie in one of the kit's [permissions] folders. Bad input raises ValueError, a path outside the folders PermissionError; nothing is written then. The file is written under a temporary name and renamed, so a VDB Volume showing it never reads half a file.
+
+### `operandi.serve_volume(path, dims, origin, voxel_size, grids, cutoff=1e-3, kit=None)`
+
+Hands the viewport these voxels for path from memory, without writing the file: a VDB Volume showing path shows them at once. Same arguments and checks as write_vdb. Until the file is written, Cycles and export see the last written one. The voxels are kept until forget_volume(path), until path is served again or until the kit is turned off; a kit serves at most 64 paths, the oldest is forgotten first. Vec3 grids aren't served (the viewport doesn't draw them).
+
+### `operandi.forget_volume(path, kit=None)`
+
+The viewport reads path from its file again. Only a path this kit (or, outside kits, a script) served is forgotten; gives whether it was.
+
 ### `operandi.post(fn, label="Kit", kit=None)`
 
 Runs fn() on Operandi's turn, as its own undo step named label. Any thread may post (a socket thread, a timer); fn itself may call everything in this module. Inside a kit's code kit= is known.
@@ -378,7 +442,7 @@ Calls fn() every `seconds` (at least 0.05) on Operandi's turn, each call its own
 
 ### `operandi.on(kind, fn, items=None, what=None, kit=None)`
 
-Calls fn(event) after something changed, on Operandi's turn; the answer's close() ends it, and so does turning the kit off. kind and what event (a dict) carries besides "kind" and "cause": "item_added" and "item_removed": items [id, ...]. "item_changed": items [{"id", "what"}, ...], what being some of "name", "visibility", "transform" (its own, not its parent's), "hierarchy" (its parent), "mesh", "keys" (its animation) and "channels" (any other setting). "selection_changed": nothing; ask selection(). "mode_changed": mode and was. "material_changed": layers (Shader Tree layer ids) and materials (tags). "tool_changed": tool and was, as tool() names them, or None. "tool_values": tool and values. "time_changed": frame. "playback": playing. "scene_loaded" (opened, new, or another tab) and "scene_saved": path. "render_started": path. "render_finished": path, error (None when it worked) and seconds. "settings_changed": keys, of this kit's own settings. cause is "edit", "undo", "redo", "load", "time", or "kit:<id>" for a kit's own job, so a kit can pass over what it did itself. With items= (a list of ids) and what= (a word or a list) fn hears only about those. Several changes in a row can come as one. An event of kind "resync" means too many were waiting: read again what you need. fn can only read; to edit, it calls post().
+Calls fn(event) after something changed, on Operandi's turn; the answer's close() ends it, and so does turning the kit off. kind and what event (a dict) carries besides "kind" and "cause": "item_added" and "item_removed": items [id, ...]. "item_changed": items [{"id", "what"}, ...], what being some of "name", "visibility", "transform" (its own, not its parent's), "hierarchy" (its parent), "mesh", "keys" (its animation) and "channels" (any other setting). "selection_changed": nothing; ask selection(). "mode_changed": mode and was. "material_changed": layers (Shader Tree layer ids) and materials (tags). "tool_changed": tool and was, as tool() names them, or None. "tool_values": tool and values. "time_changed": frame. "playback": playing. "scene_loaded" (opened, new, or another tab) and "scene_saved": path. "render_started": path. "render_finished": path, error (None when it worked) and seconds. "settings_changed": keys, of this kit's own settings. These carry nothing but the cause; ask the function named for what is there now: "action_center_changed" (action_center(); the mode, not the centre moving), "work_plane_changed", "symmetry_changed", "snapping_changed", "falloff_changed" (the falloffs themselves), "vertex_maps_changed", "view_changed" (views()), "layout_changed", "preferences_changed" (pref()), "paint_changed", "item_groups_changed", "shader_selection_changed", "node_selection_changed", "channel_selection_changed" (query("operandi.anim.query")) and "history_changed" (history()). They wait for a drag to end. cause is "edit", "undo", "redo", "load", "time", or "kit:<id>" for a kit's own job, so a kit can pass over what it did itself. With items= (a list of ids) and what= (a word or a list) fn hears only about those. Several changes in a row can come as one. An event of kind "resync" means too many were waiting: read again what you need. fn can only read; to edit, it calls post().
 
 ### `operandi.settings`
 
@@ -441,7 +505,9 @@ These commands answer a question and change nothing. Ask them with `operandi.que
 | `operandi.multires.query` | Reads the active mesh's multiresolution levels as JSON. | `operandi.multires.query` |
 | `operandi.muscle.query` | Reads the scene's muscles and the meshes that ride them as JSON: values, length, fatness and radius now. | `operandi.muscle.query` |
 | `operandi.physics.events` | Reads what happened in the simulated frames: impacts and broken constraints, as JSON. | `operandi.physics.events minImpulse:50` |
+| `operandi.physics.points` | Reads a simulated item's points at a frame, with their values, as JSON. | `operandi.physics.points item:12 frame:48 every:10 limit:200` |
 | `operandi.physics.query` | Reads every Dynamics Solver and physics body, with the cache's state, as JSON. | `operandi.physics.query` |
+| `operandi.physics.rules` | Reads the simulation rules that change one item, as JSON. | `operandi.physics.rules item:12` |
 | `operandi.render.renderers` | Lists the renderers the Renderer choice offers as JSON: id, label, kit, available on this computer, missing, outputs. | `operandi.render.renderers` |
 | `operandi.render.snapshot` | Writes the render snapshot (ORS) the scene's renderer would read for the current frame (or frame:) into a folder, without rendering; for kit authors (docs/guide/src/kits/ors.md). Needs a render camera. | `operandi.render.snapshot path:/nonexistent/snapshot` |
 | `operandi.rig.query` | Reads the rig pieces (all, or one item's) with their channels, inputs, outputs and state, and the item's evaluated world, driven channels and pivot, as JSON. | `operandi.rig.query` |

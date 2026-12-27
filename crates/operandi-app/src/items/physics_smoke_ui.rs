@@ -511,6 +511,16 @@ fn fire_rows(ui: &mut Ui, id: u64, next: &mut SmokeDomain, light: RowLights) {
         " s",
         "Seconds the flame lasts once fuel burns: the air carries it on and it fades, so a thin burning sheet shows as tongues and folds of flame. A few hundredths of a second for a match or candle, more for a big fire. 0 shows the flame only where fuel burns",
     );
+    light(&["smokeFlameSpeed"], next.flame_speed != new.flame_speed);
+    number(
+        ui,
+        "Flame Speed",
+        &mut next.flame_speed,
+        0.01,
+        (0.0, operandi_core::physics_smoke::MAX_FLAME_SPEED),
+        " m/s",
+        "How fast the flame moves on through fuel beside it: it heats the fuel next to it until that catches, so a gas layer or a trail of fuel lit at one end burns along. About 0.4 m/s for gas in air, a few cm/s for a slow fuse. 0 lets fuel catch only from the hot air",
+    );
 }
 
 /// Enable, Domain, Density, Temperature, Fuel, Velocity, Radius or
@@ -733,6 +743,7 @@ fn domain_change(old: &SmokeDomain, new: &SmokeDomain) -> Option<DomainEdit> {
         (old.burn_mode != new.burn_mode).then_some(DomainEdit::BurnMode(new.burn_mode)),
         (old.rich_limit != new.rich_limit).then_some(DomainEdit::RichLimit(new.rich_limit)),
         (old.flame_life != new.flame_life).then_some(DomainEdit::FlameLife(new.flame_life)),
+        (old.flame_speed != new.flame_speed).then_some(DomainEdit::FlameSpeed(new.flame_speed)),
     ];
     edits.into_iter().flatten().next()
 }

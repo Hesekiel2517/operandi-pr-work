@@ -629,7 +629,7 @@ impl CanvasState {
             }
             Gesture::DrawWire { from, lifted, at } => {
                 let t = view.transform(cx.panel, cx.style.anchor);
-                let target = cx.geometry(&t).drop_port_at(at);
+                let target = cx.geometry(&t).drop_port_at(at, &from);
                 let drop = wire_drop(cx, &from, lifted.as_ref(), target);
                 vec![CanvasEvent::WireDropped { from, lifted, drop }]
             }

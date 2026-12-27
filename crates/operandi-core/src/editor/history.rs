@@ -299,13 +299,18 @@ impl Editor {
             }
             crate::FreeMemory(None) => budget,
         };
+        // An open group's steps are joined, not dropped (#2219).
+        let own = self.history.open_group_steps();
+        let older = self.history.undo.len() - own;
         let mut excess = 0;
         while total > budget && excess + 1 < self.history.undo.len() {
             total -= costs[excess];
             excess += 1;
         }
-        self.history.undo.drain(..excess);
-        self.history.memory_dropped += excess;
+        let dropped = if own == 0 { excess } else { excess.min(older) };
+        self.history.drop_oldest(dropped);
+        self.history.join_oldest_of_group(excess - dropped);
+        self.history.memory_dropped += dropped;
     }
     /// The history's mark now; pass it to `recorded_since` or
     /// `steps_since` after running something (Astra P4-003: "did that

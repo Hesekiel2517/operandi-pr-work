@@ -37,6 +37,9 @@ pub(crate) enum Message {
     /// A callback's reply; the packet is its bulk output.
     Reply(Box<Response>),
     Failed(String),
+    /// The kit's function said no to this one call, with a sentence for the
+    /// person. The kit itself is fine and takes the next call.
+    Refused(String),
     /// The running job calls Operandi and waits for `ToKit::Answer`.
     Call,
     /// What the job answers, before it ends.
