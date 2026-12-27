@@ -25,4 +25,5 @@
 - Left: a tilted face over 1 km wide under a small item can still show some
   dark; a camera hundreds of times further away than the item is large can
   too. Not checked on a graphics card or by hand.
-  Which face shows in the reference: `docs/questions/overlapping-faces.md`.
+  Which face shows is our own rule, not parity (SPF-01..05):
+  `docs/questions/overlapping-faces.md`.
