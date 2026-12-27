@@ -666,9 +666,9 @@ impl Operandi {
         } else {
             Popup::menu(&response)
         };
-        let inputs = self.editor.scene.shader_tree.node_inputs_for(node.id);
         popup.show(|ui| {
             self.menu_owned_input = true;
+            let inputs = self.editor.scene.shader_tree.node_inputs_for(node.id);
             if let Some(edited) = effect_menu(ui, node, &inputs) {
                 self.replace_layer(edited, false);
                 ui.close();

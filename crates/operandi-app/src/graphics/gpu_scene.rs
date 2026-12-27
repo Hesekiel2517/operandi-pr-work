@@ -1803,11 +1803,10 @@ fn untextured_tree(
         return None;
     }
     let mut tree = tree.clone();
-    for node in &mut tree.nodes {
-        if matches!(node.kind, NodeKind::Texture(_)) {
-            node.layer.enable = false;
-        }
-    }
+    tree.nodes.change_where(
+        |n| n.layer.enable && matches!(n.kind, NodeKind::Texture(_)),
+        |n| n.layer.enable = false,
+    );
     Some(tree)
 }
 

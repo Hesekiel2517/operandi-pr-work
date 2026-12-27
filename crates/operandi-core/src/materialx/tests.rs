@@ -369,7 +369,8 @@ fn exports_list_layers_they_cannot_write() {
                     layer: Default::default(),
                     kind: NodeKind::Group(Default::default()),
                     extras: Default::default(),
-                }],
+                }]
+                .into(),
                 next_id: 2,
                 outputs: Default::default(),
                 node_graphs: Default::default(),
@@ -682,7 +683,8 @@ fn openpbr_constants_round_trip_through_a_file() {
                     kind: NodeKind::Material(Box::new(m.clone())),
                     extras: Default::default(),
                 },
-            ],
+            ]
+            .into(),
             next_id: 3,
             outputs: Default::default(),
             node_graphs: Default::default(),
