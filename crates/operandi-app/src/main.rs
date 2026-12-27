@@ -4468,6 +4468,7 @@ fn main() -> eframe::Result {
         viewport: window
             .apply(egui::ViewportBuilder::default())
             .with_app_id("org.operandi.rust.m15.dev"),
+        event_loop_builder: Some(input_devices::window_menu_key::hook()),
         ..Default::default()
     };
     // The logo Dock tile as the window/Dock icon.
