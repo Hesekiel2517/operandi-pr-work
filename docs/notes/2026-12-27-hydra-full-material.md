@@ -3,8 +3,9 @@
 - **Storm, Arnold and 3Delight** get the whole material, blended and layered
   image maps included, instead of one plain value or one image map per
   setting. Patterns, varying gradients, occlusion, bump and displacement still
-  don't come through, and Storm on the Mac still simplifies materials with
-  image maps.
+  don't come through.
+- **Storm on the Mac** draws image maps with the whole material. It used a
+  simpler one, because they came out black on objects without proper UVs.
 - **Transparent Amount** driven by an image map cuts the right parts away in
   Hydra renderers. It used to come out inside-out.
 - **Colorspace** set on an image is followed in Hydra renderers and in USD and
@@ -23,8 +24,7 @@
   (a mesh with no UVs has them all at 0, 0): it divides by zero working out
   the tangent. `open_collapsed_uvs` in `ors_stage.cpp` gives them a sliver.
   Shown on Linux (OpenGL) and on an M1 Max (Metal): black without it, right
-  with it. The Mac keeps the UsdPreviewSurface form for materials with image
-  maps until many-layered ones are timed there.
+  with it, so the Mac takes the whole material too.
 - Start time: OpenUSD's `_GatherUpstreamNodes` (hdMtlx.cpp) follows every wire
   without noting the nodes it has been to, so reading the layers below twice
   doubled its work per layer. Blends in `tree_library.rs` now read them once
@@ -32,9 +32,15 @@
   do nothing. Storm on Linux, first picture, 40 image layers: 194 s before,
   10 s after (5 s of it is Storm starting).
 - `storm_picture_limit` (`ors_stage.cpp`): OpenGL lets one shader read 32
-  pictures; with more it doesn't link and the object was black. Materials over
-  28 (Storm uses up to 4) are drawn simplified, with a note.
-- Tests: `storm_blends_a_half_strength_picture`,
+  pictures, and with shadows Storm keeps 16 of them for shadow maps; with more
+  the shader doesn't link and the object is black or grey. With Metal (M1 Max)
+  63 all draw, and from 64 one or two go missing without a warning. Materials
+  over 12, or 60 on the Mac, are drawn simplified, with a note.
+- Normal maps: Storm works out the tangent from the UVs the material reads, and
+  an image map leans the right way with straight, mirrored and turned UVs. A
+  normal that reads no UVs at all (a constant wired into `normalmap`) gets a
+  made-up tangent, which points left on a face towards the camera.
+- Tests: `storm_leans_a_normal_map_along_the_uvs`, `storm_blends_a_half_strength_picture`,
   `a_transparent_amount_picture_cuts_the_right_way_round`,
   `storm_draws_a_material_with_more_pictures_than_it_can_read`,
   `simplified_networks_match_the_tree_at_shading_points`, and

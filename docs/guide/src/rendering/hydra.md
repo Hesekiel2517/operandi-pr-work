@@ -185,7 +185,7 @@ them from a script.
 | Part of the scene | In Storm |
 |---|---|
 | Meshes, UVs, smoothing | As Cycles gets them. Both sides of every polygon are drawn. |
-| Materials | The whole material as MaterialX: blended and layered image maps, masks and locator projections as well as plain values. On the Mac, materials with image maps are simplified (see below). |
+| Materials | The whole material as MaterialX: blended and layered image maps, masks and locator projections as well as plain values. In Storm, a material with very many image maps is simplified (see below). |
 | Directional, point, spot, area and cylinder lights | Yes, with the same strength units as Cycles. On Linux directional lights cast shadows; on the Mac no light does (see below). |
 | Normal maps | Yes, including those of imported USD materials. |
 | Photometric lights | Lit as point lights; Storm doesn't read the IES profile. |
@@ -211,14 +211,13 @@ render's notes instead of guessing. Things to expect there:
 - **Node Materials kept as MaterialX graphs** (an imported material
   whose network Operandi can't turn into layers) are drawn whole when
   they cover the surface.
-- **Materials with image maps, on the Mac,** are drawn by Storm through
-  USD's preview surface, a simpler material: one image map or plain value
-  each for colour, roughness, metalness, coat, emission, opacity and the
-  normal. Blended layers, sheen, subsurface and thin film don't show.
-  Other renderers, and Storm on Linux and Windows, get the whole material.
-- **Materials with more than 28 image maps, in Storm on Linux and Windows,**
-  are simplified the same way: graphics drivers limit how many one material
-  can read.
+- **Materials with very many image maps** (more than 60 on the Mac, 12 on
+  Linux and Windows) are drawn by Storm through USD's preview surface, a
+  simpler material: one image map or plain value each for colour,
+  roughness, metalness, coat, emission, opacity and the normal. Blended
+  layers, sheen, subsurface and thin film don't show, and the notes name
+  the material. Graphics drivers limit how many image maps one material
+  can read. Other renderers get the whole material.
 - **No shadows on the Mac**: Storm lights every surface a light faces,
   whatever stands in between, and the render's notes say "Storm can't
   draw shadows on macOS yet". Storm's shadow maps don't draw with the
@@ -384,8 +383,8 @@ snapshot. To look at that stage:
 3. Open it in any USD viewer. Without `OPERANDI_KEEP_RENDER_SNAPSHOT`,
    the copy kept is `last-scene.usda` in the kit's cache folder.
 
-`OPERANDI_HYDRA_MATERIALX_IMAGES=1` makes Storm draw image maps through
-MaterialX on the Mac too; `0` makes it use the preview surface anywhere.
+`OPERANDI_HYDRA_MATERIALX_IMAGES=0` makes Storm draw every material with
+image maps through the preview surface; `1` lifts the limit on their number.
 
 The kit's helper is its own program, `operandi-hydra`, under the Apache
 licence; it reads the snapshot described in [The render snapshot
