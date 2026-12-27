@@ -310,3 +310,31 @@ fn bad_rules_on_whitewater_are_refused() {
     smoke.smokes.push(lost);
     refused(smoke, "whitewater 1");
 }
+
+#[test]
+fn a_rule_reads_how_deep_a_particle_is_below_the_surface() {
+    let sim = run(splash(vec![rule("", "under", "@depth > 0")], END), END);
+    let end = white(&sim, END);
+    let depths = end.values.get(WHITEWATER_DEPTH).expect("depth written");
+    let under = end.values.get("under").unwrap();
+    let most = WHITEWATER_DEPTH_REACH * DX;
+    // Bubbles are under the surface, spray above it. A particle's kind
+    // is taken where it starts its last substep, so a few that cross the
+    // surface in it read the other side.
+    let mut wrong = 0;
+    for (i, kind) in end.kinds.iter().enumerate() {
+        let d = depths[i];
+        assert!((-most - 1e-5..=most + 1e-5).contains(&d), "{d}");
+        assert_eq!(under[i], f32::from(d > 0.0));
+        wrong += usize::from(match kind {
+            WhitewaterKind::Bubble => d <= 0.0,
+            WhitewaterKind::Spray => d >= 0.0,
+            WhitewaterKind::Foam => false,
+        });
+    }
+    assert!(wrong * 20 < end.len(), "{wrong} of {}", end.len());
+    assert!(end.count(WhitewaterKind::Bubble) > 0);
+    // Rules that don't read it leave it out.
+    let plain = run(splash(vec![rule("", "seen", "1")], END), END);
+    assert!(white(&plain, END).values.get(WHITEWATER_DEPTH).is_none());
+}

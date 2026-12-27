@@ -314,9 +314,10 @@ use window_layout::{
 mod tools;
 #[allow(unused_imports)]
 use tools::{
-    click_finish, drag_readout, drop_action_ui, empty_expand, field_handoff, help_mode,
-    kit_tool_form, link_mode, live_fields, mini_properties, numeric_draft, poly_haul_drag,
-    tag_mode_ui, tool_exit_hint, tool_framing, tool_info, tool_memory_sync, weld_drag,
+    click_finish, drag_readout, drop_action_ui, element_states_ui, empty_expand, field_handoff,
+    help_mode, kit_tool_form, link_mode, live_fields, mini_properties, numeric_draft,
+    poly_haul_drag, tag_mode_ui, tool_exit_hint, tool_framing, tool_info, tool_memory_sync,
+    weld_drag,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -767,6 +768,7 @@ operandi_state! {
     last_set_part: Option<String>,
     selection_set: Option<selection_set_dialog::SelectionSetDialog>,
     set_position: Option<set_position_dialog::PositionDialog>,
+    element_state: Option<element_states_ui::ElementStateDialog>,
     scale_offset: Option<scale_offset_dialog::ScaleOffsetDialog>,
     /// Boxed: this struct is moved by value, and test threads' stacks are
     /// nearly full of it.
@@ -974,6 +976,8 @@ operandi_state! {
     painting: painting::Painting,
     /// Views showing UV space instead of 3D (uv_view.rs), by view id.
     uv_views: BTreeMap<u32, uv_view::UvView>,
+    /// Which view a transform tool works in (uv_view/tool_view.rs).
+    tool_view: uv_view::ToolView,
     /// UV views whose "3D" button was pressed this frame.
     uv_views_to_close: Vec<u32>,
     /// The open Boolean dialog (BOOL-23) and its refusal notice (BOOL-19).
@@ -2152,6 +2156,9 @@ impl Operandi {
             Command::ActivatePreset(id) => id == operandi_core::tool_preset::BEND_ROW,
             _ => false,
         } && self.is_uv_view(self.active_view);
+        if matches!(&c, Command::Activate(_) | Command::ActivatePreset(_)) {
+            self.note_tool_started();
+        }
         let undo = matches!(c, Command::Undo);
         let redo = matches!(c, Command::Redo);
         let ok = self.run_ok_inner(c);
@@ -3164,6 +3171,7 @@ impl Operandi {
             (self.saving_profile(), "Save Profile Preset dialog"),
             (self.selection_set.is_some(), "Selection Set dialog"),
             (self.set_position.is_some(), "Set Position dialog"),
+            (self.element_state.is_some(), "Tool State dialog"),
             (self.vertex_dialog.is_some(), "vertex dialog"),
             (self.scale_offset.is_some(), "Scale/Offset dialog"),
             (
@@ -3552,11 +3560,11 @@ impl Operandi {
                         location,
                     };
                     let event_commands = self.key_event_commands(&scope, press);
-                    // #1851: holding Select More continues the selection.
-                    // Resolve the normal binding first, respecting remaps and
-                    // panel scope. Tool toggles and other keys remain one-shot.
+                    // #1851, #2619: resolve the normal binding first, so
+                    // remaps and panel scope hold for a held key too.
                     if *repeat
-                        && !matches!(event_commands.as_slice(), [command] if command == "Select More")
+                        && !matches!(event_commands.as_slice(),
+                            [command] if input_devices::key_dispatch::repeats_while_held(command))
                     {
                         continue;
                     }
@@ -3621,6 +3629,7 @@ impl Operandi {
             }
             let before = self.editor.session.active_task();
             let line = self.action_center_key_line(&c);
+            self.tool_view.hovered = scope.pointer_over_view.then_some(scope.hovered_view);
             self.execute_from(operandi_core::Source::Key, &line);
             if let Some(&(_, key)) = command_keys.iter().find(|(a, _)| *a == c) {
                 if c == "Drop" {
@@ -3941,6 +3950,7 @@ impl Operandi {
         self.channels_list_user_dialog(ctx);
         self.preset_dialog_window(ctx);
         self.set_position_dialog(ctx);
+        self.element_state_dialog(ctx);
         self.vertex_dialog_window(ctx);
         self.set_material_dialog(ctx);
         self.align_notice_dialog(ctx);
@@ -4086,8 +4096,6 @@ impl eframe::App for Operandi {
         self.input_preferences.options.adjust_input(input);
         // Help mode's click and Esc reach no control (help_mode.rs).
         self.help_mode_take_input(input);
-        // A drop-down's press-drag pick lands as a click (dropdown.rs).
-        controls::dropdown::take_input(ctx, input);
         // A numeric field's Tab moves to the next field (UIC-51); only the
         // rest may become a bound Tab shortcut.
         numeric_tab::take_tab(ctx, input);
@@ -4466,6 +4474,7 @@ fn main() -> eframe::Result {
         viewport: window
             .apply(egui::ViewportBuilder::default())
             .with_app_id("org.operandi.rust.m15.dev"),
+        event_loop_builder: Some(input_devices::window_menu_key::hook()),
         ..Default::default()
     };
     // The logo Dock tile as the window/Dock icon.

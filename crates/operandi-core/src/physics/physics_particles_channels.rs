@@ -55,6 +55,12 @@ pub(crate) static PARTICLES: &[Channel] = &[
         |v| float(v).map(SystemEdit::Drag)
     ),
     particles!(
+        "particlesDragBySize",
+        ChannelType::Bool,
+        |x| ChannelValue::Bool(x.drag_by_size),
+        |v| boolean(v).map(SystemEdit::DragBySize)
+    ),
+    particles!(
         "particlesGravityScale",
         ChannelType::Float,
         |x| ChannelValue::Float(x.gravity_scale),

@@ -195,7 +195,7 @@ impl Rig {
     /// The canvas's rectangle: the largest rect filled with the extreme
     /// background colour.
     pub(super) fn canvas(&mut self) -> Rect {
-        let bg = super::schematic_look::CANVAS;
+        let bg = crate::node_canvas::schematic_look::CANVAS;
         let (shapes, _) = self.frame(vec![]);
         shapes
             .iter()

@@ -85,6 +85,7 @@ fn frames_until(
 }
 
 /// Where the text containing `needle` was drawn this frame.
+#[cfg(unix)]
 fn text_rect(out: &egui::FullOutput, needle: &str) -> Option<egui::Rect> {
     fn find(shape: &egui::Shape, needle: &str) -> Option<egui::Rect> {
         match shape {

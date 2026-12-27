@@ -162,6 +162,10 @@ pub struct ParticleSystemDesc {
     pub mass: f32,
     /// How fast the air slows particles, 1/s.
     pub drag: f32,
+    /// Drag by size: `drag` is the rate at size 1, and a particle of
+    /// size `s` is slowed at `drag / s²`, as air slows a small drop more
+    /// than a big one (Stokes). Off, every size is slowed at `drag`.
+    pub drag_by_size: bool,
     /// How much of the solver's gravity pulls (1: all).
     pub gravity_scale: f32,
     /// Bounce off bodies (else particles pass through them).
@@ -200,6 +204,7 @@ impl ParticleSystemDesc {
             radius: 0.05,
             mass: 0.1,
             drag: 0.1,
+            drag_by_size: false,
             gravity_scale: 1.0,
             collide: true,
             bounce: 0.3,

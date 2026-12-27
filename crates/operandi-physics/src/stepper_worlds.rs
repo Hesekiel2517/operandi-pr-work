@@ -117,7 +117,8 @@ impl Stepper {
                 Vec::new()
             };
             let step = {
-                let fields = world_fields!(self, i, &solved.state);
+                let centres = self.rules.cloth_centres(&solved.state.cloths);
+                let fields = world_fields!(self, i, &solved.state).with_centres(&centres);
                 let at = Coupling {
                     frame,
                     seconds,
@@ -186,7 +187,9 @@ impl Stepper {
             };
             self.worlds[i].world.resume(from)?;
             let step = {
-                let fields = world_fields!(self, i, &*now);
+                // From the cached cloths, which are what the step read.
+                let centres = self.rules.cloth_centres(&now.cloths);
+                let fields = world_fields!(self, i, &*now).with_centres(&centres);
                 let at = Coupling {
                     frame,
                     seconds,
