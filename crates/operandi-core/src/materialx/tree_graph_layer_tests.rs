@@ -35,7 +35,7 @@ const BLENDER: &str = r#"{
   }]
 }"#;
 
-fn blender() -> Scene {
+pub(super) fn blender() -> Scene {
     let mut scene = Scene::default();
     let mut graphs = node_graph::import(BLENDER, None).unwrap();
     graphs[0].id = 7;
@@ -43,7 +43,7 @@ fn blender() -> Scene {
     scene
 }
 
-fn materialx(surface: &str) -> Scene {
+pub(super) fn materialx(surface: &str) -> Scene {
     let mut scene = blender();
     let text = format!(
         r#"<materialx version="1.39">
@@ -93,18 +93,19 @@ fn layered(coverage: Expr, drivers: Vec<(String, Expr)>) -> Principled {
             values: Default::default(),
             drivers,
         }),
+        stack: None,
         values: Vec::new(),
     }
 }
 
-fn written(p: &Principled, scene: &Scene) -> (Document, Vec<String>) {
+pub(super) fn written(p: &Principled, scene: &Scene) -> (Document, Vec<String>) {
     let (text, notes) = document(p, scene, "Layered").unwrap();
     let d = doc::parse(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_standard(&d);
     (d, notes)
 }
 
-fn close(d: &Document, name: &str, want: &[f64]) {
+pub(super) fn close(d: &Document, name: &str, want: &[f64]) {
     let got = Eval { doc: d, at: AT }.surface(name);
     assert!(
         got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-5),

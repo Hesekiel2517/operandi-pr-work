@@ -469,13 +469,16 @@ fn write_document(
     free: Option<&crate::node_view::GroupNodes>,
     reader: Reader,
 ) -> Result<(String, Vec<String>)> {
-    let text = tree::write(p, scene, name);
+    let stack = p.stack.as_deref();
+    let (text, mut notes) = match stack {
+        Some(stack) => tree::write_covered(p, stack, scene, name),
+        None => (tree::write(p, scene, name), Vec::new()),
+    };
     let d = doc::parse(&text)?;
     let source = d
         .all(tree::SURFACE)
         .next()
         .ok_or("the tree form has no surface")?;
-    let mut notes = Vec::new();
     let colour_pictures = colour_pictures(&d, source, &mut notes);
     let elements = elements(&d, free);
     let (body, drawn_otherwise) = nodes(&elements, scene, &colour_pictures)?;
@@ -521,7 +524,7 @@ fn write_document(
             elements: &elements,
             material: &super::export::mx_name(name),
         };
-        tree_graph_layer::lay_over(&below, node, &mut s.inputs, &mut s.nodes, &mut notes);
+        tree_graph_layer::lay_over(&below, node, stack, &mut s.inputs, &mut s.nodes, &mut notes);
     }
     notes.extend(left_out(p, reader));
     let mut out = String::from("<?xml version=\"1.0\"?>\n<materialx version=\"1.39\">\n");

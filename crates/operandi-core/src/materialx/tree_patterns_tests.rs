@@ -23,6 +23,7 @@ fn coloured(e: Expr) -> Principled {
         thin_walled: false,
         glass_principled: false,
         node: None,
+        stack: None,
         values: Vec::new(),
     }
 }

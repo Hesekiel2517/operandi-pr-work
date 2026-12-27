@@ -8,8 +8,9 @@ impl Expr {
     ///
     /// Nothing is folded or tidied, so a value nothing changes in comes back
     /// equal, and tables behind an `Arc` stay shared. Graph layers' sums
-    /// ([`Expr::Func`]) and free nodes ([`Expr::Nodes`]) are offered whole
-    /// and not walked into: their nodes are what they render through.
+    /// ([`Expr::Func`]) and nodes ([`Expr::Nodes`]) are offered whole and
+    /// not walked into: their nodes are what they render through. Only the
+    /// tree's own values that feed a graph's nodes are walked.
     pub fn map(&self, change: &mut dyn FnMut(&Expr) -> Option<Expr>) -> Expr {
         if let Some(new) = change(self) {
             return new;
@@ -25,8 +26,15 @@ impl Expr {
             | Expr::LocatorIncidence(_)
             | Expr::Occlusion { .. }
             | Expr::Attribute { .. }
-            | Expr::Func(_)
-            | Expr::Nodes(_) => self.clone(),
+            | Expr::Func(_) => self.clone(),
+            Expr::Nodes(n) => {
+                let drivers: Vec<Expr> = n.drivers.iter().map(|e| *walk(e)).collect();
+                if drivers == n.drivers {
+                    self.clone()
+                } else {
+                    Expr::Nodes(std::sync::Arc::new(n.with_drivers(drivers)))
+                }
+            }
             Expr::ImageColor(l) => Expr::ImageColor(Box::new(l.with_vector(*walk(&l.vector)))),
             Expr::ImageAlpha(l) => Expr::ImageAlpha(Box::new(l.with_vector(*walk(&l.vector)))),
             Expr::Pattern(l) => Expr::Pattern(Box::new(l.with_vector(*walk(&l.vector)))),
@@ -164,8 +172,8 @@ impl PatternLookup {
 impl Principled {
     /// This surface with every value it holds put through `change`: the
     /// inputs, the relief, the see-through part, a Node Material layer's
-    /// coverage and drivers, and the material values, in the order the
-    /// renderer reads them.
+    /// coverage and drivers, what feeds the graphs layers cover, and the
+    /// material values, in the order the renderer reads them.
     pub fn map_values(&self, change: &mut dyn FnMut(&Expr) -> Expr) -> Principled {
         let inputs = self.inputs.iter().map(|(i, e)| (*i, change(e))).collect();
         let bump = self.bump.as_ref().map(&mut *change);
@@ -188,6 +196,14 @@ impl Principled {
                 values: n.values.clone(),
             }
         });
+        let stack = self.stack.as_ref().map(|s| {
+            let drivers = s.drivers.iter().map(|(e, colour)| (change(e), *colour));
+            std::sync::Arc::new(GraphStack {
+                drivers: drivers.collect(),
+                coverage: change(&s.coverage),
+                flat: s.flat.clone(),
+            })
+        });
         let values = self.values.iter().map(|(v, e)| (*v, change(e))).collect();
         Principled {
             inputs,
@@ -196,6 +212,7 @@ impl Principled {
             displacement,
             see_through,
             node,
+            stack,
             values,
             shader: self.shader.clone(),
             ..*self

@@ -12,7 +12,7 @@ use super::graph_surface::{self, GraphSurface};
 use super::openpbr_mix::{self, Sink};
 use super::{tree, write};
 use crate::graph_view::{self, GraphSpace};
-use crate::shader_eval::NodeUse;
+use crate::shader_eval::{GraphStack, NodeUse};
 use crate::shader_tree::{NodeId, NodeKind, TagMask, TagType};
 use crate::{Result, Scene};
 use std::collections::BTreeSet;
@@ -98,6 +98,24 @@ pub fn graph_layer(
         generated: generated(scene, use_.layer),
     };
     Ok(from_cycles::surface(&flat, options))
+}
+
+/// The surface of the graphs in `stack`, the layers above them mixed in
+/// (docs/GRAPH_STACKING.md); `layer` is one of them. The rest as
+/// [`graph_layer`].
+fn covered_layer(
+    scene: &Scene,
+    stack: &GraphStack,
+    layer: NodeId,
+    drivers: &[Port],
+    prefix: &str,
+) -> GraphSurface {
+    let options = Options {
+        prefix,
+        drivers,
+        generated: generated(scene, layer),
+    };
+    from_cycles::surface(&stack.flat, options)
 }
 
 /// Port `p` of the tree form's Node Material with the type its node
@@ -203,11 +221,13 @@ pub(super) struct Below<'a> {
     pub material: &'a str,
 }
 
-/// Lays Node Material `use_` over the surface `inputs`, its nodes going
-/// into `nodes` and what it leaves out into `notes`.
+/// Lays Node Material `use_`, or the `stack` it is part of, over the
+/// surface `inputs`, its nodes going into `nodes` and what it leaves out
+/// into `notes`.
 pub(super) fn lay_over(
     below: &Below,
     use_: &NodeUse,
+    stack: Option<&GraphStack>,
     inputs: &mut Vec<Input>,
     nodes: &mut String,
     notes: &mut Vec<String>,
@@ -216,11 +236,16 @@ pub(super) fn lay_over(
         return;
     };
     let port = |name: &str| source.input(name).map(|p| typed(p, below.elements));
-    let drivers: Vec<Port> = (0..use_.drivers.len())
+    let count = stack.map_or(use_.drivers.len(), |s| s.drivers.len());
+    let drivers: Vec<Port> = (0..count)
         .map(|i| port(&format!("driver_{i}")).unwrap_or_default())
         .collect();
     let prefix = unused_prefix(below.elements, below.material);
-    let layer = match graph_layer(below.scene, use_, &drivers, &prefix) {
+    let layer = match stack {
+        Some(s) => Ok(covered_layer(below.scene, s, use_.layer, &drivers, &prefix)),
+        None => graph_layer(below.scene, use_, &drivers, &prefix),
+    };
+    let layer = match layer {
         Ok(l) => l,
         Err(why) => {
             notes.push(format!("a Node Material layer ({why})"));
@@ -253,6 +278,9 @@ pub(super) fn lay_over(
     *inputs = mixed.iter().map(from_port).collect();
 }
 
+#[cfg(test)]
+#[path = "tree_covered_tests.rs"]
+mod covered_tests;
 #[cfg(test)]
 #[path = "tree_graph_layer_tests.rs"]
 mod tests;

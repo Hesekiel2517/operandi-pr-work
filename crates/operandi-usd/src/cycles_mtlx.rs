@@ -26,7 +26,7 @@ fn mixes_graph(surface: &Principled) -> bool {
 /// The network of the graph layer showing the group for polygon tag `tag`:
 /// mixed with the layers around it (`surface` is the group's), or the graph
 /// alone when it covers them or the mix can't be written. `None` when no
-/// graph layer shows it.
+/// graph shows, as under a Material that hides it.
 pub fn graph_or_mix(
     scene: &Scene,
     tag: &str,
@@ -34,6 +34,16 @@ pub fn graph_or_mix(
     name: &str,
     free: Option<&GroupNodes>,
 ) -> Result<Option<(Network, Vec<String>)>, String> {
+    if let Some(s) = surface {
+        // Layers above hide every graph (GST-02).
+        if s.node.is_none() {
+            return Ok(None);
+        }
+        // The graph alone would leave out the layers above it.
+        if s.stack.is_some() {
+            return crate::materialx_out::tree_network(scene, s, name, free).map(Some);
+        }
+    }
     let mixed = surface
         .filter(|s| mixes_graph(s))
         .and_then(|s| crate::materialx_out::tree_network(scene, s, name, free).ok());

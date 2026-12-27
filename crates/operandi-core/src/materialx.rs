@@ -134,10 +134,12 @@ pub fn export(scene: &crate::Scene, node: NodeId, path: &Path) -> Result<Vec<Str
         crate::persistence::write_atomic(path, text.as_bytes())?;
         return Ok(notes);
     }
-    let (simple, losses) = export::material_x(scene, node, folder)?;
-    if losses.is_empty() {
-        crate::persistence::write_atomic(path, simple.as_bytes())?;
-        return Ok(losses);
+    let simple = export::material_x(scene, node, folder);
+    if let Ok((text, losses)) = &simple
+        && losses.is_empty()
+    {
+        crate::persistence::write_atomic(path, text.as_bytes())?;
+        return Ok(Vec::new());
     }
     let group = scene.shader_tree.get(node).and_then(|n| match n.kind {
         crate::shader_tree::NodeKind::Group(_) => Some(n.id),
@@ -145,6 +147,11 @@ pub fn export(scene: &crate::Scene, node: NodeId, path: &Path) -> Result<Vec<Str
     });
     let standard = group.and_then(|g| {
         let surface = tree_standard::group_surface(scene, g)?;
+        // Without a Material only graphs covered by layers go on: the rest
+        // is an error, below.
+        if simple.is_err() && surface.stack.is_none() {
+            return None;
+        }
         // Pictures of patterns MaterialX has no node for go beside the file.
         let options = baked::BakeOptions::new(folder.join(BAKED_FOLDER));
         let baked = baked::bake(scene, None, &surface, &options);
@@ -185,14 +192,12 @@ pub fn export(scene: &crate::Scene, node: NodeId, path: &Path) -> Result<Vec<Str
             crate::persistence::write_atomic(path, text.as_bytes())?;
             Ok(notes)
         }
-        Some(Err(why)) => {
+        other => {
+            let (simple, mut losses) = simple?;
             crate::persistence::write_atomic(path, simple.as_bytes())?;
-            let mut out = losses;
-            out.push(format!("kept to the Material and Image Maps because {why}"));
-            Ok(out)
-        }
-        None => {
-            crate::persistence::write_atomic(path, simple.as_bytes())?;
+            if let Some(Err(why)) = other {
+                losses.push(format!("kept to the Material and Image Maps because {why}"));
+            }
             Ok(losses)
         }
     }

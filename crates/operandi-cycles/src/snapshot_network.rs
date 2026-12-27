@@ -73,6 +73,10 @@ pub(super) fn standard(scene: &Scene, p: &Principled, name: &str) -> Result<Stan
 /// The MaterialX graph of a Node Material layer that hides everything
 /// under it, as it is, and what of it isn't carried.
 fn whole_graph(scene: &Scene, p: &Principled) -> Result<Option<(Network, Vec<String>)>, String> {
+    // Layers above the graph, or a second graph, change it (GST-01).
+    if p.stack.is_some() {
+        return Ok(None);
+    }
     let Some(node) = &p.node else { return Ok(None) };
     let covers = node
         .coverage

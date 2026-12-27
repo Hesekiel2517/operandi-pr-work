@@ -26,6 +26,7 @@ fn bumped(coat: Option<f64>) -> Principled {
         thin_walled: false,
         glass_principled: false,
         node: None,
+        stack: None,
         values: Vec::new(),
     }
 }
