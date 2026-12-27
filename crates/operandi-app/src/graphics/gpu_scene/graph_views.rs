@@ -140,6 +140,34 @@ impl MaterialLooks {
         kept.views.entry(key).or_default().push(view);
         drawn
     }
+    /// Whether a polygon context (item, material tag, part) has the same
+    /// layers in `old`'s looks, over the very same graph view: its surface
+    /// is the same then. A big graph makes a big surface, so this is told
+    /// without making one. No only means it isn't that easy to tell.
+    pub(super) fn same_fold(
+        &self,
+        old: &Self,
+        tree: impl Fn(&Self) -> Option<&ShaderTree>,
+        (item, material, part): (u64, &str, Option<&str>),
+    ) -> bool {
+        let (Some(now), Some(was)) = (tree(self), tree(old)) else {
+            return false;
+        };
+        let layers = self.layers_in(now, item, material, part, 0);
+        if layers != old.layers_in(was, item, material, part, 0) {
+            return false;
+        }
+        let Some(n) = layers.and_then(|surface| surface.node) else {
+            return true;
+        };
+        match (
+            self.graph_view(now, &n, item),
+            old.graph_view(was, &n, item),
+        ) {
+            (Some(now), Some(was)) => Arc::ptr_eq(&now, &was),
+            _ => false,
+        }
+    }
     /// Takes over what `old`'s graphs drew as, where the pictures are the
     /// same ones (a view names them by id).
     pub(super) fn carry_graph_views(&mut self, old: &Self) {

@@ -2347,9 +2347,12 @@ impl MaterialLooks {
             .iter()
             .all(|tag| self.flat(tag) == old.flat(tag))
             && Self::contexts(&summary).all(|(tag, part)| {
-                self.surface(id, tag, part, 0) == old.surface(id, tag, part, 0)
-                    && self.untextured_values(id, tag, part, 0)
-                        == old.untextured_values(id, tag, part, 0)
+                let at = (id, tag, part);
+                (self.same_fold(old, |looks| looks.tree.as_ref(), at)
+                    || self.surface(id, tag, part, 0) == old.surface(id, tag, part, 0))
+                    && (self.same_fold(old, |looks| looks.untextured_tree.as_ref(), at)
+                        || self.untextured_values(id, tag, part, 0)
+                            == old.untextured_values(id, tag, part, 0))
             })
     }
     /// After `same_surfaces`: `item`'s contexts keep the instances `old`

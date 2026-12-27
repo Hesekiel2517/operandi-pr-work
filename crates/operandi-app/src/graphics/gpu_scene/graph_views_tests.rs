@@ -86,6 +86,9 @@ fn only_the_edited_graph_is_worked_out_again() {
         assert_eq!(surface(&new, tag), surface(&fresh, tag));
     }
     assert_ne!(surface(&new, "A"), surface(&old, "A"));
+    let same = |tag| new.same_fold(&old, |looks| looks.tree.as_ref(), (0, tag, None));
+    assert!(!same("A"));
+    assert!(same("B"));
     let (was, now) = (views(&old), views(&new));
     assert_eq!((was.len(), now.len()), (2, 2));
     assert!(!Arc::ptr_eq(&was[0].1, &now[0].1));
