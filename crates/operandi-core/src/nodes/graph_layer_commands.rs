@@ -4,12 +4,14 @@
 //! is what the Schematic sends too, so a script and the mouse get the same
 //! result, the same undo step and the same refusals.
 use super::graph_layer_edit::{Gesture, GraphEdit};
-use super::mtlx_graph::{self, Address};
+use super::graph_layer_wires::ADD_LABEL;
+use super::material_graph::OUTPUT_KEY;
+use super::mtlx_graph::{self, Address, to_mtlx_place};
 use super::mtlx_graph_query;
 use crate::materialx::source::NodeAt;
 use crate::shader_tree::{ShaderTree, ShaderTreeEdit};
 use crate::{Command, Editor};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 type Args = serde_json::Map<String, Value>;
 
@@ -27,8 +29,9 @@ pub fn level<'a>(tree: &'a ShaderTree, a: &Args) -> Option<Result<Level<'a>, Str
 }
 
 impl Level<'_> {
-    /// The node a key names on this level: `free:<name>`, or
-    /// `group:<name>` for a node graph.
+    /// The node a key names on this level: `free:<name>`, `group:<name>` for
+    /// a node graph, `level:output` for the material. Inside a group
+    /// `level:input` and `level:output` are the group's own ports.
     pub fn node(&self, key: &str) -> Result<NodeAt, String> {
         let (nodegraph, name) = mtlx_graph::locate(self.tree, &self.address, key)?;
         Ok(NodeAt { nodegraph, name })
@@ -77,6 +80,80 @@ fn value_text(v: &Value) -> Result<String, String> {
     })
 }
 
+/// A list argument, `{a,b}` or `a,b`.
+fn list<'a>(a: &'a Args, k: &str, what: &str) -> Result<Vec<&'a str>, String> {
+    let text = need(a, k, what)?;
+    let text = text
+        .strip_prefix('{')
+        .and_then(|t| t.strip_suffix('}'))
+        .unwrap_or(text);
+    Ok(text
+        .split(',')
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .collect())
+}
+
+/// A list of numbers, one per node: a number, or `{1,2}`.
+fn numbers(a: &Args, k: &str) -> Result<Vec<f64>, String> {
+    if let Some(n) = a.get(k).and_then(Value::as_f64) {
+        return Ok(vec![n]);
+    }
+    list(a, k, "one number per node")?
+        .iter()
+        .map(|t| t.parse().map_err(|_| format!("{k} is a number, not {t}")))
+        .collect()
+}
+
+/// `graph.add kind:<category>:<type>`, as `graph.kinds` lists them.
+fn add(a: &Args, at: &Level) -> Result<GraphEdit, String> {
+    let kind = need(a, "kind", "a node kind, graph.kinds lists them")?;
+    let kind = kind.strip_prefix("free:").unwrap_or(kind);
+    let (category, ty) = kind
+        .split_once(':')
+        .ok_or_else(|| format!("A kind is <node>:<type>, such as noise3d:color3, not {kind}"))?;
+    let place = match (a.get("along"), a.get("across")) {
+        (None, None) => [0., 0.],
+        (Some(_), Some(_)) => match (&numbers(a, "along")?[..], &numbers(a, "across")?[..]) {
+            ([x], [y]) => to_mtlx_place([*x, *y]),
+            _ => return Err("Give one along and one across".into()),
+        },
+        _ => return Err("Give both along and across, or neither".into()),
+    };
+    Ok(GraphEdit::Add {
+        nodegraph: at.node(OUTPUT_KEY)?.nodegraph,
+        category: category.into(),
+        ty: ty.into(),
+        name: a.get("name").and_then(Value::as_str).map(String::from),
+        at: place,
+    })
+}
+
+fn place(a: &Args, at: &Level) -> Result<GraphEdit, String> {
+    let nodes = list(a, "nodes", "{free:Noise,free:Mix}")?;
+    let (along, across) = (numbers(a, "along")?, numbers(a, "across")?);
+    if along.len() != nodes.len() || across.len() != nodes.len() {
+        return Err("Give one along and one across per node".into());
+    }
+    let places = nodes.iter().zip(along.iter().zip(&across));
+    Ok(GraphEdit::Move(
+        places
+            .map(|(n, (x, y))| Ok((at.node(n)?, to_mtlx_place([*x, *y]))))
+            .collect::<Result<_, String>>()?,
+    ))
+}
+
+fn connect(a: &Args, at: &Level) -> Result<GraphEdit, String> {
+    let (from, output) = at.port(need(a, "from", "an output, <node>.<port>")?)?;
+    let (to, input) = at.port(need(a, "to", "an input, <node>.<port>")?)?;
+    Ok(GraphEdit::Connect {
+        from,
+        output,
+        to,
+        input,
+    })
+}
+
 /// The edit a line asks for on `at`.
 fn edit(name: &str, a: &Args, at: &Level) -> Result<GraphEdit, String> {
     match name {
@@ -91,6 +168,19 @@ fn edit(name: &str, a: &Args, at: &Level) -> Result<GraphEdit, String> {
             };
             Ok(GraphEdit::SetValue { node, input, value })
         }
+        "operandi.graph.connect" => connect(a, at),
+        "operandi.graph.disconnect" => {
+            let ends = list(a, "to", "an input, <node>.<port>")?;
+            let ends = ends.iter().map(|t| at.port(t)).collect::<Result<_, _>>()?;
+            Ok(GraphEdit::Disconnect(ends))
+        }
+        "operandi.graph.add" => add(a, at),
+        "operandi.graph.delete" => {
+            let nodes = list(a, "nodes", "{free:Noise,free:Mix}")?;
+            let nodes = nodes.iter().map(|n| at.node(n)).collect::<Result<_, _>>()?;
+            Ok(GraphEdit::Delete(nodes))
+        }
+        "operandi.graph.place" => place(a, at),
         _ => Err(format!(
             "{} isn't available on a material graph yet",
             name.trim_start_matches("operandi.graph.")
@@ -107,10 +197,46 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Option<Result<(), String>> {
     };
     let (graph, edit) = (at.address.graph, edit(name, a, &at));
     Some(edit.and_then(|edit| {
+        let adds = matches!(edit, GraphEdit::Add { .. });
         e.dispatch(Command::ShaderTree(ShaderTreeEdit::Graph {
             graph,
             edit,
             gesture: Gesture::Once,
-        }))
+        }))?;
+        if adds && let Some(step) = e.history.undo.last() {
+            // The step is named after the node; its key goes to the caller.
+            let name = step.label.trim_start_matches(ADD_LABEL);
+            e.command_note = Some(format!("Added free:{name}"));
+        }
+        Ok(())
     }))
 }
+
+/// `graph.canConnect` on a MaterialX graph's level: the wire is tried on a
+/// copy of the graph, so the answer is the edit's own.
+pub fn can_connect(e: &Editor, a: &Args) -> Option<Result<Value, String>> {
+    let tree = &e.scene.shader_tree;
+    let at = match level(tree, a)? {
+        Ok(at) => at,
+        Err(reason) => return Some(Err(reason)),
+    };
+    Some(connect(a, &at).map(|edit| {
+        let text = |k: &str| a.get(k).and_then(Value::as_str).unwrap_or_default().trim();
+        match tree.clone().edit_graph(at.address.graph, &edit) {
+            Ok(_) => json!({
+                "ok": true,
+                "line": format!(
+                    "operandi.graph.connect level:{} from:{} to:{}",
+                    text("level"),
+                    text("from"),
+                    text("to")
+                ),
+            }),
+            Err(reason) => json!({ "ok": false, "reason": reason }),
+        }
+    }))
+}
+
+#[cfg(test)]
+#[path = "graph_layer_commands_tests.rs"]
+mod tests;

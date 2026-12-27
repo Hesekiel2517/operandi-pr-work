@@ -359,3 +359,60 @@ fn the_examples_page_shows_what_core_answers() {
     }
     assert_eq!(checked, 4, "answers on the page");
 }
+
+/// Every edit on the page runs, one after the other, and a refused one gives
+/// the sentence in the next block.
+#[test]
+fn the_examples_page_s_edits_do_what_it_says() {
+    let mut e = editor(SAMPLE);
+    let editing = EXAMPLES.split_once("\n## Editing\n").unwrap().1;
+    // The blocks are every other piece between the fences.
+    let blocks: Vec<(&str, &str)> = editing
+        .split("```")
+        .skip(1)
+        .step_by(2)
+        .map(|b| b.split_once('\n').unwrap())
+        .collect();
+    let mut checked = 0;
+    for (k, (_, line)) in blocks.iter().enumerate() {
+        if !line.starts_with("operandi.graph.") {
+            continue;
+        }
+        let refusal = blocks
+            .get(k + 1)
+            .filter(|(kind, text)| *kind == "text" && !text.starts_with("operandi."))
+            .map(|(_, text)| text.trim());
+        let steps = e.history.undo.len();
+        let done = crate::command_line::run_line(&mut e, line.trim()).expect("a command");
+        match refusal {
+            Some(why) => assert_eq!(done.unwrap_err(), why, "{line}"),
+            None => drop(done.unwrap_or_else(|why| panic!("{line}: {why}"))),
+        }
+        let step = usize::from(refusal.is_none());
+        assert_eq!(e.history.undo.len(), steps + step, "{line}");
+        checked += 1;
+    }
+    assert_eq!(checked, 8, "edits on the page");
+    // What each of them left behind.
+    let g = level(&e, "mtlx:1").unwrap();
+    assert!(wired(&g, "free:Spare.out", "free:Surface.base_metalness"));
+    assert_eq!(at(&g, "free:Noise2").label, "Noise2");
+    assert_eq!(g.places[&NodeKey::parse("free:Spare").unwrap()], [0., 480.]);
+    assert!(g.graph.node(&NodeKey::parse("free:Mix").unwrap()).is_none());
+    e.dispatch(crate::Command::Undo).unwrap();
+    let g = level(&e, "mtlx:1").unwrap();
+    assert_eq!(own(&g, "free:Mix.bg").text, "0.2, 0.4, 0.6");
+}
+
+#[test]
+fn a_wired_input_shows_the_value_it_goes_back_to() {
+    let mut e = editor(SAMPLE);
+    let line = "operandi.graph.connect level:mtlx:1 from:free:Noise.out to:free:Mix.bg";
+    crate::command_line::run_line(&mut e, line)
+        .unwrap()
+        .unwrap();
+    let g = level(&e, "mtlx:1").unwrap();
+    assert!(wired(&g, "free:Noise.out", "free:Mix.bg"));
+    let bg = own(&g, "free:Mix.bg");
+    assert_eq!((bg.text.as_str(), bg.set), ("0.8, 0.3, 0.1", true));
+}

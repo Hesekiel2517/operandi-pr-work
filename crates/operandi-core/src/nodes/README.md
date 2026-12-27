@@ -29,8 +29,10 @@ Material Group drawn as boxes and wires that can be edited.
   (`ShaderTreeEdit::Graph`): values, checked against what the
   nodes declare, with a reason for each refusal. A drag sends
   `Gesture::Start`, then `Continue`, and `CancelGraphDrag` on Escape
-  (`../editor/graph_drag.rs`). `graph_layer_commands.rs` is the same for
-  scripts (`operandi.graph.set level:mtlx:<id>`).
+  (`../editor/graph_drag.rs`). `graph_layer_wires.rs` has the edits that
+  change its shape: wires (and what may connect), new and deleted nodes,
+  places. `graph_layer_commands.rs` is the same for scripts
+  (`operandi.graph.set level:mtlx:<id>`) and answers `canConnect`.
 - `mtlx_graph.rs`: a Node Material's graph on the graph model (levels
   `mtlx:<id>` and `mtlxgroup:<id>-n<k>`): typed ports, own values, places,
   why it can't be edited, and the real node behind each part wire.
