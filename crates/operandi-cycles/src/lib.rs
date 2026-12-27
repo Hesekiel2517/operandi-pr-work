@@ -10117,6 +10117,9 @@ mod session_tests;
 mod live_tests;
 
 #[cfg(test)]
+mod material_parity_tests;
+
+#[cfg(test)]
 mod materialx_graph_tests;
 
 #[cfg(test)]
