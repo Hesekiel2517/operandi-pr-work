@@ -442,7 +442,7 @@ second view of that stack.
   as:input|output|none` maps it, one undo step. A wired value shows its
   port even when it isn't mapped, as on the rig. A mapped port with no
   wire shows its ✕ and can be removed (NG-128b); one wired somewhere
-  this graph doesn't show, such as a step value driving a locator, has
+  this graph doesn't show, such as a step value driving a locator or driven by a Math node, has
   no ✕, so no unseen wire is deleted. A wire let go on a
   step's **+** opens the menu and wires the picked value in one step. **Add Node Port In / Out** on the value's row in Properties or the Channels list maps it the same way (NG-178c, plan 4.11).
   Value ports connect as rig links do: numbers, counts and switches
