@@ -29,6 +29,8 @@ Select something, then click **Work Plane**:
 | A polygon | Flat on it |
 | Several polygons | To their middle, lined up with them |
 | An edge | Along it |
+| Two edges that meet | To the corner they share, along the one you picked first |
+| Several edges | To their middle, lined up with them |
 | Three points | Through all three |
 | One point | To that point, without turning |
 | An item | To the item, turned the same way |
