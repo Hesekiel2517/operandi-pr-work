@@ -519,7 +519,7 @@ impl Bridge {
             ),
             def(
                 "shader_layer_add",
-                "Add a shader tree layer, as Add Layer does, and set its settings (one undo step); returns its id in layer. type: material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, or a procedural (checker, grid, dots, noise...). Where: inside parent (a Material Group or Folder id), or with material (a material tag) in that material's group above the Material, else at the top level below the Base Shader. A new texture's effect is Diffuse Color; two textures with one effect: the upper one covers the lower. Bump is 5 mm deep at first (the material's bump_amplitude, metres). Settings are shader_layer_set's.",
+                "Add a shader tree layer, as Add Layer does, and set its settings (one undo step); returns its id in layer. type: material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, node_material, or a procedural (checker, grid, dots, noise...). Where: inside parent (a Material Group or Folder id), or with material (a material tag) in that material's group above the Material, else at the top level below the Base Shader. A new texture's effect is Diffuse Color; two textures with one effect: the upper one covers the lower. Bump is 5 mm deep at first (the material's bump_amplitude, metres). Settings are shader_layer_set's.",
                 {
                     let mut s = layer_settings_schema();
                     let p = s["properties"].as_object_mut().expect("an object");

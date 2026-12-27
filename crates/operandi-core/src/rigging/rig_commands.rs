@@ -945,7 +945,9 @@ fn rig_user_channel_edit(e: &mut Editor, a: &Args) -> Out {
             u.default = d;
         }
         if let Some(r) = rename {
-            u.name = r;
+            // The whole colour or vector port follows too.
+            let old_name = std::mem::replace(&mut u.name, r.clone());
+            crate::rigging::rig_node_maps::rename_channel(&mut e.scene, item, &old_name, &r);
             // Keys and links follow the new name.
             let new_names = e.scene.animation.rig.user[index].channel_names();
             for (old, new) in old_names.iter().zip(&new_names) {
@@ -961,6 +963,7 @@ fn rig_user_channel_edit(e: &mut Editor, a: &Args) -> Out {
                         .channels
                         .insert(ChannelKey::new(item, new), c);
                 }
+                crate::rigging::rig_node_maps::rename_channel(&mut e.scene, item, old, new);
                 for p in &mut e.scene.animation.rig.pieces {
                     if p.item == item && p.names.get("driven") == Some(old) {
                         p.names.insert("driven".into(), new.clone());
@@ -1017,6 +1020,10 @@ fn rig_user_channel_remove(e: &mut Editor, a: &Args) -> Out {
             e.scene.animation.hauls.remove(&ChannelKey::new(item, n));
         }
         remove_pieces(&mut e.scene, &links);
+        // Its ports go from every node that showed it.
+        let mut gone = names.clone();
+        gone.push(name.clone());
+        crate::rigging::rig_node_maps::forget_channels(&mut e.scene, item, &gone);
         Ok(true)
     })?;
     if !links.is_empty() {

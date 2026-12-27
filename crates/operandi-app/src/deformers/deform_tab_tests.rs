@@ -1,6 +1,8 @@
 //! Deform tab (Tier 1B): its rows start the presets, Push and Smooth, and
 //! drags anywhere in the view drive Push and Smooth.
+use crate::live_fields::LiveFields;
 use crate::tests::{box_app, draw, pointer};
+use crate::tool_form::ToolFields;
 use crate::viewport::bend_view::BendPart;
 use crate::*;
 
@@ -724,4 +726,70 @@ fn deform_tab_icons_are_distinct() {
     ] {
         assert!(!seen.contains_key(&icon), "{icon:?} is borrowed");
     }
+}
+
+/// Presses `button`'s ring facing the Front view and takes the pointer round
+/// it: forward by `forward` twelfths of a turn, then back by `back`. Answers
+/// the angle shown after each of the two, the second one let go.
+fn round_the_ring(button: &str, forward: i32, back: i32) -> [f64; 2] {
+    const FACING: usize = 2;
+    const RING_OFFSET: f32 = 0.35;
+    let ctx = Context::default();
+    let mut a = deform_tab(&ctx);
+    if button == "Rotate" {
+        a.activate(Tool::Rotate);
+    } else {
+        click(&mut a, &ctx, button);
+    }
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let r = a.viewport_rect;
+    let (center, _) = a.camera.project(a.transform_handle_center(), r).unwrap();
+    let on_ring = a.handles(r).into_iter().find(|h| h.0 == FACING).unwrap().2;
+    // Off the falloff's own line, which runs up through the centre.
+    let arm = egui::emath::Rot2::from_angle(-RING_OFFSET) * (on_ring - center);
+    assert_eq!(a.handle_hit(center + arm, r), Some(FACING));
+    let at = |twelfths: i32| {
+        let turn = egui::emath::Rot2::from_angle(twelfths as f32 * std::f32::consts::TAU / 12.);
+        center + turn * arm
+    };
+    draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at(0))]);
+    draw(
+        &mut a,
+        &ctx,
+        SIZE,
+        vec![pointer(at(0), true, Modifiers::NONE)],
+    );
+    // What Tool Properties shows, which stays after the release.
+    let angle = |a: &Operandi| LiveFields::params(a).unwrap().params.delta[FACING];
+    for step in 1..=forward {
+        draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at(step))]);
+    }
+    let there = angle(&a);
+    for step in (forward - back..forward).rev() {
+        draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at(step))]);
+    }
+    let end = at(forward - back);
+    draw(
+        &mut a,
+        &ctx,
+        SIZE,
+        vec![pointer(end, false, Modifiers::NONE)],
+    );
+    [there, angle(&a)]
+}
+
+#[test]
+fn twist_counts_whole_turns_round_the_ring_and_back() {
+    // TWT-01, TWT-02 (#2639): two and a quarter turns, then half a turn back.
+    let [there, back] = round_the_ring("Twist", 27, 6);
+    assert!((there.abs() - 810.).abs() < 1., "{there}");
+    assert!((back.abs() - 630.).abs() < 1., "{back}");
+    assert_eq!(there.signum(), back.signum());
+}
+
+#[test]
+fn plain_rotate_still_takes_the_short_way_round() {
+    // Whether it should count on like Twist isn't measured (#2639).
+    let [there, _] = round_the_ring("Rotate", 27, 0);
+    assert!((there.abs() - 90.).abs() < 1., "{there}");
 }
