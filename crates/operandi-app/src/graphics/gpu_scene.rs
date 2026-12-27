@@ -2067,7 +2067,7 @@ impl MaterialLooks {
                 .clone()
         };
         let space = self.graph_spaces.get(&item).cloned().unwrap_or_default();
-        graph_view::surface(&flat?, &drivers, &space, &mut |path| {
+        graph_view::surface(&*flat?, &drivers, &space, &mut |path| {
             self.graph_images.get(path).copied()
         })
     }
@@ -8336,7 +8336,7 @@ fn node_stand_in(
     tree: &operandi_core::shader_tree::ShaderTree,
     mut surface: operandi_core::shader_eval::Surface,
 ) -> operandi_core::shader_eval::Surface {
-    use operandi_core::shader_eval::{Ch, Expr, Mix};
+    use operandi_core::shader_eval::{Expr, Mix};
     let Some(n) = surface.node.clone() else {
         return surface;
     };
