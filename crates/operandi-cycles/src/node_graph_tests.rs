@@ -177,6 +177,42 @@ fn nm_t1_noise_through_a_ramp_renders_ramp_colours_that_vary() {
     assert!(hi - lo > 0.05, "flat noise: {lo}..{hi}");
 }
 
+/// The inputs named here share a UI name with Cycles' texture mapping
+/// ("Scale", "Type"), which must not take their values.
+#[cfg(feature = "cycles")]
+#[test]
+fn a_textures_scale_and_type_reach_the_texture() {
+    // Along the rows, how much the red goes up and down.
+    let ripple = |scale: &str| -> f32 {
+        let graph = GLOW.replace("\"value\":6.0", &format!("\"value\":{scale}"));
+        assert!(scale == "6.0" || graph != GLOW);
+        let px = picture(&square(&graph).0, 24);
+        (6..18)
+            .flat_map(|y| px[y * 24 + 6..y * 24 + 18].windows(2))
+            .map(|w| (w[0][0] - w[1][0]).abs())
+            .sum()
+    };
+    let (few, many) = (ripple("0.5"), ripple("16.0"));
+    assert!(many > 2. * few, "Scale 0.5: {few}, Scale 16: {many}");
+
+    // Linear is x and Quadratic x²: 0.5 and 0.25 in the middle.
+    let middle = |kind: &str| -> f32 {
+        let graph = GLOW
+            .replace("ShaderNodeTexNoise", "ShaderNodeTexGradient")
+            .replace(
+                r#""noise_dimensions":"3D","noise_type":"FBM""#,
+                &format!(r#""gradient_type":"{kind}""#),
+            )
+            .replace("[0.3,[", "[0.0,[")
+            .replace("[0.7,[", "[1.0,[");
+        let px = picture(&square(&graph).0, 24);
+        px[12 * 24 + 12][0]
+    };
+    let (linear, quadratic) = (middle("LINEAR"), middle("QUADRATIC"));
+    assert!((linear - 0.5).abs() < 0.08, "linear: {linear}");
+    assert!((quadratic - 0.25).abs() < 0.08, "quadratic: {quadratic}");
+}
+
 #[cfg(feature = "cycles")]
 #[test]
 fn nm_t2_half_opacity_mixes_the_graph_over_the_layers() {

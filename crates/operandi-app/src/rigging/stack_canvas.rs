@@ -117,8 +117,12 @@ impl StackLevel {
     /// Show item `item`'s stack: a fresh view, fitted on first show.
     pub(crate) fn open(&mut self, item: u64) {
         if self.item != Some(item) {
+            // The pointer stays: a menu the opening gesture asks for
+            // opens where it was.
             *self = Self {
                 item: Some(item),
+                pointer: self.pointer,
+                pointer_page: self.pointer_page,
                 ..Self::default()
             };
         }
@@ -273,6 +277,12 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
             .enumerate()
             .map(|(i, p)| port(p, Side::Output, i, PortDrag::StartWire)),
     );
+    // NG-288c, NG-128b: an unwired value port has its ✕; steps and items
+    // take values through their "+".
+    for p in &mut ports {
+        p.removable = super::stack_ports::removable(g, n, &p.name, p.side);
+    }
+    ports.extend(super::stack_ports::add_ports(n));
     let mut fill = crate::node_canvas::schematic_look::NODE_FILL;
     let mut text = visuals.text_color();
     if n.broken.is_some() {
@@ -442,6 +452,7 @@ impl Operandi {
             state.drag.as_ref(),
             &lit,
         );
+        super::stack_ports::keep_wired(&self.editor.scene, &g, &mut model);
         // NG-90a: each node shows the icon of its step or item.
         super::node_icons::add_stack_icons(
             ui,
@@ -497,6 +508,7 @@ impl Operandi {
             .as_ref()
             .and(out.hover.wire.clone())
             .filter(|w| super::stack_add::chain_wire(&g, w));
+        self.stack_add_pressed(&g, &out);
         let at = places(&g);
         for event in out.events {
             let mut lines = Vec::new();
@@ -514,6 +526,8 @@ impl Operandi {
             self.stack_add_open(to, self.schematic.stack.pointer);
         }
         let lines = self.stack_menu(ui, &g, &level, item);
+        self.stack_run(lines);
+        let lines = self.stack_channel_menu(ui);
         self.stack_run(lines);
         let lines = self.stack_add_browser(ui.ctx(), &g, &at, &level);
         self.stack_run(lines);
@@ -562,6 +576,11 @@ impl Operandi {
         lines: &mut Vec<String>,
     ) {
         match event {
+            CanvasEvent::WireDropped {
+                from,
+                drop: WireDrop::Compatible { to } | WireDrop::Incompatible { to },
+                ..
+            } if self.stack_add_dropped(g, level, &from, &to) => {}
             CanvasEvent::WireDropped { from, lifted, drop } => match (drop, lifted) {
                 (WireDrop::Compatible { to } | WireDrop::Incompatible { to }, lifted) => {
                     // A linked wire taken off one item input and let go on
@@ -615,6 +634,10 @@ impl Operandi {
                     ));
                 }
             }
+            CanvasEvent::Clicked(hits)
+                if self.stack_add_clicked(g, &hits, self.schematic.stack.pointer) => {}
+            // NG-128b: the ✕ beside an unwired value port unmaps it.
+            CanvasEvent::RemovePort(port) => lines.push(Self::stack_remove_port(level, &port)),
             CanvasEvent::Clicked(hits) => {
                 let state = &mut self.schematic.stack;
                 state.selected.clear();
