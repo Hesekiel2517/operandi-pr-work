@@ -250,8 +250,8 @@ impl Editor {
             .active()
             .filter(|i| i.is_mesh())
             .ok_or_else(|| format!("Select a mesh before {what}"))?;
-        // A simulated cloth gives what is shown at this frame (#2645).
-        let shown = crate::physics::physics_cloth_copy::shown_cloth(&self.scene, item);
+        // A simulated cloth gives its shape at this frame (#2645).
+        let shown = self.cloth_now(item);
         let (source, gone) = match &shown {
             Some((mesh, gone)) => (mesh, gone.clone()),
             None => (&*item.mesh, BTreeSet::new()),

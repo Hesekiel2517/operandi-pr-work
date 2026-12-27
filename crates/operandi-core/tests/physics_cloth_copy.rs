@@ -256,3 +256,24 @@ fn torn_polygons_stay_out_of_a_copy() {
     let all = copy_into_new_mesh(&mut e, sheet, Mode::Polygon, &every);
     assert_eq!(e.scene.item(all).unwrap().mesh.faces.len(), shown);
 }
+
+/// Copy depends on the scene and the frame, not on a loaded cache: a
+/// reopened scene whose cache isn't read (yet) copies the same simulated
+/// shape, as Freeze Simulation does (found in the app, where the commands
+/// "time.set; copy" ran before the cache was shown).
+#[test]
+fn copy_without_a_loaded_cache_takes_the_simulated_shape() {
+    let mut e = Editor::default();
+    let sheet = bed_spread(&mut e);
+    simulate_to(&mut e, DRAPED);
+    let draped = shown_world(&e, sheet);
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let mut fresh = Editor {
+        scene: persistence::decode(&bytes).unwrap(),
+        ..Editor::default()
+    };
+    let t = fresh.scene.time.rate.tick_of(DRAPED);
+    fresh.set_current_time(t, false).unwrap();
+    let pasted = copy_into_new_mesh(&mut fresh, sheet, Mode::Polygon, &[]);
+    assert!(furthest(&own_world(&fresh, pasted), &draped) < 1e-9);
+}

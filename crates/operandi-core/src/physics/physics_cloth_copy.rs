@@ -1,6 +1,7 @@
 //! Copy from a simulated cloth (#2645): Cut and Copy in vertex, edge or
-//! polygon mode take a cloth mesh as it is shown at the current frame, not
-//! its rest shape, so a draped cloth can be pasted into an empty mesh item.
+//! polygon mode take a cloth mesh's simulated shape at the current frame,
+//! not its rest shape, so a draped cloth can be pasted into an empty mesh
+//! item.
 //! The selection still names the item's own points and polygons; only
 //! their places change, and the polygons the simulation tore or burnt away
 //! are left out, as Freeze Simulation leaves them out
@@ -9,7 +10,26 @@
 use std::collections::BTreeSet;
 
 use crate::physics_cloth::{cut_faces, local_points};
-use crate::{Item, Mesh, Scene};
+use crate::{Editor, Item, Mesh, Scene};
+
+impl Editor {
+    /// [`shown_cloth`] of cloth `item` at the current frame. Like Freeze
+    /// Simulation it reads the shown frame when the cache holds it, and
+    /// otherwise simulates a copy of the scene up to the frame
+    /// (physics_simulated_now.rs), so a Copy right after the frame changed,
+    /// or before a reopened scene's cache is read, still gets the simulated
+    /// shape. `None` for a mesh that isn't cloth, or when nothing simulated
+    /// shows for it (a failed simulation included): Copy then takes the
+    /// item's own mesh, as before.
+    pub(crate) fn cloth_now(&self, item: &Item) -> Option<(Mesh, BTreeSet<usize>)> {
+        if !item.is_cloth() {
+            return None;
+        }
+        let shows = |s: &Scene| s.cloth_points.get(item.id).is_some();
+        let simulated = self.physics_simulated_now(shows).ok()?;
+        shown_cloth(&simulated, item)
+    }
+}
 
 /// `item`'s mesh as the scene shows it now: its own mesh with the
 /// simulated points (in the item's space), and the indices of its polygons
