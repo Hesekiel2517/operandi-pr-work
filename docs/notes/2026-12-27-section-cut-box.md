@@ -18,5 +18,4 @@
 - A cut mesh keeps the blur of its movement but not of its changing shape.
 - Tests: `section_cut_geometry`, `section_cut_items`, `section_cut_tests`.
   No Cycles picture rendered yet, not hand-checked
-  (`docs/SECTION_CUT_GUI_QA.md`). The icon is the Boolean one until the
-  icon studio renders its own.
+  (`docs/SECTION_CUT_GUI_QA.md`). Icon: `item-list-section-cut`.

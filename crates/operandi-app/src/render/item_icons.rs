@@ -29,8 +29,7 @@ pub(crate) fn add_icon(kind: Kind) -> Icon {
         Kind::Muscle => Icon::ListMuscle,
         Kind::PushApart => Icon::ListPushApart,
         Kind::Replicator => Icon::ListInstancer,
-        // Placeholder until the icon studio renders its own.
-        Kind::SectionCut => Icon::Boolean,
+        Kind::SectionCut => Icon::ListSectionCut,
         Kind::Splats => Icon::ListGaussianSplats,
         Kind::StitchGenerator => Icon::ListStitchGenerator,
         Kind::SurfaceGenerator => Icon::ListSurfaceGenerator,
