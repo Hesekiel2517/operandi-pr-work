@@ -14,5 +14,6 @@
   material of 0 to 40 picture layers takes to a first picture in Storm and in
   Cycles, and marks a picture drawn without its layers. It found that
   OpenUSD follows every wire of the network again for each reader, which
-  took Storm on an M1 Max to 50 s at 40 layers before
-  `hydra-full-material` made blends read the layer below once.
+  took Storm on an M1 Max to 50 s at 40 layers. With `hydra-full-material`'s
+  fix it is 4.1 s, and 1.6 s the second time. Cycles takes about 1 s at
+  every size.
