@@ -1111,12 +1111,17 @@ impl ShaderTree {
                     if !g.unsupported().is_empty() {
                         continue;
                     }
+                    // One nothing shows of leaves the one below alone.
+                    let covers = coverage(Expr::scalar(1.));
+                    if covers == Expr::scalar(0.) {
+                        continue;
+                    }
                     // Only the topmost Node Material in a context renders
                     // (provisional, NM-Q05).
                     state.node = Some(NodeUse {
                         layer: node.id,
                         graph: g.id,
-                        coverage: coverage(Expr::scalar(1.)),
+                        coverage: covers,
                         values: g
                             .material
                             .exposed
@@ -1306,7 +1311,9 @@ impl ShaderTree {
             }
             (Some(mut n), _) => {
                 n.coverage = Expr::times(n.coverage, c.clone());
-                state.node = Some(n);
+                if n.coverage != Expr::scalar(0.) {
+                    state.node = Some(n);
+                }
             }
             (None, _) => {}
         }
