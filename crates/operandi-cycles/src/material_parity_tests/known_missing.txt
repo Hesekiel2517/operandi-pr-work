@@ -21,14 +21,11 @@ Shader: Linear fog: fog isn't sent
 Shader: Underwater fog: fog isn't sent
 Shader: Use Environment Color: fog isn't sent
 
-# Bump and displacement (Stitch Holes makes its dents with bump).
-Material, relief: Bump Amplitude: bump isn't sent
-Material, relief: Clearcoat Bump: coat_bump isn't sent
-Material, relief: Displacement Distance: displacement isn't sent
-Picture on Bump, at 50%: bump isn't sent
-Picture on Bump: bump isn't sent
-Picture on Displacement, at 50%: displacement isn't sent
-Picture on Displacement: displacement isn't sent
+# Nothing is lost: Cycles calls these plain numbers "data" by default and
+# "linear" when told, and reads them the same. Hydra gets one name for both.
+Picture, as a number: Colorspace Linear: roughness isn't sent
+
+# Stitch Holes: a pattern of dots (its dents are bump), no standard form yet.
 Stitch Holes: bump isn't sent
 Stitch Holes: node_graph isn't sent
 
