@@ -42,6 +42,7 @@ fn new_layer(name: &str) -> Result<NewLayer> {
         ("variationtexture", NewLayer::Variation),
         ("process", NewLayer::Process),
         ("occlusion", NewLayer::Occlusion),
+        ("nodematerial", NewLayer::NodeMaterial),
     ];
     if let Some((_, layer)) = fixed.iter().find(|(k, _)| *k == key) {
         return Ok(*layer);
@@ -76,6 +77,7 @@ pub const LAYER_TYPES: &[&str] = &[
     "variation",
     "process",
     "occlusion",
+    "node_material",
 ];
 
 /// Keys `shader_layer_set` and `shader_layer_add` take besides channels.
