@@ -109,20 +109,17 @@ fn assert_matches(tag: &str, cycles: [f32; 3], delight: [f32; 3], tolerance: f32
 
 /// How far 3Delight's diffuse part may stray from Cycles'. Measured
 /// 2026-12-01 (3Delight 2.9.220): 4% under the environment, 14% under
-/// point and area lights, 20% under a distant light. Most of that is the
-/// Fresnel fault below: with its specular layer misbehaving, 3Delight
-/// doesn't take the dielectric's reflected share off the diffuse base as
-/// Cycles does. Wrong light units (π, normalisation) or an undecoded
+/// point and area lights, 20% under a distant light. Most of that was
+/// 3Delight's gloss reflecting everything, before the helper's
+/// `delight_material` gave it its share. Wrong light units (π, normalisation) or an undecoded
 /// sRGB map are 2-3x off, far outside this.
 const TOLERANCE: f32 = 0.25;
 
 /// The diffuse part of a scene's colour in Cycles and 3Delight: the
 /// scene with its base colour less the same scene with a black one.
-/// 3Delight 2.9.220's MaterialX microfacet lobes reflect at full
-/// strength whatever their Fresnel (see
-/// `a_dielectric_reflects_only_its_fresnel_share`), which adds the same
-/// amount to both renders, so the difference still compares light
-/// intensities and colour spaces with Cycles.
+/// The gloss adds the same amount to both renders, so the difference
+/// compares light intensities and colour spaces with Cycles;
+/// `a_dielectric_reflects_only_its_fresnel_share` compares the gloss.
 fn diffuse_part(
     tag: &str,
     scene: impl Fn(bool) -> operandi_core::Scene,
@@ -231,21 +228,92 @@ fn an_unlit_plane_is_black() {
     );
 }
 
+/// `facing_plane` with its material changed by `change`.
+fn plane_of(change: impl Fn(&mut operandi_core::shader_tree::MaterialChannels)) -> Editor {
+    let mut e = facing_plane([0.; 3]);
+    for n in &mut e.scene.shader_tree.nodes {
+        if let NodeKind::Material(m) = &mut n.kind {
+            change(m);
+        }
+    }
+    e
+}
+
 /// A black dielectric under a white environment reflects only its
-/// Fresnel share (about 8% here in Cycles). 3Delight 2.9.220's MaterialX
-/// microfacet closures (`dielectric_bsdf`, `generalized_schlick_bsdf`)
-/// reflect at full strength whatever their IOR or F0, so every OpenPBR
-/// surface gets a white sheen as bright as its lighting: the biplane's
-/// washed-out colours and blown-out lit side. Not ours to fix; run with
-/// `--ignored` to see whether a newer 3Delight does.
+/// Fresnel share. On its own 3Delight 2.9.223 reflects everything; the
+/// helper's `delight_material` gives it the share.
 #[test]
-#[ignore = "3Delight 2.9.220's MaterialX microfacet lobes ignore Fresnel"]
 fn a_dielectric_reflects_only_its_fresnel_share() {
     let e = facing_plane([0.; 3]);
     let Some((c, d)) = both("fresnel", &e.scene, Some(white_world())) else {
         return;
     };
     assert_matches("black dielectric", c, d, 0.25);
+}
+
+/// A metal reflects its own colour. On its own 3Delight 2.9.223 draws
+/// every metal white (`delight_material`).
+#[test]
+fn a_metal_keeps_its_colour() {
+    let e = plane_of(|m| {
+        m.diffuse_color = [0.8, 0.4, 0.1];
+        m.metallic = 1.0;
+    });
+    let Some((c, d)) = both("metal", &e.scene, Some(white_world())) else {
+        return;
+    };
+    assert_matches("metal", c, d, TOLERANCE);
+}
+
+/// A normal map leans along the UVs, the same on both triangles of a
+/// face. On its own 3Delight 2.9.223 leans it along each triangle's edges
+/// (`add_uv_frame`).
+#[test]
+fn a_normal_map_leans_along_the_uvs() {
+    let dir = temp("lean");
+    std::fs::create_dir_all(&dir).unwrap();
+    // To the right, to the left, up and down.
+    for (i, lean) in [
+        [230, 128, 160],
+        [26, 128, 160],
+        [128, 230, 160],
+        [128, 26, 160],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let picture = dir.join(format!("lean-{i}.png"));
+        image::RgbImage::from_pixel(4, 4, image::Rgb(lean))
+            .save(&picture)
+            .unwrap();
+        let mut e = super::kit_renderer_hydra_tests::normal_mapped_cube(Some(&picture));
+        for n in &mut e.scene.shader_tree.nodes {
+            if let NodeKind::Material(m) = &mut n.kind {
+                m.specular_amount = 0.;
+            }
+        }
+        let scene = e
+            .evaluated(operandi_core::evaluate::Purpose::Final)
+            .into_owned();
+        let Some((c, d)) = both(&format!("lean-{i}"), &scene, Some(no_world())) else {
+            break;
+        };
+        assert_matches(&format!("lean {lean:?}"), c, d, TOLERANCE);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A clear coat adds its own share only (`delight_material`).
+#[test]
+fn a_clear_coat_reflects_only_its_share() {
+    let e = plane_of(|m| {
+        m.diffuse_color = [0.5, 0.2, 0.05];
+        m.clearcoat_amount = 1.0;
+    });
+    let Some((c, d)) = both("coat", &e.scene, Some(white_world())) else {
+        return;
+    };
+    assert_matches("clear coat", c, d, TOLERANCE);
 }
 
 /// Noise: the RMS difference between each middle pixel and the mean of

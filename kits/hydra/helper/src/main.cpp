@@ -25,6 +25,7 @@
 //       with their settings and outputs ("Listing renderers" there).
 //
 // docs/guide/src/kits/hydra.md describes the kit.
+#include "delight.h"
 #include "helper.h"
 #include "stage.h"
 
@@ -127,6 +128,8 @@ int render_usd_file(int argc, char** argv) {
         std::cerr << "Couldn't open " << input << "\n";
         return 1;
     }
+    // A file is drawn as it is, unless the work-arounds are asked for.
+    if (delight_workarounds("")) delight_stage(request.stage);
     if (!camera.empty()) {
         request.camera = SdfPath(camera);
         if (!request.camera.IsAbsolutePath() ||
@@ -201,6 +204,8 @@ int render_snapshot(int argc, char** argv) {
         options.picture_limit =
             std::strcmp(renderer, "storm") == 0 ? storm_picture_limit() : BuildOptions::no_limit;
     }
+    const char* chosen = std::getenv("OPERANDI_KIT_RENDERER");
+    options.for_3delight = delight_workarounds(chosen ? chosen : "");
     BuiltScene scene;
     if (!build_stage(snapshot, options, &scene, &error)) {
         std::cerr << "Hydra: the snapshot couldn't be read: " << error << "\n";

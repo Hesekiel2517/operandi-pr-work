@@ -18,6 +18,7 @@
 // prints `frame: <slot> <sequence>`. On Windows the file is mapped with
 // CreateFileMapping and opened so Operandi can read it and the helper can
 // delete it while Operandi still has it open.
+#include "delight.h"
 #include "helper.h"
 #include "stage.h"
 
@@ -458,6 +459,7 @@ public:
         if (const char* cache = std::getenv("OPERANDI_KIT_CACHE")) options_.cache_dir = cache;
         options_.picture_limit =
             delegate_.name == "storm" ? storm_picture_limit() : BuildOptions::no_limit;
+        options_.for_3delight = delight_workarounds(delegate_.name);
     }
 
     int run() {

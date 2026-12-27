@@ -15,6 +15,7 @@
 //   /Prototypes/P<i>             (class) meshes that have copies
 #include "stage.h"
 
+#include "delight.h"
 #include "helper.h"
 
 #include <pxr/base/gf/rotation.h>
@@ -1076,6 +1077,8 @@ std::vector<UsdShadeMaterial> build_materials(const JsObject& json, const BuildO
             textured.push_back(name);
         }
         materials.push_back(b.material());
+        out->uv_frames.push_back(options.for_3delight ? delight_material(b.material())
+                                                      : std::set<std::string>());
     }
     if (!approximate.empty()) {
         out->notes.push_back("Materials drawn simplified (they have layers with no standard "
@@ -1244,6 +1247,7 @@ bool build_meshes(const Snapshot& s, const std::vector<UsdShadeMaterial>& materi
                 *error = name + ": " + *error;
                 return false;
             }
+            if (bound) add_uv_frame(mesh, out->uv_frames[size_t(material)]);
             set_transform(mesh, transform_at(m, "transform"));
             if (bound) UsdShadeMaterialBindingAPI::Apply(mesh.GetPrim()).Bind(*bound);
             if (!camera_visible) mesh.MakeInvisible();
@@ -1259,6 +1263,7 @@ bool build_meshes(const Snapshot& s, const std::vector<UsdShadeMaterial>& materi
             *error = name + ": " + *error;
             return false;
         }
+        if (bound) add_uv_frame(mesh, out->uv_frames[size_t(material)]);
         if (bound) UsdShadeMaterialBindingAPI::Apply(mesh.GetPrim()).Bind(*bound);
         out->segment_colours[mesh.GetPath()] = segment;
         auto instance = [&](const SdfPath& at, const GfMatrix4d& transform) {
@@ -1348,6 +1353,7 @@ bool live_update_mesh(const Snapshot& update, const JsObject& m, size_t slot, Bu
     set_transform(mesh, transform_at(m, "transform"));
     const double material = number_at(m, "material", -1);
     if (material >= 0 && material < double(scene->materials.size())) {
+        add_uv_frame(mesh, scene->uv_frames[size_t(material)]);
         UsdShadeMaterialBindingAPI::Apply(mesh.GetPrim()).Bind(scene->materials[size_t(material)]);
     }
     bool camera_visible = true;
