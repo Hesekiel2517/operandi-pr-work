@@ -1,5 +1,6 @@
 //! Where a texture lands on a polygon: contexts, placements and projections.
 use super::*;
+use crate::texture_locator::TextureLocator;
 
 /// The polygon a surface is evaluated for.
 #[derive(Clone, Debug, PartialEq)]
@@ -77,6 +78,83 @@ fn planar_expr(of: &Expr, axis: u8, mirror: u8, centre: f64, repeat: [f64; 2]) -
     }
 }
 
+/// One face of a Cubic, Box or Triplanar projection: its axis, which of u
+/// and v read mirrored (bits 1 and 2), and the face its weight goes by.
+type FaceSpec = (u8, u8, u8);
+
+/// Cubic's and Triplanar's faces: one per axis, for both its sides.
+const SIDES: [FaceSpec; 3] = [(0, 0, 0), (1, 0, 1), (2, 0, 2)];
+
+/// Box's faces: each negative one mirrors u so it reads right way round.
+const BOX_SIDES: [FaceSpec; 6] = [
+    (0, 0, 0),
+    (1, 0, 1),
+    (2, 0, 2),
+    (0, 1, 3),
+    (1, 1, 4),
+    (2, 1, 5),
+];
+
+/// Several planar faces of the point `of`, mixed by where `normal` points.
+fn faces(
+    l: &TextureLocator,
+    of: &Expr,
+    normal: Expr,
+    list: &[FaceSpec],
+    kind: FaceKind,
+) -> Placement {
+    Placement::Faces {
+        faces: list
+            .iter()
+            .map(|&(axis, mirror, face)| Face {
+                image: planar_expr(of, axis, mirror, 0.5, l.repeat),
+                procedural: planar_expr(of, axis, mirror, 0., [1., 1.]),
+                weight: Expr::FaceWeight {
+                    normal: Box::new(normal.clone()),
+                    face,
+                    kind,
+                },
+            })
+            .collect(),
+        tiling: l.tiling,
+    }
+}
+
+/// Planar, with back faces mirrored when Front Culling flips them.
+fn planar(l: &TextureLocator, locator: &Expr, normal: impl Fn() -> Expr) -> Placement {
+    use crate::texture_locator::FrontCulling as C;
+    let axis = l.axis.min(2);
+    let mut image = planar_expr(locator, axis, 0, 0.5, l.repeat);
+    let mut procedural = planar_expr(locator, axis, 0, 0., [1., 1.]);
+    let flip = match l.front_culling {
+        C::FlipBackfacing => 3,
+        C::FlipUBackfacing => 1,
+        C::FlipVBackfacing => 2,
+        C::ProjectThrough | C::CullBackfacing => 0,
+    };
+    if flip != 0 {
+        // Back faces read the projection mirrored.
+        let back = Expr::one_minus(Expr::Facing(Box::new(normal()), axis));
+        image = Expr::mix(
+            Mix::Blend,
+            back.clone(),
+            image,
+            planar_expr(locator, axis, flip, 0.5, l.repeat),
+        );
+        procedural = Expr::mix(
+            Mix::Blend,
+            back,
+            procedural,
+            planar_expr(locator, axis, flip, 0., [1., 1.]),
+        );
+    }
+    Placement::Coords {
+        image,
+        procedural,
+        tiling: l.tiling,
+    }
+}
+
 impl Placement {
     /// A layer's placement for this context.
     pub fn of(t: &TextureLayer, ctx: &Context) -> Placement {
@@ -96,58 +174,12 @@ impl Placement {
         let axis = l.axis.min(2);
         let locator = Expr::Locator(Box::new(rows3x4(&frame.world_to_locator)));
         let normal = || Expr::Normal(Box::new(rows3x3(&frame.normal_to_locator)));
-        let faces = |of: &Expr, n: Expr, list: &[(u8, u8, u8)], kind: FaceKind| Placement::Faces {
-            faces: list
-                .iter()
-                .map(|&(axis, mirror, face)| Face {
-                    image: planar_expr(of, axis, mirror, 0.5, l.repeat),
-                    procedural: planar_expr(of, axis, mirror, 0., [1., 1.]),
-                    weight: Expr::FaceWeight {
-                        normal: Box::new(n.clone()),
-                        face,
-                        kind,
-                    },
-                })
-                .collect(),
-            tiling: l.tiling,
-        };
         match l.rendered_projection() {
             P::Solid => Placement::Solid {
                 point: locator,
                 axis,
             },
-            P::Planar => {
-                let mut image = planar_expr(&locator, axis, 0, 0.5, l.repeat);
-                let mut procedural = planar_expr(&locator, axis, 0, 0., [1., 1.]);
-                use crate::texture_locator::FrontCulling as C;
-                let flip = match l.front_culling {
-                    C::FlipBackfacing => 3,
-                    C::FlipUBackfacing => 1,
-                    C::FlipVBackfacing => 2,
-                    C::ProjectThrough | C::CullBackfacing => 0,
-                };
-                if flip != 0 {
-                    // Back faces read the projection mirrored.
-                    let back = Expr::one_minus(Expr::Facing(Box::new(normal()), axis));
-                    image = Expr::mix(
-                        Mix::Blend,
-                        back.clone(),
-                        image,
-                        planar_expr(&locator, axis, flip, 0.5, l.repeat),
-                    );
-                    procedural = Expr::mix(
-                        Mix::Blend,
-                        back,
-                        procedural,
-                        planar_expr(&locator, axis, flip, 0., [1., 1.]),
-                    );
-                }
-                Placement::Coords {
-                    image,
-                    procedural,
-                    tiling: l.tiling,
-                }
-            }
+            P::Planar => planar(l, &locator, normal),
             p @ (P::Cylindrical | P::Spherical) => {
                 let wrap = |centre, repeat| Expr::Wrap {
                     of: Box::new(locator.clone()),
@@ -162,36 +194,16 @@ impl Placement {
                     tiling: l.tiling,
                 }
             }
-            P::Cubic => faces(
-                &locator,
-                normal(),
-                &[(0, 0, 0), (1, 0, 1), (2, 0, 2)],
-                FaceKind::Dominant,
-            ),
-            P::Triplanar => faces(
-                &locator,
-                normal(),
-                &[(0, 0, 0), (1, 0, 1), (2, 0, 2)],
-                FaceKind::Power(l.triplanar_exponent()),
-            ),
+            P::Cubic => faces(l, &locator, normal(), &SIDES, FaceKind::Dominant),
+            P::Triplanar => {
+                let kind = FaceKind::Power(l.triplanar_exponent());
+                faces(l, &locator, normal(), &SIDES, kind)
+            }
             P::Box => {
-                // World aligned: the locator's position and Size only; each
-                // negative face mirrors u so it reads right way round.
+                // World aligned: the locator's position and Size only.
                 let boxed = Expr::Locator(Box::new(rows3x4(&frame.world_to_box)));
                 let n = Expr::Normal(Box::new(rows3x3(&frame.normal_to_space)));
-                faces(
-                    &boxed,
-                    n,
-                    &[
-                        (0, 0, 0),
-                        (1, 0, 1),
-                        (2, 0, 2),
-                        (0, 1, 3),
-                        (1, 1, 4),
-                        (2, 1, 5),
-                    ],
-                    FaceKind::Signed,
-                )
+                faces(l, &boxed, n, &BOX_SIDES, FaceKind::Signed)
             }
             P::LightProbe => Placement::Coords {
                 image: Expr::Probe {
