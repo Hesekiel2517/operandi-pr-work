@@ -293,7 +293,7 @@ Every toolbox tab is a form now; Create is `toolbox.create.json`.
       Align (Quick Align, Ground Align), Measure (Ruler, Protractor,
       Dimensions, Snaps and Precision). Same sizes, icons and spacing.
 - [ ] Hold Shift: every primitive cell shows a tiny mesh cube at its
-      icon's top right; hold Control: a gold ruler bar. Shift+Control
+      icon's top right; hold Control: a gold ruler. Shift+Control
       together: no badge. Let go: gone.
 - [ ] Hover Cube, then hold Shift: the tooltip reads "Cube Item · add a
       1 m primitive as a new mesh item...", then the variant list.

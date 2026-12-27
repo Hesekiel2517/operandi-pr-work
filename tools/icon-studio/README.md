@@ -22,10 +22,11 @@ finished PNGs.
 
 ## Button badges
 
-`badge-unit` is the ruler bar drawn over a shape's icon while Control is
-held (`window_layout/button_badge.rs`). It is shown at 16 px, so every edge
-sits on a whole pixel there, and its ink border is a mask in
-`wires/badge-unit/` that keeps the one-pixel line crisp. The Item badge
+`badge-unit` is a simplified `ruler`: the same slant with three big
+marks, in gold. It is drawn over a shape's icon while Control is held
+(`window_layout/button_badge.rs`), at 16 px, where the full ruler's marks
+blur away. Its ink border and marks are also a mask in `wires/badge-unit/`,
+which keeps them dark at that size. The Item badge
 reuses `item-list-mesh`.
 
 ## Gold & Ice

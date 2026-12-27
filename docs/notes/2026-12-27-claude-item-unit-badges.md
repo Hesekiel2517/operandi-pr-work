@@ -2,7 +2,7 @@
 
 - **Shape buttons on the Create tab** show a small badge while you hold
   **Shift** or **Control**: a tiny mesh cube means a new mesh item, a gold
-  ruler bar means a 1 m shape in the mesh you have. They replace the tiny
+  ruler means a 1 m shape in the mesh you have. They replace the tiny
   "Item" and "Unit" text.
 
 ## Build log
