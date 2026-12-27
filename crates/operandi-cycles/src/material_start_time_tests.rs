@@ -6,7 +6,7 @@
 //!     cargo test --release -p operandi-cycles --features cycles --lib -- \
 //!         --ignored --nocapture --test-threads=1 material_start_time
 //!
-//! FAILED marks a picture drawn without its layers. The Hydra helper draws
+//! PLAIN marks a picture drawn without its layers. The Hydra helper draws
 //! a material with very many pictures simplified, which is marked too;
 //! `OPERANDI_HYDRA_MATERIALX_IMAGES=1` makes it try the full one.
 //!
@@ -25,8 +25,17 @@ use std::time::Instant;
 /// Picture layers in each measured material. The plain material (0) is
 /// what starting the renderer costs by itself.
 const LAYERS: [usize; 5] = [0, 5, 10, 20, 40];
+/// Other layer counts to measure instead: `OPERANDI_START_LAYERS=60,61`.
+const LAYERS_VARIABLE: &str = "OPERANDI_START_LAYERS";
 const SIZE: u32 = 128;
 const PICTURE_SIZE: u32 = 256;
+
+fn layer_counts() -> Vec<usize> {
+    match std::env::var(LAYERS_VARIABLE) {
+        Ok(list) => list.split(',').map(|n| n.trim().parse().unwrap()).collect(),
+        Err(_) => LAYERS.to_vec(),
+    }
+}
 
 /// The lit cube with `layers` pictures over its material, at part strength
 /// and spread over the usual channels, each its own file.
@@ -101,7 +110,7 @@ fn drawing(pictures: bool, f: impl FnOnce() -> Image) -> String {
     let took = start.elapsed().as_secs_f64();
     let colourful = drawn.rgba.chunks(4).any(|p| (p[0] - p[1]).abs() > 0.02);
     let failed = pictures && !colourful;
-    format!("{took:.2}{}", if failed { " FAILED" } else { "" })
+    format!("{took:.2}{}", if failed { " PLAIN" } else { "" })
 }
 
 fn seconds(f: impl FnOnce()) -> f64 {
@@ -118,7 +127,7 @@ fn material_start_time_storm() {
     let renderer = storm(&kits, &dir.join("caches"));
     println!("Storm, seconds to a first {SIZE} x {SIZE} picture");
     println!("layers  convert  simplified           full     full again");
-    for layers in LAYERS {
+    for layers in layer_counts() {
         let scene = layered(&dir, layers);
         let meshes = scene_meshes(&scene).unwrap();
         let settings = final_settings(&scene, SIZE, SIZE, view(), &[]);
@@ -152,7 +161,7 @@ fn material_start_time_cycles() {
     let dir = temp("start-time-cycles");
     println!("Cycles, seconds to a first {SIZE} x {SIZE} picture of one sample");
     println!("layers  convert          first          again");
-    for layers in LAYERS {
+    for layers in layer_counts() {
         let scene = layered(&dir, layers);
         let mut meshes = Vec::new();
         let convert = seconds(|| meshes = scene_meshes(&scene).unwrap());
