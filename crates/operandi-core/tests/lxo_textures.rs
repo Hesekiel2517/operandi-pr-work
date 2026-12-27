@@ -9,11 +9,25 @@ use operandi_core::gradient::{GradientInput, KeyShape};
 use operandi_core::lxo::{self, Candidate, Control};
 use operandi_core::procedural::Pattern;
 use operandi_core::shader_tree::{
-    BlendMode, Node, NodeKind, Projection, TagType, TextureEffect, TextureLayer, TextureSource,
+    BlendMode, Filtering, ImageAlpha, ImageSettings, Node, NodeKind, Projection, Swizzle, TagType,
+    TextureEffect, TextureLayer, TextureSource,
 };
-use operandi_core::texture_locator::{TextureItem, Tiling};
+use operandi_core::texture_locator::{
+    FalloffType, FrontCulling, TextureItem, TextureLocator, Tiling,
+};
 use operandi_core::{Command, Editor, persistence};
 use std::path::{Path, PathBuf};
+
+/// Channels an item record holds as plain text, which no action lists.
+const TEXT_CHANNELS: [&str; 7] = [
+    "effect",
+    "param",
+    "uvMap",
+    "ptyp",
+    "ptag",
+    "filename",
+    "colorspace",
+];
 
 type Sub = ([u8; 4], Vec<u8>);
 
@@ -102,7 +116,17 @@ impl File {
             });
         at as u16
     }
+    /// An item as the format's own app writes it: its values both in the
+    /// item record and in the setup layer of the action list.
     fn item(&mut self, kind: &str, name: &str, id: u32, links: &[Link], channels: &[(&str, Set)]) {
+        let records: Vec<Sub> = channels
+            .iter()
+            .filter(|(name, _)| !TEXT_CHANNELS.contains(name))
+            .map(|(name, value)| self.record(name, value))
+            .collect();
+        if !records.is_empty() {
+            self.action("setup", 80, id, &records);
+        }
         self.item_with(kind, name, id, links, channels, &[]);
     }
     fn item_with(
@@ -146,6 +170,18 @@ impl File {
         subs(&mut d, &list);
         chunk(&mut self.items, b"ITEM", &d);
     }
+    /// An action list record without a key.
+    fn record(&mut self, name: &str, value: &Set) -> Sub {
+        let mut d = self.channel(name).to_be_bytes().to_vec();
+        let kind: u16 = if matches!(value, N(_)) { 2 } else { 3 };
+        d.extend_from_slice(&kind.to_be_bytes());
+        d.extend_from_slice(&0u16.to_be_bytes());
+        match value {
+            N(v) => d.extend_from_slice(&(*v as f32).to_be_bytes()),
+            T(v) => text(&mut d, v),
+        }
+        (*b"CHAN", d)
+    }
     fn envelope(&mut self, index: u16, keys: &[(f32, f32)]) {
         let mut d = index.to_be_bytes().to_vec();
         word(&mut d, 0);
@@ -158,8 +194,11 @@ impl File {
     }
     /// An action layer named and typed `kind`, with records for `item`.
     fn action(&mut self, kind: &str, id: u32, item: u32, records: &[Sub]) {
+        self.named_action(kind, kind, id, item, records);
+    }
+    fn named_action(&mut self, name: &str, kind: &str, id: u32, item: u32, records: &[Sub]) {
         let mut d = Vec::new();
-        text(&mut d, kind);
+        text(&mut d, name);
         text(&mut d, kind);
         word(&mut d, id);
         subs(&mut d, &[(*b"ITEM", item.to_be_bytes().to_vec())]);
@@ -406,7 +445,7 @@ fn settings_that_stay_behind_are_listed() {
         "",
         21,
         &[("parent", 30, 0)],
-        &[("uvRotation", N(0.5)), ("falloff.X", N(0.))],
+        &[("randOffset", T("item")), ("overscan", N(0.))],
     );
     f.item(
         "noise",
@@ -424,10 +463,248 @@ fn settings_that_stay_behind_are_listed() {
     f.action("scene", 90, 10, &[(*b"CHAN", record)]);
     let c = f.import();
     assert!(has(&c, "Grain"));
-    assert_eq!(left_out(&c, "UV Rotation"), 1, "{:?}", c.report.omissions);
-    assert_eq!(left_out(&c, "Falloff"), 0);
+    assert_eq!(
+        left_out(&c, "Random Offsets"),
+        1,
+        "{:?}",
+        c.report.omissions
+    );
+    assert_eq!(left_out(&c, "Overscan"), 0);
     assert_eq!(left_out(&c, "texture layers with keys"), 1);
-    assert_eq!(left_out(&c, "parented to other items"), 1);
+}
+
+/// The locator item of a layer, and its settings.
+fn locator<'a>(c: &'a Candidate, name: &str) -> (&'a operandi_core::Item, &'a TextureLocator) {
+    let item = c.scene.item(texture(c, name).locator.unwrap()).unwrap();
+    let Some(TextureItem::Locator(l)) = &item.texture else {
+        panic!("a Texture Locator");
+    };
+    (item, l)
+}
+fn picture_settings<'a>(c: &'a Candidate, name: &str) -> &'a ImageSettings {
+    let TextureSource::ImageMap { settings, .. } = &texture(c, name).source else {
+        panic!("{name} is a picture");
+    };
+    settings
+}
+
+/// LTL-01..03, LTL-05: numbers, choices and switches count from the action
+/// list only; without one the built-in value counts, not the item record's.
+/// Text, and the locator's projection and axis, come from the item record.
+#[test]
+fn values_come_from_the_action_list() {
+    let mut f = File::with_paint();
+    let effect = ("effect", T("rough"));
+    f.item_with(
+        "txtrLocator",
+        "",
+        21,
+        &[],
+        &[
+            ("projType", T("planar")),
+            ("wrapU", N(5.)),
+            ("wrapV", N(5.)),
+        ],
+        &[],
+    );
+    f.item_with(
+        "noise",
+        "Grain",
+        10,
+        &[("parent", 3, 1), ("shadeLoc", 21, 0)],
+        &[
+            effect,
+            ("value1", N(0.7)),
+            ("value2", N(0.7)),
+            ("freqs", N(7.)),
+        ],
+        &[],
+    );
+    let records = [f.record("value2", &N(0.4)), f.record("opacity", &N(0.5))];
+    f.action("setup", 80, 10, &records);
+    let record = f.record("wrapV", &N(3.));
+    f.action("setup", 80, 21, &[record]);
+    let c = f.import();
+    let TextureSource::Procedural(p) = &texture(&c, "Grain").source else {
+        panic!("a noise");
+    };
+    assert_eq!(
+        (p.zones.zone1_value, p.zones.zone2_value),
+        (0., 0.4_f32 as f64)
+    );
+    assert!(matches!(&p.pattern, Pattern::Noise(n) if n.frequencies == 4));
+    assert_eq!(layer(&c, "Grain").layer.opacity, 0.5);
+    assert_eq!(texture(&c, "Grain").effect, TextureEffect::Roughness);
+    let (_, l) = locator(&c, "Grain");
+    assert_eq!(l.repeat, [1., 3.]);
+    assert_eq!((l.projection, l.axis), (Projection::Planar, 2));
+}
+
+/// LRP-08: a channel that a render pass changes keeps the item record's
+/// value, which has the pass applied.
+#[test]
+fn an_active_pass_keeps_its_value() {
+    let mut f = File::with_paint();
+    f.item_with(
+        "noise",
+        "Grain",
+        10,
+        &[("parent", 3, 1)],
+        &[("effect", T("rough")), ("value1", N(0.75))],
+        &[],
+    );
+    let record = f.record("value1", &N(0.25));
+    f.action("setup", 80, 10, &[record]);
+    f.action("scene", 81, 10, &[]);
+    let record = f.record("value1", &N(0.75));
+    f.named_action("P_Rough", "scene", 82, 10, &[record]);
+    let c = f.import();
+    let TextureSource::Procedural(p) = &texture(&c, "Grain").source else {
+        panic!("a noise");
+    };
+    assert_eq!(p.zones.zone1_value, 0.75);
+}
+
+/// LTL-10..18: rotation is stored in radians; the falloff, the spaces and
+/// the culling come across, and so do the picture's own settings.
+#[test]
+fn locator_and_picture_settings_come_in() {
+    let mut f = File::with_paint();
+    f.item(
+        "txtrLocator",
+        "",
+        21,
+        &[],
+        &[
+            ("projType", T("box")),
+            ("uvRotation", N(std::f64::consts::FRAC_PI_2)),
+            ("world", N(1.)),
+            ("fallType", T("linearY")),
+            ("falloff.Y", N(0.5)),
+            ("useOcclusion", T("flippedU")),
+        ],
+    );
+    f.item(
+        "checker",
+        "Squares",
+        10,
+        &[("parent", 3, 1), ("shadeLoc", 21, 0)],
+        &[("effect", T("diffColor"))],
+    );
+    let pictures: [(&str, &[(&str, Set)]); 5] = [
+        ("Ignored", &[("alpha", T("ignore")), ("clamp", N(1.))]),
+        ("Alpha", &[("alpha", T("only")), ("pixBlend", T("nearest"))]),
+        ("Off", &[("rgba", T("red")), ("swizzling", N(0.))]),
+        ("Red", &[("rgba", T("red")), ("swizzling", N(1.))]),
+        ("Whole", &[("rgba", T("use")), ("swizzling", N(1.))]),
+    ];
+    for (id, (name, settings)) in (30..).step_by(2).zip(pictures) {
+        let mut channels = vec![("effect", T("diffColor"))];
+        channels.extend_from_slice(settings);
+        let links = [("parent", 3, id), ("shadeLoc", id + 1, 0)];
+        f.item("imageMap", name, id, &links, &channels);
+        f.item(
+            "videoStill",
+            "clip",
+            id + 1,
+            &[],
+            &[("filename", T("a.png"))],
+        );
+    }
+    let c = f.import();
+    let (_, l) = locator(&c, "Squares");
+    assert_eq!(l.projection, Projection::Box);
+    assert!((l.uv_rotation - 90.).abs() < 1e-4);
+    assert!(l.world_coordinates && l.world_transforms);
+    assert_eq!(
+        (l.falloff_type, l.falloff),
+        (FalloffType::LinearY, [0., 0.5, 0.])
+    );
+    assert_eq!(l.front_culling, FrontCulling::FlipUBackfacing);
+    let of = |name| {
+        let s = picture_settings(&c, name);
+        (s.swizzle, s.alpha)
+    };
+    assert_eq!(of("Ignored"), (Swizzle::Rgba, ImageAlpha::Ignore));
+    assert!(picture_settings(&c, "Ignored").clamp);
+    assert_eq!(of("Alpha"), (Swizzle::Rgba, ImageAlpha::AlphaOnly));
+    assert_eq!(picture_settings(&c, "Alpha").filtering, Filtering::Nearest);
+    assert_eq!(
+        of("Off"),
+        (Swizzle::Rgba, ImageAlpha::Use),
+        "Swizzling is off"
+    );
+    assert_eq!(of("Red"), (Swizzle::Red, ImageAlpha::Ignore));
+    assert_eq!(of("Whole"), (Swizzle::Rgba, ImageAlpha::Use));
+}
+
+/// LTL-17: a picture whose locator is on Solid shows as on Cubic; a pattern
+/// stays solid.
+#[test]
+fn a_solid_picture_shows_as_cubic() {
+    let mut f = File::with_paint();
+    f.item("txtrLocator", "", 21, &[], &[]);
+    let clip = [("filename", T("a.png"))];
+    f.item("videoStill", "clip", 22, &[], &clip);
+    let effect = [("effect", T("diffColor"))];
+    let links = [("parent", 3, 1), ("shadeLoc", 21, 0), ("shadeLoc", 22, 0)];
+    f.item("imageMap", "Photo", 10, &links, &effect);
+    f.item("txtrLocator", "", 23, &[], &[]);
+    let links = [("parent", 3, 2), ("shadeLoc", 23, 0)];
+    f.item("checker", "Squares", 11, &links, &effect);
+    let c = f.import();
+    assert_eq!(locator(&c, "Photo").1.projection, Projection::Cubic);
+    assert_eq!(locator(&c, "Squares").1.projection, Projection::Solid);
+}
+
+/// LTL-20, LTL-21: a texture parented to a mesh or to another texture
+/// follows it; with World Transforms off only its own place counts.
+#[test]
+fn a_texture_follows_what_it_is_parented_to() {
+    let mut f = File::with_paint();
+    f.item("mesh", "Body", 30, &[], &[]);
+    let place = [
+        ("type", T("core")),
+        ("pos.X", N(2.)),
+        ("pos.Y", N(0.)),
+        ("pos.Z", N(0.)),
+    ];
+    for (id, owner) in [(40, 30), (41, 21)] {
+        f.item("translation", "", id, &[("xfrmCore", owner, 0)], &place);
+    }
+    f.item("txtrLocator", "", 21, &[("parent", 30, 0)], &[]);
+    f.item("txtrLocator", "", 22, &[("parent", 21, 0)], &[]);
+    f.item(
+        "txtrLocator",
+        "",
+        23,
+        &[("parent", 30, 0)],
+        &[("worldXfrm", N(0.))],
+    );
+    f.item("txtrLocator", "", 24, &[("parent", 99, 0)], &[]);
+    let names = ["OnMesh", "OnTexture", "OwnPlace", "Lost"];
+    for (n, name) in (0..).zip(names) {
+        f.item(
+            "checker",
+            name,
+            10 + n,
+            &[("parent", 3, n + 1), ("shadeLoc", 21 + n, 0)],
+            &[("effect", T("diffColor"))],
+        );
+    }
+    let c = f.import();
+    let at = |name| {
+        let id = locator(&c, name).0.id;
+        c.scene.world_matrix(id).unwrap().w_axis.x
+    };
+    let body = c.scene.items.iter().find(|i| i.name == "Body").unwrap().id;
+    assert_eq!(locator(&c, "OnMesh").0.parent, Some(body));
+    assert_eq!(at("OnMesh"), 4.);
+    assert_eq!(at("OnTexture"), 4.);
+    assert_eq!(at("OwnPlace"), 0.);
+    assert_eq!(at("Lost"), 0.);
+    let saved = persistence::encode(&c.scene).unwrap();
+    assert!(persistence::decode(&saved).is_ok());
 }
 
 /// LXP-B07: a gradient's curves, their joins, its input; the scene layer's

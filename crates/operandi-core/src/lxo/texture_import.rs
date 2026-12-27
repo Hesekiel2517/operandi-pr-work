@@ -8,15 +8,17 @@
 //! something similar. A setting whose stored form isn't measured yet
 //! (docs/questions/lxo-texture-layers.md) keeps Operandi's starting value
 //! and is counted in the import report when the file changed it.
+use super::actions::Layer as ActionLayer;
 use super::phase1::{Extras, RawItem, Value, item_transform, transform_stacks};
 use super::preset_items::{Envelope, GradientChannel, PresetItem, PresetItems};
+use super::render_pass_import::pass_layers;
 use super::wire::{Chunk, Reader};
 use super::{Candidate, Control, Error, Report, Result};
 use crate::Scene;
 use crate::preset::lxp::{self, ImageSearch, LAYER_TYPES, MATERIAL_TYPES, linked, resolve_image};
 use crate::scene::Transform;
 use crate::scene_items::transform_stack::TransformStack;
-use crate::shader_tree::{Layer, Node, NodeKind, TextureLayer, TextureSource};
+use crate::shader_tree::{Layer, Node, NodeKind, Projection, TextureLayer, TextureSource};
 use crate::texture_locator::{TextureItem, TextureLocator, clamp_size};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -119,11 +121,69 @@ pub(super) fn is_picture_or_pattern(item: &RawItem) -> bool {
     LAYER_TYPES.contains(&item.kind.as_str()) || (item.kind.contains('.') && is_texture(item))
 }
 
+/// Item types whose numbers, choices and switches count only from the
+/// action list, and whose built-in values are known (LTL-01, LTL-05). The
+/// other types keep the item record's value where no action has one
+/// (LTX-Q07).
+const FROM_ACTIONS: [&str; 4] = [LOCATOR, "imageMap", "noise", "gradient"];
+/// Channels that are plain text, which the item record holds (LTL-02), and
+/// the two the Texture Locator falls back to it for (LTL-03).
+const FROM_ITEM: [&str; 5] = ["effect", "param", "uvMap", "projType", "projAxis"];
+/// The projection axis of a locator that names none (LTL-03): Z.
+const USUAL_AXIS: f64 = 2.;
+
+/// `item` with the values that count in the scene: the action list's, over
+/// the item record's (LTL-01). A channel some render pass changes keeps the
+/// item record's, which has the active pass applied (LRP-08).
+fn settled(item: &RawItem, extras: &Extras) -> RawItem {
+    let actions = &extras.actions;
+    let passes = pass_layers(extras);
+    let in_pass = |channel: &str| {
+        let changes = |l: &ActionLayer| {
+            l.records
+                .get(&item.id)
+                .is_some_and(|r| r.contains_key(channel))
+        };
+        passes.iter().any(|(_, layer)| changes(layer))
+    };
+    // The scene layer is a pass's when it stood in for a missing one.
+    let scene = (actions.scene_named || actions.stand_in.is_none()).then_some(&actions.scene);
+    let listed: Vec<_> = [Some(&actions.setup), scene]
+        .into_iter()
+        .flatten()
+        .filter_map(|layer| layer.records.get(&item.id))
+        .collect();
+    let mut out = item.clone();
+    if FROM_ACTIONS.contains(&item.kind.as_str()) {
+        out.channels.retain(|name, _| {
+            FROM_ITEM.contains(&name.as_str())
+                || in_pass(name)
+                || listed.iter().any(|records| records.contains_key(name))
+        });
+    }
+    for (name, record) in listed.into_iter().flatten() {
+        let text = matches!(name.as_str(), "effect" | "param" | "uvMap");
+        if let Some(value) = record.value.as_ref().filter(|_| !text && !in_pass(name)) {
+            out.channels.insert(name.clone(), value.clone());
+        }
+    }
+    if item.kind == LOCATOR {
+        out.channels
+            .entry("projAxis".into())
+            .or_insert(Value::Number(USUAL_AXIS));
+    }
+    out
+}
+
 /// The file's items that texture layers are made from, in the preset
 /// converter's form.
 #[derive(Default)]
 pub(super) struct Source {
+    /// The texture items as the file has them, with the values that count.
+    settled: BTreeMap<u32, RawItem>,
     items: PresetItems,
+    /// The item each Texture Locator follows (LTL-21).
+    parents: BTreeMap<u32, u32>,
     /// Where each Texture Locator is.
     places: BTreeMap<u32, (Transform, Option<TransformStack>)>,
     /// The group items holding nothing but Texture Locators.
@@ -166,8 +226,12 @@ impl Source {
         for item in items.values() {
             let kind = item.kind.as_str();
             if is_texture(item) || kind == LOCATOR || kind.starts_with(CLIP_PREFIX) {
-                let mut converted = preset_item(item, c)?;
+                let values = settled(item, extras);
+                let mut converted = preset_item(&values, c)?;
                 converted.gradients = gradients(item, extras);
+                if is_texture(item) {
+                    source.settled.insert(item.id, values);
+                }
                 if kind == PICTURE {
                     source.find_picture(item, &mut converted, extras, c);
                 }
@@ -187,6 +251,12 @@ impl Source {
             source.driven.insert(link.to);
         }
         Ok(source)
+    }
+
+    /// `item` with the values that count in the scene, when it is a
+    /// texture layer; any other item as it is.
+    pub(super) fn settled<'a>(&'a self, item: &'a RawItem) -> &'a RawItem {
+        self.settled.get(&item.id).unwrap_or(item)
     }
 
     /// The clip's file name becomes the picture's full path: beside the
@@ -249,9 +319,11 @@ impl Source {
                 Some(p) if p.kind == "groupLocator" => {
                     self.groups.insert(p.id);
                 }
-                Some(_) => report
-                    .omit("texture locators parented to other items (placed without their parent)"),
-                None => {}
+                // World Transforms off: the locator's own place only.
+                Some(p) if self.follows_parents(item.id) => {
+                    self.parents.insert(item.id, p.id);
+                }
+                _ => {}
             }
             let stack = stacks.get(&item.id).map_or(&[][..], |s| s);
             self.places.insert(item.id, item_transform(stack, report));
@@ -259,6 +331,11 @@ impl Source {
             self.transforms.insert(item.id, ids);
         }
         self.groups.retain(|g| !mixed.contains(g));
+    }
+
+    fn follows_parents(&self, locator: u32) -> bool {
+        let locator = self.items.items.get(&locator);
+        locator.is_none_or(|l| lxp::flag(l, "worldXfrm", true))
     }
 
     /// Counts what one imported layer had that didn't come along.
@@ -314,16 +391,11 @@ use Usual::{Number, Word};
 /// (channel, usual value, name in the report).
 type Unread = (&'static str, Usual, &'static str);
 
-/// Settings whose stored form or meaning isn't measured (LTX-Q01..Q04).
+/// Settings whose meaning isn't measured, or that Operandi doesn't show.
 const LOCATOR_UNREAD: &[Unread] = &[
-    ("uvRotation", Number(0.), "UV Rotation"),
-    ("world", Number(0.), "World Coordinates"),
-    ("falloff.X", Number(0.), "Falloff X"),
-    ("falloff.Y", Number(0.), "Falloff Y"),
-    ("falloff.Z", Number(0.), "Falloff Z"),
     ("randOffset", Word("none"), "Random Offsets"),
     ("useRealSize", Number(0.), "Use Real World Size"),
-    ("useOcclusion", Word("through"), "Front Culling"),
+    ("overscan", Number(0.), "Overscan"),
     (
         "triplanarBlending",
         Number(0.),
@@ -331,8 +403,6 @@ const LOCATOR_UNREAD: &[Unread] = &[
     ),
 ];
 const IMAGE_UNREAD: &[Unread] = &[
-    ("alpha", Word("use"), "Alpha Channel"),
-    ("pixBlend", Word("bilinear"), "Texture Filtering"),
     ("sourceLow", Number(0.), "Source Low"),
     ("sourceHigh", Number(-1.), "Source High"),
 ];
@@ -449,9 +519,13 @@ pub(super) fn convert(
             .to_owned()
     })?;
     let locator = linked(&source.items, m.id, LOCATOR).map(|l| l.id);
-    let settings = layer
+    let mut settings = layer
         .locator
         .unwrap_or_else(|| Scene::starting_locator(&layer.source));
+    // LTL-17: a picture on Solid shows as on Cubic. Ours shows nothing.
+    if m.kind == "imageMap" && settings.projection == Projection::Solid {
+        settings.projection = Projection::Cubic;
+    }
     let mut node = Node {
         id,
         parent: None,
@@ -528,6 +602,7 @@ pub(super) fn place(candidate: &mut Candidate, mut source: Source, made: Made) -
     let mut next = scene.next_id;
     let mut shared: BTreeMap<u32, u64> = BTreeMap::new();
     let mut locators = BTreeMap::new();
+    let mut followed = Vec::new();
     for (layer, name) in &layers {
         let Some((file_item, settings)) = made.locators.get(layer) else {
             continue;
@@ -544,9 +619,11 @@ pub(super) fn place(candidate: &mut Candidate, mut source: Source, made: Made) -
             if let Some((transform, stack)) = source.places.remove(i) {
                 place_locator(scene, id, transform, stack, report);
             }
+            followed.extend(source.parents.get(i).map(|parent| (id, *parent)));
         }
         locators.insert(*layer, id);
     }
+    follow_parents(scene, &followed, &shared, report);
     for node in &mut scene.shader_tree.nodes {
         if let NodeKind::Texture(t) = &mut node.kind {
             t.locator = locators.get(&node.id).copied();
@@ -560,6 +637,40 @@ pub(super) fn place(candidate: &mut Candidate, mut source: Source, made: Made) -
         layers.len()
     ));
     Ok(())
+}
+
+/// Puts each locator under the item it was parented to in the file, so it
+/// follows that item (LTL-21). `followed`: our locator and the file's
+/// parent, which may be another texture's locator.
+fn follow_parents(
+    scene: &mut Scene,
+    followed: &[(u64, u32)],
+    shared: &BTreeMap<u32, u64>,
+    report: &mut Report,
+) {
+    for (locator, parent) in followed {
+        let parent = shared
+            .get(parent)
+            .copied()
+            .unwrap_or_else(|| imported(*parent));
+        let before = scene.item(*locator).and_then(|i| i.parent);
+        let known = scene.item(parent).is_some();
+        if let Some(item) = scene.item_mut(*locator).filter(|_| known) {
+            item.parent = Some(parent);
+        }
+        // A parent that didn't come in, or that hangs below this locator.
+        if !known || scene.world_matrix(*locator).is_err() {
+            if let Some(item) = scene.item_mut(*locator) {
+                item.parent = before;
+            }
+            report.omit("texture locators whose parent didn't come in (placed without it)");
+        }
+    }
+}
+
+/// The scene item made from the file's item `id`.
+fn imported(id: u32) -> u64 {
+    u64::from(id) + 1
 }
 
 fn place_locator(
@@ -590,7 +701,7 @@ fn reuse_group(scene: &mut Scene, source: &Source) {
     if scene.texture_group().is_some() {
         return;
     }
-    let Some(id) = source.groups.iter().next().map(|g| u64::from(*g) + 1) else {
+    let Some(id) = source.groups.iter().next().copied().map(imported) else {
         return;
     };
     if let Some(item) = scene.item_mut(id) {

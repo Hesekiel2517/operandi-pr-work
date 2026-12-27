@@ -92,7 +92,7 @@ fn short(name: String) -> String {
 
 /// Every pass layer, with its name. A pass that stood in for the missing
 /// scene layer is read from there.
-fn pass_layers(extras: &Extras) -> Vec<(&str, &Layer)> {
+pub(super) fn pass_layers(extras: &Extras) -> Vec<(&str, &Layer)> {
     let a = &extras.actions;
     let stand_in = a
         .stand_in
@@ -212,7 +212,7 @@ fn material_values(
     let Some(base) = shaders.tree.get(id) else {
         return Ok(Vec::new());
     };
-    let mut patched = item.clone();
+    let mut patched = shaders.source.settled(item).clone();
     for (name, r) in records {
         if let Some(v) = &r.value {
             patched.channels.insert(name.clone(), v.clone());

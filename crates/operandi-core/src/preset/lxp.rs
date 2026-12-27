@@ -23,11 +23,11 @@ use crate::process_occlusion::{Occlusion, OcclusionType, Process};
 use crate::render::image_colorspace::ImageColorspace;
 use crate::scene::Scene;
 use crate::shader_tree::{
-    BlendMode, Channel, GroupMask, ImageSettings, Layer, MaterialChannels, Node, NodeKind,
-    Projection, ShaderTree, ShadingModel, Swizzle, TextureEffect, TextureLayer, TextureSource,
-    TwoZone,
+    BlendMode, Channel, Filtering, GroupMask, ImageAlpha, ImageSettings, Layer, MaterialChannels,
+    Node, NodeKind, Projection, ShaderTree, ShadingModel, Swizzle, TextureEffect, TextureLayer,
+    TextureSource, TwoZone,
 };
-use crate::texture_locator::{TextureLocator, Tiling};
+use crate::texture_locator::{FalloffType, FrontCulling, TangentType, TextureLocator, Tiling};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -1246,6 +1246,8 @@ fn locator_of(
         "box" => Projection::Box,
         "front" => Projection::Front,
         "triplanar" => Projection::Triplanar,
+        "lightprobe" => Projection::LightProbe,
+        "implicituv" => Projection::ImplicitUv,
         other => {
             notes.look(format!("{other} projection read as UV"));
             Projection::UvMap
@@ -1272,7 +1274,34 @@ fn locator_of(
         l.tiling[1] = t;
     }
     l.repeat = [num(loc, "wrapU", 1.), num(loc, "wrapV", 1.)];
+    locator_details(loc, &mut l);
     Some(l)
+}
+
+/// The locator's rotation, spaces, falloff and culling (LTL-10..12, 18, 20).
+fn locator_details(loc: &PresetItem, l: &mut TextureLocator) {
+    l.uv_rotation = num(loc, "uvRotation", 0.).to_degrees();
+    l.world_coordinates = flag(loc, "world", l.world_coordinates);
+    l.world_transforms = flag(loc, "worldXfrm", l.world_transforms);
+    l.falloff = ["falloff.X", "falloff.Y", "falloff.Z"].map(|key| num(loc, key, 0.).max(0.));
+    l.falloff_type = match word(loc, "fallType").as_deref() {
+        Some("spherical") => FalloffType::Spherical,
+        Some("linearx") => FalloffType::LinearX,
+        Some("lineary") => FalloffType::LinearY,
+        Some("linearz") => FalloffType::LinearZ,
+        _ => FalloffType::Cubic,
+    };
+    l.front_culling = match word(loc, "useOcclusion").as_deref() {
+        Some("culled") => FrontCulling::CullBackfacing,
+        Some("flipped") => FrontCulling::FlipBackfacing,
+        Some("flippedu") => FrontCulling::FlipUBackfacing,
+        Some("flippedv") => FrontCulling::FlipVBackfacing,
+        _ => FrontCulling::ProjectThrough,
+    };
+    l.tangent = match word(loc, "tngtType").as_deref() {
+        Some("dpducross") => TangentType::DpduCross,
+        _ => TangentType::DpduDpdv,
+    };
 }
 
 /// The scale and position of a layer's locator, from its linked
@@ -1289,7 +1318,7 @@ fn locator_transform(items: &PresetItems, layer: &PresetItem) -> Option<([f64; 3
     Some((scale.unwrap_or([1.; 3]), pos.unwrap_or([0.; 3])))
 }
 
-fn image_settings(m: &PresetItem, effect: TextureEffect) -> ImageSettings {
+fn image_settings(m: &PresetItem) -> ImageSettings {
     let d = ImageSettings::default();
     let mut s = ImageSettings {
         low_value: num(m, "min", d.low_value),
@@ -1300,18 +1329,34 @@ fn image_settings(m: &PresetItem, effect: TextureEffect) -> ImageSettings {
         invert_red: flag(m, "redInv", false),
         invert_green: flag(m, "greenInv", false),
         invert_blue: flag(m, "blueInv", false),
+        clamp: flag(m, "clamp", d.clamp),
+        alpha: match word(m, "alpha").as_deref() {
+            Some("ignore") => ImageAlpha::Ignore,
+            Some("only") => ImageAlpha::AlphaOnly,
+            _ => ImageAlpha::Use,
+        },
+        filtering: match word(m, "pixBlend").as_deref() {
+            Some("nearest") => Filtering::Nearest,
+            Some("bicubic") => Filtering::Bicubic,
+            _ => Filtering::Bilinear,
+        },
         ..d
     };
-    s.swizzle = match word(m, "rgba").as_deref() {
-        Some("red") => Swizzle::Red,
-        Some("green") => Swizzle::Green,
-        Some("blue") => Swizzle::Blue,
-        Some("alpha") => Swizzle::Alpha,
-        Some("rgb") => Swizzle::Rgb,
-        _ => s.swizzle,
+    // LTL-31: the channel choice counts only with Swizzling on, and then
+    // makes the picture opaque whatever Alpha says.
+    let swizzling = flag(m, "swizzling", false);
+    let chosen = match word(m, "rgba").as_deref().filter(|_| swizzling) {
+        Some("red") => Some(Swizzle::Red),
+        Some("green") => Some(Swizzle::Green),
+        Some("blue") => Some(Swizzle::Blue),
+        Some("only") => Some(Swizzle::Alpha),
+        Some("ignore") => Some(Swizzle::Rgb),
+        _ => None,
     };
-    // Scalar effects use a single channel of a coloured map as is.
-    let _ = effect;
+    if let Some(swizzle) = chosen {
+        s.swizzle = swizzle;
+        s.alpha = ImageAlpha::Ignore;
+    }
     s
 }
 
@@ -1332,7 +1377,6 @@ pub(crate) const MISSING_IMAGE: &str = ": missing image ";
 fn image_source(
     m: &PresetItem,
     clip: &PresetItem,
-    effect: TextureEffect,
     search: &ImageSearch,
     size_of: &dyn Fn(&Path) -> Option<(u32, u32)>,
     exists: &dyn Fn(&Path) -> bool,
@@ -1384,7 +1428,7 @@ fn image_source(
     }
     TextureSource::ImageMap {
         image,
-        settings: Box::new(image_settings(m, effect)),
+        settings: Box::new(image_settings(m)),
     }
 }
 
@@ -1418,7 +1462,7 @@ pub(crate) fn make_layer(
         "imageMap" => {
             let clip = linked(items, m.id, "videoStill")
                 .ok_or_else(|| format!("{label}: image map without an image"))?;
-            image_source(m, clip, effect, search, size_of, exists, scene, notes)
+            image_source(m, clip, search, size_of, exists, scene, notes)
         }
         "constant" => TextureSource::Constant {
             color: col(m, "color", [1.; 3]),

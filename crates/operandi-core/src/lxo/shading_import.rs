@@ -89,7 +89,7 @@ pub(super) fn build(
             made: &mut made,
             notes: &mut layer_notes,
         };
-        let node = match convert(item, id, parent, &mut context, c)? {
+        let node = match convert(source.settled(item), id, parent, &mut context, c)? {
             Ok(node) => node,
             Err(why) => {
                 report.omit(left_out(&item.kind, &why));
