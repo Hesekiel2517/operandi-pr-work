@@ -1648,10 +1648,13 @@ impl<'a> Strips<'a> {
     }
     /// The selected edge sharing a polygon corner with unselected (v, s).
     fn partner(&self, v: u32, s: u32) -> Option<u32> {
-        let facts = self;
-        let corners = &facts.corners;
-        let is_sel = |a: u32, b: u32| facts.is_sel(a, b);
-        corners[&v].iter().find_map(|c| {
+        self.partners(v, s).next()
+    }
+    /// The far point of the selected edge beside (v, s) in each polygon on
+    /// (v, s) that has one.
+    fn partners(&self, v: u32, s: u32) -> impl Iterator<Item = u32> + '_ {
+        let is_sel = |a: u32, b: u32| self.is_sel(a, b);
+        self.corners[&v].iter().filter_map(move |c| {
             if c.prev == s && is_sel(v, c.next) {
                 Some(c.next)
             } else if c.next == s && is_sel(v, c.prev) {
@@ -1851,6 +1854,9 @@ struct Build {
     kept: BTreeSet<u32>,
     /// Points slid along edges away from the strips (fan apexes).
     beyond: BTreeSet<u32>,
+    /// An Edge Chamfer point stopped at the end of its room: it merges with
+    /// the point there, whatever Auto Weld says (CSE-06).
+    stopped: bool,
     /// Edge Bevel ends whose extra edges (no strip side) can't slide: where
     /// the end's profile crosses them, they end on it and the point goes
     /// (tester's report, 2026-11-24); see `crossing`.
@@ -1885,6 +1891,7 @@ impl Build {
             inside: BTreeMap::new(),
             kept: BTreeSet::new(),
             beyond: BTreeSet::new(),
+            stopped: false,
             across: BTreeMap::new(),
             swept: BTreeMap::new(),
             row_cache: BTreeMap::new(),
@@ -2023,6 +2030,29 @@ fn mitre_points(facts: &Strips, build: &mut Build) -> Result<()> {
     Ok(())
 }
 
+/// How far Edge Chamfer's point at `v` may slide along unselected edge
+/// (v, s) of length `len` before it stops and becomes one with the point it
+/// meets there. `None`: no stop of its own.
+///
+/// * Stop At Edge on: half the edge when a point slides toward it from the
+///   other end, the whole edge when not (CSE-03, CSE-10).
+/// * Off, Mode Inset: points sliding toward each other cross; one that
+///   slides alone still stops at the far end (CSE-09).
+fn chamfer_room(facts: &Strips, v: u32, s: u32, len: f64) -> Option<f64> {
+    let options = &facts.settings.options;
+    if !facts.shape.chamfer || facts.partner(v, s).is_none() {
+        return None;
+    }
+    let far_touched = facts.touched.contains(&s);
+    if far_touched && facts.partner(s, v).is_some() {
+        return options.stop_at_edge.then_some(len / 2.);
+    }
+    // A fanned end leaves its place, so there is no point to stop on.
+    let far_point_stays = !far_touched || !facts.shape.fan_ends;
+    let stops = options.stop_at_edge || options.mode == EdgeBevelMode::Inset;
+    (stops && far_point_stays).then_some(len)
+}
+
 /// The point on unselected edge (v, s): slid along it, at the even point
 /// between two strips, or left to the end profile or kept.
 fn slide_edge_point(facts: &Strips, build: &mut Build, v: u32, s: u32) -> Result<()> {
@@ -2048,6 +2078,7 @@ fn slide_edge_point(facts: &Strips, build: &mut Build, v: u32, s: u32) -> Result
         ref mut defs,
         ref mut on_edge,
         ref mut kept,
+        ref mut stopped,
         ref mut beyond,
         ref mut across,
         ..
@@ -2099,11 +2130,15 @@ fn slide_edge_point(facts: &Strips, build: &mut Build, v: u32, s: u32) -> Result
     let partner = partner(v, s);
     let distance = match partner {
         // Chamfer keeps the strip parallel to the selected edge
-        // in this polygon.
-        Some(o) if parallel => {
-            let axis = (p(o) - p(v)).normalize_or_zero();
-            width * weight(v) * factor_of(v, o) / dir.cross(axis).length().max(1e-9)
-        }
+        // in this polygon. Where the polygons on the two sides
+        // disagree, the shorter way counts (CSE-02).
+        Some(_) if parallel => facts
+            .partners(v, s)
+            .map(|o| {
+                let axis = (p(o) - p(v)).normalize_or_zero();
+                width * weight(v) * factor_of(v, o) / dir.cross(axis).length().max(1e-9)
+            })
+            .fold(f64::INFINITY, f64::min),
         Some(o) => width * weight(v) * factor_of(v, o),
         // An Edge Bevel strip's single end whose extra edges lie
         // across its end profile (the cap side): decided once
@@ -2123,13 +2158,18 @@ fn slide_edge_point(facts: &Strips, build: &mut Build, v: u32, s: u32) -> Result
         }
         None => width * weight(v) * mean_factor(v),
     };
-    let distance = if options.stop_at_edge && distance >= len - 1e-9 {
-        if !options.auto_weld || touched.contains(&s) {
-            return Err(past_end());
+    let distance = match chamfer_room(facts, v, s, len) {
+        Some(room) if distance >= room - 1e-9 => {
+            *stopped = true;
+            room
         }
-        len
-    } else {
-        distance
+        _ if options.stop_at_edge && distance >= len - 1e-9 => {
+            if !options.auto_weld || touched.contains(&s) {
+                return Err(past_end());
+            }
+            len
+        }
+        _ => distance,
     };
     let id = push(out, p(v) + dir * distance)?;
     defs.insert(
@@ -2251,14 +2291,16 @@ fn inside_corner_point(facts: &Strips, build: &mut Build, v: u32, c: &Corner) ->
     // shorter.
     // Where the edge's far end is such a corner point too, in
     // the same polygon, the two close together instead (see
-    // `collapse_rounds`).
+    // `collapse_rounds`). Edge Chamfer is the other way round: its corner
+    // points don't stop it (CSE-07), but one that passes such a corner
+    // point is still refused (a closed loop round one polygon, EBC-Q-CSE1).
     let corner_too = |o: u32| {
         corners[&o]
             .iter()
             .any(|d| d.face == c.face && is_sel(o, d.prev) && is_sel(o, d.next))
     };
     let past = |s: f64, u: DVec3, l: f64, o: u32| {
-        s.min(offset.dot(u)) >= l - 1e-9 && (chamfer || !corner_too(o))
+        s.min(offset.dot(u)) >= l - 1e-9 && chamfer == corner_too(o)
     };
     if options.stop_at_edge && (past(sa, ua, la, c.prev) || past(sb, ub, lb, c.next)) {
         return Err(past_end());
@@ -3338,6 +3380,7 @@ fn finish(
         from_corner,
         strips,
         on_edge,
+        stopped,
         kept,
         mut strip_edges,
         mut through_corner,
@@ -3364,7 +3407,7 @@ fn finish(
     let mut touched = touched;
     let mut welded_to: Option<Vec<Option<u32>>> = None;
     let mut groups = closed;
-    if options.auto_weld {
+    if options.auto_weld || stopped {
         // New points that landed on another point (Stop At Edge, coincident
         // ends) merge with it; the lower index survives. Polygons that
         // collapse onto merged points are removed by the weld, so the mesh

@@ -371,6 +371,8 @@ mod edge_chamfer_flat_ends;
 mod edge_chamfer_mitering;
 #[path = "edge_chamfer_pocket.rs"]
 mod edge_chamfer_pocket;
+#[path = "edge_chamfer_stop.rs"]
+mod edge_chamfer_stop;
 #[path = "edge_commands.rs"]
 mod edge_commands;
 #[path = "edge_delete_border_points.rs"]
@@ -623,6 +625,8 @@ mod kit_materials;
 mod kit_meshop_bulk;
 #[path = "kit_packages.rs"]
 mod kit_packages;
+#[path = "kit_partial.rs"]
+mod kit_partial;
 #[path = "kit_reach.rs"]
 mod kit_reach;
 #[path = "kit_reference.rs"]

@@ -336,7 +336,7 @@ def import_file(path):
     return sorted(_item_ids() - before)
 
 
-def export_file(path, format=None, items=None, local=False, selected=False, smooth=None):
+def export_file(path, format=None, items=None, local=False, selected=False, smooth=None, sync=True):
     """Writes the scene to an interchange file as File > Export does (the
     format from format, e.g. "obj", "glb", "fbx", "usd", or from the
     file's extension). The document keeps its own file name and saved
@@ -349,7 +349,10 @@ def export_file(path, format=None, items=None, local=False, selected=False, smoo
     their rough cage; left out, stl and 3mf are smooth and the others
     follow the File I/O preference (the cage unless it is on). Returns
     the export's notes: a list of what it left out or approximated (empty
-    when nothing was)."""
+    when nothing was). sync=False doesn't wait for the file to reach the
+    disk: it still replaces the old file whole, but a power cut straight
+    after may lose it. Much faster for many files another program reads
+    at once, such as a bridge's (USD files always wait)."""
     args = {"filename": str(path)}
     if format is not None:
         args["format"] = format
@@ -361,6 +364,8 @@ def export_file(path, format=None, items=None, local=False, selected=False, smoo
         args["selected"] = True
     if smooth is not None:
         args["smooth"] = bool(smooth)
+    if not sync:
+        args["sync"] = False
     ok, text = _operandi.export(_json.dumps(args))
     if not ok:
         raise CommandError(text)
