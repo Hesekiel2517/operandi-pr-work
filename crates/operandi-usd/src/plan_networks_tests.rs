@@ -9,12 +9,12 @@ use operandi_core::shader_tree::{
 };
 use operandi_core::{Mesh, Scene};
 
-/// Two squares with UVs, one over the other, with a `source` layer on the
+/// Two squares with UVs, one near over the other, with a `source` layer on the
 /// Roughness of the material they share.
 fn squares(source: TextureSource) -> Scene {
     let mut scene = Scene::default();
     scene.items.clear();
-    for z in [0., 0.5] {
+    for z in [0., 0.1] {
         scene.new_mesh().unwrap();
         let corners = [(0., 0.), (1., 0.), (1., 1.), (0., 1.)];
         let mut mesh = Mesh::default();

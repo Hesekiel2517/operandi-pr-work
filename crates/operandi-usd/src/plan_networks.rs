@@ -86,17 +86,24 @@ fn network(ready: &Ready, tag: &str, name: &str, short: &mut Shortfalls) -> Opti
             return None;
         }
     }
+    let tree = || crate::materialx_out::tree_network(scene, surface, name, free);
     let (simple, losses) = match crate::materialx_out::network(scene, tag) {
         Ok(found) => found?,
+        // A group without a Material layer still has a surface.
         Err(e) => {
-            short.missing.push(format!("{name} ({e})"));
-            return None;
+            return match tree() {
+                Ok(found) => with_notes(found),
+                Err(_) => {
+                    short.missing.push(format!("{name} ({e})"));
+                    None
+                }
+            };
         }
     };
     if losses.is_empty() {
         return Some(simple);
     }
-    match crate::materialx_out::tree_network(scene, surface, name, free) {
+    match tree() {
         Ok(found) => with_notes(found),
         Err(why) => {
             short.simplified.push(format!("{name} ({why})"));
