@@ -1,5 +1,6 @@
 //! MX-T1..T4 and the round trip (MX-06).
 use super::*;
+use crate::node_graph::{FlatGraph, FlatValue};
 use crate::openpbr::Param;
 use crate::preset::texture_set::{ResolutionChoice, texture_sets};
 use crate::shader_tree::{
@@ -1000,6 +1001,18 @@ fn an_exported_group_with_two_materials_gives_the_one_that_shows() {
     assert_eq!(base(&shown), base(&alone));
 }
 
+/// `graph` with its picture paths spelled with this system's separator:
+/// Windows takes `a/b` and `a\b` for the same file.
+fn one_spelling(mut graph: FlatGraph) -> FlatGraph {
+    for (name, value) in graph.nodes.iter_mut().flat_map(|n| &mut n.values) {
+        if let (true, FlatValue::Text(path)) = (*name == "Filename", value) {
+            let spelled: PathBuf = Path::new(path).components().collect();
+            *path = spelled.to_string_lossy().into_owned();
+        }
+    }
+    graph
+}
+
 #[test]
 fn a_group_of_only_a_graph_exports_the_graph_and_finds_its_pictures() {
     let noise = r#"<nodegraph name="g"><noise3d name="n" type="float"/><output name="out" type="float" nodename="n"/></nodegraph>"#;
@@ -1028,7 +1041,10 @@ fn a_group_of_only_a_graph_exports_the_graph_and_finds_its_pictures() {
     // The file renders as the graph does.
     let back = cycles::translate(&doc::parse(&text).unwrap(), None, dir.path()).unwrap();
     let graph = &e.scene.shader_tree.node_graphs.graphs[0];
-    assert_eq!(back.graph, graph.flatten(&Default::default()).unwrap());
+    assert_eq!(
+        one_spelling(back.graph),
+        one_spelling(graph.flatten(&Default::default()).unwrap())
+    );
     // A partly see-through graph isn't the whole look: refused, not half
     // written.
     e.scene.shader_tree.nodes[layer].layer.opacity = 0.5;
