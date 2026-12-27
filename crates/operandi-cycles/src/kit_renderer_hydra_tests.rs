@@ -29,13 +29,10 @@ const HYDRA_PLATFORM: bool = cfg!(any(
     all(target_os = "windows", target_arch = "x86_64")
 ));
 
-/// Storm draws materials with pictures through a simplified twin on the Mac
-/// (`storm_needs_preview_surface` in the helper).
+/// Whether the environment asks Storm for the simplified form of materials
+/// with pictures (`storm_picture_limit` in the helper).
 fn storm_simplifies_pictures() -> bool {
-    match std::env::var("OPERANDI_HYDRA_MATERIALX_IMAGES") {
-        Ok(v) if !v.is_empty() => v.starts_with('0'),
-        _ => cfg!(target_os = "macos"),
-    }
+    std::env::var("OPERANDI_HYDRA_MATERIALX_IMAGES").is_ok_and(|v| v.starts_with('0'))
 }
 
 /// The kit folder the build script lays out, when it's there.

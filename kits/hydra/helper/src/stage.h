@@ -21,10 +21,10 @@
 namespace operandi_hydra {
 
 // How many pictures a material may read and still be drawn by Storm through
-// MaterialX; one with more is drawn through UsdPreviewSurface. None on the
-// Mac, until many-layered materials are timed there. Elsewhere it is what
-// OpenGL drivers let one shader read (32) less Storm's own: with more, the
-// shader doesn't link and the object is black.
+// MaterialX; one with more is drawn through UsdPreviewSurface. OpenGL
+// drivers let one shader read 32: with more it doesn't link and the object
+// is black. With Metal, Storm loses pictures without a word from 64 on
+// (measured on an M1 Max). Storm's own come off both.
 // OPERANDI_HYDRA_MATERIALX_IMAGES=1 lifts the limit and 0 makes it none,
 // to compare.
 size_t storm_picture_limit();
