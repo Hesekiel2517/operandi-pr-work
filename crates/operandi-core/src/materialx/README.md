@@ -19,7 +19,8 @@ points). The bundled `.mtlx` library files are in
   form renderers get (`document_for_renderer`).
 - `network.rs`: a material as plain standard nodes and wires, for USD
   export and Hydra renderers. `network_simplify.rs`: the same without the
-  steps that do nothing, for renderers.
+  steps that do nothing, for renderers. `network_pictures.rs`: pictures
+  written so that every renderer reads them alike.
 - `tree.rs`, `tree_library.rs`, `tree_standard.rs`: the shader tree's
   MaterialX form, its `operandi_*` node definitions, and the same as
   standard MaterialX.

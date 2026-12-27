@@ -15,7 +15,7 @@
 //! nodes, a nodegraph inside a nodegraph, custom nodes inside custom
 //! nodes) is refused with the reason.
 use super::doc::{Document, Element, Port};
-use super::tree_standard;
+use super::{network_pictures, tree_standard};
 use crate::Scene;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -557,14 +557,17 @@ pub fn tree_network(
 }
 
 /// [`tree_network`] for a renderer drawing a render snapshot, bump
-/// included (`tree_standard::document_for_renderer`).
+/// included (`tree_standard::document_for_renderer`) and every picture's
+/// colour space named.
 pub fn renderer_network(
     scene: &Scene,
     surface: &crate::shader_eval::Principled,
     name: &str,
 ) -> Result<(Network, Vec<String>), String> {
     let (text, notes) = tree_standard::document_for_renderer(surface, scene, name)?;
-    Ok((network_of(&text, scene)?, notes))
+    let mut net = network_of(&text, scene)?;
+    network_pictures::name_plain_numbers(&mut net);
+    Ok((net, notes))
 }
 
 /// The one material of the document `text`.

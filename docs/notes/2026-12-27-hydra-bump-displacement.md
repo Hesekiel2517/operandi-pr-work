@@ -2,8 +2,9 @@
 
 - **Bump** and **Displacement** show in Storm, Arnold and 3Delight. Bump has
   the depth it has in Cycles, with or without UVs. Displacement really moves
-  the surface, cut as finely as **Settings > Geometry** says. Storm on the Mac
-  still draws no bump on materials with image maps.
+  the surface, cut as finely as **Settings > Geometry** says.
+- **Fixed** Image maps saved in greyscale came out far too dark in 3Delight,
+  and Arnold read height maps as if they were colours.
 
 ## Build log
 
@@ -21,7 +22,11 @@
   `tree_relief_tests.rs` (against Cycles' Bump sums) and
   `kit_renderer_hydra_relief_tests.rs` (Storm: brightness of a bumped face
   within 3 %, outline of a displaced cube as Cycles draws it).
+- Pictures: `materialx/network_pictures.rs` names every picture's colour
+  space for renderers (Arnold guessed sRGB where none was named) and spreads
+  a grey picture's one channel over three (3Delight gave it as red alone,
+  measured at 0.21 to 0.22 of the right strength). Files are unchanged.
 - Not carried: displacement inside a Node Material's graph (the notes say
-  so). First Mac renders beside Cycles found and fixed the way points move
-  (blended corner normals). Picture bump in Arnold and 3Delight still differs
-  from Cycles; being looked into.
+  so). Renders beside Cycles on a Mac: displacement matches in Storm and
+  Arnold; bump has the right strength in Storm and 3Delight, and Arnold is
+  4 % dark at a slope of 0.3 and 15 % at 0.8, as with its normal maps.

@@ -200,7 +200,8 @@ render's notes instead of guessing. Things to expect there:
   makes the whole material simplified. Each value becomes a plain one or
   a single image map, and the notes name the material.
 - **Bump** is drawn at the depth Cycles gives it, except on materials
-  that are simplified (the one above, and the Mac's below).
+  that are simplified (the ones above and below).
+  Arnold shades steep bumps a little darker than Cycles does.
 - **Displacement** moves the surface before Storm gets it, cut as finely
   as **Settings > Geometry** says. A picture or a vertex map can drive it.
   Three things differ from Cycles: a surface that would need more than

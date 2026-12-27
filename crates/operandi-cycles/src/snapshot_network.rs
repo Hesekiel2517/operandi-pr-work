@@ -6,7 +6,7 @@
 //! gains a standard version there reaches renderers with nothing to do
 //! here.
 use operandi_core::materialx::network::{self, NetValue, Network};
-use operandi_core::materialx::network_simplify;
+use operandi_core::materialx::{network_pictures, network_simplify};
 use operandi_core::render_snapshot::absolute;
 use operandi_core::scene::Scene;
 use operandi_core::shader_eval::{Expr, Input, Principled, SeeThroughKind};
@@ -32,7 +32,7 @@ pub(super) struct Standard {
 /// Surface `p` as a network of standard nodes; the error says why it has
 /// none.
 pub(super) fn standard(scene: &Scene, p: &Principled, name: &str) -> Result<Standard, String> {
-    let (net, mut left_out) = match whole_graph(scene, p)? {
+    let (mut net, mut left_out) = match whole_graph(scene, p)? {
         Some((net, left_out)) => (net, left_out),
         None => {
             let (mut net, notes) = network::renderer_network(scene, &clear_as_opacity(p), name)?;
@@ -52,6 +52,9 @@ pub(super) fn standard(scene: &Scene, p: &Principled, name: &str) -> Result<Stan
             _ => None,
         }
     };
+    network_pictures::spread_grey(&mut net, &|picture| {
+        file(picture).is_some_and(|path| network_pictures::is_grey(Path::new(&path)))
+    });
     let mut pictures: Vec<String> = net.inputs().filter_map(|i| file(&i.value)).collect();
     pictures.sort();
     pictures.dedup();
