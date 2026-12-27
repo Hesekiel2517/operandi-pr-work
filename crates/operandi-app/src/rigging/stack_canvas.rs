@@ -507,6 +507,7 @@ impl Operandi {
             &lit,
         );
         super::stack_elbows::fill(&g, &state.selected_elbow, &mut model);
+        super::stack_ports::keep_wired(&self.editor.scene, &g, &mut model);
         // NG-90a: each node shows the icon of its step or item.
         super::node_icons::add_stack_icons(
             ui,
