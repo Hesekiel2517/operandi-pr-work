@@ -25,6 +25,7 @@ use operandi_core::evaluate::Purpose;
 use operandi_core::render_snapshot::{self as ors, Material as SentMaterial, Mesh as SentMesh};
 use operandi_core::shader_eval::Input;
 use operandi_core::{Editor, materialx::tree};
+use serde_json::Value as Json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -220,24 +221,131 @@ fn graph_part(g: &RenderGraph, ops: &[Part]) -> Part {
 
 // ------------------------------------------------------------------- Hydra
 
-/// The parts of a snapshot material and its mesh. The MaterialX text beside
-/// them is in Operandi's own nodes, which the Hydra helper doesn't read.
+/// The parts of a snapshot material and its mesh, as the Hydra helper
+/// takes them: the `network`, or the flat form for a material without one.
+/// The MaterialX text beside them is in Operandi's own nodes, which the
+/// helper doesn't read.
 fn hydra_parts(m: &SentMaterial, mesh: &SentMesh) -> Parts {
-    let mut out: Parts = m
-        .openpbr
-        .iter()
-        .map(|(name, value)| {
-            let mut part = Part::of(value);
-            if let ors::Param::Image(read) = value {
-                part.varies = true;
-                part.pictures.insert(read.image.clone());
-            }
-            (name.clone(), part)
-        })
-        .collect();
+    let mut out = match &m.network {
+        Some(json) => {
+            let net = NetworkRead { json, mesh };
+            net.surface(json["terminal"].as_str().unwrap())
+        }
+        None => m.openpbr.iter().map(flat_part).collect(),
+    };
     out.insert(MESH_POINTS.into(), Part::of(&mesh.positions.0));
     out.insert(MESH_VISIBILITY.into(), Part::of(&mesh.visibility));
     out
+}
+
+fn flat_part((name, value): (&String, &ors::Param)) -> (String, Part) {
+    let mut part = Part::of(value);
+    if let ors::Param::Image(read) = value {
+        part.varies = true;
+        part.pictures.insert(read.image.clone());
+    }
+    (name.clone(), part)
+}
+
+/// Standard nodes whose value differs over a surface by themselves; all
+/// others only pass on what they read.
+const VARYING_NODES: [&str; 13] = [
+    "image",
+    "tiledimage",
+    "texcoord",
+    "position",
+    "normal",
+    "tangent",
+    "bitangent",
+    "viewdirection",
+    "geomcolor",
+    "ambientocclusion",
+    "facingratio",
+    "bump",
+    "heighttonormal",
+];
+
+/// A snapshot material's `network` (docs/guide/src/kits/ors.md).
+struct NetworkRead<'a> {
+    json: &'a Json,
+    mesh: &'a SentMesh,
+}
+impl NetworkRead<'_> {
+    /// The inputs of surface node `name`. A node that mixes surfaces gives
+    /// each part of both, with the mix.
+    fn surface(&self, name: &str) -> Parts {
+        let mut out = Parts::new();
+        let mut mix = Part::default();
+        let node = self.find("nodes", name, None);
+        for input in inputs(node) {
+            let ty = input["type"].as_str().unwrap();
+            if let ("surfaceshader", Some(from)) = (ty, input["connect"].as_str()) {
+                for (name, part) in self.surface(from) {
+                    out.entry(name).or_default().feed(&part);
+                }
+            } else if node["id"].as_str().unwrap().contains("open_pbr_surface") {
+                let name = input["name"].as_str().unwrap();
+                out.insert(name.into(), self.input(input, None));
+            } else {
+                mix.feed(&self.input(input, None));
+            }
+        }
+        if mix != Part::default() {
+            out.values_mut().for_each(|p| p.feed(&mix));
+        }
+        out
+    }
+    /// The entry of `list` called `name`, in node graph `graph`.
+    fn find(&self, list: &str, name: &str, graph: Option<&str>) -> &Json {
+        let all = self.json[list].as_array().unwrap();
+        all.iter()
+            .find(|n| n["name"] == name && n["graph"].as_str() == graph)
+            .unwrap_or_else(|| panic!("the network has no {name} in its {list}"))
+    }
+    /// What an input (or a node graph's output) of `graph` reads.
+    fn input(&self, input: &Json, graph: Option<&str>) -> Part {
+        let mut part = Part::of(&(&input["value"], &input["colorspace"], &input["output"]));
+        if let (Some("filename"), Some(file)) = (input["type"].as_str(), input["value"].as_str()) {
+            part.pictures.insert(file.into());
+        }
+        if let Some(node) = input["connect"].as_str() {
+            part.feed(&self.node(self.find("nodes", node, graph), graph));
+        }
+        if let Some(name) = input["interface"].as_str() {
+            let owner = self.find("graphs", graph.unwrap(), None);
+            let outer = inputs(owner).find(|i| i["name"] == name);
+            part.feed(&self.input(outer.unwrap(), None));
+        }
+        if let Some(inner) = input["graph"].as_str() {
+            let outputs = &self.find("graphs", inner, None)["outputs"];
+            let mut outputs = outputs.as_array().unwrap().iter();
+            let output = outputs.find(|o| o["name"] == input["output"]);
+            part.feed(&self.input(output.unwrap(), Some(inner)));
+        }
+        part
+    }
+    fn node(&self, node: &Json, graph: Option<&str>) -> Part {
+        let id = node["id"].as_str().unwrap();
+        let mut part = Part::of(&id);
+        let kind = id.trim_start_matches("ND_").split('_').next().unwrap();
+        part.varies = VARYING_NODES.contains(&kind) || kind.starts_with("noise");
+        for input in inputs(node) {
+            part.feed(&Part::of(&input["name"]));
+            part.feed(&self.input(input, graph));
+            // A vertex map counts only when the mesh brings it.
+            if kind == "geompropvalue"
+                && let Some(map) = input["value"].as_str()
+            {
+                let m = self.mesh;
+                part.varies |= m.attributes.contains_key(map) || m.uvs.contains_key(map);
+            }
+        }
+        part
+    }
+}
+
+fn inputs(node: &Json) -> impl Iterator<Item = &Json> {
+    node["inputs"].as_array().unwrap().iter()
 }
 
 const MESH_POINTS: &str = "mesh points";
