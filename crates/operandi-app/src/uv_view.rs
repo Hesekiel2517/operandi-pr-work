@@ -42,8 +42,8 @@ mod uv_copy_pick;
 mod uv_falloff;
 mod uv_gpu;
 mod uv_islands;
-#[cfg(test)]
 pub(crate) use tool_view::ToolView;
+#[cfg(test)]
 pub(crate) use uv_gpu::UPLOAD_BYTES;
 mod uv_layers;
 mod uv_partners;
