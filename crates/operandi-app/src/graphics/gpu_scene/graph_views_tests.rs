@@ -34,6 +34,18 @@ fn stored(colour: &str) -> StoredGraph {
     }
 }
 
+/// A graph drawn per pixel: the base colour is the world position times
+/// `value`.
+fn by_position(value: f64) -> MaterialXGraph {
+    let nodes = format!(
+        "  <position name=\"p\" type=\"vector3\">\n    <input name=\"space\" type=\"string\" value=\"world\" />\n  </position>\n  <multiply name=\"scaled\" type=\"vector3\">\n    <input name=\"in1\" type=\"vector3\" nodename=\"p\" />\n    <input name=\"in2\" type=\"vector3\" value=\"{value}, {value}, {value}\" />\n  </multiply>\n  <convert name=\"c\" type=\"color3\">\n    <input name=\"in\" type=\"vector3\" nodename=\"scaled\" />\n  </convert>\n  <open_pbr_surface"
+    );
+    let text = text("0.1, 0.2, 0.3")
+        .replace("  <open_pbr_surface", &nodes)
+        .replace("value=\"0.1, 0.2, 0.3\"", "nodename=\"c\"");
+    MaterialXGraph::new("M", std::path::Path::new(""), text)
+}
+
 /// Materials "A" and "B", a graph each.
 fn two_graphs() -> Scene {
     let mut scene = Scene::default();
@@ -98,12 +110,7 @@ fn only_the_edited_graph_is_worked_out_again() {
 #[test]
 fn a_view_is_not_used_for_a_mesh_with_other_bounds() {
     let mut scene = two_graphs();
-    let nodes = "  <position name=\"p\" type=\"vector3\">\n    <input name=\"space\" type=\"string\" value=\"world\" />\n  </position>\n  <convert name=\"c\" type=\"color3\">\n    <input name=\"in\" type=\"vector3\" nodename=\"p\" />\n  </convert>\n  <open_pbr_surface";
-    let position = text("0.1, 0.2, 0.3")
-        .replace("  <open_pbr_surface", nodes)
-        .replace("value=\"0.1, 0.2, 0.3\"", "nodename=\"c\"");
-    scene.shader_tree.node_graphs.graphs[0].materialx =
-        Some(MaterialXGraph::new("M", std::path::Path::new(""), position));
+    scene.shader_tree.node_graphs.graphs[0].materialx = Some(by_position(0.5));
     let mut looks = MaterialLooks::of(&scene);
     let moved = operandi_core::graph_view::GraphSpace {
         to_world: [2., 0., 0., 5., 0., 1., 0., 0., 0., 0., 1., 0.],
@@ -130,4 +137,86 @@ fn views_nothing_draws_are_let_go() {
         let held: usize = looks.graph_views.lock().before.values().map(Vec::len).sum();
         assert_eq!(held, 2);
     }
+}
+
+/// Dragging a number in one graph rebuilds the mesh wearing it and no
+/// other, and both draw what a scene opened that way draws.
+#[test]
+fn a_drag_in_one_graph_keeps_the_meshes_wearing_others() {
+    let mut scene = two_graphs();
+    for (which, tag) in ["A", "B"].into_iter().enumerate() {
+        scene.shader_tree.node_graphs.graphs[which].materialx = Some(by_position(0.5));
+        let mut mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap();
+        for face in mesh.faces.iter_mut() {
+            face.material = tag.into();
+        }
+        scene.new_mesh().unwrap();
+        scene.items.last_mut().unwrap().mesh = mesh.into();
+    }
+    let draw = |resident: &mut Resident, scene: &Scene| {
+        resident.set_materials(MaterialLooks::of(scene));
+        let settings = SmoothingSettings::default();
+        let meshes = scene.items.iter().filter(|i| i.is_mesh());
+        meshes
+            .map(|i| resident.item(i, DMat4::IDENTITY, None, None, &settings).0)
+            .collect::<Vec<_>>()
+    };
+    let mut resident = Resident::default();
+    let before = draw(&mut resident, &scene);
+    let built = resident.builds();
+    let steps = 5;
+    let mut last = before.clone();
+    for step in 1..=steps {
+        let value = 0.5 + 0.05 * f64::from(step);
+        scene.shader_tree.node_graphs.graphs[0].materialx = Some(by_position(value));
+        last = draw(&mut resident, &scene);
+        assert!(Arc::ptr_eq(&before[1], &last[1]), "B was built again");
+    }
+    assert_eq!(resident.builds(), built + steps as u64);
+    let mut fresh = Resident::default();
+    let opened = draw(&mut fresh, &scene);
+    // The generated function, and the first of the numbers it reads.
+    let row = |resident: &mut Resident, g: &ItemGeometry| {
+        let m = resident.gpu_materials().unwrap();
+        let [code, first, _, _] = m.instances[g.fill[0].program as usize];
+        assert_ne!(code, 0, "drawn per pixel");
+        (m, first as usize)
+    };
+    // Both graphs run one function, so they read equally many numbers. The
+    // fresh scene's last mesh has them at the end of the table.
+    let (table, first) = row(&mut fresh, &opened[1]);
+    let count = table.params.len() - first;
+    let mut numbers = Vec::new();
+    for (kept, opened) in last.iter().zip(&opened) {
+        let (kept, k) = row(&mut resident, kept);
+        let (opened, o) = row(&mut fresh, opened);
+        assert_eq!(kept.source, opened.source);
+        assert_eq!(kept.params[k..k + count], opened.params[o..o + count]);
+        numbers.push(kept.params[k..k + count].to_vec());
+    }
+    assert_ne!(numbers[0], numbers[1]);
+}
+
+#[test]
+fn only_numbers_and_colours_count_as_values() {
+    let section = |graph: MaterialXGraph| {
+        let mut scene = two_graphs();
+        scene.shader_tree.node_graphs.graphs[0].materialx = Some(graph);
+        scene.shader_tree.node_graphs.clone()
+    };
+    let plain = |colour| stored(colour).materialx.unwrap();
+    let was = section(by_position(0.5));
+    assert!(only_values_differ(&section(by_position(0.7)), &was));
+    assert!(!only_values_differ(&section(plain("0.1, 0.2, 0.3")), &was));
+    let picture = |file: &str| {
+        let nodes = format!(
+            "  <image name=\"i\" type=\"color3\">\n    <input name=\"file\" type=\"filename\" value=\"{file}\" />\n  </image>\n  <open_pbr_surface"
+        );
+        let text = text("0.1, 0.2, 0.3")
+            .replace("  <open_pbr_surface", &nodes)
+            .replace("value=\"0.1, 0.2, 0.3\"", "nodename=\"i\"");
+        section(MaterialXGraph::new("M", std::path::Path::new(""), text))
+    };
+    assert!(only_values_differ(&picture("a.png"), &picture("a.png")));
+    assert!(!only_values_differ(&picture("a.png"), &picture("b.png")));
 }

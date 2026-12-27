@@ -4,9 +4,42 @@
 //! again.
 use super::*;
 use operandi_core::graph_view::{self, GraphSpace, ViewGraph};
-use operandi_core::node_graph::{ExposedValues, FlatGraph};
+use operandi_core::node_graph::{ExposedValues, FlatGraph, FlatValue, NodeSection, StoredGraph};
 use operandi_core::shader_eval::{Expr, NodeUse, Surface};
 use operandi_core::shader_tree::ShaderTree;
+
+/// Whether two scenes' graphs differ only in the numbers and colours their
+/// nodes hold: the same nodes, wires and pictures.
+pub(super) fn only_values_differ(a: &NodeSection, b: &NodeSection) -> bool {
+    a.graphs.len() == b.graphs.len()
+        && a.graphs.iter().zip(&b.graphs).all(|(a, b)| {
+            if a == b {
+                return true;
+            }
+            let nodes = |g: &StoredGraph| g.flattened(&Default::default()).ok();
+            a.id == b.id
+                && nodes(a)
+                    .zip(nodes(b))
+                    .is_some_and(|(a, b)| same_but_values(&a, &b))
+        })
+}
+fn same_but_values(a: &FlatGraph, b: &FlatGraph) -> bool {
+    let same_value = |a: &FlatValue, b: &FlatValue| match (a, b) {
+        (FlatValue::Float(_), FlatValue::Float(_)) | (FlatValue::Vec3(_), FlatValue::Vec3(_)) => {
+            true
+        }
+        _ => a == b,
+    };
+    a.links == b.links
+        && a.nodes.len() == b.nodes.len()
+        && a.nodes.iter().zip(&b.nodes).all(|(a, b)| {
+            a.cycles == b.cycles
+                && a.name == b.name
+                && a.values.len() == b.values.len()
+                && (a.values.iter().zip(&b.values))
+                    .all(|((a_socket, a), (b_socket, b))| a_socket == b_socket && same_value(a, b))
+        })
+}
 
 /// A graph layer's nodes and what they draw as (`None`: its stand-in).
 /// The view holds for these very nodes, drivers and coordinates only.

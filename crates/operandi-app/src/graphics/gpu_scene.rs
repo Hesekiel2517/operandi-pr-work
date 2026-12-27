@@ -2855,6 +2855,9 @@ pub struct ProgramTable {
     /// last: an instance number handed out by any of them means the same
     /// here.
     line: Vec<u64>,
+    /// How many parameter rows the table this one goes back to had when it
+    /// was first carried on; `None` for a table that started empty.
+    started_with: Option<usize>,
     inner: std::sync::Mutex<Programs>,
 }
 impl Default for ProgramTable {
@@ -2862,6 +2865,7 @@ impl Default for ProgramTable {
         Self {
             id: Self::fresh_id(),
             line: Vec::new(),
+            started_with: None,
             inner: Default::default(),
         }
     }
@@ -2876,6 +2880,10 @@ const CARRY_INSTANCES: usize = 1 << 16;
 /// changes (an animated value, every frame), and the old ones are never
 /// taken out.
 const CARRY_PROGRAMS: usize = 256;
+/// Parameter rows (16 bytes each) a carried table may gather past twice what
+/// it started with. A big graph adds hundreds on every step of a drag, and
+/// the card is sent the whole table each time.
+const CARRY_PARAMS: usize = 1 << 16;
 /// Earlier tables a carried table remembers (`ProgramTable::line`): an
 /// item not drawn for this many material edits is built again.
 const CARRY_LINE: usize = 64;
@@ -2906,10 +2914,13 @@ impl ProgramTable {
     /// [`CARRY_INSTANCES`], and for a table with generated programs or
     /// image slots: carried on, the functions and slots of surfaces no
     /// longer drawn would stay in the shader and use up the image slots,
-    /// so a scene with image-mapped or per-pixel materials starts over unless only diffuse colours changed.
+    /// so a scene with image-mapped or per-pixel materials starts over
+    /// unless only values changed (`keep_textures`).
     fn carried(&self, keep_textures: bool) -> Option<Self> {
         let rows = self.lock();
+        let started_with = self.started_with.unwrap_or(rows.params.len());
         if rows.instances.len() > CARRY_INSTANCES
+            || rows.params.len() > started_with * 2 + CARRY_PARAMS
             || rows.bodies.len() + rows.lists.len() > CARRY_PROGRAMS
             || (!keep_textures
                 && !(rows.bodies.is_empty() && rows.lists.is_empty() && rows.images.is_empty()))
@@ -2924,6 +2935,7 @@ impl ProgramTable {
         Some(Self {
             id: Self::fresh_id(),
             line,
+            started_with: Some(started_with),
             inner: std::sync::Mutex::new(Programs {
                 contexts: HashMap::new(),
                 diffuse_slots: rows.diffuse_slots.clone(),
