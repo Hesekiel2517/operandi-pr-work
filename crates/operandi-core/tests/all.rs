@@ -553,6 +553,8 @@ mod ik_switch;
 mod ik_ties;
 #[path = "ik_two_bone.rs"]
 mod ik_two_bone;
+#[path = "import_keeps_links.rs"]
+mod import_keeps_links;
 #[path = "import_skip_unreadable.rs"]
 mod import_skip_unreadable;
 #[path = "incidence_effects.rs"]
