@@ -30,31 +30,37 @@ class Cancelled(Exception):
     usually when a progress bar's cancelled is True."""
 
 
+def _braces_pair(text):
+    """Whether every brace in text has its partner, in order."""
+    depth = 0
+    for c in text:
+        depth += (c == "{") - (c == "}")
+        if depth < 0:
+            return False
+    return depth == 0
+
+
+def _quoted(text):
+    """text as one word of a command line, which reads back as exactly
+    text. A line reads {...} and "..." as grouping and drops the marks;
+    inside braces a quote is plain text, and inside quotes a brace is."""
+    if text and not any(c.isspace() or c in '{}"' for c in text):
+        return text
+    if _braces_pair(text):
+        return "{" + text + "}"
+    # An uneven brace can't sit inside braces: quote the text around each
+    # double quote, and put the double quotes themselves in braces.
+    return '{"}'.join(f'"{part}"' if part else "" for part in text.split('"'))
+
+
 def _line(command, args):
-    if not args:
-        return command
     parts = [command]
     for key, value in args.items():
         if isinstance(value, bool):
             value = "true" if value else "false"
         elif isinstance(value, (list, dict)):
             value = _json.dumps(value, separators=(",", ":"))
-            # A typed line reads {...} as grouping and "..." as quoting and
-            # drops both, so JSON holding an object or a text needs one
-            # more pair of braces around it.
-            if "{" in value or '"' in value:
-                value = "{" + value + "}"
-        elif isinstance(value, str) and (value[:1] == "{" or '"' in value):
-            # Text that itself starts with a brace or holds a double quote
-            # (JSON written by the caller) is wrapped, or the command line
-            # would strip its braces or read its quotes. One pair also
-            # covers any spaces in it.
-            parts.append(f"{key}:{{{value}}}")
-            continue
-        value = str(value)
-        if any(c.isspace() for c in value) or value == "":
-            value = "{" + value + "}"
-        parts.append(f"{key}:{value}")
+        parts.append(f"{key}:{_quoted(str(value))}")
     return " ".join(parts)
 
 
@@ -330,7 +336,7 @@ def import_file(path):
     return sorted(_item_ids() - before)
 
 
-def export_file(path, format=None, items=None, local=False, selected=False, smooth=None):
+def export_file(path, format=None, items=None, local=False, selected=False, smooth=None, sync=True):
     """Writes the scene to an interchange file as File > Export does (the
     format from format, e.g. "obj", "glb", "fbx", "usd", or from the
     file's extension). The document keeps its own file name and saved
@@ -343,7 +349,10 @@ def export_file(path, format=None, items=None, local=False, selected=False, smoo
     their rough cage; left out, stl and 3mf are smooth and the others
     follow the File I/O preference (the cage unless it is on). Returns
     the export's notes: a list of what it left out or approximated (empty
-    when nothing was)."""
+    when nothing was). sync=False doesn't wait for the file to reach the
+    disk: it still replaces the old file whole, but a power cut straight
+    after may lose it. Much faster for many files another program reads
+    at once, such as a bridge's (USD files always wait)."""
     args = {"filename": str(path)}
     if format is not None:
         args["format"] = format
@@ -355,6 +364,8 @@ def export_file(path, format=None, items=None, local=False, selected=False, smoo
         args["selected"] = True
     if smooth is not None:
         args["smooth"] = bool(smooth)
+    if not sync:
+        args["sync"] = False
     ok, text = _operandi.export(_json.dumps(args))
     if not ok:
         raise CommandError(text)
@@ -644,6 +655,90 @@ def render_outputs_get():
     layer id; settings has filename, format, antialiasing and more), and
     effects, the kinds there are. Changes nothing."""
     return _bridge("render_outputs_get", {})
+
+
+def render_settings_set(**settings):
+    """Changes the final render's settings, named as render_settings_get
+    names them: render_settings_set(samples=256, denoise=True). One undo
+    step."""
+    return _bridge("render_settings_set", settings)
+
+
+def render_output_set(output=None, effect=None, name=None, enable=None, settings=None):
+    """Adds a Render Output, or changes the one with layer id `output`, as
+    the bridge's render_output_set does (settings: filename, format ... as
+    render_outputs_get shows them). The answer's "output" is it. One undo
+    step."""
+    return _bridge("render_output_set", {"output": output, "effect": effect, "name": name,
+                                         "enable": enable, "settings": settings})
+
+
+def preset_save(path, kind, node=None, lights=None, meshes=None, cameras=None):
+    """Saves a .oppreset file to path. kind: "item" or "assembly" (the
+    selected items), "environment" (lights, meshes, cameras say what goes
+    with it), "renderSettings" or "material" (node is its Shader Tree layer
+    id). The answer has saved, kind and notes."""
+    return _bridge("preset_save", {"path": str(path), "kind": kind, "node": node,
+                                   "lights": lights, "meshes": meshes, "cameras": cameras})
+
+
+def preset_load(path, group=None):
+    """Loads a .oppreset file into the scene as one undo step. group is the
+    Shader Tree group a material goes into."""
+    return _bridge("preset_load", {"path": str(path), "group": group})
+
+
+def primitive_add(shape, **params):
+    """Makes a primitive with numbers, as the bridge's primitive_add does:
+    primitive_add("torus", position=[0, 0.5, 0], radius=[1, 0.25, 1]).
+    shape is cube, sphere, cylinder, cone, ellipsoid, torus, capsule, arc or
+    tube; positions and sizes are in metres. One undo step."""
+    return _bridge("primitive_add", {"shape": shape, "params": params})
+
+
+def layout_check(part, layout=None, layout_file=None, items=None):
+    """Checks a multi-part build against its layout, as the bridge's
+    layout_check does, and changes nothing."""
+    return _bridge("layout_check", {"part": part, "layout": layout,
+                                    "layout_file": layout_file, "items": items})
+
+
+def layout_get(path=None):
+    """The layout the scene's tagged blocking describes, as the dict
+    layout_check takes; with path, also written there as JSON."""
+    return _bridge("layout_get", {"path": path})
+
+
+def pymeshop_list():
+    """Every Python Mesh Op in the scene, with its state. Changes nothing."""
+    return _bridge("pymeshop_list", {})
+
+
+def pymeshop_get(op=None, item=None, include_help=None):
+    """One Python Mesh Op in full: code, channels, approved, state, error.
+    op is as pymeshop_list gives it, or item is its mesh. Changes nothing."""
+    return _bridge("pymeshop_get", {"op": op, "item": item, "include_help": include_help})
+
+
+def pymeshop_validate(code, op=None):
+    """Checks a Python Mesh Op script without running it. Changes nothing."""
+    return _bridge("pymeshop_validate", {"code": code, "op": op})
+
+
+def pymeshop_set_code(code=None, op=None, item=None, preset=None, inputs=None, create_channels=None, force=None):
+    """Writes a Python Mesh Op's script (adding the op when the mesh has
+    none) as one undo step. It does not approve it: new code runs only once
+    the person approves it in Properties."""
+    return _bridge("pymeshop_set_code", {"code": code, "op": op, "item": item, "preset": preset,
+                                         "inputs": inputs, "create_channels": create_channels,
+                                         "force": force})
+
+
+def pymeshop_channels(op=None, item=None, set=None, remove=None, sync=None):
+    """Adds, changes or removes a Python Mesh Op's channels, as the bridge's
+    pymeshop_channels does. One undo step."""
+    return _bridge("pymeshop_channels", {"op": op, "item": item, "set": set,
+                                         "remove": remove, "sync": sync})
 
 
 def shader_layer_add(type, **settings):
@@ -1456,10 +1551,15 @@ def every(seconds, fn, label="Kit", kit=None):
 
 
 _CHANGE_KINDS = (
-    "item_added", "item_changed", "item_removed", "material_changed",
-    "mode_changed", "playback", "render_finished", "render_started",
+    "action_center_changed", "channel_selection_changed", "falloff_changed",
+    "history_changed", "item_added", "item_changed", "item_groups_changed",
+    "item_removed", "layout_changed", "material_changed", "mode_changed",
+    "node_selection_changed", "paint_changed", "playback",
+    "preferences_changed", "render_finished", "render_started",
     "scene_loaded", "scene_saved", "selection_changed", "settings_changed",
-    "time_changed", "tool_changed", "tool_values")
+    "shader_selection_changed", "snapping_changed", "symmetry_changed",
+    "time_changed", "tool_changed", "tool_values", "vertex_maps_changed",
+    "view_changed", "work_plane_changed")
 
 
 class _Subscription:
@@ -1518,6 +1618,15 @@ def on(kind, fn, items=None, what=None, kit=None):
     "scene_saved": path. "render_started": path. "render_finished": path,
     error (None when it worked) and seconds. "settings_changed": keys, of
     this kit's own settings.
+    These carry nothing but the cause; ask the function named for what is
+    there now: "action_center_changed" (action_center(); the mode, not the
+    centre moving), "work_plane_changed", "symmetry_changed",
+    "snapping_changed", "falloff_changed" (the falloffs themselves),
+    "vertex_maps_changed", "view_changed" (views()), "layout_changed",
+    "preferences_changed" (pref()), "paint_changed", "item_groups_changed",
+    "shader_selection_changed", "node_selection_changed",
+    "channel_selection_changed" (query("operandi.anim.query")) and
+    "history_changed" (history()). They wait for a drag to end.
     cause is "edit", "undo", "redo", "load", "time", or "kit:<id>" for a
     kit's own job, so a kit can pass over what it did itself.
     With items= (a list of ids) and what= (a word or a list) fn hears only

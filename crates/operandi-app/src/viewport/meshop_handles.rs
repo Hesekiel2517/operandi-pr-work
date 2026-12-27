@@ -163,8 +163,9 @@ impl Operandi {
             .map(|(_, f)| f);
         let id = picked.or_else(|| chain.first().map(|l| l.falloff))?;
         let f = scene.item(id)?.falloff.as_ref()?;
-        // A falloff group (MSS-80) has no shape of its own to drag.
-        if f.is_group() {
+        // Groups (MSS-80) and weight maps (WMF-01) have no shape of their
+        // own to draw or hit (UIC-76). Their stored layers are unused.
+        if f.is_group() || f.weight_map.is_some() {
             return None;
         }
         let layers = match f.kit {

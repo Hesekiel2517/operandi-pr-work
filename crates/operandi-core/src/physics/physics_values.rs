@@ -14,6 +14,10 @@ use crate::Result;
 /// Name and value, sorted by name.
 pub type GivenValues = BTreeMap<String, f64>;
 
+/// Above 0.5 an element holds still (particles, material points; a
+/// liquid sleeps until a moving body touches it).
+pub const SLEEP: &str = "sleep";
+
 /// The names the solvers and the shown points read, with what they do
 /// (the Values rows' hover text).
 pub const KNOWN: [(&str, &str); 8] = [
@@ -49,7 +53,13 @@ pub const KNOWN: [(&str, &str); 8] = [
 ];
 
 /// The names a liquid's solver reads (PHYS-Q41).
-pub const LIQUID_KNOWN: [(&str, &str); 1] = [("remove", "Above 0.5 a particle is taken out")];
+pub const LIQUID_KNOWN: [(&str, &str); 2] = [
+    ("remove", "Above 0.5 a particle is taken out"),
+    (
+        "sleep",
+        "Above 0.5 on every particle the liquid holds still in its shape until a moving body touches it or a rule wakes a particle; then all of it flows",
+    ),
+];
 
 /// The names a cloth's solver reads, with what they do (PHYS-Q31,
 /// PHYS-Q37, PHYS-Q65).

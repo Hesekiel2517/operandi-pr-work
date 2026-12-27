@@ -57,7 +57,7 @@ pub(super) const SPEC: &[&str] = &[
     "SC-026 | 6 | VEPI | Pivot",
     "SC-027 | 7 | VEPI | Center",
     "SC-029 | Shift+Space | VEPI | Toggle Item Mode",
-    "SC-030 | Alt+Shift+Space | VEPI | Select Next Mode",
+    "SC-030 | Ctrl+Shift+Space | VEPI | Select Next Mode",
     "SC-031 | Alt+1 | VEP | Convert to Vertices",
     "SC-031 | Alt+2 | VEP | Convert to Edges",
     "SC-031 | Alt+3 | VEP | Convert to Polygons",

@@ -6,6 +6,7 @@
 //! Each tool's rows edit its `Parameters`; the rows every live tool shares
 //! sit around them: the title, the selected camera or light's channels (CL-14), Negative Scale (IT-04/05) and the
 //! Drop / Cancel buttons. One publish hands all of it to the editor.
+use crate::element_states_ui::element_states;
 use crate::form::Unit;
 use crate::tool_form::{self as tf, ToolFields, ToolForm};
 use crate::*;
@@ -72,12 +73,17 @@ impl ToolFields for LiveFields {
     const HAUL_PANEL: Option<crate::haul_view::Panel> = Some(crate::haul_view::Panel::Live);
     fn params(app: &Operandi) -> Option<LiveP> {
         let live = live_tool(app)?;
+        let mut params = app
+            .editor
+            .transform_field_params()
+            .unwrap_or(&live.params)
+            .clone();
+        // EMV-31: Position shows how far the held element was moved.
+        if live.tool == Tool::Tweak {
+            params.delta = held_offset(app);
+        }
         Some(LiveP {
-            params: app
-                .editor
-                .transform_field_params()
-                .unwrap_or(&live.params)
-                .clone(),
+            params,
             centre: live.action_frame.map(|frame| frame.center),
             auto_axis: app.editor.auto_axis,
             uv_tear_off: app.editor.uv_tear_off && app.editor.scene.selection.mode == Mode::Polygon,
@@ -143,16 +149,22 @@ impl ToolFields for LiveFields {
                 .note("Ordinary handles edit this stage. Shift-click the viewport away from handles to continue on selected caps.")
                 .buttons(vec![tf::Button::command("Continue on Caps", Command::Continue)]);
         }
-        if app.is_uv_view(app.active_view) && operandi_core::uv_pipe::supports_tear_off(tool) {
+        if app.tool_shows_uv_rows() && operandi_core::uv_pipe::supports_tear_off(tool) {
             uv_transform_options(app, tool, &mut f);
         }
+        element_states(app, &mut f);
         live_footer(app, &mut f);
         f
     }
-    fn publish(app: &mut Operandi, p: LiveP) -> Result<()> {
+    fn publish(app: &mut Operandi, mut p: LiveP) -> Result<()> {
         let Some(live) = live_tool(app).cloned() else {
             return Err("The tool isn't active".into());
         };
+        if live.tool == Tool::Tweak {
+            publish_held_offset(app, p.params.delta)?;
+            // The rest of the panel sets up the next grab.
+            p.params.delta = live.params.delta;
+        }
         let configure_tool = if let Some(previous) = app.editor.transform_field_params() {
             if p.params != *previous {
                 app.editor
@@ -208,6 +220,25 @@ impl ToolFields for LiveFields {
     }
 }
 
+/// How far Element Move's held element has moved; zero with nothing held.
+fn held_offset(app: &Operandi) -> DVec3 {
+    let held = app.editor.held_element();
+    held.map_or(DVec3::ZERO, |held| held.delta)
+}
+
+/// EMV-32: a typed Position is the held element's whole offset from where
+/// it was grabbed.
+fn publish_held_offset(app: &mut Operandi, delta: DVec3) -> Result<()> {
+    let Some(mut params) = app.editor.held_element_params() else {
+        return Ok(());
+    };
+    if params.delta == delta {
+        return Ok(());
+    }
+    params.delta = delta;
+    app.editor.dispatch(Command::AdjustTransformStep(params))
+}
+
 /// UVT-310: view-specific rows above Apply, using the shared form
 /// (UIC-110/111/115/125). In 3D these UV actions are out of scope (UIC-117).
 fn uv_transform_options(app: &Operandi, tool: Tool, form: &mut ToolForm<LiveP>) {
@@ -255,7 +286,7 @@ fn uv_transform_options(app: &Operandi, tool: Tool, form: &mut ToolForm<LiveP>) 
 }
 
 /// The command that hands `p` to the live `tool`.
-fn configure(tool: Tool, p: Parameters) -> Command {
+pub(crate) fn configure(tool: Tool, p: Parameters) -> Command {
     match tool {
         Tool::Bevel => Command::ConfigureBevel(p),
         Tool::Extrude => Command::ConfigureExtrude(p),
@@ -399,14 +430,14 @@ fn uv_tool_form(tool: Tool, p: &Parameters, f: &mut Form) {
     if moves {
         f.field(uv_number(
             "uv_offset_u",
-            "Offset U",
+            "Position U",
             Unit::Scalar,
             |p| p.delta.x,
             |p, v| p.delta.x = v,
         ))
         .field(uv_number(
             "uv_offset_v",
-            "Offset V",
+            "Position V",
             Unit::Scalar,
             |p| p.delta.y,
             |p, v| p.delta.y = v,
@@ -879,7 +910,7 @@ impl Operandi {
             Tool::Rotate if self.axis_rotate_axis().is_some() => self.axis_rotate_form(&mut f),
             Tool::Move | Tool::Rotate | Tool::Scale => self.one_transform_form(live, p, &mut f),
             Tool::Tweak if self.topology_pen_open() => topology_pen_ui::pen_form(p, &mut f),
-            Tool::Tweak => tweak_form(p, &mut f),
+            Tool::Tweak => tweak_form(p, self.editor.held_element().is_some(), &mut f),
             Tool::Push
             | Tool::Smooth
             | Tool::Bend
@@ -1994,7 +2025,7 @@ fn edge_chamfer_fields(f: &mut Form) {
             |p| p.edge_bevel.stop_at_edge,
             |p, on| p.edge_bevel.stop_at_edge = on,
         )
-        .tip("Side points stop at the far end of their edge instead of running past it"),
+        .tip("Stop the whole chamfer where its new points first meet, or reach the end of an edge"),
     )
     .field(
         check(
@@ -2135,8 +2166,41 @@ fn chamfer_edit_form(f: &mut Form) {
 
 /// Tweak's options (TWK-03, TWK-12, TWK-15/16). Those the spec lists but
 /// that aren't built yet are left out (UIC-117).
-fn tweak_form(p: &Parameters, f: &mut Form) {
+fn tweak_form(p: &Parameters, held: bool, f: &mut Form) {
     use operandi_core::{TweakConnect, TweakMode};
+    // EMV-31..33, EMV-61.
+    let axes: &[(&str, &str)] = if p.uv.is_some() {
+        &[("tweak_u", "Position U"), ("tweak_v", "Position V")]
+    } else {
+        &[
+            ("tweak_x", "Position X"),
+            ("tweak_y", "Position Y"),
+            ("tweak_z", "Position Z"),
+        ]
+    };
+    for (axis, &(key, label)) in axes.iter().enumerate() {
+        let get = move |p: &Parameters| p.delta[axis];
+        let set = move |p: &mut Parameters, v: f64| p.delta[axis] = v;
+        let field = if p.uv.is_some() {
+            plain(key, label, get, set)
+        } else {
+            dist(key, label, get, set)
+        };
+        f.field(
+            field
+                .tip("How far the element you hold has moved since you grabbed it")
+                .enabled_if(held, "Click or drag an element first"),
+        );
+    }
+    f.field(
+        check(
+            "tweak_center_handle",
+            "Center Handle",
+            |p| p.tweak_options.center_handle,
+            |p, on| p.tweak_options.center_handle = on,
+        )
+        .tip("Show the box in the middle of the handle; drag it to move freely"),
+    );
     let modes: Vec<_> = TweakMode::ALL.iter().map(|&m| (m, m.label())).collect();
     // TWK-15: Rigid moves the whole piece, so Range is greyed with it.
     let range_used = p.tweak_options.connect.uses_range();
@@ -2171,6 +2235,17 @@ fn tweak_form(p: &Parameters, f: &mut Form) {
         |p| p.tweak_options.connect,
         |p, c| p.tweak_options.connect = c,
     ));
+    // EMV-01, EMV-61.
+    f.field(
+        check(
+            "tweak_always_raycast",
+            "Always Raycast",
+            |p| p.tweak_options.always_raycast,
+            |p, on| p.tweak_options.always_raycast = on,
+        )
+        .tip("On: grab only what faces you. Off: Wireframe views also grab points and edges on the far side")
+        .enabled_if(p.uv.is_none(), "A UV view has no far side"),
+    );
     let shapes = falloff_panel::shape_fields(
         "tweak_shape",
         falloff_panel::SHAPE,
@@ -2184,10 +2259,21 @@ fn tweak_form(p: &Parameters, f: &mut Form) {
             .map(|s| s.enabled_if(range_used, "Rigid Connections moves without a range"))
             .collect(),
     );
-    let later = "Not built yet (Tweak slice TWK-3)";
-    f.unbuilt("Always Raycast", "on", later)
-        .unbuilt("Mix Mode", "Multiply", later)
-        .note("Hover to see what you'd grab, then drag a vertex, edge or polygon. Range spreads the move to nearby points. Each drag is one undo step; the selection is left alone.");
+    let mixes: Vec<_> = operandi_core::MixMode::ALL
+        .iter()
+        .map(|&m| (m, m.label()))
+        .collect();
+    f.field(
+        pick(
+            "tweak-mix",
+            "Mix Mode",
+            &mixes,
+            |p| p.tweak_options.mix,
+            |p, m| p.tweak_options.mix = m,
+        )
+        .tip("Counts only on a falloff added on top: pick one in the Falloff menu and set the Mix Mode in its section below"),
+    );
+    f.note("Hover to see what you'd grab, then drag a vertex, edge or polygon. Range spreads the move to nearby points. Each drag is one undo step. With something selected, only that moves.");
 }
 
 /// Twist Bevel's panel (twist-bevel-2026-11-15 section 2), rows in the

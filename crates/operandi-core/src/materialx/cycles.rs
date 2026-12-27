@@ -1075,6 +1075,7 @@ impl<'a> Tx<'a> {
                     }
                 }
             }
+            "switch" => self.switch_node(f, el),
             cat @ ("ifgreater" | "ifgreatereq" | "ifequal") => {
                 let cmp = match cat {
                     "ifgreater" => Cmp::Greater,
@@ -1094,6 +1095,32 @@ impl<'a> Tx<'a> {
             }
             _ => self.colour_node(f, el, output),
         }
+    }
+
+    /// MaterialX `switch` (NG-271): `in1` while `which` is below 1, `in2`
+    /// from 1, ... `in10` from 9, as a chain of comparisons and mixes
+    /// (Cycles has no switch). Constant parts fold away.
+    fn switch_node(&mut self, f: usize, el: &'a Element) -> R<Src> {
+        const CHOICES: usize = 10;
+        let n = size_of(&el.ty);
+        let zero = vec![0.; n.max(1)];
+        let name = el.name.as_str();
+        let which = self.inp(f, el, "which", &[0.])?;
+        let mut out = self.inp(f, el, "in1", &zero)?;
+        for k in 1..CHOICES {
+            let next = self.inp(f, el, &format!("in{}", k + 1), &zero)?;
+            if next == out {
+                continue;
+            }
+            let at = self.cond(
+                name,
+                Cmp::GreaterEq,
+                which.clone(),
+                Src::Const(vec![k as f64]),
+            )?;
+            out = self.mix(name, out, next, at, n, false)?;
+        }
+        Ok(out)
     }
 
     /// Remap, smoothstep and the colour conversions.

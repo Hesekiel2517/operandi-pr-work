@@ -26,6 +26,8 @@ Screenshots: made by the offscreen QA harness from a shot list; default Steel th
 Clean room: pages are written only from Operandi's own app, code and behaviour-only specs. Other apps and their makers are never named, quoted, paraphrased or shown. No comparison pages. The build runs the repo's clean-room name check over docs/guide/.
 
 ## 3. Voice and style
+[STYLE.md](STYLE.md) shows how a page should read, with before and after lines. Read it before you write or change a page.
+
 Plain and friendly, leaning neutral. Humour in small doses: at most one light touch per page, in intros and tips, never in numbered steps or reference tables.
 1. Talk to the reader as "you". Present tense. Short sentences.
 2. Lead with what the thing does in one sentence.

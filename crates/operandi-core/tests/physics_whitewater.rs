@@ -158,6 +158,7 @@ fn every_setting_is_set_by_its_name_and_a_range_keeps_its_order() {
         size: 0.5,
         size_random: 0.25,
         shown: [false, true, false],
+        ..Whitewater::default()
     };
     assert_eq!(settings(&e, w), all);
     // operandi.physics.query lists it under the same names.

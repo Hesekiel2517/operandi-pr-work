@@ -42,7 +42,8 @@ A handle that points straight at you is hidden; orbit the view to reach it.
   1 m teapot as a new mesh item at the scene's origin. For an ellipsoid as
   a new item, choose **Item > Primitive > Unit Ellipsoid in New Mesh**.
 - **Control**-click **Ellipsoid** adds a 1 m ellipsoid to the selected mesh, at
-  its origin.
+  its origin. With no mesh selected, it goes into the
+  mesh you selected last, or into a new **Mesh** item if there is none.
 
 ## Properties
 

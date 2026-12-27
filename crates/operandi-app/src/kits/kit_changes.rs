@@ -7,6 +7,7 @@
 //! one job hands it over, so a slow kit gets several changes at once
 //! instead of a growing queue. A look on either side of a kit's own job
 //! tells its edits from the person's.
+use super::kit_state_changes::STATE_KINDS;
 use crate::Operandi;
 use operandi_core::kits::scene_changes::{Cause, Change, KINDS, Watcher};
 use operandi_python::kit_jobs;
@@ -32,6 +33,8 @@ pub(crate) struct KitChanges {
     told: Vec<Change>,
     /// The settings that changed since the last look, by kit.
     settings: BTreeMap<String, BTreeSet<String>>,
+    /// The listened state of `kit_state_changes.rs` as last looked at.
+    pub(crate) states: BTreeMap<&'static str, Value>,
 }
 
 impl KitChanges {
@@ -51,6 +54,11 @@ impl KitChanges {
             let keys = self.settings.entry(kit.to_owned()).or_default();
             keys.insert(key.to_owned());
         }
+    }
+
+    /// Which kinds any kit listens for.
+    pub(crate) fn listened(&self) -> BTreeSet<String> {
+        super::kit_state_changes::union(self.kits.values())
     }
 
     /// `kit` was turned off: it hears nothing more.
@@ -103,12 +111,13 @@ impl KitChanges {
 /// waiting before it; past [`MOST_WAITING`] they all become a "resync".
 fn add(waiting: &mut Vec<Value>, event: Value) {
     const LATEST_ONLY: &[&str] = &["selection_changed", "time_changed", "tool_values"];
+    let latest_only = |kind: &str| LATEST_ONLY.contains(&kind) || STATE_KINDS.contains(&kind);
     if let Some(last) = waiting.last_mut() {
         if last["kind"] == "resync" {
             return;
         }
         let same = last["kind"] == event["kind"] && last["cause"] == event["cause"];
-        if same && LATEST_ONLY.iter().any(|k| event["kind"] == *k) {
+        if same && event["kind"].as_str().is_some_and(latest_only) {
             *last = event;
             return;
         }
@@ -125,6 +134,7 @@ impl Operandi {
     pub(crate) fn kit_listens(&mut self, kit: &str, kinds: &[String]) -> Result<(), String> {
         if kinds.is_empty() {
             self.kit_pythons.changes.forget(kit);
+            self.kit_states_follow();
             return Ok(());
         }
         if !self.kit_is_on(kit) {
@@ -143,6 +153,7 @@ impl Operandi {
         }
         let kinds = kinds.iter().cloned().collect();
         self.kit_pythons.changes.kits.insert(kit.into(), kinds);
+        self.kit_states_follow();
         Ok(())
     }
 
@@ -166,6 +177,10 @@ impl Operandi {
             }
         }
         self.render_changes(&mut found);
+        // Like tool values, these wait for a drag to end.
+        if settled {
+            self.state_changes(&mut found);
+        }
         let changes = &mut self.kit_pythons.changes;
         changes.seen = Some(seen);
         found.append(&mut changes.told);
