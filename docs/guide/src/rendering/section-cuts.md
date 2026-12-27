@@ -11,12 +11,13 @@ A **Section Cut** is a box that cuts a piece out of everything in the render and
 
 Several Section Cuts take away everything that is inside any of them. Hide one with its eye to switch it off. To animate a cut, key the item's position, rotation or scale.
 
-## Give the cut faces one colour
+## Give the cut faces one color
 
-A cut face takes the material of the object it goes through. For the same flat colour on every cut, as in an architectural section:
+A cut face takes the material of the object it goes through. For the same flat color on every cut, as in an architectural section:
 
-1. In the Shader Tree, add a **Group** and set its **Item** to the Section Cut.
-2. Add a **Material** inside the group and set its colour.
+1. In the Shader Tree, click **Add Layer ▾**, open **Special** and pick **Group**.
+2. Set the group's **Item** to the Section Cut.
+3. Add a **Material** layer inside the group and set its color.
 
 To make the faces white whatever the light, set **Diffuse Amount** and **Specular Amount** to 0 and **Luminous Intensity** to 1.
 
