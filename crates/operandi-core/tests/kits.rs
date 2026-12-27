@@ -642,11 +642,15 @@ mod helper_route {
                 .unwrap()
                 .success()
         };
+        // One look that finds it gone settles it: `running` asks twice, so a
+        // zombie reaped in between reads as still running.
         let waited = std::time::Instant::now();
-        while running() && waited.elapsed().as_millis() < 2000 {
+        let mut stopped = !running();
+        while !stopped && waited.elapsed().as_millis() < 2000 {
             std::thread::sleep(std::time::Duration::from_millis(20));
+            stopped = !running();
         }
-        assert!(!running(), "the helper's worker {pid} still runs");
+        assert!(stopped, "the helper's worker {pid} still runs");
     }
 
     #[test]

@@ -225,10 +225,7 @@ impl Out<'_> {
                 .push(format!("{}: image adjustments left out", layer.name));
         }
         let path = Path::new(&pic.path);
-        let file = path
-            .strip_prefix(self.folder)
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| pic.path.clone());
+        let file = super::written_path(path, self.folder);
         let space = self.space_of(&pic.path, colour && !normal);
         let texcoord = self.placement(layer, t);
         let channel = match s.swizzle {

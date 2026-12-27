@@ -73,7 +73,9 @@ pub(crate) fn control_command(tab: &str, label: &str) -> Option<&'static str> {
         "Cancel" => Some("operandi.physics.cancel"),
         "Clear Cache" => Some("operandi.physics.clearCache"),
         "Bake to Keys" => Some("operandi.physics.bake"),
-        "Freeze Simulation" if tab == crate::physics_cloth_ui::CLOTH_TAB => {
+        "Freeze Simulation" | "Duplicate and Freeze"
+            if tab == crate::physics_cloth_ui::CLOTH_TAB =>
+        {
             Some("operandi.physics.cloth.freeze")
         }
         "Freeze Simulation" => Some("operandi.physics.replicas.freeze"),
