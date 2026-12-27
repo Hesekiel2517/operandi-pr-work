@@ -136,7 +136,7 @@ impl Editing {
 
     /// Reads the text again after a change, for what the nodes declare.
     pub(super) fn refresh(&mut self) -> Result<()> {
-        self.doc = parse(&self.source.text())?;
+        self.doc = parse(&self.source.text())?.into();
         Ok(())
     }
 
