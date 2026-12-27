@@ -70,6 +70,14 @@ pub fn defaults(category: &str) -> BTreeMap<String, Port> {
     out
 }
 
+/// Every bundled node definition: the shaders' and the standard library's.
+pub(super) fn all_defs() -> impl Iterator<Item = &'static Element> {
+    library()
+        .iter()
+        .chain(std::iter::once(standard_defs()))
+        .flat_map(|d| d.all("nodedef"))
+}
+
 /// MaterialX 1.39.4's standard library definitions (`stdlib_defs.mtlx`).
 fn standard_defs() -> &'static Document {
     static DEFS: OnceLock<Document> = OnceLock::new();

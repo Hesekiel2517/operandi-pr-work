@@ -24,6 +24,12 @@ Material Group drawn as boxes and wires that can be edited.
   (keys `layer:`, `mix:`, `level:output`, `free:<name>`; typed ports), and
   `material_graph_query.rs`: the `operandi.graph.*` reading commands on a
   material level (#1398).
+- `graph_layer_edit.rs`: edits of a Node Material's own MaterialX graph
+  (`ShaderTreeEdit::Graph`): values, checked against what the
+  nodes declare, with a reason for each refusal. A drag sends
+  `Gesture::Start`, then `Continue`, and `CancelGraphDrag` on Escape
+  (`../editor/graph_drag.rs`). `graph_layer_commands.rs` is the same for
+  scripts (`operandi.graph.set level:mtlx:<id>`).
 - `material_parts.rs`: part wires on a Material Group's board (plan 3.3,
   NG-270): a colour, UV or vector port splits into r g b (a), u v,
   x y z (w); a wire end names a part after a dot (`fg.r`,

@@ -615,6 +615,10 @@ pub fn roll_back(e: &mut Editor, start: Start) {
 
 /// Runs an edit headless: its lines, then one undo step (NG-354).
 pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<crate::Command>, String> {
+    // A Node Material's graph: its own edits, not rig lines.
+    if let Some(done) = crate::nodes::graph_layer_commands::run(e, name, a) {
+        return done.map(|()| None);
+    }
     let plan = plan(e, name, a).ok_or_else(|| format!("Unknown graph edit {name}"))??;
     e.history.ran_lines.clear();
     e.history.recorded_as = None;

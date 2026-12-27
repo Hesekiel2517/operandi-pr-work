@@ -431,6 +431,10 @@ impl<'a> Cutter<'a> {
     }
 }
 
+fn no_node(at: &NodeAt) -> String {
+    format!("There's no node {} in this graph", at.name)
+}
+
 /// Whether a tag stands for something other than a node.
 fn not_a_node(category: &str) -> bool {
     matches!(category, "input" | "output" | "token")
@@ -529,40 +533,39 @@ impl Source {
     }
 
     /// Gives node `at`'s input `name` (of type `ty`) the value `value`, as
-    /// MaterialX writes it, or with `None` takes its own value away, so its
-    /// definition's default applies. A wire into the input stays; so does
-    /// everything else the input says.
-    pub fn set_value(
-        &mut self,
-        at: &NodeAt,
-        name: &str,
-        ty: &str,
-        value: Option<&str>,
-    ) -> Result<()> {
+    /// MaterialX writes it. Everything else the input says stays.
+    pub fn set_value(&mut self, at: &NodeAt, name: &str, ty: &str, value: &str) -> Result<()> {
         if ty == "filename" {
             // A picture path would otherwise be read with a prefix from
             // further up in front of it.
             self.fold_prefixes();
         }
         let indent = self.indent(at.nodegraph.as_deref());
-        let node = self
-            .node_mut(at)
-            .ok_or_else(|| format!("There's no node {} in this graph", at.name))?;
-        match (node.port_mut("input", name), value) {
-            (Some(p), Some(v)) => p.set_attr("value", v),
-            (None, Some(v)) => {
-                let new = Element::new("input", &[("name", name), ("type", ty), ("value", v)]);
+        let node = self.node_mut(at).ok_or_else(|| no_node(at))?;
+        match node.port_mut("input", name) {
+            Some(p) => p.set_attr("value", value),
+            None => {
+                let new = Element::new("input", &[("name", name), ("type", ty), ("value", value)]);
                 node.insert(new, &["input"], &indent);
             }
-            (Some(p), None) => {
-                p.remove_attr("value");
-                // What only said the value goes with it.
-                let says_more = |a: &Attr| !matches!(a.name.as_str(), "name" | "type");
-                if !p.attrs.iter().any(says_more) && p.body.is_none() {
-                    node.remove(|e| e.category() == "input" && e.name() == name);
+        }
+        Ok(())
+    }
+
+    /// Gives node `at`'s input `name` its definition's `default` again: the
+    /// input goes, so the definition speaks. One that says more than its
+    /// value (a slider's range) stays with the default written in it,
+    /// because MaterialX wants every input to have a value or a wire.
+    pub fn reset_value(&mut self, at: &NodeAt, name: &str, default: Option<&str>) -> Result<()> {
+        let node = self.node_mut(at).ok_or_else(|| no_node(at))?;
+        if let Some(p) = node.port_mut("input", name) {
+            let only = |a: &Attr| matches!(a.name.as_str(), "name" | "type" | "value");
+            match default {
+                Some(v) if !(p.attrs.iter().all(only) && p.body.is_none()) => {
+                    p.set_attr("value", v);
                 }
+                _ => node.remove(|e| e.category() == "input" && e.name() == name),
             }
-            (None, None) => {}
         }
         Ok(())
     }
