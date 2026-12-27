@@ -72,7 +72,7 @@ impl Operandi {
         if self.painting.brush.tool.is_none() {
             return;
         }
-        let Some(image) = self.current_image() else {
+        let Some(image) = self.paint_target_image() else {
             return;
         };
         let Some(px) = self.editor.scene.paint.buffers.get(&image) else {
