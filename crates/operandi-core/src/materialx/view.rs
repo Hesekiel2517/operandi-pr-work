@@ -58,6 +58,8 @@ struct View<'a> {
     nodes: Vec<GraphNode>,
     links: Vec<GraphLink>,
     done: BTreeMap<String, String>,
+    /// The nodegraph outputs being followed: one met again is a loop.
+    following: Vec<(String, String)>,
 }
 
 impl<'a> View<'a> {
@@ -86,7 +88,14 @@ impl<'a> View<'a> {
                 Some(o) => g.outputs.iter().find(|q| &q.name == o),
                 None => g.outputs.first(),
             }?;
-            return self.source(Scope::Graph(g), out);
+            let key = (g.name.clone(), out.name.clone());
+            if self.following.contains(&key) {
+                return None;
+            }
+            self.following.push(key);
+            let from = self.source(Scope::Graph(g), out);
+            self.following.pop();
+            return from;
         }
         let n = p.nodename.as_deref()?;
         let name = self.node(scope, n)?;
@@ -157,6 +166,7 @@ pub fn graph(doc: &Document, material: Option<&str>) -> Result<GraphMaterial> {
         nodes: Vec::new(),
         links: Vec::new(),
         done: BTreeMap::new(),
+        following: Vec::new(),
     };
     let out = v.box_of(Scope::Top, mat, mat.name.clone());
     v.nodes.push(out);
