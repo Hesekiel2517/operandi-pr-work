@@ -21,7 +21,8 @@ from the shader tree) and streams progressive renders back.
   surfaces are diced, and through which camera).
 - `src/snapshot.rs`: the render snapshot ("ORS") for renderer kits;
   `src/snapshot_network.rs`: its materials as standard MaterialX nodes,
-  which Hydra renderers draw.
+  which Hydra renderers draw. `src/snapshot_displacement.rs`: its
+  displaced meshes, already split and moved.
 - `src/surface_export.rs`: one item's polygons as render meshes, grouped by shader tree surface.
 - `src/kit_renderer.rs`, `kit_outputs.rs`: outside renderers through kits.
 - `src/volumes.rs`: smoke, fire and VDB Volumes as Cycles volumes (OpenVDB

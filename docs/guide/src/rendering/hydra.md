@@ -199,8 +199,15 @@ render's notes instead of guessing. Things to expect there:
   such as Noise and Checker, varying gradients, occlusion): one of these
   makes the whole material simplified. Each value becomes a plain one or
   a single image map, and the notes name the material.
-- **Bump and displacement** aren't drawn. The notes name the materials
-  that have them.
+- **Bump** is drawn at the depth Cycles gives it, except on materials
+  that are simplified (the one above, and the Mac's below).
+- **Displacement** moves the surface before Storm gets it, cut as finely
+  as **Settings > Geometry** says. A picture or a vertex map can drive it.
+  Three things differ from Cycles: a surface that would need more than
+  about four million triangles is cut more coarsely (the notes give the
+  size); a live view cuts coarser than a final render; and a height that
+  depends on the view or on nearby surfaces is only partly followed.
+- **Displacement inside a Node Material's graph** isn't drawn.
 - **Node Materials kept as MaterialX graphs** (an imported material
   whose network Operandi can't turn into layers) are drawn whole when
   they cover the surface.

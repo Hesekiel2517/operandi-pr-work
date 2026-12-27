@@ -15,6 +15,7 @@
 //! nodes, a nodegraph inside a nodegraph, custom nodes inside custom
 //! nodes) is refused with the reason.
 use super::doc::{Document, Element, Port};
+use super::tree_standard;
 use crate::Scene;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -551,8 +552,24 @@ pub fn tree_network(
     name: &str,
     free: Option<&crate::node_view::GroupNodes>,
 ) -> Result<(Network, Vec<String>), String> {
-    let (text, notes) = crate::materialx::tree_standard::document_with(surface, scene, name, free)?;
-    let doc = crate::materialx::doc::parse(&text)?;
+    let (text, notes) = tree_standard::document_with(surface, scene, name, free)?;
+    Ok((network_of(&text, scene)?, notes))
+}
+
+/// [`tree_network`] for a renderer drawing a render snapshot, bump
+/// included (`tree_standard::document_for_renderer`).
+pub fn renderer_network(
+    scene: &Scene,
+    surface: &crate::shader_eval::Principled,
+    name: &str,
+) -> Result<(Network, Vec<String>), String> {
+    let (text, notes) = tree_standard::document_for_renderer(surface, scene, name)?;
+    Ok((network_of(&text, scene)?, notes))
+}
+
+/// The one material of the document `text`.
+fn network_of(text: &str, scene: &Scene) -> Result<Network, String> {
+    let doc = crate::materialx::doc::parse(text)?;
     let material = doc
         .all("surfacematerial")
         .next()
@@ -561,7 +578,7 @@ pub fn tree_network(
         .clone();
     let mut net = flat_network(&doc, &material, Path::new(""))?;
     scene_pictures(scene, &mut net);
-    Ok((net, notes))
+    Ok(net)
 }
 
 /// The network as JSON: what the USD bridge (`ou_define_network`) and a

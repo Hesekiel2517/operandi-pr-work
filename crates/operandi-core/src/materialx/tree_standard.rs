@@ -8,11 +8,12 @@
 //! table (`openpbr::cycles_target`). What OpenPBR has no input for here
 //! (the Shader's visibility, alpha type and fog, bump heights,
 //! displacement, rounded edges, a Node Material layer, the inside volume,
-//! material-value outputs) is listed in the notes. A surface using a node
+//! material-value outputs) is listed in the notes. The document for
+//! renderers has the bump heights too (tree_relief.rs). A surface using a node
 //! with no standard version yet (procedural patterns...) is refused,
 //! naming it.
 use super::doc::{self, Element, Port};
-use super::{tree, tree_library, write};
+use super::{tree, tree_library, tree_relief, write};
 use crate::Result;
 use crate::Scene;
 use crate::openpbr::{NANOMETRES_PER_MICROMETRE, STRENGTH_PER_NIT};
@@ -84,10 +85,11 @@ fn num(v: f64) -> String {
 
 /// The OpenPBR surface under construction, and the conversion nodes it
 /// needs.
-struct Surface<'a> {
-    nodes: String,
+pub(super) struct Surface<'a> {
+    pub(super) nodes: String,
     n: usize,
-    inputs: Vec<(String, String, String)>,
+    /// OpenPBR's inputs: name, type and what they read.
+    pub(super) inputs: Vec<(String, String, String)>,
     source: &'a Element,
 }
 
@@ -102,11 +104,11 @@ impl Surface<'_> {
         };
         self.inputs.push((to.into(), ty.into(), attr));
     }
-    fn fresh(&mut self, what: &str) -> String {
+    pub(super) fn fresh(&mut self, what: &str) -> String {
         self.n += 1;
         format!("surface_{what}{}", self.n)
     }
-    fn colour(&mut self, port: &Port, factor: f64) -> String {
+    pub(super) fn colour(&mut self, port: &Port, factor: f64) -> String {
         match (&port.nodename, &port.value) {
             (Some(n), _) if factor == 1. => format!("nodename=\"{n}\""),
             (Some(n), _) => {
@@ -127,7 +129,7 @@ impl Surface<'_> {
         }
     }
     /// A scalar input: the colour's first component (scalars are grey).
-    fn float(&mut self, port: &Port, factor: f64) -> String {
+    pub(super) fn float(&mut self, port: &Port, factor: f64) -> String {
         match (&port.nodename, &port.value) {
             (Some(n), _) => {
                 let name = self.fresh("x");
@@ -156,7 +158,7 @@ impl Surface<'_> {
             (None, None) => "value=\"0\"".into(),
         }
     }
-    fn port(&self, name: &str) -> Option<&Port> {
+    pub(super) fn port(&self, name: &str) -> Option<&Port> {
         self.source.input(name)
     }
 }
@@ -361,14 +363,7 @@ fn see_through(s: &mut Surface, p: &Principled, notes: &mut Vec<String>) {
 
 /// The normal map as OpenPBR's normal.
 fn normal_map(s: &mut Surface) {
-    if let Some(port) = s.port("normal_map").cloned() {
-        let v = s.fresh("normal_in");
-        let map = s.fresh("normalmap");
-        let src = s.colour(&port, 1.);
-        let _ = write!(
-            s.nodes,
-            "  <convert name=\"{v}\" type=\"vector3\">\n    <input name=\"in\" type=\"color3\" {src} />\n  </convert>\n  <normalmap name=\"{map}\" type=\"vector3\">\n    <input name=\"in\" type=\"vector3\" nodename=\"{v}\" />\n  </normalmap>\n"
-        );
+    if let Some(map) = normal_map_node(s) {
         s.inputs.push((
             "geometry_normal".into(),
             "vector3".into(),
@@ -377,11 +372,25 @@ fn normal_map(s: &mut Surface) {
     }
 }
 
-/// What `p` has that isn't carried.
-fn left_out(p: &Principled) -> Vec<String> {
+/// The node giving the world normal of the surface's normal map.
+pub(super) fn normal_map_node(s: &mut Surface) -> Option<String> {
+    let port = s.port("normal_map").cloned()?;
+    let v = s.fresh("normal_in");
+    let map = s.fresh("normalmap");
+    let src = s.colour(&port, 1.);
+    let _ = write!(
+        s.nodes,
+        "  <convert name=\"{v}\" type=\"vector3\">\n    <input name=\"in\" type=\"color3\" {src} />\n  </convert>\n  <normalmap name=\"{map}\" type=\"vector3\">\n    <input name=\"in\" type=\"vector3\" nodename=\"{v}\" />\n  </normalmap>\n"
+    );
+    Some(map)
+}
+
+/// What `p` has that isn't carried in a document for `reader`.
+fn left_out(p: &Principled, reader: Reader) -> Vec<String> {
+    let kept = reader == Reader::Files;
     let left_out = [
-        (p.bump.is_some(), "bump heights"),
-        (p.displacement.is_some(), "displacement"),
+        (kept && p.bump.is_some(), "bump heights"),
+        (kept && p.displacement.is_some(), "displacement"),
         (p.rounded_edge.is_some(), "rounded edges"),
         (
             p.absorption.is_some() || p.scatter.is_some(),
@@ -404,6 +413,19 @@ fn left_out(p: &Principled) -> Vec<String> {
         .collect()
 }
 
+/// Who a document is written for.
+#[derive(Clone, Copy, PartialEq)]
+enum Reader {
+    /// Files: USD and `.mtlx` export, and Operandi reading them back.
+    Files,
+    /// A renderer drawing it now, from a render snapshot. The snapshot's
+    /// triangles are displaced already (displaced_mesh.rs), and bump goes
+    /// in as the nodes that tilt the normal. Files leave bump out because
+    /// Operandi would read those nodes back as something else (its Cycles
+    /// form makes a Bump node of `heighttonormal`).
+    Renderer,
+}
+
 /// Surface `p` as a standalone standard MaterialX document named `name`,
 /// with notes on what it leaves out.
 pub fn document(p: &Principled, scene: &Scene, name: &str) -> Result<(String, Vec<String>)> {
@@ -417,6 +439,27 @@ pub fn document_with(
     scene: &Scene,
     name: &str,
     free: Option<&crate::node_view::GroupNodes>,
+) -> Result<(String, Vec<String>)> {
+    write_document(p, scene, name, free, Reader::Files)
+}
+
+/// [`document`] for a renderer that draws a render snapshot: with the
+/// surface's bump heights, and nothing said of displacement, which is in
+/// the snapshot's triangles.
+pub fn document_for_renderer(
+    p: &Principled,
+    scene: &Scene,
+    name: &str,
+) -> Result<(String, Vec<String>)> {
+    write_document(p, scene, name, None, Reader::Renderer)
+}
+
+fn write_document(
+    p: &Principled,
+    scene: &Scene,
+    name: &str,
+    free: Option<&crate::node_view::GroupNodes>,
+    reader: Reader,
 ) -> Result<(String, Vec<String>)> {
     let text = tree::write(p, scene, name);
     let d = doc::parse(&text)?;
@@ -457,8 +500,11 @@ pub fn document_with(
             "value=\"true\"".into(),
         ));
     }
-    normal_map(&mut s);
-    notes.extend(left_out(p));
+    match reader {
+        Reader::Files => normal_map(&mut s),
+        Reader::Renderer => tree_relief::add(&mut s, p.coat_bump),
+    }
+    notes.extend(left_out(p, reader));
     let mut out = String::from("<?xml version=\"1.0\"?>\n<materialx version=\"1.39\">\n");
     // The definitions and implementations of the operandi_* nodes used.
     for cat in &used {
