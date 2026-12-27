@@ -1,7 +1,8 @@
 //! What a frame of a talking head costs: a keyed Morph Influence per
 //! expression on a head-sized mesh, split into reading the keys, adding up
-//! the morphs, and the frame that draws the moved mesh (a tester's slow
-//! face, 2026-12-27). Synthetic: no scene file is read.
+//! the morphs, and the frame that draws the moved mesh, against one that
+//! only turns the view (a tester's slow face, 2026-12-27). Synthetic: no
+//! scene file is read.
 //! `cargo test --release -p operandi-app morph_frames -- --ignored --nocapture`
 use crate::perf_drags_tests::{Bench, ms, report};
 use crate::*;
@@ -87,6 +88,15 @@ fn morph_frames() {
         let (b, mut a) = head(morphs, subdivided).expect("graphics device");
         let mut still: Vec<f64> = (0..FRAMES).map(|_| b.frame(&mut a, vec![])).collect();
         report(&format!("{name}/still_frame"), &mut still);
+        // Turning the view draws the same mesh again: what is left of a
+        // moved frame past this is the mesh made ready and sent.
+        let mut turned: Vec<f64> = (0..FRAMES)
+            .map(|_| {
+                a.camera.yaw += 0.01;
+                b.frame(&mut a, vec![])
+            })
+            .collect();
+        report(&format!("{name}/turned_frame"), &mut turned);
         let (mut keys, mut shape, mut draw) = (Vec::new(), Vec::new(), Vec::new());
         for f in 1..=FRAMES {
             let t = std::time::Instant::now();
