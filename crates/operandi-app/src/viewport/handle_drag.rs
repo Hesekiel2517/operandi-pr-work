@@ -521,10 +521,7 @@ impl Operandi {
         };
         // The step so far is kept before the centre moves, so the snap
         // below sees the mesh as it now is.
-        if self.editor.session.live.as_ref().is_some_and(|l| l.applied) {
-            self.run(Command::Drop);
-            self.activate(tool);
-        }
+        self.keep_drags_before_press(tool);
         // SN-12: the new center snaps (Rotate's and Scale's centre too).
         let snap = if snapped {
             self.snap_placed_center(point, pos, r)
@@ -568,11 +565,8 @@ impl Operandi {
         if context != self.editor.action_context {
             // Extend keeps editing its current extension when its frame
             // changes, as when choosing an Action Center from the menu.
-            if tool != Tool::EdgeExtend
-                && self.editor.session.live.as_ref().is_some_and(|l| l.applied)
-            {
-                self.run(Command::Drop);
-                self.activate(tool);
+            if tool != Tool::EdgeExtend {
+                self.keep_drags_before_press(tool);
             }
             return self.run_ok(Command::ActionContext(context));
         }
@@ -592,16 +586,30 @@ impl Operandi {
             self.status = "Element falloff: press on a vertex, edge or polygon".into();
             return input::GestureKind::Blocked;
         };
-        if self.editor.session.live.as_ref().is_some_and(|l| l.applied) {
-            self.run(Command::Drop);
-            self.activate(tool);
-        }
+        self.keep_drags_before_press(tool);
+        // The pick changes the weights; the last drag keeps its own.
+        self.editor.forget_transform_step();
         if !self.run_ok(Command::FalloffElementPick(Some(pick.grab)))
             || !self.run_ok(Command::SetActionCenter(pick.at))
         {
             return input::GestureKind::Blocked;
         }
         self.free_transform_drag(tool)
+    }
+    /// Keep what `tool` has done before a press moves its centre or its
+    /// falloff. A tool preset (Soft Drag) stays open: dropping it would
+    /// leave the plain tool, without its falloff (#2721).
+    pub(super) fn keep_drags_before_press(&mut self, tool: Tool) {
+        if !self.editor.session.live.as_ref().is_some_and(|l| l.applied) {
+            return;
+        }
+        if tool.transforms_items() && self.editor.session.preset.is_some() {
+            self.run(Command::CommitTransformStep);
+            self.editor.forget_transform_step();
+        } else {
+            self.run(Command::Drop);
+            self.activate(tool);
+        }
     }
     /// Start a free drag of the live transform tool, as if its center
     /// handle were grabbed (Scale: uniform scale).
