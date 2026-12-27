@@ -349,19 +349,19 @@ fn a_refused_edit_says_why_and_changes_nothing() {
     for (line, why) in [
         (
             "connect from:free:Times.out to:free:Mix.fg",
-            "That wire would make a loop: Mix already feeds Times",
+            "That wire would make a loop",
         ),
         (
             "connect from:free:Mix.out.r to:free:Mix.mix",
-            "That wire would make a loop: Mix already feeds Mix",
+            "That wire would make a loop",
         ),
         (
             "connect from:free:Noise.out to:free:Mix.mix",
-            "Noise's out gives a color3 and Mix's mix takes a float",
+            "A color3 output can't drive a float input",
         ),
         (
             "connect from:free:Fine.out to:free:Mix.fg",
-            "Fine's out gives a float and Mix's fg takes a color3",
+            "A float output can't drive a color3 input",
         ),
         (
             "connect from:free:Gone.out to:free:Mix.mix",
@@ -421,6 +421,44 @@ fn can_connect_gives_the_edits_own_answer() {
     let no = ask("free:Times.out", "free:Mix.bg");
     assert_eq!(
         no["reason"],
-        "That wire would make a loop: Mix already feeds Times"
+        "That wire would make a loop"
     );
+}
+
+#[test]
+fn the_inside_of_a_group_wires_to_its_own_ports() {
+    let (mut e, id) = editor();
+    let inside = |e: &mut Editor, rest: &str| {
+        let (verb, args) = rest.split_once(' ').unwrap();
+        let line = format!("operandi.graph.{verb} level:mtlxgroup:{id}-n0 {args}");
+        let done = crate::command_line::run_line(e, &line).expect("a command");
+        done.map(|_| ()).map_err(|why| format!("{line}: {why}"))
+    };
+    let sum = |e: &Editor| doc(e).element("Rough").unwrap().child("Sum").unwrap().clone();
+    let out = |e: &Editor| doc(e).element("Rough").unwrap().outputs[0].clone();
+    inside(&mut e, "connect from:level:input.base to:free:Sum.in2").unwrap();
+    let in2 = sum(&e).input("in2").cloned().unwrap();
+    assert_eq!((in2.interfacename.as_deref(), in2.value), (Some("base"), None));
+    inside(&mut e, "disconnect to:free:Sum.in2").unwrap();
+    assert_eq!(graph(&e).text, GRAPH);
+    // A new node inside, and a wire to the group's output.
+    inside(&mut e, "add kind:constant:float").unwrap();
+    let name = e.command_note.clone().unwrap().replace("Added free:", "");
+    inside(&mut e, &format!("connect from:free:{name}.out to:level:output.out")).unwrap();
+    assert_eq!(out(&e).nodename, Some(name));
+    assert!(graph(&e).unsupported().is_empty());
+    inside(&mut e, "disconnect to:level:output.out").unwrap();
+    assert_eq!(out(&e).nodename, None);
+    for rest in [
+        "delete nodes:{level:output}",
+        "place nodes:{level:input} along:1 across:1",
+        "connect from:free:Sum.out to:level:input.base",
+        "connect from:level:output.out to:free:Sum.in1",
+        "connect from:free:Sum.out to:level:output.gone",
+        "connect from:free:Mix.out to:level:output.out",
+    ] {
+        let before = graph(&e).text.clone();
+        inside(&mut e, rest).unwrap_err();
+        assert_eq!(graph(&e).text, before, "{rest}");
+    }
 }

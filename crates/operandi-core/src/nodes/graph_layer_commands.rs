@@ -5,6 +5,9 @@
 //! result, the same undo step and the same refusals.
 use super::graph_layer_edit::{Gesture, GraphEdit};
 use super::graph_layer_wires::ADD_LABEL;
+use super::material_graph::OUTPUT_KEY;
+use super::mtlx_graph::{self, Address, to_mtlx_place};
+use super::mtlx_graph_query;
 use crate::materialx::source::NodeAt;
 use crate::shader_tree::{ShaderTree, ShaderTreeEdit};
 use crate::{Command, Editor};
@@ -12,93 +15,26 @@ use serde_json::{Value, json};
 
 type Args = serde_json::Map<String, Value>;
 
-/// One MaterialX position unit in canvas units, across and down: a node
-/// with the gap after it. The commands and the Schematic speak canvas units.
-const UNIT: [f64; 2] = [220., 120.];
-
-/// The graph a level shows, and the node graph inside it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GraphLevel {
-    pub graph: u64,
-    pub nodegraph: Option<String>,
-    /// The material the graph ends in: the level's `level:output`.
-    pub material: String,
+/// The level a line works on.
+pub struct Level<'a> {
+    tree: &'a ShaderTree,
+    pub address: Address,
 }
 
 /// The level argument as a MaterialX graph's; `None` when it names another
 /// kind of level.
-pub fn level(tree: &ShaderTree, a: &Args) -> Option<Result<GraphLevel, String>> {
-    let text = a.get("level")?.as_str()?.trim();
-    let (domain, id) = text.split_once(':')?;
-    if !matches!(domain, "mtlx" | "mtlxgroup") {
-        return None;
-    }
-    let (id, step) = match id.split_once('-') {
-        Some((id, step)) => (id, Some(step)),
-        None => (id, None),
-    };
-    Some(find(tree, domain, id, step).ok_or_else(|| format!("There is no level {text}")))
+pub fn level<'a>(tree: &'a ShaderTree, a: &Args) -> Option<Result<Level<'a>, String>> {
+    let address = mtlx_graph_query::level_of(a)?;
+    Some(address.map(|address| Level { tree, address }))
 }
 
-fn find(tree: &ShaderTree, domain: &str, id: &str, step: Option<&str>) -> Option<GraphLevel> {
-    let graph = id.parse().ok()?;
-    if (domain == "mtlxgroup") != step.is_some() {
-        return None;
-    }
-    let nodegraph = match step {
-        None => None,
-        Some(s) => {
-            let at: usize = s.strip_prefix('n')?.parse().ok()?;
-            Some(nodegraphs(tree, graph)?.get(at)?.clone())
-        }
-    };
-    let stored = tree.node_graphs.get(graph);
-    let material = stored
-        .and_then(|g| g.materialx.as_ref())
-        .map(|m| m.material.clone())
-        .unwrap_or_default();
-    Some(GraphLevel {
-        graph,
-        nodegraph,
-        material,
-    })
-}
-
-/// The node graphs of graph `graph`, in the order its view shows them: the
-/// `k` of a level's address.
-fn nodegraphs(tree: &ShaderTree, graph: u64) -> Option<Vec<String>> {
-    let stored = tree.node_graphs.get(graph)?.materialx.as_ref()?;
-    let doc = stored.document().ok()?;
-    let view = crate::materialx::view::graph(&doc, Some(&stored.material)).ok()?;
-    let mut out: Vec<String> = Vec::new();
-    for (g, _) in view.nodes.iter().filter_map(|n| n.name.split_once('/')) {
-        if !out.iter().any(|x| x == g) {
-            out.push(g.to_string());
-        }
-    }
-    Some(out)
-}
-
-impl GraphLevel {
+impl Level<'_> {
     /// The node a key names on this level: `free:<name>`, `group:<name>` for
-    /// a node graph, or `level:output` for the material.
+    /// a node graph, `level:output` for the material. Inside a group
+    /// `level:input` and `level:output` are the group's own ports.
     pub fn node(&self, key: &str) -> Result<NodeAt, String> {
-        if key == "level:output" && self.nodegraph.is_none() {
-            return Ok(NodeAt::top(&self.material));
-        }
-        let name = key
-            .strip_prefix("free:")
-            .or_else(|| key.strip_prefix("group:"))
-            .filter(|n| !n.is_empty())
-            .ok_or_else(|| {
-                format!(
-                    "There's no node {key} on this level: nodes are free:<name> or group:<name>"
-                )
-            })?;
-        Ok(NodeAt {
-            nodegraph: self.nodegraph.clone(),
-            name: name.to_string(),
-        })
+        let (nodegraph, name) = mtlx_graph::locate(self.tree, &self.address, key)?;
+        Ok(NodeAt { nodegraph, name })
     }
 
     /// `<key>.<port>` as a node and its port. MaterialX names have no dots.
@@ -169,13 +105,8 @@ fn numbers(a: &Args, k: &str) -> Result<Vec<f64>, String> {
         .collect()
 }
 
-/// A canvas place in MaterialX units.
-fn to_units(along: f64, across: f64) -> [f64; 2] {
-    [along / UNIT[0], across / UNIT[1]]
-}
-
 /// `graph.add kind:<category>:<type>`, as `graph.kinds` lists them.
-fn add(a: &Args, at: &GraphLevel) -> Result<GraphEdit, String> {
+fn add(a: &Args, at: &Level) -> Result<GraphEdit, String> {
     let kind = need(a, "kind", "a node kind, graph.kinds lists them")?;
     let kind = kind.strip_prefix("free:").unwrap_or(kind);
     let (category, ty) = kind
@@ -184,13 +115,13 @@ fn add(a: &Args, at: &GraphLevel) -> Result<GraphEdit, String> {
     let place = match (a.get("along"), a.get("across")) {
         (None, None) => [0., 0.],
         (Some(_), Some(_)) => match (&numbers(a, "along")?[..], &numbers(a, "across")?[..]) {
-            ([x], [y]) => to_units(*x, *y),
+            ([x], [y]) => to_mtlx_place([*x, *y]),
             _ => return Err("Give one along and one across".into()),
         },
         _ => return Err("Give both along and across, or neither".into()),
     };
     Ok(GraphEdit::Add {
-        nodegraph: at.nodegraph.clone(),
+        nodegraph: at.node(OUTPUT_KEY)?.nodegraph,
         category: category.into(),
         ty: ty.into(),
         name: a.get("name").and_then(Value::as_str).map(String::from),
@@ -198,7 +129,7 @@ fn add(a: &Args, at: &GraphLevel) -> Result<GraphEdit, String> {
     })
 }
 
-fn place(a: &Args, at: &GraphLevel) -> Result<GraphEdit, String> {
+fn place(a: &Args, at: &Level) -> Result<GraphEdit, String> {
     let nodes = list(a, "nodes", "{free:Noise,free:Mix}")?;
     let (along, across) = (numbers(a, "along")?, numbers(a, "across")?);
     if along.len() != nodes.len() || across.len() != nodes.len() {
@@ -207,12 +138,12 @@ fn place(a: &Args, at: &GraphLevel) -> Result<GraphEdit, String> {
     let places = nodes.iter().zip(along.iter().zip(&across));
     Ok(GraphEdit::Move(
         places
-            .map(|(n, (x, y))| Ok((at.node(n)?, to_units(*x, *y))))
+            .map(|(n, (x, y))| Ok((at.node(n)?, to_mtlx_place([*x, *y]))))
             .collect::<Result<_, String>>()?,
     ))
 }
 
-fn connect(a: &Args, at: &GraphLevel) -> Result<GraphEdit, String> {
+fn connect(a: &Args, at: &Level) -> Result<GraphEdit, String> {
     let (from, output) = at.port(need(a, "from", "an output, <node>.<port>")?)?;
     let (to, input) = at.port(need(a, "to", "an input, <node>.<port>")?)?;
     Ok(GraphEdit::Connect {
@@ -224,7 +155,7 @@ fn connect(a: &Args, at: &GraphLevel) -> Result<GraphEdit, String> {
 }
 
 /// The edit a line asks for on `at`.
-fn edit(name: &str, a: &Args, at: &GraphLevel) -> Result<GraphEdit, String> {
+fn edit(name: &str, a: &Args, at: &Level) -> Result<GraphEdit, String> {
     match name {
         "operandi.graph.set" => {
             let (node, input) = at.port(need(a, "port", "an input, <node>.<port>")?)?;
@@ -264,10 +195,11 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Option<Result<(), String>> {
         Ok(at) => at,
         Err(reason) => return Some(Err(reason)),
     };
-    Some(edit(name, a, &at).and_then(|edit| {
+    let (graph, edit) = (at.address.graph, edit(name, a, &at));
+    Some(edit.and_then(|edit| {
         let adds = matches!(edit, GraphEdit::Add { .. });
         e.dispatch(Command::ShaderTree(ShaderTreeEdit::Graph {
-            graph: at.graph,
+            graph,
             edit,
             gesture: Gesture::Once,
         }))?;
@@ -290,7 +222,7 @@ pub fn can_connect(e: &Editor, a: &Args) -> Option<Result<Value, String>> {
     };
     Some(connect(a, &at).map(|edit| {
         let text = |k: &str| a.get(k).and_then(Value::as_str).unwrap_or_default().trim();
-        match tree.clone().edit_graph(at.graph, &edit) {
+        match tree.clone().edit_graph(at.address.graph, &edit) {
             Ok(_) => json!({
                 "ok": true,
                 "line": format!(

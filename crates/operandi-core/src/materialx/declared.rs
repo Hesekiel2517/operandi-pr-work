@@ -3,6 +3,8 @@
 //! Editing a graph asks this before it changes an input.
 use super::doc::{Document, Element, Port};
 use super::stdlib;
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 /// The type of a node with several outputs.
 pub const MULTI_OUTPUT: &str = "multioutput";
@@ -27,63 +29,109 @@ impl Declared {
     }
 }
 
-/// Every definition there is, the document's own first.
-fn every_def(doc: &Document) -> impl Iterator<Item = &Element> {
-    // The bundled ones live for ever; here they are lent as the others are.
-    let bundled = stdlib::all_defs().map(|d| -> &Element { d });
-    doc.all("nodedef").chain(bundled)
+/// One definition with everything it inherits.
+struct Definition {
+    ports: Declared,
+    version: Option<String>,
+    is_default: bool,
 }
 
-/// Every definition a node of category `node` can mean.
-fn defs<'a>(doc: &'a Document, node: &'a str) -> impl Iterator<Item = &'a Element> {
-    every_def(doc).filter(move |d| d.attrs.get("node").map(String::as_str) == Some(node))
-}
-
-/// Whether definition `d` gives what `el` says it gives.
-fn gives(d: &Element, el: &Element) -> bool {
-    match el.ty.as_str() {
-        "" => true,
-        MULTI_OUTPUT => d.outputs.len() > 1,
-        ty => d.outputs.len() == 1 && d.outputs[0].ty == ty,
-    }
-}
-
-/// How many of `el`'s own inputs `d` doesn't declare with their type.
-fn strangers(d: &Declared, el: &Element) -> usize {
-    el.inputs
-        .iter()
-        .filter(|p| {
-            d.input(&p.name)
-                .is_none_or(|i| !p.ty.is_empty() && i.ty != p.ty)
-        })
-        .count()
-}
-
-/// A definition's ports with those it inherits.
-fn whole(doc: &Document, def: &Element) -> Declared {
-    let mut out = Declared {
-        def: def.name.clone(),
-        ..Default::default()
-    };
-    let mut at = Some(def);
-    for _ in 0..MAX_INHERITED {
-        let Some(d) = at else { break };
-        for p in &d.inputs {
-            if out.input(&p.name).is_none() {
-                out.inputs.push(p.clone());
-            }
-        }
-        for p in &d.outputs {
-            if out.output(&p.name).is_none() {
-                out.outputs.push(p.clone());
-            }
-        }
-        at = d
+impl Definition {
+    /// Definition `def`; what it inherits is found by name in `among`.
+    fn new<'a>(def: &'a Element, among: &impl Fn(&str) -> Option<&'a Element>) -> Self {
+        // The definition, then what it inherits, one after the other.
+        let mut chain = vec![def];
+        while let Some(base) = chain[chain.len() - 1]
             .attrs
             .get("inherit")
-            .and_then(|name| every_def(doc).find(|x| &x.name == name));
+            .and_then(|n| among(n))
+            .filter(|_| chain.len() <= MAX_INHERITED)
+        {
+            chain.push(base);
+        }
+        let mut ports = Declared {
+            def: def.name.clone(),
+            ..Default::default()
+        };
+        // Inherited ports come first; a definition's own say replaces them.
+        for d in chain.iter().rev() {
+            merge(&mut ports.inputs, &d.inputs);
+            merge(&mut ports.outputs, &d.outputs);
+        }
+        Definition {
+            ports,
+            version: def.attrs.get("version").cloned(),
+            is_default: def
+                .attrs
+                .get("isdefaultversion")
+                .is_some_and(|v| v == "true"),
+        }
     }
-    out
+
+    /// Whether it gives what `el` says it gives.
+    fn gives(&self, el: &Element) -> bool {
+        let outputs = &self.ports.outputs;
+        match el.ty.as_str() {
+            "" => true,
+            MULTI_OUTPUT => outputs.len() > 1,
+            ty => outputs.len() == 1 && outputs[0].ty == ty,
+        }
+    }
+
+    /// How badly it fits `el`, least first: how many of `el`'s own inputs
+    /// it doesn't declare with their type, then whether it is another
+    /// version than `el` means.
+    fn misfit(&self, el: &Element) -> (usize, bool) {
+        let strangers = el.inputs.iter().filter(|p| {
+            self.ports
+                .input(&p.name)
+                .is_none_or(|i| !p.ty.is_empty() && i.ty != p.ty)
+        });
+        let other_version = match el.attrs.get("version") {
+            Some(v) => self.version.as_ref() != Some(v),
+            None => self.version.is_some() && !self.is_default,
+        };
+        (strangers.count(), other_version)
+    }
+}
+
+/// Adds `more` to `ports`, each in place of one with its name.
+fn merge(ports: &mut Vec<Port>, more: &[Port]) {
+    for p in more {
+        match ports.iter_mut().find(|q| q.name == p.name) {
+            Some(q) => *q = p.clone(),
+            None => ports.push(p.clone()),
+        }
+    }
+}
+
+/// The bundled definitions by the node they define, in library order.
+fn bundled() -> &'static BTreeMap<&'static str, Vec<Definition>> {
+    static BY: OnceLock<BTreeMap<&'static str, Vec<Definition>>> = OnceLock::new();
+    BY.get_or_init(|| {
+        let named = |name: &str| stdlib::all_defs().find(|d| d.name == name);
+        let mut out: BTreeMap<&str, Vec<Definition>> = BTreeMap::new();
+        for d in stdlib::all_defs() {
+            if let Some(node) = d.attrs.get("node") {
+                out.entry(node)
+                    .or_default()
+                    .push(Definition::new(d, &named));
+            }
+        }
+        out
+    })
+}
+
+/// The definitions `doc` itself brings for nodes of category `node`.
+fn own(doc: &Document, node: &str) -> Vec<Definition> {
+    let named = |name: &str| {
+        let bundled = stdlib::all_defs().map(|d| -> &Element { d });
+        doc.all("nodedef").chain(bundled).find(|d| d.name == name)
+    };
+    doc.all("nodedef")
+        .filter(|d| d.attrs.get("node").is_some_and(|n| n == node))
+        .map(|d| Definition::new(d, &named))
+        .collect()
 }
 
 /// What `el`, a node of `doc`, declares; `None` for a kind of node that
@@ -98,26 +146,19 @@ pub fn of(doc: &Document, el: &Element) -> Option<Declared> {
             outputs: el.outputs.clone(),
         });
     }
+    let own = own(doc, &el.category);
+    let bundled = bundled().get(el.category.as_str());
+    let all = || own.iter().chain(bundled.into_iter().flatten());
     if let Some(name) = el.attrs.get("nodedef")
-        && let Some(d) = defs(doc, &el.category).find(|d| &d.name == name)
+        && let Some(d) = all().find(|d| &d.ports.def == name)
     {
-        return Some(whole(doc, d));
+        return Some(d.ports.clone());
     }
-    let version = el.attrs.get("version");
-    let default = |d: &Element| d.attrs.get("isdefaultversion").is_some_and(|v| v == "true");
-    let score = |d: &Element, full: &Declared| {
-        let other_version = match version {
-            Some(v) => d.attrs.get("version") != Some(v),
-            None => d.attrs.contains_key("version") && !default(d),
-        };
-        (strangers(full, el), other_version)
-    };
-    defs(doc, &el.category)
-        .filter(|d| gives(d, el))
-        .map(|d| (d, whole(doc, d)))
-        // The first of equals: `min_by_key` keeps the file's order.
-        .min_by_key(|(d, full)| score(d, full))
-        .map(|(_, full)| full)
+    all()
+        .filter(|d| d.gives(el))
+        // The first of equals: `min_by_key` keeps the libraries' order.
+        .min_by_key(|d| d.misfit(el))
+        .map(|d| d.ports.clone())
 }
 
 #[cfg(test)]

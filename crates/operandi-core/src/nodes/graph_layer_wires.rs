@@ -10,7 +10,8 @@
 //! `extract` node behind the scenes and `Mix.fg.r` a `combine` node; the
 //! Schematic shows neither. They are made here when a part is wired and go
 //! with the last wire that needs them.
-use super::graph_layer_edit::{Editing, wired};
+use super::graph_layer_edit::{Editing, Side, shown, side, wired};
+use super::material_graph::OUTPUT_KEY;
 use super::material_parts::{self, combine_name, end_type, extract_name, numbers, parts, split};
 use crate::Result;
 use crate::materialx::declared::{self, MULTI_OUTPUT};
@@ -60,7 +61,7 @@ fn extracts(e: &Element) -> bool {
         Some(i) => i.attr("value").and_then(|v| v.trim().parse::<usize>().ok()),
     };
     e.category() == "extract"
-        && from.attr("nodename").is_some()
+        && ["nodename", "interfacename"].iter().any(|a| from.attr(a).is_some())
         && part.is_some_and(|k| k < list.len())
 }
 
@@ -69,15 +70,45 @@ fn part_input(k: usize) -> String {
     format!("in{}", k + 1)
 }
 
-/// What reads a node: an input of a node, or an output of the node graph
-/// around it.
+/// What reads a node: an input of another, or one of Group Output's.
 struct Reader {
-    /// `None` for the node graph's own output.
-    node: Option<String>,
+    node: NodeAt,
     port: String,
 }
 
+/// The node called `name` on `at`'s level.
+fn beside(at: &NodeAt, name: &str) -> NodeAt {
+    NodeAt {
+        nodegraph: at.nodegraph.clone(),
+        name: name.to_string(),
+    }
+}
+
 impl Editing {
+    /// Input `input` of `at` as the graph writes it: a node's, or an output
+    /// of the group around it.
+    fn end(&self, at: &NodeAt, input: &str) -> Option<&Element> {
+        match side(at) {
+            None => self.source.node(at)?.port("input", input),
+            Some(Side::Output) => {
+                let holder = self.source.holder(at.nodegraph.as_deref())?;
+                holder.port("output", input)
+            }
+            Some(Side::Input) => None,
+        }
+    }
+
+    fn end_mut(&mut self, at: &NodeAt, input: &str) -> Option<&mut Element> {
+        match side(at) {
+            None => self.source.node_mut(at)?.port_mut("input", input),
+            Some(Side::Output) => {
+                let holder = self.source.holder_mut(at.nodegraph.as_deref())?;
+                holder.port_mut("output", input)
+            }
+            Some(Side::Input) => None,
+        }
+    }
+
     /// The nodes and ports standing where `at` does.
     fn siblings(&self, at: &NodeAt) -> impl Iterator<Item = &Element> {
         self.source
@@ -117,7 +148,7 @@ impl Editing {
             if e.category() == "output" {
                 if reads(e) {
                     out.push(Reader {
-                        node: None,
+                        node: beside(at, OUTPUT_KEY),
                         port: e.name(),
                     });
                 }
@@ -126,7 +157,7 @@ impl Editing {
             for p in e.children().filter(|p| p.category() == "input") {
                 if reads(p) {
                     out.push(Reader {
-                        node: Some(e.name()),
+                        node: beside(at, &e.name()),
                         port: p.name(),
                     });
                 }
@@ -159,11 +190,7 @@ impl Editing {
     /// The `combine` node that builds input `input` of `at` from part
     /// wires, if it has any.
     pub(super) fn combine_for(&self, at: &NodeAt, input: &str) -> Option<NodeAt> {
-        let from = self.source.node(at)?.port("input", input)?;
-        let combine = NodeAt {
-            nodegraph: at.nodegraph.clone(),
-            name: from.attr("nodename")?,
-        };
+        let combine = beside(at, &self.end(at, input)?.attr("nodename")?);
         let e = self.source.node(&combine)?;
         combined(e)?;
         (self.readers(&combine).len() == 1).then_some(combine)
@@ -186,13 +213,7 @@ impl Editing {
     fn hidden(&self, at: &NodeAt) -> BTreeSet<String> {
         self.siblings(at)
             .filter(|e| {
-                let readers = || {
-                    self.readers(&NodeAt {
-                        nodegraph: at.nodegraph.clone(),
-                        name: e.name(),
-                    })
-                    .len()
-                };
+                let readers = || self.readers(&beside(at, &e.name())).len();
                 (extracts(e) && readers() > 0) || (combined(e).is_some() && readers() == 1)
             })
             .map(Element::name)
@@ -204,10 +225,7 @@ impl Editing {
     fn sweep(&mut self, at: &NodeAt, mut hidden: BTreeSet<String>) {
         loop {
             let gone = hidden.iter().find(|name| {
-                let node = NodeAt {
-                    nodegraph: at.nodegraph.clone(),
-                    name: (*name).clone(),
-                };
+                let node = beside(at, name);
                 self.source.node(&node).is_some() && self.readers(&node).is_empty()
             });
             let Some(gone) = gone.cloned() else { return };
@@ -263,10 +281,17 @@ impl Editing {
 
     /// The type output `output` of `at` gives, whole.
     fn output_type(&self, at: &NodeAt, output: &str) -> Result<String> {
-        if is_material(self.el(at)?) {
+        if side(at) == Some(Side::Input) {
+            let group = self.group(at.nodegraph.as_deref());
+            return group
+                .and_then(|g| g.input(output))
+                .map(|p| p.ty.clone())
+                .ok_or_else(|| format!("This group has no input {output}"));
+        }
+        if side(at) == Some(Side::Output) || is_material(self.el(at)?) {
             return Err(format!(
                 "{} is where the graph ends: nothing comes out of it",
-                at.name
+                shown(at)
             ));
         }
         let el = self.element(at)?;
@@ -293,27 +318,21 @@ impl Editing {
         let gives = end_type(
             &self.output_type(from, out)?,
             out_part,
-            &format!("{}'s {out}", from.name),
+            &format!("{}'s {out}", shown(from)),
         )?;
         let (port, own) = self.input(to, inp)?;
-        let takes = end_type(&port.ty, in_part, &format!("{}'s {inp}", to.name))?;
+        let takes = end_type(&port.ty, in_part, &format!("{}'s {inp}", shown(to)))?;
         if from.nodegraph != to.nodegraph {
             return Err("Wires stay on one level: those nodes aren't on the same one".into());
         }
         if self.depends(from, to) {
-            return Err(format!(
-                "That wire would make a loop: {} already feeds {}",
-                to.name, from.name
-            ));
+            return Err("That wire would make a loop".into());
         }
         let mut retyped = false;
         if gives != takes {
             retyped = in_part.is_none() && self.has_variant(to, inp, &gives)?;
             if !retyped {
-                return Err(format!(
-                    "{}'s {output} gives a {gives} and {}'s {input} takes a {takes}",
-                    from.name, to.name
-                ));
+                return Err(format!("A {gives} output can't drive a {takes} input"));
             }
         }
         let hidden = self.hidden(to);
@@ -323,7 +342,7 @@ impl Editing {
                 Some(end) => end,
                 None if own.as_ref().is_some_and(wired) => {
                     return Err(material_parts::under_whole(
-                        &format!("{}.{input}", to.name),
+                        &format!("{}.{input}", shown(to)),
                         inp,
                     ));
                 }
@@ -344,12 +363,15 @@ impl Editing {
         };
         self.set_wire(&source.0, &source.1, &end, &end_port, &gives, retyped)?;
         self.sweep(to, hidden);
-        Ok(format!("Connect {} > {}.{input}", from.name, to.name))
+        Ok(format!("Connect {} > {}.{input}", shown(from), shown(to)))
     }
 
     /// Whether `at`'s kind of node also comes with input `input` of type
     /// `ty`, its other inputs and its output as they are.
     fn has_variant(&self, at: &NodeAt, input: &str, ty: &str) -> Result<bool> {
+        if side(at).is_some() {
+            return Ok(false);
+        }
         let mut el = self.element(at)?.clone();
         if el.category == "nodegraph" {
             return Ok(false);
@@ -383,19 +405,27 @@ impl Editing {
         ty: &str,
         retyped: bool,
     ) -> Result<()> {
-        let source = self.el(from)?;
-        let is_group = source.category() == "nodegraph";
-        let several = source.attr("type").as_deref() == Some(MULTI_OUTPUT);
+        let group_input = side(from) == Some(Side::Input);
+        let (mut is_group, mut several) = (false, false);
+        if !group_input {
+            let source = self.el(from)?;
+            is_group = source.category() == "nodegraph";
+            several = source.attr("type").as_deref() == Some(MULTI_OUTPUT);
+        }
         let indent = self.source.indent(to.nodegraph.as_deref());
-        let node = self.el_mut(to)?;
-        if retyped {
-            node.remove_attr("nodedef");
+        if side(to).is_none() {
+            let node = self.el_mut(to)?;
+            if retyped {
+                node.remove_attr("nodedef");
+            }
+            if node.port("input", input).is_none() {
+                let new = Element::new("input", &[("name", input), ("type", ty)]);
+                node.insert(new, &["input"], &indent);
+            }
         }
-        if node.port("input", input).is_none() {
-            let new = Element::new("input", &[("name", input), ("type", ty)]);
-            node.insert(new, &["input"], &indent);
-        }
-        let p = node.port_mut("input", input).expect("just added");
+        let p = self
+            .end_mut(to, input)
+            .ok_or_else(|| format!("{} has no input {input}", shown(to)))?;
         for a in WIRE {
             p.remove_attr(a);
         }
@@ -405,6 +435,10 @@ impl Editing {
                 p.set_attr(HELD_TYPE, &old);
             }
             p.set_attr("type", ty);
+        }
+        if group_input {
+            p.set_attr("interfacename", output);
+            return Ok(());
         }
         p.set_attr(if is_group { "nodegraph" } else { "nodename" }, &from.name);
         if is_group || several {
@@ -421,9 +455,8 @@ impl Editing {
             Err(_) => None,
         };
         let p = self
-            .el_mut(at)?
-            .port_mut("input", input)
-            .ok_or_else(|| format!("{} has no input {input}", at.name))?;
+            .end_mut(at, input)
+            .ok_or_else(|| format!("{} has no input {input}", shown(at)))?;
         for a in WIRE {
             p.remove_attr(a);
         }
@@ -431,7 +464,8 @@ impl Editing {
             p.set_attr("type", &ty);
             p.remove_attr(HELD_TYPE);
         }
-        if !p.rename_attr(HELD_VALUE, "value") {
+        // An output has no value of its own to go back to.
+        if !p.rename_attr(HELD_VALUE, "value") && side(at).is_none() {
             self.source.reset_value(at, input, default.as_deref())?;
         }
         Ok(())
@@ -446,10 +480,10 @@ impl Editing {
             .or_else(|| port.value.clone())
             .unwrap_or_default();
         let nodegraph = at.nodegraph.as_deref();
-        let name = self.free_name(nodegraph, &combine_name(&at.name, &port.name));
+        let name = self.free_name(nodegraph, &combine_name(&plain(shown(at)), &port.name));
         let tag = format!("combine{}", list.len());
         let mut combine = Element::new(&tag, &[("name", &name), ("type", &port.ty)]);
-        let mut indent = self.source.indent(nodegraph);
+        let indent = self.source.indent(nodegraph);
         for (k, v) in numbers(&value, list.len()).iter().enumerate() {
             let (name, v) = (part_input(k), v.to_string());
             let input = Element::new(
@@ -458,13 +492,9 @@ impl Editing {
             );
             combine.insert(input, &["input"], &indent);
         }
-        indent.clear();
         self.put(nodegraph, combine)?;
         self.refresh()?;
-        let combine = NodeAt {
-            nodegraph: at.nodegraph.clone(),
-            name,
-        };
+        let combine = beside(at, &name);
         self.set_wire(&combine, "out", at, &port.name, &port.ty, false)
     }
 
@@ -477,7 +507,7 @@ impl Editing {
         let wired: Vec<String> = self
             .el(&combine)?
             .children()
-            .filter(|p| p.attr("nodename").is_some() || p.attr("nodegraph").is_some())
+            .filter(|p| WIRE.iter().any(|a| p.attr(a).is_some()))
             .map(Element::name)
             .collect();
         for p in wired {
@@ -517,6 +547,9 @@ impl Editing {
             h.remove(|e| e.name() == combine.name);
         }
         self.refresh()?;
+        if side(at).is_some() {
+            return Ok(());
+        }
         let (port, now) = self.input(at, input)?;
         let value = now.and_then(|p| p.value).or(port.value).unwrap_or_default();
         if numbers(&value, list.len()) != own {
@@ -533,9 +566,9 @@ impl Editing {
         let k = parts(&ty)
             .and_then(|l| l.iter().position(|p| *p == part))
             .ok_or_else(|| format!("{output} has no part {part}"))?;
-        let here = |name: String| NodeAt {
-            nodegraph: from.nodegraph.clone(),
-            name,
+        let source = match side(from) {
+            Some(_) => ("interfacename", output),
+            None => ("nodename", from.name.as_str()),
         };
         let found = self.siblings(from).find(|e| {
             let Some(p) = e.port("input", "in") else {
@@ -545,15 +578,15 @@ impl Editing {
                 .port("input", "index")
                 .and_then(|i| i.attr("value")?.trim().parse().ok());
             extracts(e)
-                && p.attr("nodename").as_deref() == Some(&from.name)
+                && p.attr(source.0).as_deref() == Some(source.1)
                 && p.attr("output").is_none_or(|o| o == output)
                 && index.unwrap_or(0) == k
         });
         if let Some(e) = found {
-            return Ok(here(e.name()));
+            return Ok(beside(from, &e.name()));
         }
         let nodegraph = from.nodegraph.as_deref();
-        let name = self.free_name(nodegraph, &extract_name(&from.name, output, part));
+        let name = self.free_name(nodegraph, &extract_name(&plain(shown(from)), output, part));
         let mut new = Element::new("extract", &[("name", &name), ("type", "float")]);
         let indent = self.source.indent(nodegraph);
         let (index, ty) = (k.to_string(), ty.as_str());
@@ -571,7 +604,7 @@ impl Editing {
             &indent,
         );
         self.put(nodegraph, new)?;
-        let new = here(name);
+        let new = beside(from, &name);
         self.set_wire(from, output, &new, "in", ty, false)?;
         self.refresh()?;
         Ok(new)
@@ -590,16 +623,16 @@ impl Editing {
         }
         match seen.as_slice() {
             [] => Err("Give the inputs to disconnect".into()),
-            [(node, input)] => Ok(format!("Disconnect {}.{input}", node.name)),
+            [(node, input)] => Ok(format!("Disconnect {}.{input}", shown(node))),
             several => Ok(format!("Cut {} Wires", several.len())),
         }
     }
 
     fn disconnect_one(&mut self, at: &NodeAt, input: &str) -> Result<()> {
-        let no_wire = || format!("{}'s {input} has no wire", at.name);
+        let no_wire = || format!("{}'s {input} has no wire", shown(at));
         let (whole, part) = split(input);
         let (port, own) = self.input(at, whole)?;
-        end_type(&port.ty, part, &format!("{}'s {whole}", at.name))?;
+        end_type(&port.ty, part, &format!("{}'s {whole}", shown(at)))?;
         let hidden = self.hidden(at);
         if let Some(part) = part {
             let (combine, end) = self.part_end(at, &port, part).ok_or_else(no_wire)?;
@@ -620,9 +653,7 @@ impl Editing {
     }
 
     fn is_wired(&self, at: &NodeAt, input: &str) -> bool {
-        self.source
-            .node(at)
-            .and_then(|e| e.port("input", input))
+        self.end(at, input)
             .is_some_and(|p| WIRE.iter().any(|a| p.attr(a).is_some()))
     }
 
@@ -652,21 +683,7 @@ impl Editing {
 
     fn delete_one(&mut self, at: &NodeAt) -> Result<()> {
         for reader in self.readers(at) {
-            let Some(name) = reader.node else {
-                // An output of the group reads nothing until it is wired
-                // again.
-                let holder = self.source.holder_mut(at.nodegraph.as_deref());
-                if let Some(p) = holder.and_then(|h| h.port_mut("output", &reader.port)) {
-                    for a in WIRE {
-                        p.remove_attr(a);
-                    }
-                }
-                continue;
-            };
-            let node = NodeAt {
-                nodegraph: at.nodegraph.clone(),
-                name,
-            };
+            let node = reader.node;
             // A hidden node goes with the wire it stands for.
             if self.source.node(&node).is_some_and(extracts) {
                 self.delete_one(&node)?;
@@ -678,18 +695,9 @@ impl Editing {
                 .node(&node)
                 .is_some_and(|e| combined(e).is_some());
             if combines
-                && let [
-                    Reader {
-                        node: Some(to),
-                        port,
-                    },
-                ] = self.readers(&node).as_slice()
+                && let [Reader { node: to, port }] = self.readers(&node).as_slice()
             {
-                let to = NodeAt {
-                    nodegraph: at.nodegraph.clone(),
-                    name: to.clone(),
-                };
-                self.collapse(&to, port)?;
+                self.collapse(to, port)?;
             }
         }
         if let Some(h) = self.source.holder_mut(at.nodegraph.as_deref()) {
@@ -710,7 +718,7 @@ impl Editing {
     ) -> Result<String> {
         let kind = listed(category, ty)?;
         let name = match name {
-            None => self.free_name(nodegraph, &base_name(kind.label)),
+            None => self.free_name(nodegraph, &plain(kind.label)),
             Some(n) => {
                 check_name(n)?;
                 if self.free_name(nodegraph, n) != n {
@@ -767,9 +775,12 @@ pub(super) fn listed(category: &str, ty: &str) -> Result<&'static super::node_vi
         .ok_or_else(|| format!("{category} ({ty}) isn't on the list of nodes to add"))
 }
 
-/// A new node's name, from its kind's label.
-fn base_name(label: &str) -> String {
-    label.chars().filter(char::is_ascii_alphanumeric).collect()
+/// `label` as part of a MaterialX name.
+fn plain(label: &str) -> String {
+    label
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect()
 }
 
 /// MaterialX names are letters, digits and underscores.

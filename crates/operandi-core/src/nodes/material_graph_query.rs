@@ -232,11 +232,13 @@ fn kit_kinds() -> Vec<Value> {
         .collect()
 }
 
-/// A port address `<node>.<port>` as a board name and port.
+/// A port address `<node>.<port>` as a board name and port. The node ends
+/// at the first dot: a part follows its port (`free:Noise.out.g`), and a
+/// texture setting's key has a dot of its own (`layer:5.texture.color`).
 fn split(text: &str) -> Result<(String, String), String> {
     let (node, port) = text
         .trim()
-        .rsplit_once('.')
+        .split_once('.')
         .filter(|(n, p)| !n.is_empty() && !p.is_empty())
         .ok_or_else(|| format!("A port is <node>.<port>, such as free:Noise.out, not {text}"))?;
     Ok((view_name(node), port.to_owned()))

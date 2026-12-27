@@ -51,7 +51,7 @@ fn editor() -> (Editor, u64) {
     })
     .unwrap();
     let id = e.scene.shader_tree.node_graphs.graphs[0].id;
-    line(&mut e, "operandi.shader.create material").unwrap();
+    line(&mut e, "operandi.shader.addGroup tag:Wood").unwrap();
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(e.history.redo.len(), 1);
     (e, id)
@@ -244,7 +244,7 @@ fn anything_done_in_between_ends_the_drag() {
     let (mut e, id) = editor();
     let steps = e.history.undo.len();
     send(&mut e, id, mix_to("0.4"), Gesture::Start).unwrap();
-    line(&mut e, "operandi.shader.create material").unwrap();
+    line(&mut e, "operandi.shader.addGroup tag:Wood").unwrap();
     // Escape now must not take the new layer back.
     cancel(&mut e, id);
     assert_eq!(e.history.undo.len(), steps + 2);
@@ -294,7 +294,7 @@ fn a_refused_edit_says_why_and_changes_nothing() {
         ),
         (
             format!("operandi.graph.set level:mtlxgroup:{id}-n4 port:free:Sum.in2 value:1"),
-            format!("There is no level mtlxgroup:{id}-n4"),
+            format!("There's no group mtlxgroup:{id}-n4 in this graph any more"),
         ),
     ];
     for (text, why) in cases {

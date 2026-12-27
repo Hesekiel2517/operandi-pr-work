@@ -13,8 +13,9 @@ use crate::materialx::declared::{self, Declared};
 use crate::materialx::doc::{Document, Element, Port};
 use crate::materialx::source::{NodeAt, Source};
 use crate::node_graph::MaterialXGraph;
-use crate::nodes::material_parts;
-use crate::shader_tree::{NodeKind, ShaderTree};
+use crate::nodes::material_graph::OUTPUT_KEY;
+use crate::nodes::{material_parts, mtlx_graph};
+use crate::shader_tree::ShaderTree;
 
 /// One change to a graph.
 #[derive(Clone, Debug, PartialEq)]
@@ -71,6 +72,32 @@ fn key(node: &NodeAt) -> String {
     format!("free:{}", node.name)
 }
 
+/// The group's own ports, seen from inside: a [`NodeAt`] whose name is their
+/// key (`level:input`, `level:output`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Side {
+    Input,
+    Output,
+}
+
+pub(super) fn side(node: &NodeAt) -> Option<Side> {
+    node.nodegraph.as_ref()?;
+    match node.name.as_str() {
+        mtlx_graph::INPUT_KEY => Some(Side::Input),
+        OUTPUT_KEY => Some(Side::Output),
+        _ => None,
+    }
+}
+
+/// What people call a node.
+pub(super) fn shown(node: &NodeAt) -> &str {
+    match side(node) {
+        None => &node.name,
+        Some(Side::Input) => "Group Input",
+        Some(Side::Output) => "Group Output",
+    }
+}
+
 /// An edit's view of the graph: what its nodes declare, and the text to
 /// change.
 pub(super) struct Editing {
@@ -79,15 +106,25 @@ pub(super) struct Editing {
 }
 
 impl Editing {
+    /// The node graph called `name`.
+    pub(super) fn group(&self, name: Option<&str>) -> Option<&Element> {
+        self.doc
+            .all("nodegraph")
+            .find(|e| Some(e.name.as_str()) == name)
+    }
+
     /// The element of `node`: a node, or a node graph as a node.
     pub(super) fn element(&self, node: &NodeAt) -> Result<&Element> {
+        if side(node).is_some() {
+            return Err(
+                "Group Input and Group Output are the group's own ports: they can't be moved, \
+                 deleted or given a value"
+                    .into(),
+            );
+        }
         let found = match &node.nodegraph {
             None => self.doc.element(&node.name),
-            Some(g) => self
-                .doc
-                .all("nodegraph")
-                .find(|e| &e.name == g)
-                .and_then(|g| g.child(&node.name)),
+            Some(g) => self.group(Some(g)).and_then(|g| g.child(&node.name)),
         };
         found.ok_or_else(|| format!("There's no node {} on this level", key(node)))
     }
@@ -100,6 +137,19 @@ impl Editing {
 
     /// Input `input` of `node` as declared, and as the node has it now.
     pub(super) fn input(&self, node: &NodeAt, input: &str) -> Result<(Port, Option<Port>)> {
+        match side(node) {
+            Some(Side::Output) => {
+                let group = self.group(node.nodegraph.as_deref());
+                let port = group.and_then(|g| g.outputs.iter().find(|p| p.name == input));
+                return port
+                    .map(|p| (p.clone(), Some(p.clone())))
+                    .ok_or_else(|| format!("This group has no output {input}"));
+            }
+            Some(Side::Input) => {
+                return Err("Nothing goes into Group Input from inside the group".into());
+            }
+            None => {}
+        }
         let own = self.element(node)?.input(input).cloned();
         let declared = match self.declared(node) {
             Ok(d) => d.input(input).cloned(),
@@ -114,6 +164,7 @@ impl Editing {
     }
 
     fn set_value(&mut self, node: &NodeAt, input: &str, value: Option<&str>) -> Result<String> {
+        self.element(node)?;
         let label = format!("Edit {} {input}", node.name);
         let (whole, part) = material_parts::split(input);
         if part.is_some() || self.combine_for(node, whole).is_some() {
@@ -214,7 +265,9 @@ impl Editing {
 
 /// Whether a port takes its value from another node.
 pub(super) fn wired(p: &Port) -> bool {
-    p.nodename.is_some() || p.nodegraph.is_some() || p.output.is_some()
+    [&p.nodename, &p.nodegraph, &p.output, &p.interfacename]
+        .iter()
+        .any(|a| a.is_some())
 }
 
 /// `value` for an input of type `ty`, or why it doesn't fit. Text that fits
@@ -269,19 +322,10 @@ impl MaterialXGraph {
 impl ShaderTree {
     /// Why graph `graph` can't be edited, `None` when it can.
     pub fn graph_edit_block(&self, graph: u64) -> Option<String> {
-        let Some(stored) = self.node_graphs.get(graph) else {
-            return Some(format!("There's no graph {graph} in this scene any more"));
-        };
-        if stored.materialx.is_none() {
-            return Some(
-                "Only MaterialX graphs can be edited, and this one came from Blender".into(),
-            );
+        match self.node_graphs.get(graph) {
+            Some(g) => mtlx_graph::edit_block(g, &mtlx_graph::used_by(self, graph)),
+            None => Some(format!("There's no graph {graph} in this scene any more")),
         }
-        let used = self
-            .nodes
-            .iter()
-            .any(|n| matches!(&n.kind, NodeKind::NodeMaterial(m) if m.graph == Some(graph)));
-        (!used).then(|| "No layer uses this graph any more".into())
     }
 
     /// Runs `edit` on graph `graph`; the undo step's name.
