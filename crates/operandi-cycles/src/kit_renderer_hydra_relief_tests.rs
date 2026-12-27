@@ -111,12 +111,21 @@ fn storm_draws_a_displaced_cube_where_its_surface_went() {
         p.displacement = Some(Expr::scalar(0.25));
     })
     .unwrap();
-    // The background is black.
-    let covered = |i: &Image| i.rgba.chunks(4).filter(|p| p[0] > 0.01).count() as f64;
-    // Each side moves straight out and the corners between them don't
-    // (as Cycles moves them): from in front, a 1.5 m square less a 0.25 m
-    // square at every corner.
-    let want = 1.5 * 1.5 - 4. * 0.25 * 0.25;
-    let got = covered(&moved) / covered(&flat);
-    assert!((got - want).abs() < 0.06 * want, "{got} {want}");
+    // How far the lit cube (black around it) reaches to the right of the
+    // picture's middle and above it, in pixels.
+    let reach = |i: &Image| {
+        let [w, h] = SIZE.map(|s| s as usize);
+        let lit = |x: usize, y: usize| i.rgba[(y * w + x) * 4] > 0.01;
+        [
+            (w / 2..w).filter(|&x| lit(x, h / 2)).count() as f64,
+            (0..h / 2).filter(|&y| lit(w / 2, y)).count() as f64,
+        ]
+    };
+    // Its right and top sides: 0.5 m out, then 0.75 m, 3.5 m away.
+    let pixels = |out: f64| out / 3.5 * f64::from(SIZE[1]) / 2. / view().half_height_tan;
+    for (image, out) in [(&flat, 0.5), (&moved, 0.75)] {
+        for got in reach(image) {
+            assert!((got - pixels(out)).abs() < 1.5, "{got} {}", pixels(out));
+        }
+    }
 }

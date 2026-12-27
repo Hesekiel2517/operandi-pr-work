@@ -8,9 +8,10 @@
 //!   in operandi_cycles.cpp `build_displaced`), to about a given size in
 //!   the picture, at most a given number of halvings;
 //! - each point moves once, along the normal of the flat triangle it lies
-//!   on, in the item's own space (`scene/mesh_displace.cpp`,
-//!   `NODE_NORMAL_MAP_OBJECT`). On an edge between triangles Cycles takes
-//!   whichever it met; here it is their average;
+//!   on (`subd/dice.cpp` `set_vertex`), by the height in the item's own
+//!   space (`NODE_NORMAL_MAP_OBJECT`). On an edge between triangles Cycles
+//!   keeps the normal of whichever it diced last; here it is their
+//!   average, so both sides of an edge look alike;
 //! - a point's height is read with the texture coordinates of the first
 //!   triangle using it, so a UV seam stays closed;
 //! - the moved triangles shade by their own new normals.

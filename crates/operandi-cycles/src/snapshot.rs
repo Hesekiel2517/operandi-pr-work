@@ -204,7 +204,7 @@ fn displace(
         .map(|(k, &n)| {
             let own = meshes[n].transform.unwrap_or(ors::IDENTITY);
             let copies = instances.get(&k).map_or(&[][..], |i| &i.transforms.0);
-            let places = std::iter::once(&own).chain(copies).map(|r| matrix(r));
+            let places = std::iter::once(&own).chain(copies).map(matrix);
             (&meshes[n], places.collect())
         })
         .collect();
