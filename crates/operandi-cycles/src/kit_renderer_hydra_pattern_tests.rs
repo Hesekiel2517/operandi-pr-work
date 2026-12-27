@@ -392,13 +392,18 @@ fn storm_draws_baked_occlusion_darker_near_a_corner() {
     let Some((image, notes)) = drawn("occlusion", &scene, None) else {
         return;
     };
-    let at = |x: f64, y: f64| {
+    // Between two rings round the post, whose sides are 0.2 m out.
+    let between = |near: f64, far: f64| {
         let all = samples(&image);
-        let far = |p: &[f64; 3]| (p[0] - x).hypot(p[1] - y);
-        let near = all.iter().min_by(|a, b| far(&a.0).total_cmp(&far(&b.0)));
-        near.unwrap().1[0]
+        let out = |p: &[f64; 3]| p[0].abs().max(p[1].abs());
+        let ring: Vec<f64> = all
+            .iter()
+            .filter(|(p, _)| (near..far).contains(&out(p)))
+            .map(|(_, c)| c[0])
+            .collect();
+        ring.iter().sum::<f64>() / ring.len() as f64
     };
-    let (open, dark) = (at(1.5, 0.), at(-0.5, 0.1));
+    let (open, dark) = (between(1.1, 1.8), between(0.22, 0.4));
     assert!(open > 0.97, "{open} {notes:?}");
     assert!((0.3..0.9).contains(&dark), "{dark} {notes:?}");
 }

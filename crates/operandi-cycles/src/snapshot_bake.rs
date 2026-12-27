@@ -161,8 +161,12 @@ impl Unbaked {
 }
 
 fn options(cached_only: bool) -> BakeOptions {
-    BakeOptions {
-        cached_only,
-        ..BakeOptions::new(baked::shared_folder())
+    let mut options = BakeOptions::new(baked::shared_folder());
+    options.cached_only = cached_only;
+    if cfg!(test) {
+        // Unoptimised test builds bake slowly, and the bake's own tests
+        // check how fine it is.
+        (options.size, options.rays) = (128, 16);
     }
+    options
 }
