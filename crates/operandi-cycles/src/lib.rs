@@ -22,6 +22,7 @@ mod outputs;
 pub mod render_card;
 pub mod render_device;
 pub mod snapshot;
+mod snapshot_displacement;
 mod surface_export;
 pub mod volumes;
 use operandi_core::camera_light::{
@@ -10139,6 +10140,8 @@ mod replica_point_maps_tests;
 #[cfg(test)]
 mod replica_render_tests;
 
+#[cfg(test)]
+mod snapshot_displacement_tests;
 #[cfg(test)]
 mod snapshot_light_tests;
 #[cfg(test)]
