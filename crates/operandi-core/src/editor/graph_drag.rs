@@ -6,8 +6,20 @@
 //! the oldest step out, so the lists as they were are kept until the drag
 //! is over: cancelling, or dragging back to where it began, puts them back.
 use super::*;
-use crate::nodes::graph_layer_edit::Gesture;
 use std::sync::Arc;
+
+/// Where an edit stands in a mouse gesture. A gesture is one undo step
+/// however many edits it sends.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Gesture {
+    /// An edit of its own: a click, a typed value, a script's line.
+    #[default]
+    Once,
+    /// The first edit of a drag.
+    Start,
+    /// A later edit of the drag that [`Gesture::Start`] began.
+    Continue,
+}
 
 /// The drag going on in a material graph.
 #[derive(Clone, PartialEq)]
