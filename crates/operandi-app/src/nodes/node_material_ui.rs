@@ -789,14 +789,10 @@ pub(crate) fn graph_shown(tree: &ShaderTree, id: u64) -> Option<(StoredGraph, St
 
 fn materialx_view(g: &StoredGraph) -> Option<std::result::Result<StoredGraph, String>> {
     let mx = g.materialx.as_ref()?;
-    Some(
-        mx.document()
-            .and_then(|d| operandi_core::materialx::view::graph(&d, Some(&mx.material)))
-            .map(|material| StoredGraph {
-                material,
-                ..g.clone()
-            }),
-    )
+    Some(mx.shown().map(|material| StoredGraph {
+        material: (*material).clone(),
+        ..g.clone()
+    }))
 }
 
 #[cfg(test)]

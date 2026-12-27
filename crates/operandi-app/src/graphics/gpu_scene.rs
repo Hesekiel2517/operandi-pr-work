@@ -2035,7 +2035,7 @@ impl MaterialLooks {
                 .entry(key)
                 .or_insert_with(|| {
                     let g = tree.node_graphs.get(n.graph)?;
-                    g.flatten(&exposed).ok().map(Arc::new)
+                    g.flattened(&exposed).ok()
                 })
                 .clone()
         };

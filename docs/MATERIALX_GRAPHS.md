@@ -24,6 +24,7 @@ reference application or the research side's tree-to-USD work.
 | Translator | `materialx/cycles.rs` | a material to Cycles nodes (`node_graph::FlatGraph`), constants folded |
 | Graph layer | `materialx/graph.rs` | a material the tree can't show as a Node Material layer with a MaterialX graph |
 | Storage | `node_graph::StoredGraph::materialx` | the material's MaterialX text, its picture folder; native version 54 |
+| Kept readings | `node_graph::MaterialXGraph` | the text's document, Cycles nodes and Schematic view, read once and shared by every copy of the scene; an edit ends in `MaterialXGraph::with_source`, so a drag step reads its new text once |
 | Render | `operandi-cycles` `compile_graph` | unchanged: a stored graph flattens and goes through the general node list (NM-30) |
 | Tree form | `materialx/tree.rs` | a tree surface (`shader_eval::Principled`, the layer stack composed) to `operandi_*` MaterialX and back, exactly |
 | Node library | `materialx/tree_library.rs` | `ND_operandi_*` nodedefs; standard-node nodegraphs for most nodes (see stage 3), checked against the tree at shading points |

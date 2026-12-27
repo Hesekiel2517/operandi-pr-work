@@ -44,7 +44,7 @@ pub fn exposed(n: &crate::shader_eval::NodeUse) -> (crate::node_graph::ExposedVa
 pub fn image_paths(tree: &crate::shader_tree::ShaderTree) -> Vec<String> {
     let mut out = Vec::new();
     for g in &tree.node_graphs.graphs {
-        let Ok(flat) = g.flatten(&Default::default()) else {
+        let Ok(flat) = g.flattened(&Default::default()) else {
             continue;
         };
         for node in flat.nodes.iter().filter(|n| n.cycles == "image_texture") {

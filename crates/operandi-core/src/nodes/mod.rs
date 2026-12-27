@@ -9,6 +9,8 @@ pub mod graph_layer_edit;
 pub mod graph_model;
 mod graph_types;
 pub mod graph_view;
+#[cfg(test)]
+mod kept_readings_tests;
 pub mod kit_links;
 pub mod material_graph;
 pub mod material_graph_query;

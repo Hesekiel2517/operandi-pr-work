@@ -34,7 +34,7 @@ fn stored(scene: &Scene) -> Document {
         .iter()
         .find_map(|g| g.materialx.as_ref())
         .expect("a MaterialX graph layer");
-    g.document().unwrap()
+    (*g.document().unwrap()).clone()
 }
 
 /// Numbers compared as f32, pictures by file name: what a round trip may
