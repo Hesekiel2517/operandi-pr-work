@@ -11,7 +11,7 @@ The surface is a mesh item of its own. It follows its source frame by frame, and
 1. Simulate some [liquid, sand, snow or soil](sand-snow-liquids.md), or a [Particles](particles.md) item.
 2. Select it and click **Add Particle Surface** on its tab, or choose **Animate > Dynamics > Materials > Add Particle Surface**.
 
-A new mesh item named after the source (for example "Water Surface") appears and is selected. Its polygons take the source mesh's material, so it renders straight away. Before the simulation starts there are no particles, so the surface is empty there.
+A new mesh item named after the source (for example "Water Surface") appears and is selected. Its polygons take the source mesh's material, so it renders straight away. On the solver's start frame, and on the frames before it, the surface wraps the particles the simulation starts with, so a shot that begins on the start frame already shows the full liquid or sand. Before anything is simulated there are no particles, so the surface is empty until you play or simulate.
 
 The source can also be any mesh: then its points are wrapped, which turns a point cloud into a closed mesh.
 
@@ -35,6 +35,7 @@ Hide the source if you only want to see the surface. The source keeps simulating
 - **Point Smoothing**: moves each particle towards its neighbours before the surface is built, from 0 (where they are) to 1 (all the way to the middle of their neighbours). It takes away the grain of single particles, most of all where few particles lie side by side: splash sheets, crowns and thin streams turn smooth instead of following every particle. A lone drop has no neighbours and stays where it is.
 - **Blob Shape**: **Round** gives every particle a ball. **Stretched** shapes each particle's blob like its neighbours spread: flat along a sheet, long along a thread. Thin sheets, crowns and pouring streams then stay thin and smooth instead of breaking into beads.
 - **Stretch**: how much longer than wide a stretched blob may get. 4 suits most liquids; more makes very thin sheets smoother, but single blobs can then stick out like spikes.
+- **Only Where**: type a [value's](particles.md#values) name to wrap only the particles whose value is from **Only Where From** to **Only Where To**. A particle without the value counts as 0. Leave it empty to wrap them all. For example `kind` from 1 to 1 wraps only a [whitewater's](whitewater.md) foam, and `wet` from 0.5 to 1 only the particles a rule marked wet. Several surfaces on one source can each take another part.
 
 A surface on a liquid starts with Point Smoothing 0.9 and Stretched blobs. Surfaces on particles, sand and meshes start Round with no Point Smoothing, so grains keep their look.
 
@@ -64,7 +65,7 @@ The maps also show in the [Vertex Maps](../panels/vertex-maps.md) list and stay 
 
 ## Scripts
 
-`operandi.physics.surface.add` (on the selected source), `operandi.physics.surface.set attr:<setting> value:<v>` (enable, source, radius, voxelSize, reach, smoothing, useSizes, material, pointSmoothing, blobShape `round` or `stretched`, stretch) and `operandi.physics.surface.freeze`. `operandi.physics.query` lists the surfaces under `particleSurfaces`.
+`operandi.physics.surface.add` (on the selected source), `operandi.physics.surface.set attr:<setting> value:<v>` (enable, source, radius, voxelSize, reach, smoothing, useSizes, material, pointSmoothing, blobShape `round` or `stretched`, stretch, onlyValue (`none` clears it), onlyFrom, onlyTo) and `operandi.physics.surface.freeze`. `operandi.physics.query` lists the surfaces under `particleSurfaces`.
 
 ## Good to know
 

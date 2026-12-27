@@ -705,6 +705,19 @@ impl ActiveFalloff {
         map_point: u32,
         inputs: PointInputs<'_>,
     ) -> f64 {
+        self.weight_over(None, world, local, [point, map_point], inputs)
+    }
+    /// [`Self::weight_at_mirrored`] stacked on a weight the tool already
+    /// has, combined by the first falloff's own Mix Mode: a tool with a
+    /// falloff built in (Element Move) counts as the layer below (EMV-41).
+    fn weight_over(
+        &self,
+        under: Option<(f64, MixMode)>,
+        world: DVec3,
+        local: DVec3,
+        [point, map_point]: [u32; 2],
+        inputs: PointInputs<'_>,
+    ) -> f64 {
         let at = |on: bool| if on { world } else { local };
         let layer = |i: usize, f: &Falloff| -> f64 {
             match f {
@@ -756,11 +769,15 @@ impl ActiveFalloff {
         let left_out =
             |i: usize, f: &Falloff| matches!(f, Falloff::Kit(_)) && of_layer(inputs, i).is_none();
         let invert = |w: f64| 1. - w.clamp(0., 1.);
+        let below = under.map_or(1., |(w, _)| w);
         let mut w = match &self.first {
             // An Invert on its own inverts "no falloff" (1).
-            Falloff::Invert => invert(1.),
-            f if left_out(0, f) => 1.,
-            f => layer(0, f),
+            Falloff::Invert => invert(below),
+            f if left_out(0, f) => below,
+            f => match under {
+                Some((below, mix)) => mix.mix(below, layer(0, f)),
+                None => layer(0, f),
+            },
         };
         for (i, (f, mix)) in self.added.iter().enumerate() {
             w = match f {
@@ -899,6 +916,37 @@ impl ActiveFalloff {
     }
     /// Every point's weight on item `id` (world positions and the selection
     /// from `scene`).
+    /// The tool's own weight per point, `own`, with this falloff mixed on
+    /// top by `mix` (EMV-41/42). A point `across` the Symmetry plane is
+    /// weighed at its mirror position, so both sides move alike.
+    pub(crate) fn weights_over(
+        &self,
+        own: &[f64],
+        mix: MixMode,
+        scene: &Scene,
+        id: u64,
+        across: impl Fn(u32) -> Option<DVec3>,
+    ) -> Result<Vec<f64>> {
+        let to_world = scene.world_matrix(id)?;
+        let to_own = own_space(to_world);
+        let item = scene.item(id).ok_or("Missing falloff item")?;
+        let prepared = self.prepare(scene, id)?;
+        let inputs = prepared.inputs();
+        let points = item.mesh.vertices.iter().zip(own).enumerate();
+        Ok(points
+            .map(|(v, (&p, &w))| {
+                let v = v as u32;
+                let p = across(v).unwrap_or(p);
+                self.weight_over(
+                    Some((w, mix)),
+                    to_world.transform_point3(p),
+                    to_own.transform_point3(p),
+                    [v, v],
+                    inputs,
+                )
+            })
+            .collect())
+    }
     pub fn weights(&self, scene: &Scene, id: u64) -> Result<Vec<f64>> {
         let world = scene.world_matrix(id)?;
         let own = own_space(world);

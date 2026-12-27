@@ -96,7 +96,8 @@ impl Scene {
             .particle_surfaces()
             .filter_map(|s| s.particle_surface()?.source)
         {
-            if let Some(shown) = self.particle_points.get(source) {
+            let points = &self.particle_points;
+            if let Some(shown) = points.held(source).or_else(|| points.get(source)) {
                 out.extend(shown.data.values.iter().map(|(name, _)| name.clone()));
             }
             if let Some(c) = self.item(source).and_then(|i| i.continuum()) {

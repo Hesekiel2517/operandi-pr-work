@@ -44,6 +44,8 @@ pub mod physics_force_commands;
 pub mod physics_forces;
 pub mod physics_items;
 pub mod physics_motion;
+#[cfg(feature = "physics")]
+pub mod physics_ocean;
 pub mod physics_pace;
 #[cfg(feature = "physics")]
 pub mod physics_particle_adapter;
@@ -51,6 +53,7 @@ pub mod physics_particle_commands;
 pub mod physics_particles;
 pub mod physics_particles_channels;
 pub mod physics_point_values;
+pub mod physics_points_commands;
 #[cfg(feature = "physics")]
 pub mod physics_replica_adapter;
 #[cfg(feature = "physics")]
@@ -96,6 +99,8 @@ pub(crate) mod physics_surface_near;
 pub(crate) mod physics_surface_nets;
 pub(crate) mod physics_surface_values;
 pub mod physics_values;
+#[cfg(feature = "physics")]
+pub(crate) mod physics_water_adapter;
 pub mod physics_whitewater;
 #[cfg(feature = "physics")]
 pub(crate) mod physics_whitewater_adapter;

@@ -61,6 +61,7 @@ pub(crate) fn scene(desc: SmokeDesc, frames: i32) -> SimSetup {
         mpms: Vec::new(),
         smokes: vec![desc],
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         rules: Vec::new(),
     }
 }
@@ -186,6 +187,7 @@ pub(crate) fn still_state(setup: &SimSetup) -> FrameState {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         shapes: Vec::new(),
         body_values: Default::default(),
         constraint_values: Default::default(),

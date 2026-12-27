@@ -165,6 +165,10 @@ impl Editor {
             let id = surface.ok_or("Select the mesh a Surface emitter emits from")?;
             self.check_surface(id)?;
         }
+        if shape == EmitterShape::Crests {
+            let id = surface.ok_or("Select the sea a Water Crests emitter emits from")?;
+            self.check_surface(id)?;
+        }
         Ok(())
     }
 
@@ -346,12 +350,17 @@ fn attr(a: &Args) -> Result<&str> {
 
 /// `operandi.physics.particles.set attr:<name> value:<v>`'s edit.
 fn system_edit(a: &Args) -> Result<SystemEdit> {
-    Ok(match attr(a)? {
+    let name = attr(a)?;
+    if let Some(edit) = crate::physics_point_values::ColorEdit::from_command(name, a.get("value")) {
+        return edit.map(SystemEdit::Color);
+    }
+    Ok(match name {
         "solver" => SystemEdit::Solver(optional_id(a)?),
         "enable" => SystemEdit::Enabled(boolean(a)?),
         "radius" => SystemEdit::Radius(number(a)?),
         "mass" => SystemEdit::Mass(number(a)?),
         "drag" => SystemEdit::Drag(number(a)?),
+        "dragBySize" => SystemEdit::DragBySize(boolean(a)?),
         "gravityScale" => SystemEdit::GravityScale(number(a)?),
         "collide" => SystemEdit::Collide(boolean(a)?),
         "bounce" => SystemEdit::Bounce(number(a)?),
@@ -390,6 +399,7 @@ fn emitter_edit(a: &Args) -> Result<EmitterEdit> {
         }),
         "inheritValues" => EmitterEdit::InheritValues(boolean(a)?),
         "minImpulse" => EmitterEdit::MinImpulse(number(a)?),
+        "crestFoam" => EmitterEdit::CrestFoam(number(a)?),
         "rate" => EmitterEdit::Rate(number(a)?),
         "burst" => EmitterEdit::Burst(whole_u32(a, "burst")?),
         "start" => EmitterEdit::Start(optional_frame(a)?),
@@ -418,11 +428,13 @@ fn emitter_edit(a: &Args) -> Result<EmitterEdit> {
 fn place(e: &Editor, a: &Args, shape: EmitterShape) -> Result<(DVec3, Option<u64>)> {
     let surface = match id_arg(a, "surface")? {
         Some(id) => Some(id),
-        None if shape == EmitterShape::Surface => e.scene.picked_items().into_iter().find(|&id| {
-            e.scene
-                .item(id)
-                .is_some_and(|i| i.is_mesh() && !i.is_particles())
-        }),
+        None if matches!(shape, EmitterShape::Surface | EmitterShape::Crests) => {
+            e.scene.picked_items().into_iter().find(|&id| {
+                e.scene
+                    .item(id)
+                    .is_some_and(|i| i.is_mesh() && !i.is_particles())
+            })
+        }
         None => None,
     };
     if a.contains_key("position") {
@@ -526,6 +538,7 @@ pub fn query(e: &Editor) -> (Vec<Value>, Vec<Value>) {
                 "radius": s.radius,
                 "mass": s.mass,
                 "drag": s.drag,
+                "dragBySize": s.drag_by_size,
                 "gravityScale": s.gravity_scale,
                 "collide": s.collide,
                 "bounce": s.bounce,
@@ -535,6 +548,7 @@ pub fn query(e: &Editor) -> (Vec<Value>, Vec<Value>) {
                 "keepApart": s.keep_apart,
                 "pushBodies": s.push_bodies,
                 "displaySize": s.display_size,
+                "colorBy": s.color_by,
                 "maxParticles": s.max_particles,
                 "prototypes": s.prototypes,
                 "seed": s.seed,
@@ -561,6 +575,7 @@ pub fn query(e: &Editor) -> (Vec<Value>, Vec<Value>) {
                 "byValue": m.by_value,
                 "inheritValues": m.inherit_values,
                 "minImpulse": m.min_impulse,
+                "crestFoam": m.crest_foam,
                 "rate": m.rate,
                 "burst": m.burst,
                 "start": m.start,

@@ -23,6 +23,8 @@ each and look alike, so it is easier than it looks.
 - `mesh_stack_builtin.rs`, `mesh_stack_tools.rs`, `mesh_stack_deform.rs`,
   `mesh_stack_items.rs`: groups of built-in ops (direct tools as ops,
   Deform tools, Boolean and Merge Meshes).
+- `stack_leftovers.rs`: what goes with a deleted step (its keys, links,
+  locks and ports).
 - `meshop_<name>.rs`: one op each. `meshop_*_common.rs` hold what a
   family shares (deformers, curves, cutters, vertex maps).
 - `meshop_selection.rs`, `meshop_selection_items.rs`,
