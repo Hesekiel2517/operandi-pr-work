@@ -12,6 +12,7 @@ pub mod material_graph;
 pub mod material_graph_query;
 pub mod material_parts;
 pub mod material_values;
+mod new_graph;
 pub mod node_graph;
 pub mod node_graph_reader;
 pub mod node_material;

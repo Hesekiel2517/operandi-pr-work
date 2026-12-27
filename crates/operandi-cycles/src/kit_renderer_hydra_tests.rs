@@ -704,3 +704,38 @@ fn the_hydra_kit_draws_a_materialx_graph_s_colour_map() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_hydra_kit_draws_a_new_node_material() {
+    let Some(kits) = built_kit() else { return };
+    let dir = temp("new-node-material");
+    let mut scene = super::materialx_graph_tests::new_node_material_over_red();
+    scene
+        .add_light(
+            LightSettings::new(LightKind::Directional),
+            Transform {
+                rotation: DVec3::new(-20f64, 10., 0.).map(f64::to_radians),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let meshes = scene_meshes(&scene).unwrap();
+    let settings = final_settings(&scene, 64, 48, view(), &[]);
+    let names = vec!["combined".to_owned()];
+    let image = kit_renderer::render(
+        &storm(&kits, &dir.join("caches")),
+        snapshot::prepare(&scene, &meshes, &settings, &names),
+        &meshes,
+        &settings,
+        None,
+        &RenderControl::default(),
+    )
+    .unwrap();
+    let centre = &image.rgba[(24 * 64 + 32) * 4..][..3];
+    // The red Material below would leave next to no green.
+    assert!(
+        centre[1] > 0.05 && centre[1] > 0.7 * centre[0],
+        "the cube is the graph's grey: {centre:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
