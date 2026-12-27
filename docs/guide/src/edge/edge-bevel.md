@@ -23,6 +23,7 @@
 
 ## Handles
 
+- **Offset** (Edge Chamfer): one arrow pointing out of the shape. Pull it away from the shape for a wider chamfer, push it back for a narrower one.
 - **Inset** (Edge Bevel): the arrow along the selection's average normal. Drag it to widen the bevel.
 - **Mitering Offset** (Edge Bevel): the second arrow, across the strip. Drag it to add an edge around the bevel: along each side and across each end.
 - A left drag away from the handles changes **Inset** sideways and (Edge Bevel) **Mitering Offset** up or down, at about a quarter of the pointer's distance; a slanted drag changes both. **Control**+drag is ten times finer.
@@ -44,8 +45,8 @@
 | **Depth** | 100% is the full round (or the full **Profile**); lower values flatten it toward a chamfer, higher ones bulge it further out, and negative ones bend it inward. There is no limit either way. Takes effect with **Segments** 2 or more, or a **Profile**. | 100% |
 | **Mitering Style** | Edge Bevel: how strips meet where three or more come together. **Default**: a rounded corner, its rows wrapping around in an even grid. **Neutral**: a rounded corner whose lines run straight up into it. **Uniform**: rows nest as smooth arches under a pointed arch. **Pinch**: rows meet in V seams under an arch pinched to a point. Needs **Segments** 2 or more. | Default |
 | **Parallel** | Edge Chamfer: keeps each new edge the offset away from the original edge, also where an edge you didn't select splits the flat surface at a corner. | — |
-| **Stop At Edge** | Edge Chamfer: side points stop at the far end of their edge instead of running past it. | — |
-| **Auto Weld** | Edge Chamfer: merges new points that land on another point. | — |
+| **Stop At Edge** | Edge Chamfer: the whole chamfer stops growing where the first of its new points meet on an edge between them, or where one reaches the end of its edge. A tight spot holds back every edge you selected; the **Offset** you typed stays as it is. In **Width** mode each point stops by itself. Off: points moving toward each other cross. | — |
+| **Auto Weld** | Edge Chamfer: merges new points that land on another point. Points that meet where the chamfer stops always merge. | — |
 | **Edge End** | Edge Chamfer. **Profile**: an inner end keeps its point. **Triangle Fan**: it slides along the edge beyond and closes with triangles. | Profile |
 | **Boundary Extend** | Edge Chamfer: a selected open edge (one with a polygon on one side only) has no corner to cut, so it grows a strip of new polygons instead, in line with its polygon and as wide as the **Offset** (a little narrower in **Width** mode). **Segments** sets its rows; **Square** makes one row. Strips that meet at a corner join up. Off: open edges are left as they are. | On |
 | **Use Material**, **Material Name** | Gives the new polygons a material. | Off |

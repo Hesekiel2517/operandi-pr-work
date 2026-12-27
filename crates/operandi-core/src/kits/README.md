@@ -29,6 +29,8 @@ The app side (commands, Kit Manager, Kits menu, panels) is in
 - `kit_render.rs`, `render_snapshot.rs` ("ORS"), `kit_live.rs`,
   `live_delta.rs`, `render_renderer.rs`: kit renderers and helper
   protocol 2.
+- `kit_partial.rs`: an installed kit with a mistake in a command, panel or
+  other interface part, read without that part.
 - `kit_settings.rs`: what a kit keeps between sessions (what it keeps in
   the scene is `scene_items/kit_scene_data.rs`).
 - `kit_selection_op.rs`: `[[selection_op]]`, a kit's rule for a Mesh Stack
@@ -56,7 +58,7 @@ The app side (commands, Kit Manager, Kits menu, panels) is in
 
 ## Testing
 
-`tests/kits.rs`, `kit_commands.rs`, `kit_packages.rs`, `kit_reference.rs`,
+`tests/kits.rs`, `kit_commands.rs`, `kit_packages.rs`, `kit_partial.rs`, `kit_reference.rs`,
 `kit_renderers.rs`, `kit_live.rs`, `kit_reach.rs`, `kit_tools.rs`,
 `kit_event_tools.rs`, `kit_falloffs.rs`, `kit_falloffs_stack.rs`,
 `kit_selection_steps.rs`, `taz_kits.rs`.
