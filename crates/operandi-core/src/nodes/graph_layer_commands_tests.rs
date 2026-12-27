@@ -4,7 +4,7 @@ use crate::materialx::doc::Document;
 use crate::node_graph::MaterialXGraph;
 use std::path::Path;
 
-const GRAPH: &str = r#"<?xml version="1.0"?>
+pub(crate) const GRAPH: &str = r#"<?xml version="1.0"?>
 <materialx version="1.39">
   <!-- keep me -->
   <noise3d name="Noise" type="color3" xpos="0" ypos="0" />
@@ -36,7 +36,7 @@ const GRAPH: &str = r#"<?xml version="1.0"?>
 </materialx>
 "#;
 
-fn editor() -> (Editor, u64) {
+pub(crate) fn editor() -> (Editor, u64) {
     let doc = crate::materialx::doc::parse(GRAPH).unwrap();
     let (preset, _) = crate::materialx::import::preset_from_text(
         &doc,
@@ -56,17 +56,17 @@ fn editor() -> (Editor, u64) {
     (e, id)
 }
 
-fn graph(e: &Editor) -> &MaterialXGraph {
+pub(crate) fn graph(e: &Editor) -> &MaterialXGraph {
     let graph = &e.scene.shader_tree.node_graphs.graphs[0];
     graph.materialx.as_ref().unwrap()
 }
 
-fn doc(e: &Editor) -> Document {
+pub(crate) fn doc(e: &Editor) -> Document {
     graph(e).document().unwrap()
 }
 
 /// Runs `operandi.graph.<rest>` on the graph's top level.
-fn run_line(e: &mut Editor, id: u64, rest: &str) -> Result<(), String> {
+pub(crate) fn run_line(e: &mut Editor, id: u64, rest: &str) -> Result<(), String> {
     let (verb, args) = rest.split_once(' ').unwrap();
     let line = format!("operandi.graph.{verb} level:mtlx:{id} {args}");
     crate::command_line::run_line(e, &line)
@@ -75,19 +75,19 @@ fn run_line(e: &mut Editor, id: u64, rest: &str) -> Result<(), String> {
 }
 
 /// What input `input` of `node` reads: its node and output.
-fn source(d: &Document, node: &str, input: &str) -> Option<(String, Option<String>)> {
+pub(crate) fn source(d: &Document, node: &str, input: &str) -> Option<(String, Option<String>)> {
     let p = d.element(node)?.input(input)?;
     let from = p.nodename.clone().or(p.nodegraph.clone())?;
     Some((from, p.output.clone()))
 }
 
-fn value(d: &Document, node: &str, input: &str) -> Option<String> {
+pub(crate) fn value(d: &Document, node: &str, input: &str) -> Option<String> {
     d.element(node)?.input(input)?.value.clone()
 }
 
 /// Every wire's ends exist and match, and no input has both a wire and a
 /// value: what MaterialX asks of a document.
-fn check_valid(d: &Document) {
+pub(crate) fn check_valid(d: &Document) {
     for e in d.elements.iter().filter(|e| e.category != "nodegraph") {
         for p in &e.inputs {
             let at = format!("{}.{}", e.name, p.name);

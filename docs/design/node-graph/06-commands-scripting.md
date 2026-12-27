@@ -147,7 +147,7 @@ has an entry (AGENTS.md, COMMAND_NAMES.md).
 
 | Command | Arguments | Rules |
 |---|---|---|
-| `graph.group` | `level`, `nodes`, optional `name` | NG-59, NG-215. Returns the group key and the ports it made. |
+| `graph.group` | `level`, `nodes`, optional `name` | NG-59, NG-215. Returns the group key and the ports it made. On a MaterialX graph a group is a MaterialX node graph (NG-311), `group:<name>`: no groups inside groups, and the surface stays outside. |
 | `graph.ungroup` | `level`, `group` | NG-59, NG-215 |
 | `graph.groupRename` | `level`, `group`, `name` | NG-53 |
 | `graph.groupOpen` | `level`, `page`, `group`, `open` (true, false, toggle) | NG-127a: close or open in place. Page layout (NG-40). |

@@ -321,6 +321,66 @@ operandi.graph.place level:mtlx:1 nodes:free:Spare along:0 across:480
 
 Done. `layout` is `{ "x": 0.0, "y": 480.0 }`. A move never restarts a render.
 
+### Group nodes
+
+```text
+operandi.graph.group level:mtlx:1 nodes:{free:Noise,free:Mix} name:Paint
+```
+
+Done, and the material looks the same. The answer names the group's key,
+here `Added group:Paint`; without a `name` it is Group, Group2 and so on.
+Core makes one input for each output outside that the nodes read, and one
+output for each of theirs that is read outside. Nodes that can't be grouped
+are refused with the reason:
+
+```text
+operandi.graph.group level:mtlx:1 nodes:{group:Paint,free:Spare}
+```
+
+```text
+MaterialX has no groups inside groups: ungroup Paint first
+```
+
+Making or opening a group can change the `k` in the other groups'
+`mtlxgroup:<graph id>-n<k>`, so take their `level` from the next query.
+
+### Change a group
+
+```text
+operandi.graph.groupRename level:mtlx:1 group:group:Paint name:Color
+```
+
+A new input for the group, feeding `mix` on the Mix node inside. It takes
+over that input's value, so the material looks the same:
+
+```text
+operandi.graph.groupPortAdd level:mtlx:1 group:group:Color name:amount feeds:free:Mix.mix
+```
+
+`source` wires it to an output outside in the same undo step. With
+`side:output`, `source` is a node inside and `targets` are inputs outside.
+Rename a port, or move it among those on its side:
+
+```text
+operandi.graph.groupPortSet level:mtlx:1 group:group:Color port:amount name:blend index:0
+```
+
+Taking a port off takes its wires too. What it fed has its own value again,
+or the group's if nothing was wired to the port:
+
+```text
+operandi.graph.groupPortRemove level:mtlx:1 group:group:Color port:blend
+```
+
+### Ungroup
+
+```text
+operandi.graph.ungroup level:mtlx:1 group:group:Color
+```
+
+Done. The nodes are back on the graph's own level, wired as they were. A
+node whose name is taken there gets a number.
+
 ### Delete
 
 ```text

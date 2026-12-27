@@ -1281,31 +1281,38 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `node` (string, required): The node: item:<id>, or on a stack level op:<step id> (a step's value).
   - `channel` (string, required): The channel: pos, pos.X, world, a user channel's name, or a step value's key (count, size.X).
   - `as` (string, required): input, output or none.
-- **`operandi.graph.group`** — Group the nodes, one undo step: nodes (and groups) that sit in the same group, or at the top, go into a new group there. The group's ports follow from the wires that cross its edge (NG-59), so the result never changes. Refused with fewer than two nodes or nodes from different groups.
-  - `nodes` (string, required): Node or group keys, comma-separated: item:3,piece:7,group:12.
+- **`operandi.graph.group`** — Group the nodes, one undo step: nodes (and groups) that sit in the same group, or at the top, go into a new group there. The group's ports follow from the wires that cross its edge (NG-59), so the result never changes. Refused with fewer than two nodes or nodes from different groups. On a Node Material's graph the group is a MaterialX node graph, which can't hold another group or a surface.
+  - `level` (string): On a Node Material's graph: mtlx:<graph id>. Left out: the rig.
+  - `nodes` (string, required): Node or group keys, comma-separated: item:3,piece:7,group:12; free:Noise,free:Mix on a Node Material's graph.
   - `name` (string): The group's name (Group, Group 2... by default).
 - **`operandi.graph.ungroup`** — Ungroup, one undo step: the group's nodes and groups go back where the group was. The wires never change (NG-57).
-  - `group` (string, required): The group: group:<id> or its id.
-- **`operandi.graph.groupPortAdd`** — Add a kept group port, one undo step: an input (with the member inputs it feeds, and the outside output wired to it, if any) or an output (with the member output that feeds it and the outside inputs it feeds, if any). Graph data only: the rig's wires are added by their own commands.
-  - `group` (string, required): The group: group:<id> or its id.
+  - `level` (string): On a Node Material's graph: mtlx:<graph id>. Left out: the rig.
+  - `group` (string, required): The group: group:<id> or its id; group:<name> on a Node Material's graph.
+- **`operandi.graph.groupPortAdd`** — Add a kept group port, one undo step: an input (with the member inputs it feeds, and the outside output wired to it, if any) or an output (with the member output that feeds it and the outside inputs it feeds, if any). On the rig this is graph data only: its wires are added by their own commands. On a Node Material's graph the wires come with it.
+  - `level` (string): On a Node Material's graph: mtlx:<graph id>. Left out: the rig.
+  - `group` (string, required): The group: group:<id> or its id; group:<name> on a Node Material's graph.
   - `side` (string): input (the default) or output.
   - `name` (string): The port's name; none: the name of the node it's wired to inside the group, else outside, else none.
-  - `source` (string): The output it carries: node|channel (outside for an input, a member's for an output).
-  - `feeds` (string): An input's member inputs, node|channel, comma-separated.
-  - `targets` (string): An output's outside inputs, node|channel, comma-separated.
-- **`operandi.graph.groupPortRemove`** — Remove the kept port, one undo step. Graph data only: the rig wires through it are removed by their own commands.
-  - `group` (string, required): The group: group:<id> or its id.
-  - `port` (string, required): The port: #<id>.
+  - `type` (string): On a Node Material's graph: the port's type (float, color3...), when it isn't wired to anything yet.
+  - `source` (string): The output it carries: node|channel (outside for an input, a member's for an output); <node>.<port> on a Node Material's graph.
+  - `feeds` (string): An input's member inputs, node|channel or <node>.<port>, comma-separated.
+  - `targets` (string): An output's outside inputs, node|channel or <node>.<port>, comma-separated.
+- **`operandi.graph.groupPortRemove`** — Remove the kept port, one undo step. On the rig this is graph data only: the wires through it are removed by their own commands. On a Node Material's graph its wires go with it.
+  - `level` (string): On a Node Material's graph: mtlx:<graph id>. Left out: the rig.
+  - `group` (string, required): The group: group:<id> or its id; group:<name> on a Node Material's graph.
+  - `port` (string, required): The port: #<id>, or its name on a Node Material's graph.
 - **`operandi.graph.groupPortSet`** — Change the port, one undo step: a worked-out port (named by its source) becomes a kept one the first time. Graph data only.
-  - `group` (string, required): The group: group:<id> or its id.
-  - `port` (string, required): The port: #<id>, or a worked-out port's source node|channel.
+  - `level` (string): On a Node Material's graph: mtlx:<graph id>. Left out: the rig.
+  - `group` (string, required): The group: group:<id> or its id; group:<name> on a Node Material's graph.
+  - `port` (string, required): The port: #<id>, or a worked-out port's source node|channel; its name on a Node Material's graph, where only name and index can change.
   - `name` (string): A new name; empty goes back to the name of what it's wired to.
   - `source` (string): The output it carries, node|channel; empty clears it.
   - `feeds` (string): An input's member inputs, node|channel, comma-separated (replaces the list).
   - `targets` (string): An output's outside inputs, node|channel, comma-separated (replaces the list).
   - `index` (integer): Its new place among the ports on its side, from 0.
 - **`operandi.graph.groupRename`** — Rename the group, one undo step. Refused when the name is empty.
-  - `group` (string, required): The group: group:<id> or its id.
+  - `level` (string): On a Node Material's graph: mtlx:<graph id>. Left out: the rig.
+  - `group` (string, required): The group: group:<id> or its id; group:<name> on a Node Material's graph.
   - `name` (string, required): The new name.
 - **`operandi.graph.groupMove`** — Move the nodes, one undo step: they leave their groups and go into the given group (or the top with group:level). The wires never change (NG-57); the group ports follow them, and a group left empty is removed. Refused when a group would go inside itself.
   - `nodes` (string, required): Node or group keys, comma-separated: item:3,piece:7,group:12.

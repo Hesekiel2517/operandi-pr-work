@@ -392,7 +392,7 @@ fn the_examples_page_s_edits_do_what_it_says() {
         assert_eq!(e.history.undo.len(), steps + step, "{line}");
         checked += 1;
     }
-    assert_eq!(checked, 8, "edits on the page");
+    assert_eq!(checked, 15, "edits on the page");
     // What each of them left behind.
     let g = level(&e, "mtlx:1").unwrap();
     assert!(wired(&g, "free:Spare.out", "free:Surface.base_metalness"));
