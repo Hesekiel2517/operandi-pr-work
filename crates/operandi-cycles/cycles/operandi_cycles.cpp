@@ -16,6 +16,7 @@
 #include <cstring>
 #include <exception>
 #include <map>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -4010,6 +4011,22 @@ std::string cards_description(const vector<DeviceInfo> &cards)
   return joined;
 }
 
+/* Tells Cycles where its files are. Cycles keeps the folder in one plain
+ * string for the whole program, and path_init() writes it without a lock.
+ * Renders that started together all wrote it at once, which damaged memory
+ * another thread then crashed on. One writer at a time, and only when the
+ * folder changes, so later renders can read it safely. */
+void set_resource_path(const char *path)
+{
+  static std::mutex mutex;
+  static std::string current;
+  const std::lock_guard<std::mutex> lock(mutex);
+  if (current != path) {
+    path_init(path);
+    current = path;
+  }
+}
+
 /* The device s.use_gpu asks for (OC_DEVICE_*): the best graphics card that
  * is present, allowed and hasn't failed this run, otherwise the CPU. Unless
  * s.single_gpu, every other allowed card of the best card's kind (OptiX,
@@ -4027,7 +4044,7 @@ DeviceInfo pick_device(const OcSettings &s)
    * program found none and every render stayed on the CPU (Windows test
    * build, 2026-12-06). */
   if (s.resource_path != nullptr && s.resource_path[0] != '\0') {
-    path_init(s.resource_path);
+    set_resource_path(s.resource_path);
   }
   const vector<DeviceInfo> gpus = allowed_gpus(s);
   const DeviceInfo *best = nullptr;
