@@ -76,7 +76,12 @@ With a fixed [work plane](work-plane.md), "World" becomes the plane's own direct
 and **Origin** becomes its center. **Item World** always uses the world.
 
 **Rotate** turns about the world's directions with **Selection**, **Selection
-Border** and **Local**.
+Border** and **Local**. With several pieces, **Local** turns the first one about
+the world's directions and gives the others the same turn, seen from their own side.
+
+With **Local** and several separate edges, the green direction (Y) runs along each
+edge. **Scale Y** makes every edge longer along itself, whichever way it points;
+**Scale X** and **Z** leave them alone. Edges that touch count as one piece.
 
 ## With whole items
 
