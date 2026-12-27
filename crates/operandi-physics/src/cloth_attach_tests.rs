@@ -635,3 +635,39 @@ both_solvers! {
         assert!(spin < 3.0, "the core spun at {spin} rad/s");
     }
 }
+
+both_solvers! {
+    fn a_core_on_the_floor_keeps_its_leaves_above_it() {
+        // Ten cupped leaves tied to a small core that lands on the floor
+        // and rests there on some of them. The core was met after the
+        // floor, so it pushed its own leaves up to 15 mm down through it.
+        let frames = 60;
+        let drop = 0.8;
+        let mut setup = scene(lettuce_leaf(CLOTH, drop, 0.14), frames);
+        setup.cloths.clear();
+        for n in 0..10u8 {
+            let mut leaf = lettuce_leaf(CLOTH + u64::from(n), 0.0, 0.14);
+            let (sin, cos) = (f32::from(n) * 2.399 + 0.3).sin_cos();
+            for p in &mut leaf.points {
+                // Tipped out from the core, then turned to its own side.
+                let (y, z) = (0.76 * p[1] - 0.64 * p[2], 0.64 * p[1] + 0.76 * p[2]);
+                *p = [cos * p[0] + sin * z, y + drop - 0.02, cos * z - sin * p[0]];
+            }
+            leaf.self_collide = true;
+            leaf.bend_compliance = 2.0e-3;
+            setup.cloths.push(leaf);
+        }
+        let mut core = body(LOAD, BodyKind::Dynamic, [0.0, drop, 0.0]);
+        core.mass = MassSpec::Density(900.0);
+        setup.bodies.push(core);
+        setup.colliders.push(collider(BodyId(LOAD), ColliderShape::Sphere { radius: 0.03 }));
+        let sim = run(setup, frames);
+        let lowest = (1..=frames)
+            .flat_map(|f| sim.frame(f).unwrap().state.cloths.clone())
+            .flat_map(|c| c.positions)
+            .map(|p| p[1])
+            .fold(f32::MAX, f32::min);
+        println!("lowest leaf point {:.1} mm", lowest * 1000.0);
+        assert!(lowest > -0.001, "a leaf went {lowest} m into the floor");
+    }
+}
