@@ -769,14 +769,7 @@ impl ClothWorld {
             }
             keep_volume(run, (outside.liquid.map(|l| l.0), holding), &prev, &mut x);
             if !run.rest.is_empty() {
-                // The frame's first substep starts from no turn: give it the
-                // passes to find a large one (a tumbled body), or the goal
-                // shape jumps and throws the body.
-                let passes = if k == 0 {
-                    FIRST_ROTATION_PASSES
-                } else {
-                    ROTATION_PASSES
-                };
+                let passes = rotation_passes(k);
                 keep_shape(run, (shape_share, passes), &mut turn, &mut x);
             }
             if !run.tethers.is_empty() {
@@ -1372,6 +1365,17 @@ fn point_masses(desc: &ClothDesc, keep: impl Fn(&[u32]) -> bool) -> Vec<f32> {
         }
     }
     mass
+}
+
+/// How many passes find the rest shape's turn in substep `k`. The frame's
+/// first starts from no turn: it gets enough to find a large one (a
+/// tumbled body), or the goal shape jumps and throws the body.
+fn rotation_passes(k: u32) -> usize {
+    if k == 0 {
+        FIRST_ROTATION_PASSES
+    } else {
+        ROTATION_PASSES
+    }
 }
 
 /// The extensions' turn in a substep `t` through `frame`, `h` long.
