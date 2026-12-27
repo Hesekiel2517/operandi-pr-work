@@ -296,7 +296,7 @@ pub enum Command {
     /// zero. Nothing to continue (no drag yet, or the scene changed since)
     /// is not an error: the drag then starts fresh.
     ContinueTransformStep,
-    /// Refine the most recent 3D transform drag from its original base.
+    /// Refine the most recent transform drag from its original base.
     AdjustTransformStep(Parameters),
     /// HM-06 in Vertex/Edge/Polygon mode: copy the whole polygons the
     /// selection covers into the same mesh and select the copy, so a
