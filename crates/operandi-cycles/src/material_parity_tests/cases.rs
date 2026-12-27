@@ -305,6 +305,7 @@ fn material_settings(p: &Pictures, check: &mut Check) {
         m.shading_model = ShadingModel::PhysicallyBased;
         m.match_specular = false;
         m.reflection_amount = 0.4;
+        m.reflection_fresnel = 0.3;
     };
     every_setting("Material, physically based", &|| with(&physical), check);
     for model in ShadingModel::ALL {
@@ -431,6 +432,7 @@ fn picture_effects(p: &Pictures, check: &mut Check) {
                     m.shading_model = ShadingModel::PhysicallyBased;
                     m.match_specular = false;
                     m.reflection_amount = 0.4;
+                    m.reflection_fresnel = 0.3;
                     m.transparent_amount = 0.3;
                     m.absorption_distance = 0.;
                 });

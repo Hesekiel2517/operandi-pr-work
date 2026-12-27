@@ -6,6 +6,10 @@
 //!     cargo test --release -p operandi-cycles --features cycles --lib -- \
 //!         --ignored --nocapture --test-threads=1 material_start_time
 //!
+//! FAILED marks a picture drawn without its layers. The Hydra helper draws
+//! a material with very many pictures simplified, which is marked too;
+//! `OPERANDI_HYDRA_MATERIALX_IMAGES=1` makes it try the full one.
+//!
 //! Graphics drivers keep the programs they built, so only a computer's
 //! first run shows the full time; "again" is with them kept. On Linux with
 //! Mesa, `MESA_SHADER_CACHE_DISABLE=true` makes every run a first one.
@@ -88,6 +92,18 @@ fn add_picture(e: &mut Editor, path: &Path, k: usize) {
     e.scene.shader_tree.replace(node).unwrap();
 }
 
+/// The seconds `f` takes to draw. The pictures are colourful and the cube
+/// under them is grey, so with `pictures` a grey result is marked: a
+/// renderer that gave up on the material takes no meaningful time.
+fn drawing(pictures: bool, f: impl FnOnce() -> Image) -> String {
+    let start = Instant::now();
+    let drawn = f();
+    let took = start.elapsed().as_secs_f64();
+    let colourful = drawn.rgba.chunks(4).any(|p| (p[0] - p[1]).abs() > 0.02);
+    let failed = pictures && !colourful;
+    format!("{took:.2}{}", if failed { " FAILED" } else { "" })
+}
+
 fn seconds(f: impl FnOnce()) -> f64 {
     let start = Instant::now();
     f();
@@ -101,7 +117,7 @@ fn material_start_time_storm() {
     let dir = temp("start-time");
     let renderer = storm(&kits, &dir.join("caches"));
     println!("Storm, seconds to a first {SIZE} x {SIZE} picture");
-    println!("layers  convert  simplified   full  full again");
+    println!("layers  convert  simplified           full     full again");
     for layers in LAYERS {
         let scene = layered(&dir, layers);
         let meshes = scene_meshes(&scene).unwrap();
@@ -118,13 +134,13 @@ fn material_start_time_storm() {
                 m.network = None;
             }
             let control = RenderControl::default();
-            seconds(|| {
+            drawing(whole && layers > 0, || {
                 kit_renderer::render(&renderer, prepared, &meshes, &settings, None, &control)
-                    .unwrap();
+                    .unwrap()
             })
         };
         let (simplified, full, again) = (draw(false), draw(true), draw(true));
-        println!("{layers:6}  {convert:7.3}  {simplified:10.2}  {full:5.2}  {again:10.2}");
+        println!("{layers:6}  {convert:7.3}  {simplified:>10}  {full:>13}  {again:>13}");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -135,20 +151,16 @@ fn material_start_time_storm() {
 fn material_start_time_cycles() {
     let dir = temp("start-time-cycles");
     println!("Cycles, seconds to a first {SIZE} x {SIZE} picture of one sample");
-    println!("layers  convert  first  again");
+    println!("layers  convert          first          again");
     for layers in LAYERS {
         let scene = layered(&dir, layers);
         let mut meshes = Vec::new();
         let convert = seconds(|| meshes = scene_meshes(&scene).unwrap());
         let mut settings = final_settings(&scene, SIZE, SIZE, view(), &[]);
         settings.samples = 1;
-        let draw = || {
-            seconds(|| {
-                render(&meshes, &settings).unwrap();
-            })
-        };
+        let draw = || drawing(layers > 0, || render(&meshes, &settings).unwrap());
         let (first, again) = (draw(), draw());
-        println!("{layers:6}  {convert:7.3}  {first:5.2}  {again:5.2}");
+        println!("{layers:6}  {convert:7.3}  {first:>13}  {again:>13}");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

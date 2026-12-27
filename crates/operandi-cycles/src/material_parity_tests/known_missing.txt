@@ -347,13 +347,6 @@ Variation by Mesh Part: base_color isn't sent
 Variation by Particle: base_color isn't sent
 Weight map: base_color isn't sent
 
-# A picture's own Color Space: the standard form reads every picture on a
-# colour as sRGB and every other as plain numbers.
-Picture, as a colour: Colorspace Linear: base_color isn't sent
-Picture, as a colour: Colorspace Raw: base_color isn't sent
-Picture, as a number: Colorspace Linear: roughness isn't sent
-Picture, as a number: Colorspace Srgb: roughness isn't sent
-
 # Process: Bias and Gain have no standard form yet.
 Process, as a colour: Bias: base_color is sent as one flat value
 Process, as a colour: Gain: base_color is sent as one flat value
