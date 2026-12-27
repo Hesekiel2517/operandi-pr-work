@@ -563,12 +563,7 @@ impl<'s> Collector<'s> {
                 sets: key.2,
                 locators: &locators,
             };
-            // The saved graph where one is pinned (materials stage 4).
-            let surface = operandi_core::materialx::saved::surface(
-                scene,
-                &ctx,
-                self.tree.evaluate(&ctx).principled(),
-            );
+            let surface = self.tree.evaluate(&ctx).principled();
             let m = match self.surfaces.iter().position(|s| *s == surface) {
                 Some(m) => m,
                 None => {
