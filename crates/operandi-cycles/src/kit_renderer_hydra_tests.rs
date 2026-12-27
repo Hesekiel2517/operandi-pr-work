@@ -786,12 +786,27 @@ fn storm_blends_a_half_strength_picture() {
 
 #[test]
 fn storm_draws_a_material_with_more_pictures_than_it_can_read() {
-    // Past the driver's limit the shader didn't link and the cube was black.
+    // Past the driver's limit the shader didn't link and the cube was plain
+    // grey: 16 did that with a light that casts shadows, on Linux.
+    if std::env::var_os("OPERANDI_HYDRA_MATERIALX_IMAGES").is_some() {
+        return; // The limit is off, or everything is simplified.
+    }
     let Some(kits) = built_kit() else { return };
-    let many = vec![[255, 0, 0]; 40];
-    let (snap, _, centre) = pictured_cube(&kits, "many", &many, |_| {});
-    assert_eq!(snap.images.len(), 40);
-    assert!(centre[0] > 0.05, "drawn, not black: {centre:?}");
+    let mut whole = Vec::new();
+    for count in [12, 16, 40] {
+        let many = vec![[255, 0, 0]; count];
+        let (_, usda, centre) = pictured_cube(&kits, "many", &many, |_| {});
+        assert!(centre[0] > 0.05, "{count}: drawn, not black: {centre:?}");
+        if usda.contains("/Network.outputs:surface>") {
+            whole.push(count);
+            assert!(
+                centre[1] < 0.2 * centre[0],
+                "{count} red pictures are red: {centre:?}"
+            );
+        }
+    }
+    let mac = cfg!(target_os = "macos");
+    assert_eq!(whole, if mac { vec![12, 16, 40] } else { vec![12] });
 }
 
 #[test]

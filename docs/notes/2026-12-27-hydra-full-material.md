@@ -32,11 +32,10 @@
   do nothing. Storm on Linux, first picture, 40 image layers: 194 s before,
   10 s after (5 s of it is Storm starting).
 - `storm_picture_limit` (`ors_stage.cpp`): OpenGL lets one shader read 32
-  pictures; with more it doesn't link and the object was black. With Metal
-  (M1 Max) 63 all draw, and from 64 one or two go missing without a warning.
-  Materials over 28, or 60 on the Mac (Storm uses up to 4 itself), are drawn
-  simplified, with a note. 40 pictures added up in one material start in 2.6 s
-  on that Mac.
+  pictures, and with shadows Storm keeps 16 of them for shadow maps; with more
+  the shader doesn't link and the object is black or grey. With Metal (M1 Max)
+  63 all draw, and from 64 one or two go missing without a warning. Materials
+  over 12, or 60 on the Mac, are drawn simplified, with a note.
 - Tests: `storm_blends_a_half_strength_picture`,
   `a_transparent_amount_picture_cuts_the_right_way_round`,
   `storm_draws_a_material_with_more_pictures_than_it_can_read`,

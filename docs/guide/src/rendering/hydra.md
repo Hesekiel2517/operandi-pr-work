@@ -204,7 +204,7 @@ render's notes instead of guessing. Things to expect there:
 - **Node Materials kept as MaterialX graphs** (an imported material
   whose network Operandi can't turn into layers) are drawn whole when
   they cover the surface.
-- **Materials with very many image maps** (more than 60 on the Mac, 28 on
+- **Materials with very many image maps** (more than 60 on the Mac, 12 on
   Linux and Windows) are drawn by Storm through USD's preview surface, a
   simpler material: one image map or plain value each for colour,
   roughness, metalness, coat, emission, opacity and the normal. Blended
