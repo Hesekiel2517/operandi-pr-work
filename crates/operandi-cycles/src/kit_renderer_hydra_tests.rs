@@ -384,7 +384,8 @@ fn the_hydra_kit_renders_an_imported_usdz_material_s_maps() {
             file.display()
         );
     }
-    for wanted in ["ND_image_color4", "UsdUVTexture"] {
+    // The maps have no alpha, so they are read for their colour alone.
+    for wanted in ["ND_image_color3", "UsdUVTexture"] {
         assert!(usda.contains(wanted), "no {wanted} in the stage:\n{usda}");
     }
     // Storm gets the whole material, the occlusion map included.
@@ -795,7 +796,8 @@ fn storm_draws_a_material_with_more_pictures_than_it_can_read() {
     let mut whole = Vec::new();
     for count in [12, 16, 40] {
         let many = vec![[255, 0, 0]; count];
-        let (_, usda, centre) = pictured_cube(&kits, "many", &many, |_| {});
+        // See-through, or the top one would hide the others.
+        let (_, usda, centre) = pictured_cube(&kits, "many", &many, |n| n.layer.opacity = 0.5);
         assert!(centre[0] > 0.05, "{count}: drawn, not black: {centre:?}");
         if usda.contains("/Network.outputs:surface>") {
             whole.push(count);

@@ -36,6 +36,12 @@
   the shader doesn't link and the object is black or grey. With Metal (M1 Max)
   63 all draw, and from 64 one or two go missing without a warning. Materials
   over 12, or 60 on the Mac, are drawn simplified, with a note.
+- A picture file with no alpha is sent as covering what is below it
+  (`network_simplify::no_alpha_is_solid`), not mixed in by its alpha. 3Delight
+  took that alpha as 0, which made an RGB normal map do nothing (measured on
+  the Mac). It also takes a picture out of the count. Left: a picture that ends
+  at its edge (Reset tiling) keeps the read, so 3Delight may still lose an RGB
+  one of those.
 - Normal maps: Storm works out the tangent from the UVs the material reads, and
   an image map leans the right way with straight, mirrored and turned UVs. A
   normal that reads no UVs at all (a constant wired into `normalmap`) gets a

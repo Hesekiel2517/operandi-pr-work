@@ -9,6 +9,7 @@
 //! It works on top-level nodes with one output; the picture stays the same.
 use super::network::{NetInput, NetNode, NetValue, Network};
 use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
 
 /// `net` with constant sums worked out, steps that do nothing skipped,
 /// equal nodes written once, and nodes nothing reads left out.
@@ -16,6 +17,51 @@ pub fn simplify(net: &mut Network) {
     // Each round can open the way for another; it settles in a few.
     while round(net) | share(net) | one_picture_for_colour_and_alpha(net) {}
     prune(net);
+}
+
+/// Reads of the alpha of a picture that `solid` says has none become 1.
+/// MaterialX doesn't say what that alpha is, and 3Delight takes it as 0, so
+/// the layer it blends in is gone. A picture that ends at its edge
+/// ("constant") keeps the read: its alpha is what ends it.
+pub fn no_alpha_is_solid(net: &mut Network, solid: &dyn Fn(&NetValue) -> bool) {
+    let covers = |n: &NetNode| {
+        let ends =
+            |k: &str| input(n, k).is_some_and(|i| i.value == NetValue::Text("constant".into()));
+        n.graph.is_none()
+            && n.id == "ND_image_color4"
+            && !ends("uaddressmode")
+            && !ends("vaddressmode")
+            && input(n, "file").is_some_and(|f| solid(&f.value))
+    };
+    let pictures: BTreeSet<&str> = net
+        .nodes
+        .iter()
+        .filter(|n| covers(n))
+        .map(|n| n.name.as_str())
+        .collect();
+    let of_solid = |n: &NetNode| {
+        n.graph.is_none()
+            && n.id == "ND_extract_color4"
+            && input(n, "index").is_some_and(|k| is_all(k, 3.))
+            && input(n, "in").is_some_and(
+                |i| matches!(&i.value, NetValue::Node(p) if pictures.contains(p.as_str())),
+            )
+    };
+    let instead = net
+        .nodes
+        .iter()
+        .filter(|n| of_solid(n))
+        .map(|n| (n.name.clone(), NetValue::Text("1".into())))
+        .collect();
+    read_instead(net, &instead);
+    // Its alpha reads are gone, so it's read for its colour alone.
+    prune(net);
+}
+
+/// Whether the picture file at `path` has no alpha. Reads only the start of
+/// the file; `false` for one that can't be read.
+pub fn has_no_alpha(path: &Path) -> bool {
+    super::network_pictures::kind(path).is_some_and(|c| !c.has_alpha())
 }
 
 /// A value's numbers, when it is written out and in no colour space.
