@@ -96,6 +96,21 @@ impl Operandi {
             self.run(Command::Physics(PhysicsCommand::Cloth(
                 ClothCommand::Freeze {
                     items: self.editor.scene.picked_items(),
+                    duplicate: false,
+                },
+            )));
+            return;
+        }
+        if crate::option_row::button(ui, "Duplicate and Freeze")
+            .on_hover_text(
+                "A new mesh item with the simulated shape at this frame; the cloth stays as it is",
+            )
+            .clicked()
+        {
+            self.run(Command::Physics(PhysicsCommand::Cloth(
+                ClothCommand::Freeze {
+                    items: self.editor.scene.picked_items(),
+                    duplicate: true,
                 },
             )));
             return;

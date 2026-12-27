@@ -859,6 +859,8 @@ impl Operandi {
             if self.stack_frames_events(event, built, (page, at.0, at.1), lines) {
                 continue;
             }
+            // A frame's value ports go back to the mesh node's channels.
+            let event = &super::stack_frames::rig_event(event);
             if self.schematic_elbow_event(event, built, at, lines) {
                 continue;
             }

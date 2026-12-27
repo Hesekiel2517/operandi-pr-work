@@ -143,6 +143,11 @@ impl Operandi {
                 .is_some_and(|k| k.iter().any(|k| k["kind"] == id))
         };
         catalog.entries.retain(|e| addable(&e.id));
+        // NG-288d: an item whose channels can drive the steps' values.
+        catalog.roots.push(ITEMS.to_owned());
+        catalog
+            .entries
+            .extend(item_entries(&self.editor.scene, g.item));
         let picked = self.show_add_browser(ctx, STACK_ADD, "Add Mesh Operation", catalog);
         let open = self
             .add_browsers
@@ -159,8 +164,41 @@ impl Operandi {
         };
         self.schematic.stack.selected.clear();
         self.schematic.stack.selected_wire = None;
+        if kind.starts_with("item:") {
+            let page = match to {
+                AddTo::At(p) => p,
+                _ => self.schematic.stack.pointer_page,
+            };
+            return vec![item_line(level, &kind, page)];
+        }
         add_line(g, at, level, &kind, &to).into_iter().collect()
     }
+}
+
+/// The Add browser's folder of scene items (NG-288d).
+const ITEMS: &str = "Items";
+
+/// Every scene item but the level's own mesh, as `item:<id>` entries.
+pub(super) fn item_entries(scene: &Scene, mesh: u64) -> Vec<crate::presets::add_browser::Entry> {
+    scene
+        .items
+        .iter()
+        .filter(|i| i.id != mesh)
+        .map(|i| crate::presets::add_browser::Entry {
+            id: operandi_core::stack_level::item_key(i.id),
+            label: i.name.clone(),
+            folder: vec![ITEMS.to_owned()],
+            icon: None,
+        })
+        .collect()
+}
+
+/// The line putting item node `key` on the level at page point `at`.
+pub(super) fn item_line(level: &str, key: &str, at: Pos2) -> String {
+    format!(
+        "operandi.graph.place level:{level} nodes:{{{key}}} along:{{{}}} across:{{{}}}",
+        at.x, at.y
+    )
 }
 
 /// The `graph.add` line adding a step of `kind` where `to` says.
