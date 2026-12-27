@@ -22,6 +22,7 @@ pub mod kit_item_commands;
 pub mod kit_items;
 pub mod kit_live;
 pub mod kit_manifest;
+pub mod kit_material_map;
 pub mod kit_materials;
 pub mod kit_meshop;
 pub mod kit_meshop_bulk;

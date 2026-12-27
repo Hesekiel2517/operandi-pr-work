@@ -89,6 +89,14 @@ const SIGHT: &[Sight] = &[
         anchor: ("crates/operandi-app/src/materials/shading_panel.rs", "pub(crate) selected: Vec<NodeId>"),
     },
     Sight {
+        state: "Renderer kit fields on Material Ref",
+        read: "operandi.render.rendererSetting",
+        hear: &[],
+        change: "operandi.render.rendererSetting",
+        gap: "No event. Read or replace the map for the active renderer.",
+        anchor: ("crates/operandi-core/src/kits/kit_material_map.rs", "pub struct MaterialMap"),
+    },
+    Sight {
         state: "Render output settings",
         read: "render_outputs_get()",
         hear: &["material_changed"],
