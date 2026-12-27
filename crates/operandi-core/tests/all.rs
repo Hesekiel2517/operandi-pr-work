@@ -694,6 +694,8 @@ mod lxo_big_scenes;
 mod lxo_budget_preflight;
 #[path = "lxo_kept.rs"]
 mod lxo_kept;
+#[path = "lxo_large_counts.rs"]
+mod lxo_large_counts;
 #[path = "lxo_legacy.rs"]
 mod lxo_legacy;
 #[path = "lxo_legacy_acs3.rs"]
