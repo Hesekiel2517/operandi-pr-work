@@ -7,7 +7,8 @@
 //! is a standard MaterialX node, so Hydra renderers can receive it;
 //! `graph_add_list_tests.rs` checks every entry. A `mix` of two surfaces is
 //! left out: Hydra gets one surface with the inputs mixed, not a mix.
-use crate::materialx::doc::Port;
+use crate::materialx::doc::{Element, Port};
+use crate::materialx::stdlib;
 use crate::node_view::{CATALOG, Kind};
 
 macro_rules! kind {
@@ -85,6 +86,11 @@ pub fn graph_kinds() -> impl Iterator<Item = &'static Kind> {
 /// The entry with MaterialX category `category` and output type `ty`.
 pub fn graph_kind(category: &str, ty: &str) -> Option<&'static Kind> {
     graph_kinds().find(|k| k.category == category && k.ty == ty)
+}
+
+/// The MaterialX definition of a listed node.
+pub(crate) fn definition(kind: &Kind) -> Option<&'static Element> {
+    stdlib::standard_def(kind.nodedef).or_else(|| stdlib::nodedef_named(kind.nodedef))
 }
 
 /// The inputs a new node of kind `kind` is written with. Only a picture

@@ -1,6 +1,6 @@
 use super::*;
-use crate::materialx::doc::{Document, Element};
-use crate::materialx::{cycles, stdlib};
+use crate::materialx::cycles;
+use crate::materialx::doc::Document;
 use std::collections::BTreeSet;
 
 const PICTURE: &str = "picture.png";
@@ -100,9 +100,8 @@ fn the_list_adds_pictures_and_a_surface_to_the_boards() {
 #[test]
 fn every_entry_is_a_standard_node() {
     for k in graph_kinds() {
-        let def = stdlib::standard_def(k.nodedef)
-            .or_else(|| stdlib::nodedef_named(k.nodedef))
-            .unwrap_or_else(|| panic!("{} isn't a MaterialX definition", k.nodedef));
+        let def =
+            definition(k).unwrap_or_else(|| panic!("{} isn't a MaterialX definition", k.nodedef));
         assert_eq!(
             def.attrs.get("node").map(String::as_str),
             Some(k.category),

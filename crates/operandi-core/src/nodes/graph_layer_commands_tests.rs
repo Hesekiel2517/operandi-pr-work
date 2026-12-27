@@ -291,7 +291,7 @@ fn a_node_is_added_with_a_name_of_its_own_and_can_be_wired() {
 #[test]
 fn every_listed_node_can_be_added_alone() {
     let (mut e, id) = editor();
-    for k in crate::node_view::CATALOG {
+    for k in crate::nodes::graph_add_list::graph_kinds() {
         let line = format!("add kind:{}:{}", k.category, k.ty);
         run_line(&mut e, id, &line).unwrap_or_else(|why| panic!("{line}: {why}"));
         let d = doc(&e);
@@ -299,6 +299,68 @@ fn every_listed_node_can_be_added_alone() {
         let el = d.element(&name).unwrap();
         let declared = crate::materialx::declared::of(&d, el).unwrap();
         assert_eq!(declared.def, k.nodedef, "{line}");
+    }
+}
+
+#[test]
+fn a_new_picture_node_draws_before_and_after_a_picture_is_picked() {
+    let (mut e, id) = editor();
+    run_line(&mut e, id, "add kind:image:color3 name:Photo").unwrap();
+    run_line(
+        &mut e,
+        id,
+        "connect from:free:Photo.out to:free:Surface.base_color",
+    )
+    .unwrap();
+    assert!(graph(&e).unsupported().is_empty());
+    check_valid(&doc(&e));
+    run_line(&mut e, id, "set port:free:Photo.file value:wood.png").unwrap();
+    assert!(graph(&e).unsupported().is_empty());
+    let d = doc(&e);
+    let file = d.element("Photo").unwrap().input("file").unwrap();
+    assert_eq!(file.value.as_deref(), Some("wood.png"));
+    assert_eq!(file.colorspace.as_deref(), Some("srgb_texture"));
+}
+
+#[test]
+fn a_new_surface_can_take_over_the_material() {
+    let (mut e, id) = editor();
+    run_line(
+        &mut e,
+        id,
+        "add kind:open_pbr_surface:surfaceshader name:Coat",
+    )
+    .unwrap();
+    run_line(
+        &mut e,
+        id,
+        "connect from:free:Coat.out to:level:output.surfaceshader",
+    )
+    .unwrap();
+    let d = doc(&e);
+    check_valid(&d);
+    let wired = d.element("M").unwrap().input("surfaceshader").unwrap();
+    assert_eq!(wired.nodename.as_deref(), Some("Coat"));
+    assert!(graph(&e).unsupported().is_empty());
+}
+
+#[test]
+fn the_add_menu_lists_pictures_and_a_surface_with_their_ports() {
+    let (e, id) = editor();
+    let mut a = serde_json::Map::new();
+    a.insert("level".into(), format!("mtlx:{id}").into());
+    let list = crate::nodes::mtlx_graph_query::answer(&e, "operandi.graph.kinds", &a)
+        .unwrap()
+        .unwrap();
+    for (kind, port) in [
+        ("free:image:color3", "file"),
+        ("free:open_pbr_surface:surfaceshader", "base_color"),
+        ("free:noise3d:color3", "amplitude"),
+    ] {
+        let k = list.as_array().unwrap().iter().find(|k| k["kind"] == kind);
+        let inputs = k.unwrap_or_else(|| panic!("no {kind}"))["inputs"].clone();
+        let has = inputs.as_array().unwrap().iter().any(|p| p["name"] == port);
+        assert!(has, "{kind} has no {port}");
     }
 }
 
