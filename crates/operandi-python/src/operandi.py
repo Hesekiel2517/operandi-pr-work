@@ -652,6 +652,90 @@ def render_outputs_get():
     return _bridge("render_outputs_get", {})
 
 
+def render_settings_set(**settings):
+    """Changes the final render's settings, named as render_settings_get
+    names them: render_settings_set(samples=256, denoise=True). One undo
+    step."""
+    return _bridge("render_settings_set", settings)
+
+
+def render_output_set(output=None, effect=None, name=None, enable=None, settings=None):
+    """Adds a Render Output, or changes the one with layer id `output`, as
+    the bridge's render_output_set does (settings: filename, format ... as
+    render_outputs_get shows them). The answer's "output" is it. One undo
+    step."""
+    return _bridge("render_output_set", {"output": output, "effect": effect, "name": name,
+                                         "enable": enable, "settings": settings})
+
+
+def preset_save(path, kind, node=None, lights=None, meshes=None, cameras=None):
+    """Saves a .oppreset file to path. kind: "item" or "assembly" (the
+    selected items), "environment" (lights, meshes, cameras say what goes
+    with it), "renderSettings" or "material" (node is its Shader Tree layer
+    id). The answer has saved, kind and notes."""
+    return _bridge("preset_save", {"path": str(path), "kind": kind, "node": node,
+                                   "lights": lights, "meshes": meshes, "cameras": cameras})
+
+
+def preset_load(path, group=None):
+    """Loads a .oppreset file into the scene as one undo step. group is the
+    Shader Tree group a material goes into."""
+    return _bridge("preset_load", {"path": str(path), "group": group})
+
+
+def primitive_add(shape, **params):
+    """Makes a primitive with numbers, as the bridge's primitive_add does:
+    primitive_add("torus", position=[0, 0.5, 0], radius=[1, 0.25, 1]).
+    shape is cube, sphere, cylinder, cone, ellipsoid, torus, capsule, arc or
+    tube; positions and sizes are in metres. One undo step."""
+    return _bridge("primitive_add", {"shape": shape, "params": params})
+
+
+def layout_check(part, layout=None, layout_file=None, items=None):
+    """Checks a multi-part build against its layout, as the bridge's
+    layout_check does, and changes nothing."""
+    return _bridge("layout_check", {"part": part, "layout": layout,
+                                    "layout_file": layout_file, "items": items})
+
+
+def layout_get(path=None):
+    """The layout the scene's tagged blocking describes, as the dict
+    layout_check takes; with path, also written there as JSON."""
+    return _bridge("layout_get", {"path": path})
+
+
+def pymeshop_list():
+    """Every Python Mesh Op in the scene, with its state. Changes nothing."""
+    return _bridge("pymeshop_list", {})
+
+
+def pymeshop_get(op=None, item=None, include_help=None):
+    """One Python Mesh Op in full: code, channels, approved, state, error.
+    op is as pymeshop_list gives it, or item is its mesh. Changes nothing."""
+    return _bridge("pymeshop_get", {"op": op, "item": item, "include_help": include_help})
+
+
+def pymeshop_validate(code, op=None):
+    """Checks a Python Mesh Op script without running it. Changes nothing."""
+    return _bridge("pymeshop_validate", {"code": code, "op": op})
+
+
+def pymeshop_set_code(code=None, op=None, item=None, preset=None, inputs=None, create_channels=None, force=None):
+    """Writes a Python Mesh Op's script (adding the op when the mesh has
+    none) as one undo step. It does not approve it: new code runs only once
+    the person approves it in Properties."""
+    return _bridge("pymeshop_set_code", {"code": code, "op": op, "item": item, "preset": preset,
+                                         "inputs": inputs, "create_channels": create_channels,
+                                         "force": force})
+
+
+def pymeshop_channels(op=None, item=None, set=None, remove=None, sync=None):
+    """Adds, changes or removes a Python Mesh Op's channels, as the bridge's
+    pymeshop_channels does. One undo step."""
+    return _bridge("pymeshop_channels", {"op": op, "item": item, "set": set,
+                                         "remove": remove, "sync": sync})
+
+
 def shader_layer_add(type, **settings):
     """Adds a Shader Tree layer of `type` with its settings (one undo
     step), as the bridge's shader_layer_add does; the answer's "layer" is

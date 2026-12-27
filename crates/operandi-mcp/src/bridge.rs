@@ -633,48 +633,9 @@ impl Bridge {
         })
     }
 
-    /// `preset_save`: saves items, an assembly, an environment, render
-    /// settings or a material as a preset.
-    fn preset_save(&mut self, args: &Map<String, Value>) -> Result<Value> {
-        use operandi_core::preset::{PresetKind, PresetSource};
-        let path = req_str(args, "path")?;
-        let kind = PresetKind::from_script_name(req_str(args, "kind")?)
-            .ok_or("kind must be item, assembly, environment, renderSettings or material")?;
-        let lights = opt_bool(args, "lights")?.unwrap_or(true);
-        let meshes = opt_bool(args, "meshes")?.unwrap_or(false);
-        let cameras = opt_bool(args, "cameras")?.unwrap_or(false);
-        let node = opt_u64(args, "node")?;
-        let source = match kind {
-            PresetKind::Item => PresetSource::Items,
-            PresetKind::Assembly => PresetSource::Assembly,
-            // Lights on unless lights:false; meshes only when asked.
-            PresetKind::Environment => PresetSource::Environment {
-                lights,
-                meshes,
-                cameras,
-            },
-            PresetKind::RenderSettings => PresetSource::RenderSettings,
-            PresetKind::Material => {
-                PresetSource::Material(node.ok_or("node is required for a material preset")?)
-            }
-        };
-        let notes = self
-            .editor
-            .save_preset(std::path::Path::new(path), source)?;
-        Ok(json!({"saved": path, "kind": kind.script_name(), "notes": notes}))
-    }
-
     /// `preset_load`: loads a preset into the scene as one undo step.
     fn preset_load(&mut self, args: &Map<String, Value>) -> Result<Value> {
-        let path = req_str(args, "path")?;
-        let preset = persistence::load_preset(std::path::Path::new(path))?;
-        let group = opt_u64(args, "group")?;
-        self.staged(|e| {
-            e.dispatch(Command::LoadPreset {
-                preset: Box::new(preset),
-                group,
-            })
-        })
+        self.staged(|e| crate::preset_calls::load(e, args))
     }
 
     /// `python_run`: runs Python against a staged copy and returns what it printed.
@@ -846,7 +807,7 @@ impl Bridge {
             "scene_new" => self.scene_new(args),
             "scene_load" => self.scene_load(args),
             "scene_save" => self.scene_save(args),
-            "preset_save" => self.preset_save(args),
+            "preset_save" => crate::preset_calls::save(&mut self.editor, args),
             "preset_load" => self.preset_load(args),
             "python_run" => self.python_run(args),
             "select" => self.staged(|e| select(e, args)),
@@ -900,7 +861,7 @@ impl Bridge {
             "shader_layer_add" => self.shader_layer_add(args),
             "subdivision_set" => self.staged(|e| crate::shading::subdivision_set(e, args)),
             "render" => crate::render::render(self, args).map(|(answer, _)| answer),
-            py if py.starts_with("pymeshop_") => crate::pymeshop::call(self, py, args),
+            py if py.starts_with("pymeshop_") => crate::pymeshop::call(&mut self.editor, py, args),
             app if APP_TOOLS.contains(&app) => Err(format!("{app} {APP_ONLY}")),
             "undo" | "redo" => self.undo_redo(name, args),
             _ => Err(format!("Unknown tool {name}")),

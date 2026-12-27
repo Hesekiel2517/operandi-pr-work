@@ -109,7 +109,7 @@ row's code has moved. It can't notice new state by itself.
 | Shader Tree layers and materials | `shader_tree_get()` | `material_changed` | `shader_layer_set()` | - |
 | Shader Tree's selected layer | `shader_selection()` | `shader_selection_changed` | - | The window owns selection. No setter. A Material button can request `material_context` at click time for the displayed layer, group and tag. |
 | Renderer kit fields on Material Ref | `operandi.render.rendererSetting` | - | `operandi.render.rendererSetting` | No event. Read or replace the map for the active renderer. |
-| Render output settings | `render_outputs_get()` | `material_changed` | - | No script function sets an output's file name, format or antialiasing (MCP has render_output_set). |
+| Render output settings | `render_outputs_get()` | `material_changed` | `render_output_set()` | - |
 | Open tool | `tool()` | `tool_changed` | `tool.set` | - |
 | Open tool's values | `tool()` | `tool_values` | `tool.attr` | - |
 | Action Center | `action_center()` | `action_center_changed` | `Action Center` | - |
@@ -130,7 +130,7 @@ row's code has moved. It can't notice new state by itself.
 | Preferences | `pref()` | `preferences_changed` | `pref.value` | - |
 | A kit's own settings | `settings.get()` | `settings_changed` | `settings.set()` | - |
 | Paint tool and brush settings | `paint()` | `paint_changed` | `operandi.paint.set` | - |
-| Render settings | `render_settings_get()` | - | - | No event, and no script function sets them (MCP has render_settings_set). |
+| Render settings | `render_settings_get()` | - | `render_settings_set()` | No event. |
 | Render in progress and finished | `render_status()` | `render_started`, `render_finished` | `render` | No event for progress: ask again. The finished picture is read from its file. |
 | Undo history | `history()` | `history_changed` | `undo()` | - |
 | Scene file | `scene_file()` | `scene_loaded`, `scene_saved` | `scene.save` | - |

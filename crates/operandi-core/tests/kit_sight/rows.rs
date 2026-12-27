@@ -100,8 +100,8 @@ const SIGHT: &[Sight] = &[
         state: "Render output settings",
         read: "render_outputs_get()",
         hear: &["material_changed"],
-        change: "",
-        gap: "No script function sets an output's file name, format or antialiasing (MCP has render_output_set).",
+        change: "render_output_set()",
+        gap: "",
         anchor: ("crates/operandi-mcp/src/render_outputs.rs", "pub fn outputs_get"),
     },
     Sight {
@@ -271,8 +271,8 @@ const SIGHT: &[Sight] = &[
         state: "Render settings",
         read: "render_settings_get()",
         hear: &[],
-        change: "",
-        gap: "No event, and no script function sets them (MCP has render_settings_set).",
+        change: "render_settings_set()",
+        gap: "No event.",
         anchor: ("crates/operandi-mcp/src/bridge.rs", "\"render_settings_get\""),
     },
     Sight {
