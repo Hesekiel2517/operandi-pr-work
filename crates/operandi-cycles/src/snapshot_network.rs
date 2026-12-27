@@ -31,15 +31,6 @@ pub(super) struct Standard {
 /// Surface `p` as a network of standard nodes; the error says why it has
 /// none.
 pub(super) fn standard(scene: &Scene, p: &Principled, name: &str) -> Result<Standard, String> {
-    let (net, mut left_out) = match whole_graph(scene, p)? {
-        Some(net) => (net, Vec::new()),
-        None => {
-            let (mut net, notes) = network::tree_network(scene, &clear_as_opacity(p), name, None)?;
-            network_simplify::simplify(&mut net);
-            (net, notes)
-        }
-    };
-    left_out.retain(|n| !NOT_LOST.contains(&n.as_str()));
     let file = |value: &NetValue| -> Option<String> {
         match value {
             NetValue::Image(id) => scene
@@ -51,6 +42,18 @@ pub(super) fn standard(scene: &Scene, p: &Principled, name: &str) -> Result<Stan
             _ => None,
         }
     };
+    let (net, mut left_out) = match whole_graph(scene, p)? {
+        Some(net) => (net, Vec::new()),
+        None => {
+            let (mut net, notes) = network::tree_network(scene, &clear_as_opacity(p), name, None)?;
+            network_simplify::no_alpha_is_solid(&mut net, &|picture| {
+                file(picture).is_some_and(|p| network_simplify::has_no_alpha(Path::new(&p)))
+            });
+            network_simplify::simplify(&mut net);
+            (net, notes)
+        }
+    };
+    left_out.retain(|n| !NOT_LOST.contains(&n.as_str()));
     let mut pictures: Vec<String> = net.inputs().filter_map(|i| file(&i.value)).collect();
     pictures.sort();
     pictures.dedup();

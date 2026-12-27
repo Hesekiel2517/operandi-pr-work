@@ -5,7 +5,7 @@ use super::*;
 use crate::Scene;
 use crate::materialx::doc::{self, Document, Element, Port};
 use crate::materialx::network::{NetNode, NetValue, Network, tree_network};
-use crate::materialx::network_simplify::simplify;
+use crate::materialx::network_simplify::{has_no_alpha, no_alpha_is_solid, simplify};
 use crate::materialx::tree;
 use crate::shader_eval::{Expr, ImageLookup, Input, Mix, Principled, ShadingPoint, extended};
 use crate::shader_tree::Filtering;
@@ -741,4 +741,56 @@ fn a_simplified_picture_layer_is_a_handful_of_nodes() {
     let picture = net.nodes.iter().find(|n| n.id == "ND_image_color4");
     let file = picture.unwrap().inputs.iter().find(|i| i.name == "file");
     assert_eq!(file.unwrap().colorspace.as_deref(), Some("srgb_texture"));
+}
+
+/// A picture with no alpha isn't blended by it: 3Delight reads it as 0.
+#[test]
+fn a_picture_without_alpha_covers_what_is_below() {
+    let look = || Box::new(ImageLookup::uv(7, Filtering::Bilinear));
+    let e = Expr::Mix {
+        mode: Mix::Blend,
+        fac: boxed(Expr::ImageAlpha(look())),
+        a: boxed(Expr::Const([0.1, 0.2, 0.3])),
+        b: boxed(Expr::ImageColor(look())),
+    };
+    let ids = |solid: bool, ends: bool| {
+        let (mut net, _) = tree_network(&one_picture(), &coloured(&e), "Case", None).unwrap();
+        for i in net.inputs_mut().filter(|i| i.name == "uaddressmode") {
+            let mode = if ends { "constant" } else { "periodic" };
+            i.value = NetValue::Text(mode.into());
+        }
+        no_alpha_is_solid(&mut net, &|file| solid && *file == NetValue::Image(7));
+        simplify(&mut net);
+        let mut ids: Vec<String> = net.nodes.iter().map(|n| n.id.clone()).collect();
+        ids.sort_unstable();
+        ids
+    };
+    let whole = [
+        "ND_image_color3",
+        "ND_open_pbr_surface_surfaceshader",
+        "ND_texcoord_vector2",
+    ];
+    assert_eq!(ids(true, false), whole);
+    // One with alpha, or one that ends at its edge, still blends.
+    for blended in [ids(false, false), ids(true, true)] {
+        assert!(blended.contains(&"ND_mix_color3".into()), "{blended:?}");
+    }
+}
+
+#[test]
+fn files_without_alpha_are_told_from_those_with_it() {
+    let dir = std::env::temp_dir().join(format!("operandi-alpha-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let save = |name: &str, p: image::DynamicImage| {
+        let path = dir.join(name);
+        p.save(&path).unwrap();
+        path
+    };
+    use image::DynamicImage as D;
+    assert!(has_no_alpha(&save("rgb.png", D::new_rgb8(2, 2))));
+    assert!(has_no_alpha(&save("grey.png", D::new_luma16(2, 2))));
+    assert!(!has_no_alpha(&save("rgba.png", D::new_rgba8(2, 2))));
+    assert!(!has_no_alpha(&save("grey-alpha.png", D::new_luma_a8(2, 2))));
+    assert!(!has_no_alpha(&dir.join("missing.png")));
+    let _ = std::fs::remove_dir_all(&dir);
 }
