@@ -1,6 +1,6 @@
 # Node graphs: open questions
 
-**Draft 28, 2026-12-27** (Q61, item nodes on a stack's tab beside its port columns, open; **Draft 27, 2026-12-26**: value cells settled: Q60; **Draft 26, 2026-12-20**: tool presets on the graph, group H; Mesh Stack on the rig and workspace details from the mockup: Q57, Q58 and Q59 settled, group G; Mesh Stack graph and workspace settled with Sylvain: Q50..Q56; NG-455 waits on Jason; group A decided by Jason; group F settled; group E settled; group D settled; group C settled; Q46 settled; nodegraph ports; Q38 settled; Q36 reframed; Q39, Q40 settled; Q1d, Q1e, Q2, Q3, Q5 settled; Q13 settled; Q43 settled; double-click expands; Q15 settled; Q48 and Q49 settled; Q14 updated; Q46, Q47; groups; targets; channel mapping; orientation). Every open question from pages 02 to 06, in one
+**Draft 28, 2026-12-27** (Q61 settled: a stack's port columns replace the item nodes on its tab; **Draft 27, 2026-12-26**: value cells settled: Q60; **Draft 26, 2026-12-20**: tool presets on the graph, group H; Mesh Stack on the rig and workspace details from the mockup: Q57, Q58 and Q59 settled, group G; Mesh Stack graph and workspace settled with Sylvain: Q50..Q56; NG-455 waits on Jason; group A decided by Jason; group F settled; group E settled; group D settled; group C settled; Q46 settled; nodegraph ports; Q38 settled; Q36 reframed; Q39, Q40 settled; Q1d, Q1e, Q2, Q3, Q5 settled; Q13 settled; Q43 settled; double-click expands; Q15 settled; Q48 and Q49 settled; Q14 updated; Q46, Q47; groups; targets; channel mapping; orientation). Every open question from pages 02 to 06, in one
 place, grouped by who needs to answer. Each one has a **proposed answer**
 (what the pages assume for now) and the page it comes from. Numbers are
 kept from the pages so they stay easy to find.
@@ -85,16 +85,9 @@ says otherwise.
 
 ## G3. A stack's port columns in its own tab (2026-12-27)
 
-**Q61** *Open, for Sylvain.* With the columns of NG-467, a mesh or an item
-that feeds a stack reaches its step through a port on the left. The tab
-also draws that mesh or item as a node today (NG-281, NG-464, NG-288d).
-Either:
-1. **The columns replace those nodes** (suggested): the tab then matches
-   the stack's frame on the rig, where they aren't drawn (NG-465). The
-   port keeps the go-in mark to that mesh's stack, and the Add menu's
-   Items entry makes a port instead of a node.
-2. **Both stay**: the item's node sits between the left column and the
-   step, so its channels can still be picked on it.
+**Q61** With the columns of NG-467, do the linked meshes and items stay
+as nodes on a stack's tab? **Decided (Sylvain, 2026-12-27): no, the
+columns replace them**, as in the stack's frame on the rig (NG-465).
 
 ## H. Tool presets on the graph, from the 5.2 mockup (2026-12-20)
 
