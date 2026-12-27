@@ -210,6 +210,13 @@ mod tests {
     }
 
     #[test]
+    fn a_definition_that_inherits_its_output_is_found() {
+        let d = of_first(r#"<standard_surface name="Surface" type="surfaceshader"/>"#).unwrap();
+        assert_eq!(d.input("base").unwrap().value.as_deref(), Some("1.0"));
+        assert_eq!(d.outputs.len(), 1);
+    }
+
+    #[test]
     fn own_definitions_and_node_graphs_say_their_own_ports() {
         let d = of_first(
             r#"<nodedef name="ND_mine" node="mine"><input name="a" type="float" value="3"/><output name="o" type="color3"/></nodedef>

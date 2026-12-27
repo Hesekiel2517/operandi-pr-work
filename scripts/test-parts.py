@@ -80,13 +80,31 @@ def list_tests(program):
     return sorted(n for n in listed() if n not in ignored)
 
 
+def build_rounds(scope):
+    """The options of each cargo build that makes the test programs.
+
+    The whole workspace takes two: the libraries and their tests, then the
+    rest. In one, core's test program (8 GB to compile), the app's (8) and
+    the app itself (5) can meet, and GitHub's machine has 16 GB: likely why
+    a build of 15 minutes once took over 45 (2026-12-27). A smaller scope
+    never has core in it (test-scope.py).
+    """
+    if scope and "--workspace" not in scope:
+        return [scope]
+    return [["--workspace", "--lib"], ["--workspace"]]
+
+
 def pack(out, scope):
     out.mkdir(parents=True, exist_ok=True)
-    build = subprocess.run(
-        ["cargo", "test", "--locked", *(scope or ["--workspace"]), "--no-run",
-         "--message-format=json-render-diagnostics"],
-        cwd=ROOT, stdout=subprocess.PIPE, text=True,
-    )
+    for options in build_rounds(scope):
+        build = subprocess.run(
+            ["cargo", "test", "--locked", *options, "--no-run",
+             "--message-format=json-render-diagnostics"],
+            cwd=ROOT, stdout=subprocess.PIPE, text=True,
+        )
+        if build.returncode:
+            break
+    # The last round lists every program, the ones already built included.
     if build.returncode:
         print("test-parts: the test build failed; no tests were run.", file=sys.stderr)
         return build.returncode
@@ -202,6 +220,8 @@ def self_test():
     cases = [
         ("each test in one part", sorted(sum(dealt, [])), names),
         ("parts of even size", [len(d) for d in dealt], [3, 3, 2, 2]),
+        ("a full build ends with everything", build_rounds([])[-1], ["--workspace"]),
+        ("a small scope builds at once", build_rounds(["-p", "x"]), [["-p", "x"]]),
         ("ignores other lines", names_in("a::b: test\nc: benchmark\n\n1 test\n"), ["a::b"]),
         ("reads the counts", SUMMARY.findall(twice), [("9", "0")]),
         ("reads the times", TIMED.findall(twice), [("x", "1.5")]),
