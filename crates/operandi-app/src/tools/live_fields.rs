@@ -149,7 +149,7 @@ impl ToolFields for LiveFields {
                 .note("Ordinary handles edit this stage. Shift-click the viewport away from handles to continue on selected caps.")
                 .buttons(vec![tf::Button::command("Continue on Caps", Command::Continue)]);
         }
-        if app.is_uv_view(app.active_view) && operandi_core::uv_pipe::supports_tear_off(tool) {
+        if app.tool_shows_uv_rows() && operandi_core::uv_pipe::supports_tear_off(tool) {
             uv_transform_options(app, tool, &mut f);
         }
         element_states(app, &mut f);
@@ -430,14 +430,14 @@ fn uv_tool_form(tool: Tool, p: &Parameters, f: &mut Form) {
     if moves {
         f.field(uv_number(
             "uv_offset_u",
-            "Offset U",
+            "Position U",
             Unit::Scalar,
             |p| p.delta.x,
             |p, v| p.delta.x = v,
         ))
         .field(uv_number(
             "uv_offset_v",
-            "Offset V",
+            "Position V",
             Unit::Scalar,
             |p| p.delta.y,
             |p, v| p.delta.y = v,

@@ -11,7 +11,7 @@ const SIZE: Vec2 = vec2(1440., 1000.);
 
 /// A 2 x 2 grid of unit quads in XZ with "Texture" UVs (x / 2, z / 2), in
 /// Polygon mode, the active view switched to UV.
-fn uv_app(ctx: &Context) -> Operandi {
+pub(crate) fn uv_app(ctx: &Context) -> Operandi {
     theme::install(ctx);
     let mut a = Operandi::empty();
     a.run(Command::NewMesh);
@@ -1135,6 +1135,7 @@ fn uv_tear_off_310_uv_tools_show_both_controls_and_hide_them_in_3d() {
             "{tool:?}: {labels:?}"
         );
         a.toggle_uv_view();
+        draw(&mut a, &ctx, SIZE, vec![]);
         assert!(
             uv_tear_off_form(&a)
                 .fields()
