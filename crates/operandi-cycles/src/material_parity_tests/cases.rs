@@ -116,6 +116,15 @@ fn cube() -> Editor {
     e
 }
 
+/// [`cube`] with another item close to one side, for occlusion to find.
+fn cube_by_a_box() -> Editor {
+    let mut e = cube();
+    e.dispatch(Command::NewMesh).unwrap();
+    let near = Mesh::box_mesh(DVec3::new(0.7, 0., 0.), DVec3::splat(0.3), 0).unwrap();
+    e.scene.active_mut().unwrap().mesh = near.into();
+    e
+}
+
 fn row(e: &Editor, name: &str) -> NodeId {
     let nodes = &e.scene.shader_tree.nodes;
     nodes.iter().find(|n| n.name == name).unwrap().id
@@ -813,14 +822,14 @@ fn adjustments(p: &Pictures, check: &mut Check) {
         };
         every_setting(&format!("Process, {how}"), &process, check);
         let occlusion = || {
-            let mut e = cube();
+            let mut e = cube_by_a_box();
             let id = add(&mut e, NewLayer::Occlusion, |n| set_effect(n, effect));
             (e, id)
         };
         every_setting(&format!("Occlusion, {how}"), &occlusion, check);
     }
     let occlusion = |kind: OcclusionType| {
-        let mut e = cube();
+        let mut e = cube_by_a_box();
         let id = add(&mut e, NewLayer::Occlusion, |n| {
             if let TextureSource::Occlusion(o) = source(n) {
                 o.kind = kind;

@@ -377,6 +377,7 @@ fn hydra_names(name: &str) -> &'static [&'static str] {
             "base_metalness",
             "specular_roughness",
             "geometry_opacity",
+            "geometry_normal",
             "emission_color",
         ],
         "shadow_catcher" | "alpha_held_out" | "fog" | "rounded_edge" => &[],
