@@ -54,7 +54,8 @@
 //!   (else the first's) and lights while any is on. A corner triangle
 //!   marks it. It can share a horizontal row.
 //! - A labelled variant's `tag` is a corner tag drawn while it shows
-//!   (batch 7: the primitives' "Item" and "Unit"). A horizontal form's
+//!   ("Item" and "Unit" are small pictures over the icon, others are
+//!   text: `button_badge.rs`). A horizontal form's
 //!   `columns` shares the width as if it had that many controls, so a
 //!   short row keeps its cells the grid's size.
 //! - `{binding:<line>}` in a tooltip is that line's binding as buttons draw
@@ -440,7 +441,7 @@ pub(crate) enum Variant {
         label: String,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         tooltip: String,
-        /// A corner tag drawn while it shows (batch 7: "Item", "Unit").
+        /// A corner tag drawn while it shows (`button_badge.rs`).
         #[serde(default, skip_serializing_if = "String::is_empty")]
         tag: String,
         /// The icon the button wears while it shows (a rendered icon's

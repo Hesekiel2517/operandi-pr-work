@@ -592,7 +592,8 @@ impl TextureSet {
         let tree = &preset.scene.shader_tree;
         let Some(group) = tree
             .nodes
-            .first()
+            .iter()
+            .next()
             .filter(|n| matches!(n.kind, NodeKind::Group(_)))
         else {
             return Ok(Vec::new());

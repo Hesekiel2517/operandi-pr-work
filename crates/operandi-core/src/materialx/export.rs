@@ -8,9 +8,10 @@
 //! the returned losses. The importer reads every chain written here back
 //! into the same layers (MX-06).
 use crate::openpbr::{self, Kind, Param, Value};
+use crate::shader_eval::Expr;
 use crate::shader_tree::{
     BlendMode, ImageSettings, MaterialChannels, Node, NodeId, NodeKind, Swizzle, TextureEffect,
-    TextureSource,
+    TextureLayer, TextureSource,
 };
 use crate::{Result, Scene};
 use std::fmt::Write as _;
@@ -125,6 +126,73 @@ impl Out<'_> {
         format!("{}_{what}_{}", self.base, self.count)
     }
 
+    /// The colour space attribute of picture `path`: none where it isn't
+    /// read as a colour (`colour`).
+    fn space_of(&self, path: &str, colour: bool) -> String {
+        if !colour {
+            return String::new();
+        }
+        let space = super::tree_standard::picture_space(self.scene, path, true);
+        format!(" colorspace=\"{}\"", space.unwrap_or("lin_rec709"))
+    }
+
+    /// The texture coordinates `layer`'s locator asks for (its repeat and
+    /// rotation), `None` for the plain ones.
+    fn placement(&mut self, layer: &Node, t: &TextureLayer) -> Option<String> {
+        let mut texcoord = None;
+        if let Some(l) = t.locator.and_then(|id| self.scene.texture_locator(id)) {
+            if l.projection != crate::shader_tree::Projection::UvMap {
+                self.losses.push(format!(
+                    "{}: {} projection written as UV",
+                    layer.name,
+                    l.projection.label()
+                ));
+            }
+            if l.repeat != [1., 1.] || l.uv_rotation != 0. {
+                let tc = self.fresh("texcoord");
+                let _ = writeln!(self.nodes, "  <texcoord name=\"{tc}\" type=\"vector2\" />");
+                let pl = self.fresh("place2d");
+                let scale = l.repeat.map(|r| if r != 0. { 1. / r } else { 1. });
+                let _ = write!(
+                    self.nodes,
+                    "  <place2d name=\"{pl}\" type=\"vector2\">\n    <input name=\"texcoord\" type=\"vector2\" nodename=\"{tc}\" />\n{}{}  </place2d>\n",
+                    iv(
+                        "scale",
+                        "vector2",
+                        &format!("{}, {}", num(scale[0]), num(scale[1]))
+                    ),
+                    iv("rotate", "float", &num(l.uv_rotation)),
+                );
+                texcoord = Some(pl);
+            }
+        }
+        texcoord
+    }
+
+    /// `last` with the channels in `flips` inverted.
+    fn flipped(&mut self, last: &str, last_ty: &str, flips: [bool; 3]) -> String {
+        let vty = if last_ty == "float" {
+            "color3"
+        } else {
+            last_ty
+        };
+        let m = self.fresh("multiply");
+        let k = flips.map(|f| if f { "-1" } else { "1" }).join(", ");
+        let _ = write!(
+            self.nodes,
+            "  <multiply name=\"{m}\" type=\"{last_ty}\">\n    <input name=\"in1\" type=\"{last_ty}\" nodename=\"{last}\" />\n{}  </multiply>\n",
+            iv("in2", vty, &k)
+        );
+        let a = self.fresh("add");
+        let c = flips.map(|f| if f { "1" } else { "0" }).join(", ");
+        let _ = write!(
+            self.nodes,
+            "  <add name=\"{a}\" type=\"{last_ty}\">\n    <input name=\"in1\" type=\"{last_ty}\" nodename=\"{m}\" />\n{}  </add>\n",
+            iv("in2", vty, &c)
+        );
+        a
+    }
+
     /// One Image Map layer as a node chain; returns the last node's name.
     fn chain(&mut self, layer: &Node, param: Param, factor: f64) -> Option<String> {
         let NodeKind::Texture(t) = &layer.kind else {
@@ -161,45 +229,8 @@ impl Out<'_> {
             .strip_prefix(self.folder)
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_else(|_| pic.path.clone());
-        let ext = path
-            .extension()
-            .map(|e| e.to_string_lossy().to_ascii_lowercase())
-            .unwrap_or_default();
-        let space = if !colour || normal {
-            ""
-        } else if matches!(ext.as_str(), "exr" | "hdr") {
-            " colorspace=\"lin_rec709\""
-        } else {
-            " colorspace=\"srgb_texture\""
-        };
-        // Texture coordinates: the locator's repeat and rotation.
-        let mut texcoord = None;
-        if let Some(l) = t.locator.and_then(|id| self.scene.texture_locator(id)) {
-            if l.projection != crate::shader_tree::Projection::UvMap {
-                self.losses.push(format!(
-                    "{}: {} projection written as UV",
-                    layer.name,
-                    l.projection.label()
-                ));
-            }
-            if l.repeat != [1., 1.] || l.uv_rotation != 0. {
-                let tc = self.fresh("texcoord");
-                let _ = writeln!(self.nodes, "  <texcoord name=\"{tc}\" type=\"vector2\" />");
-                let pl = self.fresh("place2d");
-                let scale = l.repeat.map(|r| if r != 0. { 1. / r } else { 1. });
-                let _ = write!(
-                    self.nodes,
-                    "  <place2d name=\"{pl}\" type=\"vector2\">\n    <input name=\"texcoord\" type=\"vector2\" nodename=\"{tc}\" />\n{}{}  </place2d>\n",
-                    iv(
-                        "scale",
-                        "vector2",
-                        &format!("{}, {}", num(scale[0]), num(scale[1]))
-                    ),
-                    iv("rotate", "float", &num(l.uv_rotation)),
-                );
-                texcoord = Some(pl);
-            }
-        }
+        let space = self.space_of(&pic.path, colour && !normal);
+        let texcoord = self.placement(layer, t);
         let channel = match s.swizzle {
             Swizzle::Red => Some(0),
             Swizzle::Green => Some(1),
@@ -246,26 +277,7 @@ impl Out<'_> {
         // Some channels inverted (a DirectX normal's green): × ±1, + 0/1.
         if some_inverted && !inverted {
             let flips = [s.invert_red, s.invert_green, s.invert_blue];
-            let vty = if last_ty == "float" {
-                "color3"
-            } else {
-                last_ty
-            };
-            let m = self.fresh("multiply");
-            let k = flips.map(|f| if f { "-1" } else { "1" }).join(", ");
-            let _ = write!(
-                self.nodes,
-                "  <multiply name=\"{m}\" type=\"{last_ty}\">\n    <input name=\"in1\" type=\"{last_ty}\" nodename=\"{last}\" />\n{}  </multiply>\n",
-                iv("in2", vty, &k)
-            );
-            let a = self.fresh("add");
-            let c = flips.map(|f| if f { "1" } else { "0" }).join(", ");
-            let _ = write!(
-                self.nodes,
-                "  <add name=\"{a}\" type=\"{last_ty}\">\n    <input name=\"in1\" type=\"{last_ty}\" nodename=\"{m}\" />\n{}  </add>\n",
-                iv("in2", vty, &c)
-            );
-            last = a;
+            last = self.flipped(&last, last_ty, flips);
         }
         // Dissolve layers read opacity inverted, so an inverted picture
         // is the opacity as it is.
@@ -422,6 +434,66 @@ fn write_inputs(xml: &mut String, values: &openpbr::Values, wired: &[(Param, Str
     }
 }
 
+/// The MaterialX graph that covers the surface of `node`'s group whole, as
+/// a file in `folder` (picture paths relative to it where they're under
+/// it), and what it leaves out. `None` when no graph of the group does, so
+/// the layers are written; an error when the group has only graphs and
+/// none can be written.
+pub fn covering_graph(
+    scene: &Scene,
+    node: NodeId,
+    folder: &Path,
+) -> Result<Option<(String, Vec<String>)>> {
+    let group = group_of(scene, node)?;
+    let tree = &scene.shader_tree;
+    let surface = super::tree_standard::group_surface(scene, group);
+    let covering = surface.as_ref().and_then(|p| {
+        let n = p.node.as_ref()?;
+        (n.coverage == Expr::scalar(1.) && tree.is_within(n.layer, group))
+            .then(|| tree.node_graphs.get(n.graph)?.materialx.as_ref())?
+    });
+    let Some(mx) = covering else {
+        let mut shown = tree.children(Some(group)).filter(|n| n.layer.enable);
+        let material = shown.any(|n| matches!(n.kind, NodeKind::Material(_)));
+        let mut shown = tree.children(Some(group)).filter(|n| n.layer.enable);
+        if !material && shown.any(|n| matches!(n.kind, NodeKind::NodeMaterial(_))) {
+            return Err(
+                "Only a MaterialX graph that covers the whole surface can be exported \
+                 without a Material in its group"
+                    .into(),
+            );
+        }
+        return Ok(None);
+    };
+    let mut doc = mx.document()?;
+    for e in &mut doc.elements {
+        place_pictures(e, Path::new(&mx.folder), folder);
+    }
+    let mut notes = Vec::new();
+    if surface.is_some_and(|p| p.displacement.is_some()) {
+        notes.push("the displacement of the layers around the graph".into());
+    }
+    Ok(Some((super::write::material(&doc, &mx.material), notes)))
+}
+
+/// Points the pictures `e` reads, relative to `from`, at the same files
+/// from `to`: relative when they're under it, else whole paths.
+fn place_pictures(e: &mut super::doc::Element, from: &Path, to: &Path) {
+    let ports = e.inputs.iter_mut().chain(&mut e.outputs);
+    for p in ports.filter(|p| p.ty == "filename") {
+        let Some(value) = p.value.as_mut().filter(|v| !v.is_empty()) else {
+            continue;
+        };
+        let whole = from.join(format!("{}{value}", p.fileprefix));
+        let placed = whole.strip_prefix(to).unwrap_or(&whole);
+        *value = placed.to_string_lossy().into_owned();
+        p.fileprefix.clear();
+    }
+    for c in &mut e.children {
+        place_pictures(c, from, to);
+    }
+}
+
 /// The group's material as MaterialX text, and what was left out.
 pub fn material_x(scene: &Scene, node: NodeId, folder: &Path) -> Result<(String, Vec<String>)> {
     let group = group_of(scene, node)?;
@@ -430,11 +502,11 @@ pub fn material_x(scene: &Scene, node: NodeId, folder: &Path) -> Result<(String,
     let name = mx_name(&gnode.name);
     // Top of the group first.
     let children: Vec<&Node> = tree.children(Some(group)).collect();
-    let material: MaterialChannels = children
+    let (bottom, material): (NodeId, MaterialChannels) = children
         .iter()
         .rev()
         .find_map(|n| match &n.kind {
-            NodeKind::Material(m) if n.layer.enable => Some((**m).clone()),
+            NodeKind::Material(m) if n.layer.enable => Some((n.id, (**m).clone())),
             _ => None,
         })
         .ok_or("The group has no Material")?;
@@ -472,6 +544,11 @@ pub fn material_x(scene: &Scene, node: NodeId, folder: &Path) -> Result<(String,
                     }
                     _ => out.losses.push(format!("{}: left out", n.name)),
                 }
+            }
+            // One Material goes in here; another shown above it changes the
+            // look, so it counts as left out (the standard form has both).
+            NodeKind::Material(_) if n.layer.enable && n.id != bottom => {
+                out.losses.push(format!("{}: left out", n.name));
             }
             NodeKind::Material(_) | NodeKind::Texture(_) => {}
             _ => out.losses.push(format!("{}: left out", n.name)),
