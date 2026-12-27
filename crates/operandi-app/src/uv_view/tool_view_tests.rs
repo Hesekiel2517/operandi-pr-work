@@ -234,7 +234,7 @@ fn element_move_goes_where_it_is_pressed() {
     let uvs = s.uvs();
     let r = s.a.view_rects[&s.model];
     let camera = s.a.cameras.get(&s.model).unwrap().clone();
-    let at = camera.project(dvec3(1.5, 0., 1.5), r).unwrap().0;
+    let at = camera.project(DVec3::new(1.5, 0., 1.5), r).unwrap().0;
     s.drag(at, vec2(30., 0.));
     assert!(!s.a.uv_tool_live());
     assert_ne!(s.points(), points, "{}", s.a.status);
@@ -245,9 +245,7 @@ fn element_move_goes_where_it_is_pressed() {
 #[test]
 fn a_mesh_without_a_uv_map_keeps_the_tool_in_3d() {
     let mut s = Side::new();
-    let mut mesh = s.a.editor.scene.active().unwrap().mesh.read().clone();
-    mesh.uv_maps.clear();
-    s.a.editor.scene.active_mut().unwrap().mesh = mesh.into();
+    s.a.editor.scene.active_mut().unwrap().mesh.uv_maps.clear();
     let uv_at = s.empty_in(s.uv);
     s.rest(uv_at);
     s.press_key(Key::W);
