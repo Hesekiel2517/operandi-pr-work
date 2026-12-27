@@ -1,10 +1,22 @@
 //! The Mesh Stack level's groups on the Schematic's shared toolbar (node
 //! graph plan 4.8, #1763; NG-452, NG-466): Arrange, Fit and the zoom.
 
+use crate::nodes::schematic_level::FitWords;
 use crate::*;
 use operandi_core::stack_level::{self, StackGraph};
 
+/// The toolbar's Fit group on a Mesh Stack level.
+const FIT_WORDS: FitWords = FitWords {
+    select_first: "Select nodes first",
+    fit_selected: "Fit Selected: frame the selected nodes (Frame Selection)",
+};
+
 impl Operandi {
+    /// Fit All, Fit Selected and the zoom on a stack level.
+    pub(crate) fn stack_bar_frame(&mut self, ui: &mut Ui) {
+        self.schematic.stack.shell.bar_frame(ui, &FIT_WORDS);
+    }
+
     /// Arrange on a stack level: the selected nodes, or every node, go
     /// back to the automatic layout (NG-212d on a stack: their places are
     /// forgotten). A loose selection or falloff node keeps its place: it

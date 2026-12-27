@@ -39,7 +39,7 @@ use crate::node_canvas::model::{
     Badge, BoxId, BoxLook, CanvasBox, CanvasModel, Display, Interaction, Port, PortDrag, PortRef,
     Side, Wire,
 };
-use crate::nodes::schematic_level::{FitWords, LevelShell, level_style};
+use crate::nodes::schematic_level::{LevelShell, level_style};
 use crate::*;
 use eframe::egui::Pos2;
 use operandi_core::mesh_stack_editor::OpRef;
@@ -100,12 +100,6 @@ pub(crate) struct StackLevel {
     /// NG-458).
     pub(super) add_to: Option<AddTo>,
 }
-
-/// The toolbar's Fit group on a Mesh Stack level.
-pub(crate) const FIT_WORDS: FitWords = FitWords {
-    select_first: "Select nodes first",
-    fit_selected: "Fit Selected: frame the selected nodes (Frame Selection)",
-};
 
 impl StackLevel {
     /// The one selected wire, by `stack_add::wire_id` (NG-456).

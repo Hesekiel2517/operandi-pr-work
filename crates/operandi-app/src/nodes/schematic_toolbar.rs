@@ -166,10 +166,7 @@ impl Operandi {
                 toolbar_greyed(ui, Group::Flow, domain);
                 self.stack_bar_arrange(ui, lines);
             }
-            (Group::Frame, Domain::Stack) => {
-                let words = &crate::rigging::stack_canvas::FIT_WORDS;
-                self.schematic.stack.shell.bar_frame(ui, words);
-            }
+            (Group::Frame, Domain::Stack) => self.stack_bar_frame(ui),
             (Group::Flow, Domain::Preset) => {
                 toolbar_greyed(ui, Group::Flow, domain);
                 self.preset_bar_arrange(ui);
