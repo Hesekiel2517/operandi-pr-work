@@ -5,7 +5,28 @@ Start with `operandi.kit.list`: it names every kit in the Kits folder,
 whether it's on, what it adds, and why it can't load. Messages below are
 quoted as Operandi prints them; `<...>` stands for your kit's values.
 
+## Part of the kit is missing
+
+A mistake in one part of an installed kit leaves out that part, and the rest
+of the kit loads. This goes for a command, menu entry, panel, view,
+Properties section, form or key. **System > Kits…** lists each as a
+**Problem**, and `operandi.kit.reload` prints them:
+
+| Message | Cause | Fix |
+|---|---|---|
+| `Command "<name>" is left out: ...` | The rest of the line says what is wrong. The tables below explain it. | Fix it, then **Reload**. |
+| `Panel "<id>" is left out: unknown field ...` | A field panels don't have, or a typo. The whole panel is left out. | Check the spelling against the [manifest reference](manifest.md). |
+| `Menu entry "<path>" is left out: <command> is left out` | It runs a command that was left out. | Fix the command first. |
+| `Panel "<id>": button "<label>" is left out: <command> is left out` | The same, for one button. The rest of the panel shows. | Fix the command first. |
+
+Installing a kit and packing one check everything, and refuse a kit with any
+mistake.
+
 ## The kit doesn't load
+
+A mistake in `[kit]`, `[permissions]`, `[runtime]`, a program, an importer, a
+renderer, a setting, an item, a material or a mesh operation stops the whole
+kit.
 
 | Message | Cause | Fix |
 |---|---|---|

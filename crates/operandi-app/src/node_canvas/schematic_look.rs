@@ -2,8 +2,9 @@
 //! and their frames (NG-90, NG-92; Sylvain, 2026-12-21, "mockup style"):
 //! the colours of `docs/design/node-graph/mockup/mesh-stack-mockup.html`.
 //! The canvas draws the shapes (`node_canvas/paint_card.rs`); this file
-//! only picks the colours, so the material board and the Node Material
-//! graph keep their own look. Fixed colours, not the theme's: the mockup
+//! only picks the colours. The material board and the Node Material graph
+//! use it too (plan 3.5), with their own stripes in `nodes/material_look.rs`.
+//! Fixed colours, not the theme's: the mockup
 //! is the reference, and every theme Operandi ships is dark.
 //! *Provisional*: a departure from the UI Bible's look, waiting for the
 //! maintainer's OK (docs/SPECIFICATION_QUESTIONS.md).

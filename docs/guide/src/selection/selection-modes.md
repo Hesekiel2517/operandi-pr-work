@@ -17,7 +17,7 @@ Most tools work on what is selected. The selection mode says what a click picks:
 | **Center** | **7** | an item center |
 | **Pivot** | **6** | an item pivot |
 
-The buttons are at the left of the **Mode bar**. **Alt+Shift+Space** (**Select Next Mode**) steps through **Vertices**, **Edges** and **Polygons**. **Shift+Space** (**Toggle Item Mode**) switches to **Items**, and from **Items** (or **Center** or **Pivot**) back to the last of **Vertices**, **Edges** or **Polygons** you used (**Polygons** if you haven't used any yet).
+The buttons are at the left of the **Mode bar**. **Select Next Mode** (**Ctrl+Shift+Space**, or **Control+Shift+Space** on a Mac) steps through **Vertices**, **Edges** and **Polygons**. **Shift+Space** (**Toggle Item Mode**) switches to **Items**, and from **Items** (or **Center** or **Pivot**) back to the last of **Vertices**, **Edges** or **Polygons** you used (**Polygons** if you haven't used any yet).
 
 **Vertices**, **Edges** and **Polygons** each remember their selection. The
 view highlights the current mode's selection. For example, select two vertices
@@ -37,7 +37,7 @@ To switch modes with the space bar, put **Select Next Mode** on **Space** in **E
 
 The first time **Space** opens **Mini Properties**, a note at the bottom of the view offers this:
 
-- **Use Space for Modes** swaps the keys of **Select Next Mode** and **Mini Properties** (so **Mini Properties** moves to **Alt+Shift+Space**) and saves the Input Map.
+- **Use Space for Modes** swaps the keys of **Select Next Mode** and **Mini Properties** (so **Mini Properties** moves to **Ctrl+Shift+Space**) and saves the Input Map.
 - **Keep Mini Properties** leaves the keys as they are.
 
 The note goes by itself after a few seconds and doesn't come back. Change the keys later in **Edit > Input Map…**.
@@ -70,6 +70,12 @@ Locators** in the view's options (**O**) to see them.
 | Double-click an edge in a UV view | Select its edge loop, up to the UV island's edge. On a seam or a border, select the outline of that island (**Shift** adds to the selection). |
 | **Shift+Ctrl**-click a second polygon (**Shift+Cmd** on a Mac) | Select the rectangle of polygons between the two |
 | Click empty space | Clear the selection |
+
+Clicking near several vertices selects every one you can see within reach of
+the pointer, not just the nearest. **Shift**-click adds and **Control**-click
+removes the same ones. To pick a single vertex in a dense mesh, zoom in, or make
+**Preferences > Input > Selection > Selection Hit Size** smaller. An edge click takes only
+the closest edge.
 
 In a **Wireframe** view, a click reaches vertices and edges on the far side
 of the mesh too. It selects every vertex within reach of the pointer, front

@@ -22,7 +22,8 @@ pub struct TransformStep {
     pub identity_base: Option<IdentityScene>,
     pub applied: bool,
     pub(crate) point_copy_drag: bool,
-    /// Only a released 3D viewport drag can be refined in Tool Properties.
+    /// Only a released viewport drag (3D or UV) can be refined in Tool
+    /// Properties.
     pub(crate) editable_in_fields: bool,
     /// The step applies while its result matches the visible scene, including
     /// when in-tool Undo or Redo restores both.
@@ -70,7 +71,7 @@ impl Editor {
 
     fn editable_transform_step(&self) -> Option<(&Live, &TransformStep)> {
         let live = self.session.live.as_ref()?;
-        if !live.tool.transforms_items() || live.params.uv.is_some() {
+        if !live.tool.transforms_items() {
             return None;
         }
         let neutral = if live.tool == Tool::Scale {
@@ -86,12 +87,15 @@ impl Editor {
         {
             return None;
         }
-        self.current_transform_step()
-            .filter(|(_, step)| step.editable_in_fields && step.params.uv.is_none())
+        // A tool put back in the other space (UV or 3D) starts from 0 there.
+        self.current_transform_step().filter(|(live, step)| {
+            step.editable_in_fields && step.params.uv.is_some() == live.params.uv.is_some()
+        })
     }
 
-    /// UIC-76/114: 3D transform fields describe the last drag while the
-    /// handles are ready for a fresh drag from its result.
+    /// UIC-76/114: transform fields, in 3D and in UV (#2621), describe the
+    /// last drag while the handles are ready for a fresh drag from its
+    /// result.
     pub fn transform_field_params(&self) -> Option<&Parameters> {
         self.editable_transform_step().map(|(_, step)| &step.params)
     }
@@ -145,7 +149,7 @@ impl Editor {
         let (live, step) = self
             .editable_transform_step()
             .or_else(|| self.held_element_step())
-            .ok_or("No recent 3D transform to adjust")?;
+            .ok_or("No recent transform to adjust")?;
         self.session.live = Some(step.resume(live));
         Ok(())
     }

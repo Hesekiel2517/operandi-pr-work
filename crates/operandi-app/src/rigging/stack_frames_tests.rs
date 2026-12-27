@@ -625,10 +625,10 @@ fn the_unfold_mark_reads_after_the_name_small_and_in_the_mark_colour() {
     assert!(title.right() < mark.left(), "{title:?} {mark:?}");
     let (lead, lead_format) = text_shape(&shapes, "▸");
     assert!(lead.right() < title.left(), "{lead:?} {title:?}");
-    assert_eq!(lead_format.color, super::schematic_look::MARK);
+    assert_eq!(lead_format.color, crate::node_canvas::schematic_look::MARK);
     assert!((title.center().y - mark.center().y).abs() < 4.);
     assert!((format.font_id.size - 10. * zoom).abs() < 0.01);
-    assert_eq!(format.color, super::schematic_look::MARK);
+    assert_eq!(format.color, crate::node_canvas::schematic_look::MARK);
 }
 
 #[test]
@@ -669,7 +669,7 @@ fn the_stack_frame_leads_its_chip_with_the_fold_mark_and_tints_while_edited() {
     // Mockup `.ft`: ▾ in the mark colour leads the title in its chip.
     let (lead, format) = text_shape(&shapes, "▾");
     let (title, _) = text_shape(&shapes, &name);
-    assert_eq!(format.color, super::schematic_look::MARK);
+    assert_eq!(format.color, crate::node_canvas::schematic_look::MARK);
     assert!(lead.right() < title.left() && (lead.center().y - title.center().y).abs() < 4.);
     // A click inside edits that stack in place (mockup `.frame.on`): its
     // border dashed in a fainter accent, no selected ring round it.

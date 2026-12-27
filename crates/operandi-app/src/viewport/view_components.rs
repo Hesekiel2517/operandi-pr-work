@@ -172,14 +172,13 @@ impl Operandi {
             None => selected.contains(&(i as u32)),
         };
         let shown = (!candidates.is_empty()).then(|| self.shown_points(item));
-        // What a click takes through the mesh lights up there too.
-        let through = self.click_reaches_through();
         for i in candidates {
             let v = shown.as_ref().map_or(item.mesh.vertices[i], |s| s[i]);
             let selected_i = is_selected(i);
             // MV-C03: with Show Vertices off, Vertex mode draws
             // only the selected and pre-highlighted points.
-            let rolled = hovered.contains(&(item.id, Component::Vertex(i as u32)));
+            // On the graphics card only rollover points get here.
+            let rolled = on_gpu || hovered.contains(&(item.id, Component::Vertex(i as u32)));
             if !rolled && connected(i) {
                 continue;
             }
@@ -187,7 +186,8 @@ impl Operandi {
                 continue;
             }
             let at = display_scene.world_point(item.id, v);
-            if ((rolled && through) || surface().visible(&self.camera, at, r))
+            // The rollover was tested when it was picked, far side or not.
+            if (rolled || surface().visible(&self.camera, at, r))
                 && let Some(p) = project(at)
             {
                 painter.circle_filled(

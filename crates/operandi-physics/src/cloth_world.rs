@@ -517,7 +517,7 @@ impl ClothWorld {
         self.pressed = pressed;
     }
 
-    /// Every cloth at rest in its start shape.
+    /// Every cloth in its start shape, moving at its Start Velocity.
     pub fn start(&self) -> Vec<ClothFrame> {
         self.cloths
             .iter()
@@ -530,7 +530,7 @@ impl ClothWorld {
                 ClothFrame {
                     cloth: c.desc.id,
                     positions: c.desc.points.clone(),
-                    velocities: vec![[0.0; 3]; n],
+                    velocities: c.desc.start_velocities(),
                     values,
                     torn: Vec::new(),
                     turns: Vec::new(),
