@@ -1010,7 +1010,6 @@ impl ShaderTree {
     /// layers below it count. Masks keep working wherever they sit, and
     /// Groups/Folders still blend what they hold below the shader.
     pub(super) fn above_winning_shader(&self, ctx: &Context) -> std::collections::HashSet<NodeId> {
-        let rows = self.rows(&|_| false);
         // A shader applies when it and every layer around it are enabled
         // and every Material Group around it matches.
         let applies = |id: NodeId| {
@@ -1031,24 +1030,24 @@ impl ShaderTree {
             }
             false
         };
-        let Some(top) = rows
-            .iter()
-            .position(|(n, _)| matches!(n.kind, NodeKind::Shader(_)) && applies(n.id))
-        else {
-            return Default::default();
-        };
-        rows[..top]
-            .iter()
-            .filter(|(n, _)| match &n.kind {
+        // Stops at the shader, usually the top row: this runs for every
+        // material whenever one changes.
+        let mut above = std::collections::HashSet::new();
+        for (n, _) in self.walk(|_| false) {
+            let surfaces = match &n.kind {
+                NodeKind::Shader(_) if applies(n.id) => return above,
                 NodeKind::Material(_) | NodeKind::NodeMaterial(_) => true,
                 NodeKind::Texture(t) => !matches!(
                     t.effect,
                     TextureEffect::LayerMask | TextureEffect::GroupMask
                 ),
                 _ => false,
-            })
-            .map(|(n, _)| n.id)
-            .collect()
+            };
+            if surfaces {
+                above.insert(n.id);
+            }
+        }
+        Default::default()
     }
 
     /// Folds `parent`'s children bottom to top onto `state`, leaving out
@@ -1104,27 +1103,10 @@ impl ShaderTree {
                     self.fold_node_input(t, layer, ctx, &drives, &mut state, &coverage);
                 }
                 NodeKind::NodeMaterial(m) => {
-                    let Some(g) = m.graph.and_then(|g| self.node_graphs.get(g)) else {
-                        continue;
-                    };
-                    // Unknown nodes (NM-03) don't render: the layers below show.
-                    if !g.unsupported().is_empty() {
-                        continue;
-                    }
                     // Only the topmost Node Material in a context renders
                     // (provisional, NM-Q05).
-                    state.node = Some(NodeUse {
-                        layer: node.id,
-                        graph: g.id,
-                        coverage: coverage(Expr::scalar(1.)),
-                        values: g
-                            .material
-                            .exposed
-                            .iter()
-                            .map(|e| (e.name.clone(), ShaderTree::exposed_value(m, e)))
-                            .collect(),
-                        drivers: Vec::new(),
-                    });
+                    let used = self.node_use(node.id, m, coverage(Expr::scalar(1.)));
+                    state.node = used.or(state.node);
                 }
                 NodeKind::Texture(t) => match t.effect {
                     TextureEffect::LayerMask => {
@@ -1224,6 +1206,33 @@ impl ShaderTree {
         state
     }
 
+    /// Node Material layer `layer` as it covers the surface; `None` when it
+    /// shows nothing, so the one below stays.
+    fn node_use(
+        &self,
+        layer: NodeId,
+        m: &crate::shader_tree::NodeMaterialLayer,
+        coverage: Expr,
+    ) -> Option<NodeUse> {
+        let g = self.node_graphs.get(m.graph?)?;
+        // Unknown nodes (NM-03) don't render: the layers below show.
+        if !g.unsupported().is_empty() || coverage == Expr::scalar(0.) {
+            return None;
+        }
+        Some(NodeUse {
+            layer,
+            graph: g.id,
+            coverage,
+            values: g
+                .material
+                .exposed
+                .iter()
+                .map(|e| (e.name.clone(), ShaderTree::exposed_value(m, e)))
+                .collect(),
+            drivers: Vec::new(),
+        })
+    }
+
     /// Folds what is inside group or folder `node` as one layer over every
     /// channel of `state` (§8 item 7).
     fn fold_group(
@@ -1306,7 +1315,9 @@ impl ShaderTree {
             }
             (Some(mut n), _) => {
                 n.coverage = Expr::times(n.coverage, c.clone());
-                state.node = Some(n);
+                if n.coverage != Expr::scalar(0.) {
+                    state.node = Some(n);
+                }
             }
             (None, _) => {}
         }

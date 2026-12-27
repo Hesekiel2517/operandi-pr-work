@@ -992,7 +992,7 @@ fn build(
     let mut scene = Scene {
         shader_tree: ShaderTree {
             node_views: Default::default(),
-            nodes: Vec::new(),
+            nodes: Default::default(),
             next_id: 1,
             outputs: Default::default(),
             node_graphs: Default::default(),
@@ -1079,7 +1079,7 @@ fn build(
     next += 1;
     scene.shader_tree = ShaderTree {
         node_views: Default::default(),
-        nodes,
+        nodes: nodes.into(),
         next_id: next,
         outputs: Default::default(),
         node_graphs: Default::default(),

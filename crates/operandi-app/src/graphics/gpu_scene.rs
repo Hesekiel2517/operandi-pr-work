@@ -1803,11 +1803,10 @@ fn untextured_tree(
         return None;
     }
     let mut tree = tree.clone();
-    for node in &mut tree.nodes {
-        if matches!(node.kind, NodeKind::Texture(_)) {
-            node.layer.enable = false;
-        }
-    }
+    tree.nodes.change_where(
+        |n| n.layer.enable && matches!(n.kind, NodeKind::Texture(_)),
+        |n| n.layer.enable = false,
+    );
     Some(tree)
 }
 
@@ -3259,7 +3258,8 @@ pub(crate) fn delta(now: DMat4, built: DMat4, live: bool) -> Option<glam::Mat4> 
 /// What an item's point dots depend on.
 #[derive(Clone, PartialEq)]
 struct DotKey {
-    mesh: MeshRef,
+    /// By content, so a mesh packed while idle keeps its dots.
+    mesh: KeyMesh,
     /// Vertex mode shows the selected points and points no polygon uses,
     /// other modes only the latter; `all` (the view's Show Verts rules,
     /// view_display.rs) shows every point.
@@ -3296,7 +3296,8 @@ pub struct TopologyDots {
 /// What an item's UV seam strokes depend on.
 #[derive(Clone, PartialEq)]
 struct SeamKey {
-    mesh: MeshRef,
+    /// By content, as in `DotKey`.
+    mesh: KeyMesh,
     palette: u64,
 }
 
@@ -3321,7 +3322,10 @@ struct DotEntry {
 /// in Polygon or Edge mode draw no dots at all (only points no polygon uses),
 /// so their dots needn't be rebuilt every frame.
 fn dots_still_match(entry: &DotEntry, key: &DotKey) -> bool {
-    let (old, new) = (&*entry.key.mesh, &*key.mesh);
+    // An edit leaves both open; a packed mesh isn't opened just to compare.
+    let (Some(old), Some(new)) = (entry.key.mesh.open(), key.mesh.open()) else {
+        return false;
+    };
     let mut same_inputs = entry.key.clone();
     same_inputs.mesh = key.mesh.clone();
     same_inputs == *key
@@ -5726,13 +5730,15 @@ impl Resident {
         live: bool,
     ) -> (Arc<Vec<EdgeVertex>>, u64, glam::Mat4) {
         let key = SeamKey {
-            mesh: MeshRef(item.mesh.shared().clone()),
+            mesh: KeyMesh::of(item),
             palette: crate::theme::viewport_generation(),
         };
-        if let Some(entry) = self.seams.get(&item.id)
+        if let Some(entry) = self.seams.get_mut(&item.id)
             && entry.key == key
             && let Some(d) = delta(matrix, entry.matrix, live)
         {
+            // A mesh packed meanwhile: the newest key lets go of its open copy.
+            entry.key = key;
             return (entry.seams.clone(), entry.generation, d);
         }
         let mut out = Vec::new();
@@ -5787,7 +5793,7 @@ impl Resident {
         topology: Option<TopologyDots>,
     ) -> (Arc<Vec<DotVertex>>, u64, glam::Mat4) {
         let key = DotKey {
-            mesh: MeshRef(item.mesh.shared().clone()),
+            mesh: KeyMesh::of(item),
             vertex_mode,
             all,
             selected: selected.to_vec(),

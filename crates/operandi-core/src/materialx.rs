@@ -24,6 +24,8 @@ pub mod graph;
 pub mod import;
 #[cfg(test)]
 mod library_probe;
+pub mod network;
+pub mod network_simplify;
 pub mod saved;
 pub mod stdlib;
 pub mod tree;
@@ -81,6 +83,20 @@ pub fn material_preset(
     import::preset(&doc, material, folder, size_of)
 }
 
+/// How `file` is written in a `.mtlx` file saved in `folder`: relative when
+/// it's under it, else whole. Always with `/`, which every system reads; a
+/// Mac or Linux machine takes Windows' `\` for part of a file's name.
+pub(crate) fn written_path(file: &Path, folder: &Path) -> String {
+    let placed = file.strip_prefix(folder).unwrap_or(file);
+    with_slashes(&placed.to_string_lossy(), std::path::MAIN_SEPARATOR)
+}
+
+/// `path` from a system that separates folders with `separator`, with `/`.
+/// Only that one changes: on a Mac or Linux a `\` can be in a file's name.
+fn with_slashes(path: &str, separator: char) -> String {
+    path.replace(separator, "/")
+}
+
 /// Every picture file the document reads, as paths from its folder.
 pub fn pictures(doc: &doc::Document, folder: &Path) -> Vec<PathBuf> {
     fn walk(els: &[doc::Element], folder: &Path, out: &mut Vec<PathBuf>) {
@@ -104,12 +120,19 @@ pub fn pictures(doc: &doc::Document, folder: &Path) -> Vec<PathBuf> {
 /// Write the Material Group holding `node` as MaterialX at `path`.
 /// Returns what couldn't be written (MX-05's warning).
 ///
+/// A group whose surface is a MaterialX graph covering it whole is written
+/// as that graph. Otherwise:
+///
 /// A group the Material and Image Map writer (MX-05) can't write whole is
 /// written as its surface's standard MaterialX form instead
 /// (tree_standard), when every node it uses has a standard version; the
 /// notes then say what that form leaves out.
 pub fn export(scene: &crate::Scene, node: NodeId, path: &Path) -> Result<Vec<String>> {
     let folder = path.parent().unwrap_or(Path::new(""));
+    if let Some((text, notes)) = export::covering_graph(scene, node, folder)? {
+        crate::persistence::write_atomic(path, text.as_bytes())?;
+        return Ok(notes);
+    }
     let (simple, losses) = export::material_x(scene, node, folder)?;
     if losses.is_empty() {
         crate::persistence::write_atomic(path, simple.as_bytes())?;
@@ -129,9 +152,7 @@ pub fn export(scene: &crate::Scene, node: NodeId, path: &Path) -> Result<Vec<Str
                 .iter()
                 .map(|i| {
                     let mut i = i.clone();
-                    if let Ok(rel) = Path::new(&i.path).strip_prefix(folder) {
-                        i.path = rel.to_string_lossy().into_owned();
-                    }
+                    i.path = written_path(Path::new(&i.path), folder);
                     i
                 })
                 .collect(),

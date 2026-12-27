@@ -519,7 +519,7 @@ impl Bridge {
             ),
             def(
                 "shader_layer_add",
-                "Add a shader tree layer, as Add Layer does, and set its settings (one undo step); returns its id in layer. type: material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, or a procedural (checker, grid, dots, noise...). Where: inside parent (a Material Group or Folder id), or with material (a material tag) in that material's group above the Material, else at the top level below the Base Shader. A new texture's effect is Diffuse Color; two textures with one effect: the upper one covers the lower. Bump is 5 mm deep at first (the material's bump_amplitude, metres). Settings are shader_layer_set's.",
+                "Add a shader tree layer, as Add Layer does, and set its settings (one undo step); returns its id in layer. type: material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, node_material, or a procedural (checker, grid, dots, noise...). Where: inside parent (a Material Group or Folder id), or with material (a material tag) in that material's group above the Material, else at the top level below the Base Shader. A new texture's effect is Diffuse Color; two textures with one effect: the upper one covers the lower. Bump is 5 mm deep at first (the material's bump_amplitude, metres). Settings are shader_layer_set's.",
                 {
                     let mut s = layer_settings_schema();
                     let p = s["properties"].as_object_mut().expect("an object");
@@ -594,7 +594,7 @@ impl Bridge {
         opt_bool(args, "discard")?;
         let discarded = self.editor.scene != self.document.saved;
         // BRQ-60: a mesh with polygons Mesh Cleanup fixes opens as-is.
-        let scene = persistence::load_for_bridge(std::path::Path::new(path))?;
+        let (scene, changed_materials) = persistence::load_for_bridge(std::path::Path::new(path))?;
         self.editor = Editor {
             scene: scene.clone(),
             ..Default::default()
@@ -608,6 +608,7 @@ impl Bridge {
         };
         let mut answer = self.summary();
         answer["discarded_unsaved_changes"] = json!(discarded);
+        tell_changed_materials(&mut answer, &changed_materials);
         Ok(answer)
     }
 
@@ -2656,4 +2657,12 @@ fn degrees(v: DVec3) -> DVec3 {
 }
 fn v3(v: DVec3) -> Value {
     json!([v.x, v.y, v.z])
+}
+
+/// Names in a scene's `answer` the materials that may look different than
+/// when its file was saved, when there are any.
+pub fn tell_changed_materials(answer: &mut Value, names: &[String]) {
+    if !names.is_empty() {
+        answer["materials_that_may_look_different"] = json!(names);
+    }
 }

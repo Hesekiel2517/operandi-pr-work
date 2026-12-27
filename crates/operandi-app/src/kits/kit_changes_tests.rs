@@ -1,18 +1,12 @@
 //! `operandi.on` end to end: a kit that listens hears about what the
 //! person, its own jobs and the app do, and can only read while it does.
 use super::kit_state_changes::STATE_KINDS;
-use super::kit_tutorial_tests::{KitApp, app_with_kit, kit_table_turn, run_python, temp};
-use crate::python_ui_tests::TURN;
+use super::kit_tutorial_tests::{
+    KitApp, app_with_kit, kit_table_and_python_turns, run_python, temp,
+};
 use crate::*;
 use serde_json::{Value, json};
 use std::path::Path;
-use std::sync::{MutexGuard, PoisonError};
-
-/// These tests turn on a kit and run Python, one at a time.
-fn turns() -> (MutexGuard<'static, ()>, MutexGuard<'static, ()>) {
-    let python = TURN.lock().unwrap_or_else(PoisonError::into_inner);
-    (python, kit_table_turn())
-}
 
 fn app(tag: &str) -> KitApp {
     let kit = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/kits/hears_kit");
@@ -43,7 +37,7 @@ fn causes(events: &[Value], kind: &str) -> Vec<String> {
 
 #[test]
 fn a_kit_hears_of_edits_and_tells_its_own_from_the_persons() {
-    let _turns = turns();
+    let _turns = kit_table_and_python_turns();
     let mut a = app("hears-edits");
     heard(&mut a, "heard");
     let steps = a.editor.history.undo.len();
@@ -67,7 +61,7 @@ fn a_kit_hears_of_edits_and_tells_its_own_from_the_persons() {
 
 #[test]
 fn a_kit_hears_of_saving_another_scene_and_less_when_it_closes_a_listener() {
-    let _turns = turns();
+    let _turns = kit_table_and_python_turns();
     let mut a = app("hears-files");
     heard(&mut a, "heard");
     let path = temp("hears-files-scene").join("saved.opscene");
@@ -94,7 +88,7 @@ fn a_kit_hears_of_saving_another_scene_and_less_when_it_closes_a_listener() {
 
 #[test]
 fn a_kit_that_is_off_hears_nothing_and_costs_no_looking() {
-    let _turns = turns();
+    let _turns = kit_table_and_python_turns();
     let mut a = app("hears-off");
     assert!(
         a.kit_listens("another_kit", &["item_added".into()])
@@ -110,7 +104,7 @@ fn a_kit_that_is_off_hears_nothing_and_costs_no_looking() {
 
 #[test]
 fn a_kit_hears_when_its_own_settings_change_and_who_changed_them() {
-    let _turns = turns();
+    let _turns = kit_table_and_python_turns();
     let mut a = app("hears-settings");
     heard(&mut a, "heard");
     let told = |a: &mut Operandi| -> Vec<(Value, Value)> {
@@ -139,7 +133,7 @@ fn a_kit_hears_when_its_own_settings_change_and_who_changed_them() {
 
 #[test]
 fn a_kit_hears_when_state_it_can_only_ask_for_changes() {
-    let _turns = turns();
+    let _turns = kit_table_and_python_turns();
     let mut a = app("hears-state");
     heard(&mut a, "heard");
     a.kit_listens(

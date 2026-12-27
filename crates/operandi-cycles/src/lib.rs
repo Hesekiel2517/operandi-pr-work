@@ -22,6 +22,7 @@ mod outputs;
 pub mod render_card;
 pub mod render_device;
 pub mod snapshot;
+mod snapshot_network;
 mod surface_export;
 pub mod volumes;
 use operandi_core::camera_light::{
@@ -1553,13 +1554,7 @@ fn shader_rules(scene: &Scene) -> Vec<(u64, ShaderLightRule)> {
                 sets,
                 locators: &locators,
             };
-            let surface = tree.evaluate(&ctx);
-            // A saved graph pinned here brings its own Shader settings.
-            let shader = if scene.material_pins.is_empty() {
-                surface.shader
-            } else {
-                operandi_core::materialx::saved::surface(scene, &ctx, surface.principled()).shader
-            };
+            let shader = tree.evaluate(&ctx).shader;
             let rule = ShaderLightRule::of(&shader, scene);
             if !rule.is_plain() && !out.iter().any(|(i, r)| *i == item.id && *r == rule) {
                 out.push((item.id, rule));
@@ -10115,6 +10110,12 @@ mod session_tests;
 
 #[cfg(all(test, feature = "cycles"))]
 mod live_tests;
+
+#[cfg(test)]
+mod material_parity_tests;
+
+#[cfg(test)]
+mod material_start_time_tests;
 
 #[cfg(test)]
 mod materialx_graph_tests;
