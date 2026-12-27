@@ -127,9 +127,12 @@ impl Editor {
             })
             .collect();
         let shows = |s: &crate::Scene| {
-            sources
-                .iter()
-                .all(|&id| s.particle_points.get(id).is_some())
+            sources.iter().all(|&id| {
+                (s.particle_points
+                    .held(id)
+                    .or_else(|| s.particle_points.get(id)))
+                .is_some()
+            })
         };
         let simulated = self.physics_simulated_now(shows)?;
         let mut frozen = Vec::new();

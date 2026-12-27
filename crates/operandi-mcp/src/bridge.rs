@@ -103,6 +103,9 @@ pub struct Bridge {
     /// Inside the running app (attached): app-only jobs such as frame
     /// renders and playblasts are left for the app to run.
     pub attached: bool,
+    /// The app's read-only project query answer for `python_run`. The JSON
+    /// text can be "null"; `None` means there is no app to answer it.
+    pub project_paths_answer: Option<String>,
     /// The kits that run in their own processes (the app's, or `kits.rs`).
     pub kits: operandi_kit_host::KitCalls,
 }
@@ -196,6 +199,7 @@ impl Bridge {
             editor,
             document: Document { path: None, saved },
             attached: false,
+            project_paths_answer: None,
             kits: Default::default(),
         }
     }
@@ -629,59 +633,22 @@ impl Bridge {
         })
     }
 
-    /// `preset_save`: saves items, an assembly, an environment, render
-    /// settings or a material as a preset.
-    fn preset_save(&mut self, args: &Map<String, Value>) -> Result<Value> {
-        use operandi_core::preset::{PresetKind, PresetSource};
-        let path = req_str(args, "path")?;
-        let kind = PresetKind::from_script_name(req_str(args, "kind")?)
-            .ok_or("kind must be item, assembly, environment, renderSettings or material")?;
-        let lights = opt_bool(args, "lights")?.unwrap_or(true);
-        let meshes = opt_bool(args, "meshes")?.unwrap_or(false);
-        let cameras = opt_bool(args, "cameras")?.unwrap_or(false);
-        let node = opt_u64(args, "node")?;
-        let source = match kind {
-            PresetKind::Item => PresetSource::Items,
-            PresetKind::Assembly => PresetSource::Assembly,
-            // Lights on unless lights:false; meshes only when asked.
-            PresetKind::Environment => PresetSource::Environment {
-                lights,
-                meshes,
-                cameras,
-            },
-            PresetKind::RenderSettings => PresetSource::RenderSettings,
-            PresetKind::Material => {
-                PresetSource::Material(node.ok_or("node is required for a material preset")?)
-            }
-        };
-        let notes = self
-            .editor
-            .save_preset(std::path::Path::new(path), source)?;
-        Ok(json!({"saved": path, "kind": kind.script_name(), "notes": notes}))
-    }
-
     /// `preset_load`: loads a preset into the scene as one undo step.
     fn preset_load(&mut self, args: &Map<String, Value>) -> Result<Value> {
-        let path = req_str(args, "path")?;
-        let preset = persistence::load_preset(std::path::Path::new(path))?;
-        let group = opt_u64(args, "group")?;
-        self.staged(|e| {
-            e.dispatch(Command::LoadPreset {
-                preset: Box::new(preset),
-                group,
-            })
-        })
+        self.staged(|e| crate::preset_calls::load(e, args))
     }
 
     /// `python_run`: runs Python against a staged copy and returns what it printed.
     fn python_run(&mut self, args: &Map<String, Value>) -> Result<Value> {
         let code = req_str(args, "code")?.to_owned();
+        let project_paths_answer = self.project_paths_answer.clone();
         let mut printed = String::new();
         let kits = self.kits.clone();
         let mut out = self.staged(|e| {
             let outcome = operandi_python::run_blocking(
                 &mut crate::script_host::BridgeHost {
                     editor: e,
+                    project_paths_answer: project_paths_answer.as_deref(),
                     kits: &kits,
                 },
                 operandi_python::Source::file_text(code, "<bridge>"),
@@ -767,11 +734,13 @@ impl Bridge {
     /// `command_run` of a command that a kit's function runs: to its end,
     /// answering what it returned as `value`.
     fn kit_function(&mut self, script: operandi_python::Script) -> Result<Value> {
+        let project_paths_answer = self.project_paths_answer.clone();
         let kits = self.kits.clone();
         let mut outcome = operandi_python::Outcome::default();
         let mut out = self.staged(|e| {
             let mut host = crate::script_host::BridgeHost {
                 editor: e,
+                project_paths_answer: project_paths_answer.as_deref(),
                 kits: &kits,
             };
             outcome = operandi_python::run_to_end(&mut host, script);
@@ -838,7 +807,7 @@ impl Bridge {
             "scene_new" => self.scene_new(args),
             "scene_load" => self.scene_load(args),
             "scene_save" => self.scene_save(args),
-            "preset_save" => self.preset_save(args),
+            "preset_save" => crate::preset_calls::save(&mut self.editor, args),
             "preset_load" => self.preset_load(args),
             "python_run" => self.python_run(args),
             "select" => self.staged(|e| select(e, args)),
@@ -892,7 +861,7 @@ impl Bridge {
             "shader_layer_add" => self.shader_layer_add(args),
             "subdivision_set" => self.staged(|e| crate::shading::subdivision_set(e, args)),
             "render" => crate::render::render(self, args).map(|(answer, _)| answer),
-            py if py.starts_with("pymeshop_") => crate::pymeshop::call(self, py, args),
+            py if py.starts_with("pymeshop_") => crate::pymeshop::call(&mut self.editor, py, args),
             app if APP_TOOLS.contains(&app) => Err(format!("{app} {APP_ONLY}")),
             "undo" | "redo" => self.undo_redo(name, args),
             _ => Err(format!("Unknown tool {name}")),
@@ -2215,12 +2184,11 @@ fn slide_options(tool: Tool, p: &mut operandi_core::Parameters, v: &Value) -> Re
         Some("percent") => false,
         Some("distance") => true,
         Some(_) => return Err("slide interpolation is percent or distance".into()),
-        // BF-05: the reset Interpolation is Percent; a Distance given
-        // without Distance interpolation changes nothing
-        // (ES-O-ES-grid-loop-dist). Vertex Slide keeps reading a lone
-        // distance as Distance interpolation.
-        None if tool == Tool::VertexSlide => get("distance").is_some() && get("percent").is_none(),
-        None => false,
+        // Our own rule for requests, promised by the tool_run schema (#2222):
+        // a distance alone means Distance interpolation. BF-05 is about the
+        // tool set to Percent, where a Distance moves nothing; asking for
+        // "percent" by name still does that.
+        None => get("distance").is_some() && get("percent").is_none(),
     };
     p.edge_slide_distance = by_distance;
     let amount = if by_distance { "distance" } else { "percent" };

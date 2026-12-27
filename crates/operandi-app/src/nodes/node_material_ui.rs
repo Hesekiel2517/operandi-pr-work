@@ -8,6 +8,7 @@
 //! renders read, never a copy). The graphs and every
 //! edit live in `operandi_core::node_graph` / `node_material`; this file
 //! draws them and turns clicks into `Command::ShaderTree` edits.
+use crate::nodes::node_graph_scope;
 use crate::*;
 use operandi_core::node_graph::{Exposed, StoredGraph, ValueKind};
 use operandi_core::shader_tree::{Node, NodeId, NodeKind, ShaderTree, ShaderTreeEdit};
@@ -39,6 +40,12 @@ pub(crate) struct GraphWindow {
     /// (node_graph_canvas.rs) or the board (node_board_canvas.rs),
     /// whichever the window shows. Their view is `pan` and `zoom`.
     pub(crate) canvas: crate::node_canvas::gesture::CanvasState,
+    /// The groups gone into on the graph level, outermost first, with
+    /// their names for the trail (NG-311a). Empty at the graph's top.
+    pub(crate) inside: Vec<(crate::nodes::node_graph_scope::Step, String)>,
+    /// A group card's go-in mark was double-clicked this frame: its
+    /// index on the level shown (node_graph_canvas.rs).
+    pub(crate) open: Option<usize>,
 }
 
 impl Operandi {
@@ -328,6 +335,13 @@ impl Operandi {
         w.graph = Some(graph);
         w.group = None;
         w.layer = layer;
+        if !w.inside.is_empty() {
+            // The graph's own top level (NG-311a): out of its groups.
+            w.inside.clear();
+            w.selected = None;
+            w.pan = Vec2::ZERO;
+            w.zoom = 0.;
+        }
         w.followed = self.shading.selected.last().copied();
     }
 
@@ -464,12 +478,8 @@ impl Operandi {
                 }
             }
         } else if let Some(id) = self.graph_window.graph {
-            match self.editor.scene.shader_tree.node_graphs.get(id).cloned() {
-                Some(graph) => Some(match materialx_view(&graph) {
-                    Some(Ok(g)) => (g, "Read-only in this version".to_string()),
-                    Some(Err(e)) => (graph, e),
-                    None => (graph, "Read-only in this version".to_string()),
-                }),
+            match graph_shown(&self.editor.scene.shader_tree, id) {
+                Some(shown) => Some(shown),
                 None => {
                     self.graph_window.graph = None;
                     None
@@ -478,10 +488,11 @@ impl Operandi {
         } else {
             None
         };
-        let Some((graph, note)) = shown else {
+        let Some((whole, note)) = shown else {
             empty_node_view(ui);
             return;
         };
+        let graph = self.graph_window_level(&whole);
         let layer = self
             .graph_window
             .layer
@@ -516,6 +527,38 @@ impl Operandi {
             .show_inside(ui, |ui| {
                 graph_canvas(ui, &graph, w);
             });
+        self.graph_window_go_in(&whole, &graph);
+    }
+
+    /// The level of `whole` the graph window shows (NG-311a): inside its
+    /// groups on a graph level, else the top. A group that's gone (the
+    /// graph changed) takes the window back to the top.
+    fn graph_window_level(&mut self, whole: &StoredGraph) -> StoredGraph {
+        let w = &mut self.graph_window;
+        if w.group.is_some() {
+            return whole.clone();
+        }
+        let path: Vec<_> = w.inside.iter().map(|(s, _)| *s).collect();
+        if let Some(level) = node_graph_scope::level(whole, &path) {
+            return level;
+        }
+        w.inside.clear();
+        node_graph_scope::level(whole, &[]).unwrap_or_else(|| whole.clone())
+    }
+
+    /// Goes into the group whose go-in mark was double-clicked (NG-153).
+    pub(crate) fn graph_window_go_in(&mut self, whole: &StoredGraph, shown: &StoredGraph) {
+        let w = &mut self.graph_window;
+        let Some(node) = w.open.take() else {
+            return;
+        };
+        if let Some(step) = node_graph_scope::opens(whole, shown, node) {
+            let name = step.name(whole).unwrap_or_default();
+            w.inside.push((step, name));
+            w.selected = None;
+            w.pan = Vec2::ZERO;
+            w.zoom = 0.;
+        }
     }
 }
 
@@ -533,17 +576,19 @@ impl Operandi {
         let mut actions = Vec::new();
         let values_id = self.schematic_salt("node-graph-values");
         let w = &mut self.graph_window;
+        // X arms the cut line for whichever level the Schematic shows.
+        w.board.cut_armed = self.schematic.cut_armed;
         egui::SidePanel::right(values_id)
             .default_width(240.)
             .resizable(true)
             .show_inside(ui, |ui| {
                 ui.strong(&name);
-                ui.weak("Right-click to add nodes · drag outputs to inputs");
+                ui.weak("Right-click to add nodes · drag between ports to wire");
                 ui.checkbox(&mut w.board.as_rendered, "As rendered")
                     .on_hover_text("The read-only form Cycles renders");
                 ui.separator();
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    crate::node_edit_ui::board_values(ui, &board, &tree, w, &mut actions);
+                    crate::node_edit_ui::board_values(ui, &board, group, &tree, w, &mut actions);
                 });
             });
         CentralPanel::default()
@@ -551,6 +596,7 @@ impl Operandi {
             .show_inside(ui, |ui| {
                 crate::node_edit_ui::board_canvas(ui, &board, &tree, group, w, &mut actions);
             });
+        self.schematic.cut_armed = self.graph_window.board.cut_armed;
         self.apply_board_actions(group, actions);
     }
 }
@@ -730,6 +776,17 @@ fn node_values(
 
 /// A MaterialX graph layer's graph as the window draws it; `None` for a
 /// Cycles-node graph.
+/// Stored graph `id` as the graph level shows it, whole (its MaterialX
+/// view when it has one), and the note under its name.
+pub(crate) fn graph_shown(tree: &ShaderTree, id: u64) -> Option<(StoredGraph, String)> {
+    let graph = tree.node_graphs.get(id).cloned()?;
+    Some(match materialx_view(&graph) {
+        Some(Ok(g)) => (g, "Read-only in this version".to_string()),
+        Some(Err(e)) => (graph, e),
+        None => (graph, "Read-only in this version".to_string()),
+    })
+}
+
 fn materialx_view(g: &StoredGraph) -> Option<std::result::Result<StoredGraph, String>> {
     let mx = g.materialx.as_ref()?;
     Some(

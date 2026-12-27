@@ -13,6 +13,7 @@ use crate::physics_continua::{
     ContinuumSettings, continuum_preset,
 };
 use crate::physics_items::PhysicsData;
+use crate::physics_values::SLEEP;
 use crate::{Command, Editor, Result, physics_start_size};
 
 type Args = Map<String, Value>;
@@ -247,6 +248,9 @@ fn continuum_edit(a: &Args) -> Result<ContinuumEdit> {
         .get("attr")
         .and_then(Value::as_str)
         .ok_or("attr names the setting")?;
+    if let Some(edit) = crate::physics_point_values::ColorEdit::from_command(attr, a.get("value")) {
+        return edit.map(ContinuumEdit::Color);
+    }
     Ok(match attr {
         "solver" => ContinuumEdit::Solver(optional_id(a)?),
         "enable" => ContinuumEdit::Enabled(boolean(a)?),
@@ -256,6 +260,8 @@ fn continuum_edit(a: &Args) -> Result<ContinuumEdit> {
         "domain" => ContinuumEdit::Domain(domain(a)?),
         "grow" => ContinuumEdit::Grow(boolean(a)?),
         "velocity" => ContinuumEdit::Velocity(vector(a)?),
+        // Start Asleep: the `sleep` value (a liquid waits until touched).
+        "asleep" => ContinuumEdit::Value(SLEEP.into(), boolean(a)?.then_some(1.0)),
         "gravityScale" => ContinuumEdit::GravityScale(number(a)?),
         "collide" => ContinuumEdit::Collide(boolean(a)?),
         "pushBodies" => ContinuumEdit::PushBodies(boolean(a)?),
@@ -442,6 +448,7 @@ pub fn query(e: &Editor) -> Vec<Value> {
             row["fillMesh"] = json!(c.fill_mesh);
             row["takeFrom"] = json!(c.take_from);
             row["takeBy"] = json!(c.take_by);
+            row["colorBy"] = json!(c.color_by);
             row
         })
         .collect()

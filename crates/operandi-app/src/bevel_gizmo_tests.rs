@@ -105,6 +105,51 @@ fn edge_bevel_follows_an_edges_diagonal_and_a_group() {
     assert_along(a.handle_axis(0), two, "two edges (their average)");
 }
 
+/// CSE-22, CSE-23 (issue #2593): Edge Chamfer's one arrow points out of the
+/// shape, not into a polygon; pulled outward the Offset grows, pushed back
+/// it shrinks, never below 0.
+#[test]
+fn edge_chamfer_points_out_and_a_pull_outward_enlarges() {
+    let probe = box_app();
+    let [e1, _] = two_edges(&probe);
+    let mut a = live(Mode::Edge, Tool::EdgeChamfer, |a| {
+        a.editor.scene.selection.edges = vec![e1].into();
+    });
+    let out = normal_of(&a, &faces_with(&a, &[e1.0, e1.1]));
+    assert_along(a.handle_axis(0), out, "one edge");
+    let r = Rect::from_min_size(Pos2::ZERO, SIZE);
+    let handles = a.handles(r);
+    let h = handles
+        .iter()
+        .find(|h| h.0 == 0)
+        .expect("the arrow")
+        .clone();
+    let mut pull = |along: f32| {
+        let params = a.editor.session.live.as_ref().unwrap().params.clone();
+        a.update_handle(
+            h.0,
+            params,
+            h.2,
+            h.2 + (h.2 - h.1) * along,
+            Tool::EdgeChamfer,
+            r,
+        );
+        a.editor
+            .session
+            .live
+            .as_ref()
+            .unwrap()
+            .params
+            .chamfer
+            .offset
+    };
+    let far = pull(0.5);
+    assert!(far > 0., "{far}");
+    let back = pull(-0.2);
+    assert!(back < far, "{back} after {far}");
+    assert_eq!(pull(-20.), 0.);
+}
+
 #[test]
 fn vertex_bevel_follows_a_points_normal_and_a_group() {
     let probe = box_app();
