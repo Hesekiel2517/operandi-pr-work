@@ -463,7 +463,8 @@ fn ea_t01_reset_units_destinations_and_single_checkpoint() {
         );
         if destination == UnitDestination::NewMesh {
             assert_eq!(e.scene.active().unwrap().name, "Ellipsoid");
-            assert_eq!(e.scene.items[0], before.items[0]);
+            // The new item goes directly before the picked one (PCL-21).
+            assert_eq!(e.scene.items[1], before.items[0]);
         }
         assert!(e.session.ellipsoid.is_none());
         assert_eq!(e.history.undo.len(), 1);

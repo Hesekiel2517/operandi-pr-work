@@ -1,6 +1,6 @@
 //! A kit greys and lights its own buttons (kit_command_state.rs): by what a
 //! command `needs`, and by `operandi.command_state`.
-use crate::python_ui_tests::TURN;
+use super::kit_tutorial_tests::kit_table_and_python_turns;
 use crate::*;
 use operandi_core::Mode;
 use operandi_core::command_runtime::CommandState;
@@ -176,20 +176,9 @@ impl Bench {
     }
 }
 
-macro_rules! turns {
-    () => {
-        (
-            crate::render_kit_tests::TABLE
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()),
-            TURN.lock().unwrap_or_else(|e| e.into_inner()),
-        )
-    };
-}
-
 #[test]
 fn a_kit_greys_and_lights_its_own_commands() {
-    let _turns = turns!();
+    let _turns = kit_table_and_python_turns();
     let mut b = Bench::new("state_push");
     let off = Some("Turn on Link first".to_owned());
     assert_eq!(b.why("sync"), off);
@@ -247,7 +236,7 @@ except ValueError as e:
 
 #[test]
 fn a_command_waits_for_what_it_needs() {
-    let _turns = turns!();
+    let _turns = kit_table_and_python_turns();
     let mut b = Bench::new("state_needs");
     b.app.execute("mesh.new");
     b.app.editor.scene.selection.mode = Mode::Item;
@@ -280,7 +269,7 @@ fn a_command_waits_for_what_it_needs() {
 
 #[test]
 fn a_query_answers_and_cannot_change_the_scene() {
-    let _turns = turns!();
+    let _turns = kit_table_and_python_turns();
     let mut b = Bench::new("state_query");
     let before = (
         b.app.editor.history.undo.len(),
@@ -316,7 +305,7 @@ print(operandi.enabled('ID.count')['enabled'])";
 /// What the person does while a query runs stays their own step.
 #[test]
 fn a_step_made_during_a_query_keeps_its_name() {
-    let _turns = turns!();
+    let _turns = kit_table_and_python_turns();
     let mut b = Bench::new("state_during");
     b.app.execute("state_during.count");
     b.app.python_frame(&b.ctx);
@@ -329,7 +318,7 @@ fn a_step_made_during_a_query_keeps_its_name() {
 
 #[test]
 fn the_kits_menu_and_panel_show_it() {
-    let _turns = turns!();
+    let _turns = kit_table_and_python_turns();
     let mut b = Bench::new("state_shown");
     b.app.editor.scene.selection.mode = Mode::Item;
     let rows = |a: &Operandi| {
