@@ -20,6 +20,7 @@ pub mod colour;
 pub mod cycles;
 pub mod doc;
 pub mod export;
+pub mod from_cycles;
 pub mod graph;
 pub mod import;
 #[cfg(test)]
