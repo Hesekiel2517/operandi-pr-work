@@ -661,6 +661,8 @@ pub fn load(kits: &[FoundKit], state: &KitState) -> CommandLoad {
         if !state.is_on(found) || found.reference.as_ref().is_some_and(|r| !r.platform_ok) {
             continue;
         }
+        let left_out = found.problems.iter().map(|p| (id.clone(), p.clone()));
+        load.problems.extend(left_out);
         for decl in &manifest.commands {
             let key = decl.name.to_ascii_lowercase();
             if let Some(other) = owner.get(&key) {

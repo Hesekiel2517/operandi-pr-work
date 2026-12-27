@@ -16,7 +16,7 @@
 //! shared provisional rule in `corner_uv`; corner weights, colors and typed
 //! maps are interpolated the same way, and new polygons join their
 //! template polygon's sets.
-use crate::edges::edge_chamfer_rim;
+use crate::edges::{edge_chamfer_rim, edge_chamfer_stop};
 use crate::topology::edge_key;
 use crate::{Mesh, Result};
 use std::collections::{BTreeMap, BTreeSet};
@@ -105,9 +105,9 @@ pub struct EdgeBevelOptions {
     /// away from the source edge (on), or the Offset along the side edge
     /// (off, like Edge Bevel's Inset). Edge Bevel ignores it.
     pub parallel: bool,
-    /// A side point that would pass the far end of its edge stops there
-    /// (on), or carries on along the same line (off). Provisional reading
-    /// (EBC-Q10).
+    /// Edge Chamfer: the whole chamfer stops as soon as two sliding points
+    /// meet on an unselected edge, or one reaches its far end; in Mode Width
+    /// each point stops by itself (CSE-01..13, `edge_chamfer_stop.rs`).
     pub stop_at_edge: bool,
     /// New points that land on another point merge with it (provisional,
     /// EBC-Q10).
@@ -287,6 +287,7 @@ pub fn edge_bevel_with(
         ));
     }
     if settings.chamfer {
+        let held = edge_chamfer_stop::held(mesh, &selected, settings, weights);
         let rims = edge_chamfer_rim::rim_edges(mesh, &selected);
         if !rims.is_empty() {
             mesh_can_be_bevelled(mesh, weights, what)?;
@@ -298,9 +299,14 @@ pub fn edge_bevel_with(
                     selected_after: Vec::new(),
                 }
             } else {
-                edge_bevel_with(mesh, &others, settings, weights)?
+                // CSE-12: these hold at the limit the rim edges count in;
+                // the flaps keep growing with the Offset.
+                edge_bevel_with(mesh, &others, held.as_ref().unwrap_or(settings), weights)?
             };
             return edge_chamfer_rim::extend(chamfered, mesh, &rims, settings, weights, what);
+        }
+        if let Some(held) = held {
+            return edge_bevel_with(mesh, edges, &held, weights);
         }
     }
     if width == 0. && support > 0. && settings.chamfer {

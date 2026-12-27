@@ -18,6 +18,10 @@
    to change **Radius**; the gizmo's arrows move the centre handle.
 4. Press **Q**, or click **Drop Tool**, to keep the change and close the tool. **Cancel** takes it back.
 
+The **Radial Align** step in the Mesh Stack uses polygon selections. If
+you feed it an edge or point selection set, it reports an error. To align
+an edge or point loop directly, use the tool in the **Deform** tab.
+
 ### Properties
 
 | Name | What it does | Default |

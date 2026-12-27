@@ -45,7 +45,7 @@ impl Operandi {
         {
             return None;
         }
-        let (item, _) = self.pick_component(press.pos, press.r)?;
+        let &(item, _) = self.click_hits(press.pos, press.r).first()?;
         if item != bridge.target {
             return None;
         }
@@ -72,7 +72,7 @@ impl Operandi {
         {
             return None;
         }
-        let (item, hit) = self.pick_component(press.pos, press.r)?;
+        let &(item, hit) = self.click_hits(press.pos, press.r).first()?;
         if !self.editor.scene.selection.mode.is_item_selection() {
             // Off the working mesh the tool keeps the press.
             if !self.editor.scene.shown_active_meshes().contains(&item) {

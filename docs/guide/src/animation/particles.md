@@ -92,6 +92,7 @@ Element Values emitters run on the processor. In scripts: `operandi.physics.emit
 | **Solver** | The Dynamics Solver that simulates them. |
 | **Radius**, **Mass** | The size a particle collides with, and its weight (forces in newtons move heavy particles less). |
 | **Drag** | How quickly the air slows them. |
+| **Drag by Size** | Off (the default), every size is slowed alike. On, **Drag** is the rate for a particle of size 1, and a smaller one slows more (size 0.5: four times as fast) and a bigger one less, as air slows a fine drop far more than a big one. Use it with **Size Random** for spray and mist that spread out instead of falling as one block. |
 | **Gravity Scale** | How much of the solver's gravity pulls: 0 floats, 1 falls normally. |
 | **Max Particles** | No more than this many alive at once. |
 | **Collide**, **Bounce**, **Friction** | Bounce off bodies, how much speed they keep, and how much they slide. |
@@ -101,6 +102,7 @@ Element Values emitters run on the processor. In scripts: `operandi.physics.emit
 | **Keep Apart** | Particles push each other apart to their radius instead of passing through. Particles made at one point spread out, and particles pulled onto a surface spread over it. Held particles (asleep or stuck) don't move but still push others. With a **cohesion** value they also stick to each other, also across two Particles items that keep apart (see [Values](#values)). Runs on the processor only. Script: `operandi.physics.particles.set attr:keepApart value:on`. |
 | **Prototypes**, **Seed** | How many meshes an Instancer picks from, and which pattern of random values the particles get. |
 | **Display Size** | How big the viewport draws the particles, times their own radius and size (1 is their real size). Only the drawing changes: the simulation and its cache stay as they are. Script: `operandi.physics.particles.set attr:displaySize value:3`. |
+| **Color By** | The name of a [value](#values) that colours the particles in the viewport: **Low Color** at **Color From** and below, **High Color** at **Color To** and above, a blend between. Empty keeps the item's one colour. Selected, the particles show the selection colour. Only the drawing: in renders a [Replicator](../duplicate/index.md)'s copies take a value through a Vertex Map texture. Script: `operandi.physics.particles.set attr:colorBy value:heat`, then `colorLow`, `colorHigh` as `[r, g, b]` and `colorFrom`, `colorTo`. |
 
 The tab also says how many particles there are at the current frame.
 

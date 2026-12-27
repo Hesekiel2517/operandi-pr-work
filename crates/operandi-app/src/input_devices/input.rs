@@ -528,7 +528,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     // CV-03 / UIC-66: Space opens Mini Properties by default; both are
     // remappable (Jason, 2026-11-30), e.g. Space for Select Next Mode.
     (crate::mini_properties::ACTION, "Space"),
-    ("Select Next Mode", "Alt+Shift+Space"),
+    // Not Alt+Shift+Space, the window menu key on Windows (#2597).
+    ("Select Next Mode", "Ctrl+Shift+Space"),
     // Items and back to the last component mode (space_mode_keys.rs).
     (
         crate::input_devices::space_mode_keys::TOGGLE_ACTION,
@@ -1060,6 +1061,11 @@ fn migrate_version_1(bytes: Option<Vec<u8>>) -> std::collections::BTreeMap<Strin
         && stored.get("Layout Switcher").map(String::as_str) == Some("Ctrl+Shift+Tab")
     {
         stored.insert("Layout Switcher".into(), String::new());
+    }
+    // Select Next Mode moved off Alt+Shift+Space, the Windows window menu
+    // (#2597): a map saved with the old factory key takes the new one.
+    if stored.get("Select Next Mode").map(String::as_str) == Some("Alt+Shift+Space") {
+        stored.remove("Select Next Mode");
     }
     // Tweak was renamed Element Move (Jason, 2026-11-06): a saved map keeps
     // its binding under the new name.
