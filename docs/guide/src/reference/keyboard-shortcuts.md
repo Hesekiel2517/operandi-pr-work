@@ -91,7 +91,7 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Scale | **R** |
 | Drop | **Q** |
 | Mini Properties | **Space** |
-| Select Next Mode | **Alt+Shift+Space** |
+| Select Next Mode | **Control+Shift+Space** |
 | Toggle Item Mode | **Shift+Space** |
 | Undo | **Ctrl+Z** |
 | Cut Selection | **Ctrl+X** |

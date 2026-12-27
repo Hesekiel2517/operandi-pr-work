@@ -88,6 +88,11 @@ impl Operandi {
         });
         crate::form::rows::section(ui, "Display", false, |ui| {
             display_rows(ui, &mut next);
+            super::physics_color_by_ui::rows(
+                ui,
+                egui::Id::new(("particles color by", item.id)),
+                &mut next.color_by,
+            );
         });
         let shown = self
             .editor
@@ -232,7 +237,7 @@ impl Operandi {
         let projector = self.camera.projector(r);
         for shown in shown_points(&self.editor.scene) {
             let data = &shown.data;
-            let mut balls: Vec<(Pos2, f64, f32)> = Vec::new();
+            let mut balls: Vec<(Pos2, f64, f32, usize)> = Vec::new();
             for (i, p) in data.positions.iter().enumerate().step_by(shown.step) {
                 if let Some((c, z)) = projector.project(*p)
                     && r.contains(c)
@@ -240,13 +245,19 @@ impl Operandi {
                     let size = data.sizes.get(i).copied().unwrap_or(1.0);
                     let px = (shown.radius * size * projector.pixels_per_metre(z)) as f32;
                     let [lo, hi] = shown.screen;
-                    balls.push((c, z, px.clamp(lo, hi)));
+                    balls.push((c, z, px.clamp(lo, hi), i));
                 }
             }
             // Far ones first, so near balls cover them.
             balls.sort_by(|a, b| b.1.total_cmp(&a.1));
-            for (c, _, px) in balls {
-                shown.ball.draw(painter, c, px);
+            let own = shown.color_by.as_ref().and_then(|c| c.colors(data));
+            for (c, _, px, i) in balls {
+                match own.as_ref().and_then(|o| o.get(i)) {
+                    Some(&[r, g, b]) => {
+                        Ball::new(egui::Color32::from_rgb(r, g, b)).draw(painter, c, px)
+                    }
+                    None => shown.ball.draw(painter, c, px),
+                }
             }
         }
     }
@@ -263,6 +274,8 @@ struct ShownBalls {
     /// The smallest and largest radius on screen, points.
     screen: [f32; 2],
     ball: Ball,
+    /// Colours each point by a value instead of `ball`'s colour.
+    color_by: Option<operandi_core::physics_point_values::ColorByValue>,
 }
 
 /// The simulated points of every shown item, unless a Replicator already
@@ -310,6 +323,17 @@ fn shown_points(scene: &operandi_core::Scene) -> Vec<ShownBalls> {
             radius,
             screen,
             ball: Ball::new(color),
+            // A selected item shows the selection colour (UIC-01), not
+            // its values.
+            color_by: (!scene.selection.has_item(id))
+                .then(|| {
+                    (item.particles().map(|p| &p.color_by))
+                        .or(item.continuum().map(|c| &c.color_by))
+                        .or(item.whitewater().map(|w| &w.color_by))
+                        .filter(|c| c.is_on())
+                        .map(|c| (**c).clone())
+                })
+                .flatten(),
         });
     }
     out
@@ -334,6 +358,7 @@ pub(crate) fn point_draws(
                 radius: shown.radius,
                 screen_radius: shown.screen,
                 colors: [shown.ball.rim, shown.ball.body, shown.ball.light],
+                color_by: shown.color_by,
             }),
         })
 }
@@ -525,6 +550,12 @@ fn system_rows(
     number(ui, "Mass", &mut next.mass, 0.01, (1.0e-9, 1.0e9), " kg");
     light(&["particlesDrag"], next.drag != new.drag);
     number(ui, "Drag", &mut next.drag, 0.01, (0.0, 1.0e4), " 1/s");
+    light(
+        &["particlesDragBySize"],
+        next.drag_by_size != new.drag_by_size,
+    );
+    crate::option_row::check(ui, "Drag by Size", &mut next.drag_by_size)
+        .on_hover_text("Drag is the rate at size 1: smaller particles slow more, bigger ones less");
     light(
         &["particlesGravityScale"],
         next.gravity_scale != new.gravity_scale,
@@ -950,6 +981,7 @@ fn system_change(old: &ParticleSystem, new: &ParticleSystem) -> Option<SystemEdi
         (old.radius != new.radius).then_some(SystemEdit::Radius(new.radius)),
         (old.mass != new.mass).then_some(SystemEdit::Mass(new.mass)),
         (old.drag != new.drag).then_some(SystemEdit::Drag(new.drag)),
+        (old.drag_by_size != new.drag_by_size).then_some(SystemEdit::DragBySize(new.drag_by_size)),
         (old.gravity_scale != new.gravity_scale)
             .then_some(SystemEdit::GravityScale(new.gravity_scale)),
         (old.collide != new.collide).then_some(SystemEdit::Collide(new.collide)),
@@ -960,6 +992,7 @@ fn system_change(old: &ParticleSystem, new: &ParticleSystem) -> Option<SystemEdi
         (old.keep_apart != new.keep_apart).then_some(SystemEdit::KeepApart(new.keep_apart)),
         (old.push_bodies != new.push_bodies).then_some(SystemEdit::PushBodies(new.push_bodies)),
         (old.display_size != new.display_size).then_some(SystemEdit::DisplaySize(new.display_size)),
+        super::physics_color_by_ui::change(&old.color_by, &new.color_by).map(SystemEdit::Color),
         (old.max_particles != new.max_particles)
             .then_some(SystemEdit::MaxParticles(new.max_particles)),
         (old.prototypes != new.prototypes).then_some(SystemEdit::Prototypes(new.prototypes)),

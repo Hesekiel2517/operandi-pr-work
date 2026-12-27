@@ -39,7 +39,7 @@ What makes a good test here (external behaviour only), which seams are tested, a
 What this PRD deliberately does not cover, including anything parked by the feature freeze.
 
 ### Open Questions
-Anything still unanswered, with the conservative reading to build meanwhile (marked provisional).
+Anything still unanswered, and who can answer it (the maintainer or research). Leave those parts out of the build until they are answered; today's behaviour stays. No provisional guesses.
 
 ### Further Notes
 Anything else a fresh session needs.
