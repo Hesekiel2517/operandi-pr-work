@@ -842,3 +842,65 @@ fn ng287a_a_step_in_a_frame_selects_its_mesh_and_shows_the_step() {
     let (mesh, picked) = rig.s.a.selected_mesh_op().expect("Properties shows a step");
     assert_eq!((mesh.id, picked), (id, op));
 }
+
+#[test]
+fn ng288c_a_frame_carries_a_driven_step_value_through_its_bank() {
+    use super::stack_frames::{frame_ports, rig_event, rig_port, value_of, value_port};
+    use crate::node_canvas::events::CanvasEvent;
+    use crate::node_canvas::model::{CanvasBox, Port};
+    // The names: a driven value comes in upstream, a driving one goes out.
+    assert_eq!(
+        value_port("op5.count", Side::Input).as_deref(),
+        Some("in:op5.count")
+    );
+    assert_eq!(
+        value_port("op5.count", Side::Output).as_deref(),
+        Some("out:op5.count")
+    );
+    assert_eq!(value_port("pos.X", Side::Input), None);
+    assert_eq!(value_of("in:op5.count"), Some(true));
+    assert_eq!(value_of("out:op5.size.X"), Some(false));
+    assert_eq!(value_of("in:op:5.driver"), None, "a mesh field port");
+    assert_eq!(rig_port("in:op5.count"), "op5.count");
+    assert_eq!(rig_port("in:op:5.driver"), "in:op:5.driver");
+    // Sylvain's QA: a channel wired onto the frame's value port is a rig
+    // wire, not a mesh one.
+    assert_eq!(super::stack_frames::field_of("in:op5.count"), None);
+    assert!(super::stack_frames::field_of("in:op:5.driver").is_some());
+    let from = PortRef::new("item:20", "Count", Side::Output);
+    let to = PortRef::new("item:7", "in:op5.count", Side::Input);
+    assert!(accepts(&[], &from, &to));
+    // The mesh node's channel port gets its inside half in the frame.
+    let mut b = CanvasBox {
+        ports: vec![Port {
+            name: "op5.count".into(),
+            side: Side::Input,
+            ..Port::default()
+        }],
+        ..CanvasBox::default()
+    };
+    frame_ports(&mut b, &[]);
+    for side in [Side::Input, Side::Output] {
+        assert!(
+            b.port("in:op5.count", side).is_some(),
+            "{side:?}: {:?}",
+            b.ports
+        );
+    }
+    assert!(b.port("op5.count", Side::Input).is_none());
+    // A gesture on it reads back as the mesh node's channel for the rig.
+    let p = PortRef::new("item:7", "in:op5.count", Side::Input);
+    match rig_event(&CanvasEvent::RemovePort(p)) {
+        CanvasEvent::RemovePort(q) => assert_eq!(q.port, "op5.count"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn ng288c_a_frame_opened_by_a_gesture_keeps_the_pointer_for_its_menu() {
+    let (mut rig, _) = rig();
+    let st = &mut rig.s.a.schematic.frame;
+    st.pointer = Pos2::new(300., 200.);
+    st.open(4242);
+    assert_eq!(st.pointer, Pos2::new(300., 200.));
+}
