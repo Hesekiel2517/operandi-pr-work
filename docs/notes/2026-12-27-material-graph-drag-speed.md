@@ -17,3 +17,6 @@
   changing a number in one graph built every mesh wearing a per-pixel
   graph again (`only_values_differ`, `ProgramTable::carried`). Tests:
   `graph_views_tests.rs`.
+- Layers above a graph and graphs over graphs draw from the same kept views.
+  A covered graph's surface is always compared in full (`same_fold`), since
+  what is under or over it draws too.
