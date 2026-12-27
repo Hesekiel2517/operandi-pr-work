@@ -126,6 +126,7 @@ pub(crate) mod meshop_vertex_map_common;
 pub(crate) mod meshop_weight_common;
 pub mod meshop_weight_map_falloff;
 pub mod meshop_wrap;
+pub(crate) mod morph_run;
 pub(crate) mod primitive_ops;
 pub mod procedural;
 pub mod reference_files;
