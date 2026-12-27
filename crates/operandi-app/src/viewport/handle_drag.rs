@@ -331,7 +331,13 @@ impl Operandi {
     }
 
     /// Apply one axis-handle drag sample to `params`.
-    fn apply_axis_drag(&self, tool: Tool, drag: &AxisDragSample, params: &mut Parameters, r: Rect) {
+    fn apply_axis_drag(
+        &mut self,
+        tool: Tool,
+        drag: &AxisDragSample,
+        params: &mut Parameters,
+        r: Rect,
+    ) {
         let AxisDragSample {
             axis,
             direction,
@@ -423,13 +429,24 @@ impl Operandi {
     }
 
     /// Rotate's ring handle: the angle swept around the handle centre.
-    fn rotate_axis_drag(&self, drag: &AxisDragSample, params: &mut Parameters, r: Rect) {
+    /// Twist's keeps counting past half a turn, as many turns as the
+    /// pointer goes round (TWT-01, #2639). Plain Rotate and the other
+    /// presets on it take the short way round: theirs isn't measured.
+    fn rotate_axis_drag(&mut self, drag: &AxisDragSample, params: &mut Parameters, r: Rect) {
         let axis = drag.axis;
         if let Some((o, _)) = self.camera.project(self.transform_handle_center(), r) {
             let a = drag.start - o;
             let b = drag.p - o;
-            let angle = (a.x * b.y - a.y * b.x).atan2(a.dot(b));
-            params.delta[axis] += angle.to_degrees() as f64 * self.ring_turn_sign(drag.direction);
+            let short = ((a.x * b.y - a.y * b.x).atan2(a.dot(b)) as f64).to_degrees();
+            let angle = if self.twist_is_on() {
+                let previous = self.twist_bevel_turn.unwrap_or(0.);
+                let whole = short + 360. * ((previous - short) / 360.).round();
+                self.twist_bevel_turn = Some(whole);
+                whole
+            } else {
+                short
+            };
+            params.delta[axis] += angle * self.ring_turn_sign(drag.direction);
             // Ctrl held as the drag began: whole steps of Rotation
             // Snap Angle.
             if self.handle_constrain {
@@ -438,6 +455,12 @@ impl Operandi {
                     .round_to_snap_angle(params.delta[axis]);
             }
         }
+    }
+
+    /// Whether the live tool is the Deform tab's Twist.
+    fn twist_is_on(&self) -> bool {
+        let preset = self.editor.session.preset.as_ref();
+        preset.is_some_and(|p| p.id == operandi_core::DeformPreset::Twist.id())
     }
 
     /// Scale's axis handle.
@@ -602,8 +625,9 @@ impl Operandi {
     }
     /// HM-01: the press decides the modifiers for the whole drag. Ctrl is
     /// the constrain key on every platform; a new press forgets the last
-    /// drag's axis lock.
+    /// drag's axis lock and how far its ring had turned.
     pub(crate) fn begin_constrain(&mut self, modifiers: egui::Modifiers) {
+        self.twist_bevel_turn = None;
         self.handle_constrain = modifiers.ctrl;
         self.handle_coarse = modifiers.shift;
         self.haul_axis = None;

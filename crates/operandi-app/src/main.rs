@@ -619,7 +619,7 @@ operandi_state! {
     kit_handle_centre_memo: viewport::BaseMemo<Option<DVec3>>,
     /// Twist Bevel's first tube frame, Group off and on (twist_bevel_handles.rs).
     twist_bevel_frame_memo: viewport::BaseMemo<[Option<operandi_core::TubeFrame>; 2]>,
-    /// A twist or Bend Direction ring drag's turn so far, in degrees, so
+    /// A Twist, Twist Bevel or Bend ring drag's turn so far, in degrees, so
     /// it carries on past half a circle.
     twist_bevel_turn: Option<f64>,
     /// The base mesh's spanning points for `whole_mesh_drag`, once per drag.
