@@ -347,6 +347,21 @@ impl Writer<'_> {
         self.element(NODE_MATERIAL, "node_material", "color3", &ins);
     }
 
+    /// Writes the nodes output `n` comes from and names the last. A free
+    /// node's (NE-03) are standard MaterialX nodes, written as they are,
+    /// each once, so the form is the combined graph.
+    fn standard_nodes(&mut self, n: &NodeOut) -> String {
+        if n.elements.is_empty() {
+            return self.graph_output(n);
+        }
+        for el in &n.elements {
+            if self.free.insert(el.name.clone()) {
+                super::write::element(&mut self.body, el, "  ");
+            }
+        }
+        n.node.clone()
+    }
+
     /// Writes the nodes a covered graph's output `n` comes from, as standard
     /// ones, and names the last.
     fn graph_output(&mut self, n: &NodeOut) -> String {
@@ -656,21 +671,10 @@ impl Writer<'_> {
         if let Some((_, n)) = self.seen.iter().find(|(x, _)| x == e) {
             return n.clone();
         }
-        // A free node's output (NE-03): the standard MaterialX nodes as
-        // they are, each once, so the form is the combined graph.
         if let Expr::Nodes(n) = e {
-            if n.elements.is_empty() {
-                let name = self.graph_output(n);
-                self.seen.push((e.clone(), name.clone()));
-                return name;
-            }
-            for el in &n.elements {
-                if self.free.insert(el.name.clone()) {
-                    super::write::element(&mut self.body, el, "  ");
-                }
-            }
-            self.seen.push((e.clone(), n.node.clone()));
-            return n.node.clone();
+            let name = self.standard_nodes(n);
+            self.seen.push((e.clone(), name.clone()));
+            return name;
         }
         let (category, inputs): (String, Vec<In>) = match e {
             Expr::Const(c) => ("operandi_constant".into(), vec![self.vector3("value", *c)]),
