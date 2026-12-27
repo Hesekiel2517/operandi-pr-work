@@ -891,6 +891,10 @@ impl Stepper {
                 grains.extend(particles.take_cloth_pushes());
             }
             cloths.push_by_grains(grains);
+            if let Some(mpms) = &self.mpms {
+                cloths
+                    .weigh_by_grains(mpms.take_cloth_grain_masses(), mpms.take_cloth_grain_flow());
+            }
         }
         let Some(world) = &self.cloths else {
             return;
