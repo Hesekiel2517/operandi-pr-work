@@ -16,6 +16,7 @@ use crate::preset::Preset;
 use crate::shader_tree::NodeId;
 use std::path::{Path, PathBuf};
 
+pub mod baked;
 pub mod colour;
 pub mod cycles;
 pub mod doc;
