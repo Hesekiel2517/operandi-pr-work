@@ -930,7 +930,8 @@ Provisional, for Jason to take back:
   triangles on G3; a pentagon and triangles on the T). Operandi refuses
   zero-area polygons, so their points join the strip's end polygon instead
   (10 polygons instead of 12; 25 instead of 33).
-- EBC-Q10 (new): Stop At Edge, Auto Weld, Parallel off and Use Material
+- EBC-Q10 (new; Stop At Edge answered 2026-12-27 by CSE-01..13, open rest in
+  `questions/edge-chamfer-stop.md`): Stop At Edge, Auto Weld, Parallel off and Use Material
   aren't measured. Operandi's readings: Stop At Edge stops a side point at
   the far end of its edge, but only with Auto Weld on, which merges it
   there; without Auto Weld (or for a corner point) a width that long is

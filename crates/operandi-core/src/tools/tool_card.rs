@@ -616,8 +616,8 @@ fn component_card(tool: Tool) -> Option<ToolCard> {
             .multi_mesh(),
         // Edge Bevel (2026-11-23): the bevel arrow follows the selected
         // edges' normal; the second handle, into the first edge's polygon,
-        // sets Support Edges. Edge Chamfer's one arrow still points into
-        // that polygon.
+        // sets Support Edges. Edge Chamfer's one arrow points the same way
+        // out of the shape as the bevel's (CSE-22, 27 Dec 2026).
         Tool::EdgeBevel => c(tool, F::Edge, Modes::EDGE)
             .takes(Takes::Edges)
             .layers(Unused, FALLOFF, ViaSelection, Snap::None)
@@ -627,7 +627,7 @@ fn component_card(tool: Tool) -> Option<ToolCard> {
         Tool::EdgeChamfer => c(tool, F::Edge, Modes::EDGE)
             .takes(Takes::Edges)
             .layers(Unused, FALLOFF, ViaSelection, Snap::None)
-            .handles(K::Single, At::Edge, Ax::EdgeSide)
+            .handles(K::Single, At::Edge, Ax::SelectionNormal)
             .drag_anywhere()
             .multi_mesh(),
         // No handle: drag anywhere (ACS-Q-HANDLE1). A falloff weighs
