@@ -1055,7 +1055,9 @@ impl Operandi {
                 }
                 let response = self.command_button(ui, button);
                 if let Some(tag) = shown_tag(shown) {
-                    crate::toolbox::paint_corner_tag(ui, response.rect, tag, state.on);
+                    let cell = response.rect;
+                    let icon = style.icon_rect(cell);
+                    crate::button_badge::paint(ui, cell, icon, tag, state.on);
                 }
                 response
             }

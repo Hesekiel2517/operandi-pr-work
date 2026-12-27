@@ -13,11 +13,21 @@
 #include <pxr/usd/usd/stage.h>
 #include <pxr/usd/usdShade/material.h>
 
+#include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
 
 namespace operandi_hydra {
+
+// How many pictures a material may read and still be drawn by Storm through
+// MaterialX; one with more is drawn through UsdPreviewSurface. OpenGL
+// drivers let one shader read 32: with more it doesn't link and the object
+// is black. With Metal, Storm loses pictures without a word from 64 on
+// (measured on an M1 Max). Storm's own come off both.
+// OPERANDI_HYDRA_MATERIALX_IMAGES=1 lifts the limit and 0 makes it none,
+// to compare.
+size_t storm_picture_limit();
 
 struct BuildOptions {
     // Where baked helpers (the world's dome picture) may be written and
@@ -26,12 +36,12 @@ struct BuildOptions {
     // Live sessions: build into this stage (its root layer cleared first)
     // instead of a new one, so the Hydra engine drawing it keeps going.
     pxr::UsdStageRefPtr reuse;
-    // Textured materials keep only their UsdPreviewSurface network: Storm's
-    // MaterialX image reads draw black. Only for Storm: other delegates
-    // (3Delight) have no MaterialX shader for UsdPreviewSurface's primvar
-    // reader, so that network fails there and the surface renders black;
-    // they get the OpenPBR MaterialX network, image reads included.
-    bool preview_surface_for_textures = true;
+    // Materials reading more pictures than this keep only their
+    // UsdPreviewSurface network, a simplified one. Only for Storm
+    // (storm_picture_limit); other delegates (3Delight) have no MaterialX
+    // shader for UsdPreviewSurface's primvar reader, and take no_limit.
+    static constexpr size_t no_limit = SIZE_MAX;
+    size_t picture_limit = storm_picture_limit();
 };
 
 struct BuiltScene {

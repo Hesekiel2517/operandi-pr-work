@@ -1610,6 +1610,8 @@ mod undo_marks;
 mod undo_memory_budget;
 #[path = "unicode_file_names.rs"]
 mod unicode_file_names;
+#[path = "unit_item_place.rs"]
+mod unit_item_place;
 #[cfg(operandi_specs)]
 #[path = "unit_primitive_clean_spec.rs"]
 mod unit_primitive_clean_spec;

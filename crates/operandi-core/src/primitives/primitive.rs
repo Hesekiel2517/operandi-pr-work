@@ -189,6 +189,12 @@ pub fn append_geometry(target: &mut crate::Mesh, mut generated: crate::Mesh) -> 
     if texture_map != crate::PRIMITIVE_UV_MAP
         && let Some(map) = generated.uv_maps.remove(crate::PRIMITIVE_UV_MAP)
     {
+        // The map's record ids go by the same name (#2668: a Cone or an
+        // Ellipsoid has them, and was refused without this).
+        let records = &mut generated.attributes.uv_records;
+        if let Some(ids) = records.remove(crate::PRIMITIVE_UV_MAP) {
+            records.insert(texture_map.clone(), ids);
+        }
         generated.uv_maps.insert(texture_map, map);
     }
     crate::append_mesh(target, generated)
