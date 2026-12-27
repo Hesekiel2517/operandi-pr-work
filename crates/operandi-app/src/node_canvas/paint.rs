@@ -76,6 +76,10 @@ const LINK_GAP: f32 = 6.;
 const LINK_LIGHTER: f32 = 0.1;
 const LINK_STEPS: usize = 32;
 
+/// A dashed wire's dash and gap, in page units (NG-467).
+const WIRE_DASH: f32 = 6.;
+const WIRE_DASH_GAP: f32 = 4.;
+
 /// `c` a fraction `t` of the way to white, keeping its tint.
 fn lighter(c: Color32, t: f32) -> Color32 {
     let up = |v: u8| (v as f32 + (255. - v as f32) * t).round() as u8;
@@ -198,6 +202,15 @@ fn paint_wires(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, up: bool
         let band = Stroke::new(stroke.width + BAND_EXTRA, p.accent);
         for stroke in w.selected.then_some(band).into_iter().chain([stroke]) {
             for pts in &pieces {
+                if w.dashed {
+                    painter.extend(eframe::egui::Shape::dashed_line(
+                        &curve_points(*pts, LINK_STEPS),
+                        stroke,
+                        WIRE_DASH * zoom,
+                        WIRE_DASH_GAP * zoom,
+                    ));
+                    continue;
+                }
                 painter.add(CubicBezierShape::from_points_stroke(
                     *pts,
                     false,

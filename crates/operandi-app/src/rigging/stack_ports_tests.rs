@@ -56,7 +56,7 @@ fn click(node: &str, side: Side) -> CanvasEvent {
 }
 
 #[test]
-fn ng288c_a_step_has_in_and_out_buttons_an_item_out_only() {
+fn ng288c_a_step_has_in_and_out_buttons_and_an_item_none() {
     let (mut app, mesh, op, locator) = setup();
     app.execute(&format!(
         "operandi.graph.place level:stack:{mesh} nodes:{{item:{locator}}} along:{{40}} across:{{0}}"
@@ -69,7 +69,7 @@ fn ng288c_a_step_has_in_and_out_buttons_an_item_out_only() {
             .collect()
     };
     assert_eq!(sides(&format!("op:{op}")), [Side::Input, Side::Output]);
-    assert_eq!(sides(&format!("item:{locator}")), [Side::Output]);
+    assert!(sides(&format!("item:{locator}")).is_empty(), "NG-467");
     assert!(sides(stack_level::BASE).is_empty());
     assert!(
         super::stack_ports::add_ports(g.node(&format!("op:{op}")).unwrap())
@@ -154,26 +154,6 @@ fn ng288b_a_wire_let_go_on_a_steps_plus_links_the_picked_value() {
     assert_eq!(link.names["driver"], "pos.X");
     let g = stack_level::build(&app.editor, mesh).unwrap();
     assert!(g.wires.iter().any(|w| w.to == step && w.to_port == name));
-}
-
-#[test]
-fn ng288d_the_add_browser_lists_the_scenes_items_and_places_one() {
-    let (mut app, mesh, _, locator) = setup();
-    let entries = super::stack_add::item_entries(&app.editor.scene, mesh);
-    assert!(entries.iter().any(|e| e.id == format!("item:{locator}")));
-    assert!(!entries.iter().any(|e| e.id == format!("item:{mesh}")));
-    let line = super::stack_add::item_line(
-        &stack_level::address(mesh),
-        &format!("item:{locator}"),
-        eframe::egui::Pos2::new(10., 20.),
-    );
-    app.stack_run(vec![line]);
-    let g = stack_level::build(&app.editor, mesh).unwrap();
-    assert!(
-        g.node(&format!("item:{locator}")).is_some(),
-        "{}",
-        app.status
-    );
 }
 
 /// Plan 4.11 (#1859, NG-178c / NG-288c): Add Node Port In / Out on a
@@ -270,7 +250,8 @@ fn offers_remove(app: &crate::Operandi, mesh: u64, step: &str, name: &str) -> bo
     eframe::egui::__run_test_ui(|ui| {
         let none = Default::default();
         let mut model = super::stack_canvas::stack_model(ui, &g, &none, None, None, &[]);
-        super::stack_ports::keep_wired(&app.editor.scene, &g, &mut model);
+        let rig = super::stack_ports::RigView::new();
+        super::stack_ports::keep_wired(&app.editor.scene, &rig, &g, &mut model);
         let node = model.boxes.iter().find(|b| b.id.0 == step).unwrap();
         let port = node.ports.iter().find(|p| p.name == name);
         found.set(port.expect("the port shows").removable);

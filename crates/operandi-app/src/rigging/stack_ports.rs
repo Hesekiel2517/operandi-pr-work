@@ -16,12 +16,14 @@ use operandi_core::schematic_layout::ADD;
 use operandi_core::stack_level::{self, StackGraph, StackNode};
 use operandi_core::stack_values;
 
-/// Which sides of `n` have a "+": a step both, an item its output only
-/// (an item gives values, NG-288d).
+/// The rig's own graph, worked out only when a stack level first needs it.
+pub(super) type RigView = std::cell::OnceCell<operandi_core::rig_schematic::Schematic>;
+
+/// Which sides of `n` have a "+": a step both; the items that feed it are
+/// ports of the left column (NG-467).
 fn add_sides(n: &StackNode) -> &'static [Side] {
     match n.role {
         "step" => &[Side::Input, Side::Output],
-        "item" => &[Side::Output],
         _ => &[],
     }
 }
@@ -67,18 +69,18 @@ pub(super) fn removable(g: &StackGraph, n: &StackNode, port: &str, side: Side) -
 /// Takes the ✕ off value ports the rig wires somewhere this graph doesn't
 /// show, such as a step's value driving a locator: unmapping one deletes
 /// its wires, and nobody should lose a wire they can't see.
-pub(super) fn keep_wired(scene: &Scene, g: &StackGraph, model: &mut CanvasModel) {
+pub(super) fn keep_wired(scene: &Scene, rig: &RigView, g: &StackGraph, model: &mut CanvasModel) {
     let removable = |p: &Port| p.removable;
     if !model.boxes.iter().any(|b| b.ports.iter().any(removable)) {
         return;
     }
-    let rig = operandi_core::rig_schematic::build(scene);
+    let rig = rig.get_or_init(|| operandi_core::rig_schematic::build(scene));
     for b in &mut model.boxes {
         let Some(n) = g.node(&b.id.0) else { continue };
         for p in b.ports.iter_mut().filter(|p| p.removable) {
             let input = p.side == Side::Input;
             p.removable = stack_values::port_channel(g, n, &p.name)
-                .is_none_or(|(item, c)| !rig_node_maps::is_wired(&rig, item, &c, input));
+                .is_none_or(|(item, c)| !rig_node_maps::is_wired(rig, item, &c, input));
         }
     }
 }
@@ -354,7 +356,7 @@ impl Operandi {
     ) -> bool {
         let wire = self.schematic.menu_wire.take();
         let target = self.schematic.wire_target.take();
-        let (Some(wire), Some(to), false) = (wire, target, over_menu) else {
+        let (Some(wire), false) = (wire, over_menu) else {
             return false;
         };
         let Some(item) = self.schematic.stack.item else {
@@ -364,10 +366,20 @@ impl Operandi {
             return false;
         };
         show_menu_port(&mut g, &self.editor.scene, &wire.from);
+        // Let go on a port column's empty space counts too (NG-467).
+        let on_column = |s: &super::stack_canvas::StackLevel| {
+            let columns = s.columns.as_ref();
+            columns.is_some_and(|c| c.at(s.shell.pointer).is_some())
+        };
+        let drop = match target {
+            Some(to) => WireDrop::Compatible { to },
+            None if on_column(&self.schematic.stack) => WireDrop::Empty,
+            None => return false,
+        };
         let event = CanvasEvent::WireDropped {
             from: wire.from,
             lifted: None,
-            drop: WireDrop::Compatible { to },
+            drop,
         };
         self.stack_event(&g, &stack_level::address(item), item, event, lines);
         true

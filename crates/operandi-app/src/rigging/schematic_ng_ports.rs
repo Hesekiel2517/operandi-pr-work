@@ -267,6 +267,7 @@ pub(super) fn add_instances(
                     to,
                     colour,
                     selected: picked_wires.contains(&key),
+                    dashed: false,
                     ignores_pointer: false,
                     elbows: vec![],
                     selected_elbow: None,
