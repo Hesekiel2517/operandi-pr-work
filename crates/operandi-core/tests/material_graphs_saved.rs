@@ -1,12 +1,10 @@
 //! Materials stage 4 (docs/MATERIALX_GRAPHS.md, AR-32): scene files keep
-//! every surface's MaterialX graph as the master copy, old scenes upgrade
-//! on open, and a saved graph wins where the layers would now render
-//! differently.
+//! a MaterialX copy of every surface, old scenes upgrade
+//! on open, and the Shader Tree's layers win wherever that copy differs.
 use glam::DVec3;
 use operandi_core::materialx::{saved, tree};
-use operandi_core::mesh_stack::MeshStack;
 use operandi_core::procedural::ProceduralKind;
-use operandi_core::shader_eval::{Context, Expr, Input};
+use operandi_core::shader_eval::{Context, Expr, Input, Principled};
 use operandi_core::shader_tree::{
     ItemMask, NewLayer, NodeKind, ShaderTreeEdit, ShadingModel, TagMask, TagType,
 };
@@ -162,6 +160,15 @@ fn rich_scene() -> Editor {
     e
 }
 
+/// The materials told of when the file `text` opens, read from disk as
+/// File > Open does.
+fn told(text: &str) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scene.opscene");
+    std::fs::write(&path, text).unwrap();
+    persistence::load_with_changed_materials(&path).unwrap().1
+}
+
 fn text(scene: &Scene) -> String {
     String::from_utf8(persistence::encode(scene).unwrap()).unwrap()
 }
@@ -184,10 +191,7 @@ fn a_scene_saves_every_surface_as_a_graph_and_reopens_identically() {
     // Every polygon kind is bound: 2 items × (plain, Red, Lid, Top).
     assert_eq!(graphs.bindings.len(), 8);
     let opened = persistence::decode(first.as_bytes()).unwrap();
-    assert!(
-        opened.material_pins.is_empty(),
-        "the layers agree with the graphs"
-    );
+    assert!(told(&first).is_empty(), "the layers agree with the graphs");
     assert_eq!(saved::graphs(&opened), graphs);
     // Save -> open -> save gives the same file (AR-32's check).
     assert_eq!(text(&opened), first);
@@ -227,7 +231,7 @@ fn items_with_the_same_material_share_one_graph_wherever_they_are() {
     // And each copy still opens exactly as its layers give it.
     let file = text(&e.scene);
     let opened = persistence::decode(file.as_bytes()).unwrap();
-    assert!(opened.material_pins.is_empty());
+    assert!(told(&file).is_empty());
     assert_eq!(text(&opened), file);
 }
 
@@ -264,8 +268,8 @@ fn older_scenes_upgrade_on_open_and_keep_their_look() {
         .into(),
     );
     for path in files {
-        let old = persistence::load(&path).unwrap();
-        assert!(old.material_pins.is_empty());
+        let (old, changed) = persistence::load_with_changed_materials(&path).unwrap();
+        assert!(changed.is_empty(), "{}: {changed:?}", path.display());
         let upgraded = text(&old);
         assert!(
             upgraded.contains("\"material_graphs\""),
@@ -273,7 +277,7 @@ fn older_scenes_upgrade_on_open_and_keep_their_look() {
             path.display()
         );
         let again = persistence::decode(upgraded.as_bytes()).unwrap();
-        assert!(again.material_pins.is_empty(), "{}", path.display());
+        assert!(told(&upgraded).is_empty(), "{}", path.display());
         assert_eq!(
             saved::graphs(&again),
             saved::graphs(&old),
@@ -302,7 +306,18 @@ fn with_saved_roughness(e: &Editor, r: f64) -> String {
     serde_json::to_string_pretty(&doc).unwrap()
 }
 
-fn roughness(scene: &Scene, item: u64) -> Expr {
+/// The last mesh with polygons (texture locators are items too, after it).
+fn moved_cube(scene: &Scene) -> u64 {
+    scene
+        .items
+        .iter()
+        .rfind(|i| i.is_mesh() && !i.mesh.faces.is_empty())
+        .unwrap()
+        .id
+}
+
+/// What the Shader Tree gives `item`'s untagged polygons.
+fn layers(scene: &Scene, item: u64) -> Principled {
     let ancestors = scene.item_ancestors(item);
     let locators = scene.locator_frames(item);
     let ctx = Context {
@@ -313,92 +328,146 @@ fn roughness(scene: &Scene, item: u64) -> Expr {
         sets: &[],
         locators: &locators,
     };
-    let p = saved::surface(
-        scene,
-        &ctx,
-        scene.shading_tree().evaluate(&ctx).principled(),
-    );
-    p.inputs
-        .iter()
-        .find(|(i, _)| *i == Input::Roughness)
-        .unwrap()
-        .1
-        .clone()
+    scene.shading_tree().evaluate(&ctx).principled()
 }
 
-#[test]
-fn the_saved_graph_wins_until_its_layers_are_edited() {
-    let e = rich_scene();
-    // The moved cube (texture locators are items too, after it).
-    let item = e
-        .scene
-        .items
-        .iter()
-        .rfind(|i| i.is_mesh() && !i.mesh.faces.is_empty())
-        .unwrap()
-        .id;
-    let file = with_saved_roughness(&e, 0.123);
-    let mut opened = persistence::decode(file.as_bytes()).unwrap();
-    assert!(
-        !opened.material_pins.is_empty(),
-        "the edited graphs are pinned"
-    );
-    assert_eq!(roughness(&opened, item), Expr::scalar(0.123));
-    // Saving keeps the graph in force, so it survives another round.
-    let resaved = text(&opened);
-    let again = persistence::decode(resaved.as_bytes()).unwrap();
-    assert_eq!(roughness(&again, item), Expr::scalar(0.123));
-    assert_eq!(text(&again), resaved);
-    // Editing the layers that shade those polygons makes them the truth.
-    let top = opened
-        .shader_tree
-        .nodes
-        .iter()
-        .position(|n| matches!(n.kind, NodeKind::Texture(_)))
+/// The surface saved in `scene`'s file for `item`'s untagged polygons.
+fn copy_in_file(scene: &Scene, item: u64) -> Expr {
+    let graphs = saved::graphs(scene);
+    let b = (graphs.bindings.iter())
+        .find(|b| b.item == item && b.material.is_empty() && b.part.is_none() && b.sets.is_empty())
         .unwrap();
-    opened.shader_tree.nodes[top].layer.enable = !opened.shader_tree.nodes[top].layer.enable;
-    let layers = {
-        let ancestors = opened.item_ancestors(item);
-        let locators = opened.locator_frames(item);
-        let ctx = Context {
-            item,
-            ancestors: &ancestors,
-            material: "",
-            part: None,
-            sets: &[],
-            locators: &locators,
-        };
-        opened.shading_tree().evaluate(&ctx).principled()
-    };
-    let r = layers
-        .inputs
-        .iter()
-        .find(|(i, _)| *i == Input::Roughness)
-        .unwrap()
-        .1
-        .clone();
-    assert_ne!(r, Expr::scalar(0.123));
-    assert_eq!(roughness(&opened, item), r);
+    roughness(&tree::read(&graphs.graphs[b.graph].materialx).unwrap())
 }
 
+fn roughness(p: &Principled) -> Expr {
+    let (_, r) = (p.inputs.iter())
+        .find(|(i, _)| *i == Input::Roughness)
+        .unwrap();
+    r.clone()
+}
+
+/// The maintainer, 2026-12-27: a saved copy that differs from the layers
+/// changes nothing; the user is told, and the next save replaces it.
 #[test]
-fn files_with_broken_or_too_new_graphs_are_refused() {
+fn the_layers_win_over_a_saved_copy_that_differs() {
+    let e = rich_scene();
+    let item = moved_cube(&e.scene);
+    let file = with_saved_roughness(&e, 0.123);
+    assert_eq!(told(&file), ["Red", "Default"]);
+    let mut opened = persistence::decode(file.as_bytes()).unwrap();
+    assert_eq!(layers(&opened, item), layers(&e.scene, item));
+    // Every surface a save or a render makes comes from the layers.
+    assert_eq!(saved::graphs(&opened), saved::graphs(&e.scene));
+    assert_ne!(copy_in_file(&opened, item), Expr::scalar(0.123));
+    // Moving the item there and back brings no other look back.
+    let index = opened.items.iter().position(|i| i.id == item).unwrap();
+    let home = opened.items[index].transform.translation;
+    opened.items[index].transform.translation = home + DVec3::X;
+    assert_ne!(copy_in_file(&opened, item), Expr::scalar(0.123));
+    opened.items[index].transform.translation = home;
+    // Saved again, the copy is the layers' and there is nothing to tell.
+    let resaved = text(&opened);
+    assert_eq!(resaved, text(&e.scene));
+    assert!(told(&resaved).is_empty());
+}
+
+/// A copy can't keep a scene from opening: its layers are the material.
+#[test]
+fn a_damaged_copy_opens_from_the_layers() {
     let e = rich_scene();
     let good = text(&e.scene);
+    let damage = |f: &dyn Fn(&mut serde_json::Value)| {
+        let mut doc: serde_json::Value = serde_json::from_str(&good).unwrap();
+        f(&mut doc["material_graphs"]);
+        doc.to_string()
+    };
+    for file in [
+        damage(&|g| g["graphs"][0]["materialx"] = "<materialx>".into()),
+        damage(&|g| g["bindings"][0]["graph"] = 999.into()),
+    ] {
+        assert_eq!(told(&file).len(), 1);
+        let opened = persistence::decode(file.as_bytes()).unwrap();
+        assert_eq!(text(&opened), good);
+    }
+}
+
+#[test]
+fn a_version_from_before_the_copy_may_not_hold_one() {
     // A version 64 build never wrote graphs.
-    let old = good.replace("\"version\": 65", "\"version\": 64");
+    let old = text(&rich_scene().scene).replace("\"version\": 65", "\"version\": 64");
     let err = persistence::decode(old.as_bytes()).unwrap_err();
     assert!(err.contains("version 65"), "{err}");
-    // A graph that doesn't read is named, not dropped.
-    let mut doc: serde_json::Value = serde_json::from_str(&good).unwrap();
-    doc["material_graphs"]["graphs"][0]["materialx"] = "<materialx>".into();
-    let err = persistence::decode(doc.to_string().as_bytes()).unwrap_err();
-    assert!(err.contains("can't be read"), "{err}");
-    // A binding to a graph that isn't there.
-    let mut doc: serde_json::Value = serde_json::from_str(&good).unwrap();
-    doc["material_graphs"]["bindings"][0]["graph"] = 999.into();
-    let err = persistence::decode(doc.to_string().as_bytes()).unwrap_err();
-    assert!(err.contains("graph 999"), "{err}");
+}
+
+/// Every MaterialX material Operandi imports is whole in the Shader Tree
+/// (as layers or a graph layer): nothing lives only in the saved copy, so
+/// the layers winning can't lose an import.
+#[test]
+fn imported_materials_live_in_the_layers() {
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/materialx-examples");
+    let mut files = Vec::new();
+    let mut folders = vec![dir];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|x| x == "mtlx") {
+                files.push(path);
+            }
+        }
+    }
+    let mut count = 0;
+    for path in files {
+        let doc = operandi_core::materialx::read(&path).unwrap();
+        for name in operandi_core::materialx::material_names(&doc) {
+            let folder = path.parent().unwrap();
+            let Ok((preset, _)) =
+                operandi_core::materialx::import::preset(&doc, Some(&name), folder, &|_| {
+                    Some((2, 2))
+                })
+            else {
+                continue; // Shaders with no Cycles translation yet.
+            };
+            let mut e = Editor::default();
+            e.scene.new_mesh().unwrap();
+            let item = e.scene.items.last_mut().unwrap();
+            item.mesh = operandi_core::cube_geometry(DVec3::ZERO, DVec3::ONE)
+                .unwrap()
+                .into();
+            e.dispatch(Command::LoadPreset {
+                preset: Box::new(preset),
+                group: None,
+            })
+            .unwrap();
+            // The cube takes the material's own tag, if it has one.
+            let tag = (e.scene.shader_tree.nodes.iter()).find_map(|n| match &n.kind {
+                NodeKind::Group(g) => match &g.tag {
+                    TagMask::Name(tag) => Some(tag.clone()),
+                    _ => None,
+                },
+                _ => None,
+            });
+            if let Some(tag) = tag {
+                let item = e.scene.items.iter_mut().find(|i| i.is_mesh()).unwrap();
+                for face in &mut item.mesh.faces {
+                    face.material = tag.as_str().into();
+                }
+            }
+            let file = text(&e.scene);
+            assert!(!saved::graphs(&e.scene).is_empty(), "{name} saves a copy");
+            assert!(told(&file).is_empty(), "{name}: the layers give it all");
+            // And with the copy taken out of the file, nothing is lost.
+            let mut bare: serde_json::Value = serde_json::from_str(&file).unwrap();
+            bare.as_object_mut().unwrap().remove("material_graphs");
+            let opened = persistence::decode(bare.to_string().as_bytes()).unwrap();
+            assert_eq!(saved::graphs(&opened), saved::graphs(&e.scene), "{name}");
+            count += 1;
+        }
+    }
+    assert!(count >= 50, "{count} materials");
 }
 
 #[test]
@@ -457,87 +526,6 @@ fn probe_save_cost_with_many_items() {
     }
 }
 
-/// `count` more copies of the rich scene's moved cube, each somewhere else.
-fn with_copies(e: &mut Editor, count: usize) {
-    let template = e
-        .scene
-        .items
-        .iter()
-        .rfind(|i| i.is_mesh() && !i.mesh.faces.is_empty())
-        .unwrap()
-        .clone();
-    for n in 0..count {
-        let mut copy = template.clone();
-        copy.id = e.scene.next_id;
-        e.scene.next_id += 1;
-        copy.name = format!("Copy {n}");
-        copy.transform.translation = DVec3::new(2. * n as f64, 0., 0.);
-        e.scene.items.push(copy);
-    }
-    e.scene.index = Default::default();
-    e.scene.validate().unwrap();
-}
-
-/// Opt-in probe (#2239): what the pins of a file an older build saved cost
-/// each time the scene is copied and compared, which the view does several
-/// times a frame.
-/// `cargo test --release --workspace -- material_graphs_saved::probe_pins --ignored --nocapture`
-#[test]
-#[ignore]
-fn probe_pins_copy_and_compare_cost() {
-    let mut e = rich_scene();
-    with_copies(&mut e, 100);
-    let plain = persistence::decode(text(&e.scene).as_bytes()).unwrap();
-    let pinned = persistence::decode(with_saved_roughness(&e, 0.123).as_bytes()).unwrap();
-    for (name, scene) in [("no pins", &plain), ("pinned", &pinned)] {
-        const RUNS: u32 = 20;
-        let t = std::time::Instant::now();
-        for _ in 0..RUNS {
-            std::hint::black_box(scene.clone());
-        }
-        let copy = t.elapsed() / RUNS;
-        let other = scene.clone();
-        let t = std::time::Instant::now();
-        for _ in 0..RUNS {
-            assert!(std::hint::black_box(scene) == std::hint::black_box(&other));
-        }
-        eprintln!(
-            "{name}: {} pins, copy {copy:?}, compare {:?}",
-            scene.material_pins.iter().count(),
-            t.elapsed() / RUNS
-        );
-    }
-}
-
-/// #2239: the view copies the scene several times a frame, so no copy it
-/// makes may duplicate the pins.
-#[test]
-fn copies_of_a_scene_share_its_pins() {
-    let file = with_saved_roughness(&rich_scene(), 0.123);
-    let mut opened = persistence::decode(file.as_bytes()).unwrap();
-    assert!(!opened.material_pins.is_empty(), "the saved look is pinned");
-    assert!(
-        opened
-            .clone()
-            .material_pins
-            .shared_with(&opened.material_pins)
-    );
-
-    // A Mesh Stack makes the view draw an evaluated copy of the scene.
-    let mesh = opened.items.iter_mut().find(|i| i.is_mesh()).unwrap();
-    mesh.mesh_stack = Some(MeshStack {
-        layout: Default::default(),
-        ops: Vec::new(),
-        next_id: 0,
-    });
-    let editor = Editor {
-        scene: opened,
-        ..Default::default()
-    };
-    let shown = editor.evaluated_display().expect("a Mesh Stack is shown");
-    assert!(shown.material_pins.shared_with(&editor.scene.material_pins));
-}
-
 /// Every Material layer of `scene` set to `model`.
 fn set_shading_model(scene: &mut Scene, model: ShadingModel) {
     for node in &mut scene.shader_tree.nodes {
@@ -578,16 +566,13 @@ fn files_from_before_spa_01_take_the_full_specular_amount() {
     let mut e = rich_scene();
     let file = physically_based_file_before_spa_01(&mut e);
     let opened = persistence::decode(file.as_bytes()).unwrap();
-    assert!(
-        opened.material_pins.is_empty(),
-        "nothing keeps the old look"
-    );
+    assert!(told(&file).is_empty(), "nothing to tell of");
     assert_eq!(saved::graphs(&opened), saved::graphs(&e.scene));
 }
 
-/// Only the reflection is let go: any other difference still pins.
+/// Only the reflection goes without a word: any other difference is told.
 #[test]
-fn an_old_file_that_differs_in_more_than_its_reflection_is_pinned() {
+fn an_old_file_that_differs_in_more_than_its_reflection_is_told_of() {
     let mut e = rich_scene();
     let file = physically_based_file_before_spa_01(&mut e);
     let mut doc: serde_json::Value = serde_json::from_str(&file).unwrap();
@@ -600,6 +585,5 @@ fn an_old_file_that_differs_in_more_than_its_reflection_is_pinned() {
         }
         g["materialx"] = tree::write(&p, &e.scene, "Edited").into();
     }
-    let opened = persistence::decode(doc.to_string().as_bytes()).unwrap();
-    assert!(!opened.material_pins.is_empty());
+    assert!(!told(&doc.to_string()).is_empty());
 }
