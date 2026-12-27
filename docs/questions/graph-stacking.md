@@ -1,8 +1,8 @@
 # How layers and graphs stack
 
-- **GST-Q01 (open, maintainer's decision).** What should a layer above a
-  graph do? Proposed: cover it, as it covers any other layer, and a Diffuse
-  Color texture above the graph changes only the graph's diffuse color. The
-  rules are in [GRAPH_STACKING.md](../GRAPH_STACKING.md). It changes how
-  scenes with layers above a graph look. Until it's answered, layers above a
-  graph do nothing to it.
+- **GST-Q01 (answered 2026-12-27 by the maintainer, GST-01 to GST-06).** What
+  should a layer above a graph do? It covers the graph, as it covers any
+  other layer, and a Diffuse Color texture above the graph changes only the
+  graph's diffuse color. Two graphs mix. It changes how scenes with layers
+  above a graph look. The rules are in
+  [GRAPH_STACKING.md](../GRAPH_STACKING.md).

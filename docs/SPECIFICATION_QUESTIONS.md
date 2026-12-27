@@ -5602,14 +5602,13 @@ The spec's VM-Q01..Q12 stand; these are the builds chosen.
 - **NM-Q05 Several Node Materials.** Only the topmost Node Material that
   reaches a polygon renders; one below it is hidden, not mixed
   [provisional].
-  Proposed answer: they mix (GST-06, [GRAPH_STACKING.md](GRAPH_STACKING.md)),
-  waiting on GST-Q01.
+  Answered 2026-12-27: they mix (GST-06,
+  [GRAPH_STACKING.md](GRAPH_STACKING.md)).
 - **NM-Q06 What "ignores layers below" covers.** The whole layered result
   (including layers above the Node Material in its group that drive
   ordinary channels) is the Mix Shader's first input; the graph's surface
   replaces it by the layer's coverage (opacity x masks x groups).
-  Proposed answer: layers above a graph cover it (GST-01 to GST-05), waiting
-  on GST-Q01.
+  Answered 2026-12-27: layers above a graph cover it (GST-01 to GST-05).
 - **NM-Q07 Viewport (NM-40).** The background bake isn't built: the
   viewport shows the spec's "while baking" colour always (the principled
   Base Color when it is a plain value, an Emission/Glass/Transparent
