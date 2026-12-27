@@ -19,6 +19,9 @@ from the shader tree) and streams progressive renders back.
   shutter) attached to meshes and the camera.
 - `src/dicing.rs`: the Render item's Geometry rows (how displaced
   surfaces are diced, and through which camera).
+- `src/overlaps.rs`: faces that lie in exactly the same plane, moved a hair
+  apart so that they don't shadow each other. Call `separate_overlaps` on
+  the meshes before any new kind of Cycles render (`PreparedMeshes` does).
 - `src/snapshot.rs`: the render snapshot ("ORS") for renderer kits.
 - `src/surface_export.rs`: one item's polygons as render meshes, grouped by shader tree surface.
 - `src/kit_renderer.rs`, `kit_outputs.rs`: outside renderers through kits.

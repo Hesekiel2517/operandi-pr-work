@@ -9,6 +9,7 @@
 //! interface, so this crate only deals in plain arrays.
 use glam::{DMat4, DVec3};
 use operandi_core::Result;
+pub use overlaps::separate_overlaps;
 
 pub mod bake;
 pub mod dicing;
@@ -19,6 +20,7 @@ pub mod live;
 pub mod motion_samples;
 mod normal_depth_outputs;
 mod outputs;
+mod overlaps;
 pub mod render_card;
 pub mod render_device;
 pub mod snapshot;
@@ -50,6 +52,10 @@ pub struct RenderMesh {
     /// One flag per triangle: smooth unless the scene's Smoothing is 0 %
     /// or the material's Smoothing is off.
     pub smooth: Vec<u8>,
+    /// Per triangle, where its polygon comes in the item (from 1), once the
+    /// item has more than one surface: overlaps.rs shows the later polygon.
+    /// 0 or missing: before every numbered one. Cycles doesn't read it.
+    pub polygon_order: Vec<u32>,
     /// Texture coordinates, three per triangle (its corners), when the
     /// surface reads an image or a normal map; empty otherwise.
     pub uvs: Vec<[f32; 2]>,
@@ -91,6 +97,10 @@ pub struct RenderMesh {
     /// was compiled from it (`None`: the studio clay). Cycles doesn't read
     /// it; render snapshots take their materials from it (KIT-2).
     pub principled: Option<std::sync::Arc<Principled>>,
+    /// Equal for meshes with the same points and triangles, so Cycles can
+    /// keep one for all of them (copies and instances of one mesh); `None`:
+    /// not known to be shared. Cycles doesn't read it (overlaps.rs does).
+    pub shared_geometry: Option<u64>,
     /// Motion blur samples across the shutter (motion_samples.rs); empty
     /// without motion blur.
     pub motion: MeshMotion,
@@ -3344,6 +3354,8 @@ pub fn light_meshes(scene: &Scene, render_level: bool) -> Result<Vec<RenderMesh>
                     asset_name: item.name.clone(),
                     material_name: item.name.clone(),
                     segment_color: operandi_core::render_outputs::segment_color(item.id, ""),
+                    shared_geometry: None,
+                    polygon_order: Vec::new(),
                     random_id: 0,
                     item_id: item.id,
                     principled: None,
@@ -3617,12 +3629,16 @@ fn scene_meshes_of(
         }
         let first = out.len();
         let groups = export.item_surfaces(item, world, shade_id);
+        let surfaces = groups.len();
         // LP-30..32: the receiver light set of the item, or of its
         // surfaces whose shader links lights of its own (shader item v1).
         out.extend(
             groups
                 .into_iter()
-                .map(|(p, mut r)| {
+                .enumerate()
+                .map(|(surface, (p, mut r))| {
+                    r.shared_geometry =
+                        Some(shared_geometry(item.mesh.stamp(), (surface, surfaces), &r));
                     let rule = p
                         .as_ref()
                         .map(|p| ShaderLightRule::of(&p.shader, scene))
@@ -3646,6 +3662,16 @@ fn scene_meshes_of(
     }
     let _ = lights_done;
     Ok(out)
+}
+
+/// `RenderMesh::shared_geometry` of `r`, one of the surfaces (which, of how
+/// many) of a mesh with this content stamp. The counts tell apart items
+/// that subdivide the same cage differently.
+fn shared_geometry(mesh: u64, surface: (usize, usize), r: &RenderMesh) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    (mesh, surface, r.positions.len(), r.triangles.len()).hash(&mut h);
+    h.finish()
 }
 
 /// Copy `shown` with its point's value in each weight map its shader reads
@@ -4144,8 +4170,11 @@ pub struct PreparedMeshes {
 }
 
 impl PreparedMeshes {
-    pub fn new(meshes: Vec<RenderMesh>) -> Result<Self> {
+    /// The meshes as the scene gives them; overlapping faces are kept
+    /// apart here ([`separate_overlaps`]).
+    pub fn new(mut meshes: Vec<RenderMesh>) -> Result<Self> {
         validate_meshes(&meshes)?;
+        separate_overlaps(&mut meshes);
         Ok(Self {
             #[cfg(feature = "cycles")]
             geometry_keys: meshes.iter().map(ffi::geometry_key).collect(),
@@ -10164,6 +10193,9 @@ mod kit_renderer_tests;
 
 #[cfg(test)]
 mod live_hydra_tests;
+
+#[cfg(test)]
+mod overlaps_tests;
 
 #[cfg(test)]
 mod volume_render_tests;
