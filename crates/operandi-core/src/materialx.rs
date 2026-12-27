@@ -50,6 +50,9 @@ pub use import::NEEDS_NODES;
 /// The file extension.
 pub const EXTENSION: &str = "mtlx";
 
+/// Where [`export`] puts baked pictures, beside the file.
+const BAKED_FOLDER: &str = "textures";
+
 /// MaterialX files bigger than this are refused (a sanity budget).
 const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -134,6 +137,9 @@ pub fn export(scene: &crate::Scene, node: NodeId, path: &Path) -> Result<Vec<Str
     });
     let standard = group.and_then(|g| {
         let surface = tree_standard::group_surface(scene, g)?;
+        // Pictures of patterns MaterialX has no node for go beside the file.
+        let options = baked::BakeOptions::new(folder.join(BAKED_FOLDER));
+        let baked = baked::bake(scene, None, &surface, &options);
         let name = scene.shader_tree.get(g)?.name.clone();
         // Picture paths relative to the file's folder where they're under it.
         let pictures = crate::Scene {
@@ -147,6 +153,7 @@ pub fn export(scene: &crate::Scene, node: NodeId, path: &Path) -> Result<Vec<Str
                     }
                     i
                 })
+                .chain(baked.images.iter().map(beside_the_file))
                 .collect(),
             // Graph layers: their graphs, and the mesh their Generated
             // coordinates fit.
@@ -154,12 +161,16 @@ pub fn export(scene: &crate::Scene, node: NodeId, path: &Path) -> Result<Vec<Str
             items: scene.items.clone(),
             ..Default::default()
         };
-        Some(tree_standard::document_with(
-            &surface,
+        let written = tree_standard::document_with(
+            &baked.surface,
             &pictures,
             &name,
             scene.shader_tree.group_nodes(g),
-        ))
+        );
+        Some(written.map(|(text, mut notes)| {
+            notes.extend(baked.notes);
+            (text, notes)
+        }))
     });
     match standard {
         Some(Ok((text, notes))) => {
@@ -177,6 +188,15 @@ pub fn export(scene: &crate::Scene, node: NodeId, path: &Path) -> Result<Vec<Str
             Ok(losses)
         }
     }
+}
+
+/// A baked picture by its path from the file's folder.
+fn beside_the_file(image: &crate::backdrop::SceneImage) -> crate::backdrop::SceneImage {
+    let mut image = image.clone();
+    if let Some(name) = Path::new(&image.path).file_name() {
+        image.path = format!("{BAKED_FOLDER}/{}", name.to_string_lossy());
+    }
+    image
 }
 
 #[cfg(test)]

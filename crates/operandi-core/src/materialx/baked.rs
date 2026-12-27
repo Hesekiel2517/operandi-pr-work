@@ -34,8 +34,8 @@
 //!
 //! A picture is a 16-bit grey PNG of plain numbers, named by a hash of all
 //! that is in it (shapes, places, UVs, settings). The same inputs find the
-//! file and don't bake again; other inputs make a new one. Old files are
-//! never removed here: clearing the folder is the caller's.
+//! file and don't bake again; other inputs make a new one. [`tidy`] removes
+//! the oldest ones of a folder that has grown big.
 use crate::shader_eval::{Expr, ImageLookup, Principled};
 use crate::shader_tree::Filtering;
 use crate::texture_locator::Tiling;
@@ -49,6 +49,7 @@ mod occlusion;
 mod store;
 
 use geometry::{Geometry, Target};
+pub use store::tidy;
 use store::{Digest, Store};
 
 /// Pixels a side unless told otherwise.
@@ -154,6 +155,44 @@ pub fn bake(
     }
 }
 
+/// What [`bake`] would find to do in a surface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Needs {
+    Nothing,
+    /// One picture for every item.
+    Picture,
+    /// Pictures of each item's own.
+    PicturePerItem,
+}
+
+/// What `p` has to be baked, without baking it.
+pub fn needs(p: &Principled) -> Needs {
+    let mut found = Needs::Nothing;
+    p.map_values(&mut |e| {
+        e.map(&mut |x| {
+            match x {
+                Expr::Occlusion { .. } | Expr::Dots { .. } => found = Needs::PicturePerItem,
+                Expr::Pattern(l) if is_gabor(l) && found == Needs::Nothing => {
+                    found = Needs::Picture;
+                }
+                _ => {}
+            }
+            None
+        })
+    });
+    found
+}
+
+/// Where pictures only a renderer reads go: a folder of this computer's
+/// temporary ones, shared by all renders so they find each other's.
+pub fn shared_folder() -> PathBuf {
+    std::env::temp_dir().join("operandi-baked-pictures")
+}
+
+fn is_gabor(l: &crate::shader_eval::PatternLookup) -> bool {
+    matches!(l.pattern, crate::procedural::Pattern::Gabor { .. })
+}
+
 /// Whether `e` reads occlusion that can be baked.
 fn occludes(e: &Expr) -> bool {
     let mut found = false;
@@ -211,11 +250,8 @@ impl Baker<'_> {
 
     /// What `part` becomes; `None` leaves it and looks inside it.
     fn part(&mut self, part: &Expr) -> Option<Expr> {
-        let gabor = |l: &crate::shader_eval::PatternLookup| {
-            matches!(l.pattern, crate::procedural::Pattern::Gabor { .. })
-        };
         let bakes = match part {
-            Expr::Pattern(l) => gabor(l),
+            Expr::Pattern(l) => is_gabor(l),
             Expr::Occlusion { .. } | Expr::Dots { .. } => true,
             _ => false,
         };

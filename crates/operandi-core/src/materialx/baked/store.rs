@@ -151,3 +151,35 @@ impl<'a> Store<'a> {
         id
     }
 }
+
+/// Removes the oldest baked pictures of `folder` until the rest take at most
+/// `most_bytes`. Files that don't have a baked picture's name are left.
+pub fn tidy(folder: &Path, most_bytes: u64) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    let mut pictures: Vec<_> = entries
+        .flatten()
+        .filter(|e| is_ours(&e.file_name().to_string_lossy()))
+        .filter_map(|e| {
+            let meta = e.metadata().ok()?;
+            Some((meta.modified().ok()?, meta.len(), e.path()))
+        })
+        .collect();
+    pictures.sort_by_key(|p| std::cmp::Reverse(p.0));
+    let mut kept = 0;
+    for (_, bytes, path) in pictures {
+        kept += bytes;
+        if kept > most_bytes {
+            // One that can't go now goes another time.
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Whether `name` is one [`Store::path`] gives: `<kind>-<32 hex digits>.png`.
+fn is_ours(name: &str) -> bool {
+    name.strip_suffix(".png")
+        .and_then(|n| n.rsplit_once('-'))
+        .is_some_and(|(_, hash)| hash.len() == 32 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+}
