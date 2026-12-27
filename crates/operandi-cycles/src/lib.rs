@@ -3576,6 +3576,12 @@ fn scene_meshes_of(
     // `out` the first copy made.
     let mut replicas: std::collections::HashMap<(u64, u64), std::ops::Range<usize>> =
         Default::default();
+    // Copies that read their point's vertex maps (replica_point_maps.rs):
+    // the first copy's corner attributes before its point's, for the
+    // copies made from it.
+    let copy_points = operandi_core::replica_point_maps::CopyPoints::of(scene);
+    let mut prototype_attributes: std::collections::HashMap<(u64, u64), Vec<Vec<[f32; 4]>>> =
+        Default::default();
     for item in scene
         .items
         .iter()
@@ -3598,8 +3604,11 @@ fn scene_meshes_of(
         // RP2-Q12: each copy's own random number (0 for other meshes).
         let random_id = operandi_core::replicator::shading_random(scene, item.id);
         if replica && let Some(range) = replicas.get(&replica_key).cloned() {
-            for n in range {
+            for n in range.clone() {
                 let mut r = out[n].clone();
+                if let Some(own) = prototype_attributes.get(&replica_key) {
+                    r.attributes = own[n - range.start].clone();
+                }
                 r.transform = Some(transform_rows(world));
                 r.name = item.name.clone();
                 r.asset_name = item.name.clone();
@@ -3607,6 +3616,7 @@ fn scene_meshes_of(
                     operandi_core::render_outputs::segment_color(item.id, &r.material_name);
                 r.random_id = random_id;
                 r.item_id = item.id;
+                point_weights(&copy_points, scene, item.id, &mut r);
                 out.push(r);
             }
             continue;
@@ -3630,11 +3640,48 @@ fn scene_meshes_of(
                 .filter(|r| !r.triangles.is_empty()),
         );
         if replica {
+            if copy_points.reads(item.id) {
+                let own = out[first..].iter().map(|r| r.attributes.clone()).collect();
+                prototype_attributes.insert(replica_key, own);
+                for r in &mut out[first..] {
+                    point_weights(&copy_points, scene, item.id, r);
+                }
+            }
             replicas.insert(replica_key, first..out.len());
         }
     }
     let _ = lights_done;
     Ok(out)
+}
+
+/// Copy `shown` with its point's value in each weight map its shader reads
+/// (`weight:<map>` attributes, clamped to 0..1 as a weight map's are,
+/// GQ-5) where the point carries that map; the prototype's own value
+/// elsewhere.
+fn point_weights(
+    points: &operandi_core::replica_point_maps::CopyPoints,
+    scene: &operandi_core::Scene,
+    shown: u64,
+    r: &mut RenderMesh,
+) {
+    let Some(names) = r.shader.as_ref().map(|s| &s.attributes) else {
+        return;
+    };
+    let read: Vec<(usize, f32)> = (names.iter().enumerate())
+        .filter_map(|(k, name)| {
+            let map = name.strip_prefix("weight:")?;
+            let v = points.value(scene, shown, map)?.clamp(0.0, 1.0) as f32;
+            Some((k, v))
+        })
+        .collect();
+    if read.is_empty() {
+        return;
+    }
+    for corner in r.attributes.chunks_mut(names.len()) {
+        for &(k, v) in &read {
+            corner[k] = [v, v, v, 1.0];
+        }
+    }
 }
 
 /// The polygons an item renders: its cage, with subdivision-surface
@@ -10086,6 +10133,8 @@ mod patch_render_tests;
 
 #[cfg(test)]
 mod instance_shading_tests;
+#[cfg(test)]
+mod replica_point_maps_tests;
 
 #[cfg(test)]
 mod replica_render_tests;

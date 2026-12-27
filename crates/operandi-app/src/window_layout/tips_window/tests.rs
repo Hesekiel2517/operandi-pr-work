@@ -7,7 +7,8 @@
 //! 4. The first launch with tips counts today's news as seen.
 //! 5. Help > Tips opens every tip any time. Esc and the close button close.
 //! 6. Try It opens its panel, pinned where it says, and the window stays.
-//! 7. Every shipped tip has a picture of the right size, fits, and names
+//! 7. Star Us on GitHub opens the project's page, and the window stays.
+//! 8. Every shipped tip has a picture of the right size, fits, and names
 //!    only actions that exist and no other app.
 use super::tip::{PICTURE, key_words, with_keys};
 use super::ui::RECTS;
@@ -232,6 +233,15 @@ fn try_it_opens_the_panel_and_the_window_stays() {
 }
 
 #[test]
+fn star_us_opens_the_project_page_and_the_window_stays() {
+    let mut t = Test::launched(&seen_all(""));
+    t.click("star");
+    let url = t.a.opened_url.take();
+    assert_eq!(url.as_deref(), Some(crate::bug_report::REPORT_REPO_URL));
+    assert!(t.showing().is_some());
+}
+
+#[test]
 fn what_try_it_opens_goes_beside_the_window() {
     let t = Test::launched(&seen_all(""));
     let _ = t.ctx.run(
@@ -300,10 +310,16 @@ fn every_tip_is_fit_to_ship() {
         // It fits under the picture.
         t.a.tips.open.as_mut().unwrap().at = i;
         t.frame(vec![]);
-        let text = RECTS.with(|r| r.borrow().iter().find(|(n, _)| *n == "text").unwrap().1);
+        let rect = |name| RECTS.with(|r| r.borrow().iter().find(|(n, _)| *n == name).unwrap().1);
+        let text = rect("text");
         assert!(
             text.height() <= super::ui::TEXT_HEIGHT - 8.,
             "{} is too long: {text:?}",
+            tip.id
+        );
+        assert!(
+            !rect("title").intersects(rect("star")),
+            "{}'s title runs into the star link",
             tip.id
         );
     }

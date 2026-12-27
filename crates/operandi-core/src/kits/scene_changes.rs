@@ -13,21 +13,36 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Every kind `operandi.on` takes, sorted.
 pub const KINDS: &[&str] = &[
+    "action_center_changed",
+    "channel_selection_changed",
+    "falloff_changed",
+    "history_changed",
     "item_added",
     "item_changed",
+    "item_groups_changed",
     "item_removed",
+    "layout_changed",
     "material_changed",
     "mode_changed",
+    "node_selection_changed",
+    "paint_changed",
     "playback",
+    "preferences_changed",
     "render_finished",
     "render_started",
     "scene_loaded",
     "scene_saved",
     "selection_changed",
     "settings_changed",
+    "shader_selection_changed",
+    "snapping_changed",
+    "symmetry_changed",
     "time_changed",
     "tool_changed",
     "tool_values",
+    "vertex_maps_changed",
+    "view_changed",
+    "work_plane_changed",
 ];
 
 /// What made the changes a look found, unless the caller knows better.

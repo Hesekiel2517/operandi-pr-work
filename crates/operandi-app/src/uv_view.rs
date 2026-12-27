@@ -33,6 +33,7 @@ mod input_tests;
 mod seam_tests;
 #[cfg(test)]
 pub(crate) mod speed_tests;
+mod tool_view;
 mod tools;
 mod uv_bend;
 mod uv_cache;
@@ -41,6 +42,7 @@ mod uv_copy_pick;
 mod uv_falloff;
 mod uv_gpu;
 mod uv_islands;
+pub(crate) use tool_view::ToolView;
 #[cfg(test)]
 pub(crate) use uv_gpu::UPLOAD_BYTES;
 mod uv_layers;
@@ -997,6 +999,9 @@ impl Operandi {
                 Some((grab, axis)) => {
                     if handle.is_none() {
                         uv.tweak_clicked = None;
+                    } else {
+                        // Position keeps counting from the grab.
+                        self.run(Command::ContinueTransformStep);
                     }
                     let base = self
                         .editor
@@ -1248,7 +1253,9 @@ impl Operandi {
                     .as_ref()
                     .is_some_and(|l| l.tool.is_transform())
                 {
-                    self.run(Command::CommitTransformStep);
+                    // #2621, EMV-61: Position, Angle and Scale keep showing
+                    // this drag, as in 3D.
+                    self.run(Command::CommitViewportTransformStep);
                 }
                 self.release_pointer()
             }
@@ -1285,6 +1292,13 @@ impl Operandi {
         {
             return;
         }
+        if response.clicked()
+            && mods.is_none()
+            && let Some(p) = response.interact_pointer_pos()
+            && self.uv_place_tool_center(r, uv, p)
+        {
+            return;
+        }
         // Relax Interactive: a click pins a UV point (Ctrl/Cmd removes).
         if response.clicked()
             && let Some(p) = response.interact_pointer_pos()
@@ -1299,7 +1313,8 @@ impl Operandi {
             && let Some(p) = response.interact_pointer_pos()
         {
             uv.tweak_clicked = self.uv_tweak_pick(r, uv, p);
-            if uv.tweak_clicked.is_some() {
+            if let Some(grab) = uv.tweak_clicked {
+                self.uv_hold_element(grab);
                 self.status = "Element Move: drag the U or V arrow, or the centre square".into();
             }
         }
@@ -1327,7 +1342,10 @@ impl Operandi {
     /// Put an open, untouched Move / Rotate / Scale / Transform in UV space
     /// while a UV view is active (`in_uv`), and back in 3D when a 3D view
     /// is; once it has changed something it stays where it started.
+    /// A transform tool goes by the view that decided for it instead
+    /// (tool_view.rs).
     pub(super) fn sync_uv_tool_space(&mut self, in_uv: bool) {
+        let in_uv = self.tool_belongs_in_uv(in_uv);
         let Some(live) = self.editor.session.live.as_ref() else {
             return;
         };
@@ -1340,12 +1358,10 @@ impl Operandi {
         {
             return;
         }
-        let has_map = self
-            .editor
-            .scene
-            .active()
-            .is_some_and(|i| !i.mesh.read().as_read().uv_map_names().is_empty());
-        match (in_uv && has_map, live.params.uv.is_some()) {
+        match (
+            in_uv && self.active_mesh_has_uvs(),
+            live.params.uv.is_some(),
+        ) {
             (true, false) => {
                 let _ = self.editor.dispatch(Command::UvToolSpace(Some(None)));
             }
@@ -1874,6 +1890,7 @@ impl Operandi {
             return;
         };
         let data = uv_cache::uv_data(item, &map);
+        data.prepare_smooth_wire(item, &self.subdivision_cache);
         if let Some(format) = self.uv_gpu_format(uv) {
             let sel = &self.editor.scene.selection;
             let paint = uv_gpu::UvPaint {
@@ -2055,6 +2072,10 @@ impl Operandi {
             tint(&|k| flipped[k].then_some(FLIPPED));
         }
         let in_view = |a: DVec2, b: DVec2| uv_segment_visible(lo, hi, a, b);
+        let smooth = Stroke::new(1.0_f32, uv_layers::smooth_wire_colour());
+        for &(a, b) in data.smooth_wire().iter().filter(|(a, b)| in_view(*a, *b)) {
+            painter.line_segment([uv.to_screen(r, a), uv.to_screen(r, b)], smooth);
+        }
         let wire = Stroke::new(1.0_f32, palette::wireframe());
         for &(a, b) in data.geometry.wire.iter().filter(|(a, b)| in_view(*a, *b)) {
             painter.line_segment([uv.to_screen(r, a), uv.to_screen(r, b)], wire);
@@ -2461,6 +2482,49 @@ impl Operandi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uv_view_shows_smoothed_subdivision_uvs() {
+        use operandi_core::subdivision::{BoundaryRule, SubdivisionSettings, Toggle};
+
+        let mut app = Operandi::empty();
+        app.run(Command::NewMesh);
+        app.editor.scene.active_mut().unwrap().mesh = speed_tests::big_uv_grid(1).into();
+        let r = Rect::from_min_size(Pos2::ZERO, vec2(600., 400.));
+        let uv = UvView::default();
+        let ctx = egui::Context::default();
+        let has_curved_wire = |app: &Operandi| {
+            ctx.run(egui::RawInput::default(), |ctx| {
+                let painter = ctx.layer_painter(egui::LayerId::background());
+                app.paint_uv_view(&painter, 0, r, &uv);
+            })
+            .shapes
+            .iter()
+            .any(|shape| match &shape.shape {
+                egui::Shape::LineSegment { points: [a, b], .. } => {
+                    (a.x - b.x).abs() > 0.1 && (a.y - b.y).abs() > 0.1
+                }
+                _ => false,
+            })
+        };
+        assert!(!has_curved_wire(&app));
+        for kind in [Toggle::Subdivision, Toggle::CatmullClark] {
+            app.run(Command::ToggleSubdivision(kind));
+            let mut settings = SubdivisionSettings {
+                uv_boundary_rule: BoundaryRule::Smooth,
+                ..Default::default()
+            };
+            app.run(Command::SetSubdivision(settings.clone()));
+            assert!(has_curved_wire(&app), "smooth UV wire should round corners");
+            settings.linear_uvs = true;
+            app.run(Command::SetSubdivision(settings));
+            assert!(
+                !has_curved_wire(&app),
+                "Linear UVs should draw straight wire"
+            );
+            app.run(Command::ToggleSubdivision(kind));
+        }
+    }
 
     #[test]
     fn screen_and_uv_round_trip() {

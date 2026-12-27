@@ -5,6 +5,8 @@ use std::sync::Mutex;
 
 #[path = "tests_meshop_bulk.rs"]
 mod meshop_bulk;
+#[path = "tests_volume.rs"]
+mod volume;
 
 /// One Python thread serves one script at a time; tests take turns.
 pub(crate) static TURN: Mutex<()> = Mutex::new(());
@@ -637,6 +639,27 @@ print(type(operandi.export_file(r'{}', items=[second], local=True)).__name__)",
 }
 
 #[test]
+fn export_file_without_sync_writes_the_same_file() {
+    let (mut e, _) = triangle();
+    let dir = std::env::temp_dir().join(format!("operandi-unsynced-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (waited, quick) = (dir.join("waited.lwo"), dir.join("quick.lwo"));
+    let code = format!(
+        "import operandi
+operandi.export_file(r'{}', format='lwo3')
+print(type(operandi.export_file(r'{}', format='lwo3', sync=False)).__name__)",
+        waited.display(),
+        quick.display()
+    );
+    assert_eq!(ok(&mut e, &code).trim(), "list");
+    assert_eq!(
+        std::fs::read(&waited).unwrap(),
+        std::fs::read(&quick).unwrap()
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn file_meshes_reads_without_touching_the_scene() {
     let (mut e, _) = triangle();
     let dir = std::env::temp_dir().join(format!("operandi-file-meshes-py-{}", std::process::id()));
@@ -661,6 +684,50 @@ print(len(r['meshes']), len(m['points']), m['polygons'])",
     assert_eq!(out.trim(), "1 4 [[0, 1, 2, 3]]");
     assert_eq!(e.scene, before);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Issue #2225: a name is an ordinary Python string.
+#[test]
+fn a_name_keeps_its_quotes_and_braces() {
+    let (mut e, _) = triangle();
+    ok(
+        &mut e,
+        r#"import operandi
+names = ['5" pipe', 'A"B', 'A"B"', '"', '"A"', 'A{B', 'A}B', '{', '}', '}{', 'A{B}', '{A}',
+         '{A} {B}', 'A{"B', '"}" {', 'a}"b"{c d', 'plain', 'two words', 'key:{v']
+for name in names:
+    item = operandi.create_item('locator', name=name)
+    got = next(i['name'] for i in operandi.items() if i['id'] == item)
+    assert got == name, (name, got)
+"#,
+    );
+}
+
+/// The same characters in the texts of a list, which goes as JSON, and in
+/// a tag's value.
+#[test]
+fn lists_and_tag_values_keep_their_quotes_and_braces() {
+    let (mut e, mesh) = triangle();
+    ok(
+        &mut e,
+        &format!(
+            r#"import operandi
+for value in ['5" pipe', 'A{{B', 'A}}B', 'A{{B}}', '}}"{{']:
+    operandi.set_tag({mesh}, 'note', value)
+    got = operandi.tag({mesh}, 'note')
+    assert got == value, (value, got)
+"#
+        ),
+    );
+    for text in ["A{B", "A}B", "A\"B", "A\"{B", "{A}"] {
+        let line = ok(
+            &mut e,
+            &format!("import operandi\nprint(operandi._line('x', {{'list': [{text:?}]}}), end='')"),
+        );
+        let words = operandi_core::command_line::tokens(&line).unwrap();
+        let json = words[1].strip_prefix("list:").unwrap();
+        assert_eq!(serde_json::from_str::<Vec<String>>(json).unwrap(), [text]);
+    }
 }
 
 #[test]
@@ -950,8 +1017,7 @@ print(operandi.pick_file(), operandi.pick_file('folder'))",
 }
 
 /// `operandi.Cancelled` takes back everything the script did, also past
-/// Max Undo Level when it reports progress; any other error keeps it, as
-/// before.
+/// Max Undo Level; any other error keeps it, as before.
 #[test]
 fn a_canceled_script_undoes_what_it_did() {
     let (mut e, id) = triangle();
@@ -972,10 +1038,93 @@ fn a_canceled_script_undoes_what_it_did() {
     assert_eq!(out.canceled, None);
     assert_eq!((y(&e), e.history.undo.len()), (5., steps + 1));
 
-    // More steps than Undo keeps: it says that some changes remain.
+    // More steps than Undo keeps are taken back too (#2219).
     e.history.settings.max_undo_level = 3;
+    e.dispatch(operandi_core::Command::Undo).unwrap();
+    assert_eq!(y(&e), 0.);
     let out = run(&mut e, &moves("raise operandi.Cancelled"));
-    assert_eq!(out.canceled, Some(Canceled::SomeRemain));
+    assert_eq!(out.canceled, Some(Canceled::Undone));
+    assert_eq!(y(&e), 0.);
+}
+
+/// GitHub #2219: a script that makes more steps than Max Undo Level is
+/// still one undo step, and the steps from before it stay.
+#[test]
+fn a_script_longer_than_the_undo_limit_is_one_whole_step() {
+    let script = "import operandi
+for n in range(12):
+    operandi.create_item('mesh', name='B%d' % n)
+";
+    let grouped = "import operandi
+with operandi.undo_group('Many'):
+    for n in range(12):
+        operandi.create_item('mesh', name='B%d' % n)
+";
+    for (source, label) in [(script, "Script <test>"), (grouped, "Many")] {
+        let (mut e, id) = triangle();
+        for y in 1..=3 {
+            ok(
+                &mut e,
+                &format!("import operandi\noperandi.set_channel({id}, 'pos.Y', {y})"),
+            );
+        }
+        e.history.settings.max_undo_level = 4;
+        let before = e.scene.clone();
+        ok(&mut e, source);
+        let after = e.scene.clone();
+        assert_eq!(after.items.len(), before.items.len() + 12);
+        assert_eq!(e.history.undo.len(), 4, "three from before and the script");
+        assert_eq!(e.history.undo.last().unwrap().label, label);
+        e.dispatch(operandi_core::Command::Undo).unwrap();
+        assert_eq!(e.scene, before, "one Undo takes the whole script back");
+        e.dispatch(operandi_core::Command::Redo).unwrap();
+        assert_eq!(e.scene, after, "one Redo brings it all back");
+        for _ in 0..2 {
+            e.dispatch(operandi_core::Command::Undo).unwrap();
+        }
+        assert_eq!(
+            e.scene.item(id).unwrap().transform.translation.y,
+            2.,
+            "the step before the script can still be undone"
+        );
+        assert_eq!(e.history.open_group, None);
+    }
+}
+
+/// The same when the undo memory budget is what runs out.
+#[test]
+fn a_script_past_the_undo_memory_budget_is_one_whole_step() {
+    let (mut e, _) = triangle();
+    e.history.undo_memory_budget = Some(1);
+    let before = e.scene.clone();
+    ok(
+        &mut e,
+        "import operandi
+for n in range(6):
+    operandi.create_item('mesh', name='B%d' % n)
+",
+    );
+    assert_eq!(e.history.undo.len(), 1);
+    e.dispatch(operandi_core::Command::Undo).unwrap();
+    assert_eq!(e.scene, before);
+}
+
+/// Inside the script, Undo still goes back one command at a time.
+#[test]
+fn undo_inside_a_long_script_takes_back_one_command() {
+    let (mut e, id) = triangle();
+    e.history.settings.max_undo_level = 3;
+    ok(
+        &mut e,
+        &format!(
+            "import operandi
+for y in range(1, 9):
+    operandi.set_channel({id}, 'pos.Y', y)
+operandi.undo()
+"
+        ),
+    );
+    assert_eq!(e.scene.item(id).unwrap().transform.translation.y, 7.);
 }
 
 #[test]

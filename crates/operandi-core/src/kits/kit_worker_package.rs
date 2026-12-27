@@ -5,8 +5,10 @@ use super::kit_contract::KitContract;
 use super::kit_driver_package::{self, DriverContribution};
 use super::kit_get::sha256_hex;
 use super::kit_manifest::{
-    ItemKindDecl, KitManifest, MANIFEST_FILE, check_inside, check_item_decls, this_platform,
+    ItemKindDecl, KitInfo, KitManifest, MANIFEST_FILE, check_inside, check_item_decls,
+    this_platform,
 };
+use super::kit_partial::{self, Partial};
 use crate::Result;
 use crate::interchange::zip::Entry;
 use operandi_kit_api::MANIFEST_API;
@@ -106,11 +108,22 @@ pub struct WorkerPackage {
     items: Vec<ItemKindDecl>,
     files: Vec<Entry>,
     wheels: Vec<wheel::Wheel>,
+    /// What [`Self::read_installed`] left out, a sentence each.
+    pub problems: Vec<String>,
 }
 
 impl WorkerPackage {
+    /// Read and check the kit in `dir`: any mistake is an error.
     pub fn read(dir: &Path) -> Result<Self> {
         Self::from_files(read_worker_folder(dir)?)
+    }
+
+    /// Read an installed kit, leaving out the commands, panels and other
+    /// interface parts with a mistake (`kit_partial.rs`).
+    pub fn read_installed(dir: &Path) -> Result<Self> {
+        Self::from_files_with(read_worker_folder(dir)?, |kit, parts| {
+            kit_partial::read(parts, |parts| KitManifest::with_parts(kit, parts))
+        })
     }
 
     pub fn bytes(&self, entry: &str) -> Option<&[u8]> {
@@ -154,7 +167,20 @@ impl WorkerPackage {
         (self.manifest, self.files)
     }
 
-    pub(super) fn from_files(mut files: Vec<Entry>) -> Result<Self> {
+    pub(super) fn from_files(files: Vec<Entry>) -> Result<Self> {
+        Self::from_files_with(files, |kit, parts| {
+            Ok(Partial {
+                manifest: KitManifest::with_parts(kit, parts)?,
+                problems: Vec::new(),
+            })
+        })
+    }
+
+    /// `read_parts` reads the tables shared with API 1-3.
+    fn from_files_with(
+        mut files: Vec<Entry>,
+        read_parts: impl FnOnce(&KitInfo, toml::Table) -> Result<Partial>,
+    ) -> Result<Self> {
         files.sort_by(|a, b| a.0.cmp(&b.0));
         validate_entries(&files)?;
         let manifest_text = text(&files, MANIFEST_FILE)?;
@@ -182,7 +208,7 @@ impl WorkerPackage {
         let (entry, wheels) = entry_point(runtime, needs_worker, &files)?;
         kit_driver_package::check(&contract.kit.id, &entry, &drivers)?;
         check_items(&entry, &items)?;
-        let manifest = KitManifest::with_parts(contract.kit.clone(), parts)?;
+        let Partial { manifest, problems } = read_parts(&contract.kit, parts)?;
         if !matches!(entry, EntryPoint::Python { .. })
             && manifest.commands.iter().any(|c| c.callback.is_some())
         {
@@ -215,6 +241,7 @@ impl WorkerPackage {
             items,
             files,
             wheels,
+            problems,
         })
     }
 }

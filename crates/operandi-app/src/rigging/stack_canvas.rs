@@ -273,7 +273,7 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
             .enumerate()
             .map(|(i, p)| port(p, Side::Output, i, PortDrag::StartWire)),
     );
-    let mut fill = super::schematic_look::NODE_FILL;
+    let mut fill = crate::node_canvas::schematic_look::NODE_FILL;
     let mut text = visuals.text_color();
     if n.broken.is_some() {
         fill = crate::theme::error().gamma_multiply(0.35);
@@ -321,7 +321,7 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
 /// `.falloff`, `.link`, `.locked`): the role's stripe down the header's
 /// left; Base Mesh and Result a plainer header and no stripe.
 pub(super) fn role_look(n: &StackNode, text: Color32) -> BoxLook {
-    use super::schematic_look as look;
+    use crate::node_canvas::schematic_look as look;
     let stripe = match n.role {
         "step" => look::STEP_STRIPE,
         "selection" => look::SELECTION_STRIPE,

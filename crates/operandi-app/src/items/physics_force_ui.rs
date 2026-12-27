@@ -67,9 +67,13 @@ impl Operandi {
             .scene
             .items
             .iter()
+            // Particles and Whitewater items are pushed too, and can be
+            // picked like a body.
             .filter(|i| {
                 i.physics_body()
                     .is_some_and(|b| b.role == BodyRole::Dynamic)
+                    || i.is_particles()
+                    || i.is_whitewater()
             })
             .map(|i| (i.id, i.name.clone()))
             .collect();
@@ -94,19 +98,30 @@ impl Operandi {
             if next.kind == ForceType::Flow {
                 domain_row(ui, item.id, &mut next, &domains);
             }
+            if next.kind == ForceType::Water {
+                water_rows(ui, item.id, &mut next, &meshes, &light);
+            }
         });
-        crate::form::rows::section(ui, "Falloff", false, |ui| {
-            falloff_rows(ui, item.id, &mut next, &light);
-        });
+        // Water floats whole bodies on its surface: no falloff, and no
+        // per-point values to scale by.
+        let water = next.kind == ForceType::Water;
+        if !water {
+            crate::form::rows::section(ui, "Falloff", false, |ui| {
+                falloff_rows(ui, item.id, &mut next, &light);
+            });
+        }
         crate::form::rows::section(ui, "Bodies", false, |ui| {
             body_rows(ui, &mut next, &bodies);
         });
-        // PHYS-Q42: a typed name, committed on Enter like a rule's text.
-        let by_value = next.by_value.clone().unwrap_or_default();
-        let key = (item.id, 0, "Scale by Value");
-        if let Some(t) = self.rule_text(ui, key, &by_value, "a value's name; empty pushes all") {
-            let t = t.trim().to_string();
-            next.by_value = (!t.is_empty()).then_some(t);
+        if !water {
+            // PHYS-Q42: a typed name, committed on Enter like a rule's text.
+            let by_value = next.by_value.clone().unwrap_or_default();
+            let key = (item.id, 0, "Scale by Value");
+            if let Some(t) = self.rule_text(ui, key, &by_value, "a value's name; empty pushes all")
+            {
+                let t = t.trim().to_string();
+                next.by_value = (!t.is_empty()).then_some(t);
+            }
         }
         if let Some(edit) = force_change(&old, &next) {
             self.run(Command::Physics(PhysicsCommand::Force(
@@ -236,6 +251,22 @@ fn force_glyph(frame: glam::DMat4, f: &PhysicsForce, half: f64) -> Vec<Mark> {
                 wave(n) + DVec3::Y * 0.2,
                 &mut marks,
             );
+        }
+        ForceType::Water => {
+            // A wave line with an arrow lifting out of it.
+            let n = 12;
+            let wave = |k: usize| {
+                let t = k as f64 / n as f64;
+                DVec3::new(
+                    t * 2.0 - 1.0,
+                    (t * std::f64::consts::TAU * 2.0).sin() * 0.12 - 0.3,
+                    0.0,
+                )
+            };
+            for k in 0..n {
+                marks.push(Mark::Line([p(wave(k)), p(wave(k + 1))]));
+            }
+            arrow(-DVec3::Y * 0.3, DVec3::Y * 0.8, &mut marks);
         }
         ForceType::Flow => {
             // Three wisps rising, as a plume's air carries what is in it.
@@ -376,9 +407,12 @@ fn force_rows(ui: &mut Ui, id: u64, next: &mut PhysicsForce, light: RowLights) {
         (-STRENGTH_LIMIT, STRENGTH_LIMIT),
         &unit,
     );
-    light(&["forceIgnoreMass"], next.per_mass != new.per_mass);
-    crate::option_row::check(ui, "Ignore Mass", &mut next.per_mass)
-        .on_hover_text("Push light and heavy bodies the same (an acceleration, not a force)");
+    // Water lifts by the displaced water's weight: mass always counts.
+    if next.kind != ForceType::Water {
+        light(&["forceIgnoreMass"], next.per_mass != new.per_mass);
+        crate::option_row::check(ui, "Ignore Mass", &mut next.per_mass)
+            .on_hover_text("Push light and heavy bodies the same (an acceleration, not a force)");
+    }
     match next.kind {
         ForceType::Wind => {
             light(&["forceSpeed"], next.speed != new.speed);
@@ -457,6 +491,17 @@ fn force_rows(ui: &mut Ui, id: u64, next: &mut PhysicsForce, light: RowLights) {
                 " m/s",
             );
         }
+        ForceType::Water => {
+            light(&["forceSpeed"], next.speed != new.speed);
+            number(
+                ui,
+                "Current",
+                &mut next.speed,
+                0.05,
+                (-SPEED_LIMIT, SPEED_LIMIT),
+                " m/s",
+            );
+        }
         // Flow Domain has its own row (`domain_row`).
         ForceType::Directional | ForceType::Radial | ForceType::Flow => {}
     }
@@ -491,6 +536,94 @@ fn domain_row(ui: &mut Ui, id: u64, next: &mut PhysicsForce, domains: &[(Option<
         "The Smoke Domain whose air carries what is inside it, as the frame before left it; \
          outside its box the force does nothing",
     );
+}
+
+/// Water: the item whose Ocean op makes the sea (none: flat water at the
+/// force's height), the water's density and drag.
+fn water_rows(
+    ui: &mut Ui,
+    id: u64,
+    next: &mut PhysicsForce,
+    meshes: &[(Option<u64>, String)],
+    light: RowLights,
+) {
+    let new = PhysicsForce::new(ForceType::Water);
+    let choices: Vec<(Option<u64>, &str)> = meshes.iter().map(|(i, n)| (*i, n.as_str())).collect();
+    crate::option_row::choice(
+        ui,
+        &format!("force-water-{id}"),
+        "Water Surface",
+        &mut next.water,
+        &choices,
+    )
+    .response
+    .on_hover_text(
+        "A mesh with an Ocean op in its Mesh Stack: bodies float on its waves. \
+         None: still water at the force's height, flowing at Current along its Z axis",
+    );
+    light(
+        &["forceWaterDensity"],
+        next.water_density != new.water_density,
+    );
+    number(
+        ui,
+        "Water Density",
+        &mut next.water_density,
+        1.0,
+        (0.0, 100_000.0),
+        " kg/m³",
+    );
+    light(&["forceWaterDrag"], next.water_drag != new.water_drag);
+    number(
+        ui,
+        "Water Drag",
+        &mut next.water_drag,
+        0.01,
+        (0.0, 1.0e4),
+        " 1/s",
+    );
+    wake_rows(ui, next);
+}
+
+/// Wake, and its square's Size, Cell and Damping while it is on.
+fn wake_rows(ui: &mut Ui, next: &mut PhysicsForce) {
+    let mut on = next.wake.is_some();
+    crate::option_row::check(ui, "Wake", &mut on).on_hover_text(
+        "The floating bodies make waves that spread over the Water Surface \
+         (bow waves, wakes, splashes), in a square around the force",
+    );
+    if on != next.wake.is_some() {
+        next.wake = on.then(Default::default);
+    }
+    let Some(wake) = next.wake.as_mut() else {
+        return;
+    };
+    number(ui, "Wake Size", &mut wake.size, 0.1, (0.1, 1.0e4), " m");
+    number(ui, "Wake Cell", &mut wake.cell, 0.01, (0.01, 100.0), " m");
+    number(
+        ui,
+        "Wake Damping",
+        &mut wake.damping,
+        0.01,
+        (0.0, 100.0),
+        " 1/s",
+    );
+}
+
+/// A change of the Wake rows, as an edit.
+fn wake_change(old: &PhysicsForce, new: &PhysicsForce) -> Option<ForceEdit> {
+    let (a, b) = match (&old.wake, &new.wake) {
+        (None, None) => return None,
+        (Some(_), None) => return Some(ForceEdit::Wake(false)),
+        (None, Some(_)) => return Some(ForceEdit::Wake(true)),
+        (Some(a), Some(b)) => (a, b),
+    };
+    let edits = [
+        (a.size != b.size).then_some(ForceEdit::WakeSize(b.size)),
+        (a.cell != b.cell).then_some(ForceEdit::WakeCell(b.cell)),
+        (a.damping != b.damping).then_some(ForceEdit::WakeDamping(b.damping)),
+    ];
+    edits.into_iter().flatten().next()
 }
 
 /// Falloff, Size, Curve, Invert.
@@ -559,11 +692,14 @@ fn falloff_rows(ui: &mut Ui, id: u64, next: &mut PhysicsForce, light: RowLights)
     );
 }
 
-/// All Bodies, then one switch per dynamic body.
+/// All Bodies, then one switch per dynamic body, Particles item and
+/// Whitewater item.
 fn body_rows(ui: &mut Ui, next: &mut PhysicsForce, bodies: &[(u64, String)]) {
     let mut all = next.bodies.is_empty();
-    crate::option_row::check(ui, "All Dynamic Bodies", &mut all)
-        .on_hover_text("Push every dynamic body, or only the ones switched on below");
+    crate::option_row::check(ui, "All Dynamic Bodies", &mut all).on_hover_text(
+        "Push every dynamic body, particle system and whitewater, \
+             or only the ones switched on below",
+    );
     if all {
         next.bodies.clear();
         return;
@@ -673,6 +809,43 @@ fn force_change(old: &PhysicsForce, new: &PhysicsForce) -> Option<ForceEdit> {
         (old.surface != new.surface).then_some(ForceEdit::Surface(new.surface)),
         (old.by_value != new.by_value).then_some(ForceEdit::ByValue(new.by_value.clone())),
         (old.domain != new.domain).then_some(ForceEdit::Domain(new.domain)),
+        (old.water != new.water).then_some(ForceEdit::Water(new.water)),
+        (old.water_density != new.water_density)
+            .then_some(ForceEdit::WaterDensity(new.water_density)),
+        (old.water_drag != new.water_drag).then_some(ForceEdit::WaterDrag(new.water_drag)),
     ];
-    edits.into_iter().flatten().next()
+    edits
+        .into_iter()
+        .flatten()
+        .next()
+        .or_else(|| wake_change(old, new))
+}
+
+#[cfg(test)]
+mod wake_tests {
+    use super::*;
+    use operandi_core::physics_forces::ForceWake;
+
+    /// Each Wake row is its own edit: turning it on, then each number.
+    #[test]
+    fn each_wake_row_is_its_own_edit() {
+        let off = PhysicsForce::new(ForceType::Water);
+        let mut on = off.clone();
+        on.wake = Some(ForceWake::default());
+        assert_eq!(force_change(&off, &on), Some(ForceEdit::Wake(true)));
+        assert_eq!(force_change(&on, &off), Some(ForceEdit::Wake(false)));
+        let mut wider = on.clone();
+        wider.wake.as_mut().unwrap().size = 60.0;
+        assert_eq!(force_change(&on, &wider), Some(ForceEdit::WakeSize(60.0)));
+        let mut finer = on.clone();
+        finer.wake.as_mut().unwrap().cell = 0.1;
+        assert_eq!(force_change(&on, &finer), Some(ForceEdit::WakeCell(0.1)));
+        let mut calmer = on.clone();
+        calmer.wake.as_mut().unwrap().damping = 1.0;
+        assert_eq!(
+            force_change(&on, &calmer),
+            Some(ForceEdit::WakeDamping(1.0))
+        );
+        assert_eq!(force_change(&on, &on.clone()), None);
+    }
 }

@@ -40,6 +40,7 @@ fn cube_block(shape: &ColliderShape) -> SimSetup {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         rules: Vec::new(),
     };
     for i in 0..PROBE_CUBES {
@@ -182,6 +183,7 @@ fn a_hundred_thousand_particles_per_frame() {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         rules: Vec::new(),
     };
     let mut sim = Simulation::new(setup).unwrap();

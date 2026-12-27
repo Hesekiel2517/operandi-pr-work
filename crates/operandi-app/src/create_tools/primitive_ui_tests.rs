@@ -77,8 +77,10 @@ fn t11_019_plane_drag_world_sizes_and_parallel_refusal() {
     let mut a = Operandi::empty();
     a.run(Command::NewMesh);
     a.activate(Tool::Box);
-    a.camera.view = View::Front;
-    a.editor.scene.workplane.fixed = true; // explicitly test edge-on fixed XZ
+    // Edge-on to a fixed XZ. Front itself draws upright there (WP-98).
+    a.camera.view = View::Orthographic;
+    (a.camera.yaw, a.camera.pitch) = (0., 0.);
+    a.editor.scene.workplane.fixed = true;
     let ctx = Context::default();
     let _ = draw(&mut a, &ctx, vec2(1440., 900.), vec![]);
     let p = a.viewport_rect.center();
@@ -548,8 +550,8 @@ fn vp2_automatic_new_scene_draws_on_the_view_plane_and_retains_explicit_fixed_st
         let mut a = Operandi::empty();
         assert!(!a.editor.scene.workplane.fixed);
         assert!(
-            a.display.settings.drawing.grid && !a.viewport_preferences.workplane_display,
-            "ground grid on and work plane display off by default"
+            a.display.settings.drawing.grid && !a.display.settings.drawing.work_plane_grid(false),
+            "ground grid on and no grid for the automatic work plane"
         );
         a.camera.view = view;
         a.camera.yaw = yaw;

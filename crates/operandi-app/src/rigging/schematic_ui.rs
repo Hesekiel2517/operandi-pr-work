@@ -285,15 +285,7 @@ const EXPRESSION_FIELD_WIDTH: f32 = 320.;
 
 /// A Math operation's name in the Schematic's menu (#1193).
 fn math_op_label(op: &str) -> &'static str {
-    match op {
-        "subtract" => "Subtract",
-        "multiply" => "Multiply",
-        "divide" => "Divide",
-        "min" => "Minimum",
-        "max" => "Maximum",
-        "power" => "Power",
-        _ => "Add",
-    }
+    operandi_core::nodes::value_nodes::math_op(Some(op)).label
 }
 
 /// The line that sets Math piece `id`'s operation to `op` (#1193).

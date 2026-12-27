@@ -22,7 +22,7 @@ In **Wireframe**, **Ghost** and **X-Ray** views, you can snap to mesh points, ed
 
 ## How grid snapping works
 
-- The point snaps to grid crossings **on the work plane**, along its two axes. Its height above or below the work plane is kept. So a handle that sits half a metre above the floor snaps to a spot straight above a crossing, and in a perspective view it can look as if it missed the grid lines. To put something onto the floor, snap a point that is on the floor (for example a bottom corner, with the **Action Center** set to put the handle there).
+- The point snaps to grid crossings **on the work plane**, along its two axes, also when you have laid the plane on a slanted part. Its height above or below the work plane is kept. So a handle that sits half a metre above the floor snaps to a spot straight above a crossing, and in a perspective view it can look as if it missed the grid lines. To put something onto the floor, snap a point that is on the floor (for example a bottom corner, with the **Action Center** set to put the handle there).
 - With **Action Center: Element**, the handle is where you clicked, so that point is what lands on the grid, not the item's corner or center.
 - Without **Use Fixed Grid**, the crossings are those of the grid the view shows at its current zoom: the step shown as **Grid** in the lower right of the view. The view grid's faint lines are that step; the brighter lines are every fifth.
 
@@ -30,7 +30,7 @@ In **Wireframe**, **Ghost** and **X-Ray** views, you can snap to mesh points, ed
 
 | Name | What it does | Default |
 |---|---|---|
-| **Use Fixed Grid** | Snap to crossings every **Grid Size**, counted from the world origin, instead of the grid the view shows. | Off |
+| **Use Fixed Grid** | Snap to crossings every **Grid Size**, counted from the world origin, instead of the grid the view shows. In a flat view turned onto a fixed work plane they count along the plane, from its center. | Off |
 | **Grid Size** | The fixed grid's square size. | 0.2 m |
 | **Show Grid** | Draw the fixed grid over the view in its own colour (Preferences > Display > Colors > Highlights > **Fixed Snap Grid**), so you can see where it snaps. Needs **Use Fixed Grid**; drawn while grid snapping is on. | Off |
 | **Distance** | How close to a crossing the point must be before it snaps, as a share of a grid square. 100 % always snaps to the nearest crossing. | 100 % |

@@ -314,9 +314,10 @@ impl Operandi {
         if self.advanced_widgets_hidden() || self.cycles_hides_overlays() {
             return;
         }
-        if self.plane_widget {
+        if self.display.settings.drawing.plane_badge {
             let origin = r.left_bottom() + vec2(43., -48.);
-            let (_, right, up, _) = self.camera.basis();
+            // The view's usual axes, also while it is turned (WP-96).
+            let (_, right, up, _) = self.camera.unturned().basis();
             let project_axis = |a: DVec3| {
                 vec2(
                     a.dot(right) as f32 * PLANE_WIDGET_AXIS,
@@ -391,6 +392,10 @@ impl Operandi {
                 .live
                 .as_ref()
                 .is_some_and(|l| l.tool == Tool::Tweak)
+            // A press on the handle takes the handle (EMV-34).
+            && response
+                .hover_pos()
+                .is_none_or(|p| self.handle_hit(p, r).is_none())
         {
             self.draw_tweak_hover(painter, response.hover_pos(), r);
         }
@@ -488,6 +493,7 @@ impl Operandi {
         self.draw_backdrop_outline(painter, r);
         self.draw_locators(painter, r);
         self.draw_selection_normals(painter, r);
+        self.draw_edited_normals(painter, r);
         self.draw_item_labels(painter, r);
         self.draw_item_extras(painter, r);
         // CP-A06: the hovered item's Tooltip.

@@ -312,6 +312,9 @@ pub struct ContinuumSettings {
     /// liquid when it is above 0.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub take_by: String,
+    /// Shows the points in colours by a value (only the drawing).
+    #[serde(skip_serializing_if = "crate::physics_point_values::ColorByValue::is_default")]
+    pub color_by: Box<crate::physics_point_values::ColorByValue>,
 }
 
 fn is_mls(value: &ContinuumMethod) -> bool {
@@ -342,14 +345,15 @@ fn is_zero_band(value: &u32) -> bool {
     *value == 0
 }
 
-/// The hardening a new snow body starts with. The type's own value
-/// (Stomakhin et al.'s reference, 10) made a snowball thrown at a wall
-/// bounce off whole, like rubber, at 6 and 15 m/s; at 7 it splats at
-/// 15 m/s, part of it sticks and the rest breaks into clumps, and at 6 m/s
-/// it stays whole (measured with a 10 cm ball, 4 mm points). Bodies saved
-/// without a hardening keep the type's own, so they simulate as before;
+/// The hardening a new snow body starts with: the type's own value
+/// (Stomakhin et al.'s reference, 10). It was 7 while packed snow grew as
+/// strong in tension as it grew stiff, so a snowball at 10 bounced off a
+/// wall whole. Now that packed snow breaks in tension as fresh snow does,
+/// a 10 cm ball (4 mm points) at 6 m/s leaves 15 % of itself on the wall
+/// and at 15 m/s bursts, leaving 6 %; at 7 nothing stays, because looser
+/// snow packs too little to hold. Bodies saved with 7 keep it;
 /// *provisional*.
-pub const NEW_SNOW_HARDENING: f64 = 7.0;
+pub const NEW_SNOW_HARDENING: f64 = 10.0;
 
 impl Default for ContinuumSettings {
     fn default() -> Self {
@@ -398,14 +402,14 @@ impl Default for ContinuumSettings {
             fill_mesh: true,
             take_from: None,
             take_by: String::new(),
+            color_by: Default::default(),
         }
     }
 }
 
 impl ContinuumSettings {
-    /// A new body of `kind` with that kind's defaults. New snow hardens
-    /// less than the type's own value (`NEW_SNOW_HARDENING`), which bodies
-    /// saved before keep.
+    /// A new body of `kind` with that kind's defaults; new snow writes its
+    /// hardening (`NEW_SNOW_HARDENING`).
     pub fn of(kind: ContinuumKind) -> Self {
         Self {
             kind,
@@ -549,6 +553,7 @@ pub enum ContinuumEdit {
     /// Fills the type and every material value from a preset
     /// (`physics_continua_presets.rs`); the values stay editable.
     Preset(&'static ContinuumPreset),
+    Color(crate::physics_point_values::ColorEdit),
 }
 
 /// Metres: the finest and coarsest Resolution. A tenth of a millimetre
@@ -610,6 +615,7 @@ impl ContinuumEdit {
             ContinuumEdit::FlipRatio(_) => "Splashiness",
             ContinuumEdit::NoSlip(_) => "Sticky Walls",
             ContinuumEdit::OpenTop(_) => "Open Top",
+            ContinuumEdit::Color(c) => c.label(),
             ContinuumEdit::Apic(_) => "Keep Swirls",
             ContinuumEdit::Reseed(_) => "Even Particles",
             ContinuumEdit::SurfaceTension(_) => "Surface Tension",
@@ -641,6 +647,7 @@ impl ContinuumEdit {
     /// Refuses a value out of range, with what is allowed.
     pub fn check(&self) -> Result<()> {
         match self {
+            ContinuumEdit::Color(c) => c.check(),
             ContinuumEdit::Resolution(v) => {
                 between("Resolution", *v, RESOLUTION_RANGE.0, RESOLUTION_RANGE.1)
             }
@@ -736,6 +743,7 @@ impl ContinuumEdit {
             ContinuumEdit::FlipRatio(v) => c.flip_ratio = *v,
             ContinuumEdit::NoSlip(v) => c.no_slip = *v,
             ContinuumEdit::OpenTop(v) => c.open_top = *v,
+            ContinuumEdit::Color(e) => e.apply(&mut c.color_by),
             ContinuumEdit::Apic(v) => c.apic = *v,
             ContinuumEdit::Reseed(v) => c.reseed = *v,
             ContinuumEdit::SurfaceTension(v) => c.surface_tension = *v,

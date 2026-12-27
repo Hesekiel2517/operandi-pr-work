@@ -62,11 +62,10 @@ impl Editor {
             false,
             target,
         )?;
-        let mesh = self.scene.mesh_from_workplane(mesh);
         if p.symmetry_axis.is_some() {
-            return Ok(mesh);
+            return Ok(self.scene.mesh_from_workplane(mesh));
         }
-        crate::user_defaults::primitive_symmetry(self.active_symmetry()).doubled(mesh)
+        self.new_shape_in_world(&self.scene, mesh)
     }
     pub(crate) fn configure_ellipsoid(&mut self, p: EllipsoidParameters) -> Result<()> {
         let target = self
@@ -154,6 +153,12 @@ impl Editor {
             }
             staged.scene.new_mesh()?;
             staged.scene.active_mut().ok_or("Missing new mesh")?.name = "Ellipsoid".into();
+        } else {
+            // PNM-02..04, PNM-D1: the last selected mesh, else a new one,
+            // in this same step (primitive_target.rs).
+            let mut scene = staged.scene.clone();
+            staged.unit_target(&mut scene)?;
+            staged.scene = scene;
         }
         let target = staged
             .scene

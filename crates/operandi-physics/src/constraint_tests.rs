@@ -78,6 +78,7 @@ fn one_cube(position: Vec3, frames: i32, constraint: ConstraintDesc) -> SimSetup
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         rules: Vec::new(),
     }
 }
@@ -328,6 +329,7 @@ both_solvers! {
             mpms: Vec::new(),
             smokes: Vec::new(),
             whitewaters: Vec::new(),
+            worlds: Vec::new(),
             rules: Vec::new(),
         };
         let sim = run(setup, 24);
@@ -422,6 +424,7 @@ both_solvers! {
                 mpms: Vec::new(),
                 smokes: Vec::new(),
                 whitewaters: Vec::new(),
+                worlds: Vec::new(),
                 rules: Vec::new(),
             };
             setup.settings.gravity = [0.0; 3];
@@ -468,6 +471,7 @@ both_solvers! {
                 mpms: Vec::new(),
                 smokes: Vec::new(),
                 whitewaters: Vec::new(),
+                worlds: Vec::new(),
                 rules: Vec::new(),
             };
             setup.settings.checkpoint_interval = 10;

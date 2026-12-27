@@ -314,9 +314,10 @@ use window_layout::{
 mod tools;
 #[allow(unused_imports)]
 use tools::{
-    click_finish, drag_readout, drop_action_ui, empty_expand, field_handoff, help_mode,
-    kit_tool_form, link_mode, live_fields, mini_properties, numeric_draft, poly_haul_drag,
-    tag_mode_ui, tool_exit_hint, tool_framing, tool_info, tool_memory_sync, weld_drag,
+    click_finish, drag_readout, drop_action_ui, element_states_ui, empty_expand, field_handoff,
+    help_mode, kit_tool_form, link_mode, live_fields, mini_properties, numeric_draft,
+    poly_haul_drag, tag_mode_ui, tool_exit_hint, tool_framing, tool_info, tool_memory_sync,
+    weld_drag,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -767,7 +768,14 @@ operandi_state! {
     last_set_part: Option<String>,
     selection_set: Option<selection_set_dialog::SelectionSetDialog>,
     set_position: Option<set_position_dialog::PositionDialog>,
+    element_state: Option<element_states_ui::ElementStateDialog>,
     scale_offset: Option<scale_offset_dialog::ScaleOffsetDialog>,
+    /// Boxed: this struct is moved by value, and test threads' stacks are
+    /// nearly full of it.
+    work_plane_bookmarks: Box<viewport::WorkPlaneBookmarks>,
+    /// Rotate, Offset or Edit Work Plane while it is open.
+    work_plane_dialog: Option<Box<viewport::work_plane_dialogs::WorkPlaneDialog>>,
+    work_plane_tool: Box<create_tools::work_plane_tool::WorkPlaneToolMemory>,
     /// Solid Sketch's pick-up question (solid_sketch_ui.rs).
     solid_sketch_ask: Option<solid_sketch_ui::SketchAsk>,
     /// Element or Screen action center waiting for its viewport click.
@@ -968,6 +976,8 @@ operandi_state! {
     painting: painting::Painting,
     /// Views showing UV space instead of 3D (uv_view.rs), by view id.
     uv_views: BTreeMap<u32, uv_view::UvView>,
+    /// Which view a transform tool works in (uv_view/tool_view.rs).
+    tool_view: uv_view::ToolView,
     /// UV views whose "3D" button was pressed this frame.
     uv_views_to_close: Vec<u32>,
     /// The open Boolean dialog (BOOL-23) and its refusal notice (BOOL-19).
@@ -1034,7 +1044,7 @@ operandi_state! {
     sync_source: Option<(u64, [u32; 2])>,
     vertex_dialog: Option<vertex_panel::VertexDialog>,
     /// Construction plane of the current Pen draft (set by its first point).
-    pen_plane: Option<(u8, DVec3)>,
+    pen_plane: Option<viewport::PenPlane>,
     /// The last Symmetry notice shown for the open tool (symmetry_ui.rs).
     symmetry_notice: Option<String>,
     /// The open tool's selection inference line (SI-08), last shown.
@@ -1087,7 +1097,6 @@ operandi_state! {
     held_panel: Option<file_chooser::HeldAnswer>,
     pending: Option<FileAction>,
     allow_close: bool,
-    ground_axes: bool = true,
     /// Orbit Selected's last pivot (orbit_selected.rs).
     orbit_pivot_memo: Option<Box<orbit_selected::PivotMemo>>,
     viewport_preferences: viewport_preferences::ViewportPreferences,
@@ -1201,7 +1210,6 @@ operandi_state! {
     awake: render_preferences::Awake,
     autosave: undo_autosave::Autosave,
     axes: bool,
-    plane_widget: bool = true,
     gpu: String = "GPU unavailable".into(),
     viewport_gpu: Option<gpu::ViewportGpu>,
     last_drawable: [u32; 2],
@@ -2133,12 +2141,24 @@ impl Operandi {
         if matches!(c, Command::Undo) && self.undo_patch_picks() {
             return true;
         }
+        // GS-43: the Work Plane Tool's clicks undo one by one while it's on.
+        let history = match &c {
+            Command::Undo => Some(HistoryAction::Undo),
+            Command::Redo => Some(HistoryAction::Redo),
+            _ => None,
+        };
+        if history.is_some_and(|action| self.work_plane_tool_history(action)) {
+            return true;
+        }
         self.cancel_mesh_curve_preview();
         let starting_uv_bend = match &c {
             Command::Activate(Tool::Bend) => true,
             Command::ActivatePreset(id) => id == operandi_core::tool_preset::BEND_ROW,
             _ => false,
         } && self.is_uv_view(self.active_view);
+        if matches!(&c, Command::Activate(_) | Command::ActivatePreset(_)) {
+            self.note_tool_started();
+        }
         let undo = matches!(c, Command::Undo);
         let redo = matches!(c, Command::Redo);
         let ok = self.run_ok_inner(c);
@@ -3151,8 +3171,14 @@ impl Operandi {
             (self.saving_profile(), "Save Profile Preset dialog"),
             (self.selection_set.is_some(), "Selection Set dialog"),
             (self.set_position.is_some(), "Set Position dialog"),
+            (self.element_state.is_some(), "Tool State dialog"),
             (self.vertex_dialog.is_some(), "vertex dialog"),
             (self.scale_offset.is_some(), "Scale/Offset dialog"),
+            (
+                self.work_plane_bookmarks.dialog.is_some(),
+                "Assign Bookmark dialog",
+            ),
+            (self.work_plane_dialog.is_some(), "work plane dialog"),
             (self.solid_sketch_ask.is_some(), "Solid Sketch question"),
             (self.set_material.is_some(), "Set Material dialog"),
             (self.align_notice.is_some(), "Align notice"),
@@ -3534,11 +3560,11 @@ impl Operandi {
                         location,
                     };
                     let event_commands = self.key_event_commands(&scope, press);
-                    // #1851: holding Select More continues the selection.
-                    // Resolve the normal binding first, respecting remaps and
-                    // panel scope. Tool toggles and other keys remain one-shot.
+                    // #1851, #2619: resolve the normal binding first, so
+                    // remaps and panel scope hold for a held key too.
                     if *repeat
-                        && !matches!(event_commands.as_slice(), [command] if command == "Select More")
+                        && !matches!(event_commands.as_slice(),
+                            [command] if input_devices::key_dispatch::repeats_while_held(command))
                     {
                         continue;
                     }
@@ -3603,6 +3629,7 @@ impl Operandi {
             }
             let before = self.editor.session.active_task();
             let line = self.action_center_key_line(&c);
+            self.tool_view.hovered = scope.pointer_over_view.then_some(scope.hovered_view);
             self.execute_from(operandi_core::Source::Key, &line);
             if let Some(&(_, key)) = command_keys.iter().find(|(a, _)| *a == c) {
                 if c == "Drop" {
@@ -3923,6 +3950,7 @@ impl Operandi {
         self.channels_list_user_dialog(ctx);
         self.preset_dialog_window(ctx);
         self.set_position_dialog(ctx);
+        self.element_state_dialog(ctx);
         self.vertex_dialog_window(ctx);
         self.set_material_dialog(ctx);
         self.align_notice_dialog(ctx);
@@ -3958,6 +3986,7 @@ impl Operandi {
         self.save_subdivide_settings();
         self.save_sculpt_settings();
         self.scale_offset_dialog(ctx);
+        self.work_plane_dialogs(ctx);
         self.solid_sketch_dialog(ctx);
         self.preferences_window(ctx);
         self.reset_preferences_dialog(ctx);
@@ -4067,8 +4096,6 @@ impl eframe::App for Operandi {
         self.input_preferences.options.adjust_input(input);
         // Help mode's click and Esc reach no control (help_mode.rs).
         self.help_mode_take_input(input);
-        // A drop-down's press-drag pick lands as a click (dropdown.rs).
-        controls::dropdown::take_input(ctx, input);
         // A numeric field's Tab moves to the next field (UIC-51); only the
         // rest may become a bound Tab shortcut.
         numeric_tab::take_tab(ctx, input);
@@ -4447,6 +4474,7 @@ fn main() -> eframe::Result {
         viewport: window
             .apply(egui::ViewportBuilder::default())
             .with_app_id("org.operandi.rust.m15.dev"),
+        event_loop_builder: Some(input_devices::window_menu_key::hook()),
         ..Default::default()
     };
     // The logo Dock tile as the window/Dock icon.
