@@ -157,7 +157,7 @@ pub(crate) use meshops::{
     meshop_transform_effector, meshop_twist, meshop_uv_flip, meshop_uv_relax, meshop_uv_to_mesh,
     meshop_uv_unwrap_relax, meshop_vertex_map_common, primitive_ops, screw_heads, screw_marks,
 };
-mod scene_items;
+pub mod scene_items;
 pub use clipboard::{Clipboard, PastePlacement};
 #[allow(unused_imports)]
 pub use scene_items::{

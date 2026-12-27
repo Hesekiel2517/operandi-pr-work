@@ -248,6 +248,9 @@ pub fn item_get(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
     if let Some(g) = &i.generator {
         out["generator"] = serde_json::to_value(g.as_ref()).map_err(|err| err.to_string())?;
     }
+    if let Some(c) = &i.section_cut {
+        out["section_cut"] = serde_json::to_value(c.as_ref()).map_err(|err| err.to_string())?;
+    }
     if let Some(p) = &i.push_apart {
         out["push_apart"] = serde_json::to_value(p.as_ref()).map_err(|err| err.to_string())?;
     }

@@ -1388,6 +1388,8 @@ mod sculpt_feel_cases;
 mod sculpt_selection;
 #[path = "section_cut_geometry.rs"]
 mod section_cut_geometry;
+#[path = "section_cut_items.rs"]
+mod section_cut_items;
 #[path = "select_more_walk.rs"]
 mod select_more_walk;
 #[path = "select_ops_keep_tool.rs"]
