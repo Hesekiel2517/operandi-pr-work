@@ -30,7 +30,7 @@ use operandi_core::camera_light::{
 pub use operandi_core::material_values::MaterialValue;
 pub use operandi_core::render_outputs::CryptomatteType;
 use operandi_core::scene::Scene;
-use operandi_core::shader_eval::{Context, Expr, Input, Principled, SeeThroughKind};
+use operandi_core::shader_eval::{Context, Expr, GraphStack, Input, Principled, SeeThroughKind};
 use operandi_core::shader_tree::{AlphaType, NodeKind, ShaderChannels};
 use operandi_core::texture_locator::Tiling;
 pub use outputs::{
@@ -599,9 +599,13 @@ impl RenderShader {
                 }
             };
         }
+        let layers = p.displacement.as_ref();
         let own = match (&p.stack, &p.node) {
-            (Some(stack), _) => Some(out.compile_stack(stack, scene, &mut seen)),
-            (None, Some(n)) => out.compile_graph(n, scene, &mut seen),
+            (Some(stack), _) => {
+                let stack = (**stack).clone().over_displacement(layers);
+                Some(out.compile_stack(stack, scene, &mut seen))
+            }
+            (None, Some(n)) => out.compile_graph(n, layers, scene, &mut seen),
             (None, None) => None,
         };
         if let Some(g) = own {
@@ -649,38 +653,21 @@ impl RenderShader {
     fn compile_graph(
         &mut self,
         n: &operandi_core::shader_eval::NodeUse,
+        layers: Option<&Expr>,
         scene: &Scene,
         seen: &mut Vec<(Expr, bool, i32)>,
     ) -> Option<RenderGraph> {
         let g = scene.shader_tree.node_graphs.get(n.graph)?;
-        let mut drivers = Vec::new();
-        let mut values = operandi_core::node_graph::ExposedValues {
-            values: n.values.clone(),
-            ..Default::default()
-        };
-        for (name, e) in &n.drivers {
-            values.drivers.insert(name.clone(), drivers.len());
-            drivers.push(self.emit(e, false, scene, seen));
-        }
-        let graph = g.flatten(&values).ok()?;
-        let mix = if n.coverage == Expr::scalar(1.) {
-            -1
-        } else {
-            self.emit(&n.coverage, false, scene, seen)
-        };
-        Some(RenderGraph {
-            graph,
-            drivers,
-            mix,
-            sockets: Vec::new(),
-            free: Vec::new(),
-        })
+        let (values, drivers) = operandi_core::graph_view::exposed(n);
+        let flat = g.flatten(&values).ok()?;
+        let alone = GraphStack::alone(flat, drivers, n.coverage.clone());
+        Some(self.compile_stack(alone.over_displacement(layers), scene, seen))
     }
     /// Graphs with the layers above them mixed in (GST-01), as ops and
     /// nodes.
     fn compile_stack(
         &mut self,
-        stack: &operandi_core::shader_eval::GraphStack,
+        stack: GraphStack,
         scene: &Scene,
         seen: &mut Vec<(Expr, bool, i32)>,
     ) -> RenderGraph {
@@ -695,7 +682,7 @@ impl RenderShader {
             self.emit(&stack.coverage, false, scene, seen)
         };
         RenderGraph {
-            graph: stack.flat.clone(),
+            graph: stack.flat,
             drivers,
             mix,
             sockets: Vec::new(),
@@ -1289,6 +1276,16 @@ impl RenderShader {
         self.ops.iter().any(|o| o.op == ShaderOp::UV)
             || self.normal_map >= 0
             || self.node_graph.is_some()
+    }
+    /// The layers' displacement for the library, which divides a mesh finely
+    /// when there is one. A graph that moves the surface alone needs that
+    /// too, so it gives an op past the end of the list: no height to read.
+    fn displacement_op(&self) -> i32 {
+        if self.displacement < 0 && self.displaces() {
+            i32::MAX
+        } else {
+            self.displacement
+        }
     }
     pub fn displaces(&self) -> bool {
         self.displacement >= 0 || self.node_graph.as_ref().is_some_and(RenderGraph::displaces)
@@ -5316,7 +5313,7 @@ mod ffi {
             image_raw: sh.image_raw.as_ptr(),
             bump: sh.bump,
             normal_map: sh.normal_map,
-            displacement: sh.displacement,
+            displacement: sh.displacement_op(),
             coat_bump: sh.coat_bump,
             transparency_mode: sh.transparency_mode,
             transparency_amount: sh.transparency_amount,
@@ -10160,6 +10157,8 @@ mod materialx_graph_tests;
 #[cfg(test)]
 mod node_editing_tests;
 
+#[cfg(test)]
+mod graph_displacement_tests;
 #[cfg(test)]
 mod graph_stack_tests;
 
