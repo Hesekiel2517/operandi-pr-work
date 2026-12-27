@@ -422,6 +422,7 @@ impl<'a> Reader<'a> {
                 Some(_) => {}
                 None => inputs.push(MtlxPort {
                     value: None,
+                    held: None,
                     ..p.clone()
                 }),
             }
@@ -456,9 +457,9 @@ impl<'a> Reader<'a> {
     /// Keeps the value input `declared` uses with no wire: the node's own,
     /// else its default.
     fn value(&mut self, node: &NodeKey, declared: &MtlxPort, own: Option<&MtlxPort>) {
-        let set = own.is_some_and(|p| p.value.is_some());
+        let set = own.is_some_and(|p| p.value.is_some() || p.held.is_some());
         let from = own.filter(|_| set).unwrap_or(declared);
-        let Some(value) = &from.value else {
+        let Some(value) = from.value.as_ref().or(from.held.as_ref()) else {
             return;
         };
         if value.is_empty() && port_type(&declared.ty) == PortType::Shader {

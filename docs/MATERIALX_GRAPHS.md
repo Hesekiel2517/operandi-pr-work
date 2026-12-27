@@ -20,7 +20,7 @@ reference application or the research side's tree-to-USD work.
 | Writer | `materialx/write.rs` | one material and what it reads back to text, prefixes folded |
 | Lossless text | `materialx/source.rs` | a stored graph's own text, edited in place: comments, slider ranges, positions and unwired nodes stay |
 | Node ports | `materialx/declared.rs` | the inputs, defaults and outputs a node's definition declares |
-| Edits | `nodes/graph_layer_edit.rs`, `editor/graph_drag.rs` | a checked change to a stored graph, and a drag as one undo step that Escape takes back; `operandi.graph.set` runs it from a script |
+| Edits | `nodes/graph_layer_edit.rs`, `nodes/graph_layer_wires.rs`, `editor/graph_drag.rs` | a checked change to a stored graph, and a drag as one undo step that Escape takes back; `operandi.graph.set`, `connect`, `add`, `delete` and `place` run it from a script |
 | Translator | `materialx/cycles.rs` | a material to Cycles nodes (`node_graph::FlatGraph`), constants folded |
 | Graph layer | `materialx/graph.rs` | a material the tree can't show as a Node Material layer with a MaterialX graph |
 | Storage | `node_graph::StoredGraph::materialx` | the material's MaterialX text, its picture folder; native version 54 |

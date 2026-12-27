@@ -14,15 +14,17 @@ use super::graph_layer_edit::{Editing, Side, shown, side, wired};
 use super::material_graph::OUTPUT_KEY;
 use super::material_parts::{self, combine_name, end_type, extract_name, numbers, parts, split};
 use crate::Result;
-use crate::materialx::declared::{self, MULTI_OUTPUT};
-use crate::materialx::doc::{Port, parse};
+use crate::materialx::declared::{self, Declared, MULTI_OUTPUT};
+use crate::materialx::doc::{HELD_VALUE, Port, parse};
 use crate::materialx::source::{Element, NodeAt};
 use std::collections::BTreeSet;
 
-/// Where a wired input keeps its own value, and its own type when the wire
-/// needed another. Not MaterialX's, so other applications skip them.
-const HELD_VALUE: &str = "operandi_value";
+/// Where a wired input keeps its own type when the wire needed another, as
+/// [`HELD_VALUE`] keeps its value.
 const HELD_TYPE: &str = "operandi_type";
+/// How MaterialX ends the name of a definition that works on a colour or
+/// vector with a single number (`ND_multiply_color3FA`).
+const BY_NUMBER: &str = "FA";
 /// The attributes that wire an input to something.
 const WIRE: [&str; 4] = ["nodename", "nodegraph", "output", "interfacename"];
 /// How the step of a new node starts; the rest is the node's name.
@@ -61,7 +63,9 @@ fn extracts(e: &Element) -> bool {
         Some(i) => i.attr("value").and_then(|v| v.trim().parse::<usize>().ok()),
     };
     e.category() == "extract"
-        && ["nodename", "interfacename"].iter().any(|a| from.attr(a).is_some())
+        && ["nodename", "interfacename"]
+            .iter()
+            .any(|a| from.attr(a).is_some())
         && part.is_some_and(|k| k < list.len())
 }
 
@@ -367,13 +371,17 @@ impl Editing {
     }
 
     /// Whether `at`'s kind of node also comes with input `input` of type
-    /// `ty`, its other inputs and its output as they are.
+    /// `ty`, its other inputs and its output as they are: a colour times a
+    /// number as well as a colour times a colour.
     fn has_variant(&self, at: &NodeAt, input: &str, ty: &str) -> Result<bool> {
         if side(at).is_some() {
             return Ok(false);
         }
         let mut el = self.element(at)?.clone();
-        if el.category == "nodegraph" {
+        // MaterialX has a few more (a colour for Mix's amount), but Operandi
+        // can't render those.
+        let by_number = |d: Declared| d.def.ends_with(BY_NUMBER);
+        if ty != "float" && !declared::of(&self.doc, &el).is_some_and(by_number) {
             return Ok(false);
         }
         el.attrs.remove("nodedef");
@@ -694,9 +702,7 @@ impl Editing {
                 .source
                 .node(&node)
                 .is_some_and(|e| combined(e).is_some());
-            if combines
-                && let [Reader { node: to, port }] = self.readers(&node).as_slice()
-            {
+            if combines && let [Reader { node: to, port }] = self.readers(&node).as_slice() {
                 self.collapse(to, port)?;
             }
         }

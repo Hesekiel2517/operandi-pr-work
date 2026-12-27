@@ -962,17 +962,17 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.graph.ngPortUnbind port:52"),
     script("operandi.graph.add", Items, "Adds a node to a level: a new rig piece of a kind, or an item's reference node on a page (node graph 1.9, NG-170..175).")
         .on_editor(
-            "Add a node, one undo step: kind makes a new piece (its key is the scene's next id, piece:<id>); target:item:<id> puts that item's node on page. along/across place it on page (x and y). Runs operandi.rig.modifierAdd and operandi.rig.schematicPlace as sub-commands.",
+            "Add a node, one undo step: kind makes a new piece (its key is the scene's next id, piece:<id>); target:item:<id> puts that item's node on page. along/across place it on page (x and y). Runs operandi.rig.modifierAdd and operandi.rig.schematicPlace as sub-commands. On a Node Material's graph the answer names the new node's key.",
             &[
-            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
-            jopt("kind", "string", "A node kind (graph.kinds): math, expression, blend, clamp, switch; on a Mesh Stack level, an op type (poly.bevel.item)."),
+            jopt("level", "string", "The level: rig (the default), stack:<mesh item id> for a Mesh Stack, or mtlx:<graph id> for a Node Material's graph (mtlxgroup:<graph id>-n<k> inside one of its groups)."),
+            jopt("kind", "string", "A node kind (graph.kinds): math, expression, blend, clamp, switch; on a Mesh Stack level, an op type (poly.bevel.item); on a Node Material's graph, a node and its type (free:noise3d:color3)."),
             jopt("after", "string", "On a Mesh Stack level: the node the new step goes right after (base or op:<id>); left out, the step stays unplugged at along/across, or goes on top of the stack without them."),
             jopt("place", "string", "On a Mesh Stack level: other nodes' new places in the same step, key@x/y,... (the room an insert makes)."),
             jopt("target", "string", "The item a reference node shows: item:<id>."),
             jopt("page", "string", "The page to put it on: its name, rig/<name> or its id."),
-            jopt("along", "number", "Its x on the page."),
-            jopt("across", "number", "Its y on the page."),
-            jopt("name", "string", "Not supported on rig nodes yet."),
+            jopt("along", "number", "Its x on the page, or in the Node Material's graph."),
+            jopt("across", "number", "Its y on the page, or in the Node Material's graph."),
+            jopt("name", "string", "On a Node Material's graph: its name; left out, it is named after its kind. Not supported on rig nodes yet."),
             ],
             crate::rigging::graph_edit::run,
         )
@@ -999,9 +999,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Wire from to to, one undo step, with the canvas's rules and refusals (graph.canConnect says the same). A wire already in the input is replaced. Runs the rig command the wire stands for as a sub-command.",
             &[
-            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
-            jreq("from", "string", "The output port, <node>.<port>: item:3.pos.X, piece:7.out."),
-            jreq("to", "string", "The input port, <node>.<port>: piece:7.a, item:12.rot.Y."),
+            jopt("level", "string", "The level: rig (the default), stack:<mesh item id> for a Mesh Stack, or mtlx:<graph id> for a Node Material's graph (mtlxgroup:<graph id>-n<k> inside one of its groups)."),
+            jreq("from", "string", "The output port, <node>.<port>: item:3.pos.X, piece:7.out, or free:Noise.out.g (one part) on a Node Material's graph."),
+            jreq("to", "string", "The input port, <node>.<port>: piece:7.a, item:12.rot.Y, or free:Mix.fg on a Node Material's graph."),
             ],
             crate::rigging::graph_edit::run,
         )
@@ -1012,8 +1012,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Delete nodes, one undo step: an item's node leaves page with its wires and the item stays (give page); a rig piece is deleted with its wires; a group goes with what it holds; a note is deleted.",
             &[
-            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
-            jreq("nodes", "string", "Node keys: {item:3,piece:7}."),
+            jopt("level", "string", "The level: rig (the default), stack:<mesh item id> for a Mesh Stack, or mtlx:<graph id> for a Node Material's graph (mtlxgroup:<graph id>-n<k> inside one of its groups)."),
+            jreq("nodes", "string", "Node keys: {item:3,piece:7}, or {free:Noise,group:Wear} on a Node Material's graph."),
             jopt("page", "string", "The page the item nodes leave: its name, rig/<name> or its id."),
             ],
             crate::rigging::graph_edit::run,
@@ -1025,9 +1025,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Remove the wire into to, one undo step (runs operandi.rig.unwire). A piece's own wires and kit drivers' wires are refused with the reason.",
             &[
-            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
+            jopt("level", "string", "The level: rig (the default), stack:<mesh item id> for a Mesh Stack, or mtlx:<graph id> for a Node Material's graph (mtlxgroup:<graph id>-n<k> inside one of its groups)."),
             jopt("from", "string", "The output port the wire comes from, <node>.<port>: needed when the input takes several wires (a Mesh Stack's Merge Meshes sources)."),
-            jreq("to", "string", "The input port, <node>.<port>."),
+            jreq("to", "string", "The input port, <node>.<port>; on a Node Material's graph also several, {free:Mix.fg,free:Mix.bg}, as one undo step."),
             ],
             crate::rigging::graph_edit::run,
         )
@@ -1073,11 +1073,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.graph.pageRename page:Arms name:Legs"),
     script("operandi.graph.place", Items, "Puts nodes at places on a page (node graph 1.9, NG-210).")
         .on_editor(
-            "Place nodes on page, one undo step (runs operandi.rig.schematicPlace): one along (x) and one across (y) per node, in order; nodes not on the page come onto it. On a Mesh Stack level the places are saved with the stack (operandi.meshStack.place) and no page is given.",
+            "Place nodes on page, one undo step (runs operandi.rig.schematicPlace): one along (x) and one across (y) per node, in order; nodes not on the page come onto it. On a Mesh Stack level the places are saved with the stack (operandi.meshStack.place) and no page is given; on a Node Material's graph they are saved in the graph, and moving a node doesn't restart a render.",
             &[
-            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
+            jopt("level", "string", "The level: rig (the default), stack:<mesh item id> for a Mesh Stack, or mtlx:<graph id> for a Node Material's graph (mtlxgroup:<graph id>-n<k> inside one of its groups)."),
             jopt("page", "string", "On the rig: the page, its name, rig/<name> or its id."),
-            jreq("nodes", "string", "Node keys: {item:3,piece:7}."),
+            jreq("nodes", "string", "Node keys: {item:3,piece:7}, or {free:Noise} on a Node Material's graph."),
             jreq("along", "string", "One x per node: {320,480}."),
             jreq("across", "string", "One y per node: {80,80}."),
             ],

@@ -174,6 +174,19 @@ fn a_number_goes_into_a_color_where_the_node_allows_it() {
     );
     assert!(graph(&e).unsupported().is_empty());
     run_line(&mut e, id, "disconnect to:free:Times.in2").unwrap();
+    // MaterialX also has a Mix with a colour for its amount, which Operandi
+    // can't render.
+    run_line(&mut e, id, "connect from:free:Noise.out to:free:Mix.mix").unwrap_err();
+    // A colour goes back into a colour times a number.
+    run_line(&mut e, id, "connect from:free:Fine.out to:free:Times.in2").unwrap();
+    run_line(&mut e, id, "connect from:free:Noise.out to:free:Times.in2").unwrap();
+    let d = doc(&e);
+    check_valid(&d);
+    assert_eq!(
+        d.element("Times").unwrap().input("in2").unwrap().ty,
+        "color3"
+    );
+    run_line(&mut e, id, "disconnect to:free:Times.in2").unwrap();
     assert_eq!(graph(&e).text, GRAPH);
 }
 
@@ -356,7 +369,7 @@ fn a_refused_edit_says_why_and_changes_nothing() {
             "That wire would make a loop",
         ),
         (
-            "connect from:free:Noise.out to:free:Mix.mix",
+            "connect from:free:Noise.out to:free:Surface.coat_weight",
             "A color3 output can't drive a float input",
         ),
         (
@@ -419,10 +432,7 @@ fn can_connect_gives_the_edits_own_answer() {
         format!("operandi.graph.connect level:mtlx:{id} from:free:Noise.out to:free:Mix.bg")
     );
     let no = ask("free:Times.out", "free:Mix.bg");
-    assert_eq!(
-        no["reason"],
-        "That wire would make a loop"
-    );
+    assert_eq!(no["reason"], "That wire would make a loop");
 }
 
 #[test]
@@ -434,17 +444,31 @@ fn the_inside_of_a_group_wires_to_its_own_ports() {
         let done = crate::command_line::run_line(e, &line).expect("a command");
         done.map(|_| ()).map_err(|why| format!("{line}: {why}"))
     };
-    let sum = |e: &Editor| doc(e).element("Rough").unwrap().child("Sum").unwrap().clone();
+    let sum = |e: &Editor| {
+        doc(e)
+            .element("Rough")
+            .unwrap()
+            .child("Sum")
+            .unwrap()
+            .clone()
+    };
     let out = |e: &Editor| doc(e).element("Rough").unwrap().outputs[0].clone();
     inside(&mut e, "connect from:level:input.base to:free:Sum.in2").unwrap();
     let in2 = sum(&e).input("in2").cloned().unwrap();
-    assert_eq!((in2.interfacename.as_deref(), in2.value), (Some("base"), None));
+    assert_eq!(
+        (in2.interfacename.as_deref(), in2.value),
+        (Some("base"), None)
+    );
     inside(&mut e, "disconnect to:free:Sum.in2").unwrap();
     assert_eq!(graph(&e).text, GRAPH);
     // A new node inside, and a wire to the group's output.
     inside(&mut e, "add kind:constant:float").unwrap();
     let name = e.command_note.clone().unwrap().replace("Added free:", "");
-    inside(&mut e, &format!("connect from:free:{name}.out to:level:output.out")).unwrap();
+    inside(
+        &mut e,
+        &format!("connect from:free:{name}.out to:level:output.out"),
+    )
+    .unwrap();
     assert_eq!(out(&e).nodename, Some(name));
     assert!(graph(&e).unsupported().is_empty());
     inside(&mut e, "disconnect to:level:output.out").unwrap();
