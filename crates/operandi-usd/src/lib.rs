@@ -65,6 +65,8 @@ pub mod plan;
 pub mod plan_extras;
 mod plan_networks;
 #[cfg(test)]
+mod plan_networks_tests;
+#[cfg(test)]
 mod plan_tests;
 pub mod point_instancer;
 #[cfg(all(test, feature = "usd"))]
