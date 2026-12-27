@@ -1555,13 +1555,7 @@ fn shader_rules(scene: &Scene) -> Vec<(u64, ShaderLightRule)> {
                 sets,
                 locators: &locators,
             };
-            let surface = tree.evaluate(&ctx);
-            // A saved graph pinned here brings its own Shader settings.
-            let shader = if scene.material_pins.is_empty() {
-                surface.shader
-            } else {
-                operandi_core::materialx::saved::surface(scene, &ctx, surface.principled()).shader
-            };
+            let shader = tree.evaluate(&ctx).shader;
             let rule = ShaderLightRule::of(&shader, scene);
             if !rule.is_plain() && !out.iter().any(|(i, r)| *i == item.id && *r == rule) {
                 out.push((item.id, rule));
