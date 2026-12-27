@@ -18,18 +18,26 @@ use std::path::{Path, PathBuf};
 
 pub mod baked;
 pub mod colour;
+mod constants;
 pub mod cycles;
 pub mod doc;
+mod expand;
 pub mod export;
+pub mod from_cycles;
 pub mod graph;
+#[cfg(test)]
+mod graph_eval;
+pub mod graph_surface;
 pub mod import;
 #[cfg(test)]
 mod library_probe;
 pub mod network;
 pub mod network_simplify;
+mod openpbr_mix;
 pub mod saved;
 pub mod stdlib;
 pub mod tree;
+pub mod tree_graph_layer;
 pub mod tree_library;
 mod tree_relief;
 pub mod tree_standard;
@@ -139,6 +147,10 @@ pub fn export(scene: &crate::Scene, node: NodeId, path: &Path) -> Result<Vec<Str
                     i
                 })
                 .collect(),
+            // Graph layers: their graphs, and the mesh their Generated
+            // coordinates fit.
+            shader_tree: scene.shader_tree.clone(),
+            items: scene.items.clone(),
             ..Default::default()
         };
         Some(tree_standard::document_with(
