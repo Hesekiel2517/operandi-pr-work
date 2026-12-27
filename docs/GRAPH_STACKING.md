@@ -35,7 +35,10 @@ lands, "Before these rules" is what you see there.
   under it. A bump layer above the graph adds to the graph's own bump; a
   normal map above replaces the graph's by its coverage.
 - **GST-05 A displacement layer above a graph adds** to the graph's own
-  displacement. A graph without any keeps using the layers'.
+  displacement. A graph without any keeps using the layers'. A graph's
+  displacement counts by the graph's own coverage, like a displacement
+  layer's: at 10 % the surface moves a tenth as far, and the layers under
+  the graph give the rest. Cycles divides the mesh finely for it.
 - **GST-06 Two graphs mix.** The upper one lies over the lower one by its
   opacity, masks and groups. At 100 % with no mask it hides the lower one.
 - **GST-07 Exposed inputs work as before.** A texture that drives a graph's

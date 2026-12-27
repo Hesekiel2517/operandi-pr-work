@@ -375,6 +375,7 @@ mod tests {
             thin_walled: false,
             glass_principled: false,
             node: None,
+            stack: None,
             values: Vec::new(),
         };
         let text = super::super::tree::write(&p, &crate::Scene::default(), "Wood");
