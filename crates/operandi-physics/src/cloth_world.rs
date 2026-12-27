@@ -352,12 +352,21 @@ pub(crate) struct ClothWorld {
     /// What sand, snow and the other materials did to the cloth this
     /// frame, per cloth, point and impulse (`push_by_grains`).
     grains: Vec<(ClothId, u32, [f32; 3])>,
+    /// How much of the material leant on each point, kg
+    /// (`weigh_by_grains`).
+    grain_mass: Vec<(ClothId, u32, f32)>,
+    /// How the material moved where it met each cloth point in that
+    /// frame, m/s (`weigh_by_grains`).
+    grain_flow: Vec<(ClothId, u32, [f32; 3])>,
     /// The cloths that meet other cloths (`cloth_cloth.rs`), and what
     /// they pushed on each other this frame, per cloth, point and impulse.
     sheets: Vec<crate::flip_cloth::ClothSheet>,
     /// The cloths whose ropes the others meet (`cloth_strands.rs`).
     strands: Vec<crate::cloth_strands::Strand>,
-    between: Mutex<Vec<(ClothId, u32, Vector, f32)>>,
+    between: Mutex<Vec<(ClothId, u32, Vector)>>,
+    /// And how much of the pushing cloth leant on each point, kg.
+    /// The most in any one substep.
+    between_mass: Mutex<BTreeMap<(ClothId, u32), f32>>,
 }
 
 impl ClothWorld {
@@ -381,15 +390,11 @@ impl ClothWorld {
 
     /// How many slices the frame is cut into when the cloth takes turns
     /// with a material (`stepper_slices.rs`): one per substep, at most
-    /// `most` for VBD cloth and `most_xpbd` for XPBD cloth, the fewest any
-    /// cloth that pushes takes.
-    pub(crate) fn slices(&self, (most, most_xpbd): (u32, u32)) -> u32 {
+    /// `most`, the fewest any cloth that pushes takes.
+    pub(crate) fn slices(&self, most: u32) -> u32 {
         (self.cloths.iter())
             .filter(|c| c.desc.push_bodies || c.desc.meets_cloths())
-            .map(|c| match c.desc.solver {
-                ClothSolver::Vbd { .. } => c.desc.substeps.min(most),
-                ClothSolver::Xpbd => c.desc.substeps.min(most_xpbd),
-            })
+            .map(|c| c.desc.substeps.min(most))
             .min()
             .unwrap_or(1)
             .max(1)
@@ -499,9 +504,12 @@ impl ClothWorld {
             liquids: LiquidOf::of(&setup.flips),
             pressed: Vec::new(),
             grains: Vec::new(),
+            grain_mass: Vec::new(),
+            grain_flow: Vec::new(),
             sheets: crate::flip_cloth::ClothSheet::meeting(&setup.cloths),
             strands: crate::cloth_strands::Strand::of(&setup.cloths),
             between: Mutex::new(Vec::new()),
+            between_mass: Mutex::new(BTreeMap::new()),
         }))
     }
 
@@ -509,6 +517,20 @@ impl ClothWorld {
     /// be stepped (the material steps first; `cloth_grains.rs`).
     pub fn push_by_grains(&mut self, grains: Vec<(ClothId, u32, [f32; 3])>) {
         self.grains = grains;
+    }
+
+    /// How much material leant on each cloth point in that frame, kg
+    /// (`cloth_grains.rs`): the point carries that along. Points left out
+    /// are laden by what their push would hold up. `flow`: how the
+    /// material moved where it met each point (m/s): no push takes a point
+    /// past it.
+    pub fn weigh_by_grains(
+        &mut self,
+        masses: Vec<(ClothId, u32, f32)>,
+        flow: Vec<(ClothId, u32, [f32; 3])>,
+    ) {
+        self.grain_mass = masses;
+        self.grain_flow = flow;
     }
 
     /// What the liquids' pressure did to the cloth in the frame about to
@@ -586,10 +608,14 @@ impl ClothWorld {
                 cloth_hold::mark(&mut cloth.values, held.is_some(), f, &x);
             }
             let fall = self.gravity * run.desc.gravity_scale;
-            let pushed = take_pushes(cloth);
+            let n = cloth.positions.len();
+            let (pushed, leant) = take_pushes(cloth);
             let grains = (Grains::of(
                 (&self.grains, &pushed),
-                (run.desc.id, &run.mass),
+                (&self.grain_mass, &leant),
+                &self.grain_flow,
+                (&run.mass, &cloth.velocities),
+                (run.desc.id, n),
                 fall,
                 self.frame_seconds,
             ))
@@ -649,6 +675,7 @@ impl ClothWorld {
         }
         if let Some(start) = &start {
             self.resettle_cloths(start, state);
+            self.share_contacts(start, state);
         }
         self.leave_pushes(state);
         pushes
