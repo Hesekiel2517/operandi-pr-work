@@ -235,7 +235,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Automatic Retopology` | Opens Automatic Retopology (bare mesh.retopo). Needs the window. | `Automatic Retopology` |
 | `Axis Drill` | Opens Axis Drill (bare poly.drill). Needs the window. | `Axis Drill` |
 | `Boolean` | Opens Boolean (bare poly.boolean). Needs the window. | `Boolean` |
-| `Capsule New Unit` | Adds a 1 m capsule as a new mesh item at the scene origin, no drag (the Create tab's Shift-click). Undoable. | `Capsule New Unit` |
+| `Capsule New Unit` | Adds a 1 m capsule as a new mesh item at the work plane's center, no drag (the Create tab's Shift-click). Undoable. | `Capsule New Unit` |
 | `Capsule Unit` | Adds a 1 m capsule to the active mesh at its origin, no drag (the Create tab's Ctrl-click). Undoable. | `Capsule Unit` |
 | `Catmull-Clark Level Down` | Lowers the selected mesh's Catmull-Clark Level by one. 0 switches Subdivision off too. Undoable. | `Catmull-Clark Level Down` |
 | `Catmull-Clark Level Up` | Raises the selected mesh's Catmull-Clark Level by one. Undoable. | `Catmull-Clark Level Up` |
@@ -244,12 +244,12 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Center Y` | Centres the selection on Y. Undoable. | `Center Y` |
 | `Center Z` | Centres the selection on Z. Undoable. | `Center Z` |
 | `Collapse Selection` | Replaces the selected polygons with triangles around one new point at the middle of their outline. Undoable. | `Collapse Selection` |
-| `Cone New Unit` | Adds a 1 m cone as a new mesh item at the scene origin, no drag (the Create tab's Shift-click). Undoable. | `Cone New Unit` |
+| `Cone New Unit` | Adds a 1 m cone as a new mesh item at the work plane's center, no drag (the Create tab's Shift-click). Undoable. | `Cone New Unit` |
 | `Cone Unit` | Adds a 1 m cone to the active mesh at its origin, no drag (the Create tab's Ctrl-click). Undoable. | `Cone Unit` |
 | `Convert to Hard Edges [removeGroups:bool=false]` | Every edge where shading splits joins the HardEdges set; removeGroups deletes the smoothing groups after. Undoable. | `convert to hard edges` |
-| `Cube New Unit` | Adds a 1 m cube as a new mesh item at the scene origin, no drag (the Create tab's Shift-click). Undoable. | `Cube New Unit` |
+| `Cube New Unit` | Adds a 1 m cube as a new mesh item at the work plane's center, no drag (the Create tab's Shift-click). Undoable. | `Cube New Unit` |
 | `Cube Unit` | Adds a 1 m cube to the active mesh at its origin, no drag (the Create tab's Ctrl-click). Undoable. | `Cube Unit` |
-| `Cylinder New Unit` | Adds a 1 m cylinder as a new mesh item at the scene origin, no drag (the Create tab's Shift-click). Undoable. | `Cylinder New Unit` |
+| `Cylinder New Unit` | Adds a 1 m cylinder as a new mesh item at the work plane's center, no drag (the Create tab's Shift-click). Undoable. | `Cylinder New Unit` |
 | `Cylinder Unit` | Adds a 1 m cylinder to the active mesh at its origin, no drag (the Create tab's Ctrl-click). Undoable. | `Cylinder Unit` |
 | `Detriangulate` | Opens Detriangulate. Needs the window. | `Detriangulate` |
 | `Edge Collapse` | Collapses the selected edges. Undoable. | `Edge Collapse` |
@@ -281,7 +281,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `New Vertex` | Opens Create New Vertex. Needs the window. | `New Vertex` |
 | `Open UV Editor` | Texture > Open UV Editor: the UV Editor palette, the selected UV map in its own window; again closes it. Needs the window. | `Open UV Editor` |
 | `Pack UVs` | Opens Pack UVs. Needs the window. | `Pack UVs` |
-| `Plane Item` | Adds a 1 m square plane facing up as a new mesh item at the scene origin, no drag (the Text button's Shift-click, MT5). Undoable. | `Plane Item` |
+| `Plane Item` | Adds a 1 m square plane facing up as a new mesh item at the work plane's center, no drag (the Text button's Shift-click, MT5). Undoable. | `Plane Item` |
 | `Polygon Align` | Makes the selected polygons face the same way. Undoable. | `Polygon Align` |
 | `Polygon Collapse` | Collapses the selected polygons. Undoable. | `Polygon Collapse` |
 | `Polygon Merge` | Merges the selected polygons. Undoable. | `Polygon Merge` |
@@ -307,7 +307,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Smooth Subdivide` | Subdivides the selection once (smooth). Undoable. | `Smooth Subdivide` |
 | `Soften Vertex Normals [mode:vertices\|edges\|polygons\|all=all] [connected:bool=false]` | Takes edges out of the HardEdges set and rebuilds the normal map: mode vertices, edges, polygons, or all. Undoable. | `soften vertex normals mode:all` |
 | `Solid Drill` | Opens Solid Drill (bare poly.solidDrill). Needs the window. | `Solid Drill` |
-| `Sphere New Unit` | Adds a 1 m sphere as a new mesh item at the scene origin, no drag (the Create tab's Shift-click). Undoable. | `Sphere New Unit` |
+| `Sphere New Unit` | Adds a 1 m sphere as a new mesh item at the work plane's center, no drag (the Create tab's Shift-click). Undoable. | `Sphere New Unit` |
 | `Sphere Unit` | Adds a 1 m sphere to the active mesh at its origin, no drag (the Create tab's Ctrl-click). Undoable. | `Sphere Unit` |
 | `Spin Polygon Vertex Indices [offset:int=1]` | Turns the stored point order of each selected polygon by offset (negative the other way); shape unchanged, corner data follows. Undoable. | `spin polygon vertex indices offset:1` |
 | `Spin Quad` | Spins the shared edge of two polygons. Undoable. | `Spin Quad` |
@@ -321,13 +321,13 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Symmetrize Polygons Positive` | Deletes the negative half, mirrors the positive half across and merges the seam. Undoable. | `Symmetrize Polygons Positive` |
 | `Symmetrize Positive` | Copies the positive side over the negative. Undoable. | `Symmetrize Positive` |
 | `Sync Index Order` | Syncs point order to polygon order. Undoable. | `Sync Index Order` |
-| `Teapot Item` | Adds a 1 m Utah Teapot as a new mesh item at the scene origin, no drag (MT6-05). Undoable. | `Teapot Item` |
+| `Teapot Item` | Adds a 1 m Utah Teapot as a new mesh item at the work plane's center, no drag (MT6-05). Undoable. | `Teapot Item` |
 | `Toggle Catmull-Clark` | Toggles Catmull-Clark subdivision on the selection. Undoable. | `Toggle Catmull-Clark` |
 | `Toggle Subdivision` | Toggles subdivision surfaces on the selection. Undoable. | `Toggle Subdivision` |
 | `Toggle Symmetry` | Turns Symmetry off, or back on with the last axis (X the first time). Needs the window. | `Toggle Symmetry` |
 | `Toggle UV Tear Off` | Toggles the shared Tear Off setting for UV transforms. Needs the window. | `Toggle UV Tear Off` |
 | `Toggle Vertex Normal Maps [mode:auto\|on\|off=auto]` | Auto removes the selected meshes' normal maps if they have any, else recreates one; on recreates; off removes. Undoable. | `toggle vertex normal maps` |
-| `Torus New Unit` | Adds a 1 m torus as a new mesh item at the scene origin, no drag (the Create tab's Shift-click). Undoable. | `Torus New Unit` |
+| `Torus New Unit` | Adds a 1 m torus as a new mesh item at the work plane's center, no drag (the Create tab's Shift-click). Undoable. | `Torus New Unit` |
 | `Torus Unit` | Adds a 1 m torus to the active mesh at its origin, no drag (the Create tab's Ctrl-click). Undoable. | `Torus Unit` |
 | `Transfer Normals [world:bool=true]` | Copies normals from the background mesh onto the active mesh at the nearest surface point. Undoable. | `transfer normals` |
 | `Triple` | Triangulates the selected polygons. Undoable. | `Triple` |
