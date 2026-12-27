@@ -20,6 +20,8 @@
 - Tests: `displaced_mesh_tests.rs`, `snapshot_displacement_tests.rs`,
   `tree_relief_tests.rs` (against Cycles' Bump sums) and
   `kit_renderer_hydra_relief_tests.rs` (Storm: brightness of a bumped face
-  within 3 %, outline of a displaced cube).
+  within 3 %, outline of a displaced cube as Cycles draws it).
 - Not carried: displacement inside a Node Material's graph (the notes say
-  so). Not run on the Mac, or with Arnold or 3Delight.
+  so). First Mac renders beside Cycles found and fixed the way points move
+  (blended corner normals). Picture bump in Arnold and 3Delight still differs
+  from Cycles; being looked into.

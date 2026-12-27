@@ -7,11 +7,12 @@
 //! - the triangles are split without rounding them (`SUBDIVISION_LINEAR`
 //!   in operandi_cycles.cpp `build_displaced`), to about a given size in
 //!   the picture, at most a given number of halvings;
-//! - each point moves once, along the normal of the flat triangle it lies
-//!   on (`subd/dice.cpp` `set_vertex`), by the height in the item's own
-//!   space (`NODE_NORMAL_MAP_OBJECT`). On an edge between triangles Cycles
-//!   keeps the normal of whichever it diced last; here it is their
-//!   average, so both sides of an edge look alike;
+//! - each point moves once, by the height in the item's own space
+//!   (`NODE_NORMAL_MAP_OBJECT`), along a normal blended across the
+//!   triangle from the averaged normals at its corners before the split,
+//!   even where the surface shades flat (`Mesh::add_vertex_normals`,
+//!   `subd/interpolation.cpp`, `shader_setup_from_displace`). So a cube
+//!   bulges and stays closed;
 //! - a point's height is read with the texture coordinates of the first
 //!   triangle using it, so a UV seam stays closed;
 //! - the moved triangles shade by their own new normals.
@@ -107,8 +108,7 @@ pub fn displace(mesh: &CornerMesh, dice: &Dice, heights: &Heights) -> Result<Cor
             break;
         }
     }
-    let normals = point_normals(&fine.points, &fine.triangles);
-    let moved = moved_points(&fine, &normals, heights);
+    let moved = moved_points(&fine, heights);
     Ok(fine.finish(moved))
 }
 
@@ -139,6 +139,9 @@ fn point_normals(points: &[DVec3], triangles: &[[u32; 3]]) -> Vec<DVec3> {
 /// The mesh while it is being split.
 struct Fine {
     points: Vec<DVec3>,
+    /// Which way each point moves: the source's averaged normals, blended
+    /// and so not one long between them.
+    normals: Vec<DVec3>,
     triangles: Vec<[u32; 3]>,
     smooth: Vec<u8>,
     /// Per corner, like the source's; empty for none.
@@ -178,10 +181,12 @@ impl Fine {
             return Err("a triangle names a point past the end of its positions".into());
         }
         let stride = mesh.attributes.len().checked_div(corners).unwrap_or(0);
+        let points: Vec<DVec3> = (0..points as u32)
+            .map(|i| point(&mesh.positions, i))
+            .collect();
         Ok(Self {
-            points: (0..points as u32)
-                .map(|i| point(&mesh.positions, i))
-                .collect(),
+            normals: point_normals(&points, &mesh.triangles),
+            points,
             triangles: mesh.triangles.clone(),
             smooth: if mesh.smooth.len() == mesh.triangles.len() {
                 mesh.smooth.clone()
@@ -218,6 +223,7 @@ impl Fine {
         let count: usize = long.iter().map(|&b| SPLITS[usize::from(b)].len()).sum();
         let mut next = Fine {
             points: std::mem::take(&mut self.points),
+            normals: std::mem::take(&mut self.normals),
             triangles: Vec::with_capacity(count),
             smooth: Vec::with_capacity(count),
             uvs: Vec::with_capacity(if self.uvs.is_empty() { 0 } else { count * 3 }),
@@ -233,6 +239,8 @@ impl Fine {
                 at[3 + k] = *middles.entry((a.min(b), a.max(b))).or_insert_with(|| {
                     let middle = (next.points[a as usize] + next.points[b as usize]) * 0.5;
                     next.points.push(middle);
+                    let normal = (next.normals[a as usize] + next.normals[b as usize]) * 0.5;
+                    next.normals.push(normal);
                     (next.points.len() - 1) as u32
                 });
             }
@@ -296,7 +304,7 @@ impl Fine {
 }
 
 /// Every point moved along its normal by the height there.
-fn moved_points(fine: &Fine, normals: &[DVec3], heights: &Heights) -> Vec<DVec3> {
+fn moved_points(fine: &Fine, heights: &Heights) -> Vec<DVec3> {
     // The first corner on each point: whose UVs and attributes it reads.
     let mut corner = vec![usize::MAX; fine.points.len()];
     for (c, &i) in fine.triangles.iter().flatten().enumerate() {
@@ -308,9 +316,14 @@ fn moved_points(fine: &Fine, normals: &[DVec3], heights: &Heights) -> Vec<DVec3>
     (0..fine.points.len())
         .into_par_iter()
         .map(|i| {
-            let (p, n, c) = (fine.points[i], normals[i], corner[i]);
+            let (p, c) = (fine.points[i], corner[i]);
             if c == usize::MAX {
                 return p; // no triangle uses it
+            }
+            // Where the corners' normals cancel out, the triangle's own.
+            let mut n = fine.normals[i].normalize_or_zero();
+            if n == DVec3::ZERO {
+                n = normal(&fine.points, &fine.triangles[c / 3]);
             }
             let uv = fine.uvs.get(c).copied().unwrap_or_default();
             let at = ShadingPoint {

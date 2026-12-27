@@ -2,8 +2,9 @@
 //! `network` key, docs/guide/src/kits/ors.md): what Hydra renderers draw.
 //!
 //! It is the form USD export writes (`materialx::tree_standard`) plus the
-//! surface's bump (`materialx::network::renderer_network`), so a node that gains a standard
-//! version there reaches renderers with nothing to do here.
+//! surface's bump (`materialx::network::renderer_network`), so a node that
+//! gains a standard version there reaches renderers with nothing to do
+//! here.
 use operandi_core::materialx::network::{self, NetValue, Network};
 use operandi_core::materialx::network_simplify;
 use operandi_core::render_snapshot::absolute;
