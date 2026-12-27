@@ -46,6 +46,9 @@
   an image map leans the right way with straight, mirrored and turned UVs. A
   normal that reads no UVs at all (a constant wired into `normalmap`) gets a
   made-up tangent, which points left on a face towards the camera.
+- USD and MaterialX export name a picture set to Linear or Raw `lin_rec709`,
+  where they named nothing before; `fixtures/usd/conformance/materialx.usda`
+  follows.
 - Tests: `storm_leans_a_normal_map_along_the_uvs`, `storm_blends_a_half_strength_picture`,
   `a_transparent_amount_picture_cuts_the_right_way_round`,
   `storm_draws_a_material_with_more_pictures_than_it_can_read`,
