@@ -639,6 +639,27 @@ print(type(operandi.export_file(r'{}', items=[second], local=True)).__name__)",
 }
 
 #[test]
+fn export_file_without_sync_writes_the_same_file() {
+    let (mut e, _) = triangle();
+    let dir = std::env::temp_dir().join(format!("operandi-unsynced-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (waited, quick) = (dir.join("waited.lwo"), dir.join("quick.lwo"));
+    let code = format!(
+        "import operandi
+operandi.export_file(r'{}', format='lwo3')
+print(type(operandi.export_file(r'{}', format='lwo3', sync=False)).__name__)",
+        waited.display(),
+        quick.display()
+    );
+    assert_eq!(ok(&mut e, &code).trim(), "list");
+    assert_eq!(
+        std::fs::read(&waited).unwrap(),
+        std::fs::read(&quick).unwrap()
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn file_meshes_reads_without_touching_the_scene() {
     let (mut e, _) = triangle();
     let dir = std::env::temp_dir().join(format!("operandi-file-meshes-py-{}", std::process::id()));
