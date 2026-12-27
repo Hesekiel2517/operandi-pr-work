@@ -34,8 +34,7 @@ pub(super) fn standard(scene: &Scene, p: &Principled, name: &str) -> Result<Stan
     let (net, mut left_out) = match whole_graph(scene, p)? {
         Some((net, left_out)) => (net, left_out),
         None => {
-            let (mut net, left_out) =
-                network::renderer_network(scene, &clear_as_opacity(p), name)?;
+            let (mut net, left_out) = network::renderer_network(scene, &clear_as_opacity(p), name)?;
             network_simplify::simplify(&mut net);
             (net, left_out)
         }
