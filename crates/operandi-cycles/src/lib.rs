@@ -21,6 +21,7 @@ mod normal_depth_outputs;
 mod outputs;
 pub mod render_card;
 pub mod render_device;
+pub mod section_cut;
 pub mod snapshot;
 mod surface_export;
 pub mod volumes;

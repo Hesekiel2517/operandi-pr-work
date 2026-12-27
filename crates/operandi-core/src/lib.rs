@@ -103,7 +103,7 @@ pub(crate) use commands::{
     document_state, history_completion, history_policy, history_settings, session_ownership,
     undo_history, undo_memory,
 };
-mod slicing;
+pub mod slicing;
 pub use slicing::add_loop_split::add_loop_with;
 #[allow(unused_imports)]
 pub use slicing::{
