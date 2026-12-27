@@ -725,7 +725,7 @@ pub fn pieces(
             .get(&r.id)
             .and_then(|g| g.get("value"))
             .or_else(|| r.grads.get("value"))
-            .and_then(|e| extras.envelopes.get(e));
+            .and_then(|g| extras.envelopes.get(&g.envelope));
         let (Some(driver), Some(env)) = (driver, env) else {
             leave("channel relationships with no driver or curve".into());
             continue;

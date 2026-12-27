@@ -107,10 +107,11 @@ fn read_by_extension(
         if ext == "lxo" {
             let mut go = |_: &str| true;
             let mut control = operandi_core::lxo::Control::new(&mut go);
+            control.picture_size = picture_size;
             let candidate =
                 operandi_core::lxo::load(path, &mut control).map_err(|e| e.to_string())?;
             let notes = if candidate.report.rejected_groups.is_empty() {
-                Vec::new()
+                candidate.report.layers_left_out().into_iter().collect()
             } else {
                 vec![candidate.report.summary()]
             };
@@ -130,6 +131,11 @@ fn read_by_extension(
             crate::preset_browser::folder_name(path)
         ))
     }
+}
+
+/// A picture's size in pixels, for the LXO reader.
+pub(crate) fn picture_size(path: &Path) -> Option<(u32, u32)> {
+    image::image_dimensions(path).ok()
 }
 
 /// How many materials the note names before it only counts the rest, so the

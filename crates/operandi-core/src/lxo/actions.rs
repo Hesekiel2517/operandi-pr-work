@@ -4,6 +4,7 @@
 //! until the next `ITEM`. A `CHAN` is the channel-name index, the type
 //! word, the envelope index (0 when not keyed) and the value.
 use super::phase1::Value;
+use super::preset_items::{KeyTypes, gradient_tail_named};
 use super::wire::{Chunk, Reader};
 use super::{Control, Result};
 use std::collections::BTreeMap;
@@ -18,12 +19,21 @@ pub struct Record {
     pub value: Option<Value>,
 }
 
+/// One gradient curve (`GRAD`): its envelope and how its keys join
+/// (LXP-B07: 0 curve, 1 linear, 2 stepped), with its key and value types.
+#[derive(Clone, Debug, Default)]
+pub struct Grad {
+    pub envelope: u32,
+    pub interpolation: Option<u32>,
+    pub types: Option<KeyTypes>,
+}
+
 /// One layer: records by item reference ID, then channel name.
 #[derive(Clone, Debug, Default)]
 pub struct Layer {
     pub records: BTreeMap<u32, BTreeMap<String, Record>>,
-    /// Gradient channels (`GRAD`): item → channel → envelope (LXA-110).
-    pub grads: BTreeMap<u32, BTreeMap<String, u32>>,
+    /// Gradient channels (`GRAD`): item → channel → curve (LXA-110).
+    pub grads: BTreeMap<u32, BTreeMap<String, Grad>>,
 }
 
 /// The three default layers (LXA-01; extra user layers are Q-LXA-11).
@@ -150,12 +160,24 @@ pub(super) fn read(
                 };
                 let index = s.vx()? as usize;
                 let envelope = s.vx()?;
-                if let Some(name) = names.get(index) {
-                    layer
-                        .grads
-                        .entry(item)
-                        .or_default()
-                        .insert(name.clone(), envelope);
+                let (interpolation, types, own_name) = gradient_tail_named(&mut s, true, c)
+                    .map_or((None, None, String::new()), |(f, t, n)| (Some(f), t, n));
+                // LXP-B07a: the record's own name counts when its index is 0.
+                let name = if index == 0 && !own_name.is_empty() {
+                    Some(&own_name)
+                } else {
+                    names.get(index)
+                };
+                if let Some(name) = name {
+                    c.charge(name.len() + size_of::<Grad>())?;
+                    layer.grads.entry(item).or_default().insert(
+                        name.clone(),
+                        Grad {
+                            envelope,
+                            interpolation,
+                            types,
+                        },
+                    );
                 }
             }
             // CHNS (strings), PRNT and others

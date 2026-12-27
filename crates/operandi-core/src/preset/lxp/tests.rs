@@ -282,14 +282,13 @@ fn effect_table_round_trips() {
 
 #[test]
 fn default_colour_space_on_a_roughness_map_is_linear() {
-    assert!(reads_linear(Some("(default)"), TextureEffect::Roughness));
-    assert!(reads_linear(Some("(default)"), TextureEffect::Metallic));
-    assert!(!reads_linear(
-        Some("(default)"),
-        TextureEffect::DiffuseColor
-    ));
-    assert!(reads_linear(Some("(none)"), TextureEffect::Normal));
-    assert!(reads_linear(Some("(none)"), TextureEffect::DiffuseColor));
+    use ImageColorspace::{Default, Raw, Srgb};
+    assert_eq!(image_colorspace(None), Some(Default));
+    // Default: linear for number effects, sRGB for colour ones.
+    assert_eq!(image_colorspace(Some("(default)")), Some(Default));
+    assert_eq!(image_colorspace(Some("(none)")), Some(Raw));
+    assert_eq!(image_colorspace(Some("a config:sRGB")), Some(Srgb));
+    assert_eq!(image_colorspace(Some("something else")), None);
 }
 
 #[test]

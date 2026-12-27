@@ -20,6 +20,7 @@ use crate::procedural::{
     ProceduralKind, Variation,
 };
 use crate::process_occlusion::{Occlusion, OcclusionType, Process};
+use crate::render::image_colorspace::ImageColorspace;
 use crate::scene::Scene;
 use crate::shader_tree::{
     BlendMode, Channel, GroupMask, ImageSettings, Layer, MaterialChannels, Node, NodeKind,
@@ -94,8 +95,9 @@ pub fn material_preset(
 }
 
 /// A note line, and whether it changes the look.
-struct Notes {
-    lines: Vec<String>,
+#[derive(Default)]
+pub(crate) struct Notes {
+    pub(crate) lines: Vec<String>,
     look: bool,
 }
 impl Notes {
@@ -659,18 +661,18 @@ pub fn is_colour_effect(effect: TextureEffect) -> bool {
     )
 }
 
-/// §4.2's colour space rule: whether an image is read as linear data.
-/// `(none)` → linear; `(default)` → sRGB for colour effects, linear for
-/// scalar ones (roughness, metallic, bump, masks).
-pub fn reads_linear(colour_space: Option<&str>, effect: TextureEffect) -> bool {
-    match colour_space
-        .map(str::trim)
-        .map(str::to_ascii_lowercase)
-        .as_deref()
-    {
-        Some("(none)") | Some("linear") | Some("raw") => true,
-        Some(s) if s.contains("srgb") => false,
-        _ => !is_colour_effect(effect),
+/// §4.2's colour space rule: a clip's stored colour space as the image's
+/// Colorspace. `(none)` is plain numbers; `(default)`, or none stored, is
+/// sRGB for colour effects and linear for scalar ones, which is our Default.
+/// `None`: a name nothing here says how to read.
+pub(crate) fn image_colorspace(stored: Option<&str>) -> Option<ImageColorspace> {
+    let stored = stored.unwrap_or("").trim().to_ascii_lowercase();
+    match stored.as_str() {
+        "" | "(default)" => Some(ImageColorspace::Default),
+        "(none)" | "raw" => Some(ImageColorspace::Raw),
+        "linear" => Some(ImageColorspace::Linear),
+        s if s.contains("srgb") => Some(ImageColorspace::Srgb),
+        _ => None,
     }
 }
 
@@ -701,7 +703,7 @@ pub(crate) fn blend_mode(m: &PresetItem) -> Option<BlendMode> {
 // ------------------------------------------------------------ layers
 
 /// Layer types §7.2 maps.
-const LAYER_TYPES: [&str; 11] = [
+pub(crate) const LAYER_TYPES: [&str; 11] = [
     "imageMap",
     "constant",
     "gradient",
@@ -1156,7 +1158,7 @@ fn grey_curve(v: &Curve<f64>) -> Curve<[f64; 4]> {
 }
 
 /// The items `id` links to or that link to it, of `kind`.
-fn linked<'a>(items: &'a PresetItems, id: u32, kind: &str) -> Option<&'a PresetItem> {
+pub(crate) fn linked<'a>(items: &'a PresetItems, id: u32, kind: &str) -> Option<&'a PresetItem> {
     let me = items.items.get(&id)?;
     me.links
         .iter()
@@ -1220,11 +1222,11 @@ pub fn resolve_image(
 }
 
 /// A converted layer: its source and the effect it drives.
-struct Made {
-    source: TextureSource,
-    effect: TextureEffect,
-    locator: Option<TextureLocator>,
-    layer: Layer,
+pub(crate) struct Made {
+    pub(crate) source: TextureSource,
+    pub(crate) effect: TextureEffect,
+    pub(crate) locator: Option<TextureLocator>,
+    pub(crate) layer: Layer,
 }
 
 fn locator_of(
@@ -1269,7 +1271,7 @@ fn locator_of(
     if let Some(t) = tile("tileV") {
         l.tiling[1] = t;
     }
-    l.repeat = [num(loc, "repeatU", 1.), num(loc, "repeatV", 1.)];
+    l.repeat = [num(loc, "wrapU", 1.), num(loc, "wrapV", 1.)];
     Some(l)
 }
 
@@ -1322,8 +1324,72 @@ pub(crate) fn layer_of(m: &PresetItem) -> Layer {
     }
 }
 
+/// Between the layer's name and the file in a missing picture's note.
+pub(crate) const MISSING_IMAGE: &str = ": missing image ";
+
+/// An `imageMap` layer's picture and its adjustments (§4.2).
 #[allow(clippy::too_many_arguments)]
-fn make_layer(
+fn image_source(
+    m: &PresetItem,
+    clip: &PresetItem,
+    effect: TextureEffect,
+    search: &ImageSearch,
+    size_of: &dyn Fn(&Path) -> Option<(u32, u32)>,
+    exists: &dyn Fn(&Path) -> bool,
+    scene: &mut Scene,
+    notes: &mut Notes,
+) -> TextureSource {
+    let label = m.label();
+    let file = clip
+        .text("filename")
+        .or_else(|| clip.text("file"))
+        .unwrap_or("")
+        .to_owned();
+    let found = resolve_image(&file, search, exists);
+    let (path, size) = match found.as_ref().and_then(|p| Some((p, size_of(p)?))) {
+        Some((p, s)) => (p.to_string_lossy().into_owned(), s),
+        None => {
+            notes.look(format!("{label}{MISSING_IMAGE}{file}"));
+            // Kept with a placeholder size, so it reads once the
+            // file turns up (§4.2: a "missing image" tile).
+            (file, (1, 1))
+        }
+    };
+    let stored = clip.text("colorspace").or_else(|| clip.text("colorSpace"));
+    let space = image_colorspace(stored).unwrap_or_else(|| {
+        notes.look(format!(
+            "{label}: colour space {} read as Default",
+            stored.unwrap_or_default()
+        ));
+        ImageColorspace::Default
+    });
+    let known = scene.images.len();
+    let image = if path.is_empty() {
+        None
+    } else {
+        scene.image_for_path(&path, size.0, size.1).ok()
+    };
+    let added = scene.images.len() > known;
+    if let Some(entry) = scene.images.iter_mut().find(|i| Some(i.id) == image) {
+        if added {
+            entry.colorspace = space;
+        } else if entry.colorspace != space {
+            // One image entry per file: the first clip's setting stays.
+            notes.look(format!(
+                "{label}: colour space {} read as {}, as another layer has it",
+                space.label(),
+                entry.colorspace.label()
+            ));
+        }
+    }
+    TextureSource::ImageMap {
+        image,
+        settings: Box::new(image_settings(m, effect)),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn make_layer(
     m: &PresetItem,
     items: &PresetItems,
     search: &ImageSearch,
@@ -1352,43 +1418,7 @@ fn make_layer(
         "imageMap" => {
             let clip = linked(items, m.id, "videoStill")
                 .ok_or_else(|| format!("{label}: image map without an image"))?;
-            let file = clip
-                .text("filename")
-                .or_else(|| clip.text("file"))
-                .unwrap_or("")
-                .to_owned();
-            let space = clip.text("colorspace").or_else(|| clip.text("colorSpace"));
-            if reads_linear(space, effect) == is_colour_effect(effect) {
-                // Operandi reads colour maps as sRGB and data as linear.
-                notes.look(format!(
-                    "{label}: colour space {} read as {}",
-                    space.unwrap_or("(default)"),
-                    if is_colour_effect(effect) {
-                        "sRGB"
-                    } else {
-                        "linear"
-                    }
-                ));
-            }
-            let found = resolve_image(&file, search, exists);
-            let (path, size) = match found.as_ref().and_then(|p| Some((p, size_of(p)?))) {
-                Some((p, s)) => (p.to_string_lossy().into_owned(), s),
-                None => {
-                    notes.look(format!("{label}: missing image {file}"));
-                    // Kept with a placeholder size, so it reads once the
-                    // file turns up (§4.2: a "missing image" tile).
-                    (file.clone(), (1, 1))
-                }
-            };
-            let image = if path.is_empty() {
-                None
-            } else {
-                scene.image_for_path(&path, size.0, size.1).ok()
-            };
-            TextureSource::ImageMap {
-                image,
-                settings: Box::new(image_settings(m, effect)),
-            }
+            image_source(m, clip, effect, search, size_of, exists, scene, notes)
         }
         "constant" => TextureSource::Constant {
             color: col(m, "color", [1.; 3]),
@@ -1478,10 +1508,7 @@ pub fn convert_with(
         .values()
         .find(|i| is_material(i))
         .ok_or_else(|| NO_MATERIAL.to_string())?;
-    let mut notes = Notes {
-        lines: Vec::new(),
-        look: false,
-    };
+    let mut notes = Notes::default();
     if items.items.values().filter(|i| is_material(i)).count() > 1 {
         notes.look("only the first material kept");
     }
@@ -1593,37 +1620,32 @@ pub fn convert_with(
     })
 }
 
+/// The gradient input a driver layer feeds.
+pub(crate) fn driver_input(effect: TextureEffect) -> Option<GradientInput> {
+    Some(match effect {
+        TextureEffect::DriverA => GradientInput::DriverA,
+        TextureEffect::DriverB => GradientInput::DriverB,
+        TextureEffect::DriverC => GradientInput::DriverC,
+        TextureEffect::DriverD => GradientInput::DriverD,
+        _ => return None,
+    })
+}
+
 /// Gradients on a dropped driver layer go with it (§7.2).
 fn drop_lost_gradients(
     made: &mut Vec<(&&PresetItem, Made)>,
     dropped: &mut Vec<(PresetItem, String)>,
 ) {
-    let lost_drivers: Vec<TextureEffect> = dropped
+    let lost_drivers: Vec<GradientInput> = dropped
         .iter()
         .filter_map(|(l, _)| match target(l.text("effect").unwrap_or("")) {
-            Target::To { effect, .. }
-                if matches!(
-                    effect,
-                    TextureEffect::DriverA
-                        | TextureEffect::DriverB
-                        | TextureEffect::DriverC
-                        | TextureEffect::DriverD
-                ) =>
-            {
-                Some(effect)
-            }
-            _ => None,
+            Target::To { effect, .. } => driver_input(effect),
+            Target::Drop(_) => None,
         })
         .collect();
-    let driver_input = |e: TextureEffect| match e {
-        TextureEffect::DriverA => GradientInput::DriverA,
-        TextureEffect::DriverB => GradientInput::DriverB,
-        TextureEffect::DriverC => GradientInput::DriverC,
-        _ => GradientInput::DriverD,
-    };
     made.retain(|(l, m)| {
         let gone = matches!(&m.source, TextureSource::Gradient(g)
-            if lost_drivers.iter().any(|d| driver_input(*d) == g.input));
+            if lost_drivers.contains(&g.input));
         if gone {
             dropped.push((
                 (**l).clone(),

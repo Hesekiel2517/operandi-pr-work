@@ -23,7 +23,7 @@
 use super::actions::{Layer, Record};
 use super::anim_import::target;
 use super::phase1::{Extras, RawItem, Value, number, scene_kind};
-use super::shading_import::{self, Shaders};
+use super::shading_import::{self, Converting, Shaders};
 use super::{Control, Report, Result};
 use crate::Scene;
 use crate::channels::Target;
@@ -218,9 +218,15 @@ fn material_values(
             patched.channels.insert(name.clone(), v.clone());
         }
     }
-    let mut notes = Vec::new();
-    let Some(node) = shading_import::convert(&patched, id, base.parent, items, &mut notes, c)?
-    else {
+    // A texture's own picture and locator stay; only the layer's settings
+    // are compared.
+    let mut context = Converting {
+        items,
+        source: &shaders.source,
+        made: &mut shaders.made.clone(),
+        notes: &mut Vec::new(),
+    };
+    let Ok(node) = shading_import::convert(&patched, id, base.parent, &mut context, c)? else {
         return Ok(Vec::new());
     };
     let before = Scene {

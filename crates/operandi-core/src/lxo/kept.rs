@@ -65,7 +65,7 @@ pub(super) fn gather(
         let mut gradients: BTreeMap<String, Vec<[f64; 2]>> = raw
             .grads
             .iter()
-            .filter_map(|(name, env)| Some((name.clone(), curve(env)?)))
+            .filter_map(|(name, g)| Some((name.clone(), curve(&g.envelope)?)))
             .collect();
         let mut keys = BTreeMap::new();
         for layer in [&actions.setup, &actions.scene] {
@@ -83,8 +83,8 @@ pub(super) fn gather(
                     keys.insert(name.clone(), k);
                 }
             }
-            for (name, env) in layer.grads.get(&id).into_iter().flatten() {
-                if let Some(k) = curve(env) {
+            for (name, g) in layer.grads.get(&id).into_iter().flatten() {
+                if let Some(k) = curve(&g.envelope) {
                     gradients.insert(name.clone(), k);
                 }
             }
