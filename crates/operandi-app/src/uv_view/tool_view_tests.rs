@@ -37,7 +37,8 @@ impl Side {
     /// A place in `view` with nothing under it.
     fn empty_in(&self, view: u32) -> Pos2 {
         let r = self.area(view);
-        r.left_bottom() + vec2(60., -60.)
+        // The corner holds the 3D view's axes.
+        pos2(r.center().x, r.bottom() - 60.)
     }
     fn rest(&mut self, at: Pos2) {
         self.frame(vec![Event::PointerMoved(at)]);
@@ -145,8 +146,8 @@ fn every_transform_tool_starts_where_the_pointer_is() {
                 let at = s.empty_in(view);
                 s.rest(at);
                 s.press_key(k);
-                let live = s.a.editor.session.live.as_ref().expect("a tool");
-                assert_eq!(live.tool, tool);
+                let live = s.a.editor.session.live.as_ref();
+                assert_eq!(live.map(|l| l.tool), Some(tool), "{mode:?}: {}", s.a.status);
                 s.works_in(view, &format!("{mode:?} {tool:?}"));
                 let form = LiveFields::form(&s.a, &LiveFields::params(&s.a).unwrap());
                 let has = |label: &str| form.fields().iter().any(|f| f.row.label == label);
