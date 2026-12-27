@@ -938,7 +938,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Next Tool Tab` | Opens the next tool tab to the right, wrapping to the first (Ctrl+Tab). Needs the window. | `Next Tool Tab` |
 | `Node View` | Opens the node view of the selected Material Group, or the group the selected layer is in (Cmd+Shift+N). Needs the window. | `Node View` |
 | `Perspective View` | Perspective view. Needs the window. | `Perspective View` |
-| `Pie: Layouts` | Opens the Layouts pie: each slot shows a layout (Ctrl+`). Needs the window. | `Pie: Layouts` |
+| `Pie: Layouts` | Opens the Layouts pie: each slot shows a layout (Ctrl+Alt+`). Needs the window. | `Pie: Layouts` |
 | `Pie: Panels` | Opens the Panels pie: pops out the Graph Editor, Items, Properties, the Timeline or the Toolbox on its own as a popover (Ctrl+3). Needs the window. | `Pie: Panels` |
 | `Pie: View Direction` | Opens the View Direction pie. Needs the window. | `Pie: View Direction` |
 | `Previous Panel Tab` | Opens the previous tab to the left in the panel under the pointer, wrapping to the last. Needs the window. | `Previous Panel Tab` |

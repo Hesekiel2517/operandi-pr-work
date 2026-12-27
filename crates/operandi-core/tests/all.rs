@@ -250,6 +250,8 @@ mod cone_grid;
 mod cone_numeric;
 #[path = "contour_spec.rs"]
 mod contour_spec;
+#[path = "copy_deformed.rs"]
+mod copy_deformed;
 #[path = "copy_pick.rs"]
 mod copy_pick;
 #[path = "curve_boolean.rs"]
