@@ -338,7 +338,7 @@ fn one_picture_for_colour_and_alpha(net: &mut Network) -> bool {
 }
 
 /// Leaves out the top-level nodes neither the surface nor a graph reads.
-fn prune(net: &mut Network) {
+pub(super) fn prune(net: &mut Network) {
     let mut used = BTreeSet::from([net.terminal.clone()]);
     let mut todo = vec![net.terminal.clone()];
     let wire = |i: &NetInput| match &i.value {

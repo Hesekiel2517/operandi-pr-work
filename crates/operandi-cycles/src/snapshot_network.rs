@@ -51,6 +51,7 @@ pub(super) fn standard(scene: &Scene, p: &Principled, name: &str) -> Result<Stan
                 file(picture).is_some_and(|p| network_simplify::has_no_alpha(Path::new(&p)))
             });
             network_simplify::simplify(&mut net);
+            network_pictures::normals_as_vectors(&mut net);
             (net, notes)
         }
     };
