@@ -285,5 +285,22 @@ mod tests {
             MATERIALX.into(),
         ));
         assert_eq!(metalness(&scene), "Text(\"0.5\")");
+
+        // A Material above the graph covers it (GST-01, GST-02).
+        let graph = (scene.shader_tree.nodes.iter_mut())
+            .find(|n| matches!(n.kind, NodeKind::NodeMaterial(_)))
+            .unwrap();
+        graph.layer.opacity = 1.;
+        let graph = graph.id;
+        let above = (scene.shader_tree)
+            .add(operandi_core::shader_tree::NewLayer::Material, Some(graph))
+            .unwrap();
+        assert_eq!(metalness(&scene), "Text(\"0\")");
+        for node in &mut scene.shader_tree.nodes {
+            if node.id == above {
+                node.layer.opacity = 0.25;
+            }
+        }
+        assert_eq!(metalness(&scene), "Text(\"0.75\")");
     }
 }

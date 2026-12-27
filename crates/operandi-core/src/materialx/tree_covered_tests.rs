@@ -19,7 +19,7 @@ const AT: Point = Point {
 /// The green metal graph as a layer over the default Material.
 fn scene() -> (Scene, NodeId) {
     let mut scene = Scene::default();
-    let graphs = blender().shader_tree.node_graphs.graphs;
+    let graphs = blender().shader_tree.node_graphs.graphs.clone();
     let id = scene.shader_tree.import_node_graphs(graphs, None).unwrap()[0];
     (scene, id)
 }
@@ -121,6 +121,11 @@ fn a_texture_above_a_graph_exports_only_its_effect() {
 fn what_a_graph_works_out_is_mixed_with_the_layer_above() {
     // The Noise Ramp's colour changes over the surface.
     let mut s = Scene::default();
+    s.new_mesh().unwrap();
+    s.items.last_mut().unwrap().mesh =
+        crate::Mesh::box_mesh(glam::DVec3::ZERO, glam::DVec3::ONE, 0)
+            .unwrap()
+            .into();
     let graphs = node_graph::import(
         include_str!("../../../../fixtures/node-graphs/noise_ramp.json"),
         None,
@@ -137,7 +142,7 @@ fn what_a_graph_works_out_is_mixed_with_the_layer_above() {
 #[test]
 fn two_graphs_export_mixed() {
     let (mut s, first) = scene();
-    let mut graphs = blender().shader_tree.node_graphs.graphs;
+    let mut graphs = blender().shader_tree.node_graphs.graphs.clone();
     let node = |g: &mut node_graph::StoredGraph| {
         let text = serde_json::to_string(&g.material).unwrap();
         g.material =
@@ -163,6 +168,11 @@ fn baking_finds_what_a_covering_layer_reads() {
             x.effect = TextureEffect::LayerMask;
         }
     });
+    // A mask sits directly under the layer it masks.
+    let nodes = &mut s.shader_tree.nodes;
+    let node = nodes.remove(nodes.iter().position(|n| n.id == mask).unwrap());
+    let under = nodes.iter().position(|n| n.id == above).unwrap() + 1;
+    nodes.insert(under, node);
     let mut p = surface(&s);
     assert!(p.stack.is_some());
     // Only what the graphs take: the layers under them read it too.
@@ -181,9 +191,13 @@ fn a_covered_materialx_graph_is_not_exported_alone() {
         "<open_pbr_surface name=\"S\" type=\"surfaceshader\"><input name=\"base_color\" type=\"color3\" nodegraph=\"NG\" output=\"out\" /></open_pbr_surface>",
     );
     let id = s.shader_tree.node_graphs.graphs[0].id;
-    s.shader_tree.node_graphs.graphs = stored.shader_tree.node_graphs.graphs;
+    s.shader_tree.node_graphs.graphs = stored.shader_tree.node_graphs.graphs.clone();
     s.shader_tree.node_graphs.graphs[0].id = id;
-    let group = s.shader_tree.get(graph).unwrap().parent.unwrap();
+    // A group of its own, with no Material in it.
+    let group = s.shader_tree.add(NewLayer::Group, None).unwrap();
+    let nodes = &mut s.shader_tree.nodes;
+    nodes.iter_mut().find(|n| n.id == graph).unwrap().parent = Some(group);
+    s.shader_tree.validate().unwrap();
     let exported = |s: &Scene| {
         crate::materialx::export(s, group, &path).unwrap();
         std::fs::read_to_string(&path).unwrap()

@@ -15,7 +15,7 @@ fn new_distance() -> f64 {
 }
 
 /// Two squares with UVs, one over the other.
-fn squares() -> Scene {
+pub(super) fn squares() -> Scene {
     let mut scene = Scene::default();
     for z in [0., 0.5] {
         scene.new_mesh().unwrap();
@@ -28,7 +28,7 @@ fn view() -> View {
     View::perspective(DVec3::new(0., 0., 4.), DVec3::X, DVec3::Y, -DVec3::Z, 0.4)
 }
 
-fn prepared(scene: &Scene) -> (snapshot::Prepared, Vec<RenderMesh>) {
+pub(super) fn prepared(scene: &Scene) -> (snapshot::Prepared, Vec<RenderMesh>) {
     let meshes = scene_meshes(scene).unwrap();
     let settings = final_settings(scene, 64, 48, view(), &[]);
     let names = ["combined".to_owned()];
