@@ -8,7 +8,7 @@
 //! the returned losses. The importer reads every chain written here back
 //! into the same layers (MX-06).
 use crate::openpbr::{self, Kind, Param, Value};
-use crate::shader_eval::Expr;
+use crate::shader_eval::{Expr, UvRead};
 use crate::shader_tree::{
     BlendMode, ImageSettings, MaterialChannels, Node, NodeId, NodeKind, Swizzle, TextureEffect,
     TextureLayer, TextureSource,
@@ -149,24 +149,46 @@ impl Out<'_> {
                 ));
             }
             if l.repeat != [1., 1.] || l.uv_rotation != 0. {
+                let read = if l.measured {
+                    Expr::mesh_uv_about_middle(None, l.repeat, l.uv_rotation).uv_read()?
+                } else {
+                    UvRead {
+                        repeat: l.repeat,
+                        rotation: l.uv_rotation,
+                        ..UvRead::default()
+                    }
+                };
                 let tc = self.fresh("texcoord");
                 let _ = writeln!(self.nodes, "  <texcoord name=\"{tc}\" type=\"vector2\" />");
-                let pl = self.fresh("place2d");
-                let scale = l.repeat.map(|r| if r != 0. { 1. / r } else { 1. });
-                let _ = write!(
-                    self.nodes,
-                    "  <place2d name=\"{pl}\" type=\"vector2\">\n    <input name=\"texcoord\" type=\"vector2\" nodename=\"{tc}\" />\n{}{}  </place2d>\n",
-                    iv(
-                        "scale",
-                        "vector2",
-                        &format!("{}, {}", num(scale[0]), num(scale[1]))
-                    ),
-                    iv("rotate", "float", &num(l.uv_rotation)),
-                );
-                texcoord = Some(pl);
+                texcoord = Some(if read.stretch == [1., 1.] {
+                    self.place2d(&tc, read.repeat, read.rotation, read.offset)
+                } else {
+                    let turned = self.place2d(&tc, read.repeat, read.rotation, [0., 0.]);
+                    self.place2d(&turned, read.stretch, 0., read.offset)
+                });
             }
         }
         texcoord
+    }
+
+    /// A place2d of `of`: repeated, turned, then moved by `offset`.
+    fn place2d(&mut self, of: &str, repeat: [f64; 2], degrees: f64, offset: [f64; 2]) -> String {
+        let pl = self.fresh("place2d");
+        let pair = |v: [f64; 2]| format!("{}, {}", num(v[0]), num(v[1]));
+        // place2d divides by its scale and takes its offset away.
+        let scale = repeat.map(|r| if r != 0. { 1. / r } else { 1. });
+        let moved = if offset == [0., 0.] {
+            String::new()
+        } else {
+            iv("offset", "vector2", &pair(offset.map(|o| 0. - o)))
+        };
+        let _ = write!(
+            self.nodes,
+            "  <place2d name=\"{pl}\" type=\"vector2\">\n    <input name=\"texcoord\" type=\"vector2\" nodename=\"{of}\" />\n{}{}{moved}  </place2d>\n",
+            iv("scale", "vector2", &pair(scale)),
+            iv("rotate", "float", &num(degrees)),
+        );
+        pl
     }
 
     /// `last` with the channels in `flips` inverted.
@@ -286,7 +308,18 @@ impl Out<'_> {
             );
             last = inv;
         }
-        let scale = s.brightness * factor;
+        // Measured Brightness adds; before the marker it multiplied.
+        let added = if s.measured { s.brightness - 1. } else { 0. };
+        if added != 0. {
+            let a = self.fresh("add");
+            let _ = write!(
+                self.nodes,
+                "  <add name=\"{a}\" type=\"{last_ty}\">\n    <input name=\"in1\" type=\"{last_ty}\" nodename=\"{last}\" />\n{}  </add>\n",
+                iv("in2", "float", &num(added))
+            );
+            last = a;
+        }
+        let scale = if s.measured { 1. } else { s.brightness } * factor;
         if (scale - 1.).abs() > 1e-9 {
             let m = self.fresh("multiply");
             let _ = write!(

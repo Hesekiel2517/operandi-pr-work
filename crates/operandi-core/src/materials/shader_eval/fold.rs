@@ -507,6 +507,34 @@ fn curve_value(
 
 /// A procedural texture's value and alpha: its pattern over the texture's
 /// placement, through its zones and per-cell variation.
+/// Bias, then Gain, of a value in 0..1 as the measured Weave takes them
+/// (LTL-61): 0.5 leaves it as it is, more Gain is more contrast.
+fn measured_bias_gain(mut v: Expr, bias: f64, gain: f64) -> Expr {
+    const EDGE: f64 = 1e-6;
+    let over = |a: Expr, b: Expr| Expr::mix(Mix::Divide, Expr::scalar(1.), a, b);
+    let line =
+        |v: Expr, k: f64, c: f64| Expr::plus(Expr::times(v, Expr::scalar(k)), Expr::scalar(c));
+    if bias != 0.5 {
+        // v / (k (1 - v) + 1)
+        let k = 1. / bias.clamp(EDGE, 1. - EDGE) - 2.;
+        v = over(v.clone(), line(v, -k, k + 1.));
+    }
+    if gain != 0.5 {
+        // Below the middle v / (k (1 - 2v) + 1), above it the same turned
+        // about the middle.
+        let k = 1. / (1. - gain.clamp(EDGE, 1. - EDGE)) - 2.;
+        let low = over(v.clone(), line(v.clone(), -2. * k, k + 1.));
+        let high = over(
+            line(v.clone(), -2. * k - 1., k),
+            line(v.clone(), -2. * k, k - 1.),
+        );
+        let upper = Expr::Facing(Box::new(Expr::plus(v, Expr::scalar(-0.5))), 0);
+        v = Expr::mix(Mix::Blend, upper, low, high);
+    }
+    v
+}
+
+/// A procedural texture's value and coverage.
 fn procedural_value(
     p: &crate::procedural::Procedural,
     color: bool,
@@ -546,6 +574,11 @@ fn procedural_value(
         }
     } else if z.bias == 0.5 && z.gain == 0.5 {
         raw
+    } else if matches!(
+        p.pattern,
+        crate::procedural::Pattern::Weave { measured: true, .. }
+    ) {
+        Expr::one_minus(measured_bias_gain(Expr::one_minus(raw), z.bias, z.gain))
     } else {
         Expr::BiasGain(Box::new(raw), z.bias, z.gain)
     };
@@ -639,15 +672,20 @@ fn texture_value(
             Some(vec![f])
         })
         .flatten();
+    let place = if matches!(t.source, TextureSource::ImageMap { .. }) {
+        Placement::of_picture
+    } else {
+        Placement::of
+    };
     let placement = match &scaled {
-        Some(frames) => Placement::of(
+        Some(frames) => place(
             t,
             &Context {
                 locators: frames,
                 ..ctx.clone()
             },
         ),
-        None => Placement::of(t, ctx),
+        None => place(t, ctx),
     };
     let (value, alpha) = match &t.source {
         TextureSource::Gradient(g) => gradient_value(g, t, color, below, ctx),
@@ -690,7 +728,7 @@ fn texture_value(
             image: Some(id),
             settings,
         } => {
-            // Solid: an image has no 3D form; the layer is transparent.
+            // A Solid from before the measurements shows no picture.
             let lookups = placement.image_lookups()?;
             let mut values = Vec::new();
             let mut alphas = Vec::new();
@@ -753,9 +791,10 @@ pub(crate) fn srgb_coverage(alpha: Expr) -> Expr {
 }
 
 /// An Image Map's value and coverage after its adjustments (G-05), in
-/// this order (provisional, ST-Q14): swizzle, alpha mode, per-channel
-/// invert, gamma, brightness, contrast, clamp; then, for scalar effects,
-/// the luminance mapped from Low (black) to High (white).
+/// this order: swizzle, alpha mode, gamma, per-channel invert, Low and
+/// High Value, contrast, brightness, clamp (LTL-33, 34, 94). Scalar effects
+/// take the luminance. Settings from before the measurements keep theirs
+/// (`adjusted_as_before`).
 fn image_value(lookup: ImageLookup, s: &ImageSettings, color: bool, below: &Below) -> (Expr, Expr) {
     let rgb = Expr::ImageColor(Box::new(lookup.clone()));
     let image_alpha = Expr::ImageAlpha(Box::new(lookup));
@@ -787,6 +826,50 @@ fn image_value(lookup: ImageLookup, s: &ImageSettings, color: bool, below: &Belo
             Expr::scalar(1.)
         }
     };
+    if s.measured {
+        c = gamma_corrected(c, s, below);
+        c = channels_inverted(c, s);
+        c = low_to_high(c, s, below);
+        c = contrasted(c, s, below);
+        let brightness = below.drive("texture.brightness");
+        if brightness.is_some() || s.brightness != 1. {
+            let b = brightness.unwrap_or(Expr::scalar(s.brightness));
+            c = Expr::plus(c, Expr::plus(b, Expr::scalar(-1.)));
+        }
+        c = clamped(c, s);
+        let value = if color { c } else { Expr::luma(c) };
+        return (value, alpha);
+    }
+    adjusted_as_before(c, alpha, s, color, below)
+}
+
+/// The adjustments of scenes saved before they were measured: invert,
+/// gamma, brightness (a multiplier), contrast, clamp; then Low and High
+/// Value on scalar effects only.
+fn adjusted_as_before(
+    mut c: Expr,
+    alpha: Expr,
+    s: &ImageSettings,
+    color: bool,
+    below: &Below,
+) -> (Expr, Expr) {
+    c = channels_inverted(c, s);
+    c = gamma_corrected(c, s, below);
+    // NE-03: Gamma, Brightness and Contrast may come from free nodes.
+    if let Some(b) = below.drive("texture.brightness") {
+        c = Expr::times(c, b);
+    } else if s.brightness != 1. {
+        c = Expr::times(c, Expr::scalar(s.brightness));
+    }
+    c = contrasted(c, s, below);
+    c = clamped(c, s);
+    if color {
+        return (c, alpha);
+    }
+    (low_to_high(Expr::luma(c), s, below), alpha)
+}
+
+fn channels_inverted(mut c: Expr, s: &ImageSettings) -> Expr {
     let flips = [s.invert_red, s.invert_green, s.invert_blue];
     if flips.iter().all(|&f| f) {
         c = Expr::one_minus(c);
@@ -801,10 +884,11 @@ fn image_value(lookup: ImageLookup, s: &ImageSettings, color: bool, below: &Belo
         );
         c = Expr::plus(c, Expr::times(m, away));
     }
-    // NE-03: Gamma, Brightness and Contrast may come from free nodes.
+    c
+}
+
+fn gamma_corrected(mut c: Expr, s: &ImageSettings, below: &Below) -> Expr {
     let gamma = below.drive("texture.gamma");
-    let brightness = below.drive("texture.brightness");
-    let contrast = below.drive("texture.contrast");
     // Gamma brightens above 1, as a display gamma does.
     if let Some(g) = gamma {
         use crate::shader_func::{Func, MathOp};
@@ -817,24 +901,29 @@ fn image_value(lookup: ImageLookup, s: &ImageSettings, color: bool, below: &Belo
     } else if s.gamma > 0. {
         c = Expr::gamma(c, 1. / s.gamma);
     }
-    if let Some(b) = brightness {
-        c = Expr::times(c, b);
-    } else if s.brightness != 1. {
-        c = Expr::times(c, Expr::scalar(s.brightness));
-    }
+    c
+}
+
+fn contrasted(mut c: Expr, s: &ImageSettings, below: &Below) -> Expr {
+    let contrast = below.drive("texture.contrast");
     if contrast.is_some() || s.contrast != 1. {
         let k = contrast.unwrap_or(Expr::scalar(s.contrast));
         let centred = Expr::mix(Mix::Subtract, Expr::scalar(1.), c, Expr::scalar(0.5));
         c = Expr::plus(Expr::times(centred, k), Expr::scalar(0.5));
     }
+    c
+}
+
+fn clamped(mut c: Expr, s: &ImageSettings) -> Expr {
     if s.clamp {
         let low = Expr::mix(Mix::Lighten, Expr::scalar(1.), c, Expr::scalar(0.));
         c = Expr::mix(Mix::Darken, Expr::scalar(1.), low, Expr::scalar(1.));
     }
-    if color {
-        return (c, alpha);
-    }
-    let mut v = Expr::luma(c);
+    c
+}
+
+/// Black to Low Value, white to High Value.
+fn low_to_high(mut v: Expr, s: &ImageSettings, below: &Below) -> Expr {
     let low = below.drive("texture.low_value");
     let high = below.drive("texture.high_value");
     if low.is_some() || high.is_some() {
@@ -849,7 +938,7 @@ fn image_value(lookup: ImageLookup, s: &ImageSettings, color: bool, below: &Belo
             Expr::scalar(s.low_value),
         );
     }
-    (v, alpha)
+    v
 }
 
 /// Redoes the texture layer just folded, `prev`, with its value adjusted by
@@ -1419,3 +1508,7 @@ impl ShaderTree {
         m
     }
 }
+
+#[cfg(test)]
+#[path = "measured_tests.rs"]
+mod measured_tests;

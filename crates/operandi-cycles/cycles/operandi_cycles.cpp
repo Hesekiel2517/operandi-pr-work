@@ -682,6 +682,30 @@ struct PatternBuilder {
     graph->connect(vector, v->input("Vector"));
     return v;
   }
+  /* procedural.rs yarn_height, for one direction of yarn */
+  Val yarn(Val across, Val along, float over, float width, float roundness)
+  {
+    Val cell = floor_(across);
+    Val t = mul(abs_(sub(sub(across, cell), c(0.5f))),
+                c(1.0f / std::max(width * 0.5f, 1e-6f)));
+    Val on = op(NODE_MATH_LESS_THAN, t, c(1.0f));
+    Val odd = sub(cell, mul(c(2.0f), floor_(mul(cell, c(0.5f)))));
+    Val wave = mul(madd(odd, -2.0f * over, over),
+                   op(NODE_MATH_SINE, mul(along, c(float(M_PI)))));
+    const float inv_round = 1.0f / std::max(roundness, 1e-6f);
+    Val s = max_(madd(t, inv_round, (roundness - 1.0f) * inv_round), c(0.0f));
+    Val edge = sub(c(1.0f), op(NODE_MATH_SQRT, max_(sub(c(1.0f), mul(s, s)), c(0.0f))));
+    Val height = add(madd(wave, 0.25f, 0.75f), mul(edge, c(-roundness * width)));
+    return mul(on, height);
+  }
+  /* procedural.rs yarn_height */
+  Val yarn_height(Val u, Val v, float width, float roundness)
+  {
+    Val pu = mul(u, c(10.0f)), pv = mul(v, c(10.0f));
+    Val upright = yarn(pu, pv, 1.0f, width, roundness);
+    Val flat = yarn(pv, pu, -1.0f, width, roundness);
+    return max_(max_(upright, flat), c(0.0f));
+  }
   /* procedural.rs weave_shade */
   Val weave_shade(Val u, Val v, float width, float roundness)
   {
@@ -956,7 +980,8 @@ struct PatternBuilder {
         break;
       }
       case 7: /* Weave */
-        t = sub(c(1.0f), weave_shade(u, v, p[2], p[3]));
+        t = sub(c(1.0f),
+                p[4] > 0.5f ? yarn_height(u, v, p[2], p[3]) : weave_shade(u, v, p[2], p[3]));
         break;
       case 8: { /* Gabor Noise: Cycles' Gabor Texture, 2D in the plane */
         GaborTextureNode *g = graph->create_node<GaborTextureNode>();

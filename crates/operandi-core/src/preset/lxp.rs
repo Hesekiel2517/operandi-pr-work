@@ -709,13 +709,14 @@ pub(crate) fn blend_mode(m: &PresetItem) -> Option<BlendMode> {
 // ------------------------------------------------------------ layers
 
 /// Layer types §7.2 maps.
-pub(crate) const LAYER_TYPES: [&str; 11] = [
+pub(crate) const LAYER_TYPES: [&str; 12] = [
     "imageMap",
     "constant",
     "gradient",
     "noise",
     "cellular",
     "wood",
+    "weave",
     "grid",
     "checker",
     "dots",
@@ -786,6 +787,7 @@ pub fn procedural(m: &PresetItem) -> Option<Procedural> {
         "noise" => ProceduralKind::Noise,
         "cellular" => ProceduralKind::Cellular,
         "wood" => ProceduralKind::Wood,
+        "weave" => ProceduralKind::Weave,
         "grid" => ProceduralKind::Grid,
         "checker" => ProceduralKind::Checker,
         "dots" => ProceduralKind::Dots,
@@ -833,6 +835,15 @@ pub fn procedural(m: &PresetItem) -> Option<Procedural> {
             amplitude_ratio: num(m, "ampRatio", amplitude_ratio),
             smooth_tops: num(m, "smoothTops", smooth_tops),
             variation: variation(m),
+        },
+        Pattern::Weave {
+            yarn_width,
+            roundness,
+            measured,
+        } => Pattern::Weave {
+            yarn_width: num(m, "yarnWidth", yarn_width),
+            roundness: num(m, "roundness", roundness),
+            measured,
         },
         Pattern::Wood {
             ring_scale,

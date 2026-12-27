@@ -666,7 +666,7 @@ fn locator_and_picture_settings_come_in() {
 /// LTL-17: a picture whose locator is on Solid shows as on Cubic; a pattern
 /// stays solid.
 #[test]
-fn a_solid_picture_shows_as_cubic() {
+fn a_solid_picture_comes_in_measured() {
     let mut f = File::with_paint();
     f.item("txtrLocator", "", 21, &[], &[]);
     let clip = [("filename", T("a.png"))];
@@ -678,7 +678,11 @@ fn a_solid_picture_shows_as_cubic() {
     let links = [("parent", 3, 2), ("shadeLoc", 23, 0)];
     f.item("checker", "Squares", 11, &links, &effect);
     let c = f.import();
-    assert_eq!(locator(&c, "Photo").1.projection, Projection::Cubic);
+    // Stays on Solid, which draws a picture as Cubic does
+    // (materials/shader_eval/measured_tests.rs).
+    let photo = &locator(&c, "Photo").1;
+    assert_eq!(photo.projection, Projection::Solid);
+    assert!(photo.measured);
     assert_eq!(locator(&c, "Squares").1.projection, Projection::Solid);
 }
 
@@ -828,7 +832,6 @@ fn what_cannot_come_in_is_listed() {
         &[("effect", T("layerMask"))],
     );
     f.item("val.made.up", "Fancy 2", 14, &[("parent", 3, 5)], &effect);
-    f.item("weave", "Cloth", 15, &[("parent", 3, 6)], &effect);
     f.item(
         "constant",
         "Flat",
@@ -870,7 +873,6 @@ fn what_cannot_come_in_is_listed() {
             "constant layers from the Render tree (working on a layer",
             1,
         ),
-        ("weave layers from the Render tree", 1),
         ("Flatness", 1),
         ("mask layers from the Render tree (limited to an item", 1),
         ("noise layers from the Render tree (inside a layer", 1),
@@ -1097,4 +1099,36 @@ fn pictures_are_found_beside_the_scene_or_where_it_saw_them() {
     e.dispatch(Command::Undo).unwrap();
     assert!(e.scene == before);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// LTL-61, LTL-61b: a Weave comes in with its two settings and draws the
+/// measured way.
+#[test]
+fn a_weave_comes_in() {
+    let mut f = File::with_paint();
+    let set = [
+        ("effect", T("diffColor")),
+        ("yarnWidth", N(0.6)),
+        ("roundness", N(0.25)),
+    ];
+    f.item_with("weave", "Cloth", 10, &[("parent", 3, 1)], &set, &[]);
+    let records = [
+        f.record("yarnWidth", &N(0.6)),
+        f.record("roundness", &N(0.25)),
+    ];
+    f.action("setup", 80, 10, &records);
+    let c = f.import();
+    let TextureSource::Procedural(p) = &texture(&c, "Cloth").source else {
+        panic!("a weave");
+    };
+    let Pattern::Weave {
+        yarn_width,
+        roundness,
+        measured,
+    } = p.pattern
+    else {
+        panic!("a weave, not {:?}", p.pattern);
+    };
+    assert!((yarn_width - 0.6).abs() < 1e-6 && (roundness - 0.25).abs() < 1e-6);
+    assert!(measured);
 }

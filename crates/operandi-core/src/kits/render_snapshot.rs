@@ -582,7 +582,7 @@ pub enum Param {
     Flag(bool),
     Number(f64),
     Colour([f64; 3]),
-    Image(ImageRead),
+    Image(Box<ImageRead>),
 }
 
 /// A parameter read from an image.
@@ -594,6 +594,9 @@ pub struct ImageRead {
     pub uv: Option<String>,
     /// UV repeat u, v and rotation in degrees.
     pub transform: [f64; 3],
+    /// Added to the UVs after `transform` (absent: nothing).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<[f64; 2]>,
     /// `srgb` (colour: decode to linear), `linear` (float files) or `raw`
     /// (data, read as it is).
     pub colour_space: String,

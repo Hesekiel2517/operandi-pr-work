@@ -26,6 +26,7 @@ use super::texture_set::{MapKind, MapName, ResolutionChoice, TextureSet, parse_m
 use super::{Preset, PresetCredit, PresetHeader, PresetKind};
 use crate::node_graph_reader::{GraphMaterial, GraphNode, SocketRef};
 use crate::shader_eval::SPECULAR_IOR;
+use crate::shader_eval::UvRead;
 use crate::shader_tree::{
     BlendMode, Filtering, GroupMask, ImageSettings, Layer, MaterialChannels, NewLayer, Node,
     NodeKind, ShaderTree, Swizzle, TextureEffect, TextureLayer, TextureSource,
@@ -1023,10 +1024,13 @@ fn build(
         if let Some((low, high)) = l.range {
             settings.low_value = low;
             settings.high_value = high;
+            settings.measured = false;
         }
         if l.multiply != 1. {
             if colour_space(l.effect) == ColourSpace::Srgb {
                 settings.brightness = l.multiply;
+                // A multiplier here, not an amount added.
+                settings.measured = false;
             } else {
                 settings.high_value *= l.multiply;
                 settings.low_value *= l.multiply;
@@ -1109,6 +1113,12 @@ fn build(
                         repeat: a.mapping.repeat,
                         uv_rotation: a.mapping.rotation,
                         tiling: [tiling, tiling],
+                        // The graph repeats and turns about (0, 0).
+                        measured: UvRead::is_about_middle(
+                            a.mapping.repeat,
+                            a.mapping.rotation,
+                            [0., 0.],
+                        ),
                         ..TextureLocator::new(crate::shader_tree::Projection::UvMap)
                     },
                 )?;

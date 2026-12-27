@@ -269,7 +269,8 @@ Each value is a number, an RGB triple, or an **image read**:
 |---|---|
 | `image` | The file's absolute path, also listed in `images`. |
 | `uv` | The UV set, `null` for the mesh's own (`default`). |
-| `transform` | UV repeat u, repeat v, rotation in degrees. |
+| `transform` | UV repeat u, repeat v, rotation in degrees, about (0, 0). |
+| `offset` | Optional: u and v added after `transform`. A picture repeated or turned about its middle has one. |
 | `colour_space` | `srgb` for colour parameters (decode 8- and 16-bit files from sRGB; float files are already linear), `raw` for data (read the numbers as they are). |
 | `channel` | `rgb`, `alpha`, `luma`, `r`, `g` or `b`. |
 | `wrap` | `repeat`, `mirror`, `extend` or `clip`. |

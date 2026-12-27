@@ -95,6 +95,18 @@ const BOX_SIDES: [FaceSpec; 6] = [
     (2, 1, 5),
 ];
 
+/// `Expr::Planar`'s mirror bits.
+const MIRROR_U: u8 = 1;
+const MIRROR_V: u8 = 2;
+
+/// What a picture's planar projection along X, Y and Z mirrors next to
+/// `texture_locator::planar` (LTL-15, 92): X reads (z, y), Y reads (x, z).
+const MEASURED_PLANES: [u8; 3] = [MIRROR_U, MIRROR_V, 0];
+
+/// What Cubic's negative faces mirror (LTL-16, 93); its positive ones read
+/// as `texture_locator::planar` gives them.
+const CUBIC_BACKS: [u8; 3] = [MIRROR_U, MIRROR_V, MIRROR_U];
+
 /// Several planar faces of the point `of`, mixed by where `normal` points.
 fn faces(
     l: &TextureLocator,
@@ -103,19 +115,120 @@ fn faces(
     list: &[FaceSpec],
     kind: FaceKind,
 ) -> Placement {
+    let face = |&(axis, mirror, face): &FaceSpec| Face {
+        image: planar_expr(of, axis, mirror, 0.5, l.repeat),
+        procedural: planar_expr(of, axis, mirror, 0., [1., 1.]),
+        weight: face_weight_expr(&normal, face, kind),
+    };
     Placement::Faces {
-        faces: list
-            .iter()
-            .map(|&(axis, mirror, face)| Face {
-                image: planar_expr(of, axis, mirror, 0.5, l.repeat),
-                procedural: planar_expr(of, axis, mirror, 0., [1., 1.]),
-                weight: Expr::FaceWeight {
-                    normal: Box::new(normal.clone()),
-                    face,
-                    kind,
-                },
-            })
-            .collect(),
+        faces: list.iter().map(face).collect(),
+        tiling: l.tiling,
+    }
+}
+
+fn face_weight_expr(normal: &Expr, face: u8, kind: FaceKind) -> Expr {
+    Expr::FaceWeight {
+        normal: Box::new(normal.clone()),
+        face,
+        kind,
+    }
+}
+
+/// `placement` with its faces' pictures read at `image(face)`.
+fn with_pictures(placement: Placement, image: impl Fn(usize) -> Expr) -> Placement {
+    let Placement::Faces { mut faces, tiling } = placement else {
+        return placement;
+    };
+    for (i, face) in faces.iter_mut().enumerate() {
+        face.image = image(i);
+    }
+    Placement::Faces { faces, tiling }
+}
+
+/// Cubic as measured (LTL-16, 93): both sides of each axis read the right
+/// way round. One picture read per axis, turned by which side it is on.
+fn measured_cubic(l: &TextureLocator, locator: &Expr, normal: Expr) -> Placement {
+    let placement = faces(l, locator, normal.clone(), &SIDES, FaceKind::Dominant);
+    with_pictures(placement, |i| {
+        let axis = i as u8;
+        Expr::mix(
+            Mix::Blend,
+            Expr::Facing(Box::new(normal.clone()), axis),
+            planar_expr(locator, axis, CUBIC_BACKS[i], 0.5, l.repeat),
+            planar_expr(locator, axis, 0, 0.5, l.repeat),
+        )
+    })
+}
+
+/// Triplanar as measured (LTL-16): each axis reads as Planar does.
+fn measured_triplanar(l: &TextureLocator, locator: &Expr, normal: Expr) -> Placement {
+    let kind = FaceKind::Power(l.triplanar_exponent());
+    with_pictures(faces(l, locator, normal, &SIDES, kind), |i| {
+        planar_expr(locator, i as u8, MEASURED_PLANES[i], 0.5, l.repeat)
+    })
+}
+
+/// Box as measured (LTL-16), in `BOX_SIDES`' order: +X (y, z), +Y (-x, z),
+/// +Z (x, y), -X (-y, z), -Y (x, z), -Z (x, -y).
+fn measured_box(l: &TextureLocator, to_box: &glam::DMat4, normal: Expr) -> Placement {
+    const FLAT: u8 = 2;
+    const READS: [(u8, u8); 6] = [
+        (FLAT, 0),
+        (1, MIRROR_U | MIRROR_V),
+        (2, 0),
+        (FLAT, MIRROR_U),
+        (1, MIRROR_V),
+        (2, MIRROR_V),
+    ];
+    let boxed = Expr::Locator(Box::new(rows3x4(to_box)));
+    // The X faces lie along y and z: the same point with its axes in turn,
+    // so reading it flat gives (y, z).
+    let [x, y, z] = [0, 1, 2].map(|r| to_box.row(r));
+    let turned = glam::DMat4::from_cols(y, z, x, to_box.row(3)).transpose();
+    let turned = Expr::Locator(Box::new(rows3x4(&turned)));
+    with_pictures(
+        faces(l, &boxed, normal, &BOX_SIDES, FaceKind::Signed),
+        |i| {
+            let (axis, mirror) = READS[i];
+            let of = if i % 3 == 0 { &turned } else { &boxed };
+            planar_expr(of, axis, mirror, 0.5, l.repeat)
+        },
+    )
+}
+
+/// Cylindrical and Spherical. The measured Z turns from +Y toward +X
+/// (LTL-15), the other way from X and Y: the point's x and y swapped.
+fn wrapped(l: &TextureLocator, to_locator: &glam::DMat4, spherical: bool) -> Placement {
+    let axis = l.axis.min(2);
+    let wrap = |m: &glam::DMat4, centre, repeat| Expr::Wrap {
+        of: Box::new(Expr::Locator(Box::new(rows3x4(m)))),
+        axis,
+        spherical,
+        centre,
+        repeat,
+    };
+    let [x, y, z] = [0, 1, 2].map(|r| to_locator.row(r));
+    let picture = if l.measured && axis == 2 {
+        glam::DMat4::from_cols(y, x, z, to_locator.row(3)).transpose()
+    } else {
+        *to_locator
+    };
+    Placement::Coords {
+        image: wrap(&picture, 0.5, l.repeat),
+        procedural: wrap(to_locator, 0., [1., 1.]),
+        tiling: l.tiling,
+    }
+}
+
+/// Mesh UVs through the locator's Repeat and UV Rotation.
+fn from_uvs(l: &TextureLocator, map: Option<String>) -> Placement {
+    Placement::Coords {
+        image: if l.measured {
+            Expr::mesh_uv_about_middle(map.clone(), l.repeat, l.uv_rotation)
+        } else {
+            Expr::mesh_uv(map.clone(), l.repeat, l.uv_rotation)
+        },
+        procedural: Expr::mesh_uv(map, l.repeat, 0.),
         tiling: l.tiling,
     }
 }
@@ -124,12 +237,19 @@ fn faces(
 fn planar(l: &TextureLocator, locator: &Expr, normal: impl Fn() -> Expr) -> Placement {
     use crate::texture_locator::FrontCulling as C;
     let axis = l.axis.min(2);
-    let mut image = planar_expr(locator, axis, 0, 0.5, l.repeat);
+    // As measured, X and Y read mirrored and Planar has no repeats
+    // (LTL-14, 15).
+    let (own, repeat) = if l.measured {
+        (MEASURED_PLANES[usize::from(axis)], [1., 1.])
+    } else {
+        (0, l.repeat)
+    };
+    let mut image = planar_expr(locator, axis, own, 0.5, repeat);
     let mut procedural = planar_expr(locator, axis, 0, 0., [1., 1.]);
     let flip = match l.front_culling {
-        C::FlipBackfacing => 3,
-        C::FlipUBackfacing => 1,
-        C::FlipVBackfacing => 2,
+        C::FlipBackfacing => MIRROR_U | MIRROR_V,
+        C::FlipUBackfacing => MIRROR_U,
+        C::FlipVBackfacing => MIRROR_V,
         C::ProjectThrough | C::CullBackfacing => 0,
     };
     if flip != 0 {
@@ -139,7 +259,7 @@ fn planar(l: &TextureLocator, locator: &Expr, normal: impl Fn() -> Expr) -> Plac
             Mix::Blend,
             back.clone(),
             image,
-            planar_expr(locator, axis, flip, 0.5, l.repeat),
+            planar_expr(locator, axis, own ^ flip, 0.5, repeat),
         );
         procedural = Expr::mix(
             Mix::Blend,
@@ -181,19 +301,10 @@ impl Placement {
             },
             P::Planar => planar(l, &locator, normal),
             p @ (P::Cylindrical | P::Spherical) => {
-                let wrap = |centre, repeat| Expr::Wrap {
-                    of: Box::new(locator.clone()),
-                    axis,
-                    spherical: p == P::Spherical,
-                    centre,
-                    repeat,
-                };
-                Placement::Coords {
-                    image: wrap(0.5, l.repeat),
-                    procedural: wrap(0., [1., 1.]),
-                    tiling: l.tiling,
-                }
+                wrapped(l, &frame.world_to_locator, p == P::Spherical)
             }
+            P::Cubic if l.measured => measured_cubic(l, &locator, normal()),
+            P::Triplanar if l.measured => measured_triplanar(l, &locator, normal()),
             P::Cubic => faces(l, &locator, normal(), &SIDES, FaceKind::Dominant),
             P::Triplanar => {
                 let kind = FaceKind::Power(l.triplanar_exponent());
@@ -201,9 +312,13 @@ impl Placement {
             }
             P::Box => {
                 // World aligned: the locator's position and Size only.
-                let boxed = Expr::Locator(Box::new(rows3x4(&frame.world_to_box)));
                 let n = Expr::Normal(Box::new(rows3x3(&frame.normal_to_space)));
-                faces(l, &boxed, n, &BOX_SIDES, FaceKind::Signed)
+                if l.measured {
+                    measured_box(l, &frame.world_to_box, n)
+                } else {
+                    let boxed = Expr::Locator(Box::new(rows3x4(&frame.world_to_box)));
+                    faces(l, &boxed, n, &BOX_SIDES, FaceKind::Signed)
+                }
             }
             P::LightProbe => Placement::Coords {
                 image: Expr::Probe {
@@ -234,20 +349,24 @@ impl Placement {
                     tiling: l.tiling,
                 }
             }
-            P::ImplicitUv => {
-                let map = Some(crate::texture_locator::IMPLICIT_UV_MAP.to_owned());
-                Placement::Coords {
-                    image: Expr::mesh_uv(map.clone(), l.repeat, l.uv_rotation),
-                    procedural: Expr::mesh_uv(map, l.repeat, 0.),
-                    tiling: l.tiling,
-                }
-            }
+            P::ImplicitUv => from_uvs(l, Some(crate::texture_locator::IMPLICIT_UV_MAP.to_owned())),
             // UV Map, and Front without a usable camera.
-            _ => Placement::Coords {
-                image: Expr::mesh_uv(l.uv_map.clone(), l.repeat, l.uv_rotation),
-                procedural: Expr::mesh_uv(l.uv_map.clone(), l.repeat, 0.),
-                tiling: l.tiling,
-            },
+            _ => from_uvs(l, l.uv_map.clone()),
+        }
+    }
+    /// Where a layer's picture lands: `of`, but a measured Solid shows it
+    /// as Cubic does (LTL-17, 93).
+    pub fn of_picture(t: &TextureLayer, ctx: &Context) -> Placement {
+        let placement = Placement::of(t, ctx);
+        let frame = t
+            .locator
+            .and_then(|id| ctx.locators.iter().find(|f| f.id == id));
+        match (&placement, frame) {
+            (Placement::Solid { point, .. }, Some(f)) if f.settings.measured => {
+                let normal = Expr::Normal(Box::new(rows3x3(&f.normal_to_locator)));
+                measured_cubic(&f.settings, point, normal)
+            }
+            _ => placement,
         }
     }
     /// The coordinates a procedural texture reads (the first face's for

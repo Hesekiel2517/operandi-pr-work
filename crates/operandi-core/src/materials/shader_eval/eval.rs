@@ -1,12 +1,127 @@
 //! Evaluating shader expressions at a shading point, and blending layers.
 use super::*;
 
+/// How a vector reads mesh UVs: repeated, turned, stretched, then moved.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UvRead {
+    /// `None` is the mesh's first UV map.
+    pub map: Option<String>,
+    pub repeat: [f64; 2],
+    /// Degrees about (0, 0).
+    pub rotation: f64,
+    /// A second repeat after the turn, about (0, 0): only where the two
+    /// differ, which most formats have no place for.
+    pub stretch: [f64; 2],
+    pub offset: [f64; 2],
+}
+
+impl Default for UvRead {
+    fn default() -> Self {
+        Self {
+            map: None,
+            repeat: [1., 1.],
+            rotation: 0.,
+            stretch: [1., 1.],
+            offset: [0., 0.],
+        }
+    }
+}
+
+impl UvRead {
+    pub fn apply(&self, uv: [f64; 2]) -> [f64; 2] {
+        let turned = crate::texture_locator::uv_transform(uv, self.repeat, self.rotation);
+        [0, 1].map(|k| turned[k] * self.stretch[k] + self.offset[k])
+    }
+    /// Whether reading UVs with `repeat`, then `degrees`, then `offset`
+    /// (what other formats store) is a repeat and a turn about the middle.
+    pub fn is_about_middle(repeat: [f64; 2], degrees: f64, offset: [f64; 2]) -> bool {
+        const NEAR: f64 = 1e-5;
+        Expr::mesh_uv_about_middle(None, repeat, degrees)
+            .uv_read()
+            .is_some_and(|r| {
+                r.stretch == [1., 1.] && (0..2).all(|k| (r.offset[k] - offset[k]).abs() < NEAR)
+            })
+    }
+}
+
 impl Expr {
     pub fn mesh_uv(map: Option<String>, repeat: [f64; 2], rotation: f64) -> Expr {
         Expr::MeshUv {
             map,
             repeat,
             rotation,
+        }
+    }
+    /// Mesh UVs turned `degrees`, then repeated, both about the picture's
+    /// middle (LTL-12, 14, 95).
+    pub fn mesh_uv_about_middle(map: Option<String>, repeat: [f64; 2], degrees: f64) -> Expr {
+        const MIDDLE: f64 = 0.5;
+        // A turn and one repeat for both axes give the same in any order.
+        let (turned, stretch) = if degrees == 0. || repeat[0] == repeat[1] {
+            (Expr::mesh_uv(map, repeat, degrees), [1., 1.])
+        } else {
+            (Expr::mesh_uv(map, [1., 1.], degrees), repeat)
+        };
+        let read = UvRead {
+            repeat: if stretch == [1., 1.] {
+                repeat
+            } else {
+                [1., 1.]
+            },
+            rotation: degrees,
+            stretch,
+            ..UvRead::default()
+        };
+        let moved = read.apply([MIDDLE; 2]).map(|v| MIDDLE - v);
+        // Whole numbers are what they were meant to be (a half turn's sine
+        // isn't quite 0).
+        let clean = |v: f64| {
+            if (v - v.round()).abs() < 1e-12 {
+                v.round()
+            } else {
+                v
+            }
+        };
+        let [u, v] = moved.map(clean);
+        let stretched = if stretch == [1., 1.] {
+            turned
+        } else {
+            Expr::times(turned, Expr::Const([stretch[0], stretch[1], 1.]))
+        };
+        Expr::plus(stretched, Expr::Const([u, v, 0.]))
+    }
+    /// The UV map and transform this vector reads, when it is one: what
+    /// `mesh_uv` and `mesh_uv_about_middle` build. Tiling is looked through.
+    pub fn uv_read(&self) -> Option<UvRead> {
+        match self {
+            Expr::Tile(inner, _) => inner.uv_read(),
+            Expr::MeshUv {
+                map,
+                repeat,
+                rotation,
+            } => Some(UvRead {
+                map: map.clone(),
+                repeat: *repeat,
+                rotation: *rotation,
+                ..UvRead::default()
+            }),
+            Expr::Mix { mode, fac, a, b } if fac.constant() == Some([1.; 3]) => {
+                let by = b.constant()?;
+                let mut read = a.uv_read()?;
+                match mode {
+                    Mix::Add => {
+                        read.offset[0] += by[0];
+                        read.offset[1] += by[1];
+                    }
+                    Mix::Multiply if read.offset == [0., 0.] => {
+                        read.stretch[0] *= by[0];
+                        read.stretch[1] *= by[1];
+                    }
+                    _ => return None,
+                }
+                Some(read)
+            }
+            _ => None,
         }
     }
     pub fn scalar(v: f64) -> Expr {

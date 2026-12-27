@@ -8171,6 +8171,15 @@ mod tests {
                 Pattern::Weave {
                     yarn_width: 0.6,
                     roundness: 0.6,
+                    measured: false,
+                },
+            ),
+            (
+                ProceduralKind::Weave,
+                Pattern::Weave {
+                    yarn_width: 0.6,
+                    roundness: 0.6,
+                    measured: true,
                 },
             ),
         ];

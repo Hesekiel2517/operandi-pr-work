@@ -115,7 +115,8 @@ pub struct TextureLocator {
     pub uv_map: Option<String>,
     /// Horizontal / Vertical repeat counts (U, V).
     pub repeat: [f64; 2],
-    /// UV Rotation, degrees, about (0, 0).
+    /// UV Rotation, degrees, about the picture's middle (about (0, 0)
+    /// without `measured`).
     pub uv_rotation: f64,
     /// Horizontal / Vertical tiling.
     pub tiling: [Tiling; 2],
@@ -148,6 +149,11 @@ pub struct TextureLocator {
     /// U / V Tile Offset, in tiles (stored only; native version 43).
     #[serde(default, skip_serializing_if = "is_zero_pair")]
     pub tile_offset: [f64; 2],
+    /// Places its layer as the reference was measured to (LTL-12, 14 to 17,
+    /// 90 to 95). Off in scenes saved before the marker, which keep the
+    /// placement they were made with.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub measured: bool,
 }
 
 fn is_zero_pair(v: &[f64; 2]) -> bool {
@@ -189,6 +195,15 @@ impl TextureLocator {
             replicator: None,
             projection_camera: None,
             tile_offset: [0., 0.],
+            measured: true,
+        }
+    }
+    /// The same settings placed as before the measurements: for readers of
+    /// other formats, whose repeats and rotations turn about (0, 0).
+    pub fn placed_as_before(self) -> Self {
+        Self {
+            measured: false,
+            ..self
         }
     }
     pub fn validate(&self) -> Result<()> {
@@ -237,6 +252,12 @@ impl TextureLocator {
     pub fn triplanar_exponent(&self) -> f64 {
         1. + 31. * self.triplanar_hardness * self.triplanar_hardness
     }
+}
+
+/// Whether a scene has textures drawn as measured (`TextureLocator::measured`
+/// and its like).
+pub(crate) fn has_measured_textures(scene: &crate::Scene) -> bool {
+    scene.has_measured_textures()
 }
 
 /// The smallest Size on any axis (Planar spec 2026-11-09: Size clamps at
@@ -639,10 +660,60 @@ impl Scene {
             item.transform.scale = clamp_size(scale);
         }
     }
+    /// Whether some texture places, adjusts or weaves as the reference was
+    /// measured to: older versions would draw it their own way.
+    pub(crate) fn has_measured_textures(&self) -> bool {
+        let locators = self.items.iter().filter_map(|i| i.texture_locator());
+        let environments = self.items.iter().filter_map(|i| i.environment.as_ref());
+        let mut layers = self
+            .shader_tree
+            .nodes
+            .iter()
+            .chain(environments.flat_map(|e| e.layers.iter()));
+        locators.into_iter().any(|l| l.measured)
+            || layers.any(|n| match &n.kind {
+                NodeKind::Texture(t) => match &t.source {
+                    TextureSource::ImageMap { settings, .. } => settings.measured,
+                    TextureSource::Procedural(p) => {
+                        use crate::procedural::Pattern;
+                        matches!(p.pattern, Pattern::Weave { measured: true, .. })
+                    }
+                    _ => false,
+                },
+                _ => false,
+            })
+    }
+    /// Every texture without its measured marker: as scenes saved before it
+    /// hold them (tests of older files and their look).
+    #[doc(hidden)]
+    pub fn legacy_textures(&mut self) {
+        for item in &mut self.items {
+            if let Some(TextureItem::Locator(l)) = &mut item.texture {
+                l.measured = false;
+            }
+        }
+        let environments = self.items.iter_mut().filter_map(|i| i.environment.as_mut());
+        let layers = environments.flat_map(|e| e.layers.iter_mut());
+        for node in self.shader_tree.nodes.iter_mut().chain(layers) {
+            let NodeKind::Texture(t) = &mut node.kind else {
+                continue;
+            };
+            match &mut t.source {
+                TextureSource::ImageMap { settings, .. } => settings.measured = false,
+                TextureSource::Procedural(p) => {
+                    if let crate::procedural::Pattern::Weave { measured, .. } = &mut p.pattern {
+                        *measured = false;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
     /// Give every texture layer without a locator one (older files and
     /// layers added outside the Shading panel): UV Map, repeat 1, so they
-    /// look as before (spec §6). Returns whether anything changed.
-    pub fn give_layers_locators(&mut self, next: &mut u64) -> Result<bool> {
+    /// look as before (spec §6), and with `measured` off for older files
+    /// (`TextureLocator::measured`). Returns whether anything changed.
+    pub fn give_layers_locators(&mut self, next: &mut u64, measured: bool) -> Result<bool> {
         let missing: Vec<(NodeId, String, u8)> = self
             .shader_tree
             .nodes
@@ -662,6 +733,7 @@ impl Scene {
                 name,
                 TextureLocator {
                     axis: *axis,
+                    measured,
                     ..TextureLocator::new(Projection::UvMap)
                 },
             )?;
@@ -876,7 +948,7 @@ mod tests {
         let mut scene = Scene::default();
         let id = scene.shader_tree.add(NewLayer::ImageMap, None).unwrap();
         let mut next = scene.next_id;
-        assert!(scene.give_layers_locators(&mut next).unwrap());
+        assert!(scene.give_layers_locators(&mut next, false).unwrap());
         let NodeKind::Texture(t) = &scene.shader_tree.get(id).unwrap().kind else {
             panic!()
         };
@@ -884,7 +956,7 @@ mod tests {
         let l = scene.texture_locator(locator).unwrap();
         assert_eq!(l.projection, Projection::UvMap);
         assert_eq!(l.repeat, [1., 1.]);
-        assert!(!scene.give_layers_locators(&mut next).unwrap());
+        assert!(!scene.give_layers_locators(&mut next, false).unwrap());
         scene.shader_tree.remove(&[id]).unwrap();
         scene.drop_unused_locators(&[locator]);
         assert!(scene.texture_locator(locator).is_none());
@@ -976,6 +1048,8 @@ mod behaviour_tests {
         (e, item)
     }
     /// An Image Map layer reading image 1 (a uv-coded test picture).
+    /// With the look it had before the measurements (the measured one is
+    /// in `shader_eval/measured_tests.rs`).
     fn image_layer(e: &mut Editor) -> (NodeId, u64) {
         let id = add(e, NewLayer::ImageMap);
         edit(
@@ -985,6 +1059,7 @@ mod behaviour_tests {
                 image: Some(("/pics/grid.png".into(), 4, 4)),
             },
         );
+        e.scene.legacy_textures();
         (id, layer(e, id).locator.unwrap())
     }
     /// The picture: colour (u, v, 0.5) inside 0..1 after the extension,

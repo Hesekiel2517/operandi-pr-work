@@ -673,10 +673,11 @@ fn node_flat(
         images.add(&path);
         openpbr.insert(
             key.to_owned(),
-            Param::Image(ImageRead {
+            Param::Image(Box::new(ImageRead {
                 image: path,
                 uv: img.uv_map.clone(),
                 transform: [img.repeat[0], img.repeat[1], img.rotate],
+                offset: moved(img.offset),
                 colour_space: space.into(),
                 channel: channel.into(),
                 wrap: "repeat".into(),
@@ -685,7 +686,7 @@ fn node_flat(
                     .as_ref()
                     .map(|c| [0, 1, 2].map(|k| c.get(k).or(c.first()).copied().unwrap_or(0.0))),
                 invert: false,
-            }),
+            })),
         );
     }
 }
@@ -751,7 +752,7 @@ fn flatten(
         _ => (None, ""),
     };
     if let Some(l) = lookup
-        && let Some((uv, transform)) = mesh_uv(&l.vector)
+        && let Some((uv, transform, offset)) = mesh_uv(&l.vector)
         && let Some(image) = scene.images.iter().find(|i| i.id == l.image)
     {
         let path = absolute(&image.path);
@@ -763,17 +764,18 @@ fn flatten(
             Tiling::Reset => "clip",
         };
         return (
-            Param::Image(ImageRead {
+            Param::Image(Box::new(ImageRead {
                 image: path,
                 uv,
                 transform,
+                offset: moved(offset),
                 colour_space: space.into(),
                 channel: channel.into(),
                 wrap: wrap.into(),
                 scale: (factor != 1.0).then_some([factor; 3]),
                 under,
                 invert: false,
-            }),
+            })),
             true,
         );
     }
@@ -792,6 +794,11 @@ fn flatten(
     (constant(v), false)
 }
 
+/// `offset` as an image read carries it: nothing when it is none.
+fn moved(offset: [f64; 2]) -> Option<[f64; 2]> {
+    (offset != [0.0; 2]).then_some(offset)
+}
+
 /// The picture an image read (whole, one channel, or its luminance)
 /// looks up.
 fn picture_of(e: &Expr) -> Option<&ImageLookup> {
@@ -802,18 +809,12 @@ fn picture_of(e: &Expr) -> Option<&ImageLookup> {
     }
 }
 
-/// The UV set and (repeat u, repeat v, rotation) of a plain mesh-UV
-/// lookup vector.
-fn mesh_uv(v: &Expr) -> Option<(Option<String>, [f64; 3])> {
-    match v {
-        Expr::MeshUv {
-            map,
-            repeat,
-            rotation,
-        } => Some((map.clone(), [repeat[0], repeat[1], *rotation])),
-        Expr::Tile(inner, _) => mesh_uv(inner),
-        _ => None,
-    }
+/// The UV set, (repeat u, repeat v, rotation) and offset of a plain mesh-UV
+/// lookup vector. A second repeat after the turn has no flat form.
+fn mesh_uv(v: &Expr) -> Option<(Option<String>, [f64; 3], [f64; 2])> {
+    let read = v.uv_read().filter(|r| r.stretch == [1.0; 2])?;
+    let transform = [read.repeat[0], read.repeat[1], read.rotation];
+    Some((read.map, transform, read.offset))
 }
 
 /// The builder `operandi_core::render_snapshot::build` calls: the scene's

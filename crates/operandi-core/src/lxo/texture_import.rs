@@ -18,7 +18,7 @@ use crate::Scene;
 use crate::preset::lxp::{self, ImageSearch, LAYER_TYPES, MATERIAL_TYPES, linked, resolve_image};
 use crate::scene::Transform;
 use crate::scene_items::transform_stack::TransformStack;
-use crate::shader_tree::{Layer, Node, NodeKind, Projection, TextureLayer, TextureSource};
+use crate::shader_tree::{Layer, Node, NodeKind, TextureLayer, TextureSource};
 use crate::texture_locator::{TextureItem, TextureLocator, clamp_size};
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::{FRAC_PI_4, PI};
@@ -509,9 +509,6 @@ pub(super) fn convert(
     if !LAYER_TYPES.contains(&m.kind.as_str()) {
         return Err(if m.kind.contains('.') {
             "from a plug-in".into()
-        } else if m.kind == "weave" {
-            // LTX-Q06: ours has other yarns.
-            "Operandi's Weave draws differently for now".into()
         } else {
             "a type Operandi doesn't have".into()
         });
@@ -545,13 +542,9 @@ pub(super) fn convert(
             .to_owned()
     })?;
     let locator = linked(&source.items, m.id, LOCATOR).map(|l| l.id);
-    let mut settings = layer
+    let settings = layer
         .locator
         .unwrap_or_else(|| Scene::starting_locator(&layer.source));
-    // LTL-17: a picture on Solid shows as on Cubic. Ours shows nothing.
-    if m.kind == "imageMap" && settings.projection == Projection::Solid {
-        settings.projection = Projection::Cubic;
-    }
     let mut node = Node {
         id,
         parent: None,
