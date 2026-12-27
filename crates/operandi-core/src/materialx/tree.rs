@@ -750,6 +750,7 @@ pub fn read(text: &str) -> Result<Principled> {
         thin_walled: false,
         glass_principled: false,
         node: None,
+        stack: None,
         values: Vec::new(),
     };
     let mut see_through: Option<SeeThroughKind> = None;

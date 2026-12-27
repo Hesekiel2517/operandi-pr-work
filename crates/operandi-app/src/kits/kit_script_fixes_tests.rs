@@ -5,6 +5,7 @@ use super::kit_ui::{Takes, button_line};
 use crate::layouts_tests::data_root;
 #[cfg(feature = "python")]
 use crate::python_ui_tests::{TURN, run_script};
+#[cfg(feature = "python")]
 use crate::*;
 use operandi_core::command_registry::{self, WINDOW_COMMANDS};
 use operandi_core::command_runtime::Origin;
