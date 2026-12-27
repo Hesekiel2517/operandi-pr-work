@@ -30,7 +30,7 @@
 
 - Node graph canvas rules, lots 1 to 8 of the implementation plan
   (Sylvain, 2026-12-26; #1283, branch ng-canvas-rules). The rules' wording
-  is on branch ng-mockup-ref (`docs/design/node-graph/`).
+  is in PR #2649 (`docs/design/node-graph/`).
 - Lot 1, NG-132 and NG-76b: `node_canvas/lift.rs`, `paint.rs` `BAND_EXTRA`.
 - Lot 2, NG-17b: `rig_node_maps.rs`; `operandi.graph.map` takes `side:` with
   `as:none`.
