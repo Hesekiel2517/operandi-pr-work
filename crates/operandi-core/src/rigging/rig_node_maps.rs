@@ -156,6 +156,13 @@ fn mapped(list: &[String], channel: &str) -> bool {
     list.iter().any(|c| channels_overlap(c, channel))
 }
 
+/// Whether a rig wire uses the item's `channel` on that side: into the
+/// item for an input, out of it for an output.
+pub fn is_wired(model: &Schematic, item: u64, channel: &str, input: bool) -> bool {
+    let (ins, outs) = wires_on(model, item, channel);
+    !(if input { ins } else { outs }).is_empty()
+}
+
 /// Works out a mapping change, or why it's refused (NG-34). Refusals
 /// change nothing.
 pub fn plan(
