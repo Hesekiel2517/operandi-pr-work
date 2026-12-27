@@ -117,12 +117,12 @@ has an entry (AGENTS.md, COMMAND_NAMES.md).
 
 | Command | Arguments | Rules |
 |---|---|---|
-| `graph.add` | `level`, `kind` or `target`, optional `page`, `along`, `across`, `name` | NG-170..175. `target:item:13` makes a reference node (NG-12, NG-174). Returns the new key. |
+| `graph.add` | `level`, `kind` or `target`, optional `page`, `along`, `across`, `name` | NG-170..175. `target:item:13` makes a reference node (NG-12, NG-174). Returns the new key. On a MaterialX graph `kind` is `free:<node>:<type>`. |
 | `graph.delete` | `level`, `nodes` | NG-200, NG-203, NG-204. On a reference node it deletes the node only, never its target (NG-12). |
 | `graph.connect` | `level`, `from`, `to` | NG-180..187, NG-29a, NG-31 |
 | `graph.reorder` | `level`, `to` (an array input), `from:N`, `at:N` | NG-31a, NG-110a: moves one wire of an array input to another place |
-| `graph.disconnect` | `level`, `to` | NG-184 |
-| `graph.set` | `level`, `port` (an input), `value` | NG-24, NG-220: an input's own value. On a channel port it runs the same channel edit as Properties (NG-16), so the record shows that line. |
+| `graph.disconnect` | `level`, `to` | NG-184. On a MaterialX graph `to` can list several inputs, one undo step (a cut line). |
+| `graph.set` | `level`, `port` (an input), `value` | NG-24, NG-220: an input's own value. On a channel port it runs the same channel edit as Properties (NG-16), so the record shows that line. On a MaterialX graph (`mtlx:`) the value is MaterialX's (`{0.5,0.5,0.5}`, `true`, text), and `reset:true` puts the default back. |
 | `graph.setting` | `level`, `node`, `name`, `value` | NG-221, NG-223: a node setting (Math operation, Expression formula) |
 | `graph.paste` | `level`, `page`, `along`, `across`, `data` | NG-213, NG-214. `data` is the text `graph.copy` returned. |
 | `graph.enable` | `level`, `node`, `on` | NG-286 |

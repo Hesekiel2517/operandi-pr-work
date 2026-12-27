@@ -5,6 +5,9 @@
 pub mod graph_add_list;
 mod graph_components;
 mod graph_keys;
+pub mod graph_layer_commands;
+pub mod graph_layer_edit;
+mod graph_layer_wires;
 pub mod graph_model;
 mod graph_types;
 pub mod graph_view;
@@ -13,6 +16,8 @@ pub mod material_graph;
 pub mod material_graph_query;
 pub mod material_parts;
 pub mod material_values;
+pub mod mtlx_graph;
+pub mod mtlx_graph_query;
 pub mod node_graph;
 pub mod node_graph_reader;
 pub mod node_material;

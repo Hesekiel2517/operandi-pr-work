@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 
 pub mod colour;
 pub mod cycles;
+pub mod declared;
 pub mod doc;
 pub mod export;
 pub mod graph;

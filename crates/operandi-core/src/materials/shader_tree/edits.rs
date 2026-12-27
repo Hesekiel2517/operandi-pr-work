@@ -161,6 +161,18 @@ pub enum ShaderTreeEdit {
         value: Vec<f64>,
         continuing: bool,
     },
+    /// A change to a Node Material layer's MaterialX graph
+    /// (nodes/graph_layer_edit.rs); every layer using it follows. A drag's
+    /// edits are one undo step.
+    Graph {
+        graph: u64,
+        edit: crate::nodes::graph_layer_edit::GraphEdit,
+        gesture: crate::nodes::graph_layer_edit::Gesture,
+    },
+    /// Escape during such a drag: the graph, Undo and Redo are as before it.
+    CancelGraphDrag {
+        graph: u64,
+    },
     /// A node-view change in Material Group `group` (node_view.rs,
     /// NE-02..NE-16): one undo step, named after it (NE-18).
     Nodes {
@@ -304,6 +316,12 @@ fn apply_edit(
                 *fold = Some(graph);
             }
             format!("Edit {input}")
+        }
+        ShaderTreeEdit::Graph { graph, edit, .. } => {
+            candidate.shader_tree.edit_graph(graph, &edit)?
+        }
+        ShaderTreeEdit::CancelGraphDrag { .. } => {
+            unreachable!("a cancelled drag is handled before the edit starts")
         }
         ShaderTreeEdit::Nodes { group, edit } => node_edit(candidate, fold, group, edit)?,
         ShaderTreeEdit::AutoSize { layer } => auto_size(candidate, layer)?,
@@ -803,6 +821,13 @@ impl crate::Editor {
             return Err("Finish or Cancel the Extrude stage before editing the shader tree".into());
         }
         self.require_idle()?;
+        if let ShaderTreeEdit::CancelGraphDrag { graph } = edit {
+            return self.cancel_graph_drag(graph);
+        }
+        let dragged = match &edit {
+            ShaderTreeEdit::Graph { graph, gesture, .. } => Some((*graph, *gesture)),
+            _ => None,
+        };
         let mut candidate = self.scene.clone();
         // An older file's materials join the tree on its first edit, so the
         // tree being edited is the one its renders already show.
@@ -836,6 +861,10 @@ impl crate::Editor {
                 .any(|(a, b)| a.id != b.id || a.texture != b.texture || a.transform != b.transform)
         {
             candidate.validate()?;
+        }
+        if let Some((graph, gesture)) = dragged {
+            self.record_graph_edit(graph, gesture, label, candidate);
+            return Ok(());
         }
         if candidate == self.scene {
             return Ok(());

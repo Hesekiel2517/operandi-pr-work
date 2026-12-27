@@ -11,7 +11,7 @@ use crate::openpbr::{self, Kind, Param, Value};
 use crate::shader_eval::Expr;
 use crate::shader_tree::{
     BlendMode, ImageSettings, MaterialChannels, Node, NodeId, NodeKind, Swizzle, TextureEffect,
-    TextureSource,
+    TextureLayer, TextureSource,
 };
 use crate::{Result, Scene};
 use std::fmt::Write as _;
@@ -108,6 +108,22 @@ fn iv(name: &str, ty: &str, value: &str) -> String {
     )
 }
 
+/// The colour space attribute of picture `path`: none where it isn't read
+/// as a colour (`colour`).
+fn space_of(path: &Path, colour: bool) -> &'static str {
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    if !colour {
+        ""
+    } else if matches!(ext.as_str(), "exr" | "hdr") {
+        " colorspace=\"lin_rec709\""
+    } else {
+        " colorspace=\"srgb_texture\""
+    }
+}
+
 /// Collected nodes and losses while writing.
 struct Out<'a> {
     scene: &'a Scene,
@@ -124,6 +140,63 @@ impl Out<'_> {
     fn fresh(&mut self, what: &str) -> String {
         self.count += 1;
         format!("{}_{what}_{}", self.base, self.count)
+    }
+
+    /// The texture coordinates `layer`'s locator asks for (its repeat and
+    /// rotation), `None` for the plain ones.
+    fn placement(&mut self, layer: &Node, t: &TextureLayer) -> Option<String> {
+        let mut texcoord = None;
+        if let Some(l) = t.locator.and_then(|id| self.scene.texture_locator(id)) {
+            if l.projection != crate::shader_tree::Projection::UvMap {
+                self.losses.push(format!(
+                    "{}: {} projection written as UV",
+                    layer.name,
+                    l.projection.label()
+                ));
+            }
+            if l.repeat != [1., 1.] || l.uv_rotation != 0. {
+                let tc = self.fresh("texcoord");
+                let _ = writeln!(self.nodes, "  <texcoord name=\"{tc}\" type=\"vector2\" />");
+                let pl = self.fresh("place2d");
+                let scale = l.repeat.map(|r| if r != 0. { 1. / r } else { 1. });
+                let _ = write!(
+                    self.nodes,
+                    "  <place2d name=\"{pl}\" type=\"vector2\">\n    <input name=\"texcoord\" type=\"vector2\" nodename=\"{tc}\" />\n{}{}  </place2d>\n",
+                    iv(
+                        "scale",
+                        "vector2",
+                        &format!("{}, {}", num(scale[0]), num(scale[1]))
+                    ),
+                    iv("rotate", "float", &num(l.uv_rotation)),
+                );
+                texcoord = Some(pl);
+            }
+        }
+        texcoord
+    }
+
+    /// `last` with the channels in `flips` inverted.
+    fn flipped(&mut self, last: &str, last_ty: &str, flips: [bool; 3]) -> String {
+        let vty = if last_ty == "float" {
+            "color3"
+        } else {
+            last_ty
+        };
+        let m = self.fresh("multiply");
+        let k = flips.map(|f| if f { "-1" } else { "1" }).join(", ");
+        let _ = write!(
+            self.nodes,
+            "  <multiply name=\"{m}\" type=\"{last_ty}\">\n    <input name=\"in1\" type=\"{last_ty}\" nodename=\"{last}\" />\n{}  </multiply>\n",
+            iv("in2", vty, &k)
+        );
+        let a = self.fresh("add");
+        let c = flips.map(|f| if f { "1" } else { "0" }).join(", ");
+        let _ = write!(
+            self.nodes,
+            "  <add name=\"{a}\" type=\"{last_ty}\">\n    <input name=\"in1\" type=\"{last_ty}\" nodename=\"{m}\" />\n{}  </add>\n",
+            iv("in2", vty, &c)
+        );
+        a
     }
 
     /// One Image Map layer as a node chain; returns the last node's name.
@@ -162,45 +235,8 @@ impl Out<'_> {
             .strip_prefix(self.folder)
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_else(|_| pic.path.clone());
-        let ext = path
-            .extension()
-            .map(|e| e.to_string_lossy().to_ascii_lowercase())
-            .unwrap_or_default();
-        let space = if !colour || normal {
-            ""
-        } else if matches!(ext.as_str(), "exr" | "hdr") {
-            " colorspace=\"lin_rec709\""
-        } else {
-            " colorspace=\"srgb_texture\""
-        };
-        // Texture coordinates: the locator's repeat and rotation.
-        let mut texcoord = None;
-        if let Some(l) = t.locator.and_then(|id| self.scene.texture_locator(id)) {
-            if l.projection != crate::shader_tree::Projection::UvMap {
-                self.losses.push(format!(
-                    "{}: {} projection written as UV",
-                    layer.name,
-                    l.projection.label()
-                ));
-            }
-            if l.repeat != [1., 1.] || l.uv_rotation != 0. {
-                let tc = self.fresh("texcoord");
-                let _ = writeln!(self.nodes, "  <texcoord name=\"{tc}\" type=\"vector2\" />");
-                let pl = self.fresh("place2d");
-                let scale = l.repeat.map(|r| if r != 0. { 1. / r } else { 1. });
-                let _ = write!(
-                    self.nodes,
-                    "  <place2d name=\"{pl}\" type=\"vector2\">\n    <input name=\"texcoord\" type=\"vector2\" nodename=\"{tc}\" />\n{}{}  </place2d>\n",
-                    iv(
-                        "scale",
-                        "vector2",
-                        &format!("{}, {}", num(scale[0]), num(scale[1]))
-                    ),
-                    iv("rotate", "float", &num(l.uv_rotation)),
-                );
-                texcoord = Some(pl);
-            }
-        }
+        let space = space_of(path, colour && !normal);
+        let texcoord = self.placement(layer, t);
         let channel = match s.swizzle {
             Swizzle::Red => Some(0),
             Swizzle::Green => Some(1),
@@ -247,26 +283,7 @@ impl Out<'_> {
         // Some channels inverted (a DirectX normal's green): × ±1, + 0/1.
         if some_inverted && !inverted {
             let flips = [s.invert_red, s.invert_green, s.invert_blue];
-            let vty = if last_ty == "float" {
-                "color3"
-            } else {
-                last_ty
-            };
-            let m = self.fresh("multiply");
-            let k = flips.map(|f| if f { "-1" } else { "1" }).join(", ");
-            let _ = write!(
-                self.nodes,
-                "  <multiply name=\"{m}\" type=\"{last_ty}\">\n    <input name=\"in1\" type=\"{last_ty}\" nodename=\"{last}\" />\n{}  </multiply>\n",
-                iv("in2", vty, &k)
-            );
-            let a = self.fresh("add");
-            let c = flips.map(|f| if f { "1" } else { "0" }).join(", ");
-            let _ = write!(
-                self.nodes,
-                "  <add name=\"{a}\" type=\"{last_ty}\">\n    <input name=\"in1\" type=\"{last_ty}\" nodename=\"{m}\" />\n{}  </add>\n",
-                iv("in2", vty, &c)
-            );
-            last = a;
+            last = self.flipped(&last, last_ty, flips);
         }
         // Dissolve layers read opacity inverted, so an inverted picture
         // is the opacity as it is.

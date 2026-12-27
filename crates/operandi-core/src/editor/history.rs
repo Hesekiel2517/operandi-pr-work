@@ -229,6 +229,9 @@ impl Editor {
         self.trim_undo_memory();
         self.history.redo.clear();
         self.history.selection_run = 0;
+        // Another step ends a drag in a material graph; the drag's own first
+        // step puts it back (graph_drag.rs).
+        self.history.graph_drag = None;
         if let Some(n) = self.history.tool_steps.as_mut() {
             *n += 1;
         }
