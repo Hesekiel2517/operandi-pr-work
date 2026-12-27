@@ -120,6 +120,65 @@ fn solid_views_still_pick_only_what_shows() {
     }
 }
 
+/// WFP-11: the far square's right corners stick out from behind the near one.
+#[test]
+fn a_click_in_a_solid_view_takes_every_visible_point_in_reach() {
+    let (near, far) = (1, 5);
+    for style in [Style::Shaded, Style::Default] {
+        // (pixels right of the near corner, what is selected); far is at 10.
+        for (right, expected) in [
+            (3.6, vec![near, far]),
+            (0.4, vec![near]),
+            (10.4, vec![far]),
+            (19., vec![]),
+        ] {
+            let (mut a, ctx) = squares(Mode::Vertex, style, 10.);
+            let p = spot(&a, 1., -1., right);
+            click_with(&mut a, &ctx, p, Modifiers::NONE);
+            assert_eq!(points(&a), expected, "{style:?} {right} px");
+        }
+        let (mut a, ctx) = squares(Mode::Vertex, style, 10.);
+        let p = spot(&a, 1., -1., 3.6);
+        click_with(&mut a, &ctx, p, Modifiers::SHIFT);
+        assert_eq!(points(&a), [near, far], "{style:?}");
+        click_with(&mut a, &ctx, p, Modifiers::CTRL);
+        assert!(points(&a).is_empty(), "{style:?}");
+        // The edges beside them: still only the closest (WFP-11).
+        a.run(Command::Mode(Mode::Edge));
+        let side = spot(&a, 1., 0., 3.6);
+        click_with(&mut a, &ctx, side, Modifiers::NONE);
+        assert_eq!(edges(&a), [(1, 2)], "{style:?}");
+    }
+}
+
+/// A point of a mesh that isn't active, just beside the clicked one,
+/// doesn't take the selection over.
+#[test]
+fn a_click_stays_on_the_mesh_it_hits_first() {
+    for style in [Style::Shaded, Style::Wireframe] {
+        let (mut a, ctx) = squares(Mode::Vertex, style, 30.);
+        a.selection_preferences.pick_other_meshes = true;
+        let clicked = a.editor.scene.selection.item.unwrap();
+        let mesh = a.editor.scene.active_mut().unwrap().mesh.clone();
+        a.run(Command::NewMesh);
+        let other = a.editor.scene.selection.item.unwrap();
+        let (from, to) = (spot(&a, -1., -1., 0.), spot(&a, 0., -1., 0.));
+        let shift = 5. / f64::from(to.x - from.x);
+        let mut beside = (*mesh).clone();
+        for v in beside.vertices.iter_mut() {
+            v.x -= shift;
+        }
+        a.editor.scene.active_mut().unwrap().mesh = beside.into();
+        for (active, near, far) in [(other, clicked, 1.), (clicked, clicked, 1.)] {
+            a.run(Command::SelectItem(Some(active)));
+            a.run(Command::Mode(Mode::Vertex));
+            click_with(&mut a, &ctx, from + vec2(far, 0.), Modifiers::NONE);
+            assert_eq!(a.editor.scene.selection.item, Some(near), "{style:?}");
+            assert_eq!(points(&a), [NEAR], "{style:?}");
+        }
+    }
+}
+
 /// WFP-40: the maintainer's hand check on a cube, near and far together.
 #[test]
 fn shift_adds_and_ctrl_removes_every_point_a_click_takes() {
