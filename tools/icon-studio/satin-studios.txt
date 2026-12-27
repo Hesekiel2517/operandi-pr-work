@@ -68,6 +68,7 @@ auto-select satin-charcoal
 axis-drill satin-silver
 axis-slice satin-silver
 background-multires satin-charcoal
+badge-unit satin-wires
 bake-curvature satin-charcoal
 bake-keys satin-wires
 bake-thickness satin-charcoal

@@ -38,6 +38,10 @@ and dragging left or right sets the size. Up and down do nothing.
   its origin. With no mesh selected, it goes into the
   mesh you selected last, or into a new **Mesh** item if there is none.
 
+While you hold the key, every shape button in **Primitives** shows a small
+badge: a tiny mesh cube for a new mesh item, or a gold ruler for a 1 m
+shape in the mesh you have.
+
 ## Handles
 
 | Handle | Drag it to |
