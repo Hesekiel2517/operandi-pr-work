@@ -232,7 +232,7 @@ fn a_live_arnold_session_draws_the_red_cube_and_follows_the_camera() {
     };
     let view = View::perspective(DVec3::new(0., 0., 4.), DVec3::X, DVec3::Y, -DVec3::Z, 0.4);
     let mut s = LiveSession::start(&renderer).unwrap();
-    s.send_scene(snapshot::live(&e.scene, view, 64, 48).unwrap())
+    s.send_scene(snapshot::live(&e.scene, view, 64, 48).unwrap().0)
         .unwrap();
     s.send_view(&view_from(0.));
     let first = frame_for(&mut s, 1, &Vec::new());

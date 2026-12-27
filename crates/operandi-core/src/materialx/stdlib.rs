@@ -70,12 +70,17 @@ pub fn defaults(category: &str) -> BTreeMap<String, Port> {
     out
 }
 
-/// MaterialX 1.39.4's standard library definitions (`stdlib_defs.mtlx`).
+/// MaterialX 1.39.4's standard library definitions (`stdlib_defs.mtlx`)
+/// and the view-dependent nodes' (`nprlib_defs.mtlx`: `viewdirection`).
 fn standard_defs() -> &'static Document {
     static DEFS: OnceLock<Document> = OnceLock::new();
     DEFS.get_or_init(|| {
-        doc::parse(include_str!("../../materialx/stdlib_defs.mtlx"))
-            .expect("bundled MaterialX standard library parses")
+        let mut d = doc::parse(include_str!("../../materialx/stdlib_defs.mtlx"))
+            .expect("bundled MaterialX standard library parses");
+        let npr = doc::parse(include_str!("../../materialx/nprlib_defs.mtlx"))
+            .expect("bundled MaterialX view library parses");
+        d.elements.extend(npr.elements);
+        d
     })
 }
 

@@ -17,6 +17,7 @@
 //!
 //! This is the adapter route of the renderer-kits spec ("One source of
 //! truth"): nothing here evaluates the scene a second time.
+use super::snapshot_bake::{Surfaces, Unbaked};
 use super::snapshot_displacement::{self, Displacement};
 use super::{
     EnvironmentLayer, EnvironmentTextureSource, RenderMesh, Settings, View, mix_of_code,
@@ -44,9 +45,16 @@ pub struct Prepared {
     /// Mesh index to the light it glows for (cylinder and mesh lights).
     light_of_mesh: Vec<Option<usize>>,
     displacement: Displacement,
+    /// Materials whose network needs pictures nobody made yet.
+    unbaked: Option<Unbaked>,
 }
 
 impl Prepared {
+    /// Whether [`finish`] may take a while to bake pictures.
+    pub(super) fn needs_baking(&self) -> bool {
+        self.unbaked.is_some()
+    }
+
     /// For a live view, whose camera moves without a new snapshot.
     fn for_live_view(mut self) -> Self {
         self.displacement.for_live_view();
@@ -90,19 +98,13 @@ pub fn prepare(
     };
     s.lights = ors::lights(scene, &mut s.notes);
     // Materials: one per distinct surface, the clay first when used.
-    let mut surfaces: Vec<Option<Arc<Principled>>> = Vec::new();
-    let mut mesh_material = Vec::with_capacity(meshes.len());
-    for m in meshes {
-        let k = match surfaces.iter().position(|p| same_surface(p, &m.principled)) {
-            Some(k) => k,
-            None => {
-                surfaces.push(m.principled.clone());
-                surfaces.len() - 1
-            }
-        };
-        mesh_material.push(k);
-    }
-    for (k, p) in surfaces.iter().enumerate() {
+    let Surfaces {
+        surfaces,
+        of_mesh: mesh_material,
+    } = Surfaces::of(meshes);
+    let mut to_bake = Vec::new();
+    for (k, surface) in surfaces.iter().enumerate() {
+        let p = &surface.principled;
         let name = meshes
             .iter()
             .zip(&mesh_material)
@@ -110,6 +112,7 @@ pub fn prepare(
             .map_or_else(String::new, |(m, _)| m.material_name.clone());
         s.materials
             .push(material(scene, k, &name, p.as_deref(), &mut images));
+        to_bake.extend(surface.to_bake(k, meshes));
     }
     // Glowing surfaces of cylinder and mesh lights.
     let light_of_mesh = meshes
@@ -127,17 +130,28 @@ pub fn prepare(
         snapshot: s,
         mesh_material,
         light_of_mesh,
+        unbaked: Unbaked::new(scene, to_bake),
     }
 }
 
 /// Adds the meshes (and instances where the hand-off repeated one mesh
-/// under several transforms) to a prepared snapshot.
-pub fn finish(prepared: Prepared, meshes: &[RenderMesh]) -> Snapshot {
+/// under several transforms) to a prepared snapshot, and bakes the pictures
+/// its materials still need.
+pub fn finish(mut prepared: Prepared, meshes: &[RenderMesh]) -> Snapshot {
+    if let Some(unbaked) = prepared.unbaked.take() {
+        unbaked.bake_into(&mut prepared.snapshot);
+    }
+    finish_geometry(prepared, meshes)
+}
+
+/// [`finish`] with the materials as they are.
+fn finish_geometry(prepared: Prepared, meshes: &[RenderMesh]) -> Snapshot {
     let Prepared {
         mut snapshot,
         mesh_material,
         light_of_mesh,
         displacement,
+        unbaked: _,
     } = prepared;
     // Replicator copies come from the hand-off as clones of their
     // prototype's mesh with their own transform: send each such
@@ -222,7 +236,7 @@ fn matrix(rows: &[f32; 12]) -> DMat4 {
     ])
 }
 
-fn same_surface(a: &Option<Arc<Principled>>, b: &Option<Arc<Principled>>) -> bool {
+pub(super) fn same_surface(a: &Option<Arc<Principled>>, b: &Option<Arc<Principled>>) -> bool {
     match (a, b) {
         (None, None) => true,
         (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a == b,
@@ -245,7 +259,7 @@ fn geometry_key(m: &RenderMesh, material: usize) -> u64 {
     h.finish()
 }
 
-fn same_geometry(a: &RenderMesh, b: &RenderMesh) -> bool {
+pub(super) fn same_geometry(a: &RenderMesh, b: &RenderMesh) -> bool {
     a.positions == b.positions
         && a.triangles == b.triangles
         && a.uvs == b.uvs
@@ -897,11 +911,23 @@ pub fn build(scene: &Scene, request: &ors::Request) -> operandi_core::Result<Sna
 /// the same meshes, lights, world and materials a final render reads
 /// (KIT-2), with subdivision surfaces at their viewport level. A live
 /// renderer gets its camera separately, every time it moves.
-pub fn live(scene: &Scene, view: View, width: u32, height: u32) -> operandi_core::Result<Snapshot> {
+///
+/// Pictures a material needs that aren't on disk are left out and given
+/// back, to be baked where it holds nobody up (`live_snapshots`).
+pub fn live(
+    scene: &Scene,
+    view: View,
+    width: u32,
+    height: u32,
+) -> operandi_core::Result<(Snapshot, Option<Unbaked>)> {
     let meshes = super::scene_meshes_at(scene, false)?;
     let settings = super::final_settings(scene, width, height, view, &[]);
-    let prepared = prepare(scene, &meshes, &settings, &["combined".to_owned()]);
-    Ok(finish(prepared.for_live_view(), &meshes))
+    let mut prepared = prepare(scene, &meshes, &settings, &["combined".to_owned()]).for_live_view();
+    let unbaked = prepared
+        .unbaked
+        .take()
+        .and_then(|u| u.use_baked(&mut prepared.snapshot));
+    Ok((finish_geometry(prepared, &meshes), unbaked))
 }
 
 /// A camera item's render size: its Resolution Override, else the Render

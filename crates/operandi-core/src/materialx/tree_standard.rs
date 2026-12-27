@@ -7,13 +7,13 @@
 //! The principled inputs go onto OpenPBR by the inverse of the OPM-03
 //! table (`openpbr::cycles_target`). What OpenPBR has no input for here
 //! (the Shader's visibility, alpha type and fog, bump heights,
-//! displacement, rounded edges, a Node Material layer, the inside volume,
+//! displacement, rounded edges, the inside volume,
 //! material-value outputs) is listed in the notes. The document for
-//! renderers has the bump heights too (tree_relief.rs). A surface using a node
-//! with no standard version yet (procedural patterns...) is refused,
-//! naming it.
+//! renderers has the bump heights too (tree_relief.rs). Patterns and ramps
+//! get a definition for each use (tree_patterns.rs), and a node with no
+//! standard version at all is one flat value, listed in the notes.
 use super::doc::{self, Element, Port};
-use super::{tree, tree_library, tree_relief, write};
+use super::{tree, tree_graph_layer, tree_library, tree_patterns, tree_relief, write};
 use crate::Result;
 use crate::Scene;
 use crate::openpbr::{NANOMETRES_PER_MICROMETRE, STRENGTH_PER_NIT};
@@ -243,6 +243,12 @@ fn colour_pictures(
             pictures_under(d, n, into);
         }
     }
+    // A graph layer's coverage and drivers are read as colours too.
+    for port in d.all(tree::NODE_MATERIAL).flat_map(|n| &n.inputs) {
+        if let Some(n) = &port.nodename {
+            pictures_under(d, n, &mut colour_pictures);
+        }
+    }
     if colour_pictures
         .intersection(&number_pictures)
         .next()
@@ -273,16 +279,8 @@ pub(super) fn picture_space(scene: &Scene, file: &str, colour: bool) -> Option<&
     }
 }
 
-/// The tree's nodes (and Material Group `free`'s free ones) as text, with
-/// the `operandi_*` kinds among them.
-fn nodes(
-    d: &doc::Document,
-    scene: &Scene,
-    free: Option<&crate::node_view::GroupNodes>,
-    colour_pictures: &BTreeSet<String>,
-) -> Result<(BTreeSet<String>, String)> {
-    let mut used = BTreeSet::new();
-    let mut body = String::new();
+/// The tree's nodes, and Material Group `free`'s free ones.
+fn elements(d: &doc::Document, free: Option<&crate::node_view::GroupNodes>) -> Vec<Element> {
     // Free nodes the surface doesn't read still go in, and every free
     // node carries its place.
     let mut elements = d.elements.clone();
@@ -301,17 +299,30 @@ fn nodes(
             }
         }
     }
-    for el in &elements {
+    elements
+}
+
+/// `elements` as text, after the definitions of the `operandi_*` kinds
+/// among them, and notes on what is drawn another way.
+fn nodes(
+    elements: &[Element],
+    scene: &Scene,
+    colour_pictures: &BTreeSet<String>,
+) -> Result<(String, Vec<String>)> {
+    let mut per_use = tree_patterns::PerUse::default();
+    let mut used = BTreeSet::new();
+    let mut body = String::new();
+    for el in elements {
         match el.category.as_str() {
             tree::SURFACE | tree::NODE_MATERIAL | "surfacematerial" => continue,
             // A free node is a standard MaterialX node already.
             cat if !cat.starts_with("operandi_") => {
                 write::element(&mut body, el, "  ");
             }
+            cat if !tree_library::implemented(cat) => {
+                write::element(&mut body, &per_use.element(el)?, "  ");
+            }
             cat => {
-                if !tree_library::implemented(cat) {
-                    return Err(format!("{cat} has no standard MaterialX version yet"));
-                }
                 used.insert(cat.to_owned());
                 let mut el = el.clone();
                 if el.category.starts_with("operandi_image") {
@@ -325,7 +336,13 @@ fn nodes(
             }
         }
     }
-    Ok((used, body))
+    let mut out = String::new();
+    for cat in &used {
+        out.push_str(&tree_library::definition(cat).unwrap_or_default());
+    }
+    out.push_str(&per_use.definitions);
+    out.push_str(&body);
+    Ok((out, per_use.notes))
 }
 
 /// The see-through part, over the surface's own transmission.
@@ -390,10 +407,6 @@ fn left_out(p: &Principled, reader: Reader) -> Vec<String> {
         (
             p.absorption.is_some() || p.scatter.is_some(),
             "the see-through inside's absorption and scattering",
-        ),
-        (
-            p.node.is_some(),
-            "a Node Material layer mixed over the surface",
         ),
         (!p.values.is_empty(), "material-value outputs"),
         (
@@ -464,7 +477,9 @@ fn write_document(
         .ok_or("the tree form has no surface")?;
     let mut notes = Vec::new();
     let colour_pictures = colour_pictures(&d, source, &mut notes);
-    let (used, body) = nodes(&d, scene, free, &colour_pictures)?;
+    let elements = elements(&d, free);
+    let (body, drawn_otherwise) = nodes(&elements, scene, &colour_pictures)?;
+    notes.extend(drawn_otherwise);
     let mut s = Surface {
         nodes: String::new(),
         n: 0,
@@ -499,12 +514,17 @@ fn write_document(
         Reader::Files => normal_map(&mut s),
         Reader::Renderer => tree_relief::add(&mut s, p.coat_bump),
     }
+    if let Some(node) = &p.node {
+        let below = tree_graph_layer::Below {
+            scene,
+            form: &d,
+            elements: &elements,
+            material: &super::export::mx_name(name),
+        };
+        tree_graph_layer::lay_over(&below, node, &mut s.inputs, &mut s.nodes, &mut notes);
+    }
     notes.extend(left_out(p, reader));
     let mut out = String::from("<?xml version=\"1.0\"?>\n<materialx version=\"1.39\">\n");
-    // The definitions and implementations of the operandi_* nodes used.
-    for cat in &used {
-        out.push_str(&tree_library::definition(cat).unwrap_or_default());
-    }
     out.push_str(&body);
     out.push_str(&s.nodes);
     let _ = writeln!(

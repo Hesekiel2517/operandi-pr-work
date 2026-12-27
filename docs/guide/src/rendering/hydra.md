@@ -185,7 +185,7 @@ them from a script.
 | Part of the scene | In Storm |
 |---|---|
 | Meshes, UVs, smoothing | As Cycles gets them. Both sides of every polygon are drawn. |
-| Materials | The whole material as MaterialX: blended and layered image maps, masks and locator projections as well as plain values. In Storm, a material with very many image maps is simplified (see below). |
+| Materials | The whole material as MaterialX: blended and layered image maps, patterns, gradients, occlusion, node graph layers, masks and locator projections as well as plain values. In Storm, a material with very many image maps is simplified (see below). |
 | Directional, point, spot, area and cylinder lights | Yes, with the same strength units as Cycles. On Linux directional lights cast shadows; on the Mac no light does (see below). |
 | Normal maps | Yes, including those of imported USD materials. |
 | Photometric lights | Lit as point lights; Storm doesn't read the IES profile. |
@@ -195,12 +195,18 @@ them from a script.
 When something can't be carried over, the Render window lists it in the
 render's notes instead of guessing. Things to expect there:
 
-- **Shader Tree layers with no standard MaterialX form yet** (patterns
-  such as Noise and Checker, varying gradients, occlusion): one of these
-  makes the whole material simplified. Each value becomes a plain one or
-  a single image map, and the notes name the material.
+- **Occlusion, Gabor Noise and Stitch Holes** are baked to image maps,
+  because MaterialX has nothing like them. A final render waits for that
+  (seconds, on a heavy mesh longer). A 3D view or the Preview draws without
+  them first, and again with them shortly after you stop changing things.
+  Occlusion and Stitch Holes need UVs that don't overlap; without them the
+  notes say so. Replicator copies share the first copy's occlusion.
+- **Cellular and Poisson Cells** have cells of the same size and look as in
+  Cycles, but not in the same places.
+- **Gradients by camera distance or screen position**, and random colours per
+  object or particle, are one flat value, named in the notes.
 - **Bump** is drawn at the depth Cycles gives it, except on materials
-  that are simplified (the ones above and below).
+  that are simplified (see image maps below).
   Arnold shades steep bumps a little darker than Cycles does.
 - **Displacement** moves the surface before Storm gets it, cut as finely
   as **Settings > Geometry** says. A picture or a vertex map can drive it.

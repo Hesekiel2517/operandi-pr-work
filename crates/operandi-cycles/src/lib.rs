@@ -16,12 +16,14 @@ pub mod gi_rows;
 pub mod kit_outputs;
 pub mod kit_renderer;
 pub mod live;
+pub mod live_snapshots;
 pub mod motion_samples;
 mod normal_depth_outputs;
 mod outputs;
 pub mod render_card;
 pub mod render_device;
 pub mod snapshot;
+pub mod snapshot_bake;
 mod snapshot_displacement;
 mod snapshot_network;
 mod surface_export;
@@ -1274,8 +1276,11 @@ impl RenderShader {
     /// projection), or a normal map needs its tangent space.
     pub fn needs_uvs(&self) -> bool {
         // A node graph may read UVs anywhere (Texture Coordinate, image
-        // textures, normal maps); always give it them.
-        self.ops.iter().any(|o| o.op == ShaderOp::UV)
+        // textures, normal maps); always give it them. Occlusion
+        // reaches a kit's renderer as a picture (snapshot_bake.rs).
+        self.ops
+            .iter()
+            .any(|o| matches!(o.op, ShaderOp::UV | ShaderOp::OCCLUSION))
             || self.normal_map >= 0
             || self.node_graph.is_some()
     }
@@ -10189,6 +10194,8 @@ mod replica_point_maps_tests;
 mod replica_render_tests;
 
 #[cfg(test)]
+mod snapshot_bake_tests;
+#[cfg(test)]
 mod snapshot_displacement_tests;
 #[cfg(test)]
 mod snapshot_light_tests;
@@ -10204,6 +10211,8 @@ mod kit_renderer_3delight_tests;
 #[cfg(test)]
 mod kit_renderer_arnold_tests;
 
+#[cfg(test)]
+mod kit_renderer_hydra_pattern_tests;
 #[cfg(test)]
 mod kit_renderer_hydra_relief_tests;
 #[cfg(test)]

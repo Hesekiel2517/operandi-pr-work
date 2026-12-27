@@ -24,7 +24,21 @@ points). The bundled `.mtlx` library files are in
 - `tree.rs`, `tree_library.rs`, `tree_standard.rs`: the shader tree's
   MaterialX form, its `operandi_*` node definitions, and the same as
   standard MaterialX.
+- `tree_patterns.rs`: the nodes whose standard form depends on their
+  settings (patterns, gradients, view angles), written once per setting
+  used. One with no such form is a flat value and a note.
+- `baked.rs` and `baked/`: bakes what standard MaterialX has no node for
+  (Gabor Noise, Occlusion, Stitch Holes) to pictures before
+  `tree_standard.rs` writes a surface. Its module notes say how to use it.
 - `graph.rs`, `saved.rs`: graphs kept whole, and what a scene file saves.
+- `from_cycles/`: the other way, a Blender (Cycles) graph as standard
+  MaterialX nodes on an `open_pbr_surface`. A node with no counterpart
+  gives a middle value and a note; no graph is refused.
+- `expand.rs`, `graph_surface.rs`: a MaterialX graph's surface as standard
+  nodes and OpenPBR inputs (nodegraphs and custom nodes written out).
+- `openpbr_mix.rs`, `tree_graph_layer.rs`: two surfaces mixed input by
+  input, and a Node Material layer mixed over the layers below it.
+  `constants.rs` works out nodes on plain values.
 - `cycles.rs`: MaterialX graphs translated to Cycles nodes (`switch` as a
   chain of comparisons and mixes, NG-271).
 - `view.rs`: a graph as boxes and links for the Node View panel.
@@ -36,7 +50,10 @@ points). The bundled `.mtlx` library files are in
 Unit tests in this folder: `tests.rs` (MX-T1..T4 and the round trip),
 `cycles_tests.rs`, `tree_tests.rs`, `tree_library_tests.rs` (checks the
 library against the tree's own sums with a small evaluator),
-`tree_standard_tests.rs`. Run `cargo test --locked --workspace -- materialx::`.
+`tree_standard_tests.rs`, `tree_patterns_tests.rs`, `from_cycles/tests.rs` and
+`tree_graph_layer_tests.rs` (converted graphs against `graph_view`'s sums
+with `graph_eval.rs`, whose noises and `rotate3d` follow MaterialX's own
+shader code). Run `cargo test --locked --workspace -- materialx::`.
 
 ## Gotchas
 
@@ -70,6 +87,17 @@ library against the tree's own sums with a small evaluator),
   `import/relief.rs` uses the same shape for bump over an optional normal
   map and keeps displacement at zero. Other coefficients, connected
   weights and additional placement controls keep the whole graph.
+- `baked/` follows Cycles' Ambient Occlusion node and what a render sends
+  it (`scene_meshes` in operandi-cycles): change them together. Raise
+  `BAKE_VERSION` in `baked/store.rs` when a bake's result changes, or old
+  pictures on disk are taken for new ones.
+- MaterialX's `rotate3d` turns the opposite way from its angle's sign in
+  its GLSL and OSL, so `from_cycles` negates the angle.
+- MaterialX's `bump` divides the height's slope by 16 and measures it
+  along the UVs; `from_cycles` multiplies by 16, `cycles.rs` reads the
+  scale as Cycles' Distance.
+- `cycles.rs` can't read `worleynoise`, `rotate3d` and a few other nodes
+  back, so a Voronoi graph exported here doesn't come back as a graph.
 - Changing a tree node's maths means changing `tree_library.rs` too; its
   tests compare the two.
 

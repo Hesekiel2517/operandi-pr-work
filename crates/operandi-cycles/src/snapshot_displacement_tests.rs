@@ -137,8 +137,8 @@ fn a_live_view_keeps_its_triangles_when_the_camera_moves() {
     let scene = relief_box();
     let mut far = view();
     far.position *= 50.;
-    let near = snapshot::live(&scene, view(), 640, 480).unwrap();
-    let far = snapshot::live(&scene, far, 640, 480).unwrap();
+    let near = snapshot::live(&scene, view(), 640, 480).unwrap().0;
+    let far = snapshot::live(&scene, far, 640, 480).unwrap().0;
     assert!(near.meshes[0].triangles.0.len() > 1000);
     assert_eq!(near.meshes, far.meshes);
 }

@@ -43,15 +43,17 @@ pub(super) fn standard(scene: &Scene, p: &Principled, name: &str) -> Result<Stan
             _ => None,
         }
     };
-    let (mut net, mut left_out) = match whole_graph(scene, p)? {
-        Some((net, left_out)) => (net, left_out),
-        None => {
-            let (mut net, notes) = network::renderer_network(scene, &clear_as_opacity(p), name)?;
+    // A graph that can't go out as it is (a UsdPreviewSurface) is turned into
+    // standard nodes like one that covers a part.
+    let (mut net, mut left_out) = match whole_graph(scene, p) {
+        Ok(Some((net, left_out))) => (net, left_out),
+        Ok(None) | Err(_) => {
+            let (mut net, left_out) = network::renderer_network(scene, &clear_as_opacity(p), name)?;
             network_simplify::no_alpha_is_solid(&mut net, &|picture| {
                 file(picture).is_some_and(|p| network_simplify::has_no_alpha(Path::new(&p)))
             });
             network_simplify::simplify(&mut net);
-            (net, notes)
+            (net, left_out)
         }
     };
     left_out.retain(|n| !NOT_LOST.contains(&n.as_str()));

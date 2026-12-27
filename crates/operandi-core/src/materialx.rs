@@ -16,21 +16,31 @@ use crate::preset::Preset;
 use crate::shader_tree::NodeId;
 use std::path::{Path, PathBuf};
 
+pub mod baked;
 pub mod colour;
+mod constants;
 pub mod cycles;
 pub mod doc;
+mod expand;
 pub mod export;
+pub mod from_cycles;
 pub mod graph;
+#[cfg(test)]
+mod graph_eval;
+pub mod graph_surface;
 pub mod import;
 #[cfg(test)]
 mod library_probe;
 pub mod network;
 pub mod network_pictures;
 pub mod network_simplify;
+mod openpbr_mix;
 pub mod saved;
 pub mod stdlib;
 pub mod tree;
+pub mod tree_graph_layer;
 pub mod tree_library;
+mod tree_patterns;
 mod tree_relief;
 pub mod tree_standard;
 pub mod view;
@@ -40,6 +50,9 @@ pub use import::NEEDS_NODES;
 
 /// The file extension.
 pub const EXTENSION: &str = "mtlx";
+
+/// Where [`export`] puts baked pictures, beside the file.
+const BAKED_FOLDER: &str = "textures";
 
 /// MaterialX files bigger than this are refused (a sanity budget).
 const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
@@ -127,8 +140,8 @@ pub fn pictures(doc: &doc::Document, folder: &Path) -> Vec<PathBuf> {
 ///
 /// A group the Material and Image Map writer (MX-05) can't write whole is
 /// written as its surface's standard MaterialX form instead
-/// (tree_standard), when every node it uses has a standard version; the
-/// notes then say what that form leaves out.
+/// (tree_standard), with pictures of what MaterialX has no node for in
+/// [`BAKED_FOLDER`]; the notes then say what that form leaves out.
 pub fn export(scene: &crate::Scene, node: NodeId, path: &Path) -> Result<Vec<String>> {
     let folder = path.parent().unwrap_or(Path::new(""));
     if let Some((text, notes)) = export::covering_graph(scene, node, folder)? {
@@ -146,6 +159,9 @@ pub fn export(scene: &crate::Scene, node: NodeId, path: &Path) -> Result<Vec<Str
     });
     let standard = group.and_then(|g| {
         let surface = tree_standard::group_surface(scene, g)?;
+        // Pictures of patterns MaterialX has no node for go beside the file.
+        let options = baked::BakeOptions::new(folder.join(BAKED_FOLDER));
+        let baked = baked::bake(scene, None, &surface, &options);
         let name = scene.shader_tree.get(g)?.name.clone();
         // Picture paths relative to the file's folder where they're under it.
         let pictures = crate::Scene {
@@ -157,15 +173,24 @@ pub fn export(scene: &crate::Scene, node: NodeId, path: &Path) -> Result<Vec<Str
                     i.path = written_path(Path::new(&i.path), folder);
                     i
                 })
+                .chain(baked.images.iter().map(beside_the_file))
                 .collect(),
+            // Graph layers: their graphs, and the mesh their Generated
+            // coordinates fit.
+            shader_tree: scene.shader_tree.clone(),
+            items: scene.items.clone(),
             ..Default::default()
         };
-        Some(tree_standard::document_with(
-            &surface,
+        let written = tree_standard::document_with(
+            &baked.surface,
             &pictures,
             &name,
             scene.shader_tree.group_nodes(g),
-        ))
+        );
+        Some(written.map(|(text, mut notes)| {
+            notes.extend(baked.notes);
+            (text, notes)
+        }))
     });
     match standard {
         Some(Ok((text, notes))) => {
@@ -183,6 +208,15 @@ pub fn export(scene: &crate::Scene, node: NodeId, path: &Path) -> Result<Vec<Str
             Ok(losses)
         }
     }
+}
+
+/// A baked picture by its path from the file's folder.
+fn beside_the_file(image: &crate::backdrop::SceneImage) -> crate::backdrop::SceneImage {
+    let mut image = image.clone();
+    if let Some(name) = Path::new(&image.path).file_name() {
+        image.path = format!("{BAKED_FOLDER}/{}", name.to_string_lossy());
+    }
+    image
 }
 
 #[cfg(test)]
