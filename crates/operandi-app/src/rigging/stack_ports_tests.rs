@@ -176,6 +176,21 @@ fn ng288d_the_add_browser_lists_the_scenes_items_and_places_one() {
     );
 }
 
+/// Whether the stack graph offers the ✕ on `step`'s port `name`.
+fn offers_remove(app: &crate::Operandi, mesh: u64, step: &str, name: &str) -> bool {
+    let g = stack_level::build(&app.editor, mesh).unwrap();
+    let found = std::cell::Cell::new(false);
+    eframe::egui::__run_test_ui(|ui| {
+        let none = Default::default();
+        let mut model = super::stack_canvas::stack_model(ui, &g, &none, None, None, &[]);
+        super::stack_ports::keep_wired(&app.editor.scene, &g, &mut model);
+        let node = model.boxes.iter().find(|b| b.id.0 == step).unwrap();
+        let port = node.ports.iter().find(|p| p.name == name);
+        found.set(port.expect("the port shows").removable);
+    });
+    found.get()
+}
+
 /// Jason's review of #2456: the ✕ unmaps a port and deletes its wires, so
 /// a value driving something outside the stack doesn't offer it.
 #[test]
@@ -186,20 +201,10 @@ fn ng288c_a_value_wired_outside_the_stack_has_no_remove_button() {
     let pick = app.schematic.pick.take().expect("the menu opened");
     let name = pick_rows(&app.editor.scene, &pick)[0].name.clone();
     app.stack_run(vec![pick_line(&pick, &name)]);
-    let offered = |app: &crate::Operandi| {
-        let g = stack_level::build(&app.editor, mesh).unwrap();
-        let found = std::cell::Cell::new(false);
-        eframe::egui::__run_test_ui(|ui| {
-            let none = Default::default();
-            let mut model = super::stack_canvas::stack_model(ui, &g, &none, None, None, &[]);
-            super::stack_ports::keep_wired(&app.editor.scene, &g, &mut model);
-            let node = model.boxes.iter().find(|b| b.id.0 == step).unwrap();
-            let port = node.ports.iter().find(|p| p.name == name);
-            found.set(port.expect("the port shows").removable);
-        });
-        found.get()
-    };
-    assert!(offered(&app), "mapped with no wire: it can be removed");
+    assert!(
+        offers_remove(&app, mesh, &step, &name),
+        "mapped with no wire: it can be removed"
+    );
     app.execute(&format!(
         "operandi.rig.linkAdd driven:{locator}:pos.X driver:{mesh}:op{op}.{name}"
     ));
@@ -208,5 +213,32 @@ fn ng288c_a_value_wired_outside_the_stack_has_no_remove_button() {
         pieces.iter().any(|p| p.kind == "link")
     };
     assert!(wired(&app), "{}", app.status);
-    assert!(!offered(&app), "wired outside the stack");
+    assert!(
+        !offers_remove(&app, mesh, &step, &name),
+        "wired outside the stack"
+    );
+}
+
+/// The same for a Math modifier driving a value mapped as an output: its
+/// wire isn't drawn on the stack graph, and `as:none` would remove it.
+#[test]
+fn ng288c_a_value_a_modifier_drives_has_no_remove_button() {
+    let (mut app, mesh, op, locator) = setup();
+    let step = format!("op:{op}");
+    event(&mut app, mesh, click(&step, Side::Output));
+    let pick = app.schematic.pick.take().expect("the menu opened");
+    let name = pick_rows(&app.editor.scene, &pick)[0].name.clone();
+    app.stack_run(vec![pick_line(&pick, &name)]);
+    assert!(offers_remove(&app, mesh, &step, &name));
+    app.execute(&format!(
+        "operandi.rig.modifierAdd kind:math output:{mesh}:op{op}.{name} \
+         inputs:a={locator}:pos.X,b={locator}:pos.Y op:add"
+    ));
+    let pieces = &app.editor.scene.animation.rig.pieces;
+    assert!(
+        pieces.iter().any(|p| p.kind == "mod.math"),
+        "{}",
+        app.status
+    );
+    assert!(!offers_remove(&app, mesh, &step, &name));
 }
