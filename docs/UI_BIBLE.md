@@ -327,7 +327,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   it overrides UIC-62). With no tool on it shows the active item's Name
   and Item Transform under the item's name, also with nothing picked. It
   opens where it was last left, not at the pointer. **Q** and **Esc** drop
-  the active tool. **Alt+Shift+Space** cycles selection modes. [OP]
+  the active tool. **Ctrl+Shift+Space** cycles selection modes. [OP]
+  (the maintainer, 2026-12-27; was Alt+Shift+Space, which opens the window
+  menu on Windows.)
   **Holding Space** (0.2 s) opens the **Dynamic Toolbox** beside the
   pointer, tool on or not, and letting go closes it; the tap acts when the
   key comes up. While held, clicks outside don't close it (it overrides
