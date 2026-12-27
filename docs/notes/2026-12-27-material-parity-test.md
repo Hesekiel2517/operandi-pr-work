@@ -10,3 +10,9 @@
   Fixing one fails the test until its line is taken out.
 - Found with it: a picture's own Color Space is ignored in the standard
   MaterialX form, so in Hydra and in USD and `.mtlx` export.
+- `material_start_time_tests` (ignored: run by name) measures how long a
+  material of 0 to 40 picture layers takes to a first picture in Storm and in
+  Cycles. On Linux Storm, drawn in software: 6, 9, 11, 20 and 194 s for 0, 5,
+  10, 20 and 40 layers; the flat form stays near 6 s. OpenUSD follows every
+  wire of the network again for each reader, and each blended layer reads
+  the one below twice.

@@ -39,7 +39,7 @@ fn storm_simplifies_pictures() -> bool {
 }
 
 /// The kit folder the build script lays out, when it's there.
-fn built_kit() -> Option<PathBuf> {
+pub(super) fn built_kit() -> Option<PathBuf> {
     let kits = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../development/hydra/kit");
     let helper = hydra_helper(&kits);
     if HYDRA_PLATFORM && helper.is_file() {
@@ -50,7 +50,7 @@ fn built_kit() -> Option<PathBuf> {
     }
 }
 
-fn storm(kits: &std::path::Path, caches: &std::path::Path) -> KitRenderer {
+pub(super) fn storm(kits: &std::path::Path, caches: &std::path::Path) -> KitRenderer {
     // A bundled kit is on unless the user turned it off; this one is read
     // as an ordinary kit, so turn it on.
     let mut state = KitState::default();
@@ -66,7 +66,7 @@ fn storm(kits: &std::path::Path, caches: &std::path::Path) -> KitRenderer {
     renderer
 }
 
-fn temp(tag: &str) -> PathBuf {
+pub(super) fn temp(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("oc-hydra-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -75,7 +75,7 @@ fn temp(tag: &str) -> PathBuf {
 
 /// A 1 m cube on the origin lit by one directional light from above and
 /// in front.
-fn lit_cube() -> Editor {
+pub(super) fn lit_cube() -> Editor {
     let mut e = Editor::default();
     e.dispatch(Command::NewMesh).unwrap();
     e.scene.active_mut().unwrap().mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0).unwrap().into();
@@ -91,7 +91,7 @@ fn lit_cube() -> Editor {
     e
 }
 
-fn view() -> View {
+pub(super) fn view() -> View {
     View::perspective(DVec3::new(0., 0., 4.), DVec3::X, DVec3::Y, -DVec3::Z, 0.4)
 }
 
