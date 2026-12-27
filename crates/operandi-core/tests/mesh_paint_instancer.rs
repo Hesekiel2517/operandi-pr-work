@@ -231,7 +231,8 @@ fn a_model_used_as_points_is_never_painted_into() {
 }
 
 /// Older builds made an Instancer per stroke. Painting on in such a scene
-/// adds to the newest and makes no more (MPR-Q02, our own rule).
+/// adds to the one made first, also when it is last in the list, and makes no
+/// more (MPR-09).
 #[test]
 fn an_older_scene_with_an_instancer_per_stroke_gets_no_more_of_them() {
     let (mut e, _, _) = editor(1);
@@ -248,6 +249,7 @@ fn an_older_scene_with_an_instancer_per_stroke_gets_no_more_of_them() {
         }
         e.scene.items.push(copy);
     }
+    e.scene.items.rotate_right(3);
     e.scene.next_id += 2 * shift;
     e.scene.validate().unwrap();
     paint(&mut e, &[0.2]);
