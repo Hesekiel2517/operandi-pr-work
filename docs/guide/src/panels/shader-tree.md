@@ -112,6 +112,15 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   shapes its material is on, at a tenth of their longest side. A new
   **Gradient** or **Constant** starts at their full size. That happens
   once: change **Size** yourself if the model grows later.
+- **Repeat or turn a picture**: **Repeat U**, **Repeat V** and **UV
+  Rotation** on the **Texture Locator** tab work from the middle of the
+  picture, so it stays centered. With **Projection Type** set to **Planar**
+  the repeats are greyed out: make **Size** smaller to repeat the picture
+  more often. A picture on **Solid** shows the way it does on **Cubic**.
+- **Textures in older scenes** keep the look they were saved with. Their
+  repeats and rotation work from the picture's corner, and **Brightness**
+  multiplies the picture where a new layer adds to it. To get the new
+  behavior, delete the layer and add it again.
 
 ## Add Image Maps from files
 

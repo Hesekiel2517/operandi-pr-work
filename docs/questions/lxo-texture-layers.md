@@ -20,15 +20,15 @@ measured keeps Operandi's starting value and the import report counts it
   single-number effects, as LXP §4.2 has it and Operandi reads it.
 - **LTX-Q05, Q07 (answered, LTL-01..03, 100, 101).** Numbers, choices and
   switches count from the action list only; without one, the built-in value.
-- **LTX-Q06 (answered, LTL-60, 61; not built).** Weave: its channels and
-  formula. Operandi's own Weave has two yarns per unit, not ten, and another
-  profile, so bringing one in as it is would change its look. It stays on
-  the report's list until Operandi's Weave draws the same (LTX-Q08).
-- **LTX-Q08 (open, rendering, needs the maintainer).** Operandi draws these
-  differently from what was measured twice (LTL-90..94): repeats and UV
-  Rotation turn about (0, 0), not the middle; planar X and Y are mirrored;
-  Solid shows no picture; Brightness multiplies; Low and High Value come
-  last and only on single-number effects; Cubic's -Z side; Weave.
+- **LTX-Q06 (answered, LTL-60, 61, 61b).** Weave: its channels and formula.
+  New and imported ones draw ten yarns per unit; older ones keep two.
+- **LTX-Q08 (decided by the maintainer 2026-12-27; LTL-12..17, 90..95).** New
+  and imported textures draw as measured; layers saved before keep their look
+  (`measured` on the locator, the picture's settings and Weave). Not measured
+  yet, so drawn as before on new layers too: repeats on Cylindrical,
+  Spherical, Cubic, Box and Triplanar; **Reset** with a repeat above 1 on
+  UVs; whether patterns follow the picture's rules on planar X and Y and on
+  UVs; a group's Scale on UVs; where Weave starts on UVs; environments.
 - **LTX-Q09 (open).** The units of gradient inputs LTL-51 doesn't list
   (`diffAmount`, `backFacing`, `thickness`, `incidenceNobump`, `screenY`
   ...). Those gradients are left out and listed.

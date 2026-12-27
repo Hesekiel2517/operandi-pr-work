@@ -447,6 +447,18 @@ impl Scene {
     pub fn texture_locator(&self, id: u64) -> Option<&TextureLocator> {
         self.item(id).and_then(|i| i.texture_locator())
     }
+    /// Whether any layer on this locator reads its Repeat U and V. A
+    /// picture on a measured Planar locator doesn't (LTL-14).
+    pub fn repeats_apply(&self, locator: u64) -> bool {
+        let ignored = |l: &TextureLocator| l.measured && l.projection == Projection::Planar;
+        if !self.texture_locator(locator).is_some_and(ignored) {
+            return true;
+        }
+        self.shader_tree.nodes.iter().any(|n| {
+            matches!(&n.kind, NodeKind::Texture(t) if t.locator == Some(locator)
+                && !matches!(t.source, TextureSource::ImageMap { .. }))
+        })
+    }
     /// The matrix taking world positions on `item` into the space of
     /// locator `locator`.
     pub fn world_to_locator(&self, locator: u64, item: u64) -> Option<DMat4> {
@@ -1919,6 +1931,25 @@ mod behaviour_tests {
                     .rendered_projection(),
                 projection
             );
+        }
+    }
+
+    /// LTL-14: Repeat is greyed out only where nothing reads it.
+    #[test]
+    fn only_a_measured_planar_picture_ignores_repeats() {
+        let mut e = Editor::default();
+        let (_, locator) = image_layer(&mut e);
+        for (projection, measured, apply) in [
+            (Projection::Planar, true, false),
+            (Projection::Planar, false, true),
+            (Projection::UvMap, true, true),
+        ] {
+            let item = e.scene.item_mut(locator).unwrap();
+            let Some(TextureItem::Locator(l)) = &mut item.texture else {
+                panic!("a locator");
+            };
+            (l.projection, l.measured) = (projection, measured);
+            assert_eq!(e.scene.repeats_apply(locator), apply, "{projection:?}");
         }
     }
 }
