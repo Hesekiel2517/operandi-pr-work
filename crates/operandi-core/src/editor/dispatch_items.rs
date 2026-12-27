@@ -595,6 +595,7 @@ impl Editor {
             }
             Command::LoadPhotometry { item, path } => {
                 let file = crate::photometry::Photometry::load(std::path::Path::new(&path))?;
+                crate::photometry::note_load(&path);
                 let target = self
                     .scene
                     .item_mut(item)
