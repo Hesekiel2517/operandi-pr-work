@@ -485,13 +485,17 @@ impl RenderShader {
     /// clay rather than from the layers.
     pub fn compile_through_graph(p: &Principled, scene: &Scene) -> Self {
         use operandi_core::materialx::tree;
-        let graph = match tree::read(&tree::write(p, scene, "Surface")) {
+        // The graphs with the layers above mixed in aren't in the text:
+        // they are made from the layers each time.
+        let stack = p.stack.clone();
+        let layers = p.clone().without_stack();
+        let graph = match tree::read(&tree::write(&layers, scene, "Surface")) {
             Ok(graph) => {
                 debug_assert!(
-                    graph == *p,
+                    graph == layers,
                     "the tree's MaterialX graph reads back differently"
                 );
-                graph
+                Principled { stack, ..graph }
             }
             Err(e) => {
                 debug_assert!(false, "the tree's MaterialX graph doesn't read back: {e}");
@@ -596,9 +600,12 @@ impl RenderShader {
                 }
             };
         }
-        if let Some(n) = &p.node
-            && let Some(g) = out.compile_graph(n, scene, &mut seen)
-        {
+        let own = match (&p.stack, &p.node) {
+            (Some(stack), _) => Some(out.compile_stack(stack, scene, &mut seen)),
+            (None, Some(n)) => out.compile_graph(n, scene, &mut seen),
+            (None, None) => None,
+        };
+        if let Some(g) = own {
             // Free nodes driving channels (NE-03) came first; the Node
             // Material's nodes follow them.
             match &mut out.node_graph {
@@ -606,11 +613,7 @@ impl RenderShader {
                     // Its drivers follow those the nodes here read.
                     let first = free.drivers.len();
                     let mut graph = g.graph;
-                    for (_, v) in graph.nodes.iter_mut().flat_map(|n| &mut n.values) {
-                        if let operandi_core::node_graph::FlatValue::Driven(k) = v {
-                            *k += first;
-                        }
-                    }
+                    graph.offset_drivers(first);
                     free.append(graph);
                     free.drivers.extend(g.drivers);
                     free.mix = g.mix;
@@ -674,14 +677,55 @@ impl RenderShader {
             free: Vec::new(),
         })
     }
-    /// The op reading free node output `n` (NE-03).
-    fn nodes_op(&mut self, n: &std::sync::Arc<operandi_core::node_view::NodeOut>) -> ShaderOp {
+    /// Graphs with the layers above them mixed in (GST-01), as ops and
+    /// nodes.
+    fn compile_stack(
+        &mut self,
+        stack: &operandi_core::shader_eval::GraphStack,
+        scene: &Scene,
+        seen: &mut Vec<(Expr, bool, i32)>,
+    ) -> RenderGraph {
+        let drivers = stack
+            .drivers
+            .iter()
+            .map(|(e, colour)| self.emit(e, !colour, scene, seen))
+            .collect();
+        let mix = if stack.coverage == Expr::scalar(1.) {
+            -1
+        } else {
+            self.emit(&stack.coverage, false, scene, seen)
+        };
+        RenderGraph {
+            graph: stack.flat.clone(),
+            drivers,
+            mix,
+            sockets: Vec::new(),
+            free: Vec::new(),
+        }
+    }
+    /// The op reading node output `n`: a free node's (NE-03), or a graph
+    /// layer's with something above it.
+    fn nodes_op(
+        &mut self,
+        n: &std::sync::Arc<operandi_core::node_view::NodeOut>,
+        scene: &Scene,
+        seen: &mut Vec<(Expr, bool, i32)>,
+    ) -> ShaderOp {
+        // What feeds the nodes comes first; it may add nodes itself.
+        let fed: Vec<i32> = n
+            .drivers
+            .iter()
+            .map(|e| self.emit(e, false, scene, seen))
+            .collect();
         let g = self.node_graph.get_or_insert_with(RenderGraph::empty);
         let start = match g.free.iter().find(|(x, _)| **x == **n) {
             Some((_, at)) => *at,
             None => {
                 let at = g.graph.nodes.len();
-                g.append(n.flat.clone());
+                let mut flat = n.flat.clone();
+                flat.offset_drivers(g.drivers.len());
+                g.drivers.extend(fed);
+                g.append(flat);
                 g.free.push((n.clone(), at));
                 at
             }
@@ -990,7 +1034,7 @@ impl RenderShader {
             },
             // A free node's output (NE-03): its Cycles nodes join the
             // surface's node list once, and the op reads their output.
-            Expr::Nodes(n) => self.nodes_op(n),
+            Expr::Nodes(n) => self.nodes_op(n, scene, seen),
             Expr::Dots { of, field } => {
                 let point = self.emit(of, raw, scene, seen);
                 self.dots_op(field, point)
@@ -10122,6 +10166,9 @@ mod materialx_graph_tests;
 
 #[cfg(test)]
 mod node_editing_tests;
+
+#[cfg(test)]
+mod graph_stack_tests;
 
 #[cfg(test)]
 mod node_graph_tests;

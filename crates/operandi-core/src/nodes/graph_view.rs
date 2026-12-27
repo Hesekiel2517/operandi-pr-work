@@ -147,7 +147,7 @@ pub struct ViewGraph {
 /// The channels a graph surface sets, each replacing the layers' value by
 /// the Node Material's coverage. Values are Cycles' Principled BSDF
 /// defaults.
-const CHANNELS: [(Ch, [f64; 3]); 27] = [
+pub(crate) const CHANNELS: [(Ch, [f64; 3]); 27] = [
     (Ch::DiffuseColor, [0.8; 3]),
     (Ch::DiffuseAmount, [1.; 3]),
     (Ch::DiffuseRoughness, [0.; 3]),
@@ -201,6 +201,7 @@ pub fn surface(
         drivers,
         space,
         image,
+        wires: false,
         memo: HashMap::new(),
         sizes: vec![0],
         missing: Vec::new(),
@@ -243,6 +244,9 @@ struct Tx<'a> {
     drivers: &'a [Expr],
     space: &'a GraphSpace,
     image: &'a mut dyn FnMut(&str) -> Option<u64>,
+    /// Linked inputs stay the renderer's nodes (`graph_view::leaves`)
+    /// instead of being drawn from tree expressions.
+    wires: bool,
     memo: HashMap<(usize, String), (Option<Val>, usize)>,
     /// Expression sizes being added up, one per output under way.
     sizes: Vec<usize>,
@@ -306,6 +310,9 @@ impl Tx<'_> {
     /// converts sockets, else the node's own value, else `default`.
     fn input(&mut self, node: usize, socket: &str, want: Kind, default: [f64; 3]) -> Expr {
         if let Some((from, out)) = self.link(node, socket) {
+            if self.wires {
+                return leaves::wire(self.g, self.drivers, (from, &out), want);
+            }
             if let Some(v) = self.output(from, &out) {
                 return convert(v, want);
             }
@@ -946,7 +953,11 @@ impl Tx<'_> {
             return;
         }
         let colour = self.color(m, "Color", FLAT_NORMAL);
-        let colour = if self.text(m, "Convention", "opengl") == "directx" {
+        let directx = self.text(m, "Convention", "opengl") == "directx";
+        let colour = if directx && self.wires {
+            // The same flip in the tree's own sums.
+            Expr::plus(Expr::times(colour, c3([1., -1., 1.])), c3([0., 1., 0.]))
+        } else if directx {
             func(
                 Func::Combine,
                 vec![
@@ -981,6 +992,7 @@ pub fn output_expr(
         drivers: &[],
         space,
         image: &mut |_| None,
+        wires: false,
         memo: HashMap::new(),
         sizes: vec![0],
         missing: Vec::new(),
@@ -1000,6 +1012,10 @@ fn convert(v: Val, want: Kind) -> Expr {
         _ => v.e,
     }
 }
+
+#[path = "graph_view/leaves.rs"]
+mod leaves;
+pub(crate) use leaves::leaves;
 
 #[cfg(test)]
 #[path = "graph_view_tests.rs"]

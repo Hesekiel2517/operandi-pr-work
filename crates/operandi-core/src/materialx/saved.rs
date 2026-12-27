@@ -273,7 +273,7 @@ pub fn graphs(scene: &Scene) -> SavedGraphs {
     // Graphs saved for one item, by surface.
     let mut own: Vec<(Principled, usize)> = Vec::new();
     each_context(scene, |ctx, tree| {
-        let real = || tree.evaluate(ctx).principled();
+        let real = || tree.evaluate(ctx).principled().without_stack();
         let reference = reference_frames(ctx.locators);
         let mut graph = None;
         if let Some(frames) = &reference {
@@ -281,7 +281,7 @@ pub fn graphs(scene: &Scene) -> SavedGraphs {
                 locators: frames,
                 ..ctx.clone()
             };
-            let p = tree.evaluate(&refs).principled();
+            let p = tree.evaluate(&refs).principled().without_stack();
             match placed.iter().position(|(s, _)| *s == p) {
                 Some(k) => graph = placed[k].1,
                 None => {
@@ -413,12 +413,12 @@ fn is_what_layers_give(
             locators: &frames,
             ..ctx.clone()
         };
-        if tree.evaluate(&refs).principled() == *surface {
+        if tree.evaluate(&refs).principled().without_stack() == *surface {
             return true;
         }
     }
     let evaluated = tree.evaluate(ctx);
-    let layers = evaluated.principled();
+    let layers = evaluated.principled().without_stack();
     let placed;
     let graph = if graph.placed {
         match tree::read(&place(&graph.materialx, ctx.locators)) {
