@@ -196,6 +196,54 @@ The final render's settings as a dict: samples, denoise, frame (the picture's si
 
 The Shader Tree's Render Outputs as a dict: outputs, top to bottom, each {"output", "name", "effect", "enable", "settings"} (output is its layer id; settings has filename, format, antialiasing and more), and effects, the kinds there are. Changes nothing.
 
+### `operandi.render_settings_set(**settings)`
+
+Changes the final render's settings, named as render_settings_get names them: render_settings_set(samples=256, denoise=True). One undo step.
+
+### `operandi.render_output_set(output=None, effect=None, name=None, enable=None, settings=None)`
+
+Adds a Render Output, or changes the one with layer id `output`, as the bridge's render_output_set does (settings: filename, format ... as render_outputs_get shows them). The answer's "output" is it. One undo step.
+
+### `operandi.preset_save(path, kind, node=None, lights=None, meshes=None, cameras=None)`
+
+Saves a .oppreset file to path. kind: "item" or "assembly" (the selected items), "environment" (lights, meshes, cameras say what goes with it), "renderSettings" or "material" (node is its Shader Tree layer id). The answer has saved, kind and notes.
+
+### `operandi.preset_load(path, group=None)`
+
+Loads a .oppreset file into the scene as one undo step. group is the Shader Tree group a material goes into.
+
+### `operandi.primitive_add(shape, **params)`
+
+Makes a primitive with numbers, as the bridge's primitive_add does: primitive_add("torus", position=[0, 0.5, 0], radius=[1, 0.25, 1]). shape is cube, sphere, cylinder, cone, ellipsoid, torus, capsule, arc or tube; positions and sizes are in metres. One undo step.
+
+### `operandi.layout_check(part, layout=None, layout_file=None, items=None)`
+
+Checks a multi-part build against its layout, as the bridge's layout_check does, and changes nothing.
+
+### `operandi.layout_get(path=None)`
+
+The layout the scene's tagged blocking describes, as the dict layout_check takes; with path, also written there as JSON.
+
+### `operandi.pymeshop_list()`
+
+Every Python Mesh Op in the scene, with its state. Changes nothing.
+
+### `operandi.pymeshop_get(op=None, item=None, include_help=None)`
+
+One Python Mesh Op in full: code, channels, approved, state, error. op is as pymeshop_list gives it, or item is its mesh. Changes nothing.
+
+### `operandi.pymeshop_validate(code, op=None)`
+
+Checks a Python Mesh Op script without running it. Changes nothing.
+
+### `operandi.pymeshop_set_code(code=None, op=None, item=None, preset=None, inputs=None, create_channels=None, force=None)`
+
+Writes a Python Mesh Op's script (adding the op when the mesh has none) as one undo step. It does not approve it: new code runs only once the person approves it in Properties.
+
+### `operandi.pymeshop_channels(op=None, item=None, set=None, remove=None, sync=None)`
+
+Adds, changes or removes a Python Mesh Op's channels, as the bridge's pymeshop_channels does. One undo step.
+
 ### `operandi.shader_layer_add(type, **settings)`
 
 Adds a Shader Tree layer of `type` with its settings (one undo step), as the bridge's shader_layer_add does; the answer's "layer" is its id.

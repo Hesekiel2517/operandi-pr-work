@@ -244,13 +244,22 @@ impl SettingChange {
 const READS_ONLY: &str = "A function given to operandi.on can only read. \
      To edit, call operandi.post(fn) in it";
 
+/// The bridge calls that only read, besides the `_get` ones.
+const READ_CALLS: [&str; 5] = [
+    "layout_check",
+    "mesh_check",
+    "pymeshop_list",
+    "pymeshop_validate",
+    "scene_info",
+];
+
 impl Request {
     /// Whether it changes the scene (or opens a tool that will).
     fn edits(&self) -> bool {
         match self {
             Request::Run(line) => line_edits(line),
             Request::Bridge(name, _) => {
-                !(name.ends_with("_get") || name == "mesh_check" || name == "scene_info")
+                !(name.ends_with("_get") || READ_CALLS.contains(&name.as_str()))
             }
             Request::MaterialSet(..)
             | Request::AnimSet(..)
