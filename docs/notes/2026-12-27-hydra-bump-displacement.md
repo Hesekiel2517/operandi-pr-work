@@ -30,3 +30,5 @@
   so). Renders beside Cycles on a Mac: displacement matches in Storm and
   Arnold; bump has the right strength in Storm and 3Delight, and Arnold is
   4 % dark at a slope of 0.3 and 15 % at 0.8, as with its normal maps.
+  A height picture that is half see-through everywhere gives about a third
+  of its bump in Arnold (cause not found); the others ignore its alpha.
