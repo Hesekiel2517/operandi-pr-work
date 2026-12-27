@@ -39,6 +39,7 @@ pub mod stdlib;
 pub mod tree;
 pub mod tree_graph_layer;
 pub mod tree_library;
+mod tree_patterns;
 mod tree_relief;
 pub mod tree_standard;
 pub mod view;

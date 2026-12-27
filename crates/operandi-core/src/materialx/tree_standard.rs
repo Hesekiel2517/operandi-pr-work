@@ -9,11 +9,11 @@
 //! (the Shader's visibility, alpha type and fog, bump heights,
 //! displacement, rounded edges, the inside volume,
 //! material-value outputs) is listed in the notes. The document for
-//! renderers has the bump heights too (tree_relief.rs). A surface using a node
-//! with no standard version yet (procedural patterns...) is refused,
-//! naming it.
+//! renderers has the bump heights too (tree_relief.rs). Patterns and ramps
+//! get a definition for each use (tree_patterns.rs), and a node with no
+//! standard version at all is one flat value, listed in the notes.
 use super::doc::{self, Element, Port};
-use super::{tree, tree_graph_layer, tree_library, tree_relief, write};
+use super::{tree, tree_graph_layer, tree_library, tree_patterns, tree_relief, write};
 use crate::Result;
 use crate::Scene;
 use crate::openpbr::{NANOMETRES_PER_MICROMETRE, STRENGTH_PER_NIT};
@@ -307,12 +307,14 @@ fn elements(d: &doc::Document, free: Option<&crate::node_view::GroupNodes>) -> V
     elements
 }
 
-/// `elements` as text, with the `operandi_*` kinds among them.
+/// `elements` as text, after the definitions of the `operandi_*` kinds
+/// among them, and notes on what is drawn another way.
 fn nodes(
     elements: &[Element],
     scene: &Scene,
     colour_pictures: &BTreeSet<String>,
-) -> Result<(BTreeSet<String>, String)> {
+) -> Result<(String, Vec<String>)> {
+    let mut per_use = tree_patterns::PerUse::default();
     let mut used = BTreeSet::new();
     let mut body = String::new();
     for el in elements {
@@ -322,10 +324,10 @@ fn nodes(
             cat if !cat.starts_with("operandi_") => {
                 write::element(&mut body, el, "  ");
             }
+            cat if !tree_library::implemented(cat) => {
+                write::element(&mut body, &per_use.element(el)?, "  ");
+            }
             cat => {
-                if !tree_library::implemented(cat) {
-                    return Err(format!("{cat} has no standard MaterialX version yet"));
-                }
                 used.insert(cat.to_owned());
                 let mut el = el.clone();
                 if el.category.starts_with("operandi_image") {
@@ -339,7 +341,13 @@ fn nodes(
             }
         }
     }
-    Ok((used, body))
+    let mut out = String::new();
+    for cat in &used {
+        out.push_str(&tree_library::definition(cat).unwrap_or_default());
+    }
+    out.push_str(&per_use.definitions);
+    out.push_str(&body);
+    Ok((out, per_use.notes))
 }
 
 /// The see-through part, over the surface's own transmission.
@@ -475,7 +483,8 @@ fn write_document(
     let mut notes = Vec::new();
     let colour_pictures = colour_pictures(&d, source, &mut notes);
     let elements = elements(&d, free);
-    let (used, body) = nodes(&elements, scene, &colour_pictures)?;
+    let (body, drawn_otherwise) = nodes(&elements, scene, &colour_pictures)?;
+    notes.extend(drawn_otherwise);
     let mut s = Surface {
         nodes: String::new(),
         n: 0,
@@ -521,10 +530,6 @@ fn write_document(
     }
     notes.extend(left_out(p, reader));
     let mut out = String::from("<?xml version=\"1.0\"?>\n<materialx version=\"1.39\">\n");
-    // The definitions and implementations of the operandi_* nodes used.
-    for cat in &used {
-        out.push_str(&tree_library::definition(cat).unwrap_or_default());
-    }
     out.push_str(&body);
     out.push_str(&s.nodes);
     let _ = writeln!(

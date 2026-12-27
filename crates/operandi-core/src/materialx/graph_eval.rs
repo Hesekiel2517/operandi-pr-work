@@ -69,12 +69,34 @@ fn assert_wire(d: &Document, el: &Element, p: &Port) {
     assert_eq!(from.ty, p.ty, "{}.{} reads {n}", el.name, p.name);
 }
 
+/// `mx_hash_int` of two to four numbers (`mx_bjmix` takes in the fourth).
+fn hash_words(cell: &[i32]) -> u32 {
+    let [x, y, z, w] = cell else {
+        return hash(cell);
+    };
+    let start = 0xdeadbeef_u32.wrapping_add(4 << 2).wrapping_add(13);
+    let [mut a, mut b, mut c] = [x, y, z].map(|k| start.wrapping_add(*k as u32));
+    for (first, second, third) in [(4, 6, 8), (16, 19, 4)] {
+        a = a.wrapping_sub(c) ^ c.rotate_left(first);
+        c = c.wrapping_add(b);
+        b = b.wrapping_sub(a) ^ a.rotate_left(second);
+        a = a.wrapping_add(c);
+        c = c.wrapping_sub(b) ^ b.rotate_left(third);
+        b = b.wrapping_add(a);
+    }
+    finish(a.wrapping_add(*w as u32), b, c)
+}
+
 fn hash(cell: &[i32]) -> u32 {
     let start = 0xdeadbeef_u32
         .wrapping_add((cell.len() as u32) << 2)
         .wrapping_add(13);
     let at = |i: usize| start.wrapping_add(cell.get(i).map_or(0, |c| *c as u32));
-    let (mut a, mut b, mut c) = (at(0), at(1), at(2));
+    finish(at(0), at(1), at(2))
+}
+
+/// `mx_bjfinal`.
+fn finish(mut a: u32, mut b: u32, mut c: u32) -> u32 {
     c = (c ^ b).wrapping_sub(b.rotate_left(14));
     a = (a ^ c).wrapping_sub(c.rotate_left(11));
     b = (b ^ a).wrapping_sub(a.rotate_left(25));
@@ -136,6 +158,52 @@ pub fn perlin(p: &[f64]) -> f64 {
 fn cell_noise(p: &[f64]) -> f64 {
     let cell: Vec<i32> = p.iter().map(|x| x.floor() as i32).collect();
     f64::from(hash(&cell)) / f64::from(u32::MAX)
+}
+
+/// `mx_cell_noise_vec3`.
+fn cell_noise3(p: &[f64]) -> [f64; 3] {
+    let mut cell: Vec<i32> = p.iter().map(|x| x.floor() as i32).collect();
+    cell.push(0);
+    [0, 1, 2].map(|k| {
+        *cell.last_mut().unwrap() = k;
+        f64::from(hash_words(&cell)) / f64::from(u32::MAX)
+    })
+}
+
+/// `mx_worley_noise_vec2` and `_vec3`'s distances (`style` 0) and cell
+/// values (1), of two or three dimensions.
+fn worley(p: &[f64], jitter: f64, style: f64) -> [f64; 3] {
+    let mut near = [f64::MAX; 3];
+    let mut closest = Vec::new();
+    for k in 0..3usize.pow(p.len() as u32) {
+        let mut rest = k;
+        let cell: Vec<f64> = p
+            .iter()
+            .map(|x| {
+                let step = (rest % 3) as f64 - 1.;
+                rest /= 3;
+                x.floor() + step
+            })
+            .collect();
+        let off = cell_noise3(&cell);
+        let at: Vec<f64> = (0..p.len())
+            .map(|i| cell[i] + (off[i] - 0.5) * jitter + 0.5)
+            .collect();
+        let d: f64 = at.iter().zip(p).map(|(a, b)| (a - b).powi(2)).sum();
+        if d < near[0] {
+            closest = at;
+        }
+        near = match near {
+            [a, b, _] if d < a => [d, a, b],
+            [a, b, _] if d < b => [a, d, b],
+            [a, b, c] => [a, b, c.min(d)],
+        };
+    }
+    if style == 1. {
+        cell_noise3(&closest)
+    } else {
+        near.map(f64::sqrt)
+    }
 }
 
 fn broadcast(a: &[f64], b: &[f64], f: impl Fn(f64, f64) -> f64) -> Vec<f64> {
@@ -303,6 +371,26 @@ impl<'a> Eval<'a> {
                     p.iter_mut().for_each(|x| *x *= k);
                 }
                 vec![sum * one("amplitude")]
+            }
+            cat @ ("worleynoise2d" | "worleynoise3d") => {
+                let at = n(if cat == "worleynoise2d" {
+                    "texcoord"
+                } else {
+                    "position"
+                });
+                let size = match el.ty.as_str() {
+                    "float" => 1,
+                    "vector2" => 2,
+                    _ => 3,
+                };
+                worley(&at, one("jitter"), one("style"))[..size].to_vec()
+            }
+            "smoothstep" => {
+                let (low, high) = (one("low"), one("high"));
+                n("in")
+                    .iter()
+                    .map(|x| crate::procedural::smoothstep(low, high, *x))
+                    .collect()
             }
             "cellnoise2d" => vec![cell_noise(&n("texcoord"))],
             "cellnoise3d" => vec![cell_noise(&n("position"))],
