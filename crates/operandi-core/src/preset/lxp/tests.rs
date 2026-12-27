@@ -282,13 +282,18 @@ fn effect_table_round_trips() {
 
 #[test]
 fn default_colour_space_on_a_roughness_map_is_linear() {
-    use ImageColorspace::{Default, Raw, Srgb};
+    use ImageColorspace::{Default, Linear, Raw, Srgb};
     assert_eq!(image_colorspace(None), Some(Default));
     // Default: linear for number effects, sRGB for colour ones.
     assert_eq!(image_colorspace(Some("(default)")), Some(Default));
     assert_eq!(image_colorspace(Some("(none)")), Some(Raw));
-    assert_eq!(image_colorspace(Some("a config:sRGB")), Some(Srgb));
-    assert_eq!(image_colorspace(Some("something else")), None);
+    // LTL-40, LTL-41: the usual names, with their set's name in front.
+    let usual = |name| image_colorspace(Some(name));
+    assert_eq!(usual("nuke-default:sRGB"), Some(Srgb));
+    assert_eq!(usual("nuke-default:linear"), Some(Linear));
+    // Curves of their own, which Operandi doesn't have.
+    assert_eq!(usual("nuke-default:sRGBf"), None);
+    assert_eq!(usual("nuke-default:rec709"), None);
 }
 
 #[test]

@@ -9,7 +9,7 @@ measured keeps Operandi's starting value and the import report counts it
 - **LTX-Q01 (answered, LTL-10..18, 110..113).** The Texture Locator's stored
   words and units. Still open: `triplanarBlending`, `overscan`,
   `useRealSize`. Random Texture Offsets with a strength can't be reproduced
-  (a fixed random shift per item and material), so it is listed.
+  (a fixed random shift per item), so it is listed.
 - **LTX-Q02 (answered, LTL-20, 21).** A texture parented to an item follows
   it with all its parents; `worldXfrm` 0 leaves only its own place.
 - **LTX-Q03 (answered, LTL-30..36).** `alpha`, `rgba`, `swizzling`,
