@@ -23,6 +23,9 @@ points). The bundled `.mtlx` library files are in
 - `tree.rs`, `tree_library.rs`, `tree_standard.rs`: the shader tree's
   MaterialX form, its `operandi_*` node definitions, and the same as
   standard MaterialX.
+- `tree_patterns.rs`: the nodes whose standard form depends on their
+  settings (patterns, gradients, view angles), written once per setting
+  used. One with no such form is a flat value and a note.
 - `baked.rs` and `baked/`: bakes what standard MaterialX has no node for
   (Gabor Noise, Occlusion, Stitch Holes) to pictures before
   `tree_standard.rs` writes a surface. Its module notes say how to use it.
@@ -46,7 +49,7 @@ points). The bundled `.mtlx` library files are in
 Unit tests in this folder: `tests.rs` (MX-T1..T4 and the round trip),
 `cycles_tests.rs`, `tree_tests.rs`, `tree_library_tests.rs` (checks the
 library against the tree's own sums with a small evaluator),
-`tree_standard_tests.rs`, `from_cycles/tests.rs` and
+`tree_standard_tests.rs`, `tree_patterns_tests.rs`, `from_cycles/tests.rs` and
 `tree_graph_layer_tests.rs` (converted graphs against `graph_view`'s sums
 with `graph_eval.rs`, whose noises and `rotate3d` follow MaterialX's own
 shader code). Run `cargo test --locked --workspace -- materialx::`.

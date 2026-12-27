@@ -26,7 +26,7 @@ reference application or the research side's tree-to-USD work.
 | Node library | `materialx/tree_library.rs` | `ND_operandi_*` nodedefs; standard-node nodegraphs for most nodes (see stage 3), checked against the tree at shading points |
 | Tree render | `operandi-cycles` `RenderShader::compile_through_graph` | every tree surface is written as its MaterialX form and rendered from the form read back |
 | Standard form | `materialx/tree_standard.rs` | a tree surface as standard MaterialX onto `open_pbr_surface`, for USD and other readers |
-| Baked pictures | `materialx/baked.rs` | a tree surface with Gabor Noise, Occlusion and Stitch Holes as picture lookups, for the standard form (not called by the exporters yet) |
+| Baked pictures | `materialx/baked.rs` | a tree surface with Gabor Noise, Occlusion and Stitch Holes as picture lookups, for the standard form; called by the render snapshot, USD export and `.mtlx` export |
 | Tree to USD | `operandi-usd` `materialx_out::tree_network` | the standard form as a flat UsdShade network, custom nodes expanded (`materialx_graph_out`) |
 | Saved graphs | `materialx/saved.rs` | every surface's graph and its bindings in `.opscene` (native 65); pins a saved graph where the layers now differ |
 
@@ -66,18 +66,22 @@ reference application or the research side's tree-to-USD work.
    procedurals), gradient ramps (a sampled curve has far more stops than
    MaterialX's 10-stop `ramp`), geometry inputs (incidence, slope, camera
    distance, screen position and back-facing have no exact standard
-   form) and occlusion.
+   form) and occlusion. *2026-12-27:* these have one too
+   (`materialx/tree_patterns.rs`), except Gabor Noise, Occlusion and Stitch
+   Holes, which are baked to pictures (`materialx/baked.rs`), and camera
+   distance, screen position and per-object random numbers, which are one
+   flat value. Cells lie in other places than in Cycles.
    *USD export (same day):* `materialx::tree_standard` writes a tree
    surface as standard MaterialX (the form, the definitions and
    implementations it uses, and an `open_pbr_surface` by the inverse of
    the OPM-03 table; bump, displacement, rounded edges, inside volumes,
-   Node Material layers, material values and Shader settings are listed as
-   left out). USD export keeps the simpler Material-and-Image-Map network
+   material values and Shader settings are listed as left out; Node
+   Material layers are mixed in since 2026-12-27, `tree_graph_layer.rs`). USD export keeps the simpler Material-and-Image-Map network
    (MX-05) when it leaves nothing out, since it reads back as the same
    layers; otherwise it writes the standard form, flattened with each
    `operandi_*` node expanded through its implementation, and imports
-   back as a graph layer. A surface using a node with no standard version
-   falls back to MX-05 with a note. File ▸ Export Material as MaterialX
+   back as a graph layer. A node with no standard version is one flat value,
+   with a note. File ▸ Export Material as MaterialX
    makes the same choice (the group's surface is read on the first item
    carrying its tag). Pictures that drive a colour input are marked
    `srgb_texture` (EXR/HDR, and pictures whose Colorspace is Linear or Raw,

@@ -904,3 +904,43 @@ fn a_partial_surface_keeps_the_simple_inputs_of_a_graph() {
         import::surface(&simple, None, folder).unwrap().1.values
     );
 }
+
+#[test]
+fn a_baked_pattern_goes_beside_the_exported_file() {
+    use crate::procedural::{Procedural, ProceduralKind};
+    use crate::shader_tree::{Layer, NewLayer, Node, TextureEffect, TextureLayer, TextureSource};
+    let mut scene = Scene::default();
+    let tree = &mut scene.shader_tree;
+    let group = tree.add(NewLayer::Group, None).unwrap();
+    let id = tree.next_id;
+    tree.next_id += 1;
+    let gabor = Procedural::new(ProceduralKind::GaborNoise);
+    tree.nodes.push(Node {
+        extras: Default::default(),
+        id,
+        parent: Some(group),
+        name: "Lines".into(),
+        layer: Layer::default(),
+        kind: NodeKind::Texture(TextureLayer {
+            source: TextureSource::Procedural(Box::new(gabor)),
+            effect: TextureEffect::Roughness,
+            locator: None,
+            legacy_projection: None,
+            legacy_axis: None,
+            ignore_scale_group: false,
+            node_input: None,
+        }),
+    });
+    let is_material = |n: &&Node| matches!(n.kind, NodeKind::Material(_));
+    let mut material = tree.nodes.iter().find(is_material).unwrap().clone();
+    (material.id, material.parent) = (tree.next_id, Some(group));
+    tree.next_id += 1;
+    tree.nodes.push(material);
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("all.mtlx");
+    export(&scene, group, &file).unwrap();
+    let written = pictures(&read(&file).unwrap(), dir.path());
+    assert_eq!(written.len(), 1, "{written:?}");
+    assert_eq!(written[0].parent(), Some(&*dir.path().join(BAKED_FOLDER)));
+    assert!(written[0].is_file());
+}

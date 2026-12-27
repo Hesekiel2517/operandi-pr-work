@@ -3,8 +3,10 @@ use crate::materialx_out::NetValue;
 use crate::plan::{Plan, plan};
 use operandi_core::mesh::Face;
 use operandi_core::procedural::{Procedural, ProceduralKind};
-use operandi_core::shader_tree::{Layer, Node, NodeKind, TextureEffect, TextureLayer};
-use operandi_core::shader_tree::{ShaderTree, TextureSource};
+use operandi_core::shader_tree::{
+    Layer, NewLayer, Node, NodeKind, ShaderTree, TagMask, TagType, TextureEffect, TextureLayer,
+    TextureSource,
+};
 use operandi_core::{Mesh, Scene};
 
 /// Two squares with UVs, one over the other, with a `source` layer on the
@@ -35,37 +37,33 @@ fn squares(source: TextureSource) -> Scene {
     scene
 }
 
+/// `source` on the Roughness of a new Material Group for everything.
 fn add_layer(tree: &mut ShaderTree, source: TextureSource) {
+    let group = tree.add(NewLayer::Group, None).unwrap();
+    let mut node = tree.get(group).unwrap().clone();
+    if let NodeKind::Group(g) = &mut node.kind {
+        g.tag_type = TagType::Material;
+        g.tag = TagMask::Name(operandi_core::material::DEFAULT_MATERIAL.into());
+    }
+    tree.replace(node).unwrap();
     let id = tree.next_id;
     tree.next_id += 1;
-    let group = tree
-        .nodes
-        .iter()
-        .find(|n| n.parent.is_none() && matches!(n.kind, NodeKind::Group(_)))
-        .map(|n| n.id);
-    let at = tree
-        .nodes
-        .iter()
-        .position(|n| n.parent == group && group.is_some());
-    tree.nodes.insert(
-        at.unwrap_or(0),
-        Node {
-            extras: Default::default(),
-            id,
-            parent: group,
-            name: "Layer".into(),
-            layer: Layer::default(),
-            kind: NodeKind::Texture(TextureLayer {
-                source,
-                effect: TextureEffect::Roughness,
-                locator: None,
-                legacy_projection: None,
-                legacy_axis: None,
-                ignore_scale_group: false,
-                node_input: None,
-            }),
-        },
-    );
+    tree.nodes.push(Node {
+        extras: Default::default(),
+        id,
+        parent: Some(group),
+        name: "Layer".into(),
+        layer: Layer::default(),
+        kind: NodeKind::Texture(TextureLayer {
+            source,
+            effect: TextureEffect::Roughness,
+            locator: None,
+            legacy_projection: None,
+            legacy_axis: None,
+            ignore_scale_group: false,
+            node_input: None,
+        }),
+    });
     tree.validate().unwrap();
 }
 

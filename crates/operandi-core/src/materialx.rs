@@ -122,8 +122,8 @@ pub fn pictures(doc: &doc::Document, folder: &Path) -> Vec<PathBuf> {
 ///
 /// A group the Material and Image Map writer (MX-05) can't write whole is
 /// written as its surface's standard MaterialX form instead
-/// (tree_standard), when every node it uses has a standard version; the
-/// notes then say what that form leaves out.
+/// (tree_standard), with pictures of what MaterialX has no node for in
+/// [`BAKED_FOLDER`]; the notes then say what that form leaves out.
 pub fn export(scene: &crate::Scene, node: NodeId, path: &Path) -> Result<Vec<String>> {
     let folder = path.parent().unwrap_or(Path::new(""));
     let (simple, losses) = export::material_x(scene, node, folder)?;

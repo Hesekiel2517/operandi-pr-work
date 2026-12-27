@@ -544,8 +544,7 @@ pub fn scene_pictures(scene: &Scene, net: &mut Network) {
 /// implementations onto an open_pbr_surface), with the Material Group's
 /// free nodes (`free`: every one, wired or not, with its place) and each
 /// picture by its `Scene::images` id where it is one. The notes list what
-/// the form leaves out; an error names a node with no standard version
-/// yet.
+/// the form leaves out or flattens.
 pub fn tree_network(
     scene: &Scene,
     surface: &crate::shader_eval::Principled,
