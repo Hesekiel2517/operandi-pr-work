@@ -361,8 +361,8 @@ fn a_shared_item_list_sheds_open_copies_by_being_swapped() {
     let slot = |list: &[Item]| list.iter().find(|i| i.id == id).unwrap().mesh.clone();
     let shed_all = |items: &[Item]| {
         let mut sweep = static_mesh::OpenCopySweep::default();
-        sweep.find(items);
-        sweep.without(items)
+        let places = sweep.find(items);
+        (!places.is_empty()).then(|| sweep.without(items, &places))
     };
     assert!(shed_all(&items).is_none(), "nothing open");
 

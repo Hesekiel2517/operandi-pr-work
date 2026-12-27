@@ -12,7 +12,7 @@
   the item and missed `selection_start`, the scene a selection drag began
   with. The lists' trails still called those items unchanged, so the short
   count skipped them, and each copy opened a mesh of its own when it was
-  read. Now one sweep (`static_mesh::OpenCopySweep`) gives an item one
+  read. Now one sweep (`static_mesh::ListSweep`) gives an item one
   replacement in every list, `selection_start` included, and the count trusts
   a trail only between lists that went through the same sweeps
   (`StampedItems::replaced_since`). The debug check no longer excuses scenes

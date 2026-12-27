@@ -21,6 +21,7 @@
 //! every frame should look at a static mesh with `item.mesh.read()`,
 //! which opens nothing.
 use crate::polygons::polygon_triple::{QuadCut, triple_faces_with_refusals};
+use crate::scene_items::stamped_items::StampedItems;
 use crate::{Editor, Item, Mesh, PolygonRepresentation, Result, Scene};
 use std::collections::HashMap;
 
@@ -130,38 +131,118 @@ pub struct OpenCopySweep {
 }
 
 impl OpenCopySweep {
-    /// Adds the items here that hold an open copy, and says whether there
-    /// is one. One look per item; copies no other item.
-    pub fn find(&mut self, items: &[Item]) -> bool {
-        let mut any = false;
-        for item in items.iter().filter(|i| i.mesh.has_spare_open()) {
-            any = true;
-            // A copied handle shares the item, open copy and all; only a
-            // copy of the item's data leaves it behind (`Item::deep_copy`).
-            self.fresh
-                .entry(item.addr())
-                .or_insert_with(|| (item.clone(), item.deep_copy()));
+    /// The indexes of the items here that hold an open copy, each now with
+    /// a replacement. One look per item; copies no other item.
+    pub fn find(&mut self, items: &[Item]) -> Vec<usize> {
+        let mut places = Vec::new();
+        for (k, item) in items.iter().enumerate() {
+            if item.mesh.has_spare_open() {
+                places.push(k);
+                // A copied handle shares the item, open copy and all; only
+                // a copy of the item's data leaves it behind
+                // (`Item::deep_copy`).
+                self.fresh
+                    .entry(item.addr())
+                    .or_insert_with(|| (item.clone(), item.deep_copy()));
+            }
         }
-        any
+        places
     }
 
-    /// `items` with the found ones replaced, or `None` when it has none
-    /// of them. Every other item is copied as cheaply as any scene copy
+    /// `find`, for the items found already, in this list or another.
+    fn find_known(&self, items: &[Item]) -> Vec<usize> {
+        (0..items.len())
+            .filter(|&k| {
+                items[k].mesh.has_spare_open() && self.fresh.contains_key(&items[k].addr())
+            })
+            .collect()
+    }
+
+    /// `items` with the ones at `places`, which `find` gave for this list,
+    /// replaced. Every other item is copied as cheaply as any scene copy
     /// (shared handles).
-    pub fn without(&self, items: &[Item]) -> Option<Vec<Item>> {
-        let fresh = |item: &Item| {
-            item.mesh
-                .has_spare_open()
-                .then(|| self.fresh.get(&item.addr()))
-                .flatten()
-                .map(|(_, fresh)| fresh)
+    pub fn without(&self, items: &[Item], places: &[usize]) -> Vec<Item> {
+        let mut list = items.to_vec();
+        for &k in places {
+            if let Some((_, fresh)) = self.fresh.get(&items[k].addr()) {
+                list[k] = fresh.clone();
+            }
+        }
+        list
+    }
+}
+
+/// An `OpenCopySweep` over whole item lists (`Editor::shed_open_copies`).
+/// Undo steps share most of their lists, one step's "after" being the
+/// next one's "before", so each list is looked through once.
+#[derive(Default)]
+pub(crate) struct ListSweep {
+    items: OpenCopySweep,
+    /// By list address.
+    lists: HashMap<usize, SweptList>,
+    /// A list's sweep number -> its number after this sweep. Lists that
+    /// had the same one still do (`StampedItems::replaced_since`).
+    numbers: HashMap<u64, u64>,
+}
+
+/// One list of a `ListSweep`.
+struct SweptList {
+    /// The list as it was, kept so that its address isn't used again
+    /// while the sweep goes on.
+    old: StampedItems,
+    /// The indexes of its items that hold an open copy.
+    places: Vec<usize>,
+    /// How many items the sweep had found once it had looked here.
+    found: usize,
+    /// The list without the open copies, once made.
+    fresh: Option<StampedItems>,
+}
+
+impl ListSweep {
+    /// Looks through `items`, and says whether any holds an open copy.
+    pub(crate) fn find(&mut self, items: &StampedItems) -> bool {
+        let list = self.lists.entry(items.addr()).or_insert_with(|| {
+            let places = self.items.find(items);
+            SweptList {
+                old: items.clone(),
+                places,
+                found: self.items.fresh.len(),
+                fresh: None,
+            }
+        });
+        !list.places.is_empty()
+    }
+
+    /// Swaps `items`, looked through before (`find`), for the list without
+    /// its open copies. Says whether that made a new list.
+    pub(crate) fn shed(&mut self, items: &mut StampedItems) -> bool {
+        let Some(list) = self.lists.get_mut(&items.addr()) else {
+            return false;
         };
-        items.iter().any(|item| fresh(item).is_some()).then(|| {
-            items
-                .iter()
-                .map(|item| fresh(item).unwrap_or(item).clone())
-                .collect()
-        })
+        // Another thread may have opened a mesh after this list was looked
+        // through and before a later one was. Lists that share an item
+        // must agree on whether it is swapped, so look again for the items
+        // that turned up since.
+        if list.fresh.is_none() && list.found < self.items.fresh.len() {
+            list.places = self.items.find_known(&list.old);
+        }
+        if list.places.is_empty() {
+            return false;
+        }
+        let made = list.fresh.is_none();
+        let fresh = list.fresh.get_or_insert_with(|| {
+            let mut fresh = list.old.clone();
+            fresh.replace_with_equal(self.items.without(&list.old, &list.places));
+            fresh
+        });
+        // Only the allocation is shared by address: a handle keeps the
+        // stamp and trail it had.
+        let number = self
+            .numbers
+            .entry(items.sweep())
+            .or_insert_with(StampedItems::next_sweep);
+        items.share_equal(fresh, *number);
+        made
     }
 }
 

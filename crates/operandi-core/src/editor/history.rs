@@ -1,7 +1,5 @@
 //! Undo, redo and the undo history's steps, marks and memory budget.
 use super::*;
-use crate::scene_items::stamped_items::StampedItems;
-use std::collections::HashMap;
 
 impl Editor {
     /// Undo one history step.
@@ -374,17 +372,17 @@ impl crate::Editor {
     /// The steps are looked at only when the scene's own list held an open
     /// copy: that is one look per item of the scene on a normal call.
     pub fn shed_open_copies(&mut self) -> usize {
-        let mut sweep = ListSweep::default();
-        if !sweep.items.find(&self.scene.items) {
+        let mut sweep = crate::static_mesh::ListSweep::default();
+        if !sweep.find(&self.scene.items) {
             return 0;
         }
         for scene in self.identities.kept_scenes() {
-            sweep.items.find(&scene.items);
+            sweep.find(&scene.items);
         }
         // The scene as it was when a selection drag began becomes that
         // drag's undo step.
         if let Some(start) = &self.selection_start {
-            sweep.items.find(&start.items);
+            sweep.find(&start.items);
         }
         let history = &mut self.history;
         let stale: Vec<bool> = history
@@ -392,8 +390,8 @@ impl crate::Editor {
             .iter()
             .chain(&history.redo)
             .map(|step| {
-                let before = sweep.items.find(&step.before.items);
-                sweep.items.find(&step.after.items) || before
+                let before = sweep.find(&step.before.items);
+                sweep.find(&step.after.items) || before
             })
             .collect();
         let mut swapped = usize::from(sweep.shed(&mut self.scene.items));
@@ -422,47 +420,5 @@ impl crate::Editor {
             }
         }
         swapped
-    }
-}
-
-/// The item lists of one `Editor::shed_open_copies`.
-#[derive(Default)]
-struct ListSweep {
-    items: crate::static_mesh::OpenCopySweep,
-    /// Old list address -> (the old list, kept so that its address isn't
-    /// used again while we walk, and the list that replaces it). A list
-    /// with nothing to shed maps to itself.
-    lists: HashMap<usize, (StampedItems, StampedItems)>,
-    /// A list's sweep number -> its number after this sweep. Lists that
-    /// had the same one still do (`StampedItems::replaced_since`).
-    numbers: HashMap<u64, u64>,
-}
-
-impl ListSweep {
-    /// Swaps `items` for the list without its open copies. Says whether
-    /// that made a new list.
-    fn shed(&mut self, items: &mut StampedItems) -> bool {
-        let known = self.lists.get(&items.addr()).map(|(_, new)| new.clone());
-        let made = known.is_none();
-        let fresh = known.unwrap_or_else(|| {
-            let mut fresh = items.clone();
-            if let Some(list) = self.items.without(items) {
-                fresh.replace_with_equal(list);
-            }
-            let old = items.clone();
-            self.lists.insert(old.addr(), (old, fresh.clone()));
-            fresh
-        });
-        if StampedItems::same(items, &fresh) {
-            return false;
-        }
-        // Only the allocation is shared by address: a handle keeps the
-        // stamp and trail it had.
-        let number = self
-            .numbers
-            .entry(items.sweep())
-            .or_insert_with(StampedItems::next_sweep);
-        items.share_equal(&fresh, *number);
-        made
     }
 }
