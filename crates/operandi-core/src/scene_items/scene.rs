@@ -758,11 +758,6 @@ pub struct Scene {
     /// (physics_motion.rs). Never saved and never compared.
     #[serde(skip)]
     pub physics_motion: crate::physics_motion::PhysicsMotion,
-    /// Saved MaterialX graphs in force where the layers now render
-    /// differently (materialx/saved.rs, stage 4). Not saved as such: a
-    /// save writes the graphs themselves.
-    #[serde(skip)]
-    pub material_pins: crate::materialx::saved::Pins,
     /// An imported LXO's records Operandi has no item for (plug-in
     /// materials and settings), kept for kits (lxo/kept.rs). Saved only
     /// when there are any.
@@ -823,7 +818,6 @@ impl Default for Scene {
             smoke_files: Default::default(),
             physics_shown: Default::default(),
             physics_motion: Default::default(),
-            material_pins: Default::default(),
             lxo_kept: Default::default(),
             kit_data: Default::default(),
         }
