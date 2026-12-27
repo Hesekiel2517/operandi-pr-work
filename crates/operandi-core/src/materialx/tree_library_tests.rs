@@ -548,6 +548,7 @@ fn implementations_match_the_tree_at_shading_points() {
             thin_walled: false,
             glass_principled: false,
             node: None,
+            stack: None,
             values: Vec::new(),
         };
         let text = tree::write(&p, &scene, "Case");

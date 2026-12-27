@@ -1325,7 +1325,28 @@ pub struct NodeOut {
     /// What the viewport draws: the nodes lowered to tree expressions, or
     /// mid grey for nodes it can't draw (provisional, as MXG-Q07).
     pub lowered: Expr,
+    /// What feeds the nodes' inputs from the tree: `FlatValue::Driven`
+    /// indexes them. Free nodes have none.
+    pub drivers: Vec<Expr>,
     key: String,
+}
+impl NodeOut {
+    /// Output `at` of a graph layer's nodes, for a tree value that reads a
+    /// graph (`shader_eval::GraphStack`). It has no MaterialX, so it never
+    /// goes into a saved material, and only the renderer reads it.
+    pub(crate) fn of_graph(flat: FlatGraph, at: (usize, String), drivers: Vec<Expr>) -> Self {
+        NodeOut {
+            key: format!("{flat:?}{at:?}{drivers:?}"),
+            elements: Vec::new(),
+            node: String::new(),
+            output: String::new(),
+            ty: String::new(),
+            flat,
+            at,
+            lowered: Expr::scalar(0.5),
+            drivers,
+        }
+    }
 }
 impl PartialEq for NodeOut {
     fn eq(&self, other: &Self) -> bool {
@@ -1557,6 +1578,7 @@ fn make_node_out(elements: Vec<Element>, node: &str, output: &str, key: String) 
         flat,
         at,
         lowered,
+        drivers: Vec::new(),
         key,
     })))
 }

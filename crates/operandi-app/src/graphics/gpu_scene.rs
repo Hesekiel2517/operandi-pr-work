@@ -2004,15 +2004,29 @@ impl MaterialLooks {
         // The masked selection sets this polygon is in (G-01), as renders
         // fold them (#264).
         let sets: Vec<&str> = self.set_names_in(sets).collect();
-        let surface = tree.evaluate_for_viewport(&operandi_core::shader_eval::Context {
+        let ctx = operandi_core::shader_eval::Context {
             item,
             ancestors: &ancestors,
             material,
             part,
             sets: &sets,
             locators: self.frames.get(&item).unwrap_or(&self.locators),
-        });
-        Some(self.with_graph(tree, surface, item))
+        };
+        let surface = tree.evaluate_for_viewport(&ctx);
+        if !surface.graph_is_covered() {
+            return Some(self.with_graph(tree, surface, item));
+        }
+        // Layers above a graph, or graphs over graphs (GST-01 to GST-08).
+        let mut draw = |n: &operandi_core::shader_eval::NodeUse| {
+            self.graph_look(tree, n, item).unwrap_or_else(|| {
+                let channels = graph_stand_in(tree, n).to_vec();
+                operandi_core::graph_view::ViewGraph {
+                    channels,
+                    missing: Vec::new(),
+                }
+            })
+        };
+        Some(tree.graphs_in_view(&ctx, surface, &mut draw))
     }
     /// A surface with its Node Material drawn from the graph's nodes
     /// (MaterialX stage 5), or as NM-40's stand-in colour when the graph's
@@ -2023,11 +2037,24 @@ impl MaterialLooks {
         surface: operandi_core::shader_eval::Surface,
         item: u64,
     ) -> operandi_core::shader_eval::Surface {
-        use operandi_core::graph_view;
         let Some(n) = surface.node.clone() else {
             return surface;
         };
-        let (exposed, drivers) = graph_view::exposed(&n);
+        match self.graph_look(tree, &n, item) {
+            Some(v) => operandi_core::graph_view::apply(surface, &n.coverage, &v),
+            None => node_stand_in(tree, surface),
+        }
+    }
+    /// What graph `n` shows by itself, `None` when its nodes can't be
+    /// drawn.
+    fn graph_look(
+        &self,
+        tree: &operandi_core::shader_tree::ShaderTree,
+        n: &operandi_core::shader_eval::NodeUse,
+        item: u64,
+    ) -> Option<operandi_core::graph_view::ViewGraph> {
+        use operandi_core::graph_view;
+        let (exposed, drivers) = graph_view::exposed(n);
         let key = format!("{}|{:?}|{:?}", n.graph, exposed.values, exposed.drivers);
         let flat = {
             let mut flats = self.graph_flats.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -2040,15 +2067,9 @@ impl MaterialLooks {
                 .clone()
         };
         let space = self.graph_spaces.get(&item).cloned().unwrap_or_default();
-        let view = flat.and_then(|f| {
-            graph_view::surface(&f, &drivers, &space, &mut |path| {
-                self.graph_images.get(path).copied()
-            })
-        });
-        match view {
-            Some(v) => graph_view::apply(surface, &n.coverage, &v),
-            None => node_stand_in(tree, surface),
-        }
+        graph_view::surface(&flat?, &drivers, &space, &mut |path| {
+            self.graph_images.get(path).copied()
+        })
     }
     /// The Advanced style's principled values for a folded surface (images
     /// as their average), `None` when they are the plain fill's.
@@ -8319,13 +8340,28 @@ fn node_stand_in(
     let Some(n) = surface.node.clone() else {
         return surface;
     };
-    let colour = tree.node_viewport_colour(&n);
-    for (ch, value) in [(Ch::DiffuseColor, colour), (Ch::DiffuseAmount, [1.; 3])] {
+    for (ch, value) in graph_stand_in(tree, &n) {
         let i = ch as usize;
         let below = std::mem::replace(&mut surface.channels[i], Expr::scalar(0.));
-        surface.channels[i] = Expr::mix(Mix::Blend, n.coverage.clone(), below, Expr::Const(value));
+        surface.channels[i] = Expr::mix(Mix::Blend, n.coverage.clone(), below, value);
     }
     surface
+}
+
+/// NM-40's one colour for a graph the viewport can't draw.
+fn graph_stand_in(
+    tree: &operandi_core::shader_tree::ShaderTree,
+    n: &operandi_core::shader_eval::NodeUse,
+) -> [(
+    operandi_core::shader_eval::Ch,
+    operandi_core::shader_eval::Expr,
+); 2] {
+    use operandi_core::shader_eval::{Ch, Expr};
+    let colour = tree.node_viewport_colour(n);
+    [
+        (Ch::DiffuseColor, Expr::Const(colour)),
+        (Ch::DiffuseAmount, Expr::scalar(1.)),
+    ]
 }
 
 #[cfg(test)]
