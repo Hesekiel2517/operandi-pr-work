@@ -516,6 +516,10 @@ impl TagMask {
             TagMask::Name(n) => n,
         }
     }
+    /// Whether this is the tag called `name`.
+    pub fn is_named(&self, name: &str) -> bool {
+        matches!(self, TagMask::Name(n) if n == name)
+    }
 }
 
 /// Material Group mask and options (§6.2). The Scale block is not in this
@@ -591,7 +595,7 @@ impl GroupScale {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ShaderTree {
-    pub nodes: Vec<Node>,
+    pub nodes: LayerList,
     pub next_id: NodeId,
     /// Render Output settings by layer id (render_outputs.rs; native v22).
     /// Layers without an entry use the starting values.
@@ -655,7 +659,8 @@ impl Default for ShaderTree {
                 ),
                 node(3, "Base Shader", NodeKind::Shader(Default::default())),
                 node(4, "Base Material", NodeKind::Material(Box::default())),
-            ],
+            ]
+            .into(),
             next_id: 5,
             outputs: Default::default(),
             node_graphs: Default::default(),
@@ -669,7 +674,7 @@ impl ShaderTree {
     /// a preset's own small scene holds.
     pub(crate) fn of_nodes(nodes: Vec<Node>, next_id: NodeId) -> Self {
         Self {
-            nodes,
+            nodes: nodes.into(),
             next_id,
             outputs: Default::default(),
             node_graphs: Default::default(),
@@ -705,17 +710,17 @@ impl ShaderTree {
                 })
     }
     pub fn get(&self, id: NodeId) -> Option<&Node> {
-        self.nodes.iter().find(|n| n.id == id)
+        self.nodes.place(id).map(|i| &self.nodes[i])
     }
     pub(crate) fn index(&self, id: NodeId) -> Option<usize> {
-        self.nodes.iter().position(|n| n.id == id)
+        self.nodes.place(id)
     }
     /// A parent's children, top row first.
     pub fn children(&self, parent: Option<NodeId>) -> impl Iterator<Item = &Node> {
-        self.nodes.iter().filter(move |n| n.parent == parent)
+        self.nodes.children(parent)
     }
     pub fn has_children(&self, id: NodeId) -> bool {
-        self.nodes.iter().any(|n| n.parent == Some(id))
+        self.nodes.children(Some(id)).next().is_some()
     }
     /// The scene image (`Scene::images` id) layer `id` shows, if it is a
     /// layer with an image (an Image Map with one chosen).
@@ -744,21 +749,24 @@ impl ShaderTree {
     /// The rows in panel order with their depth (0 = directly under
     /// Render), skipping the children of collapsed rows.
     pub fn rows(&self, collapsed: &dyn Fn(NodeId) -> bool) -> Vec<(&Node, usize)> {
-        let mut out = Vec::new();
+        self.walk(collapsed).collect()
+    }
+    /// `rows`, one at a time, for a search that can stop early.
+    pub(crate) fn walk(
+        &self,
+        collapsed: impl Fn(NodeId) -> bool,
+    ) -> impl Iterator<Item = (&Node, usize)> {
         let mut stack: Vec<(&Node, usize)> = self.children(None).map(|n| (n, 0)).collect();
         stack.reverse();
-        while let Some((node, depth)) = stack.pop() {
-            out.push((node, depth));
+        std::iter::from_fn(move || {
+            let (node, depth) = stack.pop()?;
             if !collapsed(node.id) {
-                let mut kids: Vec<_> = self
-                    .children(Some(node.id))
-                    .map(|n| (n, depth + 1))
-                    .collect();
-                kids.reverse();
-                stack.extend(kids);
+                let first = stack.len();
+                stack.extend(self.children(Some(node.id)).map(|n| (n, depth + 1)));
+                stack[first..].reverse();
             }
-        }
-        out
+            Some((node, depth))
+        })
     }
     /// The Effect column (§4.2, Q-29).
     pub fn effect_label(&self, node: &Node) -> String {
@@ -1048,7 +1056,7 @@ impl ShaderTree {
         node.validate()?;
         let mut node = node;
         node.name = node.name.trim().to_owned();
-        self.nodes[i] = node;
+        self.nodes.replace_in_place(i, node);
         Ok(())
     }
     /// The nearest enclosing Material Group, through any folders. Report
@@ -1097,7 +1105,7 @@ impl ShaderTree {
         }
         let group = self.nodes.iter().find(|n| {
             matches!(&n.kind, NodeKind::Group(g)
-                if g.tag_type == TagType::Material && g.tag == TagMask::Name(tag.to_owned()))
+                if g.tag_type == TagType::Material && g.tag.is_named(tag))
                 && !self.in_library(n.id)
         })?;
         self.children(Some(group.id))
@@ -1127,7 +1135,7 @@ impl ShaderTree {
         }
         let (group, existing) = match self.nodes.iter().find(|n| {
             matches!(&n.kind, NodeKind::Group(g)
-                if g.tag_type == TagType::Material && g.tag == TagMask::Name(tag.to_owned()))
+                if g.tag_type == TagType::Material && g.tag.is_named(tag))
                 && !self.in_library(n.id)
         }) {
             Some(g) => (g.id, true),
@@ -1282,6 +1290,10 @@ impl crate::Scene {
 #[path = "shader_tree/channels.rs"]
 mod channels;
 pub use channels::*;
+
+#[path = "shader_tree/layer_list.rs"]
+mod layer_list;
+pub use layer_list::*;
 
 #[path = "shader_tree/layers.rs"]
 mod layers;
