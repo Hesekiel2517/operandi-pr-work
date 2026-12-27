@@ -17,4 +17,6 @@
 - #2597: `input_devices/window_menu_key.rs` keeps Alt+Space and
   Alt+Shift+Space from opening the window menu, in every Operandi window. On
   Linux the desktop itself takes Alt+Space (KDE's KRunner), which an app can't
-  stop. Test: `only_alt_space_is_kept_from_windows`.
+  stop. Test: `only_alt_space_is_kept_from_windows`. Checked on Windows 11 with
+  simulated key presses in a small test window using the same hook, not in
+  Operandi itself.
