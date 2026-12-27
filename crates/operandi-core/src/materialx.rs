@@ -25,6 +25,8 @@ pub mod graph;
 pub mod import;
 #[cfg(test)]
 mod library_probe;
+pub mod network;
+pub mod network_simplify;
 pub mod saved;
 pub mod source;
 pub mod stdlib;

@@ -111,7 +111,8 @@ fn build(
                         overrides: Default::default(),
                     }),
                 ),
-            ],
+            ]
+            .into(),
             next_id: 3,
             outputs: Default::default(),
             node_graphs: NodeSection {
