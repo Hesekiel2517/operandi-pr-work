@@ -155,6 +155,105 @@ pub fn standard_to_openpbr() -> &'static Element {
         .expect("bundled translation graph")
 }
 
+/// A node definition with every input it declares, inherited ones first.
+struct Definition<'a> {
+    def: &'a Element,
+    inputs: Vec<Port>,
+}
+
+impl<'a> Definition<'a> {
+    fn new(def: &'a Element) -> Self {
+        Definition {
+            def,
+            inputs: declared_inputs(def),
+        }
+    }
+
+    /// Whether it gives what `el` says it gives.
+    fn gives(&self, el: &Element) -> bool {
+        match el.ty.as_str() {
+            "" => true,
+            "multioutput" => self.def.outputs.len() > 1,
+            ty => self.def.outputs.iter().any(|o| o.ty == ty),
+        }
+    }
+
+    /// Whether it declares every input `el` sets, by type.
+    fn takes(&self, el: &Element) -> bool {
+        el.inputs.iter().all(|p| {
+            self.inputs
+                .iter()
+                .any(|i| i.name == p.name && (p.ty.is_empty() || i.ty == p.ty))
+        })
+    }
+
+    fn is_default(&self) -> bool {
+        self.def.attrs.get("isdefaultversion").map(String::as_str) == Some("true")
+    }
+}
+
+/// The inputs `def` declares, those it inherits first.
+fn declared_inputs(def: &Element) -> Vec<Port> {
+    let base = def.attrs.get("inherit").and_then(|n| nodedef_by_name(n));
+    let mut out = match base {
+        // A definition can't inherit itself.
+        Some(b) if b.name != def.name => declared_inputs(b),
+        _ => Vec::new(),
+    };
+    for p in &def.inputs {
+        match out.iter_mut().find(|i| i.name == p.name) {
+            Some(i) => *i = p.clone(),
+            None => out.push(p.clone()),
+        }
+    }
+    out
+}
+
+/// Every bundled definition by the node category it defines, in library
+/// order.
+fn definitions() -> &'static BTreeMap<&'static str, Vec<Definition<'static>>> {
+    static BY: OnceLock<BTreeMap<&'static str, Vec<Definition<'static>>>> = OnceLock::new();
+    BY.get_or_init(|| {
+        let mut out: BTreeMap<&str, Vec<Definition>> = BTreeMap::new();
+        for d in library()
+            .iter()
+            .chain(std::iter::once(standard_defs()))
+            .flat_map(|d| d.all("nodedef"))
+        {
+            if let Some(node) = d.attrs.get("node") {
+                out.entry(node).or_default().push(Definition::new(d));
+            }
+        }
+        out
+    })
+}
+
+/// The inputs and outputs node `el` of `doc` declares, in the order its
+/// definition lists them: the definition it names, else one in its own
+/// document, else a bundled one (the one that takes every input it sets,
+/// when several give its type). `None` for a node nothing defines.
+pub fn declaration(doc: &Document, el: &Element) -> Option<(Vec<Port>, Vec<Port>)> {
+    let own: Vec<Definition> = doc
+        .all("nodedef")
+        .filter(|d| d.attrs.get("node") == Some(&el.category))
+        .map(Definition::new)
+        .collect();
+    let bundled = definitions().get(el.category.as_str());
+    let candidates: Vec<&Definition> = own
+        .iter()
+        .chain(bundled.into_iter().flatten())
+        .filter(|d| d.gives(el))
+        .collect();
+    let named = el.attrs.get("nodedef");
+    let def = candidates
+        .iter()
+        .find(|d| Some(&d.def.name) == named)
+        .or_else(|| candidates.iter().find(|d| d.is_default() && d.takes(el)))
+        .or_else(|| candidates.iter().find(|d| d.takes(el)))
+        .or(candidates.first())?;
+    Some((def.inputs.clone(), def.def.outputs.clone()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
