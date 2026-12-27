@@ -9,6 +9,12 @@
 //! once for each pair of axes, keeping the pair the surface faces most.
 //! What it answers is the height's slope in metres per metre, which tilts
 //! the normal as Cycles' Bump node does (Distance 1).
+//!
+//! OpenUSD works through everything under a node again for each input that
+//! reads it (hdMtlx's `_GatherUpstreamNodes`), and a height can have many
+//! layers under it. So each step here reads the one before it once: the
+//! height is read three times in all, for the three pairs of axes. That is
+//! why the tilt is a matrix, not sums over the answer's parts.
 use super::tree_standard::{Surface, normal_map_node};
 use std::fmt::Write as _;
 
@@ -37,13 +43,13 @@ pub(super) fn add(s: &mut Surface, coat: f64) {
         return;
     }
     let world = node(s, "normal", "vector3", &[SPACE]);
-    let slope = height.map(|h| slope(s, &h, &world));
+    let bump = height.map(|h| bumped(s, &h, &world));
     let coated = s.port("coat_weight").is_some();
-    let normal = relief(s, 1., map.as_deref(), slope.as_deref(), &world);
+    let normal = relief(s, 1., map.as_deref(), bump.as_deref(), &world);
     let coat_normal = match coat {
         c if !coated || c <= 0. => None,
         c if c >= COAT_FOLLOWS => Some(normal.clone()),
-        c => Some(relief(s, c, map.as_deref(), slope.as_deref(), &world)),
+        c => Some(relief(s, c, map.as_deref(), bump.as_deref(), &world)),
     };
     set(s, "geometry_normal", &normal);
     if let Some(n) = coat_normal {
@@ -138,17 +144,32 @@ fn dot(s: &mut Surface, a: &str, b: &str) -> String {
     )
 }
 
-/// The way down the height across the surface facing `world`, in metres
-/// per metre: a world vector lying in the plane of the two axes the
-/// surface spreads over most. Only its part along the surface counts.
-fn slope(s: &mut Surface, height: &str, world: &str) -> String {
+/// The surface's own normal `world` tilted by `height`; not made one long.
+fn bumped(s: &mut Surface, height: &str, world: &str) -> String {
     let position = node(s, "position", "vector3", &[SPACE]);
     let position = scaled(s, &position, &value(PER_METRE));
     let p = parts(s, &position);
+    // Each world axis with only its part along the surface left.
+    let along = ["1, 0, 0", "0, 1, 0", "0, 0, 1"].map(|axis| {
+        let axis = format!("value=\"{axis}\"");
+        let facing = node(
+            s,
+            "dotproduct",
+            "float",
+            &[("in1", "vector3", &from(world)), ("in2", "vector3", &axis)],
+        );
+        let off = scaled(s, world, &from(&facing));
+        node(
+            s,
+            "subtract",
+            "vector3",
+            &[("in1", "vector3", &axis), ("in2", "vector3", &from(&off))],
+        )
+    });
     let [x, y, z] = [0, 1, 2].map(|away| {
         // The other two axes, in turn.
         let (u, v) = ((away + 1) % 3, (away + 2) % 3);
-        plane_slope(s, height, (&p[u], u), (&p[v], v))
+        plane_bump(s, height, [&p[u], &p[v]], [&along[u], &along[v], world])
     });
     // Each pair is worked out everywhere and picked last: the node looks
     // at the pixels next to it, which must be using the same pair.
@@ -174,14 +195,17 @@ fn pick(s: &mut Surface, when: [&str; 2], then: [&str; 2]) -> String {
     )
 }
 
-/// The way down the height as two world axes see it: each a coordinate
-/// (node) and which axis it is.
-fn plane_slope(s: &mut Surface, height: &str, u: (&str, usize), v: (&str, usize)) -> String {
+/// The tilted normal as the two world coordinates `at` see the height.
+/// `axes`: the way each goes along the surface, then the surface's normal.
+fn plane_bump(s: &mut Surface, height: &str, at: [&str; 2], axes: [&str; 3]) -> String {
     let at = node(
         s,
         "combine2",
         "vector2",
-        &[("in1", "float", &from(u.0)), ("in2", "float", &from(v.0))],
+        &[
+            ("in1", "float", &from(at[0])),
+            ("in2", "float", &from(at[1])),
+        ],
     );
     let packed = node(
         s,
@@ -195,7 +219,7 @@ fn plane_slope(s: &mut Surface, height: &str, u: (&str, usize), v: (&str, usize)
     );
     // The answer is (−dh/du, −dh/dv, 1), made one long and moved to 0..1.
     let doubled = scaled(s, &packed, &value(2.));
-    let normal = node(
+    let answer = node(
         s,
         "subtract",
         "vector3",
@@ -204,19 +228,25 @@ fn plane_slope(s: &mut Surface, height: &str, u: (&str, usize), v: (&str, usize)
             ("in2", "float", &value(1.)),
         ],
     );
-    let [a, b, up] = parts(s, &normal);
-    let mut axes = [const { String::new() }; 3];
-    axes[u.1] = from(&two(s, "divide", "float", &a, &up));
-    axes[v.1] = from(&two(s, "divide", "float", &b, &up));
-    let [x, y, z] = axes.map(|a| if a.is_empty() { value(0.) } else { a });
+    // Its three parts along `axes`, added up.
+    let [u, v, up] = axes.map(from);
+    let axes = node(
+        s,
+        "creatematrix",
+        "matrix33",
+        &[
+            ("in1", "vector3", &u),
+            ("in2", "vector3", &v),
+            ("in3", "vector3", &up),
+        ],
+    );
     node(
         s,
-        "combine3",
+        "transformmatrix",
         "vector3",
         &[
-            ("in1", "float", &x),
-            ("in2", "float", &y),
-            ("in3", "float", &z),
+            ("in", "vector3", &from(&answer)),
+            ("mat", "matrix33", &from(&axes)),
         ],
     )
 }
@@ -227,7 +257,7 @@ fn relief(
     s: &mut Surface,
     strength: f64,
     map: Option<&str>,
-    slope: Option<&str>,
+    bump: Option<&str>,
     world: &str,
 ) -> String {
     let under = match map {
@@ -235,21 +265,30 @@ fn relief(
         Some(map) => map.to_owned(),
         None => world.to_owned(),
     };
-    let Some(slope) = slope else { return under };
-    // The slope along the surface: `world` × (under · slope) / (under ·
-    // world) taken off leaves nothing along the normal it tilts.
-    let along = dot(s, &under, slope);
-    let facing = dot(s, &under, world);
-    let off = two(s, "divide", "float", &along, &facing);
-    let off = scaled(s, world, &from(&off));
-    let tilt = two(s, "subtract", "vector3", slope, &off);
-    let tilted = two(s, "add", "vector3", &under, &tilt);
+    let Some(bump) = bump else { return under };
+    let tilted = match map {
+        Some(_) => over_map(s, bump, &under, world),
+        None => bump.to_owned(),
+    };
     let tilted = normalized(s, &tilted);
     if strength < 1. {
         weaker(s, &tilted, &under, strength)
     } else {
         tilted
     }
+}
+
+/// The bump of the surface's normal `world`, `bump`, on the normal `under`
+/// instead: `under` tilted by as much slope along the surface. With B, N
+/// and W those three it is N (B·W) (N·W) + N × (B × W), not one long.
+fn over_map(s: &mut Surface, bump: &str, under: &str, world: &str) -> String {
+    let up = dot(s, bump, world);
+    let facing = dot(s, under, world);
+    let size = two(s, "multiply", "float", &up, &facing);
+    let kept = scaled(s, under, &from(&size));
+    let turn = two(s, "crossproduct", "vector3", bump, world);
+    let tilt = two(s, "crossproduct", "vector3", under, &turn);
+    two(s, "add", "vector3", &kept, &tilt)
 }
 
 /// `normal` at `strength`, over the normal `under`.

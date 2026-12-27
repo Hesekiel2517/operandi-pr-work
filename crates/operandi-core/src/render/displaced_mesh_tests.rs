@@ -113,7 +113,7 @@ fn a_constant_height_moves_the_surface_along_its_normal() {
 }
 
 #[test]
-fn a_box_pushed_out_stays_closed() {
+fn a_box_pushed_out_bulges_and_stays_closed() {
     let cube = crate::Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0).unwrap();
     let mut mesh = CornerMesh {
         positions: cube
@@ -131,9 +131,22 @@ fn a_box_pushed_out_stays_closed() {
     }
     let out = moved(&mesh, 0.1, &Expr::scalar(0.2));
     assert!(edge_uses(&out).values().all(|&n| n == 2));
-    let reach = |k: usize| out.positions.iter().map(|p| p[k]).fold(0f32, f32::max);
-    let before = mesh.positions.iter().map(|p| p[0]).fold(0f32, f32::max);
-    assert!((0..3).all(|k| (reach(k) - before - 0.2).abs() < 1e-6));
+    // Every point goes 0.2 along its corners' blended normals: full out
+    // near a side's middle, less toward its edges.
+    let start = moved(&mesh, 0.1, &Expr::scalar(0.));
+    let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
+    for (a, b) in start.positions.iter().zip(&out.positions) {
+        let step = Vec3::from_array(*b) - Vec3::from_array(*a);
+        assert!((step.length() - 0.2).abs() < 1e-5);
+    }
+    let out_at = |x: f32, y: f32| {
+        let at = start.positions.iter();
+        let i = at.clone().position(|p| near(*p, [x, y, 0.5])).unwrap();
+        out.positions[i][2] - 0.5
+    };
+    assert!(out_at(0., 0.) > 0.19);
+    assert!(out_at(0.5, 0.5) < 0.17);
+    assert!(out_at(0.25, 0.25) < out_at(0., 0.));
 }
 
 #[test]

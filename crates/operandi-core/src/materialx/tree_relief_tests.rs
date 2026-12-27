@@ -85,6 +85,17 @@ impl Pixel<'_> {
             "normalize" => p("in").normalize(),
             "dotproduct" => one(p("in1").dot(p("in2"))),
             "mix" => p("bg").lerp(p("fg"), p("mix").x),
+            "crossproduct" => p("in1").cross(p("in2")),
+            // Row by row, as MaterialX's vectors meet its matrices.
+            "transformmatrix" => {
+                let mat = el.input("mat").unwrap().nodename.as_deref().unwrap();
+                let mat = self.d.element(mat).unwrap();
+                let v = p("in").to_array();
+                [("in1", v[0]), ("in2", v[1]), ("in3", v[2])]
+                    .map(|(row, by)| self.port(mat, row, at) * by)
+                    .into_iter()
+                    .sum()
+            }
             "ifgreatereq" if p("value1").x >= p("value2").x => p("in1"),
             "ifgreatereq" => p("in2"),
             "heighttonormal" => {
@@ -171,6 +182,31 @@ fn a_bump_goes_on_top_of_the_normal_map() {
     let want = cycles_bump(pixel.map, &pixel, 1.);
     let got = pixel.normal_of("geometry_normal");
     assert!((got - want).length() < 1e-6, "{got} {want}");
+}
+
+/// How often everything under node `name` is worked through when each
+/// input that reads it does so again, as OpenUSD does.
+fn reads(d: &doc::Document, from: &doc::Element, name: &str) -> usize {
+    let inputs = from.inputs.iter().filter_map(|p| p.nodename.as_deref());
+    inputs
+        .map(|n| usize::from(n == name) + reads(d, d.element(n).unwrap(), name))
+        .sum()
+}
+
+#[test]
+fn the_layers_under_a_bump_are_read_a_few_times_only() {
+    let count = |p: &Principled, input: &str| {
+        let (d, _) = written(p);
+        let height = d.all("heighttonormal").next().unwrap();
+        let height = height.input("in").unwrap().nodename.clone().unwrap();
+        let mut surface = d.element("surface").unwrap().clone();
+        surface.inputs.retain(|i| i.name == input);
+        reads(&d, &surface, &height)
+    };
+    let mut p = bumped(None);
+    assert_eq!(count(&p, "geometry_normal"), 3);
+    p.normal_map = Some(Expr::Const([0.6, 0.5, 0.9]));
+    assert_eq!(count(&p, "geometry_normal"), 6);
 }
 
 #[test]

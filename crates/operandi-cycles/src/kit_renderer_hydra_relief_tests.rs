@@ -5,7 +5,7 @@ use super::kit_renderer_hydra_tests::{built_kit, lit_cube, storm, temp, view};
 use super::*;
 use std::sync::Arc;
 
-const SIZE: [u32; 2] = [160, 120];
+const SIZE: [u32; 2] = [320, 240];
 
 /// The lit cube, all matt, drawn by Storm with `relief` set on its
 /// surface.
@@ -112,20 +112,18 @@ fn storm_draws_a_displaced_cube_where_its_surface_went() {
     })
     .unwrap();
     // How far the lit cube (black around it) reaches to the right of the
-    // picture's middle and above it, in pixels.
+    // picture's middle, in pixels.
     let reach = |i: &Image| {
         let [w, h] = SIZE.map(|s| s as usize);
-        let lit = |x: usize, y: usize| i.rgba[(y * w + x) * 4] > 0.01;
-        [
-            (w / 2..w).filter(|&x| lit(x, h / 2)).count() as f64,
-            (0..h / 2).filter(|&y| lit(w / 2, y)).count() as f64,
-        ]
+        (w / 2..w)
+            .filter(|&x| i.rgba[(h / 2 * w + x) * 4] > 0.01)
+            .count() as f64
     };
-    // Its right and top sides: 0.5 m out, then 0.75 m, 3.5 m away.
-    let pixels = |out: f64| out / 3.5 * f64::from(SIZE[1]) / 2. / view().half_height_tan;
-    for (image, out) in [(&flat, 0.5), (&moved, 0.75)] {
-        for got in reach(image) {
-            assert!((got - pixels(out)).abs() < 1.5, "{got} {}", pixels(out));
-        }
-    }
+    // Its right side, 0.5 m out and 3.5 m away.
+    let edge = 0.5 / 3.5 * f64::from(SIZE[1]) / 2. / view().half_height_tan;
+    assert!((reach(&flat) - edge).abs() < 1.5, "{}", reach(&flat));
+    // Displaced, Cycles draws it bulging to 121 pixels of a picture 480
+    // high (measured on the Mac, 2026-12-27). Flat sides would reach 127.
+    let cycles = 121. * f64::from(SIZE[1]) / 480.;
+    assert!((reach(&moved) - cycles).abs() < 1., "{}", reach(&moved));
 }
