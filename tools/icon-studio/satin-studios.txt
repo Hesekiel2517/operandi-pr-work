@@ -286,6 +286,7 @@ item-list-point-shade satin-charcoal
 item-list-point-transform satin-charcoal
 item-list-portal satin-silver
 item-list-push-apart satin-silver
+item-list-section-cut satin-silver
 item-list-shallow-water satin-charcoal
 item-list-smoke-domain satin-charcoal
 item-list-spot-light satin-silver
