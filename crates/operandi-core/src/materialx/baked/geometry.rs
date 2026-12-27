@@ -161,7 +161,6 @@ fn surfaces(
                 locators: &locators,
             };
             let p = tree.evaluate(&ctx).principled();
-            let p = crate::materialx::saved::surface(scene, &ctx, p);
             found.iter().position(|q| *q == p).unwrap_or_else(|| {
                 found.push(p);
                 found.len() - 1

@@ -196,12 +196,7 @@ pub fn group_surface(scene: &Scene, group: crate::shader_tree::NodeId) -> Option
         sets: &[],
         locators: &locators,
     };
-    // The saved graph where one is pinned (materials stage 4).
-    Some(super::saved::surface(
-        scene,
-        &ctx,
-        tree.evaluate(&ctx).principled(),
-    ))
+    Some(tree.evaluate(&ctx).principled())
 }
 
 /// The colour picture nodes (`operandi_image`, not alpha) node `name`

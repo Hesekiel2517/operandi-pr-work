@@ -2791,8 +2791,11 @@ impl Operandi {
         if self.switch_to_open_file(&path) {
             return;
         }
-        match persistence::load(&path) {
-            Ok(scene) => self.open_loaded(path, scene),
+        match persistence::load_with_changed_materials(&path) {
+            Ok((scene, changed_materials)) => {
+                self.open_loaded(path, scene);
+                self.report_changed_materials(&changed_materials);
+            }
             Err(e) => {
                 self.status = format!("Open {}: {e}", path.display());
                 self.report_file_error("Open", format!("Couldn't open {}.\n\n{e}", path.display()));
