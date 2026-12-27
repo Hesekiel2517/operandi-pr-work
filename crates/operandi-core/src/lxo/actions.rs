@@ -19,11 +19,10 @@ pub struct Record {
     pub value: Option<Value>,
 }
 
-/// One gradient curve (`GRAD`): its envelope and how its keys join
-/// (LXP-B07: 0 curve, 1 linear, 2 stepped), with its key and value types.
+/// How a gradient curve's keys join (LXP-B07: 0 curve, 1 linear,
+/// 2 stepped), with its key and value types.
 #[derive(Clone, Debug, Default)]
-pub struct Grad {
-    pub envelope: u32,
+pub struct GradForm {
     pub interpolation: Option<u32>,
     pub types: Option<KeyTypes>,
 }
@@ -32,8 +31,10 @@ pub struct Grad {
 #[derive(Clone, Debug, Default)]
 pub struct Layer {
     pub records: BTreeMap<u32, BTreeMap<String, Record>>,
-    /// Gradient channels (`GRAD`): item → channel → curve (LXA-110).
-    pub grads: BTreeMap<u32, BTreeMap<String, Grad>>,
+    /// Gradient channels (`GRAD`): item → channel → envelope (LXA-110).
+    pub grads: BTreeMap<u32, BTreeMap<String, u32>>,
+    /// The form of each curve in `grads`, under the same item and channel.
+    pub grad_forms: BTreeMap<u32, BTreeMap<String, GradForm>>,
 }
 
 /// The three default layers (LXA-01; extra user layers are Q-LXA-11).
@@ -169,15 +170,15 @@ pub(super) fn read(
                     names.get(index)
                 };
                 if let Some(name) = name {
-                    c.charge(name.len() + size_of::<Grad>())?;
-                    layer.grads.entry(item).or_default().insert(
-                        name.clone(),
-                        Grad {
-                            envelope,
-                            interpolation,
-                            types,
-                        },
-                    );
+                    c.charge(name.len() + size_of::<GradForm>())?;
+                    let grads = layer.grads.entry(item).or_default();
+                    grads.insert(name.clone(), envelope);
+                    let form = GradForm {
+                        interpolation,
+                        types,
+                    };
+                    let forms = layer.grad_forms.entry(item).or_default();
+                    forms.insert(name.clone(), form);
                 }
             }
             // CHNS (strings), PRNT and others

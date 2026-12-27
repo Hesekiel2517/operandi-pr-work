@@ -378,24 +378,26 @@ pub(super) fn preset_item(item: &RawItem, c: &mut Control<'_>) -> Result<PresetI
 /// over them, as `kept.rs` reads them. A curve without a name is `value`.
 fn gradients(item: &RawItem, extras: &Extras) -> Vec<GradientChannel> {
     let mut merged = BTreeMap::new();
-    let layers =
-        [&extras.actions.setup, &extras.actions.scene].map(|layer| layer.grads.get(&item.id));
-    for (name, g) in [Some(&item.grads)]
+    let layers = [&extras.actions.setup, &extras.actions.scene]
+        .map(|layer| Some((layer.grads.get(&item.id)?, layer.grad_forms.get(&item.id)?)));
+    for (grads, forms) in [Some((&item.grads, &item.grad_forms))]
         .into_iter()
         .chain(layers)
         .flatten()
-        .flatten()
     {
-        let name = if name.is_empty() { "value" } else { name };
-        merged.insert(name, g);
+        for (name, envelope) in grads {
+            let shown = if name.is_empty() { "value" } else { name };
+            let form = forms.get(name).cloned().unwrap_or_default();
+            merged.insert(shown, (*envelope, form));
+        }
     }
     merged
         .into_iter()
-        .map(|(channel, g)| GradientChannel {
+        .map(|(channel, (envelope, form))| GradientChannel {
             channel: channel.to_owned(),
-            envelope: g.envelope,
-            interpolation: g.interpolation,
-            types: g.types.clone(),
+            envelope,
+            interpolation: form.interpolation,
+            types: form.types,
         })
         .collect()
 }

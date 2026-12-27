@@ -130,7 +130,7 @@ pub(super) fn build(
     if materials + count(|kind| matches!(kind, NodeKind::Texture(_))) == 0 {
         return Ok(None);
     }
-    add_missing_roles(&mut tree, defaults);
+    add_missing_roles(&mut tree, defaults.into_iter());
     tree.validate()
         .map_err(|detail| Error::new("invalid_candidate", 0, &detail))?;
     texture_import::report_unread(&source, &nodes, report);
@@ -148,8 +148,8 @@ pub(super) fn build(
 
 /// A scene may have none of the supported outputs or no explicit base
 /// layer. Keep the native defaults for the roles absent from the file.
-fn add_missing_roles(tree: &mut ShaderTree, defaults: Vec<Node>) {
-    for node in defaults.into_iter().rev() {
+fn add_missing_roles(tree: &mut ShaderTree, defaults: impl DoubleEndedIterator<Item = Node>) {
+    for node in defaults.rev() {
         if !tree
             .children(None)
             .any(|imported| same_role(&imported.kind, &node.kind))

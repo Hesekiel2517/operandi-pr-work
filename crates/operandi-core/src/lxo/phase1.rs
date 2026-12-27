@@ -60,8 +60,10 @@ pub(super) struct RawItem {
     pub(super) links: Vec<(String, u32, u32)>,
     /// User channels (`UCHN`, LXA-100), in file order.
     pub(super) user: Vec<super::user_channels::UserDef>,
-    /// Gradient channels (`GRAD`): channel name → curve (LXA-33/110).
-    pub(super) grads: BTreeMap<String, super::actions::Grad>,
+    /// Gradient channels (`GRAD`): channel name → envelope (LXA-33/110).
+    pub(super) grads: BTreeMap<String, u32>,
+    /// The form of each curve in `grads`, under the same name.
+    pub(super) grad_forms: BTreeMap<String, super::actions::GradForm>,
     /// Item tags (`ITAG`): tag id → text (schematic places, SC-90).
     pub(super) tags: BTreeMap<String, String>,
 }
@@ -280,12 +282,12 @@ fn read_item(
                 let (name, _) = s.text(c)?;
                 let envelope = s.vx()?;
                 let (interpolation, types) = super::preset_items::gradient_tail(&mut s, c);
-                let grad = super::actions::Grad {
-                    envelope,
+                let form = super::actions::GradForm {
                     interpolation,
                     types,
                 };
-                item.grads.insert(name, grad);
+                item.grad_forms.insert(name.clone(), form);
+                item.grads.insert(name, envelope);
             }
             b"ITAG" => {
                 let tag = s.id()?;
