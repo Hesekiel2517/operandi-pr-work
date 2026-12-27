@@ -115,7 +115,7 @@ live). *(NG-300, NG-301)*
 | [04 Interaction](04-interaction.md) | Moving around, selecting, adding, connecting, delete / remove / hide, arranging, editing, links, keys, undo | NG-140..249 |
 | [05 Domains](05-domains.md) | What rigging, materials, mesh and tool each add | NG-250..349 |
 | [06 Commands and scripting](06-commands-scripting.md) | Addresses, the `graph.*` commands, the query, old commands, scripts, tests | NG-350..449 |
-| [07 Open questions](07-open-questions.md) | The question still open (Q36), Jason's group A decisions, and every decision made so far | Q1..Q59 |
+| [07 Open questions](07-open-questions.md) | The questions still open (Q36, Q61), Jason's group A decisions, and every decision made so far | Q1..Q61 |
 | [08 Implementation plan](08-implementation-plan.md) | The reference mockup's rules in the app: where the app stands, contradictions settled, the order of work in lots, decisions waiting | — |
 | [Reference mockup](mockup/mesh-stack-mockup.html) | The node graph as the app draws it today, every domain in one panel (Sylvain, 2026-12-26): rig pages, Mesh Stacks, tool presets (the 5.2 mockup moved here), a Material Group's board and a Node Material graph; its As built tab lists where the domains still differ, its Spec notes the rules S1–S22 | (illustrates 03, 04, 05) |
 

@@ -33,6 +33,10 @@
   elbows, are cut and deleted like every other wire.
   An open group grows to hold the title pills of the groups and stacks
   open inside it.
+  A Mesh Stack opened in its own tab shows its ports in two columns at the
+  canvas's edges, like the inside of a group, with Result always wired to
+  the mesh output; the same is proposed for materials, ending in the
+  material output.
   A new spec page, 08 Implementation plan, orders the work that brings
   these rules into the app, after a review of the spec for
   contradictions.
@@ -46,3 +50,5 @@
   8 of page 08, on branch ng-canvas-rules; lot 9 isn't built.
 - 2026-12-27, from Sylvain's QA: NG-128c (a deleted wire leaves its ports),
   NG-287b (a stack's selection node shows in Properties), port text size.
+- 2026-12-27, Sylvain: NG-467 (a stack's port columns in its tab), NG-272
+  (material levels, proposed), Q61 open. Not in the app or the mockup yet.
