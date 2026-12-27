@@ -1237,7 +1237,7 @@ impl Operandi {
 
     fn uv_finish_drag(&mut self, r: Rect, uv: &mut UvView, mods: Modifiers) {
         match uv.drag.take() {
-            Some(drag @ (Drag::Tool { .. } | Drag::Tweak { .. })) => {
+            Some(Drag::Tool { .. } | Drag::Tweak { .. }) => {
                 // As in 3D, each Move / Rotate / Scale / Transform /
                 // Element Move drag ends a step of the session: the
                 // tool's start scene becomes the result, so the UV
@@ -1251,12 +1251,9 @@ impl Operandi {
                     .as_ref()
                     .is_some_and(|l| l.tool.is_transform())
                 {
-                    self.run(if matches!(drag, Drag::Tweak { .. }) {
-                        // EMV-61: Position U and V stay on this element.
-                        Command::CommitViewportTransformStep
-                    } else {
-                        Command::CommitTransformStep
-                    });
+                    // #2621, EMV-61: Position, Angle and Scale keep showing
+                    // this drag, as in 3D.
+                    self.run(Command::CommitViewportTransformStep);
                 }
                 self.release_pointer()
             }

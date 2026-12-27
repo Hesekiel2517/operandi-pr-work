@@ -193,6 +193,69 @@ fn scale_centre_square_shrinks_left_and_grows_right_steadily() {
     }
 }
 
+/// #2621: after a drag in a UV view the tool's fields keep the drag's
+/// values, as in 3D, until the next drag or Drop. Typing over them refines
+/// that drag.
+#[test]
+fn uv_transform_values_stay_after_the_drag() {
+    for tool in [Tool::Move, Tool::Rotate, Tool::Scale, Tool::Transform] {
+        let ctx = Context::default();
+        let mut a = uv_app(&ctx);
+        a.run(Command::Activate(tool));
+        draw(&mut a, &ctx, SIZE, vec![]);
+        let v = view(&a);
+        let shown = |a: &Operandi| {
+            let p = a.editor.transform_field_params();
+            let p = p.unwrap_or(&a.editor.session.live.as_ref().unwrap().params);
+            (p.delta, p.rotation_delta, p.scale_delta)
+        };
+        let start = shown(&a);
+        let c = v.to_screen(v.rect, a.uv_tool_pivot().unwrap());
+        // Off the handles: Move moves, Rotate turns, Scale scales.
+        let from = c + vec2(150., -150.);
+        drag(&mut a, &ctx, from, from + vec2(40., 0.), Modifiers::NONE);
+        let first = shown(&a);
+        assert_ne!(first, start, "{tool:?} did something: {}", a.status);
+        for _ in 0..3 {
+            draw(&mut a, &ctx, SIZE, vec![]);
+        }
+        assert_eq!(shown(&a), first, "{tool:?} after idle frames");
+        // The next drag shows its own values, from where this one ended.
+        drag(&mut a, &ctx, from, from + vec2(20., 0.), Modifiers::NONE);
+        let second = shown(&a);
+        assert_ne!(second, start, "{tool:?}");
+        assert_ne!(second, first, "{tool:?}");
+    }
+}
+
+#[test]
+fn a_typed_uv_offset_refines_the_last_drag() {
+    let ctx = Context::default();
+    let mut a = uv_app(&ctx);
+    a.run(Command::Activate(Tool::Move));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let v = view(&a);
+    let c = v.to_screen(v.rect, a.uv_tool_pivot().unwrap());
+    let start = uvs(&a)[0][0].x;
+    let arrow = c + vec2(40., 0.);
+    drag(&mut a, &ctx, arrow, arrow + vec2(60., 0.), Modifiers::NONE);
+    let mut typed = a.editor.transform_field_params().unwrap().clone();
+    typed.delta.x = 0.25;
+    a.run(Command::AdjustTransformStep(typed));
+    assert!(
+        (uvs(&a)[0][0].x - start - 0.25).abs() < 1e-9,
+        "{}",
+        a.status
+    );
+    assert_eq!(a.editor.transform_field_params().unwrap().delta.x, 0.25);
+    // Still one undo step for the whole session.
+    let steps = a.editor.history.undo.len();
+    a.run(Command::Drop);
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    a.run(Command::Undo);
+    assert!((uvs(&a)[0][0].x - start).abs() < 1e-9);
+}
+
 #[test]
 fn ctrl_constrains_move_and_steps_rotate() {
     let ctx = Context::default();
