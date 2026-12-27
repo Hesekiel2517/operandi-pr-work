@@ -19,6 +19,8 @@
 //!   the whole active mesh, polygons and loose points alike (the shared
 //!   "nothing selected = everything" rule, Jason 2026-12-06). Hidden
 //!   geometry counts too, as for the other "nothing selected" tools.
+//! - A simulated cloth mesh copies as it is shown at the current frame,
+//!   not its rest shape (#2645, physics_cloth_copy.rs).
 use crate::{Editor, Face, Mesh, Mode, PolygonRepresentation, Result};
 use glam::{DMat4, DVec3};
 use std::collections::{BTreeMap, BTreeSet};
@@ -111,7 +113,14 @@ fn transformed(mut mesh: Mesh, m: DMat4) -> Mesh {
 }
 
 /// The selected elements of `mesh` as their own mesh (local space).
-fn copied(mesh: &Mesh, mode: Mode, sel: &crate::scene::Selection) -> Result<Mesh> {
+/// Polygons in `gone` (torn or burnt away by a cloth simulation) aren't
+/// copied.
+fn copied(
+    mesh: &Mesh,
+    mode: Mode,
+    sel: &crate::scene::Selection,
+    gone: &BTreeSet<usize>,
+) -> Result<Mesh> {
     match mode {
         Mode::Vertex => {
             let points: BTreeSet<u32> = sel.vertices.iter().copied().collect();
@@ -150,7 +159,7 @@ fn copied(mesh: &Mesh, mode: Mode, sel: &crate::scene::Selection) -> Result<Mesh
             let faces: BTreeSet<usize> = sel.faces.iter().map(|&f| f as usize).collect();
             Ok(subset(
                 mesh,
-                &whole_faces(mesh, |f| faces.contains(&f)),
+                &whole_faces(mesh, |f| faces.contains(&f) && !gone.contains(&f)),
                 &BTreeSet::new(),
             )?
             .0)
@@ -241,11 +250,21 @@ impl Editor {
             .active()
             .filter(|i| i.is_mesh())
             .ok_or_else(|| format!("Select a mesh before {what}"))?;
+        // A simulated cloth gives what is shown at this frame (#2645).
+        let shown = crate::physics::physics_cloth_copy::shown_cloth(&self.scene, item);
+        let (source, gone) = match &shown {
+            Some((mesh, gone)) => (mesh, gone.clone()),
+            None => (&*item.mesh, BTreeSet::new()),
+        };
         let mesh = if nothing_selected(mode, &self.scene.selection) {
-            // Nothing selected = everything: the whole mesh, as it is.
-            (*item.mesh).clone()
+            // Nothing selected = everything: the whole mesh, as it is shown.
+            let mut whole = source.clone();
+            if !gone.is_empty() {
+                whole.remove_faces(&gone)?;
+            }
+            whole
         } else {
-            copied(&item.mesh, mode, &self.scene.selection)?
+            copied(source, mode, &self.scene.selection, &gone)?
         };
         if mesh.vertices.is_empty() {
             return Err(format!(
