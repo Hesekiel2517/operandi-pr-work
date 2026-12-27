@@ -211,7 +211,8 @@ pub fn build(tree: &ShaderTree, address: &Address) -> Result<GraphLevel, String>
 }
 
 /// The nodegraph a level shows the inside of (`None` for the whole graph)
-/// and the MaterialX name of node `key` there.
+/// and the MaterialX name of node `key` there. Inside a group, `key` itself
+/// for its Group Input and Group Output.
 pub fn locate(
     tree: &ShaderTree,
     address: &Address,
@@ -224,6 +225,12 @@ pub fn locate(
     let doc = mx.document()?;
     let scope = scope(&doc, &mx.material, address)?;
     let missing = || format!("There's no node {key} on this level");
+    if let Some(ng) = scope
+        && [INPUT_KEY, OUTPUT_KEY].contains(&key)
+    {
+        // The group's own ports: no element of their own.
+        return Ok((Some(ng.name.clone()), key.to_owned()));
+    }
     let name = if scope.is_none() && key == OUTPUT_KEY {
         mx.material.as_str()
     } else {
@@ -415,6 +422,7 @@ impl<'a> Reader<'a> {
                 Some(_) => {}
                 None => inputs.push(MtlxPort {
                     value: None,
+                    held: None,
                     ..p.clone()
                 }),
             }
@@ -449,9 +457,9 @@ impl<'a> Reader<'a> {
     /// Keeps the value input `declared` uses with no wire: the node's own,
     /// else its default.
     fn value(&mut self, node: &NodeKey, declared: &MtlxPort, own: Option<&MtlxPort>) {
-        let set = own.is_some_and(|p| p.value.is_some());
+        let set = own.is_some_and(|p| p.value.is_some() || p.held.is_some());
         let from = own.filter(|_| set).unwrap_or(declared);
-        let Some(value) = &from.value else {
+        let Some(value) = from.value.as_ref().or(from.held.as_ref()) else {
             return;
         };
         if value.is_empty() && port_type(&declared.ty) == PortType::Shader {

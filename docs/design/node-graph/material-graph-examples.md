@@ -7,12 +7,10 @@ The Schematic never reads or writes MaterialX. It asks for a level, draws
 what comes back, and sends one edit per gesture. After an edit it asks for
 the level again.
 
-**What works today:** everything under "Reading", and under "Editing" setting
-a value, dragging one and cancelling a drag. The answers under "Reading" are
-checked by a test (`mtlx_graph_tests.rs`), so that part can't drift from the
-code. **What is still being built:** the other edits. The shapes there are
-agreed on the core side and can still change if something doesn't suit the
-Schematic.
+Everything here works, from scripts and from Rust. A test
+(`mtlx_graph_tests.rs`) runs each line on the sample graph in turn, so this
+page can't drift from the code. If something doesn't suit the Schematic, it
+can still change.
 
 ## The sample graph
 
@@ -268,7 +266,8 @@ Done. The level has one more wire:
 A wire already in that input is replaced, in the same undo step. An end can
 be one part, such as `to:free:Mix.bg.g`. Core adds the `extract` or
 `combine` node that MaterialX needs, and the Schematic only ever sees the
-part wire.
+part wire. Inside a group, `level:input.amount` and `level:output.rough` are
+the ends for the group's own ports.
 
 ### A refused wire
 
@@ -287,6 +286,9 @@ Types that don't fit are refused the same way:
 ```text
 A color3 output can't drive a float input
 ```
+
+One exception, which MaterialX makes itself: a number can go into the second
+input of a colour or vector node such as Multiply, for all its parts at once.
 
 While a wire is being dragged, `operandi.graph.canConnect` with the same
 `from` and `to` gives the answer without changing anything:
@@ -307,8 +309,8 @@ every input it crossed, separated by commas, as one edit and one undo step.
 operandi.graph.add level:mtlx:1 kind:free:noise3d:color3 along:220 across:360
 ```
 
-Done. The answer is the new node's key, here `free:Noise2`, because Noise is
-taken. `operandi.graph.kinds level:mtlx:1` lists every `kind` the Add menu
+Done. The answer names the new node's key, here `Added free:Noise2`, because
+Noise is taken. In Rust it is the undo step's label, `Add Node Noise2`. `operandi.graph.kinds level:mtlx:1` lists every `kind` the Add menu
 can offer, with its ports.
 
 ### Move
@@ -318,6 +320,66 @@ operandi.graph.place level:mtlx:1 nodes:free:Spare along:0 across:480
 ```
 
 Done. `layout` is `{ "x": 0.0, "y": 480.0 }`. A move never restarts a render.
+
+### Group nodes
+
+```text
+operandi.graph.group level:mtlx:1 nodes:{free:Noise,free:Mix} name:Paint
+```
+
+Done, and the material looks the same. The answer names the group's key,
+here `Added group:Paint`; without a `name` it is Group, Group2 and so on.
+Core makes one input for each output outside that the nodes read, and one
+output for each of theirs that is read outside. Nodes that can't be grouped
+are refused with the reason:
+
+```text
+operandi.graph.group level:mtlx:1 nodes:{group:Paint,free:Spare}
+```
+
+```text
+MaterialX has no groups inside groups: ungroup Paint first
+```
+
+Making or opening a group can change the `k` in the other groups'
+`mtlxgroup:<graph id>-n<k>`, so take their `level` from the next query.
+
+### Change a group
+
+```text
+operandi.graph.groupRename level:mtlx:1 group:group:Paint name:Color
+```
+
+A new input for the group, feeding `mix` on the Mix node inside. It takes
+over that input's value, so the material looks the same:
+
+```text
+operandi.graph.groupPortAdd level:mtlx:1 group:group:Color name:amount feeds:free:Mix.mix
+```
+
+`source` wires it to an output outside in the same undo step. With
+`side:output`, `source` is a node inside and `targets` are inputs outside.
+Rename a port, or move it among those on its side:
+
+```text
+operandi.graph.groupPortSet level:mtlx:1 group:group:Color port:amount name:blend index:0
+```
+
+Taking a port off takes its wires too. What it fed has its own value again,
+or the group's if nothing was wired to the port:
+
+```text
+operandi.graph.groupPortRemove level:mtlx:1 group:group:Color port:blend
+```
+
+### Ungroup
+
+```text
+operandi.graph.ungroup level:mtlx:1 group:group:Color
+```
+
+Done. The nodes are back on the graph's own level, wired as they were. A
+node whose name is taken there gets a number.
 
 ### Delete
 

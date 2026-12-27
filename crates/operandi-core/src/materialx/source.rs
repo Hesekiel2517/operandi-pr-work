@@ -154,6 +154,18 @@ fn blank(s: &str) -> bool {
     s.chars().all(char::is_whitespace)
 }
 
+/// Moves the last line of `space` one step deeper, or one less.
+fn shift_line(space: &mut String, deeper: bool) {
+    let Some(line) = space.rfind('\n').map(|n| n + 1) else {
+        return;
+    };
+    if deeper {
+        space.insert_str(line, INDENT);
+    } else if space[line..].starts_with(INDENT) {
+        space.replace_range(line..line + INDENT.len(), "");
+    }
+}
+
 impl Attr {
     fn new(name: &str, value: &str) -> Self {
         Self {
@@ -204,6 +216,11 @@ impl Element {
         self.attrs.retain(|a| a.name != name);
         self.attrs.len() != before
     }
+    /// Renames an attribute where it stands; whether it was there.
+    pub fn rename_attr(&mut self, name: &str, to: &str) -> bool {
+        let found = self.attrs.iter_mut().find(|a| a.name == name);
+        found.map(|a| a.name = to.to_string()).is_some()
+    }
     fn items(&self) -> &[Item] {
         self.body.as_ref().map_or(&[], |b| &b.items)
     }
@@ -235,6 +252,11 @@ impl Element {
     /// or first when there is none, on a line of its own if its
     /// neighbours have one. `indent` is this element's own indentation.
     pub fn insert(&mut self, child: Element, after: &[&str], indent: &str) {
+        self.insert_after(child, |e| after.contains(&e.category()), indent);
+    }
+
+    /// [`Self::insert`] after the last element `after` says.
+    pub fn insert_after(&mut self, child: Element, after: impl Fn(&Element) -> bool, indent: &str) {
         let close = format!("</{}>", self.tag);
         if self.body.is_none() {
             self.tail.clear();
@@ -260,7 +282,7 @@ impl Element {
         let last = body
             .items
             .iter()
-            .rposition(|i| matches!(i, Item::Element(e) if after.contains(&e.category())));
+            .rposition(|i| matches!(i, Item::Element(e) if after(e)));
         let first = body.items.iter().position(is_element);
         // The white space its neighbour is indented by.
         let space = last
@@ -283,22 +305,30 @@ impl Element {
 
     /// Takes out the elements `gone` says, each with the white space
     /// before it. Comments stay.
-    pub fn remove(&mut self, mut gone: impl FnMut(&Element) -> bool) {
-        let Some(body) = &mut self.body else { return };
+    pub fn remove(&mut self, gone: impl FnMut(&Element) -> bool) {
+        self.take(gone);
+    }
+
+    /// [`Self::remove`], giving what it took.
+    pub fn take(&mut self, mut gone: impl FnMut(&Element) -> bool) -> Vec<Element> {
+        let Some(body) = &mut self.body else {
+            return Vec::new();
+        };
+        let mut taken = Vec::new();
         let mut kept: Vec<Item> = Vec::with_capacity(body.items.len());
-        let mut removed = false;
         for item in std::mem::take(&mut body.items) {
-            if matches!(&item, Item::Element(e) if gone(e)) {
-                removed = true;
-                if matches!(kept.last(), Some(Item::Text(t)) if blank(t)) {
-                    kept.pop();
+            match item {
+                Item::Element(e) if gone(&e) => {
+                    taken.push(e);
+                    if matches!(kept.last(), Some(Item::Text(t)) if blank(t)) {
+                        kept.pop();
+                    }
                 }
-            } else {
-                kept.push(item);
+                item => kept.push(item),
             }
         }
         body.items = kept;
-        if removed
+        if !taken.is_empty()
             && self
                 .items()
                 .iter()
@@ -307,6 +337,51 @@ impl Element {
             self.body = None;
             self.tail = " ".into();
         }
+        taken
+    }
+
+    /// Indents what is inside one step deeper, or one less.
+    pub fn shift(&mut self, deeper: bool) {
+        let Some(body) = &mut self.body else { return };
+        for item in &mut body.items {
+            match item {
+                Item::Element(e) => e.shift(deeper),
+                Item::Text(t) if blank(t) => shift_line(t, deeper),
+                _ => {}
+            }
+        }
+    }
+
+    /// Puts the insides of the child `which` in its place: those elements
+    /// `keep` says, and the comments between them.
+    pub fn open_up(&mut self, which: impl Fn(&Element) -> bool, keep: impl Fn(&Element) -> bool) {
+        let Some(body) = &mut self.body else { return };
+        let is_it = |i: &Item| matches!(i, Item::Element(e) if which(e));
+        let Some(at) = body.items.iter().position(is_it) else {
+            return;
+        };
+        let Item::Element(mut child) = body.items.remove(at) else {
+            return;
+        };
+        child.remove(|e| !keep(e));
+        child.shift(false);
+        let mut inside = child.body.map(|b| b.items).unwrap_or_default();
+        // What stood before the end tag goes with it.
+        if matches!(inside.last(), Some(Item::Text(t)) if blank(t)) {
+            inside.pop();
+        }
+        // The first one takes the child's own line.
+        let own_line = at > 0 && matches!(&body.items[at - 1], Item::Text(t) if blank(t));
+        let at = if own_line && matches!(inside.first(), Some(Item::Text(t)) if blank(t)) {
+            inside.remove(0);
+            at
+        } else if own_line && inside.is_empty() {
+            body.items.remove(at - 1);
+            at - 1
+        } else {
+            at
+        };
+        body.items.splice(at..at, inside);
     }
 
     fn write(&self, out: &mut String) {

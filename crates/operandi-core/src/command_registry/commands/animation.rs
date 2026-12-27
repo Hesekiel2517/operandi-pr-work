@@ -647,9 +647,10 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.graph.map node:item:3 channel:pos as:input"),
     script("operandi.graph.group", Items, "Puts two or more nodes of the rig level into a new group, where they were (node graph, NG-53, NG-215).")
         .on_editor(
-            "Group the nodes, one undo step: nodes (and groups) that sit in the same group, or at the top, go into a new group there. The group's ports follow from the wires that cross its edge (NG-59), so the result never changes. Refused with fewer than two nodes or nodes from different groups.",
+            "Group the nodes, one undo step: nodes (and groups) that sit in the same group, or at the top, go into a new group there. The group's ports follow from the wires that cross its edge (NG-59), so the result never changes. Refused with fewer than two nodes or nodes from different groups. On a Node Material's graph the group is a MaterialX node graph, which can't hold another group or a surface.",
             &[
-            jreq("nodes", "string", "Node or group keys, comma-separated: item:3,piece:7,group:12."),
+            jopt("level", "string", "On a Node Material's graph: mtlx:<graph id>. Left out: the rig."),
+            jreq("nodes", "string", "Node or group keys, comma-separated: item:3,piece:7,group:12; free:Noise,free:Mix on a Node Material's graph."),
             jopt("name", "string", "The group's name (Group, Group 2... by default)."),
         ],
             crate::rigging::graph_groups::run,
@@ -660,7 +661,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("operandi.graph.ungroup", Items, "Puts a group's members back in its parent and removes the group (node graph, NG-215).")
         .on_editor(
             "Ungroup, one undo step: the group's nodes and groups go back where the group was. The wires never change (NG-57).",
-            &[jreq("group", "string", "The group: group:<id> or its id.")],
+            &[jopt("level", "string", "On a Node Material's graph: mtlx:<graph id>. Left out: the rig."), jreq("group", "string", "The group: group:<id> or its id; group:<name> on a Node Material's graph.")],
             crate::rigging::graph_groups::run,
         )
         .undo()
@@ -668,14 +669,16 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.graph.ungroup group:12"),
     script("operandi.graph.groupPortAdd", Items, "Adds a port to a group (node graph, NG-217).")
         .on_editor(
-            "Add a kept group port, one undo step: an input (with the member inputs it feeds, and the outside output wired to it, if any) or an output (with the member output that feeds it and the outside inputs it feeds, if any). Graph data only: the rig's wires are added by their own commands.",
+            "Add a kept group port, one undo step: an input (with the member inputs it feeds, and the outside output wired to it, if any) or an output (with the member output that feeds it and the outside inputs it feeds, if any). On the rig this is graph data only: its wires are added by their own commands. On a Node Material's graph the wires come with it.",
             &[
-            jreq("group", "string", "The group: group:<id> or its id."),
+            jopt("level", "string", "On a Node Material's graph: mtlx:<graph id>. Left out: the rig."),
+            jreq("group", "string", "The group: group:<id> or its id; group:<name> on a Node Material's graph."),
             jopt("side", "string", "input (the default) or output."),
             jopt("name", "string", "The port's name; none: the name of the node it's wired to inside the group, else outside, else none."),
-            jopt("source", "string", "The output it carries: node|channel (outside for an input, a member's for an output)."),
-            jopt("feeds", "string", "An input's member inputs, node|channel, comma-separated."),
-            jopt("targets", "string", "An output's outside inputs, node|channel, comma-separated."),
+            jopt("type", "string", "On a Node Material's graph: the port's type (float, color3...), when it isn't wired to anything yet."),
+            jopt("source", "string", "The output it carries: node|channel (outside for an input, a member's for an output); <node>.<port> on a Node Material's graph."),
+            jopt("feeds", "string", "An input's member inputs, node|channel or <node>.<port>, comma-separated."),
+            jopt("targets", "string", "An output's outside inputs, node|channel or <node>.<port>, comma-separated."),
         ],
             crate::rigging::graph_groups::run,
         )
@@ -684,10 +687,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.graph.groupPortAdd group:12 side:input feeds:item:3|pos.X"),
     script("operandi.graph.groupPortRemove", Items, "Removes a group's kept port (node graph, NG-128a, NG-217).")
         .on_editor(
-            "Remove the kept port, one undo step. Graph data only: the rig wires through it are removed by their own commands.",
+            "Remove the kept port, one undo step. On the rig this is graph data only: the wires through it are removed by their own commands. On a Node Material's graph its wires go with it.",
             &[
-            jreq("group", "string", "The group: group:<id> or its id."),
-            jreq("port", "string", "The port: #<id>."),
+            jopt("level", "string", "On a Node Material's graph: mtlx:<graph id>. Left out: the rig."),
+            jreq("group", "string", "The group: group:<id> or its id; group:<name> on a Node Material's graph."),
+            jreq("port", "string", "The port: #<id>, or its name on a Node Material's graph."),
         ],
             crate::rigging::graph_groups::run,
         )
@@ -698,8 +702,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Change the port, one undo step: a worked-out port (named by its source) becomes a kept one the first time. Graph data only.",
             &[
-            jreq("group", "string", "The group: group:<id> or its id."),
-            jreq("port", "string", "The port: #<id>, or a worked-out port's source node|channel."),
+            jopt("level", "string", "On a Node Material's graph: mtlx:<graph id>. Left out: the rig."),
+            jreq("group", "string", "The group: group:<id> or its id; group:<name> on a Node Material's graph."),
+            jreq("port", "string", "The port: #<id>, or a worked-out port's source node|channel; its name on a Node Material's graph, where only name and index can change."),
             jopt("name", "string", "A new name; empty goes back to the name of what it's wired to."),
             jopt("source", "string", "The output it carries, node|channel; empty clears it."),
             jopt("feeds", "string", "An input's member inputs, node|channel, comma-separated (replaces the list)."),
@@ -715,7 +720,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Rename the group, one undo step. Refused when the name is empty.",
             &[
-            jreq("group", "string", "The group: group:<id> or its id."),
+            jopt("level", "string", "On a Node Material's graph: mtlx:<graph id>. Left out: the rig."),
+            jreq("group", "string", "The group: group:<id> or its id; group:<name> on a Node Material's graph."),
             jreq("name", "string", "The new name."),
         ],
             crate::rigging::graph_groups::run,
@@ -962,17 +968,17 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.graph.ngPortUnbind port:52"),
     script("operandi.graph.add", Items, "Adds a node to a level: a new rig piece of a kind, or an item's reference node on a page (node graph 1.9, NG-170..175).")
         .on_editor(
-            "Add a node, one undo step: kind makes a new piece (its key is the scene's next id, piece:<id>); target:item:<id> puts that item's node on page. along/across place it on page (x and y). Runs operandi.rig.modifierAdd and operandi.rig.schematicPlace as sub-commands.",
+            "Add a node, one undo step: kind makes a new piece (its key is the scene's next id, piece:<id>); target:item:<id> puts that item's node on page. along/across place it on page (x and y). Runs operandi.rig.modifierAdd and operandi.rig.schematicPlace as sub-commands. On a Node Material's graph the answer names the new node's key.",
             &[
-            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
-            jopt("kind", "string", "A node kind (graph.kinds): math, expression, blend, clamp, switch; on a Mesh Stack level, an op type (poly.bevel.item)."),
+            jopt("level", "string", "The level: rig (the default), stack:<mesh item id> for a Mesh Stack, or mtlx:<graph id> for a Node Material's graph (mtlxgroup:<graph id>-n<k> inside one of its groups)."),
+            jopt("kind", "string", "A node kind (graph.kinds): math, expression, blend, clamp, switch; on a Mesh Stack level, an op type (poly.bevel.item); on a Node Material's graph, a node and its type (free:noise3d:color3)."),
             jopt("after", "string", "On a Mesh Stack level: the node the new step goes right after (base or op:<id>); left out, the step stays unplugged at along/across, or goes on top of the stack without them."),
             jopt("place", "string", "On a Mesh Stack level: other nodes' new places in the same step, key@x/y,... (the room an insert makes)."),
             jopt("target", "string", "The item a reference node shows: item:<id>."),
             jopt("page", "string", "The page to put it on: its name, rig/<name> or its id."),
-            jopt("along", "number", "Its x on the page."),
-            jopt("across", "number", "Its y on the page."),
-            jopt("name", "string", "Not supported on rig nodes yet."),
+            jopt("along", "number", "Its x on the page, or in the Node Material's graph."),
+            jopt("across", "number", "Its y on the page, or in the Node Material's graph."),
+            jopt("name", "string", "On a Node Material's graph: its name; left out, it is named after its kind. Not supported on rig nodes yet."),
             ],
             crate::rigging::graph_edit::run,
         )
@@ -999,9 +1005,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Wire from to to, one undo step, with the canvas's rules and refusals (graph.canConnect says the same). A wire already in the input is replaced. Runs the rig command the wire stands for as a sub-command.",
             &[
-            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
-            jreq("from", "string", "The output port, <node>.<port>: item:3.pos.X, piece:7.out."),
-            jreq("to", "string", "The input port, <node>.<port>: piece:7.a, item:12.rot.Y."),
+            jopt("level", "string", "The level: rig (the default), stack:<mesh item id> for a Mesh Stack, or mtlx:<graph id> for a Node Material's graph (mtlxgroup:<graph id>-n<k> inside one of its groups)."),
+            jreq("from", "string", "The output port, <node>.<port>: item:3.pos.X, piece:7.out, or free:Noise.out.g (one part) on a Node Material's graph."),
+            jreq("to", "string", "The input port, <node>.<port>: piece:7.a, item:12.rot.Y, or free:Mix.fg on a Node Material's graph."),
             ],
             crate::rigging::graph_edit::run,
         )
@@ -1012,8 +1018,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Delete nodes, one undo step: an item's node leaves page with its wires and the item stays (give page); a rig piece is deleted with its wires; a group goes with what it holds; a note is deleted.",
             &[
-            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
-            jreq("nodes", "string", "Node keys: {item:3,piece:7}."),
+            jopt("level", "string", "The level: rig (the default), stack:<mesh item id> for a Mesh Stack, or mtlx:<graph id> for a Node Material's graph (mtlxgroup:<graph id>-n<k> inside one of its groups)."),
+            jreq("nodes", "string", "Node keys: {item:3,piece:7}, or {free:Noise,group:Wear} on a Node Material's graph."),
             jopt("page", "string", "The page the item nodes leave: its name, rig/<name> or its id."),
             ],
             crate::rigging::graph_edit::run,
@@ -1025,9 +1031,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .on_editor(
             "Remove the wire into to, one undo step (runs operandi.rig.unwire). A piece's own wires and kit drivers' wires are refused with the reason.",
             &[
-            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
+            jopt("level", "string", "The level: rig (the default), stack:<mesh item id> for a Mesh Stack, or mtlx:<graph id> for a Node Material's graph (mtlxgroup:<graph id>-n<k> inside one of its groups)."),
             jopt("from", "string", "The output port the wire comes from, <node>.<port>: needed when the input takes several wires (a Mesh Stack's Merge Meshes sources)."),
-            jreq("to", "string", "The input port, <node>.<port>."),
+            jreq("to", "string", "The input port, <node>.<port>; on a Node Material's graph also several, {free:Mix.fg,free:Mix.bg}, as one undo step."),
             ],
             crate::rigging::graph_edit::run,
         )
@@ -1073,11 +1079,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.graph.pageRename page:Arms name:Legs"),
     script("operandi.graph.place", Items, "Puts nodes at places on a page (node graph 1.9, NG-210).")
         .on_editor(
-            "Place nodes on page, one undo step (runs operandi.rig.schematicPlace): one along (x) and one across (y) per node, in order; nodes not on the page come onto it. On a Mesh Stack level the places are saved with the stack (operandi.meshStack.place) and no page is given.",
+            "Place nodes on page, one undo step (runs operandi.rig.schematicPlace): one along (x) and one across (y) per node, in order; nodes not on the page come onto it. On a Mesh Stack level the places are saved with the stack (operandi.meshStack.place) and no page is given; on a Node Material's graph they are saved in the graph, and moving a node doesn't restart a render.",
             &[
-            jopt("level", "string", "The level: rig (the default), or stack:<mesh item id> for a Mesh Stack."),
+            jopt("level", "string", "The level: rig (the default), stack:<mesh item id> for a Mesh Stack, or mtlx:<graph id> for a Node Material's graph (mtlxgroup:<graph id>-n<k> inside one of its groups)."),
             jopt("page", "string", "On the rig: the page, its name, rig/<name> or its id."),
-            jreq("nodes", "string", "Node keys: {item:3,piece:7}."),
+            jreq("nodes", "string", "Node keys: {item:3,piece:7}, or {free:Noise} on a Node Material's graph."),
             jreq("along", "string", "One x per node: {320,480}."),
             jreq("across", "string", "One y per node: {80,80}."),
             ],
