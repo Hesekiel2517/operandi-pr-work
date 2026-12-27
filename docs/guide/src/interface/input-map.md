@@ -162,9 +162,9 @@ read, or one the **File** menu keeps. Those show in red.
 
 The commands of the [kits](../scripting/kits.md) that are on have rows too,
 after Operandi's own actions. Each shows its name with the kit in brackets:
-**Nailgun (keKit)**, and its line too when it has values in it. Search for the name, the kit or the command itself
-(**kekit.nailgun**), then set the key as for any action. It can be a
-layout's own key as well.
+**Nailgun (keKit)**. A button with set values also shows the line it runs.
+Search for the name, the kit or the command itself (**kekit.nailgun**),
+then set the key as for any action. It can be a layout's own key as well.
 
 Turn a kit off and the keys you gave its commands stay in the list, marked
 as not there now. They work again when the kit is back; **Clear** takes one
