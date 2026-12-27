@@ -103,7 +103,7 @@ pub fn network(scene: &Scene, tag: &str) -> Result<Option<(Network, Vec<String>)
                 colorspace: p
                     .colorspace
                     .clone()
-                    .filter(|c| Some(c) != doc.colorspace.as_ref()),
+                    .filter(|c| p.ty == "filename" || Some(c) != doc.colorspace.as_ref()),
             });
         }
         nodes.push(NetNode {

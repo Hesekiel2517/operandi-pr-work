@@ -1037,6 +1037,15 @@ impl<'a> Tx<'a> {
                 let k = self.inp(f, el, "mix", &[0.])?;
                 self.mix(name, bg, fg, k, n, false)
             }
+            // mix·|bg − fg| + (1 − mix)·bg.
+            "difference" => {
+                let fg = self.inp(f, el, "fg", &zero)?;
+                let bg = self.inp(f, el, "bg", &zero)?;
+                let k = self.inp(f, el, "mix", &[1.])?;
+                let d = self.bin(name, Op::Sub, bg.clone(), fg, n)?;
+                let d = self.un(el, Un::Abs, d, n)?;
+                self.mix(name, bg, d, k, n, false)
+            }
             "dotproduct" => {
                 let a = self.inp(f, el, "in1", &[0.; 3])?;
                 let b = self.inp(f, el, "in2", &[0.; 3])?;
