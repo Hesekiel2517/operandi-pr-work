@@ -7,12 +7,12 @@
 //! The principled inputs go onto OpenPBR by the inverse of the OPM-03
 //! table (`openpbr::cycles_target`). What OpenPBR has no input for here
 //! (the Shader's visibility, alpha type and fog, bump heights,
-//! displacement, rounded edges, a Node Material layer, the inside volume,
+//! displacement, rounded edges, the inside volume,
 //! material-value outputs) is listed in the notes. A surface using a node
 //! with no standard version yet (procedural patterns...) is refused,
 //! naming it.
 use super::doc::{self, Element, Port};
-use super::{tree, tree_library, write};
+use super::{tree, tree_graph_layer, tree_library, write};
 use crate::Result;
 use crate::Scene;
 use crate::openpbr::{NANOMETRES_PER_MICROMETRE, STRENGTH_PER_NIT};
@@ -219,6 +219,38 @@ fn pictures_under(d: &doc::Document, name: &str, out: &mut BTreeSet<String>) {
     }
 }
 
+/// The picture nodes the surface reads as colours, and those it reads as
+/// numbers.
+fn picture_uses(d: &doc::Document, source: &Element) -> (BTreeSet<String>, BTreeSet<String>) {
+    // Pictures are read as sRGB where they drive a colour, as plain
+    // numbers otherwise (as Cycles reads them: RenderShader::compile).
+    let colour_inputs: Vec<&str> = SURFACE_MAP
+        .iter()
+        .filter(|(_, _, colour, _)| *colour)
+        .map(|(from, _, _, _)| *from)
+        .chain(["see_through_color"])
+        .collect();
+    let mut colour_pictures = BTreeSet::new();
+    let mut number_pictures = BTreeSet::new();
+    for port in &source.inputs {
+        let into = if colour_inputs.contains(&port.name.as_str()) {
+            &mut colour_pictures
+        } else {
+            &mut number_pictures
+        };
+        if let Some(n) = &port.nodename {
+            pictures_under(d, n, into);
+        }
+    }
+    // A graph layer's coverage and drivers are read as colours too.
+    for port in d.all(tree::NODE_MATERIAL).flat_map(|n| &n.inputs) {
+        if let Some(n) = &port.nodename {
+            pictures_under(d, n, &mut colour_pictures);
+        }
+    }
+    (colour_pictures, number_pictures)
+}
+
 /// Surface `p` as a standalone standard MaterialX document named `name`,
 /// with notes on what it leaves out.
 pub fn document(p: &Principled, scene: &Scene, name: &str) -> Result<(String, Vec<String>)> {
@@ -239,26 +271,7 @@ pub fn document_with(
         .all(tree::SURFACE)
         .next()
         .ok_or("the tree form has no surface")?;
-    // Pictures are read as sRGB where they drive a colour, as plain
-    // numbers otherwise (as Cycles reads them: RenderShader::compile).
-    let colour_inputs: Vec<&str> = SURFACE_MAP
-        .iter()
-        .filter(|(_, _, colour, _)| *colour)
-        .map(|(from, _, _, _)| *from)
-        .chain(["see_through_color"])
-        .collect();
-    let mut colour_pictures = BTreeSet::new();
-    let mut number_pictures = BTreeSet::new();
-    for port in &source.inputs {
-        let into = if colour_inputs.contains(&port.name.as_str()) {
-            &mut colour_pictures
-        } else {
-            &mut number_pictures
-        };
-        if let Some(n) = &port.nodename {
-            pictures_under(&d, n, into);
-        }
-    }
+    let (colour_pictures, number_pictures) = picture_uses(&d, source);
     let mut notes = Vec::new();
     if colour_pictures
         .intersection(&number_pictures)
@@ -384,6 +397,15 @@ pub fn document_with(
             format!("nodename=\"{map}\""),
         ));
     }
+    if let Some(node) = &p.node {
+        let below = tree_graph_layer::Below {
+            scene,
+            form: &d,
+            elements: &elements,
+            material: &super::export::mx_name(name),
+        };
+        tree_graph_layer::lay_over(&below, node, &mut s.inputs, &mut s.nodes, &mut notes);
+    }
     let left_out = [
         (p.bump.is_some(), "bump heights"),
         (p.displacement.is_some(), "displacement"),
@@ -391,10 +413,6 @@ pub fn document_with(
         (
             p.absorption.is_some() || p.scatter.is_some(),
             "the see-through inside's absorption and scattering",
-        ),
-        (
-            p.node.is_some(),
-            "a Node Material layer mixed over the surface",
         ),
         (!p.values.is_empty(), "material-value outputs"),
         (

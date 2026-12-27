@@ -6,12 +6,46 @@
 //! Surface average.
 use crate::materialx_out::Network;
 use operandi_core::Scene;
-use operandi_core::materialx::from_cycles::{document, safe};
+use operandi_core::materialx::from_cycles::{Options, document_with, safe};
+use operandi_core::materialx::tree_graph_layer::generated;
+use operandi_core::node_view::GroupNodes;
+use operandi_core::shader_eval::{Expr, Principled};
 use operandi_core::shader_tree::{NodeId, NodeKind};
 use std::collections::BTreeMap;
 
+/// Whether `surface` is more than its graph layer's own graph: the graph
+/// covers the layers below in part, or layers drive its inputs. The tree's
+/// standard form (`materialx_out::tree_network`) mixes those.
+fn mixes_graph(surface: &Principled) -> bool {
+    surface
+        .node
+        .as_ref()
+        .is_some_and(|n| !n.drivers.is_empty() || n.coverage != Expr::scalar(1.))
+}
+
+/// The network of the graph layer showing the group for polygon tag `tag`:
+/// mixed with the layers around it (`surface` is the group's), or the graph
+/// alone when it covers them or the mix can't be written. `None` when no
+/// graph layer shows it.
+pub fn graph_or_mix(
+    scene: &Scene,
+    tag: &str,
+    surface: Option<&Principled>,
+    name: &str,
+    free: Option<&GroupNodes>,
+) -> Result<Option<(Network, Vec<String>)>, String> {
+    let mixed = surface
+        .filter(|s| mixes_graph(s))
+        .and_then(|s| crate::materialx_out::tree_network(scene, s, name, free).ok());
+    match mixed {
+        Some(net) => Ok(Some(net)),
+        None => crate::materialx_out::graph_network(scene, tag),
+    }
+}
+
 /// The network of group `group` when its first enabled layer is a fully
-/// opaque Node Material with a Blender graph; `None` for any other group.
+/// opaque Node Material with a Blender graph; `None` for any other group
+/// (one below full opacity goes out as the tree's standard form).
 pub fn group_network(
     scene: &Scene,
     group: NodeId,
@@ -30,11 +64,15 @@ pub fn group_network(
         return Ok(None);
     }
     if top.layer.opacity < 1. {
-        return Err("a Node Material layer below full opacity".into());
+        return Ok(None);
     }
     let flat = graph.flatten(&tree.exposed_values(m, &BTreeMap::new()))?;
     let name = graph.material.name.clone();
-    let (doc, notes) = document(&flat, &name)?;
+    let options = Options {
+        generated: generated(scene, top.id),
+        ..Options::default()
+    };
+    let (doc, notes) = document_with(&flat, &name, options);
     let net =
         crate::materialx_graph_out::flat_network(&doc, &safe(&name), std::path::Path::new(""))?;
     Ok(Some((net, notes)))
@@ -43,6 +81,7 @@ pub fn group_network(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use operandi_core::materialx::from_cycles::document;
     use operandi_core::node_graph::{FlatGraph, FlatLink, FlatNode, FlatValue};
 
     fn node(cycles: &'static str, name: &str, values: Vec<(&str, FlatValue)>) -> FlatNode {
@@ -93,7 +132,7 @@ mod tests {
                         ("Value2", FlatValue::Float(0.5)),
                     ],
                 ),
-                node("noise_texture", "Noise Texture", vec![]),
+                node("attribute", "Attribute", vec![]),
             ],
             links: vec![
                 link(1, "BSDF", 0, "Surface"),
@@ -103,7 +142,7 @@ mod tests {
                 link(4, "Fac", 1, "Coat Weight"),
             ],
         };
-        let (doc, notes) = document(&flat, "Wood").unwrap();
+        let (doc, notes) = document(&flat, "Wood");
         let s = doc
             .elements
             .iter()
@@ -118,7 +157,11 @@ mod tests {
             Some("0.5")
         );
         assert!(s.input("base_color").unwrap().nodename.is_some());
-        assert!(s.input("coat_weight").is_none());
+        // A node with no counterpart gives a middle value.
+        assert_eq!(
+            s.input("coat_weight").unwrap().value.as_deref(),
+            Some("0.5")
+        );
         let m = doc
             .elements
             .iter()
@@ -131,10 +174,7 @@ mod tests {
             image.input("file").unwrap().colorspace.as_deref(),
             Some("srgb_texture")
         );
-        assert!(
-            notes.iter().any(|n| n.contains("Noise Texture")),
-            "{notes:?}"
-        );
+        assert!(notes.iter().any(|n| n.contains("Attribute")), "{notes:?}");
         // It is a network the USD writer takes.
         let net = crate::materialx_graph_out::flat_network(&doc, "Wood", std::path::Path::new(""))
             .unwrap();
@@ -142,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn a_glass_surface_is_refused() {
+    fn a_glass_surface_goes_out_as_openpbr_glass() {
         let flat = FlatGraph {
             nodes: vec![
                 node("output", "Material Output", vec![]),
@@ -150,6 +190,90 @@ mod tests {
             ],
             links: vec![link(1, "BSDF", 0, "Surface")],
         };
-        assert!(document(&flat, "G").unwrap_err().contains("Glass"));
+        let (doc, notes) = document(&flat, "G");
+        assert!(notes.is_empty(), "{notes:?}");
+        let net =
+            crate::materialx_graph_out::flat_network(&doc, "G", std::path::Path::new("")).unwrap();
+        let shader = net
+            .nodes
+            .iter()
+            .find(|n| n.id == "ND_open_pbr_surface_surfaceshader")
+            .unwrap();
+        assert!(
+            shader
+                .inputs
+                .iter()
+                .any(|i| i.name == "transmission_weight")
+        );
+    }
+
+    const METAL: &str = r#"{
+  "format": "operandi-node-graph", "format_version": 1,
+  "materials": [{
+    "name": "Default", "output": "Out",
+    "nodes": [
+      {"name": "Out", "type": "ShaderNodeOutputMaterial"},
+      {"name": "Metal", "type": "ShaderNodeBsdfPrincipled",
+       "inputs": {"Metallic": {"type": "VALUE", "value": 1.0},
+                  "Roughness": {"type": "VALUE", "value": 0.1}}}
+    ],
+    "links": [{"from": ["Metal", "BSDF"], "to": ["Out", "Surface"]}]
+  }]
+}"#;
+    const MATERIALX: &str = r#"<materialx version="1.39">
+  <open_pbr_surface name="S" type="surfaceshader">
+    <input name="base_metalness" type="float" value="1" />
+  </open_pbr_surface>
+  <surfacematerial name="M" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="S" />
+  </surfacematerial>
+</materialx>"#;
+
+    /// A graph layer below full opacity goes out mixed with the layers
+    /// under it, a Blender graph and a MaterialX one alike.
+    #[test]
+    fn a_half_covering_graph_goes_out_mixed() {
+        use operandi_core::{material::DEFAULT_MATERIAL, mesh::Mesh, node_graph};
+        let mut scene = Scene::default();
+        scene.new_mesh().unwrap();
+        scene.items.last_mut().unwrap().mesh =
+            Mesh::box_mesh(glam::DVec3::ZERO, glam::DVec3::ONE, 1)
+                .unwrap()
+                .into();
+        let dir = std::env::temp_dir().join(format!("operandi-half-graph-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let sidecar = dir.join("half_graphs.json");
+        std::fs::write(&sidecar, METAL).unwrap();
+        let tags = [DEFAULT_MATERIAL.to_string()].into_iter().collect();
+        crate::import_graphs::add(&mut scene, &sidecar, &tags).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let metalness = |scene: &Scene| {
+            let plan = crate::plan::plan(scene, &Default::default()).unwrap();
+            let m = plan.materials.first().expect("a material");
+            let net = m
+                .mtlx
+                .as_ref()
+                .unwrap_or_else(|| panic!("no network: {:?}", plan.notes));
+            let s = net
+                .nodes
+                .iter()
+                .find(|n| n.id == "ND_open_pbr_surface_surfaceshader")
+                .expect("an OpenPBR surface");
+            let i = s.inputs.iter().find(|i| i.name == "base_metalness");
+            format!("{:?}", i.expect("its metalness").value)
+        };
+        assert_eq!(metalness(&scene), "Text(\"1\")");
+        for node in &mut scene.shader_tree.nodes {
+            if matches!(node.kind, NodeKind::NodeMaterial(_)) {
+                node.layer.opacity = 0.5;
+            }
+        }
+        assert_eq!(metalness(&scene), "Text(\"0.5\")");
+        scene.shader_tree.node_graphs.graphs[0].materialx = Some(node_graph::MaterialXGraph::new(
+            "M",
+            std::path::Path::new(""),
+            MATERIALX.into(),
+        ));
+        assert_eq!(metalness(&scene), "Text(\"0.5\")");
     }
 }

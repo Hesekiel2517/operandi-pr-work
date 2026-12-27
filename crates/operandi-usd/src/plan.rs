@@ -244,7 +244,9 @@ pub fn plan(scene: &Scene, options: &IoOptions) -> Result<Plan> {
         } else {
             m.tag.as_str()
         };
-        match crate::materialx_out::graph_network(scene, tag) {
+        let free = crate::materialx_out::group_for(scene, tag)
+            .and_then(|g| scene.shader_tree.group_nodes(g));
+        match crate::cycles_mtlx::graph_or_mix(scene, tag, surfaces.get(i), &m.name, free) {
             Ok(Some((net, left_out))) => {
                 m.mtlx = Some(net);
                 if !left_out.is_empty() {
@@ -258,8 +260,6 @@ pub fn plan(scene: &Scene, options: &IoOptions) -> Result<Plan> {
                 continue;
             }
         }
-        let free = crate::materialx_out::group_for(scene, tag)
-            .and_then(|g| scene.shader_tree.group_nodes(g));
         let (simple, losses) = match crate::materialx_out::network(scene, tag) {
             Ok(Some(n)) => n,
             Ok(None) => continue,
