@@ -27,7 +27,7 @@ fn node(category: &str, name: &str, ty: &str, inputs: Vec<Port>) -> Element {
 /// The surface input that shows what a node of type `ty` gives.
 fn shown_by(kind: &Kind) -> (&'static str, &'static str) {
     match (kind.category, kind.ty) {
-        ("normalmap", _) => ("geometry_normal", "vector3"),
+        ("normalmap" | "image" | "tiledimage", "vector3") => ("geometry_normal", "vector3"),
         (_, "float") => ("specular_roughness", "float"),
         _ => ("base_color", "color3"),
     }
@@ -45,13 +45,21 @@ fn graph_with(kind: &Kind, picture: &str) -> Document {
     let surface = if kind.ty == "surfaceshader" {
         "added"
     } else {
-        // Texture coordinates show through a pattern that reads them.
-        let from = if kind.ty == "vector2" {
-            let read = vec![wire("texcoord", "vector2", "added")];
-            elements.push(node("checkerboard", "pattern", "color3", read));
-            "pattern"
-        } else {
-            "added"
+        // A coordinate shows through a pattern that reads it, and a vector
+        // picture through a normal map, which is what it is for.
+        let through = match (kind.category, kind.ty) {
+            (_, "vector2") => Some(("checkerboard", "color3", "texcoord")),
+            ("position", _) => Some(("noise3d", "color3", "position")),
+            ("image" | "tiledimage", "vector3") => Some(("normalmap", "vector3", "in")),
+            _ => None,
+        };
+        let from = match through {
+            Some((category, gives, input)) => {
+                let read = vec![wire(input, kind.ty, "added")];
+                elements.push(node(category, "between", gives, read));
+                "between"
+            }
+            None => "added",
         };
         let (input, ty) = shown_by(kind);
         let read = vec![wire(input, ty, from)];
