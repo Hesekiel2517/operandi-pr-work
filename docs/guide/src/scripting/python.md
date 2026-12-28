@@ -147,6 +147,9 @@ Through the MCP bridge's `python_run`, a mistyped command reports
 handler, such as `copy`, reports that it is unavailable in this Python
 session. Run that line with the bridge's `app_command` tool on the running app.
 
+If another script or a kit is still busy, the script you send waits up to a
+minute for it and then runs. Operandi stays usable meanwhile.
+
 Or pass `check=False` to get `False` back instead of an error:
 
 ```python
