@@ -384,7 +384,8 @@ impl Operandi {
             .scene
             .items
             .iter()
-            .filter(|i| i.is_mesh())
+            // A Section Cut's material goes on its cut faces.
+            .filter(|i| i.is_mesh() || i.section_cut.is_some())
             .map(|i| (i.id, i.name.clone()))
             .collect();
         let materials = self.editor.scene.material_names();

@@ -22,6 +22,7 @@ fn thickened() -> (Operandi, u64, u64) {
     item.mesh = mesh.into();
     item.mesh_stack = Some(MeshStack {
         layout: Default::default(),
+        elbows: Vec::new(),
         ops: vec![MeshOp {
             name: None,
             id: 0,

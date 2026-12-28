@@ -530,8 +530,8 @@ fn whole_picture(o: &RenderOutput, image: &Image) -> Option<Vec<f32>> {
     let depth = image.passes.iter().find(|(p, _)| *p == Pass::Depth)?;
     let n = image.width as usize * image.height as usize;
     let values: Vec<f32> = (0..n).map(|i| depth.1[i * 4]).collect();
-    let hit: Vec<bool> = (0..n).map(|i| image.rgba[i * 4 + 3] > 0.).collect();
-    Some(normal_depth::normalized_depth(&values, &hit))
+    let shown: Vec<bool> = (0..n).map(|i| image.rgba[i * 4 + 3] > 0.).collect();
+    Some(normal_depth::normalized_depth(&values, &shown))
 }
 
 /// What one output's pixels are made from.

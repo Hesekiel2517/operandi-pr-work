@@ -340,6 +340,7 @@ fn job_with<'a>(
     } else {
         // Physics stage 7: smoke and fire (VDB Volume items), Cycles only.
         notes.extend(settings.add_scene_volumes(&evaluated));
+        operandi_cycles::separate_overlaps(&mut meshes);
     }
     let kit = kit.zip(plan.map(|p| p.names));
     let job = Job {

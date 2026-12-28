@@ -63,6 +63,11 @@ Higher layers cover lower ones. Drag them to reorder.
 | **%** | How strongly it covers what is below |
 | **B** | How it blends |
 
+A layer above a **Node Material** (an imported material graph) covers it the
+same way. A material on top hides the graph, or shows only where its mask is
+white. A picture or pattern on top changes just its own **Effect** and leaves
+the rest of the graph alone. Two graphs mix by the upper one's **%**.
+
 If changing a material does nothing, a layer above is covering it. Turn off its
 eye to check.
 
