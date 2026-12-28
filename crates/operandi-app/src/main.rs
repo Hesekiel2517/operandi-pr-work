@@ -3188,6 +3188,10 @@ impl Operandi {
             (self.set_material.is_some(), "Set Material dialog"),
             (self.align_notice.is_some(), "Align notice"),
             (self.file_error.is_some(), "file error"),
+            (
+                self.anim_ui.sound.ui.missing.is_some(),
+                "missing sound question",
+            ),
             (self.unify.is_some(), "Unify dialog"),
             (self.flip_it.is_some(), "Flip It dialog"),
             (self.kits.asking.is_some(), "kit command's dialog"),
@@ -3960,6 +3964,7 @@ impl Operandi {
         self.set_material_dialog(ctx);
         self.align_notice_dialog(ctx);
         self.file_error_dialog(ctx);
+        self.missing_audio_dialog(ctx);
         self.unify_dialog(ctx);
         self.usd_import_dialog(ctx);
         self.obj_import_dialog(ctx);

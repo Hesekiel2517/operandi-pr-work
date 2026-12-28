@@ -1,6 +1,6 @@
 //! The sound on the timeline (spec TA-01..13): one WAV the scene links to,
 //! and its Start Time, Scrub and Mute. This file holds the data, the edits
-//! and finding the file again; nothing plays yet (stage 3 of the spec).
+//! and finding the file again; the app plays it (its `anim/sound/`).
 //!
 //! The scene never contains the sound, only where it is (TA-01). Beside the
 //! usual path a saved scene keeps the way from the scene file to the WAV, so
@@ -263,7 +263,8 @@ pub fn missing_message(scene: &Scene) -> Option<String> {
     }
     Some(format!(
         "This scene's sound file is missing:\n\n{}\n\n\
-         The scene keeps its link. Put the file back and open the scene again.",
+         The scene keeps its link. Put the file back and open the scene again, \
+         or load another file.",
         clip.expected()
     ))
 }

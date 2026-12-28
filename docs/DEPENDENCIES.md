@@ -251,10 +251,13 @@ compatibility warning; the current build passes. Milestone 1 had no authored uns
 | core-graphics-types | 0.1.3 | MIT OR Apache-2.0 | [source](https://github.com/servo/core-foundation-rs) |
 | core-graphics-types | 0.2.0 | MIT OR Apache-2.0 | [source](https://github.com/servo/core-foundation-rs) |
 | core_maths | 0.1.1 | MIT | [source](https://github.com/robertbastian/core_maths) |
+| coreaudio-rs | 0.14.2 | MIT OR Apache-2.0 | [source](https://github.com/RustAudio/coreaudio-rs) |
+| cpal | 0.18.2 | Apache-2.0 | [source](https://github.com/RustAudio/cpal) |
 | crc32fast | 1.5.3 | MIT OR Apache-2.0 | [source](https://github.com/srijs/rust-crc32fast) |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 | [source](https://github.com/crossbeam-rs/crossbeam) |
 | crunchy | 0.2.4 | MIT | [source](https://github.com/eira-fransham/crunchy) |
 | cursor-icon | 1.2.0 | MIT OR Apache-2.0 OR Zlib | [source](https://github.com/rust-windowing/cursor-icon) |
+| dasp_sample | 0.11.0 | MIT OR Apache-2.0 | [source](https://github.com/rustaudio/sample) |
 | dispatch | 0.2.0 | MIT | [source](http://github.com/SSheldon/rust-dispatch) |
 | dispatch2 | 0.3.1 | Zlib OR Apache-2.0 OR MIT | [source](https://github.com/madsmtm/objc2) |
 | displaydoc | 0.2.7 | MIT OR Apache-2.0 | [source](https://github.com/yaahc/displaydoc) |
@@ -361,6 +364,7 @@ compatibility warning; the current build passes. Milestone 1 had no authored uns
 | litrs | 1.0.1 | MIT OR Apache-2.0 | [source](https://github.com/LukasKalbertodt/litrs) |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 | [source](https://github.com/Amanieu/parking_lot) |
 | log | 0.4.34 | MIT OR Apache-2.0 | [source](https://github.com/rust-lang/log) |
+| mach2 | 0.6.0 | BSD-2-Clause OR MIT OR Apache-2.0 | [source](https://github.com/JohnTitor/mach2) |
 | malloc_buf | 0.0.6 | MIT | [source](https://github.com/SSheldon/malloc_buf) |
 | md5 | 0.8.1 | Apache-2.0 OR MIT | [source](https://github.com/stainless-steel/md5) |
 | memchr | 2.8.3 | Unlicense OR MIT | [source](https://github.com/BurntSushi/memchr) |
@@ -386,8 +390,11 @@ compatibility warning; the current build passes. Milestone 1 had no authored uns
 | objc2 | 0.6.5 | MIT | [source](https://github.com/madsmtm/objc2) |
 | objc2-app-kit | 0.2.2 | MIT | [source](https://github.com/madsmtm/objc2) |
 | objc2-app-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT | [source](https://github.com/madsmtm/objc2) |
+| objc2-audio-toolbox | 0.3.2 | Zlib OR Apache-2.0 OR MIT | [source](https://github.com/madsmtm/objc2) |
 | objc2-cloud-kit | 0.2.2 | MIT | [source](https://github.com/madsmtm/objc2) |
 | objc2-contacts | 0.2.2 | MIT | [source](https://github.com/madsmtm/objc2) |
+| objc2-core-audio | 0.3.2 | Zlib OR Apache-2.0 OR MIT | [source](https://github.com/madsmtm/objc2) |
+| objc2-core-audio-types | 0.3.2 | Zlib OR Apache-2.0 OR MIT | [source](https://github.com/madsmtm/objc2) |
 | objc2-core-data | 0.2.2 | MIT | [source](https://github.com/madsmtm/objc2) |
 | objc2-core-foundation | 0.3.2 | Zlib OR Apache-2.0 OR MIT | [source](https://github.com/madsmtm/objc2) |
 | objc2-core-graphics | 0.3.2 | Zlib OR Apache-2.0 OR MIT | [source](https://github.com/madsmtm/objc2) |
@@ -781,6 +788,16 @@ upstream that day; all are permissive and compatible with GPL v3.
   (Apache-2.0, Ruud van Asseldonk; github.com/ruuda/hound), to read WAV
   files. No dependencies of its own. License text:
   `docs/licenses/hound-3.5.1`.
+- Playing it (`operandi-app` `anim/sound/`): on macOS and Windows `cpal`
+  0.18.2 (Apache-2.0, the CPAL contributors; github.com/RustAudio/cpal)
+  without its optional features, for the system's default sound output. New
+  with it on macOS: `coreaudio-rs`, `dasp_sample`, `mach2` and three `objc2`
+  system bindings; on Windows only `dasp_sample`. Cargo.lock also lists
+  `alsa`, `alsa-sys`, `num-derive` and `objc2-avf-audio`, which only other
+  systems' builds of cpal use; Operandi never builds them. On Linux the
+  system's own ALSA library (LGPL-2.1-or-later) is loaded when a sound first
+  plays, through libloading 0.8.9, already in the tree; it isn't bundled, and
+  Operandi builds and starts without it.
 - FBX import: `ufbx` 0.11.5 (MIT OR Unlicense, Samuli Raivio;
   github.com/ufbx/ufbx and github.com/ufbx/ufbx-rust). The crate bundles
   ufbx.c and compiles it with `cc`, already in the tree. ufbx only reads,

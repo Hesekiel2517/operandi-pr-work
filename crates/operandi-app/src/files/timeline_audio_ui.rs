@@ -1,6 +1,6 @@
-//! File > Load Audio to Timeline… and Remove Audio from Timeline, and the
-//! note about a missing sound file when a scene opens (TA-02, TA-10). The
-//! rules are core's `anim/timeline_audio.rs`.
+//! File > Load Audio to Timeline… and Remove Audio from Timeline (TA-02).
+//! The rules are core's `anim/timeline_audio.rs`; playing it, and the
+//! question about a missing file, are `anim/sound/`.
 use crate::Operandi;
 use crate::file_chooser::{Answer, Choose, Purpose, save_or_pick, split};
 use crate::project_files::REFERENCES;
@@ -64,6 +64,8 @@ impl Operandi {
         let mut args = Map::new();
         args.insert("filename".into(), json!(filename));
         operandi_core::command_exec::run(&mut self.editor, LOAD, &args)?;
+        // The same path can hold a new recording.
+        self.anim_ui.sound.forget();
         let name = path.file_name().unwrap_or(path.as_os_str());
         self.status = format!("{} is on the timeline", name.to_string_lossy());
         Ok(())
@@ -79,19 +81,6 @@ impl Operandi {
     /// What to say about the open scene's missing sound file, if it is.
     pub(crate) fn missing_audio(&self) -> Option<String> {
         timeline_audio::missing_message(&self.editor.scene)
-    }
-
-    /// TA-10: says which sound file the scene just opened is missing, below
-    /// anything else its opening has to say.
-    pub(crate) fn report_missing_audio(&mut self) {
-        let Some(missing) = self.missing_audio() else {
-            return;
-        };
-        let message = match self.file_error.take() {
-            Some(earlier) => format!("{}\n\n{missing}", earlier.1),
-            None => missing,
-        };
-        self.report_file_error("Open", message);
     }
 }
 

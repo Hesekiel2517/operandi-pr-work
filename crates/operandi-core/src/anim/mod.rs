@@ -26,3 +26,4 @@ pub(crate) mod pose_window;
 pub mod time_tick;
 pub mod timeline_audio;
 pub mod transform_channel;
+pub mod wav_sound;

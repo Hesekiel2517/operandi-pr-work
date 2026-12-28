@@ -627,6 +627,7 @@ impl Operandi {
                     // Told in the answer: a dialog would hold up the calls
                     // that follow.
                     self.file_error = None;
+                    self.anim_ui.sound.ui.missing = None;
                 }
                 changed = names;
             }

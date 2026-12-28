@@ -1,5 +1,5 @@
 //! Load Audio to Timeline from the menu's file panel, a project's own copy
-//! and the missing-file note.
+//! and the question about a missing file.
 use super::*;
 use crate::file_chooser::HeldAnswer;
 use operandi_core::anim::timeline_audio::REMOVE;
@@ -97,7 +97,7 @@ fn the_panel_loads_a_wav_and_cancel_or_a_bad_file_changes_nothing() {
 }
 
 #[test]
-fn a_scene_with_a_missing_wav_opens_and_names_the_file() {
+fn a_scene_with_a_missing_wav_opens_and_offers_another() {
     let dir = folder("missing");
     let mut app = Operandi::empty_at(dir.path().join("data"));
     let voice = dir.path().join("voice.wav");
@@ -114,8 +114,33 @@ fn a_scene_with_a_missing_wav_opens_and_names_the_file() {
     let mut app = Operandi::empty_at(dir.path().join("data3"));
     app.open(scene);
     assert_eq!(app.status, "Scene opened");
-    let message = app.file_error.as_ref().map(|e| e.1.clone());
-    assert!(message.unwrap().contains(voice.to_str().unwrap()));
+    assert!(
+        app.missing_audio()
+            .unwrap()
+            .contains(voice.to_str().unwrap())
+    );
+    assert!(app.has_modal());
+
+    // Not Now leaves the scene and its link; Choose… opens the panel.
+    let before = clip(&app).map(str::to_owned);
+    let ctx = eframe::egui::Context::default();
+    let press = |app: &mut Operandi, key| {
+        for events in [vec![], vec![crate::tests::key(key)], vec![]] {
+            crate::tests::draw(app, &ctx, eframe::egui::vec2(1200., 800.), events);
+        }
+    };
+    press(&mut app, eframe::egui::Key::Escape);
+    assert!(app.anim_ui.sound.ui.missing.is_none());
+    assert_eq!(clip(&app).map(str::to_owned), before);
+
+    app.report_missing_audio();
+    let other = dir.path().join("other.wav");
+    fs::write(&other, wav()).unwrap();
+    let answer = hold(&mut app);
+    press(&mut app, eframe::egui::Key::Enter);
+    assert!(app.choosing.is_some(), "{}", app.status);
+    reply(&mut app, &answer, Some(other.clone()));
+    assert_eq!(clip(&app), other.to_str());
 }
 
 #[test]
