@@ -212,7 +212,15 @@ impl Editor {
         let task_before = self.session.active_task();
         let unadopted = self.adopt_last_mesh_for(&cmd);
         let adopted = unadopted.as_ref().map(|_| self.scene.clone());
+        // AA-04: picking an item is no undo step, so its actor becomes the
+        // current one here. Undo and Redo bring back their own.
+        let has_actors = !self.scene.animation.actors.list.is_empty();
+        let picking = has_actors && !matches!(&cmd, Command::Undo | Command::Redo);
+        let was = picking.then(|| self.scene.selected_items());
         let result = self.dispatch_selected(cmd, report);
+        if let Some(was) = was.filter(|_| result.is_ok()) {
+            crate::anim::actors::follow_selection(&mut self.scene, &was);
+        }
         self.session.dispatch_depth = self.session.dispatch_depth.saturating_sub(1);
         if arms && result.is_ok() {
             self.arm_if_flagged();

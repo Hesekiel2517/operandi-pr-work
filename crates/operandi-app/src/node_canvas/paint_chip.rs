@@ -85,6 +85,22 @@ pub(crate) fn chip_rect(b: &CanvasBox, r: Rect, zoom: f32) -> Option<Rect> {
     })
 }
 
+/// The chip of an open group's frame named `title` at page rect `r`: its
+/// fold mark, title and go-in mark, before the frame's box exists.
+pub(crate) fn frame_chip(title: &str, r: Rect, left: bool) -> Rect {
+    let b = CanvasBox {
+        title: title.to_owned(),
+        look: super::model::BoxLook {
+            lead: Some('\u{25be}'),
+            chip_open: true,
+            chip_left: left,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    chip_rect(&b, r, 1.).unwrap_or(r)
+}
+
 /// Each part's slot in the chip, on screen.
 pub(crate) fn chip_slots(b: &CanvasBox, r: Rect, zoom: f32) -> Vec<(ChipPart, Rect)> {
     let Some(chip) = chip_rect(b, r, zoom) else {

@@ -17,7 +17,7 @@ use operandi_kit_worker::api::mesh_packet::{MAIN, Packet, stream};
 /// is one for the whole program.
 const BOX: &str = include_str!("../../../../examples/kits/box_falloff/kit.toml");
 
-fn turn_on(kit: &str) -> (KitFalloffs, String) {
+pub(crate) fn turn_on(kit: &str) -> (KitFalloffs, String) {
     let manifest = BOX
         .replace("[runtime]\npython = \"box.py\"\n", "")
         .replace("\"box_falloff\"", &format!("\"{kit}\""));

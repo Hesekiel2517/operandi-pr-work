@@ -20,6 +20,15 @@ rendered through it) and `src/main.rs` (the `operandi-icon-studio` command:
 the Cycles renders, outline and contact sheet). The app ships only the
 finished PNGs.
 
+## Button badges
+
+`badge-unit` is a simplified `ruler`: the same slant with three big
+marks, in gold. It is drawn over a shape's icon while Control is held
+(`window_layout/button_badge.rs`), at 16 px, where the full ruler's marks
+blur away. Its ink border and marks are also a mask in `wires/badge-unit/`,
+which keeps them dark at that size. The Item badge
+reuses `item-list-mesh`.
+
 ## Gold & Ice
 
 The app ships the reviewed Gold & Ice PNGs for 740 registered icons.
@@ -460,3 +469,22 @@ for slug in preset-browser-folder preset-browser-parent-folder; do
 done
 scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/{preset-browser-folder,preset-browser-parent-folder}.opscene
 ```
+
+## Physics, cables and point items
+
+Twenty icons for the physics items, the cable, screw and ocean steps, the
+point items and the propagate commands (maintainer's picks, 2026-12-26;
+UIC-22, UIC-23, UIC-139). Colours follow Gold & Ice: violet for procedural
+items and steps, and on the two toolbox commands gold for the source, ice
+blue for the copies and silver for what was already there.
+
+- An arrow is one connected shape: no line where the head meets the shaft.
+- Every visible edge of a box has the same ink line.
+- The scenes in `icons/16`, `icons/20` and `icons/24` hold the framing for
+  those sizes.
+
+The installed renders came from the Gold & Ice studio (`ink-satin-silver`,
+1024 samples, charcoal outline), which isn't in this folder, so rendering
+these scenes with `satin-silver.opscene` gives a slightly different picture.
+`item-list-point-shade` also carries four violet shades of its own, and only
+renders right with that scene as the studio.

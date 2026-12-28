@@ -37,11 +37,15 @@ pub(crate) struct ScreenGeometry<'a> {
     /// Frames stay where the model has them (NG-127b: while a node is
     /// dragged in or out of a group).
     frames_held: bool,
+    /// The box held to the panel (`with_pinned`), by its place in the model.
+    pinned: Option<usize>,
     /// An elbow being dragged: its wire, index and page point (NG-184b).
     elbow_drag: Option<(String, usize, [f32; 2])>,
     /// The wire under the pointer, drawn highlighted (Sylvain's QA,
     /// 2026-12-18).
     hovered_wire: Option<String>,
+    /// The boxes drawn on top, with the wires that end on them (NG-76b).
+    lifted: std::collections::BTreeSet<BoxId>,
 }
 
 /// Everything under one point. A click reports all of it (the Schematic
@@ -170,8 +174,10 @@ impl<'a> ScreenGeometry<'a> {
             dots: DotLayout::default(),
             insets: Vec::new(),
             frames_held: false,
+            pinned: None,
             elbow_drag: None,
             hovered_wire: None,
+            lifted: Default::default(),
         };
         geo.insets = (0..model.boxes.len())
             .filter_map(|i| {
@@ -268,12 +274,24 @@ impl<'a> ScreenGeometry<'a> {
     /// The same, with box `id` drawn over the page rectangle `page`, its
     /// ports laid out again along it: the inside port bars held to the
     /// panel (`CanvasInput::pinned`, NG-126).
-    pub(super) fn with_rect(mut self, id: &BoxId, page: Rect) -> Self {
+    fn with_rect(mut self, id: &BoxId, page: Rect) -> Self {
         if let Some(i) = self.index.box_index(id) {
             self.rects[i] = self.t.rect_to_screen(page);
             self.lay_out_dots();
         }
         self
+    }
+
+    /// With `pinned`'s box on its screen rectangle, whatever the view
+    /// (`CanvasInput::pinned`).
+    pub(super) fn with_pinned(mut self, pinned: Option<&(BoxId, Rect)>) -> Self {
+        let Some((id, screen)) = pinned else {
+            return self;
+        };
+        self.pinned = self.index.box_index(id);
+        let t = self.t;
+        let page = Rect::from_min_max(t.to_page(screen.min), t.to_page(screen.max));
+        self.with_rect(id, page)
     }
 
     /// The union of what frame `i` carries on screen, when it's a frame
@@ -351,6 +369,17 @@ impl<'a> ScreenGeometry<'a> {
     pub(super) fn with_hovered_wire(mut self, id: Option<String>) -> Self {
         self.hovered_wire = id;
         self
+    }
+
+    /// Draws `lifted` above every other box (NG-76b).
+    pub(super) fn with_lifted(mut self, lifted: std::collections::BTreeSet<BoxId>) -> Self {
+        self.lifted = lifted;
+        self
+    }
+
+    /// The boxes drawn above the others.
+    pub(super) fn lifted(&self) -> &std::collections::BTreeSet<BoxId> {
+        &self.lifted
     }
 
     /// The wire drawn highlighted.
@@ -588,6 +617,18 @@ impl<'a> ScreenGeometry<'a> {
             })
     }
 
+    /// The pinned box when `p` is on one of its banks: they cover what
+    /// passes behind them, so nothing else there can be pointed at.
+    fn covering(&self, p: Pos2) -> Option<usize> {
+        self.pinned.filter(|&i| {
+            let b = &self.model.boxes[i];
+            (0..2).any(|k| {
+                super::paint_banks::bank_rect(self, b, self.rects[i], k)
+                    .is_some_and(|r| r.contains(p))
+            })
+        })
+    }
+
     /// The bank under `p` (NG-127e), on the innermost frame that has one
     /// there: the frame, and whether it's the input bank.
     pub(crate) fn bank_at(&self, p: Pos2) -> Option<(BoxId, bool)> {
@@ -625,11 +666,13 @@ impl<'a> ScreenGeometry<'a> {
     /// inside is canvas, so a box or lasso can start there (Sylvain's QA,
     /// 2026-12-16).
     pub(crate) fn box_at(&self, p: Pos2) -> Option<BoxId> {
+        let cover = self.covering(p).map(|i| &self.model.boxes[i].id);
         self.model
             .boxes
             .iter()
             .zip(&self.rects)
             .rev()
+            .filter(|(b, _)| cover.is_none_or(|c| *c == b.id))
             .find(|(b, r)| !b.hidden && self.hits_box(b, **r, p))
             .map(|(b, _)| b.id.clone())
     }
@@ -654,11 +697,16 @@ impl<'a> ScreenGeometry<'a> {
         self.pick_port(p, |_| true)
     }
 
-    /// The port a wire let go at `p` lands on: `port_at` among the ports
-    /// that don't ignore drops (D2), so an output beside an input doesn't
-    /// hide it.
-    pub(crate) fn drop_port_at(&self, p: Pos2) -> Option<PortRef> {
-        self.pick_port(p, |port| !port.drops_ignored)
+    /// The port a wire drawn from `from` and let go at `p` lands on:
+    /// `port_at` among the ports that don't ignore drops (D2), so an
+    /// output beside an input doesn't hide it. With
+    /// `CanvasStyle::drops_other_side`, only ports on the other side
+    /// than `from` count (the board, NG-180).
+    pub(crate) fn drop_port_at(&self, p: Pos2, from: &PortRef) -> Option<PortRef> {
+        let other_side = self.style.drops_other_side;
+        self.pick_port(p, |port| {
+            !port.drops_ignored && !(other_side && port.side == from.side)
+        })
     }
 
     fn pick_port(&self, p: Pos2, keep: impl Fn(&Port) -> bool) -> Option<PortRef> {
@@ -685,7 +733,10 @@ impl<'a> ScreenGeometry<'a> {
     /// with its distance: the boxes' own dots in box and port order, then
     /// fan dots (which win a `LastInReach` pick over a dot they cover).
     fn ports_near(&self, p: Pos2) -> impl Iterator<Item = (f32, PortRef, &'a Port)> + '_ {
-        self.dots().iter().filter_map(move |dot| {
+        let cover = self.covering(p).map(|i| &self.model.boxes[i].id);
+        let dots = self.dots().iter();
+        let dots = dots.filter(move |dot| cover.is_none_or(|c| *c == dot.port.node));
+        dots.filter_map(move |dot| {
             let radius = match dot.port.side {
                 Side::Input => self.style.input_hit,
                 Side::Output => self.style.output_hit,

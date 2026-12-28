@@ -32,12 +32,18 @@ one too.
   **Segments** 1, 2, 3, 4 or 8. Every other profile takes any count: 1
   follows the profile's own points, and more spreads that many rings evenly
   along it.
-- **Edge Bevel** and **Edge Chamfer**: pick a shape from **Profile** and
+- **Edge Bevel**: pick a shape from **Profile** and
   the strip follows it from one side to the other, in place of
   **Edge Shape**. **Reverse Direction** reads it from the other side,
   **Reverse Depth** turns a round into a cove (or a groove into a ridge),
   and **Depth** flattens it toward a straight chamfer. **Segments** 1
   follows the profile's own points.
+- **Edge Chamfer**: pick a shape from **Profile** with **Edge Shape** on
+  **Round**. It stands on the new strip with its own proportions, on a flat
+  wall as well as on a corner: a half circle on a strip 20 cm wide stands
+  10 cm out. **Depth** makes it higher or lower, and a negative **Depth** or
+  **Reverse Depth** turns it inward. **Reverse Direction** starts it from the
+  other side. The profile's points set the rows, so **Segments** is greyed.
 - **Loop Slice**: a profile decides how many loops are cut across the ring
   and how deep each one goes. Grooves are made for this.
 

@@ -1192,6 +1192,26 @@ fn render_pass_groups_come_in_with_channels_passes_and_values() {
     assert_eq!((x(&e), eye(&e).as_str()), (1., "Default"));
 }
 
+/// A pass lists every channel its group carries; the ones it leaves alone
+/// are marked and hold 0, which isn't their value.
+#[test]
+fn channels_a_pass_only_lists_keep_the_scenes_values() {
+    const PLACEHOLDER: u8 = 0x20;
+    let mut listed = action_float(POS_X, 0.);
+    // The type word's low byte follows the one-word name index.
+    listed.1[3] |= PLACEHOLDER;
+    let mut f = pass_scene();
+    f.action("scene", 1, &[]);
+    let records = [owner(10), listed, owner(1), action_text(VISIBLE, "off")];
+    f.pass_action("Down (2)", 0, &records);
+    let c = import(&f.bytes()).unwrap();
+    let names: Vec<String> = pass_values(&c, "Down (2)")
+        .into_iter()
+        .map(|(channel, _)| channel.split(':').nth(1).unwrap().to_owned())
+        .collect();
+    assert_eq!(names, ["visible"], "pos.X stays 1, not 0");
+}
+
 #[test]
 fn render_pass_groups_other_groups_and_passes_without_layers() {
     // No pass groups: nothing changes.
@@ -1343,4 +1363,274 @@ fn mif_31_morph_influences_import_into_the_mesh_stack_with_keys() {
         summary.contains("morph influences whose mesh isn't imported"),
         "{summary}"
     );
+}
+
+// --- actors and actions (spec actors-actions-2026-12-28, AF-01..08) ---------
+
+/// A keyed record marked straight (AF-07).
+const LINEAR_MARK: u16 = 0x200;
+/// A record of a channel the action doesn't hold (AF-05).
+const PLACEHOLDER: u16 = 0x20;
+
+/// A driven action's own channel, named after PASS_NAMES (AF-06).
+const STATE: u32 = PASS_NAMES.len() as u32;
+
+fn marked(mut record: ([u8; 4], Vec<u8>), mark: u16) -> ([u8; 4], Vec<u8>) {
+    // The type word follows the one-word name index.
+    let ty = u16::from_be_bytes([record.1[2], record.1[3]]) | mark;
+    record.1[2..4].copy_from_slice(&ty.to_be_bytes());
+    record
+}
+
+fn parent(layer: u32) -> ([u8; 4], Vec<u8>) {
+    (*b"PRNT", layer.to_be_bytes().to_vec())
+}
+
+/// Numbers of the layers, as their headers give them.
+const SCENE_LAYER: u32 = 1;
+const WALK_LAYER: u32 = 7;
+const IDLE_LAYER: u32 = 8;
+
+/// LocA (1), moved by translation 10, in the actor "Hero" (30) with the
+/// actions Walk (51) and Idle (50). Its item record holds what Walk shows;
+/// the setup value of pos.X is 1, and pos.Y has none. `walk` adds to Walk's
+/// layer and `playing` is what the edit layer builds on.
+fn actor_scene(walk: &[([u8; 4], Vec<u8>)], playing: &[u32]) -> File {
+    let names: Vec<&str> = PASS_NAMES.into_iter().chain(["state"]).collect();
+    let mut f = File::new(&["Default"], &names);
+    f.item("locator", "LocA", 1, &[]);
+    transform(&mut f, 10, "translation", 1, 0, [9., 0., 0.], &[]);
+    group(
+        &mut f,
+        "Hero",
+        30,
+        "actor",
+        &[
+            link("itemGroups", 1),
+            link_at("itemGroups", 51, 1),
+            link_at("itemGroups", 50, 2),
+        ],
+    );
+    f.item("scene", "Scene", 40, &[link("currentGroups", 30)]);
+    f.item("actionclip", "Idle", 50, &[tag(b"ACPA", "Idle")]);
+    f.item("actionclip", "Walk", 51, &[tag(b"ACPA", "Walk layer")]);
+    envelope(&mut f, 1, &[(0., 2., 0.), (1., 4., 0.)]);
+    envelope(&mut f, 2, &[(0., 3., 0.), (1., 6., 0.)]);
+    f.action("setup", 2, &[owner(10), action_float(POS_X, 1.)]);
+    f.action("scene", SCENE_LAYER, &[]);
+    let mut layer = vec![owner(10), keyed(POS_X, 1, 2.)];
+    layer.extend(walk.iter().cloned());
+    f.pass_action("Walk layer", WALK_LAYER, &layer);
+    // pos.X is a channel the layer only lists (AF-05).
+    let listed = marked(action_float(POS_X, 0.), PLACEHOLDER);
+    let idle = [owner(10), listed, action_float(POS_Y, 5.)];
+    f.pass_action("Idle", IDLE_LAYER, &idle);
+    let edit: Vec<_> = playing.iter().map(|&p| parent(p)).collect();
+    f.action("edit", 3, &edit);
+    f
+}
+
+fn at(c: &lxo::Candidate, channel: &str) -> f64 {
+    let item = c.scene.items.iter().find(|i| i.name == "LocA").unwrap().id;
+    let key = operandi_core::animation::ChannelKey::new(item, channel);
+    operandi_core::animation::read(&c.scene, &key).unwrap()
+}
+
+#[test]
+fn actors_come_in_with_their_actions_and_the_one_that_plays() {
+    use operandi_core::actors::Held;
+    let still = [marked(action_float(POS_Y, 3.), PLACEHOLDER)];
+    let c = import(&actor_scene(&still, &[WALK_LAYER, SCENE_LAYER]).bytes()).unwrap();
+    let actors = &c.scene.animation.actors;
+    let hero = &actors.list[0];
+    let item = c.scene.items.iter().find(|i| i.name == "LocA").unwrap().id;
+    assert_eq!((hero.name.as_str(), actors.list.len()), ("Hero", 1));
+    assert_eq!(actors.current, Some(hero.id));
+    assert_eq!(Vec::from_iter(&hero.items), [&item]);
+    let names: Vec<&str> = hero.actions.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, ["Walk", "Idle"], "in link order");
+    let (walk, idle) = (&hero.actions[0], &hero.actions[1]);
+    assert_eq!(hero.active, Some(walk.id));
+    let held = |a: &operandi_core::actors::Action| -> Vec<String> {
+        a.values.keys().map(|k| k.channel.clone()).collect()
+    };
+    assert_eq!(held(walk), ["pos.X"], "a placeholder is left out");
+    assert_eq!(held(idle), ["pos.Y"]);
+    assert!(matches!(idle.values.values().next(), Some(Held::Plain(v)) if *v == 5.));
+    // Walk plays; without it the setup value shows, not what the item
+    // record held.
+    assert_eq!((at(&c, "pos.X"), at(&c, "pos.Y")), (2., 0.));
+    let (hero, idle) = (hero.id, idle.id);
+    let mut e = operandi_core::Editor {
+        scene: c.scene.clone(),
+        ..Default::default()
+    };
+    let mut shown = |action| {
+        e.activate_action(hero, action).unwrap();
+        let read = |channel: &str| {
+            let key = operandi_core::animation::ChannelKey::new(item, channel);
+            operandi_core::animation::read(&e.scene, &key).unwrap()
+        };
+        (read("pos.X"), read("pos.Y"))
+    };
+    assert_eq!(shown(None), (1., 0.));
+    assert_eq!(shown(Some(idle)), (1., 5.));
+    assert!(
+        c.report
+            .notes
+            .contains(&"1 actors imported with 2 actions".to_owned()),
+        "{:?}",
+        c.report.notes
+    );
+    assert!(!c.report.omissions.keys().any(|k| k.contains("action")));
+}
+
+#[test]
+fn an_actor_with_no_action_playing_shows_the_scene() {
+    let c = import(&actor_scene(&[], &[SCENE_LAYER, WALK_LAYER]).bytes()).unwrap();
+    assert_eq!(c.scene.animation.actors.list[0].active, None);
+    assert_eq!(at(&c, "pos.X"), 1.);
+}
+
+/// AF-07: one mark on every keyed channel is the action's Interpolation,
+/// over untouched keys; different marks go into the keys.
+#[test]
+fn straight_actions_come_in_straight() {
+    use operandi_core::anim_curve::PlayAs;
+    let walk = |second| {
+        let mut f = actor_scene(&[], &[SCENE_LAYER]);
+        let layer = [
+            owner(10),
+            marked(keyed(POS_X, 1, 2.), LINEAR_MARK),
+            marked(keyed(POS_Y, 2, 3.), second),
+        ];
+        f.pass_action("Both", 9, &layer);
+        f.item(
+            "actionclip",
+            "Both",
+            52,
+            &[tag(b"ACPA", "Both"), link("itemGroups", 30)],
+        );
+        let c = import(&f.bytes()).unwrap();
+        let hero = c.scene.animation.actors.list[0].clone();
+        hero.actions.into_iter().find(|a| a.name == "Both").unwrap()
+    };
+    let (same, mixed) = (walk(LINEAR_MARK), walk(0));
+    assert_eq!(same.interpolation, PlayAs::Linear);
+    assert_eq!(mixed.interpolation, PlayAs::Curve);
+    let slopes = |a: &operandi_core::actors::Action| -> Vec<_> {
+        let curves = a.values.values().map(|h| h.curve().unwrap());
+        curves.map(|c| c.keys[0].slope_out).collect()
+    };
+    let (kept, baked) = (slopes(&same), slopes(&mixed));
+    assert_eq!(kept[0], kept[1], "the keys stay as the file has them");
+    assert_ne!(
+        baked[0], baked[1],
+        "only the marked channel is made straight"
+    );
+}
+
+/// AF-02, AF-11: a pose comes in with its values, and its layer isn't taken
+/// for the setup layer. AF-08: what isn't built yet is counted.
+#[test]
+fn poses_come_in_and_driven_actions_are_counted() {
+    let mut f = actor_scene(&[], &[WALK_LAYER, SCENE_LAYER]);
+    let more = [1, 60, 61, 62].map(|id| link("itemGroups", id));
+    group(&mut f, "More", 31, "actor", &more);
+    f.item("actionpose", "Wave", 60, &[tag(b"ACPA", "Wave")]);
+    let mut d = Vec::new();
+    text(&mut d, "Wave");
+    text(&mut d, "setup");
+    u32(&mut d, 9);
+    for (id, body) in [owner(10), action_float(POS_X, 77.)] {
+        d.extend_from_slice(&id);
+        u16(&mut d, body.len() as u16);
+        d.extend_from_slice(&body);
+    }
+    f.chunk(b"ACTN", &d);
+    f.item("actionclip", "No layer", 61, &[]);
+    let driven = [tag(b"ACPA", "Idle"), float_channel(STATE, 1.)];
+    f.item("actionclip", "Driven", 62, &driven);
+    let c = import(&f.bytes()).unwrap();
+    let left = |what: &str| c.report.omissions.get(what).copied();
+    assert_eq!(
+        left("actions and poses with no stored values (imported empty)"),
+        Some(1)
+    );
+    let more = &c.scene.animation.actors.list[1];
+    let pose = &more.poses[0];
+    assert_eq!(
+        (pose.name.as_str(), more.active_pose),
+        ("Wave", Some(pose.id))
+    );
+    let stored = pose.values.iter().map(|(k, v)| (k.channel.as_str(), *v));
+    assert_eq!(Vec::from_iter(stored), [("pos.X", 77.)]);
+    let driven = "driven actions imported as ordinary actions";
+    assert_eq!(left(driven), Some(1));
+    let mut e = operandi_core::Editor {
+        scene: c.scene.clone(),
+        ..Default::default()
+    };
+    let hero = e.scene.animation.actors.list[0].id;
+    e.activate_action(hero, None).unwrap();
+    let scene = lxo::Candidate {
+        scene: e.scene.clone(),
+        ..c
+    };
+    assert_eq!(at(&scene, "pos.X"), 1.);
+}
+
+fn numbers(id: &[u8; 4], list: &[u32]) -> ([u8; 4], Vec<u8>) {
+    let bytes = list.iter().flat_map(|n| n.to_be_bytes()).collect();
+    (*id, bytes)
+}
+
+/// AF-04: layers come in the lowest first with their switches, values and
+/// mask, and play over the action.
+#[test]
+fn action_layers_come_in_over_their_action() {
+    use operandi_core::anim::curve_mix::LayerKind;
+    const TOP: u32 = 0;
+    const LOW: u32 = 2;
+    const MASK: u32 = 3;
+    const MISSING: u32 = 77;
+    let build = |on: u32, flags: u32| {
+        let walk = [numbers(b"ACTL", &[on, 3, TOP, LOW, MISSING])];
+        let mut f = actor_scene(&walk, &[WALK_LAYER, SCENE_LAYER]);
+        let low = [
+            numbers(b"ALYR", &[WALK_LAYER, 1, 0, 0, 0]),
+            owner(10),
+            keyed(POS_X, 2, 3.),
+        ];
+        f.pass_action("Limp", LOW, &low);
+        // Placeholder records: in a mask they are what is masked.
+        let masked = marked(action_float(POS_Y, 0.), PLACEHOLDER);
+        f.pass_action("OverrideMask", MASK, &[owner(10), masked]);
+        let top = numbers(b"ALYR", &[WALK_LAYER, flags, 1, 1, MASK]);
+        f.pass_action("Arms", TOP, &[top]);
+        import(&f.bytes()).unwrap()
+    };
+    let c = build(1, 1 + 2 + 4);
+    let walk = &c.scene.animation.actors.list[0].actions[0];
+    let seen = |i: usize| {
+        let l = &walk.layers[i];
+        (l.name.as_str(), l.kind, l.muted, l.locked)
+    };
+    assert_eq!(seen(0), ("Limp", LayerKind::Additive, false, false));
+    assert_eq!(seen(1), ("Arms", LayerKind::Override, false, true));
+    assert_eq!(walk.active_layer, Some(walk.layers[1].id));
+    assert!(!walk.layers_off && walk.solo.is_none());
+    let mask = walk.layers[1].mask.as_ref().unwrap();
+    let channels: Vec<&str> = mask.channels.iter().map(|k| k.channel.as_str()).collect();
+    assert_eq!(channels, ["pos.Y"]);
+    // 2 from the action, 3 more from Limp; Arms leaves pos.X alone.
+    assert_eq!(at(&c, "pos.X"), 5.);
+    let missing = c.report.omissions.get("action layers not in the file");
+    assert_eq!(missing, Some(&1));
+    // Off, muted or beside a soloed layer.
+    assert_eq!(at(&build(0, 1), "pos.X"), 2.);
+    let soloed = build(1, 1 + 16);
+    assert_eq!(at(&soloed, "pos.X"), 2.);
+    let muted = build(1, 1 + 8);
+    assert!(muted.scene.animation.actors.list[0].actions[0].layers[1].muted);
 }

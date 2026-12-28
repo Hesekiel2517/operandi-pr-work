@@ -172,3 +172,28 @@ fn a_script_cannot_make_other_bridge_calls() {
     .unwrap_err();
     assert!(e.contains("scene_new isn't a bridge call"), "{e}");
 }
+
+/// GitHub #2219, as reported: 150 items with a cube in each are 300 steps,
+/// three times Max Undo Levels, and one undo takes them all back.
+#[test]
+fn one_undo_takes_back_a_script_of_300_steps() {
+    let mut b = Bridge::new();
+    call(
+        &mut b,
+        "python_run",
+        json!({"code": "import operandi
+for n in range(150):
+    operandi.create_item('mesh', name='B%d' % n)
+    operandi.tool_run('prim.cube', {'size': [1, 1, 1]})
+"}),
+    )
+    .unwrap();
+    let named = |b: &Bridge| {
+        let items = b.editor.scene.items.iter();
+        items.filter(|i| i.name.starts_with('B')).count()
+    };
+    assert_eq!(named(&b), 150);
+    assert_eq!(b.editor.history.undo.len(), 1);
+    call(&mut b, "undo", json!({})).unwrap();
+    assert_eq!(named(&b), 0);
+}
