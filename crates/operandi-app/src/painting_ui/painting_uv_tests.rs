@@ -377,3 +377,36 @@ fn an_images_pick_stays_with_its_scene() {
     a.execute(&format!("operandi.paint.target layer:{}", second.0));
     assert_eq!(a.current_image(), Some(second.1), "{}", a.status);
 }
+
+/// #2622: without a paint tool the image shows once Show Image is on, also
+/// one that nothing has read from its file yet.
+#[test]
+fn show_image_shows_a_texture_file_without_a_paint_tool() {
+    let mut a = app();
+    let ctx = Context::default();
+    a.execute(&crate::Operandi::restore_line("UV"));
+    frames(&mut a, &ctx, 3);
+    assert!(a.painting.brush.tool.is_none());
+    let image = a.paint_target_image().unwrap();
+    assert_eq!(backdrop(&mut a, &ctx), None, "off until asked for");
+    // As after opening a scene: the image is a file, its pixels unread.
+    let file = std::env::temp_dir().join(format!("operandi-uv-show-{}.png", std::process::id()));
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 40, 40, 255]))
+        .save(&file)
+        .unwrap();
+    let scene = &mut a.editor.scene;
+    scene.paint.buffers.remove(&image);
+    let entry = scene.images.iter_mut().find(|i| i.id == image).unwrap();
+    entry.path = file.display().to_string();
+    let show = |a: &mut Operandi, on: bool| {
+        for v in a.uv_views.values_mut() {
+            v.show_image = Some(on);
+        }
+    };
+    show(&mut a, true);
+    frames(&mut a, &ctx, 2);
+    assert_eq!(backdrop(&mut a, &ctx), Some(image));
+    show(&mut a, false);
+    assert_eq!(backdrop(&mut a, &ctx), None);
+    let _ = std::fs::remove_file(&file);
+}
