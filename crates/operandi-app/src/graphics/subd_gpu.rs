@@ -1463,12 +1463,6 @@ impl PatchGpu {
         (self.fill_clusters > 0 && (0..3).all(|i| lo[i] <= hi[i])).then_some((lo, hi))
     }
 
-    /// Whether its plain wire fades on small polygons
-    /// (`PatchNet::steady_wire`).
-    pub fn wire_fades(&self) -> bool {
-        !self.net.steady_wire
-    }
-
     pub fn draw_wire(&self, pass: &mut wgpu::RenderPass<'_>, slot: usize) {
         let Some((_, group)) = &self.groups[slot] else {
             return;

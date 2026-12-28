@@ -143,7 +143,8 @@ pub struct PatchNet {
     pub normals: Chunks<[f32; 3]>,
     /// Its plain wire never fades on small polygons, as a stored surface's
     /// never does: a small mesh drawn so only while it moves must look the
-    /// same as when it rests (the app's subdivision_view.rs `moving`).
+    /// same as when it rests (the app's subdivision_view.rs `moving`). (One
+    /// under two points across on screen still draws none: gpu.rs `wire_gone`.)
     pub steady_wire: bool,
 }
 
