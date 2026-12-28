@@ -141,28 +141,48 @@ fn samples(image: &Image) -> Vec<([f64; 3], [f64; 3])> {
     out
 }
 
-/// Checks that `want` is drawn at nearly every sample: Storm smooths the
-/// edges, so a few may be on one.
-fn assert_drawn(what: &str, image: &Image, want: impl Fn([f64; 3]) -> f64) {
+/// Whether `want` changes within two pixels of `at`, so that a renderer that
+/// smooths its edges may draw something in between there.
+fn by_an_edge(at: [f64; 3], want: &impl Fn([f64; 3]) -> f64) -> bool {
+    let two = 4. * (EYE - FACE) * view().half_height_tan / f64::from(SIZE[1]);
+    let [x, y, z] = at;
+    [-two, 0., two]
+        .iter()
+        .flat_map(|dx| [-two, 0., two].map(|dy| [x + dx, y + dy, z]))
+        .any(|near| (want(near) - want(at)).abs() > NEAR)
+}
+
+/// What is wrong where `want` isn't drawn at nearly every sample: Storm
+/// smooths the edges, so a few may be on one.
+fn fault(what: &str, image: &Image, want: impl Fn([f64; 3]) -> f64) -> Option<String> {
     let all = samples(image);
     let off: Vec<_> = all
         .iter()
-        .map(|(at, got)| (want(*at), got[0]))
-        .filter(|(want, got)| (want - got).abs() > NEAR)
+        .map(|(at, got)| (*at, want(*at), got[0]))
+        .filter(|(_, want, got)| (want - got).abs() > NEAR)
         .collect();
-    assert!(
-        off.len() * 20 <= all.len(),
-        "{what}: {} of {} are off: {:?}",
-        off.len(),
-        all.len(),
-        &off[..off.len().min(5)]
-    );
     let values = || all.iter().map(|(at, _)| want(*at));
     let (low, high) = (
         values().fold(f64::MAX, f64::min),
         values().fold(f64::MIN, f64::max),
     );
     assert!(high - low > 0.2, "{what} is flat here: a test of nothing");
+    let inside = off.iter().filter(|(at, ..)| !by_an_edge(*at, &want));
+    (off.len() * 20 > all.len()).then(|| {
+        format!(
+            "{what}: {} of {} are off, {} of them away from any edge: {:.3?}",
+            off.len(),
+            all.len(),
+            inside.count(),
+            &off[..off.len().min(5)]
+        )
+    })
+}
+
+fn assert_drawn(what: &str, image: &Image, want: impl Fn([f64; 3]) -> f64) {
+    if let Some(fault) = fault(what, image, want) {
+        panic!("{fault}");
+    }
 }
 
 /// The world position, a metre to a step.
@@ -183,6 +203,7 @@ fn patterned(kind: ProceduralKind) -> (Pattern, Expr) {
 
 #[test]
 fn storm_draws_patterns_as_operandi_works_them_out() {
+    let mut faults = Vec::new();
     for kind in [
         ProceduralKind::Checker,
         ProceduralKind::Grid,
@@ -194,16 +215,18 @@ fn storm_draws_patterns_as_operandi_works_them_out() {
             return;
         };
         assert!(notes.is_empty(), "{kind:?}: {notes:?}");
-        assert_drawn(&format!("{kind:?}"), &image, |at| {
+        faults.extend(fault(&format!("{kind:?}"), &image, |at| {
             pattern.value(2, at).clamp(0., 1.)
-        });
+        }));
     }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
 
 /// These come from random numbers: renders draw Cycles' and MaterialX's,
 /// the viewport its own (`Pattern::value`), so only the look can agree.
 #[test]
 fn storm_draws_random_patterns_as_light_and_as_varied() {
+    let mut faults = Vec::new();
     for kind in [
         ProceduralKind::Noise,
         ProceduralKind::Cellular,
@@ -230,11 +253,11 @@ fn storm_draws_random_patterns_as_light_and_as_varied() {
         );
         let got = look(all.iter().map(|(_, c)| c[0]).collect());
         let near = |a: f64, b: f64| (a - b).abs() < 0.12;
-        assert!(
-            near(got.0, want.0) && near(got.1, want.1) && got.1 > 0.02,
-            "{kind:?}: {got:?} {want:?} {notes:?}"
-        );
+        if !(near(got.0, want.0) && near(got.1, want.1) && got.1 > 0.02) {
+            faults.push(format!("{kind:?}: {got:.3?} {want:.3?} {notes:?}"));
+        }
     }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
 
 #[test]
@@ -479,6 +502,10 @@ fn storm_draws_baked_occlusion_darker_near_a_corner() {
         ring.iter().sum::<f64>() / ring.len() as f64
     };
     let (open, dark) = (between(1.1, 1.8), between(0.22, 0.4));
-    assert!(open > 0.97, "{open} {notes:?}");
-    assert!((0.3..0.9).contains(&dark), "{dark} {notes:?}");
+    let rings: Vec<String> = (2..18)
+        .map(|k| f64::from(k) / 10.)
+        .map(|near| format!("{near}: {:.3}", between(near, near + 0.1)))
+        .collect();
+    assert!(open > 0.97, "{open} {notes:?} {rings:?}");
+    assert!((0.3..0.9).contains(&dark), "{dark} {notes:?} {rings:?}");
 }
