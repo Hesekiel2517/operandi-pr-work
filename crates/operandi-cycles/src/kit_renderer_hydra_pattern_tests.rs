@@ -1,14 +1,22 @@
 //! Patterns, gradients, graph layers and baked occlusion in Storm, against
 //! the values Operandi's own patterns give. Skipped where the Hydra helper
 //! isn't built (kit_renderer_hydra_tests.rs).
+//!
+//! `OPERANDI_PATTERN_RENDERER=arnold` or `3delight` runs them in that
+//! renderer instead, where its kit is built (kit_renderer_arnold_tests.rs,
+//! kit_renderer_3delight_tests.rs). Use `--test-threads=1`: 3Delight's free
+//! licence draws one picture at a time.
 use super::kit_renderer_hydra_tests::{built_kit, storm, temp, view};
 use super::snapshot_bake_tests::add_layer;
 use super::*;
+use super::{kit_renderer_3delight_tests, kit_renderer_arnold_tests};
 use operandi_core::Mesh;
+use operandi_core::kit_render::KitRenderer;
 use operandi_core::procedural::{Pattern, Procedural, ProceduralKind};
 use operandi_core::process_occlusion::Occlusion;
 use operandi_core::shader_eval::{GeometryInput, NodeUse, PatternLookup};
 use operandi_core::shader_tree::{TextureEffect, TextureSource};
+use std::path::Path;
 use std::sync::Arc;
 
 const SIZE: [u32; 2] = [160, 120];
@@ -69,11 +77,28 @@ pub(super) fn uv_square(half: f64, z: f64) -> Mesh {
     mesh
 }
 
-/// `scene` in Storm with surface `p` on every mesh (or its own without one),
-/// and the render's notes.
+/// The renderer `OPERANDI_PATTERN_RENDERER` names, Storm without it; `None`
+/// where its kit isn't built. Its files go in `caches`.
+fn renderer(caches: &Path) -> Option<KitRenderer> {
+    match std::env::var("OPERANDI_PATTERN_RENDERER").as_deref() {
+        Ok("arnold") => {
+            let kits = kit_renderer_arnold_tests::kit_with_arnold()?;
+            Some(kit_renderer_arnold_tests::arnold(&kits, caches))
+        }
+        Ok("3delight") => {
+            let kits = kit_renderer_3delight_tests::kit_with_3delight()?;
+            Some(kit_renderer_3delight_tests::delight(&kits, caches))
+        }
+        Ok("storm") | Err(_) => Some(storm(&built_kit()?, caches)),
+        Ok(other) => panic!("OPERANDI_PATTERN_RENDERER: no renderer {other}"),
+    }
+}
+
+/// `scene` in that renderer with surface `p` on every mesh (or its own
+/// without one), and the render's notes.
 fn drawn(tag: &str, scene: &Scene, p: Option<&Principled>) -> Option<(Image, Vec<String>)> {
-    let kits = built_kit()?;
     let dir = temp(tag);
+    let renderer = renderer(&dir.join("caches"))?;
     let mut meshes = scene_meshes(scene).unwrap();
     for m in &mut meshes {
         let own = m.principled.take();
@@ -82,7 +107,7 @@ fn drawn(tag: &str, scene: &Scene, p: Option<&Principled>) -> Option<(Image, Vec
     let settings = final_settings(scene, SIZE[0], SIZE[1], view(), &[]);
     let control = RenderControl::default();
     let image = kit_renderer::render(
-        &storm(&kits, &dir.join("caches")),
+        &renderer,
         snapshot::prepare(scene, &meshes, &settings, &["combined".to_owned()]),
         &meshes,
         &settings,

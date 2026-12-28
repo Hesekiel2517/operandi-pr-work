@@ -36,7 +36,7 @@ fn arnold_kit() -> Option<PathBuf> {
 
 /// A Kits folder with the built Hydra kit and the Arnold kit, when both
 /// are built.
-fn kit_with_arnold() -> Option<PathBuf> {
+pub(super) fn kit_with_arnold() -> Option<PathBuf> {
     let hydra = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../development/hydra/kit/hydra");
     let helper = hydra.join(format!(
         "bin/{}/operandi-hydra{}",
@@ -74,7 +74,7 @@ fn link(from: &std::path::Path, to: &std::path::Path) {
     let _ = std::os::windows::fs::symlink_dir(from, to);
 }
 
-fn arnold(kits: &std::path::Path, caches: &std::path::Path) -> KitRenderer {
+pub(super) fn arnold(kits: &std::path::Path, caches: &std::path::Path) -> KitRenderer {
     let mut state = KitState::default();
     state.enabled.insert("hydra".into());
     state.enabled.insert("arnold".into());
