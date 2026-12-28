@@ -271,12 +271,23 @@ impl<'a> ScreenGeometry<'a> {
     /// The same, with box `id` drawn over the page rectangle `page`, its
     /// ports laid out again along it: the inside port bars held to the
     /// panel (`CanvasInput::pinned`, NG-126).
-    pub(super) fn with_rect(mut self, id: &BoxId, page: Rect) -> Self {
+    fn with_rect(mut self, id: &BoxId, page: Rect) -> Self {
         if let Some(i) = self.index.box_index(id) {
             self.rects[i] = self.t.rect_to_screen(page);
             self.lay_out_dots();
         }
         self
+    }
+
+    /// With `pinned`'s box on its screen rectangle, whatever the view
+    /// (`CanvasInput::pinned`).
+    pub(super) fn with_pinned(self, pinned: Option<&(BoxId, Rect)>) -> Self {
+        let Some((id, screen)) = pinned else {
+            return self;
+        };
+        let t = self.t;
+        let page = Rect::from_min_max(t.to_page(screen.min), t.to_page(screen.max));
+        self.with_rect(id, page)
     }
 
     /// The union of what frame `i` carries on screen, when it's a frame

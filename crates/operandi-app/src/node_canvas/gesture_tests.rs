@@ -69,6 +69,7 @@ impl Rig {
 
     fn step(&mut self, f: PointerFrame) -> Vec<CanvasEvent> {
         let cx = StepInput {
+            pinned: None,
             fan: &super::gesture::NO_FAN,
             model: &self.model,
             style: &self.style,

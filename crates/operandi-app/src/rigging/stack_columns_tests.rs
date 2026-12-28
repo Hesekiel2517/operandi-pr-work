@@ -568,3 +568,70 @@ fn ng467_the_columns_rows_match_where_the_canvas_draws_the_ports() {
     }
     assert!(c.at(rect.center()).is_none());
 }
+
+/// The tab drawn for one frame with `events`.
+fn frame(t: &mut Tab, ctx: &eframe::egui::Context, events: Vec<eframe::egui::Event>) {
+    let raw = eframe::egui::RawInput {
+        screen_rect: Some(PANEL),
+        events,
+        ..Default::default()
+    };
+    let _ = ctx.run(raw, |ctx| {
+        let panel = eframe::egui::CentralPanel::default();
+        panel
+            .frame(eframe::egui::Frame::NONE)
+            .show(ctx, |ui| t.app.stack_level_body(ui));
+    });
+}
+
+/// Sylvain's QA, 2026-12-28: with the real mouse, a wire dragged from a fed
+/// left port to another step's port, then to its + IN.
+#[test]
+fn ng467_the_mouse_drags_from_the_left_column_to_a_step() {
+    use crate::tests::pointer;
+    use eframe::egui::{Event, Modifiers};
+    let mut t = tab();
+    let key = t.keys[0].clone();
+    t.feed(0, &key);
+    t.map(1, &key, "input");
+    let ctx = eframe::egui::Context::default();
+    frame(&mut t, &ctx, vec![]);
+    frame(&mut t, &ctx, vec![]);
+    // Where the canvas drew the two ports.
+    let model = t.model();
+    let anchor = std::cell::Cell::new(None);
+    eframe::egui::__run_test_ui(|ui| {
+        anchor.set(Some(super::schematic_canvas::rig_style(ui).anchor));
+    });
+    let view = t.app.schematic.stack.shell.view;
+    let shown = view.transform(PANEL, anchor.get().unwrap()).snapped();
+    let b = |k: &str| model.boxes.iter().find(|b| b.id.0 == k).unwrap();
+    let step = b(&format!("op:{}", t.steps[1]));
+    let rect = shown.rect_to_screen(step.page_rect());
+    // The fed port is the upper of the two: half a row above the middle.
+    let banks = b(COLUMNS).banks.unwrap();
+    let off = vec2(banks.depth[0], -banks.step / 2.) * shown.zoom;
+    let from = super::stack_columns::pin(PANEL).1.left_center() + off;
+    let y = step.port(&key, Side::Input).unwrap().y * shown.zoom;
+    let to = rect.left_top() + vec2(0., y);
+    let drag = |t: &mut Tab, to: Pos2| {
+        frame(t, &ctx, vec![Event::PointerMoved(from)]);
+        frame(t, &ctx, vec![pointer(from, true, Modifiers::NONE)]);
+        for k in 1..=6 {
+            let p = from + (to - from) * (k as f32 / 6.);
+            frame(t, &ctx, vec![Event::PointerMoved(p)]);
+        }
+        frame(t, &ctx, vec![Event::PointerMoved(to)]);
+        frame(t, &ctx, vec![pointer(to, false, Modifiers::NONE)]);
+        frame(t, &ctx, vec![]);
+    };
+    drag(&mut t, to);
+    assert!(t.fed(0, &key) && t.fed(1, &key), "{}", t.app.status);
+    // Its + IN shows under it while the wire is drawn, and opens the menu.
+    let flow = crate::node_canvas::dots::Orientation::Horizontal;
+    let (plus, _) = crate::node_canvas::dots::button_spot(rect, flow, true, 0);
+    drag(&mut t, plus);
+    let pick = t.app.schematic.pick.as_ref().expect("the + IN menu");
+    let line = pick.line.as_deref().unwrap_or_default();
+    assert!(pick.input && line.contains("pos.X"), "{line}");
+}
