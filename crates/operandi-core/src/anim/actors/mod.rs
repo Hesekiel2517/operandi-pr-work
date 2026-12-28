@@ -26,6 +26,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub mod commands;
 mod copies;
+mod driven;
+pub mod driven_commands;
 mod edits;
 pub mod layer_commands;
 mod layer_edits;
@@ -33,6 +35,7 @@ mod layers;
 mod play;
 mod poses;
 
+pub use driven::Driven;
 pub use layer_edits::{Chosen, Masked};
 pub use layers::{Layer, Mask};
 pub use poses::{PoseChoice, PoseSource};
@@ -93,6 +96,9 @@ pub struct Action {
     /// (AL-07).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub layers_off: bool,
+    /// Percentage channels play the action (DA-01).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driven: Option<Driven>,
 }
 
 impl Action {
@@ -106,6 +112,7 @@ impl Action {
             active_layer: None,
             solo: None,
             layers_off: false,
+            driven: None,
         }
     }
     /// Whether the action or one of its layers holds something for item `id`.
@@ -164,6 +171,10 @@ pub struct Actor {
     /// The pose Set applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_pose: Option<u64>,
+    /// Disable All: no driven action of the actor plays, and each keeps its
+    /// own switch (DA-06).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub driving_off: bool,
 }
 
 impl Actor {
@@ -225,6 +236,11 @@ impl Actors {
         self.list
             .iter()
             .find_map(|a| a.action(id).map(|action| (a, action)))
+    }
+    /// Whether `id` is a driven action, whose drivers are channels.
+    pub fn is_driven(&self, id: u64) -> bool {
+        let found = self.find_action(id);
+        found.is_some_and(|(_, a)| a.driven.is_some())
     }
     fn action_mut(&mut self, id: u64) -> Result<&mut Action> {
         self.list
@@ -378,6 +394,13 @@ pub(crate) fn has_poses(scene: &Scene) -> bool {
 pub(crate) fn has_layers(scene: &Scene) -> bool {
     let mut actions = scene.animation.actors.list.iter().flat_map(|a| &a.actions);
     actions.any(|a| !a.layers.is_empty())
+}
+
+/// Whether an action is driven (scene-features/driven_actions.feature).
+pub(crate) fn has_driven(scene: &Scene) -> bool {
+    let actors = &scene.animation.actors.list;
+    let mut actions = actors.iter().flat_map(|a| &a.actions);
+    actions.any(|a| a.driven.is_some()) || actors.iter().any(|a| a.driving_off)
 }
 
 /// Saves a map by channel as a list (JSON keys are text).

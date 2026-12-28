@@ -1,5 +1,6 @@
 //! Actors of copied and arriving items: a duplicate joins its source's
 //! actors (AA-13), and an imported scene brings its own.
+use super::driven::copy_drivers;
 use super::{Action, Actor, Pose, change};
 use crate::animation::{self, ChannelKey};
 use crate::{Result, Scene};
@@ -83,10 +84,12 @@ impl Scene {
             for action in &actor.actions {
                 let item = |id| ids.get(&id).copied();
                 let new = action.moved(item, |_| true, || Ok::<_, Infallible>(new_id(self)));
-                let new: Action = match new {
+                let mut new: Action = match new {
                     Ok(action) => action,
                     Err(never) => match never {},
                 };
+                new.driven = action.driven;
+                copy_drivers(self, &source.animation, action.id, new.id);
                 if actor.active == Some(action.id) {
                     active = Some(new.id);
                 }
@@ -117,6 +120,7 @@ impl Scene {
                 active,
                 poses,
                 active_pose,
+                driving_off: actor.driving_off,
             });
         }
         let parked = from.parked.iter();

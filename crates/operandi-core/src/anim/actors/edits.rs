@@ -1,5 +1,6 @@
 //! The edits of actors and actions, each one undo step (AA-51). What plays
 //! changes only through `play::change`.
+use super::driven::{copy_drivers, drop_drivers};
 use super::{Action, Actor, Actors, Held, MAX_NAME, change, keep_edits};
 use crate::anim_curve::PlayAs;
 use crate::animation::{self, ChannelKey};
@@ -204,6 +205,7 @@ impl Editor {
                 active: None,
                 poses: Vec::new(),
                 active_pose: None,
+                driving_off: false,
             });
             actors.current = Some(id);
             Ok(id)
@@ -224,7 +226,8 @@ impl Editor {
     /// AA-07: the actor and its actions go; its items stay, at their scene
     /// or setup values.
     pub fn delete_actor(&mut self, id: u64) -> Result<()> {
-        self.scene.actor_or_current(Some(id))?;
+        let actor = self.scene.actor_or_current(Some(id))?;
+        let actions: Vec<u64> = actor.actions.iter().map(|a| a.id).collect();
         self.actor_step("Delete Actor", |s| {
             change(s, |actors| {
                 actors.list.retain(|a| a.id != id);
@@ -232,7 +235,9 @@ impl Editor {
                     actors.current = None;
                 }
                 Ok(())
-            })
+            })?;
+            drop_drivers(s, &actions);
+            Ok(())
         })
     }
 
@@ -376,6 +381,9 @@ impl Editor {
                     None => s.take_id(),
                 },
             )?;
+            copy.driven = source.driven;
+            let from = s.animation.clone();
+            copy_drivers(s, &from, id, new);
             change(s, |a| {
                 let actor = a.actor_mut(actor)?;
                 copy.name = actor.free_action_name(&name, None);
@@ -440,6 +448,7 @@ impl Editor {
             // AL-24: its layers go too.
             *a = Action {
                 interpolation: a.interpolation,
+                driven: a.driven,
                 ..Action::new(a.id, std::mem::take(&mut a.name))
             };
         })
@@ -455,7 +464,9 @@ impl Editor {
                 actor.actions.retain(|x| x.id != id);
                 actor.active = actor.active.filter(|x| *x != id);
                 Ok(())
-            })
+            })?;
+            drop_drivers(s, &[id]);
+            Ok(())
         })
     }
 
