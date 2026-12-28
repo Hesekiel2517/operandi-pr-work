@@ -531,7 +531,7 @@ fn volume_shading_sections(ui: &mut Ui, next: &mut Volume) {
             ui,
             "Flame Core",
             &mut next.core,
-            "The hottest part of the fire that glows in Core Color instead: a candle's blue base, a gas burner's cone. 0 % is off",
+            "The hottest part of the fire that glows in Core Color instead: the blue just above a candle's wick, a gas burner's cone. 0 % is off",
         );
         colour(ui, "Core Color", &mut next.core_color);
     });

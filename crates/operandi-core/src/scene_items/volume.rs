@@ -330,9 +330,6 @@ impl Volume {
         Ok(())
     }
 
-    /// The file's world space into the item's own space: the axis order,
-    /// then Unit Scale, after moving the centre of `file_bounds` (the
-    /// volume's box in the file's space) to the origin when Center is on.
     /// The temperature values the Flame Core fades in between, in a file
     /// whose hot range is `range` (`[low, high]`).
     pub fn core_range(&self, [lo, hi]: [f32; 2]) -> [f32; 2] {
@@ -341,6 +338,9 @@ impl Volume {
         [hi - core * span, hi.max(lo + 1e-5)]
     }
 
+    /// The file's world space into the item's own space: the axis order,
+    /// then Unit Scale, after moving the centre of `file_bounds` (the
+    /// volume's box in the file's space) to the origin when Center is on.
     pub fn placement(&self, file_bounds: [DVec3; 2]) -> DMat4 {
         let centre = if self.center {
             (file_bounds[0] + file_bounds[1]) * 0.5
