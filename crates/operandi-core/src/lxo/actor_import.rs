@@ -17,7 +17,10 @@
 //!   it becomes the action's Interpolation and the keys stay as they are;
 //!   when they differ, each marked channel's keys are made straight or
 //!   stepped.
-//! - Poses, action layers and driven actions aren't built yet: they are
+//! - A pose is an `actionpose` item; its values are the setup-kind layer its
+//!   `ACPA` tag names (AF-02, AF-11). The file doesn't say which was
+//!   active, so the last one is.
+//! - Action layers and driven actions aren't built yet: they are
 //!   counted in the report (AF-08).
 use super::Report;
 use super::actions::{Layer, Record};
@@ -25,10 +28,10 @@ use super::anim_import::{keyable, layer_number, target};
 use super::envelope::{self, Interpolation};
 use super::morph_influence_import::{self, MorphOps};
 use super::phase1::{Extras, RawItem, Value, scene_kind};
-use super::render_pass_import::{pass_layers, passes_of};
+use super::render_pass_import::{PASS_KIND, linked_items, pass_layers};
 use super::rig_import::Pieces;
 use crate::Scene;
-use crate::actors::{self, Action, Actor, Held, MAX_NAME};
+use crate::actors::{self, Action, Actor, Held, MAX_NAME, Pose};
 use crate::anim_curve::PlayAs;
 use crate::animation::{self, ChannelKey};
 use std::collections::{BTreeMap, BTreeSet};
@@ -63,7 +66,6 @@ struct Left {
     /// Members that aren't items Operandi has.
     items: usize,
     without_values: usize,
-    poses: usize,
     driven: usize,
 }
 
@@ -175,6 +177,38 @@ fn values(
     (common.unwrap_or_default(), held)
 }
 
+/// One pose's values (AF-11). Text channels aren't animation.
+fn pose_values(
+    scene: &Scene,
+    file: &File<'_>,
+    actor: &Actor,
+    raw: &RawItem,
+    left: &mut Left,
+) -> BTreeMap<ChannelKey, f64> {
+    let named = raw.tags.get(LAYER_TAG);
+    let mut poses = file.extras.actions.poses.iter();
+    let Some(pose) = poses.find(|p| Some(&p.name) == named) else {
+        left.without_values += 1;
+        return BTreeMap::new();
+    };
+    let mut out = BTreeMap::new();
+    for (&item, records) in &pose.layer.records {
+        for (name, r) in records {
+            let Some(Value::Number(v)) = r.value else {
+                continue;
+            };
+            let key = file.channel(scene, item, name);
+            match key.filter(|k| actor.has(k)) {
+                Some(k) => {
+                    out.insert(k, v);
+                }
+                None => left.channels += 1,
+            }
+        }
+    }
+    out
+}
+
 /// The actor's members (AF-01).
 fn members(scene: &Scene, file: &File<'_>, raw: &RawItem, actor: &mut Actor, left: &mut Left) {
     for (_, to, _) in raw.links.iter().filter(|(g, _, _)| g == ITEM_GRAPH) {
@@ -186,11 +220,9 @@ fn members(scene: &Scene, file: &File<'_>, raw: &RawItem, actor: &mut Actor, lef
             None => u64::from(*to) + 1,
         };
         let ours = scene_kind(&member.kind) || file.pieces.contains_key(to);
-        if member.kind == POSE_KIND {
-            left.poses += 1;
-        } else if ours && scene.owns_channels(id) {
+        if ours && scene.owns_channels(id) {
             actor.items.insert(id);
-        } else if member.kind != "actionclip" {
+        } else if member.kind != PASS_KIND && member.kind != POSE_KIND {
             left.items += 1;
         }
     }
@@ -221,6 +253,8 @@ fn actor(
         channels: BTreeSet::new(),
         actions: Vec::new(),
         active: None,
+        poses: Vec::new(),
+        active_pose: None,
     };
     members(scene, file, raw, &mut actor, left);
     let edit = &file.extras.actions.edit;
@@ -231,7 +265,7 @@ fn actor(
         .copied()
         .take_while(|id| *id != scene_layer)
         .collect();
-    for clip in passes_of(file.items, raw) {
+    for clip in linked_items(file.items, raw, PASS_KIND) {
         let id = take_id();
         let mut action = Action {
             id,
@@ -256,6 +290,13 @@ fn actor(
         }
         left.driven += usize::from(clip.channels.contains_key(DRIVEN_STATE));
         actor.actions.push(action);
+    }
+    for pose in linked_items(file.items, raw, POSE_KIND) {
+        let id = take_id();
+        let values = pose_values(scene, file, &actor, pose, left);
+        let name = shown_name(pose, "Pose");
+        actor.poses.push(Pose { id, name, values });
+        actor.active_pose = Some(id);
     }
     actor
 }
@@ -332,10 +373,9 @@ pub(super) fn apply(
             left.items,
         ),
         (
-            "actions with no stored values (imported empty)",
+            "actions and poses with no stored values (imported empty)",
             left.without_values,
         ),
-        ("poses not imported", left.poses),
         ("action layers not imported", layers),
         ("driven actions imported as ordinary actions", left.driven),
     ] {

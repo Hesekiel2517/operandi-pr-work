@@ -1,6 +1,6 @@
 //! `operandi.actor.*` and `operandi.action.*`: every edit of actors and
 //! actions as a named command (AA-51), and `operandi.actor.query`.
-use super::{Action, Actor, Held};
+use super::{Action, Actor, Held, Pose, PoseChoice, PoseSource};
 use crate::anim_curve::PlayAs;
 use crate::animation::{self, ChannelKey};
 use crate::command_args;
@@ -192,8 +192,76 @@ pub fn run_action(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command
     Ok(None)
 }
 
-/// `operandi.actor.query`: every actor with its members and actions, as
-/// JSON.
+fn pose_id(e: &Editor, a: &Args) -> Result<u64> {
+    e.scene.pose_or_active(id(a, "pose")?).map(|x| x.1.id)
+}
+
+/// Which channels Store and Add read (PO-01).
+fn pose_choice(e: &Editor, a: &Args, from: &str) -> Result<PoseChoice> {
+    let given = if a.contains_key("items") {
+        "items"
+    } else {
+        from
+    };
+    let items = match text(a, "from").unwrap_or(given) {
+        "actor" => None,
+        "items" => match items(e, a)? {
+            list if list.is_empty() => return Err("Select items first".into()),
+            list => Some(list),
+        },
+        other => return Err(format!("from is actor or items, not \"{other}\"")),
+    };
+    let word = text(a, "channels").unwrap_or("edited");
+    let source = PoseSource::parse(word)
+        .ok_or_else(|| format!("channels is edited, animated or all, not \"{word}\""))?;
+    Ok(PoseChoice {
+        items,
+        source,
+        transforms_only: flag(a, "transformsOnly")?.unwrap_or(false),
+    })
+}
+
+/// The handler of every `operandi.actorPose.*` line (PO-01..07).
+pub fn run_pose(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
+    match name {
+        "operandi.actorPose.store" => {
+            let choice = pose_choice(e, a, "actor")?;
+            e.store_pose(text(a, "name").unwrap_or("Pose"), &choice)?;
+        }
+        "operandi.actorPose.activate" if is_none(a, "pose") => {
+            e.activate_pose(actor_id(e, a)?, None)?;
+        }
+        "operandi.actorPose.activate" => {
+            let id = id(a, "pose")?.ok_or("Give pose: an id or none")?;
+            let actor = e.scene.pose_or_active(Some(id))?.0.id;
+            e.activate_pose(actor, Some(id))?;
+        }
+        "operandi.actorPose.set" => {
+            e.set_pose(pose_id(e, a)?)?;
+        }
+        "operandi.actorPose.update" => e.update_pose(pose_id(e, a)?)?,
+        "operandi.actorPose.add" => {
+            let choice = pose_choice(e, a, "items")?;
+            e.add_to_pose(pose_id(e, a)?, &choice)?;
+        }
+        "operandi.actorPose.remove" => match items(e, a)? {
+            list if list.is_empty() => return Err("Select items first".into()),
+            list => e.remove_from_pose(pose_id(e, a)?, &list)?,
+        },
+        "operandi.actorPose.rename" => e.rename_pose(pose_id(e, a)?, name_arg(a)?)?,
+        "operandi.actorPose.duplicate" => {
+            let id = pose_id(e, a)?;
+            let base = e.scene.pose_or_active(Some(id))?.1.name.clone();
+            e.duplicate_pose(id, text(a, "name").unwrap_or(&base))?;
+        }
+        "operandi.actorPose.delete" => e.delete_pose(pose_id(e, a)?)?,
+        _ => return Err(format!("Unknown pose command {name}")),
+    }
+    Ok(None)
+}
+
+/// `operandi.actor.query`: every actor with its members, actions and
+/// poses, as JSON.
 pub fn query(e: &Editor) -> String {
     let rate = e.scene.time.rate;
     let actors = &e.scene.animation.actors;
@@ -216,6 +284,14 @@ pub fn query(e: &Editor) -> String {
             "channels": channels,
         })
     };
+    let pose = |p: &Pose| {
+        let values = p.values.iter().map(|(k, v)| (k.text(), json!(v)));
+        json!({
+            "id": p.id,
+            "name": p.name,
+            "values": values.collect::<Map<_, _>>(),
+        })
+    };
     let actor = |a: &Actor| {
         json!({
             "id": a.id,
@@ -224,6 +300,8 @@ pub fn query(e: &Editor) -> String {
             "channels": a.channels.iter().map(ChannelKey::text).collect::<Vec<_>>(),
             "active": a.active,
             "actions": a.actions.iter().map(action).collect::<Vec<_>>(),
+            "activePose": a.active_pose,
+            "poses": a.poses.iter().map(pose).collect::<Vec<_>>(),
         })
     };
     json!({

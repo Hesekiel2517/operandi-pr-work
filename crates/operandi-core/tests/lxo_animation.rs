@@ -1530,12 +1530,12 @@ fn straight_actions_come_in_straight() {
     );
 }
 
-/// AF-08: what isn't built yet is counted, and a pose's layer (AF-02) isn't
-/// taken for the setup layer.
+/// AF-02, AF-11: a pose comes in with its values, and its layer isn't taken
+/// for the setup layer. AF-08: what isn't built yet is counted.
 #[test]
-fn poses_layers_and_driven_actions_are_counted() {
+fn poses_come_in_and_layers_and_driven_actions_are_counted() {
     let mut f = actor_scene(&[], &[WALK_LAYER, SCENE_LAYER]);
-    let more = [60, 61, 62].map(|id| link("itemGroups", id));
+    let more = [1, 60, 61, 62].map(|id| link("itemGroups", id));
     group(&mut f, "More", 31, "actor", &more);
     f.item("actionpose", "Wave", 60, &[tag(b"ACPA", "Wave")]);
     let mut d = Vec::new();
@@ -1554,12 +1554,19 @@ fn poses_layers_and_driven_actions_are_counted() {
     f.item("actionclip", "Driven", 62, &driven);
     let c = import(&f.bytes()).unwrap();
     let left = |what: &str| c.report.omissions.get(what).copied();
-    assert_eq!(left("poses not imported"), Some(1));
     assert_eq!(left("action layers not imported"), Some(1));
     assert_eq!(
-        left("actions with no stored values (imported empty)"),
+        left("actions and poses with no stored values (imported empty)"),
         Some(1)
     );
+    let more = &c.scene.animation.actors.list[1];
+    let pose = &more.poses[0];
+    assert_eq!(
+        (pose.name.as_str(), more.active_pose),
+        ("Wave", Some(pose.id))
+    );
+    let stored = pose.values.iter().map(|(k, v)| (k.channel.as_str(), *v));
+    assert_eq!(Vec::from_iter(stored), [("pos.X", 77.)]);
     let driven = "driven actions imported as ordinary actions";
     assert_eq!(left(driven), Some(1));
     let mut e = operandi_core::Editor {

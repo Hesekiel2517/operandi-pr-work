@@ -58,6 +58,10 @@ pub struct Actions {
     /// the first stands in for it (files whose setup layer has another
     /// name).
     pub setup_named: bool,
+    /// The name of the pose now standing in as `setup`, if one is.
+    pub setup_stand_in: Option<String>,
+    /// Poses' layers, in file order.
+    pub poses: Vec<PassLayer>,
     pub scene: Layer,
     pub edit: Layer,
     /// Layers of other kinds, not read (counted for the report).
@@ -75,7 +79,7 @@ pub struct Actions {
     pub stand_in: Option<String>,
 }
 
-/// One render pass's action layer: its name and its records. (The ID in
+/// One render pass's, action's or pose's layer: its name and its records. (The ID in
 /// its header is the layer's own place, not the pass item's.)
 #[derive(Clone, Debug, Default)]
 pub struct PassLayer {
@@ -101,13 +105,25 @@ pub(super) fn read(
     let lists_all = kind == "scene" && name != "scene";
     let layer = match kind.as_str() {
         "setup" if name == "setup" => {
-            if !actions.setup_named {
-                actions.setup = Layer::default();
-                actions.setup_named = true;
+            if let Some(name) = actions.setup_stand_in.take() {
+                let layer = std::mem::take(&mut actions.setup);
+                actions.poses.push(PassLayer { name, layer });
             }
+            actions.setup_named = true;
             &mut actions.setup
         }
-        "setup" if !actions.setup_named && actions.setup.records.is_empty() => &mut actions.setup,
+        "setup" if !actions.setup_named && actions.setup_stand_in.is_none() => {
+            actions.setup_stand_in = Some(name);
+            &mut actions.setup
+        }
+        "setup" => {
+            actions.poses.push(PassLayer {
+                name,
+                layer: Layer::default(),
+            });
+            let last = actions.poses.len() - 1;
+            &mut actions.poses[last].layer
+        }
         // The layer named "scene"; before it shows up, the first scene-kind
         // layer stands in (files whose scene layer has another name). A
         // pass that stood in becomes a pass again.
