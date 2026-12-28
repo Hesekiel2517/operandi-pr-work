@@ -132,7 +132,7 @@ impl Operandi {
     }
 
     /// The scene's camera items (id, name), in item order.
-    fn camera_items(&self) -> Vec<(u64, String)> {
+    pub(crate) fn camera_items(&self) -> Vec<(u64, String)> {
         (self.editor.scene.items.iter())
             .filter(|i| i.camera.is_some())
             .map(|i| (i.id, i.name.clone()))
@@ -161,7 +161,18 @@ impl Operandi {
                         .iter()
                         .map(|(id, name)| (Some(*id), name.as_str()))
                         .collect();
+                    // A shot's camera is over the channel: no keys here.
+                    let in_shot = (scene.shots.active.as_ref()).is_some_and(|a| a.camera.is_some());
                     crate::form::rows::status(false);
+                    if !in_shot {
+                        let key = operandi_core::render_camera_channel::key();
+                        self.anim_row_keys(&[key], false);
+                    }
+                    let shot_tip = if in_shot {
+                        ". The entered shot sets it: a pick here lasts until you leave the shot"
+                    } else {
+                        ""
+                    };
                     let r = crate::option_row::choice(
                         ui,
                         "render-item-camera",
@@ -169,10 +180,10 @@ impl Operandi {
                         &mut chosen,
                         &options,
                     );
-                    r.response.on_hover_text(
+                    r.response.on_hover_text(format!(
                         "The camera F9 renders through, and the Preview's (Render Camera). \
-                         Same as Set as Render Camera in the item list",
-                    );
+                         Same as Set as Render Camera in the item list{shot_tip}",
+                    ));
                     if r.inner && chosen != current {
                         picked = chosen;
                     }

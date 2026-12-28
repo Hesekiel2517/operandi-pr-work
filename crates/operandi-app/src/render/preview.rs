@@ -420,7 +420,7 @@ pub fn filtered_scene(scene: &operandi_core::Scene, options: &Options) -> operan
 pub(super) fn render_settings_differ(a: &operandi_core::Scene, b: &operandi_core::Scene) -> bool {
     a.smoothing != b.smoothing
         || a.materials != b.materials
-        || a.render_camera != b.render_camera
+        || a.render_camera() != b.render_camera()
         || a.render != b.render
         || !a.shader_tree.same_picture(&b.shader_tree)
         || a.images != b.images

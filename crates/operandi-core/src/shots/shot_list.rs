@@ -71,6 +71,10 @@ pub struct Active {
     /// them back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<Before>,
+    /// The camera the shot renders through, over the render camera's own
+    /// channel (render_camera_channel.rs). Leaving drops it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -78,6 +82,8 @@ pub struct Active {
 pub struct Before {
     pub start: Tick,
     pub end: Tick,
+    /// Only in files from before `Active::camera`: the render camera the
+    /// shot replaced.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub camera: Option<u64>,
 }

@@ -1878,12 +1878,14 @@ impl Scene {
         Ok(())
     }
 
-    /// The render camera: the one chosen with `set_render_camera`, else
-    /// the first camera in the item list. A scene has exactly one while it
-    /// has any camera.
+    /// The render camera: the entered shot's, else its channel's value now
+    /// (render_camera_channel.rs), else the first camera in the item list.
+    /// A scene has exactly one while it has any camera.
     pub fn render_camera(&self) -> Option<u64> {
-        self.render_camera
-            .filter(|id| self.items.iter().any(|i| i.id == *id && i.camera.is_some()))
+        let camera = |id: &u64| self.items.iter().any(|i| i.id == *id && i.camera.is_some());
+        let shot = self.shots.active.as_ref().and_then(|a| a.camera);
+        shot.filter(camera)
+            .or_else(|| self.render_camera.filter(camera))
             .or_else(|| self.items.iter().find(|i| i.camera.is_some()).map(|i| i.id))
     }
 
@@ -1903,7 +1905,11 @@ impl Scene {
         if !self.items.iter().any(|i| i.id == id && i.camera.is_some()) {
             return Err("Choose a camera".into());
         }
-        self.render_camera = Some(id);
+        // Inside a shot with a camera the pick lasts until the shot is left.
+        match self.shots.active.as_mut().and_then(|a| a.camera.as_mut()) {
+            Some(shot) => *shot = id,
+            None => self.render_camera = Some(id),
+        }
         Ok(())
     }
 

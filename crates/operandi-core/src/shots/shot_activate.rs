@@ -1,9 +1,10 @@
 //! Entering and leaving a shot.
 //!
 //! Entering a shot (one undo step) activates the pass it picks in each
-//! pass group column, makes its camera the render camera and its frames
-//! the scene range. Nothing else changes: a shot only picks. Leaving puts
-//! the range and render camera back; the passes stay as they are, as
+//! pass group column, renders through its camera (over the render camera's
+//! own keys, actions and passes, which stay as they are) and makes its
+//! frames the scene range. Nothing else changes: a shot only picks. Leaving
+//! puts the range back and lets go of the camera; the passes stay as they are, as
 //! after any pass switch.
 use super::shot_list::{Active, Before, Shot};
 use crate::{Editor, Result, Scene};
@@ -59,7 +60,7 @@ fn enter_now(e: &mut Editor, id: u64, combo: &[(u64, u64)]) -> Result<()> {
     let before = kept.unwrap_or(Before {
         start: e.scene.time.start,
         end: e.scene.time.end,
-        camera: e.scene.render_camera(),
+        camera: None,
     });
     restore(&mut e.scene, &before)?;
     for g in e.scene.shots.groups.clone() {
@@ -78,15 +79,22 @@ fn enter_now(e: &mut Editor, id: u64, combo: &[(u64, u64)]) -> Result<()> {
     }
     let sh = shot(&e.scene, id).ok_or("shot gone")?;
     let (camera, frames) = (sh.camera, sh.frames);
-    if let Some(cam) = camera {
-        e.scene.set_render_camera(cam)?;
+    if let Some(cam) = camera
+        && e.scene.item(cam).is_none_or(|i| i.camera.is_none())
+    {
+        return Err("Choose a camera".into());
     }
     if let Some((a, b)) = frames {
         set_range(&mut e.scene, a, b);
     }
     e.scene.shots.active = Some(Active {
         shot: id,
-        before: Some(before),
+        // An older file's render camera went back above; it is done with.
+        before: Some(Before {
+            camera: None,
+            ..before
+        }),
+        camera,
     });
     e.scene.shots.current = Some(id);
     Ok(())

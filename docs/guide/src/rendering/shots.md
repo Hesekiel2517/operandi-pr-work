@@ -33,6 +33,7 @@ Click a shot's code to select it. Every change is one undo step, and the list is
 ### Look through a shot
 
 1. Press **▶** on its row. Its passes become active, its camera becomes the render camera and the timeline shows its frames.
+   While the shot is entered its camera is over the render camera's keys, actions and passes, which stay as they are. Picking another render camera now lasts until you leave.
 2. Press **●** on the same row to leave. The frame range and render camera come back; the passes stay as they are, as after any pass switch.
 
 Pressing **▶** on another row switches straight to that shot.

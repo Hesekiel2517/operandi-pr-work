@@ -798,6 +798,7 @@ impl Operandi {
         size: Option<[u32; 2]>,
     ) -> std::result::Result<(), String> {
         let scene = &self.editor.scene;
+        let by_render = camera == Some(PlayblastCamera::Render);
         let camera = match camera {
             None => None,
             Some(PlayblastCamera::Render) => Some(
@@ -811,6 +812,8 @@ impl Operandi {
             let before = self.camera.clone();
             self.look_through(id)?;
             job.restore_camera = Some(before);
+            // The render camera's keys cut to other cameras as it records.
+            self.camera.through_render = by_render;
         }
         let scene = &self.editor.scene;
         // The camera the view looks through now, if any: its render frame
