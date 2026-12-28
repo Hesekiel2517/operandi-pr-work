@@ -13,6 +13,11 @@
 //!   Volume Friction makes strands that rub move together, Volume
 //!   Repulsion keeps a mass of them from packing flat.
 //!
+//! With Tube Sides above 0 the simulated lines show and render as thin
+//! tubes of that many sides, as thick as their "widths" map (Strand
+//! Tubes, meshop_strand_tubes.rs); the simulation itself still moves the
+//! lines.
+//!
 //! Scene data only: it saves, loads and undoes whether or not the build
 //! links the solver. Every name, default and range is Operandi's own and
 //! *provisional* (PHYS-Q15).
@@ -46,6 +51,8 @@ pub struct StrandSettings {
     pub volume_friction: f64,
     /// How firmly packed strands push apart, 0 to 1.
     pub volume_repulsion: f64,
+    /// Sides of the tubes the simulated lines show as (0: lines).
+    pub tube_sides: u32,
 }
 
 impl Default for StrandSettings {
@@ -60,6 +67,7 @@ impl Default for StrandSettings {
             volume_cell: 0.01,
             volume_friction: 0.2,
             volume_repulsion: 0.5,
+            tube_sides: 0,
         }
     }
 }
@@ -94,7 +102,11 @@ pub enum StrandEdit {
     VolumeCell(f64),
     VolumeFriction(f64),
     VolumeRepulsion(f64),
+    TubeSides(u32),
 }
+
+/// The most sides a simulated strand's tube has.
+const MOST_TUBE_SIDES: f64 = 32.0;
 
 fn between(name: &str, v: f64, lo: f64, hi: f64) -> Result<()> {
     if v.is_finite() && (lo..=hi).contains(&v) {
@@ -116,6 +128,7 @@ impl StrandEdit {
             StrandEdit::VolumeCell(_) => "Volume Cell",
             StrandEdit::VolumeFriction(_) => "Volume Friction",
             StrandEdit::VolumeRepulsion(_) => "Volume Repulsion",
+            StrandEdit::TubeSides(_) => "Tube Sides",
         }
     }
 
@@ -128,6 +141,7 @@ impl StrandEdit {
             StrandEdit::VolumeCell(v) => between("Volume Cell", *v, 1.0e-4, 10.0),
             StrandEdit::VolumeFriction(v) => between("Volume Friction", *v, 0.0, 1.0),
             StrandEdit::VolumeRepulsion(v) => between("Volume Repulsion", *v, 0.0, 1.0),
+            StrandEdit::TubeSides(v) => between("Tube Sides", f64::from(*v), 0.0, MOST_TUBE_SIDES),
             _ => Ok(()),
         }
     }
@@ -143,6 +157,7 @@ impl StrandEdit {
             StrandEdit::VolumeCell(v) => s.volume_cell = *v,
             StrandEdit::VolumeFriction(v) => s.volume_friction = *v,
             StrandEdit::VolumeRepulsion(v) => s.volume_repulsion = *v,
+            StrandEdit::TubeSides(v) => s.tube_sides = *v,
         }
     }
 
@@ -173,6 +188,27 @@ impl StrandEdit {
             guides,
         })
     }
+}
+
+/// Whether any cloth of `scene` shows its strands as tubes
+/// (scene-features).
+pub(crate) fn has_strand_tubes(scene: &Scene) -> bool {
+    (scene.cloths())
+        .filter_map(|i| i.cloth())
+        .any(|c| c.strands.tube_sides > 0)
+}
+
+/// `mesh`, a cloth's simulated mesh, with its lines as tubes when its
+/// strands ask for them.
+pub(crate) fn shown_mesh(s: &StrandSettings, mesh: &crate::Mesh) -> Option<crate::Mesh> {
+    if !s.enabled || s.tube_sides == 0 {
+        return None;
+    }
+    let look = crate::meshops::meshop_strand_tubes::StrandTubesOp {
+        sides: s.tube_sides,
+        ..Default::default()
+    };
+    Some(crate::meshops::meshop_strand_tubes::tubes(mesh, &look))
 }
 
 /// Whether any cloth of `scene` has strand settings (scene-features).

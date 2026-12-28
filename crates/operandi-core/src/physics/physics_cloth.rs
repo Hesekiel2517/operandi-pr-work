@@ -616,6 +616,12 @@ pub fn with_cloth(scene: &Scene) -> Option<Scene> {
             // Faces that can't be taken out leave the mesh whole.
             let _ = drop_cut(&mut out.items[n].mesh, cut);
         }
+        let strands = out.items[n].cloth().map(|c| c.strands.clone());
+        if let Some(tubed) =
+            strands.and_then(|s| crate::physics_strands::shown_mesh(&s, &out.items[n].mesh))
+        {
+            out.items[n].mesh = tubed.into();
+        }
         changed = true;
     }
     changed.then_some(out)

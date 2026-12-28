@@ -9,6 +9,8 @@ use operandi_core::physics_strands::{StrandEdit, StrandSettings};
 
 const STRANDS_OFF: &str = "Switch Strands on first";
 const VOLUME_OFF: &str = "Switch Volume on first";
+/// The most sides the Tube Sides row offers.
+const MOST_TUBE_SIDES: f64 = 32.0;
 
 /// A share row, 0 to 1.
 fn share(ui: &mut Ui, label: &str, value: &mut f64, hover: &str) {
@@ -24,7 +26,7 @@ fn share(ui: &mut Ui, label: &str, value: &mut f64, hover: &str) {
 }
 
 /// Strands, Twist Softness, Roots Follow, Style Hold, Style Tip, Volume,
-/// Volume Cell, Volume Friction, Volume Repulsion.
+/// Volume Cell, Volume Friction, Volume Repulsion, Tube Sides.
 pub(crate) fn strand_rows(ui: &mut Ui, next: &mut StrandSettings, light: RowLights) {
     let new = StrandSettings::default();
     light(&["clothStrands"], next.enabled != new.enabled);
@@ -67,6 +69,21 @@ pub(crate) fn strand_rows(ui: &mut Ui, next: &mut StrandSettings, light: RowLigh
         ui.gated_ui((!next.volume).then_some(VOLUME_OFF), |ui| {
             volume_rows(ui, next, light);
         });
+        light(&["clothTubeSides"], next.tube_sides != new.tube_sides);
+        let mut sides = f64::from(next.tube_sides);
+        crate::option_row::field_row(ui, "Tube Sides", |ui| {
+            ui.add(
+                crate::numeric_tab::DragValue::new(&mut sides)
+                    .speed(0.1)
+                    .range(0.0..=MOST_TUBE_SIDES)
+                    .max_decimals(0),
+            )
+            .on_hover_text(
+                "Show and render the strands as tubes of this many sides, as thick as \
+                 their widths map (0: lines)",
+            );
+        });
+        next.tube_sides = sides.round() as u32;
     });
 }
 
@@ -119,6 +136,7 @@ pub(crate) fn strand_change(old: &StrandSettings, new: &StrandSettings) -> Optio
             .then_some(StrandEdit::VolumeFriction(new.volume_friction)),
         (old.volume_repulsion != new.volume_repulsion)
             .then_some(StrandEdit::VolumeRepulsion(new.volume_repulsion)),
+        (old.tube_sides != new.tube_sides).then_some(StrandEdit::TubeSides(new.tube_sides)),
     ];
     edits.into_iter().flatten().next()
 }
