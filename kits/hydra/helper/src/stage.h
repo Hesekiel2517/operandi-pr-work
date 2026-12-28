@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -42,6 +43,10 @@ struct BuildOptions {
     // shader for UsdPreviewSurface's primvar reader, and take no_limit.
     static constexpr size_t no_limit = SIZE_MAX;
     size_t picture_limit = storm_picture_limit();
+    // Work around 3Delight's faults (delight.h).
+    bool for_3delight = false;
+    // Make up for what Arnold reads differently (arnold.h).
+    bool for_arnold = false;
 };
 
 struct BuiltScene {
@@ -67,6 +72,9 @@ struct BuiltScene {
     std::vector<pxr::SdfPath> mesh_paths;
     std::vector<bool> mesh_instanced;
     std::vector<pxr::UsdShadeMaterial> materials;
+    // Per material, the UV primvars whose directions its meshes must
+    // carry (delight.h); empty for every renderer but 3Delight.
+    std::vector<std::set<std::string>> uv_frames;
 };
 
 // Build the stage. False with `error` set when the snapshot can't be used

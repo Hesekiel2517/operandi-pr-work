@@ -24,6 +24,7 @@ use crate::edge_bevel::{
     CornerPattern, EdgeBevelMode, EdgeBevelResult, EdgeBevelSettings, EdgeBevelShape, EdgeEnd,
 };
 use crate::edges::edge_chamfer_mitering::{Ahead, Around, Outline};
+use crate::edges::edge_chamfer_profile;
 use crate::topology::edge_key;
 use crate::{Face, Mesh, Result};
 use glam::{DVec2, DVec3};
@@ -1464,8 +1465,10 @@ struct StripShape {
     square: bool,
     rows: u32,
     profile_in_ends: bool,
-    /// A picked profile's points across the strip (PR-21).
+    /// Edge Bevel: a picked profile's points across the strip (PR-21).
     shaped: Option<Vec<DVec2>>,
+    /// Edge Chamfer: the same, as `edge_chamfer_profile::laid` gives them.
+    laid: Option<Vec<DVec2>>,
 }
 
 /// What a bevel reads about its selected edges, fixed before any point
@@ -1517,10 +1520,15 @@ impl<'a> Strips<'a> {
         // original edge whatever the Level or Segments, Level 0 / Segments 1
         // included (EBC-Q12 v1).
         // PR-21: a picked profile replaces the shape across the strip and
-        // sets the rows (its own points at Segments 1).
-        let shaped = crate::edge_bevel::strip_profile(&options.profile, settings.rows);
+        // sets the rows (Edge Bevel: its own points at Segments 1).
+        let (shaped, laid) = if chamfer {
+            (None, edge_chamfer_profile::laid(options))
+        } else {
+            let shaped = crate::edge_bevel::strip_profile(&options.profile, settings.rows);
+            (shaped, None)
+        };
         let square = shaped.is_none() && options.shape != EdgeBevelShape::Round;
-        let rows = match &shaped {
+        let rows = match shaped.as_ref().or(laid.as_ref()) {
             Some(graph) => graph.len() as u32 - 1,
             None if square => 2,
             None => settings.rows,
@@ -1616,6 +1624,7 @@ impl<'a> Strips<'a> {
                 rows,
                 profile_in_ends,
                 shaped,
+                laid,
             },
             touched,
             factor,
@@ -1638,6 +1647,41 @@ impl<'a> Strips<'a> {
     }
     fn mean_factor(&self, v: u32) -> f64 {
         self.at_point.get(&v).map_or(1., |&(sum, n)| sum / n)
+    }
+    /// Edge Chamfer: the rows of a picked profile between the side points
+    /// `a` (on the polygon that runs along the edge from its lower point)
+    /// and `b` at the strip's end at `v`.
+    fn profile_rows(
+        &self,
+        laid: &[DVec2],
+        (v, other): (u32, u32),
+        (a, b): (DVec3, DVec3),
+        starts_on_b: bool,
+    ) -> Vec<DVec3> {
+        let end = |far: u32| edge_chamfer_profile::End {
+            along: self.p(far) - self.p(v),
+            out: newell(self.mesh, self.face_of[&(v, far)])
+                + newell(self.mesh, self.face_of[&(far, v)]),
+        };
+        let next = turn_partner(&self.corners[&v], other, |s| self.is_sel(v, s)).map(end);
+        let sides = if starts_on_b { (b, a) } else { (a, b) };
+        let depth = self.settings.depth;
+        let mut rows = edge_chamfer_profile::rows(laid, sides, &end(other), next.as_ref(), depth);
+        if starts_on_b {
+            rows.reverse();
+        }
+        rows
+    }
+    /// The strips whose profile starts on their second side.
+    fn profile_starts(&self) -> BTreeSet<(u32, u32)> {
+        if self.shape.laid.is_none() {
+            return BTreeSet::new();
+        }
+        edge_chamfer_profile::starts_on_second(
+            self.selected,
+            |v, other| turn_partner(&self.corners[&v], other, |s| self.is_sel(v, s)),
+            |a, b| self.face_of[&(a, b)],
+        )
     }
     /// How many selected edges meet at `v`.
     fn strips_at(&self, v: u32) -> usize {
@@ -2622,6 +2666,7 @@ fn strip_ends(facts: &Strips, build: &mut Build) -> Result<()> {
     let corner_point = |c: &Corner, v: u32, toward: u32| {
         strip_corner_point(facts, swept, inside, on_edge, c, v, toward)
     };
+    let from_second = facts.profile_starts();
     for &(x, y) in selected {
         let f1 = face_of[&(x, y)];
         let f2 = face_of[&(y, x)];
@@ -2699,7 +2744,13 @@ fn strip_ends(facts: &Strips, build: &mut Build) -> Result<()> {
                         && (keeps_point || end_in_cap(facts, v, (f1, f2), (a, b))),
                     ..shape
                 };
-                let points = end_rows(p(v), p(other), turn, (a, b), upright, &shape);
+                let points = match &facts.shape.laid {
+                    Some(laid) => {
+                        let starts_on_b = from_second.contains(&(x, y));
+                        facts.profile_rows(laid, (v, other), (a, b), starts_on_b)
+                    }
+                    None => end_rows(p(v), p(other), turn, (a, b), upright, &shape),
+                };
                 for (k, q) in points.into_iter().enumerate() {
                     let id = push(out, q)?;
                     defs.insert(

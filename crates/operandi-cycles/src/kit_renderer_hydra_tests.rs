@@ -418,9 +418,18 @@ fn the_hydra_kit_renders_an_imported_usdz_material_s_maps() {
 /// The lit cube with its UVs in a named map ("Texture", as imported USD
 /// meshes keep them), plus a normal map layer reading `picture` when
 /// given one. The cube's front face faces the camera.
-fn normal_mapped_cube(picture: Option<&std::path::Path>) -> Editor {
-    use operandi_core::shader_tree::{NewLayer, NodeKind, ShaderTreeEdit, TextureEffect};
+pub(super) fn normal_mapped_cube(picture: Option<&std::path::Path>) -> Editor {
+    use operandi_core::shader_tree::TextureEffect;
     let mut e = lit_cube();
+    lay_out_from_the_front(&mut e);
+    if let Some(picture) = picture {
+        add_picture(&mut e, picture, TextureEffect::Normal);
+    }
+    e
+}
+
+/// Gives the active mesh UVs that look at it from the front.
+pub(super) fn lay_out_from_the_front(e: &mut Editor) {
     let item = e.scene.active_mut().unwrap();
     let mut mesh = (*item.mesh).clone();
     let corners: Vec<Vec<Option<glam::DVec2>>> = mesh
@@ -438,26 +447,32 @@ fn normal_mapped_cube(picture: Option<&std::path::Path>) -> Editor {
         .collect();
     mesh.uv_maps.insert("Texture".into(), corners);
     item.mesh = mesh.into();
-    if let Some(picture) = picture {
-        let layer = e.scene.shader_tree.next_id;
-        e.dispatch(Command::ShaderTree(ShaderTreeEdit::Add {
-            layer: NewLayer::ImageMap,
-            selected: Some(4),
-        }))
-        .unwrap();
-        e.dispatch(Command::ShaderTree(ShaderTreeEdit::SetImage {
-            node: layer,
-            image: Some((picture.to_string_lossy().into_owned(), 4, 4)),
-        }))
-        .unwrap();
-        let mut node = e.scene.shader_tree.get(layer).unwrap().clone();
-        let NodeKind::Texture(t) = &mut node.kind else {
-            panic!("an image map layer")
-        };
-        t.effect = TextureEffect::Normal;
-        e.scene.shader_tree.replace(node).unwrap();
-    }
-    e
+}
+
+/// Adds the 4 x 4 `picture` over the first material, driving `effect`.
+pub(super) fn add_picture(
+    e: &mut Editor,
+    picture: &std::path::Path,
+    effect: operandi_core::shader_tree::TextureEffect,
+) {
+    use operandi_core::shader_tree::{NewLayer, NodeKind, ShaderTreeEdit};
+    let layer = e.scene.shader_tree.next_id;
+    e.dispatch(Command::ShaderTree(ShaderTreeEdit::Add {
+        layer: NewLayer::ImageMap,
+        selected: Some(4),
+    }))
+    .unwrap();
+    e.dispatch(Command::ShaderTree(ShaderTreeEdit::SetImage {
+        node: layer,
+        image: Some((picture.to_string_lossy().into_owned(), 4, 4)),
+    }))
+    .unwrap();
+    let mut node = e.scene.shader_tree.get(layer).unwrap().clone();
+    let NodeKind::Texture(t) = &mut node.kind else {
+        panic!("an image map layer")
+    };
+    t.effect = effect;
+    e.scene.shader_tree.replace(node).unwrap();
 }
 
 #[test]
@@ -919,7 +934,7 @@ fn storm_leans_a_normal_map_along_the_uvs() {
         return;
     }
     let Some(kits) = built_kit() else { return };
-    let shade = |uv: fn(glam::DVec2) -> glam::DVec2, colour: [u8; 3]| {
+    let shade = |uv: fn(glam::DVec2) -> glam::DVec2, colour: [u8; 3], for_3delight: bool| {
         let dir = temp("normal-lean");
         let picture = dir.join("lean.png");
         image::RgbImage::from_pixel(4, 4, image::Rgb(colour))
@@ -937,8 +952,15 @@ fn storm_leans_a_normal_map_along_the_uvs() {
         let meshes = scene_meshes(&scene).unwrap();
         let settings = final_settings(&scene, 64, 48, view(), &[]);
         let names = vec!["combined".to_owned()];
+        let mut renderer = storm(&kits, &dir.join("caches"));
+        // What 3Delight is sent is standard MaterialX too, so Storm can
+        // show that it holds together.
+        let wanted = if for_3delight { "1" } else { "0" };
+        renderer
+            .env
+            .push(("OPERANDI_3DELIGHT_WORKAROUNDS".into(), wanted.into()));
         let image = kit_renderer::render(
-            &storm(&kits, &dir.join("caches")),
+            &renderer,
             snapshot::prepare(&scene, &meshes, &settings, &names),
             &meshes,
             &settings,
@@ -970,10 +992,16 @@ fn storm_leans_a_normal_map_along_the_uvs() {
         ),
     ];
     for (name, uv, right, left) in layouts {
-        let (right, left) = (shade(uv, right), shade(uv, left));
-        assert!(
-            right > left + 0.05,
-            "{name}: leaning to the light is brighter: {right} vs {left}"
-        );
+        for for_3delight in [false, true] {
+            let (right, left) = (
+                shade(uv, right, for_3delight),
+                shade(uv, left, for_3delight),
+            );
+            assert!(
+                right > left + 0.05,
+                "{name}, for 3Delight {for_3delight}: leaning to the light is brighter: \
+                 {right} vs {left}"
+            );
+        }
     }
 }
