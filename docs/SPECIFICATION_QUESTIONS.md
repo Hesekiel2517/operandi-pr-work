@@ -12255,8 +12255,9 @@ The original Base property detects the `rootMotion` piece. Import currently dete
   toolbox does. Browse opens the Preset Browser (not filtered to brush
   presets yet).
 - **PIE-B6** Animate pie (PIE-14): bound in the Animate layout only, not
-  limited to the 3D view (the spec's fallback). Camera View is greyed
-  "Not built yet". Key Animated Items runs Key Selected Items (keys every
+  limited to the 3D view (the spec's fallback). The spec's Camera View slot
+  (SW) holds Layouts until a floating camera view is built: the pie had no
+  way back to another layout (#2240, 2026-12-28). Key Animated Items runs Key Selected Items (keys every
   animated channel of the selected items, TK-23).
 - **PIE-B7** Viewport Restore: UV and 3D Model switch the view under the
   pointer in place (`operandi.panel.kind`); Split Vertical is View > Split
