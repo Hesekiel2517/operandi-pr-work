@@ -88,7 +88,7 @@ The other sections:
 | **Commands** | [Relax Mesh](relax-mesh.md) |
 
 The **Sculpt** button in **Scale Tools** opens the **Brush** tool set's
-**Sculpt** tab, where the sculpting brushes are.
+**Sculpt Tools** tab, where the sculpting brushes are.
 
 ## Related
 
