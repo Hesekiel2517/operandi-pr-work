@@ -9,8 +9,9 @@ selection, style and navigation, and turns what the canvas reports into
 its existing commands.
 
 This area is the base: it uses only egui. `nodes/` and `rigging/` use it,
-never the other way round. The read-only Node Material graph
-(`nodes/node_graph_canvas.rs`, handoff step 2) and the editable Node View
+never the other way round. A Material Group "As rendered"
+(`nodes/node_graph_canvas.rs`, handoff step 2), a Node Material's graph
+(`rigging/material_canvas.rs`, node graph plan 3.6) and the editable Node View
 board (`nodes/node_board_canvas.rs`, step 3), the rig Schematic
 (`rigging/schematic_canvas.rs`, step 4) and a mesh's Mesh Stack level
 (`rigging/stack_canvas.rs`, node graph plan 4.1) draw through it. Its `mod` line in

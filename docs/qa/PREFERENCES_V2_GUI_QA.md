@@ -67,7 +67,8 @@ once at the end to see it all kept.
     10, 25, 50: zooming steps the grid 0.1, 0.25, 0.5, 1, 2.5, 5.
 12. **Colours.** Colors > Selection Rollovers: Catmull-Clark red; Shift+Tab
     a polygon to Catmull-Clark and hover it: red. Falloff Range Cool/Warm
-    change the falloff weight dots.
+    change the falloff's shading and weight dots; Weight Maps
+    Zero/Positive/Negative change a shown weight map's.
 13. **Reset.** Reset Panel on any page puts just that page back. Edit >
     Reset Preferences… asks, then resets everything (shortcuts kept).
 

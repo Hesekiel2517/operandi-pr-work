@@ -37,9 +37,9 @@
 | **Inset** (or **Width**) | How far the bevel reaches from the edge. | 0 m |
 | **Mitering Offset** | Edge Bevel: adds an edge this far beyond the bevel, one ring around it (along both sides and across the end polygons), to hold its shape when smoothed. 0 adds none. | 0 m |
 | **Mitering** | Edge Chamfer: adds an edge this far beyond the chamfer, measured along the polygons beside it, to hold its shape when smoothed. Where two chamfered edges meet, the added edges meet at one point; at a corner of exactly three edges, all chamfered, they cross and run on through the chamfer. Added edges that don't fit are left out. 0 adds none. | 0 m |
-| **Segments** | How many rows of polygons run across the bevel; 1 is a flat strip. Edge Bevel and Edge Chamfer count the same way. | 1 |
-| **Edge Shape** | **Round**, or **Square** and **Sharp** (two flat strips meeting at the original edge). Greyed while a **Profile** is picked. | Round |
-| **Profile** | Shapes the strip with one of the [profiles](../modeling/profiles.md) instead of **Edge Shape**. With **Segments** 1 the strip follows the profile's own points. | None |
+| **Segments** | How many rows of polygons run across the bevel; 1 is a flat strip. Edge Bevel and Edge Chamfer count the same way. Greyed on Edge Chamfer with a **Profile**, which sets its own rows. | 1 |
+| **Edge Shape** | **Round**, or **Square** and **Sharp** (two flat strips meeting at the original edge). On Edge Bevel, greyed while a **Profile** is picked. | Round |
+| **Profile** | Shapes the strip with one of the [profiles](../modeling/profiles.md). Edge Bevel: replaces **Edge Shape**, and with **Segments** 1 the strip follows the profile's own points. Edge Chamfer: needs **Edge Shape** Round, always follows the profile's own points, and stands out on a flat wall too. | None |
 | **Reverse Direction** | Reads the profile from the other side of the strip. Needs a **Profile**. | Off |
 | **Reverse Depth** | Flips the profile's bulge: a round becomes a cove. Needs a **Profile**. | Off |
 | **Depth** | 100% is the full round (or the full **Profile**); lower values flatten it toward a chamfer, higher ones bulge it further out, and negative ones bend it inward. There is no limit either way. Takes effect with **Segments** 2 or more, or a **Profile**. | 100% |

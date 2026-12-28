@@ -18,6 +18,7 @@ tab and the Schematic window. Core is
   Mesh Stack level and unfolded stacks (NG-95): which channel each row
   edits, and the Channels list's command for it. The cell itself is
   `node_canvas/value_cell.rs`.
+- `material_canvas.rs`: a Node Material's graph as a graph level (plan 3.6 step 2, view only): its body, side panel, gestures and going into groups; `nodes/material_level.rs` reads and lays it out
 - `preset_canvas.rs`: a tool preset as a graph level (`preset:<id>`, plan 5.2): the chain Tool → layers → Preset, edited and undone like the Tool Presets form
 - `preset_values.rs`: the value cells of a preset's rows (NG-95).
 - `stack_canvas.rs`: a mesh's Mesh Stack as a graph level (`stack:<id>`)

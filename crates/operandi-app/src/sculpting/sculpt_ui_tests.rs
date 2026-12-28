@@ -1071,6 +1071,37 @@ fn weight_colours_match_the_measured_shading() {
     }
 }
 
+/// The weight map colours can be changed (Jason, 2026-12-28), and the 3D
+/// view's tint takes the same ones.
+#[test]
+fn weight_map_colours_follow_the_preferences() {
+    use crate::theme::{ColorId, set_override};
+    let picks = [
+        (ColorId::WeightZero, 0., egui::Color32::from_rgb(1, 2, 3)),
+        (
+            ColorId::WeightPositive,
+            1.,
+            egui::Color32::from_rgb(4, 5, 6),
+        ),
+        (
+            ColorId::WeightNegative,
+            -1.,
+            egui::Color32::from_rgb(7, 8, 9),
+        ),
+    ];
+    for (i, (id, w, pick)) in picks.into_iter().enumerate() {
+        let before = crate::theme::viewport_generation();
+        set_override(id, Some(pick));
+        assert_ne!(crate::theme::viewport_generation(), before, "{id:?}");
+        assert_eq!(crate::viewport::weight_colour(w), pick, "{id:?}");
+        let [r, g, b, _] = pick.to_array().map(|v| f32::from(v) / 255.);
+        assert_eq!(crate::gpu_scene::tint_rows()[2 + i], [r, g, b, 1.]);
+    }
+    for (id, ..) in picks {
+        set_override(id, None);
+    }
+}
+
 /// Astra P5-001: a dialog taking the input mid-stroke ends the stroke as
 /// its own undo step; the next stroke is another, and two Undos give back
 /// the flat grid. P5-002: while the stroke is held, no timed backup is
