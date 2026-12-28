@@ -25,7 +25,7 @@ Meshes in front of the volume hide it, and a mesh inside the smoke shows through
 | **Reload File** | Reads the file again after it changed on disk. A file shown in the viewport is also looked at about four times a second and read again when it changed (a kit or another program rewrote it); the old voxels stay on screen until the new ones are read. | |
 | **Density Grid** | The grid that makes the smoke. **(automatic)** takes a grid named density, smoke or d, else the first float grid. | (automatic) |
 | **Temperature Grid** | The grid that makes fire. **(automatic)** takes a grid named temperature, flames, flame, heat, fire or temp; a file without one has no fire. | (automatic) |
-| **Density Cutoff** | Parts of the volume with no voxel denser than this are left out. Higher uses less memory but loses thin wisps. | 0.001 |
+| **Density Cutoff** | Parts of the volume with no voxel denser than this are left out, except where a grid named flame, flames or fire burns: fire shows without smoke too. Higher uses less memory but loses thin wisps. | 0.001 |
 | **Max Memory** | The most graphics memory this volume may take. A bigger file is read at every second (or third...) voxel to fit, so it looks a little softer. | 512 MiB |
 | **Sequence** | The file is one frame of a numbered cache (`smoke.0042.vdb`): the volume shows the cache's frame at the current frame plus **Frame Offset**, so it plays with the timeline. Before the cache's first frame and after its last, the first or last frame stays. | Off |
 | **Frame Offset** | Added to the current frame to pick the cache's frame. **Start at Current Frame** sets it so the cache's first frame shows now. | 0 |
