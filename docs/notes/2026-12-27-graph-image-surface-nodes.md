@@ -12,6 +12,7 @@
   Material's graph: the material board's list plus OpenPBR Surface, Image,
   Tiled Image and Normal Map. `starting_inputs` gives a new picture node its
   empty `file`. `graph_add_list_tests.rs` checks that every entry is a
-  standard MaterialX node and draws in Cycles and the 3D view.
+  standard MaterialX node, draws in Cycles and the 3D view, and converts for
+  Hydra (`materialx::graph_surface`) with nothing left out.
   `graph.add` and `graph.kinds` read this list. The Schematic's own menu is a
   separate step.

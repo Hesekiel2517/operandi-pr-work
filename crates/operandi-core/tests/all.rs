@@ -250,6 +250,8 @@ mod cone_grid;
 mod cone_numeric;
 #[path = "contour_spec.rs"]
 mod contour_spec;
+#[path = "copy_deformed.rs"]
+mod copy_deformed;
 #[path = "copy_pick.rs"]
 mod copy_pick;
 #[path = "curve_boolean.rs"]
@@ -939,8 +941,12 @@ mod mode_availability;
 mod morph_carry;
 #[path = "morph_influence.rs"]
 mod morph_influence;
+#[path = "morph_influence_speed_probe.rs"]
+mod morph_influence_speed_probe;
 #[path = "morph_maps.rs"]
 mod morph_maps;
+#[path = "morph_run.rs"]
+mod morph_run;
 #[path = "morph_speed_probe.rs"]
 mod morph_speed_probe;
 #[path = "motion_blur.rs"]
@@ -1068,6 +1074,8 @@ mod physics_channels;
 mod physics_cloth;
 #[path = "physics_cloth_attach.rs"]
 mod physics_cloth_attach;
+#[path = "physics_cloth_copy.rs"]
+mod physics_cloth_copy;
 #[path = "physics_cloth_meeting.rs"]
 mod physics_cloth_meeting;
 #[path = "physics_cloth_start_velocity.rs"]
@@ -1496,6 +1504,8 @@ mod stack_level;
 mod stack_steps;
 #[path = "stack_unfold.rs"]
 mod stack_unfold;
+#[path = "stack_values.rs"]
+mod stack_values;
 #[path = "state_query.rs"]
 mod state_query;
 #[path = "static_mesh.rs"]

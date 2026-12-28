@@ -21,12 +21,12 @@ use std::collections::BTreeSet;
 
 /// Where a wired input keeps its own type when the wire needed another, as
 /// [`HELD_VALUE`] keeps its value.
-const HELD_TYPE: &str = "operandi_type";
+pub(super) const HELD_TYPE: &str = "operandi_type";
 /// How MaterialX ends the name of a definition that works on a colour or
 /// vector with a single number (`ND_multiply_color3FA`).
 const BY_NUMBER: &str = "FA";
 /// The attributes that wire an input to something.
-const WIRE: [&str; 4] = ["nodename", "nodegraph", "output", "interfacename"];
+pub(super) const WIRE: [&str; 4] = ["nodename", "nodegraph", "output", "interfacename"];
 /// How the step of a new node starts; the rest is the node's name.
 pub(super) const ADD_LABEL: &str = "Add Node ";
 /// The most nodes one graph may have.
@@ -34,13 +34,13 @@ const MAX_NODES: usize = crate::node_graph::MAX_GRAPH_NODES;
 
 /// Whether an element of a graph is its material: the end of the graph,
 /// always there.
-fn is_material(e: &Element) -> bool {
+pub(super) fn is_material(e: &Element) -> bool {
     e.category() == "surfacematerial"
 }
 
 /// The parts of the value a `combine` node builds, when it is one that can
 /// stand for part wires: one number per part.
-fn combined(e: &Element) -> Option<&'static [&'static str]> {
+pub(super) fn combined(e: &Element) -> Option<&'static [&'static str]> {
     let list = parts(&e.attr("type")?)?;
     let numbers = e
         .children()
@@ -51,7 +51,7 @@ fn combined(e: &Element) -> Option<&'static [&'static str]> {
 
 /// Whether an `extract` node can stand for a part wire: it is wired, and
 /// takes a part its source has.
-fn extracts(e: &Element) -> bool {
+pub(super) fn extracts(e: &Element) -> bool {
     let Some(from) = e.port("input", "in") else {
         return false;
     };
@@ -75,9 +75,9 @@ fn part_input(k: usize) -> String {
 }
 
 /// What reads a node: an input of another, or one of Group Output's.
-struct Reader {
-    node: NodeAt,
-    port: String,
+pub(super) struct Reader {
+    pub(super) node: NodeAt,
+    pub(super) port: String,
 }
 
 /// The node called `name` on `at`'s level.
@@ -91,7 +91,7 @@ fn beside(at: &NodeAt, name: &str) -> NodeAt {
 impl Editing {
     /// Input `input` of `at` as the graph writes it: a node's, or an output
     /// of the group around it.
-    fn end(&self, at: &NodeAt, input: &str) -> Option<&Element> {
+    pub(super) fn end(&self, at: &NodeAt, input: &str) -> Option<&Element> {
         match side(at) {
             None => self.source.node(at)?.port("input", input),
             Some(Side::Output) => {
@@ -102,7 +102,7 @@ impl Editing {
         }
     }
 
-    fn end_mut(&mut self, at: &NodeAt, input: &str) -> Option<&mut Element> {
+    pub(super) fn end_mut(&mut self, at: &NodeAt, input: &str) -> Option<&mut Element> {
         match side(at) {
             None => self.source.node_mut(at)?.port_mut("input", input),
             Some(Side::Output) => {
@@ -121,7 +121,7 @@ impl Editing {
             .flat_map(Element::children)
     }
 
-    fn el(&self, at: &NodeAt) -> Result<&Element> {
+    pub(super) fn el(&self, at: &NodeAt) -> Result<&Element> {
         self.element(at)?;
         self.source
             .node(at)
@@ -135,13 +135,13 @@ impl Editing {
     }
 
     /// Reads the text again after a change, for what the nodes declare.
-    fn refresh(&mut self) -> Result<()> {
+    pub(super) fn refresh(&mut self) -> Result<()> {
         self.doc = parse(&self.source.text())?;
         Ok(())
     }
 
     /// Everything wired to `at`'s outputs.
-    fn readers(&self, at: &NodeAt) -> Vec<Reader> {
+    pub(super) fn readers(&self, at: &NodeAt) -> Vec<Reader> {
         let reads = |p: &Element| {
             ["nodename", "nodegraph"]
                 .iter()
@@ -171,7 +171,7 @@ impl Editing {
     }
 
     /// Whether `node`, or anything it reads, is `on`.
-    fn depends(&self, node: &NodeAt, on: &NodeAt) -> bool {
+    pub(super) fn depends(&self, node: &NodeAt, on: &NodeAt) -> bool {
         let mut seen = BTreeSet::new();
         let mut todo = vec![node.name.clone()];
         while let Some(name) = todo.pop() {
@@ -214,7 +214,7 @@ impl Editing {
     }
 
     /// The names of the hidden nodes that something reads now.
-    fn hidden(&self, at: &NodeAt) -> BTreeSet<String> {
+    pub(super) fn hidden(&self, at: &NodeAt) -> BTreeSet<String> {
         self.siblings(at)
             .filter(|e| {
                 let readers = || self.readers(&beside(at, &e.name())).len();
@@ -284,7 +284,7 @@ impl Editing {
     }
 
     /// The type output `output` of `at` gives, whole.
-    fn output_type(&self, at: &NodeAt, output: &str) -> Result<String> {
+    pub(super) fn output_type(&self, at: &NodeAt, output: &str) -> Result<String> {
         if side(at) == Some(Side::Input) {
             let group = self.group(at.nodegraph.as_deref());
             return group
@@ -460,7 +460,7 @@ impl Editing {
 
     /// Takes the wire off input `input` of `at`; its own value applies
     /// again, or the default.
-    fn clear_wire(&mut self, at: &NodeAt, input: &str) -> Result<()> {
+    pub(super) fn clear_wire(&mut self, at: &NodeAt, input: &str) -> Result<()> {
         let default = match self.input(at, input) {
             Ok((port, _)) => port.value,
             Err(_) => None,
@@ -813,7 +813,7 @@ pub(super) fn listed(category: &str, ty: &str) -> Result<&'static super::node_vi
 }
 
 /// Nothing, as a value of type `ty`; `None` for a shader, which has none.
-fn zero(ty: &str) -> Option<String> {
+pub(super) fn zero(ty: &str) -> Option<String> {
     if let Some(list) = parts(ty) {
         return Some(vec!["0"; list.len()].join(", "));
     }
@@ -846,7 +846,7 @@ pub(super) fn check_name(name: &str) -> Result<()> {
 }
 
 /// A position as MaterialX writes it.
-fn place_text(v: f64) -> Result<String> {
+pub(super) fn place_text(v: f64) -> Result<String> {
     /// Four decimals of a unit about a node wide: finer than a pixel.
     const STEPS: f64 = 10_000.;
     if !v.is_finite() {

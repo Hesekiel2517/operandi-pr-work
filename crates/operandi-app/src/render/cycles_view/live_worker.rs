@@ -1,10 +1,11 @@
 //! The Cycles view's one worker thread: it owns the view's live Cycles
 //! session and hands it the newest request (the latest one wins). The
-//! mesh export is kept between requests while the scene is unchanged.
+//! mesh export and the scene's lighting are kept between requests while the
+//! scene is unchanged.
 use super::{MeshKey, ViewRequest, capped_scene};
 use operandi_core::Scene;
-use operandi_cycles::PreparedMeshes;
 use operandi_cycles::live::{LiveFeed, LiveReport, LiveSession};
+use operandi_cycles::{PreparedMeshes, SceneLighting};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -38,6 +39,15 @@ struct Shared {
     applied: Applied,
     /// Native Cycles sessions started (tests check updates reuse one).
     sessions: u64,
+    /// Scene exports made (tests check a camera move makes none).
+    exports: u64,
+}
+
+/// What the live session needs of a scene, kept while its key holds.
+struct Exported {
+    key: MeshKey,
+    meshes: PreparedMeshes,
+    lighting: SceneLighting,
 }
 
 pub(super) struct LiveWorker {
@@ -112,6 +122,11 @@ impl LiveWorker {
     pub fn sessions(&self) -> u64 {
         lock(&self.shared).sessions
     }
+
+    #[cfg(all(test, feature = "cycles"))]
+    pub fn exports(&self) -> u64 {
+        lock(&self.shared).exports
+    }
 }
 
 impl Drop for LiveWorker {
@@ -130,7 +145,7 @@ fn lock(shared: &(Mutex<Shared>, Condvar)) -> MutexGuard<'_, Shared> {
 }
 
 fn run(shared: &(Mutex<Shared>, Condvar), mut live: LiveSession, wake: impl Fn()) {
-    let mut meshes: Option<(MeshKey, PreparedMeshes)> = None;
+    let mut exported: Option<Exported> = None;
     loop {
         let job = {
             let mut state = lock(shared);
@@ -145,12 +160,13 @@ fn run(shared: &(Mutex<Shared>, Condvar), mut live: LiveSession, wake: impl Fn()
             state.job.take().expect("waited for a job")
         };
         let running = live.is_running();
-        let result = update(&mut live, &mut meshes, &job);
+        let result = update(&mut live, &mut exported, &job);
         {
             let mut state = lock(shared);
             state.sessions += u64::from(!running && live.is_running());
             match result {
                 Ok((report, export_time)) => {
+                    state.exports += u64::from(!export_time.is_zero());
                     state.applied.jobs.push((job.id, report.generation));
                     state.applied.report = Some(report);
                     state.applied.export_time = export_time;
@@ -163,11 +179,11 @@ fn run(shared: &(Mutex<Shared>, Condvar), mut live: LiveSession, wake: impl Fn()
     }
 }
 
-/// Exports the meshes when the scene changed, then restarts the live
+/// Exports the meshes and lighting when the scene changed, then restarts the live
 /// render with the job's settings.
 fn update(
     live: &mut LiveSession,
-    meshes: &mut Option<(MeshKey, PreparedMeshes)>,
+    exported: &mut Option<Exported>,
     job: &Job,
 ) -> operandi_core::Result<(LiveReport, Duration)> {
     let request = &job.request;
@@ -177,20 +193,24 @@ fn update(
         subdivision_cap: request.quality.subdivision_cap,
     };
     let mut export_time = Duration::ZERO;
-    if meshes.as_ref().is_none_or(|(old, _)| *old != key) {
+    if exported.as_ref().is_none_or(|old| old.key != key) {
         let start = Instant::now();
         // Release the old export before allocating the new one.
-        *meshes = None;
+        *exported = None;
         let simplified = capped_scene(&job.scene, key.subdivision_cap);
-        let mut exported = operandi_cycles::scene_meshes_at(&simplified, key.render_subdivision)?;
+        let mut meshes = operandi_cycles::scene_meshes_at(&simplified, key.render_subdivision)?;
         if request.plain {
-            super::plain::only_lights_light(&simplified, &mut exported);
+            super::plain::only_lights_light(&simplified, &mut meshes);
         }
-        *meshes = Some((key, PreparedMeshes::new(exported)?));
+        *exported = Some(Exported {
+            key,
+            meshes: PreparedMeshes::new(meshes)?,
+            lighting: SceneLighting::of(&job.scene),
+        });
         export_time = start.elapsed();
     }
-    let prepared = &meshes.as_ref().expect("exported above").1;
-    let settings = request.settings(&job.scene);
-    let report = live.update(prepared, &settings, job.fixed_resolution)?;
+    let kept = exported.as_ref().expect("exported above");
+    let settings = request.settings_lit(&job.scene, &kept.lighting);
+    let report = live.update(&kept.meshes, &settings, job.fixed_resolution)?;
     Ok((report, export_time))
 }

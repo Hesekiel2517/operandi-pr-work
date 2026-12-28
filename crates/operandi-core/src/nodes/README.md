@@ -6,7 +6,8 @@ Material Group drawn as boxes and wires that can be edited.
 
 ## Start here
 
-- `node_graph.rs`: node graphs for the Node Material layer.
+- `node_graph.rs`: node graphs for the Node Material layer;
+  `node_graph_flatten.rs` turns one into Cycles nodes.
 - `node_material.rs`: that layer in the shader tree.
 - `node_graph_reader.rs`: the shared `operandi-node-graph` JSON (written
   by an outside exporter in `tools/blender-export/`).
@@ -32,6 +33,8 @@ Material Group drawn as boxes and wires that can be edited.
   change its shape: wires (and what may connect), new and deleted nodes,
   places. `graph_layer_commands.rs` is the same for scripts
   (`operandi.graph.set level:mtlx:<id>`) and answers `canConnect`.
+  `graph_layer_groups.rs` has the ones that make, change and open groups,
+  which are MaterialX node graphs.
 - `mtlx_graph.rs`: a Node Material's graph on the graph model (levels
   `mtlx:<id>` and `mtlxgroup:<id>-n<k>`): typed ports, own values, places,
   why it can't be edited, and the real node behind each part wire.

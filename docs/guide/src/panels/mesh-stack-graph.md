@@ -234,6 +234,43 @@ nodes:item:<id>` (add `on:true` or `on:false`; without it, it toggles).
 - **Go into another mesh:** double-click a linked mesh's node (or the
   go-in mark) to show that mesh's own stack.
 
+## Driving a step's values
+
+Every number, count, angle, percentage, choice or switch of a step can
+be a port on its node, and a channel of another item can drive it: a
+locator's position can set a Bevel's width, a slider on a control can
+set an Array's count.
+
+- **Show a value as a port:** point at a step: **+ IN** and **+ OUT**
+  appear. Click one (or press and hold it) and pick a value from the
+  menu; type to search. An input can be driven; an output can drive
+  something else. The port is the step's own, so the same port shows on
+  the mesh's node on a rig page (as `op<id>.<value>`), and the other way
+  round. It's one undo step and is saved with the scene.
+- **Bring in an item:** right-click empty space or press **Tab**, and
+  pick it under **Items** in the browser. Its node gives values only: it
+  has **+ OUT**, where you pick the channels to show (Position X…).
+- **Drive a value:** drag from the item's channel to the step's value
+  port. Or let the wire go on the step's **+ IN**: the menu opens, and
+  the value you pick is wired. A step's value output can drive another
+  step's value the same way.
+- **Unfolded on a rig page:** the wire comes into the stack's frame
+  through its left edge (top edge in a downward flow), like a linked
+  mesh, and carries on inside the frame to the step's value. A value
+  that drives something outside leaves through the other edge.
+- **What the wire is:** a link from the item's channel into the step's
+  value, the same kind of link a wire between two items makes on a rig
+  page ([Schematic](../rigging/schematic.md)). It shows on the rig page
+  too, between the item's node and the mesh's node. The rig
+  works out first, then the stack: move the locator and the step follows
+  it. The value saved in the step stays as it was; Properties shows it.
+- **Take a wire off:** drag it off the value port into empty space, or
+  click it and press Delete. A wire that would make a value depend on
+  itself is refused, and the status line says why.
+- **Remove a port:** an unwired port you added has a ✕ beside it.
+  Deleting a step removes its value wires and ports with it; deleting an
+  item's node removes its wires into this stack, and the item stays.
+
 ## Baking steps into the Base Mesh
 
 Right-click a step for its menu:

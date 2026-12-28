@@ -225,10 +225,7 @@ impl Out<'_> {
                 .push(format!("{}: image adjustments left out", layer.name));
         }
         let path = Path::new(&pic.path);
-        let file = path
-            .strip_prefix(self.folder)
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| pic.path.clone());
+        let file = super::written_path(path, self.folder);
         let space = self.space_of(&pic.path, colour && !normal);
         let texcoord = self.placement(layer, t);
         let channel = match s.swizzle {
@@ -449,14 +446,16 @@ pub fn covering_graph(
     let surface = super::tree_standard::group_surface(scene, group);
     let covering = surface.as_ref().and_then(|p| {
         let n = p.node.as_ref()?;
-        (n.coverage == Expr::scalar(1.) && tree.is_within(n.layer, group))
+        // Layers above the graph, or a second graph, change it (GST-01).
+        (p.stack.is_none() && n.coverage == Expr::scalar(1.) && tree.is_within(n.layer, group))
             .then(|| tree.node_graphs.get(n.graph)?.materialx.as_ref())?
     });
     let Some(mx) = covering else {
         let mut shown = tree.children(Some(group)).filter(|n| n.layer.enable);
         let material = shown.any(|n| matches!(n.kind, NodeKind::Material(_)));
         let mut shown = tree.children(Some(group)).filter(|n| n.layer.enable);
-        if !material && shown.any(|n| matches!(n.kind, NodeKind::NodeMaterial(_))) {
+        let covered = surface.as_ref().is_some_and(|p| p.stack.is_some());
+        if !material && !covered && shown.any(|n| matches!(n.kind, NodeKind::NodeMaterial(_))) {
             return Err(
                 "Only a MaterialX graph that covers the whole surface can be exported \
                  without a Material in its group"

@@ -19,6 +19,9 @@ tab and the Schematic window. Core is
   on the Schematic panel, drawn on the shared node canvas from core's
   `stack_level` (node graph plan 4.1) with the Schematic's style; edits
   run `operandi.graph.*` lines.
+- `stack_ports.rs`: value ports on the stack level (plans 4.10, 6.1;
+  NG-288b..288d): + IN / + OUT on steps, + OUT on items, the channel
+  menu scoped to a step's values, a wire let go on "+", the ✕.
 - `stack_menu.rs`: the stack level's right-click menu (Freeze into the
   Base Mesh, NG-288; Stash, NG-288a; Go In, Unlink, Delete), running the Mesh Stack
   list's own lines.

@@ -139,6 +139,7 @@ pub use meshops::{
     meshop_lattice, meshop_morph_influence, meshop_screw, meshop_selection, meshop_selection_items,
     meshop_stash, meshop_tool_chain, meshop_tool_pipe, meshop_types, meshop_uv_transform,
     meshop_wrap, procedural, screw_parts, script_mesh, splat_stack, stack_level, stack_steps,
+    stack_values,
 };
 #[allow(unused_imports)]
 pub(crate) use meshops::{
@@ -197,9 +198,10 @@ pub(crate) use render::environment_channels;
 pub use render::ocio_config;
 #[allow(unused_imports)]
 pub use render::{
-    backdrop, bake_items, camera_light, camera_light_defaults, camera_props, environment,
-    image_sequence, light_path_expressions, locator, locator_shape, motion_blur, per_light_outputs,
-    photometry, physical_sun, post_effects, render_outputs, render_passes, render_settings,
+    backdrop, bake_items, camera_light, camera_light_defaults, camera_props, displaced_mesh,
+    environment, image_sequence, light_path_expressions, locator, locator_shape, motion_blur,
+    per_light_outputs, photometry, physical_sun, post_effects, render_outputs, render_passes,
+    render_settings,
 };
 pub mod shots;
 mod tools;

@@ -8,6 +8,7 @@
 //!
 //! Every layer that uses the graph follows, because they all read the same
 //! one. The undo side of a drag is in `editor/graph_drag.rs`.
+pub use super::graph_layer_groups::NewPort;
 use crate::Result;
 pub use crate::editor::graph_drag::Gesture;
 use crate::materialx::declared::{self, Declared};
@@ -53,6 +54,35 @@ pub enum GraphEdit {
     Delete(Vec<NodeAt>),
     /// Moves nodes to places in MaterialX units. The picture stays the same.
     Move(Vec<(NodeAt, [f64; 2])>),
+    /// Puts two or more nodes into a new group where they were, with a port
+    /// for each wire over its edge. The picture stays the same.
+    Group {
+        nodes: Vec<NodeAt>,
+        name: Option<String>,
+    },
+    /// Puts a group's nodes back beside it. The picture stays the same.
+    Ungroup(NodeAt),
+    RenameGroup {
+        group: NodeAt,
+        name: String,
+    },
+    /// Adds a port to a group's edge, with the wires given.
+    AddPort {
+        group: NodeAt,
+        port: NewPort,
+    },
+    /// Renames a group's port, or moves it among those on its side.
+    SetPort {
+        group: NodeAt,
+        port: String,
+        name: Option<String>,
+        index: Option<usize>,
+    },
+    /// Takes a port off a group with its wires.
+    RemovePort {
+        group: NodeAt,
+        port: String,
+    },
 }
 
 /// The key the Schematic and scripts give a node of a graph.
@@ -301,6 +331,17 @@ impl MaterialXGraph {
             } => e.add(nodegraph.as_deref(), category, ty, name.as_deref(), *at)?,
             GraphEdit::Delete(nodes) => e.delete(nodes)?,
             GraphEdit::Move(places) => e.place(places)?,
+            GraphEdit::Group { nodes, name } => e.make_group(nodes, name.as_deref())?,
+            GraphEdit::Ungroup(group) => e.ungroup(group)?,
+            GraphEdit::RenameGroup { group, name } => e.rename_group(group, name)?,
+            GraphEdit::AddPort { group, port } => e.add_port(group, port)?,
+            GraphEdit::SetPort {
+                group,
+                port,
+                name,
+                index,
+            } => e.set_port(group, port, name.as_deref(), *index)?,
+            GraphEdit::RemovePort { group, port } => e.remove_port(group, port)?,
         };
         Ok((self.with_source(&e.source)?, label))
     }

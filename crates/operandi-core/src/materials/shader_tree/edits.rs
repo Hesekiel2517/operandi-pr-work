@@ -173,6 +173,9 @@ pub enum ShaderTreeEdit {
     CancelGraphDrag {
         graph: u64,
     },
+    /// Make Unique: a Node Material layer gets its own copy of the graph
+    /// it shares with others (`nodes/make_unique.rs`).
+    MakeNodeGraphUnique(NodeId),
     /// A node-view change in Material Group `group` (node_view.rs,
     /// NE-02..NE-16): one undo step, named after it (NE-18).
     Nodes {
@@ -323,12 +326,17 @@ fn apply_edit(
         ShaderTreeEdit::CancelGraphDrag { .. } => {
             unreachable!("a cancelled drag is handled before the edit starts")
         }
+        ShaderTreeEdit::MakeNodeGraphUnique(layer) => {
+            candidate.shader_tree.make_node_graph_unique(layer)?;
+            "Make Unique".into()
+        }
         ShaderTreeEdit::Nodes { group, edit } => node_edit(candidate, fold, group, edit)?,
         ShaderTreeEdit::AutoSize { layer } => auto_size(candidate, layer)?,
     })
 }
 
-/// Add Layer, with a locator of its own for a texture layer.
+/// Add Layer, with a locator of its own for a texture layer and a graph
+/// of its own for a Node Material.
 fn add_layer(
     candidate: &mut crate::Scene,
     next: &mut u64,
@@ -338,6 +346,7 @@ fn add_layer(
     Ok({
         let id = candidate.shader_tree.add(layer, selected)?;
         attach_texture_locator(candidate, next, id)?;
+        candidate.shader_tree.start_node_graph(id);
         format!("Add {}", layer.label())
     })
 }
@@ -844,6 +853,9 @@ impl crate::Editor {
         candidate.shader_tree.sync_instances(Some(&tree_before))?;
         // Wires into layers that went or left their group go too (NE-13).
         candidate.shader_tree.prune_node_views();
+        candidate
+            .shader_tree
+            .drop_unused_starting_graphs(&tree_before);
         if !unlocking {
             candidate.shader_tree.check_locks(&tree_before)?;
         }

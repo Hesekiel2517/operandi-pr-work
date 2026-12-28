@@ -159,11 +159,18 @@ pub fn plan(e: &Editor, name: &str, a: &Args) -> Option<Result<Plan, String>> {
 /// An edit on a Mesh Stack level (`stack:<item>`): the stack's own lines.
 fn stack_plan(e: &Editor, name: &str, a: &Args, item: u64) -> Result<Plan, String> {
     let port = |k: &str| text(a, k)?.ok_or_else(|| format!("Give {k} (<node>.<port>)"));
+    // A `nodes:{item:7,…}` list names ends too, so graph.place can bring
+    // an item onto the level (the Add menu's Item entry, NG-288d).
     let ends: Vec<&str> = ["from", "to", "nodes"]
         .iter()
         .filter_map(|k| a.get(*k).and_then(Value::as_str))
+        .flat_map(|t| t.trim_matches(|c| c == '{' || c == '}').split(','))
+        .map(str::trim)
         .collect();
-    let g = stack_level::build(e, item)?.with_item_ends(e, &ends);
+    let mut g = stack_level::build(e, item)?.with_item_ends(e, &ends);
+    if name == "operandi.graph.connect" {
+        crate::stack_values::with_ends(&mut g, &e.scene, text(a, "from")?, text(a, "to")?);
+    }
     let (label, lines) = match name {
         "operandi.graph.connect" => stack_level::connect(&g, port("from")?, port("to")?)?,
         "operandi.graph.disconnect" => stack_level::disconnect(&g, text(a, "from")?, port("to")?)?,

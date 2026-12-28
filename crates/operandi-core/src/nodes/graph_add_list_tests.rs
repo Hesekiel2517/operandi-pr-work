@@ -1,6 +1,7 @@
 use super::*;
-use crate::materialx::cycles;
 use crate::materialx::doc::Document;
+use crate::materialx::graph_eval::assert_standard;
+use crate::materialx::{cycles, graph_surface};
 use std::collections::BTreeSet;
 
 const PICTURE: &str = "picture.png";
@@ -166,4 +167,39 @@ fn a_picked_picture_is_read_in_its_own_color_space() {
         };
         assert_eq!(space, want, "{}", k.label);
     }
+}
+
+/// Hydra renderers get a graph as MaterialX's own nodes, with nothing left
+/// out or approximated (`materialx::graph_surface`).
+#[test]
+fn every_entry_converts_for_hydra() {
+    let mut wrong = Vec::new();
+    for k in graph_kinds() {
+        for picture in ["", PICTURE] {
+            let doc = graph_with(k, picture);
+            let folder = std::path::Path::new("/pictures");
+            let out = graph_surface::surface(&doc, "M", folder, "g_");
+            if !out.notes.is_empty() {
+                wrong.push(format!("{}: {:?}", k.label, out.notes));
+            }
+            // Everything but the surface itself is a node that has to go.
+            if k.ty != "surfaceshader" {
+                let sent = out.elements.iter().any(|e| e.category == k.category);
+                assert!(sent && !out.inputs.is_empty(), "{} is gone", k.label);
+            }
+            let mut elements = out.elements;
+            elements.push(node(
+                "open_pbr_surface",
+                "surface",
+                "surfaceshader",
+                out.inputs,
+            ));
+            assert_standard(&Document {
+                elements,
+                version: "1.39".into(),
+                ..Document::default()
+            });
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

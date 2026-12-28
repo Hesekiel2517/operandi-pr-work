@@ -204,7 +204,7 @@ codex mcp add operandi -- ~/.operandi/bin/operandi-mcp
 | `shader_tree_get` | the shader tree top row first (id, parent, depth, name, type, effect (textures, shaders and outputs), eye, group tag, material); with `layer`, one layer in full: Layer block, channels with units, Gradient input and keys, Vertex Map map, Image Map image | `Scene::render_shader_tree` |
 | `graph_query` / `graph_kinds` / `graph_types` / `graph_can_connect` | the node graph's read tools (NG-392): a level's nodes, typed ports (channel, own `value`, `live` with `live: true`), wires, groups and nodegraph ports; the kinds the Add menu makes; the port types; whether a wire can be made and what it would replace, or why not. Nodes may be given by name (`{name:Arm}`). Make the wire with `command_run operandi.graph.connect`. Read only | `rigging/graph_query.rs` |
 | `material_get` / `material_set` | one Material's channels by material tag (`poly.setMaterial` name, default "Default"), Material layer name or `layer` id, e.g. `{"material": "Red", "diffuse_color": [0.8, 0.05, 0.05], "roughness": 0.25, "metallic": 1}`; also shading_model, name, enable, opacity, blend; a material tag with no Material yet gets one (as `poly.setMaterial` makes it) in the same undo step | `ShaderTreeEdit::Replace` (the Shading panel's edit) |
-| `shader_layer_add` / `shader_layer_set` | add a layer (material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, or a procedural) into `parent` or a `material`'s group, then set it; or change one layer: effect, Gradient `input` and `value_keys` / `color_keys`, Vertex Map `map`, Image Map `image` (PNG/JPEG path or scene image id), group `tag`, `channels` (a channel can also go at the top level, e.g. `"roughness": 0.3`, as in `material_set`); one undo step; `texture_size` in metres sizes a texture not placed by UVs. `shader_layer_add` also answers the layer's `locator` item. Both, and `material_set`, answer a `note` when the settings can't show (`shading_notes.rs`) | `ShaderTreeEdit::Add`, `Replace`, `SetImage` |
+| `shader_layer_add` / `shader_layer_set` | add a layer (material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, node_material, or a procedural) into `parent` or a `material`'s group, then set it; or change one layer: effect, Gradient `input` and `value_keys` / `color_keys`, Vertex Map `map`, Image Map `image` (PNG/JPEG path or scene image id), group `tag`, `channels` (a channel can also go at the top level, e.g. `"roughness": 0.3`, as in `material_set`); one undo step; `texture_size` in metres sizes a texture not placed by UVs. `shader_layer_add` also answers the layer's `locator` item. Both, and `material_set`, answer a `note` when the settings can't show (`shading_notes.rs`) | `ShaderTreeEdit::Add`, `Replace`, `SetImage` |
 | `subdivision_set` | make polygons `polygon_type` (face, subdivision or catmull_clark) whatever they were, or Shift+Tab / Tab (`toggle`: subdivision or catmull_clark), on the selected polygons (all when none, or outside Polygon mode) and the mesh's levels and boundary rules; one undo step | `ToggleSubdivision`, `SetSubdivision` |
 | `camera_set` / `light_set` | camera or light properties, one undo step | `EditCamera` / `EditLight` (the panels' edits), `SetRenderCamera` |
 | `environment_set` | the environment (Shader Tree > Environments): type, zenith/sky/ground/nadir colours, exponents, haze, intensity, visibility, fog (stored; not rendered yet) and `image` (an HDRI, as Load Image…); default the top environment, made when there is none; one undo step "Environment Properties"; answers the environment as `item_get` reports it (`item_get` on an environment item gives the same `environment` block) | `item.channel` on the environment and its Environment Material, `SetEnvironmentImage` |
@@ -1277,35 +1277,42 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `at` (string): x/y on the page for items not on it yet.
   - `as` (string): output (the default) or input.
 - **`operandi.graph.map`** — Map a channel on an item node, one undo step: as:input lets the graph drive it, as:output lets the graph read it, as:none removes the port and its wires. The mapping is the node's, the same on every Schematic page. Refused with the reason when it would loop, is already mapped, or would remove a locked wire.
-  - `level` (string): The graph level; only rig for now (the default).
-  - `node` (string, required): The item node: item:<id>.
-  - `channel` (string, required): The channel: pos, pos.X, world, or a user channel's name.
+  - `level` (string): The graph level: rig (the default) or stack:<mesh id>, a Mesh Stack graph.
+  - `node` (string, required): The node: item:<id>, or on a stack level op:<step id> (a step's value).
+  - `channel` (string, required): The channel: pos, pos.X, world, a user channel's name, or a step value's key (count, size.X).
   - `as` (string, required): input, output or none.
-- **`operandi.graph.group`** — Group the nodes, one undo step: nodes (and groups) that sit in the same group, or at the top, go into a new group there. The group's ports follow from the wires that cross its edge (NG-59), so the result never changes. Refused with fewer than two nodes or nodes from different groups.
-  - `nodes` (string, required): Node or group keys, comma-separated: item:3,piece:7,group:12.
+- **`operandi.graph.group`** — Group the nodes, one undo step: nodes (and groups) that sit in the same group, or at the top, go into a new group there. The group's ports follow from the wires that cross its edge (NG-59), so the result never changes. Refused with fewer than two nodes or nodes from different groups. On a Node Material's graph the group is a MaterialX node graph, which can't hold another group or a surface.
+  - `level` (string): On a Node Material's graph: mtlx:<graph id>. Left out: the rig.
+  - `nodes` (string, required): Node or group keys, comma-separated: item:3,piece:7,group:12; free:Noise,free:Mix on a Node Material's graph.
   - `name` (string): The group's name (Group, Group 2... by default).
 - **`operandi.graph.ungroup`** — Ungroup, one undo step: the group's nodes and groups go back where the group was. The wires never change (NG-57).
-  - `group` (string, required): The group: group:<id> or its id.
-- **`operandi.graph.groupPortAdd`** — Add a kept group port, one undo step: an input (with the member inputs it feeds, and the outside output wired to it, if any) or an output (with the member output that feeds it and the outside inputs it feeds, if any). Graph data only: the rig's wires are added by their own commands.
-  - `group` (string, required): The group: group:<id> or its id.
+  - `level` (string): On a Node Material's graph: mtlx:<graph id>. Left out: the rig.
+  - `group` (string, required): The group: group:<id> or its id; group:<name> on a Node Material's graph.
+- **`operandi.graph.groupPortAdd`** — Add a kept group port, one undo step: an input (with the member inputs it feeds, and the outside output wired to it, if any) or an output (with the member output that feeds it and the outside inputs it feeds, if any). On the rig this is graph data only: its wires are added by their own commands. On a Node Material's graph the wires come with it.
+  - `level` (string): On a Node Material's graph: mtlx:<graph id>. Left out: the rig.
+  - `group` (string, required): The group: group:<id> or its id; group:<name> on a Node Material's graph.
   - `side` (string): input (the default) or output.
   - `name` (string): The port's name; none: the name of the node it's wired to inside the group, else outside, else none.
-  - `source` (string): The output it carries: node|channel (outside for an input, a member's for an output).
-  - `feeds` (string): An input's member inputs, node|channel, comma-separated.
-  - `targets` (string): An output's outside inputs, node|channel, comma-separated.
-- **`operandi.graph.groupPortRemove`** — Remove the kept port, one undo step. Graph data only: the rig wires through it are removed by their own commands.
-  - `group` (string, required): The group: group:<id> or its id.
-  - `port` (string, required): The port: #<id>.
+  - `type` (string): On a Node Material's graph: the port's type (float, color3...), when it isn't wired to anything yet.
+  - `source` (string): The output it carries: node|channel (outside for an input, a member's for an output); <node>.<port> on a Node Material's graph.
+  - `feeds` (string): An input's member inputs, node|channel or <node>.<port>, comma-separated.
+  - `targets` (string): An output's outside inputs, node|channel or <node>.<port>, comma-separated.
+- **`operandi.graph.groupPortRemove`** — Remove the kept port, one undo step. On the rig this is graph data only: the wires through it are removed by their own commands. On a Node Material's graph its wires go with it.
+  - `level` (string): On a Node Material's graph: mtlx:<graph id>. Left out: the rig.
+  - `group` (string, required): The group: group:<id> or its id; group:<name> on a Node Material's graph.
+  - `port` (string, required): The port: #<id>, or its name on a Node Material's graph.
 - **`operandi.graph.groupPortSet`** — Change the port, one undo step: a worked-out port (named by its source) becomes a kept one the first time. Graph data only.
-  - `group` (string, required): The group: group:<id> or its id.
-  - `port` (string, required): The port: #<id>, or a worked-out port's source node|channel.
+  - `level` (string): On a Node Material's graph: mtlx:<graph id>. Left out: the rig.
+  - `group` (string, required): The group: group:<id> or its id; group:<name> on a Node Material's graph.
+  - `port` (string, required): The port: #<id>, or a worked-out port's source node|channel; its name on a Node Material's graph, where only name and index can change.
   - `name` (string): A new name; empty goes back to the name of what it's wired to.
   - `source` (string): The output it carries, node|channel; empty clears it.
   - `feeds` (string): An input's member inputs, node|channel, comma-separated (replaces the list).
   - `targets` (string): An output's outside inputs, node|channel, comma-separated (replaces the list).
   - `index` (integer): Its new place among the ports on its side, from 0.
 - **`operandi.graph.groupRename`** — Rename the group, one undo step. Refused when the name is empty.
-  - `group` (string, required): The group: group:<id> or its id.
+  - `level` (string): On a Node Material's graph: mtlx:<graph id>. Left out: the rig.
+  - `group` (string, required): The group: group:<id> or its id; group:<name> on a Node Material's graph.
   - `name` (string, required): The new name.
 - **`operandi.graph.groupMove`** — Move the nodes, one undo step: they leave their groups and go into the given group (or the top with group:level). The wires never change (NG-57); the group ports follow them, and a group left empty is removed. Refused when a group would go inside itself.
   - `nodes` (string, required): Node or group keys, comma-separated: item:3,piece:7,group:12.
@@ -1761,8 +1768,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `points` (array): Point indices; default the selected points. With attached:false and no points, all of them come off.
   - `map` (string): The weight map that holds them; default the body's map so far, or "Attach <body>".
   - `attached` (boolean): false takes them off; default true.
-- **`operandi.physics.cloth.freeze`** — Freeze Simulation on the selected (or given) cloth meshes: their points take the simulated shape at the current frame and the meshes stop being cloth. One undo step.
+- **`operandi.physics.cloth.freeze`** — Freeze Simulation on the selected (or given) cloth meshes: their points take the simulated shape at the current frame and the meshes stop being cloth. With duplicate (Duplicate and Freeze), each cloth gets a new mesh item with that shape and no cloth, the cloths stay as they are, and the new items are selected. One undo step.
   - `item` (integer): The item; default the selected items.
+  - `duplicate` (boolean): Duplicate and Freeze: new mesh items take the shape, the cloths stay; default false.
 - **`operandi.physics.continuum.make`** — Make the selected (or given) closed meshes sand, snow, soil, slurry, liquid or jelly: at the solver's start frame their inside fills with material points (liquid: FLIP particles) that fall, pile, splash and collide with the physics bodies inside a box around the mesh. The simulated frames show the mesh as one point per grain, which a Replicator can instance. A mesh that already is one changes type. Adds a Dynamics Solver when the scene has none. One undo step.
   - `type` (string): sand (default), snow, soil, slurry (a thick liquid on the material-point solver), liquid (the FLIP solver) or jelly (an elastic solid: jelly, rubber, foam).
   - `item` (integer): The item; default the selected items.
@@ -2552,6 +2560,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.nodeMaterial.import`** — Import a node graph file (JSON) as Node Material layers, placed as Add Layer places one; all or nothing per material. One undo step.
   - `filename` (string, required): The node graph file.
   - `layer` (integer): A shader-tree layer the new layers go next to; default as Add Layer with nothing selected.
+- **`operandi.nodeMaterial.makeUnique`** — Give a Node Material layer its own copy of the graph it shares with other layers, one undo step. Refused when no other layer uses the graph.
+  - `layer` (integer, required): The Node Material layer's id (shader_tree_get lists layers).
 - **`operandi.nodeMaterial.setDefault`** — Set a node graph's shared exposed default (layers without their own value follow), one undo step; value "?" answers the current default.
   - `graph` (integer, required): The graph's id (shader_tree_get lists node graphs).
   - `input` (string, required): The exposed input's name, e.g. Tint.
