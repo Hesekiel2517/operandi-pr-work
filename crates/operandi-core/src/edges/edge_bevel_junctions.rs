@@ -24,7 +24,6 @@ use crate::edge_bevel::{
     CornerPattern, EdgeBevelMode, EdgeBevelResult, EdgeBevelSettings, EdgeBevelShape, EdgeEnd,
 };
 use crate::edges::edge_chamfer_mitering::{Ahead, Around, Outline};
-use crate::edges::edge_strip_side::copied_polygons;
 use crate::topology::edge_key;
 use crate::{Face, Mesh, Result};
 use glam::{DVec2, DVec3};
@@ -3387,7 +3386,7 @@ fn finish(
         mut through_corner,
         ..
     } = build;
-    let copied = copied_polygons(&strips, |v, other| {
+    let copied = crate::edges::edge_strip_side::copied_polygons(&strips, |v, other| {
         turn_partner(&corners[&v], other, |s| facts.is_sel(v, s))
     });
     let copied: Vec<usize> = strips.iter().map(|&(x, y, ..)| copied[&(x, y)]).collect();
