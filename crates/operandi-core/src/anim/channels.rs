@@ -621,6 +621,8 @@ pub fn layer_fields(scene: &Scene, target: Target) -> Vec<String> {
 fn payload_leaves(payload: &serde_json::Value) -> Vec<(String, serde_json::Value)> {
     let mut out = Vec::new();
     json_leaves("", payload, &mut out);
+    // Which drawing rules a layer was made with is a marker, not a setting.
+    out.retain(|(path, _)| path.rsplit('.').next() != Some("measured"));
     for (path, _) in &mut out {
         if path.is_empty() {
             *path = "effect".into();
