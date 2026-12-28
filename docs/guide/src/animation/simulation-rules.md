@@ -11,7 +11,7 @@ Rules belong to a Dynamics Solver. Select the solver; its **Rules** section list
 | **Rule 1**, **Rule 2**… | Turns the rule on or off. The ✕ deletes it. |
 | **Target** | The Particles item, the Material Body (liquids too), the cloth, the [Whitewater](whitewater.md#rules-mist-and-emitters), the dynamic body or the constraint it changes. Pick the Dynamics Solver itself for all its dynamic bodies. |
 | **When** | The condition. Empty means everywhere. |
-| **Set** | The value it sets: a name such as `sleep`, `stick`, `remove`, a particle's `radius`, `cohesion` (sand and soil, and particles that stick to each other), sand's `swell`, a cloth's `inflate`, `stiffness`, `pin`, `goal`, a body's `active` and `goal`, a constraint's `enabled` or `motorSpeed` (see [Rules on constraints](#rules-on-constraints)), or one of your own, or `vx`, `vy`, `vz` for the speed along an axis. |
+| **Set** | The value it sets: a name such as `sleep`, `stick`, `remove`, a particle's `radius`, `cohesion` (sand and soil, and particles that stick to each other), sand's `swell`, a liquid particle's `density` and `viscosity`, a cloth's `inflate`, `stiffness`, `pin`, `goal`, a body's `active` and `goal`, a constraint's `enabled` or `motorSpeed` (see [Rules on constraints](#rules-on-constraints)), or one of your own, or `vx`, `vy`, `vz` for the speed along an axis. |
 | **To** | The new value. |
 | **Every Substep** | Runs the rule after every small step of the solver instead of once a frame. Only for rules on particles. |
 
@@ -59,7 +59,7 @@ The values act on the constraint's moving axis: a hinge's turn, a slider's slide
 - A motor brakes after three seconds: target the hinge, **When** `time > 3`, **Set** `motorSpeed`, **To** `@motorSpeed * 0.9`.
 - Fire spreads along a cloth: **Set** `burn`, **To** `max(@burn, around(@burn, 0.05))`, after a first rule that lights one point. [Cloth](cloth.md#values-and-burning) shows a whole burning flag.
 
-Particles a rule changes are simulated on the processor, not the graphics card. A liquid takes rules too: they run on its particles after each frame, `remove` takes particles out, and a rule's `vx`, `vy`, `vz` go into the liquid's flow. A particle the liquid adds between frames starts with the liquid's given values. On a cloth, `@age` is 0 and `@id` is the point's number in the mesh.
+Particles a rule changes are simulated on the processor, not the graphics card. A liquid takes rules too: they run on its particles after each frame, `remove` takes particles out, and a rule's `vx`, `vy`, `vz` go into the liquid's flow. A particle the liquid adds between frames starts with the liquid's given values. A liquid particle's `density`, in kg/m³, makes that part of the liquid heavier or lighter than the liquid's own **Density**, so oil floats on water in one liquid: **Set** `density`, **To** `if(@y < 0.1, 800, 1000)` once, with **When** `@density <= 0`. The light part rises through the heavy part; the two mix at their border a little as the particles swirl. A liquid particle's `viscosity`, in Pa·s, makes its part thicker or thinner than the liquid's own **Viscosity**, so honey stays thick inside water. For both, 0 means the liquid's own. On a cloth, `@age` is 0 and `@id` is the point's number in the mesh.
 
 ## Reading smoke and bodies
 

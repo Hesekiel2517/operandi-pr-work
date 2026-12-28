@@ -91,6 +91,9 @@ pub(crate) struct LiquidBoundary<'a> {
     pub keep: bool,
     /// kg/m³: the liquid's density, which a floater weighs against.
     pub density: f64,
+    /// Per face, the liquid's density over the face's, where particles
+    /// carry their own (`flip_density.rs`); `None` is 1 everywhere.
+    pub lightness: Option<&'a Faces>,
 }
 
 /// A body the liquid pushes, as the projection sees it.
@@ -210,7 +213,8 @@ fn open_share(d: &Dims, b: &LiquidBoundary, ijk: [usize; 3], axis: usize, up: bo
     if up {
         f[axis] += 1;
     }
-    b.open[axis][face_index(d, axis, f)]
+    let face = face_index(d, axis, f);
+    b.open[axis][face] * b.lightness.map_or(1.0, |l| l[axis][face])
 }
 
 /// The weighted Poisson system over the liquid voxels.
@@ -675,6 +679,10 @@ fn solve_on_card(
     tolerance: f32,
 ) -> Option<(Vec<f64>, u32)> {
     use crate::flip_gpu_pressure::{LowRank, MAX_CARD_FLOATERS};
+    if b.lightness.is_some() {
+        // The card solves one density only.
+        return None;
+    }
     let card = b.card?;
     let gives_way = |f: &&Floater| f.light.iter().flatten().any(|l| *l != 0.0);
     let floaters: Vec<&Floater> = b.floaters.iter().filter(gives_way).collect();
@@ -814,7 +822,8 @@ fn subtract_gradient(d: &Dims, vel: &mut Faces, b: &LiquidBoundary, unknown: &[b
                 (None, Some((uijk, u))) => (ghost(d, b, p, u, uijk, axis, false)?, p[u]),
                 (None, None) => return None,
             };
-            Some(((pu - pl) / dx) as f32)
+            let light = b.lightness.map_or(1.0, |l| f64::from(l[axis][face]));
+            Some(((pu - pl) / dx * light) as f32)
         });
         for (v, change) in field.iter_mut().zip(changes) {
             if let Some(change) = change {
@@ -906,6 +915,7 @@ mod tests {
             floaters: &[],
             card: None,
             density: f64::from(crate::flip::WATER_DENSITY),
+            lightness: None,
         };
         project_liquid(&d, &mut vel, &b, 500, 1.0e-9);
         let worst = liquid_outflow(&d, &vel, &b)
@@ -969,6 +979,7 @@ mod tests {
             floaters: &floaters,
             card: None,
             density: f64::from(crate::flip::WATER_DENSITY),
+            lightness: None,
         };
         let done = project_liquid(&d, &mut vel, &b, 500, 1.0e-9);
         assert!(done.iterations < 100, "{}", done.iterations);
