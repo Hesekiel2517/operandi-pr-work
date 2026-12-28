@@ -17,5 +17,7 @@
   and what isn't measured: `docs/questions/section-cuts.md`.
 - A cut mesh keeps the blur of its movement but not of its changing shape.
 - Tests: `section_cut_geometry`, `section_cut_items`, `section_cut_tests`.
-  No Cycles picture rendered yet, not hand-checked
+  Rendered with Cycles on a Mac in six cases, all correct:
+  `cargo run --profile qa -p operandi-cycles --features cycles --example
+  section_cut_scenes -- <folder>`. Not hand-checked in the app yet
   (`docs/SECTION_CUT_GUI_QA.md`). Icon: `item-list-section-cut`.

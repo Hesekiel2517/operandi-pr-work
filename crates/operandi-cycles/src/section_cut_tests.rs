@@ -333,3 +333,25 @@ fn copies_are_cut_each_at_its_own_place() {
     let far = left.iter().flatten().map(|p| p.x).fold(f64::MIN, f64::max);
     close(far, 3.);
 }
+
+/// A pipe through a wall shows its own material across the wall's cut face,
+/// though neither lies inside the other (SCT-31).
+#[test]
+fn a_pipe_shows_where_it_runs_through_a_wall() {
+    let mut e = Editor::default();
+    let at = DVec3::new;
+    let wall = block(&mut e, at(-0.3, 0., -1.4), at(0.3, 2.2, 1.4));
+    let pipe = block(&mut e, at(-1.2, 1., -0.1), at(1.1, 1.14, 0.1));
+    cutter_box(&mut e, at(-0.7, -0.15, 0.05), at(5.5, 3., 3.5));
+    let meshes = scene_meshes(&e.scene).unwrap();
+    let of = |item: u64| -> Vec<RenderMesh> {
+        (meshes.iter())
+            .filter(|m| m.item_id == item)
+            .cloned()
+            .collect()
+    };
+    // The pipe's cut face and the whole end left of the box; none of it
+    // goes to the wall.
+    close(area_facing(&of(pipe), DVec3::Z), 2.3 * 0.14);
+    close(area_facing(&of(wall), DVec3::Z), 0.6 * (2.2 - 0.14));
+}
