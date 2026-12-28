@@ -576,292 +576,15 @@ impl Editor {
     }
     pub(crate) fn interactive_pen_command(&mut self, command: Command) -> Result<()> {
         match command {
-            Command::PenStart => {
-                if self.session.pen_draft.is_some() {
-                    return Ok(());
-                }
-                if self.selection_start.is_some() {
-                    return Err("Finish selection before Pen".into());
-                }
-                // Another open tool was dropped first by `tool_switch`.
-                if self.session.has_active_task() || self.i2_active() {
-                    return Err("Finish the current task before Pen".into());
-                }
-                self.scene.validate()?;
-                if self.scene.selection.mode != Mode::Polygon || self.spatial_falloff.is_some() {
-                    return Err("Pen requires Polygon mode without a falloff".into());
-                }
-                let item = self
-                    .scene
-                    .active()
-                    .filter(|i| self.scene.shows(i))
-                    .ok_or("Select a visible mesh for Pen")?;
-                if self.scene.world_matrix(item.id)?.determinant() == 0. {
-                    return Err("Pen needs an invertible mesh transform".into());
-                }
-                self.session.pen_draft = Some(PenDraft {
-                    target: item.id,
-                    points: Vec::new(),
-                    current: None,
-                    options: self.pen_options,
-                    strip_flipped: false,
-                    history: Vec::new(),
-                    refining: false,
-                    guessing: None,
-                });
-                Ok(())
-            }
-            Command::PenCapture(point) => {
-                if !point.is_finite() || point.abs().max_element() > 1e9 {
-                    return Err("Capture a finite point within the scene range".into());
-                }
-                // Constrain to Background: each new point lands on it.
-                let point = self.constrain_new_point(point)?;
-                let draft = self
-                    .session
-                    .pen_draft
-                    .as_mut()
-                    .ok_or("Activate Pen first")?;
-                // Points on top of each other are kept (pen-2026-11-05 rule 6).
-                if draft.points.len() >= 4096 {
-                    return Err("Pen keeps at most 4096 points".into());
-                }
-                if draft.strip_ended() {
-                    return Err(
-                        "This strip ends with its triangle; Shift+click starts a new strip".into(),
-                    );
-                }
-                // Make Quads: after the starting edge each click adds the
-                // point and its partner, closing one more quad (PEN-06).
-                let partner = draft
-                    .options
-                    .strip()
-                    .then(|| pen_strip_partner(&draft.points, point))
-                    .flatten();
-                // The partner lands on the background too (PMQ-Q5).
-                let partner = match partner {
-                    Some(p) if p.is_finite() => Some(self.constrain_strip_partner(point, p)?),
-                    other => other,
-                };
-                let draft = self
-                    .session
-                    .pen_draft
-                    .as_mut()
-                    .ok_or("Activate Pen first")?;
-                if partner.is_some_and(|p| !p.is_finite() || p.abs().max_element() > 1e9) {
-                    return Err("The strip's next point would leave the scene range".into());
-                }
-                // DPM-13: the click and the drag that may follow it are one
-                // undo step.
-                draft.remember();
-                draft.refining = true;
-                draft.guessing = None;
-                if let Some(partner) = partner {
-                    draft.points.extend([point, partner]);
-                    draft.current = Some(draft.points.len() - 2);
-                    draft.guessing = draft.current;
-                } else {
-                    // DPM-09: a new point goes right after the current one
-                    // (at the end while the last point is current). Strips
-                    // always grow at the end: their points come in pairs.
-                    let at = draft
-                        .current
-                        .map_or(draft.points.len(), |c| (c + 1).min(draft.points.len()));
-                    draft.points.insert(at, point);
-                    draft.current = Some(at);
-                }
-                Ok(())
-            }
-            Command::PenCaptureEnd(point) => {
-                if !point.is_finite() || point.abs().max_element() > 1e9 {
-                    return Err("Capture a finite point within the scene range".into());
-                }
-                let point = self.constrain_new_point(point)?;
-                let draft = self
-                    .session
-                    .pen_draft
-                    .as_mut()
-                    .ok_or("Activate Pen first")?;
-                if !draft.options.strip() {
-                    return Err("Ctrl+click ends a Make Quads strip; turn Make Quads on".into());
-                }
-                if draft.points.len() < 2 {
-                    return Err("Click the strip's starting edge (two points) first".into());
-                }
-                if draft.strip_ended() {
-                    return Err("This strip already ends with a triangle".into());
-                }
-                if draft.points.len() >= 4096 {
-                    return Err("Pen keeps at most 4096 points".into());
-                }
-                // A single point closes the strip's end with a triangle.
-                draft.guessing = None;
-                draft.remember();
-                draft.refining = true;
-                draft.points.push(point);
-                draft.current = Some(draft.points.len() - 1);
-                Ok(())
-            }
-            Command::PenSelect(index) => {
-                let draft = self
-                    .session
-                    .pen_draft
-                    .as_mut()
-                    .ok_or("Activate Pen first")?;
-                if index >= draft.points.len() {
-                    return Err("Current Point is outside the captured points".into());
-                }
-                draft.current = Some(index);
-                // Picking a point starts a new drag (a new undo step), and
-                // its partner stays where it is.
-                draft.refining = false;
-                draft.guessing = None;
-                Ok(())
-            }
-            Command::PenRefine(point) => {
-                if !point.is_finite() || point.abs().max_element() > 1e9 {
-                    return Err("Pen coordinates must be finite and in range".into());
-                }
-                let point = self.constrain_new_point(point)?;
-                let draft = self
-                    .session
-                    .pen_draft
-                    .as_ref()
-                    .ok_or("Activate Pen first")?;
-                let index = draft.current.ok_or("Capture a point before refinement")?;
-                if draft.points[index] == point {
-                    return Ok(());
-                }
-                // The drag right after a Make Quads click carries the
-                // click's partner along, guessed again from where the
-                // point is now (PMQ-Q4).
-                let partner = match draft.guessing {
-                    Some(at) if at == index && index + 1 < draft.points.len() => {
-                        match pen_strip_partner(&draft.points[..index], point) {
-                            Some(p) if p.is_finite() => {
-                                Some(self.constrain_strip_partner(point, p)?)
-                            }
-                            _ => None,
-                        }
-                    }
-                    _ => None,
-                }
-                .filter(|p| p.abs().max_element() <= 1e9);
-                let draft = self
-                    .session
-                    .pen_draft
-                    .as_mut()
-                    .ok_or("Activate Pen first")?;
-                // DPM-13: one undo step per drag, however many moves.
-                if !draft.refining {
-                    draft.remember();
-                    draft.refining = true;
-                }
-                draft.points[index] = point;
-                if let Some(partner) = partner {
-                    draft.points[index + 1] = partner;
-                }
-                Ok(())
-            }
-            Command::PenDelete { index, and_after } => {
-                let draft = self
-                    .session
-                    .pen_draft
-                    .as_mut()
-                    .ok_or("Activate Pen first")?;
-                if index >= draft.points.len() {
-                    return Err("No Pen point there to delete".into());
-                }
-                let range = draft.delete_range(index);
-                draft.remember();
-                draft.refining = false;
-                draft.guessing = None;
-                if and_after {
-                    draft.points.truncate(range.start);
-                } else {
-                    draft.points.drain(range.clone());
-                }
-                // The point before the gap is current, so the next Add
-                // click goes back where the deleted one was (DPM-T12).
-                draft.current = if draft.points.is_empty() {
-                    None
-                } else {
-                    Some(range.start.saturating_sub(1).min(draft.points.len() - 1))
-                };
-                Ok(())
-            }
-            Command::PenOptions(options) => {
-                options.validate()?;
-                let draft = self
-                    .session
-                    .pen_draft
-                    .as_mut()
-                    .ok_or("Activate Pen first")?;
-                // Strip points come in pairs; reading them another way
-                // mid-draft would scramble the polygon (provisional).
-                if !draft.points.is_empty() && options.strip() != draft.options.strip() {
-                    return Err(
-                        "Make Quads can't change mid-draft; Drop or Shift+click to start anew"
-                            .into(),
-                    );
-                }
-                draft.options = options;
-                // Kept for the next Pen session, like other tools' options.
-                self.pen_options = options;
-                Ok(())
-            }
-            Command::PenReverse => {
-                let draft = self
-                    .session
-                    .pen_draft
-                    .as_mut()
-                    .ok_or("Activate Pen first")?;
-                draft.refining = false;
-                draft.guessing = None;
-                if draft.options.strip() {
-                    draft.strip_flipped = !draft.strip_flipped;
-                    return Ok(());
-                }
-                draft.points.reverse();
-                // Earlier steps are in the old order: reverse them too, so
-                // Undo still takes back the last point added.
-                for (points, current) in &mut draft.history {
-                    let last = points.len().saturating_sub(1);
-                    points.reverse();
-                    *current = current.map(|i| last - i);
-                }
-                let last = draft.points.len().saturating_sub(1);
-                draft.current = draft.current.map(|i| last - i);
-                Ok(())
-            }
-            Command::Undo => {
-                let draft = self
-                    .session
-                    .pen_draft
-                    .as_mut()
-                    .ok_or("Activate Pen first")?;
-                draft.refining = false;
-                draft.guessing = None;
-                // DPM-13/T14: step back over the last add, drag or delete;
-                // a deleted point returns at its index.
-                if let Some((points, current)) = draft.history.pop() {
-                    draft.points = points;
-                    draft.current = current;
-                    return Ok(());
-                }
-                // A strip click took two points: undo takes both
-                // (provisional, PMQ-Q3).
-                let pair =
-                    draft.options.strip() && draft.points.len() >= 4 && draft.points.len() % 2 == 0;
-                if pair {
-                    draft.points.pop();
-                }
-                if draft.points.pop().is_none() {
-                    return Err("No captured Pen point to undo".into());
-                }
-                draft.current = draft.points.len().checked_sub(1);
-                Ok(())
-            }
+            Command::PenStart => self.start_pen(),
+            Command::PenCapture(point) => self.capture_pen_point(point),
+            Command::PenCaptureEnd(point) => self.end_pen_strip(point),
+            Command::PenSelect(index) => self.select_pen_point(index),
+            Command::PenRefine(point) => self.refine_pen_point(point),
+            Command::PenDelete { index, and_after } => self.delete_pen_point(index, and_after),
+            Command::PenOptions(options) => self.set_pen_options(options),
+            Command::PenReverse => self.reverse_pen(),
+            Command::Undo => self.undo_pen_point(),
             Command::Cancel => {
                 self.session.pen_draft = None;
                 Ok(())
@@ -869,6 +592,295 @@ impl Editor {
             Command::Drop => self.finish_interactive_pen(),
             _ => Err("Finish or Cancel the Pen draft before changing tools or selection".into()),
         }
+    }
+    /// Opens a Pen draft on the active mesh.
+    fn start_pen(&mut self) -> Result<()> {
+        if self.session.pen_draft.is_some() {
+            return Ok(());
+        }
+        if self.selection_start.is_some() {
+            return Err("Finish selection before Pen".into());
+        }
+        // Another open tool was dropped first by `tool_switch`.
+        if self.session.has_active_task() || self.i2_active() {
+            return Err("Finish the current task before Pen".into());
+        }
+        self.scene.validate()?;
+        if self.scene.selection.mode != Mode::Polygon || self.spatial_falloff.is_some() {
+            return Err("Pen requires Polygon mode without a falloff".into());
+        }
+        let item = self
+            .scene
+            .active()
+            .filter(|i| self.scene.shows(i))
+            .ok_or("Select a visible mesh for Pen")?;
+        if self.scene.world_matrix(item.id)?.determinant() == 0. {
+            return Err("Pen needs an invertible mesh transform".into());
+        }
+        self.session.pen_draft = Some(PenDraft {
+            target: item.id,
+            points: Vec::new(),
+            current: None,
+            options: self.pen_options,
+            strip_flipped: false,
+            history: Vec::new(),
+            refining: false,
+            guessing: None,
+        });
+        Ok(())
+    }
+    /// A click: a new point, or a Make Quads strip's next pair.
+    fn capture_pen_point(&mut self, point: DVec3) -> Result<()> {
+        if !point.is_finite() || point.abs().max_element() > 1e9 {
+            return Err("Capture a finite point within the scene range".into());
+        }
+        // Constrain to Background: each new point lands on it.
+        let point = self.constrain_new_point(point)?;
+        let draft = self
+            .session
+            .pen_draft
+            .as_mut()
+            .ok_or("Activate Pen first")?;
+        // Points on top of each other are kept (pen-2026-11-05 rule 6).
+        if draft.points.len() >= 4096 {
+            return Err("Pen keeps at most 4096 points".into());
+        }
+        if draft.strip_ended() {
+            return Err("This strip ends with its triangle; Shift+click starts a new strip".into());
+        }
+        // Make Quads: after the starting edge each click adds the
+        // point and its partner, closing one more quad (PEN-06).
+        let partner = draft
+            .options
+            .strip()
+            .then(|| pen_strip_partner(&draft.points, point))
+            .flatten();
+        // The partner lands on the background too (PMQ-Q5).
+        let partner = match partner {
+            Some(p) if p.is_finite() => Some(self.constrain_strip_partner(point, p)?),
+            other => other,
+        };
+        let draft = self
+            .session
+            .pen_draft
+            .as_mut()
+            .ok_or("Activate Pen first")?;
+        if partner.is_some_and(|p| !p.is_finite() || p.abs().max_element() > 1e9) {
+            return Err("The strip's next point would leave the scene range".into());
+        }
+        // DPM-13: the click and the drag that may follow it are one
+        // undo step.
+        draft.remember();
+        draft.refining = true;
+        draft.guessing = None;
+        if let Some(partner) = partner {
+            draft.points.extend([point, partner]);
+            draft.current = Some(draft.points.len() - 2);
+            draft.guessing = draft.current;
+        } else {
+            // DPM-09: a new point goes right after the current one
+            // (at the end while the last point is current). Strips
+            // always grow at the end: their points come in pairs.
+            let at = draft
+                .current
+                .map_or(draft.points.len(), |c| (c + 1).min(draft.points.len()));
+            draft.points.insert(at, point);
+            draft.current = Some(at);
+        }
+        Ok(())
+    }
+    /// Ctrl+click: one point ends a Make Quads strip with a triangle.
+    fn end_pen_strip(&mut self, point: DVec3) -> Result<()> {
+        if !point.is_finite() || point.abs().max_element() > 1e9 {
+            return Err("Capture a finite point within the scene range".into());
+        }
+        let point = self.constrain_new_point(point)?;
+        let draft = self
+            .session
+            .pen_draft
+            .as_mut()
+            .ok_or("Activate Pen first")?;
+        if !draft.options.strip() {
+            return Err("Ctrl+click ends a Make Quads strip; turn Make Quads on".into());
+        }
+        if draft.points.len() < 2 {
+            return Err("Click the strip's starting edge (two points) first".into());
+        }
+        if draft.strip_ended() {
+            return Err("This strip already ends with a triangle".into());
+        }
+        if draft.points.len() >= 4096 {
+            return Err("Pen keeps at most 4096 points".into());
+        }
+        // A single point closes the strip's end with a triangle.
+        draft.guessing = None;
+        draft.remember();
+        draft.refining = true;
+        draft.points.push(point);
+        draft.current = Some(draft.points.len() - 1);
+        Ok(())
+    }
+    /// Makes a captured point the current one.
+    fn select_pen_point(&mut self, index: usize) -> Result<()> {
+        let draft = self
+            .session
+            .pen_draft
+            .as_mut()
+            .ok_or("Activate Pen first")?;
+        if index >= draft.points.len() {
+            return Err("Current Point is outside the captured points".into());
+        }
+        draft.current = Some(index);
+        // Picking a point starts a new drag (a new undo step), and
+        // its partner stays where it is.
+        draft.refining = false;
+        draft.guessing = None;
+        Ok(())
+    }
+    /// A drag: moves the current point.
+    fn refine_pen_point(&mut self, point: DVec3) -> Result<()> {
+        if !point.is_finite() || point.abs().max_element() > 1e9 {
+            return Err("Pen coordinates must be finite and in range".into());
+        }
+        let point = self.constrain_new_point(point)?;
+        let draft = self
+            .session
+            .pen_draft
+            .as_ref()
+            .ok_or("Activate Pen first")?;
+        let index = draft.current.ok_or("Capture a point before refinement")?;
+        if draft.points[index] == point {
+            return Ok(());
+        }
+        // The drag right after a Make Quads click carries the
+        // click's partner along, guessed again from where the
+        // point is now (PMQ-Q4).
+        let partner = match draft.guessing {
+            Some(at) if at == index && index + 1 < draft.points.len() => {
+                match pen_strip_partner(&draft.points[..index], point) {
+                    Some(p) if p.is_finite() => Some(self.constrain_strip_partner(point, p)?),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+        .filter(|p| p.abs().max_element() <= 1e9);
+        let draft = self
+            .session
+            .pen_draft
+            .as_mut()
+            .ok_or("Activate Pen first")?;
+        // DPM-13: one undo step per drag, however many moves.
+        if !draft.refining {
+            draft.remember();
+            draft.refining = true;
+        }
+        draft.points[index] = point;
+        if let Some(partner) = partner {
+            draft.points[index + 1] = partner;
+        }
+        Ok(())
+    }
+    /// Deletes a point, or it and every one after it.
+    fn delete_pen_point(&mut self, index: usize, and_after: bool) -> Result<()> {
+        let draft = self
+            .session
+            .pen_draft
+            .as_mut()
+            .ok_or("Activate Pen first")?;
+        if index >= draft.points.len() {
+            return Err("No Pen point there to delete".into());
+        }
+        let range = draft.delete_range(index);
+        draft.remember();
+        draft.refining = false;
+        draft.guessing = None;
+        if and_after {
+            draft.points.truncate(range.start);
+        } else {
+            draft.points.drain(range.clone());
+        }
+        // The point before the gap is current, so the next Add
+        // click goes back where the deleted one was (DPM-T12).
+        draft.current = if draft.points.is_empty() {
+            None
+        } else {
+            Some(range.start.saturating_sub(1).min(draft.points.len() - 1))
+        };
+        Ok(())
+    }
+    /// Changes the draft's options, and the next session's.
+    fn set_pen_options(&mut self, options: PenOptions) -> Result<()> {
+        options.validate()?;
+        let draft = self
+            .session
+            .pen_draft
+            .as_mut()
+            .ok_or("Activate Pen first")?;
+        // Strip points come in pairs; reading them another way
+        // mid-draft would scramble the polygon (provisional).
+        if !draft.points.is_empty() && options.strip() != draft.options.strip() {
+            return Err(
+                "Make Quads can't change mid-draft; Drop or Shift+click to start anew".into(),
+            );
+        }
+        draft.options = options;
+        // Kept for the next Pen session, like other tools' options.
+        self.pen_options = options;
+        Ok(())
+    }
+    /// Reverse: the points in the other order, or a strip turned over.
+    fn reverse_pen(&mut self) -> Result<()> {
+        let draft = self
+            .session
+            .pen_draft
+            .as_mut()
+            .ok_or("Activate Pen first")?;
+        draft.refining = false;
+        draft.guessing = None;
+        if draft.options.strip() {
+            draft.strip_flipped = !draft.strip_flipped;
+            return Ok(());
+        }
+        draft.points.reverse();
+        // Earlier steps are in the old order: reverse them too, so
+        // Undo still takes back the last point added.
+        for (points, current) in &mut draft.history {
+            let last = points.len().saturating_sub(1);
+            points.reverse();
+            *current = current.map(|i| last - i);
+        }
+        let last = draft.points.len().saturating_sub(1);
+        draft.current = draft.current.map(|i| last - i);
+        Ok(())
+    }
+    /// Undo inside the draft: one add, drag or delete back.
+    fn undo_pen_point(&mut self) -> Result<()> {
+        let draft = self
+            .session
+            .pen_draft
+            .as_mut()
+            .ok_or("Activate Pen first")?;
+        draft.refining = false;
+        draft.guessing = None;
+        // DPM-13/T14: step back over the last add, drag or delete;
+        // a deleted point returns at its index.
+        if let Some((points, current)) = draft.history.pop() {
+            draft.points = points;
+            draft.current = current;
+            return Ok(());
+        }
+        // A strip click took two points: undo takes both
+        // (provisional, PMQ-Q3).
+        let pair = draft.options.strip() && draft.points.len() >= 4 && draft.points.len() % 2 == 0;
+        if pair {
+            draft.points.pop();
+        }
+        if draft.points.pop().is_none() {
+            return Err("No captured Pen point to undo".into());
+        }
+        draft.current = draft.points.len().checked_sub(1);
+        Ok(())
     }
     fn finish_interactive_pen(&mut self) -> Result<()> {
         let draft = self
