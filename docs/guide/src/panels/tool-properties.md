@@ -131,6 +131,10 @@ for typing wherever you move the mouse, so you can move it out of the way
 to see the number. **Enter** or **Tab** accepts it, **Esc** puts the old
 value back, and a click elsewhere accepts it too.
 
+A tap of Space can drop the tool and change the selection mode instead: set
+**Space Bar** in **Edit > Preferences > Input**, under **Keys** (see
+[Selection modes](../selection/selection-modes.md#space-for-the-selection-modes)).
+
 Space is only the default key. To use another, change **Mini Properties**
 in **Edit > Input Map…**; Space is then free for any
 other action, such as **Select Next Mode**. The first time Space opens
