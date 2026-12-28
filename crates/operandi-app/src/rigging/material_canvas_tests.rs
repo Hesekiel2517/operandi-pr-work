@@ -350,3 +350,74 @@ fn a_large_graph_is_laid_out_once_not_every_frame() {
     assert!(node(&model(&mut app), "free:Mix").selected);
     assert_eq!(kept(&app), first);
 }
+
+#[test]
+fn a_graph_is_the_same_after_save_and_reopen() {
+    const BRICK: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/materialx-examples/StandardSurface/standard_surface_brick_procedural.mtlx"
+    );
+    let shown = |app: &mut Operandi| {
+        let graphs = &app.editor.scene.shader_tree.node_graphs.graphs;
+        let id = graphs.last().expect("a graph").id;
+        app.execute(&format!("operandi.graph.openLevel level:mtlx:{id}"));
+        let mut all = vec![];
+        for inside in [false, true] {
+            if inside {
+                app.material_go_in("group:NG_BrickPattern");
+            }
+            let m = model(app);
+            let boxes = m.boxes.iter().map(|b| {
+                let ports: Vec<_> = b.ports.iter().map(|p| (&p.name, &p.label)).collect();
+                format!("{} {:?} {ports:?}", b.id.0, b.page_rect())
+            });
+            all.push(boxes.collect::<Vec<_>>());
+            all.push(vec![format!("{} wires", m.wires.len())]);
+        }
+        all
+    };
+    let mut app = box_app();
+    app.execute(&format!("operandi.materialx.import filename:\"{BRICK}\""));
+    let before = shown(&mut app);
+    let dir = std::env::temp_dir().join(format!("material-level-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("brick.opscene");
+    assert!(app.save(file.clone()), "{}", app.status);
+    let mut again = Operandi::empty();
+    again.open(file);
+    let after = shown(&mut again);
+    std::fs::remove_dir_all(&dir).unwrap();
+    for (a, b) in before.iter().flatten().zip(after.iter().flatten()) {
+        assert_eq!(a, b);
+    }
+    assert_eq!(before, after);
+}
+
+#[test]
+fn another_scene_with_the_same_ids_shows_its_own_graph() {
+    let (mut app, id) = app();
+    let level = app.material_level().unwrap();
+    assert!(
+        level
+            .graph
+            .nodes
+            .iter()
+            .any(|n| n.key.to_string() == "free:Mix")
+    );
+    // Ids and the edit count restart with each scene, so another scene can
+    // have a graph with this id at this very count.
+    let graphs = &mut app.editor.scene.shader_tree.node_graphs.graphs;
+    let graph = graphs.iter_mut().find(|g| g.id == id).unwrap();
+    let own = graph.materialx.as_ref().unwrap();
+    let text = own.text.replace("\"Mix\"", "\"Other\"");
+    let other = MaterialXGraph::new(&own.material, own.folder.as_ref(), text);
+    graph.materialx = Some(other);
+    let level = app.material_level().unwrap();
+    assert!(
+        level
+            .graph
+            .nodes
+            .iter()
+            .any(|n| n.key.to_string() == "free:Other")
+    );
+}

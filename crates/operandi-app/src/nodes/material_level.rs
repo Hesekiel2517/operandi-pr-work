@@ -50,8 +50,10 @@ pub(crate) struct MaterialLevel {
     pub(crate) shell: LevelShell,
     /// The level the selection belongs to; another one starts afresh.
     address: String,
-    /// The level as last read, and the editor revision it was read at.
-    read: Option<(u64, Arc<GraphLevel>)>,
+    /// The level as last read, and the graph it was read from. Ids and the
+    /// editor's revision both restart with a scene, so neither can tell
+    /// that another scene's graph is shown now.
+    read: Option<(StoredGraph, Arc<GraphLevel>)>,
     /// The boxes and wires drawn from that reading, with nothing selected:
     /// a large graph isn't laid out again every frame. The theme's text
     /// colour is live, so another one draws it afresh.
@@ -421,10 +423,10 @@ impl GraphWindow {
 }
 
 impl Operandi {
-    /// The level the graph window shows, read again only after an edit. A
+    /// The level the graph window shows, read again only when the graph or
+    /// the layers using it change. A
     /// group that's gone takes the window back to the graph's top.
     pub(crate) fn material_level(&mut self) -> Result<Arc<GraphLevel>, String> {
-        let revision = self.editor.revision;
         let tree = &self.editor.scene.shader_tree;
         let w = &mut self.graph_window;
         let graph = w.graph.ok_or("No graph is shown")?;
@@ -432,8 +434,10 @@ impl Operandi {
         if w.level.address != at {
             w.level = MaterialLevel::fresh(&w.level.shell, at);
         }
-        if let Some((r, level)) = &w.level.read
-            && *r == revision
+        let stored = tree.node_graphs.get(graph);
+        if let Some((of, level)) = &w.level.read
+            && stored == Some(of)
+            && level.used_by == mtlx_graph::used_by(tree, graph)
         {
             return Ok(level.clone());
         }
@@ -448,7 +452,7 @@ impl Operandi {
             other => other?,
         };
         let level = Arc::new(level);
-        w.level.read = Some((revision, level.clone()));
+        w.level.read = stored.map(|g| (g.clone(), level.clone()));
         Ok(level)
     }
 }
