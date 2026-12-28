@@ -27,6 +27,8 @@ edits.
   and pivots.
 - `last_mesh.rs`: with nothing selected, the last selected mesh stays
   active.
+- `new_ids.rs`: where a link to an old id points once one scene's items
+  joined another (import, presets).
 - `statistics.rs`, `statistics_edit.rs`: the Statistics panel's counts
   and its +/− commands.
 - `vertex_map_order.rs`: the order of a mesh's vertex maps (a file's, or
