@@ -141,20 +141,47 @@ fn samples(image: &Image) -> Vec<([f64; 3], [f64; 3])> {
     out
 }
 
-/// Whether `want` changes within two pixels of `at`, so that a renderer that
-/// smooths its edges may draw something in between there.
-fn by_an_edge(at: [f64; 3], want: &impl Fn([f64; 3]) -> f64) -> bool {
-    let two = 4. * (EYE - FACE) * view().half_height_tan / f64::from(SIZE[1]);
-    let [x, y, z] = at;
-    [-two, 0., two]
-        .iter()
-        .flat_map(|dx| [-two, 0., two].map(|dy| [x + dx, y + dy, z]))
-        .any(|near| (want(near) - want(at)).abs() > NEAR)
+/// How far 3Delight smooths a picture, in pixels (the spread of a bell
+/// curve), from the edge between black and white it drew: 0.13, 0.47 and
+/// 0.86 at half a pixel before it, on it and half after.
+const DELIGHT_SOFTNESS: f64 = 0.46;
+
+/// How far the renderer smooths a picture. Storm and Arnold go from 0 to 1
+/// within a pixel.
+fn softness() -> f64 {
+    match std::env::var("OPERANDI_PATTERN_RENDERER").as_deref() {
+        Ok("3delight") => DELIGHT_SOFTNESS,
+        _ => 0.,
+    }
+}
+
+/// `want` at `at` on the wall, as a renderer that smooths by `soft` pixels
+/// shows it.
+fn smoothed(want: impl Fn([f64; 3]) -> f64, [x, y, z]: [f64; 3], soft: f64) -> f64 {
+    /// Steps each way, and how many go to a spread.
+    const REACH: i32 = 15;
+    const FINE: f64 = 5.;
+    if soft == 0. {
+        return want([x, y, z]);
+    }
+    let pixel = 2. * (EYE - FACE) * view().half_height_tan / f64::from(SIZE[1]);
+    let (mut total, mut weight) = (0., 0.);
+    for i in -REACH..=REACH {
+        for j in -REACH..=REACH {
+            let [a, b] = [i, j].map(|k| f64::from(k) / FINE);
+            let k = (-(a * a + b * b) / 2.).exp();
+            let step = soft * pixel;
+            total += k * want([x + a * step, y + b * step, z]);
+            weight += k;
+        }
+    }
+    total / weight
 }
 
 /// What is wrong where `want` isn't drawn at nearly every sample: Storm
 /// smooths the edges, so a few may be on one.
 fn fault(what: &str, image: &Image, want: impl Fn([f64; 3]) -> f64) -> Option<String> {
+    let want = |at| smoothed(&want, at, softness());
     let all = samples(image);
     let off: Vec<_> = all
         .iter()
@@ -167,13 +194,11 @@ fn fault(what: &str, image: &Image, want: impl Fn([f64; 3]) -> f64) -> Option<St
         values().fold(f64::MIN, f64::max),
     );
     assert!(high - low > 0.2, "{what} is flat here: a test of nothing");
-    let inside = off.iter().filter(|(at, ..)| !by_an_edge(*at, &want));
     (off.len() * 20 > all.len()).then(|| {
         format!(
-            "{what}: {} of {} are off, {} of them away from any edge: {:.3?}",
+            "{what}: {} of {} are off: {:.3?}",
             off.len(),
             all.len(),
-            inside.count(),
             &off[..off.len().min(5)]
         )
     })
@@ -248,7 +273,7 @@ fn storm_draws_random_patterns_as_light_and_as_varied() {
         let all = samples(&image);
         let want = look(
             all.iter()
-                .map(|(at, _)| pattern.value(2, *at).clamp(0., 1.))
+                .map(|(at, _)| smoothed(|at| pattern.value(2, at).clamp(0., 1.), *at, softness()))
                 .collect(),
         );
         let got = look(all.iter().map(|(_, c)| c[0]).collect());
@@ -508,4 +533,23 @@ fn storm_draws_baked_occlusion_darker_near_a_corner() {
         .collect();
     assert!(open > 0.97, "{open} {notes:?} {rings:?}");
     assert!((0.3..0.9).contains(&dark), "{dark} {notes:?} {rings:?}");
+}
+
+/// What 3Delight 2.9.223 drew of the checker, near its edges.
+#[test]
+fn softness_explains_what_3delight_draws_at_an_edge() {
+    let checker = Procedural::new(ProceduralKind::Checker).pattern;
+    let want = |at| checker.value(2, at).clamp(0., 1.);
+    for (at, sharp, drawn) in [
+        ([-0.968, 1.318, FACE], 1.000, 0.941),
+        ([-0.478, 1.318, FACE], 0.024, 0.107),
+        ([1.482, 1.318, FACE], 0.912, 0.848),
+        ([-0.478, 1.155, FACE], 0.024, 0.111),
+        ([1.482, 1.155, FACE], 0.912, 0.855),
+    ] {
+        let soft = smoothed(want, at, DELIGHT_SOFTNESS);
+        assert!((want(at) - sharp).abs() < 0.01, "{at:?}: {}", want(at));
+        // Its picture is grainy: plain white came out 0.987 to 1.007.
+        assert!((soft - drawn).abs() < NEAR + 0.01, "{at:?}: {soft} {drawn}");
+    }
 }
