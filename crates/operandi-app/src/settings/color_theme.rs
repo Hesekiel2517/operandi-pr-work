@@ -670,6 +670,8 @@ mod tests {
             let expected = match entry.id {
                 Panel => parse_hex("#102030").unwrap(),
                 id if id.follows_accent_by_default() => parse_hex("#f49c1c").unwrap(),
+                // Unnamed in the file, so it follows the scheme's selection.
+                FalloffWarm => theme::color(Selection),
                 _ => entry.classic_default,
             };
             assert_eq!(theme::color(entry.id), expected, "{}", entry.key);
