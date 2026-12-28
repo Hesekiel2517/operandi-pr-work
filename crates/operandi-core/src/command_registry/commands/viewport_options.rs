@@ -260,6 +260,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .query()
         .ui()
         .example("view3d.showDistortion true"),
+    script("operandi.view3d.showChecker", ViewportOptions, "Show UV Checker in the active view: a numbered check through the selected UV map; ? reads it.")
+        .operandi()
+        .args(&[arg("value", BOOL, N), opt("bgmesh", INT, N, Some("0"))])
+        .query()
+        .ui()
+        .example("operandi.view3d.showChecker true"),
     script("view3d.sameAsActive", ViewportOptions, "Viewport Properties setting of the active view; ? reads it.")
         .args(&[arg("value", TEXT, N), opt("bgmesh", INT, N, Some("0"))])
         .query()

@@ -2,9 +2,9 @@
 //! to right at the header's right end: Lock (flat views only), Pan, Rotate, Zoom, Maximise/Restore
 //! and the Viewport Properties gear. At the left, after the Display menu:
 //! one Transparency pop-up button (HT-1, replacing XR-1's three), a small
-//! separator (HT-2) and the view toggles (HT-3, HT-5, HT-6): Show
-//! Weightmaps, Show Edge Weights, Show UV Distortion, Show Locators, Make
-//! Inactive Invisible, Make Inactive Same As Active.
+//! separator (HT-2), one Analysis pop-up button (weights, UVs, curvature;
+//! viewport_buttons/analysis.rs) and the view toggles (HT-3): Show
+//! Locators, Make Inactive Invisible, Make Inactive Same As Active.
 //!
 //! Maximise shows one view of a view group (the main window's views, or a
 //! torn-off window's) alone in the group's frame; the layout tree is left
@@ -100,7 +100,10 @@ pub enum Corner {
     /// meshes between Normal and the last mode, hold or right-click opens
     /// the list; Alt for the inactive meshes (UIC-27).
     Transparency,
-    /// An on/off view toggle after the separator (HT-3).
+    /// The Analysis pop-up button after the separator (Jason, 2026-12-28):
+    /// a click toggles its whole set, hold or right-click opens the list.
+    Analysis,
+    /// An on/off view toggle (HT-3).
     Toggle(ViewToggle),
 }
 
@@ -109,49 +112,26 @@ pub enum Corner {
 /// (UIC-223).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ViewToggle {
-    /// HT-5 Show Weightmaps.
-    Weights,
-    /// Show Edge Weights (Jason, 2026-12-22), next to the weight maps.
-    EdgeWeights,
-    /// HT-6 Show UV Distortion.
-    Distortion,
     Locators,
     InactiveInvisible,
     SameAsActive,
 }
 
 impl ViewToggle {
-    pub const ALL: [ViewToggle; 6] = [
-        ViewToggle::Weights,
-        ViewToggle::EdgeWeights,
-        ViewToggle::Distortion,
+    pub const ALL: [ViewToggle; 3] = [
         ViewToggle::Locators,
         ViewToggle::InactiveInvisible,
         ViewToggle::SameAsActive,
     ];
-    /// The toggles a header with `width` points left after its menus shows,
-    /// or `None` when the group doesn't fit. Edge Weights is the first to
-    /// go, alone, so the others stay in views as narrow as before it came
-    /// (it keeps its Viewport Properties row).
-    fn fitting(width: f32) -> Option<Vec<ViewToggle>> {
-        let group = |toggles: usize| {
-            (1 + toggles) as f32 * (BUTTON + GAP) + GROUP_GAP + SEPARATOR_GAP * 2. + 1.
-        };
-        let without = Self::ALL.into_iter().filter(|&t| t != Self::EdgeWeights);
-        if width >= group(Self::ALL.len()) {
-            Some(Self::ALL.to_vec())
-        } else if width >= group(Self::ALL.len() - 1) {
-            Some(without.collect())
-        } else {
-            None
-        }
+    /// Whether a header with `width` points left after its menus has room
+    /// for the group: Transparency, the separator, Analysis and the toggles.
+    fn group_fits(width: f32) -> bool {
+        let buttons = (2 + Self::ALL.len()) as f32;
+        width >= buttons * (BUTTON + GAP) + GROUP_GAP + SEPARATOR_GAP * 2. + 1.
     }
     /// The command it runs (`<command> true|false`).
     pub fn command(self) -> &'static str {
         match self {
-            ViewToggle::Weights => "view3d.showweights",
-            ViewToggle::EdgeWeights => "operandi.view3d.showEdgeWeights",
-            ViewToggle::Distortion => "view3d.showDistortion",
             ViewToggle::Locators => "view3d.showLocators",
             ViewToggle::InactiveInvisible => "view3d.inactiveInvisible",
             ViewToggle::SameAsActive => "view3d.sameAsActive",
@@ -159,13 +139,6 @@ impl ViewToggle {
     }
     fn tip(self) -> &'static str {
         match self {
-            ViewToggle::Weights => "Show Weightmaps: colour meshes by the selected weight map",
-            ViewToggle::EdgeWeights => {
-                "Show Edge Weights: colour edges that carry a subdivision weight"
-            }
-            ViewToggle::Distortion => {
-                "Show UV Distortion: colour polygons by UV stretch in the selected UV map"
-            }
             ViewToggle::Locators => "Show Locators: draw group locators in this view",
             ViewToggle::InactiveInvisible => {
                 "Make Inactive Invisible: hide meshes that aren't active"
@@ -179,9 +152,6 @@ impl ViewToggle {
     /// two always agree), for the tooltip's key hint.
     fn label(self) -> &'static str {
         match self {
-            ViewToggle::Weights => "Show Weightmaps",
-            ViewToggle::EdgeWeights => "Show Edge Weights",
-            ViewToggle::Distortion => "Show UV Distortion",
             ViewToggle::Locators => "Show Locators",
             ViewToggle::InactiveInvisible => "Make Inactive Invisible",
             ViewToggle::SameAsActive => "Make Inactive Same As Active",
@@ -189,24 +159,23 @@ impl ViewToggle {
     }
     fn glyph(self) -> Glyph {
         match self {
-            ViewToggle::Weights => Glyph::Weights,
-            ViewToggle::EdgeWeights => Glyph::EdgeWeights,
-            ViewToggle::Distortion => Glyph::Distortion,
             ViewToggle::Locators => Glyph::Locators,
             ViewToggle::InactiveInvisible => Glyph::InactiveInvisible,
             ViewToggle::SameAsActive => Glyph::SameAsActive,
         }
     }
-    /// Why the toggle is greyed, if it is: the two tints colour fills, so
-    /// not with the Wireframe style (like the Transparency button).
-    pub fn unavailable(self, settings: &view_display::Settings) -> Option<&'static str> {
-        match self {
-            ViewToggle::Weights | ViewToggle::Distortion => {
-                transparency_unavailable(settings, false)
-            }
-            _ => None,
-        }
-    }
+}
+
+/// Whether a press this frame landed outside a pop-up button and its open
+/// list. Read from the events: a click that starts and ends within one slow
+/// frame leaves no press origin behind.
+fn pressed_away(ctx: &Context, button: Rect, list: Option<Rect>) -> bool {
+    ctx.input(|i| {
+        i.events.iter().any(|e| {
+            matches!(e, Event::PointerButton { pos, pressed: true, .. }
+                if !button.contains(*pos) && !list.is_some_and(|r| r.contains(*pos)))
+        })
+    })
 }
 
 /// The Transparency button's open list (HT-1).
@@ -221,9 +190,9 @@ pub struct TransparencyList {
     pub rect: Option<Rect>,
 }
 
-/// A press on the Transparency button, while it is down.
+/// A press on a pop-up button (Transparency, Analysis), while it is down.
 #[derive(Clone, Copy, Debug)]
-struct TransparencyPress {
+struct ListPress {
     view: u32,
     start: f64,
     /// The press opened (or closed) the list, so its release isn't a
@@ -242,6 +211,7 @@ impl Corner {
             | Corner::Maximize
             | Corner::Properties
             | Corner::Transparency
+            | Corner::Analysis
             | Corner::Toggle(_) => None,
         }
     }
@@ -315,11 +285,21 @@ pub struct CornerState {
     pub properties: viewport_properties::Popover,
     /// The Transparency button's list, while open (HT-1).
     pub transparency_list: Option<TransparencyList>,
-    transparency_press: Option<TransparencyPress>,
+    transparency_press: Option<ListPress>,
     /// Each view's last non-Normal mode, active then inactive meshes: what
     /// a quick click on the Transparency button goes back to (X-Ray until
     /// one is used).
     pub last_transparency: BTreeMap<u32, [TransparencyMode; 2]>,
+    /// The Analysis button: its list, and the set a click brings back.
+    pub analysis: AnalysisState,
+}
+
+impl CornerState {
+    /// Closes `view`'s pop-up button lists (their buttons aren't drawn).
+    fn close_lists(&mut self, view: u32) {
+        self.transparency_list.take_if(|l| l.view == view);
+        self.analysis.list.take_if(|l| l.view == view);
+    }
 }
 
 impl Operandi {
@@ -446,16 +426,13 @@ impl Operandi {
                 if fits(ui, 90.) {
                     hits.push(self.display_menu(ui));
                 }
-                // N17/HT-1..3: the Transparency button, a small separator
-                // and the view toggles, right after the Display menu
-                // and a little apart from it; they drop out together, before
-                // the menus, when there isn't room.
-                let toggles = ViewToggle::fitting(ui.available_width());
-                let mut drawn = false;
-                if header.width() >= TRANSPARENCY_MIN_HEADER
-                    && let Some(toggles) = toggles
-                {
-                    drawn = true;
+                // N17/HT-1..3: the Transparency button, a small separator,
+                // the Analysis button and the view toggles, right after the
+                // Display menu and a little apart from it; they drop out
+                // together, before the menus, when there isn't room.
+                let drawn = header.width() >= TRANSPARENCY_MIN_HEADER
+                    && ViewToggle::group_fits(ui.available_width());
+                if drawn {
                     // The group's own spacing is GAP, like the corner
                     // buttons'.
                     let spacing = ui.spacing().item_spacing.x;
@@ -474,7 +451,11 @@ impl Operandi {
                         theme::viewport::header_border(),
                     );
                     ui.add_space(SEPARATOR_GAP);
-                    for toggle in toggles {
+                    let rect = header_slot(ui);
+                    self.corner.rects.insert((view, Corner::Analysis), rect);
+                    hits.push(rect);
+                    self.analysis_button(ui, view, rect, &mut hits);
+                    for toggle in ViewToggle::ALL {
                         let rect = header_slot(ui);
                         let button = Corner::Toggle(toggle);
                         self.corner.rects.insert((view, button), rect);
@@ -483,14 +464,8 @@ impl Operandi {
                     }
                     ui.spacing_mut().item_spacing.x = spacing;
                 }
-                if !drawn
-                    && self
-                        .corner
-                        .transparency_list
-                        .as_ref()
-                        .is_some_and(|l| l.view == view)
-                {
-                    self.corner.transparency_list = None;
+                if !drawn {
+                    self.corner.close_lists(view);
                 }
             },
         );
@@ -612,8 +587,8 @@ impl Operandi {
                 Glyph::Maximize,
                 format!("Maximise viewport{}", self.maximize_shortcut_hint()),
             ),
-            Corner::Lock | Corner::Transparency | Corner::Toggle(_) => {
-                unreachable!("drawn by lock_, transparency_ and toggle_button")
+            Corner::Lock | Corner::Transparency | Corner::Analysis | Corner::Toggle(_) => {
+                unreachable!("drawn by lock_, transparency_, analysis_ and toggle_button")
             }
         };
         paint_button(ui, rect, glyph, &response, lit, true);
@@ -628,6 +603,7 @@ impl Operandi {
                 | Corner::Rotate
                 | Corner::Zoom
                 | Corner::Transparency
+                | Corner::Analysis
                 | Corner::Toggle(_) => {}
             }
         }
@@ -749,6 +725,7 @@ pub fn hovered_view_action(action: &str) -> bool {
         )
         || transparency_for_action(action).is_some()
         || action.eq_ignore_ascii_case(TOGGLE_XRAY)
+        || action.eq_ignore_ascii_case(TOGGLE_ANALYSIS)
         || action.eq_ignore_ascii_case(view_lock::COMMAND)
 }
 
@@ -835,6 +812,10 @@ fn hint(bindings: &BTreeMap<String, String>, actions: &[&str]) -> String {
         format!(" ({})", keys.join(", "))
     }
 }
+
+#[path = "viewport_buttons/analysis.rs"]
+mod analysis;
+pub use analysis::{AnalysisState, TOGGLE_ANALYSIS};
 
 #[path = "viewport_buttons/transparency.rs"]
 mod transparency;

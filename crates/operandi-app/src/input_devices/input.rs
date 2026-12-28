@@ -383,6 +383,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (crate::viewport_buttons::TRANSPARENCY_ACTIONS[4], ""),
     (crate::viewport_buttons::TRANSPARENCY_ACTIONS[5], ""),
     (crate::viewport_buttons::TOGGLE_XRAY, ""),
+    // The Analysis button's click, unbound too.
+    (crate::viewport_buttons::TOGGLE_ANALYSIS, ""),
     // OST-02: unbound; the user gives it any key.
     (crate::viewport_properties::TOGGLE_ORBIT_SELECTED, ""),
     ("New Mesh", "N"),

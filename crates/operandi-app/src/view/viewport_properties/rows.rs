@@ -518,7 +518,7 @@ fn active_tab() -> panel::Tab {
     active_shading.push(check(
         key::UV_SEAMS,
         "Show UV Boundaries",
-        "Edges where the first UV map's islands break (whole view)",
+        "Edges where the selected UV map's islands break (whole view)",
     ));
     // HT-5/HT-6: the header buttons' settings, whole view like the above.
     active_shading.push(check(
@@ -535,6 +535,11 @@ fn active_tab() -> panel::Tab {
         key::DISTORTION,
         "Show UV Distortion",
         "Colour polygons by UV stretch in the selected UV map (whole view)",
+    ));
+    active_shading.push(check(
+        key::CHECKER,
+        "Show UV Checker",
+        "A numbered check through the selected UV map: stretched UVs show as stretched squares (whole view)",
     ));
     PanelTab::new(
         Tab::Active.label(),
@@ -655,6 +660,7 @@ pub(super) fn panel_values(
         (key::UV_SEAMS, d.uv_seams),
         (key::WEIGHTS, d.weights),
         (key::DISTORTION, d.distortion),
+        (key::CHECKER, d.checker),
         (key::EDGE_WEIGHTS, d.edge_weights),
         (key::SAME_AS_ACTIVE, d.inactive_same_as_active),
         (key::INVISIBLE, d.inactive_invisible),
@@ -860,6 +866,7 @@ pub(super) fn apply_value(
         key::UV_SEAMS => d.uv_seams = flag(values),
         key::WEIGHTS => d.weights = flag(values),
         key::DISTORTION => d.distortion = flag(values),
+        key::CHECKER => d.checker = flag(values),
         key::EDGE_WEIGHTS => d.edge_weights = flag(values),
         key::SAME_AS_ACTIVE => d.inactive_same_as_active = flag(values),
         key::INVISIBLE => d.inactive_invisible = flag(values),
