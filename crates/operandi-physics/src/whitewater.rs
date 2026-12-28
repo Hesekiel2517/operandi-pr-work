@@ -66,6 +66,16 @@ pub const KIND: &str = "kind";
 /// changes: the solver never reads it.
 pub const SCALE: &str = "scale";
 
+/// The value that says how far below the liquid's surface a whitewater
+/// particle is, in metres: 0 at the surface, below 0 in the air. It
+/// reaches only a few voxels either way ([`DEPTH_REACH`]); further away
+/// it reads that limit. Written each frame, and only for a whitewater
+/// whose rules read it. *Provisional* (PHYS-Q27).
+pub const DEPTH: &str = "depth";
+
+/// How many voxels of the liquid [`DEPTH`] reaches either way.
+pub const DEPTH_REACH: f32 = crate::whitewater_field::REACH as f32 + 0.5;
+
 /// What a whitewater particle is now. It changes as the particle moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WhitewaterKind {
@@ -411,6 +421,10 @@ pub struct BodyPush {
 /// For a world point inside a body that moves: where it is pushed out.
 pub type WhitewaterPush<'a> = dyn Fn(Vec3) -> Option<BodyPush> + Sync + 'a;
 
+/// Where the way between two world points first meets a body's surface:
+/// the surface's normal there, facing the first point.
+pub type WhitewaterCrossing<'a> = dyn Fn(Vec3, Vec3) -> Option<Vec3> + Sync + 'a;
+
 /// What whitewater moves in beside the liquid.
 #[derive(Clone, Copy)]
 pub struct WhitewaterWorld<'a> {
@@ -426,8 +440,14 @@ pub struct WhitewaterWorld<'a> {
     /// leaves the particle to `bodies` (spray is gone, foam and bubbles
     /// stay before it).
     pub push: Option<&'a WhitewaterPush<'a>>,
+    /// Where a particle's way through a step meets a body's surface: a
+    /// thin wall it would have gone through. `None` leaves it to
+    /// `bodies`.
+    pub crosses: Option<&'a WhitewaterCrossing<'a>>,
     /// Forces on spray and bubbles (foam rides the liquid).
     pub(crate) forces: Option<WhitewaterForces<'a>>,
+    /// Whether to write each particle's [`DEPTH`] value.
+    pub read_depth: bool,
 }
 
 impl WhitewaterWorld<'_> {
@@ -438,7 +458,9 @@ impl WhitewaterWorld<'_> {
             gravity,
             bodies: None,
             push: None,
+            crosses: None,
             forces: None,
+            read_depth: false,
         }
     }
 }
@@ -551,7 +573,7 @@ impl Around<'_> {
     /// were before it.
     fn out_of_bodies(&self, from: Vec3, p: &mut Vec3, v: &mut Vec3, kind: WhitewaterKind) -> bool {
         let Some(inside) = self.world.bodies.filter(|inside| inside(*p)) else {
-            return true;
+            return self.not_through(from, p, v, kind);
         };
         if let Some(out) = self.world.push.and_then(|push| push(*p)) {
             // A moving body pushes it ahead: on its surface, moving with
@@ -568,6 +590,32 @@ impl Around<'_> {
         }
         *p = from;
         *v = [0.0; 3];
+        true
+    }
+
+    /// Keeps a particle that moved from `from` to `p` from going through
+    /// a body's thin wall; false when it is gone. Spray lands on the
+    /// wall and is gone; foam and bubbles slide along it, or stay before
+    /// it where sliding would take them through too.
+    fn not_through(&self, from: Vec3, p: &mut Vec3, v: &mut Vec3, kind: WhitewaterKind) -> bool {
+        let Some(crosses) = self.world.crosses else {
+            return true;
+        };
+        let Some(normal) = crosses(from, *p) else {
+            return true;
+        };
+        if kind == WhitewaterKind::Spray {
+            return false;
+        }
+        let way = [0, 1, 2].map(|a| p[a] - from[a]);
+        let (into, against) = (dot(way, normal).min(0.0), dot(*v, normal).min(0.0));
+        let slid = [0, 1, 2].map(|a| from[a] + way[a] - into * normal[a]);
+        *p = if crosses(from, slid).is_some() {
+            from
+        } else {
+            slid
+        };
+        *v = [0, 1, 2].map(|a| v[a] - against * normal[a]);
         true
     }
 
@@ -700,6 +748,12 @@ impl Around<'_> {
                 if self.world.bodies.is_some_and(|inside| inside(position)) {
                     continue;
                 }
+                // Not on the far side of a thin wall from the voxel's
+                // liquid, as where a glass's wall goes through the voxel.
+                let held = field.centre(i);
+                if (self.world.crosses).is_some_and(|crosses| crosses(held, position).is_some()) {
+                    continue;
+                }
                 // The way along the liquid can end past a wall: there
                 // the particle does what one that moved there does.
                 let kind = kind_at(field.depth_at(position));
@@ -748,4 +802,25 @@ pub fn whitewater_step(
     };
     around.advect(dt, frame, state);
     around.emit(dt, frame as u64, state);
+    if world.read_depth {
+        mark_depths(field.as_ref(), liquid, state);
+    }
+}
+
+/// Writes each particle's [`DEPTH`]: how far below the liquid's surface
+/// it is, in metres, within [`DEPTH_REACH`] voxels. Without any liquid
+/// every particle is that far up in the air.
+fn mark_depths(field: Option<&LiquidField>, liquid: &FlipFrame, state: &mut WhitewaterFrame) {
+    let n = state.len();
+    let positions = &state.positions;
+    let depths = state.values.channel_mut(DEPTH, n);
+    match field {
+        Some(f) => {
+            let dx = f.voxel_size();
+            for (d, &p) in depths.iter_mut().zip(positions) {
+                *d = f.depth_at(p).clamp(-DEPTH_REACH, DEPTH_REACH) * dx;
+            }
+        }
+        None => depths.fill(-DEPTH_REACH * liquid.voxel_size.max(0.0)),
+    }
 }

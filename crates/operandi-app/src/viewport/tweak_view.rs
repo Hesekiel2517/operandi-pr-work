@@ -150,7 +150,7 @@ impl Operandi {
 
     /// Whether Element Move itself is live, not Topology Pen, which drags
     /// with the same tool.
-    fn element_move_live(&self) -> bool {
+    pub(crate) fn element_move_live(&self) -> bool {
         let live = self.editor.session.live.as_ref();
         live.is_some_and(|l| l.tool == Tool::Tweak) && !self.topology_pen_open()
     }
@@ -171,6 +171,10 @@ impl Operandi {
     /// distances aren't measured (TWK-Q02); these are the selection
     /// pre-highlight's.
     pub(crate) fn tweak_pick(&self, p: Pos2, r: Rect) -> Option<TweakPick> {
+        // EMV-51: in Items mode it never picks an element.
+        if self.editor.element_move_moves_items() {
+            return None;
+        }
         let mode = self.tweak_options().mode;
         let mut pick = self.tweak_pick_in(p, r, mode)?;
         if mode.centered() {
@@ -371,6 +375,9 @@ impl Operandi {
     /// start dragging it. Over empty space nothing happens (TWK-23,
     /// provisional).
     pub(crate) fn begin_tweak(&mut self, p: Pos2, r: Rect) -> input::GestureKind {
+        if self.editor.element_move_moves_items() {
+            return self.begin_item_move(p, r);
+        }
         let Some(pick) = self.tweak_pick(p, r) else {
             self.status = "Tweak: press on a vertex, edge or polygon of the active mesh".into();
             return input::GestureKind::Blocked;
@@ -401,6 +408,11 @@ impl Operandi {
         p: Pos2,
         r: Rect,
     ) {
+        // EMV-34: a click without a move leaves everything where it is.
+        let live = self.editor.session.live.as_ref();
+        if p == start && live.is_none_or(|l| l.params.tweak.is_none()) {
+            return;
+        }
         let (_, _, _, forward) = self.camera.basis();
         let (origin, direction) = self.camera.ray(p, r);
         let along = direction.dot(forward);
@@ -408,6 +420,14 @@ impl Operandi {
             return;
         }
         let mut target = origin + direction * ((pick.at - origin).dot(forward) / along);
+        // In the Center modes the grab point isn't under the pointer: it
+        // moves as far as the pointer does.
+        if base.tweak_options.mode.centered() {
+            let Some(moved) = self.camera.view_plane_drag(pick.at, start, p, r) else {
+                return;
+            };
+            target = pick.at + moved;
+        }
         // SN-12: the grab point snaps like a handle; the grabbed element's
         // own points aren't targets.
         let grabbed: std::collections::BTreeSet<u32> = self
@@ -423,6 +443,7 @@ impl Operandi {
         let mut params = base.clone();
         params.tweak = Some(pick.grab);
         params.tweak_more.clone_from(&pick.more);
+        params.tweak_at = Some(pick.at);
         params.delta = target - pick.at;
         // TP-30: Topology Pen's smart snapping onto other points.
         if self.topology_pen_open() {

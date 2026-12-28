@@ -30,14 +30,6 @@ const OTHER: &[(&str, Instead)] = &[
     ("graph_query", Command("operandi.graph.query")),
     ("graph_types", Command("operandi.graph.types")),
     (
-        "layout_check",
-        Gap("checks an agent's multi-part build against its layout; no script function"),
-    ),
-    (
-        "layout_get",
-        Gap("reads the layout an agent's blocking describes; no script function"),
-    ),
-    (
         "online_library",
         Gap("searching the online libraries and reading what a search found"),
     ),
@@ -45,20 +37,6 @@ const OTHER: &[(&str, Instead)] = &[
     (
         "pointer_stroke",
         NotNeeded("drives the mouse to test the app; a kit calls the tool itself with tool_run"),
-    ),
-    (
-        "preset_load",
-        Gap("loading a .oppreset file by path, with the group a material goes into"),
-    ),
-    (
-        "preset_save",
-        Gap("saving a .oppreset file of a chosen kind to a path"),
-    ),
-    (
-        "primitive_add",
-        Gap(
-            "cube, sphere and cylinder run through tool_run; cone, ellipsoid, torus, capsule, arc and tube can't be made with numbers",
-        ),
     ),
     (
         "pyexpress_list",
@@ -71,31 +49,12 @@ const OTHER: &[(&str, Instead)] = &[
         ),
     ),
     (
-        "pymeshop_channels",
-        Gap("adding and changing a Python Mesh Op's channels"),
-    ),
-    (
-        "pymeshop_get",
-        Gap("reading a Python Mesh Op's code and errors"),
-    ),
-    (
         "pymeshop_help",
         NotNeeded("notes for an agent writing a Python Mesh Op"),
     ),
-    ("pymeshop_list", Gap("listing the scene's Python Mesh Ops")),
     (
         "pymeshop_presets",
         NotNeeded("example scripts for an agent to start from"),
-    ),
-    (
-        "pymeshop_set_code",
-        Gap(
-            "writing a Python Mesh Op's script; it also approves it, which a kit must not do unasked",
-        ),
-    ),
-    (
-        "pymeshop_validate",
-        Gap("checking a Python Mesh Op script without running it"),
     ),
     ("python_run", NotNeeded("a script is already Python")),
     (
@@ -103,14 +62,6 @@ const OTHER: &[(&str, Instead)] = &[
         Gap(
             "`render` can be run, but not with a size, samples or output file, and nothing waits for the picture",
         ),
-    ),
-    (
-        "render_output_set",
-        Gap("setting a Render Output's file name, format and other settings"),
-    ),
-    (
-        "render_settings_set",
-        Gap("setting the final-render settings"),
     ),
     ("scene_import", Function("import_file")),
     ("scene_load", Command("scene.open")),

@@ -28,7 +28,8 @@ The owner file `../viewport.rs` declares the files and shared helpers.
     HUD, tool overlays, handles and drafts over the scene.
 - `handles.rs`, `handle_drag.rs`, `plane_handles.rs`: the live tool's
   handles and dragging them. Tool-specific handles: `*_handles.rs`,
-  `bend_view.rs`, `tweak_view.rs`, `tweak_through.rs` (Always Raycast off). `edge_weight_labels.rs`: Edge
+  `bend_view.rs`, `tweak_view.rs`, `tweak_through.rs` (Always Raycast off), `element_handle.rs`
+  (Element Move's handle). `edge_weight_labels.rs`: Edge
   Weight's Show Weight labels (SW-10).
 - `center_drag.rs`, `right_press_center.rs`: placing the Action Center
   with a left press off the handle and with a right press (UIC-318,

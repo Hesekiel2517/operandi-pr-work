@@ -83,7 +83,8 @@ fn assert_no_overlaps(s: &Schematic, m: &Metrics, l: &Layout) {
     for (i, a) in s.nodes.iter().enumerate() {
         for b in &s.nodes[i + 1..] {
             let (pa, pb) = (l.positions[&a.key], l.positions[&b.key]);
-            let apart_x = pa[0] + m.node_w <= pb[0] || pb[0] + m.node_w <= pa[0];
+            let wide = |n| operandi_core::schematic_layout::expanded_size(n, m)[0];
+            let apart_x = pa[0] + wide(a) <= pb[0] || pb[0] + wide(b) <= pa[0];
             let apart_y =
                 pa[1] + m.height(a) <= pb[1] + 0.01 || pb[1] + m.height(b) <= pa[1] + 0.01;
             assert!(apart_x || apart_y, "{} overlaps {}", a.label, b.label);
@@ -243,6 +244,8 @@ fn compact_node(label: &str, ports: usize) -> Node {
         outputs: vec![],
         broken: false,
         column: 0,
+        value_w: 0.,
+        composed: Vec::new(),
     }
 }
 

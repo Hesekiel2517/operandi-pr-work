@@ -17,6 +17,10 @@ use operandi_core::physics_commands::PhysicsCommand;
 /// The Properties tab of a cloth mesh.
 pub(crate) const CLOTH_TAB: &str = "Cloth";
 
+/// The freeze button, and what it reads with Option (Alt) held.
+const FREEZE: &str = "Freeze Simulation";
+const DUPLICATE_AND_FREEZE: &str = "Duplicate and Freeze";
+
 const COLLIDE_OFF: &str = "Switch Collide on first";
 const XPBD_HAS_NO_PASSES: &str = "Only VBD sweeps more than once per substep";
 
@@ -87,15 +91,11 @@ impl Operandi {
             ));
             return;
         }
-        if crate::option_row::button(ui, "Freeze Simulation")
-            .on_hover_text(
-                "Write the simulated shape at this frame into the mesh and stop simulating it",
-            )
-            .clicked()
-        {
+        if let Some(duplicate) = self.cloth_freeze_button(ui) {
             self.run(Command::Physics(PhysicsCommand::Cloth(
                 ClothCommand::Freeze {
                     items: self.editor.scene.picked_items(),
+                    duplicate,
                 },
             )));
             return;
@@ -120,6 +120,26 @@ impl Operandi {
             )));
         }
         self.cloth_problems(ui, &item);
+    }
+
+    /// Freeze Simulation; while Option (Alt) is held it reads Duplicate and
+    /// Freeze and does that (UIC-27). A click gives whether to duplicate.
+    fn cloth_freeze_button(&self, ui: &mut Ui) -> Option<bool> {
+        let label = if self.option_shown() {
+            DUPLICATE_AND_FREEZE
+        } else {
+            FREEZE
+        };
+        // One key for both labels, so letting go of Option between press
+        // and release keeps the click.
+        let response =
+            crate::form::rows::button_with_key(ui, FREEZE, label).on_hover_text(format!(
+                "Write the simulated shape at this frame into the mesh and stop simulating it\n\
+                 {}: {DUPLICATE_AND_FREEZE}, a new mesh item with that shape; the cloth stays as \
+                 it is",
+                crate::button_variants::Mods::ALT.label()
+            ));
+        self.option_click(ui, "Cloth Freeze", &response)
     }
 
     /// The solver problems that name `item`, in the error colour.
@@ -149,8 +169,8 @@ fn number(ui: &mut Ui, label: &str, value: &mut f64, speed: f64, range: (f64, f6
     });
 }
 
-/// Enable, Solver, Mass, Gravity Scale, Damping, Substeps, Method,
-/// Passes.
+/// Enable, Solver, Mass, Gravity Scale, Start Velocity, Damping,
+/// Substeps, Method, Passes.
 fn cloth_rows(
     ui: &mut Ui,
     id: u64,
@@ -195,6 +215,24 @@ fn cloth_rows(
         0.01,
         (-1.0e3, 1.0e3),
         "",
+    );
+    light(
+        &["clothVelocityX", "clothVelocityY", "clothVelocityZ"],
+        next.velocity != new.velocity,
+    );
+    crate::option_row::vector(
+        ui,
+        "Start Velocity",
+        &["X", "Y", "Z"],
+        "m/s the cloth or soft body starts with, world space; pinned and attached points stay put",
+        |ui, k| {
+            ui.add(
+                crate::numeric_tab::DragValue::new(&mut next.velocity[k])
+                    .speed(0.01)
+                    .max_decimals(3)
+                    .suffix(" m/s"),
+            );
+        },
     );
     light(&["clothDamping"], next.damping != new.damping);
     number(ui, "Damping", &mut next.damping, 0.01, (0.0, 1.0e3), " 1/s");
@@ -365,6 +403,7 @@ fn cloth_change(old: &ClothSettings, new: &ClothSettings) -> Option<ClothEdit> {
             .then_some(ClothEdit::MassPerArea(new.mass_per_area)),
         (old.gravity_scale != new.gravity_scale)
             .then_some(ClothEdit::GravityScale(new.gravity_scale)),
+        (old.velocity != new.velocity).then_some(ClothEdit::Velocity(new.velocity)),
         (old.damping != new.damping).then_some(ClothEdit::Damping(new.damping)),
         (old.substeps != new.substeps).then_some(ClothEdit::Substeps(new.substeps)),
         (old.method != new.method).then_some(ClothEdit::Method(new.method)),

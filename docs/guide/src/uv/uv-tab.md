@@ -23,6 +23,20 @@ When you move selected polygons with **UV Symmetry** on, the editor matches thei
 
 To stop brushing with **Split and Sew Tool**, press **Q** or press **Esc** with the pointer over a viewport. Starting another tool also turns off the brush.
 
+## Moving UVs or the mesh
+
+**Move**, **Rotate**, **Scale**, **Transform** and **Element Move** work in
+one view at a time, UV or 3D, and their handles show only there.
+
+- Press the tool's key with the pointer over a view, and the tool works in
+  that view. You don't have to click it first.
+- Click the tool's button, or press its key over a panel, and it works in
+  the view you clicked last.
+- To switch, press or drag in the other view. What you did so far stays, as
+  its own undo step. A click off the handles in the UV view puts them there.
+
+A mesh without a UV map is always edited in 3D.
+
 ## Box Transform
 
 The rotation pivot starts at the center of the selected UVs' box each time
@@ -107,7 +121,7 @@ Select the items, then click **Pack UVs…**. The pieces of every selected mesh 
 
 ## Telling islands apart
 
-Each island's outline is drawn a little wider than the lines inside it, so a torn-off piece stands out. Turn on **Islands** in the UV view's header to give each island its own soft colour. It's off to start.
+Each island's outline is drawn a little wider than the lines inside it, so a torn-off piece stands out. Turn on **Islands** in the UV view's header to give each island its own soft colour. It's off to start. **Show Image** puts the texture image behind the UVs: the selected **Image Map** layer's, or the top one's. Until you use the button, the image shows while a paint tool is on.
 
 ## Straighten
 

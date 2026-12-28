@@ -193,6 +193,7 @@ impl Operandi {
         ui.spacing_mut().item_spacing.y = 2.;
         // A value being typed or dragged isn't a command yet.
         let mut busy = false;
+        let mut browse = false;
         let mut note = |r: Response| busy |= r.has_focus() || r.dragged();
         ui.push_id(item.id, |ui| {
             let tip = "The bake item's name";
@@ -205,15 +206,23 @@ impl Operandi {
             if edited.kind == BakeKind::Outputs {
                 self.bake_output_rows(ui, &mut edited);
                 picture_rows(ui, &mut edited, &mut note);
-                self.bake_file_rows(ui, &mut edited, &mut note);
+                browse = self.bake_file_rows(ui, &mut edited, &mut note);
             }
         });
-        if edited == item || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             return;
         }
-        panel.draft = Some(Draft { base: item, edited });
-        if !busy {
-            self.commit_bake_draft(panel);
+        let folder_request = browse.then(|| (edited.id, edited.folder.clone()));
+        if edited != item {
+            panel.draft = Some(Draft { base: item, edited });
+            // Browse accepts the pending text (UIC-51) before the picker
+            // can change the scene and invalidate the draft.
+            if !busy || browse {
+                self.commit_bake_draft(panel);
+            }
+        }
+        if let Some((id, folder)) = folder_request {
+            self.browse_bake_folder(id, folder);
         }
     }
 
@@ -496,7 +505,8 @@ impl Operandi {
         ui: &mut Ui,
         item: &mut BakeItem,
         note: &mut impl FnMut(Response),
-    ) {
+    ) -> bool {
+        let mut browse = false;
         rows::section_keyed(ui, "Bake Item Files", "Files", false, |ui| {
             rows::check_d(
                 ui,
@@ -522,12 +532,9 @@ impl Operandi {
                     "",
                     "Where the pictures are saved. Files with the same name are replaced",
                 ));
-                if rows::button(ui, "Browse…")
+                browse = rows::button(ui, "Browse…")
                     .on_hover_text("Pick the folder the pictures are saved in")
-                    .clicked()
-                {
-                    self.browse_bake_folder(item);
-                }
+                    .clicked();
                 let formats = BakeFormat::ALL.map(|f| (f, f.label()));
                 rows::choice_d(
                     ui,
@@ -539,14 +546,15 @@ impl Operandi {
                 );
             });
         });
+        browse
     }
 
-    fn browse_bake_folder(&mut self, item: &BakeItem) {
+    fn browse_bake_folder(&mut self, item: u64, folder: String) {
         let request = crate::file_chooser::Choose::Folder {
-            folder: item.folder.clone().into(),
+            folder: folder.into(),
             title: "Bake Folder",
         };
-        if !self.choose(request, crate::file_chooser::Purpose::BakeFolder(item.id)) {
+        if !self.choose(request, crate::file_chooser::Purpose::BakeFolder(item)) {
             self.status = "No file panel is available; type the folder instead".into();
         }
     }

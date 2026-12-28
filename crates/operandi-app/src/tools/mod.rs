@@ -19,6 +19,8 @@ pub(crate) mod creation_repeat_tests;
 #[cfg(test)]
 pub(crate) mod ctrl_constrain_tests;
 #[cfg(test)]
+pub(crate) mod deform_drags_stay_tests;
+#[cfg(test)]
 pub(crate) mod drag_anywhere_tests;
 #[cfg(test)]
 pub(crate) mod drag_parity_tests;
@@ -30,6 +32,7 @@ pub(crate) mod drop_action_tests;
 pub(crate) mod drop_action_ui;
 pub(crate) mod edge_relax_panel;
 pub(crate) mod edge_slide_panel;
+pub(crate) mod element_states_ui;
 pub(crate) mod empty_expand;
 #[cfg(test)]
 pub(crate) mod empty_expand_tests;

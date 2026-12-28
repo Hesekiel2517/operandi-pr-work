@@ -80,7 +80,7 @@ fn image_result(value: Value, png: &[u8]) -> Value {
             {"type": "text", "text": value.to_string()},
             {"type": "image", "data": base64(png), "mimeType": "image/png"},
         ],
-        "structuredContent": value,
+        "structuredContent": structured_content(value),
         "isError": false,
     })
 }
@@ -111,7 +111,7 @@ fn tool_result(result: Result<Value, String>) -> Value {
     match result {
         Ok(value) => json!({
             "content": [{"type": "text", "text": value.to_string()}],
-            "structuredContent": value,
+            "structuredContent": structured_content(value),
             "isError": false,
         }),
         // Tool failures are results, not protocol errors, so the agent sees them.
@@ -119,6 +119,16 @@ fn tool_result(result: Result<Value, String>) -> Value {
             "content": [{"type": "text", "text": message}],
             "isError": true,
         }),
+    }
+}
+
+/// MCP requires structuredContent to be an object. The text content
+/// still carries the original JSON for clients that read it directly.
+fn structured_content(value: Value) -> Value {
+    if value.is_object() {
+        value
+    } else {
+        json!({"value": value})
     }
 }
 

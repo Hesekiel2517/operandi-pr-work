@@ -1128,6 +1128,14 @@ impl SelOp {
                     _ => {
                         if let Some(set) = mesh.attributes.polygon_sets.get(name) {
                             out = el.polygon_set(set);
+                        } else if el.element == SelElement::Polygon
+                            && (mesh.attributes.edge_sets.contains_key(name)
+                                || mesh.attributes.vertex_sets.contains_key(name))
+                        {
+                            return Err(format!(
+                                "Select by Selection Set: “{name}” is an edge or point set. \
+                                 This selection needs polygons. Choose a polygon set or use Convert From."
+                            ));
                         }
                     }
                 }

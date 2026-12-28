@@ -41,7 +41,6 @@ pub(super) fn from_shader_tree(scene: &Scene) -> Option<(BTreeMap<String, Materi
                 locators,
             };
             let surface = tree.evaluate(&ctx).principled();
-            let surface = crate::materialx::saved::surface(scene, &ctx, surface);
             let (material, plain) = plain_values(&surface);
             materials.insert(face.material.to_string(), material);
             seen.insert(face.material.to_string(), plain);

@@ -482,6 +482,10 @@ pub struct Open {
     /// The pies this sub-pie was opened from, outermost first (UIC-310);
     /// empty for the pie the key or line opened.
     pub stack: Vec<Pie>,
+    /// Opened while this frame was drawn, by a button or a line. The frame's
+    /// clicks are still to be read, and they came before the pie: a quick
+    /// click's press and release can both be among them.
+    pub ignore_clicks: bool,
 }
 impl Open {
     #[cfg(test)]
@@ -508,6 +512,7 @@ impl Open {
             chord_modifiers: Modifiers::NONE,
             modifiers_seen: false,
             stack: Vec::new(),
+            ignore_clicks: false,
         };
         // Nudged from the window edge: the pointer may start outside the
         // dead zone already.
@@ -864,7 +869,7 @@ impl Operandi {
                 .session
                 .live
                 .as_ref()
-                .is_none_or(|l| l.tool.card().layers.falloff);
+                .is_none_or(|l| self.editor.takes_falloff(l.tool));
             return (
                 unless(ok, "The active tool has no falloff; drop it first").map(str::to_owned),
                 Mark::Choice(active),
@@ -1320,7 +1325,12 @@ impl Operandi {
         self.forms_import_dialog(ctx);
         if let Some(id) = self.pie_request.take() {
             match self.pie_named(&id) {
-                Some(pie) => self.open_pie(ctx, pie, None),
+                Some(pie) => {
+                    self.open_pie(ctx, pie, None);
+                    if let Some(open) = &mut self.pie {
+                        open.ignore_clicks = true;
+                    }
+                }
                 None => self.status = format!("No pie called {id}"),
             }
         }
@@ -1413,7 +1423,11 @@ fn run_events(
     input: &egui::InputState,
     enabled: &[bool; SLOTS],
 ) -> Outcome {
+    let ignore_clicks = std::mem::take(&mut open.ignore_clicks);
     for event in events {
+        if ignore_clicks && matches!(event, Event::PointerButton { .. }) {
+            continue;
+        }
         let next = step(open, event, enabled);
         if next != Outcome::StayOpen {
             return next;

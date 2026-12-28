@@ -212,7 +212,7 @@ pub(crate) fn tab_names(
 
 impl Operandi {
     /// The op `r` of the scene, when it exists.
-    fn stack_op(&self, r: OpRef) -> Option<&operandi_core::mesh_stack::MeshOp> {
+    pub(crate) fn stack_op(&self, r: OpRef) -> Option<&operandi_core::mesh_stack::MeshOp> {
         let s = self.editor.scene.item(r.item)?.mesh_stack.as_ref()?;
         s.ops.get(s.index_of(r.op)?)
     }

@@ -435,6 +435,12 @@ fn first_hit(body: &PlacedCollider, from: [f32; 3], to: [f32; 3]) -> Option<(Vec
     Some((ray.point_at(hit.time_of_impact), facing))
 }
 
+/// Whether a thin body stands between `a` and `b`: liquid put at one can't
+/// have come from the other.
+pub(crate) fn parted(bodies: &[PlacedCollider], a: [f32; 3], b: [f32; 3]) -> bool {
+    (bodies.iter()).any(|body| body.thin && first_hit(body, a, b).is_some())
+}
+
 /// Keeps a particle that hopped from `from` to `p` on its side of the thin
 /// bodies: it ends on the surface it met, and gives up its velocity into
 /// it (`stop`). `moved` is how long, in seconds, the bodies moved before

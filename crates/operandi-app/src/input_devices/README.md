@@ -15,6 +15,9 @@ shortcut text, pen tablets (pressure, tilt), and 3D mice (SpaceMouse).
   tool.
 - `space_hold.rs`: tap Space for Tool Properties, hold it for the Dynamic
   Toolbox.
+- `window_menu_key.rs`: Windows: keeps Alt+Space from opening the window menu.
+- `space_tap.rs`: what the tap does (Preferences > Input > Keys > Space
+  Bar).
 - `lasso_partial_key.rs`: 8, tapped or held, for Lasso Partial.
 - `tablet.rs`: pen tablet input.
 - `space_mouse/`: 3D mice (decode, motion, buttons, preferences, and the

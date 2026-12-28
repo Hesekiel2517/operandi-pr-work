@@ -135,6 +135,7 @@ fn a_pinned_point_moves_to_its_target_and_follows_an_item() {
         positions: (0..=20)
             .map(|f| [0.0, 2.5 + 0.02 * f as f32, 0.0])
             .collect(),
+        follows: None,
     };
     let mut target = rule("@id == 0", "pinY", "posy(Holder)");
     target.points = vec![holder];

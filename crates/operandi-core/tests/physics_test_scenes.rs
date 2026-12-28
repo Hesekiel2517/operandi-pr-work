@@ -399,7 +399,8 @@ fn a_cigarette_burns_down_to_ash() {
     );
     ok(&mut e, "operandi.physics.smoke.add position:[0,0,0]");
     let domain = e.scene.smoke_domains().next().unwrap().id;
-    for set in ["voxelSize value:0.01", "size value:[0.4,0.6,0.2]"] {
+    // 3 mm voxels: a wisp can't be thinner than about three of them.
+    for set in ["voxelSize value:0.003", "size value:[0.4,0.6,0.2]"] {
         ok(
             &mut e,
             &format!("operandi.physics.smoke.set item:{domain} attr:{set}"),
@@ -425,11 +426,20 @@ fn a_cigarette_burns_down_to_ash() {
         &mut e,
         &format!("operandi.physics.smoke.sourceSet item:{smoke} attr:radius value:0.008"),
     );
-    // A mesh source puffs from a shell this thick round it: a thin wisp.
-    ok(
-        &mut e,
-        &format!("operandi.physics.smoke.sourceSet item:{smoke} attr:thickness value:0.006"),
-    );
+    // A mesh source puffs from a shell this thick round it, and a
+    // cigarette's smoke is only warm and thick: a thin, slow wisp that
+    // curls as it rises (the defaults, 300 K and a 10 cm shell, make a
+    // fast column as wide as a hand).
+    for set in [
+        "thickness value:0.003",
+        "temperature value:80",
+        "density value:4",
+    ] {
+        ok(
+            &mut e,
+            &format!("operandi.physics.smoke.sourceSet item:{smoke} attr:{set}"),
+        );
+    }
     time_range(&mut e, 120);
     keep(&mut e, "cigarette");
     go_to(&mut e, 60);

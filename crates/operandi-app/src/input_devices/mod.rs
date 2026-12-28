@@ -66,7 +66,11 @@ pub(crate) mod space_hold;
 mod space_hold_tests;
 pub(crate) mod space_mode_keys;
 pub(crate) mod space_mouse;
+pub(crate) mod space_tap;
+#[cfg(test)]
+mod space_tap_tests;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) mod tablet;
 #[cfg(test)]
 pub(crate) mod tool_keys_tests;
+pub(crate) mod window_menu_key;

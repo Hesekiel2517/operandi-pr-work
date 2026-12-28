@@ -30,6 +30,8 @@ pub enum AddItemKind {
     Environment,
     /// A VDB Volume (volume.rs), with no file yet.
     Volume,
+    /// A Section Cut (section_cut.rs).
+    SectionCut,
     /// A Gaussian Splats item (splat_item.rs), with no file yet.
     Splats,
     /// MU-16: a mesh item with a Muscle step (muscle.rs), between the
@@ -51,7 +53,7 @@ pub enum AddItemKind {
 
 impl AddItemKind {
     /// Every kind, for scripts and tests.
-    pub const ALL: [AddItemKind; 23] = [
+    pub const ALL: [AddItemKind; 24] = [
         AddItemKind::Backdrop,
         AddItemKind::Camera,
         AddItemKind::Environment,
@@ -67,6 +69,7 @@ impl AddItemKind {
         AddItemKind::Light(LightKind::Point),
         AddItemKind::Light(LightKind::Portal),
         AddItemKind::Light(LightKind::Spot),
+        AddItemKind::SectionCut,
         AddItemKind::Splats,
         AddItemKind::Volume,
         AddItemKind::Muscle,
@@ -87,6 +90,7 @@ impl AddItemKind {
             AddItemKind::Locator => crate::locator::LOCATOR_NAME,
             AddItemKind::Environment => crate::environment::ENVIRONMENT_NAME,
             AddItemKind::Volume => crate::volume::VOLUME_NAME,
+            AddItemKind::SectionCut => crate::scene_items::section_cut::SECTION_CUT_NAME,
             AddItemKind::Splats => crate::splat_item::SPLATS_NAME,
             AddItemKind::Muscle => "Muscle",
             AddItemKind::Replicator => crate::replicator::INSTANCER_NAME,
@@ -124,6 +128,7 @@ impl AddItemKind {
             AddItemKind::Environment => "environment",
             // Provisional (VDB-Q1).
             AddItemKind::Volume => "volume.vdb",
+            AddItemKind::SectionCut => "section.cut",
             // Provisional (GS-Q1).
             AddItemKind::Splats => "splats.gaussian",
             AddItemKind::Muscle => "muscle",

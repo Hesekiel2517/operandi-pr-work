@@ -104,8 +104,8 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   Layouts button in the bottom toolbar and from the Layout menu ("Recent
   Layouts…"); a Layout > Layouts sub-menu lists them all; a pie version
   opens on Ctrl+Alt+` (the backtick/tilde key), the real Ctrl key on a Mac
-  [Owner-approved, 2026-12-22: Ctrl+` opens the Dynamic Toolbox beside the
-  pointer instead].
+  [Owner-approved, 2026-12-22; Ctrl+` itself has had no default since
+  2026-12-27].
   [ref] The switcher has **no default key**: Ctrl+Shift+Tab pages the tool
   tabs instead (Ctrl+Tab next, Ctrl+Shift+Tab previous). A user who binds a
   held chord to it in the Input Map gets the held behaviour: each further
@@ -327,15 +327,22 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   it overrides UIC-62). With no tool on it shows the active item's Name
   and Item Transform under the item's name, also with nothing picked. It
   opens where it was last left, not at the pointer. **Q** and **Esc** drop
-  the active tool. **Alt+Shift+Space** cycles selection modes. [OP]
+  the active tool. **Ctrl+Shift+Space** cycles selection modes. [OP]
+  (the maintainer, 2026-12-27; was Alt+Shift+Space, which opens the window
+  menu on Windows.)
   **Holding Space** (0.2 s) opens the **Dynamic Toolbox** beside the
   pointer, tool on or not, and letting go closes it; the tap acts when the
   key comes up. While held, clicks outside don't close it (it overrides
   UIC-62) and dragging its strip moves it without pinning it (UIC-185);
-  its circle, its pencil or Ctrl+` keeps it open. Clicking a tool starts
+  its circle or its pencil keeps it open. The toolbox has no default key of
+  its own (the maintainer, 2026-12-27; it was Ctrl+`). Clicking a tool starts
   the tool; a Tool Properties panel that opens by itself for it waits for
   the release. A toolbox that was open already is left alone. Key Toggles
   off turns the hold off. (the maintainer, 2026-12-25.)
+  **Preferences > Input > Keys > Space Bar** can make the tap **Drop Tool
+  and Change Mode** instead: it drops the tool that is on, or with none on
+  goes to the next component mode. Shift+Space then drops a tool first
+  too. Off by default; the hold stays the same.
   (the maintainer, 2026-12-24; replaces the separate short-list popover at the
   pointer of 2026-11-10 and 2026-11-24, whose code is kept, switched off.)
   Its background is slightly see-through (95% solid, on top of Popup
@@ -537,8 +544,10 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   (UIC-78) and drags still drive the tool (UIC-76). A command that can't
   run with the tool on drops the tool first, and the status line says so.
   Builders don't add a "drop the tool first" guard to a panel or command;
-  if one seems needed, log a spec question. [OP] (Jason 2026-11-27, from
-  issue #36.)
+  if one seems needed, log a spec question. One exception: Convert
+  (Alt+1, 2, 3 or the buttons) closes Bevel and Edge Bevel, keeps the
+  bevel, and shows the converted selection. [ref] (#2472, Jason
+  2026-12-26.) [OP] (Jason 2026-11-27, from issue #36.)
 - **UIC-316** Item mode: a selected item shows only its outer silhouette
   outline in accent (UIC-01); no fill tint, interior edges keep their
   normal colour; rollover outlines in the rollover colour. Preferences >
