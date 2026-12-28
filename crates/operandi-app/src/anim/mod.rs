@@ -56,6 +56,7 @@ pub(crate) mod playblast_output;
 pub(crate) mod properties_haul;
 #[cfg(test)]
 pub(crate) mod properties_haul_tests;
+pub(crate) mod sound;
 #[cfg(test)]
 pub(crate) mod time_settings_tests;
 pub(crate) mod timeline;

@@ -624,10 +624,11 @@ impl Operandi {
         match persistence::load_with_changed_materials(&path) {
             Ok((_, names)) => {
                 self.open(path);
-                if !names.is_empty() {
+                if !names.is_empty() || self.missing_audio().is_some() {
                     // Told in the answer: a dialog would hold up the calls
                     // that follow.
                     self.file_error = None;
+                    self.anim_ui.sound.ui.missing = None;
                 }
                 changed = names;
             }
@@ -803,6 +804,7 @@ impl Operandi {
         };
         let mut answer = bridge.summary();
         operandi_mcp::bridge::tell_changed_materials(&mut answer, changed);
+        operandi_mcp::bridge::tell_missing_audio(&mut answer, &self.editor.scene);
         operandi_mcp::protocol::answer(message, Ok(answer))
     }
 

@@ -54,9 +54,11 @@ blends smoothly into place.
 - Each drag is one undo step. With nothing selected, a tool works on the
   whole mesh.
 - With **View > Show Falloffs** on, the active mesh is shaded by the
-  falloff's weight: green where the tool leaves it alone, blending to red
-  where it moves fully. In a wireframe view, and on curves or loose
-  points, coloured dots show the weight instead. Only the points the tool
+  falloff's weight: its own color where the tool leaves it alone, blending
+  to the selection color where it moves fully. In a wireframe view, and on
+  curves or loose points, colored dots show the weight instead. To pick
+  other colors, change **Falloff Range** in **Preferences > Display >
+  Colors** ([Color schemes](../panels/preferences.md#color-schemes)). Only the points the tool
   moves get weight: with a selection, that's the selected points (and
   those a **Soft Selection**, **Coplanar** or **Element** falloff
   reaches).
@@ -86,7 +88,7 @@ The other sections:
 | **Commands** | [Relax Mesh](relax-mesh.md) |
 
 The **Sculpt** button in **Scale Tools** opens the **Brush** tool set's
-**Sculpt** tab, where the sculpting brushes are.
+**Sculpt Tools** tab, where the sculpting brushes are.
 
 ## Related
 

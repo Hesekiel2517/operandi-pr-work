@@ -1558,6 +1558,8 @@ mod tangent_basis;
 mod taz_kits;
 #[path = "teapot_spec.rs"]
 mod teapot_spec;
+#[path = "timeline_audio.rs"]
+mod timeline_audio;
 #[cfg(operandi_specs)]
 #[path = "tool_activation_live.rs"]
 mod tool_activation_live;
@@ -1675,6 +1677,8 @@ mod uv_transform_pipe;
 mod value_nodes;
 #[path = "vdb_deformers.rs"]
 mod vdb_deformers;
+#[path = "vdb_flame_core.rs"]
+mod vdb_flame_core;
 #[path = "vdb_volumes.rs"]
 mod vdb_volumes;
 #[path = "vdb_write.rs"]

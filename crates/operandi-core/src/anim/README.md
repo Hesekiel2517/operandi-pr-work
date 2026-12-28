@@ -13,6 +13,8 @@ here; the timeline, graph editor and channel panel live in the app's
 - `animation.rs`: which channels hold key curves, and evaluating the pose
   at a time.
 - `anim_curve.rs`: one scalar channel over time (keys, slopes, weights).
+- `timeline_audio.rs`: the timeline's one sound (a linked WAV, Start Time,
+  Scrub, Mute; TA-xx) and finding its file again. Nothing plays it yet.
 - `time_tick.rs`: exact time. Every time is a whole number of `Tick`s and
   a frame rate is an exact fraction.
 - `anim_edit.rs` and `anim_commands.rs`: the edits (set time, key, delete,
