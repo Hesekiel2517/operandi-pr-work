@@ -65,7 +65,8 @@ stays green. Right-click another camera and choose
   out of sight.
 - **Edit a hidden mesh**: select it and switch to **Vertices**, **Edges**,
   **Polygons** or **Materials** mode. It shows while it's selected there,
-  and its eye stays off. In **Items** mode it is hidden again.
+  and its eye stays off. In **Items** mode it is hidden again. The **Cube**
+  tool and **Pen** can add to it too.
 - **Free graphics memory** by right-clicking a mesh and choosing
   **Show as Bounding Box**, or by middle-clicking its open eye. A red box
   replaces the eye of the unloaded mesh. To restore it, right-click and choose

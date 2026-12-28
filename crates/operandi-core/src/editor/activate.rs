@@ -182,7 +182,9 @@ impl Editor {
             return Err(LOCATOR_NO_GEOMETRY.into());
         }
         let adds = t.is_primitive() || matches!(t, Tool::VertexCreate | Tool::Contour);
-        let shown = if adds {
+        let shown = if t == Tool::Box {
+            self.scene.shows_to_add(item)
+        } else if adds {
             self.scene.shows(item)
         } else {
             self.scene.shows_to_edit(item)

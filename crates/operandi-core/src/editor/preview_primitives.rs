@@ -59,7 +59,7 @@ impl Editor {
         // SYM-PR-01/02.
         let mesh = self.new_shape_in_world(scene, mesh)?;
         let item = scene.active().ok_or("Select an item")?;
-        if !scene.shows(item) {
+        if !scene.shows_to_add(item) {
             return Err("The selected mesh is hidden; show it before creating geometry".into());
         }
         // Now in world space; the item's mesh is local.
