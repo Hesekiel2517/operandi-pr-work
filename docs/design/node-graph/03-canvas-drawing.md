@@ -526,7 +526,8 @@ sizes are *provisional* and belong to the theme, not to this page.
     (NG-120). Opened (▾), each component gets its own row under it with
     its own value (NG-121), so the value column never holds more than
     one value per row (Sylvain, 2026-12-26; one row per component as
-    UIC-114, shown only while the port is open);
+    UIC-114, shown only while the port is open). On a material graph a
+    colour's row also shows its swatch (NG-311c);
   - the channel's **limits, steps, detents and presets** (UIC-54, UIC-55);
   - **only a wired input blocks editing** (Sylvain, 2026-12-26;
     replaces "connected channels can't be edited", 2026-12-13): while

@@ -22,7 +22,7 @@ const PANEL: Rect = Rect {
 };
 
 /// An app showing the sample graph, imported; its id.
-fn app() -> (Operandi, u64) {
+pub(in crate::rigging) fn app() -> (Operandi, u64) {
     let mut app = box_app();
     app.execute(&format!("operandi.materialx.import filename:\"{FILE}\""));
     let graphs = &app.editor.scene.shader_tree.node_graphs.graphs;
@@ -32,12 +32,12 @@ fn app() -> (Operandi, u64) {
     (app, id)
 }
 
-fn model(app: &mut Operandi) -> CanvasModel {
+pub(in crate::rigging) fn model(app: &mut Operandi) -> CanvasModel {
     let level = app.material_level().unwrap();
     app.graph_window.level.model(&level)
 }
 
-fn node<'a>(m: &'a CanvasModel, key: &str) -> &'a CanvasBox {
+pub(in crate::rigging) fn node<'a>(m: &'a CanvasModel, key: &str) -> &'a CanvasBox {
     let found = m.boxes.iter().find(|b| b.id.0 == key);
     found.unwrap_or_else(|| panic!("no {key}"))
 }
@@ -51,7 +51,7 @@ fn here(app: &Operandi) -> String {
     app.schematic_path().here().unwrap().address.to_string()
 }
 
-fn frame(app: &mut Operandi, ctx: &Context, events: Vec<Event>) {
+pub(in crate::rigging) fn frame(app: &mut Operandi, ctx: &Context, events: Vec<Event>) {
     let raw = egui::RawInput {
         screen_rect: Some(PANEL),
         events,
@@ -68,7 +68,7 @@ fn frame(app: &mut Operandi, ctx: &Context, events: Vec<Event>) {
 const CORNER: Pos2 = pos2(20., 20.);
 
 /// Where page point `p` is on screen, the graph drawn from `corner`.
-fn on_screen(app: &Operandi, p: Pos2) -> Pos2 {
+pub(in crate::rigging) fn on_screen(app: &Operandi, p: Pos2) -> Pos2 {
     let w = &app.graph_window;
     CORNER + p.to_vec2() * w.zoom + w.pan
 }
@@ -262,13 +262,13 @@ fn an_edit_is_refused_and_changes_nothing() {
     app.graph_window.level.shell.selected = ["free:Mix".to_string()].into();
     app.status.clear();
     app.material_event(CanvasEvent::DeleteKey { backspace: false });
-    assert_eq!(app.status, VIEW_ONLY);
+    assert_eq!(app.status, VALUES_ONLY);
     assert_eq!(app.graph_window.level.shell.selected.len(), 1, "kept");
     app.status.clear();
     app.material_event(CanvasEvent::Cut {
         wires: vec!["free:Mix.fg".into()],
     });
-    assert_eq!(app.status, VIEW_ONLY);
+    assert_eq!(app.status, VALUES_ONLY);
     assert_eq!(app.editor.revision, before);
 }
 
@@ -298,7 +298,7 @@ fn the_mouse_fits_selects_refuses_a_drag_and_goes_in() {
     let (pan, revision) = (app.graph_window.pan, app.editor.revision);
     app.status.clear();
     press(&mut app, mix, mix + vec2(60., 30.));
-    assert_eq!(app.status, VIEW_ONLY);
+    assert_eq!(app.status, VALUES_ONLY);
     assert_eq!((app.graph_window.pan, app.editor.revision), (pan, revision));
     // A double-click on a group's go-in mark opens it (NG-153).
     let wear = node(&m, "group:Wear").page_rect();
@@ -342,7 +342,7 @@ fn a_large_graph_is_laid_out_once_not_every_frame() {
     app.graph_window.level.model(&level);
     let kept = |app: &Operandi| {
         let drawn = app.graph_window.level.drawn.as_ref();
-        drawn.unwrap().2.boxes.as_ptr()
+        drawn.unwrap().model.boxes.as_ptr()
     };
     let first = kept(&app);
     // A selection is drawn without laying the graph out again.

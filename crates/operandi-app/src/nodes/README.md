@@ -38,6 +38,8 @@ animation graph editor (curves over time).
   (`mtlx:` and `mtlxgroup:`, NG-311): the panel's state on it, and core's
   `mtlx_graph::build` laid out as boxes and wires. View only for now; it
   is drawn by `rigging/material_canvas.rs`.
+- `material_rows.rs`: the rows of a node there: ports, parts, and the value
+  field of each unwired input (NG-311c).
 - `node_selection.rs`: the selected nodes, for scripts and kits
   (`operandi.graph.selection`).
 - `node_view_open.rs`: Window > Panels > Node View

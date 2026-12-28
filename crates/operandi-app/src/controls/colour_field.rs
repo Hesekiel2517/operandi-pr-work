@@ -408,6 +408,34 @@ pub fn show(ui: &mut Ui, rgb: &mut [f64; 3], options: Options) -> FieldResponse 
     out
 }
 
+/// A colour as its swatch alone, `rect` on screen (a node's row, NG-95): a
+/// click opens the picker the field opens. The gesture of a change.
+pub fn swatch(
+    ui: &Ui,
+    (rect, id): (Rect, Id),
+    rgb: &mut [f64; 3],
+    options: Options,
+) -> Option<u64> {
+    let hit = ui.interact(rect, id, Sense::click());
+    if hit.clicked() && !crate::os_color::open_system_for(id, *rgb, Caller::new(ui, rect)) {
+        colour_picker::open(id, rect);
+    }
+    let picked = crate::os_color::follow_system(id, *rgb).map(|c| {
+        *rgb = c;
+        next_gesture()
+    });
+    if crate::os_color::system_open_for(id) {
+        ui.ctx().request_repaint();
+    }
+    let gesture = colour_picker::show_for(ui.ctx(), id, rect, rgb, options).or(picked);
+    note_drawn(id);
+    if let Some(g) = gesture {
+        note_frame_gesture(g);
+    }
+    hit.on_hover_text("Click: color picker");
+    gesture
+}
+
 /// Draws the field: its fill in the colour, then the three numbers in an
 /// ink that reads over it.
 fn paint_swatch(ui: &Ui, rect: Rect, rgb: &[f64; 3], options: Options) {
