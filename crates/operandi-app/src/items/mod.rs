@@ -100,6 +100,7 @@ pub(crate) mod physics_rules_ui;
 pub(crate) mod physics_smoke_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_smoke_ui_tests;
+pub(crate) mod physics_strand_ui;
 pub(crate) mod physics_surface_prebuild;
 pub(crate) mod physics_surface_ui;
 #[cfg(all(test, feature = "physics"))]
