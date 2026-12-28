@@ -622,7 +622,7 @@ fn scripts() -> Vec<(&'static str, Script)> {
                 output(0., 0.),
             )
         }),
-        ("drag a layer's output refuses and pans", |r, l| {
+        ("drag a layer's output refuses and moves nothing", |r, l| {
             drag(
                 r,
                 l,
@@ -631,24 +631,30 @@ fn scripts() -> Vec<(&'static str, Script)> {
                 output(260., 0.) + vec2(0., 60.),
             )
         }),
-        ("drag a locked input refuses and pans (NE-05)", |r, l| {
-            drag(
-                r,
-                l,
-                PointerButton::Primary,
-                input(520., 0., 0),
-                input(520., 0., 0) + vec2(-60., 200.),
-            )
-        }),
-        ("drag an input with no target refuses and pans", |r, l| {
-            drag(
-                r,
-                l,
-                PointerButton::Primary,
-                input(520., 120., 0),
-                input(520., 120., 0) + vec2(-60., 200.),
-            )
-        }),
+        (
+            "drag a locked input refuses and moves nothing (NE-05)",
+            |r, l| {
+                drag(
+                    r,
+                    l,
+                    PointerButton::Primary,
+                    input(520., 0., 0),
+                    input(520., 0., 0) + vec2(-60., 200.),
+                )
+            },
+        ),
+        (
+            "drag an input with no target refuses and moves nothing",
+            |r, l| {
+                drag(
+                    r,
+                    l,
+                    PointerButton::Primary,
+                    input(520., 120., 0),
+                    input(520., 120., 0) + vec2(-60., 200.),
+                )
+            },
+        ),
         (
             "drag an unwired input onto empty space draws nothing (NG-180)",
             |r, l| {

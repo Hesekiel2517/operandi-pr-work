@@ -380,22 +380,15 @@ mod pen_review_tests {
     }
 }
 
-/// VMT-30's colours at 0, +1 and −1 (gamma-encoded 0–255); the 3D
-/// view's weight tint uses the same (gpu_scene.rs `tint_wgsl`).
-pub(crate) const WEIGHT_ZERO: [f64; 3] = [128., 140., 128.];
-pub(crate) const WEIGHT_POSITIVE: [f64; 3] = [255., 0., 0.];
-pub(crate) const WEIGHT_NEGATIVE: [f64; 3] = [0., 0., 255.];
-
-/// VMT-30 weight shading: grey-green at 0, blending to red at +1 and blue
-/// at −1, clamped beyond ±1 (measured, VM-CASE-16). The Vertex Map
-/// shading style bakes these too (gpu_scene.rs `weight_color`).
+/// VMT-30 weight shading: the Weight Maps colours (Preferences > Display >
+/// Colors; grey-green, red and blue unless changed) at 0, blending to those
+/// at +1 and −1, clamped beyond ±1 (measured, VM-CASE-16). The Vertex Map
+/// shading style bakes these too (gpu_scene.rs `weight_color`), and the 3D
+/// view's weight tint uses the same ones (gpu_scene.rs `TINT_WGSL`).
 pub(crate) fn weight_colour(w: f64) -> Color32 {
-    let zero = WEIGHT_ZERO;
-    let end = if w >= 0. {
-        WEIGHT_POSITIVE
-    } else {
-        WEIGHT_NEGATIVE
-    };
+    let [zero, positive, negative] =
+        crate::theme::viewport::weight_map().map(|c| c.to_array().map(f64::from));
+    let end = if w >= 0. { positive } else { negative };
     let t = if w.is_finite() { w.abs().min(1.) } else { 0. };
     let c = |i: usize| (zero[i] + (end[i] - zero[i]) * t) as u8;
     Color32::from_rgb(c(0), c(1), c(2))

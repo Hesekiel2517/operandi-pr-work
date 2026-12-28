@@ -213,7 +213,7 @@ impl Bridge {
         vec![
             def(
                 "scene_info",
-                "Items (id, name, kind: mesh, camera, light, backdrop, environment, groupLocator, locator, falloff, replicator (an Instancer), generator, push_apart, volume, splats, texture_locator or kit; parent, visibility, transform, element counts, world bounds), the selection, the active tool, symmetry, and undo/redo history labels. Transforms: translation metres, rotation radians (Euler X, Y, Z), scale factors, shear (the lean XY, XZ, YZ; 0 = none). item_get gives one item's camera, light or backdrop properties. Visibility: visible is the item's eye (hides it everywhere, renders too), shown is whether it is shown after its parents' eyes, display_visible is the Display tab's Visible row (Default, Yes, No, No (Hide Children); the 3D view only, renders ignore it). bounds: the item's geometry in world space {min, max, size} in metres, as renders show it (Mesh Stacks, deformers, a Reference item's whole file); null without geometry, and for an Instancer, whose copies aren't counted; exact for moved and scaled items, a little larger for rotated ones. vertices, edges and faces count the Base Mesh; an item with Mesh Operations also has evaluated {vertices, edges, faces}, the counts after them. A big scene can be read in parts: under, name, kind and within filter the items, brief and history:false shrink them, offset and limit page them (the answer then has total, and next_offset while more remain).",
+                "Items (id, name, kind: mesh, camera, light, backdrop, environment, groupLocator, locator, falloff, replicator (an Instancer), generator, push_apart, section_cut, volume, splats, texture_locator or kit; parent, visibility, transform, element counts, world bounds), the selection, the active tool, symmetry, and undo/redo history labels. Transforms: translation metres, rotation radians (Euler X, Y, Z), scale factors, shear (the lean XY, XZ, YZ; 0 = none). item_get gives one item's camera, light or backdrop properties. Visibility: visible is the item's eye (hides it everywhere, renders too), shown is whether it is shown after its parents' eyes, display_visible is the Display tab's Visible row (Default, Yes, No, No (Hide Children); the 3D view only, renders ignore it). bounds: the item's geometry in world space {min, max, size} in metres, as renders show it (Mesh Stacks, deformers, a Reference item's whole file); null without geometry, and for an Instancer, whose copies aren't counted; exact for moved and scaled items, a little larger for rotated ones. vertices, edges and faces count the Base Mesh; an item with Mesh Operations also has evaluated {vertices, edges, faces}, the counts after them. A big scene can be read in parts: under, name, kind and within filter the items, brief and history:false shrink them, offset and limit page them (the answer then has total, and next_offset while more remain).",
                 json!({"type": "object", "properties": {
                     "under": {"type": "integer", "description": "Only this item and everything below it."},
                     "name": {"type": "string", "description": "Only items whose name matches, case-blind: * stands for any run of characters (R3_Crate_*), without * any part of the name matches."},
@@ -519,7 +519,7 @@ impl Bridge {
             ),
             def(
                 "shader_layer_add",
-                "Add a shader tree layer, as Add Layer does, and set its settings (one undo step); returns its id in layer. type: material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, or a procedural (checker, grid, dots, noise...). Where: inside parent (a Material Group or Folder id), or with material (a material tag) in that material's group above the Material, else at the top level below the Base Shader. A new texture's effect is Diffuse Color; two textures with one effect: the upper one covers the lower. Bump is 5 mm deep at first (the material's bump_amplitude, metres). Settings are shader_layer_set's.",
+                "Add a shader tree layer, as Add Layer does, and set its settings (one undo step); returns its id in layer. type: material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, node_material, or a procedural (checker, grid, dots, noise...). Where: inside parent (a Material Group or Folder id), or with material (a material tag) in that material's group above the Material, else at the top level below the Base Shader. A new texture's effect is Diffuse Color; two textures with one effect: the upper one covers the lower. Bump is 5 mm deep at first (the material's bump_amplitude, metres). Settings are shader_layer_set's.",
                 {
                     let mut s = layer_settings_schema();
                     let p = s["properties"].as_object_mut().expect("an object");
@@ -594,7 +594,7 @@ impl Bridge {
         opt_bool(args, "discard")?;
         let discarded = self.editor.scene != self.document.saved;
         // BRQ-60: a mesh with polygons Mesh Cleanup fixes opens as-is.
-        let scene = persistence::load_for_bridge(std::path::Path::new(path))?;
+        let (scene, changed_materials) = persistence::load_for_bridge(std::path::Path::new(path))?;
         self.editor = Editor {
             scene: scene.clone(),
             ..Default::default()
@@ -608,6 +608,8 @@ impl Bridge {
         };
         let mut answer = self.summary();
         answer["discarded_unsaved_changes"] = json!(discarded);
+        tell_changed_materials(&mut answer, &changed_materials);
+        tell_missing_audio(&mut answer, &self.editor.scene);
         Ok(answer)
     }
 
@@ -2656,4 +2658,20 @@ fn degrees(v: DVec3) -> DVec3 {
 }
 fn v3(v: DVec3) -> Value {
     json!([v.x, v.y, v.z])
+}
+
+/// Says in a scene's `answer` that its timeline's WAV is missing (TA-10).
+pub fn tell_missing_audio(answer: &mut Value, scene: &operandi_core::Scene) {
+    let clip = scene.animation.audio.clip.as_ref();
+    if let Some(clip) = clip.filter(|c| c.found().is_none()) {
+        answer["missing_sound_file"] = json!(clip.expected());
+    }
+}
+
+/// Names in a scene's `answer` the materials that may look different than
+/// when its file was saved, when there are any.
+pub fn tell_changed_materials(answer: &mut Value, names: &[String]) {
+    if !names.is_empty() {
+        answer["materials_that_may_look_different"] = json!(names);
+    }
 }

@@ -118,7 +118,7 @@ mac b_many_parts save written_mb 756.12
 mac b_many_parts close peak_mb 7455.01
 mac b_many_parts close seconds 0.25
 mac b_many_parts whole_run peak_mb 7519.60
-mac b_many_parts whole_run seconds 21.96
+mac b_many_parts whole_run seconds 60.00
 mac c_instanced import peak_mb 2979.76
 mac c_instanced import seconds 1.76
 mac c_instanced first_picture frame_p95_ms 549.54

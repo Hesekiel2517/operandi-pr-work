@@ -16,6 +16,7 @@
 #include <cstring>
 #include <exception>
 #include <map>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -52,6 +53,7 @@
 
 #include <filesystem>
 #include "util/set.h"
+#include "util/string.h"
 #include "util/transform.h"
 #include "util/version.h"
 
@@ -681,6 +683,30 @@ struct PatternBuilder {
     graph->connect(vector, v->input("Vector"));
     return v;
   }
+  /* procedural.rs yarn_height, for one direction of yarn */
+  Val yarn(Val across, Val along, float over, float width, float roundness)
+  {
+    Val cell = floor_(across);
+    Val t = mul(abs_(sub(sub(across, cell), c(0.5f))),
+                c(1.0f / std::max(width * 0.5f, 1e-6f)));
+    Val on = op(NODE_MATH_LESS_THAN, t, c(1.0f));
+    Val odd = sub(cell, mul(c(2.0f), floor_(mul(cell, c(0.5f)))));
+    Val wave = mul(madd(odd, -2.0f * over, over),
+                   op(NODE_MATH_SINE, mul(along, c(float(M_PI)))));
+    const float inv_round = 1.0f / std::max(roundness, 1e-6f);
+    Val s = max_(madd(t, inv_round, (roundness - 1.0f) * inv_round), c(0.0f));
+    Val edge = sub(c(1.0f), op(NODE_MATH_SQRT, max_(sub(c(1.0f), mul(s, s)), c(0.0f))));
+    Val height = add(madd(wave, 0.25f, 0.75f), mul(edge, c(-roundness * width)));
+    return mul(on, height);
+  }
+  /* procedural.rs yarn_height */
+  Val yarn_height(Val u, Val v, float width, float roundness)
+  {
+    Val pu = mul(u, c(2.0f)), pv = mul(v, c(2.0f));
+    Val upright = yarn(pu, pv, 1.0f, width, roundness);
+    Val flat = yarn(pv, pu, -1.0f, width, roundness);
+    return max_(max_(upright, flat), c(0.0f));
+  }
   /* procedural.rs weave_shade */
   Val weave_shade(Val u, Val v, float width, float roundness)
   {
@@ -955,7 +981,8 @@ struct PatternBuilder {
         break;
       }
       case 7: /* Weave */
-        t = sub(c(1.0f), weave_shade(u, v, p[2], p[3]));
+        t = sub(c(1.0f),
+                p[4] > 0.5f ? yarn_height(u, v, p[2], p[3]) : weave_shade(u, v, p[2], p[3]));
         break;
       case 8: { /* Gabor Noise: Cycles' Gabor Texture, 2D in the plane */
         GaborTextureNode *g = graph->create_node<GaborTextureNode>();
@@ -1307,11 +1334,15 @@ std::string cryptomatte_pass_name(uint32_t which)
  * to the socket's own type. Values of the wrong kind are skipped. */
 /* A node type's input socket by its UI name ("Base Color"), which is what
  * graphs and ShaderNode::input use; NodeType::find_input takes the
- * internal name ("base_color"), tried second. */
+ * internal name ("base_color"), tried second.
+ *
+ * Every texture node starts with Cycles' own texture mapping sockets
+ * (`tex_mapping.scale` and so on). They share UI names with the node's
+ * real inputs ("Scale", "Type", "Projection") and a graph never means them. */
 const SocketType *find_socket(const NodeType *type, const ustring name)
 {
   for (const SocketType &socket : type->inputs) {
-    if (socket.ui_name == name) {
+    if (socket.ui_name == name && !string_startswith(socket.name, "tex_mapping.")) {
       return &socket;
     }
   }
@@ -3840,7 +3871,27 @@ void volume_fire(ShaderGraph *graph, PrincipledVolumeNode *pv, const OcVolume &s
   mix->set_fac(std::clamp(src.fire_blackbody, 0.0f, 1.0f));
   mix->set_a(f3(src.fire_color));
   graph->connect(blackbody->output("Color"), mix->input("B"));
-  graph->connect(mix->output("Result"), pv->input("Emission Color"));
+  if (src.fire_core <= 0.0f) {
+    graph->connect(mix->output("Result"), pv->input("Emission Color"));
+    return;
+  }
+  /* Flame Core: the hottest fire turns fire_core_color, as the viewport's
+   * smoothstep(fire_core_low, fire_core_high, temperature). */
+  MapRangeNode *core = graph->create_node<MapRangeNode>();
+  core->set_range_type(NODE_MAP_RANGE_SMOOTHSTEP);
+  core->set_clamp(true);
+  core->set_from_min(src.fire_core_low);
+  core->set_from_max(src.fire_core_high > src.fire_core_low ? src.fire_core_high :
+                                                              src.fire_core_low + 1e-5f);
+  core->set_to_min(0.0f);
+  core->set_to_max(1.0f);
+  graph->connect(temperature->output("Fac"), core->input("Value"));
+  MixColorNode *tint = graph->create_node<MixColorNode>();
+  tint->set_blend_type(NODE_MIX_BLEND);
+  tint->set_b(f3(src.fire_core_color));
+  graph->connect(core->output("Result"), tint->input("Factor"));
+  graph->connect(mix->output("Result"), tint->input("A"));
+  graph->connect(tint->output("Result"), pv->input("Emission Color"));
 }
 
 /* The Principled Volume an OcVolume renders with. */
@@ -4100,6 +4151,22 @@ std::string cards_description(const vector<DeviceInfo> &cards)
   return joined;
 }
 
+/* Tells Cycles where its files are. Cycles keeps the folder in one plain
+ * string for the whole program, and path_init() writes it without a lock.
+ * Renders that started together all wrote it at once, which damaged memory
+ * another thread then crashed on. One writer at a time, and only when the
+ * folder changes, so later renders can read it safely. */
+void set_resource_path(const char *path)
+{
+  static std::mutex mutex;
+  static std::string current;
+  const std::lock_guard<std::mutex> lock(mutex);
+  if (current != path) {
+    path_init(path);
+    current = path;
+  }
+}
+
 /* The device s.use_gpu asks for (OC_DEVICE_*): the best graphics card that
  * is present, allowed and hasn't failed this run, otherwise the CPU. Unless
  * s.single_gpu, every other allowed card of the best card's kind (OptiX,
@@ -4117,7 +4184,7 @@ DeviceInfo pick_device(const OcSettings &s)
    * program found none and every render stayed on the CPU (Windows test
    * build, 2026-12-06). */
   if (s.resource_path != nullptr && s.resource_path[0] != '\0') {
-    path_init(s.resource_path);
+    set_resource_path(s.resource_path);
   }
   const vector<DeviceInfo> gpus = allowed_gpus(s);
   const DeviceInfo *best = nullptr;

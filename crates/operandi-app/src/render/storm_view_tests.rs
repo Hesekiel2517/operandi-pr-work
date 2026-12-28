@@ -594,7 +594,8 @@ fn render_exports_include_automatic_and_manual_card_memory_unloads() {
         display: std::sync::Arc::new(app.editor.scene.clone()),
     }
     .snapshot()
-    .unwrap();
+    .unwrap()
+    .0;
     for id in [auto, manual] {
         assert!(
             final_meshes

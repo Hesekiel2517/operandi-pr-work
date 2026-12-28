@@ -103,6 +103,7 @@ pub(crate) const CATEGORIES: [(&str, &[Entry]); 5] = [
         "Volumes",
         &[
             ("Gaussian Splats", AddItemKind::Splats),
+            ("Section Cut", AddItemKind::SectionCut),
             ("VDB Volume", AddItemKind::Volume),
         ],
     ),
