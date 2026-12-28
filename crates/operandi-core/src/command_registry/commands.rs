@@ -25,6 +25,7 @@ mod libraries;
 mod lw_files;
 mod material_rename;
 mod nodes;
+mod onion_skins;
 mod phrases;
 mod physics;
 mod pies;
@@ -131,6 +132,7 @@ const SECTIONS: &[&[Entry]] = &[
     actors::COMMANDS,
     animation::COMMANDS,
     driven_actions::COMMANDS,
+    onion_skins::COMMANDS,
     timeline_audio::COMMANDS,
     physics::COMMANDS,
     rigs::COMMANDS,

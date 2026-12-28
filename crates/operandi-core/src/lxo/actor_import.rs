@@ -358,6 +358,7 @@ fn actor(
         poses: Vec::new(),
         active_pose: None,
         driving_off: false,
+        onion: None,
     };
     members(scene, file, raw, &mut actor, left);
     let edit = &file.extras.actions.edit;

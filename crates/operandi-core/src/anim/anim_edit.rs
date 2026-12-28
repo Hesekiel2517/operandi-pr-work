@@ -1123,13 +1123,18 @@ impl Editor {
     /// TL-50/51: a marker at `t` (nearest frame), owned by the selected
     /// items' first item, or the scene. Returns its id.
     pub fn add_marker(&mut self, t: Tick, scene_owned: bool) -> Result<u64> {
-        let rate = self.scene.time.rate;
-        let t = animation::nearest_frame(rate, t);
         let owner = if scene_owned {
             None
         } else {
             self.scene.selected_items().first().copied()
         };
+        self.add_marker_of(t, owner)
+    }
+
+    /// A marker at `t` that belongs to `owner`: an item, an actor or an
+    /// action.
+    pub(crate) fn add_marker_of(&mut self, t: Tick, owner: Option<u64>) -> Result<u64> {
+        let t = animation::nearest_frame(self.scene.time.rate, t);
         let id = self
             .scene
             .animation
@@ -1203,10 +1208,14 @@ impl Editor {
         Ok(())
     }
 
-    /// The markers shown now (TL-51): scene markers, and item markers of
-    /// selected items.
+    /// The markers shown now (TL-51): scene markers, item markers of
+    /// selected items, and those of the current actor and its action.
     pub fn visible_markers(&self) -> Vec<&Marker> {
-        let selected = self.scene.selected_items();
+        let mut selected = self.scene.selected_items();
+        if let Some(actor) = self.scene.animation.actors.current_actor() {
+            selected.push(actor.id);
+            selected.extend(actor.active);
+        }
         self.scene
             .animation
             .markers

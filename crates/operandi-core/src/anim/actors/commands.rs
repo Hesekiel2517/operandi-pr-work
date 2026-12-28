@@ -340,6 +340,7 @@ pub fn query(e: &Editor) -> String {
             "channels": a.channels.iter().map(ChannelKey::text).collect::<Vec<_>>(),
             "active": a.active,
             "drivenActionsOff": a.driving_off,
+            "onionSkin": a.onion,
             "actions": a.actions.iter().map(action).collect::<Vec<_>>(),
             "activePose": a.active_pose,
             "poses": a.poses.iter().map(pose).collect::<Vec<_>>(),
@@ -348,6 +349,7 @@ pub fn query(e: &Editor) -> String {
     json!({
         "current": actors.current,
         "autoFit": e.action_auto_fit,
+        "onionSkinView": e.onion_view,
         "actors": actors.list.iter().map(actor).collect::<Vec<_>>(),
     })
     .to_string()
