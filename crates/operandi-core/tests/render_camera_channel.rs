@@ -206,6 +206,26 @@ fn each_action_has_its_own_camera() {
 }
 
 #[test]
+fn an_action_layer_changes_the_camera_over_its_action() {
+    for kind in ["override", "additive"] {
+        let (mut e, [_, b, c]) = cameras();
+        let k = ChannelKey::parse(CHANNEL).unwrap();
+        e.new_actor("Edit", &[], &[k]).unwrap();
+        e.new_action("Cut", false).unwrap();
+        key(&mut e, 0, b);
+        ok(&mut e, &format!("operandi.actionLayer.new type:{kind}"));
+        go(&mut e, 0);
+        pick(&mut e, c);
+        at(&mut e, 5, c);
+        let mut back = reopen(&e);
+        at(&mut back, 5, c);
+        let layer = e.scene.layer_or_active(None).unwrap().2.id;
+        e.mute_layer(layer, true).unwrap();
+        at(&mut e, 5, b);
+    }
+}
+
+#[test]
 fn a_shots_camera_wins_and_changes_nothing_else() {
     let (mut e, [a, b, c]) = cameras();
     key(&mut e, 0, a);

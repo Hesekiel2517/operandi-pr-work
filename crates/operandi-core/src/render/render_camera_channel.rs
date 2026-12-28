@@ -63,10 +63,12 @@ pub(crate) fn read(scene: &Scene) -> Option<f64> {
 
 /// Writes the channel's own value (posing and passes).
 pub(crate) fn write(scene: &mut Scene, value: f64) -> Result<()> {
-    if !(value.is_finite() && value >= 0.) {
+    if !value.is_finite() {
         return Err("Choose a camera".into());
     }
-    scene.render_camera = Some(value.round() as u64);
+    // An id no camera has (an additive layer over another cut) is kept:
+    // the scene then renders through its first camera.
+    scene.render_camera = Some(value.round().max(0.) as u64);
     Ok(())
 }
 
