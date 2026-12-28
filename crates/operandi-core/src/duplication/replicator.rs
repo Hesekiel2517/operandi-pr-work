@@ -413,9 +413,9 @@ pub struct ReplicaOptions {
 const COPY_BASE: u64 = 1 << 62;
 /// Copies per Replicator in the id space.
 const COPY_BITS: u32 = 24;
-/// The highest instance id a copy can keep as its own evaluated id (a
-/// simulated copy's body is named by it).
-pub const MAX_REPLICA_ID: u64 = (1 << COPY_BITS) - 1;
+/// The highest instance id a copy can keep as its own number in the
+/// evaluated scene; a larger one gets a number from [`copy_slots`].
+const MAX_REPLICA_ID: u64 = (1 << COPY_BITS) - 1;
 
 /// The evaluated scene's id of copy `k` of Replicator `replicator`.
 pub fn copy_id(replicator: u64, k: usize) -> u64 {
@@ -591,6 +591,9 @@ pub fn cloud(places: &[Transform]) -> Mesh {
 pub struct Copy {
     /// The point's stable instance id ([`point_ids`]).
     pub id: u64,
+    /// The copy's number in the evaluated scene ([`copy_id`]), which also
+    /// names its body when it is simulated ([`copy_slots`]).
+    pub slot: u32,
     /// The mesh item copied (the prototype, or the group member picked).
     pub source: u64,
     /// The copy's world matrix.
@@ -679,8 +682,8 @@ fn posed_copies(scene: &Scene, id: u64, display: bool, own: Option<OwnAt<'_>>) -
     // A simulated copy (physics stage 5) is where its body is.
     let simulated = !scene.physics_poses.is_empty();
     let pose = |c: &Copy| {
-        (simulated && c.id <= MAX_REPLICA_ID)
-            .then(|| scene.physics_poses.get(copy_id(id, c.id as usize)))
+        simulated
+            .then(|| scene.physics_poses.get(copy_id(id, c.slot as usize)))
             .flatten()
     };
     placed
@@ -828,6 +831,7 @@ fn place(
     } else {
         rep.pick
     };
+    let slots = copy_slots(&set.ids);
     let mut out = Vec::with_capacity(set.len().min(MAX_COPIES));
     for (v, &id) in set.ids.iter().enumerate() {
         if out.len() >= MAX_COPIES {
@@ -876,6 +880,7 @@ fn place(
             v,
             Copy {
                 id,
+                slot: slots[v],
                 source: member,
                 world: set.local(v) * offset,
                 offset,
@@ -1055,7 +1060,7 @@ fn expand_those(
         // the id space) take free numbers above the copies' ids.
         // Ids past the id space (a generator's hashed ids) keep their low
         // bits, so they too stay put.
-        let mut slots = Slots::new(made.iter().map(|c| c.id & Slots::MASK));
+        let mut slots = Slots::new(made.iter().map(|c| c.slot));
         if !settings.hierarchy {
             let at = |n: usize| times.get(n).map_or(scene, |t| poses.at(*t));
             push_flat_copies(
@@ -1078,7 +1083,7 @@ fn expand_those(
             else {
                 continue;
             };
-            let Some(slot) = slots.take(Some(copy.id & Slots::MASK)) else {
+            let Some(slot) = slots.take(Some(copy.slot)) else {
                 break;
             };
             let id = copy_id(rep, slot);
@@ -1170,7 +1175,7 @@ fn push_flat_copies<'s>(
     let mut placed: Vec<(usize, u64, Transform)> = Vec::with_capacity(made.len());
     for (n, t) in transforms.into_iter().enumerate() {
         let Some(t) = t else { continue };
-        let Some(slot) = slots.take(Some(made[n].id & Slots::MASK)) else {
+        let Some(slot) = slots.take(Some(made[n].slot)) else {
             break;
         };
         placed.push((n, copy_id(rep, slot), t));
@@ -1338,14 +1343,14 @@ pub fn copy_instance(scene: &Scene, shown: u64, display: bool) -> Option<u64> {
     let item = scene.item(rep)?;
     let hierarchy = item.replicator.as_ref().is_some_and(|r| r.hierarchy);
     let made = copies(scene, rep, display);
-    let mut slots = Slots::new(made.iter().map(|c| c.id & Slots::MASK));
+    let mut slots = Slots::new(made.iter().map(|c| c.slot));
     for copy in made {
         if scene.item(copy.source).is_none()
             || crate::duplicate_items::local_transform(DMat4::IDENTITY, copy.world).is_err()
         {
             continue;
         }
-        if copy_id(rep, slots.take(Some(copy.id & Slots::MASK))?) == shown {
+        if copy_id(rep, slots.take(Some(copy.slot))?) == shown {
             return Some(copy.id);
         }
         if hierarchy {
@@ -1366,6 +1371,9 @@ pub fn copy_instance(scene: &Scene, shown: u64, display: bool) -> Option<u64> {
 /// next free number above the instance ids.
 struct Slots {
     used: std::collections::HashSet<usize>,
+    /// Copies' numbers that a free number must not take: only filled when
+    /// they reach so high that looking for one can start over at 0.
+    kept: std::collections::HashSet<usize>,
     next: usize,
 }
 
@@ -1373,34 +1381,62 @@ impl Slots {
     const LIMIT: usize = 1 << COPY_BITS;
     const MASK: u64 = (1 << COPY_BITS) - 1;
 
-    fn new(ids: impl Iterator<Item = u64>) -> Self {
-        let max = ids
-            .filter(|id| (*id as usize) < Self::LIMIT)
-            .max()
-            .map_or(0, |m| m as usize + 1);
+    fn new(wanted: impl Iterator<Item = u32> + Clone) -> Self {
+        let next = wanted.clone().max().map_or(0, |m| m as usize + 1);
+        let kept = if next > Self::LIMIT / 2 {
+            wanted.map(|w| w as usize).collect()
+        } else {
+            Default::default()
+        };
         Self {
             used: Default::default(),
-            next: max,
+            kept,
+            next,
         }
     }
 
-    fn take(&mut self, wanted: Option<u64>) -> Option<usize> {
-        if let Some(id) = wanted.map(|w| w as usize)
-            && id < Self::LIMIT
-            && self.used.insert(id)
+    fn take(&mut self, wanted: Option<u32>) -> Option<usize> {
+        if let Some(n) = wanted.map(|w| w as usize)
+            && n < Self::LIMIT
+            && self.used.insert(n)
         {
-            return Some(id);
+            return Some(n);
         }
         // Hierarchy can exhaust the slots even when the number of roots fits.
-        while self.used.len() < Self::LIMIT {
+        for _ in 0..Self::LIMIT {
+            if self.used.len() >= Self::LIMIT {
+                break;
+            }
             let n = self.next % Self::LIMIT;
             self.next += 1;
-            if self.used.insert(n) {
+            if !self.kept.contains(&n) && self.used.insert(n) {
                 return Some(n);
             }
         }
         None
     }
+}
+
+/// Each point's number in the evaluated scene, for all of a source's
+/// `ids` (before Density, so the view, renders and the simulation agree):
+/// the id itself when it fits, else its low bits (a generator's ids are
+/// hashes), or a free number when another point has that one.
+fn copy_slots(ids: &[u64]) -> Vec<u32> {
+    let own = |id: u64| (id <= MAX_REPLICA_ID).then_some(id as u32);
+    if ids.iter().all(|&id| own(id).is_some()) {
+        return ids.iter().map(|&id| id as u32).collect();
+    }
+    let low = |id: u64| (id & Slots::MASK) as u32;
+    let mut slots = Slots::new(ids.iter().map(|&id| low(id)));
+    // Ids that fit first: a hash never takes one of those.
+    slots
+        .used
+        .extend(ids.iter().filter_map(|&id| own(id)).map(|n| n as usize));
+    ids.iter()
+        .map(|&id| {
+            own(id).unwrap_or_else(|| slots.take(Some(low(id))).map_or(low(id), |n| n as u32))
+        })
+        .collect()
 }
 
 /// Copies the prototype's descendants in scene order under their copied parents.
@@ -2068,6 +2104,24 @@ pub fn light_copies(scene: &Scene, id: u64) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hashed_id_never_takes_another_points_number() {
+        let big = |low: u64| (1 << 40) | low;
+        assert_eq!(copy_slots(&[4, 9, 0]), [4, 9, 0]);
+        // 7's own number is kept for it, though the hash comes first.
+        let slots = copy_slots(&[big(7), 7, big(3), (1 << 41) | 3]);
+        assert_eq!((slots[1], slots[2]), (7, 3));
+        let distinct: std::collections::BTreeSet<_> = slots.iter().collect();
+        assert_eq!(distinct.len(), 4, "{slots:?}");
+        // Children of high-numbered copies start over at 0, past the
+        // numbers the copies still to come have.
+        let last = MAX_REPLICA_ID as u32;
+        let mut slots = Slots::new([last, 0, 1].into_iter());
+        assert_eq!(slots.take(Some(last)), Some(last as usize));
+        assert_eq!(slots.take(None), Some(2));
+        assert_eq!(slots.take(Some(0)), Some(0));
+    }
 
     #[test]
     fn copy_ids_name_their_replicator() {
