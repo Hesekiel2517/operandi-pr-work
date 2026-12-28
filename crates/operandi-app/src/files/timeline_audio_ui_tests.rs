@@ -155,7 +155,8 @@ fn a_project_gets_its_own_copy_but_not_of_a_refused_file() {
     fs::write(&text, "not a sound").unwrap();
 
     app.load_timeline_audio(&voice).unwrap();
-    assert_eq!(clip(&app), root.join("references/voice.wav").to_str());
+    let copy = root.join("references").join("voice.wav");
+    assert_eq!(clip(&app), copy.to_str());
     app.load_timeline_audio(&text).unwrap_err();
     assert!(!root.join("references/notes.wav").exists());
     assert!(voice.is_file());
