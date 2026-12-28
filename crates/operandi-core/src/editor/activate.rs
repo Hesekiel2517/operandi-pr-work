@@ -181,7 +181,13 @@ impl Editor {
         if !item.is_mesh() && !item_transform {
             return Err(LOCATOR_NO_GEOMETRY.into());
         }
-        if !self.scene.shows(item) && !item_transform {
+        let adds = t.is_primitive() || matches!(t, Tool::VertexCreate | Tool::Contour);
+        let shown = if adds {
+            self.scene.shows(item)
+        } else {
+            self.scene.shows_to_edit(item)
+        };
+        if !shown && !item_transform {
             return Err("Show Mesh with its eye before component editing".into());
         }
         // Component tools work on moved/rotated/scaled items: frames and

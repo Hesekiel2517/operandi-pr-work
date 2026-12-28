@@ -184,6 +184,8 @@ fn loom_view_and_headless_rays_agree_on_transformed_instance_and_ignore_hidden()
     scene.sync_instances(None);
     let hidden = block(&mut scene, DVec3::new(1., 1., 0.));
     scene.item_mut(hidden).unwrap().visible = false;
+    // Selected it would show (#2764).
+    scene.selection.item = Some(source);
     let surface = Surface::new(&scene);
     let (camera, rect) = view();
     let clock = clock(&loom());

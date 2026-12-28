@@ -220,6 +220,9 @@ fn display_visible_no_hides_a_mesh_from_picking() {
         items: vec![mesh],
         edit: ItemCommonEdit::Visible(DisplayVisible::No),
     });
+    // Its selection still shows it here (#2764), but not in Items mode.
+    assert!(a.pick_component(at, r).is_some());
+    a.run(Command::Mode(Mode::Item));
     assert!(a.pick_component(at, r).is_none());
     a.run(Command::Undo);
     assert!(a.pick_component(at, r).is_some());
