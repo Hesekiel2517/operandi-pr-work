@@ -17,6 +17,7 @@
 //! is never re-arranged under the user once they touch it.
 use crate::eval_state::{driver_records::Catalog, drivers::BatchId};
 use crate::rig_schematic::{self, Node, Schematic, driver_projection};
+use crate::rigging::composed_ports;
 use crate::rigging::graph_group_arrange;
 use crate::schematic_layout::{self, Metrics};
 use crate::{Command, Editor, Scene};
@@ -77,6 +78,10 @@ pub struct Placement {
     /// layout flag (native v160).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unfolded: bool,
+    /// Composed ports the user opened (true) or closed (false) on the node
+    /// (NG-28, `operandi.graph.split`, composed_ports.rs).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub split: BTreeMap<String, bool>,
     /// Read from older files only: channels dragged onto the page (#54).
     /// They become the item node's mapped outputs when the file is read
     /// (`rig_node_maps::adopt_page_channels`); nothing writes new ones.
@@ -189,6 +194,8 @@ pub fn item_node(scene: &Scene, id: u64) -> Option<Node> {
         outputs: Vec::new(),
         broken: false,
         column: 0,
+        value_w: 0.,
+        composed: Vec::new(),
     })
 }
 
@@ -277,7 +284,8 @@ pub fn page_with_drivers(scene: &Scene, id: PageId, m: &Metrics, catalog: &Catal
             } else {
                 with_their_items(&full, &unplaced_pieces(scene))
             };
-            let (s, stubs) = subset(&full, scene, &keys);
+            let (mut s, stubs) = subset(&full, scene, &keys);
+            composed_ports::show(scene, None, &full, &mut s);
             view.positions = schematic_layout::layout(&s, m).positions;
             view.schematic = s;
             view.stubs = stubs;
@@ -313,7 +321,8 @@ pub fn page_with_drivers(scene: &Scene, id: PageId, m: &Metrics, catalog: &Catal
             for (piece, _, _) in &suggested {
                 keys.insert(piece.clone());
             }
-            let (s, stubs) = subset(&full, scene, &keys);
+            let (mut s, stubs) = subset(&full, scene, &keys);
+            composed_ports::show(scene, Some(ws), &full, &mut s);
             let height = |k: &str| {
                 s.nodes
                     .iter()
@@ -603,15 +612,18 @@ fn put(w: &mut Workspace, places: &[(String, [f32; 2])], pinned: bool) -> bool {
             pinned,
             pin: false,
             unfolded: false,
+            split: BTreeMap::new(),
             channels: Vec::new(),
         };
         let old = w.nodes.iter_mut().find(|n| &n.key == key);
         // Moving a node keeps the channels shown on it (#54), its pin
-        // (NG-212e) and its unfolded stack (NG-465).
+        // (NG-212e), its unfolded stack (NG-465) and its opened ports
+        // (NG-28).
         if let Some(old) = &old {
             p.channels = old.channels.clone();
             p.pin = old.pin;
             p.unfolded = old.unfolded;
+            p.split = old.split.clone();
         }
         match old {
             Some(old) if *old == p => {}
@@ -717,8 +729,8 @@ fn schematic_channels(e: &mut Editor, a: &Args, m: &Metrics) -> Result<(), Strin
     let to = match text(a, "as")? {
         None => MapAs::Output,
         Some(t) => match MapAs::parse(t)? {
-            MapAs::None => return Err("as is input or output here, not none".into()),
-            to => to,
+            to @ (MapAs::Input | MapAs::Output) => to,
+            _ => return Err("as is input or output here, not none".into()),
         },
     };
     let model = crate::rig_schematic::build_with_drivers(&e.scene, &e.eval.driver_catalog());

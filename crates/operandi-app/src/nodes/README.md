@@ -17,6 +17,11 @@ animation graph editor (curves over time).
   panel's state; the others are parked and swapped in while they draw.
   Entry points pick their panel here (`schematic_route_rig`,
   `schematic_route_material`).
+- `schematic_level.rs`: what every Schematic level shares (plan 3.6,
+  #2548): `LevelShell` (canvas state, view, selection, pointer, Fit All /
+  Fit Selected, zoom, the toolbar's Fit and Select groups), `level_style`
+  and `fit_bounds`. Tool presets and the Mesh Stack use it; materials and
+  the rig move onto it step by step.
 - `schematic_path.rs`: level addresses, breadcrumbs and per-page view
   memory (pure).
 - `node_edit_ui.rs`: editing a node view: its state, menu, value cells
@@ -51,7 +56,7 @@ look is a recorded shape list, `node_graph_canvas_shapes.txt`; rerun with
 `OPERANDI_RECORD_GRAPH_SHAPES=1` only when the look is meant to change),
 `node_material_ui_tests.rs`,
 `node_view_*_tests.rs`, `schematic_editor_tests.rs`,
-`schematic_path_tests.rs`, `materialx_ui_tests.rs`,
+`schematic_level_tests.rs`, `schematic_path_tests.rs`, `materialx_ui_tests.rs`,
 `shader_layer_menu_tests.rs`.
 
 ## See also

@@ -218,6 +218,9 @@ a 2 m box at the middle of the world, so you're back at a normal view
 without losing your viewing angle. **Shift+A** with nothing selected fits
 the whole scene, like **A**.
 
+Operandi always opens, and every new scene starts, at the normal perspective
+angle, however you left the view last time.
+
 **View > Navigation Help** shows these gestures in the message line at the
 bottom of the window.
 

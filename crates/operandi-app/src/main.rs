@@ -142,13 +142,13 @@ use painting_ui::mesh_paint_tests;
 use painting_ui::mesh_paint_ui;
 #[allow(unused_imports)]
 use painting_ui::{
-    painting, painting_brush, painting_inks, painting_layout, painting_prefs, painting_sculpt,
-    painting_uv, painting_viewer,
+    painted_files, painting, painting_brush, painting_inks, painting_layout, painting_prefs,
+    painting_sculpt, painting_uv, painting_viewer,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
 use painting_ui::{
-    painting_autocreate_tests, painting_brush_tests, painting_drive_tests,
+    painted_files_tests, painting_autocreate_tests, painting_brush_tests, painting_drive_tests,
     painting_highlight_tests, painting_inks_tests, painting_layout_tests, painting_polish_tests,
     painting_prefs_tests, painting_sculpt_tests, painting_speed_tests, painting_starter_tests,
     painting_subd_tests, painting_tabs_tests, painting_tests, painting_uv_tests,
@@ -619,8 +619,8 @@ operandi_state! {
     kit_handle_centre_memo: viewport::BaseMemo<Option<DVec3>>,
     /// Twist Bevel's first tube frame, Group off and on (twist_bevel_handles.rs).
     twist_bevel_frame_memo: viewport::BaseMemo<[Option<operandi_core::TubeFrame>; 2]>,
-    /// A Twist, Twist Bevel or Bend ring drag's turn so far, in degrees, so
-    /// it carries on past half a circle.
+    /// The turn so far of a ring drag (Rotate, Twist, Twist Bevel, Bend), in
+    /// degrees, so it carries on past half a circle.
     twist_bevel_turn: Option<f64>,
     /// The base mesh's spanning points for `whole_mesh_drag`, once per drag.
     whole_mesh_basis_memo: viewport::BaseMemo<Option<[usize; 3]>>,

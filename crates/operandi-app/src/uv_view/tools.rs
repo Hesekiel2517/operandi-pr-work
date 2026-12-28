@@ -725,6 +725,7 @@ impl Operandi {
                 return None;
             }
         };
+        self.twist_bevel_turn = None;
         Some(Drag::Boxed {
             grab,
             start: at,
@@ -773,15 +774,12 @@ impl Operandi {
             }
             BoxGrab::Turn => {
                 let c = b0.pivot_of(lo, hi) + b0.offset;
-                let (u, v) = (a - c, z - c);
-                if u.length() > 1e-12 && v.length() > 1e-12 {
-                    let mut deg = (v.y.atan2(v.x) - u.y.atan2(u.x)).to_degrees();
-                    if ctrl {
-                        let step = b0.snap_angle.max(0.1);
-                        deg = (deg / step).round() * step;
-                    }
-                    b.angle = b0.angle + deg;
+                let mut deg = self.swept_turn(a - c, z - c);
+                if ctrl {
+                    let step = b0.snap_angle.max(0.1);
+                    deg = (deg / step).round() * step;
                 }
+                b.angle = b0.angle + deg;
             }
             BoxGrab::Pivot => {
                 // Snaps to the box's sides, corners and centre within 8 px.
