@@ -180,7 +180,9 @@ them (`operandi-core/src/scene_items/project_paths.rs`):
   exists; otherwise the text is kept.
 - Fields: `Scene.images[].path` (backdrops, image maps, environment and
   camera backgrounds), node-graph images (not packed ones), a light's IES
-  file, a Render Output's file name. `ImportSource.path` is provenance and
+  file, a Render Output's file name, the timeline's WAV (which also keeps
+  its way from the scene file, `anim/timeline_audio.rs`, so a loose scene's
+  folder can move too). `ImportSource.path` is provenance and
   stays absolute. Presets keep their own folder-relative rule.
 
 This replaces the earlier sketch's `sourceimages:wood/oak.png` (per-kind

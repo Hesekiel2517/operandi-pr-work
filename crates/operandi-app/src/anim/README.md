@@ -11,6 +11,10 @@ are in core's [`anim/`](../../../operandi-core/src/anim/README.md).
   markers, playback).
 - `anim_ui.rs`: Input Map actions, the status light, playback in the
   frame loop.
+- `sound/`: the timeline's sound. `follow.rs` decides which place of the
+  clip sounds (playback and scrubbing), `mixer.rs` makes the samples,
+  `output*.rs` hand them to the system, `sound_ui.rs` draws the waveform,
+  the settings rows and the missing-file question.
 - `anim_keys.rs`: the one place that decides whether a key press is an
   animation key here.
 - `channel_panel_ui.rs`, `channel_row.rs`: the channel panel and its
@@ -49,4 +53,6 @@ are in core's [`anim/`](../../../operandi-core/src/anim/README.md).
 
 - Animation UI always shows (no Experimental switch since 2026-11-24);
   `OPERANDI_ANIMATION=0` turns it off for development only.
+- Tests never open a sound output: `sound/sound_tests.rs` turns the clock
+  itself and reads the mixer's list of starts.
 - Scrubbing must stay fast on heavy scenes; the frames test guards it.

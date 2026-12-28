@@ -1685,6 +1685,15 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.skin.unbind`** — Remove the skin from the meshes (items, default the selected meshes), one undo step; keepMaps false deletes the joints' weight maps too. Needs Setup mode.
   - `items` (string): Mesh item ids (default the selected meshes).
   - `keepMaps` (boolean): Keep the weight maps (default true).
+- **`operandi.audio.load`** — Put a WAV on the timeline, in place of the one there, one undo step. The scene links to the file and doesn't contain it. Start Time, Scrub and Mute stay as they are. A file that isn't a WAV, or is damaged, is refused.
+  - `filename` (string): The WAV file. Omit in the app to choose one.
+- **`operandi.audio.query`** — Read the timeline's sound as JSON: file (null without one), missing, start in frames, startTime in seconds, scrub and mute. No arguments.
+- **`operandi.audio.remove`** — Take the sound off the timeline, one undo step. The file on disk, Start Time, Scrub and Mute stay. No arguments.
+- **`operandi.audio.settings`** — Set the timeline sound's settings, one undo step; what isn't given stays. A start outside the scene range moves to the nearest end of it.
+  - `start` (number): The frame where the sound begins; may lie between frames (10.5).
+  - `startTime` (number): The same in seconds. Give one or the other.
+  - `scrub` (boolean): Dragging the time slider plays the sound (default true).
+  - `mute` (boolean): Silences the sound (default false).
 - **`operandi.physics.makeDynamic`** — Make the selected (or given) mesh and locator items dynamic rigid bodies, keeping the settings of items that already are bodies; adds a Dynamics Solver when the scene has none. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.makeKinematic`** — Make the selected (or given) mesh and locator items kinematic rigid bodies: moved by their animation, never by the solver, pushing dynamic bodies. One undo step.
