@@ -881,7 +881,7 @@ impl Operandi {
                         let mut p = on_point.unwrap_or(anchor + (b - a));
                         let other = if end == 0 { base.end } else { base.start };
                         if ruler.angle_snap && on_point.is_none() {
-                            let normal = [DVec3::Y, DVec3::X, DVec3::Z][plane.min(2) as usize];
+                            let normal = self.camera.plane_normal(plane);
                             p = other + snap_angle(p - other, normal, 15.);
                         }
                         if end == 0 {

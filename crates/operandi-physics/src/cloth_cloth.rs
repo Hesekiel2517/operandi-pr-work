@@ -6,12 +6,16 @@
 //! still (`flip_cloth.rs`'s walls). A point whose move goes through one
 //! of their triangles stops on its side, and a point closer to one than
 //! twice its cloth's Thickness goes out to that, with Coulomb friction
-//! along it. That keeps the cloths apart; the momentum goes across after
-//! every cloth has stepped the slice, in one contact for both sides
+//! along it. What the wall took from the point goes to the other cloth as
+//! a push in the next slice, with the pushing cloth's own mass, which the
+//! point there carries as load (`cloth_grains.rs`): a heavy box's weight
+//! reaches the light hammock it lies in (#2530). After every cloth has
+//! stepped the slice, one contact for both sides settles what is left
 //! (`share_contacts`): point and triangle go apart and lose their closing
-//! speed by their masses, with friction. Handed over as a push the other
-//! cloth took a slice later, a light sheet on a heavy soft ball got the
-//! ball's whole push back and slid off it within a second.
+//! speed by their masses, with friction. With the push alone, a light
+//! sheet on a heavy soft ball got the ball's whole push back and slid off
+//! it within a second; with the shared contact alone, the box's weight
+//! never reached the hammock.
 //!
 //! Cloths that meet step the frame in slices (`stepper_slices.rs`), one
 //! per substep. A whole frame late, the push gave two soft balls squashed
@@ -20,7 +24,8 @@
 //!
 //! Two cloths attached to the same body don't meet (`tied_together`).
 //!
-//! Own design, provisional: the contact is shared once a slice, a cloth
+//! Own design, provisional: the push comes a slice late and the contact
+//! is shared once a slice, a cloth
 //! meets another's triangles only (a rope doesn't meet cloth yet), and
 //! cloths tied to one body pass through each other.
 
@@ -104,6 +109,17 @@ impl ClothWorld {
     ) {
         let d = &run.desc;
         let gap = GAP_THICKNESSES * d.thickness.max(TINY);
+        // The cloth's own masses, without what other cloths laid on it
+        // this frame (`run` is laden): pushing with those, two cloths
+        // that pressed on each other passed each other's mass back and
+        // forth, ever more of it, until they flew apart (#2530).
+        let own = (self.cloths.iter())
+            .find(|r| r.desc.id == d.id)
+            .map_or(&run.mass[..], |r| &r.mass[..]);
+        let mut pushes = self.between.lock().unwrap_or_else(|e| e.into_inner());
+        // This substep's: summed over the points that hit, then the most
+        // of any substep kept.
+        let mut leant: std::collections::BTreeMap<(ClothId, u32), f32> = Default::default();
         for i in 0..x.len().min(prev.len()) {
             if run.inv_mass[i] <= 0.0 {
                 continue;
@@ -115,7 +131,10 @@ impl ClothWorld {
             let near = others.walls.keep_apart(prev[i], &mut x[i], gap);
             let moved = x[i] - was;
             let size = moved.length();
-            if near.or(crossed).is_none() || size <= TINY {
+            let Some(hit) = near.or(crossed) else {
+                continue;
+            };
+            if size <= TINY {
                 continue;
             }
             // Coulomb: the slip along the other cloth loses at most
@@ -136,6 +155,21 @@ impl ClothWorld {
             if away > 0.0 {
                 prev[i] += n * away;
             }
+            let mass = own.get(i).copied().unwrap_or(run.mass[i]);
+            let push = -((x[i] - prev[i]) - went) * (mass / h);
+            let Some(&cloth) = others.ids.get(hit.sheet as usize) else {
+                continue;
+            };
+            for (p, w) in hit.points.iter().zip(hit.weights) {
+                pushes.push((cloth, *p, push * w));
+                *leant.entry((cloth, *p)).or_default() += mass * w;
+            }
+        }
+        drop(pushes);
+        let mut most = self.between_mass.lock().unwrap_or_else(|e| e.into_inner());
+        for (at, m) in leant {
+            let was = most.entry(at).or_default();
+            *was = was.max(m);
         }
     }
 
@@ -367,7 +401,21 @@ struct Shares {
 impl Shares {
     fn apply(self, state: &mut [ClothFrame]) {
         let mut add = |list: Vec<(ClothId, u32, Vector)>, velocity: bool| {
+            let mut sum: std::collections::BTreeMap<(ClothId, u32), (Vector, f32)> =
+                Default::default();
             for (cloth, p, d) in list {
+                let e = sum.entry((cloth, p)).or_insert((Vector::ZERO, 0.0));
+                e.0 += d;
+                e.1 += 1.0;
+            }
+            for ((cloth, p), (d, k)) in sum {
+                // Moves are averaged over the contacts that made them:
+                // summed, the points of a heavy box on one light hammock
+                // triangle each moved its corners the whole way, several
+                // times too far, and the hammock shook until the box fell
+                // through (#2530). A velocity change is summed, so each
+                // contact's momentum is kept.
+                let d = if velocity { d } else { d / k };
                 let Some(c) = state.iter_mut().find(|c| c.cloth == cloth) else {
                     continue;
                 };

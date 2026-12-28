@@ -14,7 +14,10 @@
 //! face in its own winding. The curve runs whichever way gives the shorter
 //! joins. Bridge's other settings (Segments, Twist, Mode, Tension) aren't
 //! measured with a curve and don't apply.
-use super::{BridgeParameters, BridgeResult, EdgeUses, carry_attributes, clusters, section};
+use super::{
+    BridgeParameters, BridgeResult, EdgeUses, bridged_kind, carry_attributes, clusters, section,
+    set_new_kind,
+};
 use crate::curve_tool_samples::{BRIDGE_STEPS, bridge_samples};
 use crate::topology::edge_key;
 use crate::*;
@@ -88,6 +91,8 @@ pub(super) fn bridge_face_to_curve(
         ownership.push(s.donor);
     }
     carry_attributes(source, &mut out, &donors, &ownership, &remap);
+    let kind = bridged_kind(source, s.faces.iter().copied());
+    set_new_kind(&mut out, donors.iter().flatten().count(), kind);
     let mesh = if p.remove {
         crate::polygons::mesh_cleanup::remove_unreferenced(&out, Some(&curve_points))?.mesh
     } else {

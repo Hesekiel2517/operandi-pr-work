@@ -149,8 +149,8 @@ fn number(ui: &mut Ui, label: &str, value: &mut f64, speed: f64, range: (f64, f6
     });
 }
 
-/// Enable, Solver, Mass, Gravity Scale, Damping, Substeps, Method,
-/// Passes.
+/// Enable, Solver, Mass, Gravity Scale, Start Velocity, Damping,
+/// Substeps, Method, Passes.
 fn cloth_rows(
     ui: &mut Ui,
     id: u64,
@@ -195,6 +195,24 @@ fn cloth_rows(
         0.01,
         (-1.0e3, 1.0e3),
         "",
+    );
+    light(
+        &["clothVelocityX", "clothVelocityY", "clothVelocityZ"],
+        next.velocity != new.velocity,
+    );
+    crate::option_row::vector(
+        ui,
+        "Start Velocity",
+        &["X", "Y", "Z"],
+        "m/s the cloth or soft body starts with, world space; pinned and attached points stay put",
+        |ui, k| {
+            ui.add(
+                crate::numeric_tab::DragValue::new(&mut next.velocity[k])
+                    .speed(0.01)
+                    .max_decimals(3)
+                    .suffix(" m/s"),
+            );
+        },
     );
     light(&["clothDamping"], next.damping != new.damping);
     number(ui, "Damping", &mut next.damping, 0.01, (0.0, 1.0e3), " 1/s");
@@ -365,6 +383,7 @@ fn cloth_change(old: &ClothSettings, new: &ClothSettings) -> Option<ClothEdit> {
             .then_some(ClothEdit::MassPerArea(new.mass_per_area)),
         (old.gravity_scale != new.gravity_scale)
             .then_some(ClothEdit::GravityScale(new.gravity_scale)),
+        (old.velocity != new.velocity).then_some(ClothEdit::Velocity(new.velocity)),
         (old.damping != new.damping).then_some(ClothEdit::Damping(new.damping)),
         (old.substeps != new.substeps).then_some(ClothEdit::Substeps(new.substeps)),
         (old.method != new.method).then_some(ClothEdit::Method(new.method)),

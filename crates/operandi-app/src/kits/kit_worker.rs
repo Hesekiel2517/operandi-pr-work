@@ -199,7 +199,7 @@ impl Operandi {
             return Some(Ok(format!("Kit {id} worker is off")));
         }
         let grant = self.kit_pythons.adapters.reviewed.take();
-        let result = WorkerPackage::read(&folder).and_then(|package| {
+        let result = WorkerPackage::read_installed(&folder).and_then(|package| {
             if package.manifest.kit.id != id {
                 return Err(format!(
                     "Kit folder must be named {}",

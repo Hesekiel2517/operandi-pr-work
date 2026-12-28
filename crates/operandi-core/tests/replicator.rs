@@ -264,9 +264,10 @@ fn density_shares_and_settings_validate() {
 }
 
 /// RP-7 Mesh Paint Replica: one stroke makes one Replicator with a point
-/// per dab, its prototype the background mesh; a second stroke a second.
+/// per dab, its prototype the background mesh (later strokes:
+/// mesh_paint_instancer.rs).
 #[test]
-fn mesh_paint_replica_makes_one_replicator_per_stroke() {
+fn mesh_paint_replica_makes_one_replicator() {
     use operandi_core::mesh_paint::*;
     let mut e = Editor::default();
     e.dispatch(Command::InsertUnit {
@@ -318,19 +319,6 @@ fn mesh_paint_replica_makes_one_replicator_per_stroke() {
         copies
             .iter()
             .any(|w| (w.transform_point3(DVec3::ZERO).y).abs() < 1e-9)
-    );
-    e.dispatch(stroke(vec![at(-0.2)])).unwrap();
-    let count = e
-        .scene
-        .items
-        .iter()
-        .filter(|i| i.replicator.is_some())
-        .count();
-    assert_eq!(count, 2, "a second stroke, a second Instancer");
-    let names: Vec<&str> = e.scene.items.iter().map(|i| i.name.as_str()).collect();
-    assert!(
-        names.iter().any(|n| n.ends_with("Instancer (2)")),
-        "{names:?}"
     );
 }
 

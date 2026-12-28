@@ -125,6 +125,7 @@ fn cloth_desc(
         crate::physics_cloth::ClothMethod::Vbd => op::ClothSolver::Vbd { passes: c.passes },
     };
     d.values = crate::physics_values::to_physics(&c.values);
+    d.start_velocity = c.velocity.as_vec3().to_array();
     Ok(d)
 }
 

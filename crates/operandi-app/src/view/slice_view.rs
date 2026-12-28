@@ -99,11 +99,7 @@ impl Operandi {
     /// The work plane's normal for a new Polygon Slice cut: the fixed work
     /// plane, or the one facing the view.
     pub(crate) fn slice_workplane_normal(&self) -> DVec3 {
-        match self.actual_plane() {
-            1 => DVec3::X,
-            2 => DVec3::Z,
-            _ => DVec3::Y,
-        }
+        self.camera.plane_normal(self.actual_plane())
     }
 
     /// The session's base mesh and its world matrix.
@@ -263,15 +259,8 @@ impl Operandi {
 
     /// The work-plane point under `p` for Polygon Slice.
     fn slice_plane_point(&self, p: Pos2, r: Rect, up: DVec3) -> Option<DVec3> {
-        let plane = if up == DVec3::X {
-            1
-        } else if up == DVec3::Z {
-            2
-        } else {
-            0
-        };
         self.camera
-            .plane_point(p, r, plane, self.editor.scene.workplane.center)
+            .normal_point(p, r, up, self.editor.scene.workplane.center)
     }
 
     /// Run a preview of `p`; on refusal the status says why. Returns whether

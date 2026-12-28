@@ -38,7 +38,7 @@ impl Editor {
     pub(super) fn handle_activate_native(&mut self, t: Tool) -> Result<AfterCommand> {
         // RPT-08: a new tool session starts with nothing to repeat.
         self.session.last_transform_step = None;
-        if self.spatial_falloff.is_some() && !t.card().layers.falloff {
+        if self.spatial_falloff.is_some() && !self.takes_falloff(t) {
             return Err(crate::tool_card::falloff_refusal());
         }
         // Another open tool was dropped first by `tool_switch`.
@@ -49,6 +49,7 @@ impl Editor {
         // never its last amounts.
         self.presets
             .reset_amounts(&crate::tool_memory::preset_amounts_of(t));
+        self.unpick_tweak_state();
         self.multi_extrude = None;
         // Several active meshes: the tool starts on each (multi_tools.rs).
         if let Some(targets) = Self::tool_mesh_targets(t, &self.scene) {
@@ -82,7 +83,10 @@ impl Editor {
             .scene
             .active()
             .ok_or("Select a mesh; use New Mesh before creating a primitive")?;
-        let item_transform = self.scene.selection.mode.is_item_selection() && t.transforms_items();
+        // Element Move moves items in Items mode only (EMV-51).
+        let mode = self.scene.selection.mode;
+        let item_transform = mode.is_item_selection() && t.transforms_items()
+            || t == Tool::Tweak && mode == Mode::Item && !self.topology_pen_starting(t);
         if self.scene.selection.mode.edits_item_frame() && !item_transform {
             return Err("Use Move, Rotate, Scale or Transform in Center and Pivot modes".into());
         }
@@ -153,7 +157,7 @@ impl Editor {
         // dragging it would only edit the hidden own value.
         if item_transform {
             let groups: &[&str] = match t {
-                Tool::Move => &["pos"],
+                Tool::Move | Tool::Tweak => &["pos"],
                 Tool::Rotate => &["rot"],
                 Tool::Scale => &["scl"],
                 _ => &["pos", "rot", "scl"],
@@ -221,8 +225,17 @@ impl Editor {
         Ok(())
     }
 
+    /// Whether `t`, started or live now, works with the tool falloff.
+    /// Topology Pen drags with Element Move but has its own falloff, and
+    /// Drag Snap moves whole pieces.
+    pub fn takes_falloff(&self, t: Tool) -> bool {
+        let live = self.session.live.as_ref();
+        let drag_snap = live.is_some_and(|l| l.tool == t && l.params.tweak_ignores_selection);
+        t.card().layers.falloff && !self.topology_pen_starting(t) && !drag_snap
+    }
+
     /// Tweak is starting as Topology Pen (its preset row is open).
-    fn topology_pen_starting(&self, t: Tool) -> bool {
+    pub(super) fn topology_pen_starting(&self, t: Tool) -> bool {
         t == Tool::Tweak
             && self
                 .session

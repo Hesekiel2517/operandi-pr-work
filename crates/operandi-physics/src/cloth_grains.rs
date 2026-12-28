@@ -85,8 +85,10 @@ impl Grains {
             }
         }
         // Another cloth's push is only the share of the hit that cloth
-        // didn't take itself (`cloth_cloth.rs`): the point takes it on its
-        // own mass, with no load.
+        // didn't take itself (`cloth_cloth.rs`). The point takes it with
+        // the mass that leant on it as its load (`others`): a heavy body's
+        // push taken on a light sheet's own mass, a frame late, threw the
+        // sheet up into the body and blew both apart (#2530).
         let mut hit = vec![Vector::ZERO; n];
         for (cloth, p, v) in cloths {
             if *cloth == id && (*p as usize) < n {
@@ -108,6 +110,16 @@ impl Grains {
         };
         let (grit, cloth) = (mine(sand), mine(others));
         let leant: Vec<f32> = grit.iter().zip(&cloth).map(|(a, b)| a + b).collect();
+        // The pushing cloth has already taken its own speed to the
+        // point's; carrying that cloth's mass, the point moves with it, so
+        // of the hit it takes only its own mass's share. Taken whole, both
+        // swapped speeds every slice and a hammock under a heavy box shook
+        // at 1 m/s and more (#2530).
+        for ((h, kg), own) in hit.iter_mut().zip(&cloth).zip(own) {
+            if *kg > 0.0 && *own > 0.0 {
+                *h *= own / (own + kg);
+            }
+        }
         let per_kg = fall.length().max(LEAST_FALL) * frame_seconds.max(TINY);
         let down = fall.normalize_or_zero();
         // Where the material says how much of it leant on the point, the
@@ -122,19 +134,21 @@ impl Grains {
         // whole, a push across a sloping sheet lifted it as well (`apply`
         // takes gravity off the weight), which shook a hammock under a heap
         // apart once the push came every slice (`stepper_slices.rs`).
-        let weight: Vec<f32> = (push.iter().enumerate())
-            .map(|(i, j)| {
-                let held = match down == Vector::ZERO {
+        let weight: Vec<f32> = (push.iter().zip(&hit).enumerate())
+            .map(|(i, (j, h))| {
+                let held = |j: &Vector| match down == Vector::ZERO {
                     true => j.length() / per_kg,
                     false => j.dot(down).max(0.0) / per_kg,
                 };
                 // Material at the point bears its own weight, wherever it
                 // is: gravity on it is left out. Another cloth only as far
-                // as the push holds it up; left out whole, a sheet on a
-                // soft ball floated off it.
+                // as the push and its hit hold it up, and no more than
+                // leant on it: left out whole, a sheet on a soft ball
+                // floated off it; counted past its mass, the rest of a
+                // heavy box's hit was taken as weight (#2530).
                 match known(i) {
-                    None => held,
-                    Some(_) => grit[i] + held.min(cloth[i]),
+                    None => held(j),
+                    Some(_) => grit[i] + (held(j) + held(h)).min(cloth[i]),
                 }
             })
             .collect();

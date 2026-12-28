@@ -358,8 +358,10 @@ Default keys are *provisional*: every one lives in the editable Input Map.
   - hovering a **collapsed** composed port for about half a second while
     dragging opens it, so a component can be reached; it closes again if
     the wire leaves without a drop (*provisional* timing);
-  - a whole wire and component wires never share a port (NG-29a): the
-    connect replaces the others, and the status bar says which.
+  - a whole wire and component wires never share a port (NG-29a): a
+    whole wire replaces the component wires, and the status bar says
+    which; a component under a whole wire takes no wire (its dot is
+    faded, the drop is refused with the reason).
 - **NG-187** **Driving a single value from a composed one** (or the
   reverse) is never guessed. A `vector3` output dropped on a `number`
   input is refused with "Pick a component: open pos to wire x, y or z"

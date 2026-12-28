@@ -10,6 +10,7 @@ pub mod angle_snap;
 pub mod auto_axis;
 pub mod center_placement;
 pub mod element_center;
+pub mod element_move_items;
 pub mod freeze;
 pub mod item_pivots;
 pub mod morph_mirror;

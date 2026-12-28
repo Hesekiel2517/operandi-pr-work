@@ -232,7 +232,7 @@ fn moved_points(shown: &ParticlePoints, parts: &MotionParts, frames: f64) -> Par
             (id, (data, p.world))
         })
         .collect();
-    ParticlePoints::new(points)
+    ParticlePoints::new(points).held_from(shown)
 }
 
 /// `points` after `seconds` at `velocities` (m/s).

@@ -343,6 +343,10 @@ pub trait OpDef: Send + Sync {
     }
     /// The Properties form, in order. Every saved value has a field.
     fn fields(&self) -> &[Field];
+    /// Reserved values kept in files but refused as edits until implemented.
+    fn unsupported_fields(&self) -> &[&str] {
+        &[]
+    }
     /// Every value at its default (MO-40: the direct tool's defaults).
     fn defaults(&self) -> serde_json::Value;
     /// Values saved at `version`, checked and upgraded to this version, or
@@ -453,6 +457,8 @@ pub fn field_links(fields: &[Field], values: &serde_json::Value) -> Vec<u64> {
 pub trait TypedOp: Serialize + DeserializeOwned + Default + Send + Sync + 'static {
     /// Older versions remain readable through serde defaults and aliases.
     const VERSION: u32 = 1;
+    /// Reserved values that have no implemented effect.
+    const UNSUPPORTED_FIELDS: &'static [&'static str] = &[];
     fn validate(&self) -> Result<()> {
         Ok(())
     }
@@ -546,6 +552,9 @@ impl<T: TypedOp> OpDef for Typed<T> {
     }
     fn fields(&self) -> &[Field] {
         &self.fields
+    }
+    fn unsupported_fields(&self) -> &[&str] {
+        T::UNSUPPORTED_FIELDS
     }
     fn defaults(&self) -> serde_json::Value {
         serde_json::to_value(T::default()).unwrap_or(serde_json::Value::Null)
@@ -643,6 +652,9 @@ impl OpDef for WithElement {
     }
     fn fields(&self) -> &[Field] {
         self.inner.fields()
+    }
+    fn unsupported_fields(&self) -> &[&str] {
+        self.inner.unsupported_fields()
     }
     fn defaults(&self) -> serde_json::Value {
         self.inner.defaults()
