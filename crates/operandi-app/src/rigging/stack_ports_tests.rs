@@ -355,7 +355,7 @@ fn ng178d_a_value_may_end_on_another_steps_plus() {
     app.schematic.menu_wire = Some(wire);
     app.schematic.wire_target = Some(plus(two, Side::Input));
     let mut lines = vec![];
-    assert!(app.stack_drop_menu_wire(false, &mut lines));
+    assert!(app.stack_drop_menu_wire(false, None, &mut lines));
     assert!(lines.is_empty(), "{lines:?}");
     let pick = app.schematic.pick.take().expect("the other step's menu");
     app.stack_run(vec![pick_line(&pick, &key)]);

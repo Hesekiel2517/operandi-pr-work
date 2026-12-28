@@ -572,11 +572,16 @@ fn ng467_the_columns_rows_match_where_the_canvas_draws_the_ports() {
 /// The tab drawn for one frame with `events`.
 fn frame(t: &mut Tab, ctx: &eframe::egui::Context, events: Vec<eframe::egui::Event>) {
     let raw = eframe::egui::RawInput {
-        screen_rect: Some(PANEL),
+        // A window wider than the graph, as in the app.
+        screen_rect: Some(PANEL.with_max_x(1300.)),
         events,
         ..Default::default()
     };
     let _ = ctx.run(raw, |ctx| {
+        let side = eframe::egui::SidePanel::right("beside").resizable(false);
+        side.frame(eframe::egui::Frame::NONE)
+            .exact_width(1300. - PANEL.width())
+            .show(ctx, |_| {});
         let panel = eframe::egui::CentralPanel::default();
         panel
             .frame(eframe::egui::Frame::NONE)
@@ -634,4 +639,58 @@ fn ng467_the_mouse_drags_from_the_left_column_to_a_step() {
     let pick = t.app.schematic.pick.as_ref().expect("the + IN menu");
     let line = pick.line.as_deref().unwrap_or_default();
     assert!(pick.input && line.contains("pos.X"), "{line}");
+}
+
+/// Sylvain's QA, 2026-12-28: with the real mouse, a value dragged out of a
+/// step's + OUT list to the right column becomes an output.
+#[test]
+fn ng467_the_mouse_drags_from_the_out_list_to_the_right_column() {
+    use crate::tests::pointer;
+    use eframe::egui::{Event, Id, Modifiers};
+    // The list opens clear of the column, then over it (a graph narrower
+    // than the window), from a "+" beside the right edge.
+    let drops = [
+        (400., RIGHT),
+        (400., pos2(890., 580.)),
+        (400., pos2(870., PANEL.center().y)),
+        (780., pos2(885., 280.)),
+    ];
+    for (plus, to) in drops {
+        let mut t = tab();
+        let ctx = eframe::egui::Context::default();
+        frame(&mut t, &ctx, vec![]);
+        frame(&mut t, &ctx, vec![]);
+        t.event_at(
+            pos2(plus, 300.),
+            CanvasEvent::Clicked(Hits {
+                port: Some(t.step(0, ADD, Side::Output)),
+                ..Hits::default()
+            }),
+        );
+        for _ in 0..3 {
+            frame(&mut t, &ctx, vec![]);
+        }
+        let menu = ctx
+            .memory(|m| m.area_rect(Id::new("schematic-pick")))
+            .expect("the + OUT list");
+        assert_eq!(menu.contains(to), plus > 700., "{menu:?}");
+        // Down the list's dots until one starts a wire.
+        let mut y = menu.top() + 30.;
+        while t.app.schematic.menu_wire.is_none() && y < menu.bottom() {
+            let dot = pos2(menu.right() - 15., y);
+            frame(&mut t, &ctx, vec![Event::PointerMoved(dot)]);
+            frame(&mut t, &ctx, vec![pointer(dot, true, Modifiers::NONE)]);
+            frame(&mut t, &ctx, vec![Event::PointerMoved(dot + vec2(9., 0.))]);
+            y += 6.;
+        }
+        assert!(t.app.schematic.menu_wire.is_some(), "a wire from a dot");
+        for k in 1..=6 {
+            let p = pos2(600., 300.) + (to - pos2(600., 300.)) * (k as f32 / 6.);
+            frame(&mut t, &ctx, vec![Event::PointerMoved(p)]);
+        }
+        frame(&mut t, &ctx, vec![pointer(to, false, Modifiers::NONE)]);
+        frame(&mut t, &ctx, vec![]);
+        let outs = t.columns().ports.len();
+        assert_eq!(outs, 2, "let go at {to:?}: {}", t.app.status);
+    }
 }

@@ -352,11 +352,21 @@ impl Operandi {
     pub(super) fn stack_drop_menu_wire(
         &mut self,
         over_menu: bool,
+        pointer: Option<Pos2>,
         lines: &mut Vec<String>,
     ) -> bool {
         let wire = self.schematic.menu_wire.take();
         let target = self.schematic.wire_target.take();
-        let (Some(wire), false) = (wire, over_menu) else {
+        // Let go on a port column counts (NG-467), also where the list the
+        // wire came from lies over it: the canvas doesn't see the pointer
+        // there, so its place comes from the caller.
+        let stack = &mut self.schematic.stack;
+        if let Some(p) = pointer {
+            stack.shell.pointer = p;
+        }
+        let at = stack.shell.pointer;
+        let on_column = stack.columns.as_ref().is_some_and(|c| c.at(at).is_some());
+        let Some(wire) = wire.filter(|_| on_column || !over_menu) else {
             return false;
         };
         let Some(item) = self.schematic.stack.item else {
@@ -366,14 +376,9 @@ impl Operandi {
             return false;
         };
         show_menu_port(&mut g, &self.editor.scene, &wire.from);
-        // Let go on a port column's empty space counts too (NG-467).
-        let on_column = |s: &super::stack_canvas::StackLevel| {
-            let columns = s.columns.as_ref();
-            columns.is_some_and(|c| c.at(s.shell.pointer).is_some())
-        };
         let drop = match target {
             Some(to) => WireDrop::Compatible { to },
-            None if on_column(&self.schematic.stack) => WireDrop::Empty,
+            None if on_column => WireDrop::Empty,
             None => return false,
         };
         let event = CanvasEvent::WireDropped {

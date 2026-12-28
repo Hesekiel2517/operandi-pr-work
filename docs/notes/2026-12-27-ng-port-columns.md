@@ -19,3 +19,6 @@
   boxes are no longer drawn on the tab.
 - Only wires that bring a link in take elbows: the others have no saved wire
   to hold them.
+- A pinned box's banks hide the nodes behind them from the pointer, and a
+  wire let go on a column counts where the open + list lies over it (the list
+  turns see-through while a wire leaves it).

@@ -716,3 +716,31 @@ fn ng467_a_wire_starts_and_ends_on_a_pinned_boxs_ports_where_they_are_drawn() {
     };
     assert_ne!(*drop, WireDrop::Empty, "on the pinned box's input");
 }
+
+#[test]
+fn ng467_a_node_behind_a_pinned_boxs_bank_cant_be_pointed_at() {
+    // A wire let go on the right port column went to a step that had
+    // passed behind it (Sylvain's QA, 2026-12-28).
+    let ctx = Context::default();
+    let mut model = editable();
+    model.boxes[2].display = super::model::Display::Frame;
+    let mut level = Level::new(model);
+    level.pinned = Some((
+        BoxId::new("c"),
+        Rect::from_min_max(B_IN - vec2(20., 200.), B_IN + vec2(400., 200.)),
+    ));
+    let inside = B_IN + vec2(2., 0.);
+    // egui hovers nothing on a canvas's first frame.
+    level.move_to(&ctx, EMPTY);
+    let open = level.move_to(&ctx, inside).unwrap().hover;
+    assert_eq!(open.port.map(|p| p.node), Some(BoxId::new("b")), "no bank");
+    level.model.boxes[2].banks = Some(super::model::Banks {
+        depth: [60., 0.],
+        ..Default::default()
+    });
+    let covered = level.move_to(&ctx, inside).unwrap().hover;
+    assert_eq!((covered.port, covered.node), (None, None));
+    // The rest of the page, inside the box but off its bank, is as before.
+    let past = level.move_to(&ctx, B_IN + vec2(50., 0.)).unwrap().hover;
+    assert_eq!(past.node, Some(BoxId::new("b")));
+}
