@@ -27,6 +27,7 @@ pub(crate) fn forget_steps(scene: &mut Scene, item: u64, ops: &[u64]) {
     a.shadows.retain(|k, _| !gone(k));
     a.locked.retain(|k| !gone(k));
     a.hauls.retain(|k, _| !gone(k));
+    a.actors.forget(gone);
     for set in &mut a.channel_sets {
         set.members.retain(|k| !gone(k));
     }

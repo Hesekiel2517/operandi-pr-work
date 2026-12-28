@@ -421,12 +421,15 @@ impl Editor {
         if items.is_empty() {
             return Err("Select items to key".into());
         }
+        // An action's plain value (AA-24) isn't a key.
+        let plain = crate::anim::actors::plain_values(&self.scene.animation);
+        let unkeyed: BTreeSet<&ChannelKey> = plain.iter().map(|(k, _)| k).collect();
         let list: Vec<ChannelKey> = self
             .scene
             .animation
             .channels
             .keys()
-            .filter(|k| items.contains(&k.item))
+            .filter(|k| items.contains(&k.item) && !unkeyed.contains(k))
             .cloned()
             .collect();
         if list.is_empty() {
@@ -447,6 +450,12 @@ impl Editor {
         self.anim_step(label, move |e| {
             let mut changed = false;
             for k in &list {
+                // [ours] Reset empties the level being edited: in an action,
+                // what lies below shows again (spec AA-33).
+                if reset && crate::anim::actors::let_go(&mut e.scene, k)? {
+                    changed = true;
+                    continue;
+                }
                 let default = animation::default_value(&e.scene, k);
                 changed |= e.scene.animation.channels.remove(k).is_some();
                 if reset {

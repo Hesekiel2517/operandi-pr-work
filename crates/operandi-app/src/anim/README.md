@@ -9,6 +9,8 @@ are in core's [`anim/`](../../../operandi-core/src/anim/README.md).
 
 - `timeline.rs`: the timeline strip (ruler, current time, key ticks,
   markers, playback).
+- `actors_bar.rs`: the Actors and Actions row under the timeline, and
+  its dialogs.
 - `anim_ui.rs`: Input Map actions, the status light, playback in the
   frame loop.
 - `anim_keys.rs`: the one place that decides whether a key press is an

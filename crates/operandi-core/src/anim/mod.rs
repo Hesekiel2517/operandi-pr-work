@@ -2,6 +2,7 @@
 //! from the crate root with `#[path]`; the root re-exports them, so
 //! `crate::<module>` paths still work.
 
+pub mod actors;
 pub mod anim_camera_channels;
 pub mod anim_commands;
 pub mod anim_curve;

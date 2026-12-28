@@ -131,6 +131,7 @@ row's code has moved. It can't notice new state by itself.
 | Falloffs | `falloff_weights()` | `falloff_changed` | `tool.set` | - |
 | Current time | `operandi.anim.query` | `time_changed` | `set_time()` | - |
 | Playback | `operandi.anim.query` | `playback` | `operandi.time.play` | - |
+| Current actor and its active action | `operandi.actor.query` | - | `operandi.action.activate` | No event. The actor itself is picked with operandi.actor.current. |
 | Selected channels and keys | `operandi.anim.query` | `channel_selection_changed` | `operandi.key.select` | - |
 | Selected nodes in the Schematic | `node_selection()` | `node_selection_changed` | - | Nothing sets it. Selected wires can't be read. |
 | 3D view camera | `views()` | `view_changed` | `viewport.fit` | A script can frame the view but not place or turn its camera. |

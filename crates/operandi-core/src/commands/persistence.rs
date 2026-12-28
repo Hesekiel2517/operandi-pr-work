@@ -702,6 +702,7 @@ fn native_curves(scene: &Scene) -> impl Iterator<Item = &crate::anim_curve::Curv
         .values()
         .map(|channel| &channel.curve)
         .chain(anim.shadows.values())
+        .chain(anim.actors.curves())
         .chain(
             anim.rig
                 .pieces
@@ -3148,6 +3149,7 @@ fn settle_document(doc: Document, keep_broken_polygons: bool) -> Result<Decoded>
     // TK-42: a reopened scene shows its curves at the saved time; edits
     // that were never keyed don't survive closing it.
     let now = scene.time.current;
+    crate::anim::actors::refresh(&mut scene);
     crate::animation::pose(&mut scene, now);
     // Last, on the scene as it was saved. The layers are the material; the
     // saved copy only tells whether they looked different then.

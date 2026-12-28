@@ -833,6 +833,9 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Out {
 /// `channels:` / of `item:`) with its keys, its value now and its values
 /// at `frames:` (a list), as JSON. Other names: `None`.
 pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String, String>> {
+    if name == "operandi.actor.query" {
+        return Some(Ok(crate::anim::actors::commands::query(e)));
+    }
     if name != "operandi.anim.query" {
         return None;
     }

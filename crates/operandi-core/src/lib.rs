@@ -286,7 +286,7 @@ pub mod materialx;
 pub mod openpbr;
 #[allow(unused_imports)]
 pub use anim::{
-    anim_camera_channels, anim_commands, anim_curve, anim_edit, anim_graph, animation,
+    actors, anim_camera_channels, anim_commands, anim_curve, anim_edit, anim_graph, animation,
     channel_lock, channel_menu_edits, channel_set_values, channel_sets, channel_state, channels,
     haul_assign, layer_channels, time_tick, transform_channel,
 };

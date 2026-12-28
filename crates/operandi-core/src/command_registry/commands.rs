@@ -2,6 +2,7 @@
 //! entries share.
 use super::*;
 
+mod actors;
 mod animation;
 mod app_history;
 mod bake_items;
@@ -123,6 +124,7 @@ const SECTIONS: &[&[Entry]] = &[
     viewport_options::COMMANDS,
     items::COMMANDS,
     instancer::COMMANDS,
+    actors::COMMANDS,
     animation::COMMANDS,
     physics::COMMANDS,
     rigs::COMMANDS,
