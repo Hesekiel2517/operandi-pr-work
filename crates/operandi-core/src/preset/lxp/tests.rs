@@ -282,14 +282,18 @@ fn effect_table_round_trips() {
 
 #[test]
 fn default_colour_space_on_a_roughness_map_is_linear() {
-    assert!(reads_linear(Some("(default)"), TextureEffect::Roughness));
-    assert!(reads_linear(Some("(default)"), TextureEffect::Metallic));
-    assert!(!reads_linear(
-        Some("(default)"),
-        TextureEffect::DiffuseColor
-    ));
-    assert!(reads_linear(Some("(none)"), TextureEffect::Normal));
-    assert!(reads_linear(Some("(none)"), TextureEffect::DiffuseColor));
+    use ImageColorspace::{Default, Linear, Raw, Srgb};
+    assert_eq!(image_colorspace(None), Some(Default));
+    // Default: linear for number effects, sRGB for colour ones.
+    assert_eq!(image_colorspace(Some("(default)")), Some(Default));
+    assert_eq!(image_colorspace(Some("(none)")), Some(Raw));
+    // LTL-40, LTL-41: the usual names, with their set's name in front.
+    let usual = |name| image_colorspace(Some(name));
+    assert_eq!(usual("nuke-default:sRGB"), Some(Srgb));
+    assert_eq!(usual("nuke-default:linear"), Some(Linear));
+    // Curves of their own, which Operandi doesn't have.
+    assert_eq!(usual("nuke-default:sRGBf"), None);
+    assert_eq!(usual("nuke-default:rec709"), None);
 }
 
 #[test]
@@ -387,7 +391,7 @@ fn sample() -> PresetItems {
     envelopes.insert(
         9,
         Envelope {
-            keys: vec![(0., 1.), (std::f64::consts::FRAC_PI_2, 0.5)],
+            keys: vec![(0., 1.), (1., 0.5)],
         },
     );
     PresetItems {
@@ -420,8 +424,8 @@ fn converts_layers_drops_plugins_and_badges_partial() {
         panic!("{names:?}")
     };
     assert_eq!(g.input, GradientInput::Incidence);
-    // Radians onto degrees.
-    assert!((g.value.keys[1].at - 90.).abs() < 1e-9);
+    // Stored as 1 - cos(angle) (LTL-51): 1 is edge-on.
+    assert!((g.value.keys.last().unwrap().at - 90.).abs() < 1e-9);
     assert_eq!(tree.nodes[1].layer.blend, BlendMode::Multiply);
     assert!(matches!(&tree.nodes[2].kind, NodeKind::Texture(t) if t.effect == TextureEffect::Bump));
     assert!(matches!(tree.nodes[3].kind, NodeKind::Material(_)));
@@ -456,7 +460,7 @@ fn percent_gradient_keys_are_fractions_and_not_clamped() {
         panic!()
     };
     assert_eq!(g.value.keys[0].out, 1.);
-    assert_eq!(g.value.keys[1].out, 1.5);
+    assert_eq!(g.value.keys.last().unwrap().out, 1.5);
 }
 
 #[test]

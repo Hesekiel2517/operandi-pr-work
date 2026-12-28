@@ -33,7 +33,24 @@ Switching modes is an undo step. **Undo** goes back to the mode you were in, the
 
 ### Space for the selection modes
 
-To switch modes with the space bar, put **Select Next Mode** on **Space** in **Edit > Input Map…** and give **Mini Properties** another key. Then **Space** steps through the component modes and **Shift+Space** goes to **Items** and back.
+To switch modes with the space bar, set **Space Bar** to **Drop Tool and
+Change Mode** in **Edit > Preferences > Input**, under **Keys**:
+
+- **With a tool on**, a tap of **Space** drops the tool. The selection and
+  the selection mode stay as they are.
+- **With no tool on**, a tap goes to the next mode: **Vertices**, **Edges**,
+  **Polygons**, then **Vertices** again. From **Items** it goes to
+  **Vertices**.
+- **Shift+Space** drops the tool first too. Press it again to switch to
+  **Items** and back.
+- Holding **Space** still opens the
+  [Dynamic Toolbox](../interface/form-editor.md#dynamic-toolbox).
+
+**Space Bar** starts as **Mini Properties**: a tap shows or hides
+[Mini Properties](../panels/tool-properties.md#mini-properties). The setting
+follows the **Mini Properties** key if you move it to another one.
+
+You can also change the keys themselves: put **Select Next Mode** on **Space** in **Edit > Input Map…** and give **Mini Properties** another key. Then **Space** steps through the component modes and **Shift+Space** goes to **Items** and back.
 
 The first time **Space** opens **Mini Properties**, a note at the bottom of the view offers this:
 

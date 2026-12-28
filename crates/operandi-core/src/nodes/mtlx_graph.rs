@@ -22,7 +22,6 @@ use crate::material_graph::{FREE, OUTPUT_KEY, port_type};
 use crate::materialx::doc::{Document, Element, Port as MtlxPort, numbers};
 use crate::materialx::{declared, view};
 use crate::node_graph::{GraphLink, GraphNode, SocketType, StoredGraph};
-use crate::node_view;
 use crate::nodes::graph_model::{
     Binding, Direction, Graph, Node, NodeKey, NodeRole, Port, PortRef, PortType, TargetRef, Wire,
 };
@@ -443,7 +442,7 @@ impl<'a> Reader<'a> {
         }
         self.out.graph.nodes.push(Node {
             key: node_key,
-            detail: node_view::kind(&e.category, &e.ty)
+            detail: crate::nodes::graph_add_list::graph_kind(&e.category, &e.ty)
                 .map(|k| k.label.to_owned())
                 .or_else(|| (role == NodeRole::Stored).then(|| e.category.clone())),
             kind,

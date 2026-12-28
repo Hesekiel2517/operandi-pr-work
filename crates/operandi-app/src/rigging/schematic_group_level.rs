@@ -11,7 +11,7 @@ use crate::*;
 use operandi_core::rigging::graph_groups;
 
 /// The inside bars' distance from the canvas's edges, in points.
-const BAR_INSET: f32 = 4.;
+pub(super) const BAR_INSET: f32 = 4.;
 
 impl Operandi {
     /// The breadcrumb's parts below Scene while inside a group: the
@@ -71,6 +71,7 @@ impl Operandi {
         self.schematic.inside = target;
         self.schematic.selected_nodes.clear();
         self.schematic.selected_wires.clear();
+        self.schematic.selected_port_wires.clear();
     }
 
     /// The group gone into was ungrouped or undone away: back to the top.

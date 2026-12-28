@@ -27,6 +27,9 @@ each and look alike, so it is easier than it looks.
   meshes between them made only when read.
 - `stack_leftovers.rs`: what goes with a deleted step (its keys, links,
   locks and ports).
+- `step_links.rs`: the items a step links, renumbered when a scene joins
+  another. Fields declared as item links are found by their kind; a link
+  kept any other way must be added there.
 - `meshop_<name>.rs`: one op each. `meshop_*_common.rs` hold what a
   family shares (deformers, curves, cutters, vertex maps).
 - `meshop_selection.rs`, `meshop_selection_items.rs`,

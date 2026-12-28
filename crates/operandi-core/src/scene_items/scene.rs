@@ -390,6 +390,9 @@ pub struct ItemData {
     /// empty. Native version 72.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub splats: Option<Box<crate::splat_item::SplatItem>>,
+    /// Set for a Section Cut (section_cut.rs); its mesh stays empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section_cut: Option<Box<crate::scene_items::section_cut::SectionCut>>,
     /// A Mesh Instance (mesh_instance.rs): the mesh item whose mesh this
     /// one shows and shares. Native version 51.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -461,6 +464,7 @@ impl Default for ItemData {
             kit: None,
             volume: None,
             splats: None,
+            section_cut: None,
             instance_of: None,
             multires: None,
             replicator: None,
@@ -835,9 +839,10 @@ impl Scene {
         }
     }
     pub fn active(&self) -> Option<&Item> {
-        self.items
-            .iter()
-            .find(|i| Some(i.id) == self.selection.item)
+        // Through the id map, not a walk of the list: the tool handles ask
+        // this many times for every pointer position, and on a scene of
+        // thousands of items the walk was most of that cost.
+        self.item(self.selection.item?)
     }
     pub fn active_mut(&mut self) -> Option<&mut Item> {
         // Found by reading, then borrowed alone: the item list notes
@@ -1094,6 +1099,12 @@ impl Scene {
                     .any(|o| !crate::splat_stack::takes_op(o.kind.type_id()))
             }) {
                 return Err(crate::splat_stack::NOT_A_DEFORMER.into());
+            }
+        }
+        if let Some(cut) = &i.section_cut {
+            cut.validate()?;
+            if !i.mesh.vertices.is_empty() {
+                return Err("A Section Cut holds no mesh".into());
             }
         }
         if let Some(splats) = &i.splats {

@@ -133,6 +133,8 @@ impl Operandi {
     /// are on and stopping those of kits that went off; the kits in
     /// `restart` start again (a new version, `operandi.kit.reload`).
     fn reload_kits_restarting(&mut self, restart: &[String]) -> Vec<String> {
+        #[cfg(test)]
+        crate::render_kit_tests::check_turn();
         let paths = self.environment.paths();
         operandi_core::kits::kit_hydra::set_library_folders(
             crate::kits::kit_library_preferences::load_folders(paths),

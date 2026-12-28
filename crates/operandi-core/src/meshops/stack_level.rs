@@ -207,6 +207,18 @@ pub struct StackWire {
 
 /// A stack level: nodes in chain order (Base Mesh, steps, Result), then
 /// the linked items, selection items and falloff items.
+impl StackWire {
+    /// The name its elbows are saved under: its two ends.
+    pub fn elbow_key(&self) -> String {
+        crate::rigging::schematic_elbows::wire_key(
+            &self.from,
+            &self.from_port,
+            &self.to,
+            &self.to_port,
+        )
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StackGraph {
     pub item: u64,
@@ -217,6 +229,8 @@ pub struct StackGraph {
     /// Where nodes were put, as drawn (NG-459); a node without a place
     /// is laid out by the canvas.
     pub layout: BTreeMap<String, [f32; 2]>,
+    /// The wires' elbows (NG-135c), by [`StackWire::elbow_key`].
+    pub elbows: Vec<crate::rigging::schematic_elbows::WireElbows>,
     /// The id the stack's next step gets.
     pub next_id: u64,
 }
@@ -315,6 +329,7 @@ pub fn build(e: &Editor, item: u64) -> Result<StackGraph, String> {
     let mut g = StackGraph {
         item,
         layout: stack.layout.clone(),
+        elbows: stack.elbows.clone(),
         next_id: stack.next_id,
         ..Default::default()
     };

@@ -136,7 +136,7 @@ impl Editing {
 
     /// Reads the text again after a change, for what the nodes declare.
     pub(super) fn refresh(&mut self) -> Result<()> {
-        self.doc = parse(&self.source.text())?;
+        self.doc = parse(&self.source.text())?.into();
         Ok(())
     }
 
@@ -769,7 +769,15 @@ impl Editing {
             attrs.push(("nodedef", kind.nodedef));
         }
         attrs.extend([("xpos", x.as_str()), ("ypos", y.as_str())]);
-        self.put(nodegraph, Element::new(category, &attrs))?;
+        let mut new = Element::new(category, &attrs);
+        let indent = self.source.indent(nodegraph);
+        for p in super::graph_add_list::starting_inputs(kind) {
+            let value = p.value.as_deref().unwrap_or_default();
+            let mut attrs = vec![("name", p.name.as_str()), ("type", &p.ty), ("value", value)];
+            attrs.extend(p.colorspace.as_deref().map(|c| ("colorspace", c)));
+            new.insert(Element::new("input", &attrs), &["input"], &indent);
+        }
+        self.put(nodegraph, new)?;
         Ok(format!("{ADD_LABEL}{name}"))
     }
 
@@ -800,7 +808,7 @@ impl Editing {
 /// The kind of node `category` with output `ty` on the list of nodes people
 /// can add. All of them are standard MaterialX.
 pub(super) fn listed(category: &str, ty: &str) -> Result<&'static super::node_view::Kind> {
-    super::node_view::kind(category, ty)
+    super::graph_add_list::graph_kind(category, ty)
         .ok_or_else(|| format!("{category} ({ty}) isn't on the list of nodes to add"))
 }
 

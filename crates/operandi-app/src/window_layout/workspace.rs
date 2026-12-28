@@ -613,6 +613,9 @@ impl Operandi {
             Some(i) if i.generator.is_some() => i.generator.iter().map(|g| g.kind.name()).collect(),
             Some(i) if i.push_apart.is_some() => vec![crate::items::push_apart_ui::PUSH_APART_TAB],
             Some(i) if i.volume.is_some() => vec![crate::volume_ui::VOLUME_TAB],
+            Some(i) if i.section_cut.is_some() => {
+                vec![crate::items::section_cut_ui::SECTION_CUT_TAB]
+            }
             Some(i) if i.splats.is_some() => vec![crate::splat_ui::SPLATS_TAB],
             Some(i) if i.kit.is_some() => vec![crate::items::kit_item_ui::KIT_ITEM_TAB],
             Some(i) if i.is_falloff() => vec![crate::mesh_stack_falloff_ui::FALLOFF_TAB],
@@ -1338,6 +1341,8 @@ impl Operandi {
             self.push_apart_properties(ui, item);
         } else if item.volume.is_some() {
             self.volume_properties(ui, item);
+        } else if item.section_cut.is_some() {
+            self.section_cut_properties(ui, item);
         } else if item.splats.is_some() {
             self.splat_properties(ui, item);
         } else if item.kit.is_some() {

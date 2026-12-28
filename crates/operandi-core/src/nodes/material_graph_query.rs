@@ -178,26 +178,28 @@ pub fn kinds() -> Value {
         "name": "Layer",
         "note": "A reference to a Shader Tree layer of this Material Group (NG-12): add the layer in the Shader Tree; its channels are the ports.",
     })];
-    for k in node_view::CATALOG {
-        let def = crate::materialx::stdlib::standard_def(k.nodedef);
-        let inputs: Vec<Value> = def
-            .map(|d| {
-                d.inputs
-                    .iter()
-                    .map(|p| json!({ "name": p.name, "type": material_graph::port_type(&p.ty).name() }))
-                    .collect()
-            })
-            .unwrap_or_default();
-        list.push(json!({
-            "kind": format!("free:{}:{}", k.category, k.ty),
-            "name": k.label,
-            "menu": k.menu,
-            "inputs": inputs,
-            "outputs": [{ "name": "out", "type": material_graph::port_type(k.ty).name() }],
-        }));
-    }
+    list.extend(node_view::CATALOG.iter().map(free_kind));
     list.extend(kit_kinds());
     Value::Array(list)
+}
+
+/// A free node of the Add menu, with the ports a new one has.
+pub(crate) fn free_kind(k: &node_view::Kind) -> Value {
+    let inputs: Vec<Value> = crate::nodes::graph_add_list::definition(k)
+        .map(|d| {
+            d.inputs
+                .iter()
+                .map(|p| json!({ "name": p.name, "type": material_graph::port_type(&p.ty).name() }))
+                .collect()
+        })
+        .unwrap_or_default();
+    json!({
+        "kind": format!("free:{}:{}", k.category, k.ty),
+        "name": k.label,
+        "menu": k.menu,
+        "inputs": inputs,
+        "outputs": [{ "name": "out", "type": material_graph::port_type(k.ty).name() }],
+    })
 }
 
 /// The turned-on kits' material kinds (#1412): layers added with

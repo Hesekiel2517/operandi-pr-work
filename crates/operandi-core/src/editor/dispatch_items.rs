@@ -194,6 +194,9 @@ impl Editor {
             AddItemKind::Volume => {
                 self.scene.add_volume(Default::default())?;
             }
+            AddItemKind::SectionCut => {
+                self.scene.add_section_cut()?;
+            }
             AddItemKind::Splats => {
                 self.scene.add_splats(Default::default())?;
             }
@@ -236,6 +239,7 @@ impl Editor {
             AddItemKind::Locator => "New Locator",
             AddItemKind::Environment => "New Environment",
             AddItemKind::Volume => "New VDB Volume",
+            AddItemKind::SectionCut => "New Section Cut",
             AddItemKind::Splats => "New Gaussian Splats",
             AddItemKind::Muscle => "Add Muscle",
             AddItemKind::Replicator => "New Instancer",
@@ -318,6 +322,11 @@ impl Editor {
                 next = self.scene.next_id;
                 self.next_item_id = next;
                 label
+            }
+            Command::EditSectionCut { item, cut } => {
+                self.scene.refuse_locked(&[item])?;
+                self.scene.set_section_cut(item, *cut)?;
+                "Section Cut"
             }
             Command::EditSplats { item, splats } => {
                 self.scene.refuse_locked(&[item])?;

@@ -199,6 +199,29 @@ pub fn wires(scene: &Scene, mesh: u64, ops: &[u64]) -> (Vec<StackWire>, Vec<u64>
     (out, items)
 }
 
+/// A step's value that drives something outside the level (NG-467): the
+/// step's channel, then the item and channel it drives.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outside {
+    pub channel: String,
+    pub item: u64,
+    pub driven: String,
+}
+
+/// Every link from one of the level's step values to a channel that
+/// isn't one of them.
+pub fn outside(scene: &Scene, mesh: u64, ops: &[u64]) -> Vec<Outside> {
+    links(scene)
+        .filter(|l| on_level(l.driver, l.driver_channel, mesh, ops))
+        .filter(|l| !on_level(l.driven, l.driven_channel, mesh, ops))
+        .map(|l| Outside {
+            channel: l.driver_channel.to_owned(),
+            item: l.driven,
+            driven: l.driven_channel.to_owned(),
+        })
+        .collect()
+}
+
 /// The item and channel a node's value port stands for: a step's value
 /// is its mesh's `op<id>.<key>`, an item's port its own channel.
 pub fn port_channel(g: &StackGraph, node: &StackNode, port: &str) -> Option<(u64, String)> {
@@ -210,7 +233,8 @@ pub fn port_channel(g: &StackGraph, node: &StackNode, port: &str) -> Option<(u64
 }
 
 /// The line wiring `source`'s value `from_port` into step `target`'s
-/// value `to_port`: a rig link (NG-288b).
+/// value `to_port`: a rig link (NG-288b). A link already into it is
+/// replaced, as on the rig (NG-182).
 pub fn connect(
     g: &StackGraph,
     source: &StackNode,
@@ -223,12 +247,18 @@ pub fn connect(
     let (driven, driven_channel) = port_channel(g, target, to_port)
         .filter(|_| target.role == "step")
         .ok_or("Only a step's values take a wire here")?;
-    Ok((
-        "Link Channels".into(),
-        vec![format!(
-            "operandi.rig.linkAdd driven:{driven}:{driven_channel} driver:{driver}:{driver_channel}"
-        )],
-    ))
+    let mut lines = Vec::new();
+    let mut into = g.wires.iter();
+    if let Some(w) = into.find(|w| w.to == target.key && w.to_port == to_port) {
+        if w.from == source.key && w.from_port == from_port {
+            return Err("Those ports are already wired".into());
+        }
+        lines.extend(disconnect(g, target, to_port));
+    }
+    lines.push(format!(
+        "operandi.rig.linkAdd driven:{driven}:{driven_channel} driver:{driver}:{driver_channel}"
+    ));
+    Ok(("Link Channels".into(), lines))
 }
 
 /// The line taking the wire into step value `to_port` away.

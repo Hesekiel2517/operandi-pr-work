@@ -147,19 +147,11 @@ fn query(e: &Editor, address: &Address, a: &Args) -> Result<Value, String> {
     Ok(out)
 }
 
-/// The nodes the Add menu offers: the board's, without its layers.
+/// The nodes the Add menu offers.
 fn kinds() -> Value {
-    match crate::nodes::material_graph_query::kinds() {
-        Value::Array(all) => all
-            .into_iter()
-            .filter(|k| {
-                k["kind"]
-                    .as_str()
-                    .is_some_and(|name| name.starts_with("free:"))
-            })
-            .collect(),
-        other => other,
-    }
+    crate::nodes::graph_add_list::graph_kinds()
+        .map(crate::nodes::material_graph_query::free_kind)
+        .collect()
 }
 
 /// The reading commands' answers on a graph level; `None` for a level or a

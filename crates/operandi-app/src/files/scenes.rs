@@ -352,6 +352,7 @@ impl Operandi {
         self.switch_scene_now(at);
         self.editor.session.cone = cone;
         self.initialize_new_document();
+        self.views_to_home();
     }
 
     /// Switch to the open scene at `index`. Its tool, if any, stays live in
@@ -505,6 +506,7 @@ impl Operandi {
             self.gpu_memory.clear_automatic_unloads();
             self.gpu_memory.manual_unloads.clear();
             self.initialize_new_document();
+            self.views_to_home();
             self.editor.revision = self.editor.revision.wrapping_add(1);
             self.scenes.tabs[0].untitled = 1;
             self.autosave = Default::default();

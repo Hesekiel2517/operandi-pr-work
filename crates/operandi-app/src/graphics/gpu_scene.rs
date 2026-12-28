@@ -15,6 +15,7 @@ mod diffuse_tests;
 
 mod diffuse;
 mod face_looks;
+mod graph_views;
 pub(crate) mod triangle_counts;
 pub(crate) use face_looks::FaceLooks;
 
@@ -380,11 +381,10 @@ pub struct ItemGeometry {
 impl ItemGeometry {
     /// Whether an edit can rewrite its polygons' blocks in these lists:
     /// not once they were given back, nor in a fill stored by corner
-    /// numbers, nor in a wire kept per stroke without its polygons' blocks.
+    /// numbers, nor in a wire kept without its polygons' blocks (even one
+    /// with no strokes: the card draws a smooth mesh's wire itself).
     pub fn patchable(&self) -> bool {
-        !self.released
-            && self.indices.is_empty()
-            && (self.strokes.is_empty() || !self.edge_ranges.is_empty())
+        !self.released && self.indices.is_empty() && !self.edge_ranges.is_empty()
     }
 
     /// This geometry without its lists (`released`).
@@ -1761,8 +1761,8 @@ pub struct MaterialLooks {
     graph_spaces: std::collections::BTreeMap<u64, operandi_core::graph_view::GraphSpace>,
     /// Graph pictures by path, as their ids in `images`.
     graph_images: std::collections::BTreeMap<String, u64>,
-    /// Graphs flattened per layer settings (derived data, like `programs`).
-    graph_flats: Arc<GraphFlats>,
+    /// What the graph layers draw as (derived data, like `programs`).
+    graph_views: Arc<graph_views::GraphViews>,
     /// The selection sets the tree's groups mask by (G-01), sorted. A
     /// polygon's context names the ones it is in as a bit mask over this
     /// list (`SetMask`), so polygons in no masked set share one look.
@@ -1775,22 +1775,6 @@ pub type SetMask = u64;
 /// The colour a polygon context folds to, or `None` for the plain fill.
 type Looked = Option<Color32>;
 
-/// Flattened node graphs by graph id and exposed values, so folding a
-/// polygon context doesn't flatten (or translate a MaterialX graph) again.
-#[derive(Default)]
-pub struct GraphFlats(
-    std::sync::Mutex<HashMap<String, Option<Arc<operandi_core::node_graph::FlatGraph>>>>,
-);
-impl std::fmt::Debug for GraphFlats {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "GraphFlats")
-    }
-}
-impl PartialEq for GraphFlats {
-    fn eq(&self, _: &Self) -> bool {
-        true
-    }
-}
 fn untextured_tree(
     tree: &operandi_core::shader_tree::ShaderTree,
 ) -> Option<operandi_core::shader_tree::ShaderTree> {
@@ -1985,6 +1969,32 @@ impl MaterialLooks {
         part: Option<&str>,
         sets: SetMask,
     ) -> Option<operandi_core::shader_eval::Surface> {
+        self.in_context(item, material, part, sets, |ctx| {
+            self.with_graphs(tree, ctx, tree.evaluate_for_viewport(ctx))
+        })
+    }
+    /// The surface as its layers fold, its Node Materials not drawn yet.
+    fn layers_in(
+        &self,
+        tree: &operandi_core::shader_tree::ShaderTree,
+        item: u64,
+        material: &str,
+        part: Option<&str>,
+        sets: SetMask,
+    ) -> Option<operandi_core::shader_eval::Surface> {
+        self.in_context(item, material, part, sets, |ctx| {
+            tree.evaluate_for_viewport(ctx)
+        })
+    }
+    /// `fold` for one polygon context, `None` for the plain fill.
+    fn in_context<T>(
+        &self,
+        item: u64,
+        material: &str,
+        part: Option<&str>,
+        sets: SetMask,
+        fold: impl FnOnce(&operandi_core::shader_eval::Context) -> T,
+    ) -> Option<T> {
         if self.mapped
             && !operandi_core::material::is_default_name(material)
             && !self.stored.contains(material)
@@ -2003,72 +2013,14 @@ impl MaterialLooks {
         // The masked selection sets this polygon is in (G-01), as renders
         // fold them (#264).
         let sets: Vec<&str> = self.set_names_in(sets).collect();
-        let ctx = operandi_core::shader_eval::Context {
+        Some(fold(&operandi_core::shader_eval::Context {
             item,
             ancestors: &ancestors,
             material,
             part,
             sets: &sets,
             locators: self.frames.get(&item).unwrap_or(&self.locators),
-        };
-        let surface = tree.evaluate_for_viewport(&ctx);
-        if !surface.graph_is_covered() {
-            return Some(self.with_graph(tree, surface, item));
-        }
-        // Layers above a graph, or graphs over graphs (GST-01 to GST-08).
-        let mut draw = |n: &operandi_core::shader_eval::NodeUse| {
-            self.graph_look(tree, n, item).unwrap_or_else(|| {
-                let channels = graph_stand_in(tree, n).to_vec();
-                operandi_core::graph_view::ViewGraph {
-                    channels,
-                    missing: Vec::new(),
-                }
-            })
-        };
-        Some(tree.graphs_in_view(&ctx, surface, &mut draw))
-    }
-    /// A surface with its Node Material drawn from the graph's nodes
-    /// (MaterialX stage 5), or as NM-40's stand-in colour when the graph's
-    /// surface can't be drawn.
-    fn with_graph(
-        &self,
-        tree: &operandi_core::shader_tree::ShaderTree,
-        surface: operandi_core::shader_eval::Surface,
-        item: u64,
-    ) -> operandi_core::shader_eval::Surface {
-        let Some(n) = surface.node.clone() else {
-            return surface;
-        };
-        match self.graph_look(tree, &n, item) {
-            Some(v) => operandi_core::graph_view::apply(surface, &n.coverage, &v),
-            None => node_stand_in(tree, surface),
-        }
-    }
-    /// What graph `n` shows by itself, `None` when its nodes can't be
-    /// drawn.
-    fn graph_look(
-        &self,
-        tree: &operandi_core::shader_tree::ShaderTree,
-        n: &operandi_core::shader_eval::NodeUse,
-        item: u64,
-    ) -> Option<operandi_core::graph_view::ViewGraph> {
-        use operandi_core::graph_view;
-        let (exposed, drivers) = graph_view::exposed(n);
-        let key = format!("{}|{:?}|{:?}", n.graph, exposed.values, exposed.drivers);
-        let flat = {
-            let mut flats = self.graph_flats.0.lock().unwrap_or_else(|e| e.into_inner());
-            flats
-                .entry(key)
-                .or_insert_with(|| {
-                    let g = tree.node_graphs.get(n.graph)?;
-                    g.flatten(&exposed).ok().map(Arc::new)
-                })
-                .clone()
-        };
-        let space = self.graph_spaces.get(&item).cloned().unwrap_or_default();
-        graph_view::surface(&*flat?, &drivers, &space, &mut |path| {
-            self.graph_images.get(path).copied()
-        })
+        }))
     }
     /// The Advanced style's principled values for a folded surface (images
     /// as their average), `None` when they are the plain fill's.
@@ -2405,9 +2357,12 @@ impl MaterialLooks {
             .iter()
             .all(|tag| self.flat(tag) == old.flat(tag))
             && Self::contexts(&summary).all(|(tag, part)| {
-                self.surface(id, tag, part, 0) == old.surface(id, tag, part, 0)
-                    && self.untextured_values(id, tag, part, 0)
-                        == old.untextured_values(id, tag, part, 0)
+                let at = (id, tag, part);
+                (self.same_fold(old, |looks| looks.tree.as_ref(), at)
+                    || self.surface(id, tag, part, 0) == old.surface(id, tag, part, 0))
+                    && (self.same_fold(old, |looks| looks.untextured_tree.as_ref(), at)
+                        || self.untextured_values(id, tag, part, 0)
+                            == old.untextured_values(id, tag, part, 0))
             })
     }
     /// After `same_surfaces`: `item`'s contexts keep the instances `old`
@@ -2910,6 +2865,9 @@ pub struct ProgramTable {
     /// last: an instance number handed out by any of them means the same
     /// here.
     line: Vec<u64>,
+    /// How many parameter rows the table this one goes back to had when it
+    /// was first carried on; `None` for a table that started empty.
+    started_with: Option<usize>,
     inner: std::sync::Mutex<Programs>,
 }
 impl Default for ProgramTable {
@@ -2917,6 +2875,7 @@ impl Default for ProgramTable {
         Self {
             id: Self::fresh_id(),
             line: Vec::new(),
+            started_with: None,
             inner: Default::default(),
         }
     }
@@ -2931,6 +2890,10 @@ const CARRY_INSTANCES: usize = 1 << 16;
 /// changes (an animated value, every frame), and the old ones are never
 /// taken out.
 const CARRY_PROGRAMS: usize = 256;
+/// Parameter rows (16 bytes each) a carried table may gather past twice what
+/// it started with. A big graph adds hundreds on every step of a drag, and
+/// the card is sent the whole table each time.
+const CARRY_PARAMS: usize = 1 << 16;
 /// Earlier tables a carried table remembers (`ProgramTable::line`): an
 /// item not drawn for this many material edits is built again.
 const CARRY_LINE: usize = 64;
@@ -2961,10 +2924,13 @@ impl ProgramTable {
     /// [`CARRY_INSTANCES`], and for a table with generated programs or
     /// image slots: carried on, the functions and slots of surfaces no
     /// longer drawn would stay in the shader and use up the image slots,
-    /// so a scene with image-mapped or per-pixel materials starts over unless only diffuse colours changed.
+    /// so a scene with image-mapped or per-pixel materials starts over
+    /// unless only values changed (`keep_textures`).
     fn carried(&self, keep_textures: bool) -> Option<Self> {
         let rows = self.lock();
+        let started_with = self.started_with.unwrap_or(rows.params.len());
         if rows.instances.len() > CARRY_INSTANCES
+            || rows.params.len() > started_with * 2 + CARRY_PARAMS
             || rows.bodies.len() + rows.lists.len() > CARRY_PROGRAMS
             || (!keep_textures
                 && !(rows.bodies.is_empty() && rows.lists.is_empty() && rows.images.is_empty()))
@@ -2979,6 +2945,7 @@ impl ProgramTable {
         Some(Self {
             id: Self::fresh_id(),
             line,
+            started_with: Some(started_with),
             inner: std::sync::Mutex::new(Programs {
                 contexts: HashMap::new(),
                 diffuse_slots: rows.diffuse_slots.clone(),
@@ -3852,6 +3819,7 @@ impl Resident {
             {
                 looks.programs = Arc::new(table);
             }
+            looks.carry_graph_views(&self.materials);
             looks.prepare_diffuse();
             self.materials = LooksRef(Arc::new(looks));
             self.looks_swapped = true;
