@@ -28,6 +28,10 @@ here; the timeline, graph editor and channel panel live in the app's
   `parked` keeps the scene keys it hides. `play.rs` keeps the two equal:
   change actors only through `change`, and `settle` moves edits into the
   active action after every recorded step.
+- `actors/layers.rs`, `layer_edits.rs`, `layer_commands.rs`: action layers
+  (AL-xx). `curve_mix.rs`: what plays around the layer being edited. A
+  channel's `curve.keys` are that layer's own keys; `Curve::value_at` is what
+  plays, and `Curve::for_export` gives one curve for files without layers.
 - `channel_sets.rs`, `channel_state.rs`, `layer_channels.rs`,
   `transform_channel.rs`, `anim_camera_channels.rs`: smaller pieces named
   after what they do.

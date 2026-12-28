@@ -130,3 +130,32 @@ fn typing_replaces_the_suggested_name() {
     let actors = &a.editor.scene.animation.actors.list;
     assert_eq!(actors.first().map(|a| a.name.as_str()), Some("Hero"));
 }
+
+/// AL-05, AL-10: the layer dialogs, and the first mask's question.
+#[test]
+fn the_layer_dialogs_mask_and_delete() {
+    use super::action_layers_bar::AskLayer;
+    use super::actors_bar::Ask;
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    let id = a.editor.scene.selected_items()[0];
+    a.execute(&format!("operandi.key.set channels:{id}:pos.X"));
+    a.execute("operandi.actor.new name:Hero");
+    a.execute("operandi.action.new name:Walk transfer:true");
+    a.execute("operandi.actionLayer.new type:override");
+    let layer = |a: &Operandi| a.editor.scene.layer_or_active(None).unwrap().2.clone();
+    let first = layer(&a).id;
+    let ask = |ask| move |a: &mut Operandi| a.open_actors_dialog(Ask::Layer(ask));
+    let what = AskLayer::Mask {
+        layer: first,
+        items: true,
+    };
+    answer(&mut a, &ctx, ask(what), Key::Enter);
+    assert!(layer(&a).mask.unwrap().items.contains(&id));
+    answer(&mut a, &ctx, ask(AskLayer::Rename(first)), Key::Enter);
+    assert_eq!(layer(&a).name, "Override");
+    answer(&mut a, &ctx, ask(AskLayer::Delete(first)), Key::Escape);
+    assert_eq!(layer(&a).id, first);
+    answer(&mut a, &ctx, ask(AskLayer::Delete(first)), Key::Enter);
+    assert!(a.editor.scene.layer_or_active(None).is_err());
+}

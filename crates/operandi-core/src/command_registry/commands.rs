@@ -2,6 +2,7 @@
 //! entries share.
 use super::*;
 
+mod action_layers;
 mod actors;
 mod animation;
 mod app_history;
@@ -125,6 +126,7 @@ const SECTIONS: &[&[Entry]] = &[
     viewport_options::COMMANDS,
     items::COMMANDS,
     instancer::COMMANDS,
+    action_layers::COMMANDS,
     actors::COMMANDS,
     animation::COMMANDS,
     timeline_audio::COMMANDS,
