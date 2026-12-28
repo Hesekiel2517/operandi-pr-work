@@ -273,7 +273,7 @@ fn an_edit_is_refused_and_changes_nothing() {
 }
 
 #[test]
-fn the_mouse_fits_selects_refuses_a_drag_and_goes_in() {
+fn the_mouse_fits_selects_moves_and_goes_in() {
     let (mut app, _) = app();
     let ctx = Context::default();
     frame(&mut app, &ctx, vec![]);
@@ -294,12 +294,18 @@ fn the_mouse_fits_selects_refuses_a_drag_and_goes_in() {
     press(&mut app, mix, mix);
     let selected = |app: &Operandi| app.graph_window.level.shell.selected.clone();
     assert_eq!(selected(&app), ["free:Mix".to_string()].into());
-    // A drag on a node moves neither it nor the view.
-    let (pan, revision) = (app.graph_window.pan, app.editor.revision);
-    app.status.clear();
-    press(&mut app, mix, mix + vec2(60., 30.));
-    assert_eq!(app.status, VALUES_ONLY);
-    assert_eq!((app.graph_window.pan, app.editor.revision), (pan, revision));
+    // A drag moves the node, not the view, in one undo step.
+    let (pan, zoom) = (app.graph_window.pan, app.graph_window.zoom);
+    let before = node(&m, "free:Mix").page_rect().min;
+    press(&mut app, mix, mix + vec2(0., 90.));
+    let after = node(&model(&mut app), "free:Mix").page_rect().min;
+    assert!(
+        (after - before - vec2(0., 90.) / zoom).length() < 1.,
+        "{after:?} from {before:?}"
+    );
+    assert_eq!(app.graph_window.pan, pan);
+    app.execute("app.undo");
+    assert_eq!(node(&model(&mut app), "free:Mix").page_rect().min, before);
     // A double-click on a group's go-in mark opens it (NG-153).
     let wear = node(&m, "group:Wear").page_rect();
     let mark = on_screen(&app, pos2(wear.right() - 12., wear.top() + 12.));
@@ -420,4 +426,107 @@ fn another_scene_with_the_same_ids_shows_its_own_graph() {
             .iter()
             .any(|n| n.key.to_string() == "free:Other")
     );
+}
+
+/// Where every node of the level shown is drawn.
+fn drawn_at(app: &mut Operandi) -> Vec<(String, Pos2)> {
+    let m = model(app);
+    let at = m.boxes.iter().map(|b| (b.id.0.clone(), b.page_rect().min));
+    at.collect()
+}
+
+fn close(a: &[(String, Pos2)], b: &[(String, Pos2)]) {
+    assert_eq!(a.len(), b.len());
+    for (a, b) in a.iter().zip(b) {
+        assert!(a.0 == b.0 && a.1.distance(b.1) < 0.1, "{a:?}, {b:?}");
+    }
+}
+
+/// Sylvain, 2026-12-28: a graph someone arranged is saved as they left it,
+/// at its top and inside its groups.
+#[test]
+fn ng311d_moved_nodes_stay_after_save_and_reopen() {
+    let (mut app, graph) = app();
+    let mut kept = vec![];
+    for (level, key) in [
+        (format!("mtlx:{graph}"), "free:Mix"),
+        (format!("mtlxgroup:{graph}-n0"), "free:Half"),
+    ] {
+        app.execute(&format!("operandi.graph.openLevel level:{level}"));
+        let mut want = drawn_at(&mut app);
+        let (i, from) = (want.iter().enumerate())
+            .find_map(|(i, n)| (n.0 == key).then_some((i, n.1)))
+            .unwrap();
+        let to = from + vec2(-33., 700.);
+        want[i].1 = to;
+        app.material_event(CanvasEvent::MoveEnded {
+            id: BoxId::new(key),
+            from: from.into(),
+            to: to.into(),
+            end: MoveEnd::Finished,
+        });
+        let got = drawn_at(&mut app);
+        assert!(got[i].1.distance(to) < 0.1, "{:?} {}", got[i], app.status);
+        if key == "free:Mix" {
+            close(&got, &want);
+        }
+        kept.push((level, got));
+    }
+    let dir = std::env::temp_dir().join(format!("material-move-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("moved.opscene");
+    assert!(app.save(file.clone()), "{}", app.status);
+    let mut again = Operandi::empty();
+    again.open(file);
+    std::fs::remove_dir_all(&dir).unwrap();
+    for (level, want) in kept {
+        again.execute(&format!("operandi.graph.openLevel level:{level}"));
+        close(&drawn_at(&mut again), &want);
+    }
+}
+
+#[test]
+fn ng311d_a_cancelled_move_changes_nothing_and_a_selection_is_one_step() {
+    let (mut app, _) = app();
+    let before = drawn_at(&mut app);
+    let at = |key: &str| before.iter().find(|n| n.0 == key).unwrap().1;
+    let by = vec2(0., 800.);
+    let drag = |app: &mut Operandi, end| {
+        let (mix, noise) = (at("free:Mix"), at("free:Noise"));
+        app.material_event(CanvasEvent::MovedWith {
+            boxes: vec![(BoxId::new("free:Noise"), noise.into(), (noise + by).into())],
+            end,
+        });
+        app.material_event(CanvasEvent::MoveEnded {
+            id: BoxId::new("free:Mix"),
+            from: mix.into(),
+            to: (mix + by).into(),
+            end,
+        });
+    };
+    let revision = app.editor.revision;
+    drag(
+        &mut app,
+        MoveEnd::Cancelled(crate::node_canvas::events::CancelReason::Escape),
+    );
+    assert_eq!(app.editor.revision, revision);
+    drag(&mut app, MoveEnd::Finished);
+    let after = drawn_at(&mut app);
+    for (a, b) in before.iter().zip(&after) {
+        let moved = ["free:Mix", "free:Noise"].contains(&a.0.as_str());
+        let want = if moved { a.1 + by } else { a.1 };
+        assert!(b.1.distance(want) < 0.1, "{a:?} {b:?}");
+    }
+    app.execute("app.undo");
+    assert_eq!(drawn_at(&mut app), before);
+}
+
+#[test]
+fn ng311d_a_groups_ends_and_a_read_only_graph_dont_move() {
+    let (mut app, _) = app();
+    assert!(model(&mut app).boxes.iter().all(|b| b.movable));
+    app.material_go_in("group:Wear");
+    let m = model(&mut app);
+    assert!(node(&m, "free:Half").movable);
+    assert!(!node(&m, "level:input").movable && !node(&m, "level:output").movable);
 }

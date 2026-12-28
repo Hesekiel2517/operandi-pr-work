@@ -19,17 +19,18 @@ use crate::node_canvas::model::{
 };
 use crate::node_canvas::{port_icons, schematic_look};
 use crate::nodes::material_look;
+use crate::nodes::material_places::{is_end, places};
 use crate::nodes::material_rows::{self, Fields, Row, Shown, rows};
 use crate::nodes::node_material_ui::GraphWindow;
 use crate::nodes::schematic_level::LevelShell;
 use crate::theme;
-use eframe::egui::{self, Color32, Pos2, Rect, Vec2};
+use eframe::egui::{self, Color32, Pos2, Vec2};
 use operandi_core::node_graph::StoredGraph;
 use operandi_core::nodes::graph_model::{Direction, Node, NodeKey, NodeRole, PortRef, PortType};
-use operandi_core::nodes::mtlx_graph::{self, Address, GROUP, GraphLevel, INPUT_KEY, Step};
+use operandi_core::nodes::mtlx_graph::{self, Address, GROUP, GraphLevel, Step};
 use operandi_core::rigging::node_rows::ARROW_W;
 use operandi_core::shader_tree::ShaderTree;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// A node box's least width, in page units.
@@ -37,13 +38,14 @@ pub(crate) const NODE_W: f32 = 176.;
 /// The header's height and a row's: the rig's (NG-75).
 pub(crate) const HEADER_H: f32 = 24.;
 pub(crate) const ROW_H: f32 = 20.75;
-/// Between two columns, and two nodes of a column, the layout makes.
-const GAP_X: f32 = 60.;
-const GAP_Y: f32 = 30.;
-/// The least room between two nodes the graph puts side by side.
-const LEAST_GAP: f32 = 8.;
 /// What any other edit is told until the level can make it.
-pub(crate) const VALUES_ONLY: &str = "Only values can be changed on a material graph for now";
+pub(crate) const VALUES_ONLY: &str = "On a material graph you can change values and move nodes; wires and nodes can't be changed yet";
+/// Why no node moves on a graph that can't be edited.
+pub(crate) const VIEW_ONLY: &str =
+    "This graph can only be looked at: the panel on the right says why";
+/// Why a group's own two ends don't move.
+pub(crate) const ENDS_STAY: &str =
+    "Group Input and Group Output stay on either side of the group's nodes";
 
 /// One panel's Node Material level, kept in its `GraphWindow`.
 #[derive(Default)]
@@ -66,6 +68,8 @@ pub(crate) struct MaterialLevel {
     pub(crate) held: Option<PortRef>,
     /// The value being dragged.
     pub(crate) dragged: Option<ValueDrag>,
+    /// The nodes that moved along with the dragged one, until it is let go.
+    pub(crate) moved_with: Vec<(String, [f32; 2])>,
 }
 
 /// A level laid out: what it was laid out from, and the result.
@@ -196,111 +200,6 @@ fn box_size(level: &GraphLevel, n: &Node, shown: &Shown) -> Vec2 {
     egui::vec2(width, HEADER_H + ROW_H * most as f32)
 }
 
-/// How many wires lie between each node and the graph's end, at most.
-/// A loop stops counting after as many rounds as there are nodes.
-fn depths(level: &GraphLevel) -> Vec<usize> {
-    let nodes = &level.graph.nodes;
-    let index: BTreeMap<&NodeKey, usize> =
-        nodes.iter().enumerate().map(|(i, n)| (&n.key, i)).collect();
-    let wires: Vec<(usize, usize)> = (level.graph.wires.iter())
-        .filter_map(|w| Some((*index.get(&w.from.node)?, *index.get(&w.to.node)?)))
-        .collect();
-    let mut depth = vec![0; nodes.len()];
-    for _ in 0..nodes.len() {
-        let mut moved = false;
-        for &(a, b) in &wires {
-            if depth[a] <= depth[b] {
-                depth[a] = depth[b] + 1;
-                moved = true;
-            }
-        }
-        if !moved {
-            break;
-        }
-    }
-    depth
-}
-
-/// How far right each placed node moves to make room for the wide ones
-/// before it: MaterialX counts in cells one node wide (`mtlx_graph::CELL`),
-/// and a node is as wide as its names and values (NG-91).
-fn shifts(level: &GraphLevel, sizes: &[Vec2]) -> Vec<f32> {
-    let room = mtlx_graph::CELL[0] as f32 - LEAST_GAP;
-    let nodes = level.graph.nodes.iter().zip(sizes).enumerate();
-    let mut placed: Vec<(f32, usize, f32)> = nodes
-        .filter_map(|(i, (n, size))| {
-            let x = level.places.get(&n.key)?[0] as f32;
-            Some((x, i, (size.x - room).max(0.)))
-        })
-        .collect();
-    placed.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut out = vec![0.; sizes.len()];
-    // The nodes passed that end before this one, and the most they ask for.
-    let (mut passed, mut most) = (0, 0_f32);
-    for &(x, i, _) in &placed {
-        while let Some(&(left, k, extra)) = placed.get(passed)
-            && left + NODE_W <= x
-        {
-            most = most.max(out[k] + extra);
-            passed += 1;
-        }
-        out[i] = most;
-    }
-    out
-}
-
-/// Where each node sits: where the graph puts it; a group's two ends on
-/// either side of what it holds; any other node in columns by its distance
-/// from the end, below the placed ones.
-fn places(level: &GraphLevel, sizes: &[Vec2]) -> Vec<Pos2> {
-    let nodes = &level.graph.nodes;
-    let mut at: Vec<Option<Pos2>> = nodes
-        .iter()
-        .map(|n| level.places.get(&n.key))
-        .map(|p| p.map(|[x, y]| Pos2::new(*x as f32, *y as f32)))
-        .collect();
-    for (at, by) in at.iter_mut().zip(shifts(level, sizes)) {
-        if let Some(at) = at {
-            at.x += by;
-        }
-    }
-    let is_end = |n: &Node| inside_group(level) && n.role == NodeRole::Locked;
-    let bounds = |at: &[Option<Pos2>]| {
-        let mut all = Rect::NOTHING;
-        for (p, size) in at.iter().zip(sizes) {
-            if let Some(p) = p {
-                all = all.union(Rect::from_min_size(*p, *size));
-            }
-        }
-        all.is_finite().then_some(all)
-    };
-    let placed = bounds(&at);
-    let origin = placed.map_or(Pos2::ZERO, |r| r.left_bottom() + egui::vec2(0., GAP_Y));
-    let depth = depths(level);
-    let free = |i: &usize| at[*i].is_none() && !is_end(&nodes[*i]);
-    let left: Vec<usize> = (0..nodes.len()).filter(free).collect();
-    let deepest = left.iter().map(|&i| depth[i]).max().unwrap_or(0);
-    let mut below = vec![0.; deepest + 1];
-    let widest = sizes.iter().fold(NODE_W, |w, s| w.max(s.x));
-    for i in left {
-        let d = depth[i];
-        let x = (deepest - d) as f32 * (widest + GAP_X);
-        at[i] = Some(origin + egui::vec2(x, below[d]));
-        below[d] += sizes[i].y + GAP_Y;
-    }
-    let held = bounds(&at).unwrap_or(Rect::from_min_size(Pos2::ZERO, egui::Vec2::ZERO));
-    for (i, n) in nodes.iter().enumerate().filter(|(_, n)| is_end(n)) {
-        let y = held.center().y - sizes[i].y / 2.;
-        let x = if n.key.to_string() == INPUT_KEY {
-            held.left() - GAP_X - sizes[i].x
-        } else {
-            held.right() + GAP_X
-        };
-        at[i] = Some(Pos2::new(x, y));
-    }
-    at.into_iter().map(Option::unwrap_or_default).collect()
-}
-
 fn ports(rows: Vec<Row>, side: Side) -> impl Iterator<Item = Port> {
     rows.into_iter().enumerate().map(move |(k, row)| {
         let (colour, shape) = port_icons::card_look(&row.ty);
@@ -365,7 +264,7 @@ fn node_box(level: &GraphLevel, n: &Node, shown: &Shown, (at, size): (Pos2, Vec2
         header_h: HEADER_H,
         look,
         selected: false,
-        movable: false,
+        movable: level.read_only.is_none() && !is_end(level, n),
         opens: group,
     }
 }

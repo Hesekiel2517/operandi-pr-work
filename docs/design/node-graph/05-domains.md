@@ -705,7 +705,7 @@ give the same result from the same values.
     selection. A node lists the inputs that are wired or that the graph
     sets; the side panel lists the others with their defaults. A node the
     file gives no place is laid out beside the placed ones. Its
-    values edit (NG-311c); wires and moves come next.
+    values edit (NG-311c) and its nodes move (NG-311d); wires come next.
   - **NG-311c** **Values on a Node Material's graph** (#2725; Sylvain,
     2026-12-28). Every unwired input a node lists has its value field
     (NG-95), and the side panel has the same values, the defaults too.
@@ -723,8 +723,21 @@ give the same result from the same values.
       in the side panel takes it off again.
     - A drag, or one gesture in the color picker, is one undo step. Esc
       during a drag puts the value back and leaves no step.
-    - A node is as wide as its names and values (NG-91). The placed nodes
-      to its right move over to make room; the file's places don't change.
+    - A node is as wide as its names and values (NG-91), and its
+      neighbours make room for it (NG-311d).
+  - **NG-311d** **Moving nodes on a Node Material's graph** (#2726, its
+    first part; Sylvain, 2026-12-28). A drag moves a node, or the
+    selection, as on the rig (NG-210, NG-210a): one undo step, Esc cancels.
+    - **The graph is saved as it looks**: a move gives every node of the
+      level the place it is drawn at, in the material itself (MaterialX's
+      `xpos` and `ypos`), so it comes back the same after save and reopen.
+    - **A node that grows makes room.** When it would cover or nearly
+      touch another, those under it move down, and those after it move
+      right with everything further right, so columns stay whole. Nodes
+      with room between them never move by themselves. This changes the
+      drawing only, until the next move saves it.
+    - A group's two ends keep their place on either side of its nodes. A
+      graph that can't be edited doesn't move.
   - **NG-311a** **Going into a group on a Node Material graph** (plan
     3.2, first part; Sylvain, 2026-12-25). The graph stays read only.
     - A **group node** of an imported Blender graph, and each **MaterialX

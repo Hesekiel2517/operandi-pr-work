@@ -2,19 +2,25 @@
 //! 3.6 step 2, #2548; spec page 05 section 3, NG-311): draws what
 //! `nodes/material_level.rs` reads, selects on it and goes into its groups.
 //! Its values edit in the nodes and in the side panel
-//! (`material_values.rs`); wires and moves come with the next steps.
+//! (`material_values.rs`) and its nodes move (NG-311d); wires come with the
+//! next step.
 use super::material_values::{self, Edits};
 use super::schematic_canvas::{PresetNav, rig_style};
 use crate::Operandi;
 use crate::node_canvas::canvas::{BoxFrame, CanvasInput};
-use crate::node_canvas::events::CanvasEvent;
-use crate::nodes::material_level::{VALUES_ONLY, address, blender_scope, inside, step_into};
+use crate::node_canvas::events::{CanvasEvent, MoveEnd};
+use crate::nodes::material_level::{
+    ENDS_STAY, VALUES_ONLY, VIEW_ONLY, address, blender_scope, inside, step_into,
+};
 use crate::nodes::node_material_ui::node_values;
 use crate::nodes::schematic_level::{FitWords, level_style};
 use crate::theme;
 use eframe::egui::{self, Ui};
-use operandi_core::nodes::mtlx_graph::GraphLevel;
-use operandi_core::shader_tree::NodeKind;
+use operandi_core::Command;
+use operandi_core::materialx::source::NodeAt;
+use operandi_core::nodes::graph_layer_edit::{Gesture, GraphEdit};
+use operandi_core::nodes::mtlx_graph::{self, GraphLevel, to_mtlx_place};
+use operandi_core::shader_tree::{NodeKind, ShaderTreeEdit};
 use std::sync::Arc;
 
 /// The side panel's width when first shown, in points.
@@ -100,7 +106,9 @@ impl Operandi {
 
     fn material_canvas(&mut self, ui: &mut Ui, level: &Arc<GraphLevel>, edits: &mut Edits) {
         let mut style = level_style(rig_style(ui), self.wire_spread_of());
-        style.locked_drag = Some(VALUES_ONLY);
+        style.group_moves = true;
+        let editable = level.read_only.is_none();
+        style.locked_drag = Some(if editable { ENDS_STAY } else { VIEW_ONLY });
         let tool = self
             .graph_window
             .level
@@ -147,9 +155,59 @@ impl Operandi {
                     self.material_refuse();
                 }
             }
+            CanvasEvent::MovedWith { boxes, end } => {
+                let boxes = boxes.into_iter().filter(|_| end == MoveEnd::Finished);
+                self.graph_window.level.moved_with = boxes.map(|(id, _, to)| (id.0, to)).collect();
+            }
+            CanvasEvent::MoveEnded { id, from, to, end } => {
+                let mut moved = std::mem::take(&mut self.graph_window.level.moved_with);
+                if end == MoveEnd::Finished && from != to {
+                    moved.push((id.0, to));
+                    self.material_move(&moved);
+                }
+            }
             CanvasEvent::Refused(why) => self.status = why,
             _ => {}
         }
+    }
+
+    /// Nodes let go at new places (NG-311d), one undo step. Every node of
+    /// the level gets the place it's drawn at, so that the graph is saved
+    /// as it looks: room made for a node that grew becomes its place.
+    fn material_move(&mut self, moved: &[(String, [f32; 2])]) {
+        let Ok(level) = self.material_level() else {
+            return;
+        };
+        let model = self.graph_window.level.model(&level);
+        let mut places = Vec::new();
+        for b in model.boxes.iter().filter(|b| b.movable) {
+            let own = moved.iter().find(|(key, _)| *key == b.id.0);
+            let [x, y] = own.map_or([b.rect[0], b.rect[1]], |(_, to)| *to);
+            match self.material_node_at(&b.id.0) {
+                Ok(node) => places.push((node, to_mtlx_place([x.into(), y.into()]))),
+                Err(why) => {
+                    self.status = why;
+                    return;
+                }
+            }
+        }
+        let Some(graph) = self.graph_window.graph else {
+            return;
+        };
+        self.run(Command::ShaderTree(ShaderTreeEdit::Graph {
+            graph,
+            edit: GraphEdit::Move(places),
+            gesture: Gesture::Once,
+        }));
+    }
+
+    /// Node `key` of the level shown, as the graph's edits name it.
+    pub(super) fn material_node_at(&self, key: &str) -> Result<NodeAt, String> {
+        let w = &self.graph_window;
+        let graph = w.graph.ok_or("No graph is shown")?;
+        let tree = &self.editor.scene.shader_tree;
+        let (nodegraph, name) = mtlx_graph::locate(tree, &address(graph, &w.inside), key)?;
+        Ok(NodeAt { nodegraph, name })
     }
 
     /// An edit this level can't make: why, the graph's own reason first.

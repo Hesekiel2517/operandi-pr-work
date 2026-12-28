@@ -9,13 +9,13 @@ use crate::colour_field::{self, Options};
 use crate::node_canvas::canvas::BoxFrame;
 use crate::node_canvas::model::Side;
 use crate::node_canvas::value_cell::CellEdit;
-use crate::nodes::material_level::{ValueDrag, address, port_name};
+use crate::nodes::material_level::{ValueDrag, port_name};
 use crate::nodes::material_rows::{self as rows, Field, Fields, Swatch, driven, number_text, used};
 use crate::theme;
 use crate::*;
 use operandi_core::nodes::graph_layer_edit::{Gesture, GraphEdit};
 use operandi_core::nodes::graph_model::{Direction, Node, NodeRole, PortRef, PortType};
-use operandi_core::nodes::mtlx_graph::{self, GraphLevel, OwnValue};
+use operandi_core::nodes::mtlx_graph::{GraphLevel, OwnValue};
 use operandi_core::shader_tree::ShaderTreeEdit;
 
 /// How much a number and a whole number move per point dragged.
@@ -454,14 +454,11 @@ impl Operandi {
 
     /// Gives `input` of the level shown a value, `None` for its default.
     fn material_set(&mut self, input: &PortRef, value: Option<String>, gesture: Gesture) {
-        let w = &self.graph_window;
-        let Some(graph) = w.graph else {
+        let Some(graph) = self.graph_window.graph else {
             return;
         };
-        let at = address(graph, &w.inside);
-        let tree = &self.editor.scene.shader_tree;
-        let node = match mtlx_graph::locate(tree, &at, &input.node.to_string()) {
-            Ok((nodegraph, name)) => operandi_core::materialx::source::NodeAt { nodegraph, name },
+        let node = match self.material_node_at(&input.node.to_string()) {
+            Ok(node) => node,
             Err(why) => {
                 self.status = why;
                 return;

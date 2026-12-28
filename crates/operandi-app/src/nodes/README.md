@@ -36,8 +36,10 @@ animation graph editor (curves over time).
   the shared node canvas (`node_canvas/`), with its own style preset.
 - `material_level.rs`: a Node Material's graph as a Schematic level
   (`mtlx:` and `mtlxgroup:`, NG-311): the panel's state on it, and core's
-  `mtlx_graph::build` laid out as boxes and wires. View only for now; it
+  `mtlx_graph::build` laid out as boxes and wires; it
   is drawn by `rigging/material_canvas.rs`.
+- `material_places.rs`: where its nodes sit, and the room made when one
+  grows (NG-311d).
 - `material_rows.rs`: the rows of a node there: ports, parts, and the value
   field of each unwired input (NG-311c).
 - `node_selection.rs`: the selected nodes, for scripts and kits
