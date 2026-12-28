@@ -29,3 +29,4 @@
 229 split_ports
 230 stack_elbows
 231 timeline_audio
+232 flame_core
