@@ -360,7 +360,7 @@ impl Scene {
         for (id, old, new) in self.pivot_edits(before) {
             for name in old.edited_channels(&new) {
                 let key = ChannelKey::new(id, name);
-                if !self.animation.is_animated(&key) {
+                if !self.animation.has_keys(&key) {
                     continue;
                 }
                 let Some(value) = crate::animation::read(self, &key) else {
@@ -431,7 +431,7 @@ impl Scene {
                     },
                     rest: was,
                 });
-            if channel.curve.is_empty() {
+            if !channel.curve.has_keys() {
                 for &time in &times {
                     channel.curve.set(time, was);
                 }

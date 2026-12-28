@@ -105,6 +105,12 @@ pub struct Fire {
     pub high: f32,
     pub color: [f32; 3],
     pub blackbody: f32,
+    /// Flame Core: above 0 the colour turns `core_color` as the
+    /// temperature grid goes from `core_range[0]` to `core_range[1]`
+    /// (smoothstep); 0 for none.
+    pub core: f32,
+    pub core_color: [f32; 3],
+    pub core_range: [f32; 2],
 }
 
 /// One volume ready for Cycles.
@@ -155,6 +161,10 @@ pub(crate) mod ffi {
         fire_high: f32,
         fire_color: [f32; 3],
         fire_blackbody: f32,
+        fire_core_color: [f32; 3],
+        fire_core: f32,
+        fire_core_low: f32,
+        fire_core_high: f32,
         step_scale: f32,
         smooth: c_int,
         name: *const c_char,
@@ -256,6 +266,10 @@ pub(crate) mod ffi {
                     fire_high: l.fire.high,
                     fire_color: l.fire.color,
                     fire_blackbody: l.fire.blackbody,
+                    fire_core_color: l.fire.core_color,
+                    fire_core: l.fire.core,
+                    fire_core_low: l.fire.core_range[0],
+                    fire_core_high: l.fire.core_range[1],
                     step_scale: l.step_scale,
                     smooth: c_int::from(l.smooth),
                     name: ptr(&n[4]),
@@ -358,6 +372,9 @@ fn render_volume(
             high: lo + volume.temp_max as f32 * span,
             color: FLAT_FLAME,
             blackbody: volume.blackbody.clamp(0.0, 1.0) as f32,
+            core: volume.core.clamp(0.0, 1.0) as f32,
+            core_color: volume.core_color.map(|c| c as f32),
+            core_range: volume.core_range([lo, hi]),
         }
     };
     Ok(RenderVolume {

@@ -352,10 +352,19 @@ pub(crate) struct ClothWorld {
     /// What sand, snow and the other materials did to the cloth this
     /// frame, per cloth, point and impulse (`push_by_grains`).
     grains: Vec<(ClothId, u32, [f32; 3])>,
+    /// How much of the material leant on each point, kg
+    /// (`weigh_by_grains`).
+    grain_mass: Vec<(ClothId, u32, f32)>,
+    /// How the material moved where it met each cloth point in that
+    /// frame, m/s (`weigh_by_grains`).
+    grain_flow: Vec<(ClothId, u32, [f32; 3])>,
     /// The cloths that meet other cloths (`cloth_cloth.rs`), and what
     /// they pushed on each other this frame, per cloth, point and impulse.
     sheets: Vec<crate::flip_cloth::ClothSheet>,
-    between: Mutex<Vec<(ClothId, u32, Vector, f32)>>,
+    between: Mutex<Vec<(ClothId, u32, Vector)>>,
+    /// And how much of the pushing cloth leant on each point, kg.
+    /// The most in any one substep.
+    between_mass: Mutex<BTreeMap<(ClothId, u32), f32>>,
 }
 
 impl ClothWorld {
@@ -379,15 +388,11 @@ impl ClothWorld {
 
     /// How many slices the frame is cut into when the cloth takes turns
     /// with a material (`stepper_slices.rs`): one per substep, at most
-    /// `most` for VBD cloth and `most_xpbd` for XPBD cloth, the fewest any
-    /// cloth that pushes takes.
-    pub(crate) fn slices(&self, (most, most_xpbd): (u32, u32)) -> u32 {
+    /// `most`, the fewest any cloth that pushes takes.
+    pub(crate) fn slices(&self, most: u32) -> u32 {
         (self.cloths.iter())
             .filter(|c| c.desc.push_bodies || c.desc.meets_cloths())
-            .map(|c| match c.desc.solver {
-                ClothSolver::Vbd { .. } => c.desc.substeps.min(most),
-                ClothSolver::Xpbd => c.desc.substeps.min(most_xpbd),
-            })
+            .map(|c| c.desc.substeps.min(most))
             .min()
             .unwrap_or(1)
             .max(1)
@@ -497,8 +502,11 @@ impl ClothWorld {
             liquids: LiquidOf::of(&setup.flips),
             pressed: Vec::new(),
             grains: Vec::new(),
+            grain_mass: Vec::new(),
+            grain_flow: Vec::new(),
             sheets: crate::flip_cloth::ClothSheet::meeting(&setup.cloths),
             between: Mutex::new(Vec::new()),
+            between_mass: Mutex::new(BTreeMap::new()),
         }))
     }
 
@@ -514,13 +522,27 @@ impl ClothWorld {
         self.grains.extend(more);
     }
 
+    /// How much material leant on each cloth point in that frame, kg
+    /// (`cloth_grains.rs`): the point carries that along. Points left out
+    /// are laden by what their push would hold up. `flow`: how the
+    /// material moved where it met each point (m/s): no push takes a point
+    /// past it.
+    pub fn weigh_by_grains(
+        &mut self,
+        masses: Vec<(ClothId, u32, f32)>,
+        flow: Vec<(ClothId, u32, [f32; 3])>,
+    ) {
+        self.grain_mass = masses;
+        self.grain_flow = flow;
+    }
+
     /// What the liquids' pressure did to the cloth in the frame about to
     /// be stepped (the liquid steps first).
     pub fn push_by_liquid(&mut self, pressed: Vec<(ClothId, u32, [f32; 3])>) {
         self.pressed = pressed;
     }
 
-    /// Every cloth at rest in its start shape.
+    /// Every cloth in its start shape, moving at its Start Velocity.
     pub fn start(&self) -> Vec<ClothFrame> {
         self.cloths
             .iter()
@@ -533,7 +555,7 @@ impl ClothWorld {
                 ClothFrame {
                     cloth: c.desc.id,
                     positions: c.desc.points.clone(),
-                    velocities: vec![[0.0; 3]; n],
+                    velocities: c.desc.start_velocities(),
                     values,
                     torn: Vec::new(),
                     turns: Vec::new(),
@@ -589,10 +611,14 @@ impl ClothWorld {
                 cloth_hold::mark(&mut cloth.values, held.is_some(), f, &x);
             }
             let fall = self.gravity * run.desc.gravity_scale;
-            let pushed = take_pushes(cloth);
+            let n = cloth.positions.len();
+            let (pushed, leant) = take_pushes(cloth);
             let grains = (Grains::of(
                 (&self.grains, &pushed),
-                (run.desc.id, &run.mass),
+                (&self.grain_mass, &leant),
+                &self.grain_flow,
+                (&run.mass, &cloth.velocities),
+                (run.desc.id, n),
                 fall,
                 self.frame_seconds,
             ))
@@ -652,6 +678,7 @@ impl ClothWorld {
         }
         if let Some(start) = &start {
             self.resettle_cloths(start, state);
+            self.share_contacts(start, state);
         }
         self.leave_pushes(state);
         pushes
@@ -1717,15 +1744,23 @@ fn keep_shape(
     x: &mut [Vector],
 ) {
     let centre = centre_of(x, &run.mass);
+    // The rest shape about its own centre with these masses: the cloth's
+    // own masses centre it already, but a point laden with material
+    // (`cloth_grains.rs`) moves the centre of mass now and not the rest
+    // shape's. Matched about the laden centre, every substep the whole
+    // shape was pulled towards the load: a soft ball pressed into sand
+    // sped up into it, flattened and threw the sand (#2514).
+    let middle = centre_of(&run.rest, &run.mass);
     let mut a = Matrix::ZERO;
     for ((p, r), m) in x.iter().zip(&run.rest).zip(&run.mass) {
         let d = (*p - centre) * *m;
+        let r = *r - middle;
         a += Matrix::from_cols(d * r.x, d * r.y, d * r.z);
     }
     *turn = rotation_of(a, *turn, passes);
     for (i, r) in run.rest.iter().enumerate() {
         if run.inv_mass[i] > 0.0 {
-            let goal = centre + *turn * *r;
+            let goal = centre + *turn * (*r - middle);
             x[i] += (goal - x[i]) * share;
         }
     }

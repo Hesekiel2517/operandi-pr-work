@@ -53,7 +53,9 @@ impl Operandi {
             .developing
             .into_iter()
             .map(|id| {
-                let digest = WorkerPackage::read(&kits.join(&id)).ok().map(|p| p.digest);
+                let digest = WorkerPackage::read_installed(&kits.join(&id))
+                    .ok()
+                    .map(|p| p.digest);
                 (id, digest)
             })
             .collect()

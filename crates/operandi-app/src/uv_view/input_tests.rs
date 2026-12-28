@@ -508,3 +508,65 @@ fn uv_seam_delete_and_rectangle_run_with_a_tool_on() {
         assert_ne!(after, &before, "{tool:?}: {}", input.app.status);
     }
 }
+
+/// Presses `from` from the centre in the UV view and goes `twelfths` of a
+/// turn round `center`, a twelfth at a time.
+fn drag_round(input: &mut UvInput, center: Pos2, from: Vec2, twelfths: i32) {
+    let at = |step: i32| {
+        let turn = egui::emath::Rot2::from_angle(step as f32 * std::f32::consts::TAU / 12.);
+        center + turn * from
+    };
+    input.press(at(0), PointerButton::Primary, Modifiers::NONE);
+    for step in 1..=twelfths.abs() {
+        let to = at(step * twelfths.signum());
+        input.frame(Modifiers::NONE, vec![Event::PointerMoved(to)]);
+    }
+}
+
+/// TRN-01 in a UV view: Rotate counts on past 360, either way round, and a
+/// new drag starts from nothing.
+#[test]
+fn uv_rotate_counts_whole_turns() {
+    for (twelfths, degrees) in [(27, -810.), (-27, 810.)] {
+        let mut input = UvInput::new();
+        input.app.editor.scene.selection.faces = vec![0].into();
+        input.app.run(Command::Activate(Tool::Rotate));
+        input.frame(Modifiers::NONE, vec![]);
+        let pivot = input.app.uv_tool_pivot().unwrap();
+        let center = input.screen(pivot.x, pivot.y);
+        // To the left of the centre, where the angle used to jump at once.
+        let from = vec2(-RING, 0.);
+        let angle = |input: &UvInput| {
+            let live = input.app.editor.session.live.as_ref();
+            live.unwrap().params.delta.z
+        };
+        drag_round(&mut input, center, from, twelfths);
+        assert!((angle(&input) - degrees).abs() < 0.1, "{}", angle(&input));
+        let turn = egui::emath::Rot2::from_angle(twelfths as f32 * std::f32::consts::TAU / 12.);
+        input.release(
+            center + turn * from,
+            PointerButton::Primary,
+            Modifiers::NONE,
+        );
+        drag_round(&mut input, center, from, 1);
+        assert!((angle(&input) + 30.).abs() < 0.1, "{}", angle(&input));
+    }
+}
+
+/// The same for Box Transform's rotation handle in a UV view.
+#[test]
+fn uv_box_transform_counts_whole_turns() {
+    let mut input = UvInput::new();
+    input.app.editor.scene.selection.faces = vec![0].into();
+    input.app.run(Command::Activate(Tool::UvBoxTransform));
+    input.frame(Modifiers::NONE, vec![]);
+    let (corners, pivot, _) = input.app.uv_box_now().unwrap();
+    let on_screen = |p: DVec2| input.screen(p.x, p.y);
+    let top = on_screen((corners[2] + corners[3]) * 0.5);
+    let handle = top - vec2(0., 22.);
+    let center = on_screen(pivot);
+    drag_round(&mut input, center, handle - center, 27);
+    let live = input.app.editor.session.live.as_ref().unwrap();
+    let angle = live.params.uv_box.angle;
+    assert!((angle + 810.).abs() < 0.1, "{angle}");
+}

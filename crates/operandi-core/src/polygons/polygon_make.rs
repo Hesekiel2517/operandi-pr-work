@@ -356,7 +356,7 @@ impl Editor {
         let item = self
             .scene
             .active()
-            .filter(|i| self.scene.shows(i))
+            .filter(|i| self.scene.shows_to_edit(i))
             .ok_or("Select a visible mesh for Make")?;
         let (corners, source_face) = make_plan(&item.mesh, &self.scene.selection.edges)?;
         Ok(MakePlan {
@@ -454,7 +454,7 @@ impl Editor {
         let item = self
             .scene
             .active()
-            .filter(|i| self.scene.shows(i))
+            .filter(|i| self.scene.shows_to_edit(i))
             .ok_or("Select a visible mesh for Make Polygon")?;
         let (id, mut out) = (item.id, Mesh::clone(&item.mesh));
         let mut made = Vec::with_capacity(chains.len());

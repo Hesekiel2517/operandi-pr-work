@@ -20,27 +20,32 @@ and by hand from the repo's Actions tab.
   or marked, then it becomes a gate. Jason's WinDev machine is kept for
   test builds and GPU or speed questions.
 
-- **Where it runs (checked 2026-12-06)**: every run uses GitHub's own
-  machines (`ubuntu-latest`, `macos-latest`), Jason's included. The
-  workflow only picks a self-hosted runner when the person who started the
-  run is the repo's owner, and since the repo moved to the `operandi3d`
-  organization the owner is the organization, never a person. The repo is
-  public, so GitHub's machines cost no minutes. The Linux runner on the
-  old "gaming" box (below) was only still used by release builds, which
-  now build Linux on GitHub too (`linux-build.yml`, see RELEASING.md); the
-  box itself was retired on 2026-12-06. The notes below are kept for
-  setting up a self-hosted runner again.
-- **Linux** (as first set up) ran on Jason's Linux machine through a
-  self-hosted runner. A manual run with "github_linux" ticked uses
-  GitHub's Linux machine instead.
-- **macOS** runs on GitHub's `macos-latest` (2026-12-08; the self-hosted
-  Mac runner and the "github_mac" option are gone).
-  The Mac's nightly huge-scene test needs the real machine, so it runs
-  from the Mac's own scheduler instead of a runner
+- **Where it runs**: GitHub's own machines (`ubuntu-latest`,
+  `macos-latest`, `windows-latest`), for everyone. The repo is public, so
+  they cost no minutes. The self-hosted Linux and Mac runners are gone
+  (the sections about them below are kept for setting one up again).
+- **Linux is split over machines** (2026-12-27). One machine took 35-60
+  minutes, about 30 of them running tests.
+  - *Linux checks*: fmt, the script checks, both clippy passes.
+  - *Linux test build*: builds every test program once and packs them
+    (`scripts/test-parts.py pack`); then the doc tests and the published
+    kits, which need the build folder.
+  - *Linux tests (1 of 4)* to *(4 of 4)*: each unpacks the programs and runs
+    a quarter of the tests, then lists its 25 slowest. Every program's
+    sorted test list is dealt out in turn, so there is no table of times to
+    keep up.
+  - *Linux*: the result. Green only when all of the above are, and when the
+    parts' counts add up to every test in the build, each run once.
+  - To run one part here: `python3 scripts/test-parts.py pack /tmp/tests
+    --workspace`, then `python3 scripts/test-parts.py run /tmp/tests 1/4
+    /tmp/results`.
+- **On main a run finishes** instead of being cancelled by the next push;
+  of the pushes waiting behind it only the newest runs. The nightly has its
+  own group, so a push can't cancel it.
+- **macOS** covers what the Mac merge check does too, so it's a second
+  opinion. The Mac's nightly huge-scene test needs the real machine, so it
+  runs from the Mac's own scheduler instead of a runner
   (`scripts/huge-scene-nightly-install.sh`, docs/HUGE_SCENE_TEST.md).
-- Only runs Jason starts himself (his pushes and pull requests) use his
-  machines. A push or pull request by anyone else runs on GitHub's machines
-  (Mac at 10x minutes), so contributors' code never runs on Jason's.
 - Physics is on by default since 2026-12-09 (maintainer). All three CI
   jobs and all test and release packages include it. Particle compute uses
   wgpu (Metal, Vulkan or DX12) and falls back to the CPU when the GPU path
@@ -100,7 +105,7 @@ night and on merge trains.
   means the whole workspace. In practice the saving is for changes inside
   `operandi-app` and the crates only the app uses (USD, Cycles, MCP,
   Python, layout, kit worker). `--self-test` checks its rules.
-- Cloud CI on a pull request: only the Linux job, with that scope. The
+- Cloud CI on a pull request: only the Linux jobs, with that scope. The
   macOS job (the Mac merge check covers macOS) and Windows (advisory) run
   on main, every night (08:30 UTC, full) and by hand; macOS also on merge
   trains.

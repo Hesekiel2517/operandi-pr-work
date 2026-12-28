@@ -52,6 +52,13 @@ impl Operandi {
         crate::form::rows::section(ui, "Look", false, |ui| {
             look_rows(ui, &mut next);
         });
+        crate::form::rows::section(ui, "Display", false, |ui| {
+            super::physics_color_by_ui::rows(
+                ui,
+                egui::Id::new(("whitewater color by", item.id)),
+                &mut next.color_by,
+            );
+        });
         if let Some(edit) = whitewater_change(&old, &next) {
             self.run(Command::Physics(PhysicsCommand::Whitewater(
                 WhitewaterCommand::Edit {
@@ -356,6 +363,7 @@ fn whitewater_change(old: &Whitewater, new: &Whitewater) -> Option<WhitewaterEdi
         (0..KIND_NAMES.len())
             .find(|&k| old.shown[k] != new.shown[k])
             .map(|k| E::Show(k, new.shown[k])),
+        super::physics_color_by_ui::change(&old.color_by, &new.color_by).map(E::Color),
     ];
     edits.into_iter().flatten().next()
 }

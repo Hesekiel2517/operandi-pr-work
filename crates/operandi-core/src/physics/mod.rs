@@ -18,6 +18,7 @@ pub mod physics_cloth;
 pub mod physics_cloth_adapter;
 pub mod physics_cloth_channels;
 pub mod physics_cloth_commands;
+pub(crate) mod physics_cloth_copy;
 pub mod physics_commands;
 pub mod physics_constraint_axes;
 pub mod physics_constraint_axis_channels;
@@ -53,6 +54,7 @@ pub mod physics_particle_commands;
 pub mod physics_particles;
 pub mod physics_particles_channels;
 pub mod physics_point_values;
+pub mod physics_points_commands;
 #[cfg(feature = "physics")]
 pub mod physics_replica_adapter;
 #[cfg(feature = "physics")]

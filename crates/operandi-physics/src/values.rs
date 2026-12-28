@@ -75,6 +75,14 @@ pub const WET: &str = "wet";
 /// push: swollen sand, soil and snow push apart and keep going, and
 /// below 1 they don't pull together. Liquids leave it aside (PHYS-Q64).
 pub const SWELL: &str = "swell";
+/// Read by liquids (flip_density.rs): the particle's density, kg/m³; 0
+/// or less (the default) is the liquid's own Density. Lighter liquid
+/// rises through heavier liquid of the same domain (PHYS-Q66).
+pub const DENSITY: &str = "density";
+/// Read by liquids (flip_density.rs): the particle's dynamic viscosity,
+/// Pa·s; 0 or less (the default) is the liquid's own Viscosity, so honey
+/// can stay thick inside water (PHYS-Q66).
+pub const VISCOSITY: &str = "viscosity";
 /// The sizes `swell` is held to.
 pub const SWELL_RANGE: (f32, f32) = (0.2, 5.0);
 /// Read by particles: the particle's radius in metres; above 0 it sets
@@ -112,8 +120,8 @@ pub const SWOLLEN: &str = "swollen";
 /// frame before, which it takes in the next (`cloth_cloth.rs`); only
 /// while one did.
 pub const PUSHED_AT: [&str; 3] = ["pushedX", "pushedY", "pushedZ"];
-/// Cloth: with `PUSHED_AT`, how much of the pushing cloths' mass (kg)
-/// pressed on the point, which it carries in the next frame.
+/// Cloth: how much of other cloths leant on the point with that push,
+/// kg (`cloth_cloth.rs`); only while one did.
 pub const PUSHED_MASS: &str = "pushedMass";
 /// Particles, material points, cloth points (hits.rs): 1 while the
 /// element touches a body at the end of a frame, else 0; where on the

@@ -32,11 +32,17 @@ and dragging left or right sets the size. Up and down do nothing.
 
 ## Without a drag
 
-- **Shift**-click **Cube** adds a 1 m cube as a new mesh item at
-  the scene's origin.
+- **Shift**-click **Cube** adds a 1 m cube as a new mesh item at the
+  center of the **Work Plane** (the scene's origin, unless you moved it).
+  A second one is named **Cube (2)**. With an item selected, the new one
+  goes next to it in the **Items list**, under the same parent.
 - **Control**-click **Cube** adds a 1 m cube to the selected mesh, at
   its origin. With no mesh selected, it goes into the
   mesh you selected last, or into a new **Mesh** item if there is none.
+
+While you hold the key, every shape button in **Primitives** shows a small
+badge: a tiny mesh cube for a new mesh item, or a gold ruler for a 1 m
+shape in the mesh you have.
 
 ## Handles
 

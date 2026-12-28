@@ -259,7 +259,7 @@ impl Editor {
                 }
             }
             Command::CommitTransformStep => self.commit_transform_step()?,
-            Command::CommitViewportTransformStep => self.finish_transform_step(false, true)?,
+            Command::CommitViewportTransformStep => self.commit_viewport_transform_step()?,
             Command::ContinueTransformStep => self.continue_transform_step()?,
             Command::DuplicateSelectedPolygons => {
                 self.require_idle()?;
