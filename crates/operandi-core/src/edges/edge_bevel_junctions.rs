@@ -24,6 +24,7 @@ use crate::edge_bevel::{
     CornerPattern, EdgeBevelMode, EdgeBevelResult, EdgeBevelSettings, EdgeBevelShape, EdgeEnd,
 };
 use crate::edges::edge_chamfer_mitering::{Ahead, Around, Outline};
+use crate::edges::edge_strip_side::copied_polygons;
 use crate::topology::edge_key;
 use crate::{Face, Mesh, Result};
 use glam::{DVec2, DVec3};
@@ -3386,7 +3387,11 @@ fn finish(
         mut through_corner,
         ..
     } = build;
-    let homes = append_new_faces(mesh, options, &mut out, new_faces);
+    let copied = copied_polygons(&strips, |v, other| {
+        turn_partner(&corners[&v], other, |s| facts.is_sel(v, s))
+    });
+    let copied: Vec<usize> = strips.iter().map(|&(x, y, ..)| copied[&(x, y)]).collect();
+    let homes = append_new_faces(mesh, options, &mut out, new_faces, &copied);
     let rebuilt = Rebuilt {
         mesh,
         defs: &defs,
@@ -3462,16 +3467,22 @@ fn finish(
     Ok((result, now))
 }
 
-/// Append the new polygons, copying attributes from their first home.
+/// Append the new polygons. The strips, which come first, copy the
+/// attributes of the polygons in `copied`, the others their first home's.
 /// Returns each new polygon's homes (the source polygons it lies on).
 fn append_new_faces(
     mesh: &Mesh,
     options: &crate::edge_bevel::EdgeBevelOptions,
     out: &mut Mesh,
     new_faces: Vec<(Vec<u32>, Vec<usize>)>,
+    copied: &[usize],
 ) -> Vec<Vec<usize>> {
-    for (vertices, homes) in &new_faces {
-        let template = homes[0];
+    let templates: Vec<usize> = new_faces
+        .iter()
+        .enumerate()
+        .map(|(k, (_, homes))| copied.get(k).copied().unwrap_or(homes[0]))
+        .collect();
+    for ((vertices, _), &template) in new_faces.iter().zip(&templates) {
         let mut face = Face {
             vertices: vertices.clone(),
             uv: None,
@@ -3495,12 +3506,11 @@ fn append_new_faces(
     }
     let homes: Vec<Vec<usize>> = new_faces.into_iter().map(|(_, h)| h).collect();
     // New polygons join the polygon sets of the polygon they copy
-    // (their first home, which also gives their material), as Edge
-    // Extrude's new polygons do.
-    for (k, from) in homes.iter().enumerate() {
+    // (which also gives their material), as Edge Extrude's new polygons do.
+    for (k, &from) in templates.iter().enumerate() {
         let index = (mesh.faces.len() + k) as u32;
         for set in out.attributes.polygon_sets.values_mut() {
-            if set.contains(&(from[0] as u32)) {
+            if set.contains(&(from as u32)) {
                 set.insert(index);
             }
         }
