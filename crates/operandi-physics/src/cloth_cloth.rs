@@ -2,28 +2,32 @@
 //! another lies on it and weighs it down, a flag can't pass through a
 //! curtain.
 //!
-//! Each cloth meets the others where the frame before left them, held
+//! Each cloth meets the others where the slice before left them, held
 //! still (`flip_cloth.rs`'s walls). A point whose move goes through one
 //! of their triangles stops on its side, and a point closer to one than
 //! twice its cloth's Thickness goes out to that, with Coulomb friction
-//! along it. What that took from the point's momentum goes to the other
-//! cloth's points, which take it in the next frame as a plain impulse
-//! (`cloth_grains.rs`; laden as sand is, a fast hit barely moved the
-//! other cloth): the cloths step one after the other, so a cloth
-//! already stepped this frame can't take it now, and the next frame keeps
-//! the push the same whichever cloth comes first. The push waits in the
-//! cloth's `pushedX/Y/Z` values, so a resumed run gives the same result.
+//! along it. What the wall took from the point goes to the other cloth as
+//! a push in the next slice, with the pushing cloth's own mass, which the
+//! point there carries as load (`cloth_grains.rs`): a heavy box's weight
+//! reaches the light hammock it lies in (#2530). After every cloth has
+//! stepped the slice, one contact for both sides settles what is left
+//! (`share_contacts`): point and triangle go apart and lose their closing
+//! speed by their masses, with friction. With the push alone, a light
+//! sheet on a heavy soft ball got the ball's whole push back and slid off
+//! it within a second; with the shared contact alone, the box's weight
+//! never reached the hammock.
 //!
-//! Cloths that meet step the frame in slices (`stepper_slices.rs`), so
-//! "the next frame" above is the next slice. A whole frame late, the
-//! push gave two soft balls squashed together more energy each frame than
-//! it took, until they passed into each other and turned inside out.
+//! Cloths that meet step the frame in slices (`stepper_slices.rs`), one
+//! per substep. A whole frame late, the push gave two soft balls squashed
+//! together more energy each frame than it took, until they passed into
+//! each other and turned inside out.
 //!
 //! Two cloths attached to the same body don't meet (`tied_together`).
 //!
-//! Own design, provisional: the push is a slice late, a cloth meets
-//! another's triangles only (a rope doesn't meet cloth yet), and cloths
-//! tied to one body pass through each other.
+//! Own design, provisional: the push comes a slice late and the contact
+//! is shared once a slice, a cloth
+//! meets another's triangles only (a rope doesn't meet cloth yet), and
+//! cloths tied to one body pass through each other.
 
 use parry3d::math::Vector;
 
@@ -93,7 +97,9 @@ impl ClothWorld {
     }
 
     /// Keeps the points of `run` off the other cloths after a substep of
-    /// `h` from `prev` to `x`, and keeps what that pushed for them.
+    /// `h` from `prev` to `x`. What that took from the point the other
+    /// cloth gets in the shared contact after the slice
+    /// (`share_contacts`).
     pub(super) fn meet_cloths(
         &self,
         run: &ClothRun,
@@ -201,6 +207,103 @@ impl ClothWorld {
         }
     }
 
+    /// After every cloth stepped the slice, one contact for both sides of
+    /// each meeting: a point within the gap of another cloth's triangle
+    /// and the triangle's corners go apart by their masses, and lose the
+    /// speed at which they closed, with Coulomb friction along it, also
+    /// shared by their masses (`share_contact`). Each cloth meets the
+    /// others as walls while it steps, so a light sheet on a heavy soft
+    /// ball was stopped as if by a wall and the ball handed the sheet its
+    /// whole push a slice late: the sheet buzzed at 3 to 10 m/s and slid
+    /// off within a second. Shared, what one side gains the other loses.
+    pub(super) fn share_contacts(&self, start: &[ClothFrame], state: &mut [ClothFrame]) {
+        for a in 0..state.len() {
+            let id = state[a].cloth;
+            let Some(run) = self.cloths.iter().find(|r| r.desc.id == id) else {
+                continue;
+            };
+            let Some(others) = self.others(run, state) else {
+                continue;
+            };
+            let gap = GAP_THICKNESSES * run.desc.thickness.max(TINY);
+            let from = (start.iter().find(|c| c.cloth == id)).map(|c| c.positions.as_slice());
+            let mut shares = Shares::default();
+            for i in 0..state[a].positions.len() {
+                let p = Vector::from_array(state[a].positions[i]);
+                let was = (from.and_then(|f| f.get(i))).map_or(p, |q| Vector::from_array(*q));
+                let Some(hit) = others.walls.keep_apart(was, &mut p.clone(), gap) else {
+                    continue;
+                };
+                let Some(&other) = others.ids.get(hit.sheet as usize) else {
+                    continue;
+                };
+                let Some(theirs) = self.cloths.iter().find(|r| r.desc.id == other) else {
+                    continue;
+                };
+                let contact = Contact {
+                    point: (run, i as u32),
+                    corners: (theirs, hit.points, hit.weights),
+                    change: hit.change,
+                };
+                self.share_contact(&contact, state, &mut shares);
+            }
+            shares.apply(state);
+        }
+    }
+
+    /// What `contact` moves and changes on both sides, into `shares`.
+    fn share_contact(&self, contact: &Contact, state: &[ClothFrame], shares: &mut Shares) {
+        let ((run, i), (theirs, corners, weights)) = (contact.point, contact.corners);
+        let mine = run.inv_mass.get(i as usize).copied().unwrap_or(0.0);
+        let w = |k: u32| theirs.inv_mass.get(k as usize).copied().unwrap_or(0.0);
+        let total = mine
+            + (corners.iter().zip(weights))
+                .map(|(k, b)| b * b * w(*k))
+                .sum::<f32>();
+        if total <= TINY {
+            return;
+        }
+        let (id, other) = (run.desc.id, theirs.desc.id);
+        let both = |list: &mut Vec<(ClothId, u32, Vector)>, d: Vector| {
+            list.push((id, i, d * mine / total));
+            for (k, b) in corners.iter().zip(weights) {
+                list.push((other, *k, -d * b * w(*k) / total));
+            }
+        };
+        // Moved apart: the move alone, with no speed from it, which threw
+        // the sheet up off the ball.
+        both(&mut shares.moves, contact.change);
+        let velocity = |c: ClothId, k: u32| {
+            (state.iter().find(|f| f.cloth == c))
+                .and_then(|f| f.velocities.get(k as usize))
+                .map_or(Vector::ZERO, |v| Vector::from_array(*v))
+        };
+        let surface: Vector = (corners.iter().zip(weights))
+            .map(|(k, b)| velocity(other, *k) * b)
+            .sum();
+        let relative = velocity(id, i) - surface;
+        let n = contact.change.normalize_or_zero();
+        let into = (-relative.dot(n)).max(0.0);
+        // Friction holds as hard as the contact pushes: the closing speed
+        // it takes off, and the move apart over a substep, which is what
+        // holds a resting sheet up. Without that share a sheet resting on
+        // the ball had next to no friction and slid off it.
+        let h = self.frame_seconds / run.desc.substeps.max(1) as f32;
+        let push = into + contact.change.length() / h.max(TINY);
+        let slip = relative - n * relative.dot(n);
+        let along = slip.length();
+        let friction = run.desc.friction.max(theirs.desc.friction);
+        let held = if along > TINY {
+            slip * ((friction * push).min(along) / along)
+        } else {
+            Vector::ZERO
+        };
+        let dv = n * into - held;
+        if dv.length() > TINY {
+            both(&mut shares.speeds, dv);
+        }
+    }
+
     /// The pushes kept this frame, left on their cloths for the next.
     pub(super) fn leave_pushes(&self, state: &mut [ClothFrame]) {
         let all = std::mem::take(&mut *self.between.lock().unwrap_or_else(|e| e.into_inner()));
@@ -277,4 +380,56 @@ fn pushes_of(cloth: &mut ClothFrame) -> Vec<(ClothId, u32, [f32; 3])> {
         .filter(|(_, p)| p.iter().any(|c| *c != 0.0))
         .map(|(i, p)| (cloth.cloth, i as u32, p))
         .collect()
+}
+
+/// One point of one cloth within the gap of another cloth's triangle.
+struct Contact<'a> {
+    point: (&'a ClothRun, u32),
+    corners: (&'a ClothRun, [u32; 3], [f32; 3]),
+    /// How far the point would go out to the gap.
+    change: Vector,
+}
+
+/// The moves and velocity changes of a cloth's contacts in one pass, all
+/// worked out from where the pass found the cloths, then applied.
+#[derive(Default)]
+struct Shares {
+    moves: Vec<(ClothId, u32, Vector)>,
+    speeds: Vec<(ClothId, u32, Vector)>,
+}
+
+impl Shares {
+    fn apply(self, state: &mut [ClothFrame]) {
+        let mut add = |list: Vec<(ClothId, u32, Vector)>, velocity: bool| {
+            let mut sum: std::collections::BTreeMap<(ClothId, u32), (Vector, f32)> =
+                Default::default();
+            for (cloth, p, d) in list {
+                let e = sum.entry((cloth, p)).or_insert((Vector::ZERO, 0.0));
+                e.0 += d;
+                e.1 += 1.0;
+            }
+            for ((cloth, p), (d, k)) in sum {
+                // Moves are averaged over the contacts that made them:
+                // summed, the points of a heavy box on one light hammock
+                // triangle each moved its corners the whole way, several
+                // times too far, and the hammock shook until the box fell
+                // through (#2530). A velocity change is summed, so each
+                // contact's momentum is kept.
+                let d = if velocity { d } else { d / k };
+                let Some(c) = state.iter_mut().find(|c| c.cloth == cloth) else {
+                    continue;
+                };
+                let at = if velocity {
+                    &mut c.velocities
+                } else {
+                    &mut c.positions
+                };
+                if let Some(x) = at.get_mut(p as usize) {
+                    *x = (Vector::from_array(*x) + d).to_array();
+                }
+            }
+        };
+        add(self.moves, false);
+        add(self.speeds, true);
+    }
 }
