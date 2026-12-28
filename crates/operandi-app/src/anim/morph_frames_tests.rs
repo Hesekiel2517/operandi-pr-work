@@ -8,6 +8,7 @@ use crate::perf_drags_tests::{Bench, ms, report};
 use crate::*;
 use operandi_core::evaluate::Purpose;
 use operandi_core::meshop_morph_influence::{MorphInfluenceOp, add_morph_influence};
+use operandi_core::subdivision::Toggle;
 
 /// Rings and sides of the ball that stands in for the head: about the
 /// tester's 35,000 triangles.
@@ -17,7 +18,7 @@ const FRAMES: i64 = 15;
 
 /// The app showing the ball with `morphs` keyed Morph Influences, each on
 /// every point, drawn a few times.
-fn head(morphs: i64, subdivided: bool) -> Option<(Bench, Operandi)> {
+fn head(morphs: i64, smooth: Option<Toggle>) -> Option<(Bench, Operandi)> {
     let state = crate::performance_tests::headless_gpu()?;
     let ctx = Context::default();
     theme::install(&ctx);
@@ -52,11 +53,9 @@ fn head(morphs: i64, subdivided: bool) -> Option<(Bench, Operandi)> {
     let item = a.editor.scene.items.last_mut().unwrap();
     item.mesh = mesh.into();
     let id = item.id;
-    if subdivided {
+    if let Some(kind) = smooth {
         a.run(Command::Mode(Mode::Polygon));
-        a.run(Command::ToggleSubdivision(
-            operandi_core::subdivision::Toggle::CatmullClark,
-        ));
+        a.run(Command::ToggleSubdivision(kind));
     }
     let rate = a.editor.scene.time.rate;
     for m in 0..morphs {
@@ -83,9 +82,18 @@ fn head(morphs: i64, subdivided: bool) -> Option<(Bench, Operandi)> {
 #[test]
 #[ignore = "opt-in whole-frame timings; run in release with --nocapture"]
 fn morph_frames() {
-    for (morphs, subdivided) in [(1, false), (50, false), (200, false), (200, true)] {
-        let name = format!("morphs{morphs}{}", if subdivided { "_subd" } else { "" });
-        let (b, mut a) = head(morphs, subdivided).expect("graphics device");
+    let (tab, shift_tab) = (Some(Toggle::Subdivision), Some(Toggle::CatmullClark));
+    for (morphs, smooth, kind) in [
+        (1, None, ""),
+        (50, None, ""),
+        (200, None, ""),
+        (1, tab, "_tab"),
+        (1, shift_tab, "_shift_tab"),
+        (200, tab, "_tab"),
+        (200, shift_tab, "_shift_tab"),
+    ] {
+        let name = format!("morphs{morphs}{kind}");
+        let (b, mut a) = head(morphs, smooth).expect("graphics device");
         let mut still: Vec<f64> = (0..FRAMES).map(|_| b.frame(&mut a, vec![])).collect();
         report(&format!("{name}/still_frame"), &mut still);
         // Turning the view draws the same mesh again: what is left of a

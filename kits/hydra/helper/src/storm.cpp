@@ -381,6 +381,9 @@ bool draw_with_hydra(const RenderRequest& r, RenderResult* out, std::string* err
         if (storm_shadows && r.shadows_beyond_distant) {
             out->notes.push_back("Storm draws shadows only from directional lights");
         }
+        for (const auto& [key, value] : r.own_settings) {
+            engine.SetRendererSetting(TfToken(key), value);
+        }
         // Settings from the Render item, typed as the delegate declares.
         const UsdImagingGLRendererSettingsList declared = engine.GetRendererSettingsList();
         for (const auto& [key, value] : r.settings) {

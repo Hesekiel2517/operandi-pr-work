@@ -373,6 +373,8 @@ mod edge_chamfer_flat_ends;
 mod edge_chamfer_mitering;
 #[path = "edge_chamfer_pocket.rs"]
 mod edge_chamfer_pocket;
+#[path = "edge_chamfer_profile.rs"]
+mod edge_chamfer_profile;
 #[path = "edge_chamfer_stop.rs"]
 mod edge_chamfer_stop;
 #[path = "edge_commands.rs"]

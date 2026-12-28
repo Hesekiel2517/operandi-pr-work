@@ -109,6 +109,11 @@ pub(super) struct UvView {
     /// Tint each island its own soft colour (Jason 2026-12-17: a view
     /// option, off by default).
     pub show_islands: bool,
+    /// Show Image (#2622). `None` until the button is used: the image then
+    /// shows while a paint tool is on (PNT-215).
+    pub show_image: Option<bool>,
+    /// The image whose file couldn't be read, so it isn't tried every frame.
+    pub(super) unread_image: Option<u64>,
     /// UVT-114 Checker (approved Operandi extra, 2026-11-16): off by
     /// default.
     pub show_checker: bool,
@@ -264,6 +269,8 @@ impl Default for UvView {
             show_overlap: false,
             show_distortion: false,
             show_islands: false,
+            show_image: None,
+            unread_image: None,
             show_checker: false,
             show_flipped: false,
             coverage: std::cell::Cell::new(None),
@@ -1933,7 +1940,9 @@ impl Operandi {
             self.paint_uv_checker(painter, r, uv);
         }
         // PNT-215: the paint target's image, flat behind the UV map.
-        self.paint_uv_backdrop(painter, tile);
+        if self.uv_shows_image(uv) {
+            self.paint_uv_backdrop(painter, tile);
+        }
         // Grid every 0.1 over the tile (spec §4 Grid, extent 0-1).
         let grid = Stroke::new(1.0_f32, palette::grid().gamma_multiply(0.35));
         for k in 0..=10 {
@@ -2427,6 +2436,7 @@ impl Operandi {
                 if let Some(edit) = pick {
                     self.run(Command::UvMap(edit));
                 }
+                self.uv_show_image_button(ui, uv);
                 crate::theme::lit::toggle(ui, &mut uv.show_overlap, "Overlap")
                     .on_hover_text("Tint polygons whose UVs overlap another's red");
                 crate::theme::lit::toggle(ui, &mut uv.show_islands, "Islands")

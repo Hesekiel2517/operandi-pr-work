@@ -5,7 +5,7 @@ use super::*;
 use crate::Scene;
 use crate::materialx::doc::{self, Document, Element, Port};
 use crate::materialx::network::{NetNode, NetValue, Network, tree_network};
-use crate::materialx::network_simplify::{has_no_alpha, no_alpha_is_solid, simplify};
+use crate::materialx::network_simplify::{covers_everything, no_alpha_is_solid, simplify};
 use crate::materialx::tree;
 use crate::shader_eval::{Expr, ImageLookup, Input, Mix, Principled, ShadingPoint, extended};
 use crate::shader_tree::Filtering;
@@ -779,7 +779,7 @@ fn a_picture_without_alpha_covers_what_is_below() {
 }
 
 #[test]
-fn files_without_alpha_are_told_from_those_with_it() {
+fn files_that_cover_everything_are_told_from_the_rest() {
     let dir = std::env::temp_dir().join(format!("operandi-alpha-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let save = |name: &str, p: image::DynamicImage| {
@@ -788,10 +788,20 @@ fn files_without_alpha_are_told_from_those_with_it() {
         path
     };
     use image::DynamicImage as D;
-    assert!(has_no_alpha(&save("rgb.png", D::new_rgb8(2, 2))));
-    assert!(has_no_alpha(&save("grey.png", D::new_luma16(2, 2))));
-    assert!(!has_no_alpha(&save("rgba.png", D::new_rgba8(2, 2))));
-    assert!(!has_no_alpha(&save("grey-alpha.png", D::new_luma_a8(2, 2))));
-    assert!(!has_no_alpha(&dir.join("missing.png")));
+    assert!(covers_everything(&save("rgb.png", D::new_rgb8(2, 2))));
+    assert!(covers_everything(&save("grey.png", D::new_luma16(2, 2))));
+    assert!(!covers_everything(&save("rgba.png", D::new_rgba8(2, 2))));
+    assert!(!covers_everything(&save(
+        "grey-alpha.png",
+        D::new_luma_a8(2, 2)
+    )));
+    // An alpha that is full everywhere covers too, until a pixel changes.
+    let full = |p| image::Rgba([9u8, 9, 9, p]);
+    let solid = image::RgbaImage::from_pixel(2, 2, full(255));
+    assert!(covers_everything(&save("solid.png", solid.clone().into())));
+    let mut holed = solid;
+    holed.put_pixel(1, 1, full(254));
+    assert!(!covers_everything(&save("holed.png", holed.into())));
+    assert!(!covers_everything(&dir.join("missing.png")));
     let _ = std::fs::remove_dir_all(&dir);
 }
