@@ -835,9 +835,10 @@ impl Scene {
         }
     }
     pub fn active(&self) -> Option<&Item> {
-        self.items
-            .iter()
-            .find(|i| Some(i.id) == self.selection.item)
+        // Through the id map, not a walk of the list: the tool handles ask
+        // this many times for every pointer position, and on a scene of
+        // thousands of items the walk was most of that cost.
+        self.item(self.selection.item?)
     }
     pub fn active_mut(&mut self) -> Option<&mut Item> {
         // Found by reading, then borrowed alone: the item list notes
