@@ -30,6 +30,13 @@ pub struct GradForm {
 /// One layer: records by item reference ID, then channel name.
 #[derive(Clone, Debug, Default)]
 pub struct Layer {
+    /// The number in its header, which `PRNT` entries of other layers name.
+    pub id: u32,
+    /// The layers it builds on (`PRNT`), in file order. The edit layer's
+    /// name the active actions before the scene layer (AF-03).
+    pub parents: Vec<u32>,
+    /// It is a layer of an action (`ALYR`, AF-04), not an action.
+    pub of_action: bool,
     pub records: BTreeMap<u32, BTreeMap<String, Record>>,
     /// Gradient channels (`GRAD`): item → channel → envelope (LXA-110).
     pub grads: BTreeMap<u32, BTreeMap<String, u32>>,
@@ -41,6 +48,11 @@ pub struct Layer {
 #[derive(Clone, Debug, Default)]
 pub struct Actions {
     pub setup: Layer,
+    /// Whether `setup` is the layer named "setup". Poses are setup-kind
+    /// layers with their own names (AF-02); before the real one arrives,
+    /// the first stands in for it (files whose setup layer has another
+    /// name).
+    pub setup_named: bool,
     pub scene: Layer,
     pub edit: Layer,
     /// Layers of other kinds, not read (counted for the report).
@@ -78,9 +90,16 @@ pub(super) fn read(
     let (name, a) = r.text(c)?;
     let (kind, b) = r.text(c)?;
     let mut not_utf8 = usize::from(a || b);
-    let _id = r.u32()?;
+    let id = r.u32()?;
     let layer = match kind.as_str() {
-        "setup" => &mut actions.setup,
+        "setup" if name == "setup" => {
+            if !actions.setup_named {
+                actions.setup = Layer::default();
+                actions.setup_named = true;
+            }
+            &mut actions.setup
+        }
+        "setup" if !actions.setup_named && actions.setup.records.is_empty() => &mut actions.setup,
         // The layer named "scene"; before it shows up, the first scene-kind
         // layer stands in (files whose scene layer has another name). A
         // pass that stood in becomes a pass again.
@@ -114,6 +133,7 @@ pub(super) fn read(
             return Ok(not_utf8);
         }
     };
+    layer.id = id;
     let mut owner: Option<u32> = None;
     for sub in r.chunks(true, c)? {
         let mut s = Reader::new(sub.data, sub.offset);
@@ -181,8 +201,12 @@ pub(super) fn read(
                     forms.insert(name.clone(), form);
                 }
             }
-            // CHNS (strings), PRNT and others
-            // carry nothing the import reads.
+            b"PRNT" => {
+                c.charge(size_of::<u32>())?;
+                layer.parents.push(s.u32()?);
+            }
+            b"ALYR" => layer.of_action = true,
+            // CHNS (strings) and others carry nothing the import reads.
             _ => {}
         }
     }

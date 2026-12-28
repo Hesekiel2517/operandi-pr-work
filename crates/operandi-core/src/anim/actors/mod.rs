@@ -29,7 +29,7 @@ mod edits;
 mod play;
 
 pub(crate) use play::{
-    change, follow_selection, keep_edits, let_go, plain_values, refresh, settle,
+    bring_in, change, follow_selection, keep_edits, let_go, plain_values, refresh, settle,
 };
 
 /// Longest actor or action name, bytes.

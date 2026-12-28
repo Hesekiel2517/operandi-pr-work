@@ -141,7 +141,10 @@ fn layer_of<'a>(
 
 /// The group's passes: `actionclip` items it links to, in link order,
 /// then those that link to it, in file order.
-fn passes_of<'a>(items: &'a BTreeMap<u32, RawItem>, group: &RawItem) -> Vec<&'a RawItem> {
+pub(super) fn passes_of<'a>(
+    items: &'a BTreeMap<u32, RawItem>,
+    group: &RawItem,
+) -> Vec<&'a RawItem> {
     let mut linked: Vec<(u32, u32)> = group
         .links
         .iter()
@@ -378,8 +381,10 @@ pub(super) fn plan(
             plan.groups.push(group);
         }
     }
-    // The layers are read; the scene conversion doesn't need them.
-    extras.actions.passes.clear();
+    // The layers are read; the scene conversion needs them only for actors.
+    if !items.values().any(super::actor_import::is_actor) {
+        extras.actions.passes.clear();
+    }
     Ok(plan)
 }
 
