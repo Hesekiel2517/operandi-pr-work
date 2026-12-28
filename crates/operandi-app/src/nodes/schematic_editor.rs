@@ -23,9 +23,9 @@ use super::schematic_path::{
     Crumb, DEFAULT_PAGE, GROUP, LevelAddress, LevelPath, MATERIAL, MTLX, MTLXGROUP, PRESET, RIG,
     SCENE, STACK, word_arg,
 };
-use crate::nodes::node_graph_scope::{self, Step};
-use crate::nodes::node_material_ui::graph_shown;
+use crate::nodes::material_level;
 use crate::*;
+use operandi_core::nodes::mtlx_graph::Address;
 use operandi_core::shader_tree::{NodeId, NodeKind, ShaderTree};
 
 /// The go-out key's command (NG-153), bound over a Schematic panel
@@ -211,11 +211,11 @@ impl Operandi {
                 label: label.unwrap_or_else(|| format!("Graph {graph}")),
             });
             // The groups gone into on the graph (NG-311a).
-            let mut id = graph.to_string();
-            for (step, name) in &w.inside {
-                id = format!("{id}-{}", step.word());
+            for (i, (_, name)) in w.inside.iter().enumerate() {
+                let at = material_level::address(graph, &w.inside[..=i]).to_string();
+                let id = at.split_once(':').map_or(at.as_str(), |(_, id)| id);
                 crumbs.push(Crumb {
-                    address: LevelAddress::named(MTLXGROUP, &id),
+                    address: LevelAddress::named(MTLXGROUP, id),
                     label: name.clone(),
                 });
             }
@@ -227,7 +227,7 @@ impl Operandi {
     /// Material Group "As rendered".
     fn schematic_read_only(&self, path: &LevelPath) -> bool {
         match path.here().map(|c| c.address.domain()) {
-            Some(MTLX) => true,
+            Some(MTLX | MTLXGROUP) => true,
             Some(MATERIAL) => self.graph_window.board.as_rendered,
             _ => false,
         }
@@ -370,24 +370,13 @@ impl Operandi {
         level: &LevelAddress,
     ) -> std::result::Result<(), String> {
         let missing = || format!("There is no level {level}");
-        let mut words = level.id().unwrap_or_default().split('-');
-        let graph: u64 = words
-            .next()
-            .and_then(|w| w.parse().ok())
-            .ok_or_else(missing)?;
-        let steps: Vec<Step> = words
-            .map(Step::parse)
-            .collect::<Option<_>>()
+        let address = Address::parse(&level.to_string())
+            .and_then(Result::ok)
+            .filter(|a| !a.path.is_empty())
             .ok_or_else(missing)?;
         let tree = &self.editor.scene.shader_tree;
-        let (whole, _) = graph_shown(tree, graph).ok_or_else(missing)?;
-        if steps.is_empty() || node_graph_scope::level(&whole, &steps).is_none() {
-            return Err(missing());
-        }
-        let inside: Vec<_> = steps
-            .iter()
-            .map(|s| (*s, s.name(&whole).unwrap_or_default()))
-            .collect();
+        let inside = material_level::inside(tree, &address).ok_or_else(missing)?;
+        let graph = address.graph;
         let layer = graph_layer(tree, graph, self.graph_window.group);
         self.schematics.current_mut().domain = Domain::Material;
         self.show_graph_level(graph, layer);
