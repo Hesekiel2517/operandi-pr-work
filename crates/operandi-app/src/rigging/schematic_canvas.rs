@@ -337,6 +337,7 @@ pub(super) fn rig_model(ui: &Ui, look: &NodeLook, view: &PageView, lit: &Lit) ->
             to: PortRef::new(&w.to, &w.to_port, Side::Input),
             colour,
             selected: key.as_ref().is_some_and(|k| lit.wires.contains(k)),
+            dashed: false,
             ignores_pointer: kit,
             elbows: vec![],
             selected_elbow: None,

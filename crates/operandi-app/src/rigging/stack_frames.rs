@@ -466,7 +466,7 @@ pub(super) fn on_open(built: &RigModel, node: &BoxId, t: Transform, at: Pos2) ->
 }
 
 /// A mesh port, in a mesh's colour and shape.
-fn mesh_port(name: &str, side: Side, y: f32, label: Option<&str>) -> Port {
+pub(super) fn mesh_port(name: &str, side: Side, y: f32, label: Option<&str>) -> Port {
     let (colour, shape) = crate::node_canvas::port_icons::card_look(&PortType::Mesh);
     Port {
         shape,

@@ -142,11 +142,8 @@ fn show_in_order(
     // Drawn with a whole-point offset, so a scroll moves every shape in
     // whole pixels together (`Transform::snapped`).
     let initial_transform = view.transform(panel, input.style.anchor).snapped();
-    let base = pin(
-        ScreenGeometry::new(input.model, input.style, &initial_transform),
-        input,
-        &initial_transform,
-    );
+    let base = ScreenGeometry::new(input.model, input.style, &initial_transform)
+        .with_pinned(input.pinned.as_ref());
     let fan = fan_now(state, &base, (fan_pointer, frame.pos), input);
     let cx = StepInput {
         model: input.model,
@@ -156,6 +153,7 @@ fn show_in_order(
         tool: input.tool,
         panel,
         fan: &fan,
+        pinned: input.pinned.as_ref(),
     };
     let mut events = state.step(view, &cx, &frame);
     // A click on a ✕ drawn last frame removes its port (NG-128b).
@@ -174,11 +172,7 @@ fn show_in_order(
     let base = if transform == initial_transform {
         base
     } else {
-        pin(
-            ScreenGeometry::new(input.model, input.style, &transform),
-            input,
-            &transform,
-        )
+        ScreenGeometry::new(input.model, input.style, &transform).with_pinned(input.pinned.as_ref())
     };
     let fan = fan_now(state, &base, (fan_pointer, frame.pos), input);
     // NG-127b: a Cmd (Ctrl) drag moves a node in or out of a group, so
@@ -261,15 +255,6 @@ fn show_in_order(
         hover,
         transform,
     }
-}
-
-/// `geo` with the input's pinned box on its screen rectangle at `t`.
-fn pin<'g>(geo: ScreenGeometry<'g>, input: &CanvasInput, t: &Transform) -> ScreenGeometry<'g> {
-    let Some((id, screen)) = &input.pinned else {
-        return geo;
-    };
-    let page = Rect::from_min_max(t.to_page(screen.min), t.to_page(screen.max));
-    geo.with_rect(id, page)
 }
 
 /// The fans up this frame: the boxes that can take a wire drawn from

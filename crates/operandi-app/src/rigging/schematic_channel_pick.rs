@@ -66,6 +66,8 @@ pub(crate) struct PickRow {
     pub(crate) refused: Option<String>,
 }
 
+/// How solid a stack's channel list stays while a wire is dragged from it.
+const WIRING_OPACITY: f32 = 0.35;
 /// How far a held press may move and still count as a click, in points:
 /// letting go there leaves the menu open.
 const CLICK_SLOP: f32 = 4.;
@@ -343,6 +345,11 @@ impl Operandi {
             .fixed_pos(pick.at + vec2(beside, 0.))
             .order(egui::Order::Foreground)
             .show(ui.ctx(), |ui| {
+                // See-through while a wire leaves it: the list can lie over
+                // the stack's port column the wire is for (NG-467).
+                if model.is_none() && self.schematic.menu_wire.is_some() {
+                    ui.set_opacity(WIRING_OPACITY);
+                }
                 menu_frame(ui).show(ui, |ui| {
                     ui.set_width(MENU_W);
                     let field = ui.add(
@@ -411,7 +418,7 @@ impl Operandi {
                 let over_menu = pointer.is_some_and(|p| menu.contains(p));
                 let done = match model {
                     Some(m) => self.schematic_drop_menu_wire(m, over_menu, pointer, lines),
-                    None => self.stack_drop_menu_wire(over_menu, lines),
+                    None => self.stack_drop_menu_wire(over_menu, pointer, lines),
                 };
                 if done {
                     // Linked, or the other node's menu took over.

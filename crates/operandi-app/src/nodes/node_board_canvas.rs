@@ -680,6 +680,7 @@ pub(crate) fn board_wires(board: &Board) -> (Vec<Wire>, Vec<Stub>) {
             to,
             colour,
             selected: false,
+            dashed: false,
             ignores_pointer: false,
             elbows: vec![],
             selected_elbow: None,

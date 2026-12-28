@@ -387,8 +387,11 @@ second view of that stack.
     `world`…) aren't shown: nothing inside the stack uses them.
   - **Every node with a port linked to the outside is wired to its
     column**: a step's input from the left one, its output to the right
-    one. The wires are the frame's inside stretches, so selecting,
-    cutting and deleting them does the same as there (NG-288c, NG-130c).
+    one. They are picked, cut and deleted as any wire: a linked one
+    loses its link, and its port stays while the value is mapped; one
+    with nothing linked outside takes the port off the step (NG-288c).
+    A wire that brings a link in takes elbows (NG-130c). Several meshes
+    into one field are one port and one wire.
   - **Result is always wired to the right column's `mesh` port.** That
     port and its wire are always there, even when no other mesh reads
     this one, and can't be cut or removed.
@@ -400,15 +403,16 @@ second view of that stack.
     (NG-465): what they feed is wired from the left column. A port fed by
     a mesh with a stack has that mesh's go-in mark, and pointing at a
     port names what feeds it.
-  - **Choosing what feeds a port from the tab** (*proposed*, since the
-    item's node no longer offers its channels): a right-click on a left
+  - **Choosing what feeds a port from the tab** (Sylvain, 2026-12-28;
+    the item's node no longer offers its channels): a right-click on a left
     port, or on the column's empty space, lists the scene's items, then
     the picked item's channels, or its mesh for a `mesh` port. It makes
-    the same link as wiring it on the rig, one undo step, and takes the
-    place of the Add menu's **Item** entry. From the empty space no step
+    the same link as wiring it on the rig, one undo step, replacing the
+    one already there (NG-182), and takes the place of the Add menu's
+    **Item** entry. From the empty space no step
     is known yet, so a last list asks which step value (or mesh field)
     takes it.
-  - **Wiring with the columns** (*proposed*, shown in the mockup). A drag
+  - **Wiring with the columns** (Sylvain, 2026-12-28). A drag
     from a fed left port to another step's input, or onto its **+ IN**,
     feeds that step from the same source. A step's input dropped on the
     empty left column opens the list above for that input; a step's
@@ -554,7 +558,7 @@ second view of that stack.
   this level is refused ("On a Mesh Stack graph an item only gives
   values: map it as an output"). It comes onto the level by a value
   wire, by its link, or from the Add menu's **Item** entry, which
-  places a node for an item picked by name. Deleting it removes its
+  places a node for an item picked by name (gone with NG-467). Deleting it removes its
   wires into this stack (item links and value links); the item stays
   (NG-12).
   **In the stack's own tab, a port in the left column replaces this node

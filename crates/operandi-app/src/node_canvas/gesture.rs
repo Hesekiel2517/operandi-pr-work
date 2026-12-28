@@ -96,15 +96,20 @@ pub(crate) struct StepInput<'a> {
     /// The boxes whose port fan is up, with the ports each shows (NG-78):
     /// their fan dots can be hit like any other.
     pub fan: &'a BTreeMap<BoxId, Vec<PortRef>>,
+    /// The box held to a screen rectangle (`CanvasInput::pinned`): pressed
+    /// and dropped on where it is drawn.
+    pub pinned: Option<&'a (BoxId, Rect)>,
 }
 
 /// No port fan: for canvases without one, and tests.
 pub(crate) static NO_FAN: BTreeMap<BoxId, Vec<PortRef>> = BTreeMap::new();
 
 impl StepInput<'_> {
-    /// This frame's screen geometry, with the fan.
+    /// This frame's screen geometry, with the pinned box and the fan.
     pub(crate) fn geometry(&self, t: &super::view::Transform) -> ScreenGeometry<'_> {
-        ScreenGeometry::new(self.model, self.style, t).with_fan(self.fan.clone())
+        ScreenGeometry::new(self.model, self.style, t)
+            .with_pinned(self.pinned)
+            .with_fan(self.fan.clone())
     }
 }
 

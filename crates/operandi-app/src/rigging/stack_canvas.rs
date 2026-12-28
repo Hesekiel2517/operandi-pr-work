@@ -6,8 +6,7 @@
 //! commands, so undo and the Mesh Stack list agree.
 //!
 //! - Base Mesh → steps → Result, the order the chain's wires give
-//!   (NG-460), with the other meshes a step reads above it (NG-280,
-//!   NG-281) and unplugged steps off the chain (NG-462);
+//!   (NG-460, NG-280), and unplugged steps off the chain (NG-462);
 //! - drag a wire to rewire the chain (moves the step) or to link another
 //!   mesh into a step's item input; drag a linked wire off to unlink;
 //!   pull a step's chain wire off to unplug it, wire an unplugged step to
@@ -24,8 +23,8 @@
 //!   moves freely and stays put (plan 4.6, `stack_add.rs`);
 //! - Delete deletes the selected steps, or unlinks the selected items,
 //!   or takes the selected wire away;
-//! - click a linked item's go-in mark to go into its stack's level
-//!   (NG-153); the breadcrumb or the go-out key comes back;
+//! - what the stack takes from other items, and gives them, are ports in
+//!   two columns at the canvas's edges (NG-467, `stack_columns.rs`);
 //! - right-click a step to Freeze it into the Base Mesh (NG-288,
 //!   `stack_menu.rs`); a stack frozen or deleted away goes back out.
 //!
@@ -51,12 +50,14 @@ use operandi_core::stack_level::{
 use std::collections::BTreeSet;
 
 use super::stack_add::{AddTo, wire_id};
+use super::stack_columns::{COLUMNS, Columns};
+use super::stack_feed::FeedPick;
 
 /// The width the places of boxes with no saved place leave for each, in
 /// page units; a wider box pushes the next ones along.
 pub(super) const BOX_W: f32 = 150.;
 /// The header's height, in page units.
-const HEADER_H: f32 = 24.;
+pub(super) const HEADER_H: f32 = 24.;
 /// A box is never narrower than this, in page units: a header with its
 /// marks.
 const MIN_W: f32 = 100.;
@@ -99,6 +100,11 @@ pub(crate) struct StackLevel {
     /// The open Add browser: where the picked step goes (NG-170, NG-457,
     /// NG-458).
     pub(super) add_to: Option<AddTo>,
+    /// The tab's port columns as last drawn (NG-467); none in a frame on
+    /// a rig page, whose banks are the rig's.
+    pub(super) columns: Option<Columns>,
+    /// The open list of what can feed a step from the left column.
+    pub(super) feed: Option<FeedPick>,
 }
 
 impl StackLevel {
@@ -486,6 +492,8 @@ impl Operandi {
                 return;
             }
         };
+        let rig = super::stack_ports::RigView::new();
+        let mut columns = Columns::new(&self.editor.scene, &rig, &g);
         // The port a wire dragged out of a "+" menu would make (NG-178b).
         if let Some(wire) = &self.schematic.menu_wire {
             super::stack_ports::show_menu_port(&mut g, &self.editor.scene, &wire.from);
@@ -503,7 +511,8 @@ impl Operandi {
             &state.lit(),
         );
         super::stack_elbows::fill(&g, &state.shell.selected_elbow, &mut model);
-        super::stack_ports::keep_wired(&self.editor.scene, &g, &mut model);
+        super::stack_ports::keep_wired(&self.editor.scene, &rig, &g, &mut model);
+        columns.draw(&g, &state.lit(), &mut model);
         // NG-90a: each node shows the icon of its step or item.
         super::node_icons::add_stack_icons(
             ui,
@@ -515,7 +524,7 @@ impl Operandi {
         let mut style = level_style(rig_style(ui), self.wire_spread_of());
         // A selected node drags the rest of the selection (NG-210).
         style.group_moves = true;
-        let accepts = |a: &PortRef, b: &PortRef| super::stack_ports::accepts(&g, a, b);
+        let accepts = |a: &PortRef, b: &PortRef| columns.accepts(&g, a, b);
         let input = CanvasInput {
             model: &model,
             style: &style,
@@ -523,12 +532,18 @@ impl Operandi {
             accepts: &accepts,
             tool: Some(state.shell.tool(self.ui_preferences.graph_lasso)),
             outside_wire: self.schematic.menu_wire.as_ref().map(|w| w.from.clone()),
-            pinned: None,
+            pinned: Some(super::stack_columns::pin(ui.available_rect_before_wrap())),
         };
         let cells = self.value_cells(&model, Some(item));
         let mut edits = Vec::new();
-        let mut extras = |ui: &mut Ui, f: BoxFrame| cells.show(ui, &f, &mut edits);
+        let mut extras = |ui: &mut Ui, f: BoxFrame| {
+            columns.paint_go_in(&f);
+            cells.show(ui, &f, &mut edits);
+        };
         let out = (self.schematic.stack.shell).show(ui, &input, &mut extras);
+        columns.placed(out.response.rect, out.transform.zoom);
+        columns.hover(&out);
+        self.schematic.stack.columns = Some(columns);
         self.schematic_track_menu_wire(&out);
         self.value_cells_edit(edits);
         if let Some(key) = out.hover.node.as_ref()
@@ -568,6 +583,8 @@ impl Operandi {
         let lines = self.stack_menu(ui, &g, &level, item);
         self.stack_run(lines);
         let lines = self.stack_channel_menu(ui);
+        self.stack_run(lines);
+        let lines = self.stack_feed_menu(ui, &g, &level);
         self.stack_run(lines);
         let lines = self.stack_add_browser(ui.ctx(), &g, &at, &level);
         self.stack_run(lines);
@@ -654,7 +671,10 @@ impl Operandi {
         event: CanvasEvent,
         lines: &mut Vec<String>,
     ) {
-        match self.schematic.stack.shell.take_selection(event) {
+        let event = self.schematic.stack.shell.take_selection(event);
+        // The columns are no node: a box round everything leaves them out.
+        self.schematic.stack.shell.selected.remove(COLUMNS);
+        match event {
             Some(event) => self.stack_event(g, level, item, event, lines),
             // A box or lasso selected: its row shows, as a click's does.
             None => self.stack_show_picked(g, item, None, lines),
@@ -672,6 +692,9 @@ impl Operandi {
         if self.stack_elbow_event(g, &event, lines) {
             return;
         }
+        let Some(event) = self.stack_column_event(g, level, event, lines) else {
+            return;
+        };
         match event {
             CanvasEvent::WireDropped {
                 from,
@@ -758,18 +781,11 @@ impl Operandi {
                     self.stack_show_picked(g, item, Some(&node), lines);
                 }
             }
-            CanvasEvent::OpenLevel(id) => {
-                if let Some(other) =
-                    id.0.strip_prefix("item:")
-                        .and_then(|i| i.parse::<u64>().ok())
-                {
-                    lines.push(format!("operandi.graph.openLevel level:stack:{other}"));
-                }
-            }
             // A cut line (NG-184a, middle-drag) disconnects the wires it
             // crossed, as Delete does a selected one (Sylvain's QA).
             CanvasEvent::Cut { wires } => {
-                lines.extend(stack_wires_delete(g, level, &wires));
+                let columns = self.schematic.stack.columns.as_ref();
+                lines.extend(stack_wires_delete(g, level, &wires, columns));
             }
             CanvasEvent::DeleteKey { .. } => self.stack_delete_selected(g, level, lines),
             // A node's menu on a node; on a chain wire or empty canvas the
@@ -840,7 +856,8 @@ impl Operandi {
             .into_iter()
             .filter(|id| !gone(id))
             .collect();
-        lines.extend(stack_wires_delete(g, level, &wires));
+        let columns = self.schematic.stack.columns.as_ref();
+        lines.extend(stack_wires_delete(g, level, &wires, columns));
         if !keys.is_empty() {
             lines.push(format!(
                 "operandi.graph.delete level:{level} nodes:{{{}}}",
@@ -872,13 +889,22 @@ impl Operandi {
 /// The lines deleting (or cutting) `wires`, elbows and all. The chain's
 /// last wire, into Result, stays (NG-462): among others it is left out,
 /// so that its refusal doesn't stop them.
-fn stack_wires_delete(g: &StackGraph, level: &str, wires: &[String]) -> Vec<String> {
+fn stack_wires_delete(
+    g: &StackGraph,
+    level: &str,
+    wires: &[String],
+    columns: Option<&Columns>,
+) -> Vec<String> {
     let last = |id: &String| {
         super::stack_add::wire(g, id).is_some_and(|w| w.to == RESULT && w.to_port == MESH)
     };
     let only_last = wires.iter().all(last);
     let mut lines = Vec::new();
     for id in wires.iter().filter(|id| only_last || !last(id)) {
+        if let Some(own) = columns.and_then(|c| c.wire_delete(g, level, id)) {
+            lines.extend(own);
+            continue;
+        }
         lines.extend(super::stack_elbows::clear(g, id));
         lines.extend(stack_wire_delete(g, level, id));
     }
