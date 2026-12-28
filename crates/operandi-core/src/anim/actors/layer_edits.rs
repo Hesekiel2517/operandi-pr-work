@@ -3,8 +3,7 @@
 use super::edits::{checked, free_name};
 use super::{Action, Actor, Held, Layer, Mask, change, keep_edits};
 use crate::anim::curve_mix::LayerKind;
-use crate::anim_curve::Curve;
-use crate::animation::{ChannelKey, frames};
+use crate::animation::ChannelKey;
 use crate::{Editor, Result, Scene};
 use std::collections::BTreeSet;
 
@@ -284,31 +283,17 @@ impl Editor {
         let (actor, action) = (actor.id, action.id);
         self.actor_step("Bake Layers", |s| {
             keep_edits(s, actor);
-            let rate = s.time.rate;
-            let range = frames(rate, s.time.start)..=frames(rate, s.time.end);
-            let frames = range.start().floor() as i64..=range.end().ceil() as i64;
             let mut baked = Vec::new();
             for key in keys {
                 let Some(c) = s.animation.channels.get(&key) else {
                     continue;
                 };
-                let Some(mix) = &c.curve.mix else {
-                    continue;
-                };
-                let keyed = c.curve.has_keys() || mix.curves().any(Curve::has_keys);
-                if !keyed {
-                    baked.push((key, Held::Plain(c.curve.value_at(s.time.current))));
+                if c.curve.mix.is_none() {
                     continue;
                 }
-                let mut curve = Curve {
-                    stepped: c.curve.stepped,
-                    ..Default::default()
-                };
-                for frame in frames.clone() {
-                    let t = rate.tick_of(frame);
-                    curve.set(t, c.curve.value_at(t));
-                }
-                baked.push((key, Held::Keys(curve)));
+                let curve = c.curve.key_per_frame(&s.time, (s.time.start, s.time.end));
+                let plain = || Held::Plain(c.curve.value_at(s.time.current));
+                baked.push((key, curve.map_or_else(plain, Held::Keys)));
             }
             change(s, |a| {
                 let actor = a.actor_mut(actor)?;

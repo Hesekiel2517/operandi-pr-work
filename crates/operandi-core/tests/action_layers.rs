@@ -480,3 +480,37 @@ fn a_whole_new_curve_becomes_the_layers_share() {
     assert!(own_keys(&e, id).iter().all(|v| (v - 10.).abs() < 1e-9));
     assert!(animation::pending(&e.scene).is_empty());
 }
+
+/// Files and presets without layers get what plays, not the layer's share.
+#[test]
+fn an_exported_curve_plays_the_whole_stack() {
+    let (mut e, ids) = walk(1);
+    let id = ids[0];
+    new(&mut e, "additive");
+    key_at(&mut e, id, 0, 5.);
+    key_at(&mut e, id, 24, 9.);
+    let time = e.scene.time;
+    let live = &e.scene.animation.channels[&key(id)].curve;
+    let flat = live.for_export(&time);
+    assert!(flat.mix.is_none());
+    for frame in [0, 7, 12, 24] {
+        let t = time.rate.tick_of(frame);
+        near(flat.value_at(t), live.value_at(t));
+    }
+}
+
+/// AL-13: a script reads the layer's own keys, so writing them back
+/// changes nothing.
+#[test]
+fn a_script_writes_the_keys_it_reads() {
+    let (mut e, ids) = walk(1);
+    let id = ids[0];
+    new(&mut e, "additive");
+    key_at(&mut e, id, 0, 5.);
+    let data = operandi_core::animation::script_anim::anim_data(&e.scene, id).unwrap();
+    let channels = serde_json::json!({ "channels": data["channels"] });
+    e.set_anim_data(id, &channels).unwrap();
+    assert_eq!(own_keys(&e, id), [3.]);
+    go(&mut e, 0);
+    near(x(&e, id), 5.);
+}

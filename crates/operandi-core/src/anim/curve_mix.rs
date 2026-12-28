@@ -7,6 +7,7 @@
 //! plays and [`Curve::set`] still takes the value the user wants to see.
 //! Neither is saved: `actors/play.rs` builds the mix from the action.
 use crate::anim_curve::Curve;
+use crate::scene_time::SceneTime;
 use crate::time_tick::Tick;
 use serde::{Deserialize, Serialize};
 
@@ -171,6 +172,52 @@ impl Mix {
         parts.filter_map(|p| match &p.source {
             Source::Keys(c) => Some(c),
             Source::Plain(_) => None,
+        })
+    }
+}
+
+impl Curve {
+    /// The first and last key time of all that plays here, layers included.
+    pub fn key_span(&self) -> Option<(Tick, Tick)> {
+        let around = self.mix.iter().flat_map(|m| m.curves());
+        std::iter::once(self)
+            .chain(around)
+            .filter_map(|c| Some((c.keys.first()?.time, c.keys.last()?.time)))
+            .reduce(|(a, b), (x, y)| (a.min(x), b.max(y)))
+    }
+
+    /// One curve without layers that plays the same on every frame from
+    /// `first` to `last`, with a key on each; `None` where nothing is keyed.
+    pub(crate) fn key_per_frame(
+        &self,
+        time: &SceneTime,
+        (first, last): (Tick, Tick),
+    ) -> Option<Curve> {
+        self.key_span()?;
+        let mut out = Curve {
+            stepped: self.stepped,
+            ..Default::default()
+        };
+        let frame = |t| crate::animation::frames(time.rate, t);
+        for f in frame(first).floor() as i64..=frame(last).ceil() as i64 {
+            let t = time.rate.tick_of(f);
+            out.set(t, self.value_at(t));
+        }
+        Some(out)
+    }
+
+    /// The curve for a file or preset that has no action layers: itself
+    /// where none plays, else what plays, over the scene range and all keys.
+    pub fn for_export(&self, time: &SceneTime) -> Curve {
+        if self.mix.is_none() {
+            return self.clone();
+        }
+        let (first, last) = self.key_span().unwrap_or((time.start, time.end));
+        let range = (first.min(time.start), last.max(time.end));
+        self.key_per_frame(time, range).unwrap_or_else(|| {
+            let mut plain = Curve::default();
+            plain.set(time.start, self.value_at(time.start));
+            plain
         })
     }
 }
