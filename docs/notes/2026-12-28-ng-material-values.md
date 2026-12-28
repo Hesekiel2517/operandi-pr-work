@@ -11,8 +11,8 @@
   undo step instead of one per colour passed, and it no longer gives colours
   below 0 or above 1. This applies to every color field.
 - **Nodes of a Node Material's graph can be moved**, one or several at a
-  time, and the graph is saved the way you arranged it. A node that grows
-  leaves room before its neighbours instead of nearly covering them.
+  time, and the graph is saved the way you arranged it. When a
+  value added to a node makes it wider, the nodes after it move over.
 - **Schematic tabs**: each open scene now has its own tabs, and each
   material tab shows its own material's name. Before, tabs left from one
   scene could open another scene's material, or nothing.
@@ -20,9 +20,11 @@
 ## Build log
 
 - Moving is the first part of S3 (#2726; NG-311d): core's
-  `GraphEdit::Move`, sent with every node of the level so that what is
-  drawn is what is saved. `nodes/material_places.rs` has the layout and
-  the room between nodes.
+  new `GraphEdit::Arrange`, sent with every node of the level so that what
+  is drawn is what is saved. It also keeps each node's width
+  (`operandi_width`, which `same_picture` ignores as it does places), so
+  that `nodes/material_places.rs` moves others only after a node that has
+  grown since.
 - Each scene keeps its Schematic panels' tabs, levels and views
   (`SceneLevels` in `nodes/schematic_instances.rs`, swapped by
   `files/scenes.rs`); a scene opened in place of another starts afresh.

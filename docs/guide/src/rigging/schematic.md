@@ -167,7 +167,7 @@ The nodes of a Node Material's graph show their values in the same way, and the 
 - An input with a wire shows no value.
 - Select one node to see all its values on the right, those left at their default too. Give one of these a value and it shows on the node. To put the default back, right-click its name there and choose **Reset to Default**.
 
-Drag a node to move it, or select several and drag one of them to move them together. A move is one undo step, and the graph is saved the way you arranged it. When a node grows, for example because you open a colour, the nodes next to it move over to make room. **Group Input** and **Group Output** stay on either side of a group's nodes.
+Drag a node to move it, or select several and drag one of them to move them together. A move is one undo step, and the graph is saved the way you arranged it. Nodes stay where you put them, even close together. Only when a value you add makes a node wider do the nodes to its right move over to make room. **Group Input** and **Group Output** stay on either side of a group's nodes.
 
 Some imported graphs can only be looked at: the panel on the right says why.
 

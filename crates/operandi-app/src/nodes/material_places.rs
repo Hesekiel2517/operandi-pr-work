@@ -1,6 +1,6 @@
 //! Where the nodes of a Node Material's graph sit on the Schematic
 //! (NG-311b, NG-311d): where the graph says, as people left them, with room
-//! made when a node has grown over its neighbour. Moving nodes:
+//! made after a node that a new input has made wider. Moving nodes:
 //! `rigging/material_canvas.rs`.
 use crate::nodes::material_level::{NODE_W, inside_group};
 use eframe::egui::{self, Pos2, Rect, Vec2};
@@ -11,11 +11,11 @@ use std::collections::BTreeMap;
 /// Between two columns, and two nodes of a column, the layout makes.
 const GAP_X: f32 = 60.;
 const GAP_Y: f32 = 30.;
-/// Two placed nodes with less room than this between them, across and
-/// down, get the room below. Nodes put closer than that room, but not this
-/// close, stay as they were put.
-const TIGHT: Vec2 = egui::vec2(16., 4.);
-const ROOM: Vec2 = egui::vec2(40., 16.);
+/// The room a node that grew leaves before the next one, or what there was
+/// before it grew when that is less.
+const ROOM: f32 = 40.;
+/// A node this much wider than it was has grown.
+const GROWN: f32 = 1.;
 
 /// Whether `n` is one of a group's own two ends, which have no place of
 /// their own.
@@ -48,60 +48,62 @@ fn depths(level: &GraphLevel) -> Vec<usize> {
     depth
 }
 
-/// Whether two nodes with these left edges are in one column: one is under
-/// the other rather than beside it.
-fn one_column(a: f32, b: f32) -> bool {
-    (a - b).abs() < NODE_W
-}
-
-/// Moves placed nodes that others have grown over: down in a column, then
-/// right, with everything further right so that columns stay whole. A graph
-/// where every node has room stays as it is.
-fn make_room(at: &mut [Option<Pos2>], sizes: &[Vec2]) {
-    let mut placed: Vec<(usize, Pos2)> = (at.iter().enumerate())
+/// How far right each placed node moves because one before it has grown:
+/// `closed` is each node's size with its vectors and colours closed, and
+/// `was` its width when it was placed. A node beside the one that grew
+/// moves with everything further right, so that columns stay whole.
+/// Nothing else moves: where people put nodes is up to them (Sylvain,
+/// 2026-12-28).
+fn shifts(at: &[Option<Pos2>], closed: &[Vec2], was: &[f32]) -> Vec<f32> {
+    let mut order: Vec<(usize, Pos2)> = (at.iter().enumerate())
         .filter_map(|(i, p)| Some((i, (*p)?)))
         .collect();
-    // Down: each node clears those above it in its column.
-    placed.sort_by(|a, b| a.1.y.total_cmp(&b.1.y).then(a.0.cmp(&b.0)));
-    for k in 0..placed.len() {
-        let (i, p) = placed[k];
-        let above = placed[..k].iter().filter(|(_, o)| one_column(o.x, p.x));
-        let y = above
-            .map(|(o, q)| q.y + sizes[*o].y)
-            .filter(|end| p.y < end + TIGHT.y)
-            .fold(p.y, |y, end| y.max(end + ROOM.y));
-        placed[k].1.y = y;
-        at[i] = Some(placed[k].1);
-    }
-    // Right: each node clears those before it that share its height.
-    placed.sort_by(|a, b| a.1.x.total_cmp(&b.1.x).then(a.0.cmp(&b.0)));
+    order.sort_by(|a, b| a.1.x.total_cmp(&b.1.x).then(a.0.cmp(&b.0)));
+    let mut out = vec![0.; at.len()];
     let mut by = 0_f32;
-    // Where each node passed ends now, across, and its span down.
-    let mut ends: Vec<(f32, f32, [f32; 2])> = Vec::with_capacity(placed.len());
-    for &(i, p) in &placed {
-        let span = [p.y, p.y + sizes[i].y];
-        for (left, end, other) in &ends {
-            let level = span[0] < other[1] + TIGHT.y && other[0] < span[1] + TIGHT.y;
-            if level && !one_column(*left, p.x) && p.x + by < end + TIGHT.x {
-                by = end + ROOM.x - p.x;
+    // The nodes passed that have grown.
+    let mut grown: Vec<(usize, Pos2)> = Vec::new();
+    for &(i, p) in &order {
+        for &(g, q) in &grown {
+            let beside = p.y < q.y + closed[g].y && q.y < p.y + closed[i].y;
+            let room = p.x - (q.x + was[g]);
+            if beside && room >= 0. {
+                let end = q.x + out[g] + closed[g].x;
+                by = by.max(end + room.min(ROOM) - p.x);
             }
         }
-        ends.push((p.x, p.x + by + sizes[i].x, span));
-        at[i] = Some(egui::pos2(p.x + by, p.y));
+        out[i] = by;
+        if closed[i].x > was[i] + GROWN {
+            grown.push((i, p));
+        }
     }
+    out
 }
 
 /// Where each node sits: where the graph puts it; a group's two ends on
 /// either side of what it holds; any other node in columns by its distance
 /// from the end, below the placed ones.
-pub(crate) fn places(level: &GraphLevel, sizes: &[Vec2]) -> Vec<Pos2> {
+pub(crate) fn places(level: &GraphLevel, sizes: &[Vec2], closed: &[Vec2]) -> Vec<Pos2> {
     let nodes = &level.graph.nodes;
     let mut at: Vec<Option<Pos2>> = nodes
         .iter()
         .map(|n| level.places.get(&n.key))
         .map(|p| p.map(|[x, y]| Pos2::new(*x as f32, *y as f32)))
         .collect();
-    make_room(&mut at, sizes);
+    let was: Vec<f32> = (nodes.iter())
+        .map(|n| {
+            level
+                .placed_widths
+                .get(&n.key)
+                .map_or(NODE_W, |w| *w as f32)
+        })
+        .collect();
+    let by = shifts(&at, closed, &was);
+    for (at, by) in at.iter_mut().zip(by) {
+        if let Some(at) = at {
+            at.x += by;
+        }
+    }
     let bounds = |at: &[Option<Pos2>]| {
         let mut all = Rect::NOTHING;
         for (p, size) in at.iter().zip(sizes) {

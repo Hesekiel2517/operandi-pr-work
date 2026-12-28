@@ -279,14 +279,26 @@ fn end_type(level: &GraphLevel, p: &PortRef) -> PortType {
         .map_or(PortType::Number, |port| port.ty.clone())
 }
 
+/// Each node's size with no vector or colour opened into its parts:
+/// opening one never moves the other nodes.
+pub(crate) fn closed_sizes(level: &GraphLevel, held: Option<&PortRef>) -> Vec<Vec2> {
+    let shown = Shown {
+        open: BTreeSet::new(),
+        held: held.cloned(),
+    };
+    let nodes = level.graph.nodes.iter();
+    nodes.map(|n| box_size(level, n, &shown)).collect()
+}
+
 /// The level as the canvas shows it, nothing selected. A wire's id is its
 /// input end (NG-30).
 fn material_model(level: &GraphLevel, shown: &Shown) -> CanvasModel {
     let nodes = &level.graph.nodes;
     let sizes: Vec<Vec2> = nodes.iter().map(|n| box_size(level, n, shown)).collect();
+    let closed = closed_sizes(level, shown.held.as_ref());
     let boxes: Vec<CanvasBox> = (nodes
         .iter()
-        .zip(places(level, &sizes).into_iter().zip(sizes)))
+        .zip(places(level, &sizes, &closed).into_iter().zip(sizes)))
     .map(|(n, place)| node_box(level, n, shown, place))
     .collect();
     let there = |p: &PortRef| level.graph.node(&p.node).is_some();

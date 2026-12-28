@@ -731,11 +731,16 @@ give the same result from the same values.
     - **The graph is saved as it looks**: a move gives every node of the
       level the place it is drawn at, in the material itself (MaterialX's
       `xpos` and `ypos`), so it comes back the same after save and reopen.
-    - **A node that grows makes room.** When it would cover or nearly
-      touch another, those under it move down, and those after it move
-      right with everything further right, so columns stay whole. Nodes
-      with room between them never move by themselves. This changes the
-      drawing only, until the next move saves it.
+    - **Nodes move by themselves in one case only**: an input added to a
+      node makes it wider than it was when the graph was last arranged
+      (its width is saved beside its place, as `operandi_width`). The
+      node beside it then moves right with everything further right, so
+      columns stay whole, and keeps the room it had, up to 40. Opening a
+      colour or a vector, or dropping a node close to or over another,
+      moves nothing else: arranging is up to people, by hand or later
+      with Arrange. A graph nobody has arranged counts its nodes as one
+      MaterialX cell wide. This changes the drawing only, until the next
+      move saves it.
     - A group's two ends keep their place on either side of its nodes. A
       graph that can't be edited doesn't move.
   - **NG-311a** **Going into a group on a Node Material graph** (plan

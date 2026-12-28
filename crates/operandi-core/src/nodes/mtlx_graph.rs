@@ -40,6 +40,10 @@ pub const CELL: [f64; 2] = [220., 120.];
 /// A MaterialX output's name when a wire doesn't give one.
 const OUT: &str = "out";
 
+/// How wide a node was drawn when someone last arranged its graph, beside
+/// its `xpos` and `ypos` and in the same units. Other programs ignore it.
+pub const PLACED_WIDTH: &str = "operandi_width";
+
 /// A place on the canvas as MaterialX's `xpos` and `ypos`.
 pub fn to_mtlx_place(at: [f64; 2]) -> [f64; 2] {
     [at[0] / CELL[0], at[1] / CELL[1]]
@@ -153,6 +157,8 @@ pub struct GraphLevel {
     pub values: BTreeMap<PortRef, OwnValue>,
     /// Where nodes sit, for those the graph gives a place.
     pub places: BTreeMap<NodeKey, [f64; 2]>,
+    /// How wide nodes were when their places were last set by hand.
+    pub placed_widths: BTreeMap<NodeKey, f64>,
     /// Why the graph can't be edited; `None` when it can.
     pub read_only: Option<String>,
     /// The layers that use the graph, in tree order. An edit changes all.
@@ -439,6 +445,11 @@ impl<'a> Reader<'a> {
         );
         if let Some(at) = place(e) {
             self.out.places.insert(node_key.clone(), at);
+            let width = e.attrs.get(PLACED_WIDTH).and_then(|w| w.parse().ok());
+            if let Some(w) = width.filter(|w: &f64| w.is_finite()) {
+                let width = w * CELL[0];
+                self.out.placed_widths.insert(node_key.clone(), width);
+            }
         }
         self.out.graph.nodes.push(Node {
             key: node_key,
@@ -669,6 +680,7 @@ fn fold_parts(level: &mut GraphLevel) {
     level.graph.wires.retain(|w| !gone.contains(&w.from.node));
     level.values.retain(|p, _| !gone.contains(&p.node));
     level.places.retain(|k, _| !gone.contains(k));
+    level.placed_widths.retain(|k, _| !gone.contains(k));
 }
 
 fn port_ty(g: &Graph, end: &PortRef, direction: Direction) -> Option<PortType> {

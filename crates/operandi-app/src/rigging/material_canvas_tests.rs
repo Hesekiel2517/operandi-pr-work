@@ -9,6 +9,7 @@ use crate::nodes::schematic_editor::LEVEL_UP;
 use crate::tests::{box_app, pointer};
 use eframe::egui::{Context, Event, Modifiers, Pos2, Rect, pos2, vec2};
 use operandi_core::node_graph::MaterialXGraph;
+use operandi_core::nodes::graph_model::PortRef;
 use operandi_core::nodes::mtlx_graph::Step;
 
 /// The worked examples' graph (docs/design/node-graph).
@@ -529,4 +530,54 @@ fn ng311d_a_groups_ends_and_a_read_only_graph_dont_move() {
     let m = model(&mut app);
     assert!(node(&m, "free:Half").movable);
     assert!(!node(&m, "level:input").movable && !node(&m, "level:output").movable);
+}
+
+/// Sylvain, 2026-12-28: once arranged by hand, nodes move only when a new
+/// input makes one wider; opening a colour or a drop on a node doesn't.
+#[test]
+fn ng311d_only_a_node_made_wider_by_an_input_moves_the_others() {
+    let (mut app, _) = app();
+    let at = |app: &mut Operandi, key: &str| {
+        let all = drawn_at(app);
+        all.into_iter().find(|n| n.0 == key).unwrap().1
+    };
+    let drop = |app: &mut Operandi, key: &str, from: Pos2, to: Pos2| {
+        app.material_event(CanvasEvent::MoveEnded {
+            id: BoxId::new(key),
+            from: from.into(),
+            to: to.into(),
+            end: MoveEnd::Finished,
+        });
+    };
+    // Dropped half over Surface, the output stays there.
+    let surface = at(&mut app, "free:Surface");
+    let end = at(&mut app, "level:output");
+    let over = surface + vec2(120., 10.);
+    drop(&mut app, "level:output", end, over);
+    assert!(at(&mut app, "level:output").distance(over) < 0.1);
+    let beside = surface + vec2(node(&model(&mut app), "free:Surface").rect[2] + 10., 0.);
+    drop(&mut app, "level:output", over, beside);
+    let before = drawn_at(&mut app);
+    // Opening Mix's colour makes it taller only.
+    let level = app.material_level().unwrap();
+    let mut nodes = level.graph.nodes.iter();
+    let mix = nodes.find(|n| n.key.to_string() == "free:Mix").unwrap();
+    let bg = PortRef::new(mix.key.clone(), "bg");
+    app.graph_window.level.split(vec![bg], true);
+    assert_eq!(drawn_at(&mut app), before);
+    // A long name with a value makes Surface wider.
+    let graph = app.graph_window.graph.unwrap();
+    app.execute(&format!(
+        "operandi.graph.set level:mtlx:{graph} port:free:Surface.specular_roughness_anisotropy value:0.4"
+    ));
+    let wide = node(&model(&mut app), "free:Surface").page_rect();
+    let after = at(&mut app, "level:output");
+    assert!(
+        (after.x - wide.right() - 10.).abs() < 0.2,
+        "{after:?} {wide:?} {}",
+        app.status
+    );
+    assert!(after.x > beside.x + 1.);
+    app.execute("app.undo");
+    assert_eq!(drawn_at(&mut app), before);
 }

@@ -10,7 +10,7 @@ use crate::Operandi;
 use crate::node_canvas::canvas::{BoxFrame, CanvasInput};
 use crate::node_canvas::events::{CanvasEvent, MoveEnd};
 use crate::nodes::material_level::{
-    ENDS_STAY, VALUES_ONLY, VIEW_ONLY, address, blender_scope, inside, step_into,
+    ENDS_STAY, VALUES_ONLY, VIEW_ONLY, address, blender_scope, closed_sizes, inside, step_into,
 };
 use crate::nodes::node_material_ui::node_values;
 use crate::nodes::schematic_level::{FitWords, level_style};
@@ -172,19 +172,25 @@ impl Operandi {
     }
 
     /// Nodes let go at new places (NG-311d), one undo step. Every node of
-    /// the level gets the place it's drawn at, so that the graph is saved
-    /// as it looks: room made for a node that grew becomes its place.
+    /// the level gets the place it's drawn at and its width, so that the
+    /// graph is saved as it looks and only a node that grows later makes
+    /// room.
     fn material_move(&mut self, moved: &[(String, [f32; 2])]) {
         let Ok(level) = self.material_level() else {
             return;
         };
         let model = self.graph_window.level.model(&level);
         let mut places = Vec::new();
-        for b in model.boxes.iter().filter(|b| b.movable) {
+        let widths = closed_sizes(&level, None).into_iter().map(|size| size.x);
+        let boxes = model.boxes.iter().zip(widths);
+        for (b, width) in boxes.filter(|(b, _)| b.movable) {
             let own = moved.iter().find(|(key, _)| *key == b.id.0);
             let [x, y] = own.map_or([b.rect[0], b.rect[1]], |(_, to)| *to);
             match self.material_node_at(&b.id.0) {
-                Ok(node) => places.push((node, to_mtlx_place([x.into(), y.into()]))),
+                Ok(node) => {
+                    let [width, _] = to_mtlx_place([width.into(), 0.]);
+                    places.push((node, to_mtlx_place([x.into(), y.into()]), width));
+                }
                 Err(why) => {
                     self.status = why;
                     return;
@@ -196,7 +202,7 @@ impl Operandi {
         };
         self.run(Command::ShaderTree(ShaderTreeEdit::Graph {
             graph,
-            edit: GraphEdit::Move(places),
+            edit: GraphEdit::Arrange(places),
             gesture: Gesture::Once,
         }));
     }
