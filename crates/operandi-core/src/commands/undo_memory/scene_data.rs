@@ -20,7 +20,7 @@ use crate::shader_tree::{Node, NodeKind, ShaderTree, TagMask, TextureSource};
 use crate::shared::WeakShared;
 use crate::{Material, Scene, Shared};
 use serde_json::Value;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::mem::{size_of, size_of_val};
 use std::sync::Mutex;
 
@@ -112,8 +112,18 @@ fn keys_not_in(older: &Shared<Animation>, newer: &Shared<Animation>) -> usize {
         .iter()
         .map(|(key, curve)| own_keys(curve, newer.shadows.get(key)))
         .sum();
-    *memo = Some((newer.downgrade(), channels + shadows));
-    channels + shadows
+    let held = |actors: &crate::anim::actors::Actors| {
+        let curves = actors.curves().map(|c| (c.keys.addr(), c.clone()));
+        curves.collect::<HashMap<usize, Curve>>()
+    };
+    let kept = held(&newer.actors);
+    let actions: usize = held(&older.actors)
+        .iter()
+        .map(|(addr, curve)| own_keys(curve, kept.get(addr)))
+        .sum();
+    let bytes = channels + shadows + actions;
+    *memo = Some((newer.downgrade(), bytes));
+    bytes
 }
 
 /// Everything in an animation but its keys: a copy of the scene's
@@ -129,6 +139,7 @@ fn channel_table_bytes(animation: &Shared<Animation>) -> usize {
                     + keyed(&a.shadows)
                     + keyed(&a.hauls)
                     + btree_bytes::<crate::animation::ChannelKey, ()>(a.locked.len())
+                    + a.actors.table_bytes()
                     + list(&a.markers, |m| m.label.capacity())
                     + list(&a.channel_sets, |s| {
                         s.name.capacity() + list(&s.members, |k| k.channel.capacity())

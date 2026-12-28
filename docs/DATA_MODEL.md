@@ -286,6 +286,8 @@ rate, and a `FrameRate` is a fraction. Nothing drifts by rounding.
 - A `Curve` (`anim/anim_curve.rs`) is a list of `Key`s sorted by time,
   each with a value, in and out slope types, manual slopes and weights,
   plus the curve's stepped flag and before/after behaviour.
+- `audio`: the timeline's one sound (a link to a WAV) with its Start Time,
+  Scrub and Mute (`anim/timeline_audio.rs`).
 - `settings`, `markers`, `channel_sets` (the channel panel's lists of
   channels), `shadows` (graph editor shadow curves) and `rig` (rig pieces,
   pivots and IK; joints themselves are items).

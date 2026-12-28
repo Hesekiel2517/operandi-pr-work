@@ -286,8 +286,9 @@ impl Look {
             ..self
         }
     }
-    /// The Look's last three rows: the Advanced material and effect
-    /// switches, then the colour space (view_colour.wgsl).
+    /// The Look's three rows before the tints' colours: the Advanced
+    /// material and effect switches, then the colour space
+    /// (view_colour.wgsl).
     pub(crate) fn advanced_uniform(&self) -> [f32; 12] {
         let flag = |on| if on { 1. } else { 0. };
         [
@@ -346,8 +347,9 @@ impl Look {
     /// (on, gone, full, -), then the glass row, then
     /// the plain vertex-map colour slim fill corners take
     /// (fill_slim.rs `plain_map`), the curvature row, two Advanced rows and
-    /// the colour space row.
-    const SIZE: u64 = (2 + 2 + 1 + 2 + 1 + 3 + 13 + 1 + 1 + 1 + 1 + 3) * 16;
+    /// the colour space row, then the tints' colours (`tint_rows`).
+    const SIZE: u64 =
+        (2 + 2 + 1 + 2 + 1 + 3 + 13 + 1 + 1 + 1 + 1 + 3 + crate::gpu_scene::TINT_ROWS as u64) * 16;
     /// mode (style, smoothing, opacity, overlay), the colored wire, the
     /// live display-style colours and tuning (display_shading.rs), then
     /// `plain` (the Wireframe colour baked into edge vertices; w = 1 to
@@ -439,6 +441,7 @@ impl Look {
             self.wire_pixel_size,
         ])
         .chain(self.advanced_uniform())
+        .chain(crate::gpu_scene::tint_rows().into_iter().flatten())
         .flat_map(|f| f.to_le_bytes())
         .collect()
     }
@@ -5460,7 +5463,7 @@ fn world_shader(materials: &str) -> String {
             "//{display_shading}",
             &(crate::display_shading::wgsl()
                 + &crate::uv_checker::wgsl()
-                + &crate::gpu_scene::tint_wgsl()
+                + crate::gpu_scene::TINT_WGSL
                 + crate::graphics::fill_slim::SLIM_NORMAL_WGSL
                 + &screen_reflections::world_shader()
                 + &storm_marks::wgsl()
@@ -5636,7 +5639,7 @@ fn glassy(program: u32) -> bool {
 // The solid pass: see-through polygons are left to the glass pass.
 @vertex fn vs_fill(@builtin(instance_index) diffuse: u32, @location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) m: vec4<f32>, @location(4) uv: vec2<f32>, @location(5) program: u32, @location(6) tw: vec4<f32>, @location(7) td: vec4<f32>) -> FillOut {
   var out = diffuse_vertex(diffuse, p, n, c, m, uv, program);
-  out.tint_w = tw; out.tint_d = td;
+  out.tint_w = tw; out.tint_d = tint_own(diffuse, tw, td);
   if (glassy(out.program)) { out.position = vec4<f32>(0.0, 0.0, 2.0, 1.0); }
   return out;
 }
@@ -5703,7 +5706,7 @@ struct TrimOut {
 @vertex fn vs_fill_trim(@builtin(instance_index) diffuse: u32, @location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) m: vec4<f32>, @location(4) uv: vec2<f32>, @location(5) program: u32, @location(6) tw: vec4<f32>, @location(7) td: vec4<f32>) -> TrimOut {
   let f = diffuse_vertex(diffuse, p, n, c, m, uv, program);
   var out: TrimOut; out.position = f.position; out.color = f.color; out.normal = f.normal; out.map = f.map;
-  out.local = f.local; out.uv = f.uv; out.program = f.program; out.tint_w = tw; out.tint_d = td; out.rel = f.rel;
+  out.local = f.local; out.uv = f.uv; out.program = f.program; out.tint_w = tw; out.tint_d = tint_own(diffuse, tw, td); out.rel = f.rel;
   if (glassy(out.program)) { out.position = vec4<f32>(0.0, 0.0, 2.0, 1.0); }
   return out;
 }
@@ -5792,6 +5795,12 @@ fn displaced(p0: vec3<f32>, n: vec3<f32>, c: vec4<f32>, uv: vec2<f32>, program: 
   let l = op_list(code, s, s, s, ins.z + {surface_rows}u);
   if (l[{displaced}].x < 0.5) { return p0; }
   return p0 + normalize(n) * l[{displacement}].x;
+}
+// A falloff's corner brings the polygon's own colour (gpu_scene.rs `Tint`);
+// a mesh drawn with one live material colour takes that one instead.
+fn tint_own(slot: u32, tw: vec4<f32>, td: vec4<f32>) -> vec4<f32> {
+  if (slot != 0u && tw.g > 0.5) { return vec4<f32>(op_clear[slot].rgb, 0.0); }
+  return td;
 }
 fn diffuse_vertex(slot: u32, p: vec3<f32>, n: vec3<f32>, c: vec4<f32>, m: vec4<f32>, uv: vec2<f32>, program: u32) -> FillOut {
   // Marked component and locked fills keep their own baked highlight.
@@ -5941,8 +5950,8 @@ fn fill_rgb(in: FillOut, solid: bool, opaque_pass: bool) -> vec3<f32> {
   // the polygon's UVs replaces its colour; polygons without UVs keep it.
   if (look.glass.y > 0.5 && in.uv.x > -1.0e8) { base = op_checker(in.uv); }
   // HT-5/HT-6: the weight map's or UV distortion's tint, lit like the
-  // colour it covers (gpu_scene.rs tint_wgsl).
-  base = op_tint(base, in.tint_w, in.tint_d);
+  // colour it covers (gpu_scene.rs TINT_WGSL).
+  base = op_tint(base, in.tint_w, in.tint_d, in.map.a < 0.5);
   let clear = surface_clear(in.program);
   if (solid && clear.w > 0.0) { base = mix(base, clear.rgb * {solid_glass}, clear.w); }
   // The polygon's principled values for Advanced (blender_principled.rs),
@@ -7702,6 +7711,8 @@ mod tests {
             .map(|b| f32::from_le_bytes(*b))
             .collect();
         assert_eq!(f.len() as u64 * 4, Look::SIZE);
+        // The tints' colours come last.
+        let f = &f[..f.len() - 4 * crate::gpu_scene::TINT_ROWS];
         assert_eq!(f[f.len() - 12..], look.advanced_uniform());
         let f = &f[..f.len() - 12];
         assert_eq!(&f[f.len() - 4..], &[0.; 4], "curvature off");
@@ -7765,8 +7776,8 @@ mod tests {
         let last = |l: &Look| {
             let b = l.bytes();
             // The glass row, before the plain map, curvature, two Advanced
-            // rows and the colour space row.
-            const GLASS_ROW_FROM_END: usize = 6 * 16;
+            // rows, the colour space row and the falloff and weight colours.
+            const GLASS_ROW_FROM_END: usize = (6 + crate::gpu_scene::TINT_ROWS) * 16;
             f32::from_le_bytes(b[b.len() - GLASS_ROW_FROM_END..][..4].try_into().unwrap())
         };
         assert_eq!(last(&with(Style::Advanced)), 1.);

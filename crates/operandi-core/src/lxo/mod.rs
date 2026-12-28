@@ -7,6 +7,7 @@ pub mod acs3_lxp_presets;
 pub mod acs3_preset_read;
 pub mod acs3_rig_read;
 mod actions;
+mod actor_import;
 mod anim_import;
 mod cameras_lights;
 pub(crate) mod center_pivot;

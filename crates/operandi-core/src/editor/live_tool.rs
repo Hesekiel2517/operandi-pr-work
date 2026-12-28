@@ -220,6 +220,7 @@ impl Editor {
         // TK-30: the drag's edit keys when it ends, not only on Drop.
         let base = std::mem::take(&mut next.base);
         self.auto_key_from(&base);
+        crate::anim::actors::settle(&mut self.scene, &base);
         step.after = self.scene.clone();
         self.session.last_transform_step = Some(Arc::new(step));
         next.base = self.scene.clone();

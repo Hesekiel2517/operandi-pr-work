@@ -88,6 +88,9 @@ pub fn duplicate_for_drag(
         }
         // Added one by one, so the next copy's environment ids see it.
         scene.items.push(copy);
+        if mode != TransformDuplicate::Instance {
+            scene.join_actors_of(id, next)?;
+        }
         made.push(next);
         next += 1;
     }
