@@ -3088,7 +3088,7 @@ fn settle_document(doc: Document, keep_broken_polygons: bool) -> Result<Decoded>
     // Texture layers from before version 19 (or written without one) get
     // their locators.
     let mut next = scene.next_id;
-    scene.give_layers_locators(&mut next)?;
+    scene.give_layers_locators(&mut next, false)?;
     // Environment layers without a locator get one at identity (v43).
     scene.give_environment_layers_locators(&mut next)?;
     if doc.version < XYZ_FIRST_VERSION {

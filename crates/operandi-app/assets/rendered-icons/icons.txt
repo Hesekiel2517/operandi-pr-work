@@ -328,6 +328,7 @@ item-list-point-shade ListPointShade
 item-list-point-transform ListPointTransform
 item-list-portal ListPortal
 item-list-push-apart ListPushApart
+item-list-section-cut ListSectionCut
 item-list-shallow-water ListShallowWater
 item-list-smoke-domain ListSmokeDomain
 item-list-spot-light ListSpotLight

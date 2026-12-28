@@ -158,6 +158,7 @@ fn light_colours_show_the_light_picture_when_there_is_one() {
 #[test]
 fn a_kits_tool_brings_its_picture_to_every_button() {
     const CODE: &str = "def run(mesh, values, context): pass\n";
+    let _turn = turn();
     let root = Root(data_root());
     let tool = |id: &str, icon: &str| {
         format!(

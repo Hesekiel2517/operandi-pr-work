@@ -218,6 +218,7 @@
     - [Bake items](rendering/bake-items.md)
     - [Image Processing: Bloom and Glare](rendering/image-processing.md)
     - [Render passes](rendering/render-passes.md)
+    - [Section cuts](rendering/section-cuts.md)
     - [Shots](rendering/shots.md)
     - [Cycles in the viewport](rendering/cycles-viewport.md)
     - [Rendering with Storm (Hydra)](rendering/hydra.md)

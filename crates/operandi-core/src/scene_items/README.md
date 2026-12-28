@@ -37,6 +37,8 @@ edits.
 - `project.rs`, `project_paths.rs`: projects and project-relative paths.
 - `profile.rs`, `profile_preset.rs`: the shared profile library (used by
   Bevel and Loop Slice).
+- `section_cut.rs`, `section_cut_channels.rs`: Section Cut items; the cut
+  itself is made for renders only (`operandi-cycles/src/section_cut.rs`).
 - `splat_*.rs`, `volume*.rs`: Gaussian Splats and VDB Volume items.
 - `kit_item.rs`: items of a kind this build doesn't know (kept, not
   dropped).
