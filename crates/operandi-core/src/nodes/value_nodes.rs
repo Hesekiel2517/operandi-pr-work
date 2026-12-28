@@ -8,14 +8,18 @@
 //! `mod.<id>` pieces (`rigging/rig.rs`), materials save them as the
 //! matching MaterialX nodes ([`ValueNode::materialx`], [`MathOp::materialx`]).
 //!
-//! They work on value types only (NG-21): every input and the output is a
-//! `number`. A truth value is a number too: 0 is false, anything else true.
+//! They work on value types only (NG-21): every input and output is a
+//! `number`, except Intersect's [`MESH_INPUT`]. Only the rig offers that one
+//! (it works out a ray, `rigging/rig_intersect.rs`). A truth value is a number too: 0 is false, anything else true.
 //! A node with no MaterialX counterpart (Logic...) isn't offered on materials.
 
 use super::graph_types::PortType;
 
 /// The output every value node has.
 pub const OUTPUT: &str = "out";
+
+/// The input that takes a mesh item (its `world` port) instead of a number.
+pub const MESH_INPUT: &str = "Mesh";
 
 /// An input a value node always shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -58,6 +62,8 @@ pub struct ValueNode {
     pub inputs: &'static [Input],
     pub more: MoreInputs,
     pub settings: &'static [Setting],
+    /// The outputs it has besides [`OUTPUT`]; each is a number.
+    pub more_outputs: &'static [&'static str],
     /// The MaterialX node it saves as on materials; `None` when there is
     /// none (an expression), or when it depends on the setting (Math: see
     /// [`MathOp::materialx`]).
@@ -85,6 +91,7 @@ pub const SET: &[ValueNode] = &[
         inputs: &[],
         more: MoreInputs::Formula,
         settings: &[],
+        more_outputs: &[],
         materialx: None,
     },
     ValueNode {
@@ -98,6 +105,7 @@ pub const SET: &[ValueNode] = &[
         ],
         more: MoreInputs::None,
         settings: &[set("a", 0.), set("b", 0.), set("blend", 0.)],
+        more_outputs: &[],
         materialx: Some("mix"),
     },
     ValueNode {
@@ -107,6 +115,7 @@ pub const SET: &[ValueNode] = &[
         inputs: &[num("A", Some("a")), num("B", Some("b"))],
         more: MoreInputs::None,
         settings: &[set("a", 0.), set("b", 0.)],
+        more_outputs: &[],
         materialx: None,
     },
     ValueNode {
@@ -116,6 +125,7 @@ pub const SET: &[ValueNode] = &[
         inputs: &[num("A", None), num("B", None)],
         more: MoreInputs::Choices,
         settings: &[],
+        more_outputs: &[],
         materialx: None,
     },
     ValueNode {
@@ -135,6 +145,7 @@ pub const SET: &[ValueNode] = &[
             set("true", 1.),
             set("false", 0.),
         ],
+        more_outputs: &[],
         materialx: None,
     },
     ValueNode {
@@ -148,6 +159,7 @@ pub const SET: &[ValueNode] = &[
         ],
         more: MoreInputs::None,
         settings: &[set("a", 0.), set("min", 0.), set("max", 1.)],
+        more_outputs: &[],
         materialx: Some("clamp"),
     },
     ValueNode {
@@ -157,6 +169,7 @@ pub const SET: &[ValueNode] = &[
         inputs: &[num("Index", Some("index")), num("A", None), num("B", None)],
         more: MoreInputs::Choices,
         settings: &[set("index", 0.)],
+        more_outputs: &[],
         materialx: Some("switch"),
     },
     ValueNode {
@@ -180,6 +193,7 @@ pub const SET: &[ValueNode] = &[
             set("by", 0.),
             set("bz", 0.),
         ],
+        more_outputs: &[],
         materialx: None,
     },
     ValueNode {
@@ -193,6 +207,38 @@ pub const SET: &[ValueNode] = &[
         ],
         more: MoreInputs::None,
         settings: &[set("seed", 0.), set("min", 0.), set("max", 1.)],
+        more_outputs: &[],
+        materialx: None,
+    },
+    ValueNode {
+        id: "intersect",
+        name: "Intersect",
+        about: "Sends a ray from a point in a direction onto Mesh: Out is 1 when it hits, 0 when it doesn't, with the distance, the point it hits and the surface's normal there.",
+        inputs: &[
+            Input {
+                name: MESH_INPUT,
+                ty: PortType::Matrix,
+                setting: None,
+            },
+            num("OX", Some("ox")),
+            num("OY", Some("oy")),
+            num("OZ", Some("oz")),
+            num("DX", Some("dx")),
+            num("DY", Some("dy")),
+            num("DZ", Some("dz")),
+        ],
+        more: MoreInputs::None,
+        settings: &[
+            set("ox", 0.),
+            set("oy", 0.),
+            set("oz", 0.),
+            set("dx", 0.),
+            set("dy", -1.),
+            set("dz", 0.),
+        ],
+        more_outputs: &[
+            "Distance", "PosX", "PosY", "PosZ", "NormalX", "NormalY", "NormalZ",
+        ],
         materialx: None,
     },
 ];
@@ -246,6 +292,18 @@ pub const LOGIC_OPS: &[MathOp] = &[
     op("and", "And", "A and B"),
     op("or", "Or", "A or B"),
 ];
+
+impl ValueNode {
+    /// Every output, [`OUTPUT`] first.
+    pub fn outputs(&self) -> impl Iterator<Item = &'static str> + use<> {
+        std::iter::once(OUTPUT).chain(self.more_outputs.iter().copied())
+    }
+
+    /// Whether input `name` takes a mesh item, not a number.
+    pub fn takes_mesh(&self, name: &str) -> bool {
+        name == MESH_INPUT && self.inputs.iter().any(|i| i.name == MESH_INPUT)
+    }
+}
 
 /// The operations a kind of node offers, in menu order; none for a kind
 /// without an `op` setting.

@@ -213,7 +213,8 @@ fn modifiers_added_without_wires_only_exist_and_loops_are_refused() {
     e.scene.selection.item = Some(a);
     ok(&mut e, "operandi.rig.modifierAdd kind:math");
     let m = e.scene.animation.rig.pieces[0].id;
-    assert!(query(&e, a)["pieces"][0]["value"].is_null());
+    // Its own output, which other nodes can read: 0 + 0.
+    assert_eq!(query(&e, a)["pieces"][0]["value"], 0.);
     // Wire it so pos.X = pos.X + 1 on the same channel: a loop.
     let err = line(
         &mut e,

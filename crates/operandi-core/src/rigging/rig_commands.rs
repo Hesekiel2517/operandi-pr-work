@@ -1093,6 +1093,20 @@ fn rig_bind_user_channel(e: &mut Editor, a: &Args) -> Out {
 }
 
 /// `operandi.rig.modifierAdd`, `operandi.rig.modifierSet`.
+/// Whether `key` may feed the mesh input `port`: a mesh item's `world`.
+fn check_mesh_input(scene: &Scene, port: &str, key: &ChannelKey) -> Result<(), String> {
+    let item = scene
+        .item(key.item)
+        .ok_or(format!("No item {}", key.item))?;
+    if key.channel != super::rig_schematic::WORLD {
+        return Err(format!("{port} takes a mesh item: wire its World"));
+    }
+    if !item.is_mesh() {
+        return Err(format!("{} isn't a mesh item", item.name));
+    }
+    Ok(())
+}
+
 fn rig_modifier_add(e: &mut Editor, name: &str, a: &Args) -> Out {
     let adding = name == "operandi.rig.modifierAdd";
     let (piece, kind) = if adding {
@@ -1145,8 +1159,14 @@ fn rig_modifier_add(e: &mut Editor, name: &str, a: &Args) -> Out {
     if wires.iter().filter(|w| w.1.is_some()).count() > 16 {
         return Err("A modifier takes up to 16 inputs".into());
     }
+    for (port, k) in &wires {
+        if let Some(k) = k.as_ref().filter(|_| rig::takes_mesh(&kind, port)) {
+            check_mesh_input(&e.scene, port, k)?;
+        }
+    }
     for k in wires
         .iter()
+        .filter(|w| !rig::takes_mesh(&kind, &w.0))
         .filter_map(|w| w.1.as_ref())
         .chain(output.as_ref())
     {
@@ -1672,6 +1692,8 @@ fn link_pairs(
 
 /// Removes pieces and their channels' keys.
 fn remove_pieces(scene: &mut Scene, ids: &[u64]) {
+    let rig = &scene.animation.rig;
+    let modifiers: Vec<Piece> = ids.iter().filter_map(|&i| rig.piece(i).cloned()).collect();
     scene.animation.rig.pieces.retain(|p| !ids.contains(&p.id));
     scene
         .animation
@@ -1682,7 +1704,10 @@ fn remove_pieces(scene: &mut Scene, ids: &[u64]) {
         .shadows
         .retain(|k, _| !ids.contains(&k.item));
     // What read a removed modifier's output loses that wire (RG-72).
-    let gone = |k: &ChannelKey| k.channel == rig::OUT && ids.contains(&k.item);
+    let gone = |k: &ChannelKey| {
+        let of = modifiers.iter().find(|p| p.id == k.item);
+        of.is_some_and(|p| rig::has_output(p, &k.channel))
+    };
     scene.animation.rig.pieces.retain_mut(|p| {
         if p.kind == "link" {
             let driver = p.targets.first().zip(p.names.get("driver"));
@@ -1771,7 +1796,7 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String, String>
                     "broken": result.broken.contains(&p.id),
                     "names": p.names,
                     "error": p.names.get("expr").and_then(|x| crate::rig_expression::Expr::parse(x).err()).map(|err| json!({"position": err.position, "message": err.message})),
-                    "value": result.outputs.get(&p.id).copied().or_else(|| result.driven.iter().rev().find(|(k, _)| k.item == p.item && p.names.get("driven") == Some(&k.channel)).map(|(_, v)| *v)),
+                    "value": result.outputs.get(&ChannelKey::new(p.id, rig::OUT)).copied().or_else(|| result.driven.iter().rev().find(|(k, _)| k.item == p.item && p.names.get("driven") == Some(&k.channel)).map(|(_, v)| *v)),
                     "curve": p.curve.as_ref().map(|c| c.keys.iter().map(|k| [k.time.seconds(), k.value]).collect::<Vec<_>>()),
                     "inputs": p.targets.iter().chain(p.refs.values()).collect::<Vec<_>>(),
                     "outputs": [p.item],

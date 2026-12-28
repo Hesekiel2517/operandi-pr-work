@@ -4,20 +4,18 @@ use super::*;
 /// Whether `piece` is on a loop, asked piece by piece (the rule as it was
 /// first written).
 fn loops_plainly(pieces: &[Piece], piece: &Piece) -> bool {
-    let Some(out) = output(piece) else {
-        return false;
-    };
+    let own: Vec<ChannelKey> = outputs(piece).collect();
     let mut seen = HashSet::new();
     let mut stack = inputs(piece);
     while let Some(k) = stack.pop() {
-        if k == out {
+        if own.contains(&k) {
             return true;
         }
         if !seen.insert(k.clone()) {
             continue;
         }
         for p in pieces {
-            if channel_piece(p) && p.flag("enable") && output(p).as_ref() == Some(&k) {
+            if channel_piece(p) && p.flag("enable") && outputs(p).any(|o| o == k) {
                 stack.extend(inputs(p));
             }
         }
@@ -33,7 +31,7 @@ fn order_plainly(pieces: &[&Piece]) -> Vec<usize> {
         }
         for input in inputs(pieces[i]) {
             for (j, p) in pieces.iter().enumerate() {
-                if output(p).as_ref() == Some(&input) {
+                if outputs(p).any(|o| o == input) {
                     visit(j, pieces, seen, order);
                 }
             }
@@ -51,6 +49,14 @@ fn link(id: u64, driver: u64, driven: u64) -> Piece {
     let mut p = Piece::new(id, "link", driven, vec![driver]);
     p.names.insert("driven".into(), "pos.X".into());
     p.names.insert("driver".into(), "pos.X".into());
+    p
+}
+
+/// A Math that reads modifier `from`'s own output and drives item `driven`.
+fn math(id: u64, from: u64, driven: u64) -> Piece {
+    let mut p = Piece::new(id, "mod.math", driven, Vec::new());
+    p.names.insert("driven".into(), "pos.X".into());
+    p.names.insert("in.A".into(), format!("{from}:out"));
     p
 }
 
@@ -77,7 +83,11 @@ fn random_rigs_loop_and_order_as_before() {
         let count = 1 + n.below(14);
         let pieces: Vec<Piece> = (1..=count)
             .map(|id| {
-                let mut p = link(id, n.below(items), n.below(items));
+                let mut p = if n.below(3) == 0 {
+                    math(id, 1 + n.below(count), n.below(items))
+                } else {
+                    link(id, n.below(items), n.below(items))
+                };
                 if n.below(6) == 0 {
                     p.values.insert("enable".into(), 0.);
                 }
@@ -113,4 +123,14 @@ fn a_piece_between_two_loops_is_on_neither() {
         .map(|p| p.id)
         .collect();
     assert_eq!(on, [1, 2, 5, 6]);
+}
+
+#[test]
+fn modifiers_that_read_each_others_output_are_a_loop() {
+    let pieces = [math(11, 12, 1), math(12, 11, 2), math(13, 12, 3)];
+    let graph = ChannelGraph::new(&pieces);
+    assert_eq!(
+        pieces.each_ref().map(|p| graph.loops(p)),
+        [true, true, false]
+    );
 }

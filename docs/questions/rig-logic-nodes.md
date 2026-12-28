@@ -1,4 +1,4 @@
-# Rig: Logic, Math Multi, Measure Distance and Random nodes
+# Rig: Logic, Math Multi, Measure Distance, Random and Intersect nodes
 
 - **RLN-Q01 (open).** When are two numbers equal for Logic? Until it's
   specified: when they differ by no more than one part in a billion
@@ -11,3 +11,9 @@
 - **RLN-Q04 (open).** Random's numbers are Operandi's own (SplitMix64 of
   the seed). A scene from another program gets the same range, not the same
   numbers.
+- **RLN-Q05 (open).** Which surface does Intersect's ray meet? Meanwhile the
+  item's modelled mesh with its subdivision, both sides and hidden polygons
+  included, without its mesh operations and deformers. The item stands where
+  its own channels place it (driven ones too), before constraints.
+- **RLN-Q06 (open).** What do Intersect's other outputs give when the ray
+  meets nothing? Meanwhile 0, like Out.
