@@ -229,6 +229,18 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.action.offset frames:12"),
+    script("operandi.action.move", Items, "Move an action up or down its actor's list (DA-05).")
+        .on_editor(
+            "Change the place of an action in the list, one undo step. Where two driven actions overlap, the higher one plays.",
+            &[
+                jopt("action", "integer", "Action id (default the current actor's active action)."),
+                jreq("by", "number", "Places to move down; negative moves up."),
+            ],
+            crate::anim::actors::commands::run_action,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.action.move by:-1"),
     script("operandi.action.autoFit", Items, "Auto Fit (AA-30): an action made active sets the current range to its keys.")
         .on_editor(
             "Turn Auto Fit on or off, for every actor and scene (a preference, not saved in the scene). While on, making an action active sets the current time range to its first and last key.",

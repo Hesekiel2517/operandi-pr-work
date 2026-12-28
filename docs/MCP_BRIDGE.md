@@ -1181,6 +1181,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.action.offset`** — Move all keys of an action by a number of frames, one undo step.
   - `action` (integer): Action id (default the current actor's active action).
   - `frames` (number, required): Frames to move by; negative is earlier.
+- **`operandi.action.move`** — Change the place of an action in the list, one undo step. Where two driven actions overlap, the higher one plays.
+  - `action` (integer): Action id (default the current actor's active action).
+  - `by` (number, required): Places to move down; negative moves up.
 - **`operandi.action.autoFit`** — Turn Auto Fit on or off, for every actor and scene (a preference, not saved in the scene). While on, making an action active sets the current time range to its first and last key.
   - `on` (boolean): On or off (default the other).
 - **`operandi.actorPose.store`** — Store the values showing at the current time as a pose of the current actor, one undo step; it becomes the active pose and nothing moves. A pose that would be empty is refused.
@@ -1818,6 +1821,47 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.skin.unbind`** — Remove the skin from the meshes (items, default the selected meshes), one undo step; keepMaps false deletes the joints' weight maps too. Needs Setup mode.
   - `items` (string): Mesh item ids (default the selected meshes).
   - `keepMaps` (boolean): Keep the weight maps (default true).
+- **`operandi.drivenAction.set`** — Give an action a channel named Driver that plays it, one undo step: 0 is its first key and 1 its last. Nothing changes until the driver has two keys. Refused on an action that is driven already.
+  - `action` (integer): Action id (default the current actor's active action).
+- **`operandi.drivenAction.remove`** — Delete every driver of an action with its keys, one undo step.
+  - `action` (integer): Action id (default the current actor's active action).
+- **`operandi.drivenAction.keyForward`** — Key a driver from 0 at the current time to 1 after the length of the action, one undo step. A driver without keys is used; else a new one is added, so the action plays again.
+  - `action` (integer): Action id (default the current actor's active action).
+- **`operandi.drivenAction.keyReverse`** — Like keyForward, from 1 to 0.
+  - `action` (integer): Action id (default the current actor's active action).
+- **`operandi.drivenAction.enable`** — Let the drivers of an action play it or not, one undo step.
+  - `action` (integer): Action id (default the current actor's active action).
+  - `on` (boolean): On or off (default the other).
+- **`operandi.drivenAction.disableAll`** — With on:true no driven action of the actor plays, and its active action does, one undo step. Each action keeps its own enable switch.
+  - `actor` (integer): Actor id (default the current one).
+  - `on` (boolean): True turns them off (default the other).
+- **`operandi.drivenAction.selectDrivers`** — Select the drivers, so that the timeline and the Graph Editor show them.
+  - `action` (integer): Action id (default the current actor's active action).
+- **`operandi.onionSkin.add`** — Add onion skinning to an actor at the starting values, one undo step. The copies show while one of its actions is active, and not while playing.
+  - `actor` (integer): Actor id (default the current one).
+- **`operandi.onionSkin.remove`** — Remove onion skinning and its settings from an actor, one undo step.
+  - `actor` (integer): Actor id (default the current one).
+- **`operandi.onionSkin.set`** — Change the settings given, together one undo step; the others stay.
+  - `actor` (integer): Actor id (default the current one).
+  - `on` (boolean): Show the copies.
+  - `mode` (string): frames | keys | markers: Copies every frameStep frames, at the active action's keys, or at the actor's and action's markers.
+  - `before` (integer): Copies at earlier times, 0 to 5.
+  - `after` (integer): Copies at later times, 0 to 5.
+  - `frameStep` (integer): Frames between copies in frames mode, at least 1.
+  - `colorBefore` (string): Color of the earlier copies as r,g,b, each 0 to 1.
+  - `colorAfter` (string): Color of the later copies as r,g,b, each 0 to 1.
+  - `alpha` (number): How solid the nearest copies are, 0 to 1; never drawn under 0.1.
+  - `alphaStep` (number): What each further copy loses of it, 0 to 1.
+  - `greyStep` (number): How far each further copy goes towards grey, 0 to 1.
+  - `meshes` (string): none | selected | all: Which of the actor's meshes get copies.
+  - `locators` (string): none | selected | all: Which of its other items get copies.
+  - `lazy` (boolean): Redraw the copies when an edit is finished, not during it.
+- **`operandi.onionSkin.show`** — Change the app-wide onion skin choices (a preference, not saved in the scene and not undoable).
+  - `actors` (string): off | active | all: None, the current actor's, or every actor's.
+  - `everyView` (boolean): In every 3D view, not just the active one.
+- **`operandi.onionSkin.addMarker`** — Add a marker at the current time to the actor or its active action, one undo step. It goes when they are deleted.
+  - `actor` (integer): Actor id (default the current one).
+  - `to` (string): actor | action: Whose marker it is (default actor).
 - **`operandi.audio.load`** — Put a WAV on the timeline, in place of the one there, one undo step. The scene links to the file and doesn't contain it. Start Time, Scrub and Mute stay as they are. A file that isn't a WAV, or is damaged, is refused.
   - `filename` (string): The WAV file. Omit in the app to choose one.
 - **`operandi.audio.query`** — Read the timeline's sound as JSON: file (null without one), missing, start in frames, startTime in seconds, scrub and mute. No arguments.

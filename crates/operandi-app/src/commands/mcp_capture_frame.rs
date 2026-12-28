@@ -28,6 +28,7 @@ fn clean(settings: &mut Settings) {
         show_vertices: ShowVertices::Never,
         uv_seams: false,
         edge_weights: false,
+        onion_skins: false,
         symmetry_plane: false,
         cameras: false,
         lights: false,
