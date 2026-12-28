@@ -3,12 +3,11 @@
 //! implementations where MaterialX's standard library can do the same
 //! sums.
 //!
-//! Nodes without an implementation here (procedural patterns and their
-//! cell randoms, gradient ramps and geometry inputs, occlusion, dots, the
-//! general projection nodes for out-of-range numbers, the surface itself)
-//! are rendered by
-//! Operandi's Cycles bridge; other MaterialX readers see their definitions
-//! but can't draw them yet.
+//! Nodes without an implementation here are rendered by Operandi's Cycles
+//! bridge; other MaterialX readers see their definitions but can't draw
+//! them. Procedural patterns and their cell randoms, gradient ramps and
+//! geometry inputs depend on settings a nodegraph can't branch on, so
+//! `tree_patterns.rs` writes a definition for each use of one.
 //!
 //! Every implementation is checked two ways in `tree_tests.rs`: each
 //! standard node it uses matches a definition in the bundled MaterialX
@@ -299,7 +298,7 @@ fn num(v: f64) -> String {
 
 /// Where a nodegraph input comes from.
 #[derive(Clone)]
-enum S {
+pub(super) enum S {
     /// The node's own input (`interfacename`).
     I(&'static str),
     /// Another node in the graph.
@@ -307,20 +306,20 @@ enum S {
     /// A value, as written.
     V(String),
 }
-fn f(v: f64) -> S {
+pub(super) fn f(v: f64) -> S {
     S::V(num(v))
 }
 
 /// A nodegraph body under construction; every node is named after its
 /// category and a counter.
 #[derive(Default)]
-struct G {
+pub(super) struct G {
     body: String,
     n: usize,
 }
 
 impl G {
-    fn node(&mut self, category: &str, ty: &str, inputs: &[(&str, &str, S)]) -> S {
+    pub(super) fn node(&mut self, category: &str, ty: &str, inputs: &[(&str, &str, S)]) -> S {
         self.n += 1;
         let name = format!("{category}{}", self.n);
         let _ = writeln!(self.body, "    <{category} name=\"{name}\" type=\"{ty}\">");
@@ -350,43 +349,43 @@ impl G {
     }
 
     /// Component `k` of a `ty` value, as a float.
-    fn ext(&mut self, of: S, ty: &str, k: usize) -> S {
+    pub(super) fn ext(&mut self, of: S, ty: &str, k: usize) -> S {
         self.node(
             "extract",
             "float",
             &[("in", ty, of), ("index", "integer", S::V(k.to_string()))],
         )
     }
-    fn convert(&mut self, of: S, from: &str, to: &str) -> S {
+    pub(super) fn convert(&mut self, of: S, from: &str, to: &str) -> S {
         self.node("convert", to, &[("in", from, of)])
     }
-    fn grey(&mut self, of: S) -> S {
+    pub(super) fn grey(&mut self, of: S) -> S {
         self.convert(of, "float", "color3")
     }
     /// A two-input float maths node.
-    fn op(&mut self, category: &str, a: S, b: S) -> S {
+    pub(super) fn op(&mut self, category: &str, a: S, b: S) -> S {
         self.node(
             category,
             "float",
             &[("in1", "float", a), ("in2", "float", b)],
         )
     }
-    fn add(&mut self, a: S, b: S) -> S {
+    pub(super) fn add(&mut self, a: S, b: S) -> S {
         self.op("add", a, b)
     }
-    fn sub(&mut self, a: S, b: S) -> S {
+    pub(super) fn sub(&mut self, a: S, b: S) -> S {
         self.op("subtract", a, b)
     }
-    fn mul(&mut self, a: S, b: S) -> S {
+    pub(super) fn mul(&mut self, a: S, b: S) -> S {
         self.op("multiply", a, b)
     }
-    fn div(&mut self, a: S, b: S) -> S {
+    pub(super) fn div(&mut self, a: S, b: S) -> S {
         self.op("divide", a, b)
     }
-    fn unary(&mut self, category: &str, a: S) -> S {
+    pub(super) fn unary(&mut self, category: &str, a: S) -> S {
         self.node(category, "float", &[("in", "float", a)])
     }
-    fn clamp(&mut self, a: S, low: f64, high: f64) -> S {
+    pub(super) fn clamp(&mut self, a: S, low: f64, high: f64) -> S {
         self.node(
             "clamp",
             "float",
@@ -399,7 +398,7 @@ impl G {
     }
     /// `when` (ifgreater, ifgreatereq, ifequal): `then` if value1 compares
     /// to value2, else `otherwise`.
-    fn cond(&mut self, when: &str, ty: &str, v1: S, v2: S, then: S, otherwise: S) -> S {
+    pub(super) fn cond(&mut self, when: &str, ty: &str, v1: S, v2: S, then: S, otherwise: S) -> S {
         self.node(
             when,
             ty,
@@ -411,7 +410,7 @@ impl G {
             ],
         )
     }
-    fn combine3(&mut self, ty: &str, c: [S; 3]) -> S {
+    pub(super) fn combine3(&mut self, ty: &str, c: [S; 3]) -> S {
         let [a, b, d] = c;
         self.node(
             "combine3",
@@ -485,14 +484,14 @@ impl G {
         )
     }
     /// The world shading position (`vector3`).
-    fn position(&mut self) -> S {
+    pub(super) fn position(&mut self) -> S {
         self.node(
             "position",
             "vector3",
             &[("space", "string", S::V("world".into()))],
         )
     }
-    fn normal(&mut self) -> S {
+    pub(super) fn normal(&mut self) -> S {
         self.node(
             "normal",
             "vector3",
@@ -1220,41 +1219,51 @@ pub fn library() -> String {
 /// MaterialX elements; `None` for a category the form never writes.
 pub fn definition(category: &str) -> Option<String> {
     let inputs = nodes().into_iter().find(|(c, _)| c == category)?.1;
+    Some(define(category, &inputs, implementation(category)))
+}
+
+/// The nodedef of a node `category` with `inputs` (name, type), and the
+/// nodegraph with `body` that implements it.
+fn define(category: &str, inputs: &[(&str, &str)], body: Option<String>) -> String {
     let mut out = String::new();
-    {
-        let ty = if category == SURFACE {
-            "surfaceshader"
+    let ty = if category == SURFACE {
+        "surfaceshader"
+    } else {
+        "color3"
+    };
+    let _ = writeln!(
+        out,
+        "  <nodedef name=\"ND_{category}\" node=\"{category}\" nodegroup=\"operandi\">"
+    );
+    for (name, t) in inputs {
+        let uniform = if *t == "color3" {
+            ""
         } else {
-            "color3"
+            " uniform=\"true\""
         };
         let _ = writeln!(
             out,
-            "  <nodedef name=\"ND_{category}\" node=\"{category}\" nodegroup=\"operandi\">"
+            "    <input name=\"{name}\" type=\"{t}\" value=\"{}\"{uniform} />",
+            default_of(t)
         );
-        for (name, t) in inputs {
-            let uniform = if t == "color3" {
-                ""
-            } else {
-                " uniform=\"true\""
-            };
-            let _ = writeln!(
-                out,
-                "    <input name=\"{name}\" type=\"{t}\" value=\"{}\"{uniform} />",
-                default_of(t)
-            );
-        }
-        let _ = writeln!(
-            out,
-            "    <output name=\"out\" type=\"{ty}\" />\n  </nodedef>"
-        );
-        if let Some(body) = implementation(category) {
-            let _ = write!(
-                out,
-                "  <nodegraph name=\"NG_{category}\" nodedef=\"ND_{category}\">\n{body}  </nodegraph>\n"
-            );
-        }
     }
-    Some(out)
+    let _ = writeln!(
+        out,
+        "    <output name=\"out\" type=\"{ty}\" />\n  </nodedef>"
+    );
+    if let Some(body) = body {
+        let _ = write!(
+            out,
+            "  <nodegraph name=\"NG_{category}\" nodedef=\"ND_{category}\">\n{body}  </nodegraph>\n"
+        );
+    }
+    out
+}
+
+/// The definition of a node made for one use (tree_patterns.rs): it reads
+/// the colour `in` and gives the colour `out` of graph `g`.
+pub(super) fn one_use(category: &str, g: G, out: S) -> String {
+    define(category, &[("in", "color3")], Some(g.finish(out, "color3")))
 }
 
 #[cfg(test)]

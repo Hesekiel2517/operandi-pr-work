@@ -3,6 +3,7 @@
 //! `crate::<module>` paths still work.
 
 pub mod command_query;
+pub mod helper_start;
 pub mod kit_command_needs;
 pub mod kit_commands;
 pub mod kit_contract;

@@ -53,6 +53,16 @@ impl PaintedFiles {
         result
     }
 
+    /// A copy of `scene` for a live view, with unsaved paint readable from
+    /// files. A failure goes to the log: the view draws on without it.
+    pub(crate) fn view_scene(&mut self, editor: &Editor, scene: &Scene) -> Scene {
+        let mut copy = scene.clone();
+        if let Err(e) = self.name_in(editor, &mut copy) {
+            crate::log_ring::log_line!("Live view: {e}");
+        }
+        copy
+    }
+
     /// Names the files in `editor`'s own scene and returns its Images list
     /// as it was. Put it back before anything else sees the scene.
     fn swap_in(&mut self, editor: &mut Editor) -> (Shared<Vec<SceneImage>>, Result<(), String>) {

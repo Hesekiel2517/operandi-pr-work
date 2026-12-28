@@ -19,8 +19,11 @@
 //!   the whole active mesh, polygons and loose points alike (the shared
 //!   "nothing selected = everything" rule, Jason 2026-12-06). Hidden
 //!   geometry counts too, as for the other "nothing selected" tools.
-//! - A simulated cloth mesh copies as it is shown at the current frame,
-//!   not its rest shape (#2645, physics_cloth_copy.rs).
+//! - Cut and Copy take the mesh as it is deformed at the current frame,
+//!   not its stored points (CPD-01..11, clipboard/shown_shape.rs). Cut
+//!   takes the polygons out of the stored mesh, whose other points stay
+//!   where they are; geometry a Mesh Stack makes is copied and nothing is
+//!   removed.
 use crate::{Editor, Face, Mesh, Mode, PolygonRepresentation, Result};
 use glam::{DMat4, DVec3};
 use std::collections::{BTreeMap, BTreeSet};
@@ -92,6 +95,7 @@ pub(crate) fn whole_faces(mesh: &Mesh, keep: impl Fn(usize) -> bool) -> Vec<Kept
 }
 
 mod item_clipboard;
+mod shown_shape;
 /// The function before its split, against the split one.
 #[cfg(test)]
 mod subset_old_vs_new_tests;
@@ -224,6 +228,19 @@ fn cut_away(mesh: &Mesh, mode: Mode, sel: &crate::scene::Selection) -> Result<Me
     Ok(subset(mesh, &faces, &keep_loose)?.0)
 }
 
+/// What Cut says when a Mesh Stack makes the geometry (CPD-11).
+pub const CUT_ONLY_COPIED: &str = "Copied, nothing removed: a Mesh Stack makes this geometry. \
+     Turn on Edit Base Mesh to cut from the Base Mesh";
+
+/// What Cut or Copy takes from the active mesh, in world space.
+struct Taken {
+    item: u64,
+    mode: Mode,
+    mesh: Mesh,
+    /// `ShownShape::from_stack`.
+    from_stack: bool,
+}
+
 fn nothing_selected(mode: Mode, sel: &crate::scene::Selection) -> bool {
     match mode {
         Mode::Vertex => sel.vertices.is_empty(),
@@ -234,7 +251,7 @@ fn nothing_selected(mode: Mode, sel: &crate::scene::Selection) -> bool {
 }
 
 impl Editor {
-    fn clipboard_source(&self, what: &str) -> Result<(u64, Mode, Mesh)> {
+    fn clipboard_source(&mut self, what: &str) -> Result<Taken> {
         self.require_idle()?;
         if self.selection_start.is_some() {
             return Err(format!("Finish the selection gesture before {what}"));
@@ -245,26 +262,27 @@ impl Editor {
                 "{what} works on vertices, edges or polygons; for items use Copy, or Duplicate"
             ));
         }
+        if self.scene.active().is_some_and(crate::Item::is_cloth) {
+            // What the app does on every redraw: a script that changes the
+            // cloth or the frame and copies at once gets the change too.
+            self.physics_sync_now();
+            self.physics_show_current(false);
+        }
         let item = self
             .scene
             .active()
             .filter(|i| i.is_mesh())
             .ok_or_else(|| format!("Select a mesh before {what}"))?;
-        // A simulated cloth gives its shape at this frame (#2645).
-        let shown = self.cloth_now(item);
-        let (source, gone) = match &shown {
-            Some((mesh, gone)) => (mesh, gone.clone()),
-            None => (&*item.mesh, BTreeSet::new()),
-        };
-        let mesh = if nothing_selected(mode, &self.scene.selection) {
+        let shown = self.shown_shape(item);
+        let mesh = if nothing_selected(mode, &shown.selection) {
             // Nothing selected = everything: the whole mesh, as it is shown.
-            let mut whole = source.clone();
-            if !gone.is_empty() {
-                whole.remove_faces(&gone)?;
+            let mut whole = shown.mesh.into_owned();
+            if !shown.gone.is_empty() {
+                whole.remove_faces(&shown.gone)?;
             }
             whole
         } else {
-            copied(source, mode, &self.scene.selection, &gone)?
+            copied(&shown.mesh, mode, &shown.selection, &shown.gone)?
         };
         if mesh.vertices.is_empty() {
             return Err(format!(
@@ -273,7 +291,12 @@ impl Editor {
             ));
         }
         let world = self.scene.world_matrix(item.id)?;
-        Ok((item.id, mode, transformed(mesh, world)))
+        Ok(Taken {
+            item: item.id,
+            mode,
+            mesh: transformed(mesh, world),
+            from_stack: shown.from_stack,
+        })
     }
 
     /// Copy: the clipboard takes the selection; the scene doesn't change.
@@ -281,7 +304,7 @@ impl Editor {
         if self.scene.selection.mode == Mode::Item {
             return self.copy_items();
         }
-        let (_, mode, mesh) = self.clipboard_source("Copy")?;
+        let Taken { mode, mesh, .. } = self.clipboard_source("Copy")?;
         self.clipboard = Some(Arc::new(Clipboard {
             mode,
             mesh,
@@ -294,6 +317,7 @@ impl Editor {
             sel.vertices.clear();
             sel.edges.clear();
             sel.faces.clear();
+            sel.on_stack = None;
             if before != self.scene {
                 self.record("Copy".into(), before);
             }
@@ -302,7 +326,21 @@ impl Editor {
     }
 
     pub(crate) fn cut_selection(&mut self) -> Result<()> {
-        let (item, mode, mesh) = self.clipboard_source("Cut")?;
+        let Taken {
+            item,
+            mode,
+            mesh,
+            from_stack,
+        } = self.clipboard_source("Cut")?;
+        if from_stack {
+            self.clipboard = Some(Arc::new(Clipboard {
+                mode,
+                mesh,
+                items: None,
+            }));
+            self.stack_selection_note = Some(CUT_ONLY_COPIED.into());
+            return Ok(());
+        }
         let source = &self.scene.active().ok_or("Select a mesh")?.mesh;
         let rest = cut_away(source, mode, &self.scene.selection)?;
         let before = self.scene.clone();

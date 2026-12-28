@@ -366,7 +366,7 @@ fn free_nodes_go_out_and_come_back() {
 
 /// A Blender graph: what maps (Principled, picture, Math, RGB, Mix)
 /// goes out as MaterialX nodes and comes back as the same Cycles nodes
-/// and values; what doesn't (Noise) is named.
+/// and values; Noise is drawn by MaterialX's own noise.
 #[test]
 fn a_blender_graph_goes_out_as_the_materialx_it_maps_to() {
     let dir = scratch("blender");
@@ -436,15 +436,13 @@ fn a_blender_graph_goes_out_as_the_materialx_it_maps_to() {
         "uniform token info:id = \"ND_open_pbr_surface_surfaceshader\"",
         "uniform token info:id = \"ND_image_color4\"",
         "uniform token info:id = \"ND_multiply_float\"",
+        "uniform token info:id = \"ND_fractal3d_float\"",
         "token outputs:mtlx:surface.connect",
     ] {
         assert!(text.contains(expected), "missing {expected}:\n{text}");
     }
     let notes = report.notes.join("\n");
-    assert!(
-        notes.contains("Noise Texture (noise_texture) has no MaterialX node"),
-        "{notes}"
-    );
+    assert!(!notes.contains("Noise Texture"), "{notes}");
 
     let back = crate::import(&out, &Default::default()).unwrap();
     let again = back

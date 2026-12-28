@@ -23,6 +23,11 @@ the next step:
    a background.
 3. Off, back to the regular view.
 
+On a Mac, the first start can take a few minutes. macOS prepares Cycles for
+your graphics card once and keeps the result, so later starts take seconds.
+The wait can come back after a macOS update, or after an Operandi update
+that changes Cycles. The view shows a note while it waits.
+
 The first picture is coarse. It sharpens as Cycles gathers samples. Mesh
 wire uses the **Active Meshes** and **Inactive Meshes** settings in
 **Viewport Properties**, including wire colours and opacity. The view
