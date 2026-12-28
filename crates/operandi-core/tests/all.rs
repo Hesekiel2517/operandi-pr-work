@@ -365,6 +365,8 @@ mod edge_bevel_pleat;
 mod edge_bevel_roundness;
 #[path = "edge_bevel_square_kept_corner.rs"]
 mod edge_bevel_square_kept_corner;
+#[path = "edge_bevel_strip_material.rs"]
+mod edge_bevel_strip_material;
 #[path = "edge_bevel_stuck.rs"]
 mod edge_bevel_stuck;
 #[path = "edge_bevel_support.rs"]
