@@ -1540,6 +1540,8 @@ mod tangent_basis;
 mod taz_kits;
 #[path = "teapot_spec.rs"]
 mod teapot_spec;
+#[path = "timeline_audio.rs"]
+mod timeline_audio;
 #[cfg(operandi_specs)]
 #[path = "tool_activation_live.rs"]
 mod tool_activation_live;

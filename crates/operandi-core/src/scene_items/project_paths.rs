@@ -27,7 +27,8 @@ pub enum PathRole {
     /// A cache, capture or image sequence (VDB, Gaussian Splats, MDD): often gigabytes,
     /// so never copied into the project, only saved relative to it.
     Cache,
-    /// A scene file the item links (a Reference item, a USD origin):
+    /// A scene file the item links (a Reference item, a USD origin), or the
+    /// timeline's WAV:
     /// saved relative to the project, never copied into `sourceimages`.
     Linked,
     Output,
@@ -76,6 +77,10 @@ pub fn for_each_path_mut(scene: &mut Scene, mut f: impl FnMut(PathRole, &mut Str
             }
         }
     }
+    // The timeline's WAV (timeline_audio.rs).
+    if let Some(clip) = &mut scene.animation.audio.clip {
+        f(PathRole::Linked, &mut clip.file);
+    }
     for output in scene.shader_tree.outputs.values_mut() {
         f(PathRole::Output, &mut output.filename);
     }
@@ -118,6 +123,9 @@ fn for_each_path(scene: &Scene, mut f: impl FnMut(PathRole, &str)) {
                 f(PathRole::Cache, file);
             }
         }
+    }
+    if let Some(clip) = &scene.animation.audio.clip {
+        f(PathRole::Linked, &clip.file);
     }
     for output in scene.shader_tree.outputs.values() {
         f(PathRole::Output, &output.filename);
@@ -227,7 +235,15 @@ fn relative_part(text: &str) -> Option<PathBuf> {
 /// missing, so the missing-file message names where it belongs). With no
 /// project, the scene file's folder and its ancestors are tried for a file
 /// that exists. Otherwise the text is kept as it was saved.
+///
+/// The timeline's WAV is also looked for beside the scene
+/// (`timeline_audio::resolve`), so it is found outside projects too.
 pub fn resolve(scene: &mut Scene, scene_file: &Path) {
+    resolve_project_paths(scene, scene_file);
+    crate::anim::timeline_audio::resolve(scene, scene_file);
+}
+
+fn resolve_project_paths(scene: &mut Scene, scene_file: &Path) {
     if !has_project_paths(scene) {
         return;
     }

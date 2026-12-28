@@ -11,6 +11,8 @@ pub(crate) enum Choose {
     Open { folder: PathBuf },
     /// An interchange file (OBJ, STL, glTF/GLB, GEO) to import.
     Import { folder: PathBuf },
+    /// A WAV for the timeline.
+    Sound { folder: PathBuf },
     /// An MDD cache. A suggested name opens the save panel.
     MddFile {
         folder: PathBuf,
@@ -176,6 +178,8 @@ pub(crate) enum Purpose {
     /// File > Reference…: link the file as a Reference item.
     AddReference,
     Mdd(crate::files::mdd_ui::Request),
+    /// File > Load Audio to Timeline…, for the scene that asked.
+    TimelineAudio(operandi_core::DocumentToken),
     Export(operandi_core::interchange::ExportFormat),
     /// Export Selected Layers (export_selected_ui.rs).
     ExportSelected(crate::files::export_selected_ui::Asked),
@@ -374,10 +378,10 @@ pub(crate) const ENVIRONMENT_IMAGE_EXTENSIONS: &[&str] =
     &["hdr", "exr", "png", "jpg", "jpeg", "tif", "tiff"];
 
 /// A panel's answer, still to come.
-type Answer = std::pin::Pin<Box<dyn std::future::Future<Output = Option<PathBuf>>>>;
+pub(super) type Answer = std::pin::Pin<Box<dyn std::future::Future<Output = Option<PathBuf>>>>;
 
 /// A save panel with `name` suggested, or with no name an open panel.
-fn save_or_pick(d: rfd::AsyncFileDialog, name: Option<String>) -> Answer {
+pub(super) fn save_or_pick(d: rfd::AsyncFileDialog, name: Option<String>) -> Answer {
     let path = |h: Option<rfd::FileHandle>| h.map(|h| h.path().to_path_buf());
     match name {
         Some(name) => {
@@ -408,6 +412,7 @@ pub(crate) fn start(request: Choose, purpose: Purpose) -> Pending {
             extensions,
             all,
         } => script_files_panel(folder, title, &extensions, all),
+        Choose::Sound { folder } => crate::files::timeline_audio_ui::panel(folder),
         Choose::MddFile {
             folder,
             title,
@@ -1049,6 +1054,7 @@ impl crate::Operandi {
             }
             Purpose::AddReference => self.add_reference(&path, None),
             Purpose::Mdd(request) => self.mdd_file_chosen(request, path),
+            Purpose::TimelineAudio(scene) => self.timeline_audio_chosen(scene, &path),
             Purpose::Export(format) => {
                 self.export_to(path, format);
             }

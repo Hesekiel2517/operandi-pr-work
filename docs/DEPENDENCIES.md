@@ -326,6 +326,7 @@ compatibility warning; the current build passes. Milestone 1 had no authored uns
 | hex | 0.4.3 | MIT OR Apache-2.0 | [source](https://github.com/KokaKiwi/rust-hex) |
 | hexf-parse | 0.2.1 | CC0-1.0 | [source](https://github.com/lifthrasiir/hexf) |
 | hidapi | 2.6.7 | MIT | [source](https://github.com/ruabmbua/hidapi-rs) |
+| hound | 3.5.1 | Apache-2.0 | [source](https://github.com/ruuda/hound) |
 | icu_collections | 2.3.0 | Unicode-3.0 | [source](https://github.com/unicode-org/icu4x) |
 | icu_locale_core | 2.3.0 | Unicode-3.0 | [source](https://github.com/unicode-org/icu4x) |
 | icu_normalizer | 2.3.0 | Unicode-3.0 | [source](https://github.com/unicode-org/icu4x) |
@@ -776,6 +777,10 @@ Exact versions are in Cargo.lock.
 FBX, Alembic and PLY (2026-11-11, branch fbx-abc-ply). Licences checked
 upstream that day; all are permissive and compatible with GPL v3.
 
+- The timeline's sound (`anim/timeline_audio.rs`): `hound` 3.5.1
+  (Apache-2.0, Ruud van Asseldonk; github.com/ruuda/hound), to read WAV
+  files. No dependencies of its own. License text:
+  `docs/licenses/hound-3.5.1`.
 - FBX import: `ufbx` 0.11.5 (MIT OR Unlicense, Samuli Raivio;
   github.com/ufbx/ufbx and github.com/ufbx/ufbx-rust). The crate bundles
   ufbx.c and compiles it with `cc`, already in the tree. ufbx only reads,

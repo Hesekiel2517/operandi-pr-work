@@ -1994,6 +1994,7 @@ impl Operandi {
             self.recover_extra_scenes(more);
             self.status = format!("Recovered {count} unsaved scenes; Save As to preserve them");
         }
+        self.report_missing_audio();
     }
     /// Recover Scene, Discard: deletes the journals that were read (never
     /// one that couldn't be read).
@@ -2795,6 +2796,7 @@ impl Operandi {
             Ok((scene, changed_materials)) => {
                 self.open_loaded(path, scene);
                 self.report_changed_materials(&changed_materials);
+                self.report_missing_audio();
             }
             Err(e) => {
                 self.status = format!("Open {}: {e}", path.display());

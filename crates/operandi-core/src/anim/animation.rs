@@ -24,6 +24,7 @@
 //! axis in the item's order, TK-15); every other keyable channel is an
 //! `item.channel` name (colours by component, `color.r`).
 pub use crate::anim::channel_haul_drag::{HaulRate, HaulTarget};
+use crate::anim::timeline_audio::TimelineAudio;
 use crate::anim_curve::{Curve, Key};
 use crate::channels::{self, ChannelType, ChannelValue, Target};
 use crate::time_tick::{FrameRate, Tick};
@@ -359,6 +360,9 @@ pub struct Animation {
     pub channels: BTreeMap<ChannelKey, AnimChannel>,
     #[serde(default, skip_serializing_if = "is_default_settings")]
     pub settings: TimeSettings,
+    /// The sound on the timeline and its settings (timeline_audio.rs).
+    #[serde(default, skip_serializing_if = "TimelineAudio::is_default")]
+    pub audio: TimelineAudio,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub markers: Vec<Marker>,
     /// CP-01..70: channel sets (the channel panel's rows) and the current
