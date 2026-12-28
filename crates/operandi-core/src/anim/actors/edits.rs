@@ -8,7 +8,7 @@ use crate::{Editor, Result, Scene};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// `name` without spaces around it, checked.
-fn checked(name: &str) -> Result<&str> {
+pub(super) fn checked(name: &str) -> Result<&str> {
     let name = name.trim();
     if name.is_empty() {
         return Err("Give a name".into());
@@ -20,7 +20,7 @@ fn checked(name: &str) -> Result<&str> {
 }
 
 /// `base`, or `base (2)`, `base (3)`... when `used` has it (AA-29).
-fn free_name(base: &str, used: impl Fn(&str) -> bool) -> String {
+pub(super) fn free_name(base: &str, used: impl Fn(&str) -> bool) -> String {
     let numbered = (2..).map(|n| format!("{base} ({n})"));
     let mut names = std::iter::once(base.to_owned()).chain(numbered);
     names.find(|n| !used(n)).unwrap_or_else(|| base.to_owned())
@@ -28,7 +28,7 @@ fn free_name(base: &str, used: impl Fn(&str) -> bool) -> String {
 
 impl Scene {
     /// The next id of the scene's counter, taken.
-    fn take_id(&mut self) -> Result<u64> {
+    pub(super) fn take_id(&mut self) -> Result<u64> {
         if self.next_id >= u64::MAX - 1 {
             return Err("Scene item/identity budget exhausted".into());
         }
@@ -162,7 +162,7 @@ impl Actor {
 
 impl Editor {
     /// One undo step on the actors; none when nothing changed.
-    fn actor_step<R: Default>(
+    pub(super) fn actor_step<R: Default>(
         &mut self,
         label: &str,
         edit: impl FnOnce(&mut Scene) -> Result<R>,
@@ -202,6 +202,8 @@ impl Editor {
                 channels: channels.iter().cloned().collect(),
                 actions: Vec::new(),
                 active: None,
+                poses: Vec::new(),
+                active_pose: None,
             });
             actors.current = Some(id);
             Ok(id)
@@ -266,8 +268,8 @@ impl Editor {
         })
     }
 
-    /// AA-03, AA-06: what leaves loses its values in every action of the
-    /// actor.
+    /// AA-03, AA-06, PO-10: what leaves loses its values in every action
+    /// and pose of the actor.
     pub fn remove_from_actor(
         &mut self,
         id: u64,
@@ -283,6 +285,10 @@ impl Editor {
                 for action in &mut actor.actions {
                     let stays = |k: &ChannelKey| items.contains(&k.item) || channels.contains(k);
                     action.values.retain(|k, _| stays(k));
+                }
+                for pose in &mut actor.poses {
+                    let stays = |k: &ChannelKey| items.contains(&k.item) || channels.contains(k);
+                    pose.values.retain(|k, _| stays(k));
                 }
                 Ok(())
             })

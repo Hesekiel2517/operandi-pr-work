@@ -1,13 +1,13 @@
 //! Actors of copied and arriving items: a duplicate joins its source's
 //! actors (AA-13), and an imported scene brings its own.
-use super::{Action, Actor, Held, change};
+use super::{Action, Actor, Held, Pose, change};
 use crate::animation::{self, ChannelKey};
 use crate::{Result, Scene};
 use std::collections::BTreeMap;
 
 impl Scene {
     /// AA-13: item `to`, a copy of `from`, joins the same actors, with its
-    /// own copy of the values in every action, over the same setup values.
+    /// own copy of the values in every action and pose (PO-10), over the same setup values.
     pub(crate) fn join_actors_of(&mut self, from: u64, to: u64) -> Result<()> {
         let actors = &self.animation.actors.list;
         let held = |a: &Actor| {
@@ -39,6 +39,13 @@ impl Scene {
                         .map(|(k, held)| (ChannelKey::new(to, &k.channel), held.clone()))
                         .collect();
                     action.values.extend(copies);
+                }
+                for pose in &mut actor.poses {
+                    let ours = pose.values.iter().filter(|(k, _)| k.item == from);
+                    let copies: Vec<(ChannelKey, f64)> = ours
+                        .map(|(k, v)| (ChannelKey::new(to, &k.channel), *v))
+                        .collect();
+                    pose.values.extend(copies);
                 }
             }
             Ok(())
@@ -90,6 +97,20 @@ impl Scene {
                         .collect(),
                 });
             }
+            let mut active_pose = None;
+            let mut poses = Vec::with_capacity(actor.poses.len());
+            for pose in &actor.poses {
+                let id = new_id(self);
+                if actor.active_pose == Some(pose.id) {
+                    active_pose = Some(id);
+                }
+                let values = pose.values.iter();
+                poses.push(Pose {
+                    id,
+                    name: pose.name.clone(),
+                    values: values.filter_map(|(k, v)| Some((moved(k)?, *v))).collect(),
+                });
+            }
             let actors = &mut self.animation.actors;
             let name = actors.free_actor_name(&actor.name, None);
             actors.list.push(Actor {
@@ -99,6 +120,8 @@ impl Scene {
                 channels,
                 actions,
                 active,
+                poses,
+                active_pose,
             });
         }
         let parked = from.parked.iter();

@@ -27,6 +27,9 @@ pub mod commands;
 mod copies;
 mod edits;
 mod play;
+mod poses;
+
+pub use poses::{PoseChoice, PoseSource};
 
 pub(crate) use play::{
     bring_in, change, follow_selection, keep_edits, let_go, plain_values, refresh, settle,
@@ -96,6 +99,21 @@ impl Action {
     }
 }
 
+/// One stored set of an actor's values (PO-01).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pose {
+    /// From the scene's id counter, so renames keep links.
+    pub id: u64,
+    pub name: String,
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        with = "by_channel"
+    )]
+    pub values: BTreeMap<ChannelKey, f64>,
+}
+
 /// Items and single channels animated together (AA-01).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -112,6 +130,11 @@ pub struct Actor {
     pub actions: Vec<Action>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub poses: Vec<Pose>,
+    /// The pose Set applies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_pose: Option<u64>,
 }
 
 impl Actor {
@@ -124,13 +147,12 @@ impl Actor {
     pub fn active_action(&self) -> Option<&Action> {
         self.action(self.active?)
     }
-    /// How many of its actions hold something for item `id` (AA-06's
-    /// question names it).
-    pub fn actions_holding(&self, id: u64) -> usize {
-        self.actions
-            .iter()
-            .filter(|a| a.values.keys().any(|k| k.item == id))
-            .count()
+    /// Whether an action or a pose holds something for item `id`: taking
+    /// it out loses that, so AA-06 asks first.
+    pub fn holds_values_of(&self, id: u64) -> bool {
+        let actions = self.actions.iter().flat_map(|a| a.values.keys());
+        let poses = self.poses.iter().flat_map(|p| p.values.keys());
+        actions.chain(poses).any(|k| k.item == id)
     }
 }
 
@@ -200,7 +222,11 @@ impl Actors {
         let one = |a: &Actor| {
             let members =
                 a.items.len() * size_of::<u64>() + a.channels.len() * size_of::<ChannelKey>();
-            size_of::<Actor>() + members + a.actions.iter().map(held).sum::<usize>()
+            let pose = |p: &Pose| size_of::<Pose>() + p.values.len() * ENTRY;
+            size_of::<Actor>()
+                + members
+                + a.actions.iter().map(held).sum::<usize>()
+                + a.poses.iter().map(pose).sum::<usize>()
         };
         self.list.iter().map(one).sum::<usize>() + self.parked.len() * ENTRY
     }
@@ -211,6 +237,9 @@ impl Actors {
             actor.channels.retain(|k| !gone(k));
             for action in &mut actor.actions {
                 action.values.retain(|k, _| !gone(k));
+            }
+            for pose in &mut actor.poses {
+                pose.values.retain(|k, _| !gone(k));
             }
         }
         self.parked.retain(|k, _| !gone(k));
@@ -228,6 +257,11 @@ impl Actors {
                     action.values.insert(new.clone(), v);
                 }
             }
+            for pose in &mut actor.poses {
+                if let Some(v) = pose.values.remove(&old) {
+                    pose.values.insert(new.clone(), v);
+                }
+            }
         }
         if let Some(c) = self.parked.remove(&old) {
             self.parked.insert(new, c);
@@ -239,9 +273,10 @@ impl Actors {
         let mut ids = BTreeSet::new();
         for actor in &self.list {
             let own = actor.actions.iter().map(|a| a.id);
-            for id in std::iter::once(actor.id).chain(own) {
+            let poses = actor.poses.iter().map(|p| p.id);
+            for id in std::iter::once(actor.id).chain(own).chain(poses) {
                 if !ids.insert(id) {
-                    return Err(format!("Two actors or actions have the id {id}"));
+                    return Err(format!("Two actors, actions or poses have the id {id}"));
                 }
             }
             if actor.active.is_some_and(|id| actor.action(id).is_none()) {
@@ -249,6 +284,13 @@ impl Actors {
                     "Actor {} plays an action it doesn't have",
                     actor.name
                 ));
+            }
+            if actor.active_pose.is_some_and(|id| actor.pose(id).is_none()) {
+                return Err(format!("Actor {} has no such pose", actor.name));
+            }
+            let mut posed = actor.poses.iter().flat_map(|p| &p.values);
+            if let Some((k, _)) = posed.find(|(_, v)| !v.is_finite()) {
+                return Err(format!("Pose value of {} isn't a number", k.text()));
             }
             for (k, held) in actor.actions.iter().flat_map(|a| &a.values) {
                 match held {
@@ -274,6 +316,16 @@ impl Actors {
 /// (scene-features/actors.feature).
 pub(crate) fn has_actors(scene: &Scene) -> bool {
     !scene.animation.actors.is_default()
+}
+
+/// Whether an actor holds poses (scene-features/poses.feature).
+pub(crate) fn has_poses(scene: &Scene) -> bool {
+    scene
+        .animation
+        .actors
+        .list
+        .iter()
+        .any(|a| !a.poses.is_empty())
 }
 
 /// Saves a map by channel as a list (JSON keys are text).

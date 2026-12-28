@@ -240,7 +240,8 @@ fn forget_gone(scene: &mut Scene) {
     let actors = &scene.animation.actors;
     let members = actors.list.iter().flat_map(|a| {
         let held = a.actions.iter().flat_map(|x| x.values.keys());
-        let single = a.channels.iter().chain(held).map(|k| k.item);
+        let posed = a.poses.iter().flat_map(|p| p.values.keys());
+        let single = a.channels.iter().chain(held).chain(posed).map(|k| k.item);
         a.items.iter().copied().chain(single)
     });
     let gone: BTreeSet<u64> = members

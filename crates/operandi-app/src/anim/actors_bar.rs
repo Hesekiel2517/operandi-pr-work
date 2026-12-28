@@ -1,9 +1,12 @@
-//! The Actors and Actions row under the timeline (AA-50): for each, a menu
-//! button and a list to pick the current one, plus Key Actor. It shows in
+//! The Actors, Actions and Poses row under the timeline (AA-50): for each, a menu
+//! button and a list to pick the current one, plus Key Actor. The Poses
+//! part is in `actor_poses_bar.rs`. It shows in
 //! the Animate layout, and in any layout once the scene has an actor.
 //!
-//! Every entry runs one `operandi.actor.*` or `operandi.action.*` line;
+//! Every entry runs one `operandi.actor.*`, `operandi.action.*` or
+//! `operandi.actorPose.*` line;
 //! the ones with "…" ask for the values first (UIC-80).
+use super::actor_poses_bar::{self as poses_bar, AskPose};
 use crate::controls::dropdown::ComboBox;
 use crate::unavailable::{Gate, unless};
 use crate::*;
@@ -13,14 +16,14 @@ use operandi_core::command_record::quote_text;
 
 const ROW_H: f32 = 26.;
 /// The pick lists' width.
-const LIST_W: f32 = 140.;
-const NO_ACTOR: &str = "Make an actor first (Actors > New Actor)";
+pub(super) const LIST_W: f32 = 140.;
+pub(super) const NO_ACTOR: &str = "Make an actor first (Actors > New Actor)";
 const NO_ACTION: &str = "Pick an action first";
-const NO_ITEMS: &str = "Select items first";
+pub(super) const NO_ITEMS: &str = "Select items first";
 const NO_CHANNELS: &str = "Click rows' labels to pick channels first";
 const NO_KEYS: &str = "The actor has no keys yet";
 /// The dialogs' rows.
-const NAME: &str = "name";
+pub(super) const NAME: &str = "name";
 const FROM: &str = "from";
 const TRANSFER: &str = "transfer";
 const ACTIVATE: &str = "activate";
@@ -47,6 +50,7 @@ pub(super) enum Ask {
     OffsetAction(u64),
     ClearAction(u64),
     DeleteAction(u64),
+    Pose(AskPose),
 }
 
 /// The row's open dialog.
@@ -62,7 +66,7 @@ impl ActorsUi {
 }
 
 /// What a menu entry does.
-enum Do {
+pub(super) enum Do {
     Run(String),
     Ask(Ask),
 }
@@ -76,7 +80,7 @@ fn actions_text(n: usize) -> String {
 }
 
 /// A menu entry that closes the menu and asks for `what`.
-fn entry(ui: &mut Ui, why: Option<&str>, label: &str, what: Do, out: &mut Option<Do>) {
+pub(super) fn entry(ui: &mut Ui, why: Option<&str>, label: &str, what: Do, out: &mut Option<Do>) {
     if ui.gated(why, egui::Button::new(label)).clicked() {
         *out = Some(what);
         ui.close();
@@ -131,6 +135,8 @@ impl Operandi {
             egui::Popup::menu(&button)
                 .show(|ui| self.actions_menu(ui, &actors, current, &mut todo));
             action_list(ui, current, &mut todo);
+            ui.separator();
+            self.poses_row(ui, current, &mut todo);
         });
         match todo {
             Some(Do::Run(line)) => self.execute(&line),
@@ -153,7 +159,7 @@ impl Operandi {
         ui.separator();
         let add = run("operandi.actor.add from:items");
         entry(ui, no_items, "Add Selected Items", add, out);
-        let animated = current.is_some_and(|a| selected.iter().any(|i| a.actions_holding(*i) > 0));
+        let animated = current.is_some_and(|a| selected.iter().any(|i| a.holds_values_of(*i)));
         let remove = match animated {
             true => Do::Ask(Ask::RemoveItems(id)),
             false => run("operandi.actor.remove from:items"),
@@ -270,10 +276,17 @@ impl Operandi {
                     let mut keys = a.values.keys();
                     keys.any(|k| items.contains(&k.item))
                 });
-                let text = format!(
-                    "The items' animation in {} will be removed.",
-                    actions_text(holding.count())
-                );
+                let posed = actor.poses.iter().filter(|p| {
+                    let mut keys = p.values.keys();
+                    keys.any(|k| items.contains(&k.item))
+                });
+                // PO-10: the poses lose them too.
+                let what = match (holding.count(), posed.count()) {
+                    (0, n) => poses_bar::poses_text(n),
+                    (n, 0) => actions_text(n),
+                    (n, m) => format!("{} and {}", actions_text(n), poses_bar::poses_text(m)),
+                };
+                let text = format!("The items' animation in {what} will be removed.");
                 Dialog::confirm("Remove Selected Items", &text)
             }
             Ask::NewAction => {
@@ -296,6 +309,7 @@ impl Operandi {
                 let rows = vec![Row::number(FRAMES, "Frames", form::Unit::Scalar, 0.).tip(tip)];
                 self.form_dialog("Offset Action", rows).focus(FRAMES)
             }
+            Ask::Pose(ask) => return self.pose_form(ask),
             Ask::ClearAction(id) => {
                 let name = &actors.find_action(id)?.1.name;
                 let text = format!("Remove every key and value of {name}?");
@@ -360,6 +374,7 @@ fn line_for(ask: Ask, values: &form::Values) -> String {
         }
         Ask::ClearAction(id) => format!("operandi.action.clear action:{id}"),
         Ask::DeleteAction(id) => format!("operandi.action.delete action:{id}"),
+        Ask::Pose(ask) => poses_bar::line_for(ask, values),
     }
 }
 

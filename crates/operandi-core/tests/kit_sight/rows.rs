@@ -188,7 +188,7 @@ const SIGHT: &[Sight] = &[
         anchor: ("crates/operandi-core/src/anim/anim_commands.rs", "\"playing\""),
     },
     Sight {
-        state: "Current actor and its active action",
+        state: "Current actor, its active action and pose",
         read: "operandi.actor.query",
         hear: &[],
         change: "operandi.action.activate",

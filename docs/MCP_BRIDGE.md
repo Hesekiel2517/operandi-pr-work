@@ -1108,7 +1108,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `actor` (integer): Actor id (default the current actor).
 - **`operandi.actor.selectChannels`** — Select every channel of an actor that has keys now. Not an undo step.
   - `actor` (integer): Actor id (default the current actor).
-- **`operandi.actor.query`** — Answers with every actor, its items, channels and actions, the active action of each and the channels it holds, as JSON. Changes nothing. No arguments.
+- **`operandi.actor.query`** — Answers with every actor, its items, channels and actions, the active action of each and the channels it holds, and its poses, as JSON. Changes nothing. No arguments.
 - **`operandi.action.new`** — Make an action of the current actor and make it active, one undo step. With transfer:true the scene-level keys of the actor move into it; otherwise it starts empty and they show through.
   - `name` (string): Its name (default Action).
   - `transfer` (boolean): Move the scene-level keys into it (default false).
@@ -1138,6 +1138,36 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `frames` (number, required): Frames to move by; negative is earlier.
 - **`operandi.action.autoFit`** — Turn Auto Fit on or off, for every actor and scene (a preference, not saved in the scene). While on, making an action active sets the current time range to its first and last key.
   - `on` (boolean): On or off (default the other).
+- **`operandi.actorPose.store`** — Store the values showing at the current time as a pose of the current actor, one undo step; it becomes the active pose and nothing moves. A pose that would be empty is refused.
+  - `name` (string): Its name (default Pose).
+  - `from` (string): actor for all of it, or items (default actor, or items when items: is given).
+  - `items` (string): Item ids, 1,2,3 (default the selected items).
+  - `channels` (string): edited (not at the setup value), animated (with keys) or all (default edited).
+  - `transformsOnly` (boolean): Only position, rotation and scale (default false).
+- **`operandi.actorPose.activate`** — Pick the pose Set applies, one undo step. Nothing moves.
+  - `pose` (string, required): Pose id, or none.
+  - `actor` (integer): With pose:none: the actor (default the current one).
+- **`operandi.actorPose.set`** — Put a key at the key time on every channel the pose holds, in the actor's active action or at scene level, one undo step. Other channels are left alone.
+  - `pose` (integer): Pose id (default the current actor's active pose).
+- **`operandi.actorPose.update`** — Read the values of the channels the pose already holds again, one undo step.
+  - `pose` (integer): Pose id (default the current actor's active pose).
+- **`operandi.actorPose.add`** — Add the values the selected (or given) items of the actor show now to a pose, one undo step.
+  - `pose` (integer): Pose id (default the current actor's active pose).
+  - `from` (string): items, or actor for all of it (default items).
+  - `items` (string): Item ids, 1,2,3 (default the selected items).
+  - `channels` (string): edited (not at the setup value), animated (with keys) or all (default edited).
+  - `transformsOnly` (boolean): Only position, rotation and scale (default false).
+- **`operandi.actorPose.remove`** — Take the selected (or given) items' values out of a pose, one undo step.
+  - `pose` (integer): Pose id (default the current actor's active pose).
+  - `items` (string): Item ids, 1,2,3 (default the selected items).
+- **`operandi.actorPose.rename`** — Rename a pose, one undo step; a name in use gets (2).
+  - `pose` (integer): Pose id (default the current actor's active pose).
+  - `name` (string, required): New name.
+- **`operandi.actorPose.duplicate`** — Copy a pose, one undo step; a name in use gets (2).
+  - `pose` (integer): Pose id (default the current actor's active pose).
+  - `name` (string): The copy's name (default the pose's own).
+- **`operandi.actorPose.delete`** — Delete a pose, one undo step.
+  - `pose` (integer): Pose id (default the current actor's active pose).
 - **`operandi.anim.query`** — Read animation state as JSON: current frame, fps, scene and current range, time display, Auto Key, snap, real time, end behavior, key time, playing, pending edits, markers, and each animated channel's keys (frame, value, slopes), value now and values at frames.
   - `channels` (string): Only these channels, item:name,...
   - `item` (integer): Only this item's channels.

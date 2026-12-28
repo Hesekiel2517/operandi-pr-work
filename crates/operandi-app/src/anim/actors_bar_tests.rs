@@ -74,6 +74,34 @@ fn the_dialogs_make_and_delete_actors_and_actions() {
     assert!(a.editor.scene.animation.actors.list.is_empty());
 }
 
+/// PO-01, PO-07: the pose dialogs, with their choices left as they open.
+#[test]
+fn the_pose_dialogs_store_and_delete() {
+    use super::actor_poses_bar::AskPose;
+    use super::actors_bar::Ask;
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    a.execute("operandi.actor.new name:Hero");
+    let id = a.editor.scene.selected_items()[0];
+    a.execute(&format!("operandi.key.set channels:{id}:pos.X"));
+    let mut transform = a.editor.scene.item(id).unwrap().transform.clone();
+    transform.translation.x = 3.;
+    a.run(Command::ItemTransform {
+        item: id,
+        transform,
+    });
+    let ask = |ask| move |a: &mut Operandi| a.open_actors_dialog(Ask::Pose(ask));
+    answer(&mut a, &ctx, ask(AskPose::Store), Key::Enter);
+    let hero = a.editor.scene.animation.actors.list[0].clone();
+    assert_eq!((hero.poses.len(), hero.poses[0].values.len()), (1, 1));
+    let pose = hero.active_pose.unwrap();
+    answer(&mut a, &ctx, ask(AskPose::Duplicate(pose)), Key::Enter);
+    answer(&mut a, &ctx, ask(AskPose::Delete(pose)), Key::Enter);
+    let hero = &a.editor.scene.animation.actors.list[0];
+    assert_eq!(hero.poses.len(), 1);
+    assert_eq!(hero.poses[0].name, "Pose (2)");
+}
+
 /// AA-30: Auto Fit is the app's, not the scene's, and is kept in a file.
 #[test]
 fn auto_fit_is_kept_between_runs() {
