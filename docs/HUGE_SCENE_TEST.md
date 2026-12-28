@@ -136,7 +136,11 @@ Nightly, on main:
   no nightly test run, merge check or other cargo build is going (and
   skips the night if they still are at 7 AM), then runs three times a
   scene against the Mac's limits. Result:
-  `~/Developer/Operandi-Test-Results/huge-scene/latest.md`. Switch it on
+  `~/Developer/Operandi-Test-Results/huge-scene/latest.md`, whose first
+  line says how the night went: `passed`, `OVER LIMITS or failed`,
+  `skipped` (the Mac was busy) or `FAILED TO RUN` (it could not fetch or
+  set up `main`; the reason follows, and counts as a failed night). The
+  report names the commit it tested. Switch it on
   with `scripts/huge-scene-nightly-install.sh`, off with
   `scripts/huge-scene-nightly-install.sh remove`.
 

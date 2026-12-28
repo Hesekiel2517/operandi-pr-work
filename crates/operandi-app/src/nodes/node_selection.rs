@@ -18,11 +18,20 @@ impl Operandi {
         let nodes: Vec<String> = match level.split(':').next().unwrap_or_default() {
             schematic_path::RIG | schematic_path::GROUP => self.rig_nodes_selected(),
             schematic_path::STACK => self.stack_nodes_selected(),
-            schematic_path::PRESET => self.schematic.preset.selected.iter().cloned().collect(),
+            schematic_path::PRESET => self
+                .schematic
+                .preset
+                .shell
+                .selected
+                .iter()
+                .cloned()
+                .collect(),
             schematic_path::MATERIAL => (w.board.selected.iter())
                 .map(|name| material_graph::key_of(name))
                 .collect(),
-            schematic_path::MTLX => self.graph_node_selected().into_iter().collect(),
+            schematic_path::MTLX | schematic_path::MTLXGROUP => {
+                (w.level.shell.selected.iter()).cloned().collect()
+            }
             _ => vec![],
         };
         json!({"level": level, "nodes": nodes})
@@ -52,13 +61,6 @@ impl Operandi {
         } else {
             &s.frame
         };
-        shown.selected.iter().cloned().collect()
-    }
-
-    fn graph_node_selected(&self) -> Option<String> {
-        let w = &self.graph_window;
-        let graph = self.editor.scene.shader_tree.node_graphs.get(w.graph?)?;
-        let node = graph.material.nodes.get(w.selected?)?;
-        Some(node.name.clone())
+        shown.shell.selected.iter().cloned().collect()
     }
 }

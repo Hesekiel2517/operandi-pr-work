@@ -62,7 +62,11 @@ impl Editor {
             return;
         };
         let p = &live.params;
+        // EMV-30: Slip UVs steps aside while Element Move works on normals.
+        let on_normals = live.tool == Tool::Tweak
+            && p.hands_on.normal_maps != super::transform_options::NormalMaps::None;
         if !p.slip_uvs
+            || on_normals
             || p.uv.is_some()
             || self.scene.selection.mode.is_item_selection()
             || !crate::transforms::transform_options::slips_uvs(live.tool)

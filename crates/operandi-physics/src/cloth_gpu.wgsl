@@ -250,11 +250,37 @@ fn safe_normal(v: vec3<f32>) -> vec3<f32> {
 
 // The velocity change of the forces on a point at `x` moving at `v` with
 // `mass`, over a substep, at simulated time `time`.
-fn force_push(x: vec3<f32>, v: vec3<f32>, mass: f32, time: f32) -> vec3<f32> {
+// The air the Wind forces blow at `x`, which a cloth with air drag
+// pushes against (`ForceField::wind_air`).
+fn wind_air(x: vec3<f32>) -> vec3<f32> {
+    var air = vec3<f32>(0.0);
+    for (var k = 0u; k < params.forces; k++) {
+        let base = params.o_forces + 20u * k;
+        if (data[base] != 1u || word_f(base + 7u) <= 0.0) {
+            continue;
+        }
+        let region = data[base + 2u];
+        let q = vec4<f32>(word_f(base + 8u), word_f(base + 9u), word_f(base + 10u), word_f(base + 11u));
+        var weight = 1.0;
+        if (region != 0u) {
+            let local = rotate(vec4<f32>(-q.xyz, q.w), x - word_v3(base + 4u));
+            weight = falloff_weight(region, data[base + 3u], word_v3(base + 17u), local);
+        }
+        air += rotate(q, vec3<f32>(0.0, 1.0, 0.0)) * (word_f(base + 12u) * max(weight, 0.0));
+    }
+    return air;
+}
+
+// The forces' push on one point; with `by_air` (the cloth has air drag)
+// the winds move its air instead of pulling it.
+fn force_push(x: vec3<f32>, v: vec3<f32>, mass: f32, time: f32, by_air: bool) -> vec3<f32> {
     var push = vec3<f32>(0.0);
     for (var k = 0u; k < params.forces; k++) {
         let base = params.o_forces + 20u * k;
         let kind = data[base];
+        if (by_air && kind == 1u) {
+            continue;
+        }
         let per_mass = data[base + 1u] != 0u;
         let region = data[base + 2u];
         let pos = word_v3(base + 4u);
@@ -321,7 +347,7 @@ fn aero(@builtin(global_invocation_id) id: vec3<u32>) {
     var dv = vec3<f32>(0.0);
     if (params.forces > 0u) {
         let mass = max(at(V, i).w, TINY);
-        dv += force_push(pos(i), at(V, i).xyz, mass, word_f(params.o_times + job.k));
+        dv += force_push(pos(i), at(V, i).xyz, mass, word_f(params.o_times + job.k), (params.flags & 4u) != 0u);
     }
     if ((params.flags & 4u) != 0u) {
         let lo_s = data[params.o_tri_start + i];
@@ -341,7 +367,8 @@ fn aero(@builtin(global_invocation_id) id: vec3<u32>) {
             }
             let nrm = c / twice;
             let area = 0.5 * twice;
-            let vel = (at(V, ia).xyz + at(V, ib).xyz + at(V, ic).xyz) / 3.0;
+            let vel = (at(V, ia).xyz - wind_air(a) + at(V, ib).xyz - wind_air(pos(ib))
+                + at(V, ic).xyz - wind_air(pos(ic))) / 3.0;
             let vn = dot(vel, nrm);
             let tangent = vel - nrm * vn;
             let force = (nrm * (-params.drag_normal * area * vn)

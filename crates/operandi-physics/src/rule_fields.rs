@@ -123,6 +123,10 @@ pub struct Fields<'a> {
     shapes: Option<(&'a FieldShapes, &'a FrameState)>,
     /// Where matter fills the smoke's voxels: Flow forces read past it.
     free: Option<&'a crate::smoke_free_air::FreeAir>,
+    /// The bodies as the step stands now, for `near()` of a body.
+    state: Option<&'a FrameState>,
+    /// The centre of each cloth a `near()` follows (`Rules::cloth_centres`).
+    centres: &'a [(crate::cloth::ClothId, Vec3)],
 }
 
 impl<'a> Fields<'a> {
@@ -138,11 +142,30 @@ impl<'a> Fields<'a> {
             smoke: world.map(|w| (w, grids)),
             shapes: shapes.map(|s| (s, state)),
             free: None,
+            state: Some(state),
+            centres: &[],
         }
     }
 
-    /// These fields, with Flow forces reading the air past the matter
-    /// `free` marks (`smoke_free_air.rs`).
+    /// These fields, with `near()` of a cloth reading `centres`.
+    pub(crate) fn with_centres(self, centres: &'a [(crate::cloth::ClothId, Vec3)]) -> Self {
+        Fields { centres, ..self }
+    }
+
+    /// Where body `id` is now, if the step has it.
+    pub(crate) fn body_position(&self, id: BodyId) -> Option<Vec3> {
+        Some(self.state?.body(id)?.pose.position)
+    }
+
+    /// The centre of cloth `id`'s points now, if a `near()` follows it.
+    pub(crate) fn cloth_centre(&self, id: crate::cloth::ClothId) -> Option<Vec3> {
+        (self.centres.iter())
+            .find(|(c, _)| *c == id)
+            .map(|(_, at)| *at)
+    }
+
+    /// These fields, with Flow forces and smoke reads reading the air
+    /// past the matter `free` marks (`smoke_free_air.rs`).
     pub(crate) fn with_free_air(self, free: Option<&'a crate::smoke_free_air::FreeAir>) -> Self {
         Fields { free, ..self }
     }
@@ -162,9 +185,10 @@ impl<'a> Fields<'a> {
     /// What `source` holds for `read` at `at`.
     pub(crate) fn sample(&self, source: FieldSource, read: FieldRead, at: Vec3) -> f32 {
         match source {
-            FieldSource::Smoke(id) => self
-                .smoke
-                .map_or(0.0, |(world, grids)| world.sample(grids, id, read, at)),
+            FieldSource::Smoke(id) => self.smoke.map_or(0.0, |(world, grids)| match self.free {
+                Some(free) => free.sample(world, grids, id, read, at),
+                None => world.sample(grids, id, read, at),
+            }),
             FieldSource::Body(body) => self
                 .shapes
                 .map_or(FAR, |(shapes, state)| shapes.distance(state, body, at)),

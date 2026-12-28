@@ -107,18 +107,22 @@ fn ng215_cmd_g_with_one_node_says_why_and_changes_nothing() {
 }
 
 #[test]
-fn ng127a_double_click_closes_a_group_into_one_node_and_opens_it_again() {
+fn ng76a_double_click_never_opens_or_closes_a_group() {
     let mut rig = Rig::new();
     let (a, piece) = (rig.item(0), rig.piece_key());
     rig.group(&[a.clone(), piece.clone()]);
     let label = rig.label_of(&a);
+    let tabs = rig.s.a.schematics.current_mut().tabs.tabs();
     let at = rig.on_title(&a, &piece);
     let lines = rig.double_click(at);
-    assert!(
-        lines.iter().any(|l| l.contains("operandi.graph.groupOpen")),
-        "{lines:?}"
-    );
+    assert!(!lines.iter().any(|l| l.contains("groupOpen")), "{lines:?}");
+    assert!(rig.drawn(&label).is_some(), "still open");
+    assert!(rig.s.a.status.contains("mark"), "{}", rig.s.a.status);
+    let g = rig.s.a.editor.scene.animation.rig.graph_groups[0].id;
     let ws = rig.s.a.editor.scene.animation.rig.workspaces[0].id;
+    rig.s.a.execute(&format!(
+        "operandi.graph.groupOpen group:{g} workspace:{ws} open:toggle"
+    ));
     assert_eq!(
         rig.s.a.editor.scene.animation.rig.graph_groups[0].closed,
         [ws]
@@ -129,12 +133,47 @@ fn ng127a_double_click_closes_a_group_into_one_node_and_opens_it_again() {
     );
     let node = rig.drawn("Group").expect("the closed group's node");
     rig.double_click(node);
-    assert!(
-        rig.s.a.editor.scene.animation.rig.graph_groups[0]
-            .closed
-            .is_empty()
+    assert_eq!(
+        rig.s.a.editor.scene.animation.rig.graph_groups[0].closed,
+        [ws],
+        "still closed"
     );
-    assert!(rig.drawn(&label).is_some());
+    let now = rig.s.a.schematics.current_mut().tabs.tabs();
+    assert_eq!(now, tabs, "no tab opened");
+}
+
+/// The page rects of the drawn frames of groups `outer` and `inner`.
+fn nested(rig: &mut Rig, name: &str) -> (eframe::egui::Rect, eframe::egui::Rect) {
+    let (a, piece) = (rig.item(0), rig.piece_key());
+    rig.group(&[a, piece]);
+    let inner = rig.s.a.editor.scene.animation.rig.graph_groups[0].id;
+    let b = rig.item(1);
+    rig.group(&[format!("group:{inner}"), b]);
+    let groups = &mut rig.s.a.editor.scene.animation.rig.graph_groups;
+    let outer = groups.iter().map(|g| g.id).find(|g| *g != inner).unwrap();
+    groups.iter_mut().find(|g| g.id == inner).unwrap().name = name.into();
+    rig.frame(vec![]);
+    let rect = |rig: &Rig, id: u64| rig.s.a.schematic.group_rects[&id];
+    (rect(rig, outer), rect(rig, inner))
+}
+
+#[test]
+fn ng127f_a_frame_holds_the_title_chip_of_the_frame_inside_it() {
+    let mut rig = Rig::new();
+    let long = "A group whose name is a good deal longer than its frame, ".repeat(3);
+    let (outer, inner) = nested(&mut rig, &long);
+    let vertical = rig.s.a.schematic_vertical();
+    let chip = crate::node_canvas::paint_chip::frame_chip(&long, inner, vertical);
+    assert!(outer.contains_rect(inner) && outer.contains_rect(chip));
+    assert!(chip.width().max(chip.height()) > inner.width(), "{chip:?}");
+    // The usual margin past the chip's far end.
+    let past = if vertical {
+        outer.max.y - chip.max.y
+    } else {
+        outer.max.x - chip.max.x
+    };
+    let margin = operandi_core::rigging::graph_group_arrange::MARGIN;
+    assert!(past >= margin - 0.01, "{outer:?} round {chip:?}");
 }
 
 #[test]
@@ -729,6 +768,8 @@ fn ng1_11_a_closed_group_takes_a_compact_node_s_size() {
         outputs: vec!["out".into()],
         broken: false,
         column: 1,
+        value_w: 0.,
+        composed: Vec::new(),
     };
     for vertical in [false, true] {
         let group = super::schematic_groups::closed_size(&g, &ports, vertical);
@@ -781,4 +822,14 @@ fn ng1_11_a_closed_group_has_its_marks_where_a_node_has_them() {
         Some(id),
         "gone in from its go-in square"
     );
+}
+
+#[test]
+fn ng127f_arrange_keeps_the_room_a_frames_chip_takes() {
+    use operandi_core::rigging::graph_group_arrange::chip_length;
+    let r = eframe::egui::Rect::from_min_size(Pos2::ZERO, vec2(10., 10.));
+    for title in ["Group", "A much longer name than usual"] {
+        let chip = crate::node_canvas::paint_chip::frame_chip(title, r, false);
+        assert!((chip.width() - chip_length(title)).abs() < 0.01, "{title}");
+    }
 }

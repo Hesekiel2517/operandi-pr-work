@@ -158,9 +158,9 @@ fn t11_005_captured_navigation_never_becomes_edit_even_coalesced() {
     }
 }
 #[test]
-fn t11_008_space_opens_mini_properties_alt_shift_space_cycles_and_text_priority() {
+fn t11_008_space_opens_mini_properties_ctrl_shift_space_cycles_and_text_priority() {
     // CV-03 / UIC-66: Space taps open and close Mini Properties and leave
-    // the tool on; Alt+Shift+Space does Space's old mode cycle.
+    // the tool on; Ctrl+Shift+Space does Space's old mode cycle.
     let ctx = Context::default();
     theme::install(&ctx);
     let mut a = box_app();
@@ -202,7 +202,7 @@ fn t11_008_space_opens_mini_properties_alt_shift_space_cycles_and_text_priority(
         vec![release(Key::Space, Modifiers::NONE)],
     );
     assert!(!a.floating_props_shown(), "a second tap closes it");
-    let alt_shift = Modifiers::ALT | Modifiers::SHIFT;
+    let ctrl_shift = Modifiers::CTRL | Modifiers::SHIFT;
     a.run(Command::Drop);
     let _ = draw(
         &mut a,
@@ -213,7 +213,7 @@ fn t11_008_space_opens_mini_properties_alt_shift_space_cycles_and_text_priority(
             physical_key: None,
             pressed: true,
             repeat: false,
-            modifiers: alt_shift,
+            modifiers: ctrl_shift,
         }],
     );
     assert_eq!(a.editor.scene.selection.mode, Mode::Vertex);

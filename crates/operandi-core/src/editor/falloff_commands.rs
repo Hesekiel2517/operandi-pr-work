@@ -30,7 +30,7 @@ impl Editor {
             .session
             .live
             .as_ref()
-            .is_some_and(|l| !l.tool.card().layers.falloff)
+            .is_some_and(|l| !self.takes_falloff(l.tool))
         {
             return Err(crate::tool_card::falloff_refusal());
         }
@@ -93,8 +93,30 @@ impl Editor {
             return Err("Pick the Element falloff first".into());
         }
         let mut next = self.clone();
+        if pick.is_some() && pick != self.falloff_element {
+            next.start_fresh_push();
+        }
         next.falloff_element = pick;
         self.show_with_falloff(next)
+    }
+
+    /// #2721: Element Push keeps what it did to the last element and starts
+    /// at zero Distance on the next one. The drags stay tweaks of one
+    /// session (`tweak_session_base`), as a transform tool's do.
+    fn start_fresh_push(&mut self) {
+        let Some(live) = self
+            .session
+            .live
+            .as_mut()
+            .filter(|l| l.tool == crate::Tool::Push && l.applied && l.preview_error.is_none())
+        else {
+            return;
+        };
+        live.base = self.scene.clone();
+        live.identity_base = Some(self.identities.current.clone());
+        live.identity_preview = None;
+        live.params.shift = 0.;
+        live.applied = false;
     }
 
     /// `Command::SpatialFalloffMix`.
@@ -102,7 +124,9 @@ impl Editor {
         if self.spatial_falloff.is_none() {
             return Err("Pick a falloff first".into());
         }
-        // FO-32: no effect on the first layer, so nothing re-applies.
+        // FO-32: no effect on the first layer, so nothing re-applies. With
+        // Element Move it sits on the tool's own falloff, and the next
+        // grab reads it (EMV-41).
         self.spatial_falloff_mix = mix;
         Ok(())
     }

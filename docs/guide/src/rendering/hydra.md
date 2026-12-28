@@ -142,15 +142,15 @@ folder from a script, and `operandi.kit.disable id:delight` takes
 
 What to expect:
 
-- **Known issue:** 3Delight currently renders materials too shiny (a
-  bug in 3Delight's MaterialX shaders that ignores how reflective a
-  surface should be). It will look right once 3Delight's makers fix
-  it. The install and **Turn On Kit** dialogs
-  show the same note. Cycles shows the materials as they are.
-  3Delight's **Simple Lighting** row (under **Renderer Settings**)
-  hides the shine and renders faster, but only because it leaves out
-  reflections altogether: a metal turns black. Use it to check colours
-  and image maps, not for final pictures.
+- **Gloss, metals and clear coats** are worked out by Operandi's Hydra
+  kit, because 3Delight 2.9's own MaterialX shaders make every glossy
+  surface reflect all its light and every metal white. The strength
+  follows the material, close to Cycles but not exactly the same. The
+  **Turn On Kit** note about materials being too shiny is from before
+  this.
+- 3Delight's **Simple Lighting** row (under **Renderer Settings**) renders
+  faster because it leaves out reflections altogether: a metal turns
+  black. Use it to check colours and image maps, not for final pictures.
 - Materials render from their OpenPBR values, through 3Delight's own
   MaterialX shaders; image maps and light strengths match Cycles.
 - **Samples** on the Render item set 3Delight's shading samples (its
@@ -185,7 +185,7 @@ them from a script.
 | Part of the scene | In Storm |
 |---|---|
 | Meshes, UVs, smoothing | As Cycles gets them. Both sides of every polygon are drawn. |
-| Materials | From each material's OpenPBR values, as MaterialX (with image maps, as USD's preview surface; see below): colours, roughness, metalness, coat, emission, opacity, and image maps with their UV set, repeat, rotation and wrap. |
+| Materials | The whole material as MaterialX: blended and layered image maps, patterns, gradients, occlusion, node graph layers, masks and locator projections as well as plain values. In Storm, a material with very many image maps is simplified (see below). |
 | Directional, point, spot, area and cylinder lights | Yes, with the same strength units as Cycles. On Linux directional lights cast shadows; on the Mac no light does (see below). |
 | Normal maps | Yes, including those of imported USD materials. |
 | Photometric lights | Lit as point lights; Storm doesn't read the IES profile. |
@@ -195,20 +195,36 @@ them from a script.
 When something can't be carried over, the Render window lists it in the
 render's notes instead of guessing. Things to expect there:
 
-- **Shader Tree layers with no MaterialX form yet** (procedurals, layered
-  blends, bump): the material is drawn from its nearest flat values. An
-  image layer that only changes the one below it, such as an ambient
-  occlusion map multiplied over the colour (imported USD materials have
-  these), is left out, and the image under it is drawn.
+- **Occlusion, Gabor Noise and Stitch Holes** are baked to image maps,
+  because MaterialX has nothing like them. A final render waits for that
+  (seconds, on a heavy mesh longer). A 3D view or the Preview draws without
+  them first, and again with them shortly after you stop changing things.
+  Occlusion and Stitch Holes need UVs that don't overlap; without them the
+  notes say so. Replicator copies share the first copy's occlusion.
+- **Cellular and Poisson Cells** have cells of the same size and look as in
+  Cycles, but not in the same places.
+- **Gradients by camera distance or screen position**, and random colours per
+  object or particle, are one flat value, named in the notes.
+- **Bump** is drawn at the depth Cycles gives it, except on materials
+  that are simplified (see image maps below).
+  Arnold shades steep bumps a little darker than Cycles does.
+- **Displacement** moves the surface before Storm gets it, cut as finely
+  as **Settings > Geometry** says. A picture or a vertex map can drive it.
+  Three things differ from Cycles: a surface that would need more than
+  about four million triangles is cut more coarsely (the notes give the
+  size); a live view cuts coarser than a final render; and a height that
+  depends on the view or on nearby surfaces is only partly followed.
+- **Displacement inside a Node Material's graph** isn't drawn.
 - **Node Materials kept as MaterialX graphs** (an imported material
-  whose network Operandi can't turn into layers): Storm draws the
-  graph's plain values and image maps; an input that is computed some
-  other way (a noise, say) is left at its default.
-- **Materials with image maps** are drawn by Storm through USD's preview
-  surface rather than MaterialX in this version (other renderers get
-  MaterialX): colour, roughness, metalness,
-  coat, emission, opacity and normal maps all show, but OpenPBR's other
-  lobes (sheen, subsurface, thin film) don't.
+  whose network Operandi can't turn into layers) are drawn whole when
+  they cover the surface.
+- **Materials with very many image maps** (more than 60 on the Mac, 12 on
+  Linux and Windows) are drawn by Storm through USD's preview surface, a
+  simpler material: one image map or plain value each for colour,
+  roughness, metalness, coat, emission, opacity and the normal. Blended
+  layers, sheen, subsurface and thin film don't show, and the notes name
+  the material. Graphics drivers limit how many image maps one material
+  can read. Other renderers get the whole material.
 - **No shadows on the Mac**: Storm lights every surface a light faces,
   whatever stands in between, and the render's notes say "Storm can't
   draw shadows on macOS yet". Storm's shadow maps don't draw with the
@@ -373,6 +389,15 @@ snapshot. To look at that stage:
 2. Render. The render's notes say where `scene.usda` was written.
 3. Open it in any USD viewer. Without `OPERANDI_KEEP_RENDER_SNAPSHOT`,
    the copy kept is `last-scene.usda` in the kit's cache folder.
+
+`OPERANDI_HYDRA_MATERIALX_IMAGES=0` makes Storm draw every material with
+image maps through the preview surface; `1` lifts the limit on their number.
+
+`OPERANDI_3DELIGHT_WORKAROUNDS=0` sends 3Delight the materials untouched,
+to see whether a newer 3Delight still needs the kit's help with gloss,
+metals, coats and normal maps.
+`OPERANDI_ARNOLD_WORKAROUNDS=0` does the same for Arnold's glow, picture
+colours and alpha.
 
 The kit's helper is its own program, `operandi-hydra`, under the Apache
 licence; it reads the snapshot described in [The render snapshot

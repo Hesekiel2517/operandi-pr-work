@@ -87,7 +87,11 @@ def list_at(rev):
 
 def ever_given(main):
     """Every line the list has had on `main`, by name."""
-    patch = git("log", "-m", "--first-parent", "-p", "--format=", main, "--", NUMBERS)
+    # Oldest first, so a line a later landing rewrote (a train that numbered
+    # its features twice) gives way to the newer one.
+    patch = git(
+        "log", "-m", "--first-parent", "--reverse", "-p", "--format=", main, "--", NUMBERS
+    )
     added = [line[1:] for line in patch.splitlines() if re.match(r"\+\d", line)]
     return {name: version for version, name in parse("\n".join(added))}
 
@@ -158,7 +162,11 @@ def check_landing(rev, base):
     numbers = parse(list_at(rev))
     given = parse(list_at(base))
     waiting = sorted(features_at(rev) - {name for _, name in numbers})
-    if waiting:
+    versions = [version for version, _ in numbers]
+    shared = sorted({v for v in versions if versions.count(v) > 1})
+    if shared:
+        what = f"two features share version {', '.join(map(str, shared))}"
+    elif waiting:
         what = f"no version yet for {', '.join(waiting)}"
     elif numbers[: len(given)] != given:
         what = f"it changes numbers {base} already gave"
@@ -253,6 +261,37 @@ def self_test():
         assert listed()[3:] == ["207 fig", "208 kiwi"]
         assert record("main", "main") == git("rev-parse", "main").strip()
         assert list_at("main").startswith("# header\n")
+
+        # A train that numbered twice (a feature given one version, then the
+        # next once another feature joined): the newer line counts.
+        git("checkout", "-q", "-b", "twice", "main")
+        commit("pear")
+        with open(NUMBERS, "w") as f:
+            f.write(list_at("twice") + "209 pear\n")
+        commit("lime")
+        with open(NUMBERS, "w") as f:
+            f.write(list_at("twice").replace("209 pear\n", "209 lime\n210 pear\n"))
+        commit()
+        git("checkout", "-q", "main")
+        before = git("rev-parse", "main").strip()
+        git("merge", "-q", "--ff-only", "twice")  # as a train lands
+        check_landing("main", before)
+        branch("after", "quince")
+        land("after")
+        assert listed()[5:] == ["209 lime", "210 pear", "211 quince"], listed()
+
+        # Two features on one version are refused.
+        git("checkout", "-q", "-b", "shared", "main")
+        with open(NUMBERS, "w") as f:
+            f.write(list_at("main").replace("211 quince", "210 quince"))
+        commit()
+        try:
+            check_landing("shared", "main~0")
+        except Problem as problem:
+            assert "share version 210" in str(problem), problem
+        else:
+            raise AssertionError("two features on one version passed")
+        git("checkout", "-q", "main")
 
         # A changed number and a pull request that numbers itself are refused.
         git("checkout", "-q", "-b", "changed", "main")
