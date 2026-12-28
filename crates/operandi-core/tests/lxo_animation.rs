@@ -1192,6 +1192,26 @@ fn render_pass_groups_come_in_with_channels_passes_and_values() {
     assert_eq!((x(&e), eye(&e).as_str()), (1., "Default"));
 }
 
+/// A pass lists every channel its group carries; the ones it leaves alone
+/// are marked and hold 0, which isn't their value.
+#[test]
+fn channels_a_pass_only_lists_keep_the_scenes_values() {
+    const PLACEHOLDER: u8 = 0x20;
+    let mut listed = action_float(POS_X, 0.);
+    // The type word's low byte follows the one-word name index.
+    listed.1[3] |= PLACEHOLDER;
+    let mut f = pass_scene();
+    f.action("scene", 1, &[]);
+    let records = [owner(10), listed, owner(1), action_text(VISIBLE, "off")];
+    f.pass_action("Down (2)", 0, &records);
+    let c = import(&f.bytes()).unwrap();
+    let names: Vec<String> = pass_values(&c, "Down (2)")
+        .into_iter()
+        .map(|(channel, _)| channel.split(':').nth(1).unwrap().to_owned())
+        .collect();
+    assert_eq!(names, ["visible"], "pos.X stays 1, not 0");
+}
+
 #[test]
 fn render_pass_groups_other_groups_and_passes_without_layers() {
     // No pass groups: nothing changes.
