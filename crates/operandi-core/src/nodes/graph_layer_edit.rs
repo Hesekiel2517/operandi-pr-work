@@ -18,6 +18,7 @@ use crate::node_graph::MaterialXGraph;
 use crate::nodes::material_graph::OUTPUT_KEY;
 use crate::nodes::{material_parts, mtlx_graph};
 use crate::shader_tree::ShaderTree;
+use std::sync::Arc;
 
 /// One change to a graph.
 #[derive(Clone, Debug, PartialEq)]
@@ -118,7 +119,7 @@ pub(super) fn shown(node: &NodeAt) -> &str {
 /// An edit's view of the graph: what its nodes declare, and the text to
 /// change.
 pub(super) struct Editing {
-    pub(super) doc: Document,
+    pub(super) doc: Arc<Document>,
     pub(super) source: Source,
 }
 
