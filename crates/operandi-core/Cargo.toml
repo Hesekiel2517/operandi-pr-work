@@ -77,7 +77,7 @@ operandi-paint = { path = "../operandi-paint" }
 # This thread's CPU time, for tests/meshop_scaling_guard.rs (a wall clock
 # misreads on a machine busy with the rest of the suite). Already in the
 # build through many crates, at this version.
-libc = "=0.2.191"
+libc = "=0.2.192"
 
 [features]
 # Rigid-body physics (physics handoff spec): the scene adapter, the
