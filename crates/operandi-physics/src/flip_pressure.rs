@@ -503,27 +503,12 @@ pub(crate) fn volume_targets(
     h: f32,
 ) -> Vec<f32> {
     let n = d.n;
-    let stride = [1, n[0], n[0] * n[1]];
     let share = desc.particles_per_cell as f32;
-    let closed = desc.closed_walls;
     par_map(d.cells(), |c| {
         if !(liquid[c] || solid[c]) || count[c] == 0 || h <= 0.0 {
             return 0.0;
         }
-        let ijk = [c % n[0], (c / n[0]) % n[1], c / (n[0] * n[1])];
-        let deep = (0..3).all(|a| {
-            let below = if ijk[a] > 0 {
-                liquid[c - stride[a]] || solid[c - stride[a]]
-            } else {
-                closed[2 * a]
-            };
-            let above = if ijk[a] + 1 < n[a] {
-                liquid[c + stride[a]] || solid[c + stride[a]]
-            } else {
-                closed[2 * a + 1]
-            };
-            below && above
-        });
+        let deep = is_deep(n, desc.closed_walls, (liquid, solid), c);
         let slack = if deep { VOLUME_SLACK } else { SURFACE_SLACK };
         let (room, cap) = if beside_solid(n, solid, c) {
             (room(c), MAX_EXCESS_BY_BODY)
@@ -533,6 +518,89 @@ pub(crate) fn volume_targets(
         let excess = count[c] as f32 / share - room * (1.0 + slack);
         VOLUME_RATE * excess.clamp(0.0, cap) * d.dx / h
     })
+}
+
+/// Whether voxel `c` of a grid of `n` lies deep inside the liquid: every
+/// face neighbour is liquid, solid or a `closed` wall.
+fn is_deep(
+    n: [usize; 3],
+    closed: [bool; 6],
+    (liquid, solid): (&[bool], &[bool]),
+    c: usize,
+) -> bool {
+    let ijk = [c % n[0], (c / n[0]) % n[1], c / (n[0] * n[1])];
+    let stride = [1, n[0], n[0] * n[1]];
+    let filled = |c: usize| liquid[c] || solid[c];
+    (0..3).all(|a| {
+        let below = if ijk[a] > 0 {
+            filled(c - stride[a])
+        } else {
+            closed[2 * a]
+        };
+        let above = if ijk[a] + 1 < n[a] {
+            filled(c + stride[a])
+        } else {
+            closed[2 * a + 1]
+        };
+        below && above
+    })
+}
+
+/// How far below its share the deep liquid may thin out on average before
+/// it is drawn together. Water standing still settles about 4 % below
+/// (the particles find room the seeding didn't give them), so less would
+/// squeeze a calm pool.
+const DEEP_THINNING_SLACK: f32 = 0.05;
+/// How hard the deep liquid is drawn together: the share of its missing
+/// fill it aims to take back in one step, as [`VOLUME_RATE`] does for an
+/// extra one.
+const DEEP_THINNING_RATE: f32 = 0.05;
+/// The most missing share one voxel is drawn in for.
+const MAX_DEFICIT: f32 = 0.5;
+
+/// Adds to every liquid voxel away from bodies an even inflow when the
+/// liquid deep inside, away from bodies, holds on average fewer particles
+/// a voxel than its share by more than [`DEEP_THINNING_SLACK`]. Bodies
+/// moving through the liquid leave voxels behind with fewer particles,
+/// and [`volume_targets`] only pushes extra ones out: the liquid swelled
+/// round them and rose in its tank. One voxel's count is too noisy to draw
+/// it in on its own (a calm pool then squeezes); their mean is not.
+pub(crate) fn hold_deep_fill(
+    d: &Dims,
+    desc: &FlipDesc,
+    count: &[u32],
+    (liquid, solid): (&[bool], &[bool]),
+    h: f32,
+    targets: &mut [f32],
+) {
+    let n = d.n;
+    let away = |c: usize| {
+        liquid[c] && !beside_solid(n, solid, c) && is_deep(n, desc.closed_walls, (liquid, solid), c)
+    };
+    let (sum, cells) = (0..d.cells())
+        .into_par_iter()
+        .filter(|&c| away(c))
+        .map(|c| (u64::from(count[c]), 1u64))
+        .reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+    if cells == 0 || h <= 0.0 || desc.particles_per_cell == 0 {
+        return;
+    }
+    let fill = sum as f32 / cells as f32 / desc.particles_per_cell as f32;
+    let missing = 1.0 - DEEP_THINNING_SLACK - fill;
+    if missing <= 0.0 {
+        return;
+    }
+    // Only the voxels that thinned out draw particles in, each by what it
+    // misses: an even inflow everywhere lowers the pressure all through
+    // the liquid and a light box on the floor of a tank stayed down.
+    let share = desc.particles_per_cell as f32;
+    let scale = d.dx / h;
+    for (c, t) in targets.iter_mut().enumerate() {
+        let short = 1.0 - DEEP_THINNING_SLACK - count[c] as f32 / share;
+        if short > 0.0 && away(c) {
+            *t -= DEEP_THINNING_RATE * short.min(MAX_DEFICIT) * scale;
+        }
+    }
 }
 
 /// Whether voxel `c` of a grid of `n` is solid or has a solid face
