@@ -1144,6 +1144,8 @@ mod physics_jelly;
 mod physics_job;
 #[path = "physics_liquid_asleep.rs"]
 mod physics_liquid_asleep;
+#[path = "physics_liquid_field.rs"]
+mod physics_liquid_field;
 #[path = "physics_liquid_source.rs"]
 mod physics_liquid_source;
 #[path = "physics_liquid_take.rs"]
