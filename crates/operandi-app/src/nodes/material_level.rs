@@ -19,7 +19,7 @@ use crate::node_canvas::model::{
 };
 use crate::node_canvas::{port_icons, schematic_look};
 use crate::nodes::material_look;
-use crate::nodes::material_rows::{self, Fields, Row, rows};
+use crate::nodes::material_rows::{self, Fields, Row, Shown, rows};
 use crate::nodes::node_material_ui::GraphWindow;
 use crate::nodes::schematic_level::LevelShell;
 use crate::theme;
@@ -62,6 +62,8 @@ pub(crate) struct MaterialLevel {
     /// The vectors and colours shown opened into their parts, by address
     /// and input. The panel's own: it isn't saved.
     pub(crate) open: BTreeSet<(String, PortRef)>,
+    /// The default a gesture is giving a value (`Shown::held`).
+    pub(crate) held: Option<PortRef>,
     /// The value being dragged.
     pub(crate) dragged: Option<ValueDrag>,
 }
@@ -70,7 +72,7 @@ pub(crate) struct MaterialLevel {
 pub(crate) struct Drawn {
     of: Arc<GraphLevel>,
     text: Color32,
-    open: BTreeSet<PortRef>,
+    shown: Shown,
     pub(crate) model: CanvasModel,
     /// Each box's value fields and arrows.
     pub(crate) fields: Arc<Fields>,
@@ -103,16 +105,19 @@ impl MaterialLevel {
     pub(crate) fn model(&mut self, level: &Arc<GraphLevel>) -> CanvasModel {
         let text = theme::text();
         let here = self.open.iter().filter(|(at, _)| *at == self.address);
-        let open: BTreeSet<PortRef> = here.map(|(_, port)| port.clone()).collect();
+        let shown = Shown {
+            open: here.map(|(_, port)| port.clone()).collect(),
+            held: self.held.clone(),
+        };
         let kept = self.drawn.take();
-        let kept = kept.filter(|d| Arc::ptr_eq(&d.of, level) && d.text == text && d.open == open);
+        let kept = kept.filter(|d| Arc::ptr_eq(&d.of, level) && d.text == text && d.shown == shown);
         let drawn = kept.unwrap_or_else(|| {
-            let model = material_model(level, &open);
+            let model = material_model(level, &shown);
             Drawn {
                 of: level.clone(),
                 text,
-                fields: Arc::new(material_rows::fields(level, &open, &model)),
-                open,
+                fields: Arc::new(material_rows::fields(level, &shown, &model)),
+                shown,
                 model,
             }
         });
@@ -184,8 +189,8 @@ pub(crate) fn inside_group(level: &GraphLevel) -> bool {
     level.graph.level.starts_with(mtlx_graph::GROUP_DOMAIN)
 }
 
-fn box_size(level: &GraphLevel, n: &Node, open: &BTreeSet<PortRef>) -> Vec2 {
-    let [ins, outs] = [Direction::Input, Direction::Output].map(|d| rows(level, n, d, open));
+fn box_size(level: &GraphLevel, n: &Node, shown: &Shown) -> Vec2 {
+    let [ins, outs] = [Direction::Input, Direction::Output].map(|d| rows(level, n, d, shown));
     let most = ins.len().max(outs.len()).max(1);
     let width = material_rows::box_width(level, n, &ins, &outs);
     egui::vec2(width, HEADER_H + ROW_H * most as f32)
@@ -319,12 +324,7 @@ fn stops_at(level: &GraphLevel, key: &NodeKey) -> bool {
     level.broken.contains_key(key) || level.problems.iter().any(|p| p.node.as_ref() == Some(key))
 }
 
-fn node_box(
-    level: &GraphLevel,
-    n: &Node,
-    open: &BTreeSet<PortRef>,
-    (at, size): (Pos2, Vec2),
-) -> CanvasBox {
+fn node_box(level: &GraphLevel, n: &Node, shown: &Shown, (at, size): (Pos2, Vec2)) -> CanvasBox {
     // A red stripe on a node the graph can't render (NG-90b).
     let family = material_look::graph_family(!(n.broken || stops_at(level, &n.key)));
     let card = material_look::node_look(theme::text(), family, 1.);
@@ -345,8 +345,8 @@ fn node_box(
     } else {
         card
     };
-    let ins = rows(level, n, Direction::Input, open);
-    let outs = rows(level, n, Direction::Output, open);
+    let ins = rows(level, n, Direction::Input, shown);
+    let outs = rows(level, n, Direction::Output, shown);
     let value_w = material_rows::value_width(level, n, &ins);
     let ins = ports(ins, Side::Input);
     let outs = ports(outs, Side::Output);
@@ -382,13 +382,13 @@ fn end_type(level: &GraphLevel, p: &PortRef) -> PortType {
 
 /// The level as the canvas shows it, nothing selected. A wire's id is its
 /// input end (NG-30).
-fn material_model(level: &GraphLevel, open: &BTreeSet<PortRef>) -> CanvasModel {
+fn material_model(level: &GraphLevel, shown: &Shown) -> CanvasModel {
     let nodes = &level.graph.nodes;
-    let sizes: Vec<Vec2> = nodes.iter().map(|n| box_size(level, n, open)).collect();
+    let sizes: Vec<Vec2> = nodes.iter().map(|n| box_size(level, n, shown)).collect();
     let boxes: Vec<CanvasBox> = (nodes
         .iter()
         .zip(places(level, &sizes).into_iter().zip(sizes)))
-    .map(|(n, place)| node_box(level, n, open, place))
+    .map(|(n, place)| node_box(level, n, shown, place))
     .collect();
     let there = |p: &PortRef| level.graph.node(&p.node).is_some();
     let wires = (level.graph.wires.iter())

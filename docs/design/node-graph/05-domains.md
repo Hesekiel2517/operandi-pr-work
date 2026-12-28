@@ -718,7 +718,8 @@ give the same result from the same values.
       renderer's shows its parts only.
     - **A wired input shows no value**: what it receives changes across
       the surface.
-    - A default given a value joins the node's rows; **Reset to Default**
+    - A default given a value joins the node's rows, once the drag is over
+      so nothing moves under the pointer; **Reset to Default**
       in the side panel takes it off again.
     - A drag, or one gesture in the color picker, is one undo step. Esc
       during a drag puts the value back and leaves no step.

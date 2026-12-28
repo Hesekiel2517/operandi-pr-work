@@ -19,6 +19,17 @@ const PART_INDENT: &str = "    ";
 /// A value shows at most this many decimals.
 const DECIMALS: f64 = 1e4;
 
+/// What the panel itself decides about the rows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Shown {
+    /// The inputs opened into their parts.
+    pub open: BTreeSet<PortRef>,
+    /// A default being given a value: it isn't among the inputs in use
+    /// until the gesture is over, so nothing moves under the pointer
+    /// (Sylvain, 2026-12-28).
+    pub held: Option<PortRef>,
+}
+
 /// One row of a box: a port, or one part of it.
 pub(crate) struct Row {
     pub name: String,
@@ -92,31 +103,27 @@ pub(crate) fn driven(level: &GraphLevel, input: &PortRef) -> bool {
 }
 
 /// The rows `n` shows on one side: its ports in order, each followed by
-/// the parts wires use, or by every part when it is in `open`. A node's
+/// the parts wires use, or by every part when it is open. A node's
 /// inputs are those in use; a group's card and its inside ends show every
 /// one, since they are its interface.
-pub(crate) fn rows(
-    level: &GraphLevel,
-    n: &Node,
-    direction: Direction,
-    open: &BTreeSet<PortRef>,
-) -> Vec<Row> {
+pub(crate) fn rows(level: &GraphLevel, n: &Node, direction: Direction, shown: &Shown) -> Vec<Row> {
     let end = n.role == NodeRole::Locked;
     let whole_interface = n.kind == GROUP || (end && inside_group(level));
     let input = direction == Direction::Input;
     let mut out = Vec::new();
     for p in n.ports.iter().filter(|p| p.direction == direction) {
-        if input && !whole_interface && !used(level, n, &p.name) {
+        let whole = PortRef::new(n.key.clone(), &p.name);
+        let listed = used(level, n, &p.name) && shown.held.as_ref() != Some(&whole);
+        if input && !whole_interface && !listed {
             continue;
         }
-        let whole = PortRef::new(n.key.clone(), &p.name);
         let wired: BTreeSet<&str> = ends(level, &n.key, direction)
             .filter(|e| e.port == p.name)
             .filter_map(|e| e.component.as_deref())
             .collect();
         let parts = p.ty.components();
         let opens = input && !end && wired.len() < parts.len() && !driven(level, &whole);
-        let arrow = opens.then(|| open.contains(&whole));
+        let arrow = opens.then(|| shown.open.contains(&whole));
         out.push(Row {
             name: p.name.clone(),
             label: p.label.clone(),
@@ -124,10 +131,10 @@ pub(crate) fn rows(
             arrow,
         });
         // In the vector's own order: r g b a, x y z w.
-        let shown = parts
+        let rows = parts
             .iter()
             .filter(|(part, _)| arrow == Some(true) || wired.contains(part));
-        out.extend(shown.map(|(part, ty)| Row {
+        out.extend(rows.map(|(part, ty)| Row {
             name: format!("{}.{part}", p.name),
             label: format!("{PART_INDENT}{part}"),
             ty: ty.clone(),
@@ -249,8 +256,8 @@ fn field(
 }
 
 /// The fields and arrows of one box.
-fn box_fields(level: &GraphLevel, n: &Node, b: &CanvasBox, open: &BTreeSet<PortRef>) -> BoxFields {
-    let ins = rows(level, n, Direction::Input, open);
+fn box_fields(level: &GraphLevel, n: &Node, b: &CanvasBox, shown: &Shown) -> BoxFields {
+    let ins = rows(level, n, Direction::Input, shown);
     let wide = |side: Side| {
         let on = b.ports.iter().filter(move |p| p.side == side);
         on.map(|p| node_rows::name_width(p.label.as_deref().unwrap_or(&p.name)) + p.indent)
@@ -280,10 +287,10 @@ fn box_fields(level: &GraphLevel, n: &Node, b: &CanvasBox, open: &BTreeSet<PortR
 }
 
 /// The fields of every box of `model`.
-pub(crate) fn fields(level: &GraphLevel, open: &BTreeSet<PortRef>, model: &CanvasModel) -> Fields {
+pub(crate) fn fields(level: &GraphLevel, shown: &Shown, model: &CanvasModel) -> Fields {
     let boxes = level.graph.nodes.iter().zip(&model.boxes);
     boxes
         .filter(|(n, _)| n.role != NodeRole::Locked)
-        .map(|(n, b)| (b.id.clone(), box_fields(level, n, b, open)))
+        .map(|(n, b)| (b.id.clone(), box_fields(level, n, b, shown)))
         .collect()
 }

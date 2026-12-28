@@ -186,6 +186,35 @@ fn ng311b_a_default_joins_the_node_once_set_and_leaves_it_on_reset() {
     assert!(shown(&mut app, "free:Surface").is_empty());
 }
 
+/// A default dragged in the side panel stays where it is, there and on the
+/// node, until the button is up (Sylvain, 2026-12-28).
+#[test]
+fn a_dragged_default_moves_only_after_the_drag() {
+    let (mut app, _) = app();
+    let ctx = Context::default();
+    let metal = at("free:Surface", "base_metalness");
+    frame(&mut app, &ctx, vec![]);
+    let away = Pos2::new(5., 5.);
+    frame(&mut app, &ctx, vec![pointer(away, true, Modifiers::NONE)]);
+    for v in [0.2, 0.3] {
+        edit(&mut app, &metal, ValueEdit::Slide(v));
+        frame(&mut app, &ctx, vec![]);
+        assert_eq!(text(&mut app, &metal), v.to_string(), "the picture follows");
+        assert_eq!(app.graph_window.level.held, Some(metal.clone()));
+        assert!(shown(&mut app, "free:Surface").is_empty());
+    }
+    edit(&mut app, &metal, ValueEdit::SlideEnd(false));
+    frame(&mut app, &ctx, vec![pointer(away, false, Modifiers::NONE)]);
+    assert_eq!(app.graph_window.level.held, None);
+    assert_eq!(
+        shown(&mut app, "free:Surface"),
+        strings(&[("base_metalness", "0.3")])
+    );
+    // One already in use never leaves its place.
+    edit(&mut app, &metal, ValueEdit::Slide(0.6));
+    assert_eq!(app.graph_window.level.held, None);
+}
+
 #[test]
 fn a_wired_input_is_refused_with_its_reason() {
     let (mut app, _) = app();

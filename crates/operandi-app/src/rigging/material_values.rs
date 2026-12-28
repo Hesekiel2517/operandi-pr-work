@@ -232,7 +232,13 @@ fn wire_lines(level: &GraphLevel, input: &PortRef) -> Vec<String> {
 
 /// The side panel on one selected node of a MaterialX graph: its inputs in
 /// use, then those left at their default.
-pub(super) fn panel(ui: &mut Ui, level: &GraphLevel, n: &Node, edits: &mut Edits) {
+pub(super) fn panel(
+    ui: &mut Ui,
+    level: &GraphLevel,
+    n: &Node,
+    held: Option<&PortRef>,
+    edits: &mut Edits,
+) {
     ui.strong(&n.label);
     if let Some(detail) = &n.detail {
         ui.weak(detail);
@@ -260,7 +266,10 @@ pub(super) fn panel(ui: &mut Ui, level: &GraphLevel, n: &Node, edits: &mut Edits
         }
     };
     let inputs = n.ports.iter().filter(|p| p.direction == Direction::Input);
-    let (shown, defaults): (Vec<_>, Vec<_>) = inputs.partition(|p| used(level, n, &p.name));
+    let (shown, defaults): (Vec<_>, Vec<_>) = inputs.partition(|p| {
+        let own = PortRef::new(n.key.clone(), &p.name);
+        used(level, n, &p.name) && held != Some(&own)
+    });
     for p in shown {
         row(ui, p);
     }
@@ -294,6 +303,20 @@ impl Operandi {
                 ValueEdit::SlideEnd(cancel) => self.material_drag_end(cancel),
                 ValueEdit::Split { on, every } => self.material_split(level, &input, on, every),
             }
+        }
+    }
+
+    /// Once the gesture giving a default its value is over, the input joins
+    /// those in use. The app's own color picker holds it until it closes:
+    /// it stays by its field.
+    pub(super) fn material_release_held(&mut self, ui: &Ui) {
+        let held = &mut self.graph_window.level.held;
+        let busy = ui.input(|i| i.pointer.any_down())
+            || crate::os_color::mouse_held()
+            || crate::colour_picker::is_open();
+        if held.is_some() && !busy {
+            *held = None;
+            ui.ctx().request_repaint();
         }
     }
 
@@ -444,8 +467,14 @@ impl Operandi {
                 return;
             }
         };
+        let whole = input.whole();
         let input = port_name(input);
         let edit = GraphEdit::SetValue { node, input, value };
+        if gesture == Gesture::Start {
+            let level = self.material_level().ok();
+            let set = level.is_some_and(|l| l.values.get(&whole).is_some_and(|v| v.set));
+            self.graph_window.level.held = (!set).then_some(whole);
+        }
         self.run(Command::ShaderTree(ShaderTreeEdit::Graph {
             graph,
             edit,

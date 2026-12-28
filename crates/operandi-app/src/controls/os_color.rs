@@ -155,13 +155,15 @@ pub(crate) fn follow_gesture(owner: Id, rgb: [f64; 3]) -> Option<([f64; 3], u64)
     if picked.is_none() && !system_open_for(owner) {
         return None;
     }
-    let (gesture, going_on) = pick_gesture(
-        PICK.with(Cell::get),
-        picked.is_some(),
-        color_panel::mouse_held(),
-    );
+    let (gesture, going_on) = pick_gesture(PICK.with(Cell::get), picked.is_some(), mouse_held());
     PICK.with(|p| p.set(going_on));
     picked.zip(gesture)
+}
+
+/// Whether the main mouse button is down in the Mac panel or any window.
+/// Tests never read the real mouse.
+pub(crate) fn mouse_held() -> bool {
+    !cfg!(test) && color_panel::mouse_held()
 }
 
 /// The gesture of a change (`changed`), if there is one, and the gesture

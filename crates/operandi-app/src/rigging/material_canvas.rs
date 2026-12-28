@@ -49,6 +49,7 @@ impl Operandi {
             .frame(egui::Frame::NONE)
             .show_inside(ui, |ui| self.material_canvas(ui, &level, &mut edits));
         self.material_values_edit(&level, edits);
+        self.material_release_held(ui);
     }
 
     /// The panel on the right: the graph's name and state, and the selected
@@ -83,7 +84,7 @@ impl Operandi {
                         ui.weak(format!("{} nodes selected", selected.len()));
                     }
                     Some(n) if graph.materialx.is_some() => {
-                        material_values::panel(ui, level, n, edits);
+                        material_values::panel(ui, level, n, w.level.held.as_ref(), edits);
                     }
                     // A Blender-style node also has settings, ramps and
                     // pictures; with no node, the graph's exposed inputs.
