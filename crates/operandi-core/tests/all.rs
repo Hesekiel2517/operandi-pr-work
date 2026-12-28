@@ -719,6 +719,8 @@ mod lxo_phase1_clean_spec;
 mod lxo_resource_safety;
 #[path = "lxo_rig_logic.rs"]
 mod lxo_rig_logic;
+#[path = "lxo_schematic_wires.rs"]
+mod lxo_schematic_wires;
 #[path = "lxo_short_polygons.rs"]
 mod lxo_short_polygons;
 #[path = "lxo_textures.rs"]
