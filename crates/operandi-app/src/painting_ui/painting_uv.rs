@@ -69,9 +69,6 @@ impl Operandi {
 
     /// The paint target's image over the 0..1 tile.
     pub(crate) fn paint_uv_backdrop(&self, painter: &egui::Painter, tile: Rect) {
-        if self.painting.brush.tool.is_none() {
-            return;
-        }
         let Some(image) = self.paint_target_image() else {
             return;
         };
