@@ -187,6 +187,44 @@ pub struct Curve {
     /// preceding span. Native curves keep their inclusive last key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout_boundary: Option<LayoutBoundary>,
+    /// AA-29: how the action this curve plays for reads it. The keys keep
+    /// their own slopes; the action saves this, not the curve.
+    #[serde(skip)]
+    pub play_as: PlayAs,
+}
+
+/// AA-29: an action's Interpolation, laid over the slopes of its keys.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PlayAs {
+    /// The keys' own slopes.
+    #[default]
+    Curve,
+    /// Straight lines between keys.
+    Linear,
+    /// Each key's value holds until the next.
+    Stepped,
+}
+
+impl PlayAs {
+    pub const NAMES: [(&'static str, PlayAs); 3] = [
+        ("curve", PlayAs::Curve),
+        ("linear", PlayAs::Linear),
+        ("stepped", PlayAs::Stepped),
+    ];
+    pub fn parse(word: &str) -> Option<PlayAs> {
+        let named = |(n, _): &&(&str, PlayAs)| n.eq_ignore_ascii_case(word);
+        Self::NAMES.iter().find(named).map(|(_, p)| *p)
+    }
+    pub fn name(self) -> &'static str {
+        Self::NAMES[self as usize].0
+    }
+    pub fn label(self) -> &'static str {
+        ["Curve", "Linear", "Stepped"][self as usize]
+    }
+    pub fn is_curve(&self) -> bool {
+        *self == PlayAs::Curve
+    }
 }
 
 /// Reset returns the pivot position to zero in Layout. In a native
@@ -269,6 +307,13 @@ impl Behavior {
 }
 
 impl Curve {
+    /// The same keys, read as `play_as` says.
+    pub fn with_play_as(&self, play_as: PlayAs) -> Curve {
+        Curve {
+            play_as,
+            ..self.clone()
+        }
+    }
     pub fn is_empty(&self) -> bool {
         self.keys.is_empty()
     }
@@ -482,7 +527,14 @@ impl Curve {
         // #1215: the segment is a step when the LATER key's incoming side
         // is Stepped (hold A's value, jump at B). A Stepped outgoing side on
         // its own changes nothing but its own slope (flat).
-        if self.stepped || b.slope_in == Slope::Stepped {
+        if self.stepped || self.play_as == PlayAs::Stepped {
+            return a.value;
+        }
+        if self.play_as == PlayAs::Linear {
+            let along = (t - a.time).seconds() / (b.time - a.time).seconds();
+            return a.value + (b.value - a.value) * along;
+        }
+        if b.slope_in == Slope::Stepped {
             return a.value;
         }
         let h = (b.time - a.time).seconds();
@@ -551,6 +603,11 @@ impl Curve {
         let prev = i.checked_sub(1).map(|j| &keys[j]);
         let next = keys.get(i + 1);
         let rate = |a: &Key, b: &Key| (b.value - a.value) / (b.time - a.time).seconds();
+        let slope = match self.play_as {
+            PlayAs::Curve => slope,
+            PlayAs::Linear => Slope::Linear,
+            PlayAs::Stepped => Slope::Stepped,
+        };
         match slope {
             Slope::Flat | Slope::Stepped => 0.,
             Slope::Manual => {

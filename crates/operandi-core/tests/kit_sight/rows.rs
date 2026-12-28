@@ -188,6 +188,14 @@ const SIGHT: &[Sight] = &[
         anchor: ("crates/operandi-core/src/anim/anim_commands.rs", "\"playing\""),
     },
     Sight {
+        state: "Current actor, its active action and pose",
+        read: "operandi.actor.query",
+        hear: &[],
+        change: "operandi.action.activate",
+        gap: "No event. The actor itself is picked with operandi.actor.current.",
+        anchor: ("crates/operandi-core/src/anim/actors/mod.rs", "pub struct Actors"),
+    },
+    Sight {
         state: "The timeline's sound",
         read: "operandi.audio.query",
         hear: &[],

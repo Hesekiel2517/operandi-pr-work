@@ -36,7 +36,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The group tag value that marks a render pass group.
 const PASS_GROUP_TYPE: &str = "render";
 /// The item type of a pass.
-const PASS_KIND: &str = "actionclip";
+pub(super) const PASS_KIND: &str = "actionclip";
 /// The graph a group's channels are linked on (as channel sets, LCS-04).
 const CHANNEL_GRAPH: &str = "chanGroups";
 /// The graph a group's items are linked on (LCS-11).
@@ -139,13 +139,17 @@ fn layer_of<'a>(
     }
 }
 
-/// The group's passes: `actionclip` items it links to, in link order,
-/// then those that link to it, in file order.
-fn passes_of<'a>(items: &'a BTreeMap<u32, RawItem>, group: &RawItem) -> Vec<&'a RawItem> {
+/// The group's items of `kind`: those it links to, in link order, then
+/// those that link to it, in file order.
+pub(super) fn linked_items<'a>(
+    items: &'a BTreeMap<u32, RawItem>,
+    group: &RawItem,
+    kind: &str,
+) -> Vec<&'a RawItem> {
     let mut linked: Vec<(u32, u32)> = group
         .links
         .iter()
-        .filter(|(_, t, _)| items.get(t).is_some_and(|i| i.kind == PASS_KIND))
+        .filter(|(_, t, _)| items.get(t).is_some_and(|i| i.kind == kind))
         .map(|(_, t, ordinal)| (*ordinal, *t))
         .collect();
     linked.sort_by_key(|(ordinal, _)| *ordinal);
@@ -157,7 +161,7 @@ fn passes_of<'a>(items: &'a BTreeMap<u32, RawItem>, group: &RawItem) -> Vec<&'a 
         .collect();
     let mut back: Vec<&RawItem> = items
         .values()
-        .filter(|i| i.kind == PASS_KIND && !seen.contains(&i.id))
+        .filter(|i| i.kind == kind && !seen.contains(&i.id))
         .filter(|i| i.links.iter().any(|(_, t, _)| *t == group.id))
         .collect();
     back.sort_by_key(|i| i.order);
@@ -359,7 +363,10 @@ pub(super) fn plan(
                 items: members,
                 passes: Vec::new(),
             };
-            for clip in passes_of(items, raw).into_iter().take(MAX_PASSES) {
+            for clip in linked_items(items, raw, PASS_KIND)
+                .into_iter()
+                .take(MAX_PASSES)
+            {
                 let label = pass_name(clip);
                 let layer = layer_of(items, &layers, clip, &label);
                 let values = match layer {
@@ -378,8 +385,10 @@ pub(super) fn plan(
             plan.groups.push(group);
         }
     }
-    // The layers are read; the scene conversion doesn't need them.
-    extras.actions.passes.clear();
+    // The layers are read; the scene conversion needs them only for actors.
+    if !items.values().any(super::actor_import::is_actor) {
+        extras.actions.passes.clear();
+    }
     Ok(plan)
 }
 

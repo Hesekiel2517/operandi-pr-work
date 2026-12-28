@@ -554,6 +554,7 @@ impl Operandi {
         self.anim_dialog(ctx);
         // The timeline's and graph editor's one-value dialogs.
         self.timeline_dialog(ctx);
+        self.actors_dialog(ctx);
         self.graph_editor_window(ctx);
         self.channel_links_window(ctx);
         self.setup_outline(ctx);

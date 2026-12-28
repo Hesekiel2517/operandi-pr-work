@@ -222,6 +222,7 @@
     - [Cycles in the viewport](rendering/cycles-viewport.md)
     - [Rendering with Storm (Hydra)](rendering/hydra.md)
 - [Animation](animation/basics.md)
+    - [Actors, actions and poses](animation/actors-and-actions.md)
     - [Channel panel](animation/channel-panel.md)
     - [Channel status lights](animation/channel-status-lights.md)
     - [Channel Haul](animation/channel-haul.md)
