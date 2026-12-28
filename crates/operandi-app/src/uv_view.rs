@@ -1080,6 +1080,7 @@ impl Operandi {
                 space.proxy = None;
             }
             self.hold_pointer();
+            self.twist_bevel_turn = None;
             Drag::Tool {
                 handle,
                 start: at,
@@ -1455,7 +1456,7 @@ impl Operandi {
     /// the values the tool had at the press (`base`).
     #[allow(clippy::too_many_arguments)]
     fn uv_drag_params(
-        &self,
+        &mut self,
         r: Rect,
         uv: &UvView,
         handle: Handle,
@@ -1475,6 +1476,15 @@ impl Operandi {
         if let Some(space) = out.uv.as_mut() {
             space.grid_snap = self.snapping.enabled.then_some(0.1);
         }
+        let turning = matches!(
+            (tool, handle),
+            (Tool::Rotate, _) | (Tool::Transform, Handle::Ring)
+        );
+        let swept = if turning {
+            self.swept_turn(a - centre, b - centre)
+        } else {
+            0.
+        };
         let turn = |out: &mut operandi_core::Parameters, degrees: f64| {
             let degrees = if step {
                 self.handle_preferences.round_to_snap_angle(degrees)
@@ -1485,13 +1495,6 @@ impl Operandi {
                 Tool::Rotate => out.delta.z = base.delta.z + degrees,
                 _ => out.rotation_delta.z = base.rotation_delta.z + degrees,
             }
-        };
-        let angle = || {
-            let (u, v) = (a - centre, b - centre);
-            if u.length() < 1e-12 || v.length() < 1e-12 {
-                return 0.;
-            }
-            v.y.atan2(v.x).to_degrees() - u.y.atan2(u.x).to_degrees()
         };
         let scale_by = |out: &mut operandi_core::Parameters, f: DVec2| {
             let f = f.max(DVec2::splat(1e-3));
@@ -1528,7 +1531,7 @@ impl Operandi {
             }
             (Tool::Move | Tool::Transform, Handle::MoveU) => out.delta.x = base.delta.x + offset.x,
             (Tool::Move | Tool::Transform, Handle::MoveV) => out.delta.y = base.delta.y + offset.y,
-            (Tool::Rotate, _) | (Tool::Transform, Handle::Ring) => turn(&mut out, angle()),
+            (Tool::Rotate, _) | (Tool::Transform, Handle::Ring) => turn(&mut out, swept),
             (Tool::Scale | Tool::Transform, Handle::ScaleU) => {
                 scale_by(&mut out, DVec2::new(ratio(0), 1.))
             }
