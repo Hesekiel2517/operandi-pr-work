@@ -7776,8 +7776,8 @@ mod tests {
         let last = |l: &Look| {
             let b = l.bytes();
             // The glass row, before the plain map, curvature, two Advanced
-            // rows and the colour space row.
-            const GLASS_ROW_FROM_END: usize = 6 * 16;
+            // rows, the colour space row and the falloff and weight colours.
+            const GLASS_ROW_FROM_END: usize = (6 + crate::gpu_scene::TINT_ROWS) * 16;
             f32::from_le_bytes(b[b.len() - GLASS_ROW_FROM_END..][..4].try_into().unwrap())
         };
         assert_eq!(last(&with(Style::Advanced)), 1.);
