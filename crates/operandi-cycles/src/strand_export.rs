@@ -50,6 +50,11 @@ pub(crate) fn strand_keys(mesh: &Mesh, index: usize) -> Option<Vec<[f32; 4]>> {
         .zip(&radii)
         .map(|(p, r)| [p.x as f32, p.y as f32, p.z as f32, *r as f32])
         .collect();
+    // A curve that draws fewer than two points has no strand to send
+    // (a closed two-point Bezier, or Start+End Control on two points).
+    if keys.len() < 2 {
+        return None;
+    }
     if closed {
         keys.push(keys[0]);
     }
