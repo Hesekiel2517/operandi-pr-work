@@ -4,7 +4,7 @@
 //! gesture is the person's own, so the tool's work is kept as its own undo
 //! step, the gesture runs, and the tool starts again on what is selected
 //! now, as core's `tool_yield.rs` does for commands. A task that can't be
-//! set aside (a Pen draft, a tool preset) still refuses, and the graph says
+//! set aside (a Pen draft, most tool presets) still refuses, and the graph says
 //! why (Sylvain's QA, 2026-12-27: nodes jumped back with no reason shown).
 use crate::*;
 use operandi_core::command_registry;
@@ -13,8 +13,9 @@ use operandi_core::command_registry;
 pub(crate) enum ToolAside {
     /// No tool in the way.
     Free,
-    /// Set aside: what starts it again.
-    Aside(Box<Command>),
+    /// Set aside: what starts it again, and the falloff a tool preset had
+    /// (Soft Drag's circle size), which starting it would reset.
+    Aside(Box<Command>, Option<Falloff>),
     /// It couldn't be set aside: the lines are refused.
     InTheWay,
 }
@@ -49,11 +50,14 @@ impl Operandi {
         let Some(restart) = self.editor.restart_command() else {
             return ToolAside::InTheWay;
         };
+        let falloff = matches!(restart, Command::ActivatePreset(_))
+            .then_some(self.editor.spatial_falloff)
+            .flatten();
         self.run(Command::Drop);
         if self.editor.session.has_active_task() {
             return ToolAside::InTheWay;
         }
-        ToolAside::Aside(Box::new(restart))
+        ToolAside::Aside(Box::new(restart), falloff)
     }
 
     /// Starts the tool set aside again, keeping what the lines reported;
@@ -62,9 +66,11 @@ impl Operandi {
     pub(crate) fn graph_tool_back(&mut self, aside: ToolAside) {
         match aside {
             ToolAside::Free => {}
-            ToolAside::Aside(restart) => {
+            ToolAside::Aside(restart, falloff) => {
                 let (status, failure) = (self.status.clone(), self.last_failure.take());
-                self.run(*restart);
+                if self.run_ok(*restart) && falloff.is_some() {
+                    self.editor.spatial_falloff = falloff;
+                }
                 self.status = status;
                 self.last_failure = failure;
             }

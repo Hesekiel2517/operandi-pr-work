@@ -48,6 +48,14 @@ impl PartialEq for PaintImages {
     }
 }
 
+impl PaintImages {
+    /// True when both hold the very same pictures, whatever their masks
+    /// (which no render shows).
+    pub fn same_pictures(&self, other: &Self) -> bool {
+        same_buffers(&self.buffers, &other.buffers)
+    }
+}
+
 /// The same keys holding the very same buffers.
 fn same_buffers<T>(a: &BTreeMap<u64, Arc<T>>, b: &BTreeMap<u64, Arc<T>>) -> bool {
     a.len() == b.len()

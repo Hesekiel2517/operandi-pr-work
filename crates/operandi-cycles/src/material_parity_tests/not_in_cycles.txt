@@ -62,7 +62,6 @@ Picture on Vector Displacement
 Picture: Antialiasing
 Picture: Antialiasing Strength
 Picture: Minimum Spot
-Projection Solid: Size
 Shader: Alpha Value
 Shader: Compute Shading
 Shader: Control Light Linking

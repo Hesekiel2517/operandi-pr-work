@@ -6,6 +6,10 @@
 //!   plain numbers;
 //! - the colour of a picture with one grey channel: 3Delight gives it as
 //!   red alone, a fifth as bright.
+//!
+//! And a colour in a named space is converted to the space the renderer
+//! works in: Arnold does it to a normal map's numbers too, which bends
+//! every normal a little. A vector is never converted.
 use super::network::{NetInput, NetNode, NetValue, Network};
 use std::path::Path;
 
@@ -17,6 +21,52 @@ pub(super) fn name_plain_numbers(net: &mut Network) {
     for i in net.inputs_mut().filter(|i| i.ty == "filename") {
         i.colorspace.get_or_insert_with(|| LINEAR.into());
     }
+}
+
+/// A normal map read as a colour of plain numbers is read as a vector, which
+/// no renderer converts. One mixed with others, or read with its alpha,
+/// stays a colour.
+pub fn normals_as_vectors(net: &mut Network) {
+    let from = |n: &NetNode| match n.inputs.iter().find(|i| i.name == "in").map(|i| &i.value) {
+        Some(NetValue::Node(name)) => Some((n.graph.clone(), name.clone())),
+        _ => None,
+    };
+    let at = |net: &Network, (graph, name): (Option<String>, String)| {
+        net.nodes
+            .iter()
+            .position(|n| n.graph == graph && n.name == name)
+    };
+    let mut read_as_vector = Vec::new();
+    for map in net.nodes.iter().filter(|n| n.id == "ND_normalmap_float") {
+        let Some(convert) = from(map).and_then(|n| at(net, n)) else {
+            continue;
+        };
+        if net.nodes[convert].id != "ND_convert_color3_vector3" {
+            continue;
+        }
+        let Some(picture) = from(&net.nodes[convert]).and_then(|n| at(net, n)) else {
+            continue;
+        };
+        let p = &net.nodes[picture];
+        let numbers = |i: &NetInput| i.colorspace.as_deref().is_none_or(|c| c == LINEAR);
+        if p.id == "ND_image_color3" && p.inputs.iter().all(numbers) {
+            read_as_vector.push((convert, picture));
+        }
+    }
+    for (convert, picture) in read_as_vector {
+        // Under the converting node's name, so what reads it still does.
+        let mut inputs = net.nodes[picture].inputs.clone();
+        for i in &mut inputs {
+            i.colorspace = None;
+            if i.name == "default" {
+                i.ty = "vector3".into();
+            }
+        }
+        let n = &mut net.nodes[convert];
+        n.id = "ND_image_vector3".into();
+        n.inputs = inputs;
+    }
+    super::network_simplify::prune(net);
 }
 
 /// The channels of the picture file at `path`, from the start of the file;
@@ -147,6 +197,45 @@ mod tests {
     <input name="in" type="color4" nodename="p" />
     <input name="index" type="integer" value="3" />
   </extract>"#;
+
+    #[test]
+    fn a_normal_map_is_read_as_a_vector() {
+        let nodes = |space: &str, picture: &str| {
+            format!(
+                r#"
+  <image name="c" type="color3"><input name="file" type="filename" value="g.png" {space} /></image>
+  <constant name="a" type="float"><input name="value" type="float" value="1" /></constant>
+  <mix name="m" type="color3">
+    <input name="fg" type="color3" nodename="c" />
+    <input name="bg" type="color3" value="0.5, 0.5, 1" />
+    <input name="mix" type="float" value="0.5" />
+  </mix>
+  <convert name="v" type="vector3"><input name="in" type="color3" nodename="{picture}" /></convert>
+  <normalmap name="n" type="vector3"><input name="in" type="vector3" nodename="v" /></normalmap>"#
+            )
+        };
+        let read = |space: &str, picture: &str| {
+            let text = nodes(space, picture);
+            let mut n = net(&text);
+            name_plain_numbers(&mut n);
+            // The map as the surface's normal.
+            let surface = n.terminal.clone();
+            let surface = n.nodes.iter_mut().find(|n| n.name == surface).unwrap();
+            surface.inputs[0] = input("geometry_normal", "vector3", NetValue::Node("n".into()));
+            normals_as_vectors(&mut n);
+            n
+        };
+        let n = read("", "c");
+        let v = node(&n, "v");
+        assert_eq!(v.id, "ND_image_vector3");
+        assert_eq!(v.inputs[0].colorspace, None);
+        assert!(n.nodes.iter().all(|n| n.name != "c"), "read once");
+        // An sRGB one needs its conversion, and a mixed one is a colour.
+        for (space, picture) in [(r#"colorspace="srgb_texture""#, "c"), ("", "m")] {
+            let n = read(space, picture);
+            assert_eq!(node(&n, "v").id, "ND_convert_color3_vector3");
+        }
+    }
 
     #[test]
     fn a_grey_picture_s_colour_is_its_red_three_times() {

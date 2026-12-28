@@ -1,14 +1,22 @@
 //! Patterns, gradients, graph layers and baked occlusion in Storm, against
 //! the values Operandi's own patterns give. Skipped where the Hydra helper
 //! isn't built (kit_renderer_hydra_tests.rs).
+//!
+//! `OPERANDI_PATTERN_RENDERER=arnold` or `3delight` runs them in that
+//! renderer instead, where its kit is built (kit_renderer_arnold_tests.rs,
+//! kit_renderer_3delight_tests.rs). Use `--test-threads=1`: 3Delight's free
+//! licence draws one picture at a time.
 use super::kit_renderer_hydra_tests::{built_kit, storm, temp, view};
 use super::snapshot_bake_tests::add_layer;
 use super::*;
+use super::{kit_renderer_3delight_tests, kit_renderer_arnold_tests};
 use operandi_core::Mesh;
+use operandi_core::kit_render::KitRenderer;
 use operandi_core::procedural::{Pattern, Procedural, ProceduralKind};
 use operandi_core::process_occlusion::Occlusion;
 use operandi_core::shader_eval::{GeometryInput, NodeUse, PatternLookup};
 use operandi_core::shader_tree::{TextureEffect, TextureSource};
+use std::path::Path;
 use std::sync::Arc;
 
 const SIZE: [u32; 2] = [160, 120];
@@ -69,11 +77,28 @@ pub(super) fn uv_square(half: f64, z: f64) -> Mesh {
     mesh
 }
 
-/// `scene` in Storm with surface `p` on every mesh (or its own without one),
-/// and the render's notes.
+/// The renderer `OPERANDI_PATTERN_RENDERER` names, Storm without it; `None`
+/// where its kit isn't built. Its files go in `caches`.
+fn renderer(caches: &Path) -> Option<KitRenderer> {
+    match std::env::var("OPERANDI_PATTERN_RENDERER").as_deref() {
+        Ok("arnold") => {
+            let kits = kit_renderer_arnold_tests::kit_with_arnold()?;
+            Some(kit_renderer_arnold_tests::arnold(&kits, caches))
+        }
+        Ok("3delight") => {
+            let kits = kit_renderer_3delight_tests::kit_with_3delight()?;
+            Some(kit_renderer_3delight_tests::delight(&kits, caches))
+        }
+        Ok("storm") | Err(_) => Some(storm(&built_kit()?, caches)),
+        Ok(other) => panic!("OPERANDI_PATTERN_RENDERER: no renderer {other}"),
+    }
+}
+
+/// `scene` in that renderer with surface `p` on every mesh (or its own
+/// without one), and the render's notes.
 fn drawn(tag: &str, scene: &Scene, p: Option<&Principled>) -> Option<(Image, Vec<String>)> {
-    let kits = built_kit()?;
     let dir = temp(tag);
+    let renderer = renderer(&dir.join("caches"))?;
     let mut meshes = scene_meshes(scene).unwrap();
     for m in &mut meshes {
         let own = m.principled.take();
@@ -82,7 +107,7 @@ fn drawn(tag: &str, scene: &Scene, p: Option<&Principled>) -> Option<(Image, Vec
     let settings = final_settings(scene, SIZE[0], SIZE[1], view(), &[]);
     let control = RenderControl::default();
     let image = kit_renderer::render(
-        &storm(&kits, &dir.join("caches")),
+        &renderer,
         snapshot::prepare(scene, &meshes, &settings, &["combined".to_owned()]),
         &meshes,
         &settings,
@@ -116,28 +141,84 @@ fn samples(image: &Image) -> Vec<([f64; 3], [f64; 3])> {
     out
 }
 
-/// Checks that `want` is drawn at nearly every sample: Storm smooths the
-/// edges, so a few may be on one.
-fn assert_drawn(what: &str, image: &Image, want: impl Fn([f64; 3]) -> f64) {
+/// How a renderer mixes what is around a pixel into it.
+#[derive(Clone, Copy)]
+enum Softness {
+    /// Storm: what is in its middle.
+    Middle,
+    /// Arnold: the mean over the pixel. An edge between black and white is
+    /// 0 half a pixel before it and 1 half a pixel after.
+    Pixel,
+    /// 3Delight: a bell curve `DELIGHT_SPREAD` wide.
+    Bell,
+}
+
+/// In pixels, from the edge between black and white 3Delight drew: 0.13,
+/// 0.47 and 0.86 at half a pixel before it, on it and half after.
+const DELIGHT_SPREAD: f64 = 0.46;
+
+fn softness() -> Softness {
+    match std::env::var("OPERANDI_PATTERN_RENDERER").as_deref() {
+        Ok("3delight") => Softness::Bell,
+        Ok("arnold") => Softness::Pixel,
+        _ => Softness::Middle,
+    }
+}
+
+/// `want` at `at` on the wall, as a renderer that is `soft` shows it.
+fn smoothed(want: impl Fn([f64; 3]) -> f64, [x, y, z]: [f64; 3], soft: Softness) -> f64 {
+    /// Steps each way from the middle.
+    const REACH: i32 = 15;
+    let reach = f64::from(REACH);
+    // How far the last step is, in pixels, and what a step weighs.
+    let (far, bell) = match soft {
+        Softness::Middle => return want([x, y, z]),
+        Softness::Pixel => (0.5 * reach / (reach + 0.5), 0.),
+        Softness::Bell => (3. * DELIGHT_SPREAD, 0.5 / DELIGHT_SPREAD.powi(2)),
+    };
+    let pixel = 2. * (EYE - FACE) * view().half_height_tan / f64::from(SIZE[1]);
+    let (mut total, mut weight) = (0., 0.);
+    for i in -REACH..=REACH {
+        for j in -REACH..=REACH {
+            let [a, b] = [i, j].map(|k| f64::from(k) / reach * far);
+            let k = (-(a * a + b * b) * bell).exp();
+            total += k * want([x + a * pixel, y + b * pixel, z]);
+            weight += k;
+        }
+    }
+    total / weight
+}
+
+/// What is wrong where `want` isn't drawn at nearly every sample: Storm
+/// smooths the edges, so a few may be on one.
+fn fault(what: &str, image: &Image, want: impl Fn([f64; 3]) -> f64) -> Option<String> {
+    let want = |at| smoothed(&want, at, softness());
     let all = samples(image);
     let off: Vec<_> = all
         .iter()
-        .map(|(at, got)| (want(*at), got[0]))
-        .filter(|(want, got)| (want - got).abs() > NEAR)
+        .map(|(at, got)| (*at, want(*at), got[0]))
+        .filter(|(_, want, got)| (want - got).abs() > NEAR)
         .collect();
-    assert!(
-        off.len() * 20 <= all.len(),
-        "{what}: {} of {} are off: {:?}",
-        off.len(),
-        all.len(),
-        &off[..off.len().min(5)]
-    );
     let values = || all.iter().map(|(at, _)| want(*at));
     let (low, high) = (
         values().fold(f64::MAX, f64::min),
         values().fold(f64::MIN, f64::max),
     );
     assert!(high - low > 0.2, "{what} is flat here: a test of nothing");
+    (off.len() * 20 > all.len()).then(|| {
+        format!(
+            "{what}: {} of {} are off: {:.3?}",
+            off.len(),
+            all.len(),
+            &off[..off.len().min(5)]
+        )
+    })
+}
+
+fn assert_drawn(what: &str, image: &Image, want: impl Fn([f64; 3]) -> f64) {
+    if let Some(fault) = fault(what, image, want) {
+        panic!("{fault}");
+    }
 }
 
 /// The world position, a metre to a step.
@@ -158,6 +239,7 @@ fn patterned(kind: ProceduralKind) -> (Pattern, Expr) {
 
 #[test]
 fn storm_draws_patterns_as_operandi_works_them_out() {
+    let mut faults = Vec::new();
     for kind in [
         ProceduralKind::Checker,
         ProceduralKind::Grid,
@@ -168,17 +250,21 @@ fn storm_draws_patterns_as_operandi_works_them_out() {
         let Some((image, notes)) = drawn("pattern", &wall(), Some(&glowing(e))) else {
             return;
         };
-        assert!(notes.is_empty(), "{kind:?}: {notes:?}");
-        assert_drawn(&format!("{kind:?}"), &image, |at| {
+        if !notes.is_empty() {
+            faults.push(format!("{kind:?}: {notes:?}"));
+        }
+        faults.extend(fault(&format!("{kind:?}"), &image, |at| {
             pattern.value(2, at).clamp(0., 1.)
-        });
+        }));
     }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
 
 /// These come from random numbers: renders draw Cycles' and MaterialX's,
 /// the viewport its own (`Pattern::value`), so only the look can agree.
 #[test]
 fn storm_draws_random_patterns_as_light_and_as_varied() {
+    let mut faults = Vec::new();
     for kind in [
         ProceduralKind::Noise,
         ProceduralKind::Cellular,
@@ -200,16 +286,16 @@ fn storm_draws_random_patterns_as_light_and_as_varied() {
         let all = samples(&image);
         let want = look(
             all.iter()
-                .map(|(at, _)| pattern.value(2, *at).clamp(0., 1.))
+                .map(|(at, _)| smoothed(|at| pattern.value(2, at).clamp(0., 1.), *at, softness()))
                 .collect(),
         );
         let got = look(all.iter().map(|(_, c)| c[0]).collect());
         let near = |a: f64, b: f64| (a - b).abs() < 0.12;
-        assert!(
-            near(got.0, want.0) && near(got.1, want.1) && got.1 > 0.02,
-            "{kind:?}: {got:?} {want:?} {notes:?}"
-        );
+        if !(near(got.0, want.0) && near(got.1, want.1) && got.1 > 0.02) {
+            faults.push(format!("{kind:?}: {got:.3?} {want:.3?} {notes:?}"));
+        }
     }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
 
 #[test]
@@ -332,10 +418,10 @@ fn storm_draws_a_masked_material_over_a_graph() {
     let Some((image, notes)) = drawn("covered-graph", &scene, Some(&p)) else {
         return;
     };
-    assert!(notes.is_empty(), "{notes:?}");
     assert_drawn("covered graph", &image, |at| {
         0.9 - 0.7 * checker.value(2, at).clamp(0., 1.)
     });
+    assert!(notes.is_empty(), "{notes:?}");
 }
 
 /// A MaterialX graph with surface `S`, given as text, and nodes for it:
@@ -454,6 +540,35 @@ fn storm_draws_baked_occlusion_darker_near_a_corner() {
         ring.iter().sum::<f64>() / ring.len() as f64
     };
     let (open, dark) = (between(1.1, 1.8), between(0.22, 0.4));
-    assert!(open > 0.97, "{open} {notes:?}");
-    assert!((0.3..0.9).contains(&dark), "{dark} {notes:?}");
+    let rings: Vec<String> = (2..18)
+        .map(|k| f64::from(k) / 10.)
+        .map(|near| format!("{near}: {:.3}", between(near, near + 0.1)))
+        .collect();
+    assert!(open > 0.97, "{open} {notes:?} {rings:?}");
+    assert!((0.3..0.9).contains(&dark), "{dark} {notes:?} {rings:?}");
+}
+
+/// What 3Delight 2.9.223 and Arnold 7.5.4.2 drew of the checker, near its
+/// edges.
+#[test]
+fn softness_explains_what_is_drawn_at_an_edge() {
+    let checker = Procedural::new(ProceduralKind::Checker).pattern;
+    let want = |at| checker.value(2, at).clamp(0., 1.);
+    // Arnold drew it between 0.2 and 0.9 (the graph layer).
+    let layer = |drawn: f64| (drawn - 0.2) / 0.7;
+    for (soft, x, drawn) in [
+        (Softness::Bell, -0.968, 0.941),
+        (Softness::Bell, -0.478, 0.107),
+        (Softness::Bell, 1.482, 0.848),
+        (Softness::Pixel, -0.478, layer(0.256)),
+        (Softness::Pixel, 1.482, layer(0.801)),
+    ] {
+        let got = smoothed(want, [x, 1.318, FACE], soft);
+        // 3Delight's is grainy: plain white came out 0.987 to 1.007.
+        let near = match soft {
+            Softness::Bell => NEAR + 0.01,
+            _ => 0.01,
+        };
+        assert!((got - drawn).abs() < near, "{x}: {got} {drawn}");
+    }
 }

@@ -133,10 +133,13 @@ fn plain_patterns() -> Vec<Pattern> {
         }
     }
     for (yarn_width, roundness) in [(0.6, 0.6), (0.9, 0.), (0.3, 1.), (0., 0.5)] {
-        out.push(Pattern::Weave {
-            yarn_width,
-            roundness,
-        });
+        for measured in [false, true] {
+            out.push(Pattern::Weave {
+                yarn_width,
+                roundness,
+                measured,
+            });
+        }
     }
     out.push(started(ProceduralKind::Ripples));
     out.push(Pattern::Ripples {

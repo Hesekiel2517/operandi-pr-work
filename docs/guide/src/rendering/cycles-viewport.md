@@ -51,6 +51,8 @@ The grid stays visible during navigation when **Show Grid** is on. Wire
 and tool handles return when the full-resolution picture for the settled
 camera arrives.
 
+Paint on an image shows after each brush stroke, before you save the image.
+
 Quick edits can also update live. During edits that take longer to prepare,
 the view uses regular shading and resumes Cycles when the edit settles.
 A final render takes priority and the viewport preview resumes afterwards.

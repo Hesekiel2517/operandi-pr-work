@@ -334,9 +334,36 @@ fn layer_opacity_repeat_and_scale_round_trip() {
     {
         l.repeat = [3., 2.];
     }
+    // Repeats and turns about the middle come back as they were (LTL-14).
+    for turn in [0., 30.] {
+        let mut e = e.clone();
+        for node in &mut e.scene.shader_tree.nodes {
+            if let NodeKind::Texture(t) = &mut node.kind
+                && let TextureSource::ImageMap { settings, .. } = &mut t.source
+            {
+                settings.brightness = 1.;
+            }
+        }
+        if let Some(crate::texture_locator::TextureItem::Locator(l)) =
+            &mut e.scene.item_mut(locator).unwrap().texture
+        {
+            l.repeat = [2., 2.];
+            l.uv_rotation = turn;
+        }
+        let (back, losses, xml) = round_trip(&e, group);
+        assert!(losses.is_empty(), "{losses:?}");
+        let near = |l: &crate::texture_locator::TextureLocator| {
+            l.measured && (l.repeat[0] - 2.).abs() < 1e-6 && (l.uv_rotation - turn).abs() < 1e-6
+        };
+        let mut locators = back.scene.items.iter().filter_map(|i| i.texture_locator());
+        assert!(locators.any(near), "{xml}");
+    }
+    e.scene.legacy_textures();
     let want = layers(&e.scene);
-    let (back, losses, xml) = round_trip(&e, group);
+    let (mut back, losses, xml) = round_trip(&e, group);
     assert!(losses.is_empty(), "{losses:?}");
+    // What reads the same either way comes back as new.
+    back.scene.legacy_textures();
     assert_eq!(layers(&back.scene), want, "{xml}");
     let repeats: Vec<[f64; 2]> = back
         .scene

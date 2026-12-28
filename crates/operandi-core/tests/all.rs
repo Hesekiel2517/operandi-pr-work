@@ -373,6 +373,8 @@ mod edge_chamfer_flat_ends;
 mod edge_chamfer_mitering;
 #[path = "edge_chamfer_pocket.rs"]
 mod edge_chamfer_pocket;
+#[path = "edge_chamfer_profile.rs"]
+mod edge_chamfer_profile;
 #[path = "edge_chamfer_stop.rs"]
 mod edge_chamfer_stop;
 #[path = "edge_commands.rs"]
@@ -1230,6 +1232,8 @@ mod poly_reduce_clean_spec;
 mod polygon_align_basic;
 #[path = "polygon_bevel_measured.rs"]
 mod polygon_bevel_measured;
+#[path = "polygon_bevel_weld_ring.rs"]
+mod polygon_bevel_weld_ring;
 #[path = "polygon_bevel_weld_segments.rs"]
 mod polygon_bevel_weld_segments;
 #[path = "polygon_collapse_basic.rs"]
@@ -1396,6 +1400,10 @@ mod sculpt_brush_engine;
 mod sculpt_feel_cases;
 #[path = "sculpt_selection.rs"]
 mod sculpt_selection;
+#[path = "section_cut_geometry.rs"]
+mod section_cut_geometry;
+#[path = "section_cut_items.rs"]
+mod section_cut_items;
 #[path = "select_more_walk.rs"]
 mod select_more_walk;
 #[path = "select_ops_keep_tool.rs"]

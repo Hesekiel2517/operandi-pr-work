@@ -282,6 +282,33 @@ export PYO3_CONFIG_FILE OPERANDI_PYTHON_BUILD_HOME
 
 step "fmt"
 "$CARGO_BIN" fmt --check
+# The Hydra helper (Storm, and 3Delight and Arnold when their kits are next
+# to the checkouts), built from this commit: its tests skip themselves and
+# count as passed without it (issue 2696). Only a small CMake build; it uses
+# the library pack Cycles was built with, from here or the main checkout.
+case "$QUICK $SCOPE " in
+1*) ;;
+*--workspace* | *"-p operandi-cycles "*)
+    step "Hydra helper"
+    if [ -z "${OPERANDI_LIBRARY_PACK:-}" ]; then
+        for root in "$PWD" "$SRC" "$MAIN"; do
+            for pack in "$root"/development/cycles/src/lib/*/usd; do
+                [ -d "$pack" ] || continue
+                OPERANDI_LIBRARY_PACK=$(dirname "$pack")
+                break 2
+            done
+        done
+        export OPERANDI_LIBRARY_PACK="${OPERANDI_LIBRARY_PACK:-}"
+    fi
+    if [ -n "$OPERANDI_LIBRARY_PACK" ]; then
+        scripts/build-hydra-helper.sh
+    else
+        # Not last time's helper either: it isn't this commit's.
+        rm -rf development/hydra/kit
+        echo "merge-check: WARNING, no library pack (scripts/build-cycles.sh): the Hydra tests are SKIPPED."
+    fi
+    ;;
+esac
 # No new area link against the flow (docs/AREA_DEPENDENCIES.md); the same
 # strict check CI runs. Seconds, and it keeps a merge train honest.
 step "area dependencies"

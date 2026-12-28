@@ -50,9 +50,10 @@ pub(super) fn standard(scene: &Scene, p: &Principled, name: &str) -> Result<Stan
         Ok(None) | Err(_) => {
             let (mut net, left_out) = network::renderer_network(scene, &clear_as_opacity(p), name)?;
             network_simplify::no_alpha_is_solid(&mut net, &|picture| {
-                file(picture).is_some_and(|p| network_simplify::has_no_alpha(Path::new(&p)))
+                file(picture).is_some_and(|p| network_simplify::covers_everything(Path::new(&p)))
             });
             network_simplify::simplify(&mut net);
+            network_pictures::normals_as_vectors(&mut net);
             (net, left_out)
         }
     };

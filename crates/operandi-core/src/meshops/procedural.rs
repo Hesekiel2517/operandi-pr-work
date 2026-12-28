@@ -181,6 +181,10 @@ pub enum Pattern {
     Weave {
         yarn_width: f64,
         roundness: f64,
+        /// Yarns shaped as the reference was measured (LTL-61). Off in
+        /// scenes saved before the marker, which keep their look.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        measured: bool,
     },
     /// Stripy directional noise in the plane perpendicular to the axis
     /// (type val.noise.gabor). Brightness and Contrast replace Bias/Gain.
@@ -277,6 +281,7 @@ impl Procedural {
             ProceduralKind::Weave => Pattern::Weave {
                 yarn_width: 0.6,
                 roundness: 0.6,
+                measured: true,
             },
             ProceduralKind::GaborNoise => Pattern::Gabor {
                 orientation: 45.,
@@ -470,6 +475,7 @@ impl Procedural {
             Pattern::Weave {
                 yarn_width,
                 roundness,
+                ..
             } => {
                 out.push(("Yarn Width", Percent(yarn_width)));
                 out.push(("Roundness", Percent(roundness)));
@@ -760,9 +766,11 @@ impl Pattern {
             Pattern::Weave {
                 yarn_width,
                 roundness,
+                measured,
             } => {
                 out[2] = *yarn_width as f32;
                 out[3] = *roundness as f32;
+                out[4] = if *measured { 1. } else { 0. };
                 7
             }
             Pattern::Gabor {
@@ -928,9 +936,11 @@ impl Pattern {
             Pattern::Weave {
                 yarn_width,
                 roundness,
+                measured,
             } => {
                 let [u, v] = in_plane(axis, p);
-                1. - weave_shade(u, v, *yarn_width, *roundness)
+                let shade = if *measured { yarn_height } else { weave_shade };
+                1. - shade(u, v, *yarn_width, *roundness)
             }
             Pattern::Gabor {
                 orientation,
@@ -1220,6 +1230,31 @@ fn hex_centre(u: f64, v: f64) -> [f64; 2] {
         b
     };
     [u - g[0], v - g[1]]
+}
+
+/// Yarns to a unit in the measured weave, each way.
+pub(crate) const YARNS: f64 = 2.;
+
+/// How high the measured weave's top yarn lies at (u, v), 0 in a gap
+/// (LTL-61): plain over-under, each yarn rising and falling along a cosine.
+/// The upright yarn is on top in the cell that starts at (0, 0).
+pub fn yarn_height(u: f64, v: f64, width: f64, roundness: f64) -> f64 {
+    let (u, v) = (u * YARNS, v * YARNS);
+    // `across` the yarn from the cell's edge, `along` it; `over` is 1 where
+    // even cells of `along` lie on top.
+    let yarn = |across: f64, along: f64, over: f64| {
+        let cell = across.floor();
+        let t = (across - cell - 0.5).abs() / (width * 0.5).max(1e-6);
+        if t >= 1. {
+            return 0.;
+        }
+        let odd = cell - 2. * (cell * 0.5).floor();
+        let wave = over * (1. - 2. * odd) * (std::f64::consts::PI * along).sin();
+        let s = ((t - (1. - roundness)) / roundness.max(1e-6)).max(0.);
+        let edge = 1. - (1. - s * s).max(0.).sqrt();
+        0.75 + 0.25 * wave - roundness * width * edge
+    };
+    yarn(u, v, 1.).max(yarn(v, u, -1.)).max(0.)
 }
 
 /// The weave's shading at (u, v): 0 in a gap, else the top yarn's profile
@@ -1709,6 +1744,7 @@ mod stage4_tests {
         let weave = |w, r| Pattern::Weave {
             yarn_width: w,
             roundness: r,
+            measured: false,
         };
         let flat = weave(0.6, 0.);
         // Yarn centres are yarn (zone 1); cell corners are gaps.
@@ -2121,8 +2157,10 @@ mod layer_tests {
             }
         });
         assert!((at(&e, [0.3, 0.6, 7.], [0.; 2]) - 0.5).abs() < 1e-9);
-        // UV Map: (U × repeat U, V × repeat V); UV Rotation and tiling
-        // don't apply.
+        // UV Map in an older scene: (U × repeat U, V × repeat V); UV
+        // Rotation and tiling don't apply (as measured:
+        // shader_eval/measured_tests.rs).
+        e.scene.legacy_textures();
         change(&mut e, id, |n| {
             procedural(n).pattern = Pattern::Checker {
                 kind: CheckerType::Square,

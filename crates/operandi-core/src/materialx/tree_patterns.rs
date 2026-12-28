@@ -22,9 +22,9 @@ use super::tree_library::{self, G, S, f};
 use crate::Result;
 use crate::procedural::{
     CellularType, CheckerType, DotsType, GridType, MAX_OCTAVES, MAX_SOURCES, NoiseSettings,
-    NoiseType, POISSON_RANDOMNESS, Pattern, poisson_scale, ripple_source,
+    NoiseType, POISSON_RANDOMNESS, Pattern, YARNS, poisson_scale, ripple_source,
 };
-use std::f64::consts::{SQRT_2, TAU};
+use std::f64::consts::{PI, SQRT_2, TAU};
 
 /// How far a ramp's straight pieces may stray from its table, as a part of
 /// the table's range: half a step of an 8-bit colour.
@@ -381,7 +381,11 @@ fn pattern_value(g: &mut G, pattern: &Pattern, axis: u8) -> S {
         Pattern::Weave {
             yarn_width,
             roundness,
-        } => weave(g, *yarn_width, *roundness, axis),
+            measured,
+        } => {
+            let shade = if *measured { yarns } else { weave };
+            shade(g, *yarn_width, *roundness, axis)
+        }
         Pattern::Gabor { .. } => unreachable!("Gabor Noise has no standard form"),
     }
 }
@@ -816,6 +820,44 @@ fn weave(g: &mut G, width: f64, roundness: f64, axis: u8) -> S {
     let odd = g.modulo(sum, 2.);
     let shade = g.cond("ifgreater", "float", odd, f(0.5), v_over, h_over);
     g.sub(f(1.), shade)
+}
+
+/// 1 − `yarn_height`.
+fn yarns(g: &mut G, width: f64, roundness: f64, axis: u8) -> S {
+    let half = (width * 0.5).max(1e-6);
+    let round = roundness.max(1e-6);
+    // The yarns side by side along coordinate `k`: `over` is 1 where even
+    // ones lie on top.
+    let yarn = |g: &mut G, k: usize, over: f64| {
+        let across = g.plane(axis, k, YARNS, 0.);
+        let cell = g.unary("floor", across.clone());
+        let t = g.off_middle(across);
+        let t = g.unary("absval", t);
+        let t = g.mul(t, f(1. / half));
+        let on = g.cond("ifgreatereq", "float", t.clone(), f(1.), f(0.), f(1.));
+        let odd = g.modulo(cell, 2.);
+        let side = g.line(odd, -2. * over, over);
+        let along = g.plane(axis, 1 - k, YARNS * PI, 0.);
+        let swing = g.unary("sin", along);
+        let wave = g.mul(side, swing);
+        // The part of the yarn that rounds off toward its edge.
+        let s = g.line(t, 1. / round, (roundness - 1.) / round);
+        let s = g.op("max", s, f(0.));
+        let sq = g.op("power", s, f(2.));
+        let rest = g.sub(f(1.), sq);
+        let rest = g.op("max", rest, f(0.));
+        let tube = g.unary("sqrt", rest);
+        let drop = roundness * width;
+        let body = g.line(tube, drop, 0.75 - drop);
+        let wave = g.mul(wave, f(0.25));
+        let height = g.add(body, wave);
+        g.mul(on, height)
+    };
+    let upright = yarn(g, 0, 1.);
+    let flat = yarn(g, 1, -1.);
+    let top = g.op("max", upright, flat);
+    let top = g.op("max", top, f(0.));
+    g.sub(f(1.), top)
 }
 
 /// `Pattern::cell_random`: three randoms for the cell the point is in;

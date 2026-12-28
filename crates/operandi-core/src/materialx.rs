@@ -27,7 +27,7 @@ pub mod export;
 pub mod from_cycles;
 pub mod graph;
 #[cfg(test)]
-mod graph_eval;
+pub(crate) mod graph_eval;
 pub mod graph_surface;
 pub mod import;
 #[cfg(test)]

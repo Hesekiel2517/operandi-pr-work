@@ -3,7 +3,6 @@
 # --update, which only lowers or removes lines. Never add a line or raise a
 # number: split the function instead (CONTRIBUTING.md, "Code style").
 # Format: <max code lines> <file> <fn name>, sorted by file.
-186 crates/operandi-app/src/anim/timeline.rs ruler
 163 crates/operandi-app/src/commands/command.rs command_tool_attr
 190 crates/operandi-app/src/commands/command_handlers.rs menu_commands
 269 crates/operandi-app/src/commands/command_handlers.rs tables
@@ -108,7 +107,6 @@
 210 crates/operandi-core/src/slicing/drill.rs drill_pieces
 239 crates/operandi-core/src/slicing/path_slice.rs path_cut
 163 crates/operandi-core/src/slicing/slice.rs edge_slice_geometry
-154 crates/operandi-core/src/subdivision/patches.rs new
 194 crates/operandi-core/src/uv/uv_charts.rs charts
 163 crates/operandi-core/src/uv/uv_peel.rs peel_mesh
 198 crates/operandi-cycles/src/lib.rs scene_lights

@@ -15,6 +15,8 @@
 //   /Prototypes/P<i>             (class) meshes that have copies
 #include "stage.h"
 
+#include "arnold.h"
+#include "delight.h"
 #include "helper.h"
 
 #include <pxr/base/gf/rotation.h>
@@ -805,6 +807,12 @@ private:
         return TfToken("repeat");
     }
 
+    // What an image read adds to its UVs after repeat and rotation.
+    static GfVec2f offset_of(const JsObject& read) {
+        const std::vector<double> o = numbers_at(read, "offset");
+        return o.size() == 2 ? GfVec2f(float(o[0]), float(o[1])) : GfVec2f(0);
+    }
+
     // Texture coordinates for an image node: the UV set, through
     // place2d for repeat and rotation.
     void connect_uv(UsdShadeShader& img, const JsObject& read, const std::string& tag) {
@@ -819,13 +827,16 @@ private:
         }
         UsdShadeOutput uv_out = coords.CreateOutput(TfToken("out"), SdfValueTypeNames->Float2);
         const std::vector<double> t = numbers_at(read, "transform");
-        if (t.size() == 3 && (t[0] != 1 || t[1] != 1 || t[2] != 0)) {
+        const GfVec2f moved = offset_of(read);
+        if (t.size() == 3 && (t[0] != 1 || t[1] != 1 || t[2] != 0 || moved != GfVec2f(0))) {
             UsdShadeShader place = shader(tag + "_place", "ND_place2d_vector2");
             place.CreateInput(TfToken("texcoord"), SdfValueTypeNames->Float2).ConnectToSource(uv_out);
             // place2d divides by scale: repeating twice is scale 0.5.
             place.CreateInput(TfToken("scale"), SdfValueTypeNames->Float2)
                 .Set(GfVec2f(float(t[0] != 0 ? 1.0 / t[0] : 1.0), float(t[1] != 0 ? 1.0 / t[1] : 1.0)));
             place.CreateInput(TfToken("rotate"), SdfValueTypeNames->Float).Set(float(t[2]));
+            // place2d takes its offset away.
+            place.CreateInput(TfToken("offset"), SdfValueTypeNames->Float2).Set(-moved);
             uv_out = place.CreateOutput(TfToken("out"), SdfValueTypeNames->Float2);
         }
         img.CreateInput(TfToken("texcoord"), SdfValueTypeNames->Float2).ConnectToSource(uv_out);
@@ -850,12 +861,14 @@ private:
             .Set(TfToken(uv.empty() || uv == "default" ? "st" : primvar_for_uv(uv)));
         UsdShadeOutput st = reader.CreateOutput(TfToken("result"), SdfValueTypeNames->Float2);
         const std::vector<double> t = numbers_at(read, "transform");
-        if (t.size() == 3 && (t[0] != 1 || t[1] != 1 || t[2] != 0)) {
+        const GfVec2f moved = offset_of(read);
+        if (t.size() == 3 && (t[0] != 1 || t[1] != 1 || t[2] != 0 || moved != GfVec2f(0))) {
             UsdShadeShader place = shader(tag + "_st_transform", "UsdTransform2d");
             place.CreateInput(TfToken("in"), SdfValueTypeNames->Float2).ConnectToSource(st);
             place.CreateInput(TfToken("scale"), SdfValueTypeNames->Float2)
                 .Set(GfVec2f(float(t[0]), float(t[1])));
             place.CreateInput(TfToken("rotation"), SdfValueTypeNames->Float).Set(float(t[2]));
+            place.CreateInput(TfToken("translation"), SdfValueTypeNames->Float2).Set(moved);
             st = place.CreateOutput(TfToken("result"), SdfValueTypeNames->Float2);
         }
         tex.CreateInput(TfToken("st"), SdfValueTypeNames->Float2).ConnectToSource(st);
@@ -1076,6 +1089,9 @@ std::vector<UsdShadeMaterial> build_materials(const JsObject& json, const BuildO
             textured.push_back(name);
         }
         materials.push_back(b.material());
+        if (options.for_arnold) arnold_material(b.material());
+        out->uv_frames.push_back(options.for_3delight ? delight_material(b.material())
+                                                      : std::set<std::string>());
     }
     if (!approximate.empty()) {
         out->notes.push_back("Materials drawn simplified (they have layers with no standard "
@@ -1244,6 +1260,7 @@ bool build_meshes(const Snapshot& s, const std::vector<UsdShadeMaterial>& materi
                 *error = name + ": " + *error;
                 return false;
             }
+            if (bound) add_uv_frame(mesh, out->uv_frames[size_t(material)]);
             set_transform(mesh, transform_at(m, "transform"));
             if (bound) UsdShadeMaterialBindingAPI::Apply(mesh.GetPrim()).Bind(*bound);
             if (!camera_visible) mesh.MakeInvisible();
@@ -1259,6 +1276,7 @@ bool build_meshes(const Snapshot& s, const std::vector<UsdShadeMaterial>& materi
             *error = name + ": " + *error;
             return false;
         }
+        if (bound) add_uv_frame(mesh, out->uv_frames[size_t(material)]);
         if (bound) UsdShadeMaterialBindingAPI::Apply(mesh.GetPrim()).Bind(*bound);
         out->segment_colours[mesh.GetPath()] = segment;
         auto instance = [&](const SdfPath& at, const GfMatrix4d& transform) {
@@ -1348,6 +1366,7 @@ bool live_update_mesh(const Snapshot& update, const JsObject& m, size_t slot, Bu
     set_transform(mesh, transform_at(m, "transform"));
     const double material = number_at(m, "material", -1);
     if (material >= 0 && material < double(scene->materials.size())) {
+        add_uv_frame(mesh, scene->uv_frames[size_t(material)]);
         UsdShadeMaterialBindingAPI::Apply(mesh.GetPrim()).Bind(scene->materials[size_t(material)]);
     }
     bool camera_visible = true;

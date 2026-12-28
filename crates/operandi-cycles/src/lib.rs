@@ -24,6 +24,7 @@ mod outputs;
 mod overlaps;
 pub mod render_card;
 pub mod render_device;
+mod section_cut;
 pub mod snapshot;
 pub mod snapshot_bake;
 mod snapshot_displacement;
@@ -111,6 +112,11 @@ pub struct RenderMesh {
     /// What a texture bake knows of the triangles (bake.rs); empty in any
     /// other render. Cycles doesn't read it.
     pub bake: bake::BakeFaces,
+    /// Section Cuts leave it whole: its material's Clip Enable is off.
+    pub uncut: bool,
+    /// A Section Cut cut it or it is a cut face (section_cut.rs): its
+    /// points are other ones at another time.
+    pub section_cut: bool,
 }
 
 /// A mesh's places (and shapes) across an open shutter, for Cycles'
@@ -126,6 +132,24 @@ pub struct MeshMotion {
 }
 
 impl RenderMesh {
+    /// Everything but its points, polygons and what they hold.
+    pub(crate) fn clone_without_geometry(&self) -> Self {
+        Self {
+            shader: self.shader.clone(),
+            light_set: self.light_set,
+            light_membership: self.light_membership,
+            transform: self.transform,
+            name: self.name.clone(),
+            asset_name: self.asset_name.clone(),
+            material_name: self.material_name.clone(),
+            segment_color: self.segment_color,
+            random_id: self.random_id,
+            item_id: self.item_id,
+            principled: self.principled.clone(),
+            ..Default::default()
+        }
+    }
+
     /// The points in world space (`transform` applied).
     pub fn world_positions(&self) -> Vec<[f32; 3]> {
         let Some(m) = self.transform else {
@@ -3434,6 +3458,8 @@ pub fn light_meshes(scene: &Scene, render_level: bool) -> Result<Vec<RenderMesh>
                     item_id: item.id,
                     principled: None,
                     motion: MeshMotion::default(),
+                    uncut: false,
+                    section_cut: false,
                 });
             }
             LightKind::Mesh => {
@@ -3637,6 +3663,7 @@ fn scene_meshes_of(
         uv_output,
         render_level,
         bake,
+        section_cuts: scene.items.iter().any(|i| i.section_cut.is_some()),
     };
     let prototypes = if with_lights {
         mesh_light_prototypes(scene)
@@ -3649,6 +3676,16 @@ fn scene_meshes_of(
         out.extend(light_volumes(scene)?);
     }
     let lights_done = out.len();
+    // LP-30..32: the receiver light set of the item, or of its surfaces
+    // whose shader links lights of its own (shader item v1).
+    let lit_mesh = |item: u64, (p, mut r): surface_export::SurfaceGroup| {
+        let rule = p
+            .as_ref()
+            .map(|p| ShaderLightRule::of(&p.shader, scene))
+            .unwrap_or_default();
+        r.light_set = links.set_for(item, &rule);
+        r
+    };
     // G8 RP-4: a Replicator's copies (Mesh Instances in the evaluated
     // scene) are built once per prototype mesh and placed by their own
     // matrix; equal geometry keys then make the Cycles session instance
@@ -3704,20 +3741,14 @@ fn scene_meshes_of(
         let first = out.len();
         let groups = export.item_surfaces(item, world, shade_id);
         let surfaces = groups.len();
-        // LP-30..32: the receiver light set of the item, or of its
-        // surfaces whose shader links lights of its own (shader item v1).
         out.extend(
             groups
                 .into_iter()
                 .enumerate()
-                .map(|(surface, (p, mut r))| {
+                .map(|(surface, group)| {
+                    let mut r = lit_mesh(item.id, group);
                     r.shared_geometry =
                         Some(shared_geometry(item.mesh.stamp(), (surface, surfaces), &r));
-                    let rule = p
-                        .as_ref()
-                        .map(|p| ShaderLightRule::of(&p.shader, scene))
-                        .unwrap_or_default();
-                    r.light_set = links.set_for(item.id, &rule);
                     r.random_id = random_id;
                     r
                 })
@@ -3734,7 +3765,12 @@ fn scene_meshes_of(
             replicas.insert(replica_key, first..out.len());
         }
     }
-    let _ = lights_done;
+    // A texture bake goes over the whole surface.
+    if bake.is_none() {
+        let mut surfaces = out.split_off(lights_done);
+        section_cut::cut_meshes(&export, &mut surfaces, lit_mesh)?;
+        out.append(&mut surfaces);
+    }
     Ok(out)
 }
 
@@ -7664,7 +7700,8 @@ mod tests {
             .unwrap();
         assert_eq!(sh.ops[planar].a, loc as i32);
         assert_eq!(sh.ops[planar].mode, 2);
-        assert_eq!(sh.ops[planar].value, [0.5, 2.0, 3.0]);
+        // Planar has no repeats (LTL-14).
+        assert_eq!(sh.ops[planar].value, [0.5, 1.0, 1.0]);
         // A 1 m locator at the origin on an unmoved item: the identity.
         assert_eq!(
             sh.ops[loc].xform,
@@ -7690,9 +7727,14 @@ mod tests {
         );
         assert_eq!(sh.image_vectors, vec![tile as i32]);
         assert_eq!(sh.image_extensions, vec![tile_code(Tiling::Edge)]);
-        // Solid: an image shows nothing, so the plane renders its base.
+        // Solid: a picture shows as on Cubic (LTL-17). In older scenes it
+        // shows nothing, so the plane renders its base.
         set_projection(&mut e, locator, |l| l.projection = Projection::Solid);
         let sh = scene_meshes(&e.scene).unwrap()[0].shader.clone().unwrap();
+        assert!(!sh.images.is_empty());
+        let mut older = e.scene.clone();
+        older.legacy_textures();
+        let sh = scene_meshes(&older).unwrap()[0].shader.clone().unwrap();
         assert!(sh.images.is_empty());
         // A named UV map is the one the mesh exports.
         set_projection(&mut e, locator, |l| {
@@ -7857,10 +7899,12 @@ mod tests {
             let loc = sh.ops[pattern].a as usize;
             assert_eq!(sh.ops[loc].op, ShaderOp::LOCATOR);
             assert_eq!(sh.ops[pattern].xform[1], 2.0, "axis Z");
-            // Gabor and Poisson use Brightness/Contrast instead.
-            let bias = operandi_core::procedural::Procedural::new(*kind)
-                .brightness_contrast()
-                .is_none();
+            // Gabor and Poisson use Brightness/Contrast instead, and a new
+            // Weave its own measured curve (LTL-61b).
+            let bias = *kind != ProceduralKind::Weave
+                && operandi_core::procedural::Procedural::new(*kind)
+                    .brightness_contrast()
+                    .is_none();
             assert_eq!(
                 sh.ops
                     .iter()
@@ -8231,6 +8275,15 @@ mod tests {
                 Pattern::Weave {
                     yarn_width: 0.6,
                     roundness: 0.6,
+                    measured: false,
+                },
+            ),
+            (
+                ProceduralKind::Weave,
+                Pattern::Weave {
+                    yarn_width: 0.6,
+                    roundness: 0.6,
+                    measured: true,
                 },
             ),
         ];
@@ -10260,6 +10313,9 @@ mod snapshot_tests;
 
 #[cfg(test)]
 mod kit_renderer_3delight_match_tests;
+
+#[cfg(test)]
+mod kit_renderer_arnold_match_tests;
 
 #[cfg(test)]
 mod kit_renderer_3delight_tests;

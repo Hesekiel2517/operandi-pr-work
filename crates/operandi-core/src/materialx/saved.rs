@@ -192,6 +192,7 @@ fn reference_frames(frames: &[LocatorFrame]) -> Option<Vec<LocatorFrame>> {
                 world_to_box: mat4(f.id, 1),
                 normal_to_locator: mat3(f.id, 2),
                 normal_to_space: mat3(f.id, 3),
+                size: f.size,
                 front: f.front.map(|_| mat4(f.id, 4)),
                 dots: f.dots.clone(),
             })

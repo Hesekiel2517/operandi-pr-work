@@ -142,15 +142,15 @@ folder from a script, and `operandi.kit.disable id:delight` takes
 
 What to expect:
 
-- **Known issue:** 3Delight currently renders materials too shiny (a
-  bug in 3Delight's MaterialX shaders that ignores how reflective a
-  surface should be). It will look right once 3Delight's makers fix
-  it. The install and **Turn On Kit** dialogs
-  show the same note. Cycles shows the materials as they are.
-  3Delight's **Simple Lighting** row (under **Renderer Settings**)
-  hides the shine and renders faster, but only because it leaves out
-  reflections altogether: a metal turns black. Use it to check colours
-  and image maps, not for final pictures.
+- **Gloss, metals and clear coats** are worked out by Operandi's Hydra
+  kit, because 3Delight 2.9's own MaterialX shaders make every glossy
+  surface reflect all its light and every metal white. The strength
+  follows the material, close to Cycles but not exactly the same. The
+  **Turn On Kit** note about materials being too shiny is from before
+  this.
+- 3Delight's **Simple Lighting** row (under **Renderer Settings**) renders
+  faster because it leaves out reflections altogether: a metal turns
+  black. Use it to check colours and image maps, not for final pictures.
 - Materials render from their OpenPBR values, through 3Delight's own
   MaterialX shaders; image maps and light strengths match Cycles.
 - **Samples** on the Render item set 3Delight's shading samples (its
@@ -392,6 +392,12 @@ snapshot. To look at that stage:
 
 `OPERANDI_HYDRA_MATERIALX_IMAGES=0` makes Storm draw every material with
 image maps through the preview surface; `1` lifts the limit on their number.
+
+`OPERANDI_3DELIGHT_WORKAROUNDS=0` sends 3Delight the materials untouched,
+to see whether a newer 3Delight still needs the kit's help with gloss,
+metals, coats and normal maps.
+`OPERANDI_ARNOLD_WORKAROUNDS=0` does the same for Arnold's glow, picture
+colours and alpha.
 
 The kit's helper is its own program, `operandi-hydra`, under the Apache
 licence; it reads the snapshot described in [The render snapshot
