@@ -18,7 +18,8 @@
   `measured` marker sits on `TextureLocator`, `ImageSettings` and
   `Pattern::Weave`: on for new and imported things, off in any file without
   it. Placement and picture adjustments stay `Expr` trees, so the 3D view,
-  Cycles, OSL, MaterialX and bakes follow; only Weave has code per back end.
+  Cycles, OSL, MaterialX and bakes follow; only Weave has code
+  per back end (`tree_patterns.rs` `yarns` for Hydra and USD).
 - `Placement::of_picture` is where Solid becomes Cubic for pictures. Patterns
   read what a picture does (`pattern_reads`), so noise wraps with the tiling;
   on UV Map they also count in the locator's Size. Triplanar patterns keep

@@ -215,6 +215,7 @@ impl Expr {
         self.eval_inner(
             &ShadingPoint::default(),
             &|l, _| sample(l.image, l.filtering),
+            &no_attribute,
             true,
         )
     }
@@ -226,15 +227,26 @@ impl Expr {
         at: &ShadingPoint,
         sample: &dyn Fn(&ImageLookup, [f64; 2]) -> [f64; 4],
     ) -> [f64; 3] {
-        self.eval_inner(at, sample, false)
+        self.eval_inner(at, sample, &no_attribute, false)
+    }
+    /// [`Expr::eval_at`] on a mesh whose corner attributes are known:
+    /// `attribute` gives the RGBA of a named one at the point.
+    pub fn eval_with_attributes(
+        &self,
+        at: &ShadingPoint,
+        sample: &dyn Fn(&ImageLookup, [f64; 2]) -> [f64; 4],
+        attribute: &dyn Fn(&str) -> [f64; 4],
+    ) -> [f64; 3] {
+        self.eval_inner(at, sample, attribute, false)
     }
     fn eval_inner(
         &self,
         at: &ShadingPoint,
         sample: &dyn Fn(&ImageLookup, [f64; 2]) -> [f64; 4],
+        attribute: &dyn Fn(&str) -> [f64; 4],
         average: bool,
     ) -> [f64; 3] {
-        let ev = |e: &Expr| e.eval_inner(at, sample, average);
+        let ev = |e: &Expr| e.eval_inner(at, sample, attribute, average);
         match self {
             Expr::Pattern(_) if average => [0.5; 3],
             // Dots are far smaller than the surface: its average has none.
@@ -285,9 +297,12 @@ impl Expr {
                 let (a, b) = (ev(a), ev(b));
                 [0, 1, 2].map(|i| mode.apply(a[i], b[i], t))
             }
-            // A CPU point has no view or normal: facing the camera, at it;
-            // nor mesh attributes.
-            Expr::Geometry(_) | Expr::Attribute { .. } => [0.; 3],
+            // A CPU point has no view: facing the camera, at it.
+            Expr::Geometry(_) => [0.; 3],
+            Expr::Attribute { name, alpha } => {
+                let [r, g, b, a] = attribute(name);
+                if *alpha { [a; 3] } else { [r, g, b] }
+            }
             // A CPU point sees nothing around it.
             Expr::Occlusion { .. } => [1.; 3],
             Expr::Hsv {
@@ -464,6 +479,44 @@ impl Expr {
             }
         }
     }
+    /// Whether `test` holds for this value or any value it is made of.
+    pub fn any(&self, test: &dyn Fn(&Expr) -> bool) -> bool {
+        if test(self) {
+            return true;
+        }
+        match self {
+            Expr::Const(_)
+            | Expr::Locator(_)
+            | Expr::MeshUv { .. }
+            | Expr::Normal(_)
+            | Expr::Geometry(_)
+            | Expr::Attribute { .. }
+            | Expr::Occlusion { .. }
+            | Expr::LocatorIncidence(_)
+            | Expr::DistanceTo(_) => false,
+            Expr::ImageColor(l) | Expr::ImageAlpha(l) => l.vector.any(test),
+            Expr::Pattern(p) | Expr::CellRandom(p) => p.vector.any(test),
+            Expr::Hsv { of: a, .. }
+            | Expr::Dots { of: a, .. }
+            | Expr::Ramp { input: a, .. }
+            | Expr::Planar { of: a, .. }
+            | Expr::Wrap { of: a, .. }
+            | Expr::Probe { of: a, .. }
+            | Expr::FaceWeight { normal: a, .. }
+            | Expr::Facing(a, _)
+            | Expr::Falloff { of: a, .. }
+            | Expr::Tile(a, _)
+            | Expr::Inside(a, _)
+            | Expr::BiasGain(a, _, _)
+            | Expr::Luma(a)
+            | Expr::Channel(a, _)
+            | Expr::Gamma(a, _) => a.any(test),
+            Expr::HsvVary { color, random, .. } => color.any(test) || random.any(test),
+            Expr::Mix { fac, a, b, .. } => fac.any(test) || a.any(test) || b.any(test),
+            Expr::Func(c) => c.args.iter().any(|a| a.any(test)),
+            Expr::Nodes(n) => n.lowered.any(test),
+        }
+    }
     /// Images this value reads.
     pub fn images(&self, out: &mut Vec<u64>) {
         match self {
@@ -508,6 +561,11 @@ impl Expr {
             Expr::Nodes(n) => n.lowered.images(out),
         }
     }
+}
+
+/// A point on no mesh in particular: every attribute reads 0.
+fn no_attribute(_: &str) -> [f64; 4] {
+    [0.; 4]
 }
 
 /// A lookup's raw coordinates after an image extension, `None` where a

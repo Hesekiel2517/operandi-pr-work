@@ -943,8 +943,12 @@ mod mode_availability;
 mod morph_carry;
 #[path = "morph_influence.rs"]
 mod morph_influence;
+#[path = "morph_influence_speed_probe.rs"]
+mod morph_influence_speed_probe;
 #[path = "morph_maps.rs"]
 mod morph_maps;
+#[path = "morph_run.rs"]
+mod morph_run;
 #[path = "morph_speed_probe.rs"]
 mod morph_speed_probe;
 #[path = "motion_blur.rs"]

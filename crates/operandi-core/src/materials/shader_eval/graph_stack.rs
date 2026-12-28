@@ -21,6 +21,37 @@ pub struct GraphStack {
     pub coverage: Expr,
 }
 
+impl GraphStack {
+    /// The drivers the graph's surface reads. The others feed its
+    /// displacement only, which exports leave out.
+    pub fn surface_drivers(&self) -> std::collections::BTreeSet<usize> {
+        let mut todo: Vec<usize> = self
+            .flat
+            .feeding("Surface")
+            .map(|(n, _)| n)
+            .into_iter()
+            .collect();
+        let mut seen = HashSet::new();
+        let mut drivers = std::collections::BTreeSet::new();
+        while let Some(n) = todo.pop() {
+            if !seen.insert(n) {
+                continue;
+            }
+            drivers.extend(
+                self.flat.nodes[n]
+                    .values
+                    .iter()
+                    .filter_map(|(_, v)| match v {
+                        FlatValue::Driven(k) => Some(*k),
+                        _ => None,
+                    }),
+            );
+            todo.extend(self.flat.links.iter().filter(|l| l.to == n).map(|l| l.from));
+        }
+        drivers
+    }
+}
+
 /// One graph on its way into a [`GraphStack`].
 struct Part {
     flat: FlatGraph,

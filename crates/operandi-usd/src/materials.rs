@@ -9,6 +9,7 @@
 //! repeat and rotation). Anything UsdPreviewSurface can't express
 //! (procedural patterns, gradients, layered mixes of images) is written as
 //! its average value and noted.
+use operandi_core::materialx::baked;
 use operandi_core::shader_eval::{Expr, ImageLookup, Input, Mix, Principled};
 use operandi_core::texture_locator::Tiling;
 use std::collections::BTreeSet;
@@ -506,6 +507,9 @@ pub struct Collector<'s> {
     tree: std::borrow::Cow<'s, operandi_core::shader_tree::ShaderTree>,
     /// Each prim's surface, in `prims` order.
     pub surfaces: Vec<Principled>,
+    /// Per prim, the item whose own pictures its surface needs, if any: such
+    /// a surface is another material on another item.
+    pub items: Vec<Option<u64>>,
     pub prims: Vec<MaterialPrim>,
     names: BTreeSet<String>,
     pub notes: MaterialNotes,
@@ -515,6 +519,7 @@ impl<'s> Collector<'s> {
         Self {
             tree: scene.shading_tree(),
             surfaces: Vec::new(),
+            items: Vec::new(),
             prims: Vec::new(),
             names: BTreeSet::new(),
             notes: MaterialNotes::default(),
@@ -563,7 +568,9 @@ impl<'s> Collector<'s> {
                 locators: &locators,
             };
             let surface = self.tree.evaluate(&ctx).principled();
-            let m = match self.surfaces.iter().position(|s| *s == surface) {
+            let m = match (0..self.surfaces.len()).find(|&i| {
+                self.surfaces[i] == surface && self.items[i].is_none_or(|own| own == item.id)
+            }) {
                 Some(m) => m,
                 None => {
                     let tag = if key.0.is_empty() {
@@ -580,6 +587,8 @@ impl<'s> Collector<'s> {
                     self.names.insert(name.clone());
                     let mut prim = preview_surface(&surface, &name, &mut self.notes);
                     prim.tag = key.0.to_string();
+                    let own = baked::needs(&surface) == baked::Needs::PicturePerItem;
+                    self.items.push(own.then_some(item.id));
                     self.surfaces.push(surface);
                     self.prims.push(prim);
                     self.prims.len() - 1

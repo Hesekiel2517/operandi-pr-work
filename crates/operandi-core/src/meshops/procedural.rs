@@ -1142,18 +1142,35 @@ pub const GABOR_FREQUENCY: f64 = 32.;
 /// impulses of oriented Gaussian-windowed cosines, about -1..1. Bandwidth
 /// 0 aligns every kernel with Orientation; 1 orients them at random.
 pub fn gabor(u: f64, v: f64, orientation: f64, frequency: f64, bandwidth: f64, offset: f64) -> f64 {
-    let (x, y) = (
-        u * GABOR_SCALE + offset * 17.31,
-        v * GABOR_SCALE + offset * 31.71,
-    );
+    let shift = gabor_shift(offset);
+    let at = [u * GABOR_SCALE + shift[0], v * GABOR_SCALE + shift[1]];
+    gabor_at(at, orientation, frequency, bandwidth, |cell| cell)
+}
+
+/// How far Random Offset moves the noise, in kernel cells.
+pub fn gabor_shift(offset: f64) -> [f64; 2] {
+    [offset * 17.31, offset * 31.71]
+}
+
+/// [`gabor`] at `[x, y]`, in kernel cells. `source` gives the cell whose
+/// random numbers a cell takes: itself, or for a repeating tile the one it
+/// repeats (materialx/baked/gabor.rs).
+pub fn gabor_at(
+    [x, y]: [f64; 2],
+    orientation: f64,
+    frequency: f64,
+    bandwidth: f64,
+    source: impl Fn([f64; 2]) -> [f64; 2],
+) -> f64 {
     let f = frequency * GABOR_FREQUENCY;
     let (cx, cy) = (x.floor(), y.floor());
     let mut sum = 0.;
     for dx in -1..=1 {
         for dy in -1..=1 {
             let cell = [cx + dx as f64, cy + dy as f64];
+            let from = source(cell);
             for k in 0..8 {
-                let r = random3([cell[0], cell[1], f64::from(k)]);
+                let r = random3([from[0], from[1], f64::from(k)]);
                 let (px, py) = (cell[0] + r[0], cell[1] + r[1]);
                 let (ddx, ddy) = (x - px, y - py);
                 let d2 = ddx * ddx + ddy * ddy;
@@ -1216,7 +1233,7 @@ fn hex_centre(u: f64, v: f64) -> [f64; 2] {
 }
 
 /// Yarns to a unit in the measured weave, each way.
-const YARNS: f64 = 2.;
+pub(crate) const YARNS: f64 = 2.;
 
 /// How high the measured weave's top yarn lies at (u, v), 0 in a gap
 /// (LTL-61): plain over-under, each yarn rising and falling along a cosine.

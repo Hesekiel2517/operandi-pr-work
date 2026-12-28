@@ -70,12 +70,25 @@ pub fn defaults(category: &str) -> BTreeMap<String, Port> {
     out
 }
 
-/// MaterialX 1.39.4's standard library definitions (`stdlib_defs.mtlx`).
+/// Every bundled node definition: the shaders' and the standard library's.
+pub(super) fn all_defs() -> impl Iterator<Item = &'static Element> {
+    library()
+        .iter()
+        .chain(std::iter::once(standard_defs()))
+        .flat_map(|d| d.all("nodedef"))
+}
+
+/// MaterialX 1.39.4's standard library definitions (`stdlib_defs.mtlx`)
+/// and the view-dependent nodes' (`nprlib_defs.mtlx`: `viewdirection`).
 fn standard_defs() -> &'static Document {
     static DEFS: OnceLock<Document> = OnceLock::new();
     DEFS.get_or_init(|| {
-        doc::parse(include_str!("../../materialx/stdlib_defs.mtlx"))
-            .expect("bundled MaterialX standard library parses")
+        let mut d = doc::parse(include_str!("../../materialx/stdlib_defs.mtlx"))
+            .expect("bundled MaterialX standard library parses");
+        let npr = doc::parse(include_str!("../../materialx/nprlib_defs.mtlx"))
+            .expect("bundled MaterialX view library parses");
+        d.elements.extend(npr.elements);
+        d
     })
 }
 
@@ -155,108 +168,6 @@ pub fn standard_to_openpbr() -> &'static Element {
         .expect("bundled translation graph")
 }
 
-/// A node definition with every input and output it declares, inherited ones
-/// first.
-struct Definition<'a> {
-    def: &'a Element,
-    inputs: Vec<Port>,
-    outputs: Vec<Port>,
-}
-
-impl<'a> Definition<'a> {
-    fn new(def: &'a Element) -> Self {
-        Definition {
-            def,
-            inputs: declared(def, |d| &d.inputs),
-            outputs: declared(def, |d| &d.outputs),
-        }
-    }
-
-    /// Whether it gives what `el` says it gives.
-    fn gives(&self, el: &Element) -> bool {
-        match el.ty.as_str() {
-            "" => true,
-            "multioutput" => self.outputs.len() > 1,
-            ty => self.outputs.iter().any(|o| o.ty == ty),
-        }
-    }
-
-    /// Whether it declares every input `el` sets, by type.
-    fn takes(&self, el: &Element) -> bool {
-        el.inputs.iter().all(|p| {
-            self.inputs
-                .iter()
-                .any(|i| i.name == p.name && (p.ty.is_empty() || i.ty == p.ty))
-        })
-    }
-
-    fn is_default(&self) -> bool {
-        self.def.attrs.get("isdefaultversion").map(String::as_str) == Some("true")
-    }
-}
-
-/// The `ports` (inputs or outputs) `def` declares, those it inherits first.
-fn declared(def: &Element, ports: fn(&Element) -> &Vec<Port>) -> Vec<Port> {
-    let base = def.attrs.get("inherit").and_then(|n| nodedef_by_name(n));
-    let mut out = match base {
-        // A definition can't inherit itself.
-        Some(b) if b.name != def.name => declared(b, ports),
-        _ => Vec::new(),
-    };
-    for p in ports(def) {
-        match out.iter_mut().find(|i| i.name == p.name) {
-            Some(i) => *i = p.clone(),
-            None => out.push(p.clone()),
-        }
-    }
-    out
-}
-
-/// Every bundled definition by the node category it defines, in library
-/// order.
-fn definitions() -> &'static BTreeMap<&'static str, Vec<Definition<'static>>> {
-    static BY: OnceLock<BTreeMap<&'static str, Vec<Definition<'static>>>> = OnceLock::new();
-    BY.get_or_init(|| {
-        let mut out: BTreeMap<&str, Vec<Definition>> = BTreeMap::new();
-        for d in library()
-            .iter()
-            .chain(std::iter::once(standard_defs()))
-            .flat_map(|d| d.all("nodedef"))
-        {
-            if let Some(node) = d.attrs.get("node") {
-                out.entry(node).or_default().push(Definition::new(d));
-            }
-        }
-        out
-    })
-}
-
-/// The inputs and outputs node `el` of `doc` declares, in the order its
-/// definition lists them: the definition it names, else one in its own
-/// document, else a bundled one (the one that takes every input it sets,
-/// when several give its type). `None` for a node nothing defines.
-pub fn declaration(doc: &Document, el: &Element) -> Option<(Vec<Port>, Vec<Port>)> {
-    let own: Vec<Definition> = doc
-        .all("nodedef")
-        .filter(|d| d.attrs.get("node") == Some(&el.category))
-        .map(Definition::new)
-        .collect();
-    let bundled = definitions().get(el.category.as_str());
-    let candidates: Vec<&Definition> = own
-        .iter()
-        .chain(bundled.into_iter().flatten())
-        .filter(|d| d.gives(el))
-        .collect();
-    let named = el.attrs.get("nodedef");
-    let def = candidates
-        .iter()
-        .find(|d| Some(&d.def.name) == named)
-        .or_else(|| candidates.iter().find(|d| d.is_default() && d.takes(el)))
-        .or_else(|| candidates.iter().find(|d| d.takes(el)))
-        .or(candidates.first())?;
-    Some((def.inputs.clone(), def.outputs.clone()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,21 +216,5 @@ mod tests {
         assert!(
             !standard_to_openpbr().outputs.is_empty() || !standard_to_openpbr().children.is_empty()
         );
-    }
-
-    /// Standard Surface 1.0.1 inherits its output from 1.0.0, whose `base`
-    /// starts at 0.8.
-    #[test]
-    fn a_definition_that_inherits_its_output_is_found() {
-        let el = Element {
-            category: "standard_surface".to_owned(),
-            name: "Surface".to_owned(),
-            ty: "surfaceshader".to_owned(),
-            ..Element::default()
-        };
-        let (inputs, outputs) = declaration(&Document::default(), &el).expect("bundled");
-        let base = inputs.iter().find(|p| p.name == "base").expect("base");
-        assert_eq!(base.value.as_deref(), Some("1.0"));
-        assert_eq!(outputs.len(), 1);
     }
 }
