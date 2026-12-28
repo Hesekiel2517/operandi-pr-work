@@ -197,6 +197,8 @@ fn kept() -> (Box<WeightsRunner>, Arc<Mutex<Vec<WeightsCall>>>) {
 
 #[test]
 fn the_kit_is_asked_once_for_the_same_weights() {
+    // An idle background worker makes every kit forget its weights.
+    let _alone = alone();
     let (runner, calls) = kept();
     let (_kit, falloff) = on("counted_ramp", "", runner);
     let (mut e, id) = cube();
@@ -301,7 +303,8 @@ fn an_answer_that_doesnt_fit_is_refused() {
     }
 }
 
-/// One background worker at a time: it serves every kit that is on.
+/// One background worker at a time: it serves every kit that is on, and
+/// clears what they remember when its own editor uses none.
 fn alone() -> MutexGuard<'static, ()> {
     static ONE: Mutex<()> = Mutex::new(());
     ONE.lock().unwrap_or_else(|e| e.into_inner())

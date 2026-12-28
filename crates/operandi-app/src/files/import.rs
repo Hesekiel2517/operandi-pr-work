@@ -61,6 +61,11 @@ impl Operandi {
         let cancelled = cancel.clone();
         let progress = stage.clone();
         let seam = WorkerSeam::take();
+        // Pictures the scene names are also looked for in the folders the
+        // user added to the Preset Browser, as for material presets.
+        let roots = (self.preset_browser.roots.iter())
+            .map(|r| r.path.clone())
+            .collect();
         std::thread::spawn(move || {
             let mut callback = |phase: &str| {
                 if let Ok(mut s) = progress.lock()
@@ -73,6 +78,8 @@ impl Operandi {
             };
             let mut control = operandi_core::lxo::Control::new(&mut callback);
             seam.limit(&mut control.limits);
+            control.picture_size = crate::import_into::picture_size;
+            control.picture_roots = roots;
             let result = operandi_core::lxo::load(&path, &mut control);
             seam.before_send();
             let _ = send.send(result);

@@ -23,7 +23,7 @@ impl StoredGraph {
     /// The graph as Cycles nodes, with `exposed` applied.
     pub fn flatten(&self, exposed: &ExposedValues) -> crate::Result<FlatGraph> {
         if let Some(mx) = &self.materialx {
-            return mx.translate().map(|t| t.graph);
+            return mx.cycles_nodes().map(|g| (*g).clone());
         }
         let opened = self.opened(exposed)?;
         let (mut flat, index) = opened.nodes();

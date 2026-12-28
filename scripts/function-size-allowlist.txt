@@ -66,15 +66,12 @@
 205 crates/operandi-core/src/lxo/q001.rs validate
 446 crates/operandi-core/src/lxo/rig_import.rs pieces
 165 crates/operandi-core/src/lxo/rig_import.rs plan
-154 crates/operandi-core/src/materials/shader_eval/placement.rs of
 163 crates/operandi-core/src/materials/shader_tree/channels.rs channels
 155 crates/operandi-core/src/meshblend/corpus/mod.rs all
 173 crates/operandi-core/src/meshblend/evaluate.rs evaluate
 329 crates/operandi-core/src/meshops/meshop_cable_geometry.rs run
 235 crates/operandi-core/src/meshops/meshop_cable_grow.rs run
 172 crates/operandi-core/src/meshops/meshop_lace.rs run
-166 crates/operandi-core/src/meshops/procedural.rs packed
-186 crates/operandi-core/src/meshops/procedural.rs value
 291 crates/operandi-core/src/meshops/screw_heads.rs build_head
 192 crates/operandi-core/src/meshops/screw_marks.rs glyph
 291 crates/operandi-core/src/meshops/screw_parts.rs build_iso_body
