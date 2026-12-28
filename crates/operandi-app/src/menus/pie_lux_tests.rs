@@ -376,7 +376,7 @@ fn presets_keep_show_scene_lighting() {
     use crate::view::advanced_view::Lighting;
     let mut a = box_app();
     for (on, source) in [
-        (true, Lighting::DefaultViewport),
+        (true, Lighting::SceneEnvironment),
         (false, Lighting::DefaultEnvironment),
     ] {
         let d = &mut a.display.settings.drawing;

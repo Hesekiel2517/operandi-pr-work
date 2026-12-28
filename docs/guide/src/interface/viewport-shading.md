@@ -46,7 +46,7 @@ still see its material and texture.
 | **Materials** | **Simple** shows base colour with flat shading. **Basic** adds diffuse and specular lighting, environment lighting and shadows. **Full** evaluates the viewport's material layers. |
 | **Use Textures** | Switches material textures on or off in Lux shading. |
 | **Use Normal Maps**, **Use Bump Maps** | Control each kind of surface detail independently in Basic and Full. |
-| **Lighting Source** | **Default Viewport** combines the built-in light, the scene lights and the environment. **Scene** uses the scene lights. **Environment** uses the environment. **Scene + Environment** combines those two sources. **Default + Environment** combines the built-in light with the environment. |
+| **Lighting Source** | **Default Viewport** uses only the built-in modeling light, with no scene lights and no environment. **Scene** uses the scene lights. **Environment** uses the environment. **Scene + Environment** combines those two sources. **Default + Environment** combines the built-in light with the environment. |
 | **Area Light Samples** | Controls how many points the viewport samples across each area or cylinder light. Higher values give smoother highlights and take longer to draw. Material roughness changes the shape of the highlight. |
 | **Roughness-Aware Reflections** | In Basic and Full, rough materials show softer environment reflections and smooth materials show sharper reflections. Off by default. When graphics memory runs low, the viewport returns to its standard reflection blur. |
 | **Screen-Space Reflections** | **Fast** in the Quality preset. **Fast** adds sharp reflections of opaque scene surfaces in Basic and Full. **Blurry** softens them according to the reflecting material’s roughness. |
@@ -77,7 +77,7 @@ surface anti-aliasing and **Full** wireframe anti-aliasing.
 Switching to **Quality** or **Performance** keeps the view's own **Lighting Source**,
 **Ambient Intensity**, **Ambient Color** and **Background**. A new view starts
 with **Default + Environment** lighting, which leaves out the scene's own lights.
-To see the lights you place, set **Lighting Source** to **Default Viewport** or
+To see the lights you place, set **Lighting Source** to **Scene** or
 **Scene + Environment**.
 
 The button reads **Quality\*** when the view has Lux settings of its own.

@@ -97,26 +97,25 @@ impl Detail {
     }
 }
 
+/// Default Viewport is the built-in modeling light alone: no scene lights
+/// and no environment (Jason 2026-12-28).
 impl Lighting {
     // Before this setting existed, Show Scene Lighting chose the key and
     // the environment contributed whenever a lighting image was present.
     pub fn legacy(scene_lighting: bool) -> Self {
         if scene_lighting {
-            Self::DefaultViewport
+            Self::SceneEnvironment
         } else {
             Self::DefaultEnvironment
         }
     }
 
     pub fn scene(self) -> bool {
-        matches!(
-            self,
-            Self::DefaultViewport | Self::Scene | Self::SceneEnvironment
-        )
+        matches!(self, Self::Scene | Self::SceneEnvironment)
     }
 
     pub fn environment(self) -> bool {
-        self != Self::Scene
+        !matches!(self, Self::DefaultViewport | Self::Scene)
     }
 }
 
