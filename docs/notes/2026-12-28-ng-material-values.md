@@ -7,6 +7,9 @@
   the old value back.
 - An input left at its default can be given a value in the panel on the
   right, and **Reset to Default** puts the default back.
+- **Mac color picker**: dragging in the system **Colors** panel is now one
+  undo step instead of one per colour passed, and it no longer gives colours
+  below 0 or above 1. This applies to every color field.
 
 ## Build log
 
@@ -18,3 +21,6 @@
   rig's ▸ and a colour's swatch without its numbers.
 - A colour's row shows its swatch, an exception to NG-95 and NG-120
   (Sylvain, 2026-12-28).
+- The Mac panel's Display P3 colours are clipped to 0 to 1 in
+  `os_color.rs`; `follow_gesture` reads the mouse button from AppKit, since
+  egui doesn't see presses in the panel.

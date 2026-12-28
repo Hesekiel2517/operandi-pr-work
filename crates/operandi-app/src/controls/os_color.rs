@@ -17,6 +17,8 @@ thread_local! {
     /// Windows: the colour the modal dialog picked for a field, until the
     /// field takes it.
     static PENDING: Cell<Option<(Id, [f64; 3])>> = const { Cell::new(None) };
+    /// The undo gesture of the drag going on in the Mac panel.
+    static PICK: Cell<Option<u64>> = const { Cell::new(None) };
     /// Preferences > Rendering > Affect System Color Dialog (RP-06).
     static AFFECT: Cell<bool> = const { Cell::new(true) };
 }
@@ -38,8 +40,11 @@ fn to_dialog(c: f64) -> f32 {
     }
 }
 
-/// A channel the system dialog picked, back to linear.
+/// A channel the system dialog picked, back to linear, 0 to 1. The Mac
+/// panel also picks Display P3 colours, whose sRGB channels run below 0 and
+/// above 1.
 fn from_dialog(c: f32) -> f64 {
+    let c = c.clamp(0., 1.);
     if AFFECT.with(Cell::get) {
         operandi_core::colour_math::srgb_to_linear(f64::from(c))
     } else {
@@ -143,9 +148,33 @@ pub(crate) fn system_open_for(owner: Id) -> bool {
     OWNER.with(Cell::get) == Some(owner)
 }
 
+/// `follow_system`, with the undo gesture of the change: one press of the
+/// mouse in the Mac panel is one gesture, however many colours it passes.
+pub(crate) fn follow_gesture(owner: Id, rgb: [f64; 3]) -> Option<([f64; 3], u64)> {
+    let picked = follow_system(owner, rgb);
+    if picked.is_none() && !system_open_for(owner) {
+        return None;
+    }
+    let (gesture, going_on) = pick_gesture(
+        PICK.with(Cell::get),
+        picked.is_some(),
+        color_panel::mouse_held(),
+    );
+    PICK.with(|p| p.set(going_on));
+    picked.zip(gesture)
+}
+
+/// The gesture of a change (`changed`), if there is one, and the gesture
+/// still going on after it. The last colour of a drag can arrive just after
+/// the button is up, and still belongs to the drag.
+fn pick_gesture(now: Option<u64>, changed: bool, held: bool) -> (Option<u64>, Option<u64>) {
+    let gesture = changed.then(|| now.unwrap_or_else(crate::colour_field::next_gesture));
+    (gesture, gesture.or(now).filter(|_| held))
+}
+
 /// While the system panel is open for `owner`: its colour (linear) when it
 /// differs from `rgb`.
-pub(crate) fn follow_system(owner: Id, rgb: [f64; 3]) -> Option<[f64; 3]> {
+fn follow_system(owner: Id, rgb: [f64; 3]) -> Option<[f64; 3]> {
     if let Some((id, picked)) = PENDING.with(Cell::get)
         && id == owner
     {
@@ -159,6 +188,9 @@ pub(crate) fn follow_system(owner: Id, rgb: [f64; 3]) -> Option<[f64; 3]> {
         Some(picked) => {
             let linear = picked.map(from_dialog);
             let now = rgb.map(to_dialog);
+            // Clipped as `from_dialog` does, or a colour out of range would
+            // read as a new pick every frame.
+            let picked = picked.map(|c| c.clamp(0., 1.));
             picked
                 .iter()
                 .zip(now)
@@ -189,6 +221,25 @@ mod tests {
         set_enabled(false);
     }
 
+    /// A Display P3 red has a green below 0 and a red above 1 in sRGB.
+    #[test]
+    fn a_colour_out_of_range_is_clipped() {
+        assert_eq!([1.093, -0.227, 0.].map(from_dialog), [1., 0., 0.]);
+    }
+
+    #[test]
+    fn one_drag_in_the_system_panel_is_one_gesture() {
+        let (first, going_on) = pick_gesture(None, true, true);
+        assert!(first.is_some());
+        // The mouse rests, moves on, and its last colour comes after release.
+        let (_, going_on) = pick_gesture(going_on, false, true);
+        let (second, going_on) = pick_gesture(going_on, true, true);
+        let (last, going_on) = pick_gesture(going_on, true, false);
+        assert_eq!((second, last, going_on), (first, first, None));
+        // The next press is another step.
+        assert_ne!(pick_gesture(None, true, true).0, first);
+    }
+
     /// RP-06: On hands the dialog display (sRGB) values and reads them
     /// back as linear; Off passes the linear numbers straight through.
     #[test]
@@ -214,7 +265,7 @@ mod color_panel {
     use super::Caller;
     use eframe::egui::{Rect, pos2, vec2};
     use objc2::rc::Retained;
-    use objc2_app_kit::{NSColor, NSColorPanel, NSColorSpace, NSScreen};
+    use objc2_app_kit::{NSColor, NSColorPanel, NSColorSpace, NSEvent, NSScreen};
     use objc2_foundation::{MainThreadMarker, NSPoint};
 
     fn panel() -> Option<Retained<NSColorPanel>> {
@@ -285,6 +336,12 @@ mod color_panel {
             unsafe { panel.setColor(&ns_color(rgb)) };
         }
     }
+    /// Whether the main mouse button is down, in any window: egui doesn't
+    /// see presses in the panel.
+    pub fn mouse_held() -> bool {
+        // SAFETY: a class method without arguments that returns a bit mask.
+        unsafe { NSEvent::pressedMouseButtons() & 1 != 0 }
+    }
     /// The panel's color while it is on screen; `None` once it's closed.
     pub fn poll() -> Option<[f32; 3]> {
         let panel = panel()?;
@@ -326,6 +383,9 @@ mod color_panel {
     pub fn set(_: [f32; 3]) {}
     pub fn poll() -> Option<[f32; 3]> {
         None
+    }
+    pub fn mouse_held() -> bool {
+        false
     }
     pub fn close() {}
 }

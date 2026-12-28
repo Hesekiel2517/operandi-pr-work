@@ -327,10 +327,10 @@ pub fn show(ui: &mut Ui, rgb: &mut [f64; 3], options: Options) -> FieldResponse 
     }
     // The system colour panel (Preferences > Defaults > Use OS Color
     // Picker) follows its owner while it stays open.
-    if let Some(picked) = crate::os_color::follow_system(id, *rgb) {
-        *rgb = picked.map(|c| c.clamp(0., top));
+    if let Some((picked, gesture)) = crate::os_color::follow_gesture(id, *rgb) {
+        *rgb = picked;
         out.changed = true;
-        out.gesture = Some(next_gesture());
+        out.gesture = Some(gesture);
     }
 
     // UIC-118, MLE-04: selected layers disagree on any component: the
@@ -420,9 +420,9 @@ pub fn swatch(
     if hit.clicked() && !crate::os_color::open_system_for(id, *rgb, Caller::new(ui, rect)) {
         colour_picker::open(id, rect);
     }
-    let picked = crate::os_color::follow_system(id, *rgb).map(|c| {
+    let picked = crate::os_color::follow_gesture(id, *rgb).map(|(c, gesture)| {
         *rgb = c;
-        next_gesture()
+        gesture
     });
     if crate::os_color::system_open_for(id) {
         ui.ctx().request_repaint();
