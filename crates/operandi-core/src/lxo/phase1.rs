@@ -604,7 +604,9 @@ fn polygons_chunk(
     }
     while !r.done() {
         c.check("polygons")?;
-        let n = (r.u16()? & 0x3ff) as usize;
+        // The whole word is the corner count (LXI-Q01): CAD polygons can
+        // have thousands of corners.
+        let n = r.u16()? as usize;
         let mut corners = Vec::with_capacity(n);
         for _ in 0..n {
             let v = r.vx()?;
@@ -653,7 +655,8 @@ fn tag_chunk(
     }
     while !r.done() {
         let polygon = r.vx()? as usize;
-        let tag = r.u16()? as usize;
+        // An index like the polygon's: four bytes from 0xFF00 on.
+        let tag = r.vx()? as usize;
         let name = tags
             .get(tag)
             .ok_or_else(|| r.error("invalid_tag_index", "A tag index is out of range"))?;
