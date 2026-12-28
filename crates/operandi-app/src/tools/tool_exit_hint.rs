@@ -81,9 +81,14 @@ impl Operandi {
     }
 
     /// Any tool is on, so a click in the view is the tool's, not a plain
-    /// selection click.
+    /// selection click. That includes the paint and UV brushes, which have
+    /// their own way out.
     pub(crate) fn any_tool_on(&self) -> bool {
-        self.tool_armed() || self.side_tool_on() || self.i2_escape_owner()
+        self.tool_armed()
+            || self.side_tool_on()
+            || self.i2_escape_owner()
+            || self.painting.brush.tool.is_some()
+            || self.uv_brush.is_some()
     }
 
     /// How the active tool can be left now, by the same rules as

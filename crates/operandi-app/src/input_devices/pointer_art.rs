@@ -1,14 +1,88 @@
-//! Drawing for Operandi's own pointers (`nav_pointer.rs`,
-//! `mode_pointer.rs`): a few lines, rings and filled shapes become a small
-//! white picture with a dark outline, so they read on any background.
-/// Dark outline around each shape, in pixels.
+//! Operandi's own pointers (`nav_pointer.rs`, `mode_pointer.rs`): a few
+//! lines, rings and filled shapes become a small white picture with a dark
+//! outline, so they read on any background. The computer draws them as its
+//! pointer (egui-winit's `operandi_cursor`), so they keep up with the mouse.
+use super::{mode_pointer, nav_pointer};
+use eframe::egui::{Context, CursorIcon};
+use egui_winit::operandi_cursor;
+
+/// The screen scales every pointer is drawn for. The nearest one to the
+/// window's scale shows, so a pointer isn't tiny on a high-resolution
+/// screen. macOS scales pointer pictures itself and always takes the first.
+pub(super) const SCALES: [f32; 4] = [1., 1.5, 2., 3.];
+/// Where the navigation and the mode pointers start in the list of images,
+/// and how many there are for each scale.
+pub(super) const NAVIGATION: usize = 0;
+pub(super) const MODES: usize = NAVIGATION + nav_pointer::COUNT;
+const PER_SCALE: usize = MODES + mode_pointer::COUNT;
+
+/// One pointer: its shapes, the side of its square picture and its hot spot
+/// (the same across and down), in points.
+pub(super) struct Art {
+    pub parts: Vec<Part>,
+    pub size: f32,
+    pub hot_spot: f32,
+}
+
+impl Art {
+    /// The picture for a screen at `scale`.
+    pub fn image(&self, scale: f32) -> operandi_cursor::CursorImage {
+        let side = (self.size * scale).round() as u16;
+        let hot_spot = (self.hot_spot * scale) as u16;
+        operandi_cursor::CursorImage {
+            rgba: raster(&self.parts, side, scale),
+            width: side,
+            height: side,
+            hotspot_x: hot_spot,
+            hotspot_y: hot_spot,
+        }
+    }
+}
+
+/// Hands every pointer to egui-winit, once at start-up.
+pub(crate) fn install() {
+    let art: Vec<Art> = nav_pointer::art()
+        .into_iter()
+        .chain(mode_pointer::art())
+        .collect();
+    let images = SCALES
+        .iter()
+        .flat_map(|&scale| art.iter().map(move |a| a.image(scale)))
+        .collect();
+    operandi_cursor::set_images(images);
+}
+
+/// Asks for the pointer at `place` in a scale's list this frame; with
+/// `only_for`, only while egui's icon ends up being that one.
+pub(super) fn request(ctx: &Context, place: usize, only_for: Option<CursorIcon>) {
+    let scale = if cfg!(target_os = "macos") {
+        SCALES[0]
+    } else {
+        ctx.native_pixels_per_point().unwrap_or(SCALES[0])
+    };
+    let image = nearest_scale(scale) * PER_SCALE + place;
+    operandi_cursor::request(ctx.viewport_id(), image, only_for);
+}
+
+/// The place in `SCALES` of the one nearest `scale`.
+fn nearest_scale(scale: f32) -> usize {
+    (0..SCALES.len())
+        .min_by(|&a, &b| {
+            (SCALES[a] - scale)
+                .abs()
+                .total_cmp(&(SCALES[b] - scale).abs())
+        })
+        .unwrap_or(0)
+}
+
+/// Dark outline around each shape, in points.
 const OUTLINE: f32 = 1.3;
 /// Samples per pixel side, for smooth edges.
 const SAMPLES: u16 = 4;
 /// The outline's darkness: near black, slightly see-through.
 const OUTLINE_ALPHA: f32 = 0.9;
 
-/// One stroke or filled shape of a pointer, in pixel coordinates (y down).
+/// One stroke or filled shape of a pointer, in points (y down).
 pub(super) enum Part {
     /// A line from `a` to `b`, `width` thick.
     Line([f32; 2], [f32; 2], f32),
@@ -78,8 +152,8 @@ fn angle_within(angle: f32, from: f32, to: f32) -> bool {
     (angle - from).rem_euclid(turn) <= (to - from).rem_euclid(turn)
 }
 
-/// `parts` as straight RGBA, `size` × `size` pixels.
-pub(super) fn raster(parts: &[Part], size: u16) -> Vec<u8> {
+/// `parts` as straight RGBA, `size` × `size` pixels, `scale` to a point.
+pub(super) fn raster(parts: &[Part], size: u16, scale: f32) -> Vec<u8> {
     let distance = |p: [f32; 2]| parts.iter().map(|s| s.distance(p)).fold(f32::MAX, f32::min);
     let n = usize::from(size);
     let mut rgba = vec![0; n * n * 4];
@@ -91,8 +165,8 @@ pub(super) fn raster(parts: &[Part], size: u16) -> Vec<u8> {
             for sy in 0..SAMPLES {
                 for sx in 0..SAMPLES {
                     let p = [
-                        x as f32 + (f32::from(sx) + 0.5) * step,
-                        y as f32 + (f32::from(sy) + 0.5) * step,
+                        (x as f32 + (f32::from(sx) + 0.5) * step) / scale,
+                        (y as f32 + (f32::from(sy) + 0.5) * step) / scale,
                     ];
                     let d = distance(p);
                     fill += f32::from(u8::from(d <= 0.));
@@ -109,4 +183,16 @@ pub(super) fn raster(parts: &[Part], size: u16) -> Vec<u8> {
         }
     }
     rgba
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_nearest_drawn_scale_shows() {
+        for (screen, drawn) in [(1., 1.), (1.25, 1.), (1.6, 1.5), (2., 2.), (4., 3.)] {
+            assert_eq!(SCALES[nearest_scale(screen)], drawn, "{screen}");
+        }
+    }
 }

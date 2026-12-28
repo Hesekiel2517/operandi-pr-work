@@ -53,7 +53,7 @@ pub(crate) mod parity_keys;
 pub(crate) mod pen_feed;
 #[cfg(target_os = "linux")]
 pub(crate) mod pen_x11;
-mod pointer_art;
+pub(crate) mod pointer_art;
 #[cfg(test)]
 mod real_key_sweep_tests;
 pub(crate) mod reference_keymap;

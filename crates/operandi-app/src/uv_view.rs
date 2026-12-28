@@ -825,6 +825,13 @@ impl Operandi {
         let painter = ui.painter_at(r);
         self.paint_uv_view(&painter, view, r, &uv);
         self.uv_view_header(ui, r, &mut uv);
+        // MPT-14: the selection mode's pointer, through a selecting drag.
+        if matches!(
+            uv.drag,
+            None | Some(Drag::Paint { .. } | Drag::Lasso { .. })
+        ) {
+            self.show_mode_pointer(ui, &response);
+        }
         self.uv_views.insert(view, uv);
         if strip > 0. {
             self.uv_editor_strip(ui, whole);

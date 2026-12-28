@@ -4,11 +4,11 @@
 //! (egui-winit's `operandi_cursor`), so they keep up with the mouse.
 //! Original artwork: a ring with an arrowhead, four arrowheads, and a
 //! magnifying glass.
-use super::pointer_art::{Part, raster};
+use super::pointer_art::{self, Art, Part};
 use crate::input::NavigationKind;
 
-/// Side of a pointer image, in pixels; the hot spot is its centre (NC-20).
-pub(crate) const SIZE: u16 = 24;
+/// Side of a pointer image, in points; the hot spot is its centre (NC-20).
+const SIZE: f32 = 24.;
 
 /// A navigation pointer shape, in the order the images are handed over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,30 +38,24 @@ pub(crate) fn show(
     fallback: eframe::egui::CursorIcon,
 ) {
     ctx.set_cursor_icon(fallback);
-    egui_winit::operandi_cursor::request(ctx.viewport_id(), pointer(kind) as usize, None);
+    pointer_art::request(ctx, pointer_art::NAVIGATION + pointer(kind) as usize, None);
 }
 
-/// How many navigation pointers there are; the mode pointers' images come
-/// after them (`mode_pointer.rs`).
-pub(crate) const COUNT: usize = 3;
+/// How many navigation pointers there are.
+pub(super) const COUNT: usize = 3;
 
-/// The navigation pointers' images, in `NavPointer` order.
-pub(crate) fn images() -> [egui_winit::operandi_cursor::CursorImage; COUNT] {
-    [NavPointer::Orbit, NavPointer::Pan, NavPointer::Zoom].map(|p| {
-        let centre = SIZE / 2;
-        egui_winit::operandi_cursor::CursorImage {
-            rgba: image(p),
-            width: SIZE,
-            height: SIZE,
-            hotspot_x: centre,
-            hotspot_y: centre,
-        }
+/// The navigation pointers, in `NavPointer` order.
+pub(super) fn art() -> [Art; COUNT] {
+    [NavPointer::Orbit, NavPointer::Pan, NavPointer::Zoom].map(|p| Art {
+        parts: parts(p),
+        size: SIZE,
+        hot_spot: SIZE / 2.,
     })
 }
 
 /// The parts of `pointer`, centred in a `SIZE` image.
 fn parts(pointer: NavPointer) -> Vec<Part> {
-    let c = f32::from(SIZE) / 2.;
+    let c = SIZE / 2.;
     match pointer {
         NavPointer::Orbit => {
             // Three quarters of a ring, open at the top right, with an
@@ -110,11 +104,6 @@ fn parts(pointer: NavPointer) -> Vec<Part> {
     }
 }
 
-/// `pointer` as straight RGBA, `SIZE` × `SIZE`.
-pub(crate) fn image(pointer: NavPointer) -> Vec<u8> {
-    raster(&parts(pointer), SIZE)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,14 +129,11 @@ mod tests {
     /// and the three differ.
     #[test]
     fn pointers_are_white_with_a_dark_rim_and_distinct() {
-        let images: Vec<_> = [NavPointer::Orbit, NavPointer::Pan, NavPointer::Zoom]
-            .into_iter()
-            .map(image)
-            .collect();
+        let images = art().map(|a| a.image(1.).rgba);
         for im in &images {
-            assert_eq!(im.len(), usize::from(SIZE) * usize::from(SIZE) * 4);
+            assert_eq!(im.len(), SIZE as usize * SIZE as usize * 4);
             let px = |i: usize| &im[i * 4..i * 4 + 4];
-            let count = usize::from(SIZE) * usize::from(SIZE);
+            let count = SIZE as usize * SIZE as usize;
             assert!(
                 (0..count).any(|i| px(i) == [255, 255, 255, 255]),
                 "white fill"
@@ -161,7 +147,7 @@ mod tests {
         assert_ne!(images[0], images[1]);
         assert_ne!(images[1], images[2]);
         // Pan has an empty centre (NC-22).
-        let centre = (usize::from(SIZE) / 2 * usize::from(SIZE) + usize::from(SIZE) / 2) * 4;
+        let centre = (SIZE as usize / 2 * SIZE as usize + SIZE as usize / 2) * 4;
         assert_eq!(images[1][centre + 3], 0);
     }
 }

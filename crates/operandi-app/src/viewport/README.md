@@ -42,8 +42,8 @@ The owner file `../viewport.rs` declares the files and shared helpers.
   in a Wireframe view (both sides, WFP-01..14, 40, 41).
 - `gesture.rs`, `nav_cursor.rs`: navigation gestures and the pointer they
   show (its orbit, pan and zoom shapes: `input_devices/nav_pointer.rs`).
-  `view_overlays.rs` `selection_mode_pointer` picks the crosshair for
-  Vertices, Edges and Polygons (`input_devices/mode_pointer.rs`).
+  `view_overlays.rs` `show_mode_pointer` shows the crosshair for
+  Vertices, Edges, Polygons and Materials (`input_devices/mode_pointer.rs`).
 - `falloff_view.rs`, `falloff_screen_view.rs`, `falloff_drag.rs`:
   falloffs in the view. `kit_falloff_view.rs`: the handles of falloffs from
   kits.

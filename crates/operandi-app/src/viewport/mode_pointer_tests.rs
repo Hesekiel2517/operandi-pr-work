@@ -6,6 +6,10 @@ use crate::tests::{box_app, draw};
 use eframe::egui::CursorIcon;
 
 const SIZE: Vec2 = vec2(1440., 900.);
+/// The middle of the view's header buttons, below its top edge.
+const HEADER_ROW: f32 = 12.;
+/// How finely the header row is searched for a button.
+const HEADER_STEP: f32 = 20.;
 
 /// The box app in `mode`, drawn once so its view has a place.
 fn app(mode: Mode, ctx: &Context) -> Operandi {
@@ -65,10 +69,27 @@ fn outside_the_view_the_arrow_stays() {
     assert_ne!(icon_at(&mut a, &ctx, below), CursorIcon::Crosshair);
 }
 
-/// A tool and Materials mode keep the arrow they had (MPT-Q01, MPT-Q02);
-/// dropping the tool brings the crosshair back.
+/// The buttons along the view's top edge are clicked, not picked through.
 #[test]
-fn a_tool_and_materials_mode_keep_the_arrow() {
+fn a_button_over_the_view_shows_the_arrow() {
+    let ctx = Context::default();
+    let mut a = app(Mode::Polygon, &ctx);
+    let r = a.viewport_rect;
+    let mut arrows = 0;
+    let mut x = r.left() + 4.;
+    while x < r.center().x {
+        let at = pos2(x, r.top() + HEADER_ROW);
+        arrows += usize::from(icon_at(&mut a, &ctx, at) != CursorIcon::Crosshair);
+        x += HEADER_STEP;
+    }
+    assert!(arrows > 0, "no header button showed the arrow");
+    assert_eq!(icon_at(&mut a, &ctx, r.center()), CursorIcon::Crosshair);
+}
+
+/// A tool keeps the arrow it had (MPT-Q02); dropping it brings the crosshair
+/// back at once (MPT-11). Materials has its own mark (MPT-02).
+#[test]
+fn a_tool_keeps_the_arrow_and_materials_has_its_own_mark() {
     let ctx = Context::default();
     let mut a = app(Mode::Polygon, &ctx);
     a.execute("Move");
@@ -78,7 +99,7 @@ fn a_tool_and_materials_mode_keep_the_arrow() {
     assert_eq!(a.selection_mode_pointer(), Some(ModePointer::Polygon));
     a.toggle_tag_mode(false);
     assert!(a.tag_mode_active());
-    assert_eq!(a.selection_mode_pointer(), None);
+    assert_eq!(a.selection_mode_pointer(), Some(ModePointer::Material));
 }
 
 /// NC-29: the navigation pointer wins while its keys are held or its drag
@@ -98,10 +119,21 @@ fn navigation_wins_and_a_selection_drag_keeps_the_crosshair() {
         })
     };
     a.navigation = gesture(input::GestureKind::Navigate(input::NavigationKind::Pan));
-    assert_eq!(a.selection_mode_pointer(), None);
     assert_eq!(icon_at(&mut a, &ctx, at), CursorIcon::Move);
-    a.navigation = gesture(input::GestureKind::Lasso(vec![at], false));
-    assert_eq!(a.selection_mode_pointer(), Some(ModePointer::Vertex));
-    a.navigation = gesture(input::GestureKind::Select);
-    assert_eq!(a.selection_mode_pointer(), Some(ModePointer::Vertex));
+    a.navigation = None;
+    let held = |pressed| Event::PointerButton {
+        pos: at,
+        pressed,
+        modifiers: Modifiers::NONE,
+        button: PointerButton::Secondary,
+    };
+    draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at)]);
+    draw(&mut a, &ctx, SIZE, vec![held(true)]);
+    let to = at + vec2(40., 30.);
+    let out = draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(to)]);
+    assert!(matches!(
+        a.navigation.as_ref().map(|g| &g.kind),
+        Some(input::GestureKind::Lasso(..))
+    ));
+    assert_eq!(out.platform_output.cursor_icon, CursorIcon::Crosshair);
 }

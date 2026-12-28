@@ -1430,7 +1430,7 @@ fn prepare_data_folder(paths: &app_environment::AppPaths) {
 /// Input devices that start with the window: Operandi's own pointers
 /// (navigation, #1144, and the selection modes), and pen pressure under X11 (pen_x11.rs).
 fn install_input_devices() {
-    crate::input_devices::mode_pointer::install();
+    crate::input_devices::pointer_art::install();
     #[cfg(target_os = "linux")]
     crate::input_devices::pen_x11::start();
 }

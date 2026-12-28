@@ -84,35 +84,53 @@ impl Operandi {
             // come by themselves. Only over a view (NC-28), and over a
             // tool's own pointer (NC-29).
             nav_cursor::show(ui.ctx(), self.camera.drag_kind(kind), false);
-        } else if response.hover_pos().is_some()
+        } else if self.navigation.as_ref().is_none_or(|g| {
+            matches!(
+                g.kind,
+                input::GestureKind::Select | input::GestureKind::Lasso(..)
+            )
+        }) {
+            self.show_mode_pointer(ui, response);
+        }
+    }
+
+    /// Shows the selection mode's pointer over `view`, a 3D or UV view, when
+    /// the pointer is on the view itself. Over a control that floats on it,
+    /// such as a header button, the arrow stays (MPT-15): egui counts the
+    /// view as hovered there too, because a button takes only clicks and
+    /// leaves drags to the view.
+    pub(crate) fn show_mode_pointer(&self, ui: &Ui, view: &Response) {
+        let on_a_control = || {
+            let hovered = ui.ctx().interaction_snapshot(|i| i.hovered.clone());
+            hovered.into_iter().any(|id| {
+                id != view.id
+                    && ui
+                        .ctx()
+                        .read_response(id)
+                        .is_some_and(|w| w.sense.interactive())
+            })
+        };
+        if view.hover_pos().is_some()
             && let Some(pointer) = self.selection_mode_pointer()
+            && !on_a_control()
         {
             mode_pointer::show(ui.ctx(), pointer);
         }
     }
 
-    /// The selection mode's pointer: a crosshair with the mode's mark in
-    /// Vertices, Edges and Polygons while a click would select, and through
-    /// the paint or lasso drag it starts. None keeps the arrow: in the item
-    /// modes, and (docs/questions/mode-pointers.md) in Materials and while a
-    /// tool or a picker has the clicks.
-    pub(super) fn selection_mode_pointer(&self) -> Option<mode_pointer::ModePointer> {
-        let selecting = self.navigation.as_ref().is_none_or(|g| {
-            matches!(
-                g.kind,
-                input::GestureKind::Select | input::GestureKind::Lasso(..)
-            )
-        });
-        let taken = self.view_passive
-            || self.playblasting()
+    /// The selection mode's pointer (MPT-02): a crosshair with the mode's
+    /// mark in Vertices, Edges, Polygons and Materials while a click would
+    /// select. None keeps the arrow: in the item modes (MPT-01) and while a
+    /// tool or a picker has the clicks (docs/questions/mode-pointers.md).
+    pub(crate) fn selection_mode_pointer(&self) -> Option<mode_pointer::ModePointer> {
+        if self.playblasting()
             || self.any_tool_on()
-            || self.tag_mode_active()
             || self.strip_pick.picking
-            || self.editor.session.rig_clay;
-        if taken || !selecting {
+            || self.editor.session.rig_clay
+        {
             return None;
         }
-        mode_pointer::pointer(self.editor.scene.selection.mode)
+        mode_pointer::pointer(self.editor.scene.selection.mode, self.tag_mode_active())
     }
 
     /// The lasso being drawn and the Box Zoom rectangle being dragged.
