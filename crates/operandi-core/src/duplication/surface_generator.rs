@@ -22,8 +22,9 @@
 //! Y spins it on the surface.
 use super::point_set::PointSet;
 use crate::subdivision::{self, SubdivisionSettings};
-use crate::{Item, Mesh};
+use crate::{Item, Mesh, Shared};
 use glam::{DMat4, DQuat, DVec3};
+use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 /// One fillable polygon of the source: its triangles (corner positions in
@@ -62,8 +63,15 @@ impl Facet {
 }
 
 /// The polygons of one mesh with an area, remembered per mesh contents so
-/// the panel and every evaluation of an unchanged source reuse them.
-struct Polygons(Vec<Polygon>);
+/// the panel and every evaluation of an unchanged source reuse them: one
+/// entry per polygon of the mesh, `None` without an area.
+struct Polygons(Vec<Option<Arc<Polygon>>>);
+
+impl Polygons {
+    fn iter(&self) -> impl Iterator<Item = &Polygon> {
+        self.0.iter().flatten().map(|p| &**p)
+    }
+}
 
 /// The polygons of `mesh`, on `shown`: the surface drawn for it and the
 /// polygon of `mesh` each of its polygons came from (`None`: `mesh` as it
@@ -76,7 +84,7 @@ fn polygons(mesh: &Mesh, shown: Option<&(Mesh, Vec<usize>)>) -> Polygons {
         let of = shown.map_or(f, |(_, sources)| sources[f]);
         add_facet(&mut made[of], (mesh, of), (surface, f));
     }
-    Polygons(made.into_iter().flatten().collect())
+    Polygons(made.into_iter().map(|p| p.map(Arc::new)).collect())
 }
 
 /// Adds polygon `f` of `surface` to what polygon `of` of `mesh` is made
@@ -134,12 +142,70 @@ fn cached(item: &Item) -> Arc<Polygons> {
         return made.clone();
     }
     // A level past the mesh size limit isn't drawn smooth either.
-    let Ok(shown) = subdivision::display_surface(&item.mesh, &settings) else {
+    let Some(made) = smooth_polygons(item.mesh.shared(), &settings) else {
         return plain();
     };
-    let made = Arc::new(polygons(&item.mesh, Some(&shown)));
     *kept = Some((settings, made.clone()));
     made
+}
+
+/// The smooth surface worked out last, kept so that a drag, which only
+/// moves points, works it out again near those points and not everywhere.
+struct Last {
+    mesh: Shared<Mesh>,
+    settings: SubdivisionSettings,
+    surface: Mesh,
+    /// The polygons of `surface` each polygon of `mesh` became.
+    blocks: Vec<Range<usize>>,
+    polygons: Arc<Polygons>,
+}
+
+impl Last {
+    fn new(mesh: &Shared<Mesh>, settings: &SubdivisionSettings) -> Option<Self> {
+        let shown = subdivision::display_surface(mesh, settings).ok()?;
+        let polygons = Arc::new(polygons(mesh, Some(&shown)));
+        let (surface, sources) = shown;
+        Some(Self {
+            mesh: mesh.clone(),
+            settings: settings.clone(),
+            blocks: subdivision::source_blocks(&sources, mesh.faces.len()),
+            surface,
+            polygons,
+        })
+    }
+    /// The same for `mesh`, when that differs from the last mesh only near
+    /// some points. The result is exactly what `new` gives.
+    fn moved_to(mut self, mesh: &Shared<Mesh>, settings: &SubdivisionSettings) -> Option<Self> {
+        if self.settings != *settings {
+            return None;
+        }
+        let (surface, blocks) = (&mut self.surface, &self.blocks);
+        let changed = subdivision::update_surface(&self.mesh, mesh, settings, surface, blocks)?;
+        let mut polygons = self.polygons.0.clone();
+        for of in changed {
+            let mut made = None;
+            for f in self.blocks[of].clone() {
+                add_facet(&mut made, (mesh, of), (&self.surface, f));
+            }
+            polygons[of] = made.map(Arc::new);
+        }
+        self.polygons = Arc::new(Polygons(polygons));
+        self.mesh = mesh.clone();
+        Some(self)
+    }
+}
+
+/// The polygons of `mesh` on its smooth surface; `None` when that surface
+/// is past the mesh size limit.
+fn smooth_polygons(mesh: &Shared<Mesh>, settings: &SubdivisionSettings) -> Option<Arc<Polygons>> {
+    static LAST: Mutex<Option<Last>> = Mutex::new(None);
+    let last = LAST.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let last = last
+        .and_then(|last| last.moved_to(mesh, settings))
+        .or_else(|| Last::new(mesh, settings))?;
+    let made = last.polygons.clone();
+    *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(last);
+    Some(made)
 }
 
 /// A repeatable value in [0, 1) (splitmix64), for sample `i` of polygon
@@ -179,7 +245,6 @@ pub fn surface_count(item: &Item, spacing: f64, seed: u32) -> u64 {
         return 0;
     }
     cached(item)
-        .0
         .iter()
         .fold(0u64, |n, p| n.saturating_add(count(p, spacing, seed)))
 }
@@ -195,7 +260,7 @@ pub fn surface_points(item: &Item, spacing: f64, seed: u32, align: bool, limit: 
         return set;
     }
     let polys = cached(item);
-    'polygons: for p in &polys.0 {
+    'polygons: for p in polys.iter() {
         let n = count(p, spacing, seed);
         let area = *p.cumulative.last().unwrap_or(&0.);
         for i in 0..n {
@@ -230,4 +295,60 @@ pub fn surface_points(item: &Item, spacing: f64, seed: u32, align: bool, limit: 
 /// whole numbers in f64 maps elsewhere), the same for any Seed and Spacing.
 fn sample_id(face: u32, i: u64) -> u64 {
     mix(0, face, i, 0x5EED) >> 11
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::subdivision::{Toggle, toggle};
+
+    #[test]
+    fn a_drag_gives_the_same_polygons_as_starting_over() {
+        // A wavy grid of 12 by 12 quads.
+        let at = |i: u32, j: u32| i * 13 + j;
+        let mut grid = Mesh::default();
+        for (i, j) in (0..13).flat_map(|i| (0..13).map(move |j| (i, j))) {
+            let (x, z) = (f64::from(i), f64::from(j));
+            grid.vertices.push(DVec3::new(x, (x * z).sin(), z));
+        }
+        for (i, j) in (0..12).flat_map(|i| (0..12).map(move |j| (i, j))) {
+            grid.faces.push(crate::Face {
+                vertices: vec![at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j)],
+                uv: None,
+                material: Default::default(),
+                smooth: false,
+                part: None,
+                material_label: None,
+            });
+        }
+        let all: Vec<u32> = (0..grid.faces.len() as u32).collect();
+        let settings = SubdivisionSettings::default();
+        for kind in [Toggle::Subdivision, Toggle::CatmullClark] {
+            let still = Shared::new(toggle(&grid, &all, kind).unwrap());
+            let mut last = Last::new(&still, &settings).unwrap();
+            for step in 1..4 {
+                let mut mesh = (*last.mesh).clone();
+                mesh.vertices[84] += DVec3::new(0.1, -0.2, 0.05) * f64::from(step);
+                let mesh = Shared::new(mesh);
+                let before = last.polygons.clone();
+                last = last.moved_to(&mesh, &settings).expect("a local move");
+                let fresh = Last::new(&mesh, &settings).unwrap();
+                let mut kept = 0;
+                for (i, fresh) in fresh.polygons.0.iter().enumerate() {
+                    let (now, fresh) = (last.polygons.0[i].as_ref(), fresh.as_ref());
+                    let (now, fresh) = (now.unwrap(), fresh.unwrap());
+                    assert_eq!(now.face, fresh.face);
+                    assert_eq!(now.triangles, fresh.triangles);
+                    assert_eq!(now.cumulative, fresh.cumulative);
+                    assert_eq!(now.ends, fresh.ends);
+                    for (a, b) in now.facets.iter().zip(&fresh.facets) {
+                        assert_eq!((a.normal, a.tangent), (b.normal, b.tangent));
+                    }
+                    kept += usize::from(Arc::ptr_eq(now, before.0[i].as_ref().unwrap()));
+                }
+                // Far polygons aren't worked out again.
+                assert!(kept > grid.faces.len() / 2, "{kept} kept");
+            }
+        }
+    }
 }

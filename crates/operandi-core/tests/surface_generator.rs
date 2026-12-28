@@ -580,5 +580,13 @@ fn smooth_source_speed_probe() {
             let made = replicator::copies(&e.scene, ids.rep, false).len();
             println!("{look}: {made} copies in {:?}", start.elapsed());
         }
+        for _ in 0..3 {
+            let mut mesh = e.scene.item(ids.ground).unwrap().mesh.clone();
+            mesh.vertices[5000] += DVec3::Y * 0.01;
+            e.scene.item_mut(ids.ground).unwrap().mesh = mesh;
+            let start = std::time::Instant::now();
+            let made = replicator::copies(&e.scene, ids.rep, false).len();
+            println!("one point moved: {made} copies in {:?}", start.elapsed());
+        }
     }
 }
