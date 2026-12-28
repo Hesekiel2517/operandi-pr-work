@@ -17,6 +17,7 @@
 use super::Report;
 use super::anim_import::target;
 use super::phase1::{ChannelLink, Extras, RawItem};
+use super::render_camera_import;
 use super::rig_import::Pieces;
 use crate::Scene;
 use crate::animation::{self, ChannelKey};
@@ -60,7 +61,8 @@ fn members(
     let mut out = Vec::new();
     let mut dropped = 0;
     for l in ordered {
-        let key = target(items, Some(pieces), l.to, &l.to_channel)
+        let key = render_camera_import::channel(items, l.to, &l.to_channel)
+            .or_else(|| target(items, Some(pieces), l.to, &l.to_channel))
             .filter(|k| animation::read(scene, k).is_some());
         match key {
             Some(k) if out.len() < MAX_MEMBERS && seen.insert(k.clone()) => out.push(k),
