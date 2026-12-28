@@ -489,6 +489,7 @@ impl Operandi {
             "scene_new" => {
                 let discarded = self.dirty_exactly();
                 self.initialize_new_document();
+                self.views_to_home();
                 if args.get("empty_mesh").and_then(serde_json::Value::as_bool) == Some(false) {
                     self.editor.scene = Scene::default();
                     self.saved = self.editor.scene.clone();
@@ -619,8 +620,18 @@ impl Operandi {
         }
         // BRQ-60: a mesh with polygons Mesh Cleanup fixes opens as-is
         // through the bridge (File > Open still refuses it).
-        match persistence::load(&path) {
-            Ok(_) => self.open(path),
+        let mut changed = Vec::new();
+        match persistence::load_with_changed_materials(&path) {
+            Ok((_, names)) => {
+                self.open(path);
+                if !names.is_empty() || self.missing_audio().is_some() {
+                    // Told in the answer: a dialog would hold up the calls
+                    // that follow.
+                    self.file_error = None;
+                    self.anim_ui.sound.ui.missing = None;
+                }
+                changed = names;
+            }
             Err(_) if let Ok(scene) = persistence::load_keeping_broken_polygons(&path) => {
                 self.open_loaded(path, scene);
             }
@@ -628,7 +639,7 @@ impl Operandi {
                 return protocol::refusal(message, &format!("Open {}: {e}", path.display()));
             }
         }
-        self.mcp_scene_reply(message)
+        self.mcp_opened_reply(message, &changed)
     }
 
     /// `render_status`: whether a render runs, its progress and the last
@@ -781,11 +792,20 @@ impl Operandi {
     }
 
     fn mcp_scene_reply(&self, message: &serde_json::Value) -> serde_json::Value {
+        self.mcp_opened_reply(message, &[])
+    }
+
+    /// The scene's summary for a file just read, naming the materials
+    /// `changed` that may look different than when it was saved.
+    fn mcp_opened_reply(&self, message: &Value, changed: &[String]) -> Value {
         let bridge = operandi_mcp::Bridge {
             editor: self.editor.clone(),
             ..Default::default()
         };
-        operandi_mcp::protocol::answer(message, Ok(bridge.summary()))
+        let mut answer = bridge.summary();
+        operandi_mcp::bridge::tell_changed_materials(&mut answer, changed);
+        operandi_mcp::bridge::tell_missing_audio(&mut answer, &self.editor.scene);
+        operandi_mcp::protocol::answer(message, Ok(answer))
     }
 
     /// `scene_save`: Save As, so the document is clean and named.
@@ -819,7 +839,7 @@ impl Operandi {
             );
         };
         match persistence::load_for_bridge(&path) {
-            Ok(scene) => {
+            Ok((scene, changed)) => {
                 self.editor = Editor {
                     bevel_states: self.editor.bevel_states.clone(),
                     bevel_state: self.editor.bevel_state.clone(),
@@ -841,7 +861,7 @@ impl Operandi {
                     .map(|i| i.name.clone())
                     .unwrap_or_default();
                 self.status = status.into();
-                self.mcp_scene_reply(message)
+                self.mcp_opened_reply(message, &changed)
             }
             Err(e) => protocol::refusal(message, &format!("Revert {}: {e}", path.display())),
         }
@@ -1846,6 +1866,22 @@ except operandi.CommandError as e:
         )
         .unwrap();
         assert!(!a.display.settings.drawing.grid);
+    }
+
+    /// Materials that may look different than when the file was saved are
+    /// named in the answer, for a first open and a reopen, with no dialog
+    /// in the way of the next call.
+    #[test]
+    fn scene_load_names_the_materials_that_may_look_different() {
+        let mut a = app();
+        let path = temp("changed-materials").join("old.opscene");
+        crate::files::file_error_tests::write_scene_with_another_copy(&path);
+        for _ in 0..2 {
+            let info = call(&mut a, "scene_load", json!({"path": path})).unwrap();
+            let names = &info["materials_that_may_look_different"];
+            assert_eq!(*names, json!(["Default"]), "{info}");
+            assert!(!a.has_modal());
+        }
     }
 
     /// Hero-render gap 3: scene_load of the file already open read nothing

@@ -14,6 +14,7 @@ pub const WINDOW_COMMANDS: &[&str] = &[
     "operandi.anim.dialog",
     "operandi.anim.editors",
     "operandi.anim.timeline",
+    "operandi.anim.waveform",
     "operandi.bench.drag",
     "operandi.bench.orbit",
     "operandi.command.state",

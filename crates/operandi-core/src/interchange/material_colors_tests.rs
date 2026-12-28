@@ -68,7 +68,7 @@ fn a_pattern_on_the_colour_is_noted() {
     if let NodeKind::Texture(t) = &mut node.unwrap().kind {
         t.effect = TextureEffect::DiffuseColor;
     }
-    scene.give_layers_locators(&mut next).unwrap();
+    scene.give_layers_locators(&mut next, true).unwrap();
     let report = export(&dir.path().join("out.obj"), &scene, ExportFormat::Obj).unwrap();
     let said = report.notes.join(" ");
     assert!(said.contains("average colour: "), "{said}");
@@ -111,7 +111,7 @@ fn a_pattern_on_two_parts_is_one_glb_material() {
         .id;
     let noise = crate::shader_tree::NewLayer::Procedural(crate::procedural::ProceduralKind::Noise);
     scene.shader_tree.add(noise, Some(red)).unwrap();
-    scene.give_layers_locators(&mut next).unwrap();
+    scene.give_layers_locators(&mut next, true).unwrap();
     let part = scene.items.iter().find(|i| i.is_mesh()).unwrap().clone();
     for x in [3., 6.] {
         let mut copy = part.clone();

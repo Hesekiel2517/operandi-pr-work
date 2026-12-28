@@ -137,6 +137,9 @@ Depth and normal pictures for image generators:
 ### Fix black leaves on a tree
 1. Under **Ray Depth**, raise **Transparency Depth** until the leaves light up.
 
+### Overlap two faces in the same plane
+You don't have to do anything. Where two faces lie exactly on top of each other, the later one shows: the item further down the item list, or the polygon you made last. Cycles lights it like the faces around it.
+
 With a kit's renderer chosen, the rows only Cycles reads are greyed.
 
 ## Related

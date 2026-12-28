@@ -60,6 +60,7 @@ pub(crate) mod startup_failure;
 pub(crate) mod startup_log;
 pub(crate) mod stdio_guard;
 pub(crate) mod system_open;
+pub(crate) mod timeline_audio_ui;
 pub(crate) mod update_check;
 pub(crate) mod update_check_ui;
 pub(crate) mod update_install;

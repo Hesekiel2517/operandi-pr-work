@@ -15,7 +15,7 @@
 //!
 //! `EXPECTED` pins today's grade for every case, so a fix shows up as a
 //! failing "now better" line to move, and a regression as a failing case.
-//! `cargo test -p operandi-mcp --test oracle_replay -- --nocapture` prints
+//! `cargo test --locked --workspace -- oracle_replay:: --nocapture` prints
 //! the whole table.
 //! Needs the private specs checkout (cfg `operandi_specs`, build_specs.rs).
 #![cfg(operandi_specs)]

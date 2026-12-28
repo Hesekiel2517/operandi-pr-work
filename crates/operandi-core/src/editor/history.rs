@@ -187,6 +187,11 @@ impl Editor {
                 .last()
                 .is_some_and(|record| record.resolved_kit_edit.is_some());
             self.settle_recorded_scene(&before, !explicit_kit_plan);
+            if self.anim.refused.is_some() && before == self.scene {
+                // An action layer put the whole edit back: nothing to undo.
+                self.history.pending_records = Default::default();
+                return;
+            }
         }
         // One gesture, one step: a later edit of the same gesture replaces
         // the previous step's result when nothing came in between.
@@ -229,6 +234,9 @@ impl Editor {
         self.trim_undo_memory();
         self.history.redo.clear();
         self.history.selection_run = 0;
+        // Another step ends a drag in a material graph; the drag's own first
+        // step puts it back (graph_drag.rs).
+        self.history.graph_drag = None;
         if let Some(n) = self.history.tool_steps.as_mut() {
             *n += 1;
         }
@@ -248,6 +256,10 @@ impl Editor {
         if capture_channel_changes {
             self.auto_key_from(before);
         }
+        // AA-23, AA-24: an edit made while an action is active is that
+        // action's (after Auto Key, so its keys go there too).
+        let refused = crate::anim::actors::settle(&mut self.scene, before);
+        self.anim.say_refused(refused);
         // A key edit inside the active shot goes into its clip (after Auto
         // Key, so keys it adds go there too).
         crate::shots::shot_activate::sync(&mut self.scene);
@@ -365,58 +377,52 @@ impl crate::Editor {
     /// one. Sharing the list (stamped_items.rs) means a read through any
     /// copy opens the mesh for all of them, and an open copy can't be
     /// dropped through a shared reference. So each holder swaps in a list
-    /// without them (`static_mesh::shed_open_copies`), every holder of one
+    /// without them (`static_mesh::OpenCopySweep`), every holder of one
     /// old list getting the same new one, and the old list goes with its
     /// last holder.
     ///
     /// The steps are looked at only when the scene's own list held an open
     /// copy: that is one look per item of the scene on a normal call.
     pub fn shed_open_copies(&mut self) -> usize {
-        use crate::scene_items::stamped_items::StampedItems;
-        // Old list address -> (the old list, kept so that its address
-        // isn't used again while we walk, and the list that replaces it).
-        // A list found clean maps to itself.
-        let mut swaps: std::collections::HashMap<usize, (StampedItems, StampedItems)> =
-            std::collections::HashMap::new();
-        // Says whether it made a new list.
-        let mut shed = |items: &mut StampedItems| -> bool {
-            let mut made = false;
-            let fresh = match swaps.get(&items.addr()) {
-                Some((_, fresh)) => fresh.clone(),
-                None => {
-                    let old = items.clone();
-                    let mut fresh = items.clone();
-                    if let Some(list) = crate::static_mesh::shed_open_copies(items) {
-                        fresh.replace_with_equal(list);
-                        made = true;
-                    }
-                    swaps.insert(old.addr(), (old, fresh.clone()));
-                    fresh
-                }
-            };
-            if !StampedItems::same(items, &fresh) {
-                *items = fresh;
-            }
-            made
-        };
-        if !shed(&mut self.scene.items) {
+        let mut sweep = crate::static_mesh::ListSweep::default();
+        if !sweep.find(&self.scene.items) {
             return 0;
         }
-        let mut swapped = 1;
+        for scene in self.identities.kept_scenes() {
+            sweep.find(&scene.items);
+        }
+        // The scene as it was when a selection drag began becomes that
+        // drag's undo step.
+        if let Some(start) = &self.selection_start {
+            sweep.find(&start.items);
+        }
+        let history = &mut self.history;
+        let stale: Vec<bool> = history
+            .undo
+            .iter()
+            .chain(&history.redo)
+            .map(|step| {
+                let before = sweep.find(&step.before.items);
+                sweep.find(&step.after.items) || before
+            })
+            .collect();
+        let mut swapped = usize::from(sweep.shed(&mut self.scene.items));
         // The identity runtime's own scene copies share the old list too,
         // and its identity blocks hold the meshes they were numbered from
         // (huge-scene E3c): both would keep the open forms alive.
         for scene in self.identities.kept_scenes() {
-            swapped += usize::from(shed(&mut scene.items));
+            swapped += usize::from(sweep.shed(&mut scene.items));
         }
         self.identities.shed_open_copies();
-        let history = &mut self.history;
-        for step in history.undo.iter_mut().chain(history.redo.iter_mut()) {
-            let stale = |scene: &Scene| scene.items.iter().any(|i| i.mesh.has_spare_open());
-            if stale(&step.before) || stale(&step.after) {
+        if let Some(start) = &mut self.selection_start {
+            swapped += usize::from(sweep.shed(&mut start.items));
+        }
+        let steps = history.undo.iter_mut().chain(history.redo.iter_mut());
+        for (step, stale) in steps.zip(stale) {
+            if stale {
                 let step = std::sync::Arc::make_mut(step);
-                swapped += usize::from(shed(&mut step.before.items));
-                swapped += usize::from(shed(&mut step.after.items));
+                swapped += usize::from(sweep.shed(&mut step.before.items));
+                swapped += usize::from(sweep.shed(&mut step.after.items));
             }
             for ids in [&step.identity_before, &step.identity_after]
                 .into_iter()
