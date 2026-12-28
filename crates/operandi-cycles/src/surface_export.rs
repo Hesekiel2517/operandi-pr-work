@@ -28,6 +28,8 @@ pub(crate) struct SurfaceExport<'a> {
     pub render_level: bool,
     /// The meshes and UV map a texture bake goes into.
     pub bake: Option<&'a crate::bake::BakeSetup>,
+    /// The scene has Section Cuts, which some materials may opt out of.
+    pub section_cuts: bool,
 }
 
 /// One item's polygons as the export reads them.
@@ -221,7 +223,13 @@ impl SurfaceExport<'_> {
                     g
                 }
             };
+            let several = groups.len() > 1;
             let (_, r) = &mut groups[g];
+            if several {
+                r.polygon_order.resize(r.triangles.len(), 0);
+                let count = r.triangles.len() + tris.len();
+                r.polygon_order.resize(count, index as u32 + 1);
+            }
             self.push_face(&cage, index, &tris, r, &mut splits[g]);
         }
         groups
@@ -232,16 +240,13 @@ impl SurfaceExport<'_> {
     fn group_for(&self, ctx: &Context, cage: &ItemCage, groups: &mut Vec<SurfaceGroup>) -> usize {
         let scene = self.scene;
         let item = cage.item;
-        // The saved graph where one is pinned (materials stage 4).
         // Only a bake asks: nothing else splits meshes by it.
         let double_sided = self.bake.is_some() && self.tree.double_sided(ctx);
-        let mut surface = operandi_core::materialx::saved::surface(
-            scene,
-            ctx,
-            self.tree
-                .evaluate(ctx)
-                .principled_with_values(&self.material_values),
-        );
+        let uncut = self.section_cuts && !self.tree.clip_enable(ctx);
+        let mut surface = self
+            .tree
+            .evaluate(ctx)
+            .principled_with_values(&self.material_values);
         if !cage.has_uvs {
             surface = surface.without_uvs();
         }
@@ -257,6 +262,7 @@ impl SurfaceExport<'_> {
             *p == principled
                 && r.shader.as_ref().map_or(0, |s| s.output_groups) == bits
                 && r.bake.double_sided == double_sided
+                && r.uncut == uncut
         }) {
             return g;
         }
@@ -281,6 +287,7 @@ impl SurfaceExport<'_> {
                     double_sided,
                     ..Default::default()
                 },
+                uncut,
                 ..Default::default()
             },
         ));

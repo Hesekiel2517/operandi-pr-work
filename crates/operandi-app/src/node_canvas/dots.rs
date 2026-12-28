@@ -79,8 +79,9 @@ pub(crate) enum Fan {
     /// The compact box the pointer is over or near.
     Box(BoxId),
     /// A wire is being drawn from this port: every other compact box
-    /// shows the ports that can take it, and its own box shows the port.
-    Accepting(PortRef),
+    /// shows the ports that can take it, its own box shows the port, and
+    /// the box nearest the pointer shows its "+" buttons (NG-178d).
+    Accepting { from: PortRef, near: Option<BoxId> },
 }
 
 /// One dot on screen.
@@ -218,6 +219,9 @@ pub(crate) fn button_spot(r: Rect, flow: Orientation, input: bool, k: usize) -> 
 /// How far the pointer may leave a compact box and keep its fan up, in
 /// page units (NG-78, provisional "about 56").
 pub(crate) const FAN_REACH: f32 = 56.;
+/// How near a box's outline the pointer keeps that box's "+" buttons up
+/// while a wire is dragged, in screen points (NG-178d): past the buttons.
+pub(crate) const WIRE_REACH: f32 = 44.;
 /// NG-79's margin of about 10° around the diagonal: the orientation's
 /// side wins until the other way is past 55° (tan 55° ≈ 1.43).
 const SIDE_MARGIN_TAN: f32 = 1.43;
@@ -560,8 +564,9 @@ fn fan_dots(input: &DotInput, b: &CanvasBox, r: Rect, ports: &[PortRef], dots: &
 
 /// The boxes whose fan is up and the ports each shows: a hovered compact
 /// box shows all its ports; while a wire is drawn, every other compact
-/// box shows the ports `accepts` lets it end on, and the source box shows
-/// the source port, so the wire has somewhere to start from.
+/// box shows the ports `accepts` lets it end on (its "+" buttons only when
+/// it is the one near the pointer, NG-178d), and the source box shows the
+/// source port, so the wire has somewhere to start from.
 pub(crate) fn fan_ports(
     model: &CanvasModel,
     fan: &Fan,
@@ -595,7 +600,7 @@ pub(crate) fn fan_ports(
                 out.insert(b.id.clone(), refs(b));
             }
         }
-        Fan::Accepting(from) => {
+        Fan::Accepting { from, near } => {
             for b in model.boxes.iter().filter(compact) {
                 let ports: Vec<PortRef> = if b.id == from.node {
                     // A wire from outside the canvas (a menu) may start at
@@ -606,7 +611,10 @@ pub(crate) fn fan_ports(
                         .into_iter()
                         .collect()
                 } else {
-                    let takes = |p: &PortRef| p.side != from.side && accepts(from, p);
+                    let plus = near.as_ref() == Some(&b.id);
+                    let shown =
+                        |p: &PortRef| plus || !b.port(&p.port, p.side).is_some_and(|q| q.button);
+                    let takes = |p: &PortRef| p.side != from.side && shown(p) && accepts(from, p);
                     refs(b).into_iter().filter(takes).collect()
                 };
                 if !ports.is_empty() {

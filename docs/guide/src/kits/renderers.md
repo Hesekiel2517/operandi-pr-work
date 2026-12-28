@@ -208,6 +208,10 @@ Settings** undo step like any other row. The scene keeps only the values
 the user changed, per renderer, so switching renderers and back finds
 them again.
 
+A string setting bound to [material fields](forms-and-keys.md#edit-a-renderer-setting-on-a-material-layer)
+appears as controls on **Material Ref**. Operandi hides its raw text row
+on the **Render** item.
+
 The snapshot sends the chosen renderer's changed values in
 `render.renderer_settings` ([ORS](ors.md#render)), by key. Read each as
 its declared type and ignore keys you don't know.

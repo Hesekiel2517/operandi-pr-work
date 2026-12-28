@@ -46,6 +46,11 @@ Protocol revisions 2025-06-18, 2025-03-26 and 2024-11-05 are accepted;
 an unknown request gets the newest. No async runtime and no new third-party
 dependencies (only `serde_json` and `glam`, already in the workspace).
 
+Successful MCP tool replies carry a JSON object in `structuredContent`.
+For tools that return a list, such as `graph_kinds` and `graph_types`,
+the list is at `structuredContent.value`. The text content carries the
+original JSON result.
+
 ```bash
 cargo build -p operandi-mcp
 # Claude Code / any MCP client:
@@ -199,7 +204,7 @@ codex mcp add operandi -- ~/.operandi/bin/operandi-mcp
 | `shader_tree_get` | the shader tree top row first (id, parent, depth, name, type, effect (textures, shaders and outputs), eye, group tag, material); with `layer`, one layer in full: Layer block, channels with units, Gradient input and keys, Vertex Map map, Image Map image | `Scene::render_shader_tree` |
 | `graph_query` / `graph_kinds` / `graph_types` / `graph_can_connect` | the node graph's read tools (NG-392): a level's nodes, typed ports (channel, own `value`, `live` with `live: true`), wires, groups and nodegraph ports; the kinds the Add menu makes; the port types; whether a wire can be made and what it would replace, or why not. Nodes may be given by name (`{name:Arm}`). Make the wire with `command_run operandi.graph.connect`. Read only | `rigging/graph_query.rs` |
 | `material_get` / `material_set` | one Material's channels by material tag (`poly.setMaterial` name, default "Default"), Material layer name or `layer` id, e.g. `{"material": "Red", "diffuse_color": [0.8, 0.05, 0.05], "roughness": 0.25, "metallic": 1}`; also shading_model, name, enable, opacity, blend; a material tag with no Material yet gets one (as `poly.setMaterial` makes it) in the same undo step | `ShaderTreeEdit::Replace` (the Shading panel's edit) |
-| `shader_layer_add` / `shader_layer_set` | add a layer (material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, or a procedural) into `parent` or a `material`'s group, then set it; or change one layer: effect, Gradient `input` and `value_keys` / `color_keys`, Vertex Map `map`, Image Map `image` (PNG/JPEG path or scene image id), group `tag`, `channels` (a channel can also go at the top level, e.g. `"roughness": 0.3`, as in `material_set`); one undo step; `texture_size` in metres sizes a texture not placed by UVs. `shader_layer_add` also answers the layer's `locator` item. Both, and `material_set`, answer a `note` when the settings can't show (`shading_notes.rs`) | `ShaderTreeEdit::Add`, `Replace`, `SetImage` |
+| `shader_layer_add` / `shader_layer_set` | add a layer (material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, node_material, or a procedural) into `parent` or a `material`'s group, then set it; or change one layer: effect, Gradient `input` and `value_keys` / `color_keys`, Vertex Map `map`, Image Map `image` (PNG/JPEG path or scene image id), group `tag`, `channels` (a channel can also go at the top level, e.g. `"roughness": 0.3`, as in `material_set`); one undo step; `texture_size` in metres sizes a texture not placed by UVs. `shader_layer_add` also answers the layer's `locator` item. Both, and `material_set`, answer a `note` when the settings can't show (`shading_notes.rs`) | `ShaderTreeEdit::Add`, `Replace`, `SetImage` |
 | `subdivision_set` | make polygons `polygon_type` (face, subdivision or catmull_clark) whatever they were, or Shift+Tab / Tab (`toggle`: subdivision or catmull_clark), on the selected polygons (all when none, or outside Polygon mode) and the mesh's levels and boundary rules; one undo step | `ToggleSubdivision`, `SetSubdivision` |
 | `camera_set` / `light_set` | camera or light properties, one undo step | `EditCamera` / `EditLight` (the panels' edits), `SetRenderCamera` |
 | `environment_set` | the environment (Shader Tree > Environments): type, zenith/sky/ground/nadir colours, exponents, haze, intensity, visibility, fog (stored; not rendered yet) and `image` (an HDRI, as Load Image…); default the top environment, made when there is none; one undo step "Environment Properties"; answers the environment as `item_get` reports it (`item_get` on an environment item gives the same `environment` block) | `item.channel` on the environment and its Environment Material, `SetEnvironmentImage` |
@@ -1075,6 +1080,139 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (integer, required): The item ID.
   - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults, unless merge is true. In a typed line, enclose the JSON object in another pair of braces.
   - `merge` (boolean): True: only the fields given change; the rest keep their current values (item_get reports them).
+- **`operandi.actionLayer.new`** — Add a layer to the active action, right above the active layer, and make it active, one undo step. An additive layer adds to what is below it; an override layer replaces it, for every channel of the actor until it has a mask.
+  - `type` (string): additive or override (default additive).
+  - `name` (string): Its name (default Additive or Override).
+- **`operandi.actionLayer.activate`** — Pick the layer that edits go to and that the timeline shows, one undo step.
+  - `layer` (integer, required): Layer id.
+- **`operandi.actionLayer.rename`** — Rename a layer, one undo step; a name in use gets (2).
+  - `layer` (integer): Layer id (default the active action's active layer).
+  - `name` (string, required): New name.
+- **`operandi.actionLayer.duplicate`** — Copy a layer to right above it, one undo step. The copy becomes active and the original is muted, so nothing moves.
+  - `layer` (integer): Layer id (default the active action's active layer).
+- **`operandi.actionLayer.delete`** — Delete a layer with its keys, one undo step. When it was the active one, the lowest layer left becomes active.
+  - `layer` (integer): Layer id (default the active action's active layer).
+- **`operandi.actionLayer.mute`** — Turn a layer's Mute on or off, one undo step. A muted layer plays nothing and takes no edits.
+  - `layer` (integer): Layer id (default the active action's active layer).
+  - `on` (boolean): On or off (default the other).
+- **`operandi.actionLayer.lock`** — Turn a layer's Lock on or off, one undo step.
+  - `layer` (integer): Layer id (default the active action's active layer).
+  - `on` (boolean): On or off (default the other).
+- **`operandi.actionLayer.solo`** — Turn a layer's Solo on or off, one undo step. One layer can be soloed at a time; a muted layer stays silent.
+  - `layer` (integer): Layer id (default the active action's active layer).
+  - `on` (boolean): On or off (default the other).
+- **`operandi.actionLayer.enable`** — Turn all layers of an action on or off, one undo step. While they are off, edits go into the action itself.
+  - `action` (integer): Action id (default the current actor's active action).
+  - `on` (boolean): On or off (default the other).
+- **`operandi.actionLayer.mask`** — Limit an override layer to the selected (or given) items or channels, one undo step; more can be added later. The rest shows what is below and takes no edits in the layer.
+  - `layer` (integer): Layer id (default the active action's active layer).
+  - `from` (string): items or channels (default items, or channels when channels: is given).
+  - `items` (string): Item ids, 1,2,3 (default the selected items).
+  - `channels` (string): item:name,... (default the selected channels).
+  - `edited` (string): For the first mask: keep edits outside it by masking them too, or clear them (default keep).
+- **`operandi.actionLayer.clearMask`** — Remove an override layer's mask, one undo step.
+  - `layer` (integer): Layer id (default the active action's active layer).
+- **`operandi.actionLayer.clear`** — Remove everything a layer holds, or only what it holds for some items or channels, one undo step.
+  - `layer` (integer): Layer id (default the active action's active layer).
+  - `from` (string): all, items or channels (default all, or items or channels when one is given).
+  - `items` (string): Item ids, 1,2,3 (default the selected items).
+  - `channels` (string): item:name,... (default the selected channels).
+- **`operandi.actionLayer.selectEdited`** — Select the items, or the channels, a layer holds values for.
+  - `layer` (integer): Layer id (default the active action's active layer).
+  - `as` (string): items or channels (default items).
+- **`operandi.actionLayer.selectMasked`** — Select the items, or the animated channels, in an override layer's mask.
+  - `layer` (integer): Layer id (default the active action's active layer).
+  - `as` (string): items or channels (default items).
+- **`operandi.actionLayer.bake`** — Write what the active action and its layers play into the action for the selected (or given) items, a key on every frame of the scene range, and take those items out of the layers, one undo step. Channels that don't move stay without keys.
+  - `items` (string): Item ids, 1,2,3 (default the selected items).
+- **`operandi.actor.new`** — Make an actor from the selected items or channels, or an empty one, one undo step; it becomes the current actor and has no actions yet.
+  - `name` (string): Its name (default Actor).
+  - `from` (string): items or channels, or empty for none (default items, or channels when channels: is given).
+  - `items` (string): Item ids, 1,2,3 (default the selected items).
+  - `channels` (string): item:name,... (default the selected channels).
+- **`operandi.actor.current`** — Pick the actor the panel shows and edits go to, one undo step. What plays doesn't change.
+  - `actor` (string, required): Actor id, or none.
+- **`operandi.actor.rename`** — Rename an actor, one undo step; a name in use gets (2).
+  - `actor` (integer): Actor id (default the current actor).
+  - `name` (string, required): New name.
+- **`operandi.actor.delete`** — Delete an actor with all its actions, one undo step. Its items stay and go back to their scene or setup values.
+  - `actor` (integer): Actor id (default the current actor).
+- **`operandi.actor.add`** — Add the selected (or given) items or channels to an actor, one undo step.
+  - `actor` (integer): Actor id (default the current actor).
+  - `from` (string): items or channels (default items, or channels when channels: is given).
+  - `items` (string): Item ids, 1,2,3 (default the selected items).
+  - `channels` (string): item:name,... (default the selected channels).
+- **`operandi.actor.remove`** — Take items or channels out of an actor, one undo step. Their values in every action of the actor are deleted; adding them back doesn't bring them back.
+  - `actor` (integer): Actor id (default the current actor).
+  - `from` (string): items or channels (default items, or channels when channels: is given).
+  - `items` (string): Item ids, 1,2,3 (default the selected items).
+  - `channels` (string): item:name,... (default the selected channels).
+- **`operandi.actor.key`** — Key every already animated channel of an actor's items at the key time, whatever is selected, one undo step. Channels with no keys stay unkeyed.
+  - `actor` (integer): Actor id (default the current actor).
+- **`operandi.actor.selectItems`** — Select every item of an actor.
+  - `actor` (integer): Actor id (default the current actor).
+- **`operandi.actor.selectChannels`** — Select every channel of an actor that has keys now. Not an undo step.
+  - `actor` (integer): Actor id (default the current actor).
+- **`operandi.actor.query`** — Answers with every actor, its items, channels and actions, the active action of each and the channels it holds, and its poses, as JSON. Changes nothing. No arguments.
+- **`operandi.action.new`** — Make an action of the current actor and make it active, one undo step. With transfer:true the scene-level keys of the actor move into it; otherwise it starts empty and they show through.
+  - `name` (string): Its name (default Action).
+  - `transfer` (boolean): Move the scene-level keys into it (default false).
+- **`operandi.action.activate`** — Switch the action an actor plays, one undo step. none shows the scene-level animation; edits then show in every action with no value of its own (AA-25).
+  - `action` (string, required): Action id, or none.
+  - `actor` (integer): With action:none: the actor (default the current one).
+- **`operandi.action.rename`** — Rename an action, one undo step; a name in use gets (2).
+  - `action` (integer): Action id (default the current actor's active action).
+  - `name` (string, required): New name.
+- **`operandi.action.duplicate`** — Copy an action with its interpolation, one undo step; a name in use gets (2).
+  - `action` (integer): Action id (default the current actor's active action).
+  - `name` (string): The copy's name (default the action's own).
+  - `activate` (boolean): Make the copy active (default false).
+- **`operandi.action.import`** — Make a new action from another actor's action, one undo step; it becomes the active one. Items are matched by their place in the two parent-child trees, which must have the same shape; names don't matter. Only the actor's own items get values.
+  - `from` (integer, required): The other actor's action id.
+  - `actor` (integer): Actor id to import into (default the current actor).
+  - `name` (string): The new action's name (default the source's).
+- **`operandi.action.clear`** — Remove every key and value of an action, one undo step.
+  - `action` (integer): Action id (default the current actor's active action).
+- **`operandi.action.delete`** — Delete an action, one undo step.
+  - `action` (integer): Action id (default the current actor's active action).
+- **`operandi.action.interpolation`** — Set how an action plays between its keys, one undo step. The keys keep their own slopes, so curve brings the original back.
+  - `action` (integer): Action id (default the current actor's active action).
+  - `type` (string, required): curve, linear or stepped.
+- **`operandi.action.offset`** — Move all keys of an action by a number of frames, one undo step.
+  - `action` (integer): Action id (default the current actor's active action).
+  - `frames` (number, required): Frames to move by; negative is earlier.
+- **`operandi.action.autoFit`** — Turn Auto Fit on or off, for every actor and scene (a preference, not saved in the scene). While on, making an action active sets the current time range to its first and last key.
+  - `on` (boolean): On or off (default the other).
+- **`operandi.actorPose.store`** — Store the values showing at the current time as a pose of the current actor, one undo step; it becomes the active pose and nothing moves. A pose that would be empty is refused.
+  - `name` (string): Its name (default Pose).
+  - `from` (string): actor for all of it, or items (default actor, or items when items: is given).
+  - `items` (string): Item ids, 1,2,3 (default the selected items).
+  - `channels` (string): edited (not at the setup value), animated (with keys) or all (default edited).
+  - `transformsOnly` (boolean): Only position, rotation and scale (default false).
+- **`operandi.actorPose.activate`** — Pick the pose Set applies, one undo step. Nothing moves.
+  - `pose` (string, required): Pose id, or none.
+  - `actor` (integer): With pose:none: the actor (default the current one).
+- **`operandi.actorPose.set`** — Put a key at the key time on every channel the pose holds, in the actor's active action or at scene level, one undo step. Other channels are left alone.
+  - `pose` (integer): Pose id (default the current actor's active pose).
+- **`operandi.actorPose.update`** — Read the values of the channels the pose already holds again, one undo step.
+  - `pose` (integer): Pose id (default the current actor's active pose).
+- **`operandi.actorPose.add`** — Add the values the selected (or given) items of the actor show now to a pose, one undo step.
+  - `pose` (integer): Pose id (default the current actor's active pose).
+  - `from` (string): items, or actor for all of it (default items).
+  - `items` (string): Item ids, 1,2,3 (default the selected items).
+  - `channels` (string): edited (not at the setup value), animated (with keys) or all (default edited).
+  - `transformsOnly` (boolean): Only position, rotation and scale (default false).
+- **`operandi.actorPose.remove`** — Take the selected (or given) items' values out of a pose, one undo step.
+  - `pose` (integer): Pose id (default the current actor's active pose).
+  - `items` (string): Item ids, 1,2,3 (default the selected items).
+- **`operandi.actorPose.rename`** — Rename a pose, one undo step; a name in use gets (2).
+  - `pose` (integer): Pose id (default the current actor's active pose).
+  - `name` (string, required): New name.
+- **`operandi.actorPose.duplicate`** — Copy a pose, one undo step; a name in use gets (2).
+  - `pose` (integer): Pose id (default the current actor's active pose).
+  - `name` (string): The copy's name (default the pose's own).
+- **`operandi.actorPose.delete`** — Delete a pose, one undo step.
+  - `pose` (integer): Pose id (default the current actor's active pose).
 - **`operandi.anim.query`** — Read animation state as JSON: current frame, fps, scene and current range, time display, Auto Key, snap, real time, end behavior, key time, playing, pending edits, markers, and each animated channel's keys (frame, value, slopes), value now and values at frames.
   - `channels` (string): Only these channels, item:name,...
   - `item` (integer): Only this item's channels.
@@ -1271,36 +1409,44 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `channels` (string, required): item:name pairs, comma-separated: 3:pos.X,3:rot.Y.
   - `at` (string): x/y on the page for items not on it yet.
   - `as` (string): output (the default) or input.
-- **`operandi.graph.map`** — Map a channel on an item node, one undo step: as:input lets the graph drive it, as:output lets the graph read it, as:none removes the port and its wires. The mapping is the node's, the same on every Schematic page. Refused with the reason when it would loop, is already mapped, or would remove a locked wire.
-  - `level` (string): The graph level; only rig for now (the default).
-  - `node` (string, required): The item node: item:<id>.
-  - `channel` (string, required): The channel: pos, pos.X, world, or a user channel's name.
+- **`operandi.graph.map`** — Map a channel on an item node, one undo step: as:input lets the graph drive it, as:output lets the graph read it, as:none removes the port and its wires. A channel can be both: its output then gives the value its input sets; side: takes off just one of the two. The mapping is the node's, the same on every Schematic page. Refused with the reason when it is already mapped on that side or would remove a locked wire.
+  - `level` (string): The graph level: rig (the default) or stack:<mesh id>, a Mesh Stack graph.
+  - `node` (string, required): The node: item:<id>, or on a stack level op:<step id> (a step's value).
+  - `channel` (string, required): The channel: pos, pos.X, world, a user channel's name, or a step value's key (count, size.X).
   - `as` (string, required): input, output or none.
-- **`operandi.graph.group`** — Group the nodes, one undo step: nodes (and groups) that sit in the same group, or at the top, go into a new group there. The group's ports follow from the wires that cross its edge (NG-59), so the result never changes. Refused with fewer than two nodes or nodes from different groups.
-  - `nodes` (string, required): Node or group keys, comma-separated: item:3,piece:7,group:12.
+  - `side` (string): With as:none, the side to take off: input or output (default both).
+- **`operandi.graph.group`** — Group the nodes, one undo step: nodes (and groups) that sit in the same group, or at the top, go into a new group there. The group's ports follow from the wires that cross its edge (NG-59), so the result never changes. Refused with fewer than two nodes or nodes from different groups. On a Node Material's graph the group is a MaterialX node graph, which can't hold another group or a surface.
+  - `level` (string): On a Node Material's graph: mtlx:<graph id>. Left out: the rig.
+  - `nodes` (string, required): Node or group keys, comma-separated: item:3,piece:7,group:12; free:Noise,free:Mix on a Node Material's graph.
   - `name` (string): The group's name (Group, Group 2... by default).
 - **`operandi.graph.ungroup`** — Ungroup, one undo step: the group's nodes and groups go back where the group was. The wires never change (NG-57).
-  - `group` (string, required): The group: group:<id> or its id.
-- **`operandi.graph.groupPortAdd`** — Add a kept group port, one undo step: an input (with the member inputs it feeds, and the outside output wired to it, if any) or an output (with the member output that feeds it and the outside inputs it feeds, if any). Graph data only: the rig's wires are added by their own commands.
-  - `group` (string, required): The group: group:<id> or its id.
+  - `level` (string): On a Node Material's graph: mtlx:<graph id>. Left out: the rig.
+  - `group` (string, required): The group: group:<id> or its id; group:<name> on a Node Material's graph.
+- **`operandi.graph.groupPortAdd`** — Add a kept group port, one undo step: an input (with the member inputs it feeds, and the outside output wired to it, if any) or an output (with the member output that feeds it and the outside inputs it feeds, if any). On the rig this is graph data only: its wires are added by their own commands. On a Node Material's graph the wires come with it.
+  - `level` (string): On a Node Material's graph: mtlx:<graph id>. Left out: the rig.
+  - `group` (string, required): The group: group:<id> or its id; group:<name> on a Node Material's graph.
   - `side` (string): input (the default) or output.
   - `name` (string): The port's name; none: the name of the node it's wired to inside the group, else outside, else none.
-  - `source` (string): The output it carries: node|channel (outside for an input, a member's for an output).
-  - `feeds` (string): An input's member inputs, node|channel, comma-separated.
-  - `targets` (string): An output's outside inputs, node|channel, comma-separated.
-- **`operandi.graph.groupPortRemove`** — Remove the kept port, one undo step. Graph data only: the rig wires through it are removed by their own commands.
-  - `group` (string, required): The group: group:<id> or its id.
-  - `port` (string, required): The port: #<id>.
+  - `type` (string): On a Node Material's graph: the port's type (float, color3...), when it isn't wired to anything yet.
+  - `source` (string): The output it carries: node|channel (outside for an input, a member's for an output); <node>.<port> on a Node Material's graph.
+  - `feeds` (string): An input's member inputs, node|channel or <node>.<port>, comma-separated.
+  - `targets` (string): An output's outside inputs, node|channel or <node>.<port>, comma-separated.
+- **`operandi.graph.groupPortRemove`** — Remove the kept port, one undo step. On the rig this is graph data only: the wires through it are removed by their own commands. On a Node Material's graph its wires go with it.
+  - `level` (string): On a Node Material's graph: mtlx:<graph id>. Left out: the rig.
+  - `group` (string, required): The group: group:<id> or its id; group:<name> on a Node Material's graph.
+  - `port` (string, required): The port: #<id>, or its name on a Node Material's graph.
 - **`operandi.graph.groupPortSet`** — Change the port, one undo step: a worked-out port (named by its source) becomes a kept one the first time. Graph data only.
-  - `group` (string, required): The group: group:<id> or its id.
-  - `port` (string, required): The port: #<id>, or a worked-out port's source node|channel.
+  - `level` (string): On a Node Material's graph: mtlx:<graph id>. Left out: the rig.
+  - `group` (string, required): The group: group:<id> or its id; group:<name> on a Node Material's graph.
+  - `port` (string, required): The port: #<id>, or a worked-out port's source node|channel; its name on a Node Material's graph, where only name and index can change.
   - `name` (string): A new name; empty goes back to the name of what it's wired to.
   - `source` (string): The output it carries, node|channel; empty clears it.
   - `feeds` (string): An input's member inputs, node|channel, comma-separated (replaces the list).
   - `targets` (string): An output's outside inputs, node|channel, comma-separated (replaces the list).
   - `index` (integer): Its new place among the ports on its side, from 0.
 - **`operandi.graph.groupRename`** — Rename the group, one undo step. Refused when the name is empty.
-  - `group` (string, required): The group: group:<id> or its id.
+  - `level` (string): On a Node Material's graph: mtlx:<graph id>. Left out: the rig.
+  - `group` (string, required): The group: group:<id> or its id; group:<name> on a Node Material's graph.
   - `name` (string, required): The new name.
 - **`operandi.graph.groupMove`** — Move the nodes, one undo step: they leave their groups and go into the given group (or the top with group:level). The wires never change (NG-57); the group ports follow them, and a group left empty is removed. Refused when a group would go inside itself.
   - `nodes` (string, required): Node or group keys, comma-separated: item:3,piece:7,group:12.
@@ -1314,12 +1460,18 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
   - `nodes` (string, required): Node keys, comma-separated (item:<id>, piece:<id>).
   - `on` (string): true, false or toggle (the default).
+- **`operandi.graph.split`** — Open or close composed ports of the nodes, one undo step: a layout choice kept with the page, never a change to a wire. Toggle opens them all unless every one is open.
+  - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
+  - `nodes` (string, required): Item node keys, comma-separated (item:<id>).
+  - `port` (string): One composed port (pos, rot, scl or a colour); every one when left out.
+  - `on` (string): true, false or toggle (the default).
 - **`operandi.graph.unfold`** — Unfold or fold the mesh nodes' stacks, one undo step: a layout flag on the page, never a change to the stack. Toggle unfolds them all unless every one is unfolded.
   - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
   - `nodes` (string, required): Mesh node keys, comma-separated (item:<id>); each needs a Mesh Stack to unfold.
   - `on` (string): true, false or toggle (the default).
-- **`operandi.graph.wireElbows`** — Set the wire's elbows on the workspace, one undo step: layout only, never a change to the rig. No points clears them.
-  - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
+- **`operandi.graph.wireElbows`** — Set the wire's elbows on the workspace, or on a Mesh Stack's graph level (level:stack:<item>, its nodes base, result, op:<id>...), one undo step: layout only, never a change to the rig. No points clears them.
+  - `workspace` (integer): The workspace id (operandi.rig.workspaces); not with level.
+  - `level` (string): A Mesh Stack's graph level instead: stack:<item>.
   - `wire` (string, required): The wire, by its ends: from|port>to|port, such as item:3|pos.X>piece:7|A.
   - `points` (string): The elbows from the output end: x/y,x/y in page units; none clears them.
 - **`operandi.graph.noteAdd`** — Place a note, one undo step: layout only, saved with the page, never a change to the rig. text is percent-escaped: %0A a line break, %22 a quote, %25 a percent sign.
@@ -1357,6 +1509,10 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `port` (integer, required): The port id.
   - `instance` (integer, required): The giving instance.
   - `feeds` (string, required): Inputs, node|channel, comma-separated.
+- **`operandi.graph.ngPortUnfeed`** — Stop the giving instance feeding these inputs, one undo step (the ordinary wires from the port's source are removed separately). Refused for an input it doesn't feed.
+  - `port` (integer, required): The port id.
+  - `instance` (integer, required): The giving instance.
+  - `feeds` (string, required): Inputs, node|channel, comma-separated.
 - **`operandi.graph.ngPortUnplace`** — Remove the giving instance, one undo step; its wires are removed separately. Refused on the receiving instance (delete the port instead).
   - `port` (integer, required): The port id.
   - `instance` (integer, required): The giving instance.
@@ -1374,16 +1530,16 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `scope` (string): local or global.
 - **`operandi.graph.ngPortUnbind`** — Unbind the port, one undo step: its source and receiving instance go, and its giving instances stay with the inputs they fed, ready for ngPortBind. The source's wires to those inputs are removed separately.
   - `port` (integer, required): The port id.
-- **`operandi.graph.add`** — Add a node, one undo step: kind makes a new piece (its key is the scene's next id, piece:<id>); target:item:<id> puts that item's node on page. along/across place it on page (x and y). Runs operandi.rig.modifierAdd and operandi.rig.schematicPlace as sub-commands.
-  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
-  - `kind` (string): A node kind (graph.kinds): math, expression, blend, clamp, switch; on a Mesh Stack level, an op type (poly.bevel.item).
+- **`operandi.graph.add`** — Add a node, one undo step: kind makes a new piece (its key is the scene's next id, piece:<id>); target:item:<id> puts that item's node on page. along/across place it on page (x and y). Runs operandi.rig.modifierAdd and operandi.rig.schematicPlace as sub-commands. On a Node Material's graph the answer names the new node's key.
+  - `level` (string): The level: rig (the default), stack:<mesh item id> for a Mesh Stack, or mtlx:<graph id> for a Node Material's graph (mtlxgroup:<graph id>-n<k> inside one of its groups).
+  - `kind` (string): A node kind (graph.kinds): math, expression, blend, clamp, switch; on a Mesh Stack level, an op type (poly.bevel.item); on a Node Material's graph, a node and its type (free:noise3d:color3).
   - `after` (string): On a Mesh Stack level: the node the new step goes right after (base or op:<id>); left out, the step stays unplugged at along/across, or goes on top of the stack without them.
   - `place` (string): On a Mesh Stack level: other nodes' new places in the same step, key@x/y,... (the room an insert makes).
   - `target` (string): The item a reference node shows: item:<id>.
   - `page` (string): The page to put it on: its name, rig/<name> or its id.
-  - `along` (number): Its x on the page.
-  - `across` (number): Its y on the page.
-  - `name` (string): Not supported on rig nodes yet.
+  - `along` (number): Its x on the page, or in the Node Material's graph.
+  - `across` (number): Its y on the page, or in the Node Material's graph.
+  - `name` (string): On a Node Material's graph: its name; left out, it is named after its kind. Not supported on rig nodes yet.
 - **`operandi.graph.arrange`** — Arrange a page, or only nodes, one undo step (runs operandi.rig.schematicArrange). How the page is drawn comes as arguments: vertical, compact, safeZone.
   - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `page` (string, required): The page: its name, rig/<name> or its id.
@@ -1392,17 +1548,17 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `compact` (boolean): Space the nodes for their compact size.
   - `safeZone` (number): The smallest gap between two nodes (default 24).
 - **`operandi.graph.connect`** — Wire from to to, one undo step, with the canvas's rules and refusals (graph.canConnect says the same). A wire already in the input is replaced. Runs the rig command the wire stands for as a sub-command.
-  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
-  - `from` (string, required): The output port, <node>.<port>: item:3.pos.X, piece:7.out.
-  - `to` (string, required): The input port, <node>.<port>: piece:7.a, item:12.rot.Y.
+  - `level` (string): The level: rig (the default), stack:<mesh item id> for a Mesh Stack, or mtlx:<graph id> for a Node Material's graph (mtlxgroup:<graph id>-n<k> inside one of its groups).
+  - `from` (string, required): The output port, <node>.<port>: item:3.pos.X, piece:7.out, or free:Noise.out.g (one part) on a Node Material's graph.
+  - `to` (string, required): The input port, <node>.<port>: piece:7.a, item:12.rot.Y, or free:Mix.fg on a Node Material's graph.
 - **`operandi.graph.delete`** — Delete nodes, one undo step: an item's node leaves page with its wires and the item stays (give page); a rig piece is deleted with its wires; a group goes with what it holds; a note is deleted.
-  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
-  - `nodes` (string, required): Node keys: {item:3,piece:7}.
+  - `level` (string): The level: rig (the default), stack:<mesh item id> for a Mesh Stack, or mtlx:<graph id> for a Node Material's graph (mtlxgroup:<graph id>-n<k> inside one of its groups).
+  - `nodes` (string, required): Node keys: {item:3,piece:7}, or {free:Noise,group:Wear} on a Node Material's graph.
   - `page` (string): The page the item nodes leave: its name, rig/<name> or its id.
 - **`operandi.graph.disconnect`** — Remove the wire into to, one undo step (runs operandi.rig.unwire). A piece's own wires and kit drivers' wires are refused with the reason.
-  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
+  - `level` (string): The level: rig (the default), stack:<mesh item id> for a Mesh Stack, or mtlx:<graph id> for a Node Material's graph (mtlxgroup:<graph id>-n<k> inside one of its groups).
   - `from` (string): The output port the wire comes from, <node>.<port>: needed when the input takes several wires (a Mesh Stack's Merge Meshes sources).
-  - `to` (string, required): The input port, <node>.<port>.
+  - `to` (string, required): The input port, <node>.<port>; on a Node Material's graph also several, {free:Mix.fg,free:Mix.bg}, as one undo step.
 - **`operandi.graph.pageAdd`** — Add an empty page, one undo step (runs operandi.rig.workspaceAdd).
   - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `name` (string): The name (default Workspace).
@@ -1413,34 +1569,35 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `page` (string, required): The page: its name, rig/<name> or its id.
   - `name` (string, required): The new name.
-- **`operandi.graph.place`** — Place nodes on page, one undo step (runs operandi.rig.schematicPlace): one along (x) and one across (y) per node, in order; nodes not on the page come onto it. On a Mesh Stack level the places are saved with the stack (operandi.meshStack.place) and no page is given.
-  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
+- **`operandi.graph.place`** — Place nodes on page, one undo step (runs operandi.rig.schematicPlace): one along (x) and one across (y) per node, in order; nodes not on the page come onto it. On a Mesh Stack level the places are saved with the stack (operandi.meshStack.place) and no page is given; on a Node Material's graph they are saved in the graph, and moving a node doesn't restart a render.
+  - `level` (string): The level: rig (the default), stack:<mesh item id> for a Mesh Stack, or mtlx:<graph id> for a Node Material's graph (mtlxgroup:<graph id>-n<k> inside one of its groups).
   - `page` (string): On the rig: the page, its name, rig/<name> or its id.
-  - `nodes` (string, required): Node keys: {item:3,piece:7}.
+  - `nodes` (string, required): Node keys: {item:3,piece:7}, or {free:Noise} on a Node Material's graph.
   - `along` (string, required): One x per node: {320,480}.
   - `across` (string, required): One y per node: {80,80}.
 - **`operandi.graph.removeFromPage`** — Take nodes off page, one undo step (runs operandi.rig.schematicRemove).
   - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `page` (string, required): The page: its name, rig/<name> or its id.
   - `nodes` (string, required): Node keys: {item:3,piece:7}.
-- **`operandi.graph.set`** — Set the own value of port, one undo step (runs operandi.channel.setValues, the same channel edit as Properties). Rig pieces' inputs have no own value.
-  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
-  - `port` (string, required): The port, <node>.<port>: item:3.pos.X.
-  - `value` (number, required): The value.
+- **`operandi.graph.set`** — Set the own value of port, one undo step (on the rig, runs operandi.channel.setValues, the same channel edit as Properties). Rig pieces' inputs have no own value. On a Node Material's graph every layer using the graph follows; an input with a wire is refused.
+  - `level` (string): The level: rig (the default), stack:<mesh item id> for a Mesh Stack, or mtlx:<graph id> for a Node Material's graph (mtlxgroup:<graph id>-n<k> inside one of its groups).
+  - `port` (string, required): The port, <node>.<port>: item:3.pos.X, or free:Noise.amplitude on a Node Material's graph.
+  - `value` (any): The value: a number; on a Node Material's graph also {0.5,0.5,0.5}, true, false or text.
+  - `reset` (boolean): On a Node Material's graph: put back the input's default instead of a value.
 - **`operandi.graph.setting`** — Change a node setting, one undo step (runs operandi.rig.modifierSet): name operation on a Math node, expression on an Expression node.
   - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
   - `node` (string, required): The node, piece:<id>.
   - `name` (string, required): operation or expression.
   - `value` (string, required): The operation (add, multiply...) or the formula.
 - **`operandi.graph.canConnect`** — Check a wire without making it: ok, the line the wire would run and the wire it would replace, or the reason, in the Schematic's own words (NG-403).
-  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
+  - `level` (string): The level: rig (the default), stack:<mesh item id> for a Mesh Stack, material:<group layer id> for a Material Group, or mtlx:<graph id> for a Node Material's graph.
   - `from` (string, required): The output port, <node>.<port>: item:3.pos.X, piece:7.out.
   - `to` (string, required): The input port, <node>.<port>: piece:7.a, item:12.rot.Y.
 - **`operandi.graph.kinds`** — Read the kinds of node the Add menu makes on the level: kind, name, and the inputs and outputs a new one has, with their types.
-  - `level` (string): The level: rig, or stack:<mesh item id> (its op types, with label and folder).
+  - `level` (string): The level: rig, stack:<mesh item id> (its op types, with label and folder), material:<group layer id> or mtlx:<graph id>.
 - **`operandi.graph.levels`** — Read the levels on the node graph model (rig so far) with their pages, as rig/<page name>. No arguments.
 - **`operandi.graph.query`** — Read the level: nodes (key, kind, name, target, state, inputs and outputs with type and channel, parent group, and with a page its layout), wires (from and to ports, locked), groups, nodegraph ports, and with a page its stubs. Without a page, every node of the level and no layout.
-  - `level` (string): The level: rig (the default), or stack:<mesh item id> for a Mesh Stack.
+  - `level` (string): The level: rig (the default), stack:<mesh item id> for a Mesh Stack, material:<group layer id> for a Material Group, or mtlx:<graph id> for a Node Material's graph.
   - `page` (string): The page: a workspace id, its name, or rig/<name>.
   - `nodes` (string): Only these nodes and their wires: keys, comma-separated.
   - `live` (boolean): Also give each port's live value, what it carries at the current frame (NG-371a).
@@ -1661,6 +1818,15 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.skin.unbind`** — Remove the skin from the meshes (items, default the selected meshes), one undo step; keepMaps false deletes the joints' weight maps too. Needs Setup mode.
   - `items` (string): Mesh item ids (default the selected meshes).
   - `keepMaps` (boolean): Keep the weight maps (default true).
+- **`operandi.audio.load`** — Put a WAV on the timeline, in place of the one there, one undo step. The scene links to the file and doesn't contain it. Start Time, Scrub and Mute stay as they are. A file that isn't a WAV, or is damaged, is refused.
+  - `filename` (string): The WAV file. Omit in the app to choose one.
+- **`operandi.audio.query`** — Read the timeline's sound as JSON: file (null without one), missing, start in frames, startTime in seconds, scrub and mute. No arguments.
+- **`operandi.audio.remove`** — Take the sound off the timeline, one undo step. The file on disk, Start Time, Scrub and Mute stay. No arguments.
+- **`operandi.audio.settings`** — Set the timeline sound's settings, one undo step; what isn't given stays. A start outside the scene range moves to the nearest end of it.
+  - `start` (number): The frame where the sound begins; may lie between frames (10.5).
+  - `startTime` (number): The same in seconds. Give one or the other.
+  - `scrub` (boolean): Dragging the time slider plays the sound (default true).
+  - `mute` (boolean): Silences the sound (default false).
 - **`operandi.physics.makeDynamic`** — Make the selected (or given) mesh and locator items dynamic rigid bodies, keeping the settings of items that already are bodies; adds a Dynamics Solver when the scene has none. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.makeKinematic`** — Make the selected (or given) mesh and locator items kinematic rigid bodies: moved by their animation, never by the solver, pushing dynamic bodies. One undo step.
@@ -1718,8 +1884,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `position` (array): Where the emitter goes, [x, y, z] in metres; default the middle of the selection, else the origin.
   - `surface` (integer): A surface emitter's mesh item; default the selected mesh.
 - **`operandi.physics.particles.set`** — Set one setting of the selected (or given) Particles items. One undo step.
-  - `attr` (string, required): enable, solver, radius, mass, drag, gravityScale, collide, bounce, friction, roll, dieOnHit, keepApart, pushBodies, displaySize, maxParticles, prototypes or seed.
-  - `value` (any, required): The new value: a number, on/off, or an item id (solver; none for the first). SI units: radius m, mass kg, drag 1/s.
+  - `attr` (string, required): enable, solver, radius, mass, drag, dragBySize, gravityScale, collide, bounce, friction, roll, dieOnHit, keepApart, pushBodies, displaySize, colorBy, colorLow, colorHigh, colorFrom, colorTo, maxParticles, prototypes or seed.
+  - `value` (any, required): The new value: a number, on/off, or an item id (solver; none for the first). SI units: radius m, mass kg, drag 1/s. colorBy a value's name (or none), colorLow and colorHigh [r, g, b] 0 to 1, colorFrom and colorTo numbers: the viewport shows the particles from colorLow at colorFrom to colorHigh at colorTo by that value (only the drawing).
   - `item` (integer): The Particles item; default the selected ones.
 - **`operandi.physics.particles.replicate`** — Add a Replicator whose Point Source is the selected (or given) Particles item and whose prototypes are the other selected meshes; with several, each particle picks one (the item's Prototypes is set to their number). Copies turn and scale with their particles. One undo step.
   - `item` (integer): The Particles item; default the selected one.
@@ -1755,16 +1921,17 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `points` (array): Point indices; default the selected points. With attached:false and no points, all of them come off.
   - `map` (string): The weight map that holds them; default the body's map so far, or "Attach <body>".
   - `attached` (boolean): false takes them off; default true.
-- **`operandi.physics.cloth.freeze`** — Freeze Simulation on the selected (or given) cloth meshes: their points take the simulated shape at the current frame and the meshes stop being cloth. One undo step.
+- **`operandi.physics.cloth.freeze`** — Freeze Simulation on the selected (or given) cloth meshes: their points take the simulated shape at the current frame and the meshes stop being cloth. With duplicate (Duplicate and Freeze), each cloth gets a new mesh item with that shape and no cloth, the cloths stay as they are, and the new items are selected. One undo step.
   - `item` (integer): The item; default the selected items.
+  - `duplicate` (boolean): Duplicate and Freeze: new mesh items take the shape, the cloths stay; default false.
 - **`operandi.physics.continuum.make`** — Make the selected (or given) closed meshes sand, snow, soil, slurry, liquid or jelly: at the solver's start frame their inside fills with material points (liquid: FLIP particles) that fall, pile, splash and collide with the physics bodies inside a box around the mesh. The simulated frames show the mesh as one point per grain, which a Replicator can instance. A mesh that already is one changes type. Adds a Dynamics Solver when the scene has none. One undo step.
   - `type` (string): sand (default), snow, soil, slurry (a thick liquid on the material-point solver), liquid (the FLIP solver) or jelly (an elastic solid: jelly, rubber, foam).
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.continuum.remove`** — Take the material settings off the selected (or given) meshes. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.continuum.set`** — Set one setting of the selected (or given) sand, snow, soil or liquid meshes. One undo step.
-  - `attr` (string, required): enable, solver, type, preset, resolution, domainMargin, domain, grow, velocity, gravityScale, collide, pushBodies, friction, frictionAngle, cohesion, stiffness, density, poissonRatio, criticalCompression, criticalStretch, hardening, bulkModulus, viscosity, splash, noSlip, openTop, apic, reseed, surfaceTension, liquidViscosity, liquidDensity, keepFull, keepFullStart, keepFullEnd, narrowBand, cfl, maxSubsteps, method, iterations, value, fillMesh, takeFrom or takeBy.
-  - `value` (any, required): The new value: a number, on/off, a type word, [x, y, z] (velocity), auto or [minX, minY, minZ, maxX, maxY, maxZ] (domain), or an item id (solver; none for the first). SI units: resolution and domainMargin m, frictionAngle degrees, cohesion and stiffness Pa (0 the material's own), density kg/m³ (0 the material's own), poissonRatio 0 to 0.49, criticalCompression and criticalStretch shares of 1 (snow), hardening (snow), bulkModulus Pa (slurry) (these five: own for the type's own value), viscosity Pa·s (slurry), surfaceTension N/m, liquidViscosity Pa·s (0 to 10000) and liquidDensity kg/m³ (1 to 25000, water 1000), keepFull on/off, keepFullStart and keepFullEnd a frame or auto (liquid); splash 0 calm to 1 lively; narrowBand 0 (off) or 2 to 16 voxels; cfl 0.5 to 16 voxels a step and maxSubsteps 1 to 64 steps a frame (liquid); method mls or positionBased (sand, snow, soil, slurry); iterations 1 to 64 (positionBased); value a number or none (with name); fillMesh on/off, takeFrom the Particles item, Material Body or cloth a liquid takes in (none for nothing) and takeBy the value that turns them into liquid (none for none). preset fills the type and every material value: drySand, gravel, fineSand, packedSnow, powderSnow, wetSnow, crustySnow, dampSoil, wetSand, clay, slurry, mud, honey or water.
+  - `attr` (string, required): enable, solver, type, preset, resolution, domainMargin, domain, grow, velocity, gravityScale, collide, pushBodies, friction, frictionAngle, cohesion, stiffness, density, poissonRatio, criticalCompression, criticalStretch, hardening, bulkModulus, viscosity, splash, noSlip, openTop, apic, reseed, surfaceTension, liquidViscosity, liquidDensity, keepFull, keepFullStart, keepFullEnd, narrowBand, cfl, maxSubsteps, method, iterations, value, fillMesh, takeFrom, takeBy, colorBy, colorLow, colorHigh, colorFrom or colorTo.
+  - `value` (any, required): The new value: a number, on/off, a type word, [x, y, z] (velocity), auto or [minX, minY, minZ, maxX, maxY, maxZ] (domain), or an item id (solver; none for the first). SI units: resolution and domainMargin m, frictionAngle degrees, cohesion and stiffness Pa (0 the material's own), density kg/m³ (0 the material's own), poissonRatio 0 to 0.49, criticalCompression and criticalStretch shares of 1 (snow), hardening (snow), bulkModulus Pa (slurry) (these five: own for the type's own value), viscosity Pa·s (slurry), surfaceTension N/m, liquidViscosity Pa·s (0 to 10000) and liquidDensity kg/m³ (1 to 25000, water 1000), keepFull on/off, keepFullStart and keepFullEnd a frame or auto (liquid); splash 0 calm to 1 lively; narrowBand 0 (off) or 2 to 16 voxels; cfl 0.5 to 16 voxels a step and maxSubsteps 1 to 64 steps a frame (liquid); method mls or positionBased (sand, snow, soil, slurry); iterations 1 to 64 (positionBased); value a number or none (with name); fillMesh on/off, takeFrom the Particles item, Material Body or cloth a liquid takes in (none for nothing) and takeBy the value that turns them into liquid (none for none). colorBy (a value's name, or none), colorLow and colorHigh [r, g, b] 0 to 1, colorFrom and colorTo numbers: the viewport shows the points from colorLow at colorFrom to colorHigh at colorTo by that value (only the drawing). preset fills the type and every material value: drySand, gravel, fineSand, packedSnow, powderSnow, wetSnow, crustySnow, dampSoil, wetSand, clay, slurry, mud, honey or water.
   - `name` (string): With attr:value: the simulation value's name, letters, digits and _ (stick, sleep, remove or one of your own); value none takes it away.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.shatter`** — Shatter a closed mesh: Voronoi pieces of it (seeds placed evenly or crowded around an impact point) become Dynamic mesh items under a new group, and every two pieces that share a cut face are glued by a Fixed Dynamics Constraint with a Break Force. Cut faces get the material Shatter Inside. The mesh is hidden. Adds a Dynamics Solver when the scene has none. One undo step.
@@ -1809,7 +1976,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.whitewater.add`** — Add a Whitewater for each selected (or given) liquid (a material body of type Liquid): a new mesh item that shows spray, foam and bubbles as points at every simulated frame. They are made from the liquid's own frames where it traps air, breaks at a wave crest or runs fast, and never act back on the liquid, so changing a Whitewater leaves the liquid's frames as they are and only the whitewater is made again. Each point's member says which kind it is (0 spray, 1 foam, 2 bubble), so a Replicator on the item can show each kind as another mesh. Selects the last one added. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.whitewater.set`** — Set one setting of the selected (or given) Whitewater items. One undo step.
-  - `attr` (string, required): enable, source, waveCrestRate, trappedAirRate, waveCrestFrom, waveCrestTo, trappedAirFrom, trappedAirTo, speedFrom, speedTo, foamLifetimeFrom, foamLifetimeTo, buoyancy, bubbleDrag, sprayDrag, maxParticles or seed.
+  - `attr` (string, required): enable, source, waveCrestRate, trappedAirRate, waveCrestFrom, waveCrestTo, trappedAirFrom, trappedAirTo, speedFrom, speedTo, foamLifetimeFrom, foamLifetimeTo, buoyancy, bubbleDrag, sprayDrag, maxParticles, seed, colorBy, colorLow, colorHigh, colorFrom or colorTo.
   - `value` (any, required): The new value: a number, on/off or an item id (source: a liquid). SI units: the rates are particles a voxel makes a second (0 to 100000); the From and To of trappedAir and speed are m/s; waveCrest From and To are a crest's sharpness (0 flat, about 3 a thin sheet's edge); foamLifetime seconds; buoyancy times gravity (-100 to 100); the drags 1/s; maxParticles at most 16000000. A From above its To moves the To with it, and the other way round.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.simulate`** — Simulate every Dynamics Solver from its start to its last frame (or to frame), filling the simulation cache. The scene itself doesn't change and nothing is undone; the cache is saved beside the scene as <scene>.opsim.
@@ -1819,6 +1986,13 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.bake`** — Write the cached motion of every dynamic body (or item) as thinned linear position and rotation keys, and make the baked bodies kinematic. One undo step. Simulate first.
   - `item` (integer): Only this body; default every dynamic body.
 - **`operandi.physics.query`** — Read the Dynamics Solvers (settings, frame range, cache: valid, stale and missing frames, problems), every physics body's settings (goal included), every Dynamics Constraint (with whether it has broken by the current frame), every Dynamics Force, every Particles item (with how many particles it shows) and every Particle Emitter as JSON. No arguments.
+- **`operandi.physics.points`** — Read the simulated points of a Particles item, Material Body or liquid at a frame (default the current one), from the cache: how many, their box, average place and speed, each value's range and average, and every point (position, velocity, values; world space), as JSON.
+  - `item` (integer): The item; default the selected one.
+  - `frame` (integer): The frame; default the current one.
+  - `every` (integer): List every nth point; default 1.
+  - `limit` (integer): List at most this many points; default 1000, 0 for the summary only.
+- **`operandi.physics.rules`** — Read every rule of every Dynamics Solver whose Target is the item: its solver, index (as rule.set and rule.remove take it), enable, when, set, to and everySubstep, as JSON.
+  - `item` (integer): The item; default the selected one.
 - **`operandi.physics.events`** — Read every event of the simulated frames of every Dynamics Solver: impacts (two bodies that start touching at least minImpulse hard, with the place) and constraints that broke, by solver and frame, as JSON.
   - `minImpulse` (number): Leave out impacts softer than this, N·s; default 1.
 - **`operandi.acs.rigAdd`** — Add a character rig with the chosen preset’s guides, height tall, standing at position facing +Z. One undo step; the rig is selected.
@@ -2539,6 +2713,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.nodeMaterial.import`** — Import a node graph file (JSON) as Node Material layers, placed as Add Layer places one; all or nothing per material. One undo step.
   - `filename` (string, required): The node graph file.
   - `layer` (integer): A shader-tree layer the new layers go next to; default as Add Layer with nothing selected.
+- **`operandi.nodeMaterial.makeUnique`** — Give a Node Material layer its own copy of the graph it shares with other layers, one undo step. Refused when no other layer uses the graph.
+  - `layer` (integer, required): The Node Material layer's id (shader_tree_get lists layers).
 - **`operandi.nodeMaterial.setDefault`** — Set a node graph's shared exposed default (layers without their own value follow), one undo step; value "?" answers the current default.
   - `graph` (integer, required): The graph's id (shader_tree_get lists node graphs).
   - `input` (string, required): The exposed input's name, e.g. Tint.
@@ -2552,17 +2728,17 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.nodes.addToPage`** — Put boxes taken off a Material Group's board back on its page.
   - `group` (integer, required): The Material Group's layer id.
   - `node` (string, required): Box names or node graph keys (free:Noise), comma-separated.
-- **`operandi.nodes.connect`** — Wire a free node into <node>.<input> or layer:<id>.<channel>; the input's own value is kept but stops applying.
+- **`operandi.nodes.connect`** — Wire a free node into <node>.<input> or layer:<id>.<channel>, or one part of it (.r, .u, .x...); the input's own value is kept but stops applying.
   - `group` (integer, required): The Material Group's layer id.
   - `from` (string, required): The free node.
-  - `output` (string): Its output (out).
-  - `to` (string, required): <node>.<input> or layer:<id>.<channel>, e.g. layer:4.diffuse_color.
+  - `output` (string): Its output (out), or one part of it (out.x).
+  - `to` (string, required): <node>.<input> or layer:<id>.<channel>, with a part after a dot if one (layer:4.diffuse_color.g).
 - **`operandi.nodes.delete`** — Delete free nodes or layer boxes (layer:<id>) from a Material Group's node view; mixing nodes are refused.
   - `group` (integer, required): The Material Group's layer id.
   - `node` (string, required): Box names, comma-separated.
-- **`operandi.nodes.disconnect`** — Remove the wire into <node>.<input> or layer:<id>.<channel>.
+- **`operandi.nodes.disconnect`** — Remove the wires into one or more inputs.
   - `group` (integer, required): The Material Group's layer id.
-  - `to` (string, required): <node>.<input> or layer:<id>.<channel>.
+  - `to` (string, required): <node>.<input> or layer:<id>.<channel>, comma-separated for several.
 - **`operandi.nodes.hide`** — Hide boxes in a Material Group's node view; renders don't change.
   - `group` (integer, required): The Material Group's layer id.
   - `node` (string, required): Box names, comma-separated.
@@ -2574,6 +2750,14 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.nodes.removeFromPage`** — Take boxes off a Material Group's board page; renders don't change.
   - `group` (integer, required): The Material Group's layer id.
   - `node` (string, required): Box names or node graph keys (free:Noise), comma-separated.
+- **`operandi.nodes.setOperation`** — Set a Math node's Operation (add, subtract, multiply, divide, min, max or power).
+  - `group` (integer, required): The Material Group's layer id.
+  - `node` (string, required): The Math node.
+  - `op` (string, required): add, subtract, multiply, divide, min, max or power.
+- **`operandi.nodes.setSplit`** — Show a board port split into its parts (r g b, u v, x y z) or whole.
+  - `group` (integer, required): The Material Group's layer id.
+  - `port` (string, required): <node>.<port>, e.g. Mix.fg, Noise.out or layer:4.diffuse_color.
+  - `split` (boolean, required): true to split it, false to show it whole.
 - **`operandi.nodes.setValue`** — Set a free node's input value (a number, or comma-separated numbers).
   - `group` (integer, required): The Material Group's layer id.
   - `node` (string, required): The free node.

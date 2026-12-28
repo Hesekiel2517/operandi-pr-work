@@ -550,7 +550,7 @@ pub(crate) fn texture_locator_marks(
             // the projection axis, 25 % of the smaller in-plane side, and
             // an "up" tick on the +V edge showing which way the image
             // faces (tick length 10 % of the smaller side, PD-Q13).
-            let [(cu, su), (cv, sv)] = operandi_core::planar_texture::plane_axes(settings.axis);
+            let [(cu, su), (cv, sv)] = operandi_core::planar_texture::plane_axes(settings);
             let unit = |c: usize, s: f64| {
                 let mut v = DVec3::ZERO;
                 v[c] = s;
@@ -1451,7 +1451,12 @@ impl Operandi {
                     .or_else(|| (!shown).then_some([DVec3::splat(-0.5), DVec3::splat(0.5)]))
                     .map(|b| (b, !shown))
             });
-            if (item.volume.is_some() || item.splats.is_some()) && volume_box.is_none() {
+            let volume_box = volume_box.or_else(|| {
+                crate::items::section_cut_ui::section_cut_box(item).map(|b| (b, false))
+            });
+            if (item.volume.is_some() || item.splats.is_some() || item.section_cut.is_some())
+                && volume_box.is_none()
+            {
                 continue;
             }
             // A kit item with its own drawing draws that, not its box.

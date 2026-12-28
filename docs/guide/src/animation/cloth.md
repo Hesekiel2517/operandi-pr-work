@@ -32,6 +32,8 @@ A soft body is a closed mesh that keeps its form: it falls, lands, wobbles and t
 
 **Keep Shape** (0 to 1) is how strongly it pulls back to its start shape each frame: 0 is plain cloth, 1 is almost rigid. Lower values wobble more. For a squashy ball that also stays round, add some **Pressure**.
 
+To throw it, give it a **Start Velocity**, the same as a rigid body's: X 4 sends it off sideways at 4 m/s on the first frame, and gravity takes over from there.
+
 ## Pin points
 
 Pinned points don't fall: they move with the item.
@@ -61,6 +63,7 @@ The command is `operandi.physics.cloth.attach body:<item>` (`points:`, `map:`, `
 | **Enable**, **Solver** | Simulate it or not, and which Dynamics Solver does. |
 | **Mass** | kg per square metre: 0.1 to 0.3 for cotton, more for heavy fabric. |
 | **Gravity Scale** | How much of the solver's gravity pulls. |
+| **Start Velocity** | m/s the cloth or soft body has on the start frame, in world space: a ball thrown at a wall. Pinned and attached points don't take it; they follow their item or body. |
 | **Damping** | How fast motion dies down. |
 | **Substeps** | Small steps per frame: more makes stiffer, steadier cloth and a slower simulation. |
 | **Method** | How each step works out the cloth. **XPBD**, the default, is fast; stiff cloth needs many substeps. **VBD** takes a few passes per step and keeps stiff cloth stiff with fewer substeps. Switching makes the cache out of date. |
@@ -122,6 +125,10 @@ A tear checks the cloth at the end of each frame and opens a gap one polygon wid
 ## Keep the shape
 
 **Freeze Simulation** on the Cloth tab (or **Animate > Dynamics > Cloth > Freeze Cloth**) writes the simulated shape at the current frame into the mesh and stops it being cloth: drape a tablecloth, freeze it, and keep modelling. Undo brings the cloth back.
+
+**Duplicate and Freeze** (hold **Alt**, **Option** on a Mac, and click **Freeze Simulation** on the Cloth tab, or use **Animate > Dynamics > Cloth > Duplicate and Freeze Cloth**) makes a new mesh item with the simulated shape at the current frame and selects it. The cloth itself stays cloth and keeps its simulation, so you can take a shape from several frames.
+
+**Copy** takes a simulated cloth as it is shown at the current frame, not its starting shape: select polygons (or nothing, for the whole cloth), Copy, and **Paste** into an empty mesh item. Polygons the cloth tore or burnt away are left out.
 
 **Remove Cloth** takes the cloth settings off and leaves the mesh (and its Pin map) as it is.
 

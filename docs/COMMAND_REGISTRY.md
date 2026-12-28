@@ -517,7 +517,8 @@ frame, except a Particle Surface's, which are read on the shown frame.
   `clothSelfCollide`, `clothPushBodies` (bool), `clothMethod` (enum xpbd | vbd),
   `clothMassPerArea`, `clothMassPerLength`, `clothStretch`, `clothBend`,
   `clothStrainLimit`, `clothPressure`, `clothDrag`, `clothDragAlong`,
-  `clothDamping`, `clothGravityScale`, `clothFriction` (float),
+  `clothDamping`, `clothGravityScale`, `clothFriction`,
+  `clothVelocityX/Y/Z` (float),
   `clothKeepShape` (percent), `clothThickness` (distance),
   `clothSubsteps`, `clothPasses` (int).
 - **Material Body:** `continuumEnable`, `continuumGrow`,

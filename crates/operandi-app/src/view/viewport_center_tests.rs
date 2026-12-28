@@ -172,7 +172,7 @@ fn vac_t02_t04_t07_planes_display_and_context_are_independent() {
     app.display.settings.drawing.grid = false;
     app.display.settings.drawing.work_plane = crate::view::view_display::WorkPlaneShow::Never;
     app.axes = true;
-    app.plane_widget = false;
+    app.display.settings.drawing.plane_badge = false;
     assert!(app.editor == before);
     app.activate(Tool::Move);
     app.fields.insert("delta0".into(), "abc".into());

@@ -626,26 +626,31 @@ mod helper_route {
         // not yet reaped), which `kill -0` still finds. Wait up to 2 s and
         // count a zombie as stopped.
         let running = || {
-            let found = std::process::Command::new("kill")
+            // Linux tells in one read. With `kill -0` first, a zombie reaped
+            // before the second question counted as running.
+            if std::path::Path::new("/proc/self/stat").exists() {
+                let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
+                return stat.is_ok_and(|s| {
+                    let state = s.rsplit_once(')').map(|(_, r)| r.trim_start());
+                    !state.is_some_and(|r| r.starts_with(['Z', 'X']))
+                });
+            }
+            std::process::Command::new("kill")
                 .args(["-0", pid])
                 .stderr(std::process::Stdio::null())
                 .status()
                 .unwrap()
-                .success();
-            let zombie = std::fs::read_to_string(format!("/proc/{pid}/stat"))
-                .ok()
-                .and_then(|s| {
-                    s.rsplit_once(')')
-                        .map(|(_, r)| r.trim_start().starts_with('Z'))
-                })
-                .unwrap_or(false);
-            found && !zombie
+                .success()
         };
+        // One look that finds it gone settles it: `running` asks twice, so a
+        // zombie reaped in between reads as still running.
         let waited = std::time::Instant::now();
-        while running() && waited.elapsed().as_millis() < 2000 {
+        let mut stopped = !running();
+        while !stopped && waited.elapsed().as_millis() < 2000 {
             std::thread::sleep(std::time::Duration::from_millis(20));
+            stopped = !running();
         }
-        assert!(!running(), "the helper's worker {pid} still runs");
+        assert!(stopped, "the helper's worker {pid} still runs");
     }
 
     #[test]

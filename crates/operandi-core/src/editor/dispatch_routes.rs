@@ -281,6 +281,9 @@ impl Editor {
         {
             return self.retarget_transform(live.tool, cmd).map(|()| None);
         }
+        if self.convert_drops_tool(&cmd) {
+            return self.drop_tool_then(cmd).map(|()| None);
+        }
         // Grow and Shrink (Shift+Up/Down) re-target a live transform tool
         // the same way in component modes (UIC-306, Jason 2026-11-27), and
         // so do the other selection operations (More, Less, Loop, Ring,

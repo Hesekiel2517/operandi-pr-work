@@ -445,6 +445,14 @@ pub struct Drawing {
     /// colours. Off, they are grey (GS-31).
     #[serde(default = "shown")]
     pub grid_axes: bool,
+    /// Ground X/Z Axes (an Operandi extra): the ground grid's two axis
+    /// lines. They still hide with the ground grid (GS-31a).
+    #[serde(default = "shown")]
+    pub ground_axes: bool,
+    /// Actual Plane Badge (an Operandi extra): the corner marker that shows
+    /// X, Y and Z and names the plane the work plane is on.
+    #[serde(default = "shown")]
+    pub plane_badge: bool,
     /// Performance > Displacements: materials move the surface in this view
     /// (GS-45; only the Lux style draws it).
     #[serde(default = "shown")]
@@ -652,6 +660,8 @@ impl Default for Drawing {
             work_plane: WorkPlaneShow::default(),
             faded_grid: true,
             grid_axes: true,
+            ground_axes: true,
+            plane_badge: true,
             displacements: true,
             use_shader_tree: true,
             use_texture: true,

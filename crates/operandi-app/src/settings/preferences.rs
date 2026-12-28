@@ -154,6 +154,10 @@ pub struct InputPreferences {
     /// default; files from before it load it on.
     #[serde(default = "key_toggles_default")]
     pub key_toggles: bool,
+    /// Input > Keys > Space Bar (space_tap.rs). Files from before it load
+    /// Mini Properties.
+    #[serde(default)]
+    pub space_tap: crate::input_devices::space_tap::SpaceTap,
     /// The one-time "Try Trackball Rotation?" offer has been shown
     /// (trackball_offer.rs). Files from before it load it unshown.
     #[serde(default)]
@@ -180,6 +184,7 @@ impl Default for InputPreferences {
             pen_eraser_action: Default::default(),
             pen_pressure_size: false,
             key_toggles: true,
+            space_tap: Default::default(),
             trackball_offered: false,
             space_offered: false,
             mouse_actions: Default::default(),
@@ -555,6 +560,15 @@ impl crate::Operandi {
                 &mut self.input_preferences.key_toggles,
                 true,
                 "Hold a tool's key and drag to use it briefly; letting go of the key drops it. Hold Drop (Q) to pause the tool and pick; letting go brings it back. A quick tap still turns the tool on or drops it",
+            );
+            use crate::input_devices::space_tap::SpaceTap;
+            rows::choice_d(
+                ui,
+                "Space Bar",
+                &mut self.input_preferences.space_tap,
+                &SpaceTap::default(),
+                &SpaceTap::ALL.map(|t| (t, t.label())),
+                "What a tap of Space (the Mini Properties key) does. Drop Tool and Change Mode: drops the tool that is on; with no tool on, goes to Vertices, Edges, then Polygons. Holding Space opens the Dynamic Toolbox either way",
             );
         });
         if (self.input_preferences.navigation != before || self.input_preferences != pen_before)

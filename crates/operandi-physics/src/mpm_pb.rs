@@ -47,7 +47,7 @@
 
 use parry3d::math::{Matrix, Vector};
 
-use crate::mpm_material::{Law, snow_yield, svd3, trace};
+use crate::mpm_material::{Law, SnowYield, snow_yield, svd3, trace};
 
 /// How far one iteration moves a solid's displacement toward its target
 /// (over-relaxed, as in the reference).
@@ -174,8 +174,17 @@ pub(crate) fn settle(law: &Law, f: Matrix, plastic: f32, d: Matrix) -> (Matrix, 
         Law::Snow {
             compression,
             stretch,
+            hardening,
             ..
-        } => snow_yield(s, plastic, compression, stretch),
+        } => snow_yield(
+            s,
+            plastic,
+            SnowYield {
+                compression,
+                stretch,
+                hardening,
+            },
+        ),
         Law::DruckerPrager { .. } => drucker_prager(law, s),
         Law::Elastic { .. } => (s, plastic),
         Law::Liquid { .. } => unreachable!("handled above"),

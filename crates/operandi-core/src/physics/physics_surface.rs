@@ -6,7 +6,8 @@
 //! The item's settings (`PhysicsData::ParticleSurface`) name the source:
 //! a Particles item or a material body (sand, snow, soil, liquid). Where
 //! the source is simulated at the shown frame, its particles are used
-//! (before the start there are none, so the surface is empty). A plain
+//! (at and before the start, those of the start frame; with nothing
+//! simulated yet there are none, so the surface is empty). A plain
 //! mesh as the source gives its own points, so a point cloud can be
 //! meshed as well. The
 //! shown scene (`meshops/evaluate.rs`) replaces the item's own mesh with
@@ -359,10 +360,12 @@ impl Scene {
     }
 
     /// The source's particles: the simulated ones in `shown` when there
-    /// are any, with their values, else its points.
+    /// are any, with their values, else its points. While its solver
+    /// hasn't started, those of its start frame, so the surface is full
+    /// on the first frame of a shot (#2517).
     fn surface_points(&self, s: &ParticleSurface, shown: &ParticlePoints) -> Option<SurfaceSource> {
         let id = s.source?;
-        if let Some(shown) = shown.get(id) {
+        if let Some(shown) = shown.held(id).or_else(|| shown.get(id)) {
             let sizes = if s.use_sizes {
                 shown.data.sizes.clone()
             } else {

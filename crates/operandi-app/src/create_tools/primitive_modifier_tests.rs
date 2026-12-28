@@ -76,21 +76,14 @@ fn assert_unchanged(a: &Operandi, before: &Editor) {
     );
 }
 /// Create-panel cells on the primitive-quick template (MB-Q8): Cube,
-/// Sphere, Ellipsoid, Cone, Cylinder, Torus, Capsule. Each shows a "Unit"
-/// tag while Ctrl is held and an "Item" tag while Shift is held.
+/// Sphere, Ellipsoid, Cone, Cylinder, Torus, Capsule. Each shows the
+/// Unit badge while Ctrl is held and the Item badge while Shift is held.
 const UNIT_CELLS: usize = 7;
 /// How far a size may drift when a side move rounds its last bit
 /// (a few units in the last place of sizes around 1-10).
 const SIZE_ROUNDING: f64 = 1e-12;
-fn text_count(output: &FullOutput, needle: &str) -> usize {
-    fn count(s: &egui::Shape, needle: &str) -> usize {
-        match s {
-            egui::Shape::Text(t) => usize::from(t.galley.text() == needle),
-            egui::Shape::Vec(shapes) => shapes.iter().map(|s| count(s, needle)).sum(),
-            _ => 0,
-        }
-    }
-    output.shapes.iter().map(|s| count(&s.shape, needle)).sum()
+fn unit_badges(ctx: &Context, output: &FullOutput) -> usize {
+    crate::button_badge::icon_count(ctx, output, icons::Icon::BadgeUnit)
 }
 
 #[test]
@@ -117,7 +110,7 @@ fn pm_t07_t09_t12_preview_before_entry_release_focus_and_scale_are_scene_neutral
                 true,
                 vec![Event::PointerMoved(viewport_center)],
             );
-            assert_eq!(text_count(&output, "Unit"), UNIT_CELLS);
+            assert_eq!(unit_badges(&ctx, &output), UNIT_CELLS);
             for tool in [Tool::Box, Tool::Sphere, Tool::Cylinder] {
                 let point = a.toolbox_rects[tool.label()].center();
                 let output = frame(
@@ -127,12 +120,12 @@ fn pm_t07_t09_t12_preview_before_entry_release_focus_and_scale_are_scene_neutral
                     true,
                     vec![Event::PointerMoved(point)],
                 );
-                assert_eq!(text_count(&output, "Unit"), UNIT_CELLS);
+                assert_eq!(unit_badges(&ctx, &output), UNIT_CELLS);
                 assert_eq!(a.toolbox_rects[tool.label()], rects[tool.label()]);
             }
             assert_unchanged(&a, &before);
             let output = frame(&mut a, &ctx, Modifiers::NONE, true, vec![]);
-            assert_eq!(text_count(&output, "Unit"), 0);
+            assert_eq!(unit_badges(&ctx, &output), 0);
             let output = frame(
                 &mut a,
                 &ctx,
@@ -140,7 +133,7 @@ fn pm_t07_t09_t12_preview_before_entry_release_focus_and_scale_are_scene_neutral
                 false,
                 vec![Event::WindowFocused(false)],
             );
-            assert_eq!(text_count(&output, "Unit"), 0);
+            assert_eq!(unit_badges(&ctx, &output), 0);
             let output = frame(
                 &mut a,
                 &ctx,
@@ -148,7 +141,7 @@ fn pm_t07_t09_t12_preview_before_entry_release_focus_and_scale_are_scene_neutral
                 true,
                 vec![Event::WindowFocused(true)],
             );
-            assert_eq!(text_count(&output, "Unit"), 0);
+            assert_eq!(unit_badges(&ctx, &output), 0);
             assert_unchanged(&a, &before);
         }
     }
@@ -212,14 +205,17 @@ fn pm_t05_t06_t08_t10_unit_clicks_route_by_event_and_preserve_live_task_guards()
             }
         }
     }
-    // An empty scene is not an implied destination or a new mesh request.
+    // An empty scene: the Unit gets a new mesh in its one step (PNM-D1,
+    // Jason 2026-12-16; it used to add nothing).
     let mut a = Operandi::empty();
     let ctx = Context::default();
     frame(&mut a, &ctx, Modifiers::NONE, true, vec![]);
     let p = a.toolbox_rects["Sphere"].center();
-    let before = a.editor.clone();
     drag(&mut a, &ctx, p, p, Modifiers::CTRL);
-    assert_unchanged(&a, &before);
+    assert_eq!(a.editor.scene.items.len(), 1);
+    assert!(!a.editor.scene.items[0].mesh.faces.is_empty());
+    assert_eq!(a.editor.history.undo.len(), 1);
+    assert!(a.editor.session.live.is_none());
     a.run(Command::NewMesh);
     // Release before click routes ordinary activation, never a stale unit action.
     frame(&mut a, &ctx, Modifiers::CTRL, true, vec![]);
@@ -264,7 +260,7 @@ fn pm_t08_t09_field_menu_modal_and_navigation_own_modifiers() {
         let output = frame(&mut a, &ctx, Modifiers::CTRL, true, vec![]);
         // MB-15: labels swap app-wide, also while a text field has focus.
         if owner == "text" {
-            assert_eq!(text_count(&output, "Unit"), UNIT_CELLS);
+            assert_eq!(unit_badges(&ctx, &output), UNIT_CELLS);
         }
         assert_unchanged(&a, &before);
         // Menus, modals and navigation own a Ctrl-click: nothing changes.
@@ -567,7 +563,7 @@ fn pm_t03_modifier_change_mid_drag_is_ignored_and_focus_loss_releases_capture() 
             true,
             vec![Event::WindowFocused(true), Event::PointerMoved(start)],
         );
-        assert_eq!(text_count(&output, "Unit"), 0);
+        assert_eq!(unit_badges(&ctx, &output), 0);
         assert_eq!(a.editor.scene, scene);
     }
 }

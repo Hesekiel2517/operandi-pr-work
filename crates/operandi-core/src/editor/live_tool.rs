@@ -101,8 +101,18 @@ impl Editor {
     /// Record the live transform tool's change since its last step as one
     /// undo step, then keep the tool live from the result with zero offset.
     /// The center follows a move so the handle stays on the moved
-    /// selection. The 3D tool fields can still refine the saved step.
+    /// selection.
     pub(crate) fn commit_transform_step(&mut self) -> Result<()> {
+        self.end_transform_drag(false)
+    }
+
+    /// [`Self::commit_transform_step`] for a drag in a view: the tool's
+    /// fields keep showing the saved step and can still refine it.
+    pub(crate) fn commit_viewport_transform_step(&mut self) -> Result<()> {
+        self.end_transform_drag(true)
+    }
+
+    fn end_transform_drag(&mut self, editable_in_fields: bool) -> Result<()> {
         // Relax reuses the UV Box handles, but keeps one undo step per
         // Relax session (UVS-1 §3).
         if self
@@ -113,7 +123,7 @@ impl Editor {
         {
             return Ok(());
         }
-        self.finish_transform_step(false, false)?;
+        self.finish_transform_step(false, editable_in_fields)?;
         // A drag that returned to its start may have no step to record,
         // but its modifier override still ends with the drag (UVT-312).
         if let Some(live) = self.session.live.as_mut()
@@ -138,7 +148,13 @@ impl Editor {
         if let Some(error) = &live.preview_error {
             return Err(format!("Correct the current transform first: {error}"));
         }
-        if !keep_zero_weight_step && live.base == self.scene && !live.point_copy_drag {
+        // EMV-34: a click with Element Move holds the element unmoved.
+        let holds_element = editable_in_fields && live.params.holds();
+        if !keep_zero_weight_step
+            && !holds_element
+            && live.base == self.scene
+            && !live.point_copy_drag
+        {
             return Ok(());
         }
         self.scene.validate()?;
@@ -193,6 +209,8 @@ impl Editor {
             ..Default::default()
         };
         next.params.tweak = None;
+        next.params.tweak_more.clear();
+        next.params.tweak_at = None;
         next.params.tweak_plan = None;
         // UVT-312: the recorded step retains any drag override. The next
         // step uses the shared switch.
@@ -202,6 +220,8 @@ impl Editor {
         // TK-30: the drag's edit keys when it ends, not only on Drop.
         let base = std::mem::take(&mut next.base);
         self.auto_key_from(&base);
+        let refused = crate::anim::actors::settle(&mut self.scene, &base);
+        self.anim.say_refused(refused);
         step.after = self.scene.clone();
         self.session.last_transform_step = Some(Arc::new(step));
         next.base = self.scene.clone();
@@ -602,9 +622,11 @@ impl Editor {
                 return Err("Scene item/identity budget exhausted".into());
             }
             scene.next_id = next;
-            scene.new_mesh()?;
-            // The new item is named after the shape (unit-primitive rule 10).
-            scene.active_mut().ok_or("Missing new mesh")?.name = tool.label().into();
+            scene.new_unit_mesh(tool.label())?;
+        } else {
+            // PNM-02..04, PNM-D1: the last selected mesh, else a new one,
+            // in this same step (primitive_target.rs).
+            self.unit_target(&mut scene)?;
         }
         let item = scene
             .active()
@@ -615,7 +637,7 @@ impl Editor {
         if !item.is_mesh() {
             return Err(LOCATOR_NO_GEOMETRY.into());
         }
-        if !scene.shows(item) {
+        if destination == UnitDestination::ExistingMesh && !scene.shows(item) {
             return Err("Unit insertion requires one visible mesh".into());
         }
         let item_id = item.id;
@@ -660,9 +682,7 @@ impl Editor {
         )?;
         scene.validate()?;
         let before = std::mem::replace(&mut self.scene, scene);
-        if destination == UnitDestination::NewMesh {
-            self.next_item_id = self.scene.next_id;
-        }
+        self.next_item_id = self.next_item_id.max(self.scene.next_id);
         self.record(format!("Unit {}", tool.label()), before);
         Ok(())
     }
