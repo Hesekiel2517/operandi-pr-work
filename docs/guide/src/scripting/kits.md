@@ -43,6 +43,9 @@ It lists every kit in the **Kits** folder, each with:
 - **On**: turns the kit on or off. Turning one on shows what it adds
   first, and asks.
 - its version, licence, what it adds and any problem;
+- **Show in Operandi's panels and menus**, for a kit that adds toolbox
+  tabs, menu entries, pie entries or keys: turn it off to keep the kit and
+  its commands without those;
 - **Show Folder** and **Remove…** (asks first, then turns the kit off and
   deletes its folder).
 
@@ -52,6 +55,15 @@ you changed a kit by hand) and **Show Kits Folder**.
 A kit you copied into the **Kits** folder yourself shows as **New**, with
 a **Turn On…** button. Operandi never turns such a kit on by itself; when
 it starts with new kits there, the status line says so.
+
+## What kits add to Operandi's own menus
+
+A kit can add entries to Operandi's menus, a toolbox tab, entries in the
+empty places of a pie, and keys. They come and go with the kit. A kit's
+key never replaces one that is in use; the
+[Input Map](../interface/input-map.md#keys-from-kits) lists them all. You
+can change what a kit added in the
+[Form Editor](../interface/form-editor.md), like any other form.
 
 ## Kit menus and panels
 

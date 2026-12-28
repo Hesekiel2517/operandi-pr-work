@@ -117,8 +117,11 @@ Stage 10 uses a MAC grid for incompressible liquid (`src/flip_world.rs`,
 particle velocity to the grid, applies gravity and other forces, and
 projects the velocity to preserve volume. The projection uses a ghost-fluid
 free surface, cut-cell wall fractions and volume correction
-(`flip_pressure.rs`, `flip_level.rs`). The resulting grid velocity advances
-the particles. Optional surface tension, reseeding and thin-sheet support
+(`flip_pressure.rs`, `flip_level.rs`). A voxel packed with more particles
+than fill it counts as liquid wherever in it they lie, and beside a body its
+share is only the room the body leaves; without that, shallow water on a
+floor that cuts through its voxels runs together into a corner. The resulting
+grid velocity advances the particles. Optional surface tension, reseeding and thin-sheet support
 shape the free surface. Optional viscosity (`flip_viscosity.rs`) is one
 implicit step on the whole viscous stress with a traction-free surface
 (Batty and Bridson 2008), so thick liquid buckles, coils and keeps a
@@ -142,8 +145,9 @@ poured onto a plate and three pancakes at 1.2 mm voxels went from 100 to
 50 s for its first 24 frames (528 steps). A body without an inside the
 grid can see (a triangle mesh, a plate thinner than a voxel) counts as
 solid for two voxels on its dry side, and no particle hops through it
-(`flip_thin.rs`; static and kinematic bodies). Reseeding moves particles from crowded voxels to thin ones and
-never adds volume. The `.opsim` file keeps the particle
+(`flip_thin.rs`; static and kinematic bodies). Reseeding moves particles
+from crowded voxels to thin ones, never across such a body, and never
+adds volume. The `.opsim` file keeps the particle
 state in the `FLIP` chunk, with deep cells added in format 4.
 Per frame on the dam-break probe (single run on a busy
 machine, `flip_tests::flip_speed_probe`): 24 voxels a metre (2.6k
@@ -192,6 +196,19 @@ on one dam break.
 On that dam break at 64 voxels a metre (393k liquid particles, 44k of
 whitewater, single run, 4 cores) a frame of whitewater took 29-51 ms next
 to about 2.6 s for the liquid.
+
+Ocean (`src/ocean/`, Tessendorf 2001 with the JONSWAP/TMA spectra and
+Donelan-Banner spreading after Horvath 2015) makes periodic sea tiles by
+FFT: height, choppy displacement, velocity, normal and the Jacobian that
+marks breaking crests. It depends on nothing else in the crate, so it can
+move into a kit. `water_surface.rs` is the shared read side of any water
+(`WaterSurface::sample`, also used by Shallow Water) and `foam_field.rs`
+the shared lasting foam (advected, fading, wrapping for the ocean).
+Floating (`water_float.rs`, `water_float_world.rs`) is a solver world of
+kind `float` at stage `Last`: it fills each collider shape with sample
+points and pushes the bodies in every substep with Archimedes lift and
+drag towards the water's velocity, on flat water, an ocean or another
+world's water grid.
 Operandi core can mesh the liquid points as a Particle Surface. The liquid
 solver still lacks viscosity, two-way body coupling,
 tiles only where liquid is inside a box (OpenVDB-style sparse grids),

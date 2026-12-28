@@ -100,6 +100,8 @@ pub(crate) struct Field<P> {
     pub(crate) otherwise: Option<String>,
     /// Pictures beside a choice's dropdown entries (profile pickers).
     pub(crate) option_thumbs: Option<OptionThumbs>,
+    /// UIC-42: a choice list with a search field, even on short lists.
+    searchable: bool,
     /// Runs this instead of publishing the parameters (an option with its
     /// own command). It gets the parameters with the change made.
     pub(crate) command: Option<OwnCommand<P>>,
@@ -108,6 +110,9 @@ pub(crate) struct Field<P> {
     /// An angle whose bare script number is degrees, not the map's usual
     /// radians (Bend's Angle, BN-46); a query still answers in radians.
     pub(crate) script_degrees: bool,
+    /// Greyed on the panel, but a script or macro may still set it (the
+    /// Cube's Radius Segments before its Radius).
+    pub(crate) script_when_greyed: bool,
     /// The field's axis in an X/Y/Z group made by [`vector`]: the group
     /// has one link button on its first row (UIC-56, MN-06b).
     pub(crate) link_axis: Option<usize>,
@@ -131,15 +136,22 @@ impl<P> Field<P> {
             popup_note: None,
             otherwise: None,
             option_thumbs: None,
+            searchable: false,
             command: None,
             mini: false,
             script_degrees: false,
+            script_when_greyed: false,
             link_axis: None,
         }
     }
     /// BN-46: `tool.attr <tool> <attr> <n>` reads a bare `n` as degrees.
     pub(crate) fn script_degrees(mut self) -> Self {
         self.script_degrees = true;
+        self
+    }
+    /// Scripts may set it while it's greyed.
+    pub(crate) fn script_when_greyed(mut self) -> Self {
+        self.script_when_greyed = true;
         self
     }
     /// MP-02: show this field in Mini Properties as well.
@@ -185,6 +197,10 @@ impl<P> Field<P> {
     }
     pub(crate) fn otherwise(mut self, text: impl Into<String>) -> Self {
         self.otherwise = Some(text.into());
+        self
+    }
+    pub(crate) fn searchable(mut self) -> Self {
+        self.searchable = true;
         self
     }
     pub(crate) fn command(mut self, run: impl Fn(&mut Operandi, &P) + 'static) -> Self {
@@ -641,8 +657,10 @@ fn lift_field<P: 'static, Q: 'static>(f: Field<P>, (get, get_mut): Lens<Q, P>) -
         popup_note: f.popup_note,
         otherwise: f.otherwise,
         option_thumbs: f.option_thumbs,
+        searchable: f.searchable,
         mini: f.mini,
         script_degrees: f.script_degrees,
+        script_when_greyed: f.script_when_greyed,
         link_axis: f.link_axis,
         command: f
             .command
@@ -666,6 +684,98 @@ fn choice_entry(
         }
         None => ui.selectable_label(selected, name),
     }
+}
+
+/// Search and keyboard highlight belong to a single open choice popup.
+#[derive(Clone, Default)]
+struct ChoiceSearch {
+    query: String,
+    highlight: usize,
+}
+
+/// UIC-42: search is case-insensitive, and arrow keys and Enter choose
+/// from the matching entries using their original indices.
+fn searchable_choice<P>(
+    ui: &mut Ui,
+    f: &Field<P>,
+    names: &[String],
+    current: usize,
+    search_id: Id,
+) -> Option<usize> {
+    // Leave room for the filter above the scrolling entries.
+    const LIST_HEIGHT: f32 = 260.;
+    let previous = ui.data(|d| d.get_temp::<ChoiceSearch>(search_id));
+    let first_frame = previous.is_none();
+    let mut search = previous.unwrap_or_default();
+    let (up, down, enter) = ui.input_mut(|i| {
+        (
+            i.consume_key(Modifiers::NONE, Key::ArrowUp),
+            i.consume_key(Modifiers::NONE, Key::ArrowDown),
+            i.consume_key(Modifiers::NONE, Key::Enter),
+        )
+    });
+    let edit = ui.add(
+        crate::controls::field_edit::singleline(&mut search.query)
+            .hint_text("Filter")
+            .desired_width(ui.available_width()),
+    );
+    crate::numeric_tab::register(ui, &edit, Some(&search.query));
+    if first_frame {
+        edit.request_focus();
+    }
+    let needle = search.query.to_lowercase();
+    let matches: Vec<_> = names
+        .iter()
+        .enumerate()
+        .filter(|(i, name)| {
+            name.to_lowercase().contains(&needle) && !f.unbuilt_options.iter().any(|(u, _)| u == i)
+        })
+        .collect();
+    let enabled: Vec<_> = matches
+        .iter()
+        .filter(|(i, _)| !f.greyed_options.iter().any(|(g, _)| g == i))
+        .map(|(i, _)| *i)
+        .collect();
+    if first_frame {
+        search.highlight = enabled.iter().position(|&i| i == current).unwrap_or(0);
+    } else if edit.changed() {
+        search.highlight = 0;
+    }
+    if up {
+        search.highlight = search.highlight.saturating_sub(1);
+    } else if down {
+        search.highlight = search.highlight.saturating_add(1);
+    }
+    search.highlight = search.highlight.min(enabled.len().saturating_sub(1));
+    let highlighted = enabled.get(search.highlight).copied();
+    let mut pick = if enter { highlighted } else { None };
+    if matches.is_empty() {
+        ui.weak("No matches");
+    }
+    egui::ScrollArea::vertical()
+        .max_height(LIST_HEIGHT)
+        .show(ui, |ui| {
+            for (i, name) in matches {
+                if let Some((_, why)) = f.greyed_options.iter().find(|(g, _)| *g == i) {
+                    ui.gated(Some(why), egui::Button::new(name));
+                } else {
+                    let highlighted = Some(i) == highlighted;
+                    let row = choice_entry(ui, f.option_thumbs.as_ref(), i, highlighted, name);
+                    if highlighted && (first_frame || up || down || edit.changed()) {
+                        row.scroll_to_me(None);
+                    }
+                    if row.clicked() {
+                        pick = Some(i);
+                    }
+                }
+            }
+        });
+    if pick.is_some() {
+        edit.surrender_focus();
+        ui.close();
+    }
+    ui.data_mut(|d| d.insert_temp(search_id, search));
+    pick
 }
 
 // ---- field builders ----
@@ -1119,7 +1229,9 @@ impl Operandi {
         if value == "?" {
             return Some(Ok(Some(script_value(field, &p))));
         }
-        if let Some(why) = &field.disabled_tip {
+        if let Some(why) = &field.disabled_tip
+            && !field.script_when_greyed
+        {
             return Some(Err(format!("{} isn't available: {why}", field.row.label)));
         }
         let label = field.row.label.clone();
@@ -1709,27 +1821,52 @@ impl Operandi {
                     .cloned()
                     .or_else(|| f.otherwise.clone())
                     .unwrap_or_default();
-                let pick = option_row::dropdown(ui, key, label, &shown, |ui| {
-                    let mut pick = None;
-                    for (i, name) in names.iter().enumerate() {
-                        if f.unbuilt_options.iter().any(|(u, _)| *u == i) {
-                            continue;
+                let search_id = ui.make_persistent_id((key, "choice-search"));
+                // Clicking the filter is editing, so only a pick or a click
+                // outside the list closes a searchable popup.
+                let close = if f.searchable {
+                    egui::PopupCloseBehavior::CloseOnClickOutside
+                } else {
+                    egui::PopupCloseBehavior::CloseOnClick
+                };
+                let pick =
+                    option_row::dropdown_with_close_behavior(ui, key, label, &shown, close, |ui| {
+                        if f.searchable {
+                            let pick = searchable_choice(ui, f, names, index, search_id);
+                            if let Some(note) = &f.popup_note {
+                                ui.weak(note);
+                            }
+                            return pick.filter(|&i| i != index);
                         }
-                        if let Some((_, why)) = f.greyed_options.iter().find(|(g, _)| *g == i) {
-                            ui.gated(Some(why), egui::Button::new(name));
-                        } else if choice_entry(ui, f.option_thumbs.as_ref(), i, i == index, name)
+                        let mut pick = None;
+                        for (i, name) in names.iter().enumerate() {
+                            if f.unbuilt_options.iter().any(|(u, _)| *u == i) {
+                                continue;
+                            }
+                            if let Some((_, why)) = f.greyed_options.iter().find(|(g, _)| *g == i) {
+                                ui.gated(Some(why), egui::Button::new(name));
+                            } else if choice_entry(
+                                ui,
+                                f.option_thumbs.as_ref(),
+                                i,
+                                i == index,
+                                name,
+                            )
                             .clicked()
-                            && i != index
-                        {
-                            pick = Some(i);
+                                && i != index
+                            {
+                                pick = Some(i);
+                            }
                         }
-                    }
-                    if let Some(note) = &f.popup_note {
-                        ui.weak(note);
-                    }
-                    pick
-                });
+                        if let Some(note) = &f.popup_note {
+                            ui.weak(note);
+                        }
+                        pick
+                    });
                 let response = pick.response;
+                if f.searchable && !egui::Popup::is_id_open(ui.ctx(), response.id.with("popup")) {
+                    ui.data_mut(|d| d.remove::<ChoiceSearch>(search_id));
+                }
                 if !f.row.tooltip.is_empty() {
                     response.on_hover_text(&f.row.tooltip);
                 }
@@ -2064,7 +2201,8 @@ mod tests {
             | Tool::UvRelax
             | Tool::UvPelt
             | Tool::UvPeeler
-            | Tool::UvBoxTransform => ToolPanel::Live,
+            | Tool::UvBoxTransform
+            | Tool::Kit(_) => ToolPanel::Live,
         }
     }
 

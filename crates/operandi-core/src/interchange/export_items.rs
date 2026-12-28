@@ -26,7 +26,11 @@ pub fn parse_ids(text: &str) -> Result<Vec<u64>> {
 /// its world placement. With `local`, every listed item is written in its
 /// own coordinates instead: no parent and no placement, so its points come
 /// out exactly as the mesh stores them.
+///
+/// A listed group (or any other item that isn't a mesh) brings everything
+/// inside it, right after itself.
 pub fn only_items(scene: &Scene, ids: &[u64], local: bool) -> Result<Scene> {
+    let ids = &with_group_contents(scene, ids);
     let mut seen = std::collections::BTreeSet::new();
     let mut world = Vec::with_capacity(ids.len());
     for &id in ids {
@@ -55,6 +59,26 @@ pub fn only_items(scene: &Scene, ids: &[u64], local: bool) -> Result<Scene> {
     }
     copy.select_item(None);
     Ok(copy)
+}
+
+/// `ids` with the contents of the groups among them, in the scene's order.
+/// An item that is also listed itself stays where the list has it.
+fn with_group_contents(scene: &Scene, ids: &[u64]) -> Vec<u64> {
+    let mut out = Vec::with_capacity(ids.len());
+    let mut brought = std::collections::BTreeSet::new();
+    for &id in ids {
+        out.push(id);
+        if scene.item(id).is_none_or(|i| i.is_mesh()) {
+            continue;
+        }
+        let inside = |i: &&crate::Item| scene.item_ancestors(i.id).contains(&id);
+        for item in scene.items.iter().filter(inside) {
+            if !ids.contains(&item.id) && brought.insert(item.id) {
+                out.push(item.id);
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -99,6 +123,30 @@ mod tests {
         assert!(copy.world_matrix(b).unwrap().abs_diff_eq(before, 1e-9));
         let copy = only_items(&scene, &[b], true).unwrap();
         assert_eq!(copy.world_matrix(b).unwrap(), glam::DMat4::IDENTITY);
+    }
+
+    /// Two groups, one in the other: a listed group brings what's inside,
+    /// a listed mesh doesn't bring its children.
+    #[test]
+    fn a_group_brings_its_contents() {
+        let (mut scene, a, b) = two_boxes();
+        let outer = scene.add_locator().unwrap();
+        let inner = scene.add_locator().unwrap();
+        scene.item_mut(inner).unwrap().parent = Some(outer);
+        scene.item_mut(a).unwrap().parent = Some(inner);
+        scene.item_mut(b).unwrap().parent = Some(outer);
+        let order = |list: &[u64]| -> Vec<u64> {
+            let copy = only_items(&scene, list, false).unwrap();
+            copy.items.iter().map(|i| i.id).collect()
+        };
+        assert_eq!(order(&[inner]), [inner, a]);
+        let all = order(&[outer]);
+        assert_eq!(all[0], outer);
+        assert!([inner, a, b].iter().all(|i| all.contains(i)));
+        assert_eq!(order(&[outer, b]).last(), Some(&b));
+        scene.item_mut(b).unwrap().parent = Some(a);
+        let copy = only_items(&scene, &[a], false).unwrap();
+        assert_eq!(copy.items.len(), 1);
     }
 
     #[test]

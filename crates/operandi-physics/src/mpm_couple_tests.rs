@@ -71,6 +71,34 @@ both_solvers! {
         }
     }
 
+    fn a_box_lands_on_sand_while_a_cloth_takes_turns_with_it() {
+        // A cloth that meets the sand cuts the frame into slices. The solver
+        // had the box where it was going to end the frame, deep in the sand,
+        // and every slice after the first blended it from the frame before
+        // towards there: the sand stopped it in each slice anew and threw it
+        // up at 11 m/s.
+        for solver in SOLVERS {
+            let mut d = bed(solver);
+            d.push_bodies = true;
+            let mut s = scene(vec![cube([0.0, 0.35, 0.0], 0.4, 500.0)], d, 48);
+            let mut sheet = ClothDesc::new(
+                ClothId(crate::cloth_tests::CLOTH),
+                vec![[0.35, 0.6, 0.35], [0.45, 0.6, 0.35], [0.35, 0.6, 0.45]],
+                vec![[0, 2, 1]],
+            );
+            sheet.pinned = vec![0, 1, 2];
+            sheet.push_bodies = true;
+            s.cloths.push(sheet);
+            let sim = run(s, 48);
+            for frame in 1..=48 {
+                let b = the_box(&sim, frame);
+                assert!(b.velocity.linear[1] < 1.0, "{solver:?} frame {frame}: thrown up: {b:?}");
+            }
+            let b = the_box(&sim, 48);
+            assert!((0.05..0.25).contains(&b.pose.position[1]), "{solver:?}: lies on the sand: {b:?}");
+        }
+    }
+
     fn a_lump_hitting_a_box_hands_over_its_momentum() {
         for solver in SOLVERS {
             let mut d = filled([-0.6, -0.2, -0.2], [-0.2, 0.2, 0.2], solver);

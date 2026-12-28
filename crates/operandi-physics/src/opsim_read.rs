@@ -21,13 +21,14 @@ use crate::error::{PhysicsError, Result};
 use crate::flip::FlipFrame;
 use crate::mpm::MpmFrame;
 use crate::opsim::{
-    BODY_VALUES_FORMAT, CLOTHS_FORMAT, CLOTHS_FORMAT_NO_TEARS, CLOTHS_FORMAT_NO_VALUES,
-    CODEC_STORED, CODEC_ZSTD, FLAG_ASLEEP, FLAG_ONLY_WHITEWATER, FLAG_STALE, FLIPS_FORMAT,
-    FLIPS_FORMAT_NO_AFFINE, FLIPS_FORMAT_NO_INTERIOR, FLIPS_FORMAT_NO_REST, FLIPS_FORMAT_NO_VALUES,
-    MAGIC, MPMS_FORMAT, MPMS_FORMAT_NO_REST, MPMS_FORMAT_NO_VALUES, PARTICLES_FORMAT,
-    PARTICLES_FORMAT_NO_VALUES, PATH_CPU, PATH_GPU, SHAPES_FORMAT, SMOKES_FORMAT,
-    SMOKES_FORMAT_DENSE, TAG_BODY_VALUES, TAG_BROKEN, TAG_CHECKPOINT, TAG_CONSTRAINT_VALUES,
-    TAG_FRAMES, TAG_MADE_BY, TAG_SHAPES, VERSION, WHITEWATERS_FORMAT,
+    BODY_VALUES_FORMAT, CLOTHS_FORMAT, CLOTHS_FORMAT_NO_RODS, CLOTHS_FORMAT_NO_TEARS,
+    CLOTHS_FORMAT_NO_VALUES, CODEC_STORED, CODEC_ZSTD, FLAG_ASLEEP, FLAG_ONLY_WHITEWATER,
+    FLAG_STALE, FLIPS_FORMAT, FLIPS_FORMAT_NO_AFFINE, FLIPS_FORMAT_NO_INTERIOR,
+    FLIPS_FORMAT_NO_REST, FLIPS_FORMAT_NO_VALUES, MAGIC, MPMS_FORMAT, MPMS_FORMAT_NO_REST,
+    MPMS_FORMAT_NO_VALUES, PARTICLES_FORMAT, PARTICLES_FORMAT_NO_VALUES, PATH_CPU, PATH_GPU,
+    SHAPES_FORMAT, SMOKES_FORMAT, SMOKES_FORMAT_DENSE, TAG_BODY_VALUES, TAG_BROKEN, TAG_CHECKPOINT,
+    TAG_CONSTRAINT_VALUES, TAG_FRAMES, TAG_MADE_BY, TAG_SHAPES, VERSION, WHITEWATERS_FORMAT,
+    WHITEWATERS_FORMAT_NO_VALUES, WORLDS_FORMAT,
 };
 use crate::particles::ParticleFrame;
 use crate::results::{BodyState, Contact, FrameState};
@@ -409,6 +410,7 @@ fn read_frames<R: Read>(src: &mut Source<R>, cache: &mut SimCache, keep: &Keep) 
                 mpms: Vec::new(),
                 smokes: Vec::new(),
                 whitewaters: Vec::new(),
+                worlds: Vec::new(),
                 shapes: Vec::new(),
                 body_values: Default::default(),
                 constraint_values: Default::default(),
@@ -545,6 +547,14 @@ fn read_kind<R: Read>(
                 put(cache, keep, frame, |state| state.cloths = list)
             })
         }
+        Kind::Cloths if format == CLOTHS_FORMAT_NO_RODS => {
+            each_pair::<ClothFrameNoRods, _, _>(&mut pairs, what, |frame, list: Vec<ClothFrame>| {
+                if list.iter().any(|c| !c.is_consistent()) {
+                    return format_error("a cloth frame's lists differ in length");
+                }
+                put(cache, keep, frame, |state| state.cloths = list)
+            })
+        }
         Kind::Cloths if format == CLOTHS_FORMAT_NO_TEARS => each_pair::<ClothFrameNoTears, _, _>(
             &mut pairs,
             what,
@@ -592,16 +602,36 @@ fn read_kind<R: Read>(
             })?;
             Ok(())
         }
-        Kind::Whitewaters if format == WHITEWATERS_FORMAT => each_pair::<WhitewaterFrame, _, _>(
-            &mut pairs,
-            what,
-            |frame, list: Vec<WhitewaterFrame>| {
+        Kind::Whitewaters => {
+            let each = |frame, list: Vec<WhitewaterFrame>| {
                 if list.iter().any(|w| !w.is_consistent()) {
                     return format_error("a whitewater frame's lists differ in length");
                 }
                 put(cache, keep, frame, |state| state.whitewaters = list)
-            },
-        ),
+            };
+            match format {
+                WHITEWATERS_FORMAT => each_pair::<WhitewaterFrame, _, _>(&mut pairs, what, each),
+                WHITEWATERS_FORMAT_NO_VALUES => {
+                    each_pair::<WhitewaterFrameNoValues, _, _>(&mut pairs, what, each)
+                }
+                _ => Ok(()), // a later format
+            }
+        }
+        Kind::Worlds if format == WORLDS_FORMAT => {
+            each_pair::<crate::solver_world::WorldFrame, _, _>(
+                &mut pairs,
+                what,
+                |frame, list: Vec<crate::solver_world::WorldFrame>| {
+                    if list
+                        .iter()
+                        .any(|w| w.grids.iter().any(|g| !g.is_consistent()))
+                    {
+                        return format_error("a world's grid holds the wrong number of cells");
+                    }
+                    put(cache, keep, frame, |state| state.worlds = list)
+                },
+            )
+        }
         _ => Ok(()), // a later format
     }
 }
@@ -745,6 +775,32 @@ impl From<ClothFrameNoValues> for ClothFrame {
             velocities: f.velocities,
             values: crate::values::Values::default(),
             torn: Vec::new(),
+            turns: Vec::new(),
+            spins: Vec::new(),
+        }
+    }
+}
+
+/// A cloth frame as format 3 wrote it, before rope turns.
+#[derive(serde::Deserialize)]
+struct ClothFrameNoRods {
+    cloth: crate::cloth::ClothId,
+    positions: Vec<[f32; 3]>,
+    velocities: Vec<[f32; 3]>,
+    values: crate::values::Values,
+    torn: Vec<[u32; 2]>,
+}
+
+impl From<ClothFrameNoRods> for ClothFrame {
+    fn from(f: ClothFrameNoRods) -> ClothFrame {
+        ClothFrame {
+            cloth: f.cloth,
+            positions: f.positions,
+            velocities: f.velocities,
+            values: f.values,
+            torn: f.torn,
+            turns: Vec::new(),
+            spins: Vec::new(),
         }
     }
 }
@@ -766,6 +822,8 @@ impl From<ClothFrameNoTears> for ClothFrame {
             velocities: f.velocities,
             values: f.values,
             torn: Vec::new(),
+            turns: Vec::new(),
+            spins: Vec::new(),
         }
     }
 }
@@ -807,6 +865,34 @@ impl From<ParticleFrameNoValues> for ParticleFrame {
             hits: f.hits,
             deaths: f.deaths,
             values: Default::default(),
+        }
+    }
+}
+
+/// A whitewater frame as format 1 wrote it, before ages and values.
+#[derive(serde::Deserialize)]
+struct WhitewaterFrameNoValues {
+    whitewater: crate::whitewater::WhitewaterId,
+    ids: Vec<u64>,
+    positions: Vec<[f32; 3]>,
+    velocities: Vec<[f32; 3]>,
+    kinds: Vec<crate::whitewater::WhitewaterKind>,
+    lifetimes: Vec<f32>,
+    next_id: u64,
+}
+
+impl From<WhitewaterFrameNoValues> for WhitewaterFrame {
+    fn from(w: WhitewaterFrameNoValues) -> WhitewaterFrame {
+        WhitewaterFrame {
+            ages: vec![0.0; w.ids.len()],
+            whitewater: w.whitewater,
+            ids: w.ids,
+            positions: w.positions,
+            velocities: w.velocities,
+            kinds: w.kinds,
+            lifetimes: w.lifetimes,
+            values: Default::default(),
+            next_id: w.next_id,
         }
     }
 }

@@ -3,7 +3,20 @@
 use super::*;
 
 impl Editor {
+    /// Shows `p`. A preview doesn't wait for a falloff's kit; what `apply`
+    /// keeps does (`preview_falloff.rs`).
     pub(crate) fn preview(&mut self, p: Parameters, apply: bool) -> Result<()> {
+        self.preview_sparing(!apply, p, apply)
+    }
+    /// [`Self::preview`] with the weights it has.
+    pub(super) fn preview_now(&mut self, p: Parameters, apply: bool) -> Result<()> {
+        if let Some(Tool::Kit(tool)) = self.session.live.as_ref().map(|l| l.tool) {
+            return self.preview_kit(tool, p, apply);
+        }
+        self.preview_any(p, apply)
+    }
+    /// [`Self::preview`] once a kit's tool is ready for it.
+    pub(super) fn preview_any(&mut self, p: Parameters, apply: bool) -> Result<()> {
         // MRF-14: with a morph picked, the tool edits the morph.
         if let Some(result) = self.preview_through_morph(&p, apply) {
             return result;
@@ -49,7 +62,11 @@ impl Editor {
             return;
         };
         let p = &live.params;
+        // EMV-30: Slip UVs steps aside while Element Move works on normals.
+        let on_normals = live.tool == Tool::Tweak
+            && p.hands_on.normal_maps != super::transform_options::NormalMaps::None;
         if !p.slip_uvs
+            || on_normals
             || p.uv.is_some()
             || self.scene.selection.mode.is_item_selection()
             || !crate::transforms::transform_options::slips_uvs(live.tool)
@@ -105,8 +122,10 @@ impl Editor {
         if let Some(mode) = inferred {
             scene.selection.mode = mode;
         }
-        // Twist Bevel's note about a group across the symmetry plane.
+        // Twist Bevel's note about a group across the symmetry plane, or
+        // what a kit's tool says about its result.
         let mut twist_note: Option<String> = None;
+        let mut kit_waiting = None;
         match live.tool {
             Tool::Sphere | Tool::Cylinder => self.preview_radial_primitive(&mut scene, live, &p)?,
             Tool::Box => {
@@ -201,6 +220,13 @@ impl Editor {
             Tool::Transform | Tool::Move | Tool::Rotate | Tool::Scale => {
                 self.preview_transform(&mut scene, live, &mut p)?
             }
+            Tool::Kit(tool) => {
+                (kit_waiting, twist_note) =
+                    self.preview_kit_mesh(tool, &mut scene, live, &p, apply)?;
+            }
+        }
+        if let (Some(call), Some(live)) = (kit_waiting, self.session.live.as_mut()) {
+            live.kit_waiting.push(call);
         }
         self.finish_preview(scene, p, twist_note)
     }

@@ -37,13 +37,18 @@ pub(crate) enum Message {
     /// A callback's reply; the packet is its bulk output.
     Reply(Box<Response>),
     Failed(String),
+    /// The kit's function said no to this one call, with a sentence for the
+    /// person. The kit itself is fine and takes the next call.
+    Refused(String),
     /// The running job calls Operandi and waits for `ToKit::Answer`.
     Call,
     /// What the job answers, before it ends.
     JobAnswer,
     /// The job ended; the packet is the error that ended it, if any.
+    /// `canceled`: it wants what it did undone.
     JobDone {
         ok: bool,
+        canceled: bool,
     },
     /// Printed text (the packet), by the job or outside one.
     Print {
@@ -138,7 +143,8 @@ impl Write for BoundedFrame {
     }
 }
 
-/// Most bytes in one callback's packet, each way. A job's calls have no limit.
+/// Most bytes in one callback's packet, each way. A job's calls and whole
+/// meshes have no limit.
 pub(crate) const MAX_BULK_BYTES: usize = 64 * 1024 * 1024;
 
 #[cfg(test)]

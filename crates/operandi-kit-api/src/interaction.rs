@@ -149,6 +149,12 @@ pub struct DrawPrimitive {
     pub role: ThemeRole,
     pub handle: Option<HandleId>,
     pub primitive: Primitive,
+    /// The kit's own sRGB colour (0-1), for kit item drawings only
+    /// (UIC-331): without one the role's theme colour is used, and a
+    /// selected item draws in the selection colour either way. For a
+    /// preview mesh it is the colour of points without one of their own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[f32; 3]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

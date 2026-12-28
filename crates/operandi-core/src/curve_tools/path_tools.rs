@@ -215,7 +215,7 @@ pub enum SweepUvs {
     V,
 }
 /// The UV map a sweep writes.
-const SWEEP_UV_MAP: &str = "Texture";
+pub(crate) const SWEEP_UV_MAP: &str = "Texture";
 
 /// Where a Clone copy is held when it is placed and turned (CX-21).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

@@ -119,6 +119,21 @@ pub struct Parameters {
     /// One use only: not kept in tool memory (tool_memory.rs).
     #[serde(skip)]
     pub tweak: Option<crate::TweakGrab>,
+    /// Other elements of the same item that the drag holds with `tweak`:
+    /// Element Move's Always Raycast off grabs all that line up (EMV-21..25).
+    /// One use only: not kept in tool memory (tool_memory.rs).
+    #[serde(skip)]
+    pub tweak_more: Vec<crate::TweakElement>,
+    /// Drag Snap and Drag Snap Rigid run Element Move on anything, whatever
+    /// is selected (EMV-40 was measured on Element Move alone).
+    /// One use only: not kept in tool memory (tool_memory.rs).
+    #[serde(skip)]
+    pub tweak_ignores_selection: bool,
+    /// Where the press took hold of `tweak`, in world space: Element Move's
+    /// handle sits there, moved along with the element (EMV-35).
+    /// One use only: not kept in tool memory (tool_memory.rs).
+    #[serde(skip)]
+    pub tweak_at: Option<DVec3>,
     /// Tweak's Mode, Range, Shape and Connected Elements.
     pub tweak_options: crate::TweakOptions,
     /// What the current Tweak drag moves (weights and Symmetry
@@ -188,6 +203,14 @@ pub struct Parameters {
     #[serde(skip)]
     pub relax_session: crate::uv_relax::RelaxControls,
     pub uv_box: crate::uv_box::BoxTransform,
+    /// A kit tool's values by key (kit_tools.rs).
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub kit: crate::kit_tools::Values,
+    /// What a kit's event tool made so far (kit_tool_events.rs). Here so
+    /// that the tool's undo steps bring it back with the values.
+    /// One use only: not kept in tool memory (tool_memory.rs).
+    #[serde(skip)]
+    pub kit_event: Option<std::sync::Arc<crate::kit_tool_events::Session>>,
 }
 impl Default for Parameters {
     fn default() -> Self {
@@ -249,6 +272,9 @@ impl Default for Parameters {
             edge_weight_fine: false,
             vertex_color: Default::default(),
             tweak: None,
+            tweak_more: Vec::new(),
+            tweak_ignores_selection: false,
+            tweak_at: None,
             tweak_options: Default::default(),
             tweak_plan: None,
             topology_pen: Default::default(),
@@ -279,6 +305,8 @@ impl Default for Parameters {
             uv_peel: Default::default(),
             relax_session: Default::default(),
             uv_box: Default::default(),
+            kit: Default::default(),
+            kit_event: None,
         }
     }
 }

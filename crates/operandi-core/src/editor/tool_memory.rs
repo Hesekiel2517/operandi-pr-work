@@ -19,7 +19,7 @@
 //!
 //! Reset: Ctrl+D (`Command::ResetToolAttributes`) puts the active tool back
 //! to its factory values and forgets its record (TLM-10); Reset All Tool
-//! Settings (Preferences, TLM-15, Jason 2026-12-14) is [`ToolMemory::fresh`].
+//! Settings (Preferences, TLM-15, Jason 2026-12-14) is [`ToolMemory::reset`].
 use crate::{Editor, Live, Parameters, PresetKey, Tool, ToolPresets};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -32,9 +32,13 @@ impl PresetKey for LiveToolMemory {
 }
 
 /// A tool's name in the memory: its variant name, which never changes
-/// meaning (a renamed variant only forgets its old values).
+/// meaning (a renamed variant only forgets its old values). A kit tool's is
+/// its command name.
 pub fn memory_name(tool: Tool) -> String {
-    format!("{tool:?}")
+    match tool {
+        Tool::Kit(tool) => tool.info().name.clone(),
+        tool => format!("{tool:?}"),
+    }
 }
 
 /// The amounts a live tool's own drag sets (`tool_form_haul::OWN_DRAGS`
@@ -103,6 +107,12 @@ pub fn preset_amounts_of(tool: Tool) -> Vec<(&'static str, &'static [&'static st
 }
 
 impl Parameters {
+    /// Element Move holds something: an element, or in Items mode the
+    /// selected items by a spot on one of them.
+    pub fn holds(&self) -> bool {
+        self.tweak.is_some() || self.tweak_at.is_some()
+    }
+
     /// What `tool` keeps of these values for its next use: everything but
     /// what belongs to this one use.
     pub fn remembered(&self, tool: Tool) -> Parameters {
@@ -112,8 +122,12 @@ impl Parameters {
         p.poly_haul_target = rest.poly_haul_target;
         p.poly_haul_amount = rest.poly_haul_amount;
         p.tweak = rest.tweak;
+        p.tweak_more = rest.tweak_more;
+        p.tweak_at = rest.tweak_at;
+        p.tweak_ignores_selection = rest.tweak_ignores_selection;
         p.tweak_plan = rest.tweak_plan;
         p.uv = rest.uv;
+        p.kit_event = rest.kit_event;
         p.relax_session = rest.relax_session;
         p.uv_unwrap_applied = rest.uv_unwrap_applied;
         // Pins hold one mesh's points; Save Constraints keeps them apart.
@@ -133,6 +147,9 @@ impl Parameters {
             return p;
         }
         let mut kept = p.without_amounts();
+        if let Tool::Kit(tool) = tool {
+            kept.kit = tool.start_values(&self.kit);
+        }
         // SW-06: Edge Weight's Weight field starts at its last value (an
         // amount it keeps, unlike other tools' amounts).
         if tool == Tool::EdgeCrease {
@@ -168,6 +185,7 @@ impl Editor {
     /// toolbar preset row's values are the row's, not the tool's, so they
     /// are not kept (TLM-04 for rows: provisional, TLM-Q4).
     pub(crate) fn remember_live(&mut self, live: &Live) {
+        self.unpick_tweak_state();
         let row = self
             .session
             .preset
@@ -296,6 +314,18 @@ impl ToolMemory {
         FRESH.get_or_init(|| Self::of(&Editor::default())).clone()
     }
 
+    /// What Reset All Tool Settings leaves `editor` with: a fresh install's
+    /// memory and the Tool States the user saved by name.
+    pub fn reset(editor: &Editor) -> Self {
+        use crate::tweak_states::{ElementMoveStates, TweakStates};
+        let mut memory = Self::fresh();
+        let states = editor.tweak_states();
+        if *states != TweakStates::default() {
+            *memory.presets.get_mut::<ElementMoveStates>() = states.clone();
+        }
+        memory
+    }
+
     /// `editor`'s memory.
     pub fn of(editor: &Editor) -> Self {
         ToolMemory {
@@ -357,6 +387,7 @@ fn read_every_key(p: &mut ToolPresets, saved: &serde_json::Map<String, serde_jso
     p.read_saved::<crate::edges::edge_bevel::EdgeBevelToolPreset>(saved);
     p.read_saved::<crate::edges::edge_bevel::EdgeChamferToolPreset>(saved);
     p.read_saved::<crate::editor::tool_memory::LiveToolMemory>(saved);
+    p.read_saved::<crate::editor::tweak_states::ElementMoveStates>(saved);
     p.read_saved::<crate::polygons::detriangulate::DetriangulatePreset>(saved);
     p.read_saved::<crate::polygons::extrude::PolyHaulPreset>(saved);
     p.read_saved::<crate::polygons::extrude::SketchPrecisionPreset>(saved);

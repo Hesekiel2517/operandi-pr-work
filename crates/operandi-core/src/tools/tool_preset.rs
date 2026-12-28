@@ -86,6 +86,10 @@ pub struct PresetRow {
     /// node without one is laid out from the chain.
     #[serde(default)]
     pub layout: std::collections::BTreeMap<String, [f32; 2]>,
+    /// NG-135c: the elbows its graph's wires pass through, by the wire's
+    /// two ends, in page units.
+    #[serde(default)]
+    pub elbows: std::collections::BTreeMap<String, Vec<[f32; 2]>>,
 }
 
 /// CS-05: the Auto-Activate flag of a plain tool (one picked without a
@@ -550,6 +554,9 @@ pub fn tool_flags() -> &'static [ToolFlag] {
 pub fn auto_activate(tool: Tool, preset: Option<&str>) -> bool {
     if let Some(flag) = preset.and_then(row).and_then(|r| r.auto_activate) {
         return flag;
+    }
+    if let Tool::Kit(tool) = tool {
+        return !tool.waits_for_click();
     }
     let name = format!("{tool:?}");
     tool_flags()

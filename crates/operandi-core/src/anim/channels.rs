@@ -137,6 +137,7 @@ pub static TABLES: &[&[Channel]] = &[
     crate::render::locator_shape_channels::ITEM,
     crate::render::motion_blur_channels::CHANNELS,
     crate::volume_channels::ITEM,
+    crate::scene_items::section_cut_channels::ITEM,
     crate::splat_channels::ITEM,
     crate::muscle::CHANNELS,
     crate::anim::falloff_channels::ITEM,
@@ -487,6 +488,11 @@ pub fn command_for(scene: &Scene, target: Target, name: &str, value: &str) -> Re
     if let Some(command) = scene.kit_value_command(target, name, value) {
         return command;
     }
+    if let Target::Item(id) = target
+        && let Some(command) = super::kit_channels::saved_field_command(scene, id, name, value)
+    {
+        return command;
+    }
     if find(scene, target, name).is_none()
         && let Some(k) = kit(scene, target)
         && k.value_text(name).is_some()
@@ -616,6 +622,8 @@ pub fn layer_fields(scene: &Scene, target: Target) -> Vec<String> {
 fn payload_leaves(payload: &serde_json::Value) -> Vec<(String, serde_json::Value)> {
     let mut out = Vec::new();
     json_leaves("", payload, &mut out);
+    // Which drawing rules a layer was made with is a marker, not a setting.
+    out.retain(|(path, _)| path.rsplit('.').next() != Some("measured"));
     for (path, _) in &mut out {
         if path.is_empty() {
             *path = "effect".into();

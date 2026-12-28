@@ -348,7 +348,10 @@ fn work_plane_ui_commands_meet_the_edit_contract() {
         "Walk Work Plane In",
     ] {
         let mut app = Setup::Polygons.app();
-        app.camera.view = View::Front;
+        // Looking along -Z like Front, but it stays put when the plane
+        // turns the flat views.
+        app.camera.view = View::Orthographic;
+        (app.camera.yaw, app.camera.pitch) = (0., 0.);
         app.nav_pointer = Some(app.nav_rect().center());
         app.execute("operandi.workPlane.edit 1 2 3 0 20 0");
         assert!(

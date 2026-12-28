@@ -1,11 +1,11 @@
 //! The live worker uses the same reply validators as the recorded UI fixtures.
-use super::callbacks::CallbackPort;
 use crate::kits::kit_widget;
 use operandi_core::Editor;
 use operandi_core::editor::kit_request::{EditGrant, EditRequest};
 use operandi_kit_api::fixture::{ChannelEdit, Reply, Request, Response, Target};
 use operandi_kit_api::identity::{KitGeneration, RequestStamp, Sequence, SnapshotBasis};
 use operandi_kit_api::interaction::Input;
+use operandi_kit_host::CallbackPort;
 
 pub(crate) struct WidgetBackend {
     port: CallbackPort,

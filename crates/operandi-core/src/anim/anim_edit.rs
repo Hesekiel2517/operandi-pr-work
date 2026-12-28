@@ -134,14 +134,21 @@ impl Editor {
             }
             Ok(changed)
         });
+        let mut refused = Ok(());
         match result {
-            Ok(true) => self.record(label.into(), before),
+            Ok(true) => {
+                self.record(label.into(), before);
+                // A layer that can't take the edit put it back.
+                if let Some(why) = self.anim.refused.take() {
+                    refused = Err(why.reason().into());
+                }
+            }
             Ok(false) => {}
             Err(_) => self.scene = before,
         }
         self.anim.quiet = was_quiet;
         self.resume_tool(tool);
-        result.map(|_| ())
+        result.and(refused)
     }
 
     // ------------------------------------------------------------ time
@@ -281,7 +288,7 @@ impl Editor {
                 || (k.transform_part().is_none()
                     && !animation::keyable(&self.scene, k.item, &k.channel))
             {
-                return Err(format!("{} can't hold keys", k.channel));
+                return Err(animation::cannot_key(&self.scene, k));
             }
         }
         let list = channels.to_vec();
@@ -308,7 +315,7 @@ impl Editor {
                         rest: v,
                     });
                 let had = c.curve.key_at(at).map(|i| c.curve.keys[i].value);
-                if had != Some(v) {
+                if had != Some(c.curve.own_value(at, v)) {
                     c.curve.set(at, v);
                     changed = true;
                 }
@@ -421,12 +428,15 @@ impl Editor {
         if items.is_empty() {
             return Err("Select items to key".into());
         }
+        // An action's plain value (AA-24) isn't a key.
+        let plain = crate::anim::actors::plain_values(&self.scene.animation);
+        let unkeyed: BTreeSet<&ChannelKey> = plain.iter().map(|(k, _)| k).collect();
         let list: Vec<ChannelKey> = self
             .scene
             .animation
             .channels
             .keys()
-            .filter(|k| items.contains(&k.item))
+            .filter(|k| items.contains(&k.item) && !unkeyed.contains(k))
             .cloned()
             .collect();
         if list.is_empty() {
@@ -447,6 +457,12 @@ impl Editor {
         self.anim_step(label, move |e| {
             let mut changed = false;
             for k in &list {
+                // [ours] Reset empties the level being edited: in an action,
+                // what lies below shows again (spec AA-33).
+                if reset && crate::anim::actors::let_go(&mut e.scene, k)? {
+                    changed = true;
+                    continue;
+                }
                 let default = animation::default_value(&e.scene, k);
                 changed |= e.scene.animation.channels.remove(k).is_some();
                 if reset {
@@ -845,7 +861,7 @@ impl Editor {
                     let eps = Tick(1);
                     let key = &c.curve.keys[i];
                     let rate = |a: Tick, b: Tick| {
-                        (c.curve.value_at(b) - c.curve.value_at(a)) / (b - a).seconds()
+                        (c.curve.own_at(b) - c.curve.own_at(a)) / (b - a).seconds()
                     };
                     (
                         rate(key.time - eps, key.time),

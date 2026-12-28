@@ -47,6 +47,17 @@
           }
         ]
       }
+    },
+    {
+      "form": {
+        "label": "Materials",
+        "showWhen": "operandi.mode.is material",
+        "controls": [
+          {
+            "form": "toolbox.materials"
+          }
+        ]
+      }
     }
   ]
 }

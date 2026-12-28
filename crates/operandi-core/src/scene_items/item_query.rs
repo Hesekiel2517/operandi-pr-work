@@ -12,6 +12,26 @@ pub fn run(
     Ok(None)
 }
 
+/// Every word [`kind`] gives.
+pub const KINDS: [&str; 16] = [
+    "backdrop",
+    "camera",
+    "environment",
+    "falloff",
+    "generator",
+    "groupLocator",
+    "kit",
+    "light",
+    "locator",
+    "mesh",
+    "push_apart",
+    "replicator",
+    "section_cut",
+    "splats",
+    "texture_locator",
+    "volume",
+];
+
 /// What kind of item it is: the one list of words `operandi.item.list`,
 /// `scene_info` and `item_get` share. "mesh" is only an item that holds a
 /// mesh ([`crate::ItemData::is_mesh`]).
@@ -40,6 +60,8 @@ pub fn kind(i: &crate::Item) -> &'static str {
         "push_apart"
     } else if i.volume.is_some() {
         "volume"
+    } else if i.section_cut.is_some() {
+        "section_cut"
     } else if i.splats.is_some() {
         "splats"
     } else if i.texture.is_some() {

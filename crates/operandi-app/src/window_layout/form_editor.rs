@@ -350,8 +350,9 @@ impl Operandi {
             .find(|g| g.forms.iter().any(|f| f == id))
             .map_or_else(
                 // Pies sit together whatever their ids (UIC-308).
-                || match self.forms.get(id) {
-                    Some(f) if f.style == Style::Pie => "Pies".to_owned(),
+                || match (self.forms.kit_form(id), self.forms.get(id)) {
+                    (Some(kit), _) => kit.kit_name.clone(),
+                    (_, Some(f)) if f.style == Style::Pie => "Pies".to_owned(),
                     _ => default_group(id).to_owned(),
                 },
                 |g| g.name.clone(),
@@ -376,9 +377,10 @@ impl Operandi {
             .map(str::to_owned)
             .into_iter()
             .collect();
-        for g in &self.form_editor.groups {
-            if !names.contains(&g.name) {
-                names.push(g.name.clone());
+        let kits = self.forms.kit_forms().map(|k| &k.kit_name);
+        for name in kits.chain(self.form_editor.groups.iter().map(|g| &g.name)) {
+            if !names.contains(name) {
+                names.push(name.clone());
             }
         }
         names

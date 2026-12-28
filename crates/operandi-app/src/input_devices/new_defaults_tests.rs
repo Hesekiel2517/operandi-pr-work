@@ -115,3 +115,27 @@ fn version_1_maps_take_the_new_keys_unless_theirs_are_in_the_way() {
     assert!(extra(&keys, "Shift+[").is_none());
     assert!(extra(&keys, "Shift+Slash").is_some());
 }
+
+#[test]
+fn select_next_mode_moves_off_the_windows_menu_key() {
+    // #2597: Alt+Shift+Space opens the window menu on Windows.
+    const ACTION: &str = "Select Next Mode";
+    const NEW: &str = "Ctrl+Shift+Space";
+    assert_eq!(keymap_file::apply(&old_file(&[])).actions[ACTION], NEW);
+    // The user's own use of the new chord wins.
+    let keys = keymap_file::apply(&old_file(&[("Freeze", NEW)]));
+    assert_eq!(keys.actions["Freeze"], NEW);
+    assert_eq!(keys.actions[ACTION], "");
+    // A version 1 map names every key: the old factory one moves, a key
+    // the user chose stays.
+    let dir = std::env::temp_dir().join(format!("operandi-next-mode-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("input-map.json");
+    for (saved, loaded) in [("Alt+Shift+Space", NEW), ("Shift+J", "Shift+J")] {
+        let mut old = input::default_bindings();
+        old.insert(ACTION.into(), saved.into());
+        std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+        assert_eq!(input::load_keys(&path).actions[ACTION], loaded);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

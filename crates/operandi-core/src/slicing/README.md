@@ -17,14 +17,21 @@ edges.
   only joins outlines that overlap.
 - `axis_slice.rs`: straight cuts along planes.
 - `boolean.rs`: Union, Intersect, Subtract and Add with Manifold.
+- `boolean_smoothing.rs`: which kind the polygons get when a smoothed mesh is
+  cut, so the drawn surface stays closed.
+- `boolean_uvs.rs`: UVs on the walls when the cutter has none.
 - `drill.rs`: Solid Drill and Axis Drill.
+- `box_cut.rs`, `section_fill.rs`: a box cut out of a render's triangles and
+  its filled cut face, for section cuts. Works on open meshes and never
+  edits one; `operandi-cycles/src/section_cut.rs` uses it.
 - `dicer.rs`: cut a closed mesh into closed pieces.
 - `support_edges.rs`: Edge Slice's Add Support Edges.
 
 ## Testing
 
 `tests/slice_tools.rs`, `loop_slice_*.rs`, `path_slice_*.rs`, `slice_solids.rs`,
-`axis_slice_cases.rs`, `booleans.rs`, `drills.rs`, `dicer.rs`.
+`axis_slice_cases.rs`, `booleans.rs`, `drills.rs`, `dicer.rs`,
+`section_cut_geometry.rs`.
 
 ## Gotchas
 

@@ -470,22 +470,6 @@ pub(crate) struct ToolFace<'a> {
     pub binding: Option<&'a str>,
 }
 
-/// A small tag in a cell's top-left corner (the primitives' "Item" and
-/// "Unit" while Shift or Ctrl shows that variant).
-pub(crate) fn paint_corner_tag(ui: &Ui, rect: Rect, tag: &str, active: bool) {
-    ui.painter().text(
-        rect.left_top() + vec2(2., 1.),
-        Align2::LEFT_TOP,
-        tag,
-        FontId::proportional(9.),
-        if active {
-            theme::lit::toolbox_ink()
-        } else {
-            chrome::text()
-        },
-    );
-}
-
 /// How a [`CommandButton`] arranges its content.
 #[derive(Clone, Copy)]
 pub(crate) enum ButtonStyle {
@@ -505,6 +489,8 @@ pub(crate) enum ButtonStyle {
     /// Row with a picture from disk at the left (a workbench button's
     /// custom icon, LAY-82), then the label; shortcut at the right.
     Picture(TextureId),
+    /// [`Self::CommandRow`] with a picture from disk.
+    PictureCommand(TextureId),
     /// Grid cell with a picture from disk centred (an icon-only workbench
     /// button, provisional LAY-Q54); shortcut in the bottom-right corner.
     PictureCell(TextureId),
@@ -518,6 +504,24 @@ impl ButtonStyle {
     /// An icon cell, not a row.
     fn is_cell(self) -> bool {
         matches!(self, Self::Cell(_) | Self::PictureCell(_) | Self::Initials)
+    }
+    /// Where the button at `rect` draws its icon or picture, if it has one.
+    pub(crate) fn icon_rect(self, rect: Rect) -> Option<Rect> {
+        match self {
+            Self::Cell(_) => Some(Rect::from_center_size(
+                rect.center(),
+                Vec2::splat(cell_icon()),
+            )),
+            Self::PictureCell(_) => {
+                let side = cell_icon().min(rect.height() - 4.).min(rect.width() - 4.);
+                Some(Rect::from_center_size(rect.center(), Vec2::splat(side)))
+            }
+            Self::IconRow(_) | Self::Picture(_) => Some(row_icon_rect(rect, row_icon())),
+            Self::CommandRow(Some(_), _) | Self::PictureCommand(_) => {
+                Some(row_icon_rect(rect, command_icon()))
+            }
+            Self::CommandRow(None, _) | Self::TextRow | Self::Centered | Self::Initials => None,
+        }
     }
 }
 
@@ -559,6 +563,22 @@ pub(crate) struct CommandButton<'a> {
     pub shortcut: Option<&'a str>,
 }
 
+/// Paints the picture from disk of a button of look `style`; a disabled
+/// one's is faded.
+fn paint_picture(ui: &Ui, rect: Rect, style: ButtonStyle, texture: TextureId, enabled: bool) {
+    let Some(at) = style.icon_rect(rect) else {
+        return;
+    };
+    let tint = if enabled {
+        Color32::WHITE
+    } else {
+        Color32::from_white_alpha(90)
+    };
+    egui::Image::new((texture, at.size()))
+        .tint(tint)
+        .paint_at(ui, at);
+}
+
 impl<'a> CommandButton<'a> {
     /// A full-width row (taller with an icon), enabled and inactive, showing the binding of
     /// the action named `key`. Adjust fields with struct update syntax.
@@ -573,7 +593,9 @@ impl<'a> CommandButton<'a> {
                 ui.available_width(),
                 match style {
                     ButtonStyle::IconRow(_) => row_height(),
-                    ButtonStyle::CommandRow(..) => command_row_height(),
+                    ButtonStyle::CommandRow(..) | ButtonStyle::PictureCommand(_) => {
+                        command_row_height()
+                    }
                     _ => TEXT_ROW_HEIGHT,
                 },
             ),
@@ -635,7 +657,7 @@ impl Operandi {
         // UIC-319: a row label cut with "…" shows in full in the tooltip.
         let label_x = match button.style {
             ButtonStyle::IconRow(_) | ButtonStyle::Picture(_) => Some(row_text()),
-            ButtonStyle::CommandRow(..) => Some(command_text()),
+            ButtonStyle::CommandRow(..) | ButtonStyle::PictureCommand(_) => Some(command_text()),
             ButtonStyle::TextRow => Some(8.),
             _ => None,
         };
@@ -654,8 +676,7 @@ impl Operandi {
         let binding = button
             .shortcut
             .filter(|_| keys)
-            .and_then(|action| self.bindings.get(action))
-            .filter(|b| !b.is_empty());
+            .and_then(|action| self.shown_chord(action));
         match button.style {
             ButtonStyle::Cell(icon) => {
                 paint_icon(
@@ -675,24 +696,12 @@ impl Operandi {
                 row_label(command_text());
             }
             ButtonStyle::TextRow => row_label(8.),
-            ButtonStyle::Picture(texture) | ButtonStyle::PictureCell(texture) => {
-                let cell = matches!(button.style, ButtonStyle::PictureCell(_));
-                let at = if cell {
-                    let side = cell_icon().min(rect.height() - 4.).min(rect.width() - 4.);
-                    Rect::from_center_size(rect.center(), vec2(side, side))
-                } else {
-                    row_icon_rect(rect, row_icon())
-                };
-                let tint = if enabled {
-                    Color32::WHITE
-                } else {
-                    Color32::from_white_alpha(90)
-                };
-                egui::Image::new((texture, at.size()))
-                    .tint(tint)
-                    .paint_at(ui, at);
-                if !cell {
-                    row_label(row_text());
+            ButtonStyle::Picture(texture)
+            | ButtonStyle::PictureCell(texture)
+            | ButtonStyle::PictureCommand(texture) => {
+                paint_picture(ui, rect, button.style, texture, enabled);
+                if let Some(x) = label_x {
+                    row_label(x);
                 }
             }
             ButtonStyle::Initials => {
@@ -732,6 +741,7 @@ impl Operandi {
                 ButtonStyle::IconRow(_)
                 | ButtonStyle::CommandRow(..)
                 | ButtonStyle::TextRow
+                | ButtonStyle::PictureCommand(_)
                 | ButtonStyle::Picture(_) => {
                     (rect.right_center() - vec2(4., 0.), Align2::RIGHT_CENTER)
                 }
@@ -851,7 +861,8 @@ impl Operandi {
             icons::paint(ui, icon_rect, tool_info::info(tool).icon);
         }
         if let Some(tag) = face.tag {
-            paint_corner_tag(ui, rect, tag, active);
+            let badged = (!text_only).then_some(icon_rect);
+            crate::button_badge::paint(ui, rect, badged, tag, active);
         }
         let text = chrome::button_ink(&response, active);
         if !icon_only {
@@ -1033,11 +1044,8 @@ impl Operandi {
         } else {
             compact_here.then_some(panel.width().max(crate::toolbar_mode::PROPS_MIN_BAR))
         };
-        match popout_width.filter(|_| popover && !props_away) {
-            Some(width) => {
-                self.tool_properties_popout(ui, column, width);
-            }
-            None => self.toolbar.popout_rect = None,
+        if let Some(width) = popout_width.filter(|_| popover && !props_away) {
+            self.tool_properties_popout(ui, column, width);
         }
         if combined {
             for (pane, rect) in [
@@ -1180,7 +1188,6 @@ impl Operandi {
             return false;
         }
         self.toolbar.strip_rect = None;
-        self.toolbar.popout_rect = None;
         if !self.toolbar.collapsed_column {
             self.collapsed_toolbar(ui);
         }
@@ -1639,7 +1646,10 @@ impl Operandi {
                     // slide arrows on the right.
                     let room = crate::form::layout::scroll_bar_room(ui);
                     ui.set_max_width((ui.available_width() - room).max(0.));
-                    crate::form::rows::scope(ui, "tool-properties", |ui| self.parameters(ui))
+                    crate::form::rows::scope(ui, "tool-properties", |ui| {
+                        self.parameters(ui);
+                        self.kit_tool_sections(ui);
+                    })
                 });
         }
     }

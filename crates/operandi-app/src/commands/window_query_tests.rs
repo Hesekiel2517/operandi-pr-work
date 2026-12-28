@@ -87,3 +87,31 @@ fn a_command_says_whether_it_can_run() {
     }
     assert!(ask(&app, "operandi.command.state line:no.such").is_err());
 }
+
+/// A preference reads in the units `pref.value` takes, whichever of its
+/// three kinds of name it has.
+#[test]
+fn a_preference_and_the_layout_are_read() {
+    let mut app = app();
+    let read = |app: &Operandi, name: &str| ask(app, &format!("operandi.pref.query name:{name}"));
+    app.execute("pref.value updates.channel Test");
+    assert_eq!(read(&app, "updates.channel"), Ok(json!("Test")));
+    app.execute("pref.value display.topology_opacity 0.75");
+    assert_eq!(read(&app, "Display.Topology_Opacity"), Ok(json!(0.75)));
+    app.execute("pref.value ui.toolbar_scroll_bars true");
+    assert_eq!(read(&app, "ui.toolbar_scroll_bars"), Ok(json!(true)));
+    // Stored as 0 to 100, read as a fraction.
+    app.execute("pref.value selection.selection_fill_opacity 50%");
+    let opacity = read(&app, "selection.selection_fill_opacity");
+    assert_eq!(opacity, Ok(json!(0.5)));
+    let color = crate::theme::COLORS[0].key;
+    let hex = read(&app, &format!("color.{color}")).unwrap();
+    assert!(hex.as_str().unwrap().starts_with('#'), "{hex}");
+    assert!(read(&app, "weather").is_err());
+    assert!(read(&app, "display.weather").is_err());
+
+    let layout = ask(&app, "operandi.layout.query").unwrap();
+    assert_eq!(layout["name"], json!(app.layouts.current));
+    let names = layout["names"].as_array().unwrap();
+    assert!(names.contains(&layout["name"]));
+}

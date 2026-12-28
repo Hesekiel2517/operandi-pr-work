@@ -11,6 +11,8 @@ pub(crate) enum Choose {
     Open { folder: PathBuf },
     /// An interchange file (OBJ, STL, glTF/GLB, GEO) to import.
     Import { folder: PathBuf },
+    /// A WAV for the timeline.
+    Sound { folder: PathBuf },
     /// An MDD cache. A suggested name opens the save panel.
     MddFile {
         folder: PathBuf,
@@ -148,7 +150,18 @@ pub(crate) enum Choose {
         save: bool,
         pick_folder: bool,
     },
+    /// Several files of `extensions` for a script (script_ask.rs): the
+    /// answer is the first, and `all` gets every one.
+    ScriptFiles {
+        folder: PathBuf,
+        title: String,
+        extensions: Vec<String>,
+        all: AllChosen,
+    },
 }
+
+/// Where a panel for several files puts every path chosen.
+pub(crate) type AllChosen = std::rc::Rc<std::cell::RefCell<Vec<PathBuf>>>;
 
 /// Shows a panel; `None` when cancelled.
 pub(crate) type Chooser = fn(Choose) -> Option<PathBuf>;
@@ -165,6 +178,8 @@ pub(crate) enum Purpose {
     /// File > Reference…: link the file as a Reference item.
     AddReference,
     Mdd(crate::files::mdd_ui::Request),
+    /// File > Load Audio to Timeline…, for the scene that asked.
+    TimelineAudio(operandi_core::DocumentToken),
     Export(operandi_core::interchange::ExportFormat),
     /// Export Selected Layers (export_selected_ui.rs).
     ExportSelected(crate::files::export_selected_ui::Asked),
@@ -210,6 +225,12 @@ pub(crate) enum Purpose {
     /// Browse… beside a kit panel's file value (the one in
     /// `KitUi::browsing`).
     KitPanelFile,
+    /// Preferences > Kits: Browse… under file row `1` of kit `0`.
+    KitSettingFile(String, String),
+    /// A script's `operandi.pick_file` (script_ask.rs); `0` tells its
+    /// question from an earlier one's and holds the paths of a panel for
+    /// several files.
+    ScriptFile(AllChosen),
     /// Preferences > Rendering > Renderer Libraries: library `0` of
     /// `kit_hydra::library_checks` (kit_library_preferences.rs).
     KitLibraryFolder(usize),
@@ -357,10 +378,10 @@ pub(crate) const ENVIRONMENT_IMAGE_EXTENSIONS: &[&str] =
     &["hdr", "exr", "png", "jpg", "jpeg", "tif", "tiff"];
 
 /// A panel's answer, still to come.
-type Answer = std::pin::Pin<Box<dyn std::future::Future<Output = Option<PathBuf>>>>;
+pub(super) type Answer = std::pin::Pin<Box<dyn std::future::Future<Output = Option<PathBuf>>>>;
 
 /// A save panel with `name` suggested, or with no name an open panel.
-fn save_or_pick(d: rfd::AsyncFileDialog, name: Option<String>) -> Answer {
+pub(super) fn save_or_pick(d: rfd::AsyncFileDialog, name: Option<String>) -> Answer {
     let path = |h: Option<rfd::FileHandle>| h.map(|h| h.path().to_path_buf());
     match name {
         Some(name) => {
@@ -385,6 +406,13 @@ pub(crate) fn start(request: Choose, purpose: Purpose) -> Pending {
             save,
             pick_folder,
         } => kit_file_panel(folder, name, title, &extensions, save, pick_folder),
+        Choose::ScriptFiles {
+            folder,
+            title,
+            extensions,
+            all,
+        } => script_files_panel(folder, title, &extensions, all),
+        Choose::Sound { folder } => crate::files::timeline_audio_ui::panel(folder),
         Choose::MddFile {
             folder,
             title,
@@ -418,14 +446,43 @@ fn kit_file_panel(
         let f = d.set_can_create_directories(true).pick_folder();
         return Box::pin(async move { path(f.await) });
     }
-    if !extensions.is_empty() {
-        let types: Vec<String> = extensions
-            .iter()
-            .flat_map(|e| [e.to_ascii_lowercase(), e.to_ascii_uppercase()])
-            .collect();
-        d = d.add_filter(extensions.join(", ").to_ascii_uppercase(), &types);
-    }
+    d = offering(d, extensions);
     save_or_pick(d, save.then_some(name))
+}
+
+/// `d` offering files of `extensions` in either case (any with none).
+fn offering(d: rfd::AsyncFileDialog, extensions: &[String]) -> rfd::AsyncFileDialog {
+    if extensions.is_empty() {
+        return d;
+    }
+    let types: Vec<String> = extensions
+        .iter()
+        .flat_map(|e| [e.to_ascii_lowercase(), e.to_ascii_uppercase()])
+        .collect();
+    d.add_filter(extensions.join(", ").to_ascii_uppercase(), &types)
+}
+
+/// `Choose::ScriptFiles`'s panel.
+fn script_files_panel(
+    folder: PathBuf,
+    title: String,
+    extensions: &[String],
+    all: AllChosen,
+) -> Answer {
+    let d = rfd::AsyncFileDialog::new()
+        .set_title(title)
+        .set_directory(folder);
+    let files = offering(d, extensions).pick_files();
+    Box::pin(async move {
+        let paths: Vec<PathBuf> = files
+            .await?
+            .iter()
+            .map(|h| h.path().to_path_buf())
+            .collect();
+        let first = paths.first().cloned();
+        *all.borrow_mut() = paths;
+        first
+    })
 }
 
 /// The panel for scenes, models and the files items read; anything else
@@ -860,6 +917,23 @@ pub(crate) fn split(suggested: &str) -> (PathBuf, String) {
     (folder, name)
 }
 
+/// The folder and file name a file panel opens at for `path` (a kit's may
+/// start at the home folder, "~/Documents/…"); the home folder when its
+/// folder isn't there.
+pub(crate) fn panel_start(path: &str) -> (PathBuf, String) {
+    let home = crate::backdrop_ui::dirs_home;
+    let path = match (path.strip_prefix("~/"), home()) {
+        (Some(rest), Some(home)) => home.join(rest).to_string_lossy().into_owned(),
+        _ => path.to_owned(),
+    };
+    let (folder, name) = split(&path);
+    let folder = Some(folder)
+        .filter(|f| f.is_dir())
+        .or_else(home)
+        .unwrap_or_default();
+    (folder, name)
+}
+
 impl crate::Operandi {
     /// Ask for a path. Returns false when there is no panel (the caller shows
     /// its typed-path dialog instead). The answer arrives through `chosen`,
@@ -916,6 +990,9 @@ impl crate::Operandi {
     fn choice_cancelled(&mut self, purpose: Purpose) {
         if let Purpose::PaintImage(..) = purpose {
             self.cancel_image_saves();
+        }
+        if let Purpose::ScriptFile(question) = &purpose {
+            self.script_file_chosen(question, None);
         }
         let _ = purpose;
     }
@@ -977,6 +1054,7 @@ impl crate::Operandi {
             }
             Purpose::AddReference => self.add_reference(&path, None),
             Purpose::Mdd(request) => self.mdd_file_chosen(request, path),
+            Purpose::TimelineAudio(scene) => self.timeline_audio_chosen(scene, &path),
             Purpose::Export(format) => {
                 self.export_to(path, format);
             }
@@ -1025,6 +1103,8 @@ impl crate::Operandi {
             Purpose::RecentFramesFolder => self.set_recent_frames_folder(Some(path)),
             Purpose::KitLibraryFolder(i) => self.kit_library_folder_chosen(i, path),
             Purpose::KitPanelFile => self.kit_panel_file_chosen(&path),
+            Purpose::KitSettingFile(kit, key) => self.kit_setting_file_chosen(&kit, &key, &path),
+            Purpose::ScriptFile(question) => self.script_file_chosen(&question, Some(path)),
             Purpose::ImportColorScheme => self.import_color_scheme(&path),
             Purpose::ExportColorScheme => self.export_color_scheme(path),
             Purpose::Photometry(item) => {

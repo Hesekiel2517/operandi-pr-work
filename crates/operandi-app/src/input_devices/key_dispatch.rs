@@ -34,6 +34,18 @@ const SCHEMATIC_PANEL_RECTS: &str = "schematic-panel-key-rects";
 /// UV clipboard shortcuts follow the pointer, including in a torn-off view.
 const UV_VIEW_RECTS: &str = "uv-view-key-rects";
 /// Where any tree list was drawn: its arrow keys walk its rows (#1473).
+/// Actions that run again on the system's key repeats while their key is
+/// held; every other shortcut runs once per press. Select More from #1851.
+/// Select Less mirrors it at the reporter's request (#2619), our own
+/// choice until a held key is measured. Tool keys must never be here:
+/// holding them is a key toggle (MN-02.6).
+const REPEATS_WHILE_HELD: [&str; 2] = ["Select More", "Select Less"];
+
+/// Whether holding `action`'s key keeps running it.
+pub(crate) fn repeats_while_held(action: &str) -> bool {
+    REPEATS_WHILE_HELD.contains(&action)
+}
+
 /// Notes that the Items list (docked or a popover copy) covers `rect` this
 /// pass.
 pub(crate) fn note_items_list_rect(ctx: &Context, rect: Rect) {
@@ -376,6 +388,13 @@ impl Operandi {
         let KeyPress { key, modifiers, .. } = press;
         let keymap = KeyMap::new(&self.bindings, &self.global_keys.extras);
         let mut winners = keymap.resolve(|b| self.key_binding_applies(scope, b, press));
+        if winners.is_empty() {
+            // Kits' keys come last: only a chord nothing else uses here.
+            winners.extend(
+                self.working_kit_keys()
+                    .find(|b| self.key_binding_applies(scope, b, press)),
+            );
+        }
         if winners.len() > 1 {
             let factory = KeyMap::factory();
             if winners.iter().any(|b| !factory.bindings.contains(b)) {

@@ -163,6 +163,11 @@ pub fn popup_fill() -> Color32 {
     let t = POPUP_TRANSPARENCY.with(std::cell::Cell::get).min(90);
     window().gamma_multiply(1. - f32::from(t) / 100.)
 }
+/// Whether the colours in use are dark words on light panels.
+pub fn is_light() -> bool {
+    let brightness = |c: Color32| u32::from(c.r()) + u32::from(c.g()) + u32::from(c.b());
+    brightness(text()) < brightness(panel())
+}
 /// How text edges are drawn: egui's dark-mode curve thickens anti-aliased
 /// edges, which reads well for light text on dark panels but makes dark text
 /// on light lists and fields look fuzzy (Jason, 2026-12-17, Hazy Gray). One
@@ -487,10 +492,15 @@ pub mod viewport {
     /// reference's default, RGB 0.39, 0.58, 0.93); its opacity is a
     /// preference.
     pub const GHOST_MESH: Color32 = swatch([0.39, 0.58, 0.93]);
-    /// Falloff weight colours, weak to strong. Provisional (Operandi's own
-    /// values): a cool blue rising to the selection orange.
-    pub const FALLOFF_COOL: Color32 = Color32::from_rgb(70, 120, 235);
+    /// Falloff weight colours, weak to strong (Jason 2026-12-28): the
+    /// mesh's colour rising to the selection's. Unset, both follow the live
+    /// Solid and Selection colours (`ColorId::default_color`).
+    pub const FALLOFF_COOL: Color32 = SOLID;
     pub const FALLOFF_WARM: Color32 = SELECTION;
+    /// VMT-30's weight map colours at 0, +1 and -1.
+    pub const WEIGHT_ZERO: Color32 = Color32::from_rgb(128, 140, 128);
+    pub const WEIGHT_POSITIVE: Color32 = Color32::from_rgb(255, 0, 0);
+    pub const WEIGHT_NEGATIVE: Color32 = Color32::from_rgb(0, 0, 255);
     // Selected and pre-highlighted edges have no dark backing either (Jason
     // 2026-11-22: it read as a wireframe outline around the selection); the
     // colour now only backs tool-handle lines.
@@ -736,6 +746,24 @@ pub mod viewport {
             mix(cool.g(), warm.g()),
             mix(cool.b(), warm.b()),
         )
+    }
+    /// The user's or scheme's Falloff Range > Cool, if one is set; None
+    /// leaves the surface its own colour where the falloff has no effect.
+    pub fn falloff_cool() -> Option<Color32> {
+        override_of(ColorId::FalloffCool)
+    }
+    /// The colour of full falloff weight.
+    pub fn falloff_warm() -> Color32 {
+        color(ColorId::FalloffWarm)
+    }
+    /// A weight map's colours at 0, +1 and -1.
+    pub fn weight_map() -> [Color32; 3] {
+        [
+            ColorId::WeightZero,
+            ColorId::WeightPositive,
+            ColorId::WeightNegative,
+        ]
+        .map(color)
     }
     /// Fill of selected polygons (Selection is their points and edges).
     pub fn selection_fill() -> Color32 {
@@ -1126,6 +1154,12 @@ colors! {
         FalloffCool "viewport.falloff_cool" "Cool" = viewport::FALLOFF_COOL;
         FalloffWarm "viewport.falloff_warm" "Warm" = viewport::FALLOFF_WARM;
     }
+    // Operandi addition (Jason 2026-12-28): apart from the falloff's.
+    "Weight Maps" {
+        WeightZero "viewport.weight_zero" "Zero" = viewport::WEIGHT_ZERO;
+        WeightPositive "viewport.weight_positive" "Positive" = viewport::WEIGHT_POSITIVE;
+        WeightNegative "viewport.weight_negative" "Negative" = viewport::WEIGHT_NEGATIVE;
+    }
     "Highlights" {
         UvSeam "viewport.uv_seam" "UV Seam" = viewport::UV_SEAM;
         EdgeWeight "viewport.edge_weight" "Edge Weight" = viewport::EDGE_WEIGHT;
@@ -1189,9 +1223,14 @@ impl ColorId {
     /// Swatches whose default tracks another colour: an explicit choice
     /// is kept even when it equals the fixed default, and schemes leave
     /// them alone unless they name them. Curves follow the wire colours
-    /// until the user picks one (CTC-01..03).
+    /// until the user picks one (CTC-01..03); the falloff's follow the mesh
+    /// and selection colours.
     pub fn follows_another_by_default(self) -> bool {
-        self.follows_accent_by_default() || matches!(self, Self::Curve | Self::FieldText)
+        self.follows_accent_by_default()
+            || matches!(
+                self,
+                Self::Curve | Self::FieldText | Self::FalloffCool | Self::FalloffWarm
+            )
     }
     /// The live default, ignoring this swatch's own override.
     pub fn default_color(self) -> Color32 {
@@ -1204,6 +1243,12 @@ impl ColorId {
         }
         if self == Self::Curve {
             return viewport::wireframe();
+        }
+        if self == Self::FalloffCool {
+            return viewport::solid();
+        }
+        if self == Self::FalloffWarm {
+            return viewport::selection();
         }
         if self == Self::FieldText {
             return text();

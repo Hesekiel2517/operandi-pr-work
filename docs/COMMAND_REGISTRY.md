@@ -517,7 +517,8 @@ frame, except a Particle Surface's, which are read on the shown frame.
   `clothSelfCollide`, `clothPushBodies` (bool), `clothMethod` (enum xpbd | vbd),
   `clothMassPerArea`, `clothMassPerLength`, `clothStretch`, `clothBend`,
   `clothStrainLimit`, `clothPressure`, `clothDrag`, `clothDragAlong`,
-  `clothDamping`, `clothGravityScale`, `clothFriction` (float),
+  `clothDamping`, `clothGravityScale`, `clothFriction`,
+  `clothVelocityX/Y/Z` (float),
   `clothKeepShape` (percent), `clothThickness` (distance),
   `clothSubsteps`, `clothPasses` (int).
 - **Material Body:** `continuumEnable`, `continuumGrow`,
@@ -623,6 +624,11 @@ every row of the group runs the command.
 **Colours:** `pref.value color.<key> <#rrggbb|default|?>`, one key per
 Display > Colors colour, generated from the colour table (`theme::COLORS`
 keys such as `color.viewport.background`).
+
+**Kits:** `pref.value kit.<kit id>.<key> <value|?>`, one key per
+`[[setting]]` of a kit that is on (`kits/kit_setting_page.rs`), in map
+units; a choice goes by its name. The kit's page runs it for every edit,
+once the press that makes the edit is over.
 
 Still click-only on the Preferences pages (15): the buttons (Choose…,
 Clear, Browse…, Default, Input Map…, the colour Scheme row) and five rows

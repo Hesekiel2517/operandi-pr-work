@@ -101,7 +101,7 @@
                 "line": "Cube New Unit",
                 "label": "Cube Item",
                 "tag": "Item",
-                "tooltip": "Cube Item · add a 1 m primitive as a new mesh item at the scene origin, no drag\n{variants}"
+                "tooltip": "Cube Item · add a 1 m primitive as a new mesh item at the work plane's center, no drag\n{variants}"
               },
               "ctrl": {
                 "line": "Cube Unit",
@@ -121,7 +121,7 @@
                 "line": "Sphere New Unit",
                 "label": "Sphere Item",
                 "tag": "Item",
-                "tooltip": "Sphere Item · add a 1 m primitive as a new mesh item at the scene origin, no drag\n{variants}"
+                "tooltip": "Sphere Item · add a 1 m primitive as a new mesh item at the work plane's center, no drag\n{variants}"
               },
               "ctrl": {
                 "line": "Sphere Unit",
@@ -141,7 +141,7 @@
                 "line": "Cylinder New Unit",
                 "label": "Cylinder Item",
                 "tag": "Item",
-                "tooltip": "Cylinder Item · add a 1 m primitive as a new mesh item at the scene origin, no drag\n{variants}"
+                "tooltip": "Cylinder Item · add a 1 m primitive as a new mesh item at the work plane's center, no drag\n{variants}"
               },
               "ctrl": {
                 "line": "Cylinder Unit",
@@ -161,7 +161,7 @@
                 "line": "Cone New Unit",
                 "label": "Cone Item",
                 "tag": "Item",
-                "tooltip": "Cone Item · add a 1 m primitive as a new mesh item at the scene origin, no drag\n{variants}"
+                "tooltip": "Cone Item · add a 1 m primitive as a new mesh item at the work plane's center, no drag\n{variants}"
               },
               "ctrl": {
                 "line": "Cone Unit",
@@ -189,7 +189,7 @@
                 "line": "Torus New Unit",
                 "label": "Torus Item",
                 "tag": "Item",
-                "tooltip": "Torus Item · add a 1 m primitive as a new mesh item at the scene origin, no drag\n{variants}"
+                "tooltip": "Torus Item · add a 1 m primitive as a new mesh item at the work plane's center, no drag\n{variants}"
               },
               "ctrl": {
                 "line": "Torus Unit",
@@ -209,7 +209,7 @@
                 "line": "Capsule New Unit",
                 "label": "Capsule Item",
                 "tag": "Item",
-                "tooltip": "Capsule Item · add a 1 m primitive as a new mesh item at the scene origin, no drag\n{variants}"
+                "tooltip": "Capsule Item · add a 1 m primitive as a new mesh item at the work plane's center, no drag\n{variants}"
               },
               "ctrl": {
                 "line": "Capsule Unit",
@@ -230,7 +230,7 @@
                 "label": "Teapot Item",
                 "icon": "prim-teapot",
                 "tag": "Item",
-                "tooltip": "Teapot Item · add a 1 m teapot as a new mesh item at the scene origin, no drag\n{variants}"
+                "tooltip": "Teapot Item · add a 1 m teapot as a new mesh item at the work plane's center, no drag\n{variants}"
               },
               "ctrl": {
                 "line": "Ellipsoid Unit",
@@ -251,7 +251,7 @@
                 "label": "Plane Item",
                 "icon": "prim-plane",
                 "tag": "Item",
-                "tooltip": "Plane Item · add a 1 m square plane facing up as a new mesh item at the scene origin, no drag\n{variants}"
+                "tooltip": "Plane Item · add a 1 m square plane facing up as a new mesh item at the work plane's center, no drag\n{variants}"
               }
             }
           }
@@ -339,24 +339,8 @@
       }
     },
     {
-      "divider": "Arrange",
-      "id": "items-arrange"
-    },
-    {
-      "form": {
-        "style": "horizontal",
-        "icons": "text",
-        "controls": [
-          {
-            "command": "Quick Align",
-            "label": "Quick Align"
-          },
-          {
-            "command": "Ground Align",
-            "label": "Ground Align"
-          }
-        ]
-      }
+      "divider": "Match and Parent",
+      "id": "items-match-parent"
     },
     {
       "form": {
@@ -387,9 +371,27 @@
             "tooltip": "Match Scale · select the items to change, then the item to match last: they take its world scale · item.drop"
           },
           {
+            "command": "item.drop action:match",
+            "label": "Match All",
+            "tooltip": "Match All · select the items to change, then the item to match last: they take its world position, rotation and scale · item.drop"
+          }
+        ]
+      }
+    },
+    {
+      "form": {
+        "style": "horizontal",
+        "icons": "text",
+        "controls": [
+          {
             "command": "operandi.rig.parent",
             "label": "Parent",
             "tooltip": "Parent · the last picked item becomes the parent of the others{andBinding}"
+          },
+          {
+            "command": "operandi.rig.unparent",
+            "label": "Unparent",
+            "tooltip": "Unparent · moves the selected items to the top level{andBinding}"
           }
         ]
       }

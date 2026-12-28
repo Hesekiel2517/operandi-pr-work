@@ -27,6 +27,13 @@ space or use **Apply**. The previous bridge is kept, and the same settings
 are ready for the next one. With Select Through off, press **Q**, select
 the next pair, and pick **Bridge** again.
 
+## Subdivision surfaces
+
+When every polygon you join is a subdivision polygon of the same kind
+(Subdivision or Catmull-Clark), the bridge is that kind too, so it stays
+smooth with the rest. If none are, or they are mixed, the bridge is made of
+normal polygons. For edges, the polygons the selected edges belong to decide.
+
 ## Bridging lines
 
 Bridge also joins lines: elements made only of points and edges, with no
@@ -45,6 +52,20 @@ Bridge as usual.
   **Flip Polygons** faces them inward.
 - Curves bridge along their control points, so a bridge from a curve can
   look coarser than the curve.
+
+## A polygon and a curve
+
+In Polygons mode, select one polygon (or a group of touching polygons) and
+one open curve, then use Bridge. The curve is cut into 11 pieces of equal
+length (a polyline keeps its own points), and each point along
+the curve joins a corner of the polygon. Where the curve has more points
+than the polygon has corners, several join the same corner and make a fan
+of triangles. Both ends of the curve join the polygon's first corner, so the
+band closes there.
+
+- The polygon and the curve are removed, and nothing is selected afterwards.
+- **Segments**, **Twist**, **Mode** and **Tension** don't apply to a curve.
+- Bridge joins one curve at a time, and not a closed curve yet.
 
 ## Sides of different sizes
 

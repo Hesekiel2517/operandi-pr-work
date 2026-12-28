@@ -69,6 +69,7 @@ pub(crate) fn scene(desc: FlipDesc, frames: i32) -> SimSetup {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         rules: Vec::new(),
     }
 }
@@ -254,6 +255,7 @@ fn projected_velocity_is_divergence_free() {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         shapes: Vec::new(),
         body_values: Default::default(),
         constraint_values: Default::default(),
@@ -264,7 +266,7 @@ fn projected_velocity_is_divergence_free() {
             &mut particles,
             (&state, &state),
             Vec::new(),
-            frame,
+            (frame, &Default::default()),
             &crate::abort::Abort::never(),
         );
     }
@@ -291,7 +293,9 @@ fn projected_velocity_is_divergence_free() {
         t: 1.0,
         h: 1.0 / 48.0,
         step: 0,
+        air: &Default::default(),
         walls: None,
+        values: None,
     };
     let report = world.substep(run, &mut particles[0], &solids, &moment);
     let fastest = report

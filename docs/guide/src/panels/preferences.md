@@ -16,6 +16,10 @@ kept between sessions. On a Mac it is also in the application menu,
 | **Display** | **Colors**, **Tool Handles**, **3D Information Overlays** |
 | **Defaults** | **Application**, **Auto-Save**, **Mesh Items**, **UI**, **Tool Settings**, **Scene Save/Export**, **Default Tools** |
 | Others | **File I/O**, **Node Graph**, **Rendering**, **Images & Painting** |
+| **Kits** | One page for each kit that is on and has settings of its own. The group is missing when no kit has any. |
+
+On the **File I/O** page, **Smooth Shape** decides how exports write smoothed
+meshes. See [Exporting a smoothed mesh](../edit/subdivide.md#exporting-a-smoothed-mesh).
 
 The **Input** page sets **Mouse Navigation** (which mouse gestures orbit,
 pan and zoom; the rows under it show the current ones), opens the **Input
@@ -26,8 +30,25 @@ meshes that exceed the viewport's memory budget appear as boxes or are
 hidden. Under **Advanced**, **Limit Card Memory** defaults to **Auto**.
 Hover over the setting to see the current Auto limit in GB when available.
 Choose **Manual** to enter a **Card Memory Limit** in GB. Use **0 GB** in
-Manual mode to use the driver's budget. See [Large scenes in the
-viewport](../interface/window.md) for how the budget works and when items return.
+Manual mode to use the driver's budget. See [Big scenes](../interface/big-scenes.md).
+
+**Viewport Fit Factor**, also on the **Display** page, sets how much room
+**Fit** leaves around what it frames: 1 is snug, 1.5 is where it starts.
+
+### Grid and Work Plane
+
+**Input > Grid and Work Plane** has two groups. **Grid and Work Plane
+Settings** in the [Work Plane panel](../interface/work-plane.md#settings) opens it too.
+
+| Setting | What it does |
+|---|---|
+| **Grid Type** | **Dynamic** changes the grid's spacing as you zoom. **Fixed** keeps one spacing. |
+| **Size** | The fixed grid's spacing, 0.1 m to start with. Greyed while the grid is **Dynamic**. |
+| **Preferred Plane** | The plane the automatic work plane leans toward or is locked to. Greyed while **Preferred Plane Bias** is 0% and **Lock Preferred Plane** is off. |
+| **Preferred Plane Bias** | How strongly it leans. At 0% only the view decides. |
+| **Lock Preferred Plane** | The automatic work plane stays on the preferred plane whatever the view. |
+| **Locked Plane Offset** | How far the locked plane sits from the origin. |
+| **Plane and Grid Increments** | The sizes a **Dynamic** grid steps through as you zoom, repeated for every power of ten. **10, 20, 50**, the one it starts on, gives 0.1, 0.2, 0.5, 1, 2, 5 m and so on. |
 
 ### Your own mouse navigation
 
@@ -214,6 +235,16 @@ interface. **Save to Scheme…**,
 
 In **Steel**, **Selection** and **Selection Fill** follow **Accent**, so
 selected parts are blue until you pick a color of your own for them.
+
+Two sections color the weights you see on a mesh:
+
+- **Falloff Range** is for falloffs. **Cool** is where the falloff has no
+  effect, **Warm** where it has full effect. Until you change them, **Cool**
+  leaves each mesh its own color (the swatch, and the dots in wireframe
+  views, show the **Solid** color) and **Warm** follows **Selection**.
+  **Hazy Gray** and **Pewter** set their own pair.
+- **Weight Maps** is for weight maps: **Zero**, **Positive** (a weight of
+  100%) and **Negative** (-100%). They start grey-green, red and blue.
 
 **Lit Button Transparency** sets how see-through the accent color is on
 buttons that are on, so their icons stand out. It starts at 25%. At 0% a lit

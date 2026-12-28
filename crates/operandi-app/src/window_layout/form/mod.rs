@@ -275,6 +275,8 @@ pub(crate) struct Row {
     pub(crate) remember: bool,
     /// A button's built-in icon, drawn before its text (UIC-314).
     pub(crate) icon: Option<crate::icons::Icon>,
+    /// A button that shows as on (UIC-23).
+    pub(crate) lit: bool,
 }
 
 impl Row {
@@ -290,6 +292,7 @@ impl Row {
             proficiency: Proficiency::Basic,
             remember: true,
             icon: None,
+            lit: false,
         }
     }
     pub(crate) fn number(key: &str, label: &str, unit: Unit, default: f64) -> Self {

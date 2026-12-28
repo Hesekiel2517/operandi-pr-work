@@ -8,7 +8,8 @@
 //! voxel face whose link between the two voxel centres goes through a
 //! cloth triangle is shut in the pressure projection, with the cloth's
 //! velocity there across it, the way a body's faces are: no liquid flows
-//! through, and the cloth's motion pushes the liquid. A particle whose hop
+//! through, and the cloth's motion across itself pushes the liquid (its
+//! motion along itself doesn't). A particle whose hop
 //! would take it through a triangle stops on its own side, with the
 //! cloth's velocity across it. What the liquid does to the cloth is in
 //! `cloth_liquid.rs`.
@@ -33,6 +34,10 @@ const MARGIN: f32 = 0.05;
 const EDGE_SLACK: f32 = 1.0e-4;
 /// Shorter than this a length counts as none.
 const TINY: f32 = 1.0e-12;
+/// At most this many (bucket, triangle) entries in one [`ClothWalls`]:
+/// past it the buckets grow. A cloth blown up to metres across filled
+/// every voxel its triangles' boxes reached and asked for gigabytes.
+const MOST_ENTRIES: usize = 1 << 21;
 
 /// A cloth the liquid meets: which one and its triangles.
 #[derive(Clone, Debug)]
@@ -44,13 +49,40 @@ pub(crate) struct ClothSheet {
 impl ClothSheet {
     /// The cloths of `descs` that liquid that pushes bodies meets.
     pub fn of(descs: &[ClothDesc]) -> Vec<ClothSheet> {
+        Self::kept(descs, |d| d.push_bodies && d.collide)
+    }
+
+    /// The cloths of `descs` that meet other cloths (`cloth_cloth.rs`).
+    pub fn meeting(descs: &[ClothDesc]) -> Vec<ClothSheet> {
+        Self::kept(descs, ClothDesc::meets_cloths)
+    }
+
+    fn kept(descs: &[ClothDesc], keep: impl Fn(&ClothDesc) -> bool) -> Vec<ClothSheet> {
         (descs.iter())
-            .filter(|d| d.push_bodies && d.collide && !d.triangles.is_empty())
+            .filter(|d| keep(d) && !d.triangles.is_empty())
             .map(|d| ClothSheet {
                 cloth: d.id,
                 triangles: d.triangles.clone(),
             })
             .collect()
+    }
+}
+
+/// The bucket size for `walls`: `dx`, doubled until the buckets their
+/// boxes reach hold at most [`MOST_ENTRIES`] entries.
+fn bucket_for(walls: &[Wall], dx: f32) -> f32 {
+    let mut bucket = dx;
+    loop {
+        let entries = walls.iter().try_fold(0usize, |sum, w| {
+            let cells = ((w.hi - w.lo) / bucket).floor() + Vector::ONE;
+            let count = (cells.x as f64) * (cells.y as f64) * (cells.z as f64);
+            let total = sum as f64 + count;
+            (total <= MOST_ENTRIES as f64).then_some(total as usize)
+        });
+        if entries.is_some() || !bucket.is_finite() {
+            return bucket;
+        }
+        bucket *= 2.0;
     }
 }
 
@@ -93,14 +125,18 @@ pub(crate) struct ClothWalls {
     /// Voxel (in cells of `dx`) to the walls whose box reaches it.
     near: HashMap<[i32; 3], Vec<u32>>,
     dx: f32,
+    /// The size of the buckets in `near`: `dx`, or larger when that would
+    /// make more than [`MOST_ENTRIES`].
+    bucket: f32,
     lo: Vector,
     hi: Vector,
 }
 
 impl ClothWalls {
-    /// The triangles of `sheets` from `cloths`, moved on by
-    /// `since` seconds along their points' velocities, bucketed in voxels
-    /// of `dx`.
+    /// The triangles of `sheets` from `cloths` (but those on a torn
+    /// spring, a burnt point or rubber peeling off the liquid it held,
+    /// `cloth_hold::peeling`), moved on by `since` seconds along their
+    /// points' velocities, bucketed in voxels of `dx`.
     pub fn new(sheets: &[ClothSheet], cloths: &[ClothFrame], since: f32, dx: f32) -> ClothWalls {
         ClothWalls::build(sheets, cloths, Some(since), dx)
     }
@@ -123,8 +159,16 @@ impl ClothWalls {
                 continue;
             };
             let n = frame.positions.len().min(frame.velocities.len());
+            let removed = frame.removed();
+            let gone = |i: u32| removed.get(i as usize).copied().unwrap_or(false);
+            let peeling = crate::cloth_hold::peeling(frame, &removed);
             for t in &sheet.triangles {
-                if t.iter().any(|&i| i as usize >= n) {
+                // A torn spring or a burnt point opened the cloth there:
+                // the liquid goes through the gap. Rubber peeling off the
+                // water it held is no wall either.
+                if t.iter().any(|&i| i as usize >= n || gone(i) || peeling(i))
+                    || crate::cloth_tear::on_torn(t, &frame.torn)
+                {
                     continue;
                 }
                 let velocity = match since {
@@ -150,9 +194,11 @@ impl ClothWalls {
                 });
             }
         }
+        let dx = dx.max(TINY);
         let mut all = ClothWalls {
+            bucket: bucket_for(&walls, dx),
             walls,
-            dx: dx.max(TINY),
+            dx,
             lo: Vector::INFINITY,
             hi: Vector::NEG_INFINITY,
             ..ClothWalls::default()
@@ -181,8 +227,21 @@ impl ClothWalls {
         self.walls.is_empty()
     }
 
+    /// The first and last buckets of the box `lo` to `hi`, inside the
+    /// walls' own box: a point flung far away doesn't walk through
+    /// millions of empty buckets.
+    fn buckets(&self, lo: Vector, hi: Vector) -> ([i32; 3], [i32; 3]) {
+        let (a, b) = (self.voxel(lo), self.voxel(hi));
+        let (first, last) = (self.voxel(self.lo), self.voxel(self.hi));
+        (
+            [0, 1, 2].map(|c| a[c].max(first[c])),
+            [0, 1, 2].map(|c| b[c].min(last[c])),
+        )
+    }
+
+    /// The bucket of `near` that holds `p`.
     fn voxel(&self, p: Vector) -> [i32; 3] {
-        (p / self.dx).floor().as_ivec3().to_array()
+        (p / self.bucket).floor().as_ivec3().to_array()
     }
 
     /// Shuts every face of `d` whose link between voxel centres goes
@@ -320,7 +379,7 @@ impl ClothWalls {
         lo: Vector,
         hi: Vector,
     ) -> Option<(u32, f32, [f32; 3])> {
-        let (va, vb) = (self.voxel(lo), self.voxel(hi));
+        let (va, vb) = self.buckets(lo, hi);
         let mut best: Option<(u32, f32, [f32; 3])> = None;
         let mut seen: Vec<u32> = Vec::new();
         for k in va[2]..=vb[2] {
@@ -519,7 +578,7 @@ impl ClothWalls {
         let mut best: Option<(u32, f32, [f32; 3])> = None;
         let mut seen: Vec<u32> = Vec::new();
         for walls in [self, after] {
-            let (va, vb) = (walls.voxel(lo), walls.voxel(hi));
+            let (va, vb) = walls.buckets(lo, hi);
             for k in va[2]..=vb[2] {
                 for j in va[1]..=vb[1] {
                     for i in va[0]..=vb[0] {
@@ -548,7 +607,7 @@ impl ClothWalls {
     /// (its foot inside the triangle).
     fn nearest(&self, x: Vector, band: f32) -> Option<Near> {
         let pad = Vector::splat(band);
-        let (va, vb) = (self.voxel(x - pad), self.voxel(x + pad));
+        let (va, vb) = self.buckets(x - pad, x + pad);
         let mut best: Option<(f32, Near)> = None;
         let mut seen: Vec<u32> = Vec::new();
         for k in va[2]..=vb[2] {
@@ -651,6 +710,7 @@ fn shut_across(
     if normal[axis].abs() <= TINY {
         return;
     }
+    let across = normal.normalize();
     for jv in v0..=v1 {
         for ju in u0..=u1 {
             let mut start = Vector::ZERO;
@@ -673,7 +733,11 @@ fn shut_across(
             ijk[u] = ju;
             ijk[v] = jv;
             let face = ijk[0] + size[0] * (ijk[1] + size[1] * ijk[2]);
-            let speed: f32 = (0..3).map(|c| w.velocity[c][axis] * weights[c]).sum();
+            // Only the cloth's motion across itself pushes the liquid: a
+            // sheet sliding along its plane (a popped balloon's rubber
+            // peeling back) leaves the liquid be.
+            let moving: Vector = (0..3).map(|c| w.velocity[c] * weights[c]).sum();
+            let speed = moving.dot(across) * across[axis];
             faces.open[axis][face] = 0.0;
             faces.velocity[axis][face] = speed;
             shut.push(ShutFace {

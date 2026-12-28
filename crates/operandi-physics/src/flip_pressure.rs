@@ -470,42 +470,47 @@ const MAX_EXCESS: f32 = 1.0;
 /// its volume (a dropped box sinking in a tank that drains away).
 const MAX_EXCESS_BY_BODY: f32 = 8.0;
 
-/// The volume correction's outflow targets, m/s: voxels deep inside the
-/// liquid (every neighbour liquid, solid or a closed wall) holding more
-/// than their share of particles (past [`VOLUME_SLACK`]) aim to push the
-/// extra out over several steps; every other voxel aims for none. Solid
-/// voxels count too: particles crowd into the sliver of one a body's face
-/// cuts through, and only its own target pushes them out of there.
-pub(crate) fn volume_targets(
-    d: &Dims,
-    desc: &FlipDesc,
-    positions: &[[f32; 3]],
-    liquid: &[bool],
-    solid: &[bool],
-    h: f32,
-) -> Vec<f32> {
+/// Extra share a voxel at the surface may hold before it is corrected. A
+/// surface voxel is full up to its top at one share and its liquid is free
+/// to rise, so only a voxel packed to twice what fits is pushed apart; less
+/// would stir a calm surface. (Even Particles clears voxels from there on,
+/// `flip_reseed.rs`, so this mostly acts without it.)
+const SURFACE_SLACK: f32 = 1.0;
+
+/// How many particles each voxel holds.
+pub(crate) fn particle_counts(d: &Dims, positions: &[[f32; 3]]) -> Vec<u32> {
     let mut count = vec![0u32; d.cells()];
     for p in positions {
         count[cell_of(d, *p)] += 1;
     }
+    count
+}
+
+/// The volume correction's outflow targets, m/s: voxels holding more than
+/// their share of particles (`count`) aim to push the extra out over
+/// several steps; every other voxel aims for none. Deep inside the liquid
+/// (every neighbour liquid, solid or a closed wall) that is past
+/// [`VOLUME_SLACK`], at the surface past [`SURFACE_SLACK`]. Beside a body a
+/// voxel's share is only as large as the `room` the body leaves in it.
+/// Solid voxels count too: particles crowd into the sliver of one a body's
+/// face cuts through, and only its own target pushes them out of there.
+pub(crate) fn volume_targets(
+    d: &Dims,
+    desc: &FlipDesc,
+    count: &[u32],
+    (liquid, solid): (&[bool], &[bool]),
+    room: impl Fn(usize) -> f32 + Sync,
+    h: f32,
+) -> Vec<f32> {
     let n = d.n;
     let stride = [1, n[0], n[0] * n[1]];
     let share = desc.particles_per_cell as f32;
     let closed = desc.closed_walls;
     par_map(d.cells(), |c| {
-        if !(liquid[c] || solid[c]) || h <= 0.0 {
+        if !(liquid[c] || solid[c]) || count[c] == 0 || h <= 0.0 {
             return 0.0;
         }
         let ijk = [c % n[0], (c / n[0]) % n[1], c / (n[0] * n[1])];
-        let cap = if beside_solid(n, solid, c) {
-            MAX_EXCESS_BY_BODY
-        } else {
-            MAX_EXCESS
-        };
-        let excess = (count[c] as f32 / share - 1.0 - VOLUME_SLACK).min(cap);
-        if excess <= 0.0 {
-            return 0.0;
-        }
         let deep = (0..3).all(|a| {
             let below = if ijk[a] > 0 {
                 liquid[c - stride[a]] || solid[c - stride[a]]
@@ -519,11 +524,14 @@ pub(crate) fn volume_targets(
             };
             below && above
         });
-        if deep {
-            VOLUME_RATE * excess * d.dx / h
+        let slack = if deep { VOLUME_SLACK } else { SURFACE_SLACK };
+        let (room, cap) = if beside_solid(n, solid, c) {
+            (room(c), MAX_EXCESS_BY_BODY)
         } else {
-            0.0
-        }
+            (1.0, MAX_EXCESS)
+        };
+        let excess = count[c] as f32 / share - room * (1.0 + slack);
+        VOLUME_RATE * excess.clamp(0.0, cap) * d.dx / h
     })
 }
 

@@ -7,6 +7,7 @@ the MCP bridge: `operandi.run("line")` runs any registered command,
 folds a block into one undo step.
 
 - `src/embed.rs`: starting and talking to the interpreter.
+- `src/put_entry.rs`: reads one `put_items` entry.
 - `src/operandi.py`: the `operandi` module as Python sees it.
 - `src/meshop.rs`, `src/meshop_runtime.py`: the Python Mesh Op's runner
   (sandboxed; see core's `meshops/meshop_python.rs`).

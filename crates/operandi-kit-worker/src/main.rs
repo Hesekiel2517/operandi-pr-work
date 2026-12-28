@@ -21,6 +21,13 @@ fn main() -> io::Result<()> {
                 },
                 Vec::new(),
             )),
+            Some("mesh") => Ok((
+                Reply::Evaluated {
+                    basis: request.basis,
+                    values: Vec::new(),
+                },
+                packet,
+            )),
             _ => echo(request).map(|reply| (reply, packet)),
         })
     })

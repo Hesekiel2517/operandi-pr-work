@@ -1,6 +1,7 @@
 //! The opaque fills' lean outputs (gpu.rs `vs_fill_lean` for a slim fill,
-//! `vs_fill_trim` for a full one, `vs_fill_copy_inst` for a slim fill's
-//! Instancer copies) draw what their full outputs drew.
+//! `vs_fill_uv` for a full one, `vs_fill_trim` for a full one in a view
+//! that shows tints, `vs_fill_copy_inst` for a slim fill's Instancer
+//! copies) draw what their full outputs drew.
 
 use crate::*;
 
@@ -137,10 +138,12 @@ fn apart(p: &[u8], q: &[u8]) -> (usize, Option<u8>) {
 
 /// The first view's picture of the image-layer fixture (four items with
 /// UVs, each drawn through its own material program: full fills) in
-/// `style`, with an item selected or none, the lean way or the full one.
+/// `style`, with an item selected or none, with the UV distortion tint
+/// shown or no tint, the lean way or the full one.
 fn fixture_picture(
     style: crate::view_display::Style,
     selected: bool,
+    tints: bool,
     full: bool,
 ) -> Option<Vec<u8>> {
     use crate::graphics::material_gpu_tests as fixture;
@@ -157,6 +160,7 @@ fn fixture_picture(
     a.editor.scene = fixture::rooted(operandi_core::persistence::load(&path).unwrap(), &root);
     a.display.settings.active.style = style;
     a.display.settings.inactive.style = style;
+    a.display.settings.drawing.distortion = tints;
     a.run(Command::Mode(Mode::Item));
     a.camera.view = crate::camera::View::Perspective;
     a.frame(false);
@@ -175,33 +179,68 @@ fn fixture_picture(
     views.into_iter().next().map(|(_, _, rgba)| rgba)
 }
 
-/// Full fills (UVs and material programs), in the styles that show
-/// materials and one that doesn't: the same picture either way.
+/// Full fills (UVs and material programs), in a style that shows
+/// materials and one that doesn't, in views without tints (`vs_fill_uv`):
+/// the same picture either way.
 #[test]
 fn trimmed_outputs_draw_textured_items_the_same() {
     use crate::view_display::Style;
     for style in [Style::Shaded, Style::Advanced] {
-        for selected in [true, false] {
+        for (selected, tints) in [(true, false), (false, false)] {
             let (Some(lean), Some(full)) = (
-                fixture_picture(style, selected, false),
-                fixture_picture(style, selected, true),
+                fixture_picture(style, selected, tints, false),
+                fixture_picture(style, selected, tints, true),
             ) else {
                 println!("no graphics device");
                 return;
             };
             let (count, most) = apart(&lean, &full);
             println!(
-                "LEAN textured {style:?}, selected {selected}: {count} pixels differ, by at most {most:?}/255"
+                "LEAN textured {style:?}, selected {selected}, tints {tints}: {count} pixels differ, by at most {most:?}/255"
             );
             // As above: Advanced lights from a rebuilt world position.
             let allowed = u8::from(style == Style::Advanced);
             assert!(
                 most <= Some(allowed),
-                "{style:?}, selected {selected}: pictures differ by {most:?}/255"
+                "{style:?}, selected {selected}, tints {tints}: pictures differ by {most:?}/255"
             );
             assert!(full.chunks(4).any(|p| p[3] > 0), "nothing drawn");
         }
     }
+}
+
+/// The first view's picture of a box with UVs whose every point weighs 1
+/// in the selected weight map (weights_distortion_tests.rs), with Show
+/// Weight Maps on or off, the lean way or the full one.
+fn weighted_picture(tint: bool, full: bool) -> Option<Vec<u8>> {
+    use crate::deformers::weights_distortion_tests as weighted;
+    gpu::FULL_FILL_TRIAL.set(full);
+    let app = weighted::cube(crate::camera::View::Perspective, 1.);
+    let made = weighted::on_gpu(app).map(|mut a| {
+        a.display.settings.drawing.weights = tint;
+        weighted::draw(&mut a).rgba
+    });
+    gpu::FULL_FILL_TRIAL.set(false);
+    made
+}
+
+/// A view that shows the weight tint (full fills through `vs_fill_trim`,
+/// which hands the tints on): the tint shows, and the picture is the same
+/// either way.
+#[test]
+fn trimmed_outputs_draw_a_tinted_view_the_same() {
+    let (Some(lean), Some(full), Some(plain)) = (
+        weighted_picture(true, false),
+        weighted_picture(true, true),
+        weighted_picture(false, false),
+    ) else {
+        println!("no graphics device");
+        return;
+    };
+    let (count, most) = apart(&lean, &full);
+    println!("LEAN weight tint: {count} pixels differ, by at most {most:?}/255");
+    assert_eq!(most, Some(0), "{count} pixels differ");
+    assert!(apart(&lean, &plain).0 > 1000, "the tint shows nowhere");
 }
 
 /// Instancer copies of a slim mesh, turned and unevenly scaled, shaded

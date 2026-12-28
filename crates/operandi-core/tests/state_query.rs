@@ -90,6 +90,36 @@ fn the_action_center_is_where_move_would_start() {
 }
 
 #[test]
+fn the_picked_vertex_maps_are_read() {
+    let (mut e, id) = two_squares();
+    let none = json!({"weight": null, "morphs": [], "colors": [], "item": id, "uv": null});
+    assert_eq!(read(&e, "operandi.vertexMap.query"), none);
+    for line in [
+        "vertMap.new Mask weight true value:0.5",
+        "vertMap.new Smile morf",
+        "vertMap.new Frown morf",
+        "select.vertexMap Smile morf add",
+        "vertMap.new Paint rgb",
+        "vertMap.new Atlas txuv",
+        "select.vertexMap Mask weight set",
+    ] {
+        operandi_core::command_line::run_line(&mut e, line)
+            .unwrap()
+            .unwrap();
+    }
+    let maps = read(&e, "operandi.vertexMap.query");
+    assert_eq!(maps["weight"], "Mask");
+    assert_eq!(maps["morphs"], json!(["Frown", "Smile"]));
+    assert_eq!(maps["colors"], json!(["Paint"]));
+    assert_eq!(maps["uv"], "Atlas");
+    assert_eq!(
+        read(&e, &format!("operandi.vertexMap.query item:{id}")),
+        maps
+    );
+    assert!(ask(&e, "operandi.vertexMap.query item:987654").is_err());
+}
+
+#[test]
 fn an_action_center_with_nothing_to_act_on_says_why() {
     let mut e = Editor::default();
     e.scene.items.clear();

@@ -191,6 +191,7 @@ impl<'a> WorldFrame<'a> {
         self.add_edge_mode_edges(&mut draw, selection, &pass);
         self.add_tag_outline(&mut draw, selection);
         self.add_kit_drawings(&mut draw, &pass);
+        super::kit_event_tool::add_tested(self.editor, self.camera, self.r, &mut draw);
         self.resident_cache.retain(&self.sets.held);
         self.gpu_memory
             .restoring
@@ -267,6 +268,13 @@ impl<'a> WorldFrame<'a> {
             weights: self.display.settings.drawing.weights || crate::gpu_scene::falloff_tinted(),
             distortion: self.display.settings.drawing.distortion,
             material_transparency: self.viewport_preferences.material_transparency,
+            // A playblast leaves the wire over a filled style out, with the
+            // other overlays (TL-71).
+            overlay: if self.anim_ui.playblasting() && !look.style.is_lines() {
+                crate::view_display::Overlay::None
+            } else {
+                look.overlay
+            },
             ..look
         });
         // MT7 Topology Mode: the active group's own look
@@ -616,7 +624,7 @@ impl<'a> WorldFrame<'a> {
                 continue;
             }
             if let Some(matrix) = self.orbit_items.kept_matrix(scene, item.id) {
-                let color = self.box_colour_of(item.id);
+                let color = self.box_colour_of(item);
                 self.replica_boxes
                     .add(rep, item.mesh.bounds(), matrix, color);
             }
@@ -645,9 +653,23 @@ impl<'a> WorldFrame<'a> {
         lists
     }
 
-    /// Boxed item `id`'s colour.
-    fn box_colour_of(&self, id: u64) -> Color32 {
-        self.box_wire[usize::from(self.orbit_items.active.contains(&id))]
+    /// CP-D07: an Instancer's wire colour applies to all its copies.
+    /// With no override, a copy keeps its prototype's Draw Options.
+    fn mesh_wire_color(&self, item: &operandi_core::Item, owner: u64) -> Option<Color32> {
+        if owner != item.id
+            && let Some(color) = self.display_scene.item(owner).and_then(draw_options_color)
+        {
+            return Some(color);
+        }
+        draw_options_color(item)
+    }
+
+    /// Boxed item's colour, using the same Draw Options as its mesh wire.
+    fn box_colour_of(&self, item: &operandi_core::Item) -> Color32 {
+        self.mesh_wire_color(item, owner(item.id))
+            .unwrap_or_else(|| {
+                self.box_wire[usize::from(self.orbit_items.active.contains(&item.id))]
+            })
     }
 
     /// The rollover over a copy its batch draws (`add_instanced`): the only
@@ -789,7 +811,7 @@ impl<'a> WorldFrame<'a> {
             } else {
                 group
             };
-            draw.record_wire_color(item.id, draw_options_color(item));
+            draw.record_wire_color(item.id, self.mesh_wire_color(item, owner(item.id)));
             draw.items
                 .push((item.id, generation, geometry, patch, drawn, placement));
             sent = self.upload_built(draw, sent, &pass.ready_ids);
@@ -863,7 +885,7 @@ impl<'a> WorldFrame<'a> {
                 crate::gpu::LookGroup::Hidden,
                 carried.map_or(placement, |step| step.as_mat4() * placement),
             ));
-            draw.record_wire_color(item.id, draw_options_color(item));
+            draw.record_wire_color(item.id, self.mesh_wire_color(item, batch.rep));
             draw.instances.push(batch.list.clone());
             self.mark_batch(draw, batch, &pass.item_picked);
         }
@@ -1000,7 +1022,7 @@ impl<'a> WorldFrame<'a> {
             box_strokes(
                 item.mesh.bounds(),
                 matrix,
-                self.box_colour_of(item.id),
+                self.box_colour_of(item),
                 &mut draw.overlay.edges,
             );
             return true;

@@ -205,6 +205,14 @@ fn item_level(cmd: &Command) -> bool {
             | Command::NewMesh
             | Command::NewMeshBeside
             | Command::NewNamedMesh(_)
+            // A Shift-clicked shape is a new item too: the mesh that was
+            // selected earlier has no say in its place (PCL-22).
+            | Command::InsertUnit {
+                destination: crate::UnitDestination::NewMesh,
+                ..
+            }
+            | Command::InsertShapeUnit(_, crate::UnitDestination::NewMesh)
+            | Command::InsertEllipsoidUnit(crate::UnitDestination::NewMesh)
             | Command::NewBackdrop
             | Command::BackdropLoadImage { .. }
             | Command::EditBackdrop { .. }
@@ -214,7 +222,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::LoadImage { .. }
             | Command::AddItem(..)
             | Command::AddItemUnder { .. }
-            | Command::AddKitItem(_)
+            | Command::CreateItem(_)
             | Command::SetKitItemValue { .. }
             | Command::ItemPattern { .. }
             | Command::NewCamera
@@ -261,6 +269,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::MergeItems
             | Command::UnmergeItem
             | Command::ToggleItemSelection { .. }
+            | Command::AddItemSelection(_)
             | Command::ShaderTree { .. }
             | Command::LoadPreset { .. }
             | Command::ImportScene { .. }

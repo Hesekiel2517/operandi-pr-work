@@ -1,4 +1,4 @@
-//! Two cloths meet (`ClothDesc::push_bodies` on both): a sheet dropped on
+//! Two cloths meet (`ClothDesc::meets_cloths` on both): a sheet dropped on
 //! another lies on it and weighs it down, a flag can't pass through a
 //! curtain.
 //!
@@ -7,21 +7,31 @@
 //! of their triangles stops on its side, and a point closer to one than
 //! twice its cloth's Thickness goes out to that, with Coulomb friction
 //! along it. What that took from the point's momentum goes to the other
-//! cloth's points, which take it in the next frame, laden as with sand
-//! (`cloth_grains.rs`): the cloths step one after the other, so a cloth
+//! cloth's points, which take it in the next frame as a plain impulse
+//! (`cloth_grains.rs`; laden as sand is, a fast hit barely moved the
+//! other cloth): the cloths step one after the other, so a cloth
 //! already stepped this frame can't take it now, and the next frame keeps
 //! the push the same whichever cloth comes first. The push waits in the
 //! cloth's `pushedX/Y/Z` values, so a resumed run gives the same result.
 //!
-//! Own design, provisional: the push is a frame late, and a cloth meets
-//! another's triangles only (a rope doesn't meet cloth yet).
+//! Cloths that meet step the frame in slices (`stepper_slices.rs`), so
+//! "the next frame" above is the next slice. A whole frame late, the
+//! push gave two soft balls squashed together more energy each frame than
+//! it took, until they passed into each other and turned inside out.
+//!
+//! Two cloths attached to the same body don't meet (`tied_together`).
+//!
+//! Own design, provisional: the push is a slice late, a cloth meets
+//! another's triangles only (a rope doesn't meet cloth yet), and cloths
+//! tied to one body pass through each other.
 
 use parry3d::math::Vector;
 
+use super::grains::ClothPush;
 use super::{ClothRun, ClothWorld};
 use crate::cloth::{ClothFrame, ClothId};
 use crate::flip_cloth::{ClothSheet, ClothWalls};
-use crate::values::PUSHED_AT;
+use crate::values::{PUSHED_AT, PUSHED_MASS};
 
 /// Two cloths keep this many Thicknesses apart.
 const GAP_THICKNESSES: f32 = 2.0;
@@ -43,11 +53,11 @@ impl ClothWorld {
     /// The cloths other than `run` that it meets, where `start` has them.
     pub(super) fn others(&self, run: &ClothRun, start: &[ClothFrame]) -> Option<Others> {
         let d = &run.desc;
-        if !(d.push_bodies && d.collide) || !self.sheets.iter().any(|s| s.cloth == d.id) {
+        if !d.meets_cloths() || !self.sheets.iter().any(|s| s.cloth == d.id) {
             return None;
         }
         let others: Vec<ClothSheet> = (self.sheets.iter())
-            .filter(|s| s.cloth != d.id)
+            .filter(|s| s.cloth != d.id && !self.tied_together(d.id, s.cloth))
             .cloned()
             .collect();
         if others.is_empty() {
@@ -65,6 +75,23 @@ impl ClothWorld {
         })
     }
 
+    /// Whether cloths `a` and `b` are attached to one body: then they
+    /// don't meet. They grow from the same place (the leaves round a
+    /// lettuce core), so at their roots each starts inside the other's
+    /// gap; pushed apart there while the ties held them, the leaves flew
+    /// off within a few frames.
+    pub(super) fn tied_together(&self, a: ClothId, b: ClothId) -> bool {
+        let bodies = |id: ClothId| {
+            (self.cloths.iter().zip(&self.attached))
+                .find(|(run, _)| run.desc.id == id)
+                .map_or(&[][..], |(_, attached)| attached.as_slice())
+        };
+        let theirs = bodies(b);
+        bodies(a)
+            .iter()
+            .any(|x| theirs.iter().any(|y| y.body == x.body))
+    }
+
     /// Keeps the points of `run` off the other cloths after a substep of
     /// `h` from `prev` to `x`, and keeps what that pushed for them.
     pub(super) fn meet_cloths(
@@ -76,6 +103,14 @@ impl ClothWorld {
     ) {
         let d = &run.desc;
         let gap = GAP_THICKNESSES * d.thickness.max(TINY);
+        // The cloth's own masses, without what other cloths laid on it
+        // this frame (`run` is laden): pushing with those, two cloths
+        // that pressed on each other passed each other's mass back and
+        // forth, ever more of it, until they flew apart.
+        let own = (self.cloths.iter())
+            .find(|r| r.desc.id == d.id)
+            .map_or(&run.mass[..], |r| &r.mass[..]);
+        let substeps = self.substeps_of(d) as f32;
         let mut pushes = self.between.lock().unwrap_or_else(|e| e.into_inner());
         for i in 0..x.len().min(prev.len()) {
             if run.inv_mass[i] <= 0.0 {
@@ -105,17 +140,23 @@ impl ClothWorld {
             }
             // Put out, it keeps no speed away from the other cloth that
             // the putting out gave it (its velocity comes from how far it
-            // moved).
-            let away = (x[i] - prev[i]).dot(n);
+            // moved). A point that was already leaving keeps that speed:
+            // taking it off too held a soft ball that had bounced to the
+            // ball it left.
+            let away = (x[i] - prev[i]).dot(n) - went.dot(n).max(0.0);
             if away > 0.0 {
                 prev[i] += n * away;
             }
-            let push = -((x[i] - prev[i]) - went) * (run.mass[i] / h);
+            let mass = own.get(i).copied().unwrap_or(run.mass[i]);
+            let push = -((x[i] - prev[i]) - went) * (mass / h);
             let Some(&cloth) = others.ids.get(hit.sheet as usize) else {
                 continue;
             };
+            // The mass that pressed, a substep's share of it, so a point
+            // pressed through the whole frame carries all of it.
+            let kg = mass / substeps;
             for (p, w) in hit.points.iter().zip(hit.weights) {
-                pushes.push((cloth, *p, push * w));
+                pushes.push((cloth, *p, push * w, kg * w));
             }
         }
     }
@@ -162,8 +203,8 @@ impl ClothWorld {
         }
         for cloth in state.iter_mut() {
             let n = cloth.positions.len();
-            let mine: Vec<&(ClothId, u32, Vector)> = (all.iter())
-                .filter(|(c, p, _)| *c == cloth.cloth && (*p as usize) < n)
+            let mine: Vec<&(ClothId, u32, Vector, f32)> = (all.iter())
+                .filter(|(c, p, ..)| *c == cloth.cloth && (*p as usize) < n)
                 .collect();
             if mine.is_empty() {
                 continue;
@@ -171,9 +212,14 @@ impl ClothWorld {
             for (a, name) in PUSHED_AT.iter().enumerate() {
                 let channel = cloth.values.channel_mut(name, n);
                 channel.iter_mut().for_each(|c| *c = 0.0);
-                for (_, p, push) in &mine {
+                for (_, p, push, _) in &mine {
                     channel[*p as usize] += push[a];
                 }
+            }
+            let channel = cloth.values.channel_mut(PUSHED_MASS, n);
+            channel.iter_mut().for_each(|c| *c = 0.0);
+            for (_, p, _, kg) in &mine {
+                channel[*p as usize] += kg;
             }
         }
     }
@@ -181,17 +227,18 @@ impl ClothWorld {
 
 /// The pushes other cloths left on `cloth` in the frame before, taken off
 /// it.
-pub(super) fn take_pushes(cloth: &mut ClothFrame) -> Vec<(ClothId, u32, [f32; 3])> {
+pub(super) fn take_pushes(cloth: &mut ClothFrame) -> Vec<ClothPush> {
     let values = &mut cloth.values;
-    let channels: Vec<Option<Vec<f32>>> = (PUSHED_AT.iter())
+    // A frame from before pushes carried mass has none: 0 kg.
+    let channels: Vec<Option<Vec<f32>>> = (PUSHED_AT.iter().chain([&PUSHED_MASS]))
         .map(|name| values.get(name).map(<[f32]>::to_vec))
         .collect();
-    if channels.iter().all(Option::is_none) {
+    if channels[..3].iter().all(Option::is_none) {
         return Vec::new();
     }
     values
         .channels
-        .retain(|c| !PUSHED_AT.contains(&c.name.as_str()));
+        .retain(|c| !PUSHED_AT.contains(&c.name.as_str()) && c.name != PUSHED_MASS);
     let n = cloth.positions.len();
     let at = |a: usize, i: usize| {
         (channels[a].as_ref())
@@ -203,6 +250,6 @@ pub(super) fn take_pushes(cloth: &mut ClothFrame) -> Vec<(ClothId, u32, [f32; 3]
         .map(|i| [at(0, i), at(1, i), at(2, i)])
         .enumerate()
         .filter(|(_, p)| p.iter().any(|c| *c != 0.0))
-        .map(|(i, p)| (cloth.cloth, i as u32, p))
+        .map(|(i, p)| (cloth.cloth, i as u32, p, at(3, i)))
         .collect()
 }

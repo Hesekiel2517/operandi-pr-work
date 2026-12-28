@@ -21,7 +21,8 @@ Last comes **(Add Selection)**.
   type; **Existing** has the selections already in the scene, so two
   steps (on the same mesh or on different ones) can share one. A shared
   selection's row says **shared by** and how many steps use it; changing
-  its values changes it for all of them.
+  its values changes it for all of them. Rules from a
+  [kit](../kits/selection-steps.md) are in a folder with the kit's name.
 - The eye on a selection's row turns it on or off. Drag a row to change
   the order.
 - Click a selection's row to pick it on its own (the step's row isn't
@@ -127,8 +128,9 @@ it's hidden until you go back. If a change at or below that row adds or
 removes elements, the selection is cleared and the status line says
 so. Undo and Redo bring selections back as usual.
 
-The selection is only for building steps: tools such as Bevel still
-can't edit the result directly. **Edit Base Mesh** keeps its own
+The selection is for building steps, and **Copy** takes it too
+([Cut, Copy and Paste](../modeling/cut-copy-paste.md)). Tools such as Bevel
+still can't edit the result directly. **Edit Base Mesh** keeps its own
 selection on the Base Mesh.
 
 ## Picking by number
@@ -199,6 +201,9 @@ same way. When a stack has more than one step of a kind, the stack and
 the **Source Item** list number them from the bottom (**Polygon Bevel**,
 **Polygon Bevel 2**), so you can tell which one you pick. A Selection Set of the step's own kind (an edge set for an
 Edge step) is used first.
+For a polygon step, an edge or point set with no matching polygon set
+reports an error. Use **Convert From** to select polygons that are fully
+covered by the set.
 
 ## With Polygon Bevel
 

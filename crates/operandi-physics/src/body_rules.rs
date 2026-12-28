@@ -44,8 +44,10 @@ impl BodyRun {
         })
     }
 
-    /// Holds or frees every body as its `active` says, before a frame.
+    /// Holds or frees every body as its `active` says, before a frame, and
+    /// hands the values forces scale by to the solver.
     pub fn hold(&self, values: &Values, solver: &mut dyn Solver) {
+        solver.set_force_values(&self.ids, values);
         if values.get(ACTIVE).is_none() {
             return;
         }

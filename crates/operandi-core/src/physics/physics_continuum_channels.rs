@@ -5,7 +5,8 @@
 //! are read at the solver's start frame.
 //!
 //! Left out: the solver link, the domain corners (automatic or two
-//! points), the law values that can be "the type's own" (Poisson's Ratio,
+//! points), Keep Full's Start and End (a frame or Auto), the law values
+//! that can be "the type's own" (Poisson's Ratio,
 //! Critical Compression and Stretch, Hardening, Bulk Modulus) and the
 //! simulation values. Names are Operandi's own and *provisional*
 //! (PHYS-Q24), prefixed `continuum`.
@@ -19,7 +20,7 @@ use crate::physics_continua_commands::ContinuumCommand;
 
 /// The type and method words, in the order of each `ALL` (checked by a
 /// test).
-pub(crate) const KIND_WORDS: &[&str] = &["sand", "snow", "soil", "slurry", "liquid"];
+pub(crate) const KIND_WORDS: &[&str] = &["sand", "snow", "soil", "slurry", "liquid", "jelly"];
 pub(crate) const METHOD_WORDS: &[&str] = &["mls", "positionBased"];
 
 /// A Material Body channel: how it reads the settings (`|x| ...`) and the
@@ -216,6 +217,12 @@ pub(crate) static CONTINUUM: &[Channel] = &[
         ChannelType::Float,
         |x| ChannelValue::Float(x.liquid_density),
         |v| float(v).map(ContinuumEdit::LiquidDensity)
+    ),
+    continuum!(
+        "continuumKeepFull",
+        ChannelType::Bool,
+        |x| ChannelValue::Bool(x.keep_full),
+        |v| boolean(v).map(ContinuumEdit::KeepFull)
     ),
     continuum!(
         "continuumNarrowBand",

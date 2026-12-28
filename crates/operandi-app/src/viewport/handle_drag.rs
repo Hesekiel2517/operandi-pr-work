@@ -195,7 +195,9 @@ impl Operandi {
         tool: Tool,
         r: Rect,
     ) -> Option<Parameters> {
-        if axis == FREE_HANDLE {
+        if tool == Tool::Tweak {
+            self.update_element_handle(axis, base, start, p, r);
+        } else if axis == FREE_HANDLE {
             self.update_free_handle(base, start, p, tool, r);
         } else if is_off_handle(axis) {
             self.update_off_handle(axis, base, start, p, tool, r);
@@ -205,6 +207,8 @@ impl Operandi {
             self.update_precision_handle(axis, base, p, tool, r);
         } else if tool == Tool::TwistBevel {
             self.update_twist_bevel_handle(axis, base, start, p, r);
+        } else if let Tool::Kit(tool) = tool {
+            self.update_kit_tool_handle((tool, axis), base, start, p, r);
         } else if tool == Tool::EdgeExtend
             && matches!(axis, EXTEND_INSET_HANDLE | EXTEND_SHIFT_HANDLE)
         {
@@ -310,7 +314,7 @@ impl Operandi {
     /// types world lengths, else the item's scale along the world direction
     /// `along` (a mesh direction n moves W·n, whose share along `along` is
     /// n·Wᵀ·along), or its mean scale for a drag off the handles.
-    fn typed_unit(&self, tool: Tool, along: Option<DVec3>) -> f64 {
+    pub(crate) fn typed_unit(&self, tool: Tool, along: Option<DVec3>) -> f64 {
         let scene = &self.editor.scene;
         let world = scene
             .active()
@@ -327,7 +331,13 @@ impl Operandi {
     }
 
     /// Apply one axis-handle drag sample to `params`.
-    fn apply_axis_drag(&self, tool: Tool, drag: &AxisDragSample, params: &mut Parameters, r: Rect) {
+    fn apply_axis_drag(
+        &mut self,
+        tool: Tool,
+        drag: &AxisDragSample,
+        params: &mut Parameters,
+        r: Rect,
+    ) {
         let AxisDragSample {
             axis,
             direction,
@@ -418,14 +428,14 @@ impl Operandi {
         }
     }
 
-    /// Rotate's ring handle: the angle swept around the handle centre.
-    fn rotate_axis_drag(&self, drag: &AxisDragSample, params: &mut Parameters, r: Rect) {
+    /// Rotate's ring handle: the angle swept around the handle centre, as
+    /// many turns as the pointer goes round (TRN-01, TWT-01).
+    fn rotate_axis_drag(&mut self, drag: &AxisDragSample, params: &mut Parameters, r: Rect) {
         let axis = drag.axis;
         if let Some((o, _)) = self.camera.project(self.transform_handle_center(), r) {
-            let a = drag.start - o;
-            let b = drag.p - o;
-            let angle = (a.x * b.y - a.y * b.x).atan2(a.dot(b));
-            params.delta[axis] += angle.to_degrees() as f64 * self.ring_turn_sign(drag.direction);
+            let on_screen = |p: Pos2| glam::DVec2::new((p.x - o.x) as f64, (p.y - o.y) as f64);
+            let angle = self.swept_turn(on_screen(drag.start), on_screen(drag.p));
+            params.delta[axis] += angle * self.ring_turn_sign(drag.direction);
             // Ctrl held as the drag began: whole steps of Rotation
             // Snap Angle.
             if self.handle_constrain {
@@ -434,6 +444,23 @@ impl Operandi {
                     .round_to_snap_angle(params.delta[axis]);
             }
         }
+    }
+
+    /// How far a ring drag has turned from `start` to `now` (both from the
+    /// ring's centre), in degrees. Each sample adds the shorter way round
+    /// from the last one, so the angle carries on past half a turn and
+    /// comes back the same way (TRN-01, TRN-02, #2639). A press starts at 0
+    /// by clearing `twist_bevel_turn`.
+    pub(crate) fn swept_turn(&mut self, start: glam::DVec2, now: glam::DVec2) -> f64 {
+        let previous = self.twist_bevel_turn.unwrap_or(0.);
+        if start == glam::DVec2::ZERO || now == glam::DVec2::ZERO {
+            // Right on the centre there is no direction to go by.
+            return previous;
+        }
+        let short = start.perp_dot(now).atan2(start.dot(now)).to_degrees();
+        let whole = short + 360. * ((previous - short) / 360.).round();
+        self.twist_bevel_turn = Some(whole);
+        whole
     }
 
     /// Scale's axis handle.
@@ -494,10 +521,7 @@ impl Operandi {
         };
         // The step so far is kept before the centre moves, so the snap
         // below sees the mesh as it now is.
-        if self.editor.session.live.as_ref().is_some_and(|l| l.applied) {
-            self.run(Command::Drop);
-            self.activate(tool);
-        }
+        self.keep_drags_before_press(tool);
         // SN-12: the new center snaps (Rotate's and Scale's centre too).
         let snap = if snapped {
             self.snap_placed_center(point, pos, r)
@@ -541,11 +565,8 @@ impl Operandi {
         if context != self.editor.action_context {
             // Extend keeps editing its current extension when its frame
             // changes, as when choosing an Action Center from the menu.
-            if tool != Tool::EdgeExtend
-                && self.editor.session.live.as_ref().is_some_and(|l| l.applied)
-            {
-                self.run(Command::Drop);
-                self.activate(tool);
+            if tool != Tool::EdgeExtend {
+                self.keep_drags_before_press(tool);
             }
             return self.run_ok(Command::ActionContext(context));
         }
@@ -565,16 +586,30 @@ impl Operandi {
             self.status = "Element falloff: press on a vertex, edge or polygon".into();
             return input::GestureKind::Blocked;
         };
-        if self.editor.session.live.as_ref().is_some_and(|l| l.applied) {
-            self.run(Command::Drop);
-            self.activate(tool);
-        }
+        self.keep_drags_before_press(tool);
+        // The pick changes the weights; the last drag keeps its own.
+        self.editor.forget_transform_step();
         if !self.run_ok(Command::FalloffElementPick(Some(pick.grab)))
             || !self.run_ok(Command::SetActionCenter(pick.at))
         {
             return input::GestureKind::Blocked;
         }
         self.free_transform_drag(tool)
+    }
+    /// Keep what `tool` has done before a press moves its centre or its
+    /// falloff. A tool preset (Soft Drag) stays open: dropping it would
+    /// leave the plain tool, without its falloff (#2721).
+    pub(super) fn keep_drags_before_press(&mut self, tool: Tool) {
+        if !self.editor.session.live.as_ref().is_some_and(|l| l.applied) {
+            return;
+        }
+        if tool.transforms_items() && self.editor.session.preset.is_some() {
+            self.run(Command::CommitTransformStep);
+            self.editor.forget_transform_step();
+        } else {
+            self.run(Command::Drop);
+            self.activate(tool);
+        }
     }
     /// Start a free drag of the live transform tool, as if its center
     /// handle were grabbed (Scale: uniform scale).
@@ -598,8 +633,9 @@ impl Operandi {
     }
     /// HM-01: the press decides the modifiers for the whole drag. Ctrl is
     /// the constrain key on every platform; a new press forgets the last
-    /// drag's axis lock.
+    /// drag's axis lock and how far its ring had turned.
     pub(crate) fn begin_constrain(&mut self, modifiers: egui::Modifiers) {
+        self.twist_bevel_turn = None;
         self.handle_constrain = modifiers.ctrl;
         self.handle_coarse = modifiers.shift;
         self.haul_axis = None;
@@ -641,7 +677,10 @@ impl Operandi {
     /// until the next press (HM-12a). Shared by Move/Transform hauls and
     /// Tweak so they follow the same rule (HM-70).
     pub(crate) fn haul_lock_axis(&mut self, travel: Vec2) -> Option<DVec3> {
-        let axes = crate::draw_tools::plane_axes(self.actual_plane());
+        let mut axes = crate::draw_tools::plane_axes(self.actual_plane());
+        if let Some(turned) = self.camera.turned() {
+            axes = axes.map(|axis| turned.axes * axis);
+        }
         self.lock_axis_among(travel, axes)
     }
     /// `haul_lock_axis` choosing between two given axes (a plane handle's,
@@ -970,7 +1009,7 @@ fn has_no_axis_drag(tool: Tool, axis: usize) -> bool {
         // gesture; only the move arrows (0..3) drag here.
         Tool::Sphere | Tool::Cylinder => axis >= 3,
         // Twist Bevel's handles have their own drags (twist_bevel_handles.rs).
-        // Tweak has no handles in TWK-1; it drags through its own gesture.
+        // Element Move's too (element_handle.rs).
         Tool::TwistBevel | Tool::PolyHaul | Tool::SketchExtrude | Tool::Tweak => true,
         // No handles: they drag anywhere (`update_off_handle`).
         Tool::Smooth | Tool::SymmetryTool | Tool::VertexColor => true,

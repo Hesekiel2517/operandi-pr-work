@@ -46,6 +46,10 @@ impl Fields {
     pub(super) fn typed(&self) -> bool {
         self.edited || !self.drafts.is_empty()
     }
+    /// Whether a number field holds text that couldn't be read.
+    pub(super) fn unread(&self) -> bool {
+        !self.drafts.is_empty()
+    }
     /// Commits the text typed into number fields (OK pressed while
     /// typing). Returns an error for text that isn't a number.
     pub(super) fn commit(
@@ -255,7 +259,7 @@ pub(super) fn field(
             text_field(ui, rect, id, row, suggestions, text, fields)
         }
         (Kind::Colour, Value::Colour(rgb)) => colour(ui, rect, rgb),
-        (Kind::Button, _) => button(ui, rect, id, &row.label, row.icon),
+        (Kind::Button, _) => button(ui, rect, id, row),
         (Kind::Message, _) => message(ui, rect, &row.label),
         _ => {
             // A value of the wrong kind; `check_rows` refuses these, so
@@ -277,6 +281,22 @@ fn outline_refused(ui: &Ui, rect: Rect) {
         Stroke::new(1.0f32, theme::error()),
         StrokeKind::Inside,
     );
+}
+
+/// Puts the keyboard in a field the dialog asked to open on, with its text
+/// selected if it asked for that too.
+fn focus_field(field: &Response, text: &str, fields: &mut Fields) {
+    if !fields.select_on_focus {
+        field.request_focus();
+        fields.focus = None;
+        return;
+    }
+    crate::numeric_tab::focus_and_select_on_open(field, text, &mut fields.select_on_focus);
+    // A dialog's first frame can draw its fields disabled; keep the
+    // request until the field could take it, or nothing is selected.
+    if !fields.select_on_focus {
+        fields.focus = None;
+    }
 }
 
 /// In the value strip a field that isn't open shows fewer digits (UIC-332).
@@ -336,8 +356,7 @@ fn number(
     );
     fields.text_ids.push(text_id);
     if fields.focus.as_deref() == Some(row.key.as_str()) {
-        edit.request_focus();
-        fields.focus = None;
+        focus_field(&edit, &text, fields);
     }
     let mut changed = false;
     if edit.has_focus() && edit.gained_focus() && !refused && (mixed || short) {
@@ -828,21 +847,7 @@ fn text_field(
     fields.text_ids.push(text_id);
     crate::numeric_tab::register(ui, &response, Some(text));
     if fields.focus.as_deref() == Some(row.key.as_str()) {
-        if fields.select_on_focus {
-            crate::numeric_tab::focus_and_select_on_open(
-                &response,
-                text,
-                &mut fields.select_on_focus,
-            );
-            // A dialog's first frame can draw its fields disabled; keep the
-            // request until the field could take it, or nothing is selected.
-            if !fields.select_on_focus {
-                fields.focus = None;
-            }
-        } else {
-            response.request_focus();
-            fields.focus = None;
-        }
+        focus_field(&response, text, fields);
     }
     if has_list {
         let arrow = ui
@@ -897,10 +902,11 @@ fn colour(ui: &mut Ui, rect: Rect, rgb: &mut [f64; 3]) -> Out {
 }
 
 /// UIC-116: a button the full width of the field column.
-fn button(ui: &mut Ui, rect: Rect, id: Id, text: &str, icon: Option<crate::icons::Icon>) -> Out {
+fn button(ui: &mut Ui, rect: Rect, id: Id, row: &Row) -> Out {
     let response = ui.interact(rect, id, Sense::click());
-    let Some(icon) = icon else {
-        paint_button(ui, rect, &response, text, None, false);
+    let text = row.label.as_str();
+    let Some(icon) = row.icon else {
+        paint_button_lit(ui, rect, &response, text, None, false, row.lit);
         let changed = response.clicked();
         return Out { response, changed };
     };
@@ -911,7 +917,7 @@ fn button(ui: &mut Ui, rect: Rect, id: Id, text: &str, icon: Option<crate::icons
         pos2(rect.left() + INSET, rect.center().y - side / 2.),
         vec2(side, side),
     );
-    paint_button(ui, rect, &response, "", None, false);
+    paint_button_lit(ui, rect, &response, "", None, false, row.lit);
     // paint_text_only starts the text INSET + 1 in: 3 px after the icon.
     let after = Rect::from_min_max(pos2(at.right() + 3. - INSET - 1., rect.top()), rect.max);
     paint_text_only(ui, after, &response, text);

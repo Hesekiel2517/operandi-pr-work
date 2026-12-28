@@ -57,7 +57,7 @@ pub(super) const SPEC: &[&str] = &[
     "SC-026 | 6 | VEPI | Pivot",
     "SC-027 | 7 | VEPI | Center",
     "SC-029 | Shift+Space | VEPI | Toggle Item Mode",
-    "SC-030 | Alt+Shift+Space | VEPI | Select Next Mode",
+    "SC-030 | Ctrl+Shift+Space | VEPI | Select Next Mode",
     "SC-031 | Alt+1 | VEP | Convert to Vertices",
     "SC-031 | Alt+2 | VEP | Convert to Edges",
     "SC-031 | Alt+3 | VEP | Convert to Polygons",
@@ -230,6 +230,7 @@ pub(super) const SPEC: &[&str] = &[
     "SC-AUDIT-4 | Alt+NumpadMinus | VEPI | Catmull-Clark Level Down",
     "SC-AUDIT-4 | Alt+NumpadPlus | VEPI | Catmull-Clark Level Up",
     "SC-AUDIT-4 | Cmd+Alt+2 | VEP | Boundary Edges",
+    "SC-AUDIT-4 | Cmd+F | VEPI | Find",
     "SC-AUDIT-4 | Cmd+F9 | VEPI | Render Visible",
     "SC-AUDIT-4 | Cmd+I | VEPI | Load Image",
     "SC-AUDIT-4 | Cmd+Numpad0 | VEPI | Lux View",
@@ -271,7 +272,7 @@ const DIFFERS: &[&str] = &[];
 /// presses (pies, the Mini Properties, Tool Properties), `id | chord |
 /// action`: checked as factory bindings only. Sorted by id.
 const OTHER_PATH: &[&str] = &[
-    // Jason 2026-12-22: Ctrl+` opens the Dynamic Toolbox, Layouts moves.
+    // Jason 2026-12-22: the Layouts pie moves from Ctrl+`.
     "SC-019 | Ctrl+Alt+` | operandi.pie.open pie.layouts",
     "SC-079 | Space | Mini Properties",
     "SC-081 | K | Tool Properties",
@@ -308,7 +309,6 @@ const NO_SPEC: &[&str] = &[
     "Previous Tool Set | Windows and Linux only",
     "Toggle UV Tear Off | UV view only",
     "UI Build Mode | no spec",
-    "operandi.panel.popover panel:form.toolbox.dynamic | Dynamic Toolbox, Jason's pick 2026-12-22 (Ctrl+`)",
 ];
 
 struct Row<'a> {
@@ -379,10 +379,34 @@ fn runs(chord: &str, mode: Mode, tool: bool) -> Vec<String> {
     a.key_event_commands(&scope, press(chord))
 }
 
+/// `check` on every row, the rows shared out over a few threads (each press
+/// starts its own app; one after another they took over a minute). The
+/// answers come back in the rows' order.
+pub(super) fn on_each_row<T: Send>(rows: &[&str], check: impl Fn(&str) -> Vec<T> + Sync) -> Vec<T> {
+    const THREADS: usize = 4;
+    let check = &check;
+    let mut answers: Vec<(usize, Vec<T>)> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..THREADS)
+            .map(|first| {
+                scope.spawn(move || {
+                    let rows = rows.iter().enumerate().skip(first).step_by(THREADS);
+                    rows.map(|(i, line)| (i, check(line))).collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        threads
+            .into_iter()
+            .flat_map(|t| t.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    });
+    answers.sort_by_key(|(i, _)| *i);
+    answers.into_iter().flat_map(|(_, a)| a).collect()
+}
+
 /// Every row, in every mode it names: the problems, one line each.
 fn problems(rows: &[&str]) -> Vec<String> {
-    let mut out = vec![];
-    for line in rows {
+    on_each_row(rows, |line| {
+        let mut out = vec![];
         let r = row(line);
         for &mode in &r.modes {
             let got = runs(r.chord, mode, r.tool);
@@ -390,8 +414,8 @@ fn problems(rows: &[&str]) -> Vec<String> {
                 out.push(format!("{} in {mode:?}: runs {got:?}", r.line));
             }
         }
-    }
-    out
+        out
+    })
 }
 
 #[test]
@@ -409,11 +433,11 @@ fn every_specified_shortcut_runs_exactly_its_command() {
 /// P and S, 2026-12-22): every Items row runs the same there.
 #[test]
 fn center_and_pivot_modes_use_the_items_keys() {
-    let mut wrong = vec![];
-    for line in SPEC {
+    let wrong = on_each_row(SPEC, |line| {
+        let mut wrong = vec![];
         let r = row(line);
         if !r.modes.contains(&Mode::Item) {
-            continue;
+            return wrong;
         }
         for mode in [Mode::Center, Mode::Pivot] {
             let got = runs(r.chord, mode, r.tool);
@@ -421,7 +445,8 @@ fn center_and_pivot_modes_use_the_items_keys() {
                 wrong.push(format!("{} in {mode:?}: runs {got:?}", r.line));
             }
         }
-    }
+        wrong
+    });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 

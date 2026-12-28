@@ -78,6 +78,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("tool", TEXT, N), arg("attr", TEXT, N), arg("value", TEXT, N)])
         .query()
         .example("tool.attr poly.spikey factor ?").undo(),
+    crate::commands::kit_event_command::ENTRY,
     script("tool.reset", Tools, "Resets the active tool's settings.")
         .args(&[opt("tool", TEXT, N, None)]).undo(),
     // MN-05: Edit > Reset Tool Attributes and its key (SC-083).
@@ -128,7 +129,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo(),
     script("tool.drop", Tools, "Drops the active tool, keeping its edit.").undo(),
     // MP-01: opens a form as a pop-over; Space runs it for Mini Properties.
-    script("attr.formPopover", View, "Opens a form as a pop-over at the pointer (form:MiniProps is Mini Properties); again closes it.")
+    script("attr.formPopover", View, "Shows a form in a floating panel (form:MiniProps is Mini Properties, the floating Tool Properties); again hides it.")
         .args(&[
             arg("form", TEXT, N),
             opt("proficiency", TEXT, N, None),

@@ -62,6 +62,8 @@ pub(super) struct RawItem {
     pub(super) user: Vec<super::user_channels::UserDef>,
     /// Gradient channels (`GRAD`): channel name → envelope (LXA-33/110).
     pub(super) grads: BTreeMap<String, u32>,
+    /// The form of each curve in `grads`, under the same name.
+    pub(super) grad_forms: BTreeMap<String, super::actions::GradForm>,
     /// Item tags (`ITAG`): tag id → text (schematic places, SC-90).
     pub(super) tags: BTreeMap<String, String>,
 }
@@ -105,6 +107,8 @@ pub(super) struct Extras {
     pub(super) envelopes: BTreeMap<u32, super::envelope::Envelope>,
     pub(super) actions: super::actions::Actions,
     pub(super) clinks: Vec<ChannelLink>,
+    /// The files the scene refers to (`IASS`, LSS-09).
+    pub(super) files: Vec<super::texture_import::FileReference>,
     /// Text records that weren't UTF-8 (read as Windows-1252).
     pub(super) not_utf8: usize,
     /// A dynamics simulation Modo cached with the scene (`BAKE` chunks).
@@ -159,7 +163,7 @@ pub(super) fn read(
     let shaders = if preset {
         None
     } else {
-        super::shading_import::build(&items, &mut report, c)?
+        super::shading_import::build(&items, &extras, &mut report, c)?
     };
     // Render passes are planned while the file's items are at hand (the
     // scene conversion consumes them) and added once the scene exists.
@@ -188,6 +192,7 @@ pub(super) fn read(
         // The tree was validated separately. Item masks name the same
         // mesh IDs as the scene conversion above.
         candidate.scene.shader_tree = shaders.tree.into();
+        super::texture_import::place(&mut candidate, shaders.source, shaders.made)?;
     }
     super::render_pass_import::apply(&mut candidate.scene, passes, &mut candidate.report);
     super::acs3_import::rebuild(&mut candidate, acs3);
@@ -277,8 +282,14 @@ fn read_item(
             b"UCHN" => item.user.push(super::user_channels::read(&mut s, c)?),
             b"GRAD" => {
                 let (name, _) = s.text(c)?;
-                let env = s.vx()?;
-                item.grads.insert(name, env);
+                let envelope = s.vx()?;
+                let (interpolation, types) = super::preset_items::gradient_tail(&mut s, c);
+                let form = super::actions::GradForm {
+                    interpolation,
+                    types,
+                };
+                item.grad_forms.insert(name.clone(), form);
+                item.grads.insert(name, envelope);
             }
             b"ITAG" => {
                 let tag = s.id()?;
@@ -453,6 +464,9 @@ fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
                         r.error("duplicate_item_reference", "Two ITEMs share a reference ID")
                     );
                 }
+            }
+            b"IASS" => {
+                extras.files = super::texture_import::file_references(ch, c)?;
             }
             b"ENVL" => {
                 let env = super::envelope::read(ch, c)?;

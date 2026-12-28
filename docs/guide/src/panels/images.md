@@ -77,6 +77,27 @@ The line under the settings names the file that shows now.
   project folder. Keep them inside it if you want to move them together.
 - You can't paint on a sequence, and its settings can't be animated yet.
 
+## Save a painted image
+
+While a paint tool is on, the UV view shows the image you are painting
+behind the UVs.
+
+1. Open the **File** menu. **Save Image** has the image's name after it.
+2. If that is the image you want, click it. **Save Image As…** asks for a
+   new file.
+3. If not, open **Texture > Images** and click the right image, then save.
+
+**Save Image** follows the layer you paint until you click an image in
+**Texture > Images**. It then stays with that image, also with the window
+closed, until you click another or add a new texture. Painting always goes
+into the layer you picked, whichever image is clicked there.
+
+**Save All Images** saves every changed image.
+
+The Preview, the Cycles and Storm views, bakes and final renders show an
+image as it is painted now, even before you save it. While a brush stroke
+goes on they wait for its end.
+
 ## The row menu
 
 Right-click an image:

@@ -89,11 +89,42 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   **Physically Based**, then lower **Diffuse Amount**. A **Principled**
   material has no Diffuse Amount: the row is hidden, and layers with that
   Effect don't change it. Lower **Diffuse Color** instead.
+- **Start a node graph**: click **Add Layer ▾** and choose **Node
+  Material**. The layer starts with a small graph of its own: one grey
+  surface node wired to the material output. It covers the layers below at
+  once, like any other layer, and **Opacity** and masks work on it.
+  Double-click the layer to see its graph in the
+  [Schematic](../rigging/schematic.md#levels-and-the-bar-at-the-top). Delete
+  the layer without changing its graph and the graph goes too.
+- **Give a layer its own copy of a graph**: **Node Material** layers can
+  share one graph (duplicating a layer does that), and a change to the graph
+  then shows on all of them. To split one off, run
+  `operandi.nodeMaterial.makeUnique layer:<id>` in the command line. The
+  layer looks the same and keeps its own values, and from then on you can
+  change its graph alone. If a locked **Library** material uses the graph,
+  the graph can't be changed until you split your layer off or choose
+  **Unlock Preset**.
 - **Place a texture**: on its **Texture Locator** tab (in the strip down
   the right edge of **Properties**, under the layer's own tab), set **Position**,
   **Rotation** and **Size**. The chain button on each group's first row
   links X, Y and Z, as on an item's transform: off, same value, scale
-  together or add together.
+  together or add together. A new pattern starts in the middle of the
+  shapes its material is on, at a tenth of their longest side. A new
+  **Gradient** or **Constant** starts at their full size. That happens
+  once: change **Size** yourself if the model grows later.
+- **Repeat or turn a texture**: with **Projection Type** on **UV Map**,
+  **Repeat U**, **Repeat V** and **UV Rotation** on the **Texture Locator**
+  tab work from the middle of the picture, so it stays centered. On
+  **Planar**, **Cubic**, **Box**, **Triplanar** and **Solid** the repeats are
+  greyed out: make **Size** smaller to repeat the texture more often. A
+  picture on **Solid** shows the way it does on **Cubic**.
+- **Patterns on UV Map** follow the same repeats, rotation and tiling, and
+  **Size** sets how big the pattern is: 0.1 fits ten checker pairs across
+  the UV square.
+- **Textures in older scenes** keep the look they were saved with. Their
+  repeats and rotation work from the picture's corner, and **Brightness**
+  multiplies the picture where a new layer adds to it. To get the new
+  behavior, delete the layer and add it again.
 
 ## Add Image Maps from files
 
@@ -172,11 +203,11 @@ before. Scripts use `item.channel layer:<id> name:colorspace value:raw`
 
 ## In the 3D view
 
-Set a view's shading to **Texture** or **Advanced** to see the layers on
-the meshes. Image maps and procedural textures (such as **Checker** or
+Set a view's shading to **Performance** or **Quality** to see the layers on the meshes. Image maps and procedural textures (such as **Checker** or
 **Noise**) are drawn pixel by pixel, so a pattern shows on a mesh with few
 polygons too, and on subdivision surfaces.
 
 ## Related
 
+- [Materials basics](../materials/basics.md)
 - [Set Part and Set Material](../polygon/part-material.md)

@@ -652,6 +652,7 @@ fn a_callback_gets_plain_values() {
             callback: Some("go".into()),
             effect: None,
             label: None,
+            needs: Default::default(),
         },
     };
     let values = |words: &[&str]| {

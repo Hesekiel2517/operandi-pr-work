@@ -18,10 +18,10 @@ use crate::gradient::Curve;
 use crate::mesh_stack_builtin::{check, choice, count, distance};
 use crate::meshop_curve_common::{chosen_curves, kind_of, points_of};
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
-use crate::path_tools::{PathKind, PathTool, sections, sweep_shaped};
+use crate::path_tools::{PathKind, PathTool, SWEEP_UV_MAP, SweepUvs, sections, sweep_shaped};
 use crate::ring_shape::{self, RingShape};
 use crate::{Face, Mesh, Result};
-use glam::DVec3;
+use glam::{DVec2, DVec3};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -51,6 +51,10 @@ pub struct CurveSweepOp {
     /// Its turn along the curve, in full turns (CSW-85..87).
     #[serde(default = "no_twist")]
     pub twist: Curve<f64>,
+    /// The UV map the tube's UVs go into; empty = none, as in files saved
+    /// before it (UVF-Q06).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub uv_map: String,
 }
 fn own_size() -> Curve<f64> {
     ring_shape::constant(1.)
@@ -73,6 +77,7 @@ impl Default for CurveSweepOp {
             rotate: 0.,
             scale: own_size(),
             twist: no_twist(),
+            uv_map: String::new(),
         }
     }
 }
@@ -111,6 +116,9 @@ fn path_of(mesh: &Mesh, f: usize, op: &CurveSweepOp) -> PathTool {
     t.sweep.cap_start = !closed && op.cap_mode & 1 == 1;
     t.sweep.cap_end = !closed && op.cap_mode & 2 == 2;
     t.sweep.size = 1.;
+    if !op.uv_map.trim().is_empty() {
+        t.sweep.uvs = SweepUvs::V;
+    }
     t
 }
 
@@ -197,9 +205,29 @@ fn join_coincident(mut mesh: Mesh, size: f64) -> Mesh {
     mesh
 }
 
+/// Moves a tube's sweep UVs (U round the profile and V along the path, both
+/// from 0 to 1) into `map` at the measured sizes (UVF-Q06). Both run from 0 down: a
+/// step round is `(n - 1) / n` for `n` profile points, a step along is
+/// `s / (s + 1)` for `s` sections. The last wall of a closed profile, or the
+/// last section of a closed curve, goes on instead of jumping back over the
+/// others, which the reference does and we don't copy.
+fn measured_uvs(mesh: &mut Mesh, map: &str, sections: usize) {
+    let Some(mut rows) = mesh.uv_maps.remove(SWEEP_UV_MAP) else {
+        return;
+    };
+    let (n, s) = (PROFILE_SIDES as f64, sections as f64);
+    let size = DVec2::new(n - 1., s * s / (s + 1.));
+    for uv in rows.iter_mut().flatten().flatten() {
+        // `0. -`: a plain minus would write -0.
+        *uv = DVec2::ZERO - *uv * size;
+    }
+    mesh.uv_maps.insert(map.trim().to_owned(), rows);
+}
+
 impl TypedOp for CurveSweepOp {
-    /// 2: Scale and Twist (2026-12-24). Read from 1 as no change.
-    const VERSION: u32 = 2;
+    /// 2: Scale and Twist (2026-12-24). 3: UV Map (2026-12-24). Each read
+    /// from older steps as no change.
+    const VERSION: u32 = 3;
     fn validate(&self) -> Result<()> {
         ring_shape::check_keys(&self.scale, "Scale")?;
         ring_shape::check_keys(&self.twist, "Twist")
@@ -210,6 +238,8 @@ impl TypedOp for CurveSweepOp {
     /// value in files that don't say (off) stay as they are.
     fn created(values: &mut serde_json::Value, _picked: &[u64]) {
         values["flip"] = true.into();
+        // UVF-Q06: a new step makes UVs, in the map "Texture".
+        values["uvMap"] = crate::uv_tools::DEFAULT_UV_MAP.into();
     }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         if !self.make_polys {
@@ -249,6 +279,7 @@ impl TypedOp for CurveSweepOp {
             };
             let shape = profile(start.position, start.tangent, self.size, self.rotate);
             let mut swept = sweep_shaped(&shape, &[0], &t, rings.as_ref())?.mesh;
+            measured_uvs(&mut swept, &self.uv_map, path.len() - 1);
             if t.curve.closed {
                 // The last ring lands on the first: join them (#51).
                 swept = join_coincident(swept, self.size);
@@ -283,8 +314,27 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                 Field::new("rotate", "Rotation", FieldKind::Angle),
                 Field::new("scale", "Scale", FieldKind::AlongPath),
                 Field::new("twist", "Twist", FieldKind::AlongPath),
+                Field::new("uvMap", "UV Map", FieldKind::Text),
             ],
         )
         .with_groups(&[("sweep", "Sweep")]),
     )]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A step saved before UV Map makes no UVs, so its tube stays as it was.
+    #[test]
+    fn an_older_step_has_no_uv_map() {
+        let mut saved = serde_json::to_value(CurveSweepOp {
+            uv_map: "Texture".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(saved.as_object_mut().unwrap().remove("uvMap").is_some());
+        let old: CurveSweepOp = serde_json::from_value(saved).unwrap();
+        assert_eq!(old.uv_map, "");
+    }
 }

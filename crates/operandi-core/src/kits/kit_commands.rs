@@ -23,10 +23,12 @@ use crate::command_exec::AddedTable;
 use crate::command_registry::{self, Area, Arg, ArgType, Entry, JsonArg, Kind, Unit};
 use crate::command_runtime;
 use crate::kit_folder::{FoundKit, KitState};
+use crate::kits::kit_command_needs::Needs;
 use crate::numeric::Quantity;
 use crate::{Editor, Result};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
@@ -63,6 +65,9 @@ pub struct CommandDecl {
     /// name when left out.
     #[serde(default)]
     pub label: Option<String>,
+    /// When it can run; its buttons are grey otherwise.
+    #[serde(default)]
+    pub needs: Needs,
 }
 
 impl CommandDecl {
@@ -109,7 +114,7 @@ pub struct ArgDecl {
     /// The values a `choice` takes.
     #[serde(default)]
     pub choices: Option<Vec<String>>,
-    /// Shown in help (and in dialogs, later).
+    /// Shown in help and in the command's dialog.
     #[serde(default)]
     pub label: Option<String>,
 }
@@ -161,6 +166,7 @@ pub fn check_decls(api_version: u32, decls: &[CommandDecl]) -> Result<()> {
         if c.help.trim().is_empty() || c.help.contains('\n') {
             return Err(format!("Command {} needs one line of help", c.name));
         }
+        c.needs.check(&c.name)?;
         let mut arg_names = BTreeSet::new();
         for a in &c.args {
             check_arg(&c.name, a)?;
@@ -550,6 +556,18 @@ impl KitCommand {
         })
     }
 
+    /// Whether an argument without a default is left out.
+    pub fn lacks_argument(&self, given: &[Option<String>]) -> bool {
+        let mut args = self.decl.args.iter().enumerate();
+        args.any(|(i, arg)| arg.default.is_none() && !matches!(given.get(i), Some(Some(_))))
+    }
+
+    /// `text` as a plain value of `arg`, one of this command's arguments:
+    /// metres, degrees, fractions, true or false.
+    pub fn typed(&self, arg: &ArgDecl, text: &str) -> Result<Value> {
+        typed_value(&self.decl.name, arg, text)
+    }
+
     /// The value of argument `i`, its default filled in.
     fn value_of(&self, i: usize, given: &[Option<String>]) -> Result<String> {
         let arg = &self.decl.args[i];
@@ -644,6 +662,8 @@ pub fn load(kits: &[FoundKit], state: &KitState) -> CommandLoad {
         if !state.is_on(found) || found.reference.as_ref().is_some_and(|r| !r.platform_ok) {
             continue;
         }
+        let left_out = found.problems.iter().map(|p| (id.clone(), p.clone()));
+        load.problems.extend(left_out);
         for decl in &manifest.commands {
             let key = decl.name.to_ascii_lowercase();
             if let Some(other) = owner.get(&key) {
@@ -811,7 +831,7 @@ thread_local! {
 pub fn run(e: &mut Editor, kit: &KitCommand, given: &[Option<String>]) -> Result<Option<String>> {
     if kit.decl.callback.is_some() {
         return Err(format!(
-            "{} needs the running app: its kit's own program runs it",
+            "{} needs its kit's program, which isn't running here",
             kit.decl.name
         ));
     }
@@ -820,6 +840,9 @@ pub fn run(e: &mut Editor, kit: &KitCommand, given: &[Option<String>]) -> Result
         return answer_line(e, &lines[0])
             .unwrap_or_else(|| Err(format!("{} isn't a query", kit.decl.name)))
             .map(Some);
+    }
+    if let Some(why) = kit.decl.needs.unmet(&e.scene) {
+        return Err(format!("{}: {why}", kit.decl.name));
     }
     let depth = DEPTH.with(|d| d.get());
     if depth >= MAX_DEPTH {
@@ -913,10 +936,17 @@ struct Interned {
     choices: HashMap<Vec<&'static str>, &'static [&'static str]>,
     args: HashMap<String, &'static [Arg]>,
     json_args: HashMap<String, &'static [JsonArg]>,
-    bytes: usize,
 }
 
 static INTERNED: Mutex<Option<Interned>> = Mutex::new(None);
+
+thread_local! {
+    static INTERNED_BYTES: Cell<usize> = const { Cell::new(0) };
+}
+
+fn count_interned(bytes: usize) {
+    INTERNED_BYTES.set(INTERNED_BYTES.get() + bytes);
+}
 
 fn with_interned<T>(f: impl FnOnce(&mut Interned) -> T) -> T {
     let mut guard = INTERNED.lock().unwrap_or_else(|e| e.into_inner());
@@ -928,7 +958,7 @@ fn intern_in(t: &mut Interned, s: &str) -> &'static str {
         return have;
     }
     let leaked: &'static str = Box::leak(s.to_owned().into_boxed_str());
-    t.bytes += s.len();
+    count_interned(s.len());
     t.strings.insert(leaked);
     leaked
 }
@@ -953,7 +983,7 @@ fn arg_of(t: &mut Interned, a: &ArgDecl) -> Arg {
                 Some(&s) => s,
                 None => {
                     let s: &'static [&'static str] = Box::leak(names.clone().into_boxed_slice());
-                    t.bytes += std::mem::size_of_val(s);
+                    count_interned(std::mem::size_of_val(s));
                     t.choices.insert(names, s);
                     s
                 }
@@ -985,7 +1015,7 @@ fn intern_args(args: &[ArgDecl]) -> &'static [Arg] {
             return have;
         }
         let leaked: &'static [Arg] = Box::leak(built.into_boxed_slice());
-        t.bytes += std::mem::size_of_val(leaked);
+        count_interned(std::mem::size_of_val(leaked));
         t.args.insert(key, leaked);
         leaked
     })
@@ -1025,14 +1055,15 @@ fn intern_json_args(args: &[ArgDecl]) -> &'static [JsonArg] {
             return have;
         }
         let leaked: &'static [JsonArg] = Box::leak(built.into_boxed_slice());
-        t.bytes += std::mem::size_of_val(leaked);
+        count_interned(std::mem::size_of_val(leaked));
         t.json_args.insert(key, leaked);
         leaked
     })
 }
 
-/// Bytes kit commands have interned so far. Loading the same kits again
-/// adds nothing (a test reloads a kit 100 times).
+/// Bytes this thread has interned for kit commands so far. Loading the same
+/// kits again adds nothing (a test reloads a kit 100 times, while tests on
+/// other threads load theirs).
 pub fn interned_bytes() -> usize {
-    with_interned(|t| t.bytes)
+    INTERNED_BYTES.get()
 }

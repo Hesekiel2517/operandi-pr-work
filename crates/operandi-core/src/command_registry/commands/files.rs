@@ -36,7 +36,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt(
                 "items",
                 "string",
-                "Export only these item ids (comma-separated), in this order. An item whose parent is left out keeps its world place.",
+                "Export only these item ids (comma-separated), in this order; a group brings everything inside it. An item whose parent is left out keeps its world place.",
             ),
             jopt(
                 "local",
@@ -48,6 +48,11 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "boolean",
                 "true: only the selected items, everything under them and the items above them (which keep them in place); the rest is left out as if deleted. Default false, the whole scene.",
             ),
+            jopt(
+                "smooth",
+                "boolean",
+                "true writes smoothed (subdivision) meshes as their smooth shape at the render level, false as their rough unsmoothed cage, in the formats that hold plain polygons (OBJ, STL, PLY, glTF, FBX, Alembic, 3MF, GEO, SVG). Default: smooth for STL and 3MF, the cage for the others unless the File I/O preference Smooth Shape is on. LXO, LWO, LWS and USD keep the smoothing itself; STEP and IGES are always smooth.",
+            ),
         ],
         )
         .args(&[
@@ -58,6 +63,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             opt("items", TEXT, N, None),
             opt("local", BOOL, N, Some("false")),
             opt("selected", BOOL, N, Some("false")),
+            opt("smooth", BOOL, N, None),
         ]).side_effect(),
     script("scene.close", Files, "Closes the current scene (asks first when it has unsaved changes).").side_effect(),
     script("scene.closeAll", Files, "Asks to close every open scene.").side_effect(),

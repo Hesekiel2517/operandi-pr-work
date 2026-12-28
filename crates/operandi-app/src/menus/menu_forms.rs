@@ -248,12 +248,7 @@ impl Operandi {
     }
 
     fn menu_slots(&self) -> Vec<&Form> {
-        self.forms
-            .ids()
-            .into_iter()
-            .filter_map(|id| self.forms.get(id))
-            .filter(|form| form.slot.is_some())
-            .collect()
+        self.forms.with_slots().collect()
     }
 
     /// A menu's entries from form `form` (layouts stage 7, UIC-10 /

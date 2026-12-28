@@ -80,7 +80,7 @@ impl PythonJobs {
 impl JobSide for PythonJobs {
     fn run(&mut self, job: Vec<u8>) {
         if let Err(e) = self.try_run(&job) {
-            let _ = self.outbox.job_done(Some(&e));
+            let _ = self.outbox.job_done(Some(&e), false);
         }
     }
 
@@ -111,9 +111,14 @@ fn forward(sent: &Receiver<Msg>, outbox: &Outbox) -> io::Result<()> {
             Msg::Print(p) => outbox.print(&p.text, p.error)?,
             Msg::Answer(json) => outbox.job_answer(&json)?,
             Msg::Refuse(_) => {}
-            Msg::Done(Outcome { ok, error, .. }) => {
+            Msg::Done(Outcome {
+                ok,
+                error,
+                canceled,
+                ..
+            }) => {
                 let error = error.unwrap_or_else(|| "The job failed".into());
-                return outbox.job_done((!ok).then_some(error.as_str()));
+                return outbox.job_done((!ok).then_some(error.as_str()), canceled.is_some());
             }
         }
     }

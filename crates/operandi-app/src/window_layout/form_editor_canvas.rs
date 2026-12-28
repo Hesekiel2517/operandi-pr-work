@@ -231,16 +231,19 @@ impl Operandi {
                     ui.weak("›");
                 }
             }
-            let badge = match (shipped, changed) {
-                (true, true) => "Shipped · edited",
-                (true, false) => "Shipped",
-                (false, _) => "Your form",
+            let from = match self.forms.kit_form(&root) {
+                Some(kit) => format!("From the {} kit", kit.kit_name),
+                None => "Shipped".to_owned(),
             };
-            ui.weak(badge);
-            let revert = if shipped {
-                "Revert to Shipped"
-            } else {
-                "Delete Form"
+            ui.weak(match (shipped, changed) {
+                (true, true) => format!("{from} · edited"),
+                (true, false) => from,
+                (false, _) => "Your form".to_owned(),
+            });
+            let revert = match (shipped, self.forms.kit_form(&root)) {
+                (true, Some(_)) => "Revert to the Kit's",
+                (true, None) => "Revert to Shipped",
+                (false, _) => "Delete Form",
             };
             let why = if shipped && !changed {
                 Some("This form has no changes")

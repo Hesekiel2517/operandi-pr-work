@@ -575,10 +575,14 @@ fn mode_slide(a: &Operandi) -> Option<Tool> {
     }
 }
 
-/// `operandi.mode.is`'s modes are on now.
+/// `operandi.mode.is`'s modes are on now. Materials mode is Polygons mode
+/// with a whole-region click, so there both `polygon` and `material` are.
 fn mode_is(a: &Operandi, modes: &str) -> bool {
     let mode = a.editor.scene.selection.mode;
     modes.split_whitespace().any(|w| {
+        if w.eq_ignore_ascii_case("material") {
+            return a.tag_mode_active();
+        }
         let named = match w.to_ascii_lowercase().as_str() {
             "item" => Some(Mode::Item),
             "center" => Some(Mode::Center),
@@ -871,6 +875,7 @@ fn build() -> Commands {
         a.browser_layout_command(c.rest)
     });
     mdd_commands(&mut r);
+    timeline_audio_commands(&mut r);
     on_words(&mut r, &["operandi.item.gpuUnload"], |a, c| {
         a.gpu_unload_command(c.rest)
     });
@@ -879,6 +884,11 @@ fn build() -> Commands {
     crate::window_layout::tool_set_cycle::register(&mut r);
     crate::window_layout::tool_tab_order::register(&mut r);
     crate::window_layout::toolbox_user_tabs::register(&mut r);
+    on_words(
+        &mut r,
+        &["operandi.kit.showInInterface", "operandi.kit.keyOn"],
+        |a, c| a.kit_interface_command(c.entry.name, c.rest),
+    );
     on_words(&mut r, &["operandi.channel.applyPreset"], |a, c| {
         a.apply_panel_preset_line(c.line)
     });
@@ -911,6 +921,16 @@ fn mdd_commands(r: &mut Commands) {
         })
         .unwrap_or_else(|error| panic!("{error}"));
     }
+}
+
+/// Remove Audio from Timeline is greyed while there is nothing to remove.
+fn timeline_audio_commands(r: &mut Commands) {
+    use operandi_core::anim::timeline_audio::{NO_SOUND, REMOVE};
+    r.answer(REMOVE, |app, _| {
+        let empty = app.editor.scene.animation.audio.clip.is_none();
+        CommandState::unless(empty.then_some(NO_SOUND))
+    })
+    .unwrap_or_else(|error| panic!("{error}"));
 }
 
 /// The unified Schematic's panels (`nodes/schematic_editor.rs`, One
@@ -1370,6 +1390,13 @@ fn menu_commands(r: &mut Commands) {
 /// Undo and Redo's answer (menus as forms): greyed with the history's own
 /// reason, titled with the step they take ("Undo Cube").
 fn history_state(a: &Operandi, action: HistoryAction, word: &str) -> CommandState {
+    if a.work_plane_tool_has_step(action) {
+        return CommandState {
+            unavailable: None,
+            on: false,
+            title: Some(format!("{word} Work Plane Tool")),
+        };
+    }
     let query = a.editor.history_eligibility(action);
     let unavailable = match &query.availability {
         HistoryAvailability::Refused(reason) => Some(reason.to_string()),
@@ -1856,7 +1883,11 @@ fn clipboard_and_curve_phrases(r: &mut Commands) {
         }
     });
     on(r, &["item unmerge", "unmerge mesh"], |a, _| {
-        a.run(Command::UnmergeItem)
+        let steps = a.editor.history.history_serial;
+        if a.run_ok(Command::UnmergeItem) && a.editor.history.history_serial == steps {
+            a.status =
+                "Unmerge: this mesh is one connected piece, so there is nothing to split".into();
+        }
     });
     on(r, &["curve"], |a, _| {
         a.activate_draw(draw_tools::DrawKind::Curve)
@@ -2475,6 +2506,9 @@ fn snapping_and_view_phrases(r: &mut Commands) {
         }));
     });
     on_words(r, &["Falloff"], |a, c| {
+        if operandi_core::kit_falloffs::is_name(c.rest) {
+            return a.choose_kit_falloff(c.rest);
+        }
         let falloff = match c.rest.to_ascii_lowercase().as_str() {
             "linear" => Some(a.editor.linear_falloff_preset.into()),
             "radial" => Some(a.editor.radial_falloff_preset.into()),

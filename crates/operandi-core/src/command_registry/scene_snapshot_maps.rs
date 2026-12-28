@@ -93,12 +93,10 @@ pub(super) struct Surface {
 }
 
 /// The render-level surface of `cage`, if it has smooth polygons and
-/// subdivides. `carry_uvs` also carries its UV maps onto the surface (only
-/// `maps:` reads them); the points and polygons are the same either way.
+/// subdivides, with the cage's UV maps carried onto it.
 pub(super) fn render_surface(
     cage: &Mesh,
     settings: Option<&SubdivisionSettings>,
-    carry_uvs: bool,
 ) -> Option<Surface> {
     if !subdivision::has_smooth(cage) {
         return None;
@@ -106,13 +104,7 @@ pub(super) fn render_surface(
     let mut settings = settings.cloned().unwrap_or_default();
     settings.subdivision_level = settings.subdivision_render_level;
     settings.catmull_clark_level = settings.catmull_clark_render_level;
-    let (mesh, sources) = if carry_uvs {
-        subdivision::display_surface_edges(cage, &settings)
-            .ok()
-            .map(|(m, s, _)| (m, s))?
-    } else {
-        subdivision::display_surface(cage, &settings).ok()?
-    };
+    let (mesh, sources, _) = subdivision::display_surface_edges(cage, &settings).ok()?;
     Some(Surface {
         mesh,
         sources,
@@ -629,6 +621,19 @@ mod tests {
         assert!(mask.iter().any(Value::is_null));
         assert!(mask.iter().any(|v| v == &json!(0.5)));
         assert!(mask.iter().all(|v| v.is_null() || v == &json!(0.5)));
+    }
+
+    /// `uvs` is the first UV map on the surface sent, smoothed or not.
+    #[test]
+    fn a_subdivided_mesh_gets_its_uvs() {
+        let e = editor(smooth(cube()));
+        let s = ask(&e, json!({"geometry": "all", "maps": "all"}));
+        let m = &s["meshes"][0];
+        let uvs = m["uvs"].as_array().expect("uvs");
+        assert_eq!(uvs.len(), corners(m));
+        let maps = m["maps"].as_array().unwrap();
+        let first = maps.iter().find(|m| m["kind"] == json!("uv")).unwrap();
+        assert_eq!(&first["values"], &m["uvs"]);
     }
 
     #[test]

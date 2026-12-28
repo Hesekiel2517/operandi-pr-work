@@ -131,6 +131,7 @@ fn spin_kept(transfer: FlipTransfer, flip_ratio: f32, steps: u32) -> f32 {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         shapes: Vec::new(),
         body_values: Default::default(),
         constraint_values: Default::default(),
@@ -156,7 +157,9 @@ fn spin_kept(transfer: FlipTransfer, flip_ratio: f32, steps: u32) -> f32 {
         t: 1.0,
         h: 1.0 / 96.0,
         step: 0,
+        air: &Default::default(),
         walls: None,
+        values: None,
     };
     for _ in 0..steps {
         world.substep(run, &mut particles[0], &solids, &moment);

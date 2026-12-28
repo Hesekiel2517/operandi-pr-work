@@ -319,8 +319,9 @@ struct Writer<'s> {
     /// Item → its glTF mesh (instances share their source's).
     mesh_of: HashMap<u64, usize>,
     materials: Vec<Value>,
-    /// Each material's surface and UV layout, to share equal ones.
-    surfaces: Vec<(Principled, Vec<String>, String)>,
+    /// Each surface met, its UV layout and tag, and the material it became,
+    /// to share equal ones.
+    surfaces: Vec<(Principled, Vec<String>, String, usize)>,
     names: BTreeSet<String>,
     cameras: Vec<Value>,
     lights: Vec<Value>,
@@ -397,28 +398,20 @@ impl Writer<'_> {
     /// equal surfaces with the same UV layout.
     fn material(&mut self, surface: Principled, tag: &str) -> usize {
         let layout = self.pics.uv_list.clone();
-        if let Some(i) = self
-            .surfaces
-            .iter()
-            .position(|(s, l, t)| *s == surface && *l == layout && t == tag)
-        {
-            return i;
+        let known = |(s, l, t, _): &&(Principled, Vec<String>, String, usize)| {
+            *s == surface && *l == layout && t == tag
+        };
+        if let Some(&(.., index)) = self.surfaces.iter().find(known) {
+            return index;
         }
         let base = if tag.is_empty() {
             crate::material::DEFAULT_MATERIAL
         } else {
             tag
         };
-        let mut name = base.to_owned();
-        let mut n = 2;
-        while self.names.contains(&name) {
-            name = format!("{base} {n}");
-            n += 1;
-        }
-        self.names.insert(name.clone());
         let mut m = gltf_material::material(
             &surface,
-            &name,
+            base,
             &mut self.pics,
             &mut self.used,
             &mut self.material_notes,
@@ -437,8 +430,35 @@ impl Writer<'_> {
             }
             None => {}
         }
+        let index = self.shared_material(m, tag);
+        self.surfaces.push((surface, layout, tag.to_owned(), index));
+        index
+    }
+
+    /// The place of `m` in the file: an earlier material of the same tag
+    /// that came out the same (a pattern placed differently on each part is
+    /// one average colour here), else a new one with a name of its own.
+    fn shared_material(&mut self, mut m: Value, tag: &str) -> usize {
+        let written = |i: usize| {
+            let mut was = self.materials[i].clone();
+            was["name"] = m["name"].clone();
+            was
+        };
+        let same =
+            |(_, _, t, i): &&(Principled, Vec<String>, String, usize)| t == tag && written(*i) == m;
+        if let Some(&(.., index)) = self.surfaces.iter().find(same) {
+            return index;
+        }
+        let base = m["name"].as_str().unwrap_or_default().to_owned();
+        let mut name = base.clone();
+        let mut n = 2;
+        while self.names.contains(&name) {
+            name = format!("{base} {n}");
+            n += 1;
+        }
+        m["name"] = json!(name);
+        self.names.insert(name);
         self.materials.push(m);
-        self.surfaces.push((surface, layout, tag.to_owned()));
         self.materials.len() - 1
     }
 }

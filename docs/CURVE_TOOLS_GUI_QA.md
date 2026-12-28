@@ -104,3 +104,15 @@ should come back with one Cmd+Z after the tool drops.
    path to it; -100 % lets go. Bank Angle is greyed on the last two points.
 3. Draw a B-Spline curve, select it alone in Polygon mode, **Curve Extrude**,
    click a path: a smooth sheet. **Curve Cage** on: flat strips.
+
+## Extrude and Bridge on a curve (#1868, 2026-12-24)
+
+1. Make a cube and draw a Curve of four points beside it in the same mesh.
+   In Polygon mode select only the curve, **Extrude**, drag up: the curve
+   becomes a smooth strip of quads following it, and the curve itself is
+   gone. Drop: nothing is selected. **Undo** brings the curve back.
+2. Nothing selected, **Extrude**, drag: the cube extrudes and the curve
+   becomes a strip; the strip is selected after Drop.
+3. Select the cube's top face and the curve, **Bridge**: a band of quads and
+   triangles joins the face to the curve; the face and curve are gone and
+   nothing is selected.

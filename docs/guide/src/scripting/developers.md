@@ -53,7 +53,8 @@ From there:
 - `operandi.query("<query>")` asks a question and gives the answer back as
   Python lists and dictionaries.
 - `operandi.mesh_get()` and `operandi.mesh_set()` read and write a mesh's
-  points and polygons in one call.
+  points and polygons in one call. `mesh_get(evaluated=True)` reads the
+  mesh as its Mesh Stack leaves it.
 - `with operandi.undo_group("My script"):` makes everything inside one
   undo step.
 

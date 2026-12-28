@@ -11,10 +11,13 @@ mod dispatch;
 mod dispatch_commands;
 mod dispatch_items;
 mod dispatch_routes;
+mod falloff_commands;
 pub(crate) mod falloff_history;
 mod finish;
+pub mod graph_drag;
 mod history;
 pub mod kit_edit;
+mod kit_event_tool;
 pub mod kit_events;
 pub mod kit_request;
 mod live_tool;
@@ -25,6 +28,9 @@ mod preview;
 mod preview_deform;
 mod preview_edges;
 mod preview_extrude;
+mod preview_extrude_curves;
+pub(crate) mod preview_falloff;
+mod preview_kit;
 mod preview_polygons;
 mod preview_primitives;
 mod preview_transform;
@@ -33,6 +39,7 @@ mod script_items;
 mod tool;
 pub mod tool_memory;
 mod transform_stack_edit;
+pub mod tweak_states;
 
 /// The Transform tool's batch 4 options (switches, hands-on rows).
 pub use crate::transforms::transform_options;
@@ -58,6 +65,11 @@ pub struct Live {
     /// (`SetActionMainAxis`); it goes when the placed centre goes.
     pub main_axis: Option<u8>,
     pub preview_error: Option<String>,
+    /// What a kit still has to work out before the scene shows `params`;
+    /// until then it shows an older result (preview_kit.rs).
+    pub kit_waiting: Vec<crate::kit_tools::Call>,
+    /// What a kit's event tool has yet to answer (kit_event_tool.rs).
+    pub kit_events: crate::kit_tool_events::Queue,
     /// Point-copy drags keep falloff weights on the copies without reaching originals.
     pub(crate) point_copy_drag: bool,
     /// The pivot service's answer for this tool on `base`, kept so a drag
@@ -131,6 +143,9 @@ pub struct Editor {
     pub symmetry_unpaired: Vec<u32>,
     /// The setting Toggle Symmetry turns back on (the last one before Off).
     pub symmetry_resume: Option<crate::Symmetry>,
+    /// AA-30 Auto Fit: making an action active sets the current range to
+    /// its keys. An app preference for every scene, not scene data.
+    pub action_auto_fit: bool,
     /// Interactive Pen options, kept between Pen sessions.
     pub pen_options: crate::PenOptions,
     /// Solid Sketch options, kept between sessions (spec Q18).
@@ -158,7 +173,8 @@ pub struct Editor {
     /// (VMF-10, VMF-11). Picking another falloff type clears them.
     pub added_falloffs: Vec<(crate::Falloff, crate::MixMode)>,
     /// The active falloff's own Mix Mode (FO-11). Shown on every layer;
-    /// on the first layer it has no effect (FO-32, measured). Picking
+    /// on the first layer it has no effect (FO-32, measured), except over
+    /// Element Move's own falloff (EMV-41). Picking
     /// another type resets it.
     pub spatial_falloff_mix: crate::MixMode,
     /// The Element falloff's pick (FO-45): the element a press on the
@@ -324,8 +340,8 @@ pub struct Editor {
     /// (item_transform_ops.rs, spec section 7).
     pub transform_note: Option<String>,
     /// Why the selection on a Mesh Stack was cleared or not captured
-    /// (MSS-32, MSS-41, mesh_stack_selection.rs); the app shows and
-    /// clears it.
+    /// (MSS-32, MSS-41, mesh_stack_selection.rs), or that Cut removed
+    /// nothing from it (CPD-11, clipboard.rs); the app shows and clears it.
     pub stack_selection_note: Option<String>,
 }
 pub const BACKDROP_NO_GEOMETRY: &str =

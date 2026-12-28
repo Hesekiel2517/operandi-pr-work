@@ -598,3 +598,59 @@ fn commands_and_undo_steps_share_the_keys_they_do_not_change() {
     e.dispatch(Command::Redo).unwrap();
     assert_eq!(e.scene, keyed);
 }
+
+/// A camera's Film Offset is a channel: a tool can set it, and it can be
+/// keyed (a matchmove's principal point, a shifted lens).
+#[test]
+fn camera_film_offset_is_a_keyable_channel() {
+    use operandi_core::camera_light::CameraEdit;
+    let mut e = Editor::default();
+    e.dispatch(Command::NewCamera).unwrap();
+    let cam = e.scene.active().unwrap().id;
+    ok(
+        &mut e,
+        &format!("item.channel name:filmOffsetX value:0.002 item:{cam}"),
+    );
+    ok(
+        &mut e,
+        &format!("item.channel name:filmOffsetY value:-0.001 item:{cam}"),
+    );
+    let offset = e
+        .scene
+        .item(cam)
+        .unwrap()
+        .camera
+        .as_ref()
+        .unwrap()
+        .film_offset;
+    near(offset[0], 0.002);
+    near(offset[1], -0.001);
+    let t = channels::Target::Item(cam);
+    near(
+        channels::get(&e.scene, t, "filmOffsetX")
+            .unwrap()
+            .parse()
+            .unwrap(),
+        0.002,
+    );
+    let of = |e: &Editor, c: Command| animation::channel_of_command(&e.scene, &c).map(|(_, n)| n);
+    assert_eq!(
+        of(
+            &e,
+            Command::EditCamera {
+                item: cam,
+                edit: CameraEdit::FilmOffsetY(0.003)
+            }
+        ),
+        Some(vec!["filmOffsetY".to_string()])
+    );
+    ok(
+        &mut e,
+        &format!("operandi.key.set channels:{cam}:filmOffsetX"),
+    );
+    assert!(
+        e.scene
+            .animation
+            .is_animated(&ChannelKey::new(cam, "filmOffsetX"))
+    );
+}

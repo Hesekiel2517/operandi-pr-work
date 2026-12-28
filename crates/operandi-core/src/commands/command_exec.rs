@@ -355,6 +355,7 @@ pub fn markdown() -> String {
 /// index, so it still works when Max Undo Level trimmed the history while
 /// they were recorded (Astra P4-003).
 pub fn fold_steps(e: &mut Editor, mark: u64, label: &str) {
+    keep_last_selection(e, mark);
     let from = e.history.undo.len() - e.steps_since(mark);
     if e.history.undo.len() <= from + 1 {
         if e.history.undo.len() == from + 1
@@ -365,33 +366,28 @@ pub fn fold_steps(e: &mut Editor, mark: u64, label: &str) {
         return;
     }
     use std::sync::Arc;
-    let mut steps = e.history.undo.split_off(from);
-    let last = Arc::unwrap_or_clone(steps.pop().expect("more than one step"));
-    let mut steps = steps.into_iter();
+    let mut steps = e.history.undo.split_off(from).into_iter();
     let mut first = Arc::unwrap_or_clone(steps.next().expect("more than one step"));
     for step in steps {
-        let step = Arc::unwrap_or_clone(step);
-        first.records.0.extend(step.records.0);
-        merge_falloff_changes(&mut first, step.falloff);
+        first.join(Arc::unwrap_or_clone(step), usize::MAX);
     }
-    first.records.0.extend(last.records.0);
-    first.after = last.after;
-    first.identity_after = last.identity_after;
-    merge_falloff_changes(&mut first, last.falloff);
     first.label = label.into();
     e.history.undo.push(Arc::new(first));
 }
 
-fn merge_falloff_changes(
-    step: &mut crate::Checkpoint,
-    next: Option<crate::editor::falloff_history::FalloffChange>,
-) {
-    if let Some(next) = next {
-        if let Some(change) = &mut step.falloff {
-            change.after = next.after;
-        } else {
-            step.falloff = Some(next);
-        }
+/// Selecting items is no undo step, so a command that selects after its
+/// last edit left that out of its step, and Redo brought back the selection
+/// the edit had. Gives the newest step, when it came since `mark`, the
+/// selection as it is now.
+pub fn keep_last_selection(e: &mut Editor, mark: u64) {
+    // A tool that is still on has its own idea of what is selected.
+    if e.steps_since(mark) == 0 || e.session.has_active_task() {
+        return;
+    }
+    if let Some(last) = e.history.undo.last_mut()
+        && last.after.selection != e.scene.selection
+    {
+        std::sync::Arc::make_mut(last).after.selection = e.scene.selection.clone();
     }
 }
 
@@ -481,10 +477,13 @@ pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Op
     if let Some(cmd) = crate::mesh_stack_editor::script_command(e, name, a)? {
         return Ok(Some(cmd));
     }
-    if let Some(cmd) = crate::uv_ops::script_command(e, name, a)? {
-        return Ok(Some(cmd));
+    if let Some(ran) = crate::uv_ops::script_command(e, name, a)? {
+        return Ok(ran);
     }
     if let Some(cmd) = crate::bridge_commands::script_command(e, name, a)? {
+        return Ok(Some(cmd));
+    }
+    if let Some(cmd) = crate::nodes::make_unique::script_command(name, a)? {
         return Ok(Some(cmd));
     }
     if let Some(cmd) = crate::node_view_commands::script_command(e, name, a)? {
@@ -528,6 +527,9 @@ fn built_in_scene_items(
             if let Some(v) = a.get("crease_by_angle") {
                 s.crease_by_angle = boolean(v)?;
             }
+            if let Some(v) = a.get("crease_by_hard_edges") {
+                s.crease_by_hard_edges = boolean(v)?;
+            }
             if let Some(v) = a.get("groups") {
                 use crate::shading::SmoothingGroups as G;
                 s.groups = match v.as_str().map(str::to_ascii_lowercase).as_deref() {
@@ -552,9 +554,8 @@ fn built_in_scene_items(
                 return Err(format!("Unknown item type {kind}"));
             }
             match (known, create_parent(a)?) {
-                // No parent: after the selected item, as Add Item.
-                (Some(k), None) => Command::AddItem(k),
-                (None, None) => Command::AddKitItem(kind.into()),
+                // No parent: the top level, whatever is selected (NI-02).
+                (_, None) => Command::CreateItem(kind.into()),
                 (_, Some(parent)) => Command::AddItemUnder {
                     kind: kind.into(),
                     parent,
@@ -614,10 +615,7 @@ fn built_in_scene_items(
                 (None, Some(children)) => Command::DeleteItems(children),
             }
         }
-        "item.name" if opt_str(a, "item")?.is_some() => Command::MeshOpRename {
-            target: crate::meshops::meshop_rename::OpNameTarget::parse(req_str(a, "item")?)?,
-            name: req_str(a, "name")?.into(),
-        },
+        "item.name" if a.get("item").is_some_and(|v| !v.is_null()) => rename_given(a)?,
         "item.name" => match opt_u64(a, "layer")? {
             None => Command::Rename(req_str(a, "name")?.into()),
             // A shader-tree layer (environment layers too).
@@ -674,19 +672,9 @@ fn drop_action_command(e: &Editor, a: &Map<String, Value>) -> Result<Command> {
     let action = req_str(a, "action")?;
     let action =
         crate::DropAction::from_key(action).ok_or(format!("Unknown drop action {action}"))?;
-    let sel = &e.scene.selection;
-    let mut selected: Vec<u64> = if sel.mode.edits_item_frame()
-        && matches!(
-            action,
-            crate::DropAction::MatchPosition | crate::DropAction::MatchRotation
-        ) {
-        e.scene.picked_items()
-    } else {
-        sel.item
-            .into_iter()
-            .chain(sel.also.iter().copied())
-            .collect()
-    };
+    // In the order they were picked, so the last one is the destination
+    // here as it is for Parent (Jason, 2026-12-24).
+    let mut selected = e.scene.picked_items();
     let destination = match opt_u64(a, "destination")? {
         Some(id) => id,
         None => {
@@ -1638,7 +1626,8 @@ fn built_in_maps_and_scene(
             })
         }
         "scene.saveAs" => {
-            export_scene(e, a)?;
+            let notes = export_notes(e, a)?;
+            e.command_note = (!notes.is_empty()).then(|| notes.join(". "));
             return Ok(None);
         }
         "item.channel" => {
@@ -1688,6 +1677,22 @@ pub fn item_id(m: &Map<String, Value>, k: &str) -> Result<Option<u64>> {
             .map(Some)
             .ok_or_else(|| format!("{k} must be an item id (scene_info lists them), not {v}")),
     }
+}
+
+/// `item.name` with `item`: an item id, or an op's reference
+/// (`op:<item>:<op>`, `selop:<id>`).
+fn rename_given(a: &Map<String, Value>) -> Result<Command> {
+    let name = req_str(a, "name")?.into();
+    Ok(match item_id(a, "item") {
+        Ok(Some(id)) => Command::RenameItems {
+            items: vec![id],
+            name,
+        },
+        _ => Command::MeshOpRename {
+            target: crate::meshops::meshop_rename::OpNameTarget::parse(req_str(a, "item")?)?,
+            name,
+        },
+    })
 }
 
 /// `item.create`'s `parent`: `Some(Some(id))` under that item,
@@ -1956,17 +1961,37 @@ fn absolute_args(a: &Map<String, Value>) -> Result<crate::AbsoluteScale> {
     })
 }
 
+/// `scene.saveAs`'s export (filename, format, items, local, animation)
+/// without touching the document, giving the export's notes: what it
+/// left out or approximated. Kit Python's `export_file` uses it, and its
+/// `sync: false` (not a `scene.saveAs` argument) writes without waiting
+/// for the disk (`interchange::without_disk_wait`).
+pub fn export_notes(e: &Editor, a: &Map<String, Value>) -> Result<Vec<String>> {
+    let report = match opt_bool(a, "sync")? {
+        Some(false) => crate::interchange::without_disk_wait(|| export_scene(e, a)),
+        _ => export_scene(e, a),
+    };
+    let mut notes = report?.notes;
+    if let Some(saved) = opt_str(a, "filename")?.and_then(relative_file) {
+        notes.push(format!("Saved to {}", saved.display()));
+    }
+    Ok(notes)
+}
+
+/// Where a file name without a full path was saved: in the folder the app
+/// runs in, which nobody can guess. `None` for a full path.
+fn relative_file(name: &str) -> Option<std::path::PathBuf> {
+    let path = std::path::Path::new(name);
+    if path.is_absolute() {
+        return None;
+    }
+    std::path::absolute(path).ok()
+}
+
 /// scene.saveAs without a window: File > Export's writer on the scene as
 /// Mesh Stacks evaluate it. Changes nothing in the editor (no history step);
 /// the document's own file name and saved state are the caller's and stay.
 /// A plain .opscene save, or no filename (the save panel), is refused.
-/// `scene.saveAs`'s export (filename, format, items, local, animation)
-/// without touching the document, giving the export's notes: what it
-/// left out or approximated. Kit Python's `export_file` uses it.
-pub fn export_notes(e: &Editor, a: &Map<String, Value>) -> Result<Vec<String>> {
-    export_scene(e, a).map(|report| report.notes)
-}
-
 fn export_scene(e: &Editor, a: &Map<String, Value>) -> Result<crate::interchange::ExportReport> {
     use crate::interchange;
     let path = opt_str(a, "filename")?
@@ -2007,6 +2032,12 @@ fn export_scene(e: &Editor, a: &Map<String, Value>) -> Result<crate::interchange
         interchange::set_io_options(interchange::IoOptions {
             usd_animation: mode,
             ..before.clone()
+        });
+    }
+    if let Some(smooth_shape) = opt_bool(a, "smooth")? {
+        interchange::set_io_options(interchange::IoOptions {
+            smooth_shape: Some(smooth_shape),
+            ..interchange::io_options()
         });
     }
     let result = if selected {
@@ -2130,6 +2161,9 @@ pub fn answer(e: &Editor, given: &str, given_args: &Map<String, Value>) -> Optio
     }
     // Animation state and curves (anim_commands.rs), read any time.
     if let Some(answer) = crate::anim_commands::answer(e, &name, &a) {
+        return Some(answer);
+    }
+    if let Some(answer) = crate::anim::timeline_audio::answer(e, &name) {
         return Some(answer);
     }
     if let Some(answer) = crate::channel_state::answer(e, &name, &a) {

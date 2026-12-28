@@ -52,7 +52,9 @@ possible.
   Duplicate via `clipboard::subset`). Step 4: `mesh_carry/rebuilt.rs`
   (new polygons from old ones: `OutFace` donors and `CornerBlend`s,
   `PointOrigin::Copy`/`Average` for new points); the edge commands'
-  `rebuild` and Polygon Subdivide call it. Old-vs-new checks reuse the
+  `rebuild` and Polygon Subdivide call it. Step 5: `mesh_carry/sourced.rs`
+  (points and polygons from outside, each saying which old one it was; a
+  kit's whole mesh, `kits/mesh_packet/reply.rs`). Old-vs-new checks reuse the
   random valid meshes in `mesh_carry/test_meshes.rs`.
   `mesh_carry/morph_carry.rs`: morph values of averaged and welded points
   (MRF-41/44/45); `rebuilt` and the Join/Merge welds use it.
