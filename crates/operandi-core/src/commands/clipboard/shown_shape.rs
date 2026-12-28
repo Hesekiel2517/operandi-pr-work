@@ -102,6 +102,7 @@ impl Editor {
         let below = Item::from(ItemData {
             mesh_stack: Some(MeshStack {
                 layout: Default::default(),
+                elbows: Vec::new(),
                 ops: stack.ops[..count].to_vec(),
                 next_id: stack.next_id,
             }),
