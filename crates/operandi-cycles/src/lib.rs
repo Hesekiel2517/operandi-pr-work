@@ -134,7 +134,8 @@ pub struct RenderMesh {
 pub struct MeshMotion {
     /// `transform` at each sample; empty: the mesh doesn't move.
     pub transforms: Vec<[f32; 12]>,
-    /// The points at each sample (each as many as `positions`); empty:
+    /// The points at each sample (each as many as `positions`, or as
+    /// `curve_keys` for strands); empty:
     /// the shape doesn't change (or Deformation Blur is off).
     pub positions: Vec<Vec<[f32; 3]>>,
 }
@@ -3791,6 +3792,7 @@ fn shared_geometry(mesh: u64, surface: (usize, usize), r: &RenderMesh) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::hash::DefaultHasher::new();
     (mesh, surface, r.positions.len(), r.triangles.len()).hash(&mut h);
+    r.curve_keys.len().hash(&mut h);
     h.finish()
 }
 
@@ -4272,7 +4274,7 @@ fn validate_meshes(meshes: &[RenderMesh]) -> Result<()> {
             || motion
                 .positions
                 .iter()
-                .any(|p| p.len() != m.positions.len())
+                .any(|p| p.len() != strand_export::moving_points(m).len())
             || steps > operandi_core::motion_blur::samples_for_steps(u32::MAX) as usize
         {
             return Err("Render mesh has invalid motion blur samples".into());
@@ -10366,6 +10368,9 @@ mod kit_renderer_partial_tests;
 mod stitch_holes_tests;
 #[cfg(all(test, feature = "cycles"))]
 mod tile_outline_tests;
+
+#[cfg(test)]
+mod strand_render_tests;
 
 #[cfg(all(test, unix))]
 mod kit_renderer_tests;

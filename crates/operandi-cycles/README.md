@@ -27,6 +27,8 @@ from the shader tree) and streams progressive renders back.
   which Hydra renderers draw. `src/snapshot_displacement.rs`: its
   displaced meshes, already split and moved.
 - `src/surface_export.rs`: one item's polygons as render meshes, grouped by shader tree surface.
+- `src/strand_export.rs`: lines with a `widths` map (hair, fur, USD curves)
+  as Cycles hair curves; `strand_render_tests.rs` renders them.
 - `src/section_cut.rs`: Section Cuts taken out of those meshes, and their
   cut faces, before any renderer gets them.
 - `src/kit_renderer.rs`, `kit_outputs.rs`: outside renderers through kits.

@@ -2720,7 +2720,7 @@ template<typename T> void delete_any(Scene *scene, const set<T *> &nodes)
 struct Kept {
   /* Surfaces by full key (shader_key), meshes by geometry key and surface. */
   std::map<uint64_t, Shader *> shaders;
-  std::map<std::pair<uint64_t, Shader *>, Mesh *> meshes;
+  std::map<std::pair<uint64_t, Shader *>, Geometry *> meshes;
   /* One object per drawn mesh, in OcMesh order. */
   vector<Object *> objects;
   /* Built without a key: replaced on every render. */
@@ -3429,13 +3429,13 @@ void fill_mesh(Mesh *mesh, const OcMesh &src)
   mesh->tag_shader_modified();
 }
 
-/* Motion blur (CP-27, CP-28): the object's place at each shutter sample
+/* Motion blur (CP-27, CP-28), of meshes and strands: the object's place at each shutter sample
  * (its matrix at the shutter's middle), and, for points of this render's
  * own (key 0, not displaced), the points at each sample. Set every render
  * so a kept object forgets an earlier render's motion. Cycles drops
  * corner normals that don't move with the points and shades the moving
  * mesh with its own averaged normals (Mesh::add_vertex_normals). */
-void sync_mesh_motion(Object *object, Mesh *mesh, const OcMesh &src, bool own_points)
+void sync_mesh_motion(Object *object, Geometry *mesh, const OcMesh &src, bool own_points)
 {
   const uint32_t n = src.motion_steps;
   array<Transform> motion;
@@ -3458,11 +3458,12 @@ void sync_mesh_motion(Object *object, Mesh *mesh, const OcMesh &src, bool own_po
   mesh->set_use_motion_blur(true);
   Attribute *attr_P = mesh->attributes.find(ATTR_STD_POSITION);
   attr_P->add_motion(mesh);
+  const uint32_t points = src.curve_count != 0 ? src.curve_key_count : src.vertex_count;
   for (uint32_t k = 0; k < n; k++) {
     packed_float3 *p = attr_P->data_for_write<packed_float3>(
         attr_P->time_step_to_attr_step(int(k), int(n)));
-    const float *q = src.motion_positions + size_t(k) * src.vertex_count * 3;
-    for (uint32_t i = 0; i < src.vertex_count; i++) {
+    const float *q = src.motion_positions + size_t(k) * points * 3;
+    for (uint32_t i = 0; i < points; i++) {
       p[i] = make_float3(q[i * 3], q[i * 3 + 1], q[i * 3 + 2]);
     }
   }
@@ -3500,7 +3501,7 @@ void fill_hair(Hair *hair, const OcMesh &src, Shader *surface)
 void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_count, const OcSettings &s)
 {
   std::map<uint64_t, Shader *> shaders;
-  std::map<std::pair<uint64_t, Shader *>, Mesh *> kept_meshes;
+  std::map<std::pair<uint64_t, Shader *>, Geometry *> kept_meshes;
   set<Shader *> loose_shaders;
   set<Geometry *> loose_geometry;
   auto build_material = [&](const OcMesh &src) {
@@ -3519,13 +3520,16 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
     return surface;
   };
   /* Strands in clay or a plain material colour: a hair BSDF of that
-   * colour with the clay's roughness, one per colour, kept like any
-   * other keyed surface. */
-  auto hair_plain = [&](const float3 color) {
+   * colour with the clay's roughness, one per colour and material name
+   * (Cryptomatte Material names surfaces), kept like any other keyed
+   * surface. */
+  auto hair_plain = [&](const float3 color, const char *material) {
     char buffer[96];
     std::snprintf(
         buffer, sizeof(buffer), "hair %a %a %a %a|", color.x, color.y, color.z, s.roughness);
-    const uint64_t key = std::hash<std::string>()(buffer + pass_signature(s)) | 1u;
+    const uint64_t key = std::hash<std::string>()(
+                             buffer + pass_signature(s) + (material ? material : "")) |
+                         1u;
     if (auto found = shaders.find(key); found != shaders.end()) {
       return found->second;
     }
@@ -3562,7 +3566,7 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
     /* Cryptomatte Material names surfaces, but clay meshes share the
      * default surface: with a Material cryptomatte asked for, a clay mesh
      * of another material gets a clay surface of its own by that name. */
-    const bool named_clay = src.surface == nullptr && src.has_material == 0 &&
+    const bool named_clay = !strands && src.surface == nullptr && src.has_material == 0 &&
                             (cryptomatte_wanted(s).first & CRYPT_MATERIAL) != 0 &&
                             src.material_name != nullptr && src.material_name[0] != '\0' &&
                             std::strcmp(src.material_name, "Default") != 0;
@@ -3612,26 +3616,28 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
         shaders[key] = surface;
       }
     }
+    else if (strands) {
+      /* Clay or a plain material on strands: the hair BSDF in its colour. */
+      surface = hair_plain(src.has_material != 0 ? f3(src.base_color) : f3(s.base_color),
+                           src.material_name);
+    }
     else if (src.has_material != 0) {
       surface = build_material(src);
       loose_shaders.insert(surface);
     }
-    if (strands && src.surface == nullptr) {
-      /* Clay or a plain material on strands: the hair BSDF in its colour. */
-      surface = hair_plain(src.has_material != 0 ? f3(src.base_color) : f3(s.base_color));
-    }
     const Transform tfm = mesh_transform(src);
-    const bool displaced = src.surface != nullptr && src.surface->displacement >= 0;
+    /* Cycles displaces meshes only. */
+    const bool displaced = !strands && src.surface != nullptr && src.surface->displacement >= 0;
     const bool baked = s.bake.triangles != nullptr && m == s.bake.mesh;
-    Mesh *mesh = nullptr;
+    Geometry *geometry = nullptr;
     const std::pair<uint64_t, Shader *> mesh_key(src.geometry_key, surface);
-    if (!strands && !displaced && src.geometry_key != 0) {
+    if (!displaced && src.geometry_key != 0) {
       if (auto found = kept_meshes.find(mesh_key); found != kept_meshes.end()) {
-        mesh = found->second;
+        geometry = found->second;
       }
       else if (auto old = kept.meshes.find(mesh_key); old != kept.meshes.end()) {
-        mesh = old->second;
-        kept_meshes[mesh_key] = mesh;
+        geometry = old->second;
+        kept_meshes[mesh_key] = geometry;
       }
       else {
         /* The same points with another surface (a material change): keep
@@ -3640,7 +3646,7 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
              it != kept.meshes.end() && it->first.first == src.geometry_key;
              ++it)
         {
-          Mesh *candidate = it->second;
+          Geometry *candidate = it->second;
           const bool claimed = std::any_of(kept_meshes.begin(),
                                            kept_meshes.end(),
                                            [&](const auto &e) { return e.second == candidate; });
@@ -3650,37 +3656,38 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
           array<Node *> used_shaders;
           used_shaders.push_back_slow(surface);
           candidate->set_used_shaders(used_shaders);
-          mesh = candidate;
-          kept_meshes[mesh_key] = mesh;
+          geometry = candidate;
+          kept_meshes[mesh_key] = geometry;
           break;
         }
       }
     }
-    if (!strands && mesh == nullptr) {
-      mesh = scene->create_node<Mesh>();
-      array<Node *> used_shaders;
-      used_shaders.push_back_slow(surface);
-      mesh->set_used_shaders(used_shaders);
-      if (displaced && !baked) {
-        /* Diced as the camera sees it, so never reused. */
-        build_displaced(mesh, src, s, tfm);
+    if (geometry == nullptr) {
+      if (strands) {
+        Hair *hair = scene->create_node<Hair>();
+        fill_hair(hair, src, surface);
+        geometry = hair;
       }
       else {
-        fill_mesh(mesh, src);
+        Mesh *mesh = scene->create_node<Mesh>();
+        array<Node *> used_shaders;
+        used_shaders.push_back_slow(surface);
+        mesh->set_used_shaders(used_shaders);
+        if (displaced && !baked) {
+          /* Diced as the camera sees it, so never reused. */
+          build_displaced(mesh, src, s, tfm);
+        }
+        else {
+          fill_mesh(mesh, src);
+        }
+        geometry = mesh;
       }
       if (!displaced && src.geometry_key != 0) {
-        kept_meshes[mesh_key] = mesh;
+        kept_meshes[mesh_key] = geometry;
       }
       else {
-        loose_geometry.insert(mesh);
+        loose_geometry.insert(geometry);
       }
-    }
-    Geometry *geometry = mesh;
-    if (strands) {
-      Hair *hair = scene->create_node<Hair>();
-      fill_hair(hair, src, surface);
-      loose_geometry.insert(hair);
-      geometry = hair;
     }
     Object *object = nullptr;
     if (slot < kept.objects.size()) {
@@ -3693,9 +3700,7 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
     slot++;
     object->set_geometry(geometry);
     object->set_tfm(tfm);
-    if (mesh != nullptr) {
-      sync_mesh_motion(object, mesh, src, !displaced && src.geometry_key == 0);
-    }
+    sync_mesh_motion(object, geometry, src, !displaced && src.geometry_key == 0);
     set_visibility(object, src, s.direct_caustics != 0, s.lamps_only != 0);
     /* Cryptomatte names and the Segment ID colour. Cycles rehashes the
      * object name only when the asset name changes, so a kept object
@@ -3731,7 +3736,7 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
     kept.objects.resize(slot);
   }
   set<Geometry *> unused_geometry = kept.loose_geometry;
-  set<Mesh *> still_used;
+  set<Geometry *> still_used;
   for (const auto &[key, mesh] : kept_meshes) {
     still_used.insert(mesh);
   }
@@ -4305,6 +4310,7 @@ uint64_t estimated_card_peak(const OcMesh *meshes, uint32_t count, const OcSetti
     bytes += uint64_t(mesh.vertex_count) * rgba + mesh.triangle_count * bvh_and_scratch;
     bytes += corners * (sizeof(uint32_t) + (mesh.uvs ? 2 * sizeof(float) : 0) +
                         (mesh.normals ? 3 * sizeof(float) : 0));
+    bytes += uint64_t(mesh.curve_key_count) * (rgba + bvh_and_scratch);
     if (mesh.attribute_values && mesh.surface) {
       bytes += corners * rgba * mesh.surface->attribute_count;
     }

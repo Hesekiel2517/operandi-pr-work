@@ -124,6 +124,10 @@ pub fn prepare(
         })
         .collect();
     s.images = images.files(scene);
+    if meshes.iter().any(crate::strand_export::is_strands) {
+        s.notes
+            .push("Hair is left out: only Cycles draws strands".to_string());
+    }
     let displacement = Displacement::new(scene, meshes, settings, &mut s.notes);
     Prepared {
         displacement,
@@ -162,6 +166,10 @@ fn finish_geometry(prepared: Prepared, meshes: &[RenderMesh]) -> Snapshot {
     // Per snapshot mesh: the hand-off mesh it came from.
     let mut sources: Vec<usize> = Vec::new();
     for (n, m) in meshes.iter().enumerate() {
+        // The hand-off can't carry curves yet (`prepare` notes it).
+        if crate::strand_export::is_strands(m) {
+            continue;
+        }
         let material = mesh_material[n];
         let key = geometry_key(m, material);
         let copied = m.transform.is_some() && snapshot_displacement::copies_alike(m);

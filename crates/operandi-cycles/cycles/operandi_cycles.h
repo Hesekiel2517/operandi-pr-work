@@ -516,8 +516,8 @@ typedef struct OcMesh {
    * shutter, open to close (odd; the middle one is the shutter's middle),
    * or 0. NULL, or a row-major 3x4 transform per sample (motion_steps * 12
    * floats); NULL, or the points at each sample (motion_steps *
-   * vertex_count * 3 floats; the mesh is then this render's own,
-   * geometry_key 0). */
+   * vertex_count * 3 floats, or curve_key_count for strands; the mesh is
+   * then this render's own, geometry_key 0). */
   const float *motion_transforms;
   const float *motion_positions;
   uint32_t motion_steps;
@@ -525,7 +525,7 @@ typedef struct OcMesh {
    * curves through curve_key_count keys of 4 floats (x, y, z in the mesh's
    * space, radius); strand c uses keys curve_firsts[c] up to
    * curve_firsts[c + 1] (curve_count + 1 entries). Such a mesh has no
-   * triangles, and no motion blur yet. */
+   * triangles. */
   uint32_t curve_count;
   const float *curve_keys;
   const uint32_t *curve_firsts;

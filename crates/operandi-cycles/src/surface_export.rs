@@ -192,62 +192,54 @@ impl SurfaceExport<'_> {
         // The last part: strands, which go to meshes of their own.
         type Key<'k> = (&'k str, Option<&'k str>, &'k [&'k str], bool);
         let mut contexts: HashMap<Key, usize> = HashMap::new();
+        let group_of = |key: Key, groups: &mut Vec<SurfaceGroup>| {
+            let ctx = Context {
+                item: shade_id,
+                ancestors: &ancestors,
+                material: key.0,
+                part: key.1,
+                sets: key.2,
+                locators: &locators,
+            };
+            self.group_for(&ctx, &cage, groups, key.3)
+        };
         // Per group: render point of each item point it uses.
         let mut splits: Vec<HashMap<u32, u32>> = Vec::new();
         let mesh = &cage.surface.mesh;
         for (index, face) in mesh.faces.iter().enumerate() {
-            let tris = mesh.surface_triangles(index).ok();
-            let keys = match tris {
-                Some(_) => None,
-                None => match crate::strand_export::strand_keys(mesh, index) {
-                    Some(keys) => Some(keys),
-                    None => continue,
-                },
+            let Ok(tris) = mesh.surface_triangles(index) else {
+                continue;
             };
             let sets: &[&str] = cage
                 .surface
                 .source(index)
                 .and_then(|f| cage_sets.get(f))
                 .map_or(&[], Vec::as_slice);
-            let key = (
-                face.material.as_str(),
-                face.part.as_deref(),
-                sets,
-                keys.is_some(),
-            );
-            let g = match contexts.get(&key) {
-                Some(&g) => g,
-                None => {
-                    let ctx = Context {
-                        item: shade_id,
-                        ancestors: &ancestors,
-                        material: key.0,
-                        part: key.1,
-                        sets: key.2,
-                        locators: &locators,
-                    };
-                    let g = self.group_for(&ctx, &cage, &mut groups, key.3);
-                    if g == splits.len() {
-                        splits.push(Default::default());
-                    }
-                    contexts.insert(key, g);
-                    g
-                }
-            };
+            let key = (face.material.as_str(), face.part.as_deref(), sets, false);
+            let g = *contexts
+                .entry(key)
+                .or_insert_with(|| group_of(key, &mut groups));
+            splits.resize_with(groups.len(), Default::default);
             let several = groups.len() > 1;
             let (_, r) = &mut groups[g];
-            match (tris, keys) {
-                (Some(tris), _) => {
-                    if several {
-                        r.polygon_order.resize(r.triangles.len(), 0);
-                        let count = r.triangles.len() + tris.len();
-                        r.polygon_order.resize(count, index as u32 + 1);
-                    }
-                    self.push_face(&cage, index, &tris, r, &mut splits[g]);
-                }
-                (None, Some(keys)) => crate::strand_export::push_strand(r, &keys),
-                (None, None) => {}
+            if several {
+                r.polygon_order.resize(r.triangles.len(), 0);
+                let count = r.triangles.len() + tris.len();
+                r.polygon_order.resize(count, index as u32 + 1);
             }
+            self.push_face(&cage, index, &tris, r, &mut splits[g]);
+        }
+        // Strands come from the cage: a subdivided surface has no lines.
+        for (index, face) in item.mesh.faces.iter().enumerate() {
+            let Some(keys) = crate::strand_export::strand_keys(&item.mesh, index) else {
+                continue;
+            };
+            let sets = cage_sets[index].as_slice();
+            let key = (face.material.as_str(), face.part.as_deref(), sets, true);
+            let g = *contexts
+                .entry(key)
+                .or_insert_with(|| group_of(key, &mut groups));
+            crate::strand_export::push_strand(&mut groups[g].1, &keys);
         }
         groups
     }
