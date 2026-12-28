@@ -717,6 +717,8 @@ mod lxo_old_scenes;
 mod lxo_phase1_clean_spec;
 #[path = "lxo_resource_safety.rs"]
 mod lxo_resource_safety;
+#[path = "lxo_rig_logic.rs"]
+mod lxo_rig_logic;
 #[path = "lxo_short_polygons.rs"]
 mod lxo_short_polygons;
 #[path = "lxo_textures.rs"]

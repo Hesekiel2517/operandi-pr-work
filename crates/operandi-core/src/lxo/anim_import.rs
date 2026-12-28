@@ -62,6 +62,13 @@ fn piece_channel(kind: &str, modo: &str) -> Option<String> {
             }
         }
         crate::ik::TWO_BONE | crate::ik::CHAIN => (modo == "blend").then(|| "blend".into()),
+        "mod.math" | "mod.logic" => match modo {
+            "input1" => Some("a".into()),
+            "input2" => Some("b".into()),
+            "valueTrue" if kind == "mod.logic" => Some("true".into()),
+            "valueFalse" if kind == "mod.logic" => Some("false".into()),
+            _ => None,
+        },
         "path" | "pathPosition" | "pathNormal" => match modo {
             "percent" => Some("percent".into()),
             "offset" => Some("pathOffset".into()),

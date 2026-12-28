@@ -15,7 +15,7 @@ use crate::rig::Piece;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The Operandi id of a Modo item (phase1 numbers items this way).
-fn oid(id: u32) -> u64 {
+pub(super) fn oid(id: u32) -> u64 {
     u64::from(id) + 1
 }
 
@@ -29,14 +29,13 @@ pub fn handled(kind: &str) -> bool {
             | "cmDirectionConstraint"
             | "cmDynamicParent"
             | "cmMatrixCompose"
-            | "cmMathBasic"
-            | "Expression"
             | "cmIKDual2D"
             | "cmIK2Bar3Bar"
             | "cmChannelRelation"
             | "cmPathConstraint"
             | "morphDeform"
     ) || quiet(kind)
+        || super::rig_import_modifiers::handled(kind)
 }
 
 /// Schematic layout items: read by schematic_import.rs (SC-72), which
@@ -87,12 +86,15 @@ pub struct Plan {
     pub left_out: BTreeMap<String, usize>,
 }
 
-/// The CLNK into `to`'s channel `channel`, if any.
-fn input<'a>(extras: &'a Extras, to: u32, channel: &str) -> Option<&'a ChannelLink> {
-    extras
-        .clinks
-        .iter()
-        .find(|l| l.to == to && l.to_channel == channel)
+/// The channel links that carry a value. Others only point at a channel,
+/// as each node of a schematic does at the ones it shows (`schmChan`).
+pub(super) fn wires(extras: &Extras) -> impl Iterator<Item = &ChannelLink> {
+    extras.clinks.iter().filter(|l| l.graph == "chanLinks")
+}
+
+/// The wire into `to`'s channel `channel`, if any.
+pub(super) fn input<'a>(extras: &'a Extras, to: u32, channel: &str) -> Option<&'a ChannelLink> {
+    wires(extras).find(|l| l.to == to && l.to_channel == channel)
 }
 
 /// LXA-60/61/80: joints, skins and IK chains, from the links alone.
@@ -273,7 +275,7 @@ pub fn plan(items: &BTreeMap<u32, RawItem>, extras: &Extras) -> Plan {
 /// Modo item's reference ID (anim_import keys their channels).
 pub type Pieces = BTreeMap<u32, (u64, &'static str)>;
 
-fn new_id(scene: &mut Scene) -> Result<u64> {
+pub(super) fn new_id(scene: &mut Scene) -> Result<u64> {
     if scene.next_id >= u64::MAX - 1 {
         return Err(super::Error::new("scene_size_limit", 0, "Too many items"));
     }
@@ -292,30 +294,9 @@ fn set_group(p: &mut Piece, group: &str, v: [f64; 3]) {
     }
 }
 
-/// A modifier's input `channel`: the channel wired into it, or its own
-/// constant value.
-enum Input {
-    Wired(ChannelKey),
-    Constant(f64),
-}
-
-fn modifier_input(
-    items: &BTreeMap<u32, RawItem>,
-    extras: &Extras,
-    m: &RawItem,
-    channel: &str,
-) -> Input {
-    input(extras, m.id, channel)
-        .and_then(|l| target(items, None, l.from, &l.from_channel))
-        .map_or_else(
-            || Input::Constant(number(m, channel).unwrap_or(0.)),
-            Input::Wired,
-        )
-}
-
 /// Replaces each whole-word input name in `expr` that has a constant
 /// value with that number (Operandi's unwired inputs read as nothing).
-fn substitute(expr: &str, constants: &BTreeMap<&str, f64>) -> String {
+pub(super) fn substitute(expr: &str, constants: &BTreeMap<&str, f64>) -> String {
     let mut out = String::new();
     let mut word = String::new();
     let flush = |word: &mut String, out: &mut String| {
@@ -339,9 +320,7 @@ fn substitute(expr: &str, constants: &BTreeMap<&str, f64>) -> String {
 
 /// Every channel a modifier's `output` drives.
 fn outputs(items: &BTreeMap<u32, RawItem>, extras: &Extras, m: u32) -> Vec<ChannelKey> {
-    extras
-        .clinks
-        .iter()
+    wires(extras)
         .filter(|l| l.from == m && l.from_channel == "output")
         .filter_map(|l| target(items, None, l.to, &l.to_channel))
         .collect()
@@ -385,14 +364,14 @@ pub fn pieces(
 }
 
 /// Makes the pieces of one import, one method per kind.
-struct Maker<'a> {
-    scene: &'a mut Scene,
-    items: &'a BTreeMap<u32, RawItem>,
-    extras: &'a Extras,
+pub(super) struct Maker<'a> {
+    pub(super) scene: &'a mut Scene,
+    pub(super) items: &'a BTreeMap<u32, RawItem>,
+    pub(super) extras: &'a Extras,
     plan: &'a Plan,
     report: &'a mut Report,
     /// The pieces made so far.
-    map: Pieces,
+    pub(super) map: Pieces,
     /// How many of each kind were imported.
     stats: BTreeMap<&'static str, usize>,
     /// How many of each kind were left out.
@@ -404,11 +383,11 @@ impl Maker<'_> {
         self.scene.item(oid(id)).is_some()
     }
 
-    fn leave(&mut self, what: String) {
+    pub(super) fn leave(&mut self, what: String) {
         *self.left.entry(what).or_default() += 1;
     }
 
-    fn count(&mut self, what: &'static str) {
+    pub(super) fn count(&mut self, what: &'static str) {
         *self.stats.entry(what).or_default() += 1;
     }
 
@@ -476,9 +455,7 @@ impl Maker<'_> {
                     .into_iter()
                     .collect()
             } else {
-                let mut t: Vec<&ChannelLink> = extras
-                    .clinks
-                    .iter()
+                let mut t: Vec<&ChannelLink> = wires(extras)
                     .filter(|l| {
                         l.to == c.id && l.to_channel.starts_with("matrixInput") && l.from != item
                     })
@@ -565,116 +542,6 @@ impl Maker<'_> {
         Ok(())
     }
 
-    /// Modifiers (LXA-74).
-    fn modifiers(&mut self) -> Result<()> {
-        let (items, extras) = (self.items, self.extras);
-        for m in items.values() {
-            let (kind, expr, inputs): (&str, String, Vec<(&str, &str)>) = match m.kind.as_str() {
-                "cmMathBasic" => {
-                    let op = text(m, "operation").unwrap_or("add");
-                    let symbol = match op {
-                        "add" => "A + B",
-                        "sub" => "A - B",
-                        "mul" => "A * B",
-                        "div" => "A / B",
-                        "min" => "min(A, B)",
-                        "max" => "max(A, B)",
-                        other => {
-                            self.leave(format!("math modifiers with operation {other}"));
-                            continue;
-                        }
-                    };
-                    (
-                        "mod.math",
-                        symbol.into(),
-                        vec![("A", "input1"), ("B", "input2")],
-                    )
-                }
-                "Expression" => (
-                    "mod.expression",
-                    text(m, "expression").unwrap_or_default().to_owned(),
-                    vec![
-                        ("A", "inputA"),
-                        ("B", "inputB"),
-                        ("C", "inputC"),
-                        ("D", "inputD"),
-                    ],
-                ),
-                _ => continue,
-            };
-            let outs = outputs(items, extras, m.id);
-            if outs.is_empty() {
-                self.leave("modifiers that drive nothing".into());
-                continue;
-            }
-            let mut wired: Vec<(&str, ChannelKey)> = Vec::new();
-            let mut constants: BTreeMap<&str, f64> = BTreeMap::new();
-            for (name, channel) in &inputs {
-                match modifier_input(items, extras, m, channel) {
-                    Input::Wired(k) => wired.push((name, k)),
-                    Input::Constant(v) => {
-                        constants.insert(name, v);
-                    }
-                }
-            }
-            // Operandi's Math reads two wired inputs; with a constant input it
-            // becomes the same sum as an Expression.
-            let (kind, expr) = if kind == "mod.math" && constants.is_empty() {
-                ("mod.math", None)
-            } else {
-                ("mod.expression", Some(substitute(&expr, &constants)))
-            };
-            if let Some(e) = &expr
-                && crate::rig_expression::Expr::parse(e).is_err()
-            {
-                self.leave("expressions Operandi can't read".into());
-                continue;
-            }
-            for out in outs {
-                if self.scene.item(out.item).is_none() {
-                    self.leave("modifiers driving items not imported".into());
-                    continue;
-                }
-                let mut p = Piece::new(new_id(self.scene)?, kind, out.item, Vec::new());
-                let _ = p.set("enable", number(m, "enable").unwrap_or(1.));
-                p.names.insert("driven".into(), out.channel.clone());
-                for (name, k) in &wired {
-                    p.names.insert(format!("in.{name}"), k.text());
-                }
-                match &expr {
-                    Some(e) => {
-                        p.names.insert("expr".into(), e.clone());
-                    }
-                    None => {
-                        let op = match text(m, "operation") {
-                            Some("sub") => "subtract",
-                            Some("mul") => "multiply",
-                            Some("div") => "divide",
-                            Some("min") => "min",
-                            Some("max") => "max",
-                            _ => "add",
-                        };
-                        p.names.insert("op".into(), op.into());
-                    }
-                }
-                self.map.insert(
-                    m.id,
-                    (
-                        p.id,
-                        if kind == "mod.math" {
-                            "mod.math"
-                        } else {
-                            "mod.expression"
-                        },
-                    ),
-                );
-                self.scene.animation.rig.pieces.push(p);
-                self.count("modifiers");
-            }
-        }
-        Ok(())
-    }
-
     /// Direct channel links (LXA-71): chanLinks between two ordinary
     /// channels.
     fn channel_links(&mut self) -> Result<()> {
@@ -684,7 +551,7 @@ impl Maker<'_> {
                 .get(&id)
                 .is_some_and(|i| handled(&i.kind) || i.kind.starts_with("cm"))
         };
-        for l in extras.clinks.iter().filter(|l| l.graph == "chanLinks") {
+        for l in wires(extras) {
             if rig_item(l.from) || rig_item(l.to) {
                 continue;
             }

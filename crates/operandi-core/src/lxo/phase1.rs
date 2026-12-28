@@ -99,6 +99,9 @@ pub(super) struct ChannelLink {
     /// The first order index when the record has one: a channel set
     /// member's position in its set (LCS-05).
     pub(super) order: Option<u32>,
+    /// The second one: its place among the inputs of a channel that takes
+    /// several.
+    pub(super) input_order: Option<u32>,
 }
 
 /// Everything besides geometry that the animation and rig import read.
@@ -307,7 +310,8 @@ fn read_item(
                 let (from_channel, b) = s.text(c)?;
                 let to = s.u32()?;
                 let (to_channel, d) = s.text(c)?;
-                let order = if s.done() { None } else { s.u32().ok() };
+                let mut index = || if s.done() { None } else { s.u32().ok() };
+                let (order, input_order) = (index(), index());
                 extras.not_utf8 += usize::from(a || b || d);
                 extras.clinks.push(ChannelLink {
                     graph,
@@ -316,6 +320,7 @@ fn read_item(
                     to,
                     to_channel,
                     order,
+                    input_order,
                 });
             }
             b"CHAN" => {
