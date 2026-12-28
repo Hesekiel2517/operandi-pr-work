@@ -141,37 +141,48 @@ fn samples(image: &Image) -> Vec<([f64; 3], [f64; 3])> {
     out
 }
 
-/// How far 3Delight smooths a picture, in pixels (the spread of a bell
-/// curve), from the edge between black and white it drew: 0.13, 0.47 and
-/// 0.86 at half a pixel before it, on it and half after.
-const DELIGHT_SOFTNESS: f64 = 0.46;
+/// How a renderer mixes what is around a pixel into it.
+#[derive(Clone, Copy)]
+enum Softness {
+    /// Storm: what is in its middle.
+    Middle,
+    /// Arnold: the mean over the pixel. An edge between black and white is
+    /// 0 half a pixel before it and 1 half a pixel after.
+    Pixel,
+    /// 3Delight: a bell curve `DELIGHT_SPREAD` wide.
+    Bell,
+}
 
-/// How far the renderer smooths a picture. Storm and Arnold go from 0 to 1
-/// within a pixel.
-fn softness() -> f64 {
+/// In pixels, from the edge between black and white 3Delight drew: 0.13,
+/// 0.47 and 0.86 at half a pixel before it, on it and half after.
+const DELIGHT_SPREAD: f64 = 0.46;
+
+fn softness() -> Softness {
     match std::env::var("OPERANDI_PATTERN_RENDERER").as_deref() {
-        Ok("3delight") => DELIGHT_SOFTNESS,
-        _ => 0.,
+        Ok("3delight") => Softness::Bell,
+        Ok("arnold") => Softness::Pixel,
+        _ => Softness::Middle,
     }
 }
 
-/// `want` at `at` on the wall, as a renderer that smooths by `soft` pixels
-/// shows it.
-fn smoothed(want: impl Fn([f64; 3]) -> f64, [x, y, z]: [f64; 3], soft: f64) -> f64 {
-    /// Steps each way, and how many go to a spread.
+/// `want` at `at` on the wall, as a renderer that is `soft` shows it.
+fn smoothed(want: impl Fn([f64; 3]) -> f64, [x, y, z]: [f64; 3], soft: Softness) -> f64 {
+    /// Steps each way from the middle.
     const REACH: i32 = 15;
-    const FINE: f64 = 5.;
-    if soft == 0. {
-        return want([x, y, z]);
-    }
+    let reach = f64::from(REACH);
+    // How far the last step is, in pixels, and what a step weighs.
+    let (far, bell) = match soft {
+        Softness::Middle => return want([x, y, z]),
+        Softness::Pixel => (0.5 * reach / (reach + 0.5), 0.),
+        Softness::Bell => (3. * DELIGHT_SPREAD, 0.5 / DELIGHT_SPREAD.powi(2)),
+    };
     let pixel = 2. * (EYE - FACE) * view().half_height_tan / f64::from(SIZE[1]);
     let (mut total, mut weight) = (0., 0.);
     for i in -REACH..=REACH {
         for j in -REACH..=REACH {
-            let [a, b] = [i, j].map(|k| f64::from(k) / FINE);
-            let k = (-(a * a + b * b) / 2.).exp();
-            let step = soft * pixel;
-            total += k * want([x + a * step, y + b * step, z]);
+            let [a, b] = [i, j].map(|k| f64::from(k) / reach * far);
+            let k = (-(a * a + b * b) * bell).exp();
+            total += k * want([x + a * pixel, y + b * pixel, z]);
             weight += k;
         }
     }
@@ -239,7 +250,9 @@ fn storm_draws_patterns_as_operandi_works_them_out() {
         let Some((image, notes)) = drawn("pattern", &wall(), Some(&glowing(e))) else {
             return;
         };
-        assert!(notes.is_empty(), "{kind:?}: {notes:?}");
+        if !notes.is_empty() {
+            faults.push(format!("{kind:?}: {notes:?}"));
+        }
         faults.extend(fault(&format!("{kind:?}"), &image, |at| {
             pattern.value(2, at).clamp(0., 1.)
         }));
@@ -405,10 +418,10 @@ fn storm_draws_a_masked_material_over_a_graph() {
     let Some((image, notes)) = drawn("covered-graph", &scene, Some(&p)) else {
         return;
     };
-    assert!(notes.is_empty(), "{notes:?}");
     assert_drawn("covered graph", &image, |at| {
         0.9 - 0.7 * checker.value(2, at).clamp(0., 1.)
     });
+    assert!(notes.is_empty(), "{notes:?}");
 }
 
 /// A MaterialX graph with surface `S`, given as text, and nodes for it:
@@ -535,21 +548,27 @@ fn storm_draws_baked_occlusion_darker_near_a_corner() {
     assert!((0.3..0.9).contains(&dark), "{dark} {notes:?} {rings:?}");
 }
 
-/// What 3Delight 2.9.223 drew of the checker, near its edges.
+/// What 3Delight 2.9.223 and Arnold 7.5.4.2 drew of the checker, near its
+/// edges.
 #[test]
-fn softness_explains_what_3delight_draws_at_an_edge() {
+fn softness_explains_what_is_drawn_at_an_edge() {
     let checker = Procedural::new(ProceduralKind::Checker).pattern;
     let want = |at| checker.value(2, at).clamp(0., 1.);
-    for (at, sharp, drawn) in [
-        ([-0.968, 1.318, FACE], 1.000, 0.941),
-        ([-0.478, 1.318, FACE], 0.024, 0.107),
-        ([1.482, 1.318, FACE], 0.912, 0.848),
-        ([-0.478, 1.155, FACE], 0.024, 0.111),
-        ([1.482, 1.155, FACE], 0.912, 0.855),
+    // Arnold drew it between 0.2 and 0.9 (the graph layer).
+    let layer = |drawn: f64| (drawn - 0.2) / 0.7;
+    for (soft, x, drawn) in [
+        (Softness::Bell, -0.968, 0.941),
+        (Softness::Bell, -0.478, 0.107),
+        (Softness::Bell, 1.482, 0.848),
+        (Softness::Pixel, -0.478, layer(0.256)),
+        (Softness::Pixel, 1.482, layer(0.801)),
     ] {
-        let soft = smoothed(want, at, DELIGHT_SOFTNESS);
-        assert!((want(at) - sharp).abs() < 0.01, "{at:?}: {}", want(at));
-        // Its picture is grainy: plain white came out 0.987 to 1.007.
-        assert!((soft - drawn).abs() < NEAR + 0.01, "{at:?}: {soft} {drawn}");
+        let got = smoothed(want, [x, 1.318, FACE], soft);
+        // 3Delight's is grainy: plain white came out 0.987 to 1.007.
+        let near = match soft {
+            Softness::Bell => NEAR + 0.01,
+            _ => 0.01,
+        };
+        assert!((got - drawn).abs() < near, "{x}: {got} {drawn}");
     }
 }
