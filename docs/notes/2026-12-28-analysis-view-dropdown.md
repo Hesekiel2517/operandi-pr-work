@@ -18,3 +18,5 @@
   match the header's others.
 - `gpu_scene.rs` `uv_seams` reads `uv_maps::current_map` (it was the first
   map, marked provisional). Test: `uv_seams_are_uv_island_borders`.
+- A Tips window page about the button, marked as news:
+  `assets/tips/17-analysis-button` (UIC-334).
