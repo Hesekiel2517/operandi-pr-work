@@ -769,6 +769,9 @@ operandi_state! {
     selection_set: Option<selection_set_dialog::SelectionSetDialog>,
     set_position: Option<set_position_dialog::PositionDialog>,
     element_state: Option<element_states_ui::ElementStateDialog>,
+    actors_ui: Box<anim::actors_bar::ActorsUi>,
+    /// Auto Fit as last saved; `None` until the first frame reads it.
+    action_preferences: Option<settings::action_preferences::ActionPreferences>,
     scale_offset: Option<scale_offset_dialog::ScaleOffsetDialog>,
     /// Boxed: this struct is moved by value, and test threads' stacks are
     /// nearly full of it.
@@ -1994,6 +1997,7 @@ impl Operandi {
             self.recover_extra_scenes(more);
             self.status = format!("Recovered {count} unsaved scenes; Save As to preserve them");
         }
+        self.report_missing_audio();
     }
     /// Recover Scene, Discard: deletes the journals that were read (never
     /// one that couldn't be read).
@@ -2795,6 +2799,7 @@ impl Operandi {
             Ok((scene, changed_materials)) => {
                 self.open_loaded(path, scene);
                 self.report_changed_materials(&changed_materials);
+                self.report_missing_audio();
             }
             Err(e) => {
                 self.status = format!("Open {}: {e}", path.display());
@@ -3175,6 +3180,7 @@ impl Operandi {
             (self.selection_set.is_some(), "Selection Set dialog"),
             (self.set_position.is_some(), "Set Position dialog"),
             (self.element_state.is_some(), "Tool State dialog"),
+            (self.actors_ui.asking(), "actor dialog"),
             (self.vertex_dialog.is_some(), "vertex dialog"),
             (self.scale_offset.is_some(), "Scale/Offset dialog"),
             (
@@ -3186,6 +3192,10 @@ impl Operandi {
             (self.set_material.is_some(), "Set Material dialog"),
             (self.align_notice.is_some(), "Align notice"),
             (self.file_error.is_some(), "file error"),
+            (
+                self.anim_ui.sound.ui.missing.is_some(),
+                "missing sound question",
+            ),
             (self.unify.is_some(), "Unify dialog"),
             (self.flip_it.is_some(), "Flip It dialog"),
             (self.kits.asking.is_some(), "kit command's dialog"),
@@ -3873,6 +3883,7 @@ impl Operandi {
         // Alt+Tab / Alt+Shift+Tab presses the raw-input hook kept.
         self.tool_set_cycle_keys(ctx);
         self.toolbar(ctx);
+        self.actors_panel(ctx);
         self.timeline_panel(ctx);
         // The workbench row along the top, when shown (LAY-82).
         self.workbench_top_bar(ctx);
@@ -3958,6 +3969,7 @@ impl Operandi {
         self.set_material_dialog(ctx);
         self.align_notice_dialog(ctx);
         self.file_error_dialog(ctx);
+        self.missing_audio_dialog(ctx);
         self.unify_dialog(ctx);
         self.usd_import_dialog(ctx);
         self.obj_import_dialog(ctx);

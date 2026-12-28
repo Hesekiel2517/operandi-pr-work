@@ -13,6 +13,8 @@ here; the timeline, graph editor and channel panel live in the app's
 - `animation.rs`: which channels hold key curves, and evaluating the pose
   at a time.
 - `anim_curve.rs`: one scalar channel over time (keys, slopes, weights).
+- `timeline_audio.rs`: the timeline's one sound (a linked WAV, Start Time,
+  Scrub, Mute; TA-xx) and finding its file again. Nothing plays it yet.
 - `time_tick.rs`: exact time. Every time is a whole number of `Tick`s and
   a frame rate is an exact fraction.
 - `anim_edit.rs` and `anim_commands.rs`: the edits (set time, key, delete,
@@ -21,6 +23,11 @@ here; the timeline, graph editor and channel panel live in the app's
 - `channel_lock.rs` (locked channels, refused in core) and
   `channel_menu_edits.rs` (Remove Value, Select Input/Output Items, Paste's
   kind rule): the Channels panel's row menu edits.
+- `actors/`: actors and their actions (AA-xx). `Animation::channels` always
+  holds what plays now; an action keeps its own copy of what it changes and
+  `parked` keeps the scene keys it hides. `play.rs` keeps the two equal:
+  change actors only through `change`, and `settle` moves edits into the
+  active action after every recorded step.
 - `channel_sets.rs`, `channel_state.rs`, `layer_channels.rs`,
   `transform_channel.rs`, `anim_camera_channels.rs`: smaller pieces named
   after what they do.

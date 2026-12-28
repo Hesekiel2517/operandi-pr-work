@@ -7,7 +7,7 @@ point outward along its own normal, like air filling a balloon.
 ## How to use
 
 1. Select the mesh you want to sculpt.
-2. Click **Inflate** in the **Sculpt** tab (in the Brush tool set).
+2. Click **Inflate** in the **Sculpt Tools** tab (in the Brush tool set).
 3. Press on the mesh and drag. Curved areas swell from the inside; on a
    flat area it lifts the surface like Push. A click without dragging
    changes nothing: the brush starts once the pointer has moved a little.
@@ -33,8 +33,8 @@ change **Offset Amount** (with **Offset Mode** on **Adaptive**).
 | **Continuous Stroke** | Joins the dabs into a solid line even with a large step. | Off |
 | **Curve Constraint** | Guides strokes along a curve. Only **None** works for now. | None |
 | **Paint Mode**, **Set Color**, **Color**, **Alpha** | Greyed: they work on image maps, which Operandi doesn't sculpt yet. | |
-| **Lock Borders** | Points on open edges never move. The same switch as in the Sculpt tab. | Off |
-| **Lock Corners** | Border points used by only one polygon never move. Also in the Sculpt tab. | On |
+| **Lock Borders** | Points on open edges never move. The same switch as in the Sculpt Tools tab. | Off |
+| **Lock Corners** | Border points used by only one polygon never move. Also in the Sculpt Tools tab. | On |
 
 The **Smooth Brush** section (**Hard Brush** with the hard tip) sets the
 brush tip:
@@ -56,5 +56,6 @@ brush tip:
 
 ## Related
 
+- [Sculpting basics](basics.md)
 - [Move brush](move-brush.md)
 - [Multiresolution](multiresolution.md)
