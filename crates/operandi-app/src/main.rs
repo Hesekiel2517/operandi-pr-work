@@ -769,6 +769,9 @@ operandi_state! {
     selection_set: Option<selection_set_dialog::SelectionSetDialog>,
     set_position: Option<set_position_dialog::PositionDialog>,
     element_state: Option<element_states_ui::ElementStateDialog>,
+    actors_ui: Box<anim::actors_bar::ActorsUi>,
+    /// Auto Fit as last saved; `None` until the first frame reads it.
+    action_preferences: Option<settings::action_preferences::ActionPreferences>,
     scale_offset: Option<scale_offset_dialog::ScaleOffsetDialog>,
     /// Boxed: this struct is moved by value, and test threads' stacks are
     /// nearly full of it.
@@ -3177,6 +3180,7 @@ impl Operandi {
             (self.selection_set.is_some(), "Selection Set dialog"),
             (self.set_position.is_some(), "Set Position dialog"),
             (self.element_state.is_some(), "Tool State dialog"),
+            (self.actors_ui.asking(), "actor dialog"),
             (self.vertex_dialog.is_some(), "vertex dialog"),
             (self.scale_offset.is_some(), "Scale/Offset dialog"),
             (
@@ -3879,6 +3883,7 @@ impl Operandi {
         // Alt+Tab / Alt+Shift+Tab presses the raw-input hook kept.
         self.tool_set_cycle_keys(ctx);
         self.toolbar(ctx);
+        self.actors_panel(ctx);
         self.timeline_panel(ctx);
         // The workbench row along the top, when shown (LAY-82).
         self.workbench_top_bar(ctx);

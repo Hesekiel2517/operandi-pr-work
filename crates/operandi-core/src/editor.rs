@@ -143,6 +143,9 @@ pub struct Editor {
     pub symmetry_unpaired: Vec<u32>,
     /// The setting Toggle Symmetry turns back on (the last one before Off).
     pub symmetry_resume: Option<crate::Symmetry>,
+    /// AA-30 Auto Fit: making an action active sets the current range to
+    /// its keys. An app preference for every scene, not scene data.
+    pub action_auto_fit: bool,
     /// Interactive Pen options, kept between Pen sessions.
     pub pen_options: crate::PenOptions,
     /// Solid Sketch options, kept between sessions (spec Q18).
