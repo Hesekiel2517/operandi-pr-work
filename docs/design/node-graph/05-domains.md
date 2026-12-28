@@ -700,22 +700,27 @@ give the same result from the same values.
   with its interface inputs and outputs (Sylvain, 2026-12-13, Q32); imported
   node graphs open as groups. A group input's own value is the interface
   input's value.
+  - **NG-311b** **A Node Material's graph on the shared level** (plan 3.6
+    step 2; Sylvain, 2026-12-28). It has the rig's look, navigation and
+    selection. A node lists the inputs that are wired or that the graph
+    sets; the side panel lists the others with their defaults. A node the
+    file gives no place is laid out beside the placed ones. View only
+    until values, wires and moves can be edited here.
   - **NG-311a** **Going into a group on a Node Material graph** (plan
     3.2, first part; Sylvain, 2026-12-25). The graph stays read only.
     - A **group node** of an imported Blender graph, and each **MaterialX
       nodegraph** the material reaches, shows as **one closed group
       card**: drawn like a closed rig group (▸ before its name, the
-      double contour, the go-in mark, NG-81), with an input for each
-      wire coming in and an output for each wire going out. A
-      nodegraph's own nodes no longer show beside the others.
-    - Port names on a nodegraph card: an output is named by the inside
-      node it comes from (`m`, or `m.<output>` when that output isn't
-      `out`); an input by the inside node and input it feeds (`m.in1`).
+      double contour, the go-in mark, NG-81). A nodegraph's own nodes no
+      longer show beside the others.
+    - A nodegraph card shows **the group's own inputs and outputs**, all
+      of them, by the names MaterialX saves (Sylvain, 2026-12-28; before,
+      the names of the nodes inside).
     - **Going in** (double-click the go-in mark, NG-153) shows only the
       group's nodes. A Blender group shows its own Group Input and Group
-      Output nodes; a nodegraph gets a **Group Input** node for the wires
-      coming in and a **Group Output** node for the wires going out,
-      with the same port names as its card. A group inside a group opens
+      Output nodes; a nodegraph gets a **Group Input** and a **Group
+      Output** node, either side of its nodes, with the same port names
+      as its card. A group inside a group opens
       the same way.
     - The trail adds the group's name (`Scene › Wood › Grain › NG`);
       Ctrl+Up and the trail go back out (NG-153). Its level address is
