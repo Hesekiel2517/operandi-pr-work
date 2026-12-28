@@ -10,9 +10,15 @@ use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::channels::{self, Target};
 use operandi_core::kit_folder::{FoundKit, KitState};
+use operandi_core::kits::kit_material_map::MaterialMap;
 use operandi_core::kits::kit_properties::{ButtonDecl, FieldDecl, ITEMS, Place, SectionDecl};
 use operandi_core::kits::kit_setting_rows::{self, SettingDecl};
 use serde_json::Value;
+
+struct MaterialContext {
+    args: String,
+    tag: Option<String>,
+}
 
 /// A section of a kit that is on and shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,10 +40,12 @@ impl KitSection {
     #[cfg(test)]
     pub(crate) fn describe(&self) -> String {
         let d = &self.decl;
-        let fields = d
-            .fields
-            .iter()
-            .map(|f| f.channel.as_ref().or(f.setting.as_ref()));
+        let fields = d.fields.iter().map(|f| {
+            f.channel
+                .as_ref()
+                .or(f.setting.as_ref())
+                .or(f.material.as_ref())
+        });
         let fields: Vec<&str> = fields.flatten().map(String::as_str).collect();
         let buttons: Vec<&str> = d.buttons.iter().map(|b| b.command.as_str()).collect();
         format!(
@@ -199,6 +207,20 @@ impl Operandi {
         self.kit_sections(ui, &here, None);
     }
 
+    /// The renderer's raw map is edited through Material Ref (UIC-125).
+    pub(crate) fn has_material_map(
+        &self,
+        renderer: &operandi_core::kit_render::KitRenderer,
+        setting: &operandi_core::kit_render::RendererSetting,
+    ) -> bool {
+        MaterialMap::accepts(setting)
+            && self.kit_ui.sections.iter().any(|s| {
+                s.kit == renderer.kit_id
+                    && s.decl.renderer.as_ref() == Some(&renderer.id)
+                    && s.decl.material_map.as_ref() == Some(&setting.key)
+            })
+    }
+
     /// Read the layer the panel is drawing, even when the active item is unrelated.
     pub(crate) fn kit_material_sections(
         &mut self,
@@ -218,13 +240,14 @@ impl Operandi {
         if here.is_empty() {
             return;
         }
-        let args = self.material_arguments(layer);
-        ui.push_id(("kit-material", renderer.clone(), &args), |ui| {
-            self.kit_sections(ui, &here, Some(&args));
+        let context = self.material_context(layer);
+        ui.push_id(("kit-material", renderer.clone(), &context.args), |ui| {
+            self.kit_sections(ui, &here, Some(&context));
         });
     }
 
-    fn material_arguments(&self, layer: operandi_core::shader_tree::NodeId) -> String {
+    fn material_context(&self, layer: operandi_core::shader_tree::NodeId) -> MaterialContext {
+        let mut exact = None;
         let mut args = format!(" layer:{layer}");
         if let Some((group, tag)) = self
             .editor
@@ -236,12 +259,18 @@ impl Operandi {
             if let Some(tag) = tag.filter(|s| !s.contains(char::is_control)) {
                 args.push_str(" tag:");
                 args.push_str(&quoted(tag));
+                exact = Some(tag.to_owned());
             }
         }
-        args
+        MaterialContext { args, tag: exact }
     }
 
-    fn kit_sections(&mut self, ui: &mut Ui, sections: &[KitSection], material: Option<&str>) {
+    fn kit_sections(
+        &mut self,
+        ui: &mut Ui,
+        sections: &[KitSection],
+        material: Option<&MaterialContext>,
+    ) {
         if sections.is_empty() {
             return;
         }
@@ -250,16 +279,30 @@ impl Operandi {
                 let label = &section.decl.label;
                 form::rows::section_keyed(ui, &section.key(""), label, false, |ui| {
                     ui.spacing_mut().item_spacing.y = form::layout::panel::ROW_GAP;
-                    for field in &section.decl.fields {
-                        match &field.setting {
-                            Some(key) => self.kit_section_setting(ui, section, field, key),
-                            None => self.kit_section_channel(ui, section, field),
+                    if let Some(key) = &section.decl.material_map {
+                        self.kit_material_fields(
+                            ui,
+                            section,
+                            key,
+                            material.and_then(|m| m.tag.as_deref()),
+                        );
+                    } else {
+                        for field in &section.decl.fields {
+                            match &field.setting {
+                                Some(key) => self.kit_section_setting(ui, section, field, key),
+                                None => self.kit_section_channel(ui, section, field),
+                            }
                         }
                     }
                     if !section.decl.buttons.is_empty() {
                         ui.horizontal_wrapped(|ui| {
                             for button in &section.decl.buttons {
-                                self.kit_section_button(ui, section, button, material);
+                                self.kit_section_button(
+                                    ui,
+                                    section,
+                                    button,
+                                    material.map(|m| m.args.as_str()),
+                                );
                             }
                         });
                     }
@@ -269,6 +312,80 @@ impl Operandi {
         // The Preferences window does this too while it is open.
         let pressed = ui.input(|i| i.pointer.any_down());
         self.keep_kit_setting_edits(pressed);
+    }
+
+    /// UIC-125/126: same controls as item fields. Keep unavailable rows
+    /// in place and tell the user why there is no safe edit target.
+    fn kit_material_fields(
+        &mut self,
+        ui: &mut Ui,
+        section: &KitSection,
+        key: &str,
+        tag: Option<&str>,
+    ) {
+        let map = MaterialMap::read(&self.editor.scene.render, &section.kit, key, tag);
+        let mut checks = std::collections::BTreeMap::new();
+        let mut change = None;
+        for field in &section.decl.fields {
+            let Some(row) = field.row() else { continue };
+            // A broken map blocks edits. For one bad field, show the default
+            // without writing it back or using it to enable dependent rows.
+            let mut look = row.field();
+            let shown = map.as_ref().ok().and_then(|map| match map.value(&row) {
+                Ok(value) => Some(value),
+                Err(why) => {
+                    look.hint = Some(format!(
+                        "{why}. Showing the default. Edit this field to replace the saved value."
+                    ));
+                    None
+                }
+            });
+            let disabled = field.enabled_by.as_deref().and_then(|condition| {
+                let name = condition.strip_prefix('!').unwrap_or(condition);
+                let required = !condition.starts_with('!');
+                (checks.get(name).copied() != Some(required))
+                    .then_some("Disabled by another material option")
+            });
+            let why = map.as_ref().err().map(String::as_str).or(disabled);
+            if why.is_none()
+                && let Some(on) = shown.as_ref().and_then(Value::as_bool)
+            {
+                checks.insert(row.key.clone(), on);
+            }
+            let (response, next) = ui
+                .push_id(&row.key, |ui| {
+                    ui.gated_ui(why, |ui| field_row(ui, &look, shown.clone(), &[]))
+                        .inner
+                })
+                .inner;
+            self.form_rects.insert(section.key(&row.key), response.rect);
+            // A fresh gesture for every press, including a second drag on
+            // the same row, even if the release didn't change the value.
+            let memo = response.id.with("material-drag");
+            let down = ui.input(|i| i.pointer.any_down());
+            if !down || ui.input(|i| i.pointer.any_pressed()) {
+                ui.data_mut(|d| d.remove::<u64>(memo));
+            }
+            if why.is_none()
+                && let Some(next) = next.map(|v| in_range(&row, v))
+                && Some(&next) != shown.as_ref()
+            {
+                let gesture = ui.data_mut(|d| {
+                    *d.get_temp_mut_or_insert_with(memo, crate::colour_field::next_gesture)
+                });
+                change = Some((row, next, gesture));
+            }
+        }
+        if let (Ok(map), Some((row, next, gesture))) = (map, change) {
+            match map.edit(&self.editor.scene.render, &row, &next) {
+                Ok(settings) => {
+                    let previous = self.editor.history.undo_fold.replace(gesture);
+                    self.run(Command::SetRenderSettings(settings));
+                    self.editor.history.undo_fold = previous;
+                }
+                Err(why) => form::rows::note(ui, &why),
+            }
+        }
     }
 
     /// A row for a channel of the active item.

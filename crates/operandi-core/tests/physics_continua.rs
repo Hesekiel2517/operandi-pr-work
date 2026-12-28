@@ -462,3 +462,46 @@ fn a_position_based_sand_block_falls_saves_and_undoes() {
     );
     assert!(points.iter().all(|p| p.is_finite() && p.y > -1.0e-3));
 }
+
+/// `operandi.physics.points` reads a simulated block's points and values
+/// at a frame; `operandi.physics.rules` lists the rules that change it.
+#[test]
+fn points_and_rules_read_one_simulated_item() {
+    let (mut e, block) = simulated("sand");
+    let top = answer(
+        &mut e,
+        &format!("operandi.physics.points item:{block} frame:1 limit:0"),
+    );
+    let end = answer(
+        &mut e,
+        &format!("operandi.physics.points item:{block} frame:12 every:5 limit:3"),
+    );
+    let count = end["count"].as_u64().unwrap();
+    assert!(count > 10, "{end}");
+    assert_eq!(end["listed"], 3);
+    assert_eq!(end["points"].as_array().unwrap().len(), 3);
+    assert_eq!(top["points"].as_array().unwrap().len(), 0);
+    let y = |v: &Value| v["mean"][1].as_f64().unwrap_or_else(|| panic!("{v}"));
+    assert!(y(&end) < y(&top), "the sand falls: {top} {end}");
+    let point = &end["points"][0];
+    assert_eq!(point["position"].as_array().unwrap().len(), 3);
+    assert!(end["bounds"]["min"][1].as_f64().unwrap() >= -0.01);
+    assert!(
+        err(
+            &mut e,
+            &format!("operandi.physics.points item:{block} every:0")
+        )
+        .contains("every")
+    );
+
+    ok(
+        &mut e,
+        &format!("operandi.physics.rule.add target:{block} set:vy to:0"),
+    );
+    ok(&mut e, "operandi.physics.rule.add set:vx to:0");
+    let rules = answer(&mut e, &format!("operandi.physics.rules item:{block}"));
+    let rules = rules["rules"].as_array().unwrap();
+    assert_eq!(rules.len(), 1, "{rules:?}");
+    assert_eq!(rules[0]["set"], "vy");
+    assert_eq!(rules[0]["index"], 1);
+}

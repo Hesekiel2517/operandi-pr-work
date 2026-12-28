@@ -23,7 +23,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .quiet()
         .operandi()
         .example("operandi.selection.query"),
-    // CV-03 / UIC-66: Alt+Shift+Space (Space's old job before Mini
+    // CV-03 / UIC-66: Ctrl+Shift+Space (Space's old job before Mini
     // Properties). The mode argument isn't supported yet.
     script("select.nextMode", Selection, "Switches to the next selection mode (Vertices, Edges, Polygons).")
         .args(&[opt("mode", INT, N, None)])

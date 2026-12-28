@@ -480,7 +480,7 @@ pub fn point_transforms(mesh: &Mesh) -> Vec<DMat4> {
 
 // Replica Id is a numeric vertex map, so all stored ids must be exactly
 // representable as f64 and within the range accepted by the reader.
-const REPLICA_ID_LIMIT: u64 = 1 << 53;
+pub(super) const REPLICA_ID_LIMIT: u64 = 1 << 53;
 
 /// Each point's instance id. Without an [`ID_MAP`] the id is the point's
 /// index (scenes from before stable ids evaluate as they did). With one, a
@@ -535,7 +535,7 @@ pub fn with_ids(mesh: &Mesh) -> Option<Mesh> {
     Some(out)
 }
 
-fn id_map(points: std::collections::BTreeMap<u32, Vec<f64>>) -> TypedMap {
+pub(super) fn id_map(points: std::collections::BTreeMap<u32, Vec<f64>>) -> TypedMap {
     TypedMap {
         kind: "weight1".into(),
         dimension: 1,
@@ -1608,7 +1608,7 @@ static BOXED_MEMO: std::sync::Mutex<Option<BoxedMemo>> = std::sync::Mutex::new(N
 // ---------------------------------------------------------- making one
 
 /// A new empty item named `name` (a template for the three items).
-fn blank(template: &Item, id: u64, name: String) -> crate::Item {
+pub(super) fn blank(template: &Item, id: u64, name: String) -> crate::Item {
     let mut i = template.clone();
     i.id = id;
     i.name = name;
@@ -1696,87 +1696,6 @@ pub(crate) fn add(
     rep.replicator = Some(Box::new(Replicator {
         point_source: cloud_id,
         prototype,
-        ..Default::default()
-    }));
-    scene.items.extend([group, cloud_item, rep]);
-    Ok(rep_id)
-}
-
-/// RP-7 Mesh Paint Replica: one Replicator for a stroke's copies
-/// (`placed`: the background mesh each copy shows and its world matrix),
-/// named after the first background mesh. With several, the cloud records
-/// which one each point shows. Symmetry adds each copy's mirror.
-pub(crate) fn add_painted(
-    scene: &mut Scene,
-    sources: &[u64],
-    placed: &[(u64, DMat4)],
-    symmetry: crate::Symmetry,
-    target: u64,
-    ids: &mut crate::duplicate_items::Ids,
-) -> Result<u64> {
-    let first = *sources.first().ok_or(NOTHING_TO_REPLICATE)?;
-    let proto = scene.item(first).ok_or(NOTHING_TO_REPLICATE)?.clone();
-    let target_world = scene.world_matrix(target)?;
-    let mirror = symmetry.normal().map(|n| {
-        let outer = DMat3::from_cols(n * n.x, n * n.y, n * n.z);
-        let reflect = DMat4::from_mat3(DMat3::IDENTITY - 2. * outer);
-        let shift = DMat4::from_translation(n * (2. * symmetry.offset));
-        target_world * shift * reflect * target_world.inverse()
-    });
-    let mut places: Vec<(usize, DMat4)> = Vec::new();
-    for &(source, m) in placed {
-        let index = sources.iter().position(|s| *s == source).unwrap_or(0);
-        places.push((index, m));
-        if let Some(r) = mirror {
-            places.push((index, r * m));
-        }
-    }
-    if places.len() > MAX_COPIES {
-        return Err(format!("Too many copies ({})", places.len()));
-    }
-    let transforms: Vec<Transform> = places
-        .iter()
-        .map(|(_, m)| crate::duplicate_items::local_transform(DMat4::IDENTITY, *m))
-        .collect::<Result<_>>()?;
-    let mut cloud_mesh = cloud(&transforms);
-    if sources.len() > 1 {
-        cloud_mesh.attributes.typed_maps.insert(
-            MEMBER_MAP.into(),
-            TypedMap {
-                kind: "weight1".into(),
-                dimension: 1,
-                zero_default: false,
-                points: places
-                    .iter()
-                    .enumerate()
-                    .map(|(v, (i, _))| (v as u32, vec![*i as f64]))
-                    .collect(),
-                corners: Vec::new(),
-            },
-        );
-    }
-    let group_id = ids.take()?;
-    let cloud_id = ids.take()?;
-    let rep_id = ids.take()?;
-    let group_name = scene.free_name(&format!("{} Instancer", proto.name));
-    let mut group = blank(&proto, group_id, group_name);
-    group.locator = Some(crate::locator::LocatorKind::Group);
-    let cloud_name = scene.free_name(&format!("{} (Point Cloud)", proto.name));
-    let mut cloud_item = blank(&proto, cloud_id, cloud_name);
-    cloud_item.mesh = cloud_mesh.into();
-    cloud_item.parent = Some(group_id);
-    cloud_item.visible = false;
-    let rep_name = scene.free_name(&format!("{} (Instancer)", proto.name));
-    let mut rep = blank(&proto, rep_id, rep_name);
-    rep.parent = Some(group_id);
-    rep.replicator = Some(Box::new(Replicator {
-        point_source: cloud_id,
-        prototype: first,
-        members: if sources.len() > 1 {
-            sources.to_vec()
-        } else {
-            Vec::new()
-        },
         ..Default::default()
     }));
     scene.items.extend([group, cloud_item, rep]);

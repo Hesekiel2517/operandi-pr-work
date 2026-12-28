@@ -383,3 +383,30 @@ fn middle_click_unloads_and_either_button_loads_the_mesh_again() {
     assert!(app.editor.scene == before);
     assert_eq!(app.editor.history.undo.len(), steps);
 }
+
+#[test]
+fn collapsed_group_highlights_selected_child() {
+    use crate::tree_list::Selected;
+
+    let mut a = Operandi::empty();
+    a.run(Command::NewMesh);
+    let child = a.editor.scene.active().unwrap().id;
+    a.run(Command::ParentToGroupLocator);
+    let group = item(&a, child).parent.unwrap();
+    a.collapsed_items.insert(group);
+    a.run(Command::SelectItems(vec![child]));
+    let key = ItemKey::Item(a.scenes.active_tab().id, group);
+    let lit = |app: &Operandi| {
+        let rows = app.item_rows();
+        let row = rows.iter().find(|row| row.key == key).unwrap();
+        // Selected rows are what a drag takes along: never the group.
+        assert_eq!(row.selected, Selected::No);
+        row.ancestor_highlight
+    };
+    assert!(lit(&a));
+    a.collapsed_items.remove(&group);
+    assert!(!lit(&a));
+    a.collapsed_items.insert(group);
+    a.run(Command::SelectItems(vec![]));
+    assert!(!lit(&a));
+}

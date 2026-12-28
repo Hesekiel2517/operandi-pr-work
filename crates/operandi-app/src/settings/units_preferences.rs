@@ -260,7 +260,31 @@ impl crate::Operandi {
     ) -> Option<glam::DVec3> {
         let p = self.camera.plane_point(pos, r, plane, center)?;
         let step = self.rounding_step_at(p, r);
-        Some(rounded_on_plane(p, plane, center, step))
+        Some(match self.camera.turned() {
+            // The grid's lines run along the work plane's axes.
+            Some(turned) => turned.to_world(rounded_on_plane(
+                turned.numbers_of(p),
+                plane,
+                turned.numbers_of(center),
+                step,
+            )),
+            None => rounded_on_plane(p, plane, center, step),
+        })
+    }
+    /// `work_point` on the plane through `center` with world normal
+    /// `normal`. One that isn't a plane of this view's axes (drawn in a
+    /// turned view, continued in another) gives the point unrounded.
+    pub(crate) fn work_point_along(
+        &self,
+        pos: eframe::egui::Pos2,
+        r: eframe::egui::Rect,
+        normal: glam::DVec3,
+        center: glam::DVec3,
+    ) -> Option<glam::DVec3> {
+        match (0..3).find(|&plane| self.camera.plane_normal(plane) == normal) {
+            Some(plane) => self.work_point(pos, r, plane, center),
+            None => self.camera.normal_point(pos, r, normal, center),
+        }
     }
     /// Coordinate Rounding's step at world point `p`; `None` when it is off.
     pub(crate) fn rounding_step_at(&self, p: glam::DVec3, r: eframe::egui::Rect) -> Option<f64> {

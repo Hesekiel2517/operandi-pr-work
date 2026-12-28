@@ -346,7 +346,7 @@ impl Operandi {
 }
 
 impl Operandi {
-    /// `select.nextMode` / Select Next Mode (Alt+Shift+Space by default, UIC-66):
+    /// `select.nextMode` / Select Next Mode (Ctrl+Shift+Space by default, UIC-66):
     /// Vertices → Edges → Polygons → Vertices; Items goes to Vertices.
     pub(crate) fn select_next_mode(&mut self) {
         self.run(Command::Mode(match self.editor.scene.selection.mode {

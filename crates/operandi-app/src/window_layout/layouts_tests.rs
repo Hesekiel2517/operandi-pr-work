@@ -700,18 +700,21 @@ fn lay40_view_cameras_survive_restart_and_layout_switching() {
         (center, zoom)
     );
     reopened.activate_view(view);
-    assert_eq!(reopened.camera, front);
+    // The angle and zoom are the default ones after a restart; the view
+    // type stays (view_home.rs).
+    assert_eq!(reopened.camera, front.at_home());
+    assert_eq!(reopened.camera.view, camera::View::Front);
 
     reopened.execute("layout.restore Model");
     let [left, right]: [u32; 2] = reopened.views.viewports().try_into().unwrap();
     reopened.activate_view(left);
-    assert_eq!(reopened.camera, perspective);
+    assert_eq!(reopened.camera, Camera::default());
     assert_eq!(
         reopened.display.settings.active.style,
         view_display::Style::Wireframe
     );
     reopened.activate_view(right);
-    assert_eq!(reopened.camera, top);
+    assert_eq!(reopened.camera, top.at_home());
 }
 
 /// A layout saved by an older build whose Maximise had scaled a

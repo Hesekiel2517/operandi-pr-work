@@ -218,11 +218,7 @@ impl Writer<'_> {
             sets: &key.2,
             locators: &locators,
         };
-        let surface = crate::materialx::saved::surface(
-            self.scene,
-            &ctx,
-            self.tree.evaluate(&ctx).principled(),
-        );
+        let surface = self.tree.evaluate(&ctx).principled();
         Some(self.material(surface, &key.0))
     }
 

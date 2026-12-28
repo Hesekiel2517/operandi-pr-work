@@ -124,7 +124,8 @@ impl From<&Camera> for ViewCamera {
     fn from(camera: &Camera) -> Self {
         Self {
             view: camera.view,
-            target: camera.target,
+            // The view's own numbers: it opens in a scene with another plane.
+            target: camera.own_target(),
             distance: camera.distance,
             yaw: camera.yaw,
             pitch: camera.pitch,
@@ -172,6 +173,20 @@ pub(super) fn camera_from_slot(slot: &Slot) -> Camera {
         lock: saved.locked.then(Default::default),
         ..Camera::default()
     }
+}
+
+/// At launch a saved 3D view opens at the default look for its type, not
+/// where it was left (view_home.rs).
+pub(super) fn views_open_at_home(frame: &mut Frame) {
+    frame.each_slot_mut(&mut |slot| {
+        if slot.kind != VIEW_3D || slot.settings["camera"].is_null() {
+            return;
+        }
+        let home = ViewCamera::from(&camera_from_slot(slot).at_home());
+        if let Ok(value) = serde_json::to_value(home) {
+            slot.settings["camera"] = value;
+        }
+    });
 }
 
 #[derive(Deserialize, Serialize)]
@@ -724,6 +739,12 @@ impl Operandi {
     pub(super) fn start_layouts(&mut self) {
         let folder = self.layouts_folder();
         self.layouts = Layouts::read(&shipped(), Some(&folder));
+        for doc in self.layouts.list.iter_mut().filter_map(|e| e.user.as_mut()) {
+            views_open_at_home(&mut doc.frame);
+            for window in &mut doc.windows {
+                views_open_at_home(&mut window.frame);
+            }
+        }
         // The toolbox forms' user copies sit in the same Layouts folder
         // (LAY-87).
         let forms = crate::toolbox_form::shipped_store(Some(&folder));

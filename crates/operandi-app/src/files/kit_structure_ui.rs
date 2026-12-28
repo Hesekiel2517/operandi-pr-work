@@ -553,6 +553,10 @@ mod tests {
     #[test]
     fn file_import_reads_the_tree_shows_the_panel_and_imports_the_picks() {
         use std::os::unix::fs::PermissionsExt;
+        // Turning a kit on replaces the kit tables of the whole process.
+        let _turn = crate::render_kit_tests::TABLE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let root =
             std::env::temp_dir().join(format!("operandi-structure-ui-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);

@@ -17,11 +17,13 @@
 //!
 //! The manifest is strict: an unknown field is refused, so a typo shows
 //! up when the kit is loaded rather than as a part that silently does
-//! nothing. A kit written for a newer contract is refused with a message
+//! nothing. An installed kit leaves out just the command, panel or other
+//! interface part with the mistake (`kit_partial.rs`). A kit written for a newer contract is refused with a message
 //! saying which Operandi it needs, never half-loaded.
 use crate::Result;
 use crate::kits::kit_command_needs::Needs;
 use crate::kits::kit_commands::Effect;
+use crate::kits::kit_partial::Partial;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
@@ -1117,7 +1119,7 @@ impl KitManifest {
 
     /// An API 4 kit's manifest: its `[kit]` and the tables it shares with
     /// API 1–3, read and checked as theirs are.
-    pub(super) fn with_parts(kit: KitInfo, mut parts: toml::Table) -> Result<Self> {
+    pub(super) fn with_parts(kit: &KitInfo, mut parts: toml::Table) -> Result<Self> {
         // The strict reader needs a [kit]; the caller already read the real one.
         let stand_in = toml::toml! {
             id = "kit"
@@ -1130,17 +1132,37 @@ impl KitManifest {
         let mut manifest: Self = toml::Value::Table(parts)
             .try_into()
             .map_err(|e: toml::de::Error| format!("{MANIFEST_FILE}: {}", e.message()))?;
-        manifest.kit = kit;
+        manifest.kit = kit.clone();
         manifest.check()?;
         Ok(manifest)
     }
 
+    /// Read an installed kit's `<dir>/kit.toml`, leaving out the parts with
+    /// a mistake (`kit_partial.rs`).
+    pub fn read_installed(dir: &Path) -> Result<Partial> {
+        let text = Self::read_text(dir)?;
+        let table: toml::Table =
+            toml::from_str(&text).map_err(|e| format!("{MANIFEST_FILE}: {}", e.message()))?;
+        if let Some(kit) = table.get("kit") {
+            refuse_newer(kit, KIT_API_VERSION)?;
+        }
+        super::kit_partial::read(table, |table| {
+            let manifest: Self = toml::Value::Table(table)
+                .try_into()
+                .map_err(|e: toml::de::Error| format!("{MANIFEST_FILE}: {}", e.message()))?;
+            manifest.check()?;
+            Ok(manifest)
+        })
+    }
+
+    fn read_text(dir: &Path) -> Result<String> {
+        let path = dir.join(MANIFEST_FILE);
+        std::fs::read_to_string(&path).map_err(|e| format!("Can't read {}: {e}", path.display()))
+    }
+
     /// Read and check `<dir>/kit.toml`.
     pub fn read(dir: &Path) -> Result<Self> {
-        let path = dir.join(MANIFEST_FILE);
-        let text = std::fs::read_to_string(&path)
-            .map_err(|e| format!("Can't read {}: {e}", path.display()))?;
-        Self::parse(&text)
+        Self::parse(&Self::read_text(dir)?)
     }
 
     /// A `[[menu]]` command or `[[panel.button]]` line: the kit's own
@@ -1473,7 +1495,7 @@ impl KitManifest {
         Ok(())
     }
 
-    fn check(&self) -> Result<()> {
+    pub(super) fn check(&self) -> Result<()> {
         let k = &self.kit;
         k.check_metadata()?;
         let api2 = self.python.is_some()

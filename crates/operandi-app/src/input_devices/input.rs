@@ -312,9 +312,6 @@ const ADDED_LATER: &[&str] = &[
     crate::pie_menu::SHADING_LINE,
     crate::pie_menu::TOGGLES_LINE,
     crate::pie_menu::INACTIVE_LINE,
-    // Ctrl+` (Jason, 2026-12-22): an old map holding it for the Layouts
-    // pie keeps it there.
-    crate::form_editor::dynamic::OPEN_LINE,
     "Action Center Automatic",
     "Action Center Origin",
     "Action Center Selection",
@@ -528,7 +525,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     // CV-03 / UIC-66: Space opens Mini Properties by default; both are
     // remappable (Jason, 2026-11-30), e.g. Space for Select Next Mode.
     (crate::mini_properties::ACTION, "Space"),
-    ("Select Next Mode", "Alt+Shift+Space"),
+    // Not Alt+Shift+Space, the window menu key on Windows (#2597).
+    ("Select Next Mode", "Ctrl+Shift+Space"),
     // Items and back to the last component mode (space_mode_keys.rs).
     (
         crate::input_devices::space_mode_keys::TOGGLE_ACTION,
@@ -845,10 +843,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (crate::pie_menu::INACTIVE_LINE, "Ctrl+6"),
     // Layouts stage 2 (UIC-18, LAY-32): "Ctrl" is the real Control key on
     // macOS (Cmd+Shift+Tab and Cmd+` are the system's). Jason, 2026-12-22:
-    // the Layouts pie moves to Ctrl+Alt+` and Ctrl+` opens the Dynamic
-    // Toolbox beside the pointer (form_editor_dynamic.rs).
+    // the Layouts pie moves to Ctrl+Alt+`. The Dynamic Toolbox has no key
+    // of its own: holding Space opens it (space_hold.rs; Jason, 2026-12-27).
     (crate::pie_menu::LAYOUTS_LINE, "Ctrl+Alt+`"),
-    (crate::form_editor::dynamic::OPEN_LINE, "Ctrl+`"),
+    (crate::form_editor::dynamic::OPEN_LINE, ""),
     // The Windows pie (window_pie.rs): Option+Space, as Leo asked
     // (2026-11-29). Deviates from UIC-63, which gives Alt+Space to the
     // quick-access popover (not built yet); WIN-PIE-Q2 asks the maintainer.
@@ -1060,6 +1058,11 @@ fn migrate_version_1(bytes: Option<Vec<u8>>) -> std::collections::BTreeMap<Strin
         && stored.get("Layout Switcher").map(String::as_str) == Some("Ctrl+Shift+Tab")
     {
         stored.insert("Layout Switcher".into(), String::new());
+    }
+    // Select Next Mode moved off Alt+Shift+Space, the Windows window menu
+    // (#2597): a map saved with the old factory key takes the new one.
+    if stored.get("Select Next Mode").map(String::as_str) == Some("Alt+Shift+Space") {
+        stored.remove("Select Next Mode");
     }
     // Tweak was renamed Element Move (Jason, 2026-11-06): a saved map keeps
     // its binding under the new name.

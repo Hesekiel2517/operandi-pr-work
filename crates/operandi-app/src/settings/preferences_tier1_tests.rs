@@ -407,9 +407,10 @@ fn rollover_colours_by_polygon_kind() {
     assert_eq!(viewport::polygon_rollover(&cube, 2), red);
     assert_eq!(viewport::polygon_rollover(&cube, 0), viewport::ROLLOVER);
     assert_eq!(viewport::polygon_rollover(&cube, 1), viewport::ROLLOVER);
-    // Falloff weights run from Cool to Warm.
-    assert_eq!(viewport::falloff_weight(0.), viewport::FALLOFF_COOL);
-    assert_eq!(viewport::falloff_weight(1.), viewport::FALLOFF_WARM);
+    // Falloff weights run from Cool to Warm: the mesh and selection
+    // colours until set.
+    assert_eq!(viewport::falloff_weight(0.), viewport::solid());
+    assert_eq!(viewport::falloff_weight(1.), viewport::selection());
     theme::set_overrides(&Default::default());
 }
 
