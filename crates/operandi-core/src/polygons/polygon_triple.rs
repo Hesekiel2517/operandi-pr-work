@@ -701,7 +701,7 @@ impl Editor {
             .active()
             .filter(|item| item.is_mesh())
             .ok_or("Select a mesh before Triple")?;
-        if !self.scene.shows(item) {
+        if !self.scene.shows_to_edit(item) {
             return Err("Show the mesh before Triple".into());
         }
         let selected = &self.scene.selection.faces;

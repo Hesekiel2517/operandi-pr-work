@@ -32,6 +32,13 @@ here; the timeline, graph editor and channel panel live in the app's
   (AL-xx). `curve_mix.rs`: what plays around the layer being edited. A
   channel's `curve.keys` are that layer's own keys; `Curve::value_at` is what
   plays, and `Curve::for_export` gives one curve for files without layers.
+- `actors/driven.rs`, `driven_commands.rs`: driven actions (DA-xx). A
+  driver is a user channel whose item is the action's id. `driving.rs`:
+  which run of which driven action plays a channel at a time.
+- `actors/onion.rs`, `onion_commands.rs`: onion skinning
+  (OS-xx): an actor's settings and the times that get a copy. The copies'
+  shapes are in `duplication/onion_shapes.rs`; the app draws them
+  (`anim/onion_view.rs` there).
 - `channel_sets.rs`, `channel_state.rs`, `layer_channels.rs`,
   `transform_channel.rs`, `anim_camera_channels.rs`: smaller pieces named
   after what they do.

@@ -485,6 +485,25 @@ pub(crate) enum Mark {
     RenderMarker(DVec3),
 }
 
+impl Mark {
+    /// The mark in another place (an onion skin's, anim/onion_view.rs).
+    pub(crate) fn moved(self, by: &glam::DMat4) -> Self {
+        let at = |p: DVec3| by.transform_point3(p);
+        match self {
+            Mark::Line(ends) => Mark::Line(ends.map(at)),
+            Mark::Dotted(ends) => Mark::Dotted(ends.map(at)),
+            Mark::Fill(points) => Mark::Fill(points.into_iter().map(at).collect()),
+            Mark::Axis(ends, axis) => Mark::Axis(ends.map(at), axis),
+            Mark::Solid { points, two_sided } => Mark::Solid {
+                points: points.into_iter().map(at).collect(),
+                two_sided,
+            },
+            Mark::Dot(p) => Mark::Dot(at(p)),
+            Mark::RenderMarker(p) => Mark::RenderMarker(at(p)),
+        }
+    }
+}
+
 /// `n` lines round an ellipse of half-sizes `a` (local X) and `b` (Y) at
 /// depth `z`, in the frame `m`.
 pub(crate) fn ring(m: glam::DMat4, a: f64, b: f64, z: f64, n: usize, dotted: bool) -> Vec<Mark> {
@@ -718,7 +737,7 @@ const SOLID_DIFFUSE: f32 = 0.65;
 
 /// Paint a glyph's world-space `marks` as `look` says, as
 /// `draw_locators` does for cameras, lights and locators.
-fn paint_marks(
+pub(crate) fn paint_marks(
     painter: &egui::Painter,
     projector: &crate::camera::Projector,
     marks: Vec<Mark>,
@@ -1410,7 +1429,6 @@ impl Operandi {
         // The rig is evaluated once, at the first controller drawn (ACS3 port).
         let posed = std::cell::OnceCell::new();
         let bond_shades = std::cell::OnceCell::new();
-        let render_camera = scene.highlighted_render_camera();
         let mut mesh_crosses = operandi_core::fxhash::FxHashSet::default();
         for item in scene.items.iter().filter(|i| scene.shows(i)) {
             if item.texture_locator().is_some() {
@@ -1509,34 +1527,46 @@ impl Operandi {
                 let [r, g, b] = light.color.map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8);
                 painter.circle_filled(c, 2.5, Color32::from_rgb(r, g, b));
             }
-            let wire = crate::item_extras_ui::draw_options_color(item);
-            let color = if !selected && render_camera == Some(item.id) {
-                // The whole unselected render camera; selected, it takes
-                // the selection colour and its marker stays green.
-                theme::viewport::render_camera()
-            } else {
-                glyph_color(scene, item, selected, wire, &bond_shades)
-            };
-            let stroke = Stroke::new(if selected { 1.5f32 } else { 1.0 }, color);
-            let solid_color = if selected {
-                Some(color)
-            } else {
-                crate::item_extras_ui::draw_options_fill_color(item)
-            };
-            let look = MarkLook {
-                color,
-                stroke,
-                axis_colors: !(selected || item.has_locator_shape() && wire.is_some()),
-                solid_color,
-                forward: self.camera.basis().3,
-            };
+            let look = self.glyph_look(item, &bond_shades);
             if item.is_mesh()
                 && let Some(points) = mesh_cross_points(&marks)
-                && !mesh_crosses.insert((points, color, selected))
+                && !mesh_crosses.insert((points, look.color, selected))
             {
                 continue;
             }
             paint_marks(painter, &projector, marks, &look);
+        }
+    }
+
+    /// How `item`'s marks look: selected, as the render camera, or in its own
+    /// colours.
+    pub(crate) fn glyph_look(
+        &self,
+        item: &operandi_core::Item,
+        bond_shades: &std::cell::OnceCell<crate::physics_constraint_ui::BondShades>,
+    ) -> MarkLook {
+        let scene = &self.editor.scene;
+        let selected = scene.selection.item == Some(item.id);
+        let wire = crate::item_extras_ui::draw_options_color(item);
+        let color = if !selected && scene.highlighted_render_camera() == Some(item.id) {
+            // The whole unselected render camera; selected, it takes
+            // the selection colour and its marker stays green.
+            theme::viewport::render_camera()
+        } else {
+            glyph_color(scene, item, selected, wire, bond_shades)
+        };
+        let stroke = Stroke::new(if selected { 1.5f32 } else { 1.0 }, color);
+        let solid_color = if selected {
+            Some(color)
+        } else {
+            crate::item_extras_ui::draw_options_fill_color(item)
+        };
+        MarkLook {
+            color,
+            stroke,
+            axis_colors: !(selected || item.has_locator_shape() && wire.is_some()),
+            solid_color,
+            forward: self.camera.basis().3,
         }
     }
 

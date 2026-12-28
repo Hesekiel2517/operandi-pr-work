@@ -249,14 +249,6 @@ pub(crate) fn display_name(scene: &operandi_core::Scene, key: &ChannelKey) -> St
     title_case(&key.channel)
 }
 
-/// An item row's name.
-pub(crate) fn item_name(scene: &operandi_core::Scene, id: u64) -> String {
-    let label = crate::anim::channel_panel_ui::row_label(scene, &ChannelKey::new(id, ""));
-    label
-        .split_once(" : ")
-        .map_or(label.clone(), |(i, _)| i.to_owned())
-}
-
 /// What a light click runs (CHL-61, 61a): select the row, then key the
 /// channels that have no key at `at` yet. A key already there stays:
 /// the click never removes one (Jason, 2026-12-11; Remove Key is in the

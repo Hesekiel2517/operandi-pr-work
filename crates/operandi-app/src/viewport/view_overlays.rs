@@ -492,6 +492,7 @@ impl Operandi {
     fn draw_scene_hud(&self, ctx: &Context, painter: &Painter, r: Rect) {
         self.draw_backdrop_outline(painter, r);
         self.draw_locators(painter, r);
+        self.draw_onion_locators(painter, r);
         self.draw_selection_normals(painter, r);
         self.draw_edited_normals(painter, r);
         self.draw_item_labels(painter, r);
