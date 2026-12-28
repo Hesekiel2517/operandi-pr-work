@@ -302,9 +302,109 @@ fn shading_is_charged_to_the_step_that_changed_it() {
         .unwrap();
     }
     assert_eq!(e.history.undo.len(), 3);
+    // A step keeps its own list and the one layer it changed; the others
+    // are shared with the steps around it.
+    let layer = std::mem::size_of::<shader_tree::Node>();
+    let list = e.scene.shader_tree.nodes.len() * std::mem::size_of::<usize>();
+    let held = e.undo_memory_bytes();
     assert!(
-        e.undo_memory_bytes() > tree * 3,
-        "each step keeps the tree it changed: {} for trees of {tree}",
-        e.undo_memory_bytes()
+        held >= (layer + list) * 3 && held < tree,
+        "{held} for 3 steps on a tree of {tree}"
     );
+}
+
+/// `grid(40)` (big enough to pack) with a second, empty mesh made active,
+/// and the grid's item id. No history yet.
+fn grid_beside_an_active_mesh() -> (Editor, u64) {
+    let mut e = grid(40);
+    let id = e.scene.active().unwrap().id;
+    e.dispatch(Command::NewMesh).unwrap();
+    e.history.undo.clear();
+    (e, id)
+}
+
+/// The idle packer's work on item `id`: packed on a worker, then the open
+/// form let go at the frame's end.
+fn pack_and_shed(e: &mut Editor, id: u64) {
+    assert!(e.scene.item(id).unwrap().mesh.pack_job().unwrap().run());
+    assert!(e.shed_open_copies() > 0);
+}
+
+/// Something reads the packed mesh, which opens it again.
+fn read_open(scene: &Scene, id: u64) {
+    assert!(!scene.item(id).unwrap().mesh.faces.is_empty());
+}
+
+#[test]
+fn a_mesh_packed_during_a_selection_drag_is_counted() {
+    // The step's "before" is copied when the drag starts. The packer then
+    // swaps the scene's items for ones without their open meshes, and the
+    // drag's own hover opens them again.
+    let (mut e, id) = grid_beside_an_active_mesh();
+    e.dispatch(Command::BeginSelection).unwrap();
+    pack_and_shed(&mut e, id);
+    read_open(&e.scene, id);
+    e.scene.selection.item = Some(id);
+    e.dispatch(Command::EndSelection { cancel: false }).unwrap();
+    assert_eq!(e.history.undo.len(), 1);
+    // The step keeps no second copy of the grid alive.
+    let before = &e.history.undo[0].before;
+    assert!(Item::same(
+        before.items.iter().find(|i| i.id == id).unwrap(),
+        e.scene.item(id).unwrap()
+    ));
+    e.undo_memory_bytes();
+}
+
+#[test]
+fn items_shed_from_several_steps_stay_shared() {
+    // Each step has an item list of its own; the grid is one item in all
+    // of them, before and after the packer has been by.
+    let (mut e, id) = grid_beside_an_active_mesh();
+    for name in ["A", "B", "C"] {
+        e.dispatch(Command::Rename(name.into())).unwrap();
+    }
+    pack_and_shed(&mut e, id);
+    for step in &e.history.undo {
+        for scene in [&step.before, &step.after] {
+            assert!(Item::same(
+                scene.item(id).unwrap(),
+                e.scene.item(id).unwrap()
+            ));
+        }
+    }
+    read_open(&e.scene, id);
+    e.undo_memory_bytes();
+    e.dispatch(Command::Rename("D".into())).unwrap();
+}
+
+#[test]
+fn a_scene_copy_the_packer_missed_is_counted() {
+    // A tool can hold a scene copy that becomes a step later. Its items
+    // aren't the scene's any more, though the lists' trails call them equal.
+    let (mut e, id) = grid_beside_an_active_mesh();
+    let held = e.scene.clone();
+    pack_and_shed(&mut e, id);
+    read_open(&e.scene, id);
+    e.dispatch(Command::Rename("A".into())).unwrap();
+    let small = e.undo_memory_bytes();
+    let step = std::sync::Arc::make_mut(e.history.undo.last_mut().unwrap());
+    step.before = held;
+    // The held grid opened a mesh of its own before it was packed.
+    let points = e.scene.item(id).unwrap().mesh.vertices.len() * size_of::<glam::DVec3>();
+    let held = e.undo_memory_bytes() - small;
+    assert!(held > points, "{held} charged for {points} bytes of points");
+}
+
+#[test]
+fn an_item_put_back_as_it_was_is_not_charged() {
+    let (mut e, _) = grid_beside_an_active_mesh();
+    let first = e.scene.clone();
+    e.dispatch(Command::Rename("A".into())).unwrap();
+    e.dispatch(Command::Rename("B".into())).unwrap();
+    // The second step ends with the very item the first one began with.
+    e.scene.items[1] = first.items[1].clone();
+    let step = std::sync::Arc::make_mut(e.history.undo.last_mut().unwrap());
+    step.after = e.scene.clone();
+    e.undo_memory_bytes();
 }

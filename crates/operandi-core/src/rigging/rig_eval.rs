@@ -18,6 +18,7 @@
 //! (RG-06), and a cached world can never go stale: the fingerprint is
 //! compared against the actual inputs each time (the plan's stale-view
 //! check, built in).
+use super::channel_graph::{self, ChannelGraph};
 use crate::Scene;
 use crate::animation::ChannelKey;
 use crate::rig::Piece;
@@ -114,13 +115,13 @@ fn affected(scene: &Scene, seeds: impl IntoIterator<Item = u64>) -> HashSet<u64>
 pub fn broken_pieces(scene: &Scene) -> BTreeSet<u64> {
     let mut broken = BTreeSet::new();
     let none = BTreeSet::new();
-    let channels = ChannelPieces::enabled(scene);
+    let channels = ChannelGraph::new(&scene.animation.rig.pieces);
     for p in &scene.animation.rig.pieces {
         if p.is_missing() || !p.flag("enable") {
             continue;
         }
         if channel_piece(p) {
-            if channels.feeds_itself(p) {
+            if channels.loops(p) {
                 broken.insert(p.id);
             }
             continue;
@@ -768,12 +769,12 @@ pub fn channel_piece(p: &Piece) -> bool {
 }
 
 /// A channel piece's output channel.
-fn output(p: &Piece) -> Option<ChannelKey> {
+pub(super) fn output(p: &Piece) -> Option<ChannelKey> {
     Some(ChannelKey::new(p.item, p.names.get("driven")?))
 }
 
 /// A channel piece's input channels.
-fn inputs(p: &Piece) -> Vec<ChannelKey> {
+pub(super) fn inputs(p: &Piece) -> Vec<ChannelKey> {
     match p.kind.as_str() {
         "link" => match (p.targets.first(), p.names.get("driver")) {
             (Some(&i), Some(c)) => vec![ChannelKey::new(i, c)],
@@ -789,81 +790,9 @@ fn inputs(p: &Piece) -> Vec<ChannelKey> {
 
 /// The channels a channel piece sets: the one it drives, and a modifier's
 /// own output, which other pieces can read.
-fn outputs(p: &Piece) -> impl Iterator<Item = ChannelKey> + use<> {
+pub(super) fn outputs(p: &Piece) -> impl Iterator<Item = ChannelKey> + use<> {
     let own = crate::rig::modifier(&p.kind).map(|_| ChannelKey::new(p.id, crate::rig::OUT));
     output(p).into_iter().chain(own)
-}
-
-/// Links and modifiers, with who sets each channel.
-struct ChannelPieces<'a> {
-    pieces: Vec<&'a Piece>,
-    writers: HashMap<ChannelKey, Vec<usize>>,
-}
-
-impl<'a> ChannelPieces<'a> {
-    fn new(pieces: Vec<&'a Piece>) -> Self {
-        let mut writers: HashMap<ChannelKey, Vec<usize>> = HashMap::new();
-        for (i, p) in pieces.iter().enumerate() {
-            for key in outputs(p) {
-                writers.entry(key).or_default().push(i);
-            }
-        }
-        Self { pieces, writers }
-    }
-
-    fn enabled(scene: &'a Scene) -> Self {
-        let all = scene.animation.rig.pieces.iter();
-        Self::new(
-            all.filter(|p| channel_piece(p) && p.flag("enable"))
-                .collect(),
-        )
-    }
-
-    /// The pieces that set `key`.
-    fn writers(&self, key: &ChannelKey) -> &[usize] {
-        self.writers.get(key).map_or(&[], Vec::as_slice)
-    }
-
-    /// Whether what `piece` sets feeds back into its own inputs.
-    fn feeds_itself(&self, piece: &Piece) -> bool {
-        let own: Vec<ChannelKey> = outputs(piece).collect();
-        let mut seen = HashSet::new();
-        let mut stack = inputs(piece);
-        while let Some(k) = stack.pop() {
-            if own.contains(&k) {
-                return true;
-            }
-            if !seen.insert(k.clone()) {
-                continue;
-            }
-            for &w in self.writers(&k) {
-                stack.extend(inputs(self.pieces[w]));
-            }
-        }
-        false
-    }
-
-    /// Every piece after the pieces that set one of its inputs.
-    fn in_order(&self) -> Vec<usize> {
-        let mut order = Vec::new();
-        let mut seen = vec![false; self.pieces.len()];
-        for i in 0..self.pieces.len() {
-            self.visit(i, &mut seen, &mut order);
-        }
-        order
-    }
-
-    fn visit(&self, i: usize, seen: &mut [bool], order: &mut Vec<usize>) {
-        if std::mem::replace(&mut seen[i], true) {
-            return;
-        }
-        for input in inputs(self.pieces[i]) {
-            for &w in self.writers(&input) {
-                self.visit(w, seen, order);
-            }
-        }
-        order.push(i);
-    }
 }
 
 /// What [`channels_stage`] gives: the scene with the driven channels set
@@ -878,18 +807,21 @@ type ChannelsStage = (
 /// Evaluates the links and modifiers in dependency order on a copy of the
 /// scene.
 fn channels_stage(scene: &Scene, broken: &BTreeSet<u64>) -> ChannelsStage {
-    let mut channels = ChannelPieces::enabled(scene);
-    if !broken.is_empty() {
-        channels.pieces.retain(|p| !broken.contains(&p.id));
-        channels = ChannelPieces::new(channels.pieces);
-    }
-    if channels.pieces.is_empty() {
+    let pieces: Vec<&Piece> = scene
+        .animation
+        .rig
+        .pieces
+        .iter()
+        .filter(|p| channel_piece(p) && p.flag("enable") && !broken.contains(&p.id))
+        .collect();
+    if pieces.is_empty() {
         return Default::default();
     }
+    let order = channel_graph::evaluation_order(&pieces);
     let mut working = scene.clone();
     let mut driven = Vec::new();
-    for i in channels.in_order() {
-        let p = channels.pieces[i];
+    for i in order {
+        let p = pieces[i];
         let Some(v) = channel_value(&working, p) else {
             continue;
         };

@@ -128,6 +128,7 @@ pub(crate) fn graph_model(g: &StoredGraph, selected: Option<usize>, groups: bool
         links: vec![],
         carries: Default::default(),
         fixed_sides: Default::default(),
+        moves_alone: Default::default(),
     }
 }
 
@@ -165,6 +166,7 @@ fn graph_box(
         raised: false,
         banks: None,
         resize_min: None,
+        value_w: 0.,
         id: BoxId::new(i.to_string()),
         rect: [at.x, at.y, NODE_W, ROWS_TOP + ROW_H * rows as f32],
         ports: ports.collect(),
@@ -263,6 +265,7 @@ fn graph_wires(g: &StoredGraph) -> Vec<Wire> {
                 to: PortRef::new(b.to_string(), l.to.key(), Side::Input),
                 colour,
                 selected: false,
+                dashed: false,
                 ignores_pointer: false,
                 elbows: vec![],
                 selected_elbow: None,

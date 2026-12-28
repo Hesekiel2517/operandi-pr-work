@@ -106,7 +106,7 @@ fn uv_button_label(a: &Operandi, control: &cf::Control) -> String {
 
 /// Greg, 2026-12-17: Ctrl-click on the Align buttons opens their options,
 /// but nothing hinted at it. Held Ctrl now shows "Align Up…" and an "Opt"
-/// corner tag, like the primitives' Ctrl "Unit" (MB-Q8).
+/// corner tag (MB-Q8).
 #[test]
 fn uv_align_buttons_show_their_ctrl_options() {
     let a = Operandi::empty();

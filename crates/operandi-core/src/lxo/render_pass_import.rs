@@ -23,7 +23,7 @@
 use super::actions::{Layer, Record};
 use super::anim_import::target;
 use super::phase1::{Extras, RawItem, Value, number, scene_kind};
-use super::shading_import::{self, Shaders};
+use super::shading_import::{self, Converting, Shaders};
 use super::{Control, Report, Result};
 use crate::Scene;
 use crate::channels::Target;
@@ -92,7 +92,7 @@ fn short(name: String) -> String {
 
 /// Every pass layer, with its name. A pass that stood in for the missing
 /// scene layer is read from there.
-fn pass_layers(extras: &Extras) -> Vec<(&str, &Layer)> {
+pub(super) fn pass_layers(extras: &Extras) -> Vec<(&str, &Layer)> {
     let a = &extras.actions;
     let stand_in = a
         .stand_in
@@ -212,15 +212,21 @@ fn material_values(
     let Some(base) = shaders.tree.get(id) else {
         return Ok(Vec::new());
     };
-    let mut patched = item.clone();
+    let mut patched = shaders.source.settled(item).clone();
     for (name, r) in records {
         if let Some(v) = &r.value {
             patched.channels.insert(name.clone(), v.clone());
         }
     }
-    let mut notes = Vec::new();
-    let Some(node) = shading_import::convert(&patched, id, base.parent, items, &mut notes, c)?
-    else {
+    // A texture's own picture and locator stay; only the layer's settings
+    // are compared.
+    let mut context = Converting {
+        items,
+        source: &shaders.source,
+        made: &mut shaders.made.clone(),
+        notes: &mut Vec::new(),
+    };
+    let Ok(node) = shading_import::convert(&patched, id, base.parent, &mut context, c)? else {
         return Ok(Vec::new());
     };
     let before = Scene {

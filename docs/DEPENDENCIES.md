@@ -879,7 +879,7 @@ at commit `3eb35f85996baa6c1b2e19bf297b22745c85e321` (2026-10-26, 5.3.0
 alpha), pinned in `scripts/build-cycles.sh`, with Operandi's changes in
 `crates/operandi-cycles/cycles/patches/` (each file says what it changes
 and why; Apache-2.0 §4(b): changed files carry an "Operandi:" comment).
-These include caustics-only lights and the viewport memory reservation after GPU kernels load.
+These include caustics-only lights, the viewport memory reservation after GPU kernels load, and Metal kernels shared safely between renders.
 `crates/operandi-cycles`
 links it only when built with `--features cycles`; default builds contain
 none of it. Its licence, contributor list and the licences of the parts
@@ -916,7 +916,10 @@ textures; the Perlin part is BSD-3-Clause, from Open Shading Language via
 Cycles' `noise.h`), `shader_func.rs` (Math, Vector Math, colour blends,
 Map Range, Mapping, Fresnel...) and their WGSL twin `shader_func.wgsl`,
 and `cycles_voronoi.rs`/`.wgsl` (the Voronoi texture, MIT after Inigo
-Quilez, plus Apache-2.0 hashes).
+Quilez, plus Apache-2.0 hashes). `materialx/from_cycles/textures.rs` writes
+the Brick texture's sums (`brick.h`, Apache-2.0) as MaterialX nodes, and
+the test evaluator `materialx/graph_eval.rs` follows MaterialX 1.39.4's
+own noise and `rotate3d` shader code (Apache-2.0).
 Apache-2.0, BSD-3-Clause and MIT are compatible with GPL v3; each file carries
 the SPDX notices, and `docs/licenses/cycles/README.md` lists what came
 from where. No new crate.
@@ -1153,7 +1156,7 @@ which the app bundles copy to `Resources/licenses`).
 
 | Source | Version | Licence | Files |
 |---|---|---|---|
-| MaterialX standard library | 1.39.4 | Apache-2.0 | `standard_surface.mtlx`, `gltf_pbr.mtlx`, `usd_preview_surface.mtlx`, `standard_surface_to_open_pbr.mtlx`; `stdlib_defs.mtlx` (2026-11-20: standard nodedef names for USD networks, and tests' check of the tree library), `stdlib_ng.mtlx` (2026-11-20: MaterialX's nodegraph implementations, so imported materials using those nodes render) |
+| MaterialX standard library | 1.39.4 | Apache-2.0 | `standard_surface.mtlx`, `gltf_pbr.mtlx`, `usd_preview_surface.mtlx`, `standard_surface_to_open_pbr.mtlx`; `stdlib_defs.mtlx` (2026-11-20: standard nodedef names for USD networks, and tests' check of the tree library), `stdlib_ng.mtlx` (2026-11-20: MaterialX's nodegraph implementations, so imported materials using those nodes render), `nprlib_defs.mtlx` (2026-12-27: the `viewdirection` node of Fresnel and Layer Weight) |
 | MaterialX example materials | 1.39.4 | Apache-2.0 | `fixtures/materialx-examples/` (test fixtures only, the `.mtlx` files of `resources/Materials/Examples`, unmodified) |
 | OpenPBR Surface reference | 1.1.2 (commit 51b14a8a) | Apache-2.0 | `open_pbr_surface.mtlx` |
 | roxmltree (crate) | 0.21.1 | MIT OR Apache-2.0 | XML reading (already in the tree through the app; now also a core dependency) |

@@ -142,13 +142,13 @@ use painting_ui::mesh_paint_tests;
 use painting_ui::mesh_paint_ui;
 #[allow(unused_imports)]
 use painting_ui::{
-    painting, painting_brush, painting_inks, painting_layout, painting_prefs, painting_sculpt,
-    painting_uv, painting_viewer,
+    painted_files, painting, painting_brush, painting_inks, painting_layout, painting_prefs,
+    painting_sculpt, painting_uv, painting_viewer,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
 use painting_ui::{
-    painting_autocreate_tests, painting_brush_tests, painting_drive_tests,
+    painted_files_tests, painting_autocreate_tests, painting_brush_tests, painting_drive_tests,
     painting_highlight_tests, painting_inks_tests, painting_layout_tests, painting_polish_tests,
     painting_prefs_tests, painting_sculpt_tests, painting_speed_tests, painting_starter_tests,
     painting_subd_tests, painting_tabs_tests, painting_tests, painting_uv_tests,
@@ -294,12 +294,12 @@ use edges::{edge_loop_delete_tests, edge_tab_tests, vertex_panel_tests};
 mod window_layout;
 #[allow(unused_imports)]
 use window_layout::{
-    button_variants, dialog_place, floating, floating_level, form, form_app, form_editor,
-    form_icons, layout, layout_keys, layouts_edit, option_popovers::OptionPopover, option_row,
-    palettes, panel_close, panel_dot, panel_maximize, panel_popover, panel_presets, panel_registry,
-    panels, part_center_menu, side_tabs, tool_form, tool_split, tool_tab_cycle, toolbar_collapsed,
-    toolbar_mode, toolbox, toolbox_form, view_tab_presets, views, window_pie, window_state,
-    workbench, workspace,
+    button_badge, button_variants, dialog_place, floating, floating_level, form, form_app,
+    form_editor, form_icons, layout, layout_keys, layouts_edit, option_popovers::OptionPopover,
+    option_row, palettes, panel_close, panel_dot, panel_maximize, panel_popover, panel_presets,
+    panel_registry, panels, part_center_menu, side_tabs, tool_form, tool_split, tool_tab_cycle,
+    toolbar_collapsed, toolbar_mode, toolbox, toolbox_form, view_tab_presets, views, window_pie,
+    window_state, workbench, workspace,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -619,8 +619,8 @@ operandi_state! {
     kit_handle_centre_memo: viewport::BaseMemo<Option<DVec3>>,
     /// Twist Bevel's first tube frame, Group off and on (twist_bevel_handles.rs).
     twist_bevel_frame_memo: viewport::BaseMemo<[Option<operandi_core::TubeFrame>; 2]>,
-    /// A twist or Bend Direction ring drag's turn so far, in degrees, so
-    /// it carries on past half a circle.
+    /// The turn so far of a ring drag (Rotate, Twist, Twist Bevel, Bend), in
+    /// degrees, so it carries on past half a circle.
     twist_bevel_turn: Option<f64>,
     /// The base mesh's spanning points for `whole_mesh_drag`, once per drag.
     whole_mesh_basis_memo: viewport::BaseMemo<Option<[usize; 3]>>,
@@ -2791,8 +2791,11 @@ impl Operandi {
         if self.switch_to_open_file(&path) {
             return;
         }
-        match persistence::load(&path) {
-            Ok(scene) => self.open_loaded(path, scene),
+        match persistence::load_with_changed_materials(&path) {
+            Ok((scene, changed_materials)) => {
+                self.open_loaded(path, scene);
+                self.report_changed_materials(&changed_materials);
+            }
             Err(e) => {
                 self.status = format!("Open {}: {e}", path.display());
                 self.report_file_error("Open", format!("Couldn't open {}.\n\n{e}", path.display()));

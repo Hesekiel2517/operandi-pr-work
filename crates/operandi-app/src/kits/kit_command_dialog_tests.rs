@@ -1,5 +1,5 @@
 //! A kit command without an argument it needs asks for it.
-use super::kit_tutorial_tests::{KitApp, app_with_kit, kit_table_turn, temp};
+use super::kit_tutorial_tests::{KitApp, app_with_kit, kit_table_and_python_turns, temp};
 use crate::*;
 use eframe::egui::{Event, Key, Modifiers};
 
@@ -81,7 +81,7 @@ fn last_name(a: &Operandi) -> &str {
 
 #[test]
 fn a_missing_argument_is_asked_for_and_remembered() {
-    let _turn = kit_table_turn();
+    let _turns = kit_table_and_python_turns();
     let mut a = app("args-asked");
     let count = a.editor.scene.items.len();
     a.execute("argsKit.makeOne size:2m");
@@ -114,7 +114,7 @@ fn a_missing_argument_is_asked_for_and_remembered() {
 
 #[test]
 fn only_a_person_is_asked() {
-    let _turn = kit_table_turn();
+    let _turns = kit_table_and_python_turns();
     let mut a = app("args-refused");
     let count = a.editor.scene.items.len();
     a.execute("argsKit.makeOne name:Given");

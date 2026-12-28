@@ -524,7 +524,7 @@ Cube, Polygon mode, one polygon selected, mouse over the viewport.
 | MB-G06 Typing | Click into the command field, hold Option: the buttons still swap. |
 | MB-G07 App switch | Hold Option, Cmd-Tab away, let go there, come back: buttons show their normal labels. |
 | MB-G08 Bounds/Boundary | Select two neighbouring polygons of a cube. Shift-click Edges: 6 outline edges, Edges mode. Select one other edge, back to Polygons, Ctrl-click Edges: that edge stays, the 6 are added. |
-| MB-G09 Primitives | Create tab. Hold Shift: every primitive cell shows "Item", tooltip "Cube Item"; Shift-click Cube: a new 1 m cube item, no drag. Hold Control: "Unit"; Control-click Sphere: a 1 m sphere in the current mesh. Press Cone with Shift, let go of Shift before the mouse: still a Cone item. |
+| MB-G09 Primitives | Create tab. Hold Shift: every primitive cell shows the mesh cube badge, tooltip "Cube Item"; Shift-click Cube: a new 1 m cube item, no drag. Hold Control: the ruler badge; Control-click Sphere: a 1 m sphere in the current mesh. Press Cone with Shift, let go of Shift before the mouse: still a Cone item. |
 | MB-G10 Primitives while typing | Click into the command field, hold Shift: the cells still show "Item". |
 ## Set Material dialog (2026-11-04)
 

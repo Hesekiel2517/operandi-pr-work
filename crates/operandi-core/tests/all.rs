@@ -250,6 +250,8 @@ mod cone_grid;
 mod cone_numeric;
 #[path = "contour_spec.rs"]
 mod contour_spec;
+#[path = "copy_deformed.rs"]
+mod copy_deformed;
 #[path = "copy_pick.rs"]
 mod copy_pick;
 #[path = "curve_boolean.rs"]
@@ -371,6 +373,8 @@ mod edge_chamfer_flat_ends;
 mod edge_chamfer_mitering;
 #[path = "edge_chamfer_pocket.rs"]
 mod edge_chamfer_pocket;
+#[path = "edge_chamfer_profile.rs"]
+mod edge_chamfer_profile;
 #[path = "edge_chamfer_stop.rs"]
 mod edge_chamfer_stop;
 #[path = "edge_commands.rs"]
@@ -551,6 +555,8 @@ mod ik_switch;
 mod ik_ties;
 #[path = "ik_two_bone.rs"]
 mod ik_two_bone;
+#[path = "import_keeps_links.rs"]
+mod import_keeps_links;
 #[path = "import_skip_unreadable.rs"]
 mod import_skip_unreadable;
 #[path = "incidence_effects.rs"]
@@ -713,6 +719,8 @@ mod lxo_phase1_clean_spec;
 mod lxo_resource_safety;
 #[path = "lxo_short_polygons.rs"]
 mod lxo_short_polygons;
+#[path = "lxo_textures.rs"]
+mod lxo_textures;
 #[path = "lxp_local_presets.rs"]
 mod lxp_local_presets;
 #[path = "m2_demo_scenes.rs"]
@@ -939,8 +947,12 @@ mod mode_availability;
 mod morph_carry;
 #[path = "morph_influence.rs"]
 mod morph_influence;
+#[path = "morph_influence_speed_probe.rs"]
+mod morph_influence_speed_probe;
 #[path = "morph_maps.rs"]
 mod morph_maps;
+#[path = "morph_run.rs"]
+mod morph_run;
 #[path = "morph_speed_probe.rs"]
 mod morph_speed_probe;
 #[path = "motion_blur.rs"]
@@ -1068,6 +1080,8 @@ mod physics_channels;
 mod physics_cloth;
 #[path = "physics_cloth_attach.rs"]
 mod physics_cloth_attach;
+#[path = "physics_cloth_copy.rs"]
+mod physics_cloth_copy;
 #[path = "physics_cloth_meeting.rs"]
 mod physics_cloth_meeting;
 #[path = "physics_cloth_start_velocity.rs"]
@@ -1218,6 +1232,8 @@ mod poly_reduce_clean_spec;
 mod polygon_align_basic;
 #[path = "polygon_bevel_measured.rs"]
 mod polygon_bevel_measured;
+#[path = "polygon_bevel_weld_ring.rs"]
+mod polygon_bevel_weld_ring;
 #[path = "polygon_bevel_weld_segments.rs"]
 mod polygon_bevel_weld_segments;
 #[path = "polygon_collapse_basic.rs"]
@@ -1386,6 +1402,10 @@ mod sculpt_brush_engine;
 mod sculpt_feel_cases;
 #[path = "sculpt_selection.rs"]
 mod sculpt_selection;
+#[path = "section_cut_geometry.rs"]
+mod section_cut_geometry;
+#[path = "section_cut_items.rs"]
+mod section_cut_items;
 #[path = "select_more_walk.rs"]
 mod select_more_walk;
 #[path = "select_ops_keep_tool.rs"]
@@ -1498,6 +1518,8 @@ mod stack_level;
 mod stack_steps;
 #[path = "stack_unfold.rs"]
 mod stack_unfold;
+#[path = "stack_values.rs"]
+mod stack_values;
 #[path = "state_query.rs"]
 mod state_query;
 #[path = "static_mesh.rs"]
@@ -1612,6 +1634,8 @@ mod undo_marks;
 mod undo_memory_budget;
 #[path = "unicode_file_names.rs"]
 mod unicode_file_names;
+#[path = "unit_item_place.rs"]
+mod unit_item_place;
 #[cfg(operandi_specs)]
 #[path = "unit_primitive_clean_spec.rs"]
 mod unit_primitive_clean_spec;

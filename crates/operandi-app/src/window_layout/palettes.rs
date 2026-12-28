@@ -311,7 +311,7 @@ impl Operandi {
             .ok()
             .and_then(|t| serde_json::from_str::<StateFile>(&t).ok())
             .filter(|s| s.version == STATE_VERSION);
-        let (open, hidden, places, views) = match state {
+        let (open, hidden, places, mut views) = match state {
             Some(s) => (s.open, s.hidden, s.places, s.views),
             None => {
                 let old = std::fs::read_to_string(self.environment.paths().panel_layout())
@@ -339,6 +339,9 @@ impl Operandi {
             .into_iter()
             .filter(|(_, p)| p.size.iter().all(|v| v.is_finite() && *v >= 100.))
             .collect();
+        for window in &mut views {
+            layouts::views_open_at_home(&mut window.frame);
+        }
         self.palettes.pending_views = views;
         for hash in open {
             if self.palettes.find(&hash).is_none() && hash.starts_with(KIT_PANEL) {

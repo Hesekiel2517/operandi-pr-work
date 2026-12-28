@@ -3,7 +3,6 @@
 # --update, which only lowers or removes lines. Never add a line or raise a
 # number: split the function instead (CONTRIBUTING.md, "Code style").
 # Format: <max code lines> <file> <fn name>, sorted by file.
-186 crates/operandi-app/src/anim/timeline.rs ruler
 163 crates/operandi-app/src/commands/command.rs command_tool_attr
 190 crates/operandi-app/src/commands/command_handlers.rs menu_commands
 269 crates/operandi-app/src/commands/command_handlers.rs tables
@@ -66,23 +65,17 @@
 205 crates/operandi-core/src/lxo/q001.rs validate
 446 crates/operandi-core/src/lxo/rig_import.rs pieces
 165 crates/operandi-core/src/lxo/rig_import.rs plan
-154 crates/operandi-core/src/materials/shader_eval/placement.rs of
 163 crates/operandi-core/src/materials/shader_tree/channels.rs channels
-166 crates/operandi-core/src/materialx/export.rs chain
-194 crates/operandi-core/src/materialx/tree_standard.rs document_with
 155 crates/operandi-core/src/meshblend/corpus/mod.rs all
 173 crates/operandi-core/src/meshblend/evaluate.rs evaluate
 329 crates/operandi-core/src/meshops/meshop_cable_geometry.rs run
 235 crates/operandi-core/src/meshops/meshop_cable_grow.rs run
 172 crates/operandi-core/src/meshops/meshop_lace.rs run
-166 crates/operandi-core/src/meshops/procedural.rs packed
-186 crates/operandi-core/src/meshops/procedural.rs value
 291 crates/operandi-core/src/meshops/screw_heads.rs build_head
 192 crates/operandi-core/src/meshops/screw_marks.rs glyph
 291 crates/operandi-core/src/meshops/screw_parts.rs build_iso_body
 189 crates/operandi-core/src/meshops/script_mesh.rs weld
 367 crates/operandi-core/src/nodes/graph_view.rs build
-224 crates/operandi-core/src/nodes/node_graph.rs flatten
 164 crates/operandi-core/src/nodes/node_graph.rs props
 152 crates/operandi-core/src/painting/paint_geometry_brush.rs geometry_to_brush
 214 crates/operandi-core/src/polygons/bevel_weld.rs plan
@@ -114,7 +107,6 @@
 210 crates/operandi-core/src/slicing/drill.rs drill_pieces
 239 crates/operandi-core/src/slicing/path_slice.rs path_cut
 163 crates/operandi-core/src/slicing/slice.rs edge_slice_geometry
-154 crates/operandi-core/src/subdivision/patches.rs new
 194 crates/operandi-core/src/uv/uv_charts.rs charts
 163 crates/operandi-core/src/uv/uv_peel.rs peel_mesh
 198 crates/operandi-cycles/src/lib.rs scene_lights
