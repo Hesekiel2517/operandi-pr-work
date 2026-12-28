@@ -149,11 +149,26 @@ fn swap(scene: &mut Scene, before: &BTreeMap<ChannelKey, Playing>) {
 }
 
 /// Keys of a driver changed without the actors changing, by the graph editor
-/// say: what it plays follows.
+/// say: what it plays follows. Channels the step already swapped stay.
 fn follow_drivers(scene: &mut Scene, before: &Scene) {
-    let animation = &scene.animation;
-    if animation.driver_curves() != before.animation.driver_curves() {
-        swap(scene, &playing(before));
+    if scene.animation.driver_curves() == before.animation.driver_curves() {
+        return;
+    }
+    let was = playing(before);
+    let now = playing(scene);
+    let live = |scene: &Scene, key: &ChannelKey| {
+        let channel = scene.animation.channels.get(key);
+        channel.and_then(|c| c.curve.mix.as_ref()?.driven.clone())
+    };
+    for key in was.keys().chain(now.keys()).collect::<BTreeSet<_>>() {
+        let next = now.get(key);
+        if live(scene, key) == next.and_then(|p| p.mix.as_ref()?.driven.clone()) {
+            continue;
+        }
+        match next {
+            Some(next) => put(scene, key, was.contains_key(key), next),
+            None => take_out(scene, key),
+        }
     }
 }
 

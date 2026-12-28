@@ -285,7 +285,6 @@ fn removing_copying_and_reopening() {
         &mut e,
         &format!("operandi.drivenAction.remove action:{walk}"),
     );
-    eprintln!("{:#?} {:?}", e.scene.animation.channels, e.scene.animation.actors);
     assert_eq!(x(&e), 7.);
     assert_eq!(e.scene.animation.rig.user, []);
     // DA-10: the driver, its keys and the switch come back.
