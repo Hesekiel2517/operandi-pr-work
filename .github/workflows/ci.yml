@@ -320,7 +320,7 @@ jobs:
           echo "OPERANDI_PYTHON_BUILD_HOME=$PWD/development/python/python" >> "$GITHUB_ENV"
           echo "LD_LIBRARY_PATH=$PWD/development/python/python/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: linux-tests
           path: ${{ runner.temp }}/tests
@@ -348,11 +348,11 @@ jobs:
           echo "checks: ${{ needs.linux-checks.result }}, build: ${{ needs.linux-build.result }}, tests: ${{ needs.linux-tests.result }}"
           [ "${{ needs.linux-checks.result }}${{ needs.linux-build.result }}${{ needs.linux-tests.result }}" = successsuccesssuccess ]
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: linux-tests
           path: ${{ runner.temp }}/tests
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: linux-results-*
           merge-multiple: true

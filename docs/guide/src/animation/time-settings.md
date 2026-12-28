@@ -24,6 +24,7 @@ Click the gear again, click anywhere outside the popover or press Esc to close i
 | **Time Snap** | Keeps the current time, and keys you drag, on whole frames. |
 | **Play Real Time** | Plays at the scene's frame rate, skipping frames if needed. Off, playback shows every frame, however long each one takes. |
 | **Auto Update Existing Keys** | A change made exactly on a key updates that key. Only available while **Auto Key** is **Off**. |
+| **Sound** and the rows below it | The timeline's sound: see [Sound on the timeline](timeline-audio.md). |
 
 ## Working while it plays
 

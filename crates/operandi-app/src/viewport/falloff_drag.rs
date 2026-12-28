@@ -139,8 +139,9 @@ impl Operandi {
         self.editor.spatial_falloff
     }
 
-    /// FS-01: the falloff's weights as the views' surface shading, green
-    /// (no influence) to red (full influence), in place of the per-point
+    /// FS-01: the falloff's weights as the views' surface shading, the
+    /// mesh's colour (no influence) to the selection's (full influence) unless
+    /// Falloff Range sets others, in place of the per-point
     /// dots testers found ugly and hard to read (2026-12-14). `None` when
     /// no falloff shows, FO-06 Show Falloffs is off, or FO-47 Show Vertex
     /// is off.

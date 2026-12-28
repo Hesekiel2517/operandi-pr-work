@@ -251,6 +251,9 @@ impl Editor {
         if capture_channel_changes {
             self.auto_key_from(before);
         }
+        // AA-23, AA-24: an edit made while an action is active is that
+        // action's (after Auto Key, so its keys go there too).
+        crate::anim::actors::settle(&mut self.scene, before);
         // A key edit inside the active shot goes into its clip (after Auto
         // Key, so keys it adds go there too).
         crate::shots::shot_activate::sync(&mut self.scene);

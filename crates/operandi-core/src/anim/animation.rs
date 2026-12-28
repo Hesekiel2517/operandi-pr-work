@@ -24,6 +24,7 @@
 //! axis in the item's order, TK-15); every other keyable channel is an
 //! `item.channel` name (colours by component, `color.r`).
 pub use crate::anim::channel_haul_drag::{HaulRate, HaulTarget};
+use crate::anim::timeline_audio::TimelineAudio;
 use crate::anim_curve::{Curve, Key};
 use crate::channels::{self, ChannelType, ChannelValue, Target};
 use crate::time_tick::{FrameRate, Tick};
@@ -359,6 +360,9 @@ pub struct Animation {
     pub channels: BTreeMap<ChannelKey, AnimChannel>,
     #[serde(default, skip_serializing_if = "is_default_settings")]
     pub settings: TimeSettings,
+    /// The sound on the timeline and its settings (timeline_audio.rs).
+    #[serde(default, skip_serializing_if = "TimelineAudio::is_default")]
+    pub audio: TimelineAudio,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub markers: Vec<Marker>,
     /// CP-01..70: channel sets (the channel panel's rows) and the current
@@ -396,6 +400,13 @@ pub struct Animation {
         with = "haul_list"
     )]
     pub hauls: BTreeMap<ChannelKey, crate::haul::Slot>,
+    /// AA-01..31: actors and their actions (actors/mod.rs). `channels` is
+    /// what plays now, whichever action it comes from.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::anim::actors::Actors::is_default"
+    )]
+    pub actors: crate::anim::actors::Actors,
 }
 
 mod haul_list {
@@ -589,16 +600,12 @@ impl Animation {
     }
     pub fn validate(&self) -> Result<()> {
         for (k, c) in &self.channels {
-            if !c.rest.is_finite() || c.curve.keys.iter().any(|key| !key.value.is_finite()) {
-                return Err(format!(
-                    "Channel {} has a value that isn't a number",
-                    k.text()
-                ));
+            if !c.rest.is_finite() {
+                return Err(not_a_number(k));
             }
-            if c.curve.keys.windows(2).any(|w| w[0].time >= w[1].time) {
-                return Err(format!("Channel {}'s keys are out of order", k.text()));
-            }
+            check_curve(k, &c.curve)?;
         }
+        self.actors.validate()?;
         if let Some((a, b)) = self.settings.current_range
             && a > b
         {
@@ -606,6 +613,21 @@ impl Animation {
         }
         Ok(())
     }
+}
+
+fn not_a_number(k: &ChannelKey) -> String {
+    format!("Channel {} has a value that isn't a number", k.text())
+}
+
+/// What a damaged file could get wrong in channel `k`'s keys.
+pub(crate) fn check_curve(k: &ChannelKey, curve: &Curve) -> Result<()> {
+    if curve.keys.iter().any(|key| !key.value.is_finite()) {
+        return Err(not_a_number(k));
+    }
+    if curve.keys.windows(2).any(|w| w[0].time >= w[1].time) {
+        return Err(format!("Channel {}'s keys are out of order", k.text()));
+    }
+    Ok(())
 }
 
 // ------------------------------------------------------------ channel values
@@ -1067,9 +1089,8 @@ pub fn pose_values(
     keep: impl Fn(u64) -> bool,
 ) -> Vec<(ChannelKey, f64)> {
     let setup = scene.animation.setup;
-    scene
-        .animation
-        .channels
+    let channels = &scene.animation.channels;
+    let mut out: Vec<(ChannelKey, f64)> = channels
         .iter()
         .filter(|(k, c)| !c.curve.is_empty() && keep(k.item))
         .map(|(k, c)| {
@@ -1082,7 +1103,16 @@ pub fn pose_values(
                 },
             )
         })
-        .collect()
+        .collect();
+    if !scene.animation.actors.list.is_empty() {
+        // AA-24: values the active actions hold without keys.
+        let plain = crate::anim::actors::plain_values(&scene.animation);
+        out.extend(plain.iter().filter(|(k, _)| keep(k.item)).map(|(k, v)| {
+            let rest = channels.get(k).map(|c| c.rest).filter(|_| setup);
+            (k.clone(), rest.unwrap_or(*v))
+        }));
+    }
+    out
 }
 
 /// Writes channel values into their fields (`pose_values`).

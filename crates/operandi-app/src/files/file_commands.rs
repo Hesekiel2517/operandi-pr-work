@@ -47,6 +47,9 @@ impl Operandi {
         if self.mdd_canonical(&first, &args[1..]) {
             return true;
         }
+        if self.timeline_audio_canonical(&first, &args[1..]) {
+            return true;
+        }
         let name = match first.as_str() {
             "operandi.lwfile" => "operandi.lwFile",
             "scene.new" => "scene.new",

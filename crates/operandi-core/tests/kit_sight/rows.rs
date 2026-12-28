@@ -188,6 +188,25 @@ const SIGHT: &[Sight] = &[
         anchor: ("crates/operandi-core/src/anim/anim_commands.rs", "\"playing\""),
     },
     Sight {
+        state: "Current actor and its active action",
+        read: "operandi.actor.query",
+        hear: &[],
+        change: "operandi.action.activate",
+        gap: "No event. The actor itself is picked with operandi.actor.current.",
+        anchor: ("crates/operandi-core/src/anim/actors/mod.rs", "pub struct Actors"),
+    },
+    Sight {
+        state: "The timeline's sound",
+        read: "operandi.audio.query",
+        hear: &[],
+        change: "operandi.audio.settings",
+        gap: "No event. Whether its waveform shows can be set (operandi.anim.waveform) but not read.",
+        anchor: (
+            "crates/operandi-core/src/anim/timeline_audio.rs",
+            "pub struct TimelineAudio {",
+        ),
+    },
+    Sight {
         state: "Selected channels and keys",
         read: "operandi.anim.query",
         hear: &["channel_selection_changed"],
