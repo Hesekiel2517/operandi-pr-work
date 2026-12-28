@@ -428,24 +428,13 @@ impl Operandi {
         }
     }
 
-    /// Rotate's ring handle: the angle swept around the handle centre.
-    /// Twist's keeps counting past half a turn, as many turns as the
-    /// pointer goes round (TWT-01, #2639). Plain Rotate and the other
-    /// presets on it take the short way round: theirs isn't measured.
+    /// Rotate's ring handle: the angle swept around the handle centre, as
+    /// many turns as the pointer goes round (TRN-01, TWT-01).
     fn rotate_axis_drag(&mut self, drag: &AxisDragSample, params: &mut Parameters, r: Rect) {
         let axis = drag.axis;
         if let Some((o, _)) = self.camera.project(self.transform_handle_center(), r) {
-            let a = drag.start - o;
-            let b = drag.p - o;
-            let short = ((a.x * b.y - a.y * b.x).atan2(a.dot(b)) as f64).to_degrees();
-            let angle = if self.twist_is_on() {
-                let previous = self.twist_bevel_turn.unwrap_or(0.);
-                let whole = short + 360. * ((previous - short) / 360.).round();
-                self.twist_bevel_turn = Some(whole);
-                whole
-            } else {
-                short
-            };
+            let on_screen = |p: Pos2| glam::DVec2::new((p.x - o.x) as f64, (p.y - o.y) as f64);
+            let angle = self.swept_turn(on_screen(drag.start), on_screen(drag.p));
             params.delta[axis] += angle * self.ring_turn_sign(drag.direction);
             // Ctrl held as the drag began: whole steps of Rotation
             // Snap Angle.
@@ -457,10 +446,21 @@ impl Operandi {
         }
     }
 
-    /// Whether the live tool is the Deform tab's Twist.
-    fn twist_is_on(&self) -> bool {
-        let preset = self.editor.session.preset.as_ref();
-        preset.is_some_and(|p| p.id == operandi_core::DeformPreset::Twist.id())
+    /// How far a ring drag has turned from `start` to `now` (both from the
+    /// ring's centre), in degrees. Each sample adds the shorter way round
+    /// from the last one, so the angle carries on past half a turn and
+    /// comes back the same way (TRN-01, TRN-02, #2639). A press starts at 0
+    /// by clearing `twist_bevel_turn`.
+    pub(crate) fn swept_turn(&mut self, start: glam::DVec2, now: glam::DVec2) -> f64 {
+        let previous = self.twist_bevel_turn.unwrap_or(0.);
+        if start == glam::DVec2::ZERO || now == glam::DVec2::ZERO {
+            // Right on the centre there is no direction to go by.
+            return previous;
+        }
+        let short = start.perp_dot(now).atan2(start.dot(now)).to_degrees();
+        let whole = short + 360. * ((previous - short) / 360.).round();
+        self.twist_bevel_turn = Some(whole);
+        whole
     }
 
     /// Scale's axis handle.
