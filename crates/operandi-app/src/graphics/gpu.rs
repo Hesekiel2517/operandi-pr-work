@@ -4057,6 +4057,7 @@ impl ViewportGpu {
             if let Some(p) = &b.patches
                 && world.looks[k].wire()
                 && !(world.looks[k].fades_small_wire()
+                    && p.wire_fades()
                     && wire_gone(&world.camera, b.matrix.as_dmat4() * b.built, p.bounds()))
             {
                 pass.set_bind_group(1, self.wire_look_group(world, view, *id, k), &[]);
