@@ -14,6 +14,8 @@ Auto Rig (a port of the ACS3 biped rig, MIT, credit Lukasz Pazera).
   text, renumbered when a scene joins another. A new id kept as text in
   `Piece::names` must be added there.
 - `rig_eval.rs`: the world matrix of every item a rig moves, in order.
+- `channel_graph.rs`: which channel feeds which, for the loop check and the
+  evaluation order (RG-02).
 - `skeleton.rs`: joints (ordinary items in the hierarchy).
 - `skin.rs`, `skin_bind.rs`, `skin_weights.rs`, `skin_influence.rs`,
   `skin_commands.rs`: the skin is a Mesh Stack op that moves points by
