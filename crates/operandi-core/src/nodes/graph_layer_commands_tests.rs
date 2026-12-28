@@ -62,7 +62,7 @@ pub(crate) fn graph(e: &Editor) -> &MaterialXGraph {
 }
 
 pub(crate) fn doc(e: &Editor) -> Document {
-    graph(e).document().unwrap()
+    (*graph(e).document().unwrap()).clone()
 }
 
 /// Runs `operandi.graph.<rest>` on the graph's top level.

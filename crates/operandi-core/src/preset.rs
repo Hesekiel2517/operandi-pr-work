@@ -27,6 +27,7 @@ pub mod convert;
 pub mod texture_set;
 
 use crate::backdrop::SceneImage;
+use crate::scene_items::new_ids::NewIds;
 use crate::shader_tree::{ItemMask, NewLayer, Node, NodeId, NodeKind, ShaderTree, TagMask};
 use crate::texture_locator::TextureItem;
 use crate::{Editor, Item, Result, Scene};
@@ -967,6 +968,7 @@ fn load_items(
     next: &mut u64,
     source: &Scene,
     roots: &[NodeId],
+    whole_scene: bool,
 ) -> Result<()> {
     if source.items.iter().all(|i| i.is_texture_item()) {
         return Err("This preset holds no items".into());
@@ -976,7 +978,12 @@ fn load_items(
     // keep their USD origins, unless an item here already stands
     // for the same prim (usd_origin.rs).
     candidate.drop_repeated_usd_origins();
-    animation::carry(candidate, next, source, &ids)?;
+    let links = NewIds {
+        map: &ids,
+        whole_scene,
+    };
+    crate::meshops::step_links::carry(candidate, source, &links)?;
+    animation::carry(candidate, next, source, &links)?;
     // The meshes' material groups come along when this scene
     // has none for their tags (provisional, PB-Q6).
     let missing: Vec<NodeId> = roots
@@ -1398,6 +1405,31 @@ impl Editor {
         preset: Preset,
         group: Option<NodeId>,
     ) -> Result<Scene> {
+        self.loaded_into(base, preset, group, false)
+    }
+
+    /// `base` with every item of `scene`, a whole scene rather than a piece
+    /// cut out of one, added to it, as an Assembly preset adds its items.
+    pub(crate) fn scene_joined(&self, base: Scene, scene: Scene) -> Result<Scene> {
+        let preset = Preset {
+            header: PresetHeader {
+                kind: PresetKind::Assembly,
+                thumbnail: None,
+                source: None,
+            },
+            scene,
+        };
+        self.loaded_into(base, preset, None, true)
+    }
+
+    /// `whole_scene`: see [`NewIds::whole_scene`].
+    fn loaded_into(
+        &self,
+        base: Scene,
+        preset: Preset,
+        group: Option<NodeId>,
+        whole_scene: bool,
+    ) -> Result<Scene> {
         let mut candidate = base;
         // Like a shader tree edit: an older file's materials join the tree
         // first, so what renders now is what the preset is added to.
@@ -1417,7 +1449,7 @@ impl Editor {
                 load_material(&mut candidate, &mut next, &source, &roots, group)?;
             }
             PresetKind::Item | PresetKind::Assembly => {
-                load_items(&mut candidate, &mut next, &source, &roots)?;
+                load_items(&mut candidate, &mut next, &source, &roots, whole_scene)?;
             }
             PresetKind::Environment => {
                 // A plain load is Replace (EP §Apply: double-click).

@@ -781,36 +781,45 @@ impl Pattern {
                 out[8] = GABOR_SPECK.1 as f32;
                 8
             }
-            Pattern::Poisson {
-                kind,
-                cell_width,
-                transition,
-                density,
-                level,
-                solid,
-                frequencies,
-                frequency_ratio,
-                amplitude_ratio,
-                profile_gradient,
-                ..
-            } => {
-                out[0] = match kind {
-                    CellularType::Angular => 0.,
-                    CellularType::Round => 1.,
-                };
-                out[2] = (*cell_width * *density) as f32;
-                out[3] = *transition as f32;
-                out[4] = poisson_scale(*level) as f32;
-                out[5] = if *solid { 1. } else { 0. };
-                out[6] = (*frequencies).clamp(1, MAX_OCTAVES) as f32;
-                out[7] = *frequency_ratio as f32;
-                out[8] = *amplitude_ratio as f32;
-                out[9] = if *profile_gradient { 1. } else { 0. };
-                out[10] = POISSON_RANDOMNESS as f32;
+            Pattern::Poisson { .. } => {
+                self.pack_poisson(&mut out);
                 9
             }
         };
         (mode, out)
+    }
+
+    /// `packed`'s numbers for Poisson cells.
+    fn pack_poisson(&self, out: &mut [f32; 12]) {
+        let Pattern::Poisson {
+            kind,
+            cell_width,
+            transition,
+            density,
+            level,
+            solid,
+            frequencies,
+            frequency_ratio,
+            amplitude_ratio,
+            profile_gradient,
+            ..
+        } = self
+        else {
+            return;
+        };
+        out[0] = match kind {
+            CellularType::Angular => 0.,
+            CellularType::Round => 1.,
+        };
+        out[2] = (*cell_width * *density) as f32;
+        out[3] = *transition as f32;
+        out[4] = poisson_scale(*level) as f32;
+        out[5] = if *solid { 1. } else { 0. };
+        out[6] = (*frequencies).clamp(1, MAX_OCTAVES) as f32;
+        out[7] = *frequency_ratio as f32;
+        out[8] = *amplitude_ratio as f32;
+        out[9] = if *profile_gradient { 1. } else { 0. };
+        out[10] = POISSON_RANDOMNESS as f32;
     }
 
     /// The pattern value t (0..1, before Bias and Gain) at point `p` of the
@@ -882,40 +891,7 @@ impl Pattern {
                 1. - line_cover(r, dot_width * 0.5, *transition)
             }
             Pattern::Noise(n) => noise_value(n, p),
-            Pattern::Cellular {
-                kind,
-                cell_width,
-                transition,
-                frequencies,
-                frequency_ratio,
-                amplitude_ratio,
-                smooth_tops,
-                ..
-            } => {
-                let octaves = (*frequencies).clamp(1, MAX_OCTAVES);
-                let (mut amplitude, mut frequency) = (1., 1.);
-                let (mut first, mut rest, mut total) = (0., 0., 0.);
-                for i in 0..octaves {
-                    let (f1, f2, _) = cells(p.map(|c| c * frequency));
-                    let d = match kind {
-                        // Faceted: how far from the edge between the two
-                        // nearest points (0 deep inside, 1 on the edge).
-                        CellularType::Angular => 1. - (2. * (f2 - f1)).clamp(0., 1.),
-                        CellularType::Round => 2. * f1,
-                    };
-                    let t = 1. - line_cover(d, *cell_width, *transition);
-                    if i == 0 {
-                        first = t;
-                    } else {
-                        rest += amplitude * t;
-                    }
-                    total += amplitude;
-                    amplitude *= amplitude_ratio;
-                    frequency *= frequency_ratio;
-                }
-                let k = 1. - smooth_tops * first.clamp(0., 1.);
-                (first + k * rest) / total
-            }
+            Pattern::Cellular { .. } => self.cellular_value(p),
             Pattern::Wood {
                 ring_scale,
                 waviness,
@@ -968,45 +944,92 @@ impl Pattern {
                 // Mostly zone 2 with specks where the noise peaks (spec §3).
                 1. - smoothstep(GABOR_SPECK.0, GABOR_SPECK.1, g.abs())
             }
-            Pattern::Poisson {
-                kind,
-                cell_width,
-                transition,
-                density,
-                level,
-                solid,
-                frequencies,
-                frequency_ratio,
-                amplitude_ratio,
-                profile_gradient,
-                ..
-            } => {
-                let scale = poisson_scale(*level);
-                let octaves = (*frequencies).clamp(1, MAX_OCTAVES);
-                let width = cell_width * density;
-                let (mut amplitude, mut frequency) = (1., 1.);
-                let (mut sum, mut total) = (0., 0.);
-                for _ in 0..octaves {
-                    let q = poisson_point(p, axis, *solid, scale * frequency);
-                    let (f1, f2, _) = cells_with(q, POISSON_RANDOMNESS, !*solid);
-                    let d = match kind {
-                        CellularType::Angular => 1. - (2. * (f2 - f1)).clamp(0., 1.),
-                        CellularType::Round => 2. * f1,
-                    };
-                    let t = if *profile_gradient {
-                        // The ramp runs across the whole cell.
-                        smoothstep(0., width.max(1e-6), d)
-                    } else {
-                        1. - line_cover(d, width, *transition)
-                    };
-                    sum += amplitude * t;
-                    total += amplitude;
-                    amplitude *= amplitude_ratio;
-                    frequency *= frequency_ratio;
-                }
-                sum / total
-            }
+            Pattern::Poisson { .. } => self.poisson_value(axis, p),
         }
+    }
+
+    /// `value` of a Cellular pattern: its octaves, each finer than the last.
+    fn cellular_value(&self, p: [f64; 3]) -> f64 {
+        let Pattern::Cellular {
+            kind,
+            cell_width,
+            transition,
+            frequencies,
+            frequency_ratio,
+            amplitude_ratio,
+            smooth_tops,
+            ..
+        } = self
+        else {
+            return 0.;
+        };
+        let octaves = (*frequencies).clamp(1, MAX_OCTAVES);
+        let (mut amplitude, mut frequency) = (1., 1.);
+        let (mut first, mut rest, mut total) = (0., 0., 0.);
+        for i in 0..octaves {
+            let (f1, f2, _) = cells(p.map(|c| c * frequency));
+            let d = match kind {
+                // Faceted: how far from the edge between the two
+                // nearest points (0 deep inside, 1 on the edge).
+                CellularType::Angular => 1. - (2. * (f2 - f1)).clamp(0., 1.),
+                CellularType::Round => 2. * f1,
+            };
+            let t = 1. - line_cover(d, *cell_width, *transition);
+            if i == 0 {
+                first = t;
+            } else {
+                rest += amplitude * t;
+            }
+            total += amplitude;
+            amplitude *= amplitude_ratio;
+            frequency *= frequency_ratio;
+        }
+        let k = 1. - smooth_tops * first.clamp(0., 1.);
+        (first + k * rest) / total
+    }
+
+    /// `value` of Poisson cells.
+    fn poisson_value(&self, axis: u8, p: [f64; 3]) -> f64 {
+        let Pattern::Poisson {
+            kind,
+            cell_width,
+            transition,
+            density,
+            level,
+            solid,
+            frequencies,
+            frequency_ratio,
+            amplitude_ratio,
+            profile_gradient,
+            ..
+        } = self
+        else {
+            return 0.;
+        };
+        let scale = poisson_scale(*level);
+        let octaves = (*frequencies).clamp(1, MAX_OCTAVES);
+        let width = cell_width * density;
+        let (mut amplitude, mut frequency) = (1., 1.);
+        let (mut sum, mut total) = (0., 0.);
+        for _ in 0..octaves {
+            let q = poisson_point(p, axis, *solid, scale * frequency);
+            let (f1, f2, _) = cells_with(q, POISSON_RANDOMNESS, !*solid);
+            let d = match kind {
+                CellularType::Angular => 1. - (2. * (f2 - f1)).clamp(0., 1.),
+                CellularType::Round => 2. * f1,
+            };
+            let t = if *profile_gradient {
+                // The ramp runs across the whole cell.
+                smoothstep(0., width.max(1e-6), d)
+            } else {
+                1. - line_cover(d, width, *transition)
+            };
+            sum += amplitude * t;
+            total += amplitude;
+            amplitude *= amplitude_ratio;
+            frequency *= frequency_ratio;
+        }
+        sum / total
     }
 
     /// Three random numbers (value, hue, saturation) for the cell or

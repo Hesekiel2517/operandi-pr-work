@@ -13,9 +13,13 @@
 //! graph into Cycles nodes (type names and socket names from Cycles' own
 //! node definitions, Apache-2.0), with groups, reroutes and frames resolved
 //! away, ready for the C bridge's general node list (NM-30).
+use crate::Shared;
+use crate::materialx::cycles::Refusal;
+use crate::materialx::doc::Document;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// The `format` string of a node graph file.
 pub const FORMAT: &str = "operandi-node-graph";
@@ -341,42 +345,71 @@ pub struct StoredGraph {
 /// (docs/MATERIALX_GRAPHS.md): the material's own document, written by
 /// `materialx::write::material`, rendered through
 /// `materialx::cycles::translate`.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct MaterialXGraph {
+///
+/// The text is what's saved. Its document, its Cycles nodes and its
+/// Schematic view are read from it once and kept beside it, for every copy
+/// of the scene that holds this same text (undo steps, a render's
+/// snapshot). An edit makes a new graph ([`Self::with_source`]); the fields are
+/// read only so a kept reading can't outlive the text it came from.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct MaterialXGraph(Shared<MaterialXSource>);
+
+/// What a [`MaterialXGraph`] saves.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MaterialXSource {
     /// The `surfacematerial` the text holds.
     pub material: String,
     /// The folder relative picture paths in the text resolve against.
     pub folder: String,
     pub text: String,
-    /// What the translator refused, worked out once.
-    #[serde(skip)]
-    checked: std::sync::OnceLock<Vec<(String, String)>>,
 }
-impl PartialEq for MaterialXGraph {
-    fn eq(&self, other: &Self) -> bool {
-        self.material == other.material && self.folder == other.folder && self.text == other.text
+
+/// The text's document, or why it doesn't read.
+struct Read(crate::Result<Arc<Document>>);
+/// The Cycles nodes, or what the translator refused.
+struct CyclesNodes(std::result::Result<Arc<FlatGraph>, Refusal>);
+/// The Schematic's view of it, or why there's none.
+struct Shown(crate::Result<Arc<GraphMaterial>>);
+
+/// About how many bytes the kept readings take per byte of text (measured:
+/// 16 for the document, 5 for the Cycles nodes, 13 for the Schematic's view).
+const READINGS_PER_TEXT_BYTE: usize = 34;
+
+impl std::ops::Deref for MaterialXGraph {
+    type Target = MaterialXSource;
+    fn deref(&self) -> &MaterialXSource {
+        &self.0
     }
 }
 impl MaterialXGraph {
     pub fn new(material: &str, folder: &std::path::Path, text: String) -> Self {
-        Self {
+        Self(Shared::new(MaterialXSource {
             material: material.to_string(),
             folder: folder.to_string_lossy().into_owned(),
             text,
-            checked: Default::default(),
-        }
+        }))
     }
 
     /// This graph with its text as `source` has it now: how every edit of a
-    /// stored graph ends. Text that doesn't read back is refused.
+    /// stored graph ends. Text that doesn't read back is refused; the reading
+    /// that checks it is kept, so a drag step doesn't read the graph again.
     pub fn with_source(&self, source: &crate::materialx::source::Source) -> crate::Result<Self> {
-        let text = source.text();
-        crate::materialx::doc::parse(&text)?;
-        Ok(Self::new(
-            &self.material,
-            std::path::Path::new(&self.folder),
-            text,
-        ))
+        let new = Self(Shared::new(MaterialXSource {
+            material: self.material.clone(),
+            folder: self.folder.clone(),
+            text: source.text(),
+        }));
+        new.document()?;
+        Ok(new)
+    }
+
+    /// Resolves the text's relative picture paths against `folder` from now
+    /// on.
+    pub fn set_folder(&mut self, folder: String) {
+        if self.folder != folder {
+            self.0.folder = folder;
+        }
     }
 
     /// Whether this graph gives the same picture as `other`: the same but
@@ -397,43 +430,76 @@ impl MaterialXGraph {
         if self.material != other.material || self.folder != other.folder {
             return false;
         }
-        let (Ok(mut a), Ok(mut b)) = (self.document(), other.document()) else {
+        let (Ok(a), Ok(b)) = (self.document(), other.document()) else {
             return false;
         };
+        let (mut a, mut b) = ((*a).clone(), (*b).clone());
         forget_places(&mut a.elements);
         forget_places(&mut b.elements);
         a == b
     }
 
-    pub fn document(&self) -> crate::Result<crate::materialx::doc::Document> {
-        crate::materialx::doc::parse(&self.text)
+    /// The text's document, read once.
+    pub fn document(&self) -> crate::Result<Arc<Document>> {
+        self.0
+            .derived(|s| Read(crate::materialx::doc::parse(&s.text).map(Arc::new)))
+            .0
+            .clone()
     }
 
     /// The material as Cycles nodes.
-    pub fn translate(&self) -> crate::Result<crate::materialx::cycles::Translated> {
+    pub fn cycles_nodes(&self) -> crate::Result<Arc<FlatGraph>> {
         let doc = self.document()?;
-        crate::materialx::cycles::translate(
-            &doc,
-            Some(&self.material),
-            std::path::Path::new(&self.folder),
-        )
-        .map_err(|r| format!("{}: {r}", self.material))
+        match &self.translated(&doc).0 {
+            Ok(graph) => Ok(graph.clone()),
+            Err(r) => Err(format!("{}: {r}", self.material)),
+        }
+    }
+
+    fn translated(&self, doc: &Document) -> Arc<CyclesNodes> {
+        self.0.derived(|s| {
+            let folder = std::path::Path::new(&s.folder);
+            CyclesNodes(
+                crate::materialx::cycles::translate(doc, Some(&s.material), folder)
+                    .map(|t| Arc::new(t.graph)),
+            )
+        })
     }
 
     /// The node it stops at and why (empty when it renders).
-    pub fn unsupported(&self) -> &[(String, String)] {
-        self.checked.get_or_init(|| match self.document() {
-            Err(e) => vec![(self.material.clone(), e)],
-            Ok(doc) => match crate::materialx::cycles::translate(
-                &doc,
-                Some(&self.material),
-                std::path::Path::new(&self.folder),
-            ) {
-                Ok(_) => Vec::new(),
-                Err(r) if r.node.is_empty() => vec![(self.material.clone(), r.reason)],
-                Err(r) => vec![(r.node, r.category)],
-            },
-        })
+    pub fn unsupported(&self) -> Vec<(String, String)> {
+        let doc = match self.document() {
+            Ok(doc) => doc,
+            Err(e) => return vec![(self.material.clone(), e)],
+        };
+        match &self.translated(&doc).0 {
+            Ok(_) => Vec::new(),
+            Err(r) if r.node.is_empty() => vec![(self.material.clone(), r.reason.clone())],
+            Err(r) => vec![(r.node.clone(), r.category.clone())],
+        }
+    }
+
+    /// The graph as the Schematic draws it (`materialx::view`).
+    pub fn shown(&self) -> crate::Result<Arc<GraphMaterial>> {
+        let doc = self.document()?;
+        self.0
+            .derived(|s| {
+                Shown(crate::materialx::view::graph(&doc, Some(&s.material)).map(Arc::new))
+            })
+            .0
+            .clone()
+    }
+
+    /// Which text this is: the same for every copy that shares it.
+    pub(crate) fn addr(&self) -> usize {
+        self.0.addr()
+    }
+
+    /// About what it holds in memory, its readings included.
+    pub(crate) fn held_bytes(&self) -> usize {
+        self.material.capacity()
+            + self.folder.capacity()
+            + self.text.capacity() * (1 + READINGS_PER_TEXT_BYTE)
     }
 
     /// How many MaterialX nodes the text holds (nodegraphs' contents
@@ -968,7 +1034,7 @@ impl StoredGraph {
     /// and flagged).
     pub fn unsupported(&self) -> Vec<(String, String)> {
         if let Some(mx) = &self.materialx {
-            return mx.unsupported().to_vec();
+            return mx.unsupported();
         }
         self.material
             .unsupported(&self.groups)
@@ -985,6 +1051,15 @@ impl StoredGraph {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         text.hash(&mut h);
         h.finish()
+    }
+
+    /// [`Self::flatten`] for a caller that only reads it: a MaterialX graph
+    /// hands out the nodes it keeps.
+    pub fn flattened(&self, exposed: &ExposedValues) -> crate::Result<Arc<FlatGraph>> {
+        match &self.materialx {
+            Some(mx) => mx.cycles_nodes(),
+            None => self.flatten(exposed).map(Arc::new),
+        }
     }
 
     /// Adds `nodes` (in a group when `parent` is set) and, recursively, the
