@@ -913,11 +913,15 @@ impl Operandi {
     }
 
     /// Puts the isolate the Items list keeps into the scene the views
-    /// read (`Scene::isolated`), after an undo or a tab switch too.
+    /// read (`Scene::isolated`), after an undo or a tab switch too. It isn't
+    /// part of the items, so what the views and clicks keep between frames
+    /// is told here.
     pub(crate) fn sync_isolate(&mut self) {
         if self.editor.scene.isolated.items() != self.isolate.as_ref() {
             self.editor.scene.isolated =
                 operandi_core::item_common::Isolated::new(self.isolate.as_ref());
+            self.editor.revision = self.editor.revision.wrapping_add(1);
+            self.surface_cache.forget_shown();
         }
     }
 
