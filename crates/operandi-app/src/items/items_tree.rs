@@ -282,6 +282,19 @@ impl Operandi {
         // A set: searching `also` per row cost the square of the item count
         // with thousands selected (panel_speed_tests.rs).
         let also: operandi_core::fxhash::FxHashSet<u64> = s.also.iter().copied().collect();
+        // Visit shared ancestors only once, even for a large selection.
+        let mut ancestors = operandi_core::fxhash::FxHashSet::default();
+        if !self.collapsed_items.is_empty() {
+            for id in s.item.iter().chain(&s.also) {
+                let mut parent = items.get(id).and_then(|item| item.parent);
+                while let Some(id) = parent {
+                    if !ancestors.insert(id) {
+                        break;
+                    }
+                    parent = items.get(&id).and_then(|item| item.parent);
+                }
+            }
+        }
         let render_camera = self.editor.scene.render_camera();
         let highlighted_camera = self.editor.scene.highlighted_render_camera();
         for ListRow {
@@ -329,7 +342,11 @@ impl Operandi {
             };
             row.selected = if s.item == Some(id) {
                 Selected::Primary
-            } else if also.contains(&id) {
+            } else if also.contains(&id)
+                || (item.is_group_locator()
+                    && self.collapsed_items.contains(&id)
+                    && ancestors.contains(&id))
+            {
                 Selected::Yes
             } else {
                 Selected::No
