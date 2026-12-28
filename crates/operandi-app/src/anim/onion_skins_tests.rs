@@ -131,6 +131,61 @@ fn the_popover_sets_the_actors_onion_skinning() {
     assert!(has(&a).is_none(), "{}", a.status);
 }
 
+/// The middles of the lines the frame draws.
+fn line_middles(shapes: &[egui::epaint::ClippedShape]) -> Vec<Pos2> {
+    fn add(shape: &egui::Shape, out: &mut Vec<Pos2>) {
+        match shape {
+            egui::Shape::Vec(list) => list.iter().for_each(|s| add(s, out)),
+            egui::Shape::LineSegment { points: [a, b], .. } => out.push(a.lerp(*b, 0.5)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    shapes.iter().for_each(|s| add(&s.shape, &mut out));
+    out
+}
+
+#[test]
+fn a_locators_copies_stand_where_it_was_and_will_be() {
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    for line in [
+        "item.create locator",
+        "operandi.actor.new from:items",
+        "operandi.action.new",
+        "operandi.key.autoKey mode:all",
+    ] {
+        a.execute(line);
+        assert!(a.last_failure.is_none(), "{line}: {}", a.status);
+    }
+    let item = a.editor.scene.selection.item.unwrap();
+    for (frame, x) in [(0, -2.), (24, 2.)] {
+        a.execute(&format!("operandi.time.set frame:{frame}"));
+        let mut transform = a.editor.scene.item(item).unwrap().transform.clone();
+        transform.translation.x = x;
+        a.run(Command::ItemTransform { item, transform });
+    }
+    a.execute("operandi.time.set frame:12");
+    a.execute("operandi.onionSkin.add");
+    a.execute("operandi.onionSkin.set frameStep:12");
+    frames(&mut a, &ctx, 2);
+    let with = line_middles(&draw(&mut a, &ctx, SIZE, vec![]).shapes);
+    a.execute("operandi.view3d.showOnionSkins false");
+    frames(&mut a, &ctx, 2);
+    let without = line_middles(&draw(&mut a, &ctx, SIZE, vec![]).shapes);
+    let copies: Vec<Pos2> = with.into_iter().filter(|p| !without.contains(p)).collect();
+    let on_screen = |x: f64| {
+        let at = a.camera.project(DVec3::new(x, 0., 0.), a.viewport_rect);
+        at.expect("in view").0
+    };
+    for x in [-2., 2.] {
+        let there = copies.iter().any(|p| p.distance(on_screen(x)) < 1.);
+        assert!(there, "a copy at {x} m: {copies:?}");
+    }
+    let now = copies.iter().any(|p| p.distance(on_screen(0.)) < 1.);
+    assert!(!now, "none where it is");
+}
+
 #[test]
 fn a_row_runs_its_command() {
     let ctx = Context::default();
