@@ -212,7 +212,11 @@ sizes are *provisional* and belong to the theme, not to this page.
   rig page (with New Page…) or a Mesh Stack. **Never two tabs on the
   same page or graph**: opening one that has a tab brings that tab
   forward. **Going into a group stays in the same tab** (NG-153), with
-  the breadcrumb to come back out; a group never opens a tab.
+  the breadcrumb to come back out; a group never opens a tab. A tab
+  whose page or graph is deleted goes too. **Each open scene has its own
+  tabs** (Sylvain, 2026-12-28): ids start again in every scene, so a tab
+  never carries over to another one. Tabs aren't saved with a scene yet
+  (asked on #1283).
 - **NG-451** **Pinned and unpinned tabs** (Sylvain, 2026-12-19). A
   **pinned** tab keeps what it shows until you close it; the pin is
   filled and upright, unpinned it is hollow and tilted. Picking, **in the

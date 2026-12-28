@@ -30,7 +30,9 @@ Above the trail, a row of **tabs** holds every page and graph you've opened in t
 - **Cube Stack**: a mesh's Mesh Stack (see [The Mesh Stack as a graph](../panels/mesh-stack-graph.md)).
 - **Wood**: a Material Group or a node graph.
 
-Each tab has a **pin** on its left, then its name, then a **close** cross. Drag a tab along the row to put it somewhere else. Click its close cross to close it: only the tab goes, never the page or the graph, and a tab never goes away any other way. **+** at the end of the row opens a rig page, **New Page…**, or a Mesh Stack. There's never more than one tab on the same page or graph: opening one that already has a tab brings that tab to the front. Going into a group stays in the same tab, with the trail to come back out.
+Each tab has a **pin** on its left, then its name, then a **close** cross. Drag a tab along the row to put it somewhere else. Click its close cross to close it: only the tab goes, never the page or the graph. A tab also goes when what it shows is deleted. **+** at the end of the row opens a rig page, **New Page…**, or a Mesh Stack. There's never more than one tab on the same page or graph: opening one that already has a tab brings that tab to the front. Going into a group stays in the same tab, with the trail to come back out.
+
+Each open scene has its own tabs: they come back as you left them when you switch to another scene and return. They aren't saved, so a scene you close and open again starts with the Workspace tab.
 
 **Pinned tabs** keep what they show. Click a tab's pin to pin it (the pin stands up, filled) or unpin it (it tilts, hollow).
 

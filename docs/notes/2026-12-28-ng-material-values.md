@@ -10,8 +10,16 @@
 - **Mac color picker**: dragging in the system **Colors** panel is now one
   undo step instead of one per colour passed, and it no longer gives colours
   below 0 or above 1. This applies to every color field.
+- **Schematic tabs**: each open scene now has its own tabs, and each
+  material tab shows its own material's name. Before, tabs left from one
+  scene could open another scene's material, or nothing.
 
 ## Build log
+
+- Each scene keeps its Schematic panels' tabs, levels and views
+  (`SceneLevels` in `nodes/schematic_instances.rs`, swapped by
+  `files/scenes.rs`); a scene opened in place of another starts afresh.
+  Saving tabs with a scene is a separate question (#1283).
 
 - Material graphs step S2 (#2725; NG-311c): `nodes/material_rows.rs` says
   what each row shows, `rigging/material_values.rs` draws the fields and runs
