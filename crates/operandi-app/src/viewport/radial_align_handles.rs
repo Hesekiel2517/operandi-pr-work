@@ -100,17 +100,21 @@ impl Operandi {
         out
     }
 
-    /// A still left click with Radial Align live: its centre handle goes
-    /// where the click lands (on the mesh, else on the work plane).
+    /// Start the widget over the selection. Later clicks can reposition it.
     pub(super) fn radial_align_click(&mut self, pos: Pos2, r: Rect) {
-        let Some(point) = self.click_point(pos, r) else {
-            self.status = "The view is edge-on to the work plane; click on the mesh".into();
-            return;
-        };
         let Some(l) = self.editor.session.live.as_ref() else {
             return;
         };
         let mut params = l.params.clone();
+        let center = if params.hands_on.radial_center.is_none() {
+            crate::orbit_selected::selection_centre(&l.base)
+        } else {
+            None
+        };
+        let Some(point) = center.or_else(|| self.click_point(pos, r)) else {
+            self.status = "The view is edge-on to the work plane; click on the mesh".into();
+            return;
+        };
         params.hands_on.radial_center = Some(point);
         self.publish_handle_params(Tool::RadialAlign, params);
     }

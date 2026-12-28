@@ -614,3 +614,16 @@ fn pf11a_radial_align_click_sets_the_centre_and_handles_drag() {
     assert!(moved.x > center.x, "{moved} vs {center}");
     assert!((moved.y - center.y).abs() < 1e-9 && (moved.z - center.z).abs() < 1e-9);
 }
+
+#[test]
+fn radial_align_click_centers_widget_on_selected_polygon() {
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.a.editor.scene.selection.faces = vec![0].into();
+    rig.activate(Tool::RadialAlign);
+    let corner = rig.corner();
+    rig.drag(corner, Vec2::ZERO);
+    assert_eq!(
+        rig.params().hands_on.radial_center,
+        Some(DVec3::new(0.5, 0.5, 0.))
+    );
+}
