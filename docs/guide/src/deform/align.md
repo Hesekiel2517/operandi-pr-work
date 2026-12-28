@@ -13,9 +13,12 @@
    turn the shape (**Start Angle**). Middle-drag changes **Weight**, and
    right-drag the **Smoothing Iterations**. Or set the shape in **Tool
    Properties**.
-   Click in the view to place the tool's handles: a centre point with a
-   small move gizmo, and a point on the circle's edge. Drag the edge point
-   to change **Radius**; the gizmo's arrows move the centre handle.
+   Your first click or drag also shows the tool's handles: a center point
+   with a small move gizmo, in the middle of the selection's border, and a
+   point on the circle's edge. It doesn't matter where you click. Drag the
+   edge point to change **Radius**; the gizmo's arrows move the center
+   handle. That click also starts **Radius** at the selection's own size,
+   even if you typed one before.
 4. Press **Q**, or click **Drop Tool**, to keep the change and close the tool. **Cancel** takes it back.
 
 The **Radial Align** step in the Mesh Stack uses polygon selections. If

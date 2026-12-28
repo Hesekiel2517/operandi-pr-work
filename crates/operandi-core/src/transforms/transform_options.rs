@@ -129,8 +129,9 @@ pub struct HandsOnOptions {
     pub quantize_step_uv: DVec2,
     /// Radial Align (TX-07): where its centre handle sits, in world space.
     /// Typing it changed nothing in the reference's result; it only steers
-    /// the on-screen handle. `None` until a click in the view sets it
-    /// (PF-11a, probed 2026-12-14); the handles show from then on.
+    /// the on-screen handle. `None` until the first click in the view puts
+    /// it on the selection's centre (RAC-02, RAC-03); the handles show from
+    /// then on.
     pub radial_center: Option<DVec3>,
     /// Radial Align (TX-07): where its radius handle sits; stored only, as
     /// Center (*provisional*: starts at the origin).

@@ -627,3 +627,132 @@ fn radial_align_click_centers_widget_on_selected_polygon() {
         Some(DVec3::new(0.5, 0.5, 0.))
     );
 }
+
+/// An L of one-polygon width: its border points average to (7/6, 11/6),
+/// while the middle of its box is (1.5, 1.5).
+const L_SHAPE: [u32; 5] = [0, 3, 6, 7, 8];
+const L_CENTER: DVec3 = DVec3::new(7. / 6., 11. / 6., 0.);
+
+fn radial_center(rig: &Rig) -> Option<DVec3> {
+    rig.params().hands_on.radial_center
+}
+
+/// RAC-02, RAC-03, RAC-05: the first click puts the centre on the average
+/// of the border points wherever it lands, and a second changes nothing.
+#[test]
+fn radial_align_first_click_centers_on_the_border_points() {
+    for on_mesh in [false, true] {
+        let mut rig = Rig::new(Mode::Polygon);
+        rig.a.editor.scene.selection.faces = L_SHAPE.to_vec().into();
+        rig.activate(Tool::RadialAlign);
+        let (corner, middle) = (rig.corner(), rig.a.viewport_rect.center());
+        let (first, second) = if on_mesh {
+            (middle, corner)
+        } else {
+            (corner, middle)
+        };
+        rig.drag(first, Vec2::ZERO);
+        let center = radial_center(&rig).expect("the click places the handles");
+        assert!(center.distance(L_CENTER) < 1e-9, "{center}");
+        let before = rig.params();
+        rig.drag(second + vec2(150., 90.), Vec2::ZERO);
+        assert_eq!(radial_center(&rig), Some(center));
+        assert_eq!(rig.params().radial_align, before.radial_align);
+    }
+}
+
+/// RAC-03, RAC-10: the loop of edges round the polygons gives the same
+/// centre, and it is a world position when the item is moved and turned.
+#[test]
+fn radial_align_centers_an_edge_loop_in_the_world() {
+    let mut rig = Rig::new(Mode::Edge);
+    let border = [
+        (0, 1),
+        (1, 5),
+        (5, 9),
+        (9, 10),
+        (10, 11),
+        (11, 15),
+        (15, 14),
+        (14, 13),
+        (13, 12),
+        (12, 8),
+        (8, 4),
+        (4, 0),
+    ];
+    rig.a.editor.scene.selection.edges = border.to_vec().into();
+    let item = rig.a.editor.scene.active_mut().unwrap();
+    item.transform.translation = DVec3::new(2., -1., 0.5);
+    item.transform.rotation = DVec3::new(0., 0., 90.);
+    let id = item.id;
+    let want = rig
+        .a
+        .editor
+        .scene
+        .world_matrix(id)
+        .unwrap()
+        .transform_point3(L_CENTER);
+    rig.activate(Tool::RadialAlign);
+    let corner = rig.corner();
+    rig.drag(corner, Vec2::ZERO);
+    let center = radial_center(&rig).unwrap();
+    assert!(center.distance(want) < 1e-9, "{center} vs {want}");
+    assert!(center.distance(L_CENTER) > 0.1, "the item did move");
+}
+
+/// RAC-06: a drag in empty space as the very first action places the
+/// handles too, and ends at the same Radius as a click and then the drag.
+#[test]
+fn radial_align_first_drag_places_the_handles() {
+    let run = |click: bool| {
+        let mut rig = Rig::new(Mode::Polygon);
+        rig.a.editor.scene.selection.faces = L_SHAPE.to_vec().into();
+        rig.activate(Tool::RadialAlign);
+        let corner = rig.corner();
+        if click {
+            rig.drag(corner, Vec2::ZERO);
+        }
+        rig.drag(corner, vec2(98., 0.));
+        (radial_center(&rig).unwrap(), rig.params().radial_align)
+    };
+    let (center, options) = run(false);
+    assert!(center.distance(L_CENTER) < 1e-9, "{center}");
+    assert_eq!(run(true), (center, options));
+}
+
+/// RAC-18: loose points centre on their plain average, not at the click.
+#[test]
+fn radial_align_centers_loose_points_on_their_average() {
+    let mut rig = Rig::new(Mode::Vertex);
+    rig.a.editor.scene.selection.vertices = vec![0, 3, 13].into();
+    rig.activate(Tool::RadialAlign);
+    let corner = rig.corner();
+    rig.drag(corner, Vec2::ZERO);
+    let center = radial_center(&rig).unwrap();
+    assert!(
+        center.distance(DVec3::new(4. / 3., 1., 0.)) < 1e-9,
+        "{center}"
+    );
+}
+
+/// RAC-14: with several patches the handles stand on the one that holds
+/// the lowest polygon number, whatever was picked first and whatever its
+/// points' numbers are.
+#[test]
+fn radial_align_handles_stand_on_the_lowest_polygons_patch() {
+    for order in [vec![0, 8], vec![8, 0]] {
+        let mut rig = Rig::new(Mode::Polygon);
+        // Polygon 0 becomes the top right one, with the highest points.
+        let mut mesh = (*rig.a.editor.scene.active().unwrap().mesh).clone();
+        let mut faces = mesh.faces.to_vec();
+        faces.reverse();
+        mesh.faces = faces.into();
+        rig.a.editor.scene.active_mut().unwrap().mesh = mesh.into();
+        rig.a.editor.scene.selection.faces = order.into();
+        rig.activate(Tool::RadialAlign);
+        let corner = rig.corner();
+        rig.drag(corner, Vec2::ZERO);
+        let center = radial_center(&rig).unwrap();
+        assert!(center.distance(DVec3::new(2.5, 2.5, 0.)) < 1e-9, "{center}");
+    }
+}

@@ -511,14 +511,51 @@ impl RadialAlignOptions {
     }
 }
 
-/// The radius Radial Align measures for the selection's first run (its
-/// points' mean distance from their centre), which Radius 0 uses (DP-11).
-/// A drag on Radius starts here, so its first pixel doesn't jump (PF-04).
-/// `None` when the selection makes no run.
-pub fn radial_measured_radius(mesh: &Mesh, selection: &crate::Selection) -> Option<f64> {
+/// Which of `runs` Radial Align's handles and fields belong to: with
+/// polygons, a border of the patch that holds the lowest polygon number
+/// (RAC-14); else the first run (RAC-Q02, not measured).
+fn lead_run(mesh: &Mesh, selection: &crate::Selection, runs: &[Run]) -> usize {
+    if selection.mode != Mode::Polygon || runs.len() < 2 {
+        return 0;
+    }
+    let edges = |f: u32| -> Vec<(u32, u32)> {
+        let v = mesh.faces.get(f as usize).map_or(&[][..], |f| &f.vertices);
+        (0..v.len())
+            .map(|i| (v[i], v[(i + 1) % v.len()]))
+            .map(|(a, b)| (a.min(b), a.max(b)))
+            .collect()
+    };
+    let faces: BTreeSet<u32> = selection.faces.iter().copied().collect();
+    let mut by_edge: BTreeMap<(u32, u32), Vec<u32>> = BTreeMap::new();
+    for &f in &faces {
+        for e in edges(f) {
+            by_edge.entry(e).or_default().push(f);
+        }
+    }
+    let mut patch: BTreeSet<u32> = faces.first().copied().into_iter().collect();
+    let mut next: Vec<u32> = patch.iter().copied().collect();
+    let mut inside: BTreeSet<(u32, u32)> = BTreeSet::new();
+    while let Some(f) = next.pop() {
+        for e in edges(f) {
+            inside.insert(e);
+            next.extend(by_edge[&e].iter().copied().filter(|&n| patch.insert(n)));
+        }
+    }
+    runs.iter()
+        .position(|r| {
+            r.points
+                .windows(2)
+                .any(|w| inside.contains(&(w[0].min(w[1]), w[0].max(w[1]))))
+        })
+        .unwrap_or(0)
+}
+
+/// The points of the selection's lead run (`lead_run`; for polygons a
+/// border), in the mesh's own space, and their average.
+fn lead_points(mesh: &Mesh, selection: &crate::Selection) -> Option<(Vec<DVec3>, DVec3)> {
     let (runs, _) = align_runs(mesh, selection);
     let points: Vec<DVec3> = runs
-        .first()?
+        .get(lead_run(mesh, selection, &runs))?
         .points
         .iter()
         .filter_map(|&v| mesh.vertices.get(v as usize).copied())
@@ -526,14 +563,34 @@ pub fn radial_measured_radius(mesh: &Mesh, selection: &crate::Selection) -> Opti
     if points.is_empty() {
         return None;
     }
+    let center = points.iter().sum::<DVec3>() / points.len() as f64;
+    Some((points, center))
+}
+
+/// Where Radial Align's first click puts the centre handle, in world space
+/// (RAC-03, RAC-10, RAC-18): the average of the lead patch's border points,
+/// the edge loop's points or the loose points, wherever the click lands.
+/// `None` when the selection makes no run.
+pub fn radial_start_center(scene: &Scene) -> Option<DVec3> {
+    let item = scene.active()?;
+    let (_, center) = lead_points(&item.mesh, &scene.selection)?;
+    let world = scene.world_matrix(item.id).ok()?;
+    Some(world.transform_point3(center))
+}
+
+/// The radius Radial Align measures for the selection's lead run (its
+/// points' mean distance from their centre), which Radius 0 uses (DP-11).
+/// A drag on Radius starts here, so its first pixel doesn't jump (PF-04).
+/// `None` when the selection makes no run.
+pub fn radial_measured_radius(mesh: &Mesh, selection: &crate::Selection) -> Option<f64> {
+    let (points, center) = lead_points(mesh, selection)?;
     let n = points.len() as f64;
-    let center = points.iter().sum::<DVec3>() / n;
     Some(points.iter().map(|p| p.distance(center)).sum::<f64>() / n)
 }
 
 /// Where Radial Align's edge handle sits (PF-11a, probed 2026-12-14): on
 /// the circle of Radius (or the measured radius when Radius is 0) about
-/// the handle centre `center`, in the plane of the selection's first run,
+/// the handle centre `center`, in the plane of the selection's lead run,
 /// at Start Angle from the direction of the run's first point; with the
 /// run's normal. All in the mesh's own space. The handles only steer the
 /// values: the result still circles each run's own middle (TX-07).
@@ -549,13 +606,7 @@ pub fn radial_edge_handle(
     } else {
         radial_measured_radius(mesh, selection)?
     };
-    let (runs, _) = align_runs(mesh, selection);
-    let points: Vec<DVec3> = runs
-        .first()?
-        .points
-        .iter()
-        .filter_map(|&v| mesh.vertices.get(v as usize).copied())
-        .collect();
+    let (points, _) = lead_points(mesh, selection)?;
     let first = *points.first()?;
     let normal = run_normal(&points);
     let flat = (first - center).reject_from(normal).normalize_or_zero();
