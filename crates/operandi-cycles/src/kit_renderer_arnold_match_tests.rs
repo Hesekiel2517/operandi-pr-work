@@ -50,7 +50,8 @@ fn a_glowing_plane_matches_cycles_in_arnold() {
 }
 
 /// Colours come through as they are, whether the picture's alpha is full,
-/// which Arnold drops, or half, which it multiplies them by.
+/// which Arnold drops, or half, which it multiplies them by. Its converted
+/// copies of the pictures stay out of their folder.
 #[test]
 fn pictures_with_alpha_match_cycles_in_arnold() {
     let dir = temp("alpha-pictures");
@@ -63,6 +64,12 @@ fn pictures_with_alpha_match_cycles_in_arnold() {
         assert!(c[0] > 1.5 * c[2], "{name}: Cycles shows the picture: {c:?}");
         assert_matches(&format!("{name} alpha"), c, a, TOLERANCE);
     }
+    let beside: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|file| file.unwrap().file_name())
+        .filter(|name| !name.to_string_lossy().ends_with(".png"))
+        .collect();
+    assert!(beside.is_empty(), "left beside the pictures: {beside:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

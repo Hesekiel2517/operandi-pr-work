@@ -18,12 +18,12 @@ namespace operandi_hydra {
 // Whether the stage for `renderer` (a delegate's name) needs them.
 bool arnold_workarounds(const std::string& renderer);
 
-// Rewires `material` so Arnold's glow and see-through pictures come out as
-// strong as the material says.
+// Rewires `material` so Arnold's glow and pictures come out as the material
+// says.
 void arnold_material(const pxr::UsdShadeMaterial& material);
 
-// The settings that keep a picture's colours as they are, unless `settings`
-// has its own.
-void arnold_settings(std::map<std::string, pxr::VtValue>* settings);
+// Keeps Arnold's converted copies of pictures in `cache_dir`, not beside the
+// pictures, unless `settings` says where.
+void arnold_settings(const std::string& cache_dir, std::map<std::string, pxr::VtValue>* settings);
 
 }  // namespace operandi_hydra

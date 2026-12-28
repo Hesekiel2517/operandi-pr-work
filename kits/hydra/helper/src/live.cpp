@@ -690,7 +690,7 @@ private:
                                     VtValue(scene_.dome_visible));
         if (options_.for_arnold) {
             std::map<std::string, VtValue> own;
-            arnold_settings(&own);
+            arnold_settings(options_.cache_dir, &own);
             for (const auto& [key, v] : own) engine_->SetRendererSetting(TfToken(key), v);
         }
         const JsObject* render = object_at(snapshot.json, "render");

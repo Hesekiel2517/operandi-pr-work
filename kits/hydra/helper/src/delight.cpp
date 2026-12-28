@@ -12,6 +12,8 @@
 //    it: the coat's share goes there and its tint into what's under it.
 //  - A normal map leans along each triangle's own edges, not its UVs. The
 //    UVs' directions are sent along on the mesh.
+//  - ND_viewdirection_vector3 is as long as the camera is far (4.9 at 5
+//    units), where MaterialX and the other renderers make it 1.
 #include "delight.h"
 
 #include <pxr/base/gf/vec2f.h>
@@ -269,6 +271,25 @@ std::string frame_primvar(const std::string& uv, const char* port) { return uv +
 
 constexpr const char* kFrame[] = {"tangent", "bitangent"};
 
+// Makes `view`, a direction to the viewer, one unit long: it becomes the
+// node that does so, reading a new one beside it, and what read it still does.
+void one_unit_long(UsdShadeShader view) {
+    const TfToken space("space");
+    UsdShadeShader raw = UsdShadeShader::Define(
+        view.GetPrim().GetStage(),
+        view.GetPath().GetParentPath().AppendChild(
+            TfToken(view.GetPrim().GetName().GetString() + "_raw")));
+    raw.CreateIdAttr().Set(TfToken("ND_viewdirection_vector3"));
+    if (const UsdShadeInput asked = view.GetInput(space)) {
+        std::string name;
+        if (asked.Get(&name)) raw.CreateInput(space, SdfValueTypeNames->String).Set(name);
+        view.GetPrim().RemoveProperty(asked.GetFullName());
+    }
+    view.GetIdAttr().Set(TfToken("ND_normalize_vector3"));
+    view.CreateInput(TfToken("in"), SdfValueTypeNames->Float3)
+        .ConnectToSource(raw.CreateOutput(TfToken("out"), SdfValueTypeNames->Float3));
+}
+
 }  // namespace
 
 bool delight_workarounds(const std::string& renderer) {
@@ -305,6 +326,16 @@ std::set<std::string> delight_material(const UsdShadeMaterial& material) {
                 .ConnectToSource(read.CreateOutput(TfToken("out"), SdfValueTypeNames->Float3));
         }
     }
+    // Last, for the ones the gloss reads too.
+    std::vector<UsdShadeShader> views;
+    for (const UsdPrim& prim : UsdPrimRange(material.GetPrim())) {
+        const UsdShadeShader shader{prim};
+        TfToken id;
+        if (shader && shader.GetIdAttr().Get(&id) && id == "ND_viewdirection_vector3") {
+            views.push_back(shader);
+        }
+    }
+    for (const UsdShadeShader& view : views) one_unit_long(view);
     return uvs;
 }
 

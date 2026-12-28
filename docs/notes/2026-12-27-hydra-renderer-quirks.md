@@ -8,6 +8,7 @@
   Arnold, normal maps included.
 - **Fixed** In Arnold, Luminous materials were a thousand times too dark, and
   image maps came out slightly off in colour.
+- **Fixed** Arnold no longer leaves `.tx` files in your image folders.
 
 ## Build log
 
@@ -22,13 +23,20 @@
   vectors. `OPERANDI_3DELIGHT_WORKAROUNDS=0` turns it off, `1` turns it on for
   every renderer. Left: a coat darkens and blurs what is under it less than it
   should, and a metal's edge tint is lost.
+- 3Delight's `ND_viewdirection_vector3` is as long as the camera is far, so
+  anything by viewing angle read as straight on. Every one in a material is
+  now made one unit long, graph layers' and loaded MaterialX ones included.
 - Normal map pictures are read as `ND_image_vector3`
   (`network_pictures::normals_as_vectors`), so Arnold doesn't take them for
   colours. Ones with alpha, or mixed with other layers, stay colours.
 - Arnold 7.5.4.2 (`arnold.cpp`, `OPERANDI_ARNOLD_WORKAROUNDS=0` turns it off):
   `emission_luminance` is in nits, 1000 to 1; a picture read with alpha has its
   colours multiplied by it; picture colours are converted to ACEScg and stay
-  there, so it is told to work in linear Rec.709 (`color_space_linear`).
+  there, so the material takes them back to linear Rec.709. Setting
+  `color_space_linear` made no difference. An `OCIO` config whose working
+  space isn't ACEScg would still come out off.
+- Arnold's `.tx` copies go to `arnold-pictures` in the kit's cache folder
+  (`texture_auto_tx_path`).
 - Arnold drops an alpha that is full everywhere when it converts a picture, and
   then reads it as 0. `network_simplify::covers_everything` treats such a file
   as one with no alpha, for every renderer; it reads the file whole once.
@@ -38,5 +46,5 @@
   `a_normal_map_leans_along_the_uvs`,
   `a_dielectric_reflects_more_from_the_side`, and
   `a_dielectric_reflects_only_its_fresnel_share`, which was ignored until now
-  (all need 3Delight), `kit_renderer_arnold_match_tests` (needs Arnold); `storm_leans_a_normal_map_along_the_uvs` also draws what
-  3Delight is sent.
+  (all need 3Delight), `kit_renderer_arnold_match_tests` (needs Arnold);
+  `storm_leans_a_normal_map_along_the_uvs` also draws what 3Delight is sent.
