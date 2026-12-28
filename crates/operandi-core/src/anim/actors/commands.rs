@@ -88,7 +88,7 @@ pub(super) fn members(
     }
 }
 
-fn actor_id(e: &Editor, a: &Args) -> Result<u64> {
+pub(super) fn actor_id(e: &Editor, a: &Args) -> Result<u64> {
     e.scene.actor_or_current(id(a, "actor")?).map(|x| x.id)
 }
 
@@ -188,6 +188,16 @@ pub fn run_action(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command
                 .ok_or("Give frames: a number")?;
             let by = animation::at_frames(e.scene.time.rate, frames);
             e.offset_action(action_id(e, a)?, by)?;
+        }
+        "operandi.action.move" => {
+            let by = a.get("by").and_then(|v| {
+                v.as_f64()
+                    .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+            });
+            let by = by
+                .filter(|b| b.fract() == 0.)
+                .ok_or("Give by: a whole number, negative to move up")?;
+            e.move_action(action_id(e, a)?, by as i64)?;
         }
         "operandi.action.autoFit" => {
             e.action_auto_fit = flag(a, "on")?.unwrap_or(!e.action_auto_fit);
@@ -306,6 +316,10 @@ pub fn query(e: &Editor) -> String {
             "layersOn": !a.layers_off,
             "activeLayer": a.active_layer,
             "soloLayer": a.solo,
+            "driven": a.driven.map(|d| json!({
+                "on": !d.off,
+                "drivers": e.scene.animation.drivers(a.id).map(|k| k.text()).collect::<Vec<_>>(),
+            })),
             // The lowest first.
             "layers": a.layers.iter().map(layer).collect::<Vec<_>>(),
         })
@@ -325,6 +339,7 @@ pub fn query(e: &Editor) -> String {
             "items": a.items,
             "channels": a.channels.iter().map(ChannelKey::text).collect::<Vec<_>>(),
             "active": a.active,
+            "drivenActionsOff": a.driving_off,
             "actions": a.actions.iter().map(action).collect::<Vec<_>>(),
             "activePose": a.active_pose,
             "poses": a.poses.iter().map(pose).collect::<Vec<_>>(),

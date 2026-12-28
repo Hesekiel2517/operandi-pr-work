@@ -20,7 +20,7 @@ Export writes the minimal "LXE" profile Operandi reads back.
   validates it.
 - `anim_import.rs`, `envelope.rs`, `actions.rs`: keys, envelopes, action
   layers.
-- `actor_import.rs`: actors and their actions (spec actors-actions,
+- `actor_import.rs`: actors, their actions and drivers (spec actors-actions,
   AF-01..09).
 - `channel_set_import.rs`: channel sets (spec lxo-channel-sets).
 - `render_pass_import.rs`: render pass groups into the Render Passes

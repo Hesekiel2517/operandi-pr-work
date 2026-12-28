@@ -857,6 +857,9 @@ pub fn keyable_channels(scene: &Scene, id: u64) -> Vec<String> {
     if let Some(piece) = scene.animation.rig.piece(id) {
         return crate::rig::channel_names(piece);
     }
+    if scene.animation.actors.is_driven(id) {
+        return user_channel_names(scene, id);
+    }
     let Some(item) = scene.item(id) else {
         return Vec::new();
     };

@@ -310,6 +310,8 @@ mod drag_cost_probe;
 mod drag_creation_clean_spec;
 #[path = "drills.rs"]
 mod drills;
+#[path = "driven_actions.rs"]
+mod driven_actions;
 #[path = "drop_action.rs"]
 mod drop_action;
 #[path = "duplicate_hierarchy.rs"]

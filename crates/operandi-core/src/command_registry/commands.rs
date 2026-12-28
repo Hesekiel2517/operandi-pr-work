@@ -10,6 +10,7 @@ mod bake_items;
 mod center_pivot;
 mod cloud_set;
 mod curves;
+mod driven_actions;
 mod edges_vertices;
 mod falloff_curve;
 mod files;
@@ -129,6 +130,7 @@ const SECTIONS: &[&[Entry]] = &[
     action_layers::COMMANDS,
     actors::COMMANDS,
     animation::COMMANDS,
+    driven_actions::COMMANDS,
     timeline_audio::COMMANDS,
     physics::COMMANDS,
     rigs::COMMANDS,

@@ -1181,6 +1181,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.action.offset`** — Move all keys of an action by a number of frames, one undo step.
   - `action` (integer): Action id (default the current actor's active action).
   - `frames` (number, required): Frames to move by; negative is earlier.
+- **`operandi.action.move`** — Change the place of an action in the list, one undo step. Where two driven actions overlap, the higher one plays.
+  - `action` (integer): Action id (default the current actor's active action).
+  - `by` (number, required): Places to move down; negative moves up.
 - **`operandi.action.autoFit`** — Turn Auto Fit on or off, for every actor and scene (a preference, not saved in the scene). While on, making an action active sets the current time range to its first and last key.
   - `on` (boolean): On or off (default the other).
 - **`operandi.actorPose.store`** — Store the values showing at the current time as a pose of the current actor, one undo step; it becomes the active pose and nothing moves. A pose that would be empty is refused.
@@ -1818,6 +1821,22 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.skin.unbind`** — Remove the skin from the meshes (items, default the selected meshes), one undo step; keepMaps false deletes the joints' weight maps too. Needs Setup mode.
   - `items` (string): Mesh item ids (default the selected meshes).
   - `keepMaps` (boolean): Keep the weight maps (default true).
+- **`operandi.drivenAction.set`** — Give an action a channel named Driver that plays it, one undo step: 0 is its first key and 1 its last. Nothing changes until the driver has two keys. Refused on an action that is driven already.
+  - `action` (integer): Action id (default the current actor's active action).
+- **`operandi.drivenAction.remove`** — Delete every driver of an action with its keys, one undo step.
+  - `action` (integer): Action id (default the current actor's active action).
+- **`operandi.drivenAction.keyForward`** — Key a driver from 0 at the current time to 1 after the length of the action, one undo step. A driver without keys is used; else a new one is added, so the action plays again.
+  - `action` (integer): Action id (default the current actor's active action).
+- **`operandi.drivenAction.keyReverse`** — Like keyForward, from 1 to 0.
+  - `action` (integer): Action id (default the current actor's active action).
+- **`operandi.drivenAction.enable`** — Let the drivers of an action play it or not, one undo step.
+  - `action` (integer): Action id (default the current actor's active action).
+  - `on` (boolean): On or off (default the other).
+- **`operandi.drivenAction.disableAll`** — With on:true no driven action of the actor plays, and its active action does, one undo step. Each action keeps its own enable switch.
+  - `actor` (integer): Actor id (default the current one).
+  - `on` (boolean): True turns them off (default the other).
+- **`operandi.drivenAction.selectDrivers`** — Select the drivers, so that the timeline and the Graph Editor show them.
+  - `action` (integer): Action id (default the current actor's active action).
 - **`operandi.audio.load`** — Put a WAV on the timeline, in place of the one there, one undo step. The scene links to the file and doesn't contain it. Start Time, Scrub and Mute stay as they are. A file that isn't a WAV, or is damaged, is refused.
   - `filename` (string): The WAV file. Omit in the app to choose one.
 - **`operandi.audio.query`** — Read the timeline's sound as JSON: file (null without one), missing, start in frames, startTime in seconds, scrub and mute. No arguments.

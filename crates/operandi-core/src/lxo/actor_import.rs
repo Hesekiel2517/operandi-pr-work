@@ -23,8 +23,8 @@
 //! - An action's layers are the scene-kind layers its `ACTL` names; what
 //!   each is like is in its `ALYR`, and its mask is one more layer, which
 //!   lists the masked channels (AF-04).
-//! - Driven actions aren't built yet: they are counted in the report
-//!   (AF-08).
+//! - A driven action's clip has a `state` channel and its drivers as
+//!   percentage user channels, keyed in the scene layer (AF-06).
 use super::Report;
 use super::actions::{Layer, Record};
 use super::anim_import::{keyable, layer_number, target};
@@ -33,11 +33,13 @@ use super::morph_influence_import::{self, MorphOps};
 use super::phase1::{Extras, RawItem, Value, scene_kind};
 use super::render_pass_import::{PASS_KIND, linked_items, pass_layers};
 use super::rig_import::Pieces;
+use super::user_channels::user_type;
 use crate::Scene;
-use crate::actors::{self, Action, Actor, Held, MAX_NAME, Mask, Pose};
+use crate::actors::{self, Action, Actor, Driven, Held, MAX_NAME, Mask, Pose};
 use crate::anim::curve_mix::LayerKind;
-use crate::anim_curve::PlayAs;
-use crate::animation::{self, ChannelKey};
+use crate::anim_curve::{Curve, PlayAs};
+use crate::animation::{self, AnimChannel, ChannelKey};
+use crate::rig::{UserChannel, UserType};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The group tag value that marks an actor.
@@ -61,6 +63,9 @@ const SOLO: u32 = 16;
 const LAYER_TAG: &str = "ACPA";
 /// The channel only a driven action's clip has (AF-06).
 const DRIVEN_STATE: &str = "state";
+/// AF-06: what its value says; it adds up.
+const DRIVEN_ON: u32 = 1;
+const ALL_DISABLED: u32 = 2;
 
 /// AF-01: a `group` item whose `GTYP` tag is `actor`.
 pub(super) fn is_actor(i: &RawItem) -> bool {
@@ -75,7 +80,6 @@ struct Left {
     /// Members that aren't items Operandi has.
     items: usize,
     without_values: usize,
-    driven: usize,
     /// Layers an action names that the file doesn't have.
     layers: usize,
 }
@@ -153,6 +157,8 @@ struct Read {
     /// Actor ids by group item.
     ids: BTreeMap<u32, u64>,
     base: BTreeMap<ChannelKey, f64>,
+    /// The driven actions' drivers and their keys.
+    drivers: Vec<(UserChannel, Option<Curve>)>,
 }
 
 /// One action's values (AF-05, AF-07).
@@ -311,6 +317,28 @@ fn members(scene: &Scene, file: &File<'_>, raw: &RawItem, actor: &mut Actor, lef
     }
 }
 
+/// AF-06: the drivers of `clip`, action `id`, go to `out`. Returns its
+/// state; `None` when it isn't a driven action.
+fn driving(scene: &Scene, file: &File<'_>, clip: &RawItem, id: u64, out: &mut Read) -> Option<u32> {
+    let state = match clip.channels.get(DRIVEN_STATE)? {
+        Value::Number(n) => *n as u32,
+        _ => DRIVEN_ON,
+    };
+    let keyed = file.extras.actions.scene.records.get(&clip.id);
+    let drivers = clip.user.iter();
+    for def in drivers.filter(|d| user_type(&d.ty) == Some(UserType::Percentage)) {
+        let record = keyed.and_then(|m| m.get(&def.name));
+        let envelope = record.and_then(|r| {
+            let env = file.extras.envelopes.get(&r.envelope?)?;
+            Some((env, Interpolation::of_type(r.ty)))
+        });
+        let curve = envelope.map(|(env, mark)| envelope::to_curve(env, mark, scene.time.rate).0);
+        out.drivers
+            .push((actors::driver(id, def.name.clone()), curve));
+    }
+    Some(state)
+}
+
 /// One actor with its actions.
 fn actor(
     scene: &Scene,
@@ -329,6 +357,7 @@ fn actor(
         active: None,
         poses: Vec::new(),
         active_pose: None,
+        driving_off: false,
     };
     members(scene, file, raw, &mut actor, left);
     let edit = &file.extras.actions.edit;
@@ -365,7 +394,12 @@ fn actor(
             }
             None => left.without_values += 1,
         }
-        left.driven += usize::from(clip.channels.contains_key(DRIVEN_STATE));
+        if let Some(state) = driving(scene, file, clip, id, out) {
+            action.driven = Some(Driven {
+                off: state & DRIVEN_ON == 0,
+            });
+            actor.driving_off |= state & ALL_DISABLED != 0;
+        }
         actor.actions.push(action);
     }
     for pose in linked_items(file.items, raw, POSE_KIND) {
@@ -405,6 +439,7 @@ pub(super) fn apply(
         actors: Vec::new(),
         ids: BTreeMap::new(),
         base: BTreeMap::new(),
+        drivers: Vec::new(),
     };
     let mut next = scene.next_id;
     let mut take_id = || {
@@ -435,6 +470,14 @@ pub(super) fn apply(
             .filter_map(|(_, t, _)| read.ids.get(t).copied())
             .next()
     });
+    for (driver, curve) in read.drivers {
+        if let Some(curve) = curve {
+            let key = ChannelKey::new(driver.item, &driver.name);
+            let channel = AnimChannel { curve, rest: 0. };
+            scene.animation.channels.insert(key, channel);
+        }
+        scene.animation.rig.user.push(driver);
+    }
     actors::bring_in(scene, read.actors, current);
     report
         .notes
@@ -453,7 +496,6 @@ pub(super) fn apply(
             left.without_values,
         ),
         ("action layers not in the file", left.layers),
-        ("driven actions imported as ordinary actions", left.driven),
     ] {
         if n > 0 {
             report.omissions.insert(what.into(), n);
