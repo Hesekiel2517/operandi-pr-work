@@ -168,6 +168,12 @@ const DENSITY_NAMES: &[&str] = &["density", "smoke", "d"];
 // EmberGen writes "flames", Houdini "temperature", Blender "flame".
 const TEMPERATURE_NAMES: &[&str] = &["temperature", "flames", "flame", "heat", "fire", "temp"];
 
+// The ones that hold fire itself: where they have a value something burns,
+// smoke or not. The others are also warm where nothing glows.
+const FIRE_NAMES: &[&str] = &["flames", "flame", "fire"];
+/// Fire dimmer than this isn't kept where there is no smoke.
+const FIRE_CUTOFF: f32 = 0.001;
+
 /// Read the volume in `path`.
 pub fn load(path: &Path, options: &LoadOptions) -> Result<Bricks, String> {
     // A simulated frame still in memory skips unzipping and parsing.
@@ -408,6 +414,29 @@ struct Read {
     guessed: bool,
 }
 
+impl Read {
+    /// The temperature grid when it holds fire itself ([`FIRE_NAMES`]).
+    fn fire(&self) -> Option<&Voxels> {
+        let name = self.temperature_grid.as_deref()?;
+        let fire = FIRE_NAMES.iter().any(|f| name.eq_ignore_ascii_case(f));
+        self.temperature.as_ref().filter(|_| fire)
+    }
+}
+
+/// What makes a voxel show: smoke thicker than Density Cutoff, or fire,
+/// which burns without smoke too.
+#[derive(Clone, Copy)]
+struct Shows {
+    density: f32,
+    fire: Option<f32>,
+}
+
+impl Shows {
+    fn voxel(self, d: f32, t: f32) -> bool {
+        d > self.density || self.fire.is_some_and(|f| t > f)
+    }
+}
+
 fn read_grids(
     reader: impl std::io::Read + std::io::Seek,
     options: &LoadOptions,
@@ -608,7 +637,7 @@ type Brick = Box<[[f32; 2]; BRICK_VOXELS]>;
 
 /// The (density, temperature) voxels of the brick at `base`, and whether
 /// any of them shows.
-fn read_brick(read: &Read, base: IVec3, stride: i32, cutoff: f32) -> (Brick, bool) {
+fn read_brick(read: &Read, base: IVec3, stride: i32, shows: Shows) -> (Brick, bool) {
     let mut brick = Box::new([[0f32; 2]; BRICK_VOXELS]);
     let mut any = false;
     let direct = (stride == 1)
@@ -633,7 +662,7 @@ fn read_brick(read: &Read, base: IVec3, stride: i32, cutoff: f32) -> (Brick, boo
                 };
                 let (d, t) = (finite(d), finite(t));
                 brick[i] = [d, t];
-                any |= d > cutoff;
+                any |= shows.voxel(d, t);
             }
         }
     }
@@ -696,11 +725,18 @@ fn pack_atlas(kept: &[Brick]) -> (Vec<[u16; 2]>, [usize; 3]) {
 }
 
 fn bake(read: Read, options: &LoadOptions) -> Result<Bricks, String> {
-    let origins = read.density.brick_origins();
+    let mut origins = read.density.brick_origins();
+    let smoke = !origins.is_empty();
+    if let Some(fire) = read.fire() {
+        origins.extend(fire.brick_origins());
+    }
     if origins.is_empty() {
         return Err(format!("The grid {} has no voxels", read.density_grid));
     }
-    let cutoff = options.cutoff.max(0.0);
+    let shows = Shows {
+        density: options.cutoff.max(0.0),
+        fire: read.fire().map(|_| FIRE_CUTOFF),
+    };
     let Layout {
         stride,
         origin,
@@ -714,14 +750,14 @@ fn bake(read: Read, options: &LoadOptions) -> Result<Bricks, String> {
     let mut hot: Vec<f32> = Vec::new();
     let mut hot_max = 0f32;
     for s in &keys {
-        let (brick, any) = read_brick(&read, origin + *s * BRICK * stride, stride, cutoff);
+        let (brick, any) = read_brick(&read, origin + *s * BRICK * stride, stride, shows);
         if !any {
             continue;
         }
         for &[d, t] in brick.iter() {
             d_range[0] = d_range[0].min(d);
             d_range[1] = d_range[1].max(d);
-            if t > 0.0 && d > cutoff {
+            if t > 0.0 && shows.voxel(d, t) {
                 hot_max = hot_max.max(t);
                 if hot.len() < (1 << 22) {
                     hot.push(t);
@@ -769,7 +805,8 @@ fn bake(read: Read, options: &LoadOptions) -> Result<Bricks, String> {
     };
     let [lo, hi] = out.index_box();
     out.bounds = world_box(m, lo, hi);
-    out.file_bounds = read.active_box.unwrap_or(out.bounds);
+    // The density grid's box, or without smoke the box of the fire.
+    out.file_bounds = read.active_box.filter(|_| smoke).unwrap_or(out.bounds);
     Ok(out)
 }
 
