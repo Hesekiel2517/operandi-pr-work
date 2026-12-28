@@ -49,7 +49,7 @@
 | **Auto Weld** | Edge Chamfer: merges new points that land on another point. Points that meet where the chamfer stops always merge. | — |
 | **Edge End** | Edge Chamfer. **Profile**: an inner end keeps its point. **Triangle Fan**: it slides along the edge beyond and closes with triangles. | Profile |
 | **Boundary Extend** | Edge Chamfer: a selected open edge (one with a polygon on one side only) has no corner to cut, so it grows a strip of new polygons instead, in line with its polygon and as wide as the **Offset** (a little narrower in **Width** mode). **Segments** sets its rows; **Square** makes one row. Strips that meet at a corner join up. Off: open edges are left as they are. | On |
-| **Use Material**, **Material Name** | Gives the new polygons a material. Off: they take the material of the polygons beside the edge. Along a loop that is one side all the way round, the one with more polygons: a cylinder's rim takes the material of its wall, not of its cap. | Off |
+| **Use Material**, **Material Name** | Gives the new polygons a material. Off: they take the material of the polygons beside the edge. With **Segments** 1, a new cylinder's rim takes the material of its cap; with more, half of the rows take each side's. | Off |
 
 The greyed rows (**Sharp**, **Coplanar** and the others below them) aren't available yet.
 

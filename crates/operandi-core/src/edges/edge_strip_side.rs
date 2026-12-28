@@ -1,65 +1,233 @@
-//! Which polygon an Edge Bevel or Edge Chamfer strip copies its material,
-//! part, sets and smoothing from (#2750).
+//! Which source polygon a new Edge Bevel or Edge Chamfer polygon copies its
+//! material, part and polygon sets from (EBC-Q-MAT1, #2750; measured
+//! 2026-12-28 on 637 cases).
 //!
-//! A strip lies between two polygons. Taking "the one on the left" of each
-//! edge changes sides wherever a loop's point numbers wrap round, which left
-//! one strip of a cylinder's rim in the cap's material. All strips of one
-//! chain copy the same side here. UVs have measured rules of their own and
-//! don't read this.
+//! Only the polygons' places in the mesh's list count: "lower" and "higher"
+//! below are places in it. What wasn't measured has no answer here and keeps
+//! the first polygon it lies on (`docs/questions/edge-bevel-strip-material.md`).
+//! UVs and smoothing have rules of their own and don't read this.
 use crate::topology::edge_key;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// One strip: its edge (lower point first), the polygon that runs along the
-/// edge that way, and the one that runs along it the other way.
-pub(crate) type Strip = (u32, u32, usize, usize);
+type Edge = (u32, u32);
 
-/// The polygon each selected edge's strips copy, by the edge.
-/// `next(v, other)` is the edge that carries on from `other`→`v`, by its far
-/// point.
-///
-/// A chain copies the side with more polygons along it: the wall round a cap
-/// that is one polygon. With as many on both sides it copies the one most of
-/// its edges have on their left, and then its first edge's.
-pub(crate) fn copied_polygons(
-    strips: &[Strip],
-    next: impl Fn(u32, u32) -> Option<u32>,
-) -> BTreeMap<(u32, u32), usize> {
-    let sides: BTreeMap<(u32, u32), (usize, usize)> = strips
-        .iter()
-        .map(|&(x, y, left, right)| ((x, y), (left, right)))
-        .collect();
-    let mut waiting: BTreeSet<(u32, u32)> = sides.keys().copied().collect();
-    let mut copied = BTreeMap::new();
-    while let Some((x, y)) = waiting.pop_first() {
-        // Every edge of the chain, all running the same way.
-        let mut chain = vec![(x, y)];
-        let (mut from, mut at) = (x, y);
-        while let Some(far) = next(at, from).filter(|&far| waiting.remove(&edge_key(at, far))) {
-            chain.push((at, far));
-            (from, at) = (at, far);
+/// This many strips at a point make a corner; two just pass through.
+const CORNER_STRIPS: usize = 3;
+
+/// The bevel a mesh gets, as far as these rules read it.
+pub(crate) trait Bevelled {
+    fn chamfer(&self) -> bool;
+    /// How many rows of polygons a strip has.
+    fn rows(&self) -> usize;
+    /// The polygon that runs from `a` to `b`, a selected edge's points.
+    fn polygon_along(&self, a: u32, b: u32) -> usize;
+    /// The edge that carries on from `other`→`v`, by its far point, where
+    /// exactly two selected edges meet.
+    fn next(&self, v: u32, other: u32) -> Option<u32>;
+    /// The far points of the selected edges at `v`.
+    fn selected_at(&self, v: u32) -> BTreeSet<u32>;
+    fn on_border(&self, v: u32) -> bool;
+    /// The polygons around `v`.
+    fn around(&self, v: u32) -> BTreeSet<usize>;
+    /// A polygon's points, in its own order.
+    fn corners(&self, polygon: usize) -> &[u32];
+}
+
+/// The measured answers; `None` where nothing was measured.
+#[derive(Default)]
+pub(crate) struct Copied {
+    /// By selected edge, lower point first: the polygon each row copies,
+    /// from the side of the polygon that runs along the edge that way.
+    strips: BTreeMap<Edge, Vec<Option<usize>>>,
+    /// By point: the polygon that a piece closing the strips there copies.
+    pieces: BTreeMap<u32, usize>,
+}
+
+impl Copied {
+    pub(crate) fn new(bevel: &impl Bevelled, selected: &BTreeSet<Edge>) -> Self {
+        let mut copied = Self::default();
+        if bevel.chamfer() || bevel.rows() > 1 {
+            for &(x, y) in selected {
+                let plain = |v| !bevel.on_border(v) && bevel.selected_at(v).len() < CORNER_STRIPS;
+                if plain(x) && plain(y) {
+                    copied.strips.insert((x, y), rows_of(bevel, (x, y)));
+                }
+            }
+            return copied;
         }
-        (from, at) = (y, x);
-        while let Some(far) = next(at, from).filter(|&far| waiting.remove(&edge_key(at, far))) {
-            chain.push((far, at));
-            (from, at) = (at, far);
+        let mut waiting = selected.clone();
+        while let Some(&edge) = waiting.first() {
+            let run = Run::take(bevel, &mut waiting, edge);
+            copied.add_run(bevel, &run);
         }
-        // The chain's own left and right at each edge.
-        let across: Vec<(usize, usize)> = chain
-            .iter()
-            .map(|&(a, b)| {
-                let (left, right) = sides[&edge_key(a, b)];
-                if a < b { (left, right) } else { (right, left) }
-            })
-            .collect();
-        let lefts: BTreeSet<usize> = across.iter().map(|s| s.0).collect();
-        let rights: BTreeSet<usize> = across.iter().map(|s| s.1).collect();
-        let upward = chain.iter().filter(|&&(a, b)| a < b).count();
-        // The chain starts with its first edge running upward, so an even
-        // split goes to the left.
-        let takes_left = (lefts.len(), 2 * upward) >= (rights.len(), chain.len());
-        for (&(a, b), &(left, right)) in chain.iter().zip(&across) {
-            copied.insert(edge_key(a, b), if takes_left { left } else { right });
+        let points: BTreeSet<u32> = selected.iter().flat_map(|&(a, b)| [a, b]).collect();
+        for v in points {
+            copied.add_lone_corner(bevel, v);
+        }
+        copied
+    }
+
+    /// What row `row` of the strip along `edge` copies.
+    pub(crate) fn strip(&self, edge: Edge, row: usize) -> Option<usize> {
+        self.strips.get(&edge)?.get(row).copied().flatten()
+    }
+
+    /// What a piece that closes the strips at `v` copies.
+    pub(crate) fn piece(&self, v: u32) -> Option<usize> {
+        self.pieces.get(&v).copied()
+    }
+
+    fn set_strip(&mut self, (a, b): Edge, polygon: usize) {
+        self.strips.insert(edge_key(a, b), vec![Some(polygon)]);
+    }
+
+    /// Edge Bevel, one row: a run copies the side across from its finder,
+    /// and an open one the finder's own side before the edge it starts at.
+    fn add_run(&mut self, bevel: &impl Bevelled, run: &Run) {
+        let ends = run.edges.iter().flat_map(|&(a, b)| [a, b]);
+        if ends.clone().any(|v| bevel.on_border(v))
+            || ends
+                .clone()
+                .any(|v| bevel.selected_at(v).len() >= CORNER_STRIPS)
+        {
+            return;
+        }
+        let Some((run, start)) = run.turned_to_finder(bevel) else {
+            return;
+        };
+        for (i, &(a, b)) in run.edges.iter().enumerate() {
+            let across = run.closed || i >= start;
+            let polygon = if across {
+                bevel.polygon_along(b, a)
+            } else {
+                bevel.polygon_along(a, b)
+            };
+            self.set_strip((a, b), polygon);
+        }
+        if run.closed {
+            return;
+        }
+        // An end in the middle of a wall has a piece of its own.
+        if let (Some(&(first, a)), Some(&(b, last))) = (run.edges.first(), run.edges.last()) {
+            self.pieces.insert(first, lower(bevel, (first, a)));
+            self.pieces.insert(last, lower(bevel, (b, last)));
         }
     }
-    copied
+
+    /// Edge Bevel, one row, three polygons and three single edges at `v`:
+    /// the piece copies the lowest polygon, each strip its higher one.
+    fn add_lone_corner(&mut self, bevel: &impl Bevelled, v: u32) {
+        let arms = bevel.selected_at(v);
+        let around = bevel.around(v);
+        if arms.len() != CORNER_STRIPS || around.len() != CORNER_STRIPS || bevel.on_border(v) {
+            return;
+        }
+        if arms
+            .iter()
+            .any(|&far| bevel.on_border(far) || bevel.selected_at(far).len() != 1)
+        {
+            return;
+        }
+        for far in arms {
+            self.set_strip((v, far), higher(bevel, (v, far)));
+        }
+        self.pieces.extend(around.first().map(|&p| (v, p)));
+    }
+}
+
+fn lower(bevel: &impl Bevelled, (a, b): Edge) -> usize {
+    bevel.polygon_along(a, b).min(bevel.polygon_along(b, a))
+}
+
+fn higher(bevel: &impl Bevelled, (a, b): Edge) -> usize {
+    bevel.polygon_along(a, b).max(bevel.polygon_along(b, a))
+}
+
+/// An Edge Chamfer strip, or any strip of several rows: half the rows copy
+/// each side, each half the polygon it touches. Alone, an Edge Chamfer row
+/// copies the higher polygon; in the middle, the lower. Edge Bevel's middle
+/// row wasn't measured.
+fn rows_of(bevel: &impl Bevelled, (x, y): Edge) -> Vec<Option<usize>> {
+    let rows = bevel.rows();
+    if rows == 1 {
+        return vec![Some(higher(bevel, (x, y)))];
+    }
+    let half = rows / 2;
+    (0..rows)
+        .map(|k| {
+            if k < half {
+                Some(bevel.polygon_along(x, y))
+            } else if k >= rows - half {
+                Some(bevel.polygon_along(y, x))
+            } else {
+                bevel.chamfer().then(|| lower(bevel, (x, y)))
+            }
+        })
+        .collect()
+}
+
+/// Selected edges that follow on from each other, all running the same way.
+struct Run {
+    edges: Vec<Edge>,
+    closed: bool,
+}
+
+impl Run {
+    /// The run through `edge`, taken out of `waiting`.
+    fn take(bevel: &impl Bevelled, waiting: &mut BTreeSet<Edge>, edge: Edge) -> Self {
+        waiting.remove(&edge);
+        let mut follow = |(mut from, mut at): Edge| {
+            let mut edges = Vec::new();
+            while let Some(far) = bevel
+                .next(at, from)
+                .filter(|&far| waiting.remove(&edge_key(at, far)))
+            {
+                edges.push((at, far));
+                (from, at) = (at, far);
+            }
+            edges
+        };
+        let after = follow(edge);
+        let mut edges: Vec<Edge> = follow((edge.1, edge.0))
+            .into_iter()
+            .rev()
+            .map(|(a, b)| (b, a))
+            .collect();
+        edges.push(edge);
+        edges.extend(after);
+        let closed = match (edges.first(), edges.last()) {
+            (Some(&(first, _)), Some(&(from, last))) => {
+                edges.len() > 1 && first == last && bevel.next(last, from).is_some()
+            }
+            _ => false,
+        };
+        Self { edges, closed }
+    }
+
+    /// The run turned the way its finder runs, and the place of the edge it
+    /// starts at. The finder is the lowest polygon with an edge in the run;
+    /// the start is the first of those edges in the polygon's own order.
+    fn turned_to_finder(&self, bevel: &impl Bevelled) -> Option<(Self, usize)> {
+        let finder = self.edges.iter().map(|&edge| lower(bevel, edge)).min()?;
+        let places: BTreeMap<Edge, usize> = self
+            .edges
+            .iter()
+            .enumerate()
+            .map(|(i, &(a, b))| (edge_key(a, b), i))
+            .collect();
+        let corners = bevel.corners(finder);
+        let (start, at) = (0..corners.len()).find_map(|i| {
+            let edge = (corners[i], corners[(i + 1) % corners.len()]);
+            Some((edge, *places.get(&edge_key(edge.0, edge.1))?))
+        })?;
+        let same_way = self.edges[at] == start;
+        let edges = if same_way {
+            self.edges.clone()
+        } else {
+            self.edges.iter().rev().map(|&(a, b)| (b, a)).collect()
+        };
+        let at = if same_way { at } else { edges.len() - 1 - at };
+        let closed = self.closed;
+        Some((Self { edges, closed }, at))
+    }
 }

@@ -1924,6 +1924,8 @@ struct Build {
     through_corner: BTreeSet<(u32, u32)>,
     /// Per strip polygon (the first new polygons): its edge and two sides.
     strips: Vec<(u32, u32, usize, usize)>,
+    /// Per new polygon after the strips: the touched point it closes.
+    closed_at: Vec<u32>,
 }
 
 impl Build {
@@ -1947,6 +1949,7 @@ impl Build {
             strip_edges: BTreeSet::new(),
             through_corner: BTreeSet::new(),
             strips: Vec::new(),
+            closed_at: Vec::new(),
         }
     }
 }
@@ -3404,6 +3407,8 @@ fn close_openings(facts: &Strips, build: &mut Build) -> Result<()> {
                 }
             }
             fill_opening(facts, build, v, ring)?;
+            let pieces = build.new_faces.len() - build.strips.len();
+            build.closed_at.resize(pieces, v);
         }
     }
     Ok(())
@@ -3430,6 +3435,7 @@ fn finish(
         new_faces,
         from_corner,
         strips,
+        closed_at,
         on_edge,
         stopped,
         kept,
@@ -3437,10 +3443,7 @@ fn finish(
         mut through_corner,
         ..
     } = build;
-    let copied = crate::edges::edge_strip_side::copied_polygons(&strips, |v, other| {
-        turn_partner(&corners[&v], other, |s| facts.is_sel(v, s))
-    });
-    let copied: Vec<usize> = strips.iter().map(|&(x, y, ..)| copied[&(x, y)]).collect();
+    let copied = copied_polygons(facts, &strips, &closed_at);
     let homes = append_new_faces(mesh, options, &mut out, new_faces, &copied);
     let rebuilt = Rebuilt {
         mesh,
@@ -3517,25 +3520,79 @@ fn finish(
     Ok((result, now))
 }
 
-/// Append the new polygons. The strips, which come first, copy the
-/// attributes of the polygons in `copied`, the others their first home's.
+impl crate::edges::edge_strip_side::Bevelled for Strips<'_> {
+    fn chamfer(&self) -> bool {
+        self.shape.chamfer
+    }
+    fn rows(&self) -> usize {
+        self.shape.rows as usize
+    }
+    fn polygon_along(&self, a: u32, b: u32) -> usize {
+        self.face_of[&(a, b)]
+    }
+    fn next(&self, v: u32, other: u32) -> Option<u32> {
+        turn_partner(&self.corners[&v], other, |s| self.is_sel(v, s))
+    }
+    fn selected_at(&self, v: u32) -> BTreeSet<u32> {
+        let sides = self.corners[&v].iter().flat_map(|c| [c.prev, c.next]);
+        sides.filter(|&s| self.is_sel(v, s)).collect()
+    }
+    fn on_border(&self, v: u32) -> bool {
+        Strips::on_border(self, v)
+    }
+    fn around(&self, v: u32) -> BTreeSet<usize> {
+        self.corners[&v].iter().map(|c| c.face).collect()
+    }
+    fn corners(&self, polygon: usize) -> &[u32] {
+        &self.mesh.faces[polygon].vertices
+    }
+}
+
+/// Per new polygon, the polygon it copies its material, part and sets from,
+/// where that was measured (`edge_strip_side.rs`).
+fn copied_polygons(
+    facts: &Strips,
+    strips: &[(u32, u32, usize, usize)],
+    closed_at: &[u32],
+) -> Vec<Option<usize>> {
+    // Neither a Mesh Stack step nor Edge Chamfer with a profile was.
+    if facts.settings.options.stack_step || facts.shape.laid.is_some() {
+        return Vec::new();
+    }
+    let copied = crate::edges::edge_strip_side::Copied::new(facts, facts.selected);
+    let rows = facts.shape.rows as usize;
+    let of_strips = strips
+        .iter()
+        .enumerate()
+        .map(|(k, &(x, y, ..))| copied.strip((x, y), k % rows));
+    let of_pieces = closed_at.iter().map(|&v| copied.piece(v));
+    of_strips.chain(of_pieces).collect()
+}
+
+/// Append the new polygons. Material, part and polygon sets come from the
+/// polygon in `copied`, or else, like the rest, from their first home.
 /// Returns each new polygon's homes (the source polygons it lies on).
 fn append_new_faces(
     mesh: &Mesh,
     options: &crate::edge_bevel::EdgeBevelOptions,
     out: &mut Mesh,
     new_faces: Vec<(Vec<u32>, Vec<usize>)>,
-    copied: &[usize],
+    copied: &[Option<usize>],
 ) -> Vec<Vec<usize>> {
     let templates: Vec<usize> = new_faces
         .iter()
         .enumerate()
-        .map(|(k, (_, homes))| copied.get(k).copied().unwrap_or(homes[0]))
+        .map(|(k, (_, homes))| copied.get(k).copied().flatten().unwrap_or(homes[0]))
         .collect();
-    for ((vertices, _), &template) in new_faces.iter().zip(&templates) {
+    for ((vertices, homes), &tagged) in new_faces.iter().zip(&templates) {
+        let template = homes[0];
+        let tags = &mesh.faces[tagged];
         let mut face = Face {
             vertices: vertices.clone(),
             uv: None,
+            material: tags.material,
+            material_label: tags.material_label,
+            part: tags.part,
             ..mesh.faces[template].clone()
         };
         if options.use_material {
