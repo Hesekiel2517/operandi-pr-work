@@ -19,6 +19,7 @@ use super::doc::{Document, Element, Port, numbers};
 use super::stdlib;
 use crate::openpbr::{self, Kind, Param, Value, Values};
 use crate::preset::{Preset, PresetHeader, PresetKind};
+use crate::shader_eval::UvRead;
 use crate::shader_tree::{
     BlendMode, GroupMask, ImageSettings, Layer, NewLayer, Node, NodeKind, ShaderTree, Swizzle,
     TextureEffect, TextureLayer, TextureSource,
@@ -84,6 +85,8 @@ pub enum Src {
     Uv {
         repeat: [f64; 2],
         rotate: f64,
+        /// Added after both.
+        offset: [f64; 2],
         /// A named vector2 geometry property used as texture coordinates.
         map: Option<String>,
     },
@@ -151,7 +154,24 @@ impl Scope<'_> {
 
     fn port_inner(&mut self, port: &Port) -> Result<Option<Src>> {
         if let Some(i) = &port.interfacename {
-            return Ok(self.interface.and_then(|m| m.get(i)).cloned());
+            if let Some(m) = self.interface {
+                return Ok(m.get(i).cloned());
+            }
+            // A nodegraph's own input: its value or what it is wired to
+            // outside the graph.
+            let Some(outer) = self.graph.and_then(|g| g.input(i)).cloned() else {
+                return Ok(None);
+            };
+            let mut top = Scope {
+                doc: self.doc,
+                graph: None,
+                interface: None,
+                folder: self.folder,
+                notes: self.notes,
+                depth: self.depth,
+                constants: BTreeMap::new(),
+            };
+            return top.port(&outer);
         }
         if let Some(g) = &port.nodegraph {
             let graph = self
@@ -478,6 +498,7 @@ impl Scope<'_> {
         Ok(Src::Uv {
             repeat: [1., 1.],
             rotate: 0.,
+            offset: [0., 0.],
             map,
         })
     }
@@ -487,13 +508,14 @@ impl Scope<'_> {
             Some(s) => Some(s),
             None => self.input(node, "in")?,
         };
-        let (mut repeat, mut rotate, map) = match base {
+        let (mut repeat, mut rotate, moved, map) = match base {
             Some(Src::Uv {
                 repeat,
                 rotate,
+                offset,
                 map,
-            }) => (repeat, rotate, map),
-            None => ([1., 1.], 0., None),
+            }) => (repeat, rotate, offset, map),
+            None => ([1., 1.], 0., [0., 0.], None),
             Some(_) => return Err(refuse(node)),
         };
         let usd = node.category == "UsdTransform2d";
@@ -506,25 +528,25 @@ impl Scope<'_> {
             ],
         )?;
         let s = fit(i[0].clone(), 2);
+        // place2d divides the coordinates by its scale; UsdTransform2d
+        // multiplies them.
+        let own = [0, 1].map(|k| match s[k] {
+            v if usd => v,
+            0. => 1.,
+            v => 1. / v,
+        });
         for k in 0..2 {
-            // place2d divides the coordinates by its scale; UsdTransform2d
-            // multiplies them.
-            repeat[k] *= if usd {
-                s[k]
-            } else if s[k] != 0. {
-                1. / s[k]
-            } else {
-                1.
-            };
+            repeat[k] *= own[k];
         }
         rotate += i[1][0];
-        if fit(i[2].clone(), 2).iter().any(|v| *v != 0.) {
-            self.notes
-                .push(format!("{}: UV offset left out", node.name));
-        }
+        // place2d takes its offset away; UsdTransform2d adds it.
+        let sign = if usd { 1. } else { -1. };
+        let by = fit(i[2].clone(), 2);
+        let carried = crate::texture_locator::uv_transform(moved, own, i[1][0]);
         Ok(Src::Uv {
             repeat,
             rotate,
+            offset: [0, 1].map(|k| carried[k] + sign * by[k]),
             map,
         })
     }
@@ -555,23 +577,28 @@ impl Scope<'_> {
             Some(p) => self.port(&p)?,
             None => None,
         };
-        let (mut repeat, rotate, uv_map) = match uv {
+        let (mut repeat, rotate, mut offset, uv_map) = match uv {
             Some(Src::Uv {
                 repeat,
                 rotate,
+                offset,
                 map,
-            }) => (repeat, rotate, map),
-            None => ([1., 1.], 0., None),
+            }) => (repeat, rotate, offset, map),
+            None => ([1., 1.], 0., [0., 0.], None),
             Some(_) => return Err(refuse(node)),
         };
         if node.category == "tiledimage" {
             let i = self.consts(node, &[("uvtiling", &[1., 1.]), ("uvoffset", &[0., 0.])])?;
             let t = fit(i[0].clone(), 2);
             repeat = [repeat[0] * t[0], repeat[1] * t[1]];
-            if fit(i[1].clone(), 2).iter().any(|v| *v != 0.) {
-                self.notes
-                    .push(format!("{}: UV offset left out", node.name));
-            }
+            let by = fit(i[1].clone(), 2);
+            offset = [0, 1].map(|k| offset[k] * t[k] - by[k]);
+        }
+        // Only the shift that turns about the middle has a place here.
+        if offset != [0., 0.] && !UvRead::is_about_middle(repeat, rotate, offset) {
+            self.notes
+                .push(format!("{}: UV offset left out", node.name));
+            offset = [0., 0.];
         }
         let mut img = Img {
             file: path,
@@ -587,7 +614,7 @@ impl Scope<'_> {
             rotate,
             node: node.name.clone(),
             uv_map,
-            offset: [0., 0.],
+            offset,
         };
         if node.category == "UsdUVTexture" {
             img.channel = match output.unwrap_or("rgb") {
@@ -1317,6 +1344,8 @@ fn settings(
             notes.push(format!("{}: scale {scale:.3} capped at 10", img.node));
         }
         s.brightness = scale.clamp(0., 10.);
+        // A multiplier here, not an amount added.
+        s.measured = false;
     }
     if effect == TextureEffect::Normal && img.normal.is_some_and(|k| (k - 1.).abs() > 1e-9) {
         notes.push(format!("{}: normal map scale left out", img.node));
@@ -1370,9 +1399,38 @@ pub fn preset(
     folder: &Path,
     size_of: &dyn Fn(&Path) -> Option<(u32, u32)>,
 ) -> Result<(Preset, Vec<String>)> {
+    layers_or_graph(doc, material, folder, size_of, || {
+        super::graph::preset(doc, material, folder)
+    })
+}
+
+/// [`preset`] for `doc` read from `text`. A graph keeps the file's own
+/// text, and a file exported from a graph layer always gives one.
+pub fn preset_from_text(
+    doc: &Document,
+    text: &str,
+    material: Option<&str>,
+    folder: &Path,
+    size_of: &dyn Fn(&Path) -> Option<(u32, u32)>,
+) -> Result<(Preset, Vec<String>)> {
+    let graph = || super::graph::preset_from_text(doc, text, material, folder);
+    if super::source::is_graph_layer(text) {
+        return graph();
+    }
+    layers_or_graph(doc, material, folder, size_of, graph)
+}
+
+/// The material as layers when it is simple, else what `graph` gives.
+fn layers_or_graph(
+    doc: &Document,
+    material: Option<&str>,
+    folder: &Path,
+    size_of: &dyn Fn(&Path) -> Option<(u32, u32)>,
+    graph: impl FnOnce() -> Result<(Preset, Vec<String>)>,
+) -> Result<(Preset, Vec<String>)> {
     match layers_preset(doc, material, folder, size_of) {
         Err(e) if e.starts_with(NEEDS_NODES) => {
-            let (preset, mut notes) = super::graph::preset(doc, material, folder)?;
+            let (preset, mut notes) = graph()?;
             if let Some(node) = e
                 .strip_prefix(NEEDS_NODES)
                 .and_then(|s| s.strip_prefix(": "))
@@ -1600,7 +1658,7 @@ pub fn surface_preset(
     ));
     scene.shader_tree = ShaderTree::of_nodes(nodes, next + 1).into();
     let mut next_item = scene.next_id;
-    scene.give_layers_locators(&mut next_item)?;
+    scene.give_layers_locators(&mut next_item, true)?;
     scene.next_id = scene.next_id.max(next_item);
     place_layers(&mut scene, placements);
     scene.validate()?;
@@ -1638,10 +1696,13 @@ fn place_layers(scene: &mut Scene, placements: Vec<Placement>) {
         {
             l.repeat = p.repeat;
             l.uv_rotation = p.rotate;
+            // Most files repeat and turn about (0, 0), a Texture Locator
+            // about the picture's middle.
+            l.measured = UvRead::is_about_middle(p.repeat, p.rotate, p.offset);
             if p.uv_map.is_some() {
                 l.uv_map = p.uv_map;
             }
-            l.tile_offset = p.offset;
+            l.tile_offset = if l.measured { [0., 0.] } else { p.offset };
         }
     }
 }

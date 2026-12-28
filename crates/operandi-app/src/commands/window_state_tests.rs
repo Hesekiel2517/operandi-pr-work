@@ -48,7 +48,7 @@ fn the_schematics_selected_nodes_are_read_with_their_level() {
         .dispatch(Command::MeshOpCreate("prim.cube.item".into()))
         .unwrap();
     app.execute(&format!("operandi.graph.openLevel level:stack:{item}"));
-    app.schematic.stack.selected = ["op:5".to_owned()].into();
+    app.schematic.stack.shell.selected = ["op:5".to_owned()].into();
     let picked = ask(&app, "operandi.graph.selection");
     assert_eq!(picked["level"], format!("stack:{item}"));
     assert_eq!(picked["nodes"], json!(["op:5"]));

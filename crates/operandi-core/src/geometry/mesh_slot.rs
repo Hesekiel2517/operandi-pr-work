@@ -289,7 +289,7 @@ impl MeshSlot {
     /// A job that packs this slot's content on another thread, for an
     /// open slot big enough to pack (`PACK_MIN_POLYGONS`) whose content has
     /// no packed form yet. Its open form stays until the slot is copied
-    /// (`Clone`, `static_mesh::shed_open_copies`) or packed (`pack`).
+    /// (`Clone`, `static_mesh::OpenCopySweep`) or packed (`pack`).
     pub fn pack_job(&self) -> Option<PackJob> {
         let open = self.open.get()?;
         if self.packed_form().is_some() || !worth_packing(open) {
@@ -305,7 +305,7 @@ impl MeshSlot {
     /// it: something read it through `Deref` (or `open()`) and the copy is
     /// still here. `pack()` drops it; so does copying the slot (`Clone`),
     /// which is how a list of items that is shared, and so can't be
-    /// changed in place, sheds them (`static_mesh::shed_open_copies`).
+    /// changed in place, sheds them (`static_mesh::OpenCopySweep`).
     pub fn has_spare_open(&self) -> bool {
         self.packed_form().is_some() && self.open.get().is_some()
     }

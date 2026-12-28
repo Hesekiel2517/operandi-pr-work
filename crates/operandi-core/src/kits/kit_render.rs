@@ -21,6 +21,8 @@
 //! writes `combined.exr` (or `combined.png`) and `<output>.exr` for the
 //! other outputs asked for, reports on stdout (`note:`, `progress:`,
 //! `status:`, `picture:` lines) and exits 0 ([`run_frame`]).
+
+use super::helper_start::StartHelper;
 use crate::Result;
 use crate::kit_folder::{FoundKit, KitState};
 use crate::kit_manifest::this_platform;
@@ -515,7 +517,7 @@ fn run_list(declared: &KitRenderer, helper: &Path) -> Result<String> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
+        .start_helper()
         .map_err(|e| format!("can't run its helper's list: {e}"))?;
     let started = Instant::now();
     loop {
@@ -733,7 +735,7 @@ pub fn run_frame(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(stderr)
-        .spawn()
+        .start_helper()
         .map_err(|e| format!("{who}: can't start its helper program: {e}"))?;
     // Stdout lines come over a channel, so a quiet helper never blocks the
     // cancel and time-limit checks.

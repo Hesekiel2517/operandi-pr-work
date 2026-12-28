@@ -215,7 +215,9 @@ pub(crate) mod key {
     pub const UV_SEAMS: &str = "uv_seams";
     pub const WEIGHTS: &str = "weights";
     pub const DISTORTION: &str = "distortion";
+    pub const CHECKER: &str = "checker";
     pub const EDGE_WEIGHTS: &str = "edge_weights";
+    pub const ONION_SKINS: &str = "onion_skins";
     pub const SHOW_VERTICES: &str = "show_vertices";
     pub const SAME_AS_ACTIVE: &str = "inactive.same_as_active";
     pub const INVISIBLE: &str = "inactive.invisible";

@@ -288,7 +288,7 @@ fn item(
 /// An ITEM-level GRAD record's tail after the envelope: the U4
 /// interpolation flag, then the key and value types as strings (scenes
 /// write "float", "float"). Missing parts read `None`.
-fn gradient_tail(
+pub(super) fn gradient_tail(
     s: &mut Reader<'_>,
     c: &mut Control<'_>,
 ) -> (Option<u32>, Option<(String, String)>) {
@@ -296,11 +296,11 @@ fn gradient_tail(
 }
 
 /// A gradient record's key and value type names.
-type KeyTypes = (String, String);
+pub(super) type KeyTypes = (String, String);
 
 /// A GRAD tail: the U4 flag; in an action, then the S0 fallback name
 /// (returned third, empty when absent); then the optional type strings.
-fn gradient_tail_named(
+pub(super) fn gradient_tail_named(
     s: &mut Reader<'_>,
     action: bool,
     c: &mut Control<'_>,

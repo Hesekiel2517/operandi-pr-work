@@ -18,7 +18,7 @@
 //! the unpinned preset tab (plan 5.2, NG-295).
 //!
 //! Going into a group stays in the same tab (NG-153). Whatever shows a
-//! level (a breadcrumb, `graph.openLevel`, a double-click) finds its tab
+//! level (a breadcrumb, `graph.openLevel`, a go-in mark) finds its tab
 //! or adds one. Session state, per panel; nothing here is saved or undone.
 
 use super::schematic_instances::Domain;

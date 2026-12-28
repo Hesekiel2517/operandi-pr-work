@@ -32,6 +32,7 @@ pub mod transform_repeat;
 pub mod units;
 pub mod weight_map_mirror;
 pub mod workplane_bookmarks;
+mod workplane_edge_fit;
 pub mod workplane_edit;
 pub mod workplane_fit;
 pub mod workplane_frame;

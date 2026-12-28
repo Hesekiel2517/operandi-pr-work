@@ -844,7 +844,7 @@ type Welded = (Mesh, Vec<Option<u32>>, Vec<Option<u32>>);
 /// `tolerance`: an original point first (nearest), else a new point of
 /// another copy. Two original points never weld, nor two points of one
 /// copy (`per_copy` points each). Polygons left on the same points as
-/// another (an internal wall, MR-43) are removed in pairs. Returns the mesh
+/// another go as [`coincident_faces`] says. Returns the mesh
 /// with each old polygon's and point's new index.
 pub(crate) fn weld_new(
     mesh: &Mesh,
@@ -856,7 +856,7 @@ pub(crate) fn weld_new(
     let n = mesh.vertices.len();
     let groups = weld_groups(mesh, start, per_copy, tolerance);
     let to = weld_targets(n, &groups);
-    let (walled, face_step) = without_faces(mesh, &internal_walls(mesh, start, &to))?;
+    let (walled, face_step) = without_faces(mesh, &coincident_faces(mesh, start, &to))?;
     let positions: Vec<(Vec<u32>, DVec3)> = groups
         .iter()
         .map(|g| {
@@ -990,9 +990,12 @@ fn weld_targets(n: usize, groups: &[Vec<u32>]) -> Vec<u32> {
     to
 }
 
-/// Internal walls (MR-43): two polygons on the same points after the weld
-/// `to`, at least one of them new.
-fn internal_walls(mesh: &Mesh, start: usize, to: &[u32]) -> BTreeSet<usize> {
+/// The polygons that go because the weld `to` leaves two, at least one of
+/// them new, on the same points. Facing opposite ways they are an internal
+/// wall (MR-43) and both go; facing the same way the later one repeats the
+/// other, so only it goes (GitHub #2212: a closed mesh mirrored onto
+/// itself lost every polygon).
+fn coincident_faces(mesh: &Mesh, start: usize, to: &[u32]) -> BTreeSet<usize> {
     let mut walls: HashMap<Vec<u32>, Vec<usize>> = HashMap::new();
     for (fi, f) in mesh.faces.iter().enumerate() {
         if mesh.is_polyline(fi) {
@@ -1008,11 +1011,44 @@ fn internal_walls(mesh: &Mesh, start: usize, to: &[u32]) -> BTreeSet<usize> {
     let is_new = |fi: usize| mesh.faces[fi].vertices.iter().any(|&v| v as usize >= start);
     let mut gone_faces = BTreeSet::new();
     for faces in walls.values() {
-        if faces.len() == 2 && faces.iter().any(|&f| is_new(f)) {
-            gone_faces.extend(faces.iter().copied());
+        // In polygon order, and the copies come after the originals.
+        let &[first, second] = faces.as_slice() else {
+            continue;
+        };
+        if !is_new(first) && !is_new(second) {
+            continue;
+        }
+        gone_faces.insert(second);
+        if !same_way_round(
+            &welded_corners(mesh, first, to),
+            &welded_corners(mesh, second, to),
+        ) {
+            gone_faces.insert(first);
         }
     }
     gone_faces
+}
+
+/// Polygon `fi`'s corners after the weld `to`, without the ones joined to
+/// their neighbour.
+fn welded_corners(mesh: &Mesh, fi: usize, to: &[u32]) -> Vec<u32> {
+    let mut corners: Vec<u32> = Vec::new();
+    for &v in &mesh.faces[fi].vertices {
+        let w = to[v as usize];
+        if corners.last() != Some(&w) {
+            corners.push(w);
+        }
+    }
+    while corners.len() > 1 && corners.first() == corners.last() {
+        corners.pop();
+    }
+    corners
+}
+
+/// Whether two polygons run through the same corners in the same direction,
+/// whichever corner each starts at: they face the same way.
+fn same_way_round(a: &[u32], b: &[u32]) -> bool {
+    a.len() == b.len() && (0..b.len()).any(|k| a.iter().eq(b[k..].iter().chain(&b[..k])))
 }
 
 /// `mesh` without the polygons `gone`, every point kept, and each old
@@ -1037,18 +1073,7 @@ fn without_faces(mesh: &Mesh, gone: &BTreeSet<usize>) -> Result<(Mesh, Vec<Optio
 fn faces_after_weld(walled: &Mesh, to: &[u32]) -> Vec<Option<u32>> {
     // Which polygons survive the weld (fewer than three corners go).
     let survives = |fi: usize| {
-        let f = &walled.faces[fi];
-        let mut vs: Vec<u32> = Vec::new();
-        for &v in &f.vertices {
-            let w = to[v as usize];
-            if vs.last() != Some(&w) {
-                vs.push(w);
-            }
-        }
-        while vs.len() > 1 && vs.first() == vs.last() {
-            vs.pop();
-        }
-        vs.len() >= if walled.is_polyline(fi) { 2 } else { 3 }
+        welded_corners(walled, fi, to).len() >= if walled.is_polyline(fi) { 2 } else { 3 }
     };
     let alive: Vec<bool> = (0..walled.faces.len()).map(survives).collect();
     let mut after = vec![None; walled.faces.len()];

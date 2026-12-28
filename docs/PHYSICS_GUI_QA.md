@@ -116,6 +116,12 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
 33. At the last frame, Freeze Simulation on the Cloth tab: the draped
     shape stays and the Cloth tab is gone; Ctrl+Z brings both back.
     Save, reopen, open the cache: the same cloth at the same frame.
+    Simulate again, go to the last frame and hold Alt (Option on a
+    Mac): Freeze Simulation reads Duplicate and Freeze, and back when
+    you let go. Alt+click it: it gives a new selected mesh item with the draped shape while
+    the cloth keeps its Cloth tab and still plays. Select the cloth,
+    Polygon mode, nothing selected, Copy; New Mesh; Paste: the paste is
+    draped too, not flat (#2645).
 34. Particles on the graphics card (stage 7). A fountain of about
     5000 particles a second over a collider box and a collider sphere.
     Simulate and note how long it takes. On the Dynamics Solver's tab set

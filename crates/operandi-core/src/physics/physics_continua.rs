@@ -317,6 +317,9 @@ pub struct ContinuumSettings {
     /// liquid when it is above 0.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub take_by: String,
+    /// Shows the points in colours by a value (only the drawing).
+    #[serde(skip_serializing_if = "crate::physics_point_values::ColorByValue::is_default")]
+    pub color_by: Box<crate::physics_point_values::ColorByValue>,
 }
 
 fn is_mls(value: &ContinuumMethod) -> bool {
@@ -405,6 +408,7 @@ impl Default for ContinuumSettings {
             fill_mesh: true,
             take_from: None,
             take_by: String::new(),
+            color_by: Default::default(),
         }
     }
 }
@@ -552,6 +556,7 @@ pub enum ContinuumEdit {
     /// Fills the type and every material value from a preset
     /// (`physics_continua_presets.rs`); the values stay editable.
     Preset(&'static ContinuumPreset),
+    Color(crate::physics_point_values::ColorEdit),
 }
 
 /// Metres: the finest and coarsest Resolution. A tenth of a millimetre
@@ -615,6 +620,7 @@ impl ContinuumEdit {
             ContinuumEdit::FlipRatio(_) => "Splashiness",
             ContinuumEdit::NoSlip(_) => "Sticky Walls",
             ContinuumEdit::OpenTop(_) => "Open Top",
+            ContinuumEdit::Color(c) => c.label(),
             ContinuumEdit::Apic(_) => "Keep Swirls",
             ContinuumEdit::Reseed(_) => "Even Particles",
             ContinuumEdit::SurfaceTension(_) => "Surface Tension",
@@ -646,6 +652,7 @@ impl ContinuumEdit {
     /// Refuses a value out of range, with what is allowed.
     pub fn check(&self) -> Result<()> {
         match self {
+            ContinuumEdit::Color(c) => c.check(),
             ContinuumEdit::Resolution(v) => {
                 between("Resolution", *v, RESOLUTION_RANGE.0, RESOLUTION_RANGE.1)
             }
@@ -744,6 +751,7 @@ impl ContinuumEdit {
             ContinuumEdit::FlipRatio(v) => c.flip_ratio = *v,
             ContinuumEdit::NoSlip(v) => c.no_slip = *v,
             ContinuumEdit::OpenTop(v) => c.open_top = *v,
+            ContinuumEdit::Color(e) => e.apply(&mut c.color_by),
             ContinuumEdit::Apic(v) => c.apic = *v,
             ContinuumEdit::Reseed(v) => c.reseed = *v,
             ContinuumEdit::SurfaceTension(v) => c.surface_tension = *v,

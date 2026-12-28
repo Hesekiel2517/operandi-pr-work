@@ -38,6 +38,11 @@ const CREST_SALT: u64 = 0x63e5_7a11_0f0a_3c21;
 /// removes when it stops the slip outright (2/7: linear and turning
 /// share it, with I = 2/5 m r²).
 const ROLL_SHARE: f32 = 2.0 / 7.0;
+/// Rolling resistance as a share of Friction: a rolling ball loses this
+/// much of its speed per unit of pressing speed, so it comes to rest
+/// instead of rolling on for ever (at Friction 0.5, a ball rolling at
+/// 1 m/s on level ground stops after about half a metre).
+const ROLL_RESIST: f32 = 0.2;
 
 #[path = "particle_couple.rs"]
 mod couple;
@@ -199,6 +204,7 @@ impl ParticleWorld {
                         && !(sys.emitters.iter())
                             .any(|e| matches!(e.source, EmitterSource::Elements { .. }))
                         && !sys.keep_apart
+                        && !sys.drag_by_size
                         && !(sys.push_bodies && sys.collide)
                         && !(setup.rules.iter())
                             .any(|r| r.target == crate::rules::RuleTarget::Particles(sys.id))
@@ -328,7 +334,7 @@ impl ParticleWorld {
                 if system.keep_apart {
                     // Apart first: a hold sets the speed it needs, which
                     // Keep Apart's moves mustn't change after it.
-                    keep_apart(system, p, h);
+                    keep_apart(system, p);
                     crate::particle_cohesion::cohere(system, p, h);
                 }
                 if system.collide && afloat.is_empty() {
@@ -681,7 +687,6 @@ impl ParticleWorld {
             self.forces
                 .pushes_on_points(&probes, (Some(&p.values), air), frame, t, h)
         };
-        let drag = 1.0 / (1.0 + s.drag * h);
         for i in 0..p.len() {
             if p.values.value(SLEEP, i) > 0.5 {
                 p.velocities[i] = [0.0; 3];
@@ -696,7 +701,7 @@ impl ParticleWorld {
                 v = add(v, push.linear);
                 p.spins[i] = add(p.spins[i], push.angular);
             }
-            v = scale(v, drag);
+            v = scale(v, 1.0 / (1.0 + drag_rate(s, p.scales[i]) * h));
             p.velocities[i] = v;
             p.positions[i] = add(p.positions[i], scale(v, h));
             p.orientations[i] = integrate(p.orientations[i], p.spins[i], h);
@@ -790,15 +795,24 @@ impl ParticleWorld {
                     let slip = tangent + w.cross(touch);
                     let slip = slip - normal * slip.dot(normal);
                     let slip_len = slip.length();
-                    if slip_len > f32::EPSILON {
+                    let (tangent, w) = if slip_len > f32::EPSILON {
                         let j = (slip_len * ROLL_SHARE).min(most);
                         let dir = slip / slip_len;
                         let w = w + touch.cross(-dir * j) * (2.5 / (radius * radius));
-                        p.spins[i] = [w.x, w.y, w.z];
-                        tangent - dir * j
+                        (tangent - dir * j, w)
                     } else {
-                        tangent
-                    }
+                        (tangent, w)
+                    };
+                    // Rolling resistance slows the roll and the turn alike.
+                    let t_len = tangent.length();
+                    let keep = if t_len > f32::EPSILON {
+                        (t_len - (ROLL_RESIST * most).min(t_len)) / t_len
+                    } else {
+                        1.0
+                    };
+                    let w = w * keep;
+                    p.spins[i] = [w.x, w.y, w.z];
+                    tangent * keep
                 } else {
                     let t_len = tangent.length();
                     if t_len > f32::EPSILON {
@@ -1016,18 +1030,30 @@ fn first_touch(
     Some(ray.point_at(hit.time_of_impact) + hit.normal.normalize() * (radius * 0.99))
 }
 
+/// The smallest size [`drag_rate`] divides by, so a particle of size 0
+/// isn't slowed infinitely fast.
+const DRAG_SIZE_FLOOR: f32 = 1.0e-3;
+
+/// How fast the air slows a particle of size `size`, 1/s: the system's
+/// Drag, over the size squared with Drag by Size.
+fn drag_rate(s: &ParticleSystemDesc, size: f32) -> f32 {
+    if s.drag_by_size {
+        s.drag / size.max(DRAG_SIZE_FLOOR).powi(2)
+    } else {
+        s.drag
+    }
+}
+
 /// Passes of [`keep_apart`] per substep.
 const APART_PASSES: usize = 4;
-/// Share of a keep-apart move that becomes velocity.
-const APART_SPEED: f32 = 0.2;
-
 /// Pushes every two particles closer than their radii apart, half each,
 /// or all of it onto one when the other is held (sleep, stuck). A
 /// particle's pushes are averaged (so a crowd on one spot doesn't fly
-/// apart), and the move joins its velocity up to `APART_SPEED` of it per
-/// substep, so a heap settles instead of springing back. Neighbours are
-/// found through a grid of the largest diameter.
-fn keep_apart(s: &ParticleSystemDesc, p: &mut ParticleFrame, h: f32) {
+/// apart). The moves don't become speed: two that come together lose the
+/// speed with which they close (a heap settles instead of springing
+/// back), and particles born on one spot part without being thrown off.
+/// Neighbours are found through a grid of the largest diameter.
+fn keep_apart(s: &ParticleSystemDesc, p: &mut ParticleFrame) {
     let n = p.len();
     if n < 2 || s.radius <= 0.0 {
         return;
@@ -1050,6 +1076,7 @@ fn keep_apart(s: &ParticleSystemDesc, p: &mut ParticleFrame, h: f32) {
             grid.entry(key(*q)).or_default().push(i);
         }
         let mut moves = vec![[0.0f32; 3]; n];
+        let mut stops = vec![[0.0f32; 3]; n];
         let mut count = vec![0u32; n];
         for i in 0..n {
             let [cx, cy, cz] = key(p.positions[i]);
@@ -1075,6 +1102,10 @@ fn keep_apart(s: &ParticleSystemDesc, p: &mut ParticleFrame, h: f32) {
                     let push = (want - d) / (free[i] + free[j]);
                     moves[i] = sub(moves[i], scale(dir, push * free[i]));
                     moves[j] = add(moves[j], scale(dir, push * free[j]));
+                    let closing = dot(sub(p.velocities[j], p.velocities[i]), dir).min(0.0);
+                    let stop = closing / (free[i] + free[j]);
+                    stops[i] = add(stops[i], scale(dir, stop * free[i]));
+                    stops[j] = sub(stops[j], scale(dir, stop * free[j]));
                     count[i] += 1;
                     count[j] += 1;
                 }
@@ -1084,9 +1115,9 @@ fn keep_apart(s: &ParticleSystemDesc, p: &mut ParticleFrame, h: f32) {
             if count[i] == 0 {
                 continue;
             }
-            let m = scale(moves[i], 1.0 / count[i] as f32);
-            p.positions[i] = add(p.positions[i], m);
-            p.velocities[i] = add(p.velocities[i], scale(m, APART_SPEED / h));
+            let share = 1.0 / count[i] as f32;
+            p.positions[i] = add(p.positions[i], scale(moves[i], share));
+            p.velocities[i] = add(p.velocities[i], scale(stops[i], share));
         }
     }
 }

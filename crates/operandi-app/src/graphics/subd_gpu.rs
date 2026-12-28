@@ -19,8 +19,8 @@ pub const PATCH_SHADER: &str = r#"
 // subd_gpu.rs PatchInfo: the placement the patches are drawn at (item
 // space → the space the resident geometry is built in) and its normal
 // matrix; params = (level L, patches per instance, patches, first centre
-// control); wire = the plain wire colour; more = (cage edges, flip,
-// first normal, cage edges per instance). "First normal" is 0 for curved
+// control); wire = the plain wire colour; more = (cage edges, flags: 1
+// flipped, 2 a wire that never fades (`PatchNet::steady_wire`), first normal, cage edges per instance). "First normal" is 0 for curved
 // patches; a Catmull-Clark surface's controls are its own points
 // (subdivision::patches `polygonal`), drawn as they are, and each one's
 // normal follows the controls in `p_controls`, from there.
@@ -216,7 +216,7 @@ fn p_slope(a: vec3<f32>, m: vec3<f32>, b: vec3<f32>, t: f32) -> vec3<f32> {
   // cage edge's length on screen (the stored path never fades a traced
   // cage edge, whose pieces are far shorter than it), keeping outline,
   // open and sharp edges (`kept`, from the normals on each side).
-  if (place.sel.z > 0.5 && look.wire_fade.x > 0.5) {
+  if (place.sel.z > 0.5 && look.wire_fade.x > 0.5 && (p_info.more.y & 2u) == 0u) {
     let wlo = (p_info.model * vec4<f32>(lo, 1.0)).xyz;
     let whi = (p_info.model * vec4<f32>(hi, 1.0)).xyz;
     let s1 = p_side(p_sides[2u * curve]);
@@ -888,7 +888,7 @@ fn info_bytes(draw: &PatchDraw, model: glam::DMat4, flip: bool) -> Vec<u8> {
     };
     for u in [
         net.wire.len() as u32,
-        u32::from(flip),
+        u32::from(flip) | u32::from(net.steady_wire) << 1,
         first_normal,
         wires_per_instance(net.level),
     ] {

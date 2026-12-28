@@ -153,14 +153,28 @@ impl Operandi {
         Ok(out)
     }
 
-    /// Whether an `app_command` line runs a script and has to wait its turn,
-    /// as `python_run` does: the app hears that a script ended on its next
-    /// frame, a moment after whoever sent it can tell.
-    pub(super) fn mcp_script_must_wait(&self, args: &Value) -> bool {
+    /// Whether a call runs a script and has to wait its turn: a
+    /// `python_run`, or an `app_command` with an `operandi.python.run` line.
+    /// The app hears that a script ended on its next frame, a moment after
+    /// whoever sent it can tell.
+    pub(super) fn mcp_script_must_wait(&self, tool: &str, args: &Value) -> bool {
         let line = args.get("line").and_then(Value::as_str).unwrap_or("");
         let command = line.split_whitespace().next().unwrap_or("");
-        command.eq_ignore_ascii_case("operandi.python.run")
-            && (self.python.running() || self.mcp.script_waits())
+        let runs_script =
+            tool == "python_run" || command.eq_ignore_ascii_case("operandi.python.run");
+        runs_script && (self.mcp_script_blocked(tool) || self.mcp.script_waits())
+    }
+
+    /// Whether the script that runs now keeps `tool`'s from starting. A
+    /// `python_run` only needs the Python thread, so a job in a kit's own
+    /// process doesn't hold it up; a line starts a script of the app's, one
+    /// at a time.
+    pub(super) fn mcp_script_blocked(&self, tool: &str) -> bool {
+        if tool == "python_run" {
+            self.python.thread_taken()
+        } else {
+            self.python.running()
+        }
     }
 
     /// The scene echo every editing call answers with.

@@ -282,6 +282,19 @@ impl Operandi {
         // A set: searching `also` per row cost the square of the item count
         // with thousands selected (panel_speed_tests.rs).
         let also: operandi_core::fxhash::FxHashSet<u64> = s.also.iter().copied().collect();
+        // Visit shared ancestors only once, even for a large selection.
+        let mut ancestors = operandi_core::fxhash::FxHashSet::default();
+        if !self.collapsed_items.is_empty() {
+            for id in s.item.iter().chain(&s.also) {
+                let mut parent = items.get(id).and_then(|item| item.parent);
+                while let Some(id) = parent {
+                    if !ancestors.insert(id) {
+                        break;
+                    }
+                    parent = items.get(&id).and_then(|item| item.parent);
+                }
+            }
+        }
         let render_camera = self.editor.scene.render_camera();
         let highlighted_camera = self.editor.scene.highlighted_render_camera();
         for ListRow {
@@ -334,6 +347,10 @@ impl Operandi {
             } else {
                 Selected::No
             };
+            // Lit, not selected: a drag of other rows leaves the group alone.
+            row.ancestor_highlight = item.is_group_locator()
+                && self.collapsed_items.contains(&id)
+                && ancestors.contains(&id);
             if render_camera == Some(id) {
                 row.badges.push(Badge::RenderCamera);
             }
@@ -896,11 +913,15 @@ impl Operandi {
     }
 
     /// Puts the isolate the Items list keeps into the scene the views
-    /// read (`Scene::isolated`), after an undo or a tab switch too.
+    /// read (`Scene::isolated`), after an undo or a tab switch too. It isn't
+    /// part of the items, so what the views and clicks keep between frames
+    /// is told here.
     pub(crate) fn sync_isolate(&mut self) {
         if self.editor.scene.isolated.items() != self.isolate.as_ref() {
             self.editor.scene.isolated =
                 operandi_core::item_common::Isolated::new(self.isolate.as_ref());
+            self.editor.revision = self.editor.revision.wrapping_add(1);
+            self.surface_cache.forget_shown();
         }
     }
 

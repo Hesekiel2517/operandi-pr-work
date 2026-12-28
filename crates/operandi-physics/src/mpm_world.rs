@@ -181,6 +181,13 @@ pub(crate) struct MpmWorld {
     /// What the material did to the cloth this frame: per sheet and
     /// point, the impulse (`take_cloth_grains`).
     grains: std::sync::Mutex<Vec<(u32, u32, Vector)>>,
+    /// How much of the material leant on each cloth point (per sheet and
+    /// point, kg), the most in any substep (`take_cloth_grain_masses`).
+    grain_mass: std::sync::Mutex<std::collections::BTreeMap<(u32, u32), f32>>,
+    /// The material's velocity where it met each cloth point (per sheet
+    /// and point), summed over the stops by the mass in each, and that
+    /// mass (`take_cloth_grain_flow`).
+    grain_flow: std::sync::Mutex<std::collections::BTreeMap<(u32, u32), (Vector, f32)>>,
     /// The liquids the material meets (`mpm_water.rs`), as they are at
     /// the frame's start (`see_liquids`).
     liquids: Vec<crate::cloth_liquid::LiquidOf>,
@@ -254,6 +261,8 @@ impl MpmWorld {
             sheets: crate::flip_cloth::ClothSheet::of(&setup.cloths),
             cloths: Vec::new(),
             grains: Default::default(),
+            grain_mass: Default::default(),
+            grain_flow: Default::default(),
             liquids: crate::cloth_liquid::LiquidOf::of(&setup.flips),
             water: Default::default(),
         }))

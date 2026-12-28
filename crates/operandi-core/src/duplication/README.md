@@ -33,6 +33,8 @@ drag), mesh instances and Replicators.
   Selected and the headless command arguments.
 - `best_fit.rs`, `merge_instance.rs`: Convert to Instancer support and
   Merge Instance.
+- `onion_shapes.rs`: the shapes of an actor's onion skins
+  (`anim/actors/onion.rs` picks their times).
 - `radial.rs`: analytic face primitives used by the radial tools.
 
 ## Testing
