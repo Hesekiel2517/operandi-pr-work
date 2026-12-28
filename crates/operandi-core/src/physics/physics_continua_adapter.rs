@@ -402,7 +402,8 @@ mod tests {
     #[test]
     fn a_body_without_fine_settings_keeps_its_material() {
         for kind in ContinuumKind::ALL {
-            // Saved before new snow started softer (`NEW_SNOW_HARDENING`).
+            // Saved before new snow wrote its hardening
+            // (`NEW_SNOW_HARDENING`).
             let c = ContinuumSettings {
                 hardening: None,
                 ..ContinuumSettings::of(kind)
@@ -426,10 +427,10 @@ mod tests {
         }
     }
 
-    /// New snow hardens less than snow saved without a hardening, which
+    /// New snow gets `NEW_SNOW_HARDENING`; snow saved without a hardening
     /// keeps the reference value.
     #[test]
-    fn new_snow_hardens_less_than_saved_snow() {
+    fn new_snow_takes_the_new_snow_hardening() {
         let new = mpm_material(&ContinuumSettings::of(ContinuumKind::Snow));
         let saved = mpm_material(&ContinuumSettings {
             kind: ContinuumKind::Snow,

@@ -62,6 +62,9 @@ pub struct RapierSolver {
     /// Each piece's force-field impulse over the last substep, N·s, by
     /// body slot; empty when no bond holds.
     pushed: Vec<Vec3>,
+    /// A liquid's lift through the frame (`Solver::read_lift`): per body
+    /// slot, force and moment.
+    lifts: Vec<(RigidBodyHandle, Vector, Vector)>,
     /// The fixed body joints to the world hang on, if any.
     anchor: Option<RigidBodyHandle>,
     /// Forces and goals (forces.rs).
@@ -141,6 +144,7 @@ impl RapierSolver {
                 b.recompute_mass_properties_from_colliders(&world.colliders);
             }
         }
+        thicken_meshes(&mut world);
         shapes.retain_only(setup.colliders.iter().map(|c| &c.shape));
         // A joint on a piece of a compound hangs on the compound's body.
         let handles: Vec<(BodyId, RigidBodyHandle, Pose)> = setup
@@ -183,6 +187,7 @@ impl RapierSolver {
             bonds,
             alive,
             pushed: Vec::new(),
+            lifts: Vec::new(),
             anchor,
             field: ForceField::new(&setup.forces, &setup.goals, &Clock::new(s)),
             couplings: crate::joint_couple::Couplings::new(&setup.constraints, &setup.bodies),
@@ -304,6 +309,20 @@ impl RapierSolver {
             let angvel = body.angvel() + vector(push.angular);
             body.set_linvel(linvel, true);
             body.set_angvel(angvel, true);
+            if push.torque != [0.0; 3] {
+                body.apply_torque_impulse(vector(push.torque), true);
+            }
+        }
+    }
+
+    /// Gives the bodies a liquid lifts their lift for one substep.
+    fn apply_lifts(&mut self) {
+        let h = self.world.integration_parameters.dt;
+        for &(handle, force, torque) in &self.lifts {
+            if let Some(body) = self.world.bodies.get_mut(handle) {
+                body.apply_impulse(force * h, true);
+                body.apply_torque_impulse(torque * h, true);
+            }
         }
     }
 
@@ -401,6 +420,20 @@ impl RapierSolver {
             .collect()
     }
 
+    /// How fast the origin of an animated body went in the step to `frame`.
+    /// What meets a body turns it about its origin (`FrameState`'s pose),
+    /// but Rapier's own velocity is its centre of mass's: a tipping bucket
+    /// whose origin is on its floor swept past the liquid in it.
+    fn tracked_velocity(&self, track: &KinematicTrack, frame: i32) -> Vector {
+        let seconds = self.clock.step_seconds(frame) as f32;
+        match (track.pose_at(frame - 1), track.pose_at(frame)) {
+            (Some(from), Some(to)) if seconds > 0.0 => {
+                (vector(to.position) - vector(from.position)) / seconds
+            }
+            _ => Vector::ZERO,
+        }
+    }
+
     fn frame_state(&self, frame: i32) -> FrameState {
         let bodies = self
             .bodies
@@ -410,7 +443,10 @@ impl RapierSolver {
                 let pose = *body.position() * rapier_pose(slot.local);
                 // A piece of a compound moves as its own centre of mass does.
                 let com = pose.transform_point(vector(slot.com));
-                let linear = body.linvel() + body.angvel().cross(com - body.center_of_mass());
+                let linear = match &slot.track {
+                    Some(track) => self.tracked_velocity(track, frame),
+                    None => body.linvel() + body.angvel().cross(com - body.center_of_mass()),
+                };
                 Some(BodyState {
                     id: slot.id,
                     pose: our_pose(&pose),
@@ -432,6 +468,7 @@ impl RapierSolver {
             mpms: Vec::new(),
             smokes: Vec::new(),
             whitewaters: Vec::new(),
+            worlds: Vec::new(),
             shapes: Vec::new(),
             body_values: Default::default(),
             constraint_values: Default::default(),
@@ -661,6 +698,7 @@ impl RapierSolver {
         for substep in 0..self.substeps {
             self.drive_kinematics(frame, substep);
             self.apply_forces(frame, substep);
+            self.apply_lifts();
             self.apply_couplings();
             if self.bonds_hold() {
                 self.step_breaking(frame, substep);
@@ -782,6 +820,51 @@ fn fast_body_substeps(
         }
     }
     needed.min(set.saturating_mul(MAX_FAST_SUBSTEP_FACTOR))
+}
+
+/// A mesh collider left at margin 0 keeps bodies this share of the
+/// thinnest dynamic shape's half size off its triangles.
+const MESH_SKIN_SHARE: f32 = 1.5;
+
+/// The automatic margin of a mesh is at most this, m: what a body rests
+/// above a mesh floor with nothing on it.
+const MAX_MESH_SKIN: f32 = 0.004;
+
+/// Gives every mesh collider left at margin 0 a margin: one and a half
+/// times the half size of the thinnest dynamic shape in the scene, at
+/// most [`MAX_MESH_SKIN`].
+///
+/// A mesh has no thickness. A body pressed into it past its own middle
+/// (a small stone under a pile on a drum's wall) finds the far side
+/// nearer, and the contact pushes it on through. In a drum of 400 stones
+/// from 1 to 6 cm turning at 20 rpm, 15 small ones went through the
+/// wall in 2 s, at any substep or iteration count. Rapier's contact skin
+/// keeps bodies the margin off the triangles, so a body has to sink in
+/// more than its whole half size again before it can cross: none
+/// crossed in 6 s. Four 1 cm pebbles under a 35 kg plate went
+/// through a mesh floor within a second; now they rest 2 mm above it.
+/// A body rests up to the margin above a mesh (less under load), so the
+/// margin stays small: under the smallest body's size, and 4 mm at most.
+/// A margin set on the collider is kept as it is.
+fn thicken_meshes(world: &mut PhysicsWorld) {
+    let dynamic = |c: &Collider| {
+        c.parent()
+            .and_then(|b| world.bodies.get(b))
+            .is_some_and(|b| b.is_dynamic())
+    };
+    let thinnest = (world.colliders.iter())
+        .filter(|(_, c)| dynamic(c) && c.shape().as_composite_shape().is_none())
+        .map(|(_, c)| c.shape().ccd_thickness())
+        .fold(f32::MAX, f32::min);
+    if thinnest == f32::MAX {
+        return;
+    }
+    let skin = (MESH_SKIN_SHARE * thinnest).min(MAX_MESH_SKIN);
+    for (_, collider) in world.colliders.iter_mut() {
+        if collider.shape().as_trimesh().is_some() && collider.contact_skin() == 0.0 {
+            collider.set_contact_skin(skin);
+        }
+    }
 }
 
 /// One moving body, for [`fast_body_substeps`].
@@ -917,6 +1000,17 @@ impl Solver for RapierSolver {
             }
         }
         self.field.set_body_air(table);
+    }
+
+    fn read_lift(&mut self, lifts: &[(BodyId, Vec3, Vec3)]) {
+        self.lifts = (lifts.iter())
+            .filter_map(|&(id, force, torque)| {
+                let i = self.bodies.binary_search_by_key(&id, |s| s.id).ok()?;
+                let handle = self.bodies[i].handle;
+                let dynamic = self.world.bodies.get(handle)?.is_dynamic();
+                dynamic.then(|| (handle, vector(force), vector(torque)))
+            })
+            .collect();
     }
 
     fn snapshot(&self) -> Result<Vec<u8>> {

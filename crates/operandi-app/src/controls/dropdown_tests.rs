@@ -2,7 +2,7 @@
 //! list, slide and let go picks; a plain click still opens it for a second
 //! click; letting go off the list picks nothing; a scrolling panel under
 //! the drop-down holds still meanwhile.
-use crate::controls::dropdown::{self, ComboBox};
+use crate::controls::dropdown::ComboBox;
 use crate::*;
 
 const SIZE: Vec2 = vec2(400., 300.);
@@ -15,17 +15,35 @@ struct Harness {
     button: Rect,
     rows: Vec<Rect>,
     time: f64,
+    viewport: ViewportId,
+    cleanup_at: Option<Pos2>,
 }
 
 impl Harness {
     fn new() -> Self {
+        Self::in_viewport(ViewportId::ROOT)
+    }
+
+    fn in_viewport(viewport: ViewportId) -> Self {
         let mut h = Self {
             ctx: Context::default(),
             picked: 0,
             button: Rect::NOTHING,
             rows: Vec::new(),
             time: 0.,
+            viewport,
+            cleanup_at: None,
         };
+        if viewport != ViewportId::ROOT {
+            h.ctx.set_embed_viewports(false);
+            h.ctx
+                .options_mut(|o| o.max_passes = std::num::NonZeroUsize::MIN);
+            Context::set_immediate_viewport_renderer(|ctx, mut viewport| {
+                let raw = CHILD_INPUT.take().expect("child viewport input");
+                assert_eq!(raw.viewport_id, viewport.ids.this);
+                let _ = ctx.run(raw, |ctx| (viewport.viewport_ui_cb)(ctx));
+            });
+        }
         h.frame(vec![]);
         h.frame(vec![]);
         h
@@ -34,15 +52,16 @@ impl Harness {
     fn frame(&mut self, events: Vec<Event>) {
         self.time += 1. / 60.;
         let mut raw = RawInput {
+            viewport_id: self.viewport,
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)),
             events,
             time: Some(self.time),
             focused: true,
             ..Default::default()
         };
-        dropdown::take_input(&self.ctx, &mut raw);
+        raw.viewports.entry(self.viewport).or_default();
         let (mut picked, mut button, mut rows) = (self.picked, Rect::NOTHING, Vec::new());
-        let _ = self.ctx.run(raw, |ctx| {
+        let mut draw = |ctx: &Context| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     let shown = ComboBox::from_id_salt("test-dropdown")
@@ -58,7 +77,41 @@ impl Harness {
                     ui.add_space(2000.);
                 });
             });
-        });
+        };
+        if self.viewport == ViewportId::ROOT {
+            let _ = self.ctx.run(raw, draw);
+        } else {
+            // Native immediate viewports run inside a main-window pass;
+            // only the child receives the physical pointer events.
+            let root = RawInput {
+                viewport_id: ViewportId::ROOT,
+                events: Vec::new(),
+                ..raw.clone()
+            };
+            CHILD_INPUT.set(Some(raw));
+            let _ = self.ctx.run(root, |ctx| {
+                assert!(
+                    !ctx.input(|i| i.pointer.any_pressed() || i.pointer.any_released()),
+                    "a render-window pick generated a main-window click"
+                );
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    if let Some(at) = self.cleanup_at {
+                        assert!(
+                            !ui.put(
+                                Rect::from_center_size(at, vec2(100., 20.)),
+                                egui::Button::new("Mesh Cleanup"),
+                            )
+                            .clicked()
+                        );
+                    }
+                });
+                ctx.show_viewport_immediate(
+                    self.viewport,
+                    egui::ViewportBuilder::default(),
+                    |ctx, _| draw(ctx),
+                );
+            });
+        }
         (self.picked, self.button, self.rows) = (picked, button, rows);
     }
 
@@ -86,6 +139,10 @@ impl Harness {
         self.frame(vec![]);
         self.frame(vec![]);
     }
+}
+
+thread_local! {
+    static CHILD_INPUT: std::cell::Cell<Option<RawInput>> = const { std::cell::Cell::new(None) };
 }
 
 fn button(pos: Pos2, pressed: bool) -> Event {
@@ -148,6 +205,23 @@ fn a_one_frame_click_works_as_before() {
     h.frame(vec![button(at, true), button(at, false)]);
     h.frame(vec![]);
     assert!(h.open());
+}
+
+/// #2252: a map picked in the floating Render window must never click a
+/// main-window button at the same window-local position.
+#[test]
+fn floating_dropdown_pick_stays_in_its_window() {
+    let mut h = Harness::in_viewport(ViewportId::from_hash_of("operandi-render-window"));
+    h.press(h.button.center());
+    assert!(h.open());
+    let at = h.rows[1].center();
+    h.slide(h.button.center(), at);
+    h.cleanup_at = Some(at);
+    h.frame(vec![]);
+    h.frame(vec![]);
+    h.release(at);
+    assert_eq!(h.picked, 1, "the render-window map was picked");
+    assert!(!h.open());
 }
 
 /// Every drop-down gets press-drag pick only if it is ours: the toolkit's

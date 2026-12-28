@@ -17,7 +17,7 @@ A new project gets these folders (the project file
 |---|---|
 | `scenes` | your `.opscene` files; Open and Save start here |
 | `sourceimages` | textures, HDRIs, IES files, baked and painted maps |
-| `references` | backdrop and camera background pictures |
+| `references` | backdrop and camera background pictures, and the timeline's sound |
 | `renders` | saved renders, passes, frame ranges and playblasts |
 | `cache` | MDD caches, VDB sequences and baked splat files |
 | `exports` | everything from **File > Export** |

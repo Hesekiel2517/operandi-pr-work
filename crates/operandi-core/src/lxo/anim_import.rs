@@ -127,7 +127,7 @@ pub fn target(
     }
 }
 
-fn layer_number(layer: &Layer, item: u32, channel: &str) -> Option<f64> {
+pub(super) fn layer_number(layer: &Layer, item: u32, channel: &str) -> Option<f64> {
     match layer.records.get(&item)?.get(channel)?.value.as_ref()? {
         Value::Number(n) => Some(*n),
         Value::Text(_) => None,
@@ -289,6 +289,7 @@ pub fn apply(
     let cached = extras.sim_cache.plays_back();
     super::dynamics_import::apply(scene, items, cached, report);
     super::sim_cache_import::apply(scene, items, &extras.sim_cache, report);
+    super::actor_import::apply(scene, items, extras, pieces, morphs, report);
     // The fields show the curves at the saved time.
     animation::pose(scene, scene.time.current);
     if curves > 0 {
@@ -319,7 +320,7 @@ pub fn apply(
 }
 
 /// Whether Operandi can key `key` (transforms, the item tables, pieces).
-fn keyable(scene: &Scene, key: &ChannelKey) -> bool {
+pub(super) fn keyable(scene: &Scene, key: &ChannelKey) -> bool {
     animation::transform_part(&key.channel).is_some()
         || animation::keyable(scene, key.item, &key.channel)
 }

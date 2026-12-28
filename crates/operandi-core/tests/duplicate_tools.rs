@@ -892,3 +892,48 @@ fn radial_array_wedges_weld_into_a_ring() {
     assert_eq!(counts.values().filter(|&&c| c == 2).count(), 6);
     assert_eq!(counts.values().filter(|&&c| c == 1).count(), 12);
 }
+
+/// GitHub #2212: a closed cube centred on the mirror plane lands on itself.
+/// Its copy's polygons repeat the originals, facing the same way, so only
+/// the copies go.
+#[test]
+fn a_closed_mesh_mirrored_onto_itself_keeps_its_own_polygons() {
+    let source = cube_at(DVec3::ZERO);
+    for axis in [0, 1, 2] {
+        let mut e = editor(source.clone(), Mode::Polygon);
+        run(&mut e, Tool::Mirror, |d| {
+            d.mirror.axis = axis;
+            d.mirror.copies.merge = true;
+        });
+        let m = mesh(&e);
+        assert_eq!(m.faces, source.faces, "axis {axis}");
+        assert_eq!(m.vertices, source.vertices, "axis {axis}");
+    }
+}
+
+/// #2212: copies that land on each other keep one of the two.
+#[test]
+fn copies_on_top_of_the_source_leave_one_surface() {
+    let mut e = editor(cube_at(DVec3::ZERO), Mode::Polygon);
+    run(&mut e, Tool::Clone, |d| {
+        d.clone.count = 1;
+        d.clone.offset = DVec3::ZERO;
+        d.clone.copies.merge = true;
+    });
+    let m = mesh(&e);
+    assert!(closed(m));
+    assert_eq!((m.faces.len(), m.vertices.len()), (6, 8));
+    assert!((volume(m) - 1.).abs() < 1e-9);
+}
+
+/// MR-43 as before: a closed half cube's cap on the plane meets its mirror
+/// image back to back, so both go and one closed box is left.
+#[test]
+fn a_cap_on_the_mirror_plane_still_goes_with_its_image() {
+    let mut e = editor(cube_at(DVec3::new(0.5, 0., 0.)), Mode::Polygon);
+    run(&mut e, Tool::Mirror, |d| d.mirror.copies.merge = true);
+    let m = mesh(&e);
+    assert!(closed(m));
+    assert_eq!((m.faces.len(), m.vertices.len()), (10, 12));
+    assert!((volume(m) - 2.).abs() < 1e-9);
+}

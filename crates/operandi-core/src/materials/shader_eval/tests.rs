@@ -744,12 +744,17 @@ fn image_map_low_and_high_remap_scalar_effects() {
     assert!((at(0.) - 0.2).abs() < 1e-9);
     assert!((at(1.) - 0.6).abs() < 1e-9);
     assert!((at(0.5) - 0.4).abs() < 1e-9);
-    // Colour effects ignore Low/High.
-    let tree = image_tree(TextureEffect::DiffuseColor, |s| s.low_value = 0.5);
-    assert!(near(
-        image_eval(&tree, Ch::DiffuseColor, [0., 0., 0., 1.]),
-        [0.; 3]
-    ));
+    // Colours too (LTL-94), but not in scenes from before that was measured.
+    for (measured, want) in [(true, 0.5), (false, 0.)] {
+        let tree = image_tree(TextureEffect::DiffuseColor, |s| {
+            s.low_value = 0.5;
+            s.measured = measured;
+        });
+        assert!(near(
+            image_eval(&tree, Ch::DiffuseColor, [0., 0., 0., 1.]),
+            [want; 3]
+        ));
+    }
 }
 
 #[test]
@@ -757,7 +762,12 @@ fn image_map_invert_gamma_brightness_contrast_clamp() {
     let px = [0.25, 0.5, 0.8, 1.];
     let c = |f: fn(&mut ImageSettings)| {
         image_eval(
-            &image_tree(TextureEffect::DiffuseColor, f),
+            &image_tree(TextureEffect::DiffuseColor, |s| {
+                // Scenes from before the measurements (measured_tests.rs has
+                // the others).
+                s.measured = false;
+                f(s);
+            }),
             Ch::DiffuseColor,
             px,
         )

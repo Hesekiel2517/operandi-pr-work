@@ -121,6 +121,7 @@ fn timed(def: &Arc<dyn OpDef>, values: &serde_json::Value, side: u32, runs: usiz
     let base = Shared::new(grid(side));
     let stack = MeshStack {
         layout: Default::default(),
+        elbows: Vec::new(),
         ops: vec![MeshOp {
             name: None,
             id: 1,

@@ -85,6 +85,11 @@ pub enum Command {
     SurfaceStateRecall(Option<String>),
     SurfaceStateRename(String),
     SurfaceStateDelete,
+    /// Element Move's Tool States (tweak_states.rs, EMV-46..50).
+    TweakStateSave(String),
+    TweakStateRecall(Option<String>),
+    TweakStateRename(String),
+    TweakStateDelete,
 
     ArmBridge,
     ConfigureBridge(crate::BridgeParameters),
@@ -291,7 +296,7 @@ pub enum Command {
     /// zero. Nothing to continue (no drag yet, or the scene changed since)
     /// is not an error: the drag then starts fresh.
     ContinueTransformStep,
-    /// Refine the most recent 3D transform drag from its original base.
+    /// Refine the most recent transform drag from its original base.
     AdjustTransformStep(Parameters),
     /// HM-06 in Vertex/Edge/Polygon mode: copy the whole polygons the
     /// selection covers into the same mesh and select the copy, so a
@@ -415,12 +420,16 @@ pub enum Command {
         height: Option<f64>,
     },
     /// IL-03 Add Item: one new item of that type with factory defaults at
-    /// the origin, alone selected, placed directly after the selected item
-    /// as its sibling (end of the root list with nothing selected).
+    /// the origin, alone selected, as a sibling of the selected item (the
+    /// one picked first): directly before a child, directly after a
+    /// top-level item and its children (NI-13..16); at the end of the root
+    /// list with nothing selected.
     AddItem(crate::item_list::AddItemKind),
-    /// `item.create <kit>.<name>`: one new item of a turned-on kit's kind
-    /// (kits::kit_items), placed like Add Item's, alone selected.
-    AddKitItem(String),
+    /// `item.create` without a parent (Create Locator, L, the toolbox's
+    /// Camera, Light and Mesh): one new item of `kind`, as AddItemUnder's,
+    /// at the top level whatever is selected (NI-01..03) and alone
+    /// selected.
+    CreateItem(String),
     /// `item.create` from a script: one new item of `kind` (an Add Item
     /// key or a turned-on kit's item kind) as the last child of `parent`,
     /// or at the end of the root list without one, alone selected. Unlike
@@ -466,6 +475,12 @@ pub enum Command {
     /// CL-1/CL-2 Item > Create Light: a new light of that kind at the
     /// origin with an identity transform, alone selected (CL-Q03).
     NewLight(crate::camera_light::LightKind),
+    /// A Section Cut's settings (section_cut.rs), replaced whole, one undo
+    /// step.
+    EditSectionCut {
+        item: u64,
+        cut: Box<crate::scene_items::section_cut::SectionCut>,
+    },
     /// A Gaussian Splats item's settings (splat_item.rs), replaced whole,
     /// one undo step.
     EditSplats {

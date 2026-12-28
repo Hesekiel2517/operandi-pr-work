@@ -219,6 +219,7 @@ fn skinned_arm(side: u32) -> (Editor, u64, u64) {
     item.mesh = m.into();
     item.mesh_stack = Some(MeshStack {
         layout: Default::default(),
+        elbows: Vec::new(),
         ops: vec![MeshOp {
             name: None,
             id: 0,

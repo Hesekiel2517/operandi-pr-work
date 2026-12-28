@@ -73,7 +73,9 @@ pub(crate) fn control_command(tab: &str, label: &str) -> Option<&'static str> {
         "Cancel" => Some("operandi.physics.cancel"),
         "Clear Cache" => Some("operandi.physics.clearCache"),
         "Bake to Keys" => Some("operandi.physics.bake"),
-        "Freeze Simulation" if tab == crate::physics_cloth_ui::CLOTH_TAB => {
+        "Freeze Simulation" | "Duplicate and Freeze"
+            if tab == crate::physics_cloth_ui::CLOTH_TAB =>
+        {
             Some("operandi.physics.cloth.freeze")
         }
         "Freeze Simulation" => Some("operandi.physics.replicas.freeze"),
@@ -389,7 +391,7 @@ impl RunningJob {
     }
 
     /// Whether the frame on its way is being given up.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "physics"))]
     pub(crate) fn giving_up(&self) -> bool {
         self.abort.load(Ordering::Relaxed)
     }
@@ -902,13 +904,19 @@ impl Operandi {
         let spawned = std::thread::Builder::new()
             .name("physics-simulate".into())
             .spawn(move || {
-                let result = job.run_until(&worker.cancel, &worker.abort, |p| {
-                    if let Ok(mut shared) = worker.progress.lock() {
-                        shared.0 = p;
-                        shared.1.record(p, std::time::Instant::now());
-                    }
-                    repaint.request_repaint();
-                });
+                // Whatever happens in the run, the job is told how it
+                // ended, so a failed run never leaves "Simulating…" up and
+                // every later Simulate refused (#2532).
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    job.run_until(&worker.cancel, &worker.abort, |p| {
+                        if let Ok(mut shared) = worker.progress.lock() {
+                            shared.0 = p;
+                            shared.1.record(p, std::time::Instant::now());
+                        }
+                        repaint.request_repaint();
+                    })
+                }))
+                .unwrap_or_else(|_| Err("The simulation stopped: it failed unexpectedly".into()));
                 worker.finish(result);
                 repaint.request_repaint();
             });
