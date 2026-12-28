@@ -611,7 +611,7 @@ impl Operandi {
                     ui.weak("Select items to see their channels");
                 }
                 for (id, names) in list {
-                    ui.strong(crate::anim::channels_list_ui::item_name(
+                    ui.strong(crate::anim::channel_panel_ui::owner_name(
                         &self.editor.scene,
                         id,
                     ));

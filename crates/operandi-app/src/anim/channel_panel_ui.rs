@@ -25,19 +25,24 @@ fn show_animated_id() -> Id {
     Id::new("channel-panel-show-animated")
 }
 
-/// `Item : Channel` with display names (CP-40).
-pub(crate) fn row_label(scene: &operandi_core::Scene, k: &ChannelKey) -> String {
+/// The name of what holds the channels of `id`: an item, a rig piece, or
+/// the driven action a driver plays (DA-01).
+pub(crate) fn owner_name(scene: &operandi_core::Scene, id: u64) -> String {
     let anim = &scene.animation;
-    let item = if let Some(i) = scene.item(k.item) {
+    if let Some(i) = scene.item(id) {
         i.name.clone()
-    } else if let Some(p) = anim.rig.piece(k.item) {
+    } else if let Some(p) = anim.rig.piece(id) {
         operandi_core::rig::label(&p.kind)
-    } else if let Some((actor, action)) = anim.actors.find_action(k.item) {
-        // A driven action's driver (DA-01).
+    } else if let Some((actor, action)) = anim.actors.find_action(id) {
         format!("{} {}", actor.name, action.name)
     } else {
-        k.item.to_string()
-    };
+        id.to_string()
+    }
+}
+
+/// `Item : Channel` with display names (CP-40).
+pub(crate) fn row_label(scene: &operandi_core::Scene, k: &ChannelKey) -> String {
+    let item = owner_name(scene, k.item);
     let channel = scene
         .animation
         .rig

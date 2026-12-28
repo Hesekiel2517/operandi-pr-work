@@ -189,4 +189,6 @@ fn the_graph_editor_lists_a_driven_actions_drivers() {
     assert!(!listed(&mut a));
     a.execute("operandi.drivenAction.selectDrivers");
     assert!(listed(&mut a), "Select Drivers alone shows them");
+    let tracks = a.track_list();
+    assert!(tracks.iter().any(|t| t.label == "Hero Walk"));
 }
