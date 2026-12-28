@@ -116,7 +116,7 @@ A body's values are cached with the simulation, so a resumed simulation carries 
 
 ## Scripts
 
-`operandi.physics.rule.add target:<item> when:"@y > 1" set:heat to:1` adds a rule, `operandi.physics.rule.set index:1 attr:to value:"@heat + dt"` changes one part (`enable`, `target`, `when`, `set` or `to`), and `operandi.physics.rule.remove index:1` deletes it. `operandi.physics.query` lists every solver's rules under `rules`.
+`operandi.physics.rule.add target:<item> when:"@y > 1" set:heat to:1` adds a rule, `operandi.physics.rule.set index:1 attr:to value:"@heat + dt"` changes one part (`enable`, `target`, `when`, `set` or `to`), and `operandi.physics.rule.remove index:1` deletes it. `operandi.physics.query` lists every solver's rules under `rules`; `operandi.physics.rules item:<item>` lists only the rules that change that item, each with its solver and index. To check what the rules did, `operandi.physics.points item:<item> frame:<n>` reads the item's simulated points at a frame: how many, their box, average place and speed, the range and average of each value, and the points themselves (`every:10` lists every tenth, `limit:0` only the summary).
 
 ## Related
 

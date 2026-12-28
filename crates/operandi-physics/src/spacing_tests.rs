@@ -84,6 +84,21 @@ fn a_pour_spreads_side_by_side() {
     );
 }
 
+/// Born on one spot, they push each other apart but aren't thrown off,
+/// and rolling resistance stops them: the pour stays a small patch
+/// instead of spreading metres wide.
+#[test]
+fn a_pour_on_one_spot_stays_a_small_patch() {
+    let p = run(burst([0.0, 0.5, 0.0], 40, true), FRAMES);
+    let far = p
+        .positions
+        .iter()
+        .map(|q| q[0].hypot(q[2]))
+        .fold(0.0f32, f32::max);
+    // 40 side by side cover a disc of about 0.35 m; before, 3.9 m.
+    assert!(far < 0.8, "a small patch: {far}");
+}
+
 #[test]
 fn held_particles_dont_move_and_push_the_others_away() {
     let mut setup = burst([0.0, 2.0, 0.0], 10, true);

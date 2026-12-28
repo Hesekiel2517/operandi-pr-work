@@ -28,6 +28,7 @@ use crate::flip_apic::Affine;
 use crate::flip_grid::cell_of;
 use crate::flip_reseed::ReseedTime;
 use crate::flip_seed::{PlacedCollider, unit};
+use crate::flip_thin::parted;
 use crate::smoke_advect::Dims;
 
 /// A pair this many particle spacings apart or more has a gap between
@@ -223,6 +224,10 @@ fn bridges(
                 && sheet_axis(d, closed, mc, air)
                     .is_some_and(|a| rim(d, mc, a, |x| !air(x) && !solid[x]) >= HOLE_RIM);
             if !hole || crowded || solid[mc] || bodies.iter().any(|body| body.blocks(m)) {
+                continue;
+            }
+            // Liquid on the two sides of a thin wall is no sheet.
+            if parted(bodies, p, q) {
                 continue;
             }
             let v =

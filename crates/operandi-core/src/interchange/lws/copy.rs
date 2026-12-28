@@ -355,7 +355,21 @@ pub fn save_rig_copy(scene: &Scene, source: &Path, destination: &Path) -> Result
     save(scene, source, destination, true)
 }
 
+/// `scene` with one curve for each channel: LightWave has no action layers.
+fn without_layers(scene: &Scene) -> std::borrow::Cow<'_, Scene> {
+    let mut channels = scene.animation.channels.values();
+    if channels.all(|c| c.curve.mix.is_none()) {
+        return std::borrow::Cow::Borrowed(scene);
+    }
+    let mut out = scene.clone();
+    for channel in out.animation.channels.values_mut() {
+        channel.curve = channel.curve.for_export(&scene.time);
+    }
+    std::borrow::Cow::Owned(out)
+}
+
 fn save(scene: &Scene, source: &Path, destination: &Path, rig_only: bool) -> Result<CopyReport> {
+    let scene = &*without_layers(scene);
     let selected = scene.selected_items();
     if selected.is_empty() {
         return Err(OWNER.into());

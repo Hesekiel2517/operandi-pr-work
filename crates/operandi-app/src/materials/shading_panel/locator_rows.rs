@@ -59,6 +59,8 @@ where
 /// Hover text of settings stored with the scene that don't render yet
 /// (stage 1).
 const STORED: &str = "Stored with the scene; renders in a later stage";
+/// Why Repeat U and V are greyed out (UIC-92).
+const NO_REPEATS: &str = "This Projection Type doesn't use Repeat. Change Size instead";
 
 /// A Texture Locator number field. True while a drag continues, so one
 /// drag is one undo step.
@@ -173,11 +175,13 @@ impl Operandi {
         }
         let mut s = primary.settings.clone();
         let mut tr = primary.transform.clone();
+        let repeats = primary.settings.reads_repeats()
+            || others.iter().any(|(_, p)| p.settings.reads_repeats());
         // Set while a drag continues, so one drag is one undo step.
         let mut dragging = self.locator_transform_rows(ui, &mut tr);
         let auto_size = locator_auto_size_row(ui);
         ui.separator();
-        dragging |= self.locator_projection_rows(ui, &mut s);
+        dragging |= self.locator_projection_rows(ui, &mut s, repeats);
         ui.separator();
         dragging |= locator_falloff_rows(ui, &mut s);
         self.locator_item_rows(ui, &mut s);
@@ -295,8 +299,9 @@ impl Operandi {
     }
 
     /// Projection Type and Axis, the repeats, UV Map and Rotation and the
-    /// World switches. True while a drag continues.
-    fn locator_projection_rows(&self, ui: &mut Ui, s: &mut TextureLocator) -> bool {
+    /// World switches. `repeats` is off when nothing reads Repeat U and V.
+    /// True while a drag continues.
+    fn locator_projection_rows(&self, ui: &mut Ui, s: &mut TextureLocator, repeats: bool) -> bool {
         let mut dragging = false;
         mark(|s| &mut s.projection);
         crate::option_row::field_row(ui, "Projection Type", |ui| {
@@ -346,12 +351,14 @@ impl Operandi {
                 );
             });
         }
-        for (k, label) in ["Repeat U", "Repeat V"].into_iter().enumerate() {
-            mark_item(|s| &mut s.repeat, k);
-            crate::option_row::field_row(ui, label, |ui| {
-                dragging |= locator_drag(ui, &mut s.repeat[k], -1e6..=1e6, 0.01, "");
-            });
-        }
+        ui.gated_ui(crate::unavailable::unless(repeats, NO_REPEATS), |ui| {
+            for (k, label) in ["Repeat U", "Repeat V"].into_iter().enumerate() {
+                mark_item(|s| &mut s.repeat, k);
+                crate::option_row::field_row(ui, label, |ui| {
+                    dragging |= locator_drag(ui, &mut s.repeat[k], -1e6..=1e6, 0.01, "");
+                });
+            }
+        });
         let uv_maps: BTreeSet<String> = self
             .editor
             .scene

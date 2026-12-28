@@ -123,7 +123,7 @@ impl Operandi {
             .editor
             .scene
             .active()
-            .filter(|i| self.editor.scene.shows(i))
+            .filter(|i| self.editor.scene.shows_to_edit(i))
         else {
             return Vec::new();
         };

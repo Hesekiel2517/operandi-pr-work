@@ -83,6 +83,8 @@ pub struct Plan {
     /// Skeletons of skinned meshes under `/root` (skel_usd.rs).
     pub skeletons: Vec<crate::skel_usd::SkeletonPrim>,
     pub notes: Vec<String>,
+    /// Pictures baked for the materials: they aren't in `Scene::images`.
+    pub baked: Vec<operandi_core::backdrop::SceneImage>,
 }
 
 /// An item showing a prototype's meshes instead of its own: a child Xform
@@ -194,6 +196,7 @@ pub fn plan(scene: &Scene, options: &IoOptions) -> Result<Plan> {
         time: crate::anim_usd::stage_time(scene, options.usd_animation),
         skeletons: Vec::new(),
         notes: Vec::new(),
+        baked: Vec::new(),
     };
     let ids: BTreeSet<u64> = scene.items.iter().map(|i| i.id).collect();
     let mut children: BTreeMap<u64, Vec<&Item>> = BTreeMap::new();
@@ -229,84 +232,8 @@ pub fn plan(scene: &Scene, options: &IoOptions) -> Result<Plan> {
     plan.skeletons = std::mem::take(&mut notes.skins.skeletons);
     plan.materials = std::mem::take(&mut notes.materials.prims);
     let surfaces = std::mem::take(&mut notes.materials.surfaces);
-    // U6: each Material Group's MaterialX network: its graph layer's
-    // graph (MaterialX as it is, a Blender graph as the MaterialX nodes it
-    // maps to), or its Material and Image Map layers (MX-05) when that
-    // leaves nothing out (it reads back as the same layers), else the tree
-    // surface's standard MaterialX form with the group's free nodes
-    // (stage 3, node editing), else MX-05 anyway.
-    let mut no_mtlx = Vec::new();
-    let mut partial = Vec::new();
-    let mut simplified = Vec::new();
-    for (i, m) in plan.materials.iter_mut().enumerate() {
-        let tag = if m.tag.is_empty() {
-            DEFAULT_MATERIAL
-        } else {
-            m.tag.as_str()
-        };
-        match crate::materialx_out::graph_network(scene, tag) {
-            Ok(Some((net, left_out))) => {
-                m.mtlx = Some(net);
-                if !left_out.is_empty() {
-                    partial.push(format!("{} ({})", m.name, left_out.join(", ")));
-                }
-                continue;
-            }
-            Ok(None) => {}
-            Err(e) => {
-                no_mtlx.push(format!("{} ({e})", m.name));
-                continue;
-            }
-        }
-        let free = crate::materialx_out::group_for(scene, tag)
-            .and_then(|g| scene.shader_tree.group_nodes(g));
-        let (simple, losses) = match crate::materialx_out::network(scene, tag) {
-            Ok(Some(n)) => n,
-            Ok(None) => continue,
-            Err(e) => {
-                no_mtlx.push(format!("{} ({e})", m.name));
-                continue;
-            }
-        };
-        if losses.is_empty() {
-            m.mtlx = Some(simple);
-            continue;
-        }
-        let tree = surfaces
-            .get(i)
-            .ok_or_else(|| "no surface".to_string())
-            .and_then(|s| crate::materialx_out::tree_network(scene, s, &m.name, free));
-        match tree {
-            Ok((n, left_out)) => {
-                m.mtlx = Some(n);
-                if !left_out.is_empty() {
-                    partial.push(format!("{} ({})", m.name, left_out.join(", ")));
-                }
-            }
-            Err(why) => {
-                m.mtlx = Some(simple);
-                simplified.push(format!("{} ({why})", m.name));
-            }
-        }
-    }
-    if !no_mtlx.is_empty() {
-        plan.notes.push(format!(
-            "MaterialX networks left out (Preview Surface only): {}",
-            no_mtlx.join(", ")
-        ));
-    }
-    if !simplified.is_empty() {
-        plan.notes.push(format!(
-            "MaterialX networks with the materials' constants and images only: {}",
-            simplified.join(", ")
-        ));
-    }
-    if !partial.is_empty() {
-        plan.notes.push(format!(
-            "MaterialX networks without some parts: {}",
-            partial.join("; ")
-        ));
-    }
+    let items = std::mem::take(&mut notes.materials.items);
+    crate::plan_networks::add(&mut plan, scene, &surfaces, &items);
     // The dome's +Y pole turned to the scene's up axis (its frame under
     // /root, which already turns an X-up scene).
     let (turn, rotate) = match options.up_axis {

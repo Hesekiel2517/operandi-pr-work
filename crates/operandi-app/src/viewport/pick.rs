@@ -47,21 +47,6 @@ impl Operandi {
         }
         scene.shown_active_meshes()
     }
-    /// What the pointer pre-highlights at `p`: the current mode's element,
-    /// or with Closest rollovers in a component mode, the nearest of any
-    /// kind.
-    pub(super) fn rollover_component_on(
-        &self,
-        p: Pos2,
-        r: Rect,
-        surface: &picking::Surface,
-    ) -> Option<(u64, Component)> {
-        if self.closest_rollovers() {
-            self.pick_closest_on(p, r, surface)
-        } else {
-            self.pick_component_on(p, r, surface)
-        }
-    }
     /// The item a hovered polygon of `id` pre-highlights whole: in Item mode
     /// the pointer's item lights up as one, the way it shows once selected
     /// (Jason, 2026-11-27), unless a click there would pass over it (Select
@@ -171,18 +156,18 @@ impl Operandi {
         let near_path = |q: Pos2| input::segment_distance(q, from, to) < radius;
         // The view basis once, not per point.
         let projector = self.camera.projector(r);
-        let display_hidden = self.editor.scene.display_hidden();
+        let shown = self.editor.scene.shown_to_pick();
         let only = self.pick_only();
         // As picking sees them: a mesh with a Mesh Stack at the selected
         // row (MSS-31).
         let pick = self
             .editor
             .evaluated(operandi_core::evaluate::Purpose::Pick);
-        for item in pick.items.iter().filter(|i| {
-            i.visible
-                && !display_hidden.contains(&i.id)
-                && (only.is_empty() || only.contains(&i.id))
-        }) {
+        for item in pick
+            .items
+            .iter()
+            .filter(|i| shown.has(i) && (only.is_empty() || only.contains(&i.id)))
+        {
             let Ok(matrix) = self.editor.scene.world_matrix(item.id) else {
                 continue;
             };

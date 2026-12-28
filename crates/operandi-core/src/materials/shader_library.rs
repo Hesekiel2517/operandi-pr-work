@@ -98,7 +98,7 @@ impl ShaderTree {
             return Cow::Borrowed(self);
         }
         let mut out = ShaderTree {
-            nodes: Vec::with_capacity(self.nodes.len()),
+            nodes: Default::default(),
             next_id: self.next_id,
             outputs: self.outputs.clone(),
             node_graphs: self.node_graphs.clone(),
@@ -245,7 +245,7 @@ impl ShaderTree {
     }
 
     /// Refuse an edit that changed a locked Library item (§4): its
-    /// layers, their settings, names or order. Deleting the whole item and
+    /// layers, their settings, names, order or node graphs. Deleting the whole item and
     /// changing row colours are allowed.
     pub(crate) fn check_locks(&self, before: &ShaderTree) -> Result<()> {
         for root in before.library().filter(|r| r.extras.locked) {
@@ -266,7 +266,7 @@ impl ShaderTree {
                 return Err(format!("{} is locked: Unlock Preset to edit it", root.name));
             }
         }
-        Ok(())
+        self.check_locked_graphs(before)
     }
 
     /// References removed with `ids`: a Library item going takes its

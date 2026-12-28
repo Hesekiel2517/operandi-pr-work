@@ -104,8 +104,12 @@ operandi.run("tool.drop")
 operandi.run("item.name {Box}")
 ```
 
-You can also give the arguments as Python keywords. Values with spaces get
-their braces for you, and `True`/`False` become `true`/`false`:
+Put a value that holds spaces in braces or quotes, such as a file path:
+`scene.open filename:{/Users/me/My Scenes/chair.opscene}`.
+
+You can also give the arguments as Python keywords. Text arrives exactly as
+you wrote it, with any spaces, quotes and braces (`name='5" pipe'`), and
+`True`/`False` become `true`/`false`:
 
 ```python
 import operandi
@@ -116,6 +120,12 @@ operandi.run("operandi.time.set", frame=12)
 A tool stays active until you drop it, as it does when you click it.
 Drop each tool (`tool.drop`) before you run a command that needs no tool,
 such as a selection command.
+
+For Edge Slide and Vertex Slide, giving only `distance` in the `slide`
+options selects Distance interpolation. For example,
+`operandi.tool_run("edge.slide", {"slide": {"distance": 0.2}})` moves
+the selected edges by 0.2 metres along their rails. If you give an explicit
+`interpolation`, it selects which amount applies.
 
 To find the line for something you do by hand, do it once and look in the
 **Command History** panel: its **History** tab lists the command line of
@@ -135,10 +145,16 @@ except operandi.CommandError as error:
     print("Didn't work:", error)
 ```
 
+A file that can't be opened or saved is such an error too. No dialog opens,
+so nothing waits for a click, and the scene you had stays open.
+
 Through the MCP bridge's `python_run`, a mistyped command reports
 `Unknown command` with its name. A command that needs the app's command
 handler, such as `copy`, reports that it is unavailable in this Python
 session. Run that line with the bridge's `app_command` tool on the running app.
+
+If another script or a kit is still busy, the script you send waits up to a
+minute for it and then runs. Operandi stays usable meanwhile.
 
 Or pass `check=False` to get `False` back instead of an error:
 
@@ -258,6 +274,8 @@ are.
 A whole script is one undo step, so one **Ctrl+Z** takes back everything
 it did. The step is named *Script* and the file's name, or *Console:* and
 the line. A script that made just one step keeps that step's own name.
+This holds for long scripts too: however many changes a script makes, it
+counts as one step towards **Max Undo Levels**.
 
 Inside a script, `undo_group` bundles part of the work into one step with a
 name of your own:

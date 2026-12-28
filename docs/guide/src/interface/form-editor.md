@@ -133,13 +133,16 @@ side; narrow, the buttons become icons. When it is too short for all its
 tools, scroll. Each toolbox opens at the size you left it, also after you
 restart. Press **Esc** while dragging to go back to the size it had.
 
-**Ctrl+`** opens the toolbox's own Dynamic Toolbox the same way, and it
-stays until you close it. For a quick visit, hold **Space** instead: the
-toolbox opens beside the pointer after a moment and closes when you let go.
+The toolbox comes with a Dynamic Toolbox of its own. Hold **Space** and it
+opens beside the pointer after a moment; it closes when you let go.
 Click a tool while you hold Space to start it. Click the circle at the top
 right before you let go to keep the toolbox open. If you turn off **Key
 Toggles** (**Edit > Preferences… > Input > Keys**), holding Space does
 nothing extra.
+
+To open it with a key of its own, so it stays until you close it, give
+`operandi.panel.popover panel:form.toolbox.dynamic` a key in **Edit > Input
+Map…**.
 
 You can edit that one here too.
 
@@ -198,7 +201,7 @@ workbench.
 
 You don't need the Form Editor to change a Dynamic Toolbox:
 
-1. Open it (**Ctrl+`**) and click the pencil at the left of its title
+1. Open it (hold **Space**) and click the pencil at the left of its title
    bar (**Edit Toolbox**). It pins itself and lists the tools for the
    selection mode you are in.
 2. Click **Pick to Add**, then click any tool in the toolbox, a menu entry

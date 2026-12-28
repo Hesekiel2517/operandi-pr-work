@@ -107,10 +107,11 @@ fn read_by_extension(
         if ext == "lxo" {
             let mut go = |_: &str| true;
             let mut control = operandi_core::lxo::Control::new(&mut go);
+            control.picture_size = picture_size;
             let candidate =
                 operandi_core::lxo::load(path, &mut control).map_err(|e| e.to_string())?;
             let notes = if candidate.report.rejected_groups.is_empty() {
-                Vec::new()
+                candidate.report.layers_left_out().into_iter().collect()
             } else {
                 vec![candidate.report.summary()]
             };
@@ -121,8 +122,8 @@ fn read_by_extension(
             return Ok((imported.scene, imported.notes));
         }
         if ext == "opscene" {
-            return persistence::load(path)
-                .map(|s| (s, Vec::new()))
+            return persistence::load_with_changed_materials(path)
+                .map(|(s, changed)| (s, changed_materials_message(&changed).into_iter().collect()))
                 .map_err(|e| e.to_string());
         }
         Err(format!(
@@ -132,7 +133,43 @@ fn read_by_extension(
     }
 }
 
+/// A picture's size in pixels, for the LXO reader.
+pub(crate) fn picture_size(path: &Path) -> Option<(u32, u32)> {
+    image::image_dimensions(path).ok()
+}
+
+/// How many materials the note names before it only counts the rest, so the
+/// dialog fits the window.
+const MOST_NAMES: usize = 12;
+
+/// What to tell the user when a scene file's materials `names` may look
+/// different than when it was saved; `None` when there are none.
+fn changed_materials_message(names: &[String]) -> Option<String> {
+    if names.is_empty() {
+        return None;
+    }
+    let mut list = names[..names.len().min(MOST_NAMES)].join("\n");
+    if names.len() > MOST_NAMES {
+        list += &format!("\nand {} more", names.len() - MOST_NAMES);
+    }
+    Some(format!(
+        "These materials may render differently than when this scene was saved:\n\n{list}\n\n\
+         Renders now follow the Shader Tree, as the viewport does. Your file changes only \
+         when you save."
+    ))
+}
+
 impl Operandi {
+    /// Tells the user which materials of the scene just opened may look
+    /// different than when it was saved (UIC-125's notice dialog).
+    pub(crate) fn report_changed_materials(&mut self, names: &[String]) {
+        if let Some(message) = changed_materials_message(names)
+            && !self.told_in_status(&message)
+        {
+            self.show_file_notice("Open", message);
+        }
+    }
+
     /// PG-07: add `path`'s items to the current scene as one undo step,
     /// shown but not selected (Jason, 2026-12-04; PG-07 had them
     /// selected). Returns whether anything was added.

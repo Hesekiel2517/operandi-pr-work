@@ -90,6 +90,7 @@ fn a_setups_whitewater_is_made_from_its_liquid_frame_by_frame() {
         push: None,
         crosses: None,
         forces: None,
+        read_depth: false,
     };
     let dt = settings(END).frame_rate.frame_seconds() as f32;
     let mut state = start;
@@ -415,6 +416,7 @@ fn no_whitewater_is_in_a_body_of_the_setup() {
         push: None,
         crosses: None,
         forces: None,
+        read_depth: false,
     };
     let dt = settings(END).frame_rate.frame_seconds() as f32;
     let mut free = white(&sim, 1);

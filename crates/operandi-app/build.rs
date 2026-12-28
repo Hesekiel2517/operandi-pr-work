@@ -91,8 +91,15 @@ fn embed_windows_icon() {
     }
 }
 
+/// Runs git without its optional writes: `git status` would otherwise
+/// refresh the index, which this script watches, and the next build would
+/// compile the whole app again.
 fn git(args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new("git").args(args).output().ok()?;
+    let out = std::process::Command::new("git")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .args(args)
+        .output()
+        .ok()?;
     out.status
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())

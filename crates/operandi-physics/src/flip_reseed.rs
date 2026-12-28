@@ -24,6 +24,11 @@
 //! [`OUTLET_REACH`] voxels (an emitter running in a full tank) are they
 //! dropped.
 //!
+//! A thin body (`flip_thin.rs`) can run through a voxel or between two of
+//! them without either being solid. No particle is put across one from the
+//! liquid it joins or comes from: that carried water through the wall of a
+//! cup. One that has nowhere else to go stays where it is.
+//!
 //! New particles sit at random spots in their voxel (outside every body)
 //! and take the grid's velocity there. Every random number is a hash of
 //! the setup's seed, the domain, the frame, the step and the voxel, and
@@ -39,6 +44,7 @@ use crate::flip::{FlipDesc, FlipFrame, FlipTransfer};
 use crate::flip_apic::affine_at;
 use crate::flip_grid::{Faces, cell_of, grid_point, velocity_at};
 use crate::flip_seed::{PlacedCollider, unit};
+use crate::flip_thin::parted;
 use crate::smoke_advect::Dims;
 
 /// A voxel below this share of `particles_per_cell` is topped up.
@@ -191,10 +197,11 @@ pub(crate) fn reseed(
         .map(|(c, _)| (unit(&[keys[0], keys[1], keys[3], keys[4], c as u64]), c))
         .collect();
     thin.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let holds = residents(d, &particles.positions, &change, bodies);
     let mut spots: Vec<[f32; 3]> = thin
         .iter()
         .flat_map(|&(_, c)| (0..change[c] as u64).map(move |s| (c, s)))
-        .filter_map(|(c, s)| spot(d, &keys, c, s, bodies))
+        .filter_map(|(c, s)| spot(d, &keys, (c, s), holds.get(&c).copied(), bodies))
         .take(spare.len())
         .collect();
     let mut keep = vec![true; particles.len()];
@@ -205,17 +212,18 @@ pub(crate) fn reseed(
     let over: usize = change.iter().map(|&n| (-n).max(0) as usize).sum();
     if over > spots.len() {
         let mut outlets = Outlets::new(desc, d, &count, solid);
+        outlets.walled = bodies.iter().any(|b| b.thin);
         for &i in spare.iter().take(over).skip(spots.len()) {
-            let from = cell_of(d, particles.positions[i]);
-            let Some((c, held)) = outlets.next(from) else {
-                keep[i] = false;
-                continue;
-            };
-            // Without a free spot there (a body covers most of the voxel)
-            // it stays where it is.
-            if let Some(p) = spot(d, &keys, c, u64::from(held), bodies) {
-                keep[i] = false;
-                spots.push(p);
+            let at = particles.positions[i];
+            let place =
+                |c: usize, held: u32| spot(d, &keys, (c, u64::from(held)), Some(at), bodies);
+            match outlets.next(cell_of(d, at), place) {
+                Outlet::At(p) => {
+                    keep[i] = false;
+                    spots.push(p);
+                }
+                Outlet::Full => keep[i] = false,
+                Outlet::Shut => {}
             }
         }
     }
@@ -238,6 +246,36 @@ pub(crate) fn reseed(
     crate::flip_values::adopt(d, particles, first);
 }
 
+/// A particle of each voxel that gains some, when there are thin bodies:
+/// the new ones go on its side of them.
+fn residents(
+    d: &Dims,
+    positions: &[[f32; 3]],
+    change: &[i32],
+    bodies: &[PlacedCollider],
+) -> HashMap<usize, [f32; 3]> {
+    let mut found = HashMap::new();
+    if bodies.iter().any(|b| b.thin) {
+        for &p in positions {
+            let c = cell_of(d, p);
+            if change[c] > 0 {
+                found.entry(c).or_insert(p);
+            }
+        }
+    }
+    found
+}
+
+/// What becomes of a crowded voxel's extra particle.
+enum Outlet {
+    /// It goes here.
+    At([f32; 3]),
+    /// It stays: bodies cover the voxels with room, or stand in the way.
+    Shut,
+    /// Everything in reach is full: it goes.
+    Full,
+}
+
 /// Where crowded voxels' extra particles go.
 struct Outlets<'a> {
     d: &'a Dims,
@@ -248,6 +286,11 @@ struct Outlets<'a> {
     count: Vec<u32>,
     /// Each crowded voxel's outlets still to try, the best one last.
     open: HashMap<usize, Vec<usize>>,
+    /// Whether there are thin bodies, which a voxel with room can lie
+    /// behind.
+    walled: bool,
+    /// The crowded voxels with room only behind a thin body.
+    shut: HashSet<usize>,
 }
 
 impl<'a> Outlets<'a> {
@@ -258,26 +301,36 @@ impl<'a> Outlets<'a> {
             share: desc.particles_per_cell,
             count: count.to_vec(),
             open: HashMap::new(),
+            walled: false,
+            shut: HashSet::new(),
         }
     }
 
-    /// The voxel the next extra particle of voxel `from` goes to and how
-    /// many it held before, or `None` when everything in reach is full.
-    fn next(&mut self, from: usize) -> Option<(usize, u32)> {
+    /// Where the next extra particle of voxel `from` goes. `place` finds a
+    /// free spot in a voxel that already holds so many, if there is one.
+    fn next(&mut self, from: usize, place: impl Fn(usize, u32) -> Option<[f32; 3]>) -> Outlet {
         if !self.open.contains_key(&from) {
             let near = self.near(from);
             self.open.insert(from, near);
         }
-        let open = self.open.get_mut(&from)?;
+        let open = self.open.entry(from).or_default();
         while let Some(&c) = open.last() {
             let held = self.count[c];
             if held < self.share {
-                self.count[c] += 1;
-                return Some((c, held));
+                let spot = place(c, held);
+                if spot.is_some() || !self.walled {
+                    self.count[c] += 1;
+                    return spot.map_or(Outlet::Shut, Outlet::At);
+                }
+                self.shut.insert(from);
             }
             open.pop();
         }
-        None
+        if self.shut.contains(&from) {
+            Outlet::Shut
+        } else {
+            Outlet::Full
+        }
     }
 
     /// The voxels with room within [`OUTLET_REACH`] steps of `from` through
@@ -320,12 +373,13 @@ fn face_neighbours(d: &Dims, c: usize) -> impl Iterator<Item = usize> + use<> {
     })
 }
 
-/// A random spot in voxel `c` outside every body, if one turns up.
+/// A random spot for particle `s` of voxel `c`, outside every body and on
+/// the same side of the thin ones as `beside`, if one turns up.
 fn spot(
     d: &Dims,
     keys: &[u64; 5],
-    c: usize,
-    s: u64,
+    (c, s): (usize, u64),
+    beside: Option<[f32; 3]>,
     bodies: &[PlacedCollider],
 ) -> Option<[f32; 3]> {
     let ijk = [c % d.n[0], (c / d.n[0]) % d.n[1], c / (d.n[0] * d.n[1])];
@@ -336,7 +390,9 @@ fn spot(
             ])
         };
         let p = [0, 1, 2].map(|a| d.origin[a] + (ijk[a] as f32 + r(a as u64)) * d.dx);
-        (!bodies.iter().any(|b| b.blocks(p))).then_some(p)
+        let shut = bodies.iter().any(|b| b.blocks(p))
+            || beside.is_some_and(|from| parted(bodies, from, p));
+        (!shut).then_some(p)
     })
 }
 

@@ -243,7 +243,7 @@ impl Editor {
     ) -> Result<()> {
         let selected = scene.selection.faces.clone();
         let item = scene.active().ok_or("Select an editable visible mesh")?;
-        if !scene.shows(item) || scene.selection.mode != Mode::Polygon {
+        if !scene.shows_to_edit(item) || scene.selection.mode != Mode::Polygon {
             return Err("Select a visible mesh in Polygon mode".into());
         }
         // Q-SS-04 (Jason, 2026-11-18): Scale follows the selected action

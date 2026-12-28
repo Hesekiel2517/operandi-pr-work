@@ -845,3 +845,32 @@ fn other_ends() {
         &[[o, 0., 0.], [-o, 0., 0.], [o, -1., 0.], [-o, -1., 0.]],
     );
 }
+
+#[test]
+fn chamfer_profile_stays_even_around_rim() {
+    let settings = EdgeBevelSettings {
+        width: 0.1,
+        rows: 1,
+        depth: 100.,
+        chamfer: true,
+        options: EdgeBevelOptions {
+            profile: ProfilePick {
+                shape: Some(ProfileShape::SawNotch.into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    };
+    let rim = [(4, 5), (5, 6), (6, 7), (4, 7)];
+    let result = edge_bevel_with(&cube(), &rim, &settings, None).unwrap();
+    for p in &result.mesh.vertices {
+        let rotated = DVec3::new(-p.z, p.y, p.x);
+        assert!(
+            result
+                .mesh
+                .vertices
+                .iter()
+                .any(|q| q.distance(rotated) < CLOSE)
+        );
+    }
+}

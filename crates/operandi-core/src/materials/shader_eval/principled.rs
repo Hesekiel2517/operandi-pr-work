@@ -130,6 +130,10 @@ pub struct Principled {
     pub glass_principled: bool,
     /// A Node Material mixed over the whole surface (NM-31).
     pub node: Option<NodeUse>,
+    /// The graphs with the layers above them mixed in: rendered in the
+    /// place of `node` when there is one (GST-01..08). Not part of the saved
+    /// MaterialX form, which holds the layers alone.
+    pub stack: Option<std::sync::Arc<GraphStack>>,
     /// Material values the render's outputs write (material_values.rs),
     /// empty unless asked for with [`Surface::principled_with_values`].
     pub values: Vec<(crate::material_values::MaterialValue, Expr)>,
@@ -216,8 +220,15 @@ impl Principled {
             thin_walled: self.thin_walled,
             glass_principled: self.glass_principled,
             node: self.node.clone(),
+            stack: self.stack.clone(),
             values: self.values.clone(),
         }
+    }
+    /// The surface as its MaterialX form holds it: without the graphs'
+    /// stack, which is made again from the layers.
+    pub fn without_stack(mut self) -> Principled {
+        self.stack = None;
+        self
     }
     /// The surface on a mesh without UVs: a normal map has no tangent
     /// space there, so it does nothing (G-07). Bump and displacement stay.
@@ -453,6 +464,7 @@ impl Surface {
             glass_principled,
             // A Node Material nothing shows of renders as the layers.
             node: self.node.clone().filter(|n| n.coverage != Expr::scalar(0.)),
+            stack: self.stack.clone(),
             values: Vec::new(),
         }
     }
@@ -541,7 +553,7 @@ impl Surface {
 
     /// One height from every bump layer, scaled by Bump Amplitude (G-07):
     /// the tilt grows with both. A constant height has no slope.
-    fn bump(&self) -> Option<Expr> {
+    pub(super) fn bump(&self) -> Option<Expr> {
         let height = self.get(Ch::Bump).clone();
         if height.constant().is_some() {
             return None;
@@ -553,14 +565,14 @@ impl Surface {
         Some(Expr::times(height, amplitude))
     }
 
-    fn normal_map(&self) -> Option<Expr> {
+    pub(super) fn normal_map(&self) -> Option<Expr> {
         let n = self.get(Ch::NormalMap);
         (*n != Expr::Const(FLAT_NORMAL)).then(|| n.clone())
     }
 
     /// The folded displacement clamped to ±1 (the clamp applies to the
     /// result, not to each layer), times Displacement Distance.
-    fn displacement(&self) -> Option<Expr> {
+    pub(super) fn displacement(&self) -> Option<Expr> {
         let d = self.get(Ch::Displacement).clone();
         let distance = self.get(Ch::DisplacementDistance).clone();
         if d == Expr::scalar(0.) || distance == Expr::scalar(0.) {

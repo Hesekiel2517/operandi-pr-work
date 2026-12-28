@@ -11,13 +11,13 @@
 //!
 //! Dragging a frame moves its members with it; Cmd+G (Ctrl+G) groups the
 //! selected nodes, Cmd+Shift+G ungroups a selected group, and a
-//! double-click on a frame's title or a closed group opens or closes it.
+//! click on its ▾ or ▸ mark opens or closes it (NG-127a).
 
 use super::schematic_canvas::RigModel;
 use crate::node_canvas::model::{
     Banks, BoxId, BoxLook, CanvasBox, Display, Port, PortDrag, PortRef, Side, Wire,
 };
-use crate::node_canvas::paint_chip::{ChipPart, chip_part_rect};
+use crate::node_canvas::paint_chip::{ChipPart, chip_part_rect, chip_rect, frame_chip};
 use crate::*;
 use operandi_core::rigging::graph_groups::{self, GraphGroup};
 use operandi_core::schematic_pages::{PageId, PageView};
@@ -97,7 +97,8 @@ impl Shown<'_> {
 }
 
 /// Each shown group's outer rect on the page, deepest first: a closed
-/// group's node, or an open group's frame round its members.
+/// group's node, or an open group's frame round its members. An open
+/// group or an unfolded stack in it counts with its title chip (NG-127f).
 fn rects(
     s: &Shown,
     view: &PageView,
@@ -115,7 +116,13 @@ fn rects(
             if let Some(b) = built.model.boxes.iter().find(|b| &b.id.0 == m)
                 && view.positions.contains_key(m)
             {
-                content = content.union(b.page_rect());
+                let r = b.page_rect();
+                content = content.union(r);
+                if b.display == Display::Frame
+                    && let Some(chip) = chip_rect(b, r, 1.)
+                {
+                    content = content.union(chip);
+                }
             }
         }
         for c in graph_groups::groups(s.scene)
@@ -124,6 +131,9 @@ fn rects(
         {
             if let Some(r) = out.get(&c.id) {
                 content = content.union(*r);
+                if !s.closed(c.id) {
+                    content = content.union(frame_chip(&c.name, *r, s.vertical));
+                }
             }
         }
         if content == Rect::NOTHING {
@@ -201,6 +211,7 @@ fn group_port(name: String, side: Side, y: f32, label: Option<String>, colour: C
         side,
         y,
         label,
+        indent: 0.,
         label_colour: None,
         colour,
         drag: PortDrag::StartWire,
@@ -290,15 +301,15 @@ fn group_box(
         look: if closed {
             BoxLook {
                 lead: Some('▸'),
-                contour: Some(super::schematic_look::STACK_CONTOUR),
-                ..super::schematic_look::node_look(colour, None)
+                contour: Some(crate::node_canvas::schematic_look::STACK_CONTOUR),
+                ..crate::node_canvas::schematic_look::node_look(colour, None)
             }
         } else {
             BoxLook {
                 lead: Some('▾'),
                 chip_open: true,
                 chip_left: s.vertical,
-                ..super::schematic_look::frame_look(colour)
+                ..crate::node_canvas::schematic_look::frame_look(colour)
             }
         },
         selected,
@@ -307,6 +318,7 @@ fn group_box(
         opens: closed,
         banks: (!closed).then(|| banks(ports, s.vertical)),
         resize_min: None,
+        value_w: 0.,
     }
 }
 
@@ -449,6 +461,49 @@ pub(super) fn add_groups(
         .retain(|w| !s.hidden(&w.from.node.0) && !s.hidden(&w.to.node.0));
 }
 
+/// Fits the open groups' frames again round the Mesh Stacks unfolded in
+/// them, which take their frames after the groups do (NG-127f, NG-465).
+pub(super) fn refit(
+    scene: &operandi_core::Scene,
+    view: &PageView,
+    page: PageId,
+    vertical: bool,
+    built: &mut RigModel,
+) {
+    let PageId::Saved(ws) = page else {
+        return;
+    };
+    let unfolded = |m: &String| {
+        let b = built.model.boxes.iter().find(|b| &b.id.0 == m);
+        b.is_some_and(|b| b.display == Display::Frame)
+    };
+    let groups = graph_groups::groups(scene);
+    if !groups.iter().any(|g| g.members.iter().any(unfolded)) {
+        return;
+    }
+    let ports = groups
+        .iter()
+        .map(|g| (g.id, graph_groups::ports(scene, &view.schematic, g.id)))
+        .collect();
+    let s = Shown {
+        scene,
+        ws,
+        vertical,
+        ports,
+        inside: None,
+    };
+    let rects = rects(&s, view, built, &s.ports);
+    for b in &mut built.model.boxes {
+        // Not the bars of the group gone into, which can't move.
+        if b.display == Display::Frame
+            && b.movable
+            && let Some(r) = graph_groups::parse_key(&b.id.0).and_then(|id| rects.get(&id))
+        {
+            b.rect = [r.min.x, r.min.y, r.width(), r.height()];
+        }
+    }
+}
+
 /// The group gone into as its inside's port bars (NG-126): no title,
 /// fill or outline of its own, and it can't be picked or moved.
 fn bars(b: &mut CanvasBox) {
@@ -585,7 +640,7 @@ impl Operandi {
         }
     }
 
-    /// A double-click on a group opens or closes it (NG-127a). True when
+    /// A click on a group's mark opens or closes it (NG-127a). True when
     /// it was on a group.
     pub(super) fn schematic_group_toggle(
         &self,

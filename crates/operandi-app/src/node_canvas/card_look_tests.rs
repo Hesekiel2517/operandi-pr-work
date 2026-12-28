@@ -56,19 +56,21 @@ fn one(b: CanvasBox) -> CanvasModel {
 }
 
 #[test]
-fn the_card_look_is_off_unless_a_level_asks_for_it() {
+fn the_card_look_is_off_by_default_and_on_every_node_graph_level() {
     assert!(CanvasStyle::default().paint.card.is_none());
+    // Plan 3.5 (NG-90b): the material board and the Node Material graph
+    // take it too.
     assert!(
         crate::nodes::node_board_canvas::board_style()
             .paint
             .card
-            .is_none()
+            .is_some()
     );
     assert!(
         crate::nodes::node_graph_canvas::graph_style()
             .paint
             .card
-            .is_none()
+            .is_some()
     );
     // Off, the family strip stays a thin band along the top (NG-92).
     let m = one(card("a", [100., 100., 150., 60.], Display::Expanded, "A"));
@@ -272,6 +274,6 @@ fn the_rig_and_its_stack_levels_paint_with_the_card_look() {
         });
     });
     let card = card.expect("the rig's style has the card look");
-    assert_eq!(card.mark, crate::rigging::schematic_look::MARK);
+    assert_eq!(card.mark, crate::node_canvas::schematic_look::MARK);
     assert!(card.grid.is_some(), "the rig page has the dot grid");
 }

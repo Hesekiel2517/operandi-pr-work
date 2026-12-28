@@ -90,6 +90,9 @@ pub struct Whitewater {
     /// it either.
     #[serde(skip_serializing_if = "all_shown")]
     pub shown: [bool; 3],
+    /// Shows the points in colours by a value (only the drawing).
+    #[serde(skip_serializing_if = "crate::physics_point_values::ColorByValue::is_default")]
+    pub color_by: Box<crate::physics_point_values::ColorByValue>,
 }
 
 fn is_one(v: &f64) -> bool {
@@ -133,6 +136,7 @@ impl Default for Whitewater {
             size: 1.0,
             size_random: 0.0,
             shown: [true; 3],
+            color_by: Default::default(),
         }
     }
 }
@@ -161,6 +165,7 @@ pub enum WhitewaterEdit {
     SizeRandom(f64),
     /// Show one kind (0 spray, 1 foam, 2 bubbles) or not.
     Show(usize, bool),
+    Color(crate::physics_point_values::ColorEdit),
 }
 
 fn between(name: &str, v: f64, lo: f64, hi: f64) -> Result<()> {
@@ -207,6 +212,7 @@ impl WhitewaterEdit {
             WhitewaterEdit::Show(0, _) => "Show Spray",
             WhitewaterEdit::Show(1, _) => "Show Foam",
             WhitewaterEdit::Show(_, _) => "Show Bubbles",
+            WhitewaterEdit::Color(c) => c.label(),
         }
     }
 
@@ -231,6 +237,7 @@ impl WhitewaterEdit {
             WhitewaterEdit::BubbleDrag(v) | WhitewaterEdit::SprayDrag(v) => {
                 between(name, *v, 0.0, DRAG_LIMIT)
             }
+            WhitewaterEdit::Color(c) => c.check(),
             WhitewaterEdit::MaxParticles(v) if *v > PARTICLE_LIMIT => {
                 Err(format!("{name} must be at most {PARTICLE_LIMIT}"))
             }
@@ -272,6 +279,7 @@ impl WhitewaterEdit {
                     *s = *v;
                 }
             }
+            WhitewaterEdit::Color(c) => c.apply(&mut w.color_by),
         }
     }
 }

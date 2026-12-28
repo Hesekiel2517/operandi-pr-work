@@ -198,7 +198,8 @@ pub use smoke::{
 };
 pub use stepper::{FrameStep, Stepped};
 pub use whitewater::{
-    BodyPush as WhitewaterBodyPush, KIND as WHITEWATER_KIND, MAX_WHITEWATER_PARTICLES,
+    BodyPush as WhitewaterBodyPush, DEPTH as WHITEWATER_DEPTH,
+    DEPTH_REACH as WHITEWATER_DEPTH_REACH, KIND as WHITEWATER_KIND, MAX_WHITEWATER_PARTICLES,
     PARTICLE_MASS as WHITEWATER_PARTICLE_MASS, SCALE as WHITEWATER_SCALE, WhitewaterBodies,
     WhitewaterDesc, WhitewaterDomain, WhitewaterFrame, WhitewaterId, WhitewaterKind,
     WhitewaterPush, WhitewaterWorld, whitewater_step,
@@ -360,6 +361,8 @@ mod output_tests;
 mod particle_cohesion_tests;
 #[cfg(test)]
 mod particle_couple_tests;
+#[cfg(test)]
+mod particle_drag_tests;
 #[cfg(all(test, feature = "gpu"))]
 mod particle_gpu_tests;
 #[cfg(test)]
