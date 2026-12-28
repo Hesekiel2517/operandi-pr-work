@@ -103,7 +103,7 @@ pub(crate) use commands::{
     document_state, history_completion, history_policy, history_settings, session_ownership,
     undo_history, undo_memory,
 };
-mod slicing;
+pub mod slicing;
 pub use slicing::add_loop_split::add_loop_with;
 #[allow(unused_imports)]
 pub use slicing::{
@@ -140,6 +140,7 @@ pub use meshops::{
     meshop_lattice, meshop_morph_influence, meshop_screw, meshop_selection, meshop_selection_items,
     meshop_stash, meshop_tool_chain, meshop_tool_pipe, meshop_types, meshop_uv_transform,
     meshop_wrap, procedural, screw_parts, script_mesh, splat_stack, stack_level, stack_steps,
+    stack_values,
 };
 #[allow(unused_imports)]
 pub(crate) use meshops::{
@@ -157,7 +158,7 @@ pub(crate) use meshops::{
     meshop_transform_effector, meshop_twist, meshop_uv_flip, meshop_uv_relax, meshop_uv_to_mesh,
     meshop_uv_unwrap_relax, meshop_vertex_map_common, primitive_ops, screw_heads, screw_marks,
 };
-mod scene_items;
+pub mod scene_items;
 pub use clipboard::{Clipboard, PastePlacement};
 #[allow(unused_imports)]
 pub use scene_items::{
@@ -198,9 +199,10 @@ pub(crate) use render::environment_channels;
 pub use render::ocio_config;
 #[allow(unused_imports)]
 pub use render::{
-    backdrop, bake_items, camera_light, camera_light_defaults, camera_props, environment,
-    image_sequence, light_path_expressions, locator, locator_shape, motion_blur, per_light_outputs,
-    photometry, physical_sun, post_effects, render_outputs, render_passes, render_settings,
+    backdrop, bake_items, camera_light, camera_light_defaults, camera_props, displaced_mesh,
+    environment, image_sequence, light_path_expressions, locator, locator_shape, motion_blur,
+    per_light_outputs, photometry, physical_sun, post_effects, render_outputs, render_passes,
+    render_settings,
 };
 pub mod shots;
 mod tools;
@@ -280,12 +282,12 @@ pub use nodes::{
     graph_view, kit_links, material_graph, node_graph, node_graph_reader, node_material, node_view,
     node_view_board, node_view_commands, node_view_settings,
 };
-mod anim;
+pub mod anim;
 pub mod materialx;
 pub mod openpbr;
 #[allow(unused_imports)]
 pub use anim::{
-    anim_camera_channels, anim_commands, anim_curve, anim_edit, anim_graph, animation,
+    actors, anim_camera_channels, anim_commands, anim_curve, anim_edit, anim_graph, animation,
     channel_lock, channel_menu_edits, channel_set_values, channel_sets, channel_state, channels,
     haul_assign, layer_channels, time_tick, transform_channel,
 };
@@ -309,7 +311,7 @@ pub use duplication::best_fit;
 pub use duplication::{
     duplicate, duplicate_copier, duplicate_items, duplicate_sweep, duplicate_transform,
     instance_source, instance_to_mesh, merge_instance, mesh_instance, point_filter, radial,
-    replica_carry, replicator, transform_duplicate,
+    replica_carry, replica_point_maps, replicator, transform_duplicate,
 };
 #[allow(unused_imports)]
 pub(crate) use duplication::{duplicate_hierarchy, instance_stacks};

@@ -1722,6 +1722,7 @@ impl crate::ItemData {
             && self.kit.is_none()
             && self.volume.is_none()
             && self.splats.is_none()
+            && self.section_cut.is_none()
             && self.replicator.is_none()
             && self.generator.is_none()
             && self.push_apart.is_none()

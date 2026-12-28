@@ -22,7 +22,8 @@ pub struct TransformStep {
     pub identity_base: Option<IdentityScene>,
     pub applied: bool,
     pub(crate) point_copy_drag: bool,
-    /// Only a released 3D viewport drag can be refined in Tool Properties.
+    /// Only a released viewport drag (3D or UV) can be refined in Tool
+    /// Properties.
     pub(crate) editable_in_fields: bool,
     /// The step applies while its result matches the visible scene, including
     /// when in-tool Undo or Redo restores both.
@@ -70,7 +71,7 @@ impl Editor {
 
     fn editable_transform_step(&self) -> Option<(&Live, &TransformStep)> {
         let live = self.session.live.as_ref()?;
-        if !live.tool.transforms_items() || live.params.uv.is_some() {
+        if !live.tool.transforms_items() {
             return None;
         }
         let neutral = if live.tool == Tool::Scale {
@@ -86,12 +87,15 @@ impl Editor {
         {
             return None;
         }
-        self.current_transform_step()
-            .filter(|(_, step)| step.editable_in_fields && step.params.uv.is_none())
+        // A tool put back in the other space (UV or 3D) starts from 0 there.
+        self.current_transform_step().filter(|(live, step)| {
+            step.editable_in_fields && step.params.uv.is_some() == live.params.uv.is_some()
+        })
     }
 
-    /// UIC-76/114: 3D transform fields describe the last drag while the
-    /// handles are ready for a fresh drag from its result.
+    /// UIC-76/114: transform fields, in 3D and in UV (#2621), describe the
+    /// last drag while the handles are ready for a fresh drag from its
+    /// result.
     pub fn transform_field_params(&self) -> Option<&Parameters> {
         self.editable_transform_step().map(|(_, step)| &step.params)
     }
@@ -145,7 +149,7 @@ impl Editor {
         let (live, step) = self
             .editable_transform_step()
             .or_else(|| self.held_element_step())
-            .ok_or("No recent 3D transform to adjust")?;
+            .ok_or("No recent transform to adjust")?;
         self.session.live = Some(step.resume(live));
         Ok(())
     }
@@ -179,6 +183,29 @@ impl Editor {
         self.preview(params, false)?;
         // Keep the drag's values even when the new weights hide its effect.
         self.finish_transform_step(true, editable_in_fields)
+    }
+
+    /// #2721: a press that starts a fresh drag with new falloff weights
+    /// (Soft Drag's circle, the Element falloff's pick) leaves the drags
+    /// before it alone: moving the falloff no longer reweights the last one.
+    /// A drag that moved nothing is put back to its start.
+    pub fn forget_transform_step(&mut self) {
+        self.session.last_transform_step = None;
+        if let Some(live) = self.session.live.as_mut()
+            && live.tool.transforms_items()
+            && live.applied
+            && live.preview_error.is_none()
+            && live.base == self.scene
+        {
+            live.params.delta = if live.tool == Tool::Scale {
+                glam::DVec3::ONE
+            } else {
+                glam::DVec3::ZERO
+            };
+            live.params.rotation_delta = glam::DVec3::ZERO;
+            live.params.scale_delta = glam::DVec3::ONE;
+            live.applied = false;
+        }
     }
 
     /// HM-04: the live tool's values with the previous drag's amounts

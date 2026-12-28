@@ -44,6 +44,9 @@ pub struct SectionDecl {
     /// Material only: show for this active renderer id.
     #[serde(default)]
     pub renderer: Option<String>,
+    /// A renderer string setting holding an object keyed by exact material tag.
+    #[serde(default)]
+    pub material_map: Option<String>,
     /// The section shows only while this line can run (UIC-215).
     #[serde(default)]
     pub when: Option<String>,
@@ -53,7 +56,7 @@ pub struct SectionDecl {
     pub buttons: Vec<ButtonDecl>,
 }
 
-/// One `[[properties.field]]`: a channel of the item, or a setting.
+/// One `[[properties.field]]`: a channel, a preference or a material value.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FieldDecl {
@@ -64,6 +67,12 @@ pub struct FieldDecl {
     /// The key of one of the kit's `[[setting]]`s, which says the rest.
     #[serde(default)]
     pub setting: Option<String>,
+    /// Member of the current tag's object in the section's material map.
+    #[serde(default)]
+    pub material: Option<String>,
+    /// A preceding material check box, negated with a leading !.
+    #[serde(default)]
+    pub enabled_by: Option<String>,
     #[serde(default)]
     pub label: Option<String>,
     #[serde(default)]
@@ -112,6 +121,36 @@ impl Place {
 }
 
 impl SectionDecl {
+    fn check_material_fields(&self, kit: &str, key: &str) -> Result<()> {
+        let renderer = self.renderer.as_deref().unwrap_or_default();
+        if !renderer.starts_with(&format!("{kit}."))
+            || crate::kit_render::check_id(renderer).is_err()
+        {
+            return Err("material_map needs this kit's renderer id".into());
+        }
+        if key.trim().is_empty() || self.fields.is_empty() {
+            return Err("material_map needs a setting key and at least one field".into());
+        }
+        let mut rows = Vec::<SettingDecl>::new();
+        for field in &self.fields {
+            if field.material.is_none()
+                || field.setting.is_some()
+                || field.channel.is_some()
+                || field.kind.as_deref() == Some("file")
+            {
+                return Err("material_map takes only material fields, without files".into());
+            }
+            if let Some(condition) = &field.enabled_by {
+                let key = condition.strip_prefix('!').unwrap_or(condition);
+                if !rows.iter().any(|r| r.key == key && r.kind == "check") {
+                    return Err(format!("enabled_by needs an earlier check field: {key}"));
+                }
+            }
+            rows.extend(field.row());
+        }
+        check_decls(&rows)
+    }
+
     /// Where it goes; an error says what `target` may be.
     pub fn place(&self) -> Result<Place> {
         if self.target == "material" {
@@ -140,12 +179,12 @@ impl SectionDecl {
 }
 
 impl FieldDecl {
-    /// The row of a channel field, as a setting's row: same kinds, ranges
+    /// The row of a channel or material field, as a setting's row: same kinds, ranges
     /// and text. `None` for a setting field.
     pub fn row(&self) -> Option<SettingDecl> {
-        let channel = self.channel.as_ref()?;
+        let channel = self.channel.as_ref().or(self.material.as_ref())?;
         Some(SettingDecl {
-            key: "value".into(),
+            key: self.material.clone().unwrap_or_else(|| "value".into()),
             label: self.label.clone().unwrap_or_else(|| channel.clone()),
             kind: self.kind.clone().unwrap_or_default(),
             default: self.default.clone(),
@@ -170,6 +209,9 @@ impl FieldDecl {
     }
 
     fn check(&self, kit: &KitManifest, on_item: bool) -> Result<()> {
+        if self.material.is_some() || self.enabled_by.is_some() {
+            return Err("material and enabled_by need a material_map".into());
+        }
         match (&self.channel, &self.setting) {
             (Some(channel), None) => {
                 if !on_item {
@@ -194,6 +236,8 @@ impl FieldDecl {
                 let own = Self {
                     channel: None,
                     setting: Some(key.clone()),
+                    material: None,
+                    enabled_by: None,
                     label: self.label.clone(),
                     kind: None,
                     default: None,
@@ -227,7 +271,15 @@ impl KitManifest {
         if self.properties.len() > MOST {
             return Err(format!("A kit can add {MOST} [[properties]] sections"));
         }
+        let mut maps = std::collections::BTreeSet::new();
         self.properties.iter().try_for_each(|section| {
+            if let Some(key) = &section.material_map
+                && !maps.insert((&section.renderer, key))
+            {
+                return Err(format!(
+                    "material_map {key} is listed twice for this renderer"
+                ));
+            }
             self.check_section(section)
                 .map_err(|why| format!("Properties section \"{}\": {why}", section.label))
         })
@@ -239,8 +291,18 @@ impl KitManifest {
         }
         let place = section.place()?;
         let on_item = matches!(place, Place::Item(_));
-        if place == Place::Material && (!section.fields.is_empty() || section.tab.is_some()) {
-            return Err("a material section takes buttons only, on Material Ref".into());
+        if let Some(key) = &section.material_map {
+            if place != Place::Material || self.kit.api_version < super::kit_manifest::RENDERER_API
+            {
+                return Err("material_map needs a material section and kit API 3 or later".into());
+            }
+            section.check_material_fields(&self.kit.id, key)?;
+        } else if place == Place::Material && (!section.fields.is_empty() || section.tab.is_some())
+        {
+            return Err(
+                "without material_map a material section takes buttons only, on Material Ref"
+                    .into(),
+            );
         }
         if let Some(renderer) = &section.renderer
             && (place != Place::Material
@@ -266,8 +328,10 @@ impl KitManifest {
         if let Some(when) = &section.when {
             self.check_line(when, "when")?;
         }
-        for field in &section.fields {
-            field.check(self, on_item)?;
+        if section.material_map.is_none() {
+            for field in &section.fields {
+                field.check(self, on_item)?;
+            }
         }
         for button in &section.buttons {
             if button.material_context && place != Place::Material {
@@ -370,6 +434,48 @@ material_context = true
             ),
         ] {
             assert!(parse(3, &bad).unwrap_err().contains(why), "{bad}");
+        }
+    }
+
+    #[test]
+    fn material_map_checks_ownership_types_and_dependencies() {
+        let rows = r#"
+[[properties]]
+target = "material"
+label = "Finish"
+renderer = "toy.fast"
+material_map = "finishes"
+[[properties.field]]
+material = "inherit"
+kind = "check"
+default = true
+[[properties.field]]
+material = "samples"
+kind = "count"
+min = 1
+max = 16
+default = 8
+enabled_by = "!inherit"
+"#;
+        let kit = parse(3, rows).unwrap();
+        let field = kit.properties[0].fields[1].row().unwrap();
+        assert_eq!(field.key, "samples");
+        assert_eq!(field.default_value(), 8);
+        assert!(field.check(&Value::from(17)).is_err());
+        assert!(parse(2, rows).is_err());
+        assert!(parse(3, &rows.repeat(2)).is_err());
+        for bad in [
+            rows.replace("toy.fast", "other.fast"),
+            rows.replace("toy.fast", "cycles"),
+            rows.replace("target = \"material\"", "target = \"item:any\""),
+            rows.replace("material_map", "tab"),
+            rows.replace("!inherit", "samples"),
+            rows.replace("samples", "inherit"),
+            rows.replace("default = 8", "default = 17"),
+            rows.replace("kind = \"count\"", "kind = \"file\""),
+            rows.replace("material =", "setting ="),
+        ] {
+            assert!(parse(3, &bad).is_err(), "{bad}");
         }
     }
 

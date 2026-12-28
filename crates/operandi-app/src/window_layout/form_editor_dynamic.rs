@@ -11,7 +11,8 @@
 //!
 //! `operandi.panel.popover panel:form.<id>` opens one just right of the
 //! pointer (panel_popover.rs). The shipped one, `toolbox.dynamic`, opens
-//! on Ctrl+` (Jason, 2026-12-22; the Layouts pie moved to Ctrl+Alt+`).
+//! while Space is held (space_hold.rs) and has no factory key of its own
+//! (Jason, 2026-12-27; it was Ctrl+`).
 use super::*;
 
 /// The `preset:` word of `operandi.form.new` that makes one.
@@ -20,7 +21,8 @@ pub(crate) const PRESET: &str = "dynamic";
 /// made the same way as a new one (`OPEN_LINE` names it).
 #[cfg(test)]
 pub(crate) const SHIPPED: &str = "toolbox.dynamic";
-/// The line Ctrl+` runs: the shipped Dynamic Toolbox beside the pointer.
+/// Opens the shipped Dynamic Toolbox beside the pointer: what holding Space
+/// runs, and the Input Map row for a key of the user's own.
 pub(crate) const OPEN_LINE: &str = "operandi.panel.popover panel:form.toolbox.dynamic";
 
 /// What a mode group's `showWhen` starts with.

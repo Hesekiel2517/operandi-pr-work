@@ -325,6 +325,12 @@ fn split(values: &serde_json::Value, takes_effector: bool) -> Result<Split> {
         rest: serde_json::Value::Object(rest),
     })
 }
+/// [`own_values`] of a step that moves every point fully and has nothing
+/// to say on its row; `None` for any other.
+pub(crate) fn entire_mesh_values(values: &serde_json::Value) -> Option<serde_json::Value> {
+    let s = split(values, false).ok()?;
+    (s.kind == InfluenceType::EntireMesh && !s.dropped).then_some(s.rest)
+}
 /// A deformer step's own values, without the Influence ones: what its
 /// value struct reads (Wrap's and Cage's Bind read their step's values).
 pub fn own_values(values: &serde_json::Value) -> serde_json::Value {

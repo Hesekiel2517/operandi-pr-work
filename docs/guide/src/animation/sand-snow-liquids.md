@@ -29,6 +29,8 @@ Before the start frame you see your mesh. After it you see one point per grain, 
 
 The simulated points carry the same maps as [particles](particles.md), so a **Replicator** can put a pebble, a sand grain or a droplet on every point. Use a small prototype and keep the count in mind: a cube of sand starts with about 8,000 grains.
 
+The tab's **Display** section can colour the points by a [value](#values) in the viewport, the same **Color By** rows as on [particles](particles.md): a liquid whose particles carry `density` shows its light part blue and its heavy part red with **Color By** `density`, **Color From** 600 and **Color To** 1000.
+
 ## The domain
 
 Material needs no box of its own. With **Grow** on (the default) it moves freely, like the rigid bodies: it falls until a Collider or Kinematic body holds it, and the solver follows it wherever it goes. Give it a ground, for example a flat plane made a Collider, or it keeps falling.

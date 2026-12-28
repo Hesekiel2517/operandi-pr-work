@@ -248,6 +248,9 @@ fn continuum_edit(a: &Args) -> Result<ContinuumEdit> {
         .get("attr")
         .and_then(Value::as_str)
         .ok_or("attr names the setting")?;
+    if let Some(edit) = crate::physics_point_values::ColorEdit::from_command(attr, a.get("value")) {
+        return edit.map(ContinuumEdit::Color);
+    }
     Ok(match attr {
         "solver" => ContinuumEdit::Solver(optional_id(a)?),
         "enable" => ContinuumEdit::Enabled(boolean(a)?),
@@ -445,6 +448,7 @@ pub fn query(e: &Editor) -> Vec<Value> {
             row["fillMesh"] = json!(c.fill_mesh);
             row["takeFrom"] = json!(c.take_from);
             row["takeBy"] = json!(c.take_by);
+            row["colorBy"] = json!(c.color_by);
             row
         })
         .collect()

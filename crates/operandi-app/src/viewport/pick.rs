@@ -47,21 +47,6 @@ impl Operandi {
         }
         scene.shown_active_meshes()
     }
-    /// What the pointer pre-highlights at `p`: the current mode's element,
-    /// or with Closest rollovers in a component mode, the nearest of any
-    /// kind.
-    pub(super) fn rollover_component_on(
-        &self,
-        p: Pos2,
-        r: Rect,
-        surface: &picking::Surface,
-    ) -> Option<(u64, Component)> {
-        if self.closest_rollovers() {
-            self.pick_closest_on(p, r, surface)
-        } else {
-            self.pick_component_on(p, r, surface)
-        }
-    }
     /// The item a hovered polygon of `id` pre-highlights whole: in Item mode
     /// the pointer's item lights up as one, the way it shows once selected
     /// (Jason, 2026-11-27), unless a click there would pass over it (Select

@@ -754,7 +754,8 @@ pub(crate) fn render_preview(preset: &Preset) -> Option<ColorImage> {
         settings.lights = None;
         settings = settings.with_scene_world(&scene).with_scene_lights(&scene);
     }
-    let meshes = operandi_cycles::scene_meshes(&scene).ok()?;
+    let mut meshes = operandi_cycles::scene_meshes(&scene).ok()?;
+    operandi_cycles::separate_overlaps(&mut meshes);
     let mut image = operandi_cycles::render(&meshes, &settings).ok()?;
     over_backdrop(&mut image.rgba, image.width as usize, image.height as usize);
     let bytes = image.to_srgb8();
