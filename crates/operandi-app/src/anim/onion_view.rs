@@ -164,7 +164,7 @@ impl Operandi {
         let scene = &self.editor.scene;
         let projector = self.camera.projector(r);
         let posed = std::cell::OnceCell::new();
-        let shades = std::cell::OnceCell::new();
+        let looks = camera_light_ui::LookOnce::default();
         for copy in self.onion_skins.locators() {
             let Some(item) = scene.item(copy.item) else {
                 continue;
@@ -185,7 +185,7 @@ impl Operandi {
                 continue;
             }
             let marks = marks.into_iter().map(|m| m.moved(&moved)).collect();
-            let look = self.glyph_look(item, &shades);
+            let look = self.glyph_look(item, &looks);
             camera_light_ui::paint_marks(painter, &projector, marks, &look);
         }
     }

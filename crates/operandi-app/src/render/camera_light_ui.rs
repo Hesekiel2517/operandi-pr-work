@@ -322,6 +322,14 @@ fn ik_goal_size(scene: &operandi_core::Scene, goal: u64) -> f64 {
         .unwrap_or(0.1)
 }
 
+/// What the looks of a view's marks share, worked out once for all its
+/// items, when the first one asks: each goes over the whole scene.
+#[derive(Default)]
+pub(crate) struct LookOnce {
+    pub bonds: std::cell::OnceCell<crate::physics_constraint_ui::BondShades>,
+    render_camera: std::cell::OnceCell<Option<u64>>,
+}
+
 /// The colour an item's viewport glyph draws in: the selection colour when
 /// selected, else Draw Options' wire colour (CP-D07), with IK goals by
 /// their side of X (IK-02), guides and controllers by theirs, and broken
@@ -1428,7 +1436,7 @@ impl Operandi {
         let shown_locators = self.layer_shown_locators();
         // The rig is evaluated once, at the first controller drawn (ACS3 port).
         let posed = std::cell::OnceCell::new();
-        let bond_shades = std::cell::OnceCell::new();
+        let looks = LookOnce::default();
         let mut mesh_crosses = operandi_core::fxhash::FxHashSet::default();
         for item in scene.items.iter().filter(|i| scene.shows(i)) {
             if item.texture_locator().is_some() {
@@ -1507,7 +1515,7 @@ impl Operandi {
             // #865: a bond broken at this frame is gone unless selected.
             if !selected
                 && item.is_physics_constraint()
-                && bond_shades
+                && (looks.bonds)
                     .get_or_init(|| crate::physics_constraint_ui::BondShades::new(&self.editor))
                     .is_broken(item.id)
             {
@@ -1527,7 +1535,7 @@ impl Operandi {
                 let [r, g, b] = light.color.map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8);
                 painter.circle_filled(c, 2.5, Color32::from_rgb(r, g, b));
             }
-            let look = self.glyph_look(item, &bond_shades);
+            let look = self.glyph_look(item, &looks);
             if item.is_mesh()
                 && let Some(points) = mesh_cross_points(&marks)
                 && !mesh_crosses.insert((points, look.color, selected))
@@ -1540,20 +1548,17 @@ impl Operandi {
 
     /// How `item`'s marks look: selected, as the render camera, or in its own
     /// colours.
-    pub(crate) fn glyph_look(
-        &self,
-        item: &operandi_core::Item,
-        bond_shades: &std::cell::OnceCell<crate::physics_constraint_ui::BondShades>,
-    ) -> MarkLook {
+    pub(crate) fn glyph_look(&self, item: &operandi_core::Item, looks: &LookOnce) -> MarkLook {
         let scene = &self.editor.scene;
         let selected = scene.selection.item == Some(item.id);
         let wire = crate::item_extras_ui::draw_options_color(item);
-        let color = if !selected && scene.highlighted_render_camera() == Some(item.id) {
+        let render_camera = (looks.render_camera).get_or_init(|| scene.highlighted_render_camera());
+        let color = if !selected && *render_camera == Some(item.id) {
             // The whole unselected render camera; selected, it takes
             // the selection colour and its marker stays green.
             theme::viewport::render_camera()
         } else {
-            glyph_color(scene, item, selected, wire, bond_shades)
+            glyph_color(scene, item, selected, wire, &looks.bonds)
         };
         let stroke = Stroke::new(if selected { 1.5f32 } else { 1.0 }, color);
         let solid_color = if selected {
