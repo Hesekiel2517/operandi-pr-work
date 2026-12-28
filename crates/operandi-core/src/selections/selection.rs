@@ -212,7 +212,7 @@ impl Scene {
     pub fn selection_operation(&mut self, operation: SelectionOperation) -> Result<()> {
         self.validate()?;
         let item = self.active().ok_or("Select a visible mesh")?;
-        if !self.shows(item) {
+        if !self.shows_to_edit(item) {
             return Err("Show the selected mesh before selecting components".into());
         }
         let mesh = &item.mesh;
@@ -1203,7 +1203,7 @@ impl Scene {
             return Err("Selection Fill works in Polygons mode".into());
         }
         let active = self.active().ok_or("Select a visible mesh")?;
-        if active.id != item || !self.shows(active) {
+        if active.id != item || !self.shows_to_edit(active) {
             return Err("Selection Fill works on the active visible mesh".into());
         }
         let ordered: Vec<usize> = self.selection.faces.iter().map(|&f| f as usize).collect();

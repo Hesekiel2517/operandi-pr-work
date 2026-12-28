@@ -1,6 +1,6 @@
 //! What plays: puts the active actions' values into the scene, and moves
 //! edits of what plays back into the action they belong to (actors/mod.rs).
-use super::{Actor, Actors, Held};
+use super::{Action, Actor, Actors, Held};
 use crate::anim::curve_mix::{Closed, Mix};
 use crate::anim_curve::{Curve, PlayAs, Slope};
 use crate::animation::{self, AnimChannel, Animation, ChannelKey};
@@ -39,25 +39,40 @@ fn playing_over(
     let actors = &animation.actors;
     let mut out = BTreeMap::new();
     for actor in &actors.list {
-        let Some(action) = actor.active_action() else {
-            continue;
-        };
-        // AL-04: a playing override also hides the scene level's keys.
-        let overrides = action.edited_layer().is_some();
-        let hidden = animation
-            .channels
-            .keys()
-            .filter(|k| overrides && actor.has(k));
-        for key in action.values.keys().chain(hidden) {
-            if out.contains_key(key) {
-                continue;
-            }
-            if let Some(playing) = action.plays(key, setup(key)) {
-                out.insert(key.clone(), playing);
-            }
+        let mut ours = BTreeMap::new();
+        if let Some(action) = actor.active_action() {
+            active(animation, actor, action, &setup, &mut ours);
+        }
+        animation.drive(actor, &mut ours, &setup);
+        for (key, playing) in ours {
+            out.entry(key).or_insert(playing);
         }
     }
     out
+}
+
+/// What `action`, the active one of `actor`, plays.
+fn active(
+    animation: &Animation,
+    actor: &Actor,
+    action: &Action,
+    setup: &impl Fn(&ChannelKey) -> f64,
+    out: &mut BTreeMap<ChannelKey, Playing>,
+) {
+    // AL-04: a playing override also hides the scene level's keys.
+    let overrides = action.edited_layer().is_some();
+    let hidden = animation
+        .channels
+        .keys()
+        .filter(|k| overrides && actor.has(k));
+    for key in action.values.keys().chain(hidden) {
+        if out.contains_key(key) {
+            continue;
+        }
+        if let Some(playing) = action.plays(key, setup(key)) {
+            out.insert(key.clone(), playing);
+        }
+    }
 }
 
 fn playing(scene: &Scene) -> BTreeMap<ChannelKey, Playing> {
@@ -106,8 +121,22 @@ pub(crate) fn change<R>(
     scene: &mut Scene,
     edit: impl FnOnce(&mut Actors) -> Result<R>,
 ) -> Result<R> {
+    change_scene(scene, |s| edit(&mut s.animation.actors))
+}
+
+/// [`change`], for an edit that also touches drivers.
+pub(super) fn change_scene<R>(
+    scene: &mut Scene,
+    edit: impl FnOnce(&mut Scene) -> Result<R>,
+) -> Result<R> {
     let before = playing(scene);
-    let result = edit(&mut scene.animation.actors)?;
+    let result = edit(scene)?;
+    swap(scene, &before);
+    Ok(result)
+}
+
+/// Swaps what plays, `before` until now, to match the actors and drivers.
+fn swap(scene: &mut Scene, before: &BTreeMap<ChannelKey, Playing>) {
     let after = playing(scene);
     let keys: BTreeSet<&ChannelKey> = before.keys().chain(after.keys()).collect();
     for key in keys {
@@ -117,7 +146,30 @@ pub(crate) fn change<R>(
             (_, None) => take_out(scene, key),
         }
     }
-    Ok(result)
+}
+
+/// Keys of a driver changed without the actors changing, by the graph editor
+/// say: what it plays follows. Channels the step already swapped stay.
+fn follow_drivers(scene: &mut Scene, before: &Scene) {
+    if scene.animation.driver_curves() == before.animation.driver_curves() {
+        return;
+    }
+    let was = playing(before);
+    let now = playing(scene);
+    let live = |scene: &Scene, key: &ChannelKey| {
+        let channel = scene.animation.channels.get(key);
+        channel.and_then(|c| c.curve.mix.as_ref()?.driven.clone())
+    };
+    for key in was.keys().chain(now.keys()).collect::<BTreeSet<_>>() {
+        let next = now.get(key);
+        if live(scene, key) == next.and_then(|p| p.mix.as_ref()?.driven.clone()) {
+            continue;
+        }
+        match next {
+            Some(next) => put(scene, key, was.contains_key(key), next),
+            None => take_out(scene, key),
+        }
+    }
 }
 
 /// Adds actors read from another program's file and plays their active
@@ -289,6 +341,9 @@ pub(crate) fn settle(scene: &mut Scene, before: &Scene) -> Option<Closed> {
     let switched = scene.animation.actors != before.animation.actors;
     forget_gone(scene);
     follow_selection(scene, &before.selected_items());
+    if !switched {
+        follow_drivers(scene, before);
+    }
     let playing = playing(scene);
     let mut refused = None;
     for (key, was) in &playing {
@@ -438,10 +493,23 @@ fn settle_layered(
         }
     };
     if held == was.held {
+        // Typed over keys with Auto Key off: it would wait for a key that
+        // can't come.
+        let shown = animation::read(scene, key).filter(|v| {
+            let plays = expected.curve.value_at(scene.time.current);
+            !unkeyed
+                && !set_elsewhere(scene, key)
+                && animation::differs(*v, plays)
+                && animation::read(before, key).is_none_or(|was| animation::differs(*v, was))
+        });
+        let typed = was.closed().filter(|_| shown.is_some());
         if live != Some(&expected) {
             scene.animation.channels.insert(key.clone(), expected);
         }
-        return None;
+        if typed.is_some() {
+            show_playing(scene, key, was);
+        }
+        return typed;
     }
     if was.closed().is_some() {
         if !before.animation.channels.contains_key(key) {

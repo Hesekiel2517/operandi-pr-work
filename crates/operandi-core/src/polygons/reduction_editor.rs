@@ -51,7 +51,7 @@ impl Editor {
             .scene
             .active()
             .ok_or("Select a mesh before Polygon Reduction")?;
-        if !item.visible {
+        if !self.scene.shows_to_edit(item) {
             return Err("Show the mesh before Polygon Reduction".into());
         }
         // Reduction works in the mesh's own space; item transforms don't matter.
