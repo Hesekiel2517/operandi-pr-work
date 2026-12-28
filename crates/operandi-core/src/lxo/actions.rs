@@ -63,6 +63,9 @@ pub struct Layer {
     /// It is a layer of an action (`ALYR`, AF-04), not an action.
     pub over: Option<Over>,
     pub records: BTreeMap<u32, BTreeMap<String, Record>>,
+    /// The channels it only lists, by item. In a mask they are what is
+    /// masked (AF-04).
+    pub listed: Vec<(u32, String)>,
     /// Gradient channels (`GRAD`): item → channel → envelope (LXA-110).
     pub grads: BTreeMap<u32, BTreeMap<String, u32>>,
     /// The form of each curve in `grads`, under the same item and channel.
@@ -192,6 +195,10 @@ pub(super) fn read(
                 let ty = s.u16()?;
                 let envelope = s.vx()?;
                 if lists_all && ty & PLACEHOLDER != 0 {
+                    if let Some(name) = names.get(index) {
+                        c.charge(name.len())?;
+                        layer.listed.push((item, name.clone()));
+                    }
                     continue;
                 }
                 let value = if s.done() {

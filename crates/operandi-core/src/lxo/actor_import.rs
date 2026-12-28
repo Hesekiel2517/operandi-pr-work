@@ -218,10 +218,9 @@ fn layers(
         let mask = over.mask.map(|number| Mask {
             items: BTreeSet::new(),
             channels: file.numbered(number).map_or_else(BTreeSet::new, |(_, l)| {
-                let listed = l.records.iter();
+                let listed = l.listed.iter();
                 listed
-                    .flat_map(|(item, m)| m.keys().map(|name| (*item, name)))
-                    .filter_map(|(item, name)| file.channel(scene, item, name))
+                    .filter_map(|(item, name)| file.channel(scene, *item, name))
                     .filter(|k| actor.has(k))
                     .collect()
             }),
