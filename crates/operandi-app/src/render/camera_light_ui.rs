@@ -1650,12 +1650,16 @@ impl Operandi {
             self.status = "Camera view needs a camera in the scene".into();
             return;
         };
-        let scene = &self.editor.scene;
-        let (Some(item), Some(frame)) = (scene.item(id), item_frame(scene, id)) else {
-            self.leave_camera_view();
+        if self
+            .editor
+            .scene
+            .item(id)
+            .is_some_and(|i| i.camera.is_none())
+        {
             return;
-        };
-        let Some(settings) = item.camera.clone() else {
+        }
+        let Some((frame, settings)) = self.posed_camera(id) else {
+            self.leave_camera_view();
             return;
         };
         let navigated = self
@@ -1672,14 +1676,18 @@ impl Operandi {
             // camera; re-read them so the view doesn't flash back to the old
             // placement. If the write failed, the item is unchanged and the
             // re-read gives the same placement as before.
-            let scene = &self.editor.scene;
-            let moved = item_frame(scene, id).zip(scene.item(id).and_then(|i| i.camera.clone()));
-            if let Some((frame, settings)) = moved {
+            if let Some((frame, settings)) = self.posed_camera(id) {
                 self.camera_from_item(&frame, &settings, r);
                 return;
             }
         }
         self.camera_from_item(&frame, &settings, r);
+    }
+
+    /// Where the rig puts camera `id` now, and its lens.
+    fn posed_camera(&self, id: u64) -> Option<(Frame, CameraSettings)> {
+        let scene = self.editor.posed();
+        item_frame(&scene, id).zip(scene.item(id)?.camera.clone())
     }
 
     /// Put this view's camera where the camera item is, with its lens.
@@ -1802,11 +1810,10 @@ impl Operandi {
             }
             self.write_camera_view(id);
         }
-        let scene = &self.editor.scene;
-        let (Some(frame), Some(light)) = (
-            item_frame(scene, id),
-            scene.item(id).and_then(|i| i.light.clone()),
-        ) else {
+        let scene = self.editor.posed();
+        let lit = item_frame(&scene, id).zip(scene.item(id).and_then(|i| i.light.clone()));
+        drop(scene);
+        let Some((frame, light)) = lit else {
             self.leave_camera_view();
             return;
         };
@@ -1836,7 +1843,13 @@ impl Operandi {
     /// Film Offset applied. `None` outside Camera view.
     pub(crate) fn camera_view_picture(&self, r: Rect) -> Option<Rect> {
         let id = self.through_camera().filter(|_| self.camera.through)?;
-        let scene = &self.editor.scene;
+        // Its lens can be driven (Film Offset, the lens size).
+        let driven = |p: &operandi_core::rig::Piece| p.item == id;
+        let scene = if self.editor.scene.animation.rig.pieces.iter().any(driven) {
+            self.editor.posed()
+        } else {
+            std::borrow::Cow::Borrowed(&self.editor.scene)
+        };
         let settings = scene.item(id)?.camera.as_ref()?;
         let [fw, fh] = settings.render_size(scene.render.frame);
         Some(camera_picture_rect(
@@ -1866,9 +1879,20 @@ impl Operandi {
 
     /// `write_camera_view`, also setting a camera's Focus Distance.
     fn write_camera_view_focused(&mut self, id: u64, focus_distance: Option<f64>) {
+        // The view goes back to it on the next sync.
+        let placed = ["pos.X", "pos.Y", "pos.Z", "rot.X", "rot.Y", "rot.Z"]
+            .iter()
+            .any(|c| operandi_core::rig::driven_by(&self.editor.scene, id, c).is_some());
+        if placed {
+            let name = self.editor.scene.item(id).map_or("", |i| i.name.as_str());
+            self.status = format!("{name} is placed by its rig, so navigating can't move it");
+            return;
+        }
         let (eye, right, up, forward) = self.camera.basis();
         let rotation = glam::DQuat::from_mat3(&glam::DMat3::from_cols(right, up, -forward));
-        let result = local_transform_for(&self.editor.scene, id, eye, rotation).and_then(|t| {
+        // Under the parent where the rig has it.
+        let local = local_transform_for(&self.editor.posed(), id, eye, rotation);
+        let result = local.and_then(|t| {
             self.editor.dispatch(Command::CameraView {
                 item: id,
                 transform: t,

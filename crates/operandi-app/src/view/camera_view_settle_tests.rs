@@ -211,3 +211,85 @@ fn opening_a_scene_in_light_view_leaves_its_light_alone() {
         "opening changed the scene"
     );
 }
+
+/// Runs a typed command.
+fn run(a: &mut Operandi, line: &str) {
+    let done = operandi_core::command_line::run_line(&mut a.editor, line);
+    done.expect("headless")
+        .unwrap_or_else(|e| panic!("{line}: {e}"));
+}
+
+/// A mesh whose X drives `channel` of `item`.
+fn driver(a: &mut Operandi, item: u64, channel: &str) -> u64 {
+    a.editor.scene.new_mesh().unwrap();
+    let lead = a.editor.scene.items.last().unwrap().id;
+    let output = format!("{item}:{channel}");
+    run(
+        a,
+        &format!(
+            "operandi.rig.modifierAdd kind:expression item:0 expr:{{lead}} inputs:lead={lead}:pos.X output:{output}"
+        ),
+    );
+    lead
+}
+
+fn set_x(a: &mut Operandi, item: u64, x: f64) {
+    run(
+        a,
+        &format!("operandi.channel.setValues channels:{{{item}:pos.X}} values:{x}"),
+    );
+}
+
+#[test]
+fn camera_view_follows_a_camera_the_rig_moves() {
+    let (mut a, id) = app();
+    let lead = driver(&mut a, id, "pos.X");
+    let lens = driver(&mut a, id, "focalLength");
+    set_x(&mut a, lens, 0.05);
+    a.sync_camera_view(rect());
+    let wide = a.camera.lens;
+    for x in [3., -2.] {
+        set_x(&mut a, lead, x);
+        a.sync_camera_view(rect());
+        assert!((a.camera.basis().0.x - x).abs() < 1e-6, "{x}");
+    }
+    set_x(&mut a, lens, 0.1);
+    a.sync_camera_view(rect());
+    assert!((a.camera.lens / wide - 2.).abs() < 1e-3);
+}
+
+#[test]
+fn navigating_does_not_move_a_camera_its_rig_places() {
+    let (mut a, id) = app();
+    let lead = driver(&mut a, id, "pos.X");
+    set_x(&mut a, lead, 3.);
+    a.sync_camera_view(rect());
+    let (undo, seen) = (a.editor.history.undo.len(), a.camera.basis().0);
+    wheel_frame(&mut a);
+    wait_out(&mut a);
+    a.sync_camera_view(rect());
+    assert_eq!(a.editor.history.undo.len(), undo);
+    assert!(a.status.contains("placed by its rig"), "{}", a.status);
+    assert!(
+        (a.camera.basis().0 - seen).length() < 1e-6,
+        "back at the camera"
+    );
+}
+
+#[test]
+fn navigating_moves_a_camera_under_a_parent_its_rig_moves() {
+    let (mut a, id) = app();
+    a.editor.scene.new_mesh().unwrap();
+    let crane = a.editor.scene.items.last().unwrap().id;
+    let lead = driver(&mut a, crane, "pos.X");
+    a.editor.scene.item_mut(id).unwrap().parent = Some(crane);
+    set_x(&mut a, lead, 4.);
+    a.sync_camera_view(rect());
+    let undo = a.editor.history.undo.len();
+    wheel_frame(&mut a);
+    let eye = a.camera.basis().0;
+    wait_out(&mut a);
+    a.sync_camera_view(rect());
+    assert_eq!(a.editor.history.undo.len(), undo + 1);
+    assert!((a.camera.basis().0 - eye).length() < 1e-6, "the view stays");
+}
