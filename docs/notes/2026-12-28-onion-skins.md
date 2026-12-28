@@ -10,7 +10,7 @@
 - Onion skinning (spec OS-01..14, AF-12, AF-13, branch onion-skins):
   `operandi.onionSkin.*` and `operandi.view3d.showOnionSkins`.
   `anim/actors/onion.rs` holds the settings and picks the times,
-  `onion_shapes.rs` poses the scene at each and takes the shapes,
+  `duplication/onion_shapes.rs` poses the scene at each and takes the shapes,
   `lxo/actor_import.rs` reads them, saved with `onion_skins.feature`. In the
   app, `anim/onion_view.rs` decides which view shows what and when it is
   worked out again, `graphics/onion_gpu.rs` draws the meshes and

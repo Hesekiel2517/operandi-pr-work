@@ -1,9 +1,9 @@
 //! Where an actor's onion skins stand and what shape they have: each copy
 //! is the whole document posed at its time (keys, then the rig), so a
 //! moving parent outside the actor counts too (OS-09).
-use super::Actor;
-use super::onion::Skin;
-use crate::duplication::instance_time_mesh::TimedMeshes;
+use super::instance_time_mesh::TimedMeshes;
+use crate::actors::Actor;
+use crate::anim::actors::onion::Skin;
 use crate::{Mesh, Scene, Shared, subdivision};
 use glam::DMat4;
 

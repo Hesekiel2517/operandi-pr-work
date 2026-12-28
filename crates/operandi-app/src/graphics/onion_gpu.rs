@@ -12,7 +12,7 @@
 //! compared with the scene, so the copies' edges are as smooth as its own.
 use crate::item_kinds_gpu::{Frame, KindRenderer, Targets};
 use egui_wgpu::wgpu::{self, util::DeviceExt};
-use operandi_core::anim::actors::onion_shapes::SkinShape;
+use operandi_core::duplication::onion_shapes::SkinShape;
 use std::collections::HashMap;
 use std::sync::Arc;
 

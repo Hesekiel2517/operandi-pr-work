@@ -34,7 +34,6 @@ mod layer_edits;
 mod layers;
 pub mod onion;
 pub mod onion_commands;
-pub mod onion_shapes;
 mod play;
 mod poses;
 

@@ -9,8 +9,8 @@ use crate::*;
 use operandi_core::Shared;
 use operandi_core::actors::Actor;
 use operandi_core::anim::actors::onion::{OnionView, SkinActors};
-use operandi_core::anim::actors::onion_shapes::{SkinItem, SkinShape};
 use operandi_core::animation::Animation;
+use operandi_core::duplication::onion_shapes::{SkinItem, SkinShape};
 use std::sync::Arc;
 
 /// What an actor's copies were made from.
