@@ -543,14 +543,16 @@ impl Operandi {
         style.orientation = self.schematic_orientation();
         style.wire_spread = self.wire_spread_of();
         let frames = &self.schematic.frames;
-        let accepts = |a: &PortRef, b: &PortRef| super::stack_frame_events::accepts(frames, a, b);
+        let menu = self.schematic.menu_wire.as_ref().map(|w| &w.from);
+        let accepts =
+            |a: &PortRef, b: &PortRef| super::stack_frame_events::accepts(frames, menu, a, b);
         let input = CanvasInput {
             model: &built.model,
             style: &style,
             nav: &PresetNav(&self.input_preferences),
             accepts: &accepts,
             tool: Some(self.schematic_tool()),
-            outside_wire: self.schematic.menu_wire.as_ref().map(|w| w.from.clone()),
+            outside_wire: menu.cloned(),
             // NG-126: the inside bars keep to the panel's edges at the view
             // the canvas ends on.
             pinned: self.schematic.inside.map(|id| {
@@ -735,13 +737,7 @@ impl Operandi {
         self.schematic_dropped_channels(ui, shown, built, page, view, lines);
         self.schematic_dropped_items(ui, shown, page, view, lines);
         self.schematic_add_pressed(shown, &view.schematic);
-        if let (Some(w), Some((at, out))) = (&mut self.schematic.menu_wire, shown.outside_start) {
-            (w.start, w.out) = (at, out);
-        }
-        self.schematic.wire_target =
-            self.schematic.menu_wire.as_ref().and_then(|w| {
-                super::schematic_menu_wire::wire_target(w, shown.hover.port.as_ref())
-            });
+        self.schematic_track_menu_wire(shown);
         self.schematic_events(shown, built, page, view, metrics, lines);
         self.stack_frames_popups(ui, shown.transform, shown.response.hovered());
         self.schematic_hover(shown, view, &built.model);

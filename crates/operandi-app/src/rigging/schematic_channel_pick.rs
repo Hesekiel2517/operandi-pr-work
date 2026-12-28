@@ -15,7 +15,8 @@ use crate::node_canvas::model::Side;
 use crate::*;
 use operandi_core::nodes::graph_model::{Direction, PortType};
 use operandi_core::rig_schematic::{self, Schematic, driver_projection};
-use operandi_core::rigging::rig_port_types::item_channel_type;
+use operandi_core::rigging::composed_ports;
+use operandi_core::rigging::rig_port_types::{TRANSFORM_GROUPS, item_channel_type};
 use operandi_core::schematic_layout::ADD;
 
 /// An open channel menu.
@@ -69,6 +70,44 @@ pub(crate) struct PickRow {
 /// letting go there leaves the menu open.
 const CLICK_SLOP: f32 = 4.;
 
+/// An item's channels with each transform vector (`pos`, `rot`, `scl`)
+/// right before its parts: mapped as one port, which opens into X, Y and Z
+/// (NG-17d, NG-120).
+fn with_vectors(names: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::with_capacity(names.len() + TRANSFORM_GROUPS.len());
+    for name in names {
+        if let Some((whole, _)) = composed_ports::split(&name)
+            && TRANSFORM_GROUPS.contains(&whole)
+            && !out.iter().any(|n| n == whole)
+        {
+            out.push(whole.to_owned());
+        }
+        out.push(name);
+    }
+    out
+}
+
+/// Why a vector or one of its parts can't be mapped beside what is on that
+/// side already: a side holds the whole or its parts.
+fn overlap(pick: &ChannelPick, name: &str) -> Option<String> {
+    if pick.stack.is_some() || pick.line.is_some() {
+        return None;
+    }
+    let whole_of = |c: &str| composed_ports::split(c).map(|(w, _)| w.to_owned());
+    if let Some(whole) = whole_of(name).filter(|w| pick.taken.contains(w)) {
+        return Some(format!(
+            "Open the {whole} port on the node to use its parts"
+        ));
+    }
+    let part = pick
+        .taken
+        .iter()
+        .find(|t| whole_of(t).as_deref() == Some(name))?;
+    Some(format!(
+        "{part} is already on this side: remove it to map the whole {name}"
+    ))
+}
+
 /// The menu's rows for the current search (case-insensitive, anywhere in
 /// the name).
 pub(crate) fn pick_rows(scene: &Scene, pick: &ChannelPick) -> Vec<PickRow> {
@@ -80,6 +119,9 @@ pub(crate) fn pick_rows(scene: &Scene, pick: &ChannelPick) -> Vec<PickRow> {
             .filter_map(|n| n.strip_prefix(prefix))
             .map(str::to_owned)
             .collect();
+    }
+    if pick.stack.is_none() {
+        names = with_vectors(names);
     }
     if pick.matrix {
         names.extend(operandi_core::rig::matrix_channel_names());
@@ -93,6 +135,10 @@ pub(crate) fn pick_rows(scene: &Scene, pick: &ChannelPick) -> Vec<PickRow> {
             // 2026-12-15); its dot still starts a wire.
             if pick.taken.iter().any(|t| t.eq_ignore_ascii_case(&name)) {
                 let refused = Some("Already on this side of the node".to_owned());
+                return PickRow { name, refused };
+            }
+            if let Some(refused) = overlap(pick, &name) {
+                let refused = Some(refused);
                 return PickRow { name, refused };
             }
             let refused = pick.wire.as_ref().and_then(|wire| {
@@ -236,11 +282,12 @@ impl Operandi {
         }
     }
 
-    /// Draws the open channel menu; a pick or a cancel closes it.
+    /// Draws the open channel menu; a pick or a cancel closes it. `model`
+    /// is the rig page's; `None` on a stack level.
     pub(super) fn schematic_channel_menu(
         &mut self,
         ui: &Ui,
-        model: &Schematic,
+        model: Option<&Schematic>,
         lines: &mut Vec<String>,
     ) {
         let Some(mut pick) = self.schematic.pick.take() else {
@@ -252,9 +299,8 @@ impl Operandi {
         let mut released_on = None;
         let mut wire_from = None;
         // Each channel has a port dot to drag a wire from, unless the menu
-        // finishes a wire already (NG-178). A stack level's menu maps or
-        // finishes a wire only.
-        let dots = pick.line.is_none() && pick.stack.is_none();
+        // finishes a wire already (NG-178).
+        let dots = pick.line.is_none();
         let scene = &self.editor.scene;
         let typing = ChannelPick {
             search: String::new(),
@@ -345,11 +391,17 @@ impl Operandi {
             } else {
                 Side::Output
             };
-            let from = crate::node_canvas::model::PortRef::new(
-                format!("item:{}", pick.item),
-                channel,
-                side,
-            );
+            // On a stack, the step's or item's node there; inside a frame
+            // on the rig page, that node's box in the frame.
+            let node = match &pick.stack {
+                None => format!("item:{}", pick.item),
+                Some(s) if model.is_none() => s.node.clone(),
+                Some(s) => match s.level.strip_prefix("stack:").and_then(|i| i.parse().ok()) {
+                    Some(mesh) => super::stack_frames::inner_key(mesh, &s.node),
+                    None => return,
+                },
+            };
+            let from = crate::node_canvas::model::PortRef::new(node, channel, side);
             let wire = super::schematic_menu_wire::MenuWire::new(from, start);
             self.schematic.menu_wire = Some(wire);
         }
@@ -357,7 +409,11 @@ impl Operandi {
             self.schematic_paint_menu_wire(ui);
             if ui.input(|i| i.pointer.primary_released()) {
                 let over_menu = pointer.is_some_and(|p| menu.contains(p));
-                if self.schematic_drop_menu_wire(model, over_menu, pointer, lines) {
+                let done = match model {
+                    Some(m) => self.schematic_drop_menu_wire(m, over_menu, pointer, lines),
+                    None => self.stack_drop_menu_wire(over_menu, lines),
+                };
+                if done {
                     // Linked, or the other node's menu took over.
                     return;
                 }

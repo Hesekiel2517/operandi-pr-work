@@ -22,18 +22,17 @@
 //! removing a layer lays the chain out again (NG-296).
 
 use super::schematic_canvas::{PresetNav, rig_style};
-use crate::node_canvas::canvas::{BoxFrame, CanvasInput, show_with_box_extras};
-use crate::node_canvas::elbow_edit::{ElbowEdit, PickedElbow, elbow_edit};
+use crate::node_canvas::canvas::{BoxFrame, CanvasInput};
+use crate::node_canvas::elbow_edit::{ElbowEdit, elbow_edit};
 use crate::node_canvas::events::{CanvasEvent, MoveEnd};
-use crate::node_canvas::gesture::CanvasState;
 use crate::node_canvas::model::{
     Badge, BoxId, BoxLook, CanvasBox, CanvasModel, Display, Interaction, Port, PortDrag, PortRef,
     Side, Wire,
 };
-use crate::node_canvas::view::CanvasView;
+use crate::nodes::schematic_level::{FitWords, LevelShell, level_style};
 use crate::unavailable::Gate;
 use crate::*;
-use eframe::egui::{Pos2, Rect};
+use eframe::egui::Pos2;
 use operandi_core::nodes::graph_model::PortType;
 use operandi_core::tool_preset_graph::{self as pg, PresetGraph, PresetNode, Role};
 use operandi_core::tool_preset_user::{self as user, Table, Value};
@@ -58,14 +57,9 @@ const CHAIN_WIRE: &str = "chain:";
 pub(crate) struct PresetLevel {
     /// The preset shown, by id.
     pub(crate) id: Option<String>,
-    canvas: CanvasState,
-    view: CanvasView,
-    /// The selected node, by key.
-    pub(crate) selected: Option<String>,
-    /// The selected chain wire, by place (NG-456).
-    pub(crate) selected_wire: Option<usize>,
-    /// The clicked wire elbow (NG-184b).
-    selected_elbow: PickedElbow,
+    /// Canvas, view, selection (one node or one chain wire, NG-456) and
+    /// pointer, as every level keeps them.
+    pub(crate) shell: LevelShell,
     /// The box being dragged and its top-left corner, in page units.
     drag: Option<(String, Pos2)>,
     /// The chain wire a dragged layer is over: where it goes (NG-297).
@@ -78,29 +72,34 @@ pub(crate) struct PresetLevel {
     /// A number being typed or dragged in the value editor, saved when
     /// the drag or the typing ends (one undo step).
     number: Option<f64>,
+    /// The nodes that moved along with the dragged one (NG-210), saved
+    /// with it as one undo step.
+    moved_with: Vec<(String, [f32; 2])>,
     /// A number being dragged in its cell: its key and value now, saved
     /// when the drag ends (one undo step).
     pub(super) dragged: Option<(String, f64)>,
-    /// The pointer on screen this frame: where a menu opens.
-    pointer: Pos2,
-    /// The pointer on the page this frame: where an elbow goes.
-    pub(super) pointer_page: Pos2,
-    fit_selected: bool,
+    /// An edit was just refused on a factory preset: its banner lights up.
+    pub(super) refused: bool,
+    /// Until when the banner stays lit, in egui's time.
+    lit_until: f64,
 }
 
+/// How long a refused edit keeps the read-only banner lit, in seconds.
+const BANNER_LIT: f64 = 3.;
+
+/// The toolbar's Fit group on a preset level, which selects one node.
+const FIT_WORDS: FitWords = FitWords {
+    select_first: "Select a node first",
+    fit_selected: "Fit Selected: frame the selected node (Frame Selection)",
+};
+
 impl PresetLevel {
-    /// Fit All or Fit Selected on the next frame (NG-151, NG-152).
-    pub(crate) fn fit(&mut self, selected: bool) {
-        self.view.fitted = false;
-        self.fit_selected = selected && self.selected.is_some();
-    }
-
-    pub(crate) fn zoom(&self) -> f32 {
-        self.view.zoom
-    }
-
-    pub(crate) fn zoom_reset(&mut self) {
-        self.view.zoom = 1.;
+    /// The selected chain wire, by place (NG-456).
+    pub(crate) fn selected_wire(&self) -> Option<usize> {
+        self.shell
+            .selected_wires
+            .iter()
+            .find_map(|w| chain_place(w))
     }
 
     /// Show preset `id`: a fresh view, fitted on first show.
@@ -296,24 +295,16 @@ pub(crate) fn preset_model(
         .nodes
         .iter()
         .zip(&at)
-        .map(|(n, p)| {
-            preset_box(
-                ui,
-                g,
-                table,
-                n,
-                *p,
-                state.selected.as_deref() == Some(n.key.as_str()),
-            )
-        })
+        .map(|(n, p)| preset_box(ui, g, table, n, *p, state.shell.selected.contains(&n.key)))
         .collect();
-    let lit = [state.selected_wire, state.drop_wire];
+    let lit = [state.selected_wire(), state.drop_wire];
     let wires = g
         .wires
         .iter()
         .map(|w| Wire {
             elbows: pg::elbows(table, &pg::elbow_key(w)),
             selected_elbow: state
+                .shell
                 .selected_elbow
                 .as_ref()
                 .filter(|(key, _)| *key == pg::elbow_key(w))
@@ -360,16 +351,22 @@ impl Operandi {
             self.preset_read_only_banner(ui, &id);
         }
         let model = preset_model(ui, &g, &table, &self.schematic.preset);
-        let mut style = rig_style(ui);
-        style.wire_spread = self.wire_spread_of();
-        style.group_moves = false;
+        let mut style = level_style(rig_style(ui), self.wire_spread_of());
+        // A selected node drags the rest of the selection (NG-210).
+        style.group_moves = true;
+        style.locked_drag = (!g.editable).then_some(pg::READ_ONLY);
         let accepts = |_: &PortRef, _: &PortRef| false;
         let input = CanvasInput {
             model: &model,
             style: &style,
             nav: &PresetNav(&self.input_preferences),
             accepts: &accepts,
-            tool: None,
+            tool: Some(
+                self.schematic
+                    .preset
+                    .shell
+                    .tool(self.ui_preferences.graph_lasso),
+            ),
             outside_wire: None,
             pinned: None,
         };
@@ -377,24 +374,8 @@ impl Operandi {
         let mut edits = Vec::new();
         let mut extras = |ui: &mut Ui, f: BoxFrame| cells.show(ui, &f, &mut edits);
         let state = &mut self.schematic.preset;
-        let only = std::mem::take(&mut state.fit_selected)
-            .then(|| state.selected.clone())
-            .flatten();
-        let fit = (!state.view.fitted).then(|| fit_bounds(&model, only.as_deref()));
-        let out = show_with_box_extras(
-            ui,
-            &mut state.canvas,
-            &mut state.view,
-            &input,
-            fit,
-            &mut extras,
-        );
-        state.view.fitted = true;
+        let out = state.shell.show(ui, &input, &mut extras);
         let over = ui.rect_contains_pointer(out.response.rect);
-        if let Some(p) = ui.ctx().pointer_latest_pos() {
-            state.pointer = p;
-            state.pointer_page = out.transform.to_page(p);
-        }
         // The chain wire under a dragged layer lights up (NG-297).
         let dragging_layer = state
             .drag
@@ -408,7 +389,9 @@ impl Operandi {
             .and_then(chain_place);
         paint_notes(ui, &g, &table, &self.schematic.preset, out.transform);
         for event in out.events {
-            self.preset_event(&g, &table, event);
+            if let Some(event) = self.schematic.preset.shell.take_selection(event) {
+                self.preset_event(&g, &table, event);
+            }
         }
         for (key, edit) in edits {
             self.preset_cell_edit(&g, &table, &key, edit);
@@ -418,27 +401,54 @@ impl Operandi {
             && self.schematic.preset.menu.is_none()
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
         {
-            let into = self.schematic.preset.selected_wire;
-            self.preset_open_menu(&g, into, self.schematic.preset.pointer);
+            let into = self.schematic.preset.selected_wire();
+            self.preset_open_menu(&g, into, self.schematic.preset.shell.pointer);
         }
         self.preset_add_menu(ui, &g, &table);
         self.preset_value_editor(ui, &g, &table);
     }
 
-    /// NG-298: a factory preset's banner, with Duplicate.
+    /// A refused edit on a factory preset: says why, and lights the banner
+    /// with its Duplicate button (NG-298).
+    pub(super) fn preset_refuse(&mut self) {
+        self.status = pg::READ_ONLY.into();
+        self.schematic.preset.refused = true;
+    }
+
+    /// NG-298: a factory preset's banner, with Duplicate. It lights up for
+    /// a moment when an edit is refused, so the refusal is seen where the
+    /// person is looking (Sylvain's QA, 2026-12-27).
     fn preset_read_only_banner(&mut self, ui: &mut Ui, id: &str) {
-        ui.horizontal(|ui| {
-            ui.colored_label(crate::node_canvas::schematic_look::MARK, pg::READ_ONLY);
-            if ui
-                .button("Duplicate")
-                .on_hover_text("Make your own editable copy\noperandi.toolPreset.duplicate")
-                .clicked()
-            {
-                self.execute(&format!("operandi.toolPreset.duplicate preset:{id}"));
-                if let Some(copy) = self.tool_presets.selected.clone() {
-                    self.preset_show(&copy);
+        let now = ui.input(|i| i.time);
+        let state = &mut self.schematic.preset;
+        if std::mem::take(&mut state.refused) {
+            state.lit_until = now + BANNER_LIT;
+        }
+        let left = state.lit_until - now;
+        let lit = left > 0.;
+        let mark = crate::node_canvas::schematic_look::MARK;
+        let (fill, text) = if lit {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f64(left));
+            (mark, Color32::BLACK)
+        } else {
+            (Color32::TRANSPARENT, mark)
+        };
+        egui::Frame::new().fill(fill).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.colored_label(text, pg::READ_ONLY);
+                if ui
+                    .button("Duplicate")
+                    .on_hover_text("Make your own editable copy\noperandi.toolPreset.duplicate")
+                    .clicked()
+                {
+                    self.execute(&format!("operandi.toolPreset.duplicate preset:{id}"));
+                    if let Some(copy) = self.tool_presets.selected.clone() {
+                        self.preset_show(&copy);
+                    }
                 }
-            }
+                ui.allocate_space(vec2(ui.available_width(), 0.));
+            });
         });
     }
 
@@ -464,7 +474,7 @@ impl Operandi {
         change: impl FnOnce(&mut Table) -> std::result::Result<(), String>,
     ) {
         if !g.editable {
-            self.status = pg::READ_ONLY.into();
+            self.preset_refuse();
             return;
         }
         let mut t = table.clone();
@@ -496,12 +506,11 @@ impl Operandi {
             let points = pg::elbows(table, &key);
             Some((key, points))
         };
-        let at = Some(state.pointer_page);
+        let at = Some(state.shell.pointer_page);
         let named = |key: &str| Some(pg::elbows(table, key));
-        let edit = elbow_edit(event, &mut state.selected_elbow, at, saved, named);
+        let edit = elbow_edit(event, &mut state.shell.selected_elbow, at, saved, named);
         if edit != ElbowEdit::None && matches!(event, CanvasEvent::Clicked(_)) {
-            state.selected = None;
-            state.selected_wire = None;
+            state.shell.select_only(None, None);
         }
         if let ElbowEdit::Set(key, points) = &edit {
             self.preset_change(g, table, |t| {
@@ -520,77 +529,122 @@ impl Operandi {
             CanvasEvent::BoxMoved { id, to } => {
                 self.schematic.preset.drag = Some((id.0, Pos2::new(to[0], to[1])));
             }
+            CanvasEvent::MovedWith { boxes, end } => {
+                self.schematic.preset.moved_with = if end == MoveEnd::Finished {
+                    boxes.into_iter().map(|(id, _, to)| (id.0, to)).collect()
+                } else {
+                    vec![]
+                };
+            }
             CanvasEvent::MoveEnded { id, to, end, .. } => {
                 self.schematic.preset.drag = None;
                 let onto = self.schematic.preset.drop_wire.take();
+                let with = std::mem::take(&mut self.schematic.preset.moved_with);
                 if end != MoveEnd::Finished {
                     return;
                 }
                 let key = id.0;
+                // A layer dropped alone on a chain wire goes there (NG-297);
+                // anything else keeps where it was let go, as one step.
                 match (key.strip_prefix("layer:"), onto) {
-                    (Some(slot), Some(place)) => {
+                    (Some(slot), Some(place)) if with.is_empty() => {
                         let slot = slot.to_owned();
                         self.preset_change(g, table, |t| pg::move_layer(t, &slot, place));
                     }
                     _ => self.preset_change(g, table, |t| {
                         pg::set_place(t, &key, to);
+                        for (k, at) in &with {
+                            pg::set_place(t, k, *at);
+                        }
                         Ok(())
                     }),
                 }
             }
+            CanvasEvent::Cut { wires } if !wires.is_empty() => {
+                // A preset's wires come from its recipe (NG-293).
+                if g.editable {
+                    self.status = pg::STRAIGHT_CHAIN.into();
+                } else {
+                    self.preset_refuse();
+                }
+            }
             CanvasEvent::Clicked(hits) => {
                 let state = &mut self.schematic.preset;
-                state.selected = hits.node.as_ref().map(|n| n.0.clone());
-                state.selected_wire = hits
+                let wire = hits
                     .wire
-                    .as_deref()
-                    .filter(|_| hits.node.is_none())
-                    .and_then(chain_place);
+                    .clone()
+                    .filter(|w| hits.node.is_none() && chain_place(w).is_some());
+                let node = hits.node.as_ref().map(|n| n.0.clone());
+                state.shell.clicked(node, wire);
                 state.menu = None;
                 state.number = None;
                 state.edit = hits
                     .port
                     .and_then(|p| p.port.strip_prefix(VALUE).map(str::to_owned))
-                    .map(|key| (key, state.pointer));
+                    .map(|key| (key, state.shell.pointer));
             }
             CanvasEvent::ContextMenu { hits, screen, .. } => {
                 if !g.editable {
-                    self.status = pg::READ_ONLY.into();
+                    self.preset_refuse();
                 } else if hits.node.is_none() {
                     let into = hits.wire.as_deref().and_then(chain_place);
                     self.preset_open_menu(g, into, screen);
                 }
             }
             CanvasEvent::DeleteKey { .. } => self.preset_delete(g, table),
+            CanvasEvent::Refused(_) if !g.editable => self.preset_refuse(),
             CanvasEvent::Refused(why) => self.status = why,
             _ => {}
         }
     }
 
-    /// Delete: the selected layer, its falloff node with it (NG-297).
+    /// Delete: the selected layers, a falloff layer's node with it
+    /// (NG-297), as one undo step. The Tool and Preset nodes stay.
     fn preset_delete(&mut self, g: &PresetGraph, table: &Table) {
-        let Some(key) = self.schematic.preset.selected.clone() else {
+        // Read only: the selection stays as it is.
+        if !g.editable {
+            self.preset_refuse();
             return;
-        };
-        let slot = match g.node(&key).map(|n| n.role) {
-            Some(Role::Layer) => key.trim_start_matches("layer:").to_owned(),
-            Some(Role::Falloff) => "falloff".to_owned(),
-            Some(_) => {
+        }
+        let selected = &self.schematic.preset.shell.selected;
+        let mut slots: Vec<String> = Vec::new();
+        let mut ends = false;
+        for key in selected {
+            match g.node(key).map(|n| n.role) {
+                Some(Role::Layer) => slots.push(key.trim_start_matches("layer:").to_owned()),
+                Some(Role::Falloff) => slots.push("falloff".to_owned()),
+                Some(_) => ends = true,
+                None => {}
+            }
+        }
+        if slots.is_empty() {
+            if ends {
                 self.status =
                     "The Tool and Preset nodes are the chain's two ends: they stay".into();
-                return;
             }
-            None => return,
-        };
-        self.schematic.preset.selected = None;
-        self.preset_change(g, table, |t| pg::remove_layer(t, &slot));
+            return;
+        }
+        slots.dedup();
+        self.schematic.preset.shell.select_only(None, None);
+        self.preset_change(g, table, |t| {
+            for slot in &slots {
+                // A falloff layer's node may already be gone with it.
+                if pg::layers(t)
+                    .iter()
+                    .any(|l| l.get("slot").and_then(|v| v.as_str()) == Some(slot))
+                {
+                    pg::remove_layer(t, slot)?;
+                }
+            }
+            Ok(())
+        });
     }
 
     fn preset_open_menu(&mut self, g: &PresetGraph, into: Option<usize>, at: Pos2) {
         if g.editable {
             self.schematic.preset.menu = Some((into, at));
         } else {
-            self.status = pg::READ_ONLY.into();
+            self.preset_refuse();
         }
     }
 
@@ -742,25 +796,7 @@ impl Operandi {
 
     /// Fit All, Fit Selected and the zoom on a preset level.
     pub(crate) fn preset_bar_frame(&mut self, ui: &mut Ui) {
-        use crate::nodes::schematic_bar_widgets::{BarGlyph, bar_icon, bar_label};
-        bar_label(ui, "Fit");
-        let all = "Fit All: frame every node (Frame All)";
-        if bar_icon(ui, BarGlyph::FitAll, false, None, all).clicked() {
-            self.schematic.preset.fit(false);
-        }
-        let why = self
-            .schematic
-            .preset
-            .selected
-            .is_none()
-            .then_some("Select a node first");
-        let sel = "Fit Selected: frame the selected node (Frame Selection)";
-        if bar_icon(ui, BarGlyph::FitSelected, false, why, sel).clicked() {
-            self.schematic.preset.fit(true);
-        }
-        if crate::nodes::schematic_toolbar::toolbar_zoom(ui, self.schematic.preset.zoom()) {
-            self.schematic.preset.zoom_reset();
-        }
+        self.schematic.preset.shell.bar_frame(ui, &FIT_WORDS);
     }
 }
 
@@ -827,7 +863,7 @@ fn paint_notes(
         _ => *p,
     };
     let first = usize::from(n.chain.0 || n.chain.1);
-    let zoom = state.view.zoom;
+    let zoom = state.shell.view.zoom;
     let font = egui::FontId::proportional(11. * zoom);
     for (i, note) in n.notes.iter().enumerate() {
         let y = p.y + HEADER_H + ROW_H * ((first + i) as f32 + 0.5);
@@ -839,15 +875,5 @@ fn paint_notes(
             font.clone(),
             crate::node_canvas::schematic_look::PORT_TEXT,
         );
-    }
-}
-
-/// The page area Fit frames: every node, or only `only`.
-fn fit_bounds(model: &CanvasModel, only: Option<&str>) -> Rect {
-    let bounds = model.page_bounds(|b| only.is_none_or(|k| b.id.0 == k));
-    if bounds.is_negative() {
-        Rect::from_min_max(Pos2::ZERO, Pos2::ZERO)
-    } else {
-        bounds
     }
 }

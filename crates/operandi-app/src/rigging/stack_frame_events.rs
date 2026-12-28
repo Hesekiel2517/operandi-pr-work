@@ -90,7 +90,10 @@ fn ends<'a>(from: &'a PortRef, to: &'a PortRef) -> (&'a PortRef, &'a PortRef) {
 /// stack decides (as on its level); a mesh's `mesh` output into another
 /// mesh's field input links it; between a frame's inside and the rig,
 /// never; on the rig, the rig decides as before (always offered).
-pub(super) fn accepts(frames: &[Frame], a: &PortRef, b: &PortRef) -> bool {
+/// `menu` is the port a wire dragged out of a "+" menu starts at: from a
+/// step's menu it may also go out to the rig, where the step's value is a
+/// channel of its mesh.
+pub(super) fn accepts(frames: &[Frame], menu: Option<&PortRef>, a: &PortRef, b: &PortRef) -> bool {
     if inner_mesh(a) || inner_mesh(b) {
         return false;
     }
@@ -105,14 +108,11 @@ pub(super) fn accepts(frames: &[Frame], a: &PortRef, b: &PortRef) -> bool {
         (None, None) => true,
         // A rig wire let go on a "+" opens that node's menu (NG-178d).
         (None, Some(_)) => b.port == ADD,
-        (Some(_), None) => a.port == ADD,
-        (Some((x, _)), Some((y, _))) if x == y => {
-            frames.iter().find(|f| f.item == x).is_some_and(|f| {
-                let (from, to) = ends(a, b);
-                let address = |p: &PortRef| format!("{}.{}", port_back(p).node.0, p.port);
-                stack_level::connect(&f.graph, &address(from), &address(to)).is_ok()
-            })
-        }
+        (Some(_), None) => a.port == ADD || menu == Some(a),
+        (Some((x, _)), Some((y, _))) if x == y => frames
+            .iter()
+            .find(|f| f.item == x)
+            .is_some_and(|f| super::stack_ports::accepts(&f.graph, &port_back(a), &port_back(b))),
         _ => false,
     }
 }
@@ -197,11 +197,17 @@ impl Operandi {
         };
         // Measured from where the content sat when the drag began: the
         // frame drawn during it already shows the other nodes in place.
-        let (start, rect_min) = match self.schematic.frame_held {
-            Some(h) if h.item == item => (h.min, h.rect_min),
-            _ => (bounds(false).min, f.rect.min),
+        let (start, size, rect_min) = match self.schematic.frame_held {
+            Some(h) if h.item == item => (h.min, h.size, h.rect_min),
+            _ => {
+                let now = bounds(false);
+                (now.min, now.size(), f.rect.min)
+            }
         };
-        let d = bounds(true).min - start;
+        let after = bounds(true);
+        // Content smaller than its banks is centred in the frame, so a new
+        // size alone would slide it (Sylvain's QA, 2026-12-27).
+        let d = after.min - start - (f.lead(after.size()) - f.lead(size));
         if d.length() < 0.5 {
             return None;
         }
@@ -232,7 +238,7 @@ impl Operandi {
         // Menus a gesture opens in a frame (a "+", the Add browser) open
         // at the pointer, whichever stack is being edited.
         if let Some(p) = at {
-            self.schematic.frame.pointer = p;
+            self.schematic.frame.shell.pointer = p;
         }
         match event {
             CanvasEvent::Clicked(h) => {
@@ -296,10 +302,11 @@ impl Operandi {
             } => return self.stack_frames_menu(hits, *p, *screen),
             CanvasEvent::DeleteKey { .. } => {
                 let st = &self.schematic.frame;
+                let shell = &st.shell;
                 let Some(item) = st.item.filter(|_| {
-                    !st.selected.is_empty()
-                        || st.selected_wire.is_some()
-                        || st.selected_elbow.is_some()
+                    !shell.selected.is_empty()
+                        || !shell.selected_wires.is_empty()
+                        || shell.selected_elbow.is_some()
                 }) else {
                     return false;
                 };
@@ -389,9 +396,8 @@ impl Operandi {
             // The frame's title band is the mesh's node: the rig selects
             // it, and its stack becomes the one edited.
             self.schematic.frame.open(item);
-            self.schematic.frame.selected.clear();
-            self.schematic.frame.selected_wire = None;
-            self.schematic.frame.selected_elbow = None;
+            self.schematic.frame.shell.select_only(None, None);
+            self.schematic.frame.shell.selected_elbow = None;
             return false;
         }
         self.schematic.selected_nodes.clear();
@@ -493,7 +499,7 @@ impl Operandi {
             let at = self.stack_frame_back(item, at);
             let event = CanvasEvent::DoubleClicked(hits_back(h));
             self.stack_frame_run(item, |a, f, lines| {
-                a.schematic.stack.pointer_page = at;
+                a.schematic.stack.shell.pointer_page = at;
                 let level = stack_level::address(item);
                 a.stack_event(&f.graph, &level, item, event, lines);
             });
@@ -527,13 +533,13 @@ impl Operandi {
         {
             self.schematic.frame.open(item);
             if let Some(p) = pointer {
-                self.schematic.frame.pointer = p;
-                self.schematic.frame.pointer_page = self.stack_frame_back(item, t.to_page(p));
+                self.schematic.frame.shell.pointer = p;
+                self.schematic.frame.shell.pointer_page = self.stack_frame_back(item, t.to_page(p));
             }
             let graph = self.schematic.frames.iter().find(|f| f.item == item);
             if let Some(g) = graph.map(|f| f.graph.clone()) {
                 let to = self.schematic.frame.tab_target(&g);
-                let screen = self.schematic.frame.pointer;
+                let screen = self.schematic.frame.shell.pointer;
                 self.stack_frame_run(item, |a, _, _| a.stack_add_open(to, screen));
             }
         }
@@ -541,8 +547,8 @@ impl Operandi {
             return;
         };
         if let Some(p) = pointer {
-            self.schematic.frame.pointer = p;
-            self.schematic.frame.pointer_page = self.stack_frame_back(item, t.to_page(p));
+            self.schematic.frame.shell.pointer = p;
+            self.schematic.frame.shell.pointer_page = self.stack_frame_back(item, t.to_page(p));
         }
         self.stack_frame_run(item, |a, f, lines| {
             let level = stack_level::address(item);

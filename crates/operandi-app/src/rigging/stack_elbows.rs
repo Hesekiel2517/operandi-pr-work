@@ -59,15 +59,14 @@ impl Operandi {
         lines: &mut Vec<String>,
     ) -> bool {
         let state = &mut self.schematic.stack;
-        let at = Some(state.pointer_page);
-        let picked = &mut state.selected_elbow;
+        let at = Some(state.shell.pointer_page);
+        let picked = &mut state.shell.selected_elbow;
         let edit = elbow_edit(event, picked, at, |id| saved(g, id), |key| named(g, key));
         if let ElbowEdit::Set(key, points) = &edit {
             lines.push(stack_elbows_line(g.item, key, points));
         }
         if edit != ElbowEdit::None && matches!(event, CanvasEvent::Clicked(_)) {
-            state.selected.clear();
-            state.selected_wire = None;
+            state.shell.select_only(None, None);
         }
         edit != ElbowEdit::None
     }

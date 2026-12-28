@@ -82,33 +82,47 @@ pub(crate) struct Frame {
     pub(crate) names: [Vec<String>; 2],
     /// Each node it holds (stack key) and its rect on the rig page.
     pub(crate) inner: Vec<(String, Rect)>,
+    /// The room across the flow its banks need.
+    pub(crate) bank_room: f32,
 }
 
 /// A frame held while one of its nodes is dragged (Sylvain's QA,
 /// 2026-12-21: "it should act like the groups, resizing in every
-/// direction"): its stack-to-page offset, its content's top-left and its
-/// own rect's top-left on the rig page when the drag began.
+/// direction"): its stack-to-page offset, its content's top-left and size
+/// and its own rect's top-left on the rig page when the drag began.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FrameHeld {
     pub(crate) item: u64,
     pub(crate) offset: Vec2,
     pub(crate) min: Pos2,
+    pub(crate) size: Vec2,
     pub(crate) rect_min: Pos2,
 }
 
 impl Frame {
     /// The frame held as it stands: its offset and content's corner.
     pub(crate) fn held(&self) -> FrameHeld {
-        let min = self
+        let content = self
             .inner
             .iter()
-            .fold(Rect::NOTHING, |r, (_, b)| r.union(*b))
-            .min;
+            .fold(Rect::NOTHING, |r, (_, b)| r.union(*b));
         FrameHeld {
             item: self.item,
             offset: self.offset,
-            min,
+            min: content.min,
+            size: content.size(),
             rect_min: self.rect.min,
+        }
+    }
+
+    /// How far content of `size` sits from the frame's edge across the
+    /// flow (`frame_geometry`): more than the padding while the banks need
+    /// more room than the content.
+    pub(super) fn lead(&self, size: Vec2) -> Vec2 {
+        if self.flow.vertical {
+            vec2(lead_across(size.x, self.bank_room), 0.)
+        } else {
+            vec2(0., lead_across(size.y, self.bank_room))
         }
     }
 
@@ -553,6 +567,17 @@ fn bank_names(b: &CanvasBox) -> [Vec<String>; 2] {
     out
 }
 
+/// The room across the flow a frame's banks need, its busiest one's.
+fn bank_room(banks: &Banks, busiest: usize) -> f32 {
+    busiest as f32 * banks.step + 2. * MARGIN
+}
+
+/// Where content `size` long across the flow starts from the frame's edge:
+/// after the padding, or centred when the banks need more `room`.
+fn lead_across(size: f32, room: f32) -> f32 {
+    ((size + 2. * PAD_ACROSS).max(room) - size) / 2.
+}
+
 /// A frame's rect (its top-left at `corner`) round content of `size`,
 /// and where the content's top-left goes: the banks along the flow, the
 /// padding round the content, the content centred across when a bank
@@ -565,18 +590,24 @@ pub(super) fn frame_geometry(
     vertical: bool,
 ) -> (Rect, Pos2) {
     let [din, dout] = banks.depth;
-    let need = busiest as f32 * banks.step + 2. * MARGIN;
+    let need = bank_room(banks, busiest);
     let corner = corner + chip_offset(vertical);
     if vertical {
         let w = (size.x + 2. * PAD_ACROSS).max(need);
         let h = din + PAD_ALONG + size.y + PAD_ALONG + dout;
         let rect = Rect::from_min_size(corner, vec2(w, h));
-        (rect, corner + vec2((w - size.x) / 2., din + PAD_ALONG))
+        (
+            rect,
+            corner + vec2(lead_across(size.x, need), din + PAD_ALONG),
+        )
     } else {
         let w = din + PAD_ALONG + size.x + PAD_ALONG + dout;
         let h = (size.y + 2. * PAD_ACROSS).max(need);
         let rect = Rect::from_min_size(corner, vec2(w, h));
-        (rect, corner + vec2(din + PAD_ALONG, (h - size.y) / 2.))
+        (
+            rect,
+            corner + vec2(din + PAD_ALONG, lead_across(size.y, need)),
+        )
     }
 }
 
@@ -786,6 +817,20 @@ fn inner_model(
 }
 
 impl Operandi {
+    /// Stack `item`'s graph for its frame, with the port a wire dragged out
+    /// of one of its "+" menus would make (NG-178b).
+    fn stack_frame_graph(&self, item: u64) -> Option<StackGraph> {
+        let mut g = stack_level::build(&self.editor, item).ok()?;
+        if let Some(wire) = &self.schematic.menu_wire
+            && let Some((stack, key)) = split(&wire.from.node.0)
+            && stack == item
+        {
+            let from = PortRef::new(key, wire.from.port.clone(), wire.from.side);
+            super::stack_ports::show_menu_port(&mut g, &self.editor.scene, &from);
+        }
+        Some(g)
+    }
+
     /// Adds the page's Mesh Stacks to the rig canvas (NG-465): mesh ports
     /// on every node with a stack and the wires between them; each
     /// unfolded node made a frame with its stack inside.
@@ -807,7 +852,7 @@ impl Operandi {
             .iter()
             .filter(|b| b.opens && !b.hidden)
             .filter_map(|b| item_of(&b.id.0))
-            .filter_map(|id| Some((id, stack_level::build(&self.editor, id).ok()?)))
+            .filter_map(|id| Some((id, self.stack_frame_graph(id)?)))
             .collect();
         self.schematic.steps = stacks
             .iter()
@@ -886,6 +931,7 @@ impl Operandi {
             rect = rect.translate(shift);
             at += shift;
         }
+        let bank_room = bank_room(&banks, busiest);
         b.banks = Some(banks);
         b.rect = [rect.min.x, rect.min.y, rect.width(), rect.height()];
         // The stack being edited in place shows as such (mockup
@@ -924,14 +970,9 @@ impl Operandi {
         built.model.boxes.extend(boxes);
         // A value's inside stretch is the stack's: it shows selected
         // when the stack being edited picked it (Sylvain's QA).
-        let picked = self
-            .schematic
-            .frame
-            .selected_wire
-            .clone()
-            .filter(|_| editing);
+        let picked = self.schematic.frame.shell.selected_wires.clone();
         for mut w in wires {
-            w.selected |= split(&w.id).is_some_and(|(_, k)| Some(k) == picked.as_deref());
+            w.selected |= split(&w.id).is_some_and(|(_, k)| editing && picked.contains(k));
             built.push_display_wire(w);
         }
         self.schematic.frames.push(Frame {
@@ -942,6 +983,7 @@ impl Operandi {
             flow,
             names,
             inner,
+            bank_room,
         });
     }
 
@@ -951,22 +993,17 @@ impl Operandi {
         let st = &self.schematic.frame;
         let editing = st.item == Some(item);
         let none = BTreeSet::new();
-        let lit: Vec<&str> = [&st.selected_wire, &st.drop_wire]
-            .into_iter()
-            .flatten()
-            .filter(|_| editing)
-            .map(String::as_str)
-            .collect();
+        let lit = if editing { st.lit() } else { vec![] };
         let row = self.stack_selected_row(item);
         let mut model = stack_model(
             ui,
             g,
-            if editing { &st.selected } else { &none },
+            if editing { &st.shell.selected } else { &none },
             row.as_deref(),
             st.drag.as_ref().filter(|_| editing),
             &lit,
         );
-        let picked = st.selected_elbow.clone().filter(|_| editing);
+        let picked = st.shell.selected_elbow.clone().filter(|_| editing);
         super::stack_elbows::fill(g, &picked, &mut model);
         // NG-90a: the stack's nodes show their icons in the frame too, at
         // the rig page's zoom.

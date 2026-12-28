@@ -31,6 +31,8 @@ tab and the Schematic window. Core is
 - `stack_elbows.rs`: wire elbows on the stack level and in unfolded
   stacks, saved with the stack (NG-130c, NG-135c). The gestures are
   `node_canvas/elbow_edit.rs`, shared with the rig and presets.
+- `schematic_tool_aside.rs`: a tool left on in the viewport is set aside
+  while a graph gesture's lines run, then starts again (UIC-307).
 - `stack_ports.rs`: value ports on the stack level (plans 4.10, 6.1;
   NG-288b..288d): + IN / + OUT on steps, + OUT on items, the channel
   menu scoped to a step's values, a wire let go on "+", the ✕.

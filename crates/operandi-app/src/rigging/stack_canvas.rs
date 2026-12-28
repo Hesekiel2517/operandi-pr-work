@@ -13,6 +13,9 @@
 //!   pull a step's chain wire off to unplug it, wire an unplugged step to
 //!   plug it back in;
 //! - click a wire to select it (NG-456); a hovered wire lights up;
+//!   Shift / Cmd click, a box or a lasso select several nodes and wires,
+//!   which move, are cut and are deleted together, as on the rig
+//!   (`schematic_level.rs`, plan 3.6);
 //! - click a step to select its row: the 3D view shows the mesh at that
 //!   step, as in the list (NG-287), and its mesh becomes the active item
 //!   so Properties shows the step (NG-287a); click Base Mesh for its row;
@@ -30,22 +33,20 @@
 //! out from the chain.
 
 use super::schematic_canvas::{PresetNav, rig_style};
-use crate::node_canvas::canvas::{BoxFrame, CanvasInput, show_with_box_extras};
-use crate::node_canvas::elbow_edit::PickedElbow;
-use crate::node_canvas::events::{CanvasEvent, WireDrop};
-use crate::node_canvas::gesture::CanvasState;
+use crate::node_canvas::canvas::{BoxFrame, CanvasInput};
+use crate::node_canvas::events::{CanvasEvent, MoveEnd, WireDrop};
 use crate::node_canvas::model::{
     Badge, BoxId, BoxLook, CanvasBox, CanvasModel, Display, Interaction, Port, PortDrag, PortRef,
     Side, Wire,
 };
-use crate::node_canvas::view::CanvasView;
+use crate::nodes::schematic_level::{LevelShell, level_style};
 use crate::*;
-use eframe::egui::{Pos2, Rect};
+use eframe::egui::Pos2;
 use operandi_core::mesh_stack_editor::OpRef;
 use operandi_core::nodes::graph_model::PortType;
 use operandi_core::rigging::node_rows;
 use operandi_core::stack_level::{
-    self, MESH, StackChain, StackGraph, StackNode, StackPort, StackWire,
+    self, MESH, RESULT, StackChain, StackGraph, StackNode, StackPort, StackWire,
 };
 use std::collections::BTreeSet;
 
@@ -81,10 +82,9 @@ const OFF_TINT: f32 = 0.45;
 pub(crate) struct StackLevel {
     /// The mesh item whose stack is shown.
     pub(crate) item: Option<u64>,
-    canvas: CanvasState,
-    view: CanvasView,
-    /// Selected nodes, by key (`op:5`, `item:9`).
-    pub(crate) selected: BTreeSet<String>,
+    /// Canvas, view, selection, elbow and pointer, as every level keeps
+    /// them (plan 3.6).
+    pub(crate) shell: LevelShell,
     /// The open right-click menu: the node under it (None on the
     /// background) and where it opened, on screen (NG-288).
     pub(super) menu: Option<(Option<String>, Pos2)>,
@@ -93,36 +93,33 @@ pub(crate) struct StackLevel {
     /// The chain wire a dragged step is over: lit, and where it goes in
     /// when let go (NG-461).
     pub(super) drop_wire: Option<String>,
-    /// The selected wire, by `stack_add::wire_id` (NG-456).
-    pub(super) selected_wire: Option<String>,
-    /// The clicked wire elbow (NG-184b).
-    pub(super) selected_elbow: PickedElbow,
+    /// The nodes that moved along with the dragged one (NG-210), saved
+    /// with it as one undo step.
+    moved_with: Vec<(String, Pos2)>,
     /// The open Add browser: where the picked step goes (NG-170, NG-457,
     /// NG-458).
     pub(super) add_to: Option<AddTo>,
-    /// The pointer on screen this frame: where a menu opens.
-    pub(super) pointer: Pos2,
-    /// The pointer on the page this frame: where Tab adds (NG-457).
-    pub(super) pointer_page: Pos2,
-    /// The next fit frames only the selected nodes (Fit Selected).
-    fit_selected: bool,
 }
 
 impl StackLevel {
-    /// Fit All or Fit Selected on the next frame (NG-151, NG-152).
-    pub(crate) fn fit(&mut self, selected: bool) {
-        self.view.fitted = false;
-        self.fit_selected = selected && !self.selected.is_empty();
+    /// The one selected wire, by `stack_add::wire_id` (NG-456).
+    pub(super) fn selected_wire(&self) -> Option<&String> {
+        let wires = &self.shell.selected_wires;
+        wires.first().filter(|_| wires.len() == 1)
     }
 
-    /// The view's zoom, 1 at 100%.
-    pub(crate) fn zoom(&self) -> f32 {
-        self.view.zoom
+    /// Whether a node is being dragged with nothing following it.
+    fn dragged_alone(&self) -> bool {
+        let selected = &self.shell.selected;
+        let alone = |(key, _): &(String, Pos2)| !selected.contains(key) || selected.len() == 1;
+        self.drag.as_ref().is_some_and(alone)
     }
 
-    /// Back to 100%, keeping the pan.
-    pub(crate) fn zoom_reset(&mut self) {
-        self.view.zoom = 1.;
+    /// The wires drawn lit: the selected ones and the one a dragged step
+    /// would go into.
+    pub(super) fn lit(&self) -> Vec<&str> {
+        let wires = self.shell.selected_wires.iter().chain(&self.drop_wire);
+        wires.map(String::as_str).collect()
     }
 
     /// Show item `item`'s stack: a fresh view, fitted on first show.
@@ -132,8 +129,7 @@ impl StackLevel {
             // opens where it was.
             *self = Self {
                 item: Some(item),
-                pointer: self.pointer,
-                pointer_page: self.pointer_page,
+                shell: self.shell.fresh(),
                 ..Self::default()
             };
         }
@@ -482,7 +478,7 @@ impl Operandi {
         let Some(item) = self.schematic.stack.item else {
             return;
         };
-        let g = match stack_level::build(&self.editor, item) {
+        let mut g = match stack_level::build(&self.editor, item) {
             Ok(g) => g,
             Err(reason) => {
                 ui.weak(reason);
@@ -490,68 +486,50 @@ impl Operandi {
                 return;
             }
         };
+        // The port a wire dragged out of a "+" menu would make (NG-178b).
+        if let Some(wire) = &self.schematic.menu_wire {
+            super::stack_ports::show_menu_port(&mut g, &self.editor.scene, &wire.from);
+        }
+        let g = g;
         let level = stack_level::address(item);
         let row = self.stack_selected_row(item);
         let state = &self.schematic.stack;
-        let lit: Vec<&str> = [&state.selected_wire, &state.drop_wire]
-            .into_iter()
-            .flatten()
-            .map(String::as_str)
-            .collect();
         let mut model = stack_model(
             ui,
             &g,
-            &state.selected,
+            &state.shell.selected,
             row.as_deref(),
             state.drag.as_ref(),
-            &lit,
+            &state.lit(),
         );
-        super::stack_elbows::fill(&g, &state.selected_elbow, &mut model);
+        super::stack_elbows::fill(&g, &state.shell.selected_elbow, &mut model);
         super::stack_ports::keep_wired(&self.editor.scene, &g, &mut model);
         // NG-90a: each node shows the icon of its step or item.
         super::node_icons::add_stack_icons(
             ui,
             &self.editor.scene,
             &g.nodes,
-            state.view.zoom,
+            state.shell.zoom(),
             &mut model,
         );
-        let mut style = rig_style(ui);
-        style.wire_spread = self.wire_spread_of();
-        // Only the box under the pointer moves: its place is what's saved.
-        style.group_moves = false;
-        let accepts = |from: &PortRef, to: &PortRef| {
-            let (a, b) = if from.side == Side::Input {
-                (to, from)
-            } else {
-                (from, to)
-            };
-            stack_level::connect(&g, &address(a), &address(b)).is_ok()
-        };
+        let mut style = level_style(rig_style(ui), self.wire_spread_of());
+        // A selected node drags the rest of the selection (NG-210).
+        style.group_moves = true;
+        let accepts = |a: &PortRef, b: &PortRef| super::stack_ports::accepts(&g, a, b);
         let input = CanvasInput {
             model: &model,
             style: &style,
             nav: &PresetNav(&self.input_preferences),
             accepts: &accepts,
-            tool: None,
-            outside_wire: None,
+            tool: Some(state.shell.tool(self.ui_preferences.graph_lasso)),
+            outside_wire: self.schematic.menu_wire.as_ref().map(|w| w.from.clone()),
             pinned: None,
         };
         let cells = self.value_cells(&model, Some(item));
         let mut edits = Vec::new();
         let mut extras = |ui: &mut Ui, f: BoxFrame| cells.show(ui, &f, &mut edits);
-        let state = &mut self.schematic.stack;
-        let only = std::mem::take(&mut state.fit_selected).then_some(&state.selected);
-        let fit = (!state.view.fitted).then(|| fit_bounds(&model, only));
-        let out = show_with_box_extras(
-            ui,
-            &mut state.canvas,
-            &mut state.view,
-            &input,
-            fit,
-            &mut extras,
-        );
-        state.view.fitted = true;
+        let out = (self.schematic.stack.shell).show(ui, &input, &mut extras);
+        self.schematic_track_menu_wire(&out);
         self.value_cells_edit(edits);
         if let Some(key) = out.hover.node.as_ref()
             && let Some(n) = g.node(&key.0)
@@ -562,23 +540,19 @@ impl Operandi {
                 .on_hover_text(format!("Failed, passed through: {reason}"));
         }
         let over = ui.rect_contains_pointer(out.response.rect);
-        if let Some(p) = ui.ctx().pointer_latest_pos() {
-            self.schematic.stack.pointer = p;
-            self.schematic.stack.pointer_page = out.transform.to_page(p);
-        }
-        // The chain wire under a dragged step lights up (NG-461).
+        // The chain wire under a step dragged alone lights up (NG-461).
         self.schematic.stack.drop_wire = self
             .schematic
             .stack
-            .drag
-            .as_ref()
-            .and(out.hover.wire.clone())
+            .dragged_alone()
+            .then(|| out.hover.wire.clone())
+            .flatten()
             .filter(|w| super::stack_add::chain_wire(&g, w));
         self.stack_add_pressed(&g, &out);
         let at = places(&g);
         for event in out.events {
             let mut lines = Vec::new();
-            self.stack_event(&g, &level, item, event, &mut lines);
+            self.stack_level_event(&g, &level, item, event, &mut lines);
             self.stack_run(lines);
         }
         // NG-170, NG-456: Tab over the canvas opens the Add browser, into
@@ -589,7 +563,7 @@ impl Operandi {
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
         {
             let to = self.schematic.stack.tab_target(&g);
-            self.stack_add_open(to, self.schematic.stack.pointer);
+            self.stack_add_open(to, self.schematic.stack.shell.pointer);
         }
         let lines = self.stack_menu(ui, &g, &level, item);
         self.stack_run(lines);
@@ -602,6 +576,7 @@ impl Operandi {
     /// Runs one gesture's lines as one undo step (a linked wire moved to
     /// another input unlinks it there and links it here).
     pub(super) fn stack_run(&mut self, lines: Vec<String>) {
+        let aside = self.graph_tool_aside(&lines);
         let mark = self.editor.history_mark();
         for line in &lines {
             self.execute(line);
@@ -612,6 +587,7 @@ impl Operandi {
         if self.editor.steps_since(mark) > 1 {
             operandi_core::command_exec::fold_steps(&mut self.editor, mark, "Move Mesh Link");
         }
+        self.graph_tool_back(aside);
         self.stack_leave_if_gone();
     }
 
@@ -668,6 +644,23 @@ impl Operandi {
         }
     }
 
+    /// An event of the level's own canvas: selecting first, as every
+    /// level does (`LevelShell`), then what the stack does with it.
+    pub(super) fn stack_level_event(
+        &mut self,
+        g: &StackGraph,
+        level: &str,
+        item: u64,
+        event: CanvasEvent,
+        lines: &mut Vec<String>,
+    ) {
+        match self.schematic.stack.shell.take_selection(event) {
+            Some(event) => self.stack_event(g, level, item, event, lines),
+            // A box or lasso selected: its row shows, as a click's does.
+            None => self.stack_show_picked(g, item, None, lines),
+        }
+    }
+
     pub(super) fn stack_event(
         &mut self,
         g: &StackGraph,
@@ -717,7 +710,10 @@ impl Operandi {
                 // there.
                 (WireDrop::Empty, None) => {
                     if let Some(after) = super::stack_add::after_for_wire(g, &from) {
-                        self.stack_add_open(AddTo::After(after), self.schematic.stack.pointer);
+                        self.stack_add_open(
+                            AddTo::After(after),
+                            self.schematic.stack.shell.pointer,
+                        );
                     }
                 }
                 _ => {}
@@ -725,10 +721,20 @@ impl Operandi {
             CanvasEvent::BoxMoved { id, to } => {
                 self.schematic.stack.drag = Some((id.0, Pos2::new(to[0], to[1])));
             }
+            CanvasEvent::MovedWith { boxes, end } => {
+                let boxes = boxes.into_iter().filter(|_| end == MoveEnd::Finished);
+                self.schematic.stack.moved_with =
+                    boxes.map(|(id, _, to)| (id.0, Pos2::from(to))).collect();
+            }
             CanvasEvent::MoveEnded { id, to, end, .. } => {
                 self.schematic.stack.drag = None;
                 let onto = self.schematic.stack.drop_wire.take();
-                if end == crate::node_canvas::events::MoveEnd::Finished {
+                let with = std::mem::take(&mut self.schematic.stack.moved_with);
+                if end == MoveEnd::Finished && !with.is_empty() {
+                    // A selection keeps where it was let go, in one step.
+                    let moved = std::iter::once((id.0, Pos2::from(to))).chain(with);
+                    lines.push(super::stack_add::place_line(level, moved));
+                } else if end == MoveEnd::Finished {
                     lines.extend(super::stack_add::drop_lines(
                         g,
                         level,
@@ -739,37 +745,17 @@ impl Operandi {
                 }
             }
             CanvasEvent::Clicked(hits)
-                if self.stack_add_clicked(g, &hits, self.schematic.stack.pointer) => {}
+                if self.stack_add_clicked(g, &hits, self.schematic.stack.shell.pointer) => {}
             // NG-128b: the ✕ beside an unwired value port unmaps it.
             CanvasEvent::RemovePort(port) => lines.push(Self::stack_remove_port(level, &port)),
             CanvasEvent::Clicked(hits) => {
-                let state = &mut self.schematic.stack;
-                state.selected.clear();
+                let shell = &mut self.schematic.stack.shell;
                 // A wire alone under the click selects it (NG-456).
-                state.selected_wire = hits.wire.filter(|_| hits.node.is_none());
-                let Some(node) = hits.node else {
-                    return;
-                };
-                let selected = &mut state.selected;
-                selected.insert(node.0.clone());
-                // NG-287: a step's row shows the mesh at that step.
-                let row = match g.node(&node.0).map(|n| n.role) {
-                    Some("step") => Some(format!("op:{item}:{}", &node.0[3..])),
-                    Some("base") => Some(format!("op:{item}:base")),
-                    _ => None,
-                };
-                if let Some(row) = row {
-                    // Node graph 4.12: the step's mesh becomes the active
-                    // item first, so Properties shows the step (or, for
-                    // Base Mesh, the mesh), as picking the mesh then its
-                    // row in the list does; a mesh already active keeps
-                    // the rest of the selection.
-                    if self.editor.stack_owner().map(|i| i.id) != Some(item) {
-                        lines.push(format!("select.item {item}"));
-                    }
-                    lines.push(format!("select.item item:{row}"));
-                } else {
-                    self.stack_input_clicked(g, item, &node.0);
+                let wire = hits.wire.filter(|_| hits.node.is_none());
+                let node = hits.node.map(|n| n.0);
+                shell.clicked(node.clone(), wire);
+                if let Some(node) = node {
+                    self.stack_show_picked(g, item, Some(&node), lines);
                 }
             }
             CanvasEvent::OpenLevel(id) => {
@@ -783,25 +769,9 @@ impl Operandi {
             // A cut line (NG-184a, middle-drag) disconnects the wires it
             // crossed, as Delete does a selected one (Sylvain's QA).
             CanvasEvent::Cut { wires } => {
-                for id in wires {
-                    lines.extend(super::stack_elbows::clear(g, &id));
-                    lines.extend(stack_wire_delete(g, level, &id));
-                }
+                lines.extend(stack_wires_delete(g, level, &wires));
             }
-            CanvasEvent::DeleteKey { .. } => {
-                if let Some(id) = self.schematic.stack.selected_wire.take() {
-                    lines.extend(super::stack_elbows::clear(g, &id));
-                    lines.extend(stack_wire_delete(g, level, &id));
-                }
-                let keys: Vec<String> = self.schematic.stack.selected.iter().cloned().collect();
-                if !keys.is_empty() {
-                    lines.push(format!(
-                        "operandi.graph.delete level:{level} nodes:{{{}}}",
-                        keys.join(",")
-                    ));
-                    self.schematic.stack.selected.clear();
-                }
-            }
+            CanvasEvent::DeleteKey { .. } => self.stack_delete_selected(g, level, lines),
             // A node's menu on a node; on a chain wire or empty canvas the
             // Add browser opens straight away (NG-457, NG-458).
             CanvasEvent::ContextMenu { hits, page, screen } => match (hits.node, hits.wire) {
@@ -812,6 +782,70 @@ impl Operandi {
                 _ => self.stack_add_open(AddTo::At(page), screen),
             },
             _ => {}
+        }
+    }
+
+    /// Picks the row of what the graph has selected, so the 3D view and
+    /// Properties show it (NG-287, NG-287b): `clicked` while it stays
+    /// selected, else the row already picked, else the first selected.
+    fn stack_show_picked(
+        &mut self,
+        g: &StackGraph,
+        item: u64,
+        clicked: Option<&str>,
+        lines: &mut Vec<String>,
+    ) {
+        let selected = &self.schematic.stack.shell.selected;
+        let row = self.stack_selected_row(item);
+        let key = clicked.filter(|k| selected.contains(*k)).map(str::to_owned);
+        let Some(key) = key.or_else(|| {
+            let kept = row.is_some_and(|r| selected.contains(&r));
+            selected.iter().find(|_| !kept).cloned()
+        }) else {
+            return;
+        };
+        let row = match g.node(&key).map(|n| n.role) {
+            Some("step") => format!("op:{item}:{}", &key[3..]),
+            Some("base") => format!("op:{item}:base"),
+            _ => return self.stack_input_clicked(g, item, &key),
+        };
+        // Node graph 4.12: the step's mesh becomes the active item first,
+        // so Properties shows the step (or, for Base Mesh, the mesh), as
+        // picking the mesh then its row in the list does; a mesh already
+        // active keeps the rest of the selection.
+        if self.editor.stack_owner().map(|i| i.id) != Some(item) {
+            lines.push(format!("select.item {item}"));
+        }
+        lines.push(format!("select.item item:{row}"));
+    }
+
+    /// Delete: the selected wires and nodes, as one undo step. Base Mesh
+    /// and Result stay when others go with them; alone, they refuse.
+    fn stack_delete_selected(&mut self, g: &StackGraph, level: &str, lines: &mut Vec<String>) {
+        let shell = &mut self.schematic.stack.shell;
+        let mut keys: Vec<String> = std::mem::take(&mut shell.selected).into_iter().collect();
+        let locked = |k: &String| {
+            g.node(k)
+                .is_some_and(|n| matches!(n.role, "base" | "result"))
+        };
+        if !keys.iter().all(locked) {
+            keys.retain(|k| !locked(k));
+        }
+        // A deleted node takes its wires along.
+        let gone = |id: &String| {
+            let w = super::stack_add::wire(g, id);
+            w.is_some_and(|w| keys.contains(&w.from) || keys.contains(&w.to))
+        };
+        let wires: Vec<String> = std::mem::take(&mut shell.selected_wires)
+            .into_iter()
+            .filter(|id| !gone(id))
+            .collect();
+        lines.extend(stack_wires_delete(g, level, &wires));
+        if !keys.is_empty() {
+            lines.push(format!(
+                "operandi.graph.delete level:{level} nodes:{{{}}}",
+                keys.join(",")
+            ));
         }
     }
 
@@ -835,14 +869,20 @@ impl Operandi {
     }
 }
 
-/// The page area Fit frames: every node, or only `only`'s.
-fn fit_bounds(model: &CanvasModel, only: Option<&BTreeSet<String>>) -> Rect {
-    let bounds = model.page_bounds(|b| only.is_none_or(|keys| keys.contains(&b.id.0)));
-    if bounds.is_negative() {
-        Rect::from_min_max(Pos2::ZERO, Pos2::ZERO)
-    } else {
-        bounds
+/// The lines deleting (or cutting) `wires`, elbows and all. The chain's
+/// last wire, into Result, stays (NG-462): among others it is left out,
+/// so that its refusal doesn't stop them.
+fn stack_wires_delete(g: &StackGraph, level: &str, wires: &[String]) -> Vec<String> {
+    let last = |id: &String| {
+        super::stack_add::wire(g, id).is_some_and(|w| w.to == RESULT && w.to_port == MESH)
+    };
+    let only_last = wires.iter().all(last);
+    let mut lines = Vec::new();
+    for id in wires.iter().filter(|id| only_last || !last(id)) {
+        lines.extend(super::stack_elbows::clear(g, id));
+        lines.extend(stack_wire_delete(g, level, id));
     }
+    lines
 }
 
 /// The line deleting (or cutting) wire `id` of a stack level runs: a

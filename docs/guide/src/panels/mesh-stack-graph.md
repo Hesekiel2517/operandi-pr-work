@@ -103,7 +103,8 @@ The Schematic's toolbar (see [The toolbar](../rigging/schematic.md#the-toolbar))
 - Click a selection or falloff node to show its settings in Properties, as
   clicking its row in the Mesh Stack list does.
 - **Fit** frames every box (Fit All) or the selected ones (Fit Selected), and the zoom goes back to 100% when you click it.
-- Flow, Mode, Select and Cut, Show and Pin are greyed for now: they work on rig pages.
+- **Select** picks what a drag on empty space does, **Box** or **Lasso**, and **Cut** (or **X**) makes the next drag cut the wires it crosses. Esc puts Cut away.
+- Flow, Mode, Show and Pin are greyed for now: they work on rig pages.
 
 ## Unfolded on a rig page
 
@@ -236,8 +237,16 @@ nodes:item:<id>` (add `on:true` or `on:false`; without it, it toggles).
   mesh's stack, or a stack unfolded on a rig page), the mesh becomes the
   selected item, so the **Properties** panel shows the step's settings.
   Click Base Mesh to select its row and see the mesh's own properties.
-  Clicking empty canvas leaves the selection as it is.
-- **Delete:** select a step and press Delete. Deleting a linked mesh's,
+  Clicking empty canvas deselects the nodes; the row stays picked in the
+  Mesh Stack panel.
+- **Select several:** drag a box (or a lasso) on empty space, or
+  **Shift**-click or **Cmd**-click (Ctrl on Windows and Linux) nodes and
+  wires to add them or take them out. Drag one of the selected nodes and
+  they all move, as one undo step; a group doesn't go into a wire it's
+  dropped on. In an unfolded stack on a rig page, nodes are still
+  selected one at a time.
+- **Delete:** select steps or wires and press Delete; it's one undo step.
+  Base Mesh and Result stay. Deleting a linked mesh's,
   selection's or falloff's node unlinks it from the steps; the item
   itself stays in the scene.
 - **Go into another mesh:** click the go-in mark on a linked mesh's node
@@ -255,7 +264,9 @@ set an Array's count.
   menu; type to search. An input can be driven; an output can drive
   something else. The port is the step's own, so the same port shows on
   the mesh's node on a rig page (as `op<id>.<value>`), and the other way
-  round. It's one undo step and is saved with the scene.
+  round. It's one undo step and is saved with the scene. Each value in
+  the menu has a dot: drag from it to another step's port, or to its **+**,
+  to make the wire straight away.
 - **From the panels:** with the step selected, right-click a value's
   name in **Properties**, or its row in the **Channels** list, and choose
   **Add Node Port In** or **Add Node Port Out**. The port appears on the

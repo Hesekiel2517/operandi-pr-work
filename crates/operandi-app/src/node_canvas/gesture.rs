@@ -569,6 +569,13 @@ impl CanvasState {
             .map(|i| &cx.model.boxes[i])
             .filter(|b| b.movable);
         let Some(b) = movable else {
+            if let Some(why) = cx.style.locked_drag
+                && hits.node.is_some()
+                && button == PointerButton::Primary
+            {
+                self.gesture = Gesture::Hold;
+                return vec![CanvasEvent::Refused(why.to_owned())];
+            }
             self.gesture = match (cx.tool, hits.node.is_some(), button) {
                 (Some(tool), false, PointerButton::Primary) => Gesture::Mark {
                     lasso: tool == CanvasTool::Lasso,

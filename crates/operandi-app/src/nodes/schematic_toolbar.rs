@@ -172,6 +172,11 @@ impl Operandi {
                 self.preset_bar_arrange(ui);
             }
             (Group::Frame, Domain::Preset) => self.preset_bar_frame(ui),
+            (Group::Select, Domain::Preset | Domain::Stack) => {
+                let lasso = self.ui_preferences.graph_lasso;
+                let armed = *self.level_cut_armed();
+                crate::nodes::schematic_level::bar_select(ui, lasso, armed, lines);
+            }
             (g, _) => toolbar_greyed(ui, g, domain),
         }
     }
@@ -190,42 +195,6 @@ impl Operandi {
         }
         let why = not_here(Domain::Stack, "The safe zone");
         ui.gated(why.as_deref(), egui::Button::new("Gap"));
-    }
-
-    /// Fit All, Fit Selected and the zoom on a stack level.
-    fn stack_bar_frame(&mut self, ui: &mut Ui) {
-        bar_label(ui, "Fit");
-        if bar_icon(
-            ui,
-            BarGlyph::FitAll,
-            false,
-            None,
-            "Fit All: frame every node (Frame All)",
-        )
-        .clicked()
-        {
-            self.schematic.stack.fit(false);
-        }
-        let why = self
-            .schematic
-            .stack
-            .selected
-            .is_empty()
-            .then_some("Select nodes first");
-        if bar_icon(
-            ui,
-            BarGlyph::FitSelected,
-            false,
-            why,
-            "Fit Selected: frame the selected nodes (Frame Selection)",
-        )
-        .clicked()
-        {
-            self.schematic.stack.fit(true);
-        }
-        if toolbar_zoom(ui, self.schematic.stack.zoom()) {
-            self.schematic.stack.zoom_reset();
-        }
     }
 
     /// The domain's own buttons, then New Window, and Follow selection on

@@ -6,6 +6,8 @@
 //! dragged the node shows the port letting go would make, and the wire
 //! leaves from there (NG-178b).
 
+use crate::node_canvas::canvas::CanvasOutput;
+use crate::node_canvas::events::WireDrop;
 use crate::node_canvas::model::{PortRef, Side};
 use crate::*;
 use operandi_core::rig_schematic::Schematic;
@@ -59,6 +61,19 @@ const WIRE_BEND: f32 = 60.;
 const WIRE_WIDTH: f32 = 2.;
 
 impl Operandi {
+    /// The wire dragged from a menu starts at the port the canvas drew for
+    /// it, and would end on the port under the pointer.
+    pub(super) fn schematic_track_menu_wire(&mut self, shown: &CanvasOutput) {
+        if let (Some(w), Some((at, out))) = (&mut self.schematic.menu_wire, shown.outside_start) {
+            (w.start, w.out) = (at, out);
+        }
+        self.schematic.wire_target = self
+            .schematic
+            .menu_wire
+            .as_ref()
+            .and_then(|w| wire_target(w, shown.hover.port.as_ref()));
+    }
+
     /// Draws the wire from its port to the pointer, over everything.
     pub(super) fn schematic_paint_menu_wire(&self, ui: &Ui) {
         let (Some(wire), Some(to)) = (
@@ -96,6 +111,22 @@ impl Operandi {
         let (Some(wire), Some(to), false) = (wire, target, over_menu) else {
             return false;
         };
+        let mut wire = wire;
+        if let Some((stack, _)) = super::stack_frames::split(&wire.from.node.0) {
+            // Within its stack's frame, a wire of the stack.
+            if super::stack_frames::split(&to.node.0).is_some_and(|(s, _)| s == stack) {
+                if let Some(p) = pointer {
+                    self.schematic.frame.shell.pointer = p;
+                }
+                let drop = WireDrop::Compatible { to };
+                return self.stack_frames_wire(&wire.from, None, &drop, lines);
+            }
+            // Out to the rig, one of its mesh's (or item's) channel.
+            let Some(from) = self.stack_rig_port(&wire.from) else {
+                return false;
+            };
+            wire.from = from;
+        }
         let plus = self.stack_plus(&to);
         let to = plus.as_ref().map_or(to, |p| p.port.clone());
         let (a, b) = (&wire.from, &to);
@@ -115,7 +146,7 @@ impl Operandi {
 
 /// The port the dragged wire would end on: one on the other side, on
 /// another node.
-pub(super) fn wire_target(wire: &MenuWire, hover: Option<&PortRef>) -> Option<PortRef> {
+fn wire_target(wire: &MenuWire, hover: Option<&PortRef>) -> Option<PortRef> {
     hover
         .filter(|t| t.side != wire.from.side && t.node != wire.from.node)
         .cloned()

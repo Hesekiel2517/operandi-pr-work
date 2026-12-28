@@ -78,7 +78,7 @@ fn ng130c_a_frames_elbow_drags_and_goes_with_delete() {
     let at = screen(&rig, b);
     click(&mut rig, at);
     let picked = Some((wire(&rig, id), 1));
-    assert_eq!(rig.s.a.schematic.frame.selected_elbow, picked);
+    assert_eq!(rig.s.a.schematic.frame.shell.selected_elbow, picked);
     rig.frame(vec![key(Key::Delete)]);
     rig.frame(vec![]);
     assert_eq!(elbows(&rig, id), vec![now[0]]);
@@ -104,7 +104,7 @@ fn ng130c_the_stack_level_adds_moves_and_clears_elbows_with_their_wire() {
         segment: Some(0),
         ..Hits::default()
     };
-    rig.s.a.schematic.stack.pointer_page = pos2(40., 50.);
+    rig.s.a.schematic.stack.shell.pointer_page = pos2(40., 50.);
     level_event(&mut rig, id, CanvasEvent::DoubleClicked(on_wire));
     assert_eq!(elbows(&rig, id), [[40., 50.]]);
     let moved = CanvasEvent::ElbowMoved {
@@ -115,7 +115,7 @@ fn ng130c_the_stack_level_adds_moves_and_clears_elbows_with_their_wire() {
     level_event(&mut rig, id, moved);
     assert_eq!(elbows(&rig, id), [[60., 70.]]);
     // Deleting the wire takes its elbows along, one undo step.
-    rig.s.a.schematic.stack.selected_wire = Some(canvas_id);
+    rig.s.a.schematic.stack.shell.selected_wires = [canvas_id].into();
     let undo = rig.s.a.editor.history.undo.len();
     level_event(&mut rig, id, CanvasEvent::DeleteKey { backspace: true });
     assert!(elbows(&rig, id).is_empty());
