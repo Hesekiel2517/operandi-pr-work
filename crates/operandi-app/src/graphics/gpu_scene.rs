@@ -381,11 +381,10 @@ pub struct ItemGeometry {
 impl ItemGeometry {
     /// Whether an edit can rewrite its polygons' blocks in these lists:
     /// not once they were given back, nor in a fill stored by corner
-    /// numbers, nor in a wire kept per stroke without its polygons' blocks.
+    /// numbers, nor in a wire kept without its polygons' blocks (even one
+    /// with no strokes: the card draws a smooth mesh's wire itself).
     pub fn patchable(&self) -> bool {
-        !self.released
-            && self.indices.is_empty()
-            && (self.strokes.is_empty() || !self.edge_ranges.is_empty())
+        !self.released && self.indices.is_empty() && !self.edge_ranges.is_empty()
     }
 
     /// This geometry without its lists (`released`).
