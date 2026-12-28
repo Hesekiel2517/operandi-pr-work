@@ -114,6 +114,8 @@ pub(crate) mod meshop_handles;
 #[cfg(test)]
 pub(crate) mod meshop_handles_tests;
 #[cfg(test)]
+mod mode_pointer_tests;
+#[cfg(test)]
 pub(crate) mod pick_glyphs_tests;
 pub(crate) mod press_placement;
 pub(crate) mod radial_align_handles;

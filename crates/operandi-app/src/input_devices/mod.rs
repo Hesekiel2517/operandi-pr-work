@@ -38,6 +38,7 @@ mod lasso_partial_key_tests;
 #[cfg(test)]
 pub(crate) mod look_around_tests;
 pub(crate) mod menu_chord_text;
+pub(crate) mod mode_pointer;
 #[cfg(test)]
 pub(crate) mod mouse_rule_tests;
 pub(crate) mod native;
@@ -52,6 +53,7 @@ pub(crate) mod parity_keys;
 pub(crate) mod pen_feed;
 #[cfg(target_os = "linux")]
 pub(crate) mod pen_x11;
+mod pointer_art;
 #[cfg(test)]
 mod real_key_sweep_tests;
 pub(crate) mod reference_keymap;

@@ -3,6 +3,7 @@
 //! text lines, symmetry guides, gesture outlines and the view's own menu.
 //! Each was a section of `view_ui` (untangle batch 7).
 use super::*;
+use crate::input_devices::mode_pointer;
 
 /// The flat base's height handle: a square this many points across.
 const HEIGHT_HANDLE_SIZE: f32 = 9.;
@@ -83,7 +84,35 @@ impl Operandi {
             // come by themselves. Only over a view (NC-28), and over a
             // tool's own pointer (NC-29).
             nav_cursor::show(ui.ctx(), self.camera.drag_kind(kind), false);
+        } else if response.hover_pos().is_some()
+            && let Some(pointer) = self.selection_mode_pointer()
+        {
+            mode_pointer::show(ui.ctx(), pointer);
         }
+    }
+
+    /// The selection mode's pointer: a crosshair with the mode's mark in
+    /// Vertices, Edges and Polygons while a click would select, and through
+    /// the paint or lasso drag it starts. None keeps the arrow: in the item
+    /// modes, and (docs/questions/mode-pointers.md) in Materials and while a
+    /// tool or a picker has the clicks.
+    pub(super) fn selection_mode_pointer(&self) -> Option<mode_pointer::ModePointer> {
+        let selecting = self.navigation.as_ref().is_none_or(|g| {
+            matches!(
+                g.kind,
+                input::GestureKind::Select | input::GestureKind::Lasso(..)
+            )
+        });
+        let taken = self.view_passive
+            || self.playblasting()
+            || self.any_tool_on()
+            || self.tag_mode_active()
+            || self.strip_pick.picking
+            || self.editor.session.rig_clay;
+        if taken || !selecting {
+            return None;
+        }
+        mode_pointer::pointer(self.editor.scene.selection.mode)
     }
 
     /// The lasso being drawn and the Box Zoom rectangle being dragged.

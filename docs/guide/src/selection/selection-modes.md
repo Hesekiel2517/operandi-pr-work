@@ -19,6 +19,11 @@ Most tools work on what is selected. The selection mode says what a click picks:
 
 The buttons are at the left of the **Mode bar**. **Select Next Mode** (**Ctrl+Shift+Space**, or **Control+Shift+Space** on a Mac) steps through **Vertices**, **Edges** and **Polygons**. **Shift+Space** (**Toggle Item Mode**) switches to **Items**, and from **Items** (or **Center** or **Pivot**) back to the last of **Vertices**, **Edges** or **Polygons** you used (**Polygons** if you haven't used any yet).
 
+The pointer shows the mode too. Over a 3D view, **Vertices**, **Edges** and
+**Polygons** turn it into a crosshair with a small dot, line or polygon
+beside it. **Items** keeps the plain arrow. While a tool is on, and in
+**Materials**, **Center** and **Pivot**, you also see the arrow.
+
 **Vertices**, **Edges** and **Polygons** each remember their selection. The
 view highlights the current mode's selection. For example, select two vertices
 and switch to **Edges** to work on edges. Switch back to **Vertices** to see
