@@ -26,21 +26,25 @@ use crate::nodes::schematic_level::LevelShell;
 use crate::theme;
 use eframe::egui::{self, Color32, Pos2, Vec2};
 use operandi_core::node_graph::StoredGraph;
-use operandi_core::nodes::graph_model::{Direction, Node, NodeKey, NodeRole, PortRef, PortType};
+use operandi_core::node_view::Kind;
+use operandi_core::nodes::graph_layer_check::WireCheck;
+use operandi_core::nodes::graph_layer_edit::GraphEdit;
+use operandi_core::nodes::graph_model::{
+    self, Direction, Node, NodeKey, NodeRole, PortRef, PortType,
+};
 use operandi_core::nodes::mtlx_graph::{self, Address, GROUP, GraphLevel, Step};
 use operandi_core::rigging::node_rows::ARROW_W;
+use operandi_core::schematic_layout::ADD;
 use operandi_core::shader_tree::ShaderTree;
-use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// A node box's least width, in page units.
 pub(crate) const NODE_W: f32 = 176.;
 /// The header's height and a row's: the rig's (NG-75).
 pub(crate) const HEADER_H: f32 = 24.;
 pub(crate) const ROW_H: f32 = 20.75;
-/// What any other edit is told until the level can make it.
-pub(crate) const VALUES_ONLY: &str = "On a material graph you can change values and move nodes; wires and nodes can't be changed yet";
-/// Why no node moves on a graph that can't be edited.
+/// Why nothing is wired or moved on a graph that can't be edited.
 pub(crate) const VIEW_ONLY: &str =
     "This graph can only be looked at: the panel on the right says why";
 /// Why a group's own two ends don't move.
@@ -70,6 +74,70 @@ pub(crate) struct MaterialLevel {
     pub(crate) dragged: Option<ValueDrag>,
     /// The nodes that moved along with the dragged one, until it is let go.
     pub(crate) moved_with: Vec<(String, [f32; 2])>,
+    /// The node under the pointer this frame, where a wire may be let go.
+    pub(crate) over: Option<String>,
+    /// What has been asked about wires on the level last read.
+    checks: Option<(Arc<GraphLevel>, Arc<Checks>)>,
+    /// The Add browser is open, and what it adds to.
+    pub(crate) adding: Option<Adding>,
+    /// The open list of a node's inputs (its + IN).
+    pub(crate) pick: Option<InputPick>,
+    /// A wire waiting for the user's OK to replace another (NG-182).
+    pub(crate) replace: Option<ReplaceWire>,
+}
+
+/// The answers about wires while one is dragged: every port near it asks
+/// each frame, so the graph is read once and each answer kept.
+#[derive(Default)]
+pub(crate) struct Checks {
+    pub(crate) graph: OnceLock<Option<WireCheck>>,
+    /// Why an output can't go into an input; `None` when it can.
+    pub(crate) known: Mutex<BTreeMap<(CanvasPort, CanvasPort), Option<String>>>,
+}
+
+/// Where a node picked in the Add browser goes.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum AddTo {
+    /// Here on the page, wired to nothing (NG-457).
+    At(Pos2),
+    /// Here, on the wire dragged from this port (NG-173).
+    From(CanvasPort, Pos2),
+    /// Into the wire with this id (NG-458).
+    Into(String),
+}
+
+/// A kind of node the open Add browser offers, with the input and output it
+/// takes the wire by.
+#[derive(Clone, Debug)]
+pub(crate) struct Offer {
+    pub(crate) kind: &'static Kind,
+    pub(crate) input: Option<&'static str>,
+    pub(crate) output: Option<&'static str>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Adding {
+    pub(crate) to: AddTo,
+    pub(crate) offers: Vec<Offer>,
+}
+
+/// The list of the inputs a node doesn't show, opened by its + IN.
+#[derive(Clone, Debug)]
+pub(crate) struct InputPick {
+    pub(crate) node: String,
+    /// The wire let go on + IN: its output, and the input it was lifted
+    /// from.
+    pub(crate) wire: Option<(CanvasPort, Option<CanvasPort>)>,
+    pub(crate) at: Pos2,
+    pub(crate) search: String,
+}
+
+/// A replacement waiting for the user's answer.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ReplaceWire {
+    pub(crate) message: String,
+    pub(crate) label: String,
+    pub(crate) edits: Vec<GraphEdit>,
 }
 
 /// A level laid out: what it was laid out from, and the result.
@@ -136,6 +204,15 @@ impl MaterialLevel {
         model
     }
 
+    /// What is known about wires on `level`.
+    pub(crate) fn checks(&mut self, level: &Arc<GraphLevel>) -> Arc<Checks> {
+        let kept = self.checks.take().filter(|(of, _)| Arc::ptr_eq(of, level));
+        let (_, checks) = self
+            .checks
+            .insert(kept.unwrap_or_else(|| (level.clone(), Arc::default())));
+        checks.clone()
+    }
+
     /// The value fields of the boxes last drawn.
     pub(crate) fn fields(&self) -> Arc<Fields> {
         let drawn = self.drawn.as_ref();
@@ -200,10 +277,54 @@ fn box_size(level: &GraphLevel, n: &Node, shown: &Shown) -> Vec2 {
     egui::vec2(width, HEADER_H + ROW_H * most as f32)
 }
 
-fn ports(rows: Vec<Row>, side: Side) -> impl Iterator<Item = Port> {
+/// What a drag from port `name` of `n` does: a wired input's wire is picked
+/// up (NG-183), any other port starts a new one.
+fn port_drag(level: &GraphLevel, n: &Node, name: &str, side: Side) -> PortDrag {
+    if let Some(why) = &level.read_only {
+        return PortDrag::Refuse(why.clone());
+    }
+    let into = |w: &&graph_model::Wire| w.to.node == n.key && port_name(&w.to) == name;
+    let wire = level.graph.wires.iter().find(into);
+    match wire.filter(|_| side == Side::Input) {
+        Some(w) => PortDrag::LiftWire {
+            from: canvas_port(&w.from, Side::Output),
+        },
+        None => PortDrag::StartWire,
+    }
+}
+
+/// The inputs `n` has and doesn't list: its + IN offers them.
+pub(crate) fn unlisted<'a>(level: &'a GraphLevel, n: &'a Node) -> impl Iterator<Item = &'a str> {
+    let own = n.role != NodeRole::Locked && n.kind != GROUP;
+    let inputs = n.ports.iter().filter(move |p| {
+        own && p.direction == Direction::Input && !material_rows::used(level, n, &p.name)
+    });
+    inputs.map(|p| p.name.as_str())
+}
+
+/// The + IN button of a node with inputs it doesn't list (NG-115).
+fn add_port(level: &GraphLevel, n: &Node) -> Option<Port> {
+    let shown = level.read_only.is_none() && unlisted(level, n).next().is_some();
+    shown.then(|| Port {
+        name: ADD.to_owned(),
+        side: Side::Input,
+        label: Some("IN".to_owned()),
+        drag: PortDrag::Hold,
+        button: true,
+        ..Port::default()
+    })
+}
+
+fn ports<'a>(
+    level: &'a GraphLevel,
+    n: &'a Node,
+    rows: Vec<Row>,
+    side: Side,
+) -> impl Iterator<Item = Port> + 'a {
     rows.into_iter().enumerate().map(move |(k, row)| {
         let (colour, shape) = port_icons::card_look(&row.ty);
         Port {
+            drag: port_drag(level, n, &row.name, side),
             name: row.name,
             label: Some(row.label),
             indent: row.arrow.map_or(0., |_| ARROW_W),
@@ -211,7 +332,6 @@ fn ports(rows: Vec<Row>, side: Side) -> impl Iterator<Item = Port> {
             y: HEADER_H + ROW_H * (k as f32 + 0.5),
             colour,
             shape,
-            drag: PortDrag::Refuse(VALUES_ONLY.to_owned()),
             declared: true,
             ..Port::default()
         }
@@ -247,8 +367,8 @@ fn node_box(level: &GraphLevel, n: &Node, shown: &Shown, (at, size): (Pos2, Vec2
     let ins = rows(level, n, Direction::Input, shown);
     let outs = rows(level, n, Direction::Output, shown);
     let value_w = material_rows::value_width(level, n, &ins);
-    let ins = ports(ins, Side::Input);
-    let outs = ports(outs, Side::Output);
+    let ins = ports(level, n, ins, Side::Input);
+    let outs = ports(level, n, outs, Side::Output);
     CanvasBox {
         display: Default::default(),
         raised: false,
@@ -257,7 +377,7 @@ fn node_box(level: &GraphLevel, n: &Node, shown: &Shown, (at, size): (Pos2, Vec2
         value_w,
         id: BoxId::new(n.key.to_string()),
         rect: [at.x, at.y, size.x, size.y],
-        ports: ins.chain(outs).collect(),
+        ports: ins.chain(outs).chain(add_port(level, n)).collect(),
         hidden: false,
         title: n.label.clone(),
         icon: None,

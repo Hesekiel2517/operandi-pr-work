@@ -75,6 +75,17 @@ fn part_input(k: usize) -> String {
     format!("in{}", k + 1)
 }
 
+/// A wire that may be made ([`Editing::check_wire`]).
+pub(super) struct Checked {
+    /// The type it carries.
+    gives: String,
+    /// The input takes that type in place of its own.
+    retyped: bool,
+    /// The input as declared, and as the node has it now.
+    port: Port,
+    own: Option<Port>,
+}
+
 /// What reads a node: an input of another, or one of Group Output's.
 pub(super) struct Reader {
     pub(super) node: NodeAt,
@@ -311,13 +322,15 @@ impl Editing {
 
     /// Connects `from`'s `output` to `to`'s `input`; either may name a part
     /// (`out.g`). A wire already there is replaced.
-    pub(super) fn connect(
-        &mut self,
+    /// Whether `from`'s `output` may go into `to`'s `input`, and what the
+    /// wire is made of; or why not.
+    pub(super) fn check_wire(
+        &self,
         from: &NodeAt,
         output: &str,
         to: &NodeAt,
         input: &str,
-    ) -> Result<String> {
+    ) -> Result<Checked> {
         let (out, out_part) = split(output);
         let (inp, in_part) = split(input);
         let gives = end_type(
@@ -343,17 +356,43 @@ impl Editing {
                 return Err(format!("A {gives} output can't drive a {takes} input"));
             }
         }
+        if let Some(part) = in_part
+            && own.as_ref().is_some_and(wired)
+            && self.part_end(to, &port, part).is_none()
+        {
+            return Err(material_parts::under_whole(
+                &format!("{}.{input}", shown(to)),
+                inp,
+            ));
+        }
+        Ok(Checked {
+            gives: gives.to_string(),
+            retyped,
+            port,
+            own,
+        })
+    }
+
+    pub(super) fn connect(
+        &mut self,
+        from: &NodeAt,
+        output: &str,
+        to: &NodeAt,
+        input: &str,
+    ) -> Result<String> {
+        let Checked {
+            gives,
+            retyped,
+            port,
+            own,
+        } = self.check_wire(from, output, to, input)?;
+        let (out, out_part) = split(output);
+        let (inp, in_part) = split(input);
         let hidden = self.hidden(to);
         // The end of the wire: the input itself, or its part's.
         let (end, end_port) = match in_part {
             Some(part) => match self.part_end(to, &port, part) {
                 Some(end) => end,
-                None if own.as_ref().is_some_and(wired) => {
-                    return Err(material_parts::under_whole(
-                        &format!("{}.{input}", shown(to)),
-                        inp,
-                    ));
-                }
                 None => {
                     self.split_input(to, &port, own.as_ref())?;
                     self.part_end(to, &port, part)
@@ -838,7 +877,7 @@ pub(super) fn zero(ty: &str) -> Option<String> {
 }
 
 /// `label` as part of a MaterialX name.
-fn plain(label: &str) -> String {
+pub(super) fn plain(label: &str) -> String {
     label
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '_')

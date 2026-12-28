@@ -88,6 +88,14 @@ pub enum GraphEdit {
         group: NodeAt,
         port: String,
     },
+    /// Several edits as one, each made on what the one before left: a new
+    /// node put into a link, a wire moved to another input. When one is
+    /// refused, none is made.
+    Steps {
+        /// The undo step's name.
+        label: String,
+        edits: Vec<GraphEdit>,
+    },
 }
 
 /// The key the Schematic and scripts give a node of a graph.
@@ -316,7 +324,16 @@ impl MaterialXGraph {
             doc: self.document()?,
             source: Source::parse(&self.text)?,
         };
-        let label = match edit {
+        let label = e.apply(edit)?;
+        Ok((self.with_source(&e.source)?, label))
+    }
+}
+
+impl Editing {
+    /// Makes `edit`; the undo step's name.
+    fn apply(&mut self, edit: &GraphEdit) -> Result<String> {
+        let e = self;
+        Ok(match edit {
             GraphEdit::SetValue { node, input, value } => {
                 e.set_value(node, input, value.as_deref())?
             }
@@ -348,8 +365,14 @@ impl MaterialXGraph {
                 index,
             } => e.set_port(group, port, name.as_deref(), *index)?,
             GraphEdit::RemovePort { group, port } => e.remove_port(group, port)?,
-        };
-        Ok((self.with_source(&e.source)?, label))
+            GraphEdit::Steps { label, edits } => {
+                for edit in edits {
+                    e.apply(edit)?;
+                    e.refresh()?;
+                }
+                label.clone()
+            }
+        })
     }
 }
 

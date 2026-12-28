@@ -705,7 +705,8 @@ give the same result from the same values.
     selection. A node lists the inputs that are wired or that the graph
     sets; the side panel lists the others with their defaults. A node the
     file gives no place is laid out beside the placed ones. Its
-    values edit (NG-311c) and its nodes move (NG-311d); wires come next.
+    values edit (NG-311c), its nodes move (NG-311d), and nodes and
+    wires are added and deleted (NG-311e).
   - **NG-311c** **Values on a Node Material's graph** (#2725; Sylvain,
     2026-12-28). Every unwired input a node lists has its value field
     (NG-95), and the side panel has the same values, the defaults too.
@@ -737,12 +738,30 @@ give the same result from the same values.
       node beside it then moves right with everything further right, so
       columns stay whole, and keeps the room it had, up to 40. Opening a
       colour or a vector, or dropping a node close to or over another,
-      moves nothing else: arranging is up to people, by hand or later
-      with Arrange. A graph nobody has arranged counts its nodes as one
+      moves nothing else: arranging is up to people, by hand or with
+      Arrange (NG-311e). A graph nobody has arranged counts its nodes as one
       MaterialX cell wide. This changes the drawing only, until the next
       move saves it.
     - A group's two ends keep their place on either side of its nodes. A
       graph that can't be edited doesn't move.
+  - **NG-311e** **Building a Node Material's graph** (#2726; Sylvain,
+    2026-12-28). The gestures are the shared ones: wires (NG-180 to
+    NG-185), adding (NG-170 to NG-173, NG-457, NG-458), Delete (NG-200)
+    and Arrange (NG-212). On this level:
+    - **What fits** is the edit's own answer, so a port never takes a wire
+      that is then refused.
+    - **+ IN** (NG-115) is on every node that has inputs it doesn't list
+      (NG-311b). A wire let go on it opens the list of those inputs
+      (NG-178). A click opens the same list; the input picked joins the
+      node's rows with its default value. There is no + OUT: a node lists
+      all its outputs.
+    - **Adding, wiring or deleting never lays the graph out again**: the
+      same step saves every node where it is drawn. Only two things move
+      nodes: an input that makes its node wider (NG-311d), and a node put
+      into a link with too little room (NG-458).
+    - The material output and a group's two ends can't be deleted.
+    - Arrange runs left to right with the user's Gap (NG-212f), around the
+      middle of where the nodes were. It has no pins yet.
   - **NG-311a** **Going into a group on a Node Material graph** (plan
     3.2, first part; Sylvain, 2026-12-25). The graph stays read only.
     - A **group node** of an imported Blender graph, and each **MaterialX
