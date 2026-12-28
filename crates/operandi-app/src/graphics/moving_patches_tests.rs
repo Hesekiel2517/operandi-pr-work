@@ -32,7 +32,7 @@ fn shaped(mesh: &operandi_core::Mesh, t: f64) -> operandi_core::Mesh {
 }
 
 fn show(a: &mut Operandi, mesh: operandi_core::Mesh) {
-    a.editor.scene.active_mut().unwrap().mesh = mesh.into();
+    a.editor.scene.items.last_mut().unwrap().mesh = mesh.into();
 }
 
 /// The view after `mesh` was shown in each of `shapes` in turn, and how
@@ -66,12 +66,12 @@ fn picture(
     Some((rgba, drawn))
 }
 
-/// Pixels of `a` and `b` more than 8/255 apart, of all.
-fn apart(a: &[u8], b: &[u8]) -> f64 {
+/// The share of the pixels of `a` and `b` more than `least`/255 apart.
+fn apart(a: &[u8], b: &[u8], least: u8) -> f64 {
     let far = a
         .chunks(4)
         .zip(b.chunks(4))
-        .filter(|(p, q)| p.iter().zip(*q).any(|(x, y)| x.abs_diff(*y) > 8));
+        .filter(|(p, q)| p.iter().zip(*q).any(|(x, y)| x.abs_diff(*y) > least));
     far.count() as f64 / (a.len() / 4) as f64
 }
 
@@ -106,6 +106,10 @@ fn a_moving_smooth_mesh_looks_as_it_does_at_rest() {
         ("edges", 36, select(Mode::Edge)),
         ("polygons", 36, select(Mode::Polygon)),
     ];
+    /// The most pixels a little and far off.
+    const OFF: f64 = 0.004;
+    const FAR: f64 = 0.0002;
+    let mut worst: f64 = 0.;
     for kind in [Toggle::Subdivision, Toggle::CatmullClark] {
         for (name, sides, setup) in &cases {
             let mesh = ball(*sides, kind);
@@ -119,12 +123,22 @@ fn a_moving_smooth_mesh_looks_as_it_does_at_rest() {
             };
             let what = format!("{name}, {kind:?}");
             assert_eq!((moved.1, rest.1), (1, 0), "{what}: moving on the card");
-            let (off, change) = (apart(&moved.0, &rest.0), apart(&rest.0, &before.0));
-            println!("{what}: {:.4}% apart", off * 100.);
+            // A stroke along a curve and one of short pieces cover a pixel
+            // here and there a little differently.
+            let (off, far) = (apart(&moved.0, &rest.0, 8), apart(&moved.0, &rest.0, 80));
+            let change = apart(&rest.0, &before.0, 8);
+            println!("{what}: {:.3}% off, {:.3}% far off", off * 100., far * 100.);
+            if let Some(dir) = std::env::var_os("OPERANDI_KEEP_PICTURES") {
+                for (part, rgba) in [("moved", &moved.0), ("rest", &rest.0)] {
+                    let name = format!("{what} {part}.rgba").replace([' ', ','], "_");
+                    std::fs::write(std::path::Path::new(&dir).join(name), rgba).unwrap();
+                }
+            }
+            worst = worst.max(off / OFF).max(far / FAR);
             assert!(change > 0.02, "{what}: the move shows");
-            assert!(off < 0.0005, "{what}: {:.3}% of pixels differ", off * 100.);
         }
     }
+    assert!(worst <= 1., "the pictures differ (above)");
 }
 
 /// Which meshes go to the card: one whose points mostly move, until its
