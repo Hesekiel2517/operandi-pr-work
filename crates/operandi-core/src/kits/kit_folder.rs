@@ -11,6 +11,7 @@
 //! for them, so they are on until the user turns one off, and `kits.toml`
 //! keeps that choice in `disabled`. A kit the user installs with a bundled
 //! kit's id replaces the bundled one (a newer version, say).
+use super::kit_partial::Partial;
 use super::kit_worker_package::{self, WorkerPackage};
 use crate::Result;
 use crate::kit_manifest::{self, KitManifest, MANIFEST_FILE};
@@ -26,6 +27,9 @@ pub struct FoundKit {
     /// index.cfg (reference-style) gets a stand-in
     /// (`kit_reference::stand_in_manifest`).
     pub manifest: std::result::Result<KitManifest, String>,
+    /// The parts left out of `manifest` for a mistake in them, a sentence
+    /// each (`kit_partial.rs`).
+    pub problems: Vec<String>,
     /// The port report of a folder with an index.cfg (kits phase 2).
     pub reference: Option<crate::kit_reference::PortReport>,
     /// Shipped inside the app ([`discover_all`]): on unless turned off.
@@ -84,6 +88,7 @@ pub fn discover(kits_dir: &Path) -> Vec<FoundKit> {
             use crate::kit_reference::{self, INDEX_FILE};
             let has_index = dir.join(INDEX_FILE).is_file();
             let mut reference = None;
+            let mut problems = Vec::new();
             let manifest = if has_index && !dir.join(MANIFEST_FILE).is_file() {
                 kit_reference::read_folder(&dir, None).map(|report| {
                     let m = kit_reference::stand_in_manifest(&report);
@@ -91,7 +96,9 @@ pub fn discover(kits_dir: &Path) -> Vec<FoundKit> {
                     m
                 })
             } else {
-                read_installed_manifest(&dir).and_then(|m| {
+                read_installed_manifest(&dir).and_then(|partial| {
+                    let m = partial.manifest;
+                    problems = partial.problems;
                     let folder = dir.file_name().map(|n| n.to_string_lossy().into_owned());
                     if folder.as_deref() != Some(m.kit.id.as_str()) {
                         return Err(format!(
@@ -114,6 +121,7 @@ pub fn discover(kits_dir: &Path) -> Vec<FoundKit> {
             FoundKit {
                 dir,
                 manifest,
+                problems,
                 reference,
                 bundled: false,
             }
@@ -121,11 +129,14 @@ pub fn discover(kits_dir: &Path) -> Vec<FoundKit> {
         .collect()
 }
 
-fn read_installed_manifest(dir: &Path) -> Result<KitManifest> {
+fn read_installed_manifest(dir: &Path) -> Result<Partial> {
     if kit_worker_package::is_worker_folder(dir) {
-        return WorkerPackage::read(dir).map(|package| package.manifest);
+        return WorkerPackage::read_installed(dir).map(|package| Partial {
+            manifest: package.manifest,
+            problems: package.problems,
+        });
     }
-    KitManifest::read(dir)
+    KitManifest::read_installed(dir)
 }
 
 /// The user's kits in `kits_dir`, then the app's bundled kits in

@@ -702,6 +702,7 @@ fn native_curves(scene: &Scene) -> impl Iterator<Item = &crate::anim_curve::Curv
         .values()
         .map(|channel| &channel.curve)
         .chain(anim.shadows.values())
+        .chain(anim.actors.curves())
         .chain(
             anim.rig
                 .pieces
@@ -2063,9 +2064,9 @@ struct Document {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     preset: Option<crate::preset::PresetHeader>,
     scene: Scene,
-    /// The materials' master copy (version 65): every surface as a
-    /// MaterialX graph and the polygons bound to it. The scene's shader
-    /// tree is the view's layout.
+    /// A copy of the materials (version 65): every surface as a MaterialX
+    /// graph and the polygons bound to it. The scene's shader tree wins
+    /// where they differ (materialx/saved.rs).
     #[serde(
         default,
         skip_serializing_if = "crate::materialx::saved::SavedGraphs::is_empty"
@@ -2745,10 +2746,20 @@ fn take_journal_parts(doc: &mut Document, read: Option<PartReader>) -> Result<()
     Ok(())
 }
 pub fn decode(bytes: &[u8]) -> Result<Scene> {
-    match decode_document(bytes, false, None)? {
-        (scene, None) => Ok(scene),
-        (_, Some(_)) => Err(PRESET_NOT_SCENE.into()),
+    let file = decode_document(bytes, false, None)?;
+    match file.preset {
+        None => Ok(file.scene),
+        Some(_) => Err(PRESET_NOT_SCENE.into()),
     }
+}
+/// What a scene or preset file holds.
+struct Decoded {
+    scene: Scene,
+    /// The preset header, for a preset file.
+    preset: Option<crate::preset::PresetHeader>,
+    /// The materials whose saved copy isn't what their layers give now
+    /// (`materialx::saved::differences`).
+    changed_materials: Vec<String>,
 }
 const PRESET_NOT_SCENE: &str =
     "This is an Operandi preset, not a scene; load it with File > Load Preset…";
@@ -2764,12 +2775,12 @@ fn newer_file(bytes: &[u8]) -> Option<String> {
         )
     })
 }
-/// A scene file or a preset file: the scene and the preset header, if any.
+/// Decodes a scene file or a preset file.
 fn decode_document(
     bytes: &[u8],
     keep_broken_polygons: bool,
     journal_parts: Option<PartReader>,
-) -> Result<(Scene, Option<crate::preset::PresetHeader>)> {
+) -> Result<Decoded> {
     if bytes.len() as u64 > MAX_LOAD_BYTES {
         return Err(too_big());
     }
@@ -2783,7 +2794,7 @@ fn decode_file(
     file: operandi_files::FileBytes,
     keep_broken_polygons: bool,
     journal_parts: Option<PartReader>,
-) -> Result<(Scene, Option<crate::preset::PresetHeader>)> {
+) -> Result<Decoded> {
     if file.len() as u64 > MAX_LOAD_BYTES {
         return Err(too_big());
     }
@@ -2797,7 +2808,7 @@ fn decode_json(
     bytes: &[u8],
     keep_broken_polygons: bool,
     journal_parts: Option<PartReader>,
-) -> Result<(Scene, Option<crate::preset::PresetHeader>)> {
+) -> Result<Decoded> {
     // A newer build's file usually fails to parse here (a field or a
     // packed form this build doesn't know), so the version is looked at
     // first on that path: "saved by a newer Operandi" is the message the
@@ -2813,6 +2824,7 @@ fn decode_json(
     take_journal_parts(&mut doc, journal_parts)?;
     hold_old_liquids(&mut doc);
     hold_old_cloths(&mut doc);
+    crate::physics_cloth::meet_as_before(&mut doc.scene, doc.version);
     scene_features::check_version(&doc.scene, doc.version)?;
     check_newer_features(&doc)?;
     check_features_from_28(&doc)?;
@@ -3055,11 +3067,8 @@ fn check_features_to_26(doc: &Document) -> Result<()> {
     Ok(())
 }
 /// The scene of a parsed and checked document, brought up to date from
-/// its version, checked and with its materials' saved graphs opened.
-fn settle_document(
-    doc: Document,
-    keep_broken_polygons: bool,
-) -> Result<(Scene, Option<crate::preset::PresetHeader>)> {
+/// its version, checked and with its materials' saved copy compared.
+fn settle_document(doc: Document, keep_broken_polygons: bool) -> Result<Decoded> {
     let mut scene = doc.scene;
     // Channels dragged onto Schematic pages (#54) become mapped outputs.
     crate::rigging::rig_node_maps::adopt_page_channels(&mut scene);
@@ -3080,7 +3089,7 @@ fn settle_document(
     // Texture layers from before version 19 (or written without one) get
     // their locators.
     let mut next = scene.next_id;
-    scene.give_layers_locators(&mut next)?;
+    scene.give_layers_locators(&mut next, false)?;
     // Environment layers without a locator get one at identity (v43).
     scene.give_environment_layers_locators(&mut next)?;
     if doc.version < XYZ_FIRST_VERSION {
@@ -3140,11 +3149,16 @@ fn settle_document(
     // TK-42: a reopened scene shows its curves at the saved time; edits
     // that were never keyed don't survive closing it.
     let now = scene.time.current;
+    crate::anim::actors::refresh(&mut scene);
     crate::animation::pose(&mut scene, now);
-    // Last, on the scene as it was saved: the saved graphs are the truth
-    // where the layers now differ (materials stage 4).
-    crate::materialx::saved::open(&mut scene, &doc.material_graphs)?;
-    Ok((scene, doc.preset))
+    // Last, on the scene as it was saved. The layers are the material; the
+    // saved copy only tells whether they looked different then.
+    let changed_materials = crate::materialx::saved::differences(&scene, &doc.material_graphs);
+    Ok(Decoded {
+        scene,
+        preset: doc.preset,
+        changed_materials,
+    })
 }
 
 /// `check_newer_features` for the Render item's rows (versions 122 to 125,
@@ -3704,7 +3718,9 @@ fn check_newer_features(doc: &Document) -> Result<()> {
 /// keeps in a file of its own from `read` (journal_parts.rs). A journal
 /// written whole, as older builds wrote them, reads the same.
 pub(super) fn load_journal_document(path: &Path, read: PartReader) -> Result<Scene> {
-    let (mut scene, preset) = decode_file(read_limited(path)?, false, Some(read))?;
+    let Decoded {
+        mut scene, preset, ..
+    } = decode_file(read_limited(path)?, false, Some(read))?;
     if preset.is_some() {
         return Err("This is an Operandi preset, not a recovery journal".into());
     }
@@ -3717,21 +3733,32 @@ pub(super) fn load_journal_document(path: &Path, read: PartReader) -> Result<Sce
 /// project the file is in (`project_paths::resolve`), so in memory every
 /// path is absolute again.
 pub fn load(path: &Path) -> Result<Scene> {
-    let mut scene = match decode_file(read_limited(path)?, false, None)? {
-        (scene, None) => scene,
-        (_, Some(_)) => return Err(PRESET_NOT_SCENE.into()),
-    };
+    Ok(load_with_changed_materials(path)?.0)
+}
+/// [`load`], and the names of the materials that may look different than
+/// when the file was saved (`materialx::saved::differences`), for the user.
+pub fn load_with_changed_materials(path: &Path) -> Result<(Scene, Vec<String>)> {
+    let Decoded {
+        mut scene,
+        preset,
+        changed_materials,
+    } = decode_file(read_limited(path)?, false, None)?;
+    if preset.is_some() {
+        return Err(PRESET_NOT_SCENE.into());
+    }
     crate::project_paths::resolve(&mut scene, path);
     crate::render::image_sequence::refresh(&mut scene);
     scene.pack_static();
-    Ok(scene)
+    Ok((scene, changed_materials))
 }
 /// `load` for the MCP test bridge (BRQ-60 checks): a scene whose meshes
 /// hold 1- or 2-point, repeated-point or zero-area polygons opens as-is,
 /// in their order and with their points, for Mesh Cleanup to fix
 /// (`mesh_cleanup::keep_broken_polygons`). Never used by File > Open.
 pub fn load_keeping_broken_polygons(path: &Path) -> Result<Scene> {
-    let (mut scene, preset) = decode_file(read_limited(path)?, true, None)?;
+    let Decoded {
+        mut scene, preset, ..
+    } = decode_file(read_limited(path)?, true, None)?;
     if preset.is_some() {
         return Err("This is an Operandi preset, not a scene".into());
     }
@@ -3740,9 +3767,15 @@ pub fn load_keeping_broken_polygons(path: &Path) -> Result<Scene> {
     Ok(scene)
 }
 /// `load`, and when that refuses the file, `load_keeping_broken_polygons`
-/// (the MCP test bridge; the first refusal is the one reported).
-pub fn load_for_bridge(path: &Path) -> Result<Scene> {
-    load(path).or_else(|strict| load_keeping_broken_polygons(path).map_err(|_| strict))
+/// (the MCP test bridge; the first refusal is the one reported). With the
+/// names of the materials that may look different, as
+/// [`load_with_changed_materials`] gives them.
+pub fn load_for_bridge(path: &Path) -> Result<(Scene, Vec<String>)> {
+    load_with_changed_materials(path).or_else(|strict| {
+        load_keeping_broken_polygons(path)
+            .map(|scene| (scene, Vec::new()))
+            .map_err(|_| strict)
+    })
 }
 fn read_limited(path: &Path) -> Result<operandi_files::FileBytes> {
     operandi_files::view_whole(path, MAX_LOAD_BYTES)
@@ -3806,8 +3839,10 @@ fn destination_header(reader: impl Read) -> Result<(Option<String>, Option<u64>)
 /// Read a preset file (PB-50). A scene file is refused: scenes aren't
 /// presets (PB-31 opens them as their own scene instead).
 pub fn load_preset(path: &Path) -> Result<crate::preset::Preset> {
-    match decode_file(read_limited(path)?, false, None)? {
-        (mut scene, Some(header)) => {
+    let file = decode_file(read_limited(path)?, false, None)?;
+    let mut scene = file.scene;
+    match file.preset {
+        Some(header) => {
             // A picture named relative to the preset (a content pack that
             // keeps its maps next to its presets, convert.rs) is found from
             // the preset's folder wherever the pack was copied.
@@ -3826,7 +3861,7 @@ pub fn load_preset(path: &Path) -> Result<crate::preset::Preset> {
             crate::render::image_sequence::refresh(&mut scene);
             Ok(crate::preset::Preset { header, scene })
         }
-        (_, None) => Err("That's a scene file, not a preset; open it with File > Open…".into()),
+        None => Err("That's a scene file, not a preset; open it with File > Open…".into()),
     }
 }
 /// Read only a preset file's header (kind and thumbnail) without reading
@@ -3979,7 +4014,9 @@ fn save_streamed(
     path.file_name().ok_or("Choose a scene file path")?;
     let relative = crate::project_paths::project_root_for(path)
         .and_then(|root| crate::project_paths::to_project_relative(scene, &root));
-    let scene = relative.as_ref().unwrap_or(scene);
+    let written = relative.as_ref().unwrap_or(scene);
+    let with_sound = crate::anim::timeline_audio::with_saved_place(written, scene, path);
+    let scene = with_sound.as_ref().unwrap_or(written);
     stream_atomic(path, go_on, |out| write_document(scene, layout, out))
 }
 /// Tests: the next save on this thread fails before writing anything

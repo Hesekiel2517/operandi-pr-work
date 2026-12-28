@@ -28,6 +28,7 @@ use crate::numeric::Quantity;
 use crate::{Editor, Result};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
@@ -661,6 +662,8 @@ pub fn load(kits: &[FoundKit], state: &KitState) -> CommandLoad {
         if !state.is_on(found) || found.reference.as_ref().is_some_and(|r| !r.platform_ok) {
             continue;
         }
+        let left_out = found.problems.iter().map(|p| (id.clone(), p.clone()));
+        load.problems.extend(left_out);
         for decl in &manifest.commands {
             let key = decl.name.to_ascii_lowercase();
             if let Some(other) = owner.get(&key) {
@@ -933,10 +936,17 @@ struct Interned {
     choices: HashMap<Vec<&'static str>, &'static [&'static str]>,
     args: HashMap<String, &'static [Arg]>,
     json_args: HashMap<String, &'static [JsonArg]>,
-    bytes: usize,
 }
 
 static INTERNED: Mutex<Option<Interned>> = Mutex::new(None);
+
+thread_local! {
+    static INTERNED_BYTES: Cell<usize> = const { Cell::new(0) };
+}
+
+fn count_interned(bytes: usize) {
+    INTERNED_BYTES.set(INTERNED_BYTES.get() + bytes);
+}
 
 fn with_interned<T>(f: impl FnOnce(&mut Interned) -> T) -> T {
     let mut guard = INTERNED.lock().unwrap_or_else(|e| e.into_inner());
@@ -948,7 +958,7 @@ fn intern_in(t: &mut Interned, s: &str) -> &'static str {
         return have;
     }
     let leaked: &'static str = Box::leak(s.to_owned().into_boxed_str());
-    t.bytes += s.len();
+    count_interned(s.len());
     t.strings.insert(leaked);
     leaked
 }
@@ -973,7 +983,7 @@ fn arg_of(t: &mut Interned, a: &ArgDecl) -> Arg {
                 Some(&s) => s,
                 None => {
                     let s: &'static [&'static str] = Box::leak(names.clone().into_boxed_slice());
-                    t.bytes += std::mem::size_of_val(s);
+                    count_interned(std::mem::size_of_val(s));
                     t.choices.insert(names, s);
                     s
                 }
@@ -1005,7 +1015,7 @@ fn intern_args(args: &[ArgDecl]) -> &'static [Arg] {
             return have;
         }
         let leaked: &'static [Arg] = Box::leak(built.into_boxed_slice());
-        t.bytes += std::mem::size_of_val(leaked);
+        count_interned(std::mem::size_of_val(leaked));
         t.args.insert(key, leaked);
         leaked
     })
@@ -1045,14 +1055,15 @@ fn intern_json_args(args: &[ArgDecl]) -> &'static [JsonArg] {
             return have;
         }
         let leaked: &'static [JsonArg] = Box::leak(built.into_boxed_slice());
-        t.bytes += std::mem::size_of_val(leaked);
+        count_interned(std::mem::size_of_val(leaked));
         t.json_args.insert(key, leaked);
         leaked
     })
 }
 
-/// Bytes kit commands have interned so far. Loading the same kits again
-/// adds nothing (a test reloads a kit 100 times).
+/// Bytes this thread has interned for kit commands so far. Loading the same
+/// kits again adds nothing (a test reloads a kit 100 times, while tests on
+/// other threads load theirs).
 pub fn interned_bytes() -> usize {
-    with_interned(|t| t.bytes)
+    INTERNED_BYTES.get()
 }

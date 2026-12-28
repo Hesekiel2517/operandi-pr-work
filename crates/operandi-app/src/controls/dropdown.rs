@@ -10,19 +10,53 @@
 //! How the pick works: the toolkit only clicks a row that was pressed and
 //! released on it, and the rows are each drop-down's own code. So the
 //! release over the list is replayed on the next frame as a click at the
-//! same spot (`take_input`, called from the app's raw-input hook), which
-//! picks the row exactly as a click would.
+//! same spot (by an egui input plugin), which picks the row exactly as a
+//! click would, in the window that opened it.
 use crate::*;
 use egui::{InnerResponse, Popup, WidgetText};
 
-/// The drop-down whose list the current press opened (its popup id).
-fn armed_id() -> Id {
-    Id::new("dropdown-press-drag-armed")
+/// Each native viewport has its own pointer coordinates and input frames.
+#[derive(Default)]
+struct WindowDrag {
+    /// The popup opened by this press, and the hop needed to unclick it.
+    armed: Option<(Id, f32)>,
+    /// Where a release over this window's list waits to be replayed.
+    replay: Option<Pos2>,
 }
 
-/// Where a release over an open list waits to be replayed as a click.
-fn replay_id() -> Id {
-    Id::new("dropdown-press-drag-replay")
+#[derive(Default)]
+struct DropdownInput {
+    windows: std::collections::HashMap<ViewportId, WindowDrag>,
+}
+
+impl egui::Plugin for DropdownInput {
+    fn debug_name(&self) -> &'static str {
+        "dropdown-press-drag"
+    }
+
+    // #2252: eframe's app raw-input hook only runs for the main window
+    // and deferred viewports. This hook also runs for immediate viewports
+    // (Render, Preview, floating panels), before egui processes their input.
+    fn input_hook(&mut self, input: &mut RawInput) {
+        self.windows
+            .retain(|id, _| input.viewports.contains_key(id));
+        let Some(drag) = self.windows.get_mut(&input.viewport_id) else {
+            return;
+        };
+        if let Some((_, hop)) = drag.armed {
+            unclick_release(&mut input.events, hop);
+        }
+        if let Some(at) = drag.replay.take() {
+            for pressed in [true, false] {
+                input.events.push(Event::PointerButton {
+                    pos: at,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: input.modifiers,
+                });
+            }
+        }
+    }
 }
 
 /// A drop-down list: the toolkit's combo box plus press-drag pick.
@@ -68,6 +102,12 @@ impl ComboBox {
         }
     }
 
+    pub(crate) fn close_behavior(self, behavior: egui::PopupCloseBehavior) -> Self {
+        Self {
+            inner: self.inner.close_behavior(behavior),
+        }
+    }
+
     /// Draws the drop-down; `menu_contents` draws its list while open.
     pub(crate) fn show_ui<R>(
         self,
@@ -110,6 +150,8 @@ impl ComboBox {
 fn press_drag(ui: &Ui, button: &Response) {
     let ctx = ui.ctx();
     let popup = button.id.with("popup");
+    let viewport = ctx.viewport_id();
+    let plugin = ctx.plugin_or_default::<DropdownInput>();
     let (pressed, released, at) = ui.input(|i| {
         (
             i.pointer.primary_pressed(),
@@ -123,63 +165,42 @@ fn press_drag(ui: &Ui, button: &Response) {
     if pressed && !released && button.is_pointer_button_down_on() && !Popup::is_id_open(ctx, popup)
     {
         Popup::open_id(ctx, popup);
-        ctx.data_mut(|d| d.insert_temp(armed_id(), popup));
+        let hop = ctx.options(|o| o.input_options.max_click_dist) + 1.;
+        plugin.lock().windows.entry(viewport).or_default().armed = Some((popup, hop));
         ctx.request_repaint();
     }
-    if ctx.data(|d| d.get_temp::<Id>(armed_id())) != Some(popup) {
+    let armed = plugin.lock().windows.get(&viewport).and_then(|d| d.armed);
+    if !armed.is_some_and(|(id, _)| id == popup) {
         return;
     }
     if !released {
         if !ui.input(|i| i.pointer.primary_down()) {
             // The press ended without us seeing its release.
-            ctx.data_mut(|d| d.remove::<Id>(armed_id()));
+            plugin.lock().windows.entry(viewport).or_default().armed = None;
         }
         return;
     }
-    ctx.data_mut(|d| d.remove::<Id>(armed_id()));
+    plugin.lock().windows.entry(viewport).or_default().armed = None;
     let Some(at) = at else { return };
     if button.rect.contains(at) {
         // A plain click, or slid off and back: the list stays open for a
-        // second click (`take_input` kept the release from toggling it).
+        // second click (the input hook kept the release from toggling it).
         return;
     }
     let over_list = ctx
         .memory(|m| m.area_rect(popup))
         .is_some_and(|list| list.contains(at));
     if over_list {
-        ctx.data_mut(|d| d.insert_temp(replay_id(), at));
+        plugin.lock().windows.entry(viewport).or_default().replay = Some(at);
         ctx.request_repaint();
     } else {
         Popup::close_id(ctx, popup);
     }
 }
 
-/// Raw-input hook step. While a press that opened a list is down, its
-/// release must not count as a click on the drop-down (the toolkit would
-/// toggle the list shut again): a hop away and back, just past click
-/// distance, ahead of the release tells it this press was a drag. And a
-/// release over an open list is replayed here as a click, so the row
-/// under it is picked as a click would pick it.
-pub(crate) fn take_input(ctx: &Context, input: &mut egui::RawInput) {
-    if ctx.data(|d| d.get_temp::<Id>(armed_id())).is_some() {
-        unclick_release(ctx, &mut input.events);
-    }
-    let Some(at) = ctx.data_mut(|d| d.remove_temp::<Pos2>(replay_id())) else {
-        return;
-    };
-    for pressed in [true, false] {
-        input.events.push(egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: input.modifiers,
-        });
-    }
-}
-
 /// Puts a hop away and back just before the primary release in `events`,
 /// so the toolkit counts that press as moved too far for a click.
-fn unclick_release(ctx: &Context, events: &mut Vec<egui::Event>) {
+fn unclick_release(events: &mut Vec<egui::Event>, hop: f32) {
     let release = events.iter().position(|e| {
         matches!(
             e,
@@ -194,7 +215,6 @@ fn unclick_release(ctx: &Context, events: &mut Vec<egui::Event>) {
     let egui::Event::PointerButton { pos, .. } = events[index] else {
         return;
     };
-    let hop = ctx.options(|o| o.input_options.max_click_dist) + 1.;
     events.splice(
         index..index,
         [

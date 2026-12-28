@@ -12,7 +12,7 @@ use crate::physics_cloth::{
     ClothAttach, ClothEdit, ClothSettings, attach_map, local_points, pinned_points, set_pins,
     set_weights, weighted_points,
 };
-use crate::physics_commands::{PhysicsCommand, boolean, id_arg, number, text};
+use crate::physics_commands::{PhysicsCommand, boolean, id_arg, number, text, vector};
 use crate::physics_items::PhysicsData;
 use crate::{Command, Editor, Result};
 
@@ -53,9 +53,11 @@ pub enum ClothCommand {
         attached: bool,
     },
     /// Writes the simulated points at the current frame into the meshes
-    /// and ends their cloth.
+    /// and ends their cloth. With `duplicate`, new mesh items take the
+    /// simulated shape and the cloths stay as they are.
     Freeze {
         items: Vec<u64>,
+        duplicate: bool,
     },
 }
 
@@ -166,7 +168,9 @@ impl Editor {
                 points,
                 attached,
             } => self.physics_attach_cloth(item, body, map, points, attached),
-            ClothCommand::Freeze { items } => self.physics_freeze_cloth(items),
+            ClothCommand::Freeze { items, duplicate } => {
+                self.physics_freeze_cloth(items, duplicate)
+            }
         }
     }
 
@@ -254,8 +258,9 @@ impl Editor {
     /// Freeze Simulation on cloth: the points simulated at the current
     /// frame become the mesh's own, and the meshes stop being cloth. One
     /// undo step. Uses the cache when it holds the frame, else simulates
-    /// (physics_simulated_now.rs).
-    fn physics_freeze_cloth(&mut self, items: Vec<u64>) -> Result<()> {
+    /// (physics_simulated_now.rs). With `duplicate` it is Duplicate and
+    /// Freeze instead (`physics_duplicate_frozen`).
+    fn physics_freeze_cloth(&mut self, items: Vec<u64>, duplicate: bool) -> Result<()> {
         let items = self.cloths_among(items)?;
         let shows = |s: &crate::Scene| items.iter().all(|&id| s.cloth_points.get(id).is_some());
         let simulated = self.physics_simulated_now(shows)?;
@@ -275,6 +280,9 @@ impl Editor {
         if frozen.is_empty() {
             return Err("Simulate the cloth first: nothing is simulated at this frame".into());
         }
+        if duplicate {
+            return self.physics_duplicate_frozen(frozen);
+        }
         let before = self.scene.clone();
         for (id, points, cut) in &frozen {
             if let Some(item) = self.scene.item_mut(*id) {
@@ -290,7 +298,67 @@ impl Editor {
         self.record("Freeze Simulation".into(), before);
         Ok(())
     }
+
+    /// Duplicate and Freeze on cloth (#2645): each cloth in `frozen` (its
+    /// id, simulated points in its own space and what the simulation cut)
+    /// gets a new mesh item right after it with that shape and no cloth,
+    /// like the Mesh Stack's Duplicate and Freeze. The cloths and their
+    /// simulation stay as they are; the new items are selected. One undo
+    /// step.
+    fn physics_duplicate_frozen(&mut self, frozen: Vec<Frozen>) -> Result<()> {
+        if self.scene.next_id >= u64::MAX - frozen.len() as u64
+            || self.scene.items.len() + frozen.len() > crate::MAX_SCENE_ITEMS
+        {
+            return Err("Scene item/identity budget exhausted".into());
+        }
+        let before = self.scene.clone();
+        let mut copies = Vec::new();
+        for (id, points, cut) in frozen {
+            let item = self.scene.item(id).expect("checked");
+            let mut mesh = (*item.mesh).clone();
+            mesh.vertices = points;
+            if let Some(cut) = &cut {
+                crate::physics_cloth::drop_cut(&mut mesh, cut)?;
+            }
+            let taken = |n: &str| self.scene.items.iter().any(|i| i.name == n);
+            let name = crate::user_defaults::free_name(&item.name, taken);
+            let copy_id = self.scene.next_id;
+            let mut copy = crate::ItemData {
+                id: copy_id,
+                name,
+                mesh: mesh.into(),
+                elements: Default::default(),
+                source_id: None,
+                ..crate::ItemData::clone(item)
+            };
+            copy.common.physics = None;
+            self.scene.next_id += 1;
+            let at = self
+                .scene
+                .item_index(id)
+                .map_or(self.scene.items.len(), |p| p + 1);
+            self.scene.items.insert(at, crate::Item::from(copy));
+            copies.push(copy_id);
+        }
+        let primary = copies.pop();
+        self.scene.selection = crate::Selection {
+            item: primary,
+            also: copies.into_iter().collect(),
+            mode: self.scene.selection.mode,
+            ..Default::default()
+        };
+        self.record("Duplicate and Freeze".into(), before);
+        Ok(())
+    }
 }
+
+/// A cloth to freeze: its id, its simulated points in its own space and
+/// what the simulation tore or burnt.
+type Frozen = (
+    u64,
+    Vec<glam::DVec3>,
+    Option<std::sync::Arc<crate::physics_cloth::ClothCut>>,
+);
 
 fn items_arg(e: &Editor, a: &Args) -> Result<Vec<u64>> {
     match id_arg(a, "item")? {
@@ -346,10 +414,12 @@ fn cloth_edit(a: &Args) -> Result<ClothEdit> {
         "friction" => ClothEdit::Friction(number(a)?),
         "selfCollide" => ClothEdit::SelfCollide(boolean(a)?),
         "pushBodies" => ClothEdit::PushBodies(boolean(a)?),
+        "meetCloths" => ClothEdit::MeetCloths(boolean(a)?),
         "shape" => ClothEdit::Shape(number(a)?),
         "massPerLength" => ClothEdit::MassPerLength(number(a)?),
         "substeps" => ClothEdit::Substeps(whole(a, "substeps")?),
         "passes" => ClothEdit::Passes(whole(a, "passes")?),
+        "velocity" => ClothEdit::Velocity(vector(a)?),
         "value" => {
             let (name, v) = crate::physics_values::args(a)?;
             ClothEdit::Value(name, v)
@@ -474,6 +544,11 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
         "operandi.physics.cloth.attach" => attach_command(e, a)?,
         "operandi.physics.cloth.freeze" => ClothCommand::Freeze {
             items: items_arg(e, a)?,
+            duplicate: match a.get("duplicate") {
+                None | Some(Value::Null) => false,
+                Some(Value::Bool(b)) => *b,
+                Some(_) => return Err("duplicate is true or false".into()),
+            },
         },
         _ => return Err(format!("Unknown physics command {name}")),
     };
@@ -506,11 +581,13 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "friction": c.friction,
                 "selfCollide": c.self_collide,
                 "pushBodies": c.push_bodies,
+                "meetCloths": c.meet_cloths,
                 "substeps": c.substeps,
                 "shape": c.shape,
                 "massPerLength": c.mass_per_length,
                 "method": c.method.name(),
                 "passes": c.passes,
+                "velocity": c.velocity.to_array(),
                 "pinned": pinned_points(&item.mesh),
                 "attachments": c.attachments.iter().map(|a| json!({
                     "body": a.body,

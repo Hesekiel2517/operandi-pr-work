@@ -27,8 +27,18 @@ pub struct Surface {
     /// and Size factors are read (texture placement); the distances are
     /// scaled on the group's result.
     pub scale: [f64; 6],
-    /// The Node Material reaching this context (NM-11), if any.
+    /// The topmost Node Material showing in this context (NM-11), if any.
     pub node: Option<NodeUse>,
+    /// The Node Materials showing below it, bottom to top (GST-06).
+    pub under: Vec<NodeUse>,
+    /// What the layers above `node` cover of it, `None` without a graph.
+    pub cover: Option<Cover>,
+    /// The channels are one graph's with the layers above it, not the
+    /// whole surface's (`Fold::look`).
+    pub(super) alone: bool,
+    /// The graphs with the layers above them mixed in, for the renderer;
+    /// `None` when nothing covers a graph (`graph_stack.rs`).
+    pub stack: Option<std::sync::Arc<GraphStack>>,
     /// The value a texture bake takes from here (baked_value.rs).
     pub baked: Option<BakedValue>,
 }
@@ -70,7 +80,7 @@ impl Surface {
     pub fn get(&self, ch: Ch) -> &Expr {
         &self.channels[ch as usize]
     }
-    fn start() -> Self {
+    pub(super) fn start() -> Self {
         let m = MaterialChannels::default();
         Self {
             channels: Ch::ALL
@@ -87,6 +97,10 @@ impl Surface {
             subsurface_uses_diffuse: m.openpbr.subsurface_uses_diffuse,
             scale: [1.; 6],
             node: None,
+            under: Vec::new(),
+            cover: None,
+            alone: false,
+            stack: None,
             baked: None,
         }
     }
@@ -493,6 +507,34 @@ fn curve_value(
 
 /// A procedural texture's value and alpha: its pattern over the texture's
 /// placement, through its zones and per-cell variation.
+/// Bias, then Gain, of a value in 0..1 as the measured Weave takes them
+/// (LTL-61): 0.5 leaves it as it is, more Gain is more contrast.
+fn measured_bias_gain(mut v: Expr, bias: f64, gain: f64) -> Expr {
+    const EDGE: f64 = 1e-6;
+    let over = |a: Expr, b: Expr| Expr::mix(Mix::Divide, Expr::scalar(1.), a, b);
+    let line =
+        |v: Expr, k: f64, c: f64| Expr::plus(Expr::times(v, Expr::scalar(k)), Expr::scalar(c));
+    if bias != 0.5 {
+        // v / (k (1 - v) + 1)
+        let k = 1. / bias.clamp(EDGE, 1. - EDGE) - 2.;
+        v = over(v.clone(), line(v, -k, k + 1.));
+    }
+    if gain != 0.5 {
+        // Below the middle v / (k (1 - 2v) + 1), above it the same turned
+        // about the middle.
+        let k = 1. / (1. - gain.clamp(EDGE, 1. - EDGE)) - 2.;
+        let low = over(v.clone(), line(v.clone(), -2. * k, k + 1.));
+        let high = over(
+            line(v.clone(), -2. * k - 1., k),
+            line(v.clone(), -2. * k, k - 1.),
+        );
+        let upper = Expr::Facing(Box::new(Expr::plus(v, Expr::scalar(-0.5))), 0);
+        v = Expr::mix(Mix::Blend, upper, low, high);
+    }
+    v
+}
+
+/// A procedural texture's value and coverage.
 fn procedural_value(
     p: &crate::procedural::Procedural,
     color: bool,
@@ -532,6 +574,11 @@ fn procedural_value(
         }
     } else if z.bias == 0.5 && z.gain == 0.5 {
         raw
+    } else if matches!(
+        p.pattern,
+        crate::procedural::Pattern::Weave { measured: true, .. }
+    ) {
+        Expr::one_minus(measured_bias_gain(Expr::one_minus(raw), z.bias, z.gain))
     } else {
         Expr::BiasGain(Box::new(raw), z.bias, z.gain)
     };
@@ -605,17 +652,24 @@ fn texture_value(
     below: Below,
 ) -> Option<(Expr, Expr)> {
     // Group Scale (group extras §1): the layer's locator as if its Size
-    // were × Scale (or, for UV Map, its repeat counts ÷ Scale).
+    // were × Scale (or, for UV Map, its repeat counts ÷ Scale, LTL-130).
     let scaled: Option<Vec<crate::texture_locator::LocatorFrame>> = (!t.ignore_scale_group)
         .then(|| {
             let id = t.locator?;
             let frame = ctx.locators.iter().find(|f| f.id == id)?;
             let uv = frame.settings.reads_uvs();
             let k = below.state.scale[if uv { ScaleOf::Uv } else { ScaleOf::Size } as usize];
-            if k == 1. || k <= 0. || !k.is_finite() {
-                return None;
-            }
             let mut f = frame.clone();
+            // A pattern on measured UVs gets both: Scale 2 makes it 4 times
+            // as big (LTL-132).
+            let size = below.state.scale[ScaleOf::Size as usize];
+            let resized = uv && f.settings.measured && size > 0. && size.is_finite();
+            if resized {
+                f.size = f.size.map(|s| s * size);
+            }
+            if k <= 0. || !k.is_finite() || k == 1. {
+                return resized.then_some(vec![f]);
+            }
             if uv {
                 f.settings.repeat = f.settings.repeat.map(|r| r / k);
             } else {
@@ -625,15 +679,20 @@ fn texture_value(
             Some(vec![f])
         })
         .flatten();
+    let place = if matches!(t.source, TextureSource::ImageMap { .. }) {
+        Placement::of_picture
+    } else {
+        Placement::of
+    };
     let placement = match &scaled {
-        Some(frames) => Placement::of(
+        Some(frames) => place(
             t,
             &Context {
                 locators: frames,
                 ..ctx.clone()
             },
         ),
-        None => Placement::of(t, ctx),
+        None => place(t, ctx),
     };
     let (value, alpha) = match &t.source {
         TextureSource::Gradient(g) => gradient_value(g, t, color, below, ctx),
@@ -676,7 +735,7 @@ fn texture_value(
             image: Some(id),
             settings,
         } => {
-            // Solid: an image has no 3D form; the layer is transparent.
+            // A Solid from before the measurements shows no picture.
             let lookups = placement.image_lookups()?;
             let mut values = Vec::new();
             let mut alphas = Vec::new();
@@ -739,9 +798,10 @@ pub(crate) fn srgb_coverage(alpha: Expr) -> Expr {
 }
 
 /// An Image Map's value and coverage after its adjustments (G-05), in
-/// this order (provisional, ST-Q14): swizzle, alpha mode, per-channel
-/// invert, gamma, brightness, contrast, clamp; then, for scalar effects,
-/// the luminance mapped from Low (black) to High (white).
+/// this order: swizzle, alpha mode, gamma, per-channel invert, Low and
+/// High Value, contrast, brightness, clamp (LTL-33, 34, 94). Scalar effects
+/// take the luminance. Settings from before the measurements keep theirs
+/// (`adjusted_as_before`).
 fn image_value(lookup: ImageLookup, s: &ImageSettings, color: bool, below: &Below) -> (Expr, Expr) {
     let rgb = Expr::ImageColor(Box::new(lookup.clone()));
     let image_alpha = Expr::ImageAlpha(Box::new(lookup));
@@ -773,6 +833,50 @@ fn image_value(lookup: ImageLookup, s: &ImageSettings, color: bool, below: &Belo
             Expr::scalar(1.)
         }
     };
+    if s.measured {
+        c = gamma_corrected(c, s, below);
+        c = channels_inverted(c, s);
+        c = low_to_high(c, s, below);
+        c = contrasted(c, s, below);
+        let brightness = below.drive("texture.brightness");
+        if brightness.is_some() || s.brightness != 1. {
+            let b = brightness.unwrap_or(Expr::scalar(s.brightness));
+            c = Expr::plus(c, Expr::plus(b, Expr::scalar(-1.)));
+        }
+        c = clamped(c, s);
+        let value = if color { c } else { Expr::luma(c) };
+        return (value, alpha);
+    }
+    adjusted_as_before(c, alpha, s, color, below)
+}
+
+/// The adjustments of scenes saved before they were measured: invert,
+/// gamma, brightness (a multiplier), contrast, clamp; then Low and High
+/// Value on scalar effects only.
+fn adjusted_as_before(
+    mut c: Expr,
+    alpha: Expr,
+    s: &ImageSettings,
+    color: bool,
+    below: &Below,
+) -> (Expr, Expr) {
+    c = channels_inverted(c, s);
+    c = gamma_corrected(c, s, below);
+    // NE-03: Gamma, Brightness and Contrast may come from free nodes.
+    if let Some(b) = below.drive("texture.brightness") {
+        c = Expr::times(c, b);
+    } else if s.brightness != 1. {
+        c = Expr::times(c, Expr::scalar(s.brightness));
+    }
+    c = contrasted(c, s, below);
+    c = clamped(c, s);
+    if color {
+        return (c, alpha);
+    }
+    (low_to_high(Expr::luma(c), s, below), alpha)
+}
+
+fn channels_inverted(mut c: Expr, s: &ImageSettings) -> Expr {
     let flips = [s.invert_red, s.invert_green, s.invert_blue];
     if flips.iter().all(|&f| f) {
         c = Expr::one_minus(c);
@@ -787,10 +891,11 @@ fn image_value(lookup: ImageLookup, s: &ImageSettings, color: bool, below: &Belo
         );
         c = Expr::plus(c, Expr::times(m, away));
     }
-    // NE-03: Gamma, Brightness and Contrast may come from free nodes.
+    c
+}
+
+fn gamma_corrected(mut c: Expr, s: &ImageSettings, below: &Below) -> Expr {
     let gamma = below.drive("texture.gamma");
-    let brightness = below.drive("texture.brightness");
-    let contrast = below.drive("texture.contrast");
     // Gamma brightens above 1, as a display gamma does.
     if let Some(g) = gamma {
         use crate::shader_func::{Func, MathOp};
@@ -803,24 +908,29 @@ fn image_value(lookup: ImageLookup, s: &ImageSettings, color: bool, below: &Belo
     } else if s.gamma > 0. {
         c = Expr::gamma(c, 1. / s.gamma);
     }
-    if let Some(b) = brightness {
-        c = Expr::times(c, b);
-    } else if s.brightness != 1. {
-        c = Expr::times(c, Expr::scalar(s.brightness));
-    }
+    c
+}
+
+fn contrasted(mut c: Expr, s: &ImageSettings, below: &Below) -> Expr {
+    let contrast = below.drive("texture.contrast");
     if contrast.is_some() || s.contrast != 1. {
         let k = contrast.unwrap_or(Expr::scalar(s.contrast));
         let centred = Expr::mix(Mix::Subtract, Expr::scalar(1.), c, Expr::scalar(0.5));
         c = Expr::plus(Expr::times(centred, k), Expr::scalar(0.5));
     }
+    c
+}
+
+fn clamped(mut c: Expr, s: &ImageSettings) -> Expr {
     if s.clamp {
         let low = Expr::mix(Mix::Lighten, Expr::scalar(1.), c, Expr::scalar(0.));
         c = Expr::mix(Mix::Darken, Expr::scalar(1.), low, Expr::scalar(1.));
     }
-    if color {
-        return (c, alpha);
-    }
-    let mut v = Expr::luma(c);
+    c
+}
+
+/// Black to Low Value, white to High Value.
+fn low_to_high(mut v: Expr, s: &ImageSettings, below: &Below) -> Expr {
     let low = below.drive("texture.low_value");
     let high = below.drive("texture.high_value");
     if low.is_some() || high.is_some() {
@@ -835,7 +945,7 @@ fn image_value(lookup: ImageLookup, s: &ImageSettings, color: bool, below: &Belo
             Expr::scalar(s.low_value),
         );
     }
-    (v, alpha)
+    v
 }
 
 /// Redoes the texture layer just folded, `prev`, with its value adjusted by
@@ -926,7 +1036,8 @@ impl ShaderTree {
     pub fn evaluate(&self, ctx: &Context) -> Surface {
         let mut left_out = self.above_winning_shader(ctx);
         left_out.extend(self.over_baked(ctx));
-        let mut surface = self.fold(None, Surface::start(), ctx, &left_out);
+        let mut surface = self.fold(None, Surface::start(), ctx, &Fold::plain(&left_out));
+        self.stack_graphs(ctx, &left_out, &mut surface);
         surface.baked = self.baked_value();
         surface
     }
@@ -934,7 +1045,7 @@ impl ShaderTree {
     /// Fold viewport material values and resolve the Curvature layer opt-in.
     pub fn evaluate_for_viewport(&self, ctx: &Context) -> Surface {
         let above = self.above_winning_shader(ctx);
-        let mut surface = self.fold(None, Surface::start(), ctx, &above);
+        let mut surface = self.fold(None, Surface::start(), ctx, &Fold::plain(&above));
         surface.viewport_curvature = self.nodes.iter().any(|node| {
             matches!(
                 &node.kind,
@@ -949,6 +1060,16 @@ impl ShaderTree {
     /// Whether the topmost Material that reaches a polygon is Double Sided.
     /// Only texture bakes from other meshes ask: renders show both sides.
     pub fn double_sided(&self, ctx: &Context) -> bool {
+        self.top_material(ctx).is_some_and(|m| m.double_sided)
+    }
+
+    /// Whether Section Cuts cut a polygon: Clip Enable of the topmost
+    /// Material that reaches it.
+    pub fn clip_enable(&self, ctx: &Context) -> bool {
+        self.top_material(ctx).is_none_or(|m| m.more.clip_enable)
+    }
+
+    fn top_material(&self, ctx: &Context) -> Option<&MaterialChannels> {
         let above = self.above_winning_shader(ctx);
         self.rows(&|_| false)
             .into_iter()
@@ -956,11 +1077,10 @@ impl ShaderTree {
                 NodeKind::Material(m)
                     if !above.contains(&node.id) && self.layer_reaches(node.id, ctx) =>
                 {
-                    Some(m.double_sided)
+                    Some(&**m)
                 }
                 _ => None,
             })
-            .unwrap_or_default()
     }
 
     /// Whether layer `id` and everything around it is on and reaches a
@@ -1010,7 +1130,6 @@ impl ShaderTree {
     /// layers below it count. Masks keep working wherever they sit, and
     /// Groups/Folders still blend what they hold below the shader.
     pub(super) fn above_winning_shader(&self, ctx: &Context) -> std::collections::HashSet<NodeId> {
-        let rows = self.rows(&|_| false);
         // A shader applies when it and every layer around it are enabled
         // and every Material Group around it matches.
         let applies = |id: NodeId| {
@@ -1031,34 +1150,33 @@ impl ShaderTree {
             }
             false
         };
-        let Some(top) = rows
-            .iter()
-            .position(|(n, _)| matches!(n.kind, NodeKind::Shader(_)) && applies(n.id))
-        else {
-            return Default::default();
-        };
-        rows[..top]
-            .iter()
-            .filter(|(n, _)| match &n.kind {
+        // Stops at the shader, usually the top row: this runs for every
+        // material whenever one changes.
+        let mut above = std::collections::HashSet::new();
+        for (n, _) in self.walk(|_| false) {
+            let surfaces = match &n.kind {
+                NodeKind::Shader(_) if applies(n.id) => return above,
                 NodeKind::Material(_) | NodeKind::NodeMaterial(_) => true,
                 NodeKind::Texture(t) => !matches!(
                     t.effect,
                     TextureEffect::LayerMask | TextureEffect::GroupMask
                 ),
                 _ => false,
-            })
-            .map(|(n, _)| n.id)
-            .collect()
+            };
+            if surfaces {
+                above.insert(n.id);
+            }
+        }
+        Default::default()
     }
 
-    /// Folds `parent`'s children bottom to top onto `state`, leaving out
-    /// the layers in `skip`.
-    fn fold(
+    /// Folds `parent`'s children bottom to top onto `state`, as `how` says.
+    pub(super) fn fold(
         &self,
         parent: Option<NodeId>,
         mut state: Surface,
         ctx: &Context,
-        skip: &std::collections::HashSet<NodeId>,
+        how: &Fold,
     ) -> Surface {
         let children: Vec<_> = self.children(parent).collect();
         // A Layer Mask waiting for the layer directly above it.
@@ -1073,7 +1191,7 @@ impl ShaderTree {
             let drives = self.texture_drives(node);
             let layer = &node.layer;
             let mask = pending.take();
-            if skip.contains(&node.id) {
+            if how.skip.contains(&node.id) {
                 continue;
             }
             let coverage = |extra: Expr| {
@@ -1104,27 +1222,9 @@ impl ShaderTree {
                     self.fold_node_input(t, layer, ctx, &drives, &mut state, &coverage);
                 }
                 NodeKind::NodeMaterial(m) => {
-                    let Some(g) = m.graph.and_then(|g| self.node_graphs.get(g)) else {
-                        continue;
-                    };
-                    // Unknown nodes (NM-03) don't render: the layers below show.
-                    if !g.unsupported().is_empty() {
-                        continue;
+                    if let Some(used) = self.node_use(node.id, m, coverage(Expr::scalar(1.))) {
+                        state.show_graph(used, how);
                     }
-                    // Only the topmost Node Material in a context renders
-                    // (provisional, NM-Q05).
-                    state.node = Some(NodeUse {
-                        layer: node.id,
-                        graph: g.id,
-                        coverage: coverage(Expr::scalar(1.)),
-                        values: g
-                            .material
-                            .exposed
-                            .iter()
-                            .map(|e| (e.name.clone(), ShaderTree::exposed_value(m, e)))
-                            .collect(),
-                        drivers: Vec::new(),
-                    });
                 }
                 NodeKind::Texture(t) => match t.effect {
                     TextureEffect::LayerMask => {
@@ -1146,6 +1246,7 @@ impl ShaderTree {
                     // hard cut where its alpha is below 50 % (SQ-1).
                     TextureEffect::Rgba => {
                         fold_rgba(t, layer, ctx, &drives, &mut state, &coverage);
+                        state.cover_graph(&coverage(Expr::scalar(1.)), false);
                     }
                     effect => {
                         let Some(ch) = Ch::of_effect(effect) else {
@@ -1164,6 +1265,9 @@ impl ShaderTree {
                         let i = ch as usize;
                         let below = std::mem::replace(&mut state.channels[i], Expr::scalar(0.));
                         let cov = coverage(a);
+                        if ch.shows() {
+                            state.cover_graph(&cov, false);
+                        }
                         last = Some(Folded {
                             ch,
                             below: below.clone(),
@@ -1175,25 +1279,7 @@ impl ShaderTree {
                     }
                 },
                 NodeKind::Material(m) => {
-                    let c = coverage(Expr::scalar(1.));
-                    for ch in Ch::ALL {
-                        if ch.is_texture_only() {
-                            continue;
-                        }
-                        let i = ch as usize;
-                        let below = std::mem::replace(&mut state.channels[i], Expr::scalar(0.));
-                        // NE-03: a wire from a free node drives the channel;
-                        // the layer's own value stays stored.
-                        let value = self
-                            .driven_value(node.id, ch)
-                            .unwrap_or_else(|| Expr::Const(material_value(m, ch)));
-                        state.channels[i] = blend(layer.blend, below, value, c.clone());
-                    }
-                    state.shading_model = m.shading_model;
-                    state.match_specular = m.match_specular;
-                    state.use_refractive_index = m.more.use_refractive_index;
-                    state.thin_walled = m.openpbr.thin_walled;
-                    state.subsurface_uses_diffuse = m.openpbr.subsurface_uses_diffuse;
+                    self.fold_material(node.id, m, layer, &mut state, coverage(Expr::scalar(1.)));
                 }
                 NodeKind::Shader(s) => {
                     // Topmost applicable shader wins (§8 item 8), section
@@ -1217,11 +1303,69 @@ impl ShaderTree {
                     {
                         continue;
                     }
-                    self.fold_group(node, ctx, skip, &mut state, &coverage);
+                    self.fold_group(node, ctx, how, &mut state, &coverage);
                 }
             }
         }
         state
+    }
+
+    /// Folds Material layer `m` over every channel it has.
+    fn fold_material(
+        &self,
+        id: NodeId,
+        m: &MaterialChannels,
+        layer: &crate::shader_tree::Layer,
+        state: &mut Surface,
+        c: Expr,
+    ) {
+        state.rescale_specular(m.shading_model);
+        state.cover_graph(&c, true);
+        for ch in Ch::ALL {
+            if ch.is_texture_only() {
+                continue;
+            }
+            let i = ch as usize;
+            let below = std::mem::replace(&mut state.channels[i], Expr::scalar(0.));
+            // NE-03: a wire from a free node drives the channel;
+            // the layer's own value stays stored.
+            let value = self
+                .driven_value(id, ch)
+                .unwrap_or_else(|| Expr::Const(material_value(m, ch)));
+            state.channels[i] = blend(layer.blend, below, value, c.clone());
+        }
+        state.shading_model = m.shading_model;
+        state.match_specular = m.match_specular;
+        state.use_refractive_index = m.more.use_refractive_index;
+        state.thin_walled = m.openpbr.thin_walled;
+        state.subsurface_uses_diffuse = m.openpbr.subsurface_uses_diffuse;
+    }
+
+    /// Node Material layer `layer` as it covers the surface; `None` when it
+    /// shows nothing, so the one below stays.
+    fn node_use(
+        &self,
+        layer: NodeId,
+        m: &crate::shader_tree::NodeMaterialLayer,
+        coverage: Expr,
+    ) -> Option<NodeUse> {
+        let g = self.node_graphs.get(m.graph?)?;
+        // Unknown nodes (NM-03) don't render: the layers below show.
+        if !g.unsupported().is_empty() || coverage == Expr::scalar(0.) {
+            return None;
+        }
+        Some(NodeUse {
+            layer,
+            graph: g.id,
+            coverage,
+            values: g
+                .material
+                .exposed
+                .iter()
+                .map(|e| (e.name.clone(), ShaderTree::exposed_value(m, e)))
+                .collect(),
+            drivers: Vec::new(),
+        })
     }
 
     /// Folds what is inside group or folder `node` as one layer over every
@@ -1230,7 +1374,7 @@ impl ShaderTree {
         &self,
         node: &crate::shader_tree::Node,
         ctx: &Context,
-        skip: &std::collections::HashSet<NodeId>,
+        how: &Fold,
         state: &mut Surface,
         coverage: &dyn Fn(Expr) -> Expr,
     ) {
@@ -1254,7 +1398,7 @@ impl ShaderTree {
                 }
             }
         }
-        let mut inner = self.fold(Some(node.id), start, ctx, skip);
+        let mut inner = self.fold(Some(node.id), start, ctx, how);
         // The material distances of the surfaces in the group
         // (group extras §1), wherever their material sits.
         if let NodeKind::Group(g) = &node.kind
@@ -1270,46 +1414,29 @@ impl ShaderTree {
                 if on {
                     let i = ch as usize;
                     let v = std::mem::replace(&mut inner.channels[i], Expr::scalar(0.));
-                    inner.channels[i] = Expr::times(v, Expr::scalar(sc.scale));
+                    let scale = inner.material_scale(ch, sc.scale);
+                    inner.channels[i] = Expr::times(v, scale);
                 }
             }
         }
-        // The group acts as one layer over every channel (§8 item 7).
+        // The group acts as one layer over every channel (§8 item 7); a
+        // graph shown alone from inside it isn't mixed with what lies
+        // under the group: its coverage does that.
         let c = coverage(group_mask);
-        for (i, value) in inner.channels.into_iter().enumerate() {
+        let alone = inner.shows_alone() && !state.shows_alone();
+        for (i, value) in std::mem::take(&mut inner.channels).into_iter().enumerate() {
             let below = std::mem::replace(&mut state.channels[i], Expr::scalar(0.));
-            state.channels[i] = blend(layer.blend, below, value, c.clone());
+            state.channels[i] = if alone {
+                value
+            } else {
+                blend(layer.blend, below, value, c.clone())
+            };
         }
         if inner.shader != state.shader || inner.shader_mask != state.shader_mask {
-            state.shader = inner.shader;
-            state.shader_mask = inner.shader_mask;
+            state.shader = inner.shader.clone();
+            state.shader_mask = inner.shader_mask.take();
         }
-        // A Node Material inside the group is covered by the
-        // group like any channel; drivers of one from below the
-        // group blend by it too.
-        match (inner.node, &mut state.node) {
-            (Some(mut n), Some(outer)) if n.layer == outer.layer => {
-                for (name, e) in n.drivers.drain(..) {
-                    let under = outer.driver(&name).cloned();
-                    let under = under.unwrap_or_else(|| {
-                        let v = outer.values.get(&name).cloned().unwrap_or_default();
-                        if v.len() >= 3 {
-                            Expr::Const([v[0], v[1], v[2]])
-                        } else {
-                            Expr::scalar(v.first().copied().unwrap_or(0.))
-                        }
-                    });
-                    let value = blend(BlendMode::Normal, under, e, c.clone());
-                    outer.drivers.retain(|(x, _)| *x != name);
-                    outer.drivers.push((name, value));
-                }
-            }
-            (Some(mut n), _) => {
-                n.coverage = Expr::times(n.coverage, c.clone());
-                state.node = Some(n);
-            }
-            (None, _) => {}
-        }
+        state.take_graphs(&mut inner, &c, alone);
         state.shading_model = inner.shading_model;
         state.match_specular = inner.match_specular;
         state.use_refractive_index = inner.use_refractive_index;
@@ -1397,3 +1524,7 @@ impl ShaderTree {
         m
     }
 }
+
+#[cfg(test)]
+#[path = "measured_tests.rs"]
+mod measured_tests;

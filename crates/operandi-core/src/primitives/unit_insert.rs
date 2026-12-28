@@ -29,6 +29,22 @@ impl UnitShape {
     }
 }
 
+impl Scene {
+    /// The empty mesh item a Shift-click fills with a unit shape: named
+    /// after the shape and numbered (PCL-20), directly before the item picked
+    /// first and under the same parent, or last with nothing selected
+    /// (PCL-21, PCL-22f). Its own position, rotation and scale stay 0, 0, 1:
+    /// the caller maps the shape's points into it, so it shows at world size
+    /// under any parent (PCL-23).
+    pub(crate) fn new_unit_mesh(&mut self, shape: &str) -> Result<()> {
+        let anchor = self.picked_items().first().copied();
+        let render_camera = self.render_camera();
+        self.new_mesh_named(Some(self.free_name(shape)))?;
+        self.place_last_item(anchor, true, render_camera);
+        Ok(())
+    }
+}
+
 impl Editor {
     /// The unit shape's geometry: the tool's reset shape, whatever its
     /// last-used settings (unit-primitive-2026-11-05 rules 9 and 11).
@@ -61,8 +77,7 @@ impl Editor {
                 return Err("Scene item/identity budget exhausted".into());
             }
             scene.next_id = next;
-            scene.new_mesh()?;
-            scene.active_mut().ok_or("Missing new mesh")?.name = name.into();
+            scene.new_unit_mesh(name)?;
         } else {
             // PNM-02..04, PNM-D1: the last selected mesh, else a new one,
             // in this same step.
@@ -77,14 +92,13 @@ impl Editor {
         if !item.is_mesh() {
             return Err(LOCATOR_NO_GEOMETRY.into());
         }
-        if !scene.shows(item) {
+        if destination == UnitDestination::ExistingMesh && !scene.shows(item) {
             return Err(format!(
                 "Unit {name} needs one visible mesh; Shift-click makes a new mesh"
             ));
         }
         let item_id = item.id;
-        let geometry = crate::user_defaults::primitive_symmetry(self.active_symmetry())
-            .doubled(scene.mesh_from_workplane(self.unit_shape_geometry(shape)?))?;
+        let geometry = self.new_shape_in_world(&scene, self.unit_shape_geometry(shape)?)?;
         // At the work plane's centre (WPT-11, WPT-14), mapped into a moved mesh's local space
         // (provisional, PRIM-MOVED-Q01).
         let geometry = scene.mesh_world_to_local(item_id, geometry)?;

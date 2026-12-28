@@ -341,7 +341,7 @@ meshes (e.g. a sphere and a cube), one selected.
 | UAS-G07 Selection | Input > Selection: Point Size 8 in Vertex mode: dots are clearly bigger and easier to click. Rollovers None: nothing lights up under the pointer. Hit Size 3: a click must land right on a point or edge. Initial Selection Type Edges, quit and relaunch: the new scene starts in Edges. Polygon Selection Frontface & Backface: a lasso across a solid cube picks back polygons too. Allow Partial on, relaunch: the lasso's Partial toggle starts on. |
 | UAS-G08 Tool Handles | Display > Tool Handles with Move active: Handle Scale 2 doubles the arrows; Line Width 6 makes them thick; Selected Tool Handles Invisible removes them (the tool still works from its properties). |
 | UAS-G09 Units | Input > Distance Units: Default Unit mm, open Cube: sizes show as 1000 mm; type 250 in Size X: the cube is a quarter metre. English: 42 inches shows 3' 6"; typing 2 ft works. Back to SI m: fields show metres again. |
-| UAS-G10 Grid and Fit | Grid Type Fixed, Size 250 mm: grid squares stay 250 mm while zooming in; zoom far out and the grid coarsens instead of crowding. Fit Factor 1: Fit makes the cube nearly touch the view's top and bottom; 3 leaves a wide margin. |
+| UAS-G10 Grid and Fit | Grid Type Fixed, Size 250 mm: grid squares stay 250 mm while zooming in; zoom far out and the grid coarsens instead of crowding. Fit Factor (Display page) 1: Fit makes the cube nearly touch the view's top and bottom; 3 leaves a wide margin. |
 | UAS-G11 Overlays and defaults | Display > 3D Information Overlays, all on: the lower left of the view lists the selection count, polygons drawn (grows when you Tab to subdivide), grid size, polygon type and the tool. Defaults > Tool Settings: component center Selection, then File > New: the action centre shows Selection. Scene Save/Export: Author and Copyright, export glTF: open the .gltf in a text editor and find both under "asset". |
 
 ## Multiple open scenes (2026-11-04)
@@ -524,7 +524,7 @@ Cube, Polygon mode, one polygon selected, mouse over the viewport.
 | MB-G06 Typing | Click into the command field, hold Option: the buttons still swap. |
 | MB-G07 App switch | Hold Option, Cmd-Tab away, let go there, come back: buttons show their normal labels. |
 | MB-G08 Bounds/Boundary | Select two neighbouring polygons of a cube. Shift-click Edges: 6 outline edges, Edges mode. Select one other edge, back to Polygons, Ctrl-click Edges: that edge stays, the 6 are added. |
-| MB-G09 Primitives | Create tab. Hold Shift: every primitive cell shows "Item", tooltip "Cube Item"; Shift-click Cube: a new 1 m cube item, no drag. Hold Control: "Unit"; Control-click Sphere: a 1 m sphere in the current mesh. Press Cone with Shift, let go of Shift before the mouse: still a Cone item. |
+| MB-G09 Primitives | Create tab. Hold Shift: every primitive cell shows the mesh cube badge, tooltip "Cube Item"; Shift-click Cube: a new 1 m cube item, no drag. Hold Control: the ruler badge; Control-click Sphere: a 1 m sphere in the current mesh. Press Cone with Shift, let go of Shift before the mouse: still a Cone item. |
 | MB-G10 Primitives while typing | Click into the command field, hold Shift: the cells still show "Item". |
 ## Set Material dialog (2026-11-04)
 

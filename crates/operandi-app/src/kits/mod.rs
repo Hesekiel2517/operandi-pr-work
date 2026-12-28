@@ -3,16 +3,16 @@
 //! `crate::<module>` paths still work.
 
 pub(crate) mod kit_changes;
-#[cfg(test)]
+#[cfg(all(test, feature = "python"))]
 pub(crate) mod kit_changes_tests;
 pub(crate) mod kit_command_dialog;
-#[cfg(test)]
+#[cfg(all(test, feature = "python"))]
 pub(crate) mod kit_command_dialog_tests;
 pub(crate) mod kit_command_run;
 #[cfg(test)]
 pub(crate) mod kit_command_run_tests;
 pub(crate) mod kit_command_state;
-#[cfg(test)]
+#[cfg(all(test, feature = "python"))]
 pub(crate) mod kit_command_state_tests;
 pub(crate) mod kit_commands;
 #[cfg(test)]
@@ -49,8 +49,9 @@ pub(crate) mod kit_setting_page;
 pub(crate) mod kit_setting_page_tests;
 pub(crate) mod kit_shared_frame;
 pub(crate) mod kit_stack;
+pub(crate) mod kit_state_changes;
 pub(crate) mod kit_tool_commands;
-#[cfg(test)]
+#[cfg(all(test, feature = "python"))]
 pub(crate) mod kit_tutorial_tests;
 pub(crate) mod kit_ui;
 pub(crate) mod kit_view;

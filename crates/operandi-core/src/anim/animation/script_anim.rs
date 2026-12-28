@@ -175,7 +175,11 @@ impl Editor {
             for (name, channel) in change.channels {
                 let key = ChannelKey::new(id, &name);
                 match channel {
-                    Some(c) => {
+                    Some(mut c) => {
+                        // A script reads the active action layer's own keys
+                        // (AL-13), so it writes those too.
+                        let was = anim.channels.get(&key);
+                        c.curve.mix = was.and_then(|was| was.curve.mix.clone());
                         anim.channels.insert(key, c);
                     }
                     None => {

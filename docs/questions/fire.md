@@ -39,3 +39,22 @@
   behaviour is measured. Not covered: a speed that changes with how rich
   the fuel is, the wind or the pressure, or flame that runs over solid
   surfaces (only fuel in the air burns on).
+- **PHYS-Q80 (open).** Flame Core, beyond the handoff spec and beyond
+  Modo (Leo asked for a candle with a blue base, 2026-12-26): a VDB
+  Volume's **Flame Core** (`Volume::core`, 0 to 1, 0 off) and **Core
+  Color** (`Volume::core_color`, linear RGB, default 0.1, 0.2, 0.8). The
+  fire's colour (the flat colour and blackbody mix) turns Core Color over
+  the top `core` of the file's whole hot range (smoothstep from
+  `high - core × span` to `high`), not of Temp Min..Max, so a lowered Temp
+  Max lets the flame's body glow fully while only its hottest part turns
+  the core colour; brightness keeps following Temp Min..Max (k²), so a
+  darker Core Color also glows less. A simulated domain shows its fire from the
+  flame grid (fuel burned a second), which is highest where fuel burns
+  hardest, so the core lands at a candle's base or a burner's cone. Same
+  rule in the viewport shader and in Cycles (a smoothstep Map Range and a
+  Mix Color after the blackbody mix; ABI 52). Saved only when set
+  (`scene-features/flame_core.feature`). Name, rule and default colour
+  are Operandi's own; no reference behaviour is measured. Not covered:
+  the blue of real flames comes from burning chemistry at the flame's lean
+  edge, not from how hard it burns; a separate soot or reaction grid would
+  model it better.

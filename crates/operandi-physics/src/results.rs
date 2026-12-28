@@ -14,6 +14,8 @@ use crate::setup::{BodyId, Pose, Vec3, Velocity};
 pub struct BodyState {
     pub id: BodyId,
     pub pose: Pose,
+    /// `linear` is the centre of mass's for a dynamic body, and the origin's
+    /// for an animated one, which turns about it.
     pub velocity: Velocity,
     pub asleep: bool,
 }
@@ -51,6 +53,11 @@ pub struct FrameState {
     /// without any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub whitewaters: Vec<crate::whitewater::WhitewaterFrame>,
+    /// Every world on the common solver interface at the end of this
+    /// frame (solver_world.rs), in the order they step; empty without
+    /// any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub worlds: Vec<crate::solver_world::WorldFrame>,
     /// Every body whose shape changes (reshape.rs) at the end of this
     /// frame, in body order; empty without any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

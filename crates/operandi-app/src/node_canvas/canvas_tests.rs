@@ -688,3 +688,59 @@ fn a_dropped_move_is_drawn_where_it_landed_on_its_last_frame() {
     let geo = with_dropped(ScreenGeometry::new(&model, &style, &at(1.)), &cancelled);
     assert_eq!(geo.rect(&BoxId::new("a")).unwrap().min, pos2(0., 0.));
 }
+
+#[test]
+fn ng467_a_wire_starts_and_ends_on_a_pinned_boxs_ports_where_they_are_drawn() {
+    // The left port column couldn't be dragged from (Sylvain's QA,
+    // 2026-12-28): a press looked for its ports where the box would sit
+    // unpinned.
+    let ctx = Context::default();
+    let held = Rect::from_min_max(pos2(20., 420.), pos2(140., 480.));
+    let out = pos2(held.max.x, held.min.y + 30.);
+    let mut model = editable();
+    let mut p = port("out", Side::Output, 30.);
+    p.drag = super::model::PortDrag::StartWire;
+    model.boxes[2].ports.push(p);
+    let mut level = Level::new(model);
+    level.pinned = Some((BoxId::new("c"), held));
+    level.drag(&ctx, out, B_IN);
+    let [CanvasEvent::WireDropped { from, drop, .. }] = level.events.as_slice() else {
+        panic!("{:?}", level.events);
+    };
+    assert_eq!(*from, PortRef::new("c", "out", Side::Output));
+    assert_ne!(*drop, WireDrop::Empty);
+    level.events.clear();
+    level.drag(&ctx, A_OUT, pos2(held.min.x, held.min.y + 30.));
+    let [CanvasEvent::WireDropped { drop, .. }] = level.events.as_slice() else {
+        panic!("{:?}", level.events);
+    };
+    assert_ne!(*drop, WireDrop::Empty, "on the pinned box's input");
+}
+
+#[test]
+fn ng467_a_node_behind_a_pinned_boxs_bank_cant_be_pointed_at() {
+    // A wire let go on the right port column went to a step that had
+    // passed behind it (Sylvain's QA, 2026-12-28).
+    let ctx = Context::default();
+    let mut model = editable();
+    model.boxes[2].display = super::model::Display::Frame;
+    let mut level = Level::new(model);
+    level.pinned = Some((
+        BoxId::new("c"),
+        Rect::from_min_max(B_IN - vec2(20., 200.), B_IN + vec2(400., 200.)),
+    ));
+    let inside = B_IN + vec2(2., 0.);
+    // egui hovers nothing on a canvas's first frame.
+    level.move_to(&ctx, EMPTY);
+    let open = level.move_to(&ctx, inside).unwrap().hover;
+    assert_eq!(open.port.map(|p| p.node), Some(BoxId::new("b")), "no bank");
+    level.model.boxes[2].banks = Some(super::model::Banks {
+        depth: [60., 0.],
+        ..Default::default()
+    });
+    let covered = level.move_to(&ctx, inside).unwrap().hover;
+    assert_eq!((covered.port, covered.node), (None, None));
+    // The rest of the page, inside the box but off its bank, is as before.
+    let past = level.move_to(&ctx, B_IN + vec2(50., 0.)).unwrap().hover;
+    assert_eq!(past.node, Some(BoxId::new("b")));
+}

@@ -251,10 +251,13 @@ compatibility warning; the current build passes. Milestone 1 had no authored uns
 | core-graphics-types | 0.1.3 | MIT OR Apache-2.0 | [source](https://github.com/servo/core-foundation-rs) |
 | core-graphics-types | 0.2.0 | MIT OR Apache-2.0 | [source](https://github.com/servo/core-foundation-rs) |
 | core_maths | 0.1.1 | MIT | [source](https://github.com/robertbastian/core_maths) |
+| coreaudio-rs | 0.14.2 | MIT OR Apache-2.0 | [source](https://github.com/RustAudio/coreaudio-rs) |
+| cpal | 0.18.2 | Apache-2.0 | [source](https://github.com/RustAudio/cpal) |
 | crc32fast | 1.5.3 | MIT OR Apache-2.0 | [source](https://github.com/srijs/rust-crc32fast) |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 | [source](https://github.com/crossbeam-rs/crossbeam) |
 | crunchy | 0.2.4 | MIT | [source](https://github.com/eira-fransham/crunchy) |
 | cursor-icon | 1.2.0 | MIT OR Apache-2.0 OR Zlib | [source](https://github.com/rust-windowing/cursor-icon) |
+| dasp_sample | 0.11.0 | MIT OR Apache-2.0 | [source](https://github.com/rustaudio/sample) |
 | dispatch | 0.2.0 | MIT | [source](http://github.com/SSheldon/rust-dispatch) |
 | dispatch2 | 0.3.1 | Zlib OR Apache-2.0 OR MIT | [source](https://github.com/madsmtm/objc2) |
 | displaydoc | 0.2.7 | MIT OR Apache-2.0 | [source](https://github.com/yaahc/displaydoc) |
@@ -326,6 +329,7 @@ compatibility warning; the current build passes. Milestone 1 had no authored uns
 | hex | 0.4.3 | MIT OR Apache-2.0 | [source](https://github.com/KokaKiwi/rust-hex) |
 | hexf-parse | 0.2.1 | CC0-1.0 | [source](https://github.com/lifthrasiir/hexf) |
 | hidapi | 2.6.7 | MIT | [source](https://github.com/ruabmbua/hidapi-rs) |
+| hound | 3.5.1 | Apache-2.0 | [source](https://github.com/ruuda/hound) |
 | icu_collections | 2.3.0 | Unicode-3.0 | [source](https://github.com/unicode-org/icu4x) |
 | icu_locale_core | 2.3.0 | Unicode-3.0 | [source](https://github.com/unicode-org/icu4x) |
 | icu_normalizer | 2.3.0 | Unicode-3.0 | [source](https://github.com/unicode-org/icu4x) |
@@ -360,6 +364,7 @@ compatibility warning; the current build passes. Milestone 1 had no authored uns
 | litrs | 1.0.1 | MIT OR Apache-2.0 | [source](https://github.com/LukasKalbertodt/litrs) |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 | [source](https://github.com/Amanieu/parking_lot) |
 | log | 0.4.34 | MIT OR Apache-2.0 | [source](https://github.com/rust-lang/log) |
+| mach2 | 0.6.0 | BSD-2-Clause OR MIT OR Apache-2.0 | [source](https://github.com/JohnTitor/mach2) |
 | malloc_buf | 0.0.6 | MIT | [source](https://github.com/SSheldon/malloc_buf) |
 | md5 | 0.8.1 | Apache-2.0 OR MIT | [source](https://github.com/stainless-steel/md5) |
 | memchr | 2.8.3 | Unlicense OR MIT | [source](https://github.com/BurntSushi/memchr) |
@@ -385,8 +390,11 @@ compatibility warning; the current build passes. Milestone 1 had no authored uns
 | objc2 | 0.6.5 | MIT | [source](https://github.com/madsmtm/objc2) |
 | objc2-app-kit | 0.2.2 | MIT | [source](https://github.com/madsmtm/objc2) |
 | objc2-app-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT | [source](https://github.com/madsmtm/objc2) |
+| objc2-audio-toolbox | 0.3.2 | Zlib OR Apache-2.0 OR MIT | [source](https://github.com/madsmtm/objc2) |
 | objc2-cloud-kit | 0.2.2 | MIT | [source](https://github.com/madsmtm/objc2) |
 | objc2-contacts | 0.2.2 | MIT | [source](https://github.com/madsmtm/objc2) |
+| objc2-core-audio | 0.3.2 | Zlib OR Apache-2.0 OR MIT | [source](https://github.com/madsmtm/objc2) |
+| objc2-core-audio-types | 0.3.2 | Zlib OR Apache-2.0 OR MIT | [source](https://github.com/madsmtm/objc2) |
 | objc2-core-data | 0.2.2 | MIT | [source](https://github.com/madsmtm/objc2) |
 | objc2-core-foundation | 0.3.2 | Zlib OR Apache-2.0 OR MIT | [source](https://github.com/madsmtm/objc2) |
 | objc2-core-graphics | 0.3.2 | Zlib OR Apache-2.0 OR MIT | [source](https://github.com/madsmtm/objc2) |
@@ -776,6 +784,20 @@ Exact versions are in Cargo.lock.
 FBX, Alembic and PLY (2026-11-11, branch fbx-abc-ply). Licences checked
 upstream that day; all are permissive and compatible with GPL v3.
 
+- The timeline's sound (`anim/timeline_audio.rs`): `hound` 3.5.1
+  (Apache-2.0, Ruud van Asseldonk; github.com/ruuda/hound), to read WAV
+  files. No dependencies of its own. License text:
+  `docs/licenses/hound-3.5.1`.
+- Playing it (`operandi-app` `anim/sound/`): on macOS and Windows `cpal`
+  0.18.2 (Apache-2.0, the CPAL contributors; github.com/RustAudio/cpal)
+  without its optional features, for the system's default sound output. New
+  with it on macOS: `coreaudio-rs`, `dasp_sample`, `mach2` and three `objc2`
+  system bindings; on Windows only `dasp_sample`. Cargo.lock also lists
+  `alsa`, `alsa-sys`, `num-derive` and `objc2-avf-audio`, which only other
+  systems' builds of cpal use; Operandi never builds them. On Linux the
+  system's own ALSA library (LGPL-2.1-or-later) is loaded when a sound first
+  plays, through libloading 0.8.9, already in the tree; it isn't bundled, and
+  Operandi builds and starts without it.
 - FBX import: `ufbx` 0.11.5 (MIT OR Unlicense, Samuli Raivio;
   github.com/ufbx/ufbx and github.com/ufbx/ufbx-rust). The crate bundles
   ufbx.c and compiles it with `cc`, already in the tree. ufbx only reads,
@@ -879,7 +901,7 @@ at commit `3eb35f85996baa6c1b2e19bf297b22745c85e321` (2026-10-26, 5.3.0
 alpha), pinned in `scripts/build-cycles.sh`, with Operandi's changes in
 `crates/operandi-cycles/cycles/patches/` (each file says what it changes
 and why; Apache-2.0 §4(b): changed files carry an "Operandi:" comment).
-These include caustics-only lights and the viewport memory reservation after GPU kernels load.
+These include caustics-only lights, the viewport memory reservation after GPU kernels load, and Metal kernels shared safely between renders.
 `crates/operandi-cycles`
 links it only when built with `--features cycles`; default builds contain
 none of it. Its licence, contributor list and the licences of the parts
@@ -916,7 +938,10 @@ textures; the Perlin part is BSD-3-Clause, from Open Shading Language via
 Cycles' `noise.h`), `shader_func.rs` (Math, Vector Math, colour blends,
 Map Range, Mapping, Fresnel...) and their WGSL twin `shader_func.wgsl`,
 and `cycles_voronoi.rs`/`.wgsl` (the Voronoi texture, MIT after Inigo
-Quilez, plus Apache-2.0 hashes).
+Quilez, plus Apache-2.0 hashes). `materialx/from_cycles/textures.rs` writes
+the Brick texture's sums (`brick.h`, Apache-2.0) as MaterialX nodes, and
+the test evaluator `materialx/graph_eval.rs` follows MaterialX 1.39.4's
+own noise and `rotate3d` shader code (Apache-2.0).
 Apache-2.0, BSD-3-Clause and MIT are compatible with GPL v3; each file carries
 the SPDX notices, and `docs/licenses/cycles/README.md` lists what came
 from where. No new crate.
@@ -1153,7 +1178,7 @@ which the app bundles copy to `Resources/licenses`).
 
 | Source | Version | Licence | Files |
 |---|---|---|---|
-| MaterialX standard library | 1.39.4 | Apache-2.0 | `standard_surface.mtlx`, `gltf_pbr.mtlx`, `usd_preview_surface.mtlx`, `standard_surface_to_open_pbr.mtlx`; `stdlib_defs.mtlx` (2026-11-20: standard nodedef names for USD networks, and tests' check of the tree library), `stdlib_ng.mtlx` (2026-11-20: MaterialX's nodegraph implementations, so imported materials using those nodes render) |
+| MaterialX standard library | 1.39.4 | Apache-2.0 | `standard_surface.mtlx`, `gltf_pbr.mtlx`, `usd_preview_surface.mtlx`, `standard_surface_to_open_pbr.mtlx`; `stdlib_defs.mtlx` (2026-11-20: standard nodedef names for USD networks, and tests' check of the tree library), `stdlib_ng.mtlx` (2026-11-20: MaterialX's nodegraph implementations, so imported materials using those nodes render), `nprlib_defs.mtlx` (2026-12-27: the `viewdirection` node of Fresnel and Layer Weight) |
 | MaterialX example materials | 1.39.4 | Apache-2.0 | `fixtures/materialx-examples/` (test fixtures only, the `.mtlx` files of `resources/Materials/Examples`, unmodified) |
 | OpenPBR Surface reference | 1.1.2 (commit 51b14a8a) | Apache-2.0 | `open_pbr_surface.mtlx` |
 | roxmltree (crate) | 0.21.1 | MIT OR Apache-2.0 | XML reading (already in the tree through the app; now also a core dependency) |

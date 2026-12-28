@@ -116,7 +116,7 @@ and tap **Space** again to hide it (holding Space opens the
 
 To open the panel only with Space, turn off **Auto-Show Tool Properties**
 in **Preferences > Defaults > UI** (see
-[Tool bar](../interface/tool-bar.md#change-the-timings-and-scroll-bars)).
+[Tool bar](../interface/tool-bar.md#settings)).
 
 Drag the panel's top strip to move it, and its bottom-right corner to make
 it bigger or smaller. It comes back where you left it, also after a
@@ -130,6 +130,10 @@ Click a number in the panel to type a new value. The field stays ready
 for typing wherever you move the mouse, so you can move it out of the way
 to see the number. **Enter** or **Tab** accepts it, **Esc** puts the old
 value back, and a click elsewhere accepts it too.
+
+A tap of Space can drop the tool and change the selection mode instead: set
+**Space Bar** in **Edit > Preferences > Input**, under **Keys** (see
+[Selection modes](../selection/selection-modes.md#space-for-the-selection-modes)).
 
 Space is only the default key. To use another, change **Mini Properties**
 in **Edit > Input Map…**; Space is then free for any

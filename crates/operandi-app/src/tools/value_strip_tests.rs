@@ -382,14 +382,32 @@ fn a_click_shows_nothing_and_the_panel_keeps_its_field() {
 }
 
 /// A left drag on every handle each tool shows: when it changes any of the
-/// tool's settings, the strip shows.
+/// tool's settings, the strip shows. In four parts, side by side (together
+/// they took 40 s or more, 2026-12-27).
 #[test]
 fn every_handle_drag_shows_its_values() {
+    handle_drags_show_their_values(0);
+}
+#[test]
+fn every_handle_drag_shows_its_values_part_2() {
+    handle_drags_show_their_values(1);
+}
+#[test]
+fn every_handle_drag_shows_its_values_part_3() {
+    handle_drags_show_their_values(2);
+}
+#[test]
+fn every_handle_drag_shows_its_values_part_4() {
+    handle_drags_show_their_values(3);
+}
+
+/// Every fourth tool, starting at `part`.
+fn handle_drags_show_their_values(part: usize) {
     let ctx = Context::default();
     theme::install(&ctx);
     let mut silent = Vec::new();
     let mut shown = Vec::new();
-    for tool in Tool::ALL {
+    for tool in Tool::ALL.into_iter().skip(part).step_by(4) {
         let begin = |warm: bool| {
             let mut a = started(|a| a.activate(tool)).unwrap();
             draw(&mut a, &ctx, SIZE, vec![]);

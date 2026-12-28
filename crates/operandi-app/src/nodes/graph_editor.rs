@@ -264,7 +264,7 @@ impl Operandi {
                 let names = animation::keyable_channels(s, id)
                     .into_iter()
                     .filter(|n| {
-                        let animated = s.animation.is_animated(&ChannelKey::new(id, n));
+                        let animated = s.animation.has_keys(&ChannelKey::new(id, n));
                         let transform = ChannelKey::new(id, n).transform_part().is_some();
                         (!self.graph.animated_only || animated)
                             && !(self.graph.hide_transforms && transform)
@@ -293,7 +293,7 @@ impl Operandi {
         if chosen.is_empty() {
             chosen = listed
                 .into_iter()
-                .filter(|k| s.animation.is_animated(k))
+                .filter(|k| s.animation.has_keys(k))
                 .collect();
         }
         chosen
@@ -305,9 +305,16 @@ impl Operandi {
                     .animation
                     .channels
                     .get(&k)
-                    .filter(|c| !c.curve.is_empty())
-                    .map(|c| c.curve.clone()),
-                value: animation::read(s, &k).unwrap_or(0.),
+                    .filter(|c| c.curve.has_keys())
+                    // AL-13: in an action layer, the layer's own keys.
+                    .map(|c| Curve {
+                        mix: None,
+                        ..c.curve.clone()
+                    }),
+                value: animation::read(s, &k).map_or(0., |v| {
+                    let c = s.animation.channels.get(&k);
+                    c.map_or(v, |c| c.curve.own_value(s.time.current, v))
+                }),
                 key: k,
             })
             .collect()
@@ -599,7 +606,7 @@ impl Operandi {
                     ui.strong(name);
                     for n in names {
                         let k = ChannelKey::new(id, &n);
-                        let animated = self.editor.scene.animation.is_animated(&k);
+                        let animated = self.editor.scene.animation.has_keys(&k);
                         let selected = self.editor.anim.selected_channels.contains(&k);
                         let text = if animated {
                             egui::RichText::new(format!("  ◆ {n}")).color(key_red())

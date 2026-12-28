@@ -20,13 +20,16 @@ use crate::procedural::{
     ProceduralKind, Variation,
 };
 use crate::process_occlusion::{Occlusion, OcclusionType, Process};
+use crate::render::image_colorspace::ImageColorspace;
 use crate::scene::Scene;
 use crate::shader_tree::{
-    BlendMode, Channel, GroupMask, ImageSettings, Layer, MaterialChannels, Node, NodeKind,
-    Projection, ShaderTree, ShadingModel, Swizzle, TextureEffect, TextureLayer, TextureSource,
-    TwoZone,
+    BlendMode, Channel, Filtering, GroupMask, ImageAlpha, ImageSettings, Layer, MaterialChannels,
+    Node, NodeKind, Projection, ShaderTree, ShadingModel, Swizzle, TextureEffect, TextureLayer,
+    TextureSource, TwoZone,
 };
-use crate::texture_locator::{TextureLocator, Tiling};
+use crate::texture_locator::{
+    FalloffType, FrontCulling, RandomOffsets, TangentType, TextureLocator, Tiling,
+};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -94,8 +97,9 @@ pub fn material_preset(
 }
 
 /// A note line, and whether it changes the look.
-struct Notes {
-    lines: Vec<String>,
+#[derive(Default)]
+pub(crate) struct Notes {
+    pub(crate) lines: Vec<String>,
     look: bool,
 }
 impl Notes {
@@ -659,18 +663,22 @@ pub fn is_colour_effect(effect: TextureEffect) -> bool {
     )
 }
 
-/// §4.2's colour space rule: whether an image is read as linear data.
-/// `(none)` → linear; `(default)` → sRGB for colour effects, linear for
-/// scalar ones (roughness, metallic, bump, masks).
-pub fn reads_linear(colour_space: Option<&str>, effect: TextureEffect) -> bool {
-    match colour_space
-        .map(str::trim)
-        .map(str::to_ascii_lowercase)
-        .as_deref()
-    {
-        Some("(none)") | Some("linear") | Some("raw") => true,
-        Some(s) if s.contains("srgb") => false,
-        _ => !is_colour_effect(effect),
+/// §4.2's colour space rule: a clip's stored colour space as the image's
+/// Colorspace. `(none)` is plain numbers; `(default)`, or none stored, is
+/// sRGB for colour effects and linear for scalar ones, which is our Default.
+/// `None`: a name nothing here says how to read.
+pub(crate) fn image_colorspace(stored: Option<&str>) -> Option<ImageColorspace> {
+    let stored = stored.unwrap_or("").trim().to_ascii_lowercase();
+    match stored.as_str() {
+        "" | "(default)" => Some(ImageColorspace::Default),
+        "(none)" => Some(ImageColorspace::Raw),
+        // The usual names carry their set's name (LTL-40, LTL-41).
+        name => match name.strip_prefix("nuke-default:").unwrap_or(name) {
+            "raw" => Some(ImageColorspace::Raw),
+            "linear" => Some(ImageColorspace::Linear),
+            "srgb" => Some(ImageColorspace::Srgb),
+            _ => None,
+        },
     }
 }
 
@@ -682,7 +690,7 @@ pub(crate) fn blend_mode(m: &PresetItem) -> Option<BlendMode> {
         "add" => BlendMode::Add,
         "subtract" | "sub" => BlendMode::Subtract,
         "difference" | "diff" => BlendMode::Difference,
-        "normalmultiply" | "normmult" => BlendMode::NormalMultiply,
+        "normalmultiply" | "normalmult" | "normmult" => BlendMode::NormalMultiply,
         "divide" | "div" => BlendMode::Divide,
         "multiply" | "mult" => BlendMode::Multiply,
         "screen" => BlendMode::Screen,
@@ -693,7 +701,7 @@ pub(crate) fn blend_mode(m: &PresetItem) -> Option<BlendMode> {
         "darken" => BlendMode::Darken,
         "colordodge" | "dodge" => BlendMode::ColorDodge,
         "colorburn" | "burn" => BlendMode::ColorBurn,
-        "normalmapblend" | "normalmap" => BlendMode::NormalMapBlend,
+        "normalmapblend" | "normalblend" | "normalmap" => BlendMode::NormalMapBlend,
         _ => return None,
     })
 }
@@ -701,13 +709,14 @@ pub(crate) fn blend_mode(m: &PresetItem) -> Option<BlendMode> {
 // ------------------------------------------------------------ layers
 
 /// Layer types §7.2 maps.
-const LAYER_TYPES: [&str; 11] = [
+pub(crate) const LAYER_TYPES: [&str; 12] = [
     "imageMap",
     "constant",
     "gradient",
     "noise",
     "cellular",
     "wood",
+    "weave",
     "grid",
     "checker",
     "dots",
@@ -778,6 +787,7 @@ pub fn procedural(m: &PresetItem) -> Option<Procedural> {
         "noise" => ProceduralKind::Noise,
         "cellular" => ProceduralKind::Cellular,
         "wood" => ProceduralKind::Wood,
+        "weave" => ProceduralKind::Weave,
         "grid" => ProceduralKind::Grid,
         "checker" => ProceduralKind::Checker,
         "dots" => ProceduralKind::Dots,
@@ -825,6 +835,15 @@ pub fn procedural(m: &PresetItem) -> Option<Procedural> {
             amplitude_ratio: num(m, "ampRatio", amplitude_ratio),
             smooth_tops: num(m, "smoothTops", smooth_tops),
             variation: variation(m),
+        },
+        Pattern::Weave {
+            yarn_width,
+            roundness,
+            measured,
+        } => Pattern::Weave {
+            yarn_width: num(m, "yarnWidth", yarn_width),
+            roundness: num(m, "roundness", roundness),
+            measured,
         },
         Pattern::Wood {
             ring_scale,
@@ -905,6 +924,10 @@ pub fn occlusion(m: &PresetItem) -> Occlusion {
             Some("downslope") => OcclusionType::DownSlope,
             Some("reflection") => OcclusionType::Reflection,
             Some("concavity") => OcclusionType::Concavity,
+            Some("convexity") => OcclusionType::Convexity,
+            Some("both") => OcclusionType::ConcavityConvexity,
+            Some("thickness") => OcclusionType::Thickness,
+            Some("curvature") => OcclusionType::Curvature,
             _ => OcclusionType::Uniform,
         },
         rays: num(m, "rays", f64::from(d.rays)).round().clamp(1., 1024.) as u32,
@@ -931,7 +954,12 @@ pub fn gradient_input(param: &str) -> Option<GradientInput> {
         "driverd" => Some(GradientInput::DriverD),
         "slope" => Some(GradientInput::Slope),
         "texvalue" | "texturevalue" => Some(GradientInput::TextureValue),
-        "camdistance" | "distancetocamera" | "cameradist" => Some(GradientInput::DistanceToCamera),
+        "camdistance" | "distancetocamera" | "cameradist" | "cameradistance" => {
+            Some(GradientInput::DistanceToCamera)
+        }
+        "distance" | "objdistance" => Some(GradientInput::DistanceToLocator),
+        "locatorincangle" => Some(GradientInput::LocatorIncidence),
+        "rough" => Some(GradientInput::Roughness),
         _ => None,
     };
     // Otherwise by the label without spaces ("diffAmount" no, but
@@ -942,6 +970,78 @@ pub fn gradient_input(param: &str) -> Option<GradientInput> {
             .copied()
             .find(|i| i.label().to_ascii_lowercase().replace(' ', "") == key)
     })
+}
+
+/// Whether what a gradient's key positions mean is known for `input`
+/// (LTL-51; Driver B to D as LXP §7.2 has them).
+fn has_known_positions(input: GradientInput) -> bool {
+    use GradientInput as I;
+    is_facing(input)
+        || matches!(
+            input,
+            I::Slope
+                | I::DistanceToCamera
+                | I::DistanceToLocator
+                | I::TextureValue
+                | I::TextureU
+                | I::TextureV
+                | I::ScreenX
+                | I::ScreenR
+                | I::Roughness
+                | I::DriverA
+                | I::DriverB
+                | I::DriverC
+                | I::DriverD
+        )
+}
+
+/// Inputs stored as 1 - cos(angle), 0 facing and 1 edge-on (LTL-51).
+fn is_facing(input: GradientInput) -> bool {
+    matches!(
+        input,
+        GradientInput::Incidence | GradientInput::LocatorIncidence
+    )
+}
+
+/// Keys put in place of one stretch of a curve over 1 - cos(angle).
+const FACING_STEPS: usize = 8;
+/// 1 - cos(angle) runs from 0 (facing) to 2 (facing away).
+const FACING_END: f64 = 2.;
+
+/// A curve over 1 - cos(angle) as one over the angle in degrees. A straight
+/// line over one bends over the other, so each stretch gets keys between
+/// its ends that keep the shape; a stepped one needs none.
+fn over_angle<V: crate::gradient::CurveOut>(file: &Curve<V>) -> Curve<V> {
+    let last = file.keys.len().saturating_sub(1);
+    let steps = (crate::gradient::MAX_KEYS / file.keys.len().max(1)).clamp(1, FACING_STEPS);
+    let degrees = |x: f64| (1. - x.clamp(0., FACING_END)).acos().to_degrees();
+    let mut keys = Vec::new();
+    for (i, key) in file.keys.iter().enumerate() {
+        let from = degrees(key.at);
+        let stepped = key.shape == KeyShape::Stepped;
+        keys.push(Key {
+            at: from,
+            out: file.sample(key.at.clamp(0., FACING_END)),
+            shape: if stepped {
+                KeyShape::Stepped
+            } else {
+                KeyShape::Linear
+            },
+        });
+        if i == last || stepped {
+            continue;
+        }
+        let to = degrees(file.keys[i + 1].at);
+        keys.extend((1..steps).filter(|_| to > from).map(|step| {
+            let at = from + (to - from) * step as f64 / steps as f64;
+            Key {
+                at,
+                out: file.sample(1. - at.to_radians().cos()),
+                shape: KeyShape::Linear,
+            }
+        }));
+    }
+    Curve { keys }
 }
 
 /// A gradient record's interpolation flag as our key shape (LXP-B07:
@@ -999,7 +1099,11 @@ fn gradient(
     if m.gradients.is_empty() {
         return Err("gradient with no curve".into());
     }
-    let unit = input.unit();
+    if !has_known_positions(input) {
+        return Err(format!("gradient input {param}, whose units aren't known"));
+    }
+    let facing = is_facing(input);
+    let unit = if facing { Unit::Number } else { input.unit() };
     let mut approximated = false;
     let mut truncated = false;
     // Each record's curve, by channel name; records without readable
@@ -1077,6 +1181,15 @@ fn gradient(
             value: value.clone(),
             color: d.color,
         }
+    };
+    let g = if facing {
+        Gradient {
+            value: over_angle(&g.value),
+            color: over_angle(&g.color),
+            ..g
+        }
+    } else {
+        g
     };
     if approximated {
         notes.look(format!("{label}: gradient curve approximated"));
@@ -1156,7 +1269,7 @@ fn grey_curve(v: &Curve<f64>) -> Curve<[f64; 4]> {
 }
 
 /// The items `id` links to or that link to it, of `kind`.
-fn linked<'a>(items: &'a PresetItems, id: u32, kind: &str) -> Option<&'a PresetItem> {
+pub(crate) fn linked<'a>(items: &'a PresetItems, id: u32, kind: &str) -> Option<&'a PresetItem> {
     let me = items.items.get(&id)?;
     me.links
         .iter()
@@ -1220,11 +1333,11 @@ pub fn resolve_image(
 }
 
 /// A converted layer: its source and the effect it drives.
-struct Made {
-    source: TextureSource,
-    effect: TextureEffect,
-    locator: Option<TextureLocator>,
-    layer: Layer,
+pub(crate) struct Made {
+    pub(crate) source: TextureSource,
+    pub(crate) effect: TextureEffect,
+    pub(crate) locator: Option<TextureLocator>,
+    pub(crate) layer: Layer,
 }
 
 fn locator_of(
@@ -1244,6 +1357,8 @@ fn locator_of(
         "box" => Projection::Box,
         "front" => Projection::Front,
         "triplanar" => Projection::Triplanar,
+        "lightprobe" => Projection::LightProbe,
+        "implicituv" => Projection::ImplicitUv,
         other => {
             notes.look(format!("{other} projection read as UV"));
             Projection::UvMap
@@ -1269,8 +1384,41 @@ fn locator_of(
     if let Some(t) = tile("tileV") {
         l.tiling[1] = t;
     }
-    l.repeat = [num(loc, "repeatU", 1.), num(loc, "repeatV", 1.)];
+    l.repeat = [num(loc, "wrapU", 1.), num(loc, "wrapV", 1.)];
+    locator_details(loc, &mut l);
     Some(l)
+}
+
+/// The locator's rotation, spaces, falloff and culling (LTL-10..12, 18, 20).
+fn locator_details(loc: &PresetItem, l: &mut TextureLocator) {
+    l.uv_rotation = num(loc, "uvRotation", 0.).to_degrees();
+    l.world_coordinates = flag(loc, "world", l.world_coordinates);
+    l.world_transforms = flag(loc, "worldXfrm", l.world_transforms);
+    l.falloff = ["falloff.X", "falloff.Y", "falloff.Z"].map(|key| num(loc, key, 0.).max(0.));
+    l.falloff_type = match word(loc, "fallType").as_deref() {
+        Some("spherical") => FalloffType::Spherical,
+        Some("linearx") => FalloffType::LinearX,
+        Some("lineary") => FalloffType::LinearY,
+        Some("linearz") => FalloffType::LinearZ,
+        _ => FalloffType::Cubic,
+    };
+    l.front_culling = match word(loc, "useOcclusion").as_deref() {
+        Some("culled") => FrontCulling::CullBackfacing,
+        Some("flipped") => FrontCulling::FlipBackfacing,
+        Some("flippedu") => FrontCulling::FlipUBackfacing,
+        Some("flippedv") => FrontCulling::FlipVBackfacing,
+        _ => FrontCulling::ProjectThrough,
+    };
+    l.random_offsets = match word(loc, "randOffset").as_deref() {
+        Some("particle") => RandomOffsets::ParticlesAndReplicas,
+        Some("meshpart") => RandomOffsets::MeshParts,
+        Some("item") => RandomOffsets::Surfaces,
+        _ => RandomOffsets::None,
+    };
+    l.tangent = match word(loc, "tngtType").as_deref() {
+        Some("dpducross") => TangentType::DpduCross,
+        _ => TangentType::DpduDpdv,
+    };
 }
 
 /// The scale and position of a layer's locator, from its linked
@@ -1287,7 +1435,7 @@ fn locator_transform(items: &PresetItems, layer: &PresetItem) -> Option<([f64; 3
     Some((scale.unwrap_or([1.; 3]), pos.unwrap_or([0.; 3])))
 }
 
-fn image_settings(m: &PresetItem, effect: TextureEffect) -> ImageSettings {
+fn image_settings(m: &PresetItem) -> ImageSettings {
     let d = ImageSettings::default();
     let mut s = ImageSettings {
         low_value: num(m, "min", d.low_value),
@@ -1298,18 +1446,34 @@ fn image_settings(m: &PresetItem, effect: TextureEffect) -> ImageSettings {
         invert_red: flag(m, "redInv", false),
         invert_green: flag(m, "greenInv", false),
         invert_blue: flag(m, "blueInv", false),
+        clamp: flag(m, "clamp", d.clamp),
+        alpha: match word(m, "alpha").as_deref() {
+            Some("ignore") => ImageAlpha::Ignore,
+            Some("only") => ImageAlpha::AlphaOnly,
+            _ => ImageAlpha::Use,
+        },
+        filtering: match word(m, "pixBlend").as_deref() {
+            Some("nearest") => Filtering::Nearest,
+            Some("bicubic") => Filtering::Bicubic,
+            _ => Filtering::Bilinear,
+        },
         ..d
     };
-    s.swizzle = match word(m, "rgba").as_deref() {
-        Some("red") => Swizzle::Red,
-        Some("green") => Swizzle::Green,
-        Some("blue") => Swizzle::Blue,
-        Some("alpha") => Swizzle::Alpha,
-        Some("rgb") => Swizzle::Rgb,
-        _ => s.swizzle,
+    // LTL-31: the channel choice counts only with Swizzling on, and then
+    // makes the picture opaque whatever Alpha says.
+    let swizzling = flag(m, "swizzling", false);
+    let chosen = match word(m, "rgba").as_deref().filter(|_| swizzling) {
+        Some("red") => Some(Swizzle::Red),
+        Some("green") => Some(Swizzle::Green),
+        Some("blue") => Some(Swizzle::Blue),
+        Some("only") => Some(Swizzle::Alpha),
+        Some("ignore") => Some(Swizzle::Rgb),
+        _ => None,
     };
-    // Scalar effects use a single channel of a coloured map as is.
-    let _ = effect;
+    if let Some(swizzle) = chosen {
+        s.swizzle = swizzle;
+        s.alpha = ImageAlpha::Ignore;
+    }
     s
 }
 
@@ -1322,8 +1486,76 @@ pub(crate) fn layer_of(m: &PresetItem) -> Layer {
     }
 }
 
+/// Between the layer's name and the file in a missing picture's note.
+pub(crate) const MISSING_IMAGE: &str = ": missing image ";
+
+/// An `imageMap` layer's picture and its adjustments (§4.2).
 #[allow(clippy::too_many_arguments)]
-fn make_layer(
+fn image_source(
+    m: &PresetItem,
+    clip: &PresetItem,
+    search: &ImageSearch,
+    size_of: &dyn Fn(&Path) -> Option<(u32, u32)>,
+    exists: &dyn Fn(&Path) -> bool,
+    scene: &mut Scene,
+    notes: &mut Notes,
+) -> TextureSource {
+    let label = m.label();
+    let file = clip
+        .text("filename")
+        .or_else(|| clip.text("file"))
+        .unwrap_or("")
+        .to_owned();
+    let found = resolve_image(&file, search, exists);
+    let (path, size) = match found.as_ref().and_then(|p| Some((p, size_of(p)?))) {
+        Some((p, s)) => (p.to_string_lossy().into_owned(), s),
+        None => {
+            notes.look(format!("{label}{MISSING_IMAGE}{file}"));
+            // Kept with a placeholder size, so it reads once the
+            // file turns up (§4.2: a "missing image" tile).
+            (file, (1, 1))
+        }
+    };
+    let stored = clip.text("colorspace").or_else(|| clip.text("colorSpace"));
+    let space = image_colorspace(stored).unwrap_or_else(|| {
+        notes.look(format!(
+            "{label}: colour space {} read as Default",
+            stored.unwrap_or_default()
+        ));
+        ImageColorspace::Default
+    });
+    let known = scene.images.len();
+    let image = if path.is_empty() {
+        None
+    } else {
+        scene.image_for_path(&path, size.0, size.1).ok()
+    };
+    let added = scene.images.len() > known;
+    if let Some(entry) = scene.images.iter_mut().find(|i| Some(i.id) == image) {
+        if added {
+            entry.colorspace = space;
+        } else if entry.colorspace != space {
+            // One image entry per file: the first clip's setting stays.
+            notes.look(format!(
+                "{label}: colour space {} read as {}, as another layer has it",
+                space.label(),
+                entry.colorspace.label()
+            ));
+        }
+    }
+    let mut settings = image_settings(m);
+    // LTL-42: the clip can leave its alpha out for every layer.
+    if settings.alpha == ImageAlpha::Use && clip.number("alphaMode") == Some(0.) {
+        settings.alpha = ImageAlpha::Ignore;
+    }
+    TextureSource::ImageMap {
+        image,
+        settings: Box::new(settings),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn make_layer(
     m: &PresetItem,
     items: &PresetItems,
     search: &ImageSearch,
@@ -1352,43 +1584,7 @@ fn make_layer(
         "imageMap" => {
             let clip = linked(items, m.id, "videoStill")
                 .ok_or_else(|| format!("{label}: image map without an image"))?;
-            let file = clip
-                .text("filename")
-                .or_else(|| clip.text("file"))
-                .unwrap_or("")
-                .to_owned();
-            let space = clip.text("colorspace").or_else(|| clip.text("colorSpace"));
-            if reads_linear(space, effect) == is_colour_effect(effect) {
-                // Operandi reads colour maps as sRGB and data as linear.
-                notes.look(format!(
-                    "{label}: colour space {} read as {}",
-                    space.unwrap_or("(default)"),
-                    if is_colour_effect(effect) {
-                        "sRGB"
-                    } else {
-                        "linear"
-                    }
-                ));
-            }
-            let found = resolve_image(&file, search, exists);
-            let (path, size) = match found.as_ref().and_then(|p| Some((p, size_of(p)?))) {
-                Some((p, s)) => (p.to_string_lossy().into_owned(), s),
-                None => {
-                    notes.look(format!("{label}: missing image {file}"));
-                    // Kept with a placeholder size, so it reads once the
-                    // file turns up (§4.2: a "missing image" tile).
-                    (file.clone(), (1, 1))
-                }
-            };
-            let image = if path.is_empty() {
-                None
-            } else {
-                scene.image_for_path(&path, size.0, size.1).ok()
-            };
-            TextureSource::ImageMap {
-                image,
-                settings: Box::new(image_settings(m, effect)),
-            }
+            image_source(m, clip, search, size_of, exists, scene, notes)
         }
         "constant" => TextureSource::Constant {
             color: col(m, "color", [1.; 3]),
@@ -1478,10 +1674,7 @@ pub fn convert_with(
         .values()
         .find(|i| is_material(i))
         .ok_or_else(|| NO_MATERIAL.to_string())?;
-    let mut notes = Notes {
-        lines: Vec::new(),
-        look: false,
-    };
+    let mut notes = Notes::default();
     if items.items.values().filter(|i| is_material(i)).count() > 1 {
         notes.look("only the first material kept");
     }
@@ -1593,37 +1786,32 @@ pub fn convert_with(
     })
 }
 
+/// The gradient input a driver layer feeds.
+pub(crate) fn driver_input(effect: TextureEffect) -> Option<GradientInput> {
+    Some(match effect {
+        TextureEffect::DriverA => GradientInput::DriverA,
+        TextureEffect::DriverB => GradientInput::DriverB,
+        TextureEffect::DriverC => GradientInput::DriverC,
+        TextureEffect::DriverD => GradientInput::DriverD,
+        _ => return None,
+    })
+}
+
 /// Gradients on a dropped driver layer go with it (§7.2).
 fn drop_lost_gradients(
     made: &mut Vec<(&&PresetItem, Made)>,
     dropped: &mut Vec<(PresetItem, String)>,
 ) {
-    let lost_drivers: Vec<TextureEffect> = dropped
+    let lost_drivers: Vec<GradientInput> = dropped
         .iter()
         .filter_map(|(l, _)| match target(l.text("effect").unwrap_or("")) {
-            Target::To { effect, .. }
-                if matches!(
-                    effect,
-                    TextureEffect::DriverA
-                        | TextureEffect::DriverB
-                        | TextureEffect::DriverC
-                        | TextureEffect::DriverD
-                ) =>
-            {
-                Some(effect)
-            }
-            _ => None,
+            Target::To { effect, .. } => driver_input(effect),
+            Target::Drop(_) => None,
         })
         .collect();
-    let driver_input = |e: TextureEffect| match e {
-        TextureEffect::DriverA => GradientInput::DriverA,
-        TextureEffect::DriverB => GradientInput::DriverB,
-        TextureEffect::DriverC => GradientInput::DriverC,
-        _ => GradientInput::DriverD,
-    };
     made.retain(|(l, m)| {
         let gone = matches!(&m.source, TextureSource::Gradient(g)
-            if lost_drivers.iter().any(|d| driver_input(*d) == g.input));
+            if lost_drivers.contains(&g.input));
         if gone {
             dropped.push((
                 (**l).clone(),

@@ -18,6 +18,7 @@ drag), mesh instances and Replicators.
   makes.
 - `mesh_instance.rs`: an item whose `instance_of` names a mesh item and
   shares its storage.
+- `painted_instancer.rs`: which Instancer a Mesh Paint stroke adds to.
 - `replicator.rs`: virtual copies of a prototype and the shared viewport
   and render expansion path.
 - `replica_carry.rs`: where an Instancer's own transform puts its copies,
