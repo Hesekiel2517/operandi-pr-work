@@ -303,7 +303,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Pie: Inactive Meshes", ViewportOptions, "Opens the Inactive Meshes pie: how this view draws the meshes that aren't active, Invisible, Same as Active, Wireframe, Flat Shaded or Show Weightmaps (Ctrl+6).")
         .operandi().ui(),
     // Layouts stage 2 (UIC-18, LAY-32): the real Ctrl key on a Mac.
-    action("Pie: Layouts", View, "Opens the Layouts pie: each slot shows a layout (Ctrl+`).")
+    action("Pie: Layouts", View, "Opens the Layouts pie: each slot shows a layout (Ctrl+Alt+`).")
         .operandi().ui(),
     action("Layout Switcher", View, "The quick layout switcher while Ctrl+Shift are held: each Tab moves the outline on, releasing switches (UIC-18; no key by default since Ctrl+Shift+Tab pages the tool tabs).")
         .operandi().ui(),

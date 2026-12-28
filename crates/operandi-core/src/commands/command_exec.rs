@@ -483,6 +483,9 @@ pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Op
     if let Some(cmd) = crate::bridge_commands::script_command(e, name, a)? {
         return Ok(Some(cmd));
     }
+    if let Some(cmd) = crate::nodes::make_unique::script_command(name, a)? {
+        return Ok(Some(cmd));
+    }
     if let Some(cmd) = crate::node_view_commands::script_command(e, name, a)? {
         return Ok(Some(cmd));
     }
@@ -2158,6 +2161,9 @@ pub fn answer(e: &Editor, given: &str, given_args: &Map<String, Value>) -> Optio
     }
     // Animation state and curves (anim_commands.rs), read any time.
     if let Some(answer) = crate::anim_commands::answer(e, &name, &a) {
+        return Some(answer);
+    }
+    if let Some(answer) = crate::anim::timeline_audio::answer(e, &name) {
         return Some(answer);
     }
     if let Some(answer) = crate::channel_state::answer(e, &name, &a) {

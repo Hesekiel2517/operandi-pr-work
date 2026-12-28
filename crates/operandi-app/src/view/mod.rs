@@ -109,6 +109,7 @@ pub(crate) mod turned_view_tests;
 pub(crate) mod view_display;
 pub(crate) mod view_display_ui;
 pub(crate) mod view_fov;
+pub(crate) mod view_home;
 pub(crate) mod view_lock;
 #[cfg(test)]
 pub(crate) mod view_lock_tests;

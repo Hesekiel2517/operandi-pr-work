@@ -448,6 +448,7 @@ core/materials -> core/selections
 core/materialx -> core/commands
 core/materialx -> core/duplication
 core/materialx -> core/materials
+core/materialx -> core/meshops
 core/materialx -> core/nodes
 core/materialx -> core/openpbr
 core/materialx -> core/preset

@@ -2,6 +2,8 @@
 //! entries share.
 use super::*;
 
+mod action_layers;
+mod actors;
 mod animation;
 mod app_history;
 mod bake_items;
@@ -39,6 +41,7 @@ mod selection_sets;
 mod shots;
 mod statistics;
 mod stitch;
+mod timeline_audio;
 mod tool_starters;
 mod tool_tab_order;
 mod transform_stack;
@@ -123,7 +126,10 @@ const SECTIONS: &[&[Entry]] = &[
     viewport_options::COMMANDS,
     items::COMMANDS,
     instancer::COMMANDS,
+    action_layers::COMMANDS,
+    actors::COMMANDS,
     animation::COMMANDS,
+    timeline_audio::COMMANDS,
     physics::COMMANDS,
     rigs::COMMANDS,
     schematic_graph::COMMANDS,
