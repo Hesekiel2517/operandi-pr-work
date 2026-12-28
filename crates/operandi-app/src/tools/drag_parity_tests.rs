@@ -668,17 +668,17 @@ fn radial_align_centers_an_edge_loop_in_the_world() {
     let mut rig = Rig::new(Mode::Edge);
     let border = [
         (0, 1),
+        (0, 4),
         (1, 5),
+        (4, 8),
         (5, 9),
+        (8, 12),
         (9, 10),
         (10, 11),
         (11, 15),
-        (15, 14),
-        (14, 13),
-        (13, 12),
-        (12, 8),
-        (8, 4),
-        (4, 0),
+        (12, 13),
+        (13, 14),
+        (14, 15),
     ];
     rig.a.editor.scene.selection.edges = border.to_vec().into();
     let item = rig.a.editor.scene.active_mut().unwrap();
