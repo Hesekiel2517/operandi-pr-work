@@ -1584,7 +1584,7 @@ const DYN_MORE: [&str; 11] = [
 fn dyn_names() -> Vec<&'static str> {
     DYN.iter().chain(&DYN_MORE).copied().collect()
 }
-fn at(name: &str) -> u32 {
+fn channel_index(name: &str) -> u32 {
     dyn_names().iter().position(|n| *n == name).unwrap() as u32
 }
 
@@ -1594,8 +1594,8 @@ fn dyn_body(f: &mut File, id: u32, name: &str, y: f64, subs: &[([u8; 4], Vec<u8>
     f.points(&QUAD);
     f.polygons(b"FACE", &[&[0, 3, 2, 1]]);
     let mut all = vec![
-        float_channel(at("reEnable"), 1.),
-        string_channel(at("reType"), "rigid"),
+        float_channel(channel_index("reEnable"), 1.),
+        string_channel(channel_index("reType"), "rigid"),
         link_at("dynamic", 50, id),
     ];
     all.extend(subs.iter().cloned());
@@ -1614,8 +1614,8 @@ fn dynamics_scene() -> File {
         "Floor",
         0.,
         &[
-            float_channel(at("reStatic"), 1.),
-            string_channel(at("reCollisionShape"), "plane"),
+            float_channel(channel_index("reStatic"), 1.),
+            string_channel(channel_index("reCollisionShape"), "plane"),
             link_at("dynamic", 60, 0),
         ],
     );
@@ -1625,22 +1625,22 @@ fn dynamics_scene() -> File {
         "Ball",
         2.,
         &[
-            string_channel(at("reState"), "dynamic"),
-            string_channel(at("reCollisionShape"), "sphere"),
-            string_channel(at("reMassSource"), "localMass"),
-            float_channel(at("reMass"), 2.),
-            float_channel(at("reBounce"), 0.8),
+            string_channel(channel_index("reState"), "dynamic"),
+            string_channel(channel_index("reCollisionShape"), "sphere"),
+            string_channel(channel_index("reMassSource"), "localMass"),
+            float_channel(channel_index("reMass"), 2.),
+            float_channel(channel_index("reBounce"), 0.8),
             link_at("dynamic", 60, 1),
         ],
     );
-    f.item("scene", "", 20, &[float_channel(at("fps"), 30.)]);
+    f.item("scene", "", 20, &[float_channel(channel_index("fps"), 30.)]);
     f.item(
         "solver",
         "Dynamics",
         50,
         &[
-            float_channel(at("numIterations"), 20.),
-            float_channel(at("physicsRate"), 120.),
+            float_channel(channel_index("numIterations"), 20.),
+            float_channel(channel_index("physicsRate"), 120.),
         ],
     );
     f.item("consHinge", "Hinge", 60, &[]);
@@ -1650,16 +1650,16 @@ fn dynamics_scene() -> File {
         "Wind Force",
         70,
         &[
-            float_channel(at("strength"), 0.5),
-            float_channel(at("speed"), 0.25),
-            float_channel(at("enable"), 0.),
+            float_channel(channel_index("strength"), 0.5),
+            float_channel(channel_index("speed"), 0.25),
+            float_channel(channel_index("enable"), 0.),
         ],
     );
     f.item(
         "force.radial",
         "Radial Force",
         71,
-        &[float_channel(at("strength"), 2.)],
+        &[float_channel(channel_index("strength"), 2.)],
     );
     // A Linear force under a locator 5 up and turned a quarter about Z.
     f.item("locator", "Rig", 80, &[]);
@@ -1677,7 +1677,10 @@ fn dynamics_scene() -> File {
         "force.linear",
         "Push",
         90,
-        &[float_channel(at("strength"), 4.), link("parent", 80)],
+        &[
+            float_channel(channel_index("strength"), 4.),
+            link("parent", 80),
+        ],
     );
     transform(&mut f, 190, "translation", 90, 0, [1., 0., 0.], &[]);
     f
@@ -1763,10 +1766,10 @@ fn modo_damping_comes_in_and_unmeasured_soft_bodies_are_reported() {
         "Floater",
         1.,
         &[
-            string_channel(at("reState"), "dynamic"),
-            float_channel(at("reLinearDamping"), 0.5),
-            float_channel(at("reAngularDamping"), 0.1),
-            float_channel(at("reUseGravity"), 0.),
+            string_channel(channel_index("reState"), "dynamic"),
+            float_channel(channel_index("reLinearDamping"), 0.5),
+            float_channel(channel_index("reAngularDamping"), 0.1),
+            float_channel(channel_index("reUseGravity"), 0.),
         ],
     );
     dyn_body(
@@ -1775,10 +1778,10 @@ fn modo_damping_comes_in_and_unmeasured_soft_bodies_are_reported() {
         "Jelly",
         2.,
         &[
-            string_channel(at("reType"), "softbody"),
-            float_channel(at("rePressure"), 0.5),
-            float_channel(at("rePoseMatch"), 0.3),
-            float_channel(at("reLinearDamping"), 0.5),
+            string_channel(channel_index("reType"), "softbody"),
+            float_channel(channel_index("rePressure"), 0.5),
+            float_channel(channel_index("rePoseMatch"), 0.3),
+            float_channel(channel_index("reLinearDamping"), 0.5),
         ],
     );
     f.item("solver", "Dynamics", 50, &[]);
@@ -1835,7 +1838,7 @@ fn modo_s_pin_slide_hinge_motor_break_force_and_drag_come_in_as_measured() {
     let names: Vec<&str> = dyn_names().into_iter().chain(DYN_JOINTS).collect();
     let id = |n: &str| names.iter().position(|x| *x == n).unwrap() as u32;
     let mut f = File::new(&["Default"], &names);
-    let fixed = [float_channel(at("reStatic"), 1.)];
+    let fixed = [float_channel(channel_index("reStatic"), 1.)];
     dyn_body(
         &mut f,
         1,
@@ -1851,12 +1854,12 @@ fn modo_s_pin_slide_hinge_motor_break_force_and_drag_come_in_as_measured() {
     dyn_body(&mut f, 2, "Bob", 1., &[link_at("dynamic", 60, 1)]);
     dyn_body(&mut f, 3, "Slide", 2., &[link_at("dynamic", 61, 1)]);
     dyn_body(&mut f, 4, "Pinned", 3., &[link_at("dynamic", 62, 1)]);
-    f.item("scene", "", 20, &[float_channel(at("fps"), 30.)]);
+    f.item("scene", "", 20, &[float_channel(channel_index("fps"), 30.)]);
     f.item(
         "solver",
         "Dynamics",
         50,
-        &[float_channel(at("physicsRate"), 240.)],
+        &[float_channel(channel_index("physicsRate"), 240.)],
     );
     f.item(
         "consHinge",
@@ -1887,7 +1890,7 @@ fn modo_s_pin_slide_hinge_motor_break_force_and_drag_come_in_as_measured() {
         "force.drag",
         "Drag Force",
         70,
-        &[float_channel(at("strength"), 2.)],
+        &[float_channel(channel_index("strength"), 2.)],
     );
     let c = import(&f.bytes()).unwrap_or_else(|e| panic!("{e}"));
     let by = |n: &str| c.scene.items.iter().find(|i| i.name == n).unwrap();
@@ -1943,18 +1946,18 @@ fn a_modo_radial_falloff_comes_in_as_a_smooth_sphere_where_it_maps() {
     let id = |n: &str| names.iter().position(|x| *x == n).unwrap() as u32;
     let mut f = File::new(&["Default"], &names);
     dyn_body(&mut f, 1, "Box", 1., &[]);
-    f.item("scene", "", 20, &[float_channel(at("fps"), 30.)]);
+    f.item("scene", "", 20, &[float_channel(channel_index("fps"), 30.)]);
     f.item(
         "solver",
         "Dynamics",
         50,
-        &[float_channel(at("physicsRate"), 120.)],
+        &[float_channel(channel_index("physicsRate"), 120.)],
     );
     f.item(
         "force.linear",
         "Lifted",
         70,
-        &[float_channel(at("strength"), 4.)],
+        &[float_channel(channel_index("strength"), 4.)],
     );
     f.item("force.linear", "Squashed", 71, &[]);
     f.item("force.radial", "Off Centre", 72, &[]);
@@ -1968,7 +1971,10 @@ fn a_modo_radial_falloff_comes_in_as_a_smooth_sphere_where_it_maps() {
     // Half strength, 2 m round, 3 m up: a Linear force's push doesn't
     // depend on where it is, so ours moves to the falloff.
     let mut half = radius([2.; 3]);
-    half.extend([float_channel(at("strength"), 0.5), link("forceFalloff", 70)]);
+    half.extend([
+        float_channel(channel_index("strength"), 0.5),
+        link("forceFalloff", 70),
+    ]);
     f.item("falloff.radial", "Half", 80, &half);
     transform(&mut f, 180, "translation", 80, 0, [0., 3., 0.], &[]);
     let mut flat = radius([1., 0.5, 1.]);
