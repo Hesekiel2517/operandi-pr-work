@@ -1533,7 +1533,7 @@ fn straight_actions_come_in_straight() {
 /// AF-02, AF-11: a pose comes in with its values, and its layer isn't taken
 /// for the setup layer. AF-08: what isn't built yet is counted.
 #[test]
-fn poses_come_in_and_layers_and_driven_actions_are_counted() {
+fn poses_come_in_and_driven_actions_are_counted() {
     let mut f = actor_scene(&[], &[WALK_LAYER, SCENE_LAYER]);
     let more = [1, 60, 61, 62].map(|id| link("itemGroups", id));
     group(&mut f, "More", 31, "actor", &more);
@@ -1548,13 +1548,11 @@ fn poses_come_in_and_layers_and_driven_actions_are_counted() {
         d.extend_from_slice(&body);
     }
     f.chunk(b"ACTN", &d);
-    f.pass_action("Layer", 10, &[(*b"ALYR", vec![0; 20])]);
     f.item("actionclip", "No layer", 61, &[]);
     let driven = [tag(b"ACPA", "Idle"), float_channel(STATE, 1.)];
     f.item("actionclip", "Driven", 62, &driven);
     let c = import(&f.bytes()).unwrap();
     let left = |what: &str| c.report.omissions.get(what).copied();
-    assert_eq!(left("action layers not imported"), Some(1));
     assert_eq!(
         left("actions and poses with no stored values (imported empty)"),
         Some(1)
@@ -1580,4 +1578,59 @@ fn poses_come_in_and_layers_and_driven_actions_are_counted() {
         ..c
     };
     assert_eq!(at(&scene, "pos.X"), 1.);
+}
+
+fn numbers(id: &[u8; 4], list: &[u32]) -> ([u8; 4], Vec<u8>) {
+    let bytes = list.iter().flat_map(|n| n.to_be_bytes()).collect();
+    (*id, bytes)
+}
+
+/// AF-04: layers come in the lowest first with their switches, values and
+/// mask, and play over the action.
+#[test]
+fn action_layers_come_in_over_their_action() {
+    use operandi_core::anim::curve_mix::LayerKind;
+    const TOP: u32 = 0;
+    const LOW: u32 = 2;
+    const MASK: u32 = 3;
+    const MISSING: u32 = 77;
+    let build = |on: u32, flags: u32| {
+        let walk = [numbers(b"ACTL", &[on, 3, TOP, LOW, MISSING])];
+        let mut f = actor_scene(&walk, &[WALK_LAYER, SCENE_LAYER]);
+        let low = [
+            numbers(b"ALYR", &[WALK_LAYER, 1, 0, 0, 0]),
+            owner(10),
+            keyed(POS_X, 2, 3.),
+        ];
+        f.pass_action("Limp", LOW, &low);
+        // Placeholder records: in a mask they are what is masked.
+        let masked = marked(action_float(POS_Y, 0.), PLACEHOLDER);
+        f.pass_action("OverrideMask", MASK, &[owner(10), masked]);
+        let top = numbers(b"ALYR", &[WALK_LAYER, flags, 1, 1, MASK]);
+        f.pass_action("Arms", TOP, &[top]);
+        import(&f.bytes()).unwrap()
+    };
+    let c = build(1, 1 + 2 + 4);
+    let walk = &c.scene.animation.actors.list[0].actions[0];
+    let seen = |i: usize| {
+        let l = &walk.layers[i];
+        (l.name.as_str(), l.kind, l.muted, l.locked)
+    };
+    assert_eq!(seen(0), ("Limp", LayerKind::Additive, false, false));
+    assert_eq!(seen(1), ("Arms", LayerKind::Override, false, true));
+    assert_eq!(walk.active_layer, Some(walk.layers[1].id));
+    assert!(!walk.layers_off && walk.solo.is_none());
+    let mask = walk.layers[1].mask.as_ref().unwrap();
+    let channels: Vec<&str> = mask.channels.iter().map(|k| k.channel.as_str()).collect();
+    assert_eq!(channels, ["pos.Y"]);
+    // 2 from the action, 3 more from Limp; Arms leaves pos.X alone.
+    assert_eq!(at(&c, "pos.X"), 5.);
+    let missing = c.report.omissions.get("action layers not in the file");
+    assert_eq!(missing, Some(&1));
+    // Off, muted or beside a soloed layer.
+    assert_eq!(at(&build(0, 1), "pos.X"), 2.);
+    let soloed = build(1, 1 + 16);
+    assert_eq!(at(&soloed, "pos.X"), 2.);
+    let muted = build(1, 1 + 8);
+    assert!(muted.scene.animation.actors.list[0].actions[0].layers[1].muted);
 }

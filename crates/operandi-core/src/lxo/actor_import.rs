@@ -20,8 +20,11 @@
 //! - A pose is an `actionpose` item; its values are the setup-kind layer its
 //!   `ACPA` tag names (AF-02, AF-11). The file doesn't say which was
 //!   active, so the last one is.
-//! - Action layers and driven actions aren't built yet: they are
-//!   counted in the report (AF-08).
+//! - An action's layers are the scene-kind layers its `ACTL` names; what
+//!   each is like is in its `ALYR`, and its mask is one more layer, which
+//!   lists the masked channels (AF-04).
+//! - Driven actions aren't built yet: they are counted in the report
+//!   (AF-08).
 use super::Report;
 use super::actions::{Layer, Record};
 use super::anim_import::{keyable, layer_number, target};
@@ -31,7 +34,8 @@ use super::phase1::{Extras, RawItem, Value, scene_kind};
 use super::render_pass_import::{PASS_KIND, linked_items, pass_layers};
 use super::rig_import::Pieces;
 use crate::Scene;
-use crate::actors::{self, Action, Actor, Held, MAX_NAME, Pose};
+use crate::actors::{self, Action, Actor, Held, MAX_NAME, Mask, Pose};
+use crate::anim::curve_mix::LayerKind;
 use crate::anim_curve::PlayAs;
 use crate::animation::{self, ChannelKey};
 use std::collections::{BTreeMap, BTreeSet};
@@ -48,6 +52,11 @@ const ITEM_GRAPH: &str = "itemGroups";
 const CURRENT_GRAPH: &str = "currentGroups";
 /// AF-05: in a record's type word, a channel the action doesn't hold.
 const PLACEHOLDER: u16 = 0x20;
+/// AF-04: what a layer's flags say; bit 1 is always set.
+const ACTIVE: u32 = 2;
+const LOCK: u32 = 4;
+const MUTE: u32 = 8;
+const SOLO: u32 = 16;
 /// The tag naming an action's layer (AF-02).
 const LAYER_TAG: &str = "ACPA";
 /// The channel only a driven action's clip has (AF-06).
@@ -67,6 +76,8 @@ struct Left {
     items: usize,
     without_values: usize,
     driven: usize,
+    /// Layers an action names that the file doesn't have.
+    layers: usize,
 }
 
 /// The file as the actors read it.
@@ -79,6 +90,11 @@ struct File<'a> {
 }
 
 impl File<'_> {
+    /// The layer numbered `id`, and its name.
+    fn numbered(&self, id: u32) -> Option<(&str, &Layer)> {
+        self.layers.iter().find(|(_, l)| l.id == id).copied()
+    }
+
     /// The Operandi channel `name` of file item `item` is, if it has one.
     fn channel(&self, scene: &Scene, item: u32, name: &str) -> Option<ChannelKey> {
         morph_influence_import::channel(self.morphs, item, name)
@@ -148,7 +164,9 @@ fn values(
     out: &mut Read,
     left: &mut Left,
 ) -> (PlayAs, BTreeMap<ChannelKey, Held>) {
-    let common = common_mark(layer);
+    // A layer of an action has no Interpolation (AL-22): a mark on it goes
+    // into the keys.
+    let common = common_mark(layer).filter(|_| layer.over.is_none());
     let mut held = BTreeMap::new();
     for (&item, records) in &layer.records {
         for (name, r) in records.iter().filter(|(_, r)| holds(r)) {
@@ -175,6 +193,62 @@ fn values(
         }
     }
     (common.unwrap_or_default(), held)
+}
+
+/// AF-04: the layers of the action read from `raw`, the lowest first.
+fn layers(
+    scene: &Scene,
+    file: &File<'_>,
+    actor: &Actor,
+    (raw, action): (&Layer, &mut Action),
+    take_id: &mut impl FnMut() -> u64,
+    (out, left): (&mut Read, &mut Left),
+) {
+    let Some(laid) = &raw.laid else {
+        return;
+    };
+    action.layers_off = !laid.on;
+    for &number in laid.layers.iter().rev() {
+        let found = file.numbered(number);
+        let Some((name, layer, over)) = found.and_then(|(n, l)| Some((n, l, l.over?))) else {
+            left.layers += 1;
+            continue;
+        };
+        let id = take_id();
+        let mask = over.mask.map(|number| Mask {
+            items: BTreeSet::new(),
+            channels: file.numbered(number).map_or_else(BTreeSet::new, |(_, l)| {
+                let listed = l.listed.iter();
+                listed
+                    .filter_map(|(item, name)| file.channel(scene, *item, name))
+                    .filter(|k| actor.has(k))
+                    .collect()
+            }),
+        });
+        action.layers.push(actors::Layer {
+            id,
+            name: match name.trim() {
+                "" => "Layer".to_owned(),
+                _ => name[..name.floor_char_boundary(MAX_NAME)].to_owned(),
+            },
+            kind: match over.replaces {
+                true => LayerKind::Override,
+                false => LayerKind::Additive,
+            },
+            muted: over.flags & MUTE != 0,
+            locked: over.flags & LOCK != 0,
+            mask,
+            values: values(scene, file, actor, layer, out, left).1,
+        });
+        if over.flags & ACTIVE != 0 {
+            action.active_layer = Some(id);
+        }
+        if over.flags & SOLO != 0 {
+            action.solo = Some(id);
+        }
+    }
+    let lowest = action.layers.first().map(|l| l.id);
+    action.active_layer = action.active_layer.or(lowest);
 }
 
 /// One pose's values (AF-11). Text channels aren't animation.
@@ -267,12 +341,7 @@ fn actor(
         .collect();
     for clip in linked_items(file.items, raw, PASS_KIND) {
         let id = take_id();
-        let mut action = Action {
-            id,
-            name: shown_name(clip, "Action"),
-            interpolation: PlayAs::Curve,
-            values: BTreeMap::new(),
-        };
+        let mut action = Action::new(id, shown_name(clip, "Action"));
         let named = clip.tags.get(LAYER_TAG);
         let layer = file
             .layers
@@ -282,6 +351,14 @@ fn actor(
             Some((_, layer)) => {
                 (action.interpolation, action.values) =
                     values(scene, file, &actor, layer, out, left);
+                layers(
+                    scene,
+                    file,
+                    &actor,
+                    (layer, &mut action),
+                    take_id,
+                    (out, left),
+                );
                 if playing.contains(&layer.id) && actor.active.is_none() {
                     actor.active = Some(id);
                 }
@@ -362,7 +439,6 @@ pub(super) fn apply(
     report
         .notes
         .push(format!("{count} actors imported with {actions} actions"));
-    let layers = file.layers.iter().filter(|(_, l)| l.of_action).count();
     for (what, n) in [
         (
             "actor members and action values with no Operandi channel not imported",
@@ -376,7 +452,7 @@ pub(super) fn apply(
             "actions and poses with no stored values (imported empty)",
             left.without_values,
         ),
-        ("action layers not imported", layers),
+        ("action layers not in the file", left.layers),
         ("driven actions imported as ordinary actions", left.driven),
     ] {
         if n > 0 {

@@ -1,20 +1,21 @@
 //! `operandi.actor.*` and `operandi.action.*`: every edit of actors and
 //! actions as a named command (AA-51), and `operandi.actor.query`.
-use super::{Action, Actor, Held, Pose, PoseChoice, PoseSource};
+use super::{Action, Actor, Held, Layer, Pose, PoseChoice, PoseSource};
 use crate::anim_curve::PlayAs;
 use crate::animation::{self, ChannelKey};
 use crate::command_args;
 use crate::{Command, Editor, Result};
 use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 
-type Args = Map<String, Value>;
+pub(super) type Args = Map<String, Value>;
 
-fn text<'a>(a: &'a Args, name: &str) -> Option<&'a str> {
+pub(super) fn text<'a>(a: &'a Args, name: &str) -> Option<&'a str> {
     a.get(name).and_then(Value::as_str)
 }
 
 /// `name:` as an id, when given.
-fn id(a: &Args, name: &str) -> Result<Option<u64>> {
+pub(super) fn id(a: &Args, name: &str) -> Result<Option<u64>> {
     match a.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) if s.trim().is_empty() => Ok(None),
@@ -30,7 +31,7 @@ fn is_none(a: &Args, name: &str) -> bool {
     text(a, name).is_some_and(|s| s.eq_ignore_ascii_case("none"))
 }
 
-fn flag(a: &Args, name: &str) -> Result<Option<bool>> {
+pub(super) fn flag(a: &Args, name: &str) -> Result<Option<bool>> {
     match a.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Bool(b)) => Ok(Some(*b)),
@@ -40,7 +41,7 @@ fn flag(a: &Args, name: &str) -> Result<Option<bool>> {
 }
 
 /// `items:1,2`, else the selected items.
-fn items(e: &Editor, a: &Args) -> Result<Vec<u64>> {
+pub(super) fn items(e: &Editor, a: &Args) -> Result<Vec<u64>> {
     let bad = |t: &str| format!("items are item ids, not \"{t}\"");
     match a.get("items") {
         None | Some(Value::Null) => Ok(e.scene.selected_items()),
@@ -61,7 +62,11 @@ fn items(e: &Editor, a: &Args) -> Result<Vec<u64>> {
 
 /// What New Actor, Add and Remove act on: `from:items`, `channels` or
 /// (New Actor only) `empty`.
-fn members(e: &Editor, a: &Args, may_be_empty: bool) -> Result<(Vec<u64>, Vec<ChannelKey>)> {
+pub(super) fn members(
+    e: &Editor,
+    a: &Args,
+    may_be_empty: bool,
+) -> Result<(Vec<u64>, Vec<ChannelKey>)> {
     let given = if a.contains_key("channels") {
         "channels"
     } else {
@@ -87,11 +92,11 @@ fn actor_id(e: &Editor, a: &Args) -> Result<u64> {
     e.scene.actor_or_current(id(a, "actor")?).map(|x| x.id)
 }
 
-fn action_id(e: &Editor, a: &Args) -> Result<u64> {
+pub(super) fn action_id(e: &Editor, a: &Args) -> Result<u64> {
     e.scene.action_or_active(id(a, "action")?).map(|x| x.1.id)
 }
 
-fn name_arg(a: &Args) -> Result<&str> {
+pub(super) fn name_arg(a: &Args) -> Result<&str> {
     text(a, "name").ok_or_else(|| "Give a name".into())
 }
 
@@ -131,7 +136,7 @@ pub fn run_actor(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>
             return Ok(Some(Command::SelectItems(items)));
         }
         "operandi.actor.selectChannels" => {
-            let keys = e.actor_animated_channels(actor_id(e, a)?)?;
+            let keys = e.actor_keyed_channels(actor_id(e, a)?)?;
             e.select_channels(&keys, false);
         }
         _ => return Err(format!("Unknown actor command {name}")),
@@ -265,23 +270,44 @@ pub fn run_pose(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>>
 pub fn query(e: &Editor) -> String {
     let rate = e.scene.time.rate;
     let actors = &e.scene.animation.actors;
+    let held = |values: &BTreeMap<ChannelKey, Held>| -> Vec<Value> {
+        let one = |(k, held): (&ChannelKey, &Held)| match held {
+            Held::Keys(c) => json!({"channel": k.text(), "keys": c.keys.len()}),
+            Held::Plain(v) => json!({"channel": k.text(), "keys": 0, "value": v}),
+        };
+        values.iter().map(one).collect()
+    };
+    let layer = |l: &Layer| {
+        let mask = l.mask.as_ref().map(|m| {
+            json!({
+                "items": m.items,
+                "channels": m.channels.iter().map(ChannelKey::text).collect::<Vec<_>>(),
+            })
+        });
+        json!({
+            "id": l.id,
+            "name": l.name,
+            "type": l.kind.name(),
+            "muted": l.muted,
+            "locked": l.locked,
+            "mask": mask,
+            "channels": held(&l.values),
+        })
+    };
     let action = |a: &Action| {
         let range = a.key_range();
         let range = range.map(|(x, y)| [animation::frames(rate, x), animation::frames(rate, y)]);
-        let channels: Vec<Value> = a
-            .values
-            .iter()
-            .map(|(k, held)| match held {
-                Held::Keys(c) => json!({"channel": k.text(), "keys": c.keys.len()}),
-                Held::Plain(v) => json!({"channel": k.text(), "keys": 0, "value": v}),
-            })
-            .collect();
         json!({
             "id": a.id,
             "name": a.name,
             "interpolation": a.interpolation.name(),
             "keyRange": range,
-            "channels": channels,
+            "channels": held(&a.values),
+            "layersOn": !a.layers_off,
+            "activeLayer": a.active_layer,
+            "soloLayer": a.solo,
+            // The lowest first.
+            "layers": a.layers.iter().map(layer).collect::<Vec<_>>(),
         })
     };
     let pose = |p: &Pose| {

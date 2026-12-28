@@ -24,6 +24,7 @@
 //! axis in the item's order, TK-15); every other keyable channel is an
 //! `item.channel` name (colours by component, `color.r`).
 pub use crate::anim::channel_haul_drag::{HaulRate, HaulTarget};
+use crate::anim::curve_mix::Closed;
 use crate::anim::timeline_audio::TimelineAudio;
 use crate::anim_curve::{Curve, Key};
 use crate::channels::{self, ChannelType, ChannelValue, Target};
@@ -582,6 +583,11 @@ impl Animation {
     }
     pub fn is_animated(&self, key: &ChannelKey) -> bool {
         self.channels.get(key).is_some_and(|c| !c.curve.is_empty())
+    }
+    /// Whether `key` has keys of its own: in an action layer, the layer's
+    /// (AL-13).
+    pub fn has_keys(&self, key: &ChannelKey) -> bool {
+        self.channels.get(key).is_some_and(|c| c.curve.has_keys())
     }
     pub fn item_is_animated(&self, id: u64) -> bool {
         self.item_channels(id).next().is_some()
@@ -1430,10 +1436,22 @@ pub struct AnimSession {
     /// A one-off message for the status line (the app takes it), e.g.
     /// RG-24's Compensation hint.
     pub note: Option<String>,
+    /// Why the action layer being edited didn't take the last edit.
+    pub(crate) refused: Option<Closed>,
     /// The held Channel Haul drag, if any (channel_haul_drag.rs).
     pub channel_haul_drag: Option<crate::anim::channel_haul_drag::ChannelDrag>,
     /// RG-24: the Compensation hint was shown this session.
     pub warned_compensation: bool,
+}
+
+impl AnimSession {
+    /// Tells the user why an edit was put back, when `refused` says so.
+    pub(crate) fn say_refused(&mut self, refused: Option<Closed>) {
+        self.refused = refused;
+        if let Some(why) = refused {
+            self.note = Some(why.reason().into());
+        }
+    }
 }
 
 /// A side-effect job only the app can run (TL-70/71).
@@ -1533,7 +1551,8 @@ pub(crate) fn setup_edit(before: &Scene, scene: &mut Scene) {
 fn changed_channels(before: &Scene, after: &Scene, all: bool) -> Vec<(ChannelKey, f64, f64)> {
     let mut out = Vec::new();
     for (k, c) in &after.animation.channels {
-        if c.curve.is_empty() {
+        // AL-14: a layer's own keys count, not the action's below it.
+        if !c.curve.has_keys() {
             continue;
         }
         if let (Some(old), Some(new)) = (read(before, k), read(after, k))
@@ -1559,7 +1578,7 @@ fn changed_channels(before: &Scene, after: &Scene, all: bool) -> Vec<(ChannelKey
             );
             for name in names {
                 let k = ChannelKey::new(id, &name);
-                if after.animation.is_animated(&k) {
+                if after.animation.has_keys(&k) {
                     continue;
                 }
                 if let (Some(old), Some(new)) = (read(before, &k), read(after, &k))
@@ -1635,7 +1654,7 @@ impl crate::Editor {
                         && let Some(c) = anim.channels.get_mut(&k)
                         && let Some(i) = c.curve.key_at(now)
                     {
-                        c.curve.keys[i].value = new;
+                        c.curve.keys[i].value = c.curve.own_value(now, new);
                     }
                 }
                 AutoKey::Animated | AutoKey::All => {
@@ -1644,7 +1663,7 @@ impl crate::Editor {
                     if anim
                         .channels
                         .get(&k)
-                        .is_some_and(|c| !c.curve.is_empty() && !differs(new, c.curve.value_at(at)))
+                        .is_some_and(|c| c.curve.has_keys() && !differs(new, c.curve.value_at(at)))
                     {
                         continue;
                     }

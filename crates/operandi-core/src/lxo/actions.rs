@@ -32,6 +32,24 @@ pub struct GradForm {
     pub types: Option<KeyTypes>,
 }
 
+/// AF-04: the layers of an action.
+#[derive(Clone, Debug, Default)]
+pub struct Laid {
+    pub on: bool,
+    /// Their numbers, the top one first.
+    pub layers: Vec<u32>,
+}
+
+/// AF-04: what a layer of an action is like.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Over {
+    /// Adds up, see `ACTIVE` and the others in `actor_import.rs`.
+    pub flags: u32,
+    pub replaces: bool,
+    /// The number of the layer that lists what it is limited to.
+    pub mask: Option<u32>,
+}
+
 /// One layer: records by item reference ID, then channel name.
 #[derive(Clone, Debug, Default)]
 pub struct Layer {
@@ -40,9 +58,14 @@ pub struct Layer {
     /// The layers it builds on (`PRNT`), in file order. The edit layer's
     /// name the active actions before the scene layer (AF-03).
     pub parents: Vec<u32>,
+    /// An action's own layers (`ACTL`, AF-04).
+    pub laid: Option<Laid>,
     /// It is a layer of an action (`ALYR`, AF-04), not an action.
-    pub of_action: bool,
+    pub over: Option<Over>,
     pub records: BTreeMap<u32, BTreeMap<String, Record>>,
+    /// The channels it only lists, by item. In a mask they are what is
+    /// masked (AF-04).
+    pub listed: Vec<(u32, String)>,
     /// Gradient channels (`GRAD`): item → channel → envelope (LXA-110).
     pub grads: BTreeMap<u32, BTreeMap<String, u32>>,
     /// The form of each curve in `grads`, under the same item and channel.
@@ -87,23 +110,10 @@ pub struct PassLayer {
     pub layer: Layer,
 }
 
-/// Reads one `ACTN` chunk into `actions`; returns how many of its text
-/// records weren't UTF-8.
-pub(super) fn read(
-    ch: &Chunk<'_>,
-    names: &[String],
-    actions: &mut Actions,
-    c: &mut Control<'_>,
-) -> Result<usize> {
-    let mut r = Reader::new(ch.data, ch.offset);
-    let (name, a) = r.text(c)?;
-    let (kind, b) = r.text(c)?;
-    let mut not_utf8 = usize::from(a || b);
-    let id = r.u32()?;
-    // A render pass lists every channel its group carries, also the ones it
-    // leaves alone.
-    let lists_all = kind == "scene" && name != "scene";
-    let layer = match kind.as_str() {
+/// Where the layer `name` of `kind` goes in `actions`; `None` for the kinds
+/// that aren't read, which are counted.
+fn place<'a>(actions: &'a mut Actions, kind: &str, name: String) -> Option<&'a mut Layer> {
+    let layer = match kind {
         "setup" if name == "setup" => {
             if let Some(name) = actions.setup_stand_in.take() {
                 let layer = std::mem::take(&mut actions.setup);
@@ -149,13 +159,60 @@ pub(super) fn read(
         }
         "scene" => {
             actions.other += 1;
-            return Ok(not_utf8);
+            return None;
         }
         "edit" => &mut actions.edit,
         _ => {
             actions.other += 1;
-            return Ok(not_utf8);
+            return None;
         }
+    };
+    Some(layer)
+}
+
+/// An action's layers (`ACTL`, AF-04).
+fn read_laid(s: &mut Reader<'_>, c: &mut Control<'_>) -> Result<Laid> {
+    let on = s.u32()? != 0;
+    // The count: the numbers after it say the same.
+    s.u32()?;
+    let mut layers = Vec::new();
+    while !s.done() {
+        c.charge(size_of::<u32>())?;
+        layers.push(s.u32()?);
+    }
+    Ok(Laid { on, layers })
+}
+
+/// What a layer of an action is like (`ALYR`, AF-04).
+fn read_over(s: &mut Reader<'_>) -> Result<Over> {
+    // The action's own number: its `ACTL` names this layer.
+    s.u32()?;
+    let (flags, kind, masked, mask) = (s.u32()?, s.u32()?, s.u32()?, s.u32()?);
+    Ok(Over {
+        flags,
+        replaces: kind != 0,
+        mask: (masked != 0).then_some(mask),
+    })
+}
+
+/// Reads one `ACTN` chunk into `actions`; returns how many of its text
+/// records weren't UTF-8.
+pub(super) fn read(
+    ch: &Chunk<'_>,
+    names: &[String],
+    actions: &mut Actions,
+    c: &mut Control<'_>,
+) -> Result<usize> {
+    let mut r = Reader::new(ch.data, ch.offset);
+    let (name, a) = r.text(c)?;
+    let (kind, b) = r.text(c)?;
+    let mut not_utf8 = usize::from(a || b);
+    let id = r.u32()?;
+    // A render pass lists every channel its group carries, also the ones it
+    // leaves alone.
+    let lists_all = kind == "scene" && name != "scene";
+    let Some(layer) = place(actions, &kind, name) else {
+        return Ok(not_utf8);
     };
     layer.id = id;
     let mut owner: Option<u32> = None;
@@ -172,6 +229,10 @@ pub(super) fn read(
                 let ty = s.u16()?;
                 let envelope = s.vx()?;
                 if lists_all && ty & PLACEHOLDER != 0 {
+                    if let Some(name) = names.get(index) {
+                        c.charge(name.len())?;
+                        layer.listed.push((item, name.clone()));
+                    }
                     continue;
                 }
                 let value = if s.done() {
@@ -232,7 +293,8 @@ pub(super) fn read(
                 c.charge(size_of::<u32>())?;
                 layer.parents.push(s.u32()?);
             }
-            b"ALYR" => layer.of_action = true,
+            b"ACTL" => layer.laid = Some(read_laid(&mut s, c)?),
+            b"ALYR" => layer.over = Some(read_over(&mut s)?),
             // CHNS (strings) and others carry nothing the import reads.
             _ => {}
         }

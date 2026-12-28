@@ -10,7 +10,8 @@ are in core's [`anim/`](../../../operandi-core/src/anim/README.md).
 - `timeline.rs`: the timeline strip (ruler, current time, key ticks,
   markers, playback).
 - `actors_bar.rs`, `actor_poses_bar.rs`: the Actors, Actions and Poses row
-  under the timeline, and its dialogs.
+  under the timeline, and its dialogs. `action_layers_bar.rs`: its Layers
+  button and list.
 - `anim_ui.rs`: Input Map actions, the status light, playback in the
   frame loop.
 - `sound/`: the timeline's sound. `follow.rs` decides which place of the
