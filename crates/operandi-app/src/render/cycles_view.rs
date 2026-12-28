@@ -352,7 +352,13 @@ impl CyclesView {
         self.note = Some(note);
     }
 
-    fn scene_serial(&mut self, scene: &Scene) -> u64 {
+    /// The number of the scene's current look: a new one after each change
+    /// the picture shows. While a brush stroke goes on (`painting`) it
+    /// stays, and the stroke counts once it ends.
+    fn scene_serial(&mut self, scene: &Scene, painting: bool) -> u64 {
+        if painting && self.last_scene.is_some() {
+            return self.scene_serial;
+        }
         let same_stamp = self
             .last_scene
             .as_ref()
@@ -458,6 +464,7 @@ impl CyclesView {
     fn start(
         &mut self,
         editor: &operandi_core::Editor,
+        files: &mut crate::painted_files::PaintedFiles,
         (request, block, fixed): (ViewRequest, u32, bool),
         ctx: &egui::Context,
     ) {
@@ -466,6 +473,8 @@ impl CyclesView {
             let mut scene = editor.evaluated(Purpose::Final).into_owned();
             if request.plain {
                 scene = plain::plain_scene(&scene);
+            } else if let Err(e) = files.name_in(editor, &mut scene) {
+                crate::log_ring::log_line!("Cycles view: {e}");
             }
             self.evaluated = Some((serial, Arc::new(scene)));
         }
@@ -747,6 +756,7 @@ impl Operandi {
         pixels: [u32; 2],
     ) -> Option<ViewportPicture> {
         let primitive_preview = self.primitive_live_item(&self.editor.scene).is_some();
+        let painting = self.paint_stroke_running();
         let cycles = self
             .storm_views
             .cycles
@@ -787,13 +797,13 @@ impl Operandi {
                 render_subdivision: false,
                 only_selected: false,
                 only_visible: true,
-                scene_serial: cycles.scene_serial(scene),
+                scene_serial: cycles.scene_serial(scene, painting),
             },
         };
         cycles.update_request(request, now);
         cycles.take_picture(ctx, now);
         if let Some(job) = cycles.ready(now, ctx) {
-            cycles.start(&self.editor, job, ctx);
+            cycles.start(&self.editor, &mut self.painting.files, job, ctx);
         }
         if let Some(left) = cycles
             .first_wait(now)
@@ -1227,14 +1237,28 @@ mod tests {
         let mut app = app();
         let mut cycles = CyclesView::new(1);
         let scene = &mut app.editor.scene;
-        let first = cycles.scene_serial(scene);
+        let first = cycles.scene_serial(scene, false);
         let stamp = scene.items.stamp();
         scene.items[0].mesh.keep_open();
         assert_ne!(scene.items.stamp(), stamp, "a new stamp, the same items");
-        assert_eq!(cycles.scene_serial(scene), first);
+        assert_eq!(cycles.scene_serial(scene, false), first);
         scene.items[0].visible = !scene.items[0].visible;
-        assert_eq!(cycles.scene_serial(scene), first + 1);
-        assert_eq!(cycles.scene_serial(scene), first + 1);
+        assert_eq!(cycles.scene_serial(scene, false), first + 1);
+        assert_eq!(cycles.scene_serial(scene, false), first + 1);
+    }
+
+    #[test]
+    fn cycles_view_restarts_once_a_brush_stroke_ends() {
+        let mut app = app();
+        app.execute("operandi.paint.addTexture kind:color resolution:64 color:0,0,1");
+        let mut cycles = CyclesView::new(1);
+        let scene = &mut app.editor.scene;
+        let first = cycles.scene_serial(scene, false);
+        // A stroke leaves new pixels under the same image.
+        let pixels = scene.paint.buffers.values_mut().next().unwrap();
+        *pixels = Arc::new(operandi_core::paint::pixels::PaintImage::clone(pixels));
+        assert_eq!(cycles.scene_serial(scene, true), first);
+        assert_eq!(cycles.scene_serial(scene, false), first + 1);
     }
 
     #[test]
