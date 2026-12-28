@@ -18,9 +18,11 @@ RAC-15, RAC-17).
   Radius, as before.
 - **RAC-Q05 (open).** What the center does in Arc and N-Sided. It moves only the
   handles there, as before.
-- **RAC-Q06 (open).** Dragging the gizmo's small arrows, typing Center in the
-  panel, and dragging the center handle with two patches weren't measured by
-  hand. All three set the Center value, which does move the circle (RAC-17), so
-  Operandi shows it at once.
+- **RAC-Q06 (answered 2026-12-28, RAC-19 to RAC-22).** The gizmo's small arrows
+  move the circle along their own axis, a typed Center moves it at once, and
+  with two patches the center handle moves only the lead one.
 - **RAC-Q07 (open).** A patch with a hole has two borders. The center moves only
   the one the handles stand on.
+- **RAC-Q08 (open).** What the points inside a patch do when its center moves.
+  Our own choice: they move along with the circle. One reading hints that
+  Modo leaves at least one of them behind after a big move.
