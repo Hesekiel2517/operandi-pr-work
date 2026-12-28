@@ -345,19 +345,47 @@ fn presets_keep_the_lighting() {
     }
 }
 
-/// A new view counts the scene's lights, the built-in light and the
-/// environment, in Performance and after switching to Quality.
+/// A new view is lit by the built-in light and the environment, in
+/// Performance and after switching to Quality. The scene's own light, which
+/// every new scene has, stays out (Jason 2026-12-28).
 #[test]
-fn new_views_start_with_scene_lights_on() {
+fn new_views_start_without_the_scene_lights() {
     use crate::view::advanced_view::Lighting;
     let mut a = box_app();
+    a.scene.add_default_camera_and_light().unwrap();
     a.display = a.new_view_display();
     for name in ["Performance", "Quality"] {
         a.execute(&format!("Viewport Preset {name}"));
         let d = &a.display.settings.drawing;
-        assert_eq!(d.advanced.lighting, Some(Lighting::DefaultViewport));
-        assert!(d.scene_lighting);
+        assert_eq!(d.advanced.lighting, Some(Lighting::DefaultEnvironment));
+        assert!(!d.scene_lighting);
         assert_eq!(d.ambient_intensity, 15);
+        let lights = crate::graphics::viewport_lighting::lights(
+            &a.scene,
+            d.advanced.lighting,
+            d.scene_lighting,
+            glam::Vec3::Z,
+        );
+        assert_eq!(lights.len(), 1, "{name}: only the built-in light");
+    }
+}
+
+/// Show Scene Lighting survives a switch between the viewport presets.
+#[test]
+fn presets_keep_show_scene_lighting() {
+    use crate::view::advanced_view::Lighting;
+    let mut a = box_app();
+    for (on, source) in [
+        (true, Lighting::DefaultViewport),
+        (false, Lighting::DefaultEnvironment),
+    ] {
+        let d = &mut a.display.settings.drawing;
+        d.advanced.lighting = None;
+        d.scene_lighting = on;
+        a.execute("Viewport Preset Quality");
+        let d = &a.display.settings.drawing;
+        assert_eq!(d.advanced.lighting, Some(source));
+        assert_eq!(d.scene_lighting, on);
     }
 }
 

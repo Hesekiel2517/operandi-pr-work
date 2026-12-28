@@ -76,7 +76,9 @@ surface anti-aliasing and **Full** wireframe anti-aliasing.
 
 Switching to **Quality** or **Performance** keeps the view's own **Lighting Source**,
 **Ambient Intensity**, **Ambient Color** and **Background**. A new view starts
-with **Default Viewport** lighting, so lights you place in the scene light it.
+with **Default + Environment** lighting, which leaves out the scene's own lights.
+To see the lights you place, set **Lighting Source** to **Default Viewport** or
+**Scene + Environment**.
 
 The button reads **Quality\*** when the view has Lux settings of its own.
 

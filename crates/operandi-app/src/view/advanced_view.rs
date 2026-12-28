@@ -308,9 +308,10 @@ const MODELLING_AA_FRAMES: u8 = 16;
 const LUX_AO_INTENSITY: u8 = 100;
 /// The lighting a new view starts with. The Quality and Performance presets leave
 /// lighting alone, so it is the user's from then on (Jason 2026-12-22).
-/// Default Viewport lights with the built-in light, the scene's lights and
-/// the environment.
-const STARTING_LIGHTING: Lighting = Lighting::DefaultViewport;
+/// Default + Environment leaves the scene's own lights out until the user
+/// picks another source: every new scene has a light, and it isn't wanted
+/// while modelling (Jason 2026-12-28).
+const STARTING_LIGHTING: Lighting = Lighting::DefaultEnvironment;
 /// A new view's Ambient Intensity, in percent: what Quality (AVP) sets. It shows
 /// only where no environment lights the view.
 const STARTING_AMBIENT_INTENSITY: u8 = 15;
@@ -473,7 +474,11 @@ impl Preset {
     /// presets behind the viewport modes (Jason 2026-12-22). The Lux
     /// Options presets Quality (AVP) and Simplified still set theirs.
     fn apply_shading(self, drawing: &mut Drawing) {
-        let kept = drawing.advanced.lighting.unwrap_or(STARTING_LIGHTING);
+        // Show Scene Lighting clears the source and speaks for it.
+        let kept = drawing
+            .advanced
+            .lighting
+            .unwrap_or_else(|| Lighting::legacy(drawing.scene_lighting));
         let mut options = Options {
             lighting: Some(kept),
             ..Options::default()
