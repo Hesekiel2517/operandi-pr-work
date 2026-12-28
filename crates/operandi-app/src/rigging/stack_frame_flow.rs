@@ -10,7 +10,7 @@
 //! swap, so the chain that reads left to right in its tab reads top to
 //! bottom in the frame.
 
-use super::stack_canvas::{BOX_W, box_height};
+use super::stack_canvas::box_size;
 use super::stack_frames::{
     Frame, frame_banks_for, frame_geometry, rig_compact_size, rig_expanded_size,
 };
@@ -50,9 +50,7 @@ impl FrameFlow {
 /// tab's size, or a rig node's compact size for its ports (NG-75, NG-91).
 pub(super) fn inner_size(n: &StackNode, flow: FrameFlow) -> [f32; 2] {
     if !flow.compact_boxes() {
-        // As wide as its whole name after its icon (NG-75a).
-        let room = operandi_core::schematic_layout::name_room(&n.label, true);
-        return [BOX_W.max(room), box_height(n)];
+        return box_size(n);
     }
     let names = |list: &[StackPort]| list.iter().map(|p| p.name.clone()).collect();
     let node = Node {
@@ -66,6 +64,8 @@ pub(super) fn inner_size(n: &StackNode, flow: FrameFlow) -> [f32; 2] {
         outputs: names(&n.outputs),
         broken: false,
         column: 1,
+        value_w: 0.,
+        composed: Vec::new(),
     };
     // Its whole title after its icon, in both flows (NG-75a).
     compact_size(&node, flow.vertical)
@@ -85,6 +85,10 @@ pub(super) fn shape_inner(model: &mut CanvasModel, g: &StackGraph, flow: FrameFl
             b.display = Display::Compact;
             b.header_h = h;
         }
+    }
+    for p in model.wires.iter_mut().flat_map(|w| &mut w.elbows) {
+        let at = flow.turn(pos2(p[0], p[1]));
+        *p = [at.x, at.y];
     }
 }
 
@@ -132,15 +136,18 @@ fn size_entry(key: &str, [w, h]: [f32; 2]) -> String {
     format!("{key}@{}/{}", w.round(), h.round())
 }
 
-/// `operandi.meshStack.place item:<item> place:{...}`.
+/// `operandi.meshStack.place item:<item> place:{...} forget:{...}`: the
+/// nodes laid out afresh, their wires' elbows cleared (NG-135c).
 pub(super) fn place_line(item: u64, places: &[(String, [f32; 2])]) -> String {
     let list: Vec<String> = places
         .iter()
         .map(|(k, p)| format!("{k}@{}/{}", p[0], p[1]))
         .collect();
+    let keys: Vec<&str> = places.iter().map(|(k, _)| k.as_str()).collect();
     format!(
-        "operandi.meshStack.place item:{item} place:{{{}}}",
-        list.join(",")
+        "operandi.meshStack.place item:{item} place:{{{}}} forget:{{{}}}",
+        list.join(","),
+        keys.join(",")
     )
 }
 

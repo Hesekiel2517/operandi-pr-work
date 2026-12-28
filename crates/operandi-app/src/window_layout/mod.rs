@@ -2,12 +2,14 @@
 //! from the crate root with `#[path]`; the root re-exports them, so
 //! `crate::<module>` paths still work.
 
+pub(crate) mod button_badge;
 pub(crate) mod button_variants;
 #[cfg(test)]
 pub(crate) mod button_variants_tests;
 pub(crate) mod diagnostics_window;
 pub(crate) mod dialog_place;
 pub(crate) mod falloff_curve_ui;
+pub(crate) mod find_window;
 pub(crate) mod floating;
 pub(crate) mod floating_level;
 pub(crate) mod floating_props;
@@ -99,6 +101,7 @@ pub(crate) mod selection_toggles_tests;
 pub(crate) mod side_copies;
 pub(crate) mod side_tabs;
 pub(crate) mod symmetry_popover;
+pub(crate) mod tips_window;
 pub(crate) mod tool_form;
 pub(crate) mod tool_form_haul;
 pub(crate) mod tool_set_cycle;

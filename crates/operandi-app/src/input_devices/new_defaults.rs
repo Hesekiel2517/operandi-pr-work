@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The newest edition of the factory keys. Files saved before editions
 /// existed count as edition 0.
-pub const EDITION: u32 = 8;
+pub const EDITION: u32 = 10;
 
 /// Input Map rows that got their factory key in an edition.
 const ROWS: &[(u32, &str)] = &[
@@ -67,6 +67,9 @@ const ROWS: &[(u32, &str)] = &[
     (7, crate::window_layout::tool_set_popover::MODELING_LINE),
     (7, crate::window_layout::tool_set_popover::SETUP_LINE),
     (8, crate::render::cycles_view::STEP_ACTION),
+    (9, crate::window_layout::find_window::ACTION),
+    // Moved from Alt+Shift+Space (#2597).
+    (10, "Select Next Mode"),
 ];
 
 /// Extra keys added in an edition: chord and command.

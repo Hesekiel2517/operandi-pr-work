@@ -20,6 +20,7 @@ pub mod fix_black_dots;
 pub(crate) mod flatten_ngons;
 pub(crate) mod flip;
 pub(crate) mod flip_it;
+pub mod hard_edge_map;
 pub mod inset;
 pub mod keyholes;
 pub mod live_extrude;

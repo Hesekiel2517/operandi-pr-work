@@ -140,7 +140,6 @@ fn a_stack_without_its_own_alternate_does_not_swap() {
 fn single_buttons_swap_on_their_own_keys() {
     use crate::toolbox::Category;
     for (category, line, mods, want) in [
-        (Category::Create, "Ellipsoid", Modifiers::SHIFT, "Item"),
         (
             Category::Topology,
             "operandi.topology.tool \"Smooth\"",
@@ -164,6 +163,15 @@ fn single_buttons_swap_on_their_own_keys() {
         let free = draw(&mut a, &ctx, SIZE, vec![]);
         assert_ne!(label_in(&free, rect), want);
     }
+    // An icon-only button swaps its picture: Ellipsoid becomes the teapot.
+    let (mut a, ctx) = duplicate_tab();
+    a.category = Category::Create;
+    let teapots =
+        |out: &FullOutput| crate::button_badge::icon_count(&ctx, out, icons::Icon::PrimTeapot);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert_eq!(teapots(&draw(&mut a, &ctx, SIZE, vec![])), 0);
+    let held = draw_held(&mut a, &ctx, SIZE, vec![], Modifiers::SHIFT);
+    assert_eq!(teapots(&held), 1);
 }
 
 /// The mode bar's Work Plane does the same, without changing width.

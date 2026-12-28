@@ -45,7 +45,7 @@ impl Editor {
             if channel.transform_part().is_none()
                 && !animation::keyable(&self.scene, channel.item, &channel.channel)
             {
-                return Err(format!("{} can't hold keys", channel.channel));
+                return Err(animation::cannot_key(&self.scene, &channel));
             }
             if let Some((_, v)) = keys.iter().find(|(_, v)| !v.is_finite()) {
                 return Err(format!("{}: {v} isn't a number", channel.channel));
@@ -76,7 +76,7 @@ impl Editor {
                     } else {
                         t
                     };
-                    c.curve.set(t, v);
+                    c.curve.set_own(t, v);
                     if let Some(slope) = slope
                         && let Some(i) = c.curve.key_at(t)
                     {

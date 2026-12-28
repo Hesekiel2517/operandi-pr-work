@@ -65,6 +65,7 @@ pub(super) struct GpuLayers {
     overlap: Memo<()>,
     flipped: Memo<()>,
     wire: Memo<Color32>,
+    smooth_wire: Memo<Color32>,
     seams: Memo<Color32>,
     borders: Memo<Color32>,
     islands: Memo<()>,
@@ -164,6 +165,16 @@ pub(super) fn layers(
         }));
     }
     let wire = palette::wireframe();
+    if !data.smooth_wire().is_empty() {
+        let colour = smooth_wire_colour();
+        out.push(memo(&g.smooth_wire, colour, || {
+            let mut s = Segments::default();
+            for &(a, b) in data.smooth_wire() {
+                s.line(a, b, WIRE_WIDTH, colour);
+            }
+            s.finish()
+        }));
+    }
     out.push(memo(&g.wire, wire, || {
         let mut s = Segments::default();
         for &(a, b) in &data.geometry.wire {
@@ -198,6 +209,11 @@ pub(super) fn layers(
     }
     out.retain(|l| !l.is_empty());
     out
+}
+
+/// Distinguish the evaluated UV wire from the editable cage.
+pub(super) fn smooth_wire_colour() -> Color32 {
+    theme::viewport::wireframe().gamma_multiply(0.7)
 }
 
 /// Every UV point once (a point's corners in several polygons share a

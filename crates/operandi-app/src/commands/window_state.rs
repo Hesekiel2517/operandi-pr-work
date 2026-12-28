@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 impl Operandi {
     /// The selected Shader Tree rows. The panel forgets rows that are gone
     /// only when it draws, so they are left out here too.
-    pub(super) fn shader_selection_answer(&self) -> Value {
+    pub(crate) fn shader_selection_answer(&self) -> Value {
         let scene = &self.editor.scene;
         let s = &self.shading;
         let layers: Vec<_> = (s.selected.iter())
@@ -30,7 +30,7 @@ impl Operandi {
     }
 
     /// The scene's item groups and the one picked in the Groups tab.
-    pub(super) fn item_groups_answer(&self) -> Value {
+    pub(crate) fn item_groups_answer(&self) -> Value {
         let scene = &self.editor.scene;
         let groups: Vec<Value> = (scene.groups.iter())
             .map(|g| json!({"id": g.id, "name": g.name, "members": scene.group_members(g.id)}))
@@ -41,7 +41,7 @@ impl Operandi {
     /// The paint tool that is on, and its settings under the names
     /// `operandi.paint.set` takes. With no tool on they are the Airbrush's,
     /// which is what that command sets then.
-    pub(super) fn paint_answer(&self) -> Value {
+    pub(crate) fn paint_answer(&self) -> Value {
         let brush = &self.painting.brush;
         let settings = brush.settings(brush.tool.unwrap_or(PaintTool::Airbrush));
         json!({

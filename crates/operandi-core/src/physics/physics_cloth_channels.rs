@@ -31,6 +31,23 @@ macro_rules! cloth {
     };
 }
 
+/// One axis of the cloth's Start Velocity.
+macro_rules! cloth_axis {
+    ($name:literal, $k:literal) => {
+        Channel {
+            name: $name,
+            ty: ChannelType::Float,
+            applies: is_cloth,
+            get: |scene, target| cloth(scene, target).map(|x| ChannelValue::Float(x.velocity[$k])),
+            set: |scene, target, v| {
+                let mut value = cloth(scene, target).ok_or(NOT_A_CLOTH)?.velocity;
+                value[$k] = float(v)?;
+                cloth_command(target, ClothEdit::Velocity(value))
+            },
+        }
+    };
+}
+
 /// The cloth's channels, in panel order.
 pub(crate) static CLOTH: &[Channel] = &[
     cloth!(
@@ -117,6 +134,9 @@ pub(crate) static CLOTH: &[Channel] = &[
         |x| ChannelValue::Float(x.gravity_scale),
         |v| float(v).map(ClothEdit::GravityScale)
     ),
+    cloth_axis!("clothVelocityX", 0),
+    cloth_axis!("clothVelocityY", 1),
+    cloth_axis!("clothVelocityZ", 2),
     cloth!(
         "clothCollide",
         ChannelType::Bool,
@@ -146,6 +166,12 @@ pub(crate) static CLOTH: &[Channel] = &[
         ChannelType::Bool,
         |x| ChannelValue::Bool(x.push_bodies),
         |v| boolean(v).map(ClothEdit::PushBodies)
+    ),
+    cloth!(
+        "clothMeetCloths",
+        ChannelType::Bool,
+        |x| ChannelValue::Bool(x.meet_cloths),
+        |v| boolean(v).map(ClothEdit::MeetCloths)
     ),
     cloth!(
         "clothSubsteps",

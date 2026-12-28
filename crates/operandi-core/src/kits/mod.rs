@@ -3,6 +3,7 @@
 //! `crate::<module>` paths still work.
 
 pub mod command_query;
+pub mod helper_start;
 pub mod kit_command_needs;
 pub mod kit_commands;
 pub mod kit_contract;
@@ -22,10 +23,12 @@ pub mod kit_item_commands;
 pub mod kit_items;
 pub mod kit_live;
 pub mod kit_manifest;
+pub mod kit_material_map;
 pub mod kit_materials;
 pub mod kit_meshop;
 pub mod kit_meshop_bulk;
 pub mod kit_panel;
+pub mod kit_partial;
 pub mod kit_progress;
 pub mod kit_properties;
 pub mod kit_reference;
@@ -39,6 +42,7 @@ pub mod kit_tool_decl;
 pub mod kit_tool_events;
 pub mod kit_tools;
 pub mod kit_worker_package;
+pub mod kit_write_folders;
 pub mod live_delta;
 pub mod mesh_packet;
 pub mod no_console;

@@ -451,6 +451,7 @@ fn text(f: &mut ToolForm<P>) {
             get!(Text, |t| t.font.clone()),
             put!(Text, |t, s| t.font = s),
         )
+        .searchable()
         .otherwise(""),
     )
     .field(plain(

@@ -613,6 +613,9 @@ impl Operandi {
             Some(i) if i.generator.is_some() => i.generator.iter().map(|g| g.kind.name()).collect(),
             Some(i) if i.push_apart.is_some() => vec![crate::items::push_apart_ui::PUSH_APART_TAB],
             Some(i) if i.volume.is_some() => vec![crate::volume_ui::VOLUME_TAB],
+            Some(i) if i.section_cut.is_some() => {
+                vec![crate::items::section_cut_ui::SECTION_CUT_TAB]
+            }
             Some(i) if i.splats.is_some() => vec![crate::splat_ui::SPLATS_TAB],
             Some(i) if i.kit.is_some() => vec![crate::items::kit_item_ui::KIT_ITEM_TAB],
             Some(i) if i.is_falloff() => vec![crate::mesh_stack_falloff_ui::FALLOFF_TAB],
@@ -1338,6 +1341,8 @@ impl Operandi {
             self.push_apart_properties(ui, item);
         } else if item.volume.is_some() {
             self.volume_properties(ui, item);
+        } else if item.section_cut.is_some() {
+            self.section_cut_properties(ui, item);
         } else if item.splats.is_some() {
             self.splat_properties(ui, item);
         } else if item.kit.is_some() {
@@ -1459,6 +1464,8 @@ impl Operandi {
                     });
                     crate::option_row::check(ui, "Crease by Smoothing Angle", &mut next.crease_by_angle)
                         .on_hover_text("Off: every connected polygon blends, except across smoothing groups");
+                    crate::option_row::check(ui, "Crease by Hard Edges", &mut next.crease_by_hard_edges)
+                        .on_hover_text("On: smoothing breaks at edges marked hard. Off: hard edges are ignored");
                     crate::option_row::choice(
                         ui,
                         "smoothing-groups",
@@ -1586,15 +1593,8 @@ impl Operandi {
     pub(crate) fn command_entry(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.label("Command");
-            let response = ui.add(
-                crate::controls::field_edit::singleline(&mut self.command)
-                    .id(Id::new("command-entry"))
-                    .font(FontId::proportional(11.))
-                    .desired_width(ui.available_width())
-                    .hint_text("Tool, Undo, Redo, pen {…}…"),
-            );
+            let response = command_line_field(ui, &mut self.command);
             self.text_editors.insert(response.id);
-            crate::numeric_tab::register(ui, &response, Some(&self.command));
             if response.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
                 response.surrender_focus();
             }
@@ -1757,25 +1757,36 @@ impl Operandi {
 
     /// The mode bar's Work Plane button (WP-10..15): a two-state toggle,
     /// lit while the plane is fixed (UIC-23). A click aligns a grey plane
-    /// to the selection or resets a lit one, and shows the plane;
+    /// to the selection and shows its grid, or resets a lit one and hides it;
     /// Option-click or right-click opens Work Plane Settings.
     pub(crate) fn work_plane_button(&mut self, ui: &mut Ui) {
         // UIC-27: Option shows Options, at the same width (UIC-330).
-        const LABELS: [&str; 2] = ["Work Plane", "Options"];
+        // GS-40d: a star says Align to Screen is on; the button isn't lit.
+        const LABELS: [&str; 3] = ["Work Plane", "Options", "Work Plane*"];
         let settings = self.option_shown();
-        let label = LABELS[usize::from(settings)];
+        let starred = self.units_preferences.align_to_screen;
+        let label = match (settings, starred) {
+            (true, _) => LABELS[1],
+            (false, true) => LABELS[2],
+            (false, false) => LABELS[0],
+        };
         let fixed = self.editor.scene.workplane.fixed;
         let workplane = theme::lit::button(
             icons::steady_mode_bar_button(ui, icons::Icon::Workplane, label, &LABELS),
             fixed && !settings,
         );
         let tip = if fixed {
-            "Work plane fixed · click: back to automatic (follows the view)"
+            "Work plane fixed · click: turn it off (back to automatic, grid hidden)"
         } else {
             "Work plane automatic · click: align it to the selection"
         };
         let workplane = ui.add(workplane).on_hover_text(format!(
-            "{tip}\nOption-click or right-click: Work Plane Settings"
+            "{tip}\nOption-click or right-click: Work Plane Settings{}",
+            if starred {
+                "\n* Align to Screen is on"
+            } else {
+                ""
+            }
         ));
         // Below the button, like the Snapping popover.
         let below = workplane.rect.left_bottom() + vec2(0., 4.);
@@ -1936,6 +1947,7 @@ impl Operandi {
     pub(crate) fn workspace_dialogs(&mut self, ctx: &Context) {
         self.option_popovers_frame(ctx);
         self.diagnostics_window(ctx);
+        self.tips_frame(ctx);
     }
     pub(crate) fn load_layout(&mut self, ctx: &Context) {
         let path = self.environment.paths().layout();
@@ -2124,4 +2136,50 @@ fn channel_unit(prefix: &str) -> &'static str {
         "rotation" => "°",
         _ => "",
     }
+}
+
+fn command_line_field(ui: &mut Ui, command: &mut String) -> egui::Response {
+    let response = ui.add(
+        crate::controls::field_edit::singleline(command)
+            .id(Id::new("command-entry"))
+            .font(FontId::proportional(11.))
+            .desired_width(ui.available_width())
+            .hint_text("Tool, Undo, Redo, pen {…}…"),
+    );
+    crate::numeric_tab::register(ui, &response, Some(command));
+    if !command.is_empty() {
+        response.context_menu(|ui| {
+            if ui.button("Copy Command").clicked() {
+                ui.ctx().copy_text(command.clone());
+                ui.close();
+            }
+        });
+    }
+    response
+}
+
+#[test]
+fn command_entry_right_click_opens_copy_menu() {
+    let ctx = egui::Context::default();
+    let mut line = String::from("tool.set move on");
+    let mut pos = egui::Pos2::ZERO;
+    for pressed in [None, Some(true), Some(false)] {
+        let mut input = egui::RawInput::default();
+        if let Some(pressed) = pressed {
+            input.events.push(egui::Event::PointerMoved(pos));
+            input.events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+        }
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                pos = command_line_field(ui, &mut line).rect.center();
+            });
+        });
+    }
+    assert!(egui::Popup::is_any_open(&ctx));
+    assert_eq!(line, "tool.set move on");
 }

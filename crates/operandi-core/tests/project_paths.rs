@@ -301,9 +301,8 @@ fn native_project_move_preserves_materialx_relative_texture_bases() {
     ]) {
         let graph = graph.materialx.as_ref().unwrap();
         assert_eq!(Path::new(&graph.folder), folder);
-        let translated = graph.translate().unwrap();
+        let translated = graph.cycles_nodes().unwrap();
         let filename = translated
-            .graph
             .nodes
             .iter()
             .filter(|node| node.cycles == "image_texture")
