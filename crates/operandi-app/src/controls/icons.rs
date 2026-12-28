@@ -256,9 +256,6 @@ pub enum Icon {
     BrushSmooth,
     // Item list.
     ListAreaLight,
-    // Placeholder art (copies of Surface Generator and Push Apart) until
-    // the studio renders them (Particles & Replicator concept).
-    ListArrayGenerator,
     ListBackdrop,
     ListCamera,
     ListCurveGenerator,
@@ -278,8 +275,6 @@ pub enum Icon {
     ListMuscle,
     ListPhotometricLight,
     ListPointLight,
-    ListPointShade,
-    ListPointTransform,
     ListPortal,
     ListPushApart,
     ListArrayGenerator,
@@ -1237,7 +1232,6 @@ icon_files! {
     BrushSmooth => "brush-smooth",
     EditTopologyPen => "edit-topology-pen",
     ListAreaLight => "item-list-area-light",
-    ListArrayGenerator => "item-list-array-generator",
     ListBackdrop => "item-list-backdrop",
     ListCamera => "item-list-camera",
     ListCurveGenerator => "item-list-curve-generator",
@@ -1257,8 +1251,6 @@ icon_files! {
     ListMuscle => "item-list-muscle",
     ListPhotometricLight => "item-list-photometric-light",
     ListPointLight => "item-list-point-light",
-    ListPointShade => "item-list-point-shade",
-    ListPointTransform => "item-list-point-transform",
     ListPortal => "item-list-portal",
     ListPushApart => "item-list-push-apart",
     ListArrayGenerator => "item-list-array-generator",
