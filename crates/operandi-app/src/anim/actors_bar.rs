@@ -126,10 +126,10 @@ impl Operandi {
                 None => Some(NO_ACTOR),
                 Some(_) => unless(keyed, NO_KEYS),
             };
-            // placeholder icon: Key Actor
-            let key = ui
-                .gated(why, egui::Button::new("Key Actor"))
-                .on_hover_text("Key every animated channel of the actor at the current time");
+            let button = icons::button(ui, icons::Icon::KeyActor, "").min_size(vec2(22., 20.));
+            let key = ui.gated(why, button).on_hover_text(
+                "Key Actor: key every animated channel of the actor at the current time\noperandi.actor.key",
+            );
             if key.clicked() {
                 todo = Some(Do::Run("operandi.actor.key".into()));
             }

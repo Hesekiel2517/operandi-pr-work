@@ -97,7 +97,7 @@ The copies hide while you play or scrub, and they never show in renders or previ
 | **Add Selected Channels**, **Remove Selected Channels** | The same for single channels |
 | **Select Items**, **Select Animated Channels** | Selects what the actor holds |
 
-**Key Actor** sets a key on every animated channel of the actor, whatever is selected.
+**Key Actor** (the figure with a key, after the actor list) sets a key at the current time on every animated channel of the actor, whatever is selected.
 
 ## Actions menu
 
