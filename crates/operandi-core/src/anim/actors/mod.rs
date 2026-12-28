@@ -36,6 +36,7 @@ mod play;
 mod poses;
 
 pub use driven::Driven;
+pub(crate) use driven::driver;
 pub use layer_edits::{Chosen, Masked};
 pub use layers::{Layer, Mask};
 pub use poses::{PoseChoice, PoseSource};

@@ -27,14 +27,16 @@ fn show_animated_id() -> Id {
 
 /// `Item : Channel` with display names (CP-40).
 pub(crate) fn row_label(scene: &operandi_core::Scene, k: &ChannelKey) -> String {
-    let item = match scene.item(k.item) {
-        Some(i) => i.name.clone(),
-        None => scene
-            .animation
-            .rig
-            .piece(k.item)
-            .map(|p| operandi_core::rig::label(&p.kind))
-            .unwrap_or_else(|| k.item.to_string()),
+    let anim = &scene.animation;
+    let item = if let Some(i) = scene.item(k.item) {
+        i.name.clone()
+    } else if let Some(p) = anim.rig.piece(k.item) {
+        operandi_core::rig::label(&p.kind)
+    } else if let Some((actor, action)) = anim.actors.find_action(k.item) {
+        // A driven action's driver (DA-01).
+        format!("{} {}", actor.name, action.name)
+    } else {
+        k.item.to_string()
     };
     let channel = scene
         .animation

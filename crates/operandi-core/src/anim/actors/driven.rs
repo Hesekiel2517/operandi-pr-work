@@ -172,6 +172,23 @@ impl Playing {
     }
 }
 
+/// The channel of driver `name` of `action`.
+pub(crate) fn driver(action: u64, name: String) -> UserChannel {
+    UserChannel {
+        item: action,
+        name,
+        display: String::new(),
+        ty: UserType::Percentage,
+        mode: "scalar".into(),
+        default: 0.,
+        min: None,
+        max: None,
+        choices: Vec::new(),
+        values: BTreeMap::new(),
+        text: String::new(),
+    }
+}
+
 /// A new driver of `action`, without keys.
 fn add_driver(scene: &mut Scene, action: u64) -> ChannelKey {
     let taken: BTreeSet<String> = scene
@@ -185,19 +202,7 @@ fn add_driver(scene: &mut Scene, action: u64) -> ChannelKey {
         .find(|name| !taken.contains(name))
         .unwrap_or_default();
     let key = ChannelKey::new(action, &name);
-    scene.animation.rig.user.push(UserChannel {
-        item: action,
-        name,
-        display: String::new(),
-        ty: UserType::Percentage,
-        mode: "scalar".into(),
-        default: 0.,
-        min: None,
-        max: None,
-        choices: Vec::new(),
-        values: BTreeMap::new(),
-        text: String::new(),
-    });
+    scene.animation.rig.user.push(driver(action, name));
     key
 }
 

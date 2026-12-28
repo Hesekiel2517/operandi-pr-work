@@ -235,6 +235,16 @@ impl Operandi {
             *out = Some(Do::Run(format!("operandi.action.autoFit on:{fit}")));
             ui.close();
         }
+        super::driven_actions_menu::driven_menu(ui, current, active, out);
+        ui.separator();
+        // DA-05: where driven actions overlap, the higher one plays.
+        let place = current.and_then(|a| a.actions.iter().position(|x| Some(x.id) == a.active));
+        let last = current.map_or(0, |a| a.actions.len().saturating_sub(1));
+        let up = none.or(unless(place != Some(0), "It is the first action"));
+        let line = |by: i64| Do::Run(format!("operandi.action.move by:{by}"));
+        entry(ui, up, "Move Up", line(-1), out);
+        let down = none.or(unless(place != Some(last), "It is the last action"));
+        entry(ui, down, "Move Down", line(1), out);
         ui.separator();
         entry(ui, none, "Clear…", Do::Ask(Ask::ClearAction(id)), out);
         entry(ui, none, "Delete…", Do::Ask(Ask::DeleteAction(id)), out);
