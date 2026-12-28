@@ -90,7 +90,7 @@ windows = { version = "=0.58.0", default-features = false, features = ["Win32_Gr
 # macOS: this process's footprint and its peak (graphics/process_memory.rs).
 # All Unix: swapping stdout/stderr for an app-owned pipe (files/stdio_guard.rs).
 # Already in the build through many crates, at this version.
-libc = "=0.2.191"
+libc = "=0.2.192"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "=0.5.3"
