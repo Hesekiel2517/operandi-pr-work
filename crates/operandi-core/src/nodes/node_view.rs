@@ -1347,6 +1347,12 @@ impl NodeOut {
             drivers,
         }
     }
+
+    /// The same output fed by `drivers`; only for one [`Self::of_graph`]
+    /// made.
+    pub(crate) fn with_drivers(&self, drivers: Vec<Expr>) -> Self {
+        Self::of_graph(self.flat.clone(), self.at.clone(), drivers)
+    }
 }
 impl PartialEq for NodeOut {
     fn eq(&self, other: &Self) -> bool {

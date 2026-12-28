@@ -10,6 +10,9 @@ Auto Rig (a port of the ACS3 biped rig, MIT, credit Lukasz Pazera).
 
 - `rig.rs`: rig pieces as scene data (constraints, dynamic parents,
   pivots). `rig_commands.rs`: their commands, each one undo step.
+- `rig_carry.rs`: character rigs, IK settings and the ids a piece keeps as
+  text, renumbered when a scene joins another. A new id kept as text in
+  `Piece::names` must be added there.
 - `rig_eval.rs`: the world matrix of every item a rig moves, in order.
 - `skeleton.rs`: joints (ordinary items in the hierarchy).
 - `skin.rs`, `skin_bind.rs`, `skin_weights.rs`, `skin_influence.rs`,

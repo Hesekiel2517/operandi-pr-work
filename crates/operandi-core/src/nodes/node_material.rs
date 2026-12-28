@@ -150,7 +150,7 @@ impl ShaderTree {
             values: n.values.clone(),
             ..Default::default()
         };
-        let Ok(flat) = g.flatten(&values) else {
+        let Ok(flat) = g.flattened(&values) else {
             return GREY;
         };
         let Some((node, _)) = flat.feeding("Surface") else {

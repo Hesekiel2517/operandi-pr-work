@@ -86,7 +86,9 @@ pub fn for_each_path_mut(scene: &mut Scene, mut f: impl FnMut(PathRole, &mut Str
     }
     for graph in &mut scene.shader_tree.node_graphs.graphs {
         if let Some(graph) = &mut graph.materialx {
-            f(PathRole::Directory, &mut graph.folder);
+            let mut folder = graph.folder.clone();
+            f(PathRole::Directory, &mut folder);
+            graph.set_folder(folder);
         }
         let groups = graph.groups.iter_mut().flat_map(|g| g.nodes.iter_mut());
         for node in graph.material.nodes.iter_mut().chain(groups) {

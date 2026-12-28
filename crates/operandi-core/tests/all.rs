@@ -553,6 +553,8 @@ mod ik_switch;
 mod ik_ties;
 #[path = "ik_two_bone.rs"]
 mod ik_two_bone;
+#[path = "import_keeps_links.rs"]
+mod import_keeps_links;
 #[path = "import_skip_unreadable.rs"]
 mod import_skip_unreadable;
 #[path = "incidence_effects.rs"]
@@ -715,6 +717,8 @@ mod lxo_phase1_clean_spec;
 mod lxo_resource_safety;
 #[path = "lxo_short_polygons.rs"]
 mod lxo_short_polygons;
+#[path = "lxo_textures.rs"]
+mod lxo_textures;
 #[path = "lxp_local_presets.rs"]
 mod lxp_local_presets;
 #[path = "m2_demo_scenes.rs"]
@@ -941,8 +945,12 @@ mod mode_availability;
 mod morph_carry;
 #[path = "morph_influence.rs"]
 mod morph_influence;
+#[path = "morph_influence_speed_probe.rs"]
+mod morph_influence_speed_probe;
 #[path = "morph_maps.rs"]
 mod morph_maps;
+#[path = "morph_run.rs"]
+mod morph_run;
 #[path = "morph_speed_probe.rs"]
 mod morph_speed_probe;
 #[path = "motion_blur.rs"]

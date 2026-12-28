@@ -27,6 +27,9 @@ and the app's [`render/`](../../../operandi-app/src/render/README.md).
   `commands.rs` their commands; `files.rs` the names of the files they
   write; `checks.rs` what is wrong with one before it bakes (only
   messages); `textures.rs` the bakes into Shader Tree textures (their plain values come through `materials/shader_eval/baked_value.rs`). The app's `render/render_bake_items.rs` runs them.
+- `displaced_mesh.rs` (+ `displaced_mesh/height_pictures.rs`): splits a
+  displaced mesh and moves its points, for renderers that can't (Cycles
+  does its own). `operandi-cycles` `snapshot_displacement.rs` uses it.
 - `backdrop.rs`, `locator.rs`: reference pictures and Group Locators.
 - `photometry.rs`, `physical_sun.rs`: IES lights and the sun position.
 

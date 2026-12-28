@@ -4,9 +4,15 @@
 
 mod graph_components;
 mod graph_keys;
+pub mod graph_layer_commands;
+pub mod graph_layer_edit;
+mod graph_layer_groups;
+mod graph_layer_wires;
 pub mod graph_model;
 mod graph_types;
 pub mod graph_view;
+#[cfg(test)]
+mod kept_readings_tests;
 pub mod kit_links;
 pub mod make_unique;
 pub mod material_graph;

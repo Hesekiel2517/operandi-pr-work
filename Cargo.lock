@@ -3441,6 +3441,7 @@ dependencies = [
  "operandi-core",
  "operandi-physics",
  "png",
+ "rayon",
  "serde_json",
 ]
 
