@@ -14,7 +14,8 @@
 //!
 //! `play.rs` keeps the two sides equal: `change` swaps what plays when the
 //! active action changes, and `settle` (after every undo step) moves an edit
-//! made while an action is active into that action. The setup value stays in
+//! made while an action is active into that action, or its active layer
+//! (layers.rs). The setup value stays in
 //! `AnimChannel::rest`, one per channel, shared by every action (AA-28).
 use crate::anim_curve::{Curve, PlayAs};
 use crate::animation::ChannelKey;
@@ -26,11 +27,17 @@ use std::collections::{BTreeMap, BTreeSet};
 pub mod commands;
 mod copies;
 mod edits;
+pub mod layer_commands;
+mod layer_edits;
+mod layers;
 mod play;
 mod poses;
 
+pub use layer_edits::{Chosen, Masked};
+pub use layers::{Layer, Mask};
 pub use poses::{PoseChoice, PoseSource};
 
+use play::Playing;
 pub(crate) use play::{
     bring_in, change, follow_selection, keep_edits, let_go, plain_values, refresh, settle,
 };
@@ -73,18 +80,40 @@ pub struct Action {
         with = "by_channel"
     )]
     pub values: BTreeMap<ChannelKey, Held>,
+    /// Changes laid over the action, the lowest first (AL-01).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<Layer>,
+    /// The layer edits go to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_layer: Option<u64>,
+    /// The only layer that plays (AL-09).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solo: Option<u64>,
+    /// Layers Enabled is off: the action plays, and is edited, alone
+    /// (AL-07).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub layers_off: bool,
 }
 
 impl Action {
-    fn new(id: u64, name: String) -> Self {
+    pub(crate) fn new(id: u64, name: String) -> Self {
         Action {
             id,
             name,
             interpolation: PlayAs::Curve,
             values: BTreeMap::new(),
+            layers: Vec::new(),
+            active_layer: None,
+            solo: None,
+            layers_off: false,
         }
     }
-    /// The first and last key's times.
+    /// Whether the action or one of its layers holds something for item `id`.
+    pub fn holds_item(&self, id: u64) -> bool {
+        self.maps().any(|m| m.keys().any(|k| k.item == id))
+    }
+    /// The first and last key's times; the layers' keys don't count
+    /// (AL-23).
     pub fn key_range(&self) -> Option<(Tick, Tick)> {
         let curves = || self.values.values().filter_map(Held::curve);
         let first = curves()
@@ -150,9 +179,8 @@ impl Actor {
     /// Whether an action or a pose holds something for item `id`: taking
     /// it out loses that, so AA-06 asks first.
     pub fn holds_values_of(&self, id: u64) -> bool {
-        let actions = self.actions.iter().flat_map(|a| a.values.keys());
-        let poses = self.poses.iter().flat_map(|p| p.values.keys());
-        actions.chain(poses).any(|k| k.item == id)
+        let mut poses = self.poses.iter().flat_map(|p| p.values.keys());
+        self.actions.iter().any(|a| a.holds_item(id)) || poses.any(|k| k.item == id)
     }
 }
 
@@ -210,7 +238,7 @@ impl Actors {
         self.list
             .iter()
             .flat_map(|a| &a.actions)
-            .flat_map(|a| a.values.values())
+            .flat_map(|a| a.maps().flat_map(|m| m.values()))
             .filter_map(Held::curve)
             .chain(self.parked.values())
     }
@@ -218,7 +246,11 @@ impl Actors {
     /// The size of everything here but the keys, about (undo_memory).
     pub(crate) fn table_bytes(&self) -> usize {
         const ENTRY: usize = size_of::<ChannelKey>() + size_of::<Held>();
-        let held = |a: &Action| size_of::<Action>() + a.values.len() * ENTRY;
+        let held = |a: &Action| {
+            let layers = a.layers.len() * size_of::<Layer>();
+            let entries: usize = a.maps().map(BTreeMap::len).sum();
+            size_of::<Action>() + layers + entries * ENTRY
+        };
         let one = |a: &Actor| {
             let members =
                 a.items.len() * size_of::<u64>() + a.channels.len() * size_of::<ChannelKey>();
@@ -236,7 +268,7 @@ impl Actors {
         for actor in &mut self.list {
             actor.channels.retain(|k| !gone(k));
             for action in &mut actor.actions {
-                action.values.retain(|k, _| !gone(k));
+                action.forget(&gone);
             }
             for pose in &mut actor.poses {
                 pose.values.retain(|k, _| !gone(k));
@@ -253,9 +285,7 @@ impl Actors {
                 actor.channels.insert(new.clone());
             }
             for action in &mut actor.actions {
-                if let Some(v) = action.values.remove(&old) {
-                    action.values.insert(new.clone(), v);
-                }
+                action.rename_channel(&old, &new);
             }
             for pose in &mut actor.poses {
                 if let Some(v) = pose.values.remove(&old) {
@@ -274,9 +304,16 @@ impl Actors {
         for actor in &self.list {
             let own = actor.actions.iter().map(|a| a.id);
             let poses = actor.poses.iter().map(|p| p.id);
-            for id in std::iter::once(actor.id).chain(own).chain(poses) {
+            let layers = actor.actions.iter().flat_map(|a| &a.layers).map(|l| l.id);
+            for id in std::iter::once(actor.id)
+                .chain(own)
+                .chain(poses)
+                .chain(layers)
+            {
                 if !ids.insert(id) {
-                    return Err(format!("Two actors, actions or poses have the id {id}"));
+                    return Err(format!(
+                        "Two actors, actions, layers or poses have the id {id}"
+                    ));
                 }
             }
             if actor.active.is_some_and(|id| actor.action(id).is_none()) {
@@ -288,11 +325,20 @@ impl Actors {
             if actor.active_pose.is_some_and(|id| actor.pose(id).is_none()) {
                 return Err(format!("Actor {} has no such pose", actor.name));
             }
+            for action in &actor.actions {
+                let missing = |id: Option<u64>| id.is_some_and(|id| action.layer(id).is_none());
+                if missing(action.active_layer) || missing(action.solo) {
+                    return Err(format!("{} has no such layer", action.name));
+                }
+                if action.active_layer.is_none() && !action.layers.is_empty() {
+                    return Err(format!("{} has layers but none is active", action.name));
+                }
+            }
             let mut posed = actor.poses.iter().flat_map(|p| &p.values);
             if let Some((k, _)) = posed.find(|(_, v)| !v.is_finite()) {
                 return Err(format!("Pose value of {} isn't a number", k.text()));
             }
-            for (k, held) in actor.actions.iter().flat_map(|a| &a.values) {
+            for (k, held) in actor.actions.iter().flat_map(|a| a.maps().flatten()) {
                 match held {
                     Held::Plain(v) if !v.is_finite() => {
                         return Err(format!(
@@ -326,6 +372,12 @@ pub(crate) fn has_poses(scene: &Scene) -> bool {
         .list
         .iter()
         .any(|a| !a.poses.is_empty())
+}
+
+/// Whether an action has layers (scene-features/action_layers.feature).
+pub(crate) fn has_layers(scene: &Scene) -> bool {
+    let mut actions = scene.animation.actors.list.iter().flat_map(|a| &a.actions);
+    actions.any(|a| !a.layers.is_empty())
 }
 
 /// Saves a map by channel as a list (JSON keys are text).

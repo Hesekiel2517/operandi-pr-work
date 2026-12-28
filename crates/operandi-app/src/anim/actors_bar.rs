@@ -1,11 +1,13 @@
 //! The Actors, Actions and Poses row under the timeline (AA-50): for each, a menu
 //! button and a list to pick the current one, plus Key Actor. The Poses
-//! part is in `actor_poses_bar.rs`. It shows in
+//! part is in `actor_poses_bar.rs`, the active action's layers in
+//! `action_layers_bar.rs`. It shows in
 //! the Animate layout, and in any layout once the scene has an actor.
 //!
 //! Every entry runs one `operandi.actor.*`, `operandi.action.*` or
 //! `operandi.actorPose.*` line;
 //! the ones with "…" ask for the values first (UIC-80).
+use super::action_layers_bar::{self as layers_bar, AskLayer};
 use super::actor_poses_bar::{self as poses_bar, AskPose};
 use crate::controls::dropdown::ComboBox;
 use crate::unavailable::{Gate, unless};
@@ -18,9 +20,9 @@ const ROW_H: f32 = 26.;
 /// The pick lists' width.
 pub(super) const LIST_W: f32 = 140.;
 pub(super) const NO_ACTOR: &str = "Make an actor first (Actors > New Actor)";
-const NO_ACTION: &str = "Pick an action first";
+pub(super) const NO_ACTION: &str = "Pick an action first";
 pub(super) const NO_ITEMS: &str = "Select items first";
-const NO_CHANNELS: &str = "Click rows' labels to pick channels first";
+pub(super) const NO_CHANNELS: &str = "Click rows' labels to pick channels first";
 const NO_KEYS: &str = "The actor has no keys yet";
 /// The dialogs' rows.
 pub(super) const NAME: &str = "name";
@@ -51,6 +53,7 @@ pub(super) enum Ask {
     ClearAction(u64),
     DeleteAction(u64),
     Pose(AskPose),
+    Layer(AskLayer),
 }
 
 /// The row's open dialog.
@@ -135,6 +138,7 @@ impl Operandi {
             egui::Popup::menu(&button)
                 .show(|ui| self.actions_menu(ui, &actors, current, &mut todo));
             action_list(ui, current, &mut todo);
+            self.layers_button(ui, current, &mut todo);
             ui.separator();
             self.poses_row(ui, current, &mut todo);
         });
@@ -272,10 +276,10 @@ impl Operandi {
             Ask::RemoveItems(id) => {
                 let actor = actors.actor(id)?;
                 let items = self.editor.scene.selected_items();
-                let holding = actor.actions.iter().filter(|a| {
-                    let mut keys = a.values.keys();
-                    keys.any(|k| items.contains(&k.item))
-                });
+                let holding = actor
+                    .actions
+                    .iter()
+                    .filter(|a| items.iter().any(|id| a.holds_item(*id)));
                 let posed = actor.poses.iter().filter(|p| {
                     let mut keys = p.values.keys();
                     keys.any(|k| items.contains(&k.item))
@@ -310,9 +314,10 @@ impl Operandi {
                 self.form_dialog("Offset Action", rows).focus(FRAMES)
             }
             Ask::Pose(ask) => return self.pose_form(ask),
+            Ask::Layer(ask) => return self.layer_form(ask),
             Ask::ClearAction(id) => {
                 let name = &actors.find_action(id)?.1.name;
-                let text = format!("Remove every key and value of {name}?");
+                let text = format!("Remove every key, value and layer of {name}?");
                 Dialog::confirm("Clear Action", &text)
             }
             Ask::DeleteAction(id) => {
@@ -375,6 +380,7 @@ fn line_for(ask: Ask, values: &form::Values) -> String {
         Ask::ClearAction(id) => format!("operandi.action.clear action:{id}"),
         Ask::DeleteAction(id) => format!("operandi.action.delete action:{id}"),
         Ask::Pose(ask) => poses_bar::line_for(ask, values),
+        Ask::Layer(ask) => layers_bar::line_for(ask, values),
     }
 }
 

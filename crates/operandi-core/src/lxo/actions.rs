@@ -27,6 +27,24 @@ pub struct GradForm {
     pub types: Option<KeyTypes>,
 }
 
+/// AF-04: the layers of an action.
+#[derive(Clone, Debug, Default)]
+pub struct Laid {
+    pub on: bool,
+    /// Their numbers, the top one first.
+    pub layers: Vec<u32>,
+}
+
+/// AF-04: what a layer of an action is like.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Over {
+    /// Adds up, see `ACTIVE` and the others in `actor_import.rs`.
+    pub flags: u32,
+    pub replaces: bool,
+    /// The number of the layer that lists what it is limited to.
+    pub mask: Option<u32>,
+}
+
 /// One layer: records by item reference ID, then channel name.
 #[derive(Clone, Debug, Default)]
 pub struct Layer {
@@ -35,8 +53,10 @@ pub struct Layer {
     /// The layers it builds on (`PRNT`), in file order. The edit layer's
     /// name the active actions before the scene layer (AF-03).
     pub parents: Vec<u32>,
+    /// An action's own layers (`ACTL`, AF-04).
+    pub laid: Option<Laid>,
     /// It is a layer of an action (`ALYR`, AF-04), not an action.
-    pub of_action: bool,
+    pub over: Option<Over>,
     pub records: BTreeMap<u32, BTreeMap<String, Record>>,
     /// Gradient channels (`GRAD`): item → channel → envelope (LXA-110).
     pub grads: BTreeMap<u32, BTreeMap<String, u32>>,
@@ -221,7 +241,27 @@ pub(super) fn read(
                 c.charge(size_of::<u32>())?;
                 layer.parents.push(s.u32()?);
             }
-            b"ALYR" => layer.of_action = true,
+            b"ACTL" => {
+                let on = s.u32()? != 0;
+                // The count: the numbers after it say the same.
+                s.u32()?;
+                let mut layers = Vec::new();
+                while !s.done() {
+                    c.charge(size_of::<u32>())?;
+                    layers.push(s.u32()?);
+                }
+                layer.laid = Some(Laid { on, layers });
+            }
+            b"ALYR" => {
+                // The action's own number: its `ACTL` names this layer.
+                s.u32()?;
+                let (flags, kind, masked, mask) = (s.u32()?, s.u32()?, s.u32()?, s.u32()?);
+                layer.over = Some(Over {
+                    flags,
+                    replaces: kind != 0,
+                    mask: (masked != 0).then_some(mask),
+                });
+            }
             // CHNS (strings) and others carry nothing the import reads.
             _ => {}
         }
