@@ -964,6 +964,16 @@ impl ShaderTree {
     /// Whether the topmost Material that reaches a polygon is Double Sided.
     /// Only texture bakes from other meshes ask: renders show both sides.
     pub fn double_sided(&self, ctx: &Context) -> bool {
+        self.top_material(ctx).is_some_and(|m| m.double_sided)
+    }
+
+    /// Whether Section Cuts cut a polygon: Clip Enable of the topmost
+    /// Material that reaches it.
+    pub fn clip_enable(&self, ctx: &Context) -> bool {
+        self.top_material(ctx).is_none_or(|m| m.more.clip_enable)
+    }
+
+    fn top_material(&self, ctx: &Context) -> Option<&MaterialChannels> {
         let above = self.above_winning_shader(ctx);
         self.rows(&|_| false)
             .into_iter()
@@ -971,11 +981,10 @@ impl ShaderTree {
                 NodeKind::Material(m)
                     if !above.contains(&node.id) && self.layer_reaches(node.id, ctx) =>
                 {
-                    Some(m.double_sided)
+                    Some(&**m)
                 }
                 _ => None,
             })
-            .unwrap_or_default()
     }
 
     /// Whether layer `id` and everything around it is on and reaches a
