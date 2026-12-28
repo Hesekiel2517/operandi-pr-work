@@ -34,6 +34,7 @@
     - [The Input Map](interface/input-map.md)
     - [The Form Editor](interface/form-editor.md)
     - [Pie menus](interface/pie-menus.md)
+    - [Analysis views](interface/analysis-views.md)
     - [Advanced viewport shading](interface/viewport-shading.md)
     - [Advanced viewport transparency](interface/viewport-transparency.md)
     - [Lock flat views together](interface/lock-flat-views.md)

@@ -1374,6 +1374,8 @@ const PLACEHOLDER: u16 = 0x20;
 
 /// A driven action's own channel, named after PASS_NAMES (AF-06).
 const STATE: u32 = PASS_NAMES.len() as u32;
+/// Its driver.
+const DRIVER: u32 = STATE + 1;
 
 fn marked(mut record: ([u8; 4], Vec<u8>), mark: u16) -> ([u8; 4], Vec<u8>) {
     // The type word follows the one-word name index.
@@ -1396,8 +1398,28 @@ const IDLE_LAYER: u32 = 8;
 /// the setup value of pos.X is 1, and pos.Y has none. `walk` adds to Walk's
 /// layer and `playing` is what the edit layer builds on.
 fn actor_scene(walk: &[([u8; 4], Vec<u8>)], playing: &[u32]) -> File {
-    let names: Vec<&str> = PASS_NAMES.into_iter().chain(["state"]).collect();
-    let mut f = File::new(&["Default"], &names);
+    actor_scene_keyed(walk, playing, &[])
+}
+
+/// [`actor_scene`] with `keys` in the scene layer.
+fn actor_scene_keyed(
+    walk: &[([u8; 4], Vec<u8>)],
+    playing: &[u32],
+    keys: &[([u8; 4], Vec<u8>)],
+) -> File {
+    let own = ["state", "Driver"];
+    let names: Vec<&str> = PASS_NAMES.into_iter().chain(own).collect();
+    actor_scene_named(&names, walk, playing, keys)
+}
+
+/// [`actor_scene_keyed`] in a file with the channel `names`.
+fn actor_scene_named(
+    names: &[&str],
+    walk: &[([u8; 4], Vec<u8>)],
+    playing: &[u32],
+    keys: &[([u8; 4], Vec<u8>)],
+) -> File {
+    let mut f = File::new(&["Default"], names);
     f.item("locator", "LocA", 1, &[]);
     transform(&mut f, 10, "translation", 1, 0, [9., 0., 0.], &[]);
     group(
@@ -1417,7 +1439,7 @@ fn actor_scene(walk: &[([u8; 4], Vec<u8>)], playing: &[u32]) -> File {
     envelope(&mut f, 1, &[(0., 2., 0.), (1., 4., 0.)]);
     envelope(&mut f, 2, &[(0., 3., 0.), (1., 6., 0.)]);
     f.action("setup", 2, &[owner(10), action_float(POS_X, 1.)]);
-    f.action("scene", SCENE_LAYER, &[]);
+    f.action("scene", SCENE_LAYER, keys);
     let mut layer = vec![owner(10), keyed(POS_X, 1, 2.)];
     layer.extend(walk.iter().cloned());
     f.pass_action("Walk layer", WALK_LAYER, &layer);
@@ -1533,9 +1555,9 @@ fn straight_actions_come_in_straight() {
 /// AF-02, AF-11: a pose comes in with its values, and its layer isn't taken
 /// for the setup layer. AF-08: what isn't built yet is counted.
 #[test]
-fn poses_come_in_and_driven_actions_are_counted() {
+fn poses_come_in() {
     let mut f = actor_scene(&[], &[WALK_LAYER, SCENE_LAYER]);
-    let more = [1, 60, 61, 62].map(|id| link("itemGroups", id));
+    let more = [1, 60, 61].map(|id| link("itemGroups", id));
     group(&mut f, "More", 31, "actor", &more);
     f.item("actionpose", "Wave", 60, &[tag(b"ACPA", "Wave")]);
     let mut d = Vec::new();
@@ -1549,8 +1571,6 @@ fn poses_come_in_and_driven_actions_are_counted() {
     }
     f.chunk(b"ACTN", &d);
     f.item("actionclip", "No layer", 61, &[]);
-    let driven = [tag(b"ACPA", "Idle"), float_channel(STATE, 1.)];
-    f.item("actionclip", "Driven", 62, &driven);
     let c = import(&f.bytes()).unwrap();
     let left = |what: &str| c.report.omissions.get(what).copied();
     assert_eq!(
@@ -1565,8 +1585,6 @@ fn poses_come_in_and_driven_actions_are_counted() {
     );
     let stored = pose.values.iter().map(|(k, v)| (k.channel.as_str(), *v));
     assert_eq!(Vec::from_iter(stored), [("pos.X", 77.)]);
-    let driven = "driven actions imported as ordinary actions";
-    assert_eq!(left(driven), Some(1));
     let mut e = operandi_core::Editor {
         scene: c.scene.clone(),
         ..Default::default()
@@ -1578,6 +1596,135 @@ fn poses_come_in_and_driven_actions_are_counted() {
         ..c
     };
     assert_eq!(at(&scene, "pos.X"), 1.);
+}
+
+/// AF-06: a driven action comes in with its driver's keys, and plays.
+#[test]
+fn driven_actions_come_in_with_their_drivers() {
+    const NOD: u32 = 62;
+    const DRIVER_KEYS: u32 = 9;
+    const ON: f64 = 1.;
+    const ALL_OFF: f64 = 2.;
+    let scene = |state: f64| {
+        let keys = [owner(NOD), keyed(DRIVER, DRIVER_KEYS, 0.)];
+        let mut f = actor_scene_keyed(&[], &[SCENE_LAYER], &keys);
+        envelope(&mut f, DRIVER_KEYS, &[(0., 0., 0.), (1., 1., 0.)]);
+        let more = [1, NOD].map(|id| link("itemGroups", id));
+        group(&mut f, "More", 31, "actor", &more);
+        let mut driver = Vec::new();
+        text(&mut driver, "Driver");
+        text(&mut driver, "percent");
+        let clip = [
+            tag(b"ACPA", "Walk layer"),
+            (*b"UCHN", driver),
+            float_channel(STATE, state),
+            float_channel(DRIVER, 0.),
+        ];
+        f.item("actionclip", "Nod", NOD, &clip);
+        import(&f.bytes()).unwrap()
+    };
+    let driving = |c: &lxo::Candidate| {
+        let more = &c.scene.animation.actors.list[1];
+        let nod = &more.actions[0];
+        (nod.driven.as_ref().map(|d| d.off), more.driving_off)
+    };
+    let mut on = scene(ON);
+    assert_eq!(driving(&on), (Some(false), false));
+    let nod = on.scene.animation.actors.list[1].actions[0].id;
+    let key = operandi_core::animation::ChannelKey::new(nod, "Driver");
+    assert_eq!(on.scene.animation.channels[&key].curve.keys.len(), 2);
+    assert!(on.scene.animation.rig.user_channel(nod, "Driver").is_some());
+    let end = operandi_core::time_tick::Tick::from_seconds(1.);
+    on.scene = operandi_core::animation::evaluate_at(&on.scene, end).into_owned();
+    assert_eq!(at(&on, "pos.X"), 4., "the end of the action's keys");
+    assert_eq!(driving(&scene(0.)), (Some(true), false));
+    assert_eq!(driving(&scene(ON + ALL_OFF)), (Some(false), true));
+    assert!(!on.report.omissions.keys().any(|k| k.contains("driven")));
+}
+
+/// AF-12, AF-13: an actor's onion skinning comes in, with the markers of
+/// the actor and its actions.
+#[test]
+fn onion_skinning_and_its_markers_come_in() {
+    use operandi_core::anim::actors::onion::{OnionSkin, SkinItems, SkinMode};
+    const CLIP: u32 = 62;
+    let words = |name: &str, value: &str| {
+        let mut d = Vec::new();
+        text(&mut d, name);
+        text(&mut d, value);
+        (*b"CHNS", d)
+    };
+    // Two times, then what isn't worked out.
+    let marker = |start: f64, end: f64| {
+        let mut d = Vec::new();
+        f32(&mut d, start);
+        f32(&mut d, end);
+        u32(&mut d, 7);
+        (*b"TMRK", d)
+    };
+    let own = [
+        "state",
+        "Driver",
+        "oskEnable",
+        "oskPre",
+        "oskStep",
+        "oskAlpha",
+        "oskDesatStep",
+        "oskLazyUpdate",
+    ];
+    let names: Vec<&str> = PASS_NAMES.into_iter().chain(own).collect();
+    let at = |name: &str| names.iter().position(|n| *n == name).unwrap() as u32;
+    let mut f = actor_scene_named(&names, &[], &[SCENE_LAYER], &[]);
+    let mut color = Vec::new();
+    text(&mut color, "oskColorPre");
+    u16(&mut color, 2);
+    u16(&mut color, 3);
+    for (c, x) in [("R", 1.), ("G", 0.25), ("B", 0.)] {
+        text(&mut color, c);
+        f32(&mut color, x);
+    }
+    let more = [
+        link("itemGroups", 1),
+        link("itemGroups", CLIP),
+        words("oskMode", "markers"),
+        words("oskModeMeshes", "sel"),
+        words("oskModeLocators", "all"),
+        (*b"CHNV", color),
+        float_channel(at("oskEnable"), 0.),
+        float_channel(at("oskPre"), 3.),
+        float_channel(at("oskStep"), 2.),
+        float_channel(at("oskAlpha"), 0.5),
+        float_channel(at("oskLazyUpdate"), 0.),
+        marker(0.5, 0.5),
+    ];
+    group(&mut f, "More", 31, "actor", &more);
+    let clip = [tag(b"ACPA", "Walk layer"), marker(1., 1.5)];
+    f.item("actionclip", "Nod", CLIP, &clip);
+    let scene = import(&f.bytes()).unwrap().scene;
+    let [hero, more] = &scene.animation.actors.list[..] else {
+        panic!("two actors");
+    };
+    assert_eq!(hero.onion, None);
+    let expected = OnionSkin {
+        enabled: false,
+        mode: SkinMode::Markers,
+        before: 3,
+        frame_step: 2,
+        color_before: [1., 0.25, 0.],
+        alpha: 0.5,
+        meshes: SkinItems::Selected,
+        locators: SkinItems::All,
+        lazy: false,
+        ..Default::default()
+    };
+    assert_eq!(more.onion, Some(expected));
+    let markers = scene.animation.markers.iter();
+    let read = markers.map(|m| (m.owner, m.time.seconds(), m.length.seconds()));
+    let action = more.actions[0].id;
+    assert_eq!(
+        Vec::from_iter(read),
+        [(Some(more.id), 0.5, 0.), (Some(action), 1., 0.5)]
+    );
 }
 
 fn numbers(id: &[u8; 4], list: &[u32]) -> ([u8; 4], Vec<u8>) {

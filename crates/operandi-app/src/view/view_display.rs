@@ -361,6 +361,10 @@ pub struct Drawing {
     /// them while it is live either way (`viewport::edge_weights_shown`).
     #[serde(default)]
     pub edge_weights: bool,
+    /// Show Onion Skins (`operandi.view3d.showOnionSkins`, OS-11): this
+    /// view shows the copies of actors with onion skinning. On at first.
+    #[serde(default = "shown")]
+    pub onion_skins: bool,
     /// MT7 Topology Mode (`view.topologyMode`, missing-tools-g3): the
     /// active meshes draw over the background meshes, see-through and
     /// flat, in the Topo colours (topology_mode.rs). Off by default.
@@ -637,6 +641,7 @@ impl Default for Drawing {
             weights: false,
             distortion: false,
             edge_weights: false,
+            onion_skins: true,
             topology: false,
             smoothing: true,
             inactive_same_as_active: false,
