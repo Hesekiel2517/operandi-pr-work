@@ -4,10 +4,9 @@
 //! selection's border points, wherever it lands; then a point at the centre
 //! with a small three-axis move gizmo, and a point on the circle's edge at
 //! Start Angle, joined to the centre by a thin line. The edge point
-//! changes Radius only; the gizmo's arrows (and, provisionally, the centre
-//! point itself, in the circle's plane) move the centre handle. The
-//! centre steers only the handles: the result still circles each run's
-//! own middle (TX-07: typing Center changed nothing in the reference).
+//! changes Radius only; the gizmo's arrows and the centre point itself (in
+//! the circle's plane) move the centre, and in Circle mode the lead
+//! patch's circle goes along (RAC-07, RAC-17).
 //!
 //! The centre is kept in world space (`HandsOnOptions::radial_center`);
 //! the circle's plane and edge point come from the session's base mesh
