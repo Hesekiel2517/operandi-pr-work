@@ -9,6 +9,11 @@ use super::wire::{Chunk, Reader};
 use super::{Control, Result};
 use std::collections::BTreeMap;
 
+/// In a record's type word: the layer lists the channel but doesn't hold
+/// it, and the value is only a placeholder (measured, spec actors-actions
+/// AF-10).
+const PLACEHOLDER: u16 = 0x20;
+
 /// One channel record of a layer.
 #[derive(Clone, Debug)]
 pub struct Record {
@@ -79,6 +84,9 @@ pub(super) fn read(
     let (kind, b) = r.text(c)?;
     let mut not_utf8 = usize::from(a || b);
     let _id = r.u32()?;
+    // A render pass lists every channel its group carries, also the ones it
+    // leaves alone.
+    let lists_all = kind == "scene" && name != "scene";
     let layer = match kind.as_str() {
         "setup" => &mut actions.setup,
         // The layer named "scene"; before it shows up, the first scene-kind
@@ -127,6 +135,9 @@ pub(super) fn read(
                 let index = s.vx()? as usize;
                 let ty = s.u16()?;
                 let envelope = s.vx()?;
+                if lists_all && ty & PLACEHOLDER != 0 {
+                    continue;
+                }
                 let value = if s.done() {
                     None
                 } else {
