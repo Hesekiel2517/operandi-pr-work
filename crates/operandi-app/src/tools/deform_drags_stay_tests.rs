@@ -165,3 +165,23 @@ fn soft_selection_move_goes_on_to_another_selection() {
     rig.a.run(Command::Drop);
     assert_eq!(rig.a.editor.spatial_falloff, None);
 }
+
+/// An edit in the Schematic sets the open tool aside (#2719); a tool preset
+/// comes back with the radius it had.
+#[test]
+fn soft_selection_move_keeps_its_radius_over_a_graph_edit() {
+    let mut rig = preset_rig("SoftSelectionMove");
+    let mut falloff = rig.a.editor.spatial_falloff.unwrap();
+    let Falloff::SoftSelection(soft) = &mut falloff else {
+        panic!("the Soft Selection falloff");
+    };
+    soft.radius = 0.25;
+    rig.a.run(Command::SpatialFalloff(Some(falloff)));
+    let pages = rig.a.editor.scene.animation.rig.workspaces.len();
+    rig.a
+        .schematic_run(vec!["operandi.rig.workspaceAdd name:{Page}".into()]);
+    assert_eq!(rig.a.last_failure, None);
+    assert_eq!(rig.a.editor.scene.animation.rig.workspaces.len(), pages + 1);
+    assert_eq!(open_preset(&rig).as_deref(), Some("SoftSelectionMove"));
+    assert_eq!(rig.a.editor.spatial_falloff, Some(falloff), "its Radius");
+}
