@@ -348,7 +348,7 @@ fn deform_answers(r: &mut Commands) {
 fn toggle_answers(r: &mut Commands) {
     // The view header's toggles (HT-3) light from these (UIC-223): the
     // view's own settings, the same fields as Viewport Properties.
-    let toggles: [(&str, StateHandler); 7] = [
+    let toggles: [(&str, StateHandler); 9] = [
         ("view3d.showweights", |a, _| {
             CommandState::lit(a.display.settings.drawing.weights)
         }),
@@ -360,6 +360,12 @@ fn toggle_answers(r: &mut Commands) {
         }),
         ("view3d.showDistortion", |a, _| {
             CommandState::lit(a.display.settings.drawing.distortion)
+        }),
+        ("operandi.view3d.showChecker", |a, _| {
+            CommandState::lit(a.display.settings.drawing.checker)
+        }),
+        ("operandi.view3d.toggleAnalysis", |a, _| {
+            CommandState::lit(a.analysis_on())
         }),
         ("view3d.showLocators", |a, _| {
             CommandState::lit(a.display.settings.drawing.locators)
@@ -2031,6 +2037,7 @@ fn history_and_view_phrases(r: &mut Commands) {
         a.display.settings.active.overlay = view_display::Overlay::Colored;
     });
     on(r, &["toggle x-ray"], |a, _| a.toggle_xray());
+    on(r, &["toggle analysis views"], |a, _| a.toggle_analysis());
     on(r, &[viewport_properties::TOGGLE_ORBIT_SELECTED], |a, _| {
         a.view3d_canonical(viewport_properties::TOGGLE_ORBIT_SELECTED_LINE);
     });

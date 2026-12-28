@@ -180,6 +180,10 @@ pub(super) const COMMANDS: &[Entry] = &[
         .spelled("Toggle X-Ray")
         .operandi()
         .ui(),
+    script("operandi.view3d.toggleAnalysis", ViewportOptions, "The view header's Analysis button: turns this view's analysis views off (Weightmaps, Edge Weights, UV Distortion, UV Checker, UV Boundaries, Curvature), or the last ones you had on back on. No default key.")
+        .spelled("Toggle Analysis Views")
+        .operandi()
+        .ui(),
     action("Shading", ViewportOptions, "Sets the active meshes' drawing style.")
         .operandi()
         .args(&[arg(

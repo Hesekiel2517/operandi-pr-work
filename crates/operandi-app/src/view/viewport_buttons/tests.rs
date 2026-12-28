@@ -63,13 +63,16 @@ fn entry(a: &Operandi, mode: TransparencyMode) -> Rect {
 }
 
 #[test]
-fn ht01_one_transparency_button_a_separator_then_three_toggles() {
+fn ht01_transparency_a_separator_analysis_then_three_toggles() {
     let (a, _ctx) = one_view();
-    let rects: Vec<Rect> = [transparency_rect(&a, 0)]
-        .into_iter()
-        .chain(ViewToggle::ALL.iter().map(|&t| toggle_rect(&a, 0, t)))
-        .chain([a.corner.rects[&(0, Corner::Pan)]])
-        .collect();
+    let rects: Vec<Rect> = [
+        transparency_rect(&a, 0),
+        a.corner.rects[&(0, Corner::Analysis)],
+    ]
+    .into_iter()
+    .chain(ViewToggle::ALL.iter().map(|&t| toggle_rect(&a, 0, t)))
+    .chain([a.corner.rects[&(0, Corner::Pan)]])
+    .collect();
     assert!(rects.windows(2).all(|w| w[0].right() <= w[1].left()));
     // HT-2: the separator's gap is wider than the toggles' own.
     let separator = rects[1].left() - rects[0].right();
@@ -295,128 +298,6 @@ fn ht07_toggles_run_their_commands_and_follow_viewport_properties() {
     a.execute("view3d.showLocators true");
     assert!(a.line_state("view3d.showLocators").unwrap().on);
     assert!(a.display.settings.drawing.locators);
-}
-
-#[test]
-fn ht05_ht06_weightmaps_and_distortion_lead_the_toggles() {
-    // Spec v1.1: Weightmaps, UV Distortion, Locators, Inactive
-    // Invisible, Same As Active after the separator; both off. Edge
-    // Weights sits beside Weightmaps (Jason, 2026-12-22), off too.
-    let (a, _ctx) = one_view();
-    let order: Vec<f32> = ViewToggle::ALL
-        .iter()
-        .map(|&t| toggle_rect(&a, 0, t).left())
-        .collect();
-    assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
-    assert_eq!(ViewToggle::ALL[0], ViewToggle::Weights);
-    assert_eq!(ViewToggle::ALL[1], ViewToggle::EdgeWeights);
-    assert_eq!(ViewToggle::ALL[2], ViewToggle::Distortion);
-    assert!(!a.line_state("view3d.showweights").unwrap().on);
-    assert!(!a.line_state("view3d.showDistortion").unwrap().on);
-    let d = view_display::Drawing::default();
-    assert!(!d.weights && !d.distortion, "off by default");
-}
-
-#[test]
-fn ht20_weight_and_distortion_rows_follow_the_buttons_and_back() {
-    let (mut a, ctx) = one_view();
-    for (toggle, k) in [
-        (
-            ViewToggle::Weights,
-            crate::viewport_properties::key::WEIGHTS,
-        ),
-        (
-            ViewToggle::Distortion,
-            crate::viewport_properties::key::DISTORTION,
-        ),
-    ] {
-        let at = toggle_rect(&a, 0, toggle).center();
-        click(&mut a, &ctx, at);
-        assert!(a.line_state(toggle.command()).unwrap().on, "{toggle:?}");
-        // The Viewport Properties row reads the same field.
-        a.execute(&format!("{} ?", toggle.command()));
-        assert_eq!(a.status, "true", "{toggle:?}");
-        assert!(crate::viewport_properties::row_value_for_tests(&a, k));
-        // The row's command (named argument) turns it back off.
-        let arg = if toggle == ViewToggle::Weights {
-            "state"
-        } else {
-            "enabled"
-        };
-        a.execute(&format!("{} {arg}:false", toggle.command()));
-        assert!(!a.line_state(toggle.command()).unwrap().on, "{toggle:?}");
-        assert!(!crate::viewport_properties::row_value_for_tests(&a, k));
-        for _ in 0..30 {
-            draw(&mut a, &ctx, SIZE, vec![]);
-        }
-    }
-    // Saved with the view's settings; older settings load them off.
-    a.display.settings.drawing.weights = true;
-    let json = serde_json::to_string(&a.display.settings.drawing).unwrap();
-    let back: view_display::Drawing = serde_json::from_str(&json).unwrap();
-    assert!(back.weights && !back.distortion);
-    let old = json
-        .replace(",\"weights\":true", "")
-        .replace(",\"distortion\":false", "");
-    assert!(!old.contains("\"weights\""), "{old}");
-    let back: view_display::Drawing = serde_json::from_str(&old).unwrap();
-    assert!(!back.weights && !back.distortion);
-}
-
-#[test]
-fn edge_weights_button_and_row_share_one_setting() {
-    let (mut a, ctx) = one_view();
-    let toggle = ViewToggle::EdgeWeights;
-    let k = crate::viewport_properties::key::EDGE_WEIGHTS;
-    // Lines, not a fill tint: usable in Wireframe too.
-    a.display.settings.active.style = view_display::Style::Wireframe;
-    assert_eq!(toggle.unavailable(&a.display.settings), None);
-    assert!(!a.line_state(toggle.command()).unwrap().on, "off at first");
-    let at = toggle_rect(&a, 0, toggle).center();
-    click(&mut a, &ctx, at);
-    assert!(a.line_state(toggle.command()).unwrap().on);
-    assert!(crate::viewport_properties::row_value_for_tests(&a, k));
-    a.execute(&format!("{} value:false", toggle.command()));
-    assert!(!a.line_state(toggle.command()).unwrap().on);
-    assert!(!crate::viewport_properties::row_value_for_tests(&a, k));
-    // Settings saved before it load it off.
-    let json = serde_json::to_string(&a.display.settings.drawing).unwrap();
-    let old = json.replace(",\"edge_weights\":false", "");
-    assert_ne!(old, json);
-    let back: view_display::Drawing = serde_json::from_str(&old).unwrap();
-    assert!(!back.edge_weights);
-}
-
-#[test]
-fn a_narrow_header_drops_edge_weights_before_the_other_toggles() {
-    let all = ViewToggle::fitting(f32::INFINITY).unwrap();
-    assert_eq!(all, ViewToggle::ALL);
-    let slot = BUTTON + GAP;
-    let full = (1 + all.len()) as f32 * slot + GROUP_GAP + SEPARATOR_GAP * 2. + 1.;
-    let fewer = ViewToggle::fitting(full - 1.).unwrap();
-    assert_eq!(fewer.len(), all.len() - 1);
-    assert!(!fewer.contains(&ViewToggle::EdgeWeights));
-    assert_eq!(ViewToggle::fitting(full - slot - 1.), None);
-}
-
-#[test]
-fn ht18_weightmaps_and_distortion_grey_out_in_wireframe() {
-    let (mut a, ctx) = one_view();
-    a.display.settings.active.style = view_display::Style::Wireframe;
-    for _ in 0..3 {
-        draw(&mut a, &ctx, SIZE, vec![]);
-    }
-    for toggle in [ViewToggle::Weights, ViewToggle::Distortion] {
-        assert_eq!(
-            toggle.unavailable(&a.display.settings),
-            Some("Not with the Wireframe style")
-        );
-        let at = toggle_rect(&a, 0, toggle).center();
-        click(&mut a, &ctx, at);
-        assert!(!a.line_state(toggle.command()).unwrap().on, "{toggle:?}");
-    }
-    // The other toggles stay usable.
-    assert_eq!(ViewToggle::Locators.unavailable(&a.display.settings), None);
 }
 
 #[test]

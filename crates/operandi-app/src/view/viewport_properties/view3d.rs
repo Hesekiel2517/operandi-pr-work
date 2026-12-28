@@ -54,6 +54,8 @@ pub(crate) const VIEW3D: &[(&str, &str)] = &[
     ("view3d.showUVBounds", key::UV_SEAMS),
     ("view3d.showweights", key::WEIGHTS),
     ("view3d.showDistortion", key::DISTORTION),
+    // UVT-114, an approved Operandi extra.
+    ("operandi.view3d.showChecker", key::CHECKER),
     // An Operandi extra (Jason, 2026-12-22): the name map has none.
     ("operandi.view3d.showEdgeWeights", key::EDGE_WEIGHTS),
     ("view3d.sameAsActive", key::SAME_AS_ACTIVE),
