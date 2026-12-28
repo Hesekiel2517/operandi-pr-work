@@ -531,12 +531,13 @@ impl Operandi {
             return None;
         }
         let now = Instant::now();
-        let check = self
-            .storm_views
-            .views
-            .get(&view)?
-            .last_check
-            .is_none_or(|t| now.duration_since(t) >= SCENE_CHECK);
+        let check = !self.paint_stroke_running()
+            && self
+                .storm_views
+                .views
+                .get(&view)?
+                .last_check
+                .is_none_or(|t| now.duration_since(t) >= SCENE_CHECK);
         // The evaluated scene, only when it is time to look for changes.
         let scene = check.then(|| {
             self.editor
@@ -594,7 +595,7 @@ impl Operandi {
             if changed && let Some(jobs) = &v.jobs {
                 let (eye, right, up, forward) = camera.basis();
                 let job = Job {
-                    scene: scene.clone(),
+                    scene: self.painting.files.view_scene(&self.editor, &scene),
                     view: operandi_cycles::View::perspective(eye, right, up, forward, 0.5),
                     size: pixels,
                     number: v.poses.next_job(),

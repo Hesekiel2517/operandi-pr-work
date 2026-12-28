@@ -1894,6 +1894,29 @@ fn add_back_faces(ask: BevelAsk, region: &Region, copies: &BackCopies, build: &m
     }
 }
 
+/// Check that no ring of a region that isn't flat has points to weld.
+fn check_unwelded_rings(
+    ask: BevelAsk,
+    region: &Region,
+    moves: &BTreeMap<u32, (DVec3, DVec3)>,
+) -> Result<()> {
+    for sample in ask.samples {
+        let ring = region
+            .vertices
+            .iter()
+            .map(|&v| {
+                let (s, i) = moves[&v];
+                (
+                    v,
+                    ask.source.vertices[v as usize] + s * sample.y + i * sample.x,
+                )
+            })
+            .collect();
+        crate::bevel_weld::check_nothing_to_weld(ask.source, region, &ring, ask.p.weld_range)?;
+    }
+    Ok(())
+}
+
 /// Bevel one region into `build`.
 fn bevel_region(
     ask: BevelAsk,
@@ -1904,7 +1927,26 @@ fn bevel_region(
     build: &mut BevelBuild,
 ) -> Result<()> {
     let mut job = region_job(ask, region, region_index);
-    let moved = region_moves(ask, &job)?;
+    let mut moved = region_moves(ask, &job)?;
+    // #2679: Auto Weld only works on a flat region. A loop round a shape
+    // bevels as if it were off, as long as there is nothing to weld.
+    let unwelded;
+    let ask = if ask.p.auto_weld && !crate::bevel_weld::stays_flat(ask.source, region, &moved.moves)
+    {
+        unwelded = BevelOptions {
+            auto_weld: false,
+            ..ask.p.clone()
+        };
+        let ask = BevelAsk {
+            p: &unwelded,
+            ..ask
+        };
+        moved = region_moves(ask, &job)?;
+        check_unwelded_rings(ask, region, &moved.moves)?;
+        ask
+    } else {
+        ask
+    };
     job.amount_inset *= moved.fold_share;
     check_cap_contour(ask, &job, &moved.moves, &mut build.validation_error)?;
     region_uv_offsets(ask, &job, &mut build.uv_offsets)?;

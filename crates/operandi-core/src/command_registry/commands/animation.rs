@@ -633,12 +633,13 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.rig.schematicChannels workspace:40 channels:3:pos.X at:40/60"),
     script("operandi.graph.map", Items, "Maps a channel on an item's node as an input or an output, or unmaps it (node graph, NG-17a; rig level for now).")
         .on_editor(
-            "Map a channel on an item node, one undo step: as:input lets the graph drive it, as:output lets the graph read it, as:none removes the port and its wires. The mapping is the node's, the same on every Schematic page. Refused with the reason when it would loop, is already mapped, or would remove a locked wire.",
+            "Map a channel on an item node, one undo step: as:input lets the graph drive it, as:output lets the graph read it, as:none removes the port and its wires. A channel can be both: its output then gives the value its input sets; side: takes off just one of the two. The mapping is the node's, the same on every Schematic page. Refused with the reason when it is already mapped on that side or would remove a locked wire.",
             &[
             jopt("level", "string", "The graph level: rig (the default) or stack:<mesh id>, a Mesh Stack graph."),
             jreq("node", "string", "The node: item:<id>, or on a stack level op:<step id> (a step's value)."),
             jreq("channel", "string", "The channel: pos, pos.X, world, a user channel's name, or a step value's key (count, size.X)."),
             jreq("as", "string", "input, output or none."),
+            jopt("side", "string", "With as:none, the side to take off: input or output (default both)."),
         ],
             crate::rigging::rig_node_maps::run,
         )
@@ -777,6 +778,20 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.graph.pin workspace:40 nodes:item:3 on:true"),
+    script("operandi.graph.split", Items, "Opens or closes a node's composed ports on a Schematic workspace: open, a vector or a colour has a row per part, with its value and its own dot (node graph, NG-28, NG-120).")
+        .on_editor(
+            "Open or close composed ports of the nodes, one undo step: a layout choice kept with the page, never a change to a wire. Toggle opens them all unless every one is open.",
+            &[
+            jreq("workspace", "integer", "The workspace id (operandi.rig.workspaces)."),
+            jreq("nodes", "string", "Item node keys, comma-separated (item:<id>)."),
+            jopt("port", "string", "One composed port (pos, rot, scl or a colour); every one when left out."),
+            jopt("on", "string", "true, false or toggle (the default)."),
+        ],
+            crate::rigging::composed_ports::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.split workspace:40 nodes:item:3 port:pos on:true"),
     script("operandi.graph.unfold", Items, "Unfolds or folds a mesh node's Mesh Stack on a Schematic workspace: unfolded, the stack shows in a frame under the node and edits there as in its own tab (node graph, NG-465).")
         .on_editor(
             "Unfold or fold the mesh nodes' stacks, one undo step: a layout flag on the page, never a change to the stack. Toggle unfolds them all unless every one is unfolded.",
@@ -790,11 +805,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.graph.unfold workspace:40 nodes:item:3 on:true"),
-    script("operandi.graph.wireElbows", Items, "Sets the elbows a wire passes through on a Schematic workspace, so it can be routed around nodes (node graph, NG-135c, NG-184b).")
+    script("operandi.graph.wireElbows", Items, "Sets the elbows a wire passes through on a Schematic workspace or a Mesh Stack's graph, so it can be routed around nodes (node graph, NG-135c, NG-184b).")
         .on_editor(
-            "Set the wire's elbows on the workspace, one undo step: layout only, never a change to the rig. No points clears them.",
+            "Set the wire's elbows on the workspace, or on a Mesh Stack's graph level (level:stack:<item>, its nodes base, result, op:<id>...), one undo step: layout only, never a change to the rig. No points clears them.",
             &[
-            jreq("workspace", "integer", "The workspace id (operandi.rig.workspaces)."),
+            jopt("workspace", "integer", "The workspace id (operandi.rig.workspaces); not with level."),
+            jopt("level", "string", "A Mesh Stack's graph level instead: stack:<item>."),
             jreq("wire", "string", "The wire, by its ends: from|port>to|port, such as item:3|pos.X>piece:7|A."),
             jopt("points", "string", "The elbows from the output end: x/y,x/y in page units; none clears them."),
         ],
@@ -908,6 +924,19 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.graph.ngPortFeed port:52 instance:1 feeds:piece:9|B"),
+    script("operandi.graph.ngPortUnfeed", Items, "Takes inputs off a nodegraph port's giving instance (node graph, NG-130c).")
+        .on_editor(
+            "Stop the giving instance feeding these inputs, one undo step (the ordinary wires from the port's source are removed separately). Refused for an input it doesn't feed.",
+            &[
+            jreq("port", "integer", "The port id."),
+            jreq("instance", "integer", "The giving instance."),
+            jreq("feeds", "string", "Inputs, node|channel, comma-separated."),
+        ],
+            crate::rigging::graph_ports::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.ngPortUnfeed port:52 instance:1 feeds:piece:9|B"),
     script("operandi.graph.ngPortUnplace", Items, "Removes a nodegraph port's giving instance (node graph, NG-189).")
         .on_editor(
             "Remove the giving instance, one undo step; its wires are removed separately. Refused on the receiving instance (delete the port instead).",
@@ -1282,7 +1311,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .quiet()
         .operandi()
         .example("operandi.rig.workspaces"),
-    script("operandi.rig.unwire", Items, "Deletes a Schematic wire (RG-72): a link goes, a modifier input or output is unwired, a constraint loses that target.")
+    script("operandi.rig.unwire", Items, "Deletes a Schematic wire (RG-72): a link goes, a modifier input or output is unwired, a constraint loses that target. The items' ports stay on their nodes.")
         .on_editor(
             "Delete the wire at piece's port (a link: the link; a modifier: that input, or out; a constraint or dynamic parent: that target, the piece with its last), one undo step.",
             &[
