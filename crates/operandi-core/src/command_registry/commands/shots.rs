@@ -52,9 +52,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.shot.move shot:SH020 index:0"),
-    script("operandi.shot.set", Render, "Change a shot: code, name, frames, camera, note, status, Render, its passes in a group, or a free column.")
+    script("operandi.shot.set", Render, "Change a shot: code, name, frames, camera, note, status, Render, its passes in a group, an actor's action, or a free column.")
         .on_editor(
-            "Change shot fields, one undo step. group: with passes: picks passes in that pass group (several, split by |, render once per combination; empty picks none).",
+            "Change shot fields, one undo step. group: with passes: picks passes in that pass group (several, split by |, render once per combination; empty picks none). actor: with action: picks the action that actor plays, and shows the actor as a column.",
             &[
                 jopt("shot", "string", "Shot id or code (default the selected row)."),
                 jopt("code", "string", "New code."),
@@ -66,6 +66,8 @@ pub(super) const COMMANDS: &[Entry] = &[
                 jopt("render", "boolean", "Ticked for Render Marked."),
                 jopt("group", "string", "A pass group (id or name)."),
                 jopt("passes", "string", "Its passes, split by | (Oak|Walnut)."),
+                jopt("actor", "string", "An actor (id or name)."),
+                jopt("action", "string", "The action it plays in the shot (id or name; none: the animation outside every action; empty: no pick)."),
                 jopt("column", "string", "A free column (for name templates)."),
                 jopt("value", "string", "The free column's value (empty removes it)."),
             ],
@@ -85,9 +87,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .ui()
         .operandi()
         .example("operandi.shot.current shot:SH010"),
-    script("operandi.shot.enter", Render, "Enter a shot: its passes, camera and frames.")
+    script("operandi.shot.enter", Render, "Enter a shot: its passes, actions, camera and frames.")
         .on_editor(
-            "Activate the pass the shot picks in each shown group, make its camera the render camera and its frames the scene range, one undo step. The shot only picks: nothing else changes.",
+            "Activate the pass the shot picks in each shown group and the action it picks for each shown actor, make its camera the render camera and its frames the scene range, one undo step. The shot only picks: nothing else changes.",
             &[
                 jopt("shot", "string", "Shot id or code (default the selected row)."),
             ],
@@ -98,7 +100,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.shot.enter shot:SH010"),
     script("operandi.shot.leave", Render, "Leave the entered shot.")
         .on_editor(
-            "Put back the frame range and render camera the scene had before the shot, one undo step; passes stay as they are.",
+            "Put back the frame range, render camera and actions the scene had before the shot, one undo step; passes stay as they are.",
             &[],
             crate::shots::shot_commands::run,
         )
@@ -120,7 +122,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.shot.skip shot:PS100 combo:{Walnut|Daylight}"),
     script("operandi.shot.template", Render, "Set the name template of shot renders.")
         .on_editor(
-            "Set the template ({code}, {name}, {status}, {passes}, a pass group's name or a free CSV column), one undo step.",
+            "Set the template ({code}, {name}, {status}, {passes}, a pass group's or an actor's name, or a free CSV column), one undo step.",
             &[
                 jopt("template", "string", "The template; empty uses {code}_{passes}."),
             ],
@@ -152,6 +154,29 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.shot.hideGroup group:Material"),
+    script("operandi.shot.showActor", Render, "Show an actor as a column of the shot list.")
+        .on_editor(
+            "Add an actor's column (each shot picks the action it plays there), one undo step.",
+            &[
+                jreq("actor", "string", "Actor id or name."),
+                jopt("index", "integer", "Column place among the actors, from 0 (default the end)."),
+            ],
+            crate::shots::shot_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.shot.showActor actor:Robot"),
+    script("operandi.shot.hideActor", Render, "Hide an actor's column of the shot list.")
+        .on_editor(
+            "Remove the column (the actor and the shots' picks stay, but hidden picks don't count), one undo step.",
+            &[
+                jreq("actor", "string", "Actor id or name."),
+            ],
+            crate::shots::shot_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.shot.hideActor actor:Robot"),
     script("operandi.shot.render", Render, "Render the ticked shots (each pass combination as its own render).")
         .on_editor(
             "Render shots one after another with Cycles, each frame of each shot to <name>_<frame>.<format>; the scene comes back as it was. The app runs it; cancel:true stops after the current picture.",
@@ -173,7 +198,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.shot.render format:exr"),
     script("operandi.shot.exportCsv", Render, "Export the shot list as CSV.")
         .on_editor(
-            "Write one row per shot: code, name, frames, camera, status, note, render, one column per shown pass group (several passes split by |) and the free columns.",
+            "Write one row per shot: code, name, frames, camera, status, note, render, one column per shown pass group (several passes split by |), one per shown actor (action:Name) and the free columns.",
             &[
                 jreq("path", "string", "The .csv file."),
                 jopt("semicolon", "boolean", "Separate fields with ; for a spreadsheet set to German."),

@@ -237,6 +237,30 @@ pub(crate) fn keep_edits(scene: &mut Scene, actor: u64) {
     settle(scene, &before);
 }
 
+/// Each actor in `wanted` plays its action there (`None`: the scene
+/// level). An actor whose action changes keeps its edits first (AA-26);
+/// one that is gone is skipped.
+pub(crate) fn play_actions(scene: &mut Scene, wanted: &BTreeMap<u64, Option<u64>>) -> Result<()> {
+    let actors = &scene.animation.actors;
+    let changes: Vec<(u64, Option<u64>)> = wanted
+        .iter()
+        .filter(|(id, to)| actors.actor(**id).is_some_and(|a| a.active != **to))
+        .map(|(id, to)| (*id, *to))
+        .collect();
+    if changes.is_empty() {
+        return Ok(());
+    }
+    for (actor, _) in &changes {
+        keep_edits(scene, *actor);
+    }
+    change(scene, |actors| {
+        for (actor, to) in changes {
+            actors.actor_mut(actor)?.active = to;
+        }
+        Ok(())
+    })
+}
+
 /// `now` plays on `key`; the scene level's keys are parked unless another
 /// action already hid them.
 fn put(scene: &mut Scene, key: &ChannelKey, was_playing: bool, now: &Playing) {

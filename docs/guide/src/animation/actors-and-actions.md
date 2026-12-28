@@ -25,6 +25,8 @@ Pick one in the list next to **Actions**. **(none)** shows the animation outside
 
 Several actors can play at once, each with its own action.
 
+The [Shots](../rendering/shots.md) panel can pick an action per shot.
+
 ## Reuse an action
 
 - **Actions > Duplicate…** makes a copy you can change on its own.
