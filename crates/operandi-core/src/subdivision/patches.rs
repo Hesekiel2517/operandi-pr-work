@@ -1450,85 +1450,10 @@ impl Topo {
             edge_base: 0,
             centre_base: 0,
         };
-        // Edges, found per low point (a bucket per point, short lists).
-        let mut by_low = vec![0u32; n_points + 1];
-        for c in 0..n_corners {
-            let (a, b) = (t.corners[c], t.corners[t.next(c)]);
-            by_low[a.min(b) as usize + 1] += 1;
-        }
-        for i in 0..n_points {
-            by_low[i + 1] += by_low[i];
-        }
-        let mut bucket = vec![0u32; n_corners];
-        {
-            let mut fill = by_low.clone();
-            for c in 0..n_corners {
-                let (a, b) = (t.corners[c], t.corners[t.next(c)]);
-                let lo = a.min(b) as usize;
-                bucket[fill[lo] as usize] = c as u32;
-                fill[lo] += 1;
-            }
-        }
-        let mut corner_edge = vec![0u32; n_corners];
-        let mut edges: Vec<(u32, u32)> = Vec::with_capacity(n_corners / 2 + 1);
-        let mut edge_uses: Vec<([u32; 2], u32)> = Vec::with_capacity(n_corners / 2 + 1);
-        for lo in 0..n_points {
-            let first = edges.len();
-            for &c in &bucket[by_low[lo] as usize..by_low[lo + 1] as usize] {
-                let c = c as usize;
-                let hi = t.corners[c].max(t.corners[t.next(c)]);
-                let id = match edges[first..].iter().position(|e| e.1 == hi) {
-                    Some(k) => first + k,
-                    None => {
-                        edges.push((lo as u32, hi));
-                        edge_uses.push(([0; 2], 0));
-                        edges.len() - 1
-                    }
-                };
-                let u = &mut edge_uses[id];
-                if u.1 < 2 {
-                    u.0[u.1 as usize] = c as u32;
-                }
-                u.1 += 1;
-                corner_edge[c] = id as u32;
-            }
-        }
+        let (corner_edge, edges, edge_uses) = t.find_edges();
         let n_edges = edges.len();
-        // Creases: sharpness 10 × weight (SDV-07).
-        let mut raw = vec![0f32; n_edges];
-        if !mesh.attributes.creases.is_empty() {
-            let mut lookup: crate::fxhash::FxHashMap<(u32, u32), f32> = Default::default();
-            for c in &mesh.attributes.creases {
-                let (a, b) = (t.local[c.a as usize], t.local[c.b as usize]);
-                if a != u32::MAX && b != u32::MAX {
-                    lookup.insert(
-                        crate::topology::edge_key(a, b),
-                        (10.0 * c.weight.clamp(-1.0, 1.0)) as f32,
-                    );
-                }
-            }
-            for (e, k) in edges.iter().enumerate() {
-                if let Some(&s) = lookup.get(k) {
-                    raw[e] = s;
-                }
-            }
-        }
-        // Point → corners using it.
-        let mut point_start = vec![0u32; n_points + 1];
-        for &v in &t.corners {
-            point_start[v as usize + 1] += 1;
-        }
-        for i in 0..n_points {
-            point_start[i + 1] += point_start[i];
-        }
-        let mut point_corners = vec![0u32; n_corners];
-        {
-            let mut fill = point_start.clone();
-            for (c, &v) in t.corners.iter().enumerate() {
-                point_corners[fill[v as usize] as usize] = c as u32;
-                fill[v as usize] += 1;
-            }
-        }
+        let raw = t.crease_sharpness(mesh, &edges);
+        let (point_start, point_corners) = t.corners_by_point();
         // Wire records in the order the polygons first use their edges
         // (neighbouring records lie near each other on the surface).
         let mut edge_record = vec![u32::MAX; n_edges];
@@ -1553,6 +1478,101 @@ impl Topo {
         t.record_edge = record_edge;
         t.n_edges = n_edges;
         t
+    }
+
+    /// Edges, found per low point (a bucket per point, short lists): the edge
+    /// each corner starts, the edges by their two points, and the first two
+    /// corners on each with how many there are.
+    #[allow(clippy::type_complexity)]
+    fn find_edges(&self) -> (Vec<u32>, Vec<(u32, u32)>, Vec<([u32; 2], u32)>) {
+        let (n_points, n_corners) = (self.n_points, self.n_corners);
+        let mut by_low = vec![0u32; n_points + 1];
+        for c in 0..n_corners {
+            let (a, b) = (self.corners[c], self.corners[self.next(c)]);
+            by_low[a.min(b) as usize + 1] += 1;
+        }
+        for i in 0..n_points {
+            by_low[i + 1] += by_low[i];
+        }
+        let mut bucket = vec![0u32; n_corners];
+        {
+            let mut fill = by_low.clone();
+            for c in 0..n_corners {
+                let (a, b) = (self.corners[c], self.corners[self.next(c)]);
+                let lo = a.min(b) as usize;
+                bucket[fill[lo] as usize] = c as u32;
+                fill[lo] += 1;
+            }
+        }
+        let mut corner_edge = vec![0u32; n_corners];
+        let mut edges: Vec<(u32, u32)> = Vec::with_capacity(n_corners / 2 + 1);
+        let mut edge_uses: Vec<([u32; 2], u32)> = Vec::with_capacity(n_corners / 2 + 1);
+        for lo in 0..n_points {
+            let first = edges.len();
+            for &c in &bucket[by_low[lo] as usize..by_low[lo + 1] as usize] {
+                let c = c as usize;
+                let hi = self.corners[c].max(self.corners[self.next(c)]);
+                let id = match edges[first..].iter().position(|e| e.1 == hi) {
+                    Some(k) => first + k,
+                    None => {
+                        edges.push((lo as u32, hi));
+                        edge_uses.push(([0; 2], 0));
+                        edges.len() - 1
+                    }
+                };
+                let u = &mut edge_uses[id];
+                if u.1 < 2 {
+                    u.0[u.1 as usize] = c as u32;
+                }
+                u.1 += 1;
+                corner_edge[c] = id as u32;
+            }
+        }
+        (corner_edge, edges, edge_uses)
+    }
+
+    /// Creases: each edge's sharpness, 10 × weight (SDV-07).
+    fn crease_sharpness(&self, mesh: &Mesh, edges: &[(u32, u32)]) -> Vec<f32> {
+        let mut raw = vec![0f32; edges.len()];
+        if !mesh.attributes.creases.is_empty() {
+            let mut lookup: crate::fxhash::FxHashMap<(u32, u32), f32> = Default::default();
+            for c in &mesh.attributes.creases {
+                let (a, b) = (self.local[c.a as usize], self.local[c.b as usize]);
+                if a != u32::MAX && b != u32::MAX {
+                    lookup.insert(
+                        crate::topology::edge_key(a, b),
+                        (10.0 * c.weight.clamp(-1.0, 1.0)) as f32,
+                    );
+                }
+            }
+            for (e, k) in edges.iter().enumerate() {
+                if let Some(&s) = lookup.get(k) {
+                    raw[e] = s;
+                }
+            }
+        }
+        raw
+    }
+
+    /// The corners at each point: where each point's run starts, and the runs.
+    fn corners_by_point(&self) -> (Vec<u32>, Vec<u32>) {
+        let (n_points, n_corners) = (self.n_points, self.n_corners);
+        let mut point_start = vec![0u32; n_points + 1];
+        for &v in &self.corners {
+            point_start[v as usize + 1] += 1;
+        }
+        for i in 0..n_points {
+            point_start[i + 1] += point_start[i];
+        }
+        let mut point_corners = vec![0u32; n_corners];
+        {
+            let mut fill = point_start.clone();
+            for (c, &v) in self.corners.iter().enumerate() {
+                point_corners[fill[v as usize] as usize] = c as u32;
+                fill[v as usize] += 1;
+            }
+        }
+        (point_start, point_corners)
     }
 }
 
