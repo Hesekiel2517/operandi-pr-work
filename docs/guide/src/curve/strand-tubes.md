@@ -1,7 +1,7 @@
 <!-- help-ids: strand.tubes, Strand Tubes ; template: tool ; since: 0.1.2 -->
 # Strand Tubes
 
-Strand Tubes is a Mesh Stack operation that puts a thin tube round every line of a mesh: hair, fur, grass, wires or cables grown with [Grow Strands](grow-strands.md) or drawn as lines. Renders skip plain lines, so the tubes are what shows their thickness in the viewport and in renders.
+Strand Tubes is a Mesh Stack operation that puts a thin tube round every line of a mesh: hair, fur, grass, wires or cables grown with [Grow Strands](grow-strands.md) or drawn as lines. The viewport draws lines one pixel wide, so the tubes are what shows their thickness there. Renders already draw strands from Grow Strands as round hair; tubes render as ordinary polygons with the material's usual surface, which suits cables and wires better than hair.
 
 ## How to use
 
