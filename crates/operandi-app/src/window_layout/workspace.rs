@@ -1593,15 +1593,8 @@ impl Operandi {
     pub(crate) fn command_entry(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.label("Command");
-            let response = ui.add(
-                crate::controls::field_edit::singleline(&mut self.command)
-                    .id(Id::new("command-entry"))
-                    .font(FontId::proportional(11.))
-                    .desired_width(ui.available_width())
-                    .hint_text("Tool, Undo, Redo, pen {…}…"),
-            );
+            let response = command_line_field(ui, &mut self.command);
             self.text_editors.insert(response.id);
-            crate::numeric_tab::register(ui, &response, Some(&self.command));
             if response.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
                 response.surrender_focus();
             }
@@ -2143,4 +2136,50 @@ fn channel_unit(prefix: &str) -> &'static str {
         "rotation" => "°",
         _ => "",
     }
+}
+
+fn command_line_field(ui: &mut Ui, command: &mut String) -> egui::Response {
+    let response = ui.add(
+        crate::controls::field_edit::singleline(command)
+            .id(Id::new("command-entry"))
+            .font(FontId::proportional(11.))
+            .desired_width(ui.available_width())
+            .hint_text("Tool, Undo, Redo, pen {…}…"),
+    );
+    crate::numeric_tab::register(ui, &response, Some(command));
+    if !command.is_empty() {
+        response.context_menu(|ui| {
+            if ui.button("Copy Command").clicked() {
+                ui.ctx().copy_text(command.clone());
+                ui.close();
+            }
+        });
+    }
+    response
+}
+
+#[test]
+fn command_entry_right_click_opens_copy_menu() {
+    let ctx = egui::Context::default();
+    let mut line = String::from("tool.set move on");
+    let mut pos = egui::Pos2::ZERO;
+    for pressed in [None, Some(true), Some(false)] {
+        let mut input = egui::RawInput::default();
+        if let Some(pressed) = pressed {
+            input.events.push(egui::Event::PointerMoved(pos));
+            input.events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+        }
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                pos = command_line_field(ui, &mut line).rect.center();
+            });
+        });
+    }
+    assert!(egui::Popup::is_any_open(&ctx));
+    assert_eq!(line, "tool.set move on");
 }
