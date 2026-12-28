@@ -284,11 +284,18 @@ fn a_dielectric_reflects_only_its_fresnel_share() {
 /// black dielectric reflects several times what it does straight on.
 #[test]
 fn a_dielectric_reflects_more_from_the_side() {
-    let e = facing_plane([0.; 3]);
-    let Some((c, d)) = both_from(75., "side", &e.scene, Some(white_world())) else {
-        return;
-    };
-    assert_matches("black dielectric from the side", c, d, TOLERANCE);
+    // A smooth surface reflects more from there than a rough one.
+    for roughness in [0.4, 0.15] {
+        let e = plane_of(|m| {
+            m.diffuse_color = [0.; 3];
+            m.roughness = roughness;
+        });
+        let Some((c, d)) = both_from(75., "side", &e.scene, Some(white_world())) else {
+            return;
+        };
+        let what = format!("black dielectric of roughness {roughness} from the side");
+        assert_matches(&what, c, d, TOLERANCE);
+    }
 }
 
 /// A metal reflects its own colour. On its own 3Delight 2.9.223 draws

@@ -23,7 +23,7 @@ bool arnold_workarounds(const std::string& renderer);
 void arnold_material(const pxr::UsdShadeMaterial& material);
 
 // Keeps Arnold's converted copies of pictures in `cache_dir`, not beside the
-// pictures, unless `settings` says where.
+// pictures.
 void arnold_settings(const std::string& cache_dir, std::map<std::string, pxr::VtValue>* settings);
 
 }  // namespace operandi_hydra

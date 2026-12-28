@@ -54,14 +54,31 @@ Value plain_colour(float v) { return {true, GfVec3f(v), {}}; }
 // The names one surface node gives what's rewired here.
 struct SurfaceNames {
     const char *id, *base, *metal, *specular, *ior, *coat, *coat_ior, *transmission, *subsurface;
+    float roughness, coat_roughness;  // when not given
 };
 const SurfaceNames kSurfaces[] = {
     {"ND_open_pbr_surface_surfaceshader", "base_weight", "base_metalness", "specular_weight",
-     "specular_ior", "coat_weight", "coat_ior", "transmission_weight", "subsurface_weight"},
+     "specular_ior", "coat_weight", "coat_ior", "transmission_weight", "subsurface_weight",
+     0.3f, 0.0f},
     {"ND_standard_surface_surfaceshader", "base", "metalness", "specular", "specular_IOR", "coat",
-     "coat_IOR", "transmission", "subsurface"},
+     "coat_IOR", "transmission", "subsurface", 0.2f, 0.1f},
 };
 constexpr float kDefaultIor = 1.5f;
+
+// The share of light a rough surface reflects, by the angle it's seen from
+// and its roughness squared: the polynomials of MaterialX's
+// mx_ggx_dir_albedo_analytic (Apache-2.0, Contributors to the MaterialX
+// Project), a row for each power of the cosine and a column for each of the
+// roughness squared.
+using Polynomial = float[3][3];
+const Polynomial kStraightOver = {
+    {0.1003f, 9.748f, -8.245f}, {-0.6303f, -2.038f, 19.99f}, {29.34f, -26.44f, -5.448f}};
+const Polynomial kStraightUnder = {
+    {1.0f, 8.263f, -7.507f}, {-1.765f, 11.53f, 15.86f}, {28.96f, -36.11f, 33.37f}};
+const Polynomial kGrazingOver = {
+    {0.9345f, 2.229f, -0.7684f}, {-2.323f, -3.748f, 0.2913f}, {1.424f, 1.436f, 0.6286f}};
+const Polynomial kGrazingUnder = {
+    {1.0f, 15.94f, 41.26f}, {0.2281f, -55.83f, 300.2f}, {13.08f, 54.9f, -285.1f}};
 
 class Rewirer {
 public:
@@ -75,7 +92,8 @@ public:
         const Value specular = read(n.specular, plain(1));
         const Value tint = read("specular_color", plain_colour(1));
         Value base = times(read("base_color", plain_colour(0.8f)), read(n.base, plain(1)));
-        Value gloss = times(times(tint, fresnel(read(n.ior, plain(kDefaultIor)))), specular);
+        Value gloss = times(times(tint, reflected(read(n.ior, plain(kDefaultIor)),
+                                                  read("specular_roughness", plain(n.roughness)))), specular);
         if (!metal.is(0)) {
             gloss = plus(times(gloss, rest(metal)), times(times(base, specular), metal));
             for (const char* part : {n.transmission, n.subsurface}) {
@@ -95,7 +113,8 @@ public:
                 write("coat_color", plain_colour(1));
             }
             const bool openpbr = std::string(n.coat) == "coat_weight";
-            write(n.coat, times(coat, fresnel(read(n.coat_ior, plain(openpbr ? 1.6f : 1.5f)))));
+            write(n.coat, times(coat, reflected(read(n.coat_ior, plain(openpbr ? 1.6f : 1.5f)),
+                                              read("coat_roughness", plain(n.coat_roughness)))));
         }
         write(n.metal, plain(0));
         write(n.specular, plain(1));
@@ -190,9 +209,9 @@ private:
         return both("subtract", plain(1), v);
     }
 
-    // The share a surface of index `ior` reflects where it's seen from:
-    // Schlick's form, as 3Delight has no angle of its own to give.
-    Value fresnel(const Value& ior) {
+    // The share a surface of index `ior` reflects where it's seen from, as
+    // 3Delight has no angle of its own to give.
+    Value reflected(const Value& ior, const Value& roughness) {
         Value straight;
         if (ior.wired()) {
             const Value ratio = both("divide", both("subtract", ior, plain(1)), both("add", ior, plain(1)));
@@ -202,12 +221,32 @@ private:
             straight = plain(r * r);
         }
         if (straight.is(0)) return straight;
-        return plus(times(edge(), rest(straight)), straight);
+        const Value rough = times(roughness, roughness);
+        return plus(times(share(kStraightOver, kStraightUnder, rough), straight),
+                    share(kGrazingOver, kGrazingUnder, rough));
     }
 
-    // (1 - |normal . view|)^5: 0 seen straight on, 1 at the outline.
-    Value edge() {
-        if (edge_) return *edge_;
+    Value share(const Polynomial& over, const Polynomial& under, const Value& rough) {
+        return within_one(both("divide", at(over, rough), at(under, rough)));
+    }
+
+    Value at(const Polynomial& p, const Value& rough) {
+        const auto power = [&](int row) {
+            const float* c = p[row];
+            return plus(times(plus(times(plain(c[2]), rough), plain(c[1])), rough), plain(c[0]));
+        };
+        return plus(times(plus(times(facing(), power(2)), power(1)), facing()), power(0));
+    }
+
+    Value within_one(const Value& v) {
+        UsdShadeShader clamp = node("ND_clamp_float", false);
+        set(clamp, "in", v);
+        return {false, GfVec3f(0), out(clamp)};
+    }
+
+    // |normal . view|: 1 seen straight on, 0 at the outline.
+    Value facing() {
+        if (facing_) return *facing_;
         auto direction = [&](const char* id) {
             UsdShadeShader shader = node(id, false, true);
             shader.CreateInput(TfToken("space"), SdfValueTypeNames->String).Set(std::string("world"));
@@ -228,19 +267,15 @@ private:
             .ConnectToSource(direction("ND_viewdirection_vector3"));
         UsdShadeShader size = node("ND_absval_float", false);
         size.CreateInput(TfToken("in"), SdfValueTypeNames->Float).ConnectToSource(out(dot));
-        // Rounding can take the size past 1, which a power can't take.
-        UsdShadeShader within = node("ND_clamp_float", false);
-        within.CreateInput(TfToken("in"), SdfValueTypeNames->Float)
-            .ConnectToSource(rest({false, GfVec3f(0), out(size)}).wire);
-        edge_ = both("power", {false, GfVec3f(0), out(within)}, plain(5));
-        return *edge_;
+        facing_ = within_one({false, GfVec3f(0), out(size)});
+        return *facing_;
     }
 
     UsdShadeShader surface_;
     UsdStageRefPtr stage_;
     SdfPath parent_;
     int count_ = 0;
-    std::optional<Value> edge_;
+    std::optional<Value> facing_;
 };
 
 // The UV primvar the picture behind `shader` is laid out by.

@@ -135,7 +135,7 @@ int render_usd_file(int argc, char** argv) {
         for (const UsdPrim& prim : request.stage->Traverse()) {
             if (UsdShadeMaterial material{prim}) arnold_material(material);
         }
-        arnold_settings("", &request.settings);
+        arnold_settings("", &request.own_settings);
     }
     if (!camera.empty()) {
         request.camera = SdfPath(camera);
@@ -270,7 +270,7 @@ int render_snapshot(int argc, char** argv) {
             }
         }
         if (delegate.name == "nsi") delight_quality(*render, &request.settings);
-        if (options.for_arnold) arnold_settings(options.cache_dir, &request.settings);
+        if (options.for_arnold) arnold_settings(options.cache_dir, &request.own_settings);
     }
     request.stage = scene.stage;
     request.camera = scene.camera;

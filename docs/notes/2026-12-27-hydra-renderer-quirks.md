@@ -17,7 +17,8 @@
   metal ignores its colour; a coat reflects everything; a normal map leans
   along each triangle's edges.
 - `delight.cpp` in the Hydra helper rewires the finished stage for 3Delight
-  alone: the share to reflect (Schlick's form, by angle) goes into
+  alone: the share to reflect (by angle and roughness, with
+  the fit in MaterialX's `mx_ggx_dir_albedo_analytic`, Apache-2.0) goes into
   `specular_color` and `coat_weight`, a metal becomes gloss of its colour, and
   the UVs' directions go on the mesh as `<uv>_tangent` and `<uv>_bitangent`
   vectors. `OPERANDI_3DELIGHT_WORKAROUNDS=0` turns it off, `1` turns it on for
@@ -32,11 +33,12 @@
 - Arnold 7.5.4.2 (`arnold.cpp`, `OPERANDI_ARNOLD_WORKAROUNDS=0` turns it off):
   `emission_luminance` is in nits, 1000 to 1; a picture read with alpha has its
   colours multiplied by it; picture colours are converted to ACEScg and stay
-  there, so the material takes them back to linear Rec.709. Setting
-  `color_space_linear` made no difference. An `OCIO` config whose working
+  there, so the material takes them back to linear Rec.709. An `OCIO` config whose working
   space isn't ACEScg would still come out off.
 - Arnold's `.tx` copies go to `arnold-pictures` in the kit's cache folder
-  (`texture_auto_tx_path`).
+  (`texture_auto_tx_path`). Arnold doesn't declare that setting, and the
+  helper leaves out ones that aren't declared, so it sets its own directly
+  (`own_settings`).
 - Arnold drops an alpha that is full everywhere when it converts a picture, and
   then reads it as 0. `network_simplify::covers_everything` treats such a file
   as one with no alpha, for every renderer; it reads the file whole once.

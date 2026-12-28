@@ -8,8 +8,7 @@
 //    already, so blending it by that alpha darkens it twice.
 //  - A picture's colours are converted to ACEScg and stay in it in the
 //    finished picture; written-out colours aren't. They are taken back to
-//    linear Rec.709, which the snapshot's colours are in. (Asking Arnold to
-//    work in that, with `color_space_linear`, does nothing.)
+//    linear Rec.709, which the snapshot's colours are in.
 //  - It keeps a converted copy of a picture, a .tx file, beside it.
 #include "arnold.h"
 
@@ -191,7 +190,7 @@ void arnold_settings(const std::string& cache_dir, std::map<std::string, VtValue
         (cache_dir.empty() ? fs::temp_directory_path(ec) / "operandi-hydra" : fs::path(cache_dir)) /
         "arnold-pictures";
     fs::create_directories(pictures, ec);
-    settings->emplace("arnold:global:texture_auto_tx_path", VtValue(pictures.string()));
+    (*settings)["arnold:global:texture_auto_tx_path"] = VtValue(pictures.string());
 }
 
 }  // namespace operandi_hydra
