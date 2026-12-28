@@ -82,6 +82,17 @@ pub(crate) fn change<R>(
     Ok(result)
 }
 
+/// Adds actors read from another program's file and plays their active
+/// actions.
+pub(crate) fn bring_in(scene: &mut Scene, actors: Vec<Actor>, current: Option<u64>) {
+    let added = change(scene, |now| {
+        now.list.extend(actors);
+        now.current = current;
+        Ok(())
+    });
+    debug_assert!(added.is_ok(), "adding actors can't fail");
+}
+
 /// Takes `key` out of the action that plays it; false when none does.
 pub(crate) fn let_go(scene: &mut Scene, key: &ChannelKey) -> Result<bool> {
     let playing = scene.animation.actors.playing();
