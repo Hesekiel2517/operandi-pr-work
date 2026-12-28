@@ -27,7 +27,7 @@
 
 use parry3d::math::Vector;
 
-use super::grains::ClothPush;
+use super::grains::{PointMass, PointPush};
 use super::{ClothRun, ClothWorld};
 use crate::cloth::{ClothFrame, ClothId};
 use crate::flip_cloth::{ClothSheet, ClothWalls};
@@ -106,12 +106,14 @@ impl ClothWorld {
         // The cloth's own masses, without what other cloths laid on it
         // this frame (`run` is laden): pushing with those, two cloths
         // that pressed on each other passed each other's mass back and
-        // forth, ever more of it, until they flew apart.
+        // forth, ever more of it, until they flew apart (#2530).
         let own = (self.cloths.iter())
             .find(|r| r.desc.id == d.id)
             .map_or(&run.mass[..], |r| &r.mass[..]);
-        let substeps = self.substeps_of(d) as f32;
         let mut pushes = self.between.lock().unwrap_or_else(|e| e.into_inner());
+        // This substep's: summed over the points that hit, then the most
+        // of any substep kept.
+        let mut leant: std::collections::BTreeMap<(ClothId, u32), f32> = Default::default();
         for i in 0..x.len().min(prev.len()) {
             if run.inv_mass[i] <= 0.0 {
                 continue;
@@ -152,12 +154,16 @@ impl ClothWorld {
             let Some(&cloth) = others.ids.get(hit.sheet as usize) else {
                 continue;
             };
-            // The mass that pressed, a substep's share of it, so a point
-            // pressed through the whole frame carries all of it.
-            let kg = mass / substeps;
             for (p, w) in hit.points.iter().zip(hit.weights) {
-                pushes.push((cloth, *p, push * w, kg * w));
+                pushes.push((cloth, *p, push * w));
+                *leant.entry((cloth, *p)).or_default() += mass * w;
             }
+        }
+        drop(pushes);
+        let mut most = self.between_mass.lock().unwrap_or_else(|e| e.into_inner());
+        for (at, m) in leant {
+            let was = most.entry(at).or_default();
+            *was = was.max(m);
         }
     }
 
@@ -198,13 +204,15 @@ impl ClothWorld {
     /// The pushes kept this frame, left on their cloths for the next.
     pub(super) fn leave_pushes(&self, state: &mut [ClothFrame]) {
         let all = std::mem::take(&mut *self.between.lock().unwrap_or_else(|e| e.into_inner()));
+        let leant =
+            std::mem::take(&mut *self.between_mass.lock().unwrap_or_else(|e| e.into_inner()));
         if all.is_empty() {
             return;
         }
         for cloth in state.iter_mut() {
             let n = cloth.positions.len();
-            let mine: Vec<&(ClothId, u32, Vector, f32)> = (all.iter())
-                .filter(|(c, p, ..)| *c == cloth.cloth && (*p as usize) < n)
+            let mine: Vec<&(ClothId, u32, Vector)> = (all.iter())
+                .filter(|(c, p, _)| *c == cloth.cloth && (*p as usize) < n)
                 .collect();
             if mine.is_empty() {
                 continue;
@@ -212,14 +220,19 @@ impl ClothWorld {
             for (a, name) in PUSHED_AT.iter().enumerate() {
                 let channel = cloth.values.channel_mut(name, n);
                 channel.iter_mut().for_each(|c| *c = 0.0);
-                for (_, p, push, _) in &mine {
+                for (_, p, push) in &mine {
                     channel[*p as usize] += push[a];
                 }
             }
+            // What leant on a point in the slice: the most from any one
+            // substep's hits, summed over the points that hit it then.
             let channel = cloth.values.channel_mut(PUSHED_MASS, n);
             channel.iter_mut().for_each(|c| *c = 0.0);
-            for (_, p, _, kg) in &mine {
-                channel[*p as usize] += kg;
+            for ((_, p), m) in leant
+                .iter()
+                .filter(|((c, p), _)| *c == cloth.cloth && (*p as usize) < n)
+            {
+                channel[*p as usize] = *m;
             }
         }
     }
@@ -227,18 +240,30 @@ impl ClothWorld {
 
 /// The pushes other cloths left on `cloth` in the frame before, taken off
 /// it.
-pub(super) fn take_pushes(cloth: &mut ClothFrame) -> Vec<ClothPush> {
+pub(super) fn take_pushes(cloth: &mut ClothFrame) -> (Vec<PointPush>, Vec<PointMass>) {
+    let leant: Vec<PointMass> = (cloth.values.get(PUSHED_MASS))
+        .map(|m| {
+            (m.iter().enumerate())
+                .filter(|(_, m)| **m > 0.0)
+                .map(|(i, m)| (cloth.cloth, i as u32, *m))
+                .collect()
+        })
+        .unwrap_or_default();
+    (cloth.values.channels).retain(|c| c.name != PUSHED_MASS);
+    (pushes_of(cloth), leant)
+}
+
+fn pushes_of(cloth: &mut ClothFrame) -> Vec<(ClothId, u32, [f32; 3])> {
     let values = &mut cloth.values;
-    // A frame from before pushes carried mass has none: 0 kg.
-    let channels: Vec<Option<Vec<f32>>> = (PUSHED_AT.iter().chain([&PUSHED_MASS]))
+    let channels: Vec<Option<Vec<f32>>> = (PUSHED_AT.iter())
         .map(|name| values.get(name).map(<[f32]>::to_vec))
         .collect();
-    if channels[..3].iter().all(Option::is_none) {
+    if channels.iter().all(Option::is_none) {
         return Vec::new();
     }
     values
         .channels
-        .retain(|c| !PUSHED_AT.contains(&c.name.as_str()) && c.name != PUSHED_MASS);
+        .retain(|c| !PUSHED_AT.contains(&c.name.as_str()));
     let n = cloth.positions.len();
     let at = |a: usize, i: usize| {
         (channels[a].as_ref())
@@ -250,6 +275,6 @@ pub(super) fn take_pushes(cloth: &mut ClothFrame) -> Vec<ClothPush> {
         .map(|i| [at(0, i), at(1, i), at(2, i)])
         .enumerate()
         .filter(|(_, p)| p.iter().any(|c| *c != 0.0))
-        .map(|(i, p)| (cloth.cloth, i as u32, p, at(3, i)))
+        .map(|(i, p)| (cloth.cloth, i as u32, p))
         .collect()
 }

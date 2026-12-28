@@ -112,8 +112,8 @@ pub const SWOLLEN: &str = "swollen";
 /// frame before, which it takes in the next (`cloth_cloth.rs`); only
 /// while one did.
 pub const PUSHED_AT: [&str; 3] = ["pushedX", "pushedY", "pushedZ"];
-/// Cloth: with `PUSHED_AT`, how much of the pushing cloths' mass (kg)
-/// pressed on the point, which it carries in the next frame.
+/// Cloth: how much of other cloths leant on the point with that push,
+/// kg (`cloth_cloth.rs`); only while one did.
 pub const PUSHED_MASS: &str = "pushedMass";
 /// Particles, material points, cloth points (hits.rs): 1 while the
 /// element touches a body at the end of a frame, else 0; where on the
