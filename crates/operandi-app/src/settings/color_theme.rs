@@ -408,9 +408,9 @@ mod tests {
             assert_eq!(
                 colors.len(),
                 match preset {
-                    // Accent followers but Selection, Curves (CTC-03) and
-                    // Field Text.
-                    Preset::ClassicGrey => COLORS.len() - 6,
+                    // Accent followers but Selection, Curves (CTC-03),
+                    // Field Text and the two falloff colours.
+                    Preset::ClassicGrey => COLORS.len() - 8,
                     Preset::Steel => 39,
                     Preset::HazyGray | Preset::Pewter => preset.viewport_scheme_len().unwrap(),
                     _ => 42,
