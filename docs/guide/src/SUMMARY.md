@@ -238,6 +238,7 @@
     - [Shatter](animation/shatter.md)
     - [Simulation rules](animation/simulation-rules.md)
     - [Smoke and fire](animation/smoke-and-fire.md)
+    - [Sound on the timeline](animation/timeline-audio.md)
     - [Time settings](animation/time-settings.md)
 - [Rigging](rigging/basics.md)
     - [Auto Rig](rigging/auto-rig.md)

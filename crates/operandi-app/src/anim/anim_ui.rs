@@ -15,6 +15,7 @@ use operandi_core::command_runtime::Call;
 use std::time::Instant;
 
 use super::playblast_alpha::AlphaCapture;
+use super::sound::{Step, follow::repeated};
 use crate::anim_keys::ACTIONS;
 
 fn run_action(a: &mut Operandi, c: &Call<'_>) {
@@ -66,6 +67,7 @@ const DIALOG_ARGS: &[table::Arg] = &[table::opt(
 
 /// App commands: the key actions above, the Animate menu's dialogs.
 pub(crate) fn register(r: &mut Commands) {
+    super::sound::sound_ui::register(r);
     let names: Vec<&str> = ACTIONS.iter().map(|(name, _, _)| *name).collect();
     crate::command_handlers::on_words(r, &names, run_action);
     r.add_host_command(
@@ -295,6 +297,8 @@ type Encoding = std::thread::JoinHandle<std::result::Result<(PathBuf, String), S
 pub(crate) struct AnimUi {
     /// When playback steps the scene (TK-61, playback_clock.rs).
     clock: crate::anim::playback_clock::PlaybackClock,
+    /// The sound on the timeline (sound/).
+    pub(crate) sound: crate::anim::sound::TimelineSound,
     pub(crate) job: Option<Job>,
     pub(crate) dialog: Option<AnimDialog>,
     /// The scene time last frame, and whether it differs this frame (a
@@ -529,7 +533,12 @@ impl Operandi {
             self.undo_autosave.rig_compensation = self.editor.rig_compensation;
             self.save_undo_autosave();
         }
-        self.tick_playback(ctx);
+        let wake = ctx.clone();
+        let woken = move || wake.request_repaint();
+        if let Some(trouble) = self.anim_ui.sound.update(&self.editor, woken) {
+            self.status = trouble;
+        }
+        self.tick_playback(ctx, Instant::now());
         self.physics_tick(ctx);
         self.prebuild_surfaces(ctx);
         let requests = std::mem::take(&mut self.editor.anim.requests);
@@ -580,7 +589,7 @@ impl Operandi {
 
     /// TK-60/61/64: advance playback; no undo steps, and only the final
     /// time goes into the history when it stops.
-    fn tick_playback(&mut self, ctx: &Context) {
+    pub(crate) fn tick_playback(&mut self, ctx: &Context, now: Instant) {
         let t = self.editor.scene.time.current;
         // #706: a playblast poses a frame, then waits a frame for its
         // screenshot. Counted as a scrub, the waiting frames drew the
@@ -595,6 +604,7 @@ impl Operandi {
             .is_some_and(|seen| seen != t);
         self.anim_ui.time_moved = moved && !self.playblasting();
         let Some(backwards) = self.editor.anim.playing else {
+            self.anim_ui.sound.stop();
             if self.anim_ui.clock.stop() {
                 let frame = self.editor.scene.time.current_frame();
                 self.execute(&format!("operandi.time.set frame:{frame}"));
@@ -611,23 +621,35 @@ impl Operandi {
             input: self.navigation.is_some()
                 || ctx.input(|i| i.pointer.any_down() || !i.events.is_empty()),
         };
-        let step = self.anim_ui.clock.tick(Instant::now(), pace);
+        let step = self.anim_ui.clock.tick(now, pace);
+        let mut done = Step {
+            moved: self.anim_ui.sound.time_moved(t),
+            ..Default::default()
+        };
         if step > 0. {
             let s = &self.editor.scene;
             let start = self.editor.anim.play_start.unwrap_or(s.time.current);
             let (t, stop) = animation::playback_step(s, s.time.current, start, step, backwards);
             let frame = s.time.rate.frame_at(t);
             // Simulations step on a worker; play waits for their frames.
-            if backwards || !self.physics_hold_playback(ctx, frame) {
+            done.repeated = !stop && repeated(s.time.rate, s.time.current, step, backwards, t);
+            let held = !backwards && self.physics_hold_playback(ctx, frame);
+            done.held = Some(held);
+            if !held {
                 let _ = self.editor.set_current_time(t, true);
                 if stop {
                     self.editor.anim.playing = None;
                 }
             }
         }
-        if self.editor.anim.playing.is_some() {
-            ctx.request_repaint();
+        if self.editor.anim.playing.is_none() {
+            self.anim_ui.sound.stop();
+            return;
         }
+        let owed = self.anim_ui.clock.owed();
+        let scene = &self.editor.scene;
+        self.anim_ui.sound.follow(scene, backwards, owed, done, now);
+        ctx.request_repaint();
     }
 
     fn job_folder(&self, folder: Option<String>) -> std::result::Result<PathBuf, String> {

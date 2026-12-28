@@ -4012,7 +4012,9 @@ fn save_streamed(
     path.file_name().ok_or("Choose a scene file path")?;
     let relative = crate::project_paths::project_root_for(path)
         .and_then(|root| crate::project_paths::to_project_relative(scene, &root));
-    let scene = relative.as_ref().unwrap_or(scene);
+    let written = relative.as_ref().unwrap_or(scene);
+    let with_sound = crate::anim::timeline_audio::with_saved_place(written, scene, path);
+    let scene = with_sound.as_ref().unwrap_or(written);
     stream_atomic(path, go_on, |out| write_document(scene, layout, out))
 }
 /// Tests: the next save on this thread fails before writing anything
