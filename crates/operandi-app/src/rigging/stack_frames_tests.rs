@@ -1,5 +1,6 @@
 //! Node graph 4.9: a Mesh Stack unfolded on a rig page (NG-465), through
 //! real egui input on the rig canvas.
+use super::schematic_canvas_tests::key as key_event;
 use super::schematic_canvas_tests::{FIRST_STEP, Rig, button, key};
 use super::stack_frame_events::accepts;
 use super::stack_frames::{MESH_OUT, field_port, frame_key, key_in, mesh_fields};
@@ -825,7 +826,7 @@ fn ng465_compact_stack_nodes_are_wide_enough_for_their_names() {
 fn ng287a_a_step_in_a_frame_selects_its_mesh_and_shows_the_step() {
     let (mut rig, id) = rig();
     unfold(&mut rig, id);
-    let other = rig.s.ids[1];
+    let other = rig.s.ids[2];
     rig.s.a.execute(&format!("select.item {other}"));
     rig.frame(vec![]);
     let g = stack_level::build(&rig.s.a.editor, id).unwrap();
@@ -903,4 +904,184 @@ fn ng288c_a_frame_opened_by_a_gesture_keeps_the_pointer_for_its_menu() {
     st.pointer = Pos2::new(300., 200.);
     st.open(4242);
     assert_eq!(st.pointer, Pos2::new(300., 200.));
+}
+
+/// A rig page with a Mesh Stack shown open, a user channel `count` on
+/// another item driving one of its step's values: the rig, the mesh, the
+/// driver, the step and the value's key.
+fn driven_frame() -> (Rig, u64, u64, u64, String) {
+    let (mut rig, id) = rig();
+    let other = rig.s.ids[2];
+    let a = &mut rig.s.a;
+    let op = a
+        .editor
+        .scene
+        .item(id)
+        .unwrap()
+        .mesh_stack
+        .as_ref()
+        .unwrap()
+        .ops[0]
+        .id;
+    let prefix = format!("op{op}.");
+    let key = operandi_core::meshop_channels::names(&a.editor.scene, id)
+        .into_iter()
+        .find_map(|c| {
+            c.strip_prefix(&prefix)
+                .filter(|k| !k.contains('.'))
+                .map(str::to_owned)
+        })
+        .expect("a plain value");
+    a.execute(&format!(
+        "operandi.rig.userChannelAdd item:{other} name:count type:integer default:2"
+    ));
+    a.execute(&format!(
+        "operandi.rig.linkAdd driven:{id}:op{op}.{key} driver:{other}:count"
+    ));
+    unfold(&mut rig, id);
+    (rig, id, other, op, key)
+}
+
+/// The value wire's two stretches on screen: (outside, inside) curves'
+/// end points. The outside one ends on the frame's edge, level with the
+/// inside one's start.
+fn value_stretches(rig: &mut Rig) -> ([Pos2; 4], [Pos2; 4]) {
+    let orange = crate::node_canvas::port_icons::card_colour(
+        &operandi_core::nodes::graph_model::PortType::Number,
+    );
+    let (shapes, _) = rig.frame(vec![]);
+    let curves: Vec<[Pos2; 4]> = shapes
+        .iter()
+        .filter_map(|s| match s {
+            Shape::CubicBezier(b)
+                if b.stroke.color == eframe::egui::epaint::ColorMode::Solid(orange) =>
+            {
+                Some(b.points)
+            }
+            _ => None,
+        })
+        .collect();
+    // The pair closest across the frame's bank.
+    let mut best: Option<(f32, [Pos2; 4], [Pos2; 4])> = None;
+    for o in &curves {
+        for i in &curves {
+            let gap = i[0].x - o[3].x;
+            if (o[3].y - i[0].y).abs() < 0.5 && gap > 0. && best.is_none_or(|b| gap < b.0) {
+                best = Some((gap, *o, *i));
+            }
+        }
+    }
+    let (_, o, i) = best.unwrap_or_else(|| panic!("no value wire through the frame: {curves:?}"));
+    (o, i)
+}
+
+fn point(c: [Pos2; 4], t: f32) -> Pos2 {
+    eframe::egui::epaint::CubicBezierShape::from_points_stroke(
+        c,
+        false,
+        eframe::egui::Color32::TRANSPARENT,
+        eframe::egui::Stroke::NONE,
+    )
+    .sample(t)
+}
+
+fn mesh_maps(rig: &Rig, item: u64) -> (Vec<String>, Vec<String>) {
+    operandi_core::rigging::rig_node_maps::map_of(&rig.s.a.editor.scene, item)
+        .map(|m| (m.inputs.clone(), m.outputs.clone()))
+        .unwrap_or_default()
+}
+
+fn linked(rig: &Rig, id: u64, channel: &str) -> bool {
+    rig.s.a.editor.scene.animation.rig.pieces.iter().any(|p| {
+        p.kind == "link"
+            && p.item == id
+            && p.names.get("driven").map(String::as_str) == Some(channel)
+    })
+}
+
+/// Sylvain's QA: the inside stretch of a value wire is picked by a click
+/// and Delete takes the step's value port, the frame's port and the link
+/// away (one undo step).
+#[test]
+fn ng288c_deleting_a_value_wire_inside_a_frame_unmaps_the_value() {
+    let (mut rig, id, _, op, key) = driven_frame();
+    let channel = format!("op{op}.{key}");
+    let (_, inside) = value_stretches(&mut rig);
+    click(&mut rig, point(inside, 0.5));
+    assert_eq!(
+        rig.s.a.schematic.frame.selected_wire.as_deref(),
+        Some(format!("bank/in:{channel}").as_str())
+    );
+    let (_, lines) = rig.frame(vec![key_event(Key::Delete)]);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains(&format!("node:op:{op} channel:{key} as:none"))),
+        "{lines:?}"
+    );
+    assert!(!linked(&rig, id, &channel));
+    assert!(!mesh_maps(&rig, id).0.contains(&channel));
+    rig.s.a.run(Command::Undo);
+    assert!(linked(&rig, id, &channel));
+}
+
+/// Sylvain's QA: outside the frame the value wire is the rig link: a click
+/// picks it and Delete removes the link only; both its ports stay.
+#[test]
+fn ng288c_deleting_a_value_wire_outside_a_frame_keeps_its_ports() {
+    let (mut rig, id, other, op, key) = driven_frame();
+    let channel = format!("op{op}.{key}");
+    let (outside, _) = value_stretches(&mut rig);
+    // Somewhere along it clear of the other wires.
+    for t in [0.5, 0.4, 0.6, 0.3, 0.7, 0.9] {
+        click(&mut rig, point(outside, t));
+        if !rig.s.a.schematic.selected_wires.is_empty() {
+            break;
+        }
+    }
+    assert!(
+        rig.s
+            .a
+            .schematic
+            .selected_wires
+            .iter()
+            .any(|(_, p)| *p == channel),
+        "{:?}",
+        rig.s.a.schematic.selected_wires
+    );
+    rig.frame(vec![key_event(Key::Delete)]);
+    assert!(!linked(&rig, id, &channel));
+    assert!(
+        mesh_maps(&rig, id).0.contains(&channel),
+        "the step's port stays"
+    );
+    assert!(
+        mesh_maps(&rig, other).1.contains(&"count".to_owned()),
+        "the driver's port stays"
+    );
+}
+
+/// Sylvain's QA: a middle-drag across the inside stretch cuts it as Delete
+/// does.
+#[test]
+fn ng288c_a_cut_across_a_frames_value_wire_unmaps_the_value() {
+    let (mut rig, id, _, op, key) = driven_frame();
+    let channel = format!("op{op}.{key}");
+    let (_, inside) = value_stretches(&mut rig);
+    let p = point(inside, 0.5);
+    let (a, b) = (p - vec2(6., 14.), p + vec2(6., 14.));
+    let first = a + (b - a).normalized() * FIRST_STEP;
+    let middle = PointerButton::Middle;
+    for events in [
+        vec![Event::PointerMoved(a)],
+        vec![button(a, middle, true, Modifiers::NONE)],
+        vec![Event::PointerMoved(first)],
+        vec![Event::PointerMoved(b)],
+        vec![button(b, middle, false, Modifiers::NONE)],
+        vec![],
+    ] {
+        rig.frame(events);
+    }
+    assert!(!linked(&rig, id, &channel));
+    assert!(!mesh_maps(&rig, id).0.contains(&channel));
 }

@@ -207,6 +207,15 @@ impl Operandi {
             self.schematic.selected_wires.remove(k);
         }
         out.extend(keys.iter().map(unwire_line));
+        // A value wire into a stack keeps its ports (NG-288c).
+        if let Some(view) = self.schematic.shown_page_view() {
+            let scene = &self.editor.scene;
+            out.extend(super::stack_value_wires::keep_ports(
+                scene,
+                &view.schematic.wires,
+                &keys,
+            ));
+        }
         out.extend(super::schematic_elbows_ui::cut_clears(built, &ids));
         let out = super::schematic_group_cuts::tidy(out);
         let n = keys.len() + ported;
@@ -248,6 +257,13 @@ impl Operandi {
             &view.schematic.wires,
         ));
         let mut out: Vec<String> = wires.iter().map(unwire_line).collect();
+        // A value wire into a stack keeps its ports (NG-288c).
+        let picked: Vec<WireSelection> = wires.iter().cloned().collect();
+        out.extend(super::stack_value_wires::keep_ports(
+            &self.editor.scene,
+            &view.schematic.wires,
+            &picked,
+        ));
         let mut gone = plan.items.clone();
         gone.extend(plan.pieces.iter().map(|p| format!("piece:{p}")));
         out.extend(super::schematic_elbows_ui::delete_clears(

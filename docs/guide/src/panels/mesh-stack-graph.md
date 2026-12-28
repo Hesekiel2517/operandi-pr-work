@@ -247,6 +247,12 @@ set an Array's count.
   something else. The port is the step's own, so the same port shows on
   the mesh's node on a rig page (as `op<id>.<value>`), and the other way
   round. It's one undo step and is saved with the scene.
+- **From the panels:** with the step selected, right-click a value's
+  name in **Properties**, or its row in the **Channels** list, and choose
+  **Add Node Port In** or **Add Node Port Out**. The port appears on the
+  step's node, as if you'd picked it from its **+**. A value with X, Y
+  and Z parts becomes one port. The entry is greyed, with the reason in
+  its hover text, when the value is already a port on that side.
 - **Bring in an item:** right-click empty space or press **Tab**, and
   pick it under **Items** in the browser. Its node gives values only: it
   has **+ OUT**, where you pick the channels to show (Position X…).
@@ -258,6 +264,13 @@ set an Array's count.
   through its left edge (top edge in a downward flow), like a linked
   mesh, and carries on inside the frame to the step's value. A value
   that drives something outside leaves through the other edge.
+- **Remove a value wire:** click it to select it and press Delete, or
+  middle-drag across it to cut it. On a rig page the two parts differ:
+  removing the part **outside** the stack's frame removes the link and
+  leaves both ports in place, ready to wire again; removing the part
+  **inside** the frame takes the value off the step, so the step's
+  port, the frame's port and the link all go. On the Mesh Stack graph,
+  a middle-drag cuts every wire it crosses.
 - **What the wire is:** a link from the item's channel into the step's
   value, the same kind of link a wire between two items makes on a rig
   page ([Schematic](../rigging/schematic.md)). It shows on the rig page

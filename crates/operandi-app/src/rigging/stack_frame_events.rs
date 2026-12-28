@@ -296,7 +296,15 @@ impl Operandi {
                 let wires: Vec<String> = wires.iter().filter(|w| !in_frame(w)).cloned().collect();
                 self.schematic_marked(&boxes, &wires, *op, built, lines);
             }
+            // A cut across a frame cuts its stack's wires there too.
             CanvasEvent::Cut { wires } if wires.iter().any(|w| in_frame(w)) => {
+                let mut stacks: std::collections::BTreeMap<u64, Vec<String>> = Default::default();
+                for (item, id) in wires.iter().filter_map(|w| split(w)) {
+                    stacks.entry(item).or_default().push(id.to_owned());
+                }
+                for (item, wires) in stacks {
+                    self.stack_frame_event(item, CanvasEvent::Cut { wires });
+                }
                 let wires: Vec<String> = wires.iter().filter(|w| !in_frame(w)).cloned().collect();
                 self.schematic_cut(&wires, built, lines);
             }

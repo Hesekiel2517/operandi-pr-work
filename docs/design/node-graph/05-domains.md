@@ -1,6 +1,6 @@
 # Node graphs: domains
 
-**Draft 15, 2026-12-27** (a rig channel drives a step value through a rig link drawn on the Mesh Stack graph, step value ports with + IN / + OUT, the item reference node gives channel outputs: NG-288b..288d; **Draft 14, 2026-12-26**: part wires on materials: badge, faded rows, slide, read back, NG-270a; **Draft 13, 2026-12-26**: part wires on materials, NG-270a; **Draft 12, 2026-12-25**: value nodes on materials, NG-271; **Draft 11, 2026-12-25**: going into a group on a Node Material graph, NG-311a; **Draft 10, 2026-12-21**: a step node makes its mesh the active item and Properties shows the step, NG-287a; **Draft 9, 2026-12-20**: tool presets on the graph from the 5.2 mockup: a canvas beside the form, preset tabs, the chain's layout and edits, read-only factory presets, every edit an undo step, NG-294..299; the step badge and the small orange ▸ mark of the card look, NG-460, NG-465; a stack unfolds on the rig as an open group keeping its ports, NG-465; Mesh Stack graph settled with Sylvain: free layout, order from wires only, drop a step on a chain wire, unplugged steps, delete joins, linked meshes, a stack unfolds and edits on the rig: NG-459..466; group E settled: no inner branches yet, reach bands, shared value nodes, tool form first, bake, stash step, rig to mesh wires; reference nodes; groups per domain; accepted targets). Part of the node graph specification. Pages 02 to
+**Draft 15, 2026-12-27** (a step value's Properties / Channels menu maps it on its step, NG-288c; a rig channel drives a step value through a rig link drawn on the Mesh Stack graph, step value ports with + IN / + OUT, the item reference node gives channel outputs: NG-288b..288d; **Draft 14, 2026-12-26**: part wires on materials: badge, faded rows, slide, read back, NG-270a; **Draft 13, 2026-12-26**: part wires on materials, NG-270a; **Draft 12, 2026-12-25**: value nodes on materials, NG-271; **Draft 11, 2026-12-25**: going into a group on a Node Material graph, NG-311a; **Draft 10, 2026-12-21**: a step node makes its mesh the active item and Properties shows the step, NG-287a; **Draft 9, 2026-12-20**: tool presets on the graph from the 5.2 mockup: a canvas beside the form, preset tabs, the chain's layout and edits, read-only factory presets, every edit an undo step, NG-294..299; the step badge and the small orange ▸ mark of the card look, NG-460, NG-465; a stack unfolds on the rig as an open group keeping its ports, NG-465; Mesh Stack graph settled with Sylvain: free layout, order from wires only, drop a step on a chain wire, unplugged steps, delete joins, linked meshes, a stack unfolds and edits on the rig: NG-459..466; group E settled: no inner branches yet, reach bands, shared value nodes, tool form first, bake, stash step, rig to mesh wires; reference nodes; groups per domain; accepted targets). Part of the node graph specification. Pages 02 to
 04 say what every node graph shares. This page says what each **domain**
 adds on top: its levels, node kinds, types, what a wire is in its data,
 when it evaluates, and what it refuses. Rules continue the numbering,
@@ -444,7 +444,7 @@ second view of that stack.
   wire shows its ✕ and can be removed (NG-128b); one wired somewhere
   this graph doesn't show, such as a step value driving a locator or driven by a Math node, has
   no ✕, so no unseen wire is deleted. A wire let go on a
-  step's **+** opens the menu and wires the picked value in one step.
+  step's **+** opens the menu and wires the picked value in one step. **Add Node Port In / Out** on the value's row in Properties or the Channels list maps it the same way (NG-178c, plan 4.11).
   Value ports connect as rig links do: numbers, counts and switches
   feed each other (the link converts the value); text doesn't. A step's
   value output may drive another step's value or a rig item's channel
@@ -455,7 +455,15 @@ second view of that stack.
   port (Sylvain's QA, 2026-12-25): a driven value in the upstream bank,
   a driving one downstream, each with its outside half on the frame's
   edge, where the rig's wire ends, and its inside half wired to the
-  step's value port, so the wire reads through to the step.
+  step's value port, so the wire reads through to the step. Both
+  stretches can be clicked, deleted and cut (NG-184a, middle-drag), and
+  they don't mean the same (Sylvain's QA, 2026-12-25): **outside** the
+  frame the wire is the rig link, and deleting it removes the link only,
+  its ports staying in place (both ends are mapped); **inside**, the
+  stretch stands for the step's value port, and deleting it unmaps the
+  value: the step's port, the frame's port and the link go. On a Mesh
+  Stack graph, a cut line disconnects every wire it crosses, as Delete
+  does a selected wire.
 - **NG-288d** **The item reference node on a Mesh Stack graph**
   (Sylvain, 2026-12-25, plan 6.1). An item on a stack level is one
   node, `item:<id>`, whether a step reads its mesh (NG-281) or its

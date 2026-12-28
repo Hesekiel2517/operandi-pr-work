@@ -267,6 +267,13 @@ fn mesh_links(g: &StackGraph) -> Vec<(u64, String, String)> {
     g.wires
         .iter()
         .filter_map(|w| {
+            // Only what reads the item's mesh or curve: a value wire from
+            // its channels is a rig link, drawn by the rig (NG-288b).
+            if operandi_core::stack_values::split(&w.to_port).is_some()
+                || !matches!(w.from_port.as_str(), stack_level::MESH | stack_level::CURVE)
+            {
+                return None;
+            }
             let from = g.node(&w.from).filter(|n| n.role == "item")?;
             Some((item_of(&from.key)?, w.to.clone(), w.to_port.clone()))
         })
@@ -734,12 +741,12 @@ fn inner_model(
         } else {
             (step, bank)
         };
+        // Picked, deleted and cut as the step's value port (Sylvain's QA).
         wires.push(Wire {
             id: inner_key(item, &format!("bank/{name}")),
             from,
             to,
             colour: value,
-            ignores_pointer: true,
             ..Wire::default()
         });
     }
@@ -892,7 +899,16 @@ impl Operandi {
             }
         }
         built.model.boxes.extend(boxes);
-        for w in wires {
+        // A value's inside stretch is the stack's: it shows selected
+        // when the stack being edited picked it (Sylvain's QA).
+        let picked = self
+            .schematic
+            .frame
+            .selected_wire
+            .clone()
+            .filter(|_| editing);
+        for mut w in wires {
+            w.selected |= split(&w.id).is_some_and(|(_, k)| Some(k) == picked.as_deref());
             built.push_display_wire(w);
         }
         self.schematic.frames.push(Frame {
