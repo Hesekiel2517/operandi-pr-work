@@ -725,6 +725,7 @@ pub fn hovered_view_action(action: &str) -> bool {
         )
         || transparency_for_action(action).is_some()
         || action.eq_ignore_ascii_case(TOGGLE_XRAY)
+        || action.eq_ignore_ascii_case(TOGGLE_TRANSPARENCY)
         || action.eq_ignore_ascii_case(TOGGLE_ANALYSIS)
         || action.eq_ignore_ascii_case(view_lock::COMMAND)
 }
@@ -756,6 +757,9 @@ pub const TRANSPARENCY_ACTIONS: [&str; 6] = [
 ];
 /// XR-2: the one-key toggle between Normal and X-Ray (no default key, Q1).
 pub const TOGGLE_XRAY: &str = "Toggle X-Ray";
+/// The Transparency button's click as a key: Normal, or the view's last
+/// mode.
+pub const TOGGLE_TRANSPARENCY: &str = "Toggle Transparency";
 
 /// The mode and group an action in `TRANSPARENCY_ACTIONS` sets.
 pub fn transparency_for_action(action: &str) -> Option<(TransparencyMode, bool)> {

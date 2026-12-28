@@ -176,11 +176,15 @@ pub(super) const COMMANDS: &[Entry] = &[
         .modo("view3d.TransparencyOverride Ghost bgmesh:1").ui(),
     action("Inactive Transparency X-Ray", ViewportOptions, "This view's inactive meshes in X-Ray.")
         .modo("view3d.TransparencyOverride X-Ray bgmesh:1").ui(),
+    script("operandi.view3d.toggleTransparency", ViewportOptions, "The view header's Transparency button: turns this view's active meshes from Ghost or X-Ray to Normal, or back to the last of the two you used.")
+        .spelled("Toggle Transparency")
+        .operandi()
+        .ui(),
     script("operandi.view3d.toggleXRay", ViewportOptions, "Toggles this view's active meshes between Normal and X-Ray (Ghost goes to X-Ray). No default key.")
         .spelled("Toggle X-Ray")
         .operandi()
         .ui(),
-    script("operandi.view3d.toggleAnalysis", ViewportOptions, "The view header's Analysis button: turns this view's analysis views off (Weightmaps, Edge Weights, UV Distortion, UV Checker, UV Boundaries, Curvature), or the last ones you had on back on. No default key.")
+    script("operandi.view3d.toggleAnalysis", ViewportOptions, "The view header's Analysis button: turns this view's analysis views off (Weightmaps, Edge Weights, UV Distortion, UV Checker, UV Boundaries, Curvature), or the last ones you had on back on.")
         .spelled("Toggle Analysis Views")
         .operandi()
         .ui(),

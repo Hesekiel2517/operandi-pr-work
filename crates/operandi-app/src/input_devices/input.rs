@@ -383,8 +383,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (crate::viewport_buttons::TRANSPARENCY_ACTIONS[4], ""),
     (crate::viewport_buttons::TRANSPARENCY_ACTIONS[5], ""),
     (crate::viewport_buttons::TOGGLE_XRAY, ""),
-    // The Analysis button's click, unbound too.
-    (crate::viewport_buttons::TOGGLE_ANALYSIS, ""),
+    // The header's Transparency and Analysis buttons, side by side on the
+    // keypad's top row (the maintainer, 2026-12-28).
+    (crate::viewport_buttons::TOGGLE_TRANSPARENCY, "Cmd+Numpad7"),
+    (crate::viewport_buttons::TOGGLE_ANALYSIS, "Cmd+Numpad8"),
     // OST-02: unbound; the user gives it any key.
     (crate::viewport_properties::TOGGLE_ORBIT_SELECTED, ""),
     ("New Mesh", "N"),

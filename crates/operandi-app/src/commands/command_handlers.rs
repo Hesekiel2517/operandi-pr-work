@@ -2037,6 +2037,7 @@ fn history_and_view_phrases(r: &mut Commands) {
         a.display.settings.active.overlay = view_display::Overlay::Colored;
     });
     on(r, &["toggle x-ray"], |a, _| a.toggle_xray());
+    on(r, &["toggle transparency"], |a, _| a.toggle_transparency());
     on(r, &["toggle analysis views"], |a, _| a.toggle_analysis());
     on(r, &[viewport_properties::TOGGLE_ORBIT_SELECTED], |a, _| {
         a.view3d_canonical(viewport_properties::TOGGLE_ORBIT_SELECTED_LINE);

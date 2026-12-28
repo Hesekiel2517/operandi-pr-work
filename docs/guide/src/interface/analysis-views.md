@@ -14,8 +14,8 @@ small bar chart, just before **Show Locators**.
 
 ## Switch them all at once
 
-Click the button to turn everything you ticked off. Click it again and the
-same set comes back. So you can look at your UVs, fix something, and return to
+Click the button, or press **Ctrl+Numpad 8** with the pointer over the view,
+to turn everything you ticked off. Do it again and the same set comes back. So you can look at your UVs, fix something, and return to
 the normal view with one click each way.
 
 The button is lit while any of them is on. Each view shows its own, but they
@@ -49,5 +49,4 @@ time you start it.
 
 - [Edge Weight](../edge/edge-weight.md)
 - [Advanced viewport shading](viewport-shading.md)
-- [Commands](../reference/commands.md): `operandi.view3d.toggleAnalysis`, if
-  you want a shortcut for the button.
+- [Keyboard shortcuts](../reference/keyboard-shortcuts.md)
