@@ -145,6 +145,9 @@ except operandi.CommandError as error:
     print("Didn't work:", error)
 ```
 
+A file that can't be opened or saved is such an error too. No dialog opens,
+so nothing waits for a click, and the scene you had stays open.
+
 Through the MCP bridge's `python_run`, a mistyped command reports
 `Unknown command` with its name. A command that needs the app's command
 handler, such as `copy`, reports that it is unavailable in this Python

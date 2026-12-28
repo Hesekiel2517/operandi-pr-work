@@ -1532,7 +1532,7 @@ impl Operandi {
             Err(e) => {
                 self.status = format!("Recovery journal unavailable: {e}");
                 if !std::mem::replace(&mut self.journal_error_shown, true) {
-                    self.report_file_error(
+                    self.show_file_notice(
                         "Crash Recovery",
                         format!(
                             "The crash-recovery copy of this scene couldn't be written, so \
@@ -2740,7 +2740,7 @@ impl Operandi {
     }
     fn open(&mut self, path: PathBuf) {
         use std::io::Read;
-        if self.refuse_empty_file("Open", &path) {
+        if self.refuse_missing_file(&path) || self.refuse_empty_file("Open", &path) {
             return;
         }
         let mut magic = [0u8; 4];
@@ -2837,10 +2837,6 @@ impl Operandi {
             .unwrap_or_default();
         self.status = "Scene opened".into();
         self.frame_opened_document();
-    }
-    /// Shows a failed Save or Open as a dialog, as well as in the status line.
-    fn report_file_error(&mut self, title: &str, message: String) {
-        self.file_error = Some(Box::new((title.into(), message)));
     }
     fn file_error_dialog(&mut self, ctx: &Context) {
         let Some(error) = self.file_error.clone() else {
