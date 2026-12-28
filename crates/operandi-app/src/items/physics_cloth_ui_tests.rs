@@ -135,7 +135,7 @@ fn text_at(output: &FullOutput, label: &str) -> Option<Pos2> {
 #[test]
 fn option_turns_freeze_simulation_into_duplicate_and_freeze() {
     // Tall, so the whole Cloth tab is on screen.
-    const TALL: Vec2 = vec2(1440., 2600.);
+    const TALL: Vec2 = vec2(1440., 3200.);
     let (mut a, ctx, sheet) = app_with_cloth();
     a.run_command_line("operandi.physics.simulate frame:12");
     a.run_command_line("operandi.time.set frame:12");
