@@ -637,7 +637,12 @@ impl Editor {
         if !item.is_mesh() {
             return Err(LOCATOR_NO_GEOMETRY.into());
         }
-        if destination == UnitDestination::ExistingMesh && !scene.shows(item) {
+        let takes = if tool == Tool::Box {
+            scene.shows_to_add(item)
+        } else {
+            scene.shows(item)
+        };
+        if destination == UnitDestination::ExistingMesh && !takes {
             return Err("Unit insertion requires one visible mesh".into());
         }
         let item_id = item.id;

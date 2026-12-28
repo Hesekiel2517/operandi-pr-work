@@ -169,3 +169,92 @@ fn solo_draws_it_but_it_cannot_be_picked() {
         .unwrap();
     assert_eq!(polygons(&e, a), 12, "still edited");
 }
+
+/// Adds a cube or a triangle to the active mesh, one way each.
+type Add = fn(&mut Editor) -> Result<()>;
+fn unit_cube(e: &mut Editor) -> Result<()> {
+    e.dispatch(Command::InsertUnit {
+        tool: Tool::Box,
+        destination: UnitDestination::ExistingMesh,
+    })
+}
+fn cube_tool(e: &mut Editor) -> Result<()> {
+    e.dispatch(Command::Activate(Tool::Box))?;
+    let drawn = Parameters {
+        size: DVec3::splat(2.),
+        ..e.session.live.as_ref().unwrap().params.clone()
+    };
+    e.dispatch(Command::Preview(drawn))?;
+    e.dispatch(Command::Drop)
+}
+fn pen(e: &mut Editor) -> Result<()> {
+    e.dispatch(Command::PenStart)?;
+    for p in [DVec3::ZERO, DVec3::X, DVec3::Z] {
+        e.dispatch(Command::PenCapture(p))?;
+    }
+    e.dispatch(Command::Drop)
+}
+
+#[test]
+fn the_cube_unit_cube_and_pen_add_to_it() {
+    // Pen needs Polygons mode for any mesh.
+    let cases: [(Add, usize, &[Mode]); 3] = [
+        (unit_cube, 6, &[Mode::Item, Mode::Polygon]),
+        (cube_tool, 6, &[Mode::Item, Mode::Polygon]),
+        (pen, 1, &[Mode::Polygon]),
+    ];
+    for (add, made, modes) in cases {
+        for (&m, solo) in modes.iter().flat_map(|m| [(m, false), (m, true)]) {
+            let (mut e, a, b) = cubes();
+            if solo {
+                e.scene.isolated = Isolated::new(Some(&BTreeSet::from([b])));
+            } else {
+                e.dispatch(Command::Visibility(a)).unwrap();
+            }
+            mode(&mut e, m);
+            let items = e.scene.items.len();
+            let before = e.scene.item(a).unwrap().mesh.clone();
+            add(&mut e).unwrap();
+            assert_eq!((polygons(&e, a), polygons(&e, b)), (6 + made, 6), "{m:?}");
+            assert_eq!(e.scene.items.len(), items, "no new mesh");
+            assert_eq!(e.scene.selection.item, Some(a));
+            assert_eq!(e.scene.item(a).unwrap().visible, solo, "its eye stays");
+            assert_eq!(drawn(&e, a), m == Mode::Polygon, "{m:?}");
+            e.dispatch(Command::Undo).unwrap();
+            assert_eq!(e.scene.item(a).unwrap().mesh, before);
+        }
+    }
+}
+
+#[test]
+fn what_was_not_measured_still_refuses_new_shapes() {
+    let refuses = |mut e: Editor, add: Add| {
+        let before = e.scene.clone();
+        assert!(add(&mut e).is_err());
+        assert_eq!(e.scene, before);
+    };
+    for m in [Mode::Vertex, Mode::Edge] {
+        let (mut e, a, _) = cubes();
+        e.dispatch(Command::Visibility(a)).unwrap();
+        mode(&mut e, m);
+        refuses(e.clone(), unit_cube);
+        refuses(e, cube_tool);
+    }
+    // Several selected meshes.
+    let (mut e, a, b) = cubes();
+    e.dispatch(Command::Visibility(a)).unwrap();
+    e.dispatch(Command::SelectItems(vec![a, b])).unwrap();
+    refuses(e, unit_cube);
+    // Hidden through its parent.
+    let (mut e, a, b) = cubes();
+    e.scene.item_mut(a).unwrap().parent = Some(b);
+    let parent = e.scene.item_mut(b).unwrap();
+    (parent.visible, parent.hides_children) = (false, true);
+    refuses(e.clone(), unit_cube);
+    mode(&mut e, Mode::Polygon);
+    refuses(e, pen);
+    // The other shapes.
+    let (mut e, a, _) = cubes();
+    e.dispatch(Command::Visibility(a)).unwrap();
+    refuses(e, |e| e.dispatch(Command::Activate(Tool::Sphere)));
+}

@@ -11,9 +11,14 @@ measured keeps working as it did before:
   measured it stays hidden.
 - **HSM-Q03 (open).** Does a mesh without polygons (only curves or points)
   show? Until measured it stays hidden.
-- **HSM-Q04 (open).** Does new geometry (a primitive, a Unit shape, Pen,
-  Create Vertex, a paste) go into a selected hidden mesh? Until measured
-  the mesh refuses it in every mode, as before.
+- **HSM-Q04 (partly answered 2026-12-28).** Does new geometry go into a
+  selected hidden mesh? The Cube tool, a unit cube and Pen do, when its own
+  eye or solo hides it and it is the only selected mesh, in Items and
+  Polygons mode (`Scene::shows_to_add`). Still open: Vertices, Edges and
+  Materials mode, the other primitives, curves, Create Vertex, paste, a mesh
+  hidden through its parent, one without polygons, and several selected
+  meshes. Until measured those refuse it when its eye is off, as before.
+  Pen starts only in Polygons mode, for a visible mesh too.
 - **HSM-Q05 (open).** Do the UV view and UV commands treat it as one of
   several active meshes? Until measured only the first selected mesh takes
   them while hidden.

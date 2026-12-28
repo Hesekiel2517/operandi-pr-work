@@ -94,12 +94,30 @@ impl Scene {
     }
     /// Whether an edit may change the geometry `item` has: a selected hidden
     /// mesh's too, also in Items mode, where it isn't drawn. Tools that add
-    /// new shapes ask `shows`, as before (HSM-Q04).
+    /// new shapes ask `shows_to_add` or `shows` (HSM-Q04).
     pub fn shows_to_edit(&self, item: &Item) -> bool {
         self.shows(item)
             || self.is_held_active(item)
             || (self.selection.mode == Mode::Item
                 && self.selection.has_item(item.id)
+                && self.hidden_polygon_mesh(item))
+    }
+    /// Whether the Cube, a unit cube and Pen may add to `item`: a mesh its
+    /// own eye hides takes them while it is the only one selected, in Items
+    /// and Polygons mode. Only that was measured, so the other shapes, the
+    /// other modes and a mesh hidden through its parent ask `shows`
+    /// (HSM-Q04).
+    pub fn shows_to_add(&self, item: &Item) -> bool {
+        let measured_mode = match self.selection.mode {
+            Mode::Item => true,
+            Mode::Polygon => self.selection.tag.is_none(),
+            _ => false,
+        };
+        self.shows(item)
+            || (measured_mode
+                && !self.hidden_by_parent_eye(item)
+                && self.selection.item == Some(item.id)
+                && self.selection.also.is_empty()
                 && self.hidden_polygon_mesh(item))
     }
     /// The meshes an edit in Items mode changes: the active ones and the

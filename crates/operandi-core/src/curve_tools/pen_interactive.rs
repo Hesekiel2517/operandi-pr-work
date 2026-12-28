@@ -612,7 +612,7 @@ impl Editor {
         let item = self
             .scene
             .active()
-            .filter(|i| self.scene.shows(i))
+            .filter(|i| self.scene.shows_to_add(i))
             .ok_or("Select a visible mesh for Pen")?;
         if self.scene.world_matrix(item.id)?.determinant() == 0. {
             return Err("Pen needs an invertible mesh transform".into());
@@ -945,10 +945,12 @@ impl Editor {
         self.symmetry_note = creation.message().map(String::from);
         let elements = mesh.faces.len() as u32;
         let points_made = mesh.vertices.len() as u32;
+        let takes =
+            |i: &crate::Item| i.id == draft.target && (i.visible || self.scene.shows_to_add(i));
         let mut candidate = self.scene.clone();
         let item = candidate
             .active_mut()
-            .filter(|i| i.id == draft.target && i.visible)
+            .filter(|i| takes(i))
             .ok_or("Pen target changed")?;
         let new_face =
             u32::try_from(item.mesh.faces.len()).map_err(|_| "Mesh face budget exceeded")?;
