@@ -717,6 +717,10 @@ pub struct Scene {
     /// last_mesh.rs). Not saved: a scene just opened has none.
     #[serde(skip)]
     pub last_mesh: crate::last_mesh::LastMesh,
+    /// Hidden meshes Centers and Pivots mode keep showing
+    /// (hidden_selected.rs). Not saved.
+    #[serde(skip)]
+    pub kept_shown: crate::scene_items::hidden_selected::KeptShown,
     /// Where each item is in `items`, remembered (`item_index`). Not saved.
     #[serde(skip)]
     pub index: crate::scene_index::ItemIndex,
@@ -812,6 +816,7 @@ impl Default for Scene {
 
             folded_items: Default::default(),
             last_mesh: Default::default(),
+            kept_shown: Default::default(),
             index: Default::default(),
             physics_poses: Default::default(),
             carried: Default::default(),
@@ -1276,7 +1281,7 @@ impl Scene {
         let target = self
             .items
             .iter()
-            .find(|i| i.id == item && self.shows(i))
+            .find(|i| i.id == item && self.shows_to_edit(i))
             .ok_or("Select a visible mesh")?;
         match component {
             Component::Vertex(v) if v as usize >= target.mesh.vertices.len() => {

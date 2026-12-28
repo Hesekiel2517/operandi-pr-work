@@ -438,7 +438,7 @@ impl Operandi {
             .editor
             .scene
             .active()
-            .filter(|i| self.editor.scene.shows(i))?;
+            .filter(|i| self.editor.scene.shows_to_edit(i))?;
         let matrix = self.editor.scene.world_matrix(item.id).ok()?;
         let surface = self.pick_surface();
         let mut best: Option<(f32, u32)> = None;

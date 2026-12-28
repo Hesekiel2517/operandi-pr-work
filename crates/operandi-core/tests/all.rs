@@ -529,6 +529,8 @@ mod heat_geodesic;
 mod heavy_mesh_bench;
 #[path = "heavy_mesh_parallel.rs"]
 mod heavy_mesh_parallel;
+#[path = "hidden_selected.rs"]
+mod hidden_selected;
 #[path = "history_completion.rs"]
 mod history_completion;
 #[path = "i1_completion.rs"]

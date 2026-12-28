@@ -263,7 +263,7 @@ impl Editor {
             .active()
             .ok_or("Select a mesh to edit its UV maps")?;
         let mut ids = vec![active.id];
-        let others = self.scene.active_meshes().into_iter();
+        let others = self.scene.active_meshes_not_hidden().into_iter();
         let others = others.filter(|id| *id != active.id);
         match edit {
             UvMapEdit::New(name) => {

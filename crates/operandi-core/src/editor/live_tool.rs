@@ -357,7 +357,7 @@ impl Editor {
     pub(super) fn handle_select_polygon_set(&mut self, name: String) -> Result<()> {
         self.require_idle()?;
         let item = self.scene.active().ok_or("Select a mesh")?;
-        if !self.scene.shows(item) {
+        if !self.scene.shows_to_edit(item) {
             return Err("Show the mesh before recalling components".into());
         }
         let members = item

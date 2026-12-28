@@ -2956,7 +2956,7 @@ impl Operandi {
         for i in scene
             .items
             .iter()
-            .filter(|i| !framing_tool && scene.shows(i))
+            .filter(|i| !framing_tool && scene.shows_to_edit(i))
         {
             let targeted = if scene.selection.mode == Mode::Item {
                 selected_whole_item(i.id)
