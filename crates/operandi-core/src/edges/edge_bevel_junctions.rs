@@ -2637,6 +2637,42 @@ fn arch_outlines(facts: &Strips, build: &mut Build) -> Result<()> {
     Ok(())
 }
 
+/// Edge Bevel: the strips that read a picked profile from their other side, so
+/// that a whole chain starts it on the same side as its first strip. Edge keys
+/// sort by point number, so even a simple ring changes direction at its
+/// closing edge. Stops at branches, where there is no one next edge. Edge
+/// Chamfer has a measured rule instead (`Strips::profile_starts`).
+fn reversed_strips(selected: &BTreeSet<(u32, u32)>) -> BTreeSet<(u32, u32)> {
+    let mut neighbors: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    for &(a, b) in selected {
+        neighbors.entry(a).or_default().push(b);
+        neighbors.entry(b).or_default().push(a);
+    }
+    let mut visited = BTreeSet::new();
+    let mut reversed = BTreeSet::new();
+    for &(a, b) in selected {
+        if !visited.insert((a, b)) {
+            continue;
+        }
+        for (mut prev, mut v, forward) in [(a, b, true), (b, a, false)] {
+            while let &[left, right] = neighbors[&v].as_slice() {
+                let next = if left == prev { right } else { left };
+                let key = (v.min(next), v.max(next));
+                if !visited.insert(key) {
+                    break;
+                }
+                // Walking back from a, the strip runs against the walk.
+                if (v > next) == forward {
+                    reversed.insert(key);
+                }
+                prev = v;
+                v = next;
+            }
+        }
+    }
+    reversed
+}
+
 /// Strip ends: at each end of a selected edge, the F1-side and F2-side
 /// points with the profile rows between them, shared by pair.
 fn strip_ends(facts: &Strips, build: &mut Build) -> Result<()> {
@@ -2667,6 +2703,12 @@ fn strip_ends(facts: &Strips, build: &mut Build) -> Result<()> {
         strip_corner_point(facts, swept, inside, on_edge, c, v, toward)
     };
     let from_second = facts.profile_starts();
+    let mut reversed = BTreeSet::new();
+    let mut flipped = Vec::new();
+    if let Some(graph) = shaped {
+        reversed = reversed_strips(selected);
+        flipped.extend(graph.iter().rev().map(|q| DVec2::new(1. - q.y, 1. - q.x)));
+    }
     for &(x, y) in selected {
         let f1 = face_of[&(x, y)];
         let f2 = face_of[&(y, x)];
@@ -2718,7 +2760,11 @@ fn strip_ends(facts: &Strips, build: &mut Build) -> Result<()> {
                     rows,
                     depth,
                     square,
-                    shaped: shaped.as_deref(),
+                    shaped: if reversed.contains(&(x, y)) {
+                        Some(&flipped)
+                    } else {
+                        shaped.as_deref()
+                    },
                     // Edge Bevel's ends turn about the old point
                     // (EBC-Q-RND1); where the strip turns a corner its
                     // rows are mitred first (EB-FOLD-01).
