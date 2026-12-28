@@ -559,123 +559,118 @@ fn floor_div(a: IVec3, b: i32) -> IVec3 {
     IVec3::new(a.x.div_euclid(b), a.y.div_euclid(b), a.z.div_euclid(b))
 }
 
-fn bake(read: Read, options: &LoadOptions) -> Result<Bricks, String> {
-    let origins = read.density.brick_origins();
-    if origins.is_empty() {
-        return Err(format!("The grid {} has no voxels", read.density_grid));
-    }
-    let cutoff = options.cutoff.max(0.0);
+/// The bricks a volume is stored in: their places in the coarse grid,
+/// from its lowest brick, at the stride that fits the memory cap.
+struct Layout {
+    stride: i32,
+    /// Voxel index of the lowest brick's first voxel.
+    origin: IVec3,
+    /// Occupied places, sorted z, y, x.
+    keys: Vec<IVec3>,
+    /// Places along each axis.
+    slots: IVec3,
+}
+
+/// The smallest stride whose bricks fit the memory cap and the texture
+/// size limit, for bricks with data at `origins` (voxel indices).
+fn layout(origins: &[IVec3], max_bytes: usize) -> Result<Layout, String> {
     // Leaf coordinates (origin / 8) of every brick with data, from the
     // volume's lowest corner, so a coarser stride groups bricks from there.
     let leaf_keys: Vec<IVec3> = origins.iter().map(|o| floor_div(*o, BRICK)).collect();
     let low_key = leaf_keys.iter().fold(IVec3::MAX, |a, b| a.min(*b));
-    // Pick the smallest stride whose bricks fit the memory cap and the
-    // texture size limit.
     let mut stride = 1;
-    let (coarse, slots) = loop {
-        let mut coarse: Vec<IVec3> = leaf_keys.iter().map(|k| (*k - low_key) / stride).collect();
-        coarse.sort_by_key(|p| (p.z, p.y, p.x));
-        coarse.dedup();
-        let hi = coarse.iter().fold(IVec3::ZERO, |a, b| a.max(*b));
+    loop {
+        let mut keys: Vec<IVec3> = leaf_keys.iter().map(|k| (*k - low_key) / stride).collect();
+        keys.sort_by_key(|p| (p.z, p.y, p.x));
+        keys.dedup();
+        let hi = keys.iter().fold(IVec3::ZERO, |a, b| a.max(*b));
         let slots = hi + IVec3::ONE;
-        let bytes = coarse.len() * BRICK_VOXELS * 4;
-        let fits = bytes <= options.max_bytes.max(BRICK_VOXELS * 4)
+        let bytes = keys.len() * BRICK_VOXELS * 4;
+        let fits = bytes <= max_bytes.max(BRICK_VOXELS * 4)
             && slots.max_element() <= MAX_AXIS_BRICKS * 8
-            && (coarse.len() as f64).cbrt().ceil() as i32 <= MAX_AXIS_BRICKS;
+            && (keys.len() as f64).cbrt().ceil() as i32 <= MAX_AXIS_BRICKS;
         if fits {
-            break (coarse, slots);
+            return Ok(Layout {
+                stride,
+                origin: low_key * BRICK,
+                keys,
+                slots,
+            });
         }
         if stride >= MAX_STRIDE {
             return Err("The volume is too big to show even at every 16th voxel".into());
         }
         stride += 1;
-    };
-    let origin = low_key * BRICK;
-    let slot_count = slots.x as usize * slots.y as usize * slots.z as usize;
-    let mut indirection = vec![EMPTY; slot_count];
-    let mut kept: Vec<Box<[[f32; 2]; BRICK_VOXELS]>> = Vec::new();
-    let mut d_range = [f32::INFINITY, f32::NEG_INFINITY];
-    // Temperature histogram of the voxels carrying heat, for robust
-    // percentiles at fixed memory.
+    }
+}
+
+type Brick = Box<[[f32; 2]; BRICK_VOXELS]>;
+
+/// The (density, temperature) voxels of the brick at `base`, and whether
+/// any of them shows.
+fn read_brick(read: &Read, base: IVec3, stride: i32, cutoff: f32) -> (Brick, bool) {
+    let mut brick = Box::new([[0f32; 2]; BRICK_VOXELS]);
+    let mut any = false;
+    let direct = (stride == 1)
+        .then(|| read.density.leaves.get(&base))
+        .flatten();
+    let direct_t = (stride == 1)
+        .then(|| read.temperature.as_ref().and_then(|t| t.leaves.get(&base)))
+        .flatten();
+    for z in 0..BRICK {
+        for y in 0..BRICK {
+            for x in 0..BRICK {
+                let i = (z * 64 + y * 8 + x) as usize;
+                let c = base + IVec3::new(x, y, z) * stride;
+                let d = match direct {
+                    Some(leaf) => leaf[i],
+                    None => read.density.at(c),
+                };
+                let t = match (direct_t, &read.temperature) {
+                    (Some(leaf), _) => leaf[i],
+                    (None, Some(t)) => t.at(c),
+                    (None, None) => 0.0,
+                };
+                let (d, t) = (finite(d), finite(t));
+                brick[i] = [d, t];
+                any |= d > cutoff;
+            }
+        }
+    }
+    (brick, any)
+}
+
+/// The value range fire is drawn in, from the voxels carrying heat:
+/// robust percentiles at fixed memory.
+fn hot_range(hot: &[f32], hot_max: f32) -> [f32; 2] {
     const BINS: usize = 4096;
-    let mut hot: Vec<f32> = Vec::new();
-    let mut hot_max = 0f32;
-    for key in &coarse {
-        let base = origin + *key * BRICK * stride;
-        let mut brick = Box::new([[0f32; 2]; BRICK_VOXELS]);
-        let mut any = false;
-        let direct = (stride == 1)
-            .then(|| read.density.leaves.get(&base))
-            .flatten();
-        let direct_t = (stride == 1)
-            .then(|| read.temperature.as_ref().and_then(|t| t.leaves.get(&base)))
-            .flatten();
-        for z in 0..BRICK {
-            for y in 0..BRICK {
-                for x in 0..BRICK {
-                    let i = (z * 64 + y * 8 + x) as usize;
-                    let c = base + IVec3::new(x, y, z) * stride;
-                    let d = match direct {
-                        Some(leaf) => leaf[i],
-                        None => read.density.at(c),
-                    };
-                    let t = match (direct_t, &read.temperature) {
-                        (Some(leaf), _) => leaf[i],
-                        (None, Some(t)) => t.at(c),
-                        (None, None) => 0.0,
-                    };
-                    let (d, t) = (finite(d), finite(t));
-                    brick[i] = [d, t];
-                    if d > cutoff {
-                        any = true;
-                    }
-                }
-            }
-        }
-        if !any {
-            continue;
-        }
-        for &[d, t] in brick.iter() {
-            d_range[0] = d_range[0].min(d);
-            d_range[1] = d_range[1].max(d);
-            if t > 0.0 && d > cutoff {
-                hot_max = hot_max.max(t);
-                if hot.len() < (1 << 22) {
-                    hot.push(t);
-                }
-            }
-        }
-        let s = *key;
-        indirection[(s.z * slots.y * slots.x + s.y * slots.x + s.x) as usize] = kept.len() as u32;
-        kept.push(brick);
+    if hot.is_empty() || hot_max <= 0.0 {
+        return [0.0, 1.0];
     }
-    if kept.is_empty() {
-        return Err("Every voxel is below Density Cutoff: lower it".into());
+    let mut hist = vec![0u32; BINS];
+    for t in hot {
+        hist[((t / hot_max) * (BINS - 1) as f32) as usize] += 1;
     }
-    let temperature_range = if hot.is_empty() || hot_max <= 0.0 {
-        [0.0, 1.0]
-    } else {
-        let mut hist = vec![0u32; BINS];
-        for t in &hot {
-            hist[((t / hot_max) * (BINS - 1) as f32) as usize] += 1;
-        }
-        let at = |p: f64| {
-            let want = (hot.len() as f64 * p) as u64;
-            let mut seen = 0u64;
-            for (i, n) in hist.iter().enumerate() {
-                seen += u64::from(*n);
-                if seen > want {
-                    return (i as f32 + 0.5) / BINS as f32 * hot_max;
-                }
+    let at = |p: f64| {
+        let want = (hot.len() as f64 * p) as u64;
+        let mut seen = 0u64;
+        for (i, n) in hist.iter().enumerate() {
+            seen += u64::from(*n);
+            if seen > want {
+                return (i as f32 + 0.5) / BINS as f32 * hot_max;
             }
-            hot_max
-        };
-        // p50 as the floor (below it is warm smoke, not visible fire); p95
-        // as the ceiling: the top half-percent jumps around between frames.
-        let (lo, hi) = (at(0.50), at(0.95));
-        if hi > lo { [lo, hi] } else { [0.0, hot_max] }
+        }
+        hot_max
     };
-    // Lay the bricks out in a near-cube, so no axis passes the limit.
+    // p50 as the floor (below it is warm smoke, not visible fire); p95
+    // as the ceiling: the top half-percent jumps around between frames.
+    let (lo, hi) = (at(0.50), at(0.95));
+    if hi > lo { [lo, hi] } else { [0.0, hot_max] }
+}
+
+/// The bricks side by side in a near-cube, so no axis passes the limit:
+/// the half-float texels and the bricks along each axis.
+fn pack_atlas(kept: &[Brick]) -> (Vec<[u16; 2]>, [usize; 3]) {
     let n = kept.len();
     let ax = ((n as f64).cbrt().ceil() as usize).max(1);
     let ay = ax;
@@ -697,6 +692,49 @@ fn bake(read: Read, options: &LoadOptions) -> Result<Bricks, String> {
             }
         }
     }
+    (atlas, [ax, ay, az])
+}
+
+fn bake(read: Read, options: &LoadOptions) -> Result<Bricks, String> {
+    let origins = read.density.brick_origins();
+    if origins.is_empty() {
+        return Err(format!("The grid {} has no voxels", read.density_grid));
+    }
+    let cutoff = options.cutoff.max(0.0);
+    let Layout {
+        stride,
+        origin,
+        keys,
+        slots,
+    } = layout(&origins, options.max_bytes)?;
+    let slot_count = slots.x as usize * slots.y as usize * slots.z as usize;
+    let mut indirection = vec![EMPTY; slot_count];
+    let mut kept: Vec<Brick> = Vec::new();
+    let mut d_range = [f32::INFINITY, f32::NEG_INFINITY];
+    let mut hot: Vec<f32> = Vec::new();
+    let mut hot_max = 0f32;
+    for s in &keys {
+        let (brick, any) = read_brick(&read, origin + *s * BRICK * stride, stride, cutoff);
+        if !any {
+            continue;
+        }
+        for &[d, t] in brick.iter() {
+            d_range[0] = d_range[0].min(d);
+            d_range[1] = d_range[1].max(d);
+            if t > 0.0 && d > cutoff {
+                hot_max = hot_max.max(t);
+                if hot.len() < (1 << 22) {
+                    hot.push(t);
+                }
+            }
+        }
+        indirection[(s.z * slots.y * slots.x + s.y * slots.x + s.x) as usize] = kept.len() as u32;
+        kept.push(brick);
+    }
+    if kept.is_empty() {
+        return Err("Every voxel is below Density Cutoff: lower it".into());
+    }
+    let (atlas, atlas_bricks) = pack_atlas(&kept);
     let m = read.index_to_world;
     let voxel_size = (m.x_axis.truncate().length()
         + m.y_axis.truncate().length()
@@ -704,10 +742,10 @@ fn bake(read: Read, options: &LoadOptions) -> Result<Bricks, String> {
         / 3.0;
     let mut out = Bricks {
         atlas,
-        atlas_bricks: [ax as u32, ay as u32, az as u32],
+        atlas_bricks: atlas_bricks.map(|n| n as u32),
         indirection,
         slots: [slots.x as u32, slots.y as u32, slots.z as u32],
-        bricks: n,
+        bricks: kept.len(),
         origin,
         stride,
         index_to_world: m,
@@ -723,7 +761,7 @@ fn bake(read: Read, options: &LoadOptions) -> Result<Bricks, String> {
         } else {
             [0.0, 1.0]
         },
-        temperature_range,
+        temperature_range: hot_range(&hot, hot_max),
         density_grid: read.density_grid,
         temperature_grid: read.temperature_grid,
         grids: read.grids,
