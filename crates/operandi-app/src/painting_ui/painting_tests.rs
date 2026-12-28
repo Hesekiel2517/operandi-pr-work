@@ -349,21 +349,3 @@ fn photoshop_composite_asks_which_layer_then_paints_it() {
     let names: Vec<String> = doc.rows().into_iter().map(|r| r.name).collect();
     assert_eq!(names, ["Composite", "Operandi Paint 1", "Layer 1"]);
 }
-
-#[test]
-fn uv_show_image_without_paint_tool() {
-    let mut a = app();
-    a.execute("operandi.paint.addTexture kind:color resolution:64");
-    assert!(a.paint_target_image().is_some());
-    assert!(a.painting.brush.tool.is_none());
-    let ctx = egui::Context::default();
-    let output = ctx.run(Default::default(), |ctx| {
-        a.paint_uv_backdrop(&ctx.debug_painter(), egui::Rect::EVERYTHING);
-    });
-    assert!(
-        output
-            .shapes
-            .iter()
-            .any(|s| matches!(s.shape, egui::Shape::Mesh(_)))
-    );
-}

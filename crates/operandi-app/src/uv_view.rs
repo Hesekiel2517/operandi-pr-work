@@ -109,9 +109,13 @@ pub(super) struct UvView {
     /// Tint each island its own soft colour (Jason 2026-12-17: a view
     /// option, off by default).
     pub show_islands: bool,
-    /// Follow paint tool activation until the user chooses visibility.
+    /// Show Image (#2622). `None` until the button is used: the image then
+    /// shows while a paint tool is on (PNT-215).
     pub show_image: Option<bool>,
-    /// UVT-114 Checker, off by default.
+    /// The image whose file couldn't be read, so it isn't tried every frame.
+    pub(super) unread_image: Option<u64>,
+    /// UVT-114 Checker (approved Operandi extra, 2026-11-16): off by
+    /// default.
     pub show_checker: bool,
     /// UVT-110: tint flipped UV polygons yellow (off by default, build
     /// guess).
@@ -266,6 +270,7 @@ impl Default for UvView {
             show_distortion: false,
             show_islands: false,
             show_image: None,
+            unread_image: None,
             show_checker: false,
             show_flipped: false,
             coverage: std::cell::Cell::new(None),
@@ -1932,7 +1937,7 @@ impl Operandi {
             self.paint_uv_checker(painter, r, uv);
         }
         // PNT-215: the paint target's image, flat behind the UV map.
-        if uv.show_image.unwrap_or(self.painting.brush.tool.is_some()) {
+        if self.uv_shows_image(uv) {
             self.paint_uv_backdrop(painter, tile);
         }
         // Grid every 0.1 over the tile (spec §4 Grid, extent 0-1).
@@ -2428,13 +2433,7 @@ impl Operandi {
                 if let Some(edit) = pick {
                     self.run(Command::UvMap(edit));
                 }
-                let mut visible = uv.show_image.unwrap_or(self.painting.brush.tool.is_some());
-                if crate::theme::lit::toggle(ui, &mut visible, "Show Image")
-                    .on_hover_text("Show the active texture behind the UV islands")
-                    .clicked()
-                {
-                    uv.show_image = Some(visible);
-                }
+                self.uv_show_image_button(ui, uv);
                 crate::theme::lit::toggle(ui, &mut uv.show_overlap, "Overlap")
                     .on_hover_text("Tint polygons whose UVs overlap another's red");
                 crate::theme::lit::toggle(ui, &mut uv.show_islands, "Islands")

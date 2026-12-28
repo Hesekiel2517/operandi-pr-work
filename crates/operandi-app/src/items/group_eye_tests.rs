@@ -396,14 +396,17 @@ fn collapsed_group_highlights_selected_child() {
     a.collapsed_items.insert(group);
     a.run(Command::SelectItems(vec![child]));
     let key = ItemKey::Item(a.scenes.active_tab().id, group);
-    let highlight = |app: &Operandi| {
-        app.item_rows()
-            .into_iter()
-            .find(|row| row.key == key)
-            .unwrap()
-            .selected
+    let lit = |app: &Operandi| {
+        let rows = app.item_rows();
+        let row = rows.iter().find(|row| row.key == key).unwrap();
+        // Selected rows are what a drag takes along: never the group.
+        assert_eq!(row.selected, Selected::No);
+        row.ancestor_highlight
     };
-    assert_eq!(highlight(&a), Selected::Yes);
+    assert!(lit(&a));
     a.collapsed_items.remove(&group);
-    assert_eq!(highlight(&a), Selected::No);
+    assert!(!lit(&a));
+    a.collapsed_items.insert(group);
+    a.run(Command::SelectItems(vec![]));
+    assert!(!lit(&a));
 }

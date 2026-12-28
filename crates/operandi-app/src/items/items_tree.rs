@@ -342,15 +342,15 @@ impl Operandi {
             };
             row.selected = if s.item == Some(id) {
                 Selected::Primary
-            } else if also.contains(&id)
-                || (item.is_group_locator()
-                    && self.collapsed_items.contains(&id)
-                    && ancestors.contains(&id))
-            {
+            } else if also.contains(&id) {
                 Selected::Yes
             } else {
                 Selected::No
             };
+            // Lit, not selected: a drag of other rows leaves the group alone.
+            row.ancestor_highlight = item.is_group_locator()
+                && self.collapsed_items.contains(&id)
+                && ancestors.contains(&id);
             if render_camera == Some(id) {
                 row.badges.push(Badge::RenderCamera);
             }
