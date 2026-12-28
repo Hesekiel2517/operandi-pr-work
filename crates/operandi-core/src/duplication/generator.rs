@@ -7,9 +7,10 @@
 //! points (a `PointSet`), so one generator can feed several Instancers,
 //! and point operators (Push Apart) and particles chain in between.
 //!
-//! The points sit on the Source mesh's base mesh (not its Mesh Stack) and
-//! move with that mesh; the generator item's own transform doesn't move
-//! them.
+//! The points sit on the Source mesh's base mesh (not its Mesh Stack), a
+//! Surface Generator's on the smooth surface drawn for its subdivision
+//! polygons, and move with that mesh; the generator item's own transform
+//! doesn't move them.
 use super::point_set::PointSet;
 use crate::{Mesh, Result, Scene, Transform};
 use serde::{Deserialize, Serialize};
@@ -181,22 +182,22 @@ fn source_of(scene: &Scene, id: u64) -> Option<(&Generator, &crate::Item)> {
     Some((generator, source))
 }
 
-/// How many points `g` makes on `mesh` at `spacing`, ignoring Max Points.
-fn count_at(g: &Generator, mesh: &crate::MeshSlot, spacing: f64) -> u64 {
+/// How many points `g` makes on `source` at `spacing`, ignoring Max Points.
+fn count_at(g: &Generator, source: &crate::Item, spacing: f64) -> u64 {
     match g.kind {
-        GeneratorKind::Surface => super::surface_generator::surface_count(mesh, spacing, g.seed),
-        GeneratorKind::Curve => super::curve_generator::curve_count(mesh, spacing),
+        GeneratorKind::Surface => super::surface_generator::surface_count(source, spacing, g.seed),
+        GeneratorKind::Curve => super::curve_generator::curve_count(&source.mesh, spacing),
         // Counted against the scene, not one mesh (stitch.rs).
         GeneratorKind::Stitch => 0,
     }
 }
 
-/// The spacing `g` actually uses on `mesh`: its Spacing, or wider when
+/// The spacing `g` actually uses on `source`: its Spacing, or wider when
 /// that would make more than Max Points (#1168), so the points still
 /// cover the whole source. A surface's count falls with spacing², a
 /// curve's with spacing; the estimate is then nudged until it fits.
-fn capped_spacing(g: &Generator, mesh: &crate::MeshSlot) -> f64 {
-    let wanted = count_at(g, mesh, g.spacing);
+fn capped_spacing(g: &Generator, source: &crate::Item) -> f64 {
+    let wanted = count_at(g, source, g.spacing);
     if g.max_points == 0 || wanted <= g.max_points {
         return g.spacing;
     }
@@ -206,7 +207,7 @@ fn capped_spacing(g: &Generator, mesh: &crate::MeshSlot) -> f64 {
         GeneratorKind::Curve | GeneratorKind::Stitch => g.spacing * ratio,
     };
     for _ in 0..CAP_SPACING_TRIES {
-        if count_at(g, mesh, spacing) <= g.max_points {
+        if count_at(g, source, spacing) <= g.max_points {
             break;
         }
         spacing *= CAP_SPACING_STEP;
@@ -222,14 +223,14 @@ pub fn generated(scene: &Scene, id: u64, limit: usize) -> Option<PointSet> {
     if g.stitch.is_some() {
         return super::stitch::points(scene, g, limit);
     }
-    let spacing = capped_spacing(g, &source.mesh);
+    let spacing = capped_spacing(g, source);
     let limit = match g.max_points {
         0 => limit,
         max => limit.min(usize::try_from(max).unwrap_or(usize::MAX)),
     };
     let mut set = match g.kind {
         GeneratorKind::Surface => {
-            super::surface_generator::surface_points(&source.mesh, spacing, g.seed, g.align, limit)
+            super::surface_generator::surface_points(source, spacing, g.seed, g.align, limit)
         }
         GeneratorKind::Curve => {
             super::curve_generator::curve_points(&source.mesh, spacing, g.align, limit)
@@ -247,7 +248,7 @@ pub fn generated_count(scene: &Scene, id: u64) -> u64 {
         if g.stitch.is_some() {
             return super::stitch::count(scene, g);
         }
-        let count = count_at(g, &source.mesh, capped_spacing(g, &source.mesh));
+        let count = count_at(g, source, capped_spacing(g, source));
         match g.max_points {
             0 => count,
             max => count.min(max),
@@ -262,7 +263,7 @@ pub fn uncapped_count(scene: &Scene, id: u64) -> u64 {
         if g.stitch.is_some() {
             return super::stitch::count(scene, g);
         }
-        count_at(g, &source.mesh, g.spacing)
+        count_at(g, source, g.spacing)
     })
 }
 

@@ -20,6 +20,9 @@
 //! 9. Max Points (#1168, default 1,000) holds the count at or under it by
 //!    spreading the points wider, so they still cover every polygon; 0 is
 //!    no limit; a file saved before Max Points reads as no limit.
+//! 10. On subdivision polygons of either kind the copies stand on the
+//!    smooth surface the views draw, along its normal, and follow a change
+//!    of level; Face polygons beside them keep their copies (#2790).
 use glam::{DMat4, DVec3};
 use operandi_core::duplication::generator::{self, Generator};
 use operandi_core::evaluate::Purpose;
@@ -443,4 +446,139 @@ fn a_file_without_max_points_reads_as_no_limit() {
         .as_deref()
         .unwrap();
     assert_eq!(read.max_points, 0);
+}
+
+/// How far `p` is from triangle `t`.
+fn distance(p: DVec3, [a, b, c]: [DVec3; 3]) -> f64 {
+    let n = (b - a).cross(c - a).normalize();
+    let inside = [(a, b), (b, c), (c, a)]
+        .iter()
+        .all(|(u, v)| (*v - *u).cross(p - *u).dot(n) >= -1e-9);
+    if inside {
+        return (p - a).dot(n).abs();
+    }
+    let edge = |u: DVec3, v: DVec3| {
+        let t = ((p - u).dot(v - u) / (v - u).length_squared()).clamp(0., 1.);
+        p.distance(u + (v - u) * t)
+    };
+    edge(a, b).min(edge(b, c)).min(edge(c, a))
+}
+
+/// Copy `m`'s distance from the nearest polygon of `mesh`, and that
+/// polygon's normal.
+fn nearest(mesh: &Mesh, m: &DMat4) -> (f64, DVec3) {
+    let p = m.w_axis.truncate();
+    (0..mesh.faces.len())
+        .flat_map(|f| {
+            let v = move |c: usize| mesh.vertices[mesh.faces[f].vertices[c] as usize];
+            let tris = mesh.surface_triangles(f).unwrap();
+            tris.into_iter()
+                .map(move |[a, b, c]| (distance(p, [v(a), v(b), v(c)]), mesh.normal(f)))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .unwrap()
+}
+
+#[test]
+fn copies_stand_on_the_smooth_surface_of_a_subdivided_source() {
+    use operandi_core::subdivision::{self, SubdivisionSettings, Toggle};
+    for kind in [Toggle::Subdivision, Toggle::CatmullClark] {
+        let (mut e, ids) = scene();
+        let cage = Mesh::box_mesh(DVec3::ZERO, DVec3::new(4., 1., 1.), 0).unwrap();
+        e.scene.item_mut(ids.ground).unwrap().mesh = cage.clone().into();
+        // The surface is smaller than the cage: with Max Points its points
+        // would move closer together.
+        let unlimited = Generator {
+            max_points: 0,
+            ..generator(&e, ids.generator)
+        };
+        set_generator(&mut e, ids.generator, unlimited).unwrap();
+        let on_the_cage = by_id(&e, ids.rep);
+        e.dispatch(Command::SelectItem(Some(ids.ground))).unwrap();
+        e.dispatch(Command::ToggleSubdivision(kind)).unwrap();
+        let mut counts = Vec::new();
+        for level in [1, 3] {
+            let settings = SubdivisionSettings {
+                subdivision_level: level,
+                catmull_clark_level: level,
+                ..Default::default()
+            };
+            e.dispatch(Command::SetSubdivision(settings.clone()))
+                .unwrap();
+            let smooth = e.scene.item(ids.ground).unwrap().mesh.clone();
+            let (surface, _) = subdivision::display_surface(&smooth, &settings).unwrap();
+            let copies = by_id(&e, ids.rep);
+            assert_eq!(
+                generator::generated_count(&e.scene, ids.generator) as usize,
+                copies.len()
+            );
+            assert!(copies.len() > 100, "{}", copies.len());
+            for (id, m) in &copies {
+                let (off, normal) = nearest(&surface, m);
+                assert!(off < 1e-6, "{kind:?} {level}: copy {id} is {off} m off");
+                let up = m.y_axis.truncate();
+                assert!(up.dot(normal) > 0.7, "copy {id} along the surface");
+            }
+            counts.push(copies);
+        }
+        // Not where the cage is, and not at the other level's places.
+        assert_ne!(counts[0], counts[1]);
+        let floating = counts[1].values().filter(|m| nearest(&cage, m).0 > 0.02);
+        assert!(floating.count() > counts[1].len() / 2);
+        // Ids name the cage's polygon and sample, whatever the level.
+        assert!(counts[1].keys().all(|id| on_the_cage.contains_key(id)));
+        for _ in 0..3 {
+            e.dispatch(Command::Undo).unwrap();
+        }
+        assert_eq!(by_id(&e, ids.rep), on_the_cage);
+    }
+}
+
+#[test]
+fn plain_polygons_beside_smooth_ones_keep_their_copies() {
+    use operandi_core::subdivision::{Toggle, toggle};
+    let (mut e, ids) = scene();
+    let before = by_id(&e, ids.rep);
+    let mixed = toggle(&ground(), &[1], Toggle::Subdivision).unwrap();
+    e.scene.item_mut(ids.ground).unwrap().mesh = mixed.into();
+    let after = by_id(&e, ids.rep);
+    let on_a = |m: &DMat4| m.w_axis.x < 1.99;
+    let kept: Vec<_> = before.iter().filter(|(_, m)| on_a(m)).collect();
+    assert!(kept.len() > 300);
+    for (id, m) in kept {
+        assert_eq!(after.get(id), Some(m), "copy {id}");
+    }
+}
+
+#[test]
+#[ignore = "speed probe"]
+fn smooth_source_speed_probe() {
+    use operandi_core::subdivision::{Toggle, toggle};
+    let (mut e, ids) = scene();
+    let n = 100u32;
+    let at = |i: u32, j: u32| i * (n + 1) + j;
+    let grid = Mesh {
+        vertices: (0..=n)
+            .flat_map(|i| (0..=n).map(move |j| DVec3::new(f64::from(i), 0., f64::from(j)) * 0.1))
+            .collect(),
+        faces: (0..n)
+            .flat_map(|i| {
+                (0..n).map(move |j| face(&[at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j)]))
+            })
+            .collect::<Vec<_>>()
+            .into(),
+        ..Default::default()
+    };
+    let all: Vec<u32> = (0..n * n).collect();
+    for mesh in [
+        grid.clone(),
+        toggle(&grid, &all, Toggle::Subdivision).unwrap(),
+    ] {
+        e.scene.item_mut(ids.ground).unwrap().mesh = mesh.into();
+        for look in ["first", "again"] {
+            let start = std::time::Instant::now();
+            let made = replicator::copies(&e.scene, ids.rep, false).len();
+            println!("{look}: {made} copies in {:?}", start.elapsed());
+        }
+    }
 }
