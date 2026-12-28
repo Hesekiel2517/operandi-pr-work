@@ -37,6 +37,9 @@ pub(crate) struct CanvasInput<'a> {
 
 /// What the canvas reports back.
 pub(crate) struct CanvasOutput {
+    /// Where a wire from outside the canvas (`CanvasInput::outside_wire`)
+    /// leaves its port: the dot, and which way it points.
+    pub outside_start: Option<(Pos2, eframe::egui::Vec2)>,
     pub response: Response,
     pub events: Vec<CanvasEvent>,
     /// Everything under the pointer, for the level's hover highlight and
@@ -92,6 +95,28 @@ pub(crate) fn show_with_box_extras(
     fit: Option<Rect>,
     extras: &mut dyn FnMut(&mut Ui, BoxFrame),
 ) -> CanvasOutput {
+    // The boxes last dragged are on top (NG-76b), for drawing and hits.
+    let Some(model) = super::lift::lifted_last(input.model, &state.lifted) else {
+        return show_in_order(ui, state, view, input, fit, extras);
+    };
+    let input = CanvasInput {
+        model: &model,
+        outside_wire: input.outside_wire.clone(),
+        pinned: input.pinned.clone(),
+        ..*input
+    };
+    show_in_order(ui, state, view, &input, fit, extras)
+}
+
+/// `show_with_box_extras`, with the model's boxes already in drawing order.
+fn show_in_order(
+    ui: &mut Ui,
+    state: &mut CanvasState,
+    view: &mut CanvasView,
+    input: &CanvasInput,
+    fit: Option<Rect>,
+    extras: &mut dyn FnMut(&mut Ui, BoxFrame),
+) -> CanvasOutput {
     let (panel, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
     if let Some(bounds) = fit {
         view.fit(panel, input.style.anchor, bounds, input.style.fit);
@@ -110,7 +135,9 @@ pub(crate) fn show_with_box_extras(
     let fan_pointer = if held {
         frame.press_origin
     } else {
-        frame.pos.filter(|_| frame.hovered)
+        // Over a value cell too, which takes the canvas's hover: the node
+        // keeps its "+" buttons as the pointer crosses its values.
+        frame.pos.filter(|_| response.contains_pointer())
     };
     // Drawn with a whole-point offset, so a scroll moves every shape in
     // whole pixels together (`Transform::snapped`).
@@ -120,7 +147,7 @@ pub(crate) fn show_with_box_extras(
         input,
         &initial_transform,
     );
-    let fan = fan_now(state, &base, fan_pointer, input);
+    let fan = fan_now(state, &base, (fan_pointer, frame.pos), input);
     let cx = StepInput {
         model: input.model,
         style: input.style,
@@ -153,11 +180,15 @@ pub(crate) fn show_with_box_extras(
             &transform,
         )
     };
-    let fan = fan_now(state, &base, fan_pointer, input);
+    let fan = fan_now(state, &base, (fan_pointer, frame.pos), input);
     // NG-127b: a Cmd (Ctrl) drag moves a node in or out of a group, so
     // the frames stay put for it to cross their edge (and on the drop).
     let held = input.style.group_moves && ui.input(|i| i.modifiers.command && !i.modifiers.shift);
-    let mut geo = base.with_fan(fan).with_frames_held(held);
+    state.lift_dragged(input.model);
+    let mut geo = base
+        .with_fan(fan)
+        .with_frames_held(held)
+        .with_lifted(state.lifted.clone());
     let preview = state.preview();
     if let (Preview::Move { id, to }, true) = (&preview, input.style.preview_move) {
         let followers = state.followers();
@@ -218,7 +249,13 @@ pub(crate) fn show_with_box_extras(
         super::paint_fan::paint_port_hover(&painter, &geo, &input.style.paint, port);
     }
     super::paint::paint_elbows(&painter, &geo, &input.style.paint);
+    let outside_start = input
+        .outside_wire
+        .as_ref()
+        .and_then(|p| geo.port_dot(p))
+        .map(|d| (d.pos, d.edge.out()));
     CanvasOutput {
+        outside_start,
         response,
         events,
         hover,
@@ -236,15 +273,16 @@ fn pin<'g>(geo: ScreenGeometry<'g>, input: &CanvasInput, t: &Transform) -> Scree
 }
 
 /// The fans up this frame: the boxes that can take a wire drawn from
-/// outside the canvas, else what the gesture state says.
+/// outside the canvas (the pointer really `at`), else what the gesture
+/// state says for the fan's `pointer`.
 fn fan_now(
     state: &mut CanvasState,
     base: &ScreenGeometry,
-    pointer: Option<Pos2>,
+    (pointer, at): (Option<Pos2>, Option<Pos2>),
     input: &CanvasInput,
 ) -> std::collections::BTreeMap<super::model::BoxId, Vec<PortRef>> {
     let fan = match &input.outside_wire {
-        Some(from) => super::dots::Fan::Accepting(from.clone()),
+        Some(from) => state.accepting(base, from.clone(), at),
         None => state.next_fan(base, pointer),
     };
     fan_ports(input.model, &fan, input.accepts)

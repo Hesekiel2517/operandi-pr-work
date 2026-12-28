@@ -14,11 +14,23 @@ tab and the Schematic window. Core is
   core's `PageView` each frame, draws the detail lines with each node
   (`show_with_box_extras`), and turns canvas events into the same
   `operandi.rig.*` lines as before.
+- `value_cells.rs`: the value column of expanded nodes on the rig, the
+  Mesh Stack level and unfolded stacks (NG-95): which channel each row
+  edits, and the Channels list's command for it. The cell itself is
+  `node_canvas/value_cell.rs`.
 - `preset_canvas.rs`: a tool preset as a graph level (`preset:<id>`, plan 5.2): the chain Tool → layers → Preset, edited and undone like the Tool Presets form
+- `preset_values.rs`: the value cells of a preset's rows (NG-95).
 - `stack_canvas.rs`: a mesh's Mesh Stack as a graph level (`stack:<id>`)
   on the Schematic panel, drawn on the shared node canvas from core's
   `stack_level` (node graph plan 4.1) with the Schematic's style; edits
   run `operandi.graph.*` lines.
+- `split_ports.rs`: composed ports on the rig's nodes (NG-120..123): the
+  ▸ / ▾ arrow, faded dots under a whole wire, and part wires gathered on
+  a closed port with their badge. The rules are core's
+  `rigging/composed_ports.rs`.
+- `stack_elbows.rs`: wire elbows on the stack level and in unfolded
+  stacks, saved with the stack (NG-130c, NG-135c). The gestures are
+  `node_canvas/elbow_edit.rs`, shared with the rig and presets.
 - `stack_ports.rs`: value ports on the stack level (plans 4.10, 6.1;
   NG-288b..288d): + IN / + OUT on steps, + OUT on items, the channel
   menu scoped to a step's values, a wire let go on "+", the ✕.

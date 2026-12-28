@@ -172,30 +172,30 @@
   frame 4: Disconnect(Layer { layer: 4, channel: "diffuse_color" })
   frame 5: -
   selected None, pan (40.000, 40.000), zoom 1.0000
-## drag a layer's output refuses and pans
+## drag a layer's output refuses and moves nothing
   frame 0: -
   frame 1: -
   frame 2: Refused("Only free nodes' and kit nodes' outputs take new wires; the layers stack in the Shader Tree")
   frame 3: -
   frame 4: -
   frame 5: -
-  selected None, pan (40.000, 100.000), zoom 1.0000
-## drag a locked input refuses and pans (NE-05)
+  selected None, pan (40.000, 40.000), zoom 1.0000
+## drag a locked input refuses and moves nothing (NE-05)
   frame 0: -
   frame 1: -
   frame 2: Refused("Mixing nodes are locked: reorder layers in the Shader Tree")
   frame 3: -
   frame 4: -
   frame 5: -
-  selected None, pan (-20.000, 240.000), zoom 1.0000
-## drag an input with no target refuses and pans
+  selected None, pan (40.000, 40.000), zoom 1.0000
+## drag an input with no target refuses and moves nothing
   frame 0: -
   frame 1: -
   frame 2: Refused("Mixing nodes are locked: reorder layers in the Shader Tree")
   frame 3: -
   frame 4: -
   frame 5: -
-  selected None, pan (-20.000, 240.000), zoom 1.0000
+  selected None, pan (40.000, 40.000), zoom 1.0000
 ## drag an unwired input onto empty space draws nothing (NG-180)
   frame 0: -
   frame 1: -

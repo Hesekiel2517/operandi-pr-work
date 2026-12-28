@@ -18,6 +18,7 @@
 //! Positions: `along` is a node's x on the page and `across` its y, the
 //! same as `graph.query`'s layout (pages store places as drawn).
 
+use crate::rigging::composed_ports;
 use serde_json::Value;
 
 use crate::Editor;
@@ -410,13 +411,9 @@ fn connect(e: &Editor, a: &Args) -> Result<Plan, String> {
     let (to, to_port) = split_port(need(a, "to", "<node>.<port>")?)?;
     let model = graph_connect::with_item_ends(level(e), &e.scene, &[from, to]);
     let line = graph_connect::connect_line(&model, from, from_port, to, to_port)?;
-    let old = model
-        .wires
-        .iter()
-        .find(|w| w.to == to && w.to_port == to_port && !w.locked);
     let mut lines = vec![];
-    if let Some(w) = old {
-        if w.from == from && w.from_port == from_port {
+    for w in composed_ports::replaced(&model, to, to_port) {
+        if w.from == from && w.from_port == from_port && w.to_port == to_port {
             return Err("Those ports are already wired".into());
         }
         if let Some(sel) = graph_delete::wire_selection(w) {
@@ -451,7 +448,10 @@ fn disconnect(e: &Editor, a: &Args) -> Result<Plan, String> {
         .wires
         .iter()
         .find(|w| w.to == to && w.to_port == to_port)
-        .ok_or_else(|| format!("Nothing is wired into {at}"))?;
+        .ok_or_else(|| {
+            composed_ports::blocked(&model, to, to_port, false)
+                .unwrap_or_else(|| format!("Nothing is wired into {at}"))
+        })?;
     if w.locked {
         return Err(format!(
             "The wire into {at} is part of its piece: delete the piece instead"

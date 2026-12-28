@@ -306,10 +306,11 @@ fn ng288c_a_value_wired_outside_the_stack_has_no_remove_button() {
     );
 }
 
-/// The same for a Math modifier driving a value mapped as an output: its
-/// wire isn't drawn on the stack graph, and `as:none` would remove it.
+/// A Math modifier drives a value that is also mapped as an output, with
+/// no wire there: the ✕ takes off that side only, so it may stay, and the
+/// modifier's wire, not drawn on the stack graph, isn't touched.
 #[test]
-fn ng288c_a_value_a_modifier_drives_has_no_remove_button() {
+fn ng288c_removing_a_values_unwired_side_keeps_the_modifier_driving_it() {
     let (mut app, mesh, op, locator) = setup();
     let step = format!("op:{op}");
     event(&mut app, mesh, click(&step, Side::Output));
@@ -327,5 +328,12 @@ fn ng288c_a_value_a_modifier_drives_has_no_remove_button() {
         "{}",
         app.status
     );
-    assert!(!offers_remove(&app, mesh, &step, &name));
+    assert!(offers_remove(&app, mesh, &step, &name));
+    let port = PortRef::new(&step, &name, Side::Output);
+    event(&mut app, mesh, CanvasEvent::RemovePort(port));
+    assert!(map_of(&app.editor.scene, mesh).is_none_or(|m| m.outputs.is_empty()));
+    let driven = format!("op{op}.{name}");
+    let model = operandi_core::rig_schematic::build(&app.editor.scene);
+    let wired = operandi_core::rigging::rig_node_maps::is_wired(&model, mesh, &driven, true);
+    assert!(wired, "the modifier still drives it: {}", app.status);
 }

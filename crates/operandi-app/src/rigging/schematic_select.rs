@@ -123,6 +123,11 @@ impl Operandi {
             .collect()
     }
 
+    /// How many wires are picked, nodegraph ports' included.
+    fn schematic_wires_picked(&self) -> usize {
+        self.schematic.selected_wires.len() + self.schematic.selected_port_wires.len()
+    }
+
     /// A click (NG-160): on its own it selects only what is under the
     /// pointer; Shift or Cmd adds or takes out the node and wire under it.
     pub(super) fn schematic_clicked(
@@ -133,7 +138,9 @@ impl Operandi {
         lines: &mut Vec<String>,
     ) {
         let node: Vec<String> = hits.node.iter().map(|b| b.0.clone()).collect();
-        let wire = Self::schematic_wire_keys(built, &hits.wire.iter().cloned().collect::<Vec<_>>());
+        let under: Vec<String> = hits.wire.iter().cloned().collect();
+        let wire = Self::schematic_wire_keys(built, &under);
+        let port_wire = super::schematic_ng_ports::wire_keys(built, &under);
         // A click that adds toggles: Shift-click on a selected node takes
         // it out (NG-160).
         let op = match SelectOp::from_mods(mods) {
@@ -142,6 +149,7 @@ impl Operandi {
         };
         op.apply(&mut self.schematic.selected_nodes, &node);
         op.apply(&mut self.schematic.selected_wires, &wire);
+        op.apply(&mut self.schematic.selected_port_wires, &port_wire);
         // Only a click on empty space drops the items (a click on a wire
         // or a piece keeps the scene as it is).
         let empty = hits.node.is_none() && hits.wire.is_none() && hits.port.is_none();
@@ -164,14 +172,16 @@ impl Operandi {
         lines: &mut Vec<String>,
     ) {
         let keys: Vec<String> = boxes.iter().map(|b| b.0.clone()).collect();
+        let port_wires = super::schematic_ng_ports::wire_keys(built, wires);
         let wires = Self::schematic_wire_keys(built, wires);
         op.apply(&mut self.schematic.selected_nodes, &keys);
         op.apply(&mut self.schematic.selected_wires, &wires);
+        op.apply(&mut self.schematic.selected_port_wires, &port_wires);
         let mut out = self.schematic_drop_items(built, op, &keys);
         out.extend(item_lines(op, &keys));
         lines.extend(folded("Select", out));
         let n = self.schematic.selected_nodes.len();
-        let w = self.schematic.selected_wires.len();
+        let w = self.schematic_wires_picked();
         self.status = format!("Schematic: {n} node(s), {w} wire(s) selected");
     }
 
@@ -200,25 +210,26 @@ impl Operandi {
             .filter(|i| built.cut_lines(**i).is_none())
             .filter_map(|i| built.wire_key(*i))
             .collect();
-        if keys.is_empty() && ported == 0 {
+        // A nodegraph port's wires (NG-130c), with the rig wires they
+        // stand for.
+        let ports = super::schematic_ng_ports::wire_keys(built, wires);
+        if keys.is_empty() && ported == 0 && ports.is_empty() {
             return;
+        }
+        for k in &ports {
+            self.schematic.selected_port_wires.remove(k);
         }
         for k in &keys {
             self.schematic.selected_wires.remove(k);
         }
         out.extend(keys.iter().map(unwire_line));
-        // A value wire into a stack keeps its ports (NG-288c).
         if let Some(view) = self.schematic.shown_page_view() {
-            let scene = &self.editor.scene;
-            out.extend(super::stack_value_wires::keep_ports(
-                scene,
-                &view.schematic.wires,
-                &keys,
-            ));
+            let page = built.elbow_ws.map_or(PageId::All, PageId::Saved);
+            out.extend(self.schematic_port_wire_lines(page, view, &ports, &[]));
         }
         out.extend(super::schematic_elbows_ui::cut_clears(built, &ids));
         let out = super::schematic_group_cuts::tidy(out);
-        let n = keys.len() + ported;
+        let n = keys.len() + ported + ports.len();
         lines.extend(folded("Cut Wires", out));
         self.status = format!("Cut {n} wire{}", if n == 1 { "" } else { "s" });
     }
@@ -242,7 +253,10 @@ impl Operandi {
             .filter(|k| operandi_core::rigging::graph_ports::parse_key(k).is_some())
             .cloned()
             .collect();
-        let ports = self.schematic_port_delete_lines(view, &port_keys);
+        let port_wires: Vec<String> = std::mem::take(&mut self.schematic.selected_port_wires)
+            .into_iter()
+            .collect();
+        let ports = self.schematic_port_wire_lines(page, view, &port_wires, &port_keys);
         let nodes: Vec<String> = picked
             .into_iter()
             // Nodes on the page, and notes (NG-184c).
@@ -257,13 +271,6 @@ impl Operandi {
             &view.schematic.wires,
         ));
         let mut out: Vec<String> = wires.iter().map(unwire_line).collect();
-        // A value wire into a stack keeps its ports (NG-288c).
-        let picked: Vec<WireSelection> = wires.iter().cloned().collect();
-        out.extend(super::stack_value_wires::keep_ports(
-            &self.editor.scene,
-            &view.schematic.wires,
-            &picked,
-        ));
         let mut gone = plan.items.clone();
         gone.extend(plan.pieces.iter().map(|p| format!("piece:{p}")));
         out.extend(super::schematic_elbows_ui::delete_clears(
@@ -275,13 +282,16 @@ impl Operandi {
         let mut status = vec![];
         if !ports.is_empty() {
             out.extend(ports);
+        }
+        if !port_keys.is_empty() {
             status.push(format!(
                 "deleted {} nodegraph port instance(s)",
                 port_keys.len()
             ));
         }
-        if !wires.is_empty() {
-            status.push(format!("deleted {} wire(s)", wires.len()));
+        let cut = wires.len() + port_wires.len();
+        if cut > 0 {
+            status.push(format!("deleted {cut} wire(s)"));
         }
         if !plan.off_page.is_empty() {
             let remove = format!(
@@ -381,7 +391,7 @@ impl Operandi {
     /// shift.
     pub(super) fn schematic_delete_button(&mut self, ui: &mut Ui) {
         use crate::controls::unavailable::Gate;
-        let selected = self.schematic.selected_nodes.len() + self.schematic.selected_wires.len();
+        let selected = self.schematic.selected_nodes.len() + self.schematic_wires_picked();
         let why = (selected == 0).then_some("Select nodes or wires to delete them");
         if ui
             .gated(why, egui::Button::new("Delete"))

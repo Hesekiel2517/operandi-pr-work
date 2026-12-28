@@ -11,7 +11,7 @@ the list.
 - In the Mesh Stack panel, click **Graph** (it shows once the mesh has a
   step). The Schematic opens on the stack.
 - On the Schematic, a mesh item whose stack has steps has a go-in mark in
-  its header's corner: double-click the mark.
+  its header's corner: click the mark.
 
 - On a rig page, click the **▸** beside that go-in mark to open the
   stack right there, in the mesh node's place (see
@@ -39,6 +39,13 @@ back to the rig.
   a step, brown for a selection node, lilac for a falloff node, blue for
   a linked mesh. **Base Mesh** and **Result** have a plain header and a
   padlock.
+- A box has one row per port, with the mesh first: the input's name on
+  the left, the value in the middle, the output's name on the right.
+- A step's value edits in its row: drag it, or click it and type. It's
+  the value Properties shows, and each change is one undo step. A value
+  driven by a wire is grey and shows what it receives. It works the same
+  on a stack unfolded on a rig page while that page shows expanded nodes
+  (see [Editing values in a node](../rigging/schematic.md#editing-values-in-a-node)).
 - Each box shows an icon before its title, the same one the rest of the
   app uses: a step its Mesh Stack list icon, **Base Mesh** the mesh
   icon, **Result** the icon of a mesh with a stack, a linked mesh its
@@ -93,6 +100,8 @@ joins two ports of the same type:
 The Schematic's toolbar (see [The toolbar](../rigging/schematic.md#the-toolbar)) works on a stack too:
 
 - **Arrange** puts the selected boxes, or every box when none is selected, back where the graph lays them out by itself, forgetting where you moved them. It's one undo step. A selection or falloff box no step uses keeps its place, since it's only on the graph because of it.
+- Click a selection or falloff node to show its settings in Properties, as
+  clicking its row in the Mesh Stack list does.
 - **Fit** frames every box (Fit All) or the selected ones (Fit Selected), and the zoom goes back to 100% when you click it.
 - Flow, Mode, Select and Cut, Show and Pin are greyed for now: they work on rig pages.
 
@@ -231,8 +240,8 @@ nodes:item:<id>` (add `on:true` or `on:false`; without it, it toggles).
 - **Delete:** select a step and press Delete. Deleting a linked mesh's,
   selection's or falloff's node unlinks it from the steps; the item
   itself stays in the scene.
-- **Go into another mesh:** double-click a linked mesh's node (or the
-  go-in mark) to show that mesh's own stack.
+- **Go into another mesh:** click the go-in mark on a linked mesh's node
+  to show that mesh's own stack.
 
 ## Driving a step's values
 

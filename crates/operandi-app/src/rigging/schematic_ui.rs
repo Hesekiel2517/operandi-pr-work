@@ -92,6 +92,8 @@ pub(crate) struct SchematicView {
     /// The rig page the shared toolbar acts on this frame (NG-452).
     pub(super) bar: super::schematic_bar_groups::RigBar,
     pub(super) selected_wires: BTreeSet<WireSelection>,
+    /// Picked nodegraph port wires (NG-130c), by their elbow key.
+    pub(super) selected_port_wires: BTreeSet<String>,
     /// X was pressed: the next left-drag draws the cut line (NG-184a).
     pub(crate) cut_armed: bool,
     /// The toolbar's Delete was pressed: the canvas deletes the selection
@@ -180,6 +182,9 @@ pub(crate) struct SchematicView {
     fold: Option<(u64, String)>,
     /// The node expanded on a compact page (NG-76a), for the session.
     pub(crate) expanded: Option<String>,
+    /// Each open group's frame as last drawn, on the page (NG-127f).
+    #[cfg(test)]
+    pub(crate) group_rects: std::collections::BTreeMap<u64, Rect>,
 }
 
 /// `operandi.rig.schematicFit`'s argument.
@@ -1129,7 +1134,10 @@ impl Operandi {
                 (to, to_port)
             };
             if let Some(item) = item {
-                match connect_line(model, from, fp, to, tp) {
+                // An item shown only inside an unfolded stack has no node
+                // of its own on the page.
+                let with_item = with_item_node(model, item);
+                match connect_line(&with_item, from, fp, to, tp) {
                     Ok(line) => {
                         let wire = self.schematic_port_type(model, other, other_port, input);
                         let matrix = line.contains("driver:{}") || line.contains("={}");
@@ -1159,4 +1167,27 @@ impl Operandi {
             Err(e) => self.status = e,
         }
     }
+}
+
+/// `model` with a bare node for `item` when the page shows none.
+fn with_item_node(model: &Schematic, item: u64) -> Schematic {
+    let mut model = model.clone();
+    let key = format!("item:{item}");
+    if !model.nodes.iter().any(|n| n.key == key) {
+        model.nodes.push(operandi_core::rig_schematic::Node {
+            key,
+            label: String::new(),
+            id: item,
+            piece: false,
+            kind: None,
+            detail: None,
+            inputs: vec![],
+            outputs: vec![],
+            broken: false,
+            column: 0,
+            value_w: 0.,
+            composed: Vec::new(),
+        });
+    }
+    model
 }

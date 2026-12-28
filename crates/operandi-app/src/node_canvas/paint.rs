@@ -16,7 +16,10 @@ use eframe::egui::{
 
 /// Space between a box's edge and its title, in page units.
 const TEXT_PAD: f32 = 6.;
-/// Extra width of a selected wire and a selected box's outline, in points.
+/// How much wider than its wire a selected wire's accent band is, in points
+/// (NG-132).
+const BAND_EXTRA: f32 = 2.5;
+/// Extra width of a selected box's outline, in points.
 const SELECTED_EXTRA: f32 = 1.;
 /// How much wider the wire under the pointer is drawn, in points.
 const HOVER_EXTRA: f32 = 1.5;
@@ -150,11 +153,20 @@ pub(crate) fn paint(
         after_box(b, r);
     }
     paint_links(painter, geo, style);
-    paint_wires(painter, geo, p);
-    paint_stubs(painter, geo, style);
-    for (b, r) in geo.boxes().filter(|(b, _)| !b.hidden && !frame(b)) {
-        paint_box(painter, geo, p, b, r);
-        after_box(b, r);
+    // The boxes last dragged come after the rest, over their wires
+    // (NG-76b).
+    let lifted = geo.lifted();
+    for up in [false, true] {
+        if up && lifted.is_empty() {
+            break;
+        }
+        paint_wires(painter, geo, p, up);
+        paint_stubs(painter, geo, style, up);
+        let here = |b: &CanvasBox| !b.hidden && !frame(b) && lifted.contains(&b.id) == up;
+        for (b, r) in geo.boxes().filter(|(b, _)| here(b)) {
+            paint_box(painter, geo, p, b, r);
+            after_box(b, r);
+        }
     }
     // No ✕ while a wire is drawn (NG-128b).
     let removes = !matches!(overlay, Overlay::Wire { .. });
@@ -165,27 +177,34 @@ pub(crate) fn paint(
     marks
 }
 
-fn paint_wires(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle) {
+/// The wires that end on a lifted box (`up`), or the others.
+fn paint_wires(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, up: bool) {
     let zoom = geo.transform().zoom;
     let width = p.wire_width.at(zoom);
     for (w, pieces) in geo.wire_curves() {
-        let hovered = geo.hovered_wire() == Some(w.id.as_str());
-        let stroke = match (w.selected, hovered) {
-            (true, false) => Stroke::new(width + SELECTED_EXTRA, p.accent),
-            (true, true) => Stroke::new(width + HOVER_EXTRA, p.accent),
-            (false, true) => Stroke::new(
+        if super::lift::wire_lifted(w, geo.lifted()) != up {
+            continue;
+        }
+        let stroke = if geo.hovered_wire() == Some(w.id.as_str()) {
+            Stroke::new(
                 width + HOVER_EXTRA,
                 w.colour.lerp_to_gamma(Color32::WHITE, HOVER_LIGHTEN),
-            ),
-            (false, false) => Stroke::new(width, w.colour),
+            )
+        } else {
+            Stroke::new(width, w.colour)
         };
-        for pts in &pieces {
-            painter.add(CubicBezierShape::from_points_stroke(
-                *pts,
-                false,
-                Color32::TRANSPARENT,
-                stroke,
-            ));
+        // Selected: an accent band under the wire, which keeps its type
+        // colour (NG-132).
+        let band = Stroke::new(stroke.width + BAND_EXTRA, p.accent);
+        for stroke in w.selected.then_some(band).into_iter().chain([stroke]) {
+            for pts in &pieces {
+                painter.add(CubicBezierShape::from_points_stroke(
+                    *pts,
+                    false,
+                    Color32::TRANSPARENT,
+                    stroke,
+                ));
+            }
         }
         // One arrow, on the middle piece (NG-130a).
         if p.wire_arrows {
@@ -250,9 +269,11 @@ pub(crate) fn paint_arrow(painter: &Painter, pts: [Pos2; 4], zoom: f32, colour: 
     ));
 }
 
-fn paint_stubs(painter: &Painter, geo: &ScreenGeometry, style: &CanvasStyle) {
+/// The stubs on lifted boxes (`up`), or on the others.
+fn paint_stubs(painter: &Painter, geo: &ScreenGeometry, style: &CanvasStyle, up: bool) {
     let zoom = geo.transform().zoom;
-    for s in &geo.model().stubs {
+    let here = |s: &&super::model::Stub| geo.lifted().contains(&s.at.node) == up;
+    for s in geo.model().stubs.iter().filter(here) {
         let colour = match style.paint.stub_colour {
             StubColour::Style => style.paint.stub,
             StubColour::Wire => geo.stub_colour(s).unwrap_or(style.paint.stub),
@@ -716,9 +737,10 @@ fn paint_ports(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &Canv
         else {
             continue;
         };
+        let pad = (p.label_pad + port.indent) * zoom;
         let (offset, align) = match port.side {
-            Side::Input => (p.label_pad * zoom, Align2::LEFT_CENTER),
-            Side::Output => (-p.label_pad * zoom, Align2::RIGHT_CENTER),
+            Side::Input => (pad, Align2::LEFT_CENTER),
+            Side::Output => (-pad, Align2::RIGHT_CENTER),
         };
         painter.text(
             at + vec2(offset, 0.),

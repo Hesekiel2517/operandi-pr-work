@@ -21,7 +21,7 @@
 //!   moves freely and stays put (plan 4.6, `stack_add.rs`);
 //! - Delete deletes the selected steps, or unlinks the selected items,
 //!   or takes the selected wire away;
-//! - double-click a linked item that has a stack to go into its level
+//! - click a linked item's go-in mark to go into its stack's level
 //!   (NG-153); the breadcrumb or the go-out key comes back;
 //! - right-click a step to Freeze it into the Base Mesh (NG-288,
 //!   `stack_menu.rs`); a stack frozen or deleted away goes back out.
@@ -30,7 +30,8 @@
 //! out from the chain.
 
 use super::schematic_canvas::{PresetNav, rig_style};
-use crate::node_canvas::canvas::{CanvasInput, show_fitting};
+use crate::node_canvas::canvas::{BoxFrame, CanvasInput, show_with_box_extras};
+use crate::node_canvas::elbow_edit::PickedElbow;
 use crate::node_canvas::events::{CanvasEvent, WireDrop};
 use crate::node_canvas::gesture::CanvasState;
 use crate::node_canvas::model::{
@@ -40,16 +41,24 @@ use crate::node_canvas::model::{
 use crate::node_canvas::view::CanvasView;
 use crate::*;
 use eframe::egui::{Pos2, Rect};
+use operandi_core::mesh_stack_editor::OpRef;
 use operandi_core::nodes::graph_model::PortType;
-use operandi_core::stack_level::{self, MESH, StackGraph, StackNode, StackPort, StackWire};
+use operandi_core::rigging::node_rows;
+use operandi_core::stack_level::{
+    self, MESH, StackChain, StackGraph, StackNode, StackPort, StackWire,
+};
 use std::collections::BTreeSet;
 
 use super::stack_add::{AddTo, wire_id};
 
-/// A box's width, in page units.
+/// The width the places of boxes with no saved place leave for each, in
+/// page units; a wider box pushes the next ones along.
 pub(super) const BOX_W: f32 = 150.;
 /// The header's height, in page units.
 const HEADER_H: f32 = 24.;
+/// A box is never narrower than this, in page units: a header with its
+/// marks.
+const MIN_W: f32 = 100.;
 /// An expanded step's port rows: the rig's (`Metrics::row_h`, NG-75).
 const ROW_H: f32 = 20.75;
 /// From one chain node's left edge to the next one's.
@@ -86,6 +95,8 @@ pub(crate) struct StackLevel {
     pub(super) drop_wire: Option<String>,
     /// The selected wire, by `stack_add::wire_id` (NG-456).
     pub(super) selected_wire: Option<String>,
+    /// The clicked wire elbow (NG-184b).
+    pub(super) selected_elbow: PickedElbow,
     /// The open Add browser: where the picked step goes (NG-170, NG-457,
     /// NG-458).
     pub(super) add_to: Option<AddTo>,
@@ -144,21 +155,31 @@ pub(super) fn places(g: &StackGraph) -> Vec<Pos2> {
 /// Where each node sits when it has no saved place.
 fn laid_out(g: &StackGraph) -> Vec<Pos2> {
     let on_chain = |n: &&StackNode| matches!(n.role, "base" | "step" | "result") && !n.unplugged;
-    let chain_len = g.nodes.iter().filter(on_chain).count();
+    // Each chain node's left edge: a step apart, further past a wide box.
+    let mut chain: Vec<(&str, f32)> = Vec::new();
+    let mut end = 0.;
+    for n in g.nodes.iter().filter(on_chain) {
+        chain.push((&n.key, end));
+        end += STEP_X.max(box_size(n)[0] + STEP_X - BOX_W);
+    }
     let chain_x = |key: &str| {
-        g.nodes
+        chain
             .iter()
-            .filter(on_chain)
-            .position(|n| n.key == key)
-            .unwrap_or(0) as f32
-            * STEP_X
+            .find(|(k, _)| *k == key)
+            .map_or(0., |(_, x)| *x)
     };
+    // Selections and falloffs feed each other in rows: room for the widest.
+    let fed = g
+        .nodes
+        .iter()
+        .filter(|n| matches!(n.role, "selection" | "falloff"));
+    let fed_w = fed.map(|n| box_size(n)[0]).fold(BOX_W, f32::max);
     let mut off_chain = 0;
     let below = g
         .nodes
         .iter()
         .filter(|n| matches!(n.role, "base" | "step" | "result"))
-        .map(box_height)
+        .map(|n| box_size(n)[1])
         .fold(0., f32::max)
         + CHAIN_GAP;
     let mut taken: Vec<String> = Vec::new();
@@ -177,7 +198,7 @@ fn laid_out(g: &StackGraph) -> Vec<Pos2> {
             }
             let depth = start + k;
             let at = Pos2::new(
-                chain_x(&c.step) - (BOX_W + CHAIN_X) * (depth + 1) as f32,
+                chain_x(&c.step) - (fed_w + CHAIN_X) * (depth + 1) as f32,
                 below + CHAIN_Y * depth as f32,
             );
             taken.push(key.clone());
@@ -196,7 +217,7 @@ fn laid_out(g: &StackGraph) -> Vec<Pos2> {
             // Unplugged steps past Result, a row up (NG-462).
             "step" if n.unplugged => {
                 off_chain += 1;
-                Pos2::new((chain_len + off_chain - 1) as f32 * STEP_X, -LINK_Y)
+                Pos2::new(end + (off_chain - 1) as f32 * STEP_X, -LINK_Y)
             }
             "base" | "step" | "result" => Pos2::new(chain_x(&n.key), 0.),
             "item" => {
@@ -224,11 +245,7 @@ fn port(p: &StackPort, side: Side, row: usize, drag: PortDrag) -> Port {
         name: p.name.clone(),
         side,
         y: HEADER_H + ROW_H * (row as f32 + 0.5),
-        label: Some(if p.array {
-            format!("{} []", p.name)
-        } else {
-            p.name.clone()
-        }),
+        label: Some(port_label(p)),
         colour,
         shape,
         drag,
@@ -237,9 +254,42 @@ fn port(p: &StackPort, side: Side, row: usize, drag: PortDrag) -> Port {
     }
 }
 
-/// A node's box height, in page units: its header and a row per port.
-pub(super) fn box_height(n: &StackNode) -> f32 {
-    HEADER_H + ROW_H * n.inputs.len().max(n.outputs.len()).max(1) as f32
+fn port_label(p: &StackPort) -> String {
+    if p.array {
+        format!("{} []", p.name)
+    } else {
+        p.name.clone()
+    }
+}
+
+/// A node's rows: the mesh chain first, a value in and out on one row
+/// (NG-90).
+fn rows(n: &StackNode) -> Vec<node_rows::PortRow> {
+    let names = |list: &[StackPort]| list.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+    node_rows::port_rows(&names(&n.inputs), &names(&n.outputs))
+}
+
+/// The room a node's widest value needs (NG-91).
+fn value_w(n: &StackNode) -> f32 {
+    let ports = n.inputs.iter().chain(&n.outputs);
+    ports
+        .map(|p| node_rows::value_width(&p.ty))
+        .fold(0., f32::max)
+}
+
+/// A node's expanded `[width, height]`, in page units: its columns or its
+/// whole name after its icon (NG-91, NG-75a), and a row per channel.
+pub(super) fn box_size(n: &StackNode) -> [f32; 2] {
+    let labels = |list: &[StackPort]| list.iter().map(port_label).collect::<Vec<_>>();
+    let (ins, outs) = (labels(&n.inputs), labels(&n.outputs));
+    let columns = node_rows::columns(
+        ins.iter().map(String::as_str),
+        value_w(n),
+        outs.iter().map(String::as_str),
+    );
+    let name = operandi_core::schematic_layout::name_room(&n.label, true);
+    let width = node_rows::body_width(columns).max(name).max(MIN_W);
+    [width, HEADER_H + ROW_H * rows(n).len().max(1) as f32]
 }
 
 fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -> CanvasBox {
@@ -247,6 +297,9 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
         .iter()
         .position(|op| n.key == stack_level::op_key(*op));
     let visuals = ui.visuals();
+    let [width, height] = box_size(n);
+    let rows = rows(n);
+    let row = |i, output| node_rows::row_of(&rows, i, output).unwrap_or(0);
     let mut ports: Vec<Port> = n
         .inputs
         .iter()
@@ -268,14 +321,14 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
                 },
                 _ => PortDrag::StartWire,
             };
-            port(p, Side::Input, i, drag)
+            port(p, Side::Input, row(i, false), drag)
         })
         .collect();
     ports.extend(
         n.outputs
             .iter()
             .enumerate()
-            .map(|(i, p)| port(p, Side::Output, i, PortDrag::StartWire)),
+            .map(|(i, p)| port(p, Side::Output, row(i, true), PortDrag::StartWire)),
     );
     // NG-288c, NG-128b: an unwired value port has its ✕; steps and items
     // take values through their "+".
@@ -304,7 +357,7 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
     let opens = n.role == "item";
     CanvasBox {
         id: BoxId::new(&n.key),
-        rect: [at.x, at.y, BOX_W, box_height(n)],
+        rect: [at.x, at.y, width, height],
         ports,
         hidden: false,
         title,
@@ -324,6 +377,7 @@ fn stack_box(ui: &Ui, g: &StackGraph, n: &StackNode, at: Pos2, selected: bool) -
         raised: false,
         banks: None,
         resize_min: None,
+        value_w: value_w(n),
     }
 }
 
@@ -452,6 +506,7 @@ impl Operandi {
             state.drag.as_ref(),
             &lit,
         );
+        super::stack_elbows::fill(&g, &state.selected_elbow, &mut model);
         super::stack_ports::keep_wired(&self.editor.scene, &g, &mut model);
         // NG-90a: each node shows the icon of its step or item.
         super::node_icons::add_stack_icons(
@@ -482,11 +537,22 @@ impl Operandi {
             outside_wire: None,
             pinned: None,
         };
+        let cells = self.value_cells(&model, Some(item));
+        let mut edits = Vec::new();
+        let mut extras = |ui: &mut Ui, f: BoxFrame| cells.show(ui, &f, &mut edits);
         let state = &mut self.schematic.stack;
         let only = std::mem::take(&mut state.fit_selected).then_some(&state.selected);
         let fit = (!state.view.fitted).then(|| fit_bounds(&model, only));
-        let out = show_fitting(ui, &mut state.canvas, &mut state.view, &input, fit);
+        let out = show_with_box_extras(
+            ui,
+            &mut state.canvas,
+            &mut state.view,
+            &input,
+            fit,
+            &mut extras,
+        );
         state.view.fitted = true;
+        self.value_cells_edit(edits);
         if let Some(key) = out.hover.node.as_ref()
             && let Some(n) = g.node(&key.0)
             && let Some(reason) = &n.broken
@@ -567,6 +633,41 @@ impl Operandi {
         }
     }
 
+    /// A click on a selection or falloff node picks its row in the Mesh
+    /// Operations list, so Properties shows its item (NG-287b). One that
+    /// several steps read is picked on the step already shown, else on
+    /// the first that reads it.
+    fn stack_input_clicked(&mut self, g: &StackGraph, item: u64, key: &str) {
+        let reads =
+            |c: &&StackChain| (c.ids.iter()).any(|id| stack_level::chain_key(c.port, *id) == key);
+        let shown = self.editor.meshop_row.and_then(|r| r.op);
+        let chains = || g.chains.iter().filter(reads);
+        let Some(chain) = chains()
+            .find(|c| Some(c.op) == shown)
+            .or_else(|| chains().next())
+        else {
+            return;
+        };
+        let Some(id) = key.rsplit(':').next().and_then(|i| i.parse::<u64>().ok()) else {
+            return;
+        };
+        if self.editor.stack_owner().map(|i| i.id) != Some(item) {
+            self.execute(&format!("select.item {item}"));
+        }
+        let op = OpRef { item, op: chain.op };
+        if chain.port != stack_level::SELECTION {
+            self.pick_op_falloff(op, id);
+            return;
+        }
+        // The row's place counts the empty rows the chain leaves out.
+        let row = self
+            .stack_op(op)
+            .and_then(|o| o.selection.iter().position(|l| l.item == id));
+        if let Some(n) = row {
+            self.pick_op_selection(op, n);
+        }
+    }
+
     pub(super) fn stack_event(
         &mut self,
         g: &StackGraph,
@@ -575,6 +676,9 @@ impl Operandi {
         event: CanvasEvent,
         lines: &mut Vec<String>,
     ) {
+        if self.stack_elbow_event(g, &event, lines) {
+            return;
+        }
         match event {
             CanvasEvent::WireDropped {
                 from,
@@ -664,13 +768,11 @@ impl Operandi {
                         lines.push(format!("select.item {item}"));
                     }
                     lines.push(format!("select.item item:{row}"));
+                } else {
+                    self.stack_input_clicked(g, item, &node.0);
                 }
             }
-            CanvasEvent::OpenLevel(id)
-            | CanvasEvent::DoubleClicked(crate::node_canvas::geometry::Hits {
-                node: Some(id),
-                ..
-            }) => {
+            CanvasEvent::OpenLevel(id) => {
                 if let Some(other) =
                     id.0.strip_prefix("item:")
                         .and_then(|i| i.parse::<u64>().ok())
@@ -682,11 +784,13 @@ impl Operandi {
             // crossed, as Delete does a selected one (Sylvain's QA).
             CanvasEvent::Cut { wires } => {
                 for id in wires {
+                    lines.extend(super::stack_elbows::clear(g, &id));
                     lines.extend(stack_wire_delete(g, level, &id));
                 }
             }
             CanvasEvent::DeleteKey { .. } => {
                 if let Some(id) = self.schematic.stack.selected_wire.take() {
+                    lines.extend(super::stack_elbows::clear(g, &id));
                     lines.extend(stack_wire_delete(g, level, &id));
                 }
                 let keys: Vec<String> = self.schematic.stack.selected.iter().cloned().collect();

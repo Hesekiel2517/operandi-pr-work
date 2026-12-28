@@ -13,7 +13,15 @@ impl Operandi {
         let item = self.schematic.stack.item?;
         let g = stack_level::build(&self.editor, item).ok()?;
         let selected = &self.schematic.stack.selected;
-        let keys: Vec<&str> = (g.layout.keys())
+        // A node with an elbowed wire counts as moved: Arrange lays the
+        // wire out again too.
+        let mut moved: std::collections::BTreeSet<&String> = g.layout.keys().collect();
+        for w in &g.wires {
+            if g.elbows.iter().any(|e| e.wire == w.elbow_key()) {
+                moved.extend([&w.from, &w.to]);
+            }
+        }
+        let keys: Vec<&str> = (moved.into_iter())
             .filter(|k| selected.is_empty() || selected.contains(*k))
             .filter(|k| !loose(&g, k))
             .map(String::as_str)

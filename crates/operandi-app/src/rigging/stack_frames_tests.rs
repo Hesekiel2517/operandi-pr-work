@@ -17,7 +17,7 @@ use operandi_core::stack_level;
 const LEFT: PointerButton = PointerButton::Primary;
 
 /// The rig scene with a Mesh Stack on its first item; that item's id.
-fn rig() -> (Rig, u64) {
+pub(super) fn rig() -> (Rig, u64) {
     let mut rig = Rig::new();
     let id = rig.s.ids[0];
     let a = &mut rig.s.a;
@@ -33,7 +33,7 @@ fn ws(rig: &Rig) -> u64 {
     rig.s.a.editor.scene.animation.rig.workspaces[0].id
 }
 
-fn unfold(rig: &mut Rig, id: u64) {
+pub(super) fn unfold(rig: &mut Rig, id: u64) {
     let ws = ws(rig);
     rig.s.a.execute(&format!(
         "operandi.graph.unfold workspace:{ws} nodes:item:{id} on:true"
@@ -60,7 +60,7 @@ fn text(rig: &mut Rig, t: &str) -> Pos2 {
         .unwrap_or_else(|| panic!("no \"{t}\" on the canvas"))
 }
 
-fn click(rig: &mut Rig, p: Pos2) -> Vec<String> {
+pub(super) fn click(rig: &mut Rig, p: Pos2) -> Vec<String> {
     let mut lines = vec![];
     for events in [
         vec![Event::PointerMoved(p)],
@@ -73,7 +73,7 @@ fn click(rig: &mut Rig, p: Pos2) -> Vec<String> {
     lines
 }
 
-fn drag(rig: &mut Rig, from: Pos2, to: Pos2) -> Vec<String> {
+pub(super) fn drag(rig: &mut Rig, from: Pos2, to: Pos2) -> Vec<String> {
     let first = from + (to - from).normalized() * FIRST_STEP;
     let mut lines = vec![];
     for events in [
@@ -1084,4 +1084,170 @@ fn ng288c_a_cut_across_a_frames_value_wire_unmaps_the_value() {
     }
     assert!(!linked(&rig, id, &channel));
     assert!(!mesh_maps(&rig, id).0.contains(&channel));
+}
+
+#[test]
+fn ng178d_a_rig_wire_let_go_on_a_steps_plus_in_a_frame_links_the_picked_value() {
+    use super::schematic_channel_pick::{pick_line, pick_rows};
+    let (mut rig, id) = rig();
+    unfold(&mut rig, id);
+    let op = rig.s.a.editor.scene.item(id).unwrap().mesh_stack.as_ref();
+    let op = op.unwrap().ops[0].id;
+    let frames = rig.s.a.schematic.frames.clone();
+    let from = PortRef::new(rig.item(2), "pos.X", Side::Output);
+    let step = key_in(id, &format!("op:{op}"));
+    let plus = PortRef::new(step.clone(), "+", Side::Input);
+    assert!(accepts(&frames, &from, &plus));
+    let size = PortRef::new(step, "size", Side::Input);
+    assert!(!accepts(&frames, &from, &size), "only its + takes it");
+    let mut took = None;
+    let event = rig.s.a.stack_plus_event(
+        &crate::node_canvas::events::CanvasEvent::WireDropped {
+            from: from.clone(),
+            lifted: None,
+            drop: WireDrop::Compatible { to: plus },
+        },
+        &mut took,
+    );
+    let crate::node_canvas::events::CanvasEvent::WireDropped {
+        drop: WireDrop::Compatible { to },
+        ..
+    } = event
+    else {
+        panic!("still a drop");
+    };
+    assert_eq!(to.node.0, frame_key(id));
+    // The rig's own drop opens the menu; it lists the step's values.
+    let model = operandi_core::rig_schematic::Schematic::default();
+    let source: u64 = from.node.0["item:".len()..].parse().unwrap();
+    let mut model = model;
+    model.nodes.push(operandi_core::rig_schematic::Node {
+        key: from.node.0.clone(),
+        label: String::new(),
+        id: source,
+        piece: false,
+        kind: None,
+        detail: None,
+        inputs: vec![],
+        outputs: vec!["pos.X".into()],
+        broken: false,
+        column: 0,
+        value_w: 0.,
+        composed: Vec::new(),
+    });
+    let a = &mut rig.s.a;
+    a.schematic_drop(
+        &model,
+        &from.node.0,
+        "pos.X",
+        &to.node.0,
+        &to.port,
+        None,
+        &mut vec![],
+    );
+    a.stack_plus_scope(took);
+    let pick = a.schematic.pick.take().expect("the menu opened");
+    let rows = pick_rows(&a.editor.scene, &pick);
+    assert!(rows.iter().all(|r| r.name != "pos.X"), "{rows:?}");
+    let row = rows
+        .into_iter()
+        .find(|r| r.refused.is_none())
+        .expect("a value that fits a number");
+    let line = pick_line(&pick, &row.name);
+    assert_eq!(
+        line,
+        format!(
+            "operandi.rig.linkAdd driven:{id}:op{op}.{} driver:{source}:pos.X",
+            row.name
+        )
+    );
+    a.execute(&line);
+    let ok = a.history.log.records.back().is_some_and(|r| r.ok);
+    assert!(ok, "{}", a.status);
+}
+
+/// The rig's stack with a selection linked to its first step, unfolded;
+/// the mesh, its step and the selection item's id and name.
+fn frame_with_selection() -> (Rig, u64, u64, u64, String) {
+    use operandi_core::mesh_stack_editor::{OpRef, SelOpEdit};
+    use operandi_core::meshop_selection::{SelKind, SelOp};
+    let (mut rig, id) = rig();
+    let e = &mut rig.s.a.editor;
+    e.dispatch(Command::MeshOpCreate("poly.extrude.item".into()))
+        .unwrap();
+    let op = (e.scene.item(id).unwrap().mesh_stack.as_ref().unwrap().ops)
+        .iter()
+        .find(|o| o.kind.takes_selection())
+        .expect("a step that takes a selection")
+        .id;
+    let (_, kind) = SelKind::menu().into_iter().next().unwrap();
+    e.dispatch(Command::MeshOpSelOp {
+        op: OpRef { item: id, op },
+        edit: SelOpEdit::Add(SelOp::new(kind)),
+    })
+    .unwrap();
+    let sel = e.scene.selection_items.items[0].clone();
+    unfold(&mut rig, id);
+    (rig, id, op, sel.id, sel.name)
+}
+
+/// Sylvain's QA, 2026-12-27: a selection node dragged in a frame moves
+/// itself, live; the rest of the stack stays where it is drawn.
+#[test]
+fn a_selection_node_dragged_in_a_frame_moves_alone_while_dragged() {
+    let (mut rig, _, _, _, name) = frame_with_selection();
+    let grab = text(&mut rig, &name);
+    click(&mut rig, grab);
+    let result = text(&mut rig, "Result");
+    let step = vec2(-10., 12.);
+    rig.frame(vec![Event::PointerMoved(grab)]);
+    rig.frame(vec![button(grab, LEFT, true, Modifiers::NONE)]);
+    for i in 1..=4 {
+        rig.frame(vec![Event::PointerMoved(grab + step * i as f32)]);
+    }
+    let end = grab + step * 4.;
+    let close = |a: Pos2, b: Pos2| (a - b).length() < 1.5;
+    let (sel_now, result_now) = (text(&mut rig, &name), text(&mut rig, "Result"));
+    assert!(
+        close(result_now, result),
+        "Result went {result:?} -> {result_now:?}"
+    );
+    assert!(
+        close(sel_now, end),
+        "the node is at {sel_now:?}, not {end:?}"
+    );
+    rig.frame(vec![button(end, LEFT, false, Modifiers::NONE)]);
+    rig.frame(vec![]);
+    rig.frame(vec![]);
+    let (sel_now, result_now) = (text(&mut rig, &name), text(&mut rig, "Result"));
+    assert!(
+        close(result_now, result),
+        "Result went {result:?} -> {result_now:?}"
+    );
+    assert!(
+        close(sel_now, end),
+        "the node landed at {sel_now:?}, not {end:?}"
+    );
+}
+
+/// Sylvain's QA, 2026-12-27: a click on a selection node shows that
+/// selection in Properties, as picking its row in the list does.
+#[test]
+fn ng287b_a_selection_node_in_a_frame_shows_its_selection_in_properties() {
+    let (mut rig, id, op, _, name) = frame_with_selection();
+    let other = rig.s.ids[2];
+    rig.s.a.execute(&format!("select.item {other}"));
+    rig.frame(vec![]);
+    let at = text(&mut rig, &name);
+    click(&mut rig, at);
+    let (r, n) = rig
+        .s
+        .a
+        .picked_row_alone()
+        .expect("a selection row is shown");
+    assert_eq!((r.item, r.op, n), (id, op, 0));
+    assert_eq!(
+        rig.s.a.row_tab_name(r, n),
+        Some(rig.s.a.properties_tab.clone())
+    );
 }
