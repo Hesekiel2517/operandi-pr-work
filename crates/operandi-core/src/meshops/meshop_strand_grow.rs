@@ -3,7 +3,8 @@
 //! a cloth simulates as strands (physics_strands.rs).
 //!
 //! Roots are scattered over the selected polygons (all of them without a
-//! selection) by area, from the seed, so the same settings always give
+//! selection; smooth ones as they are drawn, meshop_strand_ground.rs) by
+//! area, from the seed, so the same settings always give
 //! the same strands; with a Density Map, by area times the map's weight,
 //! and with a Density Image, times the image's brightness at the root's
 //! UV. Each strand leaves its root along the surface's smooth normal and
@@ -33,11 +34,12 @@ use crate::mesh_stack_builtin::{check, choice, count, distance};
 use crate::meshop_curve_common::push_curve;
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
 use crate::meshops::meshop_image_values::{ImageValues, image_values};
+use crate::meshops::meshop_strand_ground::{Ground, settings_of, settings_reads};
 use crate::meshops::meshop_strand_surface::{
-    Root, SurfaceGrid, TINY, Tri, image_share, kept_share, point_values, root_on, smooth_normals,
-    triangles, uv_at, uv_map, value_at,
+    Root, SurfaceGrid, TINY, Tri, image_share, kept_share, root_on, smooth_normals, triangles,
+    uv_at, uv_map, value_at,
 };
-use crate::{Mesh, Result, Tag, TypedMap};
+use crate::{Mesh, Result, Scene, Tag, TypedMap};
 use glam::{DVec2, DVec3};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -205,8 +207,8 @@ struct Surface<'a> {
     mesh: &'a Mesh,
     tris: Vec<Tri>,
     normals: Vec<DVec3>,
-    density: Option<Vec<f64>>,
-    length: Option<Vec<f64>>,
+    density: Option<&'a [f64]>,
+    length: Option<&'a [f64]>,
     uvs: Option<&'a [Vec<Option<DVec2>>]>,
     density_image: Option<Arc<ImageValues>>,
     length_image: Option<Arc<ImageValues>>,
@@ -218,8 +220,9 @@ struct Surface<'a> {
 }
 
 impl<'a> Surface<'a> {
-    fn new(op: &StrandGrowOp, mesh: &'a Mesh, faces: &[usize]) -> Result<Surface<'a>> {
-        let density = point_values(mesh, &op.density_map);
+    fn new(op: &StrandGrowOp, ground: &'a Ground) -> Result<Surface<'a>> {
+        let (mesh, faces) = (&*ground.mesh, ground.faces.as_slice());
+        let density = ground.density.as_deref();
         let image = |path: &str| -> Result<Option<Arc<ImageValues>>> {
             match path.trim() {
                 "" => Ok(None),
@@ -231,7 +234,7 @@ impl<'a> Surface<'a> {
         if wants_uvs && uvs.is_none() {
             return Err(format!("the surface has no UV map {:?}", op.uv_map.trim()));
         }
-        let tris = triangles(mesh, faces, density.as_deref());
+        let tris = triangles(mesh, faces, density);
         let grid = (op.lean > 0.0).then(|| {
             let every: Vec<usize> = (0..mesh.faces.len()).collect();
             let all = triangles(mesh, &every, None);
@@ -245,7 +248,7 @@ impl<'a> Surface<'a> {
             all_normals: smooth_normals(mesh, &every),
             normals: smooth_normals(mesh, faces),
             density,
-            length: point_values(mesh, &op.length_map),
+            length: ground.length.as_deref(),
             uvs,
             density_image: image(&op.density_image)?,
             length_image: image(&op.length_image)?,
@@ -263,7 +266,7 @@ impl<'a> Surface<'a> {
     /// The share of strands kept at `root`.
     fn kept(&self, root: &Root) -> f64 {
         let tri = &self.tris[root.tri];
-        let mut keep = kept_share(self.density.as_deref(), tri, root);
+        let mut keep = kept_share(self.density, tri, root);
         if let Some(image) = &self.density_image {
             keep *= image_share(image, self.uvs, tri, root);
         }
@@ -273,7 +276,7 @@ impl<'a> Surface<'a> {
     /// What the maps and images scale the length at `root` by.
     fn length_scale(&self, root: &Root) -> f64 {
         let tri = &self.tris[root.tri];
-        let mut scale: f64 = (self.length.as_deref()).map_or(1.0, |l| value_at(l, tri, root));
+        let mut scale: f64 = self.length.map_or(1.0, |l| value_at(l, tri, root));
         if let Some(image) = &self.length_image {
             let uv = self.uvs.and_then(|uvs| uv_at(uvs, tri, root));
             scale *= uv.map_or(0.0, |uv| image.at(uv.x, uv.y));
@@ -283,6 +286,11 @@ impl<'a> Surface<'a> {
 }
 
 impl TypedOp for StrandGrowOp {
+    /// How the item draws smooth polygons: roots sit on that surface.
+    fn scene_reads(_values: &serde_json::Value, scene: &Scene, item: u64) -> Vec<f64> {
+        settings_reads(scene, item)
+    }
+
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         let input = ctx.input;
         let chosen = ctx.chosen()?;
@@ -291,7 +299,14 @@ impl TypedOp for StrandGrowOp {
         } else {
             chosen.iter().map(|&f| f as usize).collect()
         };
-        let surface = Surface::new(self, input, &faces)?;
+        let settings = settings_of(ctx.reads);
+        let ground = Ground::new(
+            input,
+            faces,
+            &settings,
+            [&self.density_map, &self.length_map],
+        );
+        let surface = Surface::new(self, &ground)?;
         let mut out = if self.keep_surface {
             input.clone()
         } else {
