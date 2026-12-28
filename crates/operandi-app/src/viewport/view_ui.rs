@@ -310,14 +310,14 @@ impl Operandi {
         let mut orbit_items = std::mem::take(&mut self.resident_cache.orbit_items);
         orbit_items.prepare(self, display_scene, live_item, resident_on);
         let mut sets = std::mem::take(&mut orbit_items.sets);
-        let display_hidden = &orbit_items.hidden;
+        let shown_items = &orbit_items.shown;
         let resident = &orbit_items.resident;
         let items = view_projected::ProjectedItems {
             display_scene,
             r,
             surface_cell: &surface_cell,
             resident,
-            display_hidden,
+            shown_items,
             orbit_items: &orbit_items,
             active_now: &orbit_items.active,
             live_item,
