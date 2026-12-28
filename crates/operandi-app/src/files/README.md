@@ -33,6 +33,8 @@ crash reports.
   `mac_crash_report.rs` pulls the key lines out of a macOS crash report.
   `stdio_guard.rs` keeps macOS/Linux running when the launcher stops
   reading stdout/stderr (prints would otherwise crash with "Broken pipe").
+- `timeline_audio_ui.rs`: File > Load Audio to Timeline… and the missing
+  sound file note.
 - `system_open.rs`: opens a link or file with the default app. Use it
   rather than `cmd /C start`, which breaks links with `&` on Windows.
 - `update_check.rs` (+ `_ui.rs`): update check and its prompts.

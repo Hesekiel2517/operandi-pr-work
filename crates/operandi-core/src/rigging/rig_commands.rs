@@ -952,6 +952,7 @@ fn rig_user_channel_edit(e: &mut Editor, a: &Args) -> Out {
             let new_names = e.scene.animation.rig.user[index].channel_names();
             for (old, new) in old_names.iter().zip(&new_names) {
                 e.scene.rename_haul(item, old, new);
+                e.scene.animation.actors.rename_channel(item, old, new);
                 if let Some(c) = e
                     .scene
                     .animation
@@ -1017,7 +1018,9 @@ fn rig_user_channel_remove(e: &mut Editor, a: &Args) -> Out {
         for n in &names {
             e.scene.animation.channels.remove(&ChannelKey::new(item, n));
             // CHL-183: a channel made later under this name starts clean.
-            e.scene.animation.hauls.remove(&ChannelKey::new(item, n));
+            let gone = ChannelKey::new(item, n);
+            e.scene.animation.hauls.remove(&gone);
+            e.scene.animation.actors.forget(|k| *k == gone);
         }
         remove_pieces(&mut e.scene, &links);
         // Its ports go from every node that showed it.

@@ -1080,6 +1080,64 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (integer, required): The item ID.
   - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults, unless merge is true. In a typed line, enclose the JSON object in another pair of braces.
   - `merge` (boolean): True: only the fields given change; the rest keep their current values (item_get reports them).
+- **`operandi.actor.new`** — Make an actor from the selected items or channels, or an empty one, one undo step; it becomes the current actor and has no actions yet.
+  - `name` (string): Its name (default Actor).
+  - `from` (string): items or channels, or empty for none (default items, or channels when channels: is given).
+  - `items` (string): Item ids, 1,2,3 (default the selected items).
+  - `channels` (string): item:name,... (default the selected channels).
+- **`operandi.actor.current`** — Pick the actor the panel shows and edits go to, one undo step. What plays doesn't change.
+  - `actor` (string, required): Actor id, or none.
+- **`operandi.actor.rename`** — Rename an actor, one undo step; a name in use gets (2).
+  - `actor` (integer): Actor id (default the current actor).
+  - `name` (string, required): New name.
+- **`operandi.actor.delete`** — Delete an actor with all its actions, one undo step. Its items stay and go back to their scene or setup values.
+  - `actor` (integer): Actor id (default the current actor).
+- **`operandi.actor.add`** — Add the selected (or given) items or channels to an actor, one undo step.
+  - `actor` (integer): Actor id (default the current actor).
+  - `from` (string): items or channels (default items, or channels when channels: is given).
+  - `items` (string): Item ids, 1,2,3 (default the selected items).
+  - `channels` (string): item:name,... (default the selected channels).
+- **`operandi.actor.remove`** — Take items or channels out of an actor, one undo step. Their values in every action of the actor are deleted; adding them back doesn't bring them back.
+  - `actor` (integer): Actor id (default the current actor).
+  - `from` (string): items or channels (default items, or channels when channels: is given).
+  - `items` (string): Item ids, 1,2,3 (default the selected items).
+  - `channels` (string): item:name,... (default the selected channels).
+- **`operandi.actor.key`** — Key every already animated channel of an actor's items at the key time, whatever is selected, one undo step. Channels with no keys stay unkeyed.
+  - `actor` (integer): Actor id (default the current actor).
+- **`operandi.actor.selectItems`** — Select every item of an actor.
+  - `actor` (integer): Actor id (default the current actor).
+- **`operandi.actor.selectChannels`** — Select every channel of an actor that has keys now. Not an undo step.
+  - `actor` (integer): Actor id (default the current actor).
+- **`operandi.actor.query`** — Answers with every actor, its items, channels and actions, the active action of each and the channels it holds, as JSON. Changes nothing. No arguments.
+- **`operandi.action.new`** — Make an action of the current actor and make it active, one undo step. With transfer:true the scene-level keys of the actor move into it; otherwise it starts empty and they show through.
+  - `name` (string): Its name (default Action).
+  - `transfer` (boolean): Move the scene-level keys into it (default false).
+- **`operandi.action.activate`** — Switch the action an actor plays, one undo step. none shows the scene-level animation; edits then show in every action with no value of its own (AA-25).
+  - `action` (string, required): Action id, or none.
+  - `actor` (integer): With action:none: the actor (default the current one).
+- **`operandi.action.rename`** — Rename an action, one undo step; a name in use gets (2).
+  - `action` (integer): Action id (default the current actor's active action).
+  - `name` (string, required): New name.
+- **`operandi.action.duplicate`** — Copy an action with its interpolation, one undo step; a name in use gets (2).
+  - `action` (integer): Action id (default the current actor's active action).
+  - `name` (string): The copy's name (default the action's own).
+  - `activate` (boolean): Make the copy active (default false).
+- **`operandi.action.import`** — Make a new action from another actor's action, one undo step; it becomes the active one. Items are matched by their place in the two parent-child trees, which must have the same shape; names don't matter. Only the actor's own items get values.
+  - `from` (integer, required): The other actor's action id.
+  - `actor` (integer): Actor id to import into (default the current actor).
+  - `name` (string): The new action's name (default the source's).
+- **`operandi.action.clear`** — Remove every key and value of an action, one undo step.
+  - `action` (integer): Action id (default the current actor's active action).
+- **`operandi.action.delete`** — Delete an action, one undo step.
+  - `action` (integer): Action id (default the current actor's active action).
+- **`operandi.action.interpolation`** — Set how an action plays between its keys, one undo step. The keys keep their own slopes, so curve brings the original back.
+  - `action` (integer): Action id (default the current actor's active action).
+  - `type` (string, required): curve, linear or stepped.
+- **`operandi.action.offset`** — Move all keys of an action by a number of frames, one undo step.
+  - `action` (integer): Action id (default the current actor's active action).
+  - `frames` (number, required): Frames to move by; negative is earlier.
+- **`operandi.action.autoFit`** — Turn Auto Fit on or off, for every actor and scene (a preference, not saved in the scene). While on, making an action active sets the current time range to its first and last key.
+  - `on` (boolean): On or off (default the other).
 - **`operandi.anim.query`** — Read animation state as JSON: current frame, fps, scene and current range, time display, Auto Key, snap, real time, end behavior, key time, playing, pending edits, markers, and each animated channel's keys (frame, value, slopes), value now and values at frames.
   - `channels` (string): Only these channels, item:name,...
   - `item` (integer): Only this item's channels.
@@ -1685,6 +1743,15 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.skin.unbind`** — Remove the skin from the meshes (items, default the selected meshes), one undo step; keepMaps false deletes the joints' weight maps too. Needs Setup mode.
   - `items` (string): Mesh item ids (default the selected meshes).
   - `keepMaps` (boolean): Keep the weight maps (default true).
+- **`operandi.audio.load`** — Put a WAV on the timeline, in place of the one there, one undo step. The scene links to the file and doesn't contain it. Start Time, Scrub and Mute stay as they are. A file that isn't a WAV, or is damaged, is refused.
+  - `filename` (string): The WAV file. Omit in the app to choose one.
+- **`operandi.audio.query`** — Read the timeline's sound as JSON: file (null without one), missing, start in frames, startTime in seconds, scrub and mute. No arguments.
+- **`operandi.audio.remove`** — Take the sound off the timeline, one undo step. The file on disk, Start Time, Scrub and Mute stay. No arguments.
+- **`operandi.audio.settings`** — Set the timeline sound's settings, one undo step; what isn't given stays. A start outside the scene range moves to the nearest end of it.
+  - `start` (number): The frame where the sound begins; may lie between frames (10.5).
+  - `startTime` (number): The same in seconds. Give one or the other.
+  - `scrub` (boolean): Dragging the time slider plays the sound (default true).
+  - `mute` (boolean): Silences the sound (default false).
 - **`operandi.physics.makeDynamic`** — Make the selected (or given) mesh and locator items dynamic rigid bodies, keeping the settings of items that already are bodies; adds a Dynamics Solver when the scene has none. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.makeKinematic`** — Make the selected (or given) mesh and locator items kinematic rigid bodies: moved by their animation, never by the solver, pushing dynamic bodies. One undo step.

@@ -4528,7 +4528,8 @@ mod abi {
     /// v50: OcBake and OcSettings.bake (texture bakes).
     /// v51: OcVolume and OcSettings volumes / volume_count (smoke and fire
     /// in renders, physics stage 7).
-    pub const OC_ABI_VERSION: u32 = 51;
+    /// v52: OcVolume fire_core_color, fire_core, fire_core_low, fire_core_high (Flame Core).
+    pub const OC_ABI_VERSION: u32 = 52;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {

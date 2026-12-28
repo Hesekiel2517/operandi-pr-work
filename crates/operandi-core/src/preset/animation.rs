@@ -1,6 +1,6 @@
 //! Loading a scene into another (File > Import, item and assembly
 //! presets): the arriving items' animation and rig come with them. Key
-//! curves, locked channels, rig pieces, character rigs, IK settings, user
+//! curves, actors with their actions, locked channels, rig pieces, character rigs, IK settings, user
 //! channels and pivots are renumbered onto the new item ids, and a scene
 //! that had no keys yet takes the arriving scene's frame rate and time
 //! range so the animation plays as it was made. (Mesh Stack links, a
@@ -50,7 +50,11 @@ pub(crate) fn carry(scene: &mut Scene, next: &mut u64, source: &Scene, ids: &New
         }
     }
     let from = &source.animation;
-    if from.channels.is_empty() && from.locked.is_empty() && from.rig.is_default() {
+    if from.channels.is_empty()
+        && from.locked.is_empty()
+        && from.rig.is_default()
+        && from.actors.list.is_empty()
+    {
         return Ok(());
     }
     let had_keys = !scene.animation.channels.is_empty();
@@ -126,6 +130,7 @@ pub(crate) fn carry(scene: &mut Scene, next: &mut u64, source: &Scene, ids: &New
             scene.animation.rig.user.push(copy);
         }
     }
+    scene.carry_actors(next, source, ids.map);
     if !had_keys && !from.channels.is_empty() {
         scene.time = source.time;
         scene.animation.settings.display = from.settings.display;
