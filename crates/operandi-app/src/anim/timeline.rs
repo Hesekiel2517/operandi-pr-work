@@ -11,12 +11,14 @@
 //! [OP, provisional] The strip is a bottom panel the bottom bar's clock
 //! button (and the Animate layout) opens, not yet a dockable panel kind
 //! (UIC-190..195): see SPECIFICATION_QUESTIONS TL-Q01.
+use crate::anim::sound::sound_ui::Strip;
 use crate::form::status::key_red;
 use crate::icons::Icon;
 use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::animation::{self, AutoKey, ChannelKey, EndBehavior, MarkerShape, TimeDisplay};
 use operandi_core::time_tick::Tick;
+use std::time::Instant;
 
 const LABEL_W: f32 = 120.;
 const RULER_H: f32 = 22.;
@@ -391,6 +393,8 @@ impl Operandi {
         let painter = ui.painter_at(rect);
         let band = Rect::from_min_max(pos2(scale.x0, rect.min.y), pos2(scale.x1, rect.max.y));
         painter.rect_filled(band, CornerRadius::ZERO, theme::field());
+        let frames = (scale.f0, scale.f1);
+        self.paint_waveform(&painter, Strip { band, frames });
         self.ruler_ticks(&painter, rect, scale);
         self.ruler_keys(&painter, rect, scale);
         // TL-11 click/drag: time; TL-20 middle: key time; Shift+middle
@@ -505,6 +509,16 @@ impl Operandi {
                 None
             };
         }
+        // TA-52: the frame under the press is silent.
+        if matches!(self.timeline.drag, Some(Drag::Scrub))
+            && response.drag_started()
+            && let Some(p) = press_origin(ui)
+        {
+            let snap = self.editor.scene.animation.settings.snap;
+            let frame = frame_at(p.x);
+            let frame = if snap { frame.round() } else { frame.floor() };
+            self.anim_ui.sound.scrub_from(frame as i64);
+        }
         if let Some(p) = pointer
             && (response.dragged() || response.clicked() || response.middle_clicked())
         {
@@ -512,6 +526,8 @@ impl Operandi {
             match self.timeline.drag.clone() {
                 Some(Drag::Scrub) => {
                     let _ = self.editor.set_current_time(t, false);
+                    let scene = &self.editor.scene;
+                    self.anim_ui.sound.scrub(scene, Instant::now());
                 }
                 Some(Drag::KeyTime) => self.editor.set_key_time(Some(t)),
                 Some(Drag::Pan { last_x }) => {
@@ -2143,6 +2159,7 @@ impl Operandi {
                 lines.push(format!("operandi.time.settings {key}:{v}"));
             }
         }
+        self.sound_settings(ui);
         for line in lines {
             self.execute(&line);
         }

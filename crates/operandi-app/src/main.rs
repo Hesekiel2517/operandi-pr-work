@@ -1997,6 +1997,7 @@ impl Operandi {
             self.recover_extra_scenes(more);
             self.status = format!("Recovered {count} unsaved scenes; Save As to preserve them");
         }
+        self.report_missing_audio();
     }
     /// Recover Scene, Discard: deletes the journals that were read (never
     /// one that couldn't be read).
@@ -2798,6 +2799,7 @@ impl Operandi {
             Ok((scene, changed_materials)) => {
                 self.open_loaded(path, scene);
                 self.report_changed_materials(&changed_materials);
+                self.report_missing_audio();
             }
             Err(e) => {
                 self.status = format!("Open {}: {e}", path.display());
@@ -3190,6 +3192,10 @@ impl Operandi {
             (self.set_material.is_some(), "Set Material dialog"),
             (self.align_notice.is_some(), "Align notice"),
             (self.file_error.is_some(), "file error"),
+            (
+                self.anim_ui.sound.ui.missing.is_some(),
+                "missing sound question",
+            ),
             (self.unify.is_some(), "Unify dialog"),
             (self.flip_it.is_some(), "Flip It dialog"),
             (self.kits.asking.is_some(), "kit command's dialog"),
@@ -3963,6 +3969,7 @@ impl Operandi {
         self.set_material_dialog(ctx);
         self.align_notice_dialog(ctx);
         self.file_error_dialog(ctx);
+        self.missing_audio_dialog(ctx);
         self.unify_dialog(ctx);
         self.usd_import_dialog(ctx);
         self.obj_import_dialog(ctx);

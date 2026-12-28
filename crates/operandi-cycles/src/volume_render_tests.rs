@@ -214,6 +214,7 @@ fn heat_and_flame_glow() {
             high: 1000.0,
             color: [1.0, 0.45, 0.12],
             blackbody: 1.0,
+            ..Default::default()
         },
         ..VolumeLook::default()
     };
@@ -241,6 +242,22 @@ fn heat_and_flame_glow() {
         luminance(blend) > luminance(dark) + 0.05,
         "half blackbody {blend:?}"
     );
+    // Flame Core: the hottest fire turns the core colour (blue here).
+    let cored = VolumeLook {
+        fire: super::volumes::Fire {
+            core: 1.0,
+            core_color: [0.1, 0.2, 0.8],
+            core_range: [500.0, 900.0],
+            ..fire.fire
+        },
+        ..fire
+    };
+    s.volumes = vec![volume(dense(1.0, 1000.0, 0.0), cored)];
+    let blue = middle(&render(&[], &s).unwrap());
+    assert!(blue[2] > blue[0], "a blue core {blue:?}");
+    s.volumes = vec![volume(dense(1.0, 1000.0, 0.0), fire)];
+    let white = middle(&render(&[], &s).unwrap());
+    assert!(white[0] >= white[2], "no core, blackbody {white:?}");
 }
 
 /// Mean RGB of a 6 x 8 patch of the picture's middle rows, from column `x`.
