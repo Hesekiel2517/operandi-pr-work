@@ -824,6 +824,8 @@ impl Operandi {
         if self.save(path.clone()) {
             protocol::answer(message, Ok(json!({"saved": path, "document": path})))
         } else {
+            // Told in the answer: a dialog would hold up the calls that follow.
+            self.file_error = None;
             protocol::refusal(message, &self.status)
         }
     }
@@ -1722,6 +1724,25 @@ except operandi.CommandError as e:
         let messages = out["output"].as_str().unwrap();
         let app_only = "copy is unavailable in this Python session. Use app_command through the running app's MCP bridge.";
         assert_eq!(messages, format!("{unknown}\n{app_only}\n{app_only}\n"));
+    }
+
+    /// #2788: a file that can't be read or written is the call's error, and
+    /// the calls after it work.
+    #[test]
+    fn a_failed_open_or_save_does_not_hold_up_the_next_call() {
+        let mut a = app();
+        let gone = "/no/such/folder/Gone.opscene";
+        for (tool, args) in [
+            ("app_command", json!({"line": format!("scene.open {gone}")})),
+            ("scene_load", json!({"path": gone})),
+            ("scene_save", json!({"path": gone})),
+        ] {
+            let e = call(&mut a, tool, args).unwrap_err();
+            assert!(!e.contains("waits for the person"), "{tool}: {e}");
+            assert_eq!(a.open_dialog(), None, "{tool}");
+            call(&mut a, "primitive_add", json!({"shape": "cube"})).expect(tool);
+            a.saved = a.editor.scene.clone();
+        }
     }
 
     #[test]

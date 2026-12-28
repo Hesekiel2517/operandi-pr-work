@@ -40,6 +40,8 @@ crash reports.
 - `update_check.rs` (+ `_ui.rs`): update check and its prompts.
 - `update_install.rs`: Install Updates: download, checksum, unpack, swap on quit.
 - `app_environment.rs`: launch inputs and paths (data folder, dev data).
+- `file_error.rs`: what a failed Save or Open tells, a dialog for a person and
+  an error for a script, macro or the MCP bridge.
 - `recent_scenes.rs`, `image_decode.rs`, `resource_write.rs`, `about.rs`.
 
 ## Testing
