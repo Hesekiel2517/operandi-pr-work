@@ -772,6 +772,7 @@ fn everything(leaf: &Expr) -> Vec<Expr> {
             pattern: Pattern::Weave {
                 yarn_width: 0.6,
                 roundness: 0.4,
+                measured: true,
             },
             axis: 1,
             vector: leaf.clone(),

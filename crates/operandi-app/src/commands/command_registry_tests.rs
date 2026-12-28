@@ -49,6 +49,11 @@ fn every_registry_command_is_understood_by_the_parser() {
     let mut failures = Vec::new();
     let commands = command_handlers::registry();
     for entry in commands.iter().map(|c| &c.entry) {
+        // operandi.kit.reload and the like replace every test's kits.
+        let _turn = entry
+            .name
+            .starts_with("operandi.kit.")
+            .then(crate::kits::kit_interface_tests::turn);
         for line in lines(entry) {
             let mut a = Operandi::empty();
             a.execute(&line);

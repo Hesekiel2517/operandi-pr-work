@@ -724,7 +724,11 @@ fn maps_scene() -> Scene {
         "maps",
     );
     assert_eq!(imported.scene.images.len(), 1);
-    crate::persistence::decode(&crate::persistence::encode(&imported.scene).unwrap()).unwrap()
+    let mut scene =
+        crate::persistence::decode(&crate::persistence::encode(&imported.scene).unwrap()).unwrap();
+    // Repeats and turns set on these go about (0, 0), as LightWave's do.
+    scene.legacy_textures();
+    scene
 }
 
 fn exported_maps(scene: &Scene, keep: bool) -> Vec<u8> {

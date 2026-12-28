@@ -92,7 +92,8 @@ pub(super) fn insert_args(
     let mut moved = Vec::new();
     if need > 0. {
         for (n, p) in g.nodes.iter().zip(at) {
-            if n.key != w.from && p.x >= b.x - 0.5 {
+            // An item that feeds a step isn't drawn (NG-467).
+            if n.role != "item" && n.key != w.from && p.x >= b.x - 0.5 {
                 moved.push(format!("{}@{}/{}", n.key, p.x + need, p.y));
             }
         }
@@ -103,9 +104,9 @@ pub(super) fn insert_args(
 impl StackLevel {
     /// Where Tab adds: into the selected chain wire, else at the pointer.
     pub(super) fn tab_target(&self, g: &StackGraph) -> AddTo {
-        match &self.selected_wire {
+        match self.selected_wire() {
             Some(id) if chain_wire(g, id) => AddTo::Into(id.clone()),
-            _ => AddTo::At(self.pointer_page),
+            _ => AddTo::At(self.shell.pointer_page),
         }
     }
 }
@@ -143,11 +144,6 @@ impl Operandi {
                 .is_some_and(|k| k.iter().any(|k| k["kind"] == id))
         };
         catalog.entries.retain(|e| addable(&e.id));
-        // NG-288d: an item whose channels can drive the steps' values.
-        catalog.roots.push(ITEMS.to_owned());
-        catalog
-            .entries
-            .extend(item_entries(&self.editor.scene, g.item));
         let picked = self.show_add_browser(ctx, STACK_ADD, "Add Mesh Operation", catalog);
         let open = self
             .add_browsers
@@ -162,43 +158,9 @@ impl Operandi {
         let Some(kind) = picked else {
             return Vec::new();
         };
-        self.schematic.stack.selected.clear();
-        self.schematic.stack.selected_wire = None;
-        if kind.starts_with("item:") {
-            let page = match to {
-                AddTo::At(p) => p,
-                _ => self.schematic.stack.pointer_page,
-            };
-            return vec![item_line(level, &kind, page)];
-        }
+        self.schematic.stack.shell.select_only(None, None);
         add_line(g, at, level, &kind, &to).into_iter().collect()
     }
-}
-
-/// The Add browser's folder of scene items (NG-288d).
-const ITEMS: &str = "Items";
-
-/// Every scene item but the level's own mesh, as `item:<id>` entries.
-pub(super) fn item_entries(scene: &Scene, mesh: u64) -> Vec<crate::presets::add_browser::Entry> {
-    scene
-        .items
-        .iter()
-        .filter(|i| i.id != mesh)
-        .map(|i| crate::presets::add_browser::Entry {
-            id: operandi_core::stack_level::item_key(i.id),
-            label: i.name.clone(),
-            folder: vec![ITEMS.to_owned()],
-            icon: None,
-        })
-        .collect()
-}
-
-/// The line putting item node `key` on the level at page point `at`.
-pub(super) fn item_line(level: &str, key: &str, at: Pos2) -> String {
-    format!(
-        "operandi.graph.place level:{level} nodes:{{{key}}} along:{{{}}} across:{{{}}}",
-        at.x, at.y
-    )
 }
 
 /// The `graph.add` line adding a step of `kind` where `to` says.
@@ -225,6 +187,22 @@ pub(super) fn add_line(
     })
 }
 
+/// The line putting each node of `moved` where it says, one undo step.
+pub(super) fn place_line(level: &str, moved: impl IntoIterator<Item = (String, Pos2)>) -> String {
+    let (mut keys, mut along, mut across) = (vec![], vec![], vec![]);
+    for (key, at) in moved {
+        keys.push(key);
+        along.push(at.x.to_string());
+        across.push(at.y.to_string());
+    }
+    format!(
+        "operandi.graph.place level:{level} nodes:{{{}}} along:{{{}}} across:{{{}}}",
+        keys.join(","),
+        along.join(","),
+        across.join(",")
+    )
+}
+
 /// The lines for box `key` let go at `to` (page): it stays there
 /// (NG-459); a step let go on chain wire `onto` also goes into the chain
 /// there (NG-461).
@@ -235,10 +213,7 @@ pub(super) fn drop_lines(
     to: Pos2,
     onto: Option<&str>,
 ) -> Vec<String> {
-    let mut lines = vec![format!(
-        "operandi.graph.place level:{level} nodes:{{{key}}} along:{{{}}} across:{{{}}}",
-        to.x, to.y
-    )];
+    let mut lines = vec![place_line(level, [(key.to_owned(), to)])];
     let into = onto
         .and_then(|id| wire(g, id))
         .filter(|w| w.from != key && w.to != key && w.to_port == MESH)

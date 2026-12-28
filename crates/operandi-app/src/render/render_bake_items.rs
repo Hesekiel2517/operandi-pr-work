@@ -216,13 +216,14 @@ impl Operandi {
     ) -> Result<(String, Option<WaitingTexture>), String> {
         let Prepared {
             item,
-            plan,
+            mut plan,
             texture,
             tile,
         } = {
             let scene = self.editor.evaluated(Purpose::Final);
             Prepared::new(&scene, id, part)?
         };
+        self.name_painted_files(&mut plan.scene);
         let texture = texture.map(|t| self.texture_job(t)).transpose()?;
         let (name, width, height) = match &texture {
             Some((job, _)) => (

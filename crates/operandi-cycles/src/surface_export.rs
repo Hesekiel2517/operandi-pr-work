@@ -28,6 +28,8 @@ pub(crate) struct SurfaceExport<'a> {
     pub render_level: bool,
     /// The meshes and UV map a texture bake goes into.
     pub bake: Option<&'a crate::bake::BakeSetup>,
+    /// The scene has Section Cuts, which some materials may opt out of.
+    pub section_cuts: bool,
 }
 
 /// One item's polygons as the export reads them.
@@ -240,6 +242,7 @@ impl SurfaceExport<'_> {
         let item = cage.item;
         // Only a bake asks: nothing else splits meshes by it.
         let double_sided = self.bake.is_some() && self.tree.double_sided(ctx);
+        let uncut = self.section_cuts && !self.tree.clip_enable(ctx);
         let mut surface = self
             .tree
             .evaluate(ctx)
@@ -259,6 +262,7 @@ impl SurfaceExport<'_> {
             *p == principled
                 && r.shader.as_ref().map_or(0, |s| s.output_groups) == bits
                 && r.bake.double_sided == double_sided
+                && r.uncut == uncut
         }) {
             return g;
         }
@@ -283,6 +287,7 @@ impl SurfaceExport<'_> {
                     double_sided,
                     ..Default::default()
                 },
+                uncut,
                 ..Default::default()
             },
         ));

@@ -156,6 +156,8 @@ fn rich_scene() -> Editor {
             k += 1;
         }
     }
+    // Version 65 is what is tested, older than the measured drawing.
+    e.scene.legacy_textures();
     e.scene.validate().unwrap();
     e
 }

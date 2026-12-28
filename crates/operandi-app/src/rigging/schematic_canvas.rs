@@ -18,6 +18,7 @@ use crate::node_canvas::model::{
     BoxId, BoxLook, CanvasBox, CanvasModel, Display, Port, PortDrag, PortRef, Side, Stub, Wire,
 };
 use crate::node_canvas::nav::{CanvasNav, NavKind};
+use crate::node_canvas::paint_fan::FAN_TEXT;
 use crate::node_canvas::style::{
     CanvasStyle, DragHit, FitMargin, FitStyle, HeaderCorners, HitRadius, KeyFocus, PanAnchor,
     PortPick, SmallText, StubColour, StubRing, StubStyle, TextSize, TitleAt, WirePick, WireWidth,
@@ -26,6 +27,8 @@ use crate::node_canvas::style::{
 use crate::node_canvas::view::CanvasView;
 use crate::*;
 use operandi_core::rig_schematic::driver_projection;
+use operandi_core::rigging::composed_ports;
+use operandi_core::rigging::node_rows;
 use operandi_core::schematic_layout::{ADD, Metrics};
 use operandi_core::schematic_pages::{self, PageId, PageView};
 use std::collections::{BTreeMap, BTreeSet};
@@ -70,7 +73,8 @@ const LABEL_MIN_ZOOM: f32 = 0.45;
 /// Space between a port and its label, in page units (mockup `.node
 /// .row`: 12 px in from the edge the dot sits on).
 const LABEL_PAD: f32 = 12.;
-/// Text sizes in page units; the Schematic never hides or clamps them.
+/// Text sizes in page units. Titles grow with the zoom; port names stop at
+/// the size of a compact node's port labels (Sylvain's QA, 2026-12-27).
 const TITLE: TextSize = TextSize {
     size: 13.,
     min: 0.,
@@ -80,7 +84,7 @@ const TITLE: TextSize = TextSize {
 const LABEL: TextSize = TextSize {
     size: 11.,
     min: 0.,
-    max: f32::INFINITY,
+    max: FAN_TEXT,
     small: SmallText::Clamp,
 };
 /// A title's top-left corner, from the node's, in page units.
@@ -239,6 +243,9 @@ pub(super) struct RigModel {
     /// The saved workspace the page's elbows live on (NG-135c); `None`
     /// on a page not saved yet.
     pub(super) elbow_ws: Option<u64>,
+    /// Wires drawn on a closed composed port that end on one of its parts
+    /// (NG-29b), by id: the name their elbows are saved under.
+    pub(super) landed: BTreeMap<String, String>,
 }
 
 impl RigModel {
@@ -330,6 +337,7 @@ pub(super) fn rig_model(ui: &Ui, look: &NodeLook, view: &PageView, lit: &Lit) ->
             to: PortRef::new(&w.to, &w.to_port, Side::Input),
             colour,
             selected: key.as_ref().is_some_and(|k| lit.wires.contains(k)),
+            dashed: false,
             ignores_pointer: kit,
             elbows: vec![],
             selected_elbow: None,
@@ -356,6 +364,7 @@ pub(super) fn rig_model(ui: &Ui, look: &NodeLook, view: &PageView, lit: &Lit) ->
         offsets,
         cuts: BTreeMap::new(),
         elbow_ws: None,
+        landed: BTreeMap::new(),
     }
 }
 
@@ -392,6 +401,9 @@ fn rig_box(
     } else {
         look.family(n)
     };
+    // A compact node has no rows: its composed ports show closed.
+    let shut = place.compact.then(|| composed_ports::closed(n));
+    let n = shut.as_ref().unwrap_or(n);
     // Items take new channels through their "+" port, on either side.
     let add_port = [ADD.to_owned()];
     let add: &[String] = if n.piece { &[] } else { &add_port };
@@ -409,6 +421,15 @@ fn rig_box(
                 continue;
             };
             let (colour, shape) = look.port_dot(n, port, output);
+            // A part under a whole wire takes no wire (NG-29a, NG-123).
+            let blocked = super::split_ports::blocked(view, &n.key, port, output);
+            let colour = if blocked.is_some() {
+                colour.gamma_multiply(super::split_ports::FADED)
+            } else {
+                colour
+            };
+            let row =
+                node_rows::row_name(port, list, &n.composed, !output || !n.inputs.contains(port));
             ports.push(Port {
                 shape,
                 name: port.clone(),
@@ -418,17 +439,18 @@ fn rig_box(
                 label: Some(match (port == ADD, output) {
                     (true, false) => "IN".to_owned(),
                     (true, true) => "OUT".to_owned(),
-                    _ => port.clone(),
+                    _ => row.text.to_owned(),
                 }),
+                indent: if place.compact { 0. } else { row.indent },
                 label_colour: None,
                 colour,
                 // "+" opens its channel menu on the press (it holds the
                 // pointer). A drag from any other port draws a wire, from
                 // an input as from an output (Sylvain, 2026-12-16).
-                drag: if port == ADD {
-                    PortDrag::Hold
-                } else {
-                    PortDrag::StartWire
+                drag: match blocked {
+                    _ if port == ADD => PortDrag::Hold,
+                    Some(why) => PortDrag::Refuse(why),
+                    None => PortDrag::StartWire,
                 },
                 drops_ignored: false,
                 removable: mapped(port, output),
@@ -447,6 +469,7 @@ fn rig_box(
         raised: place.raised,
         banks: None,
         resize_min: None,
+        value_w: n.value_w,
         id: BoxId::new(&n.key),
         rect: place.rect,
         ports,
@@ -479,7 +502,8 @@ fn paint_detail(f: &BoxFrame, details: &BTreeMap<&str, &str>, metrics: &Metrics,
     let Some(detail) = details.get(f.canvas_box.id.0.as_str()) else {
         return;
     };
-    let fits = ((metrics.node_w - 2. * DETAIL_LEFT) / DETAIL_CHAR_W)
+    let width = f.canvas_box.rect[2];
+    let fits = ((width - 2. * DETAIL_LEFT) / DETAIL_CHAR_W)
         .floor()
         .max(DETAIL_MIN_CHARS) as usize;
     let shown: String = if detail.chars().count() > fits {
@@ -505,70 +529,12 @@ impl Operandi {
         view: &PageView,
         lines: &mut Vec<String>,
     ) {
+        // A wire dragged from the "+" menu shows the port it would make on
+        // its node (NG-178b).
+        let with_port = self.schematic.menu_wire.as_ref().map(|w| w.shown_in(view));
+        let view = with_port.as_ref().unwrap_or(view);
         let metrics = Metrics::default();
-        let items = self.editor.scene.selected_items();
-        let lit = Lit {
-            items: &items,
-            nodes: &self.schematic.selected_nodes,
-            wires: &self.schematic.selected_wires,
-        };
-        let look = NodeLook {
-            scene: &self.editor.scene,
-            compact: self.schematic_compact(),
-            expanded: self.schematic.expanded.as_deref(),
-            metrics: &metrics,
-            vertical: self.schematic_vertical(),
-        };
-        let mut built = rig_model(ui, &look, view, &lit);
-        // NG-90a: item nodes show their items' icons.
-        super::node_icons::add_rig_icons(
-            ui,
-            &self.editor.scene,
-            &view.schematic,
-            self.schematic.view(page).1,
-            &mut built.model,
-        );
-        self.schematic_box_marks(page, view, &mut built.model);
-        self.schematic_note_boxes(ui, page, &mut built.model);
-        super::schematic_ng_ports::add_instances(
-            ui,
-            &look,
-            view,
-            page,
-            &self.schematic.selected_nodes,
-            (
-                self.schematic_vertical(),
-                self.ui_preferences.graph_port_links,
-                self.schematic.port_hover,
-            ),
-            &mut built,
-        );
-        self.schematic_inside_check();
-        let (bars_view, inside) = self.schematic_bars_view(ui, page);
-        super::schematic_groups::add_groups(
-            ui,
-            &self.editor.scene,
-            view,
-            page,
-            (
-                &self.schematic.selected_nodes,
-                self.schematic_vertical(),
-                inside,
-            ),
-            &mut built,
-        );
-        self.schematic_bank_hide(&mut built);
-        // NG-465: the page's unfolded Mesh Stacks, in frames.
-        self.stack_frames_add(ui, page, &mut built);
-        // NG-75a: every node shows its whole name, compact or expanded.
-        crate::node_canvas::compact_fit::fit_titles(
-            ui,
-            &mut built.model,
-            rig_style(ui).paint.title.size,
-        );
-        // Elbows on the wires as finally drawn (NG-135c).
-        self.schematic_elbow_fill(page, &mut built);
-        self.schematic_group_feedback(ui, &built);
+        let (built, bars_view) = self.schematic_built(ui, page, view, &metrics);
         let fit = self
             .schematic
             .fit
@@ -578,14 +544,16 @@ impl Operandi {
         style.orientation = self.schematic_orientation();
         style.wire_spread = self.wire_spread_of();
         let frames = &self.schematic.frames;
-        let accepts = |a: &PortRef, b: &PortRef| super::stack_frame_events::accepts(frames, a, b);
+        let menu = self.schematic.menu_wire.as_ref().map(|w| &w.from);
+        let accepts =
+            |a: &PortRef, b: &PortRef| super::stack_frame_events::accepts(frames, menu, a, b);
         let input = CanvasInput {
             model: &built.model,
             style: &style,
             nav: &PresetNav(&self.input_preferences),
             accepts: &accepts,
             tool: Some(self.schematic_tool()),
-            outside_wire: self.schematic.menu_wire.as_ref().map(|w| w.from.clone()),
+            outside_wire: menu.cloned(),
             // NG-126: the inside bars keep to the panel's edges at the view
             // the canvas ends on.
             pinned: self.schematic.inside.map(|id| {
@@ -617,6 +585,11 @@ impl Operandi {
             (key(enter), key(leave))
         });
         let steps = self.schematic.steps.clone();
+        let cells = self.value_cells(&built.model, None);
+        let arrows = super::split_ports::arrows(view, &built.model);
+        let can_split = matches!(page, PageId::Saved(_));
+        let mut split = None;
+        let mut edits = Vec::new();
         let mut extras = |ui: &mut Ui, f: BoxFrame| {
             if let Some((enter, leave)) = &drop {
                 if enter.as_deref() == Some(f.canvas_box.id.0.as_str()) {
@@ -627,6 +600,8 @@ impl Operandi {
             }
             super::stack_frames::paint_mark(&f, &steps);
             paint_detail(&f, &details, &metrics, weak);
+            cells.show(ui, &f, &mut edits);
+            split = arrows.show(ui, &f, can_split).or(split.take());
             if let Some(ring) = rings.get(f.canvas_box.id.0.as_str()) {
                 super::schematic_ng_ports::paint_ring(&f, *ring, vertical);
             }
@@ -635,7 +610,108 @@ impl Operandi {
         let shown = show_with_box_extras(ui, state, &mut canvas_view, &input, fit, &mut extras);
         self.schematic
             .set_view(page, canvas_view.pan, canvas_view.zoom);
+        self.value_cells_edit(edits);
+        if let (Some(split), PageId::Saved(ws)) = (split, page) {
+            lines.push(split.line(ws));
+        }
         self.schematic_after_canvas(ui, &shown, &built, (page, view), &metrics, bars_view, lines);
+    }
+
+    /// The page's model as the canvas draws it: nodes, notes, groups,
+    /// unfolded stacks and wires, with the view the port bars were laid
+    /// out for.
+    fn schematic_built(
+        &mut self,
+        ui: &mut Ui,
+        page: PageId,
+        view: &PageView,
+        metrics: &Metrics,
+    ) -> (RigModel, Option<crate::node_canvas::view::Transform>) {
+        let items = self.editor.scene.selected_items();
+        let lit = Lit {
+            items: &items,
+            nodes: &self.schematic.selected_nodes,
+            wires: &self.schematic.selected_wires,
+        };
+        let look = NodeLook {
+            scene: &self.editor.scene,
+            compact: self.schematic_compact(),
+            expanded: self.schematic.expanded.as_deref(),
+            metrics,
+            vertical: self.schematic_vertical(),
+        };
+        let mut built = rig_model(ui, &look, view, &lit);
+        // NG-90a: item nodes show their items' icons.
+        super::node_icons::add_rig_icons(
+            ui,
+            &self.editor.scene,
+            &view.schematic,
+            self.schematic.view(page).1,
+            &mut built.model,
+        );
+        self.schematic_box_marks(page, view, &mut built.model);
+        self.schematic_note_boxes(ui, page, &mut built.model);
+        super::schematic_ng_ports::add_instances(
+            ui,
+            &look,
+            view,
+            page,
+            (
+                &self.schematic.selected_nodes,
+                &self.schematic.selected_port_wires,
+            ),
+            (
+                self.schematic_vertical(),
+                self.ui_preferences.graph_port_links,
+                self.schematic.port_hover,
+            ),
+            &mut built,
+        );
+        self.schematic_inside_check();
+        let (bars_view, inside) = self.schematic_bars_view(ui, page);
+        super::schematic_groups::add_groups(
+            ui,
+            &self.editor.scene,
+            view,
+            page,
+            (
+                &self.schematic.selected_nodes,
+                self.schematic_vertical(),
+                inside,
+            ),
+            &mut built,
+        );
+        self.schematic_bank_hide(&mut built);
+        // NG-465: the page's unfolded Mesh Stacks, in frames.
+        self.stack_frames_add(ui, page, &mut built);
+        super::schematic_groups::refit(
+            &self.editor.scene,
+            view,
+            page,
+            self.schematic_vertical(),
+            &mut built,
+        );
+        #[cfg(test)]
+        {
+            let frames = built.model.boxes.iter();
+            self.schematic.group_rects = frames
+                .filter_map(|b| {
+                    let id = operandi_core::rigging::graph_groups::parse_key(&b.id.0)?;
+                    Some((id, b.page_rect()))
+                })
+                .collect();
+        }
+        // NG-75a: every node shows its whole name, compact or expanded.
+        crate::node_canvas::compact_fit::fit_titles(
+            ui,
+            &mut built.model,
+            rig_style(ui).paint.title.size,
+        );
+        // Elbows on the wires as finally drawn (NG-135c).
+        self.schematic_elbow_fill(page, &mut built);
+        super::split_ports::land(&mut built);
+        self.schematic_group_feedback(ui, &built);
+        (built, bars_view)
     }
 
     /// Everything the canvas reported this frame, acted on in order: the
@@ -662,10 +738,7 @@ impl Operandi {
         self.schematic_dropped_channels(ui, shown, built, page, view, lines);
         self.schematic_dropped_items(ui, shown, page, view, lines);
         self.schematic_add_pressed(shown, &view.schematic);
-        self.schematic.wire_target =
-            self.schematic.menu_wire.as_ref().and_then(|w| {
-                super::schematic_menu_wire::wire_target(w, shown.hover.port.as_ref())
-            });
+        self.schematic_track_menu_wire(shown);
         self.schematic_events(shown, built, page, view, metrics, lines);
         self.stack_frames_popups(ui, shown.transform, shown.response.hovered());
         self.schematic_hover(shown, view, &built.model);
@@ -734,14 +807,12 @@ impl Operandi {
             if !keep {
                 continue;
             }
-            let h = view
-                .schematic
-                .nodes
-                .iter()
-                .find(|n| &n.key == k)
-                .map_or(40., |n| metrics.height(n));
+            let node = view.schematic.nodes.iter().find(|n| &n.key == k);
+            let [w, h] = node.map_or([metrics.node_w, 40.], |n| {
+                super::stack_frames::rig_expanded_size(scene, n, metrics)
+            });
             let [x, y] = *p;
-            bounds = bounds.union(Rect::from_min_size(pos2(x, y), vec2(metrics.node_w, h)));
+            bounds = bounds.union(Rect::from_min_size(pos2(x, y), vec2(w, h)));
         }
         // Room for the port bars along the edges (NG-126).
         if let Some(g) = inside {
@@ -855,7 +926,11 @@ impl Operandi {
         // the same line as it, so the whole move is one undo step.
         let mut moved_with = Vec::new();
         let at = (shown.transform, shown.response.hover_pos());
+        let mut plus = None;
         for event in &shown.events {
+            // A rig wire let go on a "+" inside an unfolded stack goes on
+            // as one to its mesh (or item), then opens that node's menu.
+            let event = &self.stack_plus_event(event, &mut plus);
             if self.stack_frames_events(event, built, (page, at.0, at.1), lines) {
                 continue;
             }
@@ -868,6 +943,7 @@ impl Operandi {
                 continue;
             }
             match event {
+                CanvasEvent::Refused(why) => self.status = why.clone(),
                 CanvasEvent::MoveEnded {
                     id,
                     to,
@@ -947,13 +1023,21 @@ impl Operandi {
                     ));
                 }
                 CanvasEvent::RemovePort(port) => {
+                    // The channel's other side stays (NG-17b).
                     lines.push(format!(
-                        "operandi.graph.map node:{} channel:{{{}}} as:none",
-                        port.node.0, port.port
+                        "operandi.graph.map node:{} channel:{{{}}} as:none side:{}",
+                        port.node.0,
+                        port.port,
+                        port.side.word()
                     ));
                 }
                 CanvasEvent::Resized { id, size } => {
                     Self::schematic_note_resized(&id.0, *size, lines);
+                }
+                CanvasEvent::OpenLevel(id)
+                    if let Some(g) = operandi_core::rigging::graph_groups::parse_key(&id.0) =>
+                {
+                    self.schematic_group_open_tab(page, g);
                 }
                 CanvasEvent::OpenLevel(id) if id.0.starts_with("item:") => {
                     // Plan 4.1: into the item's Mesh Stack (NG-153).
@@ -976,11 +1060,13 @@ impl Operandi {
                 _ => {}
             }
         }
+        self.stack_plus_scope(plus);
     }
 
     /// A double-click on the canvas: type a note's text or a bank port's
-    /// name in place, bring a stub's node beside (SC-14), open or close a
-    /// group (NG-127a), or expand or shrink a compact node (NG-76a).
+    /// name in place, bring a stub's node beside (SC-14), or expand or
+    /// shrink a compact node (NG-76a). It never opens a group or a level:
+    /// their marks do.
     fn schematic_double_clicked(
         &mut self,
         view: &PageView,
@@ -996,14 +1082,17 @@ impl Operandi {
             // NG-127e: a port's name in its bank is typed in.
         } else if let Some(line) = self.schematic_bring_beside(view, metrics, page, hits) {
             lines.push(line);
-        } else if hits.port.is_none()
-            && let Some(node) = &hits.node
-            && self.schematic_group_toggle(page, node, lines)
-        {
-            // NG-127a: a group opens or closes.
-        } else if let (Some(node), None, true, false) =
-            (&hits.node, &hits.port, self.schematic_compact(), mods.any())
-        {
+        } else if let (Some(node), None, false) = (&hits.node, &hits.port, mods.any()) {
+            if operandi_core::rigging::graph_groups::parse_key(&node.0).is_some() {
+                self.status =
+                    "A double-click expands a node: click the group's \u{25be} or \u{25b8} mark to close or open it"
+                        .into();
+                return;
+            }
+            if !self.schematic_compact() {
+                self.status = "This page's nodes are all expanded".into();
+                return;
+            }
             // NG-76a: a plain double-click on a compact page
             // expands or shrinks a node (Shift- and Cmd-clicks
             // in a row only select, NG-160).
@@ -1061,15 +1150,19 @@ impl Operandi {
         if let (Some(node), Some(at)) = (&hits.node, at)
             && let Some(id) = super::schematic_groups::on_go_in(built, node, transform, at)
         {
-            // NG-81: the go-in mark opens the group in a new tab.
-            let tab = crate::nodes::schematic_tabs::Tab::Group(page, id);
-            self.schematics.current_mut().tabs.open_new(tab.clone());
-            self.schematic_show_tab(&tab);
+            self.schematic_group_open_tab(page, id);
             return true;
         }
         matches!((&hits.node, at), (Some(node), Some(at))
             if super::schematic_groups::on_mark(built, node, transform, at)
                 && self.schematic_group_toggle(page, node, lines))
+    }
+
+    /// NG-81: a group's go-in mark opens it in a new tab.
+    fn schematic_group_open_tab(&mut self, page: PageId, group: u64) {
+        let tab = crate::nodes::schematic_tabs::Tab::Group(page, group);
+        self.schematics.current_mut().tabs.open_new(tab.clone());
+        self.schematic_show_tab(&tab);
     }
 
     /// SC-14: a double-clicked stub brings the other end onto the page
