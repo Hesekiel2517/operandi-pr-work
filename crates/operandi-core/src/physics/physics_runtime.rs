@@ -1071,7 +1071,9 @@ fn continua_at(
         }
         for f in &view.state.flips {
             let (ids, positions, velocities) = with_interior(f);
-            out.insert(f.flip.0, Arc::new(data(ids, &positions, &velocities)));
+            let mut points = data(ids, &positions, &velocities);
+            points.values = liquid_values(&f.values, points.len());
+            out.insert(f.flip.0, Arc::new(points));
         }
         for w in &view.state.whitewaters {
             let mut points = data(w.ids.clone(), &w.positions, &w.velocities);
@@ -1128,6 +1130,25 @@ fn keep_points(data: &mut PointData, keep: &[bool]) {
     for (_, v) in &mut data.values {
         of(v, keep);
     }
+}
+
+/// A liquid's values for its shown points, sorted by name: the
+/// particles' own, then for each stand-in point of the deep liquid
+/// (`with_interior`) the particles' mean, which the deep liquid holds on
+/// average. Only for reading (Color By): a liquid's `scale` doesn't size
+/// its points.
+fn liquid_values(values: &op::values::Values, shown: usize) -> Vec<(String, Vec<f32>)> {
+    let mut out: Vec<(String, Vec<f32>)> = (values.channels.iter())
+        .filter(|c| !c.data.is_empty() && c.data.len() <= shown)
+        .map(|c| {
+            let mean = c.data.iter().map(|&v| f64::from(v)).sum::<f64>() / c.data.len() as f64;
+            let mut data = c.data.clone();
+            data.resize(shown, mean as f32);
+            (c.name.clone(), data)
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
 }
 
 /// Marks the stand-in points of a narrow band's deep liquid, whose ids

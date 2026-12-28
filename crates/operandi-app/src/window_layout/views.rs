@@ -1560,6 +1560,7 @@ impl Operandi {
         if pressed_here && self.navigation.is_none() {
             self.view_pressed();
             self.activate_view(view);
+            self.tool_view_pressed(view);
         }
         self.drawing_view = view;
         let mut pane = UiBuilder::new().id_salt(("view", view));

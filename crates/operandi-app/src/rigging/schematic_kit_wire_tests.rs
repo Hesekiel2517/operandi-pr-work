@@ -122,7 +122,8 @@ impl Rig {
         let (corner, node) = self.node(key);
         let m = Metrics::default();
         let y = m.port_y(&node, port, output).expect(port);
-        corner + vec2(if output { m.node_w } else { 0. }, y)
+        let [w, _] = operandi_core::schematic_layout::expanded_size(&node, &m);
+        corner + vec2(if output { w } else { 0. }, y)
     }
 
     /// The middle of the wire from the source's pos.X into the driver: a
@@ -135,7 +136,7 @@ impl Rig {
     }
 }
 
-fn flatten(shape: Shape, out: &mut Vec<Shape>) {
+pub(super) fn flatten(shape: Shape, out: &mut Vec<Shape>) {
     match shape {
         Shape::Vec(v) => v.into_iter().for_each(|s| flatten(s, out)),
         Shape::Noop => {}

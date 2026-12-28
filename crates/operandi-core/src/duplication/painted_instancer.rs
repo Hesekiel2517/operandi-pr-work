@@ -1,5 +1,5 @@
 //! Mesh Paint Instancer: which Instancer a stroke's copies go into (#2228,
-//! MPR-01..08). Each source has one Instancer with one point cloud, and a
+//! MPR-01..11). Each source has one Instancer with one point cloud, and a
 //! later stroke with that source adds its points to the cloud. What isn't
 //! measured is in docs/questions/mesh-paint-instancer.md.
 use super::duplicate_items::{Ids, local_transform};
@@ -63,9 +63,9 @@ fn sources_of(rep: &Replicator) -> BTreeSet<u64> {
 }
 
 /// The Instancer to add to: the one that copies exactly `sources`, whatever
-/// it is called (MPR-03, MPR-05, MPR-08). Of several, the newest: our own
-/// rule until it is measured (MPR-Q02). Older builds made one per stroke,
-/// so a new one there would only make the pile longer.
+/// it is called (MPR-03, MPR-05, MPR-08). Of several, the
+/// one that got its source first, wherever it is in the list (MPR-09): the
+/// one made first, so the lowest id.
 fn instancer_of(scene: &Scene, sources: &[u64]) -> Option<u64> {
     let wanted: BTreeSet<u64> = sources.iter().copied().collect();
     let matching = scene.items.iter().filter(|item| {
@@ -75,7 +75,7 @@ fn instancer_of(scene: &Scene, sources: &[u64]) -> Option<u64> {
                 && takes_points(scene, item.id, rep.point_source)
         })
     });
-    matching.map(|item| item.id).max()
+    matching.map(|item| item.id).min()
 }
 
 /// Whether points can be added to `cloud_id` for Instancer `rep` alone: it

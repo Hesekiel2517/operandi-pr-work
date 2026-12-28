@@ -2769,7 +2769,7 @@ impl crate::Editor {
         let item = self
             .scene
             .active()
-            .filter(|i| self.scene.shows(i))
+            .filter(|i| self.scene.shows_to_edit(i))
             .ok_or("Select a visible mesh for Make Polygon")?
             .id;
         let mesh = &self.scene.active().ok_or("Select a mesh")?.mesh;

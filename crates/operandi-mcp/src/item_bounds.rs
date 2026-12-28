@@ -12,7 +12,8 @@
 //! world space by its corners, so the box is exact for items that are
 //! only moved and scaled, and may be a little larger for rotated ones.
 //! Particles, sand, snow and liquid count where the simulation has their
-//! points at the current frame, not where their mesh started.
+//! points at the current frame, not where their mesh started. A Smoke
+//! Domain covers the box it simulates.
 use glam::DVec3;
 use operandi_core::Editor;
 use serde_json::{Value, json};
@@ -55,6 +56,14 @@ pub fn world_bounds(editor: &Editor) -> HashMap<u64, Bounds> {
             let b = Bounds::of_point(p);
             out.entry(id).and_modify(|o| o.add(b)).or_insert(b);
         }
+    }
+    for item in &scene.items {
+        let (Some(d), Ok(world)) = (item.smoke_domain(), scene.world_matrix(item.id)) else {
+            continue;
+        };
+        let (lo, hi) = d.world_box(world);
+        let b = Bounds { min: lo, max: hi };
+        out.entry(item.id).and_modify(|o| o.add(b)).or_insert(b);
     }
     let simulated: HashSet<u64> = out.keys().copied().collect();
     for item in &scene.items {

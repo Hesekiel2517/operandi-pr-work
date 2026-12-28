@@ -16,7 +16,7 @@
 //! shared provisional rule in `corner_uv`; corner weights, colors and typed
 //! maps are interpolated the same way, and new polygons join their
 //! template polygon's sets.
-use crate::edges::edge_chamfer_rim;
+use crate::edges::{edge_chamfer_rim, edge_chamfer_stop};
 use crate::topology::edge_key;
 use crate::{Mesh, Result};
 use std::collections::{BTreeMap, BTreeSet};
@@ -105,9 +105,9 @@ pub struct EdgeBevelOptions {
     /// away from the source edge (on), or the Offset along the side edge
     /// (off, like Edge Bevel's Inset). Edge Bevel ignores it.
     pub parallel: bool,
-    /// A side point that would pass the far end of its edge stops there
-    /// (on), or carries on along the same line (off). Provisional reading
-    /// (EBC-Q10).
+    /// Edge Chamfer: the whole chamfer stops as soon as two sliding points
+    /// meet on an unselected edge, or one reaches its far end; in Mode Width
+    /// each point stops by itself (CSE-01..13, `edge_chamfer_stop.rs`).
     pub stop_at_edge: bool,
     /// New points that land on another point merge with it (provisional,
     /// EBC-Q10).
@@ -130,10 +130,15 @@ pub struct EdgeBevelOptions {
     /// measured fill, by default). Edge Chamfer ignores it.
     pub corner: CornerPattern,
     /// A profile from the shared library (PR-11, PR-21): it replaces the
-    /// Round/Square/Sharp shape across the strip. `reverse_inset` is the
+    /// Round/Square/Sharp shape across the strip; on Edge Chamfer only
+    /// Round (CPF-13, `edge_chamfer_profile.rs`). `reverse_inset` is the
     /// panel's Reverse Depth; Keep Aspect and Inset aren't used here
     /// (Depth already sets the bulge).
     pub profile: crate::ProfilePick,
+    /// A Mesh Stack step rather than the tool: which polygon its new ones
+    /// copy wasn't measured (EBC-Q-MAT2). Never saved.
+    #[serde(skip)]
+    pub stack_step: bool,
 }
 impl Default for EdgeBevelOptions {
     fn default() -> Self {
@@ -150,6 +155,7 @@ impl Default for EdgeBevelOptions {
             boundary_extend: true,
             corner: CornerPattern::Balanced,
             profile: crate::ProfilePick::default(),
+            stack_step: false,
         }
     }
 }
@@ -275,10 +281,18 @@ pub fn edge_bevel_with(
     if selected.is_empty() {
         return Err(format!("Select edges for {what}"));
     }
-    // Each selected edge makes about `rows` polygons.
-    let added = selected.len().saturating_mul(rows as usize);
+    // Each selected edge makes about `rows` polygons, or as many as an Edge
+    // Chamfer's profile has pieces (CPF-12).
+    let profile = settings
+        .chamfer
+        .then(|| crate::edges::edge_chamfer_profile::laid(&settings.options))
+        .flatten();
+    let across = profile.map_or(rows as usize, |laid| laid.len() - 1);
+    let added = selected.len().saturating_mul(across);
     if added.saturating_add(mesh.faces.len()) > crate::MAX_MESH_ELEMENTS {
-        return Err(format!("{what}: Segments would make the mesh too large"));
+        return Err(format!(
+            "{what}: that many rows would make the mesh too large"
+        ));
     }
     let support = settings.options.support;
     if !support.is_finite() || support < 0. {
@@ -287,6 +301,7 @@ pub fn edge_bevel_with(
         ));
     }
     if settings.chamfer {
+        let held = edge_chamfer_stop::held(mesh, &selected, settings, weights);
         let rims = edge_chamfer_rim::rim_edges(mesh, &selected);
         if !rims.is_empty() {
             mesh_can_be_bevelled(mesh, weights, what)?;
@@ -298,9 +313,14 @@ pub fn edge_bevel_with(
                     selected_after: Vec::new(),
                 }
             } else {
-                edge_bevel_with(mesh, &others, settings, weights)?
+                // CSE-12: these hold at the limit the rim edges count in;
+                // the flaps keep growing with the Offset.
+                edge_bevel_with(mesh, &others, held.as_ref().unwrap_or(settings), weights)?
             };
             return edge_chamfer_rim::extend(chamfered, mesh, &rims, settings, weights, what);
+        }
+        if let Some(held) = held {
+            return edge_bevel_with(mesh, edges, &held, weights);
         }
     }
     if width == 0. && support > 0. && settings.chamfer {
@@ -640,7 +660,7 @@ impl crate::PresetKey for EdgeChamferToolPreset {
     const NAME: &str = "EdgeChamferToolPreset";
     type Value = EdgeBevelPreset;
 }
-/// The picked profile laid across a strip (PR-21): `rows` + 1 points from
+/// The picked profile laid across an Edge Bevel strip (PR-21): `rows` + 1 points from
 /// the first side (0, 0) to the second (1, 1), in the strip's corner frame
 /// where (1, 0) is the far corner of the parallelogram on the two sides (so
 /// Round bulges toward the original edge, Cove away from it). The profile is

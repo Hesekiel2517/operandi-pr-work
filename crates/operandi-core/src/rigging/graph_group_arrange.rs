@@ -13,7 +13,8 @@ use crate::rigging::graph_groups::{self, PortView};
 use crate::schematic_layout::{self, Metrics};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// A frame's title band, in page units.
+/// The room a frame's title chip takes outside it, in page units: above
+/// it, or on its left when the flow runs down.
 pub const HEADER_H: f32 = 22.;
 /// The room round the members on the sides without ports, in page units.
 pub const MARGIN: f32 = 14.;
@@ -80,8 +81,18 @@ pub fn bank_room(set: &[PortView]) -> f32 {
     if set.is_empty() { MARGIN } else { BANK_ROOM }
 }
 
+/// About how long an open frame's title chip named `title` is along the
+/// flow (NG-127f), in page units: its fold mark, name and go-in mark with
+/// their gaps and padding, as the Schematic draws it.
+pub fn chip_length(title: &str) -> f32 {
+    const MARKS: f32 = 50.;
+    const CHAR: f32 = 12. * 0.58;
+    MARKS + CHAR * title.chars().count() as f32
+}
+
 /// Group `id`'s open frame room along the flow (NG-127e): left to right,
-/// or top to bottom when `vertical` (the title band then sits upstream).
+/// or top to bottom when `vertical`. Its title chip lies along the flow
+/// too, across from the frame's first side.
 pub fn room(scene: &Scene, model: &Schematic, id: u64, vertical: bool) -> Room {
     let p = graph_groups::ports(scene, model, id);
     let need = p.inputs.len().max(p.outputs.len()) as f32 * bank_step(&p, vertical);
@@ -91,11 +102,11 @@ pub fn room(scene: &Scene, model: &Schematic, id: u64, vertical: bool) -> Room {
     );
     if vertical {
         Room {
-            left: HEADER_H + din,
-            top: MARGIN,
+            left: din,
+            top: HEADER_H + MARGIN,
             right: dout,
             bottom: MARGIN,
-            min_h: need,
+            min_h: HEADER_H + need,
         }
     } else {
         Room {
@@ -269,6 +280,8 @@ fn stand_in(key: String) -> Node {
         outputs: vec![],
         broken: false,
         column: 1,
+        value_w: 0.,
+        composed: Vec::new(),
     }
 }
 
@@ -301,7 +314,10 @@ fn lay_out(c: &Ctx, units: &BTreeSet<String>, edges: bool) -> Inside {
                     None => {
                         let r = room(c.scene, c.model, id, c.shape.vertical);
                         let h = (inside.size[1] + r.top + r.bottom).max(r.min_h);
-                        sizes.insert(u.clone(), [inside.size[0] + r.left + r.right, h]);
+                        // A name longer than its frame keeps its room.
+                        let name = graph_groups::group(c.scene, id).map_or("", |g| &g.name);
+                        let w = (inside.size[0] + r.left + r.right).max(chip_length(name));
+                        sizes.insert(u.clone(), [w, h]);
                         r
                     }
                 };

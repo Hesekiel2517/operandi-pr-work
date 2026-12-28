@@ -75,12 +75,12 @@ fn ng466_arrange_on_a_stack_puts_moved_nodes_back_in_the_layout() {
     let laid = |app: &crate::Operandi| stack_level::build(&app.editor, id).unwrap().layout.len();
     assert_eq!(laid(&app), 2, "{}", app.status);
     // With one node selected, only it goes back.
-    app.schematic.stack.selected.insert(steps[0].clone());
+    app.schematic.stack.shell.selected.insert(steps[0].clone());
     let line = app.stack_bar_arrange_line().unwrap();
     app.execute(&line);
     assert_eq!(laid(&app), 1, "{line}: {}", app.status);
     // With nothing selected, every node; one undo step brings them back.
-    app.schematic.stack.selected.clear();
+    app.schematic.stack.shell.selected.clear();
     let line = app.stack_bar_arrange_line().unwrap();
     app.execute(&line);
     assert_eq!(laid(&app), 0);

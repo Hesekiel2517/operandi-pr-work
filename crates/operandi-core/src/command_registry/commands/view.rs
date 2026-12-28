@@ -176,8 +176,16 @@ pub(super) const COMMANDS: &[Entry] = &[
         .modo("view3d.TransparencyOverride Ghost bgmesh:1").ui(),
     action("Inactive Transparency X-Ray", ViewportOptions, "This view's inactive meshes in X-Ray.")
         .modo("view3d.TransparencyOverride X-Ray bgmesh:1").ui(),
+    script("operandi.view3d.toggleTransparency", ViewportOptions, "The view header's Transparency button: turns this view's active meshes from Ghost or X-Ray to Normal, or back to the last of the two you used.")
+        .spelled("Toggle Transparency")
+        .operandi()
+        .ui(),
     script("operandi.view3d.toggleXRay", ViewportOptions, "Toggles this view's active meshes between Normal and X-Ray (Ghost goes to X-Ray). No default key.")
         .spelled("Toggle X-Ray")
+        .operandi()
+        .ui(),
+    script("operandi.view3d.toggleAnalysis", ViewportOptions, "The view header's Analysis button: turns this view's analysis views off (Weightmaps, Edge Weights, UV Distortion, UV Checker, UV Boundaries, Curvature), or the last ones you had on back on.")
+        .spelled("Toggle Analysis Views")
         .operandi()
         .ui(),
     action("Shading", ViewportOptions, "Sets the active meshes' drawing style.")
@@ -303,7 +311,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Pie: Inactive Meshes", ViewportOptions, "Opens the Inactive Meshes pie: how this view draws the meshes that aren't active, Invisible, Same as Active, Wireframe, Flat Shaded or Show Weightmaps (Ctrl+6).")
         .operandi().ui(),
     // Layouts stage 2 (UIC-18, LAY-32): the real Ctrl key on a Mac.
-    action("Pie: Layouts", View, "Opens the Layouts pie: each slot shows a layout (Ctrl+`).")
+    action("Pie: Layouts", View, "Opens the Layouts pie: each slot shows a layout (Ctrl+Alt+`).")
         .operandi().ui(),
     action("Layout Switcher", View, "The quick layout switcher while Ctrl+Shift are held: each Tab moves the outline on, releasing switches (UIC-18; no key by default since Ctrl+Shift+Tab pages the tool tabs).")
         .operandi().ui(),

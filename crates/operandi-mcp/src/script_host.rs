@@ -16,13 +16,25 @@ pub const CALLS: &[&str] = &[
     "camera_set",
     "environment_set",
     "item_get",
+    "layout_check",
+    "layout_get",
     "light_set",
     "material_get",
     "material_set",
     "mesh_check",
     "meshop_set",
+    "preset_load",
+    "preset_save",
+    "primitive_add",
+    "pymeshop_channels",
+    "pymeshop_get",
+    "pymeshop_list",
+    "pymeshop_set_code",
+    "pymeshop_validate",
+    "render_output_set",
     "render_outputs_get",
     "render_settings_get",
+    "render_settings_set",
     "scene_info",
     "select",
     "selection_op",
@@ -36,7 +48,8 @@ pub const CALLS: &[&str] = &[
 /// Runs the bridge call `name` on `e`. Calls that read answer what the
 /// tool answers; calls that change the scene answer with the selection
 /// afterwards (mode, active item and each mode's list), plus what they
-/// made (`environment`, `layer`).
+/// made (`environment`, `layer`, `output`). `preset_save` and the
+/// `pymeshop_*` calls answer as the tool does.
 ///
 /// A refused call leaves `e` as it was, as the tool does: one is several
 /// commands (`select` opens a selection gesture, `tool_run` a tool), and
@@ -49,7 +62,11 @@ pub fn call(e: &mut Editor, name: &str, args: &Map<String, Value>) -> Result<Val
             crate::scene_info_filter::apply(&mut info, args)?;
             Ok(info)
         }
+        "layout_check" => crate::layout_check::layout_check(e, args),
+        "layout_get" => crate::layout_tags::layout_get(e, args),
         "mesh_check" => crate::mesh_check::mesh_check(e, args),
+        "preset_save" => crate::preset_calls::save(e, args),
+        name if name.starts_with("pymeshop_") => pymeshop(e, name, args),
         "material_get" => crate::shading::material_get(e, args),
         "render_outputs_get" => crate::render_outputs::outputs_get(e, args),
         "render_settings_get" => crate::properties::render_settings_get(e, args),
@@ -61,6 +78,35 @@ pub fn call(e: &mut Editor, name: &str, args: &Map<String, Value>) -> Result<Val
             Ok(answer)
         }
     }
+}
+
+/// The `pymeshop_*` calls scripts may make. A script writes code but never
+/// approves it: it waits for the person, in Properties.
+fn pymeshop(e: &mut Editor, name: &str, args: &Map<String, Value>) -> Result<Value> {
+    if !CALLS.contains(&name) {
+        return Err(unknown(name));
+    }
+    operandi_python::install_meshop_engine();
+    let mut args = args.clone();
+    if name == "pymeshop_set_code" {
+        if args
+            .get("approve")
+            .is_some_and(|v| *v != Value::Bool(false))
+        {
+            return Err(
+                "A script can't approve a Python Mesh Op: the person does, in Properties".into(),
+            );
+        }
+        args.insert("approve".into(), Value::Bool(false));
+    }
+    crate::pymeshop::call(e, name, &args)
+}
+
+fn unknown(name: &str) -> String {
+    format!(
+        "{name} isn't a bridge call scripts can make; they are: {}",
+        CALLS.join(", ")
+    )
 }
 
 /// [`call`]'s calls that change the scene.
@@ -78,11 +124,20 @@ fn change(e: &mut Editor, name: &str, args: &Map<String, Value>) -> Result<Value
             out["layer"] = serde_json::json!(id);
             return Ok(out);
         }
+        "render_output_set" => {
+            let id = crate::render_outputs::output_set(e, args)?;
+            let mut out = crate::bridge::selection_json(e);
+            out["output"] = crate::render_outputs::answer(e, id)?;
+            return Ok(out);
+        }
         "backdrop_set" => crate::properties::backdrop_set(e, args),
         "camera_set" => crate::properties::camera_set(e, args),
         "light_set" => crate::properties::light_set(e, args),
         "material_set" => crate::shading::material_set(e, args),
         "meshop_set" => crate::properties::meshop_set(e, args),
+        "preset_load" => crate::preset_calls::load(e, args),
+        "primitive_add" => crate::primitives::primitive_add(e, args),
+        "render_settings_set" => crate::properties::render_settings_set(e, args),
         "select" => crate::bridge::select(e, args),
         "selection_op" => crate::bridge::selection_op(e, args),
         "shader_layer_set" => crate::shading::layer_set(e, args),
@@ -95,12 +150,7 @@ fn change(e: &mut Editor, name: &str, args: &Map<String, Value>) -> Result<Value
             *e = staged;
             Ok(())
         }
-        _ => {
-            return Err(format!(
-                "{name} isn't a bridge call scripts can make; they are: {}",
-                CALLS.join(", ")
-            ));
-        }
+        _ => return Err(unknown(name)),
     };
     changed.map(|()| crate::bridge::selection_json(e))
 }

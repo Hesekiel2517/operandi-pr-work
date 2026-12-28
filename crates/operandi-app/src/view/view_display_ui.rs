@@ -169,7 +169,7 @@ impl Operandi {
                 },
             );
             ui.checkbox(&mut d.uv_seams, "Show UV Seam")
-                .on_hover_text("Edges where the first UV map's islands break");
+                .on_hover_text("Edges where the selected UV map's islands break");
             ui.checkbox(&mut d.checker, "Checker").on_hover_text(
                 "Show a numbered grey and white check through the selected UV map: stretched UVs show as stretched squares",
             );

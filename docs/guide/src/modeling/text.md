@@ -22,7 +22,7 @@
 
 While you hold **Shift**, the **Text** button turns into a plane. Click it
 then to add a 1 m square plane, facing up, as a new mesh item at the
-scene's origin. There is no drag and no tool to drop. Typing `Plane Item`
+center of the **Work Plane** (the scene's origin, unless you moved it). There is no drag and no tool to drop. Typing `Plane Item`
 on the command line does the same.
 
 ## Properties

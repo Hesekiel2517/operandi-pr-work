@@ -296,7 +296,7 @@ pub enum Command {
     /// zero. Nothing to continue (no drag yet, or the scene changed since)
     /// is not an error: the drag then starts fresh.
     ContinueTransformStep,
-    /// Refine the most recent 3D transform drag from its original base.
+    /// Refine the most recent transform drag from its original base.
     AdjustTransformStep(Parameters),
     /// HM-06 in Vertex/Edge/Polygon mode: copy the whole polygons the
     /// selection covers into the same mesh and select the copy, so a
@@ -475,6 +475,12 @@ pub enum Command {
     /// CL-1/CL-2 Item > Create Light: a new light of that kind at the
     /// origin with an identity transform, alone selected (CL-Q03).
     NewLight(crate::camera_light::LightKind),
+    /// A Section Cut's settings (section_cut.rs), replaced whole, one undo
+    /// step.
+    EditSectionCut {
+        item: u64,
+        cut: Box<crate::scene_items::section_cut::SectionCut>,
+    },
     /// A Gaussian Splats item's settings (splat_item.rs), replaced whole,
     /// one undo step.
     EditSplats {
