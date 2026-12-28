@@ -150,11 +150,13 @@ fn pm_t14_t15_new_mesh_and_geometry_are_one_action_with_existing_naming_selectio
             destination: UnitDestination::NewMesh,
         })
         .unwrap();
-        assert_eq!(
-            &e.scene.items[..before.scene.items.len()],
-            &before.scene.items[..]
-        );
+        // Directly before the selected mesh (PCL-22), the rest untouched.
         let item = e.scene.active().unwrap();
+        let mut rest = e.scene.items.to_vec();
+        let at = rest.iter().position(|i| i.id == item.id).unwrap();
+        rest.remove(at);
+        assert_eq!(rest, before.scene.items.to_vec());
+        assert_eq!(Some(rest[at].id), before.scene.selection.item);
         assert_eq!(item.transform, Default::default());
         assert_eq!(item.parent, None);
         // Named after the shape (rule 10).

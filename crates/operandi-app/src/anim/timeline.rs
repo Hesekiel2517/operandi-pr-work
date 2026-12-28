@@ -388,12 +388,27 @@ impl Operandi {
     // ------------------------------------------------------------ ruler
 
     fn ruler(&mut self, ui: &mut Ui, rect: Rect, scale: Scale) {
-        let s = &self.editor.scene;
-        let rate = s.time.rate;
-        let display = s.animation.settings.display;
         let painter = ui.painter_at(rect);
         let band = Rect::from_min_max(pos2(scale.x0, rect.min.y), pos2(scale.x1, rect.max.y));
         painter.rect_filled(band, CornerRadius::ZERO, theme::field());
+        self.ruler_ticks(&painter, rect, scale);
+        self.ruler_keys(&painter, rect, scale);
+        // TL-11 click/drag: time; TL-20 middle: key time; Shift+middle
+        // pan [OP]; wheel zoom around the pointer.
+        let response = ui.interact(
+            band,
+            crate::tree_list::copy_id(ui.ctx(), "timeline-ruler"),
+            Sense::click_and_drag(),
+        );
+        self.ruler_pointer(ui, &response, scale);
+        self.ruler_menu(&response, scale);
+    }
+
+    /// The ruler's ticks and their labels.
+    fn ruler_ticks(&self, painter: &egui::Painter, rect: Rect, scale: Scale) {
+        let s = &self.editor.scene;
+        let rate = s.time.rate;
+        let display = s.animation.settings.display;
         // Ticks: about one label per 50 px.
         let ppf = scale.per_frame().max(1e-3);
         let step = [
@@ -426,6 +441,11 @@ impl Operandi {
             }
             f += minor;
         }
+    }
+
+    /// The key ticks along the ruler's foot.
+    fn ruler_keys(&self, painter: &egui::Painter, rect: Rect, scale: Scale) {
+        let rate = self.editor.scene.time.rate;
         // TL-12: keys of the selected items (or channels), with a band
         // over the animated span.
         let times = self.editor.scope_key_times();
@@ -446,7 +466,7 @@ impl Operandi {
             let x = scale.x(animation::frames(rate, *t));
             if (scale.x0..=scale.x1).contains(&x) {
                 diamond(
-                    &painter,
+                    painter,
                     pos2(x, rect.max.y - 6.),
                     3.5,
                     key_red(),
@@ -454,13 +474,11 @@ impl Operandi {
                 );
             }
         }
-        // TL-11 click/drag: time; TL-20 middle: key time; Shift+middle
-        // pan [OP]; wheel zoom around the pointer.
-        let response = ui.interact(
-            band,
-            crate::tree_list::copy_id(ui.ctx(), "timeline-ruler"),
-            Sense::click_and_drag(),
-        );
+    }
+
+    /// The ruler's wheel, drags and clicks.
+    fn ruler_pointer(&mut self, ui: &Ui, response: &Response, scale: Scale) {
+        let rate = self.editor.scene.time.rate;
         let pointer = response.interact_pointer_pos().or(response.hover_pos());
         let frame_at = |x: f32| scale.f(x);
         if response.hovered() {
@@ -527,8 +545,12 @@ impl Operandi {
                 _ => {}
             }
         }
-        // UIC-60/07: the ruler's right-click menu.
-        let at = pointer.map(|p| frame_at(p.x).round());
+    }
+
+    /// The ruler's right-click menu (UIC-60/07).
+    fn ruler_menu(&mut self, response: &Response, scale: Scale) {
+        let pointer = response.interact_pointer_pos().or(response.hover_pos());
+        let at = pointer.map(|p| scale.f(p.x).round());
         let mut picked: Option<String> = None;
         let mut whole = false;
         let (mut scene_range, mut auto_pan) =

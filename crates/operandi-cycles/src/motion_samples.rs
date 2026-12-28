@@ -106,9 +106,10 @@ fn motion_from(mesh: &RenderMesh, picked: &[&RenderMesh], deformation: bool) -> 
         .map(|m| m.transform.unwrap_or(IDENTITY))
         .collect();
     let moves = transforms.windows(2).any(|w| w[0] != w[1]);
-    let same_points = picked
-        .iter()
-        .all(|m| m.positions.len() == mesh.positions.len());
+    let same_points = !mesh.section_cut
+        && picked
+            .iter()
+            .all(|m| !m.section_cut && m.positions.len() == mesh.positions.len());
     let reshapes = same_points && picked.windows(2).any(|w| w[0].positions != w[1].positions);
     MeshMotion {
         transforms: if moves { transforms } else { Vec::new() },

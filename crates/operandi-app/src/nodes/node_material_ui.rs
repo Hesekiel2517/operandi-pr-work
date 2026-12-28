@@ -237,19 +237,17 @@ impl Operandi {
         if let Some(name) = reset {
             m.overrides.remove(&name);
         }
-        ui.horizontal(|ui| {
-            if graph.materialx.is_some() {
-                ui.weak("MaterialX graph: renders in Cycles; the viewport shows its base colour");
-                return;
-            }
-            if ui
-                .button("Show Graph")
-                .on_hover_text("Open the graph read-only in the Node View panel")
-                .clicked()
-            {
-                self.open_graph_window(graph.id, Some(edited.id));
-            }
-        });
+        // The same way in as a double-click on the layer (NM-15).
+        if ui
+            .button("Show Graph")
+            .on_hover_text("Open the graph read-only in the Schematic")
+            .clicked()
+        {
+            self.open_graph_window(graph.id, Some(edited.id));
+        }
+        if graph.materialx.is_some() {
+            ui.weak("MaterialX graph: shows in the 3D view and in Cycles renders");
+        }
         continuing
     }
 
@@ -308,7 +306,7 @@ impl Operandi {
         // (node editor slice 1).
         if ui
             .button("Show Graph")
-            .on_hover_text("Open the graph read-only in its own window")
+            .on_hover_text("Open the graph read-only in the Schematic")
             .clicked()
         {
             self.open_graph_window(id, None);
@@ -789,14 +787,10 @@ pub(crate) fn graph_shown(tree: &ShaderTree, id: u64) -> Option<(StoredGraph, St
 
 fn materialx_view(g: &StoredGraph) -> Option<std::result::Result<StoredGraph, String>> {
     let mx = g.materialx.as_ref()?;
-    Some(
-        mx.document()
-            .and_then(|d| operandi_core::materialx::view::graph(&d, Some(&mx.material)))
-            .map(|material| StoredGraph {
-                material,
-                ..g.clone()
-            }),
-    )
+    Some(mx.shown().map(|material| StoredGraph {
+        material: (*material).clone(),
+        ..g.clone()
+    }))
 }
 
 #[cfg(test)]
