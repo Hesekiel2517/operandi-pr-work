@@ -22,6 +22,9 @@ use operandi_core::nodes::mtlx_graph::{self, GraphLevel, to_mtlx_place};
 const KEY: &str = "material-graph-add";
 const ROOT: &str = "Nodes";
 
+/// Nodes and the places they move to.
+type Moved = Vec<(String, [f32; 2])>;
+
 /// The output and the input of wire `id`.
 fn wire_ends(level: &GraphLevel, id: &str) -> Option<(PortRef, PortRef)> {
     let w = level.graph.wires.iter().find(|w| w.to.to_string() == id)?;
@@ -63,11 +66,7 @@ fn offers(w: &Wires, to: &AddTo) -> Result<Vec<Offer>, String> {
 /// Where a node `width` wide goes between the boxes of a wire's two ends,
 /// and the boxes that move right to make room for it. A wire running
 /// backwards gets it with nothing moved (NG-458).
-fn between(
-    model: &CanvasModel,
-    (from, to): (&str, &str),
-    width: f32,
-) -> Option<([f32; 2], Vec<(String, [f32; 2])>)> {
+fn between(model: &CanvasModel, (from, to): (&str, &str), width: f32) -> Option<([f32; 2], Moved)> {
     let rect = |key: &str| {
         let found = model.boxes.iter().find(|b| b.id.0 == key);
         found.map(|b| b.page_rect())
