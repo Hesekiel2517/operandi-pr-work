@@ -58,6 +58,7 @@ pub(crate) const VIEW3D: &[(&str, &str)] = &[
     ("operandi.view3d.showChecker", key::CHECKER),
     // An Operandi extra (Jason, 2026-12-22): the name map has none.
     ("operandi.view3d.showEdgeWeights", key::EDGE_WEIGHTS),
+    ("operandi.view3d.showOnionSkins", key::ONION_SKINS),
     ("view3d.sameAsActive", key::SAME_AS_ACTIVE),
     ("view3d.inactiveInvisible", key::INVISIBLE),
     ("view3d.projection", key::VIEW_TYPE),

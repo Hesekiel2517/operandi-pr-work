@@ -130,6 +130,7 @@ pub fn copy_tab(tab: Tab, from: &Settings, to: &mut Settings) {
             t.lights = f.lights;
             t.cameras = f.cameras;
             t.locators = f.locators;
+            t.onion_skins = f.onion_skins;
             t.meshes = f.meshes;
             t.grid = f.grid;
             t.backdrops = f.backdrops;

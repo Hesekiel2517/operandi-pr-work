@@ -1015,6 +1015,8 @@ mod obj_normals;
 mod offset_flatten_clean_spec;
 #[path = "one_point_polygon.rs"]
 mod one_point_polygon;
+#[path = "onion_skins.rs"]
+mod onion_skins;
 #[path = "packed_mesh.rs"]
 mod packed_mesh;
 #[path = "paint_identity.rs"]

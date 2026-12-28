@@ -32,6 +32,8 @@ mod edits;
 pub mod layer_commands;
 mod layer_edits;
 mod layers;
+pub mod onion;
+pub mod onion_commands;
 mod play;
 mod poses;
 
@@ -176,6 +178,9 @@ pub struct Actor {
     /// own switch (DA-06).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub driving_off: bool,
+    /// See-through copies at other times (OS-01).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onion: Option<onion::OnionSkin>,
 }
 
 impl Actor {
@@ -402,6 +407,15 @@ pub(crate) fn has_driven(scene: &Scene) -> bool {
     let actors = &scene.animation.actors.list;
     let mut actions = actors.iter().flat_map(|a| &a.actions);
     actions.any(|a| a.driven.is_some()) || actors.iter().any(|a| a.driving_off)
+}
+
+/// Whether an actor has onion skinning, or a marker belongs to an actor or
+/// action (scene-features/onion_skins.feature).
+pub(crate) fn has_onion(scene: &Scene) -> bool {
+    let actors = &scene.animation.actors;
+    let of_actor = |id| actors.actor(id).is_some() || actors.find_action(id).is_some();
+    let mut markers = scene.animation.markers.iter().filter_map(|m| m.owner);
+    actors.list.iter().any(|a| a.onion.is_some()) || markers.any(of_actor)
 }
 
 /// Saves a map by channel as a list (JSON keys are text).

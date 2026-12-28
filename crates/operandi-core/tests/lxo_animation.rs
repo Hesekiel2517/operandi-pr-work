@@ -1409,7 +1409,17 @@ fn actor_scene_keyed(
 ) -> File {
     let own = ["state", "Driver"];
     let names: Vec<&str> = PASS_NAMES.into_iter().chain(own).collect();
-    let mut f = File::new(&["Default"], &names);
+    actor_scene_named(&names, walk, playing, keys)
+}
+
+/// [`actor_scene_keyed`] in a file with the channel `names`.
+fn actor_scene_named(
+    names: &[&str],
+    walk: &[([u8; 4], Vec<u8>)],
+    playing: &[u32],
+    keys: &[([u8; 4], Vec<u8>)],
+) -> File {
+    let mut f = File::new(&["Default"], names);
     f.item("locator", "LocA", 1, &[]);
     transform(&mut f, 10, "translation", 1, 0, [9., 0., 0.], &[]);
     group(
@@ -1630,6 +1640,91 @@ fn driven_actions_come_in_with_their_drivers() {
     assert_eq!(driving(&scene(0.)), (Some(true), false));
     assert_eq!(driving(&scene(ON + ALL_OFF)), (Some(false), true));
     assert!(!on.report.omissions.keys().any(|k| k.contains("driven")));
+}
+
+/// AF-12, AF-13: an actor's onion skinning comes in, with the markers of
+/// the actor and its actions.
+#[test]
+fn onion_skinning_and_its_markers_come_in() {
+    use operandi_core::anim::actors::onion::{OnionSkin, SkinItems, SkinMode};
+    const CLIP: u32 = 62;
+    let words = |name: &str, value: &str| {
+        let mut d = Vec::new();
+        text(&mut d, name);
+        text(&mut d, value);
+        (*b"CHNS", d)
+    };
+    // Two times, then what isn't worked out.
+    let marker = |start: f64, end: f64| {
+        let mut d = Vec::new();
+        f32(&mut d, start);
+        f32(&mut d, end);
+        u32(&mut d, 7);
+        (*b"TMRK", d)
+    };
+    let own = [
+        "state",
+        "Driver",
+        "oskEnable",
+        "oskPre",
+        "oskStep",
+        "oskAlpha",
+        "oskDesatStep",
+        "oskLazyUpdate",
+    ];
+    let names: Vec<&str> = PASS_NAMES.into_iter().chain(own).collect();
+    let at = |name: &str| names.iter().position(|n| *n == name).unwrap() as u32;
+    let mut f = actor_scene_named(&names, &[], &[SCENE_LAYER], &[]);
+    let mut color = Vec::new();
+    text(&mut color, "oskColorPre");
+    u16(&mut color, 2);
+    u16(&mut color, 3);
+    for (c, x) in [("R", 1.), ("G", 0.25), ("B", 0.)] {
+        text(&mut color, c);
+        f32(&mut color, x);
+    }
+    let more = [
+        link("itemGroups", 1),
+        link("itemGroups", CLIP),
+        words("oskMode", "markers"),
+        words("oskModeMeshes", "sel"),
+        words("oskModeLocators", "all"),
+        (*b"CHNV", color),
+        float_channel(at("oskEnable"), 0.),
+        float_channel(at("oskPre"), 3.),
+        float_channel(at("oskStep"), 2.),
+        float_channel(at("oskAlpha"), 0.5),
+        float_channel(at("oskLazyUpdate"), 0.),
+        marker(0.5, 0.5),
+    ];
+    group(&mut f, "More", 31, "actor", &more);
+    let clip = [tag(b"ACPA", "Walk layer"), marker(1., 1.5)];
+    f.item("actionclip", "Nod", CLIP, &clip);
+    let scene = import(&f.bytes()).unwrap().scene;
+    let [hero, more] = &scene.animation.actors.list[..] else {
+        panic!("two actors");
+    };
+    assert_eq!(hero.onion, None);
+    let expected = OnionSkin {
+        enabled: false,
+        mode: SkinMode::Markers,
+        before: 3,
+        frame_step: 2,
+        color_before: [1., 0.25, 0.],
+        alpha: 0.5,
+        meshes: SkinItems::Selected,
+        locators: SkinItems::All,
+        lazy: false,
+        ..Default::default()
+    };
+    assert_eq!(more.onion, Some(expected));
+    let markers = scene.animation.markers.iter();
+    let read = markers.map(|m| (m.owner, m.time.seconds(), m.length.seconds()));
+    let action = more.actions[0].id;
+    assert_eq!(
+        Vec::from_iter(read),
+        [(Some(more.id), 0.5, 0.), (Some(action), 1., 0.5)]
+    );
 }
 
 fn numbers(id: &[u8; 4], list: &[u32]) -> ([u8; 4], Vec<u8>) {

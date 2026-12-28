@@ -25,6 +25,8 @@
 //!   lists the masked channels (AF-04).
 //! - A driven action's clip has a `state` channel and its drivers as
 //!   percentage user channels, keyed in the scene layer (AF-06).
+//! - Onion skinning is `osk*` channels on the actor's group (AF-12), and the
+//!   markers it can use are the group's and its clips' `TMRK` (AF-13).
 use super::Report;
 use super::actions::{Layer, Record};
 use super::anim_import::{keyable, layer_number, target};
@@ -36,10 +38,12 @@ use super::rig_import::Pieces;
 use super::user_channels::user_type;
 use crate::Scene;
 use crate::actors::{self, Action, Actor, Driven, Held, MAX_NAME, Mask, Pose};
+use crate::anim::actors::onion::{MOST_STEPS, OnionSkin, SkinItems, SkinMode};
 use crate::anim::curve_mix::LayerKind;
 use crate::anim_curve::{Curve, PlayAs};
-use crate::animation::{self, AnimChannel, ChannelKey};
+use crate::animation::{self, AnimChannel, ChannelKey, Marker};
 use crate::rig::{UserChannel, UserType};
+use crate::time_tick::Tick;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The group tag value that marks an actor.
@@ -66,6 +70,9 @@ const DRIVEN_STATE: &str = "state";
 /// AF-06: what its value says; it adds up.
 const DRIVEN_ON: u32 = 1;
 const ALL_DISABLED: u32 = 2;
+
+/// AF-12: the channel every group with onion skinning has.
+const ONION_MODE: &str = "oskMode";
 
 /// AF-01: a `group` item whose `GTYP` tag is `actor`.
 pub(super) fn is_actor(i: &RawItem) -> bool {
@@ -159,6 +166,8 @@ struct Read {
     base: BTreeMap<ChannelKey, f64>,
     /// The driven actions' drivers and their keys.
     drivers: Vec<(UserChannel, Option<Curve>)>,
+    /// The actors' and actions' time markers: whose, start and end.
+    markers: Vec<(u64, [f64; 2])>,
 }
 
 /// One action's values (AF-05, AF-07).
@@ -339,6 +348,74 @@ fn driving(scene: &Scene, file: &File<'_>, clip: &RawItem, id: u64, out: &mut Re
     Some(state)
 }
 
+/// AF-12: the group's onion skinning; `None` when it has none. What the
+/// file leaves out, or has out of range, is as in a new one.
+fn onion(raw: &RawItem) -> Option<OnionSkin> {
+    let mode = word(raw, ONION_MODE)?;
+    let start = OnionSkin::default();
+    let number = |name: &str| match raw.channels.get(name) {
+        Some(Value::Number(n)) if n.is_finite() => Some(*n),
+        _ => None,
+    };
+    let flag = |name, start| number(name).map_or(start, |n| n != 0.);
+    let share = |name: &str, start| number(name).map_or(start, |n| n.clamp(0., 1.));
+    let steps = |name, start| {
+        let most = f64::from(MOST_STEPS);
+        number(name).map_or(start, |n| n.round().clamp(0., most) as u32)
+    };
+    let color = |name: &str, start: [f64; 3]| {
+        let [r, g, b] = start;
+        let part = |part, start| share(&format!("{name}.{part}"), start);
+        [part("R", r), part("G", g), part("B", b)]
+    };
+    let items = |name, start| match word(raw, name) {
+        Some("sel") => SkinItems::Selected,
+        Some("all") => SkinItems::All,
+        // The one choice that is left.
+        Some(_) => SkinItems::None,
+        None => start,
+    };
+    let modes = SkinMode::NAMES.iter().find(|n| n.0 == mode);
+    let step = number("oskStep").map(|n| n.round().clamp(1., f64::from(u32::MAX)) as u32);
+    Some(OnionSkin {
+        enabled: flag("oskEnable", start.enabled),
+        mode: modes.map_or(start.mode, |n| n.1),
+        before: steps("oskPre", start.before),
+        after: steps("oskPost", start.after),
+        frame_step: step.unwrap_or(start.frame_step),
+        color_before: color("oskColorPre", start.color_before),
+        color_after: color("oskColorPost", start.color_after),
+        alpha: share("oskAlpha", start.alpha),
+        alpha_step: share("oskAlphaStep", start.alpha_step),
+        grey_step: share("oskDesatStep", start.grey_step),
+        meshes: items("oskModeMeshes", start.meshes),
+        locators: items("oskModeLocators", start.locators),
+        lazy: flag("oskLazyUpdate", start.lazy),
+    })
+}
+
+/// The text channel `name` of `raw`.
+fn word<'a>(raw: &'a RawItem, name: &str) -> Option<&'a str> {
+    match raw.channels.get(name)? {
+        Value::Text(t) => Some(t),
+        Value::Number(_) => None,
+    }
+}
+
+/// AF-13: the markers read, on the frames nearest to them.
+fn add_markers(scene: &mut Scene, markers: Vec<(u64, [f64; 2])>) {
+    let rate = scene.time.rate;
+    let list = &mut scene.animation.markers;
+    let mut id = list.iter().map(|m| m.id).max().unwrap_or(0);
+    for (owner, times) in markers {
+        let [from, to] = times.map(|t| animation::nearest_frame(rate, Tick::from_seconds(t)));
+        id += 1;
+        let mut marker = Marker::plain(id, from, Some(owner));
+        marker.length = (to - from).max(Tick::ZERO);
+        list.push(marker);
+    }
+}
+
 /// One actor with its actions.
 fn actor(
     scene: &Scene,
@@ -358,7 +435,10 @@ fn actor(
         poses: Vec::new(),
         active_pose: None,
         driving_off: false,
+        onion: onion(raw),
     };
+    out.markers
+        .extend(raw.markers.iter().map(|m| (actor.id, *m)));
     members(scene, file, raw, &mut actor, left);
     let edit = &file.extras.actions.edit;
     let scene_layer = file.extras.actions.scene.id;
@@ -394,6 +474,7 @@ fn actor(
             }
             None => left.without_values += 1,
         }
+        out.markers.extend(clip.markers.iter().map(|m| (id, *m)));
         if let Some(state) = driving(scene, file, clip, id, out) {
             action.driven = Some(Driven {
                 off: state & DRIVEN_ON == 0,
@@ -440,6 +521,7 @@ pub(super) fn apply(
         ids: BTreeMap::new(),
         base: BTreeMap::new(),
         drivers: Vec::new(),
+        markers: Vec::new(),
     };
     let mut next = scene.next_id;
     let mut take_id = || {
@@ -479,6 +561,7 @@ pub(super) fn apply(
         scene.animation.rig.user.push(driver);
     }
     actors::bring_in(scene, read.actors, current);
+    add_markers(scene, read.markers);
     report
         .notes
         .push(format!("{count} actors imported with {actions} actions"));

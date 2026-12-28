@@ -1,6 +1,7 @@
 //! The edits of actors and actions, each one undo step (AA-51). What plays
 //! changes only through `play::change`.
 use super::driven::{copy_drivers, drop_drivers};
+use super::onion::{copy_markers, drop_markers};
 use super::{Action, Actor, Actors, Held, MAX_NAME, change, keep_edits};
 use crate::anim_curve::PlayAs;
 use crate::animation::{self, ChannelKey};
@@ -206,6 +207,7 @@ impl Editor {
                 poses: Vec::new(),
                 active_pose: None,
                 driving_off: false,
+                onion: None,
             });
             actors.current = Some(id);
             Ok(id)
@@ -237,6 +239,7 @@ impl Editor {
                 Ok(())
             })?;
             drop_drivers(s, &actions);
+            drop_markers(s, &[&[id][..], &actions].concat());
             Ok(())
         })
     }
@@ -384,6 +387,7 @@ impl Editor {
             copy.driven = source.driven;
             let from = s.animation.clone();
             copy_drivers(s, &from, id, new);
+            copy_markers(s, &from.markers, (id, new));
             change(s, |a| {
                 let actor = a.actor_mut(actor)?;
                 copy.name = actor.free_action_name(&name, None);
@@ -466,6 +470,7 @@ impl Editor {
                 Ok(())
             })?;
             drop_drivers(s, &[id]);
+            drop_markers(s, &[id]);
             Ok(())
         })
     }

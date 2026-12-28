@@ -1,6 +1,6 @@
 //! The Actors, Actions and Poses row under the timeline (AA-50): for each, a menu
 //! button and a list to pick the current one, plus Key Actor. The Poses
-//! part is in `actor_poses_bar.rs`, the active action's layers in
+//! part is in `actor_poses_bar.rs`, Onion Skins in `onion_skins_bar.rs`, the active action's layers in
 //! `action_layers_bar.rs`. It shows in
 //! the Animate layout, and in any layout once the scene has an actor.
 //!
@@ -60,6 +60,8 @@ pub(super) enum Ask {
 #[derive(Default)]
 pub(crate) struct ActorsUi {
     dialog: Option<(Ask, form::Dialog)>,
+    /// The Onion Skins popover (onion_skins_bar.rs).
+    pub(super) onion: super::onion_skins_bar::OnionPopover,
 }
 
 impl ActorsUi {
@@ -141,6 +143,8 @@ impl Operandi {
             self.layers_button(ui, current, &mut todo);
             ui.separator();
             self.poses_row(ui, current, &mut todo);
+            ui.separator();
+            self.onion_button(ui, current);
         });
         match todo {
             Some(Do::Run(line)) => self.execute(&line),
@@ -337,10 +341,11 @@ impl Operandi {
         })
     }
 
-    /// One frame of the row's dialog, and Auto Fit's file
+    /// One frame of the row's dialog, and the preferences' file
     /// (settings/action_preferences.rs).
     pub(crate) fn actors_dialog(&mut self, ctx: &Context) {
-        self.keep_auto_fit();
+        self.keep_action_preferences();
+        self.onion_popover(ctx);
         let Some((ask, mut form)) = self.actors_ui.dialog.take() else {
             return;
         };

@@ -339,7 +339,25 @@ pub struct Marker {
     pub frame_limits: bool,
 }
 
+/// The colour a new marker has.
+const MARKER_COLOR: [f32; 3] = [0.95, 0.75, 0.2];
+
 impl Marker {
+    /// A new marker, as Add Marker makes it.
+    pub(crate) fn plain(id: u64, time: Tick, owner: Option<u64>) -> Self {
+        Marker {
+            id,
+            time,
+            length: Tick::ZERO,
+            owner,
+            label: String::new(),
+            show_label: false,
+            shape: Default::default(),
+            color: MARKER_COLOR,
+            frame_limits: false,
+        }
+    }
+
     pub fn end(&self) -> Tick {
         self.time + self.length
     }
