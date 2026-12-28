@@ -376,8 +376,9 @@ fn put_exposed(table: &mut Table, keys: Vec<String>) {
 }
 
 /// NG-296: the chain changed, so it is laid out again.
-fn relayout(table: &mut Table) {
+pub fn relayout(table: &mut Table) {
     table.remove("layout");
+    table.remove("elbows");
 }
 
 /// Moves the layer in `slot` to place `to` (0 is first; a place past the
@@ -516,11 +517,46 @@ pub fn set_place(table: &mut Table, key: &str, at: [f32; 2]) {
     table.insert("layout".into(), Value::Table(layout));
 }
 
-/// Node `key`'s saved place.
-pub fn place(table: &Table, key: &str) -> Option<[f32; 2]> {
-    let xy = table.get("layout")?.as_table()?.get(key)?.as_array()?;
+/// The name wire `w`'s elbows are saved under: its two ends (NG-135c).
+pub fn elbow_key(w: &PresetWire) -> String {
+    format!("{}|{}>{}|{}", w.from, w.port, w.to, w.port)
+}
+
+/// Keeps wire `key`'s elbows, in page units; none clears them.
+pub fn set_elbows(table: &mut Table, key: &str, points: &[[f32; 2]]) {
+    let saved = table.get("elbows").and_then(|v| v.as_table());
+    let mut all = saved.cloned().unwrap_or_default();
+    if points.is_empty() {
+        all.remove(key);
+    } else {
+        let xy =
+            |p: &[f32; 2]| Value::Array(p.iter().map(|v| f64::from(v.round()).into()).collect());
+        all.insert(key.into(), Value::Array(points.iter().map(xy).collect()));
+    }
+    if all.is_empty() {
+        table.remove("elbows");
+    } else {
+        table.insert("elbows".into(), Value::Table(all));
+    }
+}
+
+/// Wire `key`'s saved elbows.
+pub fn elbows(table: &Table, key: &str) -> Vec<[f32; 2]> {
+    let saved = table.get("elbows").and_then(|v| v.as_table());
+    let points = saved.and_then(|t| t.get(key)).and_then(|v| v.as_array());
+    points.into_iter().flatten().filter_map(pair).collect()
+}
+
+/// An `[x, y]` as written.
+fn pair(v: &Value) -> Option<[f32; 2]> {
+    let xy = v.as_array()?;
     let n = |v: &Value| v.as_float().or_else(|| v.as_integer().map(|i| i as f64));
     Some([n(xy.first()?)? as f32, n(xy.get(1)?)? as f32])
+}
+
+/// Node `key`'s saved place.
+pub fn place(table: &Table, key: &str) -> Option<[f32; 2]> {
+    pair(table.get("layout")?.as_table()?.get(key)?)
 }
 
 #[cfg(test)]

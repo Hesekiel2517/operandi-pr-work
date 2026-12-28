@@ -489,6 +489,7 @@ impl Operandi {
             "scene_new" => {
                 let discarded = self.dirty_exactly();
                 self.initialize_new_document();
+                self.views_to_home();
                 if args.get("empty_mesh").and_then(serde_json::Value::as_bool) == Some(false) {
                     self.editor.scene = Scene::default();
                     self.saved = self.editor.scene.clone();
