@@ -30,8 +30,7 @@ meshes that exceed the viewport's memory budget appear as boxes or are
 hidden. Under **Advanced**, **Limit Card Memory** defaults to **Auto**.
 Hover over the setting to see the current Auto limit in GB when available.
 Choose **Manual** to enter a **Card Memory Limit** in GB. Use **0 GB** in
-Manual mode to use the driver's budget. See [Large scenes in the
-viewport](../interface/window.md) for how the budget works and when items return.
+Manual mode to use the driver's budget. See [Big scenes](../interface/big-scenes.md).
 
 **Viewport Fit Factor**, also on the **Display** page, sets how much room
 **Fit** leaves around what it frames: 1 is snug, 1.5 is where it starts.
@@ -39,7 +38,7 @@ viewport](../interface/window.md) for how the budget works and when items return
 ### Grid and Work Plane
 
 **Input > Grid and Work Plane** has two groups. **Grid and Work Plane
-Settings** in the [Work Plane panel](../interface/window.md) opens it too.
+Settings** in the [Work Plane panel](../interface/work-plane.md#settings) opens it too.
 
 | Setting | What it does |
 |---|---|
@@ -236,6 +235,16 @@ interface. **Save to Scheme…**,
 
 In **Steel**, **Selection** and **Selection Fill** follow **Accent**, so
 selected parts are blue until you pick a color of your own for them.
+
+Two sections color the weights you see on a mesh:
+
+- **Falloff Range** is for falloffs. **Cool** is where the falloff has no
+  effect, **Warm** where it has full effect. Until you change them, **Cool**
+  leaves each mesh its own color (the swatch, and the dots in wireframe
+  views, show the **Solid** color) and **Warm** follows **Selection**.
+  **Hazy Gray** and **Pewter** set their own pair.
+- **Weight Maps** is for weight maps: **Zero**, **Positive** (a weight of
+  100%) and **Negative** (-100%). They start grey-green, red and blue.
 
 **Lit Button Transparency** sets how see-through the accent color is on
 buttons that are on, so their icons stand out. It starts at 25%. At 0% a lit

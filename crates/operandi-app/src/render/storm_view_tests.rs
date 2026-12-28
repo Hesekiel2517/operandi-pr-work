@@ -85,6 +85,7 @@ fn frames_until(
 }
 
 /// Where the text containing `needle` was drawn this frame.
+#[cfg(unix)]
 fn text_rect(out: &egui::FullOutput, needle: &str) -> Option<egui::Rect> {
     fn find(shape: &egui::Shape, needle: &str) -> Option<egui::Rect> {
         match shape {
@@ -593,7 +594,8 @@ fn render_exports_include_automatic_and_manual_card_memory_unloads() {
         display: std::sync::Arc::new(app.editor.scene.clone()),
     }
     .snapshot()
-    .unwrap();
+    .unwrap()
+    .0;
     for id in [auto, manual] {
         assert!(
             final_meshes

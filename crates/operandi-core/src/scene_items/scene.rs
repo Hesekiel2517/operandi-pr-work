@@ -390,6 +390,9 @@ pub struct ItemData {
     /// empty. Native version 72.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub splats: Option<Box<crate::splat_item::SplatItem>>,
+    /// Set for a Section Cut (section_cut.rs); its mesh stays empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section_cut: Option<Box<crate::scene_items::section_cut::SectionCut>>,
     /// A Mesh Instance (mesh_instance.rs): the mesh item whose mesh this
     /// one shows and shares. Native version 51.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -466,6 +469,7 @@ impl Default for ItemData {
             kit: None,
             volume: None,
             splats: None,
+            section_cut: None,
             instance_of: None,
             multires: None,
             replicator: None,
@@ -746,6 +750,11 @@ pub struct Scene {
     /// current time (physics_shown.rs). Never saved and never compared.
     #[serde(skip)]
     pub body_shapes: crate::physics::physics_shown::BodyShapes,
+    /// The wake each Water force's floating bodies make at the current
+    /// time (physics_shown.rs), which the Ocean op shows. Never saved and
+    /// never compared.
+    #[serde(skip)]
+    pub water_wakes: crate::physics::physics_shown::WaterWakes,
     /// The written `.vdb` file of each simulated Smoke Domain at the
     /// current time (physics_smoke.rs). Never saved and never compared.
     #[serde(skip)]
@@ -759,11 +768,6 @@ pub struct Scene {
     /// (physics_motion.rs). Never saved and never compared.
     #[serde(skip)]
     pub physics_motion: crate::physics_motion::PhysicsMotion,
-    /// Saved MaterialX graphs in force where the layers now render
-    /// differently (materialx/saved.rs, stage 4). Not saved as such: a
-    /// save writes the graphs themselves.
-    #[serde(skip)]
-    pub material_pins: crate::materialx::saved::Pins,
     /// An imported LXO's records Operandi has no item for (plug-in
     /// materials and settings), kept for kits (lxo/kept.rs). Saved only
     /// when there are any.
@@ -820,10 +824,10 @@ impl Default for Scene {
             particle_points: Default::default(),
             cloth_points: Default::default(),
             body_shapes: Default::default(),
+            water_wakes: Default::default(),
             smoke_files: Default::default(),
             physics_shown: Default::default(),
             physics_motion: Default::default(),
-            material_pins: Default::default(),
             lxo_kept: Default::default(),
             kit_data: Default::default(),
         }
@@ -841,9 +845,10 @@ impl Scene {
         }
     }
     pub fn active(&self) -> Option<&Item> {
-        self.items
-            .iter()
-            .find(|i| Some(i.id) == self.selection.item)
+        // Through the id map, not a walk of the list: the tool handles ask
+        // this many times for every pointer position, and on a scene of
+        // thousands of items the walk was most of that cost.
+        self.item(self.selection.item?)
     }
     pub fn active_mut(&mut self) -> Option<&mut Item> {
         // Found by reading, then borrowed alone: the item list notes
@@ -1112,6 +1117,12 @@ impl Scene {
                     .any(|o| !crate::splat_stack::takes_op(o.kind.type_id()))
             }) {
                 return Err(crate::splat_stack::NOT_A_DEFORMER.into());
+            }
+        }
+        if let Some(cut) = &i.section_cut {
+            cut.validate()?;
+            if !i.mesh.vertices.is_empty() {
+                return Err("A Section Cut holds no mesh".into());
             }
         }
         if let Some(splats) = &i.splats {

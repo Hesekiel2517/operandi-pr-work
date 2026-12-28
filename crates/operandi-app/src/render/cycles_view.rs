@@ -31,6 +31,10 @@ pub(crate) const COMMAND: &str = "operandi.view.cycles";
 /// The key's command: off, full, plain materials, off (SC-AUDIT-4).
 pub(crate) const STEP_ACTION: &str = "Ray-Traced View";
 const PERSPECTIVE_ONLY: &str = "Cycles viewport preview needs a Perspective view";
+const PREPARING: &str = "Cycles is preparing the viewport preview…";
+const FIRST_START: &str = "Cycles is preparing the viewport preview… The first start on a Mac, or the first after an update, can take a few minutes.";
+// A usual first picture arrives sooner than this, even in a heavy scene.
+const LONG_WAIT: Duration = Duration::from_secs(5);
 /// Status text in a Cycles, Storm or other live view.
 const STATUS_INSET: f32 = 10.;
 pub(crate) const STATUS_FONT_SIZE: f32 = 12.;
@@ -117,8 +121,18 @@ impl ViewRequest {
             && self.preview.height == next.preview.height
     }
 
+    #[cfg(test)]
     fn settings(&self, scene: &Scene) -> operandi_cycles::Settings {
-        let mut settings = self.preview.settings(scene);
+        self.settings_lit(scene, &operandi_cycles::SceneLighting::of(scene))
+    }
+
+    /// Cycles settings, with `scene`'s lighting worked out earlier.
+    fn settings_lit(
+        &self,
+        scene: &Scene,
+        lighting: &operandi_cycles::SceneLighting,
+    ) -> operandi_cycles::Settings {
+        let mut settings = self.preview.settings_lit(scene, lighting);
         self.quality.apply(&mut settings);
         if self.plain {
             plain::plain_light(&mut settings);
@@ -338,17 +352,39 @@ impl CyclesView {
         self.note = Some(note);
     }
 
-    fn scene_serial(&mut self, scene: &Scene) -> u64 {
-        if self.last_scene.as_ref().is_none_or(|old| {
-            old.items.stamp() != scene.items.stamp()
+    /// The number of the scene's current look: a new one after each change
+    /// the picture shows. While a brush stroke goes on (`painting`) it
+    /// stays, and the stroke counts once it ends.
+    fn scene_serial(&mut self, scene: &Scene, painting: bool) -> u64 {
+        if painting && self.last_scene.is_some() {
+            return self.scene_serial;
+        }
+        let same_stamp = self
+            .last_scene
+            .as_ref()
+            .is_some_and(|old| old.items.stamp() == scene.items.stamp());
+        // A new stamp only says the items may have changed: the idle packer
+        // takes one when it keeps a mesh open. Equal items restart nothing.
+        let changed = self.last_scene.as_ref().is_none_or(|old| {
+            old.items != scene.items
                 || old.time != scene.time
                 || old.animation != scene.animation
                 || preview::render_settings_differ(old, scene)
-        }) {
-            self.last_scene = Some(scene.clone());
+        });
+        if changed {
             self.scene_serial += 1;
         }
+        if changed || !same_stamp {
+            self.last_scene = Some(scene.clone());
+        }
         self.scene_serial
+    }
+
+    /// How long the view has waited for its first picture ever; `None` once
+    /// it has shown one.
+    fn first_wait(&self, now: Instant) -> Option<Duration> {
+        let sent = self.sent.first().filter(|_| self.pictured_job == 0)?;
+        Some(now.saturating_duration_since(sent.sent_at))
     }
 
     /// Shows plain or full materials. The pictures of the other kind go,
@@ -428,6 +464,7 @@ impl CyclesView {
     fn start(
         &mut self,
         editor: &operandi_core::Editor,
+        files: &mut crate::painted_files::PaintedFiles,
         (request, block, fixed): (ViewRequest, u32, bool),
         ctx: &egui::Context,
     ) {
@@ -436,6 +473,8 @@ impl CyclesView {
             let mut scene = editor.evaluated(Purpose::Final).into_owned();
             if request.plain {
                 scene = plain::plain_scene(&scene);
+            } else if let Err(e) = files.name_in(editor, &mut scene) {
+                crate::log_ring::log_line!("Cycles view: {e}");
             }
             self.evaluated = Some((serial, Arc::new(scene)));
         }
@@ -717,6 +756,7 @@ impl Operandi {
         pixels: [u32; 2],
     ) -> Option<ViewportPicture> {
         let primitive_preview = self.primitive_live_item(&self.editor.scene).is_some();
+        let painting = self.paint_stroke_running();
         let cycles = self
             .storm_views
             .cycles
@@ -757,13 +797,20 @@ impl Operandi {
                 render_subdivision: false,
                 only_selected: false,
                 only_visible: true,
-                scene_serial: cycles.scene_serial(scene),
+                scene_serial: cycles.scene_serial(scene, painting),
             },
         };
         cycles.update_request(request, now);
         cycles.take_picture(ctx, now);
         if let Some(job) = cycles.ready(now, ctx) {
-            cycles.start(&self.editor, job, ctx);
+            cycles.start(&self.editor, &mut self.painting.files, job, ctx);
+        }
+        if let Some(left) = cycles
+            .first_wait(now)
+            .and_then(|waited| LONG_WAIT.checked_sub(waited))
+        {
+            // Nothing else redraws the view when the longer note is due.
+            ctx.request_repaint_after(left);
         }
         cycles.displayed_picture()
     }
@@ -821,7 +868,7 @@ impl Operandi {
             cycles
                 .picture
                 .is_none()
-                .then_some("Cycles is preparing the viewport preview…")
+                .then(|| preparing_text(cycles.first_wait(Instant::now())))
         });
         if let Some(text) = text {
             let painter = ui.painter_at(rect);
@@ -837,6 +884,18 @@ impl Operandi {
                 ui.visuals().text_color(),
             );
         }
+    }
+}
+
+/// The note while there is no picture, `waited` into the first one. Before
+/// an app's first Cycles picture macOS prepares Cycles' graphics card code
+/// (minutes, once per app, Cycles or macOS version); the other systems' code
+/// ships ready-made.
+fn preparing_text(waited: Option<Duration>) -> &'static str {
+    if cfg!(target_os = "macos") && waited.is_some_and(|waited| waited >= LONG_WAIT) {
+        FIRST_START
+    } else {
+        PREPARING
     }
 }
 
@@ -1174,6 +1233,48 @@ mod tests {
     }
 
     #[test]
+    fn cycles_view_restarts_for_changed_items_only() {
+        let mut app = app();
+        let mut cycles = CyclesView::new(1);
+        let scene = &mut app.editor.scene;
+        let first = cycles.scene_serial(scene, false);
+        let stamp = scene.items.stamp();
+        scene.items[0].mesh.keep_open();
+        assert_ne!(scene.items.stamp(), stamp, "a new stamp, the same items");
+        assert_eq!(cycles.scene_serial(scene, false), first);
+        scene.items[0].visible = !scene.items[0].visible;
+        assert_eq!(cycles.scene_serial(scene, false), first + 1);
+        assert_eq!(cycles.scene_serial(scene, false), first + 1);
+    }
+
+    #[test]
+    fn cycles_view_restarts_once_a_brush_stroke_ends() {
+        let mut app = app();
+        app.execute("operandi.paint.addTexture kind:color resolution:64 color:0,0,1");
+        let mut cycles = CyclesView::new(1);
+        let scene = &mut app.editor.scene;
+        let first = cycles.scene_serial(scene, false);
+        // A stroke leaves new pixels under the same image.
+        let pixels = scene.paint.buffers.values_mut().next().unwrap();
+        *pixels = Arc::new(operandi_core::paint::pixels::PaintImage::clone(pixels));
+        assert_eq!(cycles.scene_serial(scene, true), first);
+        assert_eq!(cycles.scene_serial(scene, false), first + 1);
+    }
+
+    #[test]
+    fn cycles_view_explains_a_long_first_start() {
+        let short = Some(LONG_WAIT - Duration::from_millis(1));
+        assert_eq!(preparing_text(None), PREPARING);
+        assert_eq!(preparing_text(short), PREPARING);
+        let long = if cfg!(target_os = "macos") {
+            FIRST_START
+        } else {
+            PREPARING
+        };
+        assert_eq!(preparing_text(Some(LONG_WAIT)), long);
+    }
+
+    #[test]
     fn cycles_view_settings_reach_the_live_session() {
         let mut app = app();
         enable_test_view(&mut app);
@@ -1333,9 +1434,19 @@ mod tests {
         let (sessions, first) = report(&app);
         assert_eq!(sessions, 1);
         assert!(first.denoised);
+        let exports = |app: &Operandi| {
+            let cycles = app.storm_views.cycles.as_ref().unwrap();
+            cycles.worker.as_ref().unwrap().exports()
+        };
+        assert_eq!(exports(&app), 1);
 
         app.camera.yaw += 0.3;
         converge(&mut app);
+        // Neither a camera move nor a new stamp on the same items (the idle
+        // packer keeping a mesh open) exports the scene again.
+        app.editor.scene.items[0].mesh.keep_open();
+        converge(&mut app);
+        assert_eq!(exports(&app), 1);
         app.execute("operandi.view.cyclesSettings denoise:false");
         converge(&mut app);
         let (sessions, last) = report(&app);

@@ -476,8 +476,6 @@ fn row_field(
 ) -> Option<tf::Field<BrushSettings>> {
     use operandi_core::sculpt::MoveMode;
     let adaptive = p.offset_mode == OffsetMode::Adaptive;
-    // Attenuate relabels the shared fields (SCT-45).
-    let attenuate = brush == SculptBrush::Attenuate;
     // Move follows the pointer instead of laying dabs (SC-123, SCQ-01).
     let grab = brush.kind() == operandi_core::sculpt::BrushKind::Grab;
     let grab_why = "Move follows the pointer; Offset Amount scales how far (provisional, SCQ-01)";
@@ -536,7 +534,7 @@ fn row_field(
                 "Offset Mode is Adaptive: Offset Amount sets the strength"
             },
         ),
-        Row::OffsetAmount => offset_amount_field(brush, grab || adaptive),
+        Row::OffsetAmount => offset_amount_field(brush, p),
         Row::NormalizeWeights => tf::check(
             "weight_normalize",
             "Normalize Weights",
@@ -546,13 +544,7 @@ fn row_field(
         .tip("With several weight maps, lower the others so a point's total stays at 100 %"),
         Row::Level => pct("sculpt_level", "Level", |p| p.level, |p, v| p.level = v)
             .tip("How high Clay builds, as a percentage of the brush radius"),
-        Row::SmoothAmount => pct(
-            "sculpt_smooth_amount",
-            if attenuate { "Smooth" } else { "Smooth Amount" },
-            |p| p.smooth_amount,
-            |p, v| p.smooth_amount = v,
-        )
-        .tip("How strongly Shift (or Uniform) smooths"),
+        Row::SmoothAmount => smooth_amount_field(brush, p),
         Row::SmoothMode => smooth_mode_field(ctx),
         Row::NormalMode => {
             normal_mode_field(brush).enabled_if(!grab, "Move doesn't use a direction")
@@ -626,10 +618,39 @@ fn sculpt_mode_field(foundation: bool) -> tf::Field<BrushSettings> {
     }
 }
 
-/// Offset Amount, relabelled per brush (SCT-45, VMT); `amount_rules`
-/// when the amount sets the strength whatever Offset Mode says (Move, or
-/// Adaptive).
-fn offset_amount_field(brush: SculptBrush, amount_rules: bool) -> tf::Field<BrushSettings> {
+/// Why `brush` doesn't use Offset Amount with the settings `p`, or `None`
+/// when it does. The panel greys the field and a middle-drag leaves it
+/// alone for the same reason.
+fn offset_amount_unused(brush: SculptBrush, p: &BrushSettings) -> Option<&'static str> {
+    match brush {
+        // SF-17.
+        SculptBrush::Smooth => {
+            Some("Smooth always works at full strength. Drag over an area again to smooth it more")
+        }
+        SculptBrush::VmErase => Some("Erase always clears the weight completely"),
+        // Move follows the pointer whatever Offset Mode says.
+        SculptBrush::Move => None,
+        _ => (p.offset_mode == OffsetMode::Absolute
+            && toolbox_rows(brush).0.contains(&Row::OffsetMode))
+        .then_some("Offset Mode is Absolute: Offset Distance sets the strength"),
+    }
+}
+
+/// Why `brush` doesn't use Smooth Amount with the settings `p`, or `None`
+/// when it does: only Low Pressure and Uniform read it, never Shift
+/// (SF-19).
+fn smooth_amount_unused(brush: SculptBrush, p: &BrushSettings) -> Option<&'static str> {
+    if !toolbox_rows(brush).0.contains(&Row::SmoothMode) {
+        return Some("Only Shift smooths with this brush, and it always works at full strength");
+    }
+    (p.smooth_mode == SmoothMode::ShiftKey).then_some(
+        "Smooth Mode is Shift Key: Shift always smooths at full strength. \
+         Low Pressure and Uniform use this amount",
+    )
+}
+
+/// Offset Amount, relabelled per brush (SCT-45, VMT).
+fn offset_amount_field(brush: SculptBrush, p: &BrushSettings) -> tf::Field<BrushSettings> {
     let label = match brush {
         SculptBrush::Attenuate => "Amount",
         SculptBrush::VmPaint => "Paint Value",
@@ -639,11 +660,10 @@ fn offset_amount_field(brush: SculptBrush, amount_rules: bool) -> tf::Field<Brus
         _ => "Offset Amount",
     };
     let tip = match brush {
-        SculptBrush::Smooth => "How strongly each dab smooths. Ctrl: keep volume",
         SculptBrush::Move => "How closely the grabbed points follow the pointer",
         _ => "Strength as a percentage of the brush size. Middle-drag in the viewport to change it",
     };
-    let shows_mode = toolbox_rows(brush).0.contains(&Row::OffsetMode);
+    let unused = offset_amount_unused(brush, p);
     pct(
         "sculpt_offset_amount",
         label,
@@ -651,10 +671,27 @@ fn offset_amount_field(brush: SculptBrush, amount_rules: bool) -> tf::Field<Brus
         |p, v| p.offset_amount = v,
     )
     .tip(tip)
-    .enabled_if(
-        amount_rules || !shows_mode,
-        "Offset Mode is Absolute: Offset Distance sets the strength",
+    .enabled_if(unused.is_none(), unused.unwrap_or_default())
+}
+
+/// Smooth Amount (SC-61), relabelled on Attenuate (SCT-45).
+fn smooth_amount_field(brush: SculptBrush, p: &BrushSettings) -> tf::Field<BrushSettings> {
+    let label = match brush {
+        SculptBrush::Attenuate => "Smooth",
+        _ => "Smooth Amount",
+    };
+    let unused = smooth_amount_unused(brush, p);
+    pct(
+        "sculpt_smooth_amount",
+        label,
+        |p| p.smooth_amount,
+        |p, v| p.smooth_amount = v,
     )
+    .tip(
+        "How strongly Uniform smooths, and light pen strokes with Low Pressure. \
+         Shift always smooths at full strength",
+    )
+    .enabled_if(unused.is_none(), unused.unwrap_or_default())
 }
 
 /// Smooth Mode (SI-15); Low Pressure greys without a tablet.
@@ -1118,8 +1155,12 @@ impl Operandi {
     }
 
     fn sculpt_hint(&self, brush: SculptBrush) -> String {
+        let strength = match offset_amount_unused(brush, self.sculpt.settings.brush(brush)) {
+            Some(_) => "",
+            None => " · Middle-drag: strength",
+        };
         format!(
-            "{} · Drag on a mesh: sculpt · Ctrl: {} · Shift: smooth · Right-drag: size · Middle-drag: strength",
+            "{} · Drag on a mesh: sculpt · Ctrl: {} · Shift: smooth · Right-drag: size{strength}",
             title(brush),
             brush.ctrl_effect()
         )
@@ -1850,11 +1891,17 @@ impl Operandi {
         input::GestureKind::SculptSize { start }
     }
 
-    /// A middle press with a brush active: change its strength (SC-23).
+    /// A middle press with a brush active: change its strength (SC-23), or
+    /// say why there's none to change.
     pub(crate) fn begin_sculpt_strength(&mut self, p: Pos2) -> input::GestureKind {
-        let Some(start) = self.sculpt.active().map(|(_, s)| s.offset_amount) else {
+        let Some((brush, settings)) = self.sculpt.active() else {
             return input::GestureKind::Blocked;
         };
+        if let Some(why) = offset_amount_unused(brush, settings) {
+            self.status = why.into();
+            return input::GestureKind::Blocked;
+        }
+        let start = settings.offset_amount;
         self.sculpt.adjust_at = Some(p);
         input::GestureKind::SculptStrength { start }
     }

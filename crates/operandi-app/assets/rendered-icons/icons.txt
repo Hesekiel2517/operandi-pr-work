@@ -78,6 +78,7 @@ axis-drill AxisDrill
 axis-slice AxisSlice
 backdrop Backdrop
 background-multires BackgroundMultires
+badge-unit BadgeUnit
 bake-curvature BakeCurvature
 bake-keys BakeKeys
 bake-thickness BakeThickness
@@ -101,6 +102,9 @@ bspline-replica BsplineReplica
 bspline-transform BsplineTransform
 bug Bug
 build-skeleton BuildSkeleton
+cable-geometry CableGeometry
+cable-grow CableGrow
+cable-sim CableSim
 cage-deformer CageDeformer
 camera Camera
 center-all CenterAll
@@ -246,6 +250,7 @@ freeze Freeze
 geometry-to-brush GeometryToBrush
 graph-editor GraphEditor
 ground-align GroundAlign
+grow-strands GrowStrands
 guide-fit GuideFit
 guide-mirror-lr GuideMirrorLr
 guide-mirror-rl GuideMirrorRl
@@ -300,6 +305,9 @@ item-list-curve-generator ListCurveGenerator
 item-list-cylinder-light ListCylinderLight
 item-list-directional-light ListDirectionalLight
 item-list-dome-light ListDomeLight
+item-list-dynamics-constraint ListDynamicsConstraint
+item-list-dynamics-force ListDynamicsForce
+item-list-dynamics-solver ListDynamicsSolver
 item-list-effector ListEffector
 item-list-falloff ListFalloff
 item-list-gaussian-splats ListGaussianSplats
@@ -311,16 +319,23 @@ item-list-mesh-instance ListMeshInstance
 item-list-mesh-light ListMeshLight
 item-list-mesh-stack ListMeshStack
 item-list-muscle ListMuscle
+item-list-particle-emitter ListParticleEmitter
+item-list-particle-surface ListParticleSurface
+item-list-particles ListParticles
 item-list-photometric-light ListPhotometricLight
 item-list-point-light ListPointLight
 item-list-point-shade ListPointShade
 item-list-point-transform ListPointTransform
 item-list-portal ListPortal
 item-list-push-apart ListPushApart
+item-list-section-cut ListSectionCut
+item-list-shallow-water ListShallowWater
+item-list-smoke-domain ListSmokeDomain
 item-list-spot-light ListSpotLight
 item-list-stitch-generator ListStitchGenerator
 item-list-surface-generator ListSurfaceGenerator
 item-list-vdb-volume ListVdbVolume
+item-list-whitewater ListWhitewater
 item-merge Merge
 item-mesh TreeMesh
 item-unmerge Unmerge
@@ -380,6 +395,7 @@ next-frame NextFrame
 next-key NextKey
 normalised Normalised
 normalize-weights NormalizeWeights
+ocean Ocean
 out-slope OutSlope
 pad-texture PadTexture
 paint-airbrush PaintAirbrush
@@ -464,6 +480,7 @@ prim-teapot PrimTeapot
 prim-torus Torus
 prim-tube Tube
 primitive-slice PrimitiveSlice
+propagate-item PropagateItem
 protractor Protractor
 psd-layers PsdLayers
 push Push
@@ -481,6 +498,7 @@ remove-ik RemoveIk
 render Render
 render-preview RenderPreview
 render-range RenderRange
+replace-with-instance ReplaceWithInstance
 replica-array ReplicaArray
 replica-clone ReplicaClone
 replica-mirror ReplicaMirror
@@ -499,6 +517,7 @@ scale-tool Scale
 scatter-transform ScatterTransform
 scene Scene
 schematic Schematic
+screw Screw
 script-action ScriptAction
 sculpt Sculpt
 sculpt-attenuate SculptAttenuate

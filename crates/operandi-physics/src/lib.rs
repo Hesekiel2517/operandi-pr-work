@@ -30,6 +30,7 @@ mod cloth_gpu;
 mod cloth_gpu_shapes;
 mod cloth_hold;
 mod cloth_liquid;
+mod cloth_rod;
 mod cloth_self;
 mod cloth_tear;
 mod cloth_vbd;
@@ -59,6 +60,7 @@ mod flip_pressure;
 mod flip_reseed;
 mod flip_seed;
 mod flip_sheet;
+mod flip_sleep;
 mod flip_solid_cache;
 mod flip_source;
 mod flip_step_values;
@@ -67,6 +69,7 @@ mod flip_thin;
 mod flip_values;
 mod flip_viscosity;
 mod flip_world;
+pub mod foam_field;
 mod forces;
 mod hits;
 pub mod hooks;
@@ -81,6 +84,7 @@ mod mpm_material;
 mod mpm_pb;
 mod mpm_swell;
 mod mpm_world;
+pub mod ocean;
 pub mod opsim;
 mod opsim_read;
 mod particle_cohesion;
@@ -119,14 +123,32 @@ mod smoke_pressure;
 mod smoke_window;
 mod smoke_world;
 pub mod solver;
+pub(crate) mod solver_registry;
+pub mod solver_world;
+#[cfg(test)]
+mod solver_world_tests;
 mod spill;
 mod stepper;
 mod stepper_slices;
 mod usd_samples;
 pub mod values;
+pub mod water_float;
+mod water_float_world;
+pub mod water_particles;
+pub mod water_surface;
+pub mod water_wake;
 mod whitewater;
 mod whitewater_field;
 mod whitewater_world;
+
+#[cfg(test)]
+mod ocean_tests;
+#[cfg(test)]
+mod water_float_tests;
+#[cfg(test)]
+mod water_particles_tests;
+#[cfg(test)]
+mod water_wake_tests;
 
 pub use cache::{CacheMemory, DEFAULT_CACHE_BUDGET};
 pub use cloth::{ClothAttachment, ClothDesc, ClothFrame, ClothId, ClothSolver, DEFAULT_VBD_PASSES};
@@ -173,9 +195,11 @@ pub use smoke::{
 };
 pub use stepper::{FrameStep, Stepped};
 pub use whitewater::{
-    KIND as WHITEWATER_KIND, MAX_WHITEWATER_PARTICLES, WhitewaterBodies, WhitewaterDesc,
-    WhitewaterDomain, WhitewaterFrame, WhitewaterId, WhitewaterKind, WhitewaterWorld,
-    whitewater_step,
+    BodyPush as WhitewaterBodyPush, DEPTH as WHITEWATER_DEPTH,
+    DEPTH_REACH as WHITEWATER_DEPTH_REACH, KIND as WHITEWATER_KIND, MAX_WHITEWATER_PARTICLES,
+    PARTICLE_MASS as WHITEWATER_PARTICLE_MASS, SCALE as WHITEWATER_SCALE, WhitewaterBodies,
+    WhitewaterDesc, WhitewaterDomain, WhitewaterFrame, WhitewaterId, WhitewaterKind,
+    WhitewaterPush, WhitewaterWorld, whitewater_step,
 };
 
 #[cfg(test)]
@@ -195,11 +219,15 @@ mod clock_tests;
 #[cfg(test)]
 mod cloth_burn_tests;
 #[cfg(test)]
+mod cloth_cloth_heavy_tests;
+#[cfg(test)]
 mod cloth_cloth_tests;
 #[cfg(test)]
 mod cloth_contact_tests;
 #[cfg(test)]
 mod cloth_couple_tests;
+#[cfg(test)]
+mod cloth_curl_tests;
 #[cfg(test)]
 mod cloth_drive_tests;
 #[cfg(all(test, feature = "gpu"))]
@@ -222,6 +250,8 @@ mod cloth_tear_tests;
 mod cloth_tests;
 #[cfg(test)]
 mod cloth_vbd_tests;
+#[cfg(test)]
+mod cloth_wind_tests;
 #[cfg(test)]
 mod constraint_drive_tests;
 #[cfg(test)]
@@ -259,6 +289,8 @@ mod flip_rest_tests;
 #[cfg(test)]
 mod flip_shallow_tests;
 #[cfg(test)]
+mod flip_sleep_tests;
+#[cfg(test)]
 mod flip_solid_cache_tests;
 #[cfg(test)]
 mod flip_source_tests;
@@ -291,6 +323,8 @@ mod joint_couple_tests;
 #[cfg(test)]
 mod mesh_container_tests;
 #[cfg(test)]
+mod mesh_skin_tests;
+#[cfg(test)]
 mod mpm_contact_tests;
 #[cfg(test)]
 mod mpm_couple_tests;
@@ -318,10 +352,14 @@ mod output_tests;
 mod particle_cohesion_tests;
 #[cfg(test)]
 mod particle_couple_tests;
+#[cfg(test)]
+mod particle_drag_tests;
 #[cfg(all(test, feature = "gpu"))]
 mod particle_gpu_tests;
 #[cfg(test)]
 mod particle_tests;
+#[cfg(test)]
+mod particle_wall_tests;
 #[cfg(test)]
 mod radius_cohesion_tests;
 #[cfg(test)]
@@ -375,8 +413,12 @@ mod track_tests;
 #[cfg(test)]
 mod values_tests;
 #[cfg(test)]
+mod whitewater_push_tests;
+#[cfg(test)]
 mod whitewater_rules_tests;
 #[cfg(test)]
 mod whitewater_sim_tests;
 #[cfg(test)]
 mod whitewater_tests;
+#[cfg(test)]
+mod whitewater_wall_tests;

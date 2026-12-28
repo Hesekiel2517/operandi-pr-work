@@ -23,6 +23,12 @@ its copies with it, about the Instancer's own position. Moving the mesh
 whose points it uses moves them too; a group that holds both moves them
 once. The **Prototype**'s own position doesn't matter.
 
+To colour an Instancer's copies, select the Instancer and open **Display** in
+Properties. Click **Add Draw Options**, set **Wireframe** to **User**, and
+choose **Wireframe Color**. The colour applies to both shaded copies' wires
+and their wire boxes. With the Instancer's custom colour disabled, copies
+use their prototype's wire colour.
+
 More on the **Instancer** tab:
 
 - **Point Source** can also be a **Surface Generator** (**Add Item ▾ ›
@@ -150,6 +156,14 @@ More on the **Instancer** tab:
   Instancer's **Seed**) on the texture's gradient. An ordinary mesh reads
   0. The viewport shows every copy at the gradient's start; the render
   shows the variation.
+- To colour each copy by a number its point carries, add a **Vertex
+  Map** texture (Weight) to the prototype's material and type the map's
+  name, for example a simulated particle's value `heat` or a weight map
+  painted on the point mesh. Each copy renders at its own point's value
+  (0 to 1, as a weight map is); a point without the map leaves the
+  prototype's own. Copies that read different values are no longer one
+  shared mesh in the render, so many of them take more memory. The
+  viewport doesn't show it.
 - In Item mode, click a copy in the view to select its Instancer. The
   nearest surface takes the click, so a copy wins over a mesh behind it.
   The pointer over a copy pre-highlights the whole Instancer, and a

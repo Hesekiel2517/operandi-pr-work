@@ -76,7 +76,7 @@ A **texture bake item** fills the images of textures that are already in the Sha
 
 Several textures can share one bake item, and are baked one after another, each at its own size. A texture that is switched off in the Shader Tree is baked too. What a texture's image held before never shows in its own bake.
 
-The bake changes the image in the scene, not its file, and **Undo** takes it back. Save the image with **File › Save Image** to keep it. Renders read the file too, so save before you render.
+The bake changes the image in the scene, not its file, and **Undo** takes it back. Save the image with **File › Save Image** to keep it. Renders show it as it is now, saved or not.
 
 On skewed UVs, **Tangent Type** in the Texture Locator decides how a normal map's green is measured: **dPdu dPdv** along the UV map's own V, **dPdu Cross Product** at right angles to U.
 

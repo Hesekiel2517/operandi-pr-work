@@ -8,6 +8,7 @@ The entries of the **Help** menu, in order. A **▸** opens a submenu. Keys in b
 - **Tips** · `operandi.help.tips`
 - **What's This?** (**F1**) · `operandi.help.whatsThis`
 - **Report Bug or Idea…** · `operandi.help.reportBug`
+- **Star Us on GitHub** · `operandi.help.starOnGitHub`
 - **Check for Updates** · `operandi.update.check`
 
 ## Related

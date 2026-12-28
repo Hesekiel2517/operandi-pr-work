@@ -23,27 +23,27 @@ pub(super) const COMMANDS: &[Entry] = &[
     // variants as command lines, named like Ellipsoid's.
     action("Cube Unit", Modeling, "Adds a 1 m cube to the active mesh at its origin, no drag (the Create tab's Ctrl-click).")
         .operandi().undo(),
-    action("Cube New Unit", Modeling, "Adds a 1 m cube as a new mesh item at the scene origin, no drag (the Create tab's Shift-click).")
+    action("Cube New Unit", Modeling, "Adds a 1 m cube as a new mesh item at the work plane's center, no drag (the Create tab's Shift-click).")
         .operandi().undo(),
     action("Sphere Unit", Modeling, "Adds a 1 m sphere to the active mesh at its origin, no drag (the Create tab's Ctrl-click).")
         .operandi().undo(),
-    action("Sphere New Unit", Modeling, "Adds a 1 m sphere as a new mesh item at the scene origin, no drag (the Create tab's Shift-click).")
+    action("Sphere New Unit", Modeling, "Adds a 1 m sphere as a new mesh item at the work plane's center, no drag (the Create tab's Shift-click).")
         .operandi().undo(),
     action("Cylinder Unit", Modeling, "Adds a 1 m cylinder to the active mesh at its origin, no drag (the Create tab's Ctrl-click).")
         .operandi().undo(),
-    action("Cylinder New Unit", Modeling, "Adds a 1 m cylinder as a new mesh item at the scene origin, no drag (the Create tab's Shift-click).")
+    action("Cylinder New Unit", Modeling, "Adds a 1 m cylinder as a new mesh item at the work plane's center, no drag (the Create tab's Shift-click).")
         .operandi().undo(),
     action("Cone Unit", Modeling, "Adds a 1 m cone to the active mesh at its origin, no drag (the Create tab's Ctrl-click).")
         .operandi().undo(),
-    action("Cone New Unit", Modeling, "Adds a 1 m cone as a new mesh item at the scene origin, no drag (the Create tab's Shift-click).")
+    action("Cone New Unit", Modeling, "Adds a 1 m cone as a new mesh item at the work plane's center, no drag (the Create tab's Shift-click).")
         .operandi().undo(),
     action("Torus Unit", Modeling, "Adds a 1 m torus to the active mesh at its origin, no drag (the Create tab's Ctrl-click).")
         .operandi().undo(),
-    action("Torus New Unit", Modeling, "Adds a 1 m torus as a new mesh item at the scene origin, no drag (the Create tab's Shift-click).")
+    action("Torus New Unit", Modeling, "Adds a 1 m torus as a new mesh item at the work plane's center, no drag (the Create tab's Shift-click).")
         .operandi().undo(),
     action("Capsule Unit", Modeling, "Adds a 1 m capsule to the active mesh at its origin, no drag (the Create tab's Ctrl-click).")
         .operandi().undo(),
-    action("Capsule New Unit", Modeling, "Adds a 1 m capsule as a new mesh item at the scene origin, no drag (the Create tab's Shift-click).")
+    action("Capsule New Unit", Modeling, "Adds a 1 m capsule as a new mesh item at the work plane's center, no drag (the Create tab's Shift-click).")
         .operandi().undo(),
     // The Dynamic Toolbox's Items tools (Jason, 2026-12-24).
     script("operandi.primitive.newItem", Tools, "Starts a primitive's tool on a new mesh item, so the shape you draw is its own item; again on the same shape drops the tool.")
@@ -67,9 +67,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .modo("tool.set prim.text on").tool(),
     action("Teapot", Tools, "Starts the Teapot tool: the Utah Teapot, sized by its longest side (missing-tools-g2 MT6).")
         .operandi().tool(),
-    action("Teapot Item", Modeling, "Adds a 1 m Utah Teapot as a new mesh item at the scene origin, no drag (MT6-05).")
+    action("Teapot Item", Modeling, "Adds a 1 m Utah Teapot as a new mesh item at the work plane's center, no drag (MT6-05).")
         .operandi().undo(),
-    action("Plane Item", Modeling, "Adds a 1 m square plane facing up as a new mesh item at the scene origin, no drag (the Text button's Shift-click, MT5).")
+    action("Plane Item", Modeling, "Adds a 1 m square plane facing up as a new mesh item at the work plane's center, no drag (the Text button's Shift-click, MT5).")
         .operandi().undo(),
     action("Torus Reset", Tools, "Resets the active Torus, Capsule, Arc, Tube or Text tool.")
         .modo("tool.reset")
@@ -178,7 +178,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().ui(),
     action("Guides", Tools, "Turns the Guides tool on or off: up to ten construction lines that draw in the views and that points snap to (missing-tools-g9 GD-0).")
         .operandi().ui(),
-    action("Mesh Paint Instancer", Tools, "Turns Mesh Paint Instancer on or off: Mesh Paint making one Instancer per stroke (missing-tools-g8 RP-7).")
+    action("Mesh Paint Instancer", Tools, "Turns Mesh Paint Instancer on or off: Mesh Paint adding its copies to one Instancer per source mesh (missing-tools-g8 RP-7, MPR-02).")
         .aliases(&["Mesh Paint Replica"]).operandi().ui(),
     action("Retopo Sketch", Tools, "Turns Retopo Sketch on or off: drag across a background mesh to draw a guide curve on it.")
         .operandi().ui(),

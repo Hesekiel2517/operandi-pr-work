@@ -847,7 +847,7 @@ hands-on checks are in.
 - Slip UVs is the transform tools' shared one (TX-01), as measured for one
   point with Range 0 (2026-12-22, E3.5). With a Range or on a UV seam it
   follows TX-Q3; neither is measured on this tool.
-- Not built: Always Raycast, Mix Mode, the handle, Position X/Y/Z,
+- Not built: Mix Mode, the handle, Position X/Y/Z,
   snapping (TWK-3). Right-drag Range is built (Tweak part 3). The panel shows the options greyed.
 
 ## Tweak part 2 — 2026-11-04 (TWK-2, spec v1)
@@ -930,7 +930,8 @@ Provisional, for Jason to take back:
   triangles on G3; a pentagon and triangles on the T). Operandi refuses
   zero-area polygons, so their points join the strip's end polygon instead
   (10 polygons instead of 12; 25 instead of 33).
-- EBC-Q10 (new): Stop At Edge, Auto Weld, Parallel off and Use Material
+- EBC-Q10 (new; Stop At Edge answered 2026-12-27 by CSE-01..13, open rest in
+  `questions/edge-chamfer-stop.md`): Stop At Edge, Auto Weld, Parallel off and Use Material
   aren't measured. Operandi's readings: Stop At Edge stops a side point at
   the far end of its edge, but only with Auto Weld on, which merges it
   there; without Auto Weld (or for a corner point) a width that long is
@@ -5601,10 +5602,13 @@ The spec's VM-Q01..Q12 stand; these are the builds chosen.
 - **NM-Q05 Several Node Materials.** Only the topmost Node Material that
   reaches a polygon renders; one below it is hidden, not mixed
   [provisional].
+  Answered 2026-12-27: they mix (GST-06,
+  [GRAPH_STACKING.md](GRAPH_STACKING.md)).
 - **NM-Q06 What "ignores layers below" covers.** The whole layered result
   (including layers above the Node Material in its group that drive
   ordinary channels) is the Mix Shader's first input; the graph's surface
   replaces it by the layer's coverage (opacity x masks x groups).
+  Answered 2026-12-27: layers above a graph cover it (GST-01 to GST-05).
 - **NM-Q07 Viewport (NM-40).** The background bake isn't built: the
   viewport shows the spec's "while baking" colour always (the principled
   Base Color when it is a plain value, an Emission/Glass/Transparent
@@ -5614,7 +5618,10 @@ The spec's VM-Q01..Q12 stand; these are the builds chosen.
   axis spans 2 m), in the mesh's space.
 - **NM-Q09 Displacement.** A graph linked into the Material Output's
   Displacement replaces the layers' displacement and is true displacement
-  (diced), as the tree does today; Bump-only isn't offered.
+  (diced), as the tree does today; Bump-only isn't offered. Corrected
+  2026-12-27: until branch graph-displacement the mesh wasn't diced for it
+  and its layer's opacity did nothing; now it is, and it counts by the
+  layer's coverage (GST-05).
 - **NM-Q10 Preset badge.** `Preset::has_nodes` is there for the "Nodes"
   badge; the preset browser isn't on main yet, so nothing draws it.
 
@@ -7523,7 +7530,7 @@ Builder's provisional readings; the spec's own questions are in
   stepping follow the order the slices were added. Uniform and Symmetry
   still place theirs left to right.
 
-- **FS-01/FS-02, falloff weights as surface shading (approved departure, Jason 2026-12-14).** Testers found the per-point dots ugly and hard to read. With Show Falloffs on, the active mesh's filled polygons are now shaded by the falloff weight in the weight-map colours (green no influence, red full; the HT-5 weight tint, lit). Dots stay where nothing is filled: every point in a view whose active meshes draw as Wireframe, and points on no polygon (curves, loose points). Weights are read from the drag's starting mesh, so the shading holds still (and costs no rebuild) through a tool drag; meshes over 20,000 points show none, as before. Show Vertex off hides both. Known edge: a view with Show Weight Maps off shows another item's weight map while a falloff is shown, if some other view has Show Weight Maps on.
+- **FS-01/FS-02, falloff weights as surface shading (approved departure, Jason 2026-12-14).** Testers found the per-point dots ugly and hard to read. With Show Falloffs on, the active mesh's filled polygons are now shaded by the falloff weight in the weight-map colours (green no influence, red full; the HT-5 weight tint, lit). Dots stay where nothing is filled: every point in a view whose active meshes draw as Wireframe, and points on no polygon (curves, loose points). Weights are read from the drag's starting mesh, so the shading holds still (and costs no rebuild) through a tool drag; meshes over 20,000 points show none, as before. Show Vertex off hides both. Known edge: a view with Show Weight Maps off shows another item's weight map while a falloff is shown, if some other view has Show Weight Maps on. Colours changed 2026-12-28 (Jason, for Greg): no longer the weight-map ones but Falloff Range (Preferences > Display > Colors): the mesh's own colour at no influence, the Selection colour at full, unless set.
 
 - **PF-06, Loop Slice current slice (provisional).** A middle click on the slider bar makes the nearest slice current without moving it (a middle drag elsewhere still hauls Current). In Symmetry, a slice dragged past the middle stays current after the slices re-sort. The current slice's loop is drawn on the model in the marker's orange (Jason 2026-12-14, from a tester video; other loops keep their usual colour). It is drawn over the surface, hidden sides included, and is cut on its own with the session's other options, so with Keep Quads its extra quad edges aren't tinted. Open: does a middle click on a loop in the view pick it?
 
@@ -10927,8 +10934,8 @@ Built: sections 5 and 6 on the pivot service. The side a falloff is read on is o
   Y × Z. Normal +Y gives X = -item X (was item X).
 - **AFS-Q9. *Answered: AFS-12.*** Rotate under Local with several pieces:
   the first piece turns about the world axes, piece i about Q_i · the world
-  axes, each through its own centre. Straight-line pieces among several
-  keep turning in their AC-73 frame (AC-T73a).
+  axes, each through its own centre. Straight rows of edges among
+  several keep turning in their AC-73 frame; lone edges follow LCE-21.
 - **AFS-Q10. *Answered: confirmed.*** Transform under Selection, Border and
   Local: rotation as Rotate (world axes, or Q_i under Local), Move and
   Scale along the frame.
@@ -10959,7 +10966,8 @@ Built: sections 5 and 6 on the pivot service. The side a falloff is read on is o
   180° apart under AFS-12 and Rotate would fold them into a wedge again
   (Jason's 2026-11-28 report). Built: AFS-16's polygon and edge frames
   only for the only piece; with several, each flat piece keeps AFS-02's
-  signs and edges keep AC-73. A lone point always takes AFS-16's point
+  signs. (Edges kept AC-73 until 2026-12-26; now LCE-30 and LCE-33, see
+  `docs/questions/local-separate-edges.md`.) A lone point always takes AFS-16's point
   frame. Selection / Border with one point: unchanged (World).
 
 ## Keyable Properties channels (GitHub #41, 2026-11-28, provisional)
@@ -11249,7 +11257,7 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - **SL-Q01 Which side is positive (SL-02, ES-Q01).** Built: in Radial mode a positive amount slides each connected group of selected edges toward the side whose rail ends are nearer the mesh's own origin (local, so moving the item changes nothing), summed over the group; a tie (a loop through the origin) goes toward -X, then -Y, then -Z. It ignores winding, numbering, pick order, action centre and view. It passes all 16 batch-2 cases and every v2 straight-loop row, and 2 of the 7 slanted loops that cross the origin; the other 5 are listed as known differences in `tests/edge_slide_duplicate.rs`. The spec suggested deciding from the loop's centre, but that fits only 1 of the 7 slanted rows, so the summed distances stayed. *Provisional* for slanted loops.
 - **SL-Q02 Duplicate (SL-05).** Built as measured: the original stays, the copy is an inserted loop (each slid point cut into its rail, the polygons on the slide side split), both the original and the copy end up selected, an open chain's end leaves a 5-sided neighbour, Segments N adds N evenly spaced rows between them, and at exactly 100 % in Radial the copy merges into the neighbour (nothing added, the neighbour's edges join the selection). *Provisional:* past 100 %, or some points at 100 % and others not (falloff), is refused with a message; Linear at 100 % is refused (it never merges); with Segments only the original and the outer copy are selected; Vertex Slide's Duplicate stays greyed.
 - **SL-Q03 Linear, Direction, Use Handle Vector, Merge (SL-04).** Built: Mode (Radial/Linear) and Direction X/Y/Z; in Linear each point slides along whichever of its rails points most along Direction (zero slides nothing) and never merges. Use Handle Vector is kept and shown (Linear only) with no effect, as measured by script. Merge stays a greyed row: Radial always merges and Linear never does, so the setting can't change a result; the test bridge refuses `merge: false` in Radial. *Provisional:* landing exactly on the neighbour in Linear would leave zero-width polygons and is refused. The Mesh Stack op keeps its saved `mode`/`dir` channels unused, since the order of its Mode values isn't recorded.
-- **SL-Q04 Grid-loop distance (SL-03).** The ES-O-ES-grid-loop-dist case has a Distance value but Percent interpolation (the reset value), so the reference doesn't move; Operandi's test reads it the same way and passes. The 11-27 fail is likely the check script treating it as Distance.
+- **SL-Q04 Grid-loop distance (SL-03).** The ES-O-ES-grid-loop-dist case has a Distance value but Percent interpolation (the reset value), so the reference doesn't move; Operandi's test reads it the same way and passes. The 11-27 fail is likely the check script treating it as Distance. The rule (BF-05) is about the tool set to Percent. A `tool_run` request that gives only a distance means Distance interpolation, for Edge Slide as for Vertex Slide: our own rule for requests (#2222, 2026-12-26), so a check of this case has to send `"interpolation": "percent"`.
 - **SL-Q05 Loop Slide on edges.** Now a plain checkbox; the measured edge slides came out the same with it off, so it changes nothing on edges (Vertex Slide keeps its ±100 % meaning).
 
 ## Slide and Slice parity options (spec slide-slice-parity-2026-12-03 SL-01..05, branch slide-slice-parity, provisional)
@@ -12329,7 +12337,7 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 ### Primitives with no mesh selected (primitive-no-mesh-2026-12-15, PNM-xx, provisional)
 
 - **PNM-02..04.** With no mesh selected (nothing, or a camera, light or locator), a primitive builds in the last selected mesh (VP-04), also in Item mode. Operandi selects that mesh again; the reference keeps the other item selected (PNM-Q1, not built: the tools edit the selected item).
-- **PNM-D1 (the maintainer, 2026-12-15, departure).** With no last mesh, the reference refuses ("No active mesh"). Operandi makes a new **Mesh** item as its own "New Mesh" step when the tool is picked, so the button never looks dead; the shape still draws only on the first drag or Apply. If the tool closes with nothing drawn and "New Mesh" is still the newest step, the mesh and its step go. A Unit shape added to the existing mesh (Plane, Teapot, Ctrl-click) makes the mesh in its own one step.
+- **PNM-D1 (the maintainer, 2026-12-15, departure).** With no last mesh, the reference refuses ("No active mesh"). Operandi makes a new **Mesh** item as its own "New Mesh" step when the tool is picked, so the button never looks dead; the shape still draws only on the first drag or Apply. If the tool closes with nothing drawn and "New Mesh" is still the newest step, the mesh and its step go. A Unit shape added to the existing mesh (Ctrl-click Cube, Sphere, Cylinder, Cone, Torus, Capsule, Ellipsoid; Plane, Teapot) takes the last selected mesh the same way, else makes the mesh in its own one step (Jason, 2026-12-16).
 
 ### Create Polygons and Curve To Bezier (meshops-full-pass-2026-12-16; measured spec meshops-weight-poly-bezier-2026-12-16)
 

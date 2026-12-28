@@ -61,6 +61,11 @@ pub struct ParticleSystem {
     pub mass: f64,
     /// How fast the air slows particles, 1/s.
     pub drag: f64,
+    /// Drag is the rate at size 1 and a particle of size `s` is slowed at
+    /// Drag / s², as air slows a small drop more than a big one; off,
+    /// every size is slowed alike (scene feature `particle_drag_by_size`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drag_by_size: bool,
     /// How much of the solver's gravity pulls (1: all of it).
     pub gravity_scale: f64,
     /// Bounce off bodies; off, particles pass through them.
@@ -90,6 +95,9 @@ pub struct ParticleSystem {
     /// read it, so changing it keeps the cache.
     #[serde(skip_serializing_if = "is_one")]
     pub display_size: f64,
+    /// Shows the particles in colours by a value (only the drawing).
+    #[serde(skip_serializing_if = "crate::physics_point_values::ColorByValue::is_default")]
+    pub color_by: Box<crate::physics_point_values::ColorByValue>,
 }
 
 fn is_one(v: &f64) -> bool {
@@ -98,6 +106,16 @@ fn is_one(v: &f64) -> bool {
 
 fn is_true(v: &bool) -> bool {
     *v
+}
+
+/// The most Crest Foam can be: at full foam (1) nothing would emit.
+pub const MAX_CREST_FOAM: f64 = 0.99;
+
+/// A new Water Crests emitter's Crest Foam.
+pub const CREST_FOAM: f64 = 0.3;
+
+fn is_crest_foam(v: &f64) -> bool {
+    *v == CREST_FOAM
 }
 
 /// The smallest and largest Display Size.
@@ -111,6 +129,7 @@ impl Default for ParticleSystem {
             radius: 0.05,
             mass: 0.1,
             drag: 0.1,
+            drag_by_size: false,
             gravity_scale: 1.0,
             collide: true,
             bounce: 0.3,
@@ -123,6 +142,7 @@ impl Default for ParticleSystem {
             keep_apart: false,
             push_bodies: false,
             display_size: 1.0,
+            color_by: Default::default(),
         }
     }
 }
@@ -160,10 +180,16 @@ pub enum EmitterShape {
     /// Rate is particles per element and unit of that value (native
     /// version 192, PHYS-Q49).
     Elements,
+    /// On the sea of a mesh item with an Ocean op (Surface), over the
+    /// emitter's X–Z square of Size half sizes, where the sea foams more
+    /// than Crest Foam (breaking crests): Rate particles a second where
+    /// all of it foams, leaving along the water's normal with its motion
+    /// times Inherit (spray and foam).
+    Crests,
 }
 
 impl EmitterShape {
-    pub const ALL: [EmitterShape; 10] = [
+    pub const ALL: [EmitterShape; 11] = [
         EmitterShape::Point,
         EmitterShape::Sphere,
         EmitterShape::Box,
@@ -174,6 +200,7 @@ impl EmitterShape {
         EmitterShape::Deaths,
         EmitterShape::Breaks,
         EmitterShape::Elements,
+        EmitterShape::Crests,
     ];
     pub fn word(self) -> &'static str {
         match self {
@@ -187,6 +214,7 @@ impl EmitterShape {
             EmitterShape::Deaths => "deaths",
             EmitterShape::Breaks => "breaks",
             EmitterShape::Elements => "elements",
+            EmitterShape::Crests => "crests",
         }
     }
     pub fn label(self) -> &'static str {
@@ -201,6 +229,7 @@ impl EmitterShape {
             EmitterShape::Deaths => "Particle Deaths",
             EmitterShape::Breaks => "Bond Breaks",
             EmitterShape::Elements => "Element Values",
+            EmitterShape::Crests => "Water Crests",
         }
     }
     pub fn from_word(word: &str) -> Option<Self> {
@@ -253,6 +282,9 @@ pub struct ParticleEmitter {
     pub inherit_values: bool,
     /// Body Impacts: the weakest impact that emits, N·s.
     pub min_impulse: f64,
+    /// Water Crests: the foam (0 to under 1) above which the sea emits.
+    #[serde(skip_serializing_if = "is_crest_foam")]
+    pub crest_foam: f64,
     /// Particles per second (per event for event shapes).
     pub rate: f64,
     /// Particles at once on the first frame it emits.
@@ -299,6 +331,7 @@ impl Default for ParticleEmitter {
             by_value: None,
             inherit_values: true,
             min_impulse: 1.0,
+            crest_foam: CREST_FOAM,
             rate: 50.0,
             burst: 0,
             start: None,
@@ -331,6 +364,16 @@ impl ParticleEmitter {
             e.spread = 60.0;
             e.lifetime = 1.0;
         }
+        if shape == EmitterShape::Crests {
+            // A sea-sized square; spray flies up off the crests with
+            // the water's own motion.
+            e.extent = [20.0, 0.0, 20.0];
+            e.rate = 2000.0;
+            e.speed = 3.0;
+            e.spread = 30.0;
+            e.inherit = 1.0;
+            e.lifetime = 2.0;
+        }
         if shape == EmitterShape::Breaks {
             // Crumbs fly off with the piece that breaks away.
             e.inherit = 1.0;
@@ -349,6 +392,7 @@ pub enum SystemEdit {
     Radius(f64),
     Mass(f64),
     Drag(f64),
+    DragBySize(bool),
     GravityScale(f64),
     Collide(bool),
     Bounce(f64),
@@ -358,6 +402,7 @@ pub enum SystemEdit {
     KeepApart(bool),
     PushBodies(bool),
     DisplaySize(f64),
+    Color(crate::physics_point_values::ColorEdit),
     MaxParticles(u32),
     Prototypes(u32),
     Seed(u32),
@@ -384,10 +429,12 @@ impl SystemEdit {
             SystemEdit::Bounce(_) => "Particle Bounce",
             SystemEdit::Friction(_) => "Particle Friction",
             SystemEdit::Roll(_) => "Particle Roll",
+            SystemEdit::DragBySize(_) => "Particle Drag by Size",
             SystemEdit::DieOnHit(_) => "Die on Hit",
             SystemEdit::KeepApart(_) => "Keep Apart",
             SystemEdit::PushBodies(_) => "Particle Push Bodies",
             SystemEdit::DisplaySize(_) => "Particle Display Size",
+            SystemEdit::Color(c) => c.label(),
             SystemEdit::MaxParticles(_) => "Max Particles",
             SystemEdit::Prototypes(_) => "Prototypes",
             SystemEdit::Seed(_) => "Particle Seed",
@@ -407,6 +454,7 @@ impl SystemEdit {
                 let (lo, hi) = DISPLAY_SIZE_RANGE;
                 between("Display Size", *v, lo, hi)
             }
+            SystemEdit::Color(c) => c.check(),
             SystemEdit::MaxParticles(v) if !(1..=MAX_ALIVE).contains(v) => {
                 Err(format!("Max Particles must be between 1 and {MAX_ALIVE}"))
             }
@@ -429,10 +477,12 @@ impl SystemEdit {
             SystemEdit::Bounce(v) => s.bounce = *v,
             SystemEdit::Friction(v) => s.friction = *v,
             SystemEdit::Roll(v) => s.roll = *v,
+            SystemEdit::DragBySize(v) => s.drag_by_size = *v,
             SystemEdit::DieOnHit(v) => s.die_on_hit = *v,
             SystemEdit::KeepApart(v) => s.keep_apart = *v,
             SystemEdit::PushBodies(v) => s.push_bodies = *v,
             SystemEdit::DisplaySize(v) => s.display_size = *v,
+            SystemEdit::Color(c) => c.apply(&mut s.color_by),
             SystemEdit::MaxParticles(v) => s.max_particles = *v,
             SystemEdit::Prototypes(v) => s.prototypes = *v,
             SystemEdit::Seed(v) => s.seed = *v,
@@ -452,6 +502,7 @@ pub enum EmitterEdit {
     ByValue(Option<String>),
     InheritValues(bool),
     MinImpulse(f64),
+    CrestFoam(f64),
     Rate(f64),
     Burst(u32),
     Start(Option<i64>),
@@ -482,6 +533,7 @@ impl EmitterEdit {
             EmitterEdit::ByValue(_) => "Emit by Value",
             EmitterEdit::InheritValues(_) => "Inherit Values",
             EmitterEdit::MinImpulse(_) => "Min Impulse",
+            EmitterEdit::CrestFoam(_) => "Crest Foam",
             EmitterEdit::Rate(_) => "Emission Rate",
             EmitterEdit::Burst(_) => "Burst",
             EmitterEdit::Start(_) => "Emitter Start",
@@ -507,6 +559,7 @@ impl EmitterEdit {
                 .iter()
                 .try_for_each(|s| between("A size", *s, 0.0, SIZE_LIMIT)),
             EmitterEdit::MinImpulse(v) => between("Min Impulse", *v, 0.0, 1.0e9),
+            EmitterEdit::CrestFoam(v) => between("Crest Foam", *v, 0.0, MAX_CREST_FOAM),
             EmitterEdit::Rate(v) => between("Rate", *v, 0.0, RATE_LIMIT),
             EmitterEdit::Burst(v) if *v > MAX_ALIVE => {
                 Err(format!("Burst must be between 0 and {MAX_ALIVE}"))
@@ -537,6 +590,7 @@ impl EmitterEdit {
             EmitterEdit::ByValue(v) => e.by_value = v.clone(),
             EmitterEdit::InheritValues(v) => e.inherit_values = *v,
             EmitterEdit::MinImpulse(v) => e.min_impulse = *v,
+            EmitterEdit::CrestFoam(v) => e.crest_foam = *v,
             EmitterEdit::Rate(v) => e.rate = *v,
             EmitterEdit::Burst(v) => e.burst = *v,
             EmitterEdit::Start(v) => e.start = *v,
@@ -734,37 +788,66 @@ impl ShownPoints {
 /// The simulated particles at the current time, by Particles item
 /// (`Scene::particle_points`). Shared by scene copies, never saved, and
 /// equal to any other: like `PhysicsPoses`, a view of the cache.
+///
+/// At and before a solver's start frame its items show their own mesh,
+/// so they have no shown points; their start-frame particles are kept
+/// apart (`held`) for whoever wraps them, such as a Particle Surface,
+/// which is then already full on the first frame (#2517).
 #[derive(Clone, Default)]
-pub struct ParticlePoints(Arc<BTreeMap<u64, ShownPoints>>);
+pub struct ParticlePoints(
+    Arc<BTreeMap<u64, ShownPoints>>,
+    Arc<BTreeMap<u64, ShownPoints>>,
+);
+
+/// Each system's points as shown points.
+fn shown_map(points: BTreeMap<u64, (Arc<PointData>, DMat4)>) -> BTreeMap<u64, ShownPoints> {
+    points
+        .into_iter()
+        .map(|(id, (data, world))| {
+            let shown = ShownPoints {
+                data,
+                world,
+                bare: OnceLock::new(),
+                mapped: OnceLock::new(),
+                bounds: OnceLock::new(),
+            };
+            (id, shown)
+        })
+        .collect()
+}
 
 impl ParticlePoints {
     /// The points of each system, with each item's world matrix now.
     pub fn new(points: BTreeMap<u64, (Arc<PointData>, DMat4)>) -> Self {
-        Self(Arc::new(
-            points
-                .into_iter()
-                .map(|(id, (data, world))| {
-                    let shown = ShownPoints {
-                        data,
-                        world,
-                        bare: OnceLock::new(),
-                        mapped: OnceLock::new(),
-                        bounds: OnceLock::new(),
-                    };
-                    (id, shown)
-                })
-                .collect(),
-        ))
+        Self(Arc::new(shown_map(points)), Arc::default())
+    }
+    /// The same, with `held`: the start-frame particles of the systems
+    /// whose solver hasn't started at the current time.
+    pub fn with_held(self, held: BTreeMap<u64, (Arc<PointData>, DMat4)>) -> Self {
+        Self(self.0, Arc::new(shown_map(held)))
     }
     /// Cache identity, as `PhysicsPoses::same_snapshot`.
     pub(crate) fn same_snapshot(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0) || (self.is_empty() && other.is_empty())
+        let shown = Arc::ptr_eq(&self.0, &other.0) || (self.0.is_empty() && other.0.is_empty());
+        let held = Arc::ptr_eq(&self.1, &other.1) || (self.1.is_empty() && other.1.is_empty());
+        shown && held
+    }
+    /// System `id`'s start-frame particles while its solver hasn't
+    /// started (the item itself shows its mesh then).
+    pub fn held(&self, id: u64) -> Option<&ShownPoints> {
+        self.1.get(&id)
+    }
+    /// The same map of held particles, for points moved for motion blur
+    /// (a solver that hasn't started moves nothing).
+    pub(crate) fn held_from(self, other: &Self) -> Self {
+        Self(self.0, Arc::clone(&other.1))
     }
     pub fn get(&self, id: u64) -> Option<&ShownPoints> {
         self.0.get(&id)
     }
+    /// No shown points and none held.
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.0.is_empty() && self.1.is_empty()
     }
     pub fn len(&self) -> usize {
         self.0.len()
@@ -910,4 +993,18 @@ pub fn with_particles(scene: &Scene) -> Option<Scene> {
         changed = true;
     }
     changed.then_some(out)
+}
+
+/// Whether a Particle Emitter emits from water crests or has a Crest Foam
+/// of its own (`scene-features/water_crests.feature`).
+/// Whether a Particles item of `scene` has Drag by Size on.
+pub(crate) fn has_drag_by_size(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| item.particles().is_some_and(|s| s.drag_by_size))
+}
+
+pub(crate) fn has_water_crests(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| {
+        item.particle_emitter()
+            .is_some_and(|e| e.shape == EmitterShape::Crests || e.crest_foam != CREST_FOAM)
+    })
 }

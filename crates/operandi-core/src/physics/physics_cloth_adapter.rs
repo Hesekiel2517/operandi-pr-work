@@ -115,6 +115,7 @@ fn cloth_desc(
     d.friction = c.friction as f32;
     d.self_collide = c.self_collide;
     d.push_bodies = c.push_bodies;
+    d.meet_cloths = Some(c.meet_cloths);
     d.substeps = c.substeps;
     d.lines = lines.into_iter().collect();
     d.mass_per_length = c.mass_per_length as f32;
@@ -124,6 +125,7 @@ fn cloth_desc(
         crate::physics_cloth::ClothMethod::Vbd => op::ClothSolver::Vbd { passes: c.passes },
     };
     d.values = crate::physics_values::to_physics(&c.values);
+    d.start_velocity = c.velocity.as_vec3().to_array();
     Ok(d)
 }
 
