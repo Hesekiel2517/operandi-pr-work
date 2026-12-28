@@ -288,7 +288,11 @@ impl OpKind {
     }
     /// Every value, never "default" (MO-90, SAFE-12).
     pub fn values(&self) -> serde_json::Value {
-        match self {
+        let now = match self {
+            Self::Op { .. } => self.revived(),
+            Self::Placeholder { .. } => Cow::Borrowed(self),
+        };
+        match now.as_ref() {
             Self::Op { values, .. } | Self::Placeholder { values, .. } => values.clone(),
         }
     }
@@ -341,7 +345,8 @@ impl OpKind {
         }
     }
     /// A placeholder whose type a kit has registered since it loaded, read
-    /// again (K7). Anything else comes back as it is.
+    /// again (K7), and a step whose type changed because its kit was updated
+    /// ([`OpDef::outdated`]). Anything else comes back as it is.
     pub fn revived(&self) -> Cow<'_, Self> {
         match self {
             Self::Placeholder {
@@ -352,6 +357,12 @@ impl OpKind {
             } if op_def(type_id).is_some() => {
                 Cow::Owned(Self::from_raw(type_id, *version, values.clone()))
             }
+            Self::Op { type_id, values } => match op_def(type_id) {
+                Some(def) if def.outdated(values) => {
+                    Cow::Owned(Self::from_raw(type_id, def.version(), values.clone()))
+                }
+                _ => Cow::Borrowed(self),
+            },
             _ => Cow::Borrowed(self),
         }
     }

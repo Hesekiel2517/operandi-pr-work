@@ -629,6 +629,8 @@ mod kit_material_nodes;
 mod kit_materials;
 #[path = "kit_meshop_bulk.rs"]
 mod kit_meshop_bulk;
+#[path = "kit_meshop_update.rs"]
+mod kit_meshop_update;
 #[path = "kit_packages.rs"]
 mod kit_packages;
 #[path = "kit_partial.rs"]

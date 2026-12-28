@@ -213,7 +213,7 @@ fn op_values(e: &Editor, r: OpRef) -> Result<PyOpValues> {
         .and_then(|i| i.mesh_stack.as_ref())
         .and_then(|s| s.ops.iter().find(|o| o.id == r.op))
         .ok_or("The mesh operation is gone")?;
-    match &op.kind {
+    match op.kind.revived().as_ref() {
         OpKind::Op { values, .. } => PyOpValues::read(values),
         OpKind::Placeholder { reason, .. } => Err(reason.clone()),
     }
