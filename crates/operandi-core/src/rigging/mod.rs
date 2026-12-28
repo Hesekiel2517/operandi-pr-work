@@ -45,6 +45,7 @@ pub mod acs3_spline_spine;
 pub mod acs3_stretch;
 pub mod acs3_templates;
 pub mod acs3_twist;
+mod channel_graph;
 pub mod character_rig;
 pub mod character_rig_commands;
 pub mod graph_connect;
