@@ -66,7 +66,7 @@ fn app(mesh: Mesh, selected: &[u32]) -> Option<(Operandi, Context)> {
     a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
     a.run(Command::NewMesh);
     a.editor.scene.active_mut().unwrap().mesh = mesh.into();
-    a.viewport_preferences.workplane_display = false;
+    a.display.settings.drawing.work_plane = crate::view::view_display::WorkPlaneShow::Never;
     a.display.settings.drawing.grid = false;
     a.display.settings.drawing.grid_axes = false;
     a.display.settings.active.style = Style::Wireframe;

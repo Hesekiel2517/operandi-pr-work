@@ -193,6 +193,9 @@ impl ToolFields for EdgeInsertFields {
     }
     fn publish(app: &mut Operandi, s: InsertSettings) -> Result<()> {
         let tool = app.edge_click.ok_or("The tool isn't active")?;
+        if tool == EdgeClick::AddLoop && !s.places_like(&app.add_loop_settings) {
+            return app.remake_add_loop(s);
+        }
         *app.insert_settings_mut(tool) = s;
         Ok(())
     }
@@ -272,6 +275,14 @@ impl Default for InsertSettings {
     }
 }
 impl InsertSettings {
+    /// Whether `other` makes the same cut: they differ at most in what the
+    /// readout shows.
+    fn places_like(&self, other: &Self) -> bool {
+        self.position == other.position
+            && self.middle == other.middle
+            && self.options == other.options
+    }
+
     /// Options for one placement: the middle (Ctrl or the checkbox) wins over
     /// Absolute Distance; Both Sides applies to Add Loop only.
     fn options_for(&self, tool: EdgeClick, middle: bool) -> EdgeInsertOptions {
@@ -851,6 +862,44 @@ impl Operandi {
                 self.status = format!("{}: can't place it there", tool.label());
             }
         }
+    }
+
+    /// A changed value in Add Loop's Tool Properties: the loop just made is
+    /// made again with it, as its one undo step (UIC-78, #2666). Without a
+    /// loop that is still live, the value waits for the next one. A value
+    /// that can't be used leaves the loop and the settings as they were.
+    fn remake_add_loop(&mut self, mut settings: InsertSettings) -> Result<()> {
+        self.flush_camera_view();
+        let Some((edge, _)) = self.current_add_loop() else {
+            self.add_loop_settings = settings;
+            return Ok(());
+        };
+        let (tool, (a, b)) = (EdgeClick::AddLoop, edge);
+        let middle = settings.middle;
+        let t = if middle {
+            0.5
+        } else {
+            settings.position / 100.
+        };
+        let options = settings.options_for(tool, middle);
+        let mark = self.editor.history_mark();
+        let refused = |app: &Self| app.last_failure.clone().unwrap_or(app.status.clone());
+        if !self.run_ok(Command::Undo) {
+            return Err(refused(self));
+        }
+        if !self.run_ok(tool.command(a, b, t, options.clone())) {
+            let why = refused(self);
+            // Put the loop back. It is the same undo step, so it stays live.
+            let _ = self.run_ok(Command::Redo);
+            return Err(why);
+        }
+        self.remember_add_loop(edge, mark);
+        let placed = self.placed_t(a, b, t, &options);
+        settings.position = placed * 100.;
+        self.add_loop_settings = settings;
+        let text = self.insert_readout(tool, a, b, placed);
+        self.status = format!("{}: {text}", tool.label());
+        Ok(())
     }
 
     /// `edge.addLoop` / `edge.addPoint [position:<0–1 or %>]` on the selected

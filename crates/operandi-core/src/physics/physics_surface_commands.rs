@@ -127,9 +127,12 @@ impl Editor {
             })
             .collect();
         let shows = |s: &crate::Scene| {
-            sources
-                .iter()
-                .all(|&id| s.particle_points.get(id).is_some())
+            sources.iter().all(|&id| {
+                (s.particle_points
+                    .held(id)
+                    .or_else(|| s.particle_points.get(id)))
+                .is_some()
+            })
         };
         let simulated = self.physics_simulated_now(shows)?;
         let mut frozen = Vec::new();
@@ -201,6 +204,12 @@ fn surface_edit(a: &Args) -> Result<SurfaceEdit> {
             SurfaceEdit::BlobShape(shape)
         }
         "stretch" => SurfaceEdit::Stretch(number(a)?),
+        "onlyValue" => {
+            let name = text(a)?;
+            SurfaceEdit::OnlyValue((name != "none").then_some(name))
+        }
+        "onlyFrom" => SurfaceEdit::OnlyFrom(number(a)?),
+        "onlyTo" => SurfaceEdit::OnlyTo(number(a)?),
         other => return Err(format!("Unknown surface setting {other}")),
     })
 }
@@ -243,6 +252,9 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "pointSmoothing": s.point_smoothing,
                 "blobShape": s.blob_shape.word(),
                 "stretch": s.stretch,
+                "onlyValue": s.only.as_ref().map(|o| o.value.clone()),
+                "onlyFrom": s.only.as_ref().map(|o| o.from),
+                "onlyTo": s.only.as_ref().map(|o| o.to),
             })
         })
         .collect()

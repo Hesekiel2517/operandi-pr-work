@@ -23,6 +23,7 @@ pub(crate) mod numeric_tab;
 pub(crate) mod numeric_tab_tests;
 pub(crate) mod original_compatible;
 pub(crate) mod os_color;
+pub(crate) mod os_color_place;
 pub(crate) mod os_mouse;
 pub(crate) mod percent_snap;
 pub(crate) mod popup_title;

@@ -57,9 +57,10 @@ pub const ACTIVE: &str = "active";
 pub const BREAK_STRETCH: &str = "breakStretch";
 /// Read by material bodies of sand and soil: extra cohesion in pascals
 /// on top of the material's own, so a wet patch holds together
-/// (PHYS-Q44). Read by particles with Keep Apart: pascals over the
-/// smaller one's cross-section that pull a pair within reach together
-/// and hold it against sliding (`particle_cohesion.rs`, PHYS-Q72).
+/// (PHYS-Q44). Read by particles: pascals over the particle's
+/// cross-section that pull it onto the bodies and (with Keep Apart) the
+/// particles within reach and hold it against sliding
+/// (`particle_cohesion.rs`, PHYS-Q72).
 pub const COHESION: &str = "cohesion";
 /// Material points (`mpm_water.rs`): 0 to 1, how wet the point is. It
 /// gets wetter while it touches a liquid (both with Push Bodies on) and
@@ -92,6 +93,12 @@ pub const GENERATION: &str = "generation";
 /// frame.
 pub const STUCK: &str = "stuck";
 pub const STUCK_AT: [&str; 3] = ["stuckX", "stuckY", "stuckZ"];
+/// Particles (particle_cohesion.rs): how hard the particle was pulled
+/// against its `cohesion` in the frame, as a share of what it holds
+/// (the most of any pair or body); above 1 it slipped. A rule can set
+/// `cohesion` to 0 when it is high, so the particle breaks off for good.
+/// Only while a particle of its item has cohesion.
+pub const COHESION_LOAD: &str = "cohesionLoad";
 /// Cloth: 1 on a point once a spring on it has torn, else 0.
 pub const TORN: &str = "torn";
 /// Cloth (cloth_hold.rs): 1 on the points of a closed cloth that holds
@@ -105,6 +112,9 @@ pub const SWOLLEN: &str = "swollen";
 /// frame before, which it takes in the next (`cloth_cloth.rs`); only
 /// while one did.
 pub const PUSHED_AT: [&str; 3] = ["pushedX", "pushedY", "pushedZ"];
+/// Cloth: with `PUSHED_AT`, how much of the pushing cloths' mass (kg)
+/// pressed on the point, which it carries in the next frame.
+pub const PUSHED_MASS: &str = "pushedMass";
 /// Particles, material points, cloth points (hits.rs): 1 while the
 /// element touches a body at the end of a frame, else 0; where on the
 /// body (`hitX/Y/Z`), the way out of it there (`hitNX/NY/NZ`) and how fast
@@ -242,5 +252,6 @@ pub fn valid_name(name: &str) -> bool {
         && !is_hit(name)
         && !STUCK_AT.contains(&name)
         && !PUSHED_AT.contains(&name)
+        && name != PUSHED_MASS
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }

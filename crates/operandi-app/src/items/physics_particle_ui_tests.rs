@@ -54,7 +54,11 @@ fn particles_and_emitters_have_their_tabs_and_glyphs() {
             .unwrap()
             .shape
     };
-    assert_eq!(shape(&a), EmitterShape::Breaks, "the step before Elements");
+    assert_eq!(
+        shape(&a),
+        EmitterShape::Elements,
+        "the step before Water Crests"
+    );
     a.editor.scene.select_item(Some(system));
     a.run_command_line("operandi.physics.emitter.add type:sphere");
     assert_eq!(a.editor.scene.particle_emitters().count(), 2);

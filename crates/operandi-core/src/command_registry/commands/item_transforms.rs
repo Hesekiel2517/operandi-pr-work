@@ -284,6 +284,11 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "Off blends every connected polygon (creases only from groups); default true.",
             ),
             jopt(
+                "crease_by_hard_edges",
+                "boolean",
+                "Smoothing breaks at hard edges (hardedge.set); default true.",
+            ),
+            jopt(
                 "groups",
                 "string",
                 "Smoothing groups: \"off\", \"crease\" (default) or \"force\".",

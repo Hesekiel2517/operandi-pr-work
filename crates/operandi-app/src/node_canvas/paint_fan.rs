@@ -28,7 +28,7 @@ const PILL_GAP: f32 = 5.;
 pub(crate) const PILL_SIDE_GAP: f32 = 2.;
 pub(crate) const PILL_SPACE: f32 = 6.;
 /// The fan's label size, in points: readable at any zoom (NG-78).
-const FAN_TEXT: f32 = 11.;
+pub(crate) const FAN_TEXT: f32 = 11.;
 /// The raised box's shadow: its offset, blur and how dark it is
 /// (NG-76a, "a deep drop shadow").
 const SHADOW_OFFSET: [i8; 2] = [0, 6];

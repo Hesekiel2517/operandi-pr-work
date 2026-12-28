@@ -57,10 +57,15 @@ order they run (each numbered), then the **Preset** node. A Falloff
 layer has its own falloff node under it, wired into it, holding the
 falloff's kind, shape and **Start at Tool**. The Preset node lists the
 layers left to you ("From the user") and the exposed values. Each value
-is a row of its node; an exposed value is written in orange.
+is a row of its node, its name on the left and its value in a field; an
+exposed value's name is orange.
 
-- **Change a value**: click its row. A small editor opens with the value
-  and an **Exposed** check box. **Close** or **Esc** closes it.
+- **Change a value**: edit it in its field. Drag a number, or click it
+  and type (**Enter** keeps, **Esc** drops); click a check box or pick
+  from a list. Each change is one undo step.
+- **Expose a value**: click the port at the left of its row. A small
+  editor opens with the value and an **Exposed** check box. **Close** or
+  **Esc** closes it.
 - **Change the order**: drag a layer node onto a wire of the chain; it
   moves there. Dragging any node elsewhere just moves it, and the preset
   keeps where you put it. **Arrange** puts every node back in line.
@@ -68,13 +73,19 @@ is a row of its node; an exposed value is written in orange.
   chain, or right-click a chain wire (or press **Tab** with a wire
   selected) to add it into that wire. Only the layers the preset doesn't
   have yet are offered.
-- **Remove a layer**: select it and press **Delete**. The Tool and
-  Preset nodes stay.
+- **Select several nodes**: drag a box (or a lasso, from **Select** in
+  the toolbar) on empty space, or **Shift**-click or **Cmd**-click nodes
+  to add or take them out. Dragging a selected node moves the others with
+  it, as one undo step. Dropping a layer on a chain wire moves it there
+  only when it is dragged alone.
+- **Remove layers**: select them and press **Delete**, as one undo step.
+  The Tool and Preset nodes stay.
 - **Start** in the toolbar starts the preset, to try it.
 
-Wires can't be drawn by hand: a preset is a straight chain, so the canvas
-says why and nothing changes. A built-in preset's graph is read only: a
-banner says so, with a **Duplicate** button.
+Wires can't be drawn or cut by hand: a preset is a straight chain, so the
+canvas says why and nothing changes. A built-in preset's graph is read only: a
+banner says so, with a **Duplicate** button, and lights up when you try to
+change something.
 
 ## Commands
 

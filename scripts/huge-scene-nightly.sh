@@ -16,7 +16,8 @@
 # ~/Developer/Operandi-Test-Results/huge-scene/:
 #
 #   latest.md               the last night: passed, over limits (with the
-#                           list) or skipped (with why), then the report
+#                           list), skipped (the Mac was busy) or FAILED TO
+#                           RUN (with why), then the report
 #   runs/<date>.md          the same, kept per night
 #   runs/<date>/            the run's logs and its results.txt
 set -u
@@ -40,17 +41,12 @@ REPORT="$OUT/runs/$STAMP.md"
 LATEST="${OPERANDI_HUGE_NIGHTLY_LATEST:-0700}"
 # Seconds between looks at what else is running, and how many looks in a
 # row must find the Mac quiet before the run starts.
-LOOK_EVERY=60
+LOOK_EVERY="${OPERANDI_HUGE_NIGHTLY_LOOK_EVERY:-60}"
 QUIET_LOOKS=3
+# A lock older than this many minutes is a run that died (a whole run
+# takes about an hour, and none starts after LATEST).
+STALE_LOCK=720
 mkdir -p "$LOGS"
-
-# Only one run at a time.
-LOCK="$OUT/.running"
-if ! mkdir "$LOCK" 2>/dev/null; then
-    echo "huge-scene nightly: another run holds $LOCK; remove it if that run died." >&2
-    exit 1
-fi
-trap 'rmdir "$LOCK"' EXIT
 
 # Writes tonight's report (title line, then the rest from stdin).
 report() {
@@ -61,6 +57,29 @@ report() {
     } >"$REPORT"
     cp "$REPORT" "$OUT/latest.md"
 }
+# A night that could not run is a failure, not a skip: say why (stdin)
+# in the report and the scheduler's log, so it can't go unnoticed for days.
+# (The caller exits: a function fed by a pipe runs in a shell of its own.)
+could_not_run() {
+    report "FAILED TO RUN"
+    cat "$REPORT" >&2
+}
+
+# Only one run at a time. A run that died leaves its lock behind: take
+# over an old one, or every night after it would stop here.
+LOCK="$OUT/.running"
+if ! mkdir "$LOCK" 2>/dev/null; then
+    if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +"$STALE_LOCK" 2>/dev/null)" ]; then
+        echo "huge-scene nightly: taking over $LOCK, left by a run that died." >&2
+        touch "$LOCK"
+    else
+        # Not through `report`: tonight's report belongs to the run that
+        # holds the lock.
+        echo "huge-scene nightly: another run holds $LOCK; remove it if that run died." >&2
+        exit 1
+    fi
+fi
+trap 'rmdir "$LOCK"' EXIT
 
 # What else is working on this Mac, or nothing: the nightly test run (its
 # lock) and any cargo or rustc (merge checks, test builds, agents' builds).
@@ -92,15 +111,30 @@ while [ "$quiet" -lt "$QUIET_LOOKS" ]; do
     [ "$quiet" -lt "$QUIET_LOOKS" ] && sleep "$LOOK_EVERY"
 done
 
-if ! git -C "$REPO" fetch --quiet origin main; then
-    echo "Could not fetch main from GitHub." | report "skipped"
+# What git says while setting up, for the report when it fails.
+SETUP="$LOGS/setup.log"
+: >"$SETUP"
+said() {
+    echo
+    sed 's/^/    /' "$SETUP"
+}
+if ! git -C "$REPO" fetch --quiet origin main 2>>"$SETUP"; then
+    { echo "Could not fetch main from GitHub."; said; } | could_not_run
+    exit 1
+fi
+# The commit just fetched, by its id. Each worktree has a FETCH_HEAD of
+# its own, so "FETCH_HEAD" in $TREE is not what was fetched in $REPO: it
+# is missing there, or left from some older fetch made in $TREE.
+if ! REV=$(git -C "$REPO" rev-parse --verify --quiet 'FETCH_HEAD^{commit}' 2>>"$SETUP"); then
+    { echo "Could not read the commit fetched from GitHub."; said; } | could_not_run
     exit 1
 fi
 if [ ! -d "$TREE" ]; then
-    git -C "$REPO" worktree add --detach "$TREE" FETCH_HEAD
+    git -C "$REPO" worktree add --detach "$TREE" "$REV" >>"$SETUP" 2>&1
 fi
-if ! git -C "$TREE" checkout --quiet --detach FETCH_HEAD || [ ! -f "$TREE/Cargo.toml" ]; then
-    echo "Could not set up $TREE." | report "skipped"
+if ! git -C "$TREE" checkout --quiet --detach "$REV" >>"$SETUP" 2>&1 ||
+    [ ! -f "$TREE/Cargo.toml" ]; then
+    { echo "Could not set up $TREE at main ($REV)."; said; } | could_not_run
     exit 1
 fi
 cd "$TREE" || exit 1
@@ -115,6 +149,7 @@ scripts/huge-scene-test.sh --machine mac --repeat 3 >"$LOGS/console.log" 2>&1 ||
 # explains numbers over their limits.
 after=$(busy_with)
 {
+    echo "Tested main at $REV."
     [ -n "$last" ] && echo "Waited for $last before starting."
     [ -n "$after" ] && echo "**$after started during the run: treat the timings as unreliable.**"
     echo

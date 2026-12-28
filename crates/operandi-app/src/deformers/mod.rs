@@ -2,9 +2,13 @@
 //! from the crate root with `#[path]`; the root re-exports them, so
 //! `crate::<module>` paths still work.
 
+#[cfg(test)]
+mod always_raycast_tests;
 pub(crate) mod deform_panel;
 #[cfg(test)]
 pub(crate) mod deform_tab_tests;
+#[cfg(test)]
+mod element_handle_tests;
 #[cfg(test)]
 pub(crate) mod falloff_batch2_tests;
 #[cfg(test)]

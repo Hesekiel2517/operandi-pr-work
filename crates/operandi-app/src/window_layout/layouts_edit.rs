@@ -12,7 +12,7 @@
 //!   folder's `Layouts` folder (UIC-194). Only user layouts can be renamed
 //!   or deleted; only shipped ones can be reverted (provisional, LAY-Q12).
 //! - The quick switcher (UIC-18, LAY-32): Ctrl+Shift+Tab, Layout > Recent
-//!   Layouts…, and the Layouts pie on Ctrl+`. Real Ctrl on a Mac.
+//!   Layouts…, and the Layouts pie on Ctrl+Alt+`. Real Ctrl on a Mac.
 //! - Pieces (UIC-192, LAY-72): a view-area panel or the whole view area
 //!   saved under a name and a category, reused anywhere; saving it again
 //!   updates every layout that shows it.
@@ -199,7 +199,7 @@ impl crate::layouts::Layouts {
             .collect()
     }
 
-    /// The layouts the Ctrl+` pie shows (spec PIE-10): the starred ones,
+    /// The layouts the Layouts pie shows (spec PIE-10): the starred ones,
     /// in switcher order; every layout when none is starred.
     pub fn pie_names(&self) -> Vec<String> {
         let names = self.names();

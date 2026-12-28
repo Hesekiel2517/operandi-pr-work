@@ -154,6 +154,10 @@ pub struct InputPreferences {
     /// default; files from before it load it on.
     #[serde(default = "key_toggles_default")]
     pub key_toggles: bool,
+    /// Input > Keys > Space Bar (space_tap.rs). Files from before it load
+    /// Mini Properties.
+    #[serde(default)]
+    pub space_tap: crate::input_devices::space_tap::SpaceTap,
     /// The one-time "Try Trackball Rotation?" offer has been shown
     /// (trackball_offer.rs). Files from before it load it unshown.
     #[serde(default)]
@@ -180,6 +184,7 @@ impl Default for InputPreferences {
             pen_eraser_action: Default::default(),
             pen_pressure_size: false,
             key_toggles: true,
+            space_tap: Default::default(),
             trackball_offered: false,
             space_offered: false,
             mouse_actions: Default::default(),
@@ -303,6 +308,11 @@ impl crate::Operandi {
         // A filter left from last time would hide colors with no
         // explanation; the window opens on the whole list.
         self.preferences_ui.color_filter.clear();
+    }
+    /// The Preferences window, open at `page`.
+    pub(crate) fn open_preferences_page(&mut self, page: Page) {
+        self.open_preferences();
+        self.preferences_ui.page = page;
     }
     /// The window's list of pages. With kits' pages in it, it scrolls once
     /// it is taller than `room`, what the app window has for it.
@@ -550,6 +560,15 @@ impl crate::Operandi {
                 &mut self.input_preferences.key_toggles,
                 true,
                 "Hold a tool's key and drag to use it briefly; letting go of the key drops it. Hold Drop (Q) to pause the tool and pick; letting go brings it back. A quick tap still turns the tool on or drops it",
+            );
+            use crate::input_devices::space_tap::SpaceTap;
+            rows::choice_d(
+                ui,
+                "Space Bar",
+                &mut self.input_preferences.space_tap,
+                &SpaceTap::default(),
+                &SpaceTap::ALL.map(|t| (t, t.label())),
+                "What a tap of Space (the Mini Properties key) does. Drop Tool and Change Mode: drops the tool that is on; with no tool on, goes to Vertices, Edges, then Polygons. Holding Space opens the Dynamic Toolbox either way",
             );
         });
         if (self.input_preferences.navigation != before || self.input_preferences != pen_before)
@@ -1052,20 +1071,21 @@ impl crate::Operandi {
                 u.rounding = factory.rounding;
                 u.fixed_increment = factory.fixed_increment;
                 u.color_units = factory.color_units;
+                u.color_display_space = factory.color_display_space;
                 u.factor = factory.factor;
                 u.up_axis = factory.up_axis;
                 note(self.units_preferences.save(&paths.units_preferences()));
             }
             Page::Grid => {
-                let kept = self.units_preferences;
+                let factory = crate::units_preferences::UnitsPreferences::default();
                 let u = &mut self.units_preferences;
-                *u = Default::default();
-                u.distance = kept.distance;
-                u.rounding = kept.rounding;
-                u.fixed_increment = kept.fixed_increment;
-                u.color_units = kept.color_units;
-                u.factor = kept.factor;
-                u.up_axis = kept.up_axis;
+                u.grid_type = factory.grid_type;
+                u.grid_size = factory.grid_size;
+                u.preferred_plane = factory.preferred_plane;
+                u.preferred_bias = factory.preferred_bias;
+                u.lock_preferred = factory.lock_preferred;
+                u.locked_offset = factory.locked_offset;
+                u.increments = factory.increments;
                 note(self.units_preferences.save(&paths.units_preferences()));
             }
             Page::Display => {
@@ -1073,6 +1093,10 @@ impl crate::Operandi {
                 self.viewport_preferences = Default::default();
                 self.reflatten_views(flatness);
                 note(self.viewport_preferences.save(&paths.viewport_display()));
+                // Viewport Fit Factor's row is here, its value in the units.
+                self.units_preferences.fit_factor =
+                    crate::units_preferences::UnitsPreferences::default().fit_factor;
+                note(self.units_preferences.save(&paths.units_preferences()));
             }
             Page::Colors => {
                 theme::set_overrides(&color_theme::Overrides::new());

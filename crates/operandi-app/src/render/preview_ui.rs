@@ -245,7 +245,7 @@ impl PreviewState {
     }
 
     /// The picture's top-left pixel, linear RGBA (tests).
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     pub(crate) fn first_pixel(&self) -> Option<[f32; 4]> {
         let p = self.picture.as_ref()?;
         p.rgba.first_chunk::<4>().copied()
@@ -259,7 +259,8 @@ impl PreviewState {
         let renderer = self.renderer;
         let work = request.clone();
         self.start_cycles_job(request, None, move |control, publish_coarse| {
-            let meshes = operandi_cycles::scene_meshes_at(&scene, work.render_subdivision)?;
+            let mut meshes = operandi_cycles::scene_meshes_at(&scene, work.render_subdivision)?;
+            operandi_cycles::separate_overlaps(&mut meshes);
             let coarse = renderer(&meshes, &work.coarse(&scene), None, control)?;
             if !publish_coarse(coarse) {
                 return Err("Cancelled".into());
@@ -429,6 +430,7 @@ fn orbit_from(view: &operandi_cycles::View, distance: f64) -> Camera {
         near_distance: f64::INFINITY,
         own_view: None,
         lock: None,
+        work_plane: None,
     }
 }
 
@@ -771,12 +773,13 @@ impl Operandi {
             return;
         }
         self.preview.kit = None;
-        let scene = preview::filtered_scene(
+        let mut scene = preview::filtered_scene(
             &self
                 .editor
                 .evaluated(operandi_core::evaluate::Purpose::Final),
             &self.preview.options,
         );
+        self.name_painted_files(&mut scene);
         self.preview.start_cycles(scene, request);
     }
 
@@ -851,11 +854,12 @@ impl Operandi {
         {
             self.save_preview_settings();
         }
-        // Scene changes.
-        if self
-            .preview
-            .last_check
-            .is_none_or(|t| now.duration_since(t) >= SCENE_CHECK)
+        // Scene changes. A brush stroke counts once it ends.
+        if !self.paint_stroke_running()
+            && self
+                .preview
+                .last_check
+                .is_none_or(|t| now.duration_since(t) >= SCENE_CHECK)
         {
             self.preview.last_check = Some(now);
             let changed = self
@@ -921,15 +925,22 @@ impl Operandi {
         }
         p.error = None;
         let (options, editor) = (p.options, &self.editor);
+        let files = &mut self.painting.files;
+        let mut written = Ok(());
         if let Some(kit) = &mut p.kit {
             kit.push(request, || {
-                preview::filtered_scene(
+                let mut scene = preview::filtered_scene(
                     &editor.evaluated(operandi_core::evaluate::Purpose::Final),
                     &options,
-                )
+                );
+                written = files.name_in(editor, &mut scene);
+                scene
             });
         }
         p.elapsed.run(Instant::now());
+        if let Err(e) = written {
+            self.status = e;
+        }
     }
 
     /// Resume a paused kit preview where it was.

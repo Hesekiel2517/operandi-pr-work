@@ -17,7 +17,7 @@ Most tools work on what is selected. The selection mode says what a click picks:
 | **Center** | **7** | an item center |
 | **Pivot** | **6** | an item pivot |
 
-The buttons are at the left of the **Mode bar**. **Alt+Shift+Space** (**Select Next Mode**) steps through **Vertices**, **Edges** and **Polygons**. **Shift+Space** (**Toggle Item Mode**) switches to **Items**, and from **Items** (or **Center** or **Pivot**) back to the last of **Vertices**, **Edges** or **Polygons** you used (**Polygons** if you haven't used any yet).
+The buttons are at the left of the **Mode bar**. **Select Next Mode** (**Ctrl+Shift+Space**, or **Control+Shift+Space** on a Mac) steps through **Vertices**, **Edges** and **Polygons**. **Shift+Space** (**Toggle Item Mode**) switches to **Items**, and from **Items** (or **Center** or **Pivot**) back to the last of **Vertices**, **Edges** or **Polygons** you used (**Polygons** if you haven't used any yet).
 
 **Vertices**, **Edges** and **Polygons** each remember their selection. The
 view highlights the current mode's selection. For example, select two vertices
@@ -33,11 +33,28 @@ Switching modes is an undo step. **Undo** goes back to the mode you were in, the
 
 ### Space for the selection modes
 
-To switch modes with the space bar, put **Select Next Mode** on **Space** in **Edit > Input Map…** and give **Mini Properties** another key. Then **Space** steps through the component modes and **Shift+Space** goes to **Items** and back.
+To switch modes with the space bar, set **Space Bar** to **Drop Tool and
+Change Mode** in **Edit > Preferences > Input**, under **Keys**:
+
+- **With a tool on**, a tap of **Space** drops the tool. The selection and
+  the selection mode stay as they are.
+- **With no tool on**, a tap goes to the next mode: **Vertices**, **Edges**,
+  **Polygons**, then **Vertices** again. From **Items** it goes to
+  **Vertices**.
+- **Shift+Space** drops the tool first too. Press it again to switch to
+  **Items** and back.
+- Holding **Space** still opens the
+  [Dynamic Toolbox](../interface/form-editor.md#dynamic-toolbox).
+
+**Space Bar** starts as **Mini Properties**: a tap shows or hides
+[Mini Properties](../panels/tool-properties.md#mini-properties). The setting
+follows the **Mini Properties** key if you move it to another one.
+
+You can also change the keys themselves: put **Select Next Mode** on **Space** in **Edit > Input Map…** and give **Mini Properties** another key. Then **Space** steps through the component modes and **Shift+Space** goes to **Items** and back.
 
 The first time **Space** opens **Mini Properties**, a note at the bottom of the view offers this:
 
-- **Use Space for Modes** swaps the keys of **Select Next Mode** and **Mini Properties** (so **Mini Properties** moves to **Alt+Shift+Space**) and saves the Input Map.
+- **Use Space for Modes** swaps the keys of **Select Next Mode** and **Mini Properties** (so **Mini Properties** moves to **Ctrl+Shift+Space**) and saves the Input Map.
 - **Keep Mini Properties** leaves the keys as they are.
 
 The note goes by itself after a few seconds and doesn't come back. Change the keys later in **Edit > Input Map…**.
@@ -71,8 +88,26 @@ Locators** in the view's options (**O**) to see them.
 | **Shift+Ctrl**-click a second polygon (**Shift+Cmd** on a Mac) | Select the rectangle of polygons between the two |
 | Click empty space | Clear the selection |
 
-In a **Wireframe** view, paint drags reach vertices, edges and polygons on
-both sides of the mesh. With the default **Polygon Selection** and
+Clicking near several vertices selects every one you can see within reach of
+the pointer, not just the nearest. **Shift**-click adds and **Control**-click
+removes the same ones. To pick a single vertex in a dense mesh, zoom in, or make
+**Preferences > Input > Selection > Selection Hit Size** smaller. An edge click takes only
+the closest edge.
+
+In a **Wireframe** view, a click reaches vertices and edges on the far side
+of the mesh too. It selects every vertex within reach of the pointer, front
+and back, or the edge closest to the pointer, whichever side it is on. Edges
+that lie exactly on top of each other are selected together. **Shift**-click adds
+and **Control**-click removes the same vertices or edges, front and back.
+Clicks on polygons, and every click while **Shortest Path Mode** is on, pick
+only what faces you. What a click will take lights up under the pointer
+first. To click only what faces
+you, set **Preferences > Input > Selection > Polygon Selection** to
+**Frontface only** or **Always Raycast**. **No Raycast** makes clicks reach
+the far side in every view style.
+
+Paint drags in a **Wireframe** view reach vertices, edges and polygons on
+both sides of the mesh, taking the closest edge at each spot. With the default **Polygon Selection** and
 **Lasso: Ignore Shading Style** settings, either lasso button also reaches
 both sides in Wireframe.
 
