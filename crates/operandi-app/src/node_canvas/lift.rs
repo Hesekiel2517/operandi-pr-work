@@ -1,13 +1,12 @@
 //! Boxes on top (NG-76b): the boxes a drag moves are drawn above the rest
 //! of the page, with their ports and the wires that end on them, and take
 //! the pointer first. They stay there after the drop, until the next drag.
-//! With the style's `lift_selected` the selected boxes are on top instead,
-//! for as long as they are selected (NG-76c).
+//! Selected boxes are on top instead, for as long as they are selected
+//! (NG-76c).
 //! A frame and a note stay behind; what a frame carries comes up. Kept in
 //! `CanvasState`: never saved, never an undo step.
 use super::gesture::CanvasState;
 use super::model::{BoxId, CanvasBox, CanvasModel, Display, Wire};
-use super::style::CanvasStyle;
 use std::collections::BTreeSet;
 
 /// Whether a box can come up: a frame and a note stay behind.
@@ -16,12 +15,9 @@ fn comes_up(b: &CanvasBox) -> bool {
 }
 
 impl CanvasState {
-    /// The boxes drawn and hit above the others now: the selected ones with
-    /// `lift_selected` (and those being dragged), else the last dragged.
-    pub(super) fn on_top(&self, model: &CanvasModel, style: &CanvasStyle) -> BTreeSet<BoxId> {
-        if !style.lift_selected {
-            return self.lifted.clone();
-        }
+    /// The boxes drawn and hit above the others now: the selected ones and
+    /// those being dragged, else the last dragged.
+    pub(super) fn on_top(&self, model: &CanvasModel) -> BTreeSet<BoxId> {
         let selected = model.boxes.iter().filter(|b| b.selected && comes_up(b));
         let mut up: BTreeSet<BoxId> = selected.map(|b| b.id.clone()).collect();
         if up.is_empty() || self.dragged_box().is_some() {

@@ -167,7 +167,7 @@ The nodes of a Node Material's graph show their values in the same way, and the 
 - An input with a wire shows no value.
 - Select one node to see all its values on the right, those left at their default too. Give one of these a value and it shows on the node. To put the default back, right-click its name there and choose **Reset to Default**.
 
-Drag a node to move it, or select several and drag one of them to move them together. A move is one undo step, and the graph is saved the way you arranged it. Nodes stay where you put them, even close together. A selected node is drawn on top of the others, with all its wires, so you can follow them. Only when a value you add makes a node wider do the nodes to its right move over to make room. **Group Input** and **Group Output** stay on either side of a group's nodes.
+Drag a node to move it, or select several and drag one of them to move them together. A move is one undo step, and the graph is saved the way you arranged it. Nodes stay where you put them, even close together. Only when a value you add makes a node wider do the nodes to its right move over to make room. **Group Input** and **Group Output** stay on either side of a group's nodes.
 
 Some imported graphs can only be looked at: the panel on the right says why.
 
@@ -258,6 +258,7 @@ A group gathers several nodes in a frame so a big rig reads in parts. Grouping o
 ## Select, move and cut
 
 - Click a node or a wire to select only it. Shift-click or Cmd-click (Ctrl-click on Windows and Linux) adds it to the selection, or takes it out if it's already selected. Click empty space to clear the selection; the items whose nodes are on this page are deselected in the scene too, and other items stay selected.
+- Selected nodes are drawn on top of the others, with every wire connected to them, so you can follow them.
 - Drag on empty space to select every node the box touches, with the wires between them. **Select** in the toolbar switches from the box to the lasso, which selects the nodes whose middle you draw around. Hold Shift to add to the selection, or Cmd (Ctrl) to switch nodes in or out. Your choice of box or lasso is kept for next time.
 - Selecting an item's node selects the item in the scene too. Selecting a rig piece changes nothing in the scene.
 - Drag any selected node to move the whole selection, as one undo step.

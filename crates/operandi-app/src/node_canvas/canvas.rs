@@ -97,7 +97,7 @@ pub(crate) fn show_with_box_extras(
 ) -> CanvasOutput {
     // The boxes last dragged, or selected, are on top (NG-76b, NG-76c), for
     // drawing and hits.
-    let up = state.on_top(input.model, input.style);
+    let up = state.on_top(input.model);
     let Some(model) = super::lift::lifted_last(input.model, &up) else {
         return show_in_order(ui, state, view, input, fit, extras);
     };
@@ -184,7 +184,7 @@ fn show_in_order(
     let mut geo = base
         .with_fan(fan)
         .with_frames_held(held)
-        .with_lifted(state.on_top(input.model, input.style));
+        .with_lifted(state.on_top(input.model));
     let preview = state.preview();
     if let (Preview::Move { id, to }, true) = (&preview, input.style.preview_move) {
         let followers = state.followers();

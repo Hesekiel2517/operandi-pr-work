@@ -124,12 +124,12 @@ sizes are *provisional* and belong to the theme, not to this page.
   after the drop, until the next drag. An open group's frame stays
   behind (NG-127): its members come up. Display only: not saved, not an
   undo step. Every level: rig pages, Mesh Stacks, tool presets.
-- **NG-76c** **Selected nodes are on top on a Node Material's graph**
-  (Sylvain, 2026-12-28). While they are selected, the selected nodes and
-  every wire that ends on them are drawn above all other nodes and wires,
-  and take the pointer first. A node being dragged is up there too, until
-  it is let go. With nothing selected, NG-76b applies. The other levels
-  keep NG-76b alone.
+- **NG-76c** **Selected nodes are on top** (Sylvain, 2026-12-28). While
+  they are selected, the selected nodes and every wire that ends on them
+  are drawn above all other nodes and wires, and take the pointer first.
+  A node being dragged is up there too, until it is let go. With nothing
+  selected, NG-76b applies. A selected frame or note stays behind. Every
+  level: rig pages, Mesh Stacks, tool presets and materials.
 - **NG-77** **Compact nodes have free sides** (Sylvain, 2026-12-12): a
   port's identity is fixed by the port map, but **where its dot is drawn
   is chosen wire by wire** from where the other node sits, so horizontal

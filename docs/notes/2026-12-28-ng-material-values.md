@@ -13,8 +13,8 @@
 - **Nodes of a Node Material's graph can be moved**, one or several at a
   time, and the graph is saved the way you arranged it. When a
   value added to a node makes it wider, the nodes after it move over.
-- A **selected node** of a Node Material's graph is drawn on top of all
-  the others, with every wire connected to it.
+- A **selected node** is drawn on top of all the others in every
+  Schematic graph, with every wire connected to it.
 - **Schematic tabs**: each open scene now has its own tabs, and each
   material tab shows its own material's name. Before, tabs left from one
   scene could open another scene's material, or nothing.

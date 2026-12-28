@@ -35,7 +35,6 @@ struct Rig {
     model: CanvasModel,
     state: CanvasState,
     view: CanvasView,
-    lift_selected: bool,
 }
 
 impl Rig {
@@ -45,7 +44,6 @@ impl Rig {
             model,
             state: CanvasState::default(),
             view: CanvasView::default(),
-            lift_selected: false,
         }
     }
 
@@ -60,7 +58,6 @@ impl Rig {
         let (mut drawn, mut under, mut moved) = (vec![], None, vec![]);
         let style = CanvasStyle {
             group_moves: true,
-            lift_selected: self.lift_selected,
             ..Default::default()
         };
         let _ = self.ctx.run(raw, |ctx| {
@@ -180,10 +177,9 @@ fn a_model_already_in_order_is_not_copied() {
 fn ng76c_selected_boxes_are_on_top_while_selected() {
     let mut rig = Rig::new(three());
     rig.model.boxes[0].selected = true;
-    assert_eq!(rig.move_to(ON_A).0, ["a", "b", "c"], "off: as before");
-    rig.lift_selected = true;
     // `a` covers `b`: it is drawn last and takes the pointer.
     rig.model.boxes[0].rect[0] = 200.;
+    rig.move_to(ON_A);
     let (drawn, under) = rig.move_to(ON_B);
     assert_eq!(drawn, ["b", "c", "a"]);
     assert_eq!(under, Some(BoxId::new("a")));
@@ -201,9 +197,5 @@ fn ng76c_a_selected_frame_stays_behind() {
     let mut m = three();
     m.boxes[1].display = Display::Frame;
     m.boxes[1].selected = true;
-    let style = CanvasStyle {
-        lift_selected: true,
-        ..Default::default()
-    };
-    assert!(CanvasState::default().on_top(&m, &style).is_empty());
+    assert!(CanvasState::default().on_top(&m).is_empty());
 }

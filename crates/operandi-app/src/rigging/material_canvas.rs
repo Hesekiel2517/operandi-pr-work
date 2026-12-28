@@ -107,7 +107,6 @@ impl Operandi {
     fn material_canvas(&mut self, ui: &mut Ui, level: &Arc<GraphLevel>, edits: &mut Edits) {
         let mut style = level_style(rig_style(ui), self.wire_spread_of());
         style.group_moves = true;
-        style.lift_selected = true;
         let editable = level.read_only.is_none();
         style.locked_drag = Some(if editable { ENDS_STAY } else { VIEW_ONLY });
         let tool = self
