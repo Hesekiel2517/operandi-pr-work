@@ -141,6 +141,11 @@ pub struct PatchNet {
     /// the refined polygons around it, summed). Empty for a Subdivision
     /// surface, whose normals come from its patches' slopes.
     pub normals: Chunks<[f32; 3]>,
+    /// Its plain wire never fades on small polygons, as a stored surface's
+    /// never does: a small mesh drawn so only while it moves must look the
+    /// same as when it rests (the app's subdivision_view.rs `moving`). (One
+    /// under two points across on screen still draws none: gpu.rs `wire_gone`.)
+    pub steady_wire: bool,
 }
 
 /// A run of patches (or wire records): a sphere holding their controls
@@ -821,10 +826,16 @@ fn pack_side(n: DVec3, w: f32) -> u32 {
     u32::from_le_bytes([b(n.x as f32), b(n.y as f32), b(n.z as f32), b(w)])
 }
 
+/// Items from which `par_map` goes parallel.
+const PARALLEL: usize = 8192;
+/// Clusters and wire records from which an update goes parallel: one mesh
+/// has the machine to itself, where a scene's opening builds many at once.
+const MOVED_PARALLEL: [usize; 2] = [64, 512];
+
 /// Run `work` for each of `items` (in parallel when there are many),
 /// collecting the results in order.
 fn par_map<T: Send>(items: &[usize], work: impl Fn(usize) -> T + Sync) -> Vec<T> {
-    par_map_from(8192, items, work)
+    par_map_from(PARALLEL, items, work)
 }
 
 /// `par_map` going parallel from `least` items (less for heavier work).
@@ -852,8 +863,9 @@ fn unique(mut v: Vec<usize>) -> Vec<usize> {
 
 /// Work out everything in `net` that depends on where the points of `cage`
 /// are (controls, clusters, wire sides, bounds), on every core. Returns the
-/// first step's points (`PatchState::step`).
-fn place(t: &Topo, cage: &[DVec3], net: &mut PatchNet) -> Vec<[f32; 3]> {
+/// first step's points (`PatchState::step`). `least`: the clusters and the
+/// wire records from which each is spread over the cores.
+fn place(t: &Topo, cage: &[DVec3], net: &mut PatchNet, least: [usize; 2]) -> Vec<[f32; 3]> {
     let mut step = vec![[0f32; 3]; t.n_points + t.n_edges + t.n_faces];
     {
         let (verts, rest) = step.split_at_mut(t.n_points);
@@ -892,11 +904,15 @@ fn place(t: &Topo, cage: &[DVec3], net: &mut PatchNet) -> Vec<[f32; 3]> {
         .len()
         .div_ceil(wire_per_cluster(net.level) as usize);
     let all = |n: usize| (0..n).collect::<Vec<_>>();
-    net.fill_clusters = Chunks::from_vec(par_map(&all(n_fill), |k| fill_cluster(net, k)));
-    net.wire_clusters = Chunks::from_vec(par_map(&all(n_wire), |k| {
+    net.fill_clusters = Chunks::from_vec(par_map_from(least[0], &all(n_fill), |k| {
+        fill_cluster(net, k)
+    }));
+    net.wire_clusters = Chunks::from_vec(par_map_from(least[0], &all(n_wire), |k| {
         wire_cluster(net, k, &|r, out| t.beside(r, out))
     }));
-    net.wire_sides = Chunks::from_vec(par_map(&all(net.wire.len()), |r| t.sides(net, r)));
+    net.wire_sides = Chunks::from_vec(par_map_from(least[1], &all(net.wire.len()), |r| {
+        t.sides(net, r)
+    }));
     let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
     for c in net.controls.iter() {
         for i in 0..3 {
@@ -958,7 +974,7 @@ impl PatchState {
             topology: t.id,
             ..Default::default()
         };
-        let step = place(t, &mesh.vertices, &mut net);
+        let step = place(t, &mesh.vertices, &mut net, [PARALLEL; 2]);
         let state = PatchState {
             topo,
             step,
@@ -1003,7 +1019,8 @@ impl PatchState {
             if moved.is_empty() {
                 return net.clone();
             }
-            let out = polygonal(mesh, *rule);
+            let mut out = polygonal(mesh, *rule);
+            out.steady_wire = net.steady_wire;
             *id = out.topology;
             return out;
         }
@@ -1017,6 +1034,12 @@ impl PatchState {
             .map(|l| l as usize)
             .collect();
         if moved.is_empty() {
+            return out;
+        }
+        // Most of the mesh moved (a playing morph or rig): all of it over
+        // again, spread over the cores, beats finding what is near what.
+        if moved.len() * 2 > t.n_points {
+            self.step = place(&t, cage, &mut out, MOVED_PARALLEL);
             return out;
         }
         let faces_at = |points: &[usize]| {
@@ -1107,10 +1130,9 @@ impl PatchState {
         let r2 = faces_at(&v1);
         let per = fill_per_cluster(t.level) as usize;
         let fill = unique(corners_of(&r2).iter().map(|&c| c / per).collect());
-        for (&k, cl) in fill
-            .iter()
-            .zip(par_map_from(64, &fill, |k| fill_cluster(&out, k)))
-        {
+        for (&k, cl) in fill.iter().zip(par_map_from(MOVED_PARALLEL[0], &fill, |k| {
+            fill_cluster(&out, k)
+        })) {
             out.fill_clusters.set(k, cl);
         }
         let records: Vec<usize> = edges_of(&r2)
@@ -1119,14 +1141,16 @@ impl PatchState {
             .collect();
         let per = wire_per_cluster(t.level) as usize;
         let wire = unique(records.iter().map(|&r| r / per).collect());
-        for (&k, cl) in wire.iter().zip(par_map_from(64, &wire, |k| {
+        for (&k, cl) in wire.iter().zip(par_map_from(MOVED_PARALLEL[0], &wire, |k| {
             wire_cluster(&out, k, &|r, list| t.beside(r, list))
         })) {
             out.wire_clusters.set(k, cl);
         }
         for (&r, s) in records
             .iter()
-            .zip(par_map_from(512, &records, |r| t.sides(&out, r)))
+            .zip(par_map_from(MOVED_PARALLEL[1], &records, |r| {
+                t.sides(&out, r)
+            }))
         {
             out.wire_sides.set(r, s);
         }
