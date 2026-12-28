@@ -8,8 +8,10 @@
 //!
 //! It works on top-level nodes with one output; the picture stays the same.
 use super::network::{NetInput, NetNode, NetValue, Network};
-use std::collections::{BTreeSet, HashMap};
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::time::SystemTime;
 
 /// `net` with constant sums worked out, steps that do nothing skipped,
 /// equal nodes written once, and nodes nothing reads left out.
@@ -19,9 +21,9 @@ pub fn simplify(net: &mut Network) {
     prune(net);
 }
 
-/// Reads of the alpha of a picture that `solid` says has none become 1.
-/// MaterialX doesn't say what that alpha is, and 3Delight takes it as 0, so
-/// the layer it blends in is gone. A picture that ends at its edge
+/// Reads of the alpha of a picture that `solid` says has none, or a full
+/// one, become 1. MaterialX doesn't say what a missing alpha is, and 3Delight
+/// and Arnold take it as 0, so the layer it blends in is gone. A picture that ends at its edge
 /// ("constant") keeps the read: its alpha is what ends it.
 pub fn no_alpha_is_solid(net: &mut Network, solid: &dyn Fn(&NetValue) -> bool) {
     let covers = |n: &NetNode| {
@@ -58,10 +60,42 @@ pub fn no_alpha_is_solid(net: &mut Network, solid: &dyn Fn(&NetValue) -> bool) {
     prune(net);
 }
 
-/// Whether the picture file at `path` has no alpha. Reads only the start of
-/// the file; `false` for one that can't be read.
-pub fn has_no_alpha(path: &Path) -> bool {
-    super::network_pictures::kind(path).is_some_and(|c| !c.has_alpha())
+/// Whether the picture file at `path` covers what is under it everywhere: it
+/// has no alpha, or one that is full in every pixel, which Arnold drops when
+/// it converts the picture. `false` for one that can't be read. A file with
+/// an alpha is read whole, once for each time it's saved.
+pub fn covers_everything(path: &Path) -> bool {
+    type Saved = (PathBuf, Option<SystemTime>);
+    static KNOWN: Mutex<BTreeMap<Saved, bool>> = Mutex::new(BTreeMap::new());
+    match super::network_pictures::kind(path) {
+        None => return false,
+        Some(kind) if !kind.has_alpha() => return true,
+        Some(_) => {}
+    }
+    let saved = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    let key = (path.to_owned(), saved);
+    let known = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(full) = known().get(&key) {
+        return *full;
+    }
+    let full = image::ImageReader::open(path)
+        .ok()
+        .and_then(|r| r.with_guessed_format().ok()?.decode().ok())
+        .is_some_and(|picture| full_alpha(&picture));
+    known().insert(key, full);
+    full
+}
+
+fn full_alpha(picture: &image::DynamicImage) -> bool {
+    use image::DynamicImage as D;
+    match picture {
+        D::ImageLumaA8(i) => i.pixels().all(|p| p[1] == u8::MAX),
+        D::ImageRgba8(i) => i.pixels().all(|p| p[3] == u8::MAX),
+        D::ImageLumaA16(i) => i.pixels().all(|p| p[1] == u16::MAX),
+        D::ImageRgba16(i) => i.pixels().all(|p| p[3] == u16::MAX),
+        D::ImageRgba32F(i) => i.pixels().all(|p| p[3] >= 1.0),
+        _ => false,
+    }
 }
 
 /// A value's numbers, when it is written out and in no colour space.
@@ -338,7 +372,7 @@ fn one_picture_for_colour_and_alpha(net: &mut Network) -> bool {
 }
 
 /// Leaves out the top-level nodes neither the surface nor a graph reads.
-fn prune(net: &mut Network) {
+pub(super) fn prune(net: &mut Network) {
     let mut used = BTreeSet::from([net.terminal.clone()]);
     let mut todo = vec![net.terminal.clone()];
     let wire = |i: &NetInput| match &i.value {
