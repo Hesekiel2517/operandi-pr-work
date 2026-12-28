@@ -1145,17 +1145,7 @@ impl Editor {
             .unwrap_or(0)
             + 1;
         self.anim_step("Add Marker", move |e| {
-            e.scene.animation.markers.push(Marker {
-                id,
-                time: t,
-                length: Tick::ZERO,
-                owner,
-                label: String::new(),
-                show_label: false,
-                shape: Default::default(),
-                color: [0.95, 0.75, 0.2],
-                frame_limits: false,
-            });
+            e.scene.animation.markers.push(Marker::plain(id, t, owner));
             Ok(true)
         })?;
         Ok(id)

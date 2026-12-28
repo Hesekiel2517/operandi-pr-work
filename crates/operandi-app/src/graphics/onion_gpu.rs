@@ -8,8 +8,8 @@
 //!    of the scene is in front of it. Where a copy's face lies on the live
 //!    mesh's, the live mesh wins (ours: the reference flickers there).
 //!
-//! The pictures have the view's sample count and are mixed sample by
-//! sample, so the copies' edges are as smooth as the scene's.
+//! The pictures have the view's sample count, and every sample of a pixel is
+//! compared with the scene, so the copies' edges are as smooth as its own.
 use crate::item_kinds_gpu::{Frame, KindRenderer, Targets};
 use egui_wgpu::wgpu::{self, util::DeviceExt};
 use operandi_core::anim::actors::onion_shapes::SkinShape;
@@ -108,8 +108,8 @@ const EDGE_ON: f32 = 0.45;
 }
 "#;
 
-/// That picture over the scene. `//{textures}` and `//{sample}` are filled
-/// for the sample count.
+/// That picture over the scene. `//{textures}` is filled for the sample
+/// count.
 const OVER_SHADER: &str = r#"
 struct Camera { eye: vec4<f32>, right: vec4<f32>, up: vec4<f32>, forward: vec4<f32>, params: vec4<f32>, view: vec4<f32> };
 @group(0) @binding(0) var<uniform> cam: Camera;
@@ -126,39 +126,43 @@ struct Camera { eye: vec4<f32>, right: vec4<f32>, up: vec4<f32>, forward: vec4<f
 const NEARER: f32 = 1.0001;
 const ROUNDING: f32 = 3e-7;
 
-@fragment fn fs(@builtin(position) at: vec4<f32>//{sample}) -> @location(0) vec4<f32> {
-  let p = vec2<i32>(at.xy);
+// The copy at `part` of the pixel, or nothing where the scene is in front.
+fn copy_at(p: vec2<i32>, part: i32) -> vec4<f32> {
   let skin = 1.0 - textureLoad(skin_depth, p, part);
   let scene = 1.0 - textureLoad(scene_depth, p, part);
   // In perspective 1 - depth is one over the distance.
   let share = select(1.0, NEARER, cam.params.z > 0.5);
-  if (skin <= scene * share + ROUNDING) { discard; }
+  if (skin <= scene * share + ROUNDING) { return vec4<f32>(0.0); }
   let c = textureLoad(skins, p, part);
   return vec4<f32>(c.rgb * c.a, c.a);
+}
+
+@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+  var sum = vec4<f32>(0.0);
+  for (var part = 0; part < PARTS; part++) {
+    sum += copy_at(vec2<i32>(at.xy), part);
+  }
+  if (sum.a == 0.0) { discard; }
+  return sum / f32(PARTS);
 }
 "#;
 
 fn over_source(samples: u32) -> String {
-    let (color, depth, sample) = if samples > 1 {
+    let (color, depth) = if samples > 1 {
         (
             "texture_multisampled_2d<f32>",
             "texture_depth_multisampled_2d",
-            ", @builtin(sample_index) part: u32",
         )
     } else {
-        ("texture_2d<f32>", "texture_depth_2d", "")
+        ("texture_2d<f32>", "texture_depth_2d")
     };
-    let mut textures = format!(
+    let textures = format!(
         "@group(0) @binding(1) var skins: {color};
 @group(0) @binding(2) var skin_depth: {depth};
-@group(0) @binding(3) var scene_depth: {depth};"
+@group(0) @binding(3) var scene_depth: {depth};
+const PARTS: i32 = {samples};"
     );
-    if samples == 1 {
-        textures.push_str("\nconst part: i32 = 0;");
-    }
-    OVER_SHADER
-        .replace("//{textures}", &textures)
-        .replace("//{sample}", sample)
+    OVER_SHADER.replace("//{textures}", &textures)
 }
 
 struct Pipelines {
@@ -469,7 +473,10 @@ impl KindRenderer for Renderer {
         pass.set_pipeline(&pipelines.skins);
         pass.set_bind_group(0, &skins, &[]);
         pass.set_vertex_buffer(0, resident.buffer.slice(..));
-        pass.draw(0..(payload.corners.len() as u64 / CORNER_BYTES) as u32, 0..1);
+        pass.draw(
+            0..(payload.corners.len() as u64 / CORNER_BYTES) as u32,
+            0..1,
+        );
         drop(pass);
         self.prepared.insert(frame.view, over);
     }

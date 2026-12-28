@@ -331,6 +331,11 @@ fn visibility_tab() -> panel::Tab {
                     ),
                     check(key::CAMERAS, "Show Cameras", "Draw cameras in this view (off by default)"),
                     check(key::LOCATORS, "Show Locators", "Draw group locators in this view"),
+                    check(
+                        key::ONION_SKINS,
+                        "Show Onion Skins",
+                        "The see-through copies of actors with Onion Skinning on",
+                    ),
                     Row::choice(
                         key::REPLICATORS,
                         "Instancers",
@@ -641,6 +646,7 @@ pub(super) fn panel_values(
         (key::FADED_GRID, d.faded_grid),
         (key::GRID_AXES, d.grid_axes),
         (key::LOCATORS, d.locators),
+        (key::ONION_SKINS, d.onion_skins),
         (key::TEXTURE_LOCATORS, d.texture_locators),
         (key::SCENE_LIGHTING, d.scene_lighting),
         (key::SELECTIONS, d.selections),
@@ -840,6 +846,7 @@ pub(super) fn apply_value(
         key::FADED_GRID => d.faded_grid = flag(values),
         key::GRID_AXES => d.grid_axes = flag(values),
         key::LOCATORS => d.locators = flag(values),
+        key::ONION_SKINS => d.onion_skins = flag(values),
         key::SYMMETRY_PLANE => d.symmetry_plane = flag(values),
         key::GROUND_AXES => d.ground_axes = flag(values),
         key::PLANE_BADGE => d.plane_badge = flag(values),

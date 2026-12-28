@@ -51,6 +51,10 @@ pub(crate) mod clip_picker;
 pub(crate) mod driven_actions_menu;
 #[cfg(test)]
 pub(crate) mod morph_frames_tests;
+pub(crate) mod onion_skins_bar;
+#[cfg(test)]
+pub(crate) mod onion_skins_tests;
+pub(crate) mod onion_view;
 pub(crate) mod physics_cache_bar;
 pub(crate) mod playback_clock;
 pub(crate) mod playblast_alpha;

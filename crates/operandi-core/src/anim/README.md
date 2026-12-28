@@ -35,6 +35,9 @@ here; the timeline, graph editor and channel panel live in the app's
 - `actors/driven.rs`, `driven_commands.rs`: driven actions (DA-xx). A
   driver is a user channel whose item is the action's id. `driving.rs`:
   which run of which driven action plays a channel at a time.
+- `actors/onion.rs`, `onion_shapes.rs`, `onion_commands.rs`: onion skinning
+  (OS-xx): an actor's settings, the times that get a copy, and the copies'
+  shapes. The app draws them (`anim/onion_view.rs` there).
 - `channel_sets.rs`, `channel_state.rs`, `layer_channels.rs`,
   `transform_channel.rs`, `anim_camera_channels.rs`: smaller pieces named
   after what they do.

@@ -325,7 +325,7 @@ impl Operandi {
         let projected = self.project_view_geometry(&items, response.hover_pos());
         let mut resident_view =
             self.resident_view(ctx, &items, snapshots.lod_boxes(), resident_on, &mut sets);
-        let world = resident_on.then(|| {
+        let mut world = resident_on.then(|| {
             view_world::WorldFrame {
                 editor: &self.editor,
                 camera: &self.camera,
@@ -376,7 +376,9 @@ impl Operandi {
             }
             .build()
         });
-        let mut world = world;
+        let onion = self.onion_skins_shown();
+        self.onion_skins
+            .add_to_world(onion, &self.editor, ctx, world.as_mut());
         let (picture, triangles) =
             self.prepare_live_view_layers(world.as_mut(), background.picture, projected.triangles);
         if let Some(gpu) = &mut self.viewport_gpu {
