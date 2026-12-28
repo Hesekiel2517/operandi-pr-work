@@ -43,16 +43,18 @@ pub(super) fn standard(scene: &Scene, p: &Principled, name: &str) -> Result<Stan
             _ => None,
         }
     };
-    let (mut net, mut left_out) = match whole_graph(scene, p)? {
-        Some((net, left_out)) => (net, left_out),
-        None => {
-            let (mut net, notes) = network::renderer_network(scene, &clear_as_opacity(p), name)?;
+    // A graph that can't go out as it is (a UsdPreviewSurface) is turned into
+    // standard nodes like one that covers a part.
+    let (mut net, mut left_out) = match whole_graph(scene, p) {
+        Ok(Some((net, left_out))) => (net, left_out),
+        Ok(None) | Err(_) => {
+            let (mut net, left_out) = network::renderer_network(scene, &clear_as_opacity(p), name)?;
             network_simplify::no_alpha_is_solid(&mut net, &|picture| {
                 file(picture).is_some_and(|p| network_simplify::has_no_alpha(Path::new(&p)))
             });
             network_simplify::simplify(&mut net);
             network_pictures::normals_as_vectors(&mut net);
-            (net, notes)
+            (net, left_out)
         }
     };
     left_out.retain(|n| !NOT_LOST.contains(&n.as_str()));
@@ -72,6 +74,10 @@ pub(super) fn standard(scene: &Scene, p: &Principled, name: &str) -> Result<Stan
 /// The MaterialX graph of a Node Material layer that hides everything
 /// under it, as it is, and what of it isn't carried.
 fn whole_graph(scene: &Scene, p: &Principled) -> Result<Option<(Network, Vec<String>)>, String> {
+    // Layers above the graph, or a second graph, change it (GST-01).
+    if p.stack.is_some() {
+        return Ok(None);
+    }
     let Some(node) = &p.node else { return Ok(None) };
     let covers = node
         .coverage

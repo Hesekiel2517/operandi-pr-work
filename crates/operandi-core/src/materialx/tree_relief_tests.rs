@@ -12,21 +12,20 @@ fn bumped(coat: Option<f64>) -> Principled {
     if coat.is_some() {
         inputs.push((Input::CoatWeight, Expr::scalar(1.)));
     }
+    let ctx = crate::shader_eval::Context {
+        item: 0,
+        ancestors: &[],
+        material: crate::material::DEFAULT_MATERIAL,
+        part: None,
+        sets: &[],
+        locators: &[],
+    };
+    let plain = crate::shader_tree::ShaderTree::default().evaluate(&ctx);
     Principled {
         inputs,
-        shader: Default::default(),
         bump: Some(Expr::times(Expr::DistanceTo([0.; 3]), Expr::scalar(0.2))),
-        normal_map: None,
-        displacement: None,
         coat_bump: coat.unwrap_or(0.),
-        see_through: None,
-        rounded_edge: None,
-        absorption: None,
-        scatter: None,
-        thin_walled: false,
-        glass_principled: false,
-        node: None,
-        values: Vec::new(),
+        ..plain.principled()
     }
 }
 

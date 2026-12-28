@@ -695,6 +695,7 @@ impl Operandi {
         if background.is_some() {
             settings.transparent = true;
         }
+        let cycles = kit_job.is_none();
         let renderer = self.run_render(kit_job, &meshes, &settings);
         let job_region = settings.region;
         let finish = crate::render_finish::Finish {
@@ -716,6 +717,9 @@ impl Operandi {
             scene: self.scene_label(),
         };
         let job = Job::start(info, move |control| {
+            if cycles {
+                operandi_cycles::separate_overlaps(&mut meshes);
+            }
             finish
                 .render(&renderer, &meshes, &settings, base, control)
                 .and_then(|image| finish.done(image))

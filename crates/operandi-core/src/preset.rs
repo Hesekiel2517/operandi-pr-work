@@ -548,7 +548,7 @@ impl Cut {
                 },
                 // Free nodes stay with the scene for now (NE-Q03).
                 node_views: Default::default(),
-                nodes: self.nodes,
+                nodes: self.nodes.into(),
                 next_id: next_node,
             }
             .into(),
@@ -697,10 +697,11 @@ pub fn add_material_group(scene: &mut Scene, source: &Scene, tag: &str) -> Resul
     let [root] = roots[..] else {
         return Err("The material holds no single Material Group".into());
     };
-    let nodes = &source.shader_tree.nodes[..];
-    let place = nodes
+    let tree = &source.shader_tree;
+    let place = tree
+        .nodes
         .iter()
-        .filter(|n| within(nodes, n.id, root))
+        .filter(|n| tree.is_within(n.id, root))
         .position(|n| n.id == root)
         .ok_or("The material holds no single Material Group")?;
     let mut next = scene.next_id;
@@ -753,10 +754,10 @@ fn insert_nodes(
     locators: &BTreeMap<u64, u64>,
     images: &BTreeMap<u64, u64>,
 ) -> Result<()> {
-    let nodes = &source.nodes[..];
-    let wanted: Vec<&Node> = nodes
+    let wanted: Vec<&Node> = source
+        .nodes
         .iter()
-        .filter(|n| roots.iter().any(|&r| within(nodes, n.id, r)))
+        .filter(|n| roots.iter().any(|&r| source.is_within(n.id, r)))
         .collect();
     crate::shader_tree::check_node_count(tree.nodes.len() + wanted.len())?;
     if tree.next_id >= u64::MAX - wanted.len() as u64 {
@@ -823,19 +824,6 @@ fn insert_nodes(
     tree.next_id += ids.len() as u64;
     tree.nodes.splice(at..at, fresh);
     Ok(())
-}
-
-/// `id` is `ancestor` or inside it, among preset layers.
-fn within(nodes: &[Node], id: NodeId, ancestor: NodeId) -> bool {
-    let mut at = Some(id);
-    for _ in 0..=nodes.len() {
-        match at {
-            None => return false,
-            Some(a) if a == ancestor => return true,
-            Some(a) => at = nodes.iter().find(|n| n.id == a).and_then(|n| n.parent),
-        }
-    }
-    false
 }
 
 /// How picture `path` is written into a preset saved in `folder` (EP §Save):

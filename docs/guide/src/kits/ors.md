@@ -217,7 +217,7 @@ Curves (hair, strands) aren't in version 1 yet.
 | `materialx` | `materials/<id>.mtlx`, or `null` for the studio clay (untouched polygons). |
 | `openpbr` | A flat OpenPBR form: parameter name to a value. |
 | `approximate` | Some value is only the nearest the flat form can give (a procedural, a layered blend, or bump): the MaterialX document has the whole material. |
-| `network` | Optional. The whole material in standard MaterialX nodes ([below](#the-network)). Absent for the clay, and for a material with a layer that has no standard form yet. |
+| `network` | Optional. The whole material in standard MaterialX nodes ([below](#the-network)). Absent for the clay. A part MaterialX has no node for is a picture Operandi baked (Occlusion, Gabor Noise, Stitch Holes) or one flat value, which `network_notes` names. |
 | `network_notes` | Optional. What `network` leaves out, as text; when `network` is absent, why. |
 
 A renderer may use any of the three forms. The MaterialX document is the one

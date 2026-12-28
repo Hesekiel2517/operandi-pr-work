@@ -225,10 +225,7 @@ impl Out<'_> {
                 .push(format!("{}: image adjustments left out", layer.name));
         }
         let path = Path::new(&pic.path);
-        let file = path
-            .strip_prefix(self.folder)
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| pic.path.clone());
+        let file = super::written_path(path, self.folder);
         let space = self.space_of(&pic.path, colour && !normal);
         let texcoord = self.placement(layer, t);
         let channel = match s.swizzle {
@@ -449,14 +446,16 @@ pub fn covering_graph(
     let surface = super::tree_standard::group_surface(scene, group);
     let covering = surface.as_ref().and_then(|p| {
         let n = p.node.as_ref()?;
-        (n.coverage == Expr::scalar(1.) && tree.is_within(n.layer, group))
+        // Layers above the graph, or a second graph, change it (GST-01).
+        (p.stack.is_none() && n.coverage == Expr::scalar(1.) && tree.is_within(n.layer, group))
             .then(|| tree.node_graphs.get(n.graph)?.materialx.as_ref())?
     });
     let Some(mx) = covering else {
         let mut shown = tree.children(Some(group)).filter(|n| n.layer.enable);
         let material = shown.any(|n| matches!(n.kind, NodeKind::Material(_)));
         let mut shown = tree.children(Some(group)).filter(|n| n.layer.enable);
-        if !material && shown.any(|n| matches!(n.kind, NodeKind::NodeMaterial(_))) {
+        let covered = surface.as_ref().is_some_and(|p| p.stack.is_some());
+        if !material && !covered && shown.any(|n| matches!(n.kind, NodeKind::NodeMaterial(_))) {
             return Err(
                 "Only a MaterialX graph that covers the whole surface can be exported \
                  without a Material in its group"
@@ -465,33 +464,14 @@ pub fn covering_graph(
         }
         return Ok(None);
     };
-    let mut doc = mx.document()?;
-    for e in &mut doc.elements {
-        place_pictures(e, Path::new(&mx.folder), folder);
-    }
+    let mut source = super::source::Source::parse(&mx.text)?;
+    source.place_pictures(Path::new(&mx.folder), folder);
+    source.mark_graph();
     let mut notes = Vec::new();
     if surface.is_some_and(|p| p.displacement.is_some()) {
         notes.push("the displacement of the layers around the graph".into());
     }
-    Ok(Some((super::write::material(&doc, &mx.material), notes)))
-}
-
-/// Points the pictures `e` reads, relative to `from`, at the same files
-/// from `to`: relative when they're under it, else whole paths.
-fn place_pictures(e: &mut super::doc::Element, from: &Path, to: &Path) {
-    let ports = e.inputs.iter_mut().chain(&mut e.outputs);
-    for p in ports.filter(|p| p.ty == "filename") {
-        let Some(value) = p.value.as_mut().filter(|v| !v.is_empty()) else {
-            continue;
-        };
-        let whole = from.join(format!("{}{value}", p.fileprefix));
-        let placed = whole.strip_prefix(to).unwrap_or(&whole);
-        *value = placed.to_string_lossy().into_owned();
-        p.fileprefix.clear();
-    }
-    for c in &mut e.children {
-        place_pictures(c, from, to);
-    }
+    Ok(Some((source.text(), notes)))
 }
 
 /// The group's material as MaterialX text, and what was left out.

@@ -1,5 +1,6 @@
 //! MX-T1..T4 and the round trip (MX-06).
 use super::*;
+use crate::node_graph::{FlatGraph, FlatValue};
 use crate::openpbr::Param;
 use crate::preset::texture_set::{ResolutionChoice, texture_sets};
 use crate::shader_tree::{
@@ -369,7 +370,8 @@ fn exports_list_layers_they_cannot_write() {
                     layer: Default::default(),
                     kind: NodeKind::Group(Default::default()),
                     extras: Default::default(),
-                }],
+                }]
+                .into(),
                 next_id: 2,
                 outputs: Default::default(),
                 node_graphs: Default::default(),
@@ -682,7 +684,8 @@ fn openpbr_constants_round_trip_through_a_file() {
                     kind: NodeKind::Material(Box::new(m.clone())),
                     extras: Default::default(),
                 },
-            ],
+            ]
+            .into(),
             next_id: 3,
             outputs: Default::default(),
             node_graphs: Default::default(),
@@ -905,6 +908,46 @@ fn a_partial_surface_keeps_the_simple_inputs_of_a_graph() {
     );
 }
 
+#[test]
+fn a_baked_pattern_goes_beside_the_exported_file() {
+    use crate::procedural::{Procedural, ProceduralKind};
+    use crate::shader_tree::{Layer, NewLayer, Node, TextureEffect, TextureLayer, TextureSource};
+    let mut scene = Scene::default();
+    let tree = &mut scene.shader_tree;
+    let group = tree.add(NewLayer::Group, None).unwrap();
+    let id = tree.next_id;
+    tree.next_id += 1;
+    let gabor = Procedural::new(ProceduralKind::GaborNoise);
+    tree.nodes.push(Node {
+        extras: Default::default(),
+        id,
+        parent: Some(group),
+        name: "Lines".into(),
+        layer: Layer::default(),
+        kind: NodeKind::Texture(TextureLayer {
+            source: TextureSource::Procedural(Box::new(gabor)),
+            effect: TextureEffect::Roughness,
+            locator: None,
+            legacy_projection: None,
+            legacy_axis: None,
+            ignore_scale_group: false,
+            node_input: None,
+        }),
+    });
+    let is_material = |n: &&Node| matches!(n.kind, NodeKind::Material(_));
+    let mut material = tree.nodes.iter().find(is_material).unwrap().clone();
+    (material.id, material.parent) = (tree.next_id, Some(group));
+    tree.next_id += 1;
+    tree.nodes.push(material);
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("all.mtlx");
+    export(&scene, group, &file).unwrap();
+    let written = pictures(&read(&file).unwrap(), dir.path());
+    assert_eq!(written.len(), 1, "{written:?}");
+    assert_eq!(written[0].parent(), Some(&*dir.path().join(BAKED_FOLDER)));
+    assert!(written[0].is_file());
+}
+
 /// A graph material whose roughness reads `nodegraph`'s output.
 fn graph_material(nodegraph: &str) -> String {
     format!(
@@ -1000,6 +1043,18 @@ fn an_exported_group_with_two_materials_gives_the_one_that_shows() {
     assert_eq!(base(&shown), base(&alone));
 }
 
+/// `graph` with its picture paths spelled with this system's separator:
+/// Windows takes `a/b` and `a\b` for the same file.
+fn one_spelling(mut graph: FlatGraph) -> FlatGraph {
+    for (name, value) in graph.nodes.iter_mut().flat_map(|n| &mut n.values) {
+        if let (true, FlatValue::Text(path)) = (*name == "Filename", value) {
+            let spelled: PathBuf = Path::new(path).components().collect();
+            *path = spelled.to_string_lossy().into_owned();
+        }
+    }
+    graph
+}
+
 #[test]
 fn a_group_of_only_a_graph_exports_the_graph_and_finds_its_pictures() {
     let noise = r#"<nodegraph name="g"><noise3d name="n" type="float"/><output name="out" type="float" nodename="n"/></nodegraph>"#;
@@ -1028,12 +1083,33 @@ fn a_group_of_only_a_graph_exports_the_graph_and_finds_its_pictures() {
     // The file renders as the graph does.
     let back = cycles::translate(&doc::parse(&text).unwrap(), None, dir.path()).unwrap();
     let graph = &e.scene.shader_tree.node_graphs.graphs[0];
-    assert_eq!(back.graph, graph.flatten(&Default::default()).unwrap());
+    assert_eq!(
+        one_spelling(back.graph),
+        one_spelling(graph.flatten(&Default::default()).unwrap())
+    );
     // A partly see-through graph isn't the whole look: refused, not half
     // written.
     e.scene.shader_tree.nodes[layer].layer.opacity = 0.5;
     let err = export(&e.scene, group, &path).unwrap_err();
     assert!(err.contains("covers the whole surface"), "{err}");
+}
+
+#[test]
+fn picture_paths_are_written_with_forward_slashes() {
+    // As on Windows, whichever system runs this.
+    assert_eq!(
+        with_slashes(r"materials\maps/c.png", '\\'),
+        "materials/maps/c.png"
+    );
+    assert_eq!(with_slashes(r"C:\maps\c.png", '\\'), "C:/maps/c.png");
+    // Elsewhere a backslash is part of the name.
+    assert_eq!(with_slashes(r"maps/a\b.png", '/'), r"maps/a\b.png");
+    // Built with this system's own separator, so Windows checks it too.
+    let folder = Path::new("scenes").join("shot");
+    let file = folder.join("maps").join("c.png");
+    assert_eq!(written_path(&file, &folder), "maps/c.png");
+    let elsewhere = Path::new("other").join("c.png");
+    assert_eq!(written_path(&elsewhere, &folder), "other/c.png");
 }
 
 #[test]

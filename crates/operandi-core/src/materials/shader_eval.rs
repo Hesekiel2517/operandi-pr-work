@@ -165,6 +165,10 @@ impl Ch {
                 | Ch::DriverD
         )
     }
+    /// Whether a surface shows it: not a hidden Driver (gradient family §2).
+    pub fn shows(self) -> bool {
+        !matches!(self, Ch::DriverA | Ch::DriverB | Ch::DriverC | Ch::DriverD)
+    }
     pub fn is_color(self) -> bool {
         use Ch::*;
         matches!(
@@ -925,8 +929,18 @@ pub use placement::*;
 mod fold;
 pub use fold::*;
 
+#[path = "shader_eval/graph_layers.rs"]
+mod graph_layers;
+pub use graph_layers::*;
+
+#[path = "shader_eval/graph_stack.rs"]
+mod graph_stack;
+pub use graph_stack::*;
+
 mod baked_value;
 pub use baked_value::*;
+
+mod map;
 
 #[path = "shader_eval/principled.rs"]
 mod principled;

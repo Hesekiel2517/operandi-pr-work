@@ -202,6 +202,18 @@ fn list_bytes(a: &MeshAttributes) -> usize {
         + a.current_uv_map.as_ref().map_or(0, String::capacity)
 }
 
+/// True when both slots hold the same mesh in the same memory. Copies of
+/// one packed mesh have the same stamp, but each opens a mesh of its own
+/// when it is read.
+fn same_memory(a: &MeshSlot, b: &MeshSlot) -> bool {
+    MeshSlot::same(a, b)
+        && match (a.open_handle(), b.open_handle()) {
+            (Some(a), Some(b)) => Shared::same(a, b),
+            (None, None) => true,
+            _ => false,
+        }
+}
+
 /// The allocations already counted.
 pub(crate) struct Tally<'a> {
     stamps: HashSet<u64>,
@@ -274,14 +286,14 @@ impl<'a> Tally<'a> {
         // the other way round (the trail in stamped_items.rs), has every
         // other item in common with it: only the touched ones are looked
         // at, so a long history of a scene with very many items is walked
-        // by its changes, not by its size (huge-scene D7). (An item whose
-        // open mesh copy was shed, `static_mesh::shed_open_copies`, is a
-        // fresh handle the trail doesn't name; its few bytes go uncounted.)
+        // by its changes, not by its size (huge-scene D7). Unless one of
+        // the two lists had its items swapped for equal ones since, which
+        // is other memory that the trail doesn't name (`replaced_since`).
         let touched = previous.filter(|_| !self.thorough).and_then(|p| {
             scene
                 .items
-                .changed_since(&p.items)
-                .or_else(|| p.items.changed_since(&scene.items))
+                .replaced_since(&p.items)
+                .or_else(|| p.items.replaced_since(&scene.items))
         });
         match touched {
             Some(touched) => {
@@ -308,11 +320,16 @@ impl<'a> Tally<'a> {
         // The same item as in the scene walked just before: counted there,
         // and known without a look in the set.
         let same = !self.thorough && before.is_some_and(|b| Item::same(b, item));
-        if same || !self.shared.insert(item.addr()) {
+        // Nor is the current scene's own item charged, while the current
+        // scene is still to be walked: a step can put back the item that
+        // a newer one changed.
+        let current = self.root.and_then(|root| root.items.get(i));
+        if same || current.is_some_and(|c| Item::same(c, item)) || !self.shared.insert(item.addr())
+        {
             return 0;
         }
         let mut bytes = size_of::<crate::ItemData>();
-        if !before.is_some_and(|b| MeshSlot::same(&b.mesh, &item.mesh)) {
+        if !before.is_some_and(|b| same_memory(&b.mesh, &item.mesh)) {
             // Another item of the current scene may share this mesh.
             self.need_root();
             bytes += self.add_mesh(&item.mesh);
@@ -359,20 +376,23 @@ pub(crate) fn step_costs(
     undo: &[std::sync::Arc<crate::Checkpoint>],
     redo: &[std::sync::Arc<crate::Checkpoint>],
 ) -> Vec<usize> {
-    let costs = step_costs_with(Tally::of(scene), scene, undo, redo);
+    let quick = || step_costs_with(Tally::of(scene), scene, undo, redo);
+    let costs = quick();
     // Huge-scene D4, here too: in debug builds, so in every test run, the
-    // short ways are held against the walk that takes none. A packed mesh
-    // excuses a difference: an item whose open copy was shed is a fresh
-    // handle that the list's trail doesn't name (`add_scene`).
+    // short ways are held against the walk that takes none. Another thread
+    // may read a packed mesh, and so open it, between the two walks; a real
+    // difference is there every time.
+    let thorough = || step_costs_with(Tally::thorough(scene), scene, undo, redo);
     debug_assert!(
-        costs == step_costs_with(Tally::thorough(scene), scene, undo, redo)
-            || std::iter::once(scene)
-                .chain(undo.iter().chain(redo).flat_map(|s| [&s.before, &s.after]))
-                .any(|s| s.items.iter().any(|i| i.mesh.is_packed())),
+        costs == thorough() || (1..WALK_TRIES).any(|_| quick() == thorough()),
         "the undo memory count missed something"
     );
     costs
 }
+
+/// How often debug builds compare the two walks before they call it a
+/// miscount (`step_costs`).
+const WALK_TRIES: usize = 3;
 
 fn step_costs_with<'a>(
     mut tally: Tally<'a>,

@@ -11,8 +11,8 @@
 //! - A Tool Properties panel that would open by itself for that tool waits
 //!   for the release (floating_props.rs), so the two don't pile up. One
 //!   that was already showing stays.
-//! - A toolbox that is open already (its own key, Ctrl+`) is left alone.
-//!   Its key or its circle during a hold keeps the held one open.
+//! - A toolbox that is open already (pinned, or by a key the user gave it) is
+//!   left alone. That key or its circle during a hold keeps the held one open.
 //! - In a text field the key types (`Operandi::keyboard` stops before it).
 //! - Input > Keys > Key Toggles off: no hold, and the key acts on the
 //!   press (as for the Drop key, drop_hold.rs).

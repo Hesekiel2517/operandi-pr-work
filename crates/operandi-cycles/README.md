@@ -19,6 +19,9 @@ from the shader tree) and streams progressive renders back.
   shutter) attached to meshes and the camera.
 - `src/dicing.rs`: the Render item's Geometry rows (how displaced
   surfaces are diced, and through which camera).
+- `src/overlaps.rs`: faces that lie in exactly the same plane, moved a hair
+  apart so that they don't shadow each other. Call `separate_overlaps` on
+  the meshes before any new kind of Cycles render (`PreparedMeshes` does).
 - `src/snapshot.rs`: the render snapshot ("ORS") for renderer kits;
   `src/snapshot_network.rs`: its materials as standard MaterialX nodes,
   which Hydra renderers draw. `src/snapshot_displacement.rs`: its
@@ -28,6 +31,9 @@ from the shader tree) and streams progressive renders back.
 - `src/volumes.rs`: smoke, fire and VDB Volumes as Cycles volumes (OpenVDB
   files read by OpenVDB in the library, or dense voxels from memory);
   `examples/fire_probe.rs` simulates a flame and renders it.
+- `src/material_parity_tests.rs`: checks that every material layer Cycles is
+  sent reaches Hydra too; `material_parity_tests/known_missing.txt` lists
+  what doesn't yet. Needs no renderer.
 - `src/*_tests.rs`: render tests (they need the `cycles` feature).
 
 ## Building

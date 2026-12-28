@@ -43,6 +43,8 @@ pub(crate) mod channels_list_user_tests;
 pub(crate) mod channels_list_v11_tests;
 pub(crate) mod channels_list_values;
 pub(crate) mod clip_picker;
+#[cfg(test)]
+pub(crate) mod morph_frames_tests;
 pub(crate) mod physics_cache_bar;
 pub(crate) mod playback_clock;
 pub(crate) mod playblast_alpha;

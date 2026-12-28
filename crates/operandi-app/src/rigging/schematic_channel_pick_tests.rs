@@ -21,6 +21,7 @@ fn menu(rig: &Rig, item: u64, input: bool) -> ChannelPick {
         at: Pos2::ZERO,
         search: String::new(),
         held: false,
+        stack: None,
     }
 }
 
