@@ -240,6 +240,14 @@ const CLOTH_ATTACH_ARGS: &[JsonArg] = &[
     ),
     jopt("attached", "boolean", "false takes them off; default true."),
 ];
+const CLOTH_FREEZE_ARGS: &[JsonArg] = &[
+    ITEM,
+    jopt(
+        "duplicate",
+        "boolean",
+        "Duplicate and Freeze: new mesh items take the shape, the cloths stay; default false.",
+    ),
+];
 const SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
@@ -698,10 +706,10 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.physics.cloth.attach body:12"),
-    script("operandi.physics.cloth.freeze", Items, "Writes the simulated cloth at the current frame into its meshes and ends their cloth.")
+    script("operandi.physics.cloth.freeze", Items, "Writes the simulated cloth at the current frame into its meshes and ends their cloth; duplicate:true makes new mesh items instead.")
         .on_editor(
-            "Freeze Simulation on the selected (or given) cloth meshes: their points take the simulated shape at the current frame and the meshes stop being cloth. One undo step.",
-            &[ITEM],
+            "Freeze Simulation on the selected (or given) cloth meshes: their points take the simulated shape at the current frame and the meshes stop being cloth. With duplicate (Duplicate and Freeze), each cloth gets a new mesh item with that shape and no cloth, the cloths stay as they are, and the new items are selected. One undo step.",
+            CLOTH_FREEZE_ARGS,
             crate::physics_commands::run,
         )
         .undo()

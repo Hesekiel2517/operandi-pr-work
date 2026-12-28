@@ -171,6 +171,10 @@ A tear checks the cloth at the end of each frame and opens a gap one polygon wid
 
 **Freeze Simulation** on the Cloth tab (or **Animate > Dynamics > Cloth > Freeze Cloth**) writes the simulated shape at the current frame into the mesh and stops it being cloth: drape a tablecloth, freeze it, and keep modelling. Undo brings the cloth back.
 
+**Duplicate and Freeze** (hold **Alt**, **Option** on a Mac, and click **Freeze Simulation** on the Cloth tab, or use **Animate > Dynamics > Cloth > Duplicate and Freeze Cloth**) makes a new mesh item with the simulated shape at the current frame and selects it. The cloth itself stays cloth and keeps its simulation, so you can take a shape from several frames.
+
+**Copy** takes a simulated cloth as it is shown at the current frame, not its starting shape: select polygons (or nothing, for the whole cloth), Copy, and **Paste** into an empty mesh item. Polygons the cloth tore or burnt away are left out.
+
 **Remove Cloth** takes the cloth settings off and leaves the mesh (and its Pin map) as it is.
 
 ## Good to know

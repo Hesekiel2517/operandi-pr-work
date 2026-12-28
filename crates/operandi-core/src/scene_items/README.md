@@ -27,6 +27,8 @@ edits.
   and pivots.
 - `last_mesh.rs`: with nothing selected, the last selected mesh stays
   active.
+- `new_ids.rs`: where a link to an old id points once one scene's items
+  joined another (import, presets).
 - `statistics.rs`, `statistics_edit.rs`: the Statistics panel's counts
   and its +/− commands.
 - `vertex_map_order.rs`: the order of a mesh's vertex maps (a file's, or
@@ -35,6 +37,8 @@ edits.
 - `project.rs`, `project_paths.rs`: projects and project-relative paths.
 - `profile.rs`, `profile_preset.rs`: the shared profile library (used by
   Bevel and Loop Slice).
+- `section_cut.rs`, `section_cut_channels.rs`: Section Cut items; the cut
+  itself is made for renders only (`operandi-cycles/src/section_cut.rs`).
 - `splat_*.rs`, `volume*.rs`: Gaussian Splats and VDB Volume items.
 - `kit_item.rs`: items of a kind this build doesn't know (kept, not
   dropped).

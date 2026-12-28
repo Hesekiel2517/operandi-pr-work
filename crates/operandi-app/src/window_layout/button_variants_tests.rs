@@ -560,12 +560,14 @@ fn mb_q8_primitive_keys_are_read_at_press_and_labels_swap_while_typing() {
     ctx.memory_mut(|m| m.request_focus(Id::new("command-entry")));
     frame(&mut a, &ctx, Modifiers::NONE, vec![]);
     assert!(a.text_editor_focused(&ctx));
-    // Every primitive cell gains an "Item" tag (other panels' "Item..."
-    // texts are there either way).
-    let plain = texts(&frame(&mut a, &ctx, Modifiers::NONE, vec![]), "Item");
+    // Every primitive cell gains the Item badge (the Items list draws the
+    // same mesh icon either way).
+    let badges =
+        |out: &FullOutput| crate::button_badge::icon_count(&ctx, out, icons::Icon::ListMesh);
+    let plain = badges(&frame(&mut a, &ctx, Modifiers::NONE, vec![]));
     let out = frame(&mut a, &ctx, Modifiers::SHIFT, vec![]);
     // Seven primitives (Ellipsoid's is the teapot) and Text's Plane Item.
-    assert_eq!(texts(&out, "Item") - plain, 8);
+    assert_eq!(badges(&out) - plain, 8);
     let (label, tip) = a.form_button_for_test(toolbox_form::CREATE_FORM, "Cone");
     assert_eq!(label, "Cone Item");
     assert!(tip.starts_with("Cone Item"), "{tip}");

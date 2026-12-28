@@ -875,6 +875,7 @@ fn build() -> Commands {
         a.browser_layout_command(c.rest)
     });
     mdd_commands(&mut r);
+    timeline_audio_commands(&mut r);
     on_words(&mut r, &["operandi.item.gpuUnload"], |a, c| {
         a.gpu_unload_command(c.rest)
     });
@@ -920,6 +921,16 @@ fn mdd_commands(r: &mut Commands) {
         })
         .unwrap_or_else(|error| panic!("{error}"));
     }
+}
+
+/// Remove Audio from Timeline is greyed while there is nothing to remove.
+fn timeline_audio_commands(r: &mut Commands) {
+    use operandi_core::anim::timeline_audio::{NO_SOUND, REMOVE};
+    r.answer(REMOVE, |app, _| {
+        let empty = app.editor.scene.animation.audio.clip.is_none();
+        CommandState::unless(empty.then_some(NO_SOUND))
+    })
+    .unwrap_or_else(|error| panic!("{error}"));
 }
 
 /// The unified Schematic's panels (`nodes/schematic_editor.rs`, One

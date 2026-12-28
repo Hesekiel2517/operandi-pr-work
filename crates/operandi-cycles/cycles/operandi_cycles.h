@@ -79,7 +79,9 @@ extern "C" {
 /* v51 (smoke and fire in renders, physics stage 7): OcVolume and, at the
  * end of OcSettings, volumes / volume_count. A render without volumes
  * renders exactly as in v50. */
-#define OC_ABI_VERSION 51
+/* v52 (Flame Core): OcVolume fire_core_color, fire_core, fire_core_low and fire_core_high after
+ * fire_blackbody. A volume with fire_core 0 renders as in v51. */
+#define OC_ABI_VERSION 52
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
@@ -736,6 +738,13 @@ typedef struct OcVolume {
   float fire_high;
   float fire_color[3];
   float fire_blackbody;
+  /* Flame Core: as the temperature grid goes from fire_core_low to
+   * fire_core_high (smoothstep) the fire's colour turns fire_core_color.
+   * fire_core 0 = none. */
+  float fire_core_color[3];
+  float fire_core;
+  float fire_core_low;
+  float fire_core_high;
   /* Ray-marching step, in voxels (Cycles' volume step size); 0 = automatic. */
   float step_scale;
   /* 1 = sample the grids with cubic interpolation (smooth), 0 = linear. */

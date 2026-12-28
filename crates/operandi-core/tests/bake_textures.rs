@@ -285,7 +285,8 @@ fn texture_bakes_save_and_reopen_as_version_186() {
         let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         (doc["version"].as_u64().unwrap(), bytes)
     };
-    let (e, ..) = scene();
+    let (mut e, ..) = scene();
+    e.scene.legacy_textures();
     let (number, saved) = version(&e.scene);
     assert_eq!(number, 186);
     let reopened = persistence::decode(&saved).unwrap();
