@@ -104,6 +104,9 @@ operandi.run("tool.drop")
 operandi.run("item.name {Box}")
 ```
 
+Put a value that holds spaces in braces or quotes, such as a file path:
+`scene.open filename:{/Users/me/My Scenes/chair.opscene}`.
+
 You can also give the arguments as Python keywords. Text arrives exactly as
 you wrote it, with any spaces, quotes and braces (`name='5" pipe'`), and
 `True`/`False` become `true`/`false`:
