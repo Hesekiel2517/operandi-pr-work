@@ -1738,15 +1738,23 @@ fn keep_shape(
     x: &mut [Vector],
 ) {
     let centre = centre_of(x, &run.mass);
+    // The rest shape about its own centre with these masses: the cloth's
+    // own masses centre it already, but a point laden with material
+    // (`cloth_grains.rs`) moves the centre of mass now and not the rest
+    // shape's. Matched about the laden centre, every substep the whole
+    // shape was pulled towards the load: a soft ball pressed into sand
+    // sped up into it, flattened and threw the sand (#2514).
+    let middle = centre_of(&run.rest, &run.mass);
     let mut a = Matrix::ZERO;
     for ((p, r), m) in x.iter().zip(&run.rest).zip(&run.mass) {
         let d = (*p - centre) * *m;
+        let r = *r - middle;
         a += Matrix::from_cols(d * r.x, d * r.y, d * r.z);
     }
     *turn = rotation_of(a, *turn, passes);
     for (i, r) in run.rest.iter().enumerate() {
         if run.inv_mass[i] > 0.0 {
-            let goal = centre + *turn * *r;
+            let goal = centre + *turn * (*r - middle);
             x[i] += (goal - x[i]) * share;
         }
     }
