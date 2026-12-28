@@ -25,6 +25,7 @@
 //       with their settings and outputs ("Listing renderers" there).
 //
 // docs/guide/src/kits/hydra.md describes the kit.
+#include "arnold.h"
 #include "delight.h"
 #include "helper.h"
 #include "stage.h"
@@ -130,6 +131,12 @@ int render_usd_file(int argc, char** argv) {
     }
     // A file is drawn as it is, unless the work-arounds are asked for.
     if (delight_workarounds("")) delight_stage(request.stage);
+    if (arnold_workarounds("")) {
+        for (const UsdPrim& prim : request.stage->Traverse()) {
+            if (UsdShadeMaterial material{prim}) arnold_material(material);
+        }
+        arnold_settings(&request.settings);
+    }
     if (!camera.empty()) {
         request.camera = SdfPath(camera);
         if (!request.camera.IsAbsolutePath() ||
@@ -206,6 +213,7 @@ int render_snapshot(int argc, char** argv) {
     }
     const char* chosen = std::getenv("OPERANDI_KIT_RENDERER");
     options.for_3delight = delight_workarounds(chosen ? chosen : "");
+    options.for_arnold = arnold_workarounds(chosen ? chosen : "");
     BuiltScene scene;
     if (!build_stage(snapshot, options, &scene, &error)) {
         std::cerr << "Hydra: the snapshot couldn't be read: " << error << "\n";
@@ -262,6 +270,7 @@ int render_snapshot(int argc, char** argv) {
             }
         }
         if (delegate.name == "nsi") delight_quality(*render, &request.settings);
+        if (options.for_arnold) arnold_settings(&request.settings);
     }
     request.stage = scene.stage;
     request.camera = scene.camera;

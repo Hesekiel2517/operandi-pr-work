@@ -18,6 +18,7 @@
 // prints `frame: <slot> <sequence>`. On Windows the file is mapped with
 // CreateFileMapping and opened so Operandi can read it and the helper can
 // delete it while Operandi still has it open.
+#include "arnold.h"
 #include "delight.h"
 #include "helper.h"
 #include "stage.h"
@@ -460,6 +461,7 @@ public:
         options_.picture_limit =
             delegate_.name == "storm" ? storm_picture_limit() : BuildOptions::no_limit;
         options_.for_3delight = delight_workarounds(delegate_.name);
+        options_.for_arnold = arnold_workarounds(delegate_.name);
     }
 
     int run() {
@@ -686,6 +688,11 @@ private:
     void apply_settings(const Snapshot& snapshot) {
         engine_->SetRendererSetting(TfToken("domeLightCameraVisibility"),
                                     VtValue(scene_.dome_visible));
+        if (options_.for_arnold) {
+            std::map<std::string, VtValue> own;
+            arnold_settings(&own);
+            for (const auto& [key, v] : own) engine_->SetRendererSetting(TfToken(key), v);
+        }
         const JsObject* render = object_at(snapshot.json, "render");
         const JsObject* settings = render ? object_at(*render, "renderer_settings") : nullptr;
         if (!settings) return;

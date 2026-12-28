@@ -15,6 +15,7 @@
 //   /Prototypes/P<i>             (class) meshes that have copies
 #include "stage.h"
 
+#include "arnold.h"
 #include "delight.h"
 #include "helper.h"
 
@@ -1077,6 +1078,7 @@ std::vector<UsdShadeMaterial> build_materials(const JsObject& json, const BuildO
             textured.push_back(name);
         }
         materials.push_back(b.material());
+        if (options.for_arnold) arnold_material(b.material());
         out->uv_frames.push_back(options.for_3delight ? delight_material(b.material())
                                                       : std::set<std::string>());
     }

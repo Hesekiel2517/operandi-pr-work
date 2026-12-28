@@ -45,6 +45,8 @@ struct BuildOptions {
     size_t picture_limit = storm_picture_limit();
     // Work around 3Delight's faults (delight.h).
     bool for_3delight = false;
+    // Make up for what Arnold reads differently (arnold.h).
+    bool for_arnold = false;
 };
 
 struct BuiltScene {

@@ -396,6 +396,8 @@ image maps through the preview surface; `1` lifts the limit on their number.
 `OPERANDI_3DELIGHT_WORKAROUNDS=0` sends 3Delight the materials untouched,
 to see whether a newer 3Delight still needs the kit's help with gloss,
 metals, coats and normal maps.
+`OPERANDI_ARNOLD_WORKAROUNDS=0` does the same for Arnold's glow, picture
+colours and alpha.
 
 The kit's helper is its own program, `operandi-hydra`, under the Apache
 licence; it reads the snapshot described in [The render snapshot

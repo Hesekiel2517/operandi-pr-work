@@ -25,6 +25,7 @@ if(WIN32)
 endif()
 
 add_executable(operandi-hydra
+  src/arnold.cpp
   src/delegates.cpp
   src/delight.cpp
   src/gpu.cpp
