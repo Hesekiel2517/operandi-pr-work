@@ -223,7 +223,13 @@ impl SurfaceExport<'_> {
                     g
                 }
             };
+            let several = groups.len() > 1;
             let (_, r) = &mut groups[g];
+            if several {
+                r.polygon_order.resize(r.triangles.len(), 0);
+                let count = r.triangles.len() + tris.len();
+                r.polygon_order.resize(count, index as u32 + 1);
+            }
             self.push_face(&cage, index, &tris, r, &mut splits[g]);
         }
         groups

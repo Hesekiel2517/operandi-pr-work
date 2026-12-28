@@ -61,12 +61,7 @@ pub fn no_alpha_is_solid(net: &mut Network, solid: &dyn Fn(&NetValue) -> bool) {
 /// Whether the picture file at `path` has no alpha. Reads only the start of
 /// the file; `false` for one that can't be read.
 pub fn has_no_alpha(path: &Path) -> bool {
-    let kind = || {
-        let reader = image::ImageReader::open(path).ok()?;
-        let decoder = reader.with_guessed_format().ok()?.into_decoder().ok()?;
-        Some(image::ImageDecoder::color_type(&decoder))
-    };
-    kind().is_some_and(|c| !c.has_alpha())
+    super::network_pictures::kind(path).is_some_and(|c| !c.has_alpha())
 }
 
 /// A value's numbers, when it is written out and in no colour space.

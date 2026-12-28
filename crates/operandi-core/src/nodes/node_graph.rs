@@ -367,6 +367,44 @@ impl MaterialXGraph {
         }
     }
 
+    /// This graph with its text as `source` has it now: how every edit of a
+    /// stored graph ends. Text that doesn't read back is refused.
+    pub fn with_source(&self, source: &crate::materialx::source::Source) -> crate::Result<Self> {
+        let text = source.text();
+        crate::materialx::doc::parse(&text)?;
+        Ok(Self::new(
+            &self.material,
+            std::path::Path::new(&self.folder),
+            text,
+        ))
+    }
+
+    /// Whether this graph gives the same picture as `other`: the same but
+    /// for where its nodes sit and for what isn't read (comments, spacing).
+    /// A `false` can still give the same picture.
+    pub fn same_picture(&self, other: &Self) -> bool {
+        fn forget_places(elements: &mut [crate::materialx::doc::Element]) {
+            for e in elements {
+                for place in ["xpos", "ypos"] {
+                    e.attrs.remove(place);
+                }
+                forget_places(&mut e.children);
+            }
+        }
+        if self == other {
+            return true;
+        }
+        if self.material != other.material || self.folder != other.folder {
+            return false;
+        }
+        let (Ok(mut a), Ok(mut b)) = (self.document(), other.document()) else {
+            return false;
+        };
+        forget_places(&mut a.elements);
+        forget_places(&mut b.elements);
+        a == b
+    }
+
     pub fn document(&self) -> crate::Result<crate::materialx::doc::Document> {
         crate::materialx::doc::parse(&self.text)
     }
@@ -433,6 +471,30 @@ impl Default for NodeSection {
     }
 }
 impl NodeSection {
+    /// Whether every graph gives the same picture as `other`'s.
+    pub fn same_picture(&self, other: &Self) -> bool {
+        let graph = |a: &StoredGraph, b: &StoredGraph| {
+            if a == b {
+                return true;
+            }
+            let (Some(x), Some(y)) = (&a.materialx, &b.materialx) else {
+                return false;
+            };
+            // A MaterialX graph's other fields are only its names.
+            let rest = |g: &StoredGraph| StoredGraph {
+                materialx: None,
+                ..g.clone()
+            };
+            rest(a) == rest(b) && x.same_picture(y)
+        };
+        self.format_version == other.format_version
+            && self.graphs.len() == other.graphs.len()
+            && self
+                .graphs
+                .iter()
+                .zip(&other.graphs)
+                .all(|(a, b)| graph(a, b))
+    }
     pub fn is_empty(&self) -> bool {
         self.graphs.is_empty()
     }
@@ -826,6 +888,15 @@ pub struct FlatGraph {
     pub links: Vec<FlatLink>,
 }
 impl FlatGraph {
+    /// Moves every `FlatValue::Driven` on by `by`, for a graph whose drivers
+    /// follow others in one list.
+    pub fn offset_drivers(&mut self, by: usize) {
+        for (_, v) in self.nodes.iter_mut().flat_map(|n| &mut n.values) {
+            if let FlatValue::Driven(k) = v {
+                *k += by;
+            }
+        }
+    }
     /// The output node's index (always present after a flatten).
     pub fn output(&self) -> Option<usize> {
         self.nodes.iter().position(|n| n.cycles == "output")

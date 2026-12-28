@@ -37,6 +37,8 @@ tool) and `Checkpoint` (undo step) structs.
   a preview that doesn't wait for a kit's falloff.
 - `finish.rs`: Apply, Drop and Cancel.
 - `history.rs`: undo, redo, marks and the memory budget.
+- `graph_drag.rs`: a drag in a material graph as one undo step, and
+  Escape taking it back with Undo and Redo as they were.
 - `parameters.rs`: every tool's live settings and their Reset values.
 - `context.rs`: action centre, symmetry, pivot frame and falloff the live
   tool works in.

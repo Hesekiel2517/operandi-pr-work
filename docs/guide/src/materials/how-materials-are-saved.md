@@ -11,6 +11,17 @@ from the layers each time you save, and never renders from it.
 
 You don't need to do anything for this. Save as usual.
 
+## Node Material graphs
+
+A **Node Material** layer that came from a MaterialX file keeps that
+material's graph whole, including comments, slider ranges and nodes that
+aren't wired to anything. **Export Material as MaterialX…** writes the same
+graph back out, with picture paths that work from the new folder, and
+importing that file gives you the graph again.
+
+If the file has several materials, the layer keeps the one you import and the
+nodes it uses.
+
 ## Older scenes
 
 Scenes saved by earlier test builds have only their layers. They open

@@ -90,6 +90,8 @@ fn a_box_takes_its_corner_and_the_cut_is_closed() {
     let before = e.scene.clone();
     let meshes = scene_meshes(&e.scene).unwrap();
     close(volume(&meshes), 8. - 0.125);
+    // Copies of one mesh are cut differently: none passes for another.
+    assert!(meshes.iter().all(|m| m.shared_geometry.is_none()));
     assert_eq!(e.scene, before);
     // Every corner's normal faces the way its triangle does.
     for m in &meshes {

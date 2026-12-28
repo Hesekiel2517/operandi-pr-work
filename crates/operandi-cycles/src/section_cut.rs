@@ -472,6 +472,8 @@ fn cut_surface(r: &mut RenderMesh, cutter: &Cutter, place: &DMat4) {
         }));
         blend_corners(r, piece, &mut out);
     }
+    // Its points are its own now, whatever mesh they came from.
+    r.shared_geometry = None;
     r.positions = out.positions;
     r.triangles = out.triangles;
     r.smooth = out.smooth;

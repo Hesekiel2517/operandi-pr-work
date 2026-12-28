@@ -9,6 +9,7 @@
 //! interface, so this crate only deals in plain arrays.
 use glam::{DMat4, DVec3};
 use operandi_core::Result;
+pub use overlaps::separate_overlaps;
 
 pub mod bake;
 pub mod dicing;
@@ -16,13 +17,17 @@ pub mod gi_rows;
 pub mod kit_outputs;
 pub mod kit_renderer;
 pub mod live;
+pub mod live_snapshots;
 pub mod motion_samples;
 mod normal_depth_outputs;
 mod outputs;
+mod overlaps;
 pub mod render_card;
 pub mod render_device;
 mod section_cut;
 pub mod snapshot;
+pub mod snapshot_bake;
+mod snapshot_displacement;
 mod snapshot_network;
 mod surface_export;
 pub mod volumes;
@@ -32,7 +37,7 @@ use operandi_core::camera_light::{
 pub use operandi_core::material_values::MaterialValue;
 pub use operandi_core::render_outputs::CryptomatteType;
 use operandi_core::scene::Scene;
-use operandi_core::shader_eval::{Context, Expr, Input, Principled, SeeThroughKind};
+use operandi_core::shader_eval::{Context, Expr, GraphStack, Input, Principled, SeeThroughKind};
 use operandi_core::shader_tree::{AlphaType, NodeKind, ShaderChannels};
 use operandi_core::texture_locator::Tiling;
 pub use outputs::{
@@ -52,6 +57,10 @@ pub struct RenderMesh {
     /// One flag per triangle: smooth unless the scene's Smoothing is 0 %
     /// or the material's Smoothing is off.
     pub smooth: Vec<u8>,
+    /// Per triangle, where its polygon comes in the item (from 1), once the
+    /// item has more than one surface: overlaps.rs shows the later polygon.
+    /// 0 or missing: before every numbered one. Cycles doesn't read it.
+    pub polygon_order: Vec<u32>,
     /// Texture coordinates, three per triangle (its corners), when the
     /// surface reads an image or a normal map; empty otherwise.
     pub uvs: Vec<[f32; 2]>,
@@ -93,6 +102,10 @@ pub struct RenderMesh {
     /// was compiled from it (`None`: the studio clay). Cycles doesn't read
     /// it; render snapshots take their materials from it (KIT-2).
     pub principled: Option<std::sync::Arc<Principled>>,
+    /// Equal for meshes with the same points and triangles, so Cycles can
+    /// keep one for all of them (copies and instances of one mesh); `None`:
+    /// not known to be shared. Cycles doesn't read it (overlaps.rs does).
+    pub shared_geometry: Option<u64>,
     /// Motion blur samples across the shutter (motion_samples.rs); empty
     /// without motion blur.
     pub motion: MeshMotion,
@@ -509,13 +522,17 @@ impl RenderShader {
     /// clay rather than from the layers.
     pub fn compile_through_graph(p: &Principled, scene: &Scene) -> Self {
         use operandi_core::materialx::tree;
-        let graph = match tree::read(&tree::write(p, scene, "Surface")) {
+        // The graphs with the layers above mixed in aren't in the text:
+        // they are made from the layers each time.
+        let stack = p.stack.clone();
+        let layers = p.clone().without_stack();
+        let graph = match tree::read(&tree::write(&layers, scene, "Surface")) {
             Ok(graph) => {
                 debug_assert!(
-                    graph == *p,
+                    graph == layers,
                     "the tree's MaterialX graph reads back differently"
                 );
-                graph
+                Principled { stack, ..graph }
             }
             Err(e) => {
                 debug_assert!(false, "the tree's MaterialX graph doesn't read back: {e}");
@@ -620,9 +637,16 @@ impl RenderShader {
                 }
             };
         }
-        if let Some(n) = &p.node
-            && let Some(g) = out.compile_graph(n, scene, &mut seen)
-        {
+        let layers = p.displacement.as_ref();
+        let own = match (&p.stack, &p.node) {
+            (Some(stack), _) => {
+                let stack = (**stack).clone().over_displacement(layers);
+                Some(out.compile_stack(stack, scene, &mut seen))
+            }
+            (None, Some(n)) => out.compile_graph(n, layers, scene, &mut seen),
+            (None, None) => None,
+        };
+        if let Some(g) = own {
             // Free nodes driving channels (NE-03) came first; the Node
             // Material's nodes follow them.
             match &mut out.node_graph {
@@ -630,11 +654,7 @@ impl RenderShader {
                     // Its drivers follow those the nodes here read.
                     let first = free.drivers.len();
                     let mut graph = g.graph;
-                    for (_, v) in graph.nodes.iter_mut().flat_map(|n| &mut n.values) {
-                        if let operandi_core::node_graph::FlatValue::Driven(k) = v {
-                            *k += first;
-                        }
-                    }
+                    graph.offset_drivers(first);
                     free.append(graph);
                     free.drivers.extend(g.drivers);
                     free.mix = g.mix;
@@ -671,41 +691,65 @@ impl RenderShader {
     fn compile_graph(
         &mut self,
         n: &operandi_core::shader_eval::NodeUse,
+        layers: Option<&Expr>,
         scene: &Scene,
         seen: &mut Vec<(Expr, bool, i32)>,
     ) -> Option<RenderGraph> {
         let g = scene.shader_tree.node_graphs.get(n.graph)?;
-        let mut drivers = Vec::new();
-        let mut values = operandi_core::node_graph::ExposedValues {
-            values: n.values.clone(),
-            ..Default::default()
-        };
-        for (name, e) in &n.drivers {
-            values.drivers.insert(name.clone(), drivers.len());
-            drivers.push(self.emit(e, false, scene, seen));
-        }
-        let graph = g.flatten(&values).ok()?;
-        let mix = if n.coverage == Expr::scalar(1.) {
+        let (values, drivers) = operandi_core::graph_view::exposed(n);
+        let flat = g.flatten(&values).ok()?;
+        let alone = GraphStack::alone(flat, drivers, n.coverage.clone());
+        Some(self.compile_stack(alone.over_displacement(layers), scene, seen))
+    }
+    /// Graphs with the layers above them mixed in (GST-01), as ops and
+    /// nodes.
+    fn compile_stack(
+        &mut self,
+        stack: GraphStack,
+        scene: &Scene,
+        seen: &mut Vec<(Expr, bool, i32)>,
+    ) -> RenderGraph {
+        let drivers = stack
+            .drivers
+            .iter()
+            .map(|(e, colour)| self.emit(e, !colour, scene, seen))
+            .collect();
+        let mix = if stack.coverage == Expr::scalar(1.) {
             -1
         } else {
-            self.emit(&n.coverage, false, scene, seen)
+            self.emit(&stack.coverage, false, scene, seen)
         };
-        Some(RenderGraph {
-            graph,
+        RenderGraph {
+            graph: stack.flat,
             drivers,
             mix,
             sockets: Vec::new(),
             free: Vec::new(),
-        })
+        }
     }
-    /// The op reading free node output `n` (NE-03).
-    fn nodes_op(&mut self, n: &std::sync::Arc<operandi_core::node_view::NodeOut>) -> ShaderOp {
+    /// The op reading node output `n`: a free node's (NE-03), or a graph
+    /// layer's with something above it.
+    fn nodes_op(
+        &mut self,
+        n: &std::sync::Arc<operandi_core::node_view::NodeOut>,
+        scene: &Scene,
+        seen: &mut Vec<(Expr, bool, i32)>,
+    ) -> ShaderOp {
+        // What feeds the nodes comes first; it may add nodes itself.
+        let fed: Vec<i32> = n
+            .drivers
+            .iter()
+            .map(|e| self.emit(e, false, scene, seen))
+            .collect();
         let g = self.node_graph.get_or_insert_with(RenderGraph::empty);
         let start = match g.free.iter().find(|(x, _)| **x == **n) {
             Some((_, at)) => *at,
             None => {
                 let at = g.graph.nodes.len();
-                g.append(n.flat.clone());
+                let mut flat = n.flat.clone();
+                flat.offset_drivers(g.drivers.len());
+                g.drivers.extend(fed);
+                g.append(flat);
                 g.free.push((n.clone(), at));
                 at
             }
@@ -1014,7 +1058,7 @@ impl RenderShader {
             },
             // A free node's output (NE-03): its Cycles nodes join the
             // surface's node list once, and the op reads their output.
-            Expr::Nodes(n) => self.nodes_op(n),
+            Expr::Nodes(n) => self.nodes_op(n, scene, seen),
             Expr::Dots { of, field } => {
                 let point = self.emit(of, raw, scene, seen);
                 self.dots_op(field, point)
@@ -1266,10 +1310,24 @@ impl RenderShader {
     /// projection), or a normal map needs its tangent space.
     pub fn needs_uvs(&self) -> bool {
         // A node graph may read UVs anywhere (Texture Coordinate, image
-        // textures, normal maps); always give it them.
-        self.ops.iter().any(|o| o.op == ShaderOp::UV)
+        // textures, normal maps); always give it them. Occlusion
+        // reaches a kit's renderer as a picture (snapshot_bake.rs).
+        self.ops
+            .iter()
+            .any(|o| matches!(o.op, ShaderOp::UV | ShaderOp::OCCLUSION))
             || self.normal_map >= 0
             || self.node_graph.is_some()
+    }
+    /// The layers' displacement for the library, which divides a mesh finely
+    /// when there is one. A graph that moves the surface alone needs that
+    /// too, so it gives an op past the end of the list: no height to read.
+    #[cfg(feature = "cycles")]
+    fn displacement_op(&self) -> i32 {
+        if self.displacement < 0 && self.displaces() {
+            i32::MAX
+        } else {
+            self.displacement
+        }
     }
     pub fn displaces(&self) -> bool {
         self.displacement >= 0 || self.node_graph.as_ref().is_some_and(RenderGraph::displaces)
@@ -2820,10 +2878,15 @@ impl Settings {
     /// user didn't, so an environment-only scene is lit by the
     /// environment (and glowing surfaces) alone. Thumbnails and tests
     /// keep the studio sun through `with_scene_lights`.
-    pub fn with_only_scene_lights(mut self, scene: &Scene) -> Self {
-        self.lights = Some(scene_lights(scene));
-        self.dome = scene_dome(scene);
-        self.light_groups = scene_light_groups(scene);
+    pub fn with_only_scene_lights(self, scene: &Scene) -> Self {
+        self.with_scene_lighting(&SceneLighting::of(scene))
+    }
+
+    /// `with_only_scene_lights`, from lighting worked out earlier.
+    pub fn with_scene_lighting(mut self, lighting: &SceneLighting) -> Self {
+        self.lights = Some(lighting.lights.clone());
+        self.dome = lighting.dome;
+        self.light_groups = lighting.light_groups.clone();
         self
     }
 
@@ -2849,6 +2912,26 @@ impl Settings {
     /// Cycles takes the field of view across the image's shorter side.
     pub fn cycles_fov(&self) -> f64 {
         dicing::cycles_fov(&self.view, self.width, self.height)
+    }
+}
+
+/// What a scene's light items give its render. It depends on the scene
+/// alone, and working it out can read every polygon (`link_sets`), so a
+/// live view keeps it while only the camera or a view setting changes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SceneLighting {
+    lights: Vec<SceneLight>,
+    dome: [f32; 3],
+    light_groups: Vec<String>,
+}
+
+impl SceneLighting {
+    pub fn of(scene: &Scene) -> Self {
+        Self {
+            lights: scene_lights(scene),
+            dome: scene_dome(scene),
+            light_groups: scene_light_groups(scene),
+        }
     }
 }
 
@@ -3369,6 +3452,8 @@ pub fn light_meshes(scene: &Scene, render_level: bool) -> Result<Vec<RenderMesh>
                     asset_name: item.name.clone(),
                     material_name: item.name.clone(),
                     segment_color: operandi_core::render_outputs::segment_color(item.id, ""),
+                    shared_geometry: None,
+                    polygon_order: Vec::new(),
                     random_id: 0,
                     item_id: item.id,
                     principled: None,
@@ -3655,12 +3740,17 @@ fn scene_meshes_of(
         }
         let first = out.len();
         let groups = export.item_surfaces(item, world, shade_id);
+        let surfaces = groups.len();
         out.extend(
             groups
                 .into_iter()
-                .map(|group| RenderMesh {
-                    random_id,
-                    ..lit_mesh(item.id, group)
+                .enumerate()
+                .map(|(surface, group)| {
+                    let mut r = lit_mesh(item.id, group);
+                    r.shared_geometry =
+                        Some(shared_geometry(item.mesh.stamp(), (surface, surfaces), &r));
+                    r.random_id = random_id;
+                    r
                 })
                 .filter(|r| !r.triangles.is_empty()),
         );
@@ -3682,6 +3772,16 @@ fn scene_meshes_of(
         out.append(&mut surfaces);
     }
     Ok(out)
+}
+
+/// `RenderMesh::shared_geometry` of `r`, one of the surfaces (which, of how
+/// many) of a mesh with this content stamp. The counts tell apart items
+/// that subdivide the same cage differently.
+fn shared_geometry(mesh: u64, surface: (usize, usize), r: &RenderMesh) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    (mesh, surface, r.positions.len(), r.triangles.len()).hash(&mut h);
+    h.finish()
 }
 
 /// Copy `shown` with its point's value in each weight map its shader reads
@@ -4180,8 +4280,11 @@ pub struct PreparedMeshes {
 }
 
 impl PreparedMeshes {
-    pub fn new(meshes: Vec<RenderMesh>) -> Result<Self> {
+    /// The meshes as the scene gives them; overlapping faces are kept
+    /// apart here ([`separate_overlaps`]).
+    pub fn new(mut meshes: Vec<RenderMesh>) -> Result<Self> {
         validate_meshes(&meshes)?;
+        separate_overlaps(&mut meshes);
         Ok(Self {
             #[cfg(feature = "cycles")]
             geometry_keys: meshes.iter().map(ffi::geometry_key).collect(),
@@ -5308,7 +5411,7 @@ mod ffi {
             image_raw: sh.image_raw.as_ptr(),
             bump: sh.bump,
             normal_map: sh.normal_map,
-            displacement: sh.displacement,
+            displacement: sh.displacement_op(),
             coat_bump: sh.coat_bump,
             transparency_mode: sh.transparency_mode,
             transparency_amount: sh.transparency_amount,
@@ -10159,6 +10262,11 @@ mod materialx_graph_tests;
 mod node_editing_tests;
 
 #[cfg(test)]
+mod graph_displacement_tests;
+#[cfg(test)]
+mod graph_stack_tests;
+
+#[cfg(test)]
 mod node_graph_tests;
 
 #[cfg(test)]
@@ -10176,7 +10284,13 @@ mod replica_point_maps_tests;
 mod replica_render_tests;
 
 #[cfg(test)]
+mod snapshot_bake_tests;
+#[cfg(test)]
+mod snapshot_displacement_tests;
+#[cfg(test)]
 mod snapshot_light_tests;
+#[cfg(test)]
+mod snapshot_stack_tests;
 #[cfg(test)]
 mod snapshot_tests;
 
@@ -10189,6 +10303,10 @@ mod kit_renderer_3delight_tests;
 #[cfg(test)]
 mod kit_renderer_arnold_tests;
 
+#[cfg(test)]
+mod kit_renderer_hydra_pattern_tests;
+#[cfg(test)]
+mod kit_renderer_hydra_relief_tests;
 #[cfg(test)]
 mod kit_renderer_hydra_tests;
 
@@ -10206,6 +10324,9 @@ mod kit_renderer_tests;
 
 #[cfg(test)]
 mod live_hydra_tests;
+
+#[cfg(test)]
+mod overlaps_tests;
 
 #[cfg(test)]
 mod volume_render_tests;

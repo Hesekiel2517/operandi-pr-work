@@ -198,9 +198,10 @@ pub(crate) use render::environment_channels;
 pub use render::ocio_config;
 #[allow(unused_imports)]
 pub use render::{
-    backdrop, bake_items, camera_light, camera_light_defaults, camera_props, environment,
-    image_sequence, light_path_expressions, locator, locator_shape, motion_blur, per_light_outputs,
-    photometry, physical_sun, post_effects, render_outputs, render_passes, render_settings,
+    backdrop, bake_items, camera_light, camera_light_defaults, camera_props, displaced_mesh,
+    environment, image_sequence, light_path_expressions, locator, locator_shape, motion_blur,
+    per_light_outputs, photometry, physical_sun, post_effects, render_outputs, render_passes,
+    render_settings,
 };
 pub mod shots;
 mod tools;
