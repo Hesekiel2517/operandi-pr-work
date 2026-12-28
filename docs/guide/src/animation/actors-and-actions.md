@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.actor.new, operandi.actor.current, operandi.actor.rename, operandi.actor.delete, operandi.actor.add, operandi.actor.remove, operandi.actor.key, operandi.actor.selectItems, operandi.actor.selectChannels, operandi.actor.query, operandi.action.new, operandi.action.activate, operandi.action.rename, operandi.action.duplicate, operandi.action.import, operandi.action.clear, operandi.action.delete, operandi.action.interpolation, operandi.action.offset, operandi.action.autoFit, operandi.actorPose.store, operandi.actorPose.activate, operandi.actorPose.set, operandi.actorPose.update, operandi.actorPose.add, operandi.actorPose.remove, operandi.actorPose.rename, operandi.actorPose.duplicate, operandi.actorPose.delete ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: operandi.actor.new, operandi.actor.current, operandi.actor.rename, operandi.actor.delete, operandi.actor.add, operandi.actor.remove, operandi.actor.key, operandi.actor.selectItems, operandi.actor.selectChannels, operandi.actor.query, operandi.action.new, operandi.action.activate, operandi.action.rename, operandi.action.duplicate, operandi.action.import, operandi.action.clear, operandi.action.delete, operandi.action.interpolation, operandi.action.offset, operandi.action.autoFit, operandi.actorPose.store, operandi.actorPose.activate, operandi.actorPose.set, operandi.actorPose.update, operandi.actorPose.add, operandi.actorPose.remove, operandi.actorPose.rename, operandi.actorPose.duplicate, operandi.actorPose.delete, operandi.actionLayer.new, operandi.actionLayer.activate, operandi.actionLayer.rename, operandi.actionLayer.duplicate, operandi.actionLayer.delete, operandi.actionLayer.mute, operandi.actionLayer.lock, operandi.actionLayer.solo, operandi.actionLayer.enable, operandi.actionLayer.mask, operandi.actionLayer.clearMask, operandi.actionLayer.clear, operandi.actionLayer.selectEdited, operandi.actionLayer.selectMasked, operandi.actionLayer.bake ; template: panel ; since: 0.1.0 -->
 # Actors, actions and poses
 
 An **actor** is a group of items you animate together, such as a character. An **action** is one version of its animation: a walk, a run, an idle. Pick an action and the actor plays it. A **pose** is one stored set of values, such as a fist or a smile, that you can key again anywhere.
@@ -42,6 +42,20 @@ Several actors can play at once, each with its own action.
 
 > On a channel with no other keys, the pose's key is the only one, so its value shows at every time.
 
+## Change an action with layers
+
+A **layer** holds changes on top of an action. The action's own keys stay as they are, so you can mute the layer or delete it at any time.
+
+1. Pick the action, then open **Layers** beside it.
+2. Click **New Additive Layer** to nudge what is there, or **New Override Layer** to replace it.
+3. Go to a time and move something. The change goes into the layer.
+
+The timeline and the Graph Editor show the active layer's own keys. In an additive layer those are the differences, not the full values.
+
+An override layer replaces every channel of the action at first, and shows the setup pose until you change something. To replace only an arm, select the arm's items and choose **Mask > Selected Items**.
+
+A layer can only change channels the action has. To animate a new channel, untick **Layers Enabled**, key it in the action, and tick it again.
+
 ## Actors menu
 
 | Entry | What it does |
@@ -74,3 +88,17 @@ Several actors can play at once, each with its own action.
 | **Update** | Gives the pose the values its channels have now |
 | **Duplicate…**, **Rename…**, **Delete…** | Copies, renames or removes the pose |
 | **Add Selected Items…**, **Remove Selected Items** | Changes which items the pose holds |
+
+## Layers menu
+
+| Entry | What it does |
+| --- | --- |
+| **Layers Enabled** | Off, the action plays and is edited without its layers |
+| The list | The top layer comes first. Click a name to edit that layer |
+| **Mute**, **Solo**, **Lock** | Silences the layer, plays only this layer over the action, or refuses edits to it |
+| **New Additive Layer**, **New Override Layer** | Adds a layer on top. Its type can't be changed later |
+| **Duplicate**, **Rename…**, **Delete…** | Copies, renames or removes the active layer |
+| **Mask** | Limits an override layer to the selected items or channels |
+| **Select** | Selects what the layer changes, or what its mask holds |
+| **Clear** | Removes the layer's changes: all, or those of the selected items or channels |
+| **Bake Selected Items** | Puts what plays into the action, with a key on every frame, and takes the selected items out of the layers |

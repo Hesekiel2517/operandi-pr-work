@@ -17,6 +17,7 @@ pub mod channel_set_values;
 pub mod channel_sets;
 pub mod channel_state;
 pub mod channels;
+pub mod curve_mix;
 pub(crate) mod falloff_channels;
 pub mod haul_assign;
 pub mod key_bulk;

@@ -1,9 +1,10 @@
 //! Actors of copied and arriving items: a duplicate joins its source's
 //! actors (AA-13), and an imported scene brings its own.
-use super::{Action, Actor, Held, Pose, change};
+use super::{Action, Actor, Pose, change};
 use crate::animation::{self, ChannelKey};
 use crate::{Result, Scene};
 use std::collections::BTreeMap;
+use std::convert::Infallible;
 
 impl Scene {
     /// AA-13: item `to`, a copy of `from`, joins the same actors, with its
@@ -11,7 +12,8 @@ impl Scene {
     pub(crate) fn join_actors_of(&mut self, from: u64, to: u64) -> Result<()> {
         let actors = &self.animation.actors.list;
         let held = |a: &Actor| {
-            let keys = a.actions.iter().flat_map(|x| x.values.keys());
+            let maps = a.actions.iter().flat_map(|x| x.maps());
+            let keys = maps.flat_map(|m| m.keys());
             keys.filter(|k| k.item == from).cloned().collect::<Vec<_>>()
         };
         let keys: Vec<ChannelKey> = actors.iter().flat_map(held).collect();
@@ -34,11 +36,7 @@ impl Scene {
                 let copies: Vec<_> = single.map(|k| ChannelKey::new(to, &k.channel)).collect();
                 actor.channels.extend(copies);
                 for action in &mut actor.actions {
-                    let ours = action.values.iter().filter(|(k, _)| k.item == from);
-                    let copies: Vec<(ChannelKey, Held)> = ours
-                        .map(|(k, held)| (ChannelKey::new(to, &k.channel), held.clone()))
-                        .collect();
-                    action.values.extend(copies);
+                    action.copy_item(from, to);
                 }
                 for pose in &mut actor.poses {
                     let ours = pose.values.iter().filter(|(k, _)| k.item == from);
@@ -83,19 +81,16 @@ impl Scene {
             let mut active = None;
             let mut actions = Vec::with_capacity(actor.actions.len());
             for action in &actor.actions {
-                let id = new_id(self);
+                let item = |id| ids.get(&id).copied();
+                let new = action.moved(item, |_| true, || Ok::<_, Infallible>(new_id(self)));
+                let new: Action = match new {
+                    Ok(action) => action,
+                    Err(never) => match never {},
+                };
                 if actor.active == Some(action.id) {
-                    active = Some(id);
+                    active = Some(new.id);
                 }
-                let values = action.values.iter();
-                actions.push(Action {
-                    id,
-                    name: action.name.clone(),
-                    interpolation: action.interpolation,
-                    values: values
-                        .filter_map(|(k, held)| Some((moved(k)?, held.clone())))
-                        .collect(),
-                });
+                actions.push(new);
             }
             let mut active_pose = None;
             let mut poses = Vec::with_capacity(actor.poses.len());

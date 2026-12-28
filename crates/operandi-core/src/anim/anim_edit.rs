@@ -134,14 +134,21 @@ impl Editor {
             }
             Ok(changed)
         });
+        let mut refused = Ok(());
         match result {
-            Ok(true) => self.record(label.into(), before),
+            Ok(true) => {
+                self.record(label.into(), before);
+                // A layer that can't take the edit put it back.
+                if let Some(why) = self.anim.refused.take() {
+                    refused = Err(why.reason().into());
+                }
+            }
             Ok(false) => {}
             Err(_) => self.scene = before,
         }
         self.anim.quiet = was_quiet;
         self.resume_tool(tool);
-        result.map(|_| ())
+        result.and(refused)
     }
 
     // ------------------------------------------------------------ time
@@ -308,7 +315,7 @@ impl Editor {
                         rest: v,
                     });
                 let had = c.curve.key_at(at).map(|i| c.curve.keys[i].value);
-                if had != Some(v) {
+                if had != Some(c.curve.own_value(at, v)) {
                     c.curve.set(at, v);
                     changed = true;
                 }
@@ -854,7 +861,7 @@ impl Editor {
                     let eps = Tick(1);
                     let key = &c.curve.keys[i];
                     let rate = |a: Tick, b: Tick| {
-                        (c.curve.value_at(b) - c.curve.value_at(a)) / (b - a).seconds()
+                        (c.curve.own_at(b) - c.curve.own_at(a)) / (b - a).seconds()
                     };
                     (
                         rate(key.time - eps, key.time),

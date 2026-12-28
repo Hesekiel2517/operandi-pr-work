@@ -1080,6 +1080,51 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (integer, required): The item ID.
   - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults, unless merge is true. In a typed line, enclose the JSON object in another pair of braces.
   - `merge` (boolean): True: only the fields given change; the rest keep their current values (item_get reports them).
+- **`operandi.actionLayer.new`** — Add a layer to the active action, right above the active layer, and make it active, one undo step. An additive layer adds to what is below it; an override layer replaces it, for every channel of the actor until it has a mask.
+  - `type` (string): additive or override (default additive).
+  - `name` (string): Its name (default Additive or Override).
+- **`operandi.actionLayer.activate`** — Pick the layer that edits go to and that the timeline shows, one undo step.
+  - `layer` (integer, required): Layer id.
+- **`operandi.actionLayer.rename`** — Rename a layer, one undo step; a name in use gets (2).
+  - `layer` (integer): Layer id (default the active action's active layer).
+  - `name` (string, required): New name.
+- **`operandi.actionLayer.duplicate`** — Copy a layer to right above it, one undo step. The copy becomes active and the original is muted, so nothing moves.
+  - `layer` (integer): Layer id (default the active action's active layer).
+- **`operandi.actionLayer.delete`** — Delete a layer with its keys, one undo step. When it was the active one, the lowest layer left becomes active.
+  - `layer` (integer): Layer id (default the active action's active layer).
+- **`operandi.actionLayer.mute`** — Turn a layer's Mute on or off, one undo step. A muted layer plays nothing and takes no edits.
+  - `layer` (integer): Layer id (default the active action's active layer).
+  - `on` (boolean): On or off (default the other).
+- **`operandi.actionLayer.lock`** — Turn a layer's Lock on or off, one undo step.
+  - `layer` (integer): Layer id (default the active action's active layer).
+  - `on` (boolean): On or off (default the other).
+- **`operandi.actionLayer.solo`** — Turn a layer's Solo on or off, one undo step. One layer can be soloed at a time; a muted layer stays silent.
+  - `layer` (integer): Layer id (default the active action's active layer).
+  - `on` (boolean): On or off (default the other).
+- **`operandi.actionLayer.enable`** — Turn all layers of an action on or off, one undo step. While they are off, edits go into the action itself.
+  - `action` (integer): Action id (default the current actor's active action).
+  - `on` (boolean): On or off (default the other).
+- **`operandi.actionLayer.mask`** — Limit an override layer to the selected (or given) items or channels, one undo step; more can be added later. The rest shows what is below and takes no edits in the layer.
+  - `layer` (integer): Layer id (default the active action's active layer).
+  - `from` (string): items or channels (default items, or channels when channels: is given).
+  - `items` (string): Item ids, 1,2,3 (default the selected items).
+  - `channels` (string): item:name,... (default the selected channels).
+  - `edited` (string): For the first mask: keep edits outside it by masking them too, or clear them (default keep).
+- **`operandi.actionLayer.clearMask`** — Remove an override layer's mask, one undo step.
+  - `layer` (integer): Layer id (default the active action's active layer).
+- **`operandi.actionLayer.clear`** — Remove everything a layer holds, or only what it holds for some items or channels, one undo step.
+  - `layer` (integer): Layer id (default the active action's active layer).
+  - `from` (string): all, items or channels (default all, or items or channels when one is given).
+  - `items` (string): Item ids, 1,2,3 (default the selected items).
+  - `channels` (string): item:name,... (default the selected channels).
+- **`operandi.actionLayer.selectEdited`** — Select the items, or the channels, a layer holds values for.
+  - `layer` (integer): Layer id (default the active action's active layer).
+  - `as` (string): items or channels (default items).
+- **`operandi.actionLayer.selectMasked`** — Select the items, or the animated channels, in an override layer's mask.
+  - `layer` (integer): Layer id (default the active action's active layer).
+  - `as` (string): items or channels (default items).
+- **`operandi.actionLayer.bake`** — Write what the active action and its layers play into the action for the selected (or given) items, a key on every frame of the scene range, and take those items out of the layers, one undo step. Channels that don't move stay without keys.
+  - `items` (string): Item ids, 1,2,3 (default the selected items).
 - **`operandi.actor.new`** — Make an actor from the selected items or channels, or an empty one, one undo step; it becomes the current actor and has no actions yet.
   - `name` (string): Its name (default Actor).
   - `from` (string): items or channels, or empty for none (default items, or channels when channels: is given).
