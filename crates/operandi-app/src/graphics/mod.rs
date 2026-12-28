@@ -67,6 +67,7 @@ pub(crate) mod material_gpu_tests;
 pub(crate) mod memory_readout;
 #[cfg(test)]
 pub(crate) mod moving_patches_tests;
+pub(crate) mod onion_gpu;
 pub(crate) mod outline;
 #[cfg(test)]
 mod packed_dots_tests;

@@ -219,8 +219,8 @@ use graphics::volume_deform_cache;
 use graphics::{
     arc_handles, backdrop_gpu, environment_gpu, frame_stats, free_memory, gpu, gpu_arena,
     gpu_backend, gpu_chunks, gpu_memory, gpu_scene, grid, item_kinds_gpu, item_outline_gpu, matcap,
-    matcap_render, material_gpu, outline, particle_gpu, session_draw, session_handles, splat_cache,
-    splat_gpu, storm_gpu, subd_gpu, volume_cache, volume_gpu,
+    matcap_render, material_gpu, onion_gpu, outline, particle_gpu, session_draw, session_handles,
+    splat_cache, splat_gpu, storm_gpu, subd_gpu, volume_cache, volume_gpu,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -770,6 +770,8 @@ operandi_state! {
     set_position: Option<set_position_dialog::PositionDialog>,
     element_state: Option<element_states_ui::ElementStateDialog>,
     actors_ui: Box<anim::actors_bar::ActorsUi>,
+    /// The onion skins the 3D views show (anim/onion_view.rs).
+    onion_skins: anim::onion_view::OnionSkins,
     /// Auto Fit as last saved; `None` until the first frame reads it.
     action_preferences: Option<settings::action_preferences::ActionPreferences>,
     scale_offset: Option<scale_offset_dialog::ScaleOffsetDialog>,

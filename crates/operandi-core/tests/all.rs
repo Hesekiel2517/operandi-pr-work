@@ -310,6 +310,8 @@ mod drag_cost_probe;
 mod drag_creation_clean_spec;
 #[path = "drills.rs"]
 mod drills;
+#[path = "driven_actions.rs"]
+mod driven_actions;
 #[path = "drop_action.rs"]
 mod drop_action;
 #[path = "duplicate_hierarchy.rs"]
@@ -363,6 +365,8 @@ mod edge_bevel_pleat;
 mod edge_bevel_roundness;
 #[path = "edge_bevel_square_kept_corner.rs"]
 mod edge_bevel_square_kept_corner;
+#[path = "edge_bevel_strip_material.rs"]
+mod edge_bevel_strip_material;
 #[path = "edge_bevel_stuck.rs"]
 mod edge_bevel_stuck;
 #[path = "edge_bevel_support.rs"]
@@ -1013,6 +1017,8 @@ mod obj_normals;
 mod offset_flatten_clean_spec;
 #[path = "one_point_polygon.rs"]
 mod one_point_polygon;
+#[path = "onion_skins.rs"]
+mod onion_skins;
 #[path = "packed_mesh.rs"]
 mod packed_mesh;
 #[path = "paint_identity.rs"]

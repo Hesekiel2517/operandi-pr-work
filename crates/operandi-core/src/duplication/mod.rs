@@ -23,6 +23,7 @@ pub mod instance_to_mesh;
 pub(crate) mod instancer_commands;
 pub mod merge_instance;
 pub mod mesh_instance;
+pub mod onion_shapes;
 pub(crate) mod painted_instancer;
 pub mod point_filter;
 pub mod point_set;
