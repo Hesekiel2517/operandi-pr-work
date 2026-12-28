@@ -528,6 +528,13 @@ impl SurfaceCache {
     pub fn part_builds(&self) -> u64 {
         self.part_builds.get()
     }
+    /// Makes the surfaces anew on the next look, for a change to which items
+    /// show that isn't in the items themselves (the Items list's isolate).
+    /// The parts built for each item are kept.
+    pub fn forget_shown(&self) {
+        self.entry.borrow_mut().clear();
+        *self.rollover_seen.borrow_mut() = None;
+    }
     /// The kept surface of `scene`'s items, wherever its Instancers have
     /// moved their copies since. Stamps first: comparing the items with the
     /// other scene's surface goes over all of them, on every pointer move.
