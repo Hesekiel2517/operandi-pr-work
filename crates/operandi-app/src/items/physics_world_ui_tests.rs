@@ -16,7 +16,6 @@ fn keys_become_titles() {
     assert_eq!(title_of("drop"), "Drop");
 }
 
-#[cfg(feature = "physics")]
 #[test]
 fn add_shallow_water_gives_the_new_item_its_tab() {
     let mut a = Operandi::empty();
