@@ -352,7 +352,7 @@ fn presets_keep_the_lighting() {
 fn new_views_start_without_the_scene_lights() {
     use crate::view::advanced_view::Lighting;
     let mut a = box_app();
-    a.scene.add_default_camera_and_light().unwrap();
+    a.editor.scene.add_default_camera_and_light().unwrap();
     a.display = a.new_view_display();
     for name in ["Performance", "Quality"] {
         a.execute(&format!("Viewport Preset {name}"));
@@ -361,7 +361,7 @@ fn new_views_start_without_the_scene_lights() {
         assert!(!d.scene_lighting);
         assert_eq!(d.ambient_intensity, 15);
         let lights = crate::graphics::viewport_lighting::lights(
-            &a.scene,
+            &a.editor.scene,
             d.advanced.lighting,
             d.scene_lighting,
             glam::Vec3::Z,
