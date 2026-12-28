@@ -437,3 +437,133 @@ fn combed_roots_bend_gently_instead_of_hooking() {
         "roots bend at most 40° between their first steps: {sharpest:.1}°"
     );
 }
+
+/// A cube of smooth polygons with Grow Strands on it.
+fn on_smooth_cube(
+    kind: operandi_core::subdivision::Toggle,
+    values: serde_json::Value,
+) -> (operandi_core::Editor, u64) {
+    let smooth = operandi_core::subdivision::toggle(&cube(), &[], kind).unwrap();
+    let (mut e, id) = with_base(smooth);
+    add(&mut e, id, "strand.grow", values);
+    (e, id)
+}
+
+/// The strands alone, without the surface kept beside them.
+fn grown_lines(e: &operandi_core::Editor, id: u64) -> Vec<Vec<glam::DVec3>> {
+    let mesh = ok(e, id);
+    let all = lines(&mesh);
+    let strand = |f: &usize| mesh.is_polyline(*f);
+    (0..all.len())
+        .filter(strand)
+        .map(|f| all[f].clone())
+        .collect()
+}
+
+/// How far each strand's root is from the surface `id` draws.
+fn root_gaps(e: &operandi_core::Editor, id: u64) -> Vec<f64> {
+    let item = e.scene.item(id).unwrap();
+    let settings = item.subdivision.clone().unwrap_or_default();
+    let (drawn, _) = operandi_core::subdivision::display_surface(&item.mesh, &settings).unwrap();
+    grown_lines(e, id)
+        .iter()
+        .map(|strand| {
+            let gap = |f: usize| {
+                let v = &drawn.faces[f].vertices;
+                let at = |k: usize| drawn.vertices[v[k] as usize];
+                (1..v.len() - 1)
+                    .map(|k| to_triangle(strand[0], [at(0), at(k), at(k + 1)]))
+                    .fold(f64::MAX, f64::min)
+            };
+            (0..drawn.faces.len()).map(gap).fold(f64::MAX, f64::min)
+        })
+        .collect()
+}
+
+/// The distance from `p` to a triangle, by a walk to its nearest place.
+fn to_triangle(p: glam::DVec3, [a, b, c]: [glam::DVec3; 3]) -> f64 {
+    let normal = (b - a).cross(c - a).normalize();
+    let flat = p - normal * normal.dot(p - a);
+    let inside = [(a, b), (b, c), (c, a)]
+        .iter()
+        .all(|(p0, p1)| (*p1 - *p0).cross(flat - *p0).dot(normal) >= -1e-12);
+    if inside {
+        return flat.distance(p);
+    }
+    let edge = |p0: glam::DVec3, p1: glam::DVec3| {
+        let along = ((p - p0).dot(p1 - p0) / (p1 - p0).length_squared()).clamp(0.0, 1.0);
+        p.distance(p0 + (p1 - p0) * along)
+    };
+    edge(a, b).min(edge(b, c)).min(edge(c, a))
+}
+
+#[test]
+fn strands_root_on_the_smooth_surface_not_on_its_cage() {
+    use operandi_core::subdivision::Toggle;
+    for kind in [Toggle::Subdivision, Toggle::CatmullClark] {
+        let (mut e, id) = on_smooth_cube(kind, json!({ "count": 40, "lean": 0.5 }));
+        for level in [2, 1, 3] {
+            let settings = operandi_core::subdivision::SubdivisionSettings {
+                subdivision_level: level,
+                catmull_clark_level: level,
+                ..Default::default()
+            };
+            e.scene.item_mut(id).unwrap().subdivision = Some(settings);
+            let gaps = root_gaps(&e, id);
+            assert_eq!(gaps.len(), 40, "{kind:?}");
+            let worst = gaps.iter().copied().fold(0.0, f64::max);
+            assert!(worst < 1e-9, "{kind:?} level {level}: {worst} m off");
+        }
+        // The cage itself stays as it was.
+        assert_eq!(ok(&e, id).vertices[..8], cube().vertices[..]);
+    }
+}
+
+#[test]
+fn maps_and_the_selection_reach_the_smooth_surface() {
+    use operandi_core::subdivision::{Toggle, toggle};
+    let mut base = toggle(&cube(), &[], Toggle::CatmullClark).unwrap();
+    // Full above, none below; half way up strands are half as long.
+    let above: Vec<u32> = (0..8)
+        .filter(|&v| base.vertices[v as usize].y > 0.0)
+        .collect();
+    set_weights(&mut base, "Above", &above, true);
+    let (mut e, id) = with_base(base);
+    let values = json!({ "count": 200, "length": 0.2, "lengthRandom": 0.0, "lengthMap": "Above" });
+    add(&mut e, id, "strand.grow", values);
+    let strands = grown_lines(&e, id);
+    assert_eq!(strands.len(), 200);
+    let long = |s: &[glam::DVec3]| s[0].distance(s[s.len() - 1]);
+    let mean = |high: bool| {
+        let some: Vec<f64> = (strands.iter())
+            .filter(|s| (s[0].y > 0.0) == high)
+            .map(|s| long(s))
+            .collect();
+        some.iter().sum::<f64>() / some.len() as f64
+    };
+    assert!(strands.iter().all(|s| long(s) <= 0.2 + 1e-9));
+    assert!(
+        mean(true) > 0.12 && mean(false) < 0.08,
+        "{} {}",
+        mean(true),
+        mean(false)
+    );
+
+    // Only the top polygon chosen: its pieces, none of its neighbours'.
+    let top = (0..6)
+        .find(|&f| (cube().faces[f].vertices.iter()).all(|&v| cube().vertices[v as usize].y > 0.0))
+        .unwrap();
+    let (mut e, id) = on_smooth_cube(Toggle::CatmullClark, json!({ "count": 60 }));
+    let op = operandi_core::mesh_stack_editor::OpRef {
+        item: id,
+        op: e.scene.item(id).unwrap().mesh_stack.as_ref().unwrap().ops[0].id,
+    };
+    crate::mesh_stack_tools::only(&mut e, op, &top.to_string());
+    let strands = grown_lines(&e, id);
+    assert_eq!(strands.len(), 60);
+    assert!(
+        strands
+            .iter()
+            .all(|s| s[0].y > 0.2 && s[0].y >= s[0].x.abs() - 1e-9)
+    );
+}
