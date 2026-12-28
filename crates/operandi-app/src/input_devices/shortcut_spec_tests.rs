@@ -272,7 +272,7 @@ const DIFFERS: &[&str] = &[];
 /// presses (pies, the Mini Properties, Tool Properties), `id | chord |
 /// action`: checked as factory bindings only. Sorted by id.
 const OTHER_PATH: &[&str] = &[
-    // Jason 2026-12-22: Ctrl+` opens the Dynamic Toolbox, Layouts moves.
+    // Jason 2026-12-22: the Layouts pie moves from Ctrl+`.
     "SC-019 | Ctrl+Alt+` | operandi.pie.open pie.layouts",
     "SC-079 | Space | Mini Properties",
     "SC-081 | K | Tool Properties",
@@ -309,7 +309,6 @@ const NO_SPEC: &[&str] = &[
     "Previous Tool Set | Windows and Linux only",
     "Toggle UV Tear Off | UV view only",
     "UI Build Mode | no spec",
-    "operandi.panel.popover panel:form.toolbox.dynamic | Dynamic Toolbox, Jason's pick 2026-12-22 (Ctrl+`)",
 ];
 
 struct Row<'a> {

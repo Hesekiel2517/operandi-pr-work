@@ -22,6 +22,7 @@ fn plain(inputs: Vec<(Input, Expr)>) -> Principled {
         thin_walled: false,
         glass_principled: false,
         node: None,
+        stack: None,
         values: Vec::new(),
     }
 }
@@ -142,19 +143,21 @@ fn textured_surfaces_carry_their_nodes_and_definitions() {
 }
 
 #[test]
-fn a_node_with_no_standard_version_refuses_naming_it() {
+fn a_procedural_pattern_is_written_with_its_settings() {
     let pattern = Expr::Pattern(Box::new(PatternLookup {
         pattern: Procedural::new(ProceduralKind::Noise).pattern,
         axis: 2,
         vector: Expr::DistanceTo([0.; 3]),
     }));
-    let e = document(
+    let (text, notes) = document(
         &plain(vec![(Input::BaseColor, pattern)]),
         &Scene::default(),
         "N",
     )
-    .unwrap_err();
-    assert!(e.contains("operandi_pattern"), "{e}");
+    .unwrap();
+    assert!(notes.is_empty(), "{notes:?}");
+    assert!(text.contains("<operandi_pattern_1 "), "{text}");
+    assert!(text.contains("<noise3d "), "{text}");
 }
 
 #[test]

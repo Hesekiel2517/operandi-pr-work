@@ -227,6 +227,7 @@ mod tests {
             links: Vec::new(),
             user: Vec::new(),
             grads: BTreeMap::new(),
+            grad_forms: BTreeMap::new(),
             tags: BTreeMap::new(),
         }
     }

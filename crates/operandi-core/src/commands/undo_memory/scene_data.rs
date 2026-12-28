@@ -52,6 +52,12 @@ pub(super) fn add(counted: &mut HashSet<usize>, scene: &Scene, newer: &Scene) ->
     if counted.insert(scene.shader_tree.addr()) {
         bytes += scene.shader_tree.derived(|t| TreeBytes(tree_bytes(t))).0
             + layers_not_in(&scene.shader_tree, &newer.shader_tree);
+        let graphs = &scene.shader_tree.node_graphs.graphs;
+        for text in graphs.iter().filter_map(|g| g.materialx.as_ref()) {
+            if counted.insert(text.addr()) {
+                bytes += text.held_bytes();
+            }
+        }
     }
     if counted.insert(scene.materials.addr()) {
         bytes += scene
@@ -227,7 +233,8 @@ fn source_bytes(source: &TextureSource) -> usize {
     }
 }
 
-/// A node graph's boxes, wires and values.
+/// A node graph's boxes, wires and values. A MaterialX graph's text is
+/// shared between trees, so `add` counts it.
 fn graph_bytes(graph: &StoredGraph) -> usize {
     let m = &graph.material;
     m.name.capacity()
@@ -249,9 +256,6 @@ fn graph_bytes(graph: &StoredGraph) -> usize {
         })
         + json_bytes(&graph.source)
         + json_bytes(&graph.licence)
-        + graph.materialx.as_ref().map_or(0, |x| {
-            x.material.capacity() + x.folder.capacity() + x.text.capacity()
-        })
 }
 
 fn graph_node_bytes(node: &GraphNode) -> usize {
