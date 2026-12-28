@@ -126,6 +126,7 @@ pub(crate) mod rich_text_editor_tests;
 pub(crate) mod rich_text_editor_ui;
 #[cfg(test)]
 pub(crate) mod scene_panel_tests;
+pub(crate) mod section_cut_ui;
 pub(crate) mod splat_ui;
 pub(crate) mod static_mesh_ui;
 pub(crate) mod statistics_ui;

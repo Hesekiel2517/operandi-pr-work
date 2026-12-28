@@ -130,7 +130,8 @@ pub struct EdgeBevelOptions {
     /// measured fill, by default). Edge Chamfer ignores it.
     pub corner: CornerPattern,
     /// A profile from the shared library (PR-11, PR-21): it replaces the
-    /// Round/Square/Sharp shape across the strip. `reverse_inset` is the
+    /// Round/Square/Sharp shape across the strip; on Edge Chamfer only
+    /// Round (CPF-13, `edge_chamfer_profile.rs`). `reverse_inset` is the
     /// panel's Reverse Depth; Keep Aspect and Inset aren't used here
     /// (Depth already sets the bulge).
     pub profile: crate::ProfilePick,
@@ -275,10 +276,18 @@ pub fn edge_bevel_with(
     if selected.is_empty() {
         return Err(format!("Select edges for {what}"));
     }
-    // Each selected edge makes about `rows` polygons.
-    let added = selected.len().saturating_mul(rows as usize);
+    // Each selected edge makes about `rows` polygons, or as many as an Edge
+    // Chamfer's profile has pieces (CPF-12).
+    let profile = settings
+        .chamfer
+        .then(|| crate::edges::edge_chamfer_profile::laid(&settings.options))
+        .flatten();
+    let across = profile.map_or(rows as usize, |laid| laid.len() - 1);
+    let added = selected.len().saturating_mul(across);
     if added.saturating_add(mesh.faces.len()) > crate::MAX_MESH_ELEMENTS {
-        return Err(format!("{what}: Segments would make the mesh too large"));
+        return Err(format!(
+            "{what}: that many rows would make the mesh too large"
+        ));
     }
     let support = settings.options.support;
     if !support.is_finite() || support < 0. {
@@ -646,7 +655,7 @@ impl crate::PresetKey for EdgeChamferToolPreset {
     const NAME: &str = "EdgeChamferToolPreset";
     type Value = EdgeBevelPreset;
 }
-/// The picked profile laid across a strip (PR-21): `rows` + 1 points from
+/// The picked profile laid across an Edge Bevel strip (PR-21): `rows` + 1 points from
 /// the first side (0, 0) to the second (1, 1), in the strip's corner frame
 /// where (1, 0) is the far corner of the parallelogram on the two sides (so
 /// Round bulges toward the original edge, Cove away from it). The profile is

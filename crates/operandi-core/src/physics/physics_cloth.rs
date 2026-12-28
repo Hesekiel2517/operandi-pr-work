@@ -546,13 +546,19 @@ impl ClothPoints {
 /// Takes the polygons with a burnt point, or with both points of a torn
 /// spring, out of `mesh`.
 pub(crate) fn drop_cut(mesh: &mut crate::Mesh, cut: &ClothCut) -> crate::Result<()> {
+    let gone = cut_faces(mesh, cut);
+    mesh.remove_faces(&gone)
+}
+
+/// The polygons of `mesh` that `cut` takes out: those with a burnt point,
+/// or with both points of a torn spring.
+pub(crate) fn cut_faces(mesh: &crate::Mesh, cut: &ClothCut) -> std::collections::BTreeSet<usize> {
     let burnt = |v: u32| cut.burnt.get(v as usize) == Some(&true);
     let torn = |f: &[u32]| (cut.torn.iter()).any(|[a, b]| f.contains(a) && f.contains(b));
-    let gone: std::collections::BTreeSet<usize> = (mesh.faces.iter().enumerate())
+    (mesh.faces.iter().enumerate())
         .filter(|(_, f)| f.vertices.iter().any(|&v| burnt(v)) || torn(&f.vertices))
         .map(|(n, _)| n)
-        .collect();
-    mesh.remove_faces(&gone)
+        .collect()
 }
 
 impl PartialEq for ClothPoints {

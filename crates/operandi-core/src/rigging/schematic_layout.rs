@@ -20,6 +20,7 @@
 //! Plain geometry, no GUI: the app draws with [`Metrics`] so its ports
 //! land where the layout put them.
 use crate::rig_schematic::{Node, Schematic};
+use crate::rigging::node_rows;
 use std::collections::BTreeMap;
 
 /// The "add channel" port every item node has, both sides (RG-70).
@@ -93,6 +94,8 @@ fn pill_edge(names: &[String], across: bool) -> f32 {
 /// the same height and as wide as its ports or its whole name need. The
 /// name is never cut (NG-75a).
 pub fn compact_size(n: &Node, vertical: bool) -> [f32; 2] {
+    // Its composed ports show closed: rows are an expanded node's.
+    let n = &super::composed_ports::closed(n);
     compact_box_size(
         compact_name_width(&n.label, !n.piece),
         [&n.inputs, &n.outputs],
@@ -131,16 +134,38 @@ pub fn name_room(label: &str, icon: bool) -> f32 {
     2. * COMPACT_TITLE_PAD + icon + whole
 }
 
-/// An expanded node's `[width, height]`: the usual width, wider when its
-/// whole name needs it (NG-75a, Sylvain 2026-12-21: "also in expanded
-/// mode"), and as tall as its rows.
+/// An expanded node's `[width, height]`: as wide as its columns, or as its
+/// header needs for its whole name (NG-75a) and its detail line, and as
+/// tall as its rows (NG-91).
 pub fn expanded_size(n: &Node, m: &Metrics) -> [f32; 2] {
-    [name_room(&n.label, !n.piece).max(m.node_w), m.height(n)]
+    let detail = n.detail.as_ref().map_or(0., |d| {
+        (d.chars().count() as f32 * DETAIL_CHAR_W + 2. * DETAIL_PAD).min(m.node_w)
+    });
+    let header = name_room(&n.label, !n.piece).max(detail);
+    [body_width(n).max(header).max(EXPANDED_MIN_W), m.height(n)]
 }
+
+/// What an expanded node's three columns need (NG-90, NG-91).
+fn body_width(n: &Node) -> f32 {
+    node_rows::body_width(node_rows::node_columns(
+        [&n.inputs, &n.outputs],
+        &n.composed,
+        n.value_w,
+    ))
+}
+
+/// An expanded node with next to nothing in it is still this wide.
+const EXPANDED_MIN_W: f32 = 100.;
+/// A detail line's character width, and its room either side, in page
+/// units: the app's `DETAIL_CHAR_W` and `DETAIL_LEFT`. It never makes a
+/// node wider than `Metrics::node_w`; past that it is cut with "…".
+const DETAIL_CHAR_W: f32 = 6.2;
+const DETAIL_PAD: f32 = 6.;
 
 /// Node sizes and spacing, in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metrics {
+    /// A node of no known size, and the widest a detail line makes one.
     pub node_w: f32,
     /// The title row.
     pub head_h: f32,
@@ -186,11 +211,11 @@ impl Metrics {
             }
     }
 
-    /// Port rows: the longer port list. An item's "add channel" port
+    /// Port rows, one per channel (NG-90). An item's "add channel" port
     /// ([`ADD`], RG-70) has no row: its IN and OUT buttons show under the
     /// node while the pointer is over it (Sylvain, 2026-12-16).
     pub fn rows(&self, n: &Node) -> usize {
-        n.inputs.len().max(n.outputs.len()).max(1)
+        node_rows::port_rows(&n.inputs, &n.outputs).len().max(1)
     }
 
     pub fn height(&self, n: &Node) -> f32 {
@@ -200,8 +225,9 @@ impl Metrics {
     /// A port's height below the node's top.
     pub fn port_y(&self, n: &Node, port: &str, output: bool) -> Option<f32> {
         let list = if output { &n.outputs } else { &n.inputs };
+        let rows = || node_rows::port_rows(&n.inputs, &n.outputs);
         let i = match list.iter().position(|p| p == port) {
-            Some(i) => i,
+            Some(i) => node_rows::row_of(&rows(), i, output)?,
             // At the node's bottom edge; the canvas puts its buttons
             // under it.
             None if port == ADD && !n.piece => {

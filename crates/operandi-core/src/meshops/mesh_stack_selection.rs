@@ -100,7 +100,8 @@ pub const CLEARED_NOTE: &str = "Selection cleared: the stack below changed";
 pub const OTHER_LEVEL_NOTE: &str = "No Select by Index made: the selection was made on another row \
      of the stack (select at the row the new operation goes above)";
 
-fn counts(mesh: &Mesh) -> [usize; 3] {
+/// The points, edges and polygons of `mesh`, as [`StackSelection::counts`].
+pub(crate) fn element_counts(mesh: &Mesh) -> [usize; 3] {
     [mesh.vertices.len(), mesh.edges().len(), mesh.faces.len()]
 }
 
@@ -250,7 +251,7 @@ impl Editor {
             return None;
         }
         let (mesh, _) = self.stack_level_mesh(s.item, s.level)?;
-        (counts(&mesh) == s.counts).then_some(s)
+        (element_counts(&mesh) == s.counts).then_some(s)
     }
 
     /// The viewport's view of the scene (Display and Pick, AR-01): in a
@@ -282,7 +283,7 @@ impl Editor {
             .selection
             .on_stack
             .as_deref()
-            .filter(|s| s.item == item && s.level == level && counts(&mesh) == s.counts)
+            .filter(|s| s.item == item && s.level == level && element_counts(&mesh) == s.counts)
             .cloned();
         Some(StackView { item, mesh, shown })
     }
@@ -345,7 +346,7 @@ impl Editor {
             let picked = StackSelection {
                 item,
                 level,
-                counts: counts(&mesh),
+                counts: element_counts(&mesh),
                 vertices: std::mem::take(&mut selection.vertices),
                 edges: std::mem::take(&mut selection.edges),
                 faces: std::mem::take(&mut selection.faces),
@@ -378,7 +379,7 @@ impl Editor {
                 None => Some(true),
                 Some(stack) if ops_below(stack, s.level).is_none() => Some(true),
                 Some(_) => match self.stack_level_mesh(s.item, s.level) {
-                    Some((mesh, true)) => (counts(&mesh) != s.counts).then_some(true),
+                    Some((mesh, true)) => (element_counts(&mesh) != s.counts).then_some(true),
                     // Still evaluating: look again later.
                     _ => None,
                 },
@@ -417,7 +418,7 @@ impl Editor {
         let Some((mesh, _)) = self.stack_level_mesh(item, s.level) else {
             return Ok(None);
         };
-        if counts(&mesh) != s.counts {
+        if element_counts(&mesh) != s.counts {
             return Ok(None);
         }
         let mut picked: Vec<u32> = match (element, self.scene.selection.mode) {

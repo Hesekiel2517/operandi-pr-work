@@ -10,6 +10,7 @@
     { "command": "operandi.physics.cloth.pin", "label": "Pin Selected Points" },
     { "command": "operandi.physics.cloth.remove", "label": "Remove Cloth" },
     { "divider": "" },
-    { "command": "operandi.physics.cloth.freeze", "label": "Freeze Cloth" }
+    { "command": "operandi.physics.cloth.freeze", "label": "Freeze Cloth" },
+    { "command": "operandi.physics.cloth.freeze duplicate:true", "label": "Duplicate and Freeze Cloth" }
   ]
 }
