@@ -219,6 +219,7 @@ mod tests {
     fn item_channel_sets_reads_undoes_and_saves_the_colorspace() {
         use crate::channels::{get, set};
         let (mut e, layer, image) = image_map();
+        e.scene.legacy_textures();
         let target = Target::Layer(layer);
         let before = e.scene.clone();
         let old = crate::persistence::encode(&e.scene).unwrap();

@@ -209,7 +209,7 @@ fn key_reset_channels(scene: &mut Scene, id: u64, part: TransformReset) {
     let keyed: Vec<animation::ChannelKey> = scene
         .animation
         .item_channels(id)
-        .filter(|(k, c)| !c.curve.is_empty() && groups.iter().any(|g| in_group(&k.channel, g)))
+        .filter(|(k, c)| c.curve.has_keys() && groups.iter().any(|g| in_group(&k.channel, g)))
         .map(|(k, _)| k.clone())
         .collect();
     let now = scene.time.current;

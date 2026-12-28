@@ -5602,10 +5602,13 @@ The spec's VM-Q01..Q12 stand; these are the builds chosen.
 - **NM-Q05 Several Node Materials.** Only the topmost Node Material that
   reaches a polygon renders; one below it is hidden, not mixed
   [provisional].
+  Answered 2026-12-27: they mix (GST-06,
+  [GRAPH_STACKING.md](GRAPH_STACKING.md)).
 - **NM-Q06 What "ignores layers below" covers.** The whole layered result
   (including layers above the Node Material in its group that drive
   ordinary channels) is the Mix Shader's first input; the graph's surface
   replaces it by the layer's coverage (opacity x masks x groups).
+  Answered 2026-12-27: layers above a graph cover it (GST-01 to GST-05).
 - **NM-Q07 Viewport (NM-40).** The background bake isn't built: the
   viewport shows the spec's "while baking" colour always (the principled
   Base Color when it is a plain value, an Emission/Glass/Transparent
@@ -5615,7 +5618,10 @@ The spec's VM-Q01..Q12 stand; these are the builds chosen.
   axis spans 2 m), in the mesh's space.
 - **NM-Q09 Displacement.** A graph linked into the Material Output's
   Displacement replaces the layers' displacement and is true displacement
-  (diced), as the tree does today; Bump-only isn't offered.
+  (diced), as the tree does today; Bump-only isn't offered. Corrected
+  2026-12-27: until branch graph-displacement the mesh wasn't diced for it
+  and its layer's opacity did nothing; now it is, and it counts by the
+  layer's coverage (GST-05).
 - **NM-Q10 Preset badge.** `Preset::has_nodes` is there for the "Nodes"
   badge; the preset browser isn't on main yet, so nothing draws it.
 
@@ -7524,7 +7530,7 @@ Builder's provisional readings; the spec's own questions are in
   stepping follow the order the slices were added. Uniform and Symmetry
   still place theirs left to right.
 
-- **FS-01/FS-02, falloff weights as surface shading (approved departure, Jason 2026-12-14).** Testers found the per-point dots ugly and hard to read. With Show Falloffs on, the active mesh's filled polygons are now shaded by the falloff weight in the weight-map colours (green no influence, red full; the HT-5 weight tint, lit). Dots stay where nothing is filled: every point in a view whose active meshes draw as Wireframe, and points on no polygon (curves, loose points). Weights are read from the drag's starting mesh, so the shading holds still (and costs no rebuild) through a tool drag; meshes over 20,000 points show none, as before. Show Vertex off hides both. Known edge: a view with Show Weight Maps off shows another item's weight map while a falloff is shown, if some other view has Show Weight Maps on.
+- **FS-01/FS-02, falloff weights as surface shading (approved departure, Jason 2026-12-14).** Testers found the per-point dots ugly and hard to read. With Show Falloffs on, the active mesh's filled polygons are now shaded by the falloff weight in the weight-map colours (green no influence, red full; the HT-5 weight tint, lit). Dots stay where nothing is filled: every point in a view whose active meshes draw as Wireframe, and points on no polygon (curves, loose points). Weights are read from the drag's starting mesh, so the shading holds still (and costs no rebuild) through a tool drag; meshes over 20,000 points show none, as before. Show Vertex off hides both. Known edge: a view with Show Weight Maps off shows another item's weight map while a falloff is shown, if some other view has Show Weight Maps on. Colours changed 2026-12-28 (Jason, for Greg): no longer the weight-map ones but Falloff Range (Preferences > Display > Colors): the mesh's own colour at no influence, the Selection colour at full, unless set.
 
 - **PF-06, Loop Slice current slice (provisional).** A middle click on the slider bar makes the nearest slice current without moving it (a middle drag elsewhere still hauls Current). In Symmetry, a slice dragged past the middle stays current after the slices re-sort. The current slice's loop is drawn on the model in the marker's orange (Jason 2026-12-14, from a tester video; other loops keep their usual colour). It is drawn over the surface, hidden sides included, and is cut on its own with the session's other options, so with Keep Quads its extra quad edges aren't tinted. Open: does a middle click on a loop in the view pick it?
 

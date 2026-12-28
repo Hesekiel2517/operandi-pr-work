@@ -142,13 +142,13 @@ use painting_ui::mesh_paint_tests;
 use painting_ui::mesh_paint_ui;
 #[allow(unused_imports)]
 use painting_ui::{
-    painting, painting_brush, painting_inks, painting_layout, painting_prefs, painting_sculpt,
-    painting_uv, painting_viewer,
+    painted_files, painting, painting_brush, painting_inks, painting_layout, painting_prefs,
+    painting_sculpt, painting_uv, painting_viewer,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
 use painting_ui::{
-    painting_autocreate_tests, painting_brush_tests, painting_drive_tests,
+    painted_files_tests, painting_autocreate_tests, painting_brush_tests, painting_drive_tests,
     painting_highlight_tests, painting_inks_tests, painting_layout_tests, painting_polish_tests,
     painting_prefs_tests, painting_sculpt_tests, painting_speed_tests, painting_starter_tests,
     painting_subd_tests, painting_tabs_tests, painting_tests, painting_uv_tests,
@@ -294,12 +294,12 @@ use edges::{edge_loop_delete_tests, edge_tab_tests, vertex_panel_tests};
 mod window_layout;
 #[allow(unused_imports)]
 use window_layout::{
-    button_variants, dialog_place, floating, floating_level, form, form_app, form_editor,
-    form_icons, layout, layout_keys, layouts_edit, option_popovers::OptionPopover, option_row,
-    palettes, panel_close, panel_dot, panel_maximize, panel_popover, panel_presets, panel_registry,
-    panels, part_center_menu, side_tabs, tool_form, tool_split, tool_tab_cycle, toolbar_collapsed,
-    toolbar_mode, toolbox, toolbox_form, view_tab_presets, views, window_pie, window_state,
-    workbench, workspace,
+    button_badge, button_variants, dialog_place, floating, floating_level, form, form_app,
+    form_editor, form_icons, layout, layout_keys, layouts_edit, option_popovers::OptionPopover,
+    option_row, palettes, panel_close, panel_dot, panel_maximize, panel_popover, panel_presets,
+    panel_registry, panels, part_center_menu, side_tabs, tool_form, tool_split, tool_tab_cycle,
+    toolbar_collapsed, toolbar_mode, toolbox, toolbox_form, view_tab_presets, views, window_pie,
+    window_state, workbench, workspace,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -619,8 +619,8 @@ operandi_state! {
     kit_handle_centre_memo: viewport::BaseMemo<Option<DVec3>>,
     /// Twist Bevel's first tube frame, Group off and on (twist_bevel_handles.rs).
     twist_bevel_frame_memo: viewport::BaseMemo<[Option<operandi_core::TubeFrame>; 2]>,
-    /// A twist or Bend Direction ring drag's turn so far, in degrees, so
-    /// it carries on past half a circle.
+    /// The turn so far of a ring drag (Rotate, Twist, Twist Bevel, Bend), in
+    /// degrees, so it carries on past half a circle.
     twist_bevel_turn: Option<f64>,
     /// The base mesh's spanning points for `whole_mesh_drag`, once per drag.
     whole_mesh_basis_memo: viewport::BaseMemo<Option<[usize; 3]>>,
@@ -769,6 +769,9 @@ operandi_state! {
     selection_set: Option<selection_set_dialog::SelectionSetDialog>,
     set_position: Option<set_position_dialog::PositionDialog>,
     element_state: Option<element_states_ui::ElementStateDialog>,
+    actors_ui: Box<anim::actors_bar::ActorsUi>,
+    /// Auto Fit as last saved; `None` until the first frame reads it.
+    action_preferences: Option<settings::action_preferences::ActionPreferences>,
     scale_offset: Option<scale_offset_dialog::ScaleOffsetDialog>,
     /// Boxed: this struct is moved by value, and test threads' stacks are
     /// nearly full of it.
@@ -1994,6 +1997,7 @@ impl Operandi {
             self.recover_extra_scenes(more);
             self.status = format!("Recovered {count} unsaved scenes; Save As to preserve them");
         }
+        self.report_missing_audio();
     }
     /// Recover Scene, Discard: deletes the journals that were read (never
     /// one that couldn't be read).
@@ -2791,8 +2795,12 @@ impl Operandi {
         if self.switch_to_open_file(&path) {
             return;
         }
-        match persistence::load(&path) {
-            Ok(scene) => self.open_loaded(path, scene),
+        match persistence::load_with_changed_materials(&path) {
+            Ok((scene, changed_materials)) => {
+                self.open_loaded(path, scene);
+                self.report_changed_materials(&changed_materials);
+                self.report_missing_audio();
+            }
             Err(e) => {
                 self.status = format!("Open {}: {e}", path.display());
                 self.report_file_error("Open", format!("Couldn't open {}.\n\n{e}", path.display()));
@@ -3172,6 +3180,7 @@ impl Operandi {
             (self.selection_set.is_some(), "Selection Set dialog"),
             (self.set_position.is_some(), "Set Position dialog"),
             (self.element_state.is_some(), "Tool State dialog"),
+            (self.actors_ui.asking(), "actor dialog"),
             (self.vertex_dialog.is_some(), "vertex dialog"),
             (self.scale_offset.is_some(), "Scale/Offset dialog"),
             (
@@ -3183,6 +3192,10 @@ impl Operandi {
             (self.set_material.is_some(), "Set Material dialog"),
             (self.align_notice.is_some(), "Align notice"),
             (self.file_error.is_some(), "file error"),
+            (
+                self.anim_ui.sound.ui.missing.is_some(),
+                "missing sound question",
+            ),
             (self.unify.is_some(), "Unify dialog"),
             (self.flip_it.is_some(), "Flip It dialog"),
             (self.kits.asking.is_some(), "kit command's dialog"),
@@ -3870,6 +3883,7 @@ impl Operandi {
         // Alt+Tab / Alt+Shift+Tab presses the raw-input hook kept.
         self.tool_set_cycle_keys(ctx);
         self.toolbar(ctx);
+        self.actors_panel(ctx);
         self.timeline_panel(ctx);
         // The workbench row along the top, when shown (LAY-82).
         self.workbench_top_bar(ctx);
@@ -3955,6 +3969,7 @@ impl Operandi {
         self.set_material_dialog(ctx);
         self.align_notice_dialog(ctx);
         self.file_error_dialog(ctx);
+        self.missing_audio_dialog(ctx);
         self.unify_dialog(ctx);
         self.usd_import_dialog(ctx);
         self.obj_import_dialog(ctx);

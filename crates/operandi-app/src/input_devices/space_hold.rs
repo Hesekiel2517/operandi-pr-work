@@ -1,8 +1,8 @@
 //! Tap or hold the Mini Properties key (Space on the factory map; the
 //! maintainer, 2026-12-25).
 //!
-//! - A tap shows or hides the floating Tool Properties panel, as before
-//!   (UIC-66). It acts when the key comes up: until then it may be a hold.
+//! - A tap shows or hides the floating Tool Properties panel (UIC-66), or
+//!   does what the Space Bar preference says (space_tap.rs). It acts when the key comes up: until then it may be a hold.
 //! - Holding the key for [`HOLD_SECONDS`] opens the Dynamic Toolbox beside
 //!   the pointer, with or without a tool on. Letting go closes it.
 //! - Clicking a tool in it starts the tool; the toolbox stays until the
@@ -11,8 +11,8 @@
 //! - A Tool Properties panel that would open by itself for that tool waits
 //!   for the release (floating_props.rs), so the two don't pile up. One
 //!   that was already showing stays.
-//! - A toolbox that is open already (its own key, Ctrl+`) is left alone.
-//!   Its key or its circle during a hold keeps the held one open.
+//! - A toolbox that is open already (pinned, or by a key the user gave it) is
+//!   left alone. That key or its circle during a hold keeps the held one open.
 //! - In a text field the key types (`Operandi::keyboard` stops before it).
 //! - Input > Keys > Key Toggles off: no hold, and the key acts on the
 //!   press (as for the Drop key, drop_hold.rs).
@@ -68,7 +68,7 @@ impl Operandi {
             })
         });
         let Some((modifiers, key)) = hit else {
-            return false;
+            return self.item_mode_key_drops(ctx);
         };
         if !ctx.input_mut(|i| i.consume_key(modifiers, key)) {
             return false;
@@ -91,13 +91,6 @@ impl Operandi {
             ctx.request_repaint_after(Duration::from_secs_f64(HOLD_SECONDS));
         }
         true
-    }
-
-    /// CV-03 / MP-01 / UIC-66: shows or hides Tool Properties.
-    fn space_tapped(&mut self, ctx: &Context) {
-        self.mini_properties_anchor = ctx.pointer_hover_pos();
-        self.execute(mini_properties::SPACE_LINE);
-        ctx.request_repaint();
     }
 
     /// Before egui reads the frame's input: the held key's auto-repeats

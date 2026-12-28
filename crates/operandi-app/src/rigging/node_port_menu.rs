@@ -4,8 +4,8 @@
 //! hover + IN / + OUT (NG-17c, NG-178), one undo step, and are greyed with
 //! the command's own reason when it would refuse (NG-17b).
 //!
-//! Only the rig level maps channels so far, so the port goes on the item's
-//! rig node. *Provisional:* a row holding several items' channels maps the
+//! A Mesh Stack step's value (`op<id>.<key>`) maps on its step node
+//! (plan 4.11, NG-288c); any other channel on its item's rig node. *Provisional:* a row holding several items' channels maps the
 //! first item's. The entries, the channel a row maps and the line live in
 //! `form::node_ports`, which the panels' menus share; this side asks the
 //! scene why an entry is greyed.

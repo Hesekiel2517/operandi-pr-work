@@ -18,6 +18,7 @@ pub mod physics_cloth;
 pub mod physics_cloth_adapter;
 pub mod physics_cloth_channels;
 pub mod physics_cloth_commands;
+pub(crate) mod physics_cloth_copy;
 #[cfg(feature = "physics")]
 pub(crate) mod physics_cloth_surface;
 pub mod physics_commands;

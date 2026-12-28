@@ -121,7 +121,7 @@ Select the items, then click **Pack UVs…**. The pieces of every selected mesh 
 
 ## Telling islands apart
 
-Each island's outline is drawn a little wider than the lines inside it, so a torn-off piece stands out. Turn on **Islands** in the UV view's header to give each island its own soft colour. It's off to start.
+Each island's outline is drawn a little wider than the lines inside it, so a torn-off piece stands out. Turn on **Islands** in the UV view's header to give each island its own soft colour. It's off to start. **Show Image** puts the texture image behind the UVs: the selected **Image Map** layer's, or the top one's. Until you use the button, the image shows while a paint tool is on.
 
 ## Straighten
 

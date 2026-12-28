@@ -53,7 +53,7 @@ A pie can never hold itself, not even through one of its sub-pies.
 | Modeling (Extrude, Bevel, Edge Extend, Edge Knife, Loop Slice, Smooth Shift, Smooth, Soft Drag) | none |
 | Panels (pops out the Graph Editor, Items, Properties, Timeline or Toolbox) | **Control+3** |
 | Background Mesh Display (how this view draws the meshes that aren't active) | **Control+6** |
-| Layouts (your starred layouts) | **Control+` (backtick)** |
+| Layouts (your starred layouts) | **Control+Alt+` (backtick)** |
 | Shading (a second shading pie, with Toggle Verts) | none |
 | Viewport (a second view pie, with Maximize) | none |
 | Viewports (pops out Tools, Items, Info & Stats, the Graph Editor or the UV Editor) | none |

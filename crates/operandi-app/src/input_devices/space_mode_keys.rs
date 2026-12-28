@@ -17,7 +17,7 @@ use crate::*;
 pub(crate) const TOGGLE_ACTION: &str = "Toggle Item Mode";
 
 /// The Input Map action that steps Vertices → Edges → Polygons.
-const NEXT_MODE_ACTION: &str = "Select Next Mode";
+pub(crate) const NEXT_MODE_ACTION: &str = "Select Next Mode";
 
 /// Where Toggle Item Mode goes from Items before any component mode was
 /// used: Polygons, the mode a new scene starts in.
