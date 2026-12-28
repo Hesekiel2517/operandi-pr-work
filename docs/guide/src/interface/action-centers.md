@@ -28,7 +28,7 @@ The button lights up and shows a short name while one is on.
 1. Turn on [**Snapping**](snapping.md) for points.
 2. Pick **Automatic** and press **E** for **Rotate**.
 3. Click the corner. The handle jumps to it.
-4. Drag a ring.
+4. Drag a ring. Keep going round for more than one turn.
 
 A drag beside the handle moves only the handle, not your mesh.
 

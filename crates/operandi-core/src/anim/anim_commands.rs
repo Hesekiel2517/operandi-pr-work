@@ -23,7 +23,7 @@ type Out = Result<Option<Command>, String>;
 fn text<'a>(a: &'a Args, name: &str) -> Option<&'a str> {
     a.get(name).and_then(Value::as_str)
 }
-fn number(a: &Args, name: &str) -> Result<Option<f64>, String> {
+pub(crate) fn number(a: &Args, name: &str) -> Result<Option<f64>, String> {
     match a.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => v
@@ -34,7 +34,7 @@ fn number(a: &Args, name: &str) -> Result<Option<f64>, String> {
             .ok_or_else(|| format!("{name} must be a number")),
     }
 }
-fn flag(a: &Args, name: &str) -> Result<Option<bool>, String> {
+pub(crate) fn flag(a: &Args, name: &str) -> Result<Option<bool>, String> {
     match a.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Bool(b)) => Ok(Some(*b)),
@@ -833,6 +833,9 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Out {
 /// `channels:` / of `item:`) with its keys, its value now and its values
 /// at `frames:` (a list), as JSON. Other names: `None`.
 pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String, String>> {
+    if name == "operandi.actor.query" {
+        return Some(Ok(crate::anim::actors::commands::query(e)));
+    }
     if name != "operandi.anim.query" {
         return None;
     }

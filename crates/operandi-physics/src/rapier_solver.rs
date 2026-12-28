@@ -420,6 +420,20 @@ impl RapierSolver {
             .collect()
     }
 
+    /// How fast the origin of an animated body went in the step to `frame`.
+    /// What meets a body turns it about its origin (`FrameState`'s pose),
+    /// but Rapier's own velocity is its centre of mass's: a tipping bucket
+    /// whose origin is on its floor swept past the liquid in it.
+    fn tracked_velocity(&self, track: &KinematicTrack, frame: i32) -> Vector {
+        let seconds = self.clock.step_seconds(frame) as f32;
+        match (track.pose_at(frame - 1), track.pose_at(frame)) {
+            (Some(from), Some(to)) if seconds > 0.0 => {
+                (vector(to.position) - vector(from.position)) / seconds
+            }
+            _ => Vector::ZERO,
+        }
+    }
+
     fn frame_state(&self, frame: i32) -> FrameState {
         let bodies = self
             .bodies
@@ -429,7 +443,10 @@ impl RapierSolver {
                 let pose = *body.position() * rapier_pose(slot.local);
                 // A piece of a compound moves as its own centre of mass does.
                 let com = pose.transform_point(vector(slot.com));
-                let linear = body.linvel() + body.angvel().cross(com - body.center_of_mass());
+                let linear = match &slot.track {
+                    Some(track) => self.tracked_velocity(track, frame),
+                    None => body.linvel() + body.angvel().cross(com - body.center_of_mass()),
+                };
                 Some(BodyState {
                     id: slot.id,
                     pose: our_pose(&pose),

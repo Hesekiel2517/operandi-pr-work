@@ -21,7 +21,14 @@ impl MaterialLooks {
         });
         let tags = self.diffuse_tags();
         for tag in tags {
-            let Some(surface) = default.as_ref().unwrap_or(self).surface(0, &tag, None, 0) else {
+            // A Node Material is never one plain colour, so its graph isn't
+            // worked out here.
+            let looks = default.as_ref().unwrap_or(self);
+            let Some(surface) = looks
+                .tree
+                .as_ref()
+                .and_then(|tree| looks.layers_in(tree, 0, &tag, None, 0))
+            else {
                 continue;
             };
             if surface.viewport_curvature
@@ -116,14 +123,16 @@ impl MaterialLooks {
     /// mixed scene; a mesh whose surfaces did change is still built again
     /// (`same_surfaces`). Before, every such edit rebuilt every mesh in a
     /// scene with any textured material (an office with a flickering light
-    /// line spent ~400 ms a frame on it, 2026-12-22).
+    /// line spent ~400 ms a frame on it, 2026-12-22). Numbers and colours
+    /// inside a node graph count too, for dragging one.
     pub(super) fn only_material_values_edit(&self, old: &Self) -> bool {
         let Some((a, b)) = self.tree.as_ref().zip(old.tree.as_ref()) else {
             return false;
         };
-        a.nodes != b.nodes
+        let same_graphs = a.node_graphs == b.node_graphs;
+        (a.nodes != b.nodes || !same_graphs)
             && a.nodes.len() == b.nodes.len()
-            && a.node_graphs == b.node_graphs
+            && (same_graphs || graph_views::only_values_differ(&a.node_graphs, &b.node_graphs))
             && a.node_views == b.node_views
             && a.outputs == b.outputs
             && a.next_id == b.next_id

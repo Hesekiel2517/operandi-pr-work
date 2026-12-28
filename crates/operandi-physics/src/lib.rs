@@ -51,6 +51,7 @@ mod flip_apic;
 mod flip_band;
 mod flip_cloth;
 mod flip_curvature;
+mod flip_density;
 #[cfg(feature = "gpu")]
 mod flip_gpu;
 mod flip_gpu_pressure;
@@ -78,6 +79,7 @@ mod hits;
 pub mod hooks;
 pub mod joint_axes;
 pub mod joint_couple;
+mod liquid_field;
 mod mpm;
 mod mpm_axes;
 mod mpm_fill;
@@ -280,6 +282,8 @@ mod flip_couple_tests;
 #[cfg(test)]
 mod flip_density_tests;
 #[cfg(test)]
+mod flip_density_value_tests;
+#[cfg(test)]
 mod flip_force_value_tests;
 #[cfg(all(test, feature = "gpu"))]
 mod flip_gpu_tests;
@@ -323,6 +327,8 @@ mod hits_tests;
 mod joint_axes_tests;
 #[cfg(test)]
 mod joint_couple_tests;
+#[cfg(test)]
+mod liquid_field_tests;
 #[cfg(test)]
 mod mesh_container_tests;
 #[cfg(test)]

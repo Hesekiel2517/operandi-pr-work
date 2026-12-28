@@ -17,6 +17,10 @@ use operandi_core::physics_commands::PhysicsCommand;
 /// The Properties tab of a cloth mesh.
 pub(crate) const CLOTH_TAB: &str = "Cloth";
 
+/// The freeze button, and what it reads with Option (Alt) held.
+const FREEZE: &str = "Freeze Simulation";
+const DUPLICATE_AND_FREEZE: &str = "Duplicate and Freeze";
+
 const COLLIDE_OFF: &str = "Switch Collide on first";
 const XPBD_HAS_NO_PASSES: &str = "Only VBD sweeps more than once per substep";
 
@@ -87,15 +91,11 @@ impl Operandi {
             ));
             return;
         }
-        if crate::option_row::button(ui, "Freeze Simulation")
-            .on_hover_text(
-                "Write the simulated shape at this frame into the mesh and stop simulating it",
-            )
-            .clicked()
-        {
+        if let Some(duplicate) = self.cloth_freeze_button(ui) {
             self.run(Command::Physics(PhysicsCommand::Cloth(
                 ClothCommand::Freeze {
                     items: self.editor.scene.picked_items(),
+                    duplicate,
                 },
             )));
             return;
@@ -120,6 +120,26 @@ impl Operandi {
             )));
         }
         self.cloth_problems(ui, &item);
+    }
+
+    /// Freeze Simulation; while Option (Alt) is held it reads Duplicate and
+    /// Freeze and does that (UIC-27). A click gives whether to duplicate.
+    fn cloth_freeze_button(&self, ui: &mut Ui) -> Option<bool> {
+        let label = if self.option_shown() {
+            DUPLICATE_AND_FREEZE
+        } else {
+            FREEZE
+        };
+        // One key for both labels, so letting go of Option between press
+        // and release keeps the click.
+        let response =
+            crate::form::rows::button_with_key(ui, FREEZE, label).on_hover_text(format!(
+                "Write the simulated shape at this frame into the mesh and stop simulating it\n\
+                 {}: {DUPLICATE_AND_FREEZE}, a new mesh item with that shape; the cloth stays as \
+                 it is",
+                crate::button_variants::Mods::ALT.label()
+            ));
+        self.option_click(ui, "Cloth Freeze", &response)
     }
 
     /// The solver problems that name `item`, in the error colour.

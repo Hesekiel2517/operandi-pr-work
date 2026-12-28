@@ -580,6 +580,7 @@ impl SimSetup {
         crate::rule_fields::validate(&self.rules, |f| match f {
             crate::rule_fields::FieldSource::Smoke(id) => self.smokes.iter().any(|s| s.id == id),
             crate::rule_fields::FieldSource::Body(id) => ids.binary_search(&id).is_ok(),
+            crate::rule_fields::FieldSource::Liquid(id) => self.flips.iter().any(|f| f.id == id),
         })
     }
 
@@ -938,6 +939,14 @@ impl SimSetup {
                     || smokes.binary_search(&crate::smoke::SmokeId(b.0)).is_ok()
                     || self.whitewaters.iter().any(|w| w.id.0 == b.0)
             })?;
+            if let ForceKind::LiquidFlow { liquid } = force.kind
+                && flips.binary_search(&liquid).is_err()
+            {
+                return invalid(format!(
+                    "force {} reads liquid {}, which the setup doesn't have",
+                    force.id.0, liquid.0
+                ));
+            }
             if let ForceKind::Flow { domain } = force.kind
                 && smokes.binary_search(&domain).is_err()
             {

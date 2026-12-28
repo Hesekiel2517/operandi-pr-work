@@ -45,7 +45,8 @@ impl Scope for Fixed {
         0.75
     }
     /// Field item 0 holds density 0.5, temperature 300, fuel 0.125, air
-    /// flow (1, 2, 3) and a distance of -0.25; item 1 holds ten times as
+    /// flow (1, 2, 3), a distance of -0.25 and a depth of 0.0625; item 1
+    /// holds ten times as
     /// much.
     fn field(&self, k: usize, read: FieldRead) -> f32 {
         let one = match read {
@@ -54,6 +55,7 @@ impl Scope for Fixed {
             FieldRead::Fuel => 0.125,
             FieldRead::Flow(axis) => [1.0, 2.0, 3.0][axis],
             FieldRead::Distance => -0.25,
+            FieldRead::Depth => 0.0625,
         };
         one * [1.0, 10.0][k]
     }
@@ -189,6 +191,7 @@ fn field_functions_read_their_item_and_share_its_name() {
         321.0
     );
     assert_eq!(value("dist(Pan)"), -0.25);
+    assert_eq!(value("depth(Beer)"), 0.0625);
     // A second item is a second field; one item read twice is one field.
     assert_eq!(value("density(Steam) + density(\"Hot air\")"), 5.5);
     let p = parse("dist(Pan) < 0.01 && temperature(Steam) > dist(Pan)").unwrap();

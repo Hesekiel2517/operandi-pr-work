@@ -86,6 +86,10 @@ pub struct PresetRow {
     /// node without one is laid out from the chain.
     #[serde(default)]
     pub layout: std::collections::BTreeMap<String, [f32; 2]>,
+    /// NG-135c: the elbows its graph's wires pass through, by the wire's
+    /// two ends, in page units.
+    #[serde(default)]
+    pub elbows: std::collections::BTreeMap<String, Vec<[f32; 2]>>,
 }
 
 /// CS-05: the Auto-Activate flag of a plain tool (one picked without a

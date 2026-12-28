@@ -364,6 +364,9 @@ pub(crate) struct CanvasStyle {
     /// moves the boxes it feeds, Cmd+Shift+drag those that feed it
     /// (NG-210, NG-210a). Off: only the box under the pointer moves.
     pub group_moves: bool,
+    /// Why no node here moves (a read-only level): a drag on one reports
+    /// `CanvasEvent::Refused` with it instead of panning the view.
+    pub locked_drag: Option<&'static str>,
     /// A middle-button drag the navigation leaves free draws the cut line
     /// (NG-184a) instead of panning.
     pub middle_cuts: bool,
@@ -459,6 +462,7 @@ impl Default for CanvasStyle {
             escape_cancels: false,
             preview_move: false,
             group_moves: false,
+            locked_drag: None,
             middle_cuts: false,
             swipe_pans: false,
             orientation: super::dots::Orientation::Horizontal,

@@ -19,6 +19,7 @@ pub(crate) mod file_chooser;
 #[cfg(test)]
 pub(crate) mod file_chooser_tests;
 pub(crate) mod file_commands;
+pub(crate) mod file_error;
 #[cfg(test)]
 pub(crate) mod file_error_tests;
 #[cfg(test)]
@@ -60,6 +61,7 @@ pub(crate) mod startup_failure;
 pub(crate) mod startup_log;
 pub(crate) mod stdio_guard;
 pub(crate) mod system_open;
+pub(crate) mod timeline_audio_ui;
 pub(crate) mod update_check;
 pub(crate) mod update_check_ui;
 pub(crate) mod update_install;
