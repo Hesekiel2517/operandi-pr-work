@@ -140,7 +140,8 @@ fn an_edited_graph_stays_when_its_layer_goes() {
     let (mut e, id) = editor();
     let tree = &mut e.scene.shader_tree;
     let mx = tree.node_graphs.graphs[0].materialx.as_mut().unwrap();
-    mx.text = mx.text.replace("0.3", "0.6");
+    let text = mx.text.replace("0.3", "0.6");
+    *mx = crate::node_graph::MaterialXGraph::new(&mx.material, mx.folder.as_ref(), text);
     e.dispatch(Command::ShaderTree(ShaderTreeEdit::Remove(vec![id])))
         .unwrap();
     assert_eq!(e.scene.shader_tree.node_graphs.graphs.len(), 1);

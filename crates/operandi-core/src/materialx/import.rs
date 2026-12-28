@@ -1387,9 +1387,38 @@ pub fn preset(
     folder: &Path,
     size_of: &dyn Fn(&Path) -> Option<(u32, u32)>,
 ) -> Result<(Preset, Vec<String>)> {
+    layers_or_graph(doc, material, folder, size_of, || {
+        super::graph::preset(doc, material, folder)
+    })
+}
+
+/// [`preset`] for `doc` read from `text`. A graph keeps the file's own
+/// text, and a file exported from a graph layer always gives one.
+pub fn preset_from_text(
+    doc: &Document,
+    text: &str,
+    material: Option<&str>,
+    folder: &Path,
+    size_of: &dyn Fn(&Path) -> Option<(u32, u32)>,
+) -> Result<(Preset, Vec<String>)> {
+    let graph = || super::graph::preset_from_text(doc, text, material, folder);
+    if super::source::is_graph_layer(text) {
+        return graph();
+    }
+    layers_or_graph(doc, material, folder, size_of, graph)
+}
+
+/// The material as layers when it is simple, else what `graph` gives.
+fn layers_or_graph(
+    doc: &Document,
+    material: Option<&str>,
+    folder: &Path,
+    size_of: &dyn Fn(&Path) -> Option<(u32, u32)>,
+    graph: impl FnOnce() -> Result<(Preset, Vec<String>)>,
+) -> Result<(Preset, Vec<String>)> {
     match layers_preset(doc, material, folder, size_of) {
         Err(e) if e.starts_with(NEEDS_NODES) => {
-            let (preset, mut notes) = super::graph::preset(doc, material, folder)?;
+            let (preset, mut notes) = graph()?;
             if let Some(node) = e
                 .strip_prefix(NEEDS_NODES)
                 .and_then(|s| s.strip_prefix(": "))

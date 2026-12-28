@@ -5,6 +5,8 @@
 pub(crate) mod graph_editor;
 #[cfg(test)]
 pub(crate) mod graph_editor_mouse_tests;
+#[cfg(test)]
+pub(crate) mod material_graph_speed_tests;
 pub(crate) mod material_look;
 pub(crate) mod materialx_ui;
 #[cfg(test)]

@@ -7,6 +7,7 @@
 use serde_json::{Value, json};
 
 use crate::Editor;
+use crate::nodes::graph_layer_commands;
 use crate::nodes::graph_model::{Direction, Node, NodeKey, NodeRole, PortRef};
 use crate::nodes::mtlx_graph::{self, Address, GraphLevel, value_json};
 
@@ -146,16 +147,6 @@ fn query(e: &Editor, address: &Address, a: &Args) -> Result<Value, String> {
     Ok(out)
 }
 
-/// `operandi.graph.canConnect`: a graph that can't be edited takes no
-/// wire, and says why.
-fn can_connect(e: &Editor, address: &Address) -> Result<Value, String> {
-    let level = mtlx_graph::build(&e.scene.shader_tree, address)?;
-    let reason = level
-        .read_only
-        .unwrap_or_else(|| "Wires can't be changed here yet".into());
-    Ok(json!({ "ok": false, "reason": reason }))
-}
-
 /// The nodes the Add menu offers: the board's, without its layers.
 fn kinds() -> Value {
     match crate::nodes::material_graph_query::kinds() {
@@ -181,7 +172,7 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<Value, String>>
     Some(match name {
         "operandi.graph.query" => query(e, &address, a),
         "operandi.graph.kinds" => Ok(kinds()),
-        "operandi.graph.canConnect" => can_connect(e, &address),
+        "operandi.graph.canConnect" => return graph_layer_commands::can_connect(e, a),
         _ => return None,
     })
 }
