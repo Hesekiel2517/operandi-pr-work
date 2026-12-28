@@ -87,12 +87,14 @@ pub struct Plan {
     pub left_out: BTreeMap<String, usize>,
 }
 
-/// The CLNK into `to`'s channel `channel`, if any.
+/// The wire into `to`'s channel `channel`, if any. Other channel links only
+/// point at a channel, as each node of a schematic does at the ones it
+/// shows (`schmChan`).
 fn input<'a>(extras: &'a Extras, to: u32, channel: &str) -> Option<&'a ChannelLink> {
     extras
         .clinks
         .iter()
-        .find(|l| l.to == to && l.to_channel == channel)
+        .find(|l| l.graph == "chanLinks" && l.to == to && l.to_channel == channel)
 }
 
 /// LXA-60/61/80: joints, skins and IK chains, from the links alone.
