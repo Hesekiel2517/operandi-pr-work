@@ -408,7 +408,7 @@ pub struct LocatorFrame {
     /// World normal -> the point space (item or world; Box).
     pub normal_to_space: DMat3,
     /// The locator's own Size along X and Y: what a pattern on UV Map
-    /// counts in (LTL-122).
+    /// counts in, whatever its parents' (LTL-122, 123).
     pub size: [f64; 2],
     /// Front: world position -> (u·w, v·w, w), where (u, v) runs 0..1
     /// across the Projection Camera's picture (`front_matrix`). `None`

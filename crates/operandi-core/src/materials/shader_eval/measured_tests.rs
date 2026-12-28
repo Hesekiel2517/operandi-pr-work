@@ -221,8 +221,13 @@ fn pattern_lands(l: &TextureLocator, size: [f64; 2], p: &ShadingPoint) -> [f64; 
     let t = layer(TextureSource::Procedural(Box::new(Procedural::new(
         ProceduralKind::Checker,
     ))));
-    let v = Placement::of(&t, &ctx).procedural_vector();
-    let v = v.eval_at(p, &|_: &ImageLookup, _: [f64; 2]| [0.; 4]);
+    let none = |_: &ImageLookup, _: [f64; 2]| [0.; 4];
+    let v = Placement::of(&t, &ctx)
+        .procedural_coords()
+        .into_iter()
+        .find(|(_, _, weight)| weight.eval_at(p, &none)[0] == 1.)
+        .map(|(v, _, _)| v.eval_at(p, &none))
+        .expect("a face");
     [v[0], v[1]]
 }
 
@@ -238,6 +243,17 @@ fn patterns_read_where_pictures_do() {
         let want = wrap(lands(&l, &p));
         assert_near(pattern_lands(&l, [1., 1.], &p), want, "planar");
     }
+    // The Size divides only UVs a second time (LTL-125).
+    for projection in [P::Cylindrical, P::Spherical, P::Cubic, P::Box] {
+        let mut l = locator(projection, 1);
+        (l.repeat, l.uv_rotation) = ([2., 3.], 30.);
+        for normal in FACES {
+            let p = at([0.7, -1.2, 0.4], normal, [0.; 2]);
+            let want = wrap(lands(&l, &p));
+            let what = format!("{projection:?} {normal:?}");
+            assert_near(pattern_lands(&l, [0.5, 0.25], &p), want, &what);
+        }
+    }
     let mut l = locator(P::UvMap, 2);
     l.repeat = [2., 1.];
     let p = at([0.; 3], FACES[4], [0.9, 0.3]);
@@ -247,6 +263,10 @@ fn patterns_read_where_pictures_do() {
     l.tiling = [crate::texture_locator::Tiling::Edge; 2];
     let want = [1. / 0.5, 0.3 / 0.25];
     assert_near(pattern_lands(&l, [0.5, 0.25], &p), want, "UV, edge");
+    // Reset leaves a pattern whole.
+    l.tiling = [crate::texture_locator::Tiling::Reset; 2];
+    let want = [1.3 / 0.5, 0.3 / 0.25];
+    assert_near(pattern_lands(&l, [0.5, 0.25], &p), want, "UV, reset");
     // As before without the marker: no turn, tiling or Size.
     let old = l.placed_as_before();
     assert_near(pattern_lands(&old, [0.5, 0.25], &p), [1.8, 0.3], "older");

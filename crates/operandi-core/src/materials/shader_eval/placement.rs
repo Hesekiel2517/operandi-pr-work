@@ -27,8 +27,8 @@ pub enum Placement {
     Solid { point: Expr, axis: u8 },
     /// One 2D coordinate vector (Planar, Cylindrical, Spherical, UV Map):
     /// `image` for images (centred, repeated; tiled per axis), `procedural`
-    /// for procedurals (depth 0; no repeat or tiling, except as measured
-    /// on Planar and UV Map, `pattern_reads`).
+    /// for procedurals (depth 0; no repeat or tiling, except as measured,
+    /// `pattern_reads`).
     Coords {
         image: Expr,
         procedural: Expr,
@@ -129,8 +129,8 @@ fn turned(l: &TextureLocator, of: Expr) -> Expr {
 }
 
 /// What a measured pattern reads where a picture reads `picture`: the same
-/// place after the tiling (LTL-122). Reset isn't measured, so it leaves the
-/// pattern whole.
+/// place after the tiling (LTL-122). Reset cuts pictures only: a pattern
+/// runs on past 0..1 (LTL-124).
 fn pattern_reads(l: &TextureLocator, picture: Expr) -> Expr {
     if l.tiling == [Tiling::Reset; 2] {
         picture
@@ -166,6 +166,18 @@ fn face_weight_expr(normal: &Expr, face: u8, kind: FaceKind) -> Expr {
     }
 }
 
+/// `placement` with its patterns read where its pictures are, face by face
+/// (LTL-125).
+fn patterns_as_pictures(l: &TextureLocator, placement: Placement) -> Placement {
+    let Placement::Faces { mut faces, tiling } = placement else {
+        return placement;
+    };
+    for face in &mut faces {
+        face.procedural = pattern_reads(l, face.image.clone());
+    }
+    Placement::Faces { faces, tiling }
+}
+
 /// `placement` with its faces' pictures read at `image(face)`.
 fn with_pictures(placement: Placement, image: impl Fn(usize) -> Expr) -> Placement {
     let Placement::Faces { mut faces, tiling } = placement else {
@@ -181,7 +193,7 @@ fn with_pictures(placement: Placement, image: impl Fn(usize) -> Expr) -> Placeme
 /// way round. One picture read per axis, turned by which side it is on.
 fn measured_cubic(l: &TextureLocator, locator: &Expr, normal: Expr) -> Placement {
     let placement = faces(l, locator, normal.clone(), &SIDES, FaceKind::Dominant);
-    with_pictures(placement, |i| {
+    let placed = with_pictures(placement, |i| {
         let axis = i as u8;
         let face = Expr::mix(
             Mix::Blend,
@@ -190,10 +202,12 @@ fn measured_cubic(l: &TextureLocator, locator: &Expr, normal: Expr) -> Placement
             planar_expr(locator, axis, 0, MIDDLE, [1., 1.]),
         );
         turned(l, face)
-    })
+    });
+    patterns_as_pictures(l, placed)
 }
 
-/// Triplanar as measured (LTL-16): each axis reads as Planar does.
+/// Triplanar as measured (LTL-16): each axis reads as Planar does. Patterns
+/// there aren't measured.
 fn measured_triplanar(l: &TextureLocator, locator: &Expr, normal: Expr) -> Placement {
     let kind = FaceKind::Power(l.triplanar_exponent());
     with_pictures(faces(l, locator, normal, &SIDES, kind), |i| {
@@ -220,20 +234,21 @@ fn measured_box(l: &TextureLocator, to_box: &glam::DMat4, normal: Expr) -> Place
     let [x, y, z] = [0, 1, 2].map(|r| to_box.row(r));
     let sideways = glam::DMat4::from_cols(y, z, x, to_box.row(3)).transpose();
     let sideways = Expr::Locator(Box::new(rows3x4(&sideways)));
-    with_pictures(
+    let placed = with_pictures(
         faces(l, &boxed, normal, &BOX_SIDES, FaceKind::Signed),
         |i| {
             let (axis, mirror) = READS[i];
             let of = if i % 3 == 0 { &sideways } else { &boxed };
             turned(l, planar_expr(of, axis, mirror, MIDDLE, [1., 1.]))
         },
-    )
+    );
+    patterns_as_pictures(l, placed)
 }
 
 /// Cylindrical and Spherical. The measured Z turns from +Y toward +X
 /// (LTL-15), the other way from X and Y: the point's x and y swapped. The
 /// repeats count from 0, except along a cylinder, and the turn comes after
-/// them (LTL-121). Patterns there aren't measured.
+/// them (LTL-121). Patterns read what pictures do (LTL-125).
 fn wrapped(l: &TextureLocator, to_locator: &glam::DMat4, spherical: bool) -> Placement {
     let axis = l.axis.min(2);
     let wrap = |m: &glam::DMat4, centre, repeat| Expr::Wrap {
@@ -258,8 +273,12 @@ fn wrapped(l: &TextureLocator, to_locator: &glam::DMat4, spherical: bool) -> Pla
         image = turned(l, image);
     }
     Placement::Coords {
+        procedural: if l.measured {
+            pattern_reads(l, image.clone())
+        } else {
+            wrap(to_locator, 0., [1., 1.])
+        },
         image,
-        procedural: wrap(to_locator, 0., [1., 1.]),
         tiling: l.tiling,
     }
 }
@@ -274,7 +293,7 @@ fn from_uvs(l: &TextureLocator, map: Option<String>) -> Placement {
 }
 
 /// UV Map as measured: about the middle (LTL-95). A pattern reads the same
-/// place, counted from the corner in the locator's Size (LTL-122).
+/// place, counted from the corner in the locator's own Size (LTL-122, 123).
 fn measured_uvs(frame: &LocatorFrame) -> Placement {
     let l = &frame.settings;
     let image = Expr::mesh_uv_about_middle(l.uv_map.clone(), l.repeat, l.uv_rotation);

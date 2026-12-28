@@ -6,8 +6,8 @@
   **UV Rotation** works on every projection but the ball and camera ones,
   **Brightness** adds instead of multiplying, and **Low Value** and **High
   Value** work on colors too. Scenes you saved before keep their look.
-- **Patterns on UV Map** follow the rotation and tiling, and the locator's
-  **Size** sets how big they are.
+- **Patterns** follow the locator's rotation, tiling and repeats the way
+  pictures do, and on **UV Map** its **Size** sets how big they are.
 - **Weave** has rounded yarns that rise and dip, and comes in from LXO scenes.
 - **Repeat U** and **Repeat V** are greyed out where they do nothing:
   **Planar**, **Cubic**, **Box**, **Triplanar** and **Solid**. Change **Size**.
@@ -20,9 +20,9 @@
   it. Placement and picture adjustments stay `Expr` trees, so the 3D view,
   Cycles, OSL, MaterialX and bakes follow; only Weave has code per back end.
 - `Placement::of_picture` is where Solid becomes Cubic for pictures. Patterns
-  read what a picture does on Planar and UV Map (`pattern_reads`), so noise
-  wraps with the tiling; on the other projections they keep their placement
-  (not measured).
+  read what a picture does (`pattern_reads`), so noise wraps with the tiling;
+  on UV Map they also count in the locator's Size. Triplanar patterns keep
+  their placement (not measured).
 - Pictures carry a UV offset to glTF, LWO, MaterialX, USD and Hydra, because
   a repeat about the middle is a repeat plus a shift. `operandi_usd.h` is ABI
   13. `operandi_cycles.cpp` changed with no ABI bump: rerun

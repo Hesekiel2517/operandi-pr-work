@@ -25,11 +25,9 @@ measured keeps Operandi's starting value and the import report counts it
 - **LTX-Q08 (decided by the maintainer 2026-12-27; LTL-12..17, 90..132).** New
   and imported textures draw as measured; layers saved before keep their look
   (`measured` on the locator, the picture's settings and Weave). Not measured
-  yet, so drawn as before on new layers too: patterns on Cylindrical,
-  Spherical, Cubic, Box and Triplanar; Front, Implicit UV and Light Probe;
-  environments. Asked 2026-12-27 for patterns on UVs: which axes of an uneven
-  Size count (now X for U, Y for V), whether a scaled parent does (now not),
-  and whether **Reset** cuts a pattern (now not).
+  yet, so drawn as before on new layers too: patterns on Triplanar;
+  Front, Implicit UV and Light Probe; environments; a group's separate UV and
+  Size switches on patterns (each does its own part).
 - **LTX-Q09 (open).** The units of gradient inputs LTL-51 doesn't list
   (`diffAmount`, `backFacing`, `thickness`, `incidenceNobump`, `screenY`
   ...). Those gradients are left out and listed.
