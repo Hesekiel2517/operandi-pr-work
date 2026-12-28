@@ -1,5 +1,5 @@
 //! Which source polygon a new Edge Bevel or Edge Chamfer polygon copies its
-//! material, part and polygon sets from (EBC-Q-MAT1, #2750; measured
+//! material, part and polygon sets from (EBC-Q-MAT1 and MAT4, #2750; measured
 //! 2026-12-28 on 637 cases).
 //!
 //! Only the polygons' places in the mesh's list count: "lower" and "higher"
@@ -13,6 +13,12 @@ type Edge = (u32, u32);
 
 /// This many strips at a point make a corner; two just pass through.
 const CORNER_STRIPS: usize = 3;
+
+/// The rows for which a corner's patch was measured, beside a single one:
+/// Edge Chamfer's Segments 2 and 3, and Edge Bevel's Round Level 1 and 2
+/// (two rows a level).
+const CHAMFER_PATCH_ROWS: [usize; 2] = [2, 3];
+const BEVEL_PATCH_ROWS: [usize; 2] = [2, 4];
 
 /// The bevel a mesh gets, as far as these rules read it.
 pub(crate) trait Bevelled {
@@ -41,15 +47,21 @@ pub(crate) struct Copied {
     strips: BTreeMap<Edge, Vec<Option<usize>>>,
     /// By point: the polygon that a piece closing the strips there copies.
     pieces: BTreeMap<u32, usize>,
+    /// The corners where each piece of the patch copies the polygon it lies
+    /// nearest to.
+    patched: BTreeSet<u32>,
 }
 
 impl Copied {
     pub(crate) fn new(bevel: &impl Bevelled, selected: &BTreeSet<Edge>) -> Self {
         let mut copied = Self::default();
+        let points: BTreeSet<u32> = selected.iter().flat_map(|&(a, b)| [a, b]).collect();
         if bevel.chamfer() || bevel.rows() > 1 {
+            for &v in &points {
+                copied.add_patch(bevel, v);
+            }
             for &(x, y) in selected {
-                let plain = |v| !bevel.on_border(v) && bevel.selected_at(v).len() < CORNER_STRIPS;
-                if plain(x) && plain(y) {
+                if measured_end(bevel, x) && measured_end(bevel, y) {
                     copied.strips.insert((x, y), rows_of(bevel, (x, y)));
                 }
             }
@@ -60,7 +72,6 @@ impl Copied {
             let run = Run::take(bevel, &mut waiting, edge);
             copied.add_run(bevel, &run);
         }
-        let points: BTreeSet<u32> = selected.iter().flat_map(|&(a, b)| [a, b]).collect();
         for v in points {
             copied.add_lone_corner(bevel, v);
         }
@@ -72,8 +83,12 @@ impl Copied {
         self.strips.get(&edge)?.get(row).copied().flatten()
     }
 
-    /// What a piece that closes the strips at `v` copies.
-    pub(crate) fn piece(&self, v: u32) -> Option<usize> {
+    /// What a piece that closes the strips at `v` copies. `near` are the
+    /// polygons it lies nearest to: of several as near, the lowest counts.
+    pub(crate) fn piece(&self, v: u32, near: &[usize]) -> Option<usize> {
+        if self.patched.contains(&v) {
+            return near.iter().min().copied();
+        }
         self.pieces.get(&v).copied()
     }
 
@@ -117,22 +132,66 @@ impl Copied {
     /// Edge Bevel, one row, three polygons and three single edges at `v`:
     /// the piece copies the lowest polygon, each strip its higher one.
     fn add_lone_corner(&mut self, bevel: &impl Bevelled, v: u32) {
-        let arms = bevel.selected_at(v);
-        let around = bevel.around(v);
-        if arms.len() != CORNER_STRIPS || around.len() != CORNER_STRIPS || bevel.on_border(v) {
+        if !lone_corner(bevel, v) {
             return;
         }
-        if arms
-            .iter()
-            .any(|&far| bevel.on_border(far) || bevel.selected_at(far).len() != 1)
-        {
-            return;
-        }
-        for far in arms {
+        for far in bevel.selected_at(v) {
             self.set_strip((v, far), higher(bevel, (v, far)));
         }
-        self.pieces.extend(around.first().map(|&p| (v, p)));
+        self.pieces.extend(bevel.around(v).first().map(|&p| (v, p)));
     }
+
+    /// Any other corner of three edges. Edge Chamfer with one row goes round
+    /// the lowest polygon there, in its own order, and copies the polygon
+    /// across the edge that arrives at `v`; a patch of several rows goes by
+    /// what each piece lies nearest to.
+    fn add_patch(&mut self, bevel: &impl Bevelled, v: u32) {
+        let rows = bevel.rows();
+        if bevel.chamfer() && rows == 1 && three_way(bevel, v) {
+            let around = bevel.around(v);
+            let arrives = around.first().and_then(|&lowest| {
+                let corners = bevel.corners(lowest);
+                let at = corners.iter().position(|&c| c == v)?;
+                Some(corners[(at + corners.len() - 1) % corners.len()])
+            });
+            self.pieces
+                .extend(arrives.map(|from| (v, bevel.polygon_along(v, from))));
+        } else if patch_measured(bevel, v) {
+            self.patched.insert(v);
+        }
+    }
+}
+
+/// Three polygons and three selected edges at `v`, and nothing else.
+fn three_way(bevel: &impl Bevelled, v: u32) -> bool {
+    !bevel.on_border(v)
+        && bevel.selected_at(v).len() == CORNER_STRIPS
+        && bevel.around(v).len() == CORNER_STRIPS
+}
+
+/// A corner of three edges by itself: no strip goes on past their far ends.
+fn lone_corner(bevel: &impl Bevelled, v: u32) -> bool {
+    let ends = |far: &u32| !bevel.on_border(*far) && bevel.selected_at(*far).len() == 1;
+    three_way(bevel, v) && bevel.selected_at(v).iter().all(ends)
+}
+
+/// Whether the patch of several rows at `v` was measured: any corner of
+/// three in Edge Chamfer, only one by itself in Edge Bevel (EBC-Q-MAT5).
+fn patch_measured(bevel: &impl Bevelled, v: u32) -> bool {
+    let rows = bevel.rows();
+    if bevel.chamfer() {
+        CHAMFER_PATCH_ROWS.contains(&rows) && three_way(bevel, v)
+    } else {
+        BEVEL_PATCH_ROWS.contains(&rows) && lone_corner(bevel, v)
+    }
+}
+
+/// Whether a strip that ends at `v` follows the rules of `rows_of`: Edge
+/// Chamfer's do at a corner of three as elsewhere, Edge Bevel's where the
+/// corner was measured.
+fn measured_end(bevel: &impl Bevelled, v: u32) -> bool {
+    let plain = !bevel.on_border(v) && bevel.selected_at(v).len() < CORNER_STRIPS;
+    plain || (bevel.chamfer() && three_way(bevel, v)) || patch_measured(bevel, v)
 }
 
 fn lower(bevel: &impl Bevelled, (a, b): Edge) -> usize {
@@ -145,8 +204,8 @@ fn higher(bevel: &impl Bevelled, (a, b): Edge) -> usize {
 
 /// An Edge Chamfer strip, or any strip of several rows: half the rows copy
 /// each side, each half the polygon it touches. Alone, an Edge Chamfer row
-/// copies the higher polygon; in the middle, the lower. Edge Bevel's middle
-/// row wasn't measured.
+/// copies the higher polygon; in the middle, the lower. Edge Bevel's
+/// middle row, with odd Segments, has no measured answer (EBC-Q-MAT3).
 fn rows_of(bevel: &impl Bevelled, (x, y): Edge) -> Vec<Option<usize>> {
     let rows = bevel.rows();
     if rows == 1 {

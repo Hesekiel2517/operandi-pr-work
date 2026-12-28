@@ -22,9 +22,24 @@ piece that closes a corner takes the first polygon there.
 - **EBC-Q-MAT2 (open) Not measured, as before.** Joined corners such as a
   whole cube in Edge Bevel, more than three beveled edges at a point, open
   mesh borders, Edge Chamfer with a profile, Mesh Stack steps, and smoothing.
-- **EBC-Q-MAT3 (open) Edge Bevel's middle row** with an odd number of rows:
-  the answer names only Edge Chamfer's. As before.
-- **EBC-Q-MAT4 (open) Edge Chamfer's corners of three edges.** Rules exist but
-  aren't built yet. The strips and the pieces there are as before.
-- **EBC-Q-MAT5 (open) Longer runs that meet at a corner of three** in Edge
-  Bevel. Built only where each of the three is a single edge.
+- **EBC-Q-MAT3 (answered 2026-12-28, on PR #2753).** Edge Bevel never has a
+  middle row in the reference: Round Level gives 1, 2, 4 or 6 rows. Our Edge
+  Bevel counts in Segments, which can be odd: its middle row is as before.
+- **EBC-Q-MAT4 (answered 2026-12-28, on PR #2753). Corners of three edges**
+  between three polygons.
+  - Edge Chamfer's strips follow the rules above there too.
+  - Edge Chamfer, one row: go round the lowest of the three polygons, in its
+    own order. The patch copies the polygon across the edge that arrives at
+    the corner.
+  - Edge Chamfer, 2 or 3 segments: each patch piece copies the nearest
+    polygon, the lowest of two or three as near. That is 3 pieces, or 7: one
+    by each polygon, one between each two and one in the middle.
+  - Edge Bevel, the corner by itself, Round Level 1 or 2 (our Segments 2
+    or 4): each patch piece copies the nearest polygon, a third each, and the
+    strips go half and half.
+  - Not named, so as before: Edge Chamfer's patches of 4 or more segments,
+    Edge Bevel with other Segments (3, 5 or more), and the Mitering Styles
+    that don't make the measured patch.
+- **EBC-Q-MAT5 (not measured, keep as it is, 2026-12-28) Longer runs that
+  meet at a corner of three** in Edge Bevel. Built only where each of the
+  three is a single edge.

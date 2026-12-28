@@ -205,24 +205,103 @@ fn an_end_piece_copies_the_lower_polygon_beside_its_edge() {
     assert_eq!(got, [6, 5, 5]);
 }
 
+/// The edges of `cube` that meet at its corner, point 0.
+const ARMS: [(u32, u32); 3] = [(0, 1), (0, 2), (0, 4)];
+
+/// A cube whose corner, point 0, lies between polygons 1, 3 and 5: polygon
+/// 1 at z = 0, and at x = 0 and y = 0 polygons 3 and 5, or 5 and 3.
+fn cube(x_first: bool) -> Mesh {
+    let points =
+        (0..8).map(|i| DVec3::new(f64::from(i & 1), f64::from(i >> 1 & 1), f64::from(i >> 2)));
+    let mut polygons = vec![
+        vec![1, 3, 7, 5], // x = 1
+        vec![0, 2, 3, 1], // z = 0, at the corner
+        vec![2, 6, 7, 3], // y = 1
+        vec![0, 4, 6, 2], // x = 0, at the corner
+        vec![4, 5, 7, 6], // z = 1
+        vec![0, 1, 5, 4], // y = 0, at the corner
+    ];
+    if !x_first {
+        polygons.swap(3, 5);
+    }
+    named(points.collect(), polygons)
+}
+
 /// Three edges of a cube that meet at one corner.
 #[test]
 fn a_lone_corner_copies_its_lowest_polygon_and_its_strips_the_higher() {
-    let points =
-        (0..8).map(|i| DVec3::new(f64::from(i & 1), f64::from(i >> 1 & 1), f64::from(i >> 2)));
-    let cube = named(
-        points.collect(),
-        vec![
-            vec![1, 3, 7, 5], // x = 1
-            vec![0, 2, 3, 1], // z = 0, at the corner
-            vec![2, 6, 7, 3], // y = 1
-            vec![0, 4, 6, 2], // x = 0, at the corner
-            vec![4, 5, 7, 6], // z = 1
-            vec![0, 1, 5, 4], // y = 0, at the corner
-        ],
-    );
-    let got = copied(&cube, &[(0, 1), (0, 2), (0, 4)], &settings(1, false));
+    let got = copied(&cube(true), &ARMS, &settings(1, false));
     assert_eq!(got, [5, 3, 5, 1]);
+}
+
+/// Edge Chamfer, one row: round polygon 1, the lowest, the corner is reached
+/// from point 1. The patch copies the polygon across that edge, at y = 0.
+#[test]
+fn a_chamfered_corner_copies_the_polygon_across_the_edge_that_arrives() {
+    let got = copied(&cube(true), &ARMS, &settings(1, true));
+    assert_eq!(got, [5, 3, 5, 5]);
+    let got = copied(&cube(false), &ARMS, &settings(1, true));
+    assert_eq!(got, [3, 5, 5, 3]);
+}
+
+/// The polygon of `cube` at point 0 that each patch piece lies nearest, the
+/// lowest where two or three are as near.
+fn nearest(m: &Mesh, x_first: bool, settings: &EdgeBevelSettings) -> Vec<u32> {
+    let made = edge_bevel_with(m, &ARMS, settings, None).unwrap().mesh;
+    let strips = ARMS.len() * settings.rows as usize;
+    let pieces = made.faces.iter().skip(m.faces.len() + strips);
+    let (x, y) = if x_first { (3, 5) } else { (5, 3) };
+    pieces
+        .map(|f| {
+            let sum: DVec3 = f.vertices.iter().map(|&v| made.vertices[v as usize]).sum();
+            let least = sum.min_element();
+            let near = [(1, sum.z), (x, sum.x), (y, sum.y)];
+            let near = near.into_iter().filter(|(_, d)| d - least < 1e-9);
+            near.map(|(p, _)| p).min().unwrap()
+        })
+        .collect()
+}
+
+/// Several rows: each patch piece copies the nearest polygon, and the strips
+/// go half and half as elsewhere.
+#[test]
+fn a_corner_of_several_rows_copies_the_nearest_polygons() {
+    for x_first in [true, false] {
+        let m = cube(x_first);
+        let (x, y) = if x_first { (3, 5) } else { (5, 3) };
+        // The polygons beside each edge, the one along it first.
+        let sides = [[y, 1], [1, x], [x, y]];
+        for (rows, chamfer, pieces) in [(2, true, 3), (3, true, 7), (2, false, 3), (4, false, 12)] {
+            let trim = settings(rows, chamfer);
+            let got = copied(&m, &ARMS, &trim);
+            let half = rows as usize / 2;
+            let (strips, patch) = got.split_at(ARMS.len() * rows as usize);
+            for (strip, [first, last]) in strips.chunks(rows as usize).zip(sides) {
+                let mut expected = vec![first; half];
+                expected.extend((rows % 2 == 1).then_some(first.min(last)));
+                expected.extend(vec![last; half]);
+                assert_eq!(strip, expected, "{rows} rows, chamfer {chamfer}");
+            }
+            assert_eq!(patch.len(), pieces);
+            assert_eq!(patch, nearest(&m, x_first, &trim), "{rows} rows, {chamfer}");
+        }
+    }
+}
+
+/// Corners nobody measured: the patch keeps the first polygon there.
+#[test]
+fn unmeasured_corners_keep_their_patch() {
+    let m = cube(true);
+    let patch = |trim: &EdgeBevelSettings| {
+        copied(&m, &ARMS, trim).split_off(ARMS.len() * trim.rows as usize)
+    };
+    let all_one = |patch: Vec<u32>| patch.windows(2).all(|p| p[0] == p[1]);
+    assert!(all_one(patch(&settings(4, true))), "four segments");
+    assert!(all_one(patch(&settings(6, false))), "Round Level 3");
+    // Another edge follows on from one of the three.
+    let longer = [ARMS.as_slice(), &[(1, 3)]].concat();
+    let got = copied(&m, &longer, &settings(2, false));
+    assert!(all_one(got[longer.len() * 2..][..3].to_vec()));
 }
 
 /// Not measured, so as before: the polygon that runs along the edge from
