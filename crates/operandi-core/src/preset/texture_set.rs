@@ -380,7 +380,7 @@ impl TextureSet {
         // Each image layer gets its Texture Locator (UV Map), as a file
         // read from disk would.
         let mut next_item = scene.next_id;
-        scene.give_layers_locators(&mut next_item)?;
+        scene.give_layers_locators(&mut next_item, true)?;
         scene.next_id = scene.next_id.max(next_item);
         scene.validate()?;
         Ok((
@@ -649,7 +649,7 @@ impl TextureSet {
             at += 1;
         }
         let mut next_item = scene.next_id;
-        scene.give_layers_locators(&mut next_item)?;
+        scene.give_layers_locators(&mut next_item, true)?;
         scene.next_id = scene.next_id.max(next_item);
         scene.validate()?;
         Ok(notes)

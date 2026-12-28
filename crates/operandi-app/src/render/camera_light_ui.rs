@@ -550,7 +550,7 @@ pub(crate) fn texture_locator_marks(
             // the projection axis, 25 % of the smaller in-plane side, and
             // an "up" tick on the +V edge showing which way the image
             // faces (tick length 10 % of the smaller side, PD-Q13).
-            let [(cu, su), (cv, sv)] = operandi_core::planar_texture::plane_axes(settings.axis);
+            let [(cu, su), (cv, sv)] = operandi_core::planar_texture::plane_axes(settings);
             let unit = |c: usize, s: f64| {
                 let mut v = DVec3::ZERO;
                 v[c] = s;

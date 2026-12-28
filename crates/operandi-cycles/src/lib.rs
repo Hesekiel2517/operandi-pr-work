@@ -7700,7 +7700,8 @@ mod tests {
             .unwrap();
         assert_eq!(sh.ops[planar].a, loc as i32);
         assert_eq!(sh.ops[planar].mode, 2);
-        assert_eq!(sh.ops[planar].value, [0.5, 2.0, 3.0]);
+        // Planar has no repeats (LTL-14).
+        assert_eq!(sh.ops[planar].value, [0.5, 1.0, 1.0]);
         // A 1 m locator at the origin on an unmoved item: the identity.
         assert_eq!(
             sh.ops[loc].xform,
@@ -7726,9 +7727,14 @@ mod tests {
         );
         assert_eq!(sh.image_vectors, vec![tile as i32]);
         assert_eq!(sh.image_extensions, vec![tile_code(Tiling::Edge)]);
-        // Solid: an image shows nothing, so the plane renders its base.
+        // Solid: a picture shows as on Cubic (LTL-17). In older scenes it
+        // shows nothing, so the plane renders its base.
         set_projection(&mut e, locator, |l| l.projection = Projection::Solid);
         let sh = scene_meshes(&e.scene).unwrap()[0].shader.clone().unwrap();
+        assert!(!sh.images.is_empty());
+        let mut older = e.scene.clone();
+        older.legacy_textures();
+        let sh = scene_meshes(&older).unwrap()[0].shader.clone().unwrap();
         assert!(sh.images.is_empty());
         // A named UV map is the one the mesh exports.
         set_projection(&mut e, locator, |l| {
@@ -7893,10 +7899,12 @@ mod tests {
             let loc = sh.ops[pattern].a as usize;
             assert_eq!(sh.ops[loc].op, ShaderOp::LOCATOR);
             assert_eq!(sh.ops[pattern].xform[1], 2.0, "axis Z");
-            // Gabor and Poisson use Brightness/Contrast instead.
-            let bias = operandi_core::procedural::Procedural::new(*kind)
-                .brightness_contrast()
-                .is_none();
+            // Gabor and Poisson use Brightness/Contrast instead, and a new
+            // Weave its own measured curve (LTL-61b).
+            let bias = *kind != ProceduralKind::Weave
+                && operandi_core::procedural::Procedural::new(*kind)
+                    .brightness_contrast()
+                    .is_none();
             assert_eq!(
                 sh.ops
                     .iter()
@@ -8267,6 +8275,15 @@ mod tests {
                 Pattern::Weave {
                     yarn_width: 0.6,
                     roundness: 0.6,
+                    measured: false,
+                },
+            ),
+            (
+                ProceduralKind::Weave,
+                Pattern::Weave {
+                    yarn_width: 0.6,
+                    roundness: 0.6,
+                    measured: true,
                 },
             ),
         ];
