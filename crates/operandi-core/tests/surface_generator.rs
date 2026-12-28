@@ -21,8 +21,8 @@
 //!    spreading the points wider, so they still cover every polygon; 0 is
 //!    no limit; a file saved before Max Points reads as no limit.
 //! 10. On subdivision polygons of either kind the copies stand on the
-//!    smooth surface the views draw, along its normal, and follow a change
-//!    of level; Face polygons beside them keep their copies (#2790).
+//!     smooth surface the views draw, along its normal, and follow a change
+//!     of level; Face polygons beside them keep their copies (#2790).
 use glam::{DMat4, DVec3};
 use operandi_core::duplication::generator::{self, Generator};
 use operandi_core::evaluate::Purpose;
