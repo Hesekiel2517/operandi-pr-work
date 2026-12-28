@@ -205,7 +205,10 @@ fn layer_row(ui: &mut Ui, action: &Action, layer: &Layer, out: &mut Option<Do>) 
     let id = layer.id;
     ui.horizontal(|ui| {
         let active = action.active_layer == Some(id);
-        let name = egui::Button::selectable(active, layer.name.as_str()).truncate();
+        // The empty right side keeps the names left-aligned, as in a list.
+        let name = egui::Button::selectable(active, layer.name.as_str())
+            .right_text("")
+            .truncate();
         let masked = if layer.mask.is_some() { ", masked" } else { "" };
         let tip = format!("{}{masked}: click to edit it", layer.kind.label());
         let name = ui.add_sized([NAME_W, ui.spacing().interact_size.y], name);
