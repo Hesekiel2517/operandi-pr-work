@@ -609,6 +609,7 @@ impl Bridge {
         let mut answer = self.summary();
         answer["discarded_unsaved_changes"] = json!(discarded);
         tell_changed_materials(&mut answer, &changed_materials);
+        tell_missing_audio(&mut answer, &self.editor.scene);
         Ok(answer)
     }
 
@@ -2657,6 +2658,14 @@ fn degrees(v: DVec3) -> DVec3 {
 }
 fn v3(v: DVec3) -> Value {
     json!([v.x, v.y, v.z])
+}
+
+/// Says in a scene's `answer` that its timeline's WAV is missing (TA-10).
+pub fn tell_missing_audio(answer: &mut Value, scene: &operandi_core::Scene) {
+    let clip = scene.animation.audio.clip.as_ref();
+    if let Some(clip) = clip.filter(|c| c.found().is_none()) {
+        answer["missing_sound_file"] = json!(clip.expected());
+    }
 }
 
 /// Names in a scene's `answer` the materials that may look different than

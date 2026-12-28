@@ -60,9 +60,11 @@ pub struct WorldVertex {
 
 /// A fill corner's two tints, each RGBA8 with alpha 0 for none:
 /// `weight` = (the weight map's value w as (w + 1) × 127, clamped to ±1;
-/// -; -; 255 where the mesh has the map), coloured per pixel in the
-/// shader like `viewport::weight_colour`; `distortion` = the polygon's UV
-/// view distortion colour (`uv_view::polygon_distortion`), unpremultiplied.
+/// 255 for a falloff's weight; -; 255 where the mesh has the map), coloured
+/// per pixel in the shader (`TINT_WGSL`); `distortion` = the polygon's UV
+/// view distortion colour (`uv_view::polygon_distortion`), unpremultiplied,
+/// or under a falloff the polygon's unselected colour, with alpha 0 so it
+/// never shows as distortion.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Tint {
     pub weight: [u8; 4],
@@ -74,53 +76,67 @@ impl Tint {
         let w = if w.is_finite() { w.clamp(-1., 1.) } else { 0. };
         [((w + 1.) * 127.).round() as u8, 0, 0, 255]
     }
+    /// A falloff's weight (0 to 1), which has colours of its own.
+    pub fn falloff(w: f64) -> [u8; 4] {
+        let [w, _, b, a] = Self::weight(w);
+        [w, 255, b, a]
+    }
     /// A Color32 (premultiplied) as unpremultiplied RGBA8.
     pub fn colour(c: Color32) -> [u8; 4] {
         c.to_srgba_unmultiplied()
     }
 }
 
-/// How much of the colour under it the weight tint covers (HT-5):
-/// all of it, so the shading shows VMT-30's colours lit (provisional,
-/// HT-Q3).
-pub const WEIGHT_TINT: f32 = 1.;
-
 /// The fill shader's `op_tint` (HT-5/HT-6): the look's toggles
 /// (`glass.z` weights, `glass.w` distortion) pick the corner's tints;
-/// the weight wins where the mesh has the map. The weight is coloured per
-/// pixel from its interpolated value, as `viewport::weight_colour` does.
-pub fn tint_wgsl() -> String {
-    let v = |c: [f64; 3]| {
-        format!(
-            "vec3<f32>({:.6}, {:.6}, {:.6})",
-            c[0] / 255.,
-            c[1] / 255.,
-            c[2] / 255.
-        )
-    };
-    format!(
-        r#"
+/// the weight wins where the mesh has the map, and covers the colour under
+/// it completely (provisional, HT-Q3). It is coloured per pixel from its
+/// interpolated value, as `viewport::weight_colour` does, or as a falloff's
+/// (`Tint::falloff`) from the surface's own colour to Falloff Range > Warm.
+/// `marked`: `base` is a highlight (selection, locked), so the surface's own
+/// colour comes from the tint.
+pub const TINT_WGSL: &str = r#"
 // HT-5 Show Weightmaps / HT-6 Show UV Distortion (gpu_scene.rs Tint).
-fn op_weight_colour(w: f32) -> vec3<f32> {{
-  let zero = {zero};
-  var end = {neg};
-  if (w >= 0.0) {{ end = {pos}; }}
+fn op_weight_colour(w: f32) -> vec3<f32> {
+  let zero = look.weight_zero.rgb;
+  var end = look.weight_negative.rgb;
+  if (w >= 0.0) { end = look.weight_positive.rgb; }
   return zero + (end - zero) * min(abs(w), 1.0);
-}}
-fn op_tint(base: vec3<f32>, tw: vec4<f32>, td: vec4<f32>) -> vec3<f32> {{
-  if (look.glass.z > 0.5 && tw.a > 0.5) {{
+}
+fn op_falloff_colour(own: vec3<f32>, w: f32) -> vec3<f32> {
+  let least = mix(own, look.falloff_cool.rgb, look.falloff_cool.w);
+  return mix(least, look.falloff_warm.rgb, clamp(w, 0.0, 1.0));
+}
+fn op_tint(base: vec3<f32>, tw: vec4<f32>, td: vec4<f32>, marked: bool) -> vec3<f32> {
+  if (look.glass.z > 0.5 && tw.a > 0.5) {
     let w = tw.r * 255.0 / 127.0 - 1.0;
-    return mix(base, op_weight_colour(w), {opacity:.3});
-  }}
-  if (look.glass.w > 0.5 && td.a > 0.0) {{ return mix(base, td.rgb, td.a); }}
+    if (tw.g > 0.5) { return op_falloff_colour(select(base, td.rgb, marked), w); }
+    return op_weight_colour(w);
+  }
+  if (look.glass.w > 0.5 && td.a > 0.0) { return mix(base, td.rgb, td.a); }
   return base;
-}}
-"#,
-        zero = v(crate::viewport::WEIGHT_ZERO),
-        pos = v(crate::viewport::WEIGHT_POSITIVE),
-        neg = v(crate::viewport::WEIGHT_NEGATIVE),
-        opacity = WEIGHT_TINT,
-    )
+}
+"#;
+
+/// How many Look rows `tint_rows` fills.
+pub const TINT_ROWS: usize = 5;
+/// The Look uniform's tint colours, as the shader reads them: the falloff's
+/// Cool (w = 1 when set; 0 leaves the surface its own colour) and Warm, then
+/// the weight map colours at 0, +1 and -1.
+pub fn tint_rows() -> [[f32; 4]; TINT_ROWS] {
+    let row = |c: Color32, w: f32| {
+        let [r, g, b, _] = c.to_array().map(|v| f32::from(v) / 255.);
+        [r, g, b, w]
+    };
+    let cool = palette::falloff_cool();
+    let [zero, positive, negative] = palette::weight_map().map(|c| row(c, 1.));
+    [
+        cool.map_or([0.; 4], |c| row(c, 1.)),
+        row(palette::falloff_warm(), 1.),
+        zero,
+        positive,
+        negative,
+    ]
 }
 
 /// Which map the Vertex Map shading style should prefer.
@@ -149,7 +165,7 @@ pub struct Tints {
     /// plain fills differed only there (2026-12-04).
     pub checker: bool,
     /// FS-01: the active falloff's weight on each point of one item,
-    /// shown with the weight tint's colours in place of the falloff dots.
+    /// shown in the Falloff Range colours in place of the falloff dots.
     pub falloff: Option<FalloffTint>,
 }
 impl Tints {
@@ -164,8 +180,9 @@ impl Tints {
 }
 
 /// FS-01: a falloff's weight (0 to 1) on each point of item `item`, by
-/// point number. The views draw it as the weight tint: green where the
-/// falloff leaves a point alone, red where it moves it fully.
+/// point number. The views draw it over the surface: the mesh's own colour
+/// where the falloff leaves a point alone, the selection's where it moves it
+/// fully (Preferences > Display > Colors > Falloff Range changes both).
 #[derive(Clone, Debug, PartialEq)]
 pub struct FalloffTint {
     pub item: u64,
@@ -6301,22 +6318,28 @@ impl<'a> Source<'a> {
     fn tint(&self, f: usize, point: Option<u32>) -> Tint {
         let mesh = &self.item.mesh;
         // The weight at polygon `f`'s point, or its points' average.
-        let tint = |at: &dyn Fn(u32) -> f64| {
-            Tint::weight(match point {
-                Some(v) => at(v),
-                None => {
-                    let v = &mesh.faces[f].vertices;
-                    v.iter().map(|&p| at(p)).sum::<f64>() / v.len().max(1) as f64
-                }
-            })
+        let weight_of = |at: &dyn Fn(u32) -> f64| match point {
+            Some(v) => at(v),
+            None => {
+                let v = &mesh.faces[f].vertices;
+                v.iter().map(|&p| at(p)).sum::<f64>() / v.len().max(1) as f64
+            }
         };
-        let weight = match (&self.falloff, self.weights) {
-            // FS-01: points the falloff doesn't list (a tool that adds
-            // points) count as 0.
-            (Some(weights), _) => tint(&|v| weights.get(v as usize).copied().unwrap_or(0.) as f64),
-            (None, Some(map)) => tint(&|v| map.get(&v).copied().unwrap_or(0.)),
-            (None, None) => [0; 4],
-        };
+        // FS-01: points the falloff doesn't list (a tool that adds points)
+        // count as 0. The corner brings the polygon's unselected colour,
+        // for the falloff to start from where the fill is a highlight's (a
+        // whole selected item turns into one in the shader).
+        if let Some(weights) = &self.falloff {
+            let at = |v: u32| weights.get(v as usize).copied().unwrap_or(0.) as f64;
+            let [r, g, b, _] = self.own_colour(f).to_array();
+            return Tint {
+                weight: Tint::falloff(weight_of(&at)),
+                distortion: [r, g, b, 0],
+            };
+        }
+        let weight = self.weights.map_or([0; 4], |map| {
+            Tint::weight(weight_of(&|v| map.get(&v).copied().unwrap_or(0.)))
+        });
         let distortion = self.distortion.as_ref().map_or([0; 4], |cell| {
             let all = cell.get_or_init(|| {
                 self.checker_map.as_deref().map_or_else(Vec::new, |map| {
@@ -7070,6 +7093,11 @@ impl<'a> Source<'a> {
         }
     }
 
+    /// Polygon `f`'s material colour, or the plain fill, whatever its state.
+    fn own_colour(&self, f: usize) -> Color32 {
+        self.look(f).unwrap_or_else(palette::solid)
+    }
+
     fn base(&self, f: usize) -> Color32 {
         // A selection fill under full opacity mixes with the colour the
         // polygon has unselected (images and patterns show as their base
@@ -7078,7 +7106,7 @@ impl<'a> Source<'a> {
             if self.locked(f) {
                 palette::locked()
             } else {
-                self.look(f).unwrap_or_else(palette::solid)
+                self.own_colour(f)
             }
         };
         match self.filled(f) {

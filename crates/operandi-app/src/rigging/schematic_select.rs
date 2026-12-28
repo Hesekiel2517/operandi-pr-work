@@ -117,12 +117,16 @@ impl Operandi {
     }
 
     /// The cut line's switch of the level shown: a tool preset and a Mesh
-    /// Stack keep their own (plan 3.6); the others use the rig's for now.
+    /// Stack keep their own (plan 3.6), and a Node Material's graph; the
+    /// others use the rig's for now.
     pub(crate) fn level_cut_armed(&mut self) -> &mut bool {
         use crate::nodes::schematic_instances::Domain;
         match self.schematics.current_mut().domain {
             Domain::Preset => &mut self.schematic.preset.shell.cut_armed,
             Domain::Stack => &mut self.schematic.stack.shell.cut_armed,
+            Domain::Material if self.graph_window.on_graph() => {
+                &mut self.graph_window.level.shell.cut_armed
+            }
             _ => &mut self.schematic.cut_armed,
         }
     }

@@ -40,6 +40,7 @@ mod selection_sets;
 mod shots;
 mod statistics;
 mod stitch;
+mod timeline_audio;
 mod tool_starters;
 mod tool_tab_order;
 mod transform_stack;
@@ -126,6 +127,7 @@ const SECTIONS: &[&[Entry]] = &[
     instancer::COMMANDS,
     actors::COMMANDS,
     animation::COMMANDS,
+    timeline_audio::COMMANDS,
     physics::COMMANDS,
     rigs::COMMANDS,
     schematic_graph::COMMANDS,

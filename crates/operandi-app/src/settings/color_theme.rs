@@ -408,9 +408,9 @@ mod tests {
             assert_eq!(
                 colors.len(),
                 match preset {
-                    // Accent followers but Selection, Curves (CTC-03) and
-                    // Field Text.
-                    Preset::ClassicGrey => COLORS.len() - 6,
+                    // Accent followers but Selection, Curves (CTC-03),
+                    // Field Text and the two falloff colours.
+                    Preset::ClassicGrey => COLORS.len() - 8,
                     Preset::Steel => 39,
                     Preset::HazyGray | Preset::Pewter => preset.viewport_scheme_len().unwrap(),
                     _ => 42,
@@ -670,6 +670,8 @@ mod tests {
             let expected = match entry.id {
                 Panel => parse_hex("#102030").unwrap(),
                 id if id.follows_accent_by_default() => parse_hex("#f49c1c").unwrap(),
+                // Unnamed in the file, so it follows the scheme's selection.
+                FalloffWarm => theme::color(Selection),
                 _ => entry.classic_default,
             };
             assert_eq!(theme::color(entry.id), expected, "{}", entry.key);
