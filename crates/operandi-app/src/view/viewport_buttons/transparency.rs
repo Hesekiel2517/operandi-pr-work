@@ -53,7 +53,7 @@ impl Operandi {
                 &TRANSPARENCY_ACTIONS
                     .iter()
                     .copied()
-                    .chain([TOGGLE_XRAY])
+                    .chain([TOGGLE_TRANSPARENCY, TOGGLE_XRAY])
                     .collect::<Vec<_>>()
             ),
         );
@@ -314,6 +314,12 @@ impl Operandi {
             if inactive { "Inactive" } else { "Active" },
             mode.label()
         );
+    }
+
+    /// `operandi.view3d.toggleTransparency`: the button's click, on the
+    /// active meshes.
+    pub(crate) fn toggle_transparency(&mut self) {
+        self.quick_transparency(self.active_view, false);
     }
 
     /// `operandi.view3d.toggleXRay` (XR-04): this view's active meshes

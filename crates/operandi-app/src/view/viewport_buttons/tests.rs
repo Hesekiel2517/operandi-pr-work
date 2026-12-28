@@ -267,6 +267,31 @@ fn ht06_wireframe_greys_transparency_and_toggles_still_work() {
 }
 
 #[test]
+fn the_transparency_key_goes_between_normal_and_the_last_mode() {
+    let (mut a, ctx) = one_view();
+    a.execute("Transparency Ghost");
+    a.execute("Toggle Transparency");
+    assert_eq!(active_mode(&a), TransparencyMode::Normal);
+    a.execute("operandi.view3d.toggleTransparency");
+    assert_eq!(active_mode(&a), TransparencyMode::Ghost, "not X-Ray");
+    a.execute("Transparency X-Ray");
+    a.execute("Toggle Transparency");
+    a.execute("Toggle Transparency");
+    assert_eq!(active_mode(&a), TransparencyMode::XRay);
+    assert_eq!(inactive_mode(&a), TransparencyMode::Normal);
+    // The button's own click shares the memory.
+    a.execute("Toggle Transparency");
+    let at = transparency_rect(&a, 0).center();
+    click(&mut a, &ctx, at);
+    assert_eq!(active_mode(&a), TransparencyMode::XRay);
+    // XR-03: in Wireframe it changes nothing and says why.
+    a.display.settings.active.style = view_display::Style::Wireframe;
+    a.execute("Toggle Transparency");
+    assert_eq!(active_mode(&a), TransparencyMode::XRay);
+    assert!(a.status.contains("Wireframe"), "{}", a.status);
+}
+
+#[test]
 fn ht07_toggles_run_their_commands_and_follow_viewport_properties() {
     // HT-07, HT-11.
     let (mut a, ctx) = one_view();
