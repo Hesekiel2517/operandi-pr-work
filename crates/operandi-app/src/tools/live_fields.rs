@@ -1780,7 +1780,7 @@ pub(crate) fn interpolation(key: &str) -> tf::Field<Parameters> {
 }
 
 /// Edge Bevel / Chamfer Segments row (split out of [`edge_bevel_form`]).
-fn chamfer_segments_field(f: &mut Form, round: bool, corner_shape: &str) {
+fn chamfer_segments_field(f: &mut Form, live: bool, why: &str, tip: &str) {
     // Segments (the tester, 2026-11-25, Round Level replaced by Segments;
     // counting fixed by the maintainer, 2026-11-26): the rows of polygons
     // across the strip, 1 to 1024, 1 being one flat strip. Edge Chamfer's
@@ -1796,8 +1796,8 @@ fn chamfer_segments_field(f: &mut Form, round: bool, corner_shape: &str) {
             |p| p.chamfer.segments as f64,
             |p, n| p.chamfer.segments = n,
         )
-        .enabled_if(round, corner_shape)
-        .tip("Rows of polygons across the bevel. 1 is one flat strip; with a profile, 1 follows the profile's own points"),
+        .enabled_if(live, why)
+        .tip(tip),
     );
 }
 
@@ -1814,13 +1814,35 @@ fn edge_bevel_form(
     // UIC-92 / UIC-117: rows that don't apply grey in place. Square and
     // Sharp ignore Level, Segments and Depth (EBS-03); Depth only moves the
     // middle points, which Round Level 0 / Segments 1 doesn't have (EBS-02).
-    // PR-21: a picked profile replaces Edge Shape and keeps Segments and
-    // Depth live.
-    let profiled = p.edge_bevel.profile.active();
-    let round = profiled || p.edge_bevel.shape == EdgeBevelShape::Round;
+    // PR-21: on Edge Bevel a picked profile replaces Edge Shape and keeps
+    // Segments and Depth live. On Edge Chamfer it needs Edge Shape Round
+    // (CPF-13) and sets the rows itself (CPF-12).
+    let picked = p.edge_bevel.profile.active();
+    let round_shape = p.edge_bevel.shape == EdgeBevelShape::Round;
+    let profiled = picked && (bevel || round_shape);
+    let round = profiled || round_shape;
     let corner_shape = "Square and Sharp ignore this; they always run through the original edge";
-    chamfer_segments_field(f, round, corner_shape);
-    edge_bevel_shape_fields(p, f, user, (profiled, round), corner_shape);
+    if bevel {
+        chamfer_segments_field(
+            f,
+            round,
+            corner_shape,
+            "Rows of polygons across the bevel. 1 is one flat strip; with a profile, 1 follows the profile's own points",
+        );
+    } else {
+        let why = if profiled {
+            "The profile's own points set the rows; pick Profile None to use Segments"
+        } else {
+            corner_shape
+        };
+        chamfer_segments_field(
+            f,
+            round && !profiled,
+            why,
+            "Rows of polygons across the chamfer. 1 is one flat strip; a profile sets its own",
+        );
+    }
+    edge_bevel_shape_fields(p, f, user, bevel, (profiled, round), corner_shape);
     if bevel {
         mitering_style_field(p, f, round);
     } else {
@@ -1900,11 +1922,12 @@ fn edge_bevel_size_fields(p: &Parameters, f: &mut Form, bevel: bool) {
 }
 
 /// Edge Shape, Profile with its switches, and Depth. `profiled`: a profile
-/// is picked; `round`: the strip has the middle points Depth moves.
+/// shapes the strip; `round`: the strip has the middle points Depth moves.
 fn edge_bevel_shape_fields(
     p: &Parameters,
     f: &mut Form,
     user: &[std::sync::Arc<operandi_core::CustomProfile>],
+    bevel: bool,
     (profiled, round): (bool, bool),
     corner_shape: &str,
 ) {
@@ -1920,15 +1943,31 @@ fn edge_bevel_shape_fields(
         |p| p.edge_bevel.shape,
         |p, s| p.edge_bevel.shape = s,
     )
-    // UIC-117: greyed, not hidden, while a profile sets the shape.
-    .enabled_if(!profiled, "The profile sets the shape; pick Profile None to use Edge Shape")
+    // UIC-117: greyed, not hidden, while a profile sets the shape. Not on
+    // Edge Chamfer: there Square and Sharp switch the profile off (CPF-13).
+    .enabled_if(!(bevel && profiled), "The profile sets the shape; pick Profile None to use Edge Shape")
     .tip("Square and Sharp: two flat strips meeting at the original edge, at any Level. Sharp is measured the same as Square so far (EBS-05).");
     let depth_why = if !round {
         corner_shape
     } else {
         "Segments 1 is one flat strip; raise Segments to use Depth"
     };
-    let no_profile = "Pick a profile first";
+    let not_round = "Only Edge Shape Round uses a profile";
+    let takes_profile = bevel || p.edge_bevel.shape == EdgeBevelShape::Round;
+    let (no_profile, profile_tip) = match (bevel, takes_profile) {
+        (true, _) => (
+            "Pick a profile first",
+            "Shape the strip with a profile from the library instead of Edge Shape; None goes back to Edge Shape",
+        ),
+        (false, true) => (
+            "Pick a profile first",
+            "Shape the strip with a profile from the library; it stands out by its own proportions",
+        ),
+        (false, false) => (
+            not_round,
+            "Shape the strip with a profile from the library; it stands out by its own proportions",
+        ),
+    };
     // PR-11/PR-12: the shared library and its switches, one per row
     // (UIC-110), switches greyed until a profile is picked (UIC-117).
     let choices = crate::profile_library::profile_choices(user);
@@ -1944,7 +1983,8 @@ fn edge_bevel_shape_fields(
                 |p| p.edge_bevel.profile.shape.clone(),
                 |p, shape| p.edge_bevel.profile.shape = shape,
             )
-            .tip("Shape the strip with a profile from the library instead of Edge Shape; None goes back to Edge Shape"),
+            .enabled_if(takes_profile, not_round)
+            .tip(profile_tip),
         )
         .field(
             check(
@@ -1967,15 +2007,17 @@ fn edge_bevel_shape_fields(
             .tip("Flip the profile's bulge: a round becomes a cove, a groove a ridge"),
         )
         .field(
-        plain(
-            "chamfer_depth",
-            "Depth (%)",
-            |p| p.chamfer.depth,
-            |p, v| p.chamfer.depth = v,
-        )
-        .enabled_if(round && (profiled || p.chamfer.segments >= 2), depth_why)
-        .tip("100% is the full round profile; lower values flatten it toward a straight chamfer"),
-    );
+            plain(
+                "chamfer_depth",
+                "Depth (%)",
+                |p| p.chamfer.depth,
+                |p, v| p.chamfer.depth = v,
+            )
+            .enabled_if(round && (profiled || p.chamfer.segments >= 2), depth_why)
+            .tip(
+                "100% is the full round profile; lower values flatten it toward a straight chamfer",
+            ),
+        );
 }
 
 /// Edge Bevel's Mitering Style.
@@ -2623,4 +2665,35 @@ fn twist_bevel_form(p: &Parameters, f: &mut Form) {
         .tip("The caps keep their UVs exactly, seams included; only the walls get new UVs"),
     )
     .note("Handles: Shift arrow, Inset and twist ring at the cap; bend arrow and Bend Direction ring at the base. Drag anywhere for Shift; Shift+click starts a new one on the caps. Nothing selected works on every polygon.");
+}
+
+#[cfg(test)]
+mod edge_profile_tests {
+    use super::*;
+    use operandi_core::{EdgeBevelShape, ProfileShape};
+
+    /// CPF-12, CPF-13: Edge Chamfer's profile sets the rows and needs Edge
+    /// Shape Round. Edge Bevel's replaces Edge Shape and keeps Segments.
+    #[test]
+    fn a_profile_greys_what_it_replaces() {
+        let grey = |bevel: bool, shape: EdgeBevelShape| {
+            let mut p = Parameters::default();
+            p.edge_bevel.shape = shape;
+            p.edge_bevel.profile.shape = Some(ProfileShape::Bead.into());
+            let mut f = Form::new();
+            edge_bevel_form(&p, &mut f, bevel, &[]);
+            [
+                "chamfer_segments",
+                "edge-bevel-shape",
+                "edge-bevel-profile",
+                "chamfer_depth",
+            ]
+            .map(|key| f.field_mut(key).unwrap().disabled_tip.is_some())
+        };
+        use EdgeBevelShape::{Round, Square};
+        assert_eq!(grey(false, Round), [true, false, false, false]);
+        assert_eq!(grey(false, Square), [true, false, true, true]);
+        assert_eq!(grey(true, Round), [false, true, false, false]);
+        assert_eq!(grey(true, Square), [false, true, false, false]);
+    }
 }
