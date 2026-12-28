@@ -142,7 +142,8 @@ fn shift_space_drops_the_tool_before_it_changes_mode() {
 
 #[test]
 fn every_kind_of_tool_drops_first() {
-    let kinds: [(&str, fn(&mut Operandi)); 6] = [
+    type Start = fn(&mut Operandi);
+    let kinds: [(&str, Start); 6] = [
         ("draw", |a| {
             a.activate_draw(crate::draw_tools::DrawKind::Curve)
         }),
