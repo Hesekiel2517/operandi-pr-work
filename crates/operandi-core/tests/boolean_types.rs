@@ -495,6 +495,7 @@ fn union_all_keeps_the_later_meshes_selection() {
     // item mode, the later mesh keeps what was selected on it.
     let (mut e, ids) = scene([cube(-1., 1., "A"), cube(0., 2., "B")]);
     e.dispatch(Command::ToggleItemSelection(ids[1])).unwrap();
+    e.scene.selection.mode = Mode::Item;
     e.scene.selection.faces = vec![2].into();
     run(&mut e, BooleanOp::UnionAll).unwrap();
     check(&mesh(&e, ids[0]), 12, 15.);

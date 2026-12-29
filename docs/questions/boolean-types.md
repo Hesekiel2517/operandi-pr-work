@@ -20,5 +20,6 @@ Rules: booleans/BOOLEAN-TYPES.md (BTY-xx, 2026-12-28).
   (`slicing/boolean_targets.rs` `last_picked_drives`, 2026-12-29).
 - **BTY-Q05 (open).** Background or Specific Surface Item with several meshes
   selected changes the active mesh only, as before, and only its own polygon
-  selection limits it. What the other selected meshes do there isn't measured
+  selection limits it; with polygons selected only on another mesh it's
+  refused, as before. What the other selected meshes do there isn't measured
   (`boolean_targets`, 2026-12-29).

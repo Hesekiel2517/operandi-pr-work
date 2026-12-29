@@ -223,28 +223,23 @@ impl Editor {
         Ok(())
     }
 
+    /// One mesh at a time, its identities renewed before the next, so every
+    /// step is a consistent scene.
     fn put_changed(&mut self, changed: Vec<Changed>) -> Result<()> {
-        let items: Vec<u64> = changed.iter().map(|c| c.item).collect();
         for c in changed {
             self.scene.item_mut(c.item).ok_or("Select a mesh")?.mesh = c.mesh.into();
-            let selection = &mut self.scene.selection;
-            selection.take_components(c.item);
-            if c.selected.is_empty() {
-                continue;
-            }
-            if selection.item == Some(c.item) {
-                selection.faces = c.selected.into();
-            } else {
+            self.scene.selection.take_components(c.item);
+            if !c.selected.is_empty() {
                 let left = ComponentSelection {
                     faces: c.selected.into(),
                     ..Default::default()
                 };
-                selection.others.insert(c.item, left);
+                self.scene.selection.put_components(c.item, left);
+                // It names the new polygons, so it outlives the change.
+                self.multi_fresh.insert(c.item);
             }
-        }
-        self.scene.validate()?;
-        for item in items {
-            self.identities.invalidate_mesh(&self.scene, item)?;
+            self.scene.validate()?;
+            self.identities.invalidate_mesh(&self.scene, c.item)?;
         }
         Ok(())
     }
