@@ -1131,7 +1131,10 @@ fn rig_modifier_add(e: &mut Editor, name: &str, a: &Args) -> Out {
                 .split_once('=')
                 .ok_or_else(|| format!("Inputs are name=item:channel, not {part}"))?;
             let n = n.trim().to_owned();
-            if n.is_empty() || !n.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            // A node's own inputs can be parts of a point (`A.X`).
+            let own = rig::modifier(&kind).is_some_and(|m| m.inputs.iter().any(|i| i.name == n));
+            let plain = |c: char| c.is_alphanumeric() || c == '_';
+            if n.is_empty() || !(own || n.chars().all(plain)) {
                 return Err(format!("Input names are letters, digits and _, not {n}"));
             }
             let k = k.trim();
