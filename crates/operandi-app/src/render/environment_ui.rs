@@ -1174,14 +1174,14 @@ impl Operandi {
         // A texture layer's Properties have the shader tree's two tabs
         // (env-texture-locator), in the panel's vertical strip (UIC-100,
         // #140; `property_tabs`).
-        if let NodeKind::Texture(t) = &node.kind {
-            if self.properties_tab == crate::shading_panel::LOCATOR_TAB {
-                let locator = t.locator;
-                ui.scope(|ui| {
-                    self.environment_locator_rows(ui, locator);
-                });
-                return;
-            }
+        if let NodeKind::Texture(t) = &node.kind
+            && self.properties_tab == crate::shading_panel::LOCATOR_TAB
+        {
+            let locator = t.locator;
+            ui.scope(|ui| {
+                self.environment_locator_rows(ui, locator);
+            });
+            return;
         }
         let mut edited = node.clone();
         let mut continuing = false;
