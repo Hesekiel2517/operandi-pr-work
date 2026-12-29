@@ -5,7 +5,7 @@ use crate::tree_list::{ClickHow, DropAt, TreeEvent};
 use crate::vertex_maps_ui::{Entry, VertexMapsPanel, entries};
 use crate::*;
 use operandi_core::statistics::MapKind;
-use operandi_core::uv_maps::{UvMapEdit, current_map};
+use operandi_core::uv_maps::{UvMapEdit, current_map, selected_map};
 use std::collections::BTreeSet;
 
 const SIZE: Vec2 = vec2(1440., 1000.);
@@ -90,6 +90,8 @@ fn lists_maps_by_kind_in_name_order_and_closed_groups_hide_theirs() {
 fn a_click_selects_the_weight_map_or_the_uv_map() {
     let ctx = Context::default();
     let mut a = app(&ctx);
+    // Not on the selected map: beside its name, a click lets go (CUM-22).
+    a.run(Command::SelectWeightMap(Some("Mask".into())));
     for _ in 0..3 {
         draw(&mut a, &ctx, SIZE, vec![]);
     }
@@ -245,6 +247,39 @@ fn ctrl_click_unselects_the_selected_weight_map() {
     assert_eq!(a.editor.selected_weight_map, None);
     a.vertex_maps_event(&mut panel, &list, click());
     assert_eq!(a.editor.selected_weight_map.as_deref(), Some("Bend"));
+}
+
+/// CUM-20..22, 30: a UV map is let go of with Ctrl-click, or a click beside
+/// its name; the name's own click keeps it.
+#[test]
+fn the_selected_uv_map_can_be_let_go_of() {
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    let shown = |a: &Operandi| selected_map(mesh(a));
+    click(&mut a, MapKind::Uv, "Iris", ClickHow::Only);
+    click(&mut a, MapKind::Uv, "Iris", ClickHow::Toggle);
+    assert_eq!(shown(&a), None, "{}", a.status);
+    assert!(mesh(&a).uv_maps.contains_key("Iris"));
+    click(&mut a, MapKind::Uv, "Iris", ClickHow::Only);
+    assert_eq!(shown(&a).as_deref(), Some("Iris"));
+    // One click each, in its own app, so two never make a double-click.
+    let name = |row: Rect| row.left() + 45.;
+    let beside = |row: Rect| row.right() - 10.;
+    let places: [(&dyn Fn(Rect) -> f32, _); 2] = [(&name, Some("Iris")), (&beside, None)];
+    for (place, left) in places {
+        let ctx = Context::default();
+        let mut a = app(&ctx);
+        draw(&mut a, &ctx, SIZE, vec![]);
+        draw(&mut a, &ctx, SIZE, vec![]);
+        let iris = key_of(&a, &Entry::Map(MapKind::Uv, "Iris".into()));
+        let rects = &a.vertex_maps.tree.rects;
+        let row = rects.iter().find(|(k, _)| *k == iris).unwrap().1;
+        let at = pos2(place(row), row.center().y);
+        draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at)]);
+        let click = [true, false].map(|down| pointer(at, down, Modifiers::NONE));
+        draw(&mut a, &ctx, SIZE, click.into());
+        assert_eq!(shown(&a).as_deref(), left, "{at:?} in {row:?}");
+    }
 }
 
 #[test]

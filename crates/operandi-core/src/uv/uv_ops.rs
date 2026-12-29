@@ -485,7 +485,7 @@ pub fn sample_texel_command(
     if selection.points(mesh).is_empty() {
         return Err("Select UV islands to sample texel density".into());
     }
-    let map = crate::uv_maps::current_map(mesh).ok_or("The mesh has no UV map yet")?;
+    let map = crate::uv_maps::need_selected_map(mesh)?;
     let rows = &mesh.uv_maps[&map];
     let u = Uvs::new(mesh, rows, &e.uv_hidden());
     let faces: Vec<usize> = u
@@ -817,8 +817,8 @@ impl crate::Editor {
             merge_maps(&mut mesh, names)?;
             return self.finish_uv_op(id, mesh, before, label);
         }
-        let map = crate::uv_maps::current_map(&mesh)
-            .ok_or_else(|| format!("{label}: the mesh has no UV map yet"))?;
+        let map =
+            crate::uv_maps::need_selected_map(&mesh).map_err(|why| format!("{label}: {why}"))?;
         let rows = mesh.uv_maps[&map].clone();
         let u = Uvs::new(&mesh, &rows, &hidden);
         let mut out = rows.clone();
@@ -1524,6 +1524,7 @@ pub fn merge_maps(mesh: &mut Mesh, names: &[String]) -> Result<()> {
         .current_uv_map
         .as_ref()
         .is_some_and(|c| !mesh.uv_maps.contains_key(c))
+        && !crate::uv_maps::none_selected(mesh)
     {
         mesh.attributes.current_uv_map = Some(names[0].clone());
     }
@@ -1793,8 +1794,7 @@ fn direct_script_command(
             let path = crate::command_exec::req_str(a, "filename")?;
             let size = number(a, "size")?.unwrap_or(1024.);
             let item = e.scene.active().ok_or("Select a mesh")?;
-            let map =
-                crate::uv_maps::current_map(&item.mesh).ok_or("The mesh has no UV map yet")?;
+            let map = crate::uv_maps::need_selected_map(&item.mesh)?;
             let text = crate::uv_export::uv_layout(&item.mesh, &map, format, size)?;
             std::fs::write(path, text).map_err(|err| format!("Couldn't write {path}: {err}"))?;
             return Ok(Some(None));

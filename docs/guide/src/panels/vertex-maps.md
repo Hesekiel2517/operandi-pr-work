@@ -30,8 +30,8 @@ together. A name that several meshes share appears once.
 - To drag a map to another place, the mesh you selected last must have it.
 
 A map you rename is no longer picked; click it to pick it again. Deleting
-a picked map leaves nothing of its kind picked, except that a mesh always
-keeps a current UV map.
+a picked map leaves nothing of its kind picked, except that the first UV
+map left takes over from a deleted one.
 
 ## Common tasks
 
@@ -51,6 +51,10 @@ keeps a current UV map.
   with other shading styles.
 - **Pick the UV map to work on**: click it, as in the **UV Maps** panel.
   Double-click it to open the **UV Editor** on it.
+- **Unpick a map**: click its row beside the name, or **Control**-click it
+  (**Cmd**-click on a Mac). For a UV map you can also right-click it and
+  choose **Unpick**, or choose **(none)** in the UV view's map menu. See
+  [With no UV map picked](#with-no-uv-map-picked).
 - **Pick several maps**: **Shift**-click or **Control**-click (**Cmd**-click
   on a Mac) more maps.
 - **Add a map**: click **New Map…**, choose a **Type**, type a **Name**
@@ -374,6 +378,19 @@ Click a color map to pick it. **Control**-click (**Cmd**-click on a Mac)
 adds a map to the pick or takes it out. With several picked, only the one
 you picked first is shown and changed.
 
+## With no UV map picked
+
+Your UV maps stay on the mesh, and the 3D view keeps showing textures as
+before. The mesh stays this way when you select another one, and when you
+save and reopen the scene.
+
+- The UV view shows an empty grid, and its map button says **(none)**.
+- Commands that change, copy or export UVs, such as **Fit UVs** and
+  **Pack UVs**, ask you to pick a map first.
+- Commands that make UVs still work. **Unwrap** fills **Texture** and
+  leaves it unpicked. **Project** fills **Texture** and picks it, and so
+  does adding a new shape to the mesh.
+
 ## Map order
 
 Maps keep the order a file gave them. A mesh imported from an FBX, LXO
@@ -382,8 +399,8 @@ and exporting to FBX, LXO or LWO keep that order. A mesh with no order of
 its own lists its maps by name; new maps go after the ones already in
 order.
 
-When no UV map is picked, UV tools use **Texture** if the mesh has one,
-otherwise the first UV map in the list. A texture with no UV map set uses
+When a mesh has UV maps and you never picked one, **Texture** is picked if
+the mesh has one, otherwise the first UV map in the list. A texture with no UV map set uses
 the first UV map in the list.
 - **Copy UVs from one map to another**: in the **UV Maps** panel,
   right-click a map and choose **Copy**, then right-click the other map

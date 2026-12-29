@@ -432,7 +432,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `newName` (string): The new map's name (with writeNew).
   - `bestrot` (boolean): Find Best Box Rotation.
 - **`operandi.uvMap.select`** — Select a UV map of the active mesh (the UV view, the UV tools and Unwrap use it), one undo step.
-  - `name` (string, required): The map's name.
+  - `name` (string): The map's name; left out, no UV map is selected.
 - **`operandi.uvMap.rename`** — Rename a UV map of the active mesh, one undo step.
   - `name` (string, required): The map's name now.
   - `newName` (string, required): Its new name.
