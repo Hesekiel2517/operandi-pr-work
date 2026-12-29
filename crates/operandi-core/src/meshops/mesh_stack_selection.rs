@@ -10,7 +10,7 @@
 //! redo carry it like any selection, and it remembers its level and the
 //! element counts there (MSS-32).
 //!
-//! - In a component mode or while a selection row is picked the viewport
+//! - In every mode, Item mode included (#2922), the viewport
 //!   shows the current level and picks on it ([`Editor::stack_view_on`],
 //!   read by `Editor::evaluated`).
 //! - Selection commands aimed at that mesh run on a scratch copy whose

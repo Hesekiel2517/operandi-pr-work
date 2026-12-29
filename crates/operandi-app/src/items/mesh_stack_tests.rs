@@ -784,9 +784,7 @@ fn the_base_mesh_row_edits_the_base_mesh() {
     assert_eq!(a.editor.base_edit, None);
 }
 
-/// MSS-102..104: the ghost shows while a lower op is picked, in the
-/// Ghosted Mesh colour at the preference's opacity; Hide (the default)
-/// draws nothing, and the header's Hide button is the Drawing Style.
+/// #2922: Item mode shows and picks the picked lower op's level too.
 #[test]
 fn item_mode_shows_selected_mesh_op() {
     let (mut a, _, id) = stacked();
@@ -802,6 +800,9 @@ fn item_mode_shows_selected_mesh_op() {
     assert!(a.pick_surface().visible_corners(id, 6).is_none());
 }
 
+/// MSS-102..104: the ghost shows while a lower op is picked, in the
+/// Ghosted Mesh colour at the preference's opacity; Hide (the default)
+/// draws nothing, and the header's Hide button is the Drawing Style.
 #[test]
 fn a_lower_op_ghosts_the_result() {
     use crate::viewport_preferences::{GHOST_OPACITY, GhostStyle};
