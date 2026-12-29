@@ -1326,9 +1326,9 @@ operandi_state! {
     menu_not_applicable: std::collections::BTreeMap<&'static str, String>,
     /// A Command-press waiting for its release to open the modeling menu.
     modeling_menu_pressed: bool,
-    /// Edge mode: time and place of the last ordinary select press, so the
-    /// next one can make it a double-click (Select Loop).
-    last_component_press: Option<(f64, Pos2)>,
+    /// Component modes: time, place and keys of the last ordinary select
+    /// press, so the next one can make it a double-click (Select Loop or Connected).
+    last_component_press: Option<(f64, Pos2, Modifiers)>,
     /// Item mode: time and place of the last press, so the next one can
     /// make it a double-click on an Instancer copy (Pick Copies).
     last_copy_press: Option<(f64, Pos2)>,
