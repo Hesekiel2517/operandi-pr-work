@@ -38,6 +38,8 @@ fn storm(dir: &Path, script: &str) -> KitRenderer {
         kit_dir: dir.to_path_buf(),
         label: "Storm (Hydra)".into(),
         outputs: vec!["combined".into()],
+        command: None,
+        reads_snapshot: true,
         helper: Some(helper),
         timeout: Duration::from_secs(60),
         cancel_grace: Duration::from_secs(2),
@@ -655,6 +657,8 @@ fn the_display_menu_lists_every_live_kit_renderer_storm_first() {
         id: "elsewhere.r".into(),
         kit_id: "elsewhere".into(),
         label: "Aardvark".into(),
+        command: None,
+        reads_snapshot: true,
         helper: None,
         ..storm(&dir, QUIET)
     };

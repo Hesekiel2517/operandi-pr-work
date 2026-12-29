@@ -836,6 +836,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `time` (number): Seconds: the scene at that moment (posed and evaluated) rather than the current time; the document doesn't move.
   - `matrices` (string): Which scatters carry their copies' world rows: all (default), none, or scatter ids ("<replicator>|<source>"), comma-separated.
   - `lxo` (boolean): Also the records an LXO import kept for kits (plug-in materials, node graphs and settings): lxo {source, items [{id, kind, name, item, channels, links, channel_links, gradients, keys}]}.
+  - `job` (string): The id in a kit render job's job.json: the scene as it was when that frame started, whatever changed since (only while it renders).
   - `transforms` (boolean): Only where things are: camera, lights and meshes {id, visible, world}, without evaluating materials, geometry or the environment.
 - **`operandi.itemGroup.add`** — Add items to an item group by name (item_query.rs), making it when missing, as the Groups panel does.
   - `name` (string, required): The item group's name.
@@ -3059,6 +3060,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.render.rendererSetting`** — Set one of the scene's kit renderer's own settings: key is the setting's key, value its new value (true/false, a number or text, as the setting takes). Without value, list the settings as JSON or read key's value.
   - `key` (string): The setting's key (from the list).
   - `value` (string): The new value; leave out to read.
+  - `renderer` (string): The kit renderer's id (default the scene's own), so a kit can set its settings while another renderer is chosen.
 - **`operandi.render.snapshot`** — Write the render snapshot (scene.json, scene.bin, materials/) for the current frame or frame into the folder path, without rendering. Needs a render camera.
   - `path` (string, required): The folder to write (made if needed).
   - `frame` (number): The frame (default the current one).

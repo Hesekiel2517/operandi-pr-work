@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 /// The renderer table is one per process: tests that set it take turns.
-static TABLE: Mutex<()> = Mutex::new(());
+pub(crate) static TABLE: Mutex<()> = Mutex::new(());
 
 fn temp_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
@@ -277,6 +277,8 @@ fn renderer(tag: &str, script: &str) -> (KitRenderer, PathBuf, PathBuf) {
         kit_dir: kit,
         label: "Test Renderer".into(),
         outputs: vec!["combined".into(), "depth".into(), "normal".into()],
+        command: None,
+        reads_snapshot: true,
         helper: Some(helper),
         timeout: Duration::from_secs(20),
         cancel_grace: Duration::from_secs(5),
@@ -602,20 +604,18 @@ fn a_list_that_fails_falls_back_to_the_manifest_entry() {
 fn renderer_settings_keep_only_what_differs_from_the_default() {
     use kit_render::{RendererSetting, SettingKind, SettingValue};
     use operandi_core::render_settings::RenderSettings;
-    let int = RendererSetting {
-        color: None,
-        key: "maxLights".into(),
-        label: "Maximum number of lights".into(),
-        kind: SettingKind::Int,
-        default: SettingValue::Int(16),
-    };
-    let flag = RendererSetting {
-        color: None,
-        key: "culling".into(),
-        label: "Culling".into(),
-        kind: SettingKind::Bool,
-        default: SettingValue::Bool(false),
-    };
+    let int = RendererSetting::new(
+        "maxLights",
+        "Maximum number of lights",
+        SettingKind::Int,
+        SettingValue::Int(16),
+    );
+    let flag = RendererSetting::new(
+        "culling",
+        "Culling",
+        SettingKind::Bool,
+        SettingValue::Bool(false),
+    );
     let mut s = RenderSettings::new_scene();
     assert_eq!(
         kit_render::setting_value(&s, "moon.fast", &int),

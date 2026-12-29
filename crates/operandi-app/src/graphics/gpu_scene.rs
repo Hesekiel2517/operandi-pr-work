@@ -5995,11 +5995,9 @@ struct FaceLook {
     program_id: u32,
     /// World normals back into the item's own space.
     to_local_normal: glam::DMat3,
-    /// The polygon fills as selected, and with a highlight colour.
-    selected: bool,
-    highlight: bool,
-    /// The highlight is only the locked colour (`LOCKED_MARK`).
-    locked_only: bool,
+    /// The vertex-map alpha that tells the shader what the polygon is
+    /// marked as (`Source::mark`).
+    mark: u8,
 }
 
 /// One triangle's corners added to `fill`, wound for the item's placement.
@@ -6718,13 +6716,7 @@ impl<'a> Source<'a> {
             pattern,
             // The item's own point and normal (`frames` are in item space).
             to_local_normal: glam::DMat3::from_mat4(self.matrix).transpose(),
-            // Selected polygons tint their vertex-map colors (Vertex Map
-            // style has no other fill to show the selection). A polygon
-            // whose fill is a highlight colour is marked for the shader
-            // (`marked`).
-            selected: self.filled(f).0,
-            highlight: self.highlighted(f),
-            locked_only: self.locked(f) && self.filled(f) == (false, false),
+            mark: self.mark(f),
         }
     }
 
@@ -6756,22 +6748,6 @@ impl<'a> Source<'a> {
         }
     }
 
-    /// A vertex-map colour as the polygon shows it: tinted towards the
-    /// fill where the polygon is selected, and marked where its fill is a
-    /// highlight colour.
-    fn face_map(&self, look: &FaceLook, map: Color32) -> Color32 {
-        let map = match look.lit_base {
-            Some(base) if look.selected && !self.whole_selected() => map.lerp_to_gamma(base, 0.45),
-            _ => map,
-        };
-        let mark = marked(map, look.highlight);
-        if look.locked_only {
-            let [r, g, b, _] = mark.to_array();
-            return Color32::from_rgba_premultiplied(r, g, b, LOCKED_MARK);
-        }
-        mark
-    }
-
     /// A polygon drawn as patches on the graphics card: the look the patch
     /// shader reads, or (a highlight) its sides along the patches.
     fn face_patched(
@@ -6800,7 +6776,7 @@ impl<'a> Source<'a> {
             f,
             [
                 u32::from_le_bytes(base.to_array()),
-                u32::from_le_bytes(self.face_map(look, self.average_map(f)).to_array()),
+                u32::from_le_bytes(marked(self.average_map(f), look.mark).to_array()),
                 if faceted { PATCH_FACETED } else { 0 },
                 look.program_id,
                 u32::from_le_bytes(shade.weight),
@@ -6838,7 +6814,7 @@ impl<'a> Source<'a> {
     ) {
         let mesh = &self.item.mesh;
         // Pieces show their cage polygon's average map color.
-        let map = self.face_map(look, self.average_map(f));
+        let map = marked(self.average_map(f), look.mark);
         // Pieces take their cage polygon's average weight (provisional).
         let shade = self.tint(f, None);
         // One buffer for every piece (a drag rewrites thousands).
@@ -6938,7 +6914,7 @@ impl<'a> Source<'a> {
                 (
                     points[c],
                     n,
-                    self.face_map(look, self.map.color(mesh, f, c)),
+                    marked(self.map.color(mesh, f, c), look.mark),
                     self.corner_colour(look, local, shading, uv, base),
                     vertex_uv,
                     self.tint(f, Some(vertices[c])),
@@ -7051,10 +7027,6 @@ impl<'a> Source<'a> {
         out
     }
 
-    fn whole_selected(&self) -> bool {
-        matches!(self.selection, Some((true, _, _)))
-    }
-
     fn average_map(&self, f: usize) -> Color32 {
         let mesh = &self.item.mesh;
         let n = mesh.faces[f].vertices.len().max(1);
@@ -7073,11 +7045,23 @@ impl<'a> Source<'a> {
         )
     }
 
-    /// Whether polygon `f` fills with a highlight colour (selection,
-    /// symmetry selection or locked; see `base`).
-    fn highlighted(&self, f: usize) -> bool {
-        let (selected, mirrored) = self.filled(f);
-        selected || mirrored || self.locked(f)
+    /// Whether polygon `f`'s colour is a whole selected item's fill (Item
+    /// mode), which covers its surface. Polygons selected one by one keep
+    /// their surface and get dots over it (gpu/selection_dots.rs).
+    fn covered(&self, f: usize) -> bool {
+        matches!(self.selection, Some((true, _, _))) && self.filled(f).0
+    }
+
+    /// What the shader does with polygon `f` (its corners' vertex-map
+    /// alpha): nothing special, dots over it, or its colour as a highlight.
+    fn mark(&self, f: usize) -> u8 {
+        let locked = self.locked(f);
+        match self.filled(f) {
+            _ if self.covered(f) => HIGHLIGHT_MARK,
+            (true, mirrored) => crate::gpu::selection_dots::mark(mirrored, locked),
+            _ if locked => LOCKED_MARK,
+            _ => NO_MARK,
+        }
     }
 
     /// `state` for the fill: whether polygon `f` fills as selected and as
@@ -7098,31 +7082,25 @@ impl<'a> Source<'a> {
     }
 
     fn base(&self, f: usize) -> Color32 {
-        // A selection fill under full opacity mixes with the colour the
-        // polygon has unselected (images and patterns show as their base
-        // colour while it is selected).
-        let under = || {
-            if self.locked(f) {
-                palette::locked()
-            } else {
-                self.own_colour(f)
-            }
+        let under = if self.locked(f) {
+            palette::locked()
+        } else {
+            self.own_colour(f)
         };
+        // A whole selected item's fill under full opacity mixes with the
+        // colour the polygon has unselected (images and patterns show as
+        // their base colour there).
         match self.filled(f) {
-            (_, true) => palette::selection_fill_over(palette::mirror_selection(), under()),
-            (true, _) => palette::selection_fill_over(palette::selection_fill(), under()),
-            _ => under(),
+            _ if !self.covered(f) => under,
+            (_, true) => palette::selection_fill_over(palette::mirror_selection(), under),
+            _ => palette::selection_fill_over(palette::selection_fill(), under),
         }
     }
 
-    /// A polygon's procedural colour expression, unless it is selected
-    /// (the selection fill wins) or has none.
+    /// A polygon's procedural colour expression, unless a whole selected
+    /// item's fill covers it or it has none.
     fn pattern(&self, f: usize) -> Option<operandi_core::shader_eval::Expr> {
-        if self.diffuse_tag.is_some() {
-            return None;
-        }
-        let (selected, mirrored) = self.filled(f);
-        if selected || mirrored {
+        if self.diffuse_tag.is_some() || self.covered(f) {
             return None;
         }
         let key = self.look_key(f);
@@ -7136,11 +7114,10 @@ impl<'a> Source<'a> {
             .clone()
     }
 
-    /// A polygon's material program, unless it is selected or locked (the
-    /// selection and locked fills win) or its colour reads no image.
+    /// A polygon's material program, unless a whole selected item's or the
+    /// locked fill covers it or its colour reads no image.
     fn program(&self, f: usize) -> Option<Arc<Instance>> {
-        let (selected, mirrored) = self.filled(f);
-        if selected || mirrored || self.locked(f) {
+        if self.covered(f) || self.locked(f) {
             return None;
         }
         self.material_program(f)
@@ -8156,13 +8133,17 @@ pub fn selection_op_marks(
 /// diagonal (MSS-90 marks points; Operandi's own size).
 const POINT_MARK_FRACTION: f64 = 0.01;
 
-/// A vertex-map colour with its alpha as the shader's highlight mark: 0
-/// when the polygon's colour is a highlight (selection, locked, rollover)
-/// that goes on top of the display style (display_shading.rs
-/// `shade_marked`), else opaque.
-fn marked(map: Color32, highlight: bool) -> Color32 {
+/// The vertex-map alpha of a polygon whose colour is a highlight (a whole
+/// selected item, the rollover) that goes on top of the display style
+/// (display_shading.rs `shade_marked`), and of one without a mark. Locked
+/// polygons have `LOCKED_MARK`, selected ones gpu/selection_dots.rs `mark`.
+const HIGHLIGHT_MARK: u8 = 0;
+const NO_MARK: u8 = 255;
+
+/// A vertex-map colour with its alpha as the shader's mark.
+fn marked(map: Color32, mark: u8) -> Color32 {
     let [r, g, b, _] = map.to_array();
-    Color32::from_rgba_premultiplied(r, g, b, if highlight { 0 } else { 255 })
+    Color32::from_rgba_premultiplied(r, g, b, mark)
 }
 
 /// A rollover corner: flat-shaded (no normal of its own), and the rollover
@@ -8172,7 +8153,7 @@ fn rollover_corner(p: DVec3, color: Color32) -> WorldVertex {
         position: p.as_vec3().to_array(),
         normal: [0.; 3],
         color,
-        map: marked(color, true),
+        map: marked(color, HIGHLIGHT_MARK),
         uv: crate::uv_checker::NO_UV,
         program: 0,
         tint: Tint::default(),
@@ -9358,9 +9339,9 @@ mod tests {
         }
     }
 
-    /// Selected polygons fill with the selection colour and carry the
-    /// highlight mark (map alpha 0) so the shader puts it on top of the
-    /// display style; the others carry none.
+    /// Selected polygons keep their own colour and carry the mark that has
+    /// the shader dot them; the others carry none, and the rollover the
+    /// highlight's (map alpha 0).
     #[test]
     fn selected_polygons_are_marked_for_the_shader() {
         let scene = tagged_scene();
@@ -9377,10 +9358,11 @@ mod tests {
             )
             .0;
         let face = |f: usize| &g.fill[g.fill_ranges[f].clone()];
+        let dotted = crate::gpu::selection_dots::mark(false, false);
         assert!(
             face(1)
                 .iter()
-                .all(|v| v.color == palette::selection_fill() && v.map.a() == 0)
+                .all(|v| v.color == face(2)[0].color && v.map.a() == dotted)
         );
         assert!(face(2).iter().all(|v| v.map.a() == 255));
         // The rollover overlay is a highlight too.
@@ -9411,11 +9393,12 @@ mod tests {
         assert!(resident.picked_sets.is_empty());
     }
 
-    /// Selection Fill Opacity mixes the selection fill with the polygon's
-    /// own colour; Wires Only (0) leaves it unfilled and unmarked, so the
-    /// material shows, while the wire highlight stays.
+    /// A selected polygon keeps its material's colour (#2832) whatever the
+    /// Selection Fill Opacity, which is how strong its dots are; Wires Only
+    /// (0) leaves it unmarked too, while the wire highlight stays. A whole
+    /// selected item's fill mixes with that colour.
     #[test]
-    fn selection_fill_opacity_mixes_and_wires_only_leaves_the_material() {
+    fn selected_polygons_keep_the_material_and_wires_only_leaves_the_dots_out() {
         let scene = tagged_scene();
         let build = |selection: Option<(bool, BTreeSet<u32>, BTreeSet<u32>)>| {
             let mut resident = Resident::default();
@@ -9438,8 +9421,16 @@ mod tests {
         crate::theme::set_selection_fill(50);
         let half = build(picked());
         let v = colour(&half);
+        assert_eq!(v.color, red, "the material's own colour");
+        assert_eq!(
+            v.map.a(),
+            crate::gpu::selection_dots::mark(false, false),
+            "still dotted"
+        );
+        let whole = build(Some((true, BTreeSet::new(), BTreeSet::new())));
+        let v = colour(&whole);
         assert_eq!(v.color, red.lerp_to_gamma(palette::selection_fill(), 0.5));
-        assert_eq!(v.map.a(), 0, "still a highlight");
+        assert_eq!(v.map.a(), 0, "a highlight");
 
         crate::theme::set_selection_fill(0);
         let wires = build(picked());
@@ -9451,7 +9442,7 @@ mod tests {
             "the selected polygon's wire still draws in the selection colour"
         );
         crate::theme::set_selection_fill(100);
-        assert_eq!(colour(&build(picked())).color, palette::selection_fill());
+        assert_eq!(colour(&build(picked())).color, red);
     }
 
     /// A linear colour as the gamma-encoded vertex colour.
@@ -10303,7 +10294,7 @@ mod tests {
         assert_ne!(delta, glam::Mat4::IDENTITY);
         assert_eq!(resident.gpu_materials().unwrap().generation, m.generation);
         assert_eq!(resident.image_reads(), 1);
-        // A selected polygon shows the selection fill, not the image.
+        // A selected polygon keeps its image: dots go over it (#2832).
         let picked = Some((false, BTreeSet::from([1u32]), BTreeSet::new()));
         let g = resident
             .item(&item, DMat4::IDENTITY, picked, None, &smoothing)
@@ -10311,7 +10302,8 @@ mod tests {
         assert!(
             g.fill[g.fill_ranges[1].clone()]
                 .iter()
-                .all(|v| v.program == 0)
+                .all(|v| v.program != 0
+                    && v.map.a() == crate::gpu::selection_dots::mark(false, false))
         );
         // Reload Image reads the file again and uploads a new texture.
         resident.reload_image(path.to_str().unwrap());

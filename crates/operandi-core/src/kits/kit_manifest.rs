@@ -952,7 +952,16 @@ pub struct RendererDecl {
     /// rather than Cycles.
     #[serde(default)]
     pub live: bool,
+    /// One of the kit's `[[python.command]]`s, run for each frame in place
+    /// of a helper program (`kit_render_job`).
+    #[serde(default)]
+    pub command: Option<String>,
+    /// Its settings (`[[renderer.setting]]`), with the fields a helper's
+    /// `list` gives them. What a `discover` helper lists wins.
+    #[serde(default, rename = "setting")]
+    pub settings: Vec<toml::Value>,
     /// The helper program per platform, as for `[importer.helper]`.
+    #[serde(default)]
     pub helper: BTreeMap<String, String>,
 }
 
@@ -969,6 +978,9 @@ fn default_cancel_grace() -> u64 {
     5
 }
 
+/// What a renderer's command gets its frame in.
+const RENDER_JOB_ARG: &str = "job";
+
 /// Longest a renderer may ask for per frame: 7 days.
 const MAX_RENDER_TIMEOUT: u64 = 7 * MAX_TIMEOUT;
 /// Longest cancel grace: a minute.
@@ -981,6 +993,52 @@ impl RendererDecl {
             .get(platform)
             .or_else(|| self.helper.get("any"))
             .map(String::as_str)
+    }
+
+    /// The settings the manifest declares, read as a helper's list is.
+    pub fn declared_settings(&self) -> Vec<crate::kit_render::RendererSetting> {
+        let rows = self.settings.iter();
+        super::renderer_setting::from_list(
+            rows.filter_map(|s| serde_json::to_value(s).ok()).collect(),
+        )
+    }
+
+    /// Settings nobody could show are the author's mistake: say which.
+    fn check_settings(&self, who: &str) -> Result<()> {
+        let mut keys = std::collections::BTreeSet::new();
+        for (n, s) in self.settings.iter().enumerate() {
+            let key = s.get("key").and_then(toml::Value::as_str).unwrap_or("");
+            let row = serde_json::to_value(s).map_err(|e| e.to_string())?;
+            if super::renderer_setting::from_list(vec![row]).is_empty() {
+                return Err(format!(
+                    "{who}: setting {} \"{key}\" needs a key, a label, a type (bool, int, float or string) and a default of that type",
+                    n + 1
+                ));
+            }
+            if !keys.insert(key) {
+                return Err(format!("{who}: two settings have the key \"{key}\""));
+            }
+        }
+        Ok(())
+    }
+
+    /// Either a helper program or a command of the kit renders its frames.
+    fn check_program(&self, who: &str) -> Result<()> {
+        if self.command.is_none() {
+            if self.helper.is_empty() {
+                return Err(format!("{who} names no helper and no command"));
+            }
+            return check_helpers(&self.helper);
+        }
+        if !self.helper.is_empty() {
+            return Err(format!("{who}: give a helper or a command, not both"));
+        }
+        if self.discover || self.live {
+            return Err(format!(
+                "{who}: discover and live need a helper, not a command"
+            ));
+        }
+        Ok(())
     }
 
     /// The outputs it makes, `combined` first and each once.
@@ -1011,6 +1069,12 @@ impl RendererDecl {
         }
         match self.snapshot.as_str() {
             "ors" => {}
+            "none" if self.command.is_some() => {}
+            "none" => {
+                return Err(format!(
+                    "{who}: only a renderer with a command can say snapshot = \"none\""
+                ));
+            }
             "usd" => {
                 return Err(format!(
                     "{who}: snapshot = \"usd\" isn't available yet; use \"ors\""
@@ -1038,10 +1102,8 @@ impl RendererDecl {
                 "{who}: cancel_grace_seconds must be 0 to {MAX_CANCEL_GRACE}"
             ));
         }
-        if self.helper.is_empty() {
-            return Err(format!("{who} names no helper"));
-        }
-        check_helpers(&self.helper)
+        self.check_settings(&who)?;
+        self.check_program(&who)
     }
 }
 
@@ -1650,6 +1712,20 @@ impl KitManifest {
         let mut names = std::collections::BTreeSet::new();
         for r in &self.renderers {
             r.check(self.kit.api_version)?;
+            if let Some(name) = &r.command {
+                let who = format!("Renderer \"{}\"", r.name);
+                let commands = self.python.as_ref().map_or(&[][..], |p| &p.commands[..]);
+                let command = commands.iter().find(|c| c.name == *name).ok_or_else(|| {
+                    format!(
+                        "{who}: command \"{name}\" must be one of this kit's [[python.command]]s"
+                    )
+                })?;
+                if !command.args.iter().any(|a| a == RENDER_JOB_ARG) {
+                    return Err(format!(
+                        "{who}: command \"{name}\" needs \"{RENDER_JOB_ARG}\" in its args"
+                    ));
+                }
+            }
             if !names.insert(r.name.as_str()) {
                 return Err(format!("Two renderers are named \"{}\"", r.name));
             }

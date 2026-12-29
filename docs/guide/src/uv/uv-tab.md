@@ -41,9 +41,9 @@ A mesh without a UV map is always edited in 3D.
 
 The rotation pivot starts at the center of the selected UVs' box each time
 you activate **Box Transform**. Drag the cyan pivot cross to place it anywhere
-you need for the current session. Selected UV polygons have a translucent
-fill so you can see the pivot and the texture underneath. You can lower
-the fill further in Preferences > Selection > **Selection Fill Opacity**.
+you need for the current session. Selected UV polygons are covered by a fine pattern of dots
+so you can see the pivot and the texture underneath. You can make the dots
+fainter in Preferences > Selection > **Selection Fill Opacity**.
 
 ## Falloffs in the UV view
 

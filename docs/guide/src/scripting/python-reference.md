@@ -332,9 +332,9 @@ Every tag of the item as {type: value}: its key/value metadata (set with set_tag
 
 Sets the item's tag of type kind; "" removes it (one undo step).
 
-### `operandi.scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matrices=None, maps=None)`
+### `operandi.scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matrices=None, maps=None, job=None)`
 
-The evaluated scene for a bridge to an outside renderer, as a dict: time, render size, render camera, every mesh (id, name, parent, visible, world, revision), materials by tag, lights, Replicators as scatters and the environment. Each light also carries what the render snapshot says about it: intensity_unit, dissolve, size, shape, falloff, visibility, light_group, links, a mesh light's mesh and use_mesh_transform, a dome light's radiance (keys a kind doesn't use are left out). geometry: mesh ids (or "all") whose points, polygons, tags, UVs and normals come too. maps: "all" or map names; each geometry mesh then also has "maps", its vertex maps in the mesh's order: name, kind ("uv", "weight", "color"), domain ("point" or "corner", in polygons order), values (None where a map has no value) and, for UV maps, selected. Maps it can't send are listed in "notes". time: seconds, the scene at that moment (the document doesn't move). lxo: True adds "lxo", the records an LXO import kept for kits (plug-in materials, node graphs and settings). matrices: which scatters carry their copies' world rows: None or "all" (every one), "none", or scatter ids. Every scatter has a count and a revision, so a bridge that polls asks for rows only when one changed. transforms: True answers only where things are (camera, lights, meshes' id, visible and world), cheap enough for every tick.
+The evaluated scene for a bridge to an outside renderer, as a dict: time, render size, render camera, every mesh (id, name, parent, visible, world, revision), materials by tag, lights, Replicators as scatters and the environment. Each light also carries what the render snapshot says about it: intensity_unit, dissolve, size, shape, falloff, visibility, light_group, links, a mesh light's mesh and use_mesh_transform, a dome light's radiance (keys a kind doesn't use are left out). geometry: mesh ids (or "all") whose points, polygons, tags, UVs and normals come too. maps: "all" or map names; each geometry mesh then also has "maps", its vertex maps in the mesh's order: name, kind ("uv", "weight", "color"), domain ("point" or "corner", in polygons order), values (None where a map has no value) and, for UV maps, selected. Maps it can't send are listed in "notes". time: seconds, the scene at that moment (the document doesn't move). lxo: True adds "lxo", the records an LXO import kept for kits (plug-in materials, node graphs and settings). matrices: which scatters carry their copies' world rows: None or "all" (every one), "none", or scatter ids. Every scatter has a count and a revision, so a bridge that polls asks for rows only when one changed. transforms: True answers only where things are (camera, lights, meshes' id, visible and world), cheap enough for every tick. job: a render job's id: the scene as it was when that frame started (render_job(folder).scene_snapshot() passes it).
 
 ### `operandi.view_camera()`
 
@@ -435,6 +435,14 @@ The viewport reads path from its file again. Only a path this kit (or, outside k
 ### `operandi.post(fn, label="Kit", kit=None)`
 
 Runs fn() on Operandi's turn, as its own undo step named label. Any thread may post (a socket thread, a timer); fn itself may call everything in this module. Inside a kit's code kit= is known.
+
+### `operandi.RenderJob`
+
+One frame Operandi asks a kit's renderer for ([[renderer]] with command). Reads the job folder the command was given; everything but scene_snapshot() may be called from any thread.
+
+### `operandi.render_job(folder)`
+
+The frame a kit's render command was asked for: its job argument.
 
 ### `operandi.every(seconds, fn, label="Kit", kit=None)`
 

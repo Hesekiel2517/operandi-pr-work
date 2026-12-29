@@ -217,6 +217,23 @@ pub fn command_job(
     }
 }
 
+/// The job for a renderer's command on the render job in `folder`
+/// (`operandi_core::kits::kit_render_job`). If the command fails, so does
+/// the frame.
+pub fn render_job(kit: &str, command: &str, label: &str, folder: &str) -> KitJob {
+    KitJob {
+        kit: kit.into(),
+        label: label.into(),
+        code: format!(
+            "import operandi\noperandi._kit_render({}, {}, {})\n",
+            py_str(kit),
+            py_str(command),
+            py_str(folder)
+        ),
+        changes: false,
+    }
+}
+
 /// [`command_job`] for a command that answers: what the function returns
 /// is the job's answer ([`crate::Outcome::answer`]).
 pub fn answering_job(

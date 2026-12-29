@@ -9,7 +9,8 @@
 //! top.
 //!
 //! Two kinds of layer:
-//! - fills: triangles, one colour per corner (premultiplied, like egui);
+//! - fills: triangles, one colour per corner (premultiplied, like egui),
+//!   or only the screen's dots inside them (the selected polygons);
 //! - segments: a line from `a` to `b` with a width in points, drawn as a
 //!   quad around it with round, anti-aliased ends. A point is a segment
 //!   whose ends are the same (the Vertex mode dots).
@@ -49,6 +50,9 @@ pub(crate) struct Layer {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Fill,
+    /// A fill of which one pixel in four draws, the 3D view's dots
+    /// (graphics/gpu/selection_dots.rs, SFT-06).
+    Dots,
     Segments,
 }
 
@@ -112,12 +116,19 @@ impl Fills {
         }
     }
     pub fn finish(self) -> Arc<Layer> {
+        self.finish_as(Kind::Fill)
+    }
+    /// The polygons as dots, so what is under them stays visible.
+    pub fn finish_dots(self) -> Arc<Layer> {
+        self.finish_as(Kind::Dots)
+    }
+    fn finish_as(self, kind: Kind) -> Arc<Layer> {
         Arc::new(Layer {
             id: NEXT_LAYER.fetch_add(1, Ordering::Relaxed),
             life: Arc::default(),
             revision: 0,
             dirty_bytes: Vec::new(),
-            kind: Kind::Fill,
+            kind,
             bytes: self.bytes,
             count: self.count,
         })
@@ -182,6 +193,7 @@ struct LayerBuffer {
 
 struct Resources {
     fill: wgpu::RenderPipeline,
+    dots: wgpu::RenderPipeline,
     segments: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     /// Per view: its uniform buffer and bind group.
@@ -232,6 +244,12 @@ struct FillOut { @builtin(position) position: vec4<f32>, @location(0) colour: ve
   return out;
 }
 @fragment fn fill_fs(in: FillOut) -> @location(0) vec4<f32> { return out_colour(in.colour); }
+// The 3D view's dots (graphics/gpu/selection_dots.rs op_dot_cover).
+@fragment fn dots_fs(in: FillOut) -> @location(0) vec4<f32> {
+  let p = vec2<u32>(in.position.xy);
+  if (((p.x + 2u * (p.y & 1u)) & 3u) != 0u) { discard; }
+  return out_colour(in.colour);
+}
 
 struct SegOut {
   @builtin(position) position: vec4<f32>,
@@ -337,16 +355,13 @@ impl Resources {
                 cache: None,
             })
         };
-        let fill = pipeline(
-            "Operandi UV fills",
-            "fill_vs",
-            "fill_fs",
-            wgpu::VertexBufferLayout {
-                array_stride: FILL_STRIDE,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &fill_attributes,
-            },
-        );
+        let corners = wgpu::VertexBufferLayout {
+            array_stride: FILL_STRIDE,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &fill_attributes,
+        };
+        let fill = pipeline("Operandi UV fills", "fill_vs", "fill_fs", corners.clone());
+        let dots = pipeline("Operandi UV dots", "fill_vs", "dots_fs", corners);
         let segments = pipeline(
             "Operandi UV segments",
             "seg_vs",
@@ -359,6 +374,7 @@ impl Resources {
         );
         Self {
             fill,
+            dots,
             segments,
             layout,
             views: HashMap::new(),
@@ -487,8 +503,9 @@ impl egui_wgpu::CallbackTrait for UvPaint {
             };
             pass.set_vertex_buffer(0, cached.buffer.slice(..));
             match layer.kind {
-                Kind::Fill => {
-                    pass.set_pipeline(&res.fill);
+                Kind::Fill | Kind::Dots => {
+                    let dots = layer.kind == Kind::Dots;
+                    pass.set_pipeline(if dots { &res.dots } else { &res.fill });
                     pass.draw(0..layer.count, 0..1);
                 }
                 Kind::Segments => {
@@ -537,12 +554,12 @@ mod tests {
             let layers = uv_layers::layers(&data, &item.mesh, &uv, &app.editor.scene.selection);
             let fill = layers
                 .iter()
-                .find(|layer| layer.kind == Kind::Fill)
+                .find(|layer| layer.kind == Kind::Dots)
                 .unwrap();
-            let rgba = &fill.bytes[8..12];
+            // On the card: dots, so three pixels in four stay clear.
             assert_eq!(
-                rgba[3],
-                (255. * 0.4 * f32::from(percent) / 100.).round() as u8
+                fill.bytes[11],
+                (255. * f32::from(percent) / 100.).round() as u8
             );
             let out = ctx.run(egui::RawInput::default(), |ctx| {
                 let painter = ctx.layer_painter(egui::LayerId::background());
@@ -557,7 +574,9 @@ mod tests {
                     _ => None,
                 })
                 .unwrap();
-            assert!(mesh.vertices.iter().all(|v| v.color.to_array() == rgba));
+            // Without a graphics card: a tint thin enough to see through.
+            let tint = (255. * 0.4 * f32::from(percent) / 100.).round() as u8;
+            assert!(mesh.vertices.iter().all(|v| v.color.a() == tint));
             let center = uv.to_screen(rect, pivot);
             let cross: Vec<_> = out
                 .shapes

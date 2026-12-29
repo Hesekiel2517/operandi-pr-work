@@ -958,7 +958,7 @@ def set_tag(item, kind, value):
     run("item.channel", item=item, name="tag:" + kind, value=value)
 
 
-def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matrices=None, maps=None):
+def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matrices=None, maps=None, job=None):
     """The evaluated scene for a bridge to an outside renderer, as a dict:
     time, render size, render camera, every mesh (id, name, parent, visible,
     world, revision), materials by tag, lights, Replicators as scatters and
@@ -977,11 +977,13 @@ def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matric
     (every one), "none", or scatter ids. Every scatter has a count and a
     revision, so a bridge that polls asks for rows only when one changed.
     transforms: True answers only where things are (camera, lights, meshes'
-    id, visible and world), cheap enough for every tick."""
+    id, visible and world), cheap enough for every tick. job: a render
+    job's id: the scene as it was when that frame started
+    (render_job(folder).scene_snapshot() passes it)."""
+    args = {} if job is None else {"job": str(job)}
     if transforms:
-        return query("operandi.scene.snapshot", transforms=True)
+        return query("operandi.scene.snapshot", transforms=True, **args)
 
-    args = {}
     if geometry is not None:
         if not isinstance(geometry, str):
             geometry = ",".join(str(int(g)) for g in geometry)
@@ -1430,6 +1432,7 @@ def forget_volume(path, kit=None):
 import collections as _collections
 import importlib as _importlib
 import itertools as _itertools
+import os as _os
 import sys as _sys
 import threading as _threading
 import time as _time
@@ -1479,6 +1482,108 @@ def post(fn, label="Kit", kit=None):
     with _kit_lock:
         _kit_posted.setdefault(kit, _collections.deque()).append(fn)
     _operandi.kit_post(kit, label)
+
+
+class RenderJob:
+    """One frame Operandi asks a kit's renderer for ([[renderer]] with
+    command). Reads the job folder the command was given; everything but
+    scene_snapshot() may be called from any thread."""
+
+    def __init__(self, folder):
+        self.folder = str(folder)
+        with open(_os.path.join(self.folder, "job.json"), encoding="utf-8") as f:
+            self.data = _json.load(f)
+        d, render = self.data, self.data["render"]
+        self.id = d["id"]
+        self.renderer = d["renderer"]
+        self.frame, self.time = d["frame"], d["time"]
+        self.width, self.height = render["width"], render["height"]
+        self.samples = render["samples"]
+        self.region = render["region"]
+        self.outputs = list(render["outputs"])
+        self.camera = d["camera"]
+        self.settings = d["settings"]
+        self.scene_folder = d["scene"]
+        self.output_folder = d["output"]
+        self.ended = False
+
+    def picture(self, output="combined"):
+        """The path to write that output's picture to."""
+        return _os.path.join(self.output_folder, str(output) + ".exr")
+
+    def scene_snapshot(self, **args):
+        """scene_snapshot() of the scene as it was when the frame started."""
+        return scene_snapshot(job=self.id, **args)
+
+    @property
+    def cancelled(self):
+        """True once the person cancels or finishes early, or the frame is
+        over: write what there is, call done() and stop."""
+        return (self.ended or not _os.path.isdir(self.output_folder)
+                or _os.path.exists(_os.path.join(self.output_folder, ".cancel")))
+
+    def _say(self, key, text):
+        # One write per line, so lines from two threads never mix.
+        line = "{}: {}\n".format(key, " ".join(str(text).split()))
+        try:
+            with open(_os.path.join(self.folder, "report.txt"), "a", encoding="utf-8") as f:
+                f.write(line)
+        except OSError:
+            # The frame is over and its folder gone.
+            self.ended = True
+
+    def progress(self, fraction):
+        """How far the frame is, 0 to 1."""
+        self._say("progress", float(fraction))
+
+    def status(self, text):
+        """The Render window's status."""
+        self._say("status", text)
+
+    def note(self, text):
+        """Shown with the render's notes when it ends."""
+        self._say("note", text)
+
+    def partial(self, name):
+        """A picture so far: the name of a file in the output folder."""
+        self._say("partial", name)
+
+    def _end(self, key, text):
+        if not self.ended:
+            self._say(key, text)
+            self.ended = True
+        with _kit_lock:
+            for jobs in _kit_renders.values():
+                jobs.discard(self.folder)
+
+    def done(self):
+        """The pictures are written."""
+        self._end("done", "")
+
+    def fail(self, why):
+        """The frame can't be rendered."""
+        self._end("failed", why)
+
+
+_kit_renders = {}
+
+
+def render_job(folder):
+    """The frame a kit's render command was asked for: its job argument."""
+    return RenderJob(folder)
+
+
+def _kit_render(kit, name, folder):
+    """Runs a renderer's command. It only starts the frame, so an error
+    here ends it: nothing else would."""
+    with _kit_lock:
+        _kit_renders.setdefault(kit, set()).add(folder)
+    try:
+        _as_kit(kit, _kit_function(kit, name), job=folder)
+    except BaseException as e:
+        text = str(e) if isinstance(e, CommandError) else "{}: {}".format(type(e).__name__, e)
+        RenderJob(folder).fail(text)
+        raise
 
 
 class _Timer:
@@ -1863,6 +1968,12 @@ def _kit_stop(kit):
     with _kit_lock:
         timers = _kit_timers.pop(kit, {})
         _kit_posted.pop(kit, None)
+        renders = _kit_renders.pop(kit, ())
+    for folder in renders:
+        try:
+            RenderJob(folder).fail("its kit was turned off or reloaded")
+        except (OSError, ValueError):
+            pass
     _kit_heard.pop(kit, None)
     for t in timers.values():
         t.stop()

@@ -57,6 +57,7 @@ The greyed rows (**Sharp**, **Coplanar** and the others below them) aren't avail
 
 - On a scaled item, the distances you type are in the mesh's own units: 0.2 on an item scaled by 2 looks like 0.4 in the scene. Dragging still follows the pointer.
 - Where a bevelled loop turns a corner, every row turns it mitred, like a picture frame, whether the corner points out or in. A gentle turn makes the bevel a little narrower there; a square turn keeps the full width.
+- An edge you didn't select that only splits a flat side makes no difference at an outer corner of three or more bevelled edges: the corner is the same as on a whole side, and that edge now ends at it. This is for **Mitering Style** Default and rounded bevels. At other corners, such as those of a sunk shape, the new point slides along that edge, unless the bevel would then fold over itself. There, too, you get the whole side's corner.
 - Where a bevelled chain turns onto an edge that lies flat, such as an inset's diagonal, the rows round the bend evenly, sliding the full Inset along the edges beside it.
 - A wide bevel pushes nearby points along their edges, or across the polygon beyond when they sit on a straight line, only as far as it needs. Corners of the solid stay where they are.
 - Small rounded corners that a wide bevel would fold over close to a single point instead.
