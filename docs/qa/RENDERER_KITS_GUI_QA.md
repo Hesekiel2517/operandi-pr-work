@@ -56,3 +56,8 @@ kit lives in `examples/kits/snapshot_preview`.
     and the status goes back to finished. Pause, change **Dot Size**, and
     nothing moves until you resume. Turn the kit off: the Preview says why
     it stopped.
+15. In a 3D view's **Display** menu pick **Dots** (under Storm). The view
+    shows the dots with the grid, selection and handles on top. Orbit, drag
+    the mesh and undo: the dots follow. Select points and move them. Pick
+    **Shaded**: the view is as before. Pick **Dots** again and turn the kit
+    off: the view goes back to its shading style.

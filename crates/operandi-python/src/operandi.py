@@ -1559,10 +1559,9 @@ class RenderJob:
 
 class LiveSession:
     """A live picture a kit's renderer draws ([[renderer]] with
-    live_command): the Preview window's. Reads the session folder the
+    live_command): the Preview window's or a 3D view's. Reads the session folder the
     command was given. Use one from one thread of yours."""
 
-    _NO_DEPTH = b"\xff\xff\x7f\x7f"  # The largest 32-bit float.
     _HEAD, _SLOT_HEAD, _SLOTS = 4096, 64, 2
 
     def __init__(self, folder):
@@ -1652,13 +1651,13 @@ class LiveSession:
     def show(self, width, height, rgba, depth=None, finished=False):
         """Shows a picture of the newest view and scene orders() gave.
         rgba: bytes, 8-bit sRGB, alpha premultiplied, top row first. depth:
-        32-bit floats, meters along the view; without it nothing of
-        Operandi's hides behind the picture. finished: nothing better comes
-        until something changes."""
+        32-bit floats, meters along the view; without it a 3D view goes by
+        Operandi's own surfaces. finished: nothing better comes until
+        something changes."""
         n = width * height
         rgba = memoryview(rgba).cast("B")
-        depth = self._NO_DEPTH * n if depth is None else memoryview(depth).cast("B")
-        if n == 0 or len(rgba) != n * 4 or len(depth) != n * 4:
+        depth = b"" if depth is None else memoryview(depth).cast("B")
+        if n == 0 or len(rgba) != n * 4 or len(depth) not in (0, n * 4):
             raise ValueError("a {} x {} picture needs {} bytes".format(width, height, n * 4))
         if self.ended or self.view is None:
             return
@@ -1670,7 +1669,7 @@ class LiveSession:
 
     def _write_frame(self, width, height, rgba, depth, finished):
         pack = _struct.pack
-        size = len(rgba) + len(depth)
+        size = len(rgba) * 2
         path = _os.path.join(self.folder, "frames-{}.bin".format(self._files))
         if size > self._capacity:
             self._files, self._capacity = self._files + 1, size
@@ -1696,7 +1695,7 @@ class LiveSession:
             f.seek(at + 8)
             f.write(pack("<IIQQ", width, height, self.view["seq"], self.scene))
             f.seek(at + 40)
-            f.write(pack("<I", bool(finished)))
+            f.write(pack("<II", bool(finished), not depth))
             self._sequence += 2
             f.seek(at)
             f.write(pack("<Q", self._sequence))

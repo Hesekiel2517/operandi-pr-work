@@ -54,6 +54,8 @@ pub const FRAMES_HEADER: u64 = 4096;
 /// Slot headers start here, 64 bytes each.
 const SLOT_HEADERS: u64 = 32;
 const SLOT_HEADER_BYTES: u64 = 64;
+/// Where a slot's header says that its picture has no distances.
+const SLOT_NO_DEPTH: usize = 44;
 /// Most stderr lines shown when the helper stops.
 const ERROR_LINES: usize = 5;
 
@@ -92,7 +94,8 @@ pub struct LiveFrame {
     /// The renderer says nothing more will come for this state.
     pub converged: bool,
     pub rgba: Vec<u8>,
-    /// Little-endian `f32` per pixel, as uploaded.
+    /// Little-endian `f32` per pixel, as uploaded. Empty when the renderer
+    /// gave no distances.
     pub depth: Vec<u8>,
 }
 
@@ -107,7 +110,7 @@ impl LiveFrame {
             self.rgba[i + 3],
         ]
     }
-    /// The distance at pixel (`x`, `y`).
+    /// The distance at pixel (`x`, `y`) of a picture that has them.
     pub fn distance(&self, x: u32, y: u32) -> f32 {
         let i = ((y * self.width + x) * 4) as usize;
         f32::from_le_bytes([
@@ -661,8 +664,9 @@ pub fn read_frame(
         return Ok(None);
     }
     let data = u64_at(&sh, 32);
+    let no_depth = u32_at(&sh, SLOT_NO_DEPTH) == 1;
     let mut rgba = vec![0u8; (pixels * 4) as usize];
-    let mut depth = vec![0u8; (pixels * 4) as usize];
+    let mut depth = vec![0u8; if no_depth { 0 } else { rgba.len() }];
     read_at(file, &mut rgba, data)?;
     read_at(file, &mut depth, data + pixels * 4)?;
     let mut after = [0u8; 8];

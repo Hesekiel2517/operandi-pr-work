@@ -18,17 +18,19 @@
 //! left out of the Display menu, as a feature not built for that computer
 //! is (UIC-117's exception). Any other kit renderer whose kit declares
 //! `live = true` and whose helper runs here draws a view the same way,
-//! listed beside Storm (`live_renderers`). A helper that stops shows its reason in the
-//! view with a Restart button; Operandi itself carries on.
+//! listed beside Storm (`live_renderers`), and so does one that draws live
+//! with its kit's Python (`live_command`). A helper that stops shows its
+//! reason in the view with a Restart button; Operandi itself carries on.
 use super::storm_pose::{SentView, SentViews};
 use crate::camera::View as ViewKind;
 use crate::render::cycles_view::{STATUS_FONT_SIZE, status_origin, status_wrap_width};
-use crate::storm_gpu::ViewportPicture;
+use crate::storm_gpu::{STRETCHED, ViewportPicture};
 use crate::{Camera, Operandi};
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Ui, Vec2, pos2, vec2};
 use operandi_core::kit_live::{LiveFrame, LiveSession, LiveState, LiveView};
 use operandi_core::kit_render::{self, KitRenderer};
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
@@ -42,6 +44,9 @@ const SCENE_CHECK: Duration = Duration::from_millis(30);
 /// How long a view keeps looking for pictures after it last sent or got
 /// something.
 const LOOK_FOR: Duration = Duration::from_secs(5);
+/// How often after that, while a kit's command hasn't said that its picture
+/// is finished: a path tracer may take longer for its next one.
+const LOOK_SLOWLY: Duration = Duration::from_millis(250);
 
 /// "Storm stopped" and the Restart button beside it.
 const STOPPED_COLOR: Color32 = Color32::from_rgb(230, 120, 100);
@@ -49,14 +54,14 @@ const RESTART_SIZE: Vec2 = vec2(64., 20.);
 const RESTART_GAP: f32 = 8.;
 
 /// The kit renderer `id` when it can draw a view here: its kit is on, its
-/// helper runs on this computer and runs live sessions (`live = true`).
+/// renderer runs on this computer and draws live (`live = true` or a
+/// `live_command`).
 pub(crate) fn live_renderer(id: &str) -> Option<KitRenderer> {
     kit_render::renderer(id).filter(draws_views)
 }
 
-/// A kit's `live_command` draws the Preview window only, so far.
 fn draws_views(r: &KitRenderer) -> bool {
-    r.runnable() && r.live && r.live_command.is_none()
+    r.runnable() && r.live
 }
 
 /// Every kit renderer that can draw a view here, for the Display menu:
@@ -90,6 +95,7 @@ fn restart_id(view: u32) -> egui::Id {
 }
 
 /// What a snapshot is built from: the evaluated scene seen from the view.
+/// For a kit that reads the scene itself, the document as it is.
 pub(super) struct Job {
     pub(super) renderer_displacement: bool,
     pub(super) scene: operandi_core::Scene,
@@ -134,6 +140,8 @@ pub(crate) struct StormView {
     last_check: Option<Instant>,
     /// The picture shown, and the view and scene it was drawn from.
     picture: Option<ViewportPicture>,
+    /// The renderer says that nothing better than `picture` will come.
+    finished: bool,
     started: Instant,
     /// When something was last sent or came back: pictures arrive on their
     /// own, so the view keeps looking for a while after (`LOOK_FOR`).
@@ -157,6 +165,7 @@ impl StormView {
             last_scene: None,
             last_check: None,
             picture: None,
+            finished: false,
             started: Instant::now(),
             last_activity: Instant::now(),
             sent_views: Default::default(),
@@ -164,15 +173,17 @@ impl StormView {
         }
     }
 
-    /// Start the helper and the snapshot builder.
-    fn start(&mut self) {
+    /// Start the helper and the snapshot builder. `run` asks for the kit's
+    /// command, for a renderer that has one.
+    fn start(&mut self, run: &dyn Fn(&Path)) {
         self.started = Instant::now();
         self.last_scene = None;
         self.picture = None;
+        self.finished = false;
         // A new helper numbers its scene edits from the start again.
         self.poses = Default::default();
         self.sent_views = Default::default();
-        match LiveSession::start(&self.renderer) {
+        match LiveSession::open(&self.renderer, run) {
             Ok(s) => {
                 let session = Arc::new(Mutex::new(s));
                 let (tx, rx) = mpsc::channel::<Job>();
@@ -182,9 +193,16 @@ impl StormView {
                 // Its own: the last builder may still be ending.
                 self.baking = Default::default();
                 let baking = Arc::clone(&self.baking);
+                let renderer = self.renderer.clone();
                 let spawned = std::thread::Builder::new()
                     .name("storm-snapshots".into())
-                    .spawn(move || build_snapshots(rx, worker_session, errors, sent, baking));
+                    .spawn(move || {
+                        if renderer.reads_snapshot {
+                            build_snapshots(rx, &renderer, worker_session, errors, sent, baking);
+                        } else {
+                            send_documents(rx, &renderer, &worker_session, &sent);
+                        }
+                    });
                 match spawned {
                     Ok(_) => {
                         self.session = Some(session);
@@ -209,18 +227,41 @@ impl StormView {
             .map_or((now.1, now.2), |sent| {
                 (sent.perspective, sent.near_or_range)
             });
+        self.finished = frame.converged;
         self.picture = Some(ViewportPicture {
             key: frame.sequence,
-            pixel_size: 1,
+            pixel_size: STRETCHED,
             hide_overlays: false,
             width: frame.width,
             height: frame.height,
             rgba: Arc::new(frame.rgba),
-            depth: Some(Arc::new(frame.depth)),
+            depth: (!frame.depth.is_empty()).then(|| Arc::new(frame.depth)),
             perspective,
             near_or_range,
             own_sky,
         });
+    }
+
+    /// End the session. That waits for the renderer to leave: off the UI
+    /// thread.
+    fn end_session(&mut self) {
+        self.jobs = None;
+        if let Some(session) = self.session.take() {
+            let _ = std::thread::Builder::new()
+                .name("storm-stop".into())
+                .spawn(move || drop(session));
+        }
+    }
+
+    /// How soon to look for a picture again: they come in on their own
+    /// while the renderer starts and for a while after each change or
+    /// picture (textures loading bring more), then the view rests.
+    fn look_again(&self, now: Instant) -> Option<Duration> {
+        self.session.as_ref()?;
+        if self.picture.is_none() || now.duration_since(self.last_activity) < LOOK_FOR {
+            return Some(Duration::from_millis(16));
+        }
+        (self.renderer.live_command.is_some() && !self.finished).then_some(LOOK_SLOWLY)
     }
 
     /// The session's notes and status for the corner label.
@@ -237,13 +278,7 @@ impl StormView {
 
 impl Drop for StormView {
     fn drop(&mut self) {
-        // Ending a helper waits a moment for it to leave: off the UI thread.
-        self.jobs = None;
-        if let Some(session) = self.session.take() {
-            let _ = std::thread::Builder::new()
-                .name("storm-stop".into())
-                .spawn(move || drop(session));
-        }
+        self.end_session();
     }
 }
 
@@ -254,6 +289,7 @@ impl Drop for StormView {
 /// session is let go, so no picture of it can be taken unrecorded.
 fn build_snapshots(
     jobs: mpsc::Receiver<Job>,
+    renderer: &KitRenderer,
     session: Arc<Mutex<LiveSession>>,
     errors: Arc<Mutex<Option<String>>>,
     sent: super::storm_pose::SentList,
@@ -262,6 +298,7 @@ fn build_snapshots(
     operandi_cycles::live_snapshots::run(jobs, &baking, Job::snapshot, |job, _, built| {
         let result = built.and_then(|snapshot| {
             let mut session = session.lock().unwrap_or_else(|e| e.into_inner());
+            session.set_settings(renderer, &job.scene.render);
             session.send_scene(snapshot)?;
             let display = Arc::clone(&job.display);
             super::storm_pose::record(&sent, job.number, session.scene_seq(), display);
@@ -269,6 +306,23 @@ fn build_snapshots(
         });
         *errors.lock().unwrap_or_else(|e| e.into_inner()) = result.err();
     });
+}
+
+/// Sends the newest job's scene to a kit that reads it itself, recorded as
+/// `build_snapshots` does.
+fn send_documents(
+    jobs: mpsc::Receiver<Job>,
+    renderer: &KitRenderer,
+    session: &Mutex<LiveSession>,
+    sent: &super::storm_pose::SentList,
+) {
+    while let Ok(first) = jobs.recv() {
+        let job = jobs.try_iter().last().unwrap_or(first);
+        let mut session = session.lock().unwrap_or_else(|e| e.into_inner());
+        session.set_settings(renderer, &job.scene.render);
+        session.send_document(job.scene);
+        super::storm_pose::record(sent, job.number, session.scene_seq(), job.display);
+    }
 }
 
 /// Live renderer sessions keyed to their 3D views.
@@ -296,6 +350,11 @@ impl LiveViews {
     #[cfg(all(test, unix))]
     pub(crate) fn running(&self, view: u32) -> bool {
         self.views.get(&view).is_some_and(|v| v.session.is_some())
+    }
+    /// What `view` shows.
+    #[cfg(all(test, unix, feature = "python"))]
+    pub(crate) fn picture(&self, view: u32) -> Option<&ViewportPicture> {
+        self.views.get(&view)?.picture.as_ref()
     }
     /// The picture `view` shows (the frame-time probe).
     #[cfg(test)]
@@ -434,7 +493,7 @@ impl Operandi {
                 "Storm needs the Hydra kit, on, on a computer it runs on (the Mac for now)".into()
             } else {
                 format!(
-                    "{} can't draw a view here: it needs its kit on, a helper for this computer and live = true in its kit.toml",
+                    "{} can't draw a view here: it needs its kit on, and live = true with a helper for this computer or a live_command in its kit.toml",
                     kit_render::label_of(id)
                 )
             };
@@ -456,10 +515,9 @@ impl Operandi {
     /// Start `view`'s helper again after it stopped.
     pub(crate) fn restart_storm(&mut self, view: u32) {
         if let Some(v) = self.storm_views.views.get_mut(&view) {
-            v.session = None;
-            v.jobs = None;
+            v.end_session();
             v.stopped = None;
-            v.start();
+            v.start(&self.render.kit_frames.live(&v.renderer));
         }
     }
 
@@ -564,7 +622,7 @@ impl Operandi {
         let own_sky = self.storm_shows_own_sky(view);
         let v = self.storm_views.views.get_mut(&view)?;
         if v.session.is_none() && v.stopped.is_none() {
-            v.start();
+            v.start(&self.render.kit_frames.live(&v.renderer));
         }
         if let Some(session) = v.session.clone() {
             if let Ok(mut s) = session.try_lock() {
@@ -593,8 +651,9 @@ impl Operandi {
                 v.stopped = Some(err);
             }
             if v.stopped.is_some() {
-                v.session = None;
-                v.jobs = None;
+                // This frame's hold on it goes first, so it never ends here.
+                drop(session);
+                v.end_session();
             }
         }
         if let Some(mut scene) = scene {
@@ -609,9 +668,15 @@ impl Operandi {
             v.poses.moving = changed;
             if changed && let Some(jobs) = &v.jobs {
                 let (eye, right, up, forward) = camera.basis();
+                // A kit that reads the scene itself gets it evaluated then.
+                let drawn = if v.renderer.reads_snapshot {
+                    &scene
+                } else {
+                    &self.editor.scene
+                };
                 let job = Job {
                     renderer_displacement: v.renderer.renderer_displacement,
-                    scene: self.painting.files.view_scene(&self.editor, &scene),
+                    scene: self.painting.files.view_scene(&self.editor, drawn),
                     view: operandi_cycles::View::perspective(eye, right, up, forward, 0.5),
                     size: pixels,
                     number: v.poses.next_job(),
@@ -630,17 +695,12 @@ impl Operandi {
             v.last_activity = now;
             v.take_picture(frame, live_view(&camera, r, pixels), own_sky);
         }
-        // Pictures come in on their own: keep looking while the helper
-        // starts and for a while after each change or picture (textures
-        // loading bring more), then let the view rest.
         if v.baking.load(Ordering::Relaxed) {
             v.last_activity = now;
         }
         v.poses.update();
-        if v.session.is_some()
-            && (v.picture.is_none() || now.duration_since(v.last_activity) < LOOK_FOR)
-        {
-            ctx.request_repaint_after(Duration::from_millis(16));
+        if let Some(soon) = v.look_again(now) {
+            ctx.request_repaint_after(soon);
         }
         v.picture.clone()
     }
