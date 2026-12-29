@@ -116,6 +116,7 @@ pub(crate) mod physics_whitewater_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_whitewater_ui_tests;
 pub(crate) mod push_apart_ui;
+pub(crate) mod python_meshop_log_ui;
 pub(crate) mod python_meshop_ui;
 pub(crate) mod replica_rows;
 #[cfg(test)]

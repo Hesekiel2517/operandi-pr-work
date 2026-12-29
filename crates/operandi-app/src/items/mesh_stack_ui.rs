@@ -2287,7 +2287,13 @@ impl Operandi {
         if def_id == operandi_core::meshop_python::PYTHON_MESHOP {
             let light = |name: &str| self.op_row_light(item.id, op_id, name);
             dragged |= crate::python_meshop_ui::sections(
-                ui, item.id, op_id, values, status, changes, &light,
+                ui,
+                (item.id, op_id),
+                values,
+                status,
+                &self.editor.mesh_stack,
+                changes,
+                &light,
             );
         }
         // DI-02: a deformer's Influence picks the points it moves.
