@@ -83,7 +83,8 @@ them all (up to eight).
   active tool. Pick a slot to change the brush's tip. The rest of the
   time **B** is Bevel, as always.
 - In the **Animate** layout, **Alt+Space** opens the **Animate** pie
-  instead of the Windows pie.
+  instead of the Windows pie. To switch to another layout from there, pick
+  **Layouts** at the lower left, then the layout you want.
 
 ### The Viewport Toggles pie
 
