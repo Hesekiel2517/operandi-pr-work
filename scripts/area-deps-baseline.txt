@@ -530,6 +530,7 @@ core/preset -> core/materialx
 core/preset -> core/meshops
 core/preset -> core/nodes
 core/preset -> core/openpbr
+core/preset -> core/physics
 core/preset -> core/render
 core/preset -> core/rigging
 core/preset -> core/scene_items
