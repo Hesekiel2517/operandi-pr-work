@@ -160,7 +160,7 @@ impl Editor {
 
     /// SYM3-30: the mirror counterpart of a picked component, when
     /// Symmetry is on and it differs from the pick.
-    pub(super) fn mirror_pick(&self, item: u64, hit: crate::Component) -> Option<crate::Component> {
+    pub(crate) fn mirror_pick(&self, item: u64, hit: crate::Component) -> Option<crate::Component> {
         self.scene
             .symmetric_counterpart(item, hit, self.symmetry_in(item))
             .filter(|&m| m != hit)
