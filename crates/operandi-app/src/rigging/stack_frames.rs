@@ -30,13 +30,12 @@ use crate::node_canvas::model::{
 use crate::node_canvas::paint_card;
 use crate::node_canvas::paint_chip::{CHIP_ROOM, ChipPart, chip_part_rect};
 use crate::node_canvas::view::Transform;
+pub(super) use crate::nodes::schematic_banks::{PAD_ACROSS, PAD_ALONG, frame_banks_for};
+use crate::nodes::schematic_banks::{bank_room, lead_across};
 use crate::*;
 use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
 use operandi_core::nodes::graph_model::PortType;
 use operandi_core::rig_schematic::Node;
-use operandi_core::rigging::graph_group_arrange::{
-    BANK_GAP, BANK_MIN, BANK_PAD, BANK_ROW, CHAR_W, MARGIN, PORT_STEP,
-};
 use operandi_core::rigging::node_rows;
 use operandi_core::rigging::schematic_pages::PageId;
 use operandi_core::rigging::schematic_unfold;
@@ -46,10 +45,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The key prefix of a box or wire drawn in a frame: `stk:<item>/<key>`.
 const INNER: &str = "stk:";
-/// The frame's padding round the stack (NG-212h): along the flow the gap
-/// between two columns, across it the safe zone, in page units.
-pub(super) const PAD_ALONG: f32 = 64.;
-pub(super) const PAD_ACROSS: f32 = 24.;
 /// The ▸ mark's text size, in points at 100% (mockup `.hd .k`: 10 px,
 /// orange, after the name).
 const MARK_SIZE: f32 = 10.;
@@ -524,23 +519,6 @@ fn add_node_port(b: &mut CanvasBox, name: &str, side: Side, label: &str) {
     b.ports.push(mesh_port(name, side, y, Some(label)));
 }
 
-fn widest(names: &[String]) -> f32 {
-    names
-        .iter()
-        .map(|n| n.chars().count() as f32 * CHAR_W)
-        .fold(0., f32::max)
-}
-
-/// A bank's depth (NG-127e, as group frames): the widest name with a dot
-/// each side, a row in a downward flow, the least depth when empty.
-fn bank_depth(names: &[String], vertical: bool) -> f32 {
-    match (names.is_empty(), vertical) {
-        (true, _) => BANK_MIN,
-        (false, false) => widest(names) + 2. * BANK_PAD,
-        (false, true) => BANK_ROW,
-    }
-}
-
 /// Whether a frame port sits in the upstream bank.
 pub(super) fn upstream(p: &Port) -> bool {
     if p.name == MESH_OUT {
@@ -565,17 +543,6 @@ fn bank_names(b: &CanvasBox) -> [Vec<String>; 2] {
         }
     }
     out
-}
-
-/// The room across the flow a frame's banks need, its busiest one's.
-fn bank_room(banks: &Banks, busiest: usize) -> f32 {
-    busiest as f32 * banks.step + 2. * MARGIN
-}
-
-/// Where content `size` long across the flow starts from the frame's edge:
-/// after the padding, or centred when the banks need more `room`.
-fn lead_across(size: f32, room: f32) -> f32 {
-    ((size + 2. * PAD_ACROSS).max(room) - size) / 2.
 }
 
 /// A frame's rect (its top-left at `corner`) round content of `size`,
@@ -694,22 +661,6 @@ pub(super) fn frame_ports(b: &mut CanvasBox, fields: &[(String, String)]) {
 /// The frame's banks for its ports, and the busier bank's port count.
 fn frame_banks(b: &CanvasBox, vertical: bool) -> (Banks, usize) {
     frame_banks_for(&bank_names(b), vertical)
-}
-
-/// A frame's banks for bank names `names` (upstream, downstream), and how
-/// many ports its busier bank holds.
-pub(super) fn frame_banks_for(names: &[Vec<String>; 2], vertical: bool) -> (Banks, usize) {
-    let [ins, outs] = names;
-    let step = if vertical {
-        widest(ins).max(widest(outs)) + BANK_GAP
-    } else {
-        PORT_STEP
-    };
-    let banks = Banks {
-        depth: [bank_depth(ins, vertical), bank_depth(outs, vertical)],
-        step,
-    };
-    (banks, ins.len().max(outs.len()))
 }
 
 /// The stack's boxes and wires inside the frame of `item`: keys made

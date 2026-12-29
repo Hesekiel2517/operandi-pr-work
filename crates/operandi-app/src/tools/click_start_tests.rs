@@ -93,6 +93,31 @@ fn bend_arms_then_the_first_press_starts_it_on_the_surface() {
     );
 }
 
+/// BRD-20: the press that starts Bend puts the centre there, and the same
+/// drag bends from the panel's Angle, with the centre staying put. Nothing
+/// was bent before the press, so it records no step of its own.
+#[test]
+fn the_press_that_starts_bend_also_bends() {
+    let ctx = Context::default();
+    for angle in [0., 10.] {
+        let mut a = app(&ctx, Mode::Vertex);
+        let before = points(&a);
+        a.execute("bend");
+        a.execute(&format!("tool.attr xfrm.bend angle {angle}"));
+        let at = screen(&a, DVec3::new(0.5, 0.2, 0.));
+        let press = a.click_point(at, a.viewport_rect).unwrap();
+        drag(&mut a, &ctx, at, vec2(-100., 40.));
+        let b = a.editor.session.live.as_ref().unwrap().params.bend;
+        let want = angle - 0.5_f64.to_degrees();
+        assert!((b.angle - want).abs() < 0.01, "{} ({})", b.angle, a.status);
+        assert!((b.base - press).length() < 1e-9, "{}", b.base);
+        assert!(a.editor.history.undo.is_empty(), "one bend so far");
+        assert_ne!(points(&a), before);
+        a.run(Command::Cancel);
+        assert_eq!(points(&a), before);
+    }
+}
+
 /// CS-21/22 through the panel's commands: Apply runs once and stays armed;
 /// Drop of a never-clicked tool changes nothing.
 #[test]

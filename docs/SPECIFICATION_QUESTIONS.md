@@ -7561,8 +7561,9 @@ Start for each: Bend live on an upright target (capsule or strip).
 - **BH-Q07** The spine's end snaps to targets when snapping is on (not
   during a Ctrl one-axis drag). It and the centre may snap to the target's
   own points; points the bend has already moved are left out (SN2-17).
-- **BH-Q08** A press off the handles moves the centre, and the rest of that
-  drag keeps moving it (snapping each sample). It never bends.
+- **BH-Q08** *Answered* 2026-12-29 by BRD-20/21: a press off the handles puts
+  the centre there, and the rest of that drag bends; a bend already made
+  stays and the new one starts from 0. (UV view: BRD-Q6.)
 - **BH-Q09** Deform Space: shown and kept (on by default), no effect.
 - **BH-Q10** Starting Axis: the axis the old Auto turned around, from the
   spine: Z for a spine up Y, Y for a spine along X or Z.
@@ -11412,7 +11413,7 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **DT-Q10** (answered 2026-12-04, research: the reference's first left drag on a fresh Extrude moves it 1:1) The first left drag now makes the extrusion and moves it with the pointer; a click alone still makes it in place.
 - **DT-Q11** (answered by v0.3 DT-21, built 2026-12-05: no limit, negatives allowed) DT-05 takes Depth past 100 %: Edge Bevel now takes Depth 0–1000 % (Chamfer's top) instead of 0–100 %, typed or dragged. Is there a real upper limit? *Provisional.*
 
-- **PF-12, Percent snapping on drags (approved departure, Jason 2026-12-14, from a tester video).** A percentage dragged with **Ctrl** held at the press lands on whole percents, with **Shift** on tens, at full pointer speed: FreeHaul drags (any button, Loop Slice's Position included) snap the value itself; the field scrub arrows snap the change, as they already do for other kinds. Distances and other values keep slow/fast (Ctrl a tenth on hauls; Shift ×10 and Option ×0.1 on scrubs). On a Mac trackpad, Cmd+Shift (the right-drag stand-in) does not snap. Provisional: the Loop Slice bar's own drag is unchanged (Ctrl there still snaps to the middle); off-handle tool drags that aren't hauls are unchanged; Shift doesn't speed up a distance haul (none did before).
+- **PF-12, Percent snapping on drags (approved departure, Jason 2026-12-14, from a tester video).** *Changed 2026-12-29 (Jason): Ctrl lands on multiples of 5 % instead of whole percents, on every percentage field and channel, and field scrubs snap the value, not the change.* A percentage dragged with **Ctrl** held at the press lands on whole percents, with **Shift** on tens, at full pointer speed: FreeHaul drags (any button, Loop Slice's Position included) snap the value itself; the field scrub arrows snap the change, as they already do for other kinds. Distances and other values keep slow/fast (Ctrl a tenth on hauls; Shift ×10 and Option ×0.1 on scrubs). On a Mac trackpad, Cmd+Shift (the right-drag stand-in) does not snap. Provisional: the Loop Slice bar's own drag is unchanged (Ctrl there still snaps to the middle); off-handle tool drags that aren't hauls are unchanged; Shift doesn't speed up a distance haul (none did before).
 
 ## Drag-tool parity v0.2 (spec v0.2 DT-03..15, branch drag-tool-parity-v02)
 

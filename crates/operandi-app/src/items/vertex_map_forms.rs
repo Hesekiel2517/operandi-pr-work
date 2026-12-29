@@ -163,7 +163,7 @@ fn color_init_rows(ui: &mut Ui, drafts: &mut VertexMapDrafts, kind: ColorKind) {
     ui.checkbox(&mut drafts.color_init, "Init Value");
     let off = unless(
         drafts.color_init,
-        "Turn on Init Value to give every point a color",
+        "Turn on Init Value to give points a color",
     );
     ui.gated_ui(off, |ui| {
         ui.horizontal(|ui| {
@@ -195,7 +195,7 @@ fn morph_init_row(ui: &mut Ui, drafts: &mut VertexMapDrafts, kind: MorphKind) {
     };
     ui.gated_ui(off, |ui| {
         ui.checkbox(init, "Init Value")
-            .on_hover_text("Start every point at its current position; off starts the map empty");
+            .on_hover_text("Start the selected points, or every point with nothing selected, at their current positions; off starts the map empty");
     });
 }
 
@@ -249,7 +249,7 @@ impl Operandi {
             ui.gated_ui(
                 crate::unavailable::unless(
                     drafts.init,
-                    "Turn on Init Value to give every point a value",
+                    "Turn on Init Value to give points a value",
                 ),
                 |ui| {
                     ui.horizontal(|ui| {

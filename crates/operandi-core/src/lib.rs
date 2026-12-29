@@ -178,7 +178,7 @@ pub use scene_items::{
     volume_write, weight_map_edit, weight_map_falloff, weight_map_math, weight_map_values,
 };
 #[allow(unused_imports)]
-pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};
+pub(crate) use scene_items::{identity_editor, new_map_points, splat_channels, volume_channels};
 mod typeop;
 pub use curve_edit::{AddGeometry, CurveEdit};
 pub use text::{TextJustification, TextLocation, TextOutput, TextParameters, TextSplit};

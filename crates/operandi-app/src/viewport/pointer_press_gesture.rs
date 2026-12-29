@@ -3,6 +3,7 @@
 //! (untangle batch 7).
 use super::pointer_press::Press;
 use super::*;
+use operandi_core::transform_repeat::DragPart;
 
 impl Operandi {
     /// What a left press that nothing claimed outright begins.
@@ -435,6 +436,10 @@ impl Operandi {
             if super::vertex_slide_drag::is_vertex_slide_handle(axis) {
                 self.vertex_slide_press(l);
             }
+            // FSD-01: with a falloff the drags add up to one total.
+            if modifiers.is_none() && self.editor.next_drag_adds_up(drag_part(l.tool, axis)) {
+                self.run(Command::ContinueTransformStep);
+            }
             // Jason, 2026-11-09: a second handle drag adjusts
             // the same bevel while the tool stays on (Drop ends
             // it); `BEVEL_REDRAG_STACKS` flips back to bevel-drag
@@ -562,6 +567,10 @@ impl Operandi {
             // view plane. HM-02: a Shift haul adds to the
             // continued drag where it is; the center stays.
             use operandi_core::CenterPress;
+            if !continues {
+                // FSD-20: a press off the handles keeps the drags so far.
+                self.editor.end_transform_total();
+            }
             if continues {
                 self.free_transform_drag(l.tool)
             } else if self.element_falloff().is_some() {
@@ -656,4 +665,17 @@ pub(super) fn ctrl_hauls_off_handle(tool: Tool) -> bool {
         tool,
         Tool::EdgeSlide | Tool::VertexSlide | Tool::EdgeExtend | Tool::VertexTear
     )
+}
+
+/// What a drag of handle `axis` changes with transform tool `tool`.
+fn drag_part(tool: Tool, axis: usize) -> DragPart {
+    // Transform's three arrows, rings and scale handles (`combined_handles`).
+    match (tool, axis) {
+        (Tool::Move | Tool::Transform, 0..3 | FREE_HANDLE) => DragPart::Move,
+        (Tool::Move | Tool::Transform, _) if is_plane_handle(axis) => DragPart::Move,
+        (Tool::Rotate, 0..3) | (Tool::Transform, 3..6) => DragPart::Turn,
+        (Tool::Scale, 0..=SCALE_UNIFORM_HANDLE) | (Tool::Transform, 6..9) => DragPart::Scale,
+        (Tool::Scale, _) if is_plane_handle(axis) => DragPart::Scale,
+        _ => DragPart::Other,
+    }
 }

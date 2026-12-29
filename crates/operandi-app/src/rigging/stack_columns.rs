@@ -17,14 +17,16 @@
 
 use super::stack_canvas::HEADER_H;
 use super::stack_feed::FeedPick;
-use super::stack_frames::{MESH_OUT, field_port, frame_banks_for, frame_geometry, mesh_port};
+use super::stack_frames::{MESH_OUT, field_port, mesh_port};
 use super::stack_ports::RigView;
 use crate::node_canvas::canvas::{BoxFrame, CanvasOutput};
 use crate::node_canvas::events::{CanvasEvent, WireDrop};
 use crate::node_canvas::model::{
-    Banks, BoxId, BoxLook, CanvasBox, CanvasModel, Display, Port, PortDrag, PortRef, Side, Wire,
+    Banks, CanvasBox, CanvasModel, Port, PortDrag, PortRef, Side, Wire,
 };
 use crate::node_canvas::port_icons::{card_colour, card_look};
+pub(super) use crate::nodes::schematic_banks::{COLUMNS, pin};
+use crate::nodes::schematic_banks::{column_at, columns_box, fit_room, frame_banks_for};
 use crate::*;
 use eframe::egui::{Pos2, Rect, pos2, vec2};
 use operandi_core::nodes::graph_model::PortType;
@@ -33,8 +35,6 @@ use operandi_core::schematic_layout::ADD;
 use operandi_core::stack_level::{self, MESH, RESULT, StackGraph};
 use operandi_core::stack_values;
 
-/// The columns' box on the canvas: no node of the stack has this key.
-pub(super) const COLUMNS: &str = "columns";
 /// The wires only the columns have: `col/<port>`.
 const COL_WIRE: &str = "col/";
 /// A go-in mark's side, and its middle's distance from the column's
@@ -125,12 +125,6 @@ pub(super) struct Columns {
     /// On screen: the box the columns are the two ends of, and the zoom.
     rect: Rect,
     zoom: f32,
-}
-
-/// The columns' box and the screen rectangle it's held to.
-pub(super) fn pin(panel: Rect) -> (BoxId, Rect) {
-    let inset = super::schematic_group_level::BAR_INSET;
-    (BoxId::new(COLUMNS), panel.shrink(inset))
 }
 
 /// `Locator pos.X`, for an end `(item, channel)`; a mesh by its name.
@@ -348,14 +342,7 @@ impl Columns {
     /// The column at screen point `p` (true: the left one), and its port
     /// on that row.
     pub(super) fn at(&self, p: Pos2) -> Option<(bool, Option<&ColumnPort>)> {
-        if !self.rect.contains(p) {
-            return None;
-        }
-        let [left, right] = self.banks.depth.map(|d| d * self.zoom);
-        let input = p.x <= self.rect.left() + left;
-        if !input && p.x < self.rect.right() - right {
-            return None;
-        }
+        let input = column_at(self.rect, &self.banks, self.zoom, p)?;
         let n = self.side(input).count();
         let half = self.banks.step * self.zoom / 2.;
         let mut rows = self.side(input).enumerate();
@@ -507,16 +494,10 @@ impl Columns {
         });
     }
 
-    /// The page area the nodes and the columns need, so Fit leaves the
-    /// nodes clear of the columns.
+    /// The page area the nodes and the columns need.
     fn fit_room(&self, model: &CanvasModel) -> Rect {
-        let nodes = model.page_bounds(|_| true);
-        if nodes.is_negative() {
-            return Rect::from_min_size(Pos2::ZERO, eframe::egui::Vec2::ZERO);
-        }
         let busiest = self.side(true).count().max(self.side(false).count());
-        let (rect, at) = frame_geometry(Pos2::ZERO, nodes.size(), &self.banks, busiest, false);
-        rect.translate(nodes.min - at)
+        fit_room(model.page_bounds(|_| true), &self.banks, busiest)
     }
 
     /// The columns as the canvas draws them: a frame with nothing but its
@@ -540,28 +521,7 @@ impl Columns {
                 ..Port::default()
             }
         };
-        CanvasBox {
-            id: BoxId::new(COLUMNS),
-            rect: [r.min.x, r.min.y, r.width(), r.height()],
-            ports: self.ports.iter().map(port).collect(),
-            hidden: false,
-            title: String::new(),
-            icon: None,
-            header_h: 0.,
-            look: BoxLook {
-                fill: Color32::TRANSPARENT,
-                outline: Color32::TRANSPARENT,
-                ..crate::node_canvas::schematic_look::frame_look(Color32::TRANSPARENT)
-            },
-            selected: false,
-            movable: false,
-            opens: false,
-            display: Display::Frame,
-            raised: false,
-            banks: Some(self.banks),
-            resize_min: None,
-            value_w: 0.,
-        }
+        columns_box(r, self.banks, self.ports.iter().map(port).collect())
     }
 
     /// Whether a wire from `a` may end on `b` in the tab: a column's port

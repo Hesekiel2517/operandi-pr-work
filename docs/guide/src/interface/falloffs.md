@@ -54,6 +54,16 @@ depends on the type.
 | **Show Vertex**, **Show Edge** | Tints the mesh by strength |
 | **Draw in View** | Lets you drag a new one |
 
+## Drag more than once
+
+With a **Linear** or **Radial** falloff on, dragging a **Move**, **Rotate**,
+**Scale** or **Transform** handle again carries on from your last drag. Drag
+back by the same amount and the mesh is back where it started. You can change
+the falloff in between.
+
+To start fresh from the mesh as it is now, click in empty space, change the
+selection or drop the tool. **Undo** takes back one drag at a time.
+
 ## Draw a custom falloff curve
 
 1. Set **Shape** to **Curve**. A graph appears: strength goes up, distance goes
