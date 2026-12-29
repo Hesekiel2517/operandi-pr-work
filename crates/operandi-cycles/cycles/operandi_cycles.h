@@ -83,7 +83,10 @@ extern "C" {
  * fire_blackbody. A volume with fire_core 0 renders as in v51. */
 /* v53 (hair render): OcMesh curve_* at its end (strands as Cycles hair)
  * and OcSurface.hair. A render without strands renders as in v52. */
-#define OC_ABI_VERSION 53
+/* v54 (render errors): OC_TEST_THROW_*. An error thrown on Cycles' render
+ * thread now ends the render with a message; before, it closed the app
+ * (patches/render-thread-errors.patch). Pictures are as in v53. */
+#define OC_ABI_VERSION 54
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
@@ -1083,6 +1086,10 @@ enum {
   OC_PAUSE = 1,  /* hold between sample batches until the command changes */
   OC_FINISH = 2, /* stop adding samples; denoise and deliver what is there */
   OC_CANCEL = 3, /* stop now; oc_render returns an error */
+  /* For tests only: throw once inside Cycles, on its own threads, as a
+   * failure there would. */
+  OC_TEST_THROW_PREPARING = 100, /* while Cycles takes in the scene */
+  OC_TEST_THROW_SAMPLING = 101,  /* once there are samples */
 };
 
 /* Lets the caller steer a render while it runs and watch it come in.

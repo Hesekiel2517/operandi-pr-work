@@ -36,3 +36,18 @@ kit lives in `examples/kits/snapshot_preview`.
 9. Close and reopen the scene with the kit still off: it opens, the
    Renderer is still the missing one, and saving keeps it. Turn the kit
    on again: the choice shows Snapshot Preview and F9 renders.
+10. Settings: with **Snapshot Preview** picked, the Shader Tree's top row
+    says **Snapshot Preview Renderer**, and a **Quality** tab sits after
+    **Settings**. In **Settings**, set **Shading Mode** to Normals:
+    **Ambient Light** greys out in place, and F9 shows a rainbow cube. Set
+    **Block Size** (Quality tab) to 16: F9 is blocky. Pick Cycles: the row
+    says **Render** again and the Quality tab is gone.
+11. Make the Properties panel short: the wheel over the tab names scrolls
+    them, and over the rows it scrolls the rows.
+12. Install and turn on `examples/kits/dot_render`, add a sphere, pick
+    **Dots** as the Render item's **Renderer** and press F9. The Render
+    window shows the sphere's points as dots. Raise **Dot Size**, set
+    **Look** to **Fade with Distance** and press F9 again: both show.
+13. Still with **Dots**, render a range of a few frames of a moving mesh and
+    drag another mesh meanwhile. The files follow the animation, and none
+    shows the drag.

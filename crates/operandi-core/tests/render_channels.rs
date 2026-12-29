@@ -300,6 +300,8 @@ fn moon(settings: serde_json::Value) -> kit_render::KitRenderer {
         env: Vec::new(),
         live: false,
         renderer_displacement: false,
+        command: None,
+        reads_snapshot: true,
     }
 }
 
@@ -346,5 +348,46 @@ fn a_kit_renderers_settings_key_too() {
     assert_eq!(read(&e.scene, "moon.fast/haze"), 0.);
     let names = animation::keyable_channels(&e.scene, key("x").item);
     assert!(names.iter().any(|n| n == "moon.fast/fog"), "{names:?}");
+    kit_render::set_kit_renderers(Vec::new());
+}
+
+/// A drop-down setting keys by its place in the list, text ones too, and
+/// steps; a number is held inside its limits.
+#[test]
+fn a_kit_renderers_choices_and_limits_key_too() {
+    let _turn = super::kit_renderers::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    kit_render::set_kit_renderers(vec![moon(serde_json::json!([
+        {"key": "mode", "label": "Mode", "type": "string", "default": "path",
+         "choices": ["path", {"value": "pt", "label": "Photon Tracing"}]},
+        {"key": "level", "label": "Level", "type": "int", "default": 4,
+         "choices": [{"value": 4, "label": "Low"}, {"value": 9, "label": "High"}]},
+        {"key": "rate", "label": "Rate", "type": "float", "default": 0.5, "choices": [0.5, 2.0, 4.0]},
+        {"key": "amount", "label": "Amount", "type": "float", "default": 0.5, "min": 0, "max": 1},
+    ]))]);
+    let mut e = editor();
+    e.scene.render.renderer = "moon.fast".into();
+    let get = |e: &Editor, name: &str| channels::get(&e.scene, RENDER, name).unwrap();
+    ok(
+        &mut e,
+        "operandi.key.set channels:layer:0:moon.fast/mode,layer:0:moon.fast/level,layer:0:moon.fast/rate",
+    );
+    ok(&mut e, "operandi.time.set frame:24");
+    ok(&mut e, "item.channel layer:0 name:moon.fast/mode value:pt");
+    ok(&mut e, "item.channel layer:0 name:moon.fast/rate value:4");
+    ok(
+        &mut e,
+        "item.channel layer:0 name:moon.fast/level value:High",
+    );
+    ok(&mut e, "operandi.time.set frame:12");
+    assert_eq!(get(&e, "moon.fast/mode"), "path");
+    assert_eq!(get(&e, "moon.fast/level"), "4");
+    assert_eq!(get(&e, "moon.fast/rate"), "0.5");
+    ok(&mut e, "operandi.time.set frame:24");
+    assert_eq!(get(&e, "moon.fast/mode"), "pt");
+    assert_eq!(get(&e, "moon.fast/level"), "9");
+    animation::write(&mut e.scene, &key("moon.fast/amount"), 1.7).unwrap();
+    assert_eq!(read(&e.scene, "moon.fast/amount"), 1.);
     kit_render::set_kit_renderers(Vec::new());
 }

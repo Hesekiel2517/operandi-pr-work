@@ -1,0 +1,92 @@
+//! A kit renderer's settings on the Render item (renderer_settings_ui.rs):
+//! its own tabs, drop-downs, greyed rows, units and the item's name.
+use crate::render_item_ui::{SETTINGS_TAB, TABS};
+use crate::render_item_ui_tests::{click, field_rects, renderer_panel};
+use crate::shading_panel::ShaderKey;
+use crate::*;
+use operandi_core::kit_render::{self, RendererSetting, SettingValue};
+
+const SETTINGS: &str = r#"[
+ {"key": "samples", "label": "Samples", "type": "int", "default": 16, "min": 1, "max": 64},
+ {"key": "mode", "label": "Mode", "type": "string", "default": "path", "tab": "Kernel",
+  "section": "Tracing", "choices": ["path", {"value": "pt", "label": "Photon Tracing"}]},
+ {"key": "photons", "label": "Photons", "type": "bool", "default": false, "tab": "Kernel",
+  "section": "Tracing", "enabled_by": {"key": "mode", "is": ["pt"]}},
+ {"key": "gamma", "label": "Gamma", "type": "float", "default": 0.5, "tab": "Preview",
+  "min": 0, "max": 1, "unit": "percent"}]"#;
+
+/// The panel with `fake.fast` picked, its settings [`SETTINGS`].
+fn panel() -> (Operandi, Context) {
+    let (mut a, ctx, mut renderer) = renderer_panel();
+    renderer.settings = serde_json::from_str::<Vec<RendererSetting>>(SETTINGS).unwrap();
+    kit_render::set_kit_renderers(vec![renderer]);
+    a.execute("operandi.render.renderer name:fake.fast");
+    (a, ctx)
+}
+
+fn stored(a: &Operandi, key: &str) -> Option<SettingValue> {
+    let settings = &a.editor.scene.render.renderer_settings;
+    settings.get("fake.fast")?.get(key).cloned()
+}
+
+#[test]
+fn a_kit_renderer_s_tabs_come_after_settings_and_go_with_it() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let (mut a, ctx) = panel();
+    // A tab the Render item already has takes the renderer's name.
+    let tabs = a.property_tabs();
+    assert_eq!(tabs[..4], ["Frame", SETTINGS_TAB, "Kernel", "Fast Preview"]);
+    assert_eq!(tabs[4..], TABS[2..]);
+    let rects = field_rects(&mut a, &ctx);
+    assert!(rects.contains_key("Samples") && !rects.contains_key("Mode"));
+    a.properties_tab = "Kernel".into();
+    let rects = field_rects(&mut a, &ctx);
+    assert!(rects.contains_key("Mode") && !rects.contains_key("Samples"));
+    a.properties_tab = "Fast Preview".into();
+    assert!(field_rects(&mut a, &ctx).contains_key("Gamma"));
+    a.properties_tab = "Preview".into();
+    assert!(field_rects(&mut a, &ctx).contains_key("Convergence Target"));
+    // Back to Cycles: its tabs go, and a shown one gives way to the first.
+    a.properties_tab = "Kernel".into();
+    a.execute("operandi.render.renderer name:cycles");
+    assert_eq!(a.property_tabs(), TABS);
+    assert!(field_rects(&mut a, &ctx).contains_key("Frame Width"));
+    kit_render::set_kit_renderers(Vec::new());
+}
+
+#[test]
+fn a_greyed_out_row_stays_in_place_and_takes_no_clicks() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let (mut a, ctx) = panel();
+    a.properties_tab = "Kernel".into();
+    let grey = field_rects(&mut a, &ctx)["Photons"];
+    click(&mut a, &ctx, grey.center());
+    assert_eq!(stored(&a, "photons"), None);
+    a.execute("operandi.render.rendererSetting key:mode value:pt");
+    let live = field_rects(&mut a, &ctx)["Photons"];
+    assert_eq!(live, grey, "rows never move (UIC-92)");
+    click(&mut a, &ctx, live.center());
+    kit_render::set_kit_renderers(Vec::new());
+    assert_eq!(stored(&a, "photons"), Some(SettingValue::Bool(true)));
+}
+
+#[test]
+fn the_render_row_is_named_after_the_kit_renderer() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let (mut a, _ctx) = panel();
+    let name = |a: &Operandi| {
+        let rows = a.shading_tree_rows();
+        let row = rows.iter().find(|r| r.key == ShaderKey::Section("Render"));
+        row.unwrap().name.clone()
+    };
+    assert_eq!(name(&a), "Fast Renderer");
+    a.run(Command::Undo);
+    assert_eq!(name(&a), "Render");
+    kit_render::set_kit_renderers(Vec::new());
+}

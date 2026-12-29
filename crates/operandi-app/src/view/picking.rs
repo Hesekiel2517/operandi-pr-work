@@ -1988,7 +1988,15 @@ impl Surface {
             (world - forward * front, forward)
         };
         let depth = (world - o).dot(d);
-        let tolerance = 1e-5_f64.max(depth.abs() * 1e-6);
+        // Orthographic rays start a kilometre out whatever the zoom, so
+        // there the view and the point's own size set it instead: a
+        // millionth of the ray let points show through a 1 mm wall.
+        let span = if camera.view == crate::camera::View::Perspective {
+            depth.abs()
+        } else {
+            camera.distance.max(world.abs().max_element())
+        };
+        let tolerance = 1e-5_f64.max(span * 1e-6);
         self.query_in(o, d, only)
             .0
             .is_none_or(|(item, face, t)| own == Some((item, face)) || t + tolerance >= depth)

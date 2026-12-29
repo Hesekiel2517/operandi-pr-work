@@ -9,7 +9,7 @@
 //! edit the panel's rows make.
 //!
 //! A kit renderer's own settings are channels too, named `<renderer id>/
-//! <key>` and typed as the renderer declares them ([`kit_setting`]). They
+//! <key>` and typed as the renderer declares them (kits/renderer_channels.rs). They
 //! exist while their kit is on.
 //!
 //! Renderer (a name) and Dicing Camera (an item) aren't numbers, so they
@@ -18,7 +18,6 @@
 //! Channel names are Operandi's own (provisional, as in channels.rs).
 use crate::animation::ChannelKey;
 use crate::channels::{Channel, ChannelType, ChannelValue, Target};
-use crate::kit_render::{self, RendererSetting, SettingKind, SettingValue};
 use crate::layer_channels::RENDER_ITEM_KEY;
 use crate::post_effects::{
     INTENSITY_LIMIT, LENGTH_RANGE, MAX_THRESHOLD, RADIUS_RANGE, STREAK_CHOICES,
@@ -40,7 +39,10 @@ fn is_render_item(_: &Scene, target: Target) -> bool {
 }
 
 /// The command that makes `change` to the scene's render settings.
-fn edit(scene: &Scene, change: impl FnOnce(&mut RenderSettings) -> Result<()>) -> Result<Command> {
+pub(crate) fn edit(
+    scene: &Scene,
+    change: impl FnOnce(&mut RenderSettings) -> Result<()>,
+) -> Result<Command> {
     let mut render = scene.render.clone();
     change(&mut render)?;
     Ok(Command::SetRenderSettings(render))
@@ -343,59 +345,12 @@ pub(crate) fn in_range(base: &str, value: f64) -> f64 {
 
 // ------------------------------------------------------------ kit renderers
 
-/// The channel of a kit renderer's setting.
-pub fn kit_channel(renderer: &str, setting: &RendererSetting) -> String {
-    format!("{renderer}/{}", setting.key)
-}
-
-/// The kit renderer setting channel `name` is, with its renderer's id.
-pub(crate) fn kit_setting(name: &str) -> Option<(String, RendererSetting)> {
-    let (id, key) = name.split_once('/')?;
-    let renderer = kit_render::renderer(id)?;
-    let setting = renderer.setting(key)?.clone();
-    Some((renderer.id, setting))
-}
-
-/// Whether a setting's channel can hold keys: not text, and with a key
-/// that commands can name in a list of channels.
-pub fn kit_keyable(setting: &RendererSetting) -> bool {
-    setting.kind != SettingKind::String
-        && !setting
-            .key
-            .contains(|c: char| c.is_whitespace() || c == ',' || c == '"')
-}
-
-/// The scene renderer's settings as channel names.
-pub fn kit_names(scene: &Scene) -> Vec<String> {
-    kit_render::renderer(&scene.render.renderer).map_or_else(Vec::new, |r| {
-        r.settings.iter().map(|s| kit_channel(&r.id, s)).collect()
-    })
-}
-
-pub(crate) fn kit_read(scene: &Scene, name: &str) -> Option<f64> {
-    let (id, setting) = kit_setting(name)?;
-    kit_render::setting_value(&scene.render, &id, &setting).number()
-}
-
-pub(crate) fn kit_write(scene: &mut Scene, name: &str, value: f64) -> Result<()> {
-    let (id, setting) = kit_setting(name).ok_or("No such renderer setting")?;
-    let value = match setting.kind {
-        // On from halfway, as every on/off channel poses.
-        SettingKind::Bool => SettingValue::Bool(value >= 0.5),
-        _ => SettingValue::Float(value),
-    };
-    kit_render::set_setting_value(&mut scene.render, &id, &setting, &value)
-}
-
 /// `item.channel layer:0 name:<renderer>/<key> value:?`.
 pub(crate) fn channel_get(target: Target, scene: &Scene, name: &str) -> Option<Result<String>> {
     if target != Target::Layer(RENDER_LAYER) {
         return None;
     }
-    let (id, setting) = kit_setting(name)?;
-    Some(Ok(
-        kit_render::setting_value(&scene.render, &id, &setting).to_string()
-    ))
+    scene.renderer_setting_text(name).map(Ok)
 }
 
 /// `item.channel layer:0 name:<renderer>/<key> value:<v>`.
@@ -408,13 +363,7 @@ pub(crate) fn channel_command(
     if target != Target::Layer(RENDER_LAYER) {
         return None;
     }
-    let (id, setting) = kit_setting(name)?;
-    let Some(typed) = setting.parse(value) else {
-        return Some(Err(format!("{name} takes {}", setting.kind.describe())));
-    };
-    Some(edit(scene, |r| {
-        kit_render::set_setting_value(r, &id, &setting, &typed)
-    }))
+    scene.renderer_setting_command(name, value)
 }
 
 // ------------------------------------------------------------ defaults, files
@@ -436,8 +385,8 @@ pub(crate) fn default_value(scene: &Scene, key: &ChannelKey) -> Option<f64> {
     if key.item != RENDER_ITEM_KEY || !is_setting(scene, name) {
         return None;
     }
-    if let Some((_, setting)) = kit_setting(name) {
-        return setting.default.number();
+    if name.contains('/') {
+        return scene.renderer_setting_default(name);
     }
     let fresh = Scene {
         render: RenderSettings::new_scene(),

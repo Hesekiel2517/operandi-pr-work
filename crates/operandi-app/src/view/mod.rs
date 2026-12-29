@@ -90,6 +90,8 @@ pub(crate) mod ring_depth_tests;
 pub(crate) mod rotate_ring_tests;
 pub(crate) mod selection_normals;
 pub(crate) mod slice_view;
+#[cfg(test)]
+mod small_object_zoom_tests;
 pub(crate) mod snap_kinds;
 #[cfg(test)]
 pub(crate) mod snap_mesh_stack_tests;

@@ -11,7 +11,7 @@
 //!
 //! With a kit's live renderer chosen in the Render item (Storm, or another
 //! Hydra renderer), the Preview draws with that instead (preview_kit.rs).
-use crate::camera::View;
+use crate::camera::{View, zoomed_distance};
 use crate::input::NavigationKind;
 use crate::preview::{
     self, Effect, Elapsed, Lut, Options, Request, Saved, Shading, Status, StatusClick, Threads,
@@ -456,7 +456,7 @@ fn navigate(camera: &mut Camera, kind: NavigationKind, delta: Vec2, height: f32,
             camera.target += (-right * delta.x as f64 + up * delta.y as f64) * camera.distance
                 / (height.max(1.0) as f64 * camera.lens);
         }
-        NavigationKind::Zoom => camera.distance = (camera.distance * zoom).clamp(0.03, 1e7),
+        NavigationKind::Zoom => camera.distance = zoomed_distance(camera.distance, zoom),
         NavigationKind::Orbit => camera.orbit_by(delta.x as f64, delta.y as f64),
         NavigationKind::Look => camera.look_around(delta.x as f64, delta.y as f64),
         // The Preview window keeps its three gestures.
@@ -1635,7 +1635,7 @@ impl Operandi {
 
     fn preview_zoom(&mut self, factor: f64) {
         if let Some(camera) = self.preview_nav_camera() {
-            camera.distance = (camera.distance * factor).clamp(0.03, 1e7);
+            camera.distance = zoomed_distance(camera.distance, factor);
         }
     }
 

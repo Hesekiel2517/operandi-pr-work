@@ -27,6 +27,8 @@ fn renderer(dir: &Path, helper: PathBuf) -> KitRenderer {
         kit_dir: dir.to_path_buf(),
         label: "Stand-in".into(),
         outputs: vec!["combined".into()],
+        command: None,
+        reads_snapshot: true,
         helper: Some(helper),
         timeout: Duration::from_secs(60),
         cancel_grace: Duration::from_secs(2),

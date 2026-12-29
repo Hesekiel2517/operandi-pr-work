@@ -23,7 +23,7 @@
 //! Saved with the scene (native version 73). Every change is one undo
 //! step; picking the group the table shows is view state.
 use crate::channels::Target;
-use crate::render::render_channels::{self, RENDER_LAYER};
+use crate::render::render_channels::RENDER_LAYER;
 use crate::{Command, Editor, Result, Scene};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -2116,7 +2116,7 @@ pub fn channel_names(scene: &Scene, target: Target) -> Vec<String> {
                 .iter()
                 .map(|s| (*s).to_owned()),
         ),
-        Target::Layer(RENDER_LAYER) => out.extend(render_channels::kit_names(scene)),
+        Target::Layer(RENDER_LAYER) => out.extend(scene.renderer_setting_names()),
         Target::Layer(_) => {
             for f in crate::channels::layer_fields(scene, target) {
                 if !out.contains(&f) {

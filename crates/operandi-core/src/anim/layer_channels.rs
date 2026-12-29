@@ -101,18 +101,15 @@ fn table_value(value: ChannelValue, part: Option<usize>) -> Option<f64> {
     }
 }
 
-/// The kit renderer setting that the Render item's channel `name` is.
-fn renderer_setting(id: NodeId, name: &str) -> Option<crate::kit_render::RendererSetting> {
-    (id == RENDER_LAYER)
-        .then(|| render_channels::kit_setting(name))
-        .flatten()
-        .map(|(_, setting)| setting)
+/// Whether layer `id`'s channel `name` is a kit renderer's setting.
+fn is_renderer_setting(scene: &Scene, id: NodeId, name: &str) -> bool {
+    id == RENDER_LAYER && scene.has_renderer_setting(name)
 }
 
 /// The value layer `id`'s channel `name` holds now.
 pub fn read(scene: &Scene, id: NodeId, name: &str) -> Option<f64> {
-    if renderer_setting(id, name).is_some() {
-        return render_channels::kit_read(scene, name);
+    if is_renderer_setting(scene, id, name) {
+        return scene.renderer_setting_number(name);
     }
     let (base, part) = split(name);
     let target = Target::Layer(id);
@@ -129,8 +126,8 @@ pub fn read(scene: &Scene, id: NodeId, name: &str) -> Option<f64> {
 /// Whether layer `id`'s channel `name` can hold keys: a number, on/off,
 /// choice or colour component whose setter posing can apply.
 pub fn keyable(scene: &Scene, id: NodeId, name: &str) -> bool {
-    if let Some(setting) = renderer_setting(id, name) {
-        return render_channels::kit_keyable(&setting);
+    if is_renderer_setting(scene, id, name) {
+        return scene.renderer_setting_keyable(name);
     }
     let (base, part) = split(name);
     let target = Target::Layer(id);
@@ -152,8 +149,8 @@ pub fn keyable(scene: &Scene, id: NodeId, name: &str) -> bool {
 
 /// Choice and on/off channels step (TK-14).
 pub fn is_stepped(scene: &Scene, id: NodeId, name: &str) -> bool {
-    if let Some(setting) = renderer_setting(id, name) {
-        return setting.kind != crate::kit_render::SettingKind::Float;
+    if is_renderer_setting(scene, id, name) {
+        return scene.renderer_setting_steps(name);
     }
     let (base, _) = split(name);
     if let Some(c) = channels::find(scene, Target::Layer(id), base) {
@@ -185,7 +182,7 @@ pub fn names(scene: &Scene, id: NodeId) -> Vec<String> {
         }
     }
     if id == RENDER_LAYER {
-        out.extend(render_channels::kit_names(scene));
+        out.extend(scene.renderer_setting_names());
     }
     if let Some(mut n) = node(scene, id) {
         for (label, c) in n.channels() {
@@ -219,8 +216,8 @@ pub fn write(scene: &mut Scene, id: NodeId, name: &str, value: f64) -> Result<()
     if !value.is_finite() {
         return Err("Not a number".into());
     }
-    if renderer_setting(id, name).is_some() {
-        return render_channels::kit_write(scene, name, value);
+    if is_renderer_setting(scene, id, name) {
+        return scene.set_renderer_setting_number(name, value);
     }
     let (base, part) = split(name);
     let target = Target::Layer(id);

@@ -3102,6 +3102,7 @@ impl Operandi {
         self.camera.distance = self
             .units_preferences
             .fit_distance((hi - lo).length(), w, h)
+            .max(camera::MIN_DISTANCE)
             * lens;
         // A framed view is back at a normal distance: the fixed near clip.
         self.camera.near_depth = f64::INFINITY;
@@ -4083,6 +4084,8 @@ impl Operandi {
 
 impl eframe::App for Operandi {
     fn on_exit(&mut self) {
+        // Renders start winding down while everything below is saved.
+        operandi_cycles::quit::stop_renders(std::time::Duration::ZERO);
         self.main_window
             .save(&self.environment.paths().main_window());
         // A quit during a camera drag keeps the view (persist_layout waits
@@ -4108,6 +4111,7 @@ impl eframe::App for Operandi {
         // (update_install.rs); everything above is saved by now.
         self.install_update_on_exit();
         files::out_of_memory::disarm();
+        graphics::leave_now::after_renders_stop();
     }
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
         self.input_preferences.options.adjust_input(input);

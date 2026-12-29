@@ -26,6 +26,9 @@ pub(crate) mod pass_list_ui;
 #[cfg(test)]
 pub(crate) mod pass_list_ui_tests;
 pub(crate) mod post_effects_ui;
+pub(crate) mod render_by_command;
+#[cfg(all(test, feature = "python"))]
+pub(crate) mod render_by_command_tests;
 pub(crate) mod render_finish;
 pub(crate) mod render_item_cycles_ui;
 pub(crate) mod render_item_fast_gi_ui;
@@ -94,6 +97,9 @@ pub(crate) mod render_texture_bakes;
 #[cfg(test)]
 pub(crate) mod render_texture_bakes_tests;
 pub(crate) mod render_ui;
+pub(crate) mod renderer_settings_ui;
+#[cfg(test)]
+pub(crate) mod renderer_settings_ui_tests;
 pub(crate) mod shots_ui;
 #[cfg(test)]
 pub(crate) mod smoke_render_tests;
