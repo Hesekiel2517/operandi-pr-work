@@ -3,7 +3,7 @@
 //! middle (EBK-10..13, issue #2838). Only the points inside the corner
 //! moved: No Mitering still has the old surface, in the same layout.
 //! The measured cases themselves are in `edge_bevel_corner_measured.rs`.
-use glam::DVec3;
+use glam::{DVec2, DVec3};
 use operandi_core::*;
 
 const INSET: f64 = 0.1;
@@ -234,6 +234,179 @@ fn depth_zero_leaves_the_corner_flat() {
         assert!(inside.len() > 3);
         for p in inside {
             assert!((p.element_sum() - level).abs() < 1e-9, "{rows}: {p}");
+        }
+    }
+}
+
+/// A box corner at (1, 1, 1) with the top (y = 1) in one piece, or split by
+/// lines from that corner to `far` points on the top's back side. One side
+/// leans, so the top's corner isn't square.
+fn box_split_to(far: &[DVec3]) -> Mesh {
+    // Bottom 0..4, top 4..8; the corner is 6. The z side leans.
+    let mut points = vec![
+        DVec3::new(-1., -1., -1.),
+        DVec3::new(1., -1., -1.),
+        DVec3::new(1., -1., 1.),
+        DVec3::new(-1., -1., 1.4),
+        DVec3::new(-1., 1., -1.),
+        DVec3::new(1., 1., -1.),
+        DVec3::new(1., 1., 1.),
+        DVec3::new(-1., 1., 1.4),
+    ];
+    // Around the top from the corner: the corner's x neighbor, the far
+    // sides with the split points on them, its z neighbor.
+    let mut around = vec![5];
+    let mut back = vec![5];
+    for &p in far {
+        points.push(p);
+        let id = points.len() as u32 - 1;
+        around.push(id);
+        back.push(id);
+    }
+    around.extend([4, 7]);
+    let mut polygons = vec![
+        vec![0, 1, 2, 3],
+        vec![1, 5, 6, 2],
+        vec![2, 6, 7, 3],
+        vec![3, 7, 4, 0],
+    ];
+    let mut wall = vec![1, 0, 4];
+    wall.extend(back.iter().rev());
+    polygons.push(wall);
+    // One top polygon per gap between split lines.
+    let mut start = 0;
+    for end in (1..=far.len()).chain([around.len() - 1]) {
+        let mut top = vec![6];
+        top.extend(&around[start..=end]);
+        polygons.push(top);
+        start = end;
+    }
+    mesh_of(points, polygons)
+}
+
+/// The three edges of the box corner, not the split lines.
+const BOX_EDGES: [(u32, u32); 3] = [(5, 6), (6, 7), (2, 6)];
+
+fn split_line() -> DVec3 {
+    DVec3::new(0.2, 1., -1.)
+}
+
+/// EBK-15: an unselected edge that only splits a flat side changes nothing.
+#[test]
+fn a_split_side_gives_the_same_corner_as_a_whole_one() {
+    let (whole, split) = (box_split_to(&[]), box_split_to(&[split_line()]));
+    for corner in [CornerPattern::Balanced, CornerPattern::Patch] {
+        for rows in 1..=7 {
+            let settings = settings(rows, false, corner);
+            let a = bevel(&whole, &BOX_EDGES, &settings);
+            let b = bevel(&split, &BOX_EDGES, &settings);
+            let what = format!("{corner:?}, {rows} segments");
+            assert_eq!(b.vertices.len(), a.vertices.len() + 1, "{what}");
+            assert_eq!(b.faces.len(), a.faces.len() + 1, "{what}");
+            for p in b.vertices.iter() {
+                let same = a.vertices.iter().any(|q| p.distance(*q) < 1e-9);
+                assert!(same || *p == split_line(), "{what}: {p} is new");
+            }
+        }
+    }
+}
+
+/// Where the split line ends at the bevel.
+fn split_end(out: &Mesh) -> DVec3 {
+    let far = out.vertices.iter().position(|p| *p == split_line());
+    let far = far.unwrap() as u32;
+    let others = out.edges().into_iter().filter_map(|(a, b)| match far {
+        f if f == a => Some(b),
+        f if f == b => Some(a),
+        _ => None,
+    });
+    let mut ends: Vec<DVec3> = others.map(|o| out.vertices[o as usize]).collect();
+    ends.retain(|p| p.z > 0.);
+    assert_eq!(ends.len(), 1, "{ends:?}");
+    ends[0]
+}
+
+fn on_its_line(p: DVec3) -> bool {
+    let line = (split_line() - DVec3::ONE).normalize();
+    (p - DVec3::ONE).cross(line).length() < 1e-9 && (p.distance(DVec3::ONE) - INSET).abs() < 1e-9
+}
+
+/// The point still slides the Inset along the split line everywhere the
+/// unsplit corner wasn't measured, and where only two strips meet (EB-CB-02).
+#[test]
+fn other_split_corners_stay_as_they_were() {
+    let split = box_split_to(&[split_line()]);
+    let default = settings(4, false, CornerPattern::Balanced);
+    assert!(!on_its_line(split_end(&bevel(
+        &split, &BOX_EDGES, &default
+    ))));
+
+    let two = bevel(&split, &[(5, 6), (6, 7)], &default);
+    assert!(on_its_line(split_end(&two)), "two strips");
+
+    for corner in [CornerPattern::NoMitering, CornerPattern::Pinch] {
+        let out = bevel(&split, &BOX_EDGES, &settings(4, false, corner));
+        assert!(on_its_line(split_end(&out)), "{corner:?}");
+    }
+
+    let mut square = default.clone();
+    square.options.shape = EdgeBevelShape::Square;
+    let out = bevel(&split, &BOX_EDGES, &square);
+    assert!(on_its_line(split_end(&out)), "Square");
+
+    let lines = box_split_to(&[split_line(), DVec3::new(-0.6, 1., -1.)]);
+    let out = bevel(&lines, &BOX_EDGES, &default);
+    assert!(on_its_line(split_end(&out)), "two split lines");
+}
+
+/// The point that leaves the split line takes the UV of where it now lies.
+#[test]
+fn the_moved_point_keeps_the_uvs_in_place() {
+    let mut split = box_split_to(&[split_line()]);
+    let flat = |p: DVec3| DVec2::new(p.x, p.z);
+    let points = &split.vertices;
+    let uvs_of = |f: &Face| {
+        let corners = f.vertices.iter();
+        corners.map(|&v| Some(flat(points[v as usize]))).collect()
+    };
+    let uvs: Vec<Vec<Option<DVec2>>> = split.faces.iter().map(uvs_of).collect();
+    split.uv_maps.insert("Texture".into(), uvs);
+    for chamfer in [false, true] {
+        let settings = settings(4, chamfer, CornerPattern::Balanced);
+        let out = bevel(&split, &BOX_EDGES, &settings);
+        let mut top = 0;
+        for (f, uvs) in out.faces.iter().zip(out.uv_maps["Texture"].iter()) {
+            let at = |v: &u32| out.vertices[*v as usize];
+            if !f.vertices.iter().all(|v| (at(v).y - 1.).abs() < 1e-9) {
+                continue;
+            }
+            top += 1;
+            for (v, uv) in f.vertices.iter().zip(uvs) {
+                let p = at(v);
+                let uv = uv.unwrap_or_else(|| panic!("{p} has no UV, chamfer {chamfer}"));
+                assert!(uv.distance(flat(p)) < 1e-9, "{p} has {uv}");
+            }
+        }
+        assert_eq!(top, 2, "the top's two polygons");
+    }
+}
+
+/// Every new point gets its weight, also on the strips' rows and inside the
+/// corner, with the side whole or split.
+#[test]
+fn the_corner_keeps_the_point_weights() {
+    for lines in [&[][..], &[split_line()][..]] {
+        let mut m = box_split_to(lines);
+        let weights = (0..m.vertices.len() as u32).map(|v| (v, 0.5)).collect();
+        m.attributes.point_weights.insert("Weight".into(), weights);
+        for chamfer in [false, true] {
+            let settings = settings(4, chamfer, CornerPattern::Balanced);
+            let out = bevel(&m, &BOX_EDGES, &settings);
+            let weights = &out.attributes.point_weights["Weight"];
+            let missing: Vec<u32> = (0..out.vertices.len() as u32)
+                .filter(|v| weights.get(v).is_none_or(|w| (w - 0.5).abs() > 1e-9))
+                .collect();
+            assert!(missing.is_empty(), "chamfer {chamfer}: {missing:?}");
         }
     }
 }
