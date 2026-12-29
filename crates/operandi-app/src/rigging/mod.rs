@@ -15,6 +15,7 @@ mod compact_name_tests;
 pub(crate) mod graph_edit_history_tests;
 pub(crate) mod influence_dialog_ui;
 pub(crate) mod material_canvas;
+mod material_values;
 pub(crate) mod muscle_live_ui;
 pub(crate) mod node_icons;
 #[cfg(test)]

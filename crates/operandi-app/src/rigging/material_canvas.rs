@@ -1,21 +1,26 @@
 //! A Node Material's graph on the shared Schematic level (node graph plan
 //! 3.6 step 2, #2548; spec page 05 section 3, NG-311): draws what
 //! `nodes/material_level.rs` reads, selects on it and goes into its groups.
-//! It is view only for now: edits come with the next steps.
+//! Its values edit in the nodes and in the side panel
+//! (`material_values.rs`) and its nodes move (NG-311d); wires come with the
+//! next step.
+use super::material_values::{self, Edits};
 use super::schematic_canvas::{PresetNav, rig_style};
 use crate::Operandi;
-use crate::node_canvas::canvas::CanvasInput;
-use crate::node_canvas::events::CanvasEvent;
+use crate::node_canvas::canvas::{BoxFrame, CanvasInput};
+use crate::node_canvas::events::{CanvasEvent, MoveEnd};
 use crate::nodes::material_level::{
-    VIEW_ONLY, address, blender_scope, inside, port_name, step_into, used,
+    ENDS_STAY, VALUES_ONLY, VIEW_ONLY, address, blender_scope, closed_sizes, inside, step_into,
 };
 use crate::nodes::node_material_ui::node_values;
 use crate::nodes::schematic_level::{FitWords, level_style};
 use crate::theme;
 use eframe::egui::{self, Ui};
-use operandi_core::nodes::graph_model::{Direction, Node, PortRef};
-use operandi_core::nodes::mtlx_graph::GraphLevel;
-use operandi_core::shader_tree::NodeKind;
+use operandi_core::Command;
+use operandi_core::materialx::source::NodeAt;
+use operandi_core::nodes::graph_layer_edit::{Gesture, GraphEdit};
+use operandi_core::nodes::mtlx_graph::{self, GraphLevel, to_mtlx_place};
+use operandi_core::shader_tree::{NodeKind, ShaderTreeEdit};
 use std::sync::Arc;
 
 /// The side panel's width when first shown, in points.
@@ -26,58 +31,6 @@ const FIT_WORDS: FitWords = FitWords {
     select_first: "Select a node first",
     fit_selected: "Fit Selected: frame the selected nodes (Frame Selection)",
 };
-
-/// One input's line in the side panel.
-fn input_line(level: &GraphLevel, n: &Node, name: &str) -> String {
-    let mut from: Vec<String> = Vec::new();
-    for w in level.graph.wires.iter() {
-        if w.to.node == n.key && w.to.port == name {
-            let source = level.graph.node(&w.from.node);
-            let label = source.map_or_else(|| w.from.node.to_string(), |s| s.label.clone());
-            from.push(format!(
-                "{} ← {label}.{}",
-                port_name(&w.to),
-                port_name(&w.from)
-            ));
-        }
-    }
-    if !from.is_empty() {
-        return from.join("\n");
-    }
-    let value = level.values.get(&PortRef::new(n.key.clone(), name));
-    let text = value.map_or("not set", |v| v.text.as_str());
-    match value.and_then(|v| v.colorspace.as_deref()) {
-        Some(space) => format!("{name}: {text} ({space})"),
-        None => format!("{name}: {text}"),
-    }
-}
-
-/// The side panel on one selected node of a MaterialX graph: its inputs in
-/// use, then those left at their default.
-fn values(ui: &mut Ui, level: &GraphLevel, n: &Node) {
-    ui.strong(&n.label);
-    if let Some(detail) = &n.detail {
-        ui.weak(detail);
-    }
-    if let Some(why) = level.broken.get(&n.key) {
-        ui.colored_label(theme::error(), why);
-    }
-    ui.separator();
-    let inputs = n.ports.iter().filter(|p| p.direction == Direction::Input);
-    let (shown, defaults): (Vec<_>, Vec<_>) = inputs.partition(|p| used(level, n, &p.name));
-    for p in shown {
-        ui.label(input_line(level, n, &p.name));
-    }
-    if defaults.is_empty() {
-        return;
-    }
-    ui.add_space(6.);
-    ui.strong("Defaults")
-        .on_hover_text("Inputs this graph leaves at the node's own value");
-    for p in defaults {
-        ui.weak(input_line(level, n, &p.name));
-    }
-}
 
 /// Why the graph doesn't render, one line each.
 fn problem_lines(ui: &mut Ui, level: &GraphLevel) {
@@ -96,15 +49,18 @@ impl Operandi {
                 return;
             }
         };
-        self.material_values_panel(ui, &level);
+        let mut edits = Edits::new();
+        self.material_values_panel(ui, &level, &mut edits);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
-            .show_inside(ui, |ui| self.material_canvas(ui, &level));
+            .show_inside(ui, |ui| self.material_canvas(ui, &level, &mut edits));
+        self.material_values_edit(&level, edits);
+        self.material_release_held(ui);
     }
 
     /// The panel on the right: the graph's name and state, and the selected
     /// node's values.
-    fn material_values_panel(&mut self, ui: &mut Ui, level: &GraphLevel) {
+    fn material_values_panel(&mut self, ui: &mut Ui, level: &GraphLevel, edits: &mut Edits) {
         let id = self.schematic_salt("node-graph-values");
         let w = &self.graph_window;
         let tree = &self.editor.scene.shader_tree;
@@ -126,14 +82,16 @@ impl Operandi {
             .resizable(true)
             .show_inside(ui, |ui| {
                 ui.strong(&level.name);
-                ui.weak(level.read_only.as_deref().unwrap_or(VIEW_ONLY));
+                ui.weak(level.read_only.as_deref().unwrap_or(VALUES_ONLY));
                 problem_lines(ui, level);
                 ui.separator();
                 egui::ScrollArea::vertical().show(ui, |ui| match node {
                     _ if selected.len() > 1 => {
                         ui.weak(format!("{} nodes selected", selected.len()));
                     }
-                    Some(n) if graph.materialx.is_some() => values(ui, level, n),
+                    Some(n) if graph.materialx.is_some() => {
+                        material_values::panel(ui, level, n, w.level.held.as_ref(), edits);
+                    }
                     // A Blender-style node also has settings, ramps and
                     // pictures; with no node, the graph's exposed inputs.
                     n => {
@@ -146,9 +104,11 @@ impl Operandi {
             });
     }
 
-    fn material_canvas(&mut self, ui: &mut Ui, level: &Arc<GraphLevel>) {
+    fn material_canvas(&mut self, ui: &mut Ui, level: &Arc<GraphLevel>, edits: &mut Edits) {
         let mut style = level_style(rig_style(ui), self.wire_spread_of());
-        style.locked_drag = Some(VIEW_ONLY);
+        style.group_moves = true;
+        let editable = level.read_only.is_none();
+        style.locked_drag = Some(if editable { ENDS_STAY } else { VIEW_ONLY });
         let tool = self
             .graph_window
             .level
@@ -156,6 +116,7 @@ impl Operandi {
             .tool(self.ui_preferences.graph_lasso);
         self.graph_window.level_view_in();
         let model = self.graph_window.level.model(level);
+        let fields = self.graph_window.level.fields();
         let shell = &mut self.graph_window.level.shell;
         let input = CanvasInput {
             model: &model,
@@ -166,7 +127,9 @@ impl Operandi {
             outside_wire: None,
             pinned: None,
         };
-        let out = shell.show(ui, &input, &mut |_, _| {});
+        let mut extras =
+            |ui: &mut Ui, f: BoxFrame| material_values::show_fields(ui, &f, &fields, edits);
+        let out = shell.show(ui, &input, &mut extras);
         self.graph_window.level_view_out();
         for event in out.events {
             if let Some(event) = self.graph_window.level.shell.take_selection(event) {
@@ -192,16 +155,72 @@ impl Operandi {
                     self.material_refuse();
                 }
             }
+            CanvasEvent::MovedWith { boxes, end } => {
+                let boxes = boxes.into_iter().filter(|_| end == MoveEnd::Finished);
+                self.graph_window.level.moved_with = boxes.map(|(id, _, to)| (id.0, to)).collect();
+            }
+            CanvasEvent::MoveEnded { id, from, to, end } => {
+                let mut moved = std::mem::take(&mut self.graph_window.level.moved_with);
+                if end == MoveEnd::Finished && from != to {
+                    moved.push((id.0, to));
+                    self.material_move(&moved);
+                }
+            }
             CanvasEvent::Refused(why) => self.status = why,
             _ => {}
         }
+    }
+
+    /// Nodes let go at new places (NG-311d), one undo step. Every node of
+    /// the level gets the place it's drawn at and its width, so that the
+    /// graph is saved as it looks and only a node that grows later makes
+    /// room.
+    fn material_move(&mut self, moved: &[(String, [f32; 2])]) {
+        let Ok(level) = self.material_level() else {
+            return;
+        };
+        let model = self.graph_window.level.model(&level);
+        let mut places = Vec::new();
+        let widths = closed_sizes(&level, None).into_iter().map(|size| size.x);
+        let boxes = model.boxes.iter().zip(widths);
+        for (b, width) in boxes.filter(|(b, _)| b.movable) {
+            let own = moved.iter().find(|(key, _)| *key == b.id.0);
+            let [x, y] = own.map_or([b.rect[0], b.rect[1]], |(_, to)| *to);
+            match self.material_node_at(&b.id.0) {
+                Ok(node) => {
+                    let [width, _] = to_mtlx_place([width.into(), 0.]);
+                    places.push((node, to_mtlx_place([x.into(), y.into()]), width));
+                }
+                Err(why) => {
+                    self.status = why;
+                    return;
+                }
+            }
+        }
+        let Some(graph) = self.graph_window.graph else {
+            return;
+        };
+        self.run(Command::ShaderTree(ShaderTreeEdit::Graph {
+            graph,
+            edit: GraphEdit::Arrange(places),
+            gesture: Gesture::Once,
+        }));
+    }
+
+    /// Node `key` of the level shown, as the graph's edits name it.
+    pub(super) fn material_node_at(&self, key: &str) -> Result<NodeAt, String> {
+        let w = &self.graph_window;
+        let graph = w.graph.ok_or("No graph is shown")?;
+        let tree = &self.editor.scene.shader_tree;
+        let (nodegraph, name) = mtlx_graph::locate(tree, &address(graph, &w.inside), key)?;
+        Ok(NodeAt { nodegraph, name })
     }
 
     /// An edit this level can't make: why, the graph's own reason first.
     fn material_refuse(&mut self) {
         let level = self.material_level().ok();
         let own = level.and_then(|l| l.read_only.clone());
-        self.status = own.unwrap_or_else(|| VIEW_ONLY.into());
+        self.status = own.unwrap_or_else(|| VALUES_ONLY.into());
     }
 
     /// Goes into the group card `key` (NG-153).
@@ -241,4 +260,4 @@ impl Operandi {
 
 #[cfg(test)]
 #[path = "material_canvas_tests.rs"]
-mod tests;
+pub(super) mod tests;

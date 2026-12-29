@@ -11,7 +11,7 @@ The Schematic is one editor for every kind of box and wire in a scene. It shows 
 
 - **Scene**: the rig, on its workspaces (below).
 - **A Material Group**: its layers as a board. Window > Panels > Node View (**Ctrl+Shift+N**) and **Show as Nodes** in the Shader Tree open a group here, in the docked Schematic panel; with no Schematic in the layout, one docks under the views. Press **Ctrl+Shift+N** again to close it while it shows a material.
-- **A node graph**: the graph inside a Node Material layer. Double-click the layer, or click **Show Graph** in its Properties or right-click menu, to open it here. For now you can look at a node graph but not change it. Select its nodes as on the rig (click, **Shift**- or **Cmd**-click, a box or a lasso) and frame them with **Fit All** and **Fit Selected**. A node shows the inputs that are wired or set in the graph; select one node to see all its values on the right, with the ones left at their default listed under **Defaults**. A group in it (a group node of an imported graph, or a MaterialX nodegraph) shows as one closed group card, with ▸ before its name and a double outline. Click its go-in mark to see only its nodes, with **Group Input** and **Group Output** nodes for the wires that cross its edge; the trail adds the group's name.
+- **A node graph**: the graph inside a Node Material layer. Double-click the layer, or click **Show Graph** in its Properties or right-click menu, to open it here. You can change its values (see [Values in a material graph](#values-in-a-material-graph)) and move its nodes, but not add or delete nodes or change wires yet. Select its nodes as on the rig (click, **Shift**- or **Cmd**-click, a box or a lasso) and frame them with **Fit All** and **Fit Selected**. A node shows the inputs that are wired or set in the graph; select one node to see and change all its values on the right, with the ones left at their default listed under **Defaults**. A group in it (a group node of an imported graph, or a MaterialX nodegraph) shows as one closed group card, with ▸ before its name and a double outline. Click its go-in mark to see only its nodes, with **Group Input** and **Group Output** nodes for the wires that cross its edge; the trail adds the group's name.
 
 Material levels use the same cards as the rig: a dark page, grey cards with a coloured stripe down their left end for the kind of node (textures, layers, maths, the material output; a node the renderer can't show is red), and a type icon on each port that takes wires (a colour, a number, a vector, a shader…). Wires take the colour of what they carry and have an arrow that points the way the value flows. A row that takes no wire, such as a mix's blend mode, keeps a plain hollow dot. On a Node Material graph every port is a plain orange dot, since its ports have no types yet. The stripe colours on material levels are provisional.
 - **A group on the rig**: only the nodes inside it (see [Groups](#groups)).
@@ -30,7 +30,9 @@ Above the trail, a row of **tabs** holds every page and graph you've opened in t
 - **Cube Stack**: a mesh's Mesh Stack (see [The Mesh Stack as a graph](../panels/mesh-stack-graph.md)).
 - **Wood**: a Material Group or a node graph.
 
-Each tab has a **pin** on its left, then its name, then a **close** cross. Drag a tab along the row to put it somewhere else. Click its close cross to close it: only the tab goes, never the page or the graph, and a tab never goes away any other way. **+** at the end of the row opens a rig page, **New Page…**, or a Mesh Stack. There's never more than one tab on the same page or graph: opening one that already has a tab brings that tab to the front. Going into a group stays in the same tab, with the trail to come back out.
+Each tab has a **pin** on its left, then its name, then a **close** cross. Drag a tab along the row to put it somewhere else. Click its close cross to close it: only the tab goes, never the page or the graph. A tab also goes when what it shows is deleted. **+** at the end of the row opens a rig page, **New Page…**, or a Mesh Stack. There's never more than one tab on the same page or graph: opening one that already has a tab brings that tab to the front. Going into a group stays in the same tab, with the trail to come back out.
+
+Each open scene has its own tabs: they come back as you left them when you switch to another scene and return. They aren't saved, so a scene you close and open again starts with the Workspace tab.
 
 **Pinned tabs** keep what they show. Click a tab's pin to pin it (the pin stands up, filled) or unpin it (it tilts, hollow).
 
@@ -155,6 +157,20 @@ On an expanded node, the middle column holds each channel's value, the same one 
 
 Zoomed out below 60%, values are plain text. Compact nodes have no value column: double-click one to expand it.
 
+## Values in a material graph
+
+The nodes of a Node Material's graph show their values in the same way, and the picture follows as you change them. Every layer that uses the graph changes with it.
+
+- Drag or type a number, click a checkbox or type a text, as on the rig. A drag is one undo step, and **Esc** while you drag puts the old value back.
+- A colour shows as a swatch. Click it to open the color picker.
+- Click **▸** before a colour or a vector to change its parts one by one, and **▾** to close it. Hold Alt and click to open or close every one on the node.
+- An input with a wire shows no value.
+- Select one node to see all its values on the right, those left at their default too. Give one of these a value and it shows on the node. To put the default back, right-click its name there and choose **Reset to Default**.
+
+Drag a node to move it, or select several and drag one of them to move them together. A move is one undo step, and the graph is saved the way you arranged it. Nodes stay where you put them, even close together. Only when a value you add makes a node wider do the nodes to its right move over to make room. **Group Input** and **Group Output** stay on either side of a group's nodes.
+
+Some imported graphs can only be looked at: the panel on the right says why.
+
 ## Live values
 
 Hover a port's dot or a wire to see the value it carries at the current frame. A rig piece's port shows the item channel at the other end of its wire: what feeds an input, or what an output drives.
@@ -242,6 +258,7 @@ A group gathers several nodes in a frame so a big rig reads in parts. Grouping o
 ## Select, move and cut
 
 - Click a node or a wire to select only it. Shift-click or Cmd-click (Ctrl-click on Windows and Linux) adds it to the selection, or takes it out if it's already selected. Click empty space to clear the selection; the items whose nodes are on this page are deselected in the scene too, and other items stay selected.
+- Selected nodes are drawn on top of the others, with every wire connected to them, so you can follow them.
 - Drag on empty space to select every node the box touches, with the wires between them. **Select** in the toolbar switches from the box to the lasso, which selects the nodes whose middle you draw around. Hold Shift to add to the selection, or Cmd (Ctrl) to switch nodes in or out. Your choice of box or lasso is kept for next time.
 - Selecting an item's node selects the item in the scene too. Selecting a rig piece changes nothing in the scene.
 - Drag any selected node to move the whole selection, as one undo step.
@@ -334,7 +351,7 @@ The same scripts can change the graph. Each of these commands is one undo step, 
 - `operandi.graph.add kind:math page:Main along:320 across:80` adds a node: a new Math, Expression, Linear Blend, Clamp or Switch node (`kind:`), or an item's node on a page (`target:item:3`). `along` and `across` are its place on the page, left to right and top to bottom. A new node's key is `piece:` followed by the scene's next id.
 - `operandi.graph.connect from:item:3.pos.X to:piece:7.A` draws a wire. A wire already in that input is replaced, as when you drop a wire there. `operandi.graph.disconnect to:piece:7.A` removes the wire into an input.
 - `operandi.graph.set port:item:3.pos.Z value:0.5` gives an item's channel its value, the same edit as typing it in Properties.
-- On a Node Material's graph from a MaterialX file, `operandi.graph.set level:mtlx:<graph id> port:free:Noise.amplitude value:{0.5,0.5,0.5}` sets a node's value, and `reset:true` instead of `value:` puts its default back. Every layer using that graph changes with it. Inside a group, the level is `mtlxgroup:<graph id>-n0` (the first group), and `group:<name>` is the group itself. The Schematic itself still shows these graphs read only.
+- On a Node Material's graph from a MaterialX file, `operandi.graph.set level:mtlx:<graph id> port:free:Noise.amplitude value:{0.5,0.5,0.5}` sets a node's value, and `reset:true` instead of `value:` puts its default back. Every layer using that graph changes with it. Inside a group, the level is `mtlxgroup:<graph id>-n0` (the first group), and `group:<name>` is the group itself. In the Schematic itself you can change the values of these graphs, not yet their wires or nodes.
 - The other commands work on that graph too: `operandi.graph.add level:mtlx:<graph id> kind:free:noise3d:color3` adds a node and answers its key, `operandi.graph.connect level:mtlx:<graph id> from:free:Noise.out.g to:free:Mix.mix` draws a wire (`.g` takes only the green), `operandi.graph.disconnect` takes one or more off (`to:{free:Mix.fg,free:Mix.bg}`), and `operandi.graph.delete nodes:{free:Noise}` and `operandi.graph.place` delete and move nodes. An unplugged input goes back to its own value. Moving a node never restarts a render.
 - `operandi.graph.kinds level:mtlx:<graph id>` lists what `kind:` can be on such a graph. Beside the nodes on a material's board there are pictures (`free:image:color3` for a color picture, `free:image:float` for a black and white one, `free:tiledimage:color3` for a repeating one), a normal map (`free:normalmap:vector3`) and a surface (`free:open_pbr_surface:surfaceshader`). A new picture node draws black until you set its file: `operandi.graph.set level:mtlx:<graph id> port:free:Image.file value:<path>`.
 - Groups in that graph are MaterialX node graphs: `operandi.graph.group level:mtlx:<graph id> nodes:{free:Noise,free:Mix} name:Paint` makes one, and `operandi.graph.ungroup level:mtlx:<graph id> group:group:Paint` puts its nodes back. Neither changes how the material looks. `operandi.graph.groupRename`, `groupPortAdd`, `groupPortSet` and `groupPortRemove` change the group and its ports. MaterialX has no groups inside groups, and the surface stays outside.

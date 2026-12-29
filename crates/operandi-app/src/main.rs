@@ -463,6 +463,11 @@ struct FileDialog {
     path: String,
     overwrite: bool,
 }
+/// A Schematic panel's editor state: the rig's and the materials'
+/// (nodes/schematic_instances.rs).
+type PanelState = (schematic_ui::SchematicView, node_material_ui::GraphWindow);
+/// What the Schematic panels show of one open scene.
+type SchematicLevels = crate::nodes::schematic_instances::SceneLevels<PanelState>;
 /// Each mesh's edge list for edge picking, by item.
 type EdgeCache = std::collections::HashMap<
     u64,
@@ -1273,10 +1278,7 @@ operandi_state! {
     schematic: schematic_ui::SchematicView,
     /// Every Schematic panel; the current one's state is in `schematic`
     /// and `graph_window` (One Schematic step 5A).
-    schematics: crate::nodes::schematic_instances::Instances<(
-        schematic_ui::SchematicView,
-        node_material_ui::GraphWindow,
-    )>,
+    schematics: crate::nodes::schematic_instances::Instances<PanelState>,
     /// The Skeleton tool (skeleton_tool_ui.rs, SK-10).
     skeleton: skeleton_tool_ui::SkeletonTool,
     /// The Pose tool (pose_tool_ui.rs, IK-50).

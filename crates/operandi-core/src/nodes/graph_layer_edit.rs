@@ -55,6 +55,10 @@ pub enum GraphEdit {
     Delete(Vec<NodeAt>),
     /// Moves nodes to places in MaterialX units. The picture stays the same.
     Move(Vec<(NodeAt, [f64; 2])>),
+    /// A move by hand: each node's place, and how wide it was drawn then,
+    /// both in MaterialX units. The width lets the Schematic see that a
+    /// node has grown since (NG-311d). The picture stays the same.
+    Arrange(Vec<(NodeAt, [f64; 2], f64)>),
     /// Puts two or more nodes into a new group where they were, with a port
     /// for each wire over its edge. The picture stays the same.
     Group {
@@ -332,6 +336,7 @@ impl MaterialXGraph {
             } => e.add(nodegraph.as_deref(), category, ty, name.as_deref(), *at)?,
             GraphEdit::Delete(nodes) => e.delete(nodes)?,
             GraphEdit::Move(places) => e.place(places)?,
+            GraphEdit::Arrange(places) => e.arrange(places)?,
             GraphEdit::Group { nodes, name } => e.make_group(nodes, name.as_deref())?,
             GraphEdit::Ungroup(group) => e.ungroup(group)?,
             GraphEdit::RenameGroup { group, name } => e.rename_group(group, name)?,

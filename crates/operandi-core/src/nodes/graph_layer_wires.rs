@@ -13,6 +13,7 @@
 use super::graph_layer_edit::{Editing, Side, shown, side, wired};
 use super::material_graph::OUTPUT_KEY;
 use super::material_parts::{self, combine_name, end_type, extract_name, numbers, parts, split};
+use super::mtlx_graph::PLACED_WIDTH;
 use crate::Result;
 use crate::materialx::declared::{self, Declared, MULTI_OUTPUT};
 use crate::materialx::doc::{HELD_VALUE, Port, parse};
@@ -802,6 +803,17 @@ impl Editing {
             [_] => Ok("Move Node".into()),
             _ => Ok("Move Nodes".into()),
         }
+    }
+
+    /// [`GraphEdit::Arrange`].
+    pub(super) fn arrange(&mut self, nodes: &[(NodeAt, [f64; 2], f64)]) -> Result<String> {
+        let places: Vec<_> = nodes.iter().map(|(n, at, _)| (n.clone(), *at)).collect();
+        self.place(&places)?;
+        for (node, _, width) in nodes {
+            let width = place_text(*width)?;
+            self.el_mut(node)?.set_attr(PLACED_WIDTH, &width);
+        }
+        Ok("Move Nodes".into())
     }
 }
 
