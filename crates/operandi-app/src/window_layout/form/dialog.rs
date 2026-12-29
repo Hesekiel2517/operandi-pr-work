@@ -11,13 +11,13 @@
 //! While typing in a field, one Return takes the typed value and is OK. The
 //! Return that opened the dialog (from the command
 //! line) is ignored.
-use super::layout::{self, RowSize, dialog::*};
+use super::layout::{self, DialogLayout, RowSize, dialog::*};
 use super::widgets::{self, Fields};
 use super::{Kind, Row, Values};
 use crate::theme;
 use eframe::egui::{
-    self, Align2, Context, CornerRadius, Frame, Id, Key, Rect, Sense, Stroke, TextStyle, UiBuilder,
-    pos2, vec2,
+    self, Align2, Context, CornerRadius, Frame, Id, Key, Pos2, Rect, Sense, Stroke, TextStyle,
+    UiBuilder, pos2, vec2,
 };
 
 /// What the dialog's buttons and keys asked for this frame.
@@ -379,8 +379,15 @@ impl Dialog {
             vec2(layout.width, TITLE_HEIGHT + layout.height),
             Sense::hover(),
         );
-        // The title bar (UIC-81): the command's name, nothing else.
         let title = Rect::from_min_size(whole.min, vec2(whole.width(), TITLE_HEIGHT));
+        self.title_bar(ui, title);
+        let origin = pos2(whole.left(), title.bottom());
+        self.draw_rows(ui, origin, &layout, &sizes);
+        self.button_column(ui, origin, &layout, &buttons, button_width)
+    }
+
+    /// The title bar (UIC-81): the command's name, nothing else.
+    fn title_bar(&self, ui: &egui::Ui, title: Rect) {
         let painter = ui.painter();
         painter.rect_filled(
             title,
@@ -406,7 +413,16 @@ impl Dialog {
         );
         ui.interact(title, ui.id().with("title"), Sense::hover())
             .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &self.title));
-        let origin = pos2(whole.left(), title.bottom());
+    }
+
+    /// The form: every row's label and field, from `origin` down.
+    fn draw_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        origin: Pos2,
+        layout: &DialogLayout,
+        sizes: &[RowSize],
+    ) {
         let mut rects = Vec::with_capacity(self.rows.len());
         let at =
             |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(origin + vec2(x, y), vec2(w, h));
@@ -481,7 +497,19 @@ impl Dialog {
             }
         }
         self.p.rects = rects;
-        // UIC-83: a thin divider, then the buttons.
+    }
+
+    /// UIC-83: a thin divider, then the buttons.
+    fn button_column(
+        &self,
+        ui: &mut egui::Ui,
+        origin: Pos2,
+        layout: &DialogLayout,
+        buttons: &[(String, Option<String>)],
+        button_width: f32,
+    ) -> Option<Outcome> {
+        let at =
+            |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(origin + vec2(x, y), vec2(w, h));
         ui.painter().vline(
             origin.x + layout.divider_x + 0.5,
             (origin.y + PADDING)..=(origin.y + layout.height - PADDING),
@@ -532,7 +560,7 @@ impl Dialog {
 mod tests {
     use super::*;
     use crate::form::{Unit, Value, When};
-    use eframe::egui::{Event, Modifiers, Pos2, RawInput, accesskit::Role};
+    use eframe::egui::{Event, Modifiers, RawInput, accesskit::Role};
 
     fn rows() -> Vec<Row> {
         vec![
