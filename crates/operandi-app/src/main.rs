@@ -1036,6 +1036,9 @@ operandi_state! {
     /// The Tool Chain falloff picked in the Mesh Stack list, with its op
     /// (mesh_stack_falloff_ui.rs): its handles show in the view.
     mesh_stack_falloff: Option<(operandi_core::mesh_stack_editor::OpRef, u64)>,
+    /// The picked Mesh Stack operation whose drags in the view Q or Esc
+    /// turned off (items/mesh_op_drag.rs).
+    mesh_op_drag_off: Option<operandi_core::mesh_stack_editor::OpRef>,
     /// The Mesh Stack list's input rows: which ops show their Selection and
     /// Falloffs the other way from the default, the Add Selection
     /// browser's op and the picked selection row (mesh_stack_selection_ui.rs).
@@ -3270,6 +3273,7 @@ impl Operandi {
         self.release_idle_field_over_view(ctx);
         self.accept_item_field_on_press(ctx);
         self.drop_key_in_tool_field(ctx);
+        self.follow_mesh_op_pick();
         self.drop_paint_keys(ctx);
         self.drop_uv_brush_keys(ctx);
         self.frame_status = self.status.clone();
@@ -3437,6 +3441,10 @@ impl Operandi {
         }
         // DMN-01: Dimensions counts as a tool, so it goes before the clears.
         if self.dimensions_escape(ctx) {
+            return true;
+        }
+        // MSH-20: a picked mesh operation's drags drop like a tool.
+        if self.drop_mesh_op_drag_keys(ctx) {
             return true;
         }
         // SPEC-BACKGROUND-CONSTRAINT: Esc over a view with no tool edit in

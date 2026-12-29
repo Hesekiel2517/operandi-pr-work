@@ -12,6 +12,10 @@ part of the mesh it works on (see
 With nothing in its **Selection**, a step works on the whole mesh: every
 polygon, or every edge for the edge steps.
 
+With a step picked in the list and no tool on, you can also change its
+numbers by dragging in a 3D view: see
+[Mesh Stack operations](../interface/hauling.md#mesh-stack-operations).
+
 ## The steps
 
 | Step | Folder | Works on | What it does |

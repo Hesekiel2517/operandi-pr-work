@@ -96,6 +96,8 @@ fn pair_for(targets: &[HaulTarget]) -> Pair {
             .iter()
             .any(|t| t.axis == axis)
             .then(|| "channel".to_string())
+            .into_iter()
+            .collect()
     };
     Pair {
         sideways: has(Axis::Sideways),

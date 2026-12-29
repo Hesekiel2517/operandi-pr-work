@@ -6,19 +6,19 @@ use operandi_core::haul::{self, Axis, Button, Feel, Pair, Rate, Tracker, feel};
 
 fn pair(sideways: Option<&str>, up: Option<&str>) -> Pair {
     Pair {
-        sideways: sideways.map(Into::into),
-        up: up.map(Into::into),
+        sideways: sideways.map(Into::into).into_iter().collect(),
+        up: up.map(Into::into).into_iter().collect(),
     }
 }
 
 #[test]
 fn factory_table_parses_and_has_loop_slice() {
     let row = haul::row(Tool::LoopSlice).expect("Loop Slice row");
-    assert_eq!(row.left.get(Axis::Sideways), Some("loop_slice_position"));
-    assert_eq!(row.right.get(Axis::Sideways), Some("loop_slice_count"));
-    assert_eq!(row.middle.get(Axis::Sideways), Some("loop_slice_current"));
-    assert_eq!(row.middle.get(Axis::Up), Some("loop_slice_inset"));
-    assert_eq!(row.right.get(Axis::Up), None);
+    assert_eq!(row.left.get(Axis::Sideways), ["loop_slice_position"]);
+    assert_eq!(row.right.get(Axis::Sideways), ["loop_slice_count"]);
+    assert_eq!(row.middle.get(Axis::Sideways), ["loop_slice_current"]);
+    assert_eq!(row.middle.get(Axis::Up), ["loop_slice_inset"]);
+    assert!(row.right.get(Axis::Up).is_empty());
 }
 
 /// PF-04: Radial Align's middle drag drives Weight and its right drag the
@@ -26,8 +26,8 @@ fn factory_table_parses_and_has_loop_slice() {
 #[test]
 fn radial_align_hauls_weight_and_iterations() {
     let row = haul::row(Tool::RadialAlign).expect("Radial Align row");
-    assert_eq!(row.middle.get(Axis::Sideways), Some("radial_weight"));
-    assert_eq!(row.right.get(Axis::Sideways), Some("radial_smoothing"));
+    assert_eq!(row.middle.get(Axis::Sideways), ["radial_weight"]);
+    assert_eq!(row.right.get(Axis::Sideways), ["radial_smoothing"]);
     assert!(!haul::claims(Tool::RadialAlign, Button::Left));
 }
 
@@ -48,7 +48,7 @@ fn table_refuses_unknown_tools_duplicates_and_unknown_keys() {
     assert!(haul::parse("[[tool]]\ntool = \"Bevel\"\nright = { across = \"x\" }\n").is_err());
     let rows = haul::parse("[[tool]]\ntool = \"Bevel\"\nright = { up = \"x\" }\n").unwrap();
     assert_eq!(rows[0].0, Tool::Bevel);
-    assert_eq!(rows[0].1.right.get(Axis::Up), Some("x"));
+    assert_eq!(rows[0].1.right.get(Axis::Up), ["x"]);
 }
 
 #[test]
@@ -180,30 +180,53 @@ fn loop_slice_inset_digs_the_cut_in_along_the_normal() {
     assert!(operandi_core::slice::loop_slice_geometry(&mesh, &o, &[]).is_err());
 }
 
+/// GitHub #26, #2914: each Mesh Stack row's values are numbers its op's
+/// form shows, a deformer's on its effector.
 #[test]
-fn every_meshop_row_names_a_primitive_op_and_its_whole_number_values() {
-    // GitHub #26: each Mesh Stack row's values are the op's own counts.
+fn every_meshop_row_names_an_op_and_numbers_on_its_form() {
+    use operandi_core::meshop_types::FieldKind as K;
     let rows = haul::meshop_table();
     assert!(haul::meshop_row("prim.cylinder.item").is_some());
     assert!(haul::meshop_row("prim.teapot.item").is_none());
     for row in rows {
         let def = operandi_core::meshop_types::op_def(&row.tool)
             .unwrap_or_else(|| panic!("{} isn't an op type", row.tool));
-        let defaults = def.defaults();
-        for key in [row.right.sideways.as_deref(), row.right.up.as_deref()]
-            .into_iter()
-            .flatten()
-        {
-            assert!(
-                defaults.get(key).is_some_and(serde_json::Value::is_u64),
-                "{}: {key} isn't a whole-number value",
-                row.tool
-            );
+        let mut fields = def.fields().to_vec();
+        fields.extend(def.effector_settings().to_vec());
+        let mut seen = Vec::new();
+        for button in [Button::Left, Button::Middle, Button::Right] {
+            for axis in [Axis::Sideways, Axis::Up] {
+                for key in row.pair(button).get(axis) {
+                    let field = fields.iter().find(|f| f.key == key.as_str());
+                    assert!(
+                        field.is_some_and(|f| matches!(
+                            f.kind,
+                            K::Count { .. } | K::Distance | K::Angle | K::Percent | K::Number
+                        )),
+                        "{}: {key} isn't a number on its form",
+                        row.tool
+                    );
+                    assert!(!seen.contains(key), "{}: {key} twice", row.tool);
+                    seen.push(key.clone());
+                }
+            }
         }
-        assert!(!row.claims(Button::Left) && !row.claims(Button::Middle));
+        assert!(!seen.is_empty(), "{} drives nothing", row.tool);
     }
     let twice = "[[meshop]]\ntool = \"a\"\n[[meshop]]\ntool = \"a\"\n";
     assert!(haul::parse_meshops(twice).is_err());
+}
+
+/// MSH-03, MSH-10: a direction can change several numbers together.
+#[test]
+fn one_direction_can_drive_several_values() {
+    let cube = haul::meshop_row("prim.cube.item").unwrap();
+    assert_eq!(cube.left.sideways, ["sizeX", "sizeY", "sizeZ"]);
+    assert!(cube.left.up.is_empty());
+    assert_eq!(cube.middle.up, ["segmentsR"]);
+    let array = haul::meshop_row("radial.array.item").unwrap();
+    assert!(array.left.sideways.is_empty());
+    assert_eq!(array.left.up, ["offset"]);
 }
 
 /// DF-02: a sideways start ignores a small vertical wobble, and a long
@@ -267,8 +290,8 @@ fn feel_boosts_an_up_haul() {
         ..Feel::EVEN
     };
     let p = Pair {
-        sideways: Some("a".into()),
-        up: Some("b".into()),
+        sideways: vec!["a".into()],
+        up: vec!["b".into()],
     };
     let mut t = Tracker::new([0., 0.], &p);
     assert_eq!(t.update([0., -20.], &f), Some((Axis::Up, 30.)));
