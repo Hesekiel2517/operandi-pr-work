@@ -402,6 +402,9 @@ impl Operandi {
         entries: &[Entry],
         drag_release: Option<Pos2>,
     ) -> Option<Action> {
+        // A menu remembers the size it had; without this, entries renamed to
+        // something longer wrap inside the old width instead of widening it.
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
         let mut chosen = None;
         for entry in entries {
             match entry {
