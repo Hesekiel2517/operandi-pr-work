@@ -1,0 +1,146 @@
+//! Falloff shading on big meshes: it shows, it follows every change, and
+//! what is left out is said.
+use super::*;
+use crate::tests::box_app;
+use crate::view_display::Style;
+use operandi_core::{LinearFalloff, RadialFalloff};
+
+/// A flat grid of `side` × `side` quads, 1 m wide, centred on the origin.
+fn grid(side: u32) -> Mesh {
+    let row = side + 1;
+    let at = |i: u32| f64::from(i) / f64::from(side) - 0.5;
+    let mut mesh = Mesh {
+        vertices: (0..row * row)
+            .map(|i| DVec3::new(at(i % row), 0., at(i / row)))
+            .collect(),
+        ..Default::default()
+    };
+    *mesh.faces = (0..side * side)
+        .map(|k| {
+            let a = k / side * row + k % side;
+            operandi_core::Face {
+                vertices: vec![a, a + row, a + row + 1, a + 1],
+                uv: None,
+                material: "Default".into(),
+                smooth: false,
+                part: None,
+                material_label: None,
+            }
+        })
+        .collect();
+    mesh
+}
+
+fn linear(end: f64) -> Falloff {
+    Falloff::Linear(LinearFalloff {
+        start: DVec3::new(-0.5, 0., 0.),
+        end: DVec3::new(end, 0., 0.),
+        ..Default::default()
+    })
+}
+
+fn app(side: u32) -> Operandi {
+    let mut a = box_app();
+    a.editor.scene.active_mut().unwrap().mesh = grid(side).into();
+    a.run(Command::Mode(Mode::Polygon));
+    a.run(Command::SpatialFalloff(Some(linear(0.5))));
+    a
+}
+
+fn tint(a: &Operandi) -> Arc<[f32]> {
+    a.falloff_tint().expect("falloff shading").weights
+}
+
+/// Greg, 2026-12-29: subdividing a model past 20,000 points made its
+/// falloff shading go away with Show Falloffs still ticked.
+#[test]
+fn falloff_shading_stays_when_a_mesh_grows_past_20_000_points() {
+    let mut a = app(100);
+    assert!(a.falloff_tint().is_some());
+    a.execute("poly.subdivide flat");
+    let points = a.editor.scene.active().unwrap().mesh.vertices.len();
+    assert!(points > 20_000, "{points}: {}", a.status);
+    let weights = tint(&a);
+    assert_eq!(weights.len(), points);
+    let mesh = a.editor.scene.active().unwrap().mesh.clone();
+    for (v, w) in mesh.vertices.iter().zip(weights.iter()) {
+        assert!((f64::from(*w) - (0.5 - v.x)).abs() < 1e-5, "{v}: {w}");
+    }
+    assert!(a.falloff_notes().is_empty());
+}
+
+/// The weights are worked out once, and again after each thing they
+/// depend on changes.
+#[test]
+fn falloff_weights_are_kept_until_something_changes() {
+    let mut a = app(20);
+    let first = tint(&a);
+    assert!(
+        Arc::ptr_eq(&first, &tint(&a)),
+        "worked out again for nothing"
+    );
+    let changed = |a: &Operandi, last: &Arc<[f32]>, what: &str| {
+        let now = tint(a);
+        assert_ne!(now, *last, "{what}");
+        now
+    };
+    a.run(Command::SpatialFalloff(Some(linear(0.2))));
+    let last = changed(&a, &first, "the falloff");
+    a.editor.scene.selection.faces = vec![0].into();
+    let last = changed(&a, &last, "the selection");
+    a.editor.scene.selection.faces = Default::default();
+    let last = changed(&a, &last, "the selection cleared");
+    a.editor.scene.active_mut().unwrap().transform.translation.x = 0.25;
+    let last = changed(&a, &last, "the item's place");
+    a.editor.scene.active_mut().unwrap().mesh.vertices[0].x += 0.1;
+    let last = changed(&a, &last, "a point");
+    a.run(Command::AddedFalloffs(vec![(
+        Falloff::Radial(RadialFalloff::default()),
+        operandi_core::MixMode::Multiply,
+    )]));
+    assert_eq!(a.editor.added_falloffs.len(), 1, "{}", a.status);
+    changed(&a, &last, "an added falloff");
+    a.run(Command::SpatialFalloff(None));
+    assert!(a.falloff_tint().is_none());
+    assert!(a.falloff_weights_memo.0.borrow().is_none(), "holds a mesh");
+}
+
+/// A big mesh's shading waits for the end of a drag that changes the
+/// falloff; a small one's follows it.
+#[test]
+fn a_big_meshes_shading_catches_up_when_the_drag_ends() {
+    for (side, live) in [(20, true), (320, false)] {
+        let mut a = app(side);
+        assert_eq!((side + 1).pow(2) as usize <= FALLOFF_LIVE_POINTS, live);
+        let before = tint(&a);
+        a.editor.begin_falloff_edit();
+        a.editor.spatial_falloff = Some(linear(0.2));
+        assert_eq!(tint(&a) != before, live, "during the drag");
+        a.editor.finish_falloff_edit();
+        assert!(tint(&a) != before, "after the drag");
+    }
+}
+
+/// What a view leaves out on a big mesh is said in it.
+#[test]
+fn a_view_says_what_it_leaves_out() {
+    let mut a = app(150);
+    assert!(a.falloff_notes().is_empty(), "a shaded view shows it all");
+    a.display.set_style(Style::Wireframe, false);
+    let notes = a.falloff_notes();
+    assert_eq!(notes.len(), 1);
+    assert!(notes[0].starts_with("Falloff dots are off"), "{notes:?}");
+    assert!(a.falloff_dots(&a.falloff_weights().unwrap()).is_empty());
+    a.show_falloffs = false;
+    assert!(a.falloff_notes().is_empty(), "turned off by the user");
+    a.show_falloffs = true;
+    a.display.set_style(Style::Shaded, false);
+    a.editor.scene.active_mut().unwrap().mesh = Mesh {
+        vertices: vec![DVec3::ZERO; FALLOFF_TINT_POINTS + 1],
+        ..Default::default()
+    }
+    .into();
+    assert!(a.falloff_tint().is_none());
+    let notes = a.falloff_notes();
+    assert!(notes[0].contains("over 2,000,000 points"), "{notes:?}");
+}

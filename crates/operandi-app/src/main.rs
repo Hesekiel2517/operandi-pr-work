@@ -676,6 +676,8 @@ operandi_state! {
     show_locked: bool = true,
     /// View ▸ Show Falloffs: tint points by falloff weight (FO-06).
     show_falloffs: bool = true,
+    /// The shown falloff's weights, kept until they change.
+    falloff_weights_memo: viewport::FalloffWeightsMemo,
     /// FO-05: the next press off the handles draws the geometric falloff
     /// (armed when one is chosen, or by its Draw button).
     falloff_draw_armed: bool,

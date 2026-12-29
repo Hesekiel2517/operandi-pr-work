@@ -2,7 +2,8 @@
 //! has at this frame (a fluid's particles, a sand pile's grains), and a
 //! warning when the view shows so many Instancer copies that drawing and
 //! remaking them every frame makes the app slow (Leo, 2026-12-10: a cube
-//! on every particle of a fluid made Operandi unusable).
+//! on every particle of a fluid made Operandi unusable). What a falloff
+//! leaves undrawn on a big mesh is said here too (falloff_weights.rs).
 //!
 //! Provisional (PHYS-Q20 style): the wording, the place under the view's
 //! header and the warning's threshold are Operandi's own.
@@ -25,7 +26,8 @@ impl Operandi {
         if self.advanced_widgets_hidden() || self.cycles_hides_overlays() || self.playblasting() {
             return;
         }
-        let lines = count_lines(&self.editor.scene, display_scene.items.replica_count());
+        let mut lines = count_lines(&self.editor.scene, display_scene.items.replica_count());
+        lines.extend(self.falloff_notes().into_iter().map(|note| (note, true)));
         if lines.is_empty() {
             return;
         }

@@ -1619,14 +1619,17 @@ fn falloff_shows_as_surface_shading() {
     assert!(fill.iter().all(|v| v.tint.weight[3] == 0));
     // FS-02: dots only where nothing is filled: none on a shaded box,
     // every point in a wireframe view, and points on no polygon.
+    let dots = |a: &Operandi| a.falloff_dots(&a.falloff_weights().unwrap());
     let mesh = a.editor.scene.active().unwrap().mesh.clone();
-    assert!(a.falloff_dots(&mesh).iter().all(|&d| !d));
+    assert!(dots(&a).is_empty());
     let mut loose = (*mesh).clone();
     loose.vertices.push(DVec3::ZERO);
-    assert!(*a.falloff_dots(&loose).last().unwrap());
+    a.editor.scene.active_mut().unwrap().mesh = loose.into();
+    assert_eq!(dots(&a), [n as u32]);
+    a.editor.scene.active_mut().unwrap().mesh = mesh;
     a.display
         .set_style(crate::view_display::Style::Wireframe, false);
-    assert!(a.falloff_dots(&mesh).iter().all(|&d| d));
+    assert_eq!(dots(&a).len(), n);
     // PF-01: with one point selected, only it can weigh anything.
     a.editor.scene.selection.vertices = vec![0].into();
     let tint = a.falloff_tint().unwrap();

@@ -54,6 +54,11 @@ depends on the type.
 | **Show Vertex**, **Show Edge** | Tints the mesh by strength |
 | **Draw in View** | Lets you drag a new one |
 
+On a mesh with more than 100,000 points, the tint catches up when you let go of the
+mouse. Past 2,000,000 points there is no tint, and past 20,000 no **Show Edge** lines
+or wireframe dots. The view tells you when it leaves one out. The falloff itself
+works at any size.
+
 ## Draw a custom falloff curve
 
 1. Set **Shape** to **Curve**. A graph appears: strength goes up, distance goes
