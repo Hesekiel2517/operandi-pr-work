@@ -51,6 +51,8 @@ pub(super) const COMMANDS: &[Entry] = &[
             opt("axis", TEXT, N, Some("auto")),
             opt("clip", BOOL, N, Some("false")),
             opt("merge", BOOL, N, Some("true")),
+            opt("trim", BOOL, N, Some("false")),
+            opt("selfInt", BOOL, N, Some("false")),
         ])
         .undo().operandi(),
     script("curve.convert", Modeling, "Converts the selected curves to another curve type in a new item Converted_<type>, then edits it with that curve tool (CC-50).")
