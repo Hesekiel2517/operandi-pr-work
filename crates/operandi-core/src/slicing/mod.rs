@@ -8,6 +8,7 @@ pub mod boolean;
 pub(crate) mod boolean_contact;
 pub(crate) mod boolean_maps;
 pub(crate) mod boolean_pieces;
+pub(crate) mod boolean_repair;
 pub(crate) mod boolean_retry;
 pub(crate) mod boolean_sides;
 pub(crate) mod boolean_smoothing;

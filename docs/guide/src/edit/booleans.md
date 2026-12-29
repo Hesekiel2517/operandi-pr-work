@@ -29,12 +29,13 @@
 | **Operation** | **Union**, **Intersect**, **Subtract**, **Add** or **Union All**. | Union |
 | **Drive Mesh** | Which meshes drive the boolean: the **Background** meshes, the mesh you picked last (**Last Selected**), or one item (**Specific Surface Item**, chosen in **Surface Item**). | Background |
 | **Include Children** | Also uses the driver's child items. | Off |
+| **Close Holes** | Repairs a mesh that isn't a closed solid, then cuts. See [Messy meshes](#messy-meshes). | Off |
 
 ### Union All
 
 **Union All** joins the overlapping pieces inside one mesh into one clean
 skin, and removes everything that ends up inside. It needs no driver, so the
-other options are greyed out.
+driver options are greyed out.
 
 - With one mesh selected, its own pieces are joined. Other meshes aren't used.
 - With several meshes selected, all of them are joined into the one you
@@ -118,6 +119,28 @@ polygon that faces the wrong way or lies double.
 
 A polygon that is folded over itself can't be cut either. The message then
 offers to select its edges, so you can find it.
+
+## Messy meshes
+
+Where closing the holes would help, the message has a **Close Holes and Retry**
+button. It repairs the meshes and cuts, in one undo step. To do that every
+time, turn on **Close Holes** in the options, or in the Boolean step of a
+[Mesh Stack](../panels/mesh-stack-tool-steps.md).
+
+The repair does this, and nothing else:
+
+- Joins points on open edges that are in the same place.
+- Leaves out a polygon that lies on the same points as another one.
+- Turns polygons that face the wrong way.
+- Closes each hole: with one polygon when it's flat, else with triangles. The
+  new polygons take the material beside them and have no UVs.
+
+The status line says what was done. The active mesh keeps the repair; the
+drivers stay as they were. A mesh that is already sound isn't changed.
+
+Some meshes stay refused: a flat sheet, which has nothing inside, and a mesh
+that passes through itself. To cut an open surface and leave it open, use
+**Solid Drill**.
 
 ## Curve Boolean
 

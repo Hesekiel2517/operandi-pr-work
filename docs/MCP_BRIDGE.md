@@ -598,6 +598,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `cutmesh` (integer|string): Drivers: 0 background (default: visible unselected meshes), 1 lastSelected (the selected pieces of the active mesh), 2 item.
   - `item` (integer): Driver item id for cutmesh item (a group drives with its meshes).
   - `children` (boolean): Add the drivers' child meshes; default false.
+  - `closeHoles` (boolean): Where a mesh isn't a closed solid: join its points, drop doubled polygons, turn flipped ones and close its holes, then cut. The drivers stay untouched. Default false.
 - **`poly.solidDrill`** — Solid Drill: cut the active mesh's polygons with a closed driver (DRILL-06); no driver faces are added.
   - `mode` (integer|string, required): 0 core, 1 tunnel, 2 stencil, 3 slice (or the word).
   - `material` (string): Stencil's material for the inside pieces; default Stencil, created if missing.
