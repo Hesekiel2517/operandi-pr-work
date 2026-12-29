@@ -344,7 +344,7 @@ pub fn evaluate(recipe: &Recipe, inputs: &[Input]) -> Result<Blend> {
         if branches.is_empty() {
             return Ok(out);
         }
-        let all = manifold_csg::Manifold::batch_union(&branches);
+        let all = manifold3d::Manifold::batch_union(&branches);
         all.status()
             .map_err(|e| format!("the engine failed: {e}"))?;
         let gl = all.to_meshgl64();

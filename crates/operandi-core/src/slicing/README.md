@@ -17,6 +17,8 @@ edges.
   only joins outlines that overlap.
 - `axis_slice.rs`: straight cuts along planes.
 - `boolean.rs`: Union, Intersect, Subtract and Add with Manifold.
+- `boolean_contact.rs`: whether a mesh passes through itself or only touches.
+- `boolean_retry.rs`: what to do where points and sides nearly fall together.
 - `boolean_smoothing.rs`: which kind the polygons get when a smoothed mesh is
   cut, so the drawn surface stays closed.
 - `boolean_uvs.rs`: UVs on the walls when the cutter has none.
@@ -30,7 +32,7 @@ edges.
 ## Testing
 
 `tests/slice_tools.rs`, `loop_slice_*.rs`, `path_slice_*.rs`, `slice_solids.rs`,
-`axis_slice_cases.rs`, `booleans.rs`, `drills.rs`, `dicer.rs`,
+`axis_slice_cases.rs`, `booleans.rs`, `boolean_hard_cases.rs`, `drills.rs`, `dicer.rs`,
 `section_cut_geometry.rs`.
 
 ## Gotchas
@@ -39,6 +41,6 @@ edges.
   ordinary polygons (no keyholes).
 - Manifold needs closed, well-formed input. Check what happens with open
   meshes before changing `boolean.rs`.
-- The first build in a new worktree can fail in `manifold-csg-sys` with
+- The first build in a new worktree can fail in `manifold3d-sys` with
   "cmake configure failed"; delete its build output and build again
   (AGENTS.md "Git").
