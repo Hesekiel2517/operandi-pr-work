@@ -92,6 +92,12 @@ For each frame Operandi runs:
   folder the kit keeps between renders>` and
   `OPERANDI_KIT_RENDERER=<the renderer's name>` (the `name` from the
   manifest, or from the helper's list). Stdin is closed.
+- **Intermediate pictures.** On `list`, `OPERANDI_RENDER_PREVIEWS=1` means
+  the host tells the helper when to send updates. On `render`, 1 requests
+  `partial:` pictures for an interactive still or region. 0 prefers final
+  output only for frame ranges (even a one-frame range), pass batches and
+  MCP renders. This hint is optional. Older hosts leave it unset. Helpers
+  can still honour a user preference and must supply the final picture.
 - **Input.** `<snapshot folder>` holds `scene.json`, `scene.bin` and
   `materials/*.mtlx` ([ORS](ors.md)). Image files are named by absolute
   path, not copied: read them where they are.

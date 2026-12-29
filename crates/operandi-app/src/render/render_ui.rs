@@ -600,8 +600,9 @@ impl Operandi {
         pixels_per_point: f32,
         region: bool,
     ) -> Result<Option<String>, String> {
-        // An MCP call always gets a file it can read back.
-        let from_mcp = self.render.overrides.is_some();
+        // Frame ranges, pass batches and MCP requests supply overrides.
+        // F9 and interactive region renders go straight to the window.
+        let interactive = self.render.overrides.is_none();
         let overrides = self.render.overrides.take().unwrap_or_default();
         let only = self.render.only.take();
         // Render fix F6: a scene with no polygons still renders its
@@ -655,8 +656,12 @@ impl Operandi {
             operandi_cycles::prepare_outputs(&mut settings, &mut meshes, &outputs, &output_context);
         // A kit renderer: no light-group pictures (they aren't in the
         // published outputs yet).
-        let kit_job = kit.zip(kit_plan);
-        if let Some((kit, plan)) = &kit_job {
+        let mut kit_job = kit.zip(kit_plan);
+        if let Some((kit, plan)) = &mut kit_job {
+            if interactive {
+                kit.env
+                    .push((operandi_core::kit_render::PREVIEWS_ENV.into(), "1".into()));
+            }
             if !settings.light_groups.is_empty() {
                 output_notes.push(format!("{} doesn't make light groups", kit.label));
             }
@@ -678,7 +683,7 @@ impl Operandi {
         let slot_id = self.render.history.reserve_id();
         let cache = self.render.history.folder.clone();
         let thumb_view = self.render.prefs.default_view;
-        let path = self.render_file_path(overrides.path, from_mcp)?;
+        let path = self.render_file_path(overrides.path, !interactive)?;
         let image_options = self.file_io_preferences.image();
         let post = self.editor.scene.render.post.clone();
         let samples_total = settings.samples;

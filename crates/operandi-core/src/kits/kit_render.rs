@@ -440,6 +440,10 @@ pub fn load(kits: &[FoundKit], state: &KitState, cache_root: &Path) -> LoadRepor
     report
 }
 
+/// On list, the host can request intermediate pictures per frame. On
+/// render, the interactive Render window would like to receive them.
+pub const PREVIEWS_ENV: &str = "OPERANDI_RENDER_PREVIEWS";
+
 /// The list file a helper's `list` is kept in, in the kit's cache folder.
 const LIST_CACHE: &str = "renderers-list.json";
 /// Longest `<helper> list` may take.
@@ -487,7 +491,12 @@ fn list_fingerprint(r: &KitRenderer, helper: &Path) -> String {
             format!("{}:{t}", m.len())
         })
     };
-    let mut parts = vec![stamp(helper).unwrap_or_default()];
+    // Helpers may choose a different settings default when the host
+    // can ask for intermediate pictures only on interactive renders.
+    let mut parts = vec![
+        format!("{PREVIEWS_ENV}=1"),
+        stamp(helper).unwrap_or_default(),
+    ];
     for folder in ["usd-plugins", "plugins"] {
         if let Some(s) = stamp(&r.kit_dir.join(folder)) {
             parts.push(format!("{folder}={s}"));
@@ -541,6 +550,7 @@ fn run_list(declared: &KitRenderer, helper: &Path) -> Result<String> {
         .current_dir(&declared.kit_dir)
         .env("OPERANDI_KIT_PROTOCOL", HELPER_PROTOCOL.to_string())
         .env("OPERANDI_KIT_DIR", &declared.kit_dir)
+        .env(PREVIEWS_ENV, "1")
         .env("OPERANDI_KIT_CACHE", &declared.cache_dir)
         .envs(declared.env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::null())
@@ -759,6 +769,8 @@ pub fn run_frame(
         .env("OPERANDI_KIT_PROTOCOL", HELPER_PROTOCOL.to_string())
         .env("OPERANDI_KIT_DIR", &renderer.kit_dir)
         .env("OPERANDI_RENDER_FRAME", frame.to_string())
+        // The interactive job overrides this in its own helper environment.
+        .env(PREVIEWS_ENV, "0")
         .env("OPERANDI_KIT_CACHE", &renderer.cache_dir)
         .env(RENDERER_ENV, &renderer.name)
         .envs(renderer.env.iter().map(|(k, v)| (k, v)))
