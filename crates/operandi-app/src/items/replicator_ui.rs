@@ -135,7 +135,7 @@ impl Operandi {
                     .on_hover_text("Each copy also takes the prototype's own rotation and scale");
                     crate::option_row::check(ui, "Hierarchy", &mut next.hierarchy)
                         .on_hover_text("Copies include the prototype's children");
-                    center_offsets_row(ui, &mut next);
+                    keep_copies_row(ui, &mut next);
                     random_rows(ui, &mut next);
                     ui.horizontal(|ui| {
                         crate::option_row::label(ui, "Seed");
@@ -454,24 +454,18 @@ fn source_rows(
     edit_points
 }
 
-/// The random placement rows (Random Position, Rotation and Scale,
-/// Uniform Scale, Base Scale, Snap Rotation) and the two densities.
-/// After a prototype's center moved, its copies stay where they were
-/// (replica_center.rs); this button lets them sit on their points by the
-/// new center instead, through the same settings command.
-fn center_offsets_row(ui: &mut Ui, next: &mut operandi_core::duplication::replicator::Replicator) {
-    if next.center_offsets.is_empty() {
-        return;
-    }
-    if ui
-        .button("Copies Follow Center")
-        .on_hover_text("The copies kept their place when the prototype's center moved: put each on its point by the center again")
-        .clicked()
-    {
-        next.center_offsets.clear();
-    }
+/// Off (the default), copies move against a center edit of their mesh; on,
+/// they stay (replica_center.rs). Turning it off drops what kept them.
+fn keep_copies_row(ui: &mut Ui, next: &mut operandi_core::duplication::replicator::Replicator) {
+    crate::option_row::check(ui, "Keep Copies in Place", &mut next.keep_copies_in_place)
+        .on_hover_text(
+            "Copies stay where they are when the prototype's center moves. \
+             Off: each copy sits on its point by the center",
+        );
 }
 
+/// The random placement rows (Random Position, Rotation and Scale,
+/// Uniform Scale, Base Scale, Snap Rotation) and the two densities.
 fn random_rows(ui: &mut Ui, next: &mut operandi_core::duplication::replicator::Replicator) {
     let vector = |ui: &mut Ui, label: &str, v: &mut DVec3, suffix: &str, hint: &str| {
         for (axis, value) in [("X", &mut v.x), ("Y", &mut v.y), ("Z", &mut v.z)] {
@@ -987,46 +981,40 @@ mod tests {
         });
     }
 
-    /// REPC-Q01: Copies Follow Center shows only while the Instancer keeps
-    /// copies in place, and a click drops the kept matrices.
+    /// REPC-Q01: Keep Copies in Place starts off, and a click turns it on
+    /// and off.
     #[test]
-    fn copies_follow_center_clears_the_kept_matrices() {
+    fn keep_copies_in_place_is_off_until_clicked() {
         use operandi_core::duplication::replicator::Replicator;
         let ctx = egui::Context::default();
         let mut rep = Replicator::default();
-        let mut drawn = Rect::NOTHING;
-        let mut frame = |rep: &mut Replicator, events: Vec<egui::Event>| {
+        assert!(!rep.keep_copies_in_place);
+        let frame = |rep: &mut Replicator, events: Vec<egui::Event>| {
             let input = egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(240., 120.))),
                 events,
                 ..Default::default()
             };
+            let mut row = Rect::NOTHING;
             let _ = ctx.run(input, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    let start = ui.next_widget_position();
-                    center_offsets_row(ui, rep);
-                    drawn = Rect::from_two_pos(start, ui.next_widget_position());
+                    row = ui.scope(|ui| keep_copies_row(ui, rep)).response.rect;
                 });
             });
-            drawn
+            row
         };
-        assert_eq!(
-            frame(&mut rep, vec![]).height(),
-            0.,
-            "nothing kept: no button"
-        );
-        rep.center_offsets
-            .insert(7, glam::DMat4::from_translation(DVec3::Y));
-        let at = frame(&mut rep, vec![]).left_top() + vec2(8., 8.);
+        let at = frame(&mut rep, vec![]).center();
         let press = |pressed| egui::Event::PointerButton {
             pos: at,
             button: egui::PointerButton::Primary,
             pressed,
             modifiers: egui::Modifiers::NONE,
         };
-        frame(&mut rep, vec![egui::Event::PointerMoved(at), press(true)]);
-        frame(&mut rep, vec![press(false)]);
-        assert!(rep.center_offsets.is_empty());
+        for on in [true, false] {
+            frame(&mut rep, vec![egui::Event::PointerMoved(at), press(true)]);
+            frame(&mut rep, vec![press(false)]);
+            assert_eq!(rep.keep_copies_in_place, on);
+        }
     }
 
     /// Spec test 6: Replicators None draws boxes; All draws shaded copies.

@@ -1,7 +1,7 @@
 ## What's new
 
-- Moving a prototype's center no longer moves its **Instancer** copies, also with a **Surface Generator** or a visible mesh as Point Source. **Copies Follow Center** on the Instancer tab puts them on their points by the new center again.
+- **Keep Copies in Place** on the **Instancer** tab: turn it on, and the copies stay where they are when you move or turn their prototype's center. Off (the start), they move against it, as before.
 
 ## Build log
 
-- Instancer copies stay put on a prototype center edit (REPC-Q01, Leo, branch replicator-prototype-center). `duplication/replica_center.rs` `keep_copies`, called from `center_pivot.rs` `keep_geometry`; `Replicator::center_offsets` is the last factor of each copy's offset in `replicator.rs` `place`, so renders, exports and Freeze Instancer read the same copies. New saved data: `scene-features/replica_centers.feature`. Tests `tests/replica_center.rs`, `copies_follow_center_clears_the_kept_matrices`. Not hand-checked.
+- Instancer copies and a prototype center edit (REPC-Q01, answered by CMC-02 to CMC-06; branch replicator-prototype-center). The default is unchanged and now tested against CMC-02 to CMC-04. `Replicator::keep_copies_in_place` (off) lets `duplication/replica_center.rs` `keep_copies`, called from `center_pivot.rs` `keep_geometry`, store `Replicator::center_offsets`, the last factor of each copy's offset in `replicator.rs` `place`, so renders, exports and Freeze Instancer read the same copies; `set_replicator` drops them when it is off. New saved data: `scene-features/replica_centers.feature`. Known gap: Use Source Transforms on with the option off still shifts copies when the center moves (CMC-06). Tests `tests/replica_center.rs`, `keep_copies_in_place_is_off_until_clicked`. Not hand-checked.

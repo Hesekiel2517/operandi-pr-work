@@ -1,13 +1,22 @@
 # Instancer copies and their prototype's center
 
-- **REPC-Q01 (open).** When a prototype's center moves, do its Instancer
-  copies stay where they are or sit on their points by the new center? No
-  spec covers it. At Leo's request (2026-12-25) Operandi keeps them in
-  place: each Instancer keeps a matrix per copied mesh
-  (`duplication/replica_center.rs`), and **Copies Follow Center** on the
-  Instancer tab drops it, which gives the earlier behaviour back. With Use
-  Source Transforms on, the change of the mesh's own turn and size is taken
-  out too. A mesh whose axes collapse (zero scale) can't be undone, so its
-  copies move. `operandi.replicator.set merge:true` can't clear the
-  matrices with an empty object (merge keeps what isn't given); the
-  button sends the whole settings.
+- **REPC-Q01 (answered 2026-12-28, CMC-02 to CMC-06).** When a prototype's
+  center moves, its Instancer copies don't stay where they are: a moved
+  center shifts each copy by minus (its size × its turn × the move), a
+  turned center turns each copy the other way around its own point, and only
+  the center as it is now counts. That is the default. Staying put is an
+  option of ours, **Keep Copies in Place** on the Instancer, off to start
+  with (the maintainer, 2026-12-28). With it on, the Instancer keeps a matrix
+  per copied mesh (`duplication/replica_center.rs`); turning it off drops
+  them in the same undo step. A mesh whose axes collapse (zero scale) can't
+  be undone, so its copies move even with it on.
+- **Known gap: Use Source Transforms (CMC-06).** With it on, a center edit
+  should move nothing and the copies should follow the source item's own
+  move. Operandi takes only the source's turn and scale, so with Keep Copies
+  in Place off a moved center still shifts the copies, and moving the source
+  item leaves them. Using the whole matrix would make copies in saved scenes
+  jump and needs Convert to Instancer to allow for the source's position, so
+  it wants its own change.
+- **REPC-Q02 (open).** Not measured: a source with a parent, several sources
+  in one Instancer, Mesh Paint copies, and dragging the center by hand.
+  Nothing here is built on them.

@@ -184,6 +184,10 @@ pub struct Replicator {
     #[serde(skip_serializing_if = "VariantPick::is_default")]
     pub pick: VariantPick,
     pub use_source_transforms: bool,
+    /// A center edit of a copied mesh leaves the copies where they are,
+    /// instead of moving them against it (replica_center.rs).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub keep_copies_in_place: bool,
     /// Copies include the prototype's children.
     pub hierarchy: bool,
     /// Metres per axis.
@@ -236,6 +240,7 @@ impl Default for Replicator {
             variants: Vec::new(),
             pick: VariantPick::default(),
             use_source_transforms: false,
+            keep_copies_in_place: false,
             hierarchy: false,
             random_position: DVec3::ZERO,
             random_rotation: DVec3::ZERO,
@@ -2117,9 +2122,12 @@ impl crate::Editor {
     }
 
     /// RP-2: Replicator `item`'s settings, one undo step.
-    pub(crate) fn set_replicator(&mut self, item: u64, settings: Replicator) -> Result<()> {
+    pub(crate) fn set_replicator(&mut self, item: u64, mut settings: Replicator) -> Result<()> {
         self.require_idle()?;
         settings.validate()?;
+        if !settings.keep_copies_in_place {
+            settings.center_offsets.clear();
+        }
         let before = self.scene.clone();
         let mut scene = self.scene.clone();
         let target = scene
