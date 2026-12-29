@@ -349,6 +349,7 @@ impl Editor {
                     | Command::Select { .. }
                     | Command::ClearSelection
                     | Command::Selection(_)
+                    | Command::SelectBetweenClick { .. }
                     | Command::SelectionFill { .. }
                     | Command::SelectEdgeLoop { .. }
                     | Command::SelectConnectedPolygons { .. }

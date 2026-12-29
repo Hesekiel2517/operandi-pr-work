@@ -23,6 +23,7 @@ use crate::corner_uv::{UvRows, corner_uv, lerp, records_from_uvs};
 use crate::edge_bevel::{
     CornerPattern, EdgeBevelMode, EdgeBevelResult, EdgeBevelSettings, EdgeBevelShape, EdgeEnd,
 };
+use crate::edges::edge_bevel_corner_surface::CornerSurface;
 use crate::edges::edge_chamfer_mitering::{Ahead, Around, Outline};
 use crate::edges::edge_chamfer_profile;
 use crate::topology::edge_key;
@@ -31,7 +32,7 @@ use glam::{DVec2, DVec3};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A linear combination of points (weights may be negative).
-type Comb = Vec<(u32, f64)>;
+pub(super) type Comb = Vec<(u32, f64)>;
 
 /// How a new point was made, for its UVs.
 #[derive(Clone)]
@@ -3275,7 +3276,14 @@ fn fill_three_way(
         if odd.is_some() && n.is_multiple_of(2) && widen_sides(layout_ring, n, pole, out, |_| 1.) {
             corner_patch_wrapped(layout_ring, n, pole, out, defs, new_faces, homes)?;
         } else {
-            corner_patch(layout_ring, n, None, out, defs, new_faces, homes)?;
+            let center = PatchCenter::of(facts, v, layout_ring, n, build);
+            let Build {
+                out,
+                defs,
+                new_faces,
+                ..
+            } = build;
+            corner_patch(layout_ring, n, center, out, defs, new_faces, homes)?;
             return Ok(true);
         }
     } else {
@@ -3385,9 +3393,17 @@ fn fill_opening(facts: &Strips, build: &mut Build, v: u32, mut ring: Vec<u32>) -
         {
             measured_patch = fill_three_way(facts, build, v, &layout_ring, n, &homes)?;
         } else {
-            // Square keeps the corner sharp: the patch meets at the
-            // original point (Depth ignored, EBS-03).
-            let center = square.then_some((v, 1.));
+            let center = if stand_ins.is_empty() {
+                PatchCenter::of(facts, v, &layout_ring, n, build)
+            } else {
+                PatchCenter::straight(facts, v)
+            };
+            let Build {
+                out,
+                defs,
+                new_faces,
+                ..
+            } = &mut *build;
             corner_patch(&layout_ring, n, center, out, defs, new_faces, &homes)?;
             measured_patch = true;
             // Each stand-in's polygon takes its run's points instead,
@@ -4812,6 +4828,94 @@ fn corner_patch_wrapped(
     Ok(())
 }
 
+/// How far (as the sine of the angle between its two sides) an edge must
+/// fold to count as bending out or in.
+const LEAST_BEND: f64 = 1e-3;
+
+/// Whether the measured surface was checked for the corner at `v` where the
+/// `n`-row strip ends in `ring` meet: three or more strips that all bend out
+/// or all bend in, alone or with strips lying flat in a face (EBK-16), or a
+/// cross of four on a flat surface (three in a T don't fit, EBK-18).
+fn bends_are_measured(facts: &Strips, build: &Build, v: u32, ring: &[u32], n: usize) -> bool {
+    let bend = |x: u32, y: u32| {
+        let (one, two) = (facts.face_of[&(x, y)], facts.face_of[&(y, x)]);
+        let along = (facts.p(y) - facts.p(x)).normalize_or_zero();
+        newell(facts.mesh, one)
+            .cross(newell(facts.mesh, two))
+            .dot(along)
+    };
+    let strips = ring.len() / n;
+    let (mut out, mut inward) = (0, 0);
+    for i in 0..strips {
+        let ends = (ring[i * n], ring[(i + 1) * n % ring.len()]);
+        // Only this point's strips: a selection can hold thousands.
+        let strip = facts.corners[&v].iter().find_map(|c| {
+            let (x, y) = edge_key(v, c.next);
+            let run = build.ends.get(&(x, y, v))?;
+            let run = (run[0], run[run.len() - 1]);
+            (run == ends || run == (ends.1, ends.0)).then_some((x, y))
+        });
+        let Some((x, y)) = strip else {
+            return false;
+        };
+        match bend(x, y) {
+            b if b > LEAST_BEND => out += 1,
+            b if b < -LEAST_BEND => inward += 1,
+            _ => {}
+        }
+    }
+    match (out, inward) {
+        (0, 0) => strips == 4,
+        (bent, 0) | (0, bent) => bent >= 3,
+        _ => false,
+    }
+}
+
+/// Where a [`corner_patch`]'s grids meet.
+#[derive(Clone, Copy, PartialEq)]
+enum PatchCenter {
+    /// Square and Sharp keep the corner sharp: at the original point (Depth
+    /// ignored, EBS-03).
+    Kept(u32),
+    /// On straight lines from the strip ends: corners the measured surface
+    /// wasn't checked for.
+    Straight,
+    /// On the measured surface (EBK-10..13).
+    Smooth,
+}
+
+impl PatchCenter {
+    fn straight(facts: &Strips, v: u32) -> Self {
+        if facts.shape.square {
+            Self::Kept(v)
+        } else {
+            Self::Straight
+        }
+    }
+
+    /// Smooth for Round strips without a picked profile, in Edge Chamfer and
+    /// in Edge Bevel's Default and Patch, where the measured rule holds
+    /// ([`bends_are_measured`]).
+    fn of(facts: &Strips, v: u32, ring: &[u32], n: usize, build: &Build) -> Self {
+        let shape = &facts.shape;
+        let measured = shape.chamfer
+            || matches!(
+                facts.settings.options.corner,
+                CornerPattern::Balanced | CornerPattern::Patch
+            );
+        if !shape.square
+            && shape.shaped.is_none()
+            && shape.laid.is_none()
+            && measured
+            && bends_are_measured(facts, build, v, ring, n)
+        {
+            Self::Smooth
+        } else {
+            Self::straight(facts, v)
+        }
+    }
+}
+
 /// EBC-J-05 / EBC-B3-04: fill the opening `ring` where strips of `n` rows
 /// meet (`ring[0]`, `ring[n]`, … are strip corners, the rest profile rows,
 /// wound against the polygons around it). Each corner gets an m × m grid of
@@ -4820,7 +4924,8 @@ fn corner_patch_wrapped(
 /// profile's middle segment to a central polygon. This reproduces the
 /// measured face layouts for 2, 3, 4 and 6 rows at three edges.
 ///
-/// Positions (provisional, EBC-Q08): with even rows the grids' shared far
+/// Positions: [`CornerSurface`] where `center` is Smooth. Elsewhere
+/// (provisional, EBC-Q08) with even rows the grids' shared far
 /// corner is the mean of the parallelograms A + B − C of each corner C and
 /// the two profile points A, B m rows away (this gives the measured centre,
 /// 2·mean(middle rows) − mean(corners)); with odd rows the central
@@ -4834,7 +4939,7 @@ fn corner_patch_wrapped(
 fn corner_patch(
     ring: &[u32],
     n: usize,
-    square: Option<(u32, f64)>,
+    center: PatchCenter,
     out: &mut Mesh,
     defs: &mut BTreeMap<u32, Def>,
     new_faces: &mut Vec<(Vec<u32>, Vec<usize>)>,
@@ -4885,15 +4990,14 @@ fn corner_patch(
         (0..k)
             .map(|i| lerp_comb(&mean, &one(a(i, 0)), 1. / n as f64))
             .collect()
-    } else if let Some((v, depth)) = square {
-        vec![lerp_comb(&mean, &one(v), depth); k]
+    } else if let PatchCenter::Kept(v) = center {
+        vec![one(v); k]
     } else {
         vec![mean; k]
     };
     let mut grid = vec![vec![vec![u32::MAX; m + 1]; m + 1]; k];
-    let center = match square {
-        // At full Depth the original corner point itself.
-        Some((v, 1.)) => Some(v),
+    let middle = match center {
+        PatchCenter::Kept(v) => Some(v),
         _ if odd => None,
         _ => Some(make(out, far[0].clone())?),
     };
@@ -4902,7 +5006,7 @@ fn corner_patch(
             grid[i][j][0] = a(i, j);
             grid[i][0][j] = b(i, j);
         }
-        grid[i][m][m] = match center {
+        grid[i][m][m] = match middle {
             Some(c) => c,
             None => make(out, far[i].clone())?,
         };
@@ -4949,6 +5053,9 @@ fn corner_patch(
             }
         }
     }
+    if center == PatchCenter::Smooth {
+        smooth_patch(ring, n, &grid, out, defs);
+    }
     for g in &grid {
         for j in 0..m {
             for t in 0..m {
@@ -4972,4 +5079,32 @@ fn corner_patch(
         new_faces.push(((0..k).map(|i| grid[i][m][m]).collect(), homes.to_vec()));
     }
     Ok(())
+}
+
+/// Set the inside points of a [`corner_patch`]'s grids onto the measured
+/// surface (EBK-10..13).
+fn smooth_patch(
+    ring: &[u32],
+    n: usize,
+    grids: &[Vec<Vec<u32>>],
+    out: &mut Mesh,
+    defs: &mut BTreeMap<u32, Def>,
+) {
+    let Some(surface) = CornerSurface::new(ring, n, |id| out.vertices[id as usize]) else {
+        return;
+    };
+    for (corner, grid) in grids.iter().enumerate() {
+        // Row and column 0 are the rim's own points.
+        for (j, row) in grid.iter().enumerate().skip(1) {
+            for (t, &id) in row.iter().enumerate().skip(1) {
+                let comb = surface.point(corner, j, t);
+                let position = comb
+                    .iter()
+                    .map(|&(id, w)| out.vertices[id as usize] * w)
+                    .sum::<DVec3>();
+                out.vertices[id as usize] = position;
+                defs.insert(id, Def::Blend(comb));
+            }
+        }
+    }
 }

@@ -872,7 +872,7 @@ impl crate::Operandi {
                 "Default Texture Map",
                 &mut d.texture_map,
                 &dd.texture_map,
-                "Name of the UV map new primitives get",
+                "Name of the UV map that new shapes and UV tools make",
             );
             truncate_chars(&mut d.texture_map, 256);
             rows::choice_d(

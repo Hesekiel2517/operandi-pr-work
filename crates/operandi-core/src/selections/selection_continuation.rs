@@ -332,9 +332,9 @@ pub(crate) fn less(ordered: &[usize]) -> Result<Vec<usize>> {
 /// Select Between (SEL-BT-01..06). Only the last two picks are connected;
 /// earlier picks stay (SEL-BT-03). When the two lie on one loop or ring, one
 /// shortest route is added in order from the first to the second, ties
-/// resolved like the reference (SEL-BT-05, see `route`). Polygons or edges
-/// on no shared loop get the whole rectangle of shortest routes (SEL-BT-02);
-/// points on no shared loop add nothing (SEL-BT-04).
+/// resolved like the reference (SEL-BT-05, see `route`). Polygons on no
+/// shared loop get the whole rectangle of shortest routes (SEL-BT-02);
+/// points (SEL-BT-04) and edges (SRB-09) on no shared loop add nothing.
 pub(crate) fn between(mesh: &Mesh, mode: Mode, ordered: &[usize]) -> Result<Vec<usize>> {
     if mode == Mode::Item {
         return Err("Select Between works on points, edges or polygons".into());
@@ -361,7 +361,7 @@ pub(crate) fn between(mesh: &Mesh, mode: Mode, ordered: &[usize]) -> Result<Vec<
         }
         return Ok(result);
     }
-    if mode == Mode::Vertex {
+    if mode != Mode::Polygon {
         return Ok(ordered.to_vec());
     }
     let from_first = topology.distances(mode, first, count);
@@ -375,9 +375,7 @@ pub(crate) fn between(mesh: &Mesh, mode: Mode, ordered: &[usize]) -> Result<Vec<
         })
         .collect();
     rectangle.sort_unstable();
-    if mode == Mode::Polygon
-        && let Some(lines) = rectangle_in_lines(&topology, first, &rectangle)
-    {
+    if let Some(lines) = rectangle_in_lines(&topology, first, &rectangle) {
         rectangle = lines;
     }
     // Picks first, then the added elements.
