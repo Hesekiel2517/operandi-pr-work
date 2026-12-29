@@ -477,10 +477,12 @@ impl Operandi {
         }
     }
 
-    /// Whether `pane` is a view: a 3D or UV view, or a kit's.
+    /// Whether `pane` is a view: a 3D or UV view, a kit's, or an empty
+    /// panel to choose one for.
     fn is_view(layout: &Layout, pane: Pane) -> bool {
         pane.view_key().is_some()
             || matches!(Self::pane_content(layout, pane), Some(Content::KitView(_)))
+            || matches!(pane, Pane::Missing(_)) && layout.title_of(pane) == operandi_layout::EMPTY
     }
 
     /// The views of the view area: every view of the main window that

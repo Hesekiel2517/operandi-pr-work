@@ -180,3 +180,84 @@ fn a_kit_views_name_reads_back_from_the_saved_zones() {
     assert_eq!(serde_json::from_str::<Content>(&text).unwrap(), content);
     assert_eq!(Content::named(content.name()), Some(content));
 }
+
+#[test]
+fn all_panels_lists_the_kit_views() {
+    let _turn = turn();
+    put_views("zkv_all");
+    let content = view("zkv_all", "layers");
+    let listed = zone_menu::all_panels(&[], &zone_kit_views::contents());
+    let found: Vec<_> = listed
+        .iter()
+        .filter(|(_, contents)| contents.contains(&content))
+        .map(|(category, _)| *category)
+        .collect();
+    assert_eq!(found, [crate::panel_registry::Category::Utilities]);
+    kit_panel::forget_kit_views("zkv_all");
+}
+
+#[test]
+fn the_zones_open_and_keep_their_strips_whatever_the_only_view_shows() {
+    let _turn = turn();
+    put_views("zkv_only");
+    for kind in ["Kit View zkv_only.picture", operandi_layout::EMPTY] {
+        let (mut a, ctx) = start(&data_root());
+        for pane in a.views.panes() {
+            if pane.view_key().is_some() && pane.key() != Some(a.active_view) {
+                a.views.remove(pane).unwrap();
+            }
+        }
+        a.set_panel_kind(kind, None).unwrap();
+        frames(&mut a, &ctx, 2);
+        for zone in Zone::BUILD {
+            show(&mut a, &ctx, &zone.line());
+            assert!(a.zone_open(zone), "{kind} {zone:?}: {}", a.status);
+        }
+        let pane = a
+            .views
+            .panes()
+            .into_iter()
+            .find(|&p| matches!(p, Pane::Missing(_)))
+            .unwrap();
+        let at = button_at(&a, &ctx, pane, Content::View3d);
+        click(&mut a, &ctx, at);
+        assert!(a.views.missing.is_empty(), "{kind}: {}", a.status);
+        for zone in Zone::BUILD {
+            assert!(a.zone_open(zone), "{kind} {zone:?}");
+        }
+    }
+    kit_panel::forget_kit_views("zkv_only");
+}
+
+#[test]
+fn a_kit_view_splits_and_each_part_shows_what_is_picked() {
+    let _turn = turn();
+    put_views("zkv_split");
+    let kind = "Kit View zkv_split.picture";
+    let shown = |a: &Operandi| {
+        let kinds = a.views.missing.values();
+        kinds.filter(|k| k.as_str() == kind).count()
+    };
+    let (mut a, ctx) = start(&data_root());
+    let key = a.active_view;
+    a.split_panel(key, operandi_layout::Side::Right);
+    let part = a.active_view;
+    assert_ne!(part, key);
+    a.set_panel_kind(kind, Some(i64::from(part))).unwrap();
+    frames(&mut a, &ctx, 2);
+    assert_eq!(shown(&a), 1);
+    let part = *a.views.missing.keys().next().unwrap();
+    a.split_quad(part);
+    frames(&mut a, &ctx, 2);
+    assert_eq!(shown(&a), 4, "{}", a.status);
+    a.views.validate().unwrap();
+    let part = *a.views.missing.keys().last().unwrap();
+    a.set_panel_kind("Kit View zkv_split.layers", Some(i64::from(part)))
+        .unwrap();
+    frames(&mut a, &ctx, 2);
+    assert_eq!(shown(&a), 3);
+    // The zones still open beside them.
+    show(&mut a, &ctx, &Zone::Lower.line());
+    assert!(a.zone_open(Zone::Lower), "{}", a.status);
+    kit_panel::forget_kit_views("zkv_split");
+}

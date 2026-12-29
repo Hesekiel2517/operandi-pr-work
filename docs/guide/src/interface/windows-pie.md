@@ -35,7 +35,7 @@ The **Preset Browser** opens in a zone with its folders as big tiles, since a zo
 
 A zone can show any other panel too, such as **Properties**, **Channels**, **Groups** or **Command History**. Click the small **▾** at the right end of the zone's icon row and pick one from **All Panels**, sorted the same way as the **+** menu of a panel group. While the zone shows a panel that has no icon in the row, its name is written next to the **▾**. The quick show-and-hide still works as before, and the icons bring a usual panel back with one click.
 
-A kit's own views, such as a renderer's picture or its compositor, are offered too while the kit is on. Each has a button with its name after the icons, and a row in the **▾** list. If the zone is too narrow for a button, pick the view from the **▾** list. If you turn the kit off, the zone keeps its place and says so until the kit is back.
+A kit's own views, such as a renderer's picture or its compositor, are offered too while the kit is on. Each has a button with its name after the icons, and a row in the **▾** list, where they are also under **All Panels > Utilities**. If the zone is too narrow for a button, pick the view from the **▾** list. If you turn the kit off, the zone keeps its place and says so until the kit is back.
 
 You can also choose from outside the zone, even while it is closed. At the right end of the mode bar, right-click a zone button or hold down the mouse button until the list opens. The list shows the usual panels with their icons first, then the views of your kits, then **All Panels**. Pick one and the zone opens with it. The small triangle in the button's corner marks that it has this list.
 

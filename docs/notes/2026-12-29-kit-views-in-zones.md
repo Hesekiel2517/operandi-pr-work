@@ -5,6 +5,10 @@
   after the icons along the zone's top, or pick it from the **▾** list.
 - Choosing something else with the arrow at the top right of a 3D or UV
   view in a viewport zone keeps the zone.
+- **All Panels > Utilities** in a zone's list has the kit views too.
+- **Split Quad** works on a kit's view and on an empty panel.
+- The viewport zones also open when the only view shows a kit's view or is
+  empty, and the icons along its top stay.
 
 ## Build log
 

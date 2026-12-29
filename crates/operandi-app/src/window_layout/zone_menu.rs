@@ -48,8 +48,9 @@ pub(crate) fn show_args(zone: Zone, content: Content) -> String {
 
 /// Every panel the list offers under All Panels, by category: (category,
 /// contents). The 3D and UV View sit under 3D Views, as in the "+" menu;
-/// `kits` are the panels of the kits that are on.
-pub(crate) fn all_panels(kits: &[PanelKind]) -> Vec<(Category, Vec<Content>)> {
+/// `kits` are the panels of the kits that are on and `views` their views,
+/// both in Utilities (UIC-156 fixes the categories).
+pub(crate) fn all_panels(kits: &[PanelKind], views: &[Content]) -> Vec<(Category, Vec<Content>)> {
     Category::ALL
         .iter()
         .map(|&c| {
@@ -65,6 +66,9 @@ pub(crate) fn all_panels(kits: &[PanelKind]) -> Vec<(Category, Vec<Content>)> {
                     .filter(|t| t.category == c)
                     .map(|t| Content::Panel(t.kind)),
             );
+            if c == Category::Utilities {
+                contents.extend(views);
+            }
             (c, contents)
         })
         .filter(|(_, contents)| !contents.is_empty())
@@ -102,8 +106,9 @@ impl Operandi {
         }
         ui.separator();
         let kits = self.kit_panel_kinds();
+        let views = crate::window_layout::zone_kit_views::contents();
         ui.menu_button("All Panels", |ui| {
-            for (category, contents) in all_panels(&kits) {
+            for (category, contents) in all_panels(&kits, &views) {
                 ui.menu_button(category.label(), |ui| {
                     for content in contents {
                         let on = lit == Some(content);
@@ -190,7 +195,10 @@ mod tests {
 
     #[test]
     fn all_panels_holds_every_registered_panel_and_the_views_once() {
-        let all: Vec<Content> = all_panels(&[]).into_iter().flat_map(|(_, c)| c).collect();
+        let all: Vec<Content> = all_panels(&[], &[])
+            .into_iter()
+            .flat_map(|(_, c)| c)
+            .collect();
         for t in REGISTRY {
             let n = all.iter().filter(|&&c| c == Content::Panel(t.kind)).count();
             assert_eq!(n, 1, "{}", t.name);
@@ -201,7 +209,7 @@ mod tests {
 
     #[test]
     fn every_panel_is_named_back_to_itself() {
-        for (_, contents) in all_panels(&[]) {
+        for (_, contents) in all_panels(&[], &[]) {
             for content in contents {
                 assert_eq!(Content::named(content.name()), Some(content));
                 let line = show_line(Zone::Lower, content);

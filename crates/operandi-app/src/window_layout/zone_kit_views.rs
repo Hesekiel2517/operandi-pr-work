@@ -71,6 +71,14 @@ fn offered() -> Vec<(Content, String, String)> {
         .collect()
 }
 
+/// The views of the kits that are on.
+pub(crate) fn contents() -> Vec<Content> {
+    offered()
+        .into_iter()
+        .map(|(content, _, _)| content)
+        .collect()
+}
+
 /// The buttons of `strip` that fit left of `end`: the quick contents'
 /// icons, then the kit views' labels. `zone`: `None` on a view.
 pub(crate) fn buttons(ui: &Ui, zone: Option<Zone>, strip: Rect, end: f32) -> Vec<StripButton> {
