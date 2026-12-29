@@ -134,6 +134,8 @@ pub static TABLES: &[&[Channel]] = &[
     crate::environment_channels::LAYER,
     crate::scene_time::CHANNELS,
     crate::anim_camera_channels::CAMERA,
+    crate::render::render_channels::CHANNELS,
+    crate::render::render_channels::GLARE,
     crate::render::locator_shape_channels::ITEM,
     crate::render::motion_blur_channels::CHANNELS,
     crate::volume_channels::ITEM,
@@ -181,7 +183,7 @@ pub fn names(scene: &Scene, target: Target) -> Vec<&'static str> {
 }
 
 /// `name` split into a channel and a colour component (`color.r`).
-fn component(name: &str) -> (&str, Option<usize>) {
+pub(crate) fn component(name: &str) -> (&str, Option<usize>) {
     match name.rsplit_once('.') {
         Some((base, "r" | "R")) => (base, Some(0)),
         Some((base, "g" | "G")) => (base, Some(1)),
@@ -404,6 +406,9 @@ pub fn get(scene: &Scene, target: Target, name: &str) -> Result<String> {
     if let Some(answer) = crate::render::ocio_config::channel_get(scene, target, name) {
         return answer;
     }
+    if let Some(answer) = crate::render::render_channels::channel_get(target, scene, name) {
+        return answer;
+    }
     if let Some(answer) = user_channel_get(scene, target, name) {
         return answer;
     }
@@ -472,6 +477,11 @@ pub fn command_for(scene: &Scene, target: Target, name: &str, value: &str) -> Re
         return command;
     }
     if let Some(command) = crate::render::ocio_config::channel_command(scene, target, name, value) {
+        return command;
+    }
+    if let Some(command) =
+        crate::render::render_channels::channel_command(target, scene, name, value)
+    {
         return command;
     }
     if let Some(command) = layer_field_command(scene, target, name, value) {

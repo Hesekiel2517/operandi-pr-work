@@ -15,6 +15,8 @@ Open the panel with **Render › Render Passes**.
 
 More channels can join later: select them and choose **⋯ › Add Selected Channels**. **⋯ › Remove Selected Channels** takes them out again, and so does a channel label's right-click menu.
 
+Render settings can join too, for a draft pass and a final one: click their labels on the **Render** item's tabs, or pick **Render** in **Channels ▾**. **Dicing Camera** has no light, so add it from **Channels ▾**.
+
 ## The List view
 
 **List** at the top of the Render Passes panel shows every pass group as a list, without values: each group with its **Passes**, **Items** and **Channels** under it. Use it to see at a glance what a group is made of, and to fill it: drag items from the Items list or the 3D view, or channel labels from Properties or the Channels panel, onto a group. **Passes** shows the table with the values again.

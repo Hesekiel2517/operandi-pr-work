@@ -443,8 +443,11 @@ impl Operandi {
             }
         }
         drop(tree);
+        let nothing_picked = owners.is_empty();
+        let render = Target::Layer(operandi_core::render_channels::RENDER_LAYER);
+        owners.push(("Render".into(), render));
         owners.push(("Scene".into(), Target::Scene));
-        if owners.len() == 1 {
+        if nothing_picked {
             ui.weak("Select items (or shader layers) to list their channels");
         }
         for (name, target) in owners {

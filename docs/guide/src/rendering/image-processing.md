@@ -60,6 +60,7 @@ The picture updates as you change each value. Each change is one undo step, and 
 - **In saved pictures.** **Save Image...** in a picture format (PNG, JPEG, TIFF, Targa, BMP) writes the picture as the window shows it, Bloom and Glare included, and so do renders saved to your Pictures folder or to a path a script gives. Float files (OpenEXR, OpenEXR Multilayer and Radiance HDR) keep the numbers as rendered, without Bloom and Glare, so they stay clean for compositing. The Render window's history keeps every render as it was rendered, so you can change the settings on an older render later.
 - **While it renders.** Small pictures show the effects as they render. On big pictures, where working them out takes longer, the render shows without them and they appear when it finishes.
 - **Every slot.** The tab's settings belong to the open scene and apply to whichever picture the window shows.
+- **Keys.** Each row has a [status light](../animation/channel-status-lights.md): click it to key the value, so a glow can grow over a shot.
 - **From a script.** `render_settings_set` takes `bloom`, `bloom_threshold`, `bloom_intensity`, `bloom_radius`, `bloom_tint`, `glare`, `glare_threshold`, `glare_intensity`, `glare_streaks`, `glare_angle`, `glare_length` and `glare_tint`, and `render_settings_get` reports them. Intensities, Radius and Length are fractions there (0.5 is 50 %), the angle is in radians, and tints are linear colours.
 
 ## Related

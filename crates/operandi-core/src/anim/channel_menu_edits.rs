@@ -37,9 +37,13 @@ impl Editor {
 /// kind and unit kind, with an enum's choice list. Two channels are
 /// compatible when their kinds are equal.
 pub fn channel_kind(scene: &crate::Scene, key: &ChannelKey) -> String {
-    use crate::channels::{self, ChannelType, Target};
-    if key.layer_id().is_some() {
-        return "float".into();
+    use crate::channels::{self, Target};
+    if let Some(layer) = key.layer_id() {
+        // The Render item's settings are typed; a layer's are plain numbers.
+        let base = crate::channels::component(&key.channel).0;
+        return channels::find(scene, Target::Layer(layer), base)
+            .filter(|_| layer == crate::render::render_channels::RENDER_LAYER)
+            .map_or_else(|| "float".into(), |c| type_kind(Some(c.ty)));
     }
     if let Some((group, _)) = key.transform_part() {
         return match group {
@@ -63,7 +67,13 @@ pub fn channel_kind(scene: &crate::Scene, key: &ChannelKey) -> String {
         .map_or(key.channel.as_str(), |(b, _)| b);
     let found = channels::find(scene, Target::Item(key.item), &key.channel)
         .or_else(|| channels::find(scene, Target::Item(key.item), base));
-    match found.map(|c| c.ty) {
+    type_kind(found.map(|c| c.ty))
+}
+
+/// [`channel_kind`]'s word for a channel type.
+fn type_kind(ty: Option<crate::channels::ChannelType>) -> String {
+    use crate::channels::ChannelType;
+    match ty {
         Some(ChannelType::Bool) => "bool".into(),
         Some(ChannelType::Int) => "int".into(),
         Some(ChannelType::Distance) => "distance".into(),

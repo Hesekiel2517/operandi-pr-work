@@ -1362,6 +1362,8 @@ mod ready_to_edit;
 mod reference_item;
 #[path = "render_add_output.rs"]
 mod render_add_output;
+#[path = "render_channels.rs"]
+mod render_channels;
 #[path = "render_item.rs"]
 mod render_item;
 #[path = "render_normal_space.rs"]

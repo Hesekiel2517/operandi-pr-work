@@ -940,9 +940,13 @@ pub fn is_stepped(scene: &Scene, key: &ChannelKey) -> bool {
     })
 }
 
-/// The default value Reset puts back (TK-24): transforms identity, other
-/// channels their rest value.
+/// The default value Reset puts back (TK-24): transforms identity, the
+/// Render item's settings a new scene's value, other channels their rest
+/// value.
 pub fn default_value(scene: &Scene, key: &ChannelKey) -> f64 {
+    if let Some(fresh) = crate::render::render_channels::default_value(scene, key) {
+        return fresh;
+    }
     match key.transform_part() {
         Some(("scl", _)) => 1.,
         Some(_) => 0.,
@@ -1598,19 +1602,27 @@ fn changed_channels(before: &Scene, after: &Scene, all: bool) -> Vec<(ChannelKey
                     .filter(|n| transform_part(n).is_none()),
             );
             for name in names {
-                let k = ChannelKey::new(id, &name);
-                if after.animation.has_keys(&k) {
-                    continue;
-                }
-                if let (Some(old), Some(new)) = (read(before, &k), read(after, &k))
-                    && differs(old, new)
-                {
-                    out.push((k, old, new));
-                }
+                out.extend(unkeyed_change(before, after, ChannelKey::new(id, &name)));
+            }
+        }
+        // The Render item's settings, whatever is selected.
+        if before.render != after.render {
+            let owner = crate::layer_channels::RENDER_ITEM_KEY;
+            for name in keyable_channels(after, owner) {
+                out.extend(unkeyed_change(before, after, ChannelKey::new(owner, &name)));
             }
         }
     }
     out
+}
+
+/// Channel `k`'s old and new value when it has no keys and changed.
+fn unkeyed_change(before: &Scene, after: &Scene, k: ChannelKey) -> Option<(ChannelKey, f64, f64)> {
+    if after.animation.has_keys(&k) {
+        return None;
+    }
+    let (old, new) = (read(before, &k)?, read(after, &k)?);
+    differs(old, new).then_some((k, old, new))
 }
 
 impl crate::Editor {

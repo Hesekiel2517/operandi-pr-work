@@ -15,8 +15,10 @@
 //! doesn't have yet).
 use crate::form::Unit;
 use crate::form::rows::{check_d, choice_d, number_d};
+use crate::render::render_rows::RenderRows;
 use crate::unavailable::Gate;
 use crate::*;
+use operandi_core::render_channels;
 use operandi_core::render_settings::{
     FILTER_WIDTH_RANGE, MAX_DEPTH, MAX_FRAME, PANEL_MAX_SAMPLES, PixelFilter, RenderSettings,
 };
@@ -60,7 +62,7 @@ impl Operandi {
     pub(crate) fn render_item_rows(&mut self, ui: &mut Ui, tab: &str) {
         let before = self.editor.scene.render.clone();
         let mut s = before.clone();
-        let defaults = RenderSettings::new_scene();
+        let defaults = RenderRows::new(self);
         let mut changed = None::<Response>;
         let mut note = |r: Response| {
             if r.changed() {
@@ -145,7 +147,7 @@ impl Operandi {
         &self,
         ui: &mut Ui,
         s: &mut RenderSettings,
-        defaults: &RenderSettings,
+        defaults: &RenderRows<'_>,
         note: &mut impl FnMut(Response),
     ) -> Option<u64> {
         let scene = &self.editor.scene;
@@ -190,6 +192,7 @@ impl Operandi {
             } else {
                 ""
             };
+            defaults.channel("frameWidth");
             note(number_d(
                 ui,
                 "Frame Width",
@@ -199,6 +202,7 @@ impl Operandi {
                 1..=MAX_FRAME,
                 &format!("Width of the rendered picture in pixels.{tip}"),
             ));
+            defaults.channel("frameHeight");
             note(number_d(
                 ui,
                 "Frame Height",
@@ -295,6 +299,7 @@ fn title_case(label: &str) -> String {
 /// UIC-58/59. A hint can only group three consecutive, named float
 /// fields. Keep scalar rows for incomplete groups and out-of-range scenes.
 fn renderer_color_row(
+    app: &Operandi,
     ui: &mut Ui,
     s: &mut RenderSettings,
     renderer: &str,
@@ -324,6 +329,10 @@ fn renderer_color_row(
     let can_reset = rgb != defaults;
     let field = ui
         .push_id((renderer, &red.key), |ui| {
+            if channels.iter().all(|c| render_channels::kit_keyable(c)) {
+                let names = channels.map(|c| render_channels::kit_channel(renderer, c));
+                app.render_row(&names.each_ref().map(String::as_str));
+            }
             crate::form::rows::status(can_reset);
             crate::form::rows::row(ui, &title_case(&hint.label), |ui| {
                 let options = crate::colour_field::Options::ui().with_default(defaults, can_reset);
@@ -372,7 +381,7 @@ fn renderer_settings_rows(
     }
     crate::form::rows::section(ui, "Renderer Settings", false, |ui| {
         while let Some((setting, rest)) = rows.split_first() {
-            if let Some(response) = renderer_color_row(ui, s, &renderer.id, rows) {
+            if let Some(response) = renderer_color_row(app, ui, s, &renderer.id, rows) {
                 note(response);
                 rows = &rows[3..];
                 continue;
@@ -391,6 +400,9 @@ fn renderer_settings_rows(
                 setting.default
             );
             let mut changed = None;
+            if render_channels::kit_keyable(setting) {
+                app.render_row(&[&render_channels::kit_channel(&renderer.id, setting)]);
+            }
             let r = match setting.kind {
                 SettingKind::Bool => {
                     let mut on = current.flag().unwrap_or(false);
@@ -461,7 +473,7 @@ fn renderer_settings_rows(
 fn settings_tab(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     cameras: &[(u64, String)],
     cycles_only: Option<&str>,
     note: &mut impl FnMut(Response),
@@ -469,6 +481,7 @@ fn settings_tab(
     crate::form::rows::section(ui, "Sampling", false, |ui| {
         // Older scenes and scripts may hold more than the panel's range.
         let most = PANEL_MAX_SAMPLES.max(s.samples);
+        defaults.channel("samples");
         note(number_d(
             ui,
             "Maximum Quality",
@@ -480,6 +493,7 @@ fn settings_tab(
         ));
         ui.gated_ui(cycles_only, |ui| {
             let mut percent = s.adaptive_threshold * 100.;
+            defaults.channel("noiseThreshold");
             let r = number_d(
                 ui,
                 "Noise Threshold",
@@ -507,12 +521,13 @@ fn settings_tab(
 fn filter_rows(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     note: &mut impl FnMut(Response),
 ) {
     let before = s.pixel_filter;
     let options: Vec<(PixelFilter, &str)> =
         PixelFilter::ALL.iter().map(|&f| (f, f.label())).collect();
+    defaults.channel("pixelFilter");
     note(choice_d(
         ui,
         "Antialiasing Filter",
@@ -525,6 +540,7 @@ fn filter_rows(
     if s.pixel_filter != before {
         s.filter_width = s.pixel_filter.default_width();
     }
+    defaults.channel("filterWidth");
     note(number_d(
         ui,
         "Filter Width",
@@ -540,11 +556,12 @@ fn filter_rows(
 fn cycles_rows(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     cameras: &[(u64, String)],
     note: &mut impl FnMut(Response),
 ) {
     crate::form::rows::section(ui, "Ray Depth", false, |ui| {
+        defaults.channel("diffuseDepth");
         note(number_d(
             ui,
             "Diffuse Depth",
@@ -554,6 +571,7 @@ fn cycles_rows(
             0..=MAX_DEPTH,
             "Most times light bounces off matte surfaces. 0 is direct light only",
         ));
+        defaults.channel("reflectionDepth");
         note(number_d(
             ui,
             "Reflection Depth",
@@ -563,6 +581,7 @@ fn cycles_rows(
             0..=MAX_DEPTH,
             "Most mirror and glossy bounces",
         ));
+        defaults.channel("refractionDepth");
         note(number_d(
             ui,
             "Refraction Depth",
@@ -580,6 +599,7 @@ fn cycles_rows(
     // RI-12: the rows the spec keeps under More start folded; renamed
     // Advanced Sampling (Cycles placement spec J3, Jason 2026-12-20).
     crate::form::rows::section(ui, "Advanced Sampling", true, |ui| {
+        defaults.channel("maxRadiance");
         note(number_d(
             ui,
             "Maximum Radiance",
@@ -599,11 +619,12 @@ fn cycles_rows(
 fn preview_tab(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     note: &mut impl FnMut(Response),
 ) {
     crate::form::rows::section(ui, "Preview", false, |ui| {
         let mut percent = s.preview_convergence * 100.;
+        defaults.channel("previewConvergence");
         let r = number_d(
             ui,
             "Convergence Target",
@@ -618,6 +639,7 @@ fn preview_tab(
             s.preview_convergence = (percent / 100.).clamp(0., 1.);
         }
         note(r);
+        defaults.channel("previewTimeLimit");
         note(number_d(
             ui,
             "Max Render Time",

@@ -8,6 +8,7 @@
 //! another row is on grey with the reason (UIC-92, UIC-93).
 use crate::form::Unit;
 use crate::form::rows::{check_d, choice_d, number_d, section};
+use crate::render::render_rows::RenderRows;
 use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::render_settings::{
@@ -22,10 +23,11 @@ use operandi_core::render_settings::{
 pub(crate) fn ray_depth_rows(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     note: &mut impl FnMut(Response),
 ) {
     let (c, d) = (&mut s.cycles, &defaults.cycles);
+    defaults.channel("volumeDepth");
     note(number_d(
         ui,
         "Volume Depth",
@@ -36,6 +38,7 @@ pub(crate) fn ray_depth_rows(
         "Most bounces inside smoke, fog and other volumes. 0 lights them once, \
          from outside",
     ));
+    defaults.channel("transparencyDepth");
     note(number_d(
         ui,
         "Transparency Depth",
@@ -46,6 +49,7 @@ pub(crate) fn ray_depth_rows(
         "Most see-through layers a ray passes, such as cut-out leaves or hair \
          cards. Too low turns stacked layers black",
     ));
+    defaults.channel("totalBounces");
     note(number_d(
         ui,
         "Total Bounces",
@@ -56,6 +60,7 @@ pub(crate) fn ray_depth_rows(
         "Most bounces of every kind together. 0 is automatic: the largest of \
          Diffuse, Reflection and Refraction Depth",
     )); // CP-03, CP-04: bounce counts like their neighbours.
+    defaults.channel("minBounces");
     note(number_d(
         ui,
         "Minimum Bounces",
@@ -66,6 +71,7 @@ pub(crate) fn ray_depth_rows(
         "Bounces every path takes before it may stop early. Higher cuts noise in \
          the first bounces but can be slower in complex scenes",
     ));
+    defaults.channel("minTransparentBounces");
     note(number_d(
         ui,
         "Minimum Transparent Bounces",
@@ -83,10 +89,11 @@ pub(crate) fn ray_depth_rows(
 pub(crate) fn more_rows(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     note: &mut impl FnMut(Response),
 ) {
     let (c, d) = (&mut s.cycles, &defaults.cycles);
+    defaults.channel("clampDirect");
     note(number_d(
         ui,
         "Clamp Direct",
@@ -97,6 +104,7 @@ pub(crate) fn more_rows(
         "Light the camera sees directly brighter than this is clamped, to stop \
          fireflies on shiny surfaces. 0 is off",
     ));
+    defaults.channel("minSamples");
     note(number_d(
         ui,
         "Minimum Samples",
@@ -107,6 +115,7 @@ pub(crate) fn more_rows(
         "Samples every pixel takes before Noise Threshold may stop it, so small \
          bright details aren't missed. 0 lets the renderer pick",
     ));
+    defaults.channel("seed");
     note(number_d(
         ui,
         "Seed",
@@ -117,6 +126,7 @@ pub(crate) fn more_rows(
         "Which noise pattern renders. Change it to get different noise with the \
          same settings",
     ));
+    defaults.channel("animateSeed");
     note(check_d(
         ui,
         "Animate Seed",
@@ -125,7 +135,8 @@ pub(crate) fn more_rows(
         "Adds the frame number to the seed, so noise doesn't stick to the screen \
          in animations",
     ));
-    pattern_rows(ui, c, d, note);
+    pattern_rows(ui, c, defaults, note);
+    defaults.channel("timeLimit");
     note(number_d(
         ui,
         "Time Limit",
@@ -145,13 +156,15 @@ pub(crate) fn more_rows(
 fn pattern_rows(
     ui: &mut Ui,
     c: &mut operandi_core::render_settings::CyclesExtras,
-    d: &operandi_core::render_settings::CyclesExtras,
+    defaults: &RenderRows<'_>,
     note: &mut impl FnMut(Response),
 ) {
+    let d = &defaults.cycles;
     let options: Vec<(SamplingPattern, &str)> = SamplingPattern::ALL
         .iter()
         .map(|&p| (p, p.label()))
         .collect();
+    defaults.channel("samplingPattern");
     note(choice_d(
         ui,
         "Sampling Pattern",
@@ -166,6 +179,7 @@ fn pattern_rows(
         "Only with Tabulated Sobol",
     );
     ui.gated_ui(sobol, |ui| {
+        defaults.channel("scramblingDistance");
         note(number_d(
             ui,
             "Scrambling Distance",
@@ -184,11 +198,12 @@ fn pattern_rows(
 pub(crate) fn lights_section(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     note: &mut impl FnMut(Response),
 ) {
     let (c, d) = (&mut s.cycles, &defaults.cycles);
     section(ui, "Lights", false, |ui| {
+        defaults.channel("lightTree");
         note(check_d(
             ui,
             "Light Tree",
@@ -197,6 +212,7 @@ pub(crate) fn lights_section(
             "Samples each light by how much it matters where it lands. Much cleaner \
              with many lights; off samples them all alike",
         ));
+        defaults.channel("lightThreshold");
         note(number_d(
             ui,
             "Light Threshold",
@@ -212,6 +228,7 @@ pub(crate) fn lights_section(
             .iter()
             .map(|&k| (k, k.label()))
             .collect();
+        defaults.channel("directLightSampling");
         note(choice_d(
             ui,
             "Direct Light Sampling",
@@ -230,9 +247,10 @@ pub(crate) fn lights_section(
 pub(crate) fn caustics_rows(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     note: &mut impl FnMut(Response),
 ) {
+    defaults.channel("filterGlossy");
     note(number_d(
         ui,
         "Filter Glossy",
@@ -251,12 +269,13 @@ pub(crate) fn caustics_rows(
 pub(crate) fn path_guiding_section(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     note: &mut impl FnMut(Response),
 ) {
     let (c, d) = (&mut s.cycles, &defaults.cycles);
     section(ui, "Path Guiding", true, |ui| {
         // UIC-87: a checkbox row has no left label.
+        defaults.channel("pathGuiding");
         note(check_d(
             ui,
             "Enable",
@@ -267,6 +286,7 @@ pub(crate) fn path_guiding_section(
         ));
         let off = crate::unavailable::unless(c.path_guiding, "Path Guiding is off");
         ui.gated_ui(off, |ui| {
+            defaults.channel("surfaceGuiding");
             note(check_d(
                 ui,
                 "Surface Guiding",
@@ -274,6 +294,7 @@ pub(crate) fn path_guiding_section(
                 d.surface_guiding,
                 "Guide bounces off surfaces",
             ));
+            defaults.channel("volumeGuiding");
             note(check_d(
                 ui,
                 "Volume Guiding",
@@ -281,6 +302,7 @@ pub(crate) fn path_guiding_section(
                 d.volume_guiding,
                 "Guide bounces inside smoke and fog",
             ));
+            defaults.channel("trainingSamples");
             note(number_d(
                 ui,
                 "Training Samples",
@@ -299,12 +321,13 @@ pub(crate) fn path_guiding_section(
 pub(crate) fn transparent_background_row(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     note: &mut impl FnMut(Response),
 ) {
     let cycles_only =
         crate::unavailable::unless(!s.uses_kit_renderer(), crate::render_item_ui::CYCLES_ONLY);
     ui.gated_ui(cycles_only, |ui| {
+        defaults.channel("transparentBackground");
         note(check_d(
             ui,
             "Transparent Background",
@@ -319,6 +342,7 @@ pub(crate) fn transparent_background_row(
             "Turn on Transparent Background first",
         );
         ui.gated_ui(glass, |ui| {
+            defaults.channel("transparentGlass");
             note(check_d(
                 ui,
                 "Transparent Glass",
@@ -332,6 +356,7 @@ pub(crate) fn transparent_background_row(
                 "Turn on Transparent Glass first",
             );
             ui.gated_ui(rough, |ui| {
+                defaults.channel("transparentRoughness");
                 note(number_d(
                     ui,
                     "Roughness Threshold",
@@ -351,7 +376,7 @@ pub(crate) fn transparent_background_row(
 pub(crate) fn volumes_section(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     note: &mut impl FnMut(Response),
 ) {
     let (c, d) = (&mut s.cycles, &defaults.cycles);
@@ -359,6 +384,7 @@ pub(crate) fn volumes_section(
         // CP-09: Step Rate and Max Steps only apply to ray marching
         // (Cycles kernel shade_volume.h), so Biased comes first and they
         // grey without it (UIC-92), as the Cycles add-on shows them.
+        defaults.channel("volumeBiased");
         note(check_d(
             ui,
             "Biased",
@@ -369,6 +395,7 @@ pub(crate) fn volumes_section(
         ));
         let biased = crate::unavailable::unless(c.volume_biased, "Turn on Biased first");
         ui.gated_ui(biased, |ui| {
+            defaults.channel("volumeStepRate");
             note(number_d(
                 ui,
                 "Step Rate",
@@ -379,6 +406,7 @@ pub(crate) fn volumes_section(
                 "How big each step through smoke and fog is. Higher is faster and \
              coarser",
             ));
+            defaults.channel("maxVolumeSteps");
             note(number_d(
                 ui,
                 "Max Steps",
@@ -400,11 +428,12 @@ pub(crate) fn volumes_section(
 pub(crate) fn performance_tab(
     ui: &mut Ui,
     s: &mut RenderSettings,
-    defaults: &RenderSettings,
+    defaults: &RenderRows<'_>,
     note: &mut impl FnMut(Response),
 ) {
     let (c, d) = (&mut s.cycles, &defaults.cycles);
     section(ui, "Memory", false, |ui| {
+        defaults.channel("useTiling");
         note(check_d(
             ui,
             "Use Tiling",
@@ -415,6 +444,7 @@ pub(crate) fn performance_tab(
         ));
         let off = crate::unavailable::unless(c.use_tiling, "Use Tiling is off");
         ui.gated_ui(off, |ui| {
+            defaults.channel("tileSize");
             note(number_d(
                 ui,
                 "Tile Size",
@@ -426,6 +456,7 @@ pub(crate) fn performance_tab(
                  faster",
             ));
         });
+        defaults.channel("textureLimit");
         note(number_d(
             ui,
             "Texture Size Limit",
@@ -436,6 +467,7 @@ pub(crate) fn performance_tab(
             "Final renders shrink images bigger than this many pixels a side, to \
              save memory. 0 keeps full size",
         ));
+        defaults.channel("persistentData");
         let r = check_d(
             ui,
             "Persistent Data",
@@ -451,7 +483,7 @@ pub(crate) fn performance_tab(
         }
         note(r);
     });
-    acceleration_section(ui, c, d, note);
+    acceleration_section(ui, c, defaults, note);
 }
 
 /// Performance ▸ Acceleration (CP-19, CP-20): how Cycles builds its ray
@@ -459,10 +491,12 @@ pub(crate) fn performance_tab(
 fn acceleration_section(
     ui: &mut Ui,
     c: &mut operandi_core::render_settings::CyclesExtras,
-    d: &operandi_core::render_settings::CyclesExtras,
+    defaults: &RenderRows<'_>,
     note: &mut impl FnMut(Response),
 ) {
+    let d = &defaults.cycles;
     section(ui, "Acceleration", true, |ui| {
+        defaults.channel("bvhSpatialSplits");
         note(check_d(
             ui,
             "Spatial Splits",
@@ -471,6 +505,7 @@ fn acceleration_section(
             "Builds a better structure for finding what rays hit: the build \
              takes longer, the render is faster",
         ));
+        defaults.channel("bvhCompact");
         note(check_d(
             ui,
             "Compact BVH",

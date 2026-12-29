@@ -324,6 +324,35 @@ impl AnimUi {
 }
 
 impl Operandi {
+    /// Cmd+V over a panel's channel rows (#133). The Render item and shader
+    /// layers aren't items, so the command's default (the selected items)
+    /// would miss them: their panel names its own channels, the selected
+    /// ones or else the copied names.
+    pub(crate) fn channel_paste_line(&self, ctx: &egui::Context) -> String {
+        let line = "operandi.channel.paste";
+        let under = crate::form::rows::channel_under_pointer(ctx)
+            .and_then(|c| ChannelKey::parse(&c).ok())
+            .filter(|k| k.layer_id().is_some());
+        let Some(under) = under else {
+            return line.into();
+        };
+        let anim = &self.editor.anim;
+        let selected = anim.selected_channels.iter();
+        let mut onto: Vec<String> = selected
+            .filter(|k| k.item == under.item)
+            .map(ChannelKey::text)
+            .collect();
+        if onto.is_empty() {
+            let copied = anim.channel_clipboard.iter();
+            onto = copied
+                .map(|(name, _)| ChannelKey::new(under.item, name).text())
+                .collect();
+        }
+        format!("{line} channels:{}", onto.join(","))
+    }
+}
+
+impl Operandi {
     fn open_anim_dialog(&mut self, kind: &str) {
         use form::{Row, Unit, When};
         let s = &self.editor.scene;
@@ -1146,6 +1175,7 @@ impl Operandi {
         Some(RowLight {
             status: status.flatten(),
             row: crate::form::rows::AnimRow {
+                light: status.flatten(),
                 selected: keys
                     .iter()
                     .any(|k| self.editor.anim.selected_channels.contains(k)),
@@ -1215,6 +1245,12 @@ impl RowLight {
             self.status
                 .unwrap_or_else(|| ChannelStatus::from_non_default(non_default)),
         );
+        self.give();
+    }
+
+    /// Makes the next row keyable. A static channel's None or Constant is
+    /// left to the row, for rows that know their own default (`*_d`).
+    pub(crate) fn give(&self) {
         crate::form::rows::anim_channel(self.row.clone());
     }
 }

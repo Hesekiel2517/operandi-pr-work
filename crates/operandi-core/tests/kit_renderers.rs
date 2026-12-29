@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 /// The renderer table is one per process: tests that set it take turns.
-static TABLE: Mutex<()> = Mutex::new(());
+pub(crate) static TABLE: Mutex<()> = Mutex::new(());
 
 fn temp_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
