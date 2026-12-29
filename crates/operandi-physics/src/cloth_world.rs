@@ -62,6 +62,8 @@ mod mesh_spans;
 use grains::Grains;
 #[path = "cloth_cloth.rs"]
 mod between;
+#[path = "cloth_inside.rs"]
+mod inside;
 use between::{Others, take_pushes};
 
 /// What reaches a cloth from outside its own world this frame.
@@ -701,6 +703,7 @@ impl ClothWorld {
         if let Some(start) = &start {
             self.resettle_cloths(start, state);
             self.share_contacts(start, state);
+            self.keep_sides(start, state);
         }
         self.leave_pushes(state);
         pushes
