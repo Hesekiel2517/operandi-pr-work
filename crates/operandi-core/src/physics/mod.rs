@@ -19,6 +19,8 @@ pub mod physics_cloth_adapter;
 pub mod physics_cloth_channels;
 pub mod physics_cloth_commands;
 pub(crate) mod physics_cloth_copy;
+#[cfg(feature = "physics")]
+pub(crate) mod physics_cloth_surface;
 pub mod physics_commands;
 pub mod physics_constraint_axes;
 pub mod physics_constraint_axis_channels;
@@ -89,6 +91,7 @@ pub mod physics_smoke_commands;
 pub mod physics_smoke_output;
 pub mod physics_solver_uses;
 pub mod physics_start_size;
+pub mod physics_strands;
 pub mod physics_surface;
 pub mod physics_surface_cache;
 pub mod physics_surface_channels;

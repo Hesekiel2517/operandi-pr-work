@@ -713,6 +713,8 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     table.extend(crate::meshop_polygon_type::entries());
     table.extend(crate::meshop_part_tag::entries());
     table.extend(crate::meshop_stash::entries());
+    table.extend(crate::meshop_strand_grow::entries());
+    table.extend(crate::meshops::meshop_strand_tubes::entries());
     // Their Selection input picks edges and points (#19).
     table.extend(crate::meshop_types::with_element(
         crate::mesh_stack_tools::edge_entries(),

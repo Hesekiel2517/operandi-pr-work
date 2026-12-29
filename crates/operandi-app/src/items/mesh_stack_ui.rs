@@ -1061,6 +1061,10 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "cable.grow" => "cable-grow",
         "cable.sim" => "cable-sim",
         "cable.geometry" => "cable-geometry",
+        // Placeholder icon: strand.grow (borrowed until a studio icon).
+        "strand.grow" => "curve",
+        // Placeholder icon: strand.tubes (borrowed until a studio icon).
+        "strand.tubes" => "cable-geometry",
         "curve.clone.item" | "pen.clone.item" | "scatter.clone.item" => "clone",
         "surfaceConstraint.meshop.item" => "pen",
         "uvrect.meshop.item" | "uvfit.meshop.item" | "vertexmaptransfer" => "tree-uv-map",
