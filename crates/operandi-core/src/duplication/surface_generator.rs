@@ -9,9 +9,9 @@
 //! samples already there and adds more; editing one polygon moves only its
 //! own copies.
 //!
-//! A smooth (subdivision) polygon's points sit on the surface the views
-//! draw for it, at its display level: its samples spread over all the
-//! facets it becomes, each along its facet's normal (#2790).
+//! A smooth (subdivision) polygon's points sit on its surface at the
+//! render level, in the views too: its samples spread over all the facets
+//! it becomes, each along the smoothed normal there (#2790, #2815).
 //!
 //! Instance ids come from (polygon, sample), not from the order samples are
 //! made, so ids survive changes elsewhere on the mesh (Replicators 2.0
@@ -22,43 +22,39 @@
 //! Y spins it on the surface.
 use super::point_set::PointSet;
 use crate::subdivision::{self, SubdivisionSettings};
+use crate::topology_cache::PointFaces;
 use crate::{Item, Mesh, Shared};
-use glam::{DMat4, DQuat, DVec3};
+use glam::{DMat3, DMat4, DQuat, DVec3};
+use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 /// One fillable polygon of the source: its triangles (corner positions in
-/// the mesh's own space) with running area totals, and its facets.
+/// the mesh's own space) with running area totals, and how points on it
+/// are turned.
 struct Polygon {
     face: u32,
     triangles: Vec<[DVec3; 3]>,
     /// Running area total after each triangle; the last is the area.
     cumulative: Vec<f64>,
-    /// How many triangles come before the end of each facet. A plain
-    /// polygon is one facet, a smooth one each piece it is drawn as.
-    ends: Vec<usize>,
-    facets: Vec<Facet>,
-}
-
-/// How a flat piece of a polygon is turned.
-#[derive(Clone, Copy)]
-struct Facet {
+    /// The polygon's own normal: a plain polygon's points all stand along
+    /// it.
     normal: DVec3,
-    /// The polygon's first edge, laid into the facet.
-    tangent: DVec3,
+    /// A smooth polygon's normals at each triangle's corners, blended for
+    /// a point between them; empty for a plain one.
+    corners: Vec<[DVec3; 3]>,
+    /// The polygon's first edge, laid across a point's normal as its X.
+    edge: DVec3,
 }
 
-impl Facet {
-    fn new(normal: DVec3, edge: DVec3) -> Self {
-        let normal = match normal.normalize_or_zero() {
-            DVec3::ZERO => DVec3::Y,
-            normal => normal,
-        };
-        let tangent = match (edge - normal * edge.dot(normal)).normalize_or_zero() {
-            DVec3::ZERO => normal.any_orthonormal_vector(),
-            tangent => tangent,
-        };
-        Self { normal, tangent }
+impl Polygon {
+    /// The normal at place (`u`, `v`) of triangle `t`.
+    fn normal_at(&self, t: usize, u: f64, v: f64) -> DVec3 {
+        let blended = self.corners.get(t).map(|[a, b, c]| {
+            let n = *a * (1. - u - v) + *b * u + *c * v;
+            n.normalize_or_zero()
+        });
+        blended.filter(|n| *n != DVec3::ZERO).unwrap_or(self.normal)
     }
 }
 
@@ -73,67 +69,84 @@ impl Polygons {
     }
 }
 
-/// The polygons of `mesh`, on `shown`: the surface drawn for it and the
-/// polygon of `mesh` each of its polygons came from (`None`: `mesh` as it
-/// is).
-fn polygons(mesh: &Mesh, shown: Option<&(Mesh, Vec<usize>)>) -> Polygons {
-    let surface = shown.map_or(mesh, |(surface, _)| surface);
-    let mut made: Vec<Option<Polygon>> = Vec::new();
-    made.resize_with(mesh.faces.len(), || None);
-    for f in 0..surface.faces.len() {
-        let of = shown.map_or(f, |(_, sources)| sources[f]);
-        add_facet(&mut made[of], (mesh, of), (surface, f));
-    }
-    Polygons(made.into_iter().map(|p| p.map(Arc::new)).collect())
+/// The polygons of `mesh` as they are.
+fn plain_polygons(mesh: &Mesh) -> Polygons {
+    Polygons(
+        (0..mesh.faces.len())
+            .map(|f| {
+                let mut made = None;
+                add_piece(&mut made, (mesh, f), (mesh, f), None);
+                made.map(Arc::new)
+            })
+            .collect(),
+    )
 }
 
 /// Adds polygon `f` of `surface` to what polygon `of` of `mesh` is made
-/// of; nothing when it has no area.
-fn add_facet(made: &mut Option<Polygon>, (mesh, of): (&Mesh, usize), (surface, f): (&Mesh, usize)) {
+/// of; nothing when it has no area. `normals` are the surface's at its
+/// points, for a smooth polygon.
+fn add_piece(
+    made: &mut Option<Polygon>,
+    (mesh, of): (&Mesh, usize),
+    (surface, f): (&Mesh, usize),
+    normals: Option<&[DVec3]>,
+) {
     // Lines, curves and broken polygons have no surface.
     let Ok(tris) = surface.surface_triangles(f) else {
         return;
     };
     let face = &surface.faces[f];
     let corner = |c: usize| surface.vertices[face.vertices[c] as usize];
-    let areas = tris.into_iter().filter_map(|[a, b, c]| {
-        let (a, b, c) = (corner(a), corner(b), corner(c));
+    let areas = tris.into_iter().filter_map(|t| {
+        let [a, b, c] = t.map(corner);
         let area = (b - a).cross(c - a).length() / 2.;
-        (area.is_finite() && area > 0.).then_some(([a, b, c], area))
+        (area.is_finite() && area > 0.).then_some((t, area))
     });
     let mut areas = areas.peekable();
     if areas.peek().is_none() {
         return;
     }
-    let polygon = made.get_or_insert_with(|| Polygon {
-        face: of as u32,
-        triangles: Vec::new(),
-        cumulative: Vec::new(),
-        ends: Vec::new(),
-        facets: Vec::new(),
+    let polygon = made.get_or_insert_with(|| {
+        let corners = &mesh.faces[of].vertices;
+        Polygon {
+            face: of as u32,
+            triangles: Vec::new(),
+            cumulative: Vec::new(),
+            normal: match surface.normal(f).normalize_or_zero() {
+                DVec3::ZERO => DVec3::Y,
+                normal => normal,
+            },
+            corners: Vec::new(),
+            edge: mesh.vertices[corners[1] as usize] - mesh.vertices[corners[0] as usize],
+        }
     });
     let mut total = polygon.cumulative.last().copied().unwrap_or(0.);
-    for (triangle, area) in areas {
+    for (t, area) in areas {
         total += area;
-        polygon.triangles.push(triangle);
+        polygon.triangles.push(t.map(corner));
         polygon.cumulative.push(total);
+        if let Some(normals) = normals {
+            let at = |c: usize| normals[face.vertices[c] as usize];
+            polygon.corners.push(t.map(at));
+        }
     }
-    let corners = &mesh.faces[of].vertices;
-    let edge = mesh.vertices[corners[1] as usize] - mesh.vertices[corners[0] as usize];
-    polygon.ends.push(polygon.triangles.len());
-    polygon.facets.push(Facet::new(surface.normal(f), edge));
 }
 
-/// The polygons of `item`'s mesh on the surface the views draw for it.
-/// The display levels count in renders too, so a copy is at one place.
+/// The polygons of `item`'s mesh on its smooth surface at the render
+/// levels, in the views too, so a copy is at one place in both (measured,
+/// #2815): the display levels move nothing.
 fn cached(item: &Item) -> Arc<Polygons> {
     #[derive(Default)]
     struct Smooth(Mutex<Option<(SubdivisionSettings, Arc<Polygons>)>>);
-    let plain = || item.mesh.shared().derived(|mesh| polygons(mesh, None));
+    let plain = || item.mesh.shared().derived(plain_polygons);
     if !subdivision::slot_has_smooth(&item.mesh) {
         return plain();
     }
-    let settings = item.subdivision.clone().unwrap_or_default();
+    let mut settings = item.subdivision.clone().unwrap_or_default();
+    settings.subdivision_level = settings.subdivision_render_level;
+    settings.catmull_clark_level = settings.catmull_clark_render_level;
+    // Says nothing about the surface, only what the view's keys go back to.
+    settings.levels_before_off = None;
     let memo = item.mesh.shared().derived(|_| Smooth::default());
     let mut kept = memo.0.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((at, made)) = kept.as_ref()
@@ -141,7 +154,7 @@ fn cached(item: &Item) -> Arc<Polygons> {
     {
         return made.clone();
     }
-    // A level past the mesh size limit isn't drawn smooth either.
+    // A level past the mesh size limit isn't rendered smooth either.
     let Some(made) = smooth_polygons(item.mesh.shared(), &settings) else {
         return plain();
     };
@@ -157,21 +170,43 @@ struct Last {
     surface: Mesh,
     /// The polygons of `surface` each polygon of `mesh` became.
     blocks: Vec<Range<usize>>,
+    /// The polygons of `surface` on each of its points.
+    around: PointFaces,
+    /// The smooth normal at each point of `surface`.
+    normals: Vec<DVec3>,
     polygons: Arc<Polygons>,
 }
 
 impl Last {
     fn new(mesh: &Shared<Mesh>, settings: &SubdivisionSettings) -> Option<Self> {
-        let shown = subdivision::display_surface(mesh, settings).ok()?;
-        let polygons = Arc::new(polygons(mesh, Some(&shown)));
-        let (surface, sources) = shown;
-        Some(Self {
+        let (surface, sources) = subdivision::display_surface(mesh, settings).ok()?;
+        let around = PointFaces::new(&surface);
+        let normals = (0..surface.vertices.len())
+            .map(|v| point_normal(&surface, &around, v as u32))
+            .collect();
+        let mut last = Self {
             mesh: mesh.clone(),
             settings: settings.clone(),
             blocks: subdivision::source_blocks(&sources, mesh.faces.len()),
             surface,
-            polygons,
-        })
+            around,
+            normals,
+            polygons: Arc::new(Polygons(Vec::new())),
+        };
+        let polygons = (0..mesh.faces.len()).map(|of| last.polygon(of)).collect();
+        last.polygons = Arc::new(Polygons(polygons));
+        Some(last)
+    }
+    /// Polygon `of` of the mesh on the surface.
+    fn polygon(&self, of: usize) -> Option<Arc<Polygon>> {
+        // A plain polygon beside smooth ones stays flat.
+        let smooth = subdivision::is_smooth_polygon(&self.mesh, of);
+        let normals = smooth.then_some(&self.normals[..]);
+        let mut made = None;
+        for f in self.blocks[of].clone() {
+            add_piece(&mut made, (&self.mesh, of), (&self.surface, f), normals);
+        }
+        made.map(Arc::new)
     }
     /// The same for `mesh`, when that differs from the last mesh only near
     /// some points. The result is exactly what `new` gives.
@@ -181,18 +216,44 @@ impl Last {
         }
         let (surface, blocks) = (&mut self.surface, &self.blocks);
         let changed = subdivision::update_surface(&self.mesh, mesh, settings, surface, blocks)?;
+        self.mesh = mesh.clone();
+        let points: BTreeSet<u32> = changed
+            .iter()
+            .flat_map(|&of| self.blocks[of].clone())
+            .flat_map(|f| self.surface.faces[f].vertices.iter().copied())
+            .collect();
+        for v in points {
+            self.normals[v as usize] = point_normal(&self.surface, &self.around, v);
+        }
+        // The polygons next to the changed ones share points with them, so
+        // their normals there turn too.
+        let point_faces = mesh.point_faces();
+        let touched: BTreeSet<usize> = changed
+            .iter()
+            .flat_map(|&of| mesh.faces[of].vertices.iter())
+            .flat_map(|&v| point_faces.of(v))
+            .map(|&f| f as usize)
+            .chain(changed.iter().copied())
+            .collect();
         let mut polygons = self.polygons.0.clone();
-        for of in changed {
-            let mut made = None;
-            for f in self.blocks[of].clone() {
-                add_facet(&mut made, (mesh, of), (&self.surface, f));
-            }
-            polygons[of] = made.map(Arc::new);
+        for of in touched {
+            polygons[of] = self.polygon(of);
         }
         self.polygons = Arc::new(Polygons(polygons));
-        self.mesh = mesh.clone();
         Some(self)
     }
+}
+
+/// The smooth normal at point `v` of `surface`: the average of the normals
+/// of the facets on it. Measured to be exact at level 1 and within 1.3
+/// degrees at level 4; the reference's own weighting isn't known (#2815).
+fn point_normal(surface: &Mesh, around: &PointFaces, v: u32) -> DVec3 {
+    let sum: DVec3 = around
+        .of(v)
+        .iter()
+        .map(|&f| surface.normal(f as usize).normalize_or_zero())
+        .sum();
+    sum.normalize_or_zero()
 }
 
 /// The polygons of `mesh` on its smooth surface; `None` when that surface
@@ -249,11 +310,44 @@ pub fn surface_count(item: &Item, spacing: f64, seed: u32) -> u64 {
         .fold(0u64, |n, p| n.saturating_add(count(p, spacing, seed)))
 }
 
-/// Up to `limit` surface samples of `item`'s mesh, in the mesh's own space
-/// (`world` left at identity).
-pub fn surface_points(item: &Item, spacing: f64, seed: u32, align: bool, limit: usize) -> PointSet {
+/// How near 1 a scale is taken for none.
+const UNSCALED: f64 = 1e-9;
+
+/// How the item's own scale (and shear) in `world` acts on its points: the
+/// matrix without it, and the stretch alone.
+fn unstretched(world: DMat4) -> (DMat4, DMat3) {
+    let (_, turn, place) = world.to_scale_rotation_translation();
+    let turn = turn.normalize();
+    if !turn.is_finite() {
+        return (world, DMat3::IDENTITY);
+    }
+    let stretch = DMat3::from_quat(turn.inverse()) * DMat3::from_mat4(world);
+    // Only rounding: the item isn't scaled, and its matrix stays as it is.
+    if stretch.abs_diff_eq(DMat3::IDENTITY, UNSCALED) {
+        return (world, DMat3::IDENTITY);
+    }
+    (DMat4::from_rotation_translation(turn, place), stretch)
+}
+
+/// Up to `limit` surface samples of `item`'s mesh, placed by `world`, the
+/// item's world matrix. The places stretch with a scaled item and each
+/// point stands along the stretched surface's normal, but the count and
+/// the copies' own size stay (measured, #2815): the set's space is
+/// `world` without its scale.
+pub fn surface_points(
+    item: &Item,
+    world: DMat4,
+    spacing: f64,
+    seed: u32,
+    align: bool,
+    limit: usize,
+) -> PointSet {
+    let (space, stretch) = unstretched(world);
+    // Normals keep to the surface under the inverse transpose.
+    let turned = Some(stretch.inverse().transpose()).filter(DMat3::is_finite);
+    let still = stretch == DMat3::IDENTITY;
     let mut set = PointSet {
-        world: DMat4::IDENTITY,
+        world: space,
         ..Default::default()
     };
     if spacing.is_nan() || spacing <= 0. {
@@ -270,25 +364,42 @@ pub fn surface_points(item: &Item, spacing: f64, seed: u32, align: bool, limit: 
             let at = random(seed, p.face, i, 1) * area;
             let t = p.cumulative.partition_point(|c| *c <= at);
             let t = t.min(p.triangles.len() - 1);
-            let Facet { normal, tangent } = p.facets[p.ends.partition_point(|end| *end <= t)];
-            let frame = if align {
-                let z = tangent.cross(normal);
-                DQuat::from_mat3(&glam::DMat3::from_cols(tangent, normal, z))
-            } else {
-                DQuat::IDENTITY
-            };
             let [a, b, c] = p.triangles[t];
             // A uniform point in the triangle (folded square).
             let (mut u, mut v) = (random(seed, p.face, i, 2), random(seed, p.face, i, 3));
             if u + v > 1. {
                 (u, v) = (1. - u, 1. - v);
             }
-            let point = a + (b - a) * u + (c - a) * v;
+            let mut point = a + (b - a) * u + (c - a) * v;
+            let mut normal = p.normal_at(t, u, v);
+            let mut edge = p.edge;
+            if !still {
+                point = stretch * point;
+                edge = stretch * edge;
+                normal = turned
+                    .map(|m| (m * normal).normalize_or_zero())
+                    .filter(|n| *n != DVec3::ZERO)
+                    .unwrap_or(normal);
+            }
+            let frame = if align {
+                standing(normal, edge)
+            } else {
+                DQuat::IDENTITY
+            };
             set.push(sample_id(p.face, i), point, frame, DVec3::ONE);
             set.normals.push(normal);
         }
     }
     set
+}
+
+/// The turn that lays Y along `normal` and X along `edge`.
+fn standing(normal: DVec3, edge: DVec3) -> DQuat {
+    let x = match (edge - normal * edge.dot(normal)).normalize_or_zero() {
+        DVec3::ZERO => normal.any_orthonormal_vector(),
+        x => x,
+    };
+    DQuat::from_mat3(&DMat3::from_cols(x, normal, x.cross(normal)))
 }
 
 /// Sample `i` of polygon `face`'s instance id: below 2^53 (ids are kept as
@@ -340,10 +451,8 @@ mod tests {
                     assert_eq!(now.face, fresh.face);
                     assert_eq!(now.triangles, fresh.triangles);
                     assert_eq!(now.cumulative, fresh.cumulative);
-                    assert_eq!(now.ends, fresh.ends);
-                    for (a, b) in now.facets.iter().zip(&fresh.facets) {
-                        assert_eq!((a.normal, a.tangent), (b.normal, b.tangent));
-                    }
+                    assert_eq!(now.corners, fresh.corners);
+                    assert_eq!((now.normal, now.edge), (fresh.normal, fresh.edge));
                     kept += usize::from(Arc::ptr_eq(now, before.0[i].as_ref().unwrap()));
                 }
                 // Far polygons aren't worked out again.

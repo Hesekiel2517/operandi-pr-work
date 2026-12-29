@@ -259,16 +259,20 @@ pub fn generated(scene: &Scene, id: u64, limit: usize) -> Option<PointSet> {
         0 => limit,
         max => limit.min(usize::try_from(max).unwrap_or(usize::MAX)),
     };
+    let world = scene.world_matrix(source.id).ok()?;
     let mut set = match g.kind {
         GeneratorKind::Surface => {
-            super::surface_generator::surface_points(source, spacing, g.seed, g.align, limit)
+            let (seed, align) = (g.seed, g.align);
+            return Some(super::surface_generator::surface_points(
+                source, world, spacing, seed, align, limit,
+            ));
         }
         GeneratorKind::Curve => {
             super::curve_generator::curve_points(&source.mesh, spacing, g.align, limit)
         }
         GeneratorKind::Stitch | GeneratorKind::Array => return None,
     };
-    set.world = scene.world_matrix(source.id).ok()?;
+    set.world = world;
     Some(set)
 }
 

@@ -39,8 +39,11 @@ More on the **Instancer** tab:
   only moves the points on it. With **Align to Normal** each copy stands
   along its polygon's normal (its Y axis), so **Random Rotation Y** spins
   copies on the surface. On a subdivided mesh the copies stand on the
-  smooth surface, as finely as the views draw it. One generator can feed
-  several Instancers. Good for scattering stones or plants on a ground mesh.
+  smooth surface at its **render level**, in the views too, so they can sit
+  slightly off the drawn surface when the display level differs. Scaling
+  the mesh spreads the copies with it but doesn't resize them. One
+  generator can feed several Instancers. Good for scattering stones or
+  plants on a ground mesh.
 - **Max Points** (on the Surface and Curve Generators, 1,000 to start) is a safety limit:
   when Spacing would make more points than that, the generator spreads
   them wider so they still cover the whole Source, and the count under
