@@ -347,10 +347,10 @@ impl Operandi {
                 Ok(()) => {
                     self.remember_form(&dialog.form);
                     // The saved preset is the view's look now: check it.
-                    self.display.applied = Some(view_display::Applied {
-                        name: name.trim().to_string(),
-                        before: self.display.settings,
-                    });
+                    self.display.applied = Some(view_display::Applied::saved(
+                        name.trim().to_string(),
+                        self.display.settings,
+                    ));
                     format!("Saved viewport preset “{}”", name.trim())
                 }
                 Err(e) => {

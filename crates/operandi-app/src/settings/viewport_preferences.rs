@@ -207,7 +207,8 @@ impl crate::Operandi {
     /// A view that has no display settings yet starts from these: Grid
     /// Visibility decides its ground grid.
     /// It draws with the built-in Performance preset (viewport-modes trial,
-    /// Jason 2026-12-19: new views start on it, not Default). A saved
+    /// Jason 2026-12-19: new views start on it, not Default), with the
+    /// inactive meshes in Wireframe (Jason 2026-12-29). A saved
     /// "Default for 3D Viewport" (Viewport Properties > All Tabs) wins over
     /// all of it.
     pub(crate) fn new_view_display(&self) -> crate::view_display::ViewDisplay {
@@ -219,6 +220,7 @@ impl crate::Operandi {
         {
             display.settings = simple.apply_to(display.settings);
         }
+        display.settings.inactive.style = crate::view_display::Style::Wireframe;
         display.settings.drawing.grid = self.viewport_preferences.grid_visibility;
         if let Some(saved) = self.corner.properties.presets.default {
             display.settings = saved;

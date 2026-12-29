@@ -105,7 +105,7 @@ edges behind them),
 **Quality** (Lux with reflections, ambient occlusion and shadows on), **Materials** (turns image, normal and bump
 maps on or off together), **Performance** (Lux with only basic lighting, for
 speed), **Random** (a different colour per item), **VMap** and
-**Matcap**. Each one restyles selected and unselected meshes alike. A preset changes only how things draw. The view's lighting setup, background, direction,
+**Matcap**. Each one restyles selected and unselected meshes alike, except **Quality** and **Performance**: they keep the unselected meshes' look and your **Wireframe Opacity**. A preset changes only how things draw. The view's lighting setup, background, direction,
 and perspective or orthographic stay as they are.
 
 ### Putting your own viewport preset on a pie

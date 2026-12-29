@@ -15,8 +15,11 @@ Lux (named Advanced before) shows materials and lighting as you work in a
 If the panel is short, use the mouse wheel or press and drag the settings
 up or down. Scroll over the tab strip to reach tabs below its edge.
 
-You can also choose **Lux** for **Inactive Meshes** to give unselected
-meshes the same shading. Each viewport keeps its choices in its layout
+A new view draws the meshes you aren't working on in **Wireframe**. To
+change that, choose a **Shading Style** under **Inactive Meshes** in
+**Viewport Properties**, for example **Lux** to give them the same shading
+as the active mesh. Switching between **Quality** and **Performance** keeps
+your choice, and your **Wireframe Opacity**. Each viewport keeps its choices in its layout
 while Operandi runs. Every time Operandi starts, the views open on
 **Performance** (or your own **Default for 3D Viewport**), so a heavy scene
 never opens straight into **Quality**.

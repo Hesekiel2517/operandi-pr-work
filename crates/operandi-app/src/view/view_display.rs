@@ -147,6 +147,13 @@ pub enum Overlay {
     #[default]
     Colored,
 }
+/// Wireframe Opacity a new view starts with, in percent (Jason 2026-12-29).
+/// Views and presets saved before keep the value they were saved with.
+pub const WIRE_OPACITY: u8 = 20;
+/// Hidden Line is nothing but its wire over a flat fill, so its preset
+/// keeps the stronger wire it had before `WIRE_OPACITY` went down.
+const HIDDEN_LINE_WIRE_OPACITY: u8 = 70;
+
 /// One group's drawing: active or inactive meshes.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -252,9 +259,7 @@ impl Default for Group {
             style: Style::default(),
             // VS-6: a new view's wire is Colored (black).
             overlay: Overlay::Colored,
-            // Viewport Properties: Wireframe Opacity starts at 70 % (views saved before
-            // keep the value they were saved with).
-            opacity: 70,
+            opacity: WIRE_OPACITY,
             smoothing: true,
             wire_color: None,
             transparency: Transparency::default(),
@@ -709,15 +714,28 @@ pub struct Preset {
     /// applied after the groups. Built-ins only: never saved.
     #[serde(skip)]
     pub lux: Option<crate::view::advanced_view::Preset>,
+    /// Ships with Operandi. Never saved.
+    #[serde(skip)]
+    pub built_in: bool,
 }
 impl Preset {
+    /// Whether this preset leaves the inactive meshes' look and the
+    /// Wireframe Opacity to the user: Quality and Performance (Jason
+    /// 2026-12-29).
+    fn keeps_own_look(&self) -> bool {
+        self.lux.is_some()
+    }
     /// `settings` with this preset's groups applied.
     pub fn apply_to(&self, mut settings: Settings) -> Settings {
         if let Some(d) = self.drawing {
             settings.drawing = d;
         }
         if let Some(g) = self.active {
+            let opacity = settings.active.opacity;
             settings.active = g;
+            if self.keeps_own_look() {
+                settings.active.opacity = opacity;
+            }
         }
         if let Some(g) = self.inactive {
             settings.inactive = g;
@@ -727,7 +745,14 @@ impl Preset {
         }
         settings
     }
-    /// This preset with its active group's wire overlay set to `overlay`.
+    /// This preset with its groups' Wireframe Opacity set to `opacity`.
+    fn with_wire_opacity(mut self, opacity: u8) -> Self {
+        for g in [&mut self.active, &mut self.inactive].into_iter().flatten() {
+            g.opacity = opacity;
+        }
+        self
+    }
+    /// This preset with its groups' wire overlay set to `overlay`.
     fn with_overlay(mut self, overlay: Overlay) -> Self {
         for g in [&mut self.active, &mut self.inactive].into_iter().flatten() {
             g.overlay = overlay;
@@ -770,7 +795,8 @@ pub fn renamed_built_in(name: &str) -> Option<Preset> {
 pub fn built_in() -> Vec<Preset> {
     use crate::view::advanced_view::Preset as Lux;
     // Every built-in sets the active and inactive meshes alike, so the
-    // whole view takes one look (Jason 2026-12-19).
+    // whole view takes one look (Jason 2026-12-19), but for Quality and
+    // Performance, which leave the inactive meshes alone (Jason 2026-12-29).
     let style = |name: &str, style: Style, lux: Option<Lux>| {
         let group = Some(Group {
             style,
@@ -780,8 +806,9 @@ pub fn built_in() -> Vec<Preset> {
             name: name.into(),
             drawing: None,
             active: group,
-            inactive: group,
+            inactive: group.filter(|_| lux.is_none()),
             lux,
+            built_in: true,
         }
     };
     vec![
@@ -789,11 +816,29 @@ pub fn built_in() -> Vec<Preset> {
         style("Vertex Map", Style::VertexMap, None),
         style("Matcap", Style::Reflection, None),
         style("Random", Style::Random, None),
-        style("Hidden Line", Style::HiddenLine, None).with_overlay(Overlay::Colored),
+        style("Hidden Line", Style::HiddenLine, None)
+            .with_overlay(Overlay::Colored)
+            .with_wire_opacity(HIDDEN_LINE_WIRE_OPACITY),
         style(QUALITY, Style::Advanced, Some(Lux::Lux)),
         // Lux at its Simple level.
         style(PERFORMANCE, Style::Advanced, Some(Lux::Simple)),
     ]
+}
+
+/// The part of a view's look that Quality and Performance keep.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OwnLook {
+    inactive: Group,
+    /// The active meshes' Wireframe Opacity.
+    opacity: u8,
+}
+impl OwnLook {
+    pub fn of(settings: &Settings) -> Self {
+        Self {
+            inactive: settings.inactive,
+            opacity: settings.active.opacity,
+        }
+    }
 }
 
 /// A preset applied to a view, and the settings it replaced.
@@ -801,6 +846,23 @@ pub fn built_in() -> Vec<Preset> {
 pub struct Applied {
     pub name: String,
     pub before: Settings,
+    /// The user's own look, and what the preset left in its place. They
+    /// differ while a preset like Matcap covers it, so that going back to
+    /// Performance brings the user's look back, not Matcap's.
+    pub own: OwnLook,
+    pub set: OwnLook,
+}
+impl Applied {
+    /// `name` just saved from (or put back to) `settings`.
+    pub fn saved(name: String, settings: Settings) -> Self {
+        let own = OwnLook::of(&settings);
+        Self {
+            name,
+            before: settings,
+            own,
+            set: own,
+        }
+    }
 }
 
 /// One view's display state.
@@ -922,22 +984,43 @@ impl ViewDisplay {
             // before the first one.
             self.applied = Some(applied);
         }
-        let before = self.applied.as_ref().map_or(self.settings, |a| a.before);
-        self.settings = preset.apply_to(self.settings);
-        self.applied = Some(Applied {
-            name: preset.name.clone(),
-            before,
-        });
+        self.apply(preset);
+    }
+
+    /// The user's own look now: what an applied preset covered, or a value
+    /// they set since.
+    fn own_look(&self) -> OwnLook {
+        let now = OwnLook::of(&self.settings);
+        let Some(a) = &self.applied else {
+            return now;
+        };
+        let pick = |changed: bool| if changed { now } else { a.own };
+        OwnLook {
+            inactive: pick(now.inactive != a.set.inactive).inactive,
+            opacity: pick(now.opacity != a.set.opacity).opacity,
+        }
     }
 
     /// Apply `preset` without the second-pick restore of `choose`: what a
     /// pie slot or key that names a preset does (`Viewport Preset`).
     pub fn apply(&mut self, preset: &Preset) {
         let before = self.applied.as_ref().map_or(self.settings, |a| a.before);
+        let mut own = self.own_look();
+        if preset.keeps_own_look() {
+            self.settings.inactive = own.inactive;
+            self.settings.active.opacity = own.opacity;
+        }
         self.settings = preset.apply_to(self.settings);
+        let set = OwnLook::of(&self.settings);
+        if !preset.built_in {
+            // A preset the user saved is their own look.
+            own = set;
+        }
         self.applied = Some(Applied {
             name: preset.name.clone(),
             before,
+            own,
+            set,
         });
     }
 
@@ -1006,6 +1089,7 @@ impl Presets {
             active: include.active.then_some(settings.active),
             inactive: include.inactive.then_some(settings.inactive),
             lux: None,
+            built_in: false,
         };
         match self.user.iter_mut().find(|p| p.name == name) {
             Some(existing) => *existing = preset,

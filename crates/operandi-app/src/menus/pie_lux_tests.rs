@@ -248,12 +248,12 @@ fn hidden_line_fills_flat_with_the_wire_on() {
     assert_eq!(a.pie_status("Shading Hidden Line").mark, Mark::Choice(true));
 }
 
-/// Built-in presets restyle unselected meshes too (Jason 2026-12-19).
+/// Built-in presets restyle unselected meshes too (Jason 2026-12-19), all
+/// but Quality and Performance (own_look_tests.rs).
 #[test]
 fn built_in_presets_set_inactive_meshes_too() {
     let mut a = box_app();
     for (name, style) in [
-        ("Performance", Style::Advanced),
         ("Matcap", Style::Reflection),
         ("Random", Style::Random),
         ("Vertex Map", Style::VertexMap),
@@ -261,8 +261,6 @@ fn built_in_presets_set_inactive_meshes_too() {
         a.execute(&format!("Viewport Preset {name}"));
         assert_eq!(a.display.settings.inactive.style, style, "{name}");
     }
-    let d = a.new_view_display();
-    assert_eq!(d.settings.inactive.style, Style::Advanced);
 }
 
 /// Lux with settings that aren't the Lux preset's reads "Quality*", so the
