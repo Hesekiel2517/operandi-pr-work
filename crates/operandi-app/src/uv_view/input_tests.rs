@@ -553,7 +553,56 @@ fn uv_rotate_counts_whole_turns() {
     }
 }
 
-/// The same for Box Transform's rotation handle in a UV view.
+/// ROS-02: off its ring, UV Rotate takes a straight drag: right turns
+/// clockwise, left the other way, up and down nothing, wherever the press is.
+/// Each drag counts from 0, and Ctrl still turns in steps.
+#[test]
+fn uv_rotate_off_its_ring_takes_a_straight_drag() {
+    // The angle of each drag in turn, read before its release ends the step.
+    let drag = |offset: Vec2, moved: &[Vec2], mods: Modifiers| -> Vec<f64> {
+        let mut input = UvInput::new();
+        input.app.editor.scene.selection.faces = vec![0].into();
+        input.app.run(Command::Activate(Tool::Rotate));
+        input.frame(Modifiers::NONE, vec![]);
+        let mut angles = vec![];
+        for &by in moved {
+            let pivot = input.app.uv_tool_pivot().unwrap();
+            let start = input.screen(pivot.x, pivot.y) + offset;
+            input.press(start, PointerButton::Primary, mods);
+            // Two moves, so it isn't only the last step that counts.
+            input.frame(mods, vec![Event::PointerMoved(start + by * 0.5)]);
+            input.frame(mods, vec![Event::PointerMoved(start + by)]);
+            let live = input.app.editor.session.live.as_ref();
+            angles.push(live.unwrap().params.delta.z);
+            input.release(start + by, PointerButton::Primary, mods);
+        }
+        angles
+    };
+    let none = Modifiers::NONE;
+    // Above, below and on the centre: the side pressed makes no difference.
+    for offset in [vec2(0., -25.), vec2(0., 25.), Vec2::ZERO] {
+        let moved = [
+            vec2(100., 0.),
+            vec2(-100., 0.),
+            vec2(0., 80.),
+            vec2(50., -80.),
+        ];
+        let angles = drag(offset, &moved, none);
+        for (angle, degrees) in angles.iter().zip([-10., 10., 0., -5.]) {
+            assert!((angle - degrees).abs() < 1e-3, "{offset:?}: {angles:?}");
+        }
+    }
+    let far = vec2(200., 0.);
+    let step = UvInput::new()
+        .app
+        .handle_preferences
+        .round_to_snap_angle(-20.);
+    assert!(step != 0. && step != -20.);
+    let snapped = drag(vec2(0., -25.), &[far], PLATFORM_CMD)[0];
+    assert!((snapped - step).abs() < 1e-3, "{snapped} {step}");
+}
+
+/// TRN-01 for Box Transform's rotation handle in a UV view.
 #[test]
 fn uv_box_transform_counts_whole_turns() {
     let mut input = UvInput::new();

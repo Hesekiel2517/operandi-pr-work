@@ -546,3 +546,58 @@ fn twist_handle_turns_with_left_right_drags() {
     let left = session(&a).sketch().nodes[0].twist;
     assert!(left.signum() != right.signum(), "{right} then {left}");
 }
+
+/// ROS-03: a rotate ring takes a straight drag: right turns the node and its
+/// branch counterclockwise seen from the front, left the other way, up and
+/// down nothing, wherever the blue ring is pressed.
+#[test]
+fn rotate_rings_turn_with_left_right_drags() {
+    // The branch's direction from the turned node after a drag of `by` from
+    // the blue ring's point `side` (degrees round it), as degrees.
+    let turned = |side: f64, by: Vec2| {
+        let (mut a, ctx, size) = app();
+        a.execute("Solid Sketch");
+        a.camera.view = View::Front;
+        draw(&mut a, &ctx, size, vec![]);
+        for x in [0., 0.6] {
+            let at = screen(&a, DVec3::new(x, 0., 0.));
+            click(&mut a, &ctx, size, at, Modifiers::NONE);
+        }
+        // The first node again: the second hangs on it.
+        let first = screen(&a, DVec3::ZERO);
+        click(&mut a, &ctx, size, first, Modifiers::NONE);
+        a.execute("tool.attr solid.sketch rotate true");
+        draw(&mut a, &ctx, size, vec![]);
+        let arm = |a: &Operandi| {
+            let nodes = &session(a).sketch().nodes;
+            let d = nodes[1].center - nodes[0].center;
+            assert!(d.z.abs() < 1e-6, "{d}");
+            d.truncate()
+        };
+        let before = arm(&a);
+        let (_, c, _, s) = a.sketch_current_frame().unwrap();
+        let (sin, cos) = side.to_radians().sin_cos();
+        let from = screen(&a, c + DVec3::new(cos, sin, 0.) * s.x * 1.35);
+        drag(
+            &mut a,
+            &ctx,
+            size,
+            from,
+            from + by,
+            PointerButton::Primary,
+            Modifiers::NONE,
+        );
+        before.angle_to(arm(&a)).to_degrees()
+    };
+    let fifty = 0.5_f64.to_degrees();
+    for side in [35., 215.] {
+        for (by, degrees) in [
+            (vec2(50., 0.), fifty),
+            (vec2(-50., 0.), -fifty),
+            (vec2(0., 50.), 0.),
+        ] {
+            let angle = turned(side, by);
+            assert!((angle - degrees).abs() < 0.05, "{side} {by:?}: {angle}");
+        }
+    }
+}
