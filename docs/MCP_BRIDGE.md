@@ -235,8 +235,8 @@ radians, Scale `delta` is factors; Extrude uses `extent`, Bevel `inset` and
 ignored, so a recipe can't silently run with defaults. The transform
 tools' own options go in `transform_options`: `translate`, `rotate` and
 `scale` (Transform's part switches), `negative_scale`, `slip_uvs`, and
-the stored-only rows (`morph`, `pivot`, `haul`, Radial Align's `center`
-and `radial_handle`...); an option the tool doesn't have is refused.
+the stored-only rows (`morph`, `pivot`, `haul`, Radial Align's
+`radial_handle`...); an option the tool doesn't have is refused.
 
 `tool_run kit.<kit id>.<tool id>` runs a kit's `[[tool]]` while the kit is
 on; `params` holds the tool's own values by key. A kit tool that reacts to

@@ -1155,6 +1155,52 @@ impl Operandi {
         });
     }
 
+    /// A setting that holds a command line (#2777): its name above a box
+    /// as wide as the Inspector, which wraps to show the whole line. Set
+    /// as [`Self::form_text_field`] is.
+    fn form_command_field(
+        &mut self,
+        ui: &mut Ui,
+        label: &str,
+        form: &str,
+        index: Option<usize>,
+        attr: &str,
+        current: &str,
+    ) {
+        let key = (form.to_owned(), index, attr.to_owned());
+        if let Some(line) = self.command_draft(ui, label, &key, current)
+            && line != current
+        {
+            self.form_set(form, index, attr, &line);
+        }
+    }
+
+    /// The command box for draft `key`: what was typed, once it is
+    /// accepted. Esc drops it (UIC-51).
+    fn command_draft(
+        &mut self,
+        ui: &mut Ui,
+        label: &str,
+        key: &(String, Option<usize>, String),
+        current: &str,
+    ) -> Option<String> {
+        ui.label(label);
+        let drafts = &mut self.form_editor.drafts;
+        let mut text = drafts.get(key).cloned().unwrap_or_else(|| current.into());
+        let width = ui.available_width();
+        let r = crate::controls::field_edit::add_command_line(ui, &mut text, "Command line", width);
+        crate::numeric_tab::register(ui, &r, None);
+        if r.changed() {
+            drafts.insert(key.clone(), text.clone());
+        }
+        self.form_editor.rects.insert(label.to_owned(), r.rect);
+        if !r.lost_focus() {
+            return None;
+        }
+        self.form_editor.drafts.remove(key);
+        crate::numeric_tab::accepted(&r).then_some(text)
+    }
+
     fn form_set(&mut self, form: &str, index: Option<usize>, attr: &str, value: &str) {
         let index = index.map(|i| format!(" index:{i}")).unwrap_or_default();
         self.execute(&format!(
