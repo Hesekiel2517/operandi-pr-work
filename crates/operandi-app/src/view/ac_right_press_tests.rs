@@ -227,19 +227,15 @@ fn edge_extend_element_right_press_picks_center() {
     rig.a.editor.scene.selection.edges = vec![(13, 14)].into();
     rig.a.choose_element_center();
     rig.activate(Tool::EdgeExtend);
-    assert!(rig.a.editor.is_armed());
+    assert!(!rig.a.editor.is_armed(), "UIC-77: it starts when picked");
     let before = rig.a.editor.scene.clone();
     let pick = DVec3::new(4., 2., 0.);
     rig.right(pick, Vec2::ZERO);
     close(rig.center(), pick, "picked edge midpoint");
     assert_eq!(rig.a.editor.scene, before);
-    assert!(rig.a.editor.is_armed());
 
-    let at = rig.screen(DVec3::new(6., 12., 0.));
-    rig.frame(vec![Event::PointerMoved(at)]);
-    rig.frame(vec![crate::tests::pointer(at, true, Modifiers::NONE)]);
-    rig.frame(vec![crate::tests::pointer(at, false, Modifiers::NONE)]);
-    assert!(!rig.a.editor.is_armed());
+    rig.a.run(Command::Apply);
+    rig.frame(vec![]);
     close(
         rig.a.transform_handle_center(),
         pick,

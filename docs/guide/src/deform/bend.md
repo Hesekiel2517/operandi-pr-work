@@ -11,7 +11,8 @@
 2. Click **Bend** in the **Rotate Tools** section of the **Deform** tool tab (key **Control+E**).
 3. Click in the view to place the tool (and its falloff) there.
 4. Drag the ring to bend. Drag the end of the spine to set how much of the
-   mesh bends; click elsewhere to move the centre.
+   mesh bends; click elsewhere to move the centre. A right-click works like
+   a click, both to place the tool and to move its centre.
 5. Press **Q**, or click **Drop Tool**, to keep the change and close the tool. **Cancel** takes it back.
 
 ## Properties

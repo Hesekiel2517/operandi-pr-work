@@ -51,5 +51,6 @@ pub mod no_console;
 pub mod render_renderer;
 pub mod render_snapshot;
 pub mod render_snapshot_lights;
+pub mod renderer_choices;
 pub mod renderer_setting;
 pub mod scene_changes;

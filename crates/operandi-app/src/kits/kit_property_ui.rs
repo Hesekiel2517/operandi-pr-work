@@ -157,7 +157,7 @@ impl Operandi {
     }
 
     /// `line` with the selected items' ids in place of `{items}`.
-    pub(super) fn with_items(&self, line: &str) -> String {
+    pub(crate) fn with_items(&self, line: &str) -> String {
         if !line.contains(ITEMS) {
             return line.to_owned();
         }

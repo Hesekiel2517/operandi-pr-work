@@ -245,6 +245,7 @@ fn a_blown_up_cloth_builds_its_walls_in_little_memory() {
     let sheet = ClothSheet {
         cloth: ClothId(CLOTH),
         triangles: vec![[0, 1, 2]],
+        closed: false,
     };
     let walls = ClothWalls::still(&[sheet], &[frame], 0.02);
     let mut p = Vector::new(1.0, 0.01, 1.0);

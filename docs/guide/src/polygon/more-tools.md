@@ -54,6 +54,19 @@ and **Depth** ignore it.
 - [Selection modes](../selection/selection-modes.md)
 
 
+## Using Sketch Extrude
+
+1. Select the polygons to extrude, in Polygon mode.
+2. Press **Alt+B**, or pick **Sketch Extrude**.
+3. Drag in the view. The polygons follow your stroke, with a new section
+   every **Precision** pixels.
+4. Drag again to carry on from the end of the last stroke. Turn the view
+   first if the next part goes another way.
+5. Press **Q** to drop the tool.
+
+Each stroke is its own undo step. **Esc** takes back only the stroke you
+drew last.
+
 ## Using Poly Haul
 
 Pick **Poly Haul**, choose a **Mode**, and drag on the mesh. Nothing

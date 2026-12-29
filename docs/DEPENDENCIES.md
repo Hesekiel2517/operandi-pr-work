@@ -1110,22 +1110,26 @@ Arnold's.
 
 | Crate | Version | Licence | Use |
 |---|---|---|---|
-| manifold-csg (+ manifold-csg-sys) | 0.4.1 (3.5.105) | Apache-2.0 OR MIT | Rust bindings to the Manifold engine |
-| Manifold (C++, built by manifold-csg-sys) | v3.5.3 | Apache-2.0 | the boolean engine; linked statically |
-| Clipper2 (inside Manifold) | Manifold's builtin copy | BSL-1.0 | 2D polygon clipping used by Manifold |
-| boolmesh | 0.2.2 | MPL-2.0 | second-opinion engine (every boolean is cross-checked) |
+| manifold3d (+ manifold3d-sys; was manifold-csg) | 0.5.1 (4.0.1) | Apache-2.0; the sys crate also MIT and Apache-2.0 WITH LLVM-exception for its WebAssembly files, which we don't build | Rust bindings to the Manifold engine |
+| Manifold (C++, built by manifold3d-sys) | v4.0.0 | Apache-2.0 | the boolean engine; linked statically |
+| boolmesh | 0.2.3 | MPL-2.0 | second-opinion engine (every boolean is cross-checked) |
 | robust | 1.2.0 | MIT OR Apache-2.0 | exact orientation tests in the pre-flight check |
 
 boolmesh pulls in a second glam (0.32), MIT OR Apache-2.0. MPL-2.0 is
 file-level copyleft and compatible with GPL-3.0-or-later; boolmesh is
 used unmodified from crates.io.
 
-Build note: manifold-csg-sys fetches Manifold's source with `git clone`
-(pinned tag v3.5.3) into its build folder on the first build and compiles it
+Version 4.0.0 is needed: 3.5.5 could change the shape of a sound mesh while
+loading it (it swapped edges that weren't degenerate), which the second
+engine caught, so the cut was refused
+(`tests/boolean_hard_cases.rs`, `a_hundred_snapped_cuts_in_a_row`).
+
+Build note: manifold3d-sys fetches Manifold's source with `git clone`
+(pinned tag v4.0.0) into its build folder on the first build and compiles it
 with CMake, so a fresh machine needs network, git, CMake and a C++ compiler
 for that one build. Manifold's thread pool (TBB) is turned off
 (`default-features = false`) to keep the C++ build plain on Windows and
-Linux. `MANIFOLD_CSG_LIB_DIR` points the build at a prebuilt library
+Linux. `MANIFOLD3D_LIB_DIR` points the build at a prebuilt library
 instead. Windows (mingw) and Linux (zigbuild) cross builds with Manifold
 haven't been tried yet.
 

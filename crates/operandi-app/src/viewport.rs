@@ -13,6 +13,7 @@ mod copy_pick_click;
 pub(crate) mod creation_repeat;
 mod ctrl_shift_drags;
 mod dense_box;
+mod depth_span;
 mod drag_feel;
 mod edge_weight_labels;
 mod extend_handles;
@@ -128,6 +129,8 @@ pub(crate) mod ring_depth;
 mod select_through_tests;
 #[cfg(test)]
 mod selection_highlight_tests;
+#[cfg(test)]
+mod sketch_extrude_stroke_tests;
 #[cfg(test)]
 pub(crate) mod transform_switch_handles_tests;
 mod tweak_through;

@@ -270,6 +270,15 @@ pub(crate) fn register(r: &mut Commands) {
 }
 
 impl Operandi {
+    /// [`Self::toggle_panel_popover`] that leaves an open one open.
+    pub(crate) fn open_panel_popover(&mut self, panel: PopPanel) {
+        let popovers = &self.panel_popovers;
+        let mut open = popovers.active.iter().chain(&popovers.pinned);
+        if !open.any(|p| p.panel == panel) {
+            self.toggle_panel_popover(panel);
+        }
+    }
+
     /// Open `panel` as a popover near the pointer, or close it when it is
     /// the one open. UIC-181: one unpinned popover at a time.
     pub(crate) fn toggle_panel_popover(&mut self, panel: PopPanel) {

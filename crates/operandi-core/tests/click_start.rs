@@ -35,15 +35,11 @@ fn bent(e: &mut Editor) {
 fn cs05_the_flag_table() {
     for t in [
         Tool::Bend,
-        Tool::Push,
         Tool::Smooth,
         Tool::Jitter,
         Tool::Quantize,
         Tool::RadialAlign,
         Tool::LinearAlign,
-        Tool::Extrude,
-        Tool::SmoothShift,
-        Tool::EdgeExtend,
         Tool::Box,
         Tool::Mirror,
         Tool::Array,
@@ -56,16 +52,19 @@ fn cs05_the_flag_table() {
     ] {
         assert!(!auto_activate(t, None), "{t:?} waits for a click");
     }
-    // CS-07 (CS-Q01 decided 2026-11-16, an approved deviation).
-    assert!(
-        !auto_activate(Tool::EdgeChamfer, None),
-        "Edge Chamfer waits for a click (CS-07)"
-    );
     for t in [
         // CS-Q01 revisited 2026-11-23: the Bevels show their gizmo at once.
         Tool::Bevel,
         Tool::EdgeBevel,
         Tool::VertexBevel,
+        // UIC-77 (Jason 2026-12-29): so does every tool that only needs
+        // the selection.
+        Tool::EdgeChamfer,
+        Tool::EdgeExtend,
+        Tool::Extrude,
+        Tool::Push,
+        Tool::SmoothShift,
+        Tool::Thicken,
         Tool::Move,
         Tool::Rotate,
         Tool::Scale,
@@ -80,7 +79,10 @@ fn cs05_the_flag_table() {
     // Rows override their actor's flag: Shear is Move, Taper is Scale.
     assert!(!auto_activate(Tool::Move, Some("xfrm.shear")));
     assert!(!auto_activate(Tool::Scale, Some("xfrm.taper")));
-    assert!(!auto_activate(Tool::Push, Some("Flare")));
+    assert!(!auto_activate(Tool::Push, Some("ElementPush")));
+    assert!(auto_activate(Tool::Push, Some("Flare")));
+    assert!(auto_activate(Tool::Push, Some("Push")));
+    assert!(auto_activate(Tool::Thicken, Some("Thicken")));
     assert!(!auto_activate(Tool::Tweak, Some("ElementMove")));
     assert!(auto_activate(Tool::Rotate, Some("xfrm.twist")));
     assert!(auto_activate(Tool::Transform, Some("Flex")));
@@ -231,13 +233,13 @@ fn cs12_cs13_other_centres_stay_and_the_falloff_keeps_its_fit() {
     assert_eq!(e.spatial_falloff, falloff, "CS-13");
     e.dispatch(Command::Drop).unwrap();
 
-    // Origin centre: the click doesn't move it (CS-12).
+    // Origin centre: the click doesn't move it (CS-12). Smooth waits.
     e.dispatch(Command::ActionContext(ActionContext {
         center: CenterMode::Origin,
         axis: AxisOrientation::World,
     }))
     .unwrap();
-    e.dispatch(Command::Activate(Tool::Push)).unwrap();
+    e.dispatch(Command::Activate(Tool::Smooth)).unwrap();
     assert!(e.is_armed());
     let centre = e
         .session

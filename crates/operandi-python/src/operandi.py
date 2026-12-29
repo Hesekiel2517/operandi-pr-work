@@ -1503,6 +1503,7 @@ class RenderJob:
         self.outputs = list(render["outputs"])
         self.camera = d["camera"]
         self.settings = d["settings"]
+        self.previews = d["previews"]
         self.scene_folder = d["scene"]
         self.output_folder = d["output"]
         self.ended = False
@@ -1865,7 +1866,8 @@ _CHANGE_KINDS = (
     "history_changed", "item_added", "item_changed", "item_groups_changed",
     "item_removed", "layout_changed", "material_changed", "mode_changed",
     "node_selection_changed", "paint_changed", "playback",
-    "preferences_changed", "render_finished", "render_started",
+    "preferences_changed", "render_finished", "render_settings_changed",
+    "render_started",
     "scene_loaded", "scene_saved", "selection_changed", "settings_changed",
     "shader_selection_changed", "snapping_changed", "symmetry_changed",
     "time_changed", "tool_changed", "tool_values", "vertex_maps_changed",
@@ -1927,7 +1929,11 @@ def on(kind, fn, items=None, what=None, kit=None):
     playing. "scene_loaded" (opened, new, or another tab) and
     "scene_saved": path. "render_started": path. "render_finished": path,
     error (None when it worked) and seconds. "settings_changed": keys, of
-    this kit's own settings.
+    this kit's own settings. "render_settings_changed" (the Render item):
+    renderer, the one picked now; what, any of "renderer" (another was
+    picked), "settings" (a kit renderer's own) and "shared" (any other
+    row); and settings, the keys that changed by renderer id. Read a
+    value with query("operandi.render.rendererSetting", key=...).
     These carry nothing but the cause; ask the function named for what is
     there now: "action_center_changed" (action_center(); the mode, not the
     centre moving), "work_plane_changed", "symmetry_changed",
@@ -2090,6 +2096,18 @@ def panel_choices(panel, key, names):
         value=_json.dumps([str(n) for n in names]))
 
 
+def renderer_choices(key, choices, renderer=None):
+    """Gives the setting key of a kit's renderer new choices while the kit
+    runs (a colour config's views); the setting says choices_change = true.
+    choices is a list of values, or of {"value": ..., "label": ...} dicts,
+    and holds the setting's default. The scene keeps its value. renderer is
+    "<kit>.<renderer>", or just its name inside the kit's own code; without
+    it, the scene's renderer."""
+    args = {} if renderer is None else {"renderer": _panel(renderer)}
+    run("operandi.render.rendererChoices", key=key,
+        choices=_json.dumps(list(choices)), **args)
+
+
 def panel_hide(panel, keys):
     """Shows every value of a kit's panel but the ones in the list keys
     (a renderer's settings of another kernel); hidden values keep their
@@ -2153,10 +2171,24 @@ def _as_kit(kit, call, *args, **kw):
         _kit_local.kit = outer
 
 
+def _forget_submodules(mod):
+    """reload() runs only the package itself again: without this a kit
+    updated while Operandi runs kept its other modules' old code (#2875)."""
+    for name in [n for n in _sys.modules if n.startswith(mod.__name__ + ".")]:
+        old = _sys.modules.pop(name)
+        # `from . import part` takes the package's attribute if it has one
+        parent, _, part = name.rpartition(".")
+        if parent == mod.__name__ and getattr(mod, part, None) is old:
+            delattr(mod, part)
+
+
 def _kit_start(kit, name, folder, python_folder):
     if python_folder not in _sys.path:
         _sys.path.insert(0, python_folder)
     mod = _sys.modules.get(kit)
+    if mod:
+        _forget_submodules(mod)
+        _importlib.invalidate_caches()
     mod = _importlib.reload(mod) if mod else _importlib.import_module(kit)
     start = getattr(mod, "start", None)
     if start is not None:

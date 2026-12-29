@@ -173,7 +173,7 @@ pub fn build(sources: &[Source], level: u8) -> Result<Sharp> {
         return Ok(sharp);
     }
     let out = guarded(|| {
-        let all = manifold_csg::Manifold::batch_union(&branches);
+        let all = manifold3d::Manifold::batch_union(&branches);
         all.status()
             .map_err(|e| format!("the engine failed: {e}"))?;
         let gl = all.to_meshgl64();

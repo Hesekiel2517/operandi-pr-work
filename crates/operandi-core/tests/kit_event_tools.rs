@@ -728,3 +728,98 @@ fn hidden_and_locked_polygons_stay_unselected() {
     click(&mut e, 0.).unwrap();
     assert!(e.scene.selection.faces.is_empty());
 }
+
+/// A block of size 1 with its middle at (x, 1, 0), as a kit writes one.
+fn block(x: f64) -> Vec<u8> {
+    let points = (0..8).map(|i: i32| {
+        let side = |bit: i32| f64::from(i >> bit & 1) - 0.5;
+        [x + side(0), 1. + side(1), side(2)]
+    });
+    let sides: [[u32; 4]; 6] = [
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+    ];
+    let mut out = Writer::new(0, 1);
+    out.write(Label::new(MAIN, stream::POSITIONS, domain::POINT), points);
+    out.write(
+        Label::new(MAIN, stream::FACE_OFFSETS, domain::POLYGON),
+        (0..=6u32).map(|i| [i * 4]),
+    );
+    out.write(
+        Label::new(MAIN, stream::CORNER_POINTS, domain::CORNER),
+        sides.into_iter().flatten().map(|v| [v]),
+    );
+    out.finish()
+}
+
+/// The way to a live Boolean from a kit's own tool: the mesh has a Boolean
+/// step whose driver is a group, and the tool draws its cutters in there.
+#[test]
+fn cutters_a_tool_draws_in_the_drivers_group_cut_while_dragging() {
+    use operandi_core::mesh_stack_items::BOOLEAN_OP;
+    let mut e = Editor::default();
+    let cube = |x: f64, size: f64| {
+        operandi_core::cube_geometry(glam::DVec3::X * x, glam::DVec3::splat(size)).unwrap()
+    };
+    e.scene.new_mesh().unwrap();
+    let target = e.scene.items.last_mut().unwrap();
+    target.mesh = cube(0., 2.).into();
+    let target = target.id;
+    let group = e.scene.add_group_locator().unwrap();
+    e.scene.select_item(Some(target));
+    e.dispatch(Command::MeshOpCreate(BOOLEAN_OP.into()))
+        .unwrap();
+    let op = operandi_core::mesh_stack_editor::OpRef {
+        item: target,
+        op: e
+            .scene
+            .item(target)
+            .unwrap()
+            .mesh_stack
+            .as_ref()
+            .unwrap()
+            .ops[0]
+            .id,
+    };
+    let values = json!({"mode": 2, "driver": group});
+    let values = values.as_object().unwrap().clone();
+    e.dispatch(Command::MeshOpSet { op, values }).unwrap();
+
+    let draws = move |call: &EventCall| {
+        let Some([x, ..]) = call.event.position else {
+            return answer(json!({}), Vec::new());
+        };
+        let mesh = block(x);
+        let plan = json!([
+            {"kind": "item", "key": "cutter", "type": "mesh", "parent": group},
+            {"kind": "mesh", "key": "shape", "item": "cutter", "packet": [0, mesh.len()]},
+        ]);
+        answer(json!({"plan": plan}), mesh)
+    };
+    let kit = kit("cutters", PLACE, Box::new(draws));
+    let volume = |e: &Editor| {
+        let item = e.scene.item(target).unwrap();
+        let shown = e.mesh_stack.current(&e.scene, item).unwrap();
+        let m = &shown.mesh;
+        let fan = |f: &operandi_core::Face| {
+            let at = |i: usize| m.vertices[f.vertices[i] as usize];
+            let part = |i: usize| at(0).dot(at(i).cross(at(i + 1)));
+            (1..f.vertices.len() - 1).map(part).sum::<f64>()
+        };
+        (m.faces.iter().map(fan).sum::<f64>() / 6. * 1e6).round() / 1e6
+    };
+    start(&mut e, &kit);
+    e.kit_event(at(EventKind::Press, 0.)).unwrap();
+    assert_eq!(volume(&e), 7.5, "half the cutter is in the mesh");
+    e.kit_event(at(EventKind::Drag, 1.)).unwrap();
+    assert_eq!(volume(&e), 7.75, "it follows the drag");
+    e.kit_event(at(EventKind::Release, 1.)).unwrap();
+    e.dispatch(Command::Drop).unwrap();
+    assert_eq!(volume(&e), 7.75);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(volume(&e), 8.);
+}
