@@ -38,6 +38,7 @@ use crate::boolean::{
     BooleanOptions, BooleanProblem, DriveMesh, EngineOp, Gathered, Tri, bbox, corner_blend,
     guarded, manifold_run, orient, plural, preflight,
 };
+use crate::drill_front::{StepOptions, auto_direction, front_sides, keep_edges, sliced_edges};
 use crate::edge_commands::{OutFace, rebuild};
 use crate::topology::edge_key;
 use crate::{Editor, Mesh, Result};
@@ -340,6 +341,14 @@ impl Cutter {
             far: 16. * size,
         }
     }
+    /// The area of the shadow a [`prism_cutter`] was made from.
+    pub(crate) fn shadow_area(&self, size: f64) -> f64 {
+        let volume: f64 = (0..self.tris.len() as u32)
+            .map(|t| self.tri(t))
+            .map(|[a, b, c]| a.dot(b.cross(c)) / 6.)
+            .sum();
+        volume.abs() / (2. * PRISM_REACH * size)
+    }
     pub(crate) fn tri(&self, t: u32) -> [DVec3; 3] {
         self.tris[t as usize].map(|i| self.pos[i as usize])
     }
@@ -461,7 +470,7 @@ fn point_triangle_distance(p: DVec3, [a, b, c]: [DVec3; 3]) -> f64 {
     (p - (a + ab * v + ac * w)).length()
 }
 
-fn cross2(a: DVec2, b: DVec2) -> f64 {
+pub(crate) fn cross2(a: DVec2, b: DVec2) -> f64 {
     a.x * b.y - a.y * b.x
 }
 
@@ -473,7 +482,7 @@ pub(crate) fn area_2d(poly: &[DVec2]) -> f64 {
 }
 
 /// Crossing-number point-in-polygon.
-fn inside_2d(poly: &[DVec2], q: DVec2) -> bool {
+pub(crate) fn inside_2d(poly: &[DVec2], q: DVec2) -> bool {
     let mut inside = false;
     let n = poly.len();
     for i in 0..n {
@@ -485,7 +494,7 @@ fn inside_2d(poly: &[DVec2], q: DVec2) -> bool {
     inside
 }
 
-fn newell(points: &[DVec3]) -> DVec3 {
+pub(crate) fn newell(points: &[DVec3]) -> DVec3 {
     crate::geometry::polygon_maths::cross_sum(points) * 0.5
 }
 
@@ -1070,11 +1079,11 @@ fn bridges(
 // ── The run ─────────────────────────────────────────────────────────────
 
 /// What one drill run produced before the operation picks pieces.
-struct Pieces {
+pub(crate) struct Pieces {
     /// Output polygons (all pieces), with whether each is inside.
-    faces: Vec<(OutFace, bool)>,
+    pub(crate) faces: Vec<(OutFace, bool)>,
     /// New points (target local space).
-    new_points: Vec<DVec3>,
+    pub(crate) new_points: Vec<DVec3>,
     /// Did the driver cut or touch any polygon?
     touched: bool,
 }
@@ -1118,10 +1127,19 @@ struct Run<'a> {
     eps: f64,
     /// The first new point's number.
     base: u32,
+    only: Option<&'a HashSet<usize>>,
 }
 
-/// Cut the target's polygons (work space: local minus `centre`).
-fn drill_pieces(g: &Gathered, cutter: &Cutter, centre: DVec3, size: f64) -> Result<Pieces> {
+/// Cut the target's polygons (work space: local minus `centre`). With `only`,
+/// just those: the others count as outside the driver, and only get the
+/// points on the edges they share with a cut one.
+fn drill_pieces(
+    g: &Gathered,
+    cutter: &Cutter,
+    centre: DVec3,
+    size: f64,
+    only: Option<&HashSet<usize>>,
+) -> Result<Pieces> {
     let mesh = &g.combined;
     let run = Run {
         g,
@@ -1130,6 +1148,7 @@ fn drill_pieces(g: &Gathered, cutter: &Cutter, centre: DVec3, size: f64) -> Resu
         centre,
         eps: 1e-9 * size,
         base: mesh.vertices.len() as u32,
+        only,
     };
     let mut new_points: Vec<DVec3> = Vec::new();
     let target: Vec<usize> = g
@@ -1221,6 +1240,9 @@ impl Flat {
 }
 
 impl Run<'_> {
+    fn cuts(&self, f: usize) -> bool {
+        self.only.is_none_or(|only| only.contains(&f))
+    }
     fn work(&self, v: u32) -> DVec3 {
         self.mesh.vertices[v as usize] - self.centre
     }
@@ -1246,7 +1268,10 @@ impl Run<'_> {
     /// Where the driver cuts each edge, with the new points made for it.
     fn cut_edges(&self, edge_faces: &EdgeFaces, new_points: &mut Vec<DVec3>) -> EdgeCuts {
         let mut edge_cuts = EdgeCuts::new();
-        for &(a, b) in edge_faces.keys() {
+        for (&(a, b), on_it) in edge_faces {
+            if !on_it.iter().any(|&f| self.cuts(f)) {
+                continue;
+            }
             let (p, q) = (self.work(a), self.work(b));
             let len = p.distance(q);
             if len == 0. {
@@ -1346,7 +1371,10 @@ impl Run<'_> {
             }
             return Ok(None);
         };
-        let segments = self.crossings(&flat);
+        let segments = match self.cuts(f) {
+            true => self.crossings(&flat),
+            false => Vec::new(),
+        };
         if segments.is_empty() && !has_cuts {
             return Ok(None);
         }
@@ -1384,7 +1412,7 @@ impl Run<'_> {
             // Sample: the middle of the piece's largest triangle.
             let flat_piece: Vec<DVec3> = piece.iter().map(|&k| cut.nodes[k].p.extend(0.)).collect();
             let sample = sample_point(&flat_piece);
-            let inside = self.cutter.inside(lift(sample.truncate()))?;
+            let inside = self.cuts(f) && self.cutter.inside(lift(sample.truncate()))?;
             // An untouched outline keeps its corner order (DRILL-16).
             if vertices.len() == verts.len()
                 && let Some(s) = vertices.iter().position(|&v| v == verts[0])
@@ -1413,14 +1441,16 @@ impl Run<'_> {
             if answer.contains_key(&seed) {
                 continue;
             }
-            let inside = self.cutter.inside(sample_point(&self.corners(seed)))?;
+            let inside =
+                self.cuts(seed) && self.cutter.inside(sample_point(&self.corners(seed)))?;
             let mut stack = vec![seed];
             answer.insert(seed, inside);
             while let Some(f) = stack.pop() {
                 let v = &self.mesh.faces[f].vertices;
                 for i in 0..v.len() {
                     for &n in &edge_faces[&edge_key(v[i], v[(i + 1) % v.len()])] {
-                        if whole_set.contains(&n) && !answer.contains_key(&n) {
+                        let same = whole_set.contains(&n) && self.cuts(n) == self.cuts(seed);
+                        if same && !answer.contains_key(&n) {
                             answer.insert(n, inside);
                             stack.push(n);
                         }
@@ -1540,28 +1570,35 @@ fn union(mut solids: Vec<Tri>, what: &str) -> Result<Tri> {
         .map_err(|e| format!("{what}: joining the drivers failed ({e}). Nothing changed."))
 }
 
-/// Axis Drill: every driver polygon's shadow along `axis`, extruded far
-/// both ways, unioned (DRILL-04/14).
-fn prism_cutter(
-    g: &Gathered,
-    axis: DrillAxis,
-    what: &str,
-    centre: DVec3,
-    size: f64,
-) -> Result<Cutter> {
-    let mesh = &g.combined;
-    let to_local = g.to_world.inverse();
-    let d = to_local.transform_vector3(axis.vector());
+/// How far a prism reaches past the middle both ways, in run sizes.
+const PRISM_REACH: f64 = 4.;
+
+/// `axis` in the target's local space.
+fn local_axis(g: &Gathered, axis: DrillAxis, what: &str) -> Result<DVec3> {
+    let d = g.to_world.inverse().transform_vector3(axis.vector());
     if d.length_squared() == 0. || !d.is_finite() {
         return Err(format!(
             "{what}: the target's transform is flat along {}",
             axis.label()
         ));
     }
-    let d = d.normalize();
+    Ok(d.normalize())
+}
+
+/// Axis Drill: every driver polygon's shadow along `d` (called `along`),
+/// extruded far both ways, unioned (DRILL-04/14).
+fn prism_cutter(
+    g: &Gathered,
+    d: DVec3,
+    along: &str,
+    what: &str,
+    centre: DVec3,
+    size: f64,
+) -> Result<Cutter> {
+    let mesh = &g.combined;
     let e1 = d.any_orthonormal_vector();
     let e2 = d.cross(e1);
-    let h = 4. * size;
+    let h = PRISM_REACH * size;
     let mut solids = Vec::new();
     let mut polygons = Vec::new();
     for input in &g.drivers {
@@ -1591,8 +1628,7 @@ fn prism_cutter(
                 crate::polygon_triple::triangulate_polygon(&pts3, |_, _| false).map_err(|_| {
                     format!(
                         "{what}: a driver polygon of {}'s outline crosses itself along {}",
-                        input.name,
-                        axis.label()
+                        input.name, along
                     )
                 })?
             };
@@ -1623,7 +1659,7 @@ fn prism_cutter(
     if solids.is_empty() {
         return Err(format!(
             "{what}: The driver has no outline along {}. Nothing changed.",
-            axis.label()
+            along
         ));
     }
     let solid = union(solids, what)?;
@@ -1661,7 +1697,9 @@ impl Editor {
     ) -> Result<(u64, Mesh, String, String)> {
         let what = format!("{} {}", kind.label(), o.op.label());
         let g = self.drive_gather(&o.drive_options(), &what, Some(NO_DRIVER))?;
-        match catch_unwind(AssertUnwindSafe(|| drill_mesh(&g, kind, o, &what))) {
+        match catch_unwind(AssertUnwindSafe(|| {
+            drill_mesh(&g, kind, o, &StepOptions::default(), &what)
+        })) {
             Ok(r) => r.map(|(mesh, message)| (g.target.item, mesh, what, message)),
             Err(_) => Err(format!(
                 "{what}: the drill stopped unexpectedly. Nothing changed."
@@ -1825,17 +1863,29 @@ pub(crate) fn drill_mesh(
     g: &Gathered,
     kind: DrillKind,
     o: &DrillOptions,
+    step: &StepOptions,
     what: &str,
 ) -> Result<(Mesh, String)> {
     let mesh = &g.combined;
     // Work space: target local, centred on everything in the run.
     let (centre, size) = extent(g, what)?;
-    let cutter = match kind {
-        DrillKind::Solid => solid_cutter(g, what, centre, size)?,
-        DrillKind::Axis => prism_cutter(g, o.axis, what, centre, size)?,
+    let direction = match (kind, step.auto) {
+        (DrillKind::Solid, _) => None,
+        (DrillKind::Axis, true) => Some((auto_direction(g, what)?, "its own direction")),
+        (DrillKind::Axis, false) => Some((local_axis(g, o.axis, what)?, o.axis.label())),
     };
-    let pieces = drill_pieces(g, &cutter, centre, size)
-        .map_err(|e| format!("{what}: {e}. Nothing changed."))?;
+    let cutter = match direction {
+        None => solid_cutter(g, what, centre, size)?,
+        Some((d, along)) => prism_cutter(g, d, along, what, centre, size)?,
+    };
+    let refused = |e| format!("{what}: {e}. Nothing changed.");
+    let mut pieces = drill_pieces(g, &cutter, centre, size, None).map_err(refused)?;
+    if step.front_only
+        && let Some((d, _)) = direction
+    {
+        let front = front_sides(g, &pieces, d, step.auto, &cutter, size).map_err(refused)?;
+        pieces = drill_pieces(g, &cutter, centre, size, Some(&front)).map_err(refused)?;
+    }
     check_gaps(g, &pieces, size, what)?;
     let inside_count = pieces.faces.iter().filter(|f| f.1).count();
     if !pieces.touched
@@ -1843,12 +1893,16 @@ pub(crate) fn drill_mesh(
     {
         return Err(format!("{what}: {why}, so nothing changed."));
     }
+    let new_edges = sliced_edges(&pieces);
     let (out, stencil) = picked(g, o.op, pieces.faces);
     let mut vertices = mesh.vertices.clone();
     vertices.extend_from_slice(&pieces.new_points);
     let mut result = rebuild(mesh, vertices, out, &[], what)?;
     let material = o.stencil_material();
     tag_stencil(&mut result, &stencil, material);
+    if let Some(name) = &step.sliced_edges {
+        keep_edges(&mut result, name, new_edges);
+    }
     let was_used: BTreeSet<u32> = mesh
         .used_points()
         .iter()

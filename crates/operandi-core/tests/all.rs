@@ -144,6 +144,8 @@ mod animation_graph;
 mod animation_time_keys;
 #[path = "animation_timeline.rs"]
 mod animation_timeline;
+#[path = "axis_drill_step.rs"]
+mod axis_drill_step;
 #[cfg(operandi_specs)]
 #[path = "axis_slice_cases.rs"]
 mod axis_slice_cases;

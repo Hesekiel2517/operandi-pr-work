@@ -34,6 +34,21 @@
 
 A polygon that isn't flat is cut into flat pieces, one for each way it faces, so the result keeps the shape and can be cut again. A flat polygon stays one polygon for each piece.
 
+## The Axis Drill step
+
+In a [Mesh Stack](../panels/mesh-stack-tool-steps.md), **Axis Drill** has a
+few options the command doesn't:
+
+| Name | What it does | New step |
+|---|---|---|
+| **Axis** | The direction of the cut: **X**, **Y**, **Z** or **Auto**. **Auto** follows the outline's own direction, also when it's tilted. It needs one flat outline. | Z |
+| **Front Face Only** | Cuts only the first side that faces the outline, not the one behind it. With **X**, **Y** or **Z** the outline must be on the plus side of the mesh. With **Auto** either side is fine. | Off |
+| **Select Sliced Edges** | Puts the new cut edges into the edge selection set named in **Edge Selection Set**. | Off |
+
+**Front Face Only** stops with a message when something covers only part of
+the outline, or when the outline lies on the mesh or runs through it. Move the outline
+clear of the mesh.
+
 ## Subdivision and Catmull-Clark meshes
 
 - **The command** works on the mesh's own points and leaves plain polygons, so a smoothed mesh goes back to its blocky shape. To cut the smooth shape, [Freeze](freeze.md) the mesh first.
