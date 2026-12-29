@@ -249,7 +249,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   UIC-58) and read-only values that just display a number. A field greyed
   out because it doesn't apply keeps its arrows, greyed. Drag right raises the value, left lowers it.
   Click its right half to step up, its left half to step down. Holding
-  Shift makes it 10× faster; holding Ctrl makes it 10× slower. [ref] One
+  Shift makes it 10× faster; holding Ctrl makes it 10× slower. [ref] A
+  percentage doesn't slow down with Ctrl: it lands on multiples of 5 %
+  [Owner-approved, 2026-12-29]. One
   drag = one undo step [OP, matches mid-tool undo]. Step size: [Q].
 - **UIC-54** Detents: while dragging a mini-slider the value briefly sticks
   on "nice" numbers [ref]:

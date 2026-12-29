@@ -82,6 +82,8 @@ pub(crate) struct ValueDrag {
     starts: Vec<f64>,
     /// Points dragged so far, modifiers applied per frame.
     total: f64,
+    /// Ctrl was held at the last move: percentages snap (PF-12).
+    snapping: bool,
     scene: operandi_core::Scene,
 }
 
@@ -408,12 +410,13 @@ impl Operandi {
                     Flat::Select => return vec![select_line(keys)],
                     Flat::Drag {
                         dx,
+                        snap,
                         started,
                         stopped,
                         cancel,
                     } => {
                         let phase = DragPhase::of(started, stopped, cancel);
-                        return self.channel_value_drag(id, keys, selected, (dx, phase));
+                        return self.channel_value_drag(id, keys, selected, (dx, snap, phase));
                     }
                     Flat::Commit(text) if kind == ValueKind::Text => Some(Edit::Text(text)),
                     Flat::Commit(text) => {
@@ -493,7 +496,7 @@ impl Operandi {
         id: Id,
         keys: &[ChannelKey],
         selected: bool,
-        (dx, phase): (f64, DragPhase),
+        (dx, snap, phase): (f64, Option<f64>, DragPhase),
     ) -> Vec<String> {
         let slot = id.with("drag");
         let mut lines = Vec::new();
@@ -507,6 +510,7 @@ impl Operandi {
                 slot,
                 starts,
                 total: 0.,
+                snapping: false,
                 scene: self.editor.scene.clone(),
             });
             if !selected {
@@ -521,15 +525,29 @@ impl Operandi {
         else {
             return lines;
         };
-        drag.total += dx;
+        use crate::anim::channels_list_values::{drag_step, one_percent};
+        let percent = one_percent(&self.editor.scene, &keys[0]);
+        // PF-12: Ctrl snaps a percentage, at full speed. A release without
+        // a move keeps what the last move showed.
+        drag.total += snap.filter(|_| percent.is_some()).unwrap_or(dx);
+        if dx != 0. {
+            drag.snapping = snap.is_some();
+        }
+        let snap_to = percent.filter(|_| drag.snapping);
         let (total, starts) = (drag.total, drag.starts.clone());
-        let (step, whole) =
-            crate::anim::channels_list_values::drag_step(&self.editor.scene, &keys[0]);
+        let (step, whole) = drag_step(&self.editor.scene, &keys[0]);
         let values: Vec<f64> = starts
             .iter()
             .map(|start| {
                 let v = start + total * step;
-                if whole { v.round() } else { v }
+                match snap_to {
+                    // Back at the press, nothing has changed.
+                    Some(percent) if total != 0. => {
+                        crate::controls::percent_snap::snap_ctrl(v, percent)
+                    }
+                    _ if whole => v.round(),
+                    _ => v,
+                }
             })
             .collect();
         use operandi_core::channel_set_values::{line, write_checked};

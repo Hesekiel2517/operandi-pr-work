@@ -23,6 +23,9 @@ use crate::{Editor, Scene};
 pub struct HaulRate {
     pub per_px: f64,
     pub whole: bool,
+    /// What one percent is in the channel's stored units, when it is shown
+    /// as a percentage; those can snap (PF-12).
+    pub percent: Option<f64>,
 }
 
 /// One channel a held drag moves.
@@ -47,6 +50,11 @@ pub struct ChannelDrag {
     last: f32,
     /// Speed-scaled pixels moved so far along the locked axis.
     moved: f64,
+    /// The same for percentages, which take the whole travel while they
+    /// snap.
+    moved_percent: f64,
+    /// The percent step percentages snap to now, if any (PF-12).
+    snap: Option<f64>,
 }
 
 impl ChannelDrag {
@@ -56,6 +64,13 @@ impl ChannelDrag {
         self.targets.iter().map(move |t| {
             if Some(t.axis) != axis {
                 return (t, t.start);
+            }
+            if let Some(percent) = t.rate.percent {
+                let v = t.start + self.moved_percent * t.rate.per_px;
+                let snapped = self
+                    .snap
+                    .map(|step| (v / percent / step).round() * step * percent);
+                return (t, snapped.unwrap_or(v));
             }
             let v = t.start + self.moved * t.rate.per_px;
             (t, if t.rate.whole { v.round() } else { v })
@@ -132,6 +147,8 @@ impl Editor {
             targets,
             last: 0.,
             moved: 0.,
+            moved_percent: 0.,
+            snap: None,
         };
         self.anim.channel_haul_drag = Some(drag);
         true
@@ -150,6 +167,14 @@ impl Editor {
         self.anim.channel_haul_drag.as_ref().map(|d| d.button)
     }
 
+    /// From the next motion on, percentages in a held drag land on
+    /// multiples of `step` percent at full speed; `None` ends that (PF-12).
+    pub fn channel_haul_snap_percents(&mut self, step: Option<f64>) {
+        if let Some(drag) = self.anim.channel_haul_drag.as_mut() {
+            drag.snap = step;
+        }
+    }
+
     /// The pointer moved to `at` during a held drag; `speed` scales the
     /// motion from here on (UIC-53: Shift 10 times faster, Ctrl 10 times
     /// slower) and `feel` is the user's drag feel (DF-01). Previews the
@@ -166,7 +191,9 @@ impl Editor {
         let Some((_, distance)) = drag.tracker.update(at, feel) else {
             return false;
         };
-        drag.moved += f64::from(distance - drag.last) * speed;
+        let travel = f64::from(distance - drag.last);
+        drag.moved += travel * speed;
+        drag.moved_percent += travel * if drag.snap.is_some() { 1. } else { speed };
         drag.last = distance;
         let values: Vec<(ChannelKey, f64)> =
             drag.values().map(|(t, v)| (t.key.clone(), v)).collect();
