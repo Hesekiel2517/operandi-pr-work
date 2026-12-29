@@ -40,7 +40,10 @@ fn until(a: &mut Operandi, ctx: &Context, what: &str, done: impl Fn(&Operandi) -
     let end = Instant::now() + WAIT;
     while !done(a) {
         let why = a.storm_views.stopped(a.active_view);
-        assert!(Instant::now() < end, "timed out waiting for {what}: {why:?}");
+        assert!(
+            Instant::now() < end,
+            "timed out waiting for {what}: {why:?}"
+        );
         operandi_python::kit_jobs::adopt_posts("dot_render");
         a.python_frame(ctx);
         draw(a, ctx, SIZE, vec![]);
