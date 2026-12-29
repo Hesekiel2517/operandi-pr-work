@@ -16,7 +16,7 @@ polygon, or every edge for the edge steps.
 
 | Step | Folder | Works on | What it does |
 |---|---|---|---|
-| **Bridge** | Edit | Edges | Joins two edge runs or loops with new polygons, as [Bridge](../duplicate/bridge.md). With nothing selected it bridges the mesh's open borders, so two loose pieces with one open border each join up. |
+| **Bridge** | Edit | Polygons or edges | Joins separate groups of polygons, or edge runs or loops, with new polygons, as [Bridge](../duplicate/bridge.md). **Selection Type** says which; see [Bridge step](#bridge-step). |
 | **Loop Slice** | Edit | Edges | Cuts loops across the ring of each chosen edge, as [Loop Slice](../edit/slice-tools.md). With a **Count** above 1 the loops are spaced evenly and **Position** is set aside. |
 | **Hard Edge** | Edit | Edges | Marks the chosen edges hard (or, with **Hardness** set to **Soft**, soft) and rebuilds the vertex normals. **Mode: By Angle** takes only the chosen edges sharper than **Angle**. **Clear Other Hard Edges** softens the rest. |
 | **Hard Edge Convert** | Edit | Edges | Turns every chosen edge where the shading splits into a hard edge; other edges keep what they had. It can also remove the normal map and the smoothing groups (always for the whole mesh). |
@@ -34,6 +34,29 @@ polygon, or every edge for the edge steps.
 | **Radial Sweep** | Duplicate | Edges | Spins a profile round an axis into a surface, as [Radial Sweep](../duplicate/radial-sweep.md). With nothing selected the whole mesh is the profile, and its lines and curves are used up. |
 | **Text** | Create / Primitives | Adds | Adds the letters of **Text** as flat polygons, as the [Text](../modeling/text.md) tool. Empty text adds nothing. |
 | **Arc** | Create / Primitives | Adds | Adds an arc-shaped polygon round **Center**, starting toward **Start** and turning **Angle** toward **End**, as the [Arc](../modeling/arc.md) tool. |
+
+## Bridge step
+
+**Selection Type** says what the step joins:
+
+- **Polygons**: each group of touching polygons is joined to the next by its
+  outline, and the chosen polygons are removed. Turn **Remove Polygons** off
+  to keep them.
+- **Edges**: edge runs or loops, such as open borders.
+
+Select polygons and add **Bridge** in Polygons mode, and the step starts with
+those polygons and **Selection Type** on **Polygons**. In every other mode it
+starts on **Edges**.
+
+The groups are joined in the order you picked them. **Select by Index** shows
+that order, for example `12,3,8`, and you can type another one. Selections
+made by a rule go by polygon number.
+
+With nothing in its **Selection**, the step bridges the mesh's open borders
+and removes nothing, so two loose pieces with one open border each join up.
+
+If you change **Selection Type** after picking, the old numbers don't fit any
+more: the step does nothing and says so. Select again and press **Set**.
 
 ## Clone steps
 
