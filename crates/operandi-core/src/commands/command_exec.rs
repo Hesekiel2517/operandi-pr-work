@@ -1285,6 +1285,15 @@ fn built_in_lights_and_images(
                 edit: crate::camera_light::LightEdit::Prototype(mesh),
             }
         }
+        "light.photometryFile" => Command::LoadPhotometry {
+            item: match opt_u64(a, "item")? {
+                Some(id) => id,
+                None => active(e)?,
+            },
+            // The scene keeps the path, so it can't depend on the folder
+            // this run started in.
+            path: crate::kits::render_snapshot_lights::absolute(req_str(a, "filename")?),
+        },
         "texture.setIMap" => {
             if a.get("name").is_some_and(|n| !n.is_null()) {
                 return Err("texture.setIMap name isn't supported yet; leave it out".into());

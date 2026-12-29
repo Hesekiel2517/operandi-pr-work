@@ -2656,6 +2656,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`light.mesh`** — Set a Mesh Light's Prototype mesh (or none).
   - `light` (integer): The Mesh Light's item id; default the active item.
   - `mesh` (string, required): The mesh item id, or "none". A Mesh Light that renders replaces this mesh in the render, so hiding the light from the camera hides the mesh too: give it a copy to keep the part.
+- **`light.photometryFile`** — Load an IES photometry file into a Photometric light (Light Properties > Photometry File > Browse...). Sets the light's file, Radiant Intensity, Width and Height in one undo step; a file that can't be read changes nothing.
+  - `filename` (string, required): The IES file's path. A relative path counts from the working folder.
+  - `item` (integer): Item id; default the active item.
 - **`texture.setIMap`** — Set an Image Map layer's Image: a scene image by name or file path, or none.
   - `image` (string, required): Scene image name or file path, or "none".
   - `name` (string): Not supported yet (the map's name); leave it out.
