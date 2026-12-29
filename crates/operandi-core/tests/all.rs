@@ -1016,6 +1016,8 @@ mod muscle;
 #[path = "native_wire_contract.rs"]
 mod native_wire_contract;
 #[cfg(operandi_specs)]
+#[path = "new_map_selection.rs"]
+mod new_map_selection;
 #[path = "new_mesh_clean_spec.rs"]
 mod new_mesh_clean_spec;
 #[cfg(operandi_specs)]
