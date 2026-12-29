@@ -24,10 +24,9 @@ The pointer shows the mode too. Over a 3D or UV view, **Vertices**, **Edges**,
 line, square or checkered patch beside it. The crosshair's open middle is the
 spot you click. **Items**, **Center** and **Pivot** keep the plain arrow.
 
-With a tool on in **Polygons** or **Items**, the pointer over a 3D view is four
-small wedges instead. It turns into the arrow over one of the tool's handles,
-and hides while you drag so you can see what you are changing. In the other
-modes, and in a UV view, a tool shows the arrow.
+With a tool or brush on, the pointer is four small wedges instead, in every
+mode. It turns into the arrow over one of the tool's handles or a point you
+placed with the Pen, and hides while you hold the left mouse button.
 
 **Vertices**, **Edges** and **Polygons** each remember their selection. The
 view highlights the current mode's selection. For example, select two vertices

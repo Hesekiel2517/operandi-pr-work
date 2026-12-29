@@ -84,14 +84,14 @@ impl Operandi {
             // come by themselves. Only over a view (NC-28), and over a
             // tool's own pointer (NC-29).
             nav_cursor::show(ui.ctx(), self.camera.drag_kind(kind), false);
-        } else if self.tool_drag_hides_pointer() {
-            // MPT-10: the pointer is hidden while a tool's drag runs.
+        } else if self.tool_press_hides_pointer() {
+            // MPT-10: the pointer is hidden from a tool's press to its release.
             ui.ctx().set_cursor_icon(egui::CursorIcon::None);
-        } else if self.tool_pointer_rests()
-            && let Some(at) = response.hover_pos()
-            && self.tool_pointer_shows()
-        {
-            if !self.on_a_tool_handle(at, r) {
+        } else if self.tool_pointer_shows() {
+            if response
+                .hover_pos()
+                .is_some_and(|at| !self.on_a_tool_handle(at, r))
+            {
                 self.show_view_pointer(ui, response, mode_pointer::ModePointer::Tool);
             }
         } else if self.navigation.as_ref().is_none_or(|g| {
@@ -115,7 +115,12 @@ impl Operandi {
     /// that floats on it, such as a header button, the arrow stays (MPT-15):
     /// egui counts the view as hovered there too, because a button takes
     /// only clicks and leaves drags to the view.
-    fn show_view_pointer(&self, ui: &Ui, view: &Response, pointer: mode_pointer::ModePointer) {
+    pub(crate) fn show_view_pointer(
+        &self,
+        ui: &Ui,
+        view: &Response,
+        pointer: mode_pointer::ModePointer,
+    ) {
         let on_a_control = || {
             let hovered = ui.ctx().interaction_snapshot(|i| i.hovered.clone());
             hovered.into_iter().any(|id| {
@@ -134,13 +139,9 @@ impl Operandi {
     /// The selection mode's pointer (MPT-02): a crosshair with the mode's
     /// mark in Vertices, Edges, Polygons and Materials while a click would
     /// select. None keeps the arrow: in the item modes (MPT-01) and while a
-    /// tool or a picker has the clicks (docs/questions/mode-pointers.md).
+    /// picker has the clicks. A tool shows its own pointer (tool_pointer.rs).
     pub(crate) fn selection_mode_pointer(&self) -> Option<mode_pointer::ModePointer> {
-        if self.playblasting()
-            || self.any_tool_on()
-            || self.strip_pick.picking
-            || self.editor.session.rig_clay
-        {
+        if self.pointer_kept_plain() || self.any_tool_on() {
             return None;
         }
         mode_pointer::pointer(self.editor.scene.selection.mode, self.tag_mode_active())

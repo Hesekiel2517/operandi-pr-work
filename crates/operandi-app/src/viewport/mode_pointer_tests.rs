@@ -135,15 +135,38 @@ fn navigation_wins_and_a_selection_drag_keeps_the_crosshair() {
     assert_eq!(out.platform_output.cursor_icon, CursorIcon::Crosshair);
 }
 
-/// MPT-08..10: with Move on, the tool pointer in empty space, the arrow on a
-/// handle, no pointer during a drag, and the tool pointer after it.
+fn left(pos: Pos2, pressed: bool) -> Event {
+    Event::PointerButton {
+        pos,
+        pressed,
+        modifiers: Modifiers::NONE,
+        button: PointerButton::Primary,
+    }
+}
+
+/// The pointer the frame after `event`.
+fn icon_after(a: &mut Operandi, ctx: &Context, event: Event) -> CursorIcon {
+    draw(a, ctx, SIZE, vec![event]);
+    draw(a, ctx, SIZE, vec![]).platform_output.cursor_icon
+}
+
+/// MPT-08..10: with Move on, in every mode, the tool pointer in empty space,
+/// the arrow on a handle, and no pointer from the press to the release.
 #[test]
-fn a_tool_shows_its_pointer_the_arrow_on_handles_and_hides_during_a_drag() {
-    for mode in [Mode::Polygon, Mode::Item] {
+fn a_tool_shows_its_pointer_the_arrow_on_handles_and_hides_while_pressed() {
+    for mode in [
+        Mode::Vertex,
+        Mode::Edge,
+        Mode::Polygon,
+        Mode::Item,
+        Mode::Center,
+        Mode::Pivot,
+    ] {
         let ctx = Context::default();
         let mut a = app(mode, &ctx);
         a.execute("Move");
         draw(&mut a, &ctx, SIZE, vec![]);
+        assert!(a.editor.session.live.is_some(), "{mode:?}");
         let r = a.viewport_rect;
         let empty = r.left_center() + vec2(60., 60.);
         assert!(!a.on_a_tool_handle(empty, r));
@@ -153,34 +176,52 @@ fn a_tool_shows_its_pointer_the_arrow_on_handles_and_hides_during_a_drag() {
         assert!(a.on_a_tool_handle(tip, r), "{mode:?}");
         assert_eq!(icon_at(&mut a, &ctx, tip), CursorIcon::Default);
 
-        let button = |at, pressed| Event::PointerButton {
-            pos: at,
-            pressed,
-            modifiers: Modifiers::NONE,
-            button: PointerButton::Primary,
-        };
-        draw(&mut a, &ctx, SIZE, vec![button(tip, true)]);
+        // Hidden at the press, before the mouse moves, and through the drag.
         let to = tip + vec2(40., 10.);
-        draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(to)]);
-        let out = draw(&mut a, &ctx, SIZE, vec![]);
-        assert_eq!(out.platform_output.cursor_icon, CursorIcon::None);
-        draw(&mut a, &ctx, SIZE, vec![button(to, false)]);
+        for event in [left(tip, true), Event::PointerMoved(to)] {
+            assert_eq!(icon_after(&mut a, &ctx, event), CursorIcon::None);
+        }
+        let out = icon_after(&mut a, &ctx, left(to, false));
+        assert_ne!(out, CursorIcon::None, "{mode:?}: back at the release");
         assert_eq!(icon_at(&mut a, &ctx, empty), CursorIcon::Crosshair);
-        // A press that hasn't moved doesn't hide the pointer. It brought the
-        // handle to the mouse (Automatic), so the arrow shows.
-        draw(&mut a, &ctx, SIZE, vec![button(empty, true)]);
-        let out = draw(&mut a, &ctx, SIZE, vec![]);
-        assert!(a.on_a_tool_handle(empty, a.viewport_rect));
-        assert_eq!(out.platform_output.cursor_icon, CursorIcon::Default);
+        // The same for a click in empty space.
+        let pressed = icon_after(&mut a, &ctx, left(empty, true));
+        assert_eq!(pressed, CursorIcon::None, "{mode:?}");
+        let released = icon_after(&mut a, &ctx, left(empty, false));
+        assert_ne!(released, CursorIcon::None, "{mode:?}");
     }
 }
 
-/// The modes nobody has measured a tool in keep the arrow (MPT-Q02).
+/// MPT-08, MPT-10: a sculpt brush has the tool pointer too, hidden during a
+/// stroke, and it's back after it.
 #[test]
-fn a_tool_in_an_unmeasured_mode_keeps_the_arrow() {
+fn a_sculpt_brush_shows_the_tool_pointer_and_hides_it_during_a_stroke() {
     let ctx = Context::default();
-    let mut a = app(Mode::Vertex, &ctx);
-    a.execute("Move");
-    let empty = a.viewport_rect.left_center() + vec2(60., 60.);
-    assert_eq!(icon_at(&mut a, &ctx, empty), CursorIcon::Default);
+    let mut a = app(Mode::Polygon, &ctx);
+    a.sculpt.brush = Some(operandi_core::sculpt::SculptBrush::Push);
+    let on_mesh = a.viewport_rect.center();
+    assert_eq!(icon_at(&mut a, &ctx, on_mesh), CursorIcon::Crosshair);
+    let pressed = icon_after(&mut a, &ctx, left(on_mesh, true));
+    assert!(a.sculpt.stroke.is_some());
+    assert_eq!(pressed, CursorIcon::None);
+    let released = icon_after(&mut a, &ctx, left(on_mesh, false));
+    assert_eq!(released, CursorIcon::Crosshair);
+}
+
+/// MPT-17: the Pen shows the arrow over a point it has placed.
+#[test]
+fn the_pen_shows_the_arrow_over_a_placed_point() {
+    let ctx = Context::default();
+    let mut a = app(Mode::Polygon, &ctx);
+    a.editor.dispatch(Command::PenStart).unwrap();
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert!(a.editor.session.pen_draft.is_some());
+    let point = a.viewport_rect.center() + vec2(-150., 90.);
+    assert_eq!(icon_at(&mut a, &ctx, point), CursorIcon::Crosshair);
+    let pressed = icon_after(&mut a, &ctx, left(point, true));
+    assert_eq!(pressed, CursorIcon::None);
+    let released = icon_after(&mut a, &ctx, left(point, false));
+    assert_eq!(released, CursorIcon::Default);
+    let beside = point + vec2(40., 0.);
+    assert_eq!(icon_at(&mut a, &ctx, beside), CursorIcon::Crosshair);
 }
