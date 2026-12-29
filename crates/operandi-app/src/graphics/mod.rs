@@ -12,6 +12,8 @@ pub(crate) mod budget_depth;
 pub(crate) mod budget_visibility;
 pub(crate) mod build_behind;
 #[cfg(test)]
+pub(crate) mod close_zoom_grid_tests;
+#[cfg(test)]
 pub(crate) mod close_zoom_shading_tests;
 #[cfg(test)]
 pub(crate) mod copy_material_tests;
