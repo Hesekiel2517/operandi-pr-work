@@ -1868,16 +1868,23 @@ fn keep_shape(
     turn: &mut Rotation,
     x: &mut [Vector],
 ) {
-    let centre = centre_of(x, &run.mass);
+    // A point tied to a dynamic body carries its share of that body
+    // (`cloth_attach::weigh`): weighed as bare cloth, the shape moved the
+    // body with it and gave the two a push from nowhere every substep.
+    let mass: Vec<f32> = (run.inv_mass.iter().zip(&run.mass))
+        .map(|(w, m)| if *w > 0.0 { m.max(1.0 / w) } else { *m })
+        .collect();
+    let mass = &mass[..];
+    let centre = centre_of(x, mass);
     // The rest shape about its own centre with these masses: the cloth's
     // own masses centre it already, but a point laden with material
     // (`cloth_grains.rs`) moves the centre of mass now and not the rest
     // shape's. Matched about the laden centre, every substep the whole
     // shape was pulled towards the load: a soft ball pressed into sand
     // sped up into it, flattened and threw the sand (#2514).
-    let middle = centre_of(&run.rest, &run.mass);
+    let middle = centre_of(&run.rest, mass);
     let mut a = Matrix::ZERO;
-    for ((p, r), m) in x.iter().zip(&run.rest).zip(&run.mass) {
+    for ((p, r), m) in x.iter().zip(&run.rest).zip(mass) {
         let d = (*p - centre) * *m;
         let r = *r - middle;
         a += Matrix::from_cols(d * r.x, d * r.y, d * r.z);
