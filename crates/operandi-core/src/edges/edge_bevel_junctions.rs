@@ -1924,8 +1924,17 @@ struct Build {
     through_corner: BTreeSet<(u32, u32)>,
     /// Per strip polygon (the first new polygons): its edge and two sides.
     strips: Vec<(u32, u32, usize, usize)>,
-    /// Per new polygon after the strips: the touched point it closes.
-    closed_at: Vec<u32>,
+    /// Per new polygon after the strips: what it closes.
+    pieces: Vec<Piece>,
+}
+
+/// A new polygon that closes the opening around touched point `at`.
+#[derive(Clone)]
+struct Piece {
+    at: u32,
+    /// The source polygons it lies nearest to, several where it is as near
+    /// to each. Empty outside a corner patch.
+    near: Vec<usize>,
 }
 
 impl Build {
@@ -1949,7 +1958,7 @@ impl Build {
             strip_edges: BTreeSet::new(),
             through_corner: BTreeSet::new(),
             strips: Vec::new(),
-            closed_at: Vec::new(),
+            pieces: Vec::new(),
         }
     }
 }
@@ -3213,6 +3222,7 @@ fn is_row(defs: &BTreeMap<u32, Def>, id: &u32) -> bool {
 }
 
 /// Fill a three-way corner's opening by the Corner Pattern (EBC-Q-CP1).
+/// Returns whether it took the measured patch (`corner_patch`).
 fn fill_three_way(
     facts: &Strips,
     build: &mut Build,
@@ -3220,7 +3230,7 @@ fn fill_three_way(
     layout_ring: &[u32],
     n: usize,
     homes: &[usize],
-) -> Result<()> {
+) -> Result<bool> {
     let mesh = facts.mesh;
     let options = &facts.settings.options;
     let face_of = &facts.face_of;
@@ -3266,6 +3276,7 @@ fn fill_three_way(
             corner_patch_wrapped(layout_ring, n, pole, out, defs, new_faces, homes)?;
         } else {
             corner_patch(layout_ring, n, None, out, defs, new_faces, homes)?;
+            return Ok(true);
         }
     } else {
         corner_fill(
@@ -3280,7 +3291,24 @@ fn fill_three_way(
             homes,
         )?;
     }
-    Ok(())
+    Ok(false)
+}
+
+/// Per polygon of a corner patch where strips of `n` rows meet, in the order
+/// `corner_patch` makes them, the source polygons it lies nearest to. A
+/// corner's grid lies by that corner's polygon; with odd `n` the quads
+/// between two grids are as near to both, and the central polygon to all.
+/// `polygons` are the strip corners' polygons.
+fn patch_nearest(polygons: &[usize], n: usize) -> Vec<Vec<usize>> {
+    let m = n / 2;
+    let grids = polygons.iter().flat_map(|&p| vec![vec![p]; m * m]);
+    let mut near: Vec<Vec<usize>> = grids.collect();
+    if n % 2 == 1 {
+        let k = polygons.len();
+        near.extend((0..k).flat_map(|i| vec![vec![polygons[i], polygons[(i + 1) % k]]; m]));
+        near.push(polygons.to_vec());
+    }
+    near
 }
 
 /// Close one opening `ring` around touched point `v`: a patch of quads
@@ -3339,6 +3367,7 @@ fn fill_opening(facts: &Strips, build: &mut Build, v: u32, mut ring: Vec<u32>) -
         // Round corner; Patch is the measured one below.
         let three = layout_ring.len() == 3 * n && stand_ins.is_empty();
         let four = layout_ring.len() == 4 * n && stand_ins.is_empty();
+        let mut measured_patch = false;
         if !chamfer && !square && options.corner.rounds_outline() && four {
             // None with its rounded outline: an even n × n grid.
             corner_grid(&layout_ring, n, out, defs, new_faces, &homes)?;
@@ -3354,12 +3383,13 @@ fn fill_opening(facts: &Strips, build: &mut Build, v: u32, mut ring: Vec<u32>) -
             )
             && (options.corner != CornerPattern::Patch || stand_ins.is_empty())
         {
-            fill_three_way(facts, build, v, &layout_ring, n, &homes)?;
+            measured_patch = fill_three_way(facts, build, v, &layout_ring, n, &homes)?;
         } else {
             // Square keeps the corner sharp: the patch meets at the
             // original point (Depth ignored, EBS-03).
             let center = square.then_some((v, 1.));
             corner_patch(&layout_ring, n, center, out, defs, new_faces, &homes)?;
+            measured_patch = true;
             // Each stand-in's polygon takes its run's points instead,
             // in the opening's order.
             for (id, run) in &stand_ins {
@@ -3377,6 +3407,21 @@ fn fill_opening(facts: &Strips, build: &mut Build, v: u32, mut ring: Vec<u32>) -
                     face.splice(i..=i, ids);
                 }
             }
+        }
+        // Each strip corner's polygon, where every one lies inside one.
+        let polygon_of = |id: u32| {
+            let inside = |c: &&Corner| build.inside.get(&(c.face, v)) == Some(&id);
+            corners[&v].iter().find(inside).map(|c| c.face)
+        };
+        let polygons: Option<Vec<usize>> = layout_ring
+            .iter()
+            .step_by(n)
+            .map(|&id| polygon_of(id))
+            .collect();
+        if let Some(polygons) = polygons.filter(|_| measured_patch) {
+            let near = patch_nearest(&polygons, n);
+            let pieces = near.into_iter().map(|near| Piece { at: v, near });
+            build.pieces.extend(pieces);
         }
         return Ok(());
     }
@@ -3454,7 +3499,8 @@ fn close_openings(facts: &Strips, build: &mut Build) -> Result<()> {
             }
             fill_opening(facts, build, v, ring)?;
             let pieces = build.new_faces.len() - build.strips.len();
-            build.closed_at.resize(pieces, v);
+            let near = Vec::new();
+            build.pieces.resize(pieces, Piece { at: v, near });
         }
     }
     Ok(())
@@ -3481,7 +3527,7 @@ fn finish(
         new_faces,
         from_corner,
         strips,
-        closed_at,
+        pieces,
         on_edge,
         stopped,
         kept,
@@ -3489,7 +3535,7 @@ fn finish(
         mut through_corner,
         ..
     } = build;
-    let copied = copied_polygons(facts, &strips, &closed_at);
+    let copied = copied_polygons(facts, &strips, &pieces);
     let homes = append_new_faces(mesh, options, &mut out, new_faces, &copied);
     let rebuilt = Rebuilt {
         mesh,
@@ -3599,7 +3645,7 @@ impl crate::edges::edge_strip_side::Bevelled for Strips<'_> {
 fn copied_polygons(
     facts: &Strips,
     strips: &[(u32, u32, usize, usize)],
-    closed_at: &[u32],
+    pieces: &[Piece],
 ) -> Vec<Option<usize>> {
     // Neither a Mesh Stack step nor Edge Chamfer with a profile was.
     if facts.settings.options.stack_step || facts.shape.laid.is_some() {
@@ -3611,7 +3657,7 @@ fn copied_polygons(
         .iter()
         .enumerate()
         .map(|(k, &(x, y, ..))| copied.strip((x, y), k % rows));
-    let of_pieces = closed_at.iter().map(|&v| copied.piece(v));
+    let of_pieces = pieces.iter().map(|p| copied.piece(p.at, &p.near));
     of_strips.chain(of_pieces).collect()
 }
 

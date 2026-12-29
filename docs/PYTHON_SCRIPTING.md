@@ -159,7 +159,10 @@ the user's site-packages, and installs no signal handlers.
 MCP: `python_run {code}` runs a script on the bridge's editor (headless
 commands) and returns what it printed; a Python exception is an error with
 its traceback and leaves the scene as it was. In the running app it needs
-the switch on.
+the switch on. A script sent while another still runs in the app waits for
+it on later frames, up to a minute, so the window stays live; after that it
+is refused with "A script is already running". A job in a kit's own process
+doesn't hold it up.
 
 ## Building
 

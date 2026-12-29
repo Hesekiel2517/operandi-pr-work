@@ -105,7 +105,10 @@ impl Operandi {
             Some((i, c)) => {
                 ui.horizontal(|ui| {
                     ui.weak(format!("{title} ›"));
-                    ui.label(RichText::new(control_name(&c)).strong());
+                    // Cut short with …: a long command would push the
+                    // whole Inspector wider than its column (#2777).
+                    let name = RichText::new(control_name(&c)).strong();
+                    ui.add(egui::Label::new(name).truncate());
                 });
                 self.inspect_control(ui, &form, i, &c);
             }
@@ -249,7 +252,7 @@ impl Operandi {
             self.form_text_field(ui, label_word, id, Some(i), "label", &c.label);
         }
         if let Some(line) = &c.command {
-            self.form_text_field(ui, "Command", id, Some(i), "command", line);
+            self.form_command_field(ui, "Command", id, Some(i), "command", line);
             // Pick and History beside the line (UIC-212, UIC-160).
             self.command_sources(ui, id, i, |line| {
                 format!(
@@ -518,7 +521,7 @@ impl Operandi {
                 ui.add_space(100.);
                 ui.weak("Shows by the condition below; a mode button replaces it.");
             });
-            self.form_text_field(ui, "Condition", form, index, "showWhen", current);
+            self.form_command_field(ui, "Condition", form, index, "showWhen", current);
         } else {
             let salt = ("form-when-advanced", form.to_owned(), index);
             egui::CollapsingHeader::new(RichText::new("Advanced Condition").weak())
@@ -526,7 +529,7 @@ impl Operandi {
                 .default_open(false)
                 .show(ui, |ui| {
                     ui.weak("Any command line: it shows while that command can run.");
-                    self.form_text_field(ui, "Condition", form, index, "showWhen", current);
+                    self.form_command_field(ui, "Condition", form, index, "showWhen", current);
                 });
         }
     }

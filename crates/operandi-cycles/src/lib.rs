@@ -29,6 +29,7 @@ pub mod snapshot;
 pub mod snapshot_bake;
 mod snapshot_displacement;
 mod snapshot_network;
+mod strand_export;
 mod surface_export;
 pub mod volumes;
 use operandi_core::camera_light::{
@@ -112,6 +113,13 @@ pub struct RenderMesh {
     /// What a texture bake knows of the triangles (bake.rs); empty in any
     /// other render. Cycles doesn't read it.
     pub bake: bake::BakeFaces,
+    /// Strands (hair, fur, grass) Cycles draws as round curves: x, y, z
+    /// and radius per key, in the mesh's own space. A mesh has these or
+    /// triangles, never both (strand_export.rs).
+    pub curve_keys: Vec<[f32; 4]>,
+    /// Where each strand starts in `curve_keys`, plus the end: one more
+    /// than the strands. Empty for a mesh of triangles.
+    pub curve_firsts: Vec<u32>,
     /// Section Cuts leave it whole: its material's Clip Enable is off.
     pub uncut: bool,
     /// A Section Cut cut it or it is a cut face (section_cut.rs): its
@@ -126,7 +134,8 @@ pub struct RenderMesh {
 pub struct MeshMotion {
     /// `transform` at each sample; empty: the mesh doesn't move.
     pub transforms: Vec<[f32; 12]>,
-    /// The points at each sample (each as many as `positions`); empty:
+    /// The points at each sample (each as many as `positions`, or as
+    /// `curve_keys` for strands); empty:
     /// the shape doesn't change (or Deformation Blur is off).
     pub positions: Vec<Vec<[f32; 3]>>,
 }
@@ -3446,6 +3455,8 @@ pub fn light_meshes(scene: &Scene, render_level: bool) -> Result<Vec<RenderMesh>
                     light_membership: None,
                     attributes: Vec::new(),
                     bake: Default::default(),
+                    curve_keys: Vec::new(),
+                    curve_firsts: Vec::new(),
                     normals: Vec::new(),
                     transform: None,
                     name: item.name.clone(),
@@ -3752,7 +3763,7 @@ fn scene_meshes_of(
                     r.random_id = random_id;
                     r
                 })
-                .filter(|r| !r.triangles.is_empty()),
+                .filter(|r| !r.triangles.is_empty() || strand_export::is_strands(r)),
         );
         if replica {
             if copy_points.reads(item.id) {
@@ -3781,6 +3792,7 @@ fn shared_geometry(mesh: u64, surface: (usize, usize), r: &RenderMesh) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::hash::DefaultHasher::new();
     (mesh, surface, r.positions.len(), r.triangles.len()).hash(&mut h);
+    r.curve_keys.len().hash(&mut h);
     h.finish()
 }
 
@@ -4262,7 +4274,7 @@ fn validate_meshes(meshes: &[RenderMesh]) -> Result<()> {
             || motion
                 .positions
                 .iter()
-                .any(|p| p.len() != m.positions.len())
+                .any(|p| p.len() != strand_export::moving_points(m).len())
             || steps > operandi_core::motion_blur::samples_for_steps(u32::MAX) as usize
         {
             return Err("Render mesh has invalid motion blur samples".into());
@@ -4529,7 +4541,8 @@ mod abi {
     /// v51: OcVolume and OcSettings volumes / volume_count (smoke and fire
     /// in renders, physics stage 7).
     /// v52: OcVolume fire_core_color, fire_core, fire_core_low, fire_core_high (Flame Core).
-    pub const OC_ABI_VERSION: u32 = 52;
+    /// v53: OcMesh curve_* (strands as Cycles hair) and OcSurface.hair.
+    pub const OC_ABI_VERSION: u32 = 53;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -4616,6 +4629,10 @@ mod ffi {
         motion_transforms: *const f32,
         motion_positions: *const f32,
         motion_steps: u32,
+        curve_count: u32,
+        curve_keys: *const f32,
+        curve_firsts: *const u32,
+        curve_key_count: u32,
     }
 
     #[repr(C)]
@@ -4690,6 +4707,7 @@ mod ffi {
         values: [i32; super::MaterialValue::COUNT],
         expr_sockets: *const *const c_char,
         expr_socket_count: u32,
+        hair: u32,
     }
 
     #[repr(C)]
@@ -5210,6 +5228,8 @@ mod ffi {
         hash_slice(&mut h, &m.uvs);
         hash_slice(&mut h, &m.normals);
         hash_slice(&mut h, &m.attributes);
+        hash_slice(&mut h, &m.curve_keys);
+        hash_slice(&mut h, &m.curve_firsts);
         m.shader.as_ref().map(|s| &s.attributes).hash(&mut h);
         h.finish().max(1)
     }
@@ -5464,6 +5484,7 @@ mod ffi {
                 .as_ref()
                 .map_or(std::ptr::null(), |g| g.sockets.as_ptr()),
             expr_socket_count: o.graph.as_ref().map_or(0, |g| g.sockets.len() as u32),
+            hair: crate::strand_export::is_strands(m) as u32,
         })
     }
 
@@ -5542,12 +5563,20 @@ mod ffi {
                     points.as_ptr()
                 },
                 motion_steps: crate::motion_samples::steps_of(&m.motion) as u32,
+                curve_count: if crate::strand_export::is_strands(m) {
+                    m.curve_firsts.len() as u32 - 1
+                } else {
+                    0
+                },
+                curve_keys: m.curve_keys.as_ptr().cast(),
+                curve_firsts: m.curve_firsts.as_ptr(),
+                curve_key_count: m.curve_keys.len() as u32,
                 // The material name is the Cryptomatte Material id, so
                 // equal surfaces of different materials stay apart.
-                surface_key: m
-                    .shader
-                    .as_ref()
-                    .map_or(0, |sh| debug_key(&(sh, &m.material_name))),
+                surface_key: m.shader.as_ref().map_or(0, |sh| {
+                    let hair = crate::strand_export::is_strands(m);
+                    debug_key(&(sh, &m.material_name, hair))
+                }),
                 attribute_values: if !m.attributes.is_empty()
                     && m.shader.as_ref().is_some_and(|s| {
                         m.attributes.len() == m.triangles.len() * 3 * s.attributes.len()
@@ -10339,6 +10368,9 @@ mod kit_renderer_partial_tests;
 mod stitch_holes_tests;
 #[cfg(all(test, feature = "cycles"))]
 mod tile_outline_tests;
+
+#[cfg(test)]
+mod strand_render_tests;
 
 #[cfg(all(test, unix))]
 mod kit_renderer_tests;

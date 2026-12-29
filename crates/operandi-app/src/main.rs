@@ -123,9 +123,9 @@ use items::{
     create_utility, duplicate_item_rows, groups_ui, item_common_ui, item_extras_ui, item_list_ui,
     item_transform_ui, items_tree, mesh_stack_falloff_ui, mesh_stack_selection_ui, mesh_stack_ui,
     meshblend_ui, physics_cloth_ui, physics_constraint_axes_ui, physics_constraint_ui,
-    physics_continua_ui, physics_force_ui, physics_particle_ui, physics_smoke_ui, physics_ui,
-    replica_rows, replicator_ui, rich_text_editor_ui, splat_ui, statistics_ui, vertex_normal_ui,
-    volume_ui,
+    physics_continua_ui, physics_force_ui, physics_particle_ui, physics_smoke_ui,
+    physics_strand_ui, physics_ui, replica_rows, replicator_ui, rich_text_editor_ui, splat_ui,
+    statistics_ui, vertex_normal_ui, volume_ui,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -463,6 +463,11 @@ struct FileDialog {
     path: String,
     overwrite: bool,
 }
+/// A Schematic panel's editor state: the rig's and the materials'
+/// (nodes/schematic_instances.rs).
+type PanelState = (schematic_ui::SchematicView, node_material_ui::GraphWindow);
+/// What the Schematic panels show of one open scene.
+type SchematicLevels = crate::nodes::schematic_instances::SceneLevels<PanelState>;
 /// Each mesh's edge list for edge picking, by item.
 type EdgeCache = std::collections::HashMap<
     u64,
@@ -1273,10 +1278,7 @@ operandi_state! {
     schematic: schematic_ui::SchematicView,
     /// Every Schematic panel; the current one's state is in `schematic`
     /// and `graph_window` (One Schematic step 5A).
-    schematics: crate::nodes::schematic_instances::Instances<(
-        schematic_ui::SchematicView,
-        node_material_ui::GraphWindow,
-    )>,
+    schematics: crate::nodes::schematic_instances::Instances<PanelState>,
     /// The Skeleton tool (skeleton_tool_ui.rs, SK-10).
     skeleton: skeleton_tool_ui::SkeletonTool,
     /// The Pose tool (pose_tool_ui.rs, IK-50).
@@ -1427,10 +1429,10 @@ fn prepare_data_folder(paths: &app_environment::AppPaths) {
     let _ = std::fs::create_dir_all(paths.data_root());
     crate::controls::colour_presets::set_folder(paths.presets().join("Colors"));
 }
-/// Input devices that start with the window: #1144's own orbit, pan and
-/// zoom pointers, and pen pressure under X11 (pen_x11.rs).
+/// Input devices that start with the window: Operandi's own pointers
+/// (navigation, #1144, and the selection modes), and pen pressure under X11 (pen_x11.rs).
 fn install_input_devices() {
-    crate::input_devices::nav_pointer::install();
+    crate::input_devices::pointer_art::install();
     #[cfg(target_os = "linux")]
     crate::input_devices::pen_x11::start();
 }
@@ -1532,7 +1534,7 @@ impl Operandi {
             Err(e) => {
                 self.status = format!("Recovery journal unavailable: {e}");
                 if !std::mem::replace(&mut self.journal_error_shown, true) {
-                    self.report_file_error(
+                    self.show_file_notice(
                         "Crash Recovery",
                         format!(
                             "The crash-recovery copy of this scene couldn't be written, so \
@@ -2740,7 +2742,7 @@ impl Operandi {
     }
     fn open(&mut self, path: PathBuf) {
         use std::io::Read;
-        if self.refuse_empty_file("Open", &path) {
+        if self.refuse_missing_file(&path) || self.refuse_empty_file("Open", &path) {
             return;
         }
         let mut magic = [0u8; 4];
@@ -2837,10 +2839,6 @@ impl Operandi {
             .unwrap_or_default();
         self.status = "Scene opened".into();
         self.frame_opened_document();
-    }
-    /// Shows a failed Save or Open as a dialog, as well as in the status line.
-    fn report_file_error(&mut self, title: &str, message: String) {
-        self.file_error = Some(Box::new((title.into(), message)));
     }
     fn file_error_dialog(&mut self, ctx: &Context) {
         let Some(error) = self.file_error.clone() else {

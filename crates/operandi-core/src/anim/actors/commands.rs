@@ -27,7 +27,7 @@ pub(super) fn id(a: &Args, name: &str) -> Result<Option<u64>> {
     }
 }
 
-fn is_none(a: &Args, name: &str) -> bool {
+pub(super) fn is_none(a: &Args, name: &str) -> bool {
     text(a, name).is_some_and(|s| s.eq_ignore_ascii_case("none"))
 }
 
@@ -147,6 +147,8 @@ pub fn run_actor(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>
 /// The handler of every `operandi.action.*` line.
 pub fn run_action(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
     match name {
+        // Answered by `action_query`; it changes nothing.
+        super::action_query::NAME => {}
         "operandi.action.new" => {
             let transfer = flag(a, "transfer")?.unwrap_or(false);
             e.new_action(text(a, "name").unwrap_or("Action"), transfer)?;

@@ -649,11 +649,10 @@ impl Operandi {
                     // VP-90: the saved viewport presets (the Display menu's),
                     // then saving and reverting.
                     a.advanced_presets(ui);
-                    let saved = a.view_presets.all();
+                    let saved = a.viewport_presets();
                     for preset in &saved {
                         if ui.button(&preset.name).clicked() {
-                            a.display.choose(preset);
-                            a.status = format!("Viewport preset: {}", preset.name);
+                            a.apply_viewport_preset(&preset.name);
                             ui.close();
                         }
                     }
@@ -666,13 +665,20 @@ impl Operandi {
                         a.close_view_properties();
                         ui.close();
                     }
-                    if ui.button("Revert to Default").clicked() {
-                        a.display = a.new_view_display();
-                        a.status = "Viewport properties reverted to defaults".into();
+                    let current = a.display.current(&saved).map(|p| p.name.as_str());
+                    let reset = format!("Reset to {}", current.unwrap_or("Preset"));
+                    if ui
+                        .button(reset)
+                        .on_hover_text("Puts every setting in this panel back to the preset's")
+                        .clicked()
+                    {
+                        a.reset_view_to_preset();
                         ui.close();
                     }
                 });
-                presets.on_hover_text("Save this view's settings as a preset, or revert them");
+                presets.on_hover_text(
+                    "Save this view's settings as a preset, or put them back to the current preset",
+                );
             });
         });
     }
