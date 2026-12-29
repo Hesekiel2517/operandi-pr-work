@@ -1,5 +1,5 @@
 //! Actors and actions: the measured cases T1 to T6 of the spec and its
-//! rules AA-01..36. 24 fps, position X, default smooth keys.
+//! rules AA-01..36, and poses (T7, PO-01..10). 24 fps, position X, default smooth keys.
 use operandi_core::animation::{self, AutoKey, ChannelKey};
 use operandi_core::*;
 
@@ -471,6 +471,8 @@ fn aa32_import_matches_by_place_in_the_tree() {
 #[test]
 fn aa36_every_command_is_one_undo_step() {
     let (mut e, id, walk) = walk();
+    // At 0 the pose holds 2, so at 12 setting and updating change something.
+    pose(&mut e, "Rest", "channels:animated");
     e.scene.new_mesh().unwrap();
     let other = e.scene.items.last().unwrap().id;
     for text in [
@@ -489,6 +491,15 @@ fn aa36_every_command_is_one_undo_step() {
         "operandi.action.delete".into(),
         "operandi.action.interpolation type:linear".into(),
         "operandi.action.offset frames:3".into(),
+        "operandi.actorPose.store name:Wave".into(),
+        "operandi.actorPose.activate pose:none".into(),
+        "operandi.actorPose.set".into(),
+        "operandi.actorPose.update".into(),
+        format!("operandi.actorPose.remove items:{id}"),
+        format!("operandi.actorPose.add items:{id} channels:all"),
+        "operandi.actorPose.rename name:Wave".into(),
+        "operandi.actorPose.duplicate".into(),
+        "operandi.actorPose.delete".into(),
     ] {
         let hero = e.scene.animation.actors.list[0].id.to_string();
         let text = text.replace("HERO", &hero);
@@ -544,6 +555,7 @@ fn import_brings_actors_along() {
     let (mut source, id, _) = walk();
     source.new_action("Run", false).unwrap();
     set_x(&mut source, id, 30.);
+    pose(&mut source, "Wave", "");
     let (mut e, _) = items(1);
     actor(&mut e, "Hero", &[]);
     let scene = Box::new(reopened(&source));
@@ -554,10 +566,131 @@ fn import_brings_actors_along() {
     let item = *actors[1].items.first().unwrap();
     let (first, active) = (actors[1].actions[0].id, actors[1].active);
     assert_eq!(active, Some(actors[1].actions[1].id));
+    let wave = &actors[1].poses[0];
+    assert_eq!(actors[1].active_pose, Some(wave.id));
+    assert_eq!(wave.values.get(&ChannelKey::new(item, "pos.X")), Some(&30.));
     near(x(&e, item), 30.);
     activate(&mut e, first);
     plays(&mut e, item, [2., 3., 4.]);
     reopened(&e);
+}
+
+/// Stores a pose of the current actor; its id.
+fn pose(e: &mut Editor, name: &str, how: &str) -> u64 {
+    ok(e, &format!("operandi.actorPose.store name:{name} {how}"));
+    e.scene.pose_or_active(None).unwrap().1.id
+}
+
+/// The channels the active pose holds, with their values.
+fn posed(e: &Editor) -> Vec<(u64, String, f64)> {
+    let values = &e.scene.pose_or_active(None).unwrap().1.values;
+    let one = |(k, v): (&ChannelKey, &f64)| (k.item, k.channel.clone(), *v);
+    values.iter().map(one).collect()
+}
+
+/// T7: stored at 12 of 0 to 4, set at 48.
+#[test]
+fn t7_a_pose_is_keyed_where_it_is_set() {
+    let (mut e, ids) = items(1);
+    key_x(&mut e, ids[0], 0., [0., 4.]);
+    actor(&mut e, "Hero", &ids);
+    go(&mut e, 12);
+    let before = e.scene.animation.channels.clone();
+    pose(&mut e, "Wave", "channels:animated");
+    assert_eq!(e.scene.animation.channels, before, "storing moves nothing");
+    assert_eq!(posed(&e), [(ids[0], "pos.X".into(), 2.)]);
+    go(&mut e, 48);
+    ok(&mut e, "operandi.actorPose.set");
+    near(x(&e, ids[0]), 2.);
+    let curve = &e.scene.animation.channels[&ChannelKey::new(ids[0], "pos.X")].curve;
+    let keys: Vec<f64> = curve.keys.iter().map(|k| k.value).collect();
+    assert_eq!(keys, [0., 4., 2.]);
+}
+
+/// PO-04, PO-05: on a channel with no keys the pose's key is the only one;
+/// it goes into the active action, and the setup value stays.
+#[test]
+fn po04_po05_a_pose_keys_the_active_action() {
+    let (mut e, ids) = items(1);
+    set_x(&mut e, ids[0], 5.);
+    let hero = actor(&mut e, "Hero", &ids);
+    pose(&mut e, "Five", "channels:all transformsOnly:true");
+    assert!(posed(&e).iter().all(|(_, c, _)| c.contains('.')));
+    set_x(&mut e, ids[0], 8.);
+    let run = action(&mut e, "Run");
+    go(&mut e, 48);
+    ok(&mut e, "operandi.actorPose.set");
+    plays(&mut e, ids[0], [5., 5., 5.]);
+    assert!(values(&e, run) > 0);
+    e.activate_action(hero, None).unwrap();
+    plays(&mut e, ids[0], [8., 8., 8.]);
+}
+
+/// PO-03 [ours]: Edited is what isn't at its setup value, at any time.
+#[test]
+fn po03_edited_compares_with_setup_and_an_empty_pose_is_refused() {
+    let (mut e, id, _) = walk();
+    go(&mut e, 12);
+    pose(&mut e, "Mid", "");
+    assert_eq!(posed(&e), [(id, "pos.X".into(), 3.)]);
+    let (mut e, ids) = items(1);
+    actor(&mut e, "Hero", &ids);
+    for channels in ["edited", "animated"] {
+        let text = format!("operandi.actorPose.store channels:{channels}");
+        assert!(line(&mut e, &text).is_err(), "{channels}");
+    }
+    assert!(e.scene.animation.actors.list[0].poses.is_empty());
+}
+
+/// PO-06, PO-10: Update keeps the pose's channels; members bring and take
+/// their values.
+#[test]
+fn po06_po10_poses_follow_their_channels_and_members() {
+    let (mut e, ids) = items(2);
+    for (id, value) in [(ids[0], 1.), (ids[1], 12.)] {
+        key_x(&mut e, id, 0., [value, value]);
+    }
+    let hero = actor(&mut e, "Hero", &ids);
+    pose(&mut e, "Both", "channels:animated");
+    let first = [ids[0]];
+    ok(
+        &mut e,
+        &format!("operandi.actorPose.remove items:{}", ids[1]),
+    );
+    assert_eq!(posed(&e).len(), 1);
+    let add = format!("operandi.actorPose.add items:{} channels:animated", ids[1]);
+    ok(&mut e, &add);
+    assert_eq!(posed(&e).len(), 2);
+    set_x(&mut e, ids[0], 6.);
+    ok(&mut e, "operandi.actorPose.update");
+    let held: Vec<f64> = posed(&e).iter().map(|p| p.2).collect();
+    assert_eq!(held, [6., 12.]);
+    e.scene.select_item(Some(ids[1]));
+    e.dispatch(Command::DuplicateItem).unwrap();
+    let copy = e.scene.selection.item.unwrap();
+    assert!(posed(&e).contains(&(copy, "pos.X".into(), 12.)));
+    e.remove_from_actor(hero, &first, &[]).unwrap();
+    e.add_to_actor(hero, &first, &[]).unwrap();
+    assert!(posed(&e).iter().all(|p| p.0 != ids[0]), "gone for good");
+}
+
+/// PO-07.
+#[test]
+fn po07_rename_duplicate_and_delete() {
+    let (mut e, _, _) = walk();
+    let wave = pose(&mut e, "Wave", "");
+    ok(&mut e, "operandi.actorPose.duplicate");
+    let (_, copy) = e.scene.pose_or_active(None).unwrap();
+    assert_eq!(copy.name, "Wave (2)");
+    assert_ne!(copy.id, wave);
+    ok(
+        &mut e,
+        &format!("operandi.actorPose.rename pose:{wave} name:Point"),
+    );
+    ok(&mut e, "operandi.actorPose.delete");
+    let hero = &e.scene.animation.actors.list[0];
+    assert_eq!((hero.active_pose, hero.poses.len()), (None, 1));
+    assert_eq!(hero.poses[0].name, "Point");
 }
 
 #[test]

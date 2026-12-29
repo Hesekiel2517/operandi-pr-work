@@ -42,7 +42,7 @@ impl Editor {
         let item = self
             .scene
             .active()
-            .filter(|i| self.scene.shows(i))
+            .filter(|i| self.scene.shows_to_edit(i))
             .ok_or("Select a visible mesh before Set Material")?;
         let faces = crate::tag_target_faces_in(&item.mesh, &self.scene.selection);
         // A Vertex or Edge selection tags no polygon but still creates the

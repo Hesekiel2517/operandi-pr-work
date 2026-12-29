@@ -234,8 +234,9 @@ fn pm_t10_t15_failure_is_exactly_atomic_for_targets_tasks_profiles_and_budgets()
         }
         // A moved or parented mesh takes unit shapes now
         // (primitive_moved_mesh.rs), and with no mesh to use one is made
-        // (PNM-D1, primitive_no_mesh.rs). A hidden selected mesh refuses.
-        {
+        // (PNM-D1, primitive_no_mesh.rs). A hidden selected mesh refuses;
+        // it takes a unit cube (hidden_selected.rs).
+        if tool != Tool::Box {
             let mut e = fixture();
             e.scene.active_mut().unwrap().visible = false;
             let before = e.clone();

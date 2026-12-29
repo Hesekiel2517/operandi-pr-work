@@ -144,7 +144,7 @@ impl MpmWorld {
         }
         let dt = self.frame_seconds / substeps as f32;
         let mut states: Vec<State> = (runs.iter().zip(points.iter()))
-            .map(|(r, p)| State::from_frame(p, &r.law, true))
+            .map(|(r, p)| State::from_frame(p, r, true))
             .collect();
         let held: Vec<Held> = (points.iter().zip(&states))
             .map(|(p, s)| Held::of(p, s))
