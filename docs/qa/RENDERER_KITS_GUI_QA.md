@@ -51,3 +51,9 @@ kit lives in `examples/kits/snapshot_preview`.
 13. Still with **Dots**, render a range of a few frames of a moving mesh and
     drag another mesh meanwhile. The files follow the animation, and none
     shows the drag.
+14. With **Snapshot Preview** picked, bring the **Items** list to the front
+    and select a mesh. Run `operandi.render.showItem tab:Quality` in the
+    command line: the Shader Tree comes to the front with the top row
+    selected, and Properties shows the **Quality** tab. Pick Cycles and run
+    it again: the status line says there is no such tab and lists the ones
+    there are.
