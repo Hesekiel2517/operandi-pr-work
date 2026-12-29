@@ -163,6 +163,8 @@ mod bake_items;
 mod bake_textures;
 #[path = "bend.rs"]
 mod bend;
+#[path = "bend_box.rs"]
+mod bend_box;
 #[path = "bend_spine_fit.rs"]
 mod bend_spine_fit;
 #[path = "bend_v21.rs"]

@@ -437,6 +437,7 @@ pub use deform_finish::{
     JitterOptions, LinearAlignOptions, LinearMode, QuantizeOptions, RadialAlignOptions, RadialMode,
     RelaxMeshOptions,
 };
+pub use deformers::bend_box::{BendBoxOptions, BendMode, BendOrigin};
 pub use editor::*;
 pub use element_center::{CenterPress, element_axes, element_frame};
 pub use falloff::{

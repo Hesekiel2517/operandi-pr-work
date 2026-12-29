@@ -1056,7 +1056,7 @@ fn has_no_axis_drag(tool: Tool, axis: usize) -> bool {
         | Tool::UvPeeler
         | Tool::UvBoxTransform => true,
         // Bend drags through its own gesture (bend_view.rs).
-        Tool::Bend => true,
+        Tool::Bend | Tool::BendBox => true,
         // The Slice tools drag through their own gestures (slice_view.rs).
         Tool::LoopSlice
         | Tool::EdgeSlice

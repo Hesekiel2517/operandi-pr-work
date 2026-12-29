@@ -22,7 +22,7 @@ fn rect(a: &Operandi, key: &str) -> Rect {
 /// Sculpt opens the Brush tool set's Sculpt tab (Jason, 2026-11-23).
 const SCULPT: &str = "operandi.toolbox.tab sculpt";
 
-fn click(a: &mut Operandi, ctx: &Context, key: &str) {
+pub(super) fn click(a: &mut Operandi, ctx: &Context, key: &str) {
     let point = rect(a, key).center();
     draw(
         a,
@@ -37,7 +37,7 @@ fn click(a: &mut Operandi, ctx: &Context, key: &str) {
 }
 
 /// A 2 m box in Vertex mode with the Deform tab showing.
-fn deform_tab(ctx: &Context) -> Operandi {
+pub(super) fn deform_tab(ctx: &Context) -> Operandi {
     theme::install(ctx);
     let mut a = box_app();
     a.camera.view = View::Front;
@@ -54,7 +54,7 @@ fn deform_tab(ctx: &Context) -> Operandi {
     a
 }
 
-fn drag(a: &mut Operandi, ctx: &Context, from: Pos2, by: Vec2) {
+pub(super) fn drag(a: &mut Operandi, ctx: &Context, from: Pos2, by: Vec2) {
     draw(a, ctx, SIZE, vec![Event::PointerMoved(from)]);
     draw(a, ctx, SIZE, vec![pointer(from, true, Modifiers::NONE)]);
     for step in 1..=4 {
@@ -95,6 +95,7 @@ fn deform_tab_lists_its_rows_in_order() {
         "Rotate Tools".into(),
         "Twist".into(),
         "Bend".into(),
+        "Bend++".into(),
         "Vortex".into(),
         "Swirl".into(),
         "Scale Tools".into(),
@@ -413,7 +414,7 @@ fn right_drag_changes_selection_falloff_steps() {
 fn bend(a: &Operandi) -> operandi_core::BendOptions {
     a.editor.session.live.as_ref().unwrap().params.bend
 }
-fn screen(a: &Operandi, p: DVec3) -> Pos2 {
+pub(super) fn screen(a: &Operandi, p: DVec3) -> Pos2 {
     a.camera.project(p, a.viewport_rect).unwrap().0
 }
 
@@ -702,7 +703,8 @@ fn deform_tab_icons_are_distinct() {
     let mut seen = std::collections::BTreeMap::new();
     for c in &controls {
         let line = c.command.clone().unwrap();
-        if line.contains("Relax Mesh") {
+        // Bend++ wears Bend's icon until the icon studio makes its own.
+        if line.contains("Relax Mesh") || line.contains("Bend++") {
             continue;
         }
         let icon = c

@@ -3,7 +3,9 @@
 //! `crate::<module>` paths still work.
 
 pub mod bend;
+pub mod bend_box;
 pub mod deform;
+pub mod deform_box;
 pub mod deform_finish;
 pub mod falloff;
 pub mod falloff_curve;

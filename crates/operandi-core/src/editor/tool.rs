@@ -72,6 +72,9 @@ pub enum Tool {
     /// Deform tab Bend (`xfrm.bend`): `bend` options; curls the target into
     /// an arc (bend.rs).
     Bend,
+    /// Bend++ (`operandi.bendBox`): `bend_box` options; bends the target in
+    /// a box fitted to it (bend_box.rs).
+    BendBox,
     /// Symmetry Tool (symmetry-2026-11-13 section 9, SYM-B3-09): dragging
     /// raises `symmetry_fix.threshold`; points whose mirror partner is
     /// within it snap to match (symmetry_fix.rs).
@@ -271,7 +274,7 @@ impl Tool {
     /// Every tool of Operandi's own, in toolbox order; kits' tools are
     /// `kit_tools::on`. `all_lists_every_tool` fails to compile
     /// when a new variant is not added here too.
-    pub const ALL: [Tool; 65] = [
+    pub const ALL: [Tool; 66] = [
         Tool::Box,
         Tool::Sphere,
         Tool::Cylinder,
@@ -308,6 +311,7 @@ impl Tool {
         Tool::RadialAlign,
         Tool::LinearAlign,
         Tool::Bend,
+        Tool::BendBox,
         Tool::LoopSlice,
         Tool::EdgeSlice,
         Tool::PolygonSlice,
@@ -380,6 +384,7 @@ impl Tool {
             Self::RadialAlign => "Radial Align",
             Self::LinearAlign => "Linear Align",
             Self::Bend => "Bend",
+            Self::BendBox => "Bend++",
             Self::SymmetryTool => "Symmetry Tool",
             Self::LoopSlice => "Loop Slice",
             Self::EdgeSlice => "Edge Slice",
