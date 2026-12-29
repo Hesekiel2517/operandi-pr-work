@@ -59,7 +59,7 @@ Change Mode** in **Edit > Preferences > Input**, under **Keys**:
 [Mini Properties](../panels/tool-properties.md#mini-properties). The setting
 follows the **Mini Properties** key if you move it to another one.
 
-You can also change the keys themselves: put **Select Next Mode** on **Space** in **Edit > Input Map…** and give **Mini Properties** another key. Then **Space** steps through the component modes and **Shift+Space** goes to **Items** and back.
+You can also change the keys themselves: put **Select Next Mode** on **Space** in **Edit > Input Map…** and give **Mini Properties** another key. Then **Space** steps through the component modes and **Shift+Space** goes to **Items** and back. With a tool on, **Select Next Mode** only drops the tool, whatever key it is on; press it again to change the mode.
 
 The first time **Space** opens **Mini Properties**, a note at the bottom of the view offers this:
 
