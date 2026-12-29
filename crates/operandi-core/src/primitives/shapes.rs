@@ -32,6 +32,10 @@ impl ShapeKind {
         Self::Text,
         Self::Teapot,
     ];
+    /// Whether the tool falloff shapes it while it's open (#35).
+    pub fn takes_falloff(self) -> bool {
+        matches!(self, Self::Torus | Self::Capsule)
+    }
     pub fn label(self) -> &'static str {
         match self {
             Self::Torus => "Torus",

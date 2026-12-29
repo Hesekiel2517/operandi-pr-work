@@ -215,11 +215,10 @@ enum Drag {
         start: f64,
         from: Pos2,
     },
-    /// A falloff handle in UV (UVT-132): what it moves, the falloff at
-    /// the press and where the press was.
+    /// A falloff handle in UV (UVT-132): what it moves, its falloff at the
+    /// press and where the press was.
     FalloffHandle {
-        kind: crate::handle_ids::FalloffHandle,
-        start: operandi_core::Falloff,
+        grip: uv_falloff::UvFalloffGrip,
         from: Pos2,
     },
     /// Bend's ring, spine end or centre in UV (uv_bend.rs): the part, the
@@ -993,9 +992,9 @@ impl Operandi {
             } else {
                 Drag::Pan { last: at }
             }
-        } else if let Some((kind, start)) = self.uv_falloff_hit(r, uv, at) {
+        } else if let Some(grip) = self.uv_falloff_hit(r, uv, at) {
             // UVT-132: the falloff's handles before the tool's.
-            self.uv_begin_falloff_drag(kind, start, at)
+            self.uv_begin_falloff_drag(grip, at)
         } else if !self.uv_start_armed_tool(r, uv, at) {
             Drag::Nothing
         } else if self.uv_tool_is(Tool::Bend) {
@@ -1236,9 +1235,7 @@ impl Operandi {
                 }
                 uv.drag = Some(Drag::Lasso { path });
             }
-            Some(Drag::FalloffHandle { kind, start, from }) => {
-                self.uv_falloff_drag(r, uv, kind, start, from, p)
-            }
+            Some(Drag::FalloffHandle { grip, from }) => self.uv_falloff_drag(r, uv, grip, from, p),
             Some(Drag::Bend { part, base, start }) => {
                 let ctrl = ui.input(|i| i.modifiers.command || i.modifiers.ctrl);
                 self.uv_bend_drag(r, uv, part, &base, start, p, ctrl)

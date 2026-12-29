@@ -76,9 +76,9 @@ impl Operandi {
     /// (`falloff_tint`, FS-01); points the shading can't show keep their
     /// dots (`falloff_dots`).
     pub(super) fn draw_falloff(&self, painter: &egui::Painter, r: Rect) {
-        let Some(field) = self.shown_falloff() else {
+        if self.shown_falloff().is_none() {
             return;
-        };
+        }
         if let Some(shown) = self.falloff_point_weights()
             && let Some(item) = self.editor.scene.item(shown.item)
         {
@@ -111,7 +111,10 @@ impl Operandi {
                 }
             }
         }
-        self.draw_falloff_shape(painter, r, field);
+        // Every layer of the stack has its own shape and handles.
+        for (_, field) in self.falloff_layers() {
+            self.draw_falloff_shape(painter, r, field);
+        }
     }
 
     /// FS-02: the points whose weight shows as a dot rather than surface

@@ -15,7 +15,8 @@ maths is in core's [`deformers/`](../../../operandi-core/src/deformers/README.md
 
 ## Testing
 
-`deform_tab_tests.rs`, `falloff_panel_tests.rs`, `falloff_batch*_tests.rs`,
+`deform_tab_tests.rs`, `falloff_panel_tests.rs`, `falloff_stack_tests.rs`
+(two falloffs at once, Spike open), `falloff_batch*_tests.rs`,
 `tweak_tests.rs`, `soft_move_falloff_tests.rs`,
 `surface_tool_states_live_tests.rs`, `weights_distortion_tests.rs`.
 

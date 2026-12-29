@@ -678,6 +678,8 @@ operandi_state! {
     /// FO-05: the next press off the handles draws the geometric falloff
     /// (armed when one is chosen, or by its Draw button).
     falloff_draw_armed: bool,
+    /// The falloff layer that press draws, 0 the first (its Draw button's).
+    falloff_draw_layer: usize,
     /// FO-52: the in-progress Lasso falloff outline, in view pixels.
     lasso_outline: Vec<glam::DVec2>,
     /// FO-54: the last browsed Image falloff picture, used for the picker folder.

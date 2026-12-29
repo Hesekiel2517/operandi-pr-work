@@ -6,7 +6,34 @@ use glam::DVec3;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+/// The commands that pick, stack, edit or draw the tool falloff.
+pub(super) fn is_falloff_edit(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::SpatialFalloff(_)
+            | Command::AddedFalloffs(_)
+            | Command::SpatialFalloffMix(_)
+            | Command::FalloffElementPick(_)
+            | Command::FalloffStamps(_)
+            | Command::FalloffPath(_)
+    )
+}
+
 impl Editor {
+    /// Whether the falloff can be picked and changed now: no tool is open,
+    /// or the open one works with it. The falloff's menus and handles ask
+    /// this, for the tools with their own sessions too (`active_task.rs`).
+    pub fn open_tool_takes_falloff(&self) -> bool {
+        let session = &self.session;
+        if let Some(live) = &session.live {
+            return self.takes_falloff(live.tool);
+        }
+        let shape = session.shape.as_ref();
+        session.bridge.is_none()
+            && session.reduction.is_none()
+            && shape.is_none_or(|s| s.kind().takes_falloff())
+    }
+
     /// Runs a falloff command, without its undo step.
     pub(super) fn dispatch_falloff(&mut self, cmd: Command) -> Result<()> {
         match cmd {
@@ -152,6 +179,7 @@ impl Editor {
             next.dispatch(Command::Preview(l.params.clone()))?;
         }
         next.refresh_falloff_primitives();
+        next.reshape_live_spike()?;
         *self = next;
         Ok(())
     }
