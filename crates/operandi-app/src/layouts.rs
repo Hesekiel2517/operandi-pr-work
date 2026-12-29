@@ -1314,7 +1314,7 @@ impl Operandi {
                         key,
                         view_display::ViewDisplay {
                             settings,
-                            applied: None,
+                            ..Default::default()
                         },
                     );
                 }

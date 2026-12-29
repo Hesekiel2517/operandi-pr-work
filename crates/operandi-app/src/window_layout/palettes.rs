@@ -386,7 +386,7 @@ impl Operandi {
                             new,
                             view_display::ViewDisplay {
                                 settings,
-                                applied: None,
+                                ..Default::default()
                             },
                         );
                     }

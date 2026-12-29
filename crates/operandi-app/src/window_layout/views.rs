@@ -1704,7 +1704,7 @@ impl Operandi {
                         view,
                         view_display::ViewDisplay {
                             settings,
-                            applied: None,
+                            ..Default::default()
                         },
                     );
                 }
