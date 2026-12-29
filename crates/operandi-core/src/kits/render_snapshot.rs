@@ -248,6 +248,9 @@ impl Default for Snapshot {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RenderSection {
+    /// True only if the receiving renderer takes responsibility for displacement.
+    #[serde(default)]
+    pub renderer_displacement: bool,
     pub width: u32,
     pub height: u32,
     pub pixel_aspect: f64,
@@ -278,6 +281,7 @@ pub struct RenderSection {
 impl Default for RenderSection {
     fn default() -> Self {
         Self {
+            renderer_displacement: false,
             width: 0,
             height: 0,
             pixel_aspect: 1.0,
@@ -708,6 +712,7 @@ pub fn read(folder: &Path) -> Result<Snapshot> {
 /// What a snapshot is made for.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Request {
+    pub renderer_displacement: bool,
     /// The renderer's declared outputs (`combined` always comes along).
     pub outputs: Vec<String>,
     /// The renderer's name, for the notes ("MoonRay doesn't make: ...").
@@ -741,11 +746,13 @@ pub fn write_for_editor(e: &crate::Editor, folder: &Path, frame: Option<i64>) ->
     let id = e.scene.render.renderer.as_str();
     let request = match crate::kit_render::renderer(id) {
         Some(r) => Request {
+            renderer_displacement: r.renderer_displacement,
             outputs: r.outputs.clone(),
             label: r.label.clone(),
         },
         // Cycles, or a kit that's off: every output.
         None => Request {
+            renderer_displacement: false,
             outputs: OUTPUT_NAMES.iter().map(|s| (*s).to_owned()).collect(),
             label: crate::kit_render::label_of(id),
         },

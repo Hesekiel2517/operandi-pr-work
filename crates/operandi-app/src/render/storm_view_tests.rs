@@ -44,6 +44,7 @@ fn storm(dir: &Path, script: &str) -> KitRenderer {
         cache_dir: dir.join("cache"),
         env: Vec::new(),
         live: true,
+        renderer_displacement: false,
     }
 }
 
@@ -582,6 +583,7 @@ fn render_exports_include_automatic_and_manual_card_memory_unloads() {
     let preview_meshes = operandi_cycles::scene_meshes_at(&scene, false).unwrap();
     let (eye, right, up, forward) = app.camera.basis();
     let hydra = super::storm_view::Job {
+        renderer_displacement: false,
         scene: app
             .editor
             .evaluated(operandi_core::evaluate::Purpose::Display {

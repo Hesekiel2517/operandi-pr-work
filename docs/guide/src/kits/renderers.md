@@ -183,6 +183,7 @@ and `OPERANDI_KIT_CACHE` set, and reads one JSON document from stdout:
 |---|---|---|
 | `name` | required | The renderer's name, shaped like a manifest `name`. Its full id is `<kit id>.<name>`. |
 | `label` | required | What the Renderer choice shows. |
+| `renderer_displacement` | `false` | Ask for the evaluated triangles before displacement. Check [the snapshot](ors.md#render) for confirmation before moving any vertices. |
 | `supported` | `true` | `false` lists it as "(not available on this computer)"; Render then refuses with `reason`. |
 | `reason` | | Why it can't run here. |
 | `outputs` | `["combined"]` | As the manifest's `outputs`. Unknown names are left out. |
