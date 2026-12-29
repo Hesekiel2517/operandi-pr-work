@@ -108,7 +108,7 @@ enum HandleHit {
     SizeY,
     SizeZ,
     Twist,
-    /// Ring about frame axis 0 = X, 1 = Y, 2 = Z.
+    /// Ring about axis 0 = X, 1 = Y, 2 = Z of `sketch_ring_frame`.
     Ring(usize),
 }
 
@@ -340,7 +340,24 @@ impl Operandi {
         ))
     }
 
-    /// The ring about frame axis `k`, as world points.
+    /// The rings' axes and half-sizes. Rings that turn the node lie along
+    /// the world's axes, whatever way the node faces (ROS-03); each reaches
+    /// as far as the node does that way. With Auto Align on (not measured),
+    /// and as plain size guides, they follow the node's own frame.
+    pub(crate) fn sketch_ring_frame(&self, axes: [DVec3; 3], sizes: DVec3) -> ([DVec3; 3], DVec3) {
+        let on_world = self.editor.session.solid_sketch.as_ref().is_some_and(|s| {
+            let options = s.options();
+            options.rotate_handles && !options.auto_align
+        });
+        if !on_world {
+            return (axes, sizes);
+        }
+        let reach =
+            |way: DVec3| DVec3::from_array([0, 1, 2].map(|i| axes[i].dot(way) * sizes[i])).length();
+        (DVec3::AXES, DVec3::from_array(DVec3::AXES.map(reach)))
+    }
+
+    /// The ring about axis `k` of `sketch_ring_frame`, as world points.
     fn sketch_ring(center: DVec3, axes: &[DVec3; 3], sizes: DVec3, k: usize) -> Vec<DVec3> {
         let (u, v) = ((k + 1) % 3, (k + 2) % 3);
         let (ru, rv) = (sizes[u] * RING_SCALE, sizes[v] * RING_SCALE);
@@ -403,6 +420,7 @@ impl Operandi {
             .as_ref()
             .is_some_and(|s| s.options().rotate_handles);
         if rotate {
+            let (axes, s) = self.sketch_ring_frame(axes, s);
             for k in 0..3 {
                 let ring: Vec<Pos2> = Self::sketch_ring(c, &axes, s, k)
                     .into_iter()
@@ -602,7 +620,7 @@ impl Operandi {
     }
 
     fn sketch_handle_press(&mut self, hit: HandleHit, pos: Pos2) -> Option<SketchGrab> {
-        let (index, c, axes, _) = self.sketch_current_frame()?;
+        let (index, c, axes, sizes) = self.sketch_current_frame()?;
         Some(match hit {
             HandleHit::SizeX => SketchGrab::Size {
                 axis: 0,
@@ -628,7 +646,7 @@ impl Operandi {
             }
             HandleHit::Ring(k) => SketchGrab::Ring {
                 index,
-                axis: axes[k],
+                axis: self.sketch_ring_frame(axes, sizes).0[k],
                 last_x: pos.x,
             },
         })
@@ -828,8 +846,9 @@ impl Operandi {
         // about X, green about Y, blue about Z.
         let rotate = session.options().rotate_handles;
         let hovered = hover.and_then(|h| self.sketch_handle_at(h, r));
+        let (ring_axes, ring_sizes) = self.sketch_ring_frame(axes, s);
         for (k, colour) in [(0, x), (1, y), (2, z)] {
-            let ring: Vec<Pos2> = Self::sketch_ring(c, &axes, s, k)
+            let ring: Vec<Pos2> = Self::sketch_ring(c, &ring_axes, ring_sizes, k)
                 .into_iter()
                 .filter_map(project)
                 .collect();

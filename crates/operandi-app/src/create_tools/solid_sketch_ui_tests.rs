@@ -601,3 +601,55 @@ fn rotate_rings_turn_with_left_right_drags() {
         }
     }
 }
+
+/// ROS-03: the rotate rings stay along the world's axes: on a node whose run
+/// goes up, the blue ring still turns about world Z, and a second drag from
+/// the same place turns it again by the same amount.
+#[test]
+fn rotate_rings_stay_on_the_world_axes() {
+    let (mut a, ctx, size) = app();
+    a.execute("Solid Sketch");
+    a.camera.view = View::Front;
+    draw(&mut a, &ctx, size, vec![]);
+    for at in [DVec3::ZERO, DVec3::new(0.3, 0.5, 0.)] {
+        let at = screen(&a, at);
+        click(&mut a, &ctx, size, at, Modifiers::NONE);
+    }
+    let first = screen(&a, DVec3::ZERO);
+    click(&mut a, &ctx, size, first, Modifiers::NONE);
+    a.execute("tool.attr solid.sketch rotate true");
+    draw(&mut a, &ctx, size, vec![]);
+    let world_rings = |a: &Operandi| {
+        let (_, _, axes, sizes) = a.sketch_current_frame().unwrap();
+        assert!(axes[0].dot(DVec3::X) < 0.99, "the node faces its run");
+        let (ring_axes, reach) = a.sketch_ring_frame(axes, sizes);
+        assert_eq!(ring_axes, DVec3::AXES);
+        reach
+    };
+    let arm = |a: &Operandi| {
+        let nodes = &session(a).sketch().nodes;
+        nodes[1].center - nodes[0].center
+    };
+    for _ in 0..2 {
+        let reach = world_rings(&a);
+        let before = arm(&a);
+        // On the blue ring, clear of the other two, seen edge-on.
+        let (sin, cos) = 225_f64.to_radians().sin_cos();
+        let from = screen(&a, DVec3::new(cos * reach.x, sin * reach.y, 0.) * 1.35);
+        drag(
+            &mut a,
+            &ctx,
+            size,
+            from,
+            from + vec2(30., 0.),
+            PointerButton::Primary,
+            Modifiers::NONE,
+        );
+        let expected = glam::DQuat::from_rotation_z(0.3) * before;
+        assert!(
+            (arm(&a) - expected).length() < 1e-4,
+            "{} {expected}",
+            arm(&a)
+        );
+    }
+}
