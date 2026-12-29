@@ -58,18 +58,27 @@ impl Editor {
                     .selected_weight_map
                     .clone()
                     .ok_or("Select a weight map in the Vertex Maps list first")?;
-                self.change_weight_map(&name, edit.label(), |mesh, points| {
+                let changed = self.change_weight_map(&name, edit.label(), |mesh, points| {
                     edit_weight_map(mesh, &name, points, edit)
-                })
-                .map(|()| None)
+                })?;
+                if !changed {
+                    self.command_note = Some(edit.unchanged_note().into());
+                }
+                Ok(None)
             }
             Command::WeightMapMath(math) => {
                 self.require_idle()?;
                 math.validate()?;
-                self.change_weight_map(&math.destination, "Vertex Map Math", |mesh, points| {
-                    apply_math(mesh, points, &math)
-                })
-                .map(|()| None)
+                let changed = self.change_weight_map(
+                    &math.destination,
+                    "Vertex Map Math",
+                    |mesh, points| apply_math(mesh, points, &math),
+                )?;
+                if !changed {
+                    self.command_note =
+                        Some("Nothing changed: the result is what the map holds".into());
+                }
+                Ok(None)
             }
             Command::FalloffWeight(falloff) => {
                 self.require_idle()?;
@@ -78,9 +87,13 @@ impl Editor {
                 if meshes.is_empty() {
                     return Err("Select a mesh to add a weight map to".into());
                 }
-                self.change_meshes(&meshes, "Falloff Weight", |mesh, points| {
+                let changed = self.change_meshes(&meshes, "Falloff Weight", |mesh, points| {
                     falloff_weight(mesh, points, &falloff)
                 })?;
+                if !changed {
+                    self.command_note =
+                        Some("Nothing changed: the map already holds this falloff".into());
+                }
                 self.selected_weight_map = Some(falloff.name);
                 Ok(None)
             }
@@ -121,14 +134,14 @@ impl Editor {
 
     /// Runs `change` (which says whether it changed anything) on every
     /// active mesh with weight map `name`, given the points to act on, as
-    /// one undo step named `label`. No step when nothing changed; an error
+    /// one undo step named `label`. No step, and `false`, when nothing changed; an error
     /// on any mesh leaves them all as they were.
     pub(crate) fn change_weight_map(
         &mut self,
         name: &str,
         label: &str,
         change: impl Fn(&mut Mesh, &BTreeSet<u32>) -> Result<bool>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let meshes: Vec<u64> = self
             .scene
             .active_meshes()
@@ -153,7 +166,7 @@ impl Editor {
         meshes: &[u64],
         label: &str,
         change: impl Fn(&mut Mesh, &BTreeSet<u32>) -> Result<bool>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let targets: Vec<(u64, BTreeSet<u32>)> = meshes
             .iter()
             .map(|&id| (id, selected_points(&self.scene, id)))
@@ -180,7 +193,7 @@ impl Editor {
         } else {
             self.scene = before;
         }
-        Ok(())
+        Ok(changed)
     }
 }
 

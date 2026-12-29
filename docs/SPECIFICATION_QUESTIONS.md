@@ -6519,15 +6519,18 @@ provisional until the measured v2.
   view direction; perspective: from the eye through the point). So a point
   drawn on the work plane inside the base mesh lands on its front, as the
   tutorial's Pen strips do. Is the search really one-way from the point?
-- **BG-Q7 Offset direction.** Along the surface normal, toward the side the
-  search came from.
+- **BG-Q7 Offset direction.** *Answered (CTO-01..04, 2026-12-29).* Out of
+  the background's front, along the normal of the triangle landed on, from
+  whichever side the point came. A smooth surface wasn't measured: its
+  pieces keep the normal they're drawn with.
 - **BG-Q8 Which tools.** Live tools apply it only when they move existing
   points without adding or removing any (Move, Rotate, Scale, Transform,
   Element Move, Slide, deformers); Extrude, Bevel and other point-adding
   tools are left alone, as is Item mode. Pen constrains every point it
   places or drags. Primitives and Draw tools aren't constrained.
-- **BG-Q9 Vector mode.** The line through the moved point along its own
-  motion; the hit nearest where the tool put it.
+- **BG-Q9 Vector mode.** *Answered (CTO-10, 2026-12-29).* The first place
+  the point's own move meets the background, between where it started and
+  where the tool put it. Nothing in between: it stays where the tool put it.
 - **BG-Q10 Esc.** Esc over a view clears it when no tool edit is in progress
   (no applied live tool, empty Pen draft, no Draw tool or brush) and does
   nothing else; an armed tool stays for the next Esc.
@@ -7558,8 +7561,9 @@ Start for each: Bend live on an upright target (capsule or strip).
 - **BH-Q07** The spine's end snaps to targets when snapping is on (not
   during a Ctrl one-axis drag). It and the centre may snap to the target's
   own points; points the bend has already moved are left out (SN2-17).
-- **BH-Q08** A press off the handles moves the centre, and the rest of that
-  drag keeps moving it (snapping each sample). It never bends.
+- **BH-Q08** *Answered* 2026-12-29 by BRD-20/21: a press off the handles puts
+  the centre there, and the rest of that drag bends; a bend already made
+  stays and the new one starts from 0. (UV view: BRD-Q6.)
 - **BH-Q09** Deform Space: shown and kept (on by default), no effect.
 - **BH-Q10** Starting Axis: the axis the old Auto turned around, from the
   spine: Z for a spine up Y, Y for a spine along X or Z.
@@ -8281,7 +8285,11 @@ hand-written (menu_forms.rs).
     table has it. Pressing B showed the Tool Properties but no gizmo on the
     selection until a click in the view, which a tester reported as a bug.
     Vertex Bevel also gets its Inset arrow (see ACS-Q-HANDLE1), so all
-    three show a gizmo when picked. Edge Chamfer still waits for the click.
+    three show a gizmo when picked.
+  - **Closed 2026-12-29 (Jason, UIC-77):** Edge Chamfer starts at once too,
+    as do Extrude, Edge Extend, Smooth Shift, Thicken, Push and Flare. A tool
+    waits only when its click sets a point, and a click without a drag
+    changes nothing.
 - **CS-Q02** The first click lands on the mesh surface under the pointer
   even with snapping off (snapping on: the snapped point; off the mesh:
   the work plane). *Provisional.*
@@ -11405,7 +11413,7 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **DT-Q10** (answered 2026-12-04, research: the reference's first left drag on a fresh Extrude moves it 1:1) The first left drag now makes the extrusion and moves it with the pointer; a click alone still makes it in place.
 - **DT-Q11** (answered by v0.3 DT-21, built 2026-12-05: no limit, negatives allowed) DT-05 takes Depth past 100 %: Edge Bevel now takes Depth 0–1000 % (Chamfer's top) instead of 0–100 %, typed or dragged. Is there a real upper limit? *Provisional.*
 
-- **PF-12, Percent snapping on drags (approved departure, Jason 2026-12-14, from a tester video).** A percentage dragged with **Ctrl** held at the press lands on whole percents, with **Shift** on tens, at full pointer speed: FreeHaul drags (any button, Loop Slice's Position included) snap the value itself; the field scrub arrows snap the change, as they already do for other kinds. Distances and other values keep slow/fast (Ctrl a tenth on hauls; Shift ×10 and Option ×0.1 on scrubs). On a Mac trackpad, Cmd+Shift (the right-drag stand-in) does not snap. Provisional: the Loop Slice bar's own drag is unchanged (Ctrl there still snaps to the middle); off-handle tool drags that aren't hauls are unchanged; Shift doesn't speed up a distance haul (none did before).
+- **PF-12, Percent snapping on drags (approved departure, Jason 2026-12-14, from a tester video).** *Changed 2026-12-29 (Jason): Ctrl lands on multiples of 5 % instead of whole percents, on every percentage field and channel, and field scrubs snap the value, not the change.* A percentage dragged with **Ctrl** held at the press lands on whole percents, with **Shift** on tens, at full pointer speed: FreeHaul drags (any button, Loop Slice's Position included) snap the value itself; the field scrub arrows snap the change, as they already do for other kinds. Distances and other values keep slow/fast (Ctrl a tenth on hauls; Shift ×10 and Option ×0.1 on scrubs). On a Mac trackpad, Cmd+Shift (the right-drag stand-in) does not snap. Provisional: the Loop Slice bar's own drag is unchanged (Ctrl there still snaps to the middle); off-handle tool drags that aren't hauls are unchanged; Shift doesn't speed up a distance haul (none did before).
 
 ## Drag-tool parity v0.2 (spec v0.2 DT-03..15, branch drag-tool-parity-v02)
 

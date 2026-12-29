@@ -56,12 +56,7 @@ const REST_SPEED: f32 = 0.1;
 /// Thickness among them.
 pub(super) fn sheets_of(cloths: &[ClothDesc]) -> (Vec<ClothSheet>, f32) {
     let meets = || (cloths.iter()).filter(|d| d.collide && !d.triangles.is_empty());
-    let sheets = meets()
-        .map(|d| ClothSheet {
-            cloth: d.id,
-            triangles: d.triangles.clone(),
-        })
-        .collect();
+    let sheets = meets().map(ClothSheet::new).collect();
     let thickness = meets().map(|d| d.thickness.max(0.0)).fold(0.0, f32::max);
     (sheets, thickness)
 }

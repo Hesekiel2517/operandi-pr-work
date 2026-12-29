@@ -174,7 +174,7 @@ impl crate::Editor {
     pub(crate) fn uv_to_mesh(&mut self) -> Result<()> {
         self.require_idle()?;
         let item = self.scene.active().ok_or("Select a mesh to convert")?;
-        let map = crate::uv_maps::current_map(&item.mesh).ok_or("The mesh has no UV map yet")?;
+        let map = crate::uv_maps::need_selected_map(&item.mesh)?;
         let flat = uvs_to_mesh(&item.mesh, &map)?;
         let name = format!("{} UVs", item.name);
         let before = self.scene.clone();
@@ -201,8 +201,7 @@ impl crate::Editor {
     pub(crate) fn uv_transfer(&mut self) -> Result<()> {
         self.require_idle()?;
         let source = self.scene.active().ok_or("Select the source mesh first")?;
-        let map =
-            crate::uv_maps::current_map(&source.mesh).ok_or("The source mesh has no UV map")?;
+        let map = crate::uv_maps::need_selected_map(&source.mesh)?;
         let rows = source.mesh.uv_maps[&map].clone();
         let source_mesh = source.mesh.clone();
         let source_id = source.id;

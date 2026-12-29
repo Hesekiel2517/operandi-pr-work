@@ -432,7 +432,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `newName` (string): The new map's name (with writeNew).
   - `bestrot` (boolean): Find Best Box Rotation.
 - **`operandi.uvMap.select`** — Select a UV map of the active mesh (the UV view, the UV tools and Unwrap use it), one undo step.
-  - `name` (string, required): The map's name.
+  - `name` (string): The map's name; left out, no UV map is selected.
 - **`operandi.uvMap.rename`** — Rename a UV map of the active mesh, one undo step.
   - `name` (string, required): The map's name now.
   - `newName` (string, required): Its new name.
@@ -598,6 +598,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `cutmesh` (integer|string): Drivers: 0 background (default: visible unselected meshes), 1 lastSelected (the selected pieces of the active mesh), 2 item.
   - `item` (integer): Driver item id for cutmesh item (a group drives with its meshes).
   - `children` (boolean): Add the drivers' child meshes; default false.
+  - `closeHoles` (boolean): Where a mesh isn't a closed solid: join its points, drop doubled polygons, turn flipped ones and close its holes, then cut. The drivers stay untouched. Default false.
 - **`poly.solidDrill`** — Solid Drill: cut the active mesh's polygons with a closed driver (DRILL-06); no driver faces are added.
   - `mode` (integer|string, required): 0 core, 1 tunnel, 2 stencil, 3 slice (or the word).
   - `material` (string): Stencil's material for the inside pieces; default Stencil, created if missing.
@@ -836,6 +837,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `time` (number): Seconds: the scene at that moment (posed and evaluated) rather than the current time; the document doesn't move.
   - `matrices` (string): Which scatters carry their copies' world rows: all (default), none, or scatter ids ("<replicator>|<source>"), comma-separated.
   - `lxo` (boolean): Also the records an LXO import kept for kits (plug-in materials, node graphs and settings): lxo {source, items [{id, kind, name, item, channels, links, channel_links, gradients, keys}]}.
+  - `job` (string): The id in a kit render job's job.json: the scene as it was when that frame started, whatever changed since (only while it renders).
   - `transforms` (boolean): Only where things are: camera, lights and meshes {id, visible, world}, without evaluating materials, geometry or the environment.
 - **`operandi.itemGroup.add`** — Add items to an item group by name (item_query.rs), making it when missing, as the Groups panel does.
   - `name` (string, required): The item group's name.
@@ -2879,7 +2881,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.statistics.paste`** — Paste row from: onto row: (sets add members, maps overwrite values), one undo step.
   - `row` (string, required): A Statistics row, e.g. polygons.vertices:3, edges.border:flat, polygons.part:Wheel.
   - `from` (string, required): The copied row.
-- **`operandi.statistics.clear`** — Clear a vertex map's values to zero (the map stays), one undo step.
+- **`operandi.statistics.clear`** — Remove a vertex map's values from the current mode's selection, or every value when nothing is selected. Cleared points and corners have no value (not 0) and the map stays. One undo step.
   - `row` (string, required): A Statistics row, e.g. polygons.vertices:3, edges.border:flat, polygons.part:Wheel.
 - **`operandi.stitch.shape`** — Adds the shape as a hidden mesh under the Stitch Generator and lays copies of it; the mesh can be edited like any other.
   - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
@@ -2929,10 +2931,10 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `sets` (array of strings): Set names; default every set of the current mode.
 - **`vertMap.new`** — Add a weight map to the active meshes and select it (the one the Vertex Map Tools and the Vertex Map falloff use), or with type uv a UV map to the active mesh that becomes its selected UV map; one undo step.
   - `name` (string, required): The new map's name.
-  - `type` (string): "weight" (the default), "uv" (also "txuv"), "morf" (a relative morph, starts empty) or "spot" (an absolute morph, starts at every point's position, or empty with init false; MRF-11). A new morph becomes the picked morph. "rgb" or "rgba" makes a colour map, which becomes the picked colour map (CLR-01).
-  - `init` (boolean): Fill every point with value (0 when value is left out; a colour map takes color, or light grey when color is left out); false leaves the map empty. A relative morph always starts empty. Default: an absolute morph is filled; other maps only when value or color is given.
-  - `color` (string): For type rgb or rgba: the colour every point gets, "r g b" or "r g b a" (rgba, alpha 1 when left out), linear, e.g. "0.2 0.4 0.6". Ignored for other types.
-  - `value` (number): The weight every point gets, e.g. 0.5.
+  - `type` (string): "weight" (the default), "uv" (also "txuv"), "morf" (a relative morph, starts empty) or "spot" (an absolute morph, starts at the points' own positions, or empty with init false; MRF-11). A new morph becomes the picked morph. "rgb" or "rgba" makes a colour map, which becomes the picked colour map (CLR-01).
+  - `init` (boolean): Give points a starting value: value for a weight map (0 when left out), color for a colour map (light grey when left out), their own position for an absolute morph. It goes on the current mode's selected points, or the points of its selected edges or polygons, and the others get no value; a selection on one active mesh limits them all. With nothing selected, and in Items and Materials mode, every point gets it, but in the component modes not a point only hidden or locked polygons use. false leaves the map empty. A relative morph always starts empty. Default: an absolute morph gets its values; other maps only when value or color is given.
+  - `color` (string): For type rgb or rgba: the colour the points start with (see init), "r g b" or "r g b a" (rgba, alpha 1 when left out), linear, e.g. "0.2 0.4 0.6". Ignored for other types.
+  - `value` (number): The weight the points start with (see init), e.g. 0.5.
 - **`select.vertexMap`** — Select the weight map the Vertex Map Tools and the Vertex Map falloff use (one at a time).
   - `name` (string): The map's name; left out selects none.
   - `type` (string): "weight" (default) or "wght"; "morf" or "spot" picks morph maps: set picks only this one, add adds it after the picked ones (edits go to the first), remove takes it out; no name picks none (MRF-13). "rgb" or "rgba" picks the colour map that colour edits write and the Vertex Map style shows, one at a time (CLR-10).
@@ -3066,6 +3068,11 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.render.rendererSetting`** — Set one of the scene's kit renderer's own settings: key is the setting's key, value its new value (true/false, a number or text, as the setting takes). Without value, list the settings as JSON or read key's value.
   - `key` (string): The setting's key (from the list).
   - `value` (string): The new value; leave out to read.
+  - `renderer` (string): The kit renderer's id (default the scene's own), so a kit can set its settings while another renderer is chosen.
+- **`operandi.render.rendererChoices`** — Give one of a kit renderer's settings new choices: a JSON list of values, or of {value, label} objects, which holds the setting's default. The setting must say choices_change. Changes nothing in the scene.
+  - `key` (string, required): The setting's key.
+  - `choices` (string, required): The choices, a JSON list.
+  - `renderer` (string): The kit renderer's id (default the scene's own).
 - **`operandi.render.snapshot`** — Write the render snapshot (scene.json, scene.bin, materials/) for the current frame or frame into the folder path, without rendering. Needs a render camera.
   - `path` (string, required): The folder to write (made if needed).
   - `frame` (number): The frame (default the current one).

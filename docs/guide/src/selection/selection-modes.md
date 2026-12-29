@@ -42,8 +42,8 @@ Switching modes is an undo step. **Undo** goes back to the mode you were in, the
 
 ### Space for the selection modes
 
-To switch modes with the space bar, set **Space Bar** to **Drop Tool and
-Change Mode** in **Edit > Preferences > Input**, under **Keys**:
+To switch modes with the space bar, put **Select Next Mode** on **Space** in
+**Edit > Input Map…** and give **Mini Properties** another key. Then:
 
 - **With a tool on**, a tap of **Space** drops the tool. The selection and
   the selection mode stay as they are.
@@ -55,18 +55,23 @@ Change Mode** in **Edit > Preferences > Input**, under **Keys**:
 - Holding **Space** still opens the
   [Dynamic Toolbox](../interface/form-editor.md#dynamic-toolbox).
 
-**Space Bar** starts as **Mini Properties**: a tap shows or hides
-[Mini Properties](../panels/tool-properties.md#mini-properties). The setting
-follows the **Mini Properties** key if you move it to another one.
+**Select Next Mode** drops a tool first on any key you give it.
 
-You can also change the keys themselves: put **Select Next Mode** on **Space** in **Edit > Input Map…** and give **Mini Properties** another key. Then **Space** steps through the component modes and **Shift+Space** goes to **Items** and back.
+The first time **Space** opens
+[Mini Properties](../panels/tool-properties.md#mini-properties), a note at the
+bottom of the view offers to set the keys for you:
 
-The first time **Space** opens **Mini Properties**, a note at the bottom of the view offers this:
-
-- **Use Space for Modes** swaps the keys of **Select Next Mode** and **Mini Properties** (so **Mini Properties** moves to **Ctrl+Shift+Space**) and saves the Input Map.
+- **Use Space for Modes** puts **Select Next Mode** on **Space** and moves
+  **Mini Properties** to **Q**, which **Drop** no longer needs. If you use
+  **Q** for something else, your key stays and **Mini Properties** moves to
+  **Ctrl+Shift+Space** instead.
 - **Keep Mini Properties** leaves the keys as they are.
 
 The note goes by itself after a few seconds and doesn't come back. Change the keys later in **Edit > Input Map…**.
+
+If you had set **Space Bar** to **Drop Tool and Change Mode** in
+**Preferences**, Operandi moves your keys the same way the first time it
+starts, and a note says what changed.
 
 Before you click, what a click would pick lights up under the pointer. In
 **Items** mode the whole item lights up.

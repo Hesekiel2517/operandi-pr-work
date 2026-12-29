@@ -956,7 +956,7 @@ impl Operandi {
         let (Some(b), Some(item)) = (self.uv_brush, self.editor.scene.active()) else {
             return;
         };
-        let Some(map) = operandi_core::uv_maps::current_map(&item.mesh) else {
+        let Some(map) = operandi_core::uv_maps::selected_map(&item.mesh) else {
             return;
         };
         let data = super::uv_cache::uv_data(item, &map);

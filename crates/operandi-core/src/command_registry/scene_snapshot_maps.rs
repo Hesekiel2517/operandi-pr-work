@@ -124,7 +124,7 @@ pub(super) fn insert(
     if !wanted.any() {
         return;
     }
-    let selected_uv = crate::uv_tools::target_uv_map(cage, None);
+    let selected_uv = crate::uv_maps::selected_map(cage);
     let mut maps = Vec::new();
     let mut notes = Vec::new();
     for (kind, name) in ordered_map_names(cage) {
@@ -147,7 +147,7 @@ pub(super) fn insert(
                     "values": values,
                 });
                 if kind == MapKind::Uv {
-                    m["selected"] = json!(cage.uv_maps.contains_key(&name) && name == selected_uv);
+                    m["selected"] = json!(selected_uv.as_deref() == Some(name.as_str()));
                 }
                 maps.push(m);
             }

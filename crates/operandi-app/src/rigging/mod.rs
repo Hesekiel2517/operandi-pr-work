@@ -17,6 +17,8 @@ pub(crate) mod influence_dialog_ui;
 mod material_add;
 mod material_arrange;
 pub(crate) mod material_canvas;
+#[cfg(test)]
+mod material_columns_tests;
 mod material_inputs;
 mod material_values;
 mod material_wires;
@@ -29,6 +31,7 @@ pub(crate) mod pose_tool_ui;
 pub(crate) mod preset_canvas;
 #[cfg(test)]
 pub(crate) mod preset_canvas_tests;
+mod preset_notes;
 mod preset_values;
 #[cfg(test)]
 pub(crate) mod rig_tab_tests;

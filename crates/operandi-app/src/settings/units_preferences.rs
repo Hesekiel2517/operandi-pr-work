@@ -104,6 +104,10 @@ pub struct UnitsPreferences {
 /// old default, so loading it turns the option on once. 3 (2026-12-25): the
 /// fixed grid starts at 0.1 m.
 const UNITS_VERSION: u8 = 3;
+/// Fit's size for a selection with no size of its own (one point).
+const POINT_FIT_SIZE: f64 = 0.2;
+/// The smallest box, in metres, Fit takes as having a size.
+const SMALLEST_FIT_SIZE: f64 = 1e-6;
 /// The fixed grid's starting size, metres (GS-11).
 const GRID_SIZE: f64 = 0.1;
 /// The starting size that version 1 and 2 files saved.
@@ -187,11 +191,17 @@ impl UnitsPreferences {
     }
     /// Camera distance that frames a box with diagonal `diagonal` in a view
     /// `width` × `height`: at Fit Factor 1 the box's bounding sphere touches
-    /// the view's shorter side.
+    /// the view's shorter side. A box with no size (one point) frames as
+    /// `POINT_FIT_SIZE`.
     pub fn fit_distance(&self, diagonal: f64, width: f32, height: f32) -> f64 {
         // The projection maps one unit at distance 1 to 0.9 × view height, so
         // a sphere of radius R fills half the height at distance 1.8 R.
-        let radius = diagonal.max(0.2) / 2.;
+        let size = if diagonal > SMALLEST_FIT_SIZE {
+            diagonal
+        } else {
+            POINT_FIT_SIZE
+        };
+        let radius = size / 2.;
         let tall = (height / width.max(1.)).max(1.) as f64;
         radius * 1.8 * tall * self.fit_factor
     }

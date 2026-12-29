@@ -185,6 +185,7 @@ pub fn append_geometry(target: &mut crate::Mesh, mut generated: crate::Mesh) -> 
             }
         }
     }
+    let texture = crate::user_defaults::texture_map();
     let texture_map = crate::user_defaults::current().texture_map;
     if texture_map != crate::PRIMITIVE_UV_MAP
         && let Some(map) = generated.uv_maps.remove(crate::PRIMITIVE_UV_MAP)
@@ -197,7 +198,13 @@ pub fn append_geometry(target: &mut crate::Mesh, mut generated: crate::Mesh) -> 
         }
         generated.uv_maps.insert(texture_map, map);
     }
-    crate::append_mesh(target, generated)
+    // CUM-34: its UVs give a mesh with no UV map selected one again.
+    let picks = crate::uv_maps::none_selected(target) && generated.uv_maps.contains_key(&texture);
+    crate::append_mesh(target, generated)?;
+    if picks {
+        target.attributes.current_uv_map = Some(texture);
+    }
+    Ok(())
 }
 
 /// Shared-grid Cube surface with a technical preview budget, rather than a

@@ -389,7 +389,7 @@ fn ng458_a_wire_right_clicked_or_selected_adds_into_it_with_room() {
         app.schematic.stack.selected_wire().map(String::as_str),
         Some(wid.as_str())
     );
-    assert_eq!(app.schematic.stack.tab_target(&g), AddTo::Into(wid.clone()));
+    assert_eq!(app.schematic.stack.tab_target(), AddTo::Into(wid.clone()));
     event(
         &mut app,
         id,
@@ -792,4 +792,31 @@ fn ng184a_cut_arms_on_the_stack_level_and_cuts_all_but_the_last_wire() {
     app.run(Command::Undo);
     let g = stack_level::build(&app.editor, id).unwrap();
     assert!(g.nodes.iter().all(|n| !n.unplugged), "one undo step");
+}
+
+/// NG-458: only what fits is offered. A step takes a mesh and gives one, so
+/// a wire carrying anything else gives the reason, not the whole list.
+#[test]
+fn ng458_a_wire_that_carries_no_mesh_takes_no_step() {
+    let (mut app, id, _) = stacked(1);
+    let other = "sel:1.selection>op:1.selection".to_string();
+    let on_wire = CanvasEvent::ContextMenu {
+        hits: Hits {
+            wire: Some(other.clone()),
+            ..Hits::default()
+        },
+        page: eframe::egui::Pos2::ZERO,
+        screen: eframe::egui::Pos2::ZERO,
+    };
+    event(&mut app, id, on_wire);
+    assert_eq!(app.schematic.stack.add_to, None);
+    let why = app.schematic.stack.shell.no_add.take().expect("a reason");
+    assert!(why.1.contains("carry the mesh"), "{}", why.1);
+    // Tab with it selected says the same, not a step at the pointer.
+    let g = stack_level::build(&app.editor, id).unwrap();
+    app.schematic.stack.shell.selected_wires = [other].into();
+    let to = app.schematic.stack.tab_target();
+    app.stack_add_asked(&g, to, eframe::egui::Pos2::ZERO);
+    assert_eq!(app.schematic.stack.add_to, None);
+    assert!(app.schematic.stack.shell.no_add.is_some());
 }

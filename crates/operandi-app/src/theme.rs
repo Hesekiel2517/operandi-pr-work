@@ -769,14 +769,20 @@ pub mod viewport {
     pub fn selection_fill() -> Color32 {
         color(ColorId::SelectionFill)
     }
-    /// How much of the selection fill covers a selected polygon, 0-1
-    /// (Preferences > Selection > Highlight): 1 is the plain fill, less
-    /// mixes it with the polygon's own colour, 0 draws no fill at all.
+    /// How strongly the selection fill covers, 0-1 (the Highlight section
+    /// of the Selection preferences): a selected polygon's dots, or a whole
+    /// selected item's fill. Less than 1 mixes with the surface, 0 draws no
+    /// fill at all.
     pub fn selection_fill_strength() -> f32 {
         f32::from(SELECTION_FILL.with(|c| c.get())) / 100.
     }
-    /// UV selection is a translucent overlay so the checker and tool handles
-    /// remain visible. It also follows the Selection Fill Opacity setting.
+    /// The dots over the UV view's selected polygons, as strong as the
+    /// Selection Fill Opacity setting (SFT-06).
+    pub fn uv_selection_dots() -> Color32 {
+        selection_fill().gamma_multiply(selection_fill_strength())
+    }
+    /// The same selection where shapes can't draw dots (no graphics card):
+    /// a translucent overlay, so the checker and tool handles stay visible.
     pub fn uv_selection_fill() -> Color32 {
         const UV_FILL_OPACITY: f32 = 0.4;
         selection_fill().gamma_multiply(UV_FILL_OPACITY * selection_fill_strength())

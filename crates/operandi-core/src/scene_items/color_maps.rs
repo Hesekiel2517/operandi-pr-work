@@ -100,10 +100,16 @@ pub fn kind_of(mesh: &Mesh, name: &str) -> Option<ColorKind> {
     })
 }
 
-/// CLR-01/02: adds a colour map, empty or with `value` on every point. An
+/// CLR-01/02: adds a colour map, empty or with `value` on `points`. An
 /// RGB map keeps alpha 1. Refuses a name the mesh already uses for a
 /// colour map.
-pub fn new_map(mesh: &mut Mesh, name: &str, kind: ColorKind, value: Option<DVec4>) -> Result<()> {
+pub(crate) fn new_map(
+    mesh: &mut Mesh,
+    name: &str,
+    kind: ColorKind,
+    value: Option<DVec4>,
+    points: &[u32],
+) -> Result<()> {
     if name.trim().is_empty() {
         return Err("A colour map needs a name".into());
     }
@@ -118,7 +124,7 @@ pub fn new_map(mesh: &mut Mesh, name: &str, kind: ColorKind, value: Option<DVec4
     let values: BTreeMap<u32, DVec4> = match value {
         Some(v) => {
             let v = of_kind(v, kind);
-            (0..mesh.vertices.len() as u32).map(|i| (i, v)).collect()
+            points.iter().map(|&i| (i, v)).collect()
         }
         None => BTreeMap::new(),
     };
@@ -205,8 +211,9 @@ impl Editor {
     }
 
     /// CLR-01/02: a colour map named `name` on every active mesh, which
-    /// becomes the picked colour map; a used name is numbered (VML-21). One
-    /// undo step.
+    /// becomes the picked colour map; `value` goes on the points
+    /// new_map_points.rs gives (NMS-15). A used name is numbered (VML-21).
+    /// One undo step.
     fn new_color_map(&mut self, name: String, kind: ColorKind, value: Option<DVec4>) -> Result<()> {
         self.require_idle()?;
         let name = name.trim().to_owned();
@@ -215,12 +222,13 @@ impl Editor {
             return Err("Select a mesh to add a colour map to".into());
         }
         let name = self.free_map_name(&ids, MapKind::Color, &name);
+        let points = crate::new_map_points::new_map_points(&self.scene, &ids);
         let before = self.scene.clone();
-        for id in ids {
+        for (id, points) in points {
             let Some(item) = self.scene.item_mut(id) else {
                 continue;
             };
-            if let Err(e) = new_map(&mut item.mesh, &name, kind, value) {
+            if let Err(e) = new_map(&mut item.mesh, &name, kind, value, &points) {
                 self.scene = before;
                 return Err(e);
             }
