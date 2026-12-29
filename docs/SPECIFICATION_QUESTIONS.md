@@ -8889,8 +8889,9 @@ Spec: SCATTER-UVRECT-TRANSFER-CONSTRAINT v1 (GO-xx). Built provisionally:
 
 Built as written for CB-10..19 (the six acceptance cases pass). Provisional:
 
-- **CB-Q1** Open curves, Close / Trim Open Curves, Self Intersection and the
-  Constraint Target / Offset aren't built; only closed curves take part.
+- **CB-Q1** Close Open Curves and the Constraint Target / Offset aren't built.
+  Open straight curves, Trim Open Curves and Self Intersection (Slice) are,
+  since 2026-12-29: `docs/questions/curve-boolean-open.md`.
 - **CB-Q2** Bezier and B-Spline curves are cut as their control polygons
   (straight segments) and the results are polylines.
 - **Driver Mesh** (Driver Curve = Driver Mesh Item, Include Children) isn't
@@ -9400,8 +9401,8 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
   (CC-10); Fill Steps, Edge Weight, UVs, curve range kept, not shown; no
   holes (CC-11). Most hidden reference channels aren't kept.
 - **MOQ-44 Curve Boolean op driver, provisional.** Driver = unselected
-  curves; no Selection = all cut each other. Close/Trim/Offset/Self
-  Intersection kept, not built.
+  curves; no Selection = all cut each other. Close and Offset
+  kept, not built.
 - **MOQ-45 Edges to Curves op lists: answered 2026-12-20** by spec
   edges-to-curves-types v1.1 (E2C-30..34): Curve Type Polyline / Spline
   Curve / Bezier Curve / B-Spline Curve, Curve Mode Single Curve / Curve

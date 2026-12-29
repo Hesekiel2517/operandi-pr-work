@@ -12,7 +12,7 @@
 | **Boolean...** | **Union**, **Intersect**, **Subtract** or **Add** the active mesh with the driver meshes. |
 | **Solid Drill...** | Cuts the active mesh's polygons where a closed driver passes through them. |
 | **Axis Drill...** | Cuts the active mesh's polygons with the driver's outline pushed straight along an axis. |
-| **Curve Boolean...** | Slices, unites, intersects or subtracts the selected closed curves with the other curves. |
+| **Curve Boolean...** | Slices, unites, intersects or subtracts the selected curves with the other curves. |
 
 ## How to use
 
@@ -33,6 +33,32 @@
 **Subtract** and **Intersect** can cut separate closed islands in the active mesh even when those islands overlap or touch. Each island stays independent through the cut.
 
 A polygon that isn't flat is cut into flat pieces, one for each way it faces, so the result keeps the shape and can be cut again. A flat polygon stays one polygon for each piece.
+
+## Curve Boolean
+
+Select the curve to change in **Polygon mode**. The other curves in the same mesh cut it and stay as they are.
+
+| Name | What it does | Default |
+|---|---|---|
+| **Operation** | **Slice** adds a point at each crossing. **Union**, **Intersect** and **Subtract** combine the curves. | Slice |
+| **Axis** | The direction the curves are looked at from. **Auto** takes the plane they are drawn in. | Auto |
+| **Clip** | Keeps only the selected curves' own pieces, left open. For closed curves. | Off |
+| **Merge Curves** | Joins the pieces of closed curves into closed outlines. | On |
+| **Trim Open Curves** | Cuts the loose ends of open curves off. Turn **Merge Curves** off with it. | Off |
+| **Self Intersection** | With **Slice**, also adds a point where a selected curve crosses itself. It then needs no other curve. | Off |
+
+An open curve works too, against one closed curve or one other open curve. For a line across a square:
+
+| Operation | Line selected | Square selected |
+|---|---|---|
+| **Slice** | The line, with a point at each crossing. | The square, with a point at each crossing. |
+| **Union** | The line's parts outside, and a second square with points on top of the first. | The square with points, and a copy of the line's parts outside. |
+| **Intersect** | The line's part inside. | A copy of the line's part inside. |
+| **Subtract** | The line's parts outside. | The square with points, and a copy of the line's part inside. |
+
+A line never cuts the square into pieces. Two open curves that cross each get a point there; **Intersect** removes the selected one.
+
+Open curves have to be straight-sided: [Freeze](freeze.md) a smooth one first. With an open curve, select one curve and keep just one other in the mesh. A curve that runs along a side of the other one can't be cut yet.
 
 ## Subdivision and Catmull-Clark meshes
 

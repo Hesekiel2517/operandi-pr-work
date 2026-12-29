@@ -45,7 +45,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("operandi.topology.tool", Tools, "Starts a Topology tab tool with Constrain to Background on (and snapping, for the drawing tools) (TB-11).")
         .args(&[opt("tool", TEXT, N, None)])
         .ui().operandi(),
-    script("curve.boolean", Modeling, "Slices, unites, intersects or subtracts the selected closed curves with the other curves (CB-xx); bare opens its dialog.")
+    script("curve.boolean", Modeling, "Slices, unites, intersects or subtracts the selected curves with the other curves (CB-xx); bare opens its dialog.")
         .args(&[
             opt("operation", TEXT, N, Some("slice")),
             opt("axis", TEXT, N, Some("auto")),
