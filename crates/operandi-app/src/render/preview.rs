@@ -416,10 +416,28 @@ pub fn filtered_scene(scene: &operandi_core::Scene, options: &Options) -> operan
     out
 }
 
+/// A light stores the group id. Editing its members leaves the light itself
+/// unchanged. Ignore renames and edits to unrelated groups.
+fn linked_members_differ(a: &operandi_core::Scene, b: &operandi_core::Scene) -> bool {
+    if a.groups == b.groups {
+        return false;
+    }
+    a.items.iter().any(|item| {
+        let Some(link) = item.light.as_ref().and_then(|light| light.linking.as_ref()) else {
+            return false;
+        };
+        link.control
+            && link.group.is_some_and(|id| {
+                a.group(id).map(|g| &g.members) != b.group(id).map(|g| &g.members)
+            })
+    })
+}
+
 /// Render-wide data shared by Preview and the live viewport.
 pub(super) fn render_settings_differ(a: &operandi_core::Scene, b: &operandi_core::Scene) -> bool {
     a.smoothing != b.smoothing
         || a.materials != b.materials
+        || linked_members_differ(a, b)
         || a.render_camera != b.render_camera
         || a.render != b.render
         || !a.shader_tree.same_picture(&b.shader_tree)
@@ -639,6 +657,39 @@ mod tests {
         };
         let f = filtered_scene(&scene, &selected);
         assert!(!f.items[0].visible && f.items[1].visible);
+    }
+
+    #[test]
+    fn a_light_group_edit_refreshes_the_picture_only_when_linked() {
+        use operandi_core::camera_light::{LightKind, LightLinking, LightSettings, LinkMode};
+        let mut a = operandi_core::Scene::default();
+        a.new_mesh().unwrap();
+        let card = a.selection.item.unwrap();
+        a.new_mesh().unwrap();
+        let lamp = a.selection.item.unwrap();
+        let group = a.new_group(Some("Receivers"), &[]).unwrap();
+        let mut light = LightSettings::new(LightKind::Area);
+        light.linking = Some(LightLinking {
+            control: true,
+            group: Some(group),
+            mode: LinkMode::Include,
+        });
+        a.item_mut(lamp).unwrap().light = Some(light);
+        let mut b = a.clone();
+        b.rename_group(group, "Cards").unwrap();
+        b.new_group(Some("Unrelated"), &[card]).unwrap();
+        assert!(!renders_differently(&a, &b));
+        b.add_to_group(group, &[card]).unwrap();
+        assert!(renders_differently(&a, &b));
+        assert!(renders_differently(&b, &a));
+        let mut removed = b.clone();
+        removed.delete_group(group).unwrap();
+        assert!(renders_differently(&b, &removed));
+        for scene in [&mut a, &mut b] {
+            let light = scene.item_mut(lamp).unwrap().light.as_mut().unwrap();
+            light.linking.as_mut().unwrap().control = false;
+        }
+        assert!(!renders_differently(&a, &b));
     }
 
     #[test]
