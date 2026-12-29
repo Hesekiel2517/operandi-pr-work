@@ -169,3 +169,60 @@ fn a_viewport_zone_shows_a_kit_panel() {
     assert!(a.status.contains("Loom Settings"), "{}", a.status);
     kit_panel::forget_kit(id);
 }
+
+/// Leo, 2026-12-29 (#2872): a question of one line and three buttons opened
+/// in a window 360 high.
+#[test]
+fn a_kit_panels_window_opens_as_high_as_its_content() {
+    let _turn = turn();
+    let root = data_root();
+    let id = "fit_toy";
+    put_kit(&root, id);
+    let toml = root.join("Kits").join(id).join("kit.toml");
+    let label = "label = \"Loom Settings\"\n";
+    let text = std::fs::read_to_string(&toml).unwrap();
+    let text = text.replace(label, &format!("{label}status = \"Ready\"\n"));
+    std::fs::write(&toml, text).unwrap();
+    let hash = format!("kit.{id}.settings");
+    let open = format!("layout.window hash:{hash} open:true");
+    let close = format!("layout.window hash:{hash} open:false");
+    let height = |a: &Operandi| a.palettes.fitted[&hash][1];
+    let short = {
+        let (mut a, ctx) = start(&root, id);
+        a.execute(&open);
+        frames(&mut a, &ctx, 2);
+        let short = height(&a);
+        // One line and one field.
+        assert!((30. ..90.).contains(&short), "{short}");
+        // More to show the next time: it opens higher.
+        a.execute(&close);
+        frames(&mut a, &ctx, 2);
+        let status = "A line of the kit's status.\n".repeat(8);
+        kit_panel::set(&format!("{id}.settings"), "status", &status.into()).unwrap();
+        a.execute(&open);
+        frames(&mut a, &ctx, 2);
+        assert!(height(&a) > short + 100., "{}", height(&a));
+        // Very much: it scrolls.
+        a.execute(&close);
+        let status = "A line of the kit's status.\n".repeat(200);
+        kit_panel::set(&format!("{id}.settings"), "status", &status.into()).unwrap();
+        a.execute(&open);
+        frames(&mut a, &ctx, 2);
+        assert_eq!(height(&a), 600.);
+        short
+    };
+    // A size the user chose is kept, also after a restart; the size every
+    // kit panel had before counts as not chosen.
+    let (mut a, ctx) = start(&root, id);
+    let palette = a.palettes.find(&hash).unwrap().clone();
+    let panel = format!("{id}.settings");
+    let mut size = None;
+    let _ = ctx.run(Default::default(), |ctx| {
+        let user = a.kit_panel_opening_size(ctx, &palette, &panel, [500., 420.]);
+        let old = a.kit_panel_opening_size(ctx, &palette, &panel, [320., 360.]);
+        size = Some((user, old));
+    });
+    let (user, old) = size.unwrap();
+    assert_eq!(user, [500., 420.]);
+    assert_eq!(old, [320., short]);
+}
