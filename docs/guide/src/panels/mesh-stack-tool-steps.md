@@ -82,7 +82,7 @@ picks some).
 | **Curve Clone**, **Pen Clone** | Polygons, along a curve | Copies the chosen polygons along a path, as [Curve Clone](../duplicate/path-tools.md), with the same **Path Item**, **Curves**, **Start**, **End**, **Slide** and **Align to Normal**. With **Start at Source** off the original stays where it is and every copy sits on the curve. Pen Clone puts one copy on each of the curve's points (with Start or End set, also one where the part starts and ends). Pen Clone's **Corner Scale** (on at first) stretches the copy at each corner across the bend, as Pen extrusions widen; copies at the ends stay as they are. They also have the clone steps' **Vertex Only** and **Scale Pivot** (see [Clone steps](#clone-steps)); here Scale Pivot is also the point of the polygons that sits on the curve, and a step saved before it existed opens with **Bottom**, as path copies were always placed. |
 | **Curve Sweep** | Curves | Puts a round tube of diameter **Size** along each curve. **Steps** sets how many rings follow the curve (or **Auto** adds them where it bends), **Rotation** rolls the tube and **End Caps** closes its ends. A new step has **Flip** on, so the tube's polygons and caps face outward; with it off they face inward. **Scale** and **Twist** change the tube along the curve (see below). **Curve Index** picks curves by their order, for example `0,2`. **UV Map** names the map the tube's UVs go into; clear it for none. V runs along the curve and U round the tube, over several tiles, so shrink the texture's repeat to suit. The curves stay. |
 | **Curve Fill** | Curves | Fills each closed curve with a flat polygon, as [Make Curve Fill](../curve/curve-commands.md). **Delete Source Curve** (on at first) removes the curves; **Flip Source Curves** turns the fills over. |
-| **Curve Boolean** | Curves | Cuts the chosen closed curves against the others: **Slice**, **Union**, **Intersect** or **Subtract**. With nothing selected the curves cut each other. |
+| **Curve Boolean** | Curves | Cuts the chosen curves against the others: **Slice**, **Union**, **Intersect** or **Subtract**. With nothing selected the closed curves cut each other. The options are those of [Curve Boolean](../edit/booleans.md#curve-boolean). |
 | **Edges to Curves** | Edges | Turns the chosen edges into curves of a **Curve Type** (Polyline, Spline Curve, Bezier Curve or B-Spline Curve, as [Edges To Curves](../edge/edge-commands.md)), joined end to end (**Single Curve**) or one per edge (**Curve Per Edge**). **Bezier Tangent Weight** sets how long a Bezier's handles are: 0% gives straight spans, 100% the roundest. With nothing selected every edge is used. **Delete Geometry** removes the polygons the edges came from. |
 | **Curve Rebuild** | Curves | Rebuilds each curve through evenly spaced points: **Point Count** points, or one every **Point Spacing**. |
 | **Curve Rebuild Spans** | Edges | Splits each chosen span of a curve into **Count** spans, or one every **Distance**, keeping its shape; the curve comes out as a Bezier. **Offset Amount** pushes the new knots (all knots with **Effect All Points**) along the **Offset Vector**, the curve's own bend (**Curve Normal**) or the **Alignment Mesh**'s surface (**Mesh Normal**), by **Apply**. **Base Position: Mesh Position** first snaps the knots onto the Alignment Mesh, found by **Normal Method** within **Max Search Distance** (0 is no limit). **Falloff By Parameter** fades the push toward the original knots. |
@@ -188,7 +188,8 @@ replaces it. Turn a step's eye off and it sets nothing.
 
 ## Deformer steps
 
-Deformers live in their own **Deformers** folder when you add a step. They
+Deformers live in their own **Deformers** folder, below **Mesh Operations**,
+when you add a step (**UV Transform** is under **Deform**). They
 only move points: they never add or remove any, so the mesh's polygons stay
 the same. A deformer has no **Selection**. Its **Influence** section says
 which points it moves:
@@ -264,7 +265,7 @@ one level in (the newest on top, **Base Mesh** last). An effector's
 operator is named after it, with *(Full Mesh)* after the name while it
 moves the whole mesh, for example **Bend (Full Mesh)**. Open its arrow to
 see an **Effector** group holding the effector's row, and the
-**Falloffs** group. Click the effector's row to select it; click the
+**Falloffs** group. A group with something in it has its own arrow. Click the effector's row to select it; click the
 operator's row to see its **Influence**. The mesh, operator and effector
 rows each have an eye.
 

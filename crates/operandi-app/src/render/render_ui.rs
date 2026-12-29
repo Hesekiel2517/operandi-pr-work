@@ -748,11 +748,12 @@ impl Operandi {
         // settings are final now); the geometry on the render thread.
         match kit_job {
             Some((kit, plan)) => {
-                let prepared = operandi_cycles::snapshot::prepare(
+                let prepared = operandi_cycles::snapshot::prepare_for_renderer(
                     &self.editor.scene,
                     meshes,
                     settings,
                     &plan.names,
+                    kit.renderer_displacement,
                 );
                 std::sync::Arc::new(move |meshes, settings, base, control| {
                     operandi_cycles::kit_renderer::render(

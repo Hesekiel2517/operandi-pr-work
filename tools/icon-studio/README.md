@@ -67,6 +67,9 @@ Modified Utah Teapot (University of Utah), built from the patches in
 `crates/operandi-core/src/primitives/utah_teapot.patches` with a thicker
 spout, handle and knob so it reads at 16 px.
 
+`key-actor` is Key Actor in the Actors row: head and shoulders with an
+ivory key. It has no gold, because the button ignores the selection.
+
 Create → Draw uses the same satin studio. Tag new faces `Mesh Ice`, curve
 strokes `Curve Ice`, and control points `Ivory`. Both ice materials share a
 color but can be edited independently. Use the same artwork on normal and

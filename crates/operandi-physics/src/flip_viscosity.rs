@@ -61,6 +61,9 @@ pub(crate) struct ViscousGrid<'a> {
     pub closed: [bool; 6],
     /// Liquid sticks to bodies and closed walls.
     pub no_slip: bool,
+    /// Per voxel, its density and viscosity over the step's, where the
+    /// liquid's particles differ (`flip_density.rs`); `None` is 1.
+    pub scale: Option<&'a crate::flip_density::ViscousScale>,
 }
 
 /// How a solve went.
@@ -341,10 +344,10 @@ fn diagonal(d: &Dims, layout: &Layout, k: f64) -> [Vec<f64>; 3] {
 fn layout(g: &ViscousGrid, k: f64) -> Layout {
     let d = g.d;
     let solid = &g.solids.solid;
-    let centre: Vec<f64> = g
-        .liquid
-        .iter()
-        .map(|&l| if l { 1.0 } else { 0.0 })
+    let thick = |c: usize| g.scale.map_or(1.0, |s| f64::from(s.viscosity[c]));
+    let heavy = |c: usize| g.scale.map_or(1.0, |s| f64::from(s.density[c]));
+    let centre: Vec<f64> = (g.liquid.iter().enumerate())
+        .map(|(c, &l)| if l { thick(c) } else { 0.0 })
         .collect();
     let fixed: [Vec<Option<f64>>; 3] = [0, 1, 2].map(|a| {
         let size = d.face_size(a);
@@ -368,7 +371,7 @@ fn layout(g: &ViscousGrid, k: f64) -> Layout {
                     && g.liquid[c]
                     && !solid[c]
                 {
-                    m += 0.5;
+                    m += 0.5 * heavy(c);
                 }
             }
             m
@@ -455,13 +458,15 @@ fn fixed_velocity(g: &ViscousGrid, axis: usize, ijk: [usize; 3]) -> Option<f64> 
 
 /// How much an edge along `c` at corner `ijk` counts: the share of its
 /// four voxels with liquid or with a body or wall the liquid sticks to
-/// (its shear against the liquid counts in full); none without liquid, or
+/// (its shear against the liquid counts in full), times the mean
+/// viscosity of its liquid voxels over the step's; none without liquid, or
 /// when a body or wall beside it lets the liquid slide, or past an open
 /// wall.
 fn edge_weight(g: &ViscousGrid, c: usize, ijk: [usize; 3]) -> f64 {
     let d = g.d;
     let (a, b) = others(c);
     let (mut liquid, mut sticky) = (0, 0);
+    let mut thick = 0.0f64;
     for da in [0, 1] {
         for db in [0, 1] {
             let mut cell = ijk;
@@ -489,13 +494,15 @@ fn edge_weight(g: &ViscousGrid, c: usize, ijk: [usize; 3]) -> f64 {
                 sticky += 1;
             } else if g.liquid[i] {
                 liquid += 1;
+                thick += g.scale.map_or(1.0, |s| f64::from(s.viscosity[i]));
             }
         }
     }
     if liquid == 0 {
         return 0.0;
     }
-    f64::from(liquid + sticky) / 4.0
+    // As thick as the liquid voxels around it are on average.
+    f64::from(liquid + sticky) / 4.0 * thick / f64::from(liquid)
 }
 
 /// The other two axes, in order.

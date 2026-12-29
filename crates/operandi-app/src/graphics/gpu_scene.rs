@@ -5918,13 +5918,12 @@ impl Resident {
     }
 }
 
-/// The edges where the current UV map (the first one, provisional) breaks:
+/// The edges where the selected UV map (`uv_maps::current_map`) breaks:
 /// borders of its UV islands. An edge is one when only one of its polygon
 /// sides has coordinates in the map, or its sides disagree. Operandi keeps
 /// no separate seam data, so this is the seam.
 pub fn uv_seams(mesh: &Mesh) -> Vec<(u32, u32)> {
-    let map =
-        operandi_core::vertex_map_order::first_uv_map_name(mesh).and_then(|n| mesh.uv_maps.get(n));
+    let map = operandi_core::uv_maps::current_map(mesh).and_then(|n| mesh.uv_maps.get(&n));
     let uv = |f: usize, c: usize| -> Option<glam::DVec2> {
         match map {
             Some(rows) => rows.get(f).and_then(|r| r.get(c).copied().flatten()),
@@ -10749,5 +10748,11 @@ mod tests {
         let rows = vec![uv(&[0, 1, 4, 3], 0.), uv(&[1, 2, 5, 4], 3.)];
         mesh.uv_maps.insert("Texture".into(), rows);
         assert!(uv_seams(&mesh).contains(&(1, 4)));
+        // Another map selected, whole again: that one's breaks show.
+        let rows = vec![uv(&[0, 1, 4, 3], 0.), uv(&[1, 2, 5, 4], 0.)];
+        mesh.uv_maps.insert("Zebra".into(), rows);
+        assert!(uv_seams(&mesh).contains(&(1, 4)));
+        mesh.attributes.current_uv_map = Some("Zebra".into());
+        assert!(!uv_seams(&mesh).contains(&(1, 4)));
     }
 }

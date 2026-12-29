@@ -19,6 +19,15 @@ Most tools work on what is selected. The selection mode says what a click picks:
 
 The buttons are at the left of the **Mode bar**. **Select Next Mode** (**Ctrl+Shift+Space**, or **Control+Shift+Space** on a Mac) steps through **Vertices**, **Edges** and **Polygons**. **Shift+Space** (**Toggle Item Mode**) switches to **Items**, and from **Items** (or **Center** or **Pivot**) back to the last of **Vertices**, **Edges** or **Polygons** you used (**Polygons** if you haven't used any yet).
 
+The pointer shows the mode too. Over a 3D or UV view, **Vertices**, **Edges**,
+**Polygons** and **Materials** turn it into a crosshair with a small dot,
+line, square or checkered patch beside it. The crosshair's open middle is the
+spot you click. **Items**, **Center** and **Pivot** keep the plain arrow.
+
+With a tool or brush on, the pointer is four small wedges instead, in every
+mode. It turns into the arrow over one of the tool's handles or a point you
+placed with the Pen, and hides while you hold the left mouse button.
+
 **Vertices**, **Edges** and **Polygons** each remember their selection. The
 view highlights the current mode's selection. For example, select two vertices
 and switch to **Edges** to work on edges. Switch back to **Vertices** to see
@@ -81,7 +90,9 @@ Locators** in the view's options (**O**) to see them.
 | Middle-drag | Draw a lasso that also selects what is hidden behind |
 | Right- or middle-drag with **Select > Lasso Style > Within Selection** on | Keep only the selected elements inside the lasso, in front and behind (see below) |
 | Right-click without dragging | Open a menu: with points, edges or polygons selected it starts with **Modeling Operations**, the operations for that mode (greyed where they don't apply to the selection, the reason in the tip), then the lasso options |
+| **Shift**+right-click a vertex, edge or polygon | Add it and [everything between](between-and-paths.md) it and the last one you selected. With a tool on, nothing is added |
 | Double-click an edge | Select its whole loop (**Shift** expands every selected edge, including the one you click) |
+| Double-click a point | Select every point connected to it: its whole piece (**Shift** keeps the selection and completes every piece that has a selected point; **Control** on a selected point clears the selection) |
 | Double-click a polygon | Select its whole piece. With polygons selected on several pieces, double-click one of those polygons to select all their pieces. |
 | Double-click a point or polygon in a UV view | Select its whole UV island (**Shift** adds to the selection). With polygons selected on several islands, double-click one of those polygons to select all their islands. |
 | Double-click an edge in a UV view | Select its edge loop, up to the UV island's edge. On a seam or a border, select the outline of that island (**Shift** adds to the selection). |

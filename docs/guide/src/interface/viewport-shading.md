@@ -15,8 +15,10 @@ Lux (named Advanced before) shows materials and lighting as you work in a
 If the panel is short, use the mouse wheel or press and drag the settings
 up or down. Scroll over the tab strip to reach tabs below its edge.
 
-You can also choose **Lux** for **Inactive Meshes** to give unselected
-meshes the same shading. Each viewport keeps its choices in its layout
+A new view draws the meshes you aren't working on in **Wireframe**. To
+change that, choose a **Shading Style** under **Inactive Meshes** in
+**Viewport Properties**, for example **Lux** to give them the same shading
+as the active mesh. Each viewport keeps its choices in its layout
 while Operandi runs. Every time Operandi starts, the views open on
 **Performance** (or your own **Default for 3D Viewport**), so a heavy scene
 never opens straight into **Quality**.
@@ -46,7 +48,7 @@ still see its material and texture.
 | **Materials** | **Simple** shows base colour with flat shading. **Basic** adds diffuse and specular lighting, environment lighting and shadows. **Full** evaluates the viewport's material layers. |
 | **Use Textures** | Switches material textures on or off in Lux shading. |
 | **Use Normal Maps**, **Use Bump Maps** | Control each kind of surface detail independently in Basic and Full. |
-| **Lighting Source** | **Default Viewport** combines the built-in light, the scene lights and the environment. **Scene** uses the scene lights. **Environment** uses the environment. **Scene + Environment** combines those two sources. **Default + Environment** combines the built-in light with the environment. |
+| **Lighting Source** | **Default Viewport** uses only the built-in modeling light, with no scene lights and no environment. **Scene** uses the scene lights. **Environment** uses the environment. **Scene + Environment** combines those two sources. **Default + Environment** combines the built-in light with the environment. |
 | **Area Light Samples** | Controls how many points the viewport samples across each area or cylinder light. Higher values give smoother highlights and take longer to draw. Material roughness changes the shape of the highlight. |
 | **Roughness-Aware Reflections** | In Basic and Full, rough materials show softer environment reflections and smooth materials show sharper reflections. Off by default. When graphics memory runs low, the viewport returns to its standard reflection blur. |
 | **Screen-Space Reflections** | **Fast** in the Quality preset. **Fast** adds sharp reflections of opaque scene surfaces in Basic and Full. **Blurry** softens them according to the reflecting material’s roughness. |
@@ -74,11 +76,32 @@ Choosing the **Quality** viewport preset sets **Full** materials, shadows, **Fas
 reflections, **Hybrid** ambient occlusion at 100% **AO Intensity**, **System**
 surface anti-aliasing and **Full** wireframe anti-aliasing.
 
-Switching to **Quality** or **Performance** keeps the view's own **Lighting Source**,
-**Ambient Intensity**, **Ambient Color** and **Background**. A new view starts
-with **Default Viewport** lighting, so lights you place in the scene light it.
+The preset covers the display tabs of **Viewport Properties**. **Cycles Options** and
+[live renderer settings](../rendering/hydra.md#adjust-a-live-renderer-from-the-view) stay separate. When you
+switch presets, from the pie or the **Display** menu:
 
-The button reads **Quality\*** when the view has Lux settings of its own.
+- A setting you've changed stays as you set it.
+- A setting you haven't touched follows the new preset.
+- The active meshes' **Shading Style**, and **Materials** in **Lux Options**,
+  always follow the preset. They are what tells the presets apart.
+
+A preset you saved yourself is applied whole, so it replaces your changes.
+
+To put everything back, open **Viewport Properties** (**O**) and choose
+**Presets > Reset to** and the preset's name. It resets the display settings to the current
+preset. Cycles options stay in your preferences and kit renderer settings
+stay with the scene.
+
+Operandi forgets which settings you changed when it closes. To keep a look,
+save it as a preset or as your **Default for 3D Viewport**.
+
+Every preset starts with
+**Default + Environment** lighting, which leaves out the scene's own lights.
+To see the lights you place, set **Lighting Source** to **Scene** or
+**Scene + Environment**.
+
+The **Display** button adds an asterisk, as in **Quality\***, when a setting
+differs from the preset.
 
 In **Lux Options**, choose **Quality (AVP)** from **Presets** for Full materials, filtered High shadows
 with **x2** cascades, both kinds of surface detail, **Full** wireframe anti-aliasing

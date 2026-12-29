@@ -267,7 +267,7 @@ impl Editor {
         let item = self
             .scene
             .active()
-            .filter(|i| i.is_mesh() && self.scene.shows(i))
+            .filter(|i| i.is_mesh() && self.scene.shows_to_edit(i))
             .ok_or("Select a visible mesh to copy polygons from")?;
         let mesh = &item.mesh;
         // #799: loose points (a point cloud's) are copied on their own.

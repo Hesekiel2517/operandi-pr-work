@@ -26,7 +26,8 @@ a mesh instance. A gear on the cube means the mesh has operations.
 Look for the green four-handle icon to find an effector you can move.
 An ordinary locator has three colored axes. Violet marks an **Instancer**,
 **Curve Generator**, **Stitch Generator**, **Surface Generator** or
-**Push Apart**. A muscle
+**Push Apart**. **Array Generator**, **Point Transform** and **Point
+Shade** show placeholder icons for now. A muscle
 is coral. Lights have warm details and a different shape for each type.
 
 Selecting an item highlights its name and row. Its icon keeps its color.
@@ -63,6 +64,10 @@ stays green. Right-click another camera and choose
   hide or show a run of items; hold the pointer near or past the top or
   bottom of the list and it scrolls, so the drag can reach rows that were
   out of sight.
+- **Edit a hidden mesh**: select it and switch to **Vertices**, **Edges**,
+  **Polygons** or **Materials** mode. It shows while it's selected there,
+  and its eye stays off. In **Items** mode it is hidden again. The **Cube**
+  tool and **Pen** can add to it too.
 - **Free graphics memory** by right-clicking a mesh and choosing
   **Show as Bounding Box**, or by middle-clicking its open eye. A red box
   replaces the eye of the unloaded mesh. To restore it, right-click and choose

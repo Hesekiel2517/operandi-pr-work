@@ -76,6 +76,7 @@ fn renderer(kit: &Path) -> KitRenderer {
         cache_dir: kit.join("cache"),
         env: Vec::new(),
         live: false,
+        renderer_displacement: false,
     }
 }
 

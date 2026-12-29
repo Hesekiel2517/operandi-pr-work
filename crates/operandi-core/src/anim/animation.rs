@@ -339,7 +339,25 @@ pub struct Marker {
     pub frame_limits: bool,
 }
 
+/// The colour a new marker has.
+const MARKER_COLOR: [f32; 3] = [0.95, 0.75, 0.2];
+
 impl Marker {
+    /// A new marker, as Add Marker makes it.
+    pub(crate) fn plain(id: u64, time: Tick, owner: Option<u64>) -> Self {
+        Marker {
+            id,
+            time,
+            length: Tick::ZERO,
+            owner,
+            label: String::new(),
+            show_label: false,
+            shape: Default::default(),
+            color: MARKER_COLOR,
+            frame_limits: false,
+        }
+    }
+
     pub fn end(&self) -> Tick {
         self.time + self.length
     }
@@ -856,6 +874,9 @@ pub fn keyable_channels(scene: &Scene, id: u64) -> Vec<String> {
     }
     if let Some(piece) = scene.animation.rig.piece(id) {
         return crate::rig::channel_names(piece);
+    }
+    if scene.animation.actors.is_driven(id) {
+        return user_channel_names(scene, id);
     }
     let Some(item) = scene.item(id) else {
         return Vec::new();

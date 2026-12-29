@@ -238,7 +238,7 @@ pub(crate) struct Job {
     /// Render: what `render.finished` was when this frame's render began.
     started: Option<u64>,
     /// Playblast: the frame whose screenshot is on its way.
-    shot: Option<i64>,
+    pub(super) shot: Option<i64>,
     scale: f32,
     open: bool,
     samples: Option<u32>,
@@ -259,6 +259,8 @@ pub(crate) struct Job {
     pub(crate) aspect: Option<f32>,
     /// Playblast: the exact picture size written (before nothing else).
     pub(crate) target: Option<[u32; 2]>,
+    /// Playblast: the view it records, active or not (playblast_view.rs).
+    pub(crate) view: u32,
     /// Playblast: the view's camera to put back when the job ends.
     restore_camera: Option<crate::camera::Camera>,
     /// Playblast: keep the frames beside the movie.
@@ -287,7 +289,7 @@ impl Job {
 }
 
 /// A playblast screenshot's tag.
-struct PlayblastShot(i64);
+pub(super) struct PlayblastShot(pub(super) i64);
 
 /// A movie encode on its own thread: the movie and the encoder used.
 type Encoding = std::thread::JoinHandle<std::result::Result<(PathBuf, String), String>>;
@@ -663,6 +665,18 @@ impl Operandi {
         crate::render_ui::render_folder()
     }
 
+    /// The view the job records, checked before anything is written.
+    fn job_view(&self, request: &AnimRequest) -> std::result::Result<u32, String> {
+        let AnimRequest::Playblast { alpha, .. } = request else {
+            return Ok(self.active_view);
+        };
+        let view = self.playblast_view(*alpha)?;
+        if *alpha {
+            self.alpha_view_gpu(view)?;
+        }
+        Ok(view)
+    }
+
     fn start_job(&mut self, request: AnimRequest) {
         let (playblast, start, end, folder, name) = match &request {
             AnimRequest::Cancel => {
@@ -695,12 +709,13 @@ impl Operandi {
             self.status = "A render is already running".into();
             return;
         }
-        if matches!(request, AnimRequest::Playblast { alpha: true, .. })
-            && let Err(e) = self.alpha_view_gpu(self.active_view)
-        {
-            self.status = format!("Playblast: {e}");
-            return;
-        }
+        let view = match self.job_view(&request) {
+            Ok(view) => view,
+            Err(e) => {
+                self.status = format!("Playblast: {e}");
+                return;
+            }
+        };
         let folder = match self.job_folder(folder) {
             Ok(f) => f,
             Err(e) => {
@@ -733,6 +748,7 @@ impl Operandi {
             sequential: false,
             aspect: None,
             target: None,
+            view,
             restore_camera: None,
             keep: false,
             shot_size: None,
@@ -767,14 +783,13 @@ impl Operandi {
                 job.fps = fps / f64::from(step.max(1));
                 job.step = step.max(1);
                 job.burn_in = burn_in;
-                job.alpha = alpha.then_some(AlphaCapture {
-                    view: self.active_view,
-                    drawn: None,
-                });
+                job.alpha = alpha.then_some(AlphaCapture { view, drawn: None });
                 job.scale = scale;
                 job.open = open;
                 job.keep = keep;
-                if let Err(e) = self.prepare_playblast(&mut job, format, camera, size) {
+                if let Err(e) = self.with_playblast_view(view, |a| {
+                    a.prepare_playblast(&mut job, format, camera, size)
+                }) {
                     self.restore_job_view(&mut job);
                     self.status = format!("Playblast: {e}");
                     return;
@@ -939,14 +954,7 @@ impl Operandi {
     fn restore_job_view(&mut self, job: &mut Job) {
         let _ = self.editor.set_current_time(job.restore, false);
         if let Some(camera) = job.restore_camera.take() {
-            match &job.alpha {
-                Some(capture) if capture.view != self.active_view => {
-                    if let Some(saved) = self.cameras.get_mut(&capture.view) {
-                        *saved = camera;
-                    }
-                }
-                _ => self.camera = camera,
-            }
+            self.restore_playblast_camera(job.view, camera);
         }
         self.editor.anim.progress = None;
     }
@@ -1026,16 +1034,17 @@ impl Operandi {
         if let Some(frame) = job.shot {
             let picture = if let Some(capture) = &mut job.alpha {
                 let (image, rect, ppp) = self.playblast_view_picture(capture)?;
-                Some((std::sync::Arc::new(image), rect, ppp))
+                let frame = self.with_playblast_view(job.view, |a| a.camera_view_picture(rect));
+                Some((std::sync::Arc::new(image), rect, frame, ppp))
             } else {
+                let (rect, picture) = self.playblast_rects(job.view)?;
                 playblast_screenshot(ctx, frame)
-                    .map(|image| (image, self.viewport_rect, ctx.pixels_per_point()))
+                    .map(|image| (image, rect, picture, ctx.pixels_per_point()))
             };
-            if let Some((image, view, ppp)) = picture {
+            if let Some((image, view, picture, ppp)) = picture {
                 let path = job.path(job.next, frame);
                 let rect = job.aspect.map_or(view, |aspect| {
-                    let picture = self.camera_view_picture(view).unwrap_or(view);
-                    crate::camera_props_ui::frame_rect_for(picture, aspect)
+                    crate::camera_props_ui::frame_rect_for(picture.unwrap_or(view), aspect)
                 });
                 let size = save_view(
                     &image,
