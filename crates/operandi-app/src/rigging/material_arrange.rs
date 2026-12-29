@@ -37,7 +37,6 @@ impl Operandi {
         let state = &mut self.graph_window.level;
         let model = state.model(&level);
         let movable = || model.boxes.iter().filter(|b| b.movable);
-        // A group's two ends follow its nodes: alone they select nothing.
         let some = movable().any(|b| b.selected);
         let chosen: Vec<_> = movable().filter(|b| b.selected || !some).collect();
         if chosen.is_empty() {

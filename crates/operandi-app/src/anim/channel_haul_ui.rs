@@ -184,12 +184,13 @@ impl Operandi {
         match self.flat_value(ui, id, &shown, colour, why.as_deref(), (true, true)) {
             Flat::Drag {
                 dx,
+                snap,
                 started,
                 stopped,
                 cancel,
             } => {
                 let phase = DragPhase::of(started, stopped, cancel);
-                self.channel_value_drag(id, keys, true, (dx, phase))
+                self.channel_value_drag(id, keys, true, (dx, snap, phase))
             }
             Flat::Commit(text) => parse_number(&self.editor.scene, key, &text)
                 .map(|v| {

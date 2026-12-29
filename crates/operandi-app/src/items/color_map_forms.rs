@@ -91,9 +91,13 @@ impl Operandi {
                     .ui(ui, |ui| {
                         self.menu_owned_input = true;
                         let edit = (item.form)(ui, &mut self.vertex_maps.drafts.weight);
-                        if ui.button("OK").clicked() && self.run_color_edit(edit) {
+                        let form = format!("color {edit:?}");
+                        if ui.button("OK").clicked()
+                            && self.run_value_edit(&form, |app| app.run_color_edit(edit))
+                        {
                             ui.close();
                         }
+                        self.value_note(ui, &form);
                     });
                 r.on_hover_text(item.tip);
             }

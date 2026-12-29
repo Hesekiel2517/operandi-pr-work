@@ -306,6 +306,8 @@ fn case_16_apply_relative_morph_into_the_picked_absolute_morph() {
     let mut e = cube();
     new_morph(&mut e, "M", MorphKind::Relative);
     move_points(&mut e, &[6], [0., 0.25, 0.]);
+    // A holds every point only with nothing selected (NMS-05, NMS-15).
+    select_points(&mut e, &[]);
     new_morph(&mut e, "A", MorphKind::Absolute);
     e.dispatch(Command::ApplyMorph {
         source: "M".into(),
@@ -381,6 +383,8 @@ fn case_08_and_17_clear_removes_every_value() {
     let mut e = cube();
     new_morph(&mut e, "M", MorphKind::Relative);
     move_points(&mut e, &[6], [0., 0.25, 0.]);
+    // CUM-03: with nothing selected; vertex_map_clear.rs has the rest.
+    select_points(&mut e, &[]);
     command_exec::run(
         &mut e,
         "operandi.statistics.clear",

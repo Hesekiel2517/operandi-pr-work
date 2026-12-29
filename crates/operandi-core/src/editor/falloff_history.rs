@@ -64,7 +64,47 @@ pub(crate) struct FalloffEdit {
     tweak: Option<TweakState>,
 }
 
+/// The tool falloff a scene was left with. The falloff follows the person
+/// from scene to scene (document_state.rs), but a new or opened scene starts
+/// with none, and one with a saved Curve brings its own. Without this the
+/// scene left behind had lost its falloff on return (2026-12-29).
+#[derive(Clone, PartialEq)]
+pub(crate) struct FalloffLeft {
+    state: FalloffState,
+    weight_map: Option<String>,
+}
+
 impl Editor {
+    /// The falloff to leave with `scene`; one with a Curve is in the scene
+    /// already.
+    pub(crate) fn falloff_to_leave(&self, scene: &Scene) -> Option<Box<FalloffLeft>> {
+        (self.spatial_falloff.is_some() && scene.tool_curve_stack.is_none()).then(|| {
+            Box::new(FalloffLeft {
+                state: FalloffState::capture(self),
+                weight_map: self.selected_weight_map.clone(),
+            })
+        })
+    }
+
+    /// Before a new or opened scene takes this one's place on screen.
+    pub fn leave_falloff_with_scene(&mut self) {
+        self.history.falloff_left = self.falloff_to_leave(&self.scene);
+    }
+
+    /// Back in a scene: its own falloff, unless one followed the person here.
+    pub(crate) fn take_back_falloff(&mut self) {
+        let Some(left) = self.history.falloff_left.take() else {
+            return;
+        };
+        if self.spatial_falloff.is_some() {
+            return;
+        }
+        left.state.restore(self);
+        if self.selected_weight_map.is_none() {
+            self.selected_weight_map = left.weight_map;
+        }
+    }
+
     /// UIC-53. Keep one starting snapshot for a multi-field change or
     /// a held gesture. The caller that opens it owns its completion.
     pub fn begin_falloff_edit(&mut self) -> bool {
@@ -160,6 +200,9 @@ impl Editor {
     pub(super) fn dispatch_falloff_edit(&mut self, cmd: Command) -> Result<()> {
         let reweight =
             self.session.last_transform_step.is_some() && self.falloff_edit_changes_weights(&cmd);
+        // FSD-23: switching the falloff off leaves the mesh as it is.
+        let switched_off =
+            self.spatial_falloff.is_some() && matches!(&cmd, Command::SpatialFalloff(None));
         // Element picks are transform input, like picking the action center.
         let tracked = !matches!(&cmd, Command::FalloffElementPick(_));
         let started = tracked && self.begin_falloff_edit();
@@ -170,7 +213,9 @@ impl Editor {
         } else {
             self.dispatch_falloff(cmd)?;
         }
-        if reweight {
+        if switched_off {
+            self.end_transform_total();
+        } else if reweight {
             self.reapply_transform_falloff()?;
         }
         self.remember_tool_curves();
