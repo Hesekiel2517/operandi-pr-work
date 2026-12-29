@@ -1,5 +1,5 @@
 //! Boolean on Subdivision and Catmull-Clark polygons (BSM-Q01 in
-//! docs/questions/boolean-smoothed-cuts.md). A smoothed polygon next to a
+//! docs/questions/boolean-smoothed-cuts.md, BTY-83). A smoothed polygon next to a
 //! plain one isn't drawn joined to it, so a cut has to leave both sides of
 //! its edges the same kind.
 use crate::boolean::Gathered;
@@ -15,12 +15,13 @@ use std::collections::{BTreeSet, HashSet};
 pub(crate) enum Kinds {
     /// Every polygon keeps its own (the slicing tools that share the engine).
     Keep,
-    /// The result is all plain polygons: the `poly.boolean` command.
+    /// The result is all plain polygons: the `poly.boolean` command on a
+    /// plain target.
     Plain,
     /// Every polygon keeps its own (BTY-56, Union All), and smoothed ones with
     /// a notch are split so they don't fold over.
     Own,
-    /// The Mesh Stack step: with a smoothed polygon in the result, the plain
+    /// The Mesh Stack step, and the command on a smoothed target: with a smoothed polygon in the result, the plain
     /// ones become smoothed too, every edge fully creased. A creased polygon
     /// keeps its flat shape, and its edges follow the smoothed neighbour's.
     Join,
@@ -42,8 +43,20 @@ fn kind_of(mesh: &Mesh, f: usize) -> PolygonRepresentation {
     kinds.get(f).copied().unwrap_or_default()
 }
 
-/// Splits the polygons of `faces` that aren't convex and end up smoothed: a smoothed polygon is refined round its middle, which can lie
-/// outside a polygon with a notch, so the surface would fold over it or
+/// What the `poly.boolean` command does: a smoothed target stays smoothed
+/// (BTY-83), a plain one plain, whatever the driver is.
+pub(crate) fn command_kinds(g: &Gathered) -> Kinds {
+    let aside: HashSet<usize> = g.aside.iter().copied().collect();
+    let smoothed = |f: usize| !aside.contains(&f) && is_smoothed(kind_of(&g.combined, f));
+    if g.target.faces.iter().any(|&f| smoothed(f)) {
+        Kinds::Join
+    } else {
+        Kinds::Plain
+    }
+}
+
+/// Splits the polygons of `faces` that aren't convex and end up smoothed: a
+/// smoothed polygon is refined round its middle, which can lie outside a polygon with a notch, so the surface would fold over it or
 /// cover the hole that was cut.
 pub(crate) fn split_notched(
     faces: Vec<OutFace>,

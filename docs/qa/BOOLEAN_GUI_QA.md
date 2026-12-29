@@ -33,3 +33,7 @@ Use the QA build; your own scenes stay closed.
 9. **BOOL-G09 Selected polygons.** Two cubes in one mesh, a third mesh cutting
    into both. Select one polygon of one cube, then Subtract: only that cube is
    cut. Drop the selection and run it again: both are.
+10. **BOOL-G10 Subdivided mesh.** A cube smoothed with Shift+Tab and a plain
+    bar through it as the driver. Subtract with the command: the cube stays
+    round, the hole has flat walls, and there is no gap along its rim. Undo.
+    The same with Union: the bar's ends stay flat.
