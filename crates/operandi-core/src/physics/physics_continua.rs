@@ -27,6 +27,7 @@ use crate::physics_values::GivenValues;
 pub use crate::physics::physics_continua_presets::{
     CONTINUUM_PRESETS, ContinuumPreset, MaterialValues, continuum_preset,
 };
+pub use crate::physics_continua_melting::{ContinuumMelting, MeltingEdit};
 use crate::physics_items::PhysicsData;
 use crate::scene::{Item, Scene};
 
@@ -95,7 +96,8 @@ impl ContinuumKind {
         self.own_values().friction_angle
     }
     /// Whether it is a solid on the MPM solver (sand, snow, soil, jelly):
-    /// only those have a stiffness and a Poisson's ratio.
+    /// only those have a stiffness and a Poisson's ratio, and only those
+    /// can melt.
     pub fn is_mpm_solid(self) -> bool {
         matches!(
             self,
@@ -293,6 +295,10 @@ pub struct ContinuumSettings {
     /// native version 162); sand, snow, soil and slurry only.
     #[serde(skip_serializing_if = "GivenValues::is_empty")]
     pub values: GivenValues,
+    /// It melts when hot and sets when it cools
+    /// (`physics_continua_melting.rs`); MPM solids with the MLS method.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub melting: Option<ContinuumMelting>,
     /// Liquid: starts with its mesh full of liquid. Off, it starts empty
     /// and the mesh only sets the domain
     /// (`scene-features/liquid_take.feature`).
@@ -392,6 +398,7 @@ impl Default for ContinuumSettings {
             method: ContinuumMethod::Mls,
             iterations: DEFAULT_ITERATIONS,
             values: GivenValues::new(),
+            melting: None,
             fill_mesh: true,
             take_from: None,
             take_by: String::new(),
@@ -532,6 +539,11 @@ pub enum ContinuumEdit {
     Iterations(u32),
     /// A simulation value, or `None` to take it away.
     Value(String, Option<f64>),
+    /// Melting on (the default melting settings when it had none) or off
+    /// (its settings go), and one melting setting
+    /// (`physics_continua_melting.rs`).
+    Melts(bool),
+    Melting(MeltingEdit),
     /// Liquid: start with the mesh full.
     FillMesh(bool),
     /// Liquid: the item whose elements it takes in, or `None`.
@@ -624,6 +636,8 @@ impl ContinuumEdit {
             ContinuumEdit::Iterations(_) => "Iterations",
             ContinuumEdit::Preset(_) => "Material Preset",
             ContinuumEdit::Value(..) => "Material Value",
+            ContinuumEdit::Melts(_) => "Melts",
+            ContinuumEdit::Melting(m) => m.label(),
             ContinuumEdit::FillMesh(_) => "Fill Mesh",
             ContinuumEdit::TakeFrom(_) => "Take In From",
             ContinuumEdit::TakeBy(_) => "Take In by Value",
@@ -693,6 +707,7 @@ impl ContinuumEdit {
                 Err(format!("Iterations must be between 1 and {MAX_ITERATIONS}"))
             }
             ContinuumEdit::Value(name, v) => crate::physics_values::check(name, *v),
+            ContinuumEdit::Melting(m) => m.check(),
             // A value rules set, as Emit From Elements reads.
             ContinuumEdit::TakeBy(name) if !name.is_empty() => {
                 crate::physics_values::check(name, None)
@@ -749,6 +764,10 @@ impl ContinuumEdit {
             ContinuumEdit::Iterations(v) => c.iterations = *v,
             ContinuumEdit::Preset(p) => p.apply(c),
             ContinuumEdit::Value(name, v) => crate::physics_values::set(&mut c.values, name, *v),
+            ContinuumEdit::Melts(on) => {
+                c.melting = on.then(|| c.melting.unwrap_or_default());
+            }
+            ContinuumEdit::Melting(m) => m.apply(c.melting.get_or_insert_with(Default::default)),
             ContinuumEdit::FillMesh(v) => c.fill_mesh = *v,
             ContinuumEdit::TakeFrom(v) => c.take_from = *v,
             ContinuumEdit::TakeBy(v) => c.take_by = v.clone(),

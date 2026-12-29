@@ -98,6 +98,7 @@ pub fn body(id: u64, kind: BodyKind, position: Vec3) -> BodyDesc {
         angular_damping: 0.0,
         gravity_scale: 1.0,
         reshape: None,
+        temperature: 0.0,
     }
 }
 

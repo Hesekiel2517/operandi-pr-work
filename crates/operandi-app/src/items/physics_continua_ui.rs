@@ -77,6 +77,9 @@ impl Operandi {
         crate::form::rows::section(ui, "Material Values", false, |ui| {
             material_value_rows(ui, &mut next);
         });
+        crate::form::rows::section(ui, "Melting", false, |ui| {
+            super::physics_continua_melting_ui::melting_rows(ui, &mut next);
+        });
         crate::form::rows::section(ui, "Domain", false, |ui| {
             domain_rows(ui, &mut next, bounds, &light);
         });
@@ -893,7 +896,11 @@ pub(crate) fn continuum_change(
             .then(|| ContinuumEdit::Value(SLEEP.into(), new.values.get(SLEEP).copied())),
         super::physics_color_by_ui::change(&old.color_by, &new.color_by).map(ContinuumEdit::Color),
     ];
-    edits.into_iter().flatten().next()
+    edits
+        .into_iter()
+        .flatten()
+        .next()
+        .or_else(|| super::physics_continua_melting_ui::melting_change(old, new))
 }
 
 #[cfg(test)]
