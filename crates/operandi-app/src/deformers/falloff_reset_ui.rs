@@ -2,26 +2,13 @@
 //! Tool Attributes) resets the tool only and leaves the falloff alone
 //! (FRS-01, the maintainer, 2026-12-29).
 use super::falloff_panel::{FalloffFields, FalloffP, section_name};
-use crate::command_handlers::{Commands, on_words};
 use crate::unavailable::Gate;
 use crate::*;
-use operandi_core::command_runtime::CommandState;
 
 const COMMAND: &str = "Reset Falloff";
 const TIP: &str =
     "Back to the starting settings, fitted to the selection again; the tool stays as it is";
 const INVERT: &str = "Invert has no settings to reset";
-
-pub(crate) fn register(r: &mut Commands) {
-    on_words(r, &[COMMAND], |a, c| match layer_word(c.rest) {
-        Some(layer) => a.reset_falloff_layer(layer),
-        None => a.status = "Use Reset Falloff [number], 1 for the first falloff".into(),
-    });
-    r.answer(COMMAND, |a, c| {
-        CommandState::unless(a.reset_falloff_why(layer_word(c.rest).unwrap_or(0)))
-    })
-    .unwrap_or_else(|e| panic!("{e}"));
-}
 
 /// The layer a command line names, counted from 1 there and from 0 here.
 fn layer_word(rest: &str) -> Option<usize> {
@@ -34,6 +21,19 @@ fn layer_word(rest: &str) -> Option<usize> {
 }
 
 impl Operandi {
+    /// The command `Reset Falloff [layer]`, with `rest` its words.
+    pub(crate) fn reset_falloff_line(&mut self, rest: &str) {
+        match layer_word(rest) {
+            Some(layer) => self.reset_falloff_layer(layer),
+            None => self.status = "Use Reset Falloff [number], 1 for the first falloff".into(),
+        }
+    }
+
+    /// Why that line can't run now, if it can't.
+    pub(crate) fn reset_falloff_line_why(&self, rest: &str) -> Option<&'static str> {
+        self.reset_falloff_why(layer_word(rest).unwrap_or(0))
+    }
+
     /// Why falloff `layer` can't be reset now, if it can't.
     fn reset_falloff_why(&self, layer: usize) -> Option<&'static str> {
         let live = self.editor.session.live.as_ref();

@@ -22,6 +22,7 @@ pub(crate) mod command_registry_tests;
 pub(crate) mod default_key_commands;
 #[cfg(test)]
 pub(crate) mod doors_tests;
+pub(crate) mod falloff_reset_command;
 #[cfg(test)]
 pub(crate) mod field_sweep_tests;
 #[cfg(test)]
