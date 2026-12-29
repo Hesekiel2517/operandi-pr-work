@@ -253,6 +253,27 @@ impl StormView {
         }
     }
 
+    /// Take in a picture that came (see [`Self::take_picture`]). Returns how
+    /// soon to look again.
+    fn look_for_picture(
+        &mut self,
+        now: Instant,
+        camera: (LiveView, bool, f32),
+        own_sky: bool,
+    ) -> Option<Duration> {
+        if let Some(session) = &self.session
+            && let Some(frame) = session.try_lock().ok().and_then(|s| s.take_frame())
+        {
+            self.last_activity = now;
+            self.take_picture(frame, camera, own_sky);
+        }
+        if self.baking.load(Ordering::Relaxed) {
+            self.last_activity = now;
+        }
+        self.poses.update();
+        self.look_again(now)
+    }
+
     /// How soon to look for a picture again: they come in on their own
     /// while the renderer starts and for a while after each change or
     /// picture (textures loading bring more), then the view rests.
@@ -689,17 +710,7 @@ impl Operandi {
                 }
             }
         }
-        if let Some(session) = &v.session
-            && let Some(frame) = session.try_lock().ok().and_then(|s| s.take_frame())
-        {
-            v.last_activity = now;
-            v.take_picture(frame, live_view(&camera, r, pixels), own_sky);
-        }
-        if v.baking.load(Ordering::Relaxed) {
-            v.last_activity = now;
-        }
-        v.poses.update();
-        if let Some(soon) = v.look_again(now) {
+        if let Some(soon) = v.look_for_picture(now, live_view(&camera, r, pixels), own_sky) {
             ctx.request_repaint_after(soon);
         }
         v.picture.clone()
