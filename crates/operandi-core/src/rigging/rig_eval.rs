@@ -839,11 +839,22 @@ fn channels_stage(scene: &Scene, broken: &BTreeSet<u64>) -> ChannelsStage {
     (Some(working), driven, outputs)
 }
 
+/// What a wired input reads while the rig is worked out. `None` when it
+/// comes from a modifier that gives no value (it is off, on a loop, or
+/// divides by zero): the reader then does as if the wire weren't there, so
+/// every channel and input that modifier feeds keeps its own value (NG-24).
+fn wired_value(scene: &Scene, key: &ChannelKey) -> Option<f64> {
+    if crate::rig::is_modifier_output(scene, key) {
+        return scene.animation.rig.outputs.get(&key.item).copied();
+    }
+    crate::animation::read(scene, key)
+}
+
 /// A channel piece's output value from `scene` (inputs already driven).
 fn channel_value(scene: &Scene, p: &Piece) -> Option<f64> {
     match p.kind.as_str() {
         "link" => {
-            let v = crate::animation::read(scene, inputs(p).first()?)?;
+            let v = wired_value(scene, inputs(p).first()?)?;
             match (p.names.get("mode").map(String::as_str), &p.curve) {
                 // RG-52: through the relationship curve (driver value on
                 // the horizontal axis).
@@ -861,7 +872,7 @@ fn channel_value(scene: &Scene, p: &Piece) -> Option<f64> {
                 inputs
                     .iter()
                     .find(|(n, _)| n == name)
-                    .and_then(|(_, k)| crate::animation::read(scene, k))
+                    .and_then(|(_, k)| wired_value(scene, k))
             };
             crate::rig::modifier_value(p, &value, scene).filter(|v| v.is_finite())
         }

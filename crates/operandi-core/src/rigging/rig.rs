@@ -378,8 +378,12 @@ pub const OUT: &str = "out";
 
 /// Whether `key` is a modifier's own output.
 pub fn is_modifier_output(scene: &crate::Scene, key: &crate::animation::ChannelKey) -> bool {
-    let piece = scene.animation.rig.piece(key.item);
-    key.channel == OUT && piece.is_some_and(|p| modifier(&p.kind).is_some())
+    key.channel == OUT
+        && scene
+            .animation
+            .rig
+            .piece(key.item)
+            .is_some_and(|p| modifier(&p.kind).is_some())
 }
 
 /// Whether a scene uses what came with chained nodes: a modifier's or
@@ -396,8 +400,16 @@ pub(crate) fn has_node_chains(scene: &crate::Scene) -> bool {
         KINDS.contains(&p.kind.as_str())
             || (modifier(&p.kind).is_some()
                 && (p.values.keys().any(|v| v == "a" || v == "b")
-                    || modifier_inputs(p).iter().any(|(_, k)| k.channel == OUT)))
-            || (p.kind == "link" && p.names.get("driver").is_some_and(|d| d == OUT))
+                    || modifier_inputs(p)
+                        .iter()
+                        .any(|(_, k)| is_modifier_output(scene, k))))
+            || (p.kind == "link"
+                && p.targets
+                    .first()
+                    .zip(p.names.get("driver"))
+                    .is_some_and(|(&i, c)| {
+                        is_modifier_output(scene, &crate::animation::ChannelKey::new(i, c))
+                    }))
     })
 }
 

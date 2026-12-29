@@ -10,6 +10,8 @@
 //!
 //! They work on value types only (NG-21): every input and the output is a
 //! `number`. A truth value is a number too: 0 is false, anything else true.
+//! A point is three of them named like an item's parts (`A.X`, `A.Y`, `A.Z`),
+//! so one wire can carry it whole later (NG-27).
 //! A node with no MaterialX counterpart (Logic...) isn't offered on materials.
 
 use super::graph_types::PortType;
@@ -164,21 +166,21 @@ pub const SET: &[ValueNode] = &[
         name: "Measure Distance",
         about: "Out is the distance between point A and point B, each given as X, Y and Z.",
         inputs: &[
-            num("AX", Some("ax")),
-            num("AY", Some("ay")),
-            num("AZ", Some("az")),
-            num("BX", Some("bx")),
-            num("BY", Some("by")),
-            num("BZ", Some("bz")),
+            num("A.X", Some("a.X")),
+            num("A.Y", Some("a.Y")),
+            num("A.Z", Some("a.Z")),
+            num("B.X", Some("b.X")),
+            num("B.Y", Some("b.Y")),
+            num("B.Z", Some("b.Z")),
         ],
         more: MoreInputs::None,
         settings: &[
-            set("ax", 0.),
-            set("ay", 0.),
-            set("az", 0.),
-            set("bx", 0.),
-            set("by", 0.),
-            set("bz", 0.),
+            set("a.X", 0.),
+            set("a.Y", 0.),
+            set("a.Z", 0.),
+            set("b.X", 0.),
+            set("b.Y", 0.),
+            set("b.Z", 0.),
         ],
         materialx: None,
     },
@@ -331,7 +333,8 @@ pub fn default_setting(id: &str, setting: &str) -> Option<f64> {
 /// What a value node reads while it's evaluated. Each domain fills it from
 /// its own storage.
 pub struct Eval<'a> {
-    /// A wired input's value; `None` while unwired.
+    /// A wired input's value; `None` while unwired, or when what it is wired
+    /// to gives none.
     pub input: &'a dyn Fn(&str) -> Option<f64>,
     /// A stored number setting (`blend`, `min`...), its default when unset.
     pub setting: &'a dyn Fn(&str) -> f64,
@@ -345,7 +348,7 @@ pub struct Eval<'a> {
 }
 
 /// The node's output from its inputs (NG-253; RG-60..62). Unwired inputs
-/// read their setting, or 0.
+/// read their setting, or 0. `None` when the node gives no value.
 pub fn evaluate(id: &str, ev: &Eval) -> Option<f64> {
     let node = get(id)?;
     let read = |name: &str| -> f64 {
@@ -377,7 +380,8 @@ pub fn evaluate(id: &str, ev: &Eval) -> Option<f64> {
         "mathMulti" => {
             let mut names: Vec<&String> = ev.wired.iter().collect();
             names.sort();
-            let values: Vec<f64> = names.iter().map(|n| read(n)).collect();
+            // One whose source gives no value isn't counted, like an unwired one.
+            let values: Vec<f64> = names.iter().filter_map(|n| (ev.input)(n)).collect();
             combine(operation(id, ev.op)?.name, &values)
         }
         "logic" => {
@@ -390,7 +394,7 @@ pub fn evaluate(id: &str, ev: &Eval) -> Option<f64> {
         }
         "measureDistance" => ["X", "Y", "Z"]
             .iter()
-            .map(|c| read(&format!("A{c}")) - read(&format!("B{c}")))
+            .map(|c| read(&format!("A.{c}")) - read(&format!("B.{c}")))
             .fold(0., f64::hypot),
         "random" => {
             let (lo, hi) = (read("Min"), read("Max"));
@@ -404,7 +408,11 @@ pub fn evaluate(id: &str, ev: &Eval) -> Option<f64> {
             let index = read("Index").round().max(0.) as usize;
             let mut names: Vec<&String> = ev.wired.iter().filter(|n| *n != "Index").collect();
             names.sort();
-            names.get(index).map_or(0., |n| read(n))
+            match names.get(index) {
+                // The choice's source may give no value: then Switch gives none.
+                Some(n) => (ev.input)(n)?,
+                None => 0.,
+            }
         }
         "expression" => (ev.expression)(),
         _ => return None,

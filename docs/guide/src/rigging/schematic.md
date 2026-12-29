@@ -82,18 +82,19 @@ A scene with a rig but no workspace yet shows everything on one page called **Wo
 - Drag items from the **Items** list onto the page: each one not on the page yet comes in where you let go. Several items line up evenly across the flow: one below another when the flow runs left to right, side by side when it runs downward. On an empty Schematic, with no rig page yet, the drop makes a page named **Workspace** to hold them; dropping a channel does the same.
 - Drag a channel's label from the **Properties** panel onto the page: its item comes onto the page where you let go (or stays where it is), with that channel as an **output**, ready to wire. Let go on the left half of the item's own node (the top half when the flow runs downward) to add it as an **input** instead. Drag one of several selected labels to bring them all. A channel an item node shows is the same on every page.
 - **Add ▾** puts a modifier (Expression, Linear Blend, Math and so on) on the page. You can add it with nothing selected. Drag between ports to wire it when you're ready.
-- The modifiers are the **Value** nodes: Expression, Linear Blend, Math, Math Multi, Logic, Clamp, Switch, Measure Distance and Random. Point at one in the menu to see what it computes. They're one shared set: other node graphs offer the same nodes with the same names, inputs and settings, so a Math or Clamp works the same wherever you meet it.
+- The modifiers are the **Value** nodes: Expression, Linear Blend, Math, Math Multi, Logic, Clamp, Switch, Measure Distance and Random. Point at one in the menu to see what it computes. They're one shared set: other node graphs offer the ones they can use with the same names, inputs and settings, so a Math or Clamp works the same wherever you meet it.
   - **Math** combines A and B by one operation (add, subtract, multiply, divide, min, max or power); right-click it to pick the operation.
   - **Math Multi** does the same with as many inputs as you wire, and can average them. Once every input is wired it offers one more.
   - **Logic** compares A with B (equal, not equal, greater than, greater than or equal, less than, less than or equal) or combines them (and, or: any number but 0 counts as true). It gives its **True** value when that holds and its **False** value when it doesn't: 1 and 0 until you change them. Right-click it to pick the operation.
   - **Clamp** holds A between Min and Max (0 and 1 until you change them or wire them).
   - **Linear Blend** goes from A to B as Blend goes from 0 to 1.
   - **Switch** gives the input Index picks among its other wired inputs, in name order, counting from 0. Once every input is wired it offers one more.
-  - **Measure Distance** gives the distance between two points: wire one item's World Position to AX, AY and AZ and the other's to BX, BY and BZ. An end you don't wire is the world's origin.
+  - **Measure Distance** gives the distance between two points: wire one item's World Position to A.X, A.Y and A.Z and the other's to B.X, B.Y and B.Z. An end you don't wire is the world's origin.
   - **Random** gives a number from Min up to Max. The same **Seed** always gives the same number, so the scene looks the same every time you open it.
   - **Expression** computes a formula of its inputs (see below).
 - Modifiers feed each other: drag from one's **Out** to another's input. One Out can also drive any number of channels: drag another wire from it. A wire that would close a loop is refused.
-- An input you don't wire has a value of its own. Select the modifier and set A, B, Min and so on in **Properties**.
+- An input you don't wire has a value of its own. Select the modifier and set A, B, Min and so on in **Properties**. The exceptions are the choices of Switch and the inputs of Math Multi: those only count once they're wired.
+- When a node gives no value, because it's turned off or divides by zero, everything it feeds goes back to its own value, as if the wire weren't there.
 - A new rig piece that touches an item on the page shows up beside that item.
 
 Added nodes land in the middle of the view, laid out together, and a line at the bottom of the page says what was added. Nodes already on the page aren't added twice.

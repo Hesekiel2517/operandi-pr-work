@@ -15,6 +15,12 @@
   runs in dependency order and refuses loops. New kinds are
   `value_nodes.rs` entries without a MaterialX node, so materials don't
   offer them. Saved scenes: `node_chains.feature`.
+- A modifier that gives no value (off, on a loop, dividing by zero) leaves
+  every target at its own value, the first and the linked ones alike
+  (`rig_eval::wired_value`).
+- Points have an input per part, named like an item's (`A.X`), so a whole
+  `pos` can take one wire later. `operandi.graph.query` leaves out the
+  input a Switch or Math Multi offers for one more (`is_offer`, NG-26).
 - Driven Visible turns the evaluated copy's eye (`follow_driven_visible`),
   which renders, exports and picking read; the document's eye stays.
 - Tests: `rig_logic.rs`, `value_nodes.rs`. Open: RLN-Q01 to RLN-Q04.

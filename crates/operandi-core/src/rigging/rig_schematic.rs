@@ -102,6 +102,17 @@ fn next_choice(shown: &[String], wired: &[String]) -> Option<String> {
     names.find(|n| !shown.contains(n))
 }
 
+/// Whether input `port` of node `n` is only the offer of one more input
+/// ([`next_choice`]), not one the node has (NG-26).
+pub fn is_offer(scene: &Scene, n: &Node, port: &str) -> bool {
+    let piece = scene.animation.rig.piece(n.id).filter(|_| n.piece);
+    piece.is_some_and(|p| {
+        rig::modifier(&p.kind).is_some_and(|kind| {
+            kind.more == MoreInputs::Choices && kind.inputs.iter().all(|i| i.name != port)
+        }) && !p.names.contains_key(&format!("in.{port}"))
+    })
+}
+
 /// What a piece reads: (input port, item, item port).
 fn piece_inputs(p: &Piece) -> Vec<(String, u64, String)> {
     match p.kind.as_str() {

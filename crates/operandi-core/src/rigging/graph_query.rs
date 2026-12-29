@@ -168,13 +168,16 @@ fn node_json(e: &Editor, ctx: &Ports<'_>, n: &Node, layout: Option<Value>) -> Va
     let ports = |list: &[String], d: Direction| -> Vec<Value> {
         list.iter().map(|p| port_json(e, ctx, n, p, d)).collect()
     };
+    // The offer of one more input isn't a port yet (NG-26).
+    let real = |p: &&String| !rig_schematic::is_offer(&e.scene, n, p);
+    let inputs: Vec<String> = n.inputs.iter().filter(real).cloned().collect();
     let mut v = json!({
         "key": n.key,
         "kind": kind_of(n),
         "name": n.label,
         "target": n.key,
         "state": if n.broken { vec!["broken"] } else { vec!["enabled"] },
-        "inputs": ports(&n.inputs, Direction::Input),
+        "inputs": ports(&inputs, Direction::Input),
         "outputs": ports(&n.outputs, Direction::Output),
         "parent": parent_json(e, &n.key),
     });

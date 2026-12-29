@@ -331,7 +331,7 @@ fn distance_and_random() {
         connect(
             &mut e,
             &format!("item:{a}.world.pos.{axis}"),
-            &format!("piece:{distance}.A{axis}"),
+            &format!("piece:{distance}.A.{axis}"),
         );
     }
     connect(
@@ -413,4 +413,126 @@ fn the_rig_query_gives_every_nodes_own_value() {
         all.iter().find(|p| p["id"] == id).unwrap()["value"].as_f64()
     };
     assert_eq!((value(logic), value(next)), (Some(1.), Some(5.)));
+}
+
+/// Math `node` drives `pos.X` of two items whose own `pos.X` is 3: the first
+/// as its own channel, the second through a link.
+fn two_targets() -> (Editor, u64, [u64; 2]) {
+    let mut e = Editor::default();
+    let math = node(&mut e, "math");
+    set(&mut e, &format!("piece:{math}.A"), 5.);
+    let targets = [(); 2].map(|()| {
+        let i = item(&mut e);
+        e.scene.item_mut(i).unwrap().transform.translation.x = 3.;
+        connect(
+            &mut e,
+            &format!("piece:{math}.out"),
+            &format!("item:{i}.pos.X"),
+        );
+        i
+    });
+    (e, math, targets)
+}
+
+fn enable(e: &mut Editor, piece: u64, on: bool) {
+    let on = u8::from(on);
+    ok(
+        e,
+        &format!("operandi.rig.set piece:{piece} channel:enable value:{on}"),
+    );
+}
+
+#[test]
+fn a_node_without_a_value_leaves_every_target_its_own() {
+    let (mut e, math, targets) = two_targets();
+    let both = |e: &Editor| targets.map(|i| shown(e, i, "pos.X"));
+    assert_eq!(both(&e), [5., 5.]);
+    enable(&mut e, math, false);
+    assert_eq!(both(&e), [3., 3.], "turned off");
+    enable(&mut e, math, true);
+    assert_eq!(both(&e), [5., 5.]);
+    ok(
+        &mut e,
+        &format!("operandi.rig.modifierSet piece:{math} op:divide"),
+    );
+    assert_eq!(both(&e), [3., 3.], "5 / 0");
+}
+
+#[test]
+fn an_input_fed_by_a_node_without_a_value_reads_its_own() {
+    let (mut e, math, _) = two_targets();
+    let (plus, multi, switch) = (
+        node(&mut e, "math"),
+        node(&mut e, "mathMulti"),
+        node(&mut e, "switch"),
+    );
+    set(&mut e, &format!("piece:{plus}.A"), 10.);
+    set(&mut e, &format!("piece:{plus}.B"), 1.);
+    ok(
+        &mut e,
+        &format!("operandi.rig.modifierSet piece:{multi} op:multiply"),
+    );
+    let source = item(&mut e);
+    e.scene.item_mut(source).unwrap().transform.translation.x = 4.;
+    connect(
+        &mut e,
+        &format!("item:{source}.pos.X"),
+        &format!("piece:{multi}.B"),
+    );
+    let outs = [plus, multi, switch].map(|n| {
+        connect(
+            &mut e,
+            &format!("piece:{math}.out"),
+            &format!("piece:{n}.A"),
+        );
+        let i = item(&mut e);
+        e.scene.item_mut(i).unwrap().transform.translation.y = 7.;
+        connect(
+            &mut e,
+            &format!("piece:{n}.out"),
+            &format!("item:{i}.pos.Y"),
+        );
+        i
+    });
+    let all = |e: &Editor| outs.map(|i| shown(e, i, "pos.Y"));
+    assert_eq!(all(&e), [6., 20., 5.]);
+    enable(&mut e, math, false);
+    // Math reads its own A, Math Multi leaves the input out, and Switch has
+    // nothing to pass on.
+    assert_eq!(all(&e), [11., 4., 7.]);
+}
+
+#[test]
+fn the_offer_of_one_more_input_is_no_port_in_queries() {
+    let mut e = Editor::default();
+    let source = item(&mut e);
+    let multi = node(&mut e, "mathMulti");
+    let ports = |e: &mut Editor| {
+        let answer = ok(e, "operandi.graph.query").expect("an answer");
+        let q: Value = serde_json::from_str(&answer).unwrap();
+        let nodes = q["nodes"].as_array().unwrap().clone();
+        let n = nodes
+            .iter()
+            .find(|n| n["key"] == format!("piece:{multi}"))
+            .unwrap();
+        let inputs = n["inputs"].as_array().unwrap();
+        let names = inputs.iter().map(|p| p["name"].as_str().unwrap());
+        names.map(String::from).collect::<Vec<_>>()
+    };
+    assert_eq!(ports(&mut e), ["A", "B"]);
+    for port in ["A", "B"] {
+        connect(
+            &mut e,
+            &format!("item:{source}.pos.X"),
+            &format!("piece:{multi}.{port}"),
+        );
+    }
+    // The canvas offers C now; the query lists it once it's wired.
+    assert_eq!(ports(&mut e), ["A", "B"]);
+    connect(
+        &mut e,
+        &format!("item:{source}.pos.X"),
+        &format!("piece:{multi}.C"),
+    );
+    assert_eq!(ports(&mut e), ["A", "B", "C"]);
 }
