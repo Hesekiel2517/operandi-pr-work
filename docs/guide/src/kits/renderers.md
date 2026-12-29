@@ -300,6 +300,29 @@ values it takes, never how the value travels.
 The 3D view's Viewport Properties shows the same settings on one page while
 the view draws with your renderer.
 
+### Open your tab from a button
+
+`operandi.render.showItem` selects the Render item and shows it in
+Properties, opening the **Shader Tree** and **Properties** if they are
+closed or behind another panel. Give it one of your tabs to land there.
+Any [button, menu entry or key](forms-and-keys.md) of your kit can run it,
+and so can its Python:
+
+```python
+operandi.run("operandi.render.showItem", tab="Kernel")
+```
+
+- Use the name Properties shows: `Kernel`, or `Dots Preview` when your tab
+  got your renderer's name in front. Capitals don't matter. Without `tab`
+  it only selects the Render item.
+- Your tabs are there only while the scene renders with your renderer.
+  Otherwise the button is greyed out and its tooltip says which tabs there
+  are, and `operandi.run` raises an error with the same words. The command
+  never changes the renderer: to switch as well, run
+  `operandi.render.renderer name:<id>` first.
+- It isn't an undo step. `operandi.shader_selection()["render"]` tells
+  whether the Render item is selected.
+
 ### Show a tint as one colour field
 
 For a linear RGB colour between 0 and 1, list three consecutive `float`
@@ -559,6 +582,7 @@ or is turned off. Turn the kit on, or pick another renderer."
 | `operandi.render.snapshot path:<folder> [frame:<n>]` | Writes the snapshot the scene's renderer would read, without rendering. Needs a render camera. Works headless and over the MCP bridge. |
 | `operandi.view.hydra on:true renderer:<id>` | Draws the active view live with a `live = true` renderer (`on:false` goes back to the shading style; bare toggles). |
 | `operandi.render.rendererSetting key:<key> value:<value>` | Sets one of the scene renderer's own settings (one undo step), or those of `renderer:<id>`. Without `value` it lists them as JSON (key, label, type, default, value), or with `key` reads that one. |
+| `operandi.render.showItem [tab:<name>]` | Selects the Render item and shows it in Properties, on that tab. See [Open your tab from a button](#open-your-tab-from-a-button). |
 
 `operandi.render.snapshot` is the kit author's best friend: write
 snapshots of real scenes and develop your reader against them without

@@ -54,3 +54,9 @@ kit lives in `examples/kits/snapshot_preview`.
 14. With **Dots** picked, **Maximum Quality** is greyed and its tooltip says
     "Not used by Dots"; after F9 the Render window's Statistics has no
     Samples row. Pick Cycles: the row is live again with its old value.
+15. With **Snapshot Preview** picked, bring the **Items** list to the front
+    and select a mesh. Run `operandi.render.showItem tab:Quality` in the
+    command line: the Shader Tree comes to the front with the top row
+    selected, and Properties shows the **Quality** tab. Pick Cycles and run
+    it again: the status line says there is no such tab and lists the ones
+    there are.
