@@ -625,7 +625,9 @@ showing its key. Nothing else.
   bar. The title is the command's name, as in the menu, without the "…"
   [ref]. It's sized to fit its content exactly: no resize, no scrolling,
   no empty space below the last row [ref]. It opens centred over the main
-  window [OP].
+  window [OP]. Only when the content is taller than the main window does the
+  form scroll, with a scroll bar left of the divider; the title and the
+  buttons stay in view (#2871) [OP].
 - **UIC-82** Inside there is **only** the form and the button column. No
   heading, no description paragraph, no icon, no group boxes, no
   bottom button bar. Help for a field goes in its tooltip (UIC-04). [ref]
