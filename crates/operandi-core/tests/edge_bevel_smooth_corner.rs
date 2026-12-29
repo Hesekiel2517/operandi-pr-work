@@ -517,8 +517,9 @@ fn outline_edges() -> Vec<(u32, u32)> {
 /// point stays on it as measured (EB-CB-02, EBF-02).
 #[test]
 fn a_split_that_folds_nothing_keeps_its_point_on_the_edge() {
-    // From 94 degrees off the bottom side to 160.
-    for far in [[-0.4, 1.6], [-0.9, 0.95], [-1.4, 0.7]].map(DVec2::from) {
+    // Exactly in line with the left side, then up to 160 degrees off the
+    // bottom one.
+    for far in [[-0.3, 1.6], [-0.4, 1.6], [-0.9, 0.95], [-1.4, 0.7]].map(DVec2::from) {
         // The hole's corner 7 to the top's corner 3, here at `far`.
         let mut m = outline(DVec2::new(1., 1.), false, 0.);
         m.vertices[3] = DVec3::new(far.x, 1., far.y);

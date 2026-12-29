@@ -1998,7 +1998,7 @@ impl<'a> Strips<'a> {
         let (ua, ub, us) = (toward(a), toward(b), toward(s));
         let folds = [ua.cross(normal), normal.cross(ub)]
             .iter()
-            .any(|into| us.dot(*into) < LEAST_CLEAR);
+            .any(|into| us.dot(*into) < -LEAST_FOLD);
         if !folds && !self.split_changes_nothing(v) {
             return None;
         }
@@ -5084,10 +5084,11 @@ fn corner_patch_wrapped(
     Ok(())
 }
 
-/// How far to a strip's own side of its edge an unselected edge must lead
-/// (as the sine of the angle between them) for a point on it to leave the
-/// strip any width.
-const LEAST_CLEAR: f64 = 1e-6;
+/// How far to the wrong side of a strip's edge an unselected edge must lead
+/// (as the sine of the angle between them) for a point on it to fold the
+/// strip. Exactly in line leaves the strip no width, but folds nothing, and
+/// stays as it is (EBF-05).
+const LEAST_FOLD: f64 = 1e-6;
 
 /// How far (as the sine of the angle between its two sides) an edge must
 /// fold to count as bending out or in.

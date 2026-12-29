@@ -17,7 +17,8 @@
   whole side has, the round of EBF-01 where three strips meet and one point
   where two do. The unselected edge ends at the round's point nearest to its
   own direction, which can't be measured. Everywhere else the point slides as
-  measured.
+  measured, also exactly in line with an outline edge, where one strip has no
+  width at the corner but doesn't fold (EBF-05).
 - **EBK-Q02 (open).** Corners where some strips bend out and others in. The
   rule is measured (EBK-14, EBK-17), but Default fills that corner with its
   own even grid on purpose. Left as it was in every style.
