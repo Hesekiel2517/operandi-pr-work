@@ -500,7 +500,7 @@ impl Operandi {
             ) {
                 Ok(index) => {
                     let (preset, label) = Preset::CHOICES[index];
-                    preset.apply(&mut self.display.settings);
+                    self.apply_lux_options(preset);
                     Ok(format!("Viewport preset: {label}"))
                 }
                 Err(error) => Err(error),

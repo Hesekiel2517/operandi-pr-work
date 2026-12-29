@@ -30,7 +30,8 @@ that changes Cycles. The view shows a note while it waits.
 
 The first picture is coarse. It sharpens as Cycles gathers samples. Mesh
 wire uses the **Active Meshes** and **Inactive Meshes** settings in
-**Viewport Properties**, including wire colours and opacity. The view
+**Viewport Properties**, including wire colours and opacity. Meshes in
+the **Wireframe** style are rendered too, with their wire drawn over them. The view
 also follows **Show Wireframe in Item Mode** and **Fade Wireframe on Small
 Polygons**. The grid and depth-tested overlays use the shaded viewport's
 occlusion. Selection outlines and tool handles appear over the settled picture.

@@ -274,3 +274,72 @@ fn shot_renders_enter_each_shot_and_name_files_from_the_template() {
     assert_eq!(a.editor.history.undo.len(), steps);
     let _ = std::fs::remove_dir_all(folder);
 }
+
+/// What `noting` rendered, in order.
+static PICTURES: std::sync::Mutex<Vec<f32>> = std::sync::Mutex::new(Vec::new());
+
+/// `fake`, noting each picture's value.
+fn noting(
+    meshes: &[RenderMesh],
+    s: &Settings,
+    base: Option<Vec<f32>>,
+    control: &RenderControl,
+) -> operandi_core::Result<Image> {
+    let image = fake(meshes, s, base, control)?;
+    PICTURES.lock().unwrap().push(image.rgba[0].round());
+    Ok(image)
+}
+
+/// Each shot renders with the action it picks, on every frame, and
+/// afterwards the actor plays what it played.
+#[test]
+fn shot_renders_play_each_shots_action() {
+    let (mut a, ctx, folder) = app("shot-actions");
+    a.render.set_renderer(noting, folder.join("cache"));
+    let id = a.editor.scene.active().unwrap().id;
+    let actor = a.editor.new_actor("Robot", &[id], &[]).unwrap();
+    let mut actions = Vec::new();
+    for (name, x) in [("Walk", 1), ("Wave", -2), ("Idle", 5)] {
+        actions.push(a.editor.new_action(name, false).unwrap());
+        for (frame, x) in [(1, x), (2, 2 * x)] {
+            for line in [
+                format!("operandi.time.set frame:{frame}"),
+                format!("transform.channel name:pos.X value:{x} item:{id}"),
+                format!("operandi.key.set channels:{id}:pos.X"),
+            ] {
+                a.execute(&line);
+                assert_eq!(a.last_failure, None, "{line}: {}", a.status);
+            }
+        }
+    }
+    let out = folder.join("out");
+    for line in [
+        "operandi.shot.add code:SH010 frames:1-2".to_owned(),
+        "operandi.shot.set shot:SH010 actor:Robot action:Walk".into(),
+        "operandi.shot.add code:SH020 frames:1-2".into(),
+        "operandi.shot.set shot:SH020 actor:Robot action:Wave".into(),
+        // Entered with one action, then another picked by hand.
+        "operandi.shot.enter shot:SH020".into(),
+        format!("operandi.action.activate action:{}", actions[2]),
+    ] {
+        a.execute(&line);
+        assert_eq!(a.last_failure, None, "{line}: {}", a.status);
+    }
+    let (steps, before) = (a.editor.history.undo.len(), a.editor.scene.clone());
+    a.execute(&format!(
+        "operandi.shot.render folder:{{{}}}",
+        out.display()
+    ));
+    run_batch(&mut a, &ctx);
+    assert!(a.status.starts_with("Rendered 4 pictures"), "{}", a.status);
+    for name in ["SH010_0001", "SH010_0002", "SH020_0001", "SH020_0002"] {
+        assert!(out.join(format!("{name}.png")).exists(), "{name}");
+    }
+    let seen = PICTURES.lock().unwrap().clone();
+    assert_eq!(seen, [1., 2., -2., -4.], "Walk, then Wave");
+    let playing = &a.editor.scene.animation.actors;
+    assert_eq!(playing.actor(actor).unwrap().active, Some(actions[2]));
+    assert_eq!(a.editor.scene, before);
+    assert_eq!(a.editor.history.undo.len(), steps);
+    let _ = std::fs::remove_dir_all(folder);
+}

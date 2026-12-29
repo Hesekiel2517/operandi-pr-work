@@ -417,15 +417,7 @@ impl Operandi {
             && let Some(graph) = m.graph
         {
             if self.graph_window.graph != Some(graph) || self.graph_window.layer != Some(id) {
-                let w = &mut self.graph_window;
-                if w.graph != Some(graph) || w.group.is_some() {
-                    w.selected = None;
-                    w.pan = Vec2::ZERO;
-                    w.zoom = 0.;
-                }
-                w.graph = Some(graph);
-                w.group = None;
-                w.layer = Some(id);
+                self.show_graph_level(graph, Some(id));
             }
             return;
         }

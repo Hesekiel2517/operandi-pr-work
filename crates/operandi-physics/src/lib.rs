@@ -84,6 +84,7 @@ mod mpm_fill;
 #[cfg(feature = "gpu")]
 mod mpm_gpu;
 mod mpm_material;
+mod mpm_melt;
 mod mpm_pb;
 mod mpm_swell;
 mod mpm_world;
@@ -181,6 +182,7 @@ pub use mpm::{
     DEFAULT_PB_ITERATIONS, MAX_MPM_GRID_NODES, MAX_MPM_POINTS, MAX_PB_ITERATIONS, MpmDesc,
     MpmFrame, MpmId, MpmMaterial, MpmSolver, MpmSource,
 };
+pub use mpm_melt::MpmMelting;
 pub use particles::{
     EmitterDesc, EmitterId, EmitterSource, ParticleFrame, ParticleSystemDesc, ParticleSystemId,
 };
@@ -215,6 +217,8 @@ pub use whitewater::{
 mod avbd_fast_tests;
 #[cfg(test)]
 mod avbd_tests;
+#[cfg(test)]
+mod body_damping_tests;
 #[cfg(test)]
 mod body_rules_tests;
 #[cfg(test)]
@@ -345,6 +349,8 @@ mod mpm_couple_tests;
 mod mpm_gpu_tests;
 #[cfg(test)]
 mod mpm_group_tests;
+#[cfg(test)]
+mod mpm_melt_tests;
 #[cfg(test)]
 mod mpm_pb_tests;
 #[cfg(test)]

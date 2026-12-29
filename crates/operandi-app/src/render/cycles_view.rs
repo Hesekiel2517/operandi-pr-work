@@ -829,6 +829,32 @@ impl Operandi {
         }
     }
 
+    /// Storm and Cycles draw the surfaces of a group in the Wireframe
+    /// style too, so its wire is an overlay on them like any other group's:
+    /// it follows Wireframe Opacity, Wireframe Overlay and Show Wireframe in
+    /// Item Mode instead of drawing full strength. New views start with
+    /// their inactive meshes in Wireframe.
+    fn wire_group_over_picture(&self, looks: &mut [crate::gpu::Look; 2]) {
+        use crate::view_display::{Group, Overlay, Style};
+        let mode = self.editor.scene.selection.mode;
+        for (look, active) in looks.iter_mut().zip([true, false]) {
+            let own = self.display.group(active);
+            if let Some(group) = own.filter(|g| g.style == Style::Wireframe)
+                && look.style == Style::Wireframe
+            {
+                let style = Style::Solid;
+                let over = self.display.effective(Group { style, ..group }, mode);
+                // A playblast leaves the wire over surfaces out (TL-71).
+                look.overlay = if self.anim_ui.playblasting() {
+                    Overlay::None
+                } else {
+                    over.overlay
+                };
+                look.opacity = f32::from(over.opacity) / 100.;
+            }
+        }
+    }
+
     pub(crate) fn prepare_live_view_layers(
         &self,
         world: Option<&mut crate::gpu::WorldDraw>,
@@ -840,6 +866,9 @@ impl Operandi {
             triangles.clear();
         }
         if let Some(world) = world {
+            if storm || picture.as_ref().is_some_and(|frame| frame.depth.is_none()) {
+                self.wire_group_over_picture(&mut world.looks);
+            }
             if storm {
                 // Storm draws the surfaces; Operandi adds no fill of its
                 // own, only the wire the view's Wireframe Overlay asks for
@@ -1569,6 +1598,28 @@ mod tests {
         app.editor.scene.selection.faces.clear();
         assert_eq!(picture(&mut app), plain, "deselection removes the fill");
         crate::subd_gpu::set_min_pieces(operandi_core::subdivision::PATCH_MIN_PIECES);
+    }
+
+    /// New views start with their inactive meshes in Wireframe; over a
+    /// Cycles or Storm picture that wire is as faint as the active meshes'.
+    #[test]
+    fn a_wireframe_group_draws_its_wire_as_an_overlay_over_the_picture() {
+        use crate::view_display::{Overlay, Style, WIRE_OPACITY};
+        let mut app = app();
+        app.display = app.new_view_display();
+        let mode = app.editor.scene.selection.mode;
+        let looks = |app: &Operandi| {
+            let mut looks = crate::gpu::Look::pair(&app.display, mode);
+            app.wire_group_over_picture(&mut looks);
+            looks
+        };
+        let [active, inactive] = looks(&app);
+        assert_eq!(inactive.style, Style::Wireframe);
+        assert_eq!(inactive.opacity, f32::from(WIRE_OPACITY) / 100.);
+        assert_eq!(inactive.opacity, active.opacity);
+        app.display.settings.inactive.overlay = Overlay::None;
+        app.display.settings.drawing.item_mode_wireframe = false;
+        assert_eq!(looks(&app)[1].overlay, Overlay::None);
     }
 
     #[test]

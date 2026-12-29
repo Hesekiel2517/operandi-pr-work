@@ -88,6 +88,14 @@ pub fn output_name(scene: &Scene, id: u64, combo: &[(u64, u64)]) -> String {
                 })
             })
             .or_else(|| {
+                let shown = scene.shots.actors.iter();
+                let mut actors = shown.filter_map(|id| scene.animation.actors.actor(*id));
+                let actor = actors.find(|a| a.name.eq_ignore_ascii_case(name))?;
+                let pick = sh.actions.get(&actor.id).copied().flatten();
+                let action = pick.and_then(|p| actor.action(p));
+                Some(action.map_or(String::new(), |a| a.name.clone()))
+            })
+            .or_else(|| {
                 sh.extra
                     .iter()
                     .find(|(k, _)| k.eq_ignore_ascii_case(name))
