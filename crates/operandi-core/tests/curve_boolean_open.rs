@@ -206,12 +206,12 @@ fn a_line_that_ends_on_the_square_is_in_or_out_as_a_whole() {
         true,
     );
     let whole = open(&[(-1., 0.), (0., 0.), (0., 0.5)]);
-    assert_eq!(after(&m, 0, options(Slice)), [ring.clone()]);
+    assert_eq!(after(&m, 0, options(Slice)), std::slice::from_ref(&ring));
     assert_eq!(
         after(&m, 0, options(Subtract)),
         [ring.clone(), whole.clone()]
     );
-    assert_eq!(after(&m, 1, options(Slice)), [whole.clone()]);
+    assert_eq!(after(&m, 1, options(Slice)), std::slice::from_ref(&whole));
     assert_eq!(after(&m, 1, options(Subtract)), []);
     // Both ends on it.
     let across = vec![xz(-1., 0.), xz(0., 0.2), xz(1., 0.)];
@@ -254,8 +254,14 @@ fn two_open_lines() {
     let once = mesh(&[(line(), false), (up, false)]);
     let first = open(&[(-2., 0.), (0., 0.), (0.5, 0.), (2., 0.)]);
     let second = open(&[(0.5, -1.), (0.5, 0.), (0.5, 1.)]);
-    assert_eq!(after(&once, 0, options(Slice)), [first.clone()]);
-    assert_eq!(after(&once, 0, options(Subtract)), [first.clone()]);
+    assert_eq!(
+        after(&once, 0, options(Slice)),
+        std::slice::from_ref(&first)
+    );
+    assert_eq!(
+        after(&once, 0, options(Subtract)),
+        std::slice::from_ref(&first)
+    );
     assert_eq!(after(&once, 0, options(Union)), [first, second]);
     assert_eq!(after(&once, 0, options(Intersect)), []);
     for op in ALL {
