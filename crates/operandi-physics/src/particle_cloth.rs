@@ -70,7 +70,7 @@ impl ParticleWorld {
     /// Where each cloth was left a frame ago; the stepper hands it over
     /// before each step.
     pub fn see_cloths(&mut self, cloths: &[ClothFrame]) {
-        if !self.sheets.is_empty() {
+        if !self.sheets.is_empty() || !self.strands.is_empty() {
             self.cloths = cloths.to_vec();
         }
     }
@@ -80,7 +80,8 @@ impl ParticleWorld {
         !self.sheets.is_empty() && s.collide
     }
 
-    /// Whether some Particles item meets the cloth.
+    /// Whether some Particles item meets the cloth's triangles (and so
+    /// may need to go back to its side after the cloth stepped).
     pub fn meets_cloth(&self) -> bool {
         self.systems.iter().any(|s| self.meets(s))
     }
@@ -271,9 +272,11 @@ impl ParticleWorld {
     /// and impulse (N·s), in the order taken.
     pub fn take_cloth_pushes(&self) -> Vec<(ClothId, u32, [f32; 3])> {
         let all = std::mem::take(&mut *self.cloth_pushes.lock().unwrap_or_else(|e| e.into_inner()));
-        (all.into_iter())
+        let mut out: Vec<_> = (all.into_iter())
             .filter_map(|(s, q, v)| Some((self.sheets.get(s as usize)?.cloth, q, v.to_array())))
-            .collect()
+            .collect();
+        out.extend(self.take_rope_pushes());
+        out
     }
 
     /// The cloth has stepped through the frame from `was` to `now`, after

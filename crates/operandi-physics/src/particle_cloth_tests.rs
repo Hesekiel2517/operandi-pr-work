@@ -310,3 +310,43 @@ fn a_heap_weighs_the_sheet_down_with_sand_in_the_scene() {
     let (pushed, still) = (heap(true), heap(false));
     assert!(pushed < still - 0.01, "{pushed} vs {still}");
 }
+
+/// A taut rope 1 m up along x, 2 m long, held at both ends.
+fn rope() -> ClothDesc {
+    let n = 41usize;
+    let at: Vec<Vec3> = (0..n)
+        .map(|k| [-1.0 + 2.0 * k as f32 / (n - 1) as f32, 1.0, 0.0])
+        .collect();
+    let mut desc = ClothDesc::new(ClothId(crate::cloth_tests::CLOTH), at, Vec::new());
+    desc.lines = (0..n as u32 - 1).map(|k| [k, k + 1]).collect();
+    desc.pinned = vec![0, n as u32 - 1];
+    desc.thickness = 0.01;
+    desc.push_bodies = true;
+    desc
+}
+
+#[test]
+fn a_ball_rests_on_a_rope_and_weighs_it_down() {
+    let drop = |push: bool| {
+        // Dropped once the rope has settled from its own first sag, from
+        // just above it, so the rope's own swing can't sweep past it.
+        let mut e = drop_at([0.02, 1.0, 0.0], 1, &[]);
+        (e.start, e.end) = (24, 24);
+        let sim = run(scene(e, push, Some(rope())));
+        // The rope still swings a little: its lowest point, averaged
+        // over the last half second.
+        let late = 36..=FRAMES;
+        let n = late.clone().count() as f32;
+        let sag = late.map(|f| lowest(&cloth(&sim, f))).sum::<f32>() / n;
+        (particles(&sim).positions[0], sag)
+    };
+    let (ball, sag) = drop(true);
+    assert!(ball[1] > sag, "on the rope: {ball:?} vs {sag}");
+    assert!(ball[1] > 0.5, "{ball:?}");
+    let (bare, still) = drop(false);
+    assert!(
+        bare[1] > still,
+        "it lies on it without Push Bodies too: {bare:?}"
+    );
+    assert!(sag < still - 0.005, "weighed down: {sag} vs {still}");
+}
