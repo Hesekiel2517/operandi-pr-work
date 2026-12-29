@@ -74,6 +74,8 @@ pub(crate) struct PassJob {
     /// Before a shot list batch: the shot entered (entered again at the
     /// end; `None`: the batch leaves its shot) and the selected row.
     restore_shot: Option<(Option<u64>, Option<u64>)>,
+    /// The action each actor played before a shot list batch.
+    restore_actions: Vec<(u64, Option<u64>)>,
 }
 
 impl PassJob {
@@ -1184,9 +1186,15 @@ impl Operandi {
             let s = &self.editor.scene.shots;
             (s.active.as_ref().map(|a| a.shot), s.current)
         });
+        let actors = &self.editor.scene.animation.actors.list;
+        let restore_actions = match shots {
+            true => actors.iter().map(|a| (a.id, a.active)).collect(),
+            false => Vec::new(),
+        };
         self.passes_ui.job = Some(PassJob {
             restore_time,
             restore_shot,
+            restore_actions,
             batch,
             folder,
             next: 0,
@@ -1284,6 +1292,10 @@ impl Operandi {
         }
         if let Some(t) = job.restore_time {
             let _ = self.editor.set_current_time(t, false);
+        }
+        // One picked by hand inside the entered shot isn't the shot's.
+        for (actor, action) in &job.restore_actions {
+            let _ = self.editor.activate_action(*actor, *action);
         }
         for (gid, pid) in &job.restore {
             if self.editor.scene.pass_group(*gid).is_some() {

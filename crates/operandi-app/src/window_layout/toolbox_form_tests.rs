@@ -273,6 +273,12 @@ fn shipped_forms_read_and_every_line_is_a_command() {
                     );
                     continue;
                 }
+                // The Layouts pie has no file: it is made from the starred
+                // layouts as the app runs (`pie_named`).
+                Item::Missing(m) if m == crate::pie_menu::LAYOUTS => {
+                    assert!(a.pie_named(&m).is_some(), "{id}: no pie {m}");
+                    continue;
+                }
                 Item::Missing(m) => panic!("{id}: no form {m}"),
                 _ => continue,
             };

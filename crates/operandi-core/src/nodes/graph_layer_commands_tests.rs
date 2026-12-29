@@ -598,3 +598,36 @@ fn a_group_input_without_a_value_gets_one_when_its_wire_goes() {
     assert_eq!(value(&doc(&e), "Rough", "base").as_deref(), Some("0.0"));
     assert!(!graph(&e).text.contains("Fine"));
 }
+
+/// NG-311d: a move by hand keeps how wide each node was, for the drawing
+/// only.
+#[test]
+fn arranging_keeps_places_and_widths_and_the_picture() {
+    use crate::nodes::graph_layer_edit::{Gesture, GraphEdit};
+    let (mut e, id) = editor();
+    let before = e.scene.shader_tree.clone();
+    let at = |name: &str| crate::materialx::source::NodeAt::top(name);
+    let edit = ShaderTreeEdit::Graph {
+        graph: id,
+        edit: GraphEdit::Arrange(vec![
+            (at("Noise"), [1., 0.5], 0.8),
+            (at("Mix"), [2., 0.], 1.25),
+        ]),
+        gesture: Gesture::Once,
+    };
+    e.dispatch(Command::ShaderTree(edit)).unwrap();
+    assert!(before.same_picture(&e.scene.shader_tree));
+    check_valid(&doc(&e));
+    let address = crate::nodes::mtlx_graph::Address {
+        graph: id,
+        path: vec![],
+    };
+    let level = crate::nodes::mtlx_graph::build(&e.scene.shader_tree, &address).unwrap();
+    let widths: Vec<_> = (level.placed_widths.iter())
+        .map(|(k, w)| (k.to_string(), *w))
+        .collect();
+    let expected = [("free:Mix".to_string(), 275.), ("free:Noise".into(), 176.)];
+    assert_eq!(widths, expected);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(graph(&e).text, GRAPH);
+}

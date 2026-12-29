@@ -35,7 +35,8 @@ The window has a bar along the top and three columns under it.
   selected, at the end of the form.
   - **+ Button…** (**+ Menu Item…** in a menu): type a command line and
     press **Enter**, or pick one you ran recently. The new button is
-    selected, so the next one goes beside it.
+    selected, so the next one goes beside it. The box grows to show a
+    long command.
   - **+ Row** (toolbox tabs): an empty row of buttons side by side. It is
     selected, so **+ Button…** fills it. Every row also keeps a **+** at
     its end, however many buttons it holds, and you can drop a button
@@ -58,7 +59,8 @@ For a button:
   on the button's command, ready for you to press the keys; the Input Map
   warns if another command already uses them. **Shows Key Of** doesn't
   set a key: it names another command whose key the button shows
-  instead of its own.
+  instead of its own. The **Command** box grows to show a long command
+  whole; **Enter** sets it and **Esc** keeps the old one.
 - **Look** (not in menus): **Width**, **Toggle** and **Pop-up**.
 - **When It Shows**: the **Level** it shows from (Basic, Standard or
   Advanced). A section title, a row and a button stack can also show only

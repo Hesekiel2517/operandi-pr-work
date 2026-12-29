@@ -2,7 +2,7 @@
 //! changes only through `play::change`.
 use super::driven::{copy_drivers, drop_drivers};
 use super::onion::{copy_markers, drop_markers};
-use super::{Action, Actor, Actors, Held, MAX_NAME, change, keep_edits};
+use super::{Action, Actor, Actors, Held, MAX_NAME, change, keep_edits, play_actions};
 use crate::anim_curve::PlayAs;
 use crate::animation::{self, ChannelKey};
 use crate::time_tick::Tick;
@@ -341,16 +341,7 @@ impl Editor {
             return Err(format!("{} has no action {id}", known.name));
         }
         self.actor_step("Active Action", |s| {
-            let was = s.animation.actors.actor_mut(actor)?.active;
-            if was == action {
-                return Ok(());
-            }
-            keep_edits(s, actor);
-            change(s, |a| {
-                a.actor_mut(actor)?.active = action;
-                Ok(())
-            })?;
-            Ok(())
+            play_actions(s, &BTreeMap::from([(actor, action)]))
         })
     }
 

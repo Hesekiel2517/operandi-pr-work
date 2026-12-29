@@ -122,6 +122,8 @@ mod action_center_scale_clean_spec;
 mod action_centers;
 #[path = "action_layers.rs"]
 mod action_layers;
+#[path = "action_query.rs"]
+mod action_query;
 #[path = "active_task.rs"]
 mod active_task;
 #[path = "actors.rs"]
@@ -639,6 +641,8 @@ mod kit_material_nodes;
 mod kit_materials;
 #[path = "kit_meshop_bulk.rs"]
 mod kit_meshop_bulk;
+#[path = "kit_meshop_update.rs"]
+mod kit_meshop_update;
 #[path = "kit_packages.rs"]
 mod kit_packages;
 #[path = "kit_partial.rs"]
@@ -710,6 +714,8 @@ mod lxo_big_scenes;
 mod lxo_budget_preflight;
 #[path = "lxo_kept.rs"]
 mod lxo_kept;
+#[path = "lxo_large_counts.rs"]
+mod lxo_large_counts;
 #[path = "lxo_legacy.rs"]
 mod lxo_legacy;
 #[path = "lxo_legacy_acs3.rs"]
@@ -931,6 +937,9 @@ mod meshop_set_edge_weight;
 mod meshop_slicers_batch5;
 #[path = "meshop_stash.rs"]
 mod meshop_stash;
+#[path = "meshop_strand_grow.rs"]
+mod meshop_strand_grow;
+mod meshop_strand_tubes;
 #[path = "meshop_text.rs"]
 mod meshop_text;
 #[path = "meshop_thicken.rs"]
@@ -1110,12 +1119,16 @@ mod physics_constraints;
 mod physics_continua;
 #[path = "physics_continua_ground.rs"]
 mod physics_continua_ground;
+#[path = "physics_continua_melting.rs"]
+mod physics_continua_melting;
 #[path = "physics_continua_values.rs"]
 mod physics_continua_values;
 #[path = "physics_core.rs"]
 mod physics_core;
 #[path = "physics_element_emit.rs"]
 mod physics_element_emit;
+#[path = "physics_emitter_burst.rs"]
+mod physics_emitter_burst;
 #[path = "physics_events.rs"]
 mod physics_events;
 #[path = "physics_fire_air.rs"]
@@ -1142,6 +1155,8 @@ mod physics_jelly;
 mod physics_job;
 #[path = "physics_liquid_asleep.rs"]
 mod physics_liquid_asleep;
+#[path = "physics_liquid_field.rs"]
+mod physics_liquid_field;
 #[path = "physics_liquid_source.rs"]
 mod physics_liquid_source;
 #[path = "physics_liquid_take.rs"]
@@ -1206,10 +1221,14 @@ mod physics_smoke;
 mod physics_smoke_emit_from;
 #[path = "physics_smoke_tiles.rs"]
 mod physics_smoke_tiles;
+#[path = "physics_soft_sand.rs"]
+mod physics_soft_sand;
 #[path = "physics_solver_uses.rs"]
 mod physics_solver_uses;
 #[path = "physics_start_size.rs"]
 mod physics_start_size;
+#[path = "physics_strands.rs"]
+mod physics_strands;
 #[path = "physics_surface.rs"]
 mod physics_surface;
 #[path = "physics_surface_blobs.rs"]
@@ -1228,6 +1247,10 @@ mod physics_whitewater;
 mod physics_whitewater_mist;
 #[path = "pick_order.rs"]
 mod pick_order;
+#[path = "point_attributes.rs"]
+mod point_attributes;
+#[path = "point_stream.rs"]
+mod point_stream;
 #[cfg(operandi_specs)]
 #[path = "poly_flip_clean_spec.rs"]
 mod poly_flip_clean_spec;

@@ -81,6 +81,9 @@ pub(crate) mod placement_snap_tests;
 #[cfg(test)]
 pub(crate) mod plane_handles_tests;
 pub(crate) mod preset_pie_menu;
+pub(crate) mod preset_switch;
+#[cfg(test)]
+pub(crate) mod preset_switch_tests;
 #[cfg(test)]
 pub(crate) mod ring_depth_tests;
 #[cfg(test)]

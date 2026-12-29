@@ -1274,6 +1274,17 @@ pub fn tool_shows_item_channels(tool: crate::Tool) -> bool {
     )
 }
 
+thread_local! {
+    static HIGHLIGHT_LOOKUPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times this thread has asked `Scene::highlighted_render_camera`,
+/// which goes over every item. Speed guards check that a view asks no more
+/// often when the scene has more items.
+pub fn highlight_lookups() -> u64 {
+    HIGHLIGHT_LOOKUPS.get()
+}
+
 impl Scene {
     /// Apply `edit` to item `id`'s camera or light settings.
     pub fn apply_item_channel(&mut self, id: u64, edit: &ItemChannelEdit) -> Result<()> {
@@ -1892,8 +1903,10 @@ impl Scene {
     /// The render camera to highlight in the viewport and Items list
     /// (Operandi addition, Jason 2026-12-22): the render camera when the
     /// scene has two or more cameras. With one camera there is no choice
-    /// to show, so nothing is highlighted.
+    /// to show, so nothing is highlighted. It goes over every item, so a
+    /// loop over items asks once, before the loop.
     pub fn highlighted_render_camera(&self) -> Option<u64> {
+        HIGHLIGHT_LOOKUPS.set(HIGHLIGHT_LOOKUPS.get() + 1);
         let cameras = self.items.iter().filter(|i| i.camera.is_some());
         if cameras.take(2).count() < 2 {
             return None;

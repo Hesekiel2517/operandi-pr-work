@@ -46,6 +46,20 @@ fn the_row_shows_under_the_timeline_once_there_is_an_actor() {
 }
 
 #[test]
+fn key_actor_wears_its_own_icon() {
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    let drawn = |a: &mut Operandi| {
+        frames(a, &ctx, 2);
+        let out = draw(a, &ctx, SIZE, vec![]);
+        crate::button_badge::icon_count(&ctx, &out, icons::Icon::KeyActor)
+    };
+    assert_eq!(drawn(&mut a), 0, "no row, no button");
+    a.execute("operandi.actor.new name:Hero");
+    assert_eq!(drawn(&mut a), 1);
+}
+
+#[test]
 fn the_dialogs_make_and_delete_actors_and_actions() {
     use super::actors_bar::Ask;
     let ctx = Context::default();

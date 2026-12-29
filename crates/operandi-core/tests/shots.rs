@@ -301,3 +301,316 @@ fn deleting_the_entered_shot_leaves_it_first() {
     assert!(e.scene.shots.active.is_none());
     assert_eq!((e.scene.time.start, e.scene.time.end), (start, end));
 }
+
+/// A robot (keys at frames 0 and 24) with the actions Walk (x 0 to 24) and
+/// Wave (x 100 to 124), Walk playing: the editor, its item, actor, actions.
+fn robot() -> (Editor, u64, u64, [u64; 2]) {
+    let mut e = Editor::default();
+    e.dispatch(Command::NewMesh).unwrap();
+    let id = e.scene.active().unwrap().id;
+    let actor = e.new_actor("Robot", &[id], &[]).unwrap();
+    let mut actions = [0; 2];
+    for (slot, (name, from)) in actions.iter_mut().zip([("Walk", 0), ("Wave", 100)]) {
+        *slot = e.new_action(name, false).unwrap();
+        for frame in [0, 24] {
+            key(&mut e, id, frame, from + frame);
+        }
+    }
+    ok(
+        &mut e,
+        &format!("operandi.action.activate action:{}", actions[0]),
+    );
+    ok(&mut e, "operandi.time.set frame:0");
+    (e, id, actor, actions)
+}
+
+fn key(e: &mut Editor, id: u64, frame: i64, value: i64) {
+    ok(e, &format!("operandi.time.set frame:{frame}"));
+    set_x(e, id, value as f64);
+    ok(e, &format!("operandi.key.set channels:{id}:pos.X"));
+}
+
+fn set_x(e: &mut Editor, item: u64, value: f64) {
+    let mut transform = e.scene.item(item).unwrap().transform.clone();
+    transform.translation.x = value;
+    e.dispatch(Command::ItemTransform { item, transform })
+        .unwrap();
+}
+
+fn plays(e: &Editor, actor: u64) -> Option<u64> {
+    e.scene.animation.actors.actor(actor).unwrap().active
+}
+
+fn reopened(e: &Editor) -> Scene {
+    persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap()
+}
+
+/// What each action holds, to see that shots never write into one.
+fn held(e: &Editor) -> Vec<operandi_core::anim::actors::Action> {
+    let list = &e.scene.animation.actors.list;
+    list.iter().flat_map(|a| a.actions.clone()).collect()
+}
+
+#[test]
+fn a_shot_plays_its_action_and_leaving_brings_the_old_one_back() {
+    let (mut e, id, actor, [walk, wave]) = robot();
+    let before = held(&e);
+    ok(&mut e, "operandi.shot.add code:SH010 frames:0-24");
+    ok(
+        &mut e,
+        "operandi.shot.set shot:SH010 actor:Robot action:Wave",
+    );
+    assert_eq!(e.scene.shots.actors, [actor], "picking shows the column");
+    ok(&mut e, "operandi.shot.add code:SH020");
+    ok(
+        &mut e,
+        "operandi.shot.set shot:SH020 actor:Robot action:none",
+    );
+    ok(&mut e, "operandi.shot.add code:SH030");
+    let steps = e.history.undo.len();
+    let unentered = e.scene.clone();
+    ok(&mut e, "operandi.shot.enter shot:SH010");
+    assert_eq!(plays(&e, actor), Some(wave));
+    near(x(&e, id), 100.);
+    assert_eq!(e.history.undo.len(), steps + 1);
+    ok(&mut e, "operandi.shot.enter shot:SH020");
+    assert_eq!(plays(&e, actor), None);
+    // A shot that picks nothing plays what played before the first shot.
+    ok(&mut e, "operandi.shot.enter shot:SH010");
+    ok(&mut e, "operandi.shot.enter shot:SH030");
+    assert_eq!(plays(&e, actor), Some(walk));
+    ok(&mut e, "operandi.shot.enter shot:SH010");
+    ok(&mut e, "operandi.shot.leave");
+    assert_eq!(plays(&e, actor), Some(walk));
+    near(x(&e, id), 0.);
+    assert_eq!(held(&e), before, "the shots wrote into no action");
+    for _ in 0..6 {
+        e.dispatch(Command::Undo).unwrap();
+    }
+    assert_eq!(e.scene.shots, unentered.shots);
+    assert_eq!(e.scene.animation, unentered.animation);
+    // A hidden column's pick doesn't count.
+    ok(&mut e, "operandi.shot.hideActor actor:Robot");
+    ok(&mut e, "operandi.shot.enter shot:SH010");
+    assert_eq!(plays(&e, actor), Some(walk));
+}
+
+#[test]
+fn unkeyed_edits_are_kept_in_the_action_they_were_made_in() {
+    let (mut e, id, _, [walk, wave]) = robot();
+    ok(&mut e, "operandi.shot.add code:SH010 frames:30-40");
+    ok(
+        &mut e,
+        "operandi.shot.set shot:SH010 actor:Robot action:Wave",
+    );
+    ok(&mut e, "operandi.time.set frame:12");
+    set_x(&mut e, id, 50.);
+    ok(&mut e, "operandi.shot.enter shot:SH010");
+    // Frame 30 now, past the last key.
+    near(x(&e, id), 124.);
+    ok(&mut e, "operandi.shot.enter shot:SH010");
+    ok(&mut e, "operandi.shot.leave");
+    let keys = |action| {
+        let actors = &e.scene.animation.actors;
+        let held = actors.find_action(action).unwrap().1.values.values();
+        held.map(|h| h.curve().map_or(0, |c| c.keys.len()))
+            .sum::<usize>()
+    };
+    assert_eq!((keys(walk), keys(wave)), (3, 2));
+}
+
+#[test]
+fn a_pass_on_a_channel_of_an_action_keeps_its_value() {
+    let (mut e, id, _, _) = robot();
+    ok(
+        &mut e,
+        &format!("operandi.passGroup.create name:Place channels:{id}:pos.X"),
+    );
+    ok(&mut e, "operandi.pass.create name:Far");
+    ok(
+        &mut e,
+        &format!("operandi.pass.setValue pass:Far channel:{id}:pos.X value:500"),
+    );
+    let actions = held(&e);
+    ok(&mut e, "operandi.shot.add code:SH010 frames:10-20");
+    ok(
+        &mut e,
+        "operandi.shot.set shot:SH010 actor:Robot action:Wave",
+    );
+    ok(&mut e, "operandi.pass.activate pass:Far");
+    let passes = |e: &Editor| e.scene.render_passes.groups[0].passes.clone();
+    let stored = passes(&e);
+    ok(&mut e, "operandi.shot.enter shot:SH010");
+    near(x(&e, id), 500.);
+    assert_eq!(passes(&e), stored);
+    ok(&mut e, "operandi.shot.leave");
+    near(x(&e, id), 500.);
+    assert_eq!(passes(&e), stored);
+    assert_eq!(held(&e), actions);
+}
+
+#[test]
+fn plain_values_survive_shots_and_passes() {
+    let (mut e, id, actor, _) = robot();
+    let still = e.new_action("Still", false).unwrap();
+    set_x(&mut e, id, 7.);
+    ok(
+        &mut e,
+        &format!("operandi.passGroup.create name:Place channels:{id}:pos.X"),
+    );
+    ok(&mut e, "operandi.pass.create name:Far");
+    ok(
+        &mut e,
+        &format!("operandi.pass.setValue pass:Far channel:{id}:pos.X value:500"),
+    );
+    ok(&mut e, "operandi.shot.showGroup group:Place");
+    ok(&mut e, "operandi.shot.add code:SH010");
+    ok(
+        &mut e,
+        "operandi.shot.set shot:SH010 actor:Robot action:Wave group:Place passes:Far",
+    );
+    let actions = held(&e);
+    ok(&mut e, "operandi.shot.enter shot:SH010");
+    near(x(&e, id), 500.);
+    ok(&mut e, "operandi.shot.leave");
+    assert_eq!(plays(&e, actor), Some(still));
+    assert_eq!(held(&e), actions);
+}
+
+#[test]
+fn deleted_actions_and_actors_leave_the_shots() {
+    let (mut e, _, actor, [walk, wave]) = robot();
+    for code in ["SH010", "SH020"] {
+        ok(&mut e, &format!("operandi.shot.add code:{code}"));
+    }
+    ok(
+        &mut e,
+        "operandi.shot.set shot:SH010 actor:Robot action:Wave",
+    );
+    ok(
+        &mut e,
+        "operandi.shot.set shot:SH020 actor:Robot action:Walk",
+    );
+    ok(&mut e, "operandi.shot.enter shot:SH010");
+    ok(&mut e, &format!("operandi.action.delete action:{walk}"));
+    let picks = |e: &Editor, code| {
+        let sh = e.scene.shots.shot(shot_id(e, code)).unwrap();
+        sh.actions.clone().into_iter().collect::<Vec<_>>()
+    };
+    assert_eq!(picks(&e, "SH010"), [(actor, Some(wave))]);
+    assert_eq!(picks(&e, "SH020"), []);
+    ok(&mut e, "operandi.shot.leave");
+    assert_eq!(plays(&e, actor), None, "Walk is gone");
+    ok(&mut e, "operandi.shot.enter shot:SH010");
+    ok(&mut e, &format!("operandi.actor.delete actor:{actor}"));
+    assert!(e.scene.shots.actors.is_empty());
+    assert_eq!(picks(&e, "SH010"), []);
+    ok(&mut e, "operandi.shot.leave");
+}
+
+#[test]
+fn csv_carries_actions_both_ways() {
+    let (mut e, _, actor, [walk, _]) = robot();
+    // Names a cell can't tell apart go out as ids.
+    let odd = e.new_action("None", false).unwrap();
+    for (code, action) in [
+        ("SH010", walk.to_string()),
+        ("SH020", "none".into()),
+        ("SH030", odd.to_string()),
+        ("SH040", String::new()),
+    ] {
+        ok(&mut e, &format!("operandi.shot.add code:{code}"));
+        ok(
+            &mut e,
+            &format!("operandi.shot.set shot:{code} actor:{actor} action:{{{action}}}"),
+        );
+    }
+    for semicolon in [false, true] {
+        let out = shot_csv::export(&e.scene, semicolon);
+        assert!(
+            out.lines().next().unwrap().ends_with("action:Robot"),
+            "{out}"
+        );
+        assert!(out.contains("Walk"), "{out}");
+        let before = e.scene.shots.clone();
+        ok(&mut e, "operandi.shot.hideActor actor:Robot");
+        for code in ["SH010", "SH020", "SH030"] {
+            ok(
+                &mut e,
+                &format!("operandi.shot.set shot:{code} actor:Robot action:{{}}"),
+            );
+        }
+        shot_csv::import(&mut e, &out, false, false).unwrap();
+        assert_eq!(e.scene.shots.shots, before.shots);
+        assert_eq!(e.scene.shots.actors, before.actors);
+    }
+    let text = "code,action:Robot,action:Dog\nSH010,Fly,Sit\n";
+    let report = shot_csv::import(&mut e, text, true, false).unwrap();
+    assert!(
+        report.contains("not in the scene: actor Dog, action Robot Fly"),
+        "{report}"
+    );
+    let sh = e.scene.shots.shot(shot_id(&e, "SH010")).unwrap();
+    assert!(sh.actions.is_empty());
+}
+
+#[test]
+fn an_actors_name_is_a_word_of_the_name_template() {
+    let (mut e, ..) = robot();
+    ok(&mut e, "operandi.shot.add code:SH010 frames:1");
+    ok(
+        &mut e,
+        "operandi.shot.set shot:SH010 actor:Robot action:Wave",
+    );
+    ok(&mut e, "operandi.shot.template template:{{code}_{robot}}");
+    let runs = shot_render::runs(&e.scene, None, true).unwrap();
+    assert_eq!(runs[0].label, "SH010_Wave");
+}
+
+#[test]
+fn picked_actions_save_with_their_own_file_version() {
+    let (mut e, _, actor, [walk, wave]) = robot();
+    ok(&mut e, "operandi.shot.add code:SH010");
+    let version = |e: &Editor| {
+        let doc: serde_json::Value =
+            serde_json::from_slice(&persistence::encode(&e.scene).unwrap()).unwrap();
+        doc["version"].as_u64().unwrap() as u32
+    };
+    let wanted = scene_features::version_of("shot_actions").unwrap();
+    assert!(version(&e) < wanted, "a list without actions stays older");
+    ok(
+        &mut e,
+        "operandi.shot.set shot:SH010 actor:Robot action:Wave",
+    );
+    ok(&mut e, "operandi.shot.enter shot:SH010");
+    assert_eq!(version(&e), wanted);
+    let back = reopened(&e);
+    assert_eq!(back.shots, e.scene.shots);
+    // Leaving still works after reopening.
+    let mut e = Editor {
+        scene: back,
+        ..Editor::default()
+    };
+    assert_eq!(plays(&e, actor), Some(wave));
+    ok(&mut e, "operandi.shot.leave");
+    assert_eq!(plays(&e, actor), Some(walk));
+}
+
+#[test]
+fn refused_picks_change_nothing() {
+    let (mut e, ..) = robot();
+    ok(&mut e, "operandi.shot.add code:SH010");
+    let before = e.scene.clone();
+    for (text, why) in [
+        ("operandi.shot.set actor:Dog action:Sit", "No actor Dog"),
+        (
+            "operandi.shot.set actor:Robot action:Fly",
+            "Robot has no action Fly",
+        ),
+        ("operandi.shot.set actor:Robot", "action is required"),
+        ("operandi.shot.showActor actor:Dog", "No actor Dog"),
+    ] {
+        assert!(fails(&mut e, text).contains(why), "{text}");
+        assert_eq!(e.scene, before);
+    }
+}
