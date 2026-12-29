@@ -51,3 +51,6 @@ kit lives in `examples/kits/snapshot_preview`.
 13. Still with **Dots**, render a range of a few frames of a moving mesh and
     drag another mesh meanwhile. The files follow the animation, and none
     shows the drag.
+14. With **Dots** picked, **Maximum Quality** is greyed and its tooltip says
+    "Not used by Dots"; after F9 the Render window's Statistics has no
+    Samples row. Pick Cycles: the row is live again with its old value.

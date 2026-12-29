@@ -684,7 +684,11 @@ impl Operandi {
         let path = self.render_file_path(overrides.path, from_mcp)?;
         let image_options = self.file_io_preferences.image();
         let post = self.editor.scene.render.post.clone();
-        let samples_total = settings.samples;
+        // A kit renderer with samples of its own has none to count here.
+        let samples_total = match &kit_job {
+            Some((kit, ..)) if kit.ignores("samples") => 0,
+            _ => settings.samples,
+        };
         self.render.rendering_to = Some(path.clone().unwrap_or_else(|| {
             Slot {
                 id: slot_id,

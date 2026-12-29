@@ -31,6 +31,8 @@ command = "renderFrame"
 # the render snapshot's files.
 snapshot = "none"
 timeout_seconds = 600
+# Dots takes no samples, so the Render item greys that row out.
+ignores = ["samples"]
 
 [[renderer.setting]]
 key = "size"

@@ -94,6 +94,9 @@ fn f9_draws_with_the_example_kit() {
     // Eight corners, some behind each other at most.
     let small = drawn(&a);
     assert!((4..=8).contains(&small), "{small}");
+    // It ignores the Render item's samples, so Statistics counts none.
+    let slot = a.render.picture.as_ref().and_then(|p| p.slot).unwrap();
+    assert_eq!(a.render.history.get(slot).unwrap().stats.samples_total, 0);
     a.execute("operandi.render.rendererSetting key:size value:3");
     start(&mut a);
     finish(&mut a);

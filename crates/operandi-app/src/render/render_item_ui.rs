@@ -114,7 +114,16 @@ impl Operandi {
                     renderer_settings_ui::rows(self, ui, &mut s, rows, &mut pressed, &mut note);
                 }
                 let cameras = self.camera_items();
-                settings_tab(ui, &mut s, &defaults, &cameras, cycles_only, &mut note);
+                let unused = samples_unused(&s);
+                settings_tab(
+                    ui,
+                    &mut s,
+                    &defaults,
+                    &cameras,
+                    cycles_only,
+                    unused.as_deref(),
+                    &mut note,
+                );
             } else if tab == GI_TAB {
                 ui.gated_ui(cycles_only, |ui| {
                     crate::render::render_item_gi_ui::global_illumination_tab(
@@ -307,6 +316,13 @@ fn renderer_row(ui: &mut Ui, s: &mut RenderSettings, note: &mut impl FnMut(Respo
     });
 }
 
+/// Why Maximum Quality is greyed: the picked kit renderer says it has
+/// samples of its own (`ignores`). It keeps its value (UIC-92).
+pub(crate) fn samples_unused(s: &RenderSettings) -> Option<String> {
+    let renderer = operandi_core::kit_render::renderer(&s.renderer)?;
+    (renderer.ignores("samples")).then(|| format!("Not used by {}", renderer.label))
+}
+
 /// The Settings tab (RI-S03, S04, S06..S08, S10, S11). `cycles_only`
 /// greys the rows a kit's renderer doesn't read.
 fn settings_tab(
@@ -315,20 +331,23 @@ fn settings_tab(
     defaults: &RenderSettings,
     cameras: &[(u64, String)],
     cycles_only: Option<&str>,
+    samples_unused: Option<&str>,
     note: &mut impl FnMut(Response),
 ) {
     crate::form::rows::section(ui, "Sampling", false, |ui| {
         // Older scenes and scripts may hold more than the panel's range.
         let most = PANEL_MAX_SAMPLES.max(s.samples);
-        note(number_d(
-            ui,
-            "Maximum Quality",
-            &mut s.samples,
-            defaults.samples,
-            Unit::Count,
-            1..=most,
-            "Most samples each pixel gets. Low is fast and noisy, high is clean and slow",
-        ));
+        ui.gated_ui(samples_unused, |ui| {
+            note(number_d(
+                ui,
+                "Maximum Quality",
+                &mut s.samples,
+                defaults.samples,
+                Unit::Count,
+                1..=most,
+                "Most samples each pixel gets. Low is fast and noisy, high is clean and slow",
+            ));
+        });
         ui.gated_ui(cycles_only, |ui| {
             let mut percent = s.adaptive_threshold * 100.;
             let r = number_d(
