@@ -788,6 +788,21 @@ fn the_base_mesh_row_edits_the_base_mesh() {
 /// Ghosted Mesh colour at the preference's opacity; Hide (the default)
 /// draws nothing, and the header's Hide button is the Drawing Style.
 #[test]
+fn item_mode_shows_selected_mesh_op() {
+    let (mut a, _, id) = stacked();
+    a.run(Command::Mode(Mode::Item));
+    let cube = a.editor.scene.items[0].mesh_stack.as_ref().unwrap().ops[0].id;
+    a.run(Command::MeshOpSelect(Some(OpRow {
+        item: id,
+        op: Some(cube),
+    })));
+    let shown = a.editor.evaluated_display().unwrap();
+    assert_eq!(shown.item(id).unwrap().mesh.faces.len(), 6);
+    assert_eq!(a.stack_ghost_mesh().unwrap().1.faces.len(), 12);
+    assert!(a.pick_surface().visible_corners(id, 6).is_none());
+}
+
+#[test]
 fn a_lower_op_ghosts_the_result() {
     use crate::viewport_preferences::{GHOST_OPACITY, GhostStyle};
     let (mut a, _, id) = stacked();
