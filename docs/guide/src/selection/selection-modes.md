@@ -22,8 +22,11 @@ The buttons are at the left of the **Mode bar**. **Select Next Mode** (**Ctrl+Sh
 The pointer shows the mode too. Over a 3D or UV view, **Vertices**, **Edges**,
 **Polygons** and **Materials** turn it into a crosshair with a small dot,
 line, square or checkered patch beside it. The crosshair's open middle is the
-spot you click. **Items**, **Center** and **Pivot** keep the plain arrow, and
-so does a view while a tool is on.
+spot you click. **Items**, **Center** and **Pivot** keep the plain arrow.
+
+With a tool or brush on, the pointer is four small wedges instead, in every
+mode. It turns into the arrow over one of the tool's handles or a point you
+placed with the Pen, and hides while you hold the left mouse button.
 
 **Vertices**, **Edges** and **Polygons** each remember their selection. The
 view highlights the current mode's selection. For example, select two vertices

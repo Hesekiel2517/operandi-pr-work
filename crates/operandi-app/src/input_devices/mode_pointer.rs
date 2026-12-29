@@ -4,7 +4,8 @@
 //! you are in without looking away. Items, Center and Pivot keep the plain
 //! arrow. Original artwork, drawn in code like the navigation pointers
 //! (`nav_pointer.rs`) and shown by the computer, so it keeps up with the
-//! mouse.
+//! mouse. The tool pointer (MPT-08) lives here too: with a tool on, four
+//! wedges replace the crosshair.
 use super::pointer_art::{self, Art, Part};
 use eframe::egui::{Context, CursorIcon};
 use operandi_core::Mode;
@@ -23,26 +24,33 @@ const ARM_WIDTH: f32 = 1.;
 const MARK: f32 = 19.;
 /// The marks reach this far from their middle, in points.
 const MARK_REACH: f32 = 3.;
+/// A tool wedge's wide end and its tip, this far from the middle, in points.
+const WEDGE: [f32; 2] = [4.5, 10.];
+/// Half the width of a wedge's wide end, in points.
+const WEDGE_HALF_WIDTH: f32 = 2.2;
 /// The system pointer shown where a pointer image can't be made.
 const FALLBACK: CursorIcon = CursorIcon::Crosshair;
 
-/// A mode with its own pointer, in the order the images are handed over.
+/// A pointer a view shows at rest: a mode's, or a tool's, in the order the images are handed over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ModePointer {
     Vertex = 0,
     Edge = 1,
     Polygon = 2,
     Material = 3,
+    /// A tool is on (MPT-08): the same in every mode that shows it.
+    Tool = 4,
 }
 
 /// How many mode pointers there are.
-pub(super) const COUNT: usize = 4;
+pub(super) const COUNT: usize = 5;
 
 const ALL: [ModePointer; COUNT] = [
     ModePointer::Vertex,
     ModePointer::Edge,
     ModePointer::Polygon,
     ModePointer::Material,
+    ModePointer::Tool,
 ];
 
 /// `mode`'s pointer, `materials` when Polygons picks by tag (the Materials
@@ -78,8 +86,11 @@ pub(super) fn art() -> [Art; COUNT] {
     })
 }
 
-/// The crosshair and `pointer`'s mark, in a `SIZE` image.
+/// The crosshair and `pointer`'s mark, or the tool pointer's wedges.
 fn parts(pointer: ModePointer) -> Vec<Part> {
+    if pointer == ModePointer::Tool {
+        return wedges();
+    }
     let c = HOT_SPOT;
     let [near, far] = ARM;
     let mut parts: Vec<Part> = [[0., -1.], [0., 1.], [-1., 0.], [1., 0.]]
@@ -105,8 +116,34 @@ fn parts(pointer: ModePointer) -> Vec<Part> {
             parts.extend(square([m - r, m - r], r));
             parts.extend(square([m, m], r));
         }
+        ModePointer::Tool => {}
     }
     parts
+}
+
+/// The tool pointer: four slim wedges pointing out to the corners around an
+/// open middle. On the diagonals, so it isn't taken for the pan pointer's
+/// four arrowheads or the crosshair.
+fn wedges() -> Vec<Part> {
+    let diagonal = std::f32::consts::FRAC_1_SQRT_2;
+    let [near, far] = WEDGE;
+    [[-1., -1.], [1., -1.], [-1., 1.], [1., 1.]]
+        .into_iter()
+        .map(|[x, y]: [f32; 2]| {
+            let (x, y) = (x * diagonal, y * diagonal);
+            let at = |out: f32, across: f32| {
+                [
+                    HOT_SPOT + x * out - y * across,
+                    HOT_SPOT + y * out + x * across,
+                ]
+            };
+            Part::Triangle([
+                at(near, WEDGE_HALF_WIDTH),
+                at(near, -WEDGE_HALF_WIDTH),
+                at(far, 0.),
+            ])
+        })
+        .collect()
 }
 
 /// A filled square from its top left `corner`, `side` points wide.
@@ -128,12 +165,20 @@ mod tests {
     fn each_mode_has_its_own_mark_beside_the_same_crosshair() {
         for scale in pointer_art::SCALES {
             let images = art().map(|a| a.image(scale));
+            let (tool, modes) = images.split_last().unwrap();
+            let hot = usize::from(tool.hotspot_x);
+            let middle = (hot * usize::from(tool.width) + hot) * 4;
+            assert_eq!(
+                tool.rgba[middle + 3],
+                0,
+                "the tool pointer's middle is clear"
+            );
             let side = usize::from(images[0].width);
             assert_eq!(side, (SIZE * scale).round() as usize);
             let hot = usize::from(images[0].hotspot_x);
             let at = |points: f32| (points * scale) as usize;
             let alpha = |im: &[u8], x: usize, y: usize| im[(y * side + x) * 4 + 3];
-            for im in images.iter().map(|i| &i.rgba) {
+            for im in modes.iter().map(|i| &i.rgba) {
                 assert_eq!(alpha(im, hot, hot), 0, "the middle is clear");
                 let arm = at((ARM[0] + ARM[1]) / 2.);
                 for [x, y] in [

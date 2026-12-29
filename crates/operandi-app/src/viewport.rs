@@ -46,6 +46,7 @@ mod select_through;
 pub(crate) mod shift_new_step;
 mod sketch_pen;
 mod stack_ghost;
+mod tool_pointer;
 mod view_components;
 mod view_counts;
 mod view_grids;
