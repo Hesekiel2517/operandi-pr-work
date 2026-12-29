@@ -58,8 +58,7 @@ impl Operandi {
 
     /// The rows of the Render item's `tab`.
     pub(crate) fn render_item_rows(&mut self, ui: &mut Ui, tab: &str) {
-        let before = self.editor.scene.render.clone();
-        let mut s = before.clone();
+        let mut s = self.editor.scene.render.clone();
         let defaults = RenderSettings::new_scene();
         let mut changed = None::<Response>;
         let mut note = |r: Response| {
@@ -86,7 +85,8 @@ impl Operandi {
             let cycles_only = crate::unavailable::unless(!s.uses_kit_renderer(), CYCLES_ONLY);
             if tab == SETTINGS_TAB {
                 renderer_row(ui, &mut s, &mut note);
-                renderer_settings_rows(self, ui, &mut s, &mut note);
+                let renderer = operandi_core::kit_render::renderer(&s.renderer);
+                renderer_settings_rows(self, ui, &mut s, renderer, &mut note);
                 let cameras = self.camera_items();
                 settings_tab(ui, &mut s, &defaults, &cameras, cycles_only, &mut note);
             } else if tab == GI_TAB {
@@ -110,13 +110,35 @@ impl Operandi {
         if let Some(id) = camera_pick {
             self.run(Command::SetRenderCamera(id));
         }
+        self.commit_render_rows(ui, s, changed);
+    }
+
+    /// Viewport Properties edits this kit's scene values, even if the
+    /// Render item has a different renderer selected for final pictures.
+    pub(crate) fn live_renderer_rows(
+        &mut self,
+        ui: &mut Ui,
+        renderer: operandi_core::kit_render::KitRenderer,
+    ) {
+        let mut s = self.editor.scene.render.clone();
+        let mut changed = None;
+        ui.label("Shared by all views and renders using this renderer.");
+        renderer_settings_rows(self, ui, &mut s, Some(renderer), &mut |r| {
+            if r.changed() {
+                changed = Some(r);
+            }
+        });
+        self.commit_render_rows(ui, s, changed);
+    }
+
+    fn commit_render_rows(&mut self, ui: &Ui, s: RenderSettings, changed: Option<Response>) {
         let Some(response) = changed else {
             if !ui.input(|i| i.pointer.any_down()) {
                 self.shading.render_gesture = None;
             }
             return;
         };
-        if s == before {
+        if s == self.editor.scene.render {
             return;
         }
         // One undo step per drag (RI-04); a typed or picked value is one.
@@ -304,10 +326,11 @@ fn renderer_settings_rows(
     app: &Operandi,
     ui: &mut Ui,
     s: &mut RenderSettings,
+    renderer: Option<operandi_core::kit_render::KitRenderer>,
     note: &mut impl FnMut(Response),
 ) {
     use operandi_core::kit_render::{self, SettingKind, SettingValue};
-    let Some(renderer) = kit_render::renderer(&s.renderer) else {
+    let Some(renderer) = renderer else {
         return;
     };
     let mut rows = renderer

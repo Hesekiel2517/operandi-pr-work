@@ -76,7 +76,8 @@ Choosing the **Quality** viewport preset sets **Full** materials, shadows, **Fas
 reflections, **Hybrid** ambient occlusion at 100% **AO Intensity**, **System**
 surface anti-aliasing and **Full** wireframe anti-aliasing.
 
-Every setting in **Viewport Properties** except **Cycles Options** belongs to the preset. When you
+The preset covers the display tabs of **Viewport Properties**. **Cycles Options** and
+[live renderer settings](../rendering/hydra.md#adjust-a-live-renderer-from-the-view) stay separate. When you
 switch presets, from the pie or the **Display** menu:
 
 - A setting you've changed stays as you set it.
@@ -87,9 +88,9 @@ switch presets, from the pie or the **Display** menu:
 A preset you saved yourself is applied whole, so it replaces your changes.
 
 To put everything back, open **Viewport Properties** (**O**) and choose
-**Presets > Reset to** and the preset's name. It resets every setting in the
-panel to the preset you're in, but not **Cycles Options**, which are saved in
-your preferences.
+**Presets > Reset to** and the preset's name. It resets the display settings to the current
+preset. Cycles options stay in your preferences and kit renderer settings
+stay with the scene.
 
 Operandi forgets which settings you changed when it closes. To keep a look,
 save it as a preset or as your **Default for 3D Viewport**.
