@@ -15,6 +15,9 @@
   to 64; OpenGL stays at 12). Tests: `many_pictures_tests.rs`,
   `images_without_a_slot_draw_flat_in_their_place`,
   `image_slots_follow_the_graphics_card`.
+- `the_view_draws_each_decal_in_its_place` draws 12, 14 and 70 decals. It
+  passed with a software graphics driver; `OPERANDI_KEEP_PICTURES=<folder>`
+  keeps its pictures and scenes.
 - Not checked with the reporter's own scene (we don't have it), and not
   hand-checked on a screen.
 - Still falls back to one colour: a surface whose program passes

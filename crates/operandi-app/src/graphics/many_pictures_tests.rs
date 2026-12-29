@@ -56,7 +56,7 @@ fn playfield(count: usize, dir: &std::path::Path) -> operandi_core::Scene {
         transform.translation = if k + 1 == count {
             DVec3::ZERO
         } else {
-            DVec3::new((k % 4) as f64 * 2. - 4., (k / 4) as f64 * 2. - 4.5, 0.)
+            DVec3::new((k % 10) as f64 - 4.5, (k / 10) as f64 - 4.5, 0.)
         };
         e.dispatch(Command::ShaderTree(ShaderTreeEdit::SetLocator {
             locator,
@@ -134,5 +134,63 @@ fn a_card_with_room_reads_every_decal() {
     assert!(!programs.is_empty() && programs.iter().all(|&p| p != 0));
     assert_eq!(m.images.len(), 40);
     assert!(!m.source.contains("op_flat(op_params"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// How many pixels of the view, looking straight down on the playfield,
+/// have a decal's colour (red with no blue). `None` without a graphics card.
+///
+/// `OPERANDI_KEEP_PICTURES=<folder>` keeps the picture and the scene, for a
+/// look and for timing (`OPERANDI_PERF_FILE`).
+fn decal_pixels(count: usize, dir: &std::path::Path) -> Option<usize> {
+    let state = crate::performance_tests::headless_gpu()?;
+    let ctx = eframe::egui::Context::default();
+    crate::theme::install(&ctx);
+    let mut a = crate::Operandi::empty();
+    a.viewport_gpu = Some(crate::gpu::ViewportGpu::new(state));
+    let keep = std::env::var_os("OPERANDI_KEEP_PICTURES").map(std::path::PathBuf::from);
+    let dir = keep.as_deref().unwrap_or(dir);
+    a.editor.scene = playfield(count, dir);
+    a.editor.scene.select_item(None);
+    a.run(Command::Mode(operandi_core::Mode::Item));
+    a.display.settings.drawing.grid = false;
+    a.camera.view = crate::camera::View::Perspective;
+    a.frame(false);
+    // The playfield faces world Z, straight at a camera with no turn.
+    (a.camera.yaw, a.camera.pitch) = (0., 0.);
+    for _ in 0..6 {
+        let _ = crate::tests::draw(&mut a, &ctx, eframe::egui::vec2(900., 600.), vec![]);
+    }
+    let (_, [w, h], rgba) = a.viewport_gpu.as_ref().unwrap().read_views().remove(0);
+    if keep.is_some() {
+        let picture = image::RgbaImage::from_raw(w, h, rgba.clone()).unwrap();
+        picture
+            .save(dir.join(format!("{count}-decals.png")))
+            .unwrap();
+        let scene = dir.join(format!("{count}-decals.opscene"));
+        operandi_core::persistence::save(&scene, &a.editor.scene).unwrap();
+    }
+    let red = |p: &&[u8]| p[0] > 60 && p[2] < p[0] / 2;
+    Some(rgba.chunks(4).filter(red).count())
+}
+
+/// Drawn on the graphics card: 12 decals, 14 (more than the 12 slots there
+/// used to be) and 70 (more than any card is given) each cover their own places
+/// and leave the rest of the playfield alone.
+#[test]
+fn the_view_draws_each_decal_in_its_place() {
+    let dir = scratch("drawn-decals");
+    let Some(one) = decal_pixels(1, &dir) else {
+        println!("no graphics device; skipped");
+        return;
+    };
+    let [full, few, many] = [12, 14, 70].map(|n| decal_pixels(n, &dir).unwrap());
+    println!("decal pixels: 1 -> {one}, 12 -> {full}, 14 -> {few}, 70 -> {many}");
+    assert!(one > 500, "one decal shows: {one}");
+    // Square metres covered; with 70 the middle one lies over others.
+    for (pixels, metres) in [(full, 12.), (few, 14.), (many, 69.)] {
+        let share = pixels as f64 / one as f64 / metres;
+        assert!((0.85..1.15).contains(&share), "{metres} m2: {share:.2}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
