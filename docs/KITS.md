@@ -91,6 +91,7 @@ when it has a command: kit commands and Python run any command line.
 | Paint inks | No | - | `painting/paint_inks.rs` |
 | Sculpt brushes | No | - | `sculpting/sculpt.rs` |
 | Bake items | No | - | `render/bake_items/mod.rs` |
+| Point operator kinds | No | - | `duplication/point_op.rs` |
 
 Paths are under `crates/operandi-core/src/` unless they say app
 (`crates/operandi-app/src/`).
@@ -144,6 +145,7 @@ row's code has moved. It can't notice new state by itself.
 | A kit's own settings | `settings.get()` | `settings_changed` | `settings.set()` | - |
 | Paint tool and brush settings | `paint()` | `paint_changed` | `operandi.paint.set` | - |
 | Render settings | `render_settings_get()` | - | `render_settings_set()` | No event. |
+| Shot list, with each shot's passes and actions | `operandi.shot.exportCsv` | - | `operandi.shot.set` | No event. The list is read as a CSV file; the entered shot can't be read. |
 | Render in progress and finished | `render_status()` | `render_started`, `render_finished` | `render` | No event for progress: ask again. The finished picture is read from its file. |
 | Undo history | `history()` | `history_changed` | `undo()` | - |
 | Scene file | `scene_file()` | `scene_loaded`, `scene_saved` | `scene.save` | - |
@@ -621,6 +623,25 @@ write them back. Without `lxo:true` a scene that has them answers only
 `lxo_kept` {source (the file's name), items (how many)}, so a polling
 kit asks for the records again only when that changes. The Octane Live Bridge kit (its own repository) uses it. Code:
 `operandi-core/src/command_registry/scene_snapshot.rs`.
+
+**Reading actions.** `operandi.actor.query` lists the actors, their actions
+and which one plays. The query `operandi.action.query action:<id>` answers
+one action's channels with their keys and, with `frames:0,12,24`, their
+values, as the action plays them (its Interpolation included), whether it
+plays or not. Nothing is switched, so there is no undo step and no event. The
+rows have the fields of `operandi.anim.query` without `now`, `pending` and
+`shadow`, plus `from`: `action`, `scene` (the keys outside every action show
+through) or `setup`. `value` is what a channel without keys holds.
+`action:none actor:<id>` reads the animation outside every action, also while
+an action hides it. With `channels:` each named channel answers, held or not;
+without, only what the action holds. An edit without a key isn't in an action
+yet. An item in two actors shows what the first one plays; the answer is the
+asked action's own, without the driven actions that play over it. With
+action layers on, `values` is what all of them play
+and `keys` are the active layer's (its id is in `layer`), as in
+`operandi.anim.query`. `layer:none` answers the action without its layers,
+`layer:<id>` what one layer holds (`from` is then `layer`, or `none` for a
+named channel it doesn't hold). Code: `operandi-core/src/anim/actors/action_query.rs`.
 
 **What only the window knows.** `operandi.views()` answers every 3D view,
 `pick(point, view)` what is under a point of one (or under the pointer),

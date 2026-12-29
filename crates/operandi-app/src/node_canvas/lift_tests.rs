@@ -171,3 +171,31 @@ fn a_model_already_in_order_is_not_copied() {
     let ids: Vec<_> = order.boxes.iter().map(|b| b.id.0.as_str()).collect();
     assert_eq!(ids, ["c", "a", "b"]);
 }
+
+/// Sylvain, 2026-12-28: a selected node is above every other one.
+#[test]
+fn ng76c_selected_boxes_are_on_top_while_selected() {
+    let mut rig = Rig::new(three());
+    rig.model.boxes[0].selected = true;
+    // `a` covers `b`: it is drawn last and takes the pointer.
+    rig.model.boxes[0].rect[0] = 200.;
+    rig.move_to(ON_A);
+    let (drawn, under) = rig.move_to(ON_B);
+    assert_eq!(drawn, ["b", "c", "a"]);
+    assert_eq!(under, Some(BoxId::new("a")));
+    // Another box dragged is up during its drag only.
+    let during = rig.drag(pos2(450., 10.), pos2(450., 200.));
+    assert_eq!(during, ["b", "a", "c"]);
+    assert_eq!(rig.move_to(pos2(700., 500.)).0, ["b", "c", "a"]);
+    // Nothing selected: the last one dragged, as on the other levels.
+    rig.model.boxes[0].selected = false;
+    assert_eq!(rig.move_to(pos2(700., 501.)).0, ["a", "b", "c"]);
+}
+
+#[test]
+fn ng76c_a_selected_frame_stays_behind() {
+    let mut m = three();
+    m.boxes[1].display = Display::Frame;
+    m.boxes[1].selected = true;
+    assert!(CanvasState::default().on_top(&m).is_empty());
+}

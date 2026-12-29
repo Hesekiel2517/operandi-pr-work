@@ -9,7 +9,7 @@
 
 | Button | What it does |
 |---|---|
-| **Boolean...** | **Union**, **Intersect**, **Subtract** or **Add** the active mesh with the driver meshes. |
+| **Boolean...** | **Union**, **Intersect**, **Subtract** or **Add** the active mesh with the driver meshes, or join its own overlapping pieces with **Union All**. |
 | **Solid Drill...** | Cuts the active mesh's polygons where a closed driver passes through them. |
 | **Axis Drill...** | Cuts the active mesh's polygons with the driver's outline pushed straight along an axis. |
 | **Curve Boolean...** | Slices, unites, intersects or subtracts the selected closed curves with the other curves. |
@@ -26,9 +26,31 @@
 
 | Name | What it does | Default |
 |---|---|---|
-| **Operation** | **Union**, **Intersect**, **Subtract** or **Add**. | Union |
+| **Operation** | **Union**, **Intersect**, **Subtract**, **Add** or **Union All**. | Union |
 | **Drive Mesh** | Which meshes drive the boolean: the **Background** meshes, or one item (**Surface Item**). | Background |
 | **Include Children** | Also uses the driver's child items. | Off |
+
+### Union All
+
+**Union All** joins the overlapping pieces inside one mesh into one clean
+skin, and removes everything that ends up inside. It needs no driver, so the
+other options are greyed out.
+
+- With one mesh selected, its own pieces are joined. Other meshes aren't used.
+- With several meshes selected, all of them are joined into the one you
+  picked first. The others stay as they were.
+- Where two sides lie on each other, the piece that comes first in the mesh
+  keeps its material.
+- Subdivision, Catmull-Clark and plain polygons each stay what they are. The
+  mesh's own points are joined, not the smooth shape you see.
+- Every piece must be closed. A single piece that passes through itself can't
+  be joined.
+
+### Overlapping pieces
+
+A driver may hold pieces that overlap: they cut as one solid. **Union** and
+**Add** need an active mesh without overlapping pieces, so use **Union All**
+on it first.
 
 **Subtract** and **Intersect** can cut separate closed islands in the active mesh even when those islands overlap or touch. Each island stays independent through the cut.
 
@@ -51,8 +73,8 @@ lying right on a side cuts that side.
 
 ## Subdivision and Catmull-Clark meshes
 
-- **The command** works on the mesh's own points and leaves plain polygons, so a smoothed mesh goes back to its blocky shape. To cut the smooth shape, [Freeze](freeze.md) the mesh first.
-- **The Boolean step** in a [Mesh Stack](../panels/mesh-stack-tool-steps.md) keeps the mesh smoothed. The cut walls join in, with a hard edge all round each one, so they stay flat and meet the smooth surface without a gap.
+- **The command** works on the mesh's own points and leaves plain polygons (all but **Union All**), so a smoothed mesh goes back to its blocky shape. To cut the smooth shape, [Freeze](freeze.md) the mesh first.
+- **The Boolean step** in a [Mesh Stack](../panels/mesh-stack-tool-steps.md) keeps the mesh smoothed. The cut walls join in, with a hard edge all round each one, so they stay flat and meet the smooth surface without a gap. With **Union All** its **Driver Surface** is optional: the step joins the mesh's own pieces, and the driver too when there is one.
 
 ## Texture coordinates
 

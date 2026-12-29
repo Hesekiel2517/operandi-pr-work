@@ -20,7 +20,7 @@ pub const SLEEP: &str = "sleep";
 
 /// The names the solvers and the shown points read, with what they do
 /// (the Values rows' hover text).
-pub const KNOWN: [(&str, &str); 8] = [
+pub const KNOWN: [(&str, &str); 9] = [
     (
         "stick",
         "0 to 1: at 1 a particle stays where it touches a body and rides it; less cuts its sliding and bouncing",
@@ -37,6 +37,10 @@ pub const KNOWN: [(&str, &str); 8] = [
     (
         "cohesion",
         "Pascals that hold together: sand and soil grains on top of the material's own; particles stick to the bodies they touch and, with Keep Apart, to other particles",
+    ),
+    (
+        "temperature",
+        "Kelvin above the air: a melting body's start temperature; fire and smoke heat it, the air cools it",
     ),
     (
         "swell",

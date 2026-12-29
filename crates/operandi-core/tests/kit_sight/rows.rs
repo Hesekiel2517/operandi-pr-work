@@ -295,6 +295,14 @@ const SIGHT: &[Sight] = &[
         anchor: ("crates/operandi-mcp/src/bridge.rs", "\"render_settings_get\""),
     },
     Sight {
+        state: "Shot list, with each shot's passes and actions",
+        read: "operandi.shot.exportCsv",
+        hear: &[],
+        change: "operandi.shot.set",
+        gap: "No event. The list is read as a CSV file; the entered shot can't be read.",
+        anchor: ("crates/operandi-core/src/shots/shot_list.rs", "pub struct Shots {"),
+    },
+    Sight {
         state: "Render in progress and finished",
         read: "render_status()",
         hear: &["render_started", "render_finished"],

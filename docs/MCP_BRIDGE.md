@@ -200,7 +200,7 @@ codex mcp add operandi -- ~/.operandi/bin/operandi-mcp
 | `command_run` | one-shot commands (poly.*, edge.*, vert.*, item.*, symmetry.set, select.symmetrical, smoothing.set); an argument the command doesn't take is an error | the matching `Command` variant |
 | `command_help` | a short list of every command; `command` gives one's arguments: name, type, unit, default (below); `find` gives every command with those words, at most 20 in full; `command` also takes a Mesh Operation type (`curve.sweep`) or a selection operation type (`operandi.edgeAngle.selop`) and answers its values, units and defaults (`command_help_types.rs`) | `crates/operandi-mcp/src/commands.rs` |
 | `primitive_add` | Cube, Sphere, Cylinder, Cone, Ellipsoid, Torus, Capsule, Arc or Tube (any case) on the active mesh from the tool's Reset values plus the given settings; `position` is the centre in **world space** (below), e.g. `{"shape": "torus", "params": {"ring_radius": 1, "sides": 32}}` or `{"shape": "tube", "params": {"points": [[0,0,0],[0,1,0]]}}`; one undo step | Cube/Sphere/Cylinder: `Activate` → `Preview` → `Apply` → `Drop`; others `ArmCone`/`ArmEllipsoid`/`ArmShape` → `Configure…` → `Apply` → `Drop` |
-| `item_get` | one item's kind, transform and own properties (camera lens, film, clipping, depth of field, resolution; light type, intensity, colour, shape; a mesh's counts, `evaluated` after its Mesh Stack and `smoothed` with its smoothed polygons refined (`view_faces`, `render_faces`), its subdivision levels and polygon kinds, and its `mesh_stack`: each step's values, selection rows, `falloffs` (the falloff items it uses, with enable, invert and blend) and status; an Instancer's, generator's or Push Apart's settings as their `*.set` command takes them, which `merge: true` changes in part; an Instancer's `picked_copies`, and with `copies: true` each copy the view shows: instance id, item copied, world position, rotation in radians, scale, override, at most 10,000), each with its unit | reads `Scene` |
+| `item_get` | one item's kind, transform and own properties (camera lens, film, clipping, depth of field, resolution; light type, intensity, colour, shape; a mesh's counts, `evaluated` after its Mesh Stack and `smoothed` with its smoothed polygons refined (`view_faces`, `render_faces`), its subdivision levels and polygon kinds, and its `mesh_stack`: each step's values, selection rows, `falloffs` (the falloff items it uses, with enable, invert and blend) and status; an Instancer's, generator's or Push Apart's settings as their `*.set` command takes them, which `merge: true` changes in part; an Instancer's `picked_copies`, and with `copies: true` each copy the view shows: instance id, item copied, world position, rotation in radians, scale, shading random, its point's time offset and speed, colour and named attributes when it has them, override, at most 10,000), each with its unit | reads `Scene` |
 | `shader_tree_get` | the shader tree top row first (id, parent, depth, name, type, effect (textures, shaders and outputs), eye, group tag, material); with `layer`, one layer in full: Layer block, channels with units, Gradient input and keys, Vertex Map map, Image Map image | `Scene::render_shader_tree` |
 | `graph_query` / `graph_kinds` / `graph_types` / `graph_can_connect` | the node graph's read tools (NG-392): a level's nodes, typed ports (channel, own `value`, `live` with `live: true`), wires, groups and nodegraph ports; the kinds the Add menu makes; the port types; whether a wire can be made and what it would replace, or why not. Nodes may be given by name (`{name:Arm}`). Make the wire with `command_run operandi.graph.connect`. Read only | `rigging/graph_query.rs` |
 | `material_get` / `material_set` | one Material's channels by material tag (`poly.setMaterial` name, default "Default"), Material layer name or `layer` id, e.g. `{"material": "Red", "diffuse_color": [0.8, 0.05, 0.05], "roughness": 0.25, "metallic": 1}`; also shading_model, name, enable, opacity, blend; a material tag with no Material yet gets one (as `poly.setMaterial` makes it) in the same undo step | `ShaderTreeEdit::Replace` (the Shading panel's edit) |
@@ -593,8 +593,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `removeDisconnected` (boolean): Drop small loose pieces (default false).
   - `threshold` (number): With removeDisconnected: smallest piece kept, as a share of the biggest, 0-1 (default 1).
   - `vertNormals` (boolean): Smooth shade the result (default true).
-- **`poly.boolean`** — Boolean of the active mesh with its drivers (BOOL-25); the drivers are untouched.
-  - `mode` (integer|string): 0 union (default), 1 intersect, 2 subtract, 3 add.
+- **`poly.boolean`** — Boolean of the active mesh with its drivers (BOOL-25), which are untouched; unionAll joins the mesh's own overlapping pieces instead, and every other selected mesh, into the one picked first.
+  - `mode` (integer|string): 0 union (default), 1 intersect, 2 subtract, 3 add, 4 unionAll (no driver).
   - `cutmesh` (integer|string): Drivers: 0 background (default: visible unselected meshes), 1 lastSelected (the selected pieces of the active mesh), 2 item.
   - `item` (integer): Driver item id for cutmesh item (a group drives with its meshes).
   - `children` (boolean): Add the drivers' child meshes; default false.
@@ -1065,10 +1065,25 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (integer, required): The item ID.
   - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults, unless merge is true. In a typed line, enclose the JSON object in another pair of braces.
   - `merge` (boolean): True: only the fields given change; the rest keep their current values (item_get reports them).
+- **`operandi.generator.freeze`** — Makes a mesh with one point per point and its attributes as vertex maps; every Instancer and operator that read the item reads the mesh instead.
+  - `item` (integer, required): The item ID.
+- **`operandi.pointOp.move`** — Swaps the operator with its neighbour in the instancer's chain; up is towards the Instancer.
+  - `item` (integer, required): The item ID.
+  - `instancer` (integer, required): The Instancer whose stack it is.
+  - `direction` (string, required): up or down.
+- **`operandi.pointOp.remove`** — Every item that read the operator reads its input instead.
+  - `item` (integer, required): The item ID.
+- **`operandi.pointOp.set`** — Sets input item ID, enabled, strength in percent, seed and kind (transform or shade with their settings, a shade with its mode).
+  - `item` (integer, required): The item ID.
+  - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults, unless merge is true. In a typed line, enclose the JSON object in another pair of braces.
+  - `merge` (boolean): True: only the fields given change; the rest keep their current values (item_get reports them).
 - **`operandi.pushApart.set`** — Sets input item ID, shape, mode, padding in metres, iterations and remove_leftovers.
   - `item` (integer, required): The item ID.
   - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults, unless merge is true. In a typed line, enclose the JSON object in another pair of braces.
   - `merge` (boolean): True: only the fields given change; the rest keep their current values (item_get reports them).
+- **`operandi.replicator.addOperator`** — Makes a Point Transform or Point Shade that reads the Instancer's Point Source and becomes its new Point Source.
+  - `item` (integer, required): The item ID.
+  - `type` (string, required): transform or shade.
 - **`operandi.replicator.detach`** — Detaches the given instance IDs at Display Density and selects the new roots.
   - `item` (integer, required): The item ID.
   - `ids` (array of integers, required): Picked instance IDs, distinct from item IDs.
@@ -1154,6 +1169,13 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.actor.selectChannels`** — Select every channel of an actor that has keys now. Not an undo step.
   - `actor` (integer): Actor id (default the current actor).
 - **`operandi.actor.query`** — Answers with every actor, its items, channels and actions, the active action of each and the channels it holds, and its poses, as JSON. Changes nothing. No arguments.
+- **`operandi.action.query`** — Answers with one action's channels, each with its keys (frame, value, slopes) and its values at frames, as the action plays them, without making it active. action:none answers the actor's animation outside every action. With action layers the values are what all of them play and the keys are the active layer's, as in operandi.anim.query; layer:none answers the action without its layers and layer:<id> what one layer holds. A row's from says where it comes from: action, layer, scene (outside every action), setup or none; value is what a channel with no keys holds. Without channels or item it lists what the action holds; a channel named in channels is always listed. Changes nothing.
+  - `action` (string): Action id, or none (default the current actor's active action).
+  - `actor` (integer): With action:none: the actor (default the current one).
+  - `channels` (string): item:name,... of the actor (default every channel the action holds).
+  - `layer` (string): Layer id, or none for the action without its layers (default what plays).
+  - `item` (integer): Only the channels of this item.
+  - `frames` (string): Frames to evaluate each channel at, 0,12,24.
 - **`operandi.action.new`** — Make an action of the current actor and make it active, one undo step. With transfer:true the scene-level keys of the actor move into it; otherwise it starts empty and they show through.
   - `name` (string): Its name (default Action).
   - `transfer` (boolean): Move the scene-level keys into it (default false).
@@ -2649,6 +2671,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`light.mesh`** — Set a Mesh Light's Prototype mesh (or none).
   - `light` (integer): The Mesh Light's item id; default the active item.
   - `mesh` (string, required): The mesh item id, or "none". A Mesh Light that renders replaces this mesh in the render, so hiding the light from the camera hides the mesh too: give it a copy to keep the part.
+- **`light.photometryFile`** — Load an IES photometry file into a Photometric light (Light Properties > Photometry File > Browse...). Sets the light's file, Radiant Intensity, Width and Height in one undo step; a file that can't be read changes nothing.
+  - `filename` (string, required): The IES file's path. A relative path counts from the working folder.
+  - `item` (integer): Item id; default the active item.
 - **`texture.setIMap`** — Set an Image Map layer's Image: a scene image by name or file path, or none.
   - `image` (string, required): Scene image name or file path, or "none".
   - `name` (string): Not supported yet (the map's name); leave it out.
@@ -3223,7 +3248,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.shot.move`** — Move a shot to row index (from 0), one undo step.
   - `shot` (string): Shot id or code (default the selected row).
   - `index` (integer, required): The row it moves to, from 0.
-- **`operandi.shot.set`** — Change shot fields, one undo step. group: with passes: picks passes in that pass group (several, split by |, render once per combination; empty picks none).
+- **`operandi.shot.set`** — Change shot fields, one undo step. group: with passes: picks passes in that pass group (several, split by |, render once per combination; empty picks none). actor: with action: picks the action that actor plays, and shows the actor as a column.
   - `shot` (string): Shot id or code (default the selected row).
   - `code` (string): New code.
   - `name` (string): Name.
@@ -3234,24 +3259,31 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `render` (boolean): Ticked for Render Marked.
   - `group` (string): A pass group (id or name).
   - `passes` (string): Its passes, split by | (Oak|Walnut).
+  - `actor` (string): An actor (id or name).
+  - `action` (string): The action it plays in the shot (id or name; none: the animation outside every action; empty: no pick).
   - `column` (string): A free column (for name templates).
   - `value` (string): The free column's value (empty removes it).
 - **`operandi.shot.current`** — Pick the row the panel selects; not an undo step.
   - `shot` (string): Shot id or code, or none.
-- **`operandi.shot.enter`** — Activate the pass the shot picks in each shown group, make its camera the render camera and its frames the scene range, one undo step. The shot only picks: nothing else changes.
+- **`operandi.shot.enter`** — Activate the pass the shot picks in each shown group and the action it picks for each shown actor, make its camera the render camera and its frames the scene range, one undo step. The shot only picks: nothing else changes.
   - `shot` (string): Shot id or code (default the selected row).
-- **`operandi.shot.leave`** — Put back the frame range and render camera the scene had before the shot, one undo step; passes stay as they are. No arguments.
+- **`operandi.shot.leave`** — Put back the frame range, render camera and actions the scene had before the shot, one undo step; passes stay as they are. No arguments.
 - **`operandi.shot.skip`** — Skip one combination of the groups a shot picks several passes in, one undo step.
   - `shot` (string): Shot id or code (default the selected row).
   - `combo` (string, required): One pass per such group, in column order, split by |.
   - `skip` (boolean): false takes it back in (default true).
-- **`operandi.shot.template`** — Set the template ({code}, {name}, {status}, {passes}, a pass group's name or a free CSV column), one undo step.
+- **`operandi.shot.template`** — Set the template ({code}, {name}, {status}, {passes}, a pass group's or an actor's name, or a free CSV column), one undo step.
   - `template` (string): The template; empty uses {code}_{passes}.
 - **`operandi.shot.showGroup`** — Add a pass group column (each shot picks its passes there), one undo step.
   - `group` (string, required): Pass group id or name.
   - `index` (integer): Column place, from 0 (default the end).
 - **`operandi.shot.hideGroup`** — Remove the column (the pass group stays), one undo step.
   - `group` (string, required): Pass group id or name.
+- **`operandi.shot.showActor`** — Add an actor's column (each shot picks the action it plays there), one undo step.
+  - `actor` (string, required): Actor id or name.
+  - `index` (integer): Column place among the actors, from 0 (default the end).
+- **`operandi.shot.hideActor`** — Remove the column (the actor and the shots' picks stay, but hidden picks don't count), one undo step.
+  - `actor` (string, required): Actor id or name.
 - **`operandi.shot.render`** — Render shots one after another with Cycles, each frame of each shot to <name>_<frame>.<format>; the scene comes back as it was. The app runs it; cancel:true stops after the current picture.
   - `shots` (string): Shot ids or codes, split by | (default every ticked shot).
   - `marked` (boolean): Only ticked shots (default true without shots).
@@ -3261,7 +3293,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `width` (integer): Picture width (with height).
   - `height` (integer): Picture height (with width).
   - `cancel` (boolean): Stop the running batch.
-- **`operandi.shot.exportCsv`** — Write one row per shot: code, name, frames, camera, status, note, render, one column per shown pass group (several passes split by |) and the free columns.
+- **`operandi.shot.exportCsv`** — Write one row per shot: code, name, frames, camera, status, note, render, one column per shown pass group (several passes split by |), one per shown actor (action:Name) and the free columns.
   - `path` (string, required): The .csv file.
   - `semicolon` (boolean): Separate fields with ; for a spreadsheet set to German.
 - **`operandi.shot.importCsv`** — Read a CSV into the shot list, one undo step; new codes make shots, create:true makes missing passes and group:Name columns; dryRun:true only reports.
