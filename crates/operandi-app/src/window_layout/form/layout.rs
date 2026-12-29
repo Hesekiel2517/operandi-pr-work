@@ -35,6 +35,8 @@ pub(crate) mod dialog {
     pub(crate) const TITLE_HEIGHT: f32 = 22.;
     /// A confirmation message never grows wider than this (it wraps).
     pub(crate) const MAX_MESSAGE: f32 = 360.;
+    /// The least space between a dialog and the window's top and bottom.
+    pub(crate) const WINDOW_MARGIN: f32 = 16.;
 }
 
 /// Panel sizes at 1x (UIC-120).
@@ -99,6 +101,36 @@ pub(crate) struct DialogLayout {
     /// contents plus padding (UIC-81).
     pub(crate) width: f32,
     pub(crate) height: f32,
+    /// The form's own height with its padding; more than `height` when it
+    /// scrolls.
+    pub(crate) form_height: f32,
+}
+
+impl DialogLayout {
+    /// UIC-81: keeps the contents within `max` high. A form that is taller
+    /// scrolls beside the buttons, which stay in view, and its bar gets
+    /// `bar` of extra width. A dialog that fits isn't changed.
+    pub(crate) fn fit_height(mut self, max: f32, bar: f32) -> Self {
+        // The buttons never scroll, so they always get their room.
+        let buttons = self
+            .button_tops
+            .last()
+            .map_or(0., |top| top + dialog::BUTTON_HEIGHT + dialog::PADDING);
+        let max = max.max(buttons);
+        if self.height <= max {
+            return self;
+        }
+        self.height = max;
+        self.divider_x += bar;
+        self.button_x += bar;
+        self.width += bar;
+        self
+    }
+
+    /// Whether the form is taller than the dialog.
+    pub(crate) fn scrolls(&self) -> bool {
+        self.form_height > self.height
+    }
 }
 
 /// Lays out a dialog with `rows` and `buttons` buttons (OK, Cancel and any
@@ -169,6 +201,7 @@ pub(crate) fn dialog_layout_with(
         button_tops,
         width: button_x + button_width + PADDING,
         height: form_bottom.max(buttons_bottom) + PADDING,
+        form_height: form_bottom + PADDING,
     }
 }
 
@@ -338,6 +371,30 @@ mod tests {
         assert_eq!(l.field_x, 8.);
         assert_eq!(l.field_width, 300.);
         assert_eq!(l.height, 8. + 44f32.max(34.) + 8.);
+    }
+
+    #[test]
+    fn a_dialog_too_tall_for_the_window_scrolls_its_form_only() {
+        let message = |height| RowSize {
+            label: 0.,
+            field: 300.,
+            height,
+            spans: true,
+        };
+        let plain = dialog_layout(&[message(500.)], 2);
+        // It fits: nothing changes, not even the width.
+        assert_eq!(plain.clone().fit_height(516., 10.), plain);
+        assert!(!plain.scrolls());
+        // One point less and it scrolls, with room for the bar.
+        let fitted = plain.clone().fit_height(515., 10.);
+        assert!(fitted.scrolls());
+        assert_eq!((fitted.height, fitted.form_height), (515., 516.));
+        assert_eq!(fitted.width, plain.width + 10.);
+        assert_eq!(fitted.button_x, plain.button_x + 10.);
+        assert_eq!(fitted.button_tops, plain.button_tops);
+        // The buttons keep their room in a window lower than they are.
+        let low = plain.fit_height(5., 10.);
+        assert_eq!(low.height, low.button_tops[1] + 20. + 8.);
     }
 
     #[test]
