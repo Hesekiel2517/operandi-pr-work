@@ -275,9 +275,9 @@ remove: Removed kit save_reminder
 
 == in-repo/examples/snapshot_preview
 install: Installed kit snapshot_preview, off. Turn it on with operandi.kit.enable id:snapshot_preview if you trust it: kits can run programs.
-list: 1 kits: snapshot_preview 1.0.0 (off, renderers snapshot_preview.preview)
+list: 1 kits: snapshot_preview 1.1.0 (off, renderers snapshot_preview.preview)
 turn on
-  said "Kit snapshot_preview is on: the Render item's Renderer offers Snapshot Preview" refused false
+  said "Kit snapshot_preview is on: the Render item's Renderer offers Snapshot Preview. Kit snapshot_preview: its helper's list failed" refused false
   finished true undo steps [] items 1
 problems: []
 renderer snapshot_preview.preview ["combined", "depth", "normal"] live false
@@ -286,7 +286,7 @@ renderer snapshot_preview.preview ["combined", "depth", "normal"] live false
 turn off
   said "Kit snapshot_preview is off" refused false
   finished true undo steps [] items 1
-after a restart: 1 kits: snapshot_preview 1.0.0 (on, renderers snapshot_preview.preview)
+after a restart: 1 kits: snapshot_preview 1.1.0 (on, renderers snapshot_preview.preview)
 remove: Removed kit snapshot_preview
 
 == in-repo/examples/spawn_points

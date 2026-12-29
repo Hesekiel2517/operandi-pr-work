@@ -97,8 +97,8 @@ fn settings_renderer(e: &Editor) -> Result<kit_render::KitRenderer> {
 }
 
 /// `operandi.render.rendererSetting [key:<k>]` without a value: the
-/// scene renderer's settings as JSON (key, label, type, default, value),
-/// or one value.
+/// scene renderer's settings as JSON (key, label, type, default, value
+/// and the hints it declares, such as choices, min and max), or one value.
 fn setting_values(e: &Editor, key: Option<&str>) -> Result<String> {
     let r = settings_renderer(e)?;
     let render = &e.scene.render;
@@ -112,13 +112,9 @@ fn setting_values(e: &Editor, key: Option<&str>) -> Result<String> {
         .settings
         .iter()
         .map(|s| {
-            serde_json::json!({
-                "key": s.key,
-                "label": s.label,
-                "type": s.kind,
-                "default": s.default,
-                "value": kit_render::setting_value(render, &r.id, s),
-            })
+            let mut row = serde_json::json!(s);
+            row["value"] = serde_json::json!(kit_render::setting_value(render, &r.id, s));
+            row
         })
         .collect();
     serde_json::to_string_pretty(&list).map_err(|e| e.to_string())
@@ -138,7 +134,7 @@ fn set_setting(e: &mut Editor, a: &Map<String, Value>) -> Result<Option<Command>
         Some(Value::Number(n)) => kit_render::SettingValue::Float(n.as_f64().unwrap_or(0.0)),
         Some(Value::String(t)) => s
             .parse(t)
-            .ok_or_else(|| format!("{} takes {}", s.label, s.kind.describe()))?,
+            .ok_or_else(|| format!("{} takes {}", s.label, s.takes()))?,
         _ => return Err(format!("{SETTING} needs value:<value>")),
     };
     let mut settings = e.scene.render.clone();

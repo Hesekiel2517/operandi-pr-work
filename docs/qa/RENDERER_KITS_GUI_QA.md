@@ -36,3 +36,11 @@ kit lives in `examples/kits/snapshot_preview`.
 9. Close and reopen the scene with the kit still off: it opens, the
    Renderer is still the missing one, and saving keeps it. Turn the kit
    on again: the choice shows Snapshot Preview and F9 renders.
+10. Settings: with **Snapshot Preview** picked, the Shader Tree's top row
+    says **Snapshot Preview Renderer**, and a **Quality** tab sits after
+    **Settings**. In **Settings**, set **Shading Mode** to Normals:
+    **Ambient Light** greys out in place, and F9 shows a rainbow cube. Set
+    **Block Size** (Quality tab) to 16: F9 is blocky. Pick Cycles: the row
+    says **Render** again and the Quality tab is gone.
+11. Make the Properties panel short: the wheel over the tab names scrolls
+    them, and over the rows it scrolls the rows.

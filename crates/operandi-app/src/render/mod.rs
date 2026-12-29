@@ -91,6 +91,9 @@ pub(crate) mod render_texture_bakes;
 #[cfg(test)]
 pub(crate) mod render_texture_bakes_tests;
 pub(crate) mod render_ui;
+pub(crate) mod renderer_settings_ui;
+#[cfg(test)]
+pub(crate) mod renderer_settings_ui_tests;
 pub(crate) mod shots_ui;
 #[cfg(test)]
 pub(crate) mod smoke_render_tests;

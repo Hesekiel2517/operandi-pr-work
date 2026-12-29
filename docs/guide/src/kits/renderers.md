@@ -201,10 +201,11 @@ kit's problems say why.
 
 ### Renderer settings
 
-The settings a renderer declares appear in the Render item's
-**Settings** tab, in a **Renderer Settings** section right under the
-**Renderer** choice: a check box for `bool`, a number field for `int`
-and `float`, a text field for `string`. Changing one is a **Render
+The settings a renderer declares appear on the Render item while that
+renderer is picked. Without any hints they sit in the **Settings** tab, in
+a **Renderer Settings** section right under the **Renderer** choice: a
+check box for `bool`, a number field for `int` and `float`, a text field
+for `string`. Changing one is a **Render
 Settings** undo step like any other row. The scene keeps only the values
 the user changed, per renderer, so switching renderers and back finds
 them again.
@@ -216,6 +217,49 @@ on the **Render** item.
 The snapshot sends the chosen renderer's changed values in
 `render.renderer_settings` ([ORS](ors.md#render)), by key. Read each as
 its declared type and ignore keys you don't know.
+
+### Lay out the settings
+
+Every setting may add these hints. They change how the row looks and which
+values it takes, never how the value travels.
+
+| Field | For | What it does |
+|---|---|---|
+| `choices` | `int`, `string` | A drop-down. List the values (`["path", "direct"]`), or values with the names people see (`[{"value": 2, "label": "Path Tracing"}]`). The scene and the snapshot hold the value. The default must be in the list. |
+| `min`, `max` | `int`, `float` | The lowest and highest value. Give either or both. The default must fit. |
+| `unit` | `int`, `float` | For a `float`: `distance` (you get metres, people see their own unit), `angle` (radians, shown in degrees) or `percent` (a fraction, 0.5 shows as 50 %). Any other text is shown after the number, such as `px`. |
+| `hint` | all | A sentence of help for the row's tooltip. |
+| `section` | all | The foldable section the row sits in. Rows without one come first. |
+| `tab` | all | A tab of its own on the Render item, right after **Settings**. Settings without one stay in **Settings**. |
+| `enabled_by` | all | Greys the row out until another setting allows it: `"use_fog"` while that switch is on, `"!use_fog"` while it is off, or `{"key": "mode", "is": ["path"]}` while it has one of those values. |
+
+```json
+[
+  {"key":"mode", "label":"Mode", "type":"string", "default":"path",
+   "tab":"Kernel", "section":"Tracing",
+   "choices":[{"value":"path", "label":"Path Tracing"},
+              {"value":"direct", "label":"Direct Light"}]},
+  {"key":"depth", "label":"Bounces", "type":"int", "default":8,
+   "min":1, "max":64, "tab":"Kernel", "section":"Tracing",
+   "enabled_by":{"key":"mode", "is":["path"]}}
+]
+```
+
+- A handful of settings reads best without tabs. Use tabs when the list
+  no longer fits on a screen.
+- A greyed-out row stays where it is and keeps its value, and the snapshot
+  still sends it. Ignore the ones your renderer doesn't need.
+- Sections and tabs keep the order in which you first name them.
+- A tab named like one the Render item already has, such as `Preview`,
+  gets your renderer's name in front.
+- When a new version of your kit narrows a range, a saved value outside it
+  moves to the nearest limit. A saved choice you removed goes back to the
+  default. The snapshot sends what the row shows.
+- A hint that can't be read or doesn't fit the setting is left out, and
+  the plain field stays. Older versions of Operandi ignore all of them.
+
+The 3D view's Viewport Properties shows the same settings on one page while
+the view draws with your renderer.
 
 ### Show a tint as one colour field
 
@@ -316,6 +360,9 @@ stderr lines, and offers to start it again.
 ## What the user sees
 
 The Render item's **Settings** tab starts with the **Renderer** choice.
+While a kit's renderer is picked, the Render item has its name in the
+Shader Tree, such as **MoonRay Renderer**, and any tabs the renderer adds.
+With Cycles it is **Render** again.
 With a kit's renderer chosen, the rows only Cycles reads (Noise
 Threshold, the ray depths, Maximum Radiance, the Global Illumination tab)
 stay where they are but grey out, with the tooltip "Used by Cycles".

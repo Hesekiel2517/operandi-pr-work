@@ -51,146 +51,10 @@ pub const KEEP_ENV: &str = "OPERANDI_KEEP_RENDER_SNAPSHOT";
 /// is for (the `name` its `list` gave), for kits whose helper lists them.
 pub const RENDERER_ENV: &str = "OPERANDI_KIT_RENDERER";
 
-/// What kind of value a renderer setting holds: the Render item shows a
-/// check box, a whole-number field, a number field or a text field.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SettingKind {
-    Bool,
-    Int,
-    Float,
-    String,
-}
-
-/// A setting a kit renderer declares (`<helper> list`): shown as a row
-/// under the Renderer choice, saved in the scene when changed
-/// (`RenderSettings::renderer_settings`) and sent in the snapshot's
-/// `render.renderer_settings`.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct RendererSetting {
-    /// What the renderer calls it (`enableTinyPrimCulling`).
-    pub key: String,
-    /// The row's label.
-    pub label: String,
-    #[serde(rename = "type")]
-    pub kind: SettingKind,
-    pub default: SettingValue,
-    /// Optional presentation of this float and the next two as linear RGB.
-    #[serde(
-        default,
-        deserialize_with = "color_hint",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub color: Option<ColorHint>,
-}
-
-/// On the red setting, identify the green and blue settings by key.
-/// The three values still travel independently in commands, scenes and snapshots.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct ColorHint {
-    pub label: String,
-    pub green: String,
-    pub blue: String,
-}
-
-// A malformed presentation hint must never hide a working number field.
-fn color_hint<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> std::result::Result<Option<ColorHint>, D::Error> {
-    let value: serde_json::Value = serde::Deserialize::deserialize(d)?;
-    Ok(serde_json::from_value(value).ok())
-}
-
-impl RendererSetting {
-    /// `value` as this setting's kind; `None` when it can't be one.
-    pub fn coerce(&self, value: &SettingValue) -> Option<SettingValue> {
-        match self.kind {
-            SettingKind::Bool => value.flag().map(SettingValue::Bool),
-            SettingKind::Int => value
-                .number()
-                .filter(|n| n.is_finite())
-                .map(|n| SettingValue::Int(n.round() as i64)),
-            SettingKind::Float => value
-                .number()
-                .filter(|n| n.is_finite())
-                .map(SettingValue::Float),
-            SettingKind::String => match value {
-                SettingValue::Text(t) => Some(SettingValue::Text(t.clone())),
-                other => Some(SettingValue::Text(other.to_string())),
-            },
-        }
-    }
-
-    /// Text typed for this setting (`true`, `16`, `0.5`, anything for a
-    /// text setting) as its value.
-    pub fn parse(&self, text: &str) -> Option<SettingValue> {
-        let t = text.trim();
-        let typed = match self.kind {
-            SettingKind::String => return Some(SettingValue::Text(text.to_owned())),
-            SettingKind::Bool => match t.to_ascii_lowercase().as_str() {
-                "true" | "on" | "yes" | "1" => SettingValue::Bool(true),
-                "false" | "off" | "no" | "0" => SettingValue::Bool(false),
-                _ => return None,
-            },
-            SettingKind::Int | SettingKind::Float => SettingValue::Float(t.parse().ok()?),
-        };
-        self.coerce(&typed)
-    }
-}
-
-/// The value a scene gives `renderer`'s `setting`: the one stored in its
-/// Render settings, else the renderer's default.
-pub fn setting_value(
-    settings: &crate::render_settings::RenderSettings,
-    renderer: &str,
-    setting: &RendererSetting,
-) -> SettingValue {
-    settings
-        .renderer_settings
-        .get(renderer)
-        .and_then(|values| values.get(&setting.key))
-        .and_then(|v| setting.coerce(v))
-        .unwrap_or_else(|| setting.default.clone())
-}
-
-/// Store `value` for `renderer`'s `setting` in `settings`, as the
-/// setting's kind. A value equal to the default is removed, so a scene
-/// keeps only what the user changed.
-pub fn set_setting_value(
-    settings: &mut crate::render_settings::RenderSettings,
-    renderer: &str,
-    setting: &RendererSetting,
-    value: &SettingValue,
-) -> Result<()> {
-    let value = setting
-        .coerce(value)
-        .ok_or_else(|| format!("{} takes {}", setting.label, setting.kind.describe()))?;
-    let values = settings
-        .renderer_settings
-        .entry(renderer.to_owned())
-        .or_default();
-    if value == setting.default {
-        values.remove(&setting.key);
-    } else {
-        values.insert(setting.key.clone(), value);
-    }
-    if values.is_empty() {
-        settings.renderer_settings.remove(renderer);
-    }
-    Ok(())
-}
-
-impl SettingKind {
-    /// What a value of this kind is, for messages.
-    pub fn describe(self) -> &'static str {
-        match self {
-            Self::Bool => "true or false",
-            Self::Int => "a whole number",
-            Self::Float => "a number",
-            Self::String => "text",
-        }
-    }
-}
+pub use super::renderer_setting::{
+    ColorHint, EnabledBy, RendererSetting, SettingChoice, SettingKind, SettingSection,
+    sent_settings, set_setting_value, setting_value,
+};
 
 /// A renderer a turned-on kit adds.
 #[derive(Clone, Debug, PartialEq)]
@@ -276,6 +140,26 @@ pub fn label_of(id: &str) -> String {
         return (*label).into();
     }
     renderer(id).map_or_else(|| id.to_owned(), |r| r.label)
+}
+
+/// What the Render item is called while `id` renders the scene: "Render"
+/// for a built-in renderer or one that isn't installed, else the kit
+/// renderer's own name ("Octane Renderer").
+pub fn render_item_name(id: &str) -> String {
+    const NAME: &str = "Render";
+    let Some(label) = renderer(id).map(|r| r.label) else {
+        return NAME.into();
+    };
+    let label = label.trim();
+    let named = label
+        .rsplit(' ')
+        .next()
+        .is_some_and(|last| ["render", "renderer"].contains(&last.to_lowercase().as_str()));
+    if named {
+        label.to_owned()
+    } else {
+        format!("{label} Renderer")
+    }
 }
 
 /// One entry of the Renderer choice.
@@ -597,19 +481,7 @@ fn parse_list(declared: &KitRenderer, text: &str) -> Result<Vec<KitRenderer>> {
                 outputs.push(o);
             }
         }
-        let mut settings: Vec<RendererSetting> = Vec::new();
-        for s in l.settings {
-            let Ok(s) = serde_json::from_value::<RendererSetting>(s) else {
-                continue;
-            };
-            let Some(default) = s.coerce(&s.default) else {
-                continue;
-            };
-            if s.key.trim().is_empty() || settings.iter().any(|o| o.key == s.key) {
-                continue;
-            }
-            settings.push(RendererSetting { default, ..s });
-        }
+        let settings = super::renderer_setting::from_list(l.settings);
         out.push(KitRenderer {
             id,
             name: l.name,
