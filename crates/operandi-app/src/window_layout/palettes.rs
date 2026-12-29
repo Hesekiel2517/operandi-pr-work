@@ -91,6 +91,9 @@ pub(crate) struct Palette {
     pub content: Content,
 }
 
+/// The space around a palette window's content.
+pub(crate) const WINDOW_MARGIN: f32 = 4.;
+
 /// Where a palette's window was last.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Place {
@@ -130,6 +133,9 @@ pub(crate) struct Palettes {
     /// copy, the docked panel stays (Jason, 2026-12-12, #1191). Not saved.
     pub copies: BTreeSet<String>,
     pub places: BTreeMap<String, Place>,
+    /// Kit panel windows' sizes as Operandi fitted them to their content
+    /// (kit_panel_window.rs); a place with another size is the user's.
+    pub fitted: BTreeMap<String, [f32; 2]>,
     /// Toggle Palettes hid them (LAY-53).
     pub hidden: bool,
     /// View palettes' view keys, by hash.
@@ -160,6 +166,8 @@ struct StateFile {
     hidden: bool,
     #[serde(default)]
     places: BTreeMap<String, Place>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    fitted: BTreeMap<String, [f32; 2]>,
     /// Floating (torn-off) views: they belong to the app (LAY-52).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     views: Vec<FloatWindow>,
@@ -211,6 +219,7 @@ impl Default for Palettes {
             waiting: BTreeSet::new(),
             copies: BTreeSet::new(),
             places: BTreeMap::new(),
+            fitted: BTreeMap::new(),
             hidden: false,
             views: BTreeMap::new(),
             focus: None,
@@ -315,7 +324,10 @@ impl Operandi {
             .and_then(|t| serde_json::from_str::<StateFile>(&t).ok())
             .filter(|s| s.version == STATE_VERSION);
         let (open, hidden, places, mut views) = match state {
-            Some(s) => (s.open, s.hidden, s.places, s.views),
+            Some(s) => {
+                self.palettes.fitted = s.fitted;
+                (s.open, s.hidden, s.places, s.views)
+            }
             None => {
                 let old = std::fs::read_to_string(self.environment.paths().panel_layout())
                     .ok()
@@ -703,20 +715,26 @@ impl Operandi {
                 _ => continue,
             };
             let content = p.content.clone();
-            let place = self.palettes.place(&p.hash);
+            let id = egui::ViewportId::from_hash_of(("operandi-palette", &p.hash));
+            let mut place = self.palettes.place(&p.hash);
+            if let Content::KitPanel(panel) = &p.content
+                && !ctx.input(|i| i.raw.viewports.contains_key(&id))
+            {
+                place.size = self.kit_panel_opening_size(ctx, &p, panel, place.size);
+            }
             let spec = floating::OsWindow {
-                id: egui::ViewportId::from_hash_of(("operandi-palette", &p.hash)),
+                id,
                 title: format!("{} — {}", p.name, self.environment.title()),
                 size: place.size,
                 position: place.position,
-                min_size: [200., 160.],
+                min_size: [200., place.size[1].min(160.)],
             };
             let shown = self.os_window(ctx, spec, |app, ctx| {
                 CentralPanel::default()
                     .frame(
                         Frame::side_top_panel(&ctx.style())
                             .fill(ctx.style().visuals.panel_fill)
-                            .inner_margin(4.),
+                            .inner_margin(WINDOW_MARGIN),
                     )
                     .show(ctx, |ui| {
                         let rect = ui.available_rect_before_wrap();
@@ -732,7 +750,6 @@ impl Operandi {
                         }
                     });
             });
-            let mut place = place;
             if let Some(size) = shown.size.filter(|s| s.iter().all(|v| *v >= 100.)) {
                 place.size = size;
             }
@@ -776,6 +793,7 @@ impl Operandi {
             open,
             hidden: self.palettes.hidden,
             places: self.palettes.places.clone(),
+            fitted: self.palettes.fitted.clone(),
             views: self.floating_view_frames(),
         };
         let Ok(text) = serde_json::to_string_pretty(&state) else {

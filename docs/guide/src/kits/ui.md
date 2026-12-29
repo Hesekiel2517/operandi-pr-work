@@ -59,7 +59,8 @@ icon = "duplicate-item"     # optional: a built-in icon, by its icon-grid name
 - A panel is a window of its own (a palette), listed under **Layout >
   Windows/Palettes** as `kit.<kit id>.<panel id>` while its kit is on. A
   window that was open opens again after a restart, or when its kit is
-  turned back on.
+  turned back on. It opens as high as what is in it (up to 600 points, then
+  it scrolls), or at the size you last gave it.
 - The first time, a panel opens over the main window. After that it opens
   where you left it. Choosing a panel that is already open brings it to the
   front; its close button closes it. In a script, add `open:false` to the
