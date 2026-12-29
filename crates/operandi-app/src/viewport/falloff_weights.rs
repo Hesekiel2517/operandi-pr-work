@@ -8,13 +8,15 @@ use operandi_core::{ActiveFalloff, ElementState, Mesh, Selection, Shared};
 use std::sync::Arc;
 
 /// Meshes with more points than this show no falloff shading, and the view
-/// says so (`falloff_notes`).
-pub(crate) const FALLOFF_TINT_POINTS: usize = 2_000_000;
+/// says so (`falloff_notes`). A changed weight builds the whole mesh's
+/// drawing again: 0.2 s at this size, 0.9 s at 2,000,000 (M1 Max).
+pub(crate) const FALLOFF_TINT_POINTS: usize = 500_000;
 
 /// Meshes with more points than this keep the shading they have while the
 /// mouse button is down, and catch up on release: the views' geometry
-/// carries the weights, so each change builds the whole mesh's again.
-pub(crate) const FALLOFF_LIVE_POINTS: usize = 100_000;
+/// carries the weights, so each change builds the whole mesh's again
+/// (22 ms at 20,000 points, 46 ms at 100,000).
+pub(crate) const FALLOFF_LIVE_POINTS: usize = 20_000;
 
 /// Dots and Show Edge's lines are painted one by one every frame, so past
 /// this many points the view says they are off instead.

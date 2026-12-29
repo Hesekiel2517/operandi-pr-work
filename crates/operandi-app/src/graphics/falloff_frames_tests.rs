@@ -47,7 +47,7 @@ fn linear(end: f64) -> Falloff {
 #[test]
 #[ignore = "opt-in whole-frame timings; run in release with --nocapture"]
 fn falloff_big_mesh_frames() {
-    let sides = std::env::var("OPERANDI_FALLOFF_SIDES").unwrap_or("140,315,707,1000,1400".into());
+    let sides = std::env::var("OPERANDI_FALLOFF_SIDES").unwrap_or("140,315,700,1000".into());
     for side in sides.split(',').map(|s| s.parse::<u32>().unwrap()) {
         let state = crate::performance_tests::headless_gpu().expect("graphics device");
         let ctx = Context::default();

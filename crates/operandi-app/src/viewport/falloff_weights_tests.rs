@@ -142,5 +142,5 @@ fn a_view_says_what_it_leaves_out() {
     .into();
     assert!(a.falloff_tint().is_none());
     let notes = a.falloff_notes();
-    assert!(notes[0].contains("over 2,000,000 points"), "{notes:?}");
+    assert!(notes[0].contains("over 500,000 points"), "{notes:?}");
 }
