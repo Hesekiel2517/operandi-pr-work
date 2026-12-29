@@ -16,9 +16,9 @@
    Your first click or drag also shows the tool's handles: a center point
    with a small move gizmo, in the middle of the selection's border, and a
    point on the circle's edge. It doesn't matter where you click. Drag the
-   edge point to change **Radius**; the gizmo's arrows move the center
-   handle. That click also starts **Radius** at the selection's own size,
-   even if you typed one before.
+   edge point to change **Radius**; drag the center point or the
+   gizmo's arrows to move the circle. Your first click also starts
+   **Radius** at the selection's own size, even if you typed one before.
 4. Press **Q**, or click **Drop Tool**, to keep the change and close the tool. **Cancel** takes it back.
 
 The **Radial Align** step in the Mesh Stack uses polygon selections. If
@@ -38,7 +38,7 @@ an edge or point loop directly, use the tool in the **Deform** tab.
 | **Flatten** | Projects the inside points onto the border's plane before smoothing. The border follows the chosen shape either way. | On |
 | **Exponent** | Bends the spacing of the points along the shape. | 0 |
 
-**Center** and **Radial Handle** (X, Y and Z) are kept with the tool but show in grey: they only say where its handles sit, and don't change the result yet.
+**Center** (X, Y and Z) is the middle of the circle, filled in by your first click in the view. With several separate groups of polygons it belongs to the one with the lowest polygon number, and only that one moves. In **Arc** and **N-Sided** it only moves the handle. **Radial Handle** is kept with the tool but shows in grey: it doesn't change the result yet.
 
 ## Linear Align
 

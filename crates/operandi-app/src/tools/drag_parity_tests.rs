@@ -756,3 +756,39 @@ fn radial_align_handles_stand_on_the_lowest_polygons_patch() {
         assert!(center.distance(DVec3::new(2.5, 2.5, 0.)) < 1e-9, "{center}");
     }
 }
+
+/// RAC-07, RAC-08: dragging the centre handle moves the circle with it,
+/// Radius unchanged, and the edge point stays on the circle.
+#[test]
+fn radial_align_center_drag_moves_the_circle() {
+    let mut rig = Rig::new(Mode::Polygon);
+    rig.a.editor.scene.selection.faces = L_SHAPE.to_vec().into();
+    rig.activate(Tool::RadialAlign);
+    let corner = rig.corner();
+    rig.drag(corner, Vec2::ZERO);
+    rig.frame(vec![]);
+    let shape = |rig: &Rig| rig.a.editor.scene.active().unwrap().mesh.vertices.clone();
+    let r = rig.a.viewport_rect;
+    let handle = |rig: &Rig, id: usize| rig.a.handles(r).into_iter().find(|h| h.0 == id).unwrap();
+    let (before, start, radius) = (
+        shape(&rig),
+        radial_center(&rig).unwrap(),
+        rig.params().radial_align.radius,
+    );
+    let (dot, edge) = (handle(&rig, 100).1, handle(&rig, 104).2);
+    rig.drag(dot, vec2(40., -25.));
+    let by = radial_center(&rig).unwrap() - start;
+    assert!(by.length() > 0.01, "the handle moved: {}", rig.a.status);
+    assert_eq!(rig.params().radial_align.radius, radius);
+    // The four points that aren't in the L stay.
+    for (i, (now, was)) in shape(&rig).iter().zip(&before).enumerate() {
+        let want = if [2, 3, 6, 7].contains(&i) {
+            *was
+        } else {
+            *was + by
+        };
+        assert!(now.distance(want) < 1e-9, "point {i}: {now} vs {want}");
+    }
+    let moved = handle(&rig, 104).2 - edge;
+    assert!((moved - vec2(40., -25.)).length() < 0.5, "{moved:?}");
+}

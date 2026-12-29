@@ -128,8 +128,8 @@ pub struct HandsOnOptions {
     /// Quantize in the UV editor: the U and V steps.
     pub quantize_step_uv: DVec2,
     /// Radial Align (TX-07): where its centre handle sits, in world space.
-    /// Typing it changed nothing in the reference's result; it only steers
-    /// the on-screen handle. `None` until the first click in the view puts
+    /// In Circle mode the lead patch's circle stands on it (RAC-07,
+    /// RAC-17). `None` until the first click in the view puts
     /// it on the selection's centre (RAC-02, RAC-03); the handles show from
     /// then on.
     pub radial_center: Option<DVec3>,

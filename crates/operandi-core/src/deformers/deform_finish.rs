@@ -513,10 +513,15 @@ impl RadialAlignOptions {
 
 /// Which of `runs` Radial Align's handles and fields belong to: with
 /// polygons, a border of the patch that holds the lowest polygon number
-/// (RAC-14); else the first run (RAC-Q02, not measured).
-fn lead_run(mesh: &Mesh, selection: &crate::Selection, runs: &[Run]) -> usize {
+/// (RAC-14); else the first run (RAC-Q02, not measured). With the edges of
+/// that patch when there are several runs to tell apart.
+fn lead_run(
+    mesh: &Mesh,
+    selection: &crate::Selection,
+    runs: &[Run],
+) -> (usize, Option<BTreeSet<(u32, u32)>>) {
     if selection.mode != Mode::Polygon || runs.len() < 2 {
-        return 0;
+        return (0, None);
     }
     let edges = |f: u32| -> Vec<(u32, u32)> {
         let v = mesh.faces.get(f as usize).map_or(&[][..], |f| &f.vertices);
@@ -541,13 +546,15 @@ fn lead_run(mesh: &Mesh, selection: &crate::Selection, runs: &[Run]) -> usize {
             next.extend(by_edge[&e].iter().copied().filter(|&n| patch.insert(n)));
         }
     }
-    runs.iter()
+    let lead = runs
+        .iter()
         .position(|r| {
             r.points
                 .windows(2)
                 .any(|w| inside.contains(&(w[0].min(w[1]), w[0].max(w[1]))))
         })
-        .unwrap_or(0)
+        .unwrap_or(0);
+    (lead, Some(inside))
 }
 
 /// The points of the selection's lead run (`lead_run`; for polygons a
@@ -555,7 +562,7 @@ fn lead_run(mesh: &Mesh, selection: &crate::Selection, runs: &[Run]) -> usize {
 fn lead_points(mesh: &Mesh, selection: &crate::Selection) -> Option<(Vec<DVec3>, DVec3)> {
     let (runs, _) = align_runs(mesh, selection);
     let points: Vec<DVec3> = runs
-        .get(lead_run(mesh, selection, &runs))?
+        .get(lead_run(mesh, selection, &runs).0)?
         .points
         .iter()
         .filter_map(|&v| mesh.vertices.get(v as usize).copied())
@@ -592,8 +599,9 @@ pub fn radial_measured_radius(mesh: &Mesh, selection: &crate::Selection) -> Opti
 /// the circle of Radius (or the measured radius when Radius is 0) about
 /// the handle centre `center`, in the plane of the selection's lead run,
 /// at Start Angle from the direction of the run's first point; with the
-/// run's normal. All in the mesh's own space. The handles only steer the
-/// values: the result still circles each run's own middle (TX-07).
+/// run's normal. All in the mesh's own space. The direction is the one from
+/// the run's own middle, so it turns with nothing when the centre moves
+/// (RAC-08).
 /// `None` when the selection makes no run.
 pub fn radial_edge_handle(
     mesh: &Mesh,
@@ -606,10 +614,10 @@ pub fn radial_edge_handle(
     } else {
         radial_measured_radius(mesh, selection)?
     };
-    let (points, _) = lead_points(mesh, selection)?;
+    let (points, own) = lead_points(mesh, selection)?;
     let first = *points.first()?;
     let normal = run_normal(&points);
-    let flat = (first - center).reject_from(normal).normalize_or_zero();
+    let flat = (first - own).reject_from(normal).normalize_or_zero();
     let u = if flat == DVec3::ZERO {
         normal.any_orthonormal_vector()
     } else {
@@ -717,6 +725,64 @@ fn radial_targets(points: &[DVec3], closed: bool, o: &RadialAlignOptions) -> Vec
     out
 }
 
+/// A lead patch whose circle has been moved off its own middle (RAC-07).
+struct MovedLead {
+    /// Its run in `runs`.
+    run: usize,
+    /// How far the circle's centre is from the run's own middle.
+    offset: DVec3,
+    /// The inner points that belong to it.
+    inner: BTreeSet<u32>,
+}
+
+/// The lead patch and how far `center` (world space) moves its circle;
+/// `None` while the centre is the run's own. Only Circle mode is measured,
+/// so Arc and N-Sided stay round their own middle (RAC-Q05).
+fn moved_lead(
+    scene: &Scene,
+    runs: &[Run],
+    inner: &[u32],
+    p: &crate::Parameters,
+) -> Result<Option<MovedLead>> {
+    /// Less than this is only rounding on the way to world space and back.
+    const STILL: f64 = 1e-9;
+    let Some(center) = p.hands_on.radial_center else {
+        return Ok(None);
+    };
+    if p.radial_align.mode != RadialMode::Circle {
+        return Ok(None);
+    }
+    if !center.is_finite() {
+        return Err("Radial Align Center must be finite numbers".into());
+    }
+    let item = scene.active().ok_or("Select a mesh")?;
+    let mesh = &item.mesh;
+    let Some((_, own)) = lead_points(mesh, &scene.selection) else {
+        return Ok(None);
+    };
+    let center = scene
+        .world_matrix(item.id)?
+        .inverse()
+        .transform_point3(center);
+    let offset = center - own;
+    if offset.length() < STILL {
+        return Ok(None);
+    }
+    let (run, edges) = lead_run(mesh, &scene.selection, runs);
+    let inner: BTreeSet<u32> = match edges {
+        None => inner.iter().copied().collect(),
+        Some(edges) => {
+            let patch: BTreeSet<u32> = edges.into_iter().flat_map(|(a, b)| [a, b]).collect();
+            inner
+                .iter()
+                .copied()
+                .filter(|v| patch.contains(v))
+                .collect()
+        }
+    };
+    Ok(Some(MovedLead { run, offset, inner }))
+}
+
 /// Radial Align (DP-10..15): each run onto its own circle, arc or polygon.
 /// In Polygon mode `inner` points relax within the aligned border. Flatten
 /// projects them onto the plane first. `weights` (falloff) scale Weight per point.
@@ -726,6 +792,20 @@ pub fn radial_align_geometry(
     inner: &[u32],
     o: &RadialAlignOptions,
     weights: Option<&[f64]>,
+) -> Result<Mesh> {
+    radial_align_moved(mesh, runs, inner, o, weights, None)
+}
+
+/// `radial_align_geometry` with the lead patch's circle moved (RAC-07,
+/// RAC-15): the whole circle and the points inside it shift by the lead's
+/// offset, and the other patches stay.
+fn radial_align_moved(
+    mesh: &Mesh,
+    runs: &[Run],
+    inner: &[u32],
+    o: &RadialAlignOptions,
+    weights: Option<&[f64]>,
+    lead: Option<&MovedLead>,
 ) -> Result<Mesh> {
     o.validate()?;
     if runs.iter().all(|r| r.points.len() < 3) {
@@ -738,7 +818,8 @@ pub fn radial_align_geometry(
     let mut out = mesh.clone();
     let mut fixed = vec![false; mesh.vertices.len()];
     let mut plane: Option<(DVec3, DVec3)> = None;
-    for run in runs.iter().filter(|r| r.points.len() >= 3) {
+    let mut lead_plane: Option<(DVec3, DVec3)> = None;
+    for (index, run) in runs.iter().enumerate().filter(|(_, r)| r.points.len() >= 3) {
         let pos: Vec<DVec3> = run
             .points
             .iter()
@@ -749,22 +830,37 @@ pub fn radial_align_geometry(
             let c = pos.iter().sum::<DVec3>() / pos.len() as f64;
             plane = Some((c, run_normal(&pos)));
         }
+        let offset = lead.filter(|l| l.run == index).map_or(DVec3::ZERO, |l| {
+            let c = pos.iter().sum::<DVec3>() / pos.len() as f64;
+            lead_plane = Some((c + l.offset, run_normal(&pos)));
+            l.offset
+        });
         for (&v, t) in run.points.iter().zip(targets) {
             let p = mesh.vertices[v as usize];
-            out.vertices[v as usize] = p + (t - p) * k(v);
+            out.vertices[v as usize] = p + (t + offset - p) * k(v);
             fixed[v as usize] = true;
         }
     }
-    if !inner.is_empty() {
-        relax_inner(
-            &mut out,
-            mesh,
-            inner,
-            &fixed,
-            o.flatten.then_some(plane).flatten(),
-            o.smoothing_iterations,
-            &k,
-        );
+    let in_lead = |v: &u32| lead.is_some_and(|l| l.inner.contains(v));
+    let (lead_inner, rest): (Vec<u32>, Vec<u32>) = inner.iter().copied().partition(in_lead);
+    if let Some(lead) = lead {
+        // The inside goes along first, so it relaxes as it did unmoved.
+        for &v in &lead_inner {
+            out.vertices[v as usize] += lead.offset;
+        }
+    }
+    for (inner, plane) in [(rest, plane), (lead_inner, lead_plane)] {
+        if !inner.is_empty() {
+            relax_inner(
+                &mut out,
+                mesh,
+                &inner,
+                &fixed,
+                o.flatten.then_some(plane).flatten(),
+                o.smoothing_iterations,
+                &k,
+            );
+        }
     }
     Ok(out)
 }
@@ -1156,7 +1252,9 @@ pub fn tool_geometry(
                 ));
             }
             if tool == Tool::RadialAlign {
-                radial_align_geometry(mesh, &runs, &inner, &p.radial_align, weights)
+                let lead = moved_lead(scene, &runs, &inner, p)?;
+                let o = &p.radial_align;
+                radial_align_moved(mesh, &runs, &inner, o, weights, lead.as_ref())
             } else {
                 linear_align_geometry(mesh, &runs, &p.linear_align, weights)
             }
