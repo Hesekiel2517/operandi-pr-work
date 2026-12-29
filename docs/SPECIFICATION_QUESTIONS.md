@@ -7561,8 +7561,9 @@ Start for each: Bend live on an upright target (capsule or strip).
 - **BH-Q07** The spine's end snaps to targets when snapping is on (not
   during a Ctrl one-axis drag). It and the centre may snap to the target's
   own points; points the bend has already moved are left out (SN2-17).
-- **BH-Q08** A press off the handles moves the centre, and the rest of that
-  drag keeps moving it (snapping each sample). It never bends.
+- **BH-Q08** *Answered* 2026-12-29 by BRD-20/21: a press off the handles puts
+  the centre there, and the rest of that drag bends; a bend already made
+  stays and the new one starts from 0. (UV view: BRD-Q6.)
 - **BH-Q09** Deform Space: shown and kept (on by default), no effect.
 - **BH-Q10** Starting Axis: the axis the old Auto turned around, from the
   spine: Z for a spine up Y, Y for a spine along X or Z.

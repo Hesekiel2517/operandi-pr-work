@@ -56,7 +56,7 @@ drag to put the falloff back.
 ## Bend in the UV view
 
 **Bend** shows the same handles in the UV view as in a 3D view, lying
-flat: drag the blue ring to bend (hold **Ctrl** for angle steps), drag the
+flat: drag the blue ring left or right to bend (hold **Ctrl** for angle steps), drag the
 cross at the end of the spine to change its length and direction (**Ctrl**
 keeps it on U or V), or press anywhere else to move the bend's center
 there.

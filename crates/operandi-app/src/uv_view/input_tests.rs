@@ -398,7 +398,7 @@ fn uv_radial_falloff_size_handle_drags_in_u() {
 }
 
 /// Bend in a UV view has the 3D view's handles, flattened (uv_bend.rs):
-/// the ring turns Angle, the marker moves the spine's end, and a press off
+/// dragging the ring sideways sets Angle (BRD-10), the marker moves the spine's end, and a press off
 /// both moves the centre (BN-10..31; Jason, 2026-12-17).
 #[test]
 fn uv_bend_ring_spine_and_centre_drag_in_uv() {
@@ -411,19 +411,19 @@ fn uv_bend_ring_spine_and_centre_drag_in_uv() {
     let c = input.screen(start.base.x, start.base.y);
     let uvs = input.app.editor.scene.active().unwrap().mesh.uv_maps["Texture"].clone();
 
-    // A clockwise quarter turn on screen (right to below) adds Angle.
+    // 100 pixels right adds 0.5 radians; the way down there doesn't count.
     let from = c + vec2(RING, 0.);
-    let to = c + vec2(0., RING);
+    let to = from + vec2(100., 0.);
     input.press(from, PointerButton::Primary, Modifiers::NONE);
     input.frame(
         Modifiers::NONE,
-        vec![Event::PointerMoved(from + vec2(-5., 20.))],
+        vec![Event::PointerMoved(from + vec2(40., 60.))],
     );
     assert!(matches!(input.uv.drag, Some(Drag::Bend { .. })));
     input.frame(Modifiers::NONE, vec![Event::PointerMoved(to)]);
     input.release(to, PointerButton::Primary, Modifiers::NONE);
     assert!(
-        (bend(&input).angle - 90.).abs() < 1e-4,
+        (bend(&input).angle - 0.5_f64.to_degrees()).abs() < 1e-4,
         "{:?}",
         bend(&input)
     );
