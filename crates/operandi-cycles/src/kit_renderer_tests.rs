@@ -20,15 +20,15 @@ fn the_example_kit_renders_a_cube() {
         .status()
         .unwrap();
     assert!(packed.success());
-    let zip = std::fs::read_dir(&out)
+    let pack = std::fs::read_dir(&out)
         .unwrap()
         .filter_map(|e| e.ok())
         .map(|e| e.path())
-        .find(|p| p.extension().is_some_and(|e| e == "zip"))
-        .expect("a kit zip");
+        .find(|p| p.extension().is_some_and(|e| e == "opkit"))
+        .expect("a packed kit");
     let kits = out.join("Kits");
     assert_eq!(
-        kit_folder::install(&zip, &kits, false).unwrap(),
+        kit_folder::install(&pack, &kits, false).unwrap(),
         "snapshot_preview"
     );
     let mut state = KitState::default();

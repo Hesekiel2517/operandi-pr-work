@@ -146,7 +146,7 @@ impl Operandi {
         tool: Tool,
         keep_status: Option<String>,
     ) -> input::GestureKind {
-        match i2_route::capture(&mut self.editor, handle, false) {
+        match i2_route::capture(&mut self.editor) {
             Ok((params, ticket)) => {
                 self.i2_gesture_ticket = ticket;
                 self.clear_fields();

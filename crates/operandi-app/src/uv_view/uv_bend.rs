@@ -3,9 +3,9 @@
 //! flattened"). In UV space Bend's centre, spine and Angle are UV values
 //! and its turn axis is the view's: the blue Angle ring sits round the
 //! centre at a constant screen size, the pale-violet spine runs from the
-//! centre to its end marker. Dragging the ring sets Angle, dragging the
-//! marker moves the spine's end, and any other press moves the centre
-//! (BN-30, through `ToolClick` on the UV plane, which refits the spine).
+//! centre to its end marker. Dragging the ring left or right sets
+//! Angle as in 3D (BRD-10), dragging the marker moves the spine's end, and
+//! any other press or drag moves the centre (BRD-Q6; BN-30, through `ToolClick` on the UV plane, which refits the spine).
 //! This replaces the old drag-anywhere Angle haul (UVT-310 provisional).
 use super::*;
 
@@ -63,13 +63,12 @@ impl Operandi {
             return Drag::Nothing;
         };
         self.clear_fields();
-        self.twist_bevel_turn = None;
         let part = self.uv_bend_hit(r, uv, at).unwrap_or(UvBendPart::Centre);
         if part == UvBendPart::Centre && !self.uv_bend_centre(r, uv, at) {
             return Drag::Nothing;
         }
         self.status = match part {
-            UvBendPart::Ring => "Bend: drag round the ring to bend; Ctrl steps the angle",
+            UvBendPart::Ring => "Bend: drag left or right to bend; Ctrl steps the angle",
             UvBendPart::SpineEnd => "Bend: drag the spine's end; Ctrl keeps it on U or V",
             UvBendPart::Centre => "Bend: centre moved and spine fitted; drag the ring to bend",
         }
@@ -109,7 +108,7 @@ impl Operandi {
                 return;
             }
             UvBendPart::Ring => {
-                params.bend.angle += self.uv_bend_ring_turn(r, uv, base, start, p);
+                params.bend.angle += viewport::bend_view::bend_ring_degrees(p.x - start.x);
                 if ctrl {
                     // BN-14: steps of Rotation Snap Angle, as in 3D.
                     params.bend.angle = self
@@ -142,35 +141,6 @@ impl Operandi {
                 workspace::number_text(params.bend.spine.length(), "")
             );
         }
-    }
-
-    /// The pointer's turn round the ring's centre since the press, in
-    /// degrees of Angle (BN-13), unwrapped past half a circle. A positive
-    /// Angle turns the spine toward spine × axis (bend.rs), which for the
-    /// view axis facing the viewer (+W) is clockwise on screen.
-    fn uv_bend_ring_turn(
-        &mut self,
-        r: Rect,
-        uv: &UvView,
-        base: &operandi_core::Parameters,
-        start: Pos2,
-        p: Pos2,
-    ) -> f64 {
-        let c = uv.to_screen(r, base.bend.base.truncate());
-        let (a, b) = (start - c, p - c);
-        if a.length() < 2. || b.length() < 2. {
-            return self.twist_bevel_turn.unwrap_or(0.);
-        }
-        // Screen y runs down, so this is the clockwise turn on screen.
-        let clockwise = ((b.y.atan2(b.x) - a.y.atan2(a.x)) as f64).to_degrees();
-        let axis = base
-            .bend
-            .turn_axis(self.editor.bend_axes(&self.editor.scene));
-        let raw = if axis.z >= 0. { clockwise } else { -clockwise };
-        let previous = self.twist_bevel_turn.unwrap_or(0.);
-        let unwrapped = raw + 360. * ((previous - raw) / 360.).round();
-        self.twist_bevel_turn = Some(unwrapped);
-        unwrapped
     }
 
     /// The ring, the straight spine and its end marker; the part under the

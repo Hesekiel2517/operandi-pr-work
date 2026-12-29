@@ -25,6 +25,9 @@ use operandi_core::stack_steps;
 
 /// The Add browser's key for the stack level.
 const STACK_ADD: &str = "stack-add";
+/// Why no list opens on a wire that isn't the chain's (NG-458).
+const NOT_THE_MESH: &str =
+    "No step can go on this wire: steps only go on the wires that carry the mesh";
 
 /// Where the step picked in the Add browser goes.
 #[derive(Clone, Debug, PartialEq)]
@@ -102,16 +105,30 @@ pub(super) fn insert_args(
 }
 
 impl StackLevel {
-    /// Where Tab adds: into the selected chain wire, else at the pointer.
-    pub(super) fn tab_target(&self, g: &StackGraph) -> AddTo {
+    /// Where Tab adds: into the selected wire, else at the pointer.
+    pub(super) fn tab_target(&self) -> AddTo {
         match self.selected_wire() {
-            Some(id) if chain_wire(g, id) => AddTo::Into(id.clone()),
-            _ => AddTo::At(self.shell.pointer_page),
+            Some(id) => AddTo::Into(id.clone()),
+            None => AddTo::At(self.shell.pointer_page),
         }
     }
 }
 
 impl Operandi {
+    /// The Add gesture on the canvas (a right-click or Tab): the list of
+    /// what fits there, or why nothing does. Every step takes a mesh and
+    /// gives one, so all of them fit the chain's wires and none fits a
+    /// selection's, a falloff's or a value's.
+    pub(super) fn stack_add_asked(&mut self, g: &StackGraph, to: AddTo, screen: Pos2) {
+        match &to {
+            AddTo::Into(id) if !chain_wire(g, id) => {
+                self.status = NOT_THE_MESH.into();
+                self.schematic.stack.shell.no_add = Some((screen, NOT_THE_MESH.into()));
+            }
+            _ => self.stack_add_open(to, screen),
+        }
+    }
+
     /// Opens the Add Mesh Operation browser at `screen`; the step picked
     /// goes where `to` says.
     pub(super) fn stack_add_open(&mut self, to: AddTo, screen: Pos2) {
@@ -122,6 +139,7 @@ impl Operandi {
         state.open = true;
         state.opened();
         *anchor = Rect::from_min_size(screen, egui::Vec2::ZERO);
+        self.schematic.stack.shell.no_add = None;
         self.schematic.stack.add_to = Some(to);
     }
 

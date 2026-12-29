@@ -924,6 +924,13 @@ pub struct RendererDecl {
     /// `list` gives them. What a `discover` helper lists wins.
     #[serde(default, rename = "setting")]
     pub settings: Vec<toml::Value>,
+    /// Buttons among them (`[[renderer.button]]`), likewise.
+    #[serde(default, rename = "button")]
+    pub buttons: Vec<crate::kit_render::RendererButton>,
+    /// Shared rows of the Render item it doesn't use
+    /// ([`crate::kit_render::IGNORABLE_ROWS`]); they grey out.
+    #[serde(default)]
+    pub ignores: Vec<String>,
     /// The helper program per platform, as for `[importer.helper]`.
     #[serde(default)]
     pub helper: BTreeMap<String, String>,
@@ -1064,6 +1071,13 @@ impl RendererDecl {
         if self.cancel_grace_seconds > MAX_CANCEL_GRACE {
             return Err(format!(
                 "{who}: cancel_grace_seconds must be 0 to {MAX_CANCEL_GRACE}"
+            ));
+        }
+        let known = crate::kit_render::IGNORABLE_ROWS;
+        if let Some(row) = self.ignores.iter().find(|r| !known.contains(&r.as_str())) {
+            return Err(format!(
+                "{who}: ignores can't hold \"{row}\"; it takes {}",
+                known.join(", ")
             ));
         }
         self.check_settings(&who)?;
@@ -1672,6 +1686,13 @@ impl KitManifest {
         let mut names = std::collections::BTreeSet::new();
         for r in &self.renderers {
             r.check(self.kit.api_version)?;
+            for b in &r.buttons {
+                let what = format!("Renderer \"{}\", button \"{}\"", r.name, b.label);
+                if b.label.trim().is_empty() {
+                    return Err(format!("{what} needs a label"));
+                }
+                self.check_line(&b.command, &what)?;
+            }
             if let Some(name) = &r.command {
                 let who = format!("Renderer \"{}\"", r.name);
                 let commands = self.python.as_ref().map_or(&[][..], |p| &p.commands[..]);

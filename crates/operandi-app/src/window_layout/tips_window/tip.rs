@@ -61,7 +61,11 @@ pub(super) struct PictureKey {
     #[serde(default)]
     pub before: String,
     /// The Input Map action.
+    #[serde(default)]
     pub action: String,
+    /// Instead of an action: a key that is always the same ("Space").
+    #[serde(default)]
+    pub fixed: Option<String>,
     /// The middle of the keys, in the picture's points.
     pub at: [f32; 2],
     /// Drawn held down.

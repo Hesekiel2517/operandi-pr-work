@@ -8,7 +8,8 @@
 //! input shows no value: what it receives changes across the surface.
 use crate::node_canvas::model::{BoxId, CanvasBox, CanvasModel, Side};
 use crate::node_canvas::value_cell::{CellKind, ValueCell};
-use crate::nodes::material_level::{NODE_W, inside_group};
+use crate::nodes::material_columns::is_end;
+use crate::nodes::material_level::NODE_W;
 use operandi_core::nodes::graph_model::{Direction, Node, NodeKey, NodeRole, PortRef, PortType};
 use operandi_core::nodes::mtlx_graph::{GROUP, GraphLevel, OwnValue};
 use operandi_core::rigging::node_rows::{self, ARROW_W};
@@ -104,11 +105,11 @@ pub(crate) fn driven(level: &GraphLevel, input: &PortRef) -> bool {
 
 /// The rows `n` shows on one side: its ports in order, each followed by
 /// the parts wires use, or by every part when it is open. A node's
-/// inputs are those in use; a group's card and its inside ends show every
-/// one, since they are its interface.
+/// inputs are those in use; a group's card and the level's own ends show
+/// every one, since they are its interface.
 pub(crate) fn rows(level: &GraphLevel, n: &Node, direction: Direction, shown: &Shown) -> Vec<Row> {
-    let end = n.role == NodeRole::Locked;
-    let whole_interface = n.kind == GROUP || (end && inside_group(level));
+    let end = is_end(level, n);
+    let whole_interface = n.kind == GROUP || end;
     let input = direction == Direction::Input;
     let mut out = Vec::new();
     for p in n.ports.iter().filter(|p| p.direction == direction) {

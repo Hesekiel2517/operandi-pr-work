@@ -1,12 +1,14 @@
 //! Arrange on a Node Material's graph (NG-212).
 use super::super::material_canvas::tests::{app, model, node};
 use crate::Operandi;
+use crate::nodes::schematic_banks::COLUMNS;
 use eframe::egui::Rect;
 
 fn rects(app: &mut Operandi) -> Vec<(String, Rect)> {
     let boxes = model(app).boxes;
     boxes
         .iter()
+        .filter(|b| b.movable)
         .map(|b| (b.id.0.clone(), b.page_rect()))
         .collect()
 }
@@ -18,7 +20,7 @@ fn ng212_every_node_goes_downstream_with_no_overlap_in_one_step() {
     let count = app.editor.history.undo.len();
     app.material_arrange();
     let m = model(&mut app);
-    for w in &m.wires {
+    for w in m.wires.iter().filter(|w| w.to.node.0 != COLUMNS) {
         let x = |id: &str| node(&m, id).page_rect();
         assert!(
             x(&w.from.node.0).right() < x(&w.to.node.0).left(),
@@ -57,11 +59,13 @@ fn ng212_with_a_selection_only_those_move() {
 }
 
 #[test]
-fn inside_a_group_its_two_ends_stay_either_side() {
+fn ng272_arrange_leaves_the_columns_out() {
     let (mut app, _) = app();
     app.material_go_in("group:Wear");
+    let before = rects(&mut app);
     app.material_arrange();
-    let m = model(&mut app);
-    let x = |key: &str| node(&m, key).rect[0];
-    assert!(x("level:input") < x("free:Half") && x("free:Half") < x("level:output"));
+    // Its only node is laid out alone, so it stays where it was.
+    for ((key, a), (_, b)) in before.iter().zip(rects(&mut app)) {
+        assert!((a.min - b.min).length() < 1., "{key}: {a:?} {b:?}");
+    }
 }

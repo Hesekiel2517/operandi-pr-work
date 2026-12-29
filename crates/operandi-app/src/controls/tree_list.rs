@@ -326,6 +326,9 @@ pub(crate) struct TreeRow<K> {
     /// Can it be dragged, renamed, selected?
     pub draggable: bool,
     pub renamable: bool,
+    /// A plain click beside the name while selected takes the row out of
+    /// the pick, as Ctrl-click does; one on the name works as ever (CUM-22).
+    pub lets_go: bool,
     /// The editable name when the displayed label also carries a status.
     pub rename_text: Option<String>,
     /// Operation rows requested in #903 also open UIC-39's editor on double-click.
@@ -362,6 +365,7 @@ impl<K> TreeRow<K> {
             accepts_children: false,
             draggable: false,
             renamable: false,
+            lets_go: false,
             rename_text: None,
             double_click_renames: false,
             tip: None,
@@ -1452,8 +1456,8 @@ fn body<K: Copy + Eq + Hash + Debug + 'static>(
             }
             continue;
         }
-        let parts = row_head(ui, &frame, events, index, row, rect);
-        let renaming = row_name(ui, &frame, state, editors, events, row, rect, &parts);
+        let mut parts = row_head(ui, &frame, events, index, row, rect);
+        let renaming = row_name(ui, &frame, state, editors, events, row, rect, &mut parts);
         row_cells(ui, &frame, state, hooks, events, row, rect, &parts.painter);
         let at = RowAt {
             index,
@@ -1547,6 +1551,8 @@ struct RowParts {
     response: Response,
     name_cell: Rect,
     text_rect: Rect,
+    /// Where the drawn name ends.
+    name_end: f32,
 }
 
 /// Where a drag would drop and how to show it: the place, the row's
@@ -1753,6 +1759,7 @@ fn row_head<K: Copy + Eq + Hash + Debug + 'static>(
         response,
         name_cell,
         text_rect,
+        name_end: text_rect.right(),
     }
 }
 
@@ -1767,7 +1774,7 @@ fn row_name<K: Copy + Eq + Hash + Debug + 'static>(
     events: &mut Vec<TreeEvent<K>>,
     row: &TreeRow<K>,
     rect: Rect,
-    parts: &RowParts,
+    parts: &mut RowParts,
 ) -> bool {
     let (spec, name_col) = (frame.spec, frame.name_col);
     let RowParts {
@@ -1775,6 +1782,7 @@ fn row_name<K: Copy + Eq + Hash + Debug + 'static>(
         response,
         name_cell,
         text_rect,
+        name_end,
     } = parts;
     let (name_cell, text_rect) = (*name_cell, *text_rect);
     state.cells.insert((row.key, name_col), name_cell);
@@ -1805,6 +1813,7 @@ fn row_name<K: Copy + Eq + Hash + Debug + 'static>(
         }
     } else {
         let (drawn, cut) = paint_name(painter, text_rect, row);
+        *name_end = drawn.right();
         if cut && spec.last_fills && row.tip.is_none() {
             response.clone().on_hover_text(row.name.as_str());
         }
@@ -2004,13 +2013,24 @@ fn row_actions<K: Copy + Eq + Hash + Debug + 'static>(
     // Name clicks: select, slow second click renames, double-click.
     if response.clicked() && !renaming && !right_click {
         let how = ClickHow::from_modifiers(mods);
-        let slow_again = row.selected != Selected::No
+        let beside = response
+            .interact_pointer_pos()
+            .is_some_and(|p| p.x > parts.name_end);
+        let lets_go =
+            row.lets_go && row.selected != Selected::No && how == ClickHow::Only && beside;
+        let slow_again = !lets_go
+            && row.selected != Selected::No
             && how == ClickHow::Only
             && row.renamable
             && state
                 .last_click
                 .is_some_and(|(k, t)| k == row.key && now - t >= delay && now - t < 4.);
-        if slow_again {
+        if lets_go {
+            events.push(TreeEvent::Click {
+                key: row.key,
+                how: ClickHow::Toggle,
+            });
+        } else if slow_again {
             state.start_rename(row.key, row.editable_name());
         } else {
             events.push(TreeEvent::Click { key: row.key, how });

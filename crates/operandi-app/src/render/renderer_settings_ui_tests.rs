@@ -90,3 +90,74 @@ fn the_render_row_is_named_after_the_kit_renderer() {
     assert_eq!(name(&a), "Render");
     kit_render::set_kit_renderers(Vec::new());
 }
+
+#[test]
+fn maximum_quality_greys_out_for_a_renderer_with_its_own_samples() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let (mut a, ctx) = panel();
+    a.properties_tab = SETTINGS_TAB.into();
+    let why = |a: &Operandi| crate::render_item_ui::samples_unused(&a.editor.scene.render);
+    let live = field_rects(&mut a, &ctx)["Maximum Quality"];
+    assert_eq!(why(&a), None);
+    let mut renderer = kit_render::renderer("fake.fast").unwrap();
+    renderer.ignores = vec!["samples".into()];
+    kit_render::set_kit_renderers(vec![renderer]);
+    assert_eq!(why(&a).as_deref(), Some("Not used by Fast"));
+    let grey = field_rects(&mut a, &ctx)["Maximum Quality"];
+    assert_eq!(live, grey, "rows never move (UIC-92)");
+    a.execute("operandi.render.renderer name:cycles");
+    assert_eq!(why(&a), None);
+    kit_render::set_kit_renderers(Vec::new());
+}
+
+#[test]
+fn a_file_row_has_a_browse_button_whose_choice_is_one_undo_step() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let (mut a, ctx, mut renderer) = renderer_panel();
+    renderer.settings = serde_json::from_str(
+        r#"[{"key": "lut", "label": "LUT", "type": "string", "default": "", "file": true},
+            {"key": "view", "label": "View", "type": "string", "default": "", "choices_change": true}]"#,
+    )
+    .unwrap();
+    renderer.settings[1].choices =
+        serde_json::from_str(r#"[{"value": "", "label": "Default"}]"#).unwrap();
+    renderer.buttons = serde_json::from_str(
+        r#"[{"label": "New Mesh", "command": "mesh.new"},
+            {"label": "Look Up", "command": "nobody.home"},
+            {"label": "Needs LUT", "command": "mesh.new", "enabled_by": "lut"}]"#,
+    )
+    .unwrap();
+    kit_render::set_kit_renderers(vec![renderer]);
+    a.execute("operandi.render.renderer name:fake.fast");
+    let steps = a.editor.history.undo.len();
+    let path = std::path::Path::new("/a folder/it's \"new\".cube");
+    a.renderer_setting_file_chosen("fake.fast", "lut", path);
+    let kept = SettingValue::Text(path.to_string_lossy().into_owned());
+    assert_eq!(stored(&a, "lut"), Some(kept));
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    a.run(Command::Undo);
+    assert_eq!(stored(&a, "lut"), None);
+    // A value the kit doesn't offer stays when the panel draws.
+    a.execute("operandi.render.rendererSetting key:view value:Filmic");
+    let rects = field_rects(&mut a, &ctx);
+    assert_eq!(
+        stored(&a, "view"),
+        Some(SettingValue::Text("Filmic".into()))
+    );
+    assert!(rects["Browse…"].top() > rects["LUT"].top());
+    assert!(rects["Browse…"].top() < rects["View"].top());
+    // Buttons come under the rows; a grey one takes no clicks.
+    let items = a.editor.scene.items.len();
+    for label in ["Look Up", "Needs LUT"] {
+        assert!(rects[label].top() > rects["View"].top());
+        click(&mut a, &ctx, rects[label].center());
+    }
+    assert_eq!(a.editor.scene.items.len(), items);
+    click(&mut a, &ctx, rects["New Mesh"].center());
+    kit_render::set_kit_renderers(Vec::new());
+    assert_eq!(a.editor.scene.items.len(), items + 1);
+}

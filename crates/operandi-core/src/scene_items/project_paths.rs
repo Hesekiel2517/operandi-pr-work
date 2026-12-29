@@ -14,6 +14,7 @@
 //! not a reference, and is never rewritten.
 use crate::Scene;
 use crate::project::Project;
+use crate::render_settings::SettingValue;
 use std::path::{Component, Path, PathBuf};
 
 /// The prefix of a project-relative reference in a saved scene.
@@ -27,8 +28,8 @@ pub enum PathRole {
     /// A cache, capture or image sequence (VDB, Gaussian Splats, MDD): often gigabytes,
     /// so never copied into the project, only saved relative to it.
     Cache,
-    /// A scene file the item links (a Reference item, a USD origin), or the
-    /// timeline's WAV:
+    /// A scene file the item links (a Reference item, a USD origin), the
+    /// timeline's WAV, or a kit renderer's file:
     /// saved relative to the project, never copied into `sourceimages`.
     Linked,
     Output,
@@ -81,6 +82,16 @@ pub fn for_each_path_mut(scene: &mut Scene, mut f: impl FnMut(PathRole, &mut Str
     if let Some(clip) = &mut scene.animation.audio.clip {
         f(PathRole::Linked, &mut clip.file);
     }
+    // A kit renderer's files (`file` in renderer_setting.rs). The scene
+    // doesn't know which settings are files, and must save the same with the
+    // kit off, so every text that is a path counts. Never copied: a colour
+    // config finds the files beside it.
+    let kits = scene.render.renderer_settings.values_mut();
+    for value in kits.flat_map(|values| values.values_mut()) {
+        if let SettingValue::Text(text) = value {
+            f(PathRole::Linked, text);
+        }
+    }
     for output in scene.shader_tree.outputs.values_mut() {
         f(PathRole::Output, &mut output.filename);
     }
@@ -128,6 +139,12 @@ fn for_each_path(scene: &Scene, mut f: impl FnMut(PathRole, &str)) {
     }
     if let Some(clip) = &scene.animation.audio.clip {
         f(PathRole::Linked, &clip.file);
+    }
+    let kits = scene.render.renderer_settings.values();
+    for value in kits.flat_map(|values| values.values()) {
+        if let SettingValue::Text(text) = value {
+            f(PathRole::Linked, text);
+        }
     }
     for output in scene.shader_tree.outputs.values() {
         f(PathRole::Output, &output.filename);

@@ -70,7 +70,9 @@ can change what a kit added in the
 A kit that is on can add entries to a **Kits** menu (before **Help**) and
 panels of its own, listed under **Layout > Windows/Palettes**. A panel
 shows the kit's values and buttons; a button runs one of the kit's
-commands with those values. The **Command Macro** example has **Kits >
+commands with those values. A panel opens over the main window the first
+time, then where you left it; choose it again to bring it to the front.
+The **Command Macro** example has **Kits >
 Command Macro > Add Pair** and a **Mesh Pair** panel. Turn the kit off and
 they go away.
 

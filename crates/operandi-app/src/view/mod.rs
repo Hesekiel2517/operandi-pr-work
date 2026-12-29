@@ -84,6 +84,7 @@ pub(crate) mod preset_pie_menu;
 pub(crate) mod preset_switch;
 #[cfg(test)]
 pub(crate) mod preset_switch_tests;
+pub(crate) mod primitive_slice_handles;
 #[cfg(test)]
 pub(crate) mod ring_depth_tests;
 #[cfg(test)]

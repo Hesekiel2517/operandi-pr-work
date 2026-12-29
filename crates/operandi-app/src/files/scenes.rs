@@ -9,7 +9,9 @@
 //! active tool and its unconfirmed panel fields (a scene is parked exactly
 //! as it was, never dropped or committed), the views' cameras, the Items
 //! list's collapsed rows, the recovery journal and the auto-save timer. Shared by all scenes: tool settings and presets,
-//! preferences, layout, symmetry and falloff.
+//! preferences, layout, symmetry and falloff. A new or opened scene starts
+//! with no falloff; the scene it was opened from keeps its own for the
+//! return (`Editor::leave_falloff_with_scene`).
 //!
 //! From the MULTI-SCENE.md v0.1 behaviour spec: File > Current
 //! lists the scenes; "Untitled", "Untitled (2)" names; New and Open add a
@@ -335,6 +337,7 @@ impl Operandi {
             let at = self.scenes.active + 1;
             let untitled = self.next_untitled();
             self.scenes.add(at, untitled);
+            self.editor.leave_falloff_with_scene();
             self.switch_scene_now(at);
         } else {
             self.gpu_memory.clear_automatic_unloads();
@@ -353,6 +356,7 @@ impl Operandi {
         let at = self.scenes.active + 1;
         let untitled = self.next_untitled();
         self.scenes.add(at, untitled);
+        self.editor.leave_falloff_with_scene();
         self.switch_scene_now(at);
         self.editor.session.cone = cone;
         self.initialize_new_document();

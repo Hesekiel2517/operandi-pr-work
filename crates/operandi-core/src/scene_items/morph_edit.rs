@@ -190,8 +190,9 @@ impl Editor {
     }
 
     /// MRF-10/11: a morph map named `name` on every active mesh, which
-    /// becomes the picked morph; a used name is numbered (VML-21). One undo
-    /// step.
+    /// becomes the picked morph; with `init` an absolute one holds the
+    /// positions of the points new_map_points.rs gives (NMS-15). A used
+    /// name is numbered (VML-21). One undo step.
     fn new_morph(&mut self, name: String, kind: MorphKind, init: bool) -> Result<()> {
         self.require_idle()?;
         let name = name.trim().to_owned();
@@ -200,12 +201,14 @@ impl Editor {
             return Err("Select a mesh to add a morph map to".into());
         }
         let name = self.free_map_name(&ids, crate::statistics::MapKind::Morph, &name);
+        let points = crate::new_map_points::new_map_points(&self.scene, &ids);
         let before = self.scene.clone();
-        for id in ids {
+        for (id, points) in points {
             let Some(item) = self.scene.item_mut(id) else {
                 continue;
             };
-            if let Err(e) = morph_maps::new_morph(&mut item.mesh, &name, kind, init) {
+            let points = if init { points } else { Vec::new() };
+            if let Err(e) = morph_maps::new_morph_on(&mut item.mesh, &name, kind, &points) {
                 self.scene = before;
                 return Err(e);
             }

@@ -1278,6 +1278,66 @@ fn live_falloff_shape_reapplies_scale_move_and_rotate() {
     }
 }
 
+// Greg, 2026-12-29: the Curve graph has to work like the Shape choices, on
+// the drag just made, while a key is dragged and after it is let go.
+#[test]
+fn live_falloff_curve_graph_reapplies_the_last_drag() {
+    use crate::window_layout::falloff_curve_ui::Edit;
+    use operandi_core::deformers::falloff_curve::FalloffCurve;
+    let curve = |middle| FalloffCurve::new(&[[0., 1.], [0.5, middle], [1., 0.]]).unwrap();
+    for tool in [Tool::Scale, Tool::Move, Tool::Rotate] {
+        let ctx = Context::default();
+        let mut a = app_with_live_falloff(tool, Mode::Vertex);
+        let base = a.editor.scene.active().unwrap().mesh.clone();
+        let params = drag_live_falloff_transform(&mut a, tool);
+        let mesh = |a: &Operandi| a.editor.scene.active().unwrap().mesh.clone();
+        let expected = |a: &Operandi| {
+            let mut fresh = app_with_live_falloff(tool, Mode::Vertex);
+            assert_eq!(mesh(&fresh), base);
+            fresh.run(Command::SpatialFalloff(a.editor.spatial_falloff));
+            fresh
+                .editor
+                .dispatch(Command::Preview(params.clone()))
+                .unwrap();
+            mesh(&fresh)
+        };
+        a.edit_tool_falloff_curve(&ctx, 0, Edit::Click(FalloffCurve::LINEAR));
+        let start = mesh(&a);
+
+        let mut shown = start.clone();
+        for middle in [0.6, 0.75, 0.9] {
+            let drag = Edit::Drag {
+                value: curve(middle),
+                original: FalloffCurve::LINEAR,
+                gesture: 1,
+            };
+            a.edit_tool_falloff_curve(&ctx, 0, drag);
+            assert_ne!(mesh(&a), shown, "{tool:?} follows the key at {middle}");
+            shown = mesh(&a);
+            assert_eq!(shown, expected(&a), "{tool:?} at {middle}");
+        }
+        let finish = Edit::Finish {
+            value: curve(0.9),
+            gesture: 1,
+        };
+        a.edit_tool_falloff_curve(&ctx, 0, finish);
+        assert_eq!(mesh(&a), shown, "{tool:?} keeps what the drag showed");
+
+        a.edit_tool_falloff_curve(&ctx, 0, Edit::Click(curve(0.2)));
+        let clicked = mesh(&a);
+        assert_eq!(clicked, expected(&a), "{tool:?} takes the next edit too");
+        a.run(Command::Undo);
+        assert_eq!(mesh(&a), shown);
+        a.run(Command::Undo);
+        assert_eq!(mesh(&a), start);
+        a.run(Command::Redo);
+        a.run(Command::Redo);
+        assert_eq!(mesh(&a), clicked);
+        a.run(Command::Cancel);
+        assert_eq!(mesh(&a), base);
+    }
+}
+
 #[test]
 fn live_falloff_reweights_the_drag_restored_by_undo_or_redo() {
     for tool in [Tool::Move, Tool::Rotate, Tool::Scale, Tool::Transform] {
