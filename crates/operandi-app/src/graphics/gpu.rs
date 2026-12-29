@@ -13,6 +13,8 @@ mod render_device;
 mod render_stills;
 mod screen_reflections;
 mod ssao;
+#[cfg(test)]
+mod storm_depth_tests;
 pub(super) mod storm_marks;
 pub(crate) mod view_colour;
 pub(crate) mod wire_marks;
