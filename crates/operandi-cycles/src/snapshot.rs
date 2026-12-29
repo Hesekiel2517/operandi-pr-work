@@ -565,6 +565,7 @@ fn material(
             approximate: false,
             network: None,
             network_notes: Vec::new(),
+            light_links: None,
             materialx_text: None,
         };
     };
@@ -661,6 +662,19 @@ fn material(
         materialx_text: Some(operandi_core::materialx::tree::write(p, scene, &mx_name)),
         id,
         name: mx_name,
+        light_links: super::ShaderLightRule::of(&p.shader, scene)
+            .link
+            .map(|(mode, items)| {
+                use operandi_core::camera_light::LinkMode;
+                ors::LightLinks {
+                    mode: match mode {
+                        LinkMode::Include => "include",
+                        LinkMode::Exclude => "exclude",
+                    }
+                    .into(),
+                    items,
+                }
+            }),
         openpbr,
         approximate,
         network,

@@ -214,11 +214,20 @@ Curves (hair, strands) aren't in version 1 yet.
 |---|---|
 | `id` | `m0`, `m1`, ...: unique in the snapshot. |
 | `name` | The material's name. |
+| `light_links` | Optional Shader light linking. `mode` is `include` or `exclude`. The `items` array holds item IDs to match against each light's `id`. |
 | `materialx` | `materials/<id>.mtlx`, or `null` for the studio clay (untouched polygons). |
 | `openpbr` | A flat OpenPBR form: parameter name to a value. |
 | `approximate` | Some value is only the nearest the flat form can give (a procedural, a layered blend, or bump): the MaterialX document has the whole material. |
 | `network` | Optional. The whole material in standard MaterialX nodes ([below](#the-network)). Absent for the clay. A part MaterialX has no node for is a picture Operandi baked (Occlusion, Gabor Noise, Stitch Holes) or one flat value, which `network_notes` names. |
 | `network_notes` | Optional. What `network` leaves out, as text; when `network` is absent, why. |
+
+The Shader Tree has already resolved masks and inheritance for each
+surface. A light can illuminate the surface when **both** the light's
+`links` permit the mesh item and the material's `light_links` permit the
+light. An absent rule places no restriction. An empty include group allows
+no lights and an empty exclude group allows all lights. The material rule
+selects receivers only. Keep shadow casting independent of this rule.
+Older kits may ignore the optional field.
 
 A renderer may use any of the three forms. The MaterialX document is the one
 Operandi itself keeps for the material: it uses Operandi's own

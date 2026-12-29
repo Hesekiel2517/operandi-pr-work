@@ -423,8 +423,26 @@ pub(super) fn render_settings_differ(a: &operandi_core::Scene, b: &operandi_core
         || a.render_camera != b.render_camera
         || a.render != b.render
         || !a.shader_tree.same_picture(&b.shader_tree)
+        || shader_light_groups_differ(a, b)
         || a.images != b.images
         || !a.paint.same_pictures(&b.paint)
+}
+
+/// A Shader stores a group ID. Adding a light to that group changes
+/// the picture even when the Shader Tree and the lights are unchanged.
+fn shader_light_groups_differ(a: &operandi_core::Scene, b: &operandi_core::Scene) -> bool {
+    if a.groups == b.groups {
+        return false;
+    }
+    a.shader_tree.nodes.iter().any(|node| {
+        let operandi_core::shader_tree::NodeKind::Shader(shader) = &node.kind else {
+            return false;
+        };
+        shader.more.control_light_linking
+            && shader.more.light_group.is_some_and(|id| {
+                a.group(id).map(|g| &g.members) != b.group(id).map(|g| &g.members)
+            })
+    })
 }
 
 /// True when two scenes would render differently: everything but the
@@ -615,6 +633,40 @@ mod tests {
             display_pixels(&px, Effect::Alpha, Lut::Linear),
             [128, 128, 128, 255]
         );
+    }
+
+    #[test]
+    fn shader_group_edits_invalidate_preview_only_for_active_links() {
+        use operandi_core::camera_light::{LightKind, LightSettings};
+        use operandi_core::shader_tree::NodeKind;
+        let mut a = operandi_core::Scene::default();
+        let lamp = a
+            .add_light(LightSettings::new(LightKind::Area), Default::default())
+            .unwrap();
+        let group = a.new_group(Some("Key"), &[]).unwrap();
+        let link = |scene: &mut operandi_core::Scene, enabled| {
+            let s = scene
+                .shader_tree
+                .nodes
+                .iter_mut()
+                .find_map(|n| match &mut n.kind {
+                    NodeKind::Shader(s) => Some(s),
+                    _ => None,
+                })
+                .unwrap();
+            s.more.control_light_linking = enabled;
+            s.more.light_group = Some(group);
+        };
+        link(&mut a, true);
+        let mut b = a.clone();
+        b.rename_group(group, "Softbox").unwrap();
+        assert!(!renders_differently(&a, &b));
+        b.add_to_group(group, &[lamp]).unwrap();
+        assert!(renders_differently(&a, &b));
+        assert!(renders_differently(&b, &a));
+        link(&mut a, false);
+        link(&mut b, false);
+        assert!(!renders_differently(&a, &b));
     }
 
     #[test]
