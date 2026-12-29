@@ -35,7 +35,9 @@ The **Preset Browser** opens in a zone with its folders as big tiles, since a zo
 
 A zone can show any other panel too, such as **Properties**, **Channels**, **Groups** or **Command History**. Click the small **▾** at the right end of the zone's icon row and pick one from **All Panels**, sorted the same way as the **+** menu of a panel group. While the zone shows a panel that has no icon in the row, its name is written next to the **▾**. The quick show-and-hide still works as before, and the icons bring a usual panel back with one click.
 
-You can also choose from outside the zone, even while it is closed. At the right end of the mode bar, right-click a zone button or hold down the mouse button until the list opens. The list shows the usual panels with their icons first, then **All Panels**. Pick one and the zone opens with it. The small triangle in the button's corner marks that it has this list.
+A kit's own views, such as a renderer's picture or its compositor, are offered too while the kit is on. Each has a button with its name after the icons, and a row in the **▾** list. If the zone is too narrow for a button, pick the view from the **▾** list. If you turn the kit off, the zone keeps its place and says so until the kit is back.
+
+You can also choose from outside the zone, even while it is closed. At the right end of the mode bar, right-click a zone button or hold down the mouse button until the list opens. The list shows the usual panels with their icons first, then the views of your kits, then **All Panels**. Pick one and the zone opens with it. The small triangle in the button's corner marks that it has this list.
 
 The **Lower Viewport** also offers **Timeline** with a clock icon. It shares
 playback and the current frame with the full-width Timeline, which you can
@@ -43,7 +45,7 @@ still show or hide from the bottom bar.
 
 Each thing shows in one zone at a time: pick it for another zone and it moves there. A panel that was a tab in a side column leaves the column while a zone shows it, and goes back to its tab afterwards.
 
-While a zone is open, the views have the same row of icons. There, **3D View** and **UV View** change what the view shows, in the same place; the panels are greyed, because they open in the zones.
+While a zone is open, the views have the same row of icons. There, **3D View**, **UV View** and the kit views change what the view shows, in the same place; the panels are greyed, because they open in the zones.
 
 Every layout keeps its own zones: which are open and what each one shows. Switch to another layout and back, or quit and start again, and they come back as you left them.
 

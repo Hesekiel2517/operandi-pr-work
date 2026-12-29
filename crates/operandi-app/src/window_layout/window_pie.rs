@@ -52,6 +52,8 @@ use crate::command_handlers::Commands;
 use crate::floating::Panel;
 use crate::panel_registry::{self, PanelKind};
 use crate::prefs_file::PrefsFile;
+use crate::window_layout::kit_panel_tab::KitPanelId;
+use crate::window_layout::zone_kit_views::StripButton;
 use crate::*;
 use operandi_core::command_registry::{self as table, Area};
 use operandi_core::command_runtime::CommandState;
@@ -154,6 +156,9 @@ pub enum Content {
     View3d,
     Uv,
     Panel(PanelKind),
+    /// A kit's `[[view]]`, by the kind layouts save it under
+    /// (`Kit View <kit>.<view>`; zone_kit_views.rs).
+    KitView(KitPanelId),
 }
 
 /// The contents a zone offers, in strip order: name and icon slug.
@@ -208,16 +213,19 @@ impl Content {
             Some((_, name, _)) => name,
             None => match self {
                 Content::Panel(kind) => panel_registry::panel_type(kind).name,
+                Content::KitView(kind) => kind.id(),
                 _ => "",
             },
         }
     }
-    /// The name people see: a kit panel's label, else [`Self::name`].
+    /// The name people see: a kit panel's or view's label, else
+    /// [`Self::name`].
     pub(crate) fn label(self) -> String {
         match self {
             Content::Panel(kind @ PanelKind::Kit(_)) => {
                 crate::window_layout::kit_panel_tab::label(kind)
             }
+            Content::KitView(kind) => crate::window_layout::zone_kit_views::label(kind),
             content => content.name().to_owned(),
         }
     }
@@ -236,6 +244,7 @@ impl Content {
                     .map(|t| Content::Panel(t.kind))
             })
             .or_else(|| crate::window_layout::kit_panel_tab::kind_named(name).map(Content::Panel))
+            .or_else(|| crate::window_layout::zone_kit_views::content_named(name))
     }
     /// One of the strip's quick contents (the zone's presets).
     pub fn quick(self) -> bool {
@@ -378,7 +387,7 @@ impl Operandi {
     pub(crate) fn zone_of(&self, layout: &Layout, pane: Pane) -> Option<Zone> {
         match pane {
             Pane::DockTab(key) => layout.dock_tabs.get(&key).and_then(slot_zone),
-            Pane::Viewport(key) | Pane::Uv(key) => {
+            Pane::Viewport(key) | Pane::Uv(key) | Pane::Missing(key) => {
                 layout.zone_views.get(&key).copied().and_then(Zone::at)
             }
             _ => None,
@@ -460,8 +469,18 @@ impl Operandi {
                 .get(&key)
                 .and_then(|s| crate::layouts::kind_named(&s.kind))
                 .map(Content::Panel),
+            Pane::Missing(key) => layout
+                .missing
+                .get(&key)
+                .and_then(|kind| crate::window_layout::zone_kit_views::content_named(kind)),
             _ => None,
         }
+    }
+
+    /// Whether `pane` is a view: a 3D or UV view, or a kit's.
+    fn is_view(layout: &Layout, pane: Pane) -> bool {
+        pane.view_key().is_some()
+            || matches!(Self::pane_content(layout, pane), Some(Content::KitView(_)))
     }
 
     /// The views of the view area: every view of the main window that
@@ -470,7 +489,7 @@ impl Operandi {
         layout
             .panes()
             .into_iter()
-            .filter(|&p| p.view_key().is_some() && layout.window_of(p).is_none())
+            .filter(|&p| Self::is_view(layout, p) && layout.window_of(p).is_none())
             .filter(|&p| self.zone_of(layout, p).is_none())
             .collect()
     }
@@ -557,6 +576,10 @@ impl Operandi {
                 Pane::Viewport(key) | Pane::Uv(key) => {
                     next.zone_views.remove(&key);
                     self.uv_views.remove(&key);
+                }
+                Pane::Missing(key) => {
+                    next.zone_views.remove(&key);
+                    next.missing.remove(&key);
                 }
                 _ => {}
             }
@@ -711,6 +734,12 @@ impl Operandi {
                 next.dock_tabs.insert(key, slot);
                 Pane::DockTab(key)
             }
+            Content::KitView(kind) => {
+                let key = next.new_viewport_key();
+                next.missing.insert(key, kind.id().to_owned());
+                next.zone_views.insert(key, zone.side());
+                Pane::Missing(key)
+            }
             Content::View3d | Content::Uv => {
                 let key = next.new_viewport_key();
                 self.cameras.insert(key, self.camera.unlocked());
@@ -753,7 +782,7 @@ impl Operandi {
     }
 
     /// `operandi.layout.zone zone: show: on:`.
-    fn zone_command(&mut self, rest: &str) -> Result<()> {
+    pub(crate) fn zone_command(&mut self, rest: &str) -> Result<()> {
         // Asked while the dock tree is out drawing: after the frame.
         if self.views.main.root.is_none() {
             self.window_pie.queued.push(format!("{ZONE} {rest}"));
@@ -772,6 +801,9 @@ impl Operandi {
             })?),
             None => None,
         };
+        if let Some(content) = content {
+            crate::window_layout::zone_kit_views::check_on(content)?;
+        }
         self.zone_prefs();
         let mut want = self.open_zones();
         let open = want.contains_key(&zone);
@@ -861,7 +893,9 @@ impl Operandi {
             return None;
         }
         let zone = self.zone_of(&self.views, pane);
-        let view = pane.view_key().filter(|_| zone.is_none());
+        let view = pane
+            .key()
+            .filter(|_| zone.is_none() && Self::is_view(&self.views, pane));
         if zone.is_none() && (view.is_none() || !self.window_pie.any_open) {
             return None;
         }
@@ -871,70 +905,21 @@ impl Operandi {
         self.window_pie.strips.insert(pane, strip);
         ui.painter()
             .rect_filled(strip, 0., theme::chrome::background());
-        let current = match pane {
-            Pane::Viewport(_) => Some(Content::View3d),
-            Pane::Uv(_) => Some(Content::Uv),
-            Pane::DockTab(key) => self.dock_tab_kind(key).map(Content::Panel),
-            _ => None,
-        };
+        let current = Self::pane_content(&self.views, pane);
         // #1454: a zone's own panel menu sits at the strip's right end.
         let end = match zone {
-            Some(zone) => self.zone_strip_menu(ui, pane, zone, strip, current),
+            Some(zone) => {
+                let room = crate::window_layout::zone_menu::menu_left(strip);
+                let shown =
+                    crate::window_layout::zone_kit_views::buttons(ui, Some(zone), strip, room)
+                        .iter()
+                        .any(|b| Some(b.content) == current);
+                self.zone_strip_menu(ui, pane, zone, strip, current, !shown)
+            }
             None => strip.right(),
         };
-        let mut x = strip.left() + 4.;
-        for (content, name, slug) in CONTENTS {
-            if !content.offered_in(zone) {
-                continue;
-            }
-            let button = Rect::from_min_size(pos2(x, strip.top() + 2.), vec2(18., 18.));
-            x += 20.;
-            if button.right() > end {
-                break;
-            }
-            let (line, why) = match (zone, view) {
-                (Some(zone), _) => (format!("{ZONE} zone:{} show:{{{name}}}", zone.word()), None),
-                (None, Some(key)) => match content {
-                    Content::View3d | Content::Uv => {
-                        (format!("operandi.panel.kind {{{name}}} panel:{key}"), None)
-                    }
-                    _ => (
-                        String::new(),
-                        Some("Opens in a viewport zone, not in the view area (LAY-Q11)"),
-                    ),
-                },
-                _ => continue,
-            };
-            let id = egui::Id::new(("zone-strip", pane, name));
-            let response = ui
-                .interact(button, id, egui::Sense::click())
-                .on_hover_text(match why {
-                    Some(why) => format!("{name}: {why}"),
-                    None => name.to_owned(),
-                });
-            let lit = current == Some(content);
-            if lit {
-                ui.painter()
-                    .rect_filled(button, 3., ui.visuals().selection.bg_fill);
-                theme::lit::paint_rim(ui, button, 3.);
-            } else if response.hovered() && why.is_none() {
-                ui.painter().rect_filled(button, 3., theme::hover());
-            }
-            let art = button.shrink(1.);
-            match crate::icons::Icon::from_slug(slug) {
-                Some(icon) if why.is_some() => crate::icons::paint_faded(ui, art, icon),
-                Some(icon) => crate::icons::paint(ui, art, icon),
-                None => {
-                    ui.painter().text(
-                        art.center(),
-                        Align2::CENTER_CENTER,
-                        &name[..1],
-                        crate::typography::standard_font(),
-                        theme::text(),
-                    );
-                }
-            }
-            if response.clicked() && why.is_none() && !lit {
+        for button in crate::window_layout::zone_kit_views::buttons(ui, zone, strip, end) {
+            if let Some(line) = strip_button(ui, pane, zone, view, &button, current) {
                 self.window_pie.queued.push(line);
             }
         }
@@ -965,13 +950,6 @@ impl Operandi {
         }
     }
 
-    fn dock_tab_kind(&self, key: u32) -> Option<PanelKind> {
-        self.views
-            .dock_tabs
-            .get(&key)
-            .and_then(|s| crate::layouts::kind_named(&s.kind))
-    }
-
     // ------------------------------------------------------ the pie
 
     /// The Windows pie: the zones on W, E and S, the first five layouts
@@ -998,6 +976,71 @@ impl Operandi {
     }
 }
 
+/// One of the strip's buttons; returns its line when clicked. On a view of
+/// the view area (`view`: its key) only the views can be chosen.
+fn strip_button(
+    ui: &Ui,
+    pane: Pane,
+    zone: Option<Zone>,
+    view: Option<u32>,
+    button: &StripButton,
+    current: Option<Content>,
+) -> Option<String> {
+    let (rect, content, name) = (button.rect, button.content, button.content.name());
+    let (line, why) = match (zone, view) {
+        (Some(zone), _) => (
+            crate::window_layout::zone_menu::show_line(zone, content),
+            None,
+        ),
+        (None, Some(key)) => match content {
+            Content::View3d | Content::Uv | Content::KitView(_) => {
+                (format!("operandi.panel.kind {{{name}}} panel:{key}"), None)
+            }
+            Content::Panel(_) => (
+                String::new(),
+                Some("Opens in a viewport zone, not in the view area (LAY-Q11)"),
+            ),
+        },
+        _ => return None,
+    };
+    let response = ui
+        .interact(
+            rect,
+            egui::Id::new(("zone-strip", pane, name)),
+            egui::Sense::click(),
+        )
+        .on_hover_text(match why {
+            Some(why) => format!("{name}: {why}"),
+            None => button.tooltip.clone(),
+        });
+    let lit = current == Some(content);
+    if lit {
+        ui.painter()
+            .rect_filled(rect, 3., ui.visuals().selection.bg_fill);
+        theme::lit::paint_rim(ui, rect, 3.);
+    } else if response.hovered() && why.is_none() {
+        ui.painter().rect_filled(rect, 3., theme::hover());
+    }
+    match button.icon.and_then(crate::icons::Icon::from_slug) {
+        Some(icon) if why.is_some() => crate::icons::paint_faded(ui, rect.shrink(1.), icon),
+        Some(icon) => crate::icons::paint(ui, rect.shrink(1.), icon),
+        None => {
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                &button.label,
+                crate::typography::standard_font(),
+                if lit {
+                    theme::lit::ink()
+                } else {
+                    theme::text()
+                },
+            );
+        }
+    }
+    (response.clicked() && why.is_none() && !lit).then_some(line)
+}
+
 const ZONE_ARGS: &[table::Arg] = &[
     table::arg("zone", table::ArgType::Text, table::Unit::None),
     table::opt("show", table::ArgType::Text, table::Unit::None, None),
@@ -1010,7 +1053,7 @@ pub(crate) fn register(r: &mut Commands) {
         table::script(
             ZONE,
             Area::View,
-            "Opens or closes viewport zone: (left, right or lower) around the view area, or with show: makes it show that (3D View, UV View, Preview, Render, Mesh Stack, Schematic, Shader Tree, Items, or any other panel by name, such as Properties or Channels) and opens it. Closing gives the views exactly their room back; each layout keeps its zones. Bare: toggles.",
+            "Opens or closes viewport zone: (left, right or lower) around the view area, or with show: makes it show that (3D View, UV View, Preview, Render, Mesh Stack, Schematic, Shader Tree, Items, or any other panel by name, such as Properties or Channels, or a kit's view as {Kit View <kit>.<view>}) and opens it. Closing gives the views exactly their room back; each layout keeps its zones. Bare: toggles.",
         )
         .args(ZONE_ARGS)
         .example("operandi.layout.zone zone:left show:Preview")

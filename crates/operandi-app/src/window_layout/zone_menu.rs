@@ -11,14 +11,15 @@
 //!   the corner triangle, a right-click or press-and-hold opens the list.
 //!
 //! The list: the strip's quick contents first (the zone's presets, with
-//! their icons, to get back to a usual content fast), then All Panels with
+//! their icons, to get back to a usual content fast), then the views of the
+//! kits that are on (zone_kit_views.rs), then All Panels with
 //! every registered panel by the "+" menu's categories (UIC-156). The
 //! content on show (or, for a shut zone, the one it opens with) is lit. A
 //! pick runs the zone's line, `operandi.layout.zone zone:<word>
 //! show:{<name>}`, so it opens the zone with that content.
 //!
 //! Provisional: Modo-style Custom presets (a user's own saved zone
-//! contents) and kit views are not offered yet.
+//! contents) are not offered yet.
 use crate::panel_registry::{Category, PanelKind, REGISTRY, panel_type};
 use crate::window_pie::{CONTENTS, Content, STRIP, ZONE, Zone};
 use crate::*;
@@ -29,9 +30,20 @@ const MENU_BUTTON: f32 = 18.;
 /// Room kept between a shown panel's name and the menu button.
 const NAME_GAP: f32 = 4.;
 
+/// The left edge of the panel menu button on `strip`, less a gap: where
+/// the strip's buttons end when no name sits beside it.
+pub(crate) fn menu_left(strip: Rect) -> f32 {
+    strip.right() - MENU_BUTTON - 4. - NAME_GAP
+}
+
 /// The zone line that shows `content` in `zone` (and opens it).
 pub(crate) fn show_line(zone: Zone, content: Content) -> String {
-    format!("{ZONE} zone:{} show:{{{}}}", zone.word(), content.name())
+    format!("{ZONE} {}", show_args(zone, content))
+}
+
+/// [`show_line`]'s arguments.
+pub(crate) fn show_args(zone: Zone, content: Content) -> String {
+    format!("zone:{} show:{{{}}}", zone.word(), content.name())
 }
 
 /// Every panel the list offers under All Panels, by category: (category,
@@ -85,6 +97,9 @@ impl Operandi {
                 chosen = Some(content);
             }
         }
+        if let Some(view) = crate::window_layout::zone_kit_views::menu_rows(ui, lit) {
+            chosen = Some(view);
+        }
         ui.separator();
         let kits = self.kit_panel_kinds();
         ui.menu_button("All Panels", |ui| {
@@ -106,7 +121,7 @@ impl Operandi {
     }
 
     /// The panel menu at the right end of `zone`'s strip (and the name of
-    /// a panel the quick icons don't have); returns where the quick icons
+    /// what it shows when `name_it`: no button of the strip has it); returns where the quick icons
     /// must end.
     pub(crate) fn zone_strip_menu(
         &mut self,
@@ -115,6 +130,7 @@ impl Operandi {
         zone: Zone,
         strip: Rect,
         current: Option<Content>,
+        name_it: bool,
     ) -> f32 {
         let button = Rect::from_min_size(
             pos2(strip.right() - MENU_BUTTON - 4., strip.top() + 2.),
@@ -131,7 +147,7 @@ impl Operandi {
         #[cfg(test)]
         self.window_pie.menus.insert(zone, button);
         let mut end = button.left() - NAME_GAP;
-        if let Some(content) = current.filter(|c| !c.quick()) {
+        if let Some(content) = current.filter(|c| name_it && !c.quick()) {
             let galley = ui.painter().layout_no_wrap(
                 content.label(),
                 crate::typography::standard_font(),
