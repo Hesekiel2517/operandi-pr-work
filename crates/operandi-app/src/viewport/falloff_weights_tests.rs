@@ -92,7 +92,7 @@ fn falloff_weights_are_kept_until_something_changes() {
     let last = changed(&a, &last, "the selection cleared");
     a.editor.scene.active_mut().unwrap().transform.translation.x = 0.25;
     let last = changed(&a, &last, "the item's place");
-    a.editor.scene.active_mut().unwrap().mesh.vertices[0].x += 0.1;
+    a.editor.scene.active_mut().unwrap().mesh.vertices[0].x += 0.01;
     let last = changed(&a, &last, "a point");
     a.run(Command::AddedFalloffs(vec![(
         Falloff::Radial(RadialFalloff::default()),
