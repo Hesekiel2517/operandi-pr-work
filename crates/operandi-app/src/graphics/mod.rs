@@ -75,6 +75,8 @@ mod packed_dots_tests;
 pub(crate) mod particle_draw_tests;
 pub(crate) mod particle_gpu;
 pub(crate) mod process_memory;
+#[cfg(test)]
+mod selection_dots_tests;
 pub(crate) mod session_draw;
 #[cfg(test)]
 pub(crate) mod session_draw_tests;

@@ -553,7 +553,7 @@ fn a_checker_on_a_subdivided_cube_shows_its_squares() {
 
 /// A 2 m cube, textured with a hard-edged Checker whose 1 m squares face
 /// the front.
-fn add_checker_cube(a: &mut Operandi) {
+pub(crate) fn add_checker_cube(a: &mut Operandi) {
     use operandi_core::procedural::{Pattern, ProceduralKind};
     use operandi_core::shader_tree::{NewLayer, NodeKind, ShaderTreeEdit, TextureSource};
     a.editor.scene.new_mesh().unwrap();
