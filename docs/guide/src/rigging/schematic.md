@@ -178,7 +178,7 @@ On a Node Material's graph:
 - **Replace a wire**: drop another on the same input. **Replace Wire** asks first.
 - **Move or remove a wire**: drag it off its input, then drop it on another input, or on empty space to disconnect it. You can also click a wire and press **Delete**, or cut across several with a middle-drag or **Cut** in the toolbar. The input goes back to its own value.
 - **Add a node**: right-click empty space, or press **Tab** with the pointer over the graph, and pick one in **Add Node**. It isn't wired to anything.
-- **Add a node on a wire**: right-click the wire, or select it and press **Tab**. The node goes between the two ends, and nodes to the right move over if there isn't enough room. Drop a new wire on empty space to add a node at its end. Both list only the nodes that fit.
+- **Add a node on a wire**: right-click the wire, or select it and press **Tab**. The node goes between the two ends, and nodes to the right move over if there isn't enough room. Drop a new wire on empty space to add a node at its end. Both list only the nodes that fit. If none does, as on the wire into the material's output, the reason shows by the pointer.
 - **Delete** removes the selected nodes and wires. The columns at the canvas's edges always stay.
 - **Arrange** in the toolbar lays out the selected nodes, or all of them if none is selected, from left to right. The space between them is the **Gap** set in **Preferences > Node Graph**.
 

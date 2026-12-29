@@ -218,7 +218,9 @@ second view of that stack.
     where it takes the first that fits (NG-181). A column isn't selected,
     moved, deleted or arranged, and nothing is added under it.
   - A node put into a wire that ends on a column (NG-458) goes beside the
-    wire's other end, and nothing moves.
+    wire's other end, and nothing moves. No node both takes and gives a
+    finished surface, so the wire into the material output takes none: the
+    reason shows by the pointer (Sylvain, 2026-12-29).
   - An imported Blender graph with several output nodes keeps them as
     nodes, since one port can't stand for two wires.
   - A Material Group's own board gets its column when it moves onto the

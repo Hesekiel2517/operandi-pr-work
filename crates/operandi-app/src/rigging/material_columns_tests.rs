@@ -10,7 +10,7 @@ use crate::nodes::material_columns::on_level;
 use crate::nodes::material_level::AddTo;
 use crate::nodes::schematic_banks::{BAR_INSET, COLUMNS, PAD_ALONG};
 use crate::tests::pointer;
-use eframe::egui::{Context, Event, Modifiers, Pos2, pos2};
+use eframe::egui::{Context, Event, Modifiers, Pos2, pos2, vec2};
 use operandi_core::material_graph::OUTPUT_KEY;
 use operandi_core::nodes::mtlx_graph::INPUT_KEY;
 
@@ -182,6 +182,45 @@ fn nothing_is_added_under_a_column_and_a_box_leaves_it_out() {
     });
     let selected = &app.graph_window.level.shell.selected;
     assert_eq!(*selected, ["free:Mix".to_string()].into());
+}
+
+/// The wire into the material output carries a finished surface, which no
+/// listed node passes on: the reason shows where the click was.
+#[test]
+fn a_wire_nothing_fits_says_why_by_the_pointer() {
+    let (mut app, _) = app();
+    let ctx = Context::default();
+    let at = pos2(500., 350.);
+    let ask = |app: &mut Operandi| {
+        frame(app, &ctx, vec![Event::PointerMoved(at)]);
+        app.material_canvas_event(CanvasEvent::ContextMenu {
+            hits: Hits {
+                wire: Some("level:output.surfaceshader".into()),
+                ..Hits::default()
+            },
+            page: Pos2::ZERO,
+            screen: at,
+        });
+        frame(app, &ctx, vec![]);
+    };
+    let shown = |app: &Operandi| app.graph_window.level.no_add.clone();
+    ask(&mut app);
+    assert!(app.graph_window.level.adding.is_none());
+    let (_, why) = shown(&app).expect("a reason");
+    assert!(why.contains("No node can go on this wire"), "{why}");
+    // It stays while the pointer does, and goes once it leaves.
+    frame(&mut app, &ctx, vec![Event::PointerMoved(at + vec2(5., 0.))]);
+    assert!(shown(&app).is_some());
+    frame(
+        &mut app,
+        &ctx,
+        vec![Event::PointerMoved(at + vec2(90., 0.))],
+    );
+    assert!(shown(&app).is_none());
+    // A list that opens takes its place.
+    ask(&mut app);
+    app.material_add_open(AddTo::At(Pos2::ZERO), at);
+    assert!(shown(&app).is_none() && app.graph_window.level.adding.is_some());
 }
 
 #[test]

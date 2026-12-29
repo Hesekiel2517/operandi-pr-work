@@ -14,5 +14,7 @@
 - The column and bank sizes moved from `rigging/stack_frames.rs` to
   `nodes/schematic_banks.rs`, shared with the Mesh Stack's columns.
 - The material output lists every input it has, wired or not.
+- Adding a node on a wire that none fits says why by the pointer, not only
+  in the status line.
 - Not done here: a Material Group's own board, which isn't on the shared
   level yet.

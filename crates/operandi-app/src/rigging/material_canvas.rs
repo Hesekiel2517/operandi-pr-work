@@ -71,6 +71,7 @@ impl Operandi {
             .show_inside(ui, |ui| self.material_canvas(ui, &level, &mut edits));
         self.material_values_edit(&level, edits);
         self.material_input_list(ui);
+        self.material_no_add(ui);
         self.material_add_browser(ui.ctx());
         self.material_replace_dialog(ui.ctx());
         self.material_release_held(ui);

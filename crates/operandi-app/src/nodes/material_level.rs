@@ -79,6 +79,9 @@ pub(crate) struct MaterialLevel {
     checks: Option<(Arc<GraphLevel>, Arc<Checks>)>,
     /// The Add browser is open, and what it adds to.
     pub(crate) adding: Option<Adding>,
+    /// Why nothing could be added, and where on screen it was asked for:
+    /// shown by the pointer until it leaves there or a button is pressed.
+    pub(crate) no_add: Option<(Pos2, String)>,
     /// The open list of a node's inputs (its + IN).
     pub(crate) pick: Option<InputPick>,
     /// A wire waiting for the user's OK to replace another (NG-182).
