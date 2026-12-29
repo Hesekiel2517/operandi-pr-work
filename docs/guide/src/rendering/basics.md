@@ -20,6 +20,9 @@ and keep the picture, or **Cancel** to drop it.
 Press **F8** for **Preview**, a small render that updates as you change things. You
 can also [render in the 3D view](cycles-viewport.md).
 
+Leave **Preview** open when the picture finishes. The next edit that affects
+the picture starts a new render automatically, unless you paused **Preview**.
+
 ## Set the size
 
 1. Open the [Shader Tree](../panels/shader-tree.md) and click **Render**.
