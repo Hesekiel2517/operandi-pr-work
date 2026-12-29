@@ -260,13 +260,16 @@ impl Operandi {
                     self.material_move(&moved);
                 }
             }
-            // A graph that can't be edited says why, and lights its line.
-            CanvasEvent::Refused(why) => {
-                if self.material_editable() {
-                    self.status = why;
-                }
-            }
+            CanvasEvent::Refused(why) => self.material_refused(why),
             _ => {}
+        }
+    }
+
+    /// The canvas refused a gesture: a graph that can't be edited gives its
+    /// own reason and lights its line.
+    fn material_refused(&mut self, why: String) {
+        if self.material_editable() {
+            self.status = why;
         }
     }
 
