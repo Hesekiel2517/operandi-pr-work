@@ -17,6 +17,9 @@
 //! it within a second; with the shared contact alone, the box's weight
 //! never reached the hammock.
 //!
+//! Points that got through a closed cloth's skin go back by its inside
+//! and outside, not by the nearest triangle (`cloth_inside.rs`).
+//!
 //! Cloths that meet step the frame in slices (`stepper_slices.rs`), one
 //! per substep. A whole frame late, the push gave two soft balls squashed
 //! together more energy each frame than it took, until they passed into
@@ -56,12 +59,23 @@ pub(super) struct Others {
 impl ClothWorld {
     /// The cloths other than `run` that it meets, where `start` has them.
     pub(super) fn others(&self, run: &ClothRun, start: &[ClothFrame]) -> Option<Others> {
+        self.others_that(run, start, |_| true)
+    }
+
+    /// [`Self::others`], of the sheets that `keep` keeps.
+    fn others_that(
+        &self,
+        run: &ClothRun,
+        start: &[ClothFrame],
+        keep: impl Fn(&ClothSheet) -> bool,
+    ) -> Option<Others> {
         let d = &run.desc;
         if !d.meets_cloths() || !self.sheets.iter().any(|s| s.cloth == d.id) {
             return None;
         }
         let others: Vec<ClothSheet> = (self.sheets.iter())
             .filter(|s| s.cloth != d.id && !self.tied_together(d.id, s.cloth))
+            .filter(|s| keep(s))
             .cloned()
             .collect();
         if others.is_empty() {
@@ -176,18 +190,20 @@ impl ClothWorld {
     /// Every cloth has stepped from `start` to `state`: a point of one
     /// that ended on the other side of another cloth than it started goes
     /// back to its side (`ClothWalls::resettle`), since each met the
-    /// others where they started the frame.
+    /// others where they started the frame. Closed cloths have their own
+    /// check (`keep_sides`).
     pub(super) fn resettle_cloths(&self, start: &[ClothFrame], state: &mut [ClothFrame]) {
         for i in 0..state.len() {
             let id = state[i].cloth;
             let Some(run) = self.cloths.iter().find(|r| r.desc.id == id) else {
                 continue;
             };
-            let Some(Others { walls: before, .. }) = self.others(run, start) else {
+            let Some(Others { walls: before, .. }) = self.others_that(run, start, |s| !s.closed)
+            else {
                 continue;
             };
             let others: Vec<ClothSheet> = (self.sheets.iter())
-                .filter(|s| s.cloth != id)
+                .filter(|s| s.cloth != id && !self.tied_together(id, s.cloth) && !s.closed)
                 .cloned()
                 .collect();
             let after = ClothWalls::new(&others, state, 0.0, before.dx());
@@ -252,7 +268,12 @@ impl ClothWorld {
     }
 
     /// What `contact` moves and changes on both sides, into `shares`.
-    fn share_contact(&self, contact: &Contact, state: &[ClothFrame], shares: &mut Shares) {
+    pub(super) fn share_contact(
+        &self,
+        contact: &Contact,
+        state: &[ClothFrame],
+        shares: &mut Shares,
+    ) {
         let ((run, i), (theirs, corners, weights)) = (contact.point, contact.corners);
         let mine = run.inv_mass.get(i as usize).copied().unwrap_or(0.0);
         let w = |k: u32| theirs.inv_mass.get(k as usize).copied().unwrap_or(0.0);
@@ -383,23 +404,23 @@ fn pushes_of(cloth: &mut ClothFrame) -> Vec<(ClothId, u32, [f32; 3])> {
 }
 
 /// One point of one cloth within the gap of another cloth's triangle.
-struct Contact<'a> {
-    point: (&'a ClothRun, u32),
-    corners: (&'a ClothRun, [u32; 3], [f32; 3]),
+pub(super) struct Contact<'a> {
+    pub point: (&'a ClothRun, u32),
+    pub corners: (&'a ClothRun, [u32; 3], [f32; 3]),
     /// How far the point would go out to the gap.
-    change: Vector,
+    pub change: Vector,
 }
 
 /// The moves and velocity changes of a cloth's contacts in one pass, all
 /// worked out from where the pass found the cloths, then applied.
 #[derive(Default)]
-struct Shares {
+pub(super) struct Shares {
     moves: Vec<(ClothId, u32, Vector)>,
     speeds: Vec<(ClothId, u32, Vector)>,
 }
 
 impl Shares {
-    fn apply(self, state: &mut [ClothFrame]) {
+    pub(super) fn apply(self, state: &mut [ClothFrame]) {
         let mut add = |list: Vec<(ClothId, u32, Vector)>, velocity: bool| {
             let mut sum: std::collections::BTreeMap<(ClothId, u32), (Vector, f32)> =
                 Default::default();

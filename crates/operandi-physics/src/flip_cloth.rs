@@ -22,6 +22,7 @@ use std::collections::HashMap;
 use parry3d::math::Vector;
 
 use crate::cloth::{ClothDesc, ClothFrame, ClothId};
+use crate::cloth_hold::closed;
 use crate::flip_level::SolidFaces;
 use crate::smoke_advect::Dims;
 
@@ -44,6 +45,8 @@ const MOST_ENTRIES: usize = 1 << 21;
 pub(crate) struct ClothSheet {
     pub cloth: ClothId,
     pub triangles: Vec<[u32; 3]>,
+    /// Whether they close round a volume (`cloth_hold::closed`).
+    pub closed: bool,
 }
 
 impl ClothSheet {
@@ -63,6 +66,7 @@ impl ClothSheet {
             .map(|d| ClothSheet {
                 cloth: d.id,
                 triangles: d.triangles.clone(),
+                closed: closed(&d.triangles),
             })
             .collect()
     }

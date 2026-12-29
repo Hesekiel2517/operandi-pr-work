@@ -108,7 +108,20 @@ impl Grains {
             }
             on
         };
-        let (grit, cloth) = (mine(sand), mine(others));
+        let (grit, mut cloth) = (mine(sand), mine(others));
+        // Between cloths about as heavy as each other the shared contact
+        // (`share_contacts`) settles the whole meeting, and the push on top
+        // of it only added energy: two soft balls dropped on each other
+        // crumpled. It counts from a cloth heavier than this one, in full
+        // from twice as heavy, whose weight the contact alone doesn't
+        // bring across (a heavy box in a light hammock, #2530).
+        for ((h, kg), own) in hit.iter_mut().zip(&mut cloth).zip(own) {
+            if *own > 0.0 {
+                let share = ((*kg - own) / own).clamp(0.0, 1.0);
+                *h *= share;
+                *kg *= share;
+            }
+        }
         let leant: Vec<f32> = grit.iter().zip(&cloth).map(|(a, b)| a + b).collect();
         // The pushing cloth has already taken its own speed to the
         // point's; carrying that cloth's mass, the point moves with it, so
