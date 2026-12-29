@@ -214,35 +214,7 @@ impl Operandi {
                 input::GestureKind::Blocked
             }
         } else if l.tool == Tool::SketchExtrude && modifiers.is_none() {
-            let center = l
-                .base
-                .active()
-                .and_then(|item| {
-                    l.base
-                        .selection
-                        .faces
-                        .first()
-                        .map(|&face| item.mesh.center(face as usize))
-                })
-                .unwrap_or(DVec3::ZERO);
-            let camera = self.camera.clone();
-            let normal = camera.basis().3;
-            if let Some(anchor) = Self::sketch_plane_point(&camera, r, pos, center, normal) {
-                input::GestureKind::SketchStroke(input::SketchStroke {
-                    camera,
-                    rect: r,
-                    plane_center: center,
-                    plane_normal: normal,
-                    last_sample: pos,
-                    precision: l.params.sketch_precision,
-                    samples: vec![anchor],
-                    current: anchor,
-                    started: false,
-                })
-            } else {
-                self.status = "Sketch Extrude cannot initialize its camera-facing plane".into();
-                input::GestureKind::Blocked
-            }
+            self.sketch_stroke_press(pos, r)
         } else if l.tool == Tool::PolyHaul && modifiers.shift_only() {
             // As with Extrude, keep this stage. The next haul starts at
             // zero on its result, with its own press and drag.
