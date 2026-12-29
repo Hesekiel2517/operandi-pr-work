@@ -277,6 +277,8 @@ fn renderer(tag: &str, script: &str) -> (KitRenderer, PathBuf, PathBuf) {
         kit_dir: kit,
         label: "Test Renderer".into(),
         outputs: vec!["combined".into(), "depth".into(), "normal".into()],
+        command: None,
+        reads_snapshot: true,
         helper: Some(helper),
         timeout: Duration::from_secs(20),
         cancel_grace: Duration::from_secs(5),

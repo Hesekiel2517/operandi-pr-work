@@ -44,3 +44,10 @@ kit lives in `examples/kits/snapshot_preview`.
     says **Render** again and the Quality tab is gone.
 11. Make the Properties panel short: the wheel over the tab names scrolls
     them, and over the rows it scrolls the rows.
+12. Install and turn on `examples/kits/dot_render`, add a sphere, pick
+    **Dots** as the Render item's **Renderer** and press F9. The Render
+    window shows the sphere's points as dots. Raise **Dot Size**, set
+    **Look** to **Fade with Distance** and press F9 again: both show.
+13. Still with **Dots**, render a range of a few frames of a moving mesh and
+    drag another mesh meanwhile. The files follow the animation, and none
+    shows the drag.

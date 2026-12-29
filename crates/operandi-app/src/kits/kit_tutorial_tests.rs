@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 /// Long enough for a busy build machine to run a kit's few lines.
 const PYTHON_WAIT: Duration = Duration::from_secs(60);
 
-pub(super) fn temp(tag: &str) -> PathBuf {
+pub(crate) fn temp(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("operandi-kittut-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -24,7 +24,7 @@ pub(super) fn temp(tag: &str) -> PathBuf {
 /// one on or off runs its Python, which has one thread: take turns. The
 /// tables first, then Python: two tests that take them in opposite orders
 /// wait for each other forever.
-pub(super) fn kit_table_and_python_turns() -> (MutexGuard<'static, ()>, MutexGuard<'static, ()>) {
+pub(crate) fn kit_table_and_python_turns() -> (MutexGuard<'static, ()>, MutexGuard<'static, ()>) {
     let table = crate::render_kit_tests::TABLE
         .lock()
         .unwrap_or_else(|e| e.into_inner());
@@ -38,7 +38,7 @@ pub(super) fn kit_table_and_python_turns() -> (MutexGuard<'static, ()>, MutexGua
 /// passed or failed. Python and its timers are shared by the whole test
 /// process: a kit left on keeps ticking, and its ticks land in whichever
 /// test draws a frame next.
-pub(super) struct KitApp {
+pub(crate) struct KitApp {
     app: Operandi,
     id: String,
 }
@@ -77,7 +77,7 @@ fn app_with(id: &str) -> KitApp {
 
 /// [`app_with`] for the kit in the folder `kit`; `tag` names its data
 /// folder, one per test.
-pub(super) fn app_with_kit(id: &str, tag: &str, kit: &Path) -> KitApp {
+pub(crate) fn app_with_kit(id: &str, tag: &str, kit: &Path) -> KitApp {
     kit_jobs::own_queue_on_this_thread();
     let mut a = KitApp {
         app: Operandi::empty_at(temp(tag).join("data")),
@@ -93,7 +93,7 @@ pub(super) fn app_with_kit(id: &str, tag: &str, kit: &Path) -> KitApp {
 }
 
 /// Runs the kit jobs that wait, as the app's frames do.
-pub(super) fn run_python(a: &mut Operandi) {
+pub(crate) fn run_python(a: &mut Operandi) {
     assert!(finish_python(a), "the kit's Python didn't finish");
 }
 

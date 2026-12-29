@@ -55,7 +55,7 @@ pub fn answer(e: &Editor, name: &str, a: &Map<String, Value>) -> Option<Result<S
         SETTING
             if text(a, "value").is_none() && !matches!(a.get("value"), Some(v) if !v.is_null()) =>
         {
-            Some(setting_values(e, text(a, "key")))
+            Some(setting_values(e, a))
         }
         SNAPSHOT => Some((|| {
             let path = text(a, "path")
@@ -76,10 +76,12 @@ pub fn answer(e: &Editor, name: &str, a: &Map<String, Value>) -> Option<Result<S
     }
 }
 
-/// The scene's renderer, which must be an installed kit renderer that
-/// declares settings.
-fn settings_renderer(e: &Editor) -> Result<kit_render::KitRenderer> {
-    let id = &e.scene.render.renderer;
+/// The renderer `renderer:` names, else the scene's, which must be an
+/// installed kit renderer that declares settings.
+fn settings_renderer(e: &Editor, a: &Map<String, Value>) -> Result<kit_render::KitRenderer> {
+    let id = text(a, "renderer")
+        .filter(|id| !id.is_empty())
+        .unwrap_or(&e.scene.render.renderer);
     let r = kit_render::renderer(id).ok_or_else(|| {
         if kit_render::is_built_in(id) {
             format!(
@@ -96,11 +98,12 @@ fn settings_renderer(e: &Editor) -> Result<kit_render::KitRenderer> {
     Ok(r)
 }
 
-/// `operandi.render.rendererSetting [key:<k>]` without a value: the
-/// scene renderer's settings as JSON (key, label, type, default, value
+/// `operandi.render.rendererSetting [key:<k>] [renderer:<id>]` without a
+/// value: the renderer's settings as JSON (key, label, type, default, value
 /// and the hints it declares, such as choices, min and max), or one value.
-fn setting_values(e: &Editor, key: Option<&str>) -> Result<String> {
-    let r = settings_renderer(e)?;
+fn setting_values(e: &Editor, a: &Map<String, Value>) -> Result<String> {
+    let r = settings_renderer(e, a)?;
+    let key = text(a, "key");
     let render = &e.scene.render;
     if let Some(key) = key.filter(|k| !k.is_empty() && *k != "?") {
         let s = r
@@ -120,11 +123,11 @@ fn setting_values(e: &Editor, key: Option<&str>) -> Result<String> {
     serde_json::to_string_pretty(&list).map_err(|e| e.to_string())
 }
 
-/// `operandi.render.rendererSetting key:<k> value:<v>`: one Render
+/// `operandi.render.rendererSetting key:<k> value:<v> [renderer:<id>]`: one Render
 /// Settings undo step. The value is read as the setting's kind; the
 /// default value removes the stored one.
 fn set_setting(e: &mut Editor, a: &Map<String, Value>) -> Result<Option<Command>> {
-    let r = settings_renderer(e)?;
+    let r = settings_renderer(e, a)?;
     let key = text(a, "key").ok_or(format!("{SETTING} needs key:<setting key>"))?;
     let s = r
         .setting(key)

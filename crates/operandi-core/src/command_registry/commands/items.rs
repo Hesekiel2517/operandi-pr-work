@@ -143,6 +143,7 @@ pub(super) const COMMANDS: &[Entry] = &[
                 jopt("time", "number", "Seconds: the scene at that moment (posed and evaluated) rather than the current time; the document doesn't move."),
                 jopt("matrices", "string", "Which scatters carry their copies' world rows: all (default), none, or scatter ids (\"<replicator>|<source>\"), comma-separated."),
                 jopt("lxo", "boolean", "Also the records an LXO import kept for kits (plug-in materials, node graphs and settings): lxo {source, items [{id, kind, name, item, channels, links, channel_links, gradients, keys}]}."),
+                jopt("job", "string", "The id in a kit render job's job.json: the scene as it was when that frame started, whatever changed since (only while it renders)."),
                 jopt("transforms", "boolean", "Only where things are: camera, lights and meshes {id, visible, world}, without evaluating materials, geometry or the environment."),
             ],
             crate::scene_snapshot::run,

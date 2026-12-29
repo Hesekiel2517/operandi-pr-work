@@ -75,6 +75,12 @@ pub struct KitRenderer {
     pub label: String,
     /// What it makes, `combined` first (`RendererDecl::output_names`).
     pub outputs: Vec<String>,
+    /// The kit's command that renders a frame, for a renderer that has no
+    /// helper program (kit_render_job.rs).
+    pub command: Option<String>,
+    /// Each frame's render snapshot is written for it (`snapshot = "none"`
+    /// says no).
+    pub reads_snapshot: bool,
     /// The helper program; `None` when the kit has none for this computer.
     pub helper: Option<PathBuf>,
     pub timeout: Duration,
@@ -103,7 +109,7 @@ impl KitRenderer {
 
     /// Whether Render can run it here.
     pub fn runnable(&self) -> bool {
-        self.helper.is_some() && self.unavailable.is_none()
+        (self.helper.is_some() || self.command.is_some()) && self.unavailable.is_none()
     }
 
     /// The setting with `key`, if it declares one.
@@ -225,7 +231,7 @@ pub fn check(id: &str) -> Result<()> {
             "This scene renders with {id}, from a kit that isn't installed or is turned off. Turn the kit on, or pick another renderer."
         ));
     };
-    if r.helper.is_none() {
+    if r.helper.is_none() && r.command.is_none() {
         return Err(format!("{} has no helper for {}", r.label, this_platform()));
     }
     if let Some(why) = &r.unavailable {
@@ -278,13 +284,15 @@ pub fn load(kits: &[FoundKit], state: &KitState, cache_root: &Path) -> LoadRepor
             let declared = KitRenderer {
                 id: full,
                 name: decl.name.clone(),
-                settings: Vec::new(),
+                settings: decl.declared_settings(),
                 unavailable: None,
                 kit_id: id.clone(),
                 kit_name: manifest.kit.name.clone(),
                 kit_dir: found.dir.clone(),
                 label: decl.label.clone(),
                 outputs: decl.output_names(),
+                command: decl.command.clone(),
+                reads_snapshot: decl.snapshot != "none",
                 helper,
                 timeout: Duration::from_secs(decl.timeout_seconds),
                 cancel_grace: Duration::from_secs(decl.cancel_grace_seconds),
@@ -703,10 +711,6 @@ pub fn run_frame(
     let stderr = std::fs::read_to_string(&err_log).unwrap_or_default();
     let _ = std::fs::remove_file(&err_log);
     let cancelled = cancel_at.is_some();
-    let combined = ["combined.exr", "combined.png"]
-        .iter()
-        .map(|f| output.join(f))
-        .find(|p| p.is_file());
     let failed = match status {
         Some(s) if !s.success() => Some(
             s.code()
@@ -723,11 +727,26 @@ pub fn run_frame(
             format!("{who}: the helper failed ({code}):\n{tail}")
         });
     }
+    pictures_of(who, output, outputs, notes, cancelled)
+}
+
+/// What a frame left in `output`, whoever rendered it.
+pub(super) fn pictures_of(
+    who: &str,
+    output: &Path,
+    outputs: &[String],
+    notes: Vec<String>,
+    cancelled: bool,
+) -> Result<FrameRun> {
+    let combined = ["combined.exr", "combined.png"]
+        .iter()
+        .map(|f| output.join(f))
+        .find(|p| p.is_file());
     let Some(combined) = combined else {
         return Err(if cancelled {
             format!("{who}: cancelled before anything was rendered")
         } else {
-            format!("{who}: the helper finished but wrote no combined picture")
+            format!("{who}: it finished but wrote no combined picture")
         });
     };
     let mut written = Vec::new();

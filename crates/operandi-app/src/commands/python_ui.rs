@@ -393,6 +393,7 @@ impl Operandi {
         });
         let kit_printed = operandi_python::kit_jobs::take_printed();
         self.python.printed(kit_printed);
+        self.start_kit_frames();
         if self.python.running.is_none() {
             // A drag is one change, told when it ends, unless a kit's job
             // is about to add changes of its own.

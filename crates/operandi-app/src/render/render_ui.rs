@@ -191,6 +191,8 @@ pub(crate) struct RenderState {
     pub(crate) card_requests: Option<mpsc::Receiver<operandi_cycles::render_card::DeviceRequest>>,
     pub(crate) shared_card_peak: Option<u64>,
     renderer: Renderer,
+    /// Frames kits render by a command (render_by_command.rs).
+    pub(crate) kit_frames: crate::render::render_by_command::KitFrames,
     pub(crate) baker: crate::render_bake_items::Baker,
     /// Bake items being baked, one after another (render_bake_items.rs).
     pub(crate) bakes: Option<crate::render_bake_items::BakeRun>,
@@ -238,6 +240,7 @@ impl Default for RenderState {
             card_requests: None,
             shared_card_peak: None,
             renderer: operandi_cycles::render_card::render_final,
+            kit_frames: Default::default(),
             baker: operandi_cycles::render_card::bake_final,
             bakes: None,
             folder: None,
@@ -696,7 +699,8 @@ impl Operandi {
             settings.transparent = true;
         }
         let cycles = kit_job.is_none();
-        let renderer = self.run_render(kit_job, &meshes, &settings);
+        let renderer =
+            self.run_render(kit_job, &meshes, &settings, overrides.camera, only.as_ref());
         let job_region = settings.region;
         let finish = crate::render_finish::Finish {
             outputs,
@@ -743,6 +747,8 @@ impl Operandi {
         )>,
         meshes: &[RenderMesh],
         settings: &Settings,
+        camera: Option<u64>,
+        only: Option<&BTreeSet<u64>>,
     ) -> RunRender {
         // The snapshot's scene part is made here, where the scene is (the
         // settings are final now); the geometry on the render thread.
@@ -755,6 +761,18 @@ impl Operandi {
                     &plan.names,
                     kit.renderer_displacement,
                 );
+                if let Some(command) = kit.command.clone() {
+                    let scene = operandi_core::kits::kit_render_job::FrameScene::new(
+                        &kit,
+                        &self.editor.scene,
+                        camera,
+                        only,
+                    );
+                    return self
+                        .render
+                        .kit_frames
+                        .renderer(kit, command, scene, prepared);
+                }
                 std::sync::Arc::new(move |meshes, settings, base, control| {
                     operandi_cycles::kit_renderer::render(
                         &kit,
