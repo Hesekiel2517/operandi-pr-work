@@ -12,8 +12,8 @@
 //! <key>` and typed as the renderer declares them ([`kit_setting`]). They
 //! exist while their kit is on.
 //!
-//! Dicing Camera (an item) isn't a number, so it can't hold keys; passes
-//! carry it. Renderer (a name) isn't a channel.
+//! Renderer (a name) and Dicing Camera (an item) aren't numbers, so they
+//! can't hold keys; passes carry them.
 //!
 //! Channel names are Operandi's own (provisional, as in channels.rs).
 use crate::animation::ChannelKey;
@@ -105,6 +105,20 @@ impl Field for [f64; 3] {
     }
 }
 
+/// The renderer's id.
+impl Field for String {
+    fn value(&self) -> ChannelValue {
+        ChannelValue::Text(self.clone())
+    }
+    fn assign(&mut self, value: ChannelValue) -> Result<()> {
+        let ChannelValue::Text(text) = value else {
+            return Err("Expected text".into());
+        };
+        *self = text;
+        Ok(())
+    }
+}
+
 /// An item, or none.
 impl Field for Option<u64> {
     fn value(&self) -> ChannelValue {
@@ -189,7 +203,7 @@ macro_rules! render_channels {
     };
 }
 
-use ChannelType::{Bool, Colour, Float, Int, ItemRef, Percent};
+use ChannelType::{Bool, Colour, Float, Int, ItemRef, Percent, Text};
 
 render_channels! {
     // Frame
@@ -199,6 +213,7 @@ render_channels! {
     "transparentGlass" Bool, ANY, |r| r.cycles.transparent_glass;
     "transparentRoughness" Float, (0., MAX_TRANSPARENT_ROUGHNESS), |r| r.cycles.transparent_roughness;
     // Settings
+    "renderer" Text, ANY, |r| r.renderer;
     "samples" Int, (1., MAX_SAMPLES as f64), |r| r.samples;
     "noiseThreshold" Percent, (0., 1.), |r| r.adaptive_threshold;
     "pixelFilter" FILTERS, ANY, |r| r.pixel_filter;

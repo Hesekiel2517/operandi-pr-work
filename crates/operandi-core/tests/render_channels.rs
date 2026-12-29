@@ -211,22 +211,25 @@ fn auto_key_all_keys_an_edited_setting() {
     assert!(!e.scene.animation.has_keys(&key("diffuseDepth")));
 }
 
-/// A pass group carries any setting and gives the base back.
+/// A pass group carries any setting, the renderer's name included, and
+/// gives the base back.
 #[test]
 fn passes_carry_render_settings() {
     let mut e = editor();
     let base = e.scene.render.clone();
     ok(
         &mut e,
-        "operandi.passGroup.create name:Quality channels:layer:0:samples",
+        "operandi.passGroup.create name:Quality channels:layer:0:samples,layer:0:renderer",
     );
     ok(&mut e, "operandi.pass.create name:Draft");
     ok(&mut e, "operandi.pass.activate pass:Draft");
     ok(&mut e, "item.channel layer:0 name:samples value:4");
+    ok(&mut e, "item.channel layer:0 name:renderer value:kit.other");
     ok(&mut e, "operandi.pass.activate pass:none");
     assert_eq!(e.scene.render, base);
     ok(&mut e, "operandi.pass.activate pass:Draft");
     assert_eq!(e.scene.render.samples, 4);
+    assert_eq!(e.scene.render.renderer, "kit.other");
 }
 
 /// Rec adds the setting that changed to the group.

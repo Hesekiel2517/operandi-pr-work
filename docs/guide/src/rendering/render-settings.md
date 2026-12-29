@@ -11,7 +11,7 @@ Each setting is a [channel](../animation/channel-status-lights.md), here and on 
 
 - **Paste** goes onto a setting of the same kind: a depth onto another depth, not onto a switch.
 - **Maximum Quality**, the depths and other whole numbers jump at each key. **Noise Threshold** and other decimal numbers ease between keys.
-- **Dicing Camera** can't hold keys, because it isn't a number. A [render pass](render-passes.md) can change it. **Renderer** can't do either.
+- **Renderer** and **Dicing Camera** can't hold keys, because they aren't numbers. A [render pass](render-passes.md) can change them.
 
 ## Parts of the tab
 

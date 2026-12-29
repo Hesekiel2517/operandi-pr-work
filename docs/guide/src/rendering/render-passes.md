@@ -15,7 +15,7 @@ Open the panel with **Render › Render Passes**.
 
 More channels can join later: select them and choose **⋯ › Add Selected Channels**. **⋯ › Remove Selected Channels** takes them out again, and so does a channel label's right-click menu.
 
-Render settings can join too, for a draft pass and a final one: click their labels on the **Render** item's tabs, or pick **Render** in **Channels ▾**. **Dicing Camera** has no light, so add it from **Channels ▾**.
+Render settings can join too, for a draft pass and a final one, or one pass per renderer: click their labels on the **Render** item's tabs, or pick **Render** in **Channels ▾**. **Renderer** and **Dicing Camera** have no light, so add them from **Channels ▾**.
 
 ## The List view
 
