@@ -127,7 +127,7 @@ fn a_flow_force_names_a_smoke_domain_of_its_solver() {
     );
     ok(&mut e, "operandi.physics.simulate frame:3");
     assert!(
-        problems(&mut e).contains("needs a Smoke Domain in Flow Domain"),
+        problems(&mut e).contains("needs a Smoke Domain or a liquid in Flow Source"),
         "{}",
         problems(&mut e)
     );

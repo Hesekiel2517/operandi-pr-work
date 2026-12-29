@@ -39,6 +39,9 @@ pub(crate) struct Attached {
     pub body: BodyId,
     /// Its place in the body's frame (about the body's origin).
     pub local: Vector,
+    /// The body's turn at the start (strand roots turn with the body
+    /// from it, strand_run.rs).
+    pub start_turn: parry3d::math::Rotation,
     /// Whether the body is dynamic, so the pull goes both ways.
     pub dynamic: bool,
     /// The body's mass as this cloth sees it, kg (0 when it isn't
@@ -88,6 +91,7 @@ pub(crate) fn attached(
                 point,
                 body: a.body,
                 local: start.inverse().transform_point(Vector::from_array(*p)),
+                start_turn: start.rotation,
                 dynamic: dynamic && mass > 0.0,
                 mass: mass * sharing,
                 share: mass * sharing,
@@ -153,13 +157,7 @@ pub(crate) fn snap(
     attached
         .iter()
         .map(|a| {
-            let pose = match posed {
-                Some(state) => rapier_pose(state.body(a.body)?.pose),
-                None => {
-                    let b = now.body(a.body)?;
-                    crate::particle_world::blend(before.body(a.body).unwrap_or(b), b, t)
-                }
-            };
+            let pose = pose_at(a, posed, (before, now), t)?;
             let at = pose.transform_point(a.local);
             if let Some(p) = x.get_mut(a.point as usize) {
                 *p = at;
@@ -167,6 +165,34 @@ pub(crate) fn snap(
             Some(at)
         })
         .collect()
+}
+
+/// Where `a`'s body is `t` through the frame: as carried (`posed`), else
+/// between its poses at the frame's two ends.
+fn pose_at(
+    a: &Attached,
+    posed: Option<&FrameState>,
+    (before, now): (&FrameState, &FrameState),
+    t: f32,
+) -> Option<rapier3d::math::Pose> {
+    Some(match posed {
+        Some(state) => rapier_pose(state.body(a.body)?.pose),
+        None => {
+            let b = now.body(a.body)?;
+            crate::particle_world::blend(before.body(a.body).unwrap_or(b), b, t)
+        }
+    })
+}
+
+/// How far `a`'s body has turned since the start, `t` through the frame.
+pub(crate) fn turned(
+    a: &Attached,
+    posed: Option<&FrameState>,
+    (before, now): (&FrameState, &FrameState),
+    t: f32,
+) -> Option<parry3d::math::Rotation> {
+    let pose = pose_at(a, posed, (before, now), t)?;
+    Some(pose.rotation * a.start_turn.conjugate())
 }
 
 /// Moves every attached point on a body the cloth carries on by what the
@@ -390,5 +416,61 @@ pub(crate) fn limit(spans: &[Span], w: &[f32], x: &mut [Vector]) {
             x[a] += d * (over * w[a] / ws);
             x[b] -= d * (over * w[b] / ws);
         }
+    }
+}
+
+/// Per body a cloth is tied to, which of its points start too near that
+/// body to meet it: inside it or within `reach` of it (leaves rooted
+/// inside a lettuce core). The rest of the cloth still meets the body (a
+/// strand rooted on a head doesn't swing into it), but doesn't push it:
+/// the two move as one through the ties.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct TiedStart(Vec<(BodyId, Vec<bool>)>);
+
+/// How a cloth's point meets a body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Meets {
+    /// Not tied to it: meets it and pushes it.
+    Freely,
+    /// Tied to it: meets it, without pushing it.
+    Tied,
+    /// Tied to it and started on or inside it: doesn't meet it.
+    Not,
+}
+
+impl TiedStart {
+    /// For each body of `attached`, which of `points` start within `reach`
+    /// of it or inside it; `near(body, p)` says.
+    pub(crate) fn new(
+        attached: &[Attached],
+        points: &[Vector],
+        near: impl Fn(BodyId, Vector) -> bool,
+    ) -> TiedStart {
+        let mut bodies: Vec<BodyId> = attached.iter().map(|a| a.body).collect();
+        bodies.sort();
+        bodies.dedup();
+        TiedStart(
+            (bodies.into_iter())
+                .map(|b| (b, points.iter().map(|&p| near(b, p)).collect()))
+                .collect(),
+        )
+    }
+
+    /// How point `i` meets `body`.
+    pub(crate) fn meets(&self, body: BodyId, i: usize) -> Meets {
+        match self.0.iter().find(|(b, _)| *b == body) {
+            None => Meets::Freely,
+            Some((_, near)) if near.get(i).copied().unwrap_or(true) => Meets::Not,
+            Some(_) => Meets::Tied,
+        }
+    }
+
+    /// How a triangle or span of points `ids` meets `body`: not when any
+    /// of them doesn't.
+    pub(crate) fn meets_all(&self, body: BodyId, ids: &[usize]) -> Meets {
+        (ids.iter())
+            .map(|&i| self.meets(body, i))
+            .max_by_key(|m| *m as u8)
+            .unwrap_or(Meets::Freely)
     }
 }

@@ -145,8 +145,8 @@ impl Timeline {
 type Handle = (usize, f64, Vec<(ChannelKey, Tick)>);
 
 /// One track row (TL-40).
-struct TrackRow {
-    label: String,
+pub(super) struct TrackRow {
+    pub(super) label: String,
     channels: Vec<ChannelKey>,
     indent: f32,
     /// An item row's expand triangle.
@@ -1073,7 +1073,7 @@ impl Operandi {
 
     // ------------------------------------------------------------ tracks
 
-    fn track_list(&self) -> Vec<TrackRow> {
+    pub(super) fn track_list(&self) -> Vec<TrackRow> {
         let e = &self.editor;
         let scope = e.key_scope();
         let mut rows = vec![TrackRow {
@@ -1119,10 +1119,7 @@ impl Operandi {
             return rows;
         }
         for id in items {
-            let name = e
-                .scene
-                .item(id)
-                .map_or_else(|| id.to_string(), |i| i.name.clone());
+            let name = crate::anim::channel_panel_ui::owner_name(&e.scene, id);
             let ch: Vec<ChannelKey> = scope.iter().filter(|k| k.item == id).cloned().collect();
             rows.push(TrackRow {
                 label: name,

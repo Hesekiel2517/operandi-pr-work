@@ -524,12 +524,8 @@ impl Operandi {
         }
         let projector = self.camera.projector(r);
         let font = FontId::proportional(11.);
-        let hidden = scene.display_hidden();
-        for item in scene
-            .items
-            .iter()
-            .filter(|i| i.visible && !hidden.contains(&i.id))
-        {
+        let shown = scene.shown_in_view();
+        for item in scene.items.iter().filter(|i| shown.has(i)) {
             let x = &item.common.extras;
             if *x == ItemExtras::default() {
                 continue;

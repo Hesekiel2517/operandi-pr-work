@@ -1,6 +1,6 @@
 //! The Actors, Actions and Poses row under the timeline (AA-50): for each, a menu
 //! button and a list to pick the current one, plus Key Actor. The Poses
-//! part is in `actor_poses_bar.rs`, the active action's layers in
+//! part is in `actor_poses_bar.rs`, Onion Skins in `onion_skins_bar.rs`, the active action's layers in
 //! `action_layers_bar.rs`. It shows in
 //! the Animate layout, and in any layout once the scene has an actor.
 //!
@@ -60,6 +60,8 @@ pub(super) enum Ask {
 #[derive(Default)]
 pub(crate) struct ActorsUi {
     dialog: Option<(Ask, form::Dialog)>,
+    /// The Onion Skins popover (onion_skins_bar.rs).
+    pub(super) onion: super::onion_skins_bar::OnionPopover,
 }
 
 impl ActorsUi {
@@ -124,10 +126,10 @@ impl Operandi {
                 None => Some(NO_ACTOR),
                 Some(_) => unless(keyed, NO_KEYS),
             };
-            // placeholder icon: Key Actor
-            let key = ui
-                .gated(why, egui::Button::new("Key Actor"))
-                .on_hover_text("Key every animated channel of the actor at the current time");
+            let button = icons::button(ui, icons::Icon::KeyActor, "").min_size(vec2(22., 20.));
+            let key = ui.gated(why, button).on_hover_text(
+                "Key Actor: key every animated channel of the actor at the current time\noperandi.actor.key",
+            );
             if key.clicked() {
                 todo = Some(Do::Run("operandi.actor.key".into()));
             }
@@ -141,6 +143,8 @@ impl Operandi {
             self.layers_button(ui, current, &mut todo);
             ui.separator();
             self.poses_row(ui, current, &mut todo);
+            ui.separator();
+            self.onion_button(ui, current);
         });
         match todo {
             Some(Do::Run(line)) => self.execute(&line),
@@ -235,6 +239,16 @@ impl Operandi {
             *out = Some(Do::Run(format!("operandi.action.autoFit on:{fit}")));
             ui.close();
         }
+        super::driven_actions_menu::driven_menu(ui, current, active, out);
+        ui.separator();
+        // DA-05: where driven actions overlap, the higher one plays.
+        let place = current.and_then(|a| a.actions.iter().position(|x| Some(x.id) == a.active));
+        let last = current.map_or(0, |a| a.actions.len().saturating_sub(1));
+        let up = none.or(unless(place != Some(0), "It is the first action"));
+        let line = |by: i64| Do::Run(format!("operandi.action.move by:{by}"));
+        entry(ui, up, "Move Up", line(-1), out);
+        let down = none.or(unless(place != Some(last), "It is the last action"));
+        entry(ui, down, "Move Down", line(1), out);
         ui.separator();
         entry(ui, none, "Clear…", Do::Ask(Ask::ClearAction(id)), out);
         entry(ui, none, "Delete…", Do::Ask(Ask::DeleteAction(id)), out);
@@ -327,10 +341,11 @@ impl Operandi {
         })
     }
 
-    /// One frame of the row's dialog, and Auto Fit's file
+    /// One frame of the row's dialog, and the preferences' file
     /// (settings/action_preferences.rs).
     pub(crate) fn actors_dialog(&mut self, ctx: &Context) {
-        self.keep_auto_fit();
+        self.keep_action_preferences();
+        self.onion_popover(ctx);
         let Some((ask, mut form)) = self.actors_ui.dialog.take() else {
             return;
         };

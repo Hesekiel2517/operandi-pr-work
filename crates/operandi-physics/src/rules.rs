@@ -23,7 +23,7 @@ use crate::expr::{self, FieldRead, Global, OWN, Parsed, Scope, WRITABLE_OWN};
 use crate::flip::{FlipFrame, FlipId};
 use crate::mpm::{MpmFrame, MpmId};
 use crate::particles::{ParticleFrame, ParticleSystemId};
-use crate::rule_fields::{FieldSource, Fields, RuleField};
+use crate::rule_fields::{Fields, RuleField};
 use crate::setup::BodyId;
 use crate::setup::Vec3;
 use crate::values::{Values, valid_name};
@@ -199,17 +199,11 @@ fn field_places(rule: &RuleDesc, p: &Parsed, which: &str) -> Result<Vec<usize>> 
         }
     }
     for (k, read) in p.field_reads() {
-        let smoke = matches!(rule.fields[at[k]].source, FieldSource::Smoke(_));
-        if read.from_smoke() != smoke {
-            let wants = if read.from_smoke() {
-                "a smoke domain"
-            } else {
-                "a body"
-            };
+        if !read.reads(rule.fields[at[k]].source) {
             let name = &p.fields[k];
             return refuse(
                 rule,
-                format!("{which}: {}({name}) reads {wants}", read.name()),
+                format!("{which}: {}({name}) reads {}", read.name(), read.wants()),
             );
         }
     }

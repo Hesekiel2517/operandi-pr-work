@@ -310,6 +310,11 @@ impl Item {
     /// Whether whitewater can be made from it: a liquid (a material body
     /// of type Liquid).
     pub fn can_make_whitewater(&self) -> bool {
+        self.is_liquid()
+    }
+    /// Whether it is a liquid (a material body of type Liquid), which a
+    /// Smoke Flow force can follow and rules can read as a field.
+    pub fn is_liquid(&self) -> bool {
         self.continuum().is_some_and(|c| c.kind.is_flip())
     }
 }

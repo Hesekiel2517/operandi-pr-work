@@ -4,6 +4,7 @@
 use crate::{Operandi, gpu_scene, view_display::Group};
 use glam::DMat4;
 use operandi_core::fxhash::{FxHashMap, FxHashSet};
+use operandi_core::scene_items::hidden_selected::ShownItems;
 use operandi_core::{PolygonRepresentation, Scene};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -28,6 +29,8 @@ struct ViewKey {
     selected: Option<u64>,
     also: operandi_core::SharedList<u64>,
     remembered: Option<u64>,
+    /// Hidden meshes drawn while selected: they follow the mode too.
+    held: BTreeSet<u64>,
 }
 
 #[derive(Default)]
@@ -46,7 +49,7 @@ pub(crate) struct OrbitItems {
     look_groups: FxHashMap<u64, bool>,
     looks: [Option<Group>; 2],
     pub active: FxHashSet<u64>,
-    pub hidden: BTreeSet<u64>,
+    pub shown: ShownItems,
     pub lines: Vec<(usize, Vec<usize>)>,
     pub smooth: Vec<usize>,
     pub resident: FxHashSet<u64>,
@@ -102,6 +105,7 @@ impl OrbitItems {
             selected: document.selection.item,
             also: document.selection.also.clone(),
             remembered: document.last_mesh.0,
+            held: document.held_in_view(),
         };
         // Physics can move an entire branch without mutating
         // the item list, even twice at the same animation time.
@@ -128,7 +132,7 @@ impl OrbitItems {
         self.generation = next_generation();
         self.matrices.get_mut().clear();
         self.active = document.active_item_set();
-        self.hidden = scene.display_hidden();
+        self.shown = scene.shown_in_view();
         self.look_groups = document
             .items
             .iter()
@@ -144,8 +148,7 @@ impl OrbitItems {
         self.muscles.clear();
         for (index, item) in scene.items.iter().enumerate() {
             let held = resident
-                && item.visible
-                && !self.hidden.contains(&item.id)
+                && self.shown.has(item)
                 && !app.show_meshes_hides(item)
                 && live != Some(item.id);
             if held {
@@ -165,10 +168,7 @@ impl OrbitItems {
             }
             // The projected path uses the document's look. Generated copies
             // have none, including copies that draw through an instance batch.
-            if !item.visible
-                || self.hidden.contains(&item.id)
-                || !self.look_groups.contains_key(&item.id)
-            {
+            if !self.shown.has(item) || !self.look_groups.contains_key(&item.id) {
                 continue;
             }
             if !held && !app.show_meshes_hides(item) {
@@ -207,6 +207,7 @@ impl OrbitItems {
             document: key.document,
             revision: key.revision,
             also: old.also.clone(),
+            held: old.held.clone(),
             ..*old
         };
         old.document != key.document && same == *key && document.items.moved_since(items).is_some()

@@ -29,6 +29,22 @@ const PASSES: usize = 4;
 /// Shorter than this a piece has no direction.
 const TINY: f32 = 1.0e-9;
 
+/// How easily a rod bends and twists: compliance per metre of joint
+/// length cubed (`Rods::project`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Compliance {
+    pub bend: f32,
+    pub twist: f32,
+}
+
+impl Compliance {
+    /// The same for both (a rod that twists as easily as it bends).
+    #[cfg(test)]
+    pub(crate) fn even(c: f32) -> Compliance {
+        Compliance { bend: c, twist: c }
+    }
+}
+
 /// One rope piece: its lower and upper point, rest length, inverse
 /// rotational mass and rest turn.
 #[derive(Clone, Copy, Debug)]
@@ -68,6 +84,18 @@ pub(crate) struct Turning {
     turns: Vec<Rotation>,
     before: Vec<Rotation>,
     spins: Vec<Vector>,
+}
+
+impl Turning {
+    /// The turn of the piece kept by point `i`.
+    pub(crate) fn turn(&self, i: u32) -> Rotation {
+        self.turns[i as usize]
+    }
+
+    /// Sets the turn of the piece kept by point `i` (a held root).
+    pub(crate) fn set_turn(&mut self, i: u32, q: Rotation) {
+        self.turns[i as usize] = q;
+    }
 }
 
 /// The turn that takes the Z axis onto `d` the shortest way: a piece's
@@ -157,6 +185,15 @@ impl Rods {
         self.pieces.is_empty()
     }
 
+    /// The rest turn of the piece from `a` to `b`, when it is a rod
+    /// piece kept by its lower point (strands.rs finds a root's frame).
+    pub(crate) fn piece_rest_turn(&self, a: u32, b: u32) -> Option<(u32, Rotation)> {
+        let (lo, hi) = (a.min(b), a.max(b));
+        (self.pieces.iter())
+            .any(|p| p.a == lo && p.b == hi)
+            .then(|| (lo, self.rest_turns[lo as usize]))
+    }
+
     /// Every point's turn at rest.
     #[cfg(test)]
     fn rest_turns(&self) -> &[Rotation] {
@@ -192,17 +229,19 @@ impl Rods {
         self.spin(&mut at.turns, &at.spins, h);
     }
 
-    /// The constraints for one substep (`project`), with the held pieces
-    /// on the pin frame turned by `pin`.
+    /// The constraints for one substep (`project`), with each held piece
+    /// turned by `pin` of its lower point (the pin frame's turn, or the
+    /// surface's it rides on); `compliance` is the bend and the twist
+    /// compliance.
     pub(crate) fn hold(
         &self,
         at: &mut Turning,
         (inv_mass, x): (&[f32], &mut [Vector]),
-        (compliance, pin): (f32, Rotation),
+        (compliance, pin): (Compliance, &dyn Fn(u32) -> Rotation),
         h: f32,
     ) {
         for &(i, local) in &self.held {
-            at.turns[i as usize] = pin * local;
+            at.turns[i as usize] = pin(i) * local;
         }
         for _ in 0..PASSES {
             self.project(inv_mass, (x, &mut at.turns), compliance, h);
@@ -255,7 +294,7 @@ impl Rods {
 
     /// One pass of both constraints: the pieces' stretch and shear, then
     /// their bend and twist with `compliance` over a substep of `h`
-    /// seconds. The cloth's bend compliance is per metre of joint length
+    /// seconds. Bend and twist each have their own compliance. The cloth's bend compliance is per metre of joint length
     /// cubed here, so that rods are about as soft as the bend springs
     /// were on ordinary ropes: as a lateral spring at each joint (over
     /// the length squared) a rope of 10 cm pieces at the default
@@ -266,13 +305,14 @@ impl Rods {
         &self,
         inv_mass: &[f32],
         (x, turns): (&mut [Vector], &mut [Rotation]),
-        compliance: f32,
+        compliance: Compliance,
         h: f32,
     ) {
         let bend = |joint: &Joint, turns: &mut [Rotation]| {
             let (s, t) = (self.pieces[joint.s as usize], self.pieces[joint.t as usize]);
             let l = 0.5 * (s.rest + t.rest);
-            let alpha = compliance / (h * h * l * l * l).max(TINY);
+            let per = (h * h * l * l * l).max(TINY);
+            let alpha = (compliance.bend / per, compliance.twist / per);
             bend_twist(joint, (s, t), turns, alpha);
         };
         // Each piece with the joints it closes, along the rope and back:
@@ -332,12 +372,21 @@ fn stretch_shear(piece: &Piece, inv_mass: &[f32], x: &mut [Vector], turns: &mut 
 }
 
 /// Keeps the turn from one piece to the next at rest (the paper's
-/// bend-twist constraint, its projection eq. 40), softened by `alpha`.
-fn bend_twist(joint: &Joint, (s, t): (Piece, Piece), turns: &mut [Rotation], alpha: f32) {
+/// bend-twist constraint, its projection eq. 40), softened by `alpha`:
+/// the bend's, then the twist's. The Darboux vector's first two parts
+/// are the bend about the piece's frame axes, the third is the twist
+/// about the piece (the paper's diagonal stiffness), so each part is
+/// scaled by its own share.
+fn bend_twist(
+    joint: &Joint,
+    (s, t): (Piece, Piece),
+    turns: &mut [Rotation],
+    (bend, twist): (f32, f32),
+) {
     let (i, j) = (s.a as usize, t.a as usize);
     let (ws, wt) = (s.inv_turn_mass, t.inv_turn_mass);
-    let sum = ws + wt + alpha;
-    if ws + wt <= TINY {
+    let w = ws + wt;
+    if w <= TINY {
         return;
     }
     let (qs, qt) = (turns[i], turns[j]);
@@ -354,14 +403,19 @@ fn bend_twist(joint: &Joint, (s, t): (Piece, Piece), turns: &mut [Rotation], alp
     } else {
         -rest
     };
-    let off = Vector::new(omega.x - rest.x, omega.y - rest.y, omega.z - rest.z);
+    let (kb, kt) = (1.0 / (w + bend), 1.0 / (w + twist));
+    let off = Vector::new(
+        (omega.x - rest.x) * kb,
+        (omega.y - rest.y) * kb,
+        (omega.z - rest.z) * kt,
+    );
     let ds = qt * pure(off);
     let dt = qs * pure(off);
     let add = |q: Rotation, d: Rotation, k: f32| {
         Rotation::from_xyzw(q.x + d.x * k, q.y + d.y * k, q.z + d.z * k, q.w + d.w * k).normalize()
     };
-    turns[i] = add(qs, ds, ws / sum);
-    turns[j] = add(qt, dt, -wt / sum);
+    turns[i] = add(qs, ds, ws);
+    turns[j] = add(qt, dt, -wt);
 }
 
 #[cfg(test)]
@@ -378,7 +432,12 @@ mod tests {
         let mut turns = vec![Rotation::IDENTITY; 2];
         let mut p = x.to_vec();
         for _ in 0..50 {
-            rods.project(&[0.0, 0.0], (&mut p, &mut turns), 0.0, 0.01);
+            rods.project(
+                &[0.0, 0.0],
+                (&mut p, &mut turns),
+                Compliance::even(0.0),
+                0.01,
+            );
         }
         let d3 = turns[0] * Vector::Z;
         assert!(d3.dot(Vector::X) > 0.999, "the frame points along {d3:?}");
@@ -397,11 +456,39 @@ mod tests {
         turns[1] = twist * turns[1];
         let mut p = x.to_vec();
         for _ in 0..50 {
-            rods.project(&[0.0; 3], (&mut p, &mut turns), 0.0, 0.01);
+            rods.project(&[0.0; 3], (&mut p, &mut turns), Compliance::even(0.0), 0.01);
         }
         let between = turns[0].conjugate() * turns[1];
         let rest = rods.joints[0].rest;
         let off = (between.dot(rest)).abs();
         assert!(off > 0.9999, "the joint's turn is off rest: {off}");
+    }
+
+    #[test]
+    fn a_rod_free_to_twist_keeps_its_twist_but_not_its_bend() {
+        // Twist compliance far above the bend's: a twisted joint stays
+        // twisted, a bent one still turns back.
+        let x = [Vector::ZERO, Vector::X, Vector::X * 2.0];
+        let lines: BTreeSet<(u32, u32)> = [(0, 1), (1, 2)].into();
+        let rods = Rods::new(&x, &lines, &[1.0; 3], (&[], Rotation::IDENTITY));
+        let loose = Compliance {
+            bend: 0.0,
+            twist: 1.0e6,
+        };
+        let angle_off = |by: Rotation| {
+            let mut turns = rods.rest_turns().to_vec();
+            turns[1] = by * turns[1];
+            let mut p = x.to_vec();
+            for _ in 0..50 {
+                rods.project(&[0.0; 3], (&mut p, &mut turns), loose, 0.01);
+            }
+            let between = turns[0].conjugate() * turns[1];
+            2.0 * between.dot(rods.joints[0].rest).abs().min(1.0).acos()
+        };
+        let thirty = 30f32.to_radians();
+        let twisted = angle_off(Rotation::from_axis_angle(Vector::X, thirty));
+        let bent = angle_off(Rotation::from_axis_angle(Vector::Y, thirty));
+        assert!(twisted > 0.9 * thirty, "the twist went back to {twisted}");
+        assert!(bent < 0.01, "the bend stayed at {bent}");
     }
 }
