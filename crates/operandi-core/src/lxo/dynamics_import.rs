@@ -15,7 +15,8 @@
 //!   Decomposition, Mesh, Plane (a 1 km box under it, plane_ground; a
 //!   stated difference, LXOD-Q12); local mass (kg) or density (kg/m³;
 //!   world density from the solver); friction, bounce; Never Deactivates;
-//!   an impulse on wake as a start velocity.
+//!   an impulse on wake as a start velocity; linear and angular damping
+//!   as Bullet's (damping, LXOD-Q19).
 //! - the solver: gravity, iterations, time scale, and substeps from its
 //!   physics rate over the frame rate.
 //! - Hinge, Point (as Ball), Spring (N/m), Pin (as Fixed) and Slide
@@ -175,7 +176,7 @@ fn bodies(
         match text(raw, "reType") {
             Some("rigid") => {}
             Some("softbody") => {
-                left.add("soft bodies");
+                left.add("soft bodies' settings (not measured)");
                 continue;
             }
             Some("curves") => {
@@ -290,6 +291,12 @@ fn body(raw: &RawItem, world_density: Option<f64>, left: &mut Left) -> PhysicsBo
         b.restitution = r.clamp(*pi::RESTITUTION_RANGE.start(), *pi::RESTITUTION_RANGE.end());
     }
     b.may_sleep = !on(raw, "reNeverDeactivates");
+    if role != BodyRole::Collider {
+        damping(raw, &mut b);
+    }
+    if number(raw, "reUseGravity") == Some(0.0) {
+        left.add("bodies without gravity (not measured)");
+    }
     if role == BodyRole::Dynamic {
         motion(raw, &mut b, left);
     }
@@ -323,17 +330,27 @@ fn motion(raw: &RawItem, b: &mut PhysicsBody, left: &mut Left) {
     }
 }
 
+/// Modo's damping is taken as Bullet's: a share (0 to 1) of the speed
+/// lost per second, v × (1 - d)^t. Ours divides by 1 + step × c each
+/// step, about v × e^(-c t), so c = -ln(1 - d). With Modo's usual 0.04
+/// and 0.1, two springs of a Modo-simulated scene swing as in Modo's
+/// cache to 3 decimals over 90 frames (LXOD-Q19).
+fn damping(raw: &RawItem, b: &mut PhysicsBody) {
+    let rate = |key: &str| {
+        let d = number(raw, key).unwrap_or(0.0);
+        if d.is_nan() || d <= 0.0 {
+            return 0.0;
+        }
+        (-(1.0 - d.min(1.0 - 1e-9)).ln())
+            .clamp(*pi::DAMPING_RANGE.start(), *pi::DAMPING_RANGE.end())
+    };
+    b.linear_damping = rate("reLinearDamping");
+    b.angular_damping = rate("reAngularDamping");
+}
+
 /// Body settings Operandi has no equivalent for, when they differ from
 /// doing nothing.
 fn extras_left(raw: &RawItem, left: &mut Left) {
-    if number(raw, "reLinearDamping").unwrap_or(0.0) > 0.0
-        || number(raw, "reAngularDamping").unwrap_or(0.0) > 0.0
-    {
-        left.add("linear and angular damping");
-    }
-    if number(raw, "reUseGravity") == Some(0.0) {
-        left.add("bodies without gravity");
-    }
     if number(raw, "reGlueStrength").unwrap_or(-1.0) > 0.0 {
         left.add("glue strengths");
     }

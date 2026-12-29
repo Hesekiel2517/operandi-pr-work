@@ -204,6 +204,18 @@ pub struct PhysicsBody {
     /// (operandi-physics reshape.rs). Native version 170.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reshape: bool,
+    /// How fast its motion and spin die away as in still air, per second
+    /// (0, none): each solver step divides its velocity by 1 + step
+    /// length × damping (scene feature `body_damping`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub linear_damping: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub angular_damping: f64,
+    /// How much of the solver's gravity pulls it: 1 all, 0 none (it
+    /// floats until something pushes it), scene feature
+    /// `body_gravity_scale`.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub gravity_scale: f64,
     /// The collision groups it is in (bits) and those it hits.
     pub group: u32,
     pub filter: u32,
@@ -246,6 +258,24 @@ pub const GOAL_RANGE: std::ops::RangeInclusive<f64> = 0.0..=1.0e6;
 fn is_default_goal_stiffness(v: &f64) -> bool {
     *v == DEFAULT_GOAL_STIFFNESS
 }
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+fn is_one(v: &f64) -> bool {
+    *v == 1.0
+}
+
+/// A body's share of gravity (negative pulls it up).
+pub const GRAVITY_SCALE_RANGE: std::ops::RangeInclusive<f64> = -100.0..=100.0;
+
+/// Linear and angular damping, per second.
+pub const DAMPING_RANGE: std::ops::RangeInclusive<f64> = 0.0..=1.0e3;
+
 fn is_default_goal_damping(v: &f64) -> bool {
     *v == DEFAULT_GOAL_DAMPING
 }
@@ -276,6 +306,9 @@ impl Default for PhysicsBody {
             may_sleep: true,
             start_asleep: false,
             reshape: false,
+            linear_damping: 0.0,
+            angular_damping: 0.0,
+            gravity_scale: 1.0,
             group: u32::MAX,
             filter: u32::MAX,
             size: DEFAULT_LOCATOR_SIZE,
@@ -437,6 +470,9 @@ pub enum BodyEdit {
     MaySleep(bool),
     StartAsleep(bool),
     Reshape(bool),
+    LinearDamping(f64),
+    AngularDamping(f64),
+    GravityScale(f64),
     Group(u32),
     Filter(u32),
     Size(f64),
@@ -467,6 +503,9 @@ impl BodyEdit {
             BodyEdit::MaySleep(_) => "Allow Sleep",
             BodyEdit::StartAsleep(_) => "Start Asleep",
             BodyEdit::Reshape(_) => "Reshape Each Frame",
+            BodyEdit::LinearDamping(_) => "Linear Damping",
+            BodyEdit::AngularDamping(_) => "Angular Damping",
+            BodyEdit::GravityScale(_) => "Gravity Scale",
             BodyEdit::Group(_) => "Collision Group",
             BodyEdit::Filter(_) => "Collides With",
             BodyEdit::Size(_) => "Collider Size",
@@ -509,6 +548,9 @@ impl BodyEdit {
             BodyEdit::Restitution(v) => range("Bounce", *v, &RESTITUTION_RANGE),
             BodyEdit::Margin(v) => range("Collision Margin", *v, &MARGIN_RANGE),
             BodyEdit::Size(v) => range("Collider Size", *v, &SIZE_RANGE),
+            BodyEdit::LinearDamping(v) => range("Linear Damping", *v, &DAMPING_RANGE),
+            BodyEdit::AngularDamping(v) => range("Angular Damping", *v, &DAMPING_RANGE),
+            BodyEdit::GravityScale(v) => range("Gravity Scale", *v, &GRAVITY_SCALE_RANGE),
             BodyEdit::Velocity(v) => speed("Start Velocity", *v),
             BodyEdit::Spin(v) => speed("Start Spin", *v),
             BodyEdit::GoalStiffness(v) => range("Goal Strength", *v, &GOAL_RANGE),
@@ -532,6 +574,9 @@ impl BodyEdit {
             BodyEdit::MaySleep(v) => body.may_sleep = v,
             BodyEdit::StartAsleep(v) => body.start_asleep = v,
             BodyEdit::Reshape(v) => body.reshape = v,
+            BodyEdit::LinearDamping(v) => body.linear_damping = v,
+            BodyEdit::AngularDamping(v) => body.angular_damping = v,
+            BodyEdit::GravityScale(v) => body.gravity_scale = v,
             BodyEdit::Group(v) => body.group = v,
             BodyEdit::Filter(v) => body.filter = v,
             BodyEdit::Size(v) => body.size = v,
@@ -840,6 +885,22 @@ impl Scene {
         item.transform = Transform::default();
         Ok(id)
     }
+}
+
+/// Whether a body in `scene` is damped
+/// (`scene-features/body_damping.feature`).
+pub(crate) fn has_body_damping(scene: &crate::Scene) -> bool {
+    (scene.items.iter())
+        .filter_map(|i| i.physics_body())
+        .any(|b| b.linear_damping != 0.0 || b.angular_damping != 0.0)
+}
+
+/// Whether a body in `scene` feels other than all of gravity
+/// (`scene-features/body_gravity_scale.feature`).
+pub(crate) fn has_body_gravity_scale(scene: &crate::Scene) -> bool {
+    (scene.items.iter())
+        .filter_map(|i| i.physics_body())
+        .any(|b| b.gravity_scale != 1.0)
 }
 
 /// Whether an Instancer in `scene` links its copies

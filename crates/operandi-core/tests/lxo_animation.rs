@@ -1408,14 +1408,38 @@ fn simulated_box(keyed_too: bool) -> File {
         .collect();
     bake(&mut f, 1, "wposMatrix", 1. / 30., 30., &at);
     bake(&mut f, 1, "wrotMatrix", 1. / 30., 30., &turn);
+    // A soft body beside it: its points sink 0.1 a frame.
+    f.layer(1, "Jelly", 2);
+    f.points(&QUAD);
+    f.polygons(b"FACE", &[&[0, 3, 2, 1]]);
+    f.item("mesh", "Jelly", 2, &[]);
     let mut mesh = Vec::new();
-    u32(&mut mesh, 1);
+    u32(&mut mesh, 2);
     u32(&mut mesh, 3);
     f32(&mut mesh, 1. / 30.);
     f32(&mut mesh, 30.);
     text(&mut mesh, "mesh");
     text(&mut mesh, "tgroup");
     f.chunk(b"BAKE", &mesh);
+    for k in 0..3u32 {
+        let mut group = Vec::new();
+        [1, 0x8000_0000 | k, 0]
+            .into_iter()
+            .for_each(|v| u32(&mut group, v));
+        f.chunk(b"3GRP", &group);
+        let mut surface = Vec::new();
+        [4, 0, 1, 0, 0]
+            .into_iter()
+            .for_each(|v| u32(&mut surface, v));
+        f.chunk(b"3SRF", &surface);
+        let mut points = Vec::new();
+        for p in QUAD {
+            f32(&mut points, p[0]);
+            f32(&mut points, p[1] - 0.1 * f64::from(k + 1));
+            f32(&mut points, p[2]);
+        }
+        f.chunk(b"VRTS", &points);
+    }
     if keyed_too {
         envelope(&mut f, 0, &[(0., 1., 0.), (1., 5., 0.)]);
         f.action("scene", 1, &[owner(10), keyed(3, 0, 1.)]);
@@ -1448,9 +1472,60 @@ fn a_cached_modo_simulation_plays_back_as_keys() {
         "{summary}"
     );
     assert!(
-        summary.contains("Modo simulation cache of mesh not imported"),
+        summary.contains("1 soft bodies' points imported as point caches"),
         "{summary}"
     );
+}
+
+/// Jelly's points at `frame` as the shown scene has them.
+fn jelly_at(scene: &operandi_core::Scene, frame: i64) -> Vec<glam::DVec3> {
+    let mut e = operandi_core::Editor {
+        scene: scene.clone(),
+        ..Default::default()
+    };
+    let t = e.scene.time.rate.tick_of(frame);
+    e.set_current_time(t, false).unwrap();
+    let id = e.scene.items.iter().find(|i| i.name == "Jelly").unwrap().id;
+    let shown = e.evaluated(operandi_core::evaluate::Purpose::Final);
+    shown.item(id).unwrap().mesh.vertices.clone()
+}
+
+fn sunk(by: f64) -> Vec<glam::DVec3> {
+    QUAD.iter()
+        .map(|p| glam::dvec3(p[0], p[1] - by, p[2]))
+        .collect()
+}
+
+fn near(a: &[glam::DVec3], b: &[glam::DVec3]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (*a - *b).length() < 1e-6)
+}
+
+#[test]
+fn a_cached_soft_body_plays_its_points_and_keeps_them_through_a_save() {
+    let c = import(&simulated_box(false).bytes()).unwrap_or_else(|e| panic!("{e}"));
+    // Frame 0 is the mesh as it is; frames 1 to 3 the cache; between
+    // samples the points blend, past the last they stay.
+    let check = |scene: &operandi_core::Scene| {
+        for (frame, by) in [(0, 0.0), (1, 0.1), (2, 0.2), (3, 0.3), (9, 0.3)] {
+            let got = jelly_at(scene, frame);
+            assert!(near(&got, &sunk(by)), "frame {frame}: {got:?}");
+        }
+    };
+    check(&c.scene);
+    let bytes = operandi_core::persistence::encode(&c.scene).unwrap();
+    let back = operandi_core::persistence::decode(&bytes).unwrap();
+    assert_eq!(back, c.scene);
+    check(&back);
+}
+
+#[test]
+fn a_point_cache_refuses_a_mesh_that_changed() {
+    let c = import(&simulated_box(false).bytes()).unwrap_or_else(|e| panic!("{e}"));
+    let mut scene = c.scene;
+    let id = scene.items.iter().find(|i| i.name == "Jelly").unwrap().id;
+    scene.item_mut(id).unwrap().mesh.vertices[0].x += 0.5;
+    let got = jelly_at(&scene, 2);
+    assert!(!near(&got, &sunk(0.2)), "{got:?}");
 }
 
 #[cfg(feature = "physics")]
@@ -1492,13 +1567,18 @@ const DYN: [&str; 12] = [
     "numIterations",
     "physicsRate",
 ];
-const DYN_MORE: [&str; 6] = [
+const DYN_MORE: [&str; 11] = [
     "reBounce",
     "reImpulseOn",
     "strength",
     "speed",
     "enable",
     "fps",
+    "reLinearDamping",
+    "reAngularDamping",
+    "reUseGravity",
+    "rePressure",
+    "rePoseMatch",
 ];
 
 fn dyn_names() -> Vec<&'static str> {
@@ -1672,6 +1752,60 @@ fn modo_dynamics_come_in_as_bodies_a_solver_a_constraint_and_a_force() {
     );
     assert!(
         summary.contains("approximated: 1 plane shapes"),
+        "{summary}"
+    );
+}
+
+#[test]
+fn modo_damping_comes_in_and_unmeasured_soft_bodies_are_reported() {
+    let names = dyn_names();
+    let mut f = File::new(&["Default"], &names);
+    dyn_body(
+        &mut f,
+        1,
+        "Floater",
+        1.,
+        &[
+            string_channel(channel_index("reState"), "dynamic"),
+            float_channel(channel_index("reLinearDamping"), 0.5),
+            float_channel(channel_index("reAngularDamping"), 0.1),
+            float_channel(channel_index("reUseGravity"), 0.),
+        ],
+    );
+    dyn_body(
+        &mut f,
+        2,
+        "Jelly",
+        2.,
+        &[
+            string_channel(channel_index("reType"), "softbody"),
+            float_channel(channel_index("rePressure"), 0.5),
+            float_channel(channel_index("rePoseMatch"), 0.3),
+            float_channel(channel_index("reLinearDamping"), 0.5),
+        ],
+    );
+    f.item("solver", "Dynamics", 50, &[]);
+    let c = import(&f.bytes()).unwrap_or_else(|e| panic!("{e}"));
+    let by = |n: &str| c.scene.items.iter().find(|i| i.name == n).unwrap();
+    let b = by("Floater").physics_body().unwrap();
+    // Bullet's damping, a share of speed lost per second: -ln(1 - d).
+    assert!(
+        (b.linear_damping - 2f64.ln()).abs() < 1e-6,
+        "{}",
+        b.linear_damping
+    );
+    assert!((b.angular_damping + 0.9f64.ln()).abs() < 1e-6);
+    // Affected by Gravity and soft bodies aren't measured: reported.
+    assert_eq!(b.gravity_scale, 1.);
+    assert!(by("Jelly").common.physics.is_none());
+    let summary = c.report.summary();
+    assert!(summary.contains("Modo dynamics: 1 bodies"), "{summary}");
+    assert!(
+        summary.contains("soft bodies' settings (not measured)"),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("bodies without gravity (not measured)"),
         "{summary}"
     );
 }

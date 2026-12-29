@@ -15,14 +15,22 @@
 //! one at the frame before the first sample with the item's setup place,
 //! then the samples, thinned as Bake to Keys thins a simulation of our own
 //! (`physics_bake.rs`). Items that already carry transform keys (Modo's
-//! kinematic bodies follow their keys) keep them. Other cached channels,
-//! such as a soft body's points per frame (`mesh` with `VRTS` chunks), the
+//! kinematic bodies follow their keys) keep them.
+//!
+//! A soft body's points come as a `BAKE` of channel `mesh`, type
+//! `tgroup`, with no samples of its own, followed by three chunks per
+//! sample: `3GRP` (one group, the sample's number with the top bit set,
+//! 0), `3SRF` (the point count, then 0, 1, 0, 0) and `VRTS` (the points in
+//! the item's own space, three 32-bit floats each, in the mesh's point
+//! order). They become the item's embedded point cache with a Point Cache
+//! Playback row (meshop_point_cache.rs). Other cached channels, the
 //! scene's time and the solver's state, are reported, not imported.
 use super::Report;
 use super::phase1::RawItem;
 use super::wire::Reader;
 use super::{Control, Result};
 use crate::Scene;
+use crate::meshop_point_cache::PointFrames;
 use std::collections::BTreeMap;
 
 /// The two rigid-body channels Modo caches, position and rotation.
@@ -42,11 +50,28 @@ pub(super) struct Bake {
     pub(super) matrices: Vec<[f64; 16]>,
 }
 
+/// One item's cached points.
+#[derive(Clone, Debug, Default)]
+pub(super) struct PointBake {
+    pub(super) start: f64,
+    pub(super) rate: f64,
+    /// Samples the `BAKE` announced.
+    pub(super) count: usize,
+    /// Each sample's points, as read.
+    pub(super) frames: Vec<Vec<glam::DVec3>>,
+    /// A layout this reader doesn't know (more than one group).
+    pub(super) unknown: bool,
+}
+
 /// The cached channels read from the file.
 #[derive(Clone, Debug, Default)]
 pub(super) struct SimCache {
     /// Matrix channels, by item reference id and channel name.
     pub(super) matrices: BTreeMap<(u32, String), Bake>,
+    /// Point caches, by item reference id.
+    pub(super) points: BTreeMap<u32, PointBake>,
+    /// The item whose point chunks come next, after its `mesh` BAKE.
+    current: Option<u32>,
     /// Cached channels that aren't rigid-body matrices, by channel name.
     pub(super) other: BTreeMap<String, usize>,
 }
@@ -59,6 +84,23 @@ pub(super) fn read(r: &mut Reader<'_>, cache: &mut SimCache, c: &mut Control<'_>
     let rate = r.f32()?;
     let channel = r.string(c)?;
     let kind = r.string(c)?;
+    cache.current = None;
+    if channel == "mesh" && kind == "tgroup" {
+        if rate.is_nan() || rate <= 0.0 {
+            return Err(r.error("truncated_payload", "BAKE rate must be positive"));
+        }
+        cache.points.insert(
+            item,
+            PointBake {
+                start,
+                rate,
+                count,
+                ..PointBake::default()
+            },
+        );
+        cache.current = Some(item);
+        return Ok(());
+    }
     let matrix = kind == "matrix4" && (channel == POSITION || channel == ROTATION);
     if !matrix {
         *cache.other.entry(channel).or_default() += 1;
@@ -84,6 +126,47 @@ pub(super) fn read(r: &mut Reader<'_>, cache: &mut SimCache, c: &mut Control<'_>
             matrices,
         },
     );
+    Ok(())
+}
+
+impl SimCache {
+    /// Whether point chunks (`3GRP`, `3SRF`, `VRTS`) belong to a cache now.
+    pub(super) fn reading_points(&self) -> bool {
+        self.current.is_some()
+    }
+}
+
+/// Reads one of a point cache's chunks (`id`: `3GRP`, `3SRF` or `VRTS`).
+pub(super) fn read_points(
+    r: &mut Reader<'_>,
+    id: &[u8; 4],
+    cache: &mut SimCache,
+    c: &mut Control<'_>,
+) -> Result<()> {
+    let Some(bake) = cache.current.and_then(|i| cache.points.get_mut(&i)) else {
+        return Ok(());
+    };
+    match id {
+        b"3GRP" => {
+            if r.u32()? != 1 {
+                bake.unknown = true;
+            }
+        }
+        b"VRTS" => {
+            let n = (r.data.len() - r.pos) / 12;
+            if bake.frames.len() >= bake.count {
+                bake.unknown = true;
+                return Ok(());
+            }
+            c.charge(n * size_of::<glam::DVec3>())?;
+            let mut points = Vec::with_capacity(n);
+            for _ in 0..n {
+                points.push(glam::DVec3::new(r.f32()?, r.f32()?, r.f32()?));
+            }
+            bake.frames.push(points);
+        }
+        _ => {}
+    }
     Ok(())
 }
 
@@ -127,13 +210,69 @@ fn keyed(scene: &Scene, id: u64) -> bool {
         .any(|k| k.item == id && matches!(k.transform_part(), Some(("pos" | "rot", _))))
 }
 
-/// Writes the cached rigid bodies of `cache` as keys.
+impl SimCache {
+    /// Whether the file holds a cached result this import plays back.
+    pub(super) fn plays_back(&self) -> bool {
+        (cfg!(feature = "physics") && !self.matrices.is_empty()) || !self.points.is_empty()
+    }
+}
+
+/// One item's cached points as a point cache: the mesh as it is at the
+/// sample before the first (as the rigid bodies' setup key), then the
+/// samples. `None` when the samples don't fit the mesh.
+fn point_frames(scene: &Scene, id: u64, bake: &PointBake) -> Option<PointFrames> {
+    let mesh = &scene.item(id)?.mesh;
+    let n = mesh.vertices.len();
+    if bake.unknown || bake.frames.len() != bake.count || bake.frames.is_empty() {
+        return None;
+    }
+    if bake.frames.iter().any(|f| f.len() != n) {
+        return None;
+    }
+    let first = bake.start - 1.0 / bake.rate;
+    let times = (0..=bake.count)
+        .map(|k| first + k as f64 / bake.rate)
+        .collect();
+    let mut points = Vec::with_capacity(n * (bake.count + 1));
+    points.extend_from_slice(&mesh.vertices);
+    bake.frames.iter().for_each(|f| points.extend_from_slice(f));
+    PointFrames::new(times, n, points).ok()
+}
+
+/// Gives each item with cached points its point cache and playback row.
+fn apply_points(scene: &mut Scene, cache: &SimCache, report: &mut Report) {
+    let (mut made, mut skipped) = (0usize, 0usize);
+    for (item, bake) in &cache.points {
+        let id = u64::from(*item) + 1;
+        let played = point_frames(scene, id, bake)
+            .is_some_and(|frames| crate::meshop_point_cache::embed(scene, id, frames).is_ok());
+        if played {
+            made += 1;
+        } else {
+            skipped += 1;
+        }
+    }
+    if made > 0 {
+        report.notes.push(format!(
+            "Modo simulation cache: {made} soft bodies' points imported as point caches"
+        ));
+    }
+    if skipped > 0 {
+        report.omit(format!(
+            "cached soft-body points ({skipped}) that don't fit their mesh"
+        ));
+    }
+}
+
+/// Writes the cached rigid bodies of `cache` as keys and its soft bodies'
+/// points as point caches.
 pub(super) fn apply(
     scene: &mut Scene,
     items: &BTreeMap<u32, RawItem>,
     cache: &SimCache,
     report: &mut Report,
 ) {
+    apply_points(scene, cache, report);
     if cfg!(not(feature = "physics")) {
         if !cache.matrices.is_empty() {
             report.omit("Modo simulation cache (this build has no physics)");

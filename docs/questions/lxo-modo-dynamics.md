@@ -56,6 +56,20 @@ Unless a line says otherwise: 30 fps, gravity off for force tests, balls of
 - **LXOD-Q10 (answered 2026-12-25, measured).** Newton force: no effect
   on rigid bodies; not imported.
 
+- **LXOD-Q19 (answered 2026-12-25, measured).** Linear and Angular
+  Damping act as Bullet's: velocity × (1 - d) per second. Read as
+  Operandi's damping rate -ln(1 - d), the two springs of
+  `modo_dynamics_checks.lxo` (Modo's usual damping 0.04 and 0.1) swing as
+  in Modo's cache at frames 30, 60 and 90 to 3 mm (density spring
+  1.235/1.970/1.604 against 1.232/1.971/1.605, mass spring
+  2.372/2.312/2.296 against 2.373/2.311/2.296).
+- **LXOD-Q20 (answered 2026-12-25, measured).** A soft body's cached
+  points: a `BAKE` of channel `mesh`, type `tgroup`, no samples of its
+  own, then per sample `3GRP` (1 group, the sample number with the top
+  bit set, 0), `3SRF` (point count, 0, 1, 0, 0) and `VRTS` (the points
+  in the item's own space as 32-bit floats, in the mesh's point order).
+  Played as an embedded point cache; the cube of
+  `modo_dynamics_test_simulated.lxo` falls and settles as in Modo.
 - **LXOD-Q21 (answered 2026-12-26, measured).** Drag slows a moving body
   as v × e^(-c t) with c = strength × frame rate / physics rate per
   second, the same for 1 kg and 4 kg bodies (1 m/s at 30 fps and 120
@@ -147,7 +161,8 @@ Unless a line says otherwise: 30 fps, gravity off for force tests, balls of
 - **LXOD-Q17 (open).** Friction and Bounce are copied as the same 0-1
   shares (Modo's documentation: friction 0 to 1, bounce as a percentage),
   not measured against Operandi's contact model.
-- **LXOD-Q18 (open).** Not read at all yet: soft bodies, dynamic curves,
-  shatter, compounds and glue, damping, stickiness, Affected by Gravity,
+- **LXOD-Q18 (open).** Not read at all yet: soft bodies' settings (their
+  cached points play, Q20), dynamic curves, shatter, compounds and glue,
+  stickiness, Affected by Gravity (Operandi has Gravity Scale now),
   continuous impulses, Curve Force, falloffs other than a round Smooth
   Radial Falloff (Q24 covers the constraint types, Q26 falloffs).

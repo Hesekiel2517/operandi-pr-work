@@ -120,6 +120,7 @@ pub(crate) use meshops::meshop_cable_grow;
 pub use meshops::meshop_cable_sim;
 pub use meshops::meshop_kit_falloff;
 pub use meshops::meshop_mdd;
+pub use meshops::meshop_point_cache;
 #[allow(unused_imports)]
 pub use meshops::meshop_python;
 #[allow(unused_imports)]

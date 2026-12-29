@@ -764,6 +764,7 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     table.extend(crate::meshop_push_influence::entries());
     table.extend(crate::meshop_morph_influence::entries());
     table.push(super::meshop_mdd::entry());
+    table.push(super::meshop_point_cache::entry());
     #[cfg(feature = "physics")]
     table.extend(crate::physics::physics_ocean::entries());
     table.extend(crate::meshop_uv_transform::entries());
