@@ -919,17 +919,20 @@ fn other_rule_rows(
 pub(crate) const ADD_OPERATOR: &str = "add-operator";
 
 /// Add Operator's contents (AB §5): every op type in its folder under
-/// Mesh Operations. Unbuilt ops aren't in the table, and folders without
-/// ops don't show (AB-41).
+/// Mesh Operations, and the deformers in a top folder of their own. Unbuilt
+/// ops aren't in the table, and folders without ops don't show (AB-41).
 pub(crate) fn operator_catalog() -> crate::add_browser::Catalog {
+    use crate::add_browser::{DEFORMERS, MESH_OPERATIONS};
     let mut entries = Vec::new();
     // MSF-01: the stack-wide Falloff step is retired (Tool Chain instead).
     for d in op_defs()
         .into_iter()
         .filter(|d| d.id() != operandi_core::meshop_tool_pipe::FALLOFF_ID)
     {
-        let mut folder = vec!["Mesh Operations".to_string()];
-        folder.extend(d.folder().split('/').map(str::to_owned));
+        let mut folder: Vec<String> = d.folder().split('/').map(str::to_owned).collect();
+        if folder[0] != DEFORMERS {
+            folder.insert(0, MESH_OPERATIONS.into());
+        }
         entries.push(crate::add_browser::Entry {
             id: d.id().into(),
             label: d.label().into(),
@@ -939,8 +942,8 @@ pub(crate) fn operator_catalog() -> crate::add_browser::Catalog {
     }
     crate::add_browser::Catalog {
         roots: vec![
-            "Mesh Operations".into(),
-            "Deformers".into(),
+            MESH_OPERATIONS.into(),
+            DEFORMERS.into(),
             "Mesh Operation Assemblies".into(),
         ],
         entries,
@@ -1557,9 +1560,9 @@ impl Operandi {
         slot.tip = Some("The item this operation follows: move, rotate or scale it".into());
         let effector = operandi_core::meshop_effector::effector_of(&op.kind)
             .and_then(|id| self.editor.scene.item(id));
-        slot.disclosure = effector.map(|_| true);
+        slot.disclosure = self.slot_open(slot.key, effector.is_some());
         rows.push(slot);
-        let Some(fx) = effector else {
+        let Some(fx) = effector.filter(|_| row_open(rows)) else {
             return;
         };
         let mut row = TreeRow::new(OpKey::Effector(item, op.id, fx.id), 2, fx.name.clone(), 2);
@@ -1670,8 +1673,18 @@ impl Operandi {
                 key: OpKey::Op(item, op),
                 ..
             } => {
-                if !self.mesh_stack_toggled.toggled.remove(&(item, op)) {
-                    self.mesh_stack_toggled.toggled.insert((item, op));
+                let shown = ops.iter().find(|o| o.id == op);
+                if let Some(open) = shown.and_then(|o| self.op_inputs_open(item, o)) {
+                    self.mesh_stack_toggled.op_open.insert((item, op), !open);
+                }
+            }
+            TreeEvent::Disclosure {
+                key: key @ (OpKey::SelSlot(..) | OpKey::EffectorSlot(..) | OpKey::Chain(..)),
+                ..
+            } => {
+                let closed = &mut self.mesh_stack_toggled.closed_slots;
+                if !closed.remove(&key) {
+                    closed.insert(key);
                 }
             }
             TreeEvent::Toggle {
@@ -1899,7 +1912,6 @@ impl Operandi {
             // MSS-95: a selection row picked on its own.
             if let Some((r, n)) = self.picked_row_alone() {
                 self.selection_row_tab(ui, r, n);
-                self.add_selection_browser(ui.ctx());
             }
             return;
         };
@@ -1914,8 +1926,6 @@ impl Operandi {
             let evaluated = self.editor.stack_result(item.id);
             self.mesh_op_properties(ui, &item, evaluated.as_ref());
         }
-        // MSS-20: the Add Selection browser, from the list or the op's tab.
-        self.add_selection_browser(ui.ctx());
     }
 
     /// The selected op's Properties (MO-19). A drag is one undo step.

@@ -795,7 +795,7 @@ fn channels_stage(
     if pieces.is_empty() {
         return (None, Vec::new());
     }
-    let order = channel_graph::evaluation_order(&pieces);
+    let order = channel_graph::evaluation_order(scene, &pieces);
     let mut working = scene.clone();
     let mut driven = Vec::new();
     for i in order {

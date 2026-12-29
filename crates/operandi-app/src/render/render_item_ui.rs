@@ -83,20 +83,23 @@ impl Operandi {
         let mut camera_pick = None;
         ui.spacing_mut().item_spacing.y = 2.;
         // RI-11: the Name row, greyed (the Render item isn't renamed).
-        ui.gated_ui(
-            crate::unavailable::unless(false, "The Render item can't be renamed"),
-            |ui| {
-                let own = operandi_core::kit_render::render_item_name(&s.renderer);
-                let mut name = own.clone();
-                crate::form::rows::text_d(
-                    ui,
-                    "Name",
-                    &mut name,
-                    &own,
-                    "The Render item. It has the name of the kit renderer picked in Settings",
-                );
-            },
-        );
+        // Once when several tabs are on show (PT-10).
+        if !self.property_pages.shared_rows_elsewhere {
+            ui.gated_ui(
+                crate::unavailable::unless(false, "The Render item can't be renamed"),
+                |ui| {
+                    let own = operandi_core::kit_render::render_item_name(&s.renderer);
+                    let mut name = own.clone();
+                    crate::form::rows::text_d(
+                        ui,
+                        "Name",
+                        &mut name,
+                        &own,
+                        "The Render item. It has the name of the kit renderer picked in Settings",
+                    );
+                },
+            );
+        }
         ui.scope(|ui| {
             // Renderer kits: with a kit's renderer the Cycles-only rows
             // stay where they are, kept, greyed (UIC-92).
