@@ -18,9 +18,9 @@ use crate::*;
 pub(crate) const MPM: u64 = 400;
 pub(crate) const SECOND: i32 = 24;
 const SPACING: f32 = 0.05;
-/// The slab's domain: 2 m wide, ground at y = 0, 50 cm deep (5 cells).
-const DOMAIN_MIN: Vec3 = [-1.0, -0.3, -0.25];
-const DOMAIN_MAX: Vec3 = [1.0, 1.5, 0.25];
+/// The slab's domain: 2 m wide, ground at y = 0, 30 cm deep (3 cells).
+const DOMAIN_MIN: Vec3 = [-1.0, -0.3, -0.15];
+const DOMAIN_MAX: Vec3 = [1.0, 1.5, 0.15];
 
 pub(crate) fn run(setup: SimSetup, to: i32) -> Simulation {
     let mut sim = Simulation::new(setup).unwrap();

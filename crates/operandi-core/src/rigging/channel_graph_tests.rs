@@ -101,7 +101,11 @@ fn random_rigs_loop_and_order_as_before() {
             assert_eq!(graph.loops(p), plain, "rig {seed}, piece {}", p.id);
         }
         let all: Vec<&Piece> = pieces.iter().collect();
-        assert_eq!(evaluation_order(&all), order_plainly(&all), "rig {seed}");
+        assert_eq!(
+            evaluation_order(&Scene::default(), &all),
+            order_plainly(&all),
+            "rig {seed}"
+        );
     }
     assert!(looped > 100, "the rigs have loops: {looped}");
 }

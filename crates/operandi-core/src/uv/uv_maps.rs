@@ -17,7 +17,7 @@
 use crate::scene_items::vertex_map_names;
 use crate::statistics::MapKind;
 use crate::uv::uv_map_paste::{PasteScope, Source, paste};
-use crate::uv_tools::{DEFAULT_UV_MAP, target_uv_map};
+use crate::uv_tools::target_uv_map;
 use crate::{Editor, Mesh, Result};
 use glam::DVec2;
 use std::collections::BTreeMap;
@@ -69,7 +69,7 @@ pub fn current_map(mesh: &Mesh) -> Option<String> {
 pub fn free_name(mesh: &Mesh, base: &str) -> String {
     let base = base.trim();
     let base = if base.is_empty() {
-        DEFAULT_UV_MAP
+        &crate::user_defaults::texture_map()
     } else {
         base
     };
@@ -92,9 +92,10 @@ pub fn ensure_map(mesh: &mut Mesh) -> String {
         return name;
     }
     let rows = empty_rows(mesh);
-    mesh.uv_maps.insert(DEFAULT_UV_MAP.into(), rows);
-    mesh.attributes.current_uv_map = Some(DEFAULT_UV_MAP.into());
-    DEFAULT_UV_MAP.into()
+    let name = crate::user_defaults::texture_map();
+    mesh.uv_maps.insert(name.clone(), rows);
+    mesh.attributes.current_uv_map = Some(name.clone());
+    name
 }
 
 fn check_name(name: &str) -> Result<String> {
@@ -143,7 +144,7 @@ pub fn apply(
                     }
                     n
                 }
-                None => free_name(mesh, DEFAULT_UV_MAP),
+                None => free_name(mesh, &crate::user_defaults::texture_map()),
             };
             let rows = empty_rows(mesh);
             mesh.uv_maps.insert(name.clone(), rows);
@@ -268,7 +269,8 @@ impl Editor {
         match edit {
             UvMapEdit::New(name) => {
                 ids.extend(others);
-                let name = name.map_or(Ok(DEFAULT_UV_MAP.to_owned()), |n| check_name(&n))?;
+                let name =
+                    name.map_or(Ok(crate::user_defaults::texture_map()), |n| check_name(&n))?;
                 let name = self.free_map_name(&ids, MapKind::Uv, &name);
                 Ok((UvMapEdit::New(Some(name)), ids))
             }

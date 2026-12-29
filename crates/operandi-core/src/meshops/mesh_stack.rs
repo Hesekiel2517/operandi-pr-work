@@ -875,7 +875,9 @@ pub fn guarded_point_op(
         notes.extend(ctx.notes.into_inner());
         Ok((out, notes))
     };
-    let (out, notes) = match catch_unwind(AssertUnwindSafe(run)) {
+    let (out, notes) = match catch_unwind(AssertUnwindSafe(|| {
+        crate::user_defaults::for_saved_steps(run)
+    })) {
         Ok(Ok(done)) => done,
         Ok(Err(e)) => return Err(e),
         Err(_) => return Err("It stopped unexpectedly (an internal error)".into()),
@@ -907,18 +909,20 @@ fn run_guarded(
     selection: &[Option<SelOp>],
 ) -> std::result::Result<(Mesh, Vec<crate::meshop_types::OpNote>), String> {
     let (out, notes) = match catch_unwind(AssertUnwindSafe(|| {
-        run_op(
-            op,
-            links,
-            reads,
-            time,
-            input,
-            shared_input,
-            pipe,
-            chain,
-            selection_world,
-            selection,
-        )
+        crate::user_defaults::for_saved_steps(|| {
+            run_op(
+                op,
+                links,
+                reads,
+                time,
+                input,
+                shared_input,
+                pipe,
+                chain,
+                selection_world,
+                selection,
+            )
+        })
     })) {
         Ok(Ok(done)) => done,
         Ok(Err(e)) => return Err(e),

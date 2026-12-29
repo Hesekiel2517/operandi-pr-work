@@ -296,6 +296,8 @@ mod cycles_outputs;
 mod cylinder_quad_grid;
 #[path = "damaged_files.rs"]
 mod damaged_files;
+#[path = "default_uv_map_name.rs"]
+mod default_uv_map_name;
 #[path = "deform_finish.rs"]
 mod deform_finish;
 #[path = "deform_presets.rs"]
@@ -344,6 +346,9 @@ mod edge_bevel_cap_point;
 mod edge_bevel_chain_bends;
 #[path = "edge_bevel_corner_data.rs"]
 mod edge_bevel_corner_data;
+#[cfg(operandi_specs)]
+#[path = "edge_bevel_corner_measured.rs"]
+mod edge_bevel_corner_measured;
 #[path = "edge_bevel_corner_pattern.rs"]
 mod edge_bevel_corner_pattern;
 #[path = "edge_bevel_folds.rs"]
@@ -371,6 +376,8 @@ mod edge_bevel_options;
 mod edge_bevel_pleat;
 #[path = "edge_bevel_roundness.rs"]
 mod edge_bevel_roundness;
+#[path = "edge_bevel_smooth_corner.rs"]
+mod edge_bevel_smooth_corner;
 #[path = "edge_bevel_square_kept_corner.rs"]
 mod edge_bevel_square_kept_corner;
 #[path = "edge_bevel_strip_material.rs"]
@@ -739,6 +746,8 @@ mod lxo_old_scenes;
 mod lxo_phase1_clean_spec;
 #[path = "lxo_resource_safety.rs"]
 mod lxo_resource_safety;
+#[path = "lxo_schematic_wires.rs"]
+mod lxo_schematic_wires;
 #[path = "lxo_short_polygons.rs"]
 mod lxo_short_polygons;
 #[path = "lxo_textures.rs"]
@@ -1449,6 +1458,8 @@ mod sculpt_selection;
 mod section_cut_geometry;
 #[path = "section_cut_items.rs"]
 mod section_cut_items;
+#[path = "select_between_click.rs"]
+mod select_between_click;
 #[path = "select_more_walk.rs"]
 mod select_more_walk;
 #[path = "select_ops_keep_tool.rs"]

@@ -90,6 +90,7 @@ Locators** in the view's options (**O**) to see them.
 | Middle-drag | Draw a lasso that also selects what is hidden behind |
 | Right- or middle-drag with **Select > Lasso Style > Within Selection** on | Keep only the selected elements inside the lasso, in front and behind (see below) |
 | Right-click without dragging | Open a menu: with points, edges or polygons selected it starts with **Modeling Operations**, the operations for that mode (greyed where they don't apply to the selection, the reason in the tip), then the lasso options |
+| **Shift**+right-click a vertex, edge or polygon | Add it and [everything between](between-and-paths.md) it and the last one you selected. With a tool on, nothing is added |
 | Double-click an edge | Select its whole loop (**Shift** expands every selected edge, including the one you click) |
 | Double-click a point | Select every point connected to it: its whole piece (**Shift** keeps the selection and completes every piece that has a selected point; **Control** on a selected point clears the selection) |
 | Double-click a polygon | Select its whole piece. With polygons selected on several pieces, double-click one of those polygons to select all their pieces. |

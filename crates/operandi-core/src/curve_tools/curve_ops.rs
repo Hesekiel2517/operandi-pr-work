@@ -1,7 +1,7 @@
 //! Curve ops in the Mesh Stack (modelling-parity specs, CURVE-COMMANDS-2D-SHAPES v1
 //! CC-70..75; CURVE-EXTRUDE-PEN-CLONE v1; Mesh Stack TYPE-IDS):
 //!
-//! - The six 2D curve shapes (Create › Curves): Circle, Ellipse,
+//! - The six 2D curve shapes (Create/Curves): Circle, Ellipse,
 //!   Rectangle, Diamond, N-Sided and Star, each one closed curve in a
 //!   plane, with the reference's channels and defaults.
 //! - The path tools as ops: Curve Extrude, Curve Clone and Pen Clone, with
@@ -814,7 +814,7 @@ const CLONE_GROUP: &[(&str, &str)] = &[("clone", "Cloned Polygons")];
 
 /// The curve ops, for the MeshOp type table.
 pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
-    const CURVES: &str = "Create › Curves";
+    const CURVES: &str = "Create/Curves";
     let size = |_: f64| {
         vec![
             field("size.X", "Size X", FieldKind::Distance),

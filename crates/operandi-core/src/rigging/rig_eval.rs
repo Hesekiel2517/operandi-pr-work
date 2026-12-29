@@ -829,7 +829,7 @@ fn channels_stage(scene: &Scene, broken: &BTreeSet<u64>) -> ChannelsStage {
     if pieces.is_empty() {
         return Default::default();
     }
-    let order = channel_graph::evaluation_order(&pieces);
+    let order = channel_graph::evaluation_order(scene, &pieces);
     let mut working = scene.clone();
     let mut driven = Vec::new();
     for i in order {

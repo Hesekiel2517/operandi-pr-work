@@ -85,6 +85,8 @@ pub(crate) struct Stepper {
     liquid_fields: Option<crate::liquid_field::LiquidFields>,
     /// The materials likewise (`MpmWorld::resettle`).
     mpm_start: Option<Vec<crate::mpm::MpmFrame>>,
+    /// The particles likewise (`ParticleWorld::resettle`).
+    particle_start: Option<Vec<ParticleFrame>>,
     /// Sand, snow, soil and liquid (stage 8), stepped after the
     /// solver, whose bodies it may push; `None` without any.
     pub mpms: Option<MpmWorld>,
@@ -172,6 +174,7 @@ impl Stepper {
             liquid_reads: liquid_reads(setup),
             liquid_fields: None,
             mpm_start: None,
+            particle_start: None,
             mpms: MpmWorld::new(setup, shapes)?,
             mpm_state: Vec::new(),
             smokes: SmokeWorld::new(setup, shapes)?,
@@ -259,7 +262,7 @@ impl Stepper {
         }
         self.particle_state = self.particles.as_ref().map_or_else(Vec::new, |w| w.start());
         if let Some(h) = &self.hits {
-            h.mark_particles(&mut self.particle_state, &solved.state);
+            h.mark_particles(&mut self.particle_state, &solved.state, &self.cloth_state);
         }
         let fields = Fields::new(
             self.smokes.as_ref(),
@@ -622,6 +625,8 @@ impl Stepper {
     fn pace(&mut self, frame: i32) {
         if let Some(w) = &mut self.particles {
             w.pace(frame);
+            // Where the cloth was left a frame ago (`particle_cloth.rs`).
+            w.see_cloths(&self.cloth_state);
         }
         if let Some(w) = &mut self.cloths {
             w.pace(frame);
@@ -779,6 +784,8 @@ impl Stepper {
         } else {
             Vec::new()
         };
+        self.particle_start =
+            (self.cloths.is_some() && world.meets_cloth()).then(|| self.particle_state.clone());
         let pushes = world.step(
             &mut self.particle_state,
             (before_state, &solved.state),
@@ -795,7 +802,7 @@ impl Stepper {
             solved.state.bodies = self.solver.current(frame).state.bodies;
         }
         if let Some(h) = &self.hits {
-            h.mark_particles(&mut self.particle_state, &solved.state);
+            h.mark_particles(&mut self.particle_state, &solved.state, &self.cloth_state);
         }
         // Made again: the particles may have pushed the bodies.
         let centres = self.rules.cloth_centres(&self.cloth_state);
@@ -835,7 +842,8 @@ impl Stepper {
                 &still
             }
         };
-        let meet = self.flip_start.is_some() || self.mpm_start.is_some();
+        let meet =
+            self.flip_start.is_some() || self.mpm_start.is_some() || self.particle_start.is_some();
         let turns = self.takes_turns();
         let was = (meet || turns).then(|| self.cloth_state.clone());
         if turns {
@@ -852,6 +860,12 @@ impl Stepper {
         if let (Some(flips), Some(was), Some(start)) = (&self.flips, &was, self.flip_start.take()) {
             flips.resettle(&mut self.flip_state, &start, (was, &self.cloth_state));
             solved.state.flips = self.flip_state.clone();
+        }
+        if let (Some(particles), Some(was), Some(start)) =
+            (&self.particles, &was, self.particle_start.take())
+        {
+            particles.resettle(&mut self.particle_state, &start, (was, &self.cloth_state));
+            solved.state.particles = self.particle_state.clone();
         }
         if let (Some(mpms), Some(was), Some(start)) = (&self.mpms, &was, self.mpm_start.take()) {
             mpms.resettle(&mut self.mpm_state, &start, (was, &self.cloth_state));
@@ -891,9 +905,17 @@ impl Stepper {
         if let (Some(flips), Some(cloths)) = (&self.flips, &mut self.cloths) {
             cloths.push_by_liquid(flips.take_cloth_push());
         }
-        if let (Some(mpms), Some(cloths)) = (&self.mpms, &mut self.cloths) {
-            cloths.push_by_grains(mpms.take_cloth_grains());
-            cloths.weigh_by_grains(mpms.take_cloth_grain_masses(), mpms.take_cloth_grain_flow());
+        if let Some(cloths) = &mut self.cloths {
+            // The material's and the particles' pushes (`cloth_grains.rs`).
+            let mut grains = (self.mpms.as_ref()).map_or_else(Vec::new, |m| m.take_cloth_grains());
+            if let Some(particles) = &self.particles {
+                grains.extend(particles.take_cloth_pushes());
+            }
+            cloths.push_by_grains(grains);
+            if let Some(mpms) = &self.mpms {
+                cloths
+                    .weigh_by_grains(mpms.take_cloth_grain_masses(), mpms.take_cloth_grain_flow());
+            }
         }
         let Some(world) = &self.cloths else {
             return;

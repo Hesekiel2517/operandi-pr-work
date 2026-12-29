@@ -44,7 +44,7 @@ pub struct Prepared {
     mesh_material: Vec<usize>,
     /// Mesh index to the light it glows for (cylinder and mesh lights).
     light_of_mesh: Vec<Option<usize>>,
-    displacement: Displacement,
+    displacement: Option<Displacement>,
     /// Materials whose network needs pictures nobody made yet.
     unbaked: Option<Unbaked>,
 }
@@ -57,7 +57,9 @@ impl Prepared {
 
     /// For a live view, whose camera moves without a new snapshot.
     fn for_live_view(mut self) -> Self {
-        self.displacement.for_live_view();
+        if let Some(d) = &mut self.displacement {
+            d.for_live_view();
+        }
         self
     }
 }
@@ -79,6 +81,17 @@ pub fn prepare(
     meshes: &[RenderMesh],
     settings: &Settings,
     outputs: &[String],
+) -> Prepared {
+    prepare_for_renderer(scene, meshes, settings, outputs, false)
+}
+
+/// Select by the receiving renderer. A viewport may have a different renderer from the scene.
+pub fn prepare_for_renderer(
+    scene: &Scene,
+    meshes: &[RenderMesh],
+    settings: &Settings,
+    outputs: &[String],
+    renderer_displacement: bool,
 ) -> Prepared {
     let mut s = Snapshot {
         frame: scene.time.current_frame(),
@@ -128,7 +141,9 @@ pub fn prepare(
         s.notes
             .push("Hair is left out: only Cycles draws strands".to_string());
     }
-    let displacement = Displacement::new(scene, meshes, settings, &mut s.notes);
+    s.render.renderer_displacement = renderer_displacement;
+    let displacement =
+        (!renderer_displacement).then(|| Displacement::new(scene, meshes, settings, &mut s.notes));
     Prepared {
         displacement,
         snapshot: s,
@@ -206,7 +221,9 @@ fn finish_geometry(prepared: Prepared, meshes: &[RenderMesh]) -> Snapshot {
             snapshot.lights[light].mesh = Some(index);
         }
     }
-    displace(&displacement, &mut snapshot, meshes, &sources, &instances);
+    if let Some(d) = displacement {
+        displace(&d, &mut snapshot, meshes, &sources, &instances);
+    }
     snapshot.instances = instances.into_values().collect();
     snapshot
 }
@@ -340,6 +357,7 @@ fn render_section(scene: &Scene, settings: &Settings, outputs: &[String]) -> ors
         }
     }
     ors::RenderSection {
+        renderer_displacement: false,
         width: settings.width,
         height: settings.height,
         pixel_aspect: 1.0,
@@ -910,7 +928,14 @@ pub fn build(scene: &Scene, request: &ors::Request) -> operandi_core::Result<Sna
     let plan = super::kit_outputs::plan(&all, &request.outputs, &request.label);
     let meshes = super::scene_meshes(scene)?;
     let settings = super::final_settings(scene, w, h, view, &plan.outputs);
-    let mut snapshot = snapshot(scene, &meshes, &settings, &plan.names);
+    let prepared = prepare_for_renderer(
+        scene,
+        &meshes,
+        &settings,
+        &plan.names,
+        request.renderer_displacement,
+    );
+    let mut snapshot = finish(prepared, &meshes);
     snapshot.notes.extend(plan.notes);
     Ok(snapshot)
 }
@@ -929,9 +954,27 @@ pub fn live(
     width: u32,
     height: u32,
 ) -> operandi_core::Result<(Snapshot, Option<Unbaked>)> {
+    live_for_renderer(scene, view, width, height, false)
+}
+
+/// Build a viewport or Preview snapshot for the receiving kit.
+pub fn live_for_renderer(
+    scene: &Scene,
+    view: View,
+    width: u32,
+    height: u32,
+    renderer_displacement: bool,
+) -> operandi_core::Result<(Snapshot, Option<Unbaked>)> {
     let meshes = super::scene_meshes_at(scene, false)?;
     let settings = super::final_settings(scene, width, height, view, &[]);
-    let mut prepared = prepare(scene, &meshes, &settings, &["combined".to_owned()]).for_live_view();
+    let mut prepared = prepare_for_renderer(
+        scene,
+        &meshes,
+        &settings,
+        &["combined".to_owned()],
+        renderer_displacement,
+    )
+    .for_live_view();
     let unbaked = prepared
         .unbaked
         .take()
