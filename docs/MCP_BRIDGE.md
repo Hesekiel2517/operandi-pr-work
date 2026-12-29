@@ -2874,7 +2874,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.statistics.paste`** — Paste row from: onto row: (sets add members, maps overwrite values), one undo step.
   - `row` (string, required): A Statistics row, e.g. polygons.vertices:3, edges.border:flat, polygons.part:Wheel.
   - `from` (string, required): The copied row.
-- **`operandi.statistics.clear`** — Clear a vertex map's values to zero (the map stays), one undo step.
+- **`operandi.statistics.clear`** — Remove a vertex map's values from the current mode's selection, or every value when nothing is selected. Cleared points and corners have no value (not 0) and the map stays. One undo step.
   - `row` (string, required): A Statistics row, e.g. polygons.vertices:3, edges.border:flat, polygons.part:Wheel.
 - **`operandi.stitch.shape`** — Adds the shape as a hidden mesh under the Stitch Generator and lays copies of it; the mesh can be edited like any other.
   - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
