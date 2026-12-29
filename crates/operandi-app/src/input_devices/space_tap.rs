@@ -42,9 +42,8 @@ impl Operandi {
                 self.execute(mini_properties::SPACE_LINE);
             }
             SpaceTap::DropAndNextMode => {
-                if !self.drop_any_tool() {
-                    self.execute_from(operandi_core::Source::Key, NEXT_MODE_ACTION);
-                }
+                // It drops a tool first by itself.
+                self.execute_from(operandi_core::Source::Key, NEXT_MODE_ACTION);
             }
         }
         ctx.request_repaint();
@@ -85,7 +84,7 @@ impl Operandi {
     /// Drops the tool that is on, whichever kind, as the Drop key does.
     /// False when none is on. Dimensions runs beside the tools and isn't
     /// one of them here (DMN-01).
-    fn drop_any_tool(&mut self) -> bool {
+    pub(crate) fn drop_any_tool(&mut self) -> bool {
         if self.utility.is_some() {
             self.drop_utility();
         } else if self.sculpt.brush.is_some() {

@@ -1,6 +1,6 @@
 //! Preferences > Input > Keys > Space Bar: Drop Tool and Change Mode
 //! (space_tap.rs, issue #2653).
-use super::space_tap::SpaceTap;
+use super::{space_mode_keys, space_tap::SpaceTap};
 use crate::tests::{box_app, draw};
 use crate::*;
 
@@ -169,6 +169,46 @@ fn every_kind_of_tool_drops_first() {
         r.tap();
         assert!(!on(&r.a), "{name}: {}", r.a.status);
         assert_eq!(r.mode(), mode, "{name}");
+    }
+}
+
+/// Discord, 2026-12-29: after "Use Space for Modes" swapped the keys, Space
+/// with a tool on in Polygons dropped it and landed in Vertices.
+#[test]
+fn select_next_mode_on_space_only_drops_the_tool() {
+    let mut r = Rig::new(SpaceTap::MiniProperties);
+    r.a.answer_space_offer(space_mode_keys::SpaceAnswer::SelectionModes);
+    assert_eq!(r.a.bindings[space_mode_keys::NEXT_MODE_ACTION], "Space");
+    r.a.activate(Tool::Move);
+    r.frame(vec![]);
+    r.tap();
+    assert!(!r.a.tool_is_active(), "{}", r.a.status);
+    assert_eq!(r.mode(), Mode::Polygon, "the mode stays");
+    assert_eq!(r.faces(), [0], "so does the selection");
+    r.tap();
+    assert_eq!(r.mode(), Mode::Vertex, "the next tap changes it");
+}
+
+/// Drop put on Space by hand, with Mini Properties moved off it: alone it
+/// never changes the mode, and beside Select Next Mode it wins while a
+/// tool is on.
+#[test]
+fn drop_on_space_keeps_the_mode() {
+    for next_mode in ["", "Space"] {
+        let mut r = Rig::new(SpaceTap::MiniProperties);
+        for (action, chord) in [
+            ("Drop", "Space"),
+            (mini_properties::ACTION, ""),
+            (space_mode_keys::NEXT_MODE_ACTION, next_mode),
+        ] {
+            r.a.bindings.insert(action.into(), chord.into());
+        }
+        r.a.activate(Tool::Move);
+        r.frame(vec![]);
+        r.tap();
+        assert!(!r.a.tool_is_active(), "{}", r.a.status);
+        assert_eq!(r.mode(), Mode::Polygon, "next mode on {next_mode:?}");
+        assert_eq!(r.faces(), [0]);
     }
 }
 
