@@ -3102,6 +3102,7 @@ impl Operandi {
         self.camera.distance = self
             .units_preferences
             .fit_distance((hi - lo).length(), w, h)
+            .max(camera::MIN_DISTANCE)
             * lens;
         // A framed view is back at a normal distance: the fixed near clip.
         self.camera.near_depth = f64::INFINITY;
