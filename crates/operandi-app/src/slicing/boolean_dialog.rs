@@ -57,7 +57,7 @@ impl BooleanDialog {
                 "Union: the outside of both · Intersect: only where they overlap · Subtract: the active mesh minus the drivers · Add: both surfaces kept and stitched where they cross · Union All: joins the mesh's own overlapping pieces, with no driver; with several meshes selected, all go into the one picked first",
             ),
             Row::choice("drive", "Drive Mesh", &drives, drive).fresh().when(driven()).tip(
-                "Background: every visible mesh that isn't selected cuts the active one (hide a mesh to leave it out) · Last Selected: the selected pieces of the active mesh cut the rest · Specific Surface Item: the item chosen below",
+                "Background: every visible mesh that isn't selected cuts the active one (hide a mesh to leave it out) · Last Selected: with several meshes selected, the one picked last cuts each of the others; with one, its pieces with selected polygons cut the rest · Specific Surface Item: the item chosen below",
             ),
             Row::choice("item", "Surface Item", &names, chosen)
                 .fresh()

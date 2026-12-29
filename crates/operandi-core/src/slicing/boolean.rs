@@ -27,6 +27,7 @@
 //! Selected reading (Q1), no "Close holes and retry", no BOOL-30 named
 //! result sets, and no progress bar or Esc cancel (BOOL-22) yet.
 use crate::boolean_smoothing::{Kinds, set_kinds, split_notched};
+use crate::boolean_targets::{self, Changed};
 use crate::edge_commands::{CornerBlend, OutFace, rebuild};
 use crate::topology::edge_key;
 use crate::{Editor, Mesh, Mode, Result, Scene, boolean_pieces, boolean_sides};
@@ -195,6 +196,9 @@ pub(crate) struct Gathered {
     pub(crate) combined: Mesh,
     pub(crate) target: Input,
     pub(crate) drivers: Vec<Input>,
+    /// The target's polygons that take no part and stay as they are
+    /// (BTY-16).
+    pub(crate) aside: Vec<usize>,
     /// Target local → world.
     pub(crate) to_world: DMat4,
 }
@@ -429,7 +433,10 @@ fn check_inputs(g: &Gathered, op: BooleanOp) -> Checked<Solids> {
     if op == BooleanOp::UnionAll {
         // The target's pieces come first, so they win where sides lie on
         // each other (BTY-06), then the drivers (BTY-02).
-        solids.targets = check_layers(g, &g.target, &mut solids.dropped)?;
+        // With nothing of the target selected only the drivers' pieces join.
+        if g.aside.is_empty() || !g.target.faces.is_empty() {
+            solids.targets = check_layers(g, &g.target, &mut solids.dropped)?;
+        }
         for d in &g.drivers {
             let layers = check_layers(g, d, &mut solids.dropped)?;
             solids.targets.extend(layers);
@@ -1221,7 +1228,7 @@ fn descendants(scene: &Scene, root: u64) -> Vec<u64> {
 /// BOOL-08: the item itself is left alone; a copy of its geometry, without
 /// its selection sets, is added to `combined`, placed by `to_target` after
 /// its own world transform. `None` for an item with no polygons.
-fn append_item(
+pub(crate) fn append_item(
     scene: &Scene,
     id: u64,
     to_target: DMat4,
@@ -1261,16 +1268,9 @@ pub struct BooleanReport {
 }
 
 impl Editor {
-    /// BOOL-06/07: the target and its drivers, in the target's space.
-    fn boolean_gather(&self, o: &BooleanOptions, what: &str) -> Result<Gathered> {
-        if o.op == BooleanOp::UnionAll {
-            return self.union_all_gather(what);
-        }
-        self.drive_gather(o, what, None)
-    }
-
-    /// [`Self::boolean_gather`] with another tool's "no driver" message
-    /// (Solid and Axis Drill, DRILL-23).
+    /// BOOL-06/07: the active mesh and its drivers, in that mesh's space.
+    /// `no_driver` is another tool's message for having none (Solid and Axis
+    /// Drill, DRILL-23).
     pub(crate) fn drive_gather(
         &self,
         o: &BooleanOptions,
@@ -1306,6 +1306,7 @@ impl Editor {
             combined,
             target,
             drivers,
+            aside: Vec::new(),
             to_world,
         })
     }
@@ -1341,32 +1342,30 @@ impl Editor {
         Ok((combined, target, to_world))
     }
 
-    /// BTY-03/04: Union All uses no driver. The mesh picked first is
-    /// changed, and every other selected mesh is joined into it.
-    fn union_all_gather(&self, what: &str) -> Result<Gathered> {
-        self.edge_insert_target(what)?;
-        let scene = &self.scene;
-        let mut picked = scene
-            .picked_items()
-            .into_iter()
-            .filter(|&id| scene.item(id).is_some_and(|i| i.is_mesh()));
-        let first = picked.next().ok_or("Select a mesh")?;
-        if !scene
-            .item(first)
-            .is_some_and(|i| self.scene.shows_to_edit(i))
-        {
-            return Err(format!("Show the mesh picked first before {what}"));
+    /// [`Self::target_input`] for a mesh that needn't be the active one.
+    pub(crate) fn shown_target(&self, id: u64, what: &str) -> Result<(Mesh, Input, DMat4)> {
+        let item = self.scene.item(id).ok_or("Select a mesh")?;
+        if !self.scene.shows_to_edit(item) {
+            return Err(format!("Show {} before {what}", item.name));
         }
-        let (mut combined, target, to_world) = self.target_input(first, what)?;
+        self.target_input(id, what)
+    }
+
+    /// BTY-03/04: Union All uses no driver. The mesh picked first is
+    /// changed, and every other `picked` mesh is joined into it.
+    pub(crate) fn union_all_gather(&self, picked: &[u64], what: &str) -> Result<Gathered> {
+        let (&first, others) = picked.split_first().ok_or("Select a mesh")?;
+        let (mut combined, target, to_world) = self.shown_target(first, what)?;
         let inverse = to_world.inverse();
         let mut drivers = Vec::new();
-        for id in picked {
-            drivers.extend(append_item(scene, id, inverse, &mut combined)?);
+        for &id in others {
+            drivers.extend(append_item(&self.scene, id, inverse, &mut combined)?);
         }
         Ok(Gathered {
             combined,
             target,
             drivers,
+            aside: Vec::new(),
             to_world,
         })
     }
@@ -1453,60 +1452,59 @@ impl Editor {
     /// refusal's "Select Problem Edges". None when every input passes or
     /// the refusal isn't about one input's geometry.
     pub fn boolean_problem(&self, o: &BooleanOptions) -> Option<BooleanProblem> {
-        let g = self.boolean_gather(o, "Boolean").ok()?;
-        check_inputs(&g, o.op).err()
+        let targets = self.boolean_targets(o, "Boolean").ok()?;
+        targets.iter().find_map(|g| check_inputs(g, o.op).err())
     }
 
-    /// BOOL-01..22: run the boolean and return the target's new mesh and
-    /// what to tell the user. Changes nothing in the scene.
-    pub(crate) fn boolean_result(&self, o: &BooleanOptions) -> Result<(u64, Mesh, String)> {
+    /// BOOL-01..22: run the boolean and return every changed mesh. Changes
+    /// nothing in the scene.
+    pub(crate) fn boolean_result(&self, o: &BooleanOptions) -> Result<Vec<Changed>> {
         let what = format!("Boolean {}", o.op.label());
-        let g = self.boolean_gather(o, &what)?;
-        if o.op == BooleanOp::UnionAll && nothing_to_join(&g) {
-            return Err(format!(
-                "{what}: {} is one piece already, so nothing changed",
-                g.target.name
-            ));
-        }
-        let kinds = o.op.kinds(Kinds::Plain);
-        let (mesh, message) = boolean_with(&g, o.op, &what, true, kinds)?;
-        Ok((g.target.item, mesh, message))
+        let targets = self.boolean_targets(o, &what)?;
+        (targets.iter())
+            .map(|g| {
+                if o.op == BooleanOp::UnionAll && nothing_to_join(g) {
+                    return Err(if g.aside.is_empty() {
+                        format!(
+                            "{what}: {} is one piece already, so nothing changed",
+                            g.target.name
+                        )
+                    } else {
+                        format!(
+                            "{what}: the selected polygons are all on one piece, so there is nothing to join"
+                        )
+                    });
+                }
+                let (mesh, message) = boolean_with(g, o.op, &what, true, o.op.kinds(Kinds::Plain))?;
+                Ok(Changed {
+                    item: g.target.item,
+                    name: g.target.name.clone(),
+                    selected: self.still_selected(g, &mesh, o),
+                    mesh,
+                    message,
+                })
+            })
+            .collect()
     }
 
     /// `poly.boolean` (BOOL-24/25): one undo step "Boolean <op>". The
-    /// drivers are untouched; the target's polygons are replaced and
-    /// nothing is left selected (BOOL-14).
+    /// drivers are untouched; the changed meshes' polygons are replaced and
+    /// nothing is left selected on them (BOOL-14, but see BTY-45).
     pub(crate) fn boolean(&mut self, o: BooleanOptions) -> Result<()> {
-        let (item, mesh, message) = self.boolean_result(&o)?;
+        let mut changed = self.boolean_result(&o)?;
         let label = format!("Boolean {}", o.op.label());
+        let note = boolean_targets::told(&changed, &label);
         *self.presets.get_mut::<crate::boolean::BooleanPreset>() = o.clone();
-        if o.op == BooleanOp::UnionAll {
-            self.publish_union_all(item, mesh, &label)?;
+        let active_only = changed.len() == 1
+            && o.op != BooleanOp::UnionAll
+            && Some(changed[0].item) == self.scene.selection.item;
+        if active_only {
+            let one = changed.remove(0);
+            self.publish_polygon_edit(one.item, one.mesh, &label, Vec::new())?;
         } else {
-            self.publish_polygon_edit(item, mesh, &label, Vec::new())?;
+            self.publish_changed(changed, &label)?;
         }
-        self.boolean_note = Some(message);
-        Ok(())
-    }
-
-    /// Union All's result on `item`, which needn't be the active mesh
-    /// (BTY-04), with no component of it left selected (BTY-08). The
-    /// other meshes keep their selection (BTY-47). One undo step.
-    fn publish_union_all(&mut self, item: u64, mesh: Mesh, label: &str) -> Result<()> {
-        let before = self.scene.clone();
-        let ids_before = self.identities.current.clone();
-        self.scene.item_mut(item).ok_or("Select a mesh")?.mesh = mesh.into();
-        self.scene.selection.take_components(item);
-        if let Err(e) = self
-            .scene
-            .validate()
-            .and_then(|()| self.identities.invalidate_mesh(&self.scene, item))
-        {
-            self.scene = before;
-            self.identities.current = ids_before;
-            return Err(e);
-        }
-        self.record(label.into(), before);
+        self.boolean_note = Some(note);
         Ok(())
     }
 }
@@ -1579,7 +1577,8 @@ pub(crate) fn boolean_with(
     };
     let mut vertices = g.combined.vertices.clone();
     vertices.extend_from_slice(&points.new);
-    let faces = split_notched(faces, g, &vertices, kinds);
+    let mut faces = split_notched(faces, g, &vertices, kinds);
+    boolean_targets::put_back(&mut faces, g);
     let sources: Vec<usize> = faces.iter().map(|f| f.template).collect();
     let mut mesh = rebuild(&g.combined, vertices, faces, &copies, what)?;
     set_kinds(&mut mesh, &sources, g, kinds);
@@ -1590,6 +1589,9 @@ pub(crate) fn boolean_with(
     if op == BooleanOp::Add {
         // Deliberately non-manifold along the crossing line (BOOL-04).
         mesh.attributes.extrude_edge_uses = mesh.edge_uses();
+    } else if !g.aside.is_empty() {
+        // What took no part may hold such edges from before.
+        mesh.attributes.extrude_edge_uses = crate::interchange::edge_exceptions(&mesh);
     }
     // Points the inputs used and the result doesn't are removed; lone
     // points the target had stay (BOOL-20).
@@ -1608,7 +1610,8 @@ pub(crate) fn boolean_with(
     // A last look at the polygons: closed again (Add: two or four
     // polygons on every edge).
     let mut uses: HashMap<(u32, u32), usize> = HashMap::new();
-    for f in &mesh.faces {
+    let aside: HashSet<usize> = g.aside.iter().copied().collect();
+    for (f, _) in (mesh.faces.iter().zip(&sources)).filter(|(_, from)| !aside.contains(from)) {
         for i in 0..f.vertices.len() {
             *uses
                 .entry(edge_key(
@@ -1624,8 +1627,9 @@ pub(crate) fn boolean_with(
             "{what}: the rebuilt polygons didn't close up, so nothing changed"
         ));
     }
-    if mesh.faces.is_empty() {
+    if uses.is_empty() {
         notes.push(match op {
+            _ if !mesh.faces.is_empty() => "nothing is left of the selected pieces".into(),
             BooleanOp::Intersect => "the meshes don't overlap, so the result is empty".into(),
             _ => "the result is empty".into(),
         });

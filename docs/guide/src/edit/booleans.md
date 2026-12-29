@@ -27,7 +27,7 @@
 | Name | What it does | Default |
 |---|---|---|
 | **Operation** | **Union**, **Intersect**, **Subtract**, **Add** or **Union All**. | Union |
-| **Drive Mesh** | Which meshes drive the boolean: the **Background** meshes, or one item (**Surface Item**). | Background |
+| **Drive Mesh** | Which meshes drive the boolean: the **Background** meshes, the mesh you picked last (**Last Selected**), or one item (**Specific Surface Item**, chosen in **Surface Item**). | Background |
 | **Include Children** | Also uses the driver's child items. | Off |
 
 ### Union All
@@ -45,6 +45,28 @@ other options are greyed out.
   mesh's own points are joined, not the smooth shape you see.
 - Every piece must be closed. A single piece that passes through itself can't
   be joined.
+
+### Last Selected
+
+With several meshes selected, the one you picked **last** cuts each of the
+others, and stays as it was. Pick the mesh to change first, then
+Shift+click the cutter.
+
+With only one mesh selected, select polygons on it: the pieces they belong to
+cut the rest of the mesh.
+
+### Cut only some pieces
+
+A mesh can hold several separate pieces. Select a polygon on each piece that
+should take part, in **Polygons** mode; the other pieces stay as they are.
+With nothing selected, all of them take part.
+
+- With **Last Selected** or **Union All** and several meshes selected, this
+  counts for all of them together: a mesh without selected polygons isn't cut
+  or joined.
+- With **Union All**, the chosen pieces of every mesh go into the one you
+  picked first.
+- The mesh that cuts always cuts whole.
 
 ### Overlapping pieces
 

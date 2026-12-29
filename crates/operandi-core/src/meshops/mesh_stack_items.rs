@@ -142,6 +142,7 @@ fn gather(
         combined,
         target,
         drivers,
+        aside: Vec::new(),
         // Everything is already in this item's space.
         to_world: glam::DMat4::IDENTITY,
     }))

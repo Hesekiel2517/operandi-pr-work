@@ -14,3 +14,12 @@ Rules: booleans/BOOLEAN-TYPES.md (BTY-xx, 2026-12-28).
 - **BTY-Q03 (open).** Union All in the Mesh Stack on an empty mesh with a
   driver. The step passes the empty mesh on, as the other operations do
   (`meshops/mesh_stack_items.rs` `gather`, 2026-12-29).
+- **BTY-Q04 (open for the maintainer).** In the reference a picked mesh
+  without selected polygons can still get a loose copy of the driver
+  (OPEN-1). Here such a mesh isn't touched
+  (`slicing/boolean_targets.rs` `last_picked_drives`, 2026-12-29).
+- **BTY-Q05 (open).** Background or Specific Surface Item with several meshes
+  selected changes the active mesh only, as before, and only its own polygon
+  selection limits it; with polygons selected only on another mesh it's
+  refused, as before. What the other selected meshes do there isn't measured
+  (`boolean_targets`, 2026-12-29).

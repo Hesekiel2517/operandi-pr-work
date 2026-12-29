@@ -26,3 +26,10 @@ Use the QA build; your own scenes stay closed.
    out. OK leaves one skin of 12 polygons. Then pick two overlapping mesh
    items one after the other and run it again: the first one picked gets the
    joined shape, the second stays as it was.
+8. **BOOL-G08 Last Selected between meshes.** Three overlapping cubes, each
+   its own mesh. Select all three, the cutter last, and run Subtract with
+   Drive Mesh on Last Selected. Both others lose the cutter's shape, the
+   cutter stays, and one Undo brings both back.
+9. **BOOL-G09 Selected polygons.** Two cubes in one mesh, a third mesh cutting
+   into both. Select one polygon of one cube, then Subtract: only that cube is
+   cut. Drop the selection and run it again: both are.

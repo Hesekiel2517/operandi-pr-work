@@ -119,10 +119,12 @@ fn convex_pieces(
 }
 
 /// Gives `mesh`, built from `sources` (polygons of `g.combined`), its
-/// polygon kinds.
+/// polygon kinds. Polygons that took no part in the cut keep theirs.
 pub(crate) fn set_kinds(mesh: &mut Mesh, sources: &[usize], g: &Gathered, kinds: Kinds) {
-    let of = |f: &usize| kind_of(&g.combined, *f);
-    let Some(smoothed) = sources.iter().map(of).find(|&k| is_smoothed(k)) else {
+    let aside: HashSet<usize> = g.aside.iter().copied().collect();
+    let cut = |f: &usize| !aside.contains(f);
+    let mut kinds_cut = (sources.iter().filter(|f| cut(f))).map(|&f| kind_of(&g.combined, f));
+    let Some(smoothed) = kinds_cut.find(|&k| is_smoothed(k)) else {
         return;
     };
     if matches!(kinds, Kinds::Keep | Kinds::Own) || sources.len() != mesh.faces.len() {
@@ -132,14 +134,15 @@ pub(crate) fn set_kinds(mesh: &mut Mesh, sources: &[usize], g: &Gathered, kinds:
     let list = &mut mesh.attributes.representations;
     list.resize(count, PolygonRepresentation::Face);
     if kinds == Kinds::Plain {
-        for kind in list.iter_mut().filter(|k| is_smoothed(**k)) {
+        for (kind, _) in (list.iter_mut().zip(sources)).filter(|(k, f)| is_smoothed(**k) && cut(f))
+        {
             *kind = PolygonRepresentation::Face;
         }
         return;
     }
     let mut sharp = BTreeSet::new();
-    for (face, kind) in mesh.faces.iter().zip(list) {
-        if *kind != PolygonRepresentation::Face {
+    for ((face, kind), from) in mesh.faces.iter().zip(list).zip(sources) {
+        if *kind != PolygonRepresentation::Face || !cut(from) {
             continue;
         }
         *kind = smoothed;

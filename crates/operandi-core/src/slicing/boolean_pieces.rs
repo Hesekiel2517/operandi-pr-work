@@ -30,6 +30,13 @@ pub(crate) fn solids(g: &Gathered, input: &Input) -> Vec<Vec<usize>> {
     merged(g, input).into_iter().map(|p| p.faces).collect()
 }
 
+/// [`solids`], with each stray piece that has no volume (a flat polygon, a
+/// line) by itself after them, for picking out the ones that take part.
+pub(crate) fn parts(g: &Gathered, input: &Input) -> Vec<Vec<usize>> {
+    let (outer, flat) = sorted_out(g, input);
+    outer.into_iter().map(|p| p.faces).chain(flat).collect()
+}
+
 /// `input` as the fewest inputs in which no two solids touch, so each one
 /// can go into the engines whole. A later solid is never in an earlier
 /// layer than one it touches: layers joined in order keep the mesh's order
@@ -92,38 +99,8 @@ pub(crate) fn world(g: &Gathered, v: u32) -> DVec3 {
 /// The connected pieces of `input`, with every cavity's walls moved to the
 /// solid around them.
 fn merged(g: &Gathered, input: &Input) -> Vec<Piece> {
-    let mut outer: Vec<Piece> = Vec::new();
-    let mut inward: Vec<Piece> = Vec::new();
-    let mut flat: Vec<usize> = Vec::new();
-    for faces in connected(&g.combined, input) {
-        let points: Vec<DVec3> = (faces.iter())
-            .flat_map(|&f| &g.combined.faces[f].vertices)
-            .map(|&v| world(g, v))
-            .collect();
-        let (lo, hi) = bbox(&points);
-        let volume = volume(g, &faces, lo);
-        let size = (hi - lo).length();
-        let piece = Piece {
-            faces,
-            lo,
-            hi,
-            volume,
-        };
-        if volume.abs() <= 1e-15 * size.powi(3) || !volume.is_finite() {
-            flat.extend(piece.faces);
-        } else if volume < 0. {
-            inward.push(piece);
-        } else {
-            outer.push(piece);
-        }
-    }
-    for shell in inward {
-        match around(g, &outer, &shell) {
-            Some(i) => outer[i].faces.extend(shell.faces),
-            // Nothing round it: inside out, which `preflight` says.
-            None => outer.push(shell),
-        }
-    }
+    let (mut outer, flat) = sorted_out(g, input);
+    let flat: Vec<usize> = flat.into_iter().flatten().collect();
     // Stray polygons with no volume go with the first piece: `preflight`
     // leaves zero-area ones out (BOOL-20) and refuses open ones (BOOL-19).
     match outer.first_mut() {
@@ -141,6 +118,44 @@ fn merged(g: &Gathered, input: &Input) -> Vec<Piece> {
     }
     outer.sort_by_key(|p| p.faces[0]);
     outer
+}
+
+/// The connected pieces of `input` with a volume, each with its cavities'
+/// walls, and the pieces without one.
+fn sorted_out(g: &Gathered, input: &Input) -> (Vec<Piece>, Vec<Vec<usize>>) {
+    let mut outer: Vec<Piece> = Vec::new();
+    let mut inward: Vec<Piece> = Vec::new();
+    let mut flat: Vec<Vec<usize>> = Vec::new();
+    for faces in connected(&g.combined, input) {
+        let points: Vec<DVec3> = (faces.iter())
+            .flat_map(|&f| &g.combined.faces[f].vertices)
+            .map(|&v| world(g, v))
+            .collect();
+        let (lo, hi) = bbox(&points);
+        let volume = volume(g, &faces, lo);
+        let size = (hi - lo).length();
+        let piece = Piece {
+            faces,
+            lo,
+            hi,
+            volume,
+        };
+        if volume.abs() <= 1e-15 * size.powi(3) || !volume.is_finite() {
+            flat.push(piece.faces);
+        } else if volume < 0. {
+            inward.push(piece);
+        } else {
+            outer.push(piece);
+        }
+    }
+    for shell in inward {
+        match around(g, &outer, &shell) {
+            Some(i) => outer[i].faces.extend(shell.faces),
+            // Nothing round it: inside out, which `preflight` says.
+            None => outer.push(shell),
+        }
+    }
+    (outer, flat)
 }
 
 fn connected(mesh: &Mesh, input: &Input) -> Vec<Vec<usize>> {
