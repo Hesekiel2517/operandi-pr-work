@@ -184,7 +184,7 @@ fn keep_geometry(
     for (child, world) in children {
         write_item_world(scene, child, family * world)?;
     }
-    keep_instances(scene, instances, rebase)
+    keep_instances(scene, id, instances, rebase)
 }
 
 /// One Mesh Instance of a changed mesh: its id, where it and its direct
@@ -213,22 +213,44 @@ fn depth(scene: &Scene, id: u64) -> usize {
     .count()
 }
 
-/// The shared points moved by `rebase` in the mesh's own space, so each
-/// instance takes the opposite move and shows them where they were; its
-/// children stay where they are (Propagate kit port, PKT-Q10).
-fn keep_instances(scene: &mut Scene, kept: Vec<KeptInstance>, rebase: DMat4) -> Result<()> {
-    if kept.is_empty() {
+/// The Mesh Instances of a mesh whose shared points moved by `rebase` in the
+/// mesh's own space. By default their transforms stay, so each one's shape
+/// shifts or turns against the center edit (measured, CMC-02, CMC-03,
+/// CMC-05). With the mesh's Keep Copies in Place on (an option of ours,
+/// PKT-Q10) each takes the opposite move and shows the points where they
+/// were. Their children stay where they are either way.
+fn keep_instances(
+    scene: &mut Scene,
+    id: u64,
+    instances: Vec<KeptInstance>,
+    rebase: DMat4,
+) -> Result<()> {
+    if instances.is_empty() {
         return Ok(());
     }
-    let undo = inverse(rebase)?;
-    for (instance, world, children) in kept {
-        write_item_world(scene, instance, world * undo)?;
-        for (child, world) in children {
-            write_item_world(scene, child, world)?;
+    if keeps_copies(scene, id) {
+        let undo = inverse(rebase)?;
+        for (instance, world, children) in instances {
+            write_item_world(scene, instance, world * undo)?;
+            for (child, world) in children {
+                write_item_world(scene, child, world)?;
+            }
         }
     }
     scene.sync_instances(None);
     Ok(())
+}
+
+fn keeps_copies(scene: &Scene, id: u64) -> bool {
+    scene
+        .item(id)
+        .is_some_and(|i| i.common.keep_copies_in_place)
+}
+
+/// Whether a mesh has Keep Copies in Place on
+/// (scene-features/instance_centers.feature).
+pub(crate) fn has_kept_instances(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| i.common.keep_copies_in_place)
 }
 
 /// Puts a pivot at `desired` in the world. The item stays where it is: the
@@ -255,6 +277,13 @@ pub(crate) fn set_pivot(scene: &mut Scene, id: u64, desired: DMat4) -> Result<()
 /// Typed or dragged angles as a rotation, Z turned first.
 pub(crate) fn rotation(angles: DVec3) -> DQuat {
     DQuat::from_euler(EulerRot::XYZ, angles.x, angles.y, angles.z)
+}
+
+impl crate::ItemData {
+    /// A mesh item that Mesh Instances can show: not an instance itself.
+    pub fn is_instance_source(&self) -> bool {
+        self.is_mesh() && self.instance_of.is_none()
+    }
 }
 
 impl Scene {
@@ -284,6 +313,16 @@ impl crate::Editor {
             .iter()
             .all(|&id| live.base.item(id).is_some_and(|item| item.is_mesh()))
         {
+            return None;
+        }
+        // Instances whose shape moves against the edit show it as it goes.
+        if live.base.items.iter().any(|i| {
+            i.instance_of.is_some()
+                && live
+                    .base
+                    .instance_source(i.id)
+                    .is_some_and(|s| ids.contains(&s) && !keeps_copies(&live.base, s))
+        }) {
             return None;
         }
         ids.sort_by_key(|&id| (crate::item_transform_ops::depth(&live.base, id), id));

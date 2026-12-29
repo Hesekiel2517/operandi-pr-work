@@ -13,11 +13,16 @@
 //! 4. Replace with Instance swaps items for instances that take their name,
 //!    parent, children and world transform; Group Locators are left alone.
 //! 5. Center to Bounding Box and Center to Pivot work on a mesh that has
-//!    Mesh Instances: the geometry, the instances' look and their children
-//!    stay where they are in the world; one undo step, undone in one.
+//!    Mesh Instances: the geometry stays where it is in the world and each
+//!    instance keeps its transform, so its shape shifts by minus (its size ×
+//!    its turn × the center's move) and turns the other way around its own
+//!    center (CMC-02, CMC-03, CMC-05). One undo step, undone in one.
+//!    With the mesh's Keep Copies in Place on, the instances' look and
+//!    their children stay too. The setting saves with the scene
+//!    (`instance_centers`); off, a scene saves as before.
 //! 6. An instance's own center stays refused; refusals (nothing to do, bad
 //!    arguments) leave the scene and the undo history alone.
-use glam::{DMat4, DVec3};
+use glam::{DMat3, DMat4, DVec3};
 use operandi_core::item_list::AddItemKind;
 use operandi_core::*;
 
@@ -299,9 +304,128 @@ fn instanced() -> (Fixture, u64) {
     (f, inst)
 }
 
+/// Turns the source's Keep Copies in Place on, as a script does.
+fn keep_copies(f: &mut Fixture) {
+    let line = format!("item.channel keepCopiesInPlace true item:{}", f.source);
+    run(&mut f.e, &line).unwrap();
+    let source = f.e.scene.item(f.source).unwrap();
+    assert!(source.common.keep_copies_in_place);
+}
+
+/// The source at (1, 2, 3), unturned and unscaled, with a scaled and a turned and scaled
+/// instance, each with a child.
+fn measured() -> (Fixture, [u64; 2], [u64; 2]) {
+    let (mut f, turned) = instanced();
+    let t = &mut f.e.scene.item_mut(f.source).unwrap().transform;
+    (t.rotation, t.scale) = (DVec3::ZERO, DVec3::ONE);
+    f.e.dispatch(Command::NewMesh).unwrap();
+    let scaled = f.e.scene.selection.item.unwrap();
+    f.e.scene.item_mut(scaled).unwrap().instance_of = Some(f.source);
+    for id in [scaled, turned] {
+        let t = &mut f.e.scene.item_mut(id).unwrap().transform;
+        t.scale = DVec3::splat(1.612);
+    }
+    f.e.scene.sync_instances(None);
+    let children = [scaled, turned].map(|id| {
+        let child = locator(&mut f.e, AddItemKind::Locator);
+        f.e.scene.set_parent(child, Some(id), false).unwrap();
+        child
+    });
+    let source = f.source;
+    select(&mut f.e, &[source]);
+    (f, [scaled, turned], children)
+}
+
+#[test]
+fn a_moved_center_shifts_each_instance_against_the_move() {
+    let (mut f, instances, children) = measured();
+    let steps = f.e.history.undo.len();
+    let placed = instances.map(|id| world(&f.e, id));
+    let kids = children.map(|id| world(&f.e, id));
+    let was = instances.map(|id| world_points(&f.e, id));
+    let mesh_was = world_points(&f.e, f.source);
+    let center_was = world(&f.e, f.source).w_axis;
+    run(&mut f.e, "operandi.center.toBounds side:top").unwrap();
+    assert_eq!(f.e.history.undo.len(), steps + 1, "one undo step");
+    let moved = (world(&f.e, f.source).w_axis - center_was).truncate();
+    assert!(moved.length() > 0.1, "the center moved");
+    assert!(same_points(&world_points(&f.e, f.source), &mesh_was));
+    for k in 0..2 {
+        assert!(world(&f.e, instances[k]).abs_diff_eq(placed[k], EPS));
+        assert!(world(&f.e, children[k]).abs_diff_eq(kids[k], EPS));
+        let shift = -(DMat3::from_mat4(placed[k]) * moved);
+        let want: Vec<DVec3> = was[k].iter().map(|&p| p + shift).collect();
+        assert!(same_points(&world_points(&f.e, instances[k]), &want), "{k}");
+    }
+    f.e.dispatch(Command::Undo).unwrap();
+    for k in 0..2 {
+        assert!(same_points(&world_points(&f.e, instances[k]), &was[k]));
+    }
+}
+
+#[test]
+fn a_turned_center_turns_each_instance_back_around_its_own_center() {
+    let (mut f, instances, _) = measured();
+    let placed = instances.map(|id| world(&f.e, id));
+    let was = instances.map(|id| world_points(&f.e, id));
+    let mesh_was = world_points(&f.e, f.source);
+    f.e.dispatch(Command::Mode(Mode::Center)).unwrap();
+    f.e.dispatch(Command::Activate(Tool::Rotate)).unwrap();
+    let mut params = f.e.session.live.as_ref().unwrap().params.clone();
+    params.delta = DVec3::Y * 40.0;
+    f.e.dispatch(Command::Preview(params)).unwrap();
+    // The view shows the instances turning, as they end up.
+    let shown = f.e.evaluated_display();
+    let preview = shown.as_ref().unwrap_or(&f.e.scene).clone();
+    f.e.dispatch(Command::Drop).unwrap();
+    let turned = DMat3::from_mat4(world(&f.e, f.source));
+    assert!(turned.abs_diff_eq(DMat3::from_rotation_y(40_f64.to_radians()), EPS));
+    assert!(same_points(&world_points(&f.e, f.source), &mesh_was));
+    for k in 0..2 {
+        let (shape, center) = (DMat3::from_mat4(placed[k]), placed[k].w_axis.truncate());
+        let back = shape * turned.transpose() * shape.inverse();
+        let want: Vec<DVec3> = was[k]
+            .iter()
+            .map(|&p| center + back * (p - center))
+            .collect();
+        let now = world_points(&f.e, instances[k]);
+        assert!(same_points(&now, &want), "{k}");
+        assert!(!same_points(&now, &was[k]), "{k} turned");
+        let item = preview.item(instances[k]).unwrap();
+        let w = preview.world_matrix(instances[k]).unwrap();
+        let live: Vec<DVec3> = item
+            .mesh
+            .vertices
+            .iter()
+            .map(|&p| w.transform_point3(p))
+            .collect();
+        assert!(same_points(&live, &want), "{k} in the preview");
+    }
+}
+
+#[test]
+fn keep_copies_in_place_saves_and_is_for_the_source_only() {
+    let (mut f, inst) = instanced();
+    let plain = persistence::encode(&f.e.scene).unwrap();
+    assert!(!String::from_utf8_lossy(&plain).contains("keep_copies_in_place"));
+    let steps = f.e.history.undo.len();
+    let line = format!("item.channel keepCopiesInPlace true item:{inst}");
+    assert!(run(&mut f.e, &line).is_err(), "an instance has no such row");
+    assert_eq!(f.e.history.undo.len(), steps);
+    keep_copies(&mut f);
+    assert_eq!(f.e.history.undo.len(), steps + 1, "one undo step");
+    let bytes = persistence::encode(&f.e.scene).unwrap();
+    let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let feature = scene_features::version_of("instance_centers").unwrap();
+    assert!(doc["version"].as_u64().unwrap() >= u64::from(feature));
+    let opened = persistence::decode(&bytes).unwrap();
+    assert!(opened.item(f.source).unwrap().common.keep_copies_in_place);
+}
+
 #[test]
 fn center_to_bounds_moves_a_source_and_keeps_its_instances() {
     let (mut f, inst) = instanced();
+    keep_copies(&mut f);
     let child = locator(&mut f.e, AddItemKind::Locator);
     f.e.scene.set_parent(child, Some(inst), false).unwrap();
     let child_was = world(&f.e, child);
@@ -329,6 +453,7 @@ fn center_to_bounds_moves_a_source_and_keeps_its_instances() {
 #[test]
 fn center_to_pivot_keeps_the_instances_of_a_source() {
     let (mut f, inst) = instanced();
+    keep_copies(&mut f);
     select(&mut f.e, &[f.source]);
     run(&mut f.e, "operandi.pivot.toBounds side:bottom").unwrap();
     let inst_was = world_points(&f.e, inst);
