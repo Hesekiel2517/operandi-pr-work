@@ -917,14 +917,12 @@ fn other_rule_rows(
 }
 
 pub(crate) const ADD_OPERATOR: &str = "add-operator";
-/// Add Operator's top folders with steps in them (AB-01).
-pub(crate) const MESH_OPERATIONS: &str = "Mesh Operations";
-pub(crate) const DEFORMERS: &str = "Deformers";
 
 /// Add Operator's contents (AB §5): every op type in its folder under
-/// Mesh Operations, and the deformers in a top folder of their own. Unbuilt ops aren't in the table, and folders without
-/// ops don't show (AB-41).
+/// Mesh Operations, and the deformers in a top folder of their own. Unbuilt
+/// ops aren't in the table, and folders without ops don't show (AB-41).
 pub(crate) fn operator_catalog() -> crate::add_browser::Catalog {
+    use crate::add_browser::{DEFORMERS, MESH_OPERATIONS};
     let mut entries = Vec::new();
     // MSF-01: the stack-wide Falloff step is retired (Tool Chain instead).
     for d in op_defs()

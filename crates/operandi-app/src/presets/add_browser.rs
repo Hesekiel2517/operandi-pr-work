@@ -19,6 +19,10 @@ use crate::unavailable::Gate;
 use eframe::egui::{self, Id, Pos2, Rect, Sense, Ui, vec2};
 use std::collections::BTreeSet;
 
+/// Add Operator's top folders (AB-01).
+pub(crate) const MESH_OPERATIONS: &str = "Mesh Operations";
+pub(crate) const DEFORMERS: &str = "Deformers";
+
 /// One thing the browser can add.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Entry {
@@ -732,7 +736,6 @@ fn entry_icon(e: &Entry) -> crate::icons::Icon {
 
 /// Mesh operations and deformers wear the Mesh Stack's icon colours.
 fn is_operation(e: &Entry) -> bool {
-    use crate::mesh_stack_ui::{DEFORMERS, MESH_OPERATIONS};
     e.folder
         .first()
         .is_some_and(|f| f == MESH_OPERATIONS || f == DEFORMERS)
