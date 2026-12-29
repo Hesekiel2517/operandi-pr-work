@@ -13,9 +13,9 @@ RAC-15, RAC-17).
   points. Operandi uses the first run, as before. Polygons follow RAC-14.
 - **RAC-Q03 (open).** RAC-06 measured a sideways drag in empty space, which
   changes only Radius. Up and down still turns Start Angle (PF-04).
-- **RAC-Q04 (not built yet).** RAC-16: with several patches a new Radius
-  changes every circle by the same amount. Operandi gives them all the same
-  Radius, as before.
+- **RAC-Q04 (built 2026-12-28, RAC-16, RAC-22).** With several patches a new
+  Radius changes every circle by the same amount. Operandi does the same for
+  several edge loops or groups of points, which weren't measured.
 - **RAC-Q05 (open).** What the center does in Arc and N-Sided. It moves only the
   handles there, as before.
 - **RAC-Q06 (answered 2026-12-28, RAC-19 to RAC-22).** The gizmo's small arrows
@@ -26,3 +26,6 @@ RAC-15, RAC-17).
 - **RAC-Q08 (open).** What the points inside a patch do when its center moves.
   Our own choice: they move along with the circle. One reading hints that
   Modo leaves at least one of them behind after a big move.
+- **RAC-Q09 (open).** A circle smaller than the lead's, when Radius goes down by
+  more than its own size. Operandi stops it at 0.1 mm (`deform_finish.rs`
+  `SharedRadius`).

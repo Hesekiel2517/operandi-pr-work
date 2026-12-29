@@ -31,7 +31,7 @@ an edge or point loop directly, use the tool in the **Deform** tab.
 |---|---|---|
 | **Mode** | **Circle**, **Arc** or **N-Sided** (a regular polygon). | Circle |
 | **Sides**, **Rotate** | **N-Sided**: how many sides, and how far it is turned. | 5, 0° |
-| **Radius** | The circle's radius; 0 fits it to the selection. | 0 m |
+| **Radius** | The circle's radius; 0 fits it to the selection. With several separate patches it is the size of the one with the lowest polygon number, and the others grow or shrink by the same amount (**Circle** only). | 0 m |
 | **Start Angle**, **Central Angle** | Where the shape starts, and how far an **Arc** goes round. | 0°, 360° |
 | **Weight** | How far points move toward the shape: 100% all the way. | 100% |
 | **Smoothing Iterations** | How many smoothing passes run on the points inside a polygon selection. With **Flatten** off, low values keep more of the bulge and 0 leaves the inside points in place. | 50 |

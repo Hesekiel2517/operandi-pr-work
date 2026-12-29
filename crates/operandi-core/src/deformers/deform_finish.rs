@@ -783,6 +783,52 @@ fn moved_lead(
     Ok(Some(MovedLead { run, offset, inner }))
 }
 
+/// How Radius works with several circles (RAC-16, RAC-22): the lead patch
+/// gets it, and every other circle changes by the same amount from its own
+/// measured size.
+struct SharedRadius {
+    /// The lead patch's run in `runs`.
+    run: usize,
+    /// Radius less the lead's measured radius.
+    amount: f64,
+}
+impl SharedRadius {
+    /// Nothing to share with one circle, or while Radius is measured. Only
+    /// Circle mode is measured; Arc and N-Sided keep one Radius for all
+    /// (RAC-Q05).
+    fn of(mesh: &Mesh, s: &crate::Selection, runs: &[Run], o: &RadialAlignOptions) -> Option<Self> {
+        if runs.len() < 2 || o.radius <= 0. || o.mode != RadialMode::Circle {
+            return None;
+        }
+        Some(Self {
+            run: lead_run(mesh, s, runs).0,
+            amount: o.radius - radial_measured_radius(mesh, s)?,
+        })
+    }
+
+    /// `o` for run `index`, whose points are `points`.
+    fn options(
+        &self,
+        index: usize,
+        points: &[DVec3],
+        o: &RadialAlignOptions,
+    ) -> RadialAlignOptions {
+        /// A smaller circle than the lead stops here (RAC-Q09): 0 would
+        /// mean "measure it".
+        const SMALLEST: f64 = 1e-4;
+        if index == self.run {
+            return *o;
+        }
+        let n = points.len() as f64;
+        let center = points.iter().sum::<DVec3>() / n;
+        let own = points.iter().map(|p| p.distance(center)).sum::<f64>() / n;
+        RadialAlignOptions {
+            radius: (own + self.amount).max(SMALLEST),
+            ..*o
+        }
+    }
+}
+
 /// Radial Align (DP-10..15): each run onto its own circle, arc or polygon.
 /// In Polygon mode `inner` points relax within the aligned border. Flatten
 /// projects them onto the plane first. `weights` (falloff) scale Weight per point.
@@ -793,19 +839,20 @@ pub fn radial_align_geometry(
     o: &RadialAlignOptions,
     weights: Option<&[f64]>,
 ) -> Result<Mesh> {
-    radial_align_moved(mesh, runs, inner, o, weights, None)
+    radial_align_moved(mesh, runs, inner, o, weights, (None, None))
 }
 
 /// `radial_align_geometry` with the lead patch's circle moved (RAC-07,
 /// RAC-15): the whole circle and the points inside it shift by the lead's
-/// offset, and the other patches stay.
+/// offset, and the other patches stay; and with Radius shared between
+/// several circles (RAC-16).
 fn radial_align_moved(
     mesh: &Mesh,
     runs: &[Run],
     inner: &[u32],
     o: &RadialAlignOptions,
     weights: Option<&[f64]>,
-    lead: Option<&MovedLead>,
+    (lead, shared): (Option<&MovedLead>, Option<&SharedRadius>),
 ) -> Result<Mesh> {
     o.validate()?;
     if runs.iter().all(|r| r.points.len() < 3) {
@@ -825,7 +872,8 @@ fn radial_align_moved(
             .iter()
             .map(|&v| mesh.vertices[v as usize])
             .collect();
-        let targets = radial_targets(&pos, run.closed, o);
+        let own = shared.map_or(*o, |s| s.options(index, &pos, o));
+        let targets = radial_targets(&pos, run.closed, &own);
         if plane.is_none() {
             let c = pos.iter().sum::<DVec3>() / pos.len() as f64;
             plane = Some((c, run_normal(&pos)));
@@ -1254,7 +1302,9 @@ pub fn tool_geometry(
             if tool == Tool::RadialAlign {
                 let lead = moved_lead(scene, &runs, &inner, p)?;
                 let o = &p.radial_align;
-                radial_align_moved(mesh, &runs, &inner, o, weights, lead.as_ref())
+                let shared = SharedRadius::of(mesh, &scene.selection, &runs, o);
+                let circles = (lead.as_ref(), shared.as_ref());
+                radial_align_moved(mesh, &runs, &inner, o, weights, circles)
             } else {
                 linear_align_geometry(mesh, &runs, &p.linear_align, weights)
             }

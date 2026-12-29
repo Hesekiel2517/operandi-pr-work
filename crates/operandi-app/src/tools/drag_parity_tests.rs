@@ -792,3 +792,21 @@ fn radial_align_center_drag_moves_the_circle() {
     let moved = handle(&rig, 104).2 - edge;
     assert!((moved - vec2(40., -25.)).length() < 0.5, "{moved:?}");
 }
+
+/// RAC-02, RAC-09: the first click aligns each patch to its own size, as
+/// the tool measures it; it doesn't give them all the lead patch's Radius.
+#[test]
+fn radial_align_click_keeps_each_patchs_size() {
+    let mut rig = Rig::new(Mode::Polygon);
+    // The grid's bottom row, and one polygon of the top row.
+    rig.a.editor.scene.selection.faces = vec![0, 1, 2, 7].into();
+    rig.activate(Tool::RadialAlign);
+    let corner = rig.corner();
+    rig.drag(corner, Vec2::ZERO);
+    let v = rig.a.editor.scene.active().unwrap().mesh.vertices.clone();
+    let c = DVec3::new(1.5, 2.5, 0.);
+    for i in [9, 10, 13, 14] {
+        let r = v[i].distance(c);
+        assert!((r - 0.5f64.sqrt()).abs() < 1e-9, "point {i}: {r}");
+    }
+}
