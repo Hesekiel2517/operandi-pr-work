@@ -4,7 +4,8 @@
 //! and `axis_slice`; every change goes through `Command::Preview`, so a
 //! press-to-release is one tweak and Drop records one step (PS-16, AX-14).
 use crate::*;
-use operandi_core::{PrimitiveShape, ShapePlace};
+use operandi_core::primitive_slice_handles::{MIN_HALF_SIZE, ShapeHandle};
+use operandi_core::{PrimitiveShape, PrimitiveSlice, ShapePlace};
 use slice_view::GRAB;
 
 /// Screen points the pointer must move off a press before it counts as a
@@ -17,15 +18,23 @@ pub enum PathDrag {
     /// Pen or Curve Slice: point `index` follows the pointer on the plane;
     /// `start` is the press (a release where it began is a click).
     Point { index: usize, start: Pos2 },
-    /// Primitive Slice: sizing the shape from `anchor` (the press on the
-    /// face), from its centre or from a corner; `size` is the half size at
-    /// the press (Keep Aspect).
+    /// Primitive Slice: drawing the shape from `anchor` (the press on the
+    /// face), from its centre or from a corner.
     Shape {
         anchor: DVec3,
         start: Pos2,
         from_center: bool,
-        size: (f64, f64),
     },
+    /// Primitive Slice: one of the drawn shape's handles, from the shape as
+    /// it was at the press.
+    ShapeHandle {
+        handle: ShapeHandle,
+        start: Pos2,
+        base: Box<PrimitiveSlice>,
+    },
+    /// Primitive Slice: a press off the handles moved the drawn shape
+    /// there. More movement changes nothing (PSH-30).
+    ShapeMoved,
     /// Polygon Axis Slice: Offset follows the drag (AX-13): sideways moves
     /// world axis `right.0`, up/down moves `up.0` (each with its sign).
     Offset {
@@ -163,25 +172,7 @@ impl Operandi {
                 self.slice_publish(p);
                 Some(PathDrag::Point { index, start: pos })
             }
-            Tool::PrimitiveSlice => {
-                let Some((at, normal)) = self.path_slice_face_hit(pos, r) else {
-                    self.status = "Primitive Slice: click on a face of the mesh".into();
-                    return None;
-                };
-                let o = &mut p.slice.primitive_slice;
-                // A click moves the shape there; a drag sizes it (PS-41).
-                o.place = Some(ShapePlace::on(at, normal));
-                o.held = o.lazy_apply;
-                let size = o.half_size();
-                let from_center = mods.ctrl || o.edit_from_center;
-                self.slice_publish(p);
-                Some(PathDrag::Shape {
-                    anchor: at,
-                    start: pos,
-                    from_center,
-                    size,
-                })
-            }
+            Tool::PrimitiveSlice => self.primitive_slice_press(p, pos, r, mods),
             Tool::AxisSlice => {
                 // AXR-02/06/07: a press starts the tool. A plain click cuts
                 // at the remembered values; a drag carries on from the
@@ -209,6 +200,56 @@ impl Operandi {
             }
             _ => None,
         }
+    }
+
+    /// A press with Primitive Slice: the first one on a face starts drawing
+    /// the shape. After that it takes a handle, or moves the shape's middle
+    /// to the pointer (PSH-30).
+    fn primitive_slice_press(
+        &mut self,
+        mut p: Parameters,
+        pos: Pos2,
+        r: Rect,
+        mods: Modifiers,
+    ) -> Option<PathDrag> {
+        let o = &mut p.slice.primitive_slice;
+        if let Some(handle) = self.primitive_slice_handle_at(o, pos, r) {
+            return Some(PathDrag::ShapeHandle {
+                handle,
+                start: pos,
+                base: o.clone(),
+            });
+        }
+        let on_face = self.path_slice_face_hit(pos, r);
+        if let Some(place) = o.place {
+            // Off the mesh it slides in its own plane.
+            let place = match on_face {
+                Some((at, normal)) => ShapePlace::on(at, normal),
+                None => ShapePlace {
+                    center: self.ray_on_plane(pos, r, place.center, place.normal)?,
+                    ..place
+                },
+            };
+            o.place = Some(place);
+            o.held = o.lazy_apply;
+            self.slice_publish(p);
+            return Some(PathDrag::ShapeMoved);
+        }
+        let Some((anchor, normal)) = on_face else {
+            self.status = "Primitive Slice: click on a face of the mesh".into();
+            return None;
+        };
+        o.place = Some(ShapePlace::on(anchor, normal));
+        o.held = o.lazy_apply;
+        // PSH-12: a circle is always drawn from its middle.
+        let circle = o.shape == PrimitiveShape::Circle;
+        let from_center = mods.ctrl || o.edit_from_center || circle;
+        self.slice_publish(p);
+        Some(PathDrag::Shape {
+            anchor,
+            start: pos,
+            from_center,
+        })
     }
 
     /// The point and world normal of the face under `pos` on the active
@@ -258,6 +299,19 @@ impl Operandi {
         };
         let _ = mods;
         match *drag {
+            PathDrag::ShapeMoved => return,
+            PathDrag::ShapeHandle {
+                handle,
+                start,
+                ref base,
+            } => {
+                let Some(mut o) = self.primitive_slice_handle_drag(base, handle, start, pos, r)
+                else {
+                    return;
+                };
+                o.held = o.lazy_apply;
+                *p.slice.primitive_slice = o;
+            }
             PathDrag::Point { index, start } => {
                 let normal = self.path_slice_plane(&p, tool);
                 let Some(at) = self.work_point_along(pos, r, normal, self.workplane_center())
@@ -289,7 +343,6 @@ impl Operandi {
                 anchor,
                 start,
                 from_center,
-                size,
             } => {
                 if pos.distance(start) < 3. {
                     return;
@@ -310,27 +363,20 @@ impl Operandi {
                     if dx < 0. { -1. } else { 1. },
                     if dy < 0. { -1. } else { 1. },
                 );
-                let minimum = 1e-4;
                 let (mut hx, mut hy) = if from_center {
                     (dx.abs(), dy.abs())
                 } else {
                     (dx.abs() / 2., dy.abs() / 2.)
                 };
                 if o.shape == PrimitiveShape::Circle {
-                    let radius = if from_center {
-                        (dx * dx + dy * dy).sqrt()
-                    } else {
-                        hx.max(hy)
-                    };
-                    (hx, hy) = (radius, radius);
-                    o.radius = radius.max(minimum);
+                    o.radius = dx.hypot(dy).max(MIN_HALF_SIZE);
                 } else {
-                    if o.keep_aspect && size.0 > 0. && size.1 > 0. {
-                        let scale = (hx / size.0).max(hy / size.1);
-                        (hx, hy) = (size.0 * scale, size.1 * scale);
+                    if o.edit_from_center {
+                        // PSH-11: always square or round.
+                        (hx, hy) = (hx.max(hy), hx.max(hy));
                     }
-                    o.half_x = hx.max(minimum);
-                    o.half_y = hy.max(minimum);
+                    o.half_x = hx.max(MIN_HALF_SIZE);
+                    o.half_y = hy.max(MIN_HALF_SIZE);
                 }
                 let center = if from_center {
                     anchor
@@ -362,7 +408,11 @@ impl Operandi {
 
     /// The drag ended: Lazy Apply cuts now.
     pub(crate) fn path_slice_release(&mut self, drag: &PathDrag) {
-        if matches!(drag, PathDrag::Shape { .. })
+        let shape = matches!(
+            drag,
+            PathDrag::Shape { .. } | PathDrag::ShapeHandle { .. } | PathDrag::ShapeMoved
+        );
+        if shape
             && let Some(mut p) = self.slice_params()
             && p.slice.primitive_slice.held
         {
@@ -455,11 +505,7 @@ impl Operandi {
                 for path in o.paths() {
                     self.polyline(painter, r, &path.points, true, Stroke::new(width, bar));
                 }
-                if let Some(place) = o.place
-                    && let Some((q, _)) = self.camera.project(place.center, r)
-                {
-                    painter.circle_filled(q, 4., point);
-                }
+                self.draw_primitive_slice_handles(painter, r, o);
             }
             Tool::AxisSlice => {
                 let o = &p.slice.axis_slice;

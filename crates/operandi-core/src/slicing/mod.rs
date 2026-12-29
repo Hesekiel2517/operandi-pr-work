@@ -18,6 +18,7 @@ pub mod multi_slice;
 pub mod path_slice;
 pub mod point_loop;
 pub(crate) mod polygon_slice_apply;
+pub mod primitive_slice_handles;
 pub mod section_fill;
 mod selected_cone_cut;
 pub mod slice;
