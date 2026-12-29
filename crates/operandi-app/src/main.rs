@@ -1429,10 +1429,10 @@ fn prepare_data_folder(paths: &app_environment::AppPaths) {
     let _ = std::fs::create_dir_all(paths.data_root());
     crate::controls::colour_presets::set_folder(paths.presets().join("Colors"));
 }
-/// Input devices that start with the window: #1144's own orbit, pan and
-/// zoom pointers, and pen pressure under X11 (pen_x11.rs).
+/// Input devices that start with the window: Operandi's own pointers
+/// (navigation, #1144, and the selection modes), and pen pressure under X11 (pen_x11.rs).
 fn install_input_devices() {
-    crate::input_devices::nav_pointer::install();
+    crate::input_devices::pointer_art::install();
     #[cfg(target_os = "linux")]
     crate::input_devices::pen_x11::start();
 }

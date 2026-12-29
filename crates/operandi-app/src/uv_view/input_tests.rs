@@ -570,3 +570,39 @@ fn uv_box_transform_counts_whole_turns() {
     let angle = live.params.uv_box.angle;
     assert!((angle + 810.).abs() < 0.1, "{angle}");
 }
+
+/// MPT-14: a UV view shows the selection mode's pointer, the arrow in Items
+/// and with a tool on.
+#[test]
+fn a_uv_view_shows_the_selection_modes_pointer() {
+    use eframe::egui::CursorIcon;
+    let mut app = UvInput::new().app;
+    let ctx = Context::default();
+    let icon = |app: &mut Operandi| {
+        let mut shown = CursorIcon::Default;
+        for _ in 0..2 {
+            let raw = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(640., 480.))),
+                events: vec![Event::PointerMoved(pos2(320., 300.))],
+                ..Default::default()
+            };
+            let out = ctx.run(raw, |ctx| {
+                CentralPanel::default().show(ctx, |ui| app.uv_view_ui(ui, 1, true));
+            });
+            shown = out.platform_output.cursor_icon;
+        }
+        shown
+    };
+    for (mode, expected) in [
+        (Mode::Vertex, CursorIcon::Crosshair),
+        (Mode::Edge, CursorIcon::Crosshair),
+        (Mode::Polygon, CursorIcon::Crosshair),
+        (Mode::Item, CursorIcon::Default),
+    ] {
+        app.run(Command::Mode(mode));
+        assert_eq!(icon(&mut app), expected, "{mode:?}");
+    }
+    app.run(Command::Mode(Mode::Polygon));
+    app.execute("Move");
+    assert_eq!(icon(&mut app), CursorIcon::Default, "a tool on");
+}
