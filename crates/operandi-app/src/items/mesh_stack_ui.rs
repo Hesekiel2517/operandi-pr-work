@@ -1899,7 +1899,6 @@ impl Operandi {
             // MSS-95: a selection row picked on its own.
             if let Some((r, n)) = self.picked_row_alone() {
                 self.selection_row_tab(ui, r, n);
-                self.add_selection_browser(ui.ctx());
             }
             return;
         };
@@ -1914,8 +1913,6 @@ impl Operandi {
             let evaluated = self.editor.stack_result(item.id);
             self.mesh_op_properties(ui, &item, evaluated.as_ref());
         }
-        // MSS-20: the Add Selection browser, from the list or the op's tab.
-        self.add_selection_browser(ui.ctx());
     }
 
     /// The selected op's Properties (MO-19). A drag is one undo step.
