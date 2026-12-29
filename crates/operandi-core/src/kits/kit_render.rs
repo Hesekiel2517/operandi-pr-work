@@ -75,6 +75,30 @@ pub struct RendererSetting {
     #[serde(rename = "type")]
     pub kind: SettingKind,
     pub default: SettingValue,
+    /// Optional presentation of this float and the next two as linear RGB.
+    #[serde(
+        default,
+        deserialize_with = "color_hint",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub color: Option<ColorHint>,
+}
+
+/// On the red setting, identify the green and blue settings by key.
+/// The three values still travel independently in commands, scenes and snapshots.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ColorHint {
+    pub label: String,
+    pub green: String,
+    pub blue: String,
+}
+
+// A malformed presentation hint must never hide a working number field.
+fn color_hint<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<ColorHint>, D::Error> {
+    let value: serde_json::Value = serde::Deserialize::deserialize(d)?;
+    Ok(serde_json::from_value(value).ok())
 }
 
 impl RendererSetting {
