@@ -344,10 +344,15 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   the tool; a Tool Properties panel that opens by itself for it waits for
   the release. A toolbox that was open already is left alone. Key Toggles
   off turns the hold off. (the maintainer, 2026-12-25.)
-  **Preferences > Input > Keys > Space Bar** can make the tap **Drop Tool
-  and Change Mode** instead: it drops the tool that is on, or with none on
-  goes to the next component mode. Shift+Space then drops a tool first
-  too. Off by default; the hold stays the same.
+  The Input Map is the only place that says what the tap does. **Select
+  Next Mode**, on whatever key, drops the tool that is on, or with none on
+  goes to the next component mode; with it on Space, Shift+Space drops a
+  tool first too. The one-time offer puts it on Space and moves Mini
+  Properties to **Q** (from Drop), or to Select Next Mode's old key when Q
+  runs something else. The hold stays on Space when Mini Properties moves;
+  another command put on Space acts on the press and has no hold.
+  (the maintainer, 2026-12-29; replaces the Space Bar preference of
+  2026-12-28.)
   (the maintainer, 2026-12-24; replaces the separate short-list popover at the
   pointer of 2026-11-10 and 2026-11-24, whose code is kept, switched off.)
   Its background is slightly see-through (95% solid, on top of Popup

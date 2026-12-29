@@ -140,7 +140,8 @@ opens beside the pointer after a moment; it closes when you let go.
 Click a tool while you hold Space to start it. Click the circle at the top
 right before you let go to keep the toolbox open. If you turn off **Key
 Toggles** (**Edit > Preferences… > Input > Keys**), holding Space does
-nothing extra.
+nothing extra. If you put another command on Space in the Input Map (other
+than **Mini Properties** or **Select Next Mode**), Space runs that instead.
 
 To open it with a key of its own, so it stays until you close it, give
 `operandi.panel.popover panel:form.toolbox.dynamic` a key in **Edit > Input

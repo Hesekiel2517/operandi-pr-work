@@ -1,10 +1,20 @@
-//! Preferences > Input > Keys > Space Bar: Drop Tool and Change Mode
-//! (space_tap.rs, issue #2653).
-use super::{space_mode_keys, space_tap::SpaceTap};
+//! A tap of Space: Mini Properties, or Select Next Mode when the Input Map
+//! has that there (space_tap.rs, issue #2653).
+use super::space_mode_keys::{self, SpaceAnswer};
+use super::space_tap::SpaceTap;
 use crate::tests::{box_app, draw};
 use crate::*;
 
 const SIZE: Vec2 = vec2(1440., 900.);
+
+/// What the Input Map has on Space.
+#[derive(Clone, Copy, PartialEq)]
+enum On {
+    /// The factory keys.
+    MiniProperties,
+    /// After "Use Space for Modes".
+    NextMode,
+}
 
 struct Rig {
     a: Operandi,
@@ -13,12 +23,14 @@ struct Rig {
 
 impl Rig {
     /// Polygon mode with one face selected, no tool on.
-    fn new(tap: SpaceTap) -> Self {
+    fn new(space: On) -> Self {
         let ctx = Context::default();
         theme::install(&ctx);
         let mut a = box_app();
         a.input_preferences.space_offered = true;
-        a.input_preferences.space_tap = tap;
+        if space == On::NextMode {
+            a.answer_space_offer(SpaceAnswer::SelectionModes);
+        }
         a.run(Command::Mode(Mode::Polygon));
         a.editor.scene.selection.faces = vec![0].into();
         let mut r = Self { a, ctx };
@@ -60,20 +72,18 @@ impl Rig {
 
 #[test]
 fn by_default_a_tap_is_mini_properties() {
-    assert_eq!(
-        preferences::InputPreferences::default().space_tap,
-        SpaceTap::MiniProperties
-    );
-    let mut r = Rig::new(SpaceTap::default());
+    let mut r = Rig::new(On::MiniProperties);
     r.a.activate(Tool::Move);
     r.tap();
     assert!(r.a.tool_is_active());
     assert_eq!(r.mode(), Mode::Polygon);
 }
 
+/// Also the Discord report of 2026-12-29: after "Use Space for Modes",
+/// Space with a tool on in Polygons landed in Vertices.
 #[test]
 fn with_a_tool_on_a_tap_only_drops_it() {
-    let mut r = Rig::new(SpaceTap::DropAndNextMode);
+    let mut r = Rig::new(On::NextMode);
     r.a.activate(Tool::Move);
     r.frame(vec![]);
     r.tap();
@@ -87,7 +97,7 @@ fn with_a_tool_on_a_tap_only_drops_it() {
 
 #[test]
 fn a_tap_keeps_the_dropped_tools_edit_as_one_undo_step() {
-    let mut r = Rig::new(SpaceTap::DropAndNextMode);
+    let mut r = Rig::new(On::NextMode);
     let before = r.a.editor.history.undo.len();
     r.a.activate(Tool::Bevel);
     r.a.run(Command::Preview(Parameters {
@@ -102,7 +112,7 @@ fn a_tap_keeps_the_dropped_tools_edit_as_one_undo_step() {
 
 #[test]
 fn with_no_tool_taps_go_round_the_three_modes() {
-    let mut r = Rig::new(SpaceTap::DropAndNextMode);
+    let mut r = Rig::new(On::NextMode);
     for mode in [Mode::Vertex, Mode::Edge, Mode::Polygon, Mode::Vertex] {
         r.tap();
         assert_eq!(r.mode(), mode);
@@ -112,7 +122,7 @@ fn with_no_tool_taps_go_round_the_three_modes() {
 
 #[test]
 fn in_items_a_tap_drops_the_tool_then_goes_to_vertices() {
-    let mut r = Rig::new(SpaceTap::DropAndNextMode);
+    let mut r = Rig::new(On::NextMode);
     r.a.run(Command::Mode(Mode::Item));
     r.a.activate(Tool::Move);
     r.tap();
@@ -124,7 +134,7 @@ fn in_items_a_tap_drops_the_tool_then_goes_to_vertices() {
 
 #[test]
 fn shift_space_drops_the_tool_before_it_changes_mode() {
-    let mut r = Rig::new(SpaceTap::DropAndNextMode);
+    let mut r = Rig::new(On::NextMode);
     r.a.activate(Tool::Move);
     r.press(Modifiers::SHIFT);
     assert!(!r.a.tool_is_active(), "{}", r.a.status);
@@ -134,10 +144,10 @@ fn shift_space_drops_the_tool_before_it_changes_mode() {
     r.press(Modifiers::SHIFT);
     assert_eq!(r.mode(), Mode::Polygon);
 
-    let mut r = Rig::new(SpaceTap::MiniProperties);
+    let mut r = Rig::new(On::MiniProperties);
     r.a.activate(Tool::Move);
     r.press(Modifiers::SHIFT);
-    assert_eq!(r.mode(), Mode::Item, "without the option, as before");
+    assert_eq!(r.mode(), Mode::Item, "with the factory keys, as before");
 }
 
 #[test]
@@ -160,7 +170,7 @@ fn every_kind_of_tool_drops_first() {
         }),
     ];
     for (name, start) in kinds {
-        let mut r = Rig::new(SpaceTap::DropAndNextMode);
+        let mut r = Rig::new(On::NextMode);
         start(&mut r.a);
         r.frame(vec![]);
         let on = |a: &Operandi| a.tool_is_active() || a.vertex_weld;
@@ -172,30 +182,13 @@ fn every_kind_of_tool_drops_first() {
     }
 }
 
-/// Discord, 2026-12-29: after "Use Space for Modes" swapped the keys, Space
-/// with a tool on in Polygons dropped it and landed in Vertices.
-#[test]
-fn select_next_mode_on_space_only_drops_the_tool() {
-    let mut r = Rig::new(SpaceTap::MiniProperties);
-    r.a.answer_space_offer(space_mode_keys::SpaceAnswer::SelectionModes);
-    assert_eq!(r.a.bindings[space_mode_keys::NEXT_MODE_ACTION], "Space");
-    r.a.activate(Tool::Move);
-    r.frame(vec![]);
-    r.tap();
-    assert!(!r.a.tool_is_active(), "{}", r.a.status);
-    assert_eq!(r.mode(), Mode::Polygon, "the mode stays");
-    assert_eq!(r.faces(), [0], "so does the selection");
-    r.tap();
-    assert_eq!(r.mode(), Mode::Vertex, "the next tap changes it");
-}
-
 /// Drop put on Space by hand, with Mini Properties moved off it: alone it
 /// never changes the mode, and beside Select Next Mode it wins while a
 /// tool is on.
 #[test]
 fn drop_on_space_keeps_the_mode() {
     for next_mode in ["", "Space"] {
-        let mut r = Rig::new(SpaceTap::MiniProperties);
+        let mut r = Rig::new(On::MiniProperties);
         for (action, chord) in [
             ("Drop", "Space"),
             (mini_properties::ACTION, ""),
@@ -214,7 +207,7 @@ fn drop_on_space_keeps_the_mode() {
 
 #[test]
 fn dimensions_alone_does_not_stop_the_round() {
-    let mut r = Rig::new(SpaceTap::DropAndNextMode);
+    let mut r = Rig::new(On::NextMode);
     r.a.toggle_dimensions();
     r.tap();
     assert_eq!(r.mode(), Mode::Vertex);
@@ -222,13 +215,32 @@ fn dimensions_alone_does_not_stop_the_round() {
 }
 
 #[test]
-fn files_from_before_it_load_mini_properties() {
+fn q_shows_mini_properties_after_the_swap() {
+    let mut r = Rig::new(On::NextMode);
+    let q = |pressed| Event::Key {
+        key: Key::Q,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    r.a.activate(Tool::Move);
+    r.frame(vec![]);
+    let shown = r.a.floating_props_shown();
+    r.frame(vec![q(true)]);
+    r.frame(vec![q(false)]);
+    assert_ne!(r.a.floating_props_shown(), shown);
+    assert!(r.a.tool_is_active(), "Q drops nothing now");
+}
+
+#[test]
+fn the_old_menus_choice_is_read_and_left_out_when_unset() {
     let old: preferences::InputPreferences =
         serde_json::from_str(r#"{"version":1,"navigation":"Maya"}"#).unwrap();
-    assert_eq!(old.space_tap, SpaceTap::MiniProperties);
-    let mut new = old;
-    new.space_tap = SpaceTap::DropAndNextMode;
-    let text = serde_json::to_string(&new).unwrap();
-    let back: preferences::InputPreferences = serde_json::from_str(&text).unwrap();
-    assert_eq!(back, new);
+    assert!(old.space_tap.is_unset());
+    assert!(!serde_json::to_string(&old).unwrap().contains("space_tap"));
+    let chosen: preferences::InputPreferences =
+        serde_json::from_str(r#"{"version":1,"navigation":"Maya","space_tap":"DropAndNextMode"}"#)
+            .unwrap();
+    assert_eq!(chosen.space_tap, SpaceTap::DropAndNextMode);
 }
