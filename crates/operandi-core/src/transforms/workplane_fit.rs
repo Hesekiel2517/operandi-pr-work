@@ -9,9 +9,7 @@
 //!   (Z along it, the normal as near world up as it can be: provisional,
 //!   WP-Q3); three give their triangle with the centre on the first; four
 //!   or more give their best-fit plane through their middle.
-//! - Edges (WP-26): one edge is its two ends with the centre at its middle;
-//!   two edges sharing a corner are their three points with the centre on
-//!   that corner; otherwise their end points, centre in the middle.
+//! - Edges (WPE-1..9): `workplane_edge_fit`.
 //! - Nothing selected in a component mode (WP-27, WP-42c): the visible
 //!   polygons of the active meshes together, as several polygons. Item mode (WP-28): the first selected item's
 //!   position and axes (several items: provisional, WP-Q5); with none
@@ -21,6 +19,7 @@
 //! major plane facing the view (`view_plane`, provisional, WP-Q4). Which way
 //! a plane fitted to points faces: the way the polygons around the selection
 //! do, else toward the positive world axes.
+use super::workplane_edge_fit::fit_edges;
 use super::workplane_mesh_fit::MeshFit;
 use crate::workplane_frame::{TINY, frame_from, major_frame};
 use crate::{Item, Mesh, Mode, Scene, Workplane};
@@ -87,13 +86,13 @@ pub fn nearest_major_plane(normal: DVec3) -> u8 {
 /// The active mesh with the matrices that take its points and normals to
 /// the world.
 #[derive(Clone, Copy)]
-struct Placed<'a> {
-    mesh: &'a Mesh,
+pub(super) struct Placed<'a> {
+    pub(super) mesh: &'a Mesh,
     world: DMat4,
     normals: DMat3,
 }
 impl Placed<'_> {
-    fn point(&self, v: u32) -> Option<DVec3> {
+    pub(super) fn point(&self, v: u32) -> Option<DVec3> {
         let p = self.mesh.vertices.get(v as usize)?;
         Some(self.world.transform_point3(*p))
     }
@@ -102,7 +101,7 @@ impl Placed<'_> {
     }
     /// Polygon `f`'s unit normal in the world (inverse transpose, so a
     /// stretched item keeps its faces' true facing).
-    fn normal(&self, f: u32) -> DVec3 {
+    pub(super) fn normal(&self, f: u32) -> DVec3 {
         (self.normals * self.mesh.normal(f as usize)).normalize_or_zero()
     }
     fn center(&self, f: u32) -> DVec3 {
@@ -283,7 +282,7 @@ fn fit_together(
 }
 
 /// Polygon `f`'s edges as it goes round, the closing one last.
-fn corner_pairs(mesh: &Mesh, f: u32) -> impl Iterator<Item = (u32, u32)> + '_ {
+pub(super) fn corner_pairs(mesh: &Mesh, f: u32) -> impl Iterator<Item = (u32, u32)> + '_ {
     let corners = &mesh.faces[f as usize].vertices;
     let next = corners.iter().cycle().skip(1);
     corners.iter().copied().zip(next.copied())
@@ -302,35 +301,6 @@ fn edges_between(mesh: &Mesh, faces: &[u32]) -> crate::fxhash::FxHashSet<(u32, u
         }
     }
     shared
-}
-
-/// WP-26: edges as their end points.
-fn fit_edges(placed: &Placed, edges: &[(u32, u32)], fallback: DMat3) -> Option<(DVec3, DMat3)> {
-    match edges {
-        [] => None,
-        [(a, b)] => {
-            let (pa, pb) = (placed.point(*a)?, placed.point(*b)?);
-            Some(((pa + pb) / 2., line_frame(pb - pa)?))
-        }
-        [(a, b), (c, d)] if [a, b].contains(&c) || [a, b].contains(&d) => {
-            // The shared corner first: the centre lands on it.
-            let shared = if [a, b].contains(&c) { *c } else { *d };
-            let mut points = vec![shared];
-            points.extend(
-                unique([*a, *b, *c, *d])
-                    .into_iter()
-                    .filter(|&v| v != shared),
-            );
-            fit_points(placed, &points, fallback, fallback)
-        }
-        _ => {
-            let points = unique(edges.iter().flat_map(|&(a, b)| [a, b]));
-            let world: Vec<DVec3> = points.iter().filter_map(|&v| placed.point(v)).collect();
-            let center = world.iter().sum::<DVec3>() / world.len().max(1) as f64;
-            let (_, frame) = fit_points(placed, &points, fallback, fallback)?;
-            Some((center, frame))
-        }
-    }
 }
 
 /// WP-22..25: points in the order they were selected. `current` is the
@@ -383,7 +353,7 @@ fn fit_item(scene: &Scene) -> Option<(DVec3, DMat3)> {
 
 /// Z along `line`, the normal as near world up as it can be (provisional,
 /// WP-Q3); for an upright line, the nearest of world Z and X.
-fn line_frame(line: DVec3) -> Option<DMat3> {
+pub(super) fn line_frame(line: DVec3) -> Option<DMat3> {
     let z = line.normalize_or_zero();
     if z.length_squared() < TINY {
         return None;
@@ -434,7 +404,7 @@ const JACOBI_SWEEPS: usize = 32;
 
 /// Eigenvalues and unit eigenvectors of a symmetric 3x3 matrix (Jacobi
 /// rotations). Vector `k` goes with value `k`.
-fn symmetric_eigen(mut a: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
+pub(super) fn symmetric_eigen(mut a: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
     let mut v = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
     for _ in 0..JACOBI_SWEEPS {
         let off = a[0][1].abs() + a[0][2].abs() + a[1][2].abs();
@@ -471,7 +441,7 @@ fn symmetric_eigen(mut a: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
 }
 
 /// `points` without repeats, first occurrence kept (selection order).
-fn unique(points: impl IntoIterator<Item = u32>) -> Vec<u32> {
+pub(super) fn unique(points: impl IntoIterator<Item = u32>) -> Vec<u32> {
     let mut seen = std::collections::BTreeSet::new();
     points.into_iter().filter(|v| seen.insert(*v)).collect()
 }

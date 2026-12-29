@@ -31,6 +31,11 @@ pub type SceneGraph = EvalGraph<Value>;
 
 /// Whether a channel's value can change with time.
 fn time_dependent(curve: &crate::anim_curve::Curve) -> bool {
+    if let Some(mix) = &curve.mix
+        && mix.curves().any(time_dependent)
+    {
+        return true;
+    }
     let Some(first) = curve.keys.first() else {
         return false;
     };

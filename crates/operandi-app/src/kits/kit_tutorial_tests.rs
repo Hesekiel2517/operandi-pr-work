@@ -7,6 +7,7 @@ use operandi_core::kit_panel;
 use operandi_python::kit_jobs;
 use serde_json::json;
 use std::path::{Path, PathBuf};
+use std::sync::MutexGuard;
 use std::time::{Duration, Instant};
 
 /// Long enough for a busy build machine to run a kit's few lines.
@@ -19,11 +20,18 @@ pub(super) fn temp(tag: &str) -> PathBuf {
     dir
 }
 
-/// Kits replace the process-wide kit tables: take turns (render_kit_tests).
-pub(super) fn kit_table_turn() -> std::sync::MutexGuard<'static, ()> {
-    crate::render_kit_tests::TABLE
+/// Kits replace the process-wide kit tables (render_kit_tests), and turning
+/// one on or off runs its Python, which has one thread: take turns. The
+/// tables first, then Python: two tests that take them in opposite orders
+/// wait for each other forever.
+pub(super) fn kit_table_and_python_turns() -> (MutexGuard<'static, ()>, MutexGuard<'static, ()>) {
+    let table = crate::render_kit_tests::TABLE
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(|e| e.into_inner());
+    let python = crate::python_ui_tests::TURN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    (table, python)
 }
 
 /// An app with one kit on, which turns the kit off when the test ends,
@@ -147,7 +155,7 @@ fn item<'a>(a: &'a Operandi, name: &str) -> &'a operandi_core::Item {
 
 #[test]
 fn key_light_adds_a_named_light_as_one_undo_step() {
-    let _turn = kit_table_turn();
+    let _turns = kit_table_and_python_turns();
     let mut a = app_with("key_light");
     let (items, undo) = (a.editor.scene.items.len(), a.editor.history.undo.len());
     set_value(&mut a, "key_light.light", "name", "Rim Light");
@@ -162,7 +170,7 @@ fn key_light_adds_a_named_light_as_one_undo_step() {
 
 #[test]
 fn line_up_spaces_the_selected_items_and_says_when_it_cant() {
-    let _turn = kit_table_turn();
+    let _turns = kit_table_and_python_turns();
     let mut a = app_with("line_up");
     a.execute("select.drop item");
     press(&mut a, "line_up.row", "Arrange");
@@ -197,7 +205,7 @@ fn line_up_spaces_the_selected_items_and_says_when_it_cant() {
 
 #[test]
 fn save_reminder_reports_unsaved_changes_without_an_undo_step() {
-    let _turn = kit_table_turn();
+    let _turns = kit_table_and_python_turns();
     let mut a = app_with("save_reminder");
     // Seen running, then stopped: on a slow machine a tick could come due
     // during this test and land in another one. The button does its job.
@@ -219,7 +227,7 @@ fn save_reminder_reports_unsaved_changes_without_an_undo_step() {
 
 #[test]
 fn turning_a_kit_off_ends_its_timers() {
-    let _turn = kit_table_turn();
+    let _turns = kit_table_and_python_turns();
     let mut a = app_with("save_reminder");
     assert_eq!(kit_timers(&mut a, "save_reminder", false), "1");
     a.execute("operandi.kit.disable id:save_reminder");
@@ -229,7 +237,7 @@ fn turning_a_kit_off_ends_its_timers() {
 
 #[test]
 fn spawn_points_writes_its_items_to_the_chosen_file() {
-    let _turn = kit_table_turn();
+    let _turns = kit_table_and_python_turns();
     let mut a = app_with("spawn_points");
     a.execute("item.create spawn_points.spawn");
     a.execute("item.name Start");
@@ -270,7 +278,7 @@ fn top(points: &[glam::DVec3]) -> f64 {
 
 #[test]
 fn mesh_toys_operations_run_in_the_mesh_stack() {
-    let _turn = kit_table_turn();
+    let _turns = kit_table_and_python_turns();
     let mut a = app_with("mesh_toys");
     a.execute("mesh.new name:Block");
     a.execute("meshop.create type:prim.cube.item");

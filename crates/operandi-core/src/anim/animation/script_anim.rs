@@ -107,8 +107,10 @@ fn change(scene: &Scene, id: u64, data: &Value) -> Result<Change> {
     let mut channels = Vec::new();
     if let Some(given) = map.get("channels") {
         let given = given.as_object().ok_or("channels is an object")?;
+        let keyable = animation::keyable_channels(scene, id);
         for (name, value) in given {
             let known = TRANSFORM_CHANNELS.contains(&name.as_str())
+                || keyable.contains(name)
                 || scene
                     .animation
                     .channels
@@ -175,7 +177,11 @@ impl Editor {
             for (name, channel) in change.channels {
                 let key = ChannelKey::new(id, &name);
                 match channel {
-                    Some(c) => {
+                    Some(mut c) => {
+                        // A script reads the active action layer's own keys
+                        // (AL-13), so it writes those too.
+                        let was = anim.channels.get(&key);
+                        c.curve.mix = was.and_then(|was| was.curve.mix.clone());
                         anim.channels.insert(key, c);
                     }
                     None => {
@@ -231,6 +237,28 @@ mod tests {
             anim_data(&e.scene, id).unwrap()["channels"]["pos.X"]["curve"]["keys"][1]["value"],
             2.0
         );
+    }
+
+    /// An item's own channels need no key first: a camera's f-stop takes
+    /// its curve, clears, and clears again.
+    #[test]
+    fn writes_channels_that_have_no_keys_yet() {
+        let mut e = Editor::default();
+        e.dispatch(crate::Command::NewCamera).unwrap();
+        let id = e.scene.selected_items()[0];
+        let curve = json!({"channels": {"fStop": {"rest": 4.0, "curve": {"keys": [
+            {"time": 0, "value": 2.8}]}}}});
+        let f_stop = |e: &Editor| animation::read(&e.scene, &ChannelKey::new(id, "fStop"));
+        e.set_anim_data(id, &curve).unwrap();
+        assert_eq!(f_stop(&e), Some(2.8));
+        let clear = json!({"channels": {"fStop": null}});
+        e.set_anim_data(id, &clear).unwrap();
+        e.set_anim_data(id, &clear).unwrap();
+        // Only the item's own channels, spelled as they are.
+        for name in ["fstop", "intensity", "nonsense"] {
+            let bad = json!({"channels": {name: null}});
+            assert!(e.set_anim_data(id, &bad).is_err(), "{name}");
+        }
     }
 
     #[test]

@@ -9,6 +9,7 @@ pub mod camera_light;
 pub mod camera_light_defaults;
 pub mod camera_props;
 pub mod cycles_extras;
+pub mod displaced_mesh;
 pub mod environment;
 pub(crate) mod environment_channels;
 pub mod global_illumination;

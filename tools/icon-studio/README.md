@@ -20,6 +20,15 @@ rendered through it) and `src/main.rs` (the `operandi-icon-studio` command:
 the Cycles renders, outline and contact sheet). The app ships only the
 finished PNGs.
 
+## Button badges
+
+`badge-unit` is a simplified `ruler`: the same slant with three big
+marks, in gold. It is drawn over a shape's icon while Control is held
+(`window_layout/button_badge.rs`), at 16 px, where the full ruler's marks
+blur away. Its ink border and marks are also a mask in `wires/badge-unit/`,
+which keeps them dark at that size. The Item badge
+reuses `item-list-mesh`.
+
 ## Gold & Ice
 
 The app ships the reviewed Gold & Ice PNGs for 740 registered icons.
@@ -57,6 +66,9 @@ match. The 32 px mask serves both 32 px and 16 px at 2×.
 Modified Utah Teapot (University of Utah), built from the patches in
 `crates/operandi-core/src/primitives/utah_teapot.patches` with a thicker
 spout, handle and knob so it reads at 16 px.
+
+`key-actor` is Key Actor in the Actors row: head and shoulders with an
+ivory key. It has no gold, because the button ignores the selection.
 
 Create → Draw uses the same satin studio. Tag new faces `Mesh Ice`, curve
 strokes `Curve Ice`, and control points `Ivory`. Both ice materials share a

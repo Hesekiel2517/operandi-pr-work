@@ -2,6 +2,7 @@
 //! from the crate root with `#[path]`; the root re-exports them, so
 //! `crate::<module>` paths still work.
 
+pub(crate) mod button_badge;
 pub(crate) mod button_variants;
 #[cfg(test)]
 pub(crate) mod button_variants_tests;
@@ -27,6 +28,8 @@ pub(crate) mod form_editor_copy_tests;
 pub(crate) mod form_editor_dynamic_tests;
 #[cfg(test)]
 pub(crate) mod form_editor_inline_tests;
+#[cfg(test)]
+pub(crate) mod form_editor_long_name_tests;
 #[cfg(test)]
 pub(crate) mod form_editor_pie_tests;
 #[cfg(test)]
@@ -92,6 +95,9 @@ mod popover_offset_tests;
 pub(crate) mod popover_size;
 #[cfg(test)]
 pub(crate) mod popover_size_tests;
+pub(crate) mod property_pages;
+#[cfg(test)]
+pub(crate) mod property_pages_tests;
 #[cfg(test)]
 pub(crate) mod reset_layout_dock_tests;
 pub(crate) mod selection_toggles;

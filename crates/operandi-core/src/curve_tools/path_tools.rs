@@ -1027,7 +1027,7 @@ struct SweepCaps {
 }
 
 /// Sweep UVs (measured, research path_curveextrude_*, ce_rect_*) into the
-/// "Texture" map, made if missing. Walls `first_new..` (k = 1..=last,
+/// Default Texture Map, made if missing. Walls `first_new..` (k = 1..=last,
 /// then one per boundary edge): U = step / steps, by step not distance;
 /// V = edge / edges round the outline, equal per side whatever its
 /// length, from the polygon's first point in winding order. Caps collapse
@@ -1059,7 +1059,7 @@ fn sweep_uvs(
     let corner_counts: Vec<usize> = out.faces.iter().map(|f| f.vertices.len()).collect();
     let map = out
         .uv_maps
-        .entry(SWEEP_UV_MAP.into())
+        .entry(crate::user_defaults::texture_map())
         .or_insert_with(|| corner_counts.iter().map(|&n| vec![None; n]).collect());
     for k in 1..=last {
         let (u0, u1) = ((k - 1) as f64 / last as f64, k as f64 / last as f64);

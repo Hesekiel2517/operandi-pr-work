@@ -669,6 +669,23 @@ impl Editor {
     ) -> Result<()> {
         self.require_idle()?;
         let before = self.selection_start.is_none().then(|| self.scene.clone());
+        self.pick_with_mirror(item, hit, replace, remove)?;
+        if let Some(before) = before
+            && self.scene != before
+        {
+            self.record_selection("Selection".into(), before);
+        }
+        Ok(())
+    }
+
+    /// The pick itself and its mirror, without an undo step.
+    pub(crate) fn pick_with_mirror(
+        &mut self,
+        item: u64,
+        hit: crate::Component,
+        replace: bool,
+        remove: bool,
+    ) -> Result<()> {
         let copies = self.scene.selection.take_uv_copies();
         self.scene.select_component(item, hit, replace, remove)?;
         // SYM-B2-10: with Symmetry on, a pick also selects the mirror
@@ -685,11 +702,6 @@ impl Editor {
             }
         }
         self.scene.selection.carry_uv_copies(copies, hit);
-        if let Some(before) = before
-            && self.scene != before
-        {
-            self.record_selection("Selection".into(), before);
-        }
         Ok(())
     }
 
@@ -745,6 +757,7 @@ impl Editor {
                     self.record("Symmetrize".into(), before);
                 }
             }
+            Command::SelectBetweenClick { item, hit } => self.select_between_click(item, hit)?,
             Command::SelectionFill { item, face } => {
                 self.require_idle()?;
                 let before = self.scene.clone();

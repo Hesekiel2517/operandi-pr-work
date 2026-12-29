@@ -3,6 +3,7 @@
 //! entry is greyed (`rigging/node_port_menu.rs`).
 
 use operandi_core::animation::ChannelKey;
+use operandi_core::stack_values;
 
 /// The two entries, in menu order: label, and whether it maps an input.
 pub(crate) const ENTRIES: [(&str, bool); 2] =
@@ -20,17 +21,32 @@ pub(crate) fn port_target(keys: &[ChannelKey]) -> Option<(u64, String)> {
     if mine.len() == 1 {
         return Some((first.item, first.channel.clone()));
     }
-    let group = |k: &ChannelKey| k.channel.split_once('.').map(|(g, _)| g.to_owned());
+    // A step value's parts (`op3.size.X`) group as `op3.size` (NG-288c).
+    let group = |k: &ChannelKey| {
+        let parts = if stack_values::split(&k.channel).is_some() {
+            k.channel.rsplit_once('.')
+        } else {
+            k.channel.split_once('.')
+        };
+        parts.map(|(g, _)| g.to_owned())
+    };
     let g = group(first)?;
     mine.iter()
         .all(|k| group(k).as_deref() == Some(g.as_str()))
         .then_some((first.item, g))
 }
 
-/// The `operandi.graph.map` line an entry runs.
+/// The `operandi.graph.map` line an entry runs: a Mesh Stack step's value
+/// (`op<id>.<key>`) maps on its step node, as the step's own + does
+/// (NG-288c, plan 4.11); any other channel on its item's rig node.
 pub(crate) fn map_line(item: u64, channel: &str, input: bool) -> String {
     let side = if input { "input" } else { "output" };
-    format!("operandi.graph.map node:item:{item} channel:{channel} as:{side}")
+    match stack_values::split(channel) {
+        Some((op, key)) => {
+            format!("operandi.graph.map level:stack:{item} node:op:{op} channel:{key} as:{side}")
+        }
+        None => format!("operandi.graph.map node:item:{item} channel:{channel} as:{side}"),
+    }
 }
 
 /// The line an entry runs for `keys`, if a node can map them.

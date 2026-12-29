@@ -3,13 +3,18 @@
 //! Generator** spreads points over a mesh's polygons
 //! (`surface_generator.rs`); a **Curve Generator** spaces them along a
 //! mesh's curves (`curve_generator.rs`); a **Stitch Generator** rests
-//! stitches on a second mesh along them (`stitch.rs`). The Instancer only reads their
+//! stitches on a second mesh along them (`stitch.rs`); an **Array
+//! Generator** lays them out as a grid, a circle or a line in its own space
+//! (`array_generator.rs`, Particles & Replicator concept step 2). The
+//! Instancer only reads their
 //! points (a `PointSet`), so one generator can feed several Instancers,
 //! and point operators (Push Apart) and particles chain in between.
 //!
-//! The points sit on the Source mesh's base mesh (not its Mesh Stack) and
-//! move with that mesh; the generator item's own transform doesn't move
-//! them.
+//! A Surface or Curve Generator's points sit on the Source mesh's base
+//! mesh (not its Mesh Stack), a Surface Generator's on the smooth surface
+//! of its subdivision polygons, and move with that mesh; the generator
+//! item's own transform doesn't move them. An Array Generator has no
+//! source: its own transform places its points.
 use super::point_set::PointSet;
 use crate::{Mesh, Result, Scene, Transform};
 use serde::{Deserialize, Serialize};
@@ -40,6 +45,9 @@ pub enum GeneratorKind {
     Curve,
     /// Along its curves or edges, resting on another mesh (stitch.rs).
     Stitch,
+    /// A grid, circle or line in the generator's own space
+    /// (array_generator.rs).
+    Array,
 }
 
 impl GeneratorKind {
@@ -49,6 +57,7 @@ impl GeneratorKind {
             GeneratorKind::Surface => "Surface Generator",
             GeneratorKind::Curve => "Curve Generator",
             GeneratorKind::Stitch => "Stitch Generator",
+            GeneratorKind::Array => "Array Generator",
         }
     }
 
@@ -58,6 +67,7 @@ impl GeneratorKind {
             GeneratorKind::Surface => "Align to Normal",
             // Stitches always follow their curve; the row isn't shown.
             GeneratorKind::Curve | GeneratorKind::Stitch => "Align to Curve",
+            GeneratorKind::Array => "Align to Circle",
         }
     }
 }
@@ -90,6 +100,9 @@ pub struct Generator {
     /// version 182.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stitch: Option<Box<super::stitch::Stitch>>,
+    /// An Array Generator's layout; `None` for the other kinds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub array: Option<super::array_generator::ArrayLayout>,
 }
 
 /// Max Points for settings saved before it existed: no limit.
@@ -112,6 +125,7 @@ impl Default for Generator {
             align: true,
             max_points: DEFAULT_MAX_POINTS,
             stitch: None,
+            array: None,
         }
     }
 }
@@ -131,6 +145,7 @@ impl Generator {
         }
         Self {
             kind,
+            array: (kind == GeneratorKind::Array).then(Default::default),
             ..Self::default()
         }
     }
@@ -149,7 +164,12 @@ impl Generator {
         if !(self.spacing.is_finite() && self.spacing >= MIN_SPACING) {
             return Err(format!("Spacing is at least {MIN_SPACING} m"));
         }
-        Ok(())
+        match (&self.array, self.kind) {
+            (Some(layout), GeneratorKind::Array) => layout.validate(),
+            (None, GeneratorKind::Array) => Err("An Array Generator needs its layout".into()),
+            (Some(_), _) => Err("Only an Array Generator has an array layout".into()),
+            (None, _) => Ok(()),
+        }
     }
 }
 
@@ -181,32 +201,41 @@ fn source_of(scene: &Scene, id: u64) -> Option<(&Generator, &crate::Item)> {
     Some((generator, source))
 }
 
-/// How many points `g` makes on `mesh` at `spacing`, ignoring Max Points.
-fn count_at(g: &Generator, mesh: &crate::MeshSlot, spacing: f64) -> u64 {
+/// Generator `id`'s settings when it is an Array Generator.
+fn array_of(scene: &Scene, id: u64) -> Option<&Generator> {
+    scene
+        .item(id)?
+        .generator
+        .as_deref()
+        .filter(|g| g.kind == GeneratorKind::Array)
+}
+
+/// How many points `g` makes on `source` at `spacing`, ignoring Max Points.
+fn count_at(g: &Generator, source: &crate::Item, spacing: f64) -> u64 {
     match g.kind {
-        GeneratorKind::Surface => super::surface_generator::surface_count(mesh, spacing, g.seed),
-        GeneratorKind::Curve => super::curve_generator::curve_count(mesh, spacing),
+        GeneratorKind::Surface => super::surface_generator::surface_count(source, spacing, g.seed),
+        GeneratorKind::Curve => super::curve_generator::curve_count(&source.mesh, spacing),
         // Counted against the scene, not one mesh (stitch.rs).
-        GeneratorKind::Stitch => 0,
+        GeneratorKind::Stitch | GeneratorKind::Array => 0,
     }
 }
 
-/// The spacing `g` actually uses on `mesh`: its Spacing, or wider when
+/// The spacing `g` actually uses on `source`: its Spacing, or wider when
 /// that would make more than Max Points (#1168), so the points still
 /// cover the whole source. A surface's count falls with spacing², a
 /// curve's with spacing; the estimate is then nudged until it fits.
-fn capped_spacing(g: &Generator, mesh: &crate::MeshSlot) -> f64 {
-    let wanted = count_at(g, mesh, g.spacing);
+fn capped_spacing(g: &Generator, source: &crate::Item) -> f64 {
+    let wanted = count_at(g, source, g.spacing);
     if g.max_points == 0 || wanted <= g.max_points {
         return g.spacing;
     }
     let ratio = wanted as f64 / g.max_points as f64;
     let mut spacing = match g.kind {
         GeneratorKind::Surface => g.spacing * ratio.sqrt(),
-        GeneratorKind::Curve | GeneratorKind::Stitch => g.spacing * ratio,
+        GeneratorKind::Curve | GeneratorKind::Stitch | GeneratorKind::Array => g.spacing * ratio,
     };
     for _ in 0..CAP_SPACING_TRIES {
-        if count_at(g, mesh, spacing) <= g.max_points {
+        if count_at(g, source, spacing) <= g.max_points {
             break;
         }
         spacing *= CAP_SPACING_STEP;
@@ -218,36 +247,46 @@ fn capped_spacing(g: &Generator, mesh: &crate::MeshSlot) -> f64 {
 /// Max Points); `None` when `id` isn't a generator or it has no source
 /// mesh.
 pub fn generated(scene: &Scene, id: u64, limit: usize) -> Option<PointSet> {
+    if let Some(g) = array_of(scene, id) {
+        return super::array_generator::array_points(scene, id, g, limit);
+    }
     let (g, source) = source_of(scene, id)?;
     if g.stitch.is_some() {
         return super::stitch::points(scene, g, limit);
     }
-    let spacing = capped_spacing(g, &source.mesh);
+    let spacing = capped_spacing(g, source);
     let limit = match g.max_points {
         0 => limit,
         max => limit.min(usize::try_from(max).unwrap_or(usize::MAX)),
     };
+    let world = scene.world_matrix(source.id).ok()?;
     let mut set = match g.kind {
         GeneratorKind::Surface => {
-            super::surface_generator::surface_points(&source.mesh, spacing, g.seed, g.align, limit)
+            let (seed, align) = (g.seed, g.align);
+            return Some(super::surface_generator::surface_points(
+                source, world, spacing, seed, align, limit,
+            ));
         }
         GeneratorKind::Curve => {
             super::curve_generator::curve_points(&source.mesh, spacing, g.align, limit)
         }
-        GeneratorKind::Stitch => return None,
+        GeneratorKind::Stitch | GeneratorKind::Array => return None,
     };
-    set.world = scene.world_matrix(source.id).ok()?;
+    set.world = world;
     Some(set)
 }
 
 /// How many points generator item `id` makes, Max Points included (0 when
 /// it makes none).
 pub fn generated_count(scene: &Scene, id: u64) -> u64 {
+    if let Some(g) = array_of(scene, id) {
+        return super::array_generator::array_count(g);
+    }
     source_of(scene, id).map_or(0, |(g, source)| {
         if g.stitch.is_some() {
             return super::stitch::count(scene, g);
         }
-        let count = count_at(g, &source.mesh, capped_spacing(g, &source.mesh));
+        let count = count_at(g, source, capped_spacing(g, source));
         match g.max_points {
             0 => count,
             max => count.min(max),
@@ -258,11 +297,14 @@ pub fn generated_count(scene: &Scene, id: u64) -> u64 {
 /// How many points generator item `id` would make at its Spacing with no
 /// Max Points (shown when the limit holds it back).
 pub fn uncapped_count(scene: &Scene, id: u64) -> u64 {
+    if let Some(g) = array_of(scene, id) {
+        return g.array.as_ref().map_or(0, |a| a.count());
+    }
     source_of(scene, id).map_or(0, |(g, source)| {
         if g.stitch.is_some() {
             return super::stitch::count(scene, g);
         }
-        count_at(g, &source.mesh, g.spacing)
+        count_at(g, source, g.spacing)
     })
 }
 
@@ -307,6 +349,9 @@ impl crate::Editor {
         settings.validate()?;
         if settings.source == item {
             return Err("A generator can't use itself as its source".into());
+        }
+        if settings.kind == GeneratorKind::Array && settings.source != 0 {
+            return Err("An Array Generator has no source: its own transform places it".into());
         }
         if settings
             .inputs()

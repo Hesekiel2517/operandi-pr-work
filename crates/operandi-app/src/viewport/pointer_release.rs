@@ -126,8 +126,8 @@ impl Operandi {
             path.push(pos);
             if g.start.distance(pos) < 1. && path.iter().all(|p| p.distance(g.start) < 1.) {
                 self.run(Command::EndSelection { cancel: true });
-                if !*middle && !self.mouse_region_click(g.start, r) {
-                    self.selection_context_requested = true;
+                if !*middle {
+                    self.still_right_click(g.start, r, g.modifiers);
                 }
             } else {
                 self.finish_lasso(path, *middle, g.modifiers, r);
@@ -144,7 +144,7 @@ impl Operandi {
             self.gesture_move(&g, pos, r);
         }
         ui.ctx().request_repaint();
-        // PF-11a: a still left click with Radial Align sets its centre.
+        // RAC-02: a still left click with Radial Align places its handles.
         if let input::GestureKind::Handle(axis, _, Tool::RadialAlign) = g.kind
             && is_off_handle(axis)
             && button == PointerButton::Primary
@@ -152,7 +152,7 @@ impl Operandi {
             && g.start.distance(pos) < click_finish::CLICK_SLOP
             && g.start.distance(g.last) < click_finish::CLICK_SLOP
         {
-            self.radial_align_click(g.start, r);
+            self.radial_align_click();
         }
         // UIC-78: a plain click (no drag) finishes a numeric
         // session that waits for Apply.

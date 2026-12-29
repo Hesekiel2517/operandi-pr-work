@@ -303,7 +303,7 @@ pub fn for_each_pixel<T: Send>(pixels: &mut [T], f: impl Fn(usize, &mut T) + Syn
 }
 
 /// Two numbers in 0..1 from a pixel index, to turn each pixel's rays.
-fn rotation(i: usize) -> [f32; 2] {
+pub(crate) fn rotation(i: usize) -> [f32; 2] {
     let mut x = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     x ^= x >> 31;
     x = x.wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -312,6 +312,17 @@ fn rotation(i: usize) -> [f32; 2] {
         (x & 0xFFFF_FFFF) as f32 / 4_294_967_296.0,
         (x >> 32) as f32 / 4_294_967_296.0,
     ]
+}
+
+/// Ray `r` of `rays` spread by the cosine round +Z (a point of the unit disk
+/// raised onto the hemisphere), turned by `turn` ([`rotation`]).
+pub(crate) fn cosine_ray(r: u32, rays: u32, turn: [f32; 2]) -> Vec3 {
+    let a = (r as f32 / rays as f32 + turn[0]).fract();
+    let e = (r.reverse_bits() as f32 / 4_294_967_296.0 + turn[1]).fract();
+    let radius = e.sqrt();
+    let height = (1.0 - radius * radius).max(0.0).sqrt();
+    let angle = std::f32::consts::TAU * a;
+    Vec3::new(radius * angle.cos(), radius * angle.sin(), height)
 }
 
 /// Average distance through the mesh along cosine-spread rays into the
@@ -323,13 +334,8 @@ fn thickness(mesh: &BakeMesh, s: &Surface, rays: u32, max: f32, eps: f32, turn: 
     let (tangent, bitangent) = axis.any_orthonormal_pair();
     let (mut sum, mut count) = (0.0, 0);
     for r in 0..rays {
-        let a = (r as f32 / rays as f32 + turn[0]).fract();
-        let e = (r.reverse_bits() as f32 / 4_294_967_296.0 + turn[1]).fract();
-        let radius = e.sqrt();
-        let height = (1.0 - radius * radius).max(0.0).sqrt();
-        let angle = std::f32::consts::TAU * a;
-        let dir =
-            tangent * (radius * angle.cos()) + bitangent * (radius * angle.sin()) + axis * height;
+        let d = cosine_ray(r, rays, turn);
+        let dir = tangent * d.x + bitangent * d.y + axis * d.z;
         if dir.dot(geo) <= 0.0 {
             continue;
         }
@@ -390,22 +396,34 @@ pub fn bake(scene: &Scene, item: u64, options: &BakeOptions) -> Result<Baked> {
             )
         }
     };
-    let dilation = DilationMap::new(&covered, w, h, Some(options.padding));
-    dilation.apply(&mut pixels, 1);
-    if options.fill {
-        padding::fill_rest(&mut pixels, 1, &dilation);
-    }
-    for v in &mut pixels {
-        if !v.is_finite() {
-            *v = 0.0;
-        }
-    }
+    pad(&mut pixels, &covered, [w, h], options.padding, options.fill);
     Ok(Baked {
         width: w,
         height: h,
         pixels,
         covered: count,
     })
+}
+
+/// Pads the covered pixels' values out by `padding` pixels, then with
+/// `fill` over the rest of the picture; what is left without one gets 0.
+pub(crate) fn pad(
+    pixels: &mut [f32],
+    covered: &[bool],
+    [w, h]: [u32; 2],
+    padding: u32,
+    fill: bool,
+) {
+    let dilation = DilationMap::new(covered, w, h, Some(padding));
+    dilation.apply(pixels, 1);
+    if fill {
+        padding::fill_rest(pixels, 1, &dilation);
+    }
+    for v in pixels {
+        if !v.is_finite() {
+            *v = 0.0;
+        }
+    }
 }
 
 /// Covered values mapped to 0..1 over `range(min, max)`; a flat map gives

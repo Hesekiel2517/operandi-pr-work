@@ -133,6 +133,14 @@ pub struct ClothDesc {
     /// it was.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub values: Vec<(String, f32)>,
+    /// What the lines do as strands: hair, fur, cables, grass
+    /// (`strands.rs`). Left out when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strands: Option<crate::strands::StrandDesc>,
+    /// Pinned points that ride on a surface changing shape
+    /// (`cloth_surface.rs`). Left out when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<crate::cloth_surface::SurfaceTrack>,
     /// Solvers that add to this cloth (`cloth_extension.rs`), in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extensions: Vec<crate::cloth_extension::ClothExtensionDesc>,
@@ -218,6 +226,8 @@ impl ClothDesc {
             substeps: 20,
             solver: ClothSolver::Xpbd,
             values: Vec::new(),
+            strands: None,
+            surface: None,
             extensions: Vec::new(),
             start_velocity: [0.0; 3],
         }
@@ -373,6 +383,12 @@ pub(crate) fn validate_cloth(c: &ClothDesc, pose_ok: impl Fn(&Pose) -> bool) -> 
         return bad(format!("cloth {id} has a bad frame"));
     }
     crate::values::validate_given(&c.values, &format!("cloth {id}"))?;
+    if let Some(strands) = &c.strands {
+        crate::strands::validate(id, strands)?;
+    }
+    if let Some(surface) = &c.surface {
+        crate::cloth_surface::validate(id, surface, n, &c.pinned)?;
+    }
     let numbers = [
         c.mass_per_area,
         c.stretch_compliance,

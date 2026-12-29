@@ -515,7 +515,8 @@ fn wp26_edges_midpoint_shared_corner_or_average() {
     e.scene.selection.edges = vec![(a, b), (b, c)].into();
     let w = fit_workplane(&e.scene, 0);
     assert!(close(w.center, point(&e, b)), "the shared corner");
-    assert!(close(w.normal(), DVec3::Y));
+    // WPE-2: the pick order says which way it faces, here into the box.
+    assert!(close(w.normal(), -DVec3::Y));
 
     e.scene.selection.edges = vec![(a, b), (b, c), (c, d)].into();
     let w = fit_workplane(&e.scene, 0);
@@ -651,4 +652,192 @@ fn a_slanted_normal_takes_the_nearest_major_plane() {
     assert_eq!(nearest_major_plane(DVec3::new(0.1, -0.7, 0.6)), 0);
     assert_eq!(nearest_major_plane(DVec3::ZERO), 0);
     assert_eq!(nearest_major_plane(DVec3::NAN), 0);
+}
+
+/// Picks `edges` and answers the plane, which must be the same for them in
+/// the other order (WPE-5).
+fn plane_of_edges(e: &mut Editor, edges: &[(u32, u32)]) -> Workplane {
+    e.scene.selection.mode = Mode::Edge;
+    let backwards = edges.iter().rev().map(|&(a, b)| (b, a));
+    e.scene.selection.edges = backwards.collect::<Vec<_>>().into();
+    let other = fit_workplane(&e.scene, 1);
+    e.scene.selection.edges = edges.to_vec().into();
+    let plane = fit_workplane(&e.scene, 0);
+    assert!(close(plane.center, other.center), "{edges:?}");
+    assert!(
+        plane.frame().abs_diff_eq(other.frame(), 1e-9),
+        "{edges:?} in another order: {} is not {}",
+        other.frame(),
+        plane.frame()
+    );
+    plane
+}
+
+/// `x` may point either way: the measured results have no pattern there
+/// (WPE-8).
+fn assert_edges(e: &mut Editor, edges: &[(u32, u32)], c: [f64; 3], x: [f64; 3], y: [f64; 3]) {
+    let w = plane_of_edges(e, edges);
+    let same_way = w.frame().x_axis.dot(DVec3::from_array(x)) > 0.;
+    let x = if same_way { x } else { x.map(|v| -v) };
+    assert_plane(&w, c, x, y, &format!("{edges:?}"));
+}
+
+/// WPE-3 and WPE-4, the measured box.
+#[test]
+fn wpe_several_edges_of_a_box() {
+    let e = &mut mesh_editor(&box_corners([0.; 3], [1., 2., 3.]), &BOX_SIDES);
+    let half = 0.5f64.sqrt();
+    let neither = ([0.182, -0.818, 0.545], [0.949, 0., -0.316]);
+    assert_edges(e, &[(0, 1), (3, 7)], [0.; 3], neither.0, neither.1);
+    let diagonal = ([0.447, 0.894, 0.], [0.894, -0.447, 0.]);
+    assert_edges(e, &[(0, 1), (6, 7)], [0.; 3], diagonal.0, diagonal.1);
+    let one_side = [(1, 5), (3, 7)];
+    assert_edges(e, &one_side, [0., 0., 1.5], [1., 0., 0.], [0., 0., 1.]);
+    let three = [(0, 1), (2, 3), (6, 7)];
+    assert_edges(e, &three, [0.; 3], [0., 0., 1.], [-half, half, 0.]);
+    let round_a_side = [(1, 5), (5, 7), (7, 3), (3, 1)];
+    assert_edges(e, &round_a_side, [0., 0., 1.5], [0., 1., 0.], [0., 0., 1.]);
+}
+
+/// WPE-2: the corner, X along the edge picked first, and the order counts.
+#[test]
+fn wpe2_two_edges_with_a_shared_corner_follow_the_pick_order() {
+    let e = &mut mesh_editor(&box_corners([0.; 3], [1., 2., 3.]), &BOX_SIDES);
+    e.scene.selection.mode = Mode::Edge;
+    let corner = [-0.5, 1., 1.5];
+    for (edges, x, y) in [
+        ([(3, 7), (2, 3)], [1., 0., 0.], [0., 1., 0.]),
+        ([(2, 3), (3, 7)], [0., 0., -1.], [0., -1., 0.]),
+    ] {
+        e.scene.selection.edges = edges.to_vec().into();
+        assert_plane(&fit_workplane(&e.scene, 0), corner, x, y, "corner");
+    }
+}
+
+/// WPE-6 and WPE-7, our own choices: nothing says which way to face, and
+/// the plane still comes out steady.
+#[test]
+fn wpe_edges_that_face_no_way_at_all() {
+    let e = &mut mesh_editor(&box_corners([0.; 3], [1., 2., 3.]), &BOX_SIDES);
+    let four_parallel = [(0, 1), (2, 3), (6, 7), (4, 5)];
+    assert_edges(e, &four_parallel, [0.; 3], [0., 0., 1.], [1., 0., 0.]);
+    // As thick as it is wide: the world axis squarest to the edges.
+    let e = &mut mesh_editor(&box_corners([0.; 3], [2., 2., 3.]), &BOX_SIDES);
+    assert_edges(e, &four_parallel, [0.; 3], [0., 0., 1.], [0., 1., 0.]);
+    // Loose, and balanced round the world's origin without being flat.
+    let points = [
+        [-1., -0.2, -3.],
+        [1., 0.2, -3.],
+        [-1., 0.2, 3.],
+        [1., -0.2, 3.],
+    ];
+    let e = &mut mesh_editor(&points, &[&[0, 1, 2], &[1, 0, 3]]);
+    let w = plane_of_edges(e, &[(0, 1), (2, 3)]);
+    assert!(close(w.center, DVec3::ZERO));
+    assert!(w.normal().y > 0.9, "{}", w.normal());
+}
+
+/// Edges on one line have no plane of their own and still give a usable one.
+#[test]
+fn wpe_edges_on_one_line() {
+    let points = [[1., 0., 0.], [2., 0., 0.], [3., 0., 0.], [4., 0., 0.]];
+    let mut e = mesh_editor(&points, &[]);
+    for edges in [vec![(0, 1), (2, 3)], vec![(0, 1), (1, 2)]] {
+        e.scene.selection.mode = Mode::Edge;
+        e.scene.selection.edges = edges.into();
+        let w = fit_workplane(&e.scene, 0);
+        assert_frame(w.frame());
+        assert!(w.normal().dot(DVec3::X).abs() < 1e-9, "{}", w.normal());
+    }
+}
+
+/// Where a point of the reporter's rounded cube lies: -1, 0 or 1 along each
+/// axis, all but the middle.
+type Spot = [i32; 3];
+
+/// #2667's mesh: a 1 m cube round the origin, subdivided and rounded once.
+struct RoundedCube {
+    editor: Editor,
+    spots: Vec<Spot>,
+}
+
+impl RoundedCube {
+    fn new() -> Self {
+        let line = [-1, 0, 1];
+        let spots: Vec<Spot> = (line.iter())
+            .flat_map(|&x| line.map(|y| [x, y, 0]))
+            .flat_map(|[x, y, _]| line.map(|z| [x, y, z]))
+            .filter(|s| *s != [0; 3])
+            .collect();
+        let points: Vec<[f64; 3]> = spots
+            .iter()
+            .map(|s| {
+                let out = match s.iter().filter(|v| **v != 0).count() {
+                    3 => 5. / 18.,
+                    2 => 0.375,
+                    _ => 0.5,
+                };
+                s.map(|v| v as f64 * out)
+            })
+            .collect();
+        let index = |s: Spot| spots.iter().position(|o| *o == s).unwrap() as u32;
+        let mut polygons = Vec::new();
+        for axis in 0..3 {
+            let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+            for out in [-1, 1] {
+                for (a, b) in [(1, 1), (-1, 1), (-1, -1), (1, -1)] {
+                    let spot = |along_u: i32, along_v: i32| {
+                        let mut s = [0; 3];
+                        (s[axis], s[u], s[v]) = (out, along_u, along_v);
+                        index(s)
+                    };
+                    let mut corners = [spot(0, 0), spot(a, 0), spot(a, b), spot(0, b)];
+                    if a * b * out < 0 {
+                        corners.reverse();
+                    }
+                    polygons.push(corners);
+                }
+            }
+        }
+        let polygons: Vec<&[u32]> = polygons.iter().map(|p| p.as_slice()).collect();
+        let editor = mesh_editor(&points, &polygons);
+        Self { editor, spots }
+    }
+    fn edge(&self, a: Spot, b: Spot) -> (u32, u32) {
+        let index = |s| self.spots.iter().position(|o| *o == s).unwrap() as u32;
+        (index(a), index(b))
+    }
+}
+
+/// #2667: outline edges on opposite sides of the rounded top give a plane
+/// that lies straight, in the middle.
+#[test]
+fn wpe4_opposite_outline_edges_of_a_rounded_cube_lie_straight() {
+    let mut cube = RoundedCube::new();
+    let across_z = [
+        cube.edge([-1, 1, 1], [0, 1, 1]),
+        cube.edge([0, 1, 1], [1, 1, 1]),
+        cube.edge([-1, 1, -1], [0, 1, -1]),
+        cube.edge([0, 1, -1], [1, 1, -1]),
+    ];
+    let across_x = [
+        cube.edge([1, 1, -1], [1, 1, 0]),
+        cube.edge([1, 1, 0], [1, 1, 1]),
+        cube.edge([-1, 1, -1], [-1, 1, 0]),
+        cube.edge([-1, 1, 0], [-1, 1, 1]),
+    ];
+    for edges in [across_z, across_x] {
+        let w = plane_of_edges(&mut cube.editor, &edges);
+        let frame = w.frame();
+        assert!(w.center.distance(DVec3::Y * 0.326) < PRINTED, "{w:?}");
+        assert!(close(frame.y_axis, DVec3::Y), "{frame}");
+        let straight = |v: DVec3| close(v, DVec3::X) || close(v, DVec3::Z);
+        assert!(straight(frame.x_axis), "{frame}");
+    }
+    let two = [
+        cube.edge([-1, 1, -1], [0, 1, -1]),
+        cube.edge([-1, 1, 1], [0, 1, 1]),
+    ];
+    let w = plane_of_edges(&mut cube.editor, &two);
+    assert!(w.normal().dot(DVec3::Y) > 0.9, "{}", w.normal());
 }

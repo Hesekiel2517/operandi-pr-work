@@ -70,6 +70,9 @@ pub struct History {
     /// (a `graph.*` edit that named nodes is recorded with their keys,
     /// NG-362a). The app takes it after every line; never saved.
     pub recorded_as: Option<String>,
+    /// The drag going on in a material graph, with the history as it found
+    /// it (editor/graph_drag.rs).
+    pub(crate) graph_drag: Option<Arc<crate::editor::graph_drag::GraphDrag>>,
 }
 
 impl History {

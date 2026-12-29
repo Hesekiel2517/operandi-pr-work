@@ -1084,7 +1084,7 @@ impl Operandi {
         };
         let size = self.painting.brush.tip().size;
         let image = self
-            .current_image()
+            .paint_target_image()
             .and_then(|id| self.editor.scene.images.iter().find(|i| i.id == id))
             .map_or_else(
                 || "no image".to_owned(),

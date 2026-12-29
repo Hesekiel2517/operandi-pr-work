@@ -2032,8 +2032,12 @@ fn row_actions<K: Copy + Eq + Hash + Debug + 'static>(
             events.push(TreeEvent::DoubleClick(row.key));
         }
     }
+    // Where the button went down, not where the pointer is once the drag
+    // counts as one: a quick move up or down has left the row by then
+    // (#2605).
     let from_name = response
-        .interact_pointer_pos()
+        .ctx
+        .input(|i| i.pointer.press_origin())
         .is_some_and(|p| name_cell.contains(p));
     if response.drag_started()
         && state.sweep.is_none()

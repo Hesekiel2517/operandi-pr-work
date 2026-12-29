@@ -9,6 +9,8 @@ Chamfer Edit and the one-shot edge commands.
 - `edge_bevel.rs` → `edge_bevel_junctions.rs`: Edge Bevel / Chamfer. The
   junctions file (3,600 lines) builds the corners where bevelled edges
   meet; most bevel bugs end up there.
+- `edge_bevel_corner_surface.rs`: where the points inside a corner of three or
+  more rounded strips go (EBK-10..13); the junctions file lays out the polygons.
 - `edge_chamfer_mitering.rs`: Edge Chamfer's Mitering (support lines beside
   the finished chamfer; Edge Bevel's own ring is in `edge_bevel.rs`).
 - `edge_chamfer_rim.rs`: Edge Chamfer on open rim edges (Boundary Extend's

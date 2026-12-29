@@ -7,12 +7,14 @@ pub mod acs3_lxp_presets;
 pub mod acs3_preset_read;
 pub mod acs3_rig_read;
 mod actions;
+mod actor_import;
 mod anim_import;
 mod cameras_lights;
 pub(crate) mod center_pivot;
 mod channel_set_import;
 mod convert;
 mod decode;
+mod dynamics_import;
 mod envelope;
 pub mod export;
 mod import_extras;
@@ -31,6 +33,8 @@ mod rig_import;
 mod schematic_import;
 mod shader_settings_import;
 mod shading_import;
+mod sim_cache_import;
+mod texture_import;
 mod transform_rows_write;
 mod transform_stack_import;
 mod user_channels;
@@ -162,6 +166,14 @@ pub struct Control<'a> {
     /// The top-level chunk being read (id, byte offset), so a refusal
     /// names where it happened (OLD-05).
     pub at: Option<([u8; 4], usize)>,
+    /// The scene file's folder, for the pictures it names (LSS-09). `load`
+    /// sets it; without it no picture file is looked for.
+    pub folder: Option<std::path::PathBuf>,
+    /// More folders to look for pictures in (the user's content folders).
+    pub picture_roots: Vec<std::path::PathBuf>,
+    /// A picture's size in pixels. The core reads PNG and JPEG; the app
+    /// passes a reader that knows more formats.
+    pub picture_size: fn(&Path) -> Option<(u32, u32)>,
 }
 impl<'a> Control<'a> {
     pub fn new(progress: &'a mut dyn FnMut(&str) -> bool) -> Self {
@@ -173,6 +185,9 @@ impl<'a> Control<'a> {
             ansi_names: false,
             ansi_decoded: Default::default(),
             at: None,
+            folder: None,
+            picture_roots: Vec::new(),
+            picture_size: |path| crate::node_graph::picture_size(path).ok(),
         }
     }
     pub fn check(&mut self, stage: &str) -> Result<()> {
@@ -351,6 +366,27 @@ impl Report {
                 self.metadata.size_records
             )
         )
+    }
+    /// What to tell someone who sees no full report (File > Import): the
+    /// Shader Tree layers that stayed out, by kind, and how many pictures
+    /// weren't found. `None` when all came in.
+    pub fn layers_left_out(&self) -> Option<String> {
+        let missing = |note: &&String| note.contains(crate::preset::lxp::MISSING_IMAGE);
+        let pictures = self.notes.iter().filter(missing).count();
+        let kinds: Vec<String> = self
+            .omissions
+            .iter()
+            .filter(|(kind, _)| kind.contains(shading_import::LEFT_OUT))
+            .map(|(kind, n)| format!("{n} {}", kind.replace(shading_import::LEFT_OUT, "")))
+            .collect();
+        let mut told = Vec::new();
+        if !kinds.is_empty() {
+            told.push(format!("Layers left out: {}", kinds.join(", ")));
+        }
+        if pictures > 0 {
+            told.push(format!("Pictures not found: {pictures}"));
+        }
+        (!told.is_empty()).then(|| told.join(". "))
     }
     fn omit(&mut self, kind: impl Into<String>) {
         *self.omissions.entry(kind.into()).or_default() += 1;
@@ -654,6 +690,7 @@ fn load_forms(path: &Path, control: &mut Control<'_>, forms: &[[u8; 4]]) -> Resu
     if meta.len() > control.limits.input_bytes as u64 {
         return Err(Error::new("file_size_limit", 0, INPUT_TOO_BIG));
     }
+    control.folder = path.parent().map(Path::to_path_buf);
     // The buffer lives until `load` returns, as before this preflight.
     let buffer = read_source(file, meta.len(), control)?;
     control.check("framing")?;

@@ -340,19 +340,24 @@ fn advanced_source_modes_have_independent_direct_and_environment_pixels() {
     let env = draw("Environment");
     let scene_env = draw("{Scene + Environment}");
     let head_env = draw("{Default + Environment}");
-    let all = draw("{Default Viewport}");
+    let head = draw("{Default Viewport}");
     assert!(changed(&scene, &scene_env) > 500, "environment adds light");
     assert!(changed(&env, &scene_env) > 500, "scene adds light");
-    assert!(changed(&scene_env, &all) > 500, "built-in light adds light");
+    assert!(
+        changed(&scene, &head) > 500,
+        "the modeling light, not the scene's"
+    );
     assert!(
         changed(&env, &head_env) > 500,
         "built-in light works without scene lights"
     );
     assert!(
-        changed(&head_env, &all) > 500,
-        "scene lights add to the built-in light"
+        changed(&head, &head_env) > 500,
+        "the environment adds to the built-in light"
     );
     light(&mut app, blue).render = LightRender::On;
+    set(&mut app, "advancedLighting", "{Default Viewport}");
+    assert_eq!(picture(&mut app, &ctx), head, "scene lights stay out");
     set(&mut app, "advancedLighting", "Environment");
     assert_eq!(picture(&mut app, &ctx), env);
     set(&mut app, "advancedLighting", "{Default + Environment}");

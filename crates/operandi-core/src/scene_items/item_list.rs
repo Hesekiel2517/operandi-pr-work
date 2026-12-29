@@ -30,6 +30,8 @@ pub enum AddItemKind {
     Environment,
     /// A VDB Volume (volume.rs), with no file yet.
     Volume,
+    /// A Section Cut (section_cut.rs).
+    SectionCut,
     /// A Gaussian Splats item (splat_item.rs), with no file yet.
     Splats,
     /// MU-16: a mesh item with a Muscle step (muscle.rs), between the
@@ -44,6 +46,12 @@ pub enum AddItemKind {
     CurveGenerator,
     /// A Push Apart point operator (push_apart.rs) with no input yet.
     PushApart,
+    /// An Array Generator (generator.rs, array_generator.rs).
+    ArrayGenerator,
+    /// A Point Transform operator (point_op.rs) with no input yet.
+    PointTransform,
+    /// A Point Shade operator (point_op.rs) with no input yet.
+    PointShade,
     /// A Stitch Generator with its Instancer (stitch_item.rs), nothing
     /// picked yet.
     StitchGenerator,
@@ -51,7 +59,7 @@ pub enum AddItemKind {
 
 impl AddItemKind {
     /// Every kind, for scripts and tests.
-    pub const ALL: [AddItemKind; 23] = [
+    pub const ALL: [AddItemKind; 27] = [
         AddItemKind::Backdrop,
         AddItemKind::Camera,
         AddItemKind::Environment,
@@ -67,6 +75,7 @@ impl AddItemKind {
         AddItemKind::Light(LightKind::Point),
         AddItemKind::Light(LightKind::Portal),
         AddItemKind::Light(LightKind::Spot),
+        AddItemKind::SectionCut,
         AddItemKind::Splats,
         AddItemKind::Volume,
         AddItemKind::Muscle,
@@ -74,6 +83,9 @@ impl AddItemKind {
         AddItemKind::SurfaceGenerator,
         AddItemKind::CurveGenerator,
         AddItemKind::PushApart,
+        AddItemKind::ArrayGenerator,
+        AddItemKind::PointTransform,
+        AddItemKind::PointShade,
         AddItemKind::StitchGenerator,
     ];
     /// The menu entry, which is also the new item's name (IL-03 point 2).
@@ -87,6 +99,7 @@ impl AddItemKind {
             AddItemKind::Locator => crate::locator::LOCATOR_NAME,
             AddItemKind::Environment => crate::environment::ENVIRONMENT_NAME,
             AddItemKind::Volume => crate::volume::VOLUME_NAME,
+            AddItemKind::SectionCut => crate::scene_items::section_cut::SECTION_CUT_NAME,
             AddItemKind::Splats => crate::splat_item::SPLATS_NAME,
             AddItemKind::Muscle => "Muscle",
             AddItemKind::Replicator => crate::replicator::INSTANCER_NAME,
@@ -97,6 +110,11 @@ impl AddItemKind {
                 crate::duplication::generator::GeneratorKind::Curve.name()
             }
             AddItemKind::PushApart => crate::duplication::push_apart::PUSH_APART_NAME,
+            AddItemKind::ArrayGenerator => {
+                crate::duplication::generator::GeneratorKind::Array.name()
+            }
+            AddItemKind::PointTransform => crate::duplication::point_op::TRANSFORM_NAME,
+            AddItemKind::PointShade => crate::duplication::point_op::SHADE_NAME,
             AddItemKind::StitchGenerator => {
                 crate::duplication::generator::GeneratorKind::Stitch.name()
             }
@@ -124,6 +142,7 @@ impl AddItemKind {
             AddItemKind::Environment => "environment",
             // Provisional (VDB-Q1).
             AddItemKind::Volume => "volume.vdb",
+            AddItemKind::SectionCut => "section.cut",
             // Provisional (GS-Q1).
             AddItemKind::Splats => "splats.gaussian",
             AddItemKind::Muscle => "muscle",
@@ -134,6 +153,10 @@ impl AddItemKind {
             AddItemKind::CurveGenerator => "generator.curve",
             // Provisional (RP2-Q07).
             AddItemKind::PushApart => "operator.pushApart",
+            // Provisional (Particles & Replicator concept).
+            AddItemKind::ArrayGenerator => "generator.array",
+            AddItemKind::PointTransform => "operator.transform",
+            AddItemKind::PointShade => "operator.shade",
             AddItemKind::StitchGenerator => "generator.stitch",
         }
     }

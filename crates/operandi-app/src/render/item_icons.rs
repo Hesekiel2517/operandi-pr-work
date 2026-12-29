@@ -8,6 +8,7 @@ use operandi_core::{
 
 pub(crate) fn add_icon(kind: Kind) -> Icon {
     match kind {
+        Kind::ArrayGenerator => Icon::ListArrayGenerator,
         Kind::Backdrop => Icon::ListBackdrop,
         Kind::Camera => Icon::ListCamera,
         Kind::CurveGenerator => Icon::ListCurveGenerator,
@@ -27,8 +28,11 @@ pub(crate) fn add_icon(kind: Kind) -> Icon {
         Kind::Locator => Icon::ListLocator,
         Kind::Mesh => Icon::ListMesh,
         Kind::Muscle => Icon::ListMuscle,
+        Kind::PointShade => Icon::ListPointShade,
+        Kind::PointTransform => Icon::ListPointTransform,
         Kind::PushApart => Icon::ListPushApart,
         Kind::Replicator => Icon::ListInstancer,
+        Kind::SectionCut => Icon::ListSectionCut,
         Kind::Splats => Icon::ListGaussianSplats,
         Kind::StitchGenerator => Icon::ListStitchGenerator,
         Kind::SurfaceGenerator => Icon::ListSurfaceGenerator,
@@ -78,12 +82,18 @@ fn role(item: &Item) -> Role {
         None if item.backdrop.is_some() => Kind::Backdrop,
         None if item.environment.is_some() => Kind::Environment,
         None if item.volume.is_some() => Kind::Volume,
+        None if item.section_cut.is_some() => Kind::SectionCut,
         None if item.splats.is_some() => Kind::Splats,
         None if item.replicator.is_some() => Kind::Replicator,
         None if item.push_apart.is_some() => Kind::PushApart,
+        None if let Some(op) = &item.point_op => match op.kind {
+            operandi_core::duplication::point_op::OpKind::Transform(_) => Kind::PointTransform,
+            operandi_core::duplication::point_op::OpKind::Shade(_) => Kind::PointShade,
+        },
         None if let Some(generator) = &item.generator => match generator.kind {
             GeneratorKind::Surface => Kind::SurfaceGenerator,
             GeneratorKind::Curve => Kind::CurveGenerator,
+            GeneratorKind::Array => Kind::ArrayGenerator,
             GeneratorKind::Stitch => Kind::StitchGenerator,
         },
         None if item.instance_of.is_some() => return Role::Instance,

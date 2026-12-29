@@ -340,6 +340,7 @@ fn job_with<'a>(
     } else {
         // Physics stage 7: smoke and fire (VDB Volume items), Cycles only.
         notes.extend(settings.add_scene_volumes(&evaluated));
+        operandi_cycles::separate_overlaps(&mut meshes);
     }
     let kit = kit.zip(plan.map(|p| p.names));
     let job = Job {
@@ -361,8 +362,13 @@ fn run(job: &mut Job) -> Result<operandi_cycles::Image> {
     let control = operandi_cycles::RenderControl::default();
     let mut image = match &job.kit {
         Some((kit, names)) => {
-            let prepared =
-                operandi_cycles::snapshot::prepare(job.scene, &job.meshes, &job.settings, names);
+            let prepared = operandi_cycles::snapshot::prepare_for_renderer(
+                job.scene,
+                &job.meshes,
+                &job.settings,
+                names,
+                kit.renderer_displacement,
+            );
             let image = operandi_cycles::kit_renderer::render(
                 kit,
                 prepared,

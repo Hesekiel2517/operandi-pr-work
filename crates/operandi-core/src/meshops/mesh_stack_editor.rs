@@ -100,6 +100,25 @@ pub enum SelOpEdit {
     },
 }
 
+/// #2831: a new step that names the UV map "Texture" takes the user's
+/// Default Texture Map instead when the mesh has that one and no "Texture".
+/// The name is saved in the step, so it stays the same on every computer.
+fn use_default_uv_map(values: &mut serde_json::Value, mesh: &crate::Mesh) {
+    let name = crate::user_defaults::texture_map();
+    if mesh.uv_maps.contains_key(crate::PRIMITIVE_UV_MAP) || !mesh.uv_maps.contains_key(&name) {
+        return;
+    }
+    for value in values
+        .as_object_mut()
+        .into_iter()
+        .flat_map(|v| v.values_mut())
+    {
+        if value == crate::PRIMITIVE_UV_MAP {
+            *value = name.as_str().into();
+        }
+    }
+}
+
 impl Editor {
     /// The elements of kind `element` selected on mesh `item` (its Base
     /// Mesh), numbered as the op's Selection input numbers them (edges as
@@ -246,6 +265,9 @@ impl Editor {
                     .collect();
                 let mut values = values.clone();
                 def.created_in(&mut values, &picked, &self.scene, id);
+                if let Some(item) = self.scene.item(id) {
+                    use_default_uv_map(&mut values, &item.mesh);
+                }
                 // MIF-01: a Morph Influence uses the picked morph.
                 crate::meshop_morph_influence::use_picked(
                     type_id,
@@ -788,6 +810,7 @@ impl Editor {
         let stack = item.mesh_stack.as_ref().expect("checked");
         let below = MeshStack {
             layout: Default::default(),
+            elbows: Vec::new(),
             ops: stack.ops[..=i].to_vec(),
             next_id: stack.next_id,
         };
@@ -819,6 +842,7 @@ impl Editor {
         let next_id = stack.next_id;
         let rest = (!above.is_empty()).then_some(MeshStack {
             layout: Default::default(),
+            elbows: Vec::new(),
             ops: above,
             next_id,
         });

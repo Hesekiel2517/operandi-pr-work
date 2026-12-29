@@ -11,11 +11,10 @@
 //! Transforms is kept but evaluates as off until measured (MIF-Q02).
 //! Strength and Enable are channels (`op<id>.strength`), so they key like
 //! any other (MIF-10).
-use crate::meshop_deformer_common::{FOLDER, deform_points};
+use crate::meshop_deformer_common::FOLDER;
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
 use crate::time_tick::Tick;
 use crate::{Mesh, Result, Scene};
-use glam::DVec3;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -50,16 +49,10 @@ impl Default for MorphInfluenceOp {
 }
 impl TypedOp for MorphInfluenceOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
-        // An absolute morph reads as value − base, which makes this a blend
-        // from the base toward its positions.
-        let morph = match crate::morph_maps::offsets(ctx.input, &self.map_name) {
-            Some(morph) if self.enable => morph,
-            // Off, or a map this mesh doesn't have: no effect (MIF-03).
-            _ => return Ok(ctx.input.clone()),
-        };
-        deform_points(ctx, self.strength, |i, p| {
-            p + morph.get(&(i as u32)).copied().unwrap_or(DVec3::ZERO)
-        })
+        // The same sums as a run of them (morph_run.rs): only the points
+        // the map lists are visited, and a missing map or Enable off is no
+        // effect (MIF-03).
+        crate::meshops::morph_run::add_one(ctx.input, self)
     }
 }
 

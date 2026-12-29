@@ -21,13 +21,11 @@ Spec shift-w-edge-weights 2026-12-22 (SW-01..11). On a SubD (Tab) cube:
 
 - Fresh view: no edge is red, although edges carry weights. **Shift+W**: the
   weighted edges turn red; **Q**: they go back to plain.
-- Click **Show Edge Weights** (two boxes with a heavy edge between them),
-  second after the separator: weighted edges are red in Vertices, Edges,
+- Right-click the Analysis button and tick **Edge Weights** (two
+  boxes with a heavy edge between them): weighted edges are red in Vertices, Edges,
   Polygons and Items mode, and in Wireframe. Click again: plain.
 - Viewport Properties > Active Meshes: **Show Edge Weights** follows the
-  button and back. A second view keeps its own setting.
-- Narrow the view: Show Edge Weights leaves the header first, the other
-  toggles stay.
+  list and back. A second view keeps its own setting.
 
 ## Vertices mode (point weights, VW-01..06)
 
