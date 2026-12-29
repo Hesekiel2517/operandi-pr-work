@@ -94,7 +94,7 @@ fn sections(settings: &KitSettings) -> Vec<form::panel::Section> {
 
 /// `text` as one word of a command line, whatever is in it: in quotes, a
 /// quote itself in braces.
-pub(crate) fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     format!("\"{}\"", text.replace('"', "\"{\"}\""))
 }
 

@@ -7,10 +7,10 @@ use crate::form::Unit;
 use crate::form::rows::{
     button_with_key, check_d, choice_d, number_keyed_d, section_keyed, text_d,
 };
-use crate::kits::kit_setting_page::quoted;
 use crate::render_item_ui::TABS;
 use crate::unavailable::Gate;
 use crate::*;
+use operandi_core::command_record::quote_text;
 use operandi_core::kit_render::{
     self, KitRenderer, RendererButton, RendererSetting, SettingKind, SettingSection, SettingValue,
 };
@@ -127,11 +127,11 @@ impl Operandi {
         key: &str,
         path: &std::path::Path,
     ) {
-        let path = quoted(&path.to_string_lossy());
+        let path = quote_text(&path.to_string_lossy());
         self.execute(&format!(
             "{} key:{} renderer:{renderer} value:{path}",
             operandi_core::render_renderer::SETTING,
-            quoted(key),
+            quote_text(key),
         ));
     }
 
