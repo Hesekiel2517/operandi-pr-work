@@ -60,6 +60,7 @@ pub mod transform_stack_commands;
 pub mod usd_origin;
 pub mod vdb_write;
 pub mod vertex_color;
+pub(crate) mod vertex_map_clear;
 pub mod vertex_map_names;
 pub mod vertex_map_order;
 pub mod volume;

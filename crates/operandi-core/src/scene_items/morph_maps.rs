@@ -18,7 +18,7 @@
 //! - MRF-30 Apply Morph ([`apply_morph`]), with MRF-D01's rule for an
 //!   absolute source into a picked relative morph. Absolute into absolute
 //!   isn't specified and is refused.
-//! - MRF-31 Clear removes every value (statistics_edit.rs `clear_map`).
+//! - MRF-31 Clear removes values (vertex_map_clear.rs).
 use crate::{Mesh, Result};
 use glam::DVec3;
 use std::borrow::Cow;

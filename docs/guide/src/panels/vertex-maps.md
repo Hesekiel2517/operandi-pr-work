@@ -61,8 +61,9 @@ keeps a current UV map.
   nothing selected.
 - **Change all of a weight map's values**: right-click it and open **Edit
   Values**. See [Edit weight map values](#edit-weight-map-values).
-- **Empty a map**: right-click it and choose **Clear**. Every value goes;
-  the map stays, empty. One **Undo** brings the values back.
+- **Empty a map**: right-click it and choose **Clear**. With points, edges
+  or polygons selected, only their values go; with nothing selected, all of
+  them do. See [Clear part of a map](#clear-part-of-a-map).
 - **Rename a map**: click it, pause, and click it again, or right-click it
   and choose **Rename…**. One **Undo** takes it back.
 - **Delete a map**: right-click it and choose **Delete**. The mesh's
@@ -89,6 +90,27 @@ the same as 0. Only the current mode's selection counts.
 - With several meshes selected, a selection on any of them counts for all:
   a mesh where nothing is selected gets the map without values.
 - Relative morphs and UV maps don't follow the selection.
+
+## Clear part of a map
+
+Select points, edges or polygons, right-click the map and choose **Clear**.
+What you cleared has no value afterwards, which isn't the same as 0. The map
+itself stays, and one **Undo** brings the values back.
+
+- **Weight and morph maps** lose the values of the selected points, or of
+  the selected edges' and polygons' points.
+- **UV maps** lose them corner by corner. Selected polygons lose their own
+  UVs, and their neighbors keep theirs. Selected points lose their UVs on
+  every polygon around them, and selected edges on the polygons that have
+  the edge.
+- **Color maps** work like weight maps, and with polygons or edges selected
+  the neighbors keep the color they had.
+
+Only the current mode's selection counts: points you selected before
+switching to **Polygon** mode don't. In **Item** mode, or with nothing
+selected, the whole map is emptied, except at points where every polygon is
+hidden. With several meshes selected and a selection on only some of them,
+the others keep everything.
 
 ## Tangent basis maps
 
@@ -117,6 +139,10 @@ With points selected, only those points change. With nothing selected,
 every point does. Selected edges and polygons stand for their points.
 Points with no value stay empty, except in **Smooth**. One **Undo** takes
 a command back.
+
+Some settings change nothing, such as a **Cutoff** of 1 when every weight
+is 1 already. The form then stays open and says why under **OK**. Change a
+setting and click **OK** again.
 
 | Command | What it does |
 |---|---|
