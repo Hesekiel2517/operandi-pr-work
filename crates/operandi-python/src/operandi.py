@@ -1954,10 +1954,24 @@ def _as_kit(kit, call, *args, **kw):
         _kit_local.kit = outer
 
 
+def _forget_submodules(mod):
+    """reload() runs only the package itself again: without this a kit
+    updated while Operandi runs kept its other modules' old code (#2875)."""
+    for name in [n for n in _sys.modules if n.startswith(mod.__name__ + ".")]:
+        old = _sys.modules.pop(name)
+        # `from . import part` takes the package's attribute if it has one
+        parent, _, part = name.rpartition(".")
+        if parent == mod.__name__ and getattr(mod, part, None) is old:
+            delattr(mod, part)
+
+
 def _kit_start(kit, name, folder, python_folder):
     if python_folder not in _sys.path:
         _sys.path.insert(0, python_folder)
     mod = _sys.modules.get(kit)
+    if mod:
+        _forget_submodules(mod)
+        _importlib.invalidate_caches()
     mod = _importlib.reload(mod) if mod else _importlib.import_module(kit)
     start = getattr(mod, "start", None)
     if start is not None:
