@@ -43,6 +43,9 @@ pub(crate) struct LevelShell {
     fit_selected: bool,
     /// The next left-drag on empty space cuts (NG-184a).
     pub(crate) cut_armed: bool,
+    /// Why nothing could be added, and where on screen it was asked for:
+    /// shown by the pointer until it leaves there or a button is pressed.
+    pub(crate) no_add: Option<(Pos2, String)>,
 }
 
 /// What the toolbar's Fit group says on a level: the disabled Fit

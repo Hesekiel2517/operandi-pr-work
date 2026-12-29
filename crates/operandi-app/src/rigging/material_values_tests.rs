@@ -307,7 +307,11 @@ fn ng91_long_names_leave_room_for_values_and_neighbours_move_over() {
     assert!(cell.span[1] - cell.span[0] > 40., "{:?}", cell.span);
     let surface = place(&mut app, "free:Surface");
     let m = model(&mut app);
-    for b in m.boxes.iter().filter(|b| b.id.0 != "free:Surface") {
+    for b in m
+        .boxes
+        .iter()
+        .filter(|b| b.movable && b.id.0 != "free:Surface")
+    {
         assert!(!b.page_rect().intersects(surface), "{}", b.id.0);
     }
 }

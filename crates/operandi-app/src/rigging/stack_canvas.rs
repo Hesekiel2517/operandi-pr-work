@@ -571,15 +571,12 @@ impl Operandi {
             self.stack_run(lines);
         }
         // NG-170, NG-456: Tab over the canvas opens the Add browser, into
-        // the selected wire or at the pointer. Taken before egui's focus
-        // moves with it.
-        if over
-            && self.schematic.stack.add_to.is_none()
-            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
-        {
-            let to = self.schematic.stack.tab_target(&g);
-            self.stack_add_open(to, self.schematic.stack.shell.pointer);
+        // the selected wire or at the pointer.
+        if over && self.schematic.stack.add_to.is_none() && self.take_add_key(ui) {
+            let to = self.schematic.stack.tab_target();
+            self.stack_add_asked(&g, to, self.schematic.stack.shell.pointer);
         }
+        self.schematic.stack.shell.show_no_add(ui);
         let lines = self.stack_menu(ui, &g, &level, item);
         self.stack_run(lines);
         let lines = self.stack_channel_menu(ui);
@@ -792,10 +789,8 @@ impl Operandi {
             // Add browser opens straight away (NG-457, NG-458).
             CanvasEvent::ContextMenu { hits, page, screen } => match (hits.node, hits.wire) {
                 (Some(n), _) => self.schematic.stack.menu = Some((Some(n.0), screen)),
-                (None, Some(w)) if super::stack_add::chain_wire(g, &w) => {
-                    self.stack_add_open(AddTo::Into(w), screen);
-                }
-                _ => self.stack_add_open(AddTo::At(page), screen),
+                (None, Some(w)) => self.stack_add_asked(g, AddTo::Into(w), screen),
+                (None, None) => self.stack_add_asked(g, AddTo::At(page), screen),
             },
             _ => {}
         }
