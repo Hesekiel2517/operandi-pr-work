@@ -9,8 +9,12 @@ are in core's [`anim/`](../../../operandi-core/src/anim/README.md).
 
 - `timeline.rs`: the timeline strip (ruler, current time, key ticks,
   markers, playback).
-- `actors_bar.rs`: the Actors and Actions row under the timeline, and
-  its dialogs.
+- `actors_bar.rs`, `actor_poses_bar.rs`: the Actors, Actions and Poses row
+  under the timeline, and its dialogs. `action_layers_bar.rs`: its Layers
+  button and list. `driven_actions_menu.rs`: Actions > Driven.
+  `onion_skins_bar.rs`: the Onion Skins popover.
+- `onion_view.rs`: which onion skins a 3D view shows and when they are
+  worked out again; `graphics/onion_gpu.rs` draws them.
 - `anim_ui.rs`: Input Map actions, the status light, playback in the
   frame loop.
 - `sound/`: the timeline's sound. `follow.rs` decides which place of the

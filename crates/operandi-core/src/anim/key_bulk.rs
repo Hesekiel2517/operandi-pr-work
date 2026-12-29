@@ -76,7 +76,7 @@ impl Editor {
                     } else {
                         t
                     };
-                    c.curve.set(t, v);
+                    c.curve.set_own(t, v);
                     if let Some(slope) = slope
                         && let Some(i) = c.curve.key_at(t)
                     {

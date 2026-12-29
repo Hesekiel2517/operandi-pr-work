@@ -1,6 +1,8 @@
 //! The edits of actors and actions, each one undo step (AA-51). What plays
 //! changes only through `play::change`.
-use super::{Action, Actor, Actors, Held, MAX_NAME, change, keep_edits};
+use super::driven::{copy_drivers, drop_drivers};
+use super::onion::{copy_markers, drop_markers};
+use super::{Action, Actor, Actors, Held, MAX_NAME, change, keep_edits, play_actions};
 use crate::anim_curve::PlayAs;
 use crate::animation::{self, ChannelKey};
 use crate::time_tick::Tick;
@@ -8,7 +10,7 @@ use crate::{Editor, Result, Scene};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// `name` without spaces around it, checked.
-fn checked(name: &str) -> Result<&str> {
+pub(super) fn checked(name: &str) -> Result<&str> {
     let name = name.trim();
     if name.is_empty() {
         return Err("Give a name".into());
@@ -20,7 +22,7 @@ fn checked(name: &str) -> Result<&str> {
 }
 
 /// `base`, or `base (2)`, `base (3)`... when `used` has it (AA-29).
-fn free_name(base: &str, used: impl Fn(&str) -> bool) -> String {
+pub(super) fn free_name(base: &str, used: impl Fn(&str) -> bool) -> String {
     let numbered = (2..).map(|n| format!("{base} ({n})"));
     let mut names = std::iter::once(base.to_owned()).chain(numbered);
     names.find(|n| !used(n)).unwrap_or_else(|| base.to_owned())
@@ -28,7 +30,7 @@ fn free_name(base: &str, used: impl Fn(&str) -> bool) -> String {
 
 impl Scene {
     /// The next id of the scene's counter, taken.
-    fn take_id(&mut self) -> Result<u64> {
+    pub(super) fn take_id(&mut self) -> Result<u64> {
         if self.next_id >= u64::MAX - 1 {
             return Err("Scene item/identity budget exhausted".into());
         }
@@ -162,7 +164,7 @@ impl Actor {
 
 impl Editor {
     /// One undo step on the actors; none when nothing changed.
-    fn actor_step<R: Default>(
+    pub(super) fn actor_step<R: Default>(
         &mut self,
         label: &str,
         edit: impl FnOnce(&mut Scene) -> Result<R>,
@@ -202,6 +204,10 @@ impl Editor {
                 channels: channels.iter().cloned().collect(),
                 actions: Vec::new(),
                 active: None,
+                poses: Vec::new(),
+                active_pose: None,
+                driving_off: false,
+                onion: None,
             });
             actors.current = Some(id);
             Ok(id)
@@ -222,7 +228,8 @@ impl Editor {
     /// AA-07: the actor and its actions go; its items stay, at their scene
     /// or setup values.
     pub fn delete_actor(&mut self, id: u64) -> Result<()> {
-        self.scene.actor_or_current(Some(id))?;
+        let actor = self.scene.actor_or_current(Some(id))?;
+        let actions: Vec<u64> = actor.actions.iter().map(|a| a.id).collect();
         self.actor_step("Delete Actor", |s| {
             change(s, |actors| {
                 actors.list.retain(|a| a.id != id);
@@ -230,7 +237,10 @@ impl Editor {
                     actors.current = None;
                 }
                 Ok(())
-            })
+            })?;
+            drop_drivers(s, &actions);
+            drop_markers(s, &[&[id][..], &actions].concat());
+            Ok(())
         })
     }
 
@@ -259,15 +269,18 @@ impl Editor {
     pub fn add_to_actor(&mut self, id: u64, items: &[u64], channels: &[ChannelKey]) -> Result<()> {
         self.check_members(items, channels)?;
         self.actor_step("Add to Actor", |s| {
-            let actor = s.animation.actors.actor_mut(id)?;
-            actor.items.extend(items);
-            actor.channels.extend(channels.iter().cloned());
-            Ok(())
+            // An override layer that plays takes the new members in at once.
+            change(s, |actors| {
+                let actor = actors.actor_mut(id)?;
+                actor.items.extend(items);
+                actor.channels.extend(channels.iter().cloned());
+                Ok(())
+            })
         })
     }
 
-    /// AA-03, AA-06: what leaves loses its values in every action of the
-    /// actor.
+    /// AA-03, AA-06, PO-10: what leaves loses its values in every action
+    /// and pose of the actor.
     pub fn remove_from_actor(
         &mut self,
         id: u64,
@@ -282,7 +295,11 @@ impl Editor {
                 let (items, channels) = (actor.items.clone(), actor.channels.clone());
                 for action in &mut actor.actions {
                     let stays = |k: &ChannelKey| items.contains(&k.item) || channels.contains(k);
-                    action.values.retain(|k, _| stays(k));
+                    action.forget(|k| !stays(k));
+                }
+                for pose in &mut actor.poses {
+                    let stays = |k: &ChannelKey| items.contains(&k.item) || channels.contains(k);
+                    pose.values.retain(|k, _| stays(k));
                 }
                 Ok(())
             })
@@ -324,16 +341,7 @@ impl Editor {
             return Err(format!("{} has no action {id}", known.name));
         }
         self.actor_step("Active Action", |s| {
-            let was = s.animation.actors.actor_mut(actor)?.active;
-            if was == action {
-                return Ok(());
-            }
-            keep_edits(s, actor);
-            change(s, |a| {
-                a.actor_mut(actor)?.active = action;
-                Ok(())
-            })?;
-            Ok(())
+            play_actions(s, &BTreeMap::from([(actor, action)]))
         })
     }
 
@@ -356,10 +364,23 @@ impl Editor {
             if activate {
                 keep_edits(s, actor);
             }
-            let mut copy = s.action_or_active(Some(id))?.1.clone();
+            let source = s.action_or_active(Some(id))?.1.clone();
+            // AL-18: its layers come along, with ids of their own.
+            let mut ids = Some(new);
+            let mut copy = source.moved(
+                Some,
+                |_| true,
+                || match ids.take() {
+                    Some(id) => Ok(id),
+                    None => s.take_id(),
+                },
+            )?;
+            copy.driven = source.driven;
+            let from = s.animation.clone();
+            copy_drivers(s, &from, id, new);
+            copy_markers(s, &from.markers, (id, new));
             change(s, |a| {
                 let actor = a.actor_mut(actor)?;
-                copy.id = new;
                 copy.name = actor.free_action_name(&name, None);
                 let at = actor.actions.iter().position(|x| x.id == id);
                 let at = at.map_or(actor.actions.len(), |i| i + 1);
@@ -384,17 +405,18 @@ impl Editor {
         }
         let pairs = self.scene.matching_items(from, to)?;
         let name = checked(name.unwrap_or(&action.name))?;
-        let mut new = Action::new(0, to.free_action_name(name, None));
-        new.interpolation = action.interpolation;
-        for (key, held) in &action.values {
-            let Some(&item) = pairs.get(&key.item) else {
-                continue;
-            };
-            let key = ChannelKey::new(item, &key.channel);
-            if to.has(&key) && animation::read(&self.scene, &key).is_some() {
-                new.values.insert(key, held.clone());
-            }
-        }
+        let ours = |key: &ChannelKey| to.has(key) && animation::read(&self.scene, key).is_some();
+        // The layers come along; every id is given again in the step.
+        let mut place = 0;
+        let mut new = action.moved(
+            |id| pairs.get(&id).copied(),
+            ours,
+            || {
+                place += 1;
+                Ok::<_, String>(place)
+            },
+        )?;
+        new.name = to.free_action_name(name, None);
         if new.values.is_empty() {
             return Err(format!(
                 "{} has nothing for {}'s items",
@@ -403,7 +425,7 @@ impl Editor {
         }
         self.actor_step("Import Action", |s| {
             keep_edits(s, actor);
-            new.id = s.take_id()?;
+            let new = new.moved(Some, |_| true, || s.take_id())?;
             let id = new.id;
             change(s, |a| {
                 let actor = a.actor_mut(actor)?;
@@ -417,7 +439,14 @@ impl Editor {
 
     /// AA-29: every key and value of the action goes; the action stays.
     pub fn clear_action(&mut self, id: u64) -> Result<()> {
-        self.edit_action("Clear Action", id, |a| a.values.clear())
+        self.edit_action("Clear Action", id, |a| {
+            // AL-24: its layers go too.
+            *a = Action {
+                interpolation: a.interpolation,
+                driven: a.driven,
+                ..Action::new(a.id, std::mem::take(&mut a.name))
+            };
+        })
     }
 
     /// AA-29: afterwards its actor has no active action, when it was it.
@@ -430,7 +459,10 @@ impl Editor {
                 actor.actions.retain(|x| x.id != id);
                 actor.active = actor.active.filter(|x| *x != id);
                 Ok(())
-            })
+            })?;
+            drop_drivers(s, &[id]);
+            drop_markers(s, &[id]);
+            Ok(())
         })
     }
 
@@ -440,10 +472,11 @@ impl Editor {
         self.edit_action("Action Interpolation", id, |a| a.interpolation = to)
     }
 
-    /// AA-31: every key of the action moves `by` in time.
+    /// AA-31: every key of the action moves `by` in time, and its layers'
+    /// keys with them so they stay in step ([ours], AL-23).
     pub fn offset_action(&mut self, id: u64, by: Tick) -> Result<()> {
         self.edit_action("Offset Action", id, |a| {
-            for held in a.values.values_mut() {
+            for held in a.maps_mut().flat_map(|m| m.values_mut()) {
                 if let Held::Keys(c) = held {
                     for key in &mut c.keys {
                         key.time = key.time + by;
@@ -479,24 +512,33 @@ impl Editor {
     }
 
     /// AA-11: a key at the key time on every channel of the actor that has
-    /// keys, whatever is selected.
+    /// keys, whatever is selected. With a layer active the keys go into the
+    /// layer (AL-24).
     pub fn key_actor(&mut self, id: u64) -> Result<usize> {
-        let keys = self.actor_animated_channels(id)?;
+        let keys = self.actor_keyed_channels(id)?;
         if keys.is_empty() {
             return Err("The actor has no keys yet; key a channel first".into());
         }
         self.key_channels(&keys, "Key Actor")
     }
 
-    /// AA-03: the actor's channels that have keys now.
-    pub fn actor_animated_channels(&self, id: u64) -> Result<Vec<ChannelKey>> {
+    /// AA-03: the actor's channels that have keys now. In a layer: those it
+    /// keys, and those keyed below that it doesn't hold yet (AL-24).
+    pub fn actor_keyed_channels(&self, id: u64) -> Result<Vec<ChannelKey>> {
         let actor = self.scene.actor_or_current(Some(id))?;
-        let channels = &self.scene.animation.channels;
-        let keyed = channels.iter().filter(|(_, c)| !c.curve.is_empty());
-        Ok(keyed
-            .map(|(k, _)| k)
-            .filter(|k| actor.has(k))
-            .cloned()
+        let layer = actor
+            .active_action()
+            .and_then(|a| Some((a, a.edited_layer()?)));
+        let below = |k: &ChannelKey| {
+            layer.is_some_and(|(action, layer)| {
+                let keyed = action.values.get(k).and_then(super::Held::curve);
+                keyed.is_some() && !layer.values.contains_key(k) && layer.covers(k)
+            })
+        };
+        let channels = self.scene.animation.channels.iter();
+        Ok(channels
+            .filter(|(k, c)| actor.has(k) && (c.curve.has_keys() || below(k)))
+            .map(|(k, _)| k.clone())
             .collect())
     }
 }

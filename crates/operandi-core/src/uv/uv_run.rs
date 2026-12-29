@@ -118,7 +118,7 @@ impl crate::Editor {
     /// The shown selected meshes, the active one first.
     fn uv_meshes(&self) -> Vec<u64> {
         let active = self.scene.active().map(|i| i.id);
-        let others = self.scene.active_meshes().into_iter();
+        let others = self.scene.active_meshes_not_hidden().into_iter();
         active
             .into_iter()
             .chain(others.filter(|id| Some(*id) != active))
@@ -348,7 +348,7 @@ impl crate::Editor {
     /// tile, from 1001 in the order the meshes are listed; with Pack UVs to
     /// New Map each mesh's new map is named after it. One undo step.
     fn pack_by_item(&mut self, map: &str, options: &PackOptions) -> Result<()> {
-        let mut ids = self.scene.active_meshes();
+        let mut ids = self.scene.active_meshes_not_hidden();
         if ids.is_empty() {
             ids.extend(self.scene.active().map(|i| i.id));
         }

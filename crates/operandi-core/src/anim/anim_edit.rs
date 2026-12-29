@@ -134,14 +134,21 @@ impl Editor {
             }
             Ok(changed)
         });
+        let mut refused = Ok(());
         match result {
-            Ok(true) => self.record(label.into(), before),
+            Ok(true) => {
+                self.record(label.into(), before);
+                // A layer that can't take the edit put it back.
+                if let Some(why) = self.anim.refused.take() {
+                    refused = Err(why.reason().into());
+                }
+            }
             Ok(false) => {}
             Err(_) => self.scene = before,
         }
         self.anim.quiet = was_quiet;
         self.resume_tool(tool);
-        result.map(|_| ())
+        result.and(refused)
     }
 
     // ------------------------------------------------------------ time
@@ -308,7 +315,7 @@ impl Editor {
                         rest: v,
                     });
                 let had = c.curve.key_at(at).map(|i| c.curve.keys[i].value);
-                if had != Some(v) {
+                if had != Some(c.curve.own_value(at, v)) {
                     c.curve.set(at, v);
                     changed = true;
                 }
@@ -854,7 +861,7 @@ impl Editor {
                     let eps = Tick(1);
                     let key = &c.curve.keys[i];
                     let rate = |a: Tick, b: Tick| {
-                        (c.curve.value_at(b) - c.curve.value_at(a)) / (b - a).seconds()
+                        (c.curve.own_at(b) - c.curve.own_at(a)) / (b - a).seconds()
                     };
                     (
                         rate(key.time - eps, key.time),
@@ -1116,13 +1123,18 @@ impl Editor {
     /// TL-50/51: a marker at `t` (nearest frame), owned by the selected
     /// items' first item, or the scene. Returns its id.
     pub fn add_marker(&mut self, t: Tick, scene_owned: bool) -> Result<u64> {
-        let rate = self.scene.time.rate;
-        let t = animation::nearest_frame(rate, t);
         let owner = if scene_owned {
             None
         } else {
             self.scene.selected_items().first().copied()
         };
+        self.add_marker_of(t, owner)
+    }
+
+    /// A marker at `t` that belongs to `owner`: an item, an actor or an
+    /// action.
+    pub(crate) fn add_marker_of(&mut self, t: Tick, owner: Option<u64>) -> Result<u64> {
+        let t = animation::nearest_frame(self.scene.time.rate, t);
         let id = self
             .scene
             .animation
@@ -1133,17 +1145,7 @@ impl Editor {
             .unwrap_or(0)
             + 1;
         self.anim_step("Add Marker", move |e| {
-            e.scene.animation.markers.push(Marker {
-                id,
-                time: t,
-                length: Tick::ZERO,
-                owner,
-                label: String::new(),
-                show_label: false,
-                shape: Default::default(),
-                color: [0.95, 0.75, 0.2],
-                frame_limits: false,
-            });
+            e.scene.animation.markers.push(Marker::plain(id, t, owner));
             Ok(true)
         })?;
         Ok(id)
@@ -1196,10 +1198,14 @@ impl Editor {
         Ok(())
     }
 
-    /// The markers shown now (TL-51): scene markers, and item markers of
-    /// selected items.
+    /// The markers shown now (TL-51): scene markers, item markers of
+    /// selected items, and those of the current actor and its action.
     pub fn visible_markers(&self) -> Vec<&Marker> {
-        let selected = self.scene.selected_items();
+        let mut selected = self.scene.selected_items();
+        if let Some(actor) = self.scene.animation.actors.current_actor() {
+            selected.push(actor.id);
+            selected.extend(actor.active);
+        }
         self.scene
             .animation
             .markers

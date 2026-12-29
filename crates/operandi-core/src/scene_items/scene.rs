@@ -417,6 +417,11 @@ pub struct ItemData {
     /// Native version 99.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub push_apart: Option<Box<crate::duplication::push_apart::PushApart>>,
+    /// Set for a point operator item (point_op.rs, Particles & Replicator
+    /// concept step 3): Point Transform or Point Shade between a point
+    /// source and an Instancer; its mesh stays empty. Native version 180.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub point_op: Option<Box<crate::duplication::point_op::PointOp>>,
     /// Set for a falloff item (meshop_tool_chain.rs, MSF-03): a falloff
     /// that Mesh Stack operations link into their Tool Chain; its mesh
     /// stays empty. Native version 69.
@@ -470,6 +475,7 @@ impl Default for ItemData {
             replicator: None,
             generator: None,
             push_apart: None,
+            point_op: None,
             falloff: None,
             usd_origin: None,
             reference: None,
@@ -717,6 +723,10 @@ pub struct Scene {
     /// last_mesh.rs). Not saved: a scene just opened has none.
     #[serde(skip)]
     pub last_mesh: crate::last_mesh::LastMesh,
+    /// Hidden meshes Centers and Pivots mode keep showing
+    /// (hidden_selected.rs). Not saved.
+    #[serde(skip)]
+    pub kept_shown: crate::scene_items::hidden_selected::KeptShown,
     /// Where each item is in `items`, remembered (`item_index`). Not saved.
     #[serde(skip)]
     pub index: crate::scene_index::ItemIndex,
@@ -812,6 +822,7 @@ impl Default for Scene {
 
             folded_items: Default::default(),
             last_mesh: Default::default(),
+            kept_shown: Default::default(),
             index: Default::default(),
             physics_poses: Default::default(),
             carried: Default::default(),
@@ -1087,6 +1098,18 @@ impl Scene {
                 return Err("A Push Apart holds no mesh, Mesh Stack or generator".into());
             }
         }
+        if let Some(op) = &i.point_op {
+            op.validate()?;
+            if !i.mesh.vertices.is_empty()
+                || i.mesh_stack.is_some()
+                || i.generator.is_some()
+                || i.push_apart.is_some()
+            {
+                return Err(
+                    "A point operator holds no mesh, Mesh Stack, generator or Push Apart".into(),
+                );
+            }
+        }
         if let Some(volume) = &i.volume {
             volume.validate()?;
             if !i.mesh.vertices.is_empty() {
@@ -1276,7 +1299,7 @@ impl Scene {
         let target = self
             .items
             .iter()
-            .find(|i| i.id == item && self.shows(i))
+            .find(|i| i.id == item && self.shows_to_edit(i))
             .ok_or("Select a visible mesh")?;
         match component {
             Component::Vertex(v) if v as usize >= target.mesh.vertices.len() => {
@@ -1474,6 +1497,8 @@ impl Scene {
     pub fn owns_channels(&self, id: u64) -> bool {
         self.item(id).is_some()
             || self.animation.rig.piece(id).is_some()
+            // A driven action's drivers.
+            || self.animation.actors.is_driven(id)
             // The Render item (RS-T10): its user channels.
             || id == crate::layer_channels::RENDER_ITEM_KEY
             || crate::layer_channels::layer_of(id)

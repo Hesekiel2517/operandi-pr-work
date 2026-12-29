@@ -77,6 +77,10 @@ Map: a command with its arguments filled in, say.
 3. Press the key, pick where it works, then click **Add Key** and **Save
    Input Map**.
 
+To reuse a command in a script, click its History row, then right-click
+the Command field at the bottom and choose **Copy Command**. This copies
+the whole line, including any edits you made in the field.
+
 Lines with keys of their own show at the end of the Input Map's list. The
 key an **Assign Key…** button gives a line shows there too.
 

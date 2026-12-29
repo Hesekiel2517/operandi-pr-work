@@ -50,7 +50,6 @@
 252 crates/operandi-core/src/commands/command_line.rs parse_sculpt
 164 crates/operandi-core/src/commands/command_line.rs parse_vertex
 195 crates/operandi-core/src/commands/history_policy.rs history_eligibility
-267 crates/operandi-core/src/curve_tools/pen_interactive.rs interactive_pen_command
 179 crates/operandi-core/src/edges/diagonal_redirect.rs diagonal_redirect_geometry
 219 crates/operandi-core/src/edges/edge_bevel_junctions.rs corner_patch_wrapped
 257 crates/operandi-core/src/editor/dispatch.rs dispatch_inner
@@ -71,9 +70,7 @@
 329 crates/operandi-core/src/meshops/meshop_cable_geometry.rs run
 235 crates/operandi-core/src/meshops/meshop_cable_grow.rs run
 172 crates/operandi-core/src/meshops/meshop_lace.rs run
-291 crates/operandi-core/src/meshops/screw_heads.rs build_head
 192 crates/operandi-core/src/meshops/screw_marks.rs glyph
-291 crates/operandi-core/src/meshops/screw_parts.rs build_iso_body
 189 crates/operandi-core/src/meshops/script_mesh.rs weld
 367 crates/operandi-core/src/nodes/graph_view.rs build
 164 crates/operandi-core/src/nodes/node_graph.rs props
@@ -99,11 +96,8 @@
 162 crates/operandi-core/src/scene_items/statistics.rs build_topology
 169 crates/operandi-core/src/scene_items/statistics.rs count_mesh
 222 crates/operandi-core/src/selections/selection_polygon_loop.rs polygon_loops
-159 crates/operandi-core/src/slicing/boolean.rs drive_gather
 157 crates/operandi-core/src/slicing/boolean.rs preflight
 181 crates/operandi-core/src/slicing/drill.rs cut_polygon
-167 crates/operandi-core/src/slicing/drill.rs drill_mesh
-210 crates/operandi-core/src/slicing/drill.rs drill_pieces
 239 crates/operandi-core/src/slicing/path_slice.rs path_cut
 163 crates/operandi-core/src/slicing/slice.rs edge_slice_geometry
 194 crates/operandi-core/src/uv/uv_charts.rs charts

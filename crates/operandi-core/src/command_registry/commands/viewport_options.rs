@@ -247,6 +247,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .query()
         .ui()
         .example("operandi.view3d.showEdgeWeights true"),
+    script("operandi.view3d.showOnionSkins", ViewportOptions, "Show Onion Skins in the active view: the copies operandi.onionSkin.* sets up for actors; ? reads it.")
+        .operandi()
+        .args(&[arg("value", BOOL, N), opt("bgmesh", INT, N, Some("0"))])
+        .query()
+        .ui()
+        .example("operandi.view3d.showOnionSkins false"),
     script("view.topologyMode", ViewportOptions, "Topology Mode in the active view: the active meshes draw over the background meshes, see-through (missing-tools-g3 MT7); bare toggles.")
         .operandi()
         .args(&[opt("state", BOOL, N, None)])
@@ -260,6 +266,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .query()
         .ui()
         .example("view3d.showDistortion true"),
+    script("operandi.view3d.showChecker", ViewportOptions, "Show UV Checker in the active view: a numbered check through the selected UV map; ? reads it.")
+        .operandi()
+        .args(&[arg("value", BOOL, N), opt("bgmesh", INT, N, Some("0"))])
+        .query()
+        .ui()
+        .example("operandi.view3d.showChecker true"),
     script("view3d.sameAsActive", ViewportOptions, "Viewport Properties setting of the active view; ? reads it.")
         .args(&[arg("value", TEXT, N), opt("bgmesh", INT, N, Some("0"))])
         .query()

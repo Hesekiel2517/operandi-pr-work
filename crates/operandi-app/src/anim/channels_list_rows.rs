@@ -17,9 +17,7 @@
 //!
 //! A channel with channel links gets a +/- (CHL-149) that opens one row
 //! per link, "To Item:Channel" or "From Item:Channel".
-use crate::anim::channels_list_ui::{
-    Grouping, ViewOptions, display_name, item_name, listed_channels,
-};
+use crate::anim::channels_list_ui::{Grouping, ViewOptions, display_name, listed_channels};
 use crate::camera_light_ui::LocatorGlyph;
 use crate::tree_list::{Cell, NameStyle, RowIcon, Selected, TreeRow};
 use operandi_core::Scene;
@@ -240,7 +238,7 @@ pub(crate) fn build_rows(src: &Source) -> (Vec<TreeRow<u32>>, Vec<RowFor>) {
             }
             continue;
         }
-        let name = item_name(src.scene, id);
+        let name = crate::anim::channel_panel_ui::owner_name(src.scene, id);
         let title = if merged_count > 1 {
             format!("{name} [{merged_count}]")
         } else {
@@ -688,7 +686,10 @@ pub(crate) fn related(scene: &Scene, rows: &[RowFor], keys: &[ChannelKey]) -> Ve
 pub(crate) fn name_heading(scene: &Scene, items: &[u64]) -> String {
     match items {
         [] => "Name".into(),
-        [one] => item_name(scene, *one),
-        [first, ..] => format!("{}, etc.", item_name(scene, *first)),
+        [one] => crate::anim::channel_panel_ui::owner_name(scene, *one),
+        [first, ..] => format!(
+            "{}, etc.",
+            crate::anim::channel_panel_ui::owner_name(scene, *first)
+        ),
     }
 }

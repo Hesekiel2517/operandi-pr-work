@@ -46,6 +46,7 @@ mod select_through;
 pub(crate) mod shift_new_step;
 mod sketch_pen;
 mod stack_ghost;
+mod tool_pointer;
 mod view_components;
 mod view_counts;
 mod view_grids;
@@ -114,6 +115,8 @@ pub(crate) mod meshop_handles;
 #[cfg(test)]
 pub(crate) mod meshop_handles_tests;
 #[cfg(test)]
+mod mode_pointer_tests;
+#[cfg(test)]
 pub(crate) mod pick_glyphs_tests;
 pub(crate) mod press_placement;
 pub(crate) mod radial_align_handles;
@@ -128,6 +131,9 @@ pub(crate) mod transform_switch_handles_tests;
 mod tweak_through;
 pub(crate) mod tweak_view;
 pub(crate) mod twist_bevel_handles;
+mod vertex_connected_click;
+#[cfg(test)]
+mod vertex_connected_click_tests;
 pub(crate) mod vertex_slide_drag;
 #[cfg(test)]
 pub(crate) mod vertex_slide_drag_tests;

@@ -91,6 +91,7 @@ when it has a command: kit commands and Python run any command line.
 | Paint inks | No | - | `painting/paint_inks.rs` |
 | Sculpt brushes | No | - | `sculpting/sculpt.rs` |
 | Bake items | No | - | `render/bake_items/mod.rs` |
+| Point operator kinds | No | - | `duplication/point_op.rs` |
 
 Paths are under `crates/operandi-core/src/` unless they say app
 (`crates/operandi-app/src/`).
@@ -131,7 +132,7 @@ row's code has moved. It can't notice new state by itself.
 | Falloffs | `falloff_weights()` | `falloff_changed` | `tool.set` | - |
 | Current time | `operandi.anim.query` | `time_changed` | `set_time()` | - |
 | Playback | `operandi.anim.query` | `playback` | `operandi.time.play` | - |
-| Current actor and its active action | `operandi.actor.query` | - | `operandi.action.activate` | No event. The actor itself is picked with operandi.actor.current. |
+| Current actor, its active action and pose | `operandi.actor.query` | - | `operandi.action.activate` | No event. The actor itself is picked with operandi.actor.current. |
 | The timeline's sound | `operandi.audio.query` | - | `operandi.audio.settings` | No event. Whether its waveform shows can be set (operandi.anim.waveform) but not read. |
 | Selected channels and keys | `operandi.anim.query` | `channel_selection_changed` | `operandi.key.select` | - |
 | Selected nodes in the Schematic | `node_selection()` | `node_selection_changed` | - | Nothing sets it. Selected wires can't be read. |
@@ -144,6 +145,7 @@ row's code has moved. It can't notice new state by itself.
 | A kit's own settings | `settings.get()` | `settings_changed` | `settings.set()` | - |
 | Paint tool and brush settings | `paint()` | `paint_changed` | `operandi.paint.set` | - |
 | Render settings | `render_settings_get()` | - | `render_settings_set()` | No event. |
+| Shot list, with each shot's passes and actions | `operandi.shot.exportCsv` | - | `operandi.shot.set` | No event. The list is read as a CSV file; the entered shot can't be read. |
 | Render in progress and finished | `render_status()` | `render_started`, `render_finished` | `render` | No event for progress: ask again. The finished picture is read from its file. |
 | Undo history | `history()` | `history_changed` | `undo()` | - |
 | Scene file | `scene_file()` | `scene_loaded`, `scene_saved` | `scene.save` | - |
@@ -203,6 +205,7 @@ Modo "the reference app", as the whole User Guide does.
 | [`examples/kits/same_way`](../examples/kits/same_way) | A selection rule for the Mesh Stack, and a tool that selects with a click (API 4). |
 | [`examples/kits/command_macro`](../examples/kits/command_macro) | Commands only, no helper (API 2). |
 | [`examples/kits/block_shop`](../examples/kits/block_shop) | A toolbox tab, a menu entry, a pie and a key (API 2). |
+| [`examples/kits/procedural_volume`](../examples/kits/procedural_volume) | A volume from Python: a noise cloud written with `operandi.write_vdb` and shown by a VDB Volume (API 2). |
 | [`examples/kits/snapshot_preview`](../examples/kits/snapshot_preview) | A renderer: a Rust helper that reads the render snapshot and writes EXR (API 3). |
 | [`kits/hydra`](../kits/hydra) | The bundled Hydra renderer (Storm): a C++ helper on OpenUSD, Apache-2.0, built by `scripts/build-hydra-helper.sh` (API 3). |
 | [`fixtures/kits/reference_demo`](../fixtures/kits/reference_demo) | A hand-written Modo-style kit for `operandi.kit.check`. |
@@ -509,6 +512,56 @@ and in `operandi.kit.list`. Python isn't sandboxed: this is the kit's promise,
 which the person weighs when trusting it; a kit that reaches further
 breaks the contract.
 
+**Volumes.** A kit makes a volume by writing a `.vdb` file that an
+ordinary VDB Volume item shows (its File, the `vdbFile` channel). Python
+writes one with:
+
+```python
+written = operandi.write_vdb(
+    path,                  # inside the kit's [permissions] folders
+    (nx, ny, nz),          # voxels per axis
+    (x, y, z),             # corner of voxel (0, 0, 0), metres
+    0.05,                  # voxel size, metres
+    {"density": d, "temperature": t, "vel": ("vec3", v)},
+    cutoff=1e-3,           # leaves with no voxel further than this from 0 are left out
+    serve=False,           # True: also serve_volume, so the viewport doesn't read the file back
+)                          # bytes written
+operandi.serve_volume(path, dims, origin, voxel_size, grids, cutoff=1e-3)
+operandi.forget_volume(path)
+```
+
+A grid is any buffer of float32 values (a numpy array, `array('f')`,
+`bytes`; float64 buffers are converted): `nx*ny*nz` values, x fastest,
+then y, then z, or three per voxel for a `("vec3", buffer)` grid. Names
+are free; `density`, `temperature`, `flame`, `fuel`, `sdf`, `vel` and
+`Cd` are the usual ones, and the VDB Volume picks its density and
+temperature grids by name. Wrong lengths, a non-finite origin or voxel
+size, more than 2^24 voxels (256³, the smoke solver's cap) or a name
+not ending in `.vdb` raise `ValueError`; a path outside the kit's folders
+raises `PermissionError`; nothing is written then. Missing folders are
+made. The file is written under a temporary name and renamed, and the
+GIL is released while it is compressed and written. `kit.folders` (the
+`kit` that `start(kit)` gets) lists the kit's folders expanded on this
+computer. Scripts outside kits may write anywhere for now (provisional).
+A VDB Volume showing a file looks at it again at most every 250 ms and
+reads it again when its size or time changed, keeping the old voxels on
+screen meanwhile.
+
+`serve_volume` (same arguments and checks) hands the voxels to the
+viewport from memory under `path` without writing the file, and
+`write_vdb(..., serve=True)` does both: the viewport shows them at once,
+without reading the file back (unzipping a 128³ file takes longer than
+writing it). A kit can serve while a slider is dragged and write once on
+release; until then Cycles and export see the last written file.
+Operandi keeps a copy until `forget_volume(path)`, until the path is
+served again, or until the kit is turned off (all its paths are
+forgotten then); a kit serves at most 64 paths at once (enough for a
+sequence's read-ahead), the oldest is forgotten first. Served voxels
+count against the VDB Volume's Max Memory like a read file. Only float
+grids are served; the viewport doesn't draw vec3 grids. The example kit
+[`examples/kits/procedural_volume`](../examples/kits/procedural_volume)
+uses all of it.
+
 **Licences.** The Python part runs inside Operandi, so it must be
 GPL-compatible (MIT, BSD, Apache-2.0, LGPL, GPL).
 
@@ -570,6 +623,25 @@ write them back. Without `lxo:true` a scene that has them answers only
 `lxo_kept` {source (the file's name), items (how many)}, so a polling
 kit asks for the records again only when that changes. The Octane Live Bridge kit (its own repository) uses it. Code:
 `operandi-core/src/command_registry/scene_snapshot.rs`.
+
+**Reading actions.** `operandi.actor.query` lists the actors, their actions
+and which one plays. The query `operandi.action.query action:<id>` answers
+one action's channels with their keys and, with `frames:0,12,24`, their
+values, as the action plays them (its Interpolation included), whether it
+plays or not. Nothing is switched, so there is no undo step and no event. The
+rows have the fields of `operandi.anim.query` without `now`, `pending` and
+`shadow`, plus `from`: `action`, `scene` (the keys outside every action show
+through) or `setup`. `value` is what a channel without keys holds.
+`action:none actor:<id>` reads the animation outside every action, also while
+an action hides it. With `channels:` each named channel answers, held or not;
+without, only what the action holds. An edit without a key isn't in an action
+yet. An item in two actors shows what the first one plays; the answer is the
+asked action's own, without the driven actions that play over it. With
+action layers on, `values` is what all of them play
+and `keys` are the active layer's (its id is in `layer`), as in
+`operandi.anim.query`. `layer:none` answers the action without its layers,
+`layer:<id>` what one layer holds (`from` is then `layer`, or `none` for a
+named channel it doesn't hold). Code: `operandi-core/src/anim/actors/action_query.rs`.
 
 **What only the window knows.** `operandi.views()` answers every 3D view,
 `pick(point, view)` what is under a point of one (or under the pointer),

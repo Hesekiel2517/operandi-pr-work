@@ -683,7 +683,7 @@ fn write_layer(
         p.id(kind);
         for (f, t) in entries {
             p.vx(f);
-            p.u16(t);
+            p.vx(u32::from(t));
         }
         body.chunk(b"PTAG", &p)?;
     }
@@ -701,7 +701,7 @@ fn write_picks(body: &mut Bytes, l: &Layer<'_>, tags: &BTreeMap<String, u16>) ->
     for (f, pick) in l.picks.iter().enumerate() {
         if let Some(pick) = pick {
             p.vx(f as u32);
-            p.u16(tags[pick]);
+            p.vx(u32::from(tags[pick]));
         }
     }
     body.chunk(b"PTAG", &p)

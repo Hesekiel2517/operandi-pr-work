@@ -8,6 +8,7 @@ pub mod center_pivot_edit;
 pub mod color_map_edit;
 pub mod color_maps;
 pub mod guides;
+pub mod hidden_selected;
 pub mod identity;
 pub mod identity_block;
 pub(crate) mod identity_editor;
