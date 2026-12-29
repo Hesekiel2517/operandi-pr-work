@@ -86,6 +86,7 @@ fn restart_id(view: u32) -> egui::Id {
 
 /// What a snapshot is built from: the evaluated scene seen from the view.
 pub(super) struct Job {
+    pub(super) renderer_displacement: bool,
     pub(super) scene: operandi_core::Scene,
     pub(super) view: operandi_cycles::View,
     pub(super) size: [u32; 2],
@@ -97,7 +98,13 @@ pub(super) struct Job {
 
 impl Job {
     pub(super) fn snapshot(&self) -> operandi_cycles::live_snapshots::Built {
-        operandi_cycles::snapshot::live(&self.scene, self.view, self.size[0], self.size[1])
+        operandi_cycles::snapshot::live_for_renderer(
+            &self.scene,
+            self.view,
+            self.size[0],
+            self.size[1],
+            self.renderer_displacement,
+        )
     }
 }
 
@@ -595,6 +602,7 @@ impl Operandi {
             if changed && let Some(jobs) = &v.jobs {
                 let (eye, right, up, forward) = camera.basis();
                 let job = Job {
+                    renderer_displacement: v.renderer.renderer_displacement,
                     scene: self.painting.files.view_scene(&self.editor, &scene),
                     view: operandi_cycles::View::perspective(eye, right, up, forward, 0.5),
                     size: pixels,

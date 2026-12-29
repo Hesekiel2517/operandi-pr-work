@@ -199,6 +199,8 @@ pub struct KitRenderer {
     /// Its helper runs live sessions (`live = true`): the Preview window
     /// draws with it.
     pub live: bool,
+    /// The helper asks to receive surfaces before displacement and handle it itself.
+    pub renderer_displacement: bool,
 }
 
 impl KitRenderer {
@@ -385,6 +387,7 @@ pub fn load(kits: &[FoundKit], state: &KitState, cache_root: &Path) -> LoadRepor
                     Vec::new()
                 },
                 live: decl.live,
+                renderer_displacement: false,
             };
             if !decl.discover || declared.helper.is_none() {
                 report.renderers.push(declared);
@@ -421,6 +424,8 @@ const LIST_TIMEOUT: Duration = Duration::from_secs(60);
 /// One renderer as `<helper> list` prints it.
 #[derive(Clone, Debug, serde::Deserialize)]
 struct Listed {
+    #[serde(default)]
+    renderer_displacement: bool,
     name: String,
     label: String,
     #[serde(default = "listed_supported")]
@@ -584,6 +589,7 @@ fn parse_list(declared: &KitRenderer, text: &str) -> Result<Vec<KitRenderer>> {
         out.push(KitRenderer {
             id,
             name: l.name,
+            renderer_displacement: l.renderer_displacement,
             label: l.label,
             settings,
             unavailable: (!l.supported).then(|| {
