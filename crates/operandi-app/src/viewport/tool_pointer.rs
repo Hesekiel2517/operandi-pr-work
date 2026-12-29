@@ -31,14 +31,25 @@ impl Operandi {
     /// space. Only once the mouse has moved, so a plain click doesn't blink.
     pub(super) fn tool_drag_hides_pointer(&self) -> bool {
         self.tool_pointer_shows()
-            && self.navigation.as_ref().is_some_and(|g| {
-                g.last != g.start
-                    && matches!(
-                        g.kind,
-                        input::GestureKind::Handle(..)
-                            | input::GestureKind::Haul(_)
-                            | input::GestureKind::Primitive(_)
-                    )
-            })
+            && self
+                .navigation
+                .as_ref()
+                .is_some_and(|g| is_tool_drag(g) && g.last != g.start)
     }
+
+    /// Whether the pointer rests over the view: no button is down, or a
+    /// tool's press hasn't moved yet.
+    pub(super) fn tool_pointer_rests(&self) -> bool {
+        self.navigation.as_ref().is_none_or(is_tool_drag)
+    }
+}
+
+/// Whether `gesture` drags the open tool's values.
+fn is_tool_drag(gesture: &input::Navigation) -> bool {
+    matches!(
+        gesture.kind,
+        input::GestureKind::Handle(..)
+            | input::GestureKind::Haul(_)
+            | input::GestureKind::Primitive(_)
+    )
 }

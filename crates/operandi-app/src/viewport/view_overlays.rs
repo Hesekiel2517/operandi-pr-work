@@ -87,7 +87,7 @@ impl Operandi {
         } else if self.tool_drag_hides_pointer() {
             // MPT-10: the pointer is hidden while a tool's drag runs.
             ui.ctx().set_cursor_icon(egui::CursorIcon::None);
-        } else if self.navigation.is_none()
+        } else if self.tool_pointer_rests()
             && let Some(at) = response.hover_pos()
             && self.tool_pointer_shows()
         {

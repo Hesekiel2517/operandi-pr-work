@@ -166,6 +166,12 @@ fn a_tool_shows_its_pointer_the_arrow_on_handles_and_hides_during_a_drag() {
         assert_eq!(out.platform_output.cursor_icon, CursorIcon::None);
         draw(&mut a, &ctx, SIZE, vec![button(to, false)]);
         assert_eq!(icon_at(&mut a, &ctx, empty), CursorIcon::Crosshair);
+        // A press that hasn't moved doesn't hide the pointer. It brought the
+        // handle to the mouse (Automatic), so the arrow shows.
+        draw(&mut a, &ctx, SIZE, vec![button(empty, true)]);
+        let out = draw(&mut a, &ctx, SIZE, vec![]);
+        assert!(a.on_a_tool_handle(empty, a.viewport_rect));
+        assert_eq!(out.platform_output.cursor_icon, CursorIcon::Default);
     }
 }
 
