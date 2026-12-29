@@ -75,9 +75,6 @@ pub enum Command {
     /// Interactive Pen panel options (Type, Flip, Close, Select New).
     PenOptions(crate::PenOptions),
     BeginExtrude,
-    /// First viewport click of an Extrude when the I2 stage does not apply:
-    /// build the extrusion at zero distance (walls in place, caps unmoved).
-    StartExtrude,
     ConfigureSmoothShift(crate::SmoothShiftParameters),
     ResetSmoothShift,
     CloneSmoothShift,

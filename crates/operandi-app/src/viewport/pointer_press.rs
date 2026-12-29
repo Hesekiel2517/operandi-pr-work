@@ -135,7 +135,7 @@ impl Operandi {
                 .session
                 .live
                 .as_ref()
-                .is_some_and(|l| l.tool.is_smooth_shift())
+                .is_some_and(|l| l.tool.is_smooth_shift() && self.editor.scene != l.base)
         {
             self.run(Command::CloneSmoothShift);
             self.clear_fields();

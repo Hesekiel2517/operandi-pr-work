@@ -568,9 +568,15 @@ impl Operandi {
 
     /// What a press with `button` that never moves does.
     pub(crate) fn haul_click(&self, button: Button, _mods: Modifiers) -> HaulClick {
-        let tool = self.editor.session.live.as_ref().map(|l| l.tool);
-        match (tool, button) {
-            (Some(t), Button::Middle) if t.is_smooth_shift() => HaulClick::CloneSmoothShift,
+        let live = self.editor.session.live.as_ref();
+        match (live, button) {
+            // UIC-77: with nothing made yet there is nothing to clone, and
+            // a click alone must not make the first shell.
+            (Some(l), Button::Middle)
+                if l.tool.is_smooth_shift() && self.editor.scene != l.base =>
+            {
+                HaulClick::CloneSmoothShift
+            }
             _ => HaulClick::Nothing,
         }
     }

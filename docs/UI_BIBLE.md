@@ -468,7 +468,8 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   too and get the same light and cell. [OP] (the maintainer, 2026-12-16.)
 - **UIC-77** Tools start live or wait for a click. **A tool that only
   uses your selection starts live:** picking it shows its handles straight
-  away (Move, the bevels, Extrude, Smooth Shift, Thicken, Inset). **A tool
+  away (Move, the bevels, Edge Chamfer, Extrude, Edge Extend, Smooth Shift,
+  Thicken, Inset, Push, Flare). **A tool
   that needs a spot from a click waits:** picking it only arms it (values
   can be typed and Apply works), and the first click in a 3D view starts it
   and supplies that spot (a cut line, a new point, the element under the
@@ -476,9 +477,12 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   primitives, Bend, Twist). Every tool follows this rule; none is an
   exception. The user can change any tool's setting in the Tool Chain, and
   a preference can force one value for every tool. Picking and dropping a
-  tool without a click never changes the mesh. A builder adding a tool
+  tool never changes the mesh, and with a tool that starts live neither does
+  a click without a drag (typed values, **Apply** and drags do). A builder adding a tool
   applies the rule; if it's unclear which kind a tool is, log a spec
-  question. [OP] (the maintainer, 2026-11-24.)
+  question. [OP] (the maintainer, 2026-11-24; click without a drag and the
+  longer list 2026-12-29: "unless the tool requires a click to set an action
+  point of some sort we should show the tools right away".)
 - **UIC-78** A click applies a tool that waits for Apply, and the tool
   stays live. While a tool waits for Apply (Bridge, Spike, Polygon
   Reduction), a plain left click in a 3D view, off every handle and
@@ -585,6 +589,11 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   A right drag hauls when the user has given the right button to a value
   (UIC-326); a right click still places the Action Center. [OP] (Jason
   2026-12-12, FreeHaul.)
+  With a tool that builds on the selection (Extrude, Edge Extend, Smooth
+  Shift, Thicken, the bevels, Push) a right-click without a drag changes
+  nothing, never moves the handles and opens no menu. With Bend and Taper,
+  whose centre comes from the click, it does what a left-click does: starts
+  the tool there, and moves the centre later. [ref] (RCT-01..07, 2026-12-29.)
 - **UIC-321** Rotate rings, on every tool that draws them, show their
   depth: the part of a ring nearer the camera than the handle's centre is
   drawn thicker and brighter, the part behind it thinner and fainter, so
