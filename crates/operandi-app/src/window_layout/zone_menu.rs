@@ -145,8 +145,8 @@ impl Operandi {
     }
 
     /// The panel menu at the right end of `zone`'s strip (and the name of
-    /// what it shows when `name_it`: no button of the strip has it); returns where the quick icons
-    /// must end.
+    /// what it shows when `name_it`: no button of the strip has it); returns
+    /// where the quick icons must end.
     pub(crate) fn zone_strip_menu(
         &mut self,
         ui: &mut Ui,
@@ -196,13 +196,13 @@ fn strip_name(ui: &Ui, strip: Rect, end: f32, content: Option<Content>) -> f32 {
     let galley = ui.painter().layout_no_wrap(
         content.label(),
         crate::typography::standard_font(),
-        crate::theme::on_orange(),
+        theme::text(),
     );
     let at = pos2(
         end - galley.size().x,
         strip.center().y - galley.size().y / 2.,
     );
-    ui.painter().galley(at, galley, crate::theme::on_orange());
+    ui.painter().galley(at, galley, theme::text());
     at.x - NAME_GAP
 }
 
