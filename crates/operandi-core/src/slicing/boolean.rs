@@ -188,6 +188,20 @@ impl Input {
             point_offset: self.point_offset,
         }
     }
+
+    /// The edge between two combined-mesh points in the item's own numbers.
+    fn own_edge(&self, a: u32, b: u32) -> (u32, u32) {
+        edge_key(a - self.point_offset, b - self.point_offset)
+    }
+
+    /// Why this input can't be used, with the edges that show it.
+    fn refuse(&self, message: String, edges: Vec<(u32, u32)>) -> BooleanProblem {
+        BooleanProblem {
+            item: self.item,
+            message,
+            edges,
+        }
+    }
 }
 
 /// The target mesh with every driver appended, all in the target's local
@@ -258,17 +272,8 @@ pub(crate) fn preflight(
     input: &Input,
 ) -> std::result::Result<(Tri, usize), BooleanProblem> {
     let mesh = &g.combined;
-    let own = |a: u32, b: u32| {
-        let (a, b) = (a - input.point_offset, b - input.point_offset);
-        edge_key(a, b)
-    };
-    let refuse = |message: String, edges: Vec<(u32, u32)>| BooleanProblem {
-        item: input.item,
-        message,
-        edges,
-    };
     if input.faces.iter().any(|&f| mesh.is_polyline(f)) {
-        return Err(refuse(
+        return Err(input.refuse(
             format!("{} has curves; Boolean works on polygons only", input.name),
             Vec::new(),
         ));
@@ -279,14 +284,42 @@ pub(crate) fn preflight(
         .iter()
         .partition(|&&f| mesh.normal(f) != DVec3::ZERO);
     if faces.is_empty() {
-        return Err(refuse(
-            format!("{} has no polygons", input.name),
+        return Err(input.refuse(format!("{} has no polygons", input.name), Vec::new()));
+    }
+    check_edges(mesh, input, &faces)?;
+    let (tri, index) = world_triangles(g, input, &faces)?;
+    if tri
+        .pos
+        .iter()
+        .any(|p| !p.is_finite() || p.abs().max_element() > 1e9)
+    {
+        return Err(input.refuse(
+            format!("{} has points that aren't finite numbers", input.name),
             Vec::new(),
         ));
     }
-    // Closed, edge-manifold and consistently facing, on the polygons.
+    if tri.volume() <= 0. {
+        return Err(input.refuse(
+            format!(
+                "{} is inside out: its polygons face inward (Flip them first)",
+                input.name
+            ),
+            Vec::new(),
+        ));
+    }
+    if let Some(crossing) = self_intersection(&tri) {
+        return Err(input.refuse(
+            format!("{} passes through itself", input.name),
+            crossing_edges(mesh, input, &tri, &index, crossing),
+        ));
+    }
+    Ok((tri, degenerate.len()))
+}
+
+/// Closed, edge-manifold and consistently facing, on the polygons `faces`.
+fn check_edges(mesh: &Mesh, input: &Input, faces: &[usize]) -> Checked<()> {
     let mut uses: HashMap<(u32, u32), (u32, i32)> = HashMap::new();
-    for &f in &faces {
+    for &f in faces {
         let v = &mesh.faces[f].vertices;
         for i in 0..v.len() {
             let (a, b) = (v[i], v[(i + 1) % v.len()]);
@@ -300,17 +333,17 @@ pub(crate) fn preflight(
     let mut flipped = Vec::new();
     for (&(a, b), &(n, dir)) in &uses {
         match n {
-            1 => open.push(own(a, b)),
-            2 if dir != 0 => flipped.push(own(a, b)),
+            1 => open.push(input.own_edge(a, b)),
+            2 if dir != 0 => flipped.push(input.own_edge(a, b)),
             2 => {}
-            _ => crowded.push(own(a, b)),
+            _ => crowded.push(input.own_edge(a, b)),
         }
     }
     for list in [&mut open, &mut crowded, &mut flipped] {
         list.sort_unstable();
     }
     if !open.is_empty() {
-        return Err(refuse(
+        return Err(input.refuse(
             format!(
                 "{} has {}, so it isn't a closed solid",
                 input.name,
@@ -320,7 +353,7 @@ pub(crate) fn preflight(
         ));
     }
     if !crowded.is_empty() {
-        return Err(refuse(
+        return Err(input.refuse(
             format!(
                 "{} has {} shared by more than two polygons",
                 input.name,
@@ -330,7 +363,7 @@ pub(crate) fn preflight(
         ));
     }
     if !flipped.is_empty() {
-        return Err(refuse(
+        return Err(input.refuse(
             format!(
                 "{} has polygons facing opposite ways along {}",
                 input.name,
@@ -339,17 +372,27 @@ pub(crate) fn preflight(
             flipped,
         ));
     }
-    // Triangulate in world space.
+    Ok(())
+}
+
+/// The polygons `faces` as triangles in world space, and the triangle point
+/// of each mesh point.
+fn world_triangles(
+    g: &Gathered,
+    input: &Input,
+    faces: &[usize],
+) -> Checked<(Tri, HashMap<u32, u32>)> {
+    let mesh = &g.combined;
     let mut tri = Tri::default();
     let mut index: HashMap<u32, u32> = HashMap::new();
-    for &f in &faces {
+    for &f in faces {
         let v = &mesh.faces[f].vertices;
         let points: Vec<DVec3> = v.iter().map(|&i| mesh.vertices[i as usize]).collect();
         let triangles = if v.len() == 3 {
             vec![[0, 1, 2]]
         } else {
             crate::polygon_triple::triangulate_polygon(&points, |_, _| false).map_err(|e| {
-                refuse(
+                input.refuse(
                     format!(
                         "{} has a polygon Boolean can't split into triangles ({e})",
                         input.name
@@ -371,48 +414,34 @@ pub(crate) fn preflight(
             tri.owner.push(f as u32);
         }
     }
-    if tri
-        .pos
-        .iter()
-        .any(|p| !p.is_finite() || p.abs().max_element() > 1e9)
-    {
-        return Err(refuse(
-            format!("{} has points that aren't finite numbers", input.name),
-            Vec::new(),
-        ));
-    }
-    if tri.volume() <= 0. {
-        return Err(refuse(
-            format!(
-                "{} is inside out: its polygons face inward (Flip them first)",
-                input.name
-            ),
-            Vec::new(),
-        ));
-    }
-    if let Some((x, y)) = self_intersection(&tri) {
-        let edges_of = |t: usize| {
-            let [a, b, c] = tri.tris[t];
-            let back: HashMap<u32, u32> = index.iter().map(|(&k, &v)| (v, k)).collect();
-            [(a, b), (b, c), (c, a)].map(|(p, q)| own(back[&p], back[&q]))
-        };
-        let mut edges: Vec<(u32, u32)> = edges_of(x).into_iter().chain(edges_of(y)).collect();
-        // Triangulation edges aren't mesh edges; keep the real ones.
-        let real: BTreeSet<(u32, u32)> = mesh
-            .edges()
-            .into_iter()
-            .filter(|&(a, b)| a >= input.point_offset && b >= input.point_offset)
-            .map(|(a, b)| own(a, b))
-            .collect();
-        edges.retain(|e| real.contains(e));
-        edges.sort_unstable();
-        edges.dedup();
-        return Err(refuse(
-            format!("{} passes through itself", input.name),
-            edges,
-        ));
-    }
-    Ok((tri, degenerate.len()))
+    Ok((tri, index))
+}
+
+/// The mesh edges of the two triangles that cross, for "Select Problem
+/// Edges". Triangulation edges aren't mesh edges and are left out.
+fn crossing_edges(
+    mesh: &Mesh,
+    input: &Input,
+    tri: &Tri,
+    index: &HashMap<u32, u32>,
+    (x, y): (usize, usize),
+) -> Vec<(u32, u32)> {
+    let back: HashMap<u32, u32> = index.iter().map(|(&k, &v)| (v, k)).collect();
+    let edges_of = |t: usize| {
+        let [a, b, c] = tri.tris[t];
+        [(a, b), (b, c), (c, a)].map(|(p, q)| input.own_edge(back[&p], back[&q]))
+    };
+    let mut edges: Vec<(u32, u32)> = edges_of(x).into_iter().chain(edges_of(y)).collect();
+    let real: BTreeSet<(u32, u32)> = mesh
+        .edges()
+        .into_iter()
+        .filter(|&(a, b)| a >= input.point_offset && b >= input.point_offset)
+        .map(|(a, b)| input.own_edge(a, b))
+        .collect();
+    edges.retain(|e| real.contains(e));
+    edges.sort_unstable();
+    edges.dedup();
+    edges
 }
 
 /// What goes into the engines: solids in world space, checked.
