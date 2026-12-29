@@ -56,8 +56,9 @@ pub(crate) struct Locked {
     rate: Rate,
     /// The last value the tool took (the field may clamp).
     shown: f64,
-    /// A percentage: Ctrl and Shift snap it instead of slowing it (PF-12).
-    percent: bool,
+    /// A percentage, and what one percent is in the value's units: Ctrl
+    /// and Shift snap it instead of slowing it (PF-12).
+    percent: Option<f64>,
 }
 
 impl Locked {
@@ -65,11 +66,9 @@ impl Locked {
     /// which count; a percentage with a snap `step` lands on it (PF-12)
     /// and takes the whole travel, as Ctrl snaps it instead of slowing it.
     fn target(&self, distance: f32, speed: f32, step: Option<f64>) -> f64 {
-        if self.percent
-            && let Some(step) = step
-        {
+        if let (Some(percent), Some(step)) = (self.percent, step) {
             let value = self.start + haul::change(distance, self.rate);
-            return crate::controls::percent_snap::snap(value, step);
+            return crate::controls::percent_snap::snap(value / percent, step) * percent;
         }
         self.start + haul::change(distance * speed, self.rate)
     }
@@ -158,7 +157,7 @@ pub(crate) struct HaulDrag {
     /// How much of the pointer's travel counts: Ctrl (held at the press)
     /// makes a right drag ten times finer (DT-22).
     speed: f32,
-    /// The step percentages snap to: Ctrl (1 %) or Shift (10 %) held at the
+    /// The step percentages snap to: Ctrl (5 %) or Shift (10 %) held at the
     /// press (PF-12, `percent_snap.rs`).
     percent_step: Option<f64>,
 }
@@ -659,7 +658,11 @@ impl Operandi {
                 continue;
             }
             locked.push(Locked {
-                percent: info.unit == Unit::Percent || key == "loop_slice_position",
+                percent: if key == "loop_slice_position" {
+                    Some(1.)
+                } else {
+                    info.unit.one_percent()
+                },
                 rate: self.haul_rate(&key, info.unit, drag.metres_per_pixel),
                 key,
                 label: info.label,
@@ -839,7 +842,7 @@ impl StartPos for Tracker {
 mod percent_snap_tests {
     use super::*;
 
-    fn locked(percent: bool) -> Locked {
+    fn locked(percent: Option<f64>) -> Locked {
         Locked {
             key: "k".into(),
             label: "K".into(),
@@ -850,14 +853,15 @@ mod percent_snap_tests {
         }
     }
 
-    /// PF-12 (Jason 2026-12-14): Ctrl snaps a percentage to whole percents
+    /// PF-12 (Jason 2026-12-29): Ctrl snaps a percentage to multiples of 5
     /// and Shift to tens, at full speed; a distance keeps Ctrl's slow-down.
     #[test]
     fn percent_hauls_snap_and_distances_slow() {
-        let fine = Some(1.);
-        assert_eq!(locked(true).target(10., 0.1, fine), 42.);
-        assert_eq!(locked(true).target(10., 1., Some(10.)), 40.);
-        assert!((locked(true).target(10., 1., None) - 42.4).abs() < 1e-9);
-        assert!((locked(false).target(10., 0.1, fine) - 37.9).abs() < 1e-9);
+        let ctrl = crate::controls::percent_snap::step(true, false);
+        let percent = locked(Some(1.));
+        assert_eq!(percent.target(11., 0.1, ctrl), 45.);
+        assert_eq!(percent.target(10., 1., Some(10.)), 40.);
+        assert!((percent.target(10., 1., None) - 42.4).abs() < 1e-9);
+        assert!((locked(None).target(10., 0.1, ctrl) - 37.9).abs() < 1e-9);
     }
 }
