@@ -685,6 +685,13 @@ pub fn wgpu_configuration() -> egui_wgpu::WgpuConfiguration {
             want.max_inter_stage_shader_components = want
                 .max_inter_stage_shader_components
                 .max(have.max_inter_stage_shader_components);
+            // Every image layer's picture is a texture of the fill shader;
+            // past the default 16 a playfield's decals ran out (#2928).
+            want.max_sampled_textures_per_shader_stage =
+                want.max_sampled_textures_per_shader_stage.max(
+                    have.max_sampled_textures_per_shader_stage
+                        .min(crate::material_gpu::WANTED_TEXTURES),
+                );
             descriptor
         });
         create.native_adapter_selector = Some(std::sync::Arc::new(crate::gpu_backend::select));
@@ -1710,6 +1717,10 @@ impl ViewportGpu {
     #[cfg(test)]
     pub fn image_traffic(&self) -> (u64, u64) {
         (self.materials.uploads, self.materials.patches)
+    }
+    /// How many images a scene's materials can read here (`image_slots`).
+    pub fn image_slots(&self) -> usize {
+        crate::material_gpu::image_slots(&self.state.device.limits())
     }
     /// A material shader is compiling in the background: the views keep
     /// drawing so it shows as soon as it is ready.
@@ -4595,7 +4606,9 @@ fn shadow_sampler(device: &wgpu::Device) -> wgpu::Sampler {
     })
 }
 
-fn scene_layout_entries() -> (wgpu::BindGroupLayoutEntry, Vec<wgpu::BindGroupLayoutEntry>) {
+fn scene_layout_entries(
+    device: &wgpu::Device,
+) -> (wgpu::BindGroupLayoutEntry, Vec<wgpu::BindGroupLayoutEntry>) {
     let uniform_entry = wgpu::BindGroupLayoutEntry {
         binding: 0,
         visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
@@ -4639,7 +4652,10 @@ fn scene_layout_entries() -> (wgpu::BindGroupLayoutEntry, Vec<wgpu::BindGroupLay
     ];
     // Image layers' resources share the group (wgpu's default limit is
     // four bind groups), and so do the Reflection matcaps.
-    scene_entries.extend(crate::material_gpu::layout_entries(true));
+    scene_entries.extend(crate::material_gpu::layout_entries(
+        true,
+        crate::material_gpu::image_slots(&device.limits()),
+    ));
     scene_entries.push(wgpu::BindGroupLayoutEntry {
         binding: crate::matcap::BINDING,
         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -4699,7 +4715,7 @@ fn shadow_pipeline(
     wgpu::BindGroupLayout,
     [wgpu::RenderPipeline; 4],
 ) {
-    let (uniform_entry, scene_entries) = scene_layout_entries();
+    let (uniform_entry, scene_entries) = scene_layout_entries(device);
     let sample_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("Operandi scene (shadow map, image layers)"),
         entries: &scene_entries,
@@ -5500,7 +5516,7 @@ fn world_shader(materials: &str) -> String {
         )
         .replace(
             "//{materials}",
-            &(crate::material_gpu::bindings() + materials),
+            &(crate::material_gpu::bindings(materials) + materials),
         )
         .replace(
             "//{instance}",

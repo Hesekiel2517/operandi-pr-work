@@ -116,8 +116,8 @@ impl Pipelines {
     fn new(gpu: &ViewportGpu) -> Self {
         let device = &gpu.state.device;
         let samples = gpu.raster.samples;
-        let (uniform, mut scene_entries) = scene_layout_entries();
-        // The scene group already uses all 16 sampled textures on default
+        let (uniform, mut scene_entries) = scene_layout_entries(device);
+        // The scene group already uses every sampled texture asked for on
         // devices. Correct uses the previous peel depth in Fast refraction's slot.
         let behind = scene_entries
             .iter_mut()

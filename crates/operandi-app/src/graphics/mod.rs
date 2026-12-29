@@ -62,6 +62,8 @@ pub(crate) mod item_outline_gpu;
 pub(crate) mod leave_now;
 #[cfg(test)]
 pub(crate) mod list_release_tests;
+#[cfg(test)]
+pub(crate) mod many_pictures_tests;
 pub(crate) mod matcap;
 pub(crate) mod matcap_render;
 pub(crate) mod material_gpu;
