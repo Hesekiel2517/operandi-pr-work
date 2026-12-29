@@ -5,12 +5,12 @@
 //! their placement (SAFE-07..09, meshop_types.rs).
 //!
 //! - **Boolean** (`boolean.meshop.item`): the direct Boolean's engine
-//!   (`boolean::boolean_gathered`: pre-flight, Manifold with the boolmesh
+//!   (`boolean::boolean_with`: pre-flight, Manifold with the boolmesh
 //!   cross-check, polygons rebuilt from provenance) with the mesh below as
 //!   the target and one linked Driver Surface (BOP-30). Use World
 //!   Transform on places the driver where it appears relative to the
 //!   target; off, as if the target sat at the origin (BOP-22). Union All
-//!   is a fifth Operation (BOP-31).
+//!   is a fifth Operation (BOP-31), where the driver is optional (BTY-02).
 //! - **Merge Meshes** (`pmodel.meshmerge`): adds each source's result to
 //!   the mesh below, nothing welded (MM-07/08), placed by the source's
 //!   world transform without undoing the target's, or by its own points
@@ -64,25 +64,19 @@ impl Default for BooleanMeshOp {
 
 impl TypedOp for BooleanMeshOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
-        let (op, label) = match self.mode {
-            0..=3 => {
-                let op = BooleanOp::ALL[self.mode as usize];
-                (op, op.label())
-            }
-            // Every driver already acts as one solid (BOOL-07), so Union
-            // All is Union with all of them (BOP-20).
-            4 => (BooleanOp::Union, BOOLEAN_MODES[4]),
-            _ => return Err("Boolean Operation must be 0 (Union) to 4 (Union All)".into()),
-        };
-        let what = format!("Boolean {label}");
-        if self.driver == 0 {
+        let op = *BooleanOp::ALL
+            .get(self.mode as usize)
+            .ok_or("Boolean Operation must be 0 (Union) to 4 (Union All)")?;
+        let what = format!("Boolean {}", op.label());
+        // BTY-02: Union All joins the mesh's own pieces, driver or not.
+        let alone = op == BooleanOp::UnionAll;
+        if self.driver == 0 && !alone {
             return Err(format!("{what}: choose its Driver Surface"));
         }
-        let Some(g) = gather(ctx, self.use_world, &what)? else {
+        let Some(g) = gather(ctx, self.use_world, !alone, &what)? else {
             return Ok(ctx.input.clone());
         };
-        // Union All's UVs weren't measured.
-        Ok(boolean_with(&g, op, &what, self.mode != 4, Kinds::Join)?.0)
+        Ok(boolean_with(&g, op, &what, true, Kinds::Join)?.0)
     }
 }
 
@@ -90,8 +84,14 @@ impl TypedOp for BooleanMeshOp {
 /// item's space, for the Boolean and drill engines. `None` when the mesh
 /// below is empty (nothing to cut). Faces from the mesh below are tagged
 /// `geometry` and from drivers `driver` (PG), and the tags ride through
-/// the engines' rebuild.
-fn gather(ctx: &OpContext, use_world: bool, what: &str) -> Result<Option<Gathered>> {
+/// the engines' rebuild. Without any driver polygons it's an error when
+/// `needs_driver`.
+fn gather(
+    ctx: &OpContext,
+    use_world: bool,
+    needs_driver: bool,
+    what: &str,
+) -> Result<Option<Gathered>> {
     let sources = ctx.sources()?;
     if ctx.input.faces.is_empty() {
         return Ok(None);
@@ -131,7 +131,7 @@ fn gather(ctx: &OpContext, use_world: bool, what: &str) -> Result<Option<Gathere
             point_offset,
         });
     }
-    if drivers.is_empty() {
+    if drivers.is_empty() && needs_driver {
         return Err(format!("{what}: the driver has no polygons"));
     }
     let n = ctx.input.faces.len() as u32;
@@ -205,7 +205,7 @@ impl DrillMeshOp {
         if self.driver == 0 {
             return Err(format!("{what}: choose its driver"));
         }
-        let Some(g) = gather(ctx, self.use_world, &what)? else {
+        let Some(g) = gather(ctx, self.use_world, true, &what)? else {
             return Ok(ctx.input.clone());
         };
         let o = crate::DrillOptions {

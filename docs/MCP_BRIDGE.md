@@ -593,8 +593,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `removeDisconnected` (boolean): Drop small loose pieces (default false).
   - `threshold` (number): With removeDisconnected: smallest piece kept, as a share of the biggest, 0-1 (default 1).
   - `vertNormals` (boolean): Smooth shade the result (default true).
-- **`poly.boolean`** — Boolean of the active mesh with its drivers (BOOL-25); the drivers are untouched.
-  - `mode` (integer|string): 0 union (default), 1 intersect, 2 subtract, 3 add.
+- **`poly.boolean`** — Boolean of the active mesh with its drivers (BOOL-25), which are untouched; unionAll joins the mesh's own overlapping pieces instead, and every other selected mesh, into the one picked first.
+  - `mode` (integer|string): 0 union (default), 1 intersect, 2 subtract, 3 add, 4 unionAll (no driver).
   - `cutmesh` (integer|string): Drivers: 0 background (default: visible unselected meshes), 1 lastSelected (the selected pieces of the active mesh), 2 item.
   - `item` (integer): Driver item id for cutmesh item (a group drives with its meshes).
   - `children` (boolean): Add the drivers' child meshes; default false.

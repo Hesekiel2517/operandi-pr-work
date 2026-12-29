@@ -221,7 +221,7 @@
       "command": "Boolean",
       "label": "Boolean...",
       "icon": "boolean",
-      "tooltip": "Boolean...{binding} · Union, Intersect, Subtract or Add the active mesh with driver meshes (visible unselected meshes by default) · poly.boolean"
+      "tooltip": "Boolean...{binding} · Union, Intersect, Subtract or Add the active mesh with driver meshes (visible unselected meshes by default), or join its own overlapping pieces (Union All) · poly.boolean"
     },
     {
       "command": "Solid Drill",

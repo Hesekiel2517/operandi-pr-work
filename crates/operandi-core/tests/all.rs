@@ -180,6 +180,8 @@ mod big_mesh_probe;
 mod big_scene_save;
 #[path = "boolean_smoothed_cuts.rs"]
 mod boolean_smoothed_cuts;
+#[path = "boolean_types.rs"]
+mod boolean_types;
 #[path = "booleans.rs"]
 mod booleans;
 #[path = "borrowed_selection.rs"]
