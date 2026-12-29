@@ -48,6 +48,7 @@ pub(crate) use uv_gpu::UPLOAD_BYTES;
 mod uv_layers;
 mod uv_partners;
 mod uv_patch;
+mod uv_pointer;
 
 use uv_partners::UvMark;
 
@@ -825,6 +826,7 @@ impl Operandi {
         let painter = ui.painter_at(r);
         self.paint_uv_view(&painter, view, r, &uv);
         self.uv_view_header(ui, r, &mut uv);
+        self.show_uv_pointer(ui, &response, r, &uv);
         self.uv_views.insert(view, uv);
         if strip > 0. {
             self.uv_editor_strip(ui, whole);

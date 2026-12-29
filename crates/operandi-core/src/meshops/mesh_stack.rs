@@ -288,7 +288,11 @@ impl OpKind {
     }
     /// Every value, never "default" (MO-90, SAFE-12).
     pub fn values(&self) -> serde_json::Value {
-        match self {
+        let now = match self {
+            Self::Op { .. } => self.revived(),
+            Self::Placeholder { .. } => Cow::Borrowed(self),
+        };
+        match now.as_ref() {
             Self::Op { values, .. } | Self::Placeholder { values, .. } => values.clone(),
         }
     }
@@ -341,7 +345,8 @@ impl OpKind {
         }
     }
     /// A placeholder whose type a kit has registered since it loaded, read
-    /// again (K7). Anything else comes back as it is.
+    /// again (K7), and a step whose type changed because its kit was updated
+    /// ([`OpDef::outdated`]). Anything else comes back as it is.
     pub fn revived(&self) -> Cow<'_, Self> {
         match self {
             Self::Placeholder {
@@ -352,6 +357,12 @@ impl OpKind {
             } if op_def(type_id).is_some() => {
                 Cow::Owned(Self::from_raw(type_id, *version, values.clone()))
             }
+            Self::Op { type_id, values } => match op_def(type_id) {
+                Some(def) if def.outdated(values) => {
+                    Cow::Owned(Self::from_raw(type_id, def.version(), values.clone()))
+                }
+                _ => Cow::Borrowed(self),
+            },
             _ => Cow::Borrowed(self),
         }
     }
@@ -864,7 +875,9 @@ pub fn guarded_point_op(
         notes.extend(ctx.notes.into_inner());
         Ok((out, notes))
     };
-    let (out, notes) = match catch_unwind(AssertUnwindSafe(run)) {
+    let (out, notes) = match catch_unwind(AssertUnwindSafe(|| {
+        crate::user_defaults::for_saved_steps(run)
+    })) {
         Ok(Ok(done)) => done,
         Ok(Err(e)) => return Err(e),
         Err(_) => return Err("It stopped unexpectedly (an internal error)".into()),
@@ -896,18 +909,20 @@ fn run_guarded(
     selection: &[Option<SelOp>],
 ) -> std::result::Result<(Mesh, Vec<crate::meshop_types::OpNote>), String> {
     let (out, notes) = match catch_unwind(AssertUnwindSafe(|| {
-        run_op(
-            op,
-            links,
-            reads,
-            time,
-            input,
-            shared_input,
-            pipe,
-            chain,
-            selection_world,
-            selection,
-        )
+        crate::user_defaults::for_saved_steps(|| {
+            run_op(
+                op,
+                links,
+                reads,
+                time,
+                input,
+                shared_input,
+                pipe,
+                chain,
+                selection_world,
+                selection,
+            )
+        })
     })) {
         Ok(Ok(done)) => done,
         Ok(Err(e)) => return Err(e),
@@ -1194,6 +1209,9 @@ struct Chain {
     /// The top result without group sets, made once so readers (links,
     /// the viewport) keep seeing the same shared mesh while it's current.
     shown: Shared<Mesh>,
+    /// The Python ops that ran to make this chain (not reused), with how
+    /// they ended: the run log records them when the chain is kept.
+    ran: Vec<(u64, OpStatus)>,
 }
 impl Chain {
     /// How many ops at the bottom still have valid results for this recipe.
@@ -1315,6 +1333,7 @@ fn run_chain(
     // What the tool pipe steps below each op have set.
     let mut pipe = crate::meshop_tool_pipe::Pipe::default();
     ops[..keep].iter().for_each(|op| pipe.after(op));
+    let mut ran = Vec::new();
     // Steps before this one run by themselves: their run of morphs was
     // tried and didn't pass the mesh check.
     let mut one_by_one = keep;
@@ -1377,6 +1396,9 @@ fn run_chain(
                 Err(reason) => (input, OpStatus::Failed(reason)),
             }
         };
+        if op.kind.type_id() == crate::meshop_python::PYTHON_MESHOP && op.live() {
+            ran.push((op.id, status.clone()));
+        }
         let before = pipe.clone();
         pipe.after(op);
         entries.push(Entry {
@@ -1399,6 +1421,7 @@ fn run_chain(
         base: base.clone(),
         shown: crate::meshop_selection::strip_groups(&top),
         entries,
+        ran,
     })
 }
 
@@ -1480,6 +1503,8 @@ struct State {
     background: bool,
     waker: Option<Arc<dyn Fn() + Send + Sync>>,
     limits: Limits,
+    /// Each Python op's run log (meshop_python_log.rs).
+    logs: crate::meshop_python_log::Logs,
     /// What a pointer drag in the app does to evaluations (#980).
     interaction: Interaction,
 }
@@ -1526,9 +1551,28 @@ impl std::fmt::Debug for Runtime {
         f.write_str("mesh_stack::Runtime")
     }
 }
+impl State {
+    /// Keeps `chain` as `item`'s latest evaluation, logging the Python
+    /// ops that ran for it.
+    fn keep(&mut self, item: u64, mut chain: Chain) {
+        for (op, status) in chain.ran.drain(..) {
+            self.logs.record(item, op, &status);
+        }
+        self.chains.insert(item, chain);
+    }
+}
 impl Runtime {
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// The run log of Python op `op` on mesh `item` (meshop_python_log.rs);
+    /// `None` before it ran this session.
+    pub fn script_log(&self, item: u64, op: u64) -> Option<crate::meshop_python_log::ScriptLog> {
+        self.lock().logs.get(item, op).cloned()
+    }
+    /// Empties that log (its run count goes on).
+    pub fn clear_script_log(&self, item: u64, op: u64) {
+        self.lock().logs.clear(item, op);
     }
     /// Drops every cached result, so each stack runs again: a kit's
     /// mesh operations became runnable or stopped (kit_meshop.rs).
@@ -1781,7 +1825,7 @@ impl Runtime {
                 &self.runs,
             )?;
             let out = evaluated(&chain, true);
-            self.lock().chains.insert(item.id, chain);
+            self.lock().keep(item.id, chain);
             return Some(out);
         }
         let running = s.jobs.get(&item.id).is_some_and(|j| {
@@ -1849,7 +1893,7 @@ impl Runtime {
             }
             s.jobs.remove(&id);
             if let Some(chain) = chain {
-                s.chains.insert(id, chain);
+                s.keep(id, chain);
             }
             s.waker.clone()
         };
@@ -1959,7 +2003,7 @@ impl Runtime {
         // Keep it: the next request for the same recipe reuses it. A
         // background job for an older recipe can't overwrite it with a
         // wrong answer, since every reuse re-checks the recipe (MO-03).
-        self.lock().chains.insert(item.id, chain);
+        self.lock().keep(item.id, chain);
         Some(out)
     }
     /// The cached result of op `index` in `item`'s stack (the mesh after
@@ -1983,6 +2027,7 @@ impl Runtime {
                 .any(|i| i.id == *id && i.mesh_stack.is_some())
         };
         s.chains.retain(|id, _| live(id));
+        s.logs.retain(|id| live(&id));
         let gone: Vec<u64> = s.jobs.keys().copied().filter(|id| !live(id)).collect();
         for id in gone {
             if let Some(job) = s.jobs.remove(&id) {

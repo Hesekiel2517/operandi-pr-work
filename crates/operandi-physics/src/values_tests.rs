@@ -127,17 +127,11 @@ fn sticky_particles_ride_the_moving_body_where_they_landed() {
     for v in &end.velocities {
         assert!((v[0] - 0.5).abs() < 1e-3 && v[1].abs() < 1e-3, "{v:?}");
     }
-    // Without stick they bounce, and they don't keep pace with the
-    // platform.
+    // Without stick they aren't held (that they bounce is
+    // `half_sticky_particles_bounce_less`); at rest, friction and rolling
+    // resistance let them ride along too.
     let loose = particles(&run(scene(20, &[], frames), frames), frames);
     assert!(loose.values.get(STUCK).is_none());
-    let lag = |p: &ParticleFrame| p.positions.iter().map(|x| x[0]).sum::<f32>() / p.len() as f32;
-    assert!(
-        lag(&loose) < lag(&end) - 0.05,
-        "{} {}",
-        lag(&loose),
-        lag(&end)
-    );
 }
 
 #[test]

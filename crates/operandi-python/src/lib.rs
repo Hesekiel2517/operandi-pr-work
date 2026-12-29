@@ -805,6 +805,14 @@ impl Script {
         }
     }
 
+    /// Whether it, or a function it called and waits for, runs on this
+    /// process's Python thread. A script in a kit's own process leaves the
+    /// thread free.
+    pub fn in_this_process(&self) -> bool {
+        let inner = self.inner.as_deref();
+        matches!(self.link, Link::Here(_)) || inner.is_some_and(Self::in_this_process)
+    }
+
     /// Starts `source` in a kit's own process. Everything else about it is as
     /// if it ran here. Refused while that kit runs another.
     pub fn start_in(jobs: &Jobs, source: Source) -> Result<Script, String> {
@@ -1272,7 +1280,8 @@ fn ids_reply(ids: &[u64]) -> Reply {
 /// Runs `source` to the end on this thread's `host` (tests, the headless
 /// bridge, the app's `python_run`). A refusal to start comes back as a
 /// failed outcome. Waits its turn (up to a minute) while another script
-/// runs.
+/// runs: never call it on the thread that answers that script, or both
+/// wait for each other (the app checks [`Script::in_this_process`] first).
 pub fn run_blocking(host: &mut dyn Host, source: Source) -> Outcome {
     let give_up = Instant::now() + Duration::from_secs(60);
     let script = loop {

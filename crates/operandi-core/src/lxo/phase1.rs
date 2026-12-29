@@ -58,6 +58,8 @@ pub(super) struct RawItem {
     pub(super) channels: BTreeMap<String, Value>,
     /// (graph, target reference, ordinal)
     pub(super) links: Vec<(String, u32, u32)>,
+    /// Time markers (`TMRK`): start and end in seconds.
+    pub(super) markers: Vec<[f64; 2]>,
     /// User channels (`UCHN`, LXA-100), in file order.
     pub(super) user: Vec<super::user_channels::UserDef>,
     /// Gradient channels (`GRAD`): channel name → envelope (LXA-33/110).
@@ -111,6 +113,8 @@ pub(super) struct Extras {
     pub(super) files: Vec<super::texture_import::FileReference>,
     /// Text records that weren't UTF-8 (read as Windows-1252).
     pub(super) not_utf8: usize,
+    /// A dynamics simulation Modo cached with the scene (`BAKE` chunks).
+    pub(super) sim_cache: super::sim_cache_import::SimCache,
 }
 
 #[derive(Default)]
@@ -277,6 +281,13 @@ fn read_item(
         let mut s = Reader::new(sub.data, sub.offset);
         match &sub.id {
             b"VNAM" => item.visible_name = Some(s.string(c)?),
+            // AF-13: what follows the two times isn't worked out. Only an
+            // actor's and its actions' are used; the others stay counted.
+            b"TMRK" if matches!(item.kind.as_str(), "group" | "actionclip") => {
+                if let (Ok(start), Ok(end)) = (s.f32(), s.f32()) {
+                    item.markers.push([start, end]);
+                }
+            }
             b"UCHN" => item.user.push(super::user_channels::read(&mut s, c)?),
             b"GRAD" => {
                 let (name, _) = s.text(c)?;
@@ -473,6 +484,10 @@ fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
             b"ACTN" => {
                 extras.not_utf8 += super::actions::read(ch, &names, &mut extras.actions, c)?;
             }
+            b"BAKE" => super::sim_cache_import::read(&mut r, &mut extras.sim_cache, c)?,
+            b"3GRP" | b"3SRF" | b"VRTS" if extras.sim_cache.reading_points() => {
+                super::sim_cache_import::read_points(&mut r, &ch.id, &mut extras.sim_cache, c)?;
+            }
             other => {
                 *skipped_chunks
                     .entry(String::from_utf8_lossy(other).into_owned())
@@ -595,7 +610,9 @@ fn polygons_chunk(
     }
     while !r.done() {
         c.check("polygons")?;
-        let n = (r.u16()? & 0x3ff) as usize;
+        // The whole word is the corner count (LXI-Q01): CAD polygons can
+        // have thousands of corners.
+        let n = r.u16()? as usize;
         let mut corners = Vec::with_capacity(n);
         for _ in 0..n {
             let v = r.vx()?;
@@ -644,7 +661,8 @@ fn tag_chunk(
     }
     while !r.done() {
         let polygon = r.vx()? as usize;
-        let tag = r.u16()? as usize;
+        // An index like the polygon's: four bytes from 0xFF00 on.
+        let tag = r.vx()? as usize;
         let name = tags
             .get(tag)
             .ok_or_else(|| r.error("invalid_tag_index", "A tag index is out of range"))?;

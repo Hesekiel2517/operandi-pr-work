@@ -1,5 +1,5 @@
 //! Boolean on Subdivision and Catmull-Clark polygons (BSM-Q01 in
-//! docs/questions/boolean-smoothed-cuts.md). A smoothed polygon next to a
+//! docs/questions/boolean-smoothed-cuts.md, BTY-83). A smoothed polygon next to a
 //! plain one isn't drawn joined to it, so a cut has to leave both sides of
 //! its edges the same kind.
 use crate::boolean::Gathered;
@@ -15,9 +15,13 @@ use std::collections::{BTreeSet, HashSet};
 pub(crate) enum Kinds {
     /// Every polygon keeps its own (the slicing tools that share the engine).
     Keep,
-    /// The result is all plain polygons: the `poly.boolean` command.
+    /// The result is all plain polygons: the `poly.boolean` command on a
+    /// plain target.
     Plain,
-    /// The Mesh Stack step: with a smoothed polygon in the result, the plain
+    /// Every polygon keeps its own (BTY-56, Union All), and smoothed ones with
+    /// a notch are split so they don't fold over.
+    Own,
+    /// The Mesh Stack step, and the command on a smoothed target: with a smoothed polygon in the result, the plain
     /// ones become smoothed too, every edge fully creased. A creased polygon
     /// keeps its flat shape, and its edges follow the smoothed neighbour's.
     Join,
@@ -39,16 +43,20 @@ fn kind_of(mesh: &Mesh, f: usize) -> PolygonRepresentation {
     kinds.get(f).copied().unwrap_or_default()
 }
 
-/// The kind [`Kinds::Join`] gives plain polygons: that of the first smoothed
-/// polygon among `faces`' sources. `None` with nothing to join.
-fn joined_kind(faces: &[OutFace], g: &Gathered) -> Option<PolygonRepresentation> {
-    let mut all = faces.iter().map(|f| kind_of(&g.combined, f.template));
-    all.find(|&k| is_smoothed(k))
+/// What the `poly.boolean` command does: a smoothed target stays smoothed
+/// (BTY-83), a plain one plain, whatever the driver is.
+pub(crate) fn command_kinds(g: &Gathered) -> Kinds {
+    let aside: HashSet<usize> = g.aside.iter().copied().collect();
+    let smoothed = |f: usize| !aside.contains(&f) && is_smoothed(kind_of(&g.combined, f));
+    if g.target.faces.iter().any(|&f| smoothed(f)) {
+        Kinds::Join
+    } else {
+        Kinds::Plain
+    }
 }
 
-/// Splits the polygons of `faces` that aren't convex, when the result joins
-/// kinds: a smoothed polygon is refined round its middle, which can lie
-/// outside a polygon with a notch, so the surface would fold over it or
+/// Splits the polygons of `faces` that aren't convex and end up smoothed: a
+/// smoothed polygon is refined round its middle, which can lie outside a polygon with a notch, so the surface would fold over it or
 /// cover the hole that was cut.
 pub(crate) fn split_notched(
     faces: Vec<OutFace>,
@@ -56,7 +64,8 @@ pub(crate) fn split_notched(
     vertices: &[DVec3],
     kinds: Kinds,
 ) -> Vec<OutFace> {
-    if kinds != Kinds::Join || joined_kind(&faces, g).is_none() {
+    let smoothed = |f: &OutFace| is_smoothed(kind_of(&g.combined, f.template));
+    if !matches!(kinds, Kinds::Join | Kinds::Own) || !faces.iter().any(smoothed) {
         return faces;
     }
     // A new edge between two pieces mustn't be one the mesh has already.
@@ -65,6 +74,10 @@ pub(crate) fn split_notched(
         .collect();
     let mut out = Vec::with_capacity(faces.len());
     for face in faces {
+        if kinds == Kinds::Own && !smoothed(&face) {
+            out.push(face);
+            continue;
+        }
         let ids = &face.vertices;
         let taken = |a: usize, b: usize| edges.contains(&edge_key(ids[a], ids[b]));
         let Some(pieces) = convex_pieces(ids, vertices, &taken) else {
@@ -119,27 +132,30 @@ fn convex_pieces(
 }
 
 /// Gives `mesh`, built from `sources` (polygons of `g.combined`), its
-/// polygon kinds.
+/// polygon kinds. Polygons that took no part in the cut keep theirs.
 pub(crate) fn set_kinds(mesh: &mut Mesh, sources: &[usize], g: &Gathered, kinds: Kinds) {
-    let of = |f: &usize| kind_of(&g.combined, *f);
-    let Some(smoothed) = sources.iter().map(of).find(|&k| is_smoothed(k)) else {
+    let aside: HashSet<usize> = g.aside.iter().copied().collect();
+    let cut = |f: &usize| !aside.contains(f);
+    let mut kinds_cut = (sources.iter().filter(|f| cut(f))).map(|&f| kind_of(&g.combined, f));
+    let Some(smoothed) = kinds_cut.find(|&k| is_smoothed(k)) else {
         return;
     };
-    if kinds == Kinds::Keep || sources.len() != mesh.faces.len() {
+    if matches!(kinds, Kinds::Keep | Kinds::Own) || sources.len() != mesh.faces.len() {
         return;
     }
     let count = mesh.faces.len();
     let list = &mut mesh.attributes.representations;
     list.resize(count, PolygonRepresentation::Face);
     if kinds == Kinds::Plain {
-        for kind in list.iter_mut().filter(|k| is_smoothed(**k)) {
+        for (kind, _) in (list.iter_mut().zip(sources)).filter(|(k, f)| is_smoothed(**k) && cut(f))
+        {
             *kind = PolygonRepresentation::Face;
         }
         return;
     }
     let mut sharp = BTreeSet::new();
-    for (face, kind) in mesh.faces.iter().zip(list) {
-        if *kind != PolygonRepresentation::Face {
+    for ((face, kind), from) in mesh.faces.iter().zip(list).zip(sources) {
+        if *kind != PolygonRepresentation::Face || !cut(from) {
             continue;
         }
         *kind = smoothed;

@@ -915,7 +915,9 @@ impl Operandi {
             // PF-04 (FreeHaul defaults from the tester video): Radial
             // Align's left drag sideways sets Radius, up/down Start Angle
             // (Weight moved to the middle drag, factory-hauls.toml).
+            // As the first action it places the handles too (RAC-06).
             Tool::RadialAlign => {
+                self.radial_start(&mut params);
                 let o = &mut params.radial_align;
                 o.radius = (self.radial_drag_start_radius(o.radius) + horizontal)
                     .max(RADIAL_DRAG_MIN_RADIUS);

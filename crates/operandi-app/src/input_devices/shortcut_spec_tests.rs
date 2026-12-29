@@ -260,6 +260,9 @@ pub(super) const SPEC: &[&str] = &[
     "UIC-18 | Ctrl+Shift+Tab | VEPI | Previous Tool Tab",
     "UIC-18 | Ctrl+Tab | VEPI | Next Tool Tab",
     "UIC-206 | ` | VEPI | Toggle Palettes",
+    // The two pop-up buttons' clicks (the maintainer, 2026-12-28).
+    "UIC-25 | Cmd+Numpad7 | VEPI | Toggle Transparency",
+    "UIC-25 | Cmd+Numpad8 | VEPI | Toggle Analysis Views",
 ];
 
 /// Spec rows the app answers differently today, `id | chord | modes |

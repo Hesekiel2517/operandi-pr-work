@@ -298,10 +298,7 @@ fn texture_layer_reveals_its_locator_and_its_sub_tab() {
     a.shading.selected.clear();
     click(&mut a, &ctx, pos2(cell.min.x + 90., cell.center().y + 20.));
     assert_eq!(a.shading.selected, vec![layer]);
-    assert_eq!(
-        a.shading.layer_tab,
-        crate::shading_panel::LayerTab::TextureLocator
-    );
+    assert_eq!(a.properties_tab, crate::shading_panel::LOCATOR_TAB);
     let out = draw(&mut a, &ctx, SIZE, vec![]);
     let texts: Vec<String> = out
         .shapes
@@ -638,7 +635,7 @@ fn adding_an_image_map_asks_for_its_picture() {
 fn texture_locator_groups_have_link_buttons() {
     let (mut a, ctx) = shading_app();
     a.shading_add(NewLayer::ImageMap);
-    a.shading.layer_tab = crate::shading_panel::LayerTab::TextureLocator;
+    a.properties_tab = crate::shading_panel::LOCATOR_TAB.into();
     for _ in 0..2 {
         draw(&mut a, &ctx, SIZE, vec![]);
     }

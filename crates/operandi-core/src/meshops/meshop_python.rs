@@ -951,19 +951,41 @@ impl OpDef for PythonMeshOp {
                 extra,
             },
         );
-        if !run.printed.trim().is_empty() {
-            let mut text: String = run.printed.trim_end().chars().take(MAX_PRINTED).collect();
-            if text.len() < run.printed.trim_end().len() {
-                text.push_str(" …");
-            }
+        let printed = printed_text(&run.printed);
+        let result = match run.result {
+            // A failed run's notes are dropped: what it printed rides on
+            // its error, for the run log (meshop_python_log.rs).
+            Err(e) => match &printed {
+                Some(text) => Err(format!(
+                    "{e}{}{text}",
+                    crate::meshop_python_log::PRINTED_BEFORE
+                )),
+                None => Err(e),
+            },
+            Ok(mesh) => Ok(mesh),
+        };
+        if let Some(text) = printed {
             ctx.note(OpNote {
                 item: 0,
                 text: format!("Printed: {text}"),
                 problem: false,
             });
         }
-        to_mesh(input, run.result?)
+        to_mesh(input, result?)
     }
+}
+
+/// What a run printed, cut to [`MAX_PRINTED`]; `None` when nothing.
+fn printed_text(printed: &str) -> Option<String> {
+    let printed = printed.trim_end();
+    if printed.trim().is_empty() {
+        return None;
+    }
+    let mut text: String = printed.chars().take(MAX_PRINTED).collect();
+    if text.len() < printed.len() {
+        text.push_str(" …");
+    }
+    Some(text)
 }
 
 /// The script's mesh. Same polygons as the input: only the points move,

@@ -14,7 +14,12 @@ mod compact_name_tests;
 #[cfg(test)]
 pub(crate) mod graph_edit_history_tests;
 pub(crate) mod influence_dialog_ui;
+mod material_add;
+mod material_arrange;
 pub(crate) mod material_canvas;
+mod material_inputs;
+mod material_values;
+mod material_wires;
 pub(crate) mod muscle_live_ui;
 pub(crate) mod node_icons;
 #[cfg(test)]

@@ -110,7 +110,7 @@ impl Editor {
         self.require_idle()?;
         let smoothing = self.scene.smoothing.clone();
         let mut made = Vec::new();
-        for id in self.scene.active_meshes() {
+        for id in self.scene.active_meshes_not_hidden() {
             let Some(item) = self.scene.item(id) else {
                 continue;
             };

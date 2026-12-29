@@ -163,13 +163,17 @@ impl Operandi {
             (Group::Domain, _) => self.toolbar_domain(ui, domain, lines),
             (g, Domain::Rig) => self.rig_bar_group(ui, g, lines),
             (Group::Flow, Domain::Stack) => {
-                toolbar_greyed(ui, Group::Flow, domain);
+                toolbar_flow_greyed(ui, domain);
                 self.stack_bar_arrange(ui, lines);
             }
             (Group::Frame, Domain::Stack) => self.stack_bar_frame(ui),
             (Group::Flow, Domain::Preset) => {
-                toolbar_greyed(ui, Group::Flow, domain);
+                toolbar_flow_greyed(ui, domain);
                 self.preset_bar_arrange(ui);
+            }
+            (Group::Flow, Domain::Material) if self.graph_window.on_graph() => {
+                toolbar_flow_greyed(ui, domain);
+                self.material_bar_arrange(ui);
             }
             (Group::Frame, Domain::Preset) => self.preset_bar_frame(ui),
             (Group::Select, _) if domain != Domain::Material || self.graph_window.on_graph() => {
@@ -259,12 +263,20 @@ pub(crate) fn toolbar_zoom(ui: &mut Ui, zoom: f32) -> bool {
         .clicked()
 }
 
+/// The Flow buttons, greyed, on a graph with its own Arrange, which is
+/// drawn after them.
+fn toolbar_flow_greyed(ui: &mut Ui, domain: Domain) {
+    let why = not_here(domain, "Flow");
+    bar_label(ui, "Flow");
+    for g in [BarGlyph::FlowRight, BarGlyph::FlowDown] {
+        bar_icon(ui, g, false, why.as_deref(), "");
+    }
+}
+
 /// A group the active graph doesn't have yet, greyed with the reason.
 fn toolbar_greyed(ui: &mut Ui, group: Group, domain: Domain) {
     use BarGlyph as G;
     let (label, glyphs): (&str, &[BarGlyph]) = match (group, domain) {
-        // A stack level has its own Arrange, drawn after these.
-        (Group::Flow, Domain::Stack) => ("Flow", &[G::FlowRight, G::FlowDown]),
         (Group::Flow, _) => ("Flow", &[G::FlowRight, G::FlowDown, G::Arrange]),
         (Group::Nodes, _) => ("Mode", &[G::Compact, G::Expanded]),
         (Group::Select, _) => ("Select", &[G::Box, G::Lasso, G::Cut]),
@@ -274,7 +286,6 @@ fn toolbar_greyed(ui: &mut Ui, group: Group, domain: Domain) {
         (Group::Title | Group::Domain, _) => ("", &[]),
     };
     let what = match group {
-        Group::Flow if domain == Domain::Stack => "Flow",
         Group::Flow => "Flow and Arrange",
         Group::Nodes => "Compact and Expanded",
         Group::Select => "Lasso and Cut",

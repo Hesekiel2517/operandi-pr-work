@@ -200,7 +200,14 @@ fn a_ray_hits_the_nearest_visible_polygon() {
     let missing = ask(&e, &format!("{down} items:[999]"));
     assert_eq!(missing.unwrap_err(), "No item 999");
 
+    // Hidden but selected, it shows in Polygons mode and is hit like a
+    // click hits it (#2764); in Items mode it is hidden.
     e.scene.item_mut(id).unwrap().visible = false;
+    assert_eq!(read(&e, down), hit);
+    e.scene.selection.mode = Mode::Item;
+    assert_eq!(read(&e, down), Value::Null);
+    e.scene.selection.mode = Mode::Polygon;
+    e.scene.selection.item = None;
     assert_eq!(read(&e, down), Value::Null);
 }
 

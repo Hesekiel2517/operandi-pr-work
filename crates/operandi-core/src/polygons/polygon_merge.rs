@@ -825,7 +825,7 @@ impl Editor {
             return Err("Merge requires Polygon selection mode".into());
         }
         let item = self.scene.active().ok_or("Select a mesh before Merge")?;
-        if !self.scene.shows(item) {
+        if !self.scene.shows_to_edit(item) {
             return Err("Show the mesh before Merge".into());
         }
         if self.scene.selection.faces.is_empty() {

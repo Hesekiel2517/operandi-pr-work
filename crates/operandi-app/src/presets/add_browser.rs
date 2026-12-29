@@ -19,6 +19,10 @@ use crate::unavailable::Gate;
 use eframe::egui::{self, Id, Pos2, Rect, Sense, Ui, vec2};
 use std::collections::BTreeSet;
 
+/// Add Operator's top folders (AB-01).
+pub(crate) const MESH_OPERATIONS: &str = "Mesh Operations";
+pub(crate) const DEFORMERS: &str = "Deformers";
+
 /// One thing the browser can add.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Entry {
@@ -730,6 +734,13 @@ fn entry_icon(e: &Entry) -> crate::icons::Icon {
     e.icon.unwrap_or(crate::icons::Icon::Cube)
 }
 
+/// Mesh operations and deformers wear the Mesh Stack's icon colours.
+fn is_operation(e: &Entry) -> bool {
+    e.folder
+        .first()
+        .is_some_and(|f| f == MESH_OPERATIONS || f == DEFORMERS)
+}
+
 fn directories(ui: &mut Ui, c: &Catalog, s: &mut State) {
     ui.spacing_mut().item_spacing.y = 0.;
     let current = s.current(c);
@@ -846,7 +857,7 @@ fn names(ui: &mut Ui, c: &Catalog, s: &mut State, folder: &[String], out: &mut O
                         40. + 18.,
                         selected,
                         entry_icon(e),
-                        e.folder.first().is_some_and(|s| s == "Mesh Operations"),
+                        is_operation(e),
                         &e.label,
                         false,
                     );
@@ -898,12 +909,7 @@ fn names(ui: &mut Ui, c: &Catalog, s: &mut State, folder: &[String], out: &mut O
                                 egui::Align2::CENTER_CENTER,
                             )
                         };
-                        crate::icons::paint_role(
-                            ui,
-                            icon_rect,
-                            entry_icon(e),
-                            e.folder.first().is_some_and(|s| s == "Mesh Operations"),
-                        );
+                        crate::icons::paint_role(ui, icon_rect, entry_icon(e), is_operation(e));
                         let room = if wide {
                             rect.right() - text_at.x - 4.
                         } else {
