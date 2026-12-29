@@ -76,8 +76,8 @@ fn bend(e: &Editor) -> BendOptions {
 }
 
 /// BN-24 / CS-20: each click refits, the first and every later one, before
-/// and after the bend has changed the mesh; the box is the mesh as Bend
-/// found it. A click also resets the Axis (BN-30b); the X/Y/Z choice
+/// and after the bend has changed the mesh; the box is the mesh as this
+/// bend found it. A click also resets the Axis (BN-30b); the X/Y/Z choice
 /// stays until the next click.
 #[test]
 fn every_click_refits_the_spine_and_resets_the_axis() {
@@ -99,11 +99,12 @@ fn every_click_refits_the_spine_and_resets_the_axis() {
     p.bend.angle = 45.;
     e.dispatch(Command::Preview(p)).unwrap();
     assert_eq!(bend(&e).axis, 0);
-    // A later click on the bent mesh refits over the box as it was.
+    // A later click refits; this bend ran along its axis, so the box is as
+    // it was.
     click(&mut e, 0.06, 1.88);
     assert!(near(bend(&e).spine, DVec3::new(0., -1.88, 0.)));
     assert_eq!(bend(&e).axis, 2, "a click resets the Axis");
-    assert_eq!(bend(&e).angle, 45., "Angle stays");
+    assert_eq!(bend(&e).angle, 0., "a new bend starts from 0 (BRD-21)");
     // Bad input is refused and changes nothing.
     let before = bend(&e);
     assert!(
@@ -144,4 +145,59 @@ fn the_selection_is_the_target() {
     })
     .unwrap();
     assert!(near(bend(&e).spine, fit_spine(lo, hi, at, FRONT)));
+}
+
+/// BRD-21: a click after a bend keeps it in the mesh and starts a new one
+/// from 0. Each bend is its own undo step; Cancel takes back only the bend
+/// in progress; a click with nothing bent records nothing.
+#[test]
+fn a_click_keeps_the_bend_and_starts_a_new_one() {
+    let mut e = bend_on_box();
+    let points = |e: &Editor| e.scene.active().unwrap().mesh.vertices.clone();
+    let click = |e: &mut Editor, x: f64, y: f64| {
+        e.dispatch(Command::ToolClick {
+            point: DVec3::new(x, y, 0.5),
+            plane: FRONT,
+        })
+        .unwrap();
+    };
+    let turn = |e: &mut Editor, angle: f64| {
+        let mut p = e.session.live.as_ref().unwrap().params.clone();
+        p.bend.angle = angle;
+        e.dispatch(Command::Preview(p)).unwrap();
+    };
+    let straight = points(&e);
+    click(&mut e, 0.06, 0.);
+    click(&mut e, 0.06, 0.1);
+    assert!(e.history.undo.is_empty(), "nothing bent, nothing recorded");
+    turn(&mut e, 40.);
+    let once = points(&e);
+    assert_ne!(once, straight);
+    click(&mut e, 1.37, 0.95);
+    assert_eq!(points(&e), once, "the press keeps the bend");
+    assert_eq!(bend(&e).angle, 0.);
+    assert_eq!(e.history.undo.len(), 1);
+    turn(&mut e, 30.);
+    let twice = points(&e);
+    assert_ne!(twice, once);
+    turn(&mut e, 0.);
+    assert_eq!(points(&e), once, "back to 0 is exactly the kept bend");
+    turn(&mut e, 30.);
+
+    let mut cancelled = e.clone();
+    cancelled.dispatch(Command::Cancel).unwrap();
+    assert_eq!(points(&cancelled), once);
+    cancelled.dispatch(Command::Undo).unwrap();
+    assert_eq!(points(&cancelled), straight);
+
+    e.dispatch(Command::Drop).unwrap();
+    assert_eq!(points(&e), twice);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(points(&e), once);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(points(&e), straight);
+    e.dispatch(Command::Redo).unwrap();
+    e.dispatch(Command::Redo).unwrap();
+    assert_eq!(points(&e), twice);
+    e.scene.validate().unwrap();
 }

@@ -811,16 +811,22 @@ impl Operandi {
             && input::navigation(modifiers).is_none()
             && !self.editor_owned_input
             && !self.text_editor_focused(ui.ctx())
-            && !self.start_armed_tool(pos, r)
         {
-            self.navigation = Some(input::Navigation {
-                kind: input::GestureKind::Blocked,
-                start: pos,
-                last: pos,
-                modifiers,
-                button: PointerButton::Primary,
-            });
-            return true;
+            let taken = if self.start_armed_tool(pos, r) {
+                self.first_bend_press(modifiers)
+            } else {
+                Some(input::GestureKind::Blocked)
+            };
+            if let Some(kind) = taken {
+                self.navigation = Some(input::Navigation {
+                    kind,
+                    start: pos,
+                    last: pos,
+                    modifiers,
+                    button: PointerButton::Primary,
+                });
+                return true;
+            }
         }
         // Duplicate tools take their presses (duplicate_view.rs).
         if input::navigation(modifiers).is_none()
