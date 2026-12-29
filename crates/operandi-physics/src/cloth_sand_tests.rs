@@ -8,7 +8,7 @@ const FRAMES: i32 = 48;
 
 /// A membrane `y` up across the whole slab domain, held all round, 31 × 7
 /// points, solved with `solver`.
-fn hammock(y: f32, solver: ClothSolver) -> ClothDesc {
+pub(crate) fn hammock(y: f32, solver: ClothSolver) -> ClothDesc {
     let (nx, nz) = (31usize, 7usize);
     let (lo, hi) = ([-1.05, -0.3], [1.05, 0.3]);
     let at: Vec<Vec3> = (0..nz)

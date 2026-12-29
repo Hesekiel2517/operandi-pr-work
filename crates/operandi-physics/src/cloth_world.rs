@@ -530,6 +530,12 @@ impl ClothWorld {
         self.grains = grains;
     }
 
+    /// More pushes for the frame about to be stepped, on top of the
+    /// material's (the particles', `particle_cloth.rs`).
+    pub fn add_grains(&mut self, more: Vec<(ClothId, u32, [f32; 3])>) {
+        self.grains.extend(more);
+    }
+
     /// How much material leant on each cloth point in that frame, kg
     /// (`cloth_grains.rs`): the point carries that along. Points left out
     /// are laden by what their push would hold up. `flow`: how the
