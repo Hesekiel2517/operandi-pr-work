@@ -3,6 +3,7 @@ use super::*;
 
 impl Operandi {
     pub(crate) fn model_view_ui(&mut self, ui: &mut Ui) {
+        self.choose_playblast_look();
         if !self.gpu_memory.frozen {
             self.view_ui(ui);
             return;

@@ -2,6 +2,7 @@
 //! polygons as triangles picked by area, the smooth normal and UV at a
 //! root, and the values a weight map or an image gives there.
 use crate::Mesh;
+use crate::background_constraint::Background;
 use crate::meshops::meshop_image_values::ImageValues;
 use glam::{DVec2, DVec3};
 
@@ -179,113 +180,41 @@ pub(crate) fn image_share(
     (image.at(uv.x, uv.y) / image.most()).clamp(0.0, 1.0)
 }
 
-/// The surface's triangles in a grid of cubes, for the nearest place on
-/// it to a point, so a combed strand can follow the surface's curve.
-pub(crate) struct SurfaceGrid {
-    cell: f64,
-    cells: std::collections::HashMap<[i64; 3], Vec<usize>>,
+/// The surface's triangles in a box tree, for the nearest place on it to
+/// a point however far off, so a combed strand can follow its curve.
+pub(crate) struct NearSurface {
+    tris: Vec<Tri>,
+    /// Smooth normals of the points.
+    normals: Vec<DVec3>,
+    tree: Background,
 }
 
-/// Cubes of the grid across the surface's longest side at least.
-const GRID_CELLS: f64 = 64.0;
-/// How many rings of cubes round a point are searched at most.
-const GRID_REACH: i64 = 24;
-/// The most cubes one triangle is listed in along one side.
-const MOST_SPAN: i64 = 8;
-
-impl SurfaceGrid {
-    pub(crate) fn new(mesh: &Mesh, tris: &[Tri]) -> SurfaceGrid {
-        let corners = |t: &Tri| t.corners.map(|i| mesh.vertices[i as usize]);
-        let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
-        let mut sizes = 0.0;
-        for t in tris {
-            let [a, b, c] = corners(t);
-            let (l, h) = (a.min(b).min(c), a.max(b).max(c));
-            (lo, hi) = (lo.min(l), hi.max(h));
-            sizes += (h - l).max_element();
+impl NearSurface {
+    /// All of `mesh`'s polygons.
+    pub(crate) fn new(mesh: &Mesh) -> NearSurface {
+        let every: Vec<usize> = (0..mesh.faces.len()).collect();
+        let tris = triangles(mesh, &every, None);
+        let corners = tris.iter().map(|t| t.corners).collect();
+        NearSurface {
+            tree: Background::of_triangles(mesh.vertices.to_vec(), corners),
+            normals: smooth_normals(mesh, &every),
+            tris,
         }
-        let typical = sizes / tris.len().max(1) as f64;
-        let cell = typical.max((hi - lo).max_element() / GRID_CELLS).max(TINY);
-        let mut cells: std::collections::HashMap<[i64; 3], Vec<usize>> = Default::default();
-        for (k, t) in tris.iter().enumerate() {
-            let [a, b, c] = corners(t);
-            let l = key(a.min(b).min(c), cell);
-            let h = key(a.max(b).max(c), cell);
-            for x in l[0]..=h[0].min(l[0] + MOST_SPAN) {
-                for y in l[1]..=h[1].min(l[1] + MOST_SPAN) {
-                    for z in l[2]..=h[2].min(l[2] + MOST_SPAN) {
-                        cells.entry([x, y, z]).or_default().push(k);
-                    }
-                }
-            }
-        }
-        SurfaceGrid { cell, cells }
     }
 
-    /// The nearest place on the surface to `p` within the grid's reach,
-    /// as a root there (its smooth normal and corner weights).
-    pub(crate) fn nearest(
-        &self,
-        mesh: &Mesh,
-        normals: &[DVec3],
-        tris: &[Tri],
-        p: DVec3,
-    ) -> Option<Root> {
-        let at = key(p, self.cell);
-        let mut best: Option<(f64, usize, DVec3)> = None;
-        for ring in 0..=GRID_REACH {
-            for cell in shell(at, ring) {
-                for &k in self.cells.get(&cell).into_iter().flatten() {
-                    let [a, b, c] = tris[k].corners.map(|i| mesh.vertices[i as usize]);
-                    let q = crate::background_constraint::closest_on_triangle(p, a, b, c);
-                    let d = q.distance_squared(p);
-                    if best.is_none_or(|(e, _, _)| d < e) {
-                        best = Some((d, k, q));
-                    }
-                }
-            }
-            // Anything nearer than the best so far lies within the rings
-            // searched once they reach as far as it.
-            if best.is_some_and(|(d, _, _)| d.sqrt() <= ring as f64 * self.cell) {
-                break;
-            }
-        }
-        let (_, k, q) = best?;
-        let [a, b, c] = tris[k].corners.map(|i| mesh.vertices[i as usize]);
+    /// The nearest place on the surface to `p` and the smooth normal
+    /// there; `None` for a surface without polygons.
+    pub(crate) fn nearest(&self, mesh: &Mesh, p: DVec3) -> Option<(DVec3, DVec3)> {
+        let (k, q) = self.tree.nearest_triangle(p)?;
+        let ids = self.tris[k].corners;
+        let [a, b, c] = ids.map(|i| mesh.vertices[i as usize]);
         let w = weights_at([a, b, c], q);
-        let [na, nb, nc] = tris[k].corners.map(|i| normals[i as usize]);
+        let [na, nb, nc] = ids.map(|i| self.normals[i as usize]);
         let n = na * w[0] + nb * w[1] + nc * w[2];
         let flat = (b - a).cross(c - a);
         let n = if n.length() > TINY { n } else { flat };
-        Some(Root {
-            place: q,
-            normal: n.normalize_or(DVec3::Y),
-            tri: k,
-            w,
-        })
+        Some((q, n.normalize_or(DVec3::Y)))
     }
-}
-
-/// The cubes `ring` cubes from `at` in the grid (its own cube for 0).
-fn shell(at: [i64; 3], ring: i64) -> impl Iterator<Item = [i64; 3]> {
-    let span = -ring..=ring;
-    span.clone()
-        .flat_map(move |x| span.clone().map(move |y| (x, y)))
-        .flat_map(move |(x, y)| {
-            let on_side = x.abs() == ring || y.abs() == ring;
-            let zs: Vec<i64> = if on_side {
-                (-ring..=ring).collect()
-            } else {
-                vec![-ring, ring]
-            };
-            zs.into_iter()
-                .map(move |z| [at[0] + x, at[1] + y, at[2] + z])
-        })
-        .filter(move |c| ring > 0 || *c == at)
-}
-
-fn key(p: DVec3, cell: f64) -> [i64; 3] {
-    (p / cell).floor().as_i64vec3().to_array()
 }
 
 /// The weights of a triangle's corners at `p`, a point on it.
@@ -300,4 +229,36 @@ fn weights_at([a, b, c]: [DVec3; 3], p: DVec3) -> [f64; 3] {
     let v = (d11 * d20 - d01 * d21) / den;
     let w = (d00 * d21 - d01 * d20) / den;
     [1.0 - v - w, v, w]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_big_polygon_among_small_ones_is_found_from_anywhere_near_it() {
+        // A finely divided ball over a floor of one 10 m polygon.
+        let mut mesh = crate::preset::matcap::sphere(48, 24, "").unwrap();
+        let first = mesh.vertices.len() as u32;
+        let corners = [[-5.0, -5.0], [-5.0, 5.0], [5.0, 5.0], [5.0, -5.0]];
+        for [x, z] in corners {
+            mesh.vertices.push(DVec3::new(x, -0.6, z));
+        }
+        crate::vertex_commands::append_face(&mut mesh, (first..first + 4).collect(), None);
+        let near = NearSurface::new(&mesh);
+        for p in [
+            DVec3::new(4.5, -0.5, 4.5),
+            DVec3::new(-4.0, 3.0, 2.0),
+            DVec3::new(0.0, 30.0, 0.1),
+        ] {
+            let nearest = (near.tris.iter())
+                .map(|t| {
+                    let [a, b, c] = t.corners.map(|i| mesh.vertices[i as usize]);
+                    crate::background_constraint::closest_on_triangle(p, a, b, c).distance(p)
+                })
+                .fold(f64::MAX, f64::min);
+            let (place, _) = near.nearest(&mesh, p).unwrap();
+            assert!((place.distance(p) - nearest).abs() < 1e-9, "{p}");
+        }
+    }
 }

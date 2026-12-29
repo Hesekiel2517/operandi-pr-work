@@ -80,6 +80,8 @@ INTERNAL = re.compile(
 SHIPPED_PATHS = re.compile(r"^(crates/[^/]+/(src|assets)/|kits/)")
 TEST_PATHS = re.compile(r"(^|/)tests?/|_tests?\.rs$")
 FILES_PER_PAGE = 100  # the pull request files API's page size
+TRAIN_MERGE = re.compile(r"Merge PR #(\d+) into ")
+MERGE_PEEL_MAX = 5  # "merge main in" commits on top of a branch, at most
 REF_PAREN = re.compile(r"\s*\((?=[^)]*(#\d|UIC-\d))[^)]*\)")
 BODY_LINE = re.compile(r"^\s*(?:\*\*)?what'?s new:?(?:\*\*)?:?\s*(.+?)\s*$", re.I | re.M)
 CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)", re.I)
@@ -136,8 +138,9 @@ def compared_commits(old, new):
     return commits
 
 
-def landed_prs(old, new):
-    """Pull requests whose work arrived between two commits, oldest first."""
+def landed_prs(old, new, missed=()):
+    """Pull requests whose work arrived between two commits, oldest first,
+    plus the ones in `missed` (numbers an earlier post left out)."""
     try:
         commits = compared_commits(old, new)
     except urllib.error.HTTPError as e:
@@ -152,9 +155,48 @@ def landed_prs(old, new):
             # it has landed only when its own last commit (or its squash) has.
             if pr["number"] in found:
                 continue
-            if pr["head"]["sha"] in shas or pr.get("merge_commit_sha") in shas:
+            if (pr["head"]["sha"] in shas or pr.get("merge_commit_sha") in shas
+                    or last_own_commit(pr) in shas):
                 found[pr["number"]] = pr
+    # A train merge names its pull request ("Merge PR #2830 into ..."). GitHub
+    # links a commit to a pull request only while it is open or merged, so a
+    # pull request closed after the train took it is found by that name.
+    for c in commits:
+        m = TRAIN_MERGE.match(c["commit"]["message"])
+        if m and int(m.group(1)) not in found:
+            pr = get(f"/repos/{REPO}/pulls/{m.group(1)}")
+            if last_own_commit(pr) in shas or pr["head"]["sha"] in shas:
+                found[pr["number"]] = pr
+    for num in missed:
+        if num not in found:
+            found[num] = get(f"/repos/{REPO}/pulls/{num}")
     return sorted(found.values(), key=lambda p: p["number"])
+
+
+def last_own_commit(pr):
+    """The pull request's head with any later "merge main in" commits peeled
+    off. A merge train takes a branch, then the branch gets main merged in
+    before it is closed; that merge never lands, so the head isn't in the
+    range and the 2026-12-29 post left out Union All (#2830)."""
+    sha = pr["head"]["sha"]
+    for _ in range(MERGE_PEEL_MAX):
+        commit = get(f"/repos/{REPO}/commits/{sha}")
+        if len(commit.get("parents", [])) < 2:
+            return sha
+        sha = commit["parents"][0]["sha"]  # the branch's own side
+    return sha
+
+
+def missed_prs():
+    """Pull requests an earlier post left out by mistake, listed one number
+    per line in discord-missed-prs.txt. The next test-build post includes them (not
+    the push posts, which say "Not in a test build yet"); whoever
+    publishes empties the file once that post is out."""
+    path = os.path.join(HERE, "discord-missed-prs.txt")
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        return [int(t) for t in (line.split("#")[0].strip() for line in f) if t.isdigit()]
 
 
 def changes_nothing_shipped(pr):
@@ -259,7 +301,7 @@ def main(argv):
     if not old.strip("0") or not new or old == new:
         print("discord-updates: nothing new to compare; nothing posted")
         return
-    prs = landed_prs(old, new)
+    prs = landed_prs(old, new, missed_prs() if mode == "test-build" else ())
     items, issues = lines(prs, overrides(), names_pattern())
     if not items:
         print(f"discord-updates: {len(prs)} pull request(s), none for testers; nothing posted")

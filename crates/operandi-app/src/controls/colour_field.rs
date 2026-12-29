@@ -392,6 +392,9 @@ pub fn show(ui: &mut Ui, rgb: &mut [f64; 3], options: Options) -> FieldResponse 
         out.changed = true;
         out.gesture = Some(gesture);
     }
+    if colour_picker::is_open_for(id) {
+        crate::controls::dropdown::keep_form_open(ui, colour_picker::popover_id());
+    }
     note_drawn(id);
 
     ui.data_mut(|d| d.insert_temp(id, state));
@@ -723,6 +726,57 @@ mod tests {
         // Reopening the panel doesn't bring the picker back.
         frame(&ctx, RawInput::default(), &mut rgb);
         assert!(!colour_picker::is_open());
+    }
+
+    /// A click in the picker of a field in a menu form (New Map…'s Color)
+    /// picks the colour and leaves the form open.
+    #[test]
+    fn a_click_in_the_picker_keeps_the_fields_form_open() {
+        let ctx = Context::default();
+        let mut rgb = [0.5; 3];
+        let mut field = None;
+        let mut draw = |events: Vec<Event>, rgb: &mut [f64; 3]| {
+            field = None;
+            let mut menu = Rect::NOTHING;
+            let _ = ctx.run(pointer(events, Modifiers::NONE), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let config = crate::items::vertex_map_forms::form_config();
+                    let button = egui::containers::menu::MenuButton::new("New Map…");
+                    let (r, _) = button.config(config).ui(ui, |ui| {
+                        ui.set_width(240.);
+                        field = Some(show(ui, rgb, Options::scene()).response.rect);
+                    });
+                    menu = r.rect;
+                });
+            });
+            (menu, field)
+        };
+        let mut click = |at: Pos2, rgb: &mut [f64; 3]| {
+            let press = |pressed| Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            draw(vec![Event::PointerMoved(at)], rgb);
+            draw(vec![press(true)], rgb);
+            draw(vec![press(false)], rgb);
+            draw(vec![], rgb);
+            draw(vec![], rgb)
+        };
+        let nowhere = Pos2::new(900., 700.);
+        let (menu, _) = click(nowhere, &mut rgb);
+        let (_, field) = click(menu.center(), &mut rgb);
+        click(field.unwrap().center(), &mut rgb);
+        assert!(colour_picker::is_open());
+        let picker = |ctx: &Context| ctx.memory(|m| m.area_rect(colour_picker::popover_id()));
+        let wheel = picker(&ctx).unwrap().left_top() + vec2(60., 90.);
+        let (_, field) = click(wheel, &mut rgb);
+        assert_ne!(rgb, [0.5; 3], "the click picked a colour");
+        assert!(field.is_some(), "the form stays open");
+        let (_, field) = click(nowhere, &mut rgb);
+        assert!(field.is_none(), "a click outside still closes it");
+        colour_picker::close();
     }
 
     /// A press that moves further than 3 points before release is not a

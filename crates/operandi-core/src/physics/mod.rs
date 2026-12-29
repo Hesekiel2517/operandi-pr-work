@@ -47,6 +47,7 @@ pub mod physics_force_adapter;
 pub mod physics_force_commands;
 pub mod physics_forces;
 pub mod physics_items;
+pub(crate) mod physics_links;
 pub mod physics_motion;
 #[cfg(feature = "physics")]
 pub mod physics_ocean;

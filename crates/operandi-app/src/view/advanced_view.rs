@@ -563,7 +563,7 @@ pub(crate) fn rough_reflections(settings: &crate::view_display::Settings) -> boo
 pub(crate) fn visible(settings: &Settings) -> bool {
     settings.active.style == Style::Advanced
         || (!settings.drawing.inactive_invisible
-            && !settings.drawing.inactive_same_as_active
+            && !settings.one_look()
             && settings.inactive.style == Style::Advanced)
 }
 

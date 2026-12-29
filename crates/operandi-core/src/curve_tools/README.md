@@ -14,7 +14,8 @@ the Solid Sketch tool session.
   drag ends in one).
 - `curve_commands.rs`, `curve_convert.rs`: Make Open/Closed Curve, Curve
   Fill, Align Winding, type conversions and offsets.
-- `curve_boolean.rs`, `curve_fit.rs`, `curve_ops.rs` (curve ops in the
+- `curve_boolean.rs` (closed curves; `curve_boolean_open.rs` for open ones
+  and Self Intersection), `curve_fit.rs`, `curve_ops.rs` (curve ops in the
   Mesh Stack).
 - `curve_tool_samples.rs`: where Extrude and Bridge cut a selected curve
   into straight pieces (#1868).

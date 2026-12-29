@@ -12,14 +12,29 @@
 //! release over the list is replayed on the next frame as a click at the
 //! same spot (by an egui input plugin), which picks the row exactly as a
 //! click would, in the window that opened it.
+//!
+//! In a form that is itself a popup (New Map…, Edit Values), see `FormList`:
+//! the toolkit keeps one popup open per window, so a list opening there
+//! would close its own form.
 use crate::*;
+use egui::containers::menu::{MenuState, find_menu_root, is_in_menu};
 use egui::{InnerResponse, Popup, WidgetText};
+
+/// A press on a drop-down's button.
+struct Armed {
+    /// The popup the press opened.
+    popup: Id,
+    /// The hop needed to unclick its release.
+    hop: f32,
+    /// The release went by. The drop-down lets go of the press as it draws
+    /// that frame; one that wasn't drawn never does, so the next frame does.
+    released: bool,
+}
 
 /// Each native viewport has its own pointer coordinates and input frames.
 #[derive(Default)]
 struct WindowDrag {
-    /// The popup opened by this press, and the hop needed to unclick it.
-    armed: Option<(Id, f32)>,
+    armed: Option<Armed>,
     /// Where a release over this window's list waits to be replayed.
     replay: Option<Pos2>,
 }
@@ -43,8 +58,15 @@ impl egui::Plugin for DropdownInput {
         let Some(drag) = self.windows.get_mut(&input.viewport_id) else {
             return;
         };
-        if let Some((_, hop)) = drag.armed {
-            unclick_release(&mut input.events, hop);
+        // The armed press spoils its own release and no other. A drop-down
+        // that went away while pressed (its panel or form closed) would
+        // otherwise spoil every click in the window from then on.
+        let over = |a: &Armed| a.released || input.events.iter().any(is_primary_press);
+        if drag.armed.as_ref().is_some_and(over) {
+            drag.armed = None;
+        }
+        if let Some(armed) = &mut drag.armed {
+            armed.released = unclick_release(&mut input.events, armed.hop);
         }
         if let Some(at) = drag.replay.take() {
             for pressed in [true, false] {
@@ -114,8 +136,18 @@ impl ComboBox {
         ui: &mut Ui,
         menu_contents: impl FnOnce(&mut Ui) -> R,
     ) -> InnerResponse<Option<R>> {
-        let shown = self.inner.show_ui(ui, menu_contents);
+        let form = FormList::begin(ui);
+        let shown = self.inner.show_ui(ui, |ui| {
+            if form.is_some() {
+                // A press on the form raises it, over its own list.
+                ui.ctx().move_to_top(ui.layer_id());
+            }
+            menu_contents(ui)
+        });
         press_drag(ui, &shown.response);
+        if let Some(form) = form {
+            form.end(ui.ctx(), list_id(&shown.response));
+        }
         shown
     }
 
@@ -145,11 +177,101 @@ impl ComboBox {
     }
 }
 
+/// The id of the list of the drop-down whose button is `button`.
+fn list_id(button: &Response) -> Id {
+    button.id.with("popup")
+}
+
+/// Tells the form (a popup) that `child`, drawn this frame, is its open
+/// submenu, so a click in it isn't a click outside the form.
+fn count_as_submenu(ctx: &Context, form: Id, child: Id) {
+    MenuState::mark_shown(ctx, child);
+    MenuState::from_id(ctx, form, |menu| menu.open_item = Some(child));
+}
+
+/// Keeps the form around `ui` open, if it is a popup, while clicks land in
+/// `child`: another popover that one of the form's fields opened and drew
+/// this frame (the colour picker).
+pub(crate) fn keep_form_open(ui: &Ui, child: Id) {
+    if is_in_menu(ui) {
+        count_as_submenu(ui.ctx(), find_menu_root(ui).id, child);
+    }
+}
+
+/// A drop-down in a form that is itself a popup (a menu that stays open
+/// while you fill it in). The toolkit remembers one open popup per window:
+/// its slot belongs to the form, and a list that took it closed the form
+/// before the list was ever seen. So the form's open list is remembered
+/// here, has the slot only while a drop-down draws, and the form gets the
+/// slot back.
+struct FormList {
+    /// The popup holding the slot: the form, or the menu the form's submenu
+    /// hangs from, and where it opened.
+    root: (Id, Option<Pos2>),
+    /// The form's own popup.
+    form: Id,
+}
+
+impl FormList {
+    /// Where the open list of `form` is remembered.
+    fn key(form: Id) -> Id {
+        form.with("form-drop-down-list")
+    }
+
+    /// Marks a list, which never counts as a form's root.
+    fn list_mark(list: Id) -> Id {
+        list.with("is-drop-down-list")
+    }
+
+    /// Gives the slot to the form's open list, if `ui` is in such a form.
+    fn begin(ui: &Ui) -> Option<Self> {
+        if !is_in_menu(ui) {
+            return None;
+        }
+        let ctx = ui.ctx();
+        let layers = ctx.memory(|m| m.areas().visible_layer_ids());
+        let open = layers.into_iter().find(|l| Popup::is_id_open(ctx, l.id))?;
+        let root = (open.id, Popup::position_of_id(ctx, open.id));
+        if ctx.data(|d| d.get_temp::<bool>(Self::list_mark(root.0)).is_some()) {
+            return None;
+        }
+        let form = find_menu_root(ui).id;
+        if let Some(list) = ctx.data(|d| d.get_temp::<Id>(Self::key(form))) {
+            // A form that went away with its list open comes back without.
+            if MenuState::from_id(ctx, form, |menu| menu.open_item) == Some(list) {
+                Popup::open_id(ctx, list);
+            } else {
+                ctx.data_mut(|d| d.remove::<Id>(Self::key(form)));
+            }
+        }
+        Some(Self { root, form })
+    }
+
+    /// Remembers whether the drop-down that just drew left its `list` open,
+    /// and gives the slot back.
+    fn end(self, ctx: &Context, list: Id) {
+        let key = Self::key(self.form);
+        if Popup::is_id_open(ctx, list) {
+            ctx.data_mut(|d| {
+                d.insert_temp(key, list);
+                d.insert_temp(Self::list_mark(list), true);
+            });
+            count_as_submenu(ctx, self.form, list);
+        } else if ctx.data(|d| d.get_temp::<Id>(key)) == Some(list) {
+            ctx.data_mut(|d| d.remove::<Id>(key));
+        }
+        let (root, at) = self.root;
+        // Its replacement opens a popup only by drawing it.
+        #[expect(deprecated)]
+        ctx.memory_mut(|m| m.open_popup_at(root, at));
+    }
+}
+
 /// The press-drag half of a drop-down whose button is `button`, run after
 /// the toolkit drew it this frame.
 fn press_drag(ui: &Ui, button: &Response) {
     let ctx = ui.ctx();
-    let popup = button.id.with("popup");
+    let popup = list_id(button);
     let viewport = ctx.viewport_id();
     let plugin = ctx.plugin_or_default::<DropdownInput>();
     let (pressed, released, at) = ui.input(|i| {
@@ -166,11 +288,15 @@ fn press_drag(ui: &Ui, button: &Response) {
     {
         Popup::open_id(ctx, popup);
         let hop = ctx.options(|o| o.input_options.max_click_dist) + 1.;
-        plugin.lock().windows.entry(viewport).or_default().armed = Some((popup, hop));
+        plugin.lock().windows.entry(viewport).or_default().armed = Some(Armed {
+            popup,
+            hop,
+            released: false,
+        });
         ctx.request_repaint();
     }
-    let armed = plugin.lock().windows.get(&viewport).and_then(|d| d.armed);
-    if !armed.is_some_and(|(id, _)| id == popup) {
+    let armed = |d: &WindowDrag| d.armed.as_ref().is_some_and(|a| a.popup == popup);
+    if !plugin.lock().windows.get(&viewport).is_some_and(armed) {
         return;
     }
     if !released {
@@ -199,8 +325,9 @@ fn press_drag(ui: &Ui, button: &Response) {
 }
 
 /// Puts a hop away and back just before the primary release in `events`,
-/// so the toolkit counts that press as moved too far for a click.
-fn unclick_release(events: &mut Vec<egui::Event>, hop: f32) {
+/// so the toolkit counts that press as moved too far for a click. Whether
+/// there was one.
+fn unclick_release(events: &mut Vec<egui::Event>, hop: f32) -> bool {
     let release = events.iter().position(|e| {
         matches!(
             e,
@@ -211,9 +338,9 @@ fn unclick_release(events: &mut Vec<egui::Event>, hop: f32) {
             }
         )
     });
-    let Some(index) = release else { return };
+    let Some(index) = release else { return false };
     let egui::Event::PointerButton { pos, .. } = events[index] else {
-        return;
+        return false;
     };
     events.splice(
         index..index,
@@ -222,4 +349,16 @@ fn unclick_release(events: &mut Vec<egui::Event>, hop: f32) {
             egui::Event::PointerMoved(pos),
         ],
     );
+    true
+}
+
+fn is_primary_press(event: &egui::Event) -> bool {
+    matches!(
+        event,
+        egui::Event::PointerButton {
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            ..
+        }
+    )
 }

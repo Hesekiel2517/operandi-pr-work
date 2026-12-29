@@ -780,12 +780,14 @@ max = 1.0
     assert!(a.kits.problems.is_empty(), "{:?}", a.kits.problems);
     let mut renderer = kit_render::renderer("toy.fast").unwrap();
     renderer.settings.push(RendererSetting {
+        color: None,
         key: "finishes".into(),
         label: "Finishes".into(),
         kind: SettingKind::String,
         default: SettingValue::Text("{}".into()),
     });
     renderer.settings.push(RendererSetting {
+        color: None,
         key: "passes".into(),
         label: "Passes".into(),
         kind: SettingKind::Int,
