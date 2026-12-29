@@ -72,6 +72,7 @@ fn renderer(kit: &Path) -> KitRenderer {
         outputs: vec!["combined".into()],
         command: None,
         live_command: None,
+        ignores: Vec::new(),
         reads_snapshot: true,
         helper: Some(helper),
         timeout: Duration::from_secs(300),
@@ -80,6 +81,7 @@ fn renderer(kit: &Path) -> KitRenderer {
         env: Vec::new(),
         live: false,
         renderer_displacement: false,
+        buttons: Vec::new(),
     }
 }
 

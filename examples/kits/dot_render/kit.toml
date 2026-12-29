@@ -9,7 +9,7 @@
 [kit]
 id = "dot_render"
 name = "Dot Render (example)"
-version = "1.0.0"
+version = "1.1.0"
 api_version = 3
 licence = "GPL-3.0-or-later"
 authors = ["The Operandi contributors"]
@@ -30,6 +30,16 @@ label = "Draw Live"
 description = "Draws the Preview window until it closes (the Preview runs it)."
 args = ["session"]
 
+[[python.command]]
+name = "readPalette"
+label = "Read Palette"
+description = "Reads the palette file again and lists its colors in Dot Color."
+
+[[python.command]]
+name = "defaults"
+label = "Dots Defaults"
+description = "Puts every setting of Dots back to its default."
+
 [[renderer]]
 name = "dots"
 label = "Dots"
@@ -39,6 +49,8 @@ live_command = "drawLive"
 # the render snapshot's files.
 snapshot = "none"
 timeout_seconds = 600
+# Dots takes no samples, so the Render item greys that row out.
+ignores = ["samples"]
 
 [[renderer.setting]]
 key = "size"
@@ -67,3 +79,38 @@ default = 10.0
 min = 0.1
 unit = "distance"
 enabled_by = { key = "look", is = ["depth"] }
+
+# A file, with a Browse… button.
+[[renderer.setting]]
+key = "palette"
+label = "Palette"
+type = "string"
+default = ""
+section = "Color"
+file = true
+extensions = ["txt"]
+hint = "A text file with a color on each line: its name, then red, green and blue from 0 to 1"
+
+# Its choices are the palette's colors: the kit names them once it has read
+# the file.
+[[renderer.setting]]
+key = "color"
+label = "Dot Color"
+type = "string"
+default = ""
+section = "Color"
+choices = [{ value = "", label = "White" }]
+choices_change = true
+
+# Buttons come under the rows of their section.
+[[renderer.button]]
+label = "Read Palette Again"
+command = "dot_render.readPalette"
+section = "Color"
+enabled_by = "palette"
+hint = "Read the palette file again after changing it"
+
+[[renderer.button]]
+label = "Dots Defaults"
+command = "dot_render.defaults"
+hint = "Put every setting of Dots back to its default"

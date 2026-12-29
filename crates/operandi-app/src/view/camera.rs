@@ -216,6 +216,10 @@ pub struct Camera {
     /// The fixed work plane, in every view type; the flat views are turned
     /// onto it (turned_view.rs). `None` while the plane is automatic.
     pub work_plane: Option<crate::view::turned_view::PlaneFrame>,
+    /// While an orthographic view draws: how far its depth buffer reaches
+    /// either side of the orbit centre (viewport/depth_span.rs). Infinite
+    /// otherwise: `ortho_slab` alone sets it.
+    pub depth_reach: f64,
 }
 /// A view's own placement and lens, kept while it looks through an item.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -251,6 +255,7 @@ impl Default for Camera {
             own_view: None,
             lock: None,
             work_plane: None,
+            depth_reach: f64::INFINITY,
         }
     }
 }
@@ -313,15 +318,23 @@ impl Camera {
         };
         self.near_depth * scale
     }
-    /// Orthographic depth: (`offset`, `range`). A point's depth from the
-    /// eye plus `offset` over `range` runs 0..1 across the drawn slab,
-    /// which spans `ORTHO_REACH` (or the distance) either side of the orbit
-    /// centre whatever the zoom. (0, 1) in perspective.
+    /// The slab an orthographic view shows, as (`offset`, `range`): a
+    /// point's depth from the eye plus `offset` over `range` runs 0..1
+    /// across it. It spans `ORTHO_REACH` (or the distance) either side of
+    /// the orbit centre whatever the zoom. (0, 1) in perspective.
+    pub fn ortho_slab(&self) -> (f64, f64) {
+        self.slab(self.distance.max(ORTHO_REACH))
+    }
+    /// The same for what the graphics card draws: the part of the slab the
+    /// depth buffer covers, no deeper than what is shown needs
+    /// (`depth_reach`), so close surfaces keep their order on small objects.
     pub fn ortho_depth(&self) -> (f64, f64) {
+        self.slab(self.distance.max(ORTHO_REACH).min(self.depth_reach))
+    }
+    fn slab(&self, reach: f64) -> (f64, f64) {
         if self.view == View::Perspective {
             return (0., 1.);
         }
-        let reach = self.distance.max(ORTHO_REACH);
         (reach - self.distance, 2. * reach)
     }
     /// Flatness of Perspective changed by `ratio` (new lens / old): lens and
@@ -574,7 +587,7 @@ impl Camera {
             perspective: self.view == View::Perspective,
             distance: self.distance,
             near: self.near(),
-            ortho_offset: self.ortho_depth().0,
+            ortho_offset: self.ortho_slab().0,
             lens: self.lens,
             r,
         }
@@ -616,12 +629,12 @@ impl Camera {
     }
     /// Whether depth `z` from the eye is in front of the near clip:
     /// `near` in perspective, the front of the orbit-centre slab in
-    /// orthographic (`ortho_depth`), so zoom never clips there.
+    /// orthographic (`ortho_slab`), so zoom never clips there.
     fn drawn_depth(&self, z: f64) -> bool {
         if self.view == View::Perspective {
             z >= self.near()
         } else {
-            z + self.ortho_depth().0 >= 0.
+            z + self.ortho_slab().0 >= 0.
         }
     }
     /// The world length one screen point covers at world point `p` (at its
@@ -705,7 +718,7 @@ impl Camera {
             // drawn, even in front of the zoomed-in eye.
             (
                 eye + right * x * self.distance + up * y * self.distance
-                    - forward * self.ortho_depth().0,
+                    - forward * self.ortho_slab().0,
                 forward,
             )
         }
@@ -1084,7 +1097,7 @@ pub struct Projector {
     perspective: bool,
     distance: f64,
     near: f64,
-    /// `Camera::ortho_depth`'s offset (0 in perspective).
+    /// `Camera::ortho_slab`'s offset (0 in perspective).
     ortho_offset: f64,
     lens: f64,
     r: Rect,

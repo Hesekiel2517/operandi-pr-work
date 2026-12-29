@@ -200,7 +200,7 @@ fn loom_view_and_headless_rays_agree_on_transformed_instance_and_ignore_hidden()
     };
     let filter = FaceFilter::default();
     let (origin, dir) = camera.ray(rect.center(), rect);
-    let ray = WorldRay::new(origin, dir, 0., camera.ortho_depth().1).unwrap();
+    let ray = WorldRay::new(origin, dir, 0., camera.ortho_slab().1).unwrap();
     let hidden_faces = |item: &operandi_core::Item| {
         operandi_core::Protection::of(&item.mesh, &item.elements)
             .map_or_else(Vec::new, |protection| protection.face_hidden)

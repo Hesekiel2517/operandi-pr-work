@@ -598,6 +598,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `cutmesh` (integer|string): Drivers: 0 background (default: visible unselected meshes), 1 lastSelected (the selected pieces of the active mesh), 2 item.
   - `item` (integer): Driver item id for cutmesh item (a group drives with its meshes).
   - `children` (boolean): Add the drivers' child meshes; default false.
+  - `closeHoles` (boolean): Where a mesh isn't a closed solid: join its points, drop doubled polygons, turn flipped ones and close its holes, then cut. The drivers stay untouched. Default false.
 - **`poly.solidDrill`** — Solid Drill: cut the active mesh's polygons with a closed driver (DRILL-06); no driver faces are added.
   - `mode` (integer|string, required): 0 core, 1 tunnel, 2 stencil, 3 slice (or the word).
   - `material` (string): Stencil's material for the inside pieces; default Stencil, created if missing.
@@ -3061,6 +3062,10 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `key` (string): The setting's key (from the list).
   - `value` (string): The new value; leave out to read.
   - `renderer` (string): The kit renderer's id (default the scene's own), so a kit can set its settings while another renderer is chosen.
+- **`operandi.render.rendererChoices`** — Give one of a kit renderer's settings new choices: a JSON list of values, or of {value, label} objects, which holds the setting's default. The setting must say choices_change. Changes nothing in the scene.
+  - `key` (string, required): The setting's key.
+  - `choices` (string, required): The choices, a JSON list.
+  - `renderer` (string): The kit renderer's id (default the scene's own).
 - **`operandi.render.snapshot`** — Write the render snapshot (scene.json, scene.bin, materials/) for the current frame or frame into the folder path, without rendering. Needs a render camera.
   - `path` (string, required): The folder to write (made if needed).
   - `frame` (number): The frame (default the current one).

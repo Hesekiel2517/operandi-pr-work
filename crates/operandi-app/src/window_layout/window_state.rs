@@ -260,6 +260,64 @@ pub fn place_on_screen(
     ([x, y], size)
 }
 
+/// Whether enough of a window's title bar to grab is on one of `screens`.
+fn title_on_a_screen(position: [f32; 2], size: [f32; 2], screens: &[Rect]) -> bool {
+    let strip = Rect::from_min_size(Pos2::from(position), Vec2::new(size[0], TITLE_STRIP));
+    screens.iter().any(|screen| {
+        let overlap = strip.intersect(*screen);
+        overlap.width() >= MIN_VISIBLE.x && overlap.height() >= MIN_VISIBLE.y
+    })
+}
+
+/// Where a floating window opens. Its saved place while its title bar is on
+/// a connected screen (UIC-73; with no screens listed it is trusted).
+/// Otherwise over the main window and wholly on the main window's screen, so
+/// it never lands over another app on another screen (a kit panel opened
+/// over a tester's browser, 2026-12-29). `others` are the top-left corners
+/// of the floating windows already open: a new one steps clear of them, so
+/// it doesn't hide one exactly. With the main window's place unknown the
+/// system places it.
+pub fn floating_place(
+    saved: Option<[f32; 2]>,
+    size: [f32; 2],
+    screens: Option<&[Rect]>,
+    main_window: Option<Rect>,
+    others: &[Pos2],
+) -> ([f32; 2], Option<[f32; 2]>) {
+    /// How far in from the main window's corner it opens: clear of the menu
+    /// and mode bar (the same as the small palettes, floating.rs).
+    const INSET: Vec2 = Vec2::new(60., 120.);
+    /// One step clear of a window already there.
+    const STEP: f32 = 28.;
+    let screens = screens.unwrap_or_default();
+    if let Some(at) = saved
+        && (screens.is_empty() || title_on_a_screen(at, size, screens))
+    {
+        return (size, saved);
+    }
+    let Some(main) = main_window else {
+        return (size, None);
+    };
+    let mut at = main.min + INSET;
+    // Each step can only meet each open window once.
+    for _ in others {
+        if others
+            .iter()
+            .any(|o| (*o - at).abs().max_elem() < STEP / 2.)
+        {
+            at += Vec2::splat(STEP);
+        }
+    }
+    let (at, size) = place_on_screen(at.into(), size, [0., 0.], screens, Some(main.center()));
+    (size, Some(at))
+}
+
+/// A place in points at one screen scale, in points at another, so it is
+/// the same physical pixel. Windows places windows in physical pixels.
+pub fn rescale_place(at: [f32; 2], from_scale: f32, to_scale: f32) -> [f32; 2] {
+    at.map(|v| v * from_scale / to_scale)
+}
+
 /// Where a saved floating window reopens (VST-37): its saved place while
 /// its title bar is on a connected screen; otherwise on the main (first)
 /// screen near the main window's top-left (`main_window`), or the system's
@@ -277,12 +335,7 @@ pub fn reopen_place(
     let Some(screens) = screens.filter(|s| !s.is_empty()) else {
         return Some(saved);
     };
-    let strip = Rect::from_min_size(Pos2::from(saved), Vec2::new(size[0], TITLE_STRIP));
-    let visible = screens.iter().any(|screen| {
-        let overlap = strip.intersect(*screen);
-        overlap.width() >= MIN_VISIBLE.x && overlap.height() >= MIN_VISIBLE.y
-    });
-    if visible {
+    if title_on_a_screen(saved, size, screens) {
         return Some(saved);
     }
     let near = main_window.map(|[x, y]| [x + NEAR, y + NEAR])?;
@@ -697,6 +750,58 @@ mod tests {
             place_on_screen([5., 6.], [300., 200.], [1., 1.], &[], None),
             ([5., 6.], [300., 200.])
         );
+    }
+
+    #[test]
+    fn a_floating_window_first_opens_over_the_main_window_on_its_screen() {
+        let screens = [
+            screen(0., 0., 1920., 1040.),
+            screen(1920., 0., 1920., 1040.),
+        ];
+        let size = [320., 360.];
+        // Operandi on the second screen, another app on the first.
+        let main = screen(2000., 40., 1600., 900.);
+        let place = |saved, main, others: &[Pos2]| {
+            floating_place(saved, size, Some(&screens), main, others)
+        };
+        assert_eq!(
+            place(None, Some(main), &[]),
+            (size, Some([2060., 160.])),
+            "over the main window"
+        );
+        // The user's own place is kept, on any connected screen.
+        let own = Some([300., 200.]);
+        assert_eq!(place(own, Some(main), &[]), (size, own));
+        // Saved on a screen that is gone: over the main window again.
+        assert_eq!(
+            place(Some([5000., 200.]), Some(main), &[]),
+            (size, Some([2060., 160.]))
+        );
+        // Main window at its screen's bottom right corner: the new window
+        // stays wholly on that screen.
+        let low = screen(3700., 900., 1600., 900.);
+        let (_, at) = place(None, Some(low), &[]);
+        assert_eq!(at, Some([3840. - 320., 1040. - 360. - TITLE_STRIP]));
+        // Two windows opened in a row don't cover each other.
+        let first = Pos2::new(2060., 160.);
+        let (_, second) = place(None, Some(main), &[first]);
+        assert_eq!(second, Some([2088., 188.]));
+        let (_, third) = place(None, Some(main), &[Pos2::from(second.unwrap()), first]);
+        assert_eq!(third, Some([2116., 216.]));
+        // Main window unknown (minimised, Wayland): the system places it.
+        assert_eq!(place(None, None, &[]), (size, None));
+        // Screens unknown (Linux): still over the main window.
+        assert_eq!(
+            floating_place(None, size, None, Some(main), &[]),
+            (size, Some([2060., 160.]))
+        );
+    }
+
+    #[test]
+    fn a_place_keeps_its_physical_pixels_on_a_screen_with_another_scale() {
+        // 2000 points at 150% is pixel 3000, which is point 3000 at 100%.
+        assert_eq!(rescale_place([2000., 100.], 1.5, 1.), [3000., 150.]);
+        assert_eq!(rescale_place([2000., 100.], 2., 2.), [2000., 100.]);
     }
 
     #[test]

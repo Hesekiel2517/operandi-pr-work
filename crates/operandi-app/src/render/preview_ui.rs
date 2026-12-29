@@ -441,6 +441,7 @@ fn orbit_from(view: &operandi_cycles::View, distance: f64) -> Camera {
         own_view: None,
         lock: None,
         work_plane: None,
+        depth_reach: f64::INFINITY,
     }
 }
 
@@ -1028,6 +1029,7 @@ impl Operandi {
         if let Some(p) = position {
             builder = builder.with_position(p);
         }
+        let place = crate::floating::WindowPlace::new(ctx, preview_id(), position);
         ctx.show_viewport_immediate(preview_id(), builder, |ctx, _class| {
             // A field's Tab moves to the next field (UIC-51), never a shortcut.
             crate::numeric_tab::take_tab_in_window(ctx);
@@ -1040,7 +1042,7 @@ impl Operandi {
             if self.preview.settings_open {
                 self.preview_settings_window(ctx);
             }
-            let (inner, outer) = ctx.input(|i| (i.viewport().inner_rect, i.viewport().outer_rect));
+            let inner = ctx.input(|i| i.viewport().inner_rect);
             if let Some(r) = inner {
                 let size = [r.width(), r.height()];
                 if size != self.preview.saved.size && size.iter().all(|v| *v >= 100.) {
@@ -1048,12 +1050,10 @@ impl Operandi {
                     self.preview.mark_saved();
                 }
             }
-            if let Some(r) = outer {
-                let at = Some([r.left(), r.top()]);
-                if at != self.preview.saved.position {
-                    self.preview.saved.position = at;
-                    self.preview.mark_saved();
-                }
+            let at = place.now(ctx);
+            if at.is_some() && at != self.preview.saved.position {
+                self.preview.saved.position = at;
+                self.preview.mark_saved();
             }
             // App shortcuts work while the Preview has the focus.
             if ctx.input(|i| i.viewport().focused == Some(true)) {

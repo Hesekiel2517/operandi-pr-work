@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "id": "toolbox.center",
+  "label": "Center",
+  "exported": true,
+  "controls": [
+    {
+      "divider": "Center to Bounding Box",
+      "id": "center-bounds"
+    },
+    {
+      "form": {
+        "style": "horizontal",
+        "icons": "text",
+        "controls": [
+          {
+            "command": "operandi.center.toBounds side:center",
+            "label": "Middle",
+            "tooltip": "Center to Middle{andBinding} · move the center to the middle of the mesh's bounding box"
+          }
+        ]
+      }
+    },
+    {
+      "form": {
+        "style": "horizontal",
+        "icons": "text",
+        "controls": [
+          {
+            "command": "operandi.center.toBounds side:top",
+            "label": "Top",
+            "tooltip": "Center to Top{andBinding} · move the center to the middle of the top (highest Y) of the mesh's bounding box"
+          },
+          {
+            "command": "operandi.center.toBounds side:bottom",
+            "label": "Bottom",
+            "tooltip": "Center to Bottom{andBinding} · move the center to the middle of the bottom (lowest Y) of the mesh's bounding box"
+          }
+        ]
+      }
+    },
+    {
+      "form": {
+        "style": "horizontal",
+        "icons": "text",
+        "controls": [
+          {
+            "command": "operandi.center.toBounds side:left",
+            "label": "Left",
+            "tooltip": "Center to Left{andBinding} · move the center to the middle of the left side (lowest X) of the mesh's bounding box"
+          },
+          {
+            "command": "operandi.center.toBounds side:right",
+            "label": "Right",
+            "tooltip": "Center to Right{andBinding} · move the center to the middle of the right side (highest X) of the mesh's bounding box"
+          }
+        ]
+      }
+    },
+    {
+      "form": {
+        "style": "horizontal",
+        "icons": "text",
+        "controls": [
+          {
+            "command": "operandi.center.toBounds side:front",
+            "label": "Front",
+            "tooltip": "Center to Front{andBinding} · move the center to the middle of the front (highest Z) of the mesh's bounding box"
+          },
+          {
+            "command": "operandi.center.toBounds side:back",
+            "label": "Back",
+            "tooltip": "Center to Back{andBinding} · move the center to the middle of the back (lowest Z) of the mesh's bounding box"
+          }
+        ]
+      }
+    },
+    {
+      "divider": "Match",
+      "id": "center-match"
+    },
+    {
+      "form": {
+        "style": "horizontal",
+        "icons": "text",
+        "controls": [
+          {
+            "command": "item.drop action:match_position",
+            "label": "Match Position",
+            "tooltip": "Match Position · select the items to change, then the item to match last: their centers take its center's position · item.drop"
+          },
+          {
+            "command": "item.drop action:match_rotation",
+            "label": "Match Rotation",
+            "tooltip": "Match Rotation · select the items to change, then the item to match last: their centers take its center's rotation · item.drop"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1005,6 +1005,7 @@ fn built_in_uv_maps_and_solids(
                     .unwrap_or_default(),
                 item: opt_u64(a, "item")?,
                 children: opt_bool(a, "children")?.unwrap_or(false),
+                close_holes: opt_bool(a, "closeHoles")?.unwrap_or(false),
             })
         }
         "poly.solidDrill" | "poly.drill" => {

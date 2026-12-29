@@ -40,6 +40,7 @@ fn storm(dir: &Path, script: &str) -> KitRenderer {
         outputs: vec!["combined".into()],
         command: None,
         live_command: None,
+        ignores: Vec::new(),
         reads_snapshot: true,
         helper: Some(helper),
         timeout: Duration::from_secs(60),
@@ -48,6 +49,7 @@ fn storm(dir: &Path, script: &str) -> KitRenderer {
         env: Vec::new(),
         live: true,
         renderer_displacement: false,
+        buttons: Vec::new(),
     }
 }
 
@@ -660,6 +662,7 @@ fn the_display_menu_lists_every_live_kit_renderer_storm_first() {
         label: "Aardvark".into(),
         command: None,
         live_command: None,
+        ignores: Vec::new(),
         reads_snapshot: true,
         helper: None,
         ..storm(&dir, QUIET)

@@ -86,7 +86,14 @@ impl Operandi {
             ui.ctx().request_repaint();
             return;
         }
+        let right_click = button == PointerButton::Secondary
+            && g.modifiers.is_none()
+            && g.start == g.last
+            && g.start == pos;
         self.finish_gesture(ui, r, pos, button, g);
+        if right_click {
+            self.right_click_placed_tool(pos, r);
+        }
         // The press is over: the next change is a new tweak.
         self.release_pointer();
         self.snap_session = Default::default();

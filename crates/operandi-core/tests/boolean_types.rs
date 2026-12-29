@@ -309,6 +309,7 @@ fn union_all_uses_no_driver_and_undoes_in_one_step() {
             drive,
             item: Some(ids[1]),
             children: false,
+            close_holes: false,
         }))
         .unwrap();
         check(&mesh(&e, ids[0]), 12, 15.);
