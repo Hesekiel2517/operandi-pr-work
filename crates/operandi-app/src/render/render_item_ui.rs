@@ -58,8 +58,7 @@ impl Operandi {
 
     /// The rows of the Render item's `tab`.
     pub(crate) fn render_item_rows(&mut self, ui: &mut Ui, tab: &str) {
-        let before = self.editor.scene.render.clone();
-        let mut s = before.clone();
+        let mut s = self.editor.scene.render.clone();
         let defaults = RenderSettings::new_scene();
         let mut changed = None::<Response>;
         let mut note = |r: Response| {
@@ -73,20 +72,24 @@ impl Operandi {
         let mut camera_pick = None;
         ui.spacing_mut().item_spacing.y = 2.;
         // RI-11: the Name row, greyed (the Render item isn't renamed).
-        ui.gated_ui(
-            crate::unavailable::unless(false, "The Render item can't be renamed"),
-            |ui| {
-                let mut name = "Render".to_owned();
-                crate::form::rows::text_d(ui, "Name", &mut name, "Render", "The Render item");
-            },
-        );
+        // Once when several tabs are on show (PT-10).
+        if !self.property_pages.shared_rows_elsewhere {
+            ui.gated_ui(
+                crate::unavailable::unless(false, "The Render item can't be renamed"),
+                |ui| {
+                    let mut name = "Render".to_owned();
+                    crate::form::rows::text_d(ui, "Name", &mut name, "Render", "The Render item");
+                },
+            );
+        }
         ui.scope(|ui| {
             // Renderer kits: with a kit's renderer the Cycles-only rows
             // stay where they are, kept, greyed (UIC-92).
             let cycles_only = crate::unavailable::unless(!s.uses_kit_renderer(), CYCLES_ONLY);
             if tab == SETTINGS_TAB {
                 renderer_row(ui, &mut s, &mut note);
-                renderer_settings_rows(self, ui, &mut s, &mut note);
+                let renderer = operandi_core::kit_render::renderer(&s.renderer);
+                renderer_settings_rows(self, ui, &mut s, renderer, &mut note);
                 let cameras = self.camera_items();
                 settings_tab(ui, &mut s, &defaults, &cameras, cycles_only, &mut note);
             } else if tab == GI_TAB {
@@ -110,13 +113,35 @@ impl Operandi {
         if let Some(id) = camera_pick {
             self.run(Command::SetRenderCamera(id));
         }
+        self.commit_render_rows(ui, s, changed);
+    }
+
+    /// Viewport Properties edits this kit's scene values, even if the
+    /// Render item has a different renderer selected for final pictures.
+    pub(crate) fn live_renderer_rows(
+        &mut self,
+        ui: &mut Ui,
+        renderer: operandi_core::kit_render::KitRenderer,
+    ) {
+        let mut s = self.editor.scene.render.clone();
+        let mut changed = None;
+        ui.label("Shared by all views and renders using this renderer.");
+        renderer_settings_rows(self, ui, &mut s, Some(renderer), &mut |r| {
+            if r.changed() {
+                changed = Some(r);
+            }
+        });
+        self.commit_render_rows(ui, s, changed);
+    }
+
+    fn commit_render_rows(&mut self, ui: &Ui, s: RenderSettings, changed: Option<Response>) {
         let Some(response) = changed else {
             if !ui.input(|i| i.pointer.any_down()) {
                 self.shading.render_gesture = None;
             }
             return;
         };
-        if s == before {
+        if s == self.editor.scene.render {
             return;
         }
         // One undo step per drag (RI-04); a typed or picked value is one.
@@ -303,6 +328,59 @@ fn title_case(label: &str) -> String {
         .join(" ")
 }
 
+/// UIC-58/59. A hint can only group three consecutive, named float
+/// fields. Keep scalar rows for incomplete groups and out-of-range scenes.
+fn renderer_color_row(
+    ui: &mut Ui,
+    s: &mut RenderSettings,
+    renderer: &str,
+    rows: &[operandi_core::kit_render::RendererSetting],
+) -> Option<Response> {
+    use operandi_core::kit_render::{self, SettingKind, SettingValue};
+    let [red, green, blue, ..] = rows else {
+        return None;
+    };
+    let hint = red.color.as_ref()?;
+    if hint.label.trim().is_empty() || green.key != hint.green || blue.key != hint.blue {
+        return None;
+    }
+    let channels = [red, green, blue];
+    let mut rgb = [0.; 3];
+    let mut defaults = [0.; 3];
+    for (i, channel) in channels.iter().enumerate() {
+        if channel.kind != SettingKind::Float {
+            return None;
+        }
+        rgb[i] = kit_render::setting_value(s, renderer, channel).number()?;
+        defaults[i] = channel.default.number()?;
+        if !(0.0..=1.0).contains(&rgb[i]) || !(0.0..=1.0).contains(&defaults[i]) {
+            return None;
+        }
+    }
+    let can_reset = rgb != defaults;
+    let field = ui
+        .push_id((renderer, &red.key), |ui| {
+            crate::form::rows::status(can_reset);
+            crate::form::rows::row(ui, &title_case(&hint.label), |ui| {
+                let options = crate::colour_field::Options::ui().with_default(defaults, can_reset);
+                crate::colour_field::show(ui, &mut rgb, options)
+            })
+            .inner
+        })
+        .inner;
+    if field.changed() {
+        for (channel, value) in channels.into_iter().zip(rgb) {
+            // All three are floats. The enclosing tab commits this copy once.
+            let _ =
+                kit_render::set_setting_value(s, renderer, channel, &SettingValue::Float(value));
+        }
+    }
+    Some(field.response.on_hover_text(format!(
+        "Linear RGB ({}, {}, {})",
+        red.key, green.key, blue.key
+    )))
+}
+
 /// Hydra step H2: the chosen kit renderer's own settings, as the renderer
 /// declares them (settings as data), in their own section right under the
 /// Renderer choice. A switch is a check box row (UIC-50, UIC-115), a
@@ -315,22 +393,31 @@ fn renderer_settings_rows(
     app: &Operandi,
     ui: &mut Ui,
     s: &mut RenderSettings,
+    renderer: Option<operandi_core::kit_render::KitRenderer>,
     note: &mut impl FnMut(Response),
 ) {
     use operandi_core::kit_render::{self, SettingKind, SettingValue};
-    let Some(renderer) = kit_render::renderer(&s.renderer) else {
+    let Some(renderer) = renderer else {
         return;
     };
-    let mut rows = renderer
-        .settings
+    let mut rows = renderer.settings.as_slice();
+    if rows
         .iter()
-        .filter(|s| !app.has_material_map(&renderer, s))
-        .peekable();
-    if rows.peek().is_none() {
+        .all(|setting| app.has_material_map(&renderer, setting))
+    {
         return;
     }
     crate::form::rows::section(ui, "Renderer Settings", false, |ui| {
-        for setting in rows {
+        while let Some((setting, rest)) = rows.split_first() {
+            if let Some(response) = renderer_color_row(ui, s, &renderer.id, rows) {
+                note(response);
+                rows = &rows[3..];
+                continue;
+            }
+            rows = rest;
+            if app.has_material_map(&renderer, setting) {
+                continue;
+            }
             let current = kit_render::setting_value(s, &renderer.id, setting);
             let label = title_case(&setting.label);
             let tip = format!(

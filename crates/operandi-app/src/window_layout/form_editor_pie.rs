@@ -20,6 +20,17 @@ const BROWSE_INSET: f32 = 4.;
 
 /// The ring preview's size at full scale; narrower panels scale it down.
 const RING: Vec2 = vec2(440., 250.);
+/// Room kept outside the slots in the ring preview, and between a slot's
+/// edge, its icon and its label.
+const RING_MARGIN: f32 = 20.;
+const SLOT_INSET: f32 = 4.;
+/// The largest icon a slot shows in the preview.
+const SLOT_ICON: f32 = 16.;
+/// The ring preview's label size at full scale and at least, and the
+/// widest the pie's name in the centre gets.
+const RING_TEXT: f32 = 12.;
+const RING_TEXT_MIN_SCALE: f32 = 0.75;
+const RING_NAME_WIDTH: f32 = 130.;
 /// Where each slot sits, in words, clockwise from the top.
 const PLACES: [&str; SLOTS] = [
     "Top",
@@ -56,6 +67,42 @@ fn kind_of(c: Option<&Control>) -> Kind {
         Some(c) if c.command.is_some() => Kind::Command,
         Some(c) if c.form.is_some() => Kind::SubPie,
         _ => Kind::Empty,
+    }
+}
+
+/// `text` on one line at most `width` wide, cut off with "…" (UIC-313).
+fn one_line(
+    painter: &egui::Painter,
+    text: String,
+    font: &FontId,
+    color: Color32,
+    width: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(text, font.clone(), color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(0.));
+    painter.layout_job(job)
+}
+
+/// The icon's side in a preview slot `height` tall.
+fn slot_icon_side(height: f32) -> f32 {
+    (height - 2. * SLOT_INSET).min(SLOT_ICON)
+}
+
+/// Where a preview slot's label starts from the slot's left edge.
+fn slot_label_inset(height: f32, icon: bool) -> f32 {
+    if icon {
+        slot_icon_side(height) + 2. * SLOT_INSET
+    } else {
+        SLOT_INSET
+    }
+}
+
+/// What a preview slot says: its label, with ▸ when it opens a pie.
+fn slot_text(entry: Option<&pie_menu::Entry>) -> String {
+    match entry {
+        Some(e) if e.sub.is_some() => format!("{} ▸", e.label),
+        Some(e) => e.label.clone(),
+        None => "Empty".to_owned(),
     }
 }
 
@@ -101,9 +148,18 @@ impl Operandi {
         });
     }
 
-    /// Where slot `i` of the ring preview sits, in `area` scaled by `s`.
-    fn ring_rect(area: Rect, i: usize, s: f32) -> Rect {
-        let r = pie_menu::label_rect(Pos2::ZERO, i, 120.);
+    /// Where slot `i` of the ring preview sits, in `area` scaled by `s`,
+    /// at least `width` wide: like the pie's own buttons, a slot grows
+    /// away from the centre for a long label, but never out of `area`.
+    fn ring_rect(area: Rect, i: usize, s: f32, width: f32) -> Rect {
+        let half = area.width() / 2. / s - RING_MARGIN;
+        let least = pie_menu::label_rect(Pos2::ZERO, i, 0.);
+        let most = if least.center().x == 0. {
+            2. * half
+        } else {
+            half - least.left().abs().min(least.right().abs())
+        };
+        let r = pie_menu::label_rect(Pos2::ZERO, i, (width / s).min(most));
         Rect::from_min_max(
             area.center() + r.min.to_vec2() * s,
             area.center() + r.max.to_vec2() * s,
@@ -116,14 +172,34 @@ impl Operandi {
         let id = form.id.clone();
         let width = ui.available_width().max(200.);
         let s = (width / RING.x).min(1.);
-        let (area, _) = ui.allocate_exact_size(RING * s, Sense::hover());
         let pie = crate::pie_forms::pie_from_form(&self.forms, form);
+        let font = FontId::proportional(RING_TEXT * s.max(RING_TEXT_MIN_SCALE));
+        // The width each slot's whole label needs; the preview widens for
+        // long ones into the room the column has.
+        let slot_height = pie_menu::label_rect(Pos2::ZERO, 0, 0.).height() * s;
+        let needs: [f32; SLOTS] = std::array::from_fn(|i| {
+            let text = slot_text(pie.slot(i));
+            let galley = one_line(ui.painter(), text, &font, theme::text(), f32::INFINITY);
+            slot_label_inset(slot_height, pie.shows(i).0.is_some()) + galley.size().x + SLOT_INSET
+        });
+        let reach = (0..SLOTS)
+            .map(|i| pie_menu::label_rect(Pos2::ZERO, i, needs[i] / s))
+            .map(|r| r.left().abs().max(r.right().abs()))
+            .fold(0., f32::max);
+        let wanted = 2. * (reach + RING_MARGIN) * s;
+        let size = vec2(wanted.min(width).max(RING.x * s), RING.y * s);
+        let (area, _) = ui.allocate_exact_size(size, Sense::hover());
         let pictures = self.slot_pictures(ui.ctx(), &pie);
         let painter = ui.painter_at(area);
         painter.rect_filled(area, 6., theme::chrome::background());
         // The name plate in the centre.
-        let font = FontId::proportional(12. * s.max(0.75));
-        let name = painter.layout(pie.title.clone(), font.clone(), theme::text(), 130. * s);
+        let name = one_line(
+            &painter,
+            pie.title.clone(),
+            &font,
+            theme::text(),
+            RING_NAME_WIDTH * s,
+        );
         let plate = Rect::from_center_size(area.center(), name.size() + vec2(12., 6.));
         painter.rect(
             plate,
@@ -136,7 +212,7 @@ impl Operandi {
         let mut hovered = None;
         let mut released_on = None;
         for (i, place) in PLACES.iter().enumerate() {
-            let r = Self::ring_rect(area, i, s);
+            let r = Self::ring_rect(area, i, s, needs[i]);
             let response = ui.interact(
                 r,
                 ui.id().with(("pie-slot", &id, i)),
@@ -179,18 +255,18 @@ impl Operandi {
                 Stroke::new(1.0f32, theme::border())
             };
             painter.rect(r, 5. * s, fill, stroke, StrokeKind::Inside);
-            let label = match entry {
-                Some(e) if e.sub.is_some() => format!("{} ▸", e.label),
-                Some(e) => e.label.clone(),
-                None => "Empty".to_owned(),
-            };
-            let galley = painter.layout(label, font.clone(), text, r.width() - 8.);
+            // Centred, but clear of the icon when the label is long.
+            let icon = pie.shows(i).0;
+            let inset = slot_label_inset(r.height(), icon.is_some());
+            let room = r.width() - inset - SLOT_INSET;
+            let galley = one_line(&painter, slot_text(entry), &font, text, room);
+            let cut = galley.elided;
             let at = r.center() - galley.size() / 2.;
-            painter.galley(at, galley, text);
-            if let Some(icon) = pie.shows(i).0 {
-                let size = (r.height() - 8.).min(16.);
+            painter.galley(pos2(at.x.max(r.left() + inset), at.y), galley, text);
+            if let Some(icon) = icon {
+                let size = slot_icon_side(r.height());
                 let ir = Rect::from_min_size(
-                    pos2(r.left() + 4., r.center().y - size / 2.),
+                    pos2(r.left() + SLOT_INSET, r.center().y - size / 2.),
                     Vec2::splat(size),
                 );
                 pie_menu::paint_slot_icon(ui, ir, &icon, pictures[i], true);
@@ -200,7 +276,11 @@ impl Operandi {
                 Some(e) => format!("{place}: {}", e.command),
                 None => format!("{place}: empty"),
             };
-            response.on_hover_text(hint);
+            // UIC-319: a label cut off with "…" is whole in the tooltip.
+            response.on_hover_text(match entry {
+                Some(e) if cut => format!("{}\n{hint}", e.label),
+                _ => hint,
+            });
         }
         if let Some(to) = released_on
             && let Some((f, from)) = self.form_editor.pie_drag.take()

@@ -17,6 +17,7 @@
 //! form itself. Above it, the form's path, whether it shipped or is the
 //! user's own, Undo Edit and Revert; below it, the Add buttons.
 use super::*;
+use crate::button_variants::fit_label;
 use crate::form::inline_path as ip;
 
 /// The menu box's width.
@@ -38,6 +39,14 @@ const CELL_GAP: f32 = 2.;
 const MARGIN: f32 = 24.;
 /// The command box in Add Button's pop-up (#2777).
 const ADD_LINE_WIDTH: f32 = 420.;
+/// The other-form pop-up's width, and the widest a form's name gets in it.
+const SUB_LIST_WIDTH: f32 = 280.;
+/// The open form's name above the drawing, and the room each name in its
+/// path leaves for the "›" after it.
+const PATH_NAME_SIZE: f32 = 15.;
+const PATH_GAP: f32 = 24.;
+/// The most of the Add buttons' line the form's name takes.
+const ADD_NAME_SHARE: f32 = 0.4;
 /// The drag's insertion line.
 const DROP_LINE: f32 = 2.;
 
@@ -223,13 +232,22 @@ impl Operandi {
         ui.horizontal_wrapped(|ui| {
             let path = self.form_path(&id);
             let last = path.len().saturating_sub(1);
+            // One line however long the names are: each keeps to its share.
+            let share = ui.available_width() / path.len().max(1) as f32 - PATH_GAP;
             for (n, (fid, label)) in path.into_iter().enumerate() {
                 if n == last {
-                    ui.label(RichText::new(label).strong().size(15.));
+                    let font = FontId::proportional(PATH_NAME_SIZE);
+                    let shown = fit_label(ui, &label, &font, share);
+                    let text = RichText::new(&shown).strong().size(PATH_NAME_SIZE);
+                    let r = ui.add(egui::Label::new(text).extend());
+                    whole_name_tip(r, &label, &shown);
                 } else {
-                    if ui.link(label).clicked() {
+                    let shown = fit_name(ui, &label, share);
+                    let r = ui.link(&shown);
+                    if r.clicked() {
                         self.form_editor.selected = Some((fid, None));
                     }
+                    whole_name_tip(r, &label, &shown);
                     ui.weak("›");
                 }
             }
@@ -916,8 +934,11 @@ impl Operandi {
         let menu = form.style == Style::Menu;
         let column = shape_of(form) == Shape::Column;
         ui.horizontal_wrapped(|ui| {
-            ui.label(format!("Add to {}:", self.add_place_name(form)))
-                .on_hover_text("Where the Add buttons put things: select a row, section or button to change it");
+            let place = self.add_place_name(form);
+            let place = fit_name(ui, &place, ui.available_width() * ADD_NAME_SHARE);
+            ui.label(format!("Add to {place}:")).on_hover_text(
+                "Where the Add buttons put things: select a row, section or button to change it",
+            );
             let button_word = if menu {
                 "+ Menu Item…"
             } else {
@@ -939,7 +960,9 @@ impl Operandi {
             if let Some((col, place)) = &row_place
                 && ui
                     .button("+ Row")
-                    .on_hover_text("An empty row of buttons side by side, selected so + Button fills it")
+                    .on_hover_text(
+                        "An empty row of buttons side by side, selected so + Button fills it",
+                    )
                     .clicked()
             {
                 self.execute(&format!("operandi.form.addRow index:{place} form:{col}"));
@@ -1111,7 +1134,7 @@ impl Operandi {
     /// Add Other Form's pop-up: a new, empty sub-form by name, or an
     /// existing form placed here.
     fn form_add_sub_menu(&mut self, ui: &mut Ui, form: &Form, at: usize) {
-        ui.set_min_width(280.);
+        ui.set_min_width(SUB_LIST_WIDTH);
         let id = form.id.clone();
         ui.horizontal(|ui| {
             let edit = ui.add(
@@ -1167,7 +1190,12 @@ impl Operandi {
             .max_height(260.)
             .show(ui, |ui| {
                 for (f, title) in others {
-                    if ui.button(format!("{title}  ·  {f}")).clicked() {
+                    let name = format!("{title}  ·  {f}");
+                    let shown = fit_name(ui, &name, SUB_LIST_WIDTH);
+                    let r = ui.button(&shown);
+                    let clicked = r.clicked();
+                    whole_name_tip(r, &name, &shown);
+                    if clicked {
                         self.execute(&format!(
                             "operandi.form.addForm sub:{f} index:{at} form:{id}"
                         ));
@@ -1220,6 +1248,18 @@ pub(super) fn form_title(form: &Form) -> String {
         crate::workbench::inline_name(form)
     } else {
         form.id.clone()
+    }
+}
+
+/// `name` on one line, cut off with "…" to fit `width`.
+pub(super) fn fit_name(ui: &Ui, name: &str, width: f32) -> String {
+    fit_label(ui, name, &TextStyle::Body.resolve(ui.style()), width)
+}
+
+/// The whole `name` in the tooltip when only `shown` of it fits (UIC-319).
+pub(super) fn whole_name_tip(r: Response, name: &str, shown: &str) {
+    if shown != name {
+        r.on_hover_text(name);
     }
 }
 

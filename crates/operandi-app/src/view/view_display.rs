@@ -700,6 +700,17 @@ pub struct Settings {
     pub drawing: Drawing,
     pub active: Group,
     pub inactive: Group,
+    /// A playblast is recording and the inactive look is only the
+    /// preset's: every mesh draws like the active ones
+    /// (anim/playblast_look.rs). Never saved.
+    #[serde(skip)]
+    pub recording_one_look: bool,
+}
+impl Settings {
+    /// Whether inactive meshes draw like the active ones now.
+    pub fn one_look(&self) -> bool {
+        self.drawing.inactive_same_as_active || self.recording_one_look
+    }
 }
 
 /// A saved preset: the groups it was saved with.
@@ -857,7 +868,7 @@ impl ViewDisplay {
             Some(s.active)
         } else if s.drawing.inactive_invisible {
             None
-        } else if s.drawing.inactive_same_as_active {
+        } else if s.one_look() {
             Some(s.active)
         } else {
             Some(s.inactive)
@@ -874,7 +885,7 @@ impl ViewDisplay {
             .wire_color
             .map(|[r, g, b]| eframe::egui::Color32::from_rgb(r, g, b))
             .or_else(|| {
-                (!active && !self.settings.drawing.inactive_same_as_active)
+                (!active && !self.settings.one_look())
                     .then(crate::theme::viewport::inactive_wireframe)
             })
             // VS-1: over a filled style the plain wire is the theme's

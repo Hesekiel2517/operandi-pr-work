@@ -106,14 +106,6 @@ impl ShadingFilter {
 /// in the panel's vertical strip, after the layer's own tab; #140).
 pub(crate) const LOCATOR_TAB: &str = "Texture Locator";
 
-/// A texture layer's Properties sub-tabs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum LayerTab {
-    #[default]
-    Layer,
-    TextureLocator,
-}
-
 /// A row of the Shader Tree list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ShaderKey {
@@ -254,7 +246,6 @@ pub(crate) struct ShadingPanel {
     /// The open Rename Material… dialog (#299).
     pub(crate) rename_material:
         Option<crate::materials::material_rename_dialog::RenameMaterialDialog>,
-    pub(crate) layer_tab: LayerTab,
     /// Selected rows, in click order.
     pub(crate) selected: Vec<NodeId>,
     pub(crate) anchor: Option<NodeId>,

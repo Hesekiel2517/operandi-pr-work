@@ -983,6 +983,7 @@ fn load_items(
         whole_scene,
     };
     crate::meshops::step_links::carry(candidate, source, &links)?;
+    crate::physics::physics_links::carry(candidate, source, &links);
     animation::carry(candidate, next, source, &links)?;
     // The meshes' material groups come along when this scene
     // has none for their tags (provisional, PB-Q6).

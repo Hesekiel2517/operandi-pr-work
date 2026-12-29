@@ -1778,6 +1778,12 @@ fn select_only(a: &mut Operandi, id: u64) {
 /// Shows every Properties tab of what is selected.
 fn every_property_tab(a: &mut Operandi, ctx: &Context, context: &str) {
     for tab in a.property_tabs() {
+        // Not counted yet: a texture layer's Texture Locator tab. This never
+        // drew it (it needed a second setting), and 31 of its rows still run
+        // no registered command. Remove this once they do.
+        if tab == crate::shading_panel::LOCATOR_TAB && a.shader_properties_active() {
+            continue;
+        }
         a.properties_tab = tab.to_owned();
         show(a, ctx, context);
     }

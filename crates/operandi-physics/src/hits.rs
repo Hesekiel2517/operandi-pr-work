@@ -132,6 +132,32 @@ impl Hits {
     }
 }
 
+/// The touch of an element of size `size` at `x` moving at `v` with the
+/// cloth of `walls` (held where `cloths` has it), within its reach.
+fn cloth_touch(
+    walls: &crate::flip_cloth::ClothWalls,
+    sheets: &[crate::flip_cloth::ClothSheet],
+    cloths: &[ClothFrame],
+    (x, v): (Vec3, Vec3),
+    size: f32,
+) -> Option<Touch> {
+    let here = Vector::new(x[0], x[1], x[2]);
+    let (at, normal, hit) = walls.nearest_hit(here, size.max(0.0) * REACH)?;
+    let frame = cloths
+        .iter()
+        .find(|c| Some(c.cloth) == sheets.get(hit.sheet as usize).map(|s| s.cloth))?;
+    let surface: Vector = (0..3)
+        .filter_map(|c| {
+            frame
+                .velocities
+                .get(hit.points[c] as usize)
+                .map(|u| Vector::new(u[0], u[1], u[2]) * hit.weights[c])
+        })
+        .sum();
+    let speed = (Vector::new(v[0], v[1], v[2]) - surface).length();
+    Some(Touch { at, normal, speed })
+}
+
 /// `hit` per element from `touches`, and the touch's place, way out and
 /// speed where there is one (else the last kept, speed 0).
 fn write(touches: &[Option<Touch>], n: usize, values: &mut Values) {
@@ -167,6 +193,8 @@ pub(crate) struct HitRun {
     cloths: Vec<(ClothId, f32)>,
     mpms: Vec<(MpmId, f32)>,
     flips: Vec<(crate::flip::FlipId, f32)>,
+    /// The cloths particles touch too (`particle_cloth.rs`).
+    sheets: Vec<crate::flip_cloth::ClothSheet>,
 }
 
 impl HitRun {
@@ -191,25 +219,57 @@ impl HitRun {
         if particles.is_empty() && cloths.is_empty() && mpms.is_empty() && flips.is_empty() {
             return None;
         }
+        let sheets = (setup.cloths.iter())
+            .filter(|c| !particles.is_empty() && c.collide && !c.triangles.is_empty())
+            .map(|c| crate::flip_cloth::ClothSheet {
+                cloth: c.id,
+                triangles: c.triangles.clone(),
+            })
+            .collect();
         Some(HitRun {
             hits: Hits::new(setup, shapes),
             particles,
             cloths,
             mpms,
             flips,
+            sheets,
         })
     }
 
     /// Marks the particles of the systems that want contacts.
-    pub fn mark_particles(&self, frames: &mut [ParticleFrame], state: &FrameState) {
+    pub fn mark_particles(
+        &self,
+        frames: &mut [ParticleFrame],
+        state: &FrameState,
+        cloths: &[ClothFrame],
+    ) {
         for p in frames {
             let Some(&(_, radius)) = self.particles.iter().find(|(id, _)| *id == p.system) else {
                 continue;
             };
             let scales = &p.scales;
             let size = |i: usize| radius * scales.get(i).copied().unwrap_or(1.0);
-            self.hits
-                .mark(state, &p.positions, &p.velocities, size, &mut p.values);
+            let n = p.positions.len();
+            let mut touches: Vec<Option<Touch>> = (0..n)
+                .map(|i| (self.hits).touch(state, p.positions[i], p.velocities[i], size(i)))
+                .collect();
+            if !self.sheets.is_empty() && !cloths.is_empty() {
+                let largest = (0..n).map(&size).fold(radius, f32::max);
+                let walls =
+                    crate::flip_cloth::ClothWalls::still(&self.sheets, cloths, 2.0 * largest);
+                for (i, touch) in touches.iter_mut().enumerate() {
+                    let (x, v) = (p.positions[i], p.velocities[i]);
+                    let Some(on) = cloth_touch(&walls, &self.sheets, cloths, (x, v), size(i))
+                    else {
+                        continue;
+                    };
+                    let here = Vector::new(x[0], x[1], x[2]);
+                    if touch.is_none_or(|t| (here - on.at).length() < (here - t.at).length()) {
+                        *touch = Some(on);
+                    }
+                }
+            }
+            write(&touches, n, &mut p.values);
         }
     }
 

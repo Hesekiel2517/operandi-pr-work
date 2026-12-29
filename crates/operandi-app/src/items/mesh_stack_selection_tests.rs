@@ -84,7 +84,7 @@ fn add(a: &mut Operandi, op: OpRef, id: &str) {
 fn the_selection_row_opens_from_the_op_row_and_offers_add() {
     let (mut a, ctx, op) = stacked();
     assert!(!keys(&a).contains(&OpKey::SelSlot(op.item, op.op)));
-    a.mesh_stack_toggled.toggled.insert((op.item, op.op));
+    a.mesh_stack_toggled.op_open.insert((op.item, op.op), true);
     draw(&mut a, &ctx, SIZE, vec![]);
     let k = keys(&a);
     let slot = k.iter().position(|x| *x == OpKey::SelSlot(op.item, op.op));
