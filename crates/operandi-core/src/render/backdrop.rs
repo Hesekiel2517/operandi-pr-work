@@ -481,7 +481,14 @@ impl Scene {
     /// and settings, is the same entry; anything else is added.
     pub fn adopt_image(&mut self, image: &SceneImage) -> Result<u64> {
         let Some(sequence) = &image.sequence else {
-            return self.image_for_path(&image.path, image.width, image.height);
+            let known = self.images.len();
+            let id = self.image_for_path(&image.path, image.width, image.height)?;
+            if self.images.len() > known
+                && let Some(entry) = self.images.last_mut()
+            {
+                entry.colorspace = image.colorspace;
+            }
+            return Ok(id);
         };
         let folder = |i: &SceneImage| std::path::Path::new(&i.path).parent().map(|p| p.to_owned());
         let same = self.images.iter().find(|i| {

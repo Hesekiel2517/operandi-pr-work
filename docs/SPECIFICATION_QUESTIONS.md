@@ -5279,7 +5279,8 @@ All of these are the spec's [guess] defaults or my own; Jason corrects later.
 
 ## Booleans stage 1 — 2026-11-11 (branch booleans; spec booleans/BOOLEANS.md)
 
-- **BOOL-Q1 Last Selected** (spec Q1). Built as recommended: within the
+- **BOOL-Q1 Last Selected** (spec Q1; measured 2026-12-28, BTY-13..15, not
+  built yet). Built as recommended: within the
   active mesh, every connected piece holding a selected polygon is the
   driver and the rest is the target [provisional]. Needs Polygon mode with a
   selection; Include Children is greyed there.
@@ -5565,8 +5566,8 @@ The spec's VM-Q01..Q12 stand; these are the builds chosen.
   their engine doesn't use yet; they are kept and saved but not shown
   (hidden fields): Edge Bevel sharp/mitering/coplanar/boundExtend, most of
   Edge Chamfer's and Edge Relax's extras, Vertex Bevel Use Material,
-  Vertex Merge allowSelfMerge/mergeToClosest, Slice axis/snap/fast, Axis
-  Drill selectEdges/selectionSetName/frontOnly, Polygon Reduce Legacy
+  Vertex Merge allowSelfMerge/mergeToClosest, Slice axis/snap/fast (Axis
+  Drill's three were built 2026-12-29), Polygon Reduce Legacy
   Mode, Jitter's rigid and UV options, UV Unwrap's symmetry (projection and
   seam choices built 2026-12-24), Pack UVs' Direction (regions built
   2026-12-24), Transform UV tile and W [provisional].
@@ -5602,10 +5603,13 @@ The spec's VM-Q01..Q12 stand; these are the builds chosen.
 - **NM-Q05 Several Node Materials.** Only the topmost Node Material that
   reaches a polygon renders; one below it is hidden, not mixed
   [provisional].
+  Answered 2026-12-27: they mix (GST-06,
+  [GRAPH_STACKING.md](GRAPH_STACKING.md)).
 - **NM-Q06 What "ignores layers below" covers.** The whole layered result
   (including layers above the Node Material in its group that drive
   ordinary channels) is the Mix Shader's first input; the graph's surface
   replaces it by the layer's coverage (opacity x masks x groups).
+  Answered 2026-12-27: layers above a graph cover it (GST-01 to GST-05).
 - **NM-Q07 Viewport (NM-40).** The background bake isn't built: the
   viewport shows the spec's "while baking" colour always (the principled
   Base Color when it is a plain value, an Emission/Glass/Transparent
@@ -5615,7 +5619,10 @@ The spec's VM-Q01..Q12 stand; these are the builds chosen.
   axis spans 2 m), in the mesh's space.
 - **NM-Q09 Displacement.** A graph linked into the Material Output's
   Displacement replaces the layers' displacement and is true displacement
-  (diced), as the tree does today; Bump-only isn't offered.
+  (diced), as the tree does today; Bump-only isn't offered. Corrected
+  2026-12-27: until branch graph-displacement the mesh wasn't diced for it
+  and its layer's opacity did nothing; now it is, and it counts by the
+  layer's coverage (GST-05).
 - **NM-Q10 Preset badge.** `Preset::has_nodes` is there for the "Nodes"
   badge; the preset browser isn't on main yet, so nothing draws it.
 
@@ -7524,7 +7531,7 @@ Builder's provisional readings; the spec's own questions are in
   stepping follow the order the slices were added. Uniform and Symmetry
   still place theirs left to right.
 
-- **FS-01/FS-02, falloff weights as surface shading (approved departure, Jason 2026-12-14).** Testers found the per-point dots ugly and hard to read. With Show Falloffs on, the active mesh's filled polygons are now shaded by the falloff weight in the weight-map colours (green no influence, red full; the HT-5 weight tint, lit). Dots stay where nothing is filled: every point in a view whose active meshes draw as Wireframe, and points on no polygon (curves, loose points). Weights are read from the drag's starting mesh, so the shading holds still (and costs no rebuild) through a tool drag; meshes over 20,000 points show none, as before. Show Vertex off hides both. Known edge: a view with Show Weight Maps off shows another item's weight map while a falloff is shown, if some other view has Show Weight Maps on.
+- **FS-01/FS-02, falloff weights as surface shading (approved departure, Jason 2026-12-14).** Testers found the per-point dots ugly and hard to read. With Show Falloffs on, the active mesh's filled polygons are now shaded by the falloff weight in the weight-map colours (green no influence, red full; the HT-5 weight tint, lit). Dots stay where nothing is filled: every point in a view whose active meshes draw as Wireframe, and points on no polygon (curves, loose points). Weights are read from the drag's starting mesh, so the shading holds still (and costs no rebuild) through a tool drag; meshes over 20,000 points show none, as before. Show Vertex off hides both. Known edge: a view with Show Weight Maps off shows another item's weight map while a falloff is shown, if some other view has Show Weight Maps on. Colours changed 2026-12-28 (Jason, for Greg): no longer the weight-map ones but Falloff Range (Preferences > Display > Colors): the mesh's own colour at no influence, the Selection colour at full, unless set.
 
 - **PF-06, Loop Slice current slice (provisional).** A middle click on the slider bar makes the nearest slice current without moving it (a middle drag elsewhere still hauls Current). In Symmetry, a slice dragged past the middle stays current after the slices re-sort. The current slice's loop is drawn on the model in the marker's orange (Jason 2026-12-14, from a tester video; other loops keep their usual colour). It is drawn over the surface, hidden sides included, and is cut on its own with the session's other options, so with Keep Quads its extra quad edges aren't tinted. Open: does a middle click on a loop in the view pick it?
 
@@ -8823,7 +8830,7 @@ Spec: SCATTER-UVRECT-TRANSFER-CONSTRAINT v1 (GO-xx). Built provisionally:
 
 - **PF-11c, Push arrow handle (probed 2026-12-14; provisional parts).** Push shows one blue arrow, labelled Distance, at the action centre along the selection's average normal (polygons', edges' or points' by mode); dragging it changes Distance. Provisional: Operandi's Push isn't click-to-start, so the arrow shows as soon as the tool is on (the probe saw it only after the first click); the arrow's drag rate is the shared arrow rate (the probe's drag was cut short). Smooth's left drag already sets Strength sideways (PF-11's haul row), so nothing changed there; Linear Align, Jitter and Quantize already match. Radial Align's centre and edge handles (PF-11a) are a separate change.
 
-- **PF-11a, Radial Align handles (probed 2026-12-14; provisional parts).** A still left click places the centre handle where it lands (mesh, else work plane; Center X/Y/Z fill in and become editable). Then: a centre point with a small X/Y/Z move gizmo and an edge point at Radius and Start Angle, joined by a line. Dragging the edge point sets Radius only (distance from the centre handle, in the mesh's own space). The gizmo's arrows move the centre handle; dragging the centre point itself slides it in the circle's plane (provisional, not probed). The centre handle steers only the handles: the result still circles each run's own middle, as TX-07 found (typing Center changed nothing). Open: does a second click move the centre again (here every still click does), and should the edge point's Radius be measured from the centre handle or from the run's own middle?
+- **PF-11a, Radial Align handles (probed 2026-12-14; provisional parts).** *Corrected 2026-12-28 (RAC-02, RAC-03, RAC-05): the first click puts the centre on the average of the selection's border points, wherever it lands, and a second click changes nothing; moving the centre moves the circle too (RAC-07, RAC-17, which replace TX-07 here); see [radial-align-center](questions/radial-align-center.md).* As first read: a still left click places the centre handle where it lands (mesh, else work plane; Center X/Y/Z fill in and become editable). Then: a centre point with a small X/Y/Z move gizmo and an edge point at Radius and Start Angle, joined by a line. Dragging the edge point sets Radius only (distance from the centre handle, in the mesh's own space). The gizmo's arrows move the centre handle; dragging the centre point itself slides it in the circle's plane (provisional, not probed). The centre handle steers only the handles: the result still circles each run's own middle, as TX-07 found (typing Center changed nothing). Open: does a second click move the centre again (here every still click does), and should the edge point's Radius be measured from the centre handle or from the run's own middle?
 
 ## Selection tools (modelling parity batch 4, SELECTION-TOOLS v1)
 
@@ -8883,8 +8890,9 @@ Spec: SCATTER-UVRECT-TRANSFER-CONSTRAINT v1 (GO-xx). Built provisionally:
 
 Built as written for CB-10..19 (the six acceptance cases pass). Provisional:
 
-- **CB-Q1** Open curves, Close / Trim Open Curves, Self Intersection and the
-  Constraint Target / Offset aren't built; only closed curves take part.
+- **CB-Q1** Close Open Curves and the Constraint Target / Offset aren't built.
+  Open straight curves, Trim Open Curves and Self Intersection (Slice) are,
+  since 2026-12-29: `docs/questions/curve-boolean-open.md`.
 - **CB-Q2** Bezier and B-Spline curves are cut as their control polygons
   (straight segments) and the results are polylines.
 - **Driver Mesh** (Driver Curve = Driver Mesh Item, Include Children) isn't
@@ -9394,8 +9402,8 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
   (CC-10); Fill Steps, Edge Weight, UVs, curve range kept, not shown; no
   holes (CC-11). Most hidden reference channels aren't kept.
 - **MOQ-44 Curve Boolean op driver, provisional.** Driver = unselected
-  curves; no Selection = all cut each other. Close/Trim/Offset/Self
-  Intersection kept, not built.
+  curves; no Selection = all cut each other. Close and Offset
+  kept, not built.
 - **MOQ-45 Edges to Curves op lists: answered 2026-12-20** by spec
   edges-to-curves-types v1.1 (E2C-30..34): Curve Type Polyline / Spline
   Curve / Bezier Curve / B-Spline Curve, Curve Mode Single Curve / Curve
@@ -11196,6 +11204,11 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - RP2-Q10 **Single-instance overrides and Detach Selected (Beyond Modo, Jason's OK).** Instancer setting `overrides` (instance id → hidden, offset m, rotation °, scale, variant; saved only when not empty, native version 99). Applied in the point's frame before the Instancer's random values (copy = point · override · random · own); a variant override applies only when the Instancer can pick that item. A viewport click on a copy picks it (Shift adds copies of the same Instancer); the Instancer tab's Picked Copies rows edit one copy, Hide / Reset the picked ones, Clear Overrides all. Detach Selected (`DetachInstances`, one undo step) makes items beside the Instancer (meshes become Mesh Instances of the source), named after the source, selected, and hides the copies. Unclear: whether an override should follow a point whose id changes (without stable ids it follows the point index); no override gizmo in the view yet (fields only). *Provisional.*
 - RP2-Q11 **Viewport level of detail (Beyond Modo, Jason's OK).** Instancer setting `lod` (saved only when not default, native version 99): Viewport Detail Full / Proxy / Bounding Box / Point, Detail Distance (m, 0: every copy), Proxy (a plain mesh item). Copies whose centre is nearer the view's eye than the distance draw in full; the rest take the style, in the viewport only (renders, exports and Freeze are unchanged). Proxy draws the proxy item's mesh with the copy's placement (model it at the prototype's origin and size); every variant gets the same proxy; no proxy picked draws full. Point draws a small wire box (2% of the copy's size). Unclear: per-variant proxies, a screen-size rule instead of a distance, a hard cap on drawn copies. *Provisional.*
 - RP2-Q12 **Shading per copy (Beyond Modo's Instance Info, Jason's OK).** The Variation Texture's Particle source (until now r = 0) reads Cycles' Object Info Random. Each Instancer copy's object gets random id = SplitMix(copy id, Instancer Seed) (`replicator::shading_random`, Cycles C ABI 32: `OcMesh.random_id`, `OC_GEOMETRY_OBJECT_RANDOM`); any other mesh 0, so Particle on an ordinary mesh still renders 0. Copies keep their number while points elsewhere change when ids are stable; a Seed change reshuffles. Not yet: the viewport preview (shows 0), Texture Particle, render snapshots and kit renderers (Hydra, 3Delight, Arnold) and USD/MaterialX export of the number; with Hierarchy each child copy gets its own number rather than its parent copy's. *Provisional.*
+- RP2-Q14 **Point stream attributes (Particles & Replicator concept step 1, Operandi's own).** No spec text. Built: a point set carries named attributes besides its columns (`point_set::attr`: id, position, rotation, scale, variant, time_offset, time_scale, visible, color, random, age, velocity). A point cloud's other vertex maps come in under their own names: typed maps with one or three values, weight maps (New Weight Map, painted) and colour maps (RGB; an RGBA map's alpha is left out). A point a map doesn't cover reads 1 for `visible` and `time_scale`, 0 for the others. The Instancer drops a copy whose `visible` is under 0.5, adds `time_offset` (seconds) to its time offset and multiplies its speed by `time_scale` (both count as per-instance time); it reads only those maps and `color`, so a cloud's other maps cost it nothing. The Instance Set (`instance_set.rs`) carries each copy's `color`, shading random and attributes, and `item_get copies:true` over MCP lists them. Renderers don't read `color` yet. No file format change: the values live in ordinary vertex maps. An older scene with a map named `visible`, `time_offset` or `time_scale` on an Instancer's cloud shows differently now (no built-in tool writes these names; only a map the user named so). Approved as Operandi's own design (2026-12-24).
+- RP2-Q15 **Array Generator (Modo parity: Particle Generator Array / Radial / Linear).** No spec text; built from the public user docs, then matched to the reference's measured behaviour (2026-12-24). Add Item › Particles › **Array Generator** (key `generator.array`, `GeneratorKind::Array`, saved data `scene-features/point_stream.feature`). Defaults: Centered on; Grid 4 × 4 × 4 over 1 m per axis; Circle 4 points, radius 1 m, 0 to 360°, Offset 0°, Align on; Line 4 points, Length 1 m per axis from point to point, Start At 0, Step Scale 100 %, Rotation and Step Rotation 0°. Fractional counts are cut down, a negative count reads 0 and 0 gives no points. Grid: Z fills fastest, then Y, then X (`index = z + CountZ·y + CountZ·CountY·x`), `Size / (Count − 1)` apart from −Size/2 when centred, else from 0. Circle: about Y, angle 0 at +X, counter-clockwise from above, `(r·cos a, 0, −r·sin a)` with `a(i) = Start + Offset + i·(End − Start)/Count` (the last point one step before End, also on part circles); Align turns +X outward and +Z against the travel; Centered off moves the ring by +Radius along X. Line: `size(i) = 1 + i·(Scale − 1)` per axis (added per step, positions unchanged); Step Rotation bends the path (`T(0) = Ry(−sy)`, `U = T(i−1)·Rx(−sx)·Rz(−sz)`, `p(i) = p(i−1) + U·Length`, `T(i) = U·Ry(−sy)`, each point turned by `T(i)`); Rotation turns each point in place, building up per step; Start At begins the same chain there and still gives Count points; Centered subtracts the average position. Random Ids scramble the id values only (the reference has them too). The generator's own world transform places the points. **Ours differs on purpose:** a Grid axis with Count 1 sits at 0 when centred (the reference puts it at −Size/2), and the Line's Rotation turns X, Y and Z about the axes they're named after, in Point Transform's order (the reference mixes them up). Measured; no longer provisional.
+- RP2-Q16 **Point Transform and Point Shade (Modo parity: Particle Basic Modifier).** No spec text; matched to the reference's measured behaviour (2026-12-24). Point operator items (`Item::point_op`, keys `operator.transform` / `operator.shade`) with Input, Enable, Strength (%) and Seed. Transform: each point turns and scales about its own position: scale, then about Z by −Z, about Y by −Y, about X by −X, then the turn and scale it came in with (an incoming non-uniform scale is kept per axis, not sheared). Position moves along the point's incoming axes times its incoming scale. Strength multiplies the move and the angles; a scale becomes `1 + (Scale − 1)·Strength`; above 100 % carries on. Shade: `color` from a two-stop gradient read at the point's place in the list (`index / (count − 1)`, 0 for one point; the default); Mode Off (the default, changes nothing), Normal `s + (g − s)·a`, Add `s + g·a`, Subtract `s − g·a`, Multiply `s·g·a` with s the incoming colour (0 when the point has none), g the gradient and a the Strength; nothing is clamped. **Not built:** Falloff on either operator (the reference's behaviour with falloffs isn't measured) and Shade's Luminance and Dissolve modes. **Our own design, to be decided:** the random amounts on Transform (Random Position / Rotation / Scale, Uniform Scale), the Seed, and Shade by Random or by Attribute (Low..High).
+- RP2-Q17 **Operators stack and Freeze Points.** Built: an Instancer's tab ends with an **Operators** section listing the operators upstream of it (nearest first) with Add Transform / Add Shade (a new operator between the Instancer and its Point Source, in the Instancer's parent), Up / Down (swap with a neighbour) and Remove (readers read its input; the item is deleted); each one undo step (`operandi.replicator.addOperator`, `operandi.pointOp.move`, `operandi.pointOp.remove`). An operator read by more than one item shows *shared*. **Freeze Points** (`operandi.generator.freeze`) on a generator or operator makes a hidden points-only mesh beside it (Replica Id / Rotation / Scale / Member maps plus one vertex map per attribute), re-points every reader to it and keeps the generator. The reference can't freeze an array to a mesh at all, so keeping the generator is our own design (fine per the 2026-12-24 measurements).
+>>>>>>> point-attributes
 
 ## Mesh Stack selections, step 6: select on the stack's result (BEHAVIOR-MESHOP-SELECTIONS v1.1 MSS-30..33, 2026-11-30, branch meshop-select-on-stack, provisional)
 
@@ -12249,8 +12262,9 @@ The original Base property detects the `rootMotion` piece. Import currently dete
   toolbox does. Browse opens the Preset Browser (not filtered to brush
   presets yet).
 - **PIE-B6** Animate pie (PIE-14): bound in the Animate layout only, not
-  limited to the 3D view (the spec's fallback). Camera View is greyed
-  "Not built yet". Key Animated Items runs Key Selected Items (keys every
+  limited to the 3D view (the spec's fallback). The spec's Camera View slot
+  (SW) holds Layouts until a floating camera view is built: the pie had no
+  way back to another layout (#2240, 2026-12-28). Key Animated Items runs Key Selected Items (keys every
   animated channel of the selected items, TK-23).
 - **PIE-B7** Viewport Restore: UV and 3D Model switch the view under the
   pointer in place (`operandi.panel.kind`); Split Vertical is View > Split

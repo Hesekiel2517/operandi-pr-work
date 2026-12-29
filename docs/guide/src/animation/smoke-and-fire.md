@@ -84,7 +84,7 @@ A Smoke Domain's settings (`smokeBuoyancy`, `smokeSwirl`, `smokeBurnRate`…) an
 
 ## Let the smoke push things
 
-Choose **Animate > Dynamics > Forces > Add Smoke Flow Force**. It reads the selected Smoke Domain, or the scene's first; pick another in its **Flow Domain** row. Particles, cloth, sand, snow, liquid and dynamic bodies inside the domain then move with its air: sparks rise with a flame, ash drifts off in the smoke, a jet blows a cloth aside. See [forces](rigid-body-physics.md#push-bodies-with-forces) for its settings. The smoke itself doesn't feel what it pushes.
+Choose **Animate > Dynamics > Forces > Add Flow Force**. It reads the selected Smoke Domain, or the scene's first; pick another in its **Flow Source** row. Particles, cloth, sand, snow, liquid and dynamic bodies inside the domain then move with its air: sparks rise with a flame, ash drifts off in the smoke, a jet blows a cloth aside. See [forces](rigid-body-physics.md#push-bodies-with-forces) for its settings. The smoke itself doesn't feel what it pushes.
 
 ## Scripts
 
@@ -101,6 +101,6 @@ Choose **Animate > Dynamics > Forces > Add Smoke Flow Force**. It reads the sele
 
 - Smoke runs on every core of the CPU and gives the same result every time. With **Compute** set to **Graphics Card** on the Dynamics Solver, the smoke's motion and the air's pressure are worked out on the graphics card; the result then lands very close to the CPU's, and is the same every time on the same machine.
 - The solver works only in a box around the smoke and the sources that are on, and the box grows as the smoke spreads. A big domain with a small fire costs about the time and memory the fire needs, and with **Grow** on you don't have to size it for the plume. Outside that box the air stands still. Fires that stand well apart (about 16 voxels of clear air or more between them) each get a box of their own, so the empty space between them costs nothing; they join one box when their smoke comes close, and only then feel each other's air.
-- Rigid bodies, cloth, particles, sand and liquid move the air, but the air moves them only through a **Smoke Flow** force (see [Let the smoke push things](#let-the-smoke-push-things)). With **Collide** on, cloth, particles, sand and liquid fill the voxels they are in, so a Smoke Flow force reads the air just past them, where the wind still blows; a point deep inside a liquid feels no wind.
+- Rigid bodies, cloth, particles, sand and liquid move the air, but the air moves them only through a **Flow** force (see [Let the smoke push things](#let-the-smoke-push-things)). With **Collide** on, cloth, particles, sand and liquid fill the voxels they are in, so a Flow force reads the air just past them, where the wind still blows; a point deep inside a liquid feels no wind.
 - Final renders in Cycles (**F9**, **Render Range**) include the smoke and fire as the domain's VDB Volume shows them (see [VDB Volumes](../reference/vdb-volumes.md)). The Preview and the Cycles viewport don't show them yet; for those, or for another program, export the VDB sequence.
 - Names, defaults and ranges are Operandi's own and may still change.

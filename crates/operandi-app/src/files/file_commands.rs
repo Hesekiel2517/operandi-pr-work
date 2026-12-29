@@ -1,6 +1,7 @@
 //! scene.* File menu commands (UIC-164/165): New, Save, Save As, Export,
 //! Close, Close All and Import run these lines, so a script does what the
-//! menu does. scene.open with a path stays in `execute` (its older phrase "open <path>").
+//! menu does. scene.open with a bare path stays in `execute` (its older
+//! phrase "open <path>"); one in braces or quotes opens here.
 use crate::*;
 use operandi_core::command_args;
 use operandi_core::interchange::export_items;
@@ -32,6 +33,28 @@ pub(crate) fn export_line(format: ExportFormat) -> String {
     format!("scene.saveAs format:{} export:true", names[index])
 }
 
+/// scene.open's path when braces or quotes go round all of it (#2780).
+/// Anything else is a bare path, which `execute` takes as typed: its
+/// spaces, and any braces inside it, belong to the file's name.
+fn grouped_path(line: &str, args: &[String]) -> Option<PathBuf> {
+    let [value] = args else {
+        return None;
+    };
+    let (_, typed) = line.trim().split_once(char::is_whitespace)?;
+    let typed = typed.trim_start();
+    let grouped = |s: &str| {
+        s.len() > 1
+            && ((s.starts_with('{') && s.ends_with('}'))
+                || (s.starts_with('"') && s.ends_with('"')))
+    };
+    // The name in front of the value, in the typed text and in the token.
+    let bare = |s: &str| match s.split_once(':') {
+        Some((key, path)) if key.eq_ignore_ascii_case("filename") => path.to_owned(),
+        _ => s.to_owned(),
+    };
+    grouped(&bare(typed)).then(|| PathBuf::from(bare(value)))
+}
+
 impl Operandi {
     pub(crate) fn file_canonical(&mut self, text: &str) -> bool {
         let Ok(args) = command::tokens(text) else {
@@ -44,7 +67,16 @@ impl Operandi {
             self.request_file(FileAction::Open);
             return true;
         }
+        if (first == "scene.open" || first == "open")
+            && let Some(path) = grouped_path(text, &args[1..])
+        {
+            self.request_open_path(path);
+            return true;
+        }
         if self.mdd_canonical(&first, &args[1..]) {
+            return true;
+        }
+        if self.timeline_audio_canonical(&first, &args[1..]) {
             return true;
         }
         let name = match first.as_str() {
@@ -396,5 +428,34 @@ mod tests {
             assert_eq!(entry.name, "scene.saveAs");
             assert!(EXPORT_FORMATS.contains(&format));
         }
+    }
+
+    /// #2780: braces and quotes around the path aren't part of it, as in
+    /// scene.saveAs, and an unquoted path keeps its spaces.
+    #[test]
+    fn scene_open_takes_a_path_in_braces_or_quotes() {
+        let dir = temp("open quoted 2780");
+        std::fs::create_dir_all(&dir).unwrap();
+        // The last name has its own braces, which belong to the file.
+        for name in ["plain.opscene", "two  words.opscene", "a {b}.opscene"] {
+            let path = dir.join(name);
+            assert!(crate::tests::box_app().save(path.clone()), "{name}");
+            let shown = path.display();
+            for line in [
+                format!("scene.open {shown}"),
+                format!("scene.open filename:{shown}"),
+                format!("scene.open {{{shown}}}"),
+                format!("scene.open filename:{{{shown}}}"),
+                format!("scene.open \"{shown}\""),
+                format!("scene.open filename:\"{shown}\""),
+                format!("Open FILENAME:{{{shown}}}"),
+            ] {
+                let mut a = Operandi::empty();
+                a.execute(&line);
+                assert!(a.file_error.is_none(), "{line}: {:?}", a.file_error);
+                assert_eq!(a.path.as_deref(), Some(path.as_path()), "{line}");
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

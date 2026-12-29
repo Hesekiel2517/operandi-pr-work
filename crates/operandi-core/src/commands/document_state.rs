@@ -41,6 +41,7 @@ impl Editor {
             &mut b.history.pending_records,
         );
         swap(&mut a.history.selection_run, &mut b.history.selection_run);
+        swap(&mut a.history.graph_drag, &mut b.history.graph_drag);
         swap(&mut a.selection_start, &mut b.selection_start);
         swap(&mut a.next_item_id, &mut b.next_item_id);
         swap(&mut a.identities, &mut b.identities);
@@ -186,6 +187,10 @@ fn every_field_is_sorted(e: Editor) {
         uv_seam_map: _,
         uv_symmetry: _,
         uv_tear_off: _,
+        // Shared: a preference (AA-30).
+        action_auto_fit: _,
+        // Shared: a preference (OS-11).
+        onion_view: _,
         // Shared: app-wide clipboards and caches matched by content.
         clipboard: _,
         uv_map_clipboard: _,
@@ -220,6 +225,7 @@ fn every_history_field_is_sorted(h: crate::History) {
         dropped_mark: _,
         pending_records: _,
         selection_run: _,
+        graph_drag: _,
         tool_steps: _,
         tool_redo_floor: _,
         // Shared: settings and bookkeeping.

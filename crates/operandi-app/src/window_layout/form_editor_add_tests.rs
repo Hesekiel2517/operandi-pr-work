@@ -306,3 +306,67 @@ fn assign_key_records_for_the_buttons_line() {
     a.execute("operandi.form.assignKey form:toolbox.mine index:1");
     assert!(a.status.contains("isn't a button"), "{}", a.status);
 }
+
+/// Long enough to need several lines in the Inspector.
+const LONG_LINE: &str = "tool.set poly.bevel on; tool.attr poly.bevel inset 0.25; tool.attr poly.bevel shift 0.5; tool.attr poly.bevel segments 4";
+
+/// The command box shows a whole long command, wrapped, at the
+/// Inspector's full width (#2777). Enter sets it, Esc keeps the old one
+/// (UIC-51), and a pasted line break doesn't split it.
+#[test]
+fn the_command_box_shows_a_long_command_whole() {
+    use crate::tests::{draw, key};
+    let root = data_root();
+    let (mut a, ctx) = app(&root);
+    a.execute("operandi.form.new id:toolbox.mine label:Mine");
+    a.execute("operandi.form.add line:Cube form:toolbox.mine");
+    a.execute("layout.window hash:formEditor open:true");
+    a.form_editor.selected = Some(("toolbox.mine".to_owned(), Some(0)));
+    frames(&mut a, &ctx, 3);
+    let short = a.form_editor.rects["Command"];
+    assert!(short.width() >= 280., "full width: {short:?}");
+    let size = crate::layouts_tests::SIZE;
+    click(&mut a, &ctx, short.center());
+    let pasted = LONG_LINE.replace("; ", ";\n");
+    draw(&mut a, &ctx, size, vec![Event::Paste(pasted)]);
+    frames(&mut a, &ctx, 2);
+    let long = a.form_editor.rects["Command"];
+    assert!(long.height() > short.height(), "grows: {long:?}");
+    assert!(long.width() <= short.width() + 1., "wraps: {long:?}");
+    draw(&mut a, &ctx, size, vec![key(Key::Enter)]);
+    frames(&mut a, &ctx, 2);
+    let set = lines(&form(&a, "toolbox.mine"));
+    assert_eq!(set.len(), 1);
+    assert!(!set[0].contains('\n'), "one line: {set:?}");
+    assert!(set[0].contains("segments 4"), "{set:?}");
+    // Still shown whole once set.
+    let kept = a.form_editor.rects["Command"];
+    assert!(kept.height() > short.height(), "{kept:?}");
+    click(&mut a, &ctx, kept.center());
+    draw(&mut a, &ctx, size, vec![Event::Text("zzz".into())]);
+    draw(&mut a, &ctx, size, vec![key(Key::Escape)]);
+    frames(&mut a, &ctx, 2);
+    assert_eq!(lines(&form(&a, "toolbox.mine")), set, "Esc keeps it");
+}
+
+/// + Button…'s box is roomy and grows with a long command too (#2777).
+#[test]
+fn the_add_button_box_grows_with_a_long_command() {
+    use crate::tests::draw;
+    let root = data_root();
+    let (mut a, ctx) = app(&root);
+    a.form_editor_make(crate::form_editor::NewKind::Dynamic, "Mine");
+    a.execute("operandi.form.addRow form:toolbox.mine#0");
+    a.execute("layout.window hash:formEditor open:true");
+    frames(&mut a, &ctx, 3);
+    let plus = a.form_editor.rects["toolbox.mine#0#1 +"].center();
+    click(&mut a, &ctx, plus);
+    let short = a.form_editor.rects["Add line"];
+    assert!(short.width() >= 400., "roomy: {short:?}");
+    let size = crate::layouts_tests::SIZE;
+    let typed = Event::Text(LONG_LINE.repeat(2));
+    draw(&mut a, &ctx, size, vec![typed]);
+    frames(&mut a, &ctx, 2);
+    let long = a.form_editor.rects["Add line"];
+    assert!(long.height() > short.height(), "grows: {long:?}");
+}

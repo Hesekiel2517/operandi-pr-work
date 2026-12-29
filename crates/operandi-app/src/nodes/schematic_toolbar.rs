@@ -163,15 +163,27 @@ impl Operandi {
             (Group::Domain, _) => self.toolbar_domain(ui, domain, lines),
             (g, Domain::Rig) => self.rig_bar_group(ui, g, lines),
             (Group::Flow, Domain::Stack) => {
-                toolbar_greyed(ui, Group::Flow, domain);
+                toolbar_flow_greyed(ui, domain);
                 self.stack_bar_arrange(ui, lines);
             }
             (Group::Frame, Domain::Stack) => self.stack_bar_frame(ui),
             (Group::Flow, Domain::Preset) => {
-                toolbar_greyed(ui, Group::Flow, domain);
+                toolbar_flow_greyed(ui, domain);
                 self.preset_bar_arrange(ui);
             }
+            (Group::Flow, Domain::Material) if self.graph_window.on_graph() => {
+                toolbar_flow_greyed(ui, domain);
+                self.material_bar_arrange(ui);
+            }
             (Group::Frame, Domain::Preset) => self.preset_bar_frame(ui),
+            (Group::Select, _) if domain != Domain::Material || self.graph_window.on_graph() => {
+                let lasso = self.ui_preferences.graph_lasso;
+                let armed = *self.level_cut_armed();
+                crate::nodes::schematic_level::bar_select(ui, lasso, armed, lines);
+            }
+            (Group::Frame, Domain::Material) if self.graph_window.on_graph() => {
+                self.material_bar_frame(ui);
+            }
             (g, _) => toolbar_greyed(ui, g, domain),
         }
     }
@@ -190,42 +202,6 @@ impl Operandi {
         }
         let why = not_here(Domain::Stack, "The safe zone");
         ui.gated(why.as_deref(), egui::Button::new("Gap"));
-    }
-
-    /// Fit All, Fit Selected and the zoom on a stack level.
-    fn stack_bar_frame(&mut self, ui: &mut Ui) {
-        bar_label(ui, "Fit");
-        if bar_icon(
-            ui,
-            BarGlyph::FitAll,
-            false,
-            None,
-            "Fit All: frame every node (Frame All)",
-        )
-        .clicked()
-        {
-            self.schematic.stack.fit(false);
-        }
-        let why = self
-            .schematic
-            .stack
-            .selected
-            .is_empty()
-            .then_some("Select nodes first");
-        if bar_icon(
-            ui,
-            BarGlyph::FitSelected,
-            false,
-            why,
-            "Fit Selected: frame the selected nodes (Frame Selection)",
-        )
-        .clicked()
-        {
-            self.schematic.stack.fit(true);
-        }
-        if toolbar_zoom(ui, self.schematic.stack.zoom()) {
-            self.schematic.stack.zoom_reset();
-        }
     }
 
     /// The domain's own buttons, then New Window, and Follow selection on
@@ -287,12 +263,20 @@ pub(crate) fn toolbar_zoom(ui: &mut Ui, zoom: f32) -> bool {
         .clicked()
 }
 
+/// The Flow buttons, greyed, on a graph with its own Arrange, which is
+/// drawn after them.
+fn toolbar_flow_greyed(ui: &mut Ui, domain: Domain) {
+    let why = not_here(domain, "Flow");
+    bar_label(ui, "Flow");
+    for g in [BarGlyph::FlowRight, BarGlyph::FlowDown] {
+        bar_icon(ui, g, false, why.as_deref(), "");
+    }
+}
+
 /// A group the active graph doesn't have yet, greyed with the reason.
 fn toolbar_greyed(ui: &mut Ui, group: Group, domain: Domain) {
     use BarGlyph as G;
     let (label, glyphs): (&str, &[BarGlyph]) = match (group, domain) {
-        // A stack level has its own Arrange, drawn after these.
-        (Group::Flow, Domain::Stack) => ("Flow", &[G::FlowRight, G::FlowDown]),
         (Group::Flow, _) => ("Flow", &[G::FlowRight, G::FlowDown, G::Arrange]),
         (Group::Nodes, _) => ("Mode", &[G::Compact, G::Expanded]),
         (Group::Select, _) => ("Select", &[G::Box, G::Lasso, G::Cut]),
@@ -302,7 +286,6 @@ fn toolbar_greyed(ui: &mut Ui, group: Group, domain: Domain) {
         (Group::Title | Group::Domain, _) => ("", &[]),
     };
     let what = match group {
-        Group::Flow if domain == Domain::Stack => "Flow",
         Group::Flow => "Flow and Arrange",
         Group::Nodes => "Compact and Expanded",
         Group::Select => "Lasso and Cut",

@@ -15,13 +15,16 @@
 //! materials by reading this form back (`RenderShader::compile_through_graph`
 //! in operandi-cycles).
 use super::doc::{self, Element, Port};
+use super::from_cycles;
+use super::tree_graph_layer::{Generated, generated};
 use crate::Result;
 use crate::Scene;
 use crate::material_values::MaterialValue;
 use crate::materials::dot_field::DotField;
+use crate::node_view::NodeOut;
 use crate::shader_eval::{
-    AoToward, Expr, FaceKind, GeometryInput, ImageLookup, Input, Mix, NodeUse, PatternLookup,
-    Principled, SeeThrough, SeeThroughKind,
+    AoToward, Expr, FaceKind, GeometryInput, GraphStack, ImageLookup, Input, Mix, NodeUse,
+    PatternLookup, Principled, SeeThrough, SeeThroughKind,
 };
 use crate::shader_tree::Filtering;
 use crate::texture_locator::{FalloffType, Tiling};
@@ -197,13 +200,41 @@ struct In {
 }
 
 /// The surface and its nodes as MaterialX text; `name` names the
-/// material.
+/// material. A Node Material goes in as its bare graph: what the layers
+/// above it do is only in [`write_covered`].
 pub fn write(p: &Principled, scene: &Scene, name: &str) -> String {
+    write_with(p, None, scene, name).0
+}
+
+/// [`write`] with the graph `stack` in the Node Material's place: its
+/// coverage and drivers are the stack's (docs/GRAPH_STACKING.md). The nodes
+/// a driver reads in the graph go in as standard ones. Also gives notes on
+/// what those leave out.
+pub fn write_covered(
+    p: &Principled,
+    stack: &GraphStack,
+    scene: &Scene,
+    name: &str,
+) -> (String, Vec<String>) {
+    write_with(p, Some(stack), scene, name)
+}
+
+fn write_with(
+    p: &Principled,
+    stack: Option<&GraphStack>,
+    scene: &Scene,
+    name: &str,
+) -> (String, Vec<String>) {
     let mut w = Writer {
         scene,
         free: Default::default(),
         seen: Vec::new(),
         body: String::new(),
+        generated: (stack.and(p.node.as_ref()))
+            .map(|n| generated(scene, n.layer))
+            .unwrap_or_default(),
+        graph_outputs: 0,
+        notes: Default::default(),
     };
     let mut surface: Vec<In> = Vec::new();
     for (input, e) in &p.inputs {
@@ -251,7 +282,9 @@ pub fn write(p: &Principled, scene: &Scene, name: &str) -> String {
     for (v, e) in &p.values {
         surface.push(w.expr(&format!("value_{}", v.name()), e));
     }
-    if let Some(n) = &p.node {
+    if let Some(stack) = stack {
+        w.covered(stack);
+    } else if let Some(n) = &p.node {
         let mut ins = vec![
             w.string("layer", &n.layer.to_string()),
             w.string("graph", &n.graph.to_string()),
@@ -282,11 +315,17 @@ pub fn write(p: &Principled, scene: &Scene, name: &str) -> String {
         esc(&material)
     );
     out.push_str("</materialx>\n");
-    out
+    (out, w.notes.into_iter().collect())
 }
 
 struct Writer<'a> {
     scene: &'a Scene,
+    /// Where the Generated coordinates of covered graphs come from.
+    generated: Generated,
+    /// Outputs of covered graphs written so far, for their names.
+    graph_outputs: usize,
+    /// What the nodes of covered graphs leave out.
+    notes: std::collections::BTreeSet<String>,
     /// Free nodes already written (node editing).
     free: std::collections::BTreeSet<String>,
     /// Expressions already written, with their node names: a shared
@@ -296,6 +335,66 @@ struct Writer<'a> {
 }
 
 impl Writer<'_> {
+    /// The Node Material standing for `stack`.
+    fn covered(&mut self, stack: &GraphStack) {
+        let mut ins = vec![self.expr("coverage", &stack.coverage)];
+        let shown = stack.surface_drivers();
+        for (i, (e, _)) in stack.drivers.iter().enumerate() {
+            if shown.contains(&i) {
+                ins.push(self.expr(&format!("driver_{i}"), e));
+            }
+        }
+        self.element(NODE_MATERIAL, "node_material", "color3", &ins);
+    }
+
+    /// Writes the nodes output `n` comes from and names the last. A free
+    /// node's (NE-03) are standard MaterialX nodes, written as they are,
+    /// each once, so the form is the combined graph.
+    fn standard_nodes(&mut self, n: &NodeOut) -> String {
+        if n.elements.is_empty() {
+            return self.graph_output(n);
+        }
+        for el in &n.elements {
+            if self.free.insert(el.name.clone()) {
+                super::write::element(&mut self.body, el, "  ");
+            }
+        }
+        n.node.clone()
+    }
+
+    /// Writes the nodes a covered graph's output `n` comes from, as standard
+    /// ones, and names the last.
+    fn graph_output(&mut self, n: &NodeOut) -> String {
+        let drivers: Vec<Port> = (n.drivers.iter())
+            .map(|e| {
+                let driver = self.expr("driver", e);
+                let (nodename, value) = match driver.v {
+                    V::Node(n) => (Some(n), None),
+                    V::Value(v) => (None, Some(v)),
+                };
+                Port {
+                    name: driver.name,
+                    ty: driver.ty.into(),
+                    nodename,
+                    value,
+                    ..Port::default()
+                }
+            })
+            .collect();
+        self.graph_outputs += 1;
+        let options = from_cycles::Options {
+            prefix: &format!("graph_value{}_", self.graph_outputs),
+            drivers: &drivers,
+            generated: self.generated,
+        };
+        let (elements, name, notes) = from_cycles::output(&n.flat, (n.at.0, &n.at.1), options);
+        for e in &elements {
+            super::write::element(&mut self.body, e, "  ");
+        }
+        self.notes.extend(notes);
+        name
+    }
+
     fn param(&self, name: &str, ty: &'static str, value: String) -> In {
         In {
             name: name.into(),
@@ -572,16 +671,10 @@ impl Writer<'_> {
         if let Some((_, n)) = self.seen.iter().find(|(x, _)| x == e) {
             return n.clone();
         }
-        // A free node's output (NE-03): the standard MaterialX nodes as
-        // they are, each once, so the form is the combined graph.
         if let Expr::Nodes(n) = e {
-            for el in &n.elements {
-                if self.free.insert(el.name.clone()) {
-                    super::write::element(&mut self.body, el, "  ");
-                }
-            }
-            self.seen.push((e.clone(), n.node.clone()));
-            return n.node.clone();
+            let name = self.standard_nodes(n);
+            self.seen.push((e.clone(), name.clone()));
+            return name;
         }
         let (category, inputs): (String, Vec<In>) = match e {
             Expr::Const(c) => ("operandi_constant".into(), vec![self.vector3("value", *c)]),
@@ -750,6 +843,7 @@ pub fn read(text: &str) -> Result<Principled> {
         thin_walled: false,
         glass_principled: false,
         node: None,
+        stack: None,
         values: Vec::new(),
     };
     let mut see_through: Option<SeeThroughKind> = None;

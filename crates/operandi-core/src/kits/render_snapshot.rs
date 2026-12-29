@@ -561,6 +561,15 @@ pub struct Material {
     /// Some value is the nearest a flat form can give (a procedural, a
     /// layered blend): the MaterialX document has the whole material.
     pub approximate: bool,
+    /// The whole material in standard MaterialX nodes
+    /// (`materialx::network::json`), for renderers that take MaterialX but
+    /// not Operandi's own nodes: Hydra's. Absent for the clay, and for a
+    /// material that has no such form yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<serde_json::Value>,
+    /// What `network` leaves out, or why there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub network_notes: Vec<String>,
     /// The MaterialX text, written to `materialx`.
     #[serde(skip)]
     pub materialx_text: Option<String>,
@@ -570,9 +579,10 @@ pub struct Material {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Param {
+    Flag(bool),
     Number(f64),
     Colour([f64; 3]),
-    Image(ImageRead),
+    Image(Box<ImageRead>),
 }
 
 /// A parameter read from an image.
@@ -584,6 +594,9 @@ pub struct ImageRead {
     pub uv: Option<String>,
     /// UV repeat u, v and rotation in degrees.
     pub transform: [f64; 3],
+    /// Added to the UVs after `transform` (absent: nothing).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<[f64; 2]>,
     /// `srgb` (colour: decode to linear), `linear` (float files) or `raw`
     /// (data, read as it is).
     pub colour_space: String,
@@ -598,6 +611,14 @@ pub struct ImageRead {
     /// (`mix(under, image.rgb, image.a)`); absent: the image alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub under: Option<[f64; 3]>,
+    /// The parameter is 1 minus all of the above: a picture of how
+    /// see-through a surface is, read as its opacity.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub invert: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// An image file a snapshot names.
@@ -806,6 +827,8 @@ mod tests {
             name: "Default".into(),
             materialx: Some("materials/m0.mtlx".into()),
             materialx_text: Some("<materialx/>".into()),
+            network: Some(serde_json::json!({"nodes": [], "graphs": [], "terminal": "surface"})),
+            network_notes: vec!["bump heights".into()],
             openpbr: [
                 ("base_weight".into(), Param::Number(1.0)),
                 ("base_color".into(), Param::Colour([0.5, 0.25, 1.0])),

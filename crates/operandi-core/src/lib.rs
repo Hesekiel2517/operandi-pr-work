@@ -43,20 +43,20 @@ mod physics;
 #[cfg(feature = "physics")]
 #[allow(unused_imports)]
 pub(crate) use physics::{
-    physics_adapter, physics_bake, physics_cloth_adapter, physics_continua_adapter,
-    physics_force_adapter, physics_particle_adapter, physics_replica_adapter,
-    physics_replica_links, physics_smoke_adapter, physics_smoke_output,
+    physics_adapter, physics_bake, physics_cloth_adapter, physics_cloth_surface,
+    physics_continua_adapter, physics_force_adapter, physics_particle_adapter,
+    physics_replica_adapter, physics_replica_links, physics_smoke_adapter, physics_smoke_output,
 };
 #[allow(unused_imports)]
 pub use physics::{
     physics_bond_strength, physics_cloth, physics_cloth_commands, physics_commands,
     physics_constraint_axes, physics_constraint_commands, physics_constraints, physics_continua,
-    physics_continua_commands, physics_estimate, physics_force_commands, physics_forces,
-    physics_items, physics_motion, physics_particle_commands, physics_particles,
+    physics_continua_commands, physics_continua_melting, physics_estimate, physics_force_commands,
+    physics_forces, physics_items, physics_motion, physics_particle_commands, physics_particles,
     physics_point_values, physics_replicas, physics_rules, physics_runtime, physics_shatter,
     physics_shatter_presets, physics_smoke, physics_smoke_commands, physics_start_size,
-    physics_surface, physics_surface_cache, physics_surface_commands, physics_surface_mesh,
-    physics_values, physics_whitewater, physics_whitewater_commands,
+    physics_strands, physics_surface, physics_surface_cache, physics_surface_commands,
+    physics_surface_mesh, physics_values, physics_whitewater, physics_whitewater_commands,
 };
 mod splats;
 #[allow(unused_imports)]
@@ -87,9 +87,9 @@ pub use align_tools::{
 };
 #[allow(unused_imports)]
 pub use curve_tools::{
-    contour, curve_boolean, curve_commands, curve_convert, curve_edge_pieces, curve_edit,
-    curve_fit, curve_ops, curve_pieces, curve_tool_samples, curves, edges_to_curves, patch,
-    patch_live, path_tools, pen, pen_interactive, ring_shape, sketch, sketch_extrude,
+    contour, curve_boolean, curve_boolean_open, curve_commands, curve_convert, curve_edge_pieces,
+    curve_edit, curve_fit, curve_ops, curve_pieces, curve_tool_samples, curves, edges_to_curves,
+    patch, patch_live, path_tools, pen, pen_interactive, ring_shape, sketch, sketch_extrude,
     solid_sketch_editor, solid_sketch_store, solid_sketch_symmetry, text, topology_pen,
 };
 mod commands;
@@ -103,14 +103,17 @@ pub(crate) use commands::{
     document_state, history_completion, history_policy, history_settings, session_ownership,
     undo_history, undo_memory,
 };
-mod slicing;
+pub mod slicing;
 pub use slicing::add_loop_split::add_loop_with;
 #[allow(unused_imports)]
 pub use slicing::{
     axis_slice, boolean, dicer, drill, multi_slice, path_slice, point_loop, slice, slice_solid,
 };
 #[allow(unused_imports)]
-pub(crate) use slicing::{boolean_smoothing, boolean_uvs, support_edges};
+pub(crate) use slicing::{
+    boolean_pieces, boolean_sides, boolean_smoothing, boolean_targets, boolean_uvs, drill_front,
+    support_edges,
+};
 mod meshops;
 #[allow(unused_imports)]
 pub use meshops::meshop_cable_geometry;
@@ -120,11 +123,13 @@ pub(crate) use meshops::meshop_cable_grow;
 pub use meshops::meshop_cable_sim;
 pub use meshops::meshop_kit_falloff;
 pub use meshops::meshop_mdd;
+pub use meshops::meshop_point_cache;
 #[allow(unused_imports)]
 pub use meshops::meshop_python;
 #[allow(unused_imports)]
 pub use meshops::meshop_python_data;
 pub use meshops::meshop_python_history;
+pub use meshops::meshop_python_log;
 pub use meshops::{frame_state, history_window};
 // Its own line: the app and tests name WeightMapFalloff (#1376).
 pub use meshops::meshop_weight_map_falloff;
@@ -137,8 +142,9 @@ pub use meshops::{
     meshop_cage_commands, meshop_channels, meshop_conditional_loop, meshop_curve_source,
     meshop_deformer_influence, meshop_effector, meshop_effector_controls, meshop_effector_settings,
     meshop_lattice, meshop_morph_influence, meshop_screw, meshop_selection, meshop_selection_items,
-    meshop_stash, meshop_tool_chain, meshop_tool_pipe, meshop_types, meshop_uv_transform,
-    meshop_wrap, procedural, screw_parts, script_mesh, splat_stack, stack_level, stack_steps,
+    meshop_stash, meshop_strand_grow, meshop_tool_chain, meshop_tool_pipe, meshop_types,
+    meshop_uv_transform, meshop_wrap, procedural, screw_parts, script_mesh, splat_stack,
+    stack_level, stack_steps, stack_values,
 };
 #[allow(unused_imports)]
 pub(crate) use meshops::{
@@ -156,7 +162,7 @@ pub(crate) use meshops::{
     meshop_transform_effector, meshop_twist, meshop_uv_flip, meshop_uv_relax, meshop_uv_to_mesh,
     meshop_uv_unwrap_relax, meshop_vertex_map_common, primitive_ops, screw_heads, screw_marks,
 };
-mod scene_items;
+pub mod scene_items;
 pub use clipboard::{Clipboard, PastePlacement};
 #[allow(unused_imports)]
 pub use scene_items::{
@@ -197,9 +203,10 @@ pub(crate) use render::environment_channels;
 pub use render::ocio_config;
 #[allow(unused_imports)]
 pub use render::{
-    backdrop, bake_items, camera_light, camera_light_defaults, camera_props, environment,
-    image_sequence, light_path_expressions, locator, locator_shape, motion_blur, per_light_outputs,
-    photometry, physical_sun, post_effects, render_outputs, render_passes, render_settings,
+    backdrop, bake_items, camera_light, camera_light_defaults, camera_props, displaced_mesh,
+    environment, image_sequence, light_path_expressions, locator, locator_shape, motion_blur,
+    per_light_outputs, photometry, physical_sun, post_effects, render_outputs, render_passes,
+    render_settings,
 };
 pub mod shots;
 mod tools;
@@ -279,12 +286,12 @@ pub use nodes::{
     graph_view, kit_links, material_graph, node_graph, node_graph_reader, node_material, node_view,
     node_view_board, node_view_commands, node_view_settings,
 };
-mod anim;
+pub mod anim;
 pub mod materialx;
 pub mod openpbr;
 #[allow(unused_imports)]
 pub use anim::{
-    anim_camera_channels, anim_commands, anim_curve, anim_edit, anim_graph, animation,
+    actors, anim_camera_channels, anim_commands, anim_curve, anim_edit, anim_graph, animation,
     channel_lock, channel_menu_edits, channel_set_values, channel_sets, channel_state, channels,
     haul_assign, layer_channels, time_tick, transform_channel,
 };

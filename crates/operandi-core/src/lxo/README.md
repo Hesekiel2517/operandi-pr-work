@@ -3,8 +3,8 @@
 Reads and writes the `.lxo` scene format and reads `.lxp` material
 presets, written from public format descriptions and behaviour specs.
 Import covers modelling content (meshes, polygons, maps, tags), plus
-animation, rigs, cameras, lights, user channels, schematic pages and static
-surface materials from newer scenes.
+animation, rigs, cameras, lights, user channels, schematic pages, and
+surface materials and texture layers from newer scenes.
 Export writes the minimal "LXE" profile Operandi reads back.
 
 ## Start here
@@ -20,7 +20,16 @@ Export writes the minimal "LXE" profile Operandi reads back.
   validates it.
 - `anim_import.rs`, `envelope.rs`, `actions.rs`: keys, envelopes, action
   layers.
+- `actor_import.rs`: actors, their actions, drivers and onion skinning
+  (spec actors-actions, AF-01..13).
 - `channel_set_import.rs`: channel sets (spec lxo-channel-sets).
+- `dynamics_import.rs`: Modo's dynamics setup (rigid bodies, the
+  solver, Hinge/Point/Spring constraints, forces) as Operandi physics
+  items and body blocks; what has no equivalent is listed in the report.
+- `sim_cache_import.rs`: a dynamics simulation Modo saved with the scene
+  (`BAKE` chunks) played back as position and rotation keys on the
+  bodies, thinned by Bake to Keys (needs the `physics` feature). Soft-body
+  point caches are reported, not read yet.
 - `render_pass_import.rs`: render pass groups into the Render Passes
   (#1012, provisional RP-Q14). Planned before the scene conversion
   consumes the items, added after; material values are found by
@@ -45,8 +54,15 @@ Export writes the minimal "LXE" profile Operandi reads back.
   is where absolute morphs live on a mesh.
 - `shading_import.rs`: static surface layers under Render, built from the
   scene's item links. It shares channel conversion with material presets.
-  Texture layers stay outside this step; `build` also returns which
-  layer each Modo item became, for render passes.
+  `build` also returns which layer each Modo item became, for render
+  passes. A layer that can't come in is counted by type and reason with
+  `Report::omit`; never drop one silently.
+- `texture_import.rs`: the texture layers in that tree, with their pictures
+  (looked for beside the scene, then where `IASS` says they were) and
+  Texture Locators. The layers go through `preset/lxp.rs`'s `make_layer`,
+  shared with presets. `place` adds locators and pictures once the scene
+  exists. Settings whose stored form isn't measured are in its `*_UNREAD`
+  tables and get counted (docs/questions/lxo-texture-layers.md).
 - `preset_items.rs`: `.lxp` presets for the material converter.
 - `metadata.rs`, `q001.rs`, `wire.rs`: small fixed byte profiles.
 

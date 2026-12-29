@@ -21,3 +21,19 @@ Use the QA build; your own scenes stay closed.
    Surface Item, a hidden mesh can still drive.
 6. **BOOL-G06 Add.** Boolean ▸ Add on the overlapping cubes: both shells
    stay, split where they cross (18 polygons).
+7. **BOOL-G07 Union All.** Put two overlapping cubes in one mesh, select only
+   that mesh, **Boolean...**, Operation Union All: the three rows below grey
+   out. OK leaves one skin of 12 polygons. Then pick two overlapping mesh
+   items one after the other and run it again: the first one picked gets the
+   joined shape, the second stays as it was.
+8. **BOOL-G08 Last Selected between meshes.** Three overlapping cubes, each
+   its own mesh. Select all three, the cutter last, and run Subtract with
+   Drive Mesh on Last Selected. Both others lose the cutter's shape, the
+   cutter stays, and one Undo brings both back.
+9. **BOOL-G09 Selected polygons.** Two cubes in one mesh, a third mesh cutting
+   into both. Select one polygon of one cube, then Subtract: only that cube is
+   cut. Drop the selection and run it again: both are.
+10. **BOOL-G10 Subdivided mesh.** A cube smoothed with Shift+Tab and a plain
+    bar through it as the driver. Subtract with the command: the cube stays
+    round, the hole has flat walls, and there is no gap along its rim. Undo.
+    The same with Union: the bar's ends stay flat.

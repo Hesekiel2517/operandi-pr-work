@@ -7,6 +7,7 @@
 //! Every item's sample times are a subset of the finest one's, as in
 //! Cycles' Blender add-on (`2^steps + 1` evenly spaced samples, so 3 lie
 //! on 5, 5 on 9 and so on): the scene is evaluated once per time.
+use crate::strand_export::moving_points;
 use crate::{CameraMotion, MeshMotion, RenderMesh, View};
 use operandi_core::Scene;
 use operandi_core::motion_blur::{CAMERA_SAMPLES, ItemMotion, MotionBlur};
@@ -106,14 +107,18 @@ fn motion_from(mesh: &RenderMesh, picked: &[&RenderMesh], deformation: bool) -> 
         .map(|m| m.transform.unwrap_or(IDENTITY))
         .collect();
     let moves = transforms.windows(2).any(|w| w[0] != w[1]);
-    let same_points = picked
-        .iter()
-        .all(|m| m.positions.len() == mesh.positions.len());
-    let reshapes = same_points && picked.windows(2).any(|w| w[0].positions != w[1].positions);
+    let points: Vec<_> = picked.iter().map(|m| moving_points(m)).collect();
+    let count = moving_points(mesh).len();
+    let same_points = !mesh.section_cut
+        && picked
+            .iter()
+            .zip(&points)
+            .all(|(m, p)| !m.section_cut && p.len() == count);
+    let reshapes = same_points && points.windows(2).any(|w| w[0] != w[1]);
     MeshMotion {
         transforms: if moves { transforms } else { Vec::new() },
         positions: if deformation && reshapes {
-            picked.iter().map(|m| m.positions.clone()).collect()
+            points.into_iter().map(|p| p.into_owned()).collect()
         } else {
             Vec::new()
         },

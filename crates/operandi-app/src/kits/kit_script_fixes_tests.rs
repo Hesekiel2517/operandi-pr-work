@@ -5,6 +5,7 @@ use super::kit_ui::{Takes, button_line};
 use crate::layouts_tests::data_root;
 #[cfg(feature = "python")]
 use crate::python_ui_tests::{TURN, run_script};
+#[cfg(feature = "python")]
 use crate::*;
 use operandi_core::command_registry::{self, WINDOW_COMMANDS};
 use operandi_core::command_runtime::Origin;
@@ -226,7 +227,7 @@ fn redo_brings_back_what_a_script_selected_last() {
 }
 
 /// Two `app_command` lines that run scripts, the second sent while the
-/// first still runs: it waits its turn, as `python_run` does.
+/// first still runs: it waits its turn.
 #[cfg(feature = "python")]
 #[test]
 fn a_script_sent_while_another_runs_waits_its_turn() {
@@ -271,5 +272,63 @@ fn a_script_sent_while_another_runs_waits_its_turn() {
     assert!(
         places.iter().all(Option::is_some) && places.is_sorted(),
         "{names:?}"
+    );
+}
+
+/// #2781: a `python_run` sent while a script asks Operandi things. Waiting
+/// inside the call froze the app for a minute: the script needs the app's
+/// frames to end. It waits on later frames, and the order they came in stays.
+#[cfg(feature = "python")]
+#[test]
+fn a_python_run_sent_while_a_script_runs_waits_without_holding_up_the_app() {
+    use serde_json::{Value, json};
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+    let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+    let (ctx, mut a) = (Context::default(), crate::tests::box_app());
+    a.run(Command::Drop);
+    let busy = "import operandi, time\nend = time.monotonic() + 0.5\n\
+                while time.monotonic() < end:\n    operandi.items()\n    time.sleep(0.01)\n\
+                operandi.run('mesh.new name:first')";
+    let line = |code: &str| json!({"line": format!("operandi.python.run code:{{{code}}}")});
+    let second = "import operandi; operandi.run('mesh.new name:second'); print('hello')";
+    let third = "import operandi; operandi.run('mesh.new name:third')";
+    let calls = [
+        ("app_command", line(busy)),
+        ("python_run", json!({"code": second})),
+        ("app_command", line(third)),
+    ];
+    let answers: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let sent = Instant::now();
+    for (id, (tool, arguments)) in calls.into_iter().enumerate() {
+        let call = json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": {"name": tool, "arguments": arguments}});
+        let answers = answers.clone();
+        a.mcp_queue(
+            &call.to_string(),
+            Box::new(move |v| answers.lock().unwrap().extend(v)),
+        );
+    }
+    assert_eq!(answers.lock().unwrap().len(), 1, "two of them wait");
+    let give_up = Instant::now() + Duration::from_secs(30);
+    while (answers.lock().unwrap().len() < 3 || a.python.running()) && Instant::now() < give_up {
+        a.python_frame(&ctx);
+        a.serve_mcp(&ctx);
+    }
+    assert!(sent.elapsed() < Duration::from_secs(30), "the app froze");
+    let answers = answers.lock().unwrap();
+    let ids: Vec<&Value> = answers.iter().map(|answer| &answer["id"]).collect();
+    assert_eq!(ids, [0, 1, 2]);
+    for answer in answers.iter() {
+        assert_ne!(answer["result"]["isError"], true, "{answer}");
+    }
+    let output = &answers[1]["result"]["structuredContent"]["output"];
+    assert_eq!(output, "hello\n");
+    let items = &a.editor.scene.items;
+    let place = |name: &str| items.iter().position(|item| item.name == name);
+    let places = ["first", "second", "third"].map(place);
+    assert!(
+        places.iter().all(Option::is_some) && places.is_sorted(),
+        "{places:?}"
     );
 }

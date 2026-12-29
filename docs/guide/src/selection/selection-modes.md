@@ -19,6 +19,15 @@ Most tools work on what is selected. The selection mode says what a click picks:
 
 The buttons are at the left of the **Mode bar**. **Select Next Mode** (**Ctrl+Shift+Space**, or **Control+Shift+Space** on a Mac) steps through **Vertices**, **Edges** and **Polygons**. **Shift+Space** (**Toggle Item Mode**) switches to **Items**, and from **Items** (or **Center** or **Pivot**) back to the last of **Vertices**, **Edges** or **Polygons** you used (**Polygons** if you haven't used any yet).
 
+The pointer shows the mode too. Over a 3D or UV view, **Vertices**, **Edges**,
+**Polygons** and **Materials** turn it into a crosshair with a small dot,
+line, square or checkered patch beside it. The crosshair's open middle is the
+spot you click. **Items**, **Center** and **Pivot** keep the plain arrow.
+
+With a tool or brush on, the pointer is four small wedges instead, in every
+mode. It turns into the arrow over one of the tool's handles or a point you
+placed with the Pen, and hides while you hold the left mouse button.
+
 **Vertices**, **Edges** and **Polygons** each remember their selection. The
 view highlights the current mode's selection. For example, select two vertices
 and switch to **Edges** to work on edges. Switch back to **Vertices** to see
@@ -33,7 +42,24 @@ Switching modes is an undo step. **Undo** goes back to the mode you were in, the
 
 ### Space for the selection modes
 
-To switch modes with the space bar, put **Select Next Mode** on **Space** in **Edit > Input Map…** and give **Mini Properties** another key. Then **Space** steps through the component modes and **Shift+Space** goes to **Items** and back.
+To switch modes with the space bar, set **Space Bar** to **Drop Tool and
+Change Mode** in **Edit > Preferences > Input**, under **Keys**:
+
+- **With a tool on**, a tap of **Space** drops the tool. The selection and
+  the selection mode stay as they are.
+- **With no tool on**, a tap goes to the next mode: **Vertices**, **Edges**,
+  **Polygons**, then **Vertices** again. From **Items** it goes to
+  **Vertices**.
+- **Shift+Space** drops the tool first too. Press it again to switch to
+  **Items** and back.
+- Holding **Space** still opens the
+  [Dynamic Toolbox](../interface/form-editor.md#dynamic-toolbox).
+
+**Space Bar** starts as **Mini Properties**: a tap shows or hides
+[Mini Properties](../panels/tool-properties.md#mini-properties). The setting
+follows the **Mini Properties** key if you move it to another one.
+
+You can also change the keys themselves: put **Select Next Mode** on **Space** in **Edit > Input Map…** and give **Mini Properties** another key. Then **Space** steps through the component modes and **Shift+Space** goes to **Items** and back.
 
 The first time **Space** opens **Mini Properties**, a note at the bottom of the view offers this:
 
@@ -65,6 +91,7 @@ Locators** in the view's options (**O**) to see them.
 | Right- or middle-drag with **Select > Lasso Style > Within Selection** on | Keep only the selected elements inside the lasso, in front and behind (see below) |
 | Right-click without dragging | Open a menu: with points, edges or polygons selected it starts with **Modeling Operations**, the operations for that mode (greyed where they don't apply to the selection, the reason in the tip), then the lasso options |
 | Double-click an edge | Select its whole loop (**Shift** expands every selected edge, including the one you click) |
+| Double-click a point | Select every point connected to it: its whole piece (**Shift** keeps the selection and completes every piece that has a selected point; **Control** on a selected point clears the selection) |
 | Double-click a polygon | Select its whole piece. With polygons selected on several pieces, double-click one of those polygons to select all their pieces. |
 | Double-click a point or polygon in a UV view | Select its whole UV island (**Shift** adds to the selection). With polygons selected on several islands, double-click one of those polygons to select all their islands. |
 | Double-click an edge in a UV view | Select its edge loop, up to the UV island's edge. On a seam or a border, select the outline of that island (**Shift** adds to the selection). |

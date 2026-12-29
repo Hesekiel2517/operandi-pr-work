@@ -20,7 +20,7 @@ pub const SLEEP: &str = "sleep";
 
 /// The names the solvers and the shown points read, with what they do
 /// (the Values rows' hover text).
-pub const KNOWN: [(&str, &str); 8] = [
+pub const KNOWN: [(&str, &str); 9] = [
     (
         "stick",
         "0 to 1: at 1 a particle stays where it touches a body and rides it; less cuts its sliding and bouncing",
@@ -39,6 +39,10 @@ pub const KNOWN: [(&str, &str); 8] = [
         "Pascals that hold together: sand and soil grains on top of the material's own; particles stick to the bodies they touch and, with Keep Apart, to other particles",
     ),
     (
+        "temperature",
+        "Kelvin above the air: a melting body's start temperature; fire and smoke heat it, the air cools it",
+    ),
+    (
         "swell",
         "Sand, snow and soil: times its size as made the point grows to over a frame (1 as made, 0.2 to 5); its mass stays. Swollen grains push apart; below 1 they don't pull together",
     ),
@@ -52,12 +56,20 @@ pub const KNOWN: [(&str, &str); 8] = [
     ),
 ];
 
-/// The names a liquid's solver reads (PHYS-Q41).
-pub const LIQUID_KNOWN: [(&str, &str); 2] = [
+/// The names a liquid's solver reads (PHYS-Q41, PHYS-Q66).
+pub const LIQUID_KNOWN: [(&str, &str); 4] = [
+    (
+        "density",
+        "Kilograms per cubic metre of the particle; 0 or less is the liquid's own Density. Lighter liquid rises through heavier liquid of the same body",
+    ),
     ("remove", "Above 0.5 a particle is taken out"),
     (
         "sleep",
         "Above 0.5 on every particle the liquid holds still in its shape until a moving body touches it or a rule wakes a particle; then all of it flows",
+    ),
+    (
+        "viscosity",
+        "Pascal-seconds of the particle; 0 or less is the liquid's own Viscosity. Honey stays thick inside water",
     ),
 ];
 

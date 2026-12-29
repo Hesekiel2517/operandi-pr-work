@@ -312,9 +312,6 @@ const ADDED_LATER: &[&str] = &[
     crate::pie_menu::SHADING_LINE,
     crate::pie_menu::TOGGLES_LINE,
     crate::pie_menu::INACTIVE_LINE,
-    // Ctrl+` (Jason, 2026-12-22): an old map holding it for the Layouts
-    // pie keeps it there.
-    crate::form_editor::dynamic::OPEN_LINE,
     "Action Center Automatic",
     "Action Center Origin",
     "Action Center Selection",
@@ -386,6 +383,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (crate::viewport_buttons::TRANSPARENCY_ACTIONS[4], ""),
     (crate::viewport_buttons::TRANSPARENCY_ACTIONS[5], ""),
     (crate::viewport_buttons::TOGGLE_XRAY, ""),
+    // The header's Transparency and Analysis buttons, side by side on the
+    // keypad's top row (the maintainer, 2026-12-28).
+    (crate::viewport_buttons::TOGGLE_TRANSPARENCY, "Cmd+Numpad7"),
+    (crate::viewport_buttons::TOGGLE_ANALYSIS, "Cmd+Numpad8"),
     // OST-02: unbound; the user gives it any key.
     (crate::viewport_properties::TOGGLE_ORBIT_SELECTED, ""),
     ("New Mesh", "N"),
@@ -846,10 +847,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (crate::pie_menu::INACTIVE_LINE, "Ctrl+6"),
     // Layouts stage 2 (UIC-18, LAY-32): "Ctrl" is the real Control key on
     // macOS (Cmd+Shift+Tab and Cmd+` are the system's). Jason, 2026-12-22:
-    // the Layouts pie moves to Ctrl+Alt+` and Ctrl+` opens the Dynamic
-    // Toolbox beside the pointer (form_editor_dynamic.rs).
+    // the Layouts pie moves to Ctrl+Alt+`. The Dynamic Toolbox has no key
+    // of its own: holding Space opens it (space_hold.rs; Jason, 2026-12-27).
     (crate::pie_menu::LAYOUTS_LINE, "Ctrl+Alt+`"),
-    (crate::form_editor::dynamic::OPEN_LINE, "Ctrl+`"),
+    (crate::form_editor::dynamic::OPEN_LINE, ""),
     // The Windows pie (window_pie.rs): Option+Space, as Leo asked
     // (2026-11-29). Deviates from UIC-63, which gives Alt+Space to the
     // quick-access popover (not built yet); WIN-PIE-Q2 asks the maintainer.

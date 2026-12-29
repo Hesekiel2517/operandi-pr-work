@@ -160,6 +160,52 @@ fn reading_the_file_again_builds_a_new_table() {
     assert_ne!(first, second);
 }
 
+/// #2683: loading a changed file again by command shows the new pattern, as
+/// Browse... does.
+#[test]
+fn loading_a_file_again_by_command_reads_it_again() {
+    let path =
+        std::env::temp_dir().join(format!("operandi-ies-command-{}.ies", std::process::id()));
+    let shown = path.to_string_lossy().into_owned();
+    let mut a = crate::tests::box_app();
+    a.execute("item.create light.photometric");
+    let item = a.editor.scene.active().unwrap().id;
+    let line = format!("light.photometryFile filename:{{{shown}}} item:{item}");
+    let file = |edge: u32| {
+        format!(
+            "IESNA:LM-63-2002\nTILT=NONE\n1 1000 1 2 1 1 2 0 0 0\n1 1 1\n0 90\n0\n1000 {edge}\n"
+        )
+    };
+    std::fs::write(&path, file(500)).unwrap();
+    a.execute(&line);
+    let first = super::viewport_ies::table(&shown).expect("the first file reads");
+    std::fs::write(&path, file(0)).unwrap();
+    a.execute(&line);
+    let second = super::viewport_ies::table(&shown).expect("the second file reads");
+    std::fs::remove_file(&path).ok();
+    assert!(first.rows != second.rows, "{}", a.status);
+}
+
+/// Browse... and the command leave the same scene.
+#[test]
+fn a_chosen_file_loads_like_the_command() {
+    let mut a = crate::tests::box_app();
+    a.execute("item.create light.photometric");
+    let item = a.editor.scene.active().unwrap().id;
+    let mut typed = a.editor.clone();
+    let file = std::path::absolute(DOWNLIGHT).unwrap();
+    a.photometry_chosen(item, file.clone());
+    assert_eq!(a.status, "Photometry file loaded");
+    let line = format!(
+        "light.photometryFile filename:{{{}}} item:{item}",
+        file.display()
+    );
+    operandi_core::command_line::run_line(&mut typed, &line)
+        .unwrap()
+        .unwrap();
+    assert_eq!(a.editor.scene, typed.scene);
+}
+
 #[test]
 fn ies_angles_point_where_cycles_reads_them() {
     use crate::light_tier2_ui::ies_direction;

@@ -31,7 +31,7 @@ These are in **Preferences > Display**.
 | **Fade Wireframe on Small Polygons** | Fades lines that are tiny on screen, so a dense mesh doesn't turn solid. |
 
 To make the wireframe fainter everywhere, lower **Wireframe Opacity** in the view's
-settings (**O**).
+settings (**O**). A new view starts at 20%.
 
 ## Related
 
