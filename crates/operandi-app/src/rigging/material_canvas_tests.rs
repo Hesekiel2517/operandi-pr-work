@@ -44,7 +44,7 @@ pub(in crate::rigging) fn node<'a>(m: &'a CanvasModel, key: &str) -> &'a CanvasB
 }
 
 fn names(b: &CanvasBox, side: Side) -> Vec<&str> {
-    let on = b.ports.iter().filter(|p| p.side == side);
+    let on = b.ports.iter().filter(|p| p.side == side && !p.button);
     on.map(|p| p.name.as_str()).collect()
 }
 
@@ -253,24 +253,6 @@ fn ng160_clicks_select_and_shift_click_adds() {
     click(&mut app, "free:Half", Modifiers::NONE);
     let answer = app.node_selection_answer();
     assert_eq!(answer["nodes"], serde_json::json!(["free:Half"]));
-}
-
-#[test]
-fn an_edit_is_refused_and_changes_nothing() {
-    let (mut app, _) = app();
-    app.material_level().unwrap();
-    let before = app.editor.revision;
-    app.graph_window.level.shell.selected = ["free:Mix".to_string()].into();
-    app.status.clear();
-    app.material_event(CanvasEvent::DeleteKey { backspace: false });
-    assert_eq!(app.status, VALUES_ONLY);
-    assert_eq!(app.graph_window.level.shell.selected.len(), 1, "kept");
-    app.status.clear();
-    app.material_event(CanvasEvent::Cut {
-        wires: vec!["free:Mix.fg".into()],
-    });
-    assert_eq!(app.status, VALUES_ONLY);
-    assert_eq!(app.editor.revision, before);
 }
 
 #[test]

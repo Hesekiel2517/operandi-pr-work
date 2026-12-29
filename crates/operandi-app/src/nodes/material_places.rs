@@ -13,7 +13,7 @@ const GAP_X: f32 = 60.;
 const GAP_Y: f32 = 30.;
 /// The room a node that grew leaves before the next one, or what there was
 /// before it grew when that is less.
-const ROOM: f32 = 40.;
+pub(crate) const ROOM: f32 = 40.;
 /// A node this much wider than it was has grown.
 const GROWN: f32 = 1.;
 

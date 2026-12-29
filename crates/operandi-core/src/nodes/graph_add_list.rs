@@ -93,6 +93,20 @@ pub(crate) fn definition(kind: &Kind) -> Option<&'static Element> {
     stdlib::standard_def(kind.nodedef).or_else(|| stdlib::nodedef_named(kind.nodedef))
 }
 
+/// The first input of a new `kind` node that takes a wire of type `ty`. A
+/// picture's `default`, shown only while its file is missing, isn't one.
+pub fn input_taking(kind: &Kind, ty: &str) -> Option<&'static str> {
+    let inputs = definition(kind)?.inputs.iter();
+    let mut fits = inputs.filter(|p| p.ty == ty && p.name != "default");
+    fits.next().map(|p| p.name.as_str())
+}
+
+/// The first output of a new `kind` node that gives type `ty`.
+pub fn output_giving(kind: &Kind, ty: &str) -> Option<&'static str> {
+    let mut outputs = definition(kind)?.outputs.iter();
+    outputs.find(|p| p.ty == ty).map(|p| p.name.as_str())
+}
+
 /// The inputs a new node of kind `kind` is written with. Only a picture
 /// needs any: its `file` starts empty, which draws the node's default value
 /// until a picture is picked, and says how a colour picture is stored
