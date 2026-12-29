@@ -293,7 +293,8 @@ pub trait OpDef: Send + Sync {
     fn id(&self) -> &str;
     fn label(&self) -> &str;
     /// The Add Operator folder under Mesh Operations (MO-17, AB §5),
-    /// subfolders split by `/`: `Polygon`, `Create/Primitives`.
+    /// subfolders split by a plain `/`: `Polygon`, `Create/Primitives`.
+    /// `Deformers` is a top folder of its own.
     fn folder(&self) -> &str;
     /// Whether the op has a Selection input (MO-13).
     fn takes_selection(&self) -> bool;

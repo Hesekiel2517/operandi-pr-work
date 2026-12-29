@@ -828,8 +828,10 @@ operandi_state! {
     upper_frame: panel_registry::PanelGroup = Self::upper_sidebar_tabs(),
     /// Shading tab state: selected rows, expanded rows, drags (not saved).
     shading: shading_panel::ShadingPanel,
-    /// The Properties panel's chosen category tab, and its tab rects (tests).
+    /// The Properties panel's last picked category tab, every picked one
+    /// (property_pages.rs), and its tab rects (tests).
     properties_tab: String,
+    property_pages: crate::window_layout::property_pages::PropertyPages,
     properties_tab_rects: Vec<Rect>,
     lower_frame: panel_registry::PanelGroup = Self::lower_sidebar_tabs(),
     scene_rect: Rect = Rect::NOTHING,

@@ -1466,6 +1466,7 @@ pub(crate) fn is_folded(name: &str, folded_by_default: bool) -> bool {
     STATE.with(|s| s.borrow().flipped.contains(name)) != folded_by_default
 }
 
+/// Folds the section `name` if open, opens it if folded.
 pub(crate) fn flip(name: &str) {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
@@ -1511,12 +1512,9 @@ pub(crate) fn section_keyed<R>(
     (!folded).then(|| add(ui))
 }
 
-/// A section's bar with its fold triangle (UIC-105/106, UIC-120: 18 high).
-/// Returns true when clicked.
-pub(crate) fn section_bar(ui: &mut Ui, width: f32, name: &str, open: bool) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(width, SECTION_HEIGHT), Sense::click());
-    let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::ZERO, theme::pressed());
+/// The fold triangle at the left of a bar in `rect`; returns where the
+/// bar's name starts.
+pub(crate) fn fold_triangle(painter: &egui::Painter, rect: Rect, open: bool) -> f32 {
     let c = pos2(rect.left() + LEFT_MARGIN + 4., rect.center().y);
     let color = theme::weak_text();
     let points = if open {
@@ -1533,8 +1531,18 @@ pub(crate) fn section_bar(ui: &mut Ui, width: f32, name: &str, open: bool) -> Re
         ]
     };
     painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
+    c.x + 9.
+}
+
+/// A section's bar with its fold triangle (UIC-105/106, UIC-120: 18 high).
+/// Returns true when clicked.
+pub(crate) fn section_bar(ui: &mut Ui, width: f32, name: &str, open: bool) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(width, SECTION_HEIGHT), Sense::click());
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::ZERO, theme::pressed());
+    let after = fold_triangle(painter, rect, open);
     painter.text(
-        pos2(c.x + 9., rect.center().y),
+        pos2(after, rect.center().y),
         Align2::LEFT_CENTER,
         name,
         TextStyle::Body.resolve(ui.style()),

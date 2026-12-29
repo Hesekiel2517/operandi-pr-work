@@ -129,8 +129,9 @@ fn clicking_render_selects_it_and_shows_its_tabs() {
     assert_eq!(request.samples, 100);
     assert!((request.time_limit - 6.0).abs() < 1e-4);
     a.properties_tab = SETTINGS_TAB.into();
-    // A layer click leaves the Render item; the tab chosen is kept for
-    // when Render is picked again (UIC-21).
+    draw(&mut a, &ctx, SIZE, vec![]);
+    // A layer click leaves the Render item, and the layer has no Settings
+    // tab: Render picked again shows its first (PT-14b, UIC-101).
     let layer = *a.shading.row_rects.keys().next().unwrap();
     let at = a.shading.row_rects[&layer][1].center();
     click(&mut a, &ctx, at);
@@ -139,8 +140,8 @@ fn clicking_render_selects_it_and_shows_its_tabs() {
     let row = render_row(&a).center();
     click(&mut a, &ctx, row);
     assert!(a.render_item_selected());
-    assert_eq!(a.properties_tab, SETTINGS_TAB);
-    assert_ne!(a.properties_tab, FRAME_TAB);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert_eq!(a.properties_tab, FRAME_TAB);
 }
 
 #[test]

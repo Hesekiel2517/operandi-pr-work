@@ -188,7 +188,8 @@ replaces it. Turn a step's eye off and it sets nothing.
 
 ## Deformer steps
 
-Deformers live in their own **Deformers** folder when you add a step. They
+Deformers live in their own **Deformers** folder, below **Mesh Operations**,
+when you add a step (**UV Transform** is under **Deform**). They
 only move points: they never add or remove any, so the mesh's polygons stay
 the same. A deformer has no **Selection**. Its **Influence** section says
 which points it moves:
@@ -264,7 +265,7 @@ one level in (the newest on top, **Base Mesh** last). An effector's
 operator is named after it, with *(Full Mesh)* after the name while it
 moves the whole mesh, for example **Bend (Full Mesh)**. Open its arrow to
 see an **Effector** group holding the effector's row, and the
-**Falloffs** group. Click the effector's row to select it; click the
+**Falloffs** group. A group with something in it has its own arrow. Click the effector's row to select it; click the
 operator's row to see its **Influence**. The mesh, operator and effector
 rows each have an eye.
 

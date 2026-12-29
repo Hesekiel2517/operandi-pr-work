@@ -13,8 +13,8 @@
 //!   hair keeps its volume instead of packing flat.
 //!
 //! The grid is trilinear over cells of `StrandVolume::cell`, kept sparse
-//! in a hash map that is only looked up, never walked: each cell's sums
-//! are made in point order, so the same input gives the same bits.
+//! in a hash map: each cell's sums are made in point order, and the map is
+//! only looked up, or walked in key order, so the same input gives the same bits.
 //! Our own code, written from the papers' ideas.
 
 use std::collections::HashMap;
@@ -71,8 +71,12 @@ impl Volume {
         let zero = vec![Vector::ZERO; p.len()];
         let grid = volume.splat(mass, (p, &zero));
         // The mass the average point sits in: Σ m² / Σ m over the cells.
-        let (sq, sum) = (grid.values()).fold((0.0f64, 0.0f64), |(sq, sum), n| {
-            let m = n.mass as f64;
+        // In key order: a hash map walks in another order each run, which
+        // would change the sums' last digits.
+        let mut cells: Vec<([i32; 3], f32)> = grid.iter().map(|(k, n)| (*k, n.mass)).collect();
+        cells.sort_unstable_by_key(|(k, _)| *k);
+        let (sq, sum) = cells.iter().fold((0.0f64, 0.0f64), |(sq, sum), (_, m)| {
+            let m = *m as f64;
             (sq + m * m, sum + m)
         });
         volume.rest_mass = if sum > 0.0 { (sq / sum) as f32 } else { 0.0 };
