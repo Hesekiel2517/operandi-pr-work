@@ -267,14 +267,14 @@ pub(super) const COMMANDS: &[Entry] = &[
         ])
         .undo()
         .example("operandi.remesh mode:sharp depth:7"),
-    script("poly.boolean", Modeling, "Boolean of the active mesh with its drivers (Union, Intersect, Subtract, Add); bare opens the dialog.")
+    script("poly.boolean", Modeling, "Boolean of the active mesh with its drivers (Union, Intersect, Subtract, Add), or of its own pieces (Union All); bare opens the dialog.")
         .headless(
-            "Boolean of the active mesh with its drivers (BOOL-25); the drivers are untouched.",
+            "Boolean of the active mesh with its drivers (BOOL-25), which are untouched; unionAll joins the mesh's own overlapping pieces instead, and every other selected mesh, into the one picked first.",
             &[
             jopt(
                 "mode",
                 "integer|string",
-                "0 union (default), 1 intersect, 2 subtract, 3 add.",
+                "0 union (default), 1 intersect, 2 subtract, 3 add, 4 unionAll (no driver).",
             ),
             jopt(
                 "cutmesh",
@@ -294,7 +294,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         ],
         )
         .args(&[
-            opt("mode", ArgType::Choice(&["union", "intersect", "subtract", "add"]), N, Some("union")),
+            opt("mode", ArgType::Choice(&["union", "intersect", "subtract", "add", "unionAll"]), N, Some("union")),
             opt("cutmesh", ArgType::Choice(&["background", "lastSelected", "item"]), N, Some("background")),
             opt("item", TEXT, N, None),
             opt("children", BOOL, N, Some("false")),

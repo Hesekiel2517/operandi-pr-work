@@ -5279,7 +5279,8 @@ All of these are the spec's [guess] defaults or my own; Jason corrects later.
 
 ## Booleans stage 1 — 2026-11-11 (branch booleans; spec booleans/BOOLEANS.md)
 
-- **BOOL-Q1 Last Selected** (spec Q1). Built as recommended: within the
+- **BOOL-Q1 Last Selected** (spec Q1; measured 2026-12-28, BTY-13..15, not
+  built yet). Built as recommended: within the
   active mesh, every connected piece holding a selected polygon is the
   driver and the rest is the target [provisional]. Needs Polygon mode with a
   selection; Include Children is greyed there.
