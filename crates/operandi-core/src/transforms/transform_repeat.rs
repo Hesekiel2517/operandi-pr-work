@@ -165,6 +165,19 @@ impl Editor {
         Ok(())
     }
 
+    /// Where the falloff's weights are read for the edit in progress: the
+    /// points the tool started from, or the last drag did while a falloff
+    /// change still updates it (`reapply_transform_falloff`).
+    pub(crate) fn falloff_fit_scene(&self) -> &Scene {
+        if let Some(live) = self.session.live.as_ref().filter(|l| l.applied) {
+            return &live.base;
+        }
+        self.current_transform_step()
+            .map(|(_, step)| step)
+            .filter(|s| s.base.selection.mode != Mode::Item && s.params.uv.is_none())
+            .map_or(&self.scene, |s| &s.base)
+    }
+
     /// #741 / UIC-307: falloff changes update the open tool's latest drag.
     /// A pending transform already re-previews in the falloff command.
     pub(crate) fn reapply_transform_falloff(&mut self) -> Result<()> {

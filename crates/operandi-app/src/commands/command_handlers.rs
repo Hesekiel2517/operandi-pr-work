@@ -1759,6 +1759,7 @@ fn phrases(r: &mut Commands) {
     subdivision_and_item_phrases(r);
     retopo_and_polygon_phrases(r);
     snapping_and_view_phrases(r);
+    crate::deformers::falloff_reset_ui::register(r);
 }
 
 /// Tools, primitives and their resets.

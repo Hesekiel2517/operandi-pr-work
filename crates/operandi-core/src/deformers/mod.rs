@@ -12,6 +12,7 @@ pub mod falloff_path;
 pub mod falloff_pattern;
 pub mod falloff_random;
 pub mod falloff_reach;
+mod falloff_reset;
 pub mod falloff_screen;
 pub mod heat_weight;
 pub mod laplacian_smooth;
