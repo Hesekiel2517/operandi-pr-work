@@ -638,8 +638,9 @@ pub enum Command {
     /// step.
     SelectItems(Vec<u64>),
     /// LP-PH-01/02 Photometry File: read the IES file at `path` and set the
-    /// light's file, Radiant Intensity and Width/Height from it. One undo
-    /// step; a bad file changes nothing.
+    /// light's file, Radiant Intensity and Width/Height from it. The light
+    /// keeps the full path (`std::path::absolute`), also for a relative
+    /// one. One undo step; a bad file changes nothing.
     LoadPhotometry {
         item: u64,
         path: String,
