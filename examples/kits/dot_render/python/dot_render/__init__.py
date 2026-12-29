@@ -9,6 +9,47 @@ import threading
 import operandi
 
 FAR = 3.4028234663852886e38  # The largest 32-bit float: nothing drawn here.
+DOTS = "dot_render.dots"
+SETTING = "operandi.render.rendererSetting"
+
+
+def start(kit):
+    """Runs when the kit is turned on."""
+    operandi.on("render_settings_changed", _rows_changed)
+    operandi.on("scene_loaded", lambda event: readPalette())
+    readPalette()
+
+
+def _rows_changed(event):
+    if "palette" in event["settings"].get(DOTS, []):
+        readPalette()
+
+
+def readPalette():
+    """Lists the palette's colors in Dot Color. The scene keeps its color
+    whether or not this palette has it."""
+    path = operandi.query(SETTING, renderer=DOTS, key="palette")
+    white = {"value": "", "label": "White"}
+    operandi.renderer_choices("color", [white] + list(_palette(path)), renderer="dots")
+
+
+def defaults():
+    """One undo step, as everything one command does is."""
+    for setting in operandi.query(SETTING, renderer=DOTS):
+        operandi.run(SETTING, renderer=DOTS, key=setting["key"], value=setting["default"])
+
+
+def _palette(path):
+    """The colors in a palette file, by name; none if it can't be read."""
+    colors = {}
+    try:
+        with open(str(path), encoding="utf-8") as f:
+            for line in f:
+                name, *rgb = line.rsplit(None, 3)
+                colors[name] = [float(c) for c in rgb]
+    except (OSError, ValueError):
+        pass
+    return colors
 
 
 def renderFrame(job):
@@ -47,6 +88,7 @@ def _show(live, scene):
     view = live.view
     w, h = view["width"], view["height"]
     size, fade = _look(live.settings)
+    color = _color(live.settings)
     picture = bytearray(w * h * 4)
     depth = array.array("f", [FAR]) * (w * h)
     for mesh in _drawable(scene):
@@ -54,11 +96,12 @@ def _show(live, scene):
             at = _in_view(view, point)
             if at is None:
                 continue
-            level = _srgb(_light(at[2], fade))
+            light = _light(at[2], fade)
+            pixel = bytes([_srgb(light * c) for c in color] + [255])
             for i in _dot(at, size, w, h):
                 if at[2] < depth[i]:
                     depth[i] = at[2]
-                    picture[i * 4:i * 4 + 4] = bytes((level, level, level, 255))
+                    picture[i * 4:i * 4 + 4] = pixel
     live.show(w, h, picture, depth, finished=True)
 
 
@@ -76,12 +119,18 @@ def _in_view(view, point):
 
 
 def _srgb(v):
+    v = min(max(v, 0.0), 1.0)
     return round(255 * (v * 12.92 if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055))
 
 
 def _look(settings):
     """The dots' size, and the distance they fade over or None."""
     return settings["size"], settings["fade"] if settings["look"] == "depth" else None
+
+
+def _color(settings):
+    """Dot Color's red, green and blue, linear; white without a palette."""
+    return _palette(settings["palette"]).get(settings["color"], (1.0, 1.0, 1.0))
 
 
 def _light(away, fade):
@@ -131,6 +180,9 @@ def _dots(job, scene):
                 if light >= picture[i * 4]:
                     picture[i * 4:i * 4 + 4] = array.array("f", (light, light, light, 1.0))
         job.progress((n + 1) / len(meshes))
+    for channel, amount in enumerate(_color(job.settings)):
+        tinted = (light * amount for light in picture[channel::4])
+        picture[channel::4] = array.array("f", tinted)
     job.note("Drew {} dots".format(drawn))
     return picture
 

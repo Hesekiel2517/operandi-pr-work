@@ -1,7 +1,8 @@
 //! The Render item's Renderer choice as commands (renderer kits slice A):
 //! `operandi.render.renderer`, `operandi.render.renderers`,
 //! `operandi.render.snapshot` and `operandi.render.rendererSetting` (a
-//! kit renderer's own settings, Hydra step H2; docs/guide/src/kits/
+//! kit renderer's own settings, Hydra step H2) with
+//! `operandi.render.rendererChoices` (what one of them offers; docs/guide/src/kits/
 //! renderers.md).
 use crate::kit_render;
 use crate::{Command, Editor, Result};
@@ -11,6 +12,7 @@ pub const RENDERER: &str = "operandi.render.renderer";
 pub const RENDERERS: &str = "operandi.render.renderers";
 pub const SNAPSHOT: &str = "operandi.render.snapshot";
 pub const SETTING: &str = "operandi.render.rendererSetting";
+pub const CHOICES: &str = "operandi.render.rendererChoices";
 
 fn text<'a>(a: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
     a.get(key).and_then(Value::as_str).map(str::trim)
@@ -18,7 +20,8 @@ fn text<'a>(a: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
 
 /// The read-only forms: the renderer (`name:?` or no name), the table,
 /// and a snapshot written to a folder (which changes nothing in the
-/// scene).
+/// scene). The choices a kit gives a setting are no part of the scene
+/// either.
 pub fn answer(e: &Editor, name: &str, a: &Map<String, Value>) -> Option<Result<String>> {
     match name {
         RENDERER if text(a, "name").is_none_or(|n| n == "?" || n.is_empty()) => {
@@ -47,6 +50,9 @@ pub fn answer(e: &Editor, name: &str, a: &Map<String, Value>) -> Option<Result<S
                         "settings": kit_render::renderer(&c.id)
                             .map(|r| r.settings)
                             .unwrap_or_default(),
+                        "buttons": kit_render::renderer(&c.id)
+                            .map(|r| r.buttons)
+                            .unwrap_or_default(),
                     })
                 })
                 .collect();
@@ -57,6 +63,13 @@ pub fn answer(e: &Editor, name: &str, a: &Map<String, Value>) -> Option<Result<S
         {
             Some(setting_values(e, a))
         }
+        CHOICES => Some((|| {
+            let r = settings_renderer(e, a)?;
+            let key = text(a, "key").ok_or(format!("{CHOICES} needs key:<setting key>"))?;
+            let choices = a.get("choices").unwrap_or(&Value::Null);
+            crate::kits::renderer_choices::set(&r.id, key, choices)?;
+            Ok(format!("{} has new choices for {key}", r.label))
+        })()),
         SNAPSHOT => Some((|| {
             let path = text(a, "path")
                 .filter(|p| !p.is_empty())

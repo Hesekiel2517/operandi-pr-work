@@ -151,6 +151,23 @@ click out, or a shape you draw on a face.
 2. Choose what the cut does with **Operation**.
 3. Press **Q** to keep it.
 
+### Changing the shape of a Primitive Slice
+
+Once you let go, the shape has handles:
+
+- **Side squares** change its width or height (a circle's **Radius**). The
+  middle stays where it is.
+- **Corner brackets** change both sizes. The opposite corner stays where it
+  is; with **Edit From Center** on, or for a circle, the middle does.
+- **The middle square** moves the shape, and the **arrows** move it in one
+  direction only.
+
+Press anywhere else to move the shape's middle there, at the same size. The
+cut is redone each time; press **Q** to keep it before you draw another one.
+
+With **Edit From Center** on you draw from the middle, always square or
+round. A circle is always drawn from its middle.
+
 ### Their properties
 
 | Name | What it does | Default |

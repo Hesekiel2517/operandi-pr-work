@@ -189,8 +189,10 @@ fn run(tool: Tool) {
     assert!(containing_faces(&cube, world, out).is_empty());
     let cube_pick = picked_polygon(&a, at);
 
-    // First ordinary viewport click establishes the live 0.1 m stage.
-    click(&mut a, &ctx, empty);
+    // Show the live 0.1 m stage (a click alone changes nothing).
+    let values = a.editor.session.live.as_ref().unwrap().params.clone();
+    a.run(Command::Preview(values));
+    draw(&mut a, &ctx, SIZE, vec![]);
     assert!(a.editor.session.live.as_ref().is_some_and(|l| l.applied));
     let stage_01 = a.editor.scene.clone();
     assert!(

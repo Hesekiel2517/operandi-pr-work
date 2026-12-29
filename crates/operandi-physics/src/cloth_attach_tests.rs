@@ -671,3 +671,53 @@ both_solvers! {
         assert!(lowest > -0.001, "a leaf went {lowest} m into the floor");
     }
 }
+
+/// A sheet with Keep Shape, one edge tied to a free box that starts at
+/// 1 m/s, no gravity: the shape hold only passes momentum between the two,
+/// so together they keep what the box brought. Weighed as bare cloth, the
+/// shape hold moved the box with every pull and the pair sped up without
+/// end (a lettuce leaf on its core reached 50 m/s in three seconds).
+#[test]
+fn a_shape_holding_sheet_does_not_push_the_body_it_is_tied_to() {
+    let n = 6;
+    let points: Vec<Vec3> = (0..n * n)
+        .map(|k| [0.1 + 0.03 * (k % n) as f32, 5.0, 0.03 * (k / n) as f32])
+        .collect();
+    let triangles = (0..(n - 1) * n)
+        .filter(|k| k % n < n - 1)
+        .flat_map(|k| [[k, k + n, k + 1], [k + 1, k + n, k + n + 1]])
+        .map(|t| t.map(|i| i as u32))
+        .collect();
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
+    desc.shape_stiffness = 0.3;
+    desc.drag_normal = 0.0;
+    desc.drag_tangent = 0.0;
+    desc.damping = 0.0;
+    desc.attachments = vec![tie(LOAD, (0..n as u32).map(|k| k * n as u32).collect())];
+    let sheet = desc.mass_per_area * (0.03 * (n - 1) as f32).powi(2);
+    let mut setup = scene(desc, 72);
+    setup.settings.gravity = [0.0; 3];
+    let mut load = body(LOAD, BodyKind::Dynamic, [0.0, 5.0, 0.0]);
+    load.mass = MassSpec::Mass(0.1);
+    load.start_velocity.linear = [0.0, 1.0, 0.0];
+    load.may_sleep = false;
+    setup.bodies.push(load);
+    setup.colliders.push(collider(
+        BodyId(LOAD),
+        ColliderShape::Box {
+            half_extents: [0.05; 3],
+        },
+    ));
+    let sim = run(setup, 72);
+    let last = &sim.frame(72).unwrap().state;
+    let v = state(&sim, 72, LOAD).velocity.linear;
+    let speed = v.iter().map(|a| a * a).sum::<f32>().sqrt();
+    let cloth = &last.cloths[0].velocities;
+    let mean = cloth.iter().map(|v| v[1]).sum::<f32>() / cloth.len() as f32;
+    let momentum = 0.1 * v[1] + sheet * mean;
+    assert!(speed < 1.3, "the box sped up to {speed} m/s");
+    assert!(
+        (momentum - 0.1).abs() < 0.03,
+        "momentum {momentum}, not 0.1"
+    );
+}
