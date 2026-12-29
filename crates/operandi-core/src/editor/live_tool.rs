@@ -170,6 +170,7 @@ impl Editor {
             applied: live.applied,
             point_copy_drag: live.point_copy_drag,
             editable_in_fields,
+            ended: false,
             after: self.scene.clone(),
         };
         let mut next = live.clone();

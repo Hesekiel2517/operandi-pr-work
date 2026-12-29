@@ -56,9 +56,13 @@ depends on the type.
 
 ## Drag more than once
 
-With **Move** and a **Linear** falloff, each drag of the handle carries on from
-the last one. Drag back by the same amount and the mesh is back where it
-started. **Undo** takes back one drag at a time.
+With a **Linear** or **Radial** falloff on, dragging a **Move**, **Rotate**,
+**Scale** or **Transform** handle again carries on from your last drag. Drag
+back by the same amount and the mesh is back where it started. You can change
+the falloff in between.
+
+To start fresh from the mesh as it is now, click in empty space, change the
+selection or drop the tool. **Undo** takes back one drag at a time.
 
 ## Draw a custom falloff curve
 

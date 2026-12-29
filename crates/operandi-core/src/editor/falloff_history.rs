@@ -140,6 +140,9 @@ impl Editor {
     pub(super) fn dispatch_falloff_edit(&mut self, cmd: Command) -> Result<()> {
         let reweight =
             self.session.last_transform_step.is_some() && self.falloff_edit_changes_weights(&cmd);
+        // FSD-23: switching the falloff off leaves the mesh as it is.
+        let switched_off =
+            self.spatial_falloff.is_some() && matches!(&cmd, Command::SpatialFalloff(None));
         // Element picks are transform input, like picking the action center.
         let tracked = !matches!(&cmd, Command::FalloffElementPick(_));
         let started = tracked && self.begin_falloff_edit();
@@ -150,7 +153,9 @@ impl Editor {
         } else {
             self.dispatch_falloff(cmd)?;
         }
-        if reweight {
+        if switched_off {
+            self.end_transform_total();
+        } else if reweight {
             self.reapply_transform_falloff()?;
         }
         self.remember_tool_curves();
