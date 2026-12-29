@@ -410,3 +410,48 @@ fn the_corner_keeps_the_point_weights() {
         }
     }
 }
+
+/// A tester's die: a sunk outline on a flat top, its rim and its upright
+/// edges beveled, with an unselected edge from a corner of the rim running
+/// out close to one of its sides. The corner's point slid along that edge to
+/// the wrong side of the other strip, and the strip folded over itself.
+#[test]
+fn a_split_outside_a_sunk_corner_folds_no_strip() {
+    // The top's rim 0..4, the rim of the hole 4..8, its floor 8..12, bottom
+    // 12..16; the lines run from hole corners 7 and 5 to rim points 2 and 0.
+    let outer = [[-1., -0.95], [1., -0.95], [1., 0.95], [-1., 0.95]];
+    let inner = [[-0.3, -0.3], [0.3, -0.3], [0.3, 0.3], [-0.3, 0.3]];
+    let rings = [(outer, 1.), (inner, 1.), (inner, 0.), (outer, -1.)];
+    let ring = |(ring, y): ([[f64; 2]; 4], f64)| ring.map(|[x, z]| DVec3::new(x, y, z));
+    let points: Vec<DVec3> = rings.into_iter().flat_map(ring).collect();
+    let mut polygons = vec![vec![5, 6, 7, 2, 1, 0], vec![7, 4, 5, 0, 3, 2]];
+    for k in 0..4 {
+        let j = (k + 1) % 4;
+        polygons.push(vec![4 + j, 4 + k, 8 + k, 8 + j]);
+        polygons.push(vec![k, j, 12 + j, 12 + k]);
+    }
+    polygons.extend([vec![11, 10, 9, 8], vec![12, 13, 14, 15]]);
+    let m = mesh_of(points, polygons);
+    m.validate().unwrap();
+    let rim = (4..8).map(|k| (k, 4 + (k + 1) % 4));
+    let edges: Vec<(u32, u32)> = rim.chain((4..8).map(|k| (k, k + 4))).collect();
+
+    for rows in [1, 2, 4] {
+        let mut settings = settings(rows, false, CornerPattern::Balanced);
+        settings.width = 0.02;
+        let out = bevel(&m, &edges, &settings);
+        // A folded strip's long sides cross, seen from above.
+        for f in out.faces.iter().filter(|f| f.vertices.len() == 4) {
+            let at = |i: usize| {
+                let p = out.vertices[f.vertices[i] as usize];
+                DVec2::new(p.x, p.z)
+            };
+            let side = |a: usize, b: usize, c: usize| (at(b) - at(a)).perp_dot(at(c) - at(a));
+            let cross = |a, b, c, d| {
+                side(a, b, c) * side(a, b, d) < -1e-14 && side(c, d, a) * side(c, d, b) < -1e-14
+            };
+            let folded = cross(0, 1, 2, 3) || cross(1, 2, 3, 0);
+            assert!(!folded, "{rows} segments: {:?} is folded", f.vertices);
+        }
+    }
+}
