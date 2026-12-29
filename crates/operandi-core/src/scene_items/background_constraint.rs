@@ -382,7 +382,14 @@ impl Background {
     /// The nearest point of the background surface to `p`, with the normal
     /// of the polygon it is on, whichever side `p` is.
     pub fn nearest_face(&self, p: DVec3) -> Option<Hit> {
-        let mut best: Option<(f64, Hit)> = None;
+        let (tri, point) = self.nearest_triangle(p)?;
+        let normal = self.tris[tri].n;
+        Some(Hit { point, normal })
+    }
+    /// The triangle of the surface nearest `p`, by its place in the list
+    /// the surface was made from, and the nearest point on it.
+    pub(crate) fn nearest_triangle(&self, p: DVec3) -> Option<(usize, DVec3)> {
+        let mut best: Option<(f64, usize, DVec3)> = None;
         let mut stack = vec![0usize];
         if self.nodes.is_empty() {
             return None;
@@ -408,22 +415,15 @@ impl Background {
                 continue;
             }
             for &t in &self.order[node.first as usize..(node.first + node.count) as usize] {
-                let tri = self.tris[t as usize];
                 let (a, b, c) = self.corners(t as usize);
                 let q = closest_on_triangle(p, a, b, c);
                 let d2 = (q - p).length_squared();
                 if best.is_none_or(|b| d2 < b.0) {
-                    best = Some((
-                        d2,
-                        Hit {
-                            point: q,
-                            normal: tri.n,
-                        },
-                    ));
+                    best = Some((d2, t as usize, q));
                 }
             }
         }
-        best.map(|b| b.1)
+        best.map(|(_, tri, point)| (tri, point))
     }
     /// Where `moved` (world) goes under `c`. `start` is where the point
     /// was before the tool moved it (`None` for a new point). `None`

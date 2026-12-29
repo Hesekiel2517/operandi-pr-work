@@ -743,6 +743,9 @@ small header row at the top holds the preset pop-ups.
   active tab's name is in accent (UIC-01); the others are plain grey.
   Click a tab to show it. [ref]
   The active tab also shows the same thin accent line that other selected tabs use (the maintainer, 2026-12-08); its background is not filled.
+  Ctrl+click adds or removes a tab, so several show at once, stacked in
+  strip order under a foldable heading each. A plain click goes back to
+  one tab. [ref] (Properties only; the maintainer, 2026-12-29.)
 - **UIC-101** Which tabs appear depends on what's selected: item
   properties show one tab per aspect of the selected item(s) (e.g. the
   item itself, its surface, display, tags). Tabs never switch by

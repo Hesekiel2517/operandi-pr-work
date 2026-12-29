@@ -18,20 +18,19 @@ fn tab_height(ui: &Ui, label: &str) -> f32 {
     ((galley.size().x + 10.).max(46.) * scale).ceil() / scale
 }
 
-/// Draws `labels` down `strip` and the content edge beside it. Returns the
+/// Draws `labels` (name, active) down `strip` and the content edge beside it. Returns the
 /// clicked tab's index. Each tab's rect is recorded in `rects` (tests).
 pub(crate) fn show(
     ui: &mut Ui,
     id: &str,
     strip: Rect,
-    labels: &[&str],
-    active: usize,
+    labels: &[(&str, bool)],
     rects: &mut Vec<Rect>,
 ) -> Option<usize> {
     rects.clear();
     let mut clicked = None;
     // UIC-102: tabs that don't fit scroll with the wheel, apart from the rows.
-    let total: f32 = labels.iter().map(|l| tab_height(ui, l) + 2.).sum();
+    let total: f32 = labels.iter().map(|(l, _)| tab_height(ui, l) + 2.).sum();
     let most = (total - strip.height()).max(0.);
     let scroll_id = Id::new((id, "tab-scroll"));
     let mut scrolled = ui.data(|d| d.get_temp::<f32>(scroll_id)).unwrap_or(0.);
@@ -45,14 +44,13 @@ pub(crate) fn show(
     let outer = ui;
     let ui = &mut inside;
     let mut y = strip.top() - scrolled;
-    for (index, label) in labels.iter().enumerate() {
-        let is_active = index == active;
+    for (index, &(label, is_active)) in labels.iter().enumerate() {
         let height = tab_height(ui, label);
         let hit = Rect::from_min_size(pos2(strip.left(), y), vec2(WIDTH, height));
         y += height + 2.;
         let response = ui.interact(hit, Id::new((id, index)), Sense::click());
         response.widget_info(|| {
-            WidgetInfo::selected(WidgetType::SelectableLabel, true, is_active, *label)
+            WidgetInfo::selected(WidgetType::SelectableLabel, true, is_active, label)
         });
         chrome::own_activation(ui, &response);
         // UIC-100: the same background across tabs, with a hover colour.
@@ -111,7 +109,8 @@ mod tests {
         let out = ctx.run(Default::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 let strip = Rect::from_min_size(pos2(200., 10.), vec2(WIDTH, 300.));
-                show(ui, "t", strip, &["Mesh", "Display"], 1, &mut Vec::new());
+                let labels = [("Mesh", false), ("Display", true)];
+                show(ui, "t", strip, &labels, &mut Vec::new());
             });
         });
         let colour = |name: &str| {
@@ -133,7 +132,7 @@ mod tests {
     fn tabs_that_do_not_fit_scroll_with_the_wheel() {
         let ctx = Context::default();
         let strip = Rect::from_min_size(pos2(200., 10.), vec2(WIDTH, 100.));
-        let labels = ["Frame", "Settings", "Kernel", "Imager", "Passes"];
+        let labels = ["Frame", "Settings", "Kernel", "Imager", "Passes"].map(|l| (l, l == "Frame"));
         let frame = |events: Vec<Event>| {
             let mut rects = Vec::new();
             let input = RawInput {
@@ -142,7 +141,7 @@ mod tests {
             };
             let _ = ctx.run(input, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    show(ui, "t", strip, &labels, 0, &mut rects);
+                    show(ui, "t", strip, &labels, &mut rects);
                 });
             });
             rects

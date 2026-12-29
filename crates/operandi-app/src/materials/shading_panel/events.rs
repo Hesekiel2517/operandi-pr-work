@@ -415,7 +415,6 @@ impl Operandi {
                 // Selects the layer and shows its Texture Locator sub-tab.
                 self.shading.selected = vec![layer];
                 self.shading.anchor = Some(layer);
-                self.shading.layer_tab = LayerTab::TextureLocator;
                 self.properties_tab = super::LOCATOR_TAB.into();
             }
             ShaderKey::Environment(id) => {

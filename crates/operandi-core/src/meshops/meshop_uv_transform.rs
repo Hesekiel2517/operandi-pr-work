@@ -10,7 +10,6 @@
 //! and matched with barycentric weights; a point whose address is on no
 //! Target polygon stays where it was.
 use crate::mesh_stack_builtin::{check, choice, distance};
-use crate::meshop_deformer_common::FOLDER;
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
 use crate::{Mesh, Result};
 use glam::{DMat4, DVec2, DVec3};
@@ -292,7 +291,8 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
     vec![Arc::new(Typed::<UvTransformOp>::new(
         UV_TRANSFORM_ID,
         "UV Transform",
-        FOLDER,
+        // AB §5 files it with the Deform steps, not the Deformers.
+        "Deform",
         true,
         vec![
             Field::new("target", "Target", FieldKind::Item),
