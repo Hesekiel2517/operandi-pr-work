@@ -21,5 +21,5 @@
 - Tests: `kit_renderer_setting_hints.rs` (core),
   `renderer_settings_ui_tests.rs` (app), and the example kit's render test
   (`the_example_kit_renders_a_cube`, by hand).
-- Not hand-checked on a Mac. Not built: a renderer without a helper program
+- Tried in the app on Linux with the example kit, F9 included; not on a Mac. Not built: a renderer without a helper program
   that runs a kit command (part 2, needed for Octane).
