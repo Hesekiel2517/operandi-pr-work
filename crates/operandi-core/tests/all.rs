@@ -122,6 +122,8 @@ mod action_center_scale_clean_spec;
 mod action_centers;
 #[path = "action_layers.rs"]
 mod action_layers;
+#[path = "action_query.rs"]
+mod action_query;
 #[path = "active_task.rs"]
 mod active_task;
 #[path = "actors.rs"]
@@ -144,6 +146,8 @@ mod animation_graph;
 mod animation_time_keys;
 #[path = "animation_timeline.rs"]
 mod animation_timeline;
+#[path = "axis_drill_step.rs"]
+mod axis_drill_step;
 #[cfg(operandi_specs)]
 #[path = "axis_slice_cases.rs"]
 mod axis_slice_cases;
@@ -180,6 +184,8 @@ mod big_mesh_probe;
 mod big_scene_save;
 #[path = "boolean_smoothed_cuts.rs"]
 mod boolean_smoothed_cuts;
+#[path = "boolean_types.rs"]
+mod boolean_types;
 #[path = "booleans.rs"]
 mod booleans;
 #[path = "borrowed_selection.rs"]
@@ -260,6 +266,8 @@ mod copy_deformed;
 mod copy_pick;
 #[path = "curve_boolean.rs"]
 mod curve_boolean;
+#[path = "curve_boolean_open.rs"]
+mod curve_boolean_open;
 #[path = "curve_commands.rs"]
 mod curve_commands;
 #[path = "curve_convert.rs"]
@@ -288,6 +296,8 @@ mod cycles_outputs;
 mod cylinder_quad_grid;
 #[path = "damaged_files.rs"]
 mod damaged_files;
+#[path = "default_uv_map_name.rs"]
+mod default_uv_map_name;
 #[path = "deform_finish.rs"]
 mod deform_finish;
 #[path = "deform_presets.rs"]
@@ -310,6 +320,8 @@ mod drag_cost_probe;
 mod drag_creation_clean_spec;
 #[path = "drills.rs"]
 mod drills;
+#[path = "driven_actions.rs"]
+mod driven_actions;
 #[path = "drop_action.rs"]
 mod drop_action;
 #[path = "duplicate_hierarchy.rs"]
@@ -334,6 +346,9 @@ mod edge_bevel_cap_point;
 mod edge_bevel_chain_bends;
 #[path = "edge_bevel_corner_data.rs"]
 mod edge_bevel_corner_data;
+#[cfg(operandi_specs)]
+#[path = "edge_bevel_corner_measured.rs"]
+mod edge_bevel_corner_measured;
 #[path = "edge_bevel_corner_pattern.rs"]
 mod edge_bevel_corner_pattern;
 #[path = "edge_bevel_folds.rs"]
@@ -361,8 +376,12 @@ mod edge_bevel_options;
 mod edge_bevel_pleat;
 #[path = "edge_bevel_roundness.rs"]
 mod edge_bevel_roundness;
+#[path = "edge_bevel_smooth_corner.rs"]
+mod edge_bevel_smooth_corner;
 #[path = "edge_bevel_square_kept_corner.rs"]
 mod edge_bevel_square_kept_corner;
+#[path = "edge_bevel_strip_material.rs"]
+mod edge_bevel_strip_material;
 #[path = "edge_bevel_stuck.rs"]
 mod edge_bevel_stuck;
 #[path = "edge_bevel_support.rs"]
@@ -525,6 +544,8 @@ mod heat_geodesic;
 mod heavy_mesh_bench;
 #[path = "heavy_mesh_parallel.rs"]
 mod heavy_mesh_parallel;
+#[path = "hidden_selected.rs"]
+mod hidden_selected;
 #[path = "history_completion.rs"]
 mod history_completion;
 #[path = "i1_completion.rs"]
@@ -633,6 +654,8 @@ mod kit_material_nodes;
 mod kit_materials;
 #[path = "kit_meshop_bulk.rs"]
 mod kit_meshop_bulk;
+#[path = "kit_meshop_update.rs"]
+mod kit_meshop_update;
 #[path = "kit_packages.rs"]
 mod kit_packages;
 #[path = "kit_partial.rs"]
@@ -704,6 +727,8 @@ mod lxo_big_scenes;
 mod lxo_budget_preflight;
 #[path = "lxo_kept.rs"]
 mod lxo_kept;
+#[path = "lxo_large_counts.rs"]
+mod lxo_large_counts;
 #[path = "lxo_legacy.rs"]
 mod lxo_legacy;
 #[path = "lxo_legacy_acs3.rs"]
@@ -721,6 +746,8 @@ mod lxo_old_scenes;
 mod lxo_phase1_clean_spec;
 #[path = "lxo_resource_safety.rs"]
 mod lxo_resource_safety;
+#[path = "lxo_schematic_wires.rs"]
+mod lxo_schematic_wires;
 #[path = "lxo_short_polygons.rs"]
 mod lxo_short_polygons;
 #[path = "lxo_textures.rs"]
@@ -925,6 +952,9 @@ mod meshop_set_edge_weight;
 mod meshop_slicers_batch5;
 #[path = "meshop_stash.rs"]
 mod meshop_stash;
+#[path = "meshop_strand_grow.rs"]
+mod meshop_strand_grow;
+mod meshop_strand_tubes;
 #[path = "meshop_text.rs"]
 mod meshop_text;
 #[path = "meshop_thicken.rs"]
@@ -1011,6 +1041,8 @@ mod obj_normals;
 mod offset_flatten_clean_spec;
 #[path = "one_point_polygon.rs"]
 mod one_point_polygon;
+#[path = "onion_skins.rs"]
+mod onion_skins;
 #[path = "packed_mesh.rs"]
 mod packed_mesh;
 #[path = "paint_identity.rs"]
@@ -1102,12 +1134,16 @@ mod physics_constraints;
 mod physics_continua;
 #[path = "physics_continua_ground.rs"]
 mod physics_continua_ground;
+#[path = "physics_continua_melting.rs"]
+mod physics_continua_melting;
 #[path = "physics_continua_values.rs"]
 mod physics_continua_values;
 #[path = "physics_core.rs"]
 mod physics_core;
 #[path = "physics_element_emit.rs"]
 mod physics_element_emit;
+#[path = "physics_emitter_burst.rs"]
+mod physics_emitter_burst;
 #[path = "physics_events.rs"]
 mod physics_events;
 #[path = "physics_fire_air.rs"]
@@ -1134,6 +1170,8 @@ mod physics_jelly;
 mod physics_job;
 #[path = "physics_liquid_asleep.rs"]
 mod physics_liquid_asleep;
+#[path = "physics_liquid_field.rs"]
+mod physics_liquid_field;
 #[path = "physics_liquid_source.rs"]
 mod physics_liquid_source;
 #[path = "physics_liquid_take.rs"]
@@ -1198,12 +1236,16 @@ mod physics_smoke;
 mod physics_smoke_emit_from;
 #[path = "physics_smoke_tiles.rs"]
 mod physics_smoke_tiles;
+#[path = "physics_soft_sand.rs"]
+mod physics_soft_sand;
 #[path = "physics_solid.rs"]
 mod physics_solid;
 #[path = "physics_solver_uses.rs"]
 mod physics_solver_uses;
 #[path = "physics_start_size.rs"]
 mod physics_start_size;
+#[path = "physics_strands.rs"]
+mod physics_strands;
 #[path = "physics_surface.rs"]
 mod physics_surface;
 #[path = "physics_surface_blobs.rs"]
@@ -1222,6 +1264,10 @@ mod physics_whitewater;
 mod physics_whitewater_mist;
 #[path = "pick_order.rs"]
 mod pick_order;
+#[path = "point_attributes.rs"]
+mod point_attributes;
+#[path = "point_stream.rs"]
+mod point_stream;
 #[cfg(operandi_specs)]
 #[path = "poly_flip_clean_spec.rs"]
 mod poly_flip_clean_spec;
@@ -1410,6 +1456,8 @@ mod sculpt_selection;
 mod section_cut_geometry;
 #[path = "section_cut_items.rs"]
 mod section_cut_items;
+#[path = "select_between_click.rs"]
+mod select_between_click;
 #[path = "select_more_walk.rs"]
 mod select_more_walk;
 #[path = "select_ops_keep_tool.rs"]

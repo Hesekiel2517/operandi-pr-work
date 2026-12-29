@@ -237,7 +237,7 @@ impl Default for Parameters {
             extrude_sides: 1,
             extrude_mode: Default::default(),
             extrude_uvs: Default::default(),
-            extrude_uv_map: Some("Texture".into()),
+            extrude_uv_map: Some(crate::user_defaults::texture_map()),
             extrude_uv_selected: true,
             delta: DVec3::ZERO,
             rotation_delta: DVec3::ZERO,

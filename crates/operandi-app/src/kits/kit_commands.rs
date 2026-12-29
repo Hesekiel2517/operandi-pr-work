@@ -221,12 +221,13 @@ impl Operandi {
             kit_jobs::push(kit_jobs::start_job(&id, &m.kit.name, &dir, &py_dir));
             if !m.meshops.is_empty() {
                 kit_jobs::install_meshop_runner();
-                problems.extend(operandi_core::kit_meshop::register_kit_ops(
-                    &id,
-                    &m.kit.name,
-                    &m.meshops,
-                ));
             }
+            // Also without any: an updated kit may have dropped its last one.
+            problems.extend(operandi_core::kit_meshop::register_kit_ops(
+                &id,
+                &m.kit.name,
+                &m.meshops,
+            ));
             self.kit_pythons.running.insert(
                 id,
                 RunningKit {

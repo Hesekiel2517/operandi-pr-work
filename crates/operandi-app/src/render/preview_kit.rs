@@ -108,6 +108,7 @@ pub(crate) struct Polled {
 
 /// A scene to build a snapshot of and send.
 struct SceneJob {
+    pub(super) renderer_displacement: bool,
     scene: operandi_core::Scene,
     view: operandi_cycles::View,
     size: [u32; 2],
@@ -198,6 +199,7 @@ impl KitPreview {
         self.send_view = Some(live_view(&request.view, request.width, request.height));
         if self.sent_scene != Some(key) {
             let job = SceneJob {
+                renderer_displacement: self.renderer.renderer_displacement,
                 scene: scene(),
                 view: request.view,
                 size: [request.width, request.height],
@@ -335,7 +337,13 @@ fn build_snapshots(
     baking: Arc<AtomicBool>,
 ) {
     let build = |job: &SceneJob| {
-        operandi_cycles::snapshot::live(&job.scene, job.view, job.size[0], job.size[1])
+        operandi_cycles::snapshot::live_for_renderer(
+            &job.scene,
+            job.view,
+            job.size[0],
+            job.size[1],
+            job.renderer_displacement,
+        )
     };
     operandi_cycles::live_snapshots::run(jobs, &baking, build, |_, taken, snapshot| {
         let result = snapshot.and_then(|s| lock(&session).send_scene(s).map(|_| ()));

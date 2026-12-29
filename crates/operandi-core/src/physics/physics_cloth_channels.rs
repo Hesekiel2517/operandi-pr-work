@@ -13,6 +13,7 @@ use crate::physics_cloth::{ClothEdit, ClothMethod, ClothSettings};
 use crate::physics_cloth_commands::ClothCommand;
 use crate::physics_cloth_solid::SolidEdit;
 use crate::physics_commands::PhysicsCommand;
+use crate::physics_strands::StrandEdit;
 use crate::{Command, Scene};
 
 /// The method words, in the order of `ClothMethod::ALL` (checked by a test).
@@ -221,6 +222,66 @@ pub(crate) static CLOTH: &[Channel] = &[
         ChannelType::Bool,
         |x| ChannelValue::Bool(x.solid.cage),
         |v| boolean(v).map(|v| ClothEdit::Solid(SolidEdit::Cage(v)))
+    ),
+    cloth!(
+        "clothStrands",
+        ChannelType::Bool,
+        |x| ChannelValue::Bool(x.strands.enabled),
+        |v| boolean(v).map(|v| ClothEdit::Strand(StrandEdit::Enabled(v)))
+    ),
+    cloth!(
+        "clothStrandTwist",
+        ChannelType::Float,
+        |x| ChannelValue::Float(x.strands.twist_scale),
+        |v| float(v).map(|v| ClothEdit::Strand(StrandEdit::TwistScale(v)))
+    ),
+    cloth!(
+        "clothStrandRootsFollow",
+        ChannelType::Bool,
+        |x| ChannelValue::Bool(x.strands.roots_follow),
+        |v| boolean(v).map(|v| ClothEdit::Strand(StrandEdit::RootsFollow(v)))
+    ),
+    cloth!(
+        "clothStyleHold",
+        ChannelType::Percent,
+        |x| ChannelValue::Float(x.strands.style_hold),
+        |v| float(v).map(|v| ClothEdit::Strand(StrandEdit::StyleHold(v)))
+    ),
+    cloth!(
+        "clothStyleTip",
+        ChannelType::Percent,
+        |x| ChannelValue::Float(x.strands.style_tip),
+        |v| float(v).map(|v| ClothEdit::Strand(StrandEdit::StyleTip(v)))
+    ),
+    cloth!(
+        "clothStrandVolume",
+        ChannelType::Bool,
+        |x| ChannelValue::Bool(x.strands.volume),
+        |v| boolean(v).map(|v| ClothEdit::Strand(StrandEdit::Volume(v)))
+    ),
+    cloth!(
+        "clothVolumeCell",
+        ChannelType::Float,
+        |x| ChannelValue::Float(x.strands.volume_cell),
+        |v| float(v).map(|v| ClothEdit::Strand(StrandEdit::VolumeCell(v)))
+    ),
+    cloth!(
+        "clothVolumeFriction",
+        ChannelType::Percent,
+        |x| ChannelValue::Float(x.strands.volume_friction),
+        |v| float(v).map(|v| ClothEdit::Strand(StrandEdit::VolumeFriction(v)))
+    ),
+    cloth!(
+        "clothVolumeRepulsion",
+        ChannelType::Percent,
+        |x| ChannelValue::Float(x.strands.volume_repulsion),
+        |v| float(v).map(|v| ClothEdit::Strand(StrandEdit::VolumeRepulsion(v)))
+    ),
+    cloth!(
+        "clothTubeSides",
+        ChannelType::Int,
+        |x| ChannelValue::Int(i64::from(x.strands.tube_sides)),
+        |v| whole(v).map(|v| ClothEdit::Strand(StrandEdit::TubeSides(v)))
     ),
 ];
 

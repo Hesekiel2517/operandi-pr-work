@@ -387,13 +387,13 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
 67. Smoke that pushes things (plan section 10). Make a 0.3 m box a Fire
     Source at y = 0.3 and give the source Velocity [0, 2, 0]. Add
     Particles (Point Emitter) at y = 0.8 with Gravity Scale 0, Rate 0,
-    Burst 50, Speed 0. Choose Animate > Dynamics > Forces > Add Smoke Flow Force:
-    the Force tab shows Type Smoke Flow and Flow Domain the fire's domain,
+    Burst 50, Speed 0. Choose Animate > Dynamics > Forces > Add Flow Force:
+    the Force tab shows Type Flow and Flow Source the fire's domain,
     and the viewport draws three rising wisps. Play: the particles rise
     with the flame and spread where it curls; switch the force off: they
     hang still. Put a pinned cloth and a small dynamic box in the plume:
-    both are blown up. Set Flow Domain to None: the solver's tab names the
-    force. Save, reopen: Type and Flow Domain stay.
+    both are blown up. Set Flow Source to None: the solver's tab names the
+    force. Save, reopen: Type and Flow Source stay.
 68. A water balloon (plan section 10). Make a 1 m box a Liquid Material
     Body with its domain around a 0.3 m cube, and switch Fill Mesh off:
     playing shows no liquid. Make the 0.3 m cube a cloth. On the liquid's

@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use crate::physics_commands::{PhysicsCommand, boolean, id_arg, number, text, vector};
 use crate::physics_continua::{
     CONTINUUM_PRESETS, ContinuumEdit, ContinuumKind, ContinuumMethod, ContinuumPreset,
-    ContinuumSettings, continuum_preset,
+    ContinuumSettings, MeltingEdit, continuum_preset,
 };
 use crate::physics_items::PhysicsData;
 use crate::physics_values::SLEEP;
@@ -300,6 +300,10 @@ fn continuum_edit(a: &Args) -> Result<ContinuumEdit> {
         "takeFrom" => ContinuumEdit::TakeFrom(optional_id(a)?),
         "takeBy" => ContinuumEdit::TakeBy(take_by(a)?),
         "preset" => ContinuumEdit::Preset(preset_of(&text(a)?)?),
+        "melts" => ContinuumEdit::Melts(boolean(a)?),
+        other if MeltingEdit::from_attr(other, 0.0).is_some() => {
+            ContinuumEdit::Melting(MeltingEdit::from_attr(other, number(a)?).expect("checked"))
+        }
         other => return Err(format!("Unknown material setting {other}")),
     })
 }
@@ -444,6 +448,7 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "material": material,
                 "simulated": e.scene.particle_points.get(item.id).is_some(),
             });
+            row["melting"] = json!(c.melting);
             // Apart: one json! this long passes the macro's recursion limit.
             row["fillMesh"] = json!(c.fill_mesh);
             row["takeFrom"] = json!(c.take_from);

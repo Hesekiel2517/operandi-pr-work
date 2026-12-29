@@ -27,7 +27,7 @@ pub(super) fn id(a: &Args, name: &str) -> Result<Option<u64>> {
     }
 }
 
-fn is_none(a: &Args, name: &str) -> bool {
+pub(super) fn is_none(a: &Args, name: &str) -> bool {
     text(a, name).is_some_and(|s| s.eq_ignore_ascii_case("none"))
 }
 
@@ -88,7 +88,7 @@ pub(super) fn members(
     }
 }
 
-fn actor_id(e: &Editor, a: &Args) -> Result<u64> {
+pub(super) fn actor_id(e: &Editor, a: &Args) -> Result<u64> {
     e.scene.actor_or_current(id(a, "actor")?).map(|x| x.id)
 }
 
@@ -147,6 +147,8 @@ pub fn run_actor(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>
 /// The handler of every `operandi.action.*` line.
 pub fn run_action(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
     match name {
+        // Answered by `action_query`; it changes nothing.
+        super::action_query::NAME => {}
         "operandi.action.new" => {
             let transfer = flag(a, "transfer")?.unwrap_or(false);
             e.new_action(text(a, "name").unwrap_or("Action"), transfer)?;
@@ -188,6 +190,16 @@ pub fn run_action(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command
                 .ok_or("Give frames: a number")?;
             let by = animation::at_frames(e.scene.time.rate, frames);
             e.offset_action(action_id(e, a)?, by)?;
+        }
+        "operandi.action.move" => {
+            let by = a.get("by").and_then(|v| {
+                v.as_f64()
+                    .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+            });
+            let by = by
+                .filter(|b| b.fract() == 0.)
+                .ok_or("Give by: a whole number, negative to move up")?;
+            e.move_action(action_id(e, a)?, by as i64)?;
         }
         "operandi.action.autoFit" => {
             e.action_auto_fit = flag(a, "on")?.unwrap_or(!e.action_auto_fit);
@@ -306,6 +318,10 @@ pub fn query(e: &Editor) -> String {
             "layersOn": !a.layers_off,
             "activeLayer": a.active_layer,
             "soloLayer": a.solo,
+            "driven": a.driven.map(|d| json!({
+                "on": !d.off,
+                "drivers": e.scene.animation.drivers(a.id).map(|k| k.text()).collect::<Vec<_>>(),
+            })),
             // The lowest first.
             "layers": a.layers.iter().map(layer).collect::<Vec<_>>(),
         })
@@ -325,6 +341,8 @@ pub fn query(e: &Editor) -> String {
             "items": a.items,
             "channels": a.channels.iter().map(ChannelKey::text).collect::<Vec<_>>(),
             "active": a.active,
+            "drivenActionsOff": a.driving_off,
+            "onionSkin": a.onion,
             "actions": a.actions.iter().map(action).collect::<Vec<_>>(),
             "activePose": a.active_pose,
             "poses": a.poses.iter().map(pose).collect::<Vec<_>>(),
@@ -333,6 +351,7 @@ pub fn query(e: &Editor) -> String {
     json!({
         "current": actors.current,
         "autoFit": e.action_auto_fit,
+        "onionSkinView": e.onion_view,
         "actors": actors.list.iter().map(actor).collect::<Vec<_>>(),
     })
     .to_string()

@@ -229,6 +229,7 @@ impl Editor {
             self.settle_last_mesh(unadopted, &adopted, task_before, result.is_ok());
         }
         self.scene.note_last_mesh();
+        self.scene.note_kept_shown();
         result
     }
     fn dispatch_selected(

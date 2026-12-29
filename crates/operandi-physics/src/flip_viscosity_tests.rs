@@ -65,6 +65,7 @@ fn a_shear_wave_decays_at_the_implicit_rate() {
         solids: &solids,
         closed: [false, false, true, true, false, false],
         no_slip: true,
+        scale: None,
     };
     let wave = |j: f32| (std::f64::consts::PI * f64::from(j + 0.5) / (n + 1.0)).sin() as f32;
     let mut vel = faces(&d, |a, at| if a == 0 { wave(at[1]) } else { 0.0 });
@@ -109,6 +110,7 @@ fn rigid_motion_is_untouched() {
         solids: &solids,
         closed: [true; 6],
         no_slip: true,
+        scale: None,
     };
     // Spinning about y through the middle, and drifting in x.
     let (w, drift) = (3.0, 0.4);
@@ -162,6 +164,7 @@ fn the_operator_is_symmetric_with_bodies_and_air() {
             solids: &solids,
             closed: [true, false, true, true, false, true],
             no_slip,
+            scale: None,
         };
         let p = faces(&d, |a, at| {
             (at[0] * 1.3 + at[1] * 0.7 - at[2] + a as f32).sin()
@@ -206,6 +209,7 @@ fn the_compact_operator_matches_the_whole_grid() {
             solids: &solids,
             closed: [true, false, true, false, false, true],
             no_slip,
+            scale: None,
         };
         let p = faces(&d, |a, at| {
             (at[0] * 0.9 - at[1] * 1.4 + at[2] * 0.6 + a as f32).sin()

@@ -142,3 +142,46 @@ fn a_live_view_keeps_its_triangles_when_the_camera_moves() {
     assert!(near.meshes[0].triangles.0.len() > 1000);
     assert_eq!(near.meshes, far.meshes);
 }
+
+#[test]
+fn an_opted_in_renderer_gets_the_unmoved_mesh_and_material_once_for_all_copies() {
+    let (scene, meshes) = copies();
+    let settings = final_settings(&scene, 640, 480, view(), &[]);
+    let plain = undisplaced(&scene, &meshes);
+    let legacy = snapshot::snapshot(&scene, &meshes, &settings, &[]);
+    let prepared = snapshot::prepare_for_renderer(&scene, &meshes, &settings, &[], true);
+    let raw = snapshot::finish(prepared, &meshes);
+    assert!(raw.render.renderer_displacement);
+    assert!(!legacy.render.renderer_displacement);
+    assert_eq!(raw.instances, plain.instances);
+    assert_eq!(copies_sent(&raw), 2);
+    assert_eq!(raw.meshes, plain.meshes);
+    assert_ne!(raw.meshes, legacy.meshes);
+    assert_eq!(raw.materials, legacy.materials);
+    assert!(
+        raw.materials[0]
+            .materialx_text
+            .as_deref()
+            .unwrap()
+            .contains("displacement")
+    );
+}
+
+#[test]
+fn a_live_renderer_can_own_displacement_independently_of_the_scene_camera() {
+    let scene = relief_box();
+    let mut far = view();
+    far.position *= 50.;
+    let raw = |v| {
+        snapshot::live_for_renderer(&scene, v, 640, 480, true)
+            .unwrap()
+            .0
+    };
+    let near = raw(view());
+    assert!(near.render.renderer_displacement);
+    assert_eq!(near.meshes, raw(far).meshes);
+    assert_eq!(near.meshes[0].triangles.0.len(), 12);
+    let normal = snapshot::live(&scene, view(), 640, 480).unwrap().0;
+    assert!(!normal.render.renderer_displacement);
+    assert!(normal.meshes[0].triangles.0.len() > 1000);
+}

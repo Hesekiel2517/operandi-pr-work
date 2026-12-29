@@ -36,14 +36,13 @@ use crate::solver::SolvedFrame;
 use crate::stepper::Stepper;
 
 /// The most slices a frame is cut into: one per cloth substep at the
-/// cloth's default 20. A heap on a VBD hammock came to rest only at one
-/// slice a substep; at 4 it kept shaking at over 1 m/s.
+/// cloth's default 20, for XPBD and VBD cloth alike. A heap on a VBD
+/// hammock came to rest only at one slice a substep; at 4 it kept shaking
+/// at over 1 m/s. XPBD cloth had 4 while its load was what a push would
+/// hold up; laden with the material's own mass (`cloth_grains.rs`), the
+/// sand pushed the same stale sheet over a quarter frame, and a sheet
+/// dropped on resting sand was flung up and blew the bed apart.
 const MOST_SLICES: u32 = 20;
-/// The same for XPBD cloth. Under a load many times its points' mass it
-/// gives and shakes (`cloth_grains.rs`); with the load changing every
-/// substep that shaking grew until the hammock blew apart, at 4 slices
-/// (5 substeps each) it holds the heap.
-const MOST_XPBD_SLICES: u32 = 4;
 
 impl Stepper {
     /// Whether the cloth steps the frame in slices: with a material that
@@ -70,19 +69,36 @@ impl Stepper {
         let Some(cloths) = &self.cloths else {
             return;
         };
-        let count = cloths.slices((MOST_SLICES, MOST_XPBD_SLICES));
+        let count = cloths.slices(MOST_SLICES);
         let pressed = self.flips.as_ref().map(|f| f.take_cloth_push());
         if let (Some(cloths), Some(pressed)) = (&mut self.cloths, pressed) {
             // The liquid's push is for the whole frame: given once.
             cloths.push_by_liquid(pressed);
         }
+        // The particles step once a frame: their push is shared out
+        // evenly over the slices, so the sheet carries their weight
+        // through the whole frame (`particle_cloth.rs`, `cloth_grains.rs`).
+        let share = 1.0 / count.max(1) as f32;
+        let particle_pushes: Vec<_> = (self.particles.as_ref())
+            .map(|p| p.take_cloth_pushes())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(id, point, j)| (id, point, j.map(|v| v * share)))
+            .collect();
         // Where the bodies are at the start of each slice.
         let mut start = bodies_of(before, before.bodies.clone());
         for n in 0..count {
             if abort.asked() {
                 break;
             }
-            self.step_slice(solved, &mut start, (frame, Slice::nth(n, count)), abort);
+            let extra = particle_pushes.clone();
+            self.step_slice(
+                solved,
+                &mut start,
+                (frame, Slice::nth(n, count)),
+                extra,
+                abort,
+            );
             if let Some(cloths) = &mut self.cloths {
                 cloths.push_by_liquid(Vec::new());
             }
@@ -102,6 +118,7 @@ impl Stepper {
         solved: &mut SolvedFrame,
         before: &mut FrameState,
         (frame, slice): (i32, Slice),
+        extra: Vec<(crate::cloth::ClothId, u32, [f32; 3])>,
         abort: &Abort,
     ) {
         let material = self.material_takes_turns();
@@ -122,6 +139,13 @@ impl Stepper {
         let Some(cloths) = &mut self.cloths else {
             return;
         };
+        // The particles' share of their push for this slice, on top of
+        // the material's (or alone, when only cloth meets cloth).
+        if material {
+            cloths.add_grains(extra);
+        } else {
+            cloths.push_by_grains(extra);
+        }
         let movers = if cloths.pushes_bodies() {
             self.solver.movers()
         } else {
@@ -197,6 +221,7 @@ impl Stepper {
         }
         if let (Some(mpms), Some(cloths)) = (&self.mpms, &mut self.cloths) {
             cloths.push_by_grains(mpms.take_cloth_grains());
+            cloths.weigh_by_grains(mpms.take_cloth_grain_masses(), mpms.take_cloth_grain_flow());
         }
         pushes
     }

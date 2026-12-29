@@ -107,6 +107,7 @@ pub(crate) struct PreviewState {
     applied_serial: u64,
     last_scene: Option<operandi_core::Scene>,
     last_check: Option<Instant>,
+    checked_revision: u64,
     /// A final render paused the preview; resume it when that ends.
     pub(crate) held_for_final: bool,
     /// Shift+wheel image zoom (picture pixels to screen pixels), `None` =
@@ -154,6 +155,7 @@ impl Default for PreviewState {
             applied_serial: 0,
             last_scene: None,
             last_check: None,
+            checked_revision: 0,
             held_for_final: false,
             image_zoom: None,
             image_pan: Vec2::ZERO,
@@ -862,6 +864,7 @@ impl Operandi {
                 .is_none_or(|t| now.duration_since(t) >= SCENE_CHECK)
         {
             self.preview.last_check = Some(now);
+            self.preview.checked_revision = self.editor.revision;
             let changed = self
                 .preview
                 .last_scene
@@ -873,6 +876,12 @@ impl Operandi {
                 }
                 self.preview.last_scene = Some(self.editor.scene.clone());
             }
+        }
+        // A finished Preview stops polling. An edit inside SCENE_CHECK
+        // still needs a frame after the throttle expires, even if the
+        // pointer stops and there are no more events.
+        if self.preview.checked_revision != self.editor.revision && !self.paint_stroke_running() {
+            ctx.request_repaint_after(SCENE_CHECK);
         }
         // Start over when the wanted render differs, once it has settled.
         if self.preview.request.is_some()
@@ -1908,6 +1917,27 @@ mod tests {
         assert!(!a.preview.open && !a.preview.has_picture());
         a.open_preview();
         assert_eq!(a.preview.status(), Status::Paused);
+    }
+
+    #[test]
+    fn a_throttled_edit_gets_another_scene_check_when_idle() {
+        let (mut a, ctx) = app();
+        a.open_preview();
+        a.poll_preview(&ctx);
+        let ctx = egui::Context::default();
+        for _ in 0..3 {
+            let _ = ctx.run(Default::default(), |_| {});
+        }
+        assert!(!ctx.has_requested_repaint());
+        let old = a.preview.checked_revision;
+        a.editor.revision = old.wrapping_add(1);
+        a.preview.last_check = Some(Instant::now());
+        a.poll_preview(&ctx);
+        assert_eq!(a.preview.checked_revision, old);
+        assert!(ctx.has_requested_repaint());
+        a.preview.last_check = Some(Instant::now() - SCENE_CHECK);
+        a.poll_preview(&ctx);
+        assert_eq!(a.preview.checked_revision, a.editor.revision);
     }
 
     #[test]

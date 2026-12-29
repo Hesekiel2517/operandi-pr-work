@@ -38,9 +38,18 @@ const CREST_SALT: u64 = 0x63e5_7a11_0f0a_3c21;
 /// removes when it stops the slip outright (2/7: linear and turning
 /// share it, with I = 2/5 m r²).
 const ROLL_SHARE: f32 = 2.0 / 7.0;
+/// Rolling resistance as a share of Friction: a rolling ball loses this
+/// much of its speed per unit of pressing speed, so it comes to rest
+/// instead of rolling on for ever (at Friction 0.5, a ball rolling at
+/// 1 m/s on level ground stops after about half a metre).
+const ROLL_RESIST: f32 = 0.2;
 
+#[path = "particle_cloth.rs"]
+mod cloth;
 #[path = "particle_couple.rs"]
 mod couple;
+#[path = "particle_rope.rs"]
+mod rope;
 use couple::Reaction;
 
 /// The graphics card's frame step (stage 7).
@@ -88,6 +97,19 @@ pub(crate) struct ParticleWorld {
     /// The dynamic bodies in id order, as `FrameState::body_values` has
     /// them (emitters that emit from bodies read them).
     dynamic_bodies: Vec<BodyId>,
+    /// The cloths particles meet (`particle_cloth.rs`), where the frame
+    /// before left them, and what the particles did to them this frame
+    /// (per sheet, point and impulse).
+    sheets: Vec<crate::flip_cloth::ClothSheet>,
+    cloths: Vec<crate::cloth::ClothFrame>,
+    cloth_pushes: std::sync::Mutex<Vec<(u32, u32, Vector)>>,
+    /// The largest Thickness of those cloths: particles keep it off them.
+    cloth_thickness: f32,
+    /// The ropes particles meet (`particle_rope.rs`), each rope's
+    /// Thickness, and what the particles did to them this frame.
+    strands: Vec<crate::cloth_strands::Strand>,
+    rope_thickness: Vec<(crate::cloth::ClothId, f32)>,
+    rope_pushes: std::sync::Mutex<Vec<(crate::cloth::ClothId, u32, Vector)>>,
     /// The graphics card, when the solver computes there (stage 7).
     #[cfg(feature = "gpu")]
     gpu: Option<std::sync::Arc<crate::particle_gpu::Gpu>>,
@@ -182,6 +204,8 @@ impl ParticleWorld {
         let floats = Floats::new(setup)?;
         let s = &setup.settings;
         let forces = ForceField::new(&setup.forces, &[], &Clock::new(s));
+        let (sheets, cloth_thickness) = cloth::sheets_of(&setup.cloths);
+        let (strands, rope_thickness) = rope::strands_of(&setup.cloths);
         #[cfg(feature = "gpu")]
         let (gpu, on_gpu) = {
             let gpu = (s.compute == crate::setup::Compute::Gpu)
@@ -201,6 +225,7 @@ impl ParticleWorld {
                         && !sys.keep_apart
                         && !sys.drag_by_size
                         && !(sys.push_bodies && sys.collide)
+                        && !(sys.collide && !(sheets.is_empty() && strands.is_empty()))
                         && !(setup.rules.iter())
                             .any(|r| r.target == crate::rules::RuleTarget::Particles(sys.id))
                         && (!sys.collide || colliders.iter().all(|c| c.gpu.is_some()))
@@ -225,6 +250,13 @@ impl ParticleWorld {
             clock: Clock::new(s),
             substeps: s.substeps.max(1),
             dynamic_bodies,
+            sheets,
+            cloths: Vec::new(),
+            cloth_pushes: Default::default(),
+            cloth_thickness,
+            strands,
+            rope_thickness,
+            rope_pushes: Default::default(),
             #[cfg(feature = "gpu")]
             gpu,
             #[cfg(feature = "gpu")]
@@ -312,6 +344,8 @@ impl ParticleWorld {
                 continue;
             }
             let cap = system.max_particles as usize;
+            let walls = self.cloth_walls(system, p);
+            let ropes = self.rope_pieces(system, p);
             for k in 0..self.substeps {
                 if abort.asked() {
                     return pushes;
@@ -329,7 +363,7 @@ impl ParticleWorld {
                 if system.keep_apart {
                     // Apart first: a hold sets the speed it needs, which
                     // Keep Apart's moves mustn't change after it.
-                    keep_apart(system, p, h);
+                    keep_apart(system, p);
                     crate::particle_cohesion::cohere(system, p, h);
                 }
                 if system.collide && afloat.is_empty() {
@@ -337,6 +371,12 @@ impl ParticleWorld {
                     let keep = self.collide(system, p, &colliders[k as usize], ways, None);
                     self.stick_to_bodies(system, p, &colliders[k as usize], h);
                     self.keep_off_walls(p, &colliders[k as usize], starts.as_deref());
+                    if let (Some(walls), Some(from)) = (&walls, &starts) {
+                        self.meet_cloth(system, p, from, (walls, h));
+                    }
+                    if let Some(ropes) = &ropes {
+                        self.meet_ropes(system, p, ropes);
+                    }
                     retain(p, keep);
                 } else if system.collide {
                     // With bodies carried, every body where this substep
@@ -352,6 +392,12 @@ impl ParticleWorld {
                     reaction.hand_over(&mut afloat, h, &masses, p);
                     self.stick_to_bodies(system, p, &posed, h);
                     self.keep_off_walls(p, &posed, starts.as_deref());
+                    if let (Some(walls), Some(from)) = (&walls, &starts) {
+                        self.meet_cloth(system, p, from, (walls, h));
+                    }
+                    if let Some(ropes) = &ropes {
+                        self.meet_ropes(system, p, ropes);
+                    }
                     retain(p, keep);
                 }
                 age(p, h);
@@ -790,15 +836,24 @@ impl ParticleWorld {
                     let slip = tangent + w.cross(touch);
                     let slip = slip - normal * slip.dot(normal);
                     let slip_len = slip.length();
-                    if slip_len > f32::EPSILON {
+                    let (tangent, w) = if slip_len > f32::EPSILON {
                         let j = (slip_len * ROLL_SHARE).min(most);
                         let dir = slip / slip_len;
                         let w = w + touch.cross(-dir * j) * (2.5 / (radius * radius));
-                        p.spins[i] = [w.x, w.y, w.z];
-                        tangent - dir * j
+                        (tangent - dir * j, w)
                     } else {
-                        tangent
-                    }
+                        (tangent, w)
+                    };
+                    // Rolling resistance slows the roll and the turn alike.
+                    let t_len = tangent.length();
+                    let keep = if t_len > f32::EPSILON {
+                        (t_len - (ROLL_RESIST * most).min(t_len)) / t_len
+                    } else {
+                        1.0
+                    };
+                    let w = w * keep;
+                    p.spins[i] = [w.x, w.y, w.z];
+                    tangent * keep
                 } else {
                     let t_len = tangent.length();
                     if t_len > f32::EPSILON {
@@ -962,6 +1017,10 @@ fn ride(p: &mut ParticleFrame, i: usize, colliders: &[(usize, RPose, Vector, Vec
     if stuck <= 0.0 {
         return false;
     }
+    if stuck >= cloth::ON_CLOTH {
+        // It rides a cloth (`particle_cloth.rs`).
+        return true;
+    }
     let ci = stuck as usize - 1;
     let on = colliders.iter().find(|c| c.0 == ci);
     let (Some((_, pose, lin, ang)), true) = (on, p.values.value(STICK, i) >= 1.0) else {
@@ -1032,16 +1091,14 @@ fn drag_rate(s: &ParticleSystemDesc, size: f32) -> f32 {
 
 /// Passes of [`keep_apart`] per substep.
 const APART_PASSES: usize = 4;
-/// Share of a keep-apart move that becomes velocity.
-const APART_SPEED: f32 = 0.2;
-
 /// Pushes every two particles closer than their radii apart, half each,
 /// or all of it onto one when the other is held (sleep, stuck). A
 /// particle's pushes are averaged (so a crowd on one spot doesn't fly
-/// apart), and the move joins its velocity up to `APART_SPEED` of it per
-/// substep, so a heap settles instead of springing back. Neighbours are
-/// found through a grid of the largest diameter.
-fn keep_apart(s: &ParticleSystemDesc, p: &mut ParticleFrame, h: f32) {
+/// apart). The moves don't become speed: two that come together lose the
+/// speed with which they close (a heap settles instead of springing
+/// back), and particles born on one spot part without being thrown off.
+/// Neighbours are found through a grid of the largest diameter.
+fn keep_apart(s: &ParticleSystemDesc, p: &mut ParticleFrame) {
     let n = p.len();
     if n < 2 || s.radius <= 0.0 {
         return;
@@ -1064,6 +1121,7 @@ fn keep_apart(s: &ParticleSystemDesc, p: &mut ParticleFrame, h: f32) {
             grid.entry(key(*q)).or_default().push(i);
         }
         let mut moves = vec![[0.0f32; 3]; n];
+        let mut stops = vec![[0.0f32; 3]; n];
         let mut count = vec![0u32; n];
         for i in 0..n {
             let [cx, cy, cz] = key(p.positions[i]);
@@ -1089,6 +1147,10 @@ fn keep_apart(s: &ParticleSystemDesc, p: &mut ParticleFrame, h: f32) {
                     let push = (want - d) / (free[i] + free[j]);
                     moves[i] = sub(moves[i], scale(dir, push * free[i]));
                     moves[j] = add(moves[j], scale(dir, push * free[j]));
+                    let closing = dot(sub(p.velocities[j], p.velocities[i]), dir).min(0.0);
+                    let stop = closing / (free[i] + free[j]);
+                    stops[i] = add(stops[i], scale(dir, stop * free[i]));
+                    stops[j] = sub(stops[j], scale(dir, stop * free[j]));
                     count[i] += 1;
                     count[j] += 1;
                 }
@@ -1098,9 +1160,9 @@ fn keep_apart(s: &ParticleSystemDesc, p: &mut ParticleFrame, h: f32) {
             if count[i] == 0 {
                 continue;
             }
-            let m = scale(moves[i], 1.0 / count[i] as f32);
-            p.positions[i] = add(p.positions[i], m);
-            p.velocities[i] = add(p.velocities[i], scale(m, APART_SPEED / h));
+            let share = 1.0 / count[i] as f32;
+            p.positions[i] = add(p.positions[i], scale(moves[i], share));
+            p.velocities[i] = add(p.velocities[i], scale(stops[i], share));
         }
     }
 }
