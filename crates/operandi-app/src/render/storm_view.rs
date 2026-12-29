@@ -592,7 +592,10 @@ impl Operandi {
                 v.jobs = None;
             }
         }
-        if let Some(scene) = scene {
+        if let Some(mut scene) = scene {
+            // Snapshots read the selected renderer's settings. Select the
+            // live kit on this evaluated copy only, before comparing it.
+            scene.render.renderer.clone_from(&v.renderer.id);
             v.last_check = Some(now);
             let changed = v
                 .last_scene
