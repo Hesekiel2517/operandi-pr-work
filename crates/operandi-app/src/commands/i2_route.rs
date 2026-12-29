@@ -1,20 +1,10 @@
 //! Thin native-handle adapter. The domain command owns topology/history; this
 //! only establishes a fresh, revision-checked capture after a successful Begin.
 use operandi_core::*;
-pub(crate) fn capture(
-    editor: &mut Editor,
-    axis: usize,
-    unmodified: bool,
-) -> Result<(Parameters, Option<ExtrudeStageTicket>)> {
-    let live = editor.session.live.as_ref().ok_or("No live handle owner")?;
-    if live.tool == Tool::Extrude
-        && axis == 2
-        && unmodified
-        && !live.applied
-        && editor.i2_begin_source_supported()
-    {
-        editor.dispatch(Command::BeginExtrude)?;
-    }
+/// What a press starts its drag from: the live tool's values, and the
+/// ticket of the Extrude stage it moves when one is running. It changes
+/// nothing, so a click without a drag leaves the mesh alone (UIC-77).
+pub(crate) fn capture(editor: &mut Editor) -> Result<(Parameters, Option<ExtrudeStageTicket>)> {
     let params = editor
         .session
         .live
@@ -28,6 +18,16 @@ pub(crate) fn capture(
         None
     };
     Ok((params, ticket))
+}
+/// The first movement of a drag on an Extrude that has made nothing yet:
+/// begins its stage (when the source supports one), then captures it.
+pub(crate) fn begin_and_capture(
+    editor: &mut Editor,
+) -> Result<(Parameters, Option<ExtrudeStageTicket>)> {
+    if editor.i2_begin_source_supported() {
+        editor.dispatch(Command::BeginExtrude)?;
+    }
+    capture(editor)
 }
 /// The production publication boundary for captured I2 movement. A UI
 /// precheck alone cannot authorize publication after history/capture changes.
@@ -62,7 +62,7 @@ mod tests {
     #[test]
     fn i2_route_reset_before_capture_and_recapture_current_displacement() {
         let mut e = editor();
-        let (p, t) = capture(&mut e, 2, true).unwrap();
+        let (p, t) = begin_and_capture(&mut e).unwrap();
         assert_eq!(p.extent, DVec3::ZERO);
         assert_eq!(e.scene.items[0].mesh.vertices.len(), 12);
         e.dispatch_extrude_stage(
@@ -73,18 +73,18 @@ mod tests {
             }),
         )
         .unwrap();
-        let (p, t) = capture(&mut e, 2, true).unwrap();
+        let (p, t) = begin_and_capture(&mut e).unwrap();
         assert_eq!(p.extent, DVec3::Z * 0.5);
         let old = t.unwrap();
         e.dispatch(Command::Undo).unwrap();
         assert!(e.dispatch_extrude_stage(old, Command::Preview(p)).is_err());
         // Every axis handle (and a free drag) may move an active stage.
-        assert!(capture(&mut e, 0, true).is_ok());
+        assert!(capture(&mut e).is_ok());
     }
     #[test]
     fn i2_route_legacy_axis_does_not_begin() {
         let mut e = editor();
-        let (p, t) = capture(&mut e, 0, true).unwrap();
+        let (p, t) = capture(&mut e).unwrap();
         assert_eq!(p.extent, DVec3::Z * 0.5);
         assert!(t.is_none());
         assert!(e.i2.selected.is_none());
@@ -112,7 +112,7 @@ mod app_boundary_tests {
     #[test]
     fn i2_route_numeric_field_error_history_buffers_and_failed_save() {
         let mut a = app();
-        capture(&mut a.editor, 2, true).unwrap();
+        begin_and_capture(&mut a.editor).unwrap();
         a.fields.insert("extent2".into(), "250 mm".into());
         assert!(a.confirm_fields());
         assert_eq!(
@@ -182,7 +182,7 @@ mod app_boundary_tests {
         let mut p = a.editor.session.live.as_ref().unwrap().params.clone();
         p.extrude_sides = 3;
         a.run(Command::ConfigureExtrude(p));
-        let (_, ticket) = capture(&mut a.editor, 2, true).unwrap();
+        let (_, ticket) = begin_and_capture(&mut a.editor).unwrap();
         assert!(ticket.is_none());
         assert!(a.editor.i2.selected.is_none());
     }
@@ -220,8 +220,8 @@ mod event_tests {
         theme::install(&ctx);
         let size = vec2(1440., 900.);
         draw(&mut a, &ctx, size, vec![]);
-        // No gizmo until the first viewport click begins the extrusion.
-        assert!(a.handles(a.viewport_rect).is_empty());
+        // UIC-77: the gizmo shows at once and a click changes nothing.
+        assert!(!a.handles(a.viewport_rect).is_empty());
         let click = a.viewport_rect.left_top() + vec2(30., 60.);
         draw(
             &mut a,
@@ -232,6 +232,9 @@ mod event_tests {
                 pointer(click, false, Modifiers::NONE),
             ],
         );
+        assert_eq!(a.editor.scene, fixed("G0"), "{}", a.status);
+        a.run(Command::BeginExtrude);
+        draw(&mut a, &ctx, size, vec![]);
         assert_eq!(a.editor.scene, fixed("G1"), "{}", a.status);
         let start = a
             .handles(a.viewport_rect)
@@ -362,7 +365,7 @@ mod review_tests {
         a
     }
     fn park(a: &mut Operandi) {
-        capture(&mut a.editor, 2, true).unwrap();
+        begin_and_capture(&mut a.editor).unwrap();
         let mut p = a.editor.session.live.as_ref().unwrap().params.clone();
         p.extent = DVec3::Z * 0.5;
         a.run(Command::ConfigureExtrude(p));
@@ -423,7 +426,7 @@ mod review_tests {
                 a.editor.identities.next_id().unwrap(),
                 a.editor.i2.serial.next().unwrap(),
             );
-            let (p, t) = capture(&mut a.editor, 2, true).unwrap_or_else(|e| panic!("{kind}: {e}"));
+            let (p, t) = begin_and_capture(&mut a.editor).unwrap_or_else(|e| panic!("{kind}: {e}"));
             assert!(t.is_none(), "{kind}");
             assert!(a.editor == before, "{kind}");
             assert_eq!(
@@ -469,7 +472,7 @@ mod review_tests {
             }
         }
         let mut a = app();
-        let (_, t) = capture(&mut a.editor, 2, true).unwrap();
+        let (_, t) = begin_and_capture(&mut a.editor).unwrap();
         assert!(t.is_some());
         assert_eq!(a.editor.scene.items[0].mesh.vertices.len(), 12);
         assert!(a.editor.i2_active());
@@ -479,7 +482,7 @@ mod review_tests {
         let mut a = app();
         a.editor.identities.request = u64::MAX;
         let before = a.editor.clone();
-        assert!(capture(&mut a.editor, 2, true).is_err());
+        assert!(begin_and_capture(&mut a.editor).is_err());
         assert!(a.editor == before);
         assert!(a.editor.i2.selected.is_none());
     }
@@ -528,7 +531,7 @@ mod review_tests {
         a.run(Command::SelectPolygonSet("bottom".into()));
         a.run(Command::SelectPolygonSet("top".into()));
         a.run(Command::Activate(Tool::Extrude));
-        capture(&mut a.editor, 2, true).unwrap();
+        begin_and_capture(&mut a.editor).unwrap();
         a.run(Command::Undo);
         a.run(Command::Undo);
         a.run(Command::ActionContext(ActionContext {
@@ -572,7 +575,7 @@ mod review_tests {
             "other_owner",
         ] {
             let mut a = app();
-            let (p, t) = capture(&mut a.editor, 2, true).unwrap();
+            let (p, t) = begin_and_capture(&mut a.editor).unwrap();
             let mut t = t.unwrap();
             let mut movement = p;
             movement.extent = DVec3::Z * 0.5;
@@ -602,7 +605,7 @@ mod review_tests {
             assert_eq!(a.editor.i2.serial.next().unwrap(), serial, "{kind}");
         }
         let mut a = app();
-        let (mut p, t) = capture(&mut a.editor, 2, true).unwrap();
+        let (mut p, t) = begin_and_capture(&mut a.editor).unwrap();
         p.extent = DVec3::Z * 0.25;
         move_captured(&mut a.editor, t.unwrap(), p).unwrap();
         assert_eq!(a.editor.i2.selected.as_ref().unwrap().cursor, 2);
@@ -617,7 +620,7 @@ mod review_tests {
     fn rf07_actual_viewport_boundary_refuses_stale_capture_without_clearing_draft() {
         for phase in ["old", "foreign", "undo", "resume", "other_owner"] {
             let mut a = app();
-            let (base, t) = capture(&mut a.editor, 2, true).unwrap();
+            let (base, t) = begin_and_capture(&mut a.editor).unwrap();
             let mut t = t.unwrap();
             match phase {
                 "old" => {
@@ -659,7 +662,7 @@ mod review_tests {
             Some("existing preview error".into());
         let before = a.editor.clone();
         let bank = format!("{:?}", a.editor.identities);
-        assert!(capture(&mut a.editor, 2, true).is_err());
+        assert!(begin_and_capture(&mut a.editor).is_err());
         assert!(a.editor == before);
         assert_eq!(format!("{:?}", a.editor.identities), bank);
     }
@@ -701,7 +704,7 @@ mod review_tests {
     fn stab03a_empty_history_success_releases_capture_without_clearing_idle_buffers() {
         for command in [Command::Undo, Command::Redo, Command::Cancel] {
             let mut a = app();
-            let (_, ticket) = capture(&mut a.editor, 2, true).unwrap();
+            let (_, ticket) = begin_and_capture(&mut a.editor).unwrap();
             a.run(Command::Cancel);
             a.run(Command::Drop);
             assert!(a.editor.history.undo.is_empty() && a.editor.history.redo.is_empty());
@@ -733,7 +736,7 @@ mod review_tests {
     #[test]
     fn stab03a_confirmation_and_requested_refusal_remain_separate() {
         let mut a = app();
-        let (_, ticket) = capture(&mut a.editor, 2, true).unwrap();
+        let (_, ticket) = begin_and_capture(&mut a.editor).unwrap();
         a.run(Command::Drop);
         a.run(Command::Activate(Tool::Move));
         a.navigation = Some(outcome_test_navigation());

@@ -175,3 +175,41 @@ fn a_kit_hears_when_state_it_can_only_ask_for_changes() {
     a.kit_listens("hears_kit", &["item_added".into()]).unwrap();
     assert!(a.kit_pythons.changes.states.is_empty());
 }
+
+#[test]
+fn a_kit_hears_which_render_rows_changed() {
+    let _turns = kit_table_and_python_turns();
+    let mut a = app("hears-render");
+    heard(&mut a, "heard");
+    let told = |a: &mut Operandi| -> Vec<Value> {
+        let mut events = heard(a, "heard");
+        events.retain(|e| e["kind"] == "render_settings_changed");
+        events
+    };
+    let event = |cause: &str, what: Value, renderer: &str, settings: Value| json!({"kind": "render_settings_changed", "cause": cause, "what": what, "renderer": renderer, "settings": settings});
+
+    a.execute("operandi.render.renderer name:moon.fast");
+    let picked = |cause, renderer| event(cause, json!(["renderer"]), renderer, json!({}));
+    assert_eq!(told(&mut a), [picked("edit", "moon.fast")]);
+
+    // Straight into the scene: no kit with that renderer is installed.
+    let mut s = a.editor.scene.render.clone();
+    let value = operandi_core::kit_render::SettingValue::Int(9);
+    let of_kit = s.renderer_settings.entry("moon.fast".into()).or_default();
+    of_kit.insert("size".into(), value);
+    a.run(Command::SetRenderSettings(s.clone()));
+    let size = json!({"moon.fast": ["size"]});
+    let changed = |cause| event(cause, json!(["settings"]), "moon.fast", size.clone());
+    assert_eq!(told(&mut a), [changed("edit")]);
+    a.execute("app.undo");
+    assert_eq!(told(&mut a), [changed("undo")]);
+
+    let mut s = a.editor.scene.render.clone();
+    s.samples += 1;
+    a.run(Command::SetRenderSettings(s));
+    let shared = event("edit", json!(["shared"]), "moon.fast", json!({}));
+    assert_eq!(told(&mut a), [shared]);
+    // Nothing on the Render item: not told.
+    a.execute("mesh.new");
+    assert_eq!(told(&mut a), Vec::<Value>::new());
+}

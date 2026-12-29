@@ -1,0 +1,108 @@
+# A renderer that runs a command of its kit instead of a helper program:
+# the way in for a renderer that only its own program or API can drive
+# (docs/guide/src/kits/renderers.md, "Render with a command").
+#   operandi.kit.install path:{examples/kits/dot_render}
+#   operandi.kit.enable id:dot_render
+# Then pick Dots as the Render item's Renderer and press F9.
+
+[kit]
+id = "dot_render"
+name = "Dot Render (example)"
+version = "1.1.0"
+api_version = 3
+licence = "GPL-3.0-or-later"
+authors = ["The Operandi contributors"]
+description = "Example renderer kit without a helper program: draws every point of the scene as a dot, in Python. A template for kits that drive another renderer."
+homepage = "https://github.com/operandi3d/operandi/tree/main/examples/kits/dot_render"
+
+[python]
+
+[[python.command]]
+name = "renderFrame"
+label = "Render Frame"
+description = "Renders the frame Operandi asks for (F9 and Render Range run it)."
+args = ["job"]
+
+[[python.command]]
+name = "readPalette"
+label = "Read Palette"
+description = "Reads the palette file again and lists its colors in Dot Color."
+
+[[python.command]]
+name = "defaults"
+label = "Dots Defaults"
+description = "Puts every setting of Dots back to its default."
+
+[[renderer]]
+name = "dots"
+label = "Dots"
+command = "renderFrame"
+# It reads the scene with job.scene_snapshot(), so Operandi needn't write
+# the render snapshot's files.
+snapshot = "none"
+timeout_seconds = 600
+# Dots takes no samples, so the Render item greys that row out.
+ignores = ["samples"]
+
+[[renderer.setting]]
+key = "size"
+label = "Dot Size"
+type = "int"
+default = 3
+min = 1
+max = 50
+unit = "px"
+
+[[renderer.setting]]
+key = "look"
+label = "Look"
+type = "string"
+default = "plain"
+choices = [
+    { value = "plain", label = "Plain" },
+    { value = "depth", label = "Fade with Distance" },
+]
+
+[[renderer.setting]]
+key = "fade"
+label = "Fade Distance"
+type = "float"
+default = 10.0
+min = 0.1
+unit = "distance"
+enabled_by = { key = "look", is = ["depth"] }
+
+# A file, with a Browse… button.
+[[renderer.setting]]
+key = "palette"
+label = "Palette"
+type = "string"
+default = ""
+section = "Color"
+file = true
+extensions = ["txt"]
+hint = "A text file with a color on each line: its name, then red, green and blue from 0 to 1"
+
+# Its choices are the palette's colors: the kit names them once it has read
+# the file.
+[[renderer.setting]]
+key = "color"
+label = "Dot Color"
+type = "string"
+default = ""
+section = "Color"
+choices = [{ value = "", label = "White" }]
+choices_change = true
+
+# Buttons come under the rows of their section.
+[[renderer.button]]
+label = "Read Palette Again"
+command = "dot_render.readPalette"
+section = "Color"
+enabled_by = "palette"
+hint = "Read the palette file again after changing it"
+
+[[renderer.button]]
+label = "Dots Defaults"
+command = "dot_render.defaults"
+hint = "Put every setting of Dots back to its default"

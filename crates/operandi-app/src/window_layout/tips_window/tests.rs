@@ -276,6 +276,26 @@ fn keys_are_the_users_own() {
     );
 }
 
+/// After "Use Space for Modes" Drop has no key: the tip about holding it
+/// is left out, and the next one shows instead.
+#[test]
+fn a_tip_about_a_key_you_have_not_set_is_left_out() {
+    let mut a = box_app();
+    a.bindings.insert("Drop".into(), String::new());
+    let id = |a: &Operandi| Tip::all()[a.tips.open.as_ref().unwrap().page()].id.clone();
+    let seen = Tips {
+        last_tip: "10-space-does-two-jobs".into(),
+        ..seen_all("")
+    };
+    seen.save(&a.environment.paths().tips()).unwrap();
+    let t = Test::launch(a);
+    assert_eq!(id(&t.a), "17-analysis-button");
+    assert_eq!(
+        t.a.tips.open.as_ref().unwrap().pages.len(),
+        Tip::all().len() - 1
+    );
+}
+
 /// The check on every tip that ships.
 #[test]
 fn every_tip_is_fit_to_ship() {
@@ -300,7 +320,12 @@ fn every_tip_is_fit_to_ship() {
             assert!(!names.iter().any(|n| n == word), "{} names {word}", tip.id);
         }
         // Every key it mentions is an Input Map action.
-        for action in tip.keys.iter().map(|k| &k.action) {
+        for action in tip
+            .keys
+            .iter()
+            .filter(|k| k.fixed.is_none())
+            .map(|k| &k.action)
+        {
             assert!(t.a.bindings.contains_key(action), "{}: {action}", tip.id);
         }
         with_keys(&words_as_written(tip), |action| {

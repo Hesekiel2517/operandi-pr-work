@@ -9,9 +9,7 @@ impl Operandi {
         let node = node.clone();
         // A texture layer's Properties have two tabs, in the panel's
         // vertical strip (UIC-100, #140; `property_tabs`).
-        if matches!(node.kind, NodeKind::Texture(_))
-            && self.shading.layer_tab == LayerTab::TextureLocator
-        {
+        if matches!(node.kind, NodeKind::Texture(_)) && self.properties_tab == LOCATOR_TAB {
             self.texture_locator_properties(ui, &node, nodes);
             return;
         }
@@ -48,6 +46,10 @@ impl Operandi {
 
     /// The Name row: typed into a draft, stored on Enter or focus loss.
     fn layer_name_row(&mut self, ui: &mut Ui, node: &Node, edited: &mut Node) {
+        // Several tabs on show: once, on the first of them (PT-10).
+        if self.property_pages.shared_rows_elsewhere {
+            return;
+        }
         crate::option_row::field_row(ui, "Name", |ui| {
             if self
                 .shading

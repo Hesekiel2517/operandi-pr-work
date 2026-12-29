@@ -225,6 +225,11 @@ pub(crate) fn panel_form(p: &KitPanel) -> (Vec<form::Row>, form::Values) {
     (sections.into_iter().flat_map(|s| s.rows).collect(), values)
 }
 
+/// Where kit panel `id`'s folded sections are kept.
+pub(crate) fn memory_key(id: &str) -> String {
+    format!("Kit Panel: {id}")
+}
+
 /// A kit panel's rows in its sections: the status line and the values and
 /// buttons with no section first (no bar), then each named section in the
 /// panel's `sections` order (or the order the kit first names them), its
@@ -575,7 +580,7 @@ impl Operandi {
         tabs: &[form::panel::Tab],
         values: &mut form::Values,
     ) -> Vec<String> {
-        let memory_key = format!("Kit Panel: {id}");
+        let memory_key = memory_key(id);
         let mut state = self.dialog_memory.panel(&memory_key);
         let changes = form::panel::show(ui, id, tabs, &mut state, values, &Default::default());
         self.text_editors.extend(changes.text_ids.iter().copied());

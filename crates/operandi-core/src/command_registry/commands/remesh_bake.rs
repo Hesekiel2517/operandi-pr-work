@@ -291,6 +291,11 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "boolean",
                 "Add the drivers' child meshes; default false.",
             ),
+            jopt(
+                "closeHoles",
+                "boolean",
+                "Where a mesh isn't a closed solid: join its points, drop doubled polygons, turn flipped ones and close its holes, then cut. The drivers stay untouched. Default false.",
+            ),
         ],
         )
         .args(&[
@@ -298,6 +303,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             opt("cutmesh", ArgType::Choice(&["background", "lastSelected", "item"]), N, Some("background")),
             opt("item", TEXT, N, None),
             opt("children", BOOL, N, Some("false")),
+            opt("closeHoles", BOOL, N, Some("false")),
         ])
         .undo()
         .example("poly.boolean mode:subtract"),

@@ -82,6 +82,9 @@ impl Operandi {
 
     /// MLE-11: the Name row, greyed; "(mixed)" when the names differ.
     fn multi_name_row(&mut self, ui: &mut Ui, nodes: &[Node]) {
+        if self.property_pages.shared_rows_elsewhere {
+            return;
+        }
         let first = nodes.first().map_or("", |n| n.name.as_str());
         let mut shown = if nodes.iter().all(|n| n.name == first) {
             first.to_owned()
