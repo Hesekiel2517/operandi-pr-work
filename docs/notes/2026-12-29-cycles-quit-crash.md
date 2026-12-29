@@ -12,7 +12,7 @@
   render thread took `g_shaderCacheMutex` (`metal-kernel-cache-threads.patch`,
   #2695) after the exit had destroyed it, which throws on macOS. Three fixes:
   `quit.rs` cancels the renders and waits up to 5 s before the app leaves
-  (`files/leave_now.rs` ends the process if one won't stop); that lock is
+  (`graphics/leave_now.rs` ends the process if one won't stop); that lock is
   never destroyed; `render-thread-errors.patch` turns anything thrown on
   Cycles' render thread into the render's error.
 - **Rerun `scripts/build-cycles.sh`** (ABI 54). The script now also takes a

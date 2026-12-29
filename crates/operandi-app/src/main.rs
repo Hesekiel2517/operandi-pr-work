@@ -4110,7 +4110,7 @@ impl eframe::App for Operandi {
         // (update_install.rs); everything above is saved by now.
         self.install_update_on_exit();
         files::out_of_memory::disarm();
-        files::leave_now::after_renders_stop();
+        graphics::leave_now::after_renders_stop();
     }
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
         self.input_preferences.options.adjust_input(input);
