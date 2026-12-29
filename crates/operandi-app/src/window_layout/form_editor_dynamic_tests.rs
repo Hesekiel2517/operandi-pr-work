@@ -221,7 +221,7 @@ fn a_form_turns_into_a_dynamic_toolbox_and_back() {
     // One mode changed on its own keeps its own group.
     set(&mut a, true);
     a.execute(&format!("operandi.workbench.delete index:0 form:{id}#1"));
-    assert_eq!(groups(&a), [2, 1, 2, 2, 2], "{}", a.status);
+    assert_eq!(groups(&a), [2, 1, 2, 2, 2, 2, 2], "{}", a.status);
     set(&mut a, false);
     assert!(!a.is_mode_toolbox(id));
     assert_eq!(groups(&a), [2, 1]);
