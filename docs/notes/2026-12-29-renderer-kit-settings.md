@@ -18,6 +18,8 @@
 - Rows grey out rather than hide (UIC-92, UIC-117). The tab strip scrolls
   (UIC-102). No scene file change: a choice is saved as its value.
 - The example kit `snapshot_preview` lists three settings that use them.
+  It is now 1.1.0 and asks its helper, so its entry in
+  `fixtures/kit-corpus/report.txt` changed; no other kit's did.
 - Tests: `kit_renderer_setting_hints.rs` (core),
   `renderer_settings_ui_tests.rs` (app), and the example kit's render test
   (`the_example_kit_renders_a_cube`, by hand).
