@@ -28,7 +28,8 @@
 //! result sets, and no progress bar or Esc cancel (BOOL-22) yet.
 use crate::boolean_smoothing::{Kinds, command_kinds, set_kinds, split_notched};
 use crate::boolean_targets::{self, Changed};
-use crate::geometry::mesh_carry::{CornerBlend, OutFace, PointOrigin, rebuilt};
+use crate::geometry::mesh_carry::{CornerBlend, OutFace, PointOrigin, rebuilt_blending};
+use crate::slicing::boolean_maps::Cuts;
 use crate::topology::edge_key;
 use crate::{Editor, Mesh, Mode, Result, Scene, boolean_pieces, boolean_sides};
 use glam::{DMat4, DVec3};
@@ -1847,10 +1848,12 @@ fn rebuild_result(
     let mut faces = split_notched(faces, g, &vertices, kinds);
     boolean_targets::put_back(&mut faces, g);
     let sources: Vec<usize> = faces.iter().map(|f| f.template).collect();
+    let cuts = Cuts::of(&faces, g);
     let copies: Vec<(u32, PointOrigin<'_>)> = (copies.iter())
         .map(|&(new, old)| (new, PointOrigin::Copy(old)))
         .collect();
-    let mut mesh = rebuilt(&g.combined, vertices, faces, copies.as_slice(), what)?;
+    let mut mesh = rebuilt_blending(&g.combined, vertices, faces, copies.as_slice(), what)?;
+    cuts.fill(&mut mesh, g);
     set_kinds(&mut mesh, &sources, g, kinds);
     if rim_uvs && !matches!(op, BooleanOp::Add | BooleanOp::UnionAll) {
         crate::boolean_uvs::walls_take_rim_uvs(&mut mesh, &sources, g);

@@ -19,6 +19,7 @@ edges.
 - `boolean.rs`: Union, Intersect, Subtract and Add with Manifold.
 - `boolean_contact.rs`: whether a mesh passes through itself or only touches.
 - `boolean_retry.rs`: what to do where points and sides nearly fall together.
+- `boolean_maps.rs`: weights, colours and morphs on the cut points.
 - `boolean_smoothing.rs`: which kind the polygons get when a smoothed mesh is
   cut, so the drawn surface stays closed.
 - `boolean_uvs.rs`: UVs on the walls when the cutter has none.
