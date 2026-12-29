@@ -578,7 +578,7 @@ fn a_uv_view_shows_the_selection_modes_pointer() {
     use eframe::egui::CursorIcon;
     let mut app = UvInput::new().app;
     let ctx = Context::default();
-    let mut icon = |app: &mut Operandi| {
+    let icon = |app: &mut Operandi| {
         let mut shown = CursorIcon::Default;
         for _ in 0..2 {
             let raw = RawInput {
