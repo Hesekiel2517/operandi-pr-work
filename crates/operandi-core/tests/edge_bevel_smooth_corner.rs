@@ -411,20 +411,22 @@ fn the_corner_keeps_the_point_weights() {
     }
 }
 
-/// A tester's die: a sunk outline on a flat top, its rim and its upright
-/// edges beveled, with an unselected edge from a corner of the rim running
-/// out close to one of its sides. The corner's point slid along that edge to
-/// the wrong side of the other strip, and the strip folded over itself.
-#[test]
-fn a_split_outside_a_sunk_corner_folds_no_strip() {
-    // The top's rim 0..4, the rim of the hole 4..8, its floor 8..12, bottom
-    // 12..16; the lines run from hole corners 7 and 5 to rim points 2 and 0.
-    let outer = [[-1., -0.95], [1., -0.95], [1., 0.95], [-1., 0.95]];
+/// A flat top with a square hole (or block) whose rim corner 7 is at
+/// (-0.3, 1, 0.3). With `far`, unselected lines run from there to the top's
+/// corner 2 at `far`, and from rim corner 5 to corner 0, opposite.
+fn outline(far: DVec2, split: bool, floor: f64) -> Mesh {
+    // The top's rim 0..4, the outline 4..8, its floor 8..12, bottom 12..16.
+    let outer = [[-far.x, -far.y], [1., -1.], [far.x, far.y], [-1., 1.]];
     let inner = [[-0.3, -0.3], [0.3, -0.3], [0.3, 0.3], [-0.3, 0.3]];
-    let rings = [(outer, 1.), (inner, 1.), (inner, 0.), (outer, -1.)];
+    let rings = [(outer, 1.), (inner, 1.), (inner, floor), (outer, -1.)];
     let ring = |(ring, y): ([[f64; 2]; 4], f64)| ring.map(|[x, z]| DVec3::new(x, y, z));
     let points: Vec<DVec3> = rings.into_iter().flat_map(ring).collect();
-    let mut polygons = vec![vec![5, 6, 7, 2, 1, 0], vec![7, 4, 5, 0, 3, 2]];
+    // Unsplit, the lines run from the two other outline corners.
+    let mut polygons = if split {
+        vec![vec![5, 6, 7, 2, 1, 0], vec![7, 4, 5, 0, 3, 2]]
+    } else {
+        vec![vec![4, 5, 6, 2, 1, 0], vec![6, 7, 4, 0, 3, 2]]
+    };
     for k in 0..4 {
         let j = (k + 1) % 4;
         polygons.push(vec![4 + j, 4 + k, 8 + k, 8 + j]);
@@ -433,25 +435,161 @@ fn a_split_outside_a_sunk_corner_folds_no_strip() {
     polygons.extend([vec![11, 10, 9, 8], vec![12, 13, 14, 15]]);
     let m = mesh_of(points, polygons);
     m.validate().unwrap();
-    let rim = (4..8).map(|k| (k, 4 + (k + 1) % 4));
-    let edges: Vec<(u32, u32)> = rim.chain((4..8).map(|k| (k, k + 4))).collect();
+    m
+}
 
-    for rows in [1, 2, 4] {
-        let mut settings = settings(rows, false, CornerPattern::Balanced);
-        settings.width = 0.02;
-        let out = bevel(&m, &edges, &settings);
-        // A folded strip's long sides cross, seen from above.
-        for f in out.faces.iter().filter(|f| f.vertices.len() == 4) {
-            let at = |i: usize| {
-                let p = out.vertices[f.vertices[i] as usize];
-                DVec2::new(p.x, p.z)
-            };
-            let side = |a: usize, b: usize, c: usize| (at(b) - at(a)).perp_dot(at(c) - at(a));
-            let cross = |a, b, c, d| {
-                side(a, b, c) * side(a, b, d) < -1e-14 && side(c, d, a) * side(c, d, b) < -1e-14
-            };
-            let folded = cross(0, 1, 2, 3) || cross(1, 2, 3, 0);
-            assert!(!folded, "{rows} segments: {:?} is folded", f.vertices);
+/// The new points on the flat top around `corner`, in Insets from it.
+fn on_the_top_near(m: &Mesh, corner: DVec3, inset: f64) -> Vec<[i64; 2]> {
+    let mut near: Vec<[i64; 2]> = m
+        .vertices
+        .iter()
+        .filter(|p| (p.y - 1.).abs() < 1e-9 && p.distance(corner) < 3. * inset)
+        .map(|p| {
+            let x = (*p - corner) / inset;
+            [x.x, x.z].map(|x| (x * 1e6).round() as i64)
+        })
+        .collect();
+    near.sort_unstable();
+    near
+}
+
+/// How many four-sided polygons have two sides that cross, from above.
+fn folded(m: &Mesh) -> usize {
+    let folds = |f: &&Face| {
+        let at = |i: usize| {
+            let p = m.vertices[f.vertices[i] as usize];
+            DVec2::new(p.x, p.z)
+        };
+        let side = |a: usize, b: usize, c: usize| (at(b) - at(a)).perp_dot(at(c) - at(a));
+        let cross = |a, b, c, d| {
+            side(a, b, c) * side(a, b, d) < -1e-14 && side(c, d, a) * side(c, d, b) < -1e-14
+        };
+        f.vertices.len() == 4 && (cross(0, 1, 2, 3) || cross(1, 2, 3, 0))
+    };
+    m.faces.iter().filter(folds).count()
+}
+
+/// A tester's die: a sunk outline on a flat top, its rim and its upright
+/// edges beveled, with an unselected edge from a corner of the rim running
+/// out close to one of its sides. The corner's point slid along that edge to
+/// the wrong side of the other strip, and the strip folded over itself. It
+/// gets the whole side's round now.
+#[test]
+fn a_split_that_would_fold_keeps_the_whole_corner() {
+    let inset = 0.02;
+    let edges = outline_edges();
+    let corner = DVec3::new(-0.3, 1., 0.3);
+    // Close to the bottom side, 45 degrees off it, and steep. The outline
+    // alone has one point there on a whole side.
+    for far in [[1., 0.95], [0.9, 1.5], [-0.2, 1.6]].map(DVec2::from) {
+        for floor in [0., 1.4] {
+            for rows in [2, 3, 4] {
+                let mut settings = settings(rows, false, CornerPattern::Balanced);
+                settings.width = inset;
+                let split = bevel(&outline(far, true, floor), &edges, &settings);
+                let whole = bevel(&outline(far, false, floor), &edges, &settings);
+                let what = format!("to {far}, floor {floor}, {rows} segments");
+                assert_eq!(folded(&split), 0, "{what}");
+                let round = on_the_top_near(&split, corner, inset);
+                assert_eq!(round, on_the_top_near(&whole, corner, inset), "{what}");
+                assert_eq!(round.len() as u32, rows + 1, "{what}");
+                // A quarter circle of twice the Inset about (1, -1) (EBF-01).
+                for [x, z] in round {
+                    let from = DVec2::new(x as f64, z as f64) / 1e6 - DVec2::new(1., -1.);
+                    assert!((from.length() - 2.).abs() < 1e-5, "{what}: {from}");
+                }
+                let split = bevel(&outline(far, true, floor), &edges[..4], &settings);
+                assert_eq!(folded(&split), 0, "{what}, outline only");
+                let point = on_the_top_near(&split, corner, inset);
+                assert_eq!(point, [[-1_000_000, 1_000_000]], "{what}");
+            }
         }
+    }
+}
+
+/// The outline's four edges, then the four upright ones.
+fn outline_edges() -> Vec<(u32, u32)> {
+    let rim = (4..8).map(|k| (k, 4 + (k + 1) % 4));
+    rim.chain((4..8).map(|k| (k, k + 4))).collect()
+}
+
+/// Where the edge leads away from both sides nothing folds, and the one
+/// point stays on it as measured (EB-CB-02, EBF-02).
+#[test]
+fn a_split_that_folds_nothing_keeps_its_point_on_the_edge() {
+    // From 94 degrees off the bottom side to 160.
+    for far in [[-0.4, 1.6], [-0.9, 0.95], [-1.4, 0.7]].map(DVec2::from) {
+        // The hole's corner 7 to the top's corner 3, here at `far`.
+        let mut m = outline(DVec2::new(1., 1.), false, 0.);
+        m.vertices[3] = DVec3::new(far.x, 1., far.y);
+        m.vertices[1] = DVec3::new(-far.x, 1., -far.y);
+        let tops: [Vec<u32>; 2] = [vec![5, 6, 7, 3, 2, 1], vec![7, 4, 5, 1, 0, 3]];
+        for (f, vertices) in m.faces.iter_mut().zip(tops) {
+            f.vertices = vertices;
+        }
+        m.validate().unwrap();
+        for edges in [&outline_edges()[..], &outline_edges()[..4]] {
+            for rows in [2, 4] {
+                let mut settings = settings(rows, false, CornerPattern::Balanced);
+                settings.width = 0.02;
+                let out = bevel(&m, edges, &settings);
+                let near = on_the_top_near(&out, DVec3::new(-0.3, 1., 0.3), 0.02);
+                let way = (far - DVec2::new(-0.3, 0.3)).normalize();
+                let want = way.to_array().map(|x| (x * 1e6).round() as i64);
+                assert_eq!(near, [want], "to {far}, {rows} segments");
+                assert_eq!(folded(&out), 0);
+            }
+        }
+    }
+}
+
+/// The split edge ends at the round's point nearest to its direction, and
+/// both polygons beside it keep a UV on every corner.
+#[test]
+fn the_split_edge_ends_on_the_round() {
+    let far = DVec2::new(1., 0.95);
+    let mut m = outline(far, true, 0.);
+    let uv = |v: &u32| Some(DVec2::new(m.vertices[*v as usize].x, 0.5));
+    let uvs = m.faces.iter().map(|f| f.vertices.iter().map(uv).collect());
+    let uvs: Vec<Vec<Option<DVec2>>> = uvs.collect();
+    m.uv_maps.insert("Texture".into(), uvs);
+    let edges = outline_edges();
+    let mut settings = settings(4, false, CornerPattern::Balanced);
+    settings.width = 0.02;
+    let out = bevel(&m, &edges, &settings);
+    let at = |p: DVec3| {
+        let found = out.vertices.iter().position(|q| q.distance(p) < 1e-9);
+        found.unwrap_or_else(|| panic!("no point at {p}")) as u32
+    };
+    let (end, outer) = (
+        at(DVec3::new(-0.28, 1., 0.32)),
+        at(DVec3::new(1., 1., 0.95)),
+    );
+    let edge = (end.min(outer), end.max(outer));
+    assert!(out.edges().contains(&edge));
+    for uvs in out.uv_maps["Texture"].iter() {
+        assert!(uvs.iter().all(Option::is_some));
+    }
+}
+
+/// A die a few millimeters across bevels like one a thousand times larger.
+#[test]
+fn a_tiny_outline_bevels_the_same() {
+    let large = outline(DVec2::new(1., 0.95), true, 0.);
+    let mut tiny = large.clone();
+    for p in tiny.vertices.iter_mut() {
+        *p *= 0.001;
+    }
+    let mut at = settings(4, false, CornerPattern::Balanced);
+    at.width = 0.002;
+    let large = bevel(&large, &outline_edges(), &at);
+    at.width *= 0.001;
+    let tiny = bevel(&tiny, &outline_edges(), &at);
+    assert_eq!(tiny.vertices.len(), large.vertices.len());
+    for (t, l) in tiny.vertices.iter().zip(large.vertices.iter()) {
+        assert!((*t * 1000.).distance(*l) < 1e-9, "{t} and {l}");
+    }
+    for (t, l) in tiny.faces.iter().zip(large.faces.iter()) {
+        assert_eq!(t.vertices, l.vertices);
     }
 }
