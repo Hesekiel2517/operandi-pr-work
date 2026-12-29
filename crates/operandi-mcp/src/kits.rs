@@ -84,6 +84,7 @@ impl HeadlessKits {
     /// render by a command.
     fn start_renderers(&mut self, bridge: &mut Bridge) {
         let state = self.state();
+        crate::render::use_own_kits(self.folder(), state.clone());
         for found in kit_folder::discover(&self.folder()) {
             let Ok(kit) = &found.manifest else {
                 continue;
@@ -93,6 +94,8 @@ impl HeadlessKits {
             let Some(python) = python.filter(|_| by_command && state.is_on(&found)) else {
                 continue;
             };
+            // Its start() may ask for its renderer's settings.
+            crate::render::load_kit_renderers();
             let id = &kit.kit.id;
             let own_code = found.dir.join(&python.path);
             operandi_core::kit_write_folders::set(id, &kit.permissions.folders);
@@ -110,7 +113,6 @@ impl HeadlessKits {
                 Err(why) => (self.say)(&format!("Kit {id}: {why}")),
             }
         }
-        crate::render::use_own_kits(self.folder(), state);
     }
 
     fn folder(&self) -> PathBuf {

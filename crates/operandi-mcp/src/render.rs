@@ -213,7 +213,7 @@ pub(crate) fn use_own_kits(folder: PathBuf, state: KitState) {
 /// The bundled kits' renderers (Storm), read once per process: the
 /// `OPERANDI_BUNDLED_KITS` folder or the kits beside the program, as the
 /// app finds them. The person's own kits only with `--kits`.
-fn load_kit_renderers() -> &'static [String] {
+pub(crate) fn load_kit_renderers() -> &'static [String] {
     static PROBLEMS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     PROBLEMS.get_or_init(|| {
         let bundled = std::env::var_os("OPERANDI_BUNDLED_KITS")

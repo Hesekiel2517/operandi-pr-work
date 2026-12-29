@@ -742,7 +742,9 @@ operandi-mcp --kits --recipe car.json
 ```
 
 Panels and tools don't exist there, so keep `start(kit)` free of them, or
-let it carry on when one is refused.
+let it carry on when one is refused. `operandi.on` is fine there, but your
+function is never called: read what a frame needs in `command`, not in a
+listener.
 
 ### Bring over settings kept elsewhere
 
