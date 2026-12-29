@@ -164,6 +164,21 @@ fn front_face_only_with_auto_looks_from_either_side() {
 }
 
 #[test]
+fn an_outline_on_the_side_counts_as_in_front() {
+    // BTY-27: with an axis only on the plus side, with Auto on either.
+    let run = |axis: u32, at: f64| {
+        let values = json!({ "mode": TUNNEL, "axis": axis, "frontOnly": true });
+        drill(unit(), square(DVec3::Y * at, DVec3::Y, 0.5), values)
+    };
+    close(area(&run(1, 1.).unwrap()), 23.);
+    close(area(&run(AUTO, 1.).unwrap()), 23.);
+    close(area(&run(AUTO, -1.).unwrap()), 23.);
+    for (axis, at) in [(1, -1.), (1, 0.999), (AUTO, 0.999)] {
+        assert!(run(axis, at).is_err(), "{axis} {at}");
+    }
+}
+
+#[test]
 fn of_two_stacked_cubes_only_the_nearer_is_cut() {
     // BTY-25, whatever their order in the mesh.
     let low = || cube(DVec3::new(-2., -5., -2.), DVec3::new(2., -3., 2.));
@@ -211,9 +226,9 @@ fn front_face_only_refuses_what_is_not_measured() {
         let err = drill(m, above(), values()).unwrap_err();
         assert!(err.contains("part of the outline"), "{err}");
     }
-    // The outline lies on the side.
-    let on = square(DVec3::Y, DVec3::Y, 0.5);
-    let err = drill(unit(), on, values()).unwrap_err();
+    // The outline runs through a side that faces it.
+    let tilted = square(DVec3::Y, DVec3::new(0.3, 1., 0.), 0.5);
+    let err = drill(unit(), tilted, values()).unwrap_err();
     assert!(err.contains("clear of the mesh"), "{err}");
 }
 

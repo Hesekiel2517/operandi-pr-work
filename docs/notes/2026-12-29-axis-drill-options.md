@@ -7,7 +7,7 @@
 
 ## Build log
 
-- Issue #2783, branch axis-drill-options, on top of split-drill: BTY-21..25 in
+- Issue #2783, branch axis-drill-options, on top of split-drill: BTY-21..27 in
   `slicing/drill_front.rs`. Front Face Only cuts everything first, looks from
   the outline at the pieces it finds, and cuts again with only the front
   polygons; their neighbors get the points on the shared edges. Tests:

@@ -46,8 +46,8 @@ few options the command doesn't:
 | **Select Sliced Edges** | Puts the new cut edges into the edge selection set named in **Edge Selection Set**. | Off |
 
 **Front Face Only** stops with a message when something covers only part of
-the outline, or when the outline lies on the mesh or runs through it. Move the outline
-clear of the mesh.
+the outline, or when the outline runs through a side of the mesh. An outline
+lying right on a side cuts that side.
 
 ## Subdivision and Catmull-Clark meshes
 

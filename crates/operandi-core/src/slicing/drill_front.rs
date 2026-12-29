@@ -1,6 +1,6 @@
 //! The Axis Drill step's own options (booleans/BOOLEAN-TYPES.md section 4):
 //! Axis Auto (BTY-21), Select Sliced Edges (BTY-22) and Front Face Only
-//! (BTY-23..25). The Axis Drill command has none of them (BTY-20).
+//! (BTY-23..27). The Axis Drill command has none of them (BTY-20).
 use crate::boolean::Gathered;
 use crate::drill::{Cutter, Pieces, area_2d, cross2, inside_2d, newell, sample_point};
 use crate::topology::edge_key;
@@ -105,7 +105,7 @@ struct View<'a> {
 enum Place {
     Ahead(Vec<f64>),
     Behind,
-    /// On the outline's plane or crossing it.
+    /// The outline runs through it.
     Across,
 }
 
@@ -136,10 +136,11 @@ impl View<'_> {
                 .collect();
             let nearest = ahead.iter().copied().fold(f64::MAX, f64::min);
             let farthest = ahead.iter().copied().fold(f64::MIN, f64::max);
-            if nearest >= -slack && farthest > slack {
+            // BTY-27: right on the outline counts as in front.
+            if nearest >= -slack {
                 return Place::Ahead(ahead);
             }
-            if farthest > -slack {
+            if farthest > slack {
                 place = Place::Across;
             }
         }
@@ -168,7 +169,7 @@ impl View<'_> {
                 Place::Behind => continue,
                 Place::Across => {
                     return Err(
-                        "Front Face Only needs the outline clear of the mesh's sides: one lies on it or runs through it"
+                        "Front Face Only needs the outline clear of the mesh's sides: it runs through one"
                             .into(),
                     );
                 }
