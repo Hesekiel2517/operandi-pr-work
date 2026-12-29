@@ -231,6 +231,16 @@ impl ViewDisplay {
         touched
     }
 
+    /// Whether the inactive meshes' Shading Style is the user's choice: one
+    /// they changed, or one in a preset they saved. Picking the style the
+    /// built-in preset already has can't be told from leaving it alone.
+    pub fn inactive_style_chosen(&self, presets: &[Preset]) -> bool {
+        self.touched(presets).contains("inactive.style")
+            || self
+                .current(presets)
+                .is_some_and(|p| !p.built_in && p.inactive.is_some())
+    }
+
     fn settle(&mut self, name: &str, touched: BTreeSet<String>) {
         self.applied = Some(Applied {
             name: name.to_owned(),
