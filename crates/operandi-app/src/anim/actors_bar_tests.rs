@@ -46,6 +46,20 @@ fn the_row_shows_under_the_timeline_once_there_is_an_actor() {
 }
 
 #[test]
+fn key_actor_wears_its_own_icon() {
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    let drawn = |a: &mut Operandi| {
+        frames(a, &ctx, 2);
+        let out = draw(a, &ctx, SIZE, vec![]);
+        crate::button_badge::icon_count(&ctx, &out, icons::Icon::KeyActor)
+    };
+    assert_eq!(drawn(&mut a), 0, "no row, no button");
+    a.execute("operandi.actor.new name:Hero");
+    assert_eq!(drawn(&mut a), 1);
+}
+
+#[test]
 fn the_dialogs_make_and_delete_actors_and_actions() {
     use super::actors_bar::Ask;
     let ctx = Context::default();
@@ -158,4 +172,37 @@ fn the_layer_dialogs_mask_and_delete() {
     assert_eq!(layer(&a).id, first);
     answer(&mut a, &ctx, ask(AskLayer::Delete(first)), Key::Enter);
     assert!(a.editor.scene.layer_or_active(None).is_err());
+}
+
+/// DA-07: the Graph Editor lists the drivers of the selected items' actor,
+/// by the actor's and action's names.
+#[test]
+fn the_graph_editor_lists_a_driven_actions_drivers() {
+    use operandi_core::animation::ChannelKey;
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    let id = a.editor.scene.selected_items()[0];
+    a.execute(&format!("operandi.key.set channels:{id}:pos.X"));
+    a.execute("operandi.actor.new name:Hero");
+    a.execute("operandi.action.new name:Walk transfer:true");
+    a.execute("operandi.drivenAction.set");
+    a.execute("operandi.drivenAction.keyForward");
+    let action = a.editor.scene.animation.actors.list[0].actions[0].id;
+    let driver = ChannelKey::new(action, "Driver");
+    let label = crate::anim::channel_panel_ui::row_label(&a.editor.scene, &driver);
+    assert_eq!(label, "Hero Walk : Driver");
+    a.graph.open = true;
+    let listed = |a: &mut Operandi| {
+        frames(a, &ctx, 2);
+        a.graph.shown_keys.contains(&driver.text())
+    };
+    assert!(listed(&mut a), "with the item selected");
+    a.editor.scene.selection.item = None;
+    a.editor.scene.selection.also.clear();
+    a.editor.anim.selected_channels.clear();
+    assert!(!listed(&mut a));
+    a.execute("operandi.drivenAction.selectDrivers");
+    assert!(listed(&mut a), "Select Drivers alone shows them");
+    let tracks = a.track_list();
+    assert!(tracks.iter().any(|t| t.label == "Hero Walk"));
 }

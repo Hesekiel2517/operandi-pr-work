@@ -1197,6 +1197,8 @@ fn corner_cut_full(
     // The smallest open fan (a border point) that is cut: Vertex Extrude
     // needs two polygons (VE03), Vertex Bevel cuts a lone corner (VX-B03).
     min_open: usize,
+    // Vertex Bevel keeps polygons its cuts leave without area (VX-B17).
+    keep_flat: bool,
     mut cap: impl FnMut(&FanCut, &mut Vec<DVec3>, &mut Vec<OutFace>) -> Result<()>,
 ) -> Result<(Mesh, Vec<u32>, Vec<usize>)> {
     let mut faces = source_faces(mesh)?;
@@ -1314,7 +1316,10 @@ fn corner_cut_full(
         // Points the cap made (rounding) take the cut point's records.
         copies.extend((first_new as u32..vertices.len() as u32).map(|id| (id, v)));
     }
-    let out = rebuild(mesh, vertices, faces, &copies, what)?;
+    let mut out = rebuild(mesh, vertices, faces, &copies, what)?;
+    if keep_flat {
+        crate::ring_shape::admit_flat_polygons(&mut out);
+    }
     let set: BTreeSet<u32> = sel.iter().copied().collect();
     let cleaned = crate::mesh_cleanup::remove_unreferenced(&finish(out, what)?, Some(&set))?;
     let cuts = cuts
@@ -1931,6 +1936,7 @@ pub fn vertex_bevel_selecting(
         &distance,
         "Vertex Bevel",
         1,
+        true,
         |fan, vertices, faces| bevel_cap(mesh, fan, round_level as usize, vertices, faces),
     )?;
     // CM-08/21 (#1868): then the selected inner points of curves, shared
@@ -2051,6 +2057,7 @@ pub fn vertex_extrude_weighted(
         &|v| width * w(v),
         "Vertex Extrude",
         1,
+        false,
         |fan, vertices, faces| {
             let (v, ring, fan_faces, uvs) = (fan.point, fan.ring, fan.templates, fan.uvs);
             if !fan.closed && ring.len() < 2 {
@@ -2769,7 +2776,7 @@ impl crate::Editor {
         let item = self
             .scene
             .active()
-            .filter(|i| self.scene.shows(i))
+            .filter(|i| self.scene.shows_to_edit(i))
             .ok_or("Select a visible mesh for Make Polygon")?
             .id;
         let mesh = &self.scene.active().ok_or("Select a mesh")?.mesh;

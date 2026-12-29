@@ -181,7 +181,15 @@ impl Editor {
         if !item.is_mesh() && !item_transform {
             return Err(LOCATOR_NO_GEOMETRY.into());
         }
-        if !self.scene.shows(item) && !item_transform {
+        let adds = t.is_primitive() || matches!(t, Tool::VertexCreate | Tool::Contour);
+        let shown = if t == Tool::Box {
+            self.scene.shows_to_add(item)
+        } else if adds {
+            self.scene.shows(item)
+        } else {
+            self.scene.shows_to_edit(item)
+        };
+        if !shown && !item_transform {
             return Err("Show Mesh with its eye before component editing".into());
         }
         // Component tools work on moved/rotated/scaled items: frames and
@@ -660,10 +668,18 @@ impl Editor {
         };
         let params = if t == Tool::Extrude {
             // Each new activation starts at zero extent (#1462).
-            Parameters {
+            let mut p = Parameters {
                 extent: DVec3::ZERO,
                 ..self.presets.get::<crate::ExtrudePreset>().clone()
+            };
+            // #2831: a map this mesh doesn't have, such as an earlier
+            // Default Texture Map, gives way to the default.
+            let mesh = self.scene.active().map(|i| &i.mesh);
+            let has = |name: &String| mesh.is_some_and(|m| m.uv_maps.contains_key(name));
+            if !p.extrude_uv_map.as_ref().is_some_and(has) {
+                p.extrude_uv_map = Some(crate::user_defaults::texture_map());
             }
+            p
         } else {
             params
         };

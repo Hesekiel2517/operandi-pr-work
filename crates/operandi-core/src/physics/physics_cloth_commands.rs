@@ -16,6 +16,7 @@ use crate::physics_cloth_follow::FollowEdit;
 use crate::physics_cloth_solid::SolidEdit;
 use crate::physics_commands::{PhysicsCommand, boolean, id_arg, number, text, vector};
 use crate::physics_items::PhysicsData;
+use crate::physics_strands::StrandEdit;
 use crate::{Command, Editor, Result};
 
 type Args = Map<String, Value>;
@@ -181,7 +182,17 @@ impl Editor {
                 {
                     return Err("That item isn't a Dynamics Solver".into());
                 }
+                if let ClothEdit::RideOn(Some(id)) = edit
+                    && !self.scene.item(id).is_some_and(|i| i.is_mesh())
+                {
+                    return Err("A cloth rides on a mesh item".into());
+                }
                 let items = self.cloths_among(items)?;
+                if let ClothEdit::RideOn(Some(id)) = edit
+                    && items.contains(&id)
+                {
+                    return Err("A cloth can't ride on itself".into());
+                }
                 let before = self.scene.clone();
                 for id in items {
                     if let Some(c) = self.scene.item_mut(id).and_then(|i| i.cloth_mut()) {
@@ -454,6 +465,7 @@ fn whole(a: &Args, name: &str) -> Result<u32> {
 fn cloth_edit(a: &Args) -> Result<ClothEdit> {
     Ok(match attr(a)? {
         "solver" => ClothEdit::Solver(optional_id(a)?),
+        "rideOn" => ClothEdit::RideOn(optional_id(a)?),
         "enable" => ClothEdit::Enabled(boolean(a)?),
         "mass" => ClothEdit::MassPerArea(number(a)?),
         "stretch" => ClothEdit::Stretch(number(a)?),
@@ -495,6 +507,16 @@ fn cloth_edit(a: &Args) -> Result<ClothEdit> {
             let ids = crate::physics_cloth_follow::item_ids(a, "followSurface")?;
             ClothEdit::Follow(FollowEdit::Surface(ids.first().copied().unwrap_or(0)))
         }
+        "strands" => ClothEdit::Strand(StrandEdit::Enabled(boolean(a)?)),
+        "strandTwist" => ClothEdit::Strand(StrandEdit::TwistScale(number(a)?)),
+        "rootsFollow" => ClothEdit::Strand(StrandEdit::RootsFollow(boolean(a)?)),
+        "styleHold" => ClothEdit::Strand(StrandEdit::StyleHold(number(a)?)),
+        "styleTip" => ClothEdit::Strand(StrandEdit::StyleTip(number(a)?)),
+        "strandVolume" => ClothEdit::Strand(StrandEdit::Volume(boolean(a)?)),
+        "volumeCell" => ClothEdit::Strand(StrandEdit::VolumeCell(number(a)?)),
+        "volumeFriction" => ClothEdit::Strand(StrandEdit::VolumeFriction(number(a)?)),
+        "volumeRepulsion" => ClothEdit::Strand(StrandEdit::VolumeRepulsion(number(a)?)),
+        "tubeSides" => ClothEdit::Strand(StrandEdit::TubeSides(whole(a, "tubeSides")?)),
         "velocity" => ClothEdit::Velocity(vector(a)?),
         "value" => {
             let (name, v) = crate::physics_values::args(a)?;
@@ -661,6 +683,7 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "passes": c.passes,
                 "fill": crate::physics_cloth_solid::SolidEdit::json(&c.solid),
                 "followAnimation": FollowEdit::json(&c.follow),
+                "strands": c.strands,
                 "velocity": c.velocity.to_array(),
                 "pinned": pinned_points(&item.mesh),
                 "attachments": c.attachments.iter().map(|a| json!({

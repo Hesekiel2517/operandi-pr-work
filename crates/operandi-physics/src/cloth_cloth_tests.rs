@@ -312,3 +312,49 @@ fn soft_balls_that_meet_bounce_apart() {
         gap(FRAMES)
     );
 }
+
+/// A light sheet (VBD, 0.3 kg/m²) dropped from 45 cm on a resting soft
+/// ball (Keep Shape 0.5, 4 kg/m²) drapes over it and stays. Each cloth met
+/// the other as a wall held still and the ball handed the sheet its push
+/// a slice late: the sheet buzzed at 3 to 10 m/s and slid off by frame 21.
+#[test]
+fn a_light_sheet_dropped_on_a_soft_ball_stays_on_it() {
+    let frames = 72;
+    let (points, triangles) = ball([0.0, 0.151, 0.0], 0.15, 12);
+    let mut skin = ClothDesc::new(ClothId(CLOTH + 30), points, triangles.clone());
+    skin.mass_per_area = 4.0;
+    skin.shape_stiffness = 0.5;
+    skin.stretch_compliance = 1.0e-6;
+    skin.push_bodies = true;
+    let (points, tris) = grid(15, 0.6, [0.0, 0.45, 0.0], false);
+    let mut sheet = ClothDesc::new(ClothId(TOP), points, tris);
+    sheet.solver = ClothSolver::VBD;
+    sheet.push_bodies = true;
+    let mut setup = scene(sheet, frames);
+    setup.cloths.push(skin);
+    let start = volume(&setup.cloths[1].points, &triangles);
+    let sim = run(setup, frames);
+    for f in [12, 24, 48, frames] {
+        let (b, s) = (of(&sim, f, CLOTH + 30), of(&sim, f, TOP));
+        let kept = volume(&b.positions, &triangles) / start;
+        let middle = s.positions[112];
+        // Sheet points more than 2 cm inside the ball's skin.
+        let inside = (s.positions.iter())
+            .filter(|p| (p[0] * p[0] + (p[1] - 0.151).powi(2) + p[2] * p[2]).sqrt() < 0.13)
+            .count();
+        println!(
+            "frame {f}: ball keeps {kept:.2}, sheet's middle at {:.3} ({:.3} off centre), {inside} inside, fastest {:.2}",
+            middle[1],
+            (middle[0] * middle[0] + middle[2] * middle[2]).sqrt(),
+            fastest(&s)
+        );
+        assert!(kept > 0.95, "frame {f}: the ball keeps {kept}");
+        assert!(
+            middle[1] > 0.27,
+            "frame {f}: the sheet slid off, at {}",
+            middle[1]
+        );
+        assert_eq!(inside, 0, "frame {f}: the sheet went into the ball");
+        assert!(fastest(&s) < 5.0, "frame {f}: the sheet buzzes");
+    }
+}

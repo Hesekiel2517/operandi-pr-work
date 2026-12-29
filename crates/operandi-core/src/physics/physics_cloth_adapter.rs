@@ -28,6 +28,9 @@ pub(crate) fn add_cloths(
         }
         let range = (out.setup.settings.frame_start, out.setup.settings.frame_end);
         let desc = cloth_desc(start, item, c, &out.setup.settings).and_then(|mut d| {
+            if let Some(surface) = c.ride_on {
+                crate::physics_cloth_surface::add_surface_track(scene, &mut d, surface, range)?;
+            }
             if c.follow.on {
                 crate::physics_cloth_follow::add_follow(scene, item.id, &c.follow, &mut d, range)?;
                 if c.follow.surface != 0 {
@@ -38,7 +41,7 @@ pub(crate) fn add_cloths(
         });
         match desc {
             Ok(desc) => {
-                if !desc.pinned.is_empty() {
+                if !desc.pinned.is_empty() && desc.surface.is_none() {
                     moving.push(item.id);
                 }
                 out.setup.cloths.push(desc);
@@ -139,6 +142,8 @@ fn cloth_desc(
         crate::physics_cloth::ClothMethod::Vbd => op::ClothSolver::Vbd { passes: c.passes },
     };
     d.values = crate::physics_values::to_physics(&c.values);
+    let guides = weighted_points(mesh, crate::meshop_strand_grow::GUIDES_MAP);
+    d.strands = crate::physics_strands::StrandEdit::to_physics(&c.strands, c.bend, guides);
     if c.solid.on {
         let solid = op::SolidDesc {
             cell: c.solid.tet_size as f32,

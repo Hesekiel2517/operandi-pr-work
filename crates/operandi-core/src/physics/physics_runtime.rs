@@ -1833,13 +1833,7 @@ impl Editor {
         let tracks = self.physics_tracks(items)?;
         let before = self.scene.clone();
         let mut shown = self.scene.clone();
-        shown.physics_poses = Default::default();
-        shown.physics_motion = Default::default();
-        shown.particle_points = Default::default();
-        shown.cloth_points = Default::default();
-        shown.body_shapes = Default::default();
-        shown.water_wakes = Default::default();
-        shown.smoke_files = Default::default();
+        crate::physics::physics_shown::clear(&mut shown);
         for (id, track) in &tracks {
             crate::physics_bake::bake_track(&mut shown, *id, track)?;
             if let Some(body) = shown.item_mut(*id).and_then(|i| i.physics_body_mut()) {

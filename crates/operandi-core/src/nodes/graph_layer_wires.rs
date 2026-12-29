@@ -13,6 +13,7 @@
 use super::graph_layer_edit::{Editing, Side, shown, side, wired};
 use super::material_graph::OUTPUT_KEY;
 use super::material_parts::{self, combine_name, end_type, extract_name, numbers, parts, split};
+use super::mtlx_graph::PLACED_WIDTH;
 use crate::Result;
 use crate::materialx::declared::{self, Declared, MULTI_OUTPUT};
 use crate::materialx::doc::{HELD_VALUE, Port, parse};
@@ -72,6 +73,17 @@ pub(super) fn extracts(e: &Element) -> bool {
 /// The input of a `combine` node that builds part `k`.
 fn part_input(k: usize) -> String {
     format!("in{}", k + 1)
+}
+
+/// A wire that may be made ([`Editing::check_wire`]).
+pub(super) struct Checked {
+    /// The type it carries.
+    gives: String,
+    /// The input takes that type in place of its own.
+    retyped: bool,
+    /// The input as declared, and as the node has it now.
+    port: Port,
+    own: Option<Port>,
 }
 
 /// What reads a node: an input of another, or one of Group Output's.
@@ -310,13 +322,15 @@ impl Editing {
 
     /// Connects `from`'s `output` to `to`'s `input`; either may name a part
     /// (`out.g`). A wire already there is replaced.
-    pub(super) fn connect(
-        &mut self,
+    /// Whether `from`'s `output` may go into `to`'s `input`, and what the
+    /// wire is made of; or why not.
+    pub(super) fn check_wire(
+        &self,
         from: &NodeAt,
         output: &str,
         to: &NodeAt,
         input: &str,
-    ) -> Result<String> {
+    ) -> Result<Checked> {
         let (out, out_part) = split(output);
         let (inp, in_part) = split(input);
         let gives = end_type(
@@ -342,17 +356,43 @@ impl Editing {
                 return Err(format!("A {gives} output can't drive a {takes} input"));
             }
         }
+        if let Some(part) = in_part
+            && own.as_ref().is_some_and(wired)
+            && self.part_end(to, &port, part).is_none()
+        {
+            return Err(material_parts::under_whole(
+                &format!("{}.{input}", shown(to)),
+                inp,
+            ));
+        }
+        Ok(Checked {
+            gives: gives.to_string(),
+            retyped,
+            port,
+            own,
+        })
+    }
+
+    pub(super) fn connect(
+        &mut self,
+        from: &NodeAt,
+        output: &str,
+        to: &NodeAt,
+        input: &str,
+    ) -> Result<String> {
+        let Checked {
+            gives,
+            retyped,
+            port,
+            own,
+        } = self.check_wire(from, output, to, input)?;
+        let (out, out_part) = split(output);
+        let (inp, in_part) = split(input);
         let hidden = self.hidden(to);
         // The end of the wire: the input itself, or its part's.
         let (end, end_port) = match in_part {
             Some(part) => match self.part_end(to, &port, part) {
                 Some(end) => end,
-                None if own.as_ref().is_some_and(wired) => {
-                    return Err(material_parts::under_whole(
-                        &format!("{}.{input}", shown(to)),
-                        inp,
-                    ));
-                }
                 None => {
                     self.split_input(to, &port, own.as_ref())?;
                     self.part_end(to, &port, part)
@@ -803,6 +843,17 @@ impl Editing {
             _ => Ok("Move Nodes".into()),
         }
     }
+
+    /// [`GraphEdit::Arrange`].
+    pub(super) fn arrange(&mut self, nodes: &[(NodeAt, [f64; 2], f64)]) -> Result<String> {
+        let places: Vec<_> = nodes.iter().map(|(n, at, _)| (n.clone(), *at)).collect();
+        self.place(&places)?;
+        for (node, _, width) in nodes {
+            let width = place_text(*width)?;
+            self.el_mut(node)?.set_attr(PLACED_WIDTH, &width);
+        }
+        Ok("Move Nodes".into())
+    }
 }
 
 /// The kind of node `category` with output `ty` on the list of nodes people
@@ -826,7 +877,7 @@ pub(super) fn zero(ty: &str) -> Option<String> {
 }
 
 /// `label` as part of a MaterialX name.
-fn plain(label: &str) -> String {
+pub(super) fn plain(label: &str) -> String {
     label
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '_')

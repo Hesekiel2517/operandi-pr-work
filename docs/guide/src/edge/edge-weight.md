@@ -19,9 +19,9 @@
 
 ## See the weights
 
-While the tool is on, edges with a weight are drawn in red, brighter and wider for more weight. Afterwards they go back to normal. To keep them coloured, click **Show Edge Weights** in the view's header, next to **Show Weightmaps**. It works in every selection mode, each view has its own setting, and it is off to begin with.
+While the tool is on, edges with a weight are drawn in red, brighter and wider for more weight. Afterwards they go back to normal. To keep them coloured, right-click the [Analysis button](../interface/analysis-views.md) at the top of the view and tick **Edge Weights**. It works in every selection mode, each view has its own setting, and it is off to begin with.
 
-If the view is too narrow for the button, use **Show Edge Weights** in **Viewport Properties** (press **O** over the view), on the **Active Meshes** tab. The colour is **Edge Weight** in Preferences > Display > Colors.
+If the view is too narrow for the Analysis button, use **Show Edge Weights** in **Viewport Properties** (press **O** over the view), on the **Active Meshes** tab. The colour is **Edge Weight** in Preferences > Display > Colors.
 
 ## Point weights
 

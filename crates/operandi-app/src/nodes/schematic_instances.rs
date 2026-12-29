@@ -15,6 +15,9 @@
 //! from `operandi.graph.newWindow`. A panel keeps its state when its host
 //! closes; only an extra window's panel ends with its window.
 //!
+//! What a panel shows (its tabs, level, views and selection) is kept for
+//! each open scene (`SceneLevels`), as ids start again in every scene.
+//!
 //! Session state only: nothing here is saved (layouts keep their panel
 //! kinds, NG-82, docs/ONE_SCHEMATIC_HANDOFF.md).
 use super::schematic_path::ViewMemory;
@@ -90,6 +93,25 @@ impl<P> Instance<P> {
             tabs: Default::default(),
             parked: None,
         }
+    }
+}
+
+/// What a Schematic panel shows of one scene. Item, layer and graph ids
+/// start again in each scene, so none of it may be read with another one.
+struct Shown<P> {
+    domain: Domain,
+    views: ViewMemory,
+    tabs: super::schematic_tabs::Tabs,
+    state: P,
+}
+
+/// What every Schematic panel shows of one open scene, while another scene
+/// is edited (`files/scenes.rs`). A panel without an entry starts afresh.
+pub(crate) struct SceneLevels<P>(BTreeMap<InstanceId, Shown<P>>);
+
+impl<P> Default for SceneLevels<P> {
+    fn default() -> Self {
+        Self(BTreeMap::new())
     }
 }
 
@@ -282,9 +304,65 @@ impl<P: Default> Instances<P> {
         self.current = id;
         Some(*incoming)
     }
+
+    /// Another scene is edited from now on: every panel's tabs, views and
+    /// state go into `scene`, and the ones it held come out. `current` is
+    /// the current panel's state (the editors' fields). Hosts, windows and
+    /// Follow selection belong to the session and stay.
+    fn swap_scene(&mut self, scene: &mut SceneLevels<P>, current: &mut P) {
+        let mut incoming = std::mem::take(&mut scene.0);
+        let (pick, preset) = (self.list_pick.0, self.preset_pick.0);
+        for (id, i) in &mut self.list {
+            let mut new = incoming.remove(id).unwrap_or_else(|| Shown {
+                domain: Domain::default(),
+                views: ViewMemory::default(),
+                tabs: Default::default(),
+                state: P::default(),
+            });
+            // Picks made while another scene was edited aren't for this one.
+            new.tabs.seen_pick = pick;
+            new.tabs.seen_preset = preset;
+            std::mem::swap(&mut i.domain, &mut new.domain);
+            std::mem::swap(&mut i.views, &mut new.views);
+            std::mem::swap(&mut i.tabs, &mut new.tabs);
+            let state = i.parked.as_deref_mut().unwrap_or(current);
+            std::mem::swap(state, &mut new.state);
+            scene.0.insert(*id, new);
+        }
+    }
 }
 
 impl crate::Operandi {
+    /// Puts what the Schematic panels show in `scene` and takes out what
+    /// it held (a default one: every panel starts afresh, at the rig).
+    pub(crate) fn schematic_swap_scene(&mut self, scene: &mut SceneLevels<crate::PanelState>) {
+        let open = self.schematic.open;
+        let frame_target = self.schematic.frame_target;
+        let reveal = self.graph_window.reveal;
+        let mut current = (
+            std::mem::take(&mut self.schematic),
+            std::mem::take(&mut self.graph_window),
+        );
+        self.schematics.swap_scene(scene, &mut current);
+        (self.schematic, self.graph_window) = current;
+        self.schematic.open = open;
+        self.schematic.frame_target = frame_target;
+        self.graph_window.reveal = reveal;
+        // The Shader Tree's selection now isn't a new pick to follow.
+        let selected = self.shading.selected.last().copied();
+        self.graph_window.followed = selected;
+        for i in self.schematics.list.values_mut() {
+            if let Some(state) = &mut i.parked {
+                state.1.followed = selected;
+            }
+        }
+    }
+
+    /// The scene being edited gave way to another one in its own tab.
+    pub(crate) fn schematic_start_afresh(&mut self) {
+        self.schematic_swap_scene(&mut SceneLevels::default());
+    }
+
     /// Makes panel `id` current: its editor state moves into
     /// `self.schematic` / `self.graph_window` and the current panel's is
     /// parked. Host flags stay with the app: the F12 window's `open`, the

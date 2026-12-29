@@ -189,8 +189,20 @@ impl SurfaceExport<'_> {
             }
         }
         let mut groups: Vec<SurfaceGroup> = Vec::new();
-        type Key<'k> = (&'k str, Option<&'k str>, &'k [&'k str]);
+        // The last part: strands, which go to meshes of their own.
+        type Key<'k> = (&'k str, Option<&'k str>, &'k [&'k str], bool);
         let mut contexts: HashMap<Key, usize> = HashMap::new();
+        let group_of = |key: Key, groups: &mut Vec<SurfaceGroup>| {
+            let ctx = Context {
+                item: shade_id,
+                ancestors: &ancestors,
+                material: key.0,
+                part: key.1,
+                sets: key.2,
+                locators: &locators,
+            };
+            self.group_for(&ctx, &cage, groups, key.3)
+        };
         // Per group: render point of each item point it uses.
         let mut splits: Vec<HashMap<u32, u32>> = Vec::new();
         let mesh = &cage.surface.mesh;
@@ -203,26 +215,11 @@ impl SurfaceExport<'_> {
                 .source(index)
                 .and_then(|f| cage_sets.get(f))
                 .map_or(&[], Vec::as_slice);
-            let key = (face.material.as_str(), face.part.as_deref(), sets);
-            let g = match contexts.get(&key) {
-                Some(&g) => g,
-                None => {
-                    let ctx = Context {
-                        item: shade_id,
-                        ancestors: &ancestors,
-                        material: key.0,
-                        part: key.1,
-                        sets: key.2,
-                        locators: &locators,
-                    };
-                    let g = self.group_for(&ctx, &cage, &mut groups);
-                    if g == splits.len() {
-                        splits.push(Default::default());
-                    }
-                    contexts.insert(key, g);
-                    g
-                }
-            };
+            let key = (face.material.as_str(), face.part.as_deref(), sets, false);
+            let g = *contexts
+                .entry(key)
+                .or_insert_with(|| group_of(key, &mut groups));
+            splits.resize_with(groups.len(), Default::default);
             let several = groups.len() > 1;
             let (_, r) = &mut groups[g];
             if several {
@@ -232,12 +229,30 @@ impl SurfaceExport<'_> {
             }
             self.push_face(&cage, index, &tris, r, &mut splits[g]);
         }
+        // Strands come from the cage: a subdivided surface has no lines.
+        for (index, face) in item.mesh.faces.iter().enumerate() {
+            let Some(keys) = crate::strand_export::strand_keys(&item.mesh, index) else {
+                continue;
+            };
+            let sets = cage_sets[index].as_slice();
+            let key = (face.material.as_str(), face.part.as_deref(), sets, true);
+            let g = *contexts
+                .entry(key)
+                .or_insert_with(|| group_of(key, &mut groups));
+            crate::strand_export::push_strand(&mut groups[g].1, &keys);
+        }
         groups
     }
 
     /// The group polygons of `ctx` go into: an existing one with the same
     /// surface and grouped outputs, or a new one at the end of `groups`.
-    fn group_for(&self, ctx: &Context, cage: &ItemCage, groups: &mut Vec<SurfaceGroup>) -> usize {
+    fn group_for(
+        &self,
+        ctx: &Context,
+        cage: &ItemCage,
+        groups: &mut Vec<SurfaceGroup>,
+        strands: bool,
+    ) -> usize {
         let scene = self.scene;
         let item = cage.item;
         // Only a bake asks: nothing else splits meshes by it.
@@ -262,6 +277,7 @@ impl SurfaceExport<'_> {
             *p == principled
                 && r.shader.as_ref().map_or(0, |s| s.output_groups) == bits
                 && r.bake.double_sided == double_sided
+                && r.curve_firsts.is_empty() != strands
                 && r.uncut == uncut
         }) {
             return g;
@@ -287,6 +303,7 @@ impl SurfaceExport<'_> {
                     double_sided,
                     ..Default::default()
                 },
+                curve_firsts: if strands { vec![0] } else { Vec::new() },
                 uncut,
                 ..Default::default()
             },

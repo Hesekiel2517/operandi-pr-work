@@ -121,6 +121,23 @@ pub(super) const COMMANDS: &[Entry] = &[
         .quiet()
         .operandi()
         .example("operandi.actor.query"),
+    script("operandi.action.query", Items, "An action's keys and values, whether it plays or not, as JSON.")
+        .on_editor(
+            "Answers with one action's channels, each with its keys (frame, value, slopes) and its values at frames, as the action plays them, without making it active. action:none answers the actor's animation outside every action. With action layers the values are what all of them play and the keys are the active layer's, as in operandi.anim.query; layer:none answers the action without its layers and layer:<id> what one layer holds. A row's from says where it comes from: action, layer, scene (outside every action), setup or none; value is what a channel with no keys holds. Without channels or item it lists what the action holds; a channel named in channels is always listed. Changes nothing.",
+            &[
+                jopt("action", "string", "Action id, or none (default the current actor's active action)."),
+                jopt("actor", "integer", "With action:none: the actor (default the current one)."),
+                jopt("channels", "string", "item:name,... of the actor (default every channel the action holds)."),
+                jopt("layer", "string", "Layer id, or none for the action without its layers (default what plays)."),
+                jopt("item", "integer", "Only the channels of this item."),
+                jopt("frames", "string", "Frames to evaluate each channel at, 0,12,24."),
+            ],
+            crate::anim::actors::commands::run_action,
+        )
+        .query()
+        .quiet()
+        .operandi()
+        .example("operandi.action.query action:9 frames:0,12,24"),
     script("operandi.action.new", Items, "New Action (AA-20): another version of the current actor's animation.")
         .on_editor(
             "Make an action of the current actor and make it active, one undo step. With transfer:true the scene-level keys of the actor move into it; otherwise it starts empty and they show through.",
@@ -229,6 +246,18 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.action.offset frames:12"),
+    script("operandi.action.move", Items, "Move an action up or down its actor's list (DA-05).")
+        .on_editor(
+            "Change the place of an action in the list, one undo step. Where two driven actions overlap, the higher one plays.",
+            &[
+                jopt("action", "integer", "Action id (default the current actor's active action)."),
+                jreq("by", "number", "Places to move down; negative moves up."),
+            ],
+            crate::anim::actors::commands::run_action,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.action.move by:-1"),
     script("operandi.action.autoFit", Items, "Auto Fit (AA-30): an action made active sets the current range to its keys.")
         .on_editor(
             "Turn Auto Fit on or off, for every actor and scene (a preference, not saved in the scene). While on, making an action active sets the current time range to its first and last key.",

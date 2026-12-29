@@ -97,26 +97,25 @@ impl Detail {
     }
 }
 
+/// Default Viewport is the built-in modeling light alone: no scene lights
+/// and no environment (Jason 2026-12-28).
 impl Lighting {
     // Before this setting existed, Show Scene Lighting chose the key and
     // the environment contributed whenever a lighting image was present.
     pub fn legacy(scene_lighting: bool) -> Self {
         if scene_lighting {
-            Self::DefaultViewport
+            Self::SceneEnvironment
         } else {
             Self::DefaultEnvironment
         }
     }
 
     pub fn scene(self) -> bool {
-        matches!(
-            self,
-            Self::DefaultViewport | Self::Scene | Self::SceneEnvironment
-        )
+        matches!(self, Self::Scene | Self::SceneEnvironment)
     }
 
     pub fn environment(self) -> bool {
-        self != Self::Scene
+        !matches!(self, Self::DefaultViewport | Self::Scene)
     }
 }
 
@@ -308,9 +307,10 @@ const MODELLING_AA_FRAMES: u8 = 16;
 const LUX_AO_INTENSITY: u8 = 100;
 /// The lighting a new view starts with. The Quality and Performance presets leave
 /// lighting alone, so it is the user's from then on (Jason 2026-12-22).
-/// Default Viewport lights with the built-in light, the scene's lights and
-/// the environment.
-const STARTING_LIGHTING: Lighting = Lighting::DefaultViewport;
+/// Default + Environment leaves the scene's own lights out until the user
+/// picks another source: every new scene has a light, and it isn't wanted
+/// while modelling (Jason 2026-12-28).
+const STARTING_LIGHTING: Lighting = Lighting::DefaultEnvironment;
 /// A new view's Ambient Intensity, in percent: what Quality (AVP) sets. It shows
 /// only where no environment lights the view.
 const STARTING_AMBIENT_INTENSITY: u8 = 15;
@@ -467,13 +467,17 @@ impl Preset {
         self.apply_shading(&mut settings.drawing);
     }
 
-    /// Leaves the background alone: it is the user's own choice and must
-    /// not change when they switch modes. So is the lighting (Lighting
-    /// Source, Ambient Intensity and Color) for Quality and Performance, the
-    /// presets behind the viewport modes (Jason 2026-12-22). The Lux
-    /// Options presets Quality (AVP) and Simplified still set theirs.
+    /// Leaves the background alone, and for Quality and Performance the
+    /// lighting too (Lighting Source, Ambient Intensity and Color): their
+    /// viewport presets take both from `start_lighting` and the new-view
+    /// defaults (view_display.rs `built_in`). The Lux Options presets
+    /// Quality (AVP) and Simplified set their own lighting.
     fn apply_shading(self, drawing: &mut Drawing) {
-        let kept = drawing.advanced.lighting.unwrap_or(STARTING_LIGHTING);
+        // Show Scene Lighting clears the source and speaks for it.
+        let kept = drawing
+            .advanced
+            .lighting
+            .unwrap_or_else(|| Lighting::legacy(drawing.scene_lighting));
         let mut options = Options {
             lighting: Some(kept),
             ..Options::default()
@@ -559,7 +563,7 @@ pub(crate) fn rough_reflections(settings: &crate::view_display::Settings) -> boo
 pub(crate) fn visible(settings: &Settings) -> bool {
     settings.active.style == Style::Advanced
         || (!settings.drawing.inactive_invisible
-            && !settings.drawing.inactive_same_as_active
+            && !settings.one_look()
             && settings.inactive.style == Style::Advanced)
 }
 

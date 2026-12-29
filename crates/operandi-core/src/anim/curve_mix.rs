@@ -6,10 +6,12 @@
 //! Its [`Mix`] holds the rest, so [`Curve::value_at`] still gives what
 //! plays and [`Curve::set`] still takes the value the user wants to see.
 //! Neither is saved: `actors/play.rs` builds the mix from the action.
+use super::driving::Driving;
 use crate::anim_curve::Curve;
 use crate::scene_time::SceneTime;
 use crate::time_tick::Tick;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// How a layer joins what is below it (AL-02, AL-04). Fixed once made
 /// (AL-19).
@@ -52,6 +54,8 @@ pub enum Closed {
     NotMasked,
     /// An override layer above hides it: the edit wouldn't show.
     Covered,
+    /// DA-03: a driven action plays the channel.
+    Driven,
 }
 
 impl Closed {
@@ -66,6 +70,7 @@ impl Closed {
             Closed::Covered => {
                 "An override layer above hides this channel; edit that layer instead"
             }
+            Closed::Driven => "A driven action plays this channel; turn its driving off to edit",
         }
     }
 }
@@ -78,7 +83,7 @@ pub enum Source {
 }
 
 impl Source {
-    fn at(&self, t: Tick) -> f64 {
+    pub(crate) fn at(&self, t: Tick) -> f64 {
         match self {
             Source::Keys(c) => c.value_at(t),
             Source::Plain(v) => *v,
@@ -123,6 +128,8 @@ pub struct Mix {
     /// The edited layer adds nothing here (muted, not masked...).
     pub silent: bool,
     pub closed: Option<Closed>,
+    /// DA-03: driven actions play instead of everything above.
+    pub driven: Option<Arc<Driving>>,
 }
 
 fn fold(parts: &[Part], start: f64, t: Tick) -> f64 {
@@ -132,6 +139,9 @@ fn fold(parts: &[Part], start: f64, t: Tick) -> f64 {
 impl Mix {
     /// What plays at `t` when the edited layer's keys give `keyed`.
     pub(crate) fn play(&self, keyed: Option<f64>, t: Tick) -> f64 {
+        if let Some(driven) = &self.driven {
+            return driven.value_at(t);
+        }
         let below = fold(&self.below, 0., t);
         let own = keyed.or(self.plain);
         let here = match self.kind {
@@ -180,9 +190,11 @@ impl Curve {
     /// The first and last key time of all that plays here, layers included.
     pub fn key_span(&self) -> Option<(Tick, Tick)> {
         let around = self.mix.iter().flat_map(|m| m.curves());
+        let driven = self.mix.as_ref().and_then(|m| m.driven.as_ref()?.span());
         std::iter::once(self)
             .chain(around)
             .filter_map(|c| Some((c.keys.first()?.time, c.keys.last()?.time)))
+            .chain(driven)
             .reduce(|(a, b), (x, y)| (a.min(x), b.max(y)))
     }
 

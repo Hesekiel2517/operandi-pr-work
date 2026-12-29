@@ -128,6 +128,14 @@ pub struct ClothSettings {
     /// Left out of the file at its default.
     #[serde(skip_serializing_if = "crate::physics_cloth_follow::FollowAnimation::is_default")]
     pub follow: crate::physics_cloth_follow::FollowAnimation,
+    /// The lines as strands: hair, fur, cables (physics_strands.rs). Left
+    /// out of the file at their defaults.
+    #[serde(skip_serializing_if = "crate::physics_strands::StrandSettings::is_default")]
+    pub strands: crate::physics_strands::StrandSettings,
+    /// The item whose surface the pinned points ride on as it changes
+    /// shape (physics_cloth_surface.rs); `None`: they ride on the item.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ride_on: Option<u64>,
     /// m/s the cloth or soft body starts with, world space: a thrown
     /// ball (#2518). Pinned and attached points don't take it. Left out
     /// of the file while still (`scene-features/cloth_start_velocity.feature`).
@@ -243,6 +251,8 @@ impl Default for ClothSettings {
             attachments: Vec::new(),
             solid: Default::default(),
             follow: Default::default(),
+            strands: Default::default(),
+            ride_on: None,
             velocity: DVec3::ZERO,
         }
     }
@@ -279,6 +289,10 @@ pub enum ClothEdit {
     Value(String, Option<f64>),
     Solid(crate::physics_cloth_solid::SolidEdit),
     Follow(crate::physics_cloth_follow::FollowEdit),
+    /// A strand setting (physics_strands.rs).
+    Strand(crate::physics_strands::StrandEdit),
+    /// The item the pinned points ride on, or `None` for the item itself.
+    RideOn(Option<u64>),
 }
 
 /// The most substeps a cloth may ask for.
@@ -296,6 +310,7 @@ impl ClothEdit {
     pub fn label(&self) -> &'static str {
         match self {
             ClothEdit::Solver(_) => "Cloth Solver",
+            ClothEdit::RideOn(_) => "Cloth Ride On",
             ClothEdit::Enabled(_) => "Cloth Enabled",
             ClothEdit::MassPerArea(_) => "Cloth Mass",
             ClothEdit::Stretch(_) => "Cloth Stretch",
@@ -322,6 +337,7 @@ impl ClothEdit {
             ClothEdit::Value(..) => "Cloth Value",
             ClothEdit::Solid(e) => e.label(),
             ClothEdit::Follow(e) => e.label(),
+            ClothEdit::Strand(e) => e.label(),
         }
     }
 
@@ -350,6 +366,7 @@ impl ClothEdit {
             ClothEdit::Value(name, v) => crate::physics_values::check(name, *v),
             ClothEdit::Solid(e) => e.check(),
             ClothEdit::Follow(e) => e.check(),
+            ClothEdit::Strand(e) => e.check(),
             ClothEdit::Velocity(v) if !v.is_finite() => Err("Start Velocity must be finite".into()),
             _ => Ok(()),
         }
@@ -358,6 +375,7 @@ impl ClothEdit {
     pub fn apply(&self, c: &mut ClothSettings) {
         match self {
             ClothEdit::Solver(v) => c.solver = *v,
+            ClothEdit::RideOn(v) => c.ride_on = *v,
             ClothEdit::Enabled(v) => c.enabled = *v,
             ClothEdit::MassPerArea(v) => c.mass_per_area = *v,
             ClothEdit::Stretch(v) => c.stretch = *v,
@@ -384,6 +402,7 @@ impl ClothEdit {
             ClothEdit::Value(name, v) => crate::physics_values::set(&mut c.values, name, *v),
             ClothEdit::Solid(e) => e.apply(&mut c.solid),
             ClothEdit::Follow(e) => e.apply(&mut c.follow),
+            ClothEdit::Strand(e) => e.apply(&mut c.strands),
         }
     }
 }
@@ -615,9 +634,22 @@ pub fn with_cloth(scene: &Scene) -> Option<Scene> {
             // Faces that can't be taken out leave the mesh whole.
             let _ = drop_cut(&mut out.items[n].mesh, cut);
         }
+        let strands = out.items[n].cloth().map(|c| c.strands.clone());
+        if let Some(tubed) =
+            strands.and_then(|s| crate::physics_strands::shown_mesh(&s, &out.items[n].mesh))
+        {
+            out.items[n].mesh = tubed.into();
+        }
         changed = true;
     }
     changed.then_some(out)
+}
+
+/// Whether any cloth of `scene` rides on another item (scene-features).
+pub(crate) fn has_ride_on_cloths(scene: &crate::Scene) -> bool {
+    (scene.cloths())
+        .filter_map(|i| i.cloth())
+        .any(|c| c.ride_on.is_some())
 }
 
 /// Whether a cloth meets other cloths otherwise than its Push Bodies says,

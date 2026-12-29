@@ -290,11 +290,19 @@ fn open_input_is_refused_with_its_problem_edges() {
 
 #[test]
 fn self_intersecting_driver_is_refused() {
-    // BOOL-21: two overlapping cubes in one driver item.
+    // BOOL-21: one connected shape through itself, two overlapping cubes
+    // sharing a point. (Separate ones count as one solid, BTY-12.)
     let (mut e, ids) = reference();
     let item = e.scene.items.iter_mut().find(|i| i.id == ids[1]).unwrap();
     let mut m = cube_mesh(DVec3::ZERO, DVec3::splat(2.), "B");
     append_mesh(&mut m, cube_mesh(DVec3::splat(1.), DVec3::splat(3.), "B")).unwrap();
+    let at = |p: f64| m.vertices.iter().position(|&v| v == DVec3::splat(p));
+    let (near, far) = (at(0.).unwrap() as u32, at(3.).unwrap() as u32);
+    for v in m.faces.iter_mut().flat_map(|f| &mut f.vertices) {
+        if *v == far {
+            *v = near;
+        }
+    }
     item.mesh = m.into();
     let err = run(&mut e, BooleanOp::Union).unwrap_err();
     assert!(err.contains("passes through itself"), "{err}");

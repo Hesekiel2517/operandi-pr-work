@@ -244,6 +244,11 @@ pub fn is_open_for(owner: Id) -> bool {
     OPEN.with(|o| o.borrow().as_ref().is_some_and(|o| o.owner == owner))
 }
 
+/// The popover's id: one is open at a time.
+pub(crate) fn popover_id() -> Id {
+    Id::new("colour-picker-popover")
+}
+
 /// Draw the popover when field `owner` opened it. Returns the gesture of a
 /// change made in it this frame.
 pub fn show_for(
@@ -294,7 +299,7 @@ pub fn show_pair(
     } else {
         field.left_top() - vec2(0., height + 2.)
     };
-    let area = egui::Area::new(Id::new("colour-picker-popover"))
+    let area = egui::Area::new(popover_id())
         .order(egui::Order::Foreground)
         .fixed_pos(pos)
         .show(ctx, |ui| {

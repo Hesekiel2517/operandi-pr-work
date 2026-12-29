@@ -189,6 +189,8 @@ fn every_field_is_sorted(e: Editor) {
         uv_tear_off: _,
         // Shared: a preference (AA-30).
         action_auto_fit: _,
+        // Shared: a preference (OS-11).
+        onion_view: _,
         // Shared: app-wide clipboards and caches matched by content.
         clipboard: _,
         uv_map_clipboard: _,
