@@ -86,10 +86,10 @@ fn a_button_over_the_view_shows_the_arrow() {
     assert_eq!(icon_at(&mut a, &ctx, r.center()), CursorIcon::Crosshair);
 }
 
-/// A tool keeps the arrow it had (MPT-Q02); dropping it brings the crosshair
+/// A tool turns the mode's pointer off; dropping it brings the crosshair
 /// back at once (MPT-11). Materials has its own mark (MPT-02).
 #[test]
-fn a_tool_keeps_the_arrow_and_materials_has_its_own_mark() {
+fn dropping_a_tool_brings_the_crosshair_back_and_materials_has_its_own_mark() {
     let ctx = Context::default();
     let mut a = app(Mode::Polygon, &ctx);
     a.execute("Move");
@@ -136,4 +136,48 @@ fn navigation_wins_and_a_selection_drag_keeps_the_crosshair() {
         Some(input::GestureKind::Lasso(..))
     ));
     assert_eq!(out.platform_output.cursor_icon, CursorIcon::Crosshair);
+}
+
+/// MPT-08..10: with Move on, the tool pointer in empty space, the arrow on a
+/// handle, no pointer during a drag, and the tool pointer after it.
+#[test]
+fn a_tool_shows_its_pointer_the_arrow_on_handles_and_hides_during_a_drag() {
+    for mode in [Mode::Polygon, Mode::Item] {
+        let ctx = Context::default();
+        let mut a = app(mode, &ctx);
+        a.execute("Move");
+        draw(&mut a, &ctx, SIZE, vec![]);
+        let r = a.viewport_rect;
+        let empty = r.left_center() + vec2(60., 60.);
+        assert!(!a.on_a_tool_handle(empty, r));
+        assert_eq!(icon_at(&mut a, &ctx, empty), CursorIcon::Crosshair);
+        // On the arrows, but clear of the centre square.
+        let (_, _, tip, _) = a.handles(r)[0].clone();
+        assert!(a.on_a_tool_handle(tip, r), "{mode:?}");
+        assert_eq!(icon_at(&mut a, &ctx, tip), CursorIcon::Default);
+
+        let button = |at, pressed| Event::PointerButton {
+            pos: at,
+            pressed,
+            modifiers: Modifiers::NONE,
+            button: PointerButton::Primary,
+        };
+        draw(&mut a, &ctx, SIZE, vec![button(tip, true)]);
+        let to = tip + vec2(40., 10.);
+        draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(to)]);
+        let out = draw(&mut a, &ctx, SIZE, vec![]);
+        assert_eq!(out.platform_output.cursor_icon, CursorIcon::None);
+        draw(&mut a, &ctx, SIZE, vec![button(to, false)]);
+        assert_eq!(icon_at(&mut a, &ctx, empty), CursorIcon::Crosshair);
+    }
+}
+
+/// The modes nobody has measured a tool in keep the arrow (MPT-Q02).
+#[test]
+fn a_tool_in_an_unmeasured_mode_keeps_the_arrow() {
+    let ctx = Context::default();
+    let mut a = app(Mode::Vertex, &ctx);
+    a.execute("Move");
+    let empty = a.viewport_rect.left_center() + vec2(60., 60.);
+    assert_eq!(icon_at(&mut a, &ctx, empty), CursorIcon::Default);
 }
