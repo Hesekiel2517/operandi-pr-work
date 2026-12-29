@@ -364,7 +364,7 @@ Operandi puts `<kit>/<path>` on `sys.path`, imports the module named like
 the kit's id and calls its `start(kit)` (`kit.id`, `kit.name`,
 `kit.folder`). Turning it off calls `stop()` and ends its timers.
 `operandi.kit.reload` and `operandi.kit.install replace:true` start it
-again.
+again, with every module of its package read anew.
 
 **Commands.** Each `[[python.command]]` is the line `<id>.<name> arg:value...`
 (typed, or `operandi.run` from a script, where it runs once the script ends). It calls
