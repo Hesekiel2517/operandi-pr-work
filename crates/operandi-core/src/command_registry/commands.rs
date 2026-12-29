@@ -2,12 +2,15 @@
 //! entries share.
 use super::*;
 
+mod action_layers;
+mod actors;
 mod animation;
 mod app_history;
 mod bake_items;
 mod center_pivot;
 mod cloud_set;
 mod curves;
+mod driven_actions;
 mod edges_vertices;
 mod falloff_curve;
 mod files;
@@ -22,6 +25,7 @@ mod libraries;
 mod lw_files;
 mod material_rename;
 mod nodes;
+mod onion_skins;
 mod phrases;
 mod physics;
 mod pies;
@@ -39,6 +43,7 @@ mod selection_sets;
 mod shots;
 mod statistics;
 mod stitch;
+mod timeline_audio;
 mod tool_starters;
 mod tool_tab_order;
 mod transform_stack;
@@ -123,7 +128,12 @@ const SECTIONS: &[&[Entry]] = &[
     viewport_options::COMMANDS,
     items::COMMANDS,
     instancer::COMMANDS,
+    action_layers::COMMANDS,
+    actors::COMMANDS,
     animation::COMMANDS,
+    driven_actions::COMMANDS,
+    onion_skins::COMMANDS,
+    timeline_audio::COMMANDS,
     physics::COMMANDS,
     rigs::COMMANDS,
     schematic_graph::COMMANDS,

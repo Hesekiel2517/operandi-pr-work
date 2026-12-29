@@ -54,6 +54,12 @@ impl PythonConsole {
     pub(crate) fn running(&self) -> bool {
         self.running.is_some()
     }
+    /// The running script holds this process's Python thread. A job in a
+    /// kit's own process leaves it free.
+    pub(crate) fn thread_taken(&self) -> bool {
+        let here = |(script, _): &(Script, String)| script.in_this_process();
+        self.running.as_ref().is_some_and(here)
+    }
     fn push(&mut self, line: Line) {
         self.log.push(line);
         let excess = self.log.len().saturating_sub(LOG_MAX);

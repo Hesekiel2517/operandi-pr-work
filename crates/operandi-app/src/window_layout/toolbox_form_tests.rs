@@ -106,7 +106,7 @@ fn uv_button_label(a: &Operandi, control: &cf::Control) -> String {
 
 /// Greg, 2026-12-17: Ctrl-click on the Align buttons opens their options,
 /// but nothing hinted at it. Held Ctrl now shows "Align Up…" and an "Opt"
-/// corner tag, like the primitives' Ctrl "Unit" (MB-Q8).
+/// corner tag (MB-Q8).
 #[test]
 fn uv_align_buttons_show_their_ctrl_options() {
     let a = Operandi::empty();
@@ -271,6 +271,12 @@ fn shipped_forms_read_and_every_line_is_a_command() {
                         widgets.contains(&w.as_str()),
                         "{id}: widget {w} isn't listed"
                     );
+                    continue;
+                }
+                // The Layouts pie has no file: it is made from the starred
+                // layouts as the app runs (`pie_named`).
+                Item::Missing(m) if m == crate::pie_menu::LAYOUTS => {
+                    assert!(a.pie_named(&m).is_some(), "{id}: no pie {m}");
                     continue;
                 }
                 Item::Missing(m) => panic!("{id}: no form {m}"),

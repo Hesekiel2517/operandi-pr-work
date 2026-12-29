@@ -16,6 +16,7 @@
 #include <cstring>
 #include <exception>
 #include <map>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -26,6 +27,7 @@
 #include "scene/bake.h"
 #include "scene/camera.h"
 #include "scene/film.h"
+#include "scene/hair.h"
 #include "scene/light.h"
 #include "scene/mesh.h"
 #include "scene/object.h"
@@ -51,6 +53,7 @@
 
 #include <filesystem>
 #include "util/set.h"
+#include "util/string.h"
 #include "util/transform.h"
 #include "util/version.h"
 
@@ -680,6 +683,30 @@ struct PatternBuilder {
     graph->connect(vector, v->input("Vector"));
     return v;
   }
+  /* procedural.rs yarn_height, for one direction of yarn */
+  Val yarn(Val across, Val along, float over, float width, float roundness)
+  {
+    Val cell = floor_(across);
+    Val t = mul(abs_(sub(sub(across, cell), c(0.5f))),
+                c(1.0f / std::max(width * 0.5f, 1e-6f)));
+    Val on = op(NODE_MATH_LESS_THAN, t, c(1.0f));
+    Val odd = sub(cell, mul(c(2.0f), floor_(mul(cell, c(0.5f)))));
+    Val wave = mul(madd(odd, -2.0f * over, over),
+                   op(NODE_MATH_SINE, mul(along, c(float(M_PI)))));
+    const float inv_round = 1.0f / std::max(roundness, 1e-6f);
+    Val s = max_(madd(t, inv_round, (roundness - 1.0f) * inv_round), c(0.0f));
+    Val edge = sub(c(1.0f), op(NODE_MATH_SQRT, max_(sub(c(1.0f), mul(s, s)), c(0.0f))));
+    Val height = add(madd(wave, 0.25f, 0.75f), mul(edge, c(-roundness * width)));
+    return mul(on, height);
+  }
+  /* procedural.rs yarn_height */
+  Val yarn_height(Val u, Val v, float width, float roundness)
+  {
+    Val pu = mul(u, c(2.0f)), pv = mul(v, c(2.0f));
+    Val upright = yarn(pu, pv, 1.0f, width, roundness);
+    Val flat = yarn(pv, pu, -1.0f, width, roundness);
+    return max_(max_(upright, flat), c(0.0f));
+  }
   /* procedural.rs weave_shade */
   Val weave_shade(Val u, Val v, float width, float roundness)
   {
@@ -954,7 +981,8 @@ struct PatternBuilder {
         break;
       }
       case 7: /* Weave */
-        t = sub(c(1.0f), weave_shade(u, v, p[2], p[3]));
+        t = sub(c(1.0f),
+                p[4] > 0.5f ? yarn_height(u, v, p[2], p[3]) : weave_shade(u, v, p[2], p[3]));
         break;
       case 8: { /* Gabor Noise: Cycles' Gabor Texture, 2D in the plane */
         GaborTextureNode *g = graph->create_node<GaborTextureNode>();
@@ -1306,11 +1334,15 @@ std::string cryptomatte_pass_name(uint32_t which)
  * to the socket's own type. Values of the wrong kind are skipped. */
 /* A node type's input socket by its UI name ("Base Color"), which is what
  * graphs and ShaderNode::input use; NodeType::find_input takes the
- * internal name ("base_color"), tried second. */
+ * internal name ("base_color"), tried second.
+ *
+ * Every texture node starts with Cycles' own texture mapping sockets
+ * (`tex_mapping.scale` and so on). They share UI names with the node's
+ * real inputs ("Scale", "Type", "Projection") and a graph never means them. */
 const SocketType *find_socket(const NodeType *type, const ustring name)
 {
   for (const SocketType &socket : type->inputs) {
-    if (socket.ui_name == name) {
+    if (socket.ui_name == name && !string_startswith(socket.name, "tex_mapping.")) {
       return &socket;
     }
   }
@@ -2105,6 +2137,22 @@ Shader *build_surface(Scene *scene, const OcSurface &src, const OcSettings &s)
     graph->connect(disp->output("Displacement"), graph->output()->input("Displacement"));
   }
   ShaderOutput *surface = bsdf->output("BSDF");
+  if (src.hair != 0) {
+    /* Strands (ABI 53): Cycles' hair BSDF shades along the curve and
+     * round it, which a principled surface on a curve can't. Unset
+     * inputs keep the principled defaults (grey, roughness 0.5). */
+    PrincipledHairBsdfNode *hair = graph->create_node<PrincipledHairBsdfNode>();
+    hair->set_model(NODE_PRINCIPLED_HAIR_CHIANG);
+    hair->set_parametrization(NODE_PRINCIPLED_HAIR_REFLECTANCE);
+    hair->set_color(make_float3(0.8f, 0.8f, 0.8f));
+    hair->set_roughness(0.5f);
+    hair->set_radial_roughness(0.5f);
+    feed(hair->input("Color"), src.inputs[OC_INPUT_BASE_COLOR]);
+    feed(hair->input("Roughness"), src.inputs[OC_INPUT_ROUGHNESS]);
+    feed(hair->input("Radial Roughness"), src.inputs[OC_INPUT_ROUGHNESS]);
+    feed(hair->input("IOR"), src.inputs[OC_INPUT_IOR]);
+    surface = hair->output("BSDF");
+  }
   if (see_through) {
     /* Transparency (translation map v0.1, fix 3): a Mix Shader between
      * the principled surface and a Transparent or Glass BSDF coloured by
@@ -2672,7 +2720,7 @@ template<typename T> void delete_any(Scene *scene, const set<T *> &nodes)
 struct Kept {
   /* Surfaces by full key (shader_key), meshes by geometry key and surface. */
   std::map<uint64_t, Shader *> shaders;
-  std::map<std::pair<uint64_t, Shader *>, Mesh *> meshes;
+  std::map<std::pair<uint64_t, Shader *>, Geometry *> meshes;
   /* One object per drawn mesh, in OcMesh order. */
   vector<Object *> objects;
   /* Built without a key: replaced on every render. */
@@ -3381,13 +3429,13 @@ void fill_mesh(Mesh *mesh, const OcMesh &src)
   mesh->tag_shader_modified();
 }
 
-/* Motion blur (CP-27, CP-28): the object's place at each shutter sample
+/* Motion blur (CP-27, CP-28), of meshes and strands: the object's place at each shutter sample
  * (its matrix at the shutter's middle), and, for points of this render's
  * own (key 0, not displaced), the points at each sample. Set every render
  * so a kept object forgets an earlier render's motion. Cycles drops
  * corner normals that don't move with the points and shades the moving
  * mesh with its own averaged normals (Mesh::add_vertex_normals). */
-void sync_mesh_motion(Object *object, Mesh *mesh, const OcMesh &src, bool own_points)
+void sync_mesh_motion(Object *object, Geometry *mesh, const OcMesh &src, bool own_points)
 {
   const uint32_t n = src.motion_steps;
   array<Transform> motion;
@@ -3410,14 +3458,41 @@ void sync_mesh_motion(Object *object, Mesh *mesh, const OcMesh &src, bool own_po
   mesh->set_use_motion_blur(true);
   Attribute *attr_P = mesh->attributes.find(ATTR_STD_POSITION);
   attr_P->add_motion(mesh);
+  const uint32_t points = src.curve_count != 0 ? src.curve_key_count : src.vertex_count;
   for (uint32_t k = 0; k < n; k++) {
     packed_float3 *p = attr_P->data_for_write<packed_float3>(
         attr_P->time_step_to_attr_step(int(k), int(n)));
-    const float *q = src.motion_positions + size_t(k) * src.vertex_count * 3;
-    for (uint32_t i = 0; i < src.vertex_count; i++) {
+    const float *q = src.motion_positions + size_t(k) * points * 3;
+    for (uint32_t i = 0; i < points; i++) {
       p[i] = make_float3(q[i * 3], q[i * 3 + 1], q[i * 3 + 2]);
     }
   }
+}
+
+/* Strands as Cycles hair (ABI 53): round curves through the keys, each
+ * as wide as its radius, all with `surface`. */
+void fill_hair(Hair *hair, const OcMesh &src, Shader *surface)
+{
+  array<Node *> used_shaders;
+  used_shaders.push_back_slow(surface);
+  hair->set_used_shaders(used_shaders);
+  hair->curve_shape = CURVE_THICK;
+  const uint32_t keys = src.curve_key_count;
+  hair->resize_curves(int(src.curve_count), int(keys));
+  packed_float3 *position = hair->get_position_for_write();
+  float *radius = hair->get_radius_for_write();
+  for (uint32_t k = 0; k < keys; k++) {
+    const float *key = src.curve_keys + size_t(k) * 4;
+    position[k] = make_float3(key[0], key[1], key[2]);
+    radius[k] = std::max(key[3], 0.0f);
+  }
+  int *first_key = hair->get_curve_first_key().data();
+  for (uint32_t c = 0; c < src.curve_count; c++) {
+    first_key[c] = int(std::min(src.curve_firsts[c], keys));
+  }
+  std::fill_n(hair->get_curve_shader().data(), src.curve_count, 0);
+  hair->tag_curve_first_key_modified();
+  hair->tag_curve_shader_modified();
 }
 
 /* The meshes: each surface built once (by key) and shared by every mesh
@@ -3426,7 +3501,7 @@ void sync_mesh_motion(Object *object, Mesh *mesh, const OcMesh &src, bool own_po
 void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_count, const OcSettings &s)
 {
   std::map<uint64_t, Shader *> shaders;
-  std::map<std::pair<uint64_t, Shader *>, Mesh *> kept_meshes;
+  std::map<std::pair<uint64_t, Shader *>, Geometry *> kept_meshes;
   set<Shader *> loose_shaders;
   set<Geometry *> loose_geometry;
   auto build_material = [&](const OcMesh &src) {
@@ -3444,17 +3519,54 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
     surface->tag_update(scene);
     return surface;
   };
+  /* Strands in clay or a plain material colour: a hair BSDF of that
+   * colour with the clay's roughness, one per colour and material name
+   * (Cryptomatte Material names surfaces), kept like any other keyed
+   * surface. */
+  auto hair_plain = [&](const float3 color, const char *material) {
+    char buffer[96];
+    std::snprintf(
+        buffer, sizeof(buffer), "hair %a %a %a %a|", color.x, color.y, color.z, s.roughness);
+    const uint64_t key = std::hash<std::string>()(
+                             buffer + pass_signature(s) + (material ? material : "")) |
+                         1u;
+    if (auto found = shaders.find(key); found != shaders.end()) {
+      return found->second;
+    }
+    Shader *surface = nullptr;
+    if (auto old = kept.shaders.find(key); old != kept.shaders.end()) {
+      surface = old->second;
+    }
+    else {
+      unique_ptr<ShaderGraph> graph = make_unique<ShaderGraph>();
+      PrincipledHairBsdfNode *hair = graph->create_node<PrincipledHairBsdfNode>();
+      hair->set_model(NODE_PRINCIPLED_HAIR_CHIANG);
+      hair->set_parametrization(NODE_PRINCIPLED_HAIR_REFLECTANCE);
+      hair->set_color(color);
+      hair->set_roughness(s.roughness);
+      hair->set_radial_roughness(s.roughness);
+      graph->connect(hair->output("BSDF"), graph->output()->input("Surface"));
+      add_output_aovs(graph.get(), s);
+      surface = scene->create_node<Shader>();
+      surface->set_graph(std::move(graph));
+      surface->tag_update(scene);
+    }
+    shaders[key] = surface;
+    return surface;
+  };
   size_t slot = 0;
   for (uint32_t m = 0; m < mesh_count; m++) {
     const OcMesh &src = meshes[m];
-    if (src.vertex_count == 0 || src.triangle_count == 0) {
+    const bool strands = src.curve_count != 0 && src.curve_keys != nullptr &&
+                         src.curve_firsts != nullptr;
+    if (!strands && (src.vertex_count == 0 || src.triangle_count == 0)) {
       continue;
     }
     Shader *surface = scene->default_surface;
     /* Cryptomatte Material names surfaces, but clay meshes share the
      * default surface: with a Material cryptomatte asked for, a clay mesh
      * of another material gets a clay surface of its own by that name. */
-    const bool named_clay = src.surface == nullptr && src.has_material == 0 &&
+    const bool named_clay = !strands && src.surface == nullptr && src.has_material == 0 &&
                             (cryptomatte_wanted(s).first & CRYPT_MATERIAL) != 0 &&
                             src.material_name != nullptr && src.material_name[0] != '\0' &&
                             std::strcmp(src.material_name, "Default") != 0;
@@ -3504,22 +3616,28 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
         shaders[key] = surface;
       }
     }
+    else if (strands) {
+      /* Clay or a plain material on strands: the hair BSDF in its colour. */
+      surface = hair_plain(src.has_material != 0 ? f3(src.base_color) : f3(s.base_color),
+                           src.material_name);
+    }
     else if (src.has_material != 0) {
       surface = build_material(src);
       loose_shaders.insert(surface);
     }
     const Transform tfm = mesh_transform(src);
-    const bool displaced = src.surface != nullptr && src.surface->displacement >= 0;
+    /* Cycles displaces meshes only. */
+    const bool displaced = !strands && src.surface != nullptr && src.surface->displacement >= 0;
     const bool baked = s.bake.triangles != nullptr && m == s.bake.mesh;
-    Mesh *mesh = nullptr;
+    Geometry *geometry = nullptr;
     const std::pair<uint64_t, Shader *> mesh_key(src.geometry_key, surface);
     if (!displaced && src.geometry_key != 0) {
       if (auto found = kept_meshes.find(mesh_key); found != kept_meshes.end()) {
-        mesh = found->second;
+        geometry = found->second;
       }
       else if (auto old = kept.meshes.find(mesh_key); old != kept.meshes.end()) {
-        mesh = old->second;
-        kept_meshes[mesh_key] = mesh;
+        geometry = old->second;
+        kept_meshes[mesh_key] = geometry;
       }
       else {
         /* The same points with another surface (a material change): keep
@@ -3528,7 +3646,7 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
              it != kept.meshes.end() && it->first.first == src.geometry_key;
              ++it)
         {
-          Mesh *candidate = it->second;
+          Geometry *candidate = it->second;
           const bool claimed = std::any_of(kept_meshes.begin(),
                                            kept_meshes.end(),
                                            [&](const auto &e) { return e.second == candidate; });
@@ -3538,29 +3656,37 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
           array<Node *> used_shaders;
           used_shaders.push_back_slow(surface);
           candidate->set_used_shaders(used_shaders);
-          mesh = candidate;
-          kept_meshes[mesh_key] = mesh;
+          geometry = candidate;
+          kept_meshes[mesh_key] = geometry;
           break;
         }
       }
     }
-    if (mesh == nullptr) {
-      mesh = scene->create_node<Mesh>();
-      array<Node *> used_shaders;
-      used_shaders.push_back_slow(surface);
-      mesh->set_used_shaders(used_shaders);
-      if (displaced && !baked) {
-        /* Diced as the camera sees it, so never reused. */
-        build_displaced(mesh, src, s, tfm);
+    if (geometry == nullptr) {
+      if (strands) {
+        Hair *hair = scene->create_node<Hair>();
+        fill_hair(hair, src, surface);
+        geometry = hair;
       }
       else {
-        fill_mesh(mesh, src);
+        Mesh *mesh = scene->create_node<Mesh>();
+        array<Node *> used_shaders;
+        used_shaders.push_back_slow(surface);
+        mesh->set_used_shaders(used_shaders);
+        if (displaced && !baked) {
+          /* Diced as the camera sees it, so never reused. */
+          build_displaced(mesh, src, s, tfm);
+        }
+        else {
+          fill_mesh(mesh, src);
+        }
+        geometry = mesh;
       }
       if (!displaced && src.geometry_key != 0) {
-        kept_meshes[mesh_key] = mesh;
+        kept_meshes[mesh_key] = geometry;
       }
       else {
-        loose_geometry.insert(mesh);
+        loose_geometry.insert(geometry);
       }
     }
     Object *object = nullptr;
@@ -3572,9 +3698,9 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
       kept.objects.push_back(object);
     }
     slot++;
-    object->set_geometry(mesh);
+    object->set_geometry(geometry);
     object->set_tfm(tfm);
-    sync_mesh_motion(object, mesh, src, !displaced && src.geometry_key == 0);
+    sync_mesh_motion(object, geometry, src, !displaced && src.geometry_key == 0);
     set_visibility(object, src, s.direct_caustics != 0, s.lamps_only != 0);
     /* Cryptomatte names and the Segment ID colour. Cycles rehashes the
      * object name only when the asset name changes, so a kept object
@@ -3595,8 +3721,8 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
     /* Tell Cycles what changed, as its Hydra delegate does: setters only
      * mark sockets, and an untagged change (a moved item) would keep the
      * old BVH. Nothing changed, nothing tagged, no geometry work. */
-    if (mesh->is_modified()) {
-      mesh->tag_update(scene, true);
+    if (geometry->is_modified()) {
+      geometry->tag_update(scene, true);
     }
     if (object->is_modified()) {
       object->tag_update(scene);
@@ -3610,7 +3736,7 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
     kept.objects.resize(slot);
   }
   set<Geometry *> unused_geometry = kept.loose_geometry;
-  set<Mesh *> still_used;
+  set<Geometry *> still_used;
   for (const auto &[key, mesh] : kept_meshes) {
     still_used.insert(mesh);
   }
@@ -3750,7 +3876,27 @@ void volume_fire(ShaderGraph *graph, PrincipledVolumeNode *pv, const OcVolume &s
   mix->set_fac(std::clamp(src.fire_blackbody, 0.0f, 1.0f));
   mix->set_a(f3(src.fire_color));
   graph->connect(blackbody->output("Color"), mix->input("B"));
-  graph->connect(mix->output("Result"), pv->input("Emission Color"));
+  if (src.fire_core <= 0.0f) {
+    graph->connect(mix->output("Result"), pv->input("Emission Color"));
+    return;
+  }
+  /* Flame Core: the hottest fire turns fire_core_color, as the viewport's
+   * smoothstep(fire_core_low, fire_core_high, temperature). */
+  MapRangeNode *core = graph->create_node<MapRangeNode>();
+  core->set_range_type(NODE_MAP_RANGE_SMOOTHSTEP);
+  core->set_clamp(true);
+  core->set_from_min(src.fire_core_low);
+  core->set_from_max(src.fire_core_high > src.fire_core_low ? src.fire_core_high :
+                                                              src.fire_core_low + 1e-5f);
+  core->set_to_min(0.0f);
+  core->set_to_max(1.0f);
+  graph->connect(temperature->output("Fac"), core->input("Value"));
+  MixColorNode *tint = graph->create_node<MixColorNode>();
+  tint->set_blend_type(NODE_MIX_BLEND);
+  tint->set_b(f3(src.fire_core_color));
+  graph->connect(core->output("Result"), tint->input("Factor"));
+  graph->connect(mix->output("Result"), tint->input("A"));
+  graph->connect(tint->output("Result"), pv->input("Emission Color"));
 }
 
 /* The Principled Volume an OcVolume renders with. */
@@ -4010,6 +4156,22 @@ std::string cards_description(const vector<DeviceInfo> &cards)
   return joined;
 }
 
+/* Tells Cycles where its files are. Cycles keeps the folder in one plain
+ * string for the whole program, and path_init() writes it without a lock.
+ * Renders that started together all wrote it at once, which damaged memory
+ * another thread then crashed on. One writer at a time, and only when the
+ * folder changes, so later renders can read it safely. */
+void set_resource_path(const char *path)
+{
+  static std::mutex mutex;
+  static std::string current;
+  const std::lock_guard<std::mutex> lock(mutex);
+  if (current != path) {
+    path_init(path);
+    current = path;
+  }
+}
+
 /* The device s.use_gpu asks for (OC_DEVICE_*): the best graphics card that
  * is present, allowed and hasn't failed this run, otherwise the CPU. Unless
  * s.single_gpu, every other allowed card of the best card's kind (OptiX,
@@ -4027,7 +4189,7 @@ DeviceInfo pick_device(const OcSettings &s)
    * program found none and every render stayed on the CPU (Windows test
    * build, 2026-12-06). */
   if (s.resource_path != nullptr && s.resource_path[0] != '\0') {
-    path_init(s.resource_path);
+    set_resource_path(s.resource_path);
   }
   const vector<DeviceInfo> gpus = allowed_gpus(s);
   const DeviceInfo *best = nullptr;
@@ -4148,6 +4310,7 @@ uint64_t estimated_card_peak(const OcMesh *meshes, uint32_t count, const OcSetti
     bytes += uint64_t(mesh.vertex_count) * rgba + mesh.triangle_count * bvh_and_scratch;
     bytes += corners * (sizeof(uint32_t) + (mesh.uvs ? 2 * sizeof(float) : 0) +
                         (mesh.normals ? 3 * sizeof(float) : 0));
+    bytes += uint64_t(mesh.curve_key_count) * (rgba + bvh_and_scratch);
     if (mesh.attribute_values && mesh.surface) {
       bytes += corners * rgba * mesh.surface->attribute_count;
     }
@@ -4873,7 +5036,7 @@ static_assert(sizeof(void *) != 8 || sizeof(OcEnvironment) == 176,
               "OcEnvironment changed: bump OC_ABI_VERSION");
 static_assert(sizeof(void *) != 8 || sizeof(OcEnvLayer) == 80,
               "OcEnvLayer changed: bump OC_ABI_VERSION");
-static_assert(sizeof(void *) != 8 || sizeof(OcMesh) == 232, "OcMesh changed: bump OC_ABI_VERSION");
+static_assert(sizeof(void *) != 8 || sizeof(OcMesh) == 256, "OcMesh changed: bump OC_ABI_VERSION");
 static_assert(sizeof(OcReport) == 140, "OcReport changed: bump OC_ABI_VERSION");
 static_assert(OC_INPUT_COUNT == 27, "Principled inputs changed: bump OC_ABI_VERSION");
 

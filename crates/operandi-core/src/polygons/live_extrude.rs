@@ -235,7 +235,7 @@ impl Editor {
             || l.params.extrude_mode != ExtrudeMode::Shift
             || l.params.extrude_uvs != ExtrudeUvs::None
             || l.params.extrude_sides != 1
-            || l.params.extrude_uv_map.as_deref() != Some("Texture")
+            || l.params.extrude_uv_map != Some(crate::user_defaults::texture_map())
             || !l.params.extrude_uv_selected
             || !l.params.extent.is_finite()
             || l.params.extent.x != 0.

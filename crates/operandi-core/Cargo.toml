@@ -29,6 +29,8 @@ crc32fast = "1"
 # vdb-rs (MIT, vendor/vdb-rs/OPERANDI.md); half floats for the atlas.
 vdb-rs = { path = "../../vendor/vdb-rs" }
 half = "2"
+# The timeline's WAV (anim/timeline_audio.rs); Apache-2.0, no dependencies.
+hound = "3.5.1"
 # Bake output and UV padding of textures (bake/); MIT OR Apache-2.0.
 png = "0.18"
 # glTF export reads pictures to pack them into glTF's channels
@@ -82,7 +84,7 @@ operandi-physics = { path = "../operandi-physics", features = ["test-worlds"] }
 # This thread's CPU time, for tests/meshop_scaling_guard.rs (a wall clock
 # misreads on a machine busy with the rest of the suite). Already in the
 # build through many crates, at this version.
-libc = "=0.2.191"
+libc = "=0.2.192"
 
 [features]
 # Rigid-body physics (physics handoff spec): the scene adapter, the

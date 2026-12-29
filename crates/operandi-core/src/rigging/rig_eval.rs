@@ -18,6 +18,7 @@
 //! (RG-06), and a cached world can never go stale: the fingerprint is
 //! compared against the actual inputs each time (the plan's stale-view
 //! check, built in).
+use super::channel_graph::{self, ChannelGraph};
 use crate::Scene;
 use crate::animation::ChannelKey;
 use crate::rig::Piece;
@@ -112,12 +113,13 @@ fn affected(scene: &Scene, seeds: impl IntoIterator<Item = u64>) -> HashSet<u64>
 pub fn broken_pieces(scene: &Scene) -> BTreeSet<u64> {
     let mut broken = BTreeSet::new();
     let none = BTreeSet::new();
+    let channels = ChannelGraph::new(&scene.animation.rig.pieces);
     for p in &scene.animation.rig.pieces {
         if p.is_missing() || !p.flag("enable") {
             continue;
         }
         if channel_piece(p) {
-            if channel_loop(scene, p) {
+            if channels.loops(p) {
                 broken.insert(p.id);
             }
             continue;
@@ -758,12 +760,12 @@ pub fn channel_piece(p: &Piece) -> bool {
 }
 
 /// A channel piece's output channel.
-fn output(p: &Piece) -> Option<ChannelKey> {
+pub(super) fn output(p: &Piece) -> Option<ChannelKey> {
     Some(ChannelKey::new(p.item, p.names.get("driven")?))
 }
 
 /// A channel piece's input channels.
-fn inputs(p: &Piece) -> Vec<ChannelKey> {
+pub(super) fn inputs(p: &Piece) -> Vec<ChannelKey> {
     match p.kind.as_str() {
         "link" => match (p.targets.first(), p.names.get("driver")) {
             (Some(&i), Some(c)) => vec![ChannelKey::new(i, c)],
@@ -775,36 +777,6 @@ fn inputs(p: &Piece) -> Vec<ChannelKey> {
             .map(|(_, k)| k)
             .collect(),
     }
-}
-
-/// Whether a channel piece's output feeds back into its own inputs.
-fn channel_loop(scene: &Scene, piece: &Piece) -> bool {
-    let Some(out) = output(piece) else {
-        return false;
-    };
-    let pieces: Vec<&Piece> = scene
-        .animation
-        .rig
-        .pieces
-        .iter()
-        .filter(|p| channel_piece(p) && p.flag("enable"))
-        .collect();
-    let mut seen = HashSet::new();
-    let mut stack = inputs(piece);
-    while let Some(k) = stack.pop() {
-        if k == out {
-            return true;
-        }
-        if !seen.insert(k.clone()) {
-            continue;
-        }
-        for p in &pieces {
-            if output(p).as_ref() == Some(&k) {
-                stack.extend(inputs(p));
-            }
-        }
-    }
-    false
 }
 
 /// Evaluates the links and modifiers in dependency order on a copy of the
@@ -823,27 +795,7 @@ fn channels_stage(
     if pieces.is_empty() {
         return (None, Vec::new());
     }
-    // Order: a piece after every piece that writes one of its inputs.
-    let mut order: Vec<usize> = Vec::new();
-    let mut state = vec![0u8; pieces.len()];
-    fn visit(i: usize, pieces: &[&Piece], state: &mut [u8], order: &mut Vec<usize>) {
-        if state[i] != 0 {
-            return;
-        }
-        state[i] = 1;
-        for input in inputs(pieces[i]) {
-            for (j, p) in pieces.iter().enumerate() {
-                if output(p).as_ref() == Some(&input) {
-                    visit(j, pieces, state, order);
-                }
-            }
-        }
-        state[i] = 2;
-        order.push(i);
-    }
-    for i in 0..pieces.len() {
-        visit(i, &pieces, &mut state, &mut order);
-    }
+    let order = channel_graph::evaluation_order(scene, &pieces);
     let mut working = scene.clone();
     let mut driven = Vec::new();
     for i in order {

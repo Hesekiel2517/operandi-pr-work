@@ -236,3 +236,48 @@ fn only_a_command_that_says_it_answers_is_called_in_place() {
     assert!(codes[1].contains("_kit_command("), "{codes:?}");
     a.execute("operandi.kit.disable id:ask_toy");
 }
+
+#[test]
+fn installing_a_new_version_replaces_the_kits_mesh_operations() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    use operandi_core::meshop_types::op_def;
+    use operandi_python::kit_jobs;
+    let root = temp("meshop-update");
+    let data = root.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let kit = root.join("lift_toy");
+    std::fs::create_dir_all(kit.join("python/lift_toy")).unwrap();
+    std::fs::write(kit.join("python/lift_toy/__init__.py"), "").unwrap();
+    let write = |version: &str, fields: &[&str]| {
+        let mut text = format!(
+            "[kit]\nid = \"lift_toy\"\nname = \"Lift Toy\"\nversion = \"{version}\"\napi_version = 2\nlicence = \"MIT\"\n\n[python]\n\n[[meshop]]\nname = \"lift\"\nlabel = \"Lift\"\n"
+        );
+        for key in fields {
+            text += &format!(
+                "\n[[meshop.field]]\nkey = \"{key}\"\nlabel = \"{key}\"\nkind = \"number\"\n"
+            );
+        }
+        std::fs::write(kit.join("kit.toml"), text).unwrap();
+    };
+    let keys = || -> Vec<String> {
+        let def = op_def("lift_toy.lift.item").unwrap();
+        def.fields().iter().map(|f| f.key.to_string()).collect()
+    };
+    let mut a = Operandi::empty_at(data);
+    kit_jobs::own_queue_on_this_thread();
+    write("0.1.0", &["height"]);
+    a.execute(&format!("operandi.kit.install path:\"{}\"", kit.display()));
+    a.execute("operandi.kit.enable id:lift_toy");
+    assert_eq!(keys(), ["height"]);
+
+    write("0.2.0", &["height", "strength"]);
+    a.execute(&format!(
+        "operandi.kit.install path:\"{}\" replace:true",
+        kit.display()
+    ));
+    assert_eq!(a.status, "Kit lift_toy updated");
+    assert_eq!(keys(), ["height", "strength"]);
+    a.execute("operandi.kit.disable id:lift_toy");
+}

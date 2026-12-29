@@ -158,6 +158,7 @@ fn light_colours_show_the_light_picture_when_there_is_one() {
 #[test]
 fn a_kits_tool_brings_its_picture_to_every_button() {
     const CODE: &str = "def run(mesh, values, context): pass\n";
+    let _turn = turn();
     let root = Root(data_root());
     let tool = |id: &str, icon: &str| {
         format!(
@@ -779,12 +780,14 @@ max = 1.0
     assert!(a.kits.problems.is_empty(), "{:?}", a.kits.problems);
     let mut renderer = kit_render::renderer("toy.fast").unwrap();
     renderer.settings.push(RendererSetting {
+        color: None,
         key: "finishes".into(),
         label: "Finishes".into(),
         kind: SettingKind::String,
         default: SettingValue::Text("{}".into()),
     });
     renderer.settings.push(RendererSetting {
+        color: None,
         key: "passes".into(),
         label: "Passes".into(),
         kind: SettingKind::Int,

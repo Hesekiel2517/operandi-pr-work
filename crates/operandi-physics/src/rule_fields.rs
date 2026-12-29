@@ -50,6 +50,8 @@ pub const FAR: f32 = 1.0e6;
 pub enum FieldSource {
     Smoke(SmokeId),
     Body(BodyId),
+    /// A liquid (liquid_field.rs).
+    Liquid(crate::flip::FlipId),
 }
 
 /// An item a rule's field functions name, and where its field is.
@@ -66,20 +68,30 @@ struct Collider {
     offset: RPose,
 }
 
-/// The colliders of the bodies rules measure to.
+/// The colliders of the bodies rules measure to, and of the bodies with
+/// a temperature that melting material can touch.
 pub(crate) struct FieldShapes {
     colliders: Vec<Collider>,
+    /// Bodies with a temperature, and that temperature (`mpm_melt.rs`).
+    warm: Vec<(BodyId, f32)>,
 }
 
 impl FieldShapes {
-    /// `None` when no rule measures to a body.
+    /// `None` when no rule measures to a body and no body warms melting
+    /// material.
     pub fn new(setup: &SimSetup, shapes: &mut ShapeCache) -> Option<FieldShapes> {
+        let melts = setup.mpms.iter().any(|m| m.melting.is_some());
+        let warm: Vec<(BodyId, f32)> = (setup.bodies.iter())
+            .filter(|b| melts && b.temperature != 0.0 && b.temperature.is_finite())
+            .map(|b| (b.id, b.temperature))
+            .collect();
         let bodies: Vec<BodyId> = (setup.rules.iter())
             .flat_map(|r| r.fields.iter())
             .filter_map(|f| match f.source {
                 FieldSource::Body(b) => Some(b),
-                FieldSource::Smoke(_) => None,
+                FieldSource::Smoke(_) | FieldSource::Liquid(_) => None,
             })
+            .chain(warm.iter().map(|w| w.0))
             .collect();
         if bodies.is_empty() {
             return None;
@@ -95,7 +107,16 @@ impl FieldShapes {
                 })
             })
             .collect();
-        Some(FieldShapes { colliders })
+        Some(FieldShapes { colliders, warm })
+    }
+
+    /// The temperature of the hottest body with one whose surface is at
+    /// most `reach` from `at` (or that holds it), or `None` when none is.
+    fn touching_temperature(&self, state: &FrameState, at: Vec3, reach: f32) -> Option<f32> {
+        (self.warm.iter())
+            .filter(|(body, _)| self.distance(state, *body, at) <= reach)
+            .map(|w| w.1)
+            .reduce(f32::max)
     }
 
     /// How far `at` is from `body`'s surface where `state` has the body:
@@ -123,6 +144,8 @@ pub struct Fields<'a> {
     shapes: Option<(&'a FieldShapes, &'a FrameState)>,
     /// Where matter fills the smoke's voxels: Flow forces read past it.
     free: Option<&'a crate::smoke_free_air::FreeAir>,
+    /// The liquids rules and Liquid Flow forces read (liquid_field.rs).
+    liquids: Option<&'a crate::liquid_field::LiquidFields>,
     /// The bodies as the step stands now, for `near()` of a body.
     state: Option<&'a FrameState>,
     /// The centre of each cloth a `near()` follows (`Rules::cloth_centres`).
@@ -142,9 +165,24 @@ impl<'a> Fields<'a> {
             smoke: world.map(|w| (w, grids)),
             shapes: shapes.map(|s| (s, state)),
             free: None,
+            liquids: None,
             state: Some(state),
             centres: &[],
         }
+    }
+
+    /// These fields, with the liquids `liquids` holds.
+    pub(crate) fn with_liquids(
+        self,
+        liquids: Option<&'a crate::liquid_field::LiquidFields>,
+    ) -> Self {
+        Fields { liquids, ..self }
+    }
+
+    /// How liquid `id` flows at `at` (m/s, world): `None` outside it.
+    /// Liquid Flow forces read it (forces.rs).
+    pub(crate) fn liquid_flow(&self, id: crate::flip::FlipId, at: Vec3) -> Option<Vec3> {
+        self.liquids?.flow(id, at)
     }
 
     /// These fields, with `near()` of a cloth reading `centres`.
@@ -182,6 +220,22 @@ impl<'a> Fields<'a> {
         }
     }
 
+    /// The highest smoke temperature any domain holds at `at`; 0 (the
+    /// ambient air) outside them all or without smoke.
+    /// The temperature of the surroundings at `at` for melting material:
+    /// a body with a temperature that the point touches (within `reach`),
+    /// else the hottest smoke there (0 outside every domain).
+    pub(crate) fn surroundings(&self, at: Vec3, reach: f32) -> f32 {
+        self.shapes
+            .and_then(|(shapes, state)| shapes.touching_temperature(state, at, reach))
+            .unwrap_or_else(|| self.hottest_smoke(at))
+    }
+
+    pub(crate) fn hottest_smoke(&self, at: Vec3) -> f32 {
+        self.smoke
+            .map_or(0.0, |(world, grids)| world.hottest(grids, at))
+    }
+
     /// What `source` holds for `read` at `at`.
     pub(crate) fn sample(&self, source: FieldSource, read: FieldRead, at: Vec3) -> f32 {
         match source {
@@ -192,6 +246,20 @@ impl<'a> Fields<'a> {
             FieldSource::Body(body) => self
                 .shapes
                 .map_or(FAR, |(shapes, state)| shapes.distance(state, body, at)),
+            FieldSource::Liquid(id) => {
+                let Some(liquids) = self.liquids else {
+                    return if read == FieldRead::Depth {
+                        crate::liquid_field::AIR_FAR
+                    } else {
+                        0.0
+                    };
+                };
+                match read {
+                    FieldRead::Depth => liquids.depth(id, at),
+                    FieldRead::Flow(a) => liquids.flow(id, at).map_or(0.0, |v| v[a]),
+                    _ => 0.0,
+                }
+            }
         }
     }
 }
@@ -223,7 +291,7 @@ pub(crate) fn sample_boxes(d: &Dims, boxes: &[SmokeGrid], read: FieldRead, at: V
         FieldRead::Flow(0) => (&grid.u, Some(0)),
         FieldRead::Flow(1) => (&grid.v, Some(1)),
         FieldRead::Flow(_) => (&grid.w, Some(2)),
-        FieldRead::Distance => return 0.0,
+        FieldRead::Distance | FieldRead::Depth => return 0.0,
     };
     let size = match axis {
         Some(a) => grid.window.faces(a).n,

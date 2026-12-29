@@ -128,8 +128,9 @@ it's hidden until you go back. If a change at or below that row adds or
 removes elements, the selection is cleared and the status line says
 so. Undo and Redo bring selections back as usual.
 
-The selection is only for building steps: tools such as Bevel still
-can't edit the result directly. **Edit Base Mesh** keeps its own
+The selection is for building steps, and **Copy** takes it too
+([Cut, Copy and Paste](../modeling/cut-copy-paste.md)). Tools such as Bevel
+still can't edit the result directly. **Edit Base Mesh** keeps its own
 selection on the Base Mesh.
 
 ## Picking by number

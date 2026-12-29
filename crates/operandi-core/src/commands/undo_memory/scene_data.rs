@@ -5,9 +5,11 @@
 //!
 //! Copies share this data like they share meshes (`Scene::animation` and
 //! its neighbours are `Shared`), so a step pays for an allocation the first
-//! time the walk meets it. Inside the animation each channel's keys are
-//! shared too: a step that keyed one channel pays for the channel table and
-//! that channel's keys, not for every key in the scene.
+//! time the walk meets it. The shader tree's layers are shared one by one,
+//! so a step that edited one layer pays for the list and that layer. Inside
+//! the animation each channel's keys are shared too: a step that keyed one
+//! channel pays for the channel table and that channel's keys, not for every
+//! key in the scene.
 use super::{btree_bytes, named};
 use crate::anim_curve::{Curve, Key};
 use crate::animation::Animation;
@@ -18,12 +20,16 @@ use crate::shader_tree::{Node, NodeKind, ShaderTree, TagMask, TextureSource};
 use crate::shared::WeakShared;
 use crate::{Material, Scene, Shared};
 use serde_json::Value;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::mem::{size_of, size_of_val};
 use std::sync::Mutex;
 
-/// One shader tree's heap bytes, remembered per allocation.
+/// One shader tree's heap bytes without its layers, remembered per
+/// allocation.
 struct TreeBytes(usize);
+/// The bytes of the layers a shader tree doesn't share with the tree it was
+/// last held against (as `KeysNotIn`).
+struct LayersNotIn(Mutex<Option<(WeakShared<ShaderTree>, usize)>>);
 /// One material list's heap bytes, remembered per allocation.
 struct MaterialBytes(usize);
 /// One image list's heap bytes, remembered per allocation.
@@ -44,7 +50,14 @@ pub(super) fn add(counted: &mut HashSet<usize>, scene: &Scene, newer: &Scene) ->
             channel_table_bytes(&scene.animation) + keys_not_in(&scene.animation, &newer.animation);
     }
     if counted.insert(scene.shader_tree.addr()) {
-        bytes += scene.shader_tree.derived(|t| TreeBytes(tree_bytes(t))).0;
+        bytes += scene.shader_tree.derived(|t| TreeBytes(tree_bytes(t))).0
+            + layers_not_in(&scene.shader_tree, &newer.shader_tree);
+        let graphs = &scene.shader_tree.node_graphs.graphs;
+        for text in graphs.iter().filter_map(|g| g.materialx.as_ref()) {
+            if counted.insert(text.addr()) {
+                bytes += text.held_bytes();
+            }
+        }
     }
     if counted.insert(scene.materials.addr()) {
         bytes += scene
@@ -99,8 +112,18 @@ fn keys_not_in(older: &Shared<Animation>, newer: &Shared<Animation>) -> usize {
         .iter()
         .map(|(key, curve)| own_keys(curve, newer.shadows.get(key)))
         .sum();
-    *memo = Some((newer.downgrade(), channels + shadows));
-    channels + shadows
+    let held = |actors: &crate::anim::actors::Actors| {
+        let curves = actors.curves().map(|c| (c.keys.addr(), c.clone()));
+        curves.collect::<HashMap<usize, Curve>>()
+    };
+    let kept = held(&newer.actors);
+    let actions: usize = held(&older.actors)
+        .iter()
+        .map(|(addr, curve)| own_keys(curve, kept.get(addr)))
+        .sum();
+    let bytes = channels + shadows + actions;
+    *memo = Some((newer.downgrade(), bytes));
+    bytes
 }
 
 /// Everything in an animation but its keys: a copy of the scene's
@@ -116,6 +139,7 @@ fn channel_table_bytes(animation: &Shared<Animation>) -> usize {
                     + keyed(&a.shadows)
                     + keyed(&a.hauls)
                     + btree_bytes::<crate::animation::ChannelKey, ()>(a.locked.len())
+                    + a.actors.table_bytes()
                     + list(&a.markers, |m| m.label.capacity())
                     + list(&a.channel_sets, |s| {
                         s.name.capacity() + list(&s.members, |k| k.channel.capacity())
@@ -153,9 +177,31 @@ fn image_bytes(images: &Vec<SceneImage>) -> usize {
     })
 }
 
+/// The layers of `older` that `newer` doesn't share.
+fn layers_not_in(older: &Shared<ShaderTree>, newer: &Shared<ShaderTree>) -> usize {
+    if Shared::same(older, newer) {
+        return 0;
+    }
+    let memo = older.derived(|_| LayersNotIn(Mutex::new(None)));
+    let mut memo = memo.0.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((against, bytes)) = &*memo
+        && against.is(newer)
+    {
+        return *bytes;
+    }
+    let bytes = older
+        .nodes
+        .not_in(&newer.nodes)
+        .map(|n| size_of::<Node>() + layer_bytes(n))
+        .sum();
+    *memo = Some((newer.downgrade(), bytes));
+    bytes
+}
+
+/// Everything in a tree but its layers.
 fn tree_bytes(tree: &ShaderTree) -> usize {
     size_of::<ShaderTree>()
-        + list(&tree.nodes, layer_bytes)
+        + tree.nodes.table_bytes()
         + btree_bytes::<u64, crate::render_outputs::OutputSettings>(tree.outputs.len())
         + tree
             .outputs
@@ -167,7 +213,7 @@ fn tree_bytes(tree: &ShaderTree) -> usize {
         + tree.node_views.values().map(view_bytes).sum::<usize>()
 }
 
-/// What a layer holds outside its own row in the tree's list.
+/// What a layer holds outside its own `Node`.
 fn layer_bytes(node: &Node) -> usize {
     node.name.capacity()
         + match &node.kind {
@@ -198,7 +244,8 @@ fn source_bytes(source: &TextureSource) -> usize {
     }
 }
 
-/// A node graph's boxes, wires and values.
+/// A node graph's boxes, wires and values. A MaterialX graph's text is
+/// shared between trees, so `add` counts it.
 fn graph_bytes(graph: &StoredGraph) -> usize {
     let m = &graph.material;
     m.name.capacity()
@@ -220,9 +267,6 @@ fn graph_bytes(graph: &StoredGraph) -> usize {
         })
         + json_bytes(&graph.source)
         + json_bytes(&graph.licence)
-        + graph.materialx.as_ref().map_or(0, |x| {
-            x.material.capacity() + x.folder.capacity() + x.text.capacity()
-        })
 }
 
 fn graph_node_bytes(node: &GraphNode) -> usize {

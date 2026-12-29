@@ -47,6 +47,8 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Wireframe Overlay None | **Numpad /** |
 | Wireframe Overlay Uniform | **Shift+Numpad /** |
 | Wireframe Overlay Colored | **Ctrl+Numpad /** |
+| Toggle Transparency | **Ctrl+Numpad 7** |
+| Toggle Analysis Views | **Ctrl+Numpad 8** |
 | New Mesh | **N** |
 | Delete Item | **Backspace** |
 | Delete Item Forward | **Delete** |
@@ -230,7 +232,6 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Pie: Panels | **Control+3** |
 | Pie: Inactive Meshes | **Control+6** |
 | Pie: Layouts | **Control+Alt+` (backtick)** |
-| operandi.panel.popover panel:form.toolbox.dynamic | **Control+` (backtick)** |
 | operandi.pie.open pie.windows | **Alt+Space** |
 | Next Tool Tab | **Control+Tab** |
 | Previous Tool Tab | **Control+Shift+Tab** |

@@ -11,11 +11,14 @@
     walls inside the solid. Nearly all of these have open edges.
 
   Only the first gives a usable solid, so for the rest Operandi has its own
-  rule, **for the maintainer to confirm**: the command always leaves plain
-  polygons; the step keeps the smoothing, makes the plain polygons the same
+  rule (BTY-83, confirmed 2026-12-29): the command and the step keep a
+  smoothed target's smoothing, makes the plain polygons the same
   kind and creases every one of their edges fully. Polygons with a notch are
   cut into convex pieces, as they fold when smoothed. The drawn surface is then
   closed, and plain walls stay flat.
+- **BSM-Q02 (open).** A plain target with a smoothed cutter isn't measured. As
+  before, the command leaves it plain and the step makes it smoothed, creased.
+  Neither has gaps (`command_kinds`, 2026-12-29).
 - Not measured: other shapes and levels, how the reference looks in its 3D
   view, and the other tools that share the engine (they keep each polygon's
   kind, as before).

@@ -103,3 +103,29 @@ fn a_click_on_the_marker_picks_its_camera() {
     let p = a.camera.project(at, view_rect()).unwrap().0;
     assert_eq!(a.pick_glyph(p, view_rect()), Some(render));
 }
+
+/// How many times drawing the view's marks looks for the render camera.
+fn lookups_in_a_draw(a: &Operandi) -> u64 {
+    let before = operandi_core::camera_light::highlight_lookups();
+    let ctx = Context::default();
+    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        let painter = ctx.layer_painter(egui::LayerId::background());
+        a.draw_locators(&painter, view_rect());
+    });
+    operandi_core::camera_light::highlight_lookups() - before
+}
+
+/// Each lookup goes over every item: one per item made a view of 5,000
+/// items take more than twice as long.
+#[test]
+fn more_items_do_not_look_for_the_render_camera_more_often() {
+    let (mut a, _) = scene_with_cameras(2);
+    let few = lookups_in_a_draw(&a);
+    for _ in 0..20 {
+        a.run(Command::AddItem(
+            operandi_core::item_list::AddItemKind::Locator,
+        ));
+    }
+    a.run(Command::ClearSelection);
+    assert_eq!(lookups_in_a_draw(&a), few);
+}

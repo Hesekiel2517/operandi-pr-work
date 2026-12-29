@@ -5,7 +5,12 @@
 pub(crate) mod graph_editor;
 #[cfg(test)]
 pub(crate) mod graph_editor_mouse_tests;
+#[cfg(test)]
+pub(crate) mod material_graph_speed_tests;
+pub(crate) mod material_level;
 pub(crate) mod material_look;
+pub(crate) mod material_places;
+pub(crate) mod material_rows;
 pub(crate) mod materialx_ui;
 #[cfg(test)]
 pub(crate) mod materialx_ui_tests;
@@ -18,9 +23,6 @@ pub(crate) mod node_edit_ui_tests;
 pub(crate) mod node_graph_canvas;
 #[cfg(test)]
 pub(crate) mod node_graph_canvas_tests;
-pub(crate) mod node_graph_scope;
-#[cfg(test)]
-pub(crate) mod node_graph_scope_tests;
 pub(crate) mod node_material_ui;
 #[cfg(test)]
 pub(crate) mod node_material_ui_tests;
@@ -37,6 +39,9 @@ pub(crate) mod schematic_editor;
 #[cfg(test)]
 pub(crate) mod schematic_editor_tests;
 pub(crate) mod schematic_instances;
+pub(crate) mod schematic_level;
+#[cfg(test)]
+pub(crate) mod schematic_level_tests;
 pub(crate) mod schematic_path;
 #[cfg(test)]
 pub(crate) mod schematic_path_tests;

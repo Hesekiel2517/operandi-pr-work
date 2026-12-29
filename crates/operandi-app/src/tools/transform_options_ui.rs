@@ -112,9 +112,8 @@ impl Operandi {
 }
 
 /// Radial Align's Center and Radial Handle X/Y/Z (TX-07): where its
-/// on-screen handles sit. Typing them didn't change the reference's
-/// result. Center fills in when a click in the view places the handles
-/// (PF-11a) and then moves the centre gizmo; Radial Handle stays stored
+/// on-screen handles sit. Center fills in when a click in the view
+/// places the handles (PF-11a) and then moves the circle (RAC-17); Radial Handle stays stored
 /// only (the edge point follows Radius and Start Angle).
 fn radial_handle_rows(f: &mut ToolForm<LiveP>, placed: bool) {
     let center = tf::vector(
@@ -130,7 +129,7 @@ fn radial_handle_rows(f: &mut ToolForm<LiveP>, placed: bool) {
     for field in center {
         f.field(
             field
-                .tip("Where the centre handle sits; it doesn't change the result")
+                .tip("The middle of the circle. In Arc and N-Sided it only moves the handle")
                 .enabled_if(placed, "Click in the view to place the handles"),
         );
     }

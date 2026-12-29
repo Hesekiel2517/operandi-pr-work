@@ -35,10 +35,13 @@ impl ClothWorld {
             && d.lines.is_empty()
             && !d.triangles.is_empty()
             && (!d.collide || self.card_shapes.shapes.iter().all(Option::is_some))
-            // Pushing bodies and meeting liquid or sand need the CPU's
-            // contact passes (cloth_couple.rs, cloth_liquid.rs).
-            && !(d.push_bodies && d.collide)
             && run.extensions.iter().all(|e| e.on_gpu())
+        // Push Bodies alone doesn't keep it off the card: each frame the
+        // cloth steps on the CPU only when a body it could push is in
+        // reach, or liquid, sand or another cloth meets it
+        // (`ClothWorld::step`). Kept off here whenever it collided, a
+        // cloth with the app's defaults never stepped on the card, though
+        // it touched only colliders.
     }
 
     /// Steps `run` into the next frame on the graphics card. False (and

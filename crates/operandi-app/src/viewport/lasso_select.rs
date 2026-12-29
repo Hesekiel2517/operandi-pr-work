@@ -81,7 +81,13 @@ impl Operandi {
         let shown = if self.editor.scene.selection.mode.is_item_selection() {
             self.pickable_shown_meshes()
         } else {
-            self.editor.scene.shown_active_meshes()
+            // A mesh the isolate leaves out is active while selected, but
+            // a lasso doesn't reach it (#2764).
+            let scene = &self.editor.scene;
+            let reached = |id: &u64| scene.item(*id).is_some_and(|i| !scene.isolated_out(i));
+            (scene.shown_active_meshes().into_iter())
+                .filter(reached)
+                .collect()
         };
         let pick = self
             .editor

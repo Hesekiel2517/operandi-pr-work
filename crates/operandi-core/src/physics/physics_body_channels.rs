@@ -164,6 +164,24 @@ pub(crate) static BODY: &[Channel] = &[
         |b| ChannelValue::Bool(b.goal_turn),
         |v| boolean(v).map(BodyEdit::GoalTurn)
     ),
+    body!(
+        "bodyLinearDamping",
+        ChannelType::Float,
+        |b| ChannelValue::Float(b.linear_damping),
+        |v| float(v).map(BodyEdit::LinearDamping)
+    ),
+    body!(
+        "bodyAngularDamping",
+        ChannelType::Float,
+        |b| ChannelValue::Float(b.angular_damping),
+        |v| float(v).map(BodyEdit::AngularDamping)
+    ),
+    body!(
+        "bodyGravityScale",
+        ChannelType::Float,
+        |b| ChannelValue::Float(b.gravity_scale),
+        |v| float(v).map(BodyEdit::GravityScale)
+    ),
 ];
 
 /// Applies a body edit straight to `items` with no undo step (posing

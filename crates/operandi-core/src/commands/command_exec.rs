@@ -483,6 +483,9 @@ pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Op
     if let Some(cmd) = crate::bridge_commands::script_command(e, name, a)? {
         return Ok(Some(cmd));
     }
+    if let Some(cmd) = crate::nodes::make_unique::script_command(name, a)? {
+        return Ok(Some(cmd));
+    }
     if let Some(cmd) = crate::node_view_commands::script_command(e, name, a)? {
         return Ok(Some(cmd));
     }
@@ -1282,6 +1285,15 @@ fn built_in_lights_and_images(
                 edit: crate::camera_light::LightEdit::Prototype(mesh),
             }
         }
+        "light.photometryFile" => Command::LoadPhotometry {
+            item: match opt_u64(a, "item")? {
+                Some(id) => id,
+                None => active(e)?,
+            },
+            // The scene keeps the path, so it can't depend on the folder
+            // this run started in.
+            path: crate::kits::render_snapshot_lights::absolute(req_str(a, "filename")?),
+        },
         "texture.setIMap" => {
             if a.get("name").is_some_and(|n| !n.is_null()) {
                 return Err("texture.setIMap name isn't supported yet; leave it out".into());
@@ -2158,6 +2170,9 @@ pub fn answer(e: &Editor, given: &str, given_args: &Map<String, Value>) -> Optio
     }
     // Animation state and curves (anim_commands.rs), read any time.
     if let Some(answer) = crate::anim_commands::answer(e, &name, &a) {
+        return Some(answer);
+    }
+    if let Some(answer) = crate::anim::timeline_audio::answer(e, &name) {
         return Some(answer);
     }
     if let Some(answer) = crate::channel_state::answer(e, &name, &a) {
