@@ -374,6 +374,8 @@ pub(crate) struct ClothWorld {
     /// The cloths that meet other cloths (`cloth_cloth.rs`), and what
     /// they pushed on each other this frame, per cloth, point and impulse.
     sheets: Vec<crate::flip_cloth::ClothSheet>,
+    /// The cloths whose ropes the others meet (`cloth_strands.rs`).
+    strands: Vec<crate::cloth_strands::Strand>,
     between: Mutex<Vec<(ClothId, u32, Vector)>>,
     /// And how much of the pushing cloth leant on each point, kg.
     /// The most in any one substep.
@@ -519,6 +521,7 @@ impl ClothWorld {
             grain_mass: Vec::new(),
             grain_flow: Vec::new(),
             sheets: crate::flip_cloth::ClothSheet::meeting(&setup.cloths),
+            strands: crate::cloth_strands::Strand::of(&setup.cloths),
             between: Mutex::new(Vec::new()),
             between_mass: Mutex::new(BTreeMap::new()),
         }))
@@ -603,7 +606,7 @@ impl ClothWorld {
         let mut now = std::borrow::Cow::Borrowed(now);
         let field = (!self.liquids.is_empty()).then(|| LiquidField::new(&self.liquids, &now));
         // Where the frame before left every cloth (`cloth_cloth.rs`).
-        let start = (self.sheets.len() > 1).then(|| state.to_vec());
+        let start = self.cloths_meet().then(|| state.to_vec());
         let cloths = self.cloths.iter().zip(&self.attached).zip(&self.spans);
         for (((run, attached), spans), cloth) in cloths.zip(state.iter_mut()) {
             let removed = cloth.removed();
@@ -796,6 +799,7 @@ impl ClothWorld {
             } else {
                 Vec::new()
             };
+
             solve_springs(run, &mut x, h, &planes);
             let held = (attached, posed.as_ref(), (before, now), t);
             hold_rods(
