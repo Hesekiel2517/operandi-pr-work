@@ -65,7 +65,6 @@
 165 crates/operandi-core/src/lxo/rig_import.rs plan
 163 crates/operandi-core/src/materials/shader_tree/channels.rs channels
 155 crates/operandi-core/src/meshblend/corpus/mod.rs all
-173 crates/operandi-core/src/meshblend/evaluate.rs evaluate
 329 crates/operandi-core/src/meshops/meshop_cable_geometry.rs run
 235 crates/operandi-core/src/meshops/meshop_cable_grow.rs run
 172 crates/operandi-core/src/meshops/meshop_lace.rs run
