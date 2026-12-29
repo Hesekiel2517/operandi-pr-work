@@ -74,6 +74,7 @@ pub(crate) mod rig_carry;
 pub mod rig_commands;
 pub mod rig_eval;
 pub mod rig_expression;
+mod rig_intersect;
 pub mod rig_list;
 pub mod rig_node_maps;
 pub mod rig_port_types;

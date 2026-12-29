@@ -19,6 +19,7 @@
 //! compared against the actual inputs each time (the plan's stale-view
 //! check, built in).
 use super::channel_graph::{self, ChannelGraph};
+use super::rig_intersect;
 use crate::Scene;
 use crate::animation::ChannelKey;
 use crate::rig::Piece;
@@ -39,8 +40,8 @@ pub struct RigResult {
     /// their children): the evaluated scene places these at `world`;
     /// the others follow their (driven) channels through the hierarchy.
     pub placed: HashSet<u64>,
-    /// What each modifier's own output holds (`rig::OUT`), by piece.
-    pub outputs: std::collections::BTreeMap<u64, f64>,
+    /// What each modifier's own outputs hold (`rig::OUT` and the rest).
+    pub outputs: std::collections::BTreeMap<ChannelKey, f64>,
 }
 
 /// Per-item memo (eval_state.rs keeps one per document).
@@ -701,7 +702,7 @@ fn path_point(scene: &Scene, curve: u64, world: DMat4, p: &Piece) -> Option<(DVe
 /// an export can evaluate it at other times (§8 USD). `None` when the rig
 /// changes nothing.
 pub fn apply(scene: &Scene, result: &RigResult, keep_source: bool) -> Option<Scene> {
-    // A modifier that drives nothing yet still has a value to show.
+    // A modifier that drives nothing yet still has values to show.
     if result.world.is_empty() && result.driven.is_empty() && result.outputs.is_empty() {
         return None;
     }
@@ -784,7 +785,12 @@ pub(super) fn inputs(p: &Piece) -> Vec<ChannelKey> {
         // Modifiers (RG-60..62): each wired input, in name order.
         _ => crate::rig::modifier_inputs(p)
             .into_iter()
-            .map(|(_, k)| k)
+            .flat_map(|(port, k)| {
+                // A mesh input reads where the mesh is, not a number.
+                let mesh = crate::rig::takes_mesh(&p.kind, &port).then_some(k.item);
+                let places = mesh.into_iter().flat_map(rig_intersect::placing_channels);
+                std::iter::once(k).chain(places)
+            })
             .collect(),
     }
 }
@@ -792,8 +798,13 @@ pub(super) fn inputs(p: &Piece) -> Vec<ChannelKey> {
 /// The channels a channel piece sets: the one it drives, and a modifier's
 /// own output, which other pieces can read.
 pub(super) fn outputs(p: &Piece) -> impl Iterator<Item = ChannelKey> + use<> {
-    let own = crate::rig::modifier(&p.kind).map(|_| ChannelKey::new(p.id, crate::rig::OUT));
-    output(p).into_iter().chain(own)
+    let id = p.id;
+    let names = crate::rig::modifier(&p.kind)
+        .into_iter()
+        .flat_map(|n| n.outputs());
+    output(p)
+        .into_iter()
+        .chain(names.map(move |n| ChannelKey::new(id, n)))
 }
 
 /// What [`channels_stage`] gives: the scene with the driven channels set
@@ -802,7 +813,7 @@ pub(super) fn outputs(p: &Piece) -> impl Iterator<Item = ChannelKey> + use<> {
 type ChannelsStage = (
     Option<Scene>,
     Vec<(ChannelKey, f64)>,
-    std::collections::BTreeMap<u64, f64>,
+    std::collections::BTreeMap<ChannelKey, f64>,
 );
 
 /// Evaluates the links and modifiers in dependency order on a copy of the
@@ -823,11 +834,15 @@ fn channels_stage(scene: &Scene, broken: &BTreeSet<u64>) -> ChannelsStage {
     let mut driven = Vec::new();
     for i in order {
         let p = pieces[i];
-        let Some(v) = channel_value(&working, p) else {
+        let values = output_values(&working, p);
+        // The first is what the piece drives itself.
+        let Some(&(_, v)) = values.first() else {
             continue;
         };
         if crate::rig::modifier(&p.kind).is_some() {
-            working.animation.rig.outputs.insert(p.id, v);
+            let own = values.into_iter();
+            let own = own.map(|(name, v)| (ChannelKey::new(p.id, name), v));
+            working.animation.rig.outputs.extend(own);
         }
         if let Some(out) = output(p)
             && crate::animation::write(&mut working, &out, v).is_ok()
@@ -839,13 +854,33 @@ fn channels_stage(scene: &Scene, broken: &BTreeSet<u64>) -> ChannelsStage {
     (Some(working), driven, outputs)
 }
 
+/// The value of each output of a channel piece, `rig::OUT` first; none
+/// when it can't be worked out.
+fn output_values(scene: &Scene, p: &Piece) -> Vec<(&'static str, f64)> {
+    if p.kind == "mod.intersect" {
+        return rig_intersect::outputs(p, &wired_values(scene, p), scene);
+    }
+    let v = channel_value(scene, p);
+    v.map(|v| (crate::rig::OUT, v)).into_iter().collect()
+}
+
+/// Reads modifier `p`'s wired inputs from `scene`; `None` while unwired.
+fn wired_values(scene: &Scene, p: &Piece) -> impl Fn(&str) -> Option<f64> {
+    let inputs = crate::rig::modifier_inputs(p);
+    move |name| {
+        let (_, key) = inputs.iter().find(|(n, _)| n == name)?;
+        wired_value(scene, key)
+    }
+}
+
 /// What a wired input reads while the rig is worked out. `None` when it
 /// comes from a modifier that gives no value (it is off, on a loop, or
 /// divides by zero): the reader then does as if the wire weren't there, so
 /// every channel and input that modifier feeds keeps its own value (NG-24).
 fn wired_value(scene: &Scene, key: &ChannelKey) -> Option<f64> {
-    if crate::rig::is_modifier_output(scene, key) {
-        return scene.animation.rig.outputs.get(&key.item).copied();
+    // Most wires come from items: only the rest look through the pieces.
+    if scene.item(key.item).is_none() && crate::rig::is_modifier_output(scene, key) {
+        return scene.animation.rig.outputs.get(key).copied();
     }
     crate::animation::read(scene, key)
 }
@@ -867,14 +902,7 @@ fn channel_value(scene: &Scene, p: &Piece) -> Option<f64> {
             }
         }
         k if k.starts_with("mod.") => {
-            let inputs = crate::rig::modifier_inputs(p);
-            let value = |name: &str| -> Option<f64> {
-                inputs
-                    .iter()
-                    .find(|(n, _)| n == name)
-                    .and_then(|(_, k)| wired_value(scene, k))
-            };
-            crate::rig::modifier_value(p, &value, scene).filter(|v| v.is_finite())
+            crate::rig::modifier_value(p, &wired_values(scene, p), scene).filter(|v| v.is_finite())
         }
         _ => None,
     }

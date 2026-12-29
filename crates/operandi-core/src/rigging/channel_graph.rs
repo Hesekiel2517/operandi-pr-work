@@ -122,14 +122,14 @@ fn moves(key: &ChannelKey) -> bool {
 }
 
 /// The items whose placement the matrix channel `key` reads: the item
-/// itself, and for `world.*` everything above it and the targets they aim
-/// at. Empty for any other channel.
+/// itself, and for `world` (a mesh input reads it whole) and `world.*`
+/// everything above it and the targets they aim at. Empty for any other channel.
 fn placed_by(scene: &Scene, key: &ChannelKey) -> Vec<u64> {
     if key.channel.starts_with("local.") {
         return vec![key.item];
     }
     let mut out = Vec::new();
-    if !key.channel.starts_with("world.") {
+    if key.channel != super::rig_schematic::WORLD && !key.channel.starts_with("world.") {
         return out;
     }
     let mut next = vec![key.item];

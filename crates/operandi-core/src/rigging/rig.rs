@@ -79,7 +79,7 @@ pub struct Rig {
     /// On a copy being evaluated or evaluated: what each modifier's
     /// [`OUT`] holds, by piece. Never saved.
     #[serde(skip)]
-    pub outputs: BTreeMap<u64, f64>,
+    pub outputs: BTreeMap<crate::animation::ChannelKey, f64>,
 }
 
 /// A user channel's value type (RG-53).
@@ -349,6 +349,7 @@ pub const KINDS: &[&str] = &[
     "mod.switch",
     "mod.measureDistance",
     "mod.random",
+    "mod.intersect",
     // The Auto Rig's aim stretch (acs3_aim.rs); not in the menus.
     "aimStretch",
     // The Auto Rig's Isolate Orientation (acs3_isolate.rs); not in the menus.
@@ -376,14 +377,20 @@ pub const MOD: &str = "mod.";
 /// and links read, so nodes chain without an item's channel in between.
 pub const OUT: &str = "out";
 
+/// Whether `piece` is a modifier with an output named `name`.
+pub fn has_output(piece: &Piece, name: &str) -> bool {
+    modifier(&piece.kind).is_some_and(|n| n.outputs().any(|o| o == name))
+}
+
+/// Whether input `port` of `piece` takes a mesh item, not a number.
+pub fn takes_mesh(piece_kind: &str, port: &str) -> bool {
+    modifier(piece_kind).is_some_and(|n| n.takes_mesh(port))
+}
+
 /// Whether `key` is a modifier's own output.
 pub fn is_modifier_output(scene: &crate::Scene, key: &crate::animation::ChannelKey) -> bool {
-    key.channel == OUT
-        && scene
-            .animation
-            .rig
-            .piece(key.item)
-            .is_some_and(|p| modifier(&p.kind).is_some())
+    let piece = scene.animation.rig.piece(key.item);
+    piece.is_some_and(|p| has_output(p, &key.channel))
 }
 
 /// Whether a scene uses what came with chained nodes: a modifier's or
@@ -413,6 +420,12 @@ pub(crate) fn has_node_chains(scene: &crate::Scene) -> bool {
     })
 }
 
+/// Whether a scene has an Intersect node.
+pub(crate) fn has_intersect(scene: &crate::Scene) -> bool {
+    let mut pieces = scene.animation.rig.pieces.iter();
+    pieces.any(|p| p.kind == "mod.intersect")
+}
+
 /// The setting that holds input `port`'s fixed value while it's unwired
 /// (`A` holds `a`); `None` for an input that has none.
 pub fn fixed_input(p: &Piece, port: &str) -> Option<&'static str> {
@@ -437,6 +450,7 @@ pub const MODIFIERS: &[&str] = &[
     "mod.switch",
     "mod.measureDistance",
     "mod.random",
+    "mod.intersect",
 ];
 
 /// A Math modifier's operation: its `op` name, `add` when it has none
@@ -791,14 +805,15 @@ pub fn read(scene: &crate::Scene, item: u64, name: &str) -> Option<Option<f64>> 
     if let Some(v) = crate::meshops::meshop_channels::read(scene, item, name) {
         return Some(v);
     }
-    if name == OUT
-        && let Some(v) = scene.animation.rig.outputs.get(&item)
+    let outputs = &scene.animation.rig.outputs;
+    if !outputs.is_empty()
+        && let Some(v) = outputs.get(&crate::animation::ChannelKey::new(item, name))
     {
         return Some(Some(*v));
     }
     if let Some(piece) = scene.animation.rig.piece(item) {
         // Nothing evaluated it here (the document): 0, as when it's off.
-        if name == OUT && modifier(&piece.kind).is_some() {
+        if has_output(piece, name) {
             return Some(Some(0.));
         }
         return Some(piece.get(name));

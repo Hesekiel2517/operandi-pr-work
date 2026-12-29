@@ -272,7 +272,10 @@ fn build_rig(scene: &Scene) -> Schematic {
             kind: Some(p.kind.clone()),
             detail: piece_detail(p),
             inputs: Vec::new(),
-            outputs: vec!["out".into()],
+            outputs: match rig::modifier(&p.kind) {
+                Some(node) => node.outputs().map(String::from).collect(),
+                None => vec!["out".into()],
+            },
             broken: broken.contains(&p.id) || p.is_missing(),
             column: 1,
             value_w: 0.,

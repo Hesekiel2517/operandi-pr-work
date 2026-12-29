@@ -48,7 +48,8 @@ fn ng253_the_rig_modifiers_are_the_shared_set_in_its_order() {
         for s in node.settings {
             assert_eq!(rig::default_value(&kind, s.name), Some(s.default));
         }
-        for i in node.inputs {
+        // Intersect's mesh is the one input that isn't a value.
+        for i in node.inputs.iter().filter(|i| !node.takes_mesh(i.name)) {
             assert_eq!(i.ty.name(), "number", "value types only (NG-21)");
         }
     }
@@ -166,7 +167,8 @@ fn ng253_kinds_lists_the_shared_set_with_settings_and_materialx() {
             "clamp",
             "switch",
             "measureDistance",
-            "random"
+            "random",
+            "intersect"
         ]
     );
     let clamp = values.iter().find(|k| k["valueNode"] == "clamp").unwrap();
