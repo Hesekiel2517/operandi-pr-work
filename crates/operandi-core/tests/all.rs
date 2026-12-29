@@ -657,6 +657,8 @@ mod kit_partial;
 mod kit_reach;
 #[path = "kit_reference.rs"]
 mod kit_reference;
+#[path = "kit_renderer_setting_hints.rs"]
+mod kit_renderer_setting_hints;
 #[path = "kit_renderers.rs"]
 mod kit_renderers;
 #[path = "kit_selection_steps.rs"]

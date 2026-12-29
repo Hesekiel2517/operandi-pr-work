@@ -241,7 +241,7 @@ fn shader_rows(scene: &Scene) -> Vec<ShaderRow> {
     let render = ShaderKey::Section("Render");
     let mut rows = vec![ShaderRow::new(
         render,
-        "Render",
+        &operandi_core::kit_render::render_item_name(&scene.render.renderer),
         "Render settings",
         "",
         Icon::TreeOutput,

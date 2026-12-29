@@ -25,7 +25,7 @@ fn frames(a: &mut Operandi, ctx: &Context, events: Vec<Event>) {
     draw(a, ctx, SIZE, vec![]);
 }
 
-fn click(a: &mut Operandi, ctx: &Context, at: Pos2) {
+pub(super) fn click(a: &mut Operandi, ctx: &Context, at: Pos2) {
     frames(
         a,
         ctx,
@@ -48,7 +48,10 @@ fn render_row(a: &Operandi) -> Rect {
 }
 
 /// The field rects of the rows drawn now, by label.
-fn field_rects(a: &mut Operandi, ctx: &Context) -> std::collections::BTreeMap<String, Rect> {
+pub(super) fn field_rects(
+    a: &mut Operandi,
+    ctx: &Context,
+) -> std::collections::BTreeMap<String, Rect> {
     draw(a, ctx, SIZE, vec![]);
     crate::ui_inventory::take_rects();
     draw(a, ctx, SIZE, vec![]);
@@ -268,15 +271,10 @@ fn global_illumination_tab_turns_direct_caustics_on() {
     assert!(!a.editor.scene.render.direct_caustics.enabled);
 }
 
-fn renderer_panel() -> (Operandi, Context, operandi_core::kit_render::KitRenderer) {
+pub(super) fn renderer_panel() -> (Operandi, Context, operandi_core::kit_render::KitRenderer) {
     use operandi_core::kit_render::{KitRenderer, RendererSetting, SettingKind, SettingValue};
-    let setting = |key: &str, label: &str, kind, default| RendererSetting {
-        color: None,
-        key: key.into(),
-        label: label.into(),
-        kind,
-        default,
-    };
+    let setting =
+        |key: &str, label: &str, kind, default| RendererSetting::new(key, label, kind, default);
     let renderer = KitRenderer {
         id: "fake.fast".into(),
         name: "fast".into(),

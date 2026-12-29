@@ -848,7 +848,8 @@ impl Operandi {
         }
         if self.render_item_selected() {
             // UIC-101: a tab Render doesn't have shows the first.
-            let tab = crate::render_item_ui::TABS
+            let tab = self
+                .render_item_tabs()
                 .into_iter()
                 .find(|t| *t == self.properties_tab)
                 .unwrap_or(crate::render_item_ui::FRAME_TAB);
