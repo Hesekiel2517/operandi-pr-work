@@ -150,7 +150,7 @@ pub(crate) struct GraphEditor {
     pub(crate) rows: usize,
     pub(crate) row_offset: usize,
     /// This frame's shown channels as `item:name`.
-    shown_keys: Vec<String>,
+    pub(crate) shown_keys: Vec<String>,
     /// GE-11 filters.
     animated_only: bool,
     hide_transforms: bool,
@@ -243,16 +243,29 @@ impl Map {
 }
 
 impl Operandi {
-    /// The items the channel list shows (GE-10/11).
+    /// The items the channel list shows (GE-10/11), and the driven actions
+    /// that play them (DA-07).
     fn graph_items(&self) -> Vec<u64> {
-        match &self.graph.locked {
+        let s = &self.editor.scene;
+        let mut out: Vec<u64> = match &self.graph.locked {
             Some(ids) => ids
                 .iter()
                 .copied()
-                .filter(|id| self.editor.scene.item(*id).is_some())
+                .filter(|id| s.item(*id).is_some())
                 .collect(),
-            None => self.editor.scene.selected_items(),
+            None => s.selected_items(),
+        };
+        out.extend(s.animation.driven_actions_of(&out));
+        if self.graph.locked.is_none() {
+            // Select Drivers shows them with nothing else selected.
+            for k in &self.editor.anim.selected_channels {
+                let action = s.animation.actors.find_action(k.item);
+                if action.is_some() && !out.contains(&k.item) {
+                    out.push(k.item);
+                }
+            }
         }
+        out
     }
 
     /// The channel list's rows: item, channel names (GE-10/11).
@@ -598,12 +611,10 @@ impl Operandi {
                     ui.weak("Select items to see their channels");
                 }
                 for (id, names) in list {
-                    let name = self
-                        .editor
-                        .scene
-                        .item(id)
-                        .map_or_else(|| id.to_string(), |i| i.name.clone());
-                    ui.strong(name);
+                    ui.strong(crate::anim::channel_panel_ui::owner_name(
+                        &self.editor.scene,
+                        id,
+                    ));
                     for n in names {
                         let k = ChannelKey::new(id, &n);
                         let animated = self.editor.scene.animation.has_keys(&k);

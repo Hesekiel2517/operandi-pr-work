@@ -565,31 +565,10 @@ impl Operandi {
     ) {
         let current = control.and_then(|c| c.command.clone()).unwrap_or_default();
         let key = (id.to_owned(), Some(i), "pie-line".to_owned());
-        let mut chosen = None;
-        ui.horizontal(|ui| {
-            ui.add_sized([96., 18.], egui::Label::new("Command"));
-            let mut text = self
-                .form_editor
-                .drafts
-                .get(&key)
-                .cloned()
-                .unwrap_or_else(|| current.clone());
-            let r = ui.add(
-                crate::controls::field_edit::singleline(&mut text)
-                    .hint_text("Command line")
-                    .desired_width(ui.available_width() - 80.),
-            );
-            crate::numeric_tab::register(ui, &r, None);
-            if r.changed() {
-                self.form_editor.drafts.insert(key.clone(), text.clone());
-            }
-            if r.lost_focus() {
-                self.form_editor.drafts.remove(&key);
-                if text.trim() != current && !text.trim().is_empty() {
-                    chosen = Some(text.trim().to_owned());
-                }
-            }
-        });
+        let chosen = self
+            .command_draft(ui, "Command", &key, &current)
+            .map(|line| line.trim().to_owned())
+            .filter(|line| *line != current && !line.is_empty());
         // Pick and History beside it; a line from either keeps a command
         // slot's label (a new slot shows its line until it gets one).
         let keep = if current.is_empty() { "" } else { label };

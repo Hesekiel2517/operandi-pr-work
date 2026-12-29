@@ -151,6 +151,8 @@ struct ShotEdit {
     status: Option<String>,
     render: Option<bool>,
     passes: Option<(u64, Vec<u64>)>,
+    /// An actor and its pick (`None` clears it).
+    action: Option<(u64, Option<Option<u64>>)>,
     extra: Option<(String, String)>,
 }
 
@@ -170,6 +172,13 @@ impl ShotEdit {
                 ))
             }
         };
+        let action = match opt_text(a, "actor") {
+            None => None,
+            Some(_) => {
+                let actor = actor_arg(scene, a)?;
+                Some((actor, action_pick(scene, actor, &req_text(a, "action")?)?))
+            }
+        };
         let extra = match (short_text(a, "column")?, short_text(a, "value")?) {
             (Some(c), Some(v)) if !c.is_empty() => Some((c, v)),
             _ => None,
@@ -183,11 +192,18 @@ impl ShotEdit {
             status: short_text(a, "status")?,
             render: opt_bool(a, "render")?,
             passes,
+            action,
             extra,
         })
     }
 
     fn apply(self, s: &mut Scene, id: u64) -> Result<()> {
+        // A pick only counts in a column, so picking one shows it.
+        if let Some((actor, Some(_))) = self.action
+            && !s.shots.actors.contains(&actor)
+        {
+            s.shots.actors.push(actor);
+        }
         if let Some(c) = &self.code {
             if c.is_empty() {
                 return Err("A shot needs a code".into());
@@ -223,6 +239,15 @@ impl ShotEdit {
             }
             sh.skip.clear();
         }
+        match self.action {
+            Some((actor, Some(pick))) => {
+                sh.actions.insert(actor, pick);
+            }
+            Some((actor, None)) => {
+                sh.actions.remove(&actor);
+            }
+            None => {}
+        }
         if let Some((c, v)) = self.extra {
             if v.is_empty() {
                 sh.extra.remove(&c);
@@ -232,6 +257,19 @@ impl ShotEdit {
         }
         Ok(())
     }
+}
+
+/// `action:` for an actor: an id or name, `none` for the scene level, empty
+/// for no pick.
+fn action_pick(scene: &Scene, actor: u64, t: &str) -> Result<Option<Option<u64>>> {
+    if t.trim().is_empty() {
+        return Ok(None);
+    }
+    let found = find_shot_action(scene, actor, t).ok_or_else(|| {
+        let name = actor_text(scene, actor);
+        format!("{name} has no action {}", t.trim())
+    })?;
+    Ok(Some(found))
 }
 
 /// `Oak|Walnut` (ids or names) in group `g`; empty or `none` picks none.
@@ -312,22 +350,43 @@ fn combo_arg(scene: &Scene, a: &Args, id: u64) -> Result<Vec<u64>> {
         .collect()
 }
 
+/// `index:` as a column number, when given.
+fn column_index(a: &Args) -> Result<Option<usize>> {
+    let bad = |_| "index is a column number from 0".to_owned();
+    opt_text(a, "index")
+        .map(|t| t.trim().parse::<usize>().map_err(bad))
+        .transpose()
+}
+
+/// `id` at column `at` of `columns` (the end without one).
+fn show_column(columns: &mut Vec<u64>, id: u64, at: Option<usize>) {
+    columns.retain(|x| *x != id);
+    let at = at.unwrap_or(columns.len()).min(columns.len());
+    columns.insert(at, id);
+}
+
 fn column_commands(e: &mut Editor, name: &str, a: &Args) -> Result<bool> {
     match name {
         "operandi.shot.showGroup" => {
             let g = group_arg(&e.scene, a)?;
-            let at = match opt_text(a, "index") {
-                Some(t) => Some(
-                    t.trim()
-                        .parse::<usize>()
-                        .map_err(|_| "index is a column number from 0")?,
-                ),
-                None => None,
-            };
+            let at = column_index(a)?;
             step(e, "Show Pass Group in Shots", |s| {
-                s.shots.groups.retain(|x| *x != g);
-                let at = at.unwrap_or(s.shots.groups.len()).min(s.shots.groups.len());
-                s.shots.groups.insert(at, g);
+                show_column(&mut s.shots.groups, g, at);
+                Ok(())
+            })?;
+        }
+        "operandi.shot.showActor" => {
+            let actor = actor_arg(&e.scene, a)?;
+            let at = column_index(a)?;
+            step(e, "Show Actor in Shots", |s| {
+                show_column(&mut s.shots.actors, actor, at);
+                Ok(())
+            })?;
+        }
+        "operandi.shot.hideActor" => {
+            let actor = actor_arg(&e.scene, a)?;
+            step(e, "Hide Actor in Shots", |s| {
+                s.shots.actors.retain(|x| *x != actor);
                 Ok(())
             })?;
         }

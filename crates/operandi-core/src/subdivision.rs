@@ -1808,7 +1808,8 @@ impl crate::Editor {
         let items = if empty_selection {
             let Some(item) = self.scene.active().filter(|item| {
                 item.is_mesh()
-                    && self.scene.drawn_in_viewport(item.id, true)
+                    && (self.scene.drawn_in_viewport(item.id, true)
+                        || self.scene.shows_to_edit(item))
                     // SAFE-05: stack results are not editable cages.
                     && (item.mesh_stack.is_none() || self.base_edit == Some(item.id))
             }) else {
@@ -1825,7 +1826,7 @@ impl crate::Editor {
             vec![
                 self.scene
                     .active()
-                    .filter(|item| item.is_mesh() && self.scene.shows(item))
+                    .filter(|item| item.is_mesh() && self.scene.shows_to_edit(item))
                     .ok_or("Select a visible mesh to subdivide")?
                     .id,
             ]

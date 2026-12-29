@@ -3,6 +3,7 @@
 //! `crate::<module>` paths still work.
 
 pub(crate) mod branding;
+pub(crate) mod code_editor;
 pub(crate) mod collapse_line;
 pub(crate) mod colour_eyedropper;
 pub(crate) mod colour_field;

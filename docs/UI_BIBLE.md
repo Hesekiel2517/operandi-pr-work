@@ -172,6 +172,11 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   tool list), never a hold [OP, Jason 2026-12-19].
   Viewport-header buttons for view type and shading open their choices on
   right-click. [ref]
+  A list whose entries can be on together (the view header's **Analysis**
+  button) stays open while you tick them; a press elsewhere, Esc or another
+  right-click on the button closes it. Its button's quick click turns every
+  ticked entry off, and the next one brings the same set back; with no set
+  yet it opens the list. [OP, Jason 2026-12-28]
 - **UIC-26** A preference sets pop-up transparency as a percentage, applied
   to all pop-ups. [ref] Default: opaque [OP].
 - **UIC-27** Alternate buttons: holding Shift, Ctrl or Alt swaps buttons to

@@ -132,6 +132,60 @@ pub fn find_pass(scene: &Scene, g: u64, t: &str) -> Option<u64> {
         .map(|p| p.id)
 }
 
+/// `actor:` as an actor id or name.
+pub fn actor_arg(scene: &Scene, a: &Args) -> Result<u64> {
+    let t = req_text(a, "actor")?;
+    find_actor(scene, &t).ok_or_else(|| format!("No actor {}", t.trim()))
+}
+
+/// The one of `rows` called `t`: its id, else its name.
+fn by_id_or_name<'a>(rows: impl Iterator<Item = (u64, &'a str)> + Clone, t: &str) -> Option<u64> {
+    let t = t.trim();
+    let id = rows.clone().find(|(id, _)| id.to_string() == t);
+    let mut rows = rows;
+    id.or_else(|| rows.find(|(_, name)| *name == t))
+        .map(|(id, _)| id)
+}
+
+/// An actor by id or name.
+pub fn find_actor(scene: &Scene, t: &str) -> Option<u64> {
+    let list = &scene.animation.actors.list;
+    by_id_or_name(list.iter().map(|a| (a.id, a.name.as_str())), t)
+}
+
+/// An action of actor `actor` by id or name; `none` is `Some(None)`, the
+/// scene level.
+pub fn find_shot_action(scene: &Scene, actor: u64, t: &str) -> Option<Option<u64>> {
+    if t.trim().eq_ignore_ascii_case("none") {
+        return Some(None);
+    }
+    let actions = &scene.animation.actors.actor(actor)?.actions;
+    by_id_or_name(actions.iter().map(|a| (a.id, a.name.as_str())), t).map(Some)
+}
+
+/// What `find_actor` finds actor `id` by: its name, or its id when the
+/// name means another one.
+pub fn actor_text(scene: &Scene, id: u64) -> String {
+    let actor = scene.animation.actors.actor(id);
+    actor
+        .map(|a| a.name.clone())
+        .filter(|n| find_actor(scene, n) == Some(id))
+        .unwrap_or_else(|| id.to_string())
+}
+
+/// What `find_shot_action` finds action `id` of `actor` by (`None`: none).
+pub fn action_text(scene: &Scene, actor: u64, id: Option<u64>) -> String {
+    let Some(id) = id else {
+        return "none".into();
+    };
+    let actor_row = scene.animation.actors.actor(actor);
+    actor_row
+        .and_then(|a| a.action(id))
+        .map(|x| x.name.clone())
+        .filter(|n| find_shot_action(scene, actor, n) == Some(Some(id)))
+        .unwrap_or_else(|| id.to_string())
+}
+
 /// A camera item from `camera:` (id or name; empty clears).
 pub fn camera_arg(scene: &Scene, a: &Args) -> Result<Option<Option<u64>>> {
     let Some(t) = opt_text(a, "camera") else {

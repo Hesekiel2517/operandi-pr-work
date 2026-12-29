@@ -4,7 +4,7 @@
 use crate::create_utility::Utility;
 use crate::tests::draw;
 use crate::*;
-use operandi_core::mesh_paint::{MeshPaintSettings, PaintMode};
+use operandi_core::mesh_paint::{MeshPaintSettings, PaintEffect, PaintMode};
 
 /// The cube's place in the list: the plane, made while the cube is
 /// selected, goes directly before it (PCL-21).
@@ -401,6 +401,12 @@ fn strokes_build_up_while_dragging() {
     let ctx = Context::default();
     let mut a = app(&ctx);
     a.execute("Mesh Paint");
+    // Every copy stays: by default one stays by chance (MP-12), and about one
+    // stroke in 3,400 this short has none yet.
+    if let Some(Utility::MeshPaint(s)) = &mut a.utility {
+        s.parameter1.1 = PaintEffect::None;
+        s.parameter2.1 = PaintEffect::None;
+    }
     let (before, steps) = (faces(&a), a.editor.history.undo.len());
     let (from, to) = (vec2(-200., 0.), vec2(200., 0.));
     let drag = press_and_drag(&mut a, PaintMode::Strokes, from, to, 3);

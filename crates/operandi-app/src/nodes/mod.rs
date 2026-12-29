@@ -9,6 +9,8 @@ pub(crate) mod graph_editor_mouse_tests;
 pub(crate) mod material_graph_speed_tests;
 pub(crate) mod material_level;
 pub(crate) mod material_look;
+pub(crate) mod material_places;
+pub(crate) mod material_rows;
 pub(crate) mod materialx_ui;
 #[cfg(test)]
 pub(crate) mod materialx_ui_tests;

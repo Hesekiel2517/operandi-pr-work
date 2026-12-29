@@ -36,6 +36,8 @@ const GRIP: f32 = 14.;
 const CELL_GAP: f32 = 2.;
 /// Space around the drawn form.
 const MARGIN: f32 = 24.;
+/// The command box in Add Button's pop-up (#2777).
+const ADD_LINE_WIDTH: f32 = 420.;
 /// The drag's insertion line.
 const DROP_LINE: f32 = 2.;
 
@@ -1043,7 +1045,7 @@ impl Operandi {
     /// Add Button's pop-up: a command line, typed or picked from the
     /// Command History, and Add.
     fn form_add_command_menu(&mut self, ui: &mut Ui, id: &str, at: usize) {
-        ui.set_min_width(320.);
+        ui.set_min_width(ADD_LINE_WIDTH);
         // Jason, 2026-12-22: copy a button straight off the screen.
         if ui
             .button("Copy From Screen")
@@ -1059,10 +1061,11 @@ impl Operandi {
             ui.close();
         }
         ui.separator();
-        let edit = ui.add(
-            crate::controls::field_edit::singleline(&mut self.form_editor.add_line)
-                .hint_text("Command line, e.g. tool.set poly.bevel")
-                .desired_width(300.),
+        let edit = crate::controls::field_edit::add_command_line(
+            ui,
+            &mut self.form_editor.add_line,
+            "Command line, e.g. tool.set poly.bevel",
+            ADD_LINE_WIDTH,
         );
         self.form_editor.rects.insert("Add line".into(), edit.rect);
         // Ready to type as soon as it opens: the first frame it draws
