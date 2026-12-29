@@ -98,7 +98,7 @@ impl Operandi {
         let widest = crate::menus::pie_lux::button_labels()
             .map(|label| {
                 ui.fonts_mut(|f| {
-                    f.layout_no_wrap(label.into(), font.clone(), Color32::WHITE)
+                    f.layout_no_wrap(label, font.clone(), Color32::WHITE)
                         .size()
                         .x
                 })
