@@ -113,6 +113,8 @@ pub(super) struct Extras {
     pub(super) files: Vec<super::texture_import::FileReference>,
     /// Text records that weren't UTF-8 (read as Windows-1252).
     pub(super) not_utf8: usize,
+    /// A dynamics simulation Modo cached with the scene (`BAKE` chunks).
+    pub(super) sim_cache: super::sim_cache_import::SimCache,
 }
 
 #[derive(Default)]
@@ -481,6 +483,10 @@ fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
             }
             b"ACTN" => {
                 extras.not_utf8 += super::actions::read(ch, &names, &mut extras.actions, c)?;
+            }
+            b"BAKE" => super::sim_cache_import::read(&mut r, &mut extras.sim_cache, c)?,
+            b"3GRP" | b"3SRF" | b"VRTS" if extras.sim_cache.reading_points() => {
+                super::sim_cache_import::read_points(&mut r, &ch.id, &mut extras.sim_cache, c)?;
             }
             other => {
                 *skipped_chunks

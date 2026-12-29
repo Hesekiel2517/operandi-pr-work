@@ -131,7 +131,7 @@ fn shading_rows(active: bool, enabled: Option<When>) -> Vec<Row> {
                 "The wire drawn over the fill of {whose} (none with the Wireframe style)"
             ))
             .not_channel(),
-        Row::number(&k(key::OPACITY), "Wireframe Opacity", Unit::Percent, 70.)
+        Row::number(&k(key::OPACITY), "Wireframe Opacity", Unit::Percent, f64::from(view_display::WIRE_OPACITY))
             .range(0., 100.)
             .when(with(When::All(vec![
                 When::ChoiceIn(style, filled_styles()),

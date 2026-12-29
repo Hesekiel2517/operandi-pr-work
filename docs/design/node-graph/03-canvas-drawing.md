@@ -124,6 +124,12 @@ sizes are *provisional* and belong to the theme, not to this page.
   after the drop, until the next drag. An open group's frame stays
   behind (NG-127): its members come up. Display only: not saved, not an
   undo step. Every level: rig pages, Mesh Stacks, tool presets.
+- **NG-76c** **Selected nodes are on top** (Sylvain, 2026-12-28). While
+  they are selected, the selected nodes and every wire that ends on them
+  are drawn above all other nodes and wires, and take the pointer first.
+  A node being dragged is up there too, until it is let go. With nothing
+  selected, NG-76b applies. A selected frame or note stays behind. Every
+  level: rig pages, Mesh Stacks, tool presets and materials.
 - **NG-77** **Compact nodes have free sides** (Sylvain, 2026-12-12): a
   port's identity is fixed by the port map, but **where its dot is drawn
   is chosen wire by wire** from where the other node sits, so horizontal
@@ -212,7 +218,11 @@ sizes are *provisional* and belong to the theme, not to this page.
   rig page (with New Page…) or a Mesh Stack. **Never two tabs on the
   same page or graph**: opening one that has a tab brings that tab
   forward. **Going into a group stays in the same tab** (NG-153), with
-  the breadcrumb to come back out; a group never opens a tab.
+  the breadcrumb to come back out; a group never opens a tab. A tab
+  whose page or graph is deleted goes too. **Each open scene has its own
+  tabs** (Sylvain, 2026-12-28): ids start again in every scene, so a tab
+  never carries over to another one. Tabs aren't saved with a scene yet
+  (asked on #1283).
 - **NG-451** **Pinned and unpinned tabs** (Sylvain, 2026-12-19). A
   **pinned** tab keeps what it shows until you close it; the pin is
   filled and upright, unpinned it is hollow and tilted. Picking, **in the
@@ -526,7 +536,8 @@ sizes are *provisional* and belong to the theme, not to this page.
     (NG-120). Opened (▾), each component gets its own row under it with
     its own value (NG-121), so the value column never holds more than
     one value per row (Sylvain, 2026-12-26; one row per component as
-    UIC-114, shown only while the port is open);
+    UIC-114, shown only while the port is open). On a material graph a
+    colour's row also shows its swatch (NG-311c);
   - the channel's **limits, steps, detents and presets** (UIC-54, UIC-55);
   - **only a wired input blocks editing** (Sylvain, 2026-12-26;
     replaces "connected channels can't be edited", 2026-12-13): while

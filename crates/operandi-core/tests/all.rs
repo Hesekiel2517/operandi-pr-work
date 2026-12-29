@@ -122,6 +122,8 @@ mod action_center_scale_clean_spec;
 mod action_centers;
 #[path = "action_layers.rs"]
 mod action_layers;
+#[path = "action_query.rs"]
+mod action_query;
 #[path = "active_task.rs"]
 mod active_task;
 #[path = "actors.rs"]
@@ -180,6 +182,8 @@ mod big_mesh_probe;
 mod big_scene_save;
 #[path = "boolean_smoothed_cuts.rs"]
 mod boolean_smoothed_cuts;
+#[path = "boolean_types.rs"]
+mod boolean_types;
 #[path = "booleans.rs"]
 mod booleans;
 #[path = "borrowed_selection.rs"]
@@ -1117,6 +1121,8 @@ mod physics_constraints;
 mod physics_continua;
 #[path = "physics_continua_ground.rs"]
 mod physics_continua_ground;
+#[path = "physics_continua_melting.rs"]
+mod physics_continua_melting;
 #[path = "physics_continua_values.rs"]
 mod physics_continua_values;
 #[path = "physics_core.rs"]
@@ -1243,6 +1249,10 @@ mod physics_whitewater;
 mod physics_whitewater_mist;
 #[path = "pick_order.rs"]
 mod pick_order;
+#[path = "point_attributes.rs"]
+mod point_attributes;
+#[path = "point_stream.rs"]
+mod point_stream;
 #[cfg(operandi_specs)]
 #[path = "poly_flip_clean_spec.rs"]
 mod poly_flip_clean_spec;

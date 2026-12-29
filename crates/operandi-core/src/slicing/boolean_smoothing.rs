@@ -17,6 +17,9 @@ pub(crate) enum Kinds {
     Keep,
     /// The result is all plain polygons: the `poly.boolean` command.
     Plain,
+    /// Every polygon keeps its own (BTY-56, Union All), and smoothed ones with
+    /// a notch are split so they don't fold over.
+    Own,
     /// The Mesh Stack step: with a smoothed polygon in the result, the plain
     /// ones become smoothed too, every edge fully creased. A creased polygon
     /// keeps its flat shape, and its edges follow the smoothed neighbour's.
@@ -39,15 +42,7 @@ fn kind_of(mesh: &Mesh, f: usize) -> PolygonRepresentation {
     kinds.get(f).copied().unwrap_or_default()
 }
 
-/// The kind [`Kinds::Join`] gives plain polygons: that of the first smoothed
-/// polygon among `faces`' sources. `None` with nothing to join.
-fn joined_kind(faces: &[OutFace], g: &Gathered) -> Option<PolygonRepresentation> {
-    let mut all = faces.iter().map(|f| kind_of(&g.combined, f.template));
-    all.find(|&k| is_smoothed(k))
-}
-
-/// Splits the polygons of `faces` that aren't convex, when the result joins
-/// kinds: a smoothed polygon is refined round its middle, which can lie
+/// Splits the polygons of `faces` that aren't convex and end up smoothed: a smoothed polygon is refined round its middle, which can lie
 /// outside a polygon with a notch, so the surface would fold over it or
 /// cover the hole that was cut.
 pub(crate) fn split_notched(
@@ -56,7 +51,8 @@ pub(crate) fn split_notched(
     vertices: &[DVec3],
     kinds: Kinds,
 ) -> Vec<OutFace> {
-    if kinds != Kinds::Join || joined_kind(&faces, g).is_none() {
+    let smoothed = |f: &OutFace| is_smoothed(kind_of(&g.combined, f.template));
+    if !matches!(kinds, Kinds::Join | Kinds::Own) || !faces.iter().any(smoothed) {
         return faces;
     }
     // A new edge between two pieces mustn't be one the mesh has already.
@@ -65,6 +61,10 @@ pub(crate) fn split_notched(
         .collect();
     let mut out = Vec::with_capacity(faces.len());
     for face in faces {
+        if kinds == Kinds::Own && !smoothed(&face) {
+            out.push(face);
+            continue;
+        }
         let ids = &face.vertices;
         let taken = |a: usize, b: usize| edges.contains(&edge_key(ids[a], ids[b]));
         let Some(pieces) = convex_pieces(ids, vertices, &taken) else {
@@ -125,7 +125,7 @@ pub(crate) fn set_kinds(mesh: &mut Mesh, sources: &[usize], g: &Gathered, kinds:
     let Some(smoothed) = sources.iter().map(of).find(|&k| is_smoothed(k)) else {
         return;
     };
-    if kinds == Kinds::Keep || sources.len() != mesh.faces.len() {
+    if matches!(kinds, Kinds::Keep | Kinds::Own) || sources.len() != mesh.faces.len() {
         return;
     }
     let count = mesh.faces.len();

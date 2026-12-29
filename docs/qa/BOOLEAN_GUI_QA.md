@@ -21,3 +21,8 @@ Use the QA build; your own scenes stay closed.
    Surface Item, a hidden mesh can still drive.
 6. **BOOL-G06 Add.** Boolean ▸ Add on the overlapping cubes: both shells
    stay, split where they cross (18 polygons).
+7. **BOOL-G07 Union All.** Put two overlapping cubes in one mesh, select only
+   that mesh, **Boolean...**, Operation Union All: the three rows below grey
+   out. OK leaves one skin of 12 polygons. Then pick two overlapping mesh
+   items one after the other and run it again: the first one picked gets the
+   joined shape, the second stays as it was.

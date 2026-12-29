@@ -51,8 +51,8 @@ pub(crate) use physics::{
 pub use physics::{
     physics_bond_strength, physics_cloth, physics_cloth_commands, physics_commands,
     physics_constraint_axes, physics_constraint_commands, physics_constraints, physics_continua,
-    physics_continua_commands, physics_estimate, physics_force_commands, physics_forces,
-    physics_items, physics_motion, physics_particle_commands, physics_particles,
+    physics_continua_commands, physics_continua_melting, physics_estimate, physics_force_commands,
+    physics_forces, physics_items, physics_motion, physics_particle_commands, physics_particles,
     physics_point_values, physics_replicas, physics_rules, physics_runtime, physics_shatter,
     physics_shatter_presets, physics_smoke, physics_smoke_commands, physics_start_size,
     physics_strands, physics_surface, physics_surface_cache, physics_surface_commands,
@@ -110,7 +110,9 @@ pub use slicing::{
     axis_slice, boolean, dicer, drill, multi_slice, path_slice, point_loop, slice, slice_solid,
 };
 #[allow(unused_imports)]
-pub(crate) use slicing::{boolean_smoothing, boolean_uvs, support_edges};
+pub(crate) use slicing::{
+    boolean_pieces, boolean_sides, boolean_smoothing, boolean_uvs, support_edges,
+};
 mod meshops;
 #[allow(unused_imports)]
 pub use meshops::meshop_cable_geometry;
@@ -120,11 +122,13 @@ pub(crate) use meshops::meshop_cable_grow;
 pub use meshops::meshop_cable_sim;
 pub use meshops::meshop_kit_falloff;
 pub use meshops::meshop_mdd;
+pub use meshops::meshop_point_cache;
 #[allow(unused_imports)]
 pub use meshops::meshop_python;
 #[allow(unused_imports)]
 pub use meshops::meshop_python_data;
 pub use meshops::meshop_python_history;
+pub use meshops::meshop_python_log;
 pub use meshops::{frame_state, history_window};
 // Its own line: the app and tests name WeightMapFalloff (#1376).
 pub use meshops::meshop_weight_map_falloff;
