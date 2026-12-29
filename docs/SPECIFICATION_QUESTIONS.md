@@ -5566,8 +5566,8 @@ The spec's VM-Q01..Q12 stand; these are the builds chosen.
   their engine doesn't use yet; they are kept and saved but not shown
   (hidden fields): Edge Bevel sharp/mitering/coplanar/boundExtend, most of
   Edge Chamfer's and Edge Relax's extras, Vertex Bevel Use Material,
-  Vertex Merge allowSelfMerge/mergeToClosest, Slice axis/snap/fast, Axis
-  Drill selectEdges/selectionSetName/frontOnly, Polygon Reduce Legacy
+  Vertex Merge allowSelfMerge/mergeToClosest, Slice axis/snap/fast (Axis
+  Drill's three were built 2026-12-29), Polygon Reduce Legacy
   Mode, Jitter's rigid and UV options, UV Unwrap's symmetry (projection and
   seam choices built 2026-12-24), Pack UVs' Direction (regions built
   2026-12-24), Transform UV tile and W [provisional].

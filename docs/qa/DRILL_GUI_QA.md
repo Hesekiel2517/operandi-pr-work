@@ -21,3 +21,8 @@ Use the QA build; your own scenes stay closed.
    run Solid Drill: a notice names it with 4 open edges; **Select Problem
    Edges** selects them. Axis Drill with the flat square turned on its edge
    (Axis Y) says the driver has no outline along Y. Nothing changed.
+6. **DRILL-G06 The Axis Drill step.** Same cube and square. Add **Axis
+   Drill** to the cube's Mesh Stack with the square as Template Surface, Axis
+   Auto: the hole goes through. Turn the square 30 degrees: the hole tilts
+   along. Front Face Only on: only the near side has a hole. Select Sliced
+   Edges on: **Sliced Edges** shows up with the selection sets.

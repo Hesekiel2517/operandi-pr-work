@@ -156,7 +156,8 @@ fn gather(
 pub struct DrillMeshOp {
     /// 0 Core, 1 Tunnel, 2 Stencil, 3 Slice.
     pub mode: u32,
-    /// Axis Drill only: 0 X, 1 Y, 2 Z.
+    /// Axis Drill only: 0 X, 1 Y, 2 Z, 3 Auto (the flat outline's own
+    /// direction, BTY-21).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub axis: Option<u32>,
     pub material: String,
@@ -164,7 +165,7 @@ pub struct DrillMeshOp {
     #[serde(rename = "useWorldXfrm")]
     pub use_world: bool,
     /// Axis Drill's Select Sliced Edges, Edge Selection Set and Front Face
-    /// Only: kept, not built yet (MOQ-26).
+    /// Only (BTY-22/23).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub select_edges: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -186,6 +187,8 @@ impl Default for DrillMeshOp {
         }
     }
 }
+/// The Axis Drill step's Axis value after X, Y and Z.
+const DRILL_AUTO: usize = crate::DrillAxis::ALL.len();
 impl DrillMeshOp {
     fn run_as(&self, ctx: &OpContext, kind: crate::DrillKind) -> Result<Mesh> {
         let op = *[
@@ -196,11 +199,26 @@ impl DrillMeshOp {
         ]
         .get(self.mode as usize)
         .ok_or("Operation must be 0 (Core) to 3 (Slice)")?;
-        let axis = match self.axis.unwrap_or(2) {
-            0 => crate::DrillAxis::X,
-            1 => crate::DrillAxis::Y,
-            2 => crate::DrillAxis::Z,
-            _ => return Err("Axis must be 0 (X), 1 (Y) or 2 (Z)".into()),
+        let axis = self.axis.unwrap_or(2) as usize;
+        let auto = axis == DRILL_AUTO;
+        let axis = match crate::DrillAxis::ALL.get(axis) {
+            Some(&axis) => axis,
+            None if auto => crate::DrillAxis::default(),
+            None => return Err("Axis must be 0 (X), 1 (Y), 2 (Z) or 3 (Auto)".into()),
+        };
+        let name = self
+            .selection_set_name
+            .as_deref()
+            .unwrap_or_default()
+            .trim();
+        let select = self.select_edges.unwrap_or(false);
+        if select && name.is_empty() {
+            return Err("Select Sliced Edges needs an Edge Selection Set name".into());
+        }
+        let step = crate::drill_front::StepOptions {
+            auto,
+            front_only: self.front_only.unwrap_or(false),
+            sliced_edges: select.then(|| name.to_owned()),
         };
         let what = format!("{} {}", kind.label(), op.label());
         if self.driver == 0 {
@@ -215,7 +233,7 @@ impl DrillMeshOp {
             material: self.material.clone(),
             ..Default::default()
         };
-        Ok(crate::drill::drill_mesh(&g, kind, &o, &what)?.0)
+        Ok(crate::drill::drill_mesh(&g, kind, &o, &step, &what)?.0)
     }
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -243,6 +261,10 @@ impl Default for AxisDrillOp {
 impl TypedOp for AxisDrillOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         self.0.run_as(ctx, crate::DrillKind::Axis)
+    }
+    fn field_unavailable(key: &str, values: &serde_json::Value) -> Option<String> {
+        let on = values["selectEdges"].as_bool().unwrap_or(false);
+        (key == "selectionSetName" && !on).then(|| "Used by Select Sliced Edges".into())
     }
 }
 
@@ -527,6 +549,9 @@ impl<T: TypedOp> OpDef for ExpandLinks<T> {
     fn groups(&self) -> Vec<(String, String)> {
         self.inner.groups()
     }
+    fn field_unavailable(&self, key: &str, values: &serde_json::Value) -> Option<String> {
+        self.inner.field_unavailable(key, values)
+    }
     fn run(&self, ctx: &OpContext, values: &serde_json::Value) -> Result<Mesh> {
         self.inner.run(ctx, values)
     }
@@ -651,14 +676,14 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                     Field::new(
                         "axis",
                         "Axis",
-                        FieldKind::Choice(vec!["X".into(), "Y".into(), "Z".into()]),
+                        FieldKind::Choice(["X", "Y", "Z", "Auto"].map(Into::into).into()),
                     ),
                     Field::new("material", "Material", FieldKind::Text),
                     Field::new("driver", "Template Surface", FieldKind::Item),
                     check("useWorldXfrm", "Use World Transform"),
-                    Field::new("selectEdges", "selectEdges", FieldKind::Hidden),
-                    Field::new("selectionSetName", "selectionSetName", FieldKind::Hidden),
-                    Field::new("frontOnly", "frontOnly", FieldKind::Hidden),
+                    check("frontOnly", "Front Face Only"),
+                    check("selectEdges", "Select Sliced Edges"),
+                    Field::new("selectionSetName", "Edge Selection Set", FieldKind::Text),
                 ],
             ),
             expand: boolean_links,

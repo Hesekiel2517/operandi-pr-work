@@ -111,7 +111,8 @@ pub use slicing::{
 };
 #[allow(unused_imports)]
 pub(crate) use slicing::{
-    boolean_pieces, boolean_sides, boolean_smoothing, boolean_targets, boolean_uvs, support_edges,
+    boolean_pieces, boolean_sides, boolean_smoothing, boolean_targets, boolean_uvs, drill_front,
+    support_edges,
 };
 mod meshops;
 #[allow(unused_imports)]
