@@ -28,7 +28,7 @@
 //! result sets, and no progress bar or Esc cancel (BOOL-22) yet.
 use crate::boolean_smoothing::{Kinds, command_kinds, set_kinds, split_notched};
 use crate::boolean_targets::{self, Changed};
-use crate::edge_commands::{CornerBlend, OutFace, rebuild};
+use crate::geometry::mesh_carry::{CornerBlend, OutFace, PointOrigin, rebuilt};
 use crate::topology::edge_key;
 use crate::{Editor, Mesh, Mode, Result, Scene, boolean_pieces, boolean_sides};
 use glam::{DMat4, DVec3};
@@ -240,6 +240,18 @@ impl Tri {
     }
 }
 
+impl Gathered {
+    /// A mirrored item (a negative Scale) keeps its polygons facing out in
+    /// its own space, but not in world space. So the engines work in a
+    /// mirrored world there: the same cut, seen in a mirror and mirrored back.
+    pub(crate) fn facing_out(mut self) -> Self {
+        if self.to_world.determinant() < 0. {
+            self.to_world = DMat4::from_scale(DVec3::new(-1., 1., 1.)) * self.to_world;
+        }
+        self
+    }
+}
+
 pub(crate) fn bbox(points: &[DVec3]) -> (DVec3, DVec3) {
     points.iter().fold(
         (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
@@ -286,8 +298,8 @@ pub(crate) fn preflight(
     if faces.is_empty() {
         return Err(input.refuse(format!("{} has no polygons", input.name), Vec::new()));
     }
-    check_edges(mesh, input, &faces)?;
-    let (tri, index) = world_triangles(g, input, &faces)?;
+    let edges = check_edges(mesh, input, &faces)?;
+    let (tri, index) = world_triangles(g, input, &faces, edges)?;
     if tri
         .pos
         .iter()
@@ -307,7 +319,7 @@ pub(crate) fn preflight(
             Vec::new(),
         ));
     }
-    if let Some(crossing) = self_intersection(&tri) {
+    if let Some(crossing) = crate::slicing::boolean_contact::passes_through_itself(&tri) {
         return Err(input.refuse(
             format!("{} passes through itself", input.name),
             crossing_edges(mesh, input, &tri, &index, crossing),
@@ -317,7 +329,7 @@ pub(crate) fn preflight(
 }
 
 /// Closed, edge-manifold and consistently facing, on the polygons `faces`.
-fn check_edges(mesh: &Mesh, input: &Input, faces: &[usize]) -> Checked<()> {
+fn check_edges(mesh: &Mesh, input: &Input, faces: &[usize]) -> Checked<Edges> {
     let mut uses: HashMap<(u32, u32), (u32, i32)> = HashMap::new();
     for &f in faces {
         let v = &mesh.faces[f].vertices;
@@ -372,49 +384,97 @@ fn check_edges(mesh: &Mesh, input: &Input, faces: &[usize]) -> Checked<()> {
             flipped,
         ));
     }
-    Ok(())
+    Ok(uses.into_keys().collect())
 }
 
+/// Edges by their two points, lower first.
+type Edges = HashSet<(u32, u32)>;
+
 /// The polygons `faces` as triangles in world space, and the triangle point
-/// of each mesh point.
+/// of each mesh point. `edges` are the polygons' own.
 fn world_triangles(
     g: &Gathered,
     input: &Input,
     faces: &[usize],
+    mut edges: Edges,
 ) -> Checked<(Tri, HashMap<u32, u32>)> {
     let mesh = &g.combined;
     let mut tri = Tri::default();
     let mut index: HashMap<u32, u32> = HashMap::new();
     for &f in faces {
         let v = &mesh.faces[f].vertices;
-        let points: Vec<DVec3> = v.iter().map(|&i| mesh.vertices[i as usize]).collect();
         let triangles = if v.len() == 3 {
             vec![[0, 1, 2]]
         } else {
-            crate::polygon_triple::triangulate_polygon(&points, |_, _| false).map_err(|e| {
+            let points: Vec<DVec3> = v.iter().map(|&i| mesh.vertices[i as usize]).collect();
+            triangles_of(&points).map_err(|e| {
+                let sides = (0..v.len()).map(|i| input.own_edge(v[i], v[(i + 1) % v.len()]));
                 input.refuse(
                     format!(
                         "{} has a polygon Boolean can't split into triangles ({e})",
                         input.name
                     ),
-                    Vec::new(),
+                    sides.collect(),
                 )
             })?
         };
-        for t in triangles {
-            let corners = t.map(|c| {
+        let first = tri.tris.len();
+        for t in &triangles {
+            tri.tris.push(t.map(|c| {
                 let p = v[c];
                 *index.entry(p).or_insert_with(|| {
                     tri.pos
                         .push(g.to_world.transform_point3(mesh.vertices[p as usize]));
                     tri.pos.len() as u32 - 1
                 })
-            });
-            tri.tris.push(corners);
-            tri.owner.push(f as u32);
+            }));
         }
+        for (a, b) in diagonals(&triangles, v.len()) {
+            if !edges.insert(edge_key(v[a], v[b])) {
+                halve_edge(&mut tri, first, index[&v[a]], index[&v[b]]);
+            }
+        }
+        tri.owner.resize(tri.tris.len(), f as u32);
     }
     Ok((tri, index))
+}
+
+/// The edges between two of a polygon's `triangles`, by its corner numbers.
+fn diagonals(triangles: &[[usize; 3]], corners: usize) -> impl Iterator<Item = (usize, usize)> {
+    let side = move |a: usize, b: usize| (a + 1) % corners == b || (b + 1) % corners == a;
+    (triangles.iter())
+        .flat_map(|t| (0..3).map(|k| (t[k], t[(k + 1) % 3])))
+        .filter(move |&(a, b)| a < b && !side(a, b))
+}
+
+/// Puts a point in the middle of edge `a`-`b` of the triangles from `first`
+/// on. Two polygons with the same two corners can both be split there, and
+/// the engines take no edge with four sides.
+fn halve_edge(tri: &mut Tri, first: usize, a: u32, b: u32) {
+    let middle = tri.pos.len() as u32;
+    tri.pos
+        .push((tri.pos[a as usize] + tri.pos[b as usize]) / 2.);
+    for i in first..tri.tris.len() {
+        let t = tri.tris[i];
+        let on = |k: usize| edge_key(t[k], t[(k + 1) % 3]) == edge_key(a, b);
+        if let Some(k) = (0..3).find(|&k| on(k)) {
+            let (from, to, tip) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+            tri.tris[i] = [from, middle, tip];
+            tri.tris.push([middle, to, tip]);
+        }
+    }
+}
+
+/// A polygon as triangles. A cut can leave corners closer together than
+/// Triple accepts; the engine's own triangulator takes those. A four-sided
+/// polygon twisted till its sides cross still splits in two: whether the
+/// solid is sound with it is for the crossing check to say.
+fn triangles_of(points: &[DVec3]) -> Result<Vec<[usize; 3]>> {
+    crate::polygon_triple::triangulate_polygon(points, |_, _| false).or_else(|why| {
+        crate::slicing::boolean_retry::engine_triangles(points)
+            .or_else(|| crate::slicing::boolean_retry::twisted_quad(points))
+            .ok_or(why)
+    })
 }
 
 /// The mesh edges of the two triangles that cross, for "Select Problem
@@ -609,7 +669,7 @@ pub(crate) enum EngineOp {
 /// counting up from zero, far below this.
 const RUN_BASE: u32 = 1 << 30;
 
-pub(crate) fn manifold_solid(m: &Tri) -> Result<manifold_csg::Manifold> {
+pub(crate) fn manifold_solid(m: &Tri) -> Result<manifold3d::Manifold> {
     let pos: Vec<f64> = m.pos.iter().flat_map(|p| p.to_array()).collect();
     let idx: Vec<u64> = m.tris.iter().flatten().map(|&i| i as u64).collect();
     // One run per source polygon (its triangles are consecutive).
@@ -622,14 +682,14 @@ pub(crate) fn manifold_solid(m: &Tri) -> Result<manifold_csg::Manifold> {
         }
     }
     starts.push(idx.len() as u64);
-    let gl = manifold_csg::MeshGL64::new_with_options(
+    let gl = manifold3d::MeshGL64::new_with_options(
         &pos,
         3,
         &idx,
-        manifold_csg::MeshGL64Options::new().runs(&starts, &ids),
+        manifold3d::MeshGL64Options::new().runs(&starts, &ids),
     )
     .map_err(|e| format!("the engine refused the input: {e}"))?;
-    manifold_csg::Manifold::from_meshgl64(&gl)
+    manifold3d::Manifold::from_meshgl64(&gl)
         .map_err(|e| format!("the engine refused the input: {e}"))
 }
 
@@ -644,7 +704,7 @@ pub(crate) fn manifold_run(target: &Tri, drivers: &[Tri], op: EngineOp) -> Resul
     let b = if solids.len() == 1 {
         solids.into_iter().next().unwrap()
     } else {
-        manifold_csg::Manifold::batch_union(&solids)
+        manifold3d::Manifold::batch_union(&solids)
     };
     let out = match op {
         EngineOp::Union => a.union(&b),
@@ -668,7 +728,7 @@ pub(crate) fn manifold_join(solids: &[Tri]) -> Result<Tri> {
 }
 
 /// The engine's result, each triangle with its source polygon.
-fn manifold_triangles(out: &manifold_csg::Manifold) -> Result<Tri> {
+fn manifold_triangles(out: &manifold3d::Manifold) -> Result<Tri> {
     out.status()
         .map_err(|e| format!("the engine failed: {e}"))?;
     let gl = out.to_meshgl64();
@@ -700,8 +760,31 @@ fn manifold_triangles(out: &manifold_csg::Manifold) -> Result<Tri> {
     Ok(tri)
 }
 
+/// `m` without the triangles thinner than the slack the result's points
+/// are joined with. Refused if that changes the solid.
+fn without_slivers(m: &Tri, size: f64) -> Result<Tri> {
+    guarded(|| {
+        let out = manifold_triangles(&manifold_solid(m)?.simplify(2. * POINT_SHARE * size))?;
+        let same = (out.volume() - m.volume()).abs() <= volume_slack(m.volume().abs());
+        if !closed(&out) || !same {
+            return Err("the result couldn't be tidied".into());
+        }
+        Ok(out)
+    })
+}
+
+/// boolmesh joins points in exactly one place, which makes an edge that two
+/// parts of a solid touch along one of four sides, and refuses that. So a
+/// second point there moves by the last digit.
 fn boolmesh_solid(m: &Tri) -> Result<boolmesh::prelude::Manifold> {
-    let pos: Vec<f64> = m.pos.iter().flat_map(|p| p.to_array()).collect();
+    let mut taken = HashSet::with_capacity(m.pos.len());
+    let apart = |mut p: DVec3| {
+        while !taken.insert(p.to_array().map(f64::to_bits)) {
+            p.x = p.x.next_up();
+        }
+        p.to_array()
+    };
+    let pos: Vec<f64> = m.pos.iter().copied().flat_map(apart).collect();
     let idx: Vec<usize> = m.tris.iter().flatten().map(|&i| i as usize).collect();
     boolmesh::prelude::Manifold::new(&pos, &idx)
         .map_err(|e| format!("the check engine refused the input: {e}"))
@@ -808,42 +891,50 @@ fn check_result(out: &Tri, op: EngineOp, va: f64, vb: f64) -> Result<()> {
 
 /// Step 5: do the two engines agree? Same volume and the same extent, to
 /// a millionth of the inputs' size.
+///
+/// Where sides lie on each other an engine may leave a flap with nothing
+/// inside it. That changes the extent and not the solid, so when the check
+/// engine reaches further, the solids are compared by where their volume is.
 pub(crate) fn engines_agree(a: &Tri, b: &Tri, va: f64, vb: f64, size: f64) -> bool {
     let tol = volume_slack(va.abs() + vb.abs());
     if (a.volume() - b.volume()).abs() > tol {
         return false;
     }
-    match (a.tris.is_empty(), b.tris.is_empty()) {
-        (true, true) => true,
-        (false, false) => {
-            let used = |m: &Tri| -> Vec<DVec3> {
-                let mut seen = vec![false; m.pos.len()];
-                for &i in m.tris.iter().flatten() {
-                    seen[i as usize] = true;
-                }
-                m.pos
-                    .iter()
-                    .zip(seen)
-                    .filter(|(_, s)| *s)
-                    .map(|(p, _)| *p)
-                    .collect()
-            };
-            let (la, ha) = bbox(&used(a));
-            let (lb, hb) = bbox(&used(b));
-            let t = 1e-6 * size + 1e-300;
-            (la - lb).abs().max_element() <= t && (ha - hb).abs().max_element() <= t
-        }
-        _ => false,
+    let ((la, ha), (lb, hb)) = (used_box(a), used_box(b));
+    if a.tris.is_empty() && b.tris.is_empty() {
+        return true;
     }
+    let t = 1e-6 * size + 1e-300;
+    if (la - lb).abs().max_element() <= t && (ha - hb).abs().max_element() <= t {
+        return true;
+    }
+    // An empty box is inside every box.
+    let within = (lb - t).cmple(la).all() && ha.cmple(hb + t).all();
+    within && crate::slicing::boolean_retry::same_volume_in_place(a, b, tol, size)
+}
+
+/// The box round the points a triangle uses.
+fn used_box(m: &Tri) -> (DVec3, DVec3) {
+    let used: Vec<DVec3> = (m.tris.iter().flatten())
+        .map(|&i| m.pos[i as usize])
+        .collect();
+    bbox(&used)
 }
 
 /// Steps 4–5 for one engine operation: Manifold's checked result, or why
-/// nothing should change.
+/// nothing should change. The engines run side by side.
 fn run_checked(target: &Tri, drivers: &[Tri], op: EngineOp, vb: f64, size: f64) -> Result<Tri> {
     let va = target.volume();
-    let primary = guarded(|| manifold_run(target, drivers, op))?;
-    check_result(&primary, op, va, vb)?;
-    let second = guarded(|| boolmesh_run(target, drivers, op))?;
+    let (primary, second) = rayon::join(
+        || {
+            let mut primary = guarded(|| manifold_run(target, drivers, op))?;
+            crate::slicing::boolean_retry::drop_flat_shells(&mut primary, size);
+            check_result(&primary, op, va, vb)?;
+            Ok::<Tri, String>(primary)
+        },
+        || guarded(|| boolmesh_run(target, drivers, op)),
+    );
+    let (primary, second) = (primary?, second?);
     if !engines_agree(&primary, &second, va, vb, size) {
         return Err(
             "the two geometry engines got different results here, so it can't be trusted".into(),
@@ -1161,51 +1252,45 @@ fn polygons(
                     .all(|&r| source[r as usize].is_some_and(|s| source_face.vertices.contains(&s)))
         };
         for ring in outlines(&tris, &out.pos, untouched) {
-            let mut vertices: Vec<u32> = ring.iter().map(|&r| point(r, points)).collect();
-            vertices.dedup();
-            while vertices.len() > 1 && vertices.first() == vertices.last() {
-                vertices.pop();
-            }
-            if vertices.len() < 3 {
-                continue;
-            }
-            // BOOL-09: an untouched polygon keeps its corner order.
-            let n = source_face.vertices.len();
-            if vertices.len() == n
-                && let Some(s) = vertices.iter().position(|&v| v == source_face.vertices[0])
-                && (0..n).all(|i| vertices[(s + i) % n] == source_face.vertices[i])
-            {
-                vertices.clone_from(&source_face.vertices);
-            }
-            let mut donors = Vec::with_capacity(vertices.len());
-            let mut blends = Vec::with_capacity(vertices.len());
-            for &v in &vertices {
-                let at = if (v as usize) < points.base {
-                    mesh.vertices[v as usize]
-                } else {
-                    points.new[v as usize - points.base]
-                };
-                let donor = source_face
-                    .vertices
-                    .iter()
-                    .position(|&s| s == v || mesh.vertices[s as usize].distance(at) <= tolerance);
-                match donor {
-                    Some(k) => {
-                        donors.push(Some((owner, k)));
-                        blends.push(None);
-                    }
-                    None => {
-                        donors.push(None);
-                        blends.push(Some(corner_blend(mesh, owner, at)));
+            let welded: Vec<u32> = ring.iter().map(|&r| point(r, points)).collect();
+            for mut vertices in crate::slicing::boolean_retry::simple_loops(welded) {
+                // BOOL-09: an untouched polygon keeps its corner order.
+                let n = source_face.vertices.len();
+                if vertices.len() == n
+                    && let Some(s) = vertices.iter().position(|&v| v == source_face.vertices[0])
+                    && (0..n).all(|i| vertices[(s + i) % n] == source_face.vertices[i])
+                {
+                    vertices.clone_from(&source_face.vertices);
+                }
+                let mut donors = Vec::with_capacity(vertices.len());
+                let mut blends = Vec::with_capacity(vertices.len());
+                for &v in &vertices {
+                    let at = if (v as usize) < points.base {
+                        mesh.vertices[v as usize]
+                    } else {
+                        points.new[v as usize - points.base]
+                    };
+                    let donor = source_face.vertices.iter().position(|&s| {
+                        s == v || mesh.vertices[s as usize].distance(at) <= tolerance
+                    });
+                    match donor {
+                        Some(k) => {
+                            donors.push(Some((owner, k)));
+                            blends.push(None);
+                        }
+                        None => {
+                            donors.push(None);
+                            blends.push(Some(corner_blend(mesh, owner, at)));
+                        }
                     }
                 }
+                faces.push(OutFace {
+                    template: owner,
+                    vertices,
+                    donors,
+                    blends,
+                });
             }
-            faces.push(OutFace {
-                template: owner,
-                vertices,
-                donors,
-                blends,
-            });
         }
     }
     faces
@@ -1269,11 +1354,10 @@ pub(crate) fn append_item(
     if !d.is_mesh() || d.mesh.faces.is_empty() {
         return Ok(None);
     }
-    let mut mesh: Mesh = (*d.mesh).clone();
     let to_target = to_target * scene.world_matrix(id)?;
-    for v in &mut mesh.vertices {
-        *v = to_target.transform_point3(*v);
-    }
+    // Vertex normals and morph offsets turn with it, and a mirroring
+    // placement keeps the polygons facing out, as in the Mesh Stack step.
+    let mut mesh = crate::duplicate::transformed_copy(&d.mesh, to_target, false);
     let a = &mut mesh.attributes;
     a.vertex_sets.clear();
     a.polygon_sets.clear();
@@ -1337,7 +1421,8 @@ impl Editor {
             drivers,
             aside: Vec::new(),
             to_world,
-        })
+        }
+        .facing_out())
     }
 
     /// Mesh `target_id` as the one to change: its geometry, all of it as
@@ -1396,7 +1481,8 @@ impl Editor {
             drivers,
             aside: Vec::new(),
             to_world,
-        })
+        }
+        .facing_out())
     }
 
     /// BOOL-06 Last Selected: takes the pieces holding selected polygons out
@@ -1585,31 +1671,186 @@ pub(crate) fn boolean_with(
             .max(m.y_axis.length())
             .max(m.z_axis.length())
     };
-    let tolerance = 1e-9 * size * to_local_scale.max(1.);
-    let mut points = Points::new(g.combined.vertices.len(), tolerance);
-    let (faces, copies) = if op == BooleanOp::UnionAll {
-        let mut joined = boolean_pieces::join_checked(&solids.targets, size)
-            .map_err(|e| format!("{what}: {e}. Nothing changed."))?;
-        boolean_sides::earlier_sides_win(g, &mut joined, centre, size);
-        let mut apart = Apart::default();
-        let mut faces = polygons(g, &joined, centre, tolerance, &mut points, Some(&mut apart));
-        boolean_sides::drop_straight_points(
-            &mut faces,
-            points.base,
-            |v| points.new[v as usize - points.base],
-            &g.combined,
-        );
-        (faces, apart.copies)
-    } else {
-        cut_islands(g, &solids, op, centre, size, tolerance, &mut points)
-            .map_err(|e| format!("{what}: {e}. Nothing changed."))?
+    let place = Place {
+        centre,
+        size,
+        tolerance: POINT_SHARE * size * to_local_scale.max(1.),
     };
+    let results = engine_results(g, &solids, op, &place)
+        .map_err(|e| format!("{what}: {e}. Nothing changed."))?;
+    let rebuilt = |results: &[Vec<Tri>], apart| {
+        rebuild_result(g, results, op, what, rim_uvs, kinds, &place, apart)
+    };
+    // Two parts of a sound result can lie on one edge or nearly in one
+    // place. Joined there it wouldn't be a solid. So then slivers thinner
+    // than the points' slack go, or each part keeps its own points, as
+    // Union All's always do (BTY-09).
+    let mesh = match rebuilt(&results, false) {
+        Err(why) if op != BooleanOp::Add => {
+            let tidied = (results.iter())
+                .map(|r| r.iter().map(|t| without_slivers(t, place.size)).collect())
+                .collect::<Result<Vec<Vec<Tri>>>>();
+            tidied
+                .and_then(|tidied| rebuilt(&tidied, false))
+                .or_else(|_| rebuilt(&results, true))
+                .map_err(|_| why)?
+        }
+        first => first?,
+    };
+    if results.iter().flatten().all(|r| r.tris.is_empty()) {
+        notes.push(match op {
+            _ if !mesh.faces.is_empty() => "nothing is left of the selected pieces".into(),
+            BooleanOp::Intersect => "the meshes don't overlap, so the result is empty".into(),
+            _ => "the result is empty".into(),
+        });
+    }
+    let message = if notes.is_empty() {
+        format!(
+            "{what}: {}",
+            plural(mesh.faces.len(), "polygon", "polygons")
+        )
+    } else {
+        format!("{what}: {}", notes.join("; "))
+    };
+    Ok((mesh, message))
+}
+
+/// Union All with one clean piece and no driver has nothing to do.
+fn nothing_to_join(g: &Gathered) -> bool {
+    g.drivers.is_empty()
+        && boolean_pieces::solids(g, &g.target).len() < 2
+        && preflight(g, &g.target).is_ok()
+}
+
+/// Result points closer than this share of the inputs' size are one.
+const POINT_SHARE: f64 = 1e-9;
+
+/// Where the engines work: the inputs' middle is their origin.
+struct Place {
+    centre: DVec3,
+    size: f64,
+    /// Points closer than this are one, in the target's own space.
+    tolerance: f64,
+}
+
+/// Steps 4-5: each island of the target against all drivers. Add takes two
+/// engine results an island, the others one.
+fn engine_results(
+    g: &Gathered,
+    solids: &Solids,
+    op: BooleanOp,
+    place: &Place,
+) -> Result<Vec<Vec<Tri>>> {
+    let Solids {
+        targets, drivers, ..
+    } = solids;
+    let engine_ops: &[EngineOp] = match op {
+        BooleanOp::Union => &[EngineOp::Union],
+        BooleanOp::Intersect => &[EngineOp::Intersect],
+        BooleanOp::Subtract => &[EngineOp::Subtract],
+        // BOOL-04: both whole surfaces, split where they cross = the
+        // union's faces plus the intersection's.
+        BooleanOp::Add => &[EngineOp::Union, EngineOp::Intersect],
+        BooleanOp::UnionAll => {
+            let mut joined = boolean_pieces::join_checked(targets, place.size)?;
+            boolean_sides::earlier_sides_win(g, &mut joined, place.centre, place.size);
+            return Ok(vec![vec![joined]]);
+        }
+    };
+    // Drivers act as one solid (BOOL-07): its volume bounds the result.
+    let vb = if drivers.len() == 1 {
+        drivers[0].volume()
+    } else {
+        guarded(|| manifold_run(&drivers[0], &drivers[1..], EngineOp::Union))?.volume()
+    };
+    (targets.iter())
+        .map(|target| {
+            (engine_ops.iter())
+                .map(|&op| run_checked(target, drivers, op, vb, place.size))
+                .collect()
+        })
+        .collect()
+}
+
+/// Step 6: the polygons of the engines' `results`, and the points that had
+/// to be copied with the point each came from. `apart` joins no points.
+fn result_polygons(
+    g: &Gathered,
+    results: &[Vec<Tri>],
+    op: BooleanOp,
+    place: &Place,
+    points: &mut Points,
+    apart: bool,
+) -> (Vec<OutFace>, Copies) {
+    let (centre, tolerance) = (place.centre, place.tolerance);
+    let mut faces = Vec::new();
+    if apart || op == BooleanOp::UnionAll {
+        let mut apart = Apart::default();
+        for result in results.iter().flatten() {
+            faces.extend(polygons(
+                g,
+                result,
+                centre,
+                tolerance,
+                points,
+                Some(&mut apart),
+            ));
+        }
+        if op == BooleanOp::UnionAll {
+            boolean_sides::drop_straight_points(
+                &mut faces,
+                points.base,
+                |v| points.new[v as usize - points.base],
+                &g.combined,
+            );
+        }
+        return (faces, apart.copies);
+    }
+    let mut copies = Vec::new();
+    let mut used = HashSet::new();
+    for island in results {
+        let start = faces.len();
+        for result in island {
+            faces.extend(polygons(g, result, centre, tolerance, points, None));
+        }
+        if results.len() > 1 {
+            separate_source_points(
+                &mut faces[start..],
+                &g.combined,
+                points,
+                &mut used,
+                &mut copies,
+            );
+            // Points on coincident cut surfaces belong to their own island.
+            points.grid.clear();
+        }
+    }
+    (faces, copies)
+}
+
+/// The target's new mesh from the engines' `results`, checked.
+#[allow(clippy::too_many_arguments)]
+fn rebuild_result(
+    g: &Gathered,
+    results: &[Vec<Tri>],
+    op: BooleanOp,
+    what: &str,
+    rim_uvs: bool,
+    kinds: Kinds,
+    place: &Place,
+    apart: bool,
+) -> Result<Mesh> {
+    let mut points = Points::new(g.combined.vertices.len(), place.tolerance);
+    let (faces, copies) = result_polygons(g, results, op, place, &mut points, apart);
     let mut vertices = g.combined.vertices.clone();
     vertices.extend_from_slice(&points.new);
     let mut faces = split_notched(faces, g, &vertices, kinds);
     boolean_targets::put_back(&mut faces, g);
     let sources: Vec<usize> = faces.iter().map(|f| f.template).collect();
-    let mut mesh = rebuild(&g.combined, vertices, faces, &copies, what)?;
+    let copies: Vec<(u32, PointOrigin<'_>)> = (copies.iter())
+        .map(|&(new, old)| (new, PointOrigin::Copy(old)))
+        .collect();
+    let mut mesh = rebuilt(&g.combined, vertices, faces, copies.as_slice(), what)?;
     set_kinds(&mut mesh, &sources, g, kinds);
     if rim_uvs && !matches!(op, BooleanOp::Add | BooleanOp::UnionAll) {
         crate::boolean_uvs::walls_take_rim_uvs(&mut mesh, &sources, g);
@@ -1641,12 +1882,10 @@ pub(crate) fn boolean_with(
     let mut uses: HashMap<(u32, u32), usize> = HashMap::new();
     let aside: HashSet<usize> = g.aside.iter().copied().collect();
     for (f, _) in (mesh.faces.iter().zip(&sources)).filter(|(_, from)| !aside.contains(from)) {
-        for i in 0..f.vertices.len() {
+        let v = &f.vertices;
+        for i in 0..v.len() {
             *uses
-                .entry(edge_key(
-                    f.vertices[i],
-                    f.vertices[(i + 1) % f.vertices.len()],
-                ))
+                .entry(edge_key(v[i], v[(i + 1) % v.len()]))
                 .or_default() += 1;
         }
     }
@@ -1656,83 +1895,7 @@ pub(crate) fn boolean_with(
             "{what}: the rebuilt polygons didn't close up, so nothing changed"
         ));
     }
-    if uses.is_empty() {
-        notes.push(match op {
-            _ if !mesh.faces.is_empty() => "nothing is left of the selected pieces".into(),
-            BooleanOp::Intersect => "the meshes don't overlap, so the result is empty".into(),
-            _ => "the result is empty".into(),
-        });
-    }
-    let message = if notes.is_empty() {
-        format!(
-            "{what}: {}",
-            plural(mesh.faces.len(), "polygon", "polygons")
-        )
-    } else {
-        format!("{what}: {}", notes.join("; "))
-    };
-    Ok((mesh, message))
-}
-
-/// Union All with one clean piece and no driver has nothing to do.
-fn nothing_to_join(g: &Gathered) -> bool {
-    g.drivers.is_empty()
-        && boolean_pieces::solids(g, &g.target).len() < 2
-        && preflight(g, &g.target).is_ok()
-}
-
-/// Steps 4-6 for the operations with a driver: each island of the target
-/// against all drivers. Returns the polygons, and the points that had to be
-/// copied with the point each came from.
-fn cut_islands(
-    g: &Gathered,
-    solids: &Solids,
-    op: BooleanOp,
-    centre: DVec3,
-    size: f64,
-    tolerance: f64,
-    points: &mut Points,
-) -> Result<(Vec<OutFace>, Copies)> {
-    let Solids {
-        targets, drivers, ..
-    } = solids;
-    // Drivers act as one solid (BOOL-07): its volume bounds the result.
-    let vb = if drivers.len() == 1 {
-        drivers[0].volume()
-    } else {
-        guarded(|| manifold_run(&drivers[0], &drivers[1..], EngineOp::Union))?.volume()
-    };
-    let engine_ops: &[EngineOp] = match op {
-        BooleanOp::Union => &[EngineOp::Union],
-        BooleanOp::Intersect => &[EngineOp::Intersect],
-        BooleanOp::Subtract => &[EngineOp::Subtract],
-        // BOOL-04: both whole surfaces, split where they cross = the
-        // union's faces plus the intersection's.
-        BooleanOp::Add => &[EngineOp::Union, EngineOp::Intersect],
-        BooleanOp::UnionAll => return Err("Union All has no driver to cut with".into()),
-    };
-    let mut faces = Vec::new();
-    let mut copies = Vec::new();
-    let mut used = HashSet::new();
-    for target in targets {
-        let start = faces.len();
-        for &op in engine_ops {
-            let result = run_checked(target, drivers, op, vb, size)?;
-            faces.extend(polygons(g, &result, centre, tolerance, points, None));
-        }
-        if targets.len() > 1 {
-            separate_source_points(
-                &mut faces[start..],
-                &g.combined,
-                points,
-                &mut used,
-                &mut copies,
-            );
-            // Points on coincident cut surfaces belong to their own island.
-            points.grid.clear();
-        }
-    }
-    Ok((faces, copies))
+    Ok(mesh)
 }
 
 /// Boolean's last-used options (BOOL-23).
