@@ -27,8 +27,6 @@ const ROOT: &str = "Nodes";
 const NONE_BETWEEN: &str =
     "No node can go on this wire: none takes what it carries and passes the same kind on";
 const NONE_FITS: &str = "No kind of node fits this wire";
-/// How far the pointer goes, in points, before that reason disappears.
-const REASON_REACH: f32 = 24.;
 
 /// Nodes and the places they move to.
 type Moved = Vec<(String, [f32; 2])>;
@@ -169,7 +167,7 @@ impl Operandi {
         if !self.material_editable() {
             return;
         }
-        self.graph_window.level.no_add = None;
+        self.graph_window.level.shell.no_add = None;
         let found = self.material_wires(|w| offers(w, &to)).and_then(|o| o);
         let found = found.and_then(|offers| match (&to, offers.is_empty()) {
             (_, false) => Ok(offers),
@@ -179,7 +177,7 @@ impl Operandi {
         let offers = match found {
             Ok(offers) => offers,
             Err(why) => {
-                self.graph_window.level.no_add = Some((screen, why.clone()));
+                self.graph_window.level.shell.no_add = Some((screen, why.clone()));
                 self.status = why;
                 return;
             }
@@ -192,26 +190,6 @@ impl Operandi {
         state.opened();
         *anchor = Rect::from_min_size(screen, egui::Vec2::ZERO);
         self.graph_window.level.adding = Some(Adding { to, offers });
-    }
-
-    /// Why nothing could be added, by the pointer.
-    pub(super) fn material_no_add(&mut self, ui: &egui::Ui) {
-        let shown = &mut self.graph_window.level.no_add;
-        shown.take_if(|(at, _)| {
-            ui.input(|i| {
-                let near = |p: Pos2| p.distance(*at) <= REASON_REACH;
-                i.pointer.any_pressed() || !i.pointer.latest_pos().is_some_and(near)
-            })
-        });
-        if let Some((_, why)) = shown {
-            egui::Tooltip::always_open(
-                ui.ctx().clone(),
-                ui.layer_id(),
-                egui::Id::new("material-no-add"),
-                egui::PopupAnchor::Pointer,
-            )
-            .show(|ui| ui.label(why.as_str()));
-        }
     }
 
     /// Shows the open Add browser and adds what is picked.

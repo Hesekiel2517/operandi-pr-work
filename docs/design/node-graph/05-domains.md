@@ -651,11 +651,12 @@ planned with the same format. The graph builds one recipe.
   - **Move**: drop a layer node on a chain wire; it moves there in the
     pipe order, as a Mesh Stack step does (NG-461). The form's ↑ ↓ do
     the same.
-  - **Add**: right-click empty space for an Add menu of the slots the
-    recipe doesn't use yet; the layer goes at the end of the chain, just
+  - **Add**: right-click empty space, or press Tab, for the Add list every
+    graph has (NG-170; Sylvain, 2026-12-29), with the slots the recipe
+    doesn't use yet; the layer goes at the end of the chain, just
     before the Preset node. Right-click a chain wire, or press Tab with
     a chain wire selected, to put it into that wire. When every slot is
-    used the menu says so. The form's Add layer… is the same.
+    used, the reason shows by the pointer. The form's Add layer… is the same.
   - **Remove**: Delete removes the selected layers (a falloff layer's
     node too), as one undo step; their slots go back to the user
     (NG-290). The tool node and the Preset node are the chain's two ends

@@ -232,6 +232,8 @@ nodes:item:<id>` (add `on:true` or `on:false`; without it, it toggles).
   right-click it, or click it to select it and press **Tab**. The step
   you pick goes between the wire's two boxes; if there isn't room, the
   boxes from there on move along to make some. It's one undo step.
+  Steps only go on the wires that carry the mesh; on any other wire, such
+  as a selection's, the reason shows by the pointer.
 - **Add a step from a wire:** drag from a step's mesh output (or the Base
   Mesh's) and let go on empty space: the browser opens, and the step you
   pick goes right after that one. Dragging from a step's mesh input puts

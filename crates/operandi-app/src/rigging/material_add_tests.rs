@@ -174,7 +174,7 @@ fn ng170_a_graph_has_tab_before_the_shortcut_bound_to_it() {
     app.graph_window.level.shell.selected_wires = [end].into();
     tab(&mut app, Pos2::new(500., 600.));
     assert!(app.held_tab.is_empty(), "the shortcut would run too");
-    assert!(app.graph_window.level.no_add.is_some());
+    assert!(app.graph_window.level.shell.no_add.is_some());
     // With nothing selected, the list.
     app.graph_window.level.shell.selected_wires.clear();
     tab(&mut app, Pos2::new(520., 600.));

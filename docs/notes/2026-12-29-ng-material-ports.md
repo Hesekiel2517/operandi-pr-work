@@ -8,6 +8,10 @@
 - **Tab opens the Add list** with the pointer over a material graph, a Mesh
   Stack or a tool preset's graph. With the default keys, it toggled
   subdivision instead.
+- **A tool preset's graph has the same Add list** as the other graphs, with
+  a search field, in place of its own small menu.
+- **On a Mesh Stack's selection, falloff and value wires**, adding a step
+  now says why none fits, where the whole list opened before.
 
 ## Build log
 

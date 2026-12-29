@@ -203,7 +203,7 @@ fn a_wire_nothing_fits_says_why_by_the_pointer() {
         });
         frame(app, &ctx, vec![]);
     };
-    let shown = |app: &Operandi| app.graph_window.level.no_add.clone();
+    let shown = |app: &Operandi| app.graph_window.level.shell.no_add.clone();
     ask(&mut app);
     assert!(app.graph_window.level.adding.is_none());
     let (_, why) = shown(&app).expect("a reason");

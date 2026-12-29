@@ -155,7 +155,7 @@ fn ng297_add_and_delete_layers_and_the_ends_stay() {
             screen: Pos2::new(5., 5.),
         },
     );
-    assert_eq!(app.schematic.preset.menu.map(|m| m.0), Some(None));
+    assert_eq!(app.schematic.preset.menu, Some(None));
     app.schematic.preset.menu = None;
     app.preset_change_for_test(&id, |t| pg::add_layer(t, "snapping", None));
     assert_eq!(slots(&id).last().map(String::as_str), Some("snapping"));
@@ -498,4 +498,55 @@ fn ng184a_cut_arms_on_the_preset_level_and_its_wires_refuse() {
     }
     assert!(!app.schematic.preset.shell.cut_armed, "back to selecting");
     assert_eq!(app.status, pg::READ_ONLY);
+}
+
+/// Tab opens the Add list every graph has, with the layers the preset
+/// doesn't have yet; with none left, the reason shows by the pointer.
+#[test]
+fn ng297_tab_opens_the_shared_add_list() {
+    use eframe::egui::{self, Context, Event, Key, Modifiers, vec2};
+    let mut app = box_app();
+    let ctx = Context::default();
+    let id = copy_shown(&mut app, "Swirl");
+    let frame = |app: &mut crate::Operandi, events: Vec<Event>| {
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1200., 800.))),
+            events,
+            ..Default::default()
+        };
+        let _ = ctx.run(raw, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| app.preset_level_body(ui));
+        });
+    };
+    let press = |key| Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    frame(&mut app, vec![]);
+    frame(&mut app, vec![Event::PointerMoved(Pos2::new(600., 700.))]);
+    let before = slots(&id);
+    assert!(before.len() < pg::SLOTS.len(), "{before:?}");
+    frame(&mut app, vec![press(Key::Tab)]);
+    assert_eq!(app.schematic.preset.menu, Some(None));
+    assert!(app.add_browsers[super::preset_canvas::PRESET_ADD].0.open);
+    let left = super::preset_canvas::unused_slots(&user::source(&id).unwrap());
+    assert_eq!(left.len(), pg::SLOTS.len() - before.len());
+    assert!(left.iter().all(|(s, _)| !before.iter().any(|b| b == s)));
+    frame(&mut app, vec![]);
+    frame(&mut app, vec![press(Key::Escape)]);
+    frame(&mut app, vec![]);
+    assert_eq!(app.schematic.preset.menu, None);
+    assert_eq!(slots(&id), before);
+    // Every slot used: no list, the reason instead.
+    for (slot, _) in left {
+        app.preset_change_for_test(&id, |t| pg::add_layer(t, slot, None));
+    }
+    frame(&mut app, vec![press(Key::Tab)]);
+    assert_eq!(app.schematic.preset.menu, None);
+    let why = app.schematic.preset.shell.no_add.clone().expect("a reason");
+    assert!(why.1.contains("Every slot is used"), "{}", why.1);
+    app.execute(&format!("operandi.toolPreset.delete preset:{id}"));
 }
