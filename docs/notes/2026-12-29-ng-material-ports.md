@@ -1,0 +1,18 @@
+## What's new
+
+- **A material graph's inputs and outputs are columns at the canvas's
+  edges**, as inside a rig group and in a Mesh Stack's tab. Inside a group,
+  its inputs are on the left and its outputs on the right; at the top of a
+  graph, the right column is the material output. They stay in place as you
+  pan, and take wires like any other port.
+
+## Build log
+
+- NG-272, for Node Material graphs (`nodes/material_columns.rs`). Only the
+  drawing changes: core's level, its commands and what is saved still name
+  `level:input` and `level:output`.
+- The column and bank sizes moved from `rigging/stack_frames.rs` to
+  `nodes/schematic_banks.rs`, shared with the Mesh Stack's columns.
+- The material output lists every input it has, wired or not.
+- Not done here: a Material Group's own board, which isn't on the shared
+  level yet.

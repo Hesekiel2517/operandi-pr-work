@@ -18,7 +18,8 @@ fn add(app: &mut Operandi, to: AddTo, label: &str) {
 
 fn rects(app: &mut Operandi) -> Vec<(String, [f32; 4])> {
     let boxes = model(app).boxes;
-    boxes.into_iter().map(|b| (b.id.0, b.rect)).collect()
+    let nodes = boxes.into_iter().filter(|b| b.movable);
+    nodes.map(|b| (b.id.0, b.rect)).collect()
 }
 
 #[test]
