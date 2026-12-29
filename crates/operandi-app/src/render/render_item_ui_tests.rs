@@ -268,16 +268,10 @@ fn global_illumination_tab_turns_direct_caustics_on() {
     assert!(!a.editor.scene.render.direct_caustics.enabled);
 }
 
-#[test]
-fn a_kit_renderer_s_settings_are_rows_under_the_renderer() {
-    // Hydra step H2: a renderer's declared settings (settings as data)
-    // become rows under the Renderer choice, Title Case labels (UIC-111);
-    // a check box click is one Render Settings undo step and is saved for
-    // that renderer only.
-    use operandi_core::kit_render::{
-        self, KitRenderer, RendererSetting, SettingKind, SettingValue,
-    };
+fn renderer_panel() -> (Operandi, Context, operandi_core::kit_render::KitRenderer) {
+    use operandi_core::kit_render::{KitRenderer, RendererSetting, SettingKind, SettingValue};
     let setting = |key: &str, label: &str, kind, default| RendererSetting {
+        color: None,
         key: key.into(),
         label: label.into(),
         kind,
@@ -318,14 +312,26 @@ fn a_kit_renderer_s_settings_are_rows_under_the_renderer() {
         cache_dir: std::env::temp_dir(),
         env: Vec::new(),
         live: false,
+        renderer_displacement: false,
     };
-    let _turn = crate::render_kit_tests::TABLE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
     let (mut a, ctx) = app();
     let row = render_row(&a).center();
     click(&mut a, &ctx, row);
     a.properties_tab = SETTINGS_TAB.into();
+    (a, ctx, renderer)
+}
+
+#[test]
+fn a_kit_renderer_s_settings_are_rows_under_the_renderer() {
+    // Hydra step H2: a renderer's declared settings (settings as data)
+    // become rows under the Renderer choice, Title Case labels (UIC-111);
+    // a check box click is one Render Settings undo step and is saved for
+    // that renderer only.
+    use operandi_core::kit_render::{self, SettingValue};
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let (mut a, ctx, renderer) = renderer_panel();
     // Cycles: no renderer settings section.
     let rects = field_rects(&mut a, &ctx);
     assert!(!rects.contains_key("Maximum Number of Lights"));
@@ -352,4 +358,95 @@ fn a_kit_renderer_s_settings_are_rows_under_the_renderer() {
     assert_eq!(a.editor.history.undo.len(), steps + 1);
     a.run(Command::Undo);
     assert!(a.editor.scene.render.renderer_settings.is_empty());
+}
+
+#[test]
+fn a_renderer_color_drag_edits_existing_keys_in_one_undo_step() {
+    use operandi_core::kit_render::{self, RendererSetting, SettingValue};
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let (mut a, ctx, mut renderer) = renderer_panel();
+    renderer.settings = serde_json::from_str::<Vec<RendererSetting>>(
+        r#"[
+        {"key":"r","label":"Red","type":"float","default":0.1,
+         "color":{"label":"tint","green":"g","blue":"b"}},
+        {"key":"g","label":"Green","type":"float","default":0.2},
+        {"key":"b","label":"Blue","type":"float","default":0.3}
+    ]"#,
+    )
+    .unwrap();
+    kit_render::set_kit_renderers(vec![renderer.clone()]);
+    a.execute("operandi.render.renderer name:fake.fast");
+    a.execute("operandi.render.rendererSetting key:r value:0.4");
+    let before = a.editor.scene.render.clone();
+    let rects = field_rects(&mut a, &ctx);
+    assert!(rects.contains_key("Tint"), "{rects:?}");
+    for label in ["Red", "Green", "Blue"] {
+        assert!(!rects.contains_key(label));
+    }
+    assert_eq!(a.editor.scene.render, before);
+    let at = rects["Tint"].center();
+    // Exercise the shared swatch's click path as well as a component drag.
+    draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at)]);
+    draw(&mut a, &ctx, SIZE, vec![pointer(at, true, Modifiers::NONE)]);
+    draw(
+        &mut a,
+        &ctx,
+        SIZE,
+        vec![pointer(at, false, Modifiers::NONE)],
+    );
+    assert!(crate::colour_picker::is_open());
+    crate::colour_picker::close();
+    frames(&mut a, &ctx, vec![]);
+    assert_eq!(a.editor.scene.render, before);
+    let steps = a.editor.history.undo.len();
+    draw(
+        &mut a,
+        &ctx,
+        SIZE,
+        vec![Event::PointerMoved(at), pointer(at, true, Modifiers::NONE)],
+    );
+    for k in 1..=3 {
+        draw(
+            &mut a,
+            &ctx,
+            SIZE,
+            vec![Event::PointerMoved(at + vec2(k as f32 * 8., 0.))],
+        );
+    }
+    frames(
+        &mut a,
+        &ctx,
+        vec![pointer(at + vec2(24., 0.), false, Modifiers::NONE)],
+    );
+    let after = a.editor.scene.render.clone();
+    let values = &after.renderer_settings["fake.fast"];
+    assert_eq!(values["r"], SettingValue::Float(0.4));
+    assert!(values["g"].number().unwrap() > 0.2);
+    assert!(!values.contains_key("b"));
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    a.run(Command::Undo);
+    assert_eq!(a.editor.scene.render, before);
+    a.run(Command::Redo);
+    assert_eq!(a.editor.scene.render, after);
+    a.execute("operandi.render.rendererSetting key:b value:2");
+    let wide = a.editor.scene.render.clone();
+    let fallback = field_rects(&mut a, &ctx);
+    assert_eq!(wide, a.editor.scene.render);
+    assert!(!fallback.contains_key("Tint"));
+    for label in ["Red", "Green", "Blue"] {
+        assert!(fallback.contains_key(label));
+    }
+    a.execute("operandi.render.rendererSetting key:b value:0.3");
+    renderer.settings.swap(1, 2);
+    kit_render::set_kit_renderers(vec![renderer]);
+    let swapped = field_rects(&mut a, &ctx);
+    kit_render::set_kit_renderers(Vec::new());
+    assert!(!swapped.contains_key("Tint"));
+    assert!(
+        swapped.contains_key("Red")
+            && swapped.contains_key("Green")
+            && swapped.contains_key("Blue")
+    );
 }
