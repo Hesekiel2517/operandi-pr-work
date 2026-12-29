@@ -194,8 +194,9 @@ impl crate::Operandi {
             ));
         }
         // Not a normal quit: that would delete the journals of scenes the
-        // user didn't save.
-        std::process::exit(0);
+        // user didn't save. Renders may still be running, on a graphics
+        // card that is gone: don't wait for them.
+        crate::files::leave_now::leave_now();
     }
 
     /// Brings the active scene's recovery journal up to date now, on this
