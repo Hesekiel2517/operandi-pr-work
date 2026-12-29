@@ -9,6 +9,9 @@
 - **Split Quad** works on a kit's view and on an empty panel.
 - The viewport zones also open when the only view shows a kit's view or is
   empty, and the icons along its top stay.
+- After **Split Horizontal**, the viewport zones open beside the views
+  again, not at the window's edge outside the toolbox.
+- The name at the right end of a zone's icons is easy to read.
 
 ## Build log
 
