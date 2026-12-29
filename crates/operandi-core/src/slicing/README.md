@@ -18,6 +18,7 @@ edges.
 - `axis_slice.rs`: straight cuts along planes.
 - `boolean.rs`: Union, Intersect, Subtract and Add with Manifold.
 - `boolean_contact.rs`: whether a mesh passes through itself or only touches.
+- `boolean_repair.rs`: Close Holes, for inputs that aren't closed solids.
 - `boolean_retry.rs`: what to do where points and sides nearly fall together.
 - `boolean_maps.rs`: weights, colours and morphs on the cut points.
 - `boolean_smoothing.rs`: which kind the polygons get when a smoothed mesh is
@@ -33,7 +34,7 @@ edges.
 ## Testing
 
 `tests/slice_tools.rs`, `loop_slice_*.rs`, `path_slice_*.rs`, `slice_solids.rs`,
-`axis_slice_cases.rs`, `booleans.rs`, `boolean_hard_cases.rs`, `drills.rs`, `dicer.rs`,
+`axis_slice_cases.rs`, `booleans.rs`, `boolean_hard_cases.rs`, `boolean_close_holes.rs`, `drills.rs`, `dicer.rs`,
 `section_cut_geometry.rs`.
 
 ## Gotchas

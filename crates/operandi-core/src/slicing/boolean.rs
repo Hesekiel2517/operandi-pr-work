@@ -154,6 +154,10 @@ pub struct BooleanOptions {
     pub item: Option<u64>,
     /// Add the drivers' child mesh items to the drivers.
     pub children: bool,
+    /// Where an input isn't a closed solid, repair a copy and cut with that
+    /// (BOOL-19).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub close_holes: bool,
 }
 
 /// An input the pre-flight check refused (BOOL-19/21): which item, what's
@@ -540,6 +544,29 @@ fn check_inputs(g: &Gathered, op: BooleanOp) -> Checked<Solids> {
         solids.drivers.extend(layers);
     }
     Ok(solids)
+}
+
+/// [`check_inputs`]. With `close_holes`, a refused `g` is repaired and
+/// checked again, and comes back with what was done to it.
+fn ready(
+    g: &Gathered,
+    op: BooleanOp,
+    close_holes: bool,
+    what: &str,
+) -> Checked<(Solids, Option<(Gathered, String)>)> {
+    let mut problem = match check_inputs(g, op) {
+        Ok(solids) => return Ok((solids, None)),
+        Err(problem) => problem,
+    };
+    if close_holes {
+        if let Ok(Some(better)) = crate::slicing::boolean_repair::repaired(g, what)
+            && let Ok(solids) = check_inputs(&better.0, op)
+        {
+            return Ok((solids, Some(better)));
+        }
+        problem.message += ", and Close Holes can't repair it";
+    }
+    Err(problem)
 }
 
 fn check_layers(g: &Gathered, input: &Input, dropped: &mut usize) -> Checked<Vec<Tri>> {
@@ -1569,7 +1596,9 @@ impl Editor {
     /// the refusal isn't about one input's geometry.
     pub fn boolean_problem(&self, o: &BooleanOptions) -> Option<BooleanProblem> {
         let targets = self.boolean_targets(o, "Boolean").ok()?;
-        targets.iter().find_map(|g| check_inputs(g, o.op).err())
+        targets
+            .iter()
+            .find_map(|g| ready(g, o.op, o.close_holes, "Boolean").err())
     }
 
     /// BOOL-01..22: run the boolean and return every changed mesh. Changes
@@ -1591,7 +1620,7 @@ impl Editor {
                         )
                     });
                 }
-                let (mesh, message) = boolean_with(g, o.op, &what, true, o.op.kinds(command_kinds(g)))?;
+                let (mesh, message) = boolean_with(g, o.op, &what, true, o.op.kinds(command_kinds(g)), o.close_holes)?;
                 Ok(Changed {
                     item: g.target.item,
                     name: g.target.name.clone(),
@@ -1629,22 +1658,31 @@ impl Editor {
 /// the user. The direct tool and the Boolean MeshOp share it (tool
 /// families: one engine).
 pub(crate) fn boolean_gathered(g: &Gathered, op: BooleanOp, what: &str) -> Result<(Mesh, String)> {
-    boolean_with(g, op, what, false, Kinds::Keep)
+    boolean_with(g, op, what, false, Kinds::Keep, false)
 }
 
 /// [`boolean_gathered`]; with `rim_uvs`, walls cut by a mesh without UVs
 /// take the UVs of the hole's rims (not with Add, which wasn't measured).
-/// `kinds` says what happens where a smoothed and a plain polygon meet.
+/// `kinds` says what happens where a smoothed and a plain polygon meet;
+/// `close_holes` repairs inputs that aren't closed solids.
 pub(crate) fn boolean_with(
     g: &Gathered,
     op: BooleanOp,
     what: &str,
     rim_uvs: bool,
     kinds: Kinds,
+    close_holes: bool,
 ) -> Result<(Mesh, String)> {
     let mut notes = Vec::new();
-    let mut solids = check_inputs(g, op)
+    let (mut solids, repaired) = ready(g, op, close_holes, what)
         .map_err(|problem| format!("{what}: {}. Nothing changed.", problem.message))?;
+    let g = match &repaired {
+        Some((repaired, told)) => {
+            notes.push(told.clone());
+            repaired
+        }
+        None => g,
+    };
     if solids.dropped > 0 {
         notes.push(format!(
             "left out {}",

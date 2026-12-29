@@ -121,6 +121,7 @@ fn cut(e: &mut Editor, op: BooleanOp, driver: u64) -> Result<()> {
         drive: DriveMesh::Item,
         item: Some(driver),
         children: false,
+        close_holes: false,
     }))
 }
 
