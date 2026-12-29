@@ -21,9 +21,8 @@ impl Operandi {
         // Taken, not peeked: after a double-click, a third press starts over.
         let (first_time, first_pos, first_mods) = self.last_component_press.take()?;
         // A plain click after a Shift+click starts a new selection.
-        let remove = removes(mods);
-        if !(mods.is_none() || mods.shift_only() || remove)
-            || first_mods != mods
+        let keys = Keys::of(mods)?;
+        if Keys::of(first_mods) != Some(keys)
             || now - first_time > delay
             || first_pos.distance(pos) > EDGE_DOUBLE_CLICK_DISTANCE
         {
@@ -34,16 +33,18 @@ impl Operandi {
         let Some(&(item, Component::Vertex(vertex))) = self.click_hits(pos, r).first() else {
             return None;
         };
-        if remove {
+        // The first press picked it or, with Ctrl, took it out. Not so when
+        // that was undone in between, or when it was picked on a Mesh
+        // Stack's result, which has its own selection.
+        let selection = &self.editor.scene.selection;
+        let selected = selection.vertices_of(item).contains(&vertex);
+        if selected == (keys == Keys::Ctrl) {
+            return None;
+        }
+        if keys == Keys::Ctrl {
             self.run(Command::ClearSelection);
             self.selection_status();
             return Some(input::GestureKind::Blocked);
-        }
-        // The first press selected it, unless it was undone in between or
-        // picked on a Mesh Stack's result, which has its own selection.
-        let selection = &self.editor.scene.selection;
-        if !selection.vertices_of(item).contains(&vertex) {
-            return None;
         }
         if self.run_ok(Command::Selection(SelectionOperation::Connected)) {
             let total = self.editor.scene.selection.component_count();
@@ -58,14 +59,35 @@ impl Operandi {
     /// rest (VDC-Q03).
     pub(super) fn forget_idle_vertex_remove(&mut self, mods: Modifiers, before: usize) {
         let selection = &self.editor.scene.selection;
-        if selection.mode == Mode::Vertex && removes(mods) && selection.component_count() == before
+        if selection.mode == Mode::Vertex
+            && Keys::of(mods) == Some(Keys::Ctrl)
+            && selection.component_count() == before
         {
             self.last_component_press = None;
         }
     }
 }
 
-/// Ctrl and no other key. Off the Mac `command` is Ctrl too.
-fn removes(mods: Modifiers) -> bool {
-    mods.ctrl && !mods.shift && !mods.alt && !mods.mac_cmd
+/// The keys a double-click on a point knows.
+#[derive(Clone, Copy, PartialEq)]
+enum Keys {
+    None,
+    Shift,
+    Ctrl,
+}
+
+impl Keys {
+    /// `command` isn't compared: off the Mac it comes along with Ctrl, but
+    /// not from every source of events. With any other key: `None`.
+    fn of(mods: Modifiers) -> Option<Self> {
+        if mods.alt || mods.mac_cmd {
+            return None;
+        }
+        match (mods.shift, mods.ctrl) {
+            (false, false) => Some(Self::None),
+            (true, false) => Some(Self::Shift),
+            (false, true) => Some(Self::Ctrl),
+            (true, true) => None,
+        }
+    }
 }

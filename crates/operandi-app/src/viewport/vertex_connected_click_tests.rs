@@ -113,6 +113,26 @@ fn a_ctrl_double_click_on_a_selected_point_deselects_everything() {
     assert_eq!(points(&a), [0, 1, 2, 3, 5, 6, 7]);
 }
 
+/// Undo between the two clicks: the second is an ordinary click again. The
+/// keys may come with `command` set or not (off the Mac Ctrl is both).
+#[test]
+fn a_ctrl_click_after_undoing_one_takes_out_one_point() {
+    let ctrl_and_command = Modifiers {
+        command: true,
+        ..Modifiers::CTRL
+    };
+    for second in [Modifiers::CTRL, ctrl_and_command] {
+        let (mut a, ctx) = two_pieces();
+        a.run(Command::Selection(SelectionOperation::All));
+        click(&mut a, &ctx, 4, Modifiers::CTRL);
+        a.run(Command::Undo);
+        click(&mut a, &ctx, 4, second);
+        assert_eq!(points(&a), [0, 1, 2, 3, 5, 6, 7]);
+        click(&mut a, &ctx, 4, Modifiers::CTRL);
+        assert!(points(&a).is_empty(), "{:?}", points(&a));
+    }
+}
+
 /// VDC-Q03: nothing was taken away, so nothing else goes.
 #[test]
 fn a_ctrl_double_click_on_an_unselected_point_keeps_the_rest() {
