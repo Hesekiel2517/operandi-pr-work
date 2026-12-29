@@ -14,8 +14,8 @@
 //! columns a set carries any number of **named attributes** ([`attr`]
 //! names the shared ones). A cloud's vertex maps other than the Replica
 //! maps (weight, colour and other one- or three-value maps) come in as
-//! attributes under their own names, later point operators can read and
-//! write them by name, and the Instancer reads `visible`, `time_offset`,
+//! attributes under their own names, point operators read and write
+//! them by name (point_op.rs), and the Instancer reads `visible`, `time_offset`,
 //! `time_scale` and `color` per copy (instance_set.rs). The Replica
 //! Member values stay their own column (`variant`), as before.
 use crate::{Mesh, Scene};
@@ -215,6 +215,26 @@ impl PointSet {
         self.attributes.get(name)?.vector(i)
     }
 
+    /// Sets point `i`'s vector attribute `name` (nothing past the last
+    /// point), adding the column (every other point `fill`) when the set
+    /// has none.
+    pub fn set_vector(&mut self, name: &str, i: usize, value: DVec3, fill: DVec3) {
+        let n = self.len();
+        let column = self
+            .attributes
+            .entry(name.to_string())
+            .or_insert_with(|| Column::Vector(vec![fill; n]));
+        if let Column::Number(v) = column {
+            *column = Column::Vector(v.iter().map(|&x| DVec3::splat(x)).collect());
+        }
+        if let Column::Vector(v) = column {
+            v.resize(n, fill);
+            if let Some(slot) = v.get_mut(i) {
+                *slot = value;
+            }
+        }
+    }
+
     /// Adds a point at rest.
     pub fn push(&mut self, id: u64, position: DVec3, orientation: DQuat, scale: DVec3) {
         self.ids.push(id);
@@ -385,6 +405,9 @@ pub(crate) fn of_item_reading(
     if item.push_apart.is_some() {
         return super::push_apart::pushed(scene, source, limit);
     }
+    if item.point_op.is_some() {
+        return super::point_op::operated(scene, source, limit);
+    }
     if !item.is_mesh() {
         return None;
     }
@@ -395,9 +418,9 @@ pub(crate) fn of_item_reading(
 
 impl crate::Item {
     /// Whether this item makes points for an Instancer without being a
-    /// mesh: a generator or a point operator (Push Apart).
+    /// mesh: a generator or a point operator (Push Apart, point_op.rs).
     pub fn makes_points(&self) -> bool {
-        self.generator.is_some() || self.push_apart.is_some()
+        self.generator.is_some() || self.push_apart.is_some() || self.point_op.is_some()
     }
 }
 
@@ -407,9 +430,10 @@ fn root(scene: &Scene, source: u64) -> Option<&crate::Item> {
     let mut at = source;
     for _ in 0..=scene.items.len() {
         let item = scene.item(at)?;
-        match item.push_apart.as_deref() {
-            Some(p) => at = p.input,
-            None => return Some(item),
+        match (item.push_apart.as_deref(), item.point_op.as_deref()) {
+            (Some(p), _) => at = p.input,
+            (None, Some(op)) => at = op.input,
+            (None, None) => return Some(item),
         }
     }
     None
@@ -419,7 +443,13 @@ fn root(scene: &Scene, source: u64) -> Option<&crate::Item> {
 /// mesh itself, a generator's source mesh, an operator's input's.
 pub(crate) fn origin(scene: &Scene, source: u64) -> Option<u64> {
     let item = root(scene, source)?;
-    Some(item.generator.as_ref().map_or(item.id, |g| g.source))
+    Some(item.generator.as_ref().map_or(item.id, |g| {
+        if g.kind == super::generator::GeneratorKind::Array {
+            item.id
+        } else {
+            g.source
+        }
+    }))
 }
 
 /// Whether item `source`'s points carry stable instance ids: a generator's
