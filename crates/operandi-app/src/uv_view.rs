@@ -259,6 +259,9 @@ pub(super) enum Handle {
 /// Handle lengths in screen points.
 const ARROW: f32 = 80.;
 pub(crate) const RING: f32 = 58.;
+/// Degrees Rotate turns the UVs per point of a sideways drag that starts
+/// off its ring (ROS-02).
+const UV_FREE_ROTATE_DEG_PER_PX: f64 = 0.1;
 const SCALE_BOX: f32 = 44.;
 const GRAB: f32 = 7.;
 
@@ -1485,14 +1488,14 @@ impl Operandi {
         if let Some(space) = out.uv.as_mut() {
             space.grid_snap = self.snapping.enabled.then_some(0.1);
         }
-        let turning = matches!(
-            (tool, handle),
-            (Tool::Rotate, _) | (Tool::Transform, Handle::Ring)
-        );
-        let swept = if turning {
-            self.swept_turn(a - centre, b - centre)
-        } else {
-            0.
+        let turned = match (tool, handle) {
+            (Tool::Rotate | Tool::Transform, Handle::Ring) => {
+                self.swept_turn(a - centre, b - centre)
+            }
+            // ROS-02: off the ring only left and right count, and right
+            // turns clockwise.
+            (Tool::Rotate, _) => -f64::from(p.x - start.x) * UV_FREE_ROTATE_DEG_PER_PX,
+            _ => 0.,
         };
         let turn = |out: &mut operandi_core::Parameters, degrees: f64| {
             let degrees = if step {
@@ -1540,7 +1543,7 @@ impl Operandi {
             }
             (Tool::Move | Tool::Transform, Handle::MoveU) => out.delta.x = base.delta.x + offset.x,
             (Tool::Move | Tool::Transform, Handle::MoveV) => out.delta.y = base.delta.y + offset.y,
-            (Tool::Rotate, _) | (Tool::Transform, Handle::Ring) => turn(&mut out, swept),
+            (Tool::Rotate, _) | (Tool::Transform, Handle::Ring) => turn(&mut out, turned),
             (Tool::Scale | Tool::Transform, Handle::ScaleU) => {
                 scale_by(&mut out, DVec2::new(ratio(0), 1.))
             }

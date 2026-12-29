@@ -22,9 +22,10 @@
 //!
 //! Handles on the current node (spec 5.2; #45, Jason 2026-11-27): red,
 //! green and blue squares = Size X, Y and Z; a dark green dot beyond the
-//! green square = Twist, dragged left and right; rings rotate the node's branch only with Rotate
-//! Handles on (usual axis colours: red about X, green about Y, blue about
-//! Z; Jason chose these over the documented reverse, Q12).
+//! green square = Twist, dragged left and right; rings, dragged left and
+//! right too, rotate the node's branch only with Rotate Handles on (usual
+//! axis colours: red about X, green about Y, blue about Z; Jason chose
+//! these over the documented reverse, Q12).
 use crate::form::Unit;
 use crate::tool_form::{self as tf, ToolFields, ToolForm};
 use crate::*;
@@ -47,6 +48,8 @@ const TWIST_GAP: f32 = 18.;
 /// Twist drag: radians per point dragged right (half a degree; provisional,
 /// #45).
 const TWIST_RATE: f64 = std::f64::consts::PI / 360.;
+/// Rotate ring drag: radians per point dragged right (ROS-03).
+const RING_RATE: f64 = 0.01;
 
 /// What a press on the sketch grabbed.
 #[derive(Clone, Debug, PartialEq)]
@@ -79,14 +82,13 @@ pub enum SketchGrab {
     },
     /// The Twist dot: left and right drags turn the node (#45).
     Twist { start: f64, from_x: f32 },
-    /// A rotate ring about world `axis` through `center`; `last` is the
-    /// angle applied so far.
+    /// A rotate ring about world `axis`: left and right drags turn the node
+    /// and its branch (ROS-03). `last_x` is where the pointer was when the
+    /// turn was last applied.
     Ring {
         index: usize,
         axis: DVec3,
-        center: DVec3,
-        from: DVec3,
-        last: f64,
+        last_x: f32,
     },
     /// A press that only waits for its release (right click for the menu).
     Click,
@@ -492,7 +494,7 @@ impl Operandi {
                     return Some(input::GestureKind::Blocked);
                 }
                 if !ctrl && let Some(hit) = self.sketch_handle_at(pos, r) {
-                    return self.sketch_handle_press(hit, pos, r).and_then(gesture);
+                    return self.sketch_handle_press(hit, pos).and_then(gesture);
                 }
                 if ctrl {
                     return self.sketch_insert_press(pos, r).and_then(gesture);
@@ -599,7 +601,7 @@ impl Operandi {
         Some(SketchGrab::Create { index, center })
     }
 
-    fn sketch_handle_press(&mut self, hit: HandleHit, pos: Pos2, r: Rect) -> Option<SketchGrab> {
+    fn sketch_handle_press(&mut self, hit: HandleHit, pos: Pos2) -> Option<SketchGrab> {
         let (index, c, axes, _) = self.sketch_current_frame()?;
         Some(match hit {
             HandleHit::SizeX => SketchGrab::Size {
@@ -624,17 +626,11 @@ impl Operandi {
                     from_x: pos.x,
                 }
             }
-            HandleHit::Ring(k) => {
-                let axis = axes[k];
-                let from = ray_plane(self.camera.ray(pos, r), c, axis)?;
-                SketchGrab::Ring {
-                    index,
-                    axis,
-                    center: c,
-                    from,
-                    last: 0.,
-                }
-            }
+            HandleHit::Ring(k) => SketchGrab::Ring {
+                index,
+                axis: axes[k],
+                last_x: pos.x,
+            },
         })
     }
 
@@ -746,20 +742,12 @@ impl Operandi {
             SketchGrab::Ring {
                 index,
                 axis,
-                center,
-                from,
-                last,
+                last_x,
             } => {
-                let Some(p) = ray_plane(self.camera.ray(pos, r), *center, *axis) else {
-                    return;
-                };
-                let (a, b) = (*from - *center, p - *center);
-                if a.length_squared() < 1e-18 || b.length_squared() < 1e-18 {
-                    return;
-                }
-                let angle = a.cross(b).dot(*axis).atan2(a.dot(b));
-                let step = angle - *last;
-                *last = angle;
+                // ROS-03: only left and right count, wherever the ring is
+                // pressed.
+                let step = f64::from(pos.x - *last_x) * RING_RATE;
+                *last_x = pos.x;
                 SketchEdit::Rotate {
                     index: *index,
                     turn: glam::DQuat::from_axis_angle(*axis, step),
@@ -882,7 +870,9 @@ impl Operandi {
                 HandleHit::SizeY => "Size Y · drag to stretch the node across its run",
                 HandleHit::SizeZ => "Size Z · drag to stretch the node across its run",
                 HandleHit::Twist => "Twist · drag left or right to spin its cross-section",
-                HandleHit::Ring(_) => "Rotate · drag to turn the node and swing its branch",
+                HandleHit::Ring(_) => {
+                    "Rotate · drag left or right to turn the node and swing its branch"
+                }
             }
             .to_string()
         })
@@ -1025,16 +1015,6 @@ fn closest_on_line(o: DVec3, d: DVec3, c: DVec3, dir: DVec3) -> f64 {
         return 0.;
     }
     (ud * d.dot(w) - dd * dir.dot(w)) / denom
-}
-
-/// Where the ray meets the plane through `c` with normal `n`.
-fn ray_plane((o, d): (DVec3, DVec3), c: DVec3, n: DVec3) -> Option<DVec3> {
-    let denom = d.dot(n);
-    if denom.abs() < 1e-9 {
-        return None;
-    }
-    let t = (c - o).dot(n) / denom;
-    Some(o + d * t)
 }
 
 fn segment_distance(p: Pos2, a: Pos2, b: Pos2) -> f32 {

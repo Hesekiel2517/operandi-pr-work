@@ -37,6 +37,10 @@ one view at a time, UV or 3D, and their handles show only there.
 
 A mesh without a UV map is always edited in 3D.
 
+To turn UVs with **Rotate**, drag round its ring, or drag left or right
+anywhere else in the UV view: right turns them clockwise, left the other way.
+The straight drag is slower, for small turns. Hold **Ctrl** for angle steps.
+
 ## Box Transform
 
 The rotation pivot starts at the center of the selected UVs' box each time
