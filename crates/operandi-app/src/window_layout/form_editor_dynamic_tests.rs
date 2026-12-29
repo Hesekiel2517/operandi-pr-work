@@ -56,6 +56,8 @@ fn new_dynamic_toolbox_has_a_group_per_mode() {
             ("Polygons".to_owned(), when("polygon"), 1),
             ("Items".to_owned(), when("item"), 1),
             ("Materials".to_owned(), when("material"), 1),
+            ("Center".to_owned(), when("center"), 1),
+            ("Pivot".to_owned(), when("pivot"), 1),
         ]
     );
     assert_eq!(
@@ -213,7 +215,7 @@ fn a_form_turns_into_a_dynamic_toolbox_and_back() {
             })
             .collect()
     };
-    assert_eq!(groups(&a), [2, 2, 2, 2, 2]);
+    assert_eq!(groups(&a), [2; 7]);
     set(&mut a, false);
     assert_eq!(a.forms.get(id), Some(&before), "back as it was");
     // One mode changed on its own keeps its own group.
