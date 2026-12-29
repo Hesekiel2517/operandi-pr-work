@@ -193,11 +193,10 @@ impl Operandi {
             self.material_canvas_event(event);
         }
         // Tab adds at the pointer, or into the selected wire (NG-170).
-        // Taken before egui's focus moves with it.
         if ui.rect_contains_pointer(out.response.rect)
             && column.is_none()
             && self.graph_window.level.adding.is_none()
-            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
+            && self.take_add_key(ui)
         {
             self.material_add_key();
         }

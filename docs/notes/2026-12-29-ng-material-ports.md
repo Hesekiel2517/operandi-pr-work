@@ -5,6 +5,9 @@
   its inputs are on the left and its outputs on the right; at the top of a
   graph, the right column is the material output. They stay in place as you
   pan, and take wires like any other port.
+- **Tab opens the Add list** with the pointer over a material graph, a Mesh
+  Stack or a tool preset's graph. With the default keys, it toggled
+  subdivision instead.
 
 ## Build log
 
@@ -18,3 +21,5 @@
   in the status line.
 - Not done here: a Material Group's own board, which isn't on the shared
   level yet.
+- Tab over a graph: `take_add_key` (`nodes/schematic_add_key.rs`) takes the
+  press the app holds back for the bound shortcut. Elsewhere it is unchanged.

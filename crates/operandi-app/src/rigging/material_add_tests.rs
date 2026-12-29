@@ -145,3 +145,43 @@ fn ng170_tab_opens_the_browser_and_escape_adds_nothing() {
     assert!(app.graph_window.level.adding.is_none());
     assert_eq!(app.editor.history.undo.len(), count);
 }
+
+/// Tab is the subdivision toggle's key by default, so the app holds it back
+/// from the panels: over a graph it must still add, and toggle nothing.
+#[test]
+fn ng170_a_graph_has_tab_before_the_shortcut_bound_to_it() {
+    let (mut app, _) = app();
+    let ctx = Context::default();
+    let tab = |app: &mut Operandi, at: Pos2| {
+        frame(app, &ctx, vec![Event::PointerMoved(at)]);
+        let mut raw = egui::RawInput {
+            events: vec![Event::Key {
+                key: Key::Tab,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        app.hold_bound_tab(&ctx, &mut raw);
+        assert_eq!(app.held_tab.len(), 1, "Tab is a shortcut");
+        frame(app, &ctx, raw.events);
+    };
+    frame(&mut app, &ctx, vec![]);
+    // On a wire nothing fits: the reason, by the pointer.
+    let end = "level:output.surfaceshader".to_string();
+    app.graph_window.level.shell.selected_wires = [end].into();
+    tab(&mut app, Pos2::new(500., 600.));
+    assert!(app.held_tab.is_empty(), "the shortcut would run too");
+    assert!(app.graph_window.level.no_add.is_some());
+    // With nothing selected, the list.
+    app.graph_window.level.shell.selected_wires.clear();
+    tab(&mut app, Pos2::new(520., 600.));
+    assert!(app.held_tab.is_empty() && app.graph_window.level.adding.is_some());
+    app.graph_window.level.adding = None;
+    // Off the canvas, the shortcut keeps it.
+    tab(&mut app, Pos2::new(-50., -50.));
+    assert_eq!(app.held_tab.len(), 1);
+    assert!(app.graph_window.level.adding.is_none());
+}

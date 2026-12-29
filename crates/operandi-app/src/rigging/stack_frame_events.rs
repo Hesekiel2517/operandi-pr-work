@@ -529,7 +529,7 @@ impl Operandi {
         if over
             && let Some(item) = under
             && self.schematic.frame.add_to.is_none()
-            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
+            && self.take_add_key(ui)
         {
             self.schematic.frame.open(item);
             if let Some(p) = pointer {

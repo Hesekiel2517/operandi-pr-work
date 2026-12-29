@@ -571,12 +571,8 @@ impl Operandi {
             self.stack_run(lines);
         }
         // NG-170, NG-456: Tab over the canvas opens the Add browser, into
-        // the selected wire or at the pointer. Taken before egui's focus
-        // moves with it.
-        if over
-            && self.schematic.stack.add_to.is_none()
-            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
-        {
+        // the selected wire or at the pointer.
+        if over && self.schematic.stack.add_to.is_none() && self.take_add_key(ui) {
             let to = self.schematic.stack.tab_target(&g);
             self.stack_add_open(to, self.schematic.stack.shell.pointer);
         }

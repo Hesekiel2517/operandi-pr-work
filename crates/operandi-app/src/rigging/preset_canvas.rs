@@ -397,10 +397,7 @@ impl Operandi {
             self.preset_cell_edit(&g, &table, &key, edit);
         }
         // NG-297: Tab opens the Add menu, into the selected wire or at the end.
-        if over
-            && self.schematic.preset.menu.is_none()
-            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
-        {
+        if over && self.schematic.preset.menu.is_none() && self.take_add_key(ui) {
             let into = self.schematic.preset.selected_wire();
             self.preset_open_menu(&g, into, self.schematic.preset.shell.pointer);
         }
