@@ -104,6 +104,12 @@ lying right on a side cuts that side.
 
 The mesh's own polygons keep their UVs, and a hole's corners get the UVs that belong to their place. The walls of a cut carry the driver's UVs when it has a map of the same name. If it has none, the walls of a hole that goes right through take the UVs of its two rims, so they stretch across the map: give the driver UVs, or map the walls again afterwards.
 
+## Weights, colors, morphs and vertex normals
+
+A new corner gets the value its place had before the cut, for UVs, weight
+maps, color maps, morphs and vertex normals. Along the cut, the mesh's
+own polygons keep the mesh's values and the walls keep the driver's.
+
 ## When Boolean refuses
 
 Boolean changes nothing when it can't be sure of the result, and the message

@@ -1,11 +1,12 @@
 //! Boolean on cuts that used to be refused although they are sound: sides
-//! that touch or nearly touch, long rows of cuts and mirrored items
-//! (BOOL-11).
-use glam::{DMat4, DQuat, DVec3};
+//! that touch or nearly touch, long rows of cuts, mirrored items, and maps
+//! on the cut points (BOOL-11, BOOL-13, BTY-50 to 53).
+use glam::{DMat4, DQuat, DVec3, DVec4};
+use operandi_core::geometry::normal_rows::{normal_rows_from_options, normal_rows_to_options};
 use operandi_core::mesh_stack_items::BOOLEAN_OP;
 use operandi_core::*;
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::f64::consts::TAU;
 
 fn cube(centre: DVec3, size: DVec3) -> Mesh {
@@ -316,6 +317,127 @@ fn add_step(e: &mut Editor, item: u64, op: BooleanOp, driver: u64) {
     let values = values.as_object().unwrap().clone();
     e.dispatch(Command::MeshOpSet { op: op_ref, values })
         .unwrap();
+}
+
+/// Straight across the mesh, so every place between points has a known one.
+fn ramp(p: DVec3) -> f64 {
+    0.5 + 0.1 * p.x + 0.05 * p.y - 0.02 * p.z
+}
+
+/// `m` with a value at every point: weights, colours and both morphs.
+fn with_point_maps(mut m: Mesh, plus: f64) -> Mesh {
+    let points = m.vertices.clone();
+    let all = |value: &dyn Fn(DVec3) -> f64| -> BTreeMap<u32, f64> {
+        (0u32..)
+            .zip(points.iter().map(|&p| value(p) + plus))
+            .collect()
+    };
+    let weights = all(&ramp);
+    let colours = weights
+        .iter()
+        .map(|(&i, &w)| (i, DVec4::new(w, 1. - w, w, 1.)));
+    let lifts = weights.iter().map(|(&i, &w)| (i, DVec3::Y * w));
+    let a = &mut *m.attributes;
+    a.point_colors.insert("Colour".into(), colours.collect());
+    a.relative_morphs.insert("Lift".into(), lifts.collect());
+    a.point_weights.insert("Weight".into(), weights);
+    m
+}
+
+#[test]
+fn cut_points_get_the_value_of_their_place() {
+    let a = with_point_maps(cube(DVec3::ZERO, DVec3::splat(2.)), 0.);
+    let plain = cube(DVec3::ONE, DVec3::splat(2.));
+    let mapped = with_point_maps(plain.clone(), 3.);
+    for (driver, plus) in [(plain, None), (mapped, Some(3.))] {
+        let (mut e, [target, id]) = scene(a.clone(), driver);
+        cut(&mut e, BooleanOp::Subtract, id).unwrap();
+        let m = mesh(&e, target);
+        let maps = &m.attributes;
+        let corner = |f: usize, c: usize| {
+            let own = maps
+                .corner_weights
+                .get("Weight")
+                .and_then(|rows| rows[f][c]);
+            own.or_else(|| {
+                maps.point_weights["Weight"]
+                    .get(&m.faces[f].vertices[c])
+                    .copied()
+            })
+        };
+        let inner = |p: DVec3| p.min_element() >= -1e-9 && p.max_element() < 1. - 1e-9;
+        let mut on_the_cut = 0;
+        for (f, face) in m.faces.iter().enumerate() {
+            let points = face.vertices.iter().map(|&v| m.vertices[v as usize]);
+            // The walls the driver left lie in the planes through 0.
+            let wall = (0..3).any(|k| points.clone().all(|p| p[k].abs() < 1e-9));
+            for (c, p) in points.enumerate() {
+                let expected = match (wall, plus) {
+                    (true, Some(plus)) => Some(ramp(p) + plus),
+                    // Only the driver knew this corner, and it has no map.
+                    (true, None) if inner(p) => None,
+                    _ => Some(ramp(p)),
+                };
+                let found = corner(f, c);
+                let near = match (found, expected) {
+                    (Some(a), Some(b)) => (a - b).abs() < 1e-9,
+                    (a, b) => a == b,
+                };
+                assert!(near, "wall {wall} at {p}: {found:?}, not {expected:?}");
+            }
+        }
+        for (i, &p) in m.vertices.iter().enumerate() {
+            let i = i as u32;
+            if inner(p) {
+                continue;
+            }
+            on_the_cut += usize::from(p.abs().min_element() < 1e-9);
+            let w = ramp(p);
+            assert!(
+                (maps.point_colors["Colour"][&i] - DVec4::new(w, 1. - w, w, 1.)).length() < 1e-9
+            );
+            assert!((maps.relative_morphs["Lift"][&i] - DVec3::Y * w).length() < 1e-9);
+        }
+        assert_eq!(on_the_cut, 6);
+        m.validate().unwrap();
+    }
+}
+
+/// Imported meshes come with vertex normals; these used to refuse the cut.
+#[test]
+fn vertex_normals_and_corner_values_come_along() {
+    let mut a = cube(DVec3::ZERO, DVec3::splat(2.));
+    let flat: Vec<Vec<Option<DVec3>>> = (0..a.faces.len())
+        .map(|f| vec![Some(a.normal(f)); a.faces[f].vertices.len()])
+        .collect();
+    let slope: Vec<Vec<Option<f64>>> = (a.faces.iter())
+        .map(|f| {
+            f.vertices
+                .iter()
+                .map(|&v| Some(ramp(a.vertices[v as usize])))
+                .collect()
+        })
+        .collect();
+    a.attributes
+        .corner_normals
+        .insert("Normal".into(), normal_rows_from_options(flat));
+    a.attributes.corner_weights.insert("Own".into(), slope);
+    let (mut e, [target, driver]) = scene(a, cube(DVec3::ONE, DVec3::splat(2.)));
+    cut(&mut e, BooleanOp::Subtract, driver).unwrap();
+    let m = mesh(&e, target);
+    let normals = normal_rows_to_options(&m.attributes.corner_normals["Normal"]);
+    let mut kept = 0;
+    for (f, face) in m.faces.iter().enumerate() {
+        for (c, &v) in face.vertices.iter().enumerate() {
+            let Some(n) = normals[f][c] else { continue };
+            kept += 1;
+            assert!((n - m.normal(f)).length() < 1e-9);
+            let w = m.attributes.corner_weights["Own"][f][c].unwrap();
+            assert!((w - ramp(m.vertices[v as usize])).abs() < 1e-9);
+        }
+    }
+    // Three whole sides and three with a corner cut out.
+    assert_eq!(kept, 3 * 4 + 3 * 6);
 }
 
 /// A bevel can leave a hair-thin strip whose long sides cross as seen from
