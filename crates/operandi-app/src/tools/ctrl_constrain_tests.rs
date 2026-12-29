@@ -917,3 +917,109 @@ fn hm04_a_preset_that_orbits_with_middle_wins() {
     rig.frame(vec![middle(corner + vec2(30., 10.), false)]);
     assert_eq!(point5(&rig), moved, "orbit, no repeat");
 }
+
+// ---- FSD (Jason and Greg, 2026-12-29): with a falloff on, the drags of one
+// ---- tool session add up to one total, worked out from the original points.
+
+/// Move's Y arrow.
+const UP_HANDLE: usize = 1;
+/// Half the way back down the first drag.
+const HALF_BACK: Vec2 = vec2(0., 30.);
+const UP: Vec2 = vec2(0., -60.);
+/// Pointer positions are single precision.
+const CLOSE: f64 = 1e-5;
+
+impl Rig {
+    fn with_linear_falloff() -> Self {
+        const RAMP: DVec3 = DVec3::new(0., 3., 0.);
+        let mut rig = Self::new();
+        rig.a.run(Command::Selection(SelectionOperation::All));
+        let falloff = operandi_core::LinearFalloff {
+            start: DVec3::ZERO,
+            end: RAMP,
+            ..Default::default()
+        };
+        rig.a.run(Command::SpatialFalloff(Some(falloff.into())));
+        rig.activate(Tool::Move);
+        rig
+    }
+    fn drag_up_handle(&mut self, by: Vec2) {
+        let tip = self.handle_tip(UP_HANDLE);
+        self.drag(tip, by, Modifiers::NONE);
+    }
+    fn assert_points(&self, want: &[DVec3], what: &str) {
+        for (i, (got, want)) in self.points().iter().zip(want).enumerate() {
+            assert!(
+                got.distance(*want) < CLOSE,
+                "{what}: point {i} at {got}, not {want} ({})",
+                self.a.status
+            );
+        }
+    }
+}
+
+#[test]
+fn fsd_dragging_back_with_a_falloff_returns_to_the_start() {
+    let mut rig = Rig::with_linear_falloff();
+    let start = rig.points();
+    let falloff = rig.a.editor.spatial_falloff;
+    rig.drag_up_handle(UP);
+    let total = rig.held().delta;
+    let up = rig.points();
+    let Some(operandi_core::Falloff::Linear(ramp)) = falloff else {
+        panic!("the linear falloff is on");
+    };
+    let placed = |total: DVec3| -> Vec<DVec3> {
+        start.iter().map(|p| *p + total * ramp.weight(*p)).collect()
+    };
+    assert!(total.y > 0.1);
+    rig.assert_points(&placed(total), "up");
+
+    rig.drag_up_handle(HALF_BACK);
+    let half = rig.held().delta;
+    assert!((half.y - total.y / 2.).abs() < CLOSE, "{half} of {total}");
+    rig.assert_points(&placed(half), "half back");
+
+    rig.drag_up_handle(HALF_BACK);
+    assert!(rig.held().delta.length() < CLOSE);
+    rig.assert_points(&start, "back");
+    assert_eq!(rig.a.editor.spatial_falloff, falloff, "FSD-05");
+
+    rig.a.run(Command::Undo);
+    rig.assert_points(&placed(half), "one Undo per drag");
+    rig.a.run(Command::Undo);
+    rig.assert_points(&up, "second Undo");
+    rig.a.run(Command::Redo);
+    rig.assert_points(&placed(half), "Redo");
+    rig.drag_up_handle(HALF_BACK);
+    rig.assert_points(&start, "back after Redo");
+}
+
+#[test]
+fn fsd_a_still_click_on_the_handle_changes_nothing() {
+    let mut rig = Rig::with_linear_falloff();
+    rig.drag_up_handle(UP);
+    let up = rig.points();
+    let steps = rig.a.editor.session.tweaks.undo_steps();
+    let tip = rig.handle_tip(UP_HANDLE);
+    rig.drag_path(tip, &[Vec2::ZERO], Modifiers::NONE);
+    rig.assert_points(&up, "FSD-04");
+    assert_eq!(rig.a.editor.session.tweaks.undo_steps(), steps);
+    rig.drag_up_handle(-UP);
+    assert!(rig.held().delta.length() < CLOSE, "the total is kept");
+}
+
+#[test]
+fn fsd_drop_after_several_drags_is_one_step() {
+    let mut rig = Rig::with_linear_falloff();
+    let start = rig.points();
+    rig.drag_up_handle(UP);
+    rig.drag_up_handle(HALF_BACK);
+    let done = rig.points();
+    let before = rig.a.editor.history.undo.len();
+    rig.a.run(Command::Drop);
+    rig.assert_points(&done, "Drop");
+    assert_eq!(rig.a.editor.history.undo.len(), before + 1);
+    rig.a.run(Command::Undo);
+    rig.assert_points(&start, "Undo of the dropped tool");
+}

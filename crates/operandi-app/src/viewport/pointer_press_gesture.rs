@@ -502,6 +502,10 @@ impl Operandi {
             if super::vertex_slide_drag::is_vertex_slide_handle(axis) {
                 self.vertex_slide_press(l);
             }
+            // FSD-01: with a falloff the drags add up to one total.
+            if modifiers.is_none() && self.editor.next_drag_adds_up() {
+                self.run(Command::ContinueTransformStep);
+            }
             // Jason, 2026-11-09: a second handle drag adjusts
             // the same bevel while the tool stays on (Drop ends
             // it); `BEVEL_REDRAG_STACKS` flips back to bevel-drag

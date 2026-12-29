@@ -165,6 +165,23 @@ impl Editor {
         Ok(())
     }
 
+    /// FSD-01/02: whether a plain drag of the handle goes on from the last
+    /// one, so the total is worked out from the original points and their
+    /// weights there. A fresh drag would take its weights at the moved
+    /// points, and dragging back would not return to the start. This is the
+    /// one place that decides when the total starts over; what isn't
+    /// measured yet (FSD-Q1, FSD-Q2) starts fresh.
+    pub fn next_drag_adds_up(&self) -> bool {
+        self.current_transform_step().is_some_and(|(live, step)| {
+            live.tool == Tool::Move
+                && !live.applied
+                && !step.point_copy_drag
+                && step.params.uv.is_none()
+                && step.base.selection.mode != Mode::Item
+        }) && self.added_falloffs.is_empty()
+            && matches!(self.spatial_falloff, Some(Falloff::Linear(_)))
+    }
+
     /// #741 / UIC-307: falloff changes update the open tool's latest drag.
     /// A pending transform already re-previews in the falloff command.
     pub(crate) fn reapply_transform_falloff(&mut self) -> Result<()> {

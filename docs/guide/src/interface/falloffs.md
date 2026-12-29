@@ -54,6 +54,12 @@ depends on the type.
 | **Show Vertex**, **Show Edge** | Tints the mesh by strength |
 | **Draw in View** | Lets you drag a new one |
 
+## Drag more than once
+
+With **Move** and a **Linear** falloff, each drag of the handle carries on from
+the last one. Drag back by the same amount and the mesh is back where it
+started. **Undo** takes back one drag at a time.
+
 ## Draw a custom falloff curve
 
 1. Set **Shape** to **Curve**. A graph appears: strength goes up, distance goes

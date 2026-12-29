@@ -124,6 +124,7 @@ impl Editor {
             return Ok(());
         }
         self.finish_transform_step(false, editable_in_fields)?;
+        self.forget_unmoved_continue();
         // A drag that returned to its start may have no step to record,
         // but its modifier override still ends with the drag (UVT-312).
         if let Some(live) = self.session.live.as_mut()
