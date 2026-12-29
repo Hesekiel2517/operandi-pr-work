@@ -2,7 +2,7 @@
 //! (view_display.rs holds the settings and their rules).
 use crate::unavailable::Gate;
 use crate::*;
-use view_display::{Group, Include, ShowVertices, Style};
+use view_display::{Group, Include, Overlay, ShowVertices, Style};
 
 /// Save Viewport Preset… or Delete Preset…, in the shared form dialog
 /// (UIC-80..99).
@@ -52,6 +52,14 @@ impl Operandi {
             self.display
                 .group(active)
                 .map(|g| self.display.effective(g, self.editor.scene.selection.mode))
+                .map(|mut g| {
+                    // A playblast leaves the wire over a filled style out
+                    // (TL-71), as the graphics-card path does.
+                    if self.playblasting() && !g.style.is_lines() {
+                        g.overlay = Overlay::None;
+                    }
+                    g
+                })
         })
     }
 
@@ -83,14 +91,14 @@ impl Operandi {
     /// Display: styles (the active meshes'), toggles, then presets.
     /// Returns the Display button's rect.
     pub(crate) fn display_menu(&mut self, ui: &mut Ui) -> Rect {
-        let presets = self.view_presets.all();
+        let presets = self.viewport_presets();
         // The button names this view's active-mesh style and is as wide as
         // the longest name it can show, so it doesn't jump when the style changes.
         let font = egui::TextStyle::Button.resolve(ui.style());
         let widest = crate::menus::pie_lux::button_labels()
             .map(|label| {
                 ui.fonts_mut(|f| {
-                    f.layout_no_wrap(label.into(), font.clone(), Color32::WHITE)
+                    f.layout_no_wrap(label, font.clone(), Color32::WHITE)
                         .size()
                         .x
                 })
@@ -117,7 +125,7 @@ impl Operandi {
         } else {
             storm_label.as_deref()
         };
-        let shown = renderer.unwrap_or_else(|| self.shading_button_label());
+        let shown = renderer.map_or_else(|| self.shading_button_label(), str::to_owned);
         let button = Button::new(shown).min_size(vec2(widest + padding, 0.));
         let tip = renderer.map_or_else(
             || format!(
@@ -161,7 +169,7 @@ impl Operandi {
                 },
             );
             ui.checkbox(&mut d.uv_seams, "Show UV Seam")
-                .on_hover_text("Edges where the first UV map's islands break");
+                .on_hover_text("Edges where the selected UV map's islands break");
             ui.checkbox(&mut d.checker, "Checker").on_hover_text(
                 "Show a numbered grey and white check through the selected UV map: stretched UVs show as stretched squares",
             );
@@ -178,8 +186,9 @@ impl Operandi {
             );
             ui.separator();
             let modified = self.display.modified(&presets);
+            let current = self.display.current(&presets).map(|p| p.name.clone());
             for preset in &presets {
-                let checked = self.display.applied_name() == Some(preset.name.as_str());
+                let checked = current.as_deref() == Some(preset.name.as_str());
                 let text = format!(
                     "{} {}{}",
                     if checked { "✔" } else { "   " },
@@ -188,15 +197,14 @@ impl Operandi {
                 );
                 if ui
                     .add(Button::new(text).frame(false))
-                    .on_hover_text("Choose again to restore the settings from before it")
+                    .on_hover_text(if preset.built_in {
+                        "Settings you've changed stay; the rest follow the preset"
+                    } else {
+                        "Replaces the view's settings with the ones you saved"
+                    })
                     .clicked()
                 {
-                    self.stop_cycles_view(self.active_view);
-                    self.display.choose(preset);
-                    self.status = match self.display.applied_name() {
-                        Some(name) => format!("Viewport preset: {name}"),
-                        None => "Viewport preset off; settings restored".into(),
-                    };
+                    self.apply_viewport_preset(&preset.name);
                     ui.close();
                 }
             }
@@ -244,15 +252,15 @@ impl Operandi {
         cycles: Option<bool>,
     ) {
         let storm_on = live_on.is_some();
-        // VP-30..34: only the display styles, no active/inactive split;
-        // a pick sets Active Meshes > Shading Style for this view (the
-        // inactive look is set only in Viewport Properties).
+        // VP-30..34: only the display styles, no active/inactive split.
+        // A pick is the viewport preset of that name, the same as its pie
+        // slot (Jason 2026-12-29).
         for (look, ticked) in self.shading_looks() {
             let ticked = ticked && !storm_on && cycles != Some(true);
             let text = format!("{} {}", if ticked { "✔" } else { "   " }, look.label());
             if ui
                 .add(Button::new(text).frame(false))
-                .on_hover_text("This view's active meshes")
+                .on_hover_text("Settings you've changed stay; the rest follow the preset")
                 .clicked()
             {
                 self.pick_shading_look(look);
@@ -339,10 +347,8 @@ impl Operandi {
                 Ok(()) => {
                     self.remember_form(&dialog.form);
                     // The saved preset is the view's look now: check it.
-                    self.display.applied = Some(view_display::Applied {
-                        name: name.trim().to_string(),
-                        before: self.display.settings,
-                    });
+                    let presets = self.viewport_presets();
+                    self.display.note_saved(name.trim(), &presets);
                     format!("Saved viewport preset “{}”", name.trim())
                 }
                 Err(e) => {

@@ -9,8 +9,9 @@ selection, style and navigation, and turns what the canvas reports into
 its existing commands.
 
 This area is the base: it uses only egui. `nodes/` and `rigging/` use it,
-never the other way round. The read-only Node Material graph
-(`nodes/node_graph_canvas.rs`, handoff step 2) and the editable Node View
+never the other way round. A Material Group "As rendered"
+(`nodes/node_graph_canvas.rs`, handoff step 2), a Node Material's graph
+(`rigging/material_canvas.rs`, node graph plan 3.6) and the editable Node View
 board (`nodes/node_board_canvas.rs`, step 3), the rig Schematic
 (`rigging/schematic_canvas.rs`, step 4) and a mesh's Mesh Stack level
 (`rigging/stack_canvas.rs`, node graph plan 4.1) draw through it. Its `mod` line in
@@ -27,6 +28,9 @@ editor uses yet, which fails the build once it is no longer needed.
 - `style.rs`: the numbers a canvas is tuned by. Each editor's preset lives
   with that editor, not here.
 - `nav.rs`: the `CanvasNav` trait a level passes in, and `SimpleNav`.
+- `value_cell.rs`: one value field in an expanded box's middle column
+  (NG-95): drag, type, switch or pick. The level gives it its value and
+  runs the edit.
 - `canvas.rs`: `show`, the one call a level makes each frame. It turns
   egui input into a `PointerFrame`, steps the gesture and draws.
   `show_fitting` frames page bounds first (a level's fit on first show).
@@ -38,6 +42,8 @@ editor uses yet, which fails the build once it is no longer needed.
   starts: the level's navigation, then middle or secondary pan, then (in
   `Interaction::Edit`) the port's `PortDrag` rule or moving a movable
   box, else pan.
+- `elbow_edit.rs`: what a gesture does to a wire's elbows, the same on
+  the rig, a Mesh Stack and a tool preset (NG-130c).
 - `events.rs`: what the canvas reports (`CanvasEvent`). The canvas
   changes only its view; moves, wiring, deleting and menus are the
   level's, done with its existing commands.
@@ -49,12 +55,16 @@ editor uses yet, which fails the build once it is no longer needed.
   `group_moves` (a selected box drags the selection; Shift and Cmd+Shift
   drag chains, reported as `MovedWith` before the dragged box's
   `MoveEnded`) and `middle_cuts`. Only the rig Schematic opts in so far.
+- `lift.rs` (NG-76b, NG-76c): the boxes last dragged, or the selected
+  ones, are drawn and hit above the
+  others, with their wires, until the next drag; display only.
 - `dots.rs` (node graph 1.5, #1387): where a box's port dots sit.
   Expanded boxes keep their rows; a `Display::Compact` box gets one dot
   per edge that has wires, on the edge facing its neighbours (free sides,
   NG-77, inputs only on upstream edges), a hollow dot on the default
   edge for each `Port::declared` port with no wire, plus the hover fan (`Fan`,
-  NG-78) of every port, or the ports that accept the wire being drawn:
+  NG-78) of every port, or the ports that accept the wire being drawn ("+" buttons only on the
+  box near the pointer, `CanvasState::accepting`, NG-178d):
   a fan port with a dot on the box gets a fan dot on top of it (the
   painter labels it), the others are buttons (`Dot::button`, the "+"
   affordances) placed by `button_spot` (NG-115): by the flow only, in
@@ -78,9 +88,13 @@ editor uses yet, which fails the build once it is no longer needed.
   with a shadow, the family stripe down the header's left end and a
   left-aligned title cut before `BoxLook::end_room`; frames with a dashed
   border and a title chip led by `BoxLook::lead`; the step badge
-  (`BoxLook::badge`); the dot grid. Only the rig Schematic and the Mesh
-  Stack level turn it on (`rigging/schematic_look.rs` has their colours);
-  the board and the Node Material graph keep the plain look.
+  (`BoxLook::badge`); the dot grid. Every node graph level turns it on:
+  the rig Schematic, the Mesh Stack level, the material board and the Node
+  Material graph.
+- `schematic_look.rs`: the card look's colours (NG-90b, the node graph
+  mockup's): node cards, role stripes, frames, the page and its dot grid,
+  the orange marks. Material levels add their own stripes in
+  `nodes/material_look.rs`.
 
 ## Gotchas
 

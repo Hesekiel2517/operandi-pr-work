@@ -14,6 +14,10 @@ In **Items** mode, with one or more mesh items selected:
 
 The new items appear in the same place as the originals. The instances of the items you had selected end up selected, ready to move. Items that have no mesh of their own, such as locators, are copied when they come along as children.
 
+Each mesh instance can have its own wire colour. In the instance's
+**Display** tab, click **Add Draw Options**, set **Wireframe** to **User**,
+and choose **Wireframe Color**.
+
 ## Select Source of Instance
 
 Replaces each selected instance with its source.

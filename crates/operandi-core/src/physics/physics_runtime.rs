@@ -36,6 +36,23 @@ use crate::{Editor, Result, Scene};
 /// File extension of the simulation cache beside a scene.
 pub const CACHE_EXTENSION: &str = "opsim";
 
+/// The error a run ends with when its solver panicked while stepping
+/// `frame`: the panic's own words, where it had any.
+fn solver_panicked(frame: i32, panic: &Box<dyn std::any::Any + Send>) -> String {
+    let said = (panic.downcast_ref::<&str>().map(|s| s.to_string()))
+        .or_else(|| panic.downcast_ref::<String>().cloned());
+    match said {
+        Some(said) => format!(
+            "The simulation stopped at frame {frame}: the solver failed ({said}). \
+             The frames before it are kept"
+        ),
+        None => format!(
+            "The simulation stopped at frame {frame}: the solver failed. \
+             The frames before it are kept"
+        ),
+    }
+}
+
 /// A second Simulate was started while the first one runs.
 const ALREADY_RUNNING: &str = "A simulation of this scene is running already; \
     wait for it or cancel it";
@@ -322,15 +339,10 @@ impl PhysicsRuntime {
         if state.runs.is_empty() {
             return None;
         }
-        let mut points = points_at(&state, frame);
-        continua_at(&state, frame, &mut points);
+        let points = particles_at(&state, frame, &shown_kinds(scene), scene);
         state.trim();
         drop(state);
-        let points = points
-            .into_iter()
-            .filter_map(|(id, data)| Some((id, (data, scene.world_matrix(id).ok()?))))
-            .collect();
-        Some(ParticlePoints::new(points))
+        Some(particle_points(scene, points))
     }
     /// Forgets every simulation (a new or opened scene). A Simulate
     /// that runs ends; the frame it is stepping is given up.
@@ -843,20 +855,63 @@ fn motion_at(state: &State, frame: i64) -> MotionParts {
     parts
 }
 
+/// Points by item: the shown ones and the held ones.
+type PointsAt = (BTreeMap<u64, Arc<PointData>>, BTreeMap<u64, Arc<PointData>>);
+
+/// Every system's particles at `frame` ([`points_at`], [`continua_at`]),
+/// and, while `scene` has a Particle Surface, the start-frame particles
+/// of the solvers that haven't started, which it wraps then (#2517).
+fn particles_at(state: &State, frame: i64, kinds: &[(u64, [bool; 3])], scene: &Scene) -> PointsAt {
+    let mut shown = points_at(state, frame, false);
+    continua_at(state, (frame, false), kinds, &mut shown);
+    let mut held = BTreeMap::new();
+    if scene.particle_surfaces().next().is_some() {
+        held = points_at(state, frame, true);
+        continua_at(state, (frame, true), kinds, &mut held);
+    }
+    (shown, held)
+}
+
+/// [`particles_at`]'s points with each item's world matrix in `scene` now.
+fn particle_points(scene: &Scene, (shown, held): PointsAt) -> ParticlePoints {
+    let placed = |points: BTreeMap<u64, Arc<PointData>>| {
+        (points.into_iter())
+            .filter_map(|(id, data)| Some((id, (data, scene.world_matrix(id).ok()?))))
+            .collect()
+    };
+    ParticlePoints::new(placed(shown)).with_held(placed(held))
+}
+
+/// Which cached frame of a solver from `start` to `end` shows `frame`:
+/// the frame itself (at most `end`) after the start, none at or before
+/// it. `held` asks the other way round: the start frame, kept for a
+/// Particle Surface while the solver hasn't started
+/// ([`ParticlePoints::held`]), none after it.
+fn frame_to_read(frame: i64, (start, end): (i32, i32), held: bool) -> Option<i32> {
+    let (from, to) = (i64::from(start), i64::from(end));
+    match (held, frame > from) {
+        (false, true) => Some(frame.min(to) as i32),
+        (true, false) => Some(start),
+        _ => None,
+    }
+}
+
 /// The particles `state`'s caches hold at `frame`, by Particles item:
 /// none (an empty list) at or before a solver's start or where the frame
-/// isn't simulated yet.
-fn points_at(state: &State, frame: i64) -> BTreeMap<u64, Arc<PointData>> {
+/// isn't simulated yet. With `held`, only the solvers that haven't
+/// started, with their start frame's particles ([`frame_to_read`]).
+fn points_at(state: &State, frame: i64, held: bool) -> BTreeMap<u64, Arc<PointData>> {
     let mut out = BTreeMap::new();
     for id in &state.order {
         let Some(run) = state.runs.get(id) else {
             continue;
         };
         let s = &run.sim.setup().settings;
-        let (start, end) = (i64::from(s.frame_start), i64::from(s.frame_end));
-        let view = (frame > start)
-            .then(|| run.sim.frame(frame.min(end) as i32))
-            .flatten();
+        let read = frame_to_read(frame, (s.frame_start, s.frame_end), held);
+        if held && read.is_none() {
+            continue;
+        }
+        let view = read.and_then(|f| run.sim.frame(f));
         for &system in &run.systems {
             let prototypes = run
                 .sim
@@ -965,11 +1020,26 @@ fn cloth_at(state: &State, frame: i64) -> ClothAt {
     out
 }
 
+/// The kinds each whitewater of `scene` that hides one shows.
+fn shown_kinds(scene: &Scene) -> Vec<(u64, [bool; 3])> {
+    (scene.whitewaters())
+        .filter_map(|i| Some((i.id, i.whitewater()?.shown)))
+        .filter(|(_, shown)| *shown != [true; 3])
+        .collect()
+}
+
 /// Every simulated material body's points (sand, snow, soil: MPM; liquid:
-/// FLIP) and every whitewater's at `frame`, by item, added to `out`.
-/// Nothing before a solver's first stepped frame: the mesh shows itself
-/// until then.
-fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>>) {
+/// FLIP) and every whitewater's at `frame`, by item, added to `out`; a
+/// whitewater in `kinds` only with the kinds it shows. Nothing before a
+/// solver's first stepped frame: the mesh shows itself until then. With
+/// `held`, only the solvers that haven't started, at their start frame
+/// ([`frame_to_read`]).
+fn continua_at(
+    state: &State,
+    (frame, held): (i64, bool),
+    kinds: &[(u64, [bool; 3])],
+    out: &mut BTreeMap<u64, Arc<PointData>>,
+) {
     let v3 = |v: &op::Vec3| DVec3::from_array(v.map(f64::from));
     let data = |ids: Vec<u64>, positions: &[op::Vec3], velocities: &[op::Vec3]| {
         let n = positions.len();
@@ -989,11 +1059,8 @@ fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>
             continue;
         };
         let s = &run.sim.setup().settings;
-        let (start, end) = (i64::from(s.frame_start), i64::from(s.frame_end));
-        if frame <= start {
-            continue;
-        }
-        let Some(view) = run.sim.frame(frame.min(end) as i32) else {
+        let read = frame_to_read(frame, (s.frame_start, s.frame_end), held);
+        let Some(view) = read.and_then(|f| run.sim.frame(f)) else {
             continue;
         };
         for m in &view.state.mpms {
@@ -1004,7 +1071,9 @@ fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>
         }
         for f in &view.state.flips {
             let (ids, positions, velocities) = with_interior(f);
-            out.insert(f.flip.0, Arc::new(data(ids, &positions, &velocities)));
+            let mut points = data(ids, &positions, &velocities);
+            points.values = liquid_values(&f.values, points.len());
+            out.insert(f.flip.0, Arc::new(points));
         }
         for w in &view.state.whitewaters {
             let mut points = data(w.ids.clone(), &w.positions, &w.velocities);
@@ -1019,9 +1088,67 @@ fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>
             points.prototypes = crate::physics::physics_whitewater::KINDS;
             // Its simulation values as weight maps, like the particles'.
             crate::physics_point_values::apply(&mut points, &w.values);
+            // `kind` on every point, so Only Where can pick a kind even
+            // when nothing in the simulation read it.
+            if !points
+                .values
+                .iter()
+                .any(|(name, _)| name == op::WHITEWATER_KIND)
+            {
+                let kinds = points.members.iter().map(|&m| m as f32).collect();
+                points.values.push((op::WHITEWATER_KIND.to_owned(), kinds));
+                points.values.sort_by(|a, b| a.0.cmp(&b.0));
+            }
+            if let Some((_, shown)) = kinds.iter().find(|(id, _)| *id == w.whitewater.0) {
+                // By the kind, whatever `member` a rule picked.
+                let keep: Vec<bool> = w.kinds.iter().map(|k| shown[member(k) as usize]).collect();
+                keep_points(&mut points, &keep);
+            }
             out.insert(w.whitewater.0, Arc::new(points));
         }
     }
+}
+
+/// Keeps the points of `data` that `keep` holds true for, in order.
+fn keep_points(data: &mut PointData, keep: &[bool]) {
+    fn of<T>(list: &mut Vec<T>, keep: &[bool]) {
+        if list.len() != keep.len() {
+            return;
+        }
+        let mut at = 0;
+        list.retain(|_| {
+            at += 1;
+            keep[at - 1]
+        });
+    }
+    of(&mut data.ids, keep);
+    of(&mut data.positions, keep);
+    of(&mut data.orientations, keep);
+    of(&mut data.sizes, keep);
+    of(&mut data.members, keep);
+    of(&mut data.velocities, keep);
+    for (_, v) in &mut data.values {
+        of(v, keep);
+    }
+}
+
+/// A liquid's values for its shown points, sorted by name: the
+/// particles' own, then for each stand-in point of the deep liquid
+/// (`with_interior`) the particles' mean, which the deep liquid holds on
+/// average. Only for reading (Color By): a liquid's `scale` doesn't size
+/// its points.
+fn liquid_values(values: &op::values::Values, shown: usize) -> Vec<(String, Vec<f32>)> {
+    let mut out: Vec<(String, Vec<f32>)> = (values.channels.iter())
+        .filter(|c| !c.data.is_empty() && c.data.len() <= shown)
+        .map(|c| {
+            let mean = c.data.iter().map(|&v| f64::from(v)).sum::<f64>() / c.data.len() as f64;
+            let mut data = c.data.clone();
+            data.resize(shown, mean as f32);
+            (c.name.clone(), data)
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
 }
 
 /// Marks the stand-in points of a narrow band's deep liquid, whose ids
@@ -1224,6 +1351,7 @@ impl Editor {
             && self.scene.particle_points.is_empty()
             && self.scene.cloth_points.is_empty()
             && self.scene.body_shapes.is_empty()
+            && self.scene.water_wakes.is_empty()
             && self.scene.smoke_files.is_empty()
         {
             return;
@@ -1234,15 +1362,23 @@ impl Editor {
         }
         let (mut key, items) = shown_key(&state, frame);
         key.worlds = shown_worlds(&self.scene, &items);
+        key.kinds = shown_kinds(&self.scene);
         if self.scene.physics_shown.shows(&key, &self.scene) {
             return;
         }
         let poses = poses_at(&state, frame);
-        let mut points = points_at(&state, frame);
-        continua_at(&state, frame, &mut points);
+        let points = particles_at(&state, frame, &key.kinds, &self.scene);
         let cloth = cloth_at(&state, frame);
         let motion = motion_at(&state, frame);
         let shapes = shapes_at(&state, frame);
+        let wakes = crate::physics::physics_water_adapter::wakes_at(
+            state
+                .order
+                .iter()
+                .filter_map(|id| state.runs.get(id))
+                .map(|r| &r.sim),
+            frame,
+        );
         let smoke = smoke_at(&runtime, &mut state, &self.scene, frame);
         state.trim();
         drop(state);
@@ -1250,14 +1386,11 @@ impl Editor {
         self.scene.physics_motion = PhysicsMotion::new(motion);
         // Each system's points in its item's space, for the world matrix
         // it has now (bodies already in their simulated place).
-        let points = points
-            .into_iter()
-            .filter_map(|(id, data)| Some((id, (data, self.scene.world_matrix(id).ok()?))))
-            .collect();
-        self.scene.particle_points = ParticlePoints::new(points);
+        self.scene.particle_points = particle_points(&self.scene, points);
         self.scene.cloth_points = crate::physics_cloth::ClothPoints::with_cuts(cloth.0, cloth.1);
         self.scene.smoke_files = crate::physics_smoke::SmokeFiles::new(smoke);
         self.scene.body_shapes = shown_shapes(&self.scene, shapes);
+        self.scene.water_wakes = wakes;
         // The items' places with the bodies where they were just put.
         key.worlds = shown_worlds(&self.scene, &items);
         self.scene.physics_shown = PhysicsShown::of(key, &self.scene);
@@ -1625,12 +1758,7 @@ impl Editor {
         let tracks = self.physics_tracks(items)?;
         let before = self.scene.clone();
         let mut shown = self.scene.clone();
-        shown.physics_poses = Default::default();
-        shown.physics_motion = Default::default();
-        shown.particle_points = Default::default();
-        shown.cloth_points = Default::default();
-        shown.body_shapes = Default::default();
-        shown.smoke_files = Default::default();
+        crate::physics::physics_shown::clear(&mut shown);
         for (id, track) in &tracks {
             crate::physics_bake::bake_track(&mut shown, *id, track)?;
             if let Some(body) = shown.item_mut(*id).and_then(|i| i.physics_body_mut()) {
@@ -1858,7 +1986,16 @@ impl SimulateJob {
                 None => return Err(ALREADY_RUNNING.into()),
             }
         };
-        let stepped = step.run(cancel, abort);
+        // A solver that panics (a NaN reaching a bounds check, #2532)
+        // ends this run with an error instead of taking the worker thread
+        // down with it. The step is dropped on the way, so the
+        // simulation makes a new stepper at the next run.
+        let stepped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            #[cfg(test)]
+            fail_tests::fail_here();
+            step.run(cancel, abort)
+        }))
+        .map_err(|panic| solver_panicked(frame, &panic))?;
         let mut state = self.runtime.lock();
         // Clear Cache or another scene came while it stepped: the frame
         // belongs to the simulation that was thrown away, so it doesn't go
@@ -1938,3 +2075,7 @@ struct SteppedFrame {
     smoke: Vec<(u64, op::SmokeFrame)>,
     progress: JobProgress,
 }
+
+#[cfg(test)]
+#[path = "physics_runtime_fail_tests.rs"]
+mod fail_tests;

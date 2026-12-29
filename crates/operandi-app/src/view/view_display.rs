@@ -62,6 +62,11 @@ impl Style {
         Style::Random,
         Style::HiddenLine,
     ];
+    /// Whether the style is made of lines: its wire is the picture itself,
+    /// not an overlay on it.
+    pub fn is_lines(self) -> bool {
+        matches!(self, Style::Wireframe | Style::HiddenLine)
+    }
     /// The styles the Display menu offers (the viewport-modes trial,
     /// 2026-12-19): the others stay for saved views, scripts and
     /// Viewport Properties, hidden from the quick menu.
@@ -142,6 +147,13 @@ pub enum Overlay {
     #[default]
     Colored,
 }
+/// Wireframe Opacity a new view starts with, in percent (Jason 2026-12-29).
+/// Views and presets saved before keep the value they were saved with.
+pub const WIRE_OPACITY: u8 = 20;
+/// Hidden Line is nothing but its wire over a flat fill, so its preset
+/// keeps the stronger wire it had before `WIRE_OPACITY` went down.
+const HIDDEN_LINE_WIRE_OPACITY: u8 = 70;
+
 /// One group's drawing: active or inactive meshes.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -247,9 +259,7 @@ impl Default for Group {
             style: Style::default(),
             // VS-6: a new view's wire is Colored (black).
             overlay: Overlay::Colored,
-            // Viewport Properties: Wireframe Opacity starts at 70 % (views saved before
-            // keep the value they were saved with).
-            opacity: 70,
+            opacity: WIRE_OPACITY,
             smoothing: true,
             wire_color: None,
             transparency: Transparency::default(),
@@ -311,6 +321,19 @@ impl ReplicatorDisplay {
     }
 }
 
+/// Show Pivots and Show Centers: which items show that mark in a view
+/// outside its own mode (GS-44).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MarkShow {
+    /// Only in the mark's own mode, which shows it on every item.
+    #[default]
+    None,
+    /// The selected items; editing components, the current mesh.
+    Selected,
+    /// Every item; cameras and lights only where the view shows them.
+    All,
+}
+
 /// The view's quick toggles and overrides.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -343,6 +366,10 @@ pub struct Drawing {
     /// them while it is live either way (`viewport::edge_weights_shown`).
     #[serde(default)]
     pub edge_weights: bool,
+    /// Show Onion Skins (`operandi.view3d.showOnionSkins`, OS-11): this
+    /// view shows the copies of actors with onion skinning. On at first.
+    #[serde(default = "shown")]
+    pub onion_skins: bool,
     /// MT7 Topology Mode (`view.topologyMode`, missing-tools-g3): the
     /// active meshes draw over the background meshes, see-through and
     /// flat, in the Topo colours (topology_mode.rs). Off by default.
@@ -427,14 +454,35 @@ pub struct Drawing {
     /// colours. Off, they are grey (GS-31).
     #[serde(default = "shown")]
     pub grid_axes: bool,
+    /// Ground X/Z Axes (an Operandi extra): the ground grid's two axis
+    /// lines. They still hide with the ground grid (GS-31a).
+    #[serde(default = "shown")]
+    pub ground_axes: bool,
+    /// Actual Plane Badge (an Operandi extra): the corner marker that shows
+    /// X, Y and Z and names the plane the work plane is on.
+    #[serde(default = "shown")]
+    pub plane_badge: bool,
     /// Performance > Displacements: materials move the surface in this view
     /// (GS-45; only the Lux style draws it).
     #[serde(default = "shown")]
     pub displacements: bool,
+    /// Performance > Use Shader Tree: off, the styles that draw materials
+    /// show every surface in one light grey (GS-45b).
+    #[serde(default = "shown")]
+    pub use_shader_tree: bool,
+    /// Performance > Use Texture: off, they show each material's own colour
+    /// without its texture layers (GS-45b).
+    #[serde(default = "shown")]
+    pub use_texture: bool,
     /// Show Texture Locators: every texture locator's gizmo draws, not only
     /// the selected one and those of the textures picked in the Shader Tree.
     #[serde(default)]
     pub texture_locators: bool,
+    /// Show Pivots and Show Centers (GS-44).
+    #[serde(default)]
+    pub pivots: MarkShow,
+    #[serde(default)]
+    pub centers: MarkShow,
     /// Show Scene Lighting: the scene's lights light this view (the
     /// Advanced style); off, the view's own light does.
     #[serde(default)]
@@ -598,6 +646,7 @@ impl Default for Drawing {
             weights: false,
             distortion: false,
             edge_weights: false,
+            onion_skins: true,
             topology: false,
             smoothing: true,
             inactive_same_as_active: false,
@@ -621,7 +670,13 @@ impl Default for Drawing {
             work_plane: WorkPlaneShow::default(),
             faded_grid: true,
             grid_axes: true,
+            ground_axes: true,
+            plane_badge: true,
             displacements: true,
+            use_shader_tree: true,
+            use_texture: true,
+            pivots: MarkShow::None,
+            centers: MarkShow::None,
             texture_locators: false,
             scene_lighting: false,
             selections: true,
@@ -645,6 +700,17 @@ pub struct Settings {
     pub drawing: Drawing,
     pub active: Group,
     pub inactive: Group,
+    /// A playblast is recording and the inactive look is only the
+    /// preset's: every mesh draws like the active ones
+    /// (anim/playblast_look.rs). Never saved.
+    #[serde(skip)]
+    pub recording_one_look: bool,
+}
+impl Settings {
+    /// Whether inactive meshes draw like the active ones now.
+    pub fn one_look(&self) -> bool {
+        self.drawing.inactive_same_as_active || self.recording_one_look
+    }
 }
 
 /// A saved preset: the groups it was saved with.
@@ -659,12 +725,22 @@ pub struct Preset {
     /// applied after the groups. Built-ins only: never saved.
     #[serde(skip)]
     pub lux: Option<crate::view::advanced_view::Preset>,
+    /// Ships with Operandi. Never saved.
+    #[serde(skip)]
+    pub built_in: bool,
 }
 impl Preset {
     /// `settings` with this preset's groups applied.
     pub fn apply_to(&self, mut settings: Settings) -> Settings {
         if let Some(d) = self.drawing {
+            let old = settings.drawing;
             settings.drawing = d;
+            if self.built_in {
+                // The two settings that aren't in Viewport Properties are
+                // no part of a built-in preset (Jason 2026-12-29).
+                settings.drawing.show_verts = old.show_verts;
+                settings.drawing.topology = old.topology;
+            }
         }
         if let Some(g) = self.active {
             settings.active = g;
@@ -677,7 +753,14 @@ impl Preset {
         }
         settings
     }
-    /// This preset with its active group's wire overlay set to `overlay`.
+    /// This preset with its groups' Wireframe Opacity set to `opacity`.
+    fn with_wire_opacity(mut self, opacity: u8) -> Self {
+        for g in [&mut self.active, &mut self.inactive].into_iter().flatten() {
+            g.opacity = opacity;
+        }
+        self
+    }
+    /// This preset with its groups' wire overlay set to `overlay`.
     fn with_overlay(mut self, overlay: Overlay) -> Self {
         for g in [&mut self.active, &mut self.inactive].into_iter().flatten() {
             g.overlay = overlay;
@@ -717,10 +800,20 @@ pub fn renamed_built_in(name: &str) -> Option<Preset> {
     built_in().into_iter().find(|p| p.name == *new)
 }
 
+/// Every built-in holds all of Viewport Properties (Jason 2026-12-29). What
+/// a preset has no value of its own for is what a new view starts with.
 pub fn built_in() -> Vec<Preset> {
     use crate::view::advanced_view::Preset as Lux;
-    // Every built-in sets the active and inactive meshes alike, so the
-    // whole view takes one look (Jason 2026-12-19).
+    // The drawing settings of a new view, at `lux`'s level.
+    let drawing = |lux: Lux| {
+        let mut settings = Settings::default();
+        crate::view::advanced_view::start_lighting(&mut settings.drawing);
+        lux.apply(&mut settings);
+        settings.drawing
+    };
+    // The active and inactive meshes draw alike, so the whole view takes
+    // one look (Jason 2026-12-19), but for Quality and Performance: their
+    // inactive meshes are Wireframe (Jason 2026-12-29).
     let style = |name: &str, style: Style, lux: Option<Lux>| {
         let group = Some(Group {
             style,
@@ -728,10 +821,17 @@ pub fn built_in() -> Vec<Preset> {
         });
         Preset {
             name: name.into(),
-            drawing: None,
+            drawing: Some(drawing(lux.unwrap_or(Lux::Simple))),
             active: group,
-            inactive: group,
+            inactive: group.map(|g| match lux {
+                Some(_) => Group {
+                    style: Style::Wireframe,
+                    ..g
+                },
+                None => g,
+            }),
             lux,
+            built_in: true,
         }
     };
     vec![
@@ -739,25 +839,21 @@ pub fn built_in() -> Vec<Preset> {
         style("Vertex Map", Style::VertexMap, None),
         style("Matcap", Style::Reflection, None),
         style("Random", Style::Random, None),
-        style("Hidden Line", Style::HiddenLine, None).with_overlay(Overlay::Colored),
+        style("Hidden Line", Style::HiddenLine, None)
+            .with_overlay(Overlay::Colored)
+            .with_wire_opacity(HIDDEN_LINE_WIRE_OPACITY),
         style(QUALITY, Style::Advanced, Some(Lux::Lux)),
         // Lux at its Simple level.
         style(PERFORMANCE, Style::Advanced, Some(Lux::Simple)),
     ]
 }
 
-/// A preset applied to a view, and the settings it replaced.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Applied {
-    pub name: String,
-    pub before: Settings,
-}
-
 /// One view's display state.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ViewDisplay {
     pub settings: Settings,
-    pub applied: Option<Applied>,
+    /// The preset picked last (preset_switch.rs).
+    pub applied: Option<super::preset_switch::Applied>,
 }
 impl ViewDisplay {
     /// The view header's Display button text: the active meshes' style.
@@ -772,7 +868,7 @@ impl ViewDisplay {
             Some(s.active)
         } else if s.drawing.inactive_invisible {
             None
-        } else if s.drawing.inactive_same_as_active {
+        } else if s.one_look() {
             Some(s.active)
         } else {
             Some(s.inactive)
@@ -789,7 +885,7 @@ impl ViewDisplay {
             .wire_color
             .map(|[r, g, b]| eframe::egui::Color32::from_rgb(r, g, b))
             .or_else(|| {
-                (!active && !self.settings.drawing.inactive_same_as_active)
+                (!active && !self.settings.one_look())
                     .then(crate::theme::viewport::inactive_wireframe)
             })
             // VS-1: over a filled style the plain wire is the theme's
@@ -859,53 +955,6 @@ impl ViewDisplay {
             self.settings.active.style = style;
         }
     }
-
-    /// Choose a preset: apply it, or, when it is the one already applied,
-    /// take it off and restore the settings from before it.
-    pub fn choose(&mut self, preset: &Preset) {
-        if let Some(applied) = self.applied.take() {
-            if applied.name == preset.name {
-                self.settings = applied.before;
-                return;
-            }
-            // Switching presets: the restore point stays the settings from
-            // before the first one.
-            self.applied = Some(applied);
-        }
-        let before = self.applied.as_ref().map_or(self.settings, |a| a.before);
-        self.settings = preset.apply_to(self.settings);
-        self.applied = Some(Applied {
-            name: preset.name.clone(),
-            before,
-        });
-    }
-
-    /// Apply `preset` without the second-pick restore of `choose`: what a
-    /// pie slot or key that names a preset does (`Viewport Preset`).
-    pub fn apply(&mut self, preset: &Preset) {
-        let before = self.applied.as_ref().map_or(self.settings, |a| a.before);
-        self.settings = preset.apply_to(self.settings);
-        self.applied = Some(Applied {
-            name: preset.name.clone(),
-            before,
-        });
-    }
-
-    /// Whether the applied preset's settings have changed since (the
-    /// menu's asterisk). False when no preset is applied or it is gone.
-    pub fn modified(&self, presets: &[Preset]) -> bool {
-        self.applied.as_ref().is_some_and(|a| {
-            presets
-                .iter()
-                .find(|p| p.name == a.name)
-                .is_some_and(|p| !p.matches(&self.settings))
-        })
-    }
-
-    /// The name the menu checks.
-    pub fn applied_name(&self) -> Option<&str> {
-        self.applied.as_ref().map(|a| a.name.as_str())
-    }
 }
 
 /// Which groups Save Viewport Preset includes.
@@ -956,6 +1005,7 @@ impl Presets {
             active: include.active.then_some(settings.active),
             inactive: include.inactive.then_some(settings.inactive),
             lux: None,
+            built_in: false,
         };
         match self.user.iter_mut().find(|p| p.name == name) {
             Some(existing) => *existing = preset,
@@ -1223,32 +1273,6 @@ mod tests {
         d.settings.drawing.show_vertices = ShowVertices::Never;
         d.settings.drawing.show_verts = true;
         assert_eq!(draws(&d), [true; 4]);
-    }
-
-    #[test]
-    fn preset_apply_modified_revert() {
-        let presets = built_in();
-        let solid = presets.iter().find(|p| p.name == "Matcap").unwrap();
-        let wire = presets.iter().find(|p| p.name == "Wireframe").unwrap();
-        let mut d = ViewDisplay::default();
-        d.settings.active.style = Style::Gooch;
-        let original = d.settings;
-        d.choose(solid);
-        assert_eq!(d.applied_name(), Some("Matcap"));
-        assert_eq!(d.settings.active.style, Style::Reflection);
-        assert!(!d.modified(&presets));
-        d.settings.active.opacity = 50;
-        assert!(d.modified(&presets));
-        // A setting the preset doesn't hold isn't a modification.
-        d.settings.active.opacity = Group::default().opacity;
-        d.settings.drawing.grid = false;
-        assert!(!d.modified(&presets));
-        // Switching keeps the first restore point.
-        d.choose(wire);
-        assert_eq!(d.applied_name(), Some("Wireframe"));
-        d.choose(wire);
-        assert_eq!(d.applied, None);
-        assert_eq!(d.settings, original);
     }
 
     #[test]

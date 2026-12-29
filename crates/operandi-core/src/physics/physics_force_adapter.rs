@@ -28,12 +28,14 @@ pub(crate) fn add_forces_and_goals(
         .map(|b| b.id.0)
         .collect();
     // What forces may push: dynamic bodies, particle systems, cloth,
-    // Material Bodies, liquid and smoke (each solver applies them).
+    // Material Bodies, liquid, whitewater and smoke (each solver applies
+    // them).
     let mut pushed = dynamic.clone();
     pushed.extend(out.setup.particles.iter().map(|p| p.id.0));
     pushed.extend(out.setup.cloths.iter().map(|c| c.id.0));
     pushed.extend(out.setup.mpms.iter().map(|m| m.id.0));
     pushed.extend(out.setup.flips.iter().map(|f| f.id.0));
+    pushed.extend(out.setup.whitewaters.iter().map(|w| w.id.0));
     pushed.extend(out.setup.smokes.iter().map(|s| s.id.0));
     if pushed.is_empty() {
         return Ok(());
@@ -48,10 +50,17 @@ pub(crate) fn add_forces_and_goals(
         let Some(f) = item.physics_force() else {
             continue;
         };
-        if !f.enabled {
+        // Water forces float bodies (physics_water_adapter.rs).
+        if !f.enabled || f.kind == ForceType::Water {
             continue;
         }
-        match force_desc(start, item, f, (&pushed, &replicas), &out.setup.smokes) {
+        match force_desc(
+            start,
+            item,
+            f,
+            (&pushed, &replicas),
+            (&out.setup.smokes, &out.setup.flips),
+        ) {
             Ok(Some(desc)) => {
                 out.setup.forces.push(desc);
                 animated.push(item.id);
@@ -105,13 +114,13 @@ pub(crate) fn add_forces_and_goals(
 
 /// The crate's force for one item; `None` when it reaches none of this
 /// solver's dynamic bodies and particle systems (`pushed`). A Smoke Flow
-/// force reads one of the solver's `smokes`.
+/// force reads one of the solver's smoke domains or liquids.
 fn force_desc(
     scene: &Scene,
     item: &Item,
     f: &PhysicsForce,
     (pushed, replicas): (&BTreeSet<u64>, &BTreeMap<u64, Vec<u64>>),
-    smokes: &[op::SmokeDesc],
+    smokes: Simulated,
 ) -> Result<Option<op::ForceDesc>> {
     let bodies = if f.bodies.is_empty() {
         None
@@ -179,22 +188,33 @@ fn surface(
     })
 }
 
-/// A Smoke Flow force's kind: the Smoke Domain it reads, which must be
-/// one this solver simulates.
-fn flow(scene: &Scene, f: &PhysicsForce, smokes: &[op::SmokeDesc]) -> Result<op::ForceKind> {
+/// A Smoke Flow force's kind: the Smoke Domain whose air it reads, or the
+/// liquid whose flow it reads (liquid_field.rs), which must be one this
+/// solver simulates.
+fn flow(scene: &Scene, f: &PhysicsForce, (smokes, flips): Simulated) -> Result<op::ForceKind> {
     let id = f
         .domain
-        .ok_or("a Smoke Flow force needs a Smoke Domain in Flow Domain")?;
+        .ok_or("a Flow force needs a Smoke Domain or a liquid in Flow Source")?;
     let name = scene
         .item(id)
         .map_or("its Smoke Domain", |i| i.name.as_str());
-    if !smokes.iter().any(|s| s.id.0 == id) {
-        return Err(format!("{name} isn't a Smoke Domain this solver simulates"));
+    if smokes.iter().any(|s| s.id.0 == id) {
+        return Ok(op::ForceKind::Flow {
+            domain: op::SmokeId(id),
+        });
     }
-    Ok(op::ForceKind::Flow {
-        domain: op::SmokeId(id),
-    })
+    if flips.iter().any(|l| l.id.0 == id) {
+        return Ok(op::ForceKind::LiquidFlow {
+            liquid: op::FlipId(id),
+        });
+    }
+    Err(format!(
+        "{name} isn't a Smoke Domain this solver simulates, nor a liquid"
+    ))
 }
+
+/// The smoke domains and liquids of the solver a force reads.
+type Simulated<'a> = (&'a [op::SmokeDesc], &'a [op::FlipDesc]);
 
 /// An item's world scale, turn and place; a force item may be flat.
 pub(crate) fn frame_parts(scene: &Scene, id: u64) -> Result<(DVec3, DQuat, DVec3)> {
@@ -210,7 +230,7 @@ pub(crate) fn frame_parts(scene: &Scene, id: u64) -> Result<(DVec3, DQuat, DVec3
     Ok((scale.abs(), rotation, position))
 }
 
-fn kind(scene: &Scene, f: &PhysicsForce, smokes: &[op::SmokeDesc]) -> Result<op::ForceKind> {
+fn kind(scene: &Scene, f: &PhysicsForce, smokes: Simulated) -> Result<op::ForceKind> {
     Ok(match f.kind {
         ForceType::Directional => op::ForceKind::Directional,
         ForceType::Wind => op::ForceKind::Wind {
@@ -236,6 +256,7 @@ fn kind(scene: &Scene, f: &PhysicsForce, smokes: &[op::SmokeDesc]) -> Result<op:
             softening: f.softening as f32,
         },
         ForceType::Flow => flow(scene, f, smokes)?,
+        ForceType::Water => return Err("a Water force floats bodies; it isn't a push".into()),
     })
 }
 

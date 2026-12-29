@@ -38,6 +38,7 @@ mod lasso_partial_key_tests;
 #[cfg(test)]
 pub(crate) mod look_around_tests;
 pub(crate) mod menu_chord_text;
+pub(crate) mod mode_pointer;
 #[cfg(test)]
 pub(crate) mod mouse_rule_tests;
 pub(crate) mod native;
@@ -52,6 +53,7 @@ pub(crate) mod parity_keys;
 pub(crate) mod pen_feed;
 #[cfg(target_os = "linux")]
 pub(crate) mod pen_x11;
+pub(crate) mod pointer_art;
 #[cfg(test)]
 mod real_key_sweep_tests;
 pub(crate) mod reference_keymap;
@@ -66,7 +68,11 @@ pub(crate) mod space_hold;
 mod space_hold_tests;
 pub(crate) mod space_mode_keys;
 pub(crate) mod space_mouse;
+pub(crate) mod space_tap;
+#[cfg(test)]
+mod space_tap_tests;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) mod tablet;
 #[cfg(test)]
 pub(crate) mod tool_keys_tests;
+pub(crate) mod window_menu_key;

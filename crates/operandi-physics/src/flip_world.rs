@@ -47,6 +47,7 @@ use crate::flip_apic::{affine_at, to_grid_affine};
 use crate::flip_band::{BandStep, merge, unpack, update_band};
 use crate::flip_cloth::{ClothSheet, ClothWalls};
 use crate::flip_curvature::curvature;
+use crate::flip_density::CellMatter;
 use crate::flip_grid::{
     Faces, Transfer, cell_of, centre_velocities, extrapolate, grid_point, liquid_cells,
     liquid_faces, to_grid, velocity_at,
@@ -54,8 +55,8 @@ use crate::flip_grid::{
 use crate::flip_islands::{boxes, members, rejoin};
 use crate::flip_level::{SolidFaces, liquid_level_on, node_distances, room_in, solid_faces_from};
 use crate::flip_pressure::{
-    LiquidBoundary, enforce_shut, face_impulse, liquid_outflow, particle_counts, project_liquid,
-    volume_targets, with_solid_neighbours,
+    LiquidBoundary, enforce_shut, face_impulse, hold_deep_fill, liquid_outflow, particle_counts,
+    project_liquid, volume_targets, with_solid_neighbours,
 };
 use crate::flip_reseed::{ReseedTime, reseed};
 use crate::flip_seed::{PlacedCollider, StepTime, emit, fill};
@@ -79,6 +80,8 @@ use crate::values::Values;
 
 #[path = "flip_couple.rs"]
 mod couple;
+#[path = "flip_lift.rs"]
+pub(crate) mod lift;
 use crate::carry::Afloat;
 use crate::mpm_world::couple as carry;
 use crate::mpm_world::{Mover, Pushed};
@@ -177,6 +180,9 @@ pub(crate) struct FlipWorld {
     /// Sand, snow and the other materials the liquid meets
     /// (`flip_matter.rs`), as they are after their step this frame.
     matter: crate::flip_matter::Matter,
+    /// Per liquid, the push ahead the rigid solver was given for the
+    /// frame being stepped (`flip_lift.rs`), which its pressure gives less.
+    lifts: std::sync::Mutex<Vec<(crate::FlipId, lift::Lift)>>,
 }
 
 /// What a liquid without given values reads.
@@ -257,6 +263,7 @@ impl FlipWorld {
             sheets: ClothSheet::of(&setup.cloths),
             cloths: Vec::new(),
             cloth_push: Default::default(),
+            lifts: Default::default(),
             matter: crate::flip_matter::Matter::of(&setup.mpms),
         }))
     }
@@ -365,6 +372,14 @@ impl FlipWorld {
         // The next liquid meets the bodies where this one left them.
         let mut now = std::borrow::Cow::Borrowed(now);
         for (n, (run, particles)) in self.runs.iter().zip(state.iter_mut()).enumerate() {
+            if taken
+                .get(n)
+                .is_some_and(|(ids, v)| crate::flip_sleep::asleep_in(ids.len(), v))
+            {
+                // Asleep and untouched (`wake_touched`): held still.
+                crate::flip_sleep::hold(particles);
+                continue;
+            }
             let mut afloat = self.carry(run, particles, (before, &now), &movers);
             let values = (taken.get(n)).map(|(ids, v)| StepValues::new(ids, v, &run.desc.values));
             self.step_run(
@@ -384,6 +399,22 @@ impl FlipWorld {
             }
         }
         pushes
+    }
+
+    /// Before the frame's step (flip_sleep.rs), with the particles'
+    /// values still on them: an asleep liquid that a moving body touches
+    /// where the frame ends wakes, and so does one a rule woke part of.
+    /// One still asleep then sleeps through the step.
+    pub fn wake_touched(&self, state: &mut [FlipFrame], (before, now): (&FrameState, &FrameState)) {
+        for (run, particles) in self.runs.iter().zip(state.iter_mut()) {
+            let touched = crate::flip_sleep::asleep(particles) && {
+                let placed = self.placed(run.d.dx, before, now, 1.0);
+                crate::flip_sleep::touched(particles, &placed, run.d.dx)
+            };
+            if touched || !crate::flip_sleep::asleep(particles) {
+                crate::flip_sleep::wake(particles);
+            }
+        }
     }
 
     /// Puts what each liquid takes in this frame (flip_take.rs, in the
@@ -466,6 +497,18 @@ impl FlipWorld {
     }
 
     /// Whether any liquid pushes bodies.
+    /// The push ahead the rigid solver gives bodies in the liquid `id`
+    /// through this frame (`flip_lift.rs`).
+    fn lifts_for(&self, id: crate::FlipId) -> Vec<lift::Lift> {
+        let Ok(lifts) = self.lifts.lock() else {
+            return Vec::new();
+        };
+        (lifts.iter())
+            .filter(|(f, _)| *f == id)
+            .map(|(_, l)| *l)
+            .collect()
+    }
+
     pub fn pushes_bodies(&self) -> bool {
         (self.runs.iter()).any(|r| r.desc.push_bodies && r.desc.collide)
     }
@@ -738,19 +781,21 @@ impl FlipWorld {
                 field.iter_mut().for_each(|v| *v += dv);
             }
         }
+        // Where particles carry their own density or viscosity.
+        let matter = CellMatter::of(d, particles, m.values, &run.desc);
         if !self.forces.is_empty() {
-            self.add_field_forces(run, particles, &mut vel, &liquid, m);
+            self.add_field_forces(run, (particles, &matter), &mut vel, &liquid, m);
         }
         let mut viscous = None;
-        if run.desc.viscosity > 0.0 {
+        if let Some((nu, scale)) = matter.viscous(&run.desc) {
             let grid = ViscousGrid {
                 d,
                 liquid: &liquid,
                 solids,
                 closed: run.desc.closed_walls,
                 no_slip: run.desc.no_slip,
+                scale: scale.as_ref(),
             };
-            let nu = run.desc.viscosity / run.desc.density;
             viscous = Some(apply_viscosity(&grid, &mut vel, nu, m.h).solved);
         }
         let deep = interior.as_ref().map(|i| i.liquid.as_slice());
@@ -764,7 +809,7 @@ impl FlipWorld {
             (&liquid, deep),
             (solids, &bulk.solid, &thin),
             (&mut placed, afloat),
-            (m.h, card.as_ref(), m.walls),
+            (m.h, card.as_ref(), m.walls, &matter),
         );
         if !run.desc.sources.is_empty() {
             hold_sources(&run.desc, d, m.frame, &mut vel);
@@ -875,7 +920,12 @@ impl FlipWorld {
         (liquid, deep): (&[bool], Option<&[bool]>),
         (solids, bulk, thin): (&Solids, &[bool], &ThinWalls),
         (placed, afloat): (&mut [PlacedCollider], &mut Afloat),
-        (h, card, walls): (f32, crate::flip_level::LevelCard, Option<&ClothWalls>),
+        (h, card, walls, matter): (
+            f32,
+            crate::flip_level::LevelCard,
+            Option<&ClothWalls>,
+            &CellMatter,
+        ),
     ) -> (SolidFaces, Vec<bool>, Vec<f64>) {
         let d = &run.d;
         let desc = &run.desc;
@@ -908,7 +958,6 @@ impl FlipWorld {
         );
         thin.shut(d, placed, &mut faces);
         let shut = walls.map(|w| w.shut(d, &mut faces));
-        let floaters = couple::floaters(d, afloat, &faces, placed);
         let mut targets = volume_targets(
             d,
             desc,
@@ -917,8 +966,19 @@ impl FlipWorld {
             |c| room_in(d, &nodes, c),
             h,
         );
+        let films = couple::film_faces(
+            d,
+            afloat,
+            placed,
+            (&solids.solid, desc.closed_walls),
+            &faces,
+        );
+        let floaters = couple::floaters(d, afloat, (&faces, &films), placed, &mut targets);
         if desc.narrow_band > 0 {
             hold_band_volume(d, particles, &level.liquid, h, &mut targets);
+        } else {
+            let cells = (&level.liquid[..], &solids.solid[..]);
+            hold_deep_fill(d, desc, &count, cells, h, &mut targets);
         }
         let surface = (desc.surface_tension > 0.0).then(|| {
             let scale = desc.surface_tension * h / desc.density;
@@ -927,6 +987,7 @@ impl FlipWorld {
                 .map(|k| k * scale)
                 .collect::<Vec<f32>>()
         });
+        let lightness = matter.lightness(d, &level.liquid, desc.density);
         let boundary = LiquidBoundary {
             liquid: &unknown,
             phi: &phi,
@@ -939,6 +1000,7 @@ impl FlipWorld {
             card: if walls.is_some() { None } else { self.card() },
             keep: shut.as_ref().is_some_and(|s| !s.is_empty()),
             density: f64::from(desc.density),
+            lightness: lightness.as_ref(),
         };
         let done = project_liquid(
             d,
@@ -971,6 +1033,8 @@ impl FlipWorld {
             closed: desc.closed_walls,
             fall: vector(run.gravity) * h,
             density: f64::from(desc.density),
+            films: &films,
+            lifts: &self.lifts_for(desc.id),
         };
         couple::take_pressure(d, afloat, &wet, (&mut faces, placed), h);
         enforce_shut(vel, &faces.open, &faces.velocity);
@@ -1022,7 +1086,7 @@ impl FlipWorld {
     fn add_field_forces(
         &self,
         run: &FlipRun,
-        particles: &FlipFrame,
+        (particles, matter): (&FlipFrame, &CellMatter),
         vel: &mut Faces,
         liquid: &[bool],
         m: &Moment,
@@ -1049,7 +1113,10 @@ impl FlipWorld {
                         rotation: IDENTITY_QUAT,
                         linear: centres[c],
                         angular: [0.0; 3],
-                        mass,
+                        mass: matter
+                            .density
+                            .as_ref()
+                            .map_or(mass, |rho| mass * rho[c] / run.desc.density),
                     });
                 }
             }

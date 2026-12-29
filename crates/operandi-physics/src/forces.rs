@@ -78,6 +78,15 @@ pub enum ForceKind {
     /// read it where they are each substep; a body reads it once a frame,
     /// around it (PHYS-Q50, our own design).
     Flow { domain: SmokeId },
+    /// Liquid moving as a liquid moves where the element is
+    /// (liquid_field.rs): it pulls the element's velocity towards the
+    /// liquid's, as Flow does with smoke, so bubbles, flotsam and foam
+    /// ride the liquid. Outside the liquid it does nothing. Every solver
+    /// but the liquid steps before it, so this is the liquid of the frame
+    /// before. Particles, cloth points and material points read it each
+    /// substep; bodies, which the liquid pushes itself, don't
+    /// (PHYS-Q50, our own design, *provisional*).
+    LiquidFlow { liquid: crate::flip::FlipId },
 }
 
 /// How a falloff's weight drops from 1 at its centre to 0 at its edge
@@ -221,15 +230,21 @@ pub(crate) struct Probe {
 pub(crate) struct Push {
     pub linear: Vec3,
     pub angular: Vec3,
+    /// An angular impulse, N·m·s, that the solver turns with the body's
+    /// inertia (`HookPush::torque`); only step hooks give one.
+    pub torque: Vec3,
 }
 
 impl Push {
     pub fn is_zero(&self) -> bool {
-        self.linear == [0.0; 3] && self.angular == [0.0; 3]
+        self.linear == [0.0; 3] && self.angular == [0.0; 3] && self.torque == [0.0; 3]
     }
     /// The acceleration it stands for, for waking a sleeping body.
     pub fn strength(&self, h: f32) -> f32 {
-        (length(self.linear).max(length(self.angular))) / h
+        (length(self.linear)
+            .max(length(self.angular))
+            .max(length(self.torque)))
+            / h
     }
 }
 
@@ -334,11 +349,24 @@ impl ForceField {
         })
     }
 
-    /// Whether a force reads the smoke (so its points stay off the
-    /// graphics card, which doesn't).
+    /// Whether a force reads the smoke or a liquid (so its points stay
+    /// off the graphics card, which reads neither).
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
     pub fn reads_smoke(&self) -> bool {
-        self.flows().next().is_some()
+        self.flows().next().is_some() || !self.liquid_flows().is_empty()
+    }
+
+    /// The liquids Liquid Flow forces read, each once.
+    pub fn liquid_flows(&self) -> Vec<crate::flip::FlipId> {
+        let mut ids = Vec::new();
+        for f in &self.forces {
+            if let ForceKind::LiquidFlow { liquid } = f.kind
+                && !ids.contains(&liquid)
+            {
+                ids.push(liquid);
+            }
+        }
+        ids
     }
 
     /// The air Flow forces push bodies with in the next frame: per force
@@ -360,8 +388,8 @@ impl ForceField {
         self.forces.is_empty() && self.goals.is_empty() && self.hook.is_none()
     }
 
-    /// Whether any force pushes the body (or particle system) `id`.
-    #[cfg(feature = "gpu")]
+    /// Whether any force pushes the body (or particle system, or
+    /// whitewater) `id`.
     pub fn reaches(&self, id: BodyId) -> bool {
         self.forces
             .iter()
@@ -377,7 +405,7 @@ impl ForceField {
     pub fn pushes(&self, probes: &[Probe], frame: i32, t: f32, h: f32) -> Vec<Push> {
         let values = self.body_values_of(probes);
         let air = (values.as_ref(), Air::Bodies);
-        let mut pushes = self.force_pushes(probes, air, frame, t, h, true);
+        let mut pushes = self.force_pushes(probes, air, frame, t, (h, true, false));
         if let Some(hook) = &self.hook {
             add_hook_pushes(hook.as_ref(), probes, &mut pushes, frame, t, h);
         }
@@ -396,7 +424,61 @@ impl ForceField {
         t: f32,
         h: f32,
     ) -> Vec<Push> {
-        self.force_pushes(probes, (values, Air::Points(air)), frame, t, h, false)
+        self.force_pushes(
+            probes,
+            (values, Air::Points(air)),
+            frame,
+            t,
+            (h, false, false),
+        )
+    }
+
+    /// The same for a sheet's points; with `aero` (its triangles feel the
+    /// air) the Wind forces don't pull them: they move the air instead
+    /// ([`Self::wind_air`]), which the sheet's drag reads.
+    pub fn pushes_on_sheet(
+        &self,
+        probes: &[Probe],
+        (values, air): (Option<&Values>, &Fields),
+        frame: i32,
+        t: f32,
+        (h, aero): (f32, bool),
+    ) -> Vec<Push> {
+        self.force_pushes(
+            probes,
+            (values, Air::Points(air)),
+            frame,
+            t,
+            (h, false, aero),
+        )
+    }
+
+    /// The air's velocity that the Wind forces blow at each point (zero
+    /// where none reaches), for surfaces whose drag reads it.
+    pub(crate) fn wind_air(&self, id: BodyId, points: &[Vec3], frame: i32) -> Vec<Vec3> {
+        let winds: Vec<(&ForceDesc, Pose)> = (self.forces.iter())
+            .filter(|f| blows_air(f) && f.bodies.as_ref().is_none_or(|b| b.contains(&id)))
+            .map(|f| (f, at_frame(f, frame)))
+            .filter(|(_, (_, strength))| *strength > 0.0)
+            .map(|(f, (pose, _))| (f, pose))
+            .collect();
+        points
+            .iter()
+            .map(|&p| {
+                let mut air = [0.0; 3];
+                for (f, pose) in &winds {
+                    let ForceKind::Wind { speed } = f.kind else {
+                        continue;
+                    };
+                    let weight = f
+                        .falloff
+                        .map_or(1.0, |fo| falloff_weight(fo, to_local(*pose, p)));
+                    let axis = rotate(pose.rotation, [0.0, 1.0, 0.0]);
+                    add(&mut air, scale_v(axis, speed * weight.max(0.0)));
+                }
+                air
+            })
+            .collect()
     }
 
     /// Whether a force scales by a value (so its points stay off the
@@ -423,8 +505,7 @@ impl ForceField {
         (values, air): (Option<&Values>, Air),
         frame: i32,
         t: f32,
-        h: f32,
-        goals: bool,
+        (h, goals, by_air): (f32, bool, bool),
     ) -> Vec<Push> {
         let time = self.clock.elapsed(frame, t);
         let forces: Vec<(&ForceDesc, Pose, f32, Option<&TriMesh>)> = (self.forces.iter())
@@ -443,6 +524,9 @@ impl ForceField {
                     if desc.bodies.as_ref().is_some_and(|b| !b.contains(&p.id)) {
                         continue;
                     }
+                    if by_air && blows_air(desc) {
+                        continue;
+                    }
                     let share = match &desc.by_value {
                         None => 1.0,
                         Some(name) => values.map_or(0.0, |v| share_of(v.value(name, i))),
@@ -455,6 +539,9 @@ impl ForceField {
                             fields.flow(domain, p.com)
                         }
                         (ForceKind::Flow { .. }, Air::Bodies) => self.body_air_of(desc.id, p.id),
+                        (ForceKind::LiquidFlow { liquid }, Air::Points(fields)) => {
+                            fields.liquid_flow(liquid, p.com)
+                        }
                         _ => None,
                     };
                     let reach = Reach {
@@ -485,6 +572,13 @@ impl ForceField {
             .ok()
             .map(|i| &self.goals[i])
     }
+}
+
+/// Whether `f` is a wind that a sheet with air drag meets as moving air
+/// ([`ForceField::wind_air`]) rather than as a pull on its points. A wind
+/// scaled by a value keeps pulling: the air has no per-point share.
+fn blows_air(f: &ForceDesc) -> bool {
+    matches!(f.kind, ForceKind::Wind { .. }) && f.by_value.is_none()
 }
 
 /// Words a force takes on the graphics card (`cloth_gpu.wgsl`).
@@ -544,7 +638,9 @@ impl ForceField {
                     6
                 }
                 // The card has no surface meshes or smoke air.
-                ForceKind::Surface { .. } | ForceKind::Flow { .. } => return None,
+                ForceKind::Surface { .. }
+                | ForceKind::Flow { .. }
+                | ForceKind::LiquidFlow { .. } => return None,
             };
             let (region, curve, shape) = match desc.falloff {
                 None => (0, 0, [0.0; 3]),
@@ -618,6 +714,7 @@ fn add_hook_pushes(
             .linear
             .iter()
             .chain(&push.angular)
+            .chain(&push.torque)
             .all(|v| v.is_finite());
         let Ok(i) = probes.binary_search_by_key(&push.body, |p| p.id) else {
             continue;
@@ -625,6 +722,7 @@ fn add_hook_pushes(
         if finite {
             add(&mut pushes[i].linear, push.linear);
             add(&mut pushes[i].angular, push.angular);
+            add(&mut pushes[i].torque, push.torque);
         }
     }
 }
@@ -757,7 +855,7 @@ fn force_on(f: &ForceDesc, reach: Reach, strength: f32, p: &Probe, time: f32) ->
             }
             None => (none, none),
         },
-        ForceKind::Flow { .. } => match flow {
+        ForceKind::Flow { .. } | ForceKind::LiquidFlow { .. } => match flow {
             // Wind's pull, towards the smoke's air instead of a speed,
             // taken exactly over the substep: however strong, it brings
             // the element up to the air's speed and never past it.
@@ -816,7 +914,11 @@ fn goal_push(goal: &GoalDesc, frame: i32, t: f32, p: &Probe, h: f32) -> Push {
     } else {
         [0.0; 3]
     };
-    Push { linear, angular }
+    Push {
+        linear,
+        angular,
+        torque: [0.0; 3],
+    }
 }
 
 /// The goal pose part way (`t`) through the step to `frame`: positions
@@ -885,8 +987,8 @@ pub(crate) fn validate_force(f: &ForceDesc, known: impl Fn(BodyId) -> bool) -> R
                         && s.triangles.iter().flatten().all(|&i| (i as usize) < n)
                 })
         }
-        // Its domain is checked with the setup's smoke.
-        ForceKind::Flow { .. } => true,
+        // Its domain or liquid is checked with the setup's.
+        ForceKind::Flow { .. } | ForceKind::LiquidFlow { .. } => true,
     };
     if !numbers_ok {
         return bad("a setting is negative or not a number");

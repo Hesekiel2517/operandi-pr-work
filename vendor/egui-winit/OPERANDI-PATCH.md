@@ -28,7 +28,10 @@ module at the end of `src/lib.rs`):
   hands over its navigation pointers once (`set_images`) and asks for one
   each frame (`request`); eframe makes them from the event loop
   (`prepare`), and `set_cursor_icon` shows the one asked for instead of
-  egui's icon. egui's `CursorIcon` has no custom images.
+  egui's icon. egui's `CursorIcon` has no custom images. Since 2026-12-28 a
+  request names its window, so a floating window's frame doesn't use it up,
+  and may stand in for one egui icon only (`only_for`), so any other icon
+  asked for in the same frame wins (the selection mode pointers).
 
 - Option-typed symbols (2026-12-12): on layouts where `[` `]` `{` `}` `\` `|`
   need Option (Swiss-German Option+5/6), the key event drops Option when

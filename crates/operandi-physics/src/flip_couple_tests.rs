@@ -312,3 +312,118 @@ fn most_in_a_voxel(points: &[Vec3], lo: Vec3, dx: f32) -> usize {
     }
     count.into_values().max().unwrap_or(0)
 }
+
+/// The basin with boxes of these densities whose bottoms start at
+/// `bottom` (metres above the floor), run for `frames`.
+fn basin_from(densities: &[f32], bottom: f32, frames: i32) -> Simulation {
+    let hi = [0.3, 0.45, 0.2];
+    let mut d = FlipDesc::new(FlipId(50), BASIN_LO, hi, BASIN_DX);
+    d.fills.push(block_fill(BASIN_LO, [0.3, BASIN_DEPTH, 0.2]));
+    d.transfer = FlipTransfer::Apic;
+    d.push_bodies = true;
+    let boxes = (densities.iter().enumerate())
+        .map(|(n, &density)| {
+            let id = BodyId(BOX.0 + n as u64);
+            let at = [-0.21 + 0.14 * n as f32, bottom + BASIN_HALF, 0.0];
+            let mut b = body(id.0, BodyKind::Dynamic, at);
+            b.mass = MassSpec::Density(density);
+            let shape = ColliderShape::Box {
+                half_extents: [BASIN_HALF; 3],
+            };
+            (b, collider(id, shape))
+        })
+        .collect();
+    run(scene(boxes, d, frames), frames)
+}
+
+/// How high the film under a box lying on the floor may hold it, metres.
+const FLOOR_FILM: f32 = 1.0e-3;
+
+/// How deep box `n` of the basin is in the water at `frame`.
+fn basin_draft(sim: &Simulation, n: u64, frame: i32) -> f32 {
+    let state = sim.frame(frame).unwrap().state;
+    let b = state.body(BodyId(BOX.0 + n)).unwrap();
+    BASIN_DEPTH - (b.pose.position[1] - BASIN_HALF)
+}
+
+/// Boxes lighter than water lying on the floor of the basin come up and
+/// float. The rigid solver used to pull them down by their whole weight
+/// every frame and its floor held them; the liquid could lift a box off
+/// only by what its push beat that weight by within the frame, so from
+/// about 0.7 of water's density up a box never got far enough off the
+/// floor to stay off it.
+#[test]
+fn a_box_on_the_floor_lighter_than_water_comes_up() {
+    let densities = [700.0, 900.0];
+    let sim = basin_from(&densities, 0.0, 72);
+    for (n, density) in densities.iter().enumerate() {
+        let draft = 2.0 * BASIN_HALF * density / 1000.0;
+        let deep = basin_draft(&sim, n as u64, 72);
+        println!("{density}: {deep:.3} deep, Archimedes {draft:.3}");
+        assert!((deep - draft).abs() < 3.0 * BASIN_DX, "{density}: {deep}");
+    }
+}
+
+/// The same on AVBD.
+#[test]
+fn a_box_on_the_floor_lighter_than_water_comes_up_on_avbd() {
+    use_method(SolverMethod::Avbd);
+    let sim = basin_from(&[900.0], 0.0, 72);
+    let deep = basin_draft(&sim, 0, 72);
+    println!("900: {deep:.3} deep, Archimedes 0.090");
+    assert!((deep - 0.09).abs() < 3.0 * BASIN_DX, "{deep}");
+}
+
+/// Four boxes dropped in, the third of 900 kg/m³: it plunges to the
+/// floor, lands a little tipped and has to come up again. Tipped, only
+/// an edge of it touched the floor, and the film under the rest had the
+/// pressure of its voxels taken off twice: it stayed down.
+#[test]
+fn a_dropped_box_that_reaches_the_floor_comes_up_again() {
+    let densities = [300.0, 600.0, 900.0, 1200.0];
+    let sim = basin_from(&densities, BASIN_DEPTH + 0.05, 96);
+    let deep = basin_draft(&sim, 2, 96);
+    println!("900: {deep:.3} deep, Archimedes 0.090");
+    assert!((deep - 0.09).abs() < 3.0 * BASIN_DX, "{deep}");
+    // The heavy one stays down: on the floor, give or take the film
+    // under it (a tenth of a millimetre).
+    let heavy = basin_draft(&sim, 3, 96);
+    assert!(heavy > BASIN_DEPTH - FLOOR_FILM, "{heavy}");
+}
+
+/// The water's level: the median over its 1-voxel columns of the highest
+/// particle in each.
+fn water_level(points: &[Vec3], dx: f32) -> f32 {
+    let mut top = std::collections::HashMap::new();
+    for p in points {
+        let column = ((p[0] / dx).floor() as i32, (p[2] / dx).floor() as i32);
+        let t = top.entry(column).or_insert(f32::MIN);
+        *t = t.max(p[1]);
+    }
+    let mut tops: Vec<f32> = top.into_values().collect();
+    tops.sort_by(f32::total_cmp);
+    tops[tops.len() / 2]
+}
+
+/// Three ice cubes bobbing in the basin. Moving through the water they
+/// leave voxels with fewer particles behind, and the volume correction
+/// only ever pushed particles out of crowded voxels: the water swelled
+/// by a centimetre a second and the ice seemed to sink into it.
+#[test]
+fn bobbing_boxes_do_not_make_the_water_swell() {
+    let densities = [800.0, 800.0, 800.0];
+    let sim = basin(&densities, 96);
+    // 0.6 × 0.4 m of water, raised by the volume of the boxes under it.
+    // (The top particles sit a little below the fill's top: measure from
+    // where they start.)
+    let raised = 3.0 * (2.0 * BASIN_HALF).powi(3) * 0.8 / (0.6 * 0.4);
+    let expected = water_level(&liquid(&sim, 1).positions, BASIN_DX) + raised;
+    for frame in [48, 72, 96] {
+        let level = water_level(&liquid(&sim, frame).positions, BASIN_DX);
+        println!("frame {frame}: level {level:.4}, expected {expected:.4}");
+        assert!(
+            (level - expected).abs() < BASIN_DX,
+            "frame {frame}: {level}"
+        );
+    }
+}

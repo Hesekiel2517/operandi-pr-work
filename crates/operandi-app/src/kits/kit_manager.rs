@@ -458,7 +458,7 @@ impl Operandi {
     /// UIC-97/98: review the exact installed bytes and their declared access.
     fn ask_turn_on_worker(&mut self, id: &str, folder: &std::path::Path) {
         let title = "Turn On Kit";
-        self.kit_manager.ask = Some(match WorkerPackage::read(folder) {
+        self.kit_manager.ask = Some(match WorkerPackage::read_installed(folder) {
             Ok(package) => {
                 let mut message = turn_on_message(&package.manifest);
                 match operandi_kit_host::interaction_review(&package) {
@@ -610,7 +610,9 @@ impl Operandi {
                     if let Some(r) = &kit.reference {
                         rows.push(Row::message(&r.summary()));
                     }
-                    for (_, problem) in self.kits.problems.iter().filter(|(k, _)| *k == id) {
+                    let found = kit.problems.iter().filter(|_| !on);
+                    let loaded = self.kits.problems.iter().filter(|(k, _)| *k == id);
+                    for problem in found.chain(loaded.map(|(_, problem)| problem)) {
                         rows.push(Row::message(&format!("Problem: {problem}")));
                     }
                     // TODO: "Reset Import Options" per kit comes with the

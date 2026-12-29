@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.layout.zone, Preview, Render, Timeline ; template: concept ; since: 0.1.1 -->
+<!-- help-ids: operandi.layout.zone ; template: concept ; since: 0.1.1 -->
 # Viewport zones and the Windows pie
 
 Around the views are three **viewport zones**: the **Left Viewport**, the **Right Viewport** and the **Lower Viewport**. Each one opens and closes on its own and shows what you choose for it, such as the live Preview, the Mesh Stack or the Schematic. When a zone closes, the views get back exactly the room they had.
@@ -54,6 +54,8 @@ Every layout keeps its own zones: which are open and what each one shows. Switch
 ## Switch layouts
 
 The other five buttons of the pie are your first layouts, as in the **Layouts** pie, with the open one marked. Pick one to switch to it.
+
+In the **Animate** layout, **Alt+Space** opens the **Animate** pie instead. Pick **Layouts** in it, then the layout you want.
 
 ## Tap instead of hold
 

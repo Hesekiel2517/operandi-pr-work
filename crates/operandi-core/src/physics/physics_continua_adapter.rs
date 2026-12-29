@@ -246,6 +246,16 @@ fn mpm_desc(
     d.push_bodies = c.push_bodies;
     d.friction = c.friction as f32;
     d.values = crate::physics_values::to_physics(&c.values);
+    // The Melting rows say why a liquid or a Position Based body can't melt;
+    // its settings stay for when it can again.
+    let can_melt = c.kind.is_mpm_solid() && c.method == ContinuumMethod::Mls;
+    d.melting = c.melting.filter(|_| can_melt).map(|m| op::MpmMelting {
+        melting_point: m.melting_point as f32,
+        softening: m.softening as f32,
+        viscosity: m.viscosity as f32,
+        heat_exchange: m.heat_exchange as f32,
+        conduction: m.conduction as f32,
+    });
     d.solver = match c.method {
         ContinuumMethod::Mls => op::MpmSolver::Mls,
         ContinuumMethod::PositionBased => op::MpmSolver::PositionBased {
@@ -402,7 +412,8 @@ mod tests {
     #[test]
     fn a_body_without_fine_settings_keeps_its_material() {
         for kind in ContinuumKind::ALL {
-            // Saved before new snow started softer (`NEW_SNOW_HARDENING`).
+            // Saved before new snow wrote its hardening
+            // (`NEW_SNOW_HARDENING`).
             let c = ContinuumSettings {
                 hardening: None,
                 ..ContinuumSettings::of(kind)
@@ -426,10 +437,22 @@ mod tests {
         }
     }
 
-    /// New snow hardens less than snow saved without a hardening, which
+    /// The core's melting defaults are the solver's.
+    #[test]
+    fn melting_defaults_are_the_solvers() {
+        let core = crate::physics_continua::ContinuumMelting::default();
+        let solver = op::MpmMelting::default();
+        assert_eq!(core.melting_point as f32, solver.melting_point);
+        assert_eq!(core.softening as f32, solver.softening);
+        assert_eq!(core.viscosity as f32, solver.viscosity);
+        assert_eq!(core.heat_exchange as f32, solver.heat_exchange);
+        assert_eq!(core.conduction as f32, solver.conduction);
+    }
+
+    /// New snow gets `NEW_SNOW_HARDENING`; snow saved without a hardening
     /// keeps the reference value.
     #[test]
-    fn new_snow_hardens_less_than_saved_snow() {
+    fn new_snow_takes_the_new_snow_hardening() {
         let new = mpm_material(&ContinuumSettings::of(ContinuumKind::Snow));
         let saved = mpm_material(&ContinuumSettings {
             kind: ContinuumKind::Snow,

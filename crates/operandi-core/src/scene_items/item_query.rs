@@ -13,7 +13,7 @@ pub fn run(
 }
 
 /// Every word [`kind`] gives.
-pub const KINDS: [&str; 15] = [
+pub const KINDS: [&str; 16] = [
     "backdrop",
     "camera",
     "environment",
@@ -26,6 +26,7 @@ pub const KINDS: [&str; 15] = [
     "mesh",
     "push_apart",
     "replicator",
+    "section_cut",
     "splats",
     "texture_locator",
     "volume",
@@ -59,6 +60,8 @@ pub fn kind(i: &crate::Item) -> &'static str {
         "push_apart"
     } else if i.volume.is_some() {
         "volume"
+    } else if i.section_cut.is_some() {
+        "section_cut"
     } else if i.splats.is_some() {
         "splats"
     } else if i.texture.is_some() {

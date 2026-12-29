@@ -18,6 +18,9 @@ pub mod physics_cloth;
 pub mod physics_cloth_adapter;
 pub mod physics_cloth_channels;
 pub mod physics_cloth_commands;
+pub(crate) mod physics_cloth_copy;
+#[cfg(feature = "physics")]
+pub(crate) mod physics_cloth_surface;
 pub mod physics_commands;
 pub mod physics_constraint_axes;
 pub mod physics_constraint_axis_channels;
@@ -32,6 +35,7 @@ pub mod physics_continua;
 #[cfg(feature = "physics")]
 pub mod physics_continua_adapter;
 pub mod physics_continua_commands;
+pub mod physics_continua_melting;
 pub mod physics_continua_presets;
 pub mod physics_continuum_channels;
 pub mod physics_emitter_channels;
@@ -43,7 +47,10 @@ pub mod physics_force_adapter;
 pub mod physics_force_commands;
 pub mod physics_forces;
 pub mod physics_items;
+pub(crate) mod physics_links;
 pub mod physics_motion;
+#[cfg(feature = "physics")]
+pub mod physics_ocean;
 pub mod physics_pace;
 #[cfg(feature = "physics")]
 pub mod physics_particle_adapter;
@@ -51,6 +58,7 @@ pub mod physics_particle_commands;
 pub mod physics_particles;
 pub mod physics_particles_channels;
 pub mod physics_point_values;
+pub mod physics_points_commands;
 #[cfg(feature = "physics")]
 pub mod physics_replica_adapter;
 #[cfg(feature = "physics")]
@@ -85,6 +93,7 @@ pub mod physics_smoke_commands;
 pub mod physics_smoke_output;
 pub mod physics_solver_uses;
 pub mod physics_start_size;
+pub mod physics_strands;
 pub mod physics_surface;
 pub mod physics_surface_cache;
 pub mod physics_surface_channels;
@@ -96,6 +105,8 @@ pub(crate) mod physics_surface_near;
 pub(crate) mod physics_surface_nets;
 pub(crate) mod physics_surface_values;
 pub mod physics_values;
+#[cfg(feature = "physics")]
+pub(crate) mod physics_water_adapter;
 pub mod physics_whitewater;
 #[cfg(feature = "physics")]
 pub(crate) mod physics_whitewater_adapter;

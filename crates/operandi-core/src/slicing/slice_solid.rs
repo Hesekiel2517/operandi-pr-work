@@ -232,6 +232,7 @@ fn join(mut a: Mesh, b: Mesh) -> Result<Mesh> {
     let gathered = Gathered {
         target: input(0..first, 0),
         drivers: vec![input(first..a.faces.len(), points)],
+        aside: Vec::new(),
         combined: a,
         to_world: DMat4::IDENTITY,
     };

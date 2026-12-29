@@ -11,7 +11,7 @@ locators, groups) as a tree, with children under their parents. It is the
 
 | Part | What it does |
 |---|---|
-| **Add Item ▾** | Adds a new item; the arrow lists every kind (mesh, camera, light, locator, group, Instancer and more). |
+| **Add Item ▾** | Adds a new item; the arrow lists every kind (mesh, camera, light, locator, group, Instancer and more). It goes beside the selected item, under the same parent: just above a child, or just below a top-level item and its children. With several selected, the one you picked first counts. |
 | **Select**, **Filter**, **Sel** | Select items by type, show only some kinds of item, and show only the selected items. |
 | **Notes**, **F** | Show the items' notes column; **F** is a filter field to find items by name. |
 | Eye column | Click to hide or show an item. Drag down the column to change several. A red box in place of the eye marks a mesh unloaded from graphics memory (it still renders). |
@@ -26,7 +26,8 @@ a mesh instance. A gear on the cube means the mesh has operations.
 Look for the green four-handle icon to find an effector you can move.
 An ordinary locator has three colored axes. Violet marks an **Instancer**,
 **Curve Generator**, **Stitch Generator**, **Surface Generator** or
-**Push Apart**. A muscle
+**Push Apart**. **Array Generator**, **Point Transform** and **Point
+Shade** show placeholder icons for now. A muscle
 is coral. Lights have warm details and a different shape for each type.
 
 Selecting an item highlights its name and row. Its icon keeps its color.
@@ -63,6 +64,10 @@ stays green. Right-click another camera and choose
   hide or show a run of items; hold the pointer near or past the top or
   bottom of the list and it scrolls, so the drag can reach rows that were
   out of sight.
+- **Edit a hidden mesh**: select it and switch to **Vertices**, **Edges**,
+  **Polygons** or **Materials** mode. It shows while it's selected there,
+  and its eye stays off. In **Items** mode it is hidden again. The **Cube**
+  tool and **Pen** can add to it too.
 - **Free graphics memory** by right-clicking a mesh and choosing
   **Show as Bounding Box**, or by middle-clicking its open eye. A red box
   replaces the eye of the unloaded mesh. To restore it, right-click and choose
@@ -70,7 +75,7 @@ stays green. Right-click another camera and choose
   you right-click a selected mesh, the menu action applies to all
   selected meshes. The meshes still appear in renders and render
   previews. A manual unload stays in effect for that open scene until
-  you load the mesh again. See [Open a very big scene](../interface/window.md#open-a-very-big-scene).
+  you load the mesh again. See [Big scenes](../interface/big-scenes.md).
 - **Choose the item to transform about**: in **Items** mode, click the
   cross next to an item. It becomes the transform target and the handle
   of **Move**, **Rotate** or **Scale** jumps to it. The other selected

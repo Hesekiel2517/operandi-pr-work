@@ -282,11 +282,19 @@ pub trait OpDef: Send + Sync {
         None
     }
 
+    /// Whether a step's values were read by another version of this type
+    /// (its kit was updated while the scene is open), so they need reading
+    /// again before use.
+    fn outdated(&self, _values: &serde_json::Value) -> bool {
+        false
+    }
+
     /// The saved type id: what files store and `meshop.create` takes.
     fn id(&self) -> &str;
     fn label(&self) -> &str;
     /// The Add Operator folder under Mesh Operations (MO-17, AB §5),
-    /// subfolders split by `/`: `Polygon`, `Create/Primitives`.
+    /// subfolders split by a plain `/`: `Polygon`, `Create/Primitives`.
+    /// `Deformers` is a top folder of its own.
     fn folder(&self) -> &str;
     /// Whether the op has a Selection input (MO-13).
     fn takes_selection(&self) -> bool;
@@ -343,6 +351,10 @@ pub trait OpDef: Send + Sync {
     }
     /// The Properties form, in order. Every saved value has a field.
     fn fields(&self) -> &[Field];
+    /// Reserved values kept in files but refused as edits until implemented.
+    fn unsupported_fields(&self) -> &[&str] {
+        &[]
+    }
     /// Every value at its default (MO-40: the direct tool's defaults).
     fn defaults(&self) -> serde_json::Value;
     /// Values saved at `version`, checked and upgraded to this version, or
@@ -453,6 +465,8 @@ pub fn field_links(fields: &[Field], values: &serde_json::Value) -> Vec<u64> {
 pub trait TypedOp: Serialize + DeserializeOwned + Default + Send + Sync + 'static {
     /// Older versions remain readable through serde defaults and aliases.
     const VERSION: u32 = 1;
+    /// Reserved values that have no implemented effect.
+    const UNSUPPORTED_FIELDS: &'static [&'static str] = &[];
     fn validate(&self) -> Result<()> {
         Ok(())
     }
@@ -546,6 +560,9 @@ impl<T: TypedOp> OpDef for Typed<T> {
     }
     fn fields(&self) -> &[Field] {
         &self.fields
+    }
+    fn unsupported_fields(&self) -> &[&str] {
+        T::UNSUPPORTED_FIELDS
     }
     fn defaults(&self) -> serde_json::Value {
         serde_json::to_value(T::default()).unwrap_or(serde_json::Value::Null)
@@ -643,6 +660,9 @@ impl OpDef for WithElement {
     }
     fn fields(&self) -> &[Field] {
         self.inner.fields()
+    }
+    fn unsupported_fields(&self) -> &[&str] {
+        self.inner.unsupported_fields()
     }
     fn defaults(&self) -> serde_json::Value {
         self.inner.defaults()
@@ -767,6 +787,36 @@ pub(crate) fn register_replacing_legacy(
     table.retain(keep);
     table.extend(defs.iter().cloned());
     Ok(())
+}
+
+/// Makes `defs` the whole list of `kit`'s own op types: a known one is
+/// replaced where it stands, a new one goes last, and one that isn't in
+/// `defs` or `keep` any more goes. Another owner's type of the same id
+/// stays. Returns the problems.
+pub(crate) fn replace_kit_types(
+    kit: &str,
+    defs: Vec<Arc<dyn OpDef>>,
+    keep: &[String],
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut table = TABLE.write().unwrap_or_else(|e| e.into_inner());
+    table.retain(|old| {
+        old.legacy_kit() != Some(kit)
+            || defs.iter().any(|d| d.id() == old.id())
+            || keep.iter().any(|id| id == old.id())
+    });
+    for def in defs {
+        if let Err(e) = check_registration(def.as_ref()) {
+            problems.push(e);
+            continue;
+        }
+        match table.iter_mut().find(|old| old.id() == def.id()) {
+            Some(old) if old.legacy_kit() == Some(kit) => *old = def,
+            Some(_) => {}
+            None => table.push(def),
+        }
+    }
+    problems
 }
 
 pub(crate) fn unregister_batch(defs: &[Arc<dyn OpDef>]) {

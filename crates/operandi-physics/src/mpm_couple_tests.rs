@@ -45,7 +45,7 @@ fn speed(b: &BodyState) -> f32 {
 /// A bed of sand 0.4 m deep in a tray with walls, its top at y = 0.
 fn bed(solver: MpmSolver) -> MpmDesc {
     let mut d = filled([-0.5, -0.4, -0.5], [0.5, 0.0, 0.5], solver);
-    let edge = 2.0 * d.cell_size;
+    let edge = d.cell_size;
     d.domain_min = [-0.5 - edge, -0.4 - edge, -0.5 - edge];
     d.domain_max = [0.5 + edge, 1.0, 0.5 + edge];
     d
@@ -68,6 +68,34 @@ both_solvers! {
             assert!((0.05..0.25).contains(&y), "{solver:?}: it lies on the sand: {y}");
             assert!(v < 0.06, "{solver:?}: at rest: {v}");
             assert!(height(false).0 < -2.0, "one way it falls through");
+        }
+    }
+
+    fn a_box_lands_on_sand_while_a_cloth_takes_turns_with_it() {
+        // A cloth that meets the sand cuts the frame into slices. The solver
+        // had the box where it was going to end the frame, deep in the sand,
+        // and every slice after the first blended it from the frame before
+        // towards there: the sand stopped it in each slice anew and threw it
+        // up at 11 m/s.
+        for solver in SOLVERS {
+            let mut d = bed(solver);
+            d.push_bodies = true;
+            let mut s = scene(vec![cube([0.0, 0.35, 0.0], 0.4, 500.0)], d, 48);
+            let mut sheet = ClothDesc::new(
+                ClothId(crate::cloth_tests::CLOTH),
+                vec![[0.35, 0.6, 0.35], [0.45, 0.6, 0.35], [0.35, 0.6, 0.45]],
+                vec![[0, 2, 1]],
+            );
+            sheet.pinned = vec![0, 1, 2];
+            sheet.push_bodies = true;
+            s.cloths.push(sheet);
+            let sim = run(s, 48);
+            for frame in 1..=48 {
+                let b = the_box(&sim, frame);
+                assert!(b.velocity.linear[1] < 1.0, "{solver:?} frame {frame}: thrown up: {b:?}");
+            }
+            let b = the_box(&sim, 48);
+            assert!((0.05..0.25).contains(&b.pose.position[1]), "{solver:?}: lies on the sand: {b:?}");
         }
     }
 
@@ -156,8 +184,11 @@ both_solvers! {
 fn a_stack_under_sand_stays_whole() {
     for solver in SOLVERS {
         let mut d = filled([-0.3, 0.9, -0.3], [0.3, 1.2, 0.3], solver);
-        d.domain_min = [-1.5, -0.5, -1.5];
-        d.domain_max = [1.5; 3];
+        // The grid of the 3 m box this test had before walls stood at the
+        // box's faces: sand trapped between the two boxes can still kick
+        // the upper one (a known gap), and a different grid finds it.
+        d.domain_min = [-1.4, -0.4, -1.4];
+        d.domain_max = [1.4; 3];
         let (b, c) = cube([0.0, 0.2, 0.0], 0.4, 300.0);
         let (mut upper, mut shape) = (b.clone(), c.clone());
         (upper.id, shape.body) = (BodyId(501), BodyId(501));

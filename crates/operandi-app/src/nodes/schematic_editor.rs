@@ -8,7 +8,7 @@
 //!   read only (`node_edit_ui.rs`, `node_material_ui.rs`);
 //! - **a node graph** (`mtlx:<id>`): read only (`node_material_ui.rs`).
 //!
-//! Going in is the go-in mark on a box that opens a level (double-click
+//! Going in is the go-in mark on a box that opens a level (click
 //! it) or *Open* in its menu; going out is a breadcrumb part or the go-out
 //! key (Cmd+Up; Ctrl+Up off macOS). Each level and page keeps its view
 //! (NG-82). Which panel shows what: `schematic_instances.rs`.
@@ -20,10 +20,12 @@
 //! `panels`.
 use super::schematic_instances::{Domain, FIRST, Host, InstanceId};
 use super::schematic_path::{
-    Crumb, DEFAULT_PAGE, GROUP, LevelAddress, LevelPath, MATERIAL, MTLX, PRESET, RIG, SCENE, STACK,
-    word_arg,
+    Crumb, DEFAULT_PAGE, GROUP, LevelAddress, LevelPath, MATERIAL, MTLX, MTLXGROUP, PRESET, RIG,
+    SCENE, STACK, word_arg,
 };
+use crate::nodes::material_level;
 use crate::*;
+use operandi_core::nodes::mtlx_graph::Address;
 use operandi_core::shader_tree::{NodeId, NodeKind, ShaderTree};
 
 /// The go-out key's command (NG-153), bound over a Schematic panel
@@ -208,15 +210,44 @@ impl Operandi {
                 address: LevelAddress::of(MTLX, graph),
                 label: label.unwrap_or_else(|| format!("Graph {graph}")),
             });
+            // The groups gone into on the graph (NG-311a).
+            for (i, (_, name)) in w.inside.iter().enumerate() {
+                let at = material_level::address(graph, &w.inside[..=i]).to_string();
+                let id = at.split_once(':').map_or(at.as_str(), |(_, id)| id);
+                crumbs.push(Crumb {
+                    address: LevelAddress::named(MTLXGROUP, id),
+                    label: name.clone(),
+                });
+            }
         }
         LevelPath(crumbs)
+    }
+
+    /// The name of material level `level`: its Material Group's, or its
+    /// graph's layer's. `None` when this scene has no such level.
+    pub(crate) fn schematic_material_name(&self, level: &LevelAddress) -> Option<String> {
+        let tree = &self.editor.scene.shader_tree;
+        let id = level.number()?;
+        match level.domain() {
+            MATERIAL => tree
+                .get(id)
+                .filter(|n| matches!(n.kind, NodeKind::Group(_)))
+                .map(|n| n.name.clone()),
+            MTLX => {
+                let graph = tree.node_graphs.get(id)?;
+                let layer = graph_layer(tree, id, None).and_then(|l| tree.get(l));
+                let name = layer.map(|n| n.name.clone()).filter(|n| !n.is_empty());
+                Some(name.unwrap_or_else(|| graph.material.name.clone()))
+            }
+            _ => None,
+        }
     }
 
     /// Whether the level shown is read only (NG-83): a node graph, or a
     /// Material Group "As rendered".
     fn schematic_read_only(&self, path: &LevelPath) -> bool {
         match path.here().map(|c| c.address.domain()) {
-            Some(MTLX) => true,
+            Some(MTLX | MTLXGROUP) => true,
             Some(MATERIAL) => self.graph_window.board.as_rendered,
             _ => false,
         }
@@ -340,6 +371,7 @@ impl Operandi {
                 self.schematics.current_mut().domain = Domain::Material;
                 self.show_graph_level(graph, layer);
             }
+            (MTLXGROUP, _) => self.schematic_open_graph_group(level)?,
             _ => return Err(format!("There is no level {level}")),
         }
         if let Some(page) = page
@@ -347,6 +379,33 @@ impl Operandi {
             && page != DEFAULT_PAGE
         {
             return Err(format!("{level} has one page, {DEFAULT_PAGE}"));
+        }
+        Ok(())
+    }
+
+    /// `mtlxgroup:<graph>-<step>…` (NG-311a): the graph's level, then
+    /// into each group in turn. Refused unless every step names a group.
+    fn schematic_open_graph_group(
+        &mut self,
+        level: &LevelAddress,
+    ) -> std::result::Result<(), String> {
+        let missing = || format!("There is no level {level}");
+        let address = Address::parse(&level.to_string())
+            .and_then(Result::ok)
+            .filter(|a| !a.path.is_empty())
+            .ok_or_else(missing)?;
+        let tree = &self.editor.scene.shader_tree;
+        let inside = material_level::inside(tree, &address).ok_or_else(missing)?;
+        let graph = address.graph;
+        let layer = graph_layer(tree, graph, self.graph_window.group);
+        self.schematics.current_mut().domain = Domain::Material;
+        self.show_graph_level(graph, layer);
+        let w = &mut self.graph_window;
+        if w.inside != inside {
+            w.inside = inside;
+            w.selected = None;
+            w.pan = Vec2::ZERO;
+            w.zoom = 0.;
         }
         Ok(())
     }

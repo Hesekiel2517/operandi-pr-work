@@ -366,6 +366,11 @@ impl Operandi {
             return;
         };
         let center = DVec2::new((pos.x - r.min.x) as f64, (pos.y - r.min.y) as f64);
+        // The drags before this press keep the weights they were made with.
+        if let Some(tool) = self.editor.session.live.as_ref().map(|l| l.tool) {
+            self.keep_drags_before_press(tool);
+            self.editor.forget_transform_step();
+        }
         let started = self.editor.begin_falloff_edit();
         self.replace_falloff_layer(layer, Falloff::Screen(ScreenFalloff { center, ..s }));
         self.restamp_screen_falloffs();

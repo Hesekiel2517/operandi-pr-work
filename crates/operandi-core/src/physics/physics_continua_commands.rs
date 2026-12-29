@@ -10,9 +10,10 @@ use serde_json::{Map, Value, json};
 use crate::physics_commands::{PhysicsCommand, boolean, id_arg, number, text, vector};
 use crate::physics_continua::{
     CONTINUUM_PRESETS, ContinuumEdit, ContinuumKind, ContinuumMethod, ContinuumPreset,
-    ContinuumSettings, continuum_preset,
+    ContinuumSettings, MeltingEdit, continuum_preset,
 };
 use crate::physics_items::PhysicsData;
+use crate::physics_values::SLEEP;
 use crate::{Command, Editor, Result, physics_start_size};
 
 type Args = Map<String, Value>;
@@ -70,11 +71,14 @@ impl Editor {
                     let start = (self.scene.item(id))
                         .and_then(|i| self.scene.mesh_world_size(i))
                         .and_then(|size| physics_start_size::material(kind, size));
+                    let restart = self.start_size_for_type(id, kind);
                     if let Some(item) = self.scene.item_mut(id) {
                         // Changing kind keeps the body's other settings.
                         let settings = match item.continuum() {
                             Some(c) => ContinuumSettings {
                                 kind,
+                                resolution: restart.map_or(c.resolution, |r| r.0),
+                                domain_margin: restart.map_or(c.domain_margin, |r| r.1),
                                 friction_angle: kind.default_friction_angle(),
                                 // Turned into snow it starts as new snow.
                                 hardening: match c.kind == kind {
@@ -126,14 +130,43 @@ impl Editor {
                 let items = self.continua_among(items)?;
                 let before = self.scene.clone();
                 for id in items {
+                    let restart = match edit {
+                        ContinuumEdit::Kind(kind) => self.start_size_for_type(id, kind),
+                        _ => None,
+                    };
                     if let Some(c) = self.scene.item_mut(id).and_then(|i| i.continuum_mut()) {
                         edit.apply(c);
+                        if let Some((resolution, margin)) = restart {
+                            (c.resolution, c.domain_margin) = (resolution, margin);
+                        }
                     }
                 }
                 self.record(edit.label().into(), before);
                 Ok(())
             }
         }
+    }
+
+    /// The Resolution and Domain Margin material body `id` takes when its
+    /// type becomes `kind`: each one still at the old type's starting
+    /// value for this mesh takes the new type's (a 10 cm sand cube's 5 mm
+    /// becomes liquid's 1 cm); one the person set stays. `None` when
+    /// nothing changes.
+    fn start_size_for_type(&self, id: u64, kind: ContinuumKind) -> Option<(f64, f64)> {
+        let item = self.scene.item(id)?;
+        let c = item.continuum()?;
+        if c.kind == kind {
+            return None;
+        }
+        let size = self.scene.mesh_world_size(item)?;
+        let old = physics_start_size::material(c.kind, size)?;
+        let new = physics_start_size::material(kind, size)?;
+        let pick = |now: f64, old: f64, new: f64| if now == old { new } else { now };
+        let next = (
+            pick(c.resolution, old.0, new.0),
+            pick(c.domain_margin, old.1, new.1),
+        );
+        (next != (c.resolution, c.domain_margin)).then_some(next)
     }
 
     /// A liquid takes in a Particles item, a cloth or a Material Body that
@@ -215,6 +248,9 @@ fn continuum_edit(a: &Args) -> Result<ContinuumEdit> {
         .get("attr")
         .and_then(Value::as_str)
         .ok_or("attr names the setting")?;
+    if let Some(edit) = crate::physics_point_values::ColorEdit::from_command(attr, a.get("value")) {
+        return edit.map(ContinuumEdit::Color);
+    }
     Ok(match attr {
         "solver" => ContinuumEdit::Solver(optional_id(a)?),
         "enable" => ContinuumEdit::Enabled(boolean(a)?),
@@ -224,6 +260,8 @@ fn continuum_edit(a: &Args) -> Result<ContinuumEdit> {
         "domain" => ContinuumEdit::Domain(domain(a)?),
         "grow" => ContinuumEdit::Grow(boolean(a)?),
         "velocity" => ContinuumEdit::Velocity(vector(a)?),
+        // Start Asleep: the `sleep` value (a liquid waits until touched).
+        "asleep" => ContinuumEdit::Value(SLEEP.into(), boolean(a)?.then_some(1.0)),
         "gravityScale" => ContinuumEdit::GravityScale(number(a)?),
         "collide" => ContinuumEdit::Collide(boolean(a)?),
         "pushBodies" => ContinuumEdit::PushBodies(boolean(a)?),
@@ -262,6 +300,10 @@ fn continuum_edit(a: &Args) -> Result<ContinuumEdit> {
         "takeFrom" => ContinuumEdit::TakeFrom(optional_id(a)?),
         "takeBy" => ContinuumEdit::TakeBy(take_by(a)?),
         "preset" => ContinuumEdit::Preset(preset_of(&text(a)?)?),
+        "melts" => ContinuumEdit::Melts(boolean(a)?),
+        other if MeltingEdit::from_attr(other, 0.0).is_some() => {
+            ContinuumEdit::Melting(MeltingEdit::from_attr(other, number(a)?).expect("checked"))
+        }
         other => return Err(format!("Unknown material setting {other}")),
     })
 }
@@ -406,10 +448,12 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "material": material,
                 "simulated": e.scene.particle_points.get(item.id).is_some(),
             });
+            row["melting"] = json!(c.melting);
             // Apart: one json! this long passes the macro's recursion limit.
             row["fillMesh"] = json!(c.fill_mesh);
             row["takeFrom"] = json!(c.take_from);
             row["takeBy"] = json!(c.take_by);
+            row["colorBy"] = json!(c.color_by);
             row
         })
         .collect()

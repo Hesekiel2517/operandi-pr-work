@@ -65,13 +65,14 @@ fn desc(
             if points.iter().any(|p: &op::rules::RulePoint| p.name == name) {
                 continue;
             }
-            if !scene.items.iter().any(|i| i.name == name) {
+            let Some(item) = scene.items.iter().find(|i| i.name == name) else {
                 return Err(format!("near({name}): there is no item named {name}"));
-            }
+            };
             points.push(op::rules::RulePoint {
                 name,
                 first_frame: setup.settings.frame_start,
                 positions: Vec::new(),
+                follows: follows(item.id, setup),
             });
         }
     }
@@ -87,7 +88,21 @@ fn desc(
     })
 }
 
-/// Adds the smoke domains and bodies `parsed`'s field functions name to
+/// How this solver moves item `id`, if it does: `near()` then measures
+/// to where the simulation has it, not to its own animation (#2515).
+fn follows(id: u64, setup: &op::SimSetup) -> Option<op::rules::PointSource> {
+    let dynamic = |b: &op::BodyDesc| b.id.0 == id && b.kind == op::BodyKind::Dynamic;
+    if setup.bodies.iter().any(dynamic) {
+        return Some(op::rules::PointSource::Body(op::BodyId(id)));
+    }
+    let cloth = setup.cloths.iter().find(|c| c.id.0 == id)?;
+    Some(op::rules::PointSource::Cloth {
+        id: cloth.id,
+        start: op::rules::centre(&cloth.points),
+    })
+}
+
+/// Adds the smoke domains, bodies and liquids `parsed`'s field functions name to
 /// `out` (each once); refuses an item that isn't one this solver
 /// simulates, and a function that reads the other kind.
 fn add_fields(
@@ -108,15 +123,14 @@ fn add_fields(
             FieldSource::Smoke(op::SmokeId(id))
         } else if setup.bodies.iter().any(|b| b.id.0 == id) {
             FieldSource::Body(op::BodyId(id))
+        } else if setup.flips.iter().any(|l| l.id.0 == id) {
+            FieldSource::Liquid(op::FlipId(id))
         } else {
             return Err(format!("{call}: {name} isn't simulated by this solver"));
         };
-        if read.from_smoke() != matches!(source, FieldSource::Smoke(_)) {
-            let wants = if read.from_smoke() {
-                "a Smoke Domain"
-            } else {
-                "a body"
-            };
+        if !read.reads(source) {
+            // Item types are capitalised in the app's words.
+            let wants = read.wants().replace("smoke domain", "Smoke Domain");
             return Err(format!("{call}: {name} isn't {wants}"));
         }
         if !out.iter().any(|f| f.name == *name) {

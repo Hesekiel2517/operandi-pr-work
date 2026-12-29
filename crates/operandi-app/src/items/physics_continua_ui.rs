@@ -18,6 +18,7 @@ use operandi_core::physics_continua::{
 use operandi_core::physics_continua_commands::ContinuumCommand;
 use operandi_core::physics_estimate::{self, Estimate};
 use operandi_core::physics_smoke::{MAX_CFL, MAX_SUBSTEPS, MIN_CFL};
+use operandi_core::physics_values::SLEEP;
 
 /// The Properties tab of a sand, snow, soil or liquid mesh.
 pub(crate) const MATERIAL_TAB: &str = "Material Body";
@@ -76,6 +77,9 @@ impl Operandi {
         crate::form::rows::section(ui, "Material Values", false, |ui| {
             material_value_rows(ui, &mut next);
         });
+        crate::form::rows::section(ui, "Melting", false, |ui| {
+            super::physics_continua_melting_ui::melting_rows(ui, &mut next);
+        });
         crate::form::rows::section(ui, "Domain", false, |ui| {
             domain_rows(ui, &mut next, bounds, &light);
         });
@@ -88,6 +92,13 @@ impl Operandi {
                 super::physics_liquid_take_ui::take_rows(ui, item.id, &mut next, &sources);
             });
         }
+        crate::form::rows::section(ui, "Display", false, |ui| {
+            super::physics_color_by_ui::rows(
+                ui,
+                egui::Id::new(("material color by", item.id)),
+                &mut next.color_by,
+            );
+        });
         let mut value = None;
         crate::form::rows::section(ui, "Values", false, |ui| {
             let known: &super::physics_values_ui::Known = if old.kind.is_flip() {
@@ -642,6 +653,20 @@ fn thickness_rows(ui: &mut Ui, next: &mut ContinuumSettings, light: RowLights) {
     });
 }
 
+/// Start Asleep (Liquid): the `sleep` value on every particle, so the
+/// liquid stands in its shape until a moving body touches it.
+fn asleep_row(ui: &mut Ui, next: &mut ContinuumSettings) {
+    let mut asleep = next.values.get(SLEEP).is_some_and(|v| *v > 0.5);
+    let was = asleep;
+    crate::option_row::check(ui, "Start Asleep", &mut asleep).on_hover_text(
+        "The liquid holds still in its starting shape, even in the air, until a moving \
+         body touches it; then all of it flows. Sets the sleep value",
+    );
+    if asleep != was {
+        operandi_core::physics_values::set(&mut next.values, SLEEP, asleep.then_some(1.0));
+    }
+}
+
 /// Keep Full and the frames it fills in (Liquid): the mesh as a tap.
 fn source_rows(ui: &mut Ui, next: &mut ContinuumSettings, light: RowLights) {
     light(&["continuumKeepFull"], next.keep_full);
@@ -655,12 +680,13 @@ fn source_rows(ui: &mut Ui, next: &mut ContinuumSettings, light: RowLights) {
     });
 }
 
-/// Keep Full, Keep Swirls, Splashiness, Even Particles, Surface Tension,
-/// Viscosity, Density, Narrow Band, Max Substeps, CFL Number, Sticky
-/// Walls, Open Top (Liquid).
+/// Keep Full, Start Asleep, Keep Swirls, Splashiness, Even Particles,
+/// Surface Tension, Viscosity, Density, Narrow Band, Max Substeps, CFL
+/// Number, Sticky Walls, Open Top (Liquid).
 fn liquid_rows(ui: &mut Ui, next: &mut ContinuumSettings, light: RowLights) {
     let new = ContinuumSettings::default();
     source_rows(ui, next, light);
+    asleep_row(ui, next);
     light(&["continuumKeepSwirls"], next.apic != new.apic);
     crate::option_row::check(ui, "Keep Swirls", &mut next.apic).on_hover_text(
         "Carries the liquid's turning between particles and grid (APIC): \
@@ -866,8 +892,15 @@ pub(crate) fn continuum_change(
         (old.fill_mesh != new.fill_mesh).then_some(ContinuumEdit::FillMesh(new.fill_mesh)),
         (old.take_from != new.take_from).then_some(ContinuumEdit::TakeFrom(new.take_from)),
         (old.take_by != new.take_by).then_some(ContinuumEdit::TakeBy(new.take_by.clone())),
+        (old.values.get(SLEEP) != new.values.get(SLEEP))
+            .then(|| ContinuumEdit::Value(SLEEP.into(), new.values.get(SLEEP).copied())),
+        super::physics_color_by_ui::change(&old.color_by, &new.color_by).map(ContinuumEdit::Color),
     ];
-    edits.into_iter().flatten().next()
+    edits
+        .into_iter()
+        .flatten()
+        .next()
+        .or_else(|| super::physics_continua_melting_ui::melting_change(old, new))
 }
 
 #[cfg(test)]

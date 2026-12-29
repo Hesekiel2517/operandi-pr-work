@@ -143,19 +143,28 @@ impl Operandi {
         {
             kind
         } else if let Some(kind) =
+            self.vertex_connected_double_click(pos, r, modifiers, press_time, double_click_delay)
+        {
+            kind
+        } else if let Some(kind) =
             self.edge_loop_double_click(pos, r, modifiers, press_time, double_click_delay)
         {
             kind
         } else {
-            // A possible first press of an Edge (loop) or
-            // Polygon (connected) double-click.
-            if matches!(self.editor.scene.selection.mode, Mode::Edge | Mode::Polygon) {
-                self.last_component_press = Some((press_time, pos));
+            // A possible first press of an Edge (loop), Polygon or
+            // Vertex (connected) double-click.
+            if matches!(
+                self.editor.scene.selection.mode,
+                Mode::Vertex | Mode::Edge | Mode::Polygon
+            ) {
+                self.last_component_press = Some((press_time, pos, modifiers));
             }
             self.remember_polygon_click_seeds();
             self.run(Command::BeginSelection);
+            let before = self.editor.scene.selection.component_count();
             let hit = self.select_at(pos, r, modifiers);
             self.select_press_hit = hit;
+            self.forget_idle_vertex_remove(modifiers, before);
             // A possible first press of a Shift+double-click on
             // empty space (Expand Selection, empty_expand.rs).
             self.note_empty_shift_press(hit, modifiers, press_time, pos);
@@ -196,7 +205,9 @@ impl Operandi {
             let ctrl_only =
                 modifiers.ctrl && !modifiers.shift && !modifiers.alt && !modifiers.mac_cmd;
             if modifiers.is_none() || ctrl_only {
-                self.begin_tweak(pos, r)
+                // EMV-34: the handle of the held element wins.
+                self.element_handle_press(pos, r)
+                    .unwrap_or_else(|| self.begin_tweak(pos, r))
             } else {
                 self.status =
                     "Tweak: drag without modifier keys, or with Ctrl to keep to one axis".into();

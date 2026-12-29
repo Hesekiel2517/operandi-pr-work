@@ -55,6 +55,8 @@ watching.
   per-style colour formula is there.
 - `environment_gpu.rs`, `backdrop_gpu.rs`, `grid.rs` (+ `grid.wgsl`),
   `matcap.rs`, `item_outline_gpu.rs`, `outline.rs`.
+- `onion_gpu.rs`: onion skins (`anim/onion_view.rs`), see-through copies
+  drawn over the scene through the item-kind hook.
 - `splat_*.rs`, `volume_*.rs`, `item_kinds_gpu.rs`: non-mesh items, read
   in the background.
 - `kit_raymarch_gpu.rs`: the ray marched surfaces (`sdf` entries) of kit

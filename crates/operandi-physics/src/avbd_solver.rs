@@ -60,6 +60,11 @@ struct BodyConst {
     /// The centre of mass in the body's frame.
     com: Vector,
     may_sleep: bool,
+    /// Per second (BodyDesc), as Rapier applies it.
+    linear_damping: f32,
+    angular_damping: f32,
+    /// Share of the solver's gravity that pulls it.
+    gravity_scale: f32,
     track: Option<KinematicTrack>,
     /// How far any of its colliders reaches from the centre of mass.
     radius: f32,
@@ -116,6 +121,9 @@ pub struct AvbdSolver {
     gravity: Vector,
     /// Forces and goals (forces.rs).
     field: ForceField,
+    /// A liquid's lift through the frame (`Solver::read_lift`): per body
+    /// index, force and moment.
+    lifts: Vec<(usize, Vector, Vector)>,
     /// Joints that follow other joints (joint_couple.rs).
     couplings: crate::joint_couple::Couplings,
     /// Simulated time: each frame's step length (slow motion). Joints
@@ -170,6 +178,7 @@ impl AvbdSolver {
             h,
             gravity: Vector::from_array(s.gravity),
             field: ForceField::new(&setup.forces, &setup.goals, &Clock::new(s)),
+            lifts: Vec::new(),
             couplings: crate::joint_couple::Couplings::new(&setup.constraints, &setup.bodies),
             clock: Clock::new(s),
         })
@@ -182,6 +191,7 @@ impl AvbdSolver {
     /// One substep towards `frame`; `t` is how far through the frame it ends.
     fn substep(&mut self, frame: i32, t: f32) {
         self.apply_forces(frame, t);
+        self.apply_lifts();
         self.apply_couplings();
         let mut starts = self.start_bodies(frame, t);
         self.start_joints(&starts);
@@ -240,6 +250,30 @@ impl AvbdSolver {
             m.still = 0.0;
             m.v += Vector::from_array(push.linear);
             m.w += Vector::from_array(push.angular);
+            let body = &self.bodies[i];
+            if push.torque != [0.0; 3] && body.inertia.determinant() > 0.0 {
+                let r = Matrix::from_quat(m.q);
+                let inv_inertia = r * body.inertia.inverse() * r.transpose();
+                m.w += inv_inertia * Vector::from_array(push.torque);
+            }
+        }
+    }
+
+    /// Gives the bodies a liquid lifts their lift for one substep.
+    fn apply_lifts(&mut self) {
+        for &(i, force, torque) in &self.lifts {
+            let (body, m) = (&self.bodies[i], &mut self.motions[i]);
+            if body.mass <= 0.0 {
+                continue;
+            }
+            m.asleep = false;
+            m.still = 0.0;
+            m.v += force * (self.h / body.mass);
+            if body.inertia.determinant() > 0.0 {
+                let r = Matrix::from_quat(m.q);
+                let inv_inertia = r * body.inertia.inverse() * r.transpose();
+                m.w += inv_inertia * torque * self.h;
+            }
         }
     }
 
@@ -349,10 +383,11 @@ impl AvbdSolver {
     /// (VBD's adaptive warm start). Returns the start poses and, for moving
     /// bodies, where inertia alone would take them.
     fn start_bodies(&mut self, frame: i32, t: f32) -> Vec<Start> {
-        let (h, g) = (self.h, self.gravity);
-        let g_len = g.length();
+        let h = self.h;
         let mut starts = Vec::with_capacity(self.bodies.len());
         for (body, m) in self.bodies.iter().zip(&mut self.motions) {
+            let g = self.gravity * body.gravity_scale;
+            let g_len = g.length();
             let start = Start {
                 x: m.x,
                 q: m.q,
@@ -641,6 +676,10 @@ impl AvbdSolver {
             }
             m.v = (m.x - s.x) / h;
             m.w = rotation_between(s.q, m.q) / h;
+            if body.kind == BodyKind::Dynamic {
+                m.v /= 1.0 + h * body.linear_damping;
+                m.w /= 1.0 + h * body.angular_damping;
+            }
         }
     }
 
@@ -697,6 +736,7 @@ impl AvbdSolver {
             mpms: Vec::new(),
             smokes: Vec::new(),
             whitewaters: Vec::new(),
+            worlds: Vec::new(),
             shapes: Vec::new(),
             body_values: Default::default(),
             constraint_values: Default::default(),
@@ -897,6 +937,16 @@ impl Solver for AvbdSolver {
             }
         }
         self.field.set_body_air(table);
+    }
+
+    fn read_lift(&mut self, lifts: &[(BodyId, crate::Vec3, crate::Vec3)]) {
+        self.lifts = (lifts.iter())
+            .filter_map(|&(id, force, torque)| {
+                let i = self.bodies.binary_search_by_key(&id, |b| b.id).ok()?;
+                (self.bodies[i].kind == BodyKind::Dynamic)
+                    .then(|| (i, Vector::from_array(force), Vector::from_array(torque)))
+            })
+            .collect();
     }
 
     fn snapshot(&self) -> Result<Vec<u8>> {
@@ -1110,6 +1160,13 @@ fn build_body(
         inertia,
         com,
         may_sleep: desc.may_sleep,
+        linear_damping: desc.linear_damping.max(0.0),
+        angular_damping: desc.angular_damping.max(0.0),
+        gravity_scale: if desc.gravity_scale.is_finite() {
+            desc.gravity_scale
+        } else {
+            1.0
+        },
         track,
         radius,
         thin: if thin.is_finite() { thin } else { 0.0 },

@@ -362,24 +362,30 @@ API 2, from December 2026. A key for a command line. It never takes a key in use
 
 ## [[properties]]
 
-API 2, from December 2026. A section in an item's or a tool's Properties. Details: [sections in Properties](forms-and-keys.md#sections-in-properties).
+API 2, from December 2026. A section in item, tool or Material Properties. Details: [sections in Properties](forms-and-keys.md#sections-in-properties).
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `target` | text | yes | `item:<kind>` (the kinds `operandi.item.list` answers, or a kit's own, `splat.cloud`), `item:any` or `tool:<command>`. |
+| `target` | text | yes | `item:<kind>` (the kinds `operandi.item.list` answers, or a kit's own, `splat.cloud`), `item:any`, `tool:<command>` or `material`. |
 | `label` | text | yes | The section's name. |
 | `tab` | text | no | Items only: a tab the item has or a new one, up to 24 characters. Default: the kit's name. |
+| `renderer` | text | no | Material only. Show the section for this active renderer id. Required for `material_map`. |
+| `material_map` | text | no | API 3 or later. Key of a string setting declared by this kit's renderer with default `"{}"`. One section per map. See [inline fields](forms-and-keys.md#edit-a-renderer-setting-on-a-material-layer). |
 | `when` | text | no | A command line; the section shows while it can run. |
 
-A section needs a field or a button.
+A section needs a field or a button. A [Material section](forms-and-keys.md#a-button-on-a-material-layer)
+appears on **Material Ref** for one native Material layer. It takes buttons,
+inline material fields, or both. A map needs at least one field.
 
-`[[properties.field]]` has either `channel` or `setting`:
+Choose one of `channel`, `setting` or `material` for each `[[properties.field]]` row.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `channel` | text | - | Items only: a channel's name, as `item.channel` takes it, or a user channel's. |
 | `setting` | text | - | The `key` of a [`[[setting]]`](#setting). Only `label` and `hint` go with it. |
-| `label`, `kind`, `default`, `min`, `max`, `choices`, `hint` | - | - | For a `channel`, as in `[[setting]]`; every kind but `file`. `kind` is required. |
+| `material` | text | - | Only in a `material_map` section. Unique field name using letters, digits and underscores. These sections accept only `material` rows. |
+| `enabled_by` | text | no | Material fields only. Name an earlier check box in the section. Use `!inherit` to enable the row when **Inherit** is off. |
+| `label`, `kind`, `default`, `min`, `max`, `choices`, `hint` | - | - | For `channel` and `material`, as in `[[setting]]`. All kinds except `file`. `kind` is required. |
 
 `[[properties.button]]`:
 
@@ -387,6 +393,7 @@ A section needs a field or a button.
 |---|---|---|---|
 | `label` | text | yes | The button's name. |
 | `command` | text | yes | As for `[[menu]]`. `{items}` becomes the selected items' ids, with commas. |
+| `material_context` | boolean | no | Material only. Append `layer` and, when present, `group` and `tag` as named arguments. Default: `false`. |
 | `icon` | text | no | A square picture inside the kit folder. |
 | `hint` | text | no | The tooltip. Default: the command. |
 

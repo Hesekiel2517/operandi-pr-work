@@ -145,7 +145,7 @@ fn locator_tab_repeat_shows_mixed_and_typing_sets_both_in_one_step() {
         transform,
         continuing: false,
     })));
-    a.shading.layer_tab = crate::shading_panel::LayerTab::TextureLocator;
+    a.properties_tab = crate::shading_panel::LOCATOR_TAB.into();
     let out = select(&mut a, &ctx, &[first, second]);
     let (shown, at) = field_text(&out, "Repeat U");
     assert_eq!(shown, MIXED);

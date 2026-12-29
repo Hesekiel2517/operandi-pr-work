@@ -255,6 +255,45 @@ fn a_cloth_the_card_cant_take_steps_on_the_cpu() {
     }
 }
 
+/// Push Bodies (on by default in the app) keeps a cloth on the CPU only
+/// while a body it could push is in reach: one that only touches a
+/// static ball steps on the card.
+#[test]
+fn push_bodies_with_only_colliders_in_reach_steps_on_the_card() {
+    if !have_gpu() {
+        return;
+    }
+    let frames = 12;
+    let mut setup = on_a_ball(frames);
+    setup.cloths[0].push_bodies = true;
+    let card = run(on(setup.clone(), Compute::Gpu), frames);
+    assert!(on_card(&card), "stepped on the CPU");
+    // A box on the ball that it lands on is still pushed (on the CPU,
+    // in the frames the box is in reach).
+    let boxed = |push: bool| {
+        let mut s = setup.clone();
+        s.cloths[0].push_bodies = push;
+        s.bodies
+            .push(body(BOX, BodyKind::Dynamic, [0.0, 0.76, 0.0]));
+        let cube = ColliderShape::Box {
+            half_extents: [0.05; 3],
+        };
+        s.colliders.push(collider(BodyId(BOX), cube));
+        let sim = run(on(s, Compute::Gpu), frames);
+        let f = sim.frame(frames).unwrap();
+        (f.state.bodies.iter().find(|b| b.id == BodyId(BOX)))
+            .unwrap()
+            .pose
+            .position
+    };
+    let (pushed, left) = (boxed(true), boxed(false));
+    println!("box pushed {pushed:?}, left alone {left:?}");
+    let moved = length(pushed, left);
+    assert!(moved > 0.001, "the cloth didn't push the box ({moved} m)");
+}
+
+const BOX: u64 = BALL + 1;
+
 #[test]
 fn a_hanging_sheet_matches_the_cpu() {
     if !have_gpu() {

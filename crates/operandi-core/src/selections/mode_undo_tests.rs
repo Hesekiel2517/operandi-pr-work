@@ -1,5 +1,6 @@
-//! Switching the selection mode and Undo (UDM-01..06).
-use crate::{Command, Editor, Mode, Tool};
+//! Switching the selection mode and Undo (UDM-01..06), and Convert
+//! with a tool on (MST-02, 03, 06; #2472).
+use crate::{Command, Editor, Mode, SelectionOperation, Tool};
 
 fn boxed() -> Editor {
     let mut e = Editor::default();
@@ -119,4 +120,75 @@ fn redo_after_a_dropped_tool_reaches_the_switch() {
     }
     assert_eq!(mode(&e), Mode::Edge);
     assert!(e.scene == end);
+}
+
+fn live(e: &Editor) -> Option<Tool> {
+    e.session.live.as_ref().map(|l| l.tool)
+}
+fn convert(e: &mut Editor, to: Mode) {
+    e.dispatch(Command::Selection(SelectionOperation::Convert(to)))
+        .unwrap();
+}
+
+/// #2472: bevel an edge, convert to polygons. In one press the bevel is
+/// kept, the tool is off and its strip is selected.
+#[test]
+fn convert_drops_edge_bevel_and_selects_the_strip() {
+    let mut e = boxed();
+    e.dispatch(Command::Mode(Mode::Edge)).unwrap();
+    let edge = e.scene.active().unwrap().mesh.edges()[0];
+    e.scene.selection.edges = vec![edge].into();
+    e.dispatch(Command::Activate(Tool::EdgeBevel)).unwrap();
+    let mut p = e.session.live.as_ref().unwrap().params.clone();
+    p.chamfer.offset = 0.2;
+    e.dispatch(Command::Preview(p)).unwrap();
+    let steps = e.history.undo.len();
+    convert(&mut e, Mode::Polygon);
+    assert_eq!((live(&e), mode(&e), faces(&e)), (None, Mode::Polygon, 7));
+    assert_eq!(e.scene.selection.faces, vec![6]);
+    assert!(e.inferred_mode().is_none(), "the view draws the polygons");
+    assert_eq!(e.history.undo.len(), steps + 2);
+    let end = e.scene.clone();
+
+    // The convert is a step of its own, and Redo runs to the end.
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!((mode(&e), faces(&e)), (Mode::Edge, 7));
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!((mode(&e), faces(&e)), (Mode::Edge, 6));
+    e.dispatch(Command::Redo).unwrap();
+    e.dispatch(Command::Redo).unwrap();
+    assert!(e.scene == end);
+}
+
+/// The raised polygon's 4 edges or 4 corners, and no Bevel left on to
+/// bevel the whole mesh with the next drag.
+#[test]
+fn convert_drops_polygon_bevel() {
+    for to in [Mode::Edge, Mode::Vertex] {
+        let mut e = boxed();
+        e.scene.selection.faces = vec![0].into();
+        e.dispatch(Command::Activate(Tool::Bevel)).unwrap();
+        let mut p = e.session.live.as_ref().unwrap().params.clone();
+        p.inset = 0.1;
+        e.dispatch(Command::Preview(p)).unwrap();
+        convert(&mut e, to);
+        assert_eq!((live(&e), mode(&e), faces(&e)), (None, to, 10));
+        let c = &e.scene.selection;
+        let picked = if to == Mode::Edge {
+            c.edges.len()
+        } else {
+            c.vertices.len()
+        };
+        assert_eq!(picked, 4, "{to:?}");
+    }
+}
+
+/// UIC-306: Convert still leaves a transform tool on.
+#[test]
+fn convert_keeps_move_on() {
+    let mut e = boxed();
+    e.scene.selection.faces = vec![0].into();
+    e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    convert(&mut e, Mode::Edge);
+    assert_eq!((live(&e), mode(&e)), (Some(Tool::Move), Mode::Edge));
 }

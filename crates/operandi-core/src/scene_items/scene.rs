@@ -390,6 +390,9 @@ pub struct ItemData {
     /// empty. Native version 72.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub splats: Option<Box<crate::splat_item::SplatItem>>,
+    /// Set for a Section Cut (section_cut.rs); its mesh stays empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section_cut: Option<Box<crate::scene_items::section_cut::SectionCut>>,
     /// A Mesh Instance (mesh_instance.rs): the mesh item whose mesh this
     /// one shows and shares. Native version 51.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -414,6 +417,11 @@ pub struct ItemData {
     /// Native version 99.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub push_apart: Option<Box<crate::duplication::push_apart::PushApart>>,
+    /// Set for a point operator item (point_op.rs, Particles & Replicator
+    /// concept step 3): Point Transform or Point Shade between a point
+    /// source and an Instancer; its mesh stays empty. Native version 180.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub point_op: Option<Box<crate::duplication::point_op::PointOp>>,
     /// Set for a falloff item (meshop_tool_chain.rs, MSF-03): a falloff
     /// that Mesh Stack operations link into their Tool Chain; its mesh
     /// stays empty. Native version 69.
@@ -461,11 +469,13 @@ impl Default for ItemData {
             kit: None,
             volume: None,
             splats: None,
+            section_cut: None,
             instance_of: None,
             multires: None,
             replicator: None,
             generator: None,
             push_apart: None,
+            point_op: None,
             falloff: None,
             usd_origin: None,
             reference: None,
@@ -713,6 +723,10 @@ pub struct Scene {
     /// last_mesh.rs). Not saved: a scene just opened has none.
     #[serde(skip)]
     pub last_mesh: crate::last_mesh::LastMesh,
+    /// Hidden meshes Centers and Pivots mode keep showing
+    /// (hidden_selected.rs). Not saved.
+    #[serde(skip)]
+    pub kept_shown: crate::scene_items::hidden_selected::KeptShown,
     /// Where each item is in `items`, remembered (`item_index`). Not saved.
     #[serde(skip)]
     pub index: crate::scene_index::ItemIndex,
@@ -740,6 +754,11 @@ pub struct Scene {
     /// current time (physics_shown.rs). Never saved and never compared.
     #[serde(skip)]
     pub body_shapes: crate::physics::physics_shown::BodyShapes,
+    /// The wake each Water force's floating bodies make at the current
+    /// time (physics_shown.rs), which the Ocean op shows. Never saved and
+    /// never compared.
+    #[serde(skip)]
+    pub water_wakes: crate::physics::physics_shown::WaterWakes,
     /// The written `.vdb` file of each simulated Smoke Domain at the
     /// current time (physics_smoke.rs). Never saved and never compared.
     #[serde(skip)]
@@ -753,11 +772,6 @@ pub struct Scene {
     /// (physics_motion.rs). Never saved and never compared.
     #[serde(skip)]
     pub physics_motion: crate::physics_motion::PhysicsMotion,
-    /// Saved MaterialX graphs in force where the layers now render
-    /// differently (materialx/saved.rs, stage 4). Not saved as such: a
-    /// save writes the graphs themselves.
-    #[serde(skip)]
-    pub material_pins: crate::materialx::saved::Pins,
     /// An imported LXO's records Operandi has no item for (plug-in
     /// materials and settings), kept for kits (lxo/kept.rs). Saved only
     /// when there are any.
@@ -808,16 +822,17 @@ impl Default for Scene {
 
             folded_items: Default::default(),
             last_mesh: Default::default(),
+            kept_shown: Default::default(),
             index: Default::default(),
             physics_poses: Default::default(),
             carried: Default::default(),
             particle_points: Default::default(),
             cloth_points: Default::default(),
             body_shapes: Default::default(),
+            water_wakes: Default::default(),
             smoke_files: Default::default(),
             physics_shown: Default::default(),
             physics_motion: Default::default(),
-            material_pins: Default::default(),
             lxo_kept: Default::default(),
             kit_data: Default::default(),
         }
@@ -835,9 +850,10 @@ impl Scene {
         }
     }
     pub fn active(&self) -> Option<&Item> {
-        self.items
-            .iter()
-            .find(|i| Some(i.id) == self.selection.item)
+        // Through the id map, not a walk of the list: the tool handles ask
+        // this many times for every pointer position, and on a scene of
+        // thousands of items the walk was most of that cost.
+        self.item(self.selection.item?)
     }
     pub fn active_mut(&mut self) -> Option<&mut Item> {
         // Found by reading, then borrowed alone: the item list notes
@@ -1082,6 +1098,18 @@ impl Scene {
                 return Err("A Push Apart holds no mesh, Mesh Stack or generator".into());
             }
         }
+        if let Some(op) = &i.point_op {
+            op.validate()?;
+            if !i.mesh.vertices.is_empty()
+                || i.mesh_stack.is_some()
+                || i.generator.is_some()
+                || i.push_apart.is_some()
+            {
+                return Err(
+                    "A point operator holds no mesh, Mesh Stack, generator or Push Apart".into(),
+                );
+            }
+        }
         if let Some(volume) = &i.volume {
             volume.validate()?;
             if !i.mesh.vertices.is_empty() {
@@ -1094,6 +1122,12 @@ impl Scene {
                     .any(|o| !crate::splat_stack::takes_op(o.kind.type_id()))
             }) {
                 return Err(crate::splat_stack::NOT_A_DEFORMER.into());
+            }
+        }
+        if let Some(cut) = &i.section_cut {
+            cut.validate()?;
+            if !i.mesh.vertices.is_empty() {
+                return Err("A Section Cut holds no mesh".into());
             }
         }
         if let Some(splats) = &i.splats {
@@ -1265,7 +1299,7 @@ impl Scene {
         let target = self
             .items
             .iter()
-            .find(|i| i.id == item && self.shows(i))
+            .find(|i| i.id == item && self.shows_to_edit(i))
             .ok_or("Select a visible mesh")?;
         match component {
             Component::Vertex(v) if v as usize >= target.mesh.vertices.len() => {
@@ -1463,6 +1497,8 @@ impl Scene {
     pub fn owns_channels(&self, id: u64) -> bool {
         self.item(id).is_some()
             || self.animation.rig.piece(id).is_some()
+            // A driven action's drivers.
+            || self.animation.actors.is_driven(id)
             // The Render item (RS-T10): its user channels.
             || id == crate::layer_channels::RENDER_ITEM_KEY
             || crate::layer_channels::layer_of(id)

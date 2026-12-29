@@ -27,6 +27,7 @@ use crate::physics_values::GivenValues;
 pub use crate::physics::physics_continua_presets::{
     CONTINUUM_PRESETS, ContinuumPreset, MaterialValues, continuum_preset,
 };
+pub use crate::physics_continua_melting::{ContinuumMelting, MeltingEdit};
 use crate::physics_items::PhysicsData;
 use crate::scene::{Item, Scene};
 
@@ -95,7 +96,8 @@ impl ContinuumKind {
         self.own_values().friction_angle
     }
     /// Whether it is a solid on the MPM solver (sand, snow, soil, jelly):
-    /// only those have a stiffness and a Poisson's ratio.
+    /// only those have a stiffness and a Poisson's ratio, and only those
+    /// can melt.
     pub fn is_mpm_solid(self) -> bool {
         matches!(
             self,
@@ -293,6 +295,10 @@ pub struct ContinuumSettings {
     /// native version 162); sand, snow, soil and slurry only.
     #[serde(skip_serializing_if = "GivenValues::is_empty")]
     pub values: GivenValues,
+    /// It melts when hot and sets when it cools
+    /// (`physics_continua_melting.rs`); MPM solids with the MLS method.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub melting: Option<ContinuumMelting>,
     /// Liquid: starts with its mesh full of liquid. Off, it starts empty
     /// and the mesh only sets the domain
     /// (`scene-features/liquid_take.feature`).
@@ -306,6 +312,9 @@ pub struct ContinuumSettings {
     /// liquid when it is above 0.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub take_by: String,
+    /// Shows the points in colours by a value (only the drawing).
+    #[serde(skip_serializing_if = "crate::physics_point_values::ColorByValue::is_default")]
+    pub color_by: Box<crate::physics_point_values::ColorByValue>,
 }
 
 fn is_mls(value: &ContinuumMethod) -> bool {
@@ -336,14 +345,15 @@ fn is_zero_band(value: &u32) -> bool {
     *value == 0
 }
 
-/// The hardening a new snow body starts with. The type's own value
-/// (Stomakhin et al.'s reference, 10) made a snowball thrown at a wall
-/// bounce off whole, like rubber, at 6 and 15 m/s; at 7 it splats at
-/// 15 m/s, part of it sticks and the rest breaks into clumps, and at 6 m/s
-/// it stays whole (measured with a 10 cm ball, 4 mm points). Bodies saved
-/// without a hardening keep the type's own, so they simulate as before;
+/// The hardening a new snow body starts with: the type's own value
+/// (Stomakhin et al.'s reference, 10). It was 7 while packed snow grew as
+/// strong in tension as it grew stiff, so a snowball at 10 bounced off a
+/// wall whole. Now that packed snow breaks in tension as fresh snow does,
+/// a 10 cm ball (4 mm points) at 6 m/s leaves 15 % of itself on the wall
+/// and at 15 m/s bursts, leaving 6 %; at 7 nothing stays, because looser
+/// snow packs too little to hold. Bodies saved with 7 keep it;
 /// *provisional*.
-pub const NEW_SNOW_HARDENING: f64 = 7.0;
+pub const NEW_SNOW_HARDENING: f64 = 10.0;
 
 impl Default for ContinuumSettings {
     fn default() -> Self {
@@ -388,17 +398,18 @@ impl Default for ContinuumSettings {
             method: ContinuumMethod::Mls,
             iterations: DEFAULT_ITERATIONS,
             values: GivenValues::new(),
+            melting: None,
             fill_mesh: true,
             take_from: None,
             take_by: String::new(),
+            color_by: Default::default(),
         }
     }
 }
 
 impl ContinuumSettings {
-    /// A new body of `kind` with that kind's defaults. New snow hardens
-    /// less than the type's own value (`NEW_SNOW_HARDENING`), which bodies
-    /// saved before keep.
+    /// A new body of `kind` with that kind's defaults; new snow writes its
+    /// hardening (`NEW_SNOW_HARDENING`).
     pub fn of(kind: ContinuumKind) -> Self {
         Self {
             kind,
@@ -528,6 +539,11 @@ pub enum ContinuumEdit {
     Iterations(u32),
     /// A simulation value, or `None` to take it away.
     Value(String, Option<f64>),
+    /// Melting on (the default melting settings when it had none) or off
+    /// (its settings go), and one melting setting
+    /// (`physics_continua_melting.rs`).
+    Melts(bool),
+    Melting(MeltingEdit),
     /// Liquid: start with the mesh full.
     FillMesh(bool),
     /// Liquid: the item whose elements it takes in, or `None`.
@@ -537,6 +553,7 @@ pub enum ContinuumEdit {
     /// Fills the type and every material value from a preset
     /// (`physics_continua_presets.rs`); the values stay editable.
     Preset(&'static ContinuumPreset),
+    Color(crate::physics_point_values::ColorEdit),
 }
 
 /// Metres: the finest and coarsest Resolution. A tenth of a millimetre
@@ -598,6 +615,7 @@ impl ContinuumEdit {
             ContinuumEdit::FlipRatio(_) => "Splashiness",
             ContinuumEdit::NoSlip(_) => "Sticky Walls",
             ContinuumEdit::OpenTop(_) => "Open Top",
+            ContinuumEdit::Color(c) => c.label(),
             ContinuumEdit::Apic(_) => "Keep Swirls",
             ContinuumEdit::Reseed(_) => "Even Particles",
             ContinuumEdit::SurfaceTension(_) => "Surface Tension",
@@ -618,6 +636,8 @@ impl ContinuumEdit {
             ContinuumEdit::Iterations(_) => "Iterations",
             ContinuumEdit::Preset(_) => "Material Preset",
             ContinuumEdit::Value(..) => "Material Value",
+            ContinuumEdit::Melts(_) => "Melts",
+            ContinuumEdit::Melting(m) => m.label(),
             ContinuumEdit::FillMesh(_) => "Fill Mesh",
             ContinuumEdit::TakeFrom(_) => "Take In From",
             ContinuumEdit::TakeBy(_) => "Take In by Value",
@@ -627,6 +647,7 @@ impl ContinuumEdit {
     /// Refuses a value out of range, with what is allowed.
     pub fn check(&self) -> Result<()> {
         match self {
+            ContinuumEdit::Color(c) => c.check(),
             ContinuumEdit::Resolution(v) => {
                 between("Resolution", *v, RESOLUTION_RANGE.0, RESOLUTION_RANGE.1)
             }
@@ -686,6 +707,7 @@ impl ContinuumEdit {
                 Err(format!("Iterations must be between 1 and {MAX_ITERATIONS}"))
             }
             ContinuumEdit::Value(name, v) => crate::physics_values::check(name, *v),
+            ContinuumEdit::Melting(m) => m.check(),
             // A value rules set, as Emit From Elements reads.
             ContinuumEdit::TakeBy(name) if !name.is_empty() => {
                 crate::physics_values::check(name, None)
@@ -721,6 +743,7 @@ impl ContinuumEdit {
             ContinuumEdit::FlipRatio(v) => c.flip_ratio = *v,
             ContinuumEdit::NoSlip(v) => c.no_slip = *v,
             ContinuumEdit::OpenTop(v) => c.open_top = *v,
+            ContinuumEdit::Color(e) => e.apply(&mut c.color_by),
             ContinuumEdit::Apic(v) => c.apic = *v,
             ContinuumEdit::Reseed(v) => c.reseed = *v,
             ContinuumEdit::SurfaceTension(v) => c.surface_tension = *v,
@@ -741,6 +764,10 @@ impl ContinuumEdit {
             ContinuumEdit::Iterations(v) => c.iterations = *v,
             ContinuumEdit::Preset(p) => p.apply(c),
             ContinuumEdit::Value(name, v) => crate::physics_values::set(&mut c.values, name, *v),
+            ContinuumEdit::Melts(on) => {
+                c.melting = on.then(|| c.melting.unwrap_or_default());
+            }
+            ContinuumEdit::Melting(m) => m.apply(c.melting.get_or_insert_with(Default::default)),
             ContinuumEdit::FillMesh(v) => c.fill_mesh = *v,
             ContinuumEdit::TakeFrom(v) => c.take_from = *v,
             ContinuumEdit::TakeBy(v) => c.take_by = v.clone(),

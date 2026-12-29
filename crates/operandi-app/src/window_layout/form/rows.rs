@@ -58,6 +58,8 @@ struct State {
     /// Inside `plain`: rows are settings, not channels, so none shows a
     /// status light (UIC-112).
     plain: usize,
+    /// Inside `wide`: rows without a label start at the panel's left edge.
+    wide: usize,
     /// Sections whose fold differs from their default, by name.
     flipped: BTreeSet<String>,
     /// Labels of settings an instance overrides (shader layer menu §3):
@@ -645,6 +647,15 @@ pub(crate) fn plain<R>(add: impl FnOnce() -> R) -> R {
     r
 }
 
+/// Runs `add` with every row that has no label spanning the panel instead of
+/// the field column: for a panel that is mostly buttons (UIC-116).
+pub(crate) fn wide<R>(add: impl FnOnce() -> R) -> R {
+    STATE.with(|s| s.borrow_mut().wide += 1);
+    let r = add();
+    STATE.with(|s| s.borrow_mut().wide -= 1);
+    r
+}
+
 /// Gives the next row a status light (UIC-110/112): "Constant" when
 /// `non_default`, else "None" (a plain ring).
 pub(crate) fn status(non_default: bool) {
@@ -847,6 +858,14 @@ fn paint_status(ui: &Ui, at: Pos2, status: Option<ChannelStatus>) {
 /// Lays out a row's label, circle and field rect. `label` is `None` for
 /// rows with no left label (checkboxes, buttons; UIC-115/116).
 pub(crate) fn frame(ui: &mut Ui, label: Option<&str>, tooltip: &str) -> (RowRects, Response) {
+    let (mut rects, response) = frame_in_columns(ui, label, tooltip);
+    if label.is_none() && STATE.with(|s| s.borrow().wide > 0) {
+        rects.field.min.x = rects.label.left();
+    }
+    (rects, response)
+}
+
+fn frame_in_columns(ui: &mut Ui, label: Option<&str>, tooltip: &str) -> (RowRects, Response) {
     let status = take_status();
     if super::captions::on() {
         let rects = super::captions::frame(ui, label.unwrap_or_default());
@@ -1117,6 +1136,20 @@ pub(crate) fn button_with_key(ui: &mut Ui, key: &str, label: &str) -> Response {
     let row = Row::button(key, label);
     let mut v = Value::None;
     field(ui, rects.field, &row, &mut v, false)
+}
+
+/// A panel button with its shortcut, if any, dim at its right end where it
+/// fits (UIC-22).
+pub(crate) fn button_with_hint(ui: &mut Ui, label: &str, hint: Option<&str>) -> Response {
+    #[cfg(test)]
+    crate::ui_inventory::row(label);
+    let (rects, _) = frame(ui, None, "");
+    let id = ui.id().with(("hint-button", label));
+    let response = ui.interact(rects.field, id, Sense::click());
+    let fits = widgets::button_width_for(ui, label, hint) <= rects.field.width();
+    let hint = hint.filter(|_| fits);
+    widgets::paint_button(ui, rects.field, &response, label, hint, false);
+    response
 }
 
 /// A full-width toggle button (UIC-116) that stays lit in the accent
@@ -1412,7 +1445,8 @@ pub(crate) fn is_folded(name: &str, folded_by_default: bool) -> bool {
     STATE.with(|s| s.borrow().flipped.contains(name)) != folded_by_default
 }
 
-fn flip(name: &str) {
+/// Folds the section `name` if open, opens it if folded.
+pub(crate) fn flip(name: &str) {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         if !s.flipped.remove(name) {
@@ -1457,12 +1491,9 @@ pub(crate) fn section_keyed<R>(
     (!folded).then(|| add(ui))
 }
 
-/// A section's bar with its fold triangle (UIC-105/106, UIC-120: 18 high).
-/// Returns true when clicked.
-pub(crate) fn section_bar(ui: &mut Ui, width: f32, name: &str, open: bool) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(width, SECTION_HEIGHT), Sense::click());
-    let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::ZERO, theme::pressed());
+/// The fold triangle at the left of a bar in `rect`; returns where the
+/// bar's name starts.
+pub(crate) fn fold_triangle(painter: &egui::Painter, rect: Rect, open: bool) -> f32 {
     let c = pos2(rect.left() + LEFT_MARGIN + 4., rect.center().y);
     let color = theme::weak_text();
     let points = if open {
@@ -1479,8 +1510,18 @@ pub(crate) fn section_bar(ui: &mut Ui, width: f32, name: &str, open: bool) -> Re
         ]
     };
     painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
+    c.x + 9.
+}
+
+/// A section's bar with its fold triangle (UIC-105/106, UIC-120: 18 high).
+/// Returns true when clicked.
+pub(crate) fn section_bar(ui: &mut Ui, width: f32, name: &str, open: bool) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(width, SECTION_HEIGHT), Sense::click());
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::ZERO, theme::pressed());
+    let after = fold_triangle(painter, rect, open);
     painter.text(
-        pos2(c.x + 9., rect.center().y),
+        pos2(after, rect.center().y),
         Align2::LEFT_CENTER,
         name,
         TextStyle::Body.resolve(ui.style()),

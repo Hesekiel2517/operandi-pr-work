@@ -82,7 +82,8 @@ machine notes" in GIT_AND_MACHINES.md.
   dependency features than for the workspace and recompiles core and part
   of its dependencies a second time (1-1.5 min). Use the script,
   `--workspace` with a name filter after `--`, or `-p operandi-app`.
-- Core's integration tests are one test program, `tests/all.rs`; run one
+- Core's integration tests are one test program, `tests/all.rs` (so are
+  the bridge's, in `operandi-mcp`); run one
   file with `cargo test --locked --workspace -- <file>::`. A new
   `tests/*.rs` file needs its two lines in `all.rs`; the
   `every_test_file_is_listed` test fails, naming them, until it has them.

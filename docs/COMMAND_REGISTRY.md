@@ -371,7 +371,8 @@ Wired so far:
   `specular`, `importance`, `opacity` (0–1), `usePrototypeTransform`,
   `blendMode`, `enable` (the light material). The map's own commands cover
   the rest: `item.setType` (light Type), `light.temperature` (Set
-  Temperature, kelvins) and `light.mesh` (Mesh Light Prototype). Every Light
+  Temperature, kelvins), `light.mesh` (Mesh Light Prototype) and
+  `light.photometryFile` (a Photometric light's IES file). Every Light
   Properties row runs its command (`camera_light_ui::run_light`): core
   builds the one `Command` from the line and the app runs it the usual
   way, so drags and colour picks still fold into one undo step. A test
@@ -472,7 +473,9 @@ refused, and every one of them holds keys.
   capsule | convexHull | mesh | decomposition), `bodyMassMode` (enum
   density | mass), `bodyDensity`, `bodyMass`, `bodyFriction`,
   `bodyVelocityX/Y/Z`, `bodySpinX/Y/Z`, `bodyGoalStrength`,
-  `bodyGoalDamping` (float), `bodyMargin`, `bodySize` (distance),
+  `bodyGoalDamping`, `bodyLinearDamping`, `bodyAngularDamping`,
+  `bodyGravityScale` (float),
+  `bodyMargin`, `bodySize` (distance),
   `bodyBounce` (percent), `bodyMaySleep`, `bodyStartAsleep`,
   `bodyGoalTurns` (bool). Keyed values are read at the solver's start
   frame. Collision group and filter, the solver and the goal aren't
@@ -517,7 +520,8 @@ frame, except a Particle Surface's, which are read on the shown frame.
   `clothSelfCollide`, `clothPushBodies` (bool), `clothMethod` (enum xpbd | vbd),
   `clothMassPerArea`, `clothMassPerLength`, `clothStretch`, `clothBend`,
   `clothStrainLimit`, `clothPressure`, `clothDrag`, `clothDragAlong`,
-  `clothDamping`, `clothGravityScale`, `clothFriction` (float),
+  `clothDamping`, `clothGravityScale`, `clothFriction`,
+  `clothVelocityX/Y/Z` (float),
   `clothKeepShape` (percent), `clothThickness` (distance),
   `clothSubsteps`, `clothPasses` (int).
 - **Material Body:** `continuumEnable`, `continuumGrow`,

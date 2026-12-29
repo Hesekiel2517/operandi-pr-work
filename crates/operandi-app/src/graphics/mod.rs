@@ -14,6 +14,8 @@ pub(crate) mod build_behind;
 #[cfg(test)]
 pub(crate) mod close_zoom_shading_tests;
 #[cfg(test)]
+pub(crate) mod copy_material_tests;
+#[cfg(test)]
 pub(crate) mod drag_patch_tests;
 pub(crate) mod draw_calls;
 #[cfg(test)]
@@ -64,7 +66,12 @@ pub(crate) mod material_gpu;
 #[cfg(test)]
 pub(crate) mod material_gpu_tests;
 pub(crate) mod memory_readout;
+#[cfg(test)]
+pub(crate) mod moving_patches_tests;
+pub(crate) mod onion_gpu;
 pub(crate) mod outline;
+#[cfg(test)]
+mod packed_dots_tests;
 #[cfg(test)]
 pub(crate) mod particle_draw_tests;
 pub(crate) mod particle_gpu;

@@ -104,8 +104,8 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   Layouts button in the bottom toolbar and from the Layout menu ("Recent
   Layouts…"); a Layout > Layouts sub-menu lists them all; a pie version
   opens on Ctrl+Alt+` (the backtick/tilde key), the real Ctrl key on a Mac
-  [Owner-approved, 2026-12-22: Ctrl+` opens the Dynamic Toolbox beside the
-  pointer instead].
+  [Owner-approved, 2026-12-22; Ctrl+` itself has had no default since
+  2026-12-27].
   [ref] The switcher has **no default key**: Ctrl+Shift+Tab pages the tool
   tabs instead (Ctrl+Tab next, Ctrl+Shift+Tab previous). A user who binds a
   held chord to it in the Input Map gets the held behaviour: each further
@@ -172,6 +172,11 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   tool list), never a hold [OP, Jason 2026-12-19].
   Viewport-header buttons for view type and shading open their choices on
   right-click. [ref]
+  A list whose entries can be on together (the view header's **Analysis**
+  button) stays open while you tick them; a press elsewhere, Esc or another
+  right-click on the button closes it. Its button's quick click turns every
+  ticked entry off, and the next one brings the same set back; with no set
+  yet it opens the list. [OP, Jason 2026-12-28]
 - **UIC-26** A preference sets pop-up transparency as a percentage, applied
   to all pop-ups. [ref] Default: opaque [OP].
 - **UIC-27** Alternate buttons: holding Shift, Ctrl or Alt swaps buttons to
@@ -327,15 +332,22 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   it overrides UIC-62). With no tool on it shows the active item's Name
   and Item Transform under the item's name, also with nothing picked. It
   opens where it was last left, not at the pointer. **Q** and **Esc** drop
-  the active tool. **Alt+Shift+Space** cycles selection modes. [OP]
+  the active tool. **Ctrl+Shift+Space** cycles selection modes. [OP]
+  (the maintainer, 2026-12-27; was Alt+Shift+Space, which opens the window
+  menu on Windows.)
   **Holding Space** (0.2 s) opens the **Dynamic Toolbox** beside the
   pointer, tool on or not, and letting go closes it; the tap acts when the
   key comes up. While held, clicks outside don't close it (it overrides
   UIC-62) and dragging its strip moves it without pinning it (UIC-185);
-  its circle, its pencil or Ctrl+` keeps it open. Clicking a tool starts
+  its circle or its pencil keeps it open. The toolbox has no default key of
+  its own (the maintainer, 2026-12-27; it was Ctrl+`). Clicking a tool starts
   the tool; a Tool Properties panel that opens by itself for it waits for
   the release. A toolbox that was open already is left alone. Key Toggles
   off turns the hold off. (the maintainer, 2026-12-25.)
+  **Preferences > Input > Keys > Space Bar** can make the tap **Drop Tool
+  and Change Mode** instead: it drops the tool that is on, or with none on
+  goes to the next component mode. Shift+Space then drops a tool first
+  too. Off by default; the hold stays the same.
   (the maintainer, 2026-12-24; replaces the separate short-list popover at the
   pointer of 2026-11-10 and 2026-11-24, whose code is kept, switched off.)
   Its background is slightly see-through (95% solid, on top of Popup
@@ -537,8 +549,10 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   (UIC-78) and drags still drive the tool (UIC-76). A command that can't
   run with the tool on drops the tool first, and the status line says so.
   Builders don't add a "drop the tool first" guard to a panel or command;
-  if one seems needed, log a spec question. [OP] (Jason 2026-11-27, from
-  issue #36.)
+  if one seems needed, log a spec question. One exception: Convert
+  (Alt+1, 2, 3 or the buttons) closes Bevel and Edge Bevel, keeps the
+  bevel, and shows the converted selection. [ref] (#2472, Jason
+  2026-12-26.) [OP] (Jason 2026-11-27, from issue #36.)
 - **UIC-316** Item mode: a selected item shows only its outer silhouette
   outline in accent (UIC-01); no fill tint, interior edges keep their
   normal colour; rollover outlines in the rollover colour. Preferences >
@@ -628,8 +642,9 @@ showing its key. Nothing else.
   stays the same width and no label runs past its edge (e.g. "Skip This
   Build") [OP, the maintainer 2026-11-27].
 - **UIC-85** Keys: Enter = OK and Esc = Cancel, wherever focus is in the
-  dialog. [ref] While a field is being typed in, the first Enter only
-  commits that field; the next Enter is OK [OP][Q].
+  dialog, also while a field is being typed in: one Enter takes the typed
+  value and is OK. [ref; the maintainer, 2026-12-26] Text the field can't
+  read keeps the dialog open.
 
 ### Form
 - **UIC-86** One control per row, in two columns: **labels right-aligned**
@@ -728,6 +743,9 @@ small header row at the top holds the preset pop-ups.
   active tab's name is in accent (UIC-01); the others are plain grey.
   Click a tab to show it. [ref]
   The active tab also shows the same thin accent line that other selected tabs use (the maintainer, 2026-12-08); its background is not filled.
+  Ctrl+click adds or removes a tab, so several show at once, stacked in
+  strip order under a foldable heading each. A plain click goes back to
+  one tab. [ref] (Properties only; the maintainer, 2026-12-29.)
 - **UIC-101** Which tabs appear depends on what's selected: item
   properties show one tab per aspect of the selected item(s) (e.g. the
   item itself, its surface, display, tags). Tabs never switch by
@@ -847,7 +865,10 @@ small header row at the top holds the preset pop-ups.
   and stacked one per row. A button that opens a list shows ▾ at its
   right end (pop-up button, UIC-25). A button that belongs to a field sits
   on the row right under that field (e.g. a file path field, then
-  "Browse…"). [ref]
+  "Browse…"). [ref] In a popover made mostly of buttons (Work Plane
+  Settings), buttons and checkboxes span the whole popover instead, and
+  the rows with a label keep it beside their field (the maintainer,
+  2026-12-26).
 - **UIC-117** **Greyed, never hidden:** a setting that doesn't apply
   (because of another setting, or because it is read-only) keeps its row.
   Its label, circle and field dim and stop responding, and this updates
@@ -1200,7 +1221,9 @@ Added 2026-11-14, the maintainer's OK.
 - **UIC-334** **Tips** is a floating window of its own kind: one picture,
   a title and one or two sentences, with the arrows and "1 of 4" at the
   bottom center, **Don't show this again** at the bottom right, and **Try
-  It** at the bottom left when there is something to open. It opens by
+  It** at the bottom left when there is something to open. A small **Star Us
+  on GitHub** link sits at the right of the title on every tip, never as a
+  pop-up or a badge (2026-12-26). It opens by
   itself at launch, last: after the first frame, the recovery question, the
   crash prompt and the update question, and never on top of another. Each
   launch shows the next tip. The checkbox stops that, but a tip marked as

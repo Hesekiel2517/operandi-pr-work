@@ -231,7 +231,7 @@ fn reach() -> Vec<Reach> {
             ),
         ),
         r(
-            "Sections in item and tool Properties",
+            "Sections in item, tool and native Material Properties",
             Yes,
             "[[properties]]",
             (
@@ -333,6 +333,15 @@ fn reach() -> Vec<Reach> {
             (
                 "crates/operandi-core/src/render/bake_items/mod.rs",
                 "pub struct BakeItem",
+            ),
+        ),
+        r(
+            "Point operator kinds",
+            No,
+            "",
+            (
+                "crates/operandi-core/src/duplication/point_op.rs",
+                "pub enum OpKind",
             ),
         ),
     ]

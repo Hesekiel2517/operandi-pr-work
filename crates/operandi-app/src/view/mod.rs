@@ -81,6 +81,9 @@ pub(crate) mod placement_snap_tests;
 #[cfg(test)]
 pub(crate) mod plane_handles_tests;
 pub(crate) mod preset_pie_menu;
+pub(crate) mod preset_switch;
+#[cfg(test)]
+pub(crate) mod preset_switch_tests;
 #[cfg(test)]
 pub(crate) mod ring_depth_tests;
 #[cfg(test)]
@@ -103,9 +106,13 @@ pub(crate) mod snaps_panel;
 pub(crate) mod snaps_panel_tests;
 pub(crate) mod subdivision_view;
 pub(crate) mod trackball_offer;
+pub(crate) mod turned_view;
+#[cfg(test)]
+pub(crate) mod turned_view_tests;
 pub(crate) mod view_display;
 pub(crate) mod view_display_ui;
 pub(crate) mod view_fov;
+pub(crate) mod view_home;
 pub(crate) mod view_lock;
 #[cfg(test)]
 pub(crate) mod view_lock_tests;

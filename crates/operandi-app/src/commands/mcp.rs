@@ -28,8 +28,8 @@ const CAPTURE_TIMEOUT: Duration = Duration::from_secs(10);
 /// The longest a `command_run` of `operandi.physics.simulate` waits for
 /// the run before it answers "still simulating".
 const SIMULATE_WAIT: Duration = Duration::from_secs(3600);
-/// The longest an `app_command` that runs a script waits for another script
-/// to end, as `python_run` does (`operandi_python::run_blocking`).
+/// The longest a `python_run`, or an `app_command` that runs a script, waits
+/// for another script to end.
 const SCRIPT_TURN_TIMEOUT: Duration = Duration::from_secs(60);
 /// A render call's wait when it names none, seconds.
 const RENDER_WAIT: f64 = 120.;
@@ -60,7 +60,7 @@ impl McpState {
             .iter()
             .any(|w| matches!(w.kind, Wait::Capture(_)))
     }
-    /// A line that runs a script waits its turn; later ones go after it.
+    /// A call that runs a script waits its turn; later ones go after it.
     pub(super) fn script_waits(&self) -> bool {
         self.waiting
             .iter()
@@ -88,10 +88,11 @@ pub(crate) enum Wait {
     },
     /// Answered once a `pointer_stroke`'s last frame has been handled.
     Stroke,
-    /// An `app_command` that runs a script while another one still does:
-    /// run when that has ended, or refused at `deadline`.
+    /// A `python_run`, or an `app_command` that runs a script, while another
+    /// one still does: run when that has ended, or refused at `deadline`.
+    /// Waiting inside the call instead would hold up the frames that the
+    /// other script needs to end (#2781).
     ScriptTurn {
-        args: Value,
         deadline: Instant,
     },
     /// `operandi.physics.simulate` through `command_run`: answered when
@@ -322,16 +323,24 @@ impl Operandi {
         use operandi_mcp::protocol;
         let now = Instant::now();
         let mut i = 0;
+        // Scripts start in the order they came.
+        let mut earlier_script_waits = false;
         while i < self.mcp.waiting.len() {
             let answer = match &self.mcp.waiting[i].kind {
-                Wait::ScriptTurn { args, deadline }
-                    if !self.python.running() || now >= *deadline =>
-                {
-                    let args = args.clone();
-                    Some(match self.mcp_refusal("app_command", &args) {
-                        Some(refusal) => Err(refusal),
-                        None => self.mcp_app_command(&args),
-                    })
+                Wait::ScriptTurn { deadline } => {
+                    let late = now >= *deadline;
+                    let tool = protocol::called_tool(&self.mcp.waiting[i].message);
+                    let blocked =
+                        earlier_script_waits || self.mcp_script_blocked(tool.unwrap_or(""));
+                    if blocked && !late {
+                        earlier_script_waits = true;
+                        i += 1;
+                        continue;
+                    }
+                    let w = self.mcp.waiting.remove(i);
+                    let answer = self.mcp_script_turn(&w.message, blocked);
+                    (w.respond)(answer);
+                    continue;
                 }
                 Wait::Render {
                     finished, image, ..
@@ -380,6 +389,29 @@ impl Operandi {
                 }
                 None => i += 1,
             }
+        }
+    }
+
+    /// The answer of a script call whose wait is over: what it did, or why
+    /// it can't run (`blocked`: another script still runs).
+    fn mcp_script_turn(&mut self, message: &Value, blocked: bool) -> Option<Value> {
+        use operandi_mcp::protocol;
+        let tool = protocol::called_tool(message)?;
+        let args = &message["params"]["arguments"];
+        // A dialog or a tool may have opened meanwhile.
+        if let Some(refusal) = self.mcp_refusal(tool, args) {
+            return Some(protocol::refusal(message, &refusal));
+        }
+        if blocked {
+            return Some(protocol::refusal(message, operandi_python::BUSY));
+        }
+        if tool == "app_command" {
+            let result = self.mcp_app_command(args);
+            return Some(protocol::answer(message, result));
+        }
+        match self.mcp_through_bridge(message) {
+            McpAnswer::Now(answer) => answer,
+            McpAnswer::Later(..) => unreachable!("the bridge answers at once"),
         }
     }
 
@@ -439,6 +471,7 @@ impl Operandi {
                 ..Default::default()
             },
             attached: true,
+            project_paths_answer: None,
             kits: self.kit_pythons.workers.calls(),
         };
         let response = protocol::handle(&mut bridge, &message);
@@ -488,6 +521,7 @@ impl Operandi {
             "scene_new" => {
                 let discarded = self.dirty_exactly();
                 self.initialize_new_document();
+                self.views_to_home();
                 if args.get("empty_mesh").and_then(serde_json::Value::as_bool) == Some(false) {
                     self.editor.scene = Scene::default();
                     self.saved = self.editor.scene.clone();
@@ -509,12 +543,12 @@ impl Operandi {
                         .path
                         .as_deref()
                         .is_some_and(|p| same_file(p, path.as_ref()))
-                    && self
-                        .parked_tab_with(|p| same_file(p, path.as_ref()))
-                        .is_some()
+                    && let Some((_, changed)) =
+                        self.parked_tab_with(|p| same_file(p, path.as_ref()))
                 {
-                    // Going to another scene tab leaves this one's changes.
-                    dirty = false;
+                    // Going to another scene tab leaves this one's changes;
+                    // the ones thrown away are that tab's.
+                    dirty = changed;
                 }
                 let mut reply = self.mcp_scene_load(&message, args);
                 if reply["result"]["isError"] != true {
@@ -534,13 +568,10 @@ impl Operandi {
                 let result = self.mcp_online_library(args);
                 Now(Some(protocol::answer(&message, result)))
             }
-            "app_command" if self.mcp_script_must_wait(args) => McpAnswer::Later(
-                message,
-                Wait::ScriptTurn {
-                    args: args.clone(),
-                    deadline: Instant::now() + SCRIPT_TURN_TIMEOUT,
-                },
-            ),
+            "app_command" | "python_run" if self.mcp_script_must_wait(tool, args) => {
+                let deadline = Instant::now() + SCRIPT_TURN_TIMEOUT;
+                McpAnswer::Later(message, Wait::ScriptTurn { deadline })
+            }
             "app_command" => {
                 let result = self.mcp_app_command(args);
                 Now(Some(protocol::answer(&message, result)))
@@ -602,10 +633,10 @@ impl Operandi {
             return self.mcp_reread(message, "Scene reopened (MCP)");
         }
         if let Some((i, dirty)) = self.parked_tab_with(|p| same_file(p, &path)) {
-            if dirty {
+            if dirty && args.get("discard").and_then(Value::as_bool) != Some(true) {
                 return protocol::refusal(
                     message,
-                    "That file is open in another scene tab with unsaved changes; save or revert it in the app first",
+                    "That file is open in another scene tab with unsaved changes; save or revert it in the app first, or give discard:true to throw them away",
                 );
             }
             if !self.switch_scene(i) {
@@ -618,8 +649,18 @@ impl Operandi {
         }
         // BRQ-60: a mesh with polygons Mesh Cleanup fixes opens as-is
         // through the bridge (File > Open still refuses it).
-        match persistence::load(&path) {
-            Ok(_) => self.open(path),
+        let mut changed = Vec::new();
+        match persistence::load_with_changed_materials(&path) {
+            Ok((_, names)) => {
+                self.open(path);
+                if !names.is_empty() || self.missing_audio().is_some() {
+                    // Told in the answer: a dialog would hold up the calls
+                    // that follow.
+                    self.file_error = None;
+                    self.anim_ui.sound.ui.missing = None;
+                }
+                changed = names;
+            }
             Err(_) if let Ok(scene) = persistence::load_keeping_broken_polygons(&path) => {
                 self.open_loaded(path, scene);
             }
@@ -627,7 +668,7 @@ impl Operandi {
                 return protocol::refusal(message, &format!("Open {}: {e}", path.display()));
             }
         }
-        self.mcp_scene_reply(message)
+        self.mcp_opened_reply(message, &changed)
     }
 
     /// `render_status`: whether a render runs, its progress and the last
@@ -670,9 +711,12 @@ impl Operandi {
         }
         // Kit commands this app has on run through the bridge too.
         self.share_kit_commands();
+        let project_paths_answer = (protocol::called_tool(message) == Some("python_run"))
+            .then(|| self.project_paths_answer());
         let mut bridge = operandi_mcp::Bridge {
             editor: std::mem::take(&mut self.editor),
             attached: true,
+            project_paths_answer,
             kits: self.kit_pythons.workers.calls(),
             ..Default::default()
         };
@@ -777,11 +821,20 @@ impl Operandi {
     }
 
     fn mcp_scene_reply(&self, message: &serde_json::Value) -> serde_json::Value {
+        self.mcp_opened_reply(message, &[])
+    }
+
+    /// The scene's summary for a file just read, naming the materials
+    /// `changed` that may look different than when it was saved.
+    fn mcp_opened_reply(&self, message: &Value, changed: &[String]) -> Value {
         let bridge = operandi_mcp::Bridge {
             editor: self.editor.clone(),
             ..Default::default()
         };
-        operandi_mcp::protocol::answer(message, Ok(bridge.summary()))
+        let mut answer = bridge.summary();
+        operandi_mcp::bridge::tell_changed_materials(&mut answer, changed);
+        operandi_mcp::bridge::tell_missing_audio(&mut answer, &self.editor.scene);
+        operandi_mcp::protocol::answer(message, Ok(answer))
     }
 
     /// `scene_save`: Save As, so the document is clean and named.
@@ -800,6 +853,8 @@ impl Operandi {
         if self.save(path.clone()) {
             protocol::answer(message, Ok(json!({"saved": path, "document": path})))
         } else {
+            // Told in the answer: a dialog would hold up the calls that follow.
+            self.file_error = None;
             protocol::refusal(message, &self.status)
         }
     }
@@ -815,7 +870,7 @@ impl Operandi {
             );
         };
         match persistence::load_for_bridge(&path) {
-            Ok(scene) => {
+            Ok((scene, changed)) => {
                 self.editor = Editor {
                     bevel_states: self.editor.bevel_states.clone(),
                     bevel_state: self.editor.bevel_state.clone(),
@@ -837,7 +892,7 @@ impl Operandi {
                     .map(|i| i.name.clone())
                     .unwrap_or_default();
                 self.status = status.into();
-                self.mcp_scene_reply(message)
+                self.mcp_opened_reply(message, &changed)
             }
             Err(e) => protocol::refusal(message, &format!("Revert {}: {e}", path.display())),
         }
@@ -1525,6 +1580,97 @@ mod tests {
         a
     }
 
+    #[cfg(feature = "python")]
+    #[test]
+    fn python_run_reads_active_project_paths() {
+        let _turn = crate::commands::python_ui_tests::TURN
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let mut a = app();
+        assert!(a.project.is_none());
+        let out = call(
+            &mut a,
+            "python_run",
+            json!({"code": "import operandi; print(operandi.project_paths())"}),
+        )
+        .unwrap();
+        assert_eq!(out["output"], "None\n");
+        let out = call(
+            &mut a,
+            "python_run",
+            json!({"code": "import operandi; print(operandi.run('operandi.project.paths'))"}),
+        )
+        .unwrap();
+        assert_eq!(out["output"], "null\n");
+
+        let root = temp("python-project");
+        a.project = Some(operandi_core::Project::create(&root, "Shots").unwrap());
+        let out = call(
+            &mut a,
+            "python_run",
+            json!({"code": "import operandi, json; print(json.dumps(operandi.project_paths()))"}),
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+        let paths: Value = serde_json::from_str(out.unwrap()["output"].as_str().unwrap()).unwrap();
+        assert_eq!(paths["name"], "Shots");
+        assert_eq!(paths["root"], json!(root));
+        assert_eq!(paths["folders"]["renders"], json!(root.join("renders")));
+
+        // The headless sidecar still has no active project to query.
+        let error = operandi_mcp::Bridge::new()
+            .call(
+                "python_run",
+                &json!({"code": "import operandi; print(operandi.project_paths())"}),
+            )
+            .unwrap_err();
+        assert!(
+            error.contains("operandi.project.paths isn't a query"),
+            "{error}"
+        );
+    }
+
+    /// A `python_run` whose wait is over while the script before it still
+    /// runs is refused at once, and changes nothing.
+    #[cfg(feature = "python")]
+    #[test]
+    fn python_run_is_refused_when_its_wait_is_over() {
+        use std::sync::{Arc, Mutex};
+        let _turn = crate::commands::python_ui_tests::TURN
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let (ctx, mut a) = (Context::default(), app());
+        a.execute("operandi.python.run code:{import operandi\nwhile True: operandi.items()}");
+        assert!(a.python.running(), "{}", a.status);
+        let before = a.editor.scene.clone();
+        let answers: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let respond = answers.clone();
+        let code = "import operandi; operandi.run('mesh.new')";
+        let message = json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+            "params": {"name": "python_run", "arguments": {"code": code}}});
+        a.mcp_queue(
+            &message.to_string(),
+            Box::new(move |v| respond.lock().unwrap().extend(v)),
+        );
+        a.python_frame(&ctx);
+        a.serve_mcp(&ctx);
+        assert!(answers.lock().unwrap().is_empty(), "it waits");
+        let Wait::ScriptTurn { deadline } = &mut a.mcp.waiting[0].kind else {
+            panic!("waits for its turn");
+        };
+        *deadline = Instant::now();
+        let asked = Instant::now();
+        a.serve_mcp(&ctx);
+        assert!(asked.elapsed() < Duration::from_secs(10));
+        let answer = answers.lock().unwrap().pop().expect("refused");
+        let text = &answer["result"]["content"][0]["text"];
+        assert_eq!(text, operandi_python::BUSY);
+        assert_eq!(a.editor.scene, before);
+        a.python_stop();
+        while a.python.running() {
+            a.python_frame(&ctx);
+        }
+    }
+
     /// PF-12 in the running app (Click to Start on): tool_run edge.extend
     /// at its Reset values adds the zero-width row, even after other runs.
     #[test]
@@ -1591,6 +1737,33 @@ mod tests {
         assert!(a.editor.scene.active().unwrap().mesh.faces.is_empty());
     }
 
+    #[cfg(feature = "python")]
+    #[test]
+    fn python_tool_run_error_leaves_no_active_tool() {
+        let mut a = app();
+        call(&mut a, "primitive_add", json!({"shape": "cube"})).unwrap();
+        call(&mut a, "select", json!({"mode": "edge", "edges": [[0, 1]]})).unwrap();
+        let before = a.editor.scene.clone();
+        let undo = a.editor.history.undo.len();
+        let out = call(
+            &mut a,
+            "python_run",
+            json!({"code": "import operandi
+try:
+    operandi.tool_run('edge.crease', {'weight': 1.0})
+except operandi.CommandError as e:
+    print(e)
+"}),
+        )
+        .unwrap();
+        assert_eq!(out["output"], "Unknown parameter weight\n");
+        assert_eq!(a.editor.scene, before);
+        assert_eq!(a.editor.history.undo.len(), undo);
+        assert!(!a.editor.session.has_active_task());
+        call(&mut a, "select", json!({"mode": "edge", "edges": [[0, 1]]})).unwrap();
+        call(&mut a, "scene_new", json!({"discard": true})).unwrap();
+    }
+
     #[test]
     fn scene_info_lists_recent_commands_with_their_source() {
         let mut a = app();
@@ -1600,6 +1773,47 @@ mod tests {
         let last = recent.last().unwrap();
         assert_eq!(last["line"], "app.undo");
         assert_eq!(last["source"], "key");
+    }
+
+    #[cfg(feature = "python")]
+    #[test]
+    fn python_run_distinguishes_unknown_and_app_only_commands() {
+        let mut a = app();
+        let unknown = call(
+            &mut a,
+            "command_run",
+            json!({"command": "nonsense.command"}),
+        )
+        .unwrap_err();
+        assert_eq!(unknown, "Unknown command nonsense.command");
+        let out = call(
+            &mut a,
+            "python_run",
+            json!({"code": "import operandi\nfor command in ['nonsense.command', 'copy', 'Copy Selection']:\n    try:\n        operandi.run(command)\n    except operandi.CommandError as err:\n        print(err)"}),
+        )
+        .unwrap();
+        let messages = out["output"].as_str().unwrap();
+        let app_only = "copy is unavailable in this Python session. Use app_command through the running app's MCP bridge.";
+        assert_eq!(messages, format!("{unknown}\n{app_only}\n{app_only}\n"));
+    }
+
+    /// #2788: a file that can't be read or written is the call's error, and
+    /// the calls after it work.
+    #[test]
+    fn a_failed_open_or_save_does_not_hold_up_the_next_call() {
+        let mut a = app();
+        let gone = "/no/such/folder/Gone.opscene";
+        for (tool, args) in [
+            ("app_command", json!({"line": format!("scene.open {gone}")})),
+            ("scene_load", json!({"path": gone})),
+            ("scene_save", json!({"path": gone})),
+        ] {
+            let e = call(&mut a, tool, args).unwrap_err();
+            assert!(!e.contains("waits for the person"), "{tool}: {e}");
+            assert_eq!(a.open_dialog(), None, "{tool}");
+            call(&mut a, "primitive_add", json!({"shape": "cube"})).expect(tool);
+            a.saved = a.editor.scene.clone();
+        }
     }
 
     #[test]
@@ -1681,6 +1895,44 @@ mod tests {
         assert_eq!(again["discarded_unsaved_changes"], false, "{again}");
     }
 
+    /// discard also covers a file open in another scene tab: its unsaved
+    /// changes go, and the scene left behind keeps its own.
+    #[test]
+    fn scene_load_throws_another_tabs_changes_away_only_when_told() {
+        let mut a = app();
+        call(&mut a, "primitive_add", json!({"shape": "cube"})).unwrap();
+        let path = temp("discard-tab").join("reel.opscene");
+        call(&mut a, "scene_save", json!({"path": path})).unwrap();
+        call(&mut a, "primitive_add", json!({"shape": "sphere"})).unwrap();
+        assert_ne!(a.editor.scene.active().unwrap().mesh.faces.len(), 6);
+        // A second tab, with unsaved changes of its own.
+        a.do_file(crate::FileAction::New);
+        call(&mut a, "primitive_add", json!({"shape": "cube"})).unwrap();
+        assert!(a.path.is_none() && a.dirty_exactly());
+        let left = a.scenes.active;
+        let load = json!({"path": path, "discard": true});
+
+        // Only the file's tab is unsaved here: without discard, no.
+        a.saved = a.editor.scene.clone();
+        let refused = call(&mut a, "scene_load", json!({"path": path})).unwrap_err();
+        assert!(refused.contains("another scene tab"), "{refused}");
+        assert!(refused.contains("discard:true"), "says how: {refused}");
+        assert_eq!(a.scenes.active, left, "a refusal changes nothing");
+
+        call(&mut a, "primitive_add", json!({"shape": "cube"})).unwrap();
+        let kept = a.editor.scene.clone();
+        let back = call(&mut a, "scene_load", load.clone()).unwrap();
+        assert_eq!(back["discarded_unsaved_changes"], true, "{back}");
+        assert_eq!(back["active"]["faces"], 6, "{back}");
+        assert_eq!(a.path.as_deref(), Some(path.as_path()));
+        assert!(!a.dirty_exactly());
+        a.switch_scene(left);
+        assert_eq!(a.editor.scene, kept, "the scene left keeps its changes");
+        // Nothing unsaved in the file's tab: none thrown away.
+        let again = call(&mut a, "scene_load", load).unwrap();
+        assert_eq!(again["discarded_unsaved_changes"], false, "{again}");
+    }
+
     /// A view setting given a value it doesn't take is an error on the
     /// bridge too, not a normal answer, and changes nothing.
     #[test]
@@ -1706,6 +1958,22 @@ mod tests {
         )
         .unwrap();
         assert!(!a.display.settings.drawing.grid);
+    }
+
+    /// Materials that may look different than when the file was saved are
+    /// named in the answer, for a first open and a reopen, with no dialog
+    /// in the way of the next call.
+    #[test]
+    fn scene_load_names_the_materials_that_may_look_different() {
+        let mut a = app();
+        let path = temp("changed-materials").join("old.opscene");
+        crate::files::file_error_tests::write_scene_with_another_copy(&path);
+        for _ in 0..2 {
+            let info = call(&mut a, "scene_load", json!({"path": path})).unwrap();
+            let names = &info["materials_that_may_look_different"];
+            assert_eq!(*names, json!(["Default"]), "{info}");
+            assert!(!a.has_modal());
+        }
     }
 
     /// Hero-render gap 3: scene_load of the file already open read nothing
@@ -2519,6 +2787,32 @@ mod tests {
         assert_eq!(a.editor.history.undo.len(), undo_count);
         assert_eq!(std::fs::read(doc).unwrap(), original);
         assert!(!a.dirty_exactly());
+    }
+
+    #[test]
+    fn uv_export_reports_success_through_both_bridge_commands() {
+        let mut a = app();
+        call(&mut a, "tool_run", json!({"tool": "prim.cube"})).unwrap();
+        let dir = temp("uv-export");
+        let svg = dir.join("layout.svg");
+        let typed_svg = dir.join("typed layout.svg");
+        let command = call(
+            &mut a,
+            "command_run",
+            json!({"command": "operandi.uv.export", "args": {"filename": svg}}),
+        );
+        let typed = call(
+            &mut a,
+            "app_command",
+            json!({"line": format!("operandi.uv.export filename:\"{}\"", typed_svg.display())}),
+        );
+        let drawing = std::fs::read_to_string(&svg).unwrap();
+        let typed_drawing = std::fs::read_to_string(&typed_svg).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(drawing.contains("<svg") && drawing.contains("<line"));
+        assert_eq!(drawing, typed_drawing);
+        command.unwrap();
+        typed.unwrap();
     }
 
     /// command_run scene.saveAs exports from the scene on screen; the

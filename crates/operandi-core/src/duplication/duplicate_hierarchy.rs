@@ -110,6 +110,9 @@ impl Editor {
             scene.items.extend(copies);
             // Right under the original and its children in the list.
             scene.place_after(root, new_id[&root]);
+            for (from, to) in &new_id {
+                scene.join_actors_of(*from, *to)?;
+            }
         }
         scene.next_id = next;
         // The copies of the branch roots are selected, as Duplicate selects

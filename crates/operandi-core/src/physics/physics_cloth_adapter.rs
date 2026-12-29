@@ -25,9 +25,16 @@ pub(crate) fn add_cloths(
         if !c.enabled || start.solver_of_cloth(item) != Some(solver_id) {
             continue;
         }
-        match cloth_desc(start, item, c, &out.setup.settings) {
+        let frames = (out.setup.settings.frame_start, out.setup.settings.frame_end);
+        let ridden = cloth_desc(start, item, c, &out.setup.settings).and_then(|mut d| {
+            if let Some(surface) = c.ride_on {
+                crate::physics_cloth_surface::add_surface_track(scene, &mut d, surface, frames)?;
+            }
+            Ok(d)
+        });
+        match ridden {
             Ok(desc) => {
-                if !desc.pinned.is_empty() {
+                if !desc.pinned.is_empty() && desc.surface.is_none() {
                     moving.push(item.id);
                 }
                 out.setup.cloths.push(desc);
@@ -115,6 +122,7 @@ fn cloth_desc(
     d.friction = c.friction as f32;
     d.self_collide = c.self_collide;
     d.push_bodies = c.push_bodies;
+    d.meet_cloths = Some(c.meet_cloths);
     d.substeps = c.substeps;
     d.lines = lines.into_iter().collect();
     d.mass_per_length = c.mass_per_length as f32;
@@ -124,6 +132,9 @@ fn cloth_desc(
         crate::physics_cloth::ClothMethod::Vbd => op::ClothSolver::Vbd { passes: c.passes },
     };
     d.values = crate::physics_values::to_physics(&c.values);
+    let guides = weighted_points(mesh, crate::meshop_strand_grow::GUIDES_MAP);
+    d.strands = crate::physics_strands::StrandEdit::to_physics(&c.strands, c.bend, guides);
+    d.start_velocity = c.velocity.as_vec3().to_array();
     Ok(d)
 }
 

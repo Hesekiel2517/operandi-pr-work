@@ -820,6 +820,7 @@ fn the_example_kits_panel_runs_its_kit_command_with_the_values() {
 /// layer list), the first with "Status:".
 #[test]
 fn a_multi_line_status_is_a_row_per_line() {
+    let _turn = kit_table_turn();
     let root = temp("lines");
     let (mut a, _data) = app(&root);
     a.ask_install_kit(&package(&root, "toy_lines", "1.0.0"));

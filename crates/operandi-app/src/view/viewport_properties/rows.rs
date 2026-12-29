@@ -21,6 +21,11 @@ pub(super) const SHOW_WORK_PLANE: [(WorkPlaneShow, &str); 3] = [
     (WorkPlaneShow::Active, "Active"),
     (WorkPlaneShow::Never, "Never"),
 ];
+const SHOW_MARKS: [(MarkShow, &str); 3] = [
+    (MarkShow::None, "None"),
+    (MarkShow::Selected, "Selected"),
+    (MarkShow::All, "All"),
+];
 const TRACKBALL: [(Option<bool>, &str); 3] = [
     (None, "Use Preference"),
     (Some(true), "On"),
@@ -126,7 +131,7 @@ fn shading_rows(active: bool, enabled: Option<When>) -> Vec<Row> {
                 "The wire drawn over the fill of {whose} (none with the Wireframe style)"
             ))
             .not_channel(),
-        Row::number(&k(key::OPACITY), "Wireframe Opacity", Unit::Percent, 70.)
+        Row::number(&k(key::OPACITY), "Wireframe Opacity", Unit::Percent, f64::from(view_display::WIRE_OPACITY))
             .range(0., 100.)
             .when(with(When::All(vec![
                 When::ChoiceIn(style, filled_styles()),
@@ -301,6 +306,13 @@ fn drawing_tab(camera: bool, cameras: &[String]) -> panel::Tab {
     )
 }
 
+/// A Show Pivots or Show Centers row (GS-44).
+fn mark_row(k: &str, label: &str, tip: &str) -> Row {
+    Row::choice(k, label, &names(&SHOW_MARKS), 0)
+        .tip(tip)
+        .not_channel()
+}
+
 /// The Visibility tab: items, general and selection visibility, performance.
 fn visibility_tab() -> panel::Tab {
     use panel::{Section, Tab as PanelTab};
@@ -319,6 +331,11 @@ fn visibility_tab() -> panel::Tab {
                     ),
                     check(key::CAMERAS, "Show Cameras", "Draw cameras in this view (off by default)"),
                     check(key::LOCATORS, "Show Locators", "Draw group locators in this view"),
+                    check(
+                        key::ONION_SKINS,
+                        "Show Onion Skins",
+                        "The see-through copies of actors with Onion Skinning on",
+                    ),
                     Row::choice(
                         key::REPLICATORS,
                         "Instancers",
@@ -332,6 +349,16 @@ fn visibility_tab() -> panel::Tab {
                         key::TEXTURE_LOCATORS,
                         "Show Texture Locators",
                         "Draw every texture placement gizmo; off, only the selected one and those of the textures picked in the Shader Tree",
+                    ),
+                    mark_row(
+                        key::PIVOTS,
+                        "Show Pivots",
+                        "Where items show their pivot in this view, the point they turn around. None: only in Pivot mode",
+                    ),
+                    mark_row(
+                        key::CENTERS,
+                        "Show Centers",
+                        "Where items show their center in this view, the point their position is measured to. None: only in Center mode",
                     ),
                 ],
             ),
@@ -372,6 +399,16 @@ fn visibility_tab() -> panel::Tab {
                         "Show Symmetry Plane",
                         "With Symmetry on, outline the mirror plane across the active mesh. Off hides only the outline; Symmetry stays on",
                     ),
+                    check(
+                        key::GROUND_AXES,
+                        "Ground X/Z Axes",
+                        "The ground grid's X and Z axis lines. They hide with the ground grid",
+                    ),
+                    check(
+                        key::PLANE_BADGE,
+                        "Actual Plane Badge",
+                        "The marker in the view's corner that shows X, Y and Z and names the plane the work plane is on",
+                    ),
                 ],
             ),
             Section::new(
@@ -408,20 +445,35 @@ fn visibility_tab() -> panel::Tab {
                     .when(When::Checked(key::SELECTIONS)),
                 ],
             ),
-            Section::new(
-                "Performance",
-                vec![
-                    check(
-                        key::DISPLACEMENTS,
-                        "Displacements",
-                        "Off: materials don't move the surface in this view, which keeps heavy scenes quick. Only the Lux style shows displacement",
-                    ),
-                    check(
-                        key::SMOOTHING,
-                        "Mesh Smoothing",
-                        "Off: every polygon in this view faceted",
-                    ),
-                ],
+            performance_section(),
+        ],
+    )
+}
+
+/// Visibility > Performance: what this view may leave out to stay quick.
+fn performance_section() -> panel::Section {
+    panel::Section::new(
+        "Performance",
+        vec![
+            view_check(
+                key::DISPLACEMENTS,
+                "Displacements",
+                "Off: materials don't move the surface in this view, which keeps heavy scenes quick. Only the Lux style shows displacement",
+            ),
+            view_check(
+                key::SMOOTHING,
+                "Mesh Smoothing",
+                "Off: every polygon in this view faceted",
+            ),
+            view_check(
+                key::USE_SHADER_TREE,
+                "Use Shader Tree",
+                "Off: every surface in this view draws in one light grey, without materials or textures (the Lux, Default and Texture styles)",
+            ),
+            view_check(
+                key::USE_TEXTURE,
+                "Use Texture",
+                "Off: surfaces in this view show their material's own colour without textures (the Lux, Default and Texture styles). Displacement stays",
             ),
         ],
     )
@@ -471,7 +523,7 @@ fn active_tab() -> panel::Tab {
     active_shading.push(check(
         key::UV_SEAMS,
         "Show UV Boundaries",
-        "Edges where the first UV map's islands break (whole view)",
+        "Edges where the selected UV map's islands break (whole view)",
     ));
     // HT-5/HT-6: the header buttons' settings, whole view like the above.
     active_shading.push(check(
@@ -488,6 +540,11 @@ fn active_tab() -> panel::Tab {
         key::DISTORTION,
         "Show UV Distortion",
         "Colour polygons by UV stretch in the selected UV map (whole view)",
+    ));
+    active_shading.push(check(
+        key::CHECKER,
+        "Show UV Checker",
+        "A numbered check through the selected UV map: stretched UVs show as stretched squares (whole view)",
     ));
     PanelTab::new(
         Tab::Active.label(),
@@ -586,12 +643,15 @@ pub(super) fn panel_values(
         (key::BACKDROPS, d.backdrops),
         (key::BACKDROP_OVERLAY, d.backdrop_overlay),
         (key::SYMMETRY_PLANE, d.symmetry_plane),
+        (key::GROUND_AXES, d.ground_axes),
+        (key::PLANE_BADGE, d.plane_badge),
         (key::ROLLOVERS, d.rollovers),
         (key::ORBIT_SELECTED, d.orbit_selected),
         (key::INDEPENDENT_POINT_SIZE, d.independent_point_size),
         (key::FADED_GRID, d.faded_grid),
         (key::GRID_AXES, d.grid_axes),
         (key::LOCATORS, d.locators),
+        (key::ONION_SKINS, d.onion_skins),
         (key::TEXTURE_LOCATORS, d.texture_locators),
         (key::SCENE_LIGHTING, d.scene_lighting),
         (key::SELECTIONS, d.selections),
@@ -600,10 +660,13 @@ pub(super) fn panel_values(
         (key::SELECTED_OUTLINE, d.selected_outline),
         (key::SMOOTHING, d.smoothing),
         (key::DISPLACEMENTS, d.displacements),
+        (key::USE_SHADER_TREE, d.use_shader_tree),
+        (key::USE_TEXTURE, d.use_texture),
         (key::SHADOWS, d.shadows),
         (key::UV_SEAMS, d.uv_seams),
         (key::WEIGHTS, d.weights),
         (key::DISTORTION, d.distortion),
+        (key::CHECKER, d.checker),
         (key::EDGE_WEIGHTS, d.edge_weights),
         (key::SAME_AS_ACTIVE, d.inactive_same_as_active),
         (key::INVISIBLE, d.inactive_invisible),
@@ -621,6 +684,9 @@ pub(super) fn panel_values(
         key::WORK_PLANE,
         Value::Choice(index_of(&SHOW_WORK_PLANE, &d.work_plane)),
     );
+    for (k, show) in [(key::PIVOTS, d.pivots), (key::CENTERS, d.centers)] {
+        v.set(k, Value::Choice(index_of(&SHOW_MARKS, &show)));
+    }
     v.set(
         key::TRACKBALL,
         Value::Choice(index_of(&TRACKBALL, &d.trackball)),
@@ -786,7 +852,10 @@ pub(super) fn apply_value(
         key::FADED_GRID => d.faded_grid = flag(values),
         key::GRID_AXES => d.grid_axes = flag(values),
         key::LOCATORS => d.locators = flag(values),
+        key::ONION_SKINS => d.onion_skins = flag(values),
         key::SYMMETRY_PLANE => d.symmetry_plane = flag(values),
+        key::GROUND_AXES => d.ground_axes = flag(values),
+        key::PLANE_BADGE => d.plane_badge = flag(values),
         key::TEXTURE_LOCATORS => d.texture_locators = flag(values),
         key::SCENE_LIGHTING => d.scene_lighting = flag(values),
         key::SELECTIONS => d.selections = flag(values),
@@ -796,10 +865,15 @@ pub(super) fn apply_value(
         key::WORK_PLANE => d.work_plane = SHOW_WORK_PLANE[values.choice(k).min(2)].0,
         key::SMOOTHING => d.smoothing = flag(values),
         key::DISPLACEMENTS => d.displacements = flag(values),
+        key::USE_SHADER_TREE => d.use_shader_tree = flag(values),
+        key::USE_TEXTURE => d.use_texture = flag(values),
+        key::PIVOTS => d.pivots = SHOW_MARKS[values.choice(k).min(2)].0,
+        key::CENTERS => d.centers = SHOW_MARKS[values.choice(k).min(2)].0,
         key::SHADOWS => d.shadows = flag(values),
         key::UV_SEAMS => d.uv_seams = flag(values),
         key::WEIGHTS => d.weights = flag(values),
         key::DISTORTION => d.distortion = flag(values),
+        key::CHECKER => d.checker = flag(values),
         key::EDGE_WEIGHTS => d.edge_weights = flag(values),
         key::SAME_AS_ACTIVE => d.inactive_same_as_active = flag(values),
         key::INVISIBLE => d.inactive_invisible = flag(values),

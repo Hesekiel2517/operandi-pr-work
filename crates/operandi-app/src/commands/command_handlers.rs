@@ -348,7 +348,7 @@ fn deform_answers(r: &mut Commands) {
 fn toggle_answers(r: &mut Commands) {
     // The view header's toggles (HT-3) light from these (UIC-223): the
     // view's own settings, the same fields as Viewport Properties.
-    let toggles: [(&str, StateHandler); 7] = [
+    let toggles: [(&str, StateHandler); 9] = [
         ("view3d.showweights", |a, _| {
             CommandState::lit(a.display.settings.drawing.weights)
         }),
@@ -360,6 +360,12 @@ fn toggle_answers(r: &mut Commands) {
         }),
         ("view3d.showDistortion", |a, _| {
             CommandState::lit(a.display.settings.drawing.distortion)
+        }),
+        ("operandi.view3d.showChecker", |a, _| {
+            CommandState::lit(a.display.settings.drawing.checker)
+        }),
+        ("operandi.view3d.toggleAnalysis", |a, _| {
+            CommandState::lit(a.analysis_on())
         }),
         ("view3d.showLocators", |a, _| {
             CommandState::lit(a.display.settings.drawing.locators)
@@ -875,6 +881,7 @@ fn build() -> Commands {
         a.browser_layout_command(c.rest)
     });
     mdd_commands(&mut r);
+    timeline_audio_commands(&mut r);
     on_words(&mut r, &["operandi.item.gpuUnload"], |a, c| {
         a.gpu_unload_command(c.rest)
     });
@@ -920,6 +927,16 @@ fn mdd_commands(r: &mut Commands) {
         })
         .unwrap_or_else(|error| panic!("{error}"));
     }
+}
+
+/// Remove Audio from Timeline is greyed while there is nothing to remove.
+fn timeline_audio_commands(r: &mut Commands) {
+    use operandi_core::anim::timeline_audio::{NO_SOUND, REMOVE};
+    r.answer(REMOVE, |app, _| {
+        let empty = app.editor.scene.animation.audio.clip.is_none();
+        CommandState::unless(empty.then_some(NO_SOUND))
+    })
+    .unwrap_or_else(|error| panic!("{error}"));
 }
 
 /// The unified Schematic's panels (`nodes/schematic_editor.rs`, One
@@ -1384,6 +1401,13 @@ fn menu_commands(r: &mut Commands) {
 /// Undo and Redo's answer (menus as forms): greyed with the history's own
 /// reason, titled with the step they take ("Undo Cube").
 fn history_state(a: &Operandi, action: HistoryAction, word: &str) -> CommandState {
+    if a.work_plane_tool_has_step(action) {
+        return CommandState {
+            unavailable: None,
+            on: false,
+            title: Some(format!("{word} Work Plane Tool")),
+        };
+    }
     let query = a.editor.history_eligibility(action);
     let unavailable = match &query.availability {
         HistoryAvailability::Refused(reason) => Some(reason.to_string()),
@@ -2018,6 +2042,8 @@ fn history_and_view_phrases(r: &mut Commands) {
         a.display.settings.active.overlay = view_display::Overlay::Colored;
     });
     on(r, &["toggle x-ray"], |a, _| a.toggle_xray());
+    on(r, &["toggle transparency"], |a, _| a.toggle_transparency());
+    on(r, &["toggle analysis views"], |a, _| a.toggle_analysis());
     on(r, &[viewport_properties::TOGGLE_ORBIT_SELECTED], |a, _| {
         a.view3d_canonical(viewport_properties::TOGGLE_ORBIT_SELECTED_LINE);
     });

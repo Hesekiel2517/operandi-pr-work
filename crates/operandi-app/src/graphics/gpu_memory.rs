@@ -1848,12 +1848,11 @@ impl Operandi {
     }
 
     fn count_memory_weights(&self, scene: &operandi_core::Scene) -> Vec<(u64, u64, bool)> {
-        let hidden = scene.display_hidden();
+        let drawn = scene.shown_in_view();
         let shown = || {
             scene.items.iter().filter(|i| {
                 !self.gpu_memory.manual_unloads.contains(&i.id)
-                    && ((i.visible
-                        && !hidden.contains(&i.id)
+                    && ((drawn.has(i)
                         && !crate::gpu_scene::hidden_whole(i)
                         && !operandi_core::muscle::is_muscle(i))
                         || self.resident_cache.parked(i.id))

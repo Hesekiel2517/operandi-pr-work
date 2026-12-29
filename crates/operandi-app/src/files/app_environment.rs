@@ -398,6 +398,14 @@ impl AppPaths {
     pub fn icon_packs(&self) -> PathBuf {
         self.data_root.join(crate::icon_packs::FOLDER)
     }
+    /// The Analysis button's set (viewport_buttons/analysis.rs).
+    pub fn analysis_views(&self) -> PathBuf {
+        self.data_root.join("analysis-views.json")
+    }
+    /// The timeline's Auto Fit (action_preferences.rs).
+    pub fn action_preferences(&self) -> PathBuf {
+        self.data_root.join("action-preferences.json")
+    }
     /// Defaults > Mesh Items (mesh_items_preferences.rs).
     pub fn mesh_items_preferences(&self) -> PathBuf {
         self.data_root.join("mesh-items-preferences.json")

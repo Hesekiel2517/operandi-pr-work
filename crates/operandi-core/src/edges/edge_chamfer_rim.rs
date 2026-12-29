@@ -224,7 +224,7 @@ fn reach(out: DVec3, neighbour: Option<DVec3>, height: f64) -> DVec3 {
 /// Grow every piece's flap.
 fn add_flaps(mesh: &mut Mesh, pieces: &[Piece], settings: &EdgeBevelSettings) -> Result<()> {
     let options = &settings.options;
-    let square = options.profile.shape.is_none() && options.shape != EdgeBevelShape::Round;
+    let square = options.shape != EdgeBevelShape::Round;
     let rows = if square { 1 } else { settings.rows };
     let next = followers(mesh, pieces);
     let mut before: Vec<Option<usize>> = vec![None; pieces.len()];

@@ -88,25 +88,31 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("operandi.workPlane.alignToView", View, "Aligns the work plane to the view through the camera target.")
         .spelled("Align Work Plane to View")
         .operandi().ui(),
-    script("operandi.workPlane.offsetToSurface", View, "Moves the work plane origin to the surface under the pointer and keeps its orientation.")
+    script("operandi.workPlane.alignToScreen", View, "Turns Align to Screen on or off, or flips it: new points land on a plane facing the view while the work plane is automatic.")
+        .args(&[opt("state", ArgType::Choice(&["on", "off"]), N, None)])
+        .example("operandi.workPlane.alignToScreen on")
+        .operandi().ui(),
+    script("operandi.workPlane.tool", View, "Turns the Work Plane Tool on or off: place the work plane with handles in the view, then untick Preview to set it.")
+        .operandi().ui(),
+    script("operandi.workPlane.offsetToSurface", View, "Puts an untilted work plane, facing the axis nearest the view, at the depth of the surface under the pointer.")
         .spelled("Offset Work Plane to Surface")
         .operandi().ui(),
     script("operandi.workPlane.walk", View, "Moves the work plane one grid step along its normal.")
         .args(&[arg("direction", ArgType::Choice(&["out", "in"]), N)])
         .example("operandi.workPlane.walk out")
         .operandi().ui(),
-    script("operandi.workPlane.rotate", View, "Turns the work plane about its local axis by the given degrees.")
-        .args(&[arg("axis", ArgType::Choice(&["x", "y", "z"]), N), arg("degrees", FLOAT, N)])
+    script("operandi.workPlane.rotate", View, "Turns the work plane about its own axis by the given degrees, opposite to the Rotation fields; bare opens the dialog.")
+        .args(&[opt("axis", ArgType::Choice(&["x", "y", "z"]), N, None), opt("degrees", FLOAT, N, None)])
         .example("operandi.workPlane.rotate x 90")
         .operandi().ui(),
-    script("operandi.workPlane.offset", View, "Moves the work plane along its local axis by the given distance in metres.")
-        .args(&[arg("axis", ArgType::Choice(&["x", "y", "z"]), N), arg("distance", FLOAT, N)])
+    script("operandi.workPlane.offset", View, "Moves the work plane along its own axis by the given distance in metres; bare opens the dialog.")
+        .args(&[opt("axis", ArgType::Choice(&["x", "y", "z"]), N, None), opt("distance", FLOAT, N, None)])
         .example("operandi.workPlane.offset y 1")
         .operandi().ui(),
-    script("operandi.workPlane.edit", View, "Sets the work plane’s world centre in metres and its rotation in degrees (Y, then X, then Z). Six zeros restore automatic.")
+    script("operandi.workPlane.edit", View, "Sets the work plane’s world centre in metres and its rotation in degrees (Y, then X, then Z). Six zeros restore automatic; bare opens the dialog.")
         .args(&[
-            arg("cx", FLOAT, N), arg("cy", FLOAT, N), arg("cz", FLOAT, N),
-            arg("rx", FLOAT, N), arg("ry", FLOAT, N), arg("rz", FLOAT, N),
+            opt("cx", FLOAT, N, None), opt("cy", FLOAT, N, None), opt("cz", FLOAT, N, None),
+            opt("rx", FLOAT, N, None), opt("ry", FLOAT, N, None), opt("rz", FLOAT, N, None),
         ])
         .example("operandi.workPlane.edit 0 1 0 0 0 0")
         .operandi().ui(),
@@ -170,8 +176,16 @@ pub(super) const COMMANDS: &[Entry] = &[
         .modo("view3d.TransparencyOverride Ghost bgmesh:1").ui(),
     action("Inactive Transparency X-Ray", ViewportOptions, "This view's inactive meshes in X-Ray.")
         .modo("view3d.TransparencyOverride X-Ray bgmesh:1").ui(),
+    script("operandi.view3d.toggleTransparency", ViewportOptions, "The view header's Transparency button: turns this view's active meshes from Ghost or X-Ray to Normal, or back to the last of the two you used.")
+        .spelled("Toggle Transparency")
+        .operandi()
+        .ui(),
     script("operandi.view3d.toggleXRay", ViewportOptions, "Toggles this view's active meshes between Normal and X-Ray (Ghost goes to X-Ray). No default key.")
         .spelled("Toggle X-Ray")
+        .operandi()
+        .ui(),
+    script("operandi.view3d.toggleAnalysis", ViewportOptions, "The view header's Analysis button: turns this view's analysis views off (Weightmaps, Edge Weights, UV Distortion, UV Checker, UV Boundaries, Curvature), or the last ones you had on back on.")
+        .spelled("Toggle Analysis Views")
         .operandi()
         .ui(),
     action("Shading", ViewportOptions, "Sets the active meshes' drawing style.")
@@ -297,7 +311,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Pie: Inactive Meshes", ViewportOptions, "Opens the Inactive Meshes pie: how this view draws the meshes that aren't active, Invisible, Same as Active, Wireframe, Flat Shaded or Show Weightmaps (Ctrl+6).")
         .operandi().ui(),
     // Layouts stage 2 (UIC-18, LAY-32): the real Ctrl key on a Mac.
-    action("Pie: Layouts", View, "Opens the Layouts pie: each slot shows a layout (Ctrl+`).")
+    action("Pie: Layouts", View, "Opens the Layouts pie: each slot shows a layout (Ctrl+Alt+`).")
         .operandi().ui(),
     action("Layout Switcher", View, "The quick layout switcher while Ctrl+Shift are held: each Tab moves the outline on, releasing switches (UIC-18; no key by default since Ctrl+Shift+Tab pages the tool tabs).")
         .operandi().ui(),

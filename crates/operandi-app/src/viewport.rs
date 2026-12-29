@@ -1,6 +1,9 @@
 use super::*;
 use theme::viewport as palette;
 pub(crate) mod action_axis_handle;
+mod align_to_screen;
+#[cfg(test)]
+mod align_to_screen_tests;
 mod auto_select;
 mod base_memo;
 mod center_drag;
@@ -43,6 +46,7 @@ mod select_through;
 pub(crate) mod shift_new_step;
 mod sketch_pen;
 mod stack_ghost;
+mod tool_pointer;
 mod view_components;
 mod view_counts;
 mod view_grids;
@@ -58,6 +62,9 @@ mod work_plane;
 mod work_plane_bookmarks_ui;
 #[cfg(test)]
 mod work_plane_bookmarks_ui_tests;
+pub(crate) mod work_plane_dialogs;
+#[cfg(test)]
+mod work_plane_dialogs_tests;
 mod work_plane_moves;
 pub(crate) use crate::picking::PickCandidates;
 pub(crate) use base_memo::{BaseMemo, SymmetryMemo, VertexFrameMemo};
@@ -69,6 +76,7 @@ use operandi_core::click_select::{self, Click, ClickHow};
 use operandi_core::tool_card::{HandleAnchor, HandleAxes, HandleKind};
 use plane_handles::is_plane_handle;
 pub(crate) use select_through::SelectThroughTool;
+pub(crate) use sketch_pen::PenPlane;
 #[cfg(test)]
 pub(crate) use view_components::weighted_edge_color;
 #[cfg(test)]
@@ -87,8 +95,11 @@ pub(crate) mod click_start_view;
 mod copy_pick_click_tests;
 #[cfg(test)]
 mod copy_walks_tests;
+mod element_handle;
 pub(crate) mod falloff_screen_view;
 pub(crate) mod falloff_view;
+#[cfg(test)]
+mod fill_between_click_tests;
 #[cfg(test)]
 pub(crate) mod handle_tracking_tests;
 #[cfg(test)]
@@ -106,6 +117,8 @@ pub(crate) mod meshop_handles;
 #[cfg(test)]
 pub(crate) mod meshop_handles_tests;
 #[cfg(test)]
+mod mode_pointer_tests;
+#[cfg(test)]
 pub(crate) mod pick_glyphs_tests;
 pub(crate) mod press_placement;
 pub(crate) mod radial_align_handles;
@@ -117,11 +130,18 @@ mod select_through_tests;
 mod selection_highlight_tests;
 #[cfg(test)]
 pub(crate) mod transform_switch_handles_tests;
+mod tweak_through;
 pub(crate) mod tweak_view;
 pub(crate) mod twist_bevel_handles;
+mod vertex_connected_click;
+#[cfg(test)]
+mod vertex_connected_click_tests;
 pub(crate) mod vertex_slide_drag;
 #[cfg(test)]
 pub(crate) mod vertex_slide_drag_tests;
+mod wireframe_click;
+#[cfg(test)]
+mod wireframe_click_tests;
 #[cfg(test)]
 pub(crate) mod work_plane_tests;
 
@@ -368,22 +388,15 @@ mod pen_review_tests {
     }
 }
 
-/// VMT-30's colours at 0, +1 and −1 (gamma-encoded 0–255); the 3D
-/// view's weight tint uses the same (gpu_scene.rs `tint_wgsl`).
-pub(crate) const WEIGHT_ZERO: [f64; 3] = [128., 140., 128.];
-pub(crate) const WEIGHT_POSITIVE: [f64; 3] = [255., 0., 0.];
-pub(crate) const WEIGHT_NEGATIVE: [f64; 3] = [0., 0., 255.];
-
-/// VMT-30 weight shading: grey-green at 0, blending to red at +1 and blue
-/// at −1, clamped beyond ±1 (measured, VM-CASE-16). The Vertex Map
-/// shading style bakes these too (gpu_scene.rs `weight_color`).
+/// VMT-30 weight shading: the Weight Maps colours (Preferences > Display >
+/// Colors; grey-green, red and blue unless changed) at 0, blending to those
+/// at +1 and −1, clamped beyond ±1 (measured, VM-CASE-16). The Vertex Map
+/// shading style bakes these too (gpu_scene.rs `weight_color`), and the 3D
+/// view's weight tint uses the same ones (gpu_scene.rs `TINT_WGSL`).
 pub(crate) fn weight_colour(w: f64) -> Color32 {
-    let zero = WEIGHT_ZERO;
-    let end = if w >= 0. {
-        WEIGHT_POSITIVE
-    } else {
-        WEIGHT_NEGATIVE
-    };
+    let [zero, positive, negative] =
+        crate::theme::viewport::weight_map().map(|c| c.to_array().map(f64::from));
+    let end = if w >= 0. { positive } else { negative };
     let t = if w.is_finite() { w.abs().min(1.) } else { 0. };
     let c = |i: usize| (zero[i] + (end[i] - zero[i]) * t) as u8;
     Color32::from_rgb(c(0), c(1), c(2))

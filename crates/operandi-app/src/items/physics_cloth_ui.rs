@@ -17,6 +17,10 @@ use operandi_core::physics_commands::PhysicsCommand;
 /// The Properties tab of a cloth mesh.
 pub(crate) const CLOTH_TAB: &str = "Cloth";
 
+/// The freeze button, and what it reads with Option (Alt) held.
+const FREEZE: &str = "Freeze Simulation";
+const DUPLICATE_AND_FREEZE: &str = "Duplicate and Freeze";
+
 const COLLIDE_OFF: &str = "Switch Collide on first";
 const XPBD_HAS_NO_PASSES: &str = "Only VBD sweeps more than once per substep";
 
@@ -37,15 +41,26 @@ impl Operandi {
                     .map(|s| (Some(s.id), s.name.clone())),
             )
             .collect();
+        let surfaces: Vec<(Option<u64>, String)> = std::iter::once((None, "Its Own Item".into()))
+            .chain(
+                (self.editor.scene.items.iter())
+                    .filter(|i| i.is_mesh() && i.id != item.id)
+                    .map(|i| (Some(i.id), i.name.clone())),
+            )
+            .collect();
         let mut next = old.clone();
         // UIC-112: each row that is a channel shows its key light
         // (physics/*_channels.rs).
         let light = |names: &[&str], changed: bool| self.physics_row_light(names, changed);
         crate::form::rows::section(ui, "Cloth", false, |ui| {
             cloth_rows(ui, item.id, &mut next, &solvers, &light);
+            ride_on_row(ui, item.id, &mut next.ride_on, &surfaces);
         });
         crate::form::rows::section(ui, "Shape", false, |ui| {
             shape_rows(ui, &mut next, &light);
+        });
+        crate::form::rows::section(ui, "Strands", false, |ui| {
+            crate::physics_strand_ui::strand_rows(ui, &mut next.strands, &light);
         });
         crate::form::rows::section(ui, "Air", false, |ui| {
             air_rows(ui, &mut next, &light);
@@ -87,15 +102,11 @@ impl Operandi {
             ));
             return;
         }
-        if crate::option_row::button(ui, "Freeze Simulation")
-            .on_hover_text(
-                "Write the simulated shape at this frame into the mesh and stop simulating it",
-            )
-            .clicked()
-        {
+        if let Some(duplicate) = self.cloth_freeze_button(ui) {
             self.run(Command::Physics(PhysicsCommand::Cloth(
                 ClothCommand::Freeze {
                     items: self.editor.scene.picked_items(),
+                    duplicate,
                 },
             )));
             return;
@@ -111,6 +122,10 @@ impl Operandi {
         if let Some(edit) = value
             .map(|(name, v)| ClothEdit::Value(name, v))
             .or_else(|| cloth_change(&old, &next))
+            .or_else(|| {
+                crate::physics_strand_ui::strand_change(&old.strands, &next.strands)
+                    .map(ClothEdit::Strand)
+            })
         {
             self.run(Command::Physics(PhysicsCommand::Cloth(
                 ClothCommand::Edit {
@@ -120,6 +135,26 @@ impl Operandi {
             )));
         }
         self.cloth_problems(ui, &item);
+    }
+
+    /// Freeze Simulation; while Option (Alt) is held it reads Duplicate and
+    /// Freeze and does that (UIC-27). A click gives whether to duplicate.
+    fn cloth_freeze_button(&self, ui: &mut Ui) -> Option<bool> {
+        let label = if self.option_shown() {
+            DUPLICATE_AND_FREEZE
+        } else {
+            FREEZE
+        };
+        // One key for both labels, so letting go of Option between press
+        // and release keeps the click.
+        let response =
+            crate::form::rows::button_with_key(ui, FREEZE, label).on_hover_text(format!(
+                "Write the simulated shape at this frame into the mesh and stop simulating it\n\
+                 {}: {DUPLICATE_AND_FREEZE}, a new mesh item with that shape; the cloth stays as \
+                 it is",
+                crate::button_variants::Mods::ALT.label()
+            ));
+        self.option_click(ui, "Cloth Freeze", &response)
     }
 
     /// The solver problems that name `item`, in the error colour.
@@ -149,8 +184,8 @@ fn number(ui: &mut Ui, label: &str, value: &mut f64, speed: f64, range: (f64, f6
     });
 }
 
-/// Enable, Solver, Mass, Gravity Scale, Damping, Substeps, Method,
-/// Passes.
+/// Enable, Solver, Mass, Gravity Scale, Start Velocity, Damping,
+/// Substeps, Method, Passes.
 fn cloth_rows(
     ui: &mut Ui,
     id: u64,
@@ -195,6 +230,24 @@ fn cloth_rows(
         0.01,
         (-1.0e3, 1.0e3),
         "",
+    );
+    light(
+        &["clothVelocityX", "clothVelocityY", "clothVelocityZ"],
+        next.velocity != new.velocity,
+    );
+    crate::option_row::vector(
+        ui,
+        "Start Velocity",
+        &["X", "Y", "Z"],
+        "m/s the cloth or soft body starts with, world space; pinned and attached points stay put",
+        |ui, k| {
+            ui.add(
+                crate::numeric_tab::DragValue::new(&mut next.velocity[k])
+                    .speed(0.01)
+                    .max_decimals(3)
+                    .suffix(" m/s"),
+            );
+        },
     );
     light(&["clothDamping"], next.damping != new.damping);
     number(ui, "Damping", &mut next.damping, 0.01, (0.0, 1.0e3), " 1/s");
@@ -321,7 +374,7 @@ fn air_rows(ui: &mut Ui, next: &mut ClothSettings, light: RowLights) {
     );
 }
 
-/// Collide, Push Bodies, Friction, Thickness, Self Collision.
+/// Collide, Push Bodies, Meet Cloths, Friction, Thickness, Self Collision.
 fn collision_rows(ui: &mut Ui, next: &mut ClothSettings, light: RowLights) {
     let new = ClothSettings::default();
     light(&["clothCollide"], next.collide != new.collide);
@@ -332,6 +385,11 @@ fn collision_rows(ui: &mut Ui, next: &mut ClothSettings, light: RowLights) {
         crate::option_row::check(ui, "Push Bodies", &mut next.push_bodies).on_hover_text(
             "The cloth pushes the Dynamic bodies it touches: a falling sheet nudges them, \
              a soft body knocks them over",
+        );
+        light(&["clothMeetCloths"], next.meet_cloths != new.meet_cloths);
+        crate::option_row::check(ui, "Meet Cloths", &mut next.meet_cloths).on_hover_text(
+            "The cloth meets other cloths that have this on: a sheet lies on a hammock, \
+             soft bodies bounce off each other",
         );
         light(&["clothFriction"], next.friction != new.friction);
         number(ui, "Friction", &mut next.friction, 0.01, (0.0, 1.0e3), "");
@@ -352,14 +410,39 @@ fn collision_rows(ui: &mut Ui, next: &mut ClothSettings, light: RowLights) {
 }
 
 /// The one setting the Cloth tab changed this frame, as an edit.
+/// Ride On: the mesh whose surface the pinned points ride on as it
+/// changes shape (`ClothEdit::RideOn`).
+fn ride_on_row(
+    ui: &mut Ui,
+    id: u64,
+    ride_on: &mut Option<u64>,
+    surfaces: &[(Option<u64>, String)],
+) {
+    let choices: Vec<(Option<u64>, &str)> =
+        surfaces.iter().map(|(i, n)| (*i, n.as_str())).collect();
+    crate::option_row::choice(
+        ui,
+        &format!("cloth-ride-on-{id}"),
+        "Ride On",
+        ride_on,
+        &choices,
+    )
+    .response
+    .on_hover_text(
+        "Pinned points ride on this mesh's surface as it bends, skins or morphs (hair on a head)",
+    );
+}
+
 fn cloth_change(old: &ClothSettings, new: &ClothSettings) -> Option<ClothEdit> {
     let edits = [
+        (old.ride_on != new.ride_on).then_some(ClothEdit::RideOn(new.ride_on)),
         (old.enabled != new.enabled).then_some(ClothEdit::Enabled(new.enabled)),
         (old.solver != new.solver).then_some(ClothEdit::Solver(new.solver)),
         (old.mass_per_area != new.mass_per_area)
             .then_some(ClothEdit::MassPerArea(new.mass_per_area)),
         (old.gravity_scale != new.gravity_scale)
             .then_some(ClothEdit::GravityScale(new.gravity_scale)),
+        (old.velocity != new.velocity).then_some(ClothEdit::Velocity(new.velocity)),
         (old.damping != new.damping).then_some(ClothEdit::Damping(new.damping)),
         (old.substeps != new.substeps).then_some(ClothEdit::Substeps(new.substeps)),
         (old.method != new.method).then_some(ClothEdit::Method(new.method)),
@@ -379,6 +462,7 @@ fn cloth_change(old: &ClothSettings, new: &ClothSettings) -> Option<ClothEdit> {
         (old.friction != new.friction).then_some(ClothEdit::Friction(new.friction)),
         (old.self_collide != new.self_collide).then_some(ClothEdit::SelfCollide(new.self_collide)),
         (old.push_bodies != new.push_bodies).then_some(ClothEdit::PushBodies(new.push_bodies)),
+        (old.meet_cloths != new.meet_cloths).then_some(ClothEdit::MeetCloths(new.meet_cloths)),
     ];
     edits.into_iter().flatten().next()
 }

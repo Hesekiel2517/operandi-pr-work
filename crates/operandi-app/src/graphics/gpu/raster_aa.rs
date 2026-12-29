@@ -58,6 +58,7 @@ pub(super) struct KindRenderers {
     volume: crate::volume_gpu::Renderer,
     splat: crate::splat_gpu::Renderer,
     points: crate::particle_gpu::Renderer,
+    onion: crate::onion_gpu::Renderer,
     kit: crate::graphics::kit_raymarch_gpu::Renderer,
 }
 
@@ -72,6 +73,7 @@ impl KindRenderers {
             volume: crate::volume_gpu::Renderer::new(&state.device, &state.queue, targets),
             splat: crate::splat_gpu::Renderer::new(&state.device, targets),
             points: crate::particle_gpu::Renderer::new(&state.device, targets),
+            onion: crate::onion_gpu::Renderer::new(targets),
             kit: crate::graphics::kit_raymarch_gpu::Renderer::new(&state.device, targets),
         }
     }
@@ -80,19 +82,26 @@ impl KindRenderers {
         self.volume.take_scene_assets(&mut previous.volume);
         self.splat.take_scene_assets(&mut previous.splat);
         self.points.take_scene_assets(&mut previous.points);
+        self.onion.take_scene_assets(&mut previous.onion);
     }
 
-    pub(super) fn iter(&self) -> std::array::IntoIter<&dyn crate::item_kinds_gpu::KindRenderer, 4> {
-        let renderers: [&dyn crate::item_kinds_gpu::KindRenderer; 4] =
-            [&self.volume, &self.splat, &self.points, &self.kit];
+    pub(super) fn iter(&self) -> std::array::IntoIter<&dyn crate::item_kinds_gpu::KindRenderer, 5> {
+        let renderers: [&dyn crate::item_kinds_gpu::KindRenderer; 5] = [
+            &self.volume,
+            &self.splat,
+            &self.points,
+            &self.onion,
+            &self.kit,
+        ];
         renderers.into_iter()
     }
 
-    pub(super) fn iter_mut(&mut self) -> [&mut dyn crate::item_kinds_gpu::KindRenderer; 4] {
+    pub(super) fn iter_mut(&mut self) -> [&mut dyn crate::item_kinds_gpu::KindRenderer; 5] {
         [
             &mut self.volume,
             &mut self.splat,
             &mut self.points,
+            &mut self.onion,
             &mut self.kit,
         ]
     }
@@ -101,6 +110,7 @@ impl KindRenderers {
         self.volume.forget_view(view);
         self.splat.forget_view(view);
         self.points.forget_view(view);
+        self.onion.forget_view(view);
         self.kit.forget_view(view);
     }
 }

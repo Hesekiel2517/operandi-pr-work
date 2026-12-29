@@ -86,6 +86,12 @@ pub struct ClothSettings {
     /// file while on.
     #[serde(skip_serializing_if = "is_true")]
     pub push_bodies: bool,
+    /// The cloth meets other cloths that meet cloths: a sheet lies on a
+    /// hammock, soft bodies bounce off each other. A cloth from a file
+    /// saved before this had its own switch takes Push Bodies
+    /// ([`meet_as_before`]). Left out of the file while on.
+    #[serde(skip_serializing_if = "is_true")]
+    pub meet_cloths: bool,
     /// Small steps per frame.
     pub substeps: u32,
     /// How strongly it pulls back toward its start shape each frame, 0 to
@@ -114,6 +120,23 @@ pub struct ClothSettings {
     /// file while there are none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<ClothAttach>,
+    /// The lines as strands: hair, fur, cables (physics_strands.rs). Left
+    /// out of the file at their defaults.
+    #[serde(skip_serializing_if = "crate::physics_strands::StrandSettings::is_default")]
+    pub strands: crate::physics_strands::StrandSettings,
+    /// The item whose surface the pinned points ride on as it changes
+    /// shape (physics_cloth_surface.rs); `None`: they ride on the item.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ride_on: Option<u64>,
+    /// m/s the cloth or soft body starts with, world space: a thrown
+    /// ball (#2518). Pinned and attached points don't take it. Left out
+    /// of the file while still (`scene-features/cloth_start_velocity.feature`).
+    #[serde(default, skip_serializing_if = "is_still")]
+    pub velocity: DVec3,
+}
+
+fn is_still(v: &DVec3) -> bool {
+    *v == DVec3::ZERO
 }
 
 /// How a cloth's springs are solved (`operandi_physics::ClothSolver`).
@@ -210,6 +233,7 @@ impl Default for ClothSettings {
             friction: 0.3,
             self_collide: false,
             push_bodies: true,
+            meet_cloths: true,
             substeps: 20,
             shape: 0.0,
             mass_per_length: MASS_PER_LENGTH,
@@ -217,6 +241,9 @@ impl Default for ClothSettings {
             passes: PASSES,
             values: crate::physics_values::GivenValues::new(),
             attachments: Vec::new(),
+            strands: Default::default(),
+            ride_on: None,
+            velocity: DVec3::ZERO,
         }
     }
 }
@@ -241,13 +268,19 @@ pub enum ClothEdit {
     Friction(f64),
     SelfCollide(bool),
     PushBodies(bool),
+    MeetCloths(bool),
     Substeps(u32),
     Shape(f64),
     MassPerLength(f64),
     Method(ClothMethod),
     Passes(u32),
+    Velocity(DVec3),
     /// A simulation value, or `None` to take it away.
     Value(String, Option<f64>),
+    /// A strand setting (physics_strands.rs).
+    Strand(crate::physics_strands::StrandEdit),
+    /// The item the pinned points ride on, or `None` for the item itself.
+    RideOn(Option<u64>),
 }
 
 /// The most substeps a cloth may ask for.
@@ -265,6 +298,7 @@ impl ClothEdit {
     pub fn label(&self) -> &'static str {
         match self {
             ClothEdit::Solver(_) => "Cloth Solver",
+            ClothEdit::RideOn(_) => "Cloth Ride On",
             ClothEdit::Enabled(_) => "Cloth Enabled",
             ClothEdit::MassPerArea(_) => "Cloth Mass",
             ClothEdit::Stretch(_) => "Cloth Stretch",
@@ -281,12 +315,15 @@ impl ClothEdit {
             ClothEdit::Friction(_) => "Cloth Friction",
             ClothEdit::SelfCollide(_) => "Self Collision",
             ClothEdit::PushBodies(_) => "Cloth Push Bodies",
+            ClothEdit::MeetCloths(_) => "Cloth Meet Cloths",
             ClothEdit::Substeps(_) => "Cloth Substeps",
             ClothEdit::Shape(_) => "Keep Shape",
             ClothEdit::MassPerLength(_) => "Mass per Length",
             ClothEdit::Method(_) => "Cloth Method",
             ClothEdit::Passes(_) => "Cloth Passes",
+            ClothEdit::Velocity(_) => "Cloth Start Velocity",
             ClothEdit::Value(..) => "Cloth Value",
+            ClothEdit::Strand(e) => e.label(),
         }
     }
 
@@ -313,6 +350,8 @@ impl ClothEdit {
                 Err(format!("Passes must be between 1 and {MAX_PASSES}"))
             }
             ClothEdit::Value(name, v) => crate::physics_values::check(name, *v),
+            ClothEdit::Strand(e) => e.check(),
+            ClothEdit::Velocity(v) if !v.is_finite() => Err("Start Velocity must be finite".into()),
             _ => Ok(()),
         }
     }
@@ -320,6 +359,7 @@ impl ClothEdit {
     pub fn apply(&self, c: &mut ClothSettings) {
         match self {
             ClothEdit::Solver(v) => c.solver = *v,
+            ClothEdit::RideOn(v) => c.ride_on = *v,
             ClothEdit::Enabled(v) => c.enabled = *v,
             ClothEdit::MassPerArea(v) => c.mass_per_area = *v,
             ClothEdit::Stretch(v) => c.stretch = *v,
@@ -336,12 +376,15 @@ impl ClothEdit {
             ClothEdit::Friction(v) => c.friction = *v,
             ClothEdit::SelfCollide(v) => c.self_collide = *v,
             ClothEdit::PushBodies(v) => c.push_bodies = *v,
+            ClothEdit::MeetCloths(v) => c.meet_cloths = *v,
             ClothEdit::Substeps(v) => c.substeps = *v,
             ClothEdit::Shape(v) => c.shape = *v,
             ClothEdit::MassPerLength(v) => c.mass_per_length = *v,
             ClothEdit::Method(v) => c.method = *v,
             ClothEdit::Passes(v) => c.passes = *v,
+            ClothEdit::Velocity(v) => c.velocity = *v,
             ClothEdit::Value(name, v) => crate::physics_values::set(&mut c.values, name, *v),
+            ClothEdit::Strand(e) => e.apply(&mut c.strands),
         }
     }
 }
@@ -513,13 +556,19 @@ impl ClothPoints {
 /// Takes the polygons with a burnt point, or with both points of a torn
 /// spring, out of `mesh`.
 pub(crate) fn drop_cut(mesh: &mut crate::Mesh, cut: &ClothCut) -> crate::Result<()> {
+    let gone = cut_faces(mesh, cut);
+    mesh.remove_faces(&gone)
+}
+
+/// The polygons of `mesh` that `cut` takes out: those with a burnt point,
+/// or with both points of a torn spring.
+pub(crate) fn cut_faces(mesh: &crate::Mesh, cut: &ClothCut) -> std::collections::BTreeSet<usize> {
     let burnt = |v: u32| cut.burnt.get(v as usize) == Some(&true);
     let torn = |f: &[u32]| (cut.torn.iter()).any(|[a, b]| f.contains(a) && f.contains(b));
-    let gone: std::collections::BTreeSet<usize> = (mesh.faces.iter().enumerate())
+    (mesh.faces.iter().enumerate())
         .filter(|(_, f)| f.vertices.iter().any(|&v| burnt(v)) || torn(&f.vertices))
         .map(|(n, _)| n)
-        .collect();
-    mesh.remove_faces(&gone)
+        .collect()
 }
 
 impl PartialEq for ClothPoints {
@@ -567,7 +616,46 @@ pub fn with_cloth(scene: &Scene) -> Option<Scene> {
             // Faces that can't be taken out leave the mesh whole.
             let _ = drop_cut(&mut out.items[n].mesh, cut);
         }
+        let strands = out.items[n].cloth().map(|c| c.strands.clone());
+        if let Some(tubed) =
+            strands.and_then(|s| crate::physics_strands::shown_mesh(&s, &out.items[n].mesh))
+        {
+            out.items[n].mesh = tubed.into();
+        }
         changed = true;
     }
     changed.then_some(out)
+}
+
+/// Whether any cloth of `scene` rides on another item (scene-features).
+pub(crate) fn has_ride_on_cloths(scene: &crate::Scene) -> bool {
+    (scene.cloths())
+        .filter_map(|i| i.cloth())
+        .any(|c| c.ride_on.is_some())
+}
+
+/// Whether a cloth meets other cloths otherwise than its Push Bodies says,
+/// as a build from before Meet Cloths would take it. A lone cloth meets
+/// nothing either way, so a scene needs two.
+pub(crate) fn has_own_cloth_meeting(scene: &Scene) -> bool {
+    let cloths = || scene.items.iter().filter_map(Item::cloth);
+    cloths().nth(1).is_some() && cloths().any(|c| c.meet_cloths != c.push_bodies)
+}
+
+/// Whether a cloth or soft body starts moving (Start Velocity).
+pub(crate) fn has_cloth_start_velocity(scene: &Scene) -> bool {
+    (scene.items.iter().filter_map(Item::cloth)).any(|c| c.velocity != DVec3::ZERO)
+}
+
+/// A cloth from a file saved before Meet Cloths met other cloths when it
+/// pushed bodies.
+pub(crate) fn meet_as_before(scene: &mut Scene, version: u32) {
+    if version >= crate::scene_features::OWN_CLOTH_MEETING {
+        return;
+    }
+    for item in &mut scene.items {
+        if let Some(c) = item.cloth_mut() {
+            c.meet_cloths = c.push_bodies;
+        }
+    }
 }

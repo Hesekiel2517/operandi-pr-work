@@ -349,6 +349,7 @@ impl Editor {
                     | Command::Select { .. }
                     | Command::ClearSelection
                     | Command::Selection(_)
+                    | Command::SelectBetweenClick { .. }
                     | Command::SelectionFill { .. }
                     | Command::SelectEdgeLoop { .. }
                     | Command::SelectConnectedPolygons { .. }
@@ -357,7 +358,7 @@ impl Editor {
                     | Command::NewNamedMesh(_)
                     | Command::AddItem(_)
                     | Command::AddItemUnder { .. }
-                    | Command::AddKitItem(_)
+                    | Command::CreateItem(_)
                     | Command::ItemPattern { .. }
             )
         {
@@ -388,6 +389,17 @@ impl Editor {
                 self.pick_instance_copies(item, ids, add)
             }
             Command::SetPushApart { item, settings } => self.set_push_apart(item, *settings),
+            Command::SetPointOp { item, settings } => self.set_point_op(item, *settings),
+            Command::AddInstancerOperator { item, kind } => {
+                self.add_instancer_operator(item, *kind).map(|_| ())
+            }
+            Command::RemovePointOp { item } => self.remove_point_op(item),
+            Command::MovePointOp {
+                instancer,
+                item,
+                to,
+            } => self.move_point_op(instancer, item, to),
+            Command::FreezePoints { item } => self.freeze_points(item).map(|_| ()),
             other => return Err(Box::new(other)),
         })
     }

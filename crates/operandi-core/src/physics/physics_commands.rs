@@ -265,7 +265,7 @@ fn items_arg(e: &Editor, a: &Args) -> Result<Vec<u64>> {
 }
 
 /// A whole number argument (a number or its text); `None` when not given.
-fn whole_arg(a: &Args, name: &str) -> Result<Option<i64>> {
+pub(crate) fn whole_arg(a: &Args, name: &str) -> Result<Option<i64>> {
     match a.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Number(n)) => n
@@ -410,6 +410,9 @@ fn body_edit(a: &Args) -> Result<BodyEdit> {
         ),
         "goalStrength" => BodyEdit::GoalStiffness(number(a)?),
         "goalDamping" => BodyEdit::GoalDamping(number(a)?),
+        "linearDamping" => BodyEdit::LinearDamping(number(a)?),
+        "angularDamping" => BodyEdit::AngularDamping(number(a)?),
+        "gravityScale" => BodyEdit::GravityScale(number(a)?),
         "goalTurn" => BodyEdit::GoalTurn(boolean(a)?),
         "link" => BodyEdit::Link(
             if text(a).is_ok_and(|t| ["none", "off", ""].contains(&t.to_ascii_lowercase().as_str()))
@@ -423,6 +426,7 @@ fn body_edit(a: &Args) -> Result<BodyEdit> {
             },
         ),
         "linkClosed" => BodyEdit::LinkClosed(boolean(a)?),
+        "temperature" => BodyEdit::Temperature(number(a)?),
         other => return Err(format!("Unknown body setting {other}")),
     })
 }
@@ -510,7 +514,10 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
             e.physics_clear_cache()?;
             Ok(None)
         }
-        "operandi.physics.query" | "operandi.physics.events" => Ok(None),
+        "operandi.physics.query"
+        | "operandi.physics.events"
+        | "operandi.physics.points"
+        | "operandi.physics.rules" => Ok(None),
         "operandi.physics.shatter" => crate::physics_shatter::run(e, a),
         "operandi.physics.replicas.freeze" => {
             Ok(Some(Command::Physics(PhysicsCommand::FreezeReplicas {
@@ -551,6 +558,9 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
 
 /// `operandi.physics.query`: every solver and body, with the cache's state.
 pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
+    if let Some(answer) = crate::physics::physics_points_commands::answer(e, name, a) {
+        return Some(answer);
+    }
     if name == "operandi.physics.events" {
         return Some(crate::physics_force_commands::events_answer(e, a));
     }
@@ -589,7 +599,7 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
         .iter()
         .filter_map(|item| {
             let b = item.physics_body()?;
-            Some(json!({
+            let mut row = json!({
                 "item": item.id,
                 "name": item.name,
                 "type": b.role.word(),
@@ -605,6 +615,9 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
                 "sleep": b.may_sleep,
                 "asleep": b.start_asleep,
                 "reshape": b.reshape,
+                "linearDamping": b.linear_damping,
+                "angularDamping": b.angular_damping,
+                "gravityScale": b.gravity_scale,
                 "group": b.group,
                 "filter": b.filter,
                 "size": b.size,
@@ -615,7 +628,10 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
                 "goalTurn": b.goal_turn,
                 "link": b.link,
                 "linkClosed": b.link_closed,
-            }))
+            });
+            // Apart: one json! this long passes the macro's recursion limit.
+            row["temperature"] = json!(b.temperature);
+            Some(row)
         })
         .collect();
     let constraints = crate::physics_constraint_commands::query(e);

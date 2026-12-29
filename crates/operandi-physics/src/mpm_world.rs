@@ -48,12 +48,14 @@ use crate::mpm::{
 use crate::mpm_axes::Axis;
 use crate::mpm_fill::{fill_mesh, mix};
 use crate::mpm_material::Law;
+use crate::mpm_melt::Melt;
 use crate::mpm_pb::{Constants, constrain, longest_step, settle};
 use crate::mpm_swell::Swell;
 use crate::particle_world::blend;
 use crate::rapier_solver::{rapier_pose, shared_shape};
 use crate::rest;
 use crate::results::FrameState;
+use crate::rule_fields::Fields;
 use crate::setup::{BodyId, ColliderShape, IDENTITY_QUAT, SimSetup};
 use crate::shape_cache::ShapeCache;
 use crate::smoke::GROW_REACH;
@@ -181,6 +183,13 @@ pub(crate) struct MpmWorld {
     /// What the material did to the cloth this frame: per sheet and
     /// point, the impulse (`take_cloth_grains`).
     grains: std::sync::Mutex<Vec<(u32, u32, Vector)>>,
+    /// How much of the material leant on each cloth point (per sheet and
+    /// point, kg), the most in any substep (`take_cloth_grain_masses`).
+    grain_mass: std::sync::Mutex<std::collections::BTreeMap<(u32, u32), f32>>,
+    /// The material's velocity where it met each cloth point (per sheet
+    /// and point), summed over the stops by the mass in each, and that
+    /// mass (`take_cloth_grain_flow`).
+    grain_flow: std::sync::Mutex<std::collections::BTreeMap<(u32, u32), (Vector, f32)>>,
     /// The liquids the material meets (`mpm_water.rs`), as they are at
     /// the frame's start (`see_liquids`).
     liquids: Vec<crate::cloth_liquid::LiquidOf>,
@@ -254,9 +263,31 @@ impl MpmWorld {
             sheets: crate::flip_cloth::ClothSheet::of(&setup.cloths),
             cloths: Vec::new(),
             grains: Default::default(),
+            grain_mass: Default::default(),
+            grain_flow: Default::default(),
             liquids: crate::cloth_liquid::LiquidOf::of(&setup.flips),
             water: Default::default(),
         }))
+    }
+
+    /// One frame of heat for every melting body (`mpm_melt.rs`): its
+    /// points take up heat from the smoke and fire in `fields` and share
+    /// it, in their `temperature` values.
+    pub fn exchange_heat(&self, state: &mut [MpmFrame], fields: &Fields) {
+        for (run, p) in self.runs.iter().zip(state) {
+            let Some(m) = &run.desc.melting else {
+                continue;
+            };
+            let n = p.positions.len();
+            let temperature = p.values.channel_mut(crate::values::TEMPERATURE, n);
+            let cell = run.desc.cell_size;
+            crate::mpm_melt::exchange_heat(
+                m,
+                (&p.positions, temperature),
+                (fields, cell),
+                self.frame_seconds,
+            );
+        }
     }
 
     /// Every material body at the start frame.
@@ -341,7 +372,9 @@ impl MpmWorld {
         let wave = (run.law.wave_speed_sq(d.density, plastic_min) * grown).sqrt();
         let speed = wave + motion;
         let mut dt = d.cfl * d.cell_size / speed.max(TINY);
-        let viscosity = run.law.viscosity();
+        // A melt is as thick as its viscosity says once a point is molten.
+        let melt_viscosity = d.melting.map_or(0.0, |m| m.viscosity);
+        let viscosity = run.law.viscosity().max(melt_viscosity);
         if viscosity > 0.0 {
             // Explicit viscosity's own limit.
             dt = dt.min(d.density * d.cell_size * d.cell_size / (8.0 * viscosity));
@@ -391,7 +424,7 @@ impl MpmWorld {
         }
         let dt = self.frame_seconds / substeps as f32;
         let mls = d.solver == MpmSolver::Mls;
-        let mut s = State::from_frame(points, &run.law, mls);
+        let mut s = State::from_frame(points, run, mls);
         let held = Held::of(points, &s);
         let mut grid = Grid::new(d);
         grid.still = StillContacts::new(&self.colliders, (before, now), grid.dims);
@@ -625,6 +658,9 @@ struct State {
     /// Each point's extra cohesion in pascals (its `cohesion` value);
     /// empty when no point has one.
     cohesion: Vec<f32>,
+    /// Each point's melt from its temperature (`mpm_melt.rs`), for the
+    /// whole frame; empty when the body doesn't melt.
+    melt: Vec<Melt>,
     /// How wet each point is (its `wet` value, `mpm_water.rs`); empty
     /// while it has met no liquid.
     wet: Vec<f32>,
@@ -637,8 +673,11 @@ impl State {
     /// resumed frame starts exactly like a straight run.
     /// `stress`: work out each point's stress (MLS-MPM needs it,
     /// position-based MPM doesn't).
-    fn from_frame(p: &MpmFrame, law: &Law, stress: bool) -> State {
-        let n = p.positions.len();
+    fn from_frame(p: &MpmFrame, run: &MpmRun, stress: bool) -> State {
+        let (law, n) = (&run.law, p.positions.len());
+        let temperature = p.values.get(crate::values::TEMPERATURE);
+        let melt = crate::mpm_melt::melts(run.desc.melting.as_ref(), temperature, n);
+        let melt_of = |i: usize| melt.get(i).copied().unwrap_or(Melt::SOLID);
         let c: Vec<Matrix> = p.affine.iter().map(Matrix::from_cols_array).collect();
         let f: Vec<Matrix> = if p.deformation.is_empty() {
             vec![Matrix::IDENTITY; n]
@@ -650,7 +689,7 @@ impl State {
             (0..n)
                 .map(|i| {
                     let grown = swell.at(i).powi(3);
-                    law.stress(swell.seen(i, f[i]), p.plastic[i], c[i]) * grown
+                    law.stress(swell.seen(i, f[i]), p.plastic[i], c[i], melt_of(i)) * grown
                 })
                 .collect()
         } else {
@@ -665,6 +704,7 @@ impl State {
             tau,
             cohesion: (p.values.get(crate::values::COHESION))
                 .map_or_else(Vec::new, <[f32]>::to_vec),
+            melt,
             wet: (p.values.get(crate::values::WET)).map_or_else(Vec::new, <[f32]>::to_vec),
             swell,
         }
@@ -865,7 +905,7 @@ impl Grid {
         Grid {
             dims,
             lead,
-            origin: vector(d.domain_min),
+            origin: vector(d.grid_corner()),
             dx: d.cell_size,
             open: d.open_sides,
             axes: [0, 1, 2].map(|a| Axis::range(dims[a], lead[a], lead[a] + n[a])),
@@ -1195,7 +1235,7 @@ impl Grid {
     /// G2P: every point's velocity and velocity gradient from the grid;
     /// then it moves and its material advances.
     fn gather(&self, run: &MpmRun, s: &mut State, dt: f32) {
-        let (cohesion, wet, swell) = (&s.cohesion, &s.wet, &s.swell);
+        let (cohesion, melt, wet, swell) = (&s.cohesion, &s.melt, &s.wet, &s.swell);
         // Every point reads the grid and writes only itself: all cores.
         (
             &mut s.x[..],
@@ -1217,11 +1257,12 @@ impl Grid {
                     Some(&pa) => run.law.with_cohesion(pa),
                     None => run.law,
                 };
+                let melt = melt.get(i).copied().unwrap_or(Melt::SOLID);
                 let law = wet.get(i).map_or(law, |&w| law.wetted(w));
                 // A swollen point's deformation is kept against its size
                 // as made (mpm_swell.rs).
                 let (next_f, next_plastic, next_tau) =
-                    law.advance(swell.seen(i, *f), *plastic, affine, dt);
+                    law.advance((swell.seen(i, *f), *plastic), affine, dt, melt);
                 *f = next_f * swell.at(i);
                 *plastic = next_plastic;
                 *tau = next_tau * swell.at(i).powi(3);
@@ -1454,22 +1495,26 @@ fn coulomb_gap(v: Vector, surface: Vector, n: Vector, room: f32, friction: f32) 
 
 /// [`coulomb`] for a node that touches the surface and is held to it:
 /// up to `pull` (m/s) of its velocity away from it is taken off, and that
-/// hold presses like a normal force for the friction along it.
+/// hold presses like a normal force for the friction along it. What the
+/// hold doesn't spend pulling it back also holds it against sliding, so
+/// sticky material stays on a wall instead of running down it.
 fn stick(v: Vector, surface: Vector, n: Vector, friction: f32, pull: f32) -> Vector {
     let relative = v - surface;
     let away = relative.dot(n);
-    if away <= 0.0 || pull <= 0.0 {
+    if pull <= 0.0 {
         return coulomb(v, surface, n, friction);
     }
-    let held = away.min(pull);
+    let held = away.clamp(0.0, pull);
+    let pressed = (-away).max(0.0);
     let slide = relative - n * away;
     let slide_len = slide.length();
-    let kept = if slide_len <= friction * held || slide_len <= TINY {
+    let grip = friction * (held + pressed) + (pull - held);
+    let kept = if slide_len <= grip || slide_len <= TINY {
         Vector::ZERO
     } else {
-        slide * (1.0 - friction * held / slide_len)
+        slide * (1.0 - grip / slide_len)
     };
-    surface + n * (away - held) + kept
+    surface + n * (away.max(0.0) - held) + kept
 }
 
 /// A velocity that may not move into a surface (normal `n`, moving at
@@ -1565,7 +1610,7 @@ fn prepare(desc: MpmDesc, seed: u64) -> Result<MpmRun> {
         )));
     }
     let (lead, dims) = lattice_of(&desc);
-    let first = vector(desc.domain_min) - whole(lead) * desc.cell_size;
+    let first = vector(desc.grid_corner()) - whole(lead) * desc.cell_size;
     let (lo, hi) = safe_box(first, dims, desc.cell_size);
     let positions: Vec<_> = positions
         .iter()

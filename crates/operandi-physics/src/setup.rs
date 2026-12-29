@@ -200,6 +200,18 @@ pub enum MassSpec {
     Mass(f32),
 }
 
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+fn is_one(v: &f32) -> bool {
+    *v == 1.0
+}
+
 /// One body (one item made dynamic, kinematic or a collider).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BodyDesc {
@@ -214,12 +226,28 @@ pub struct BodyDesc {
     /// (gravity doesn't move it) until something hits it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub start_asleep: bool,
+    /// How fast the body's motion and spin die away as in still air (per
+    /// second, 0 for none): each step divides its velocity by 1 + step
+    /// length × damping.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub linear_damping: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub angular_damping: f32,
+    /// How much of the solver's gravity pulls the body (1 all, 0 none).
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub gravity_scale: f32,
     /// The body's shape changes during the run (reshape.rs): its polygons
     /// in its own frame at the start. It needs exactly one collider, a
     /// convex hull, which follows the shape the shape hook gives after
     /// each frame. Rapier only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reshape: Option<crate::reshape::BodyShape>,
+    /// Kelvin above the ambient air, as smoke's temperature: melting
+    /// material that touches the body takes on this temperature instead of
+    /// the air's (`mpm_melt.rs`). 0 (the default) is the air's own: the
+    /// body neither heats nor cools.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub temperature: f32,
 }
 
 /// A collision shape in the collider's own space, centred on its origin.
@@ -408,6 +436,11 @@ pub struct SimSetup {
     /// after them each frame. Left out while empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub whitewaters: Vec<crate::whitewater::WhitewaterDesc>,
+    /// Worlds of the kinds on the common solver interface
+    /// (solver_world.rs, solver_registry.rs), stepped after every
+    /// built-in world each frame. Left out while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub worlds: Vec<crate::solver_world::WorldDesc>,
     /// Rules run on the particles and material points after they step,
     /// once a frame, in order. Left out while empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -435,6 +468,8 @@ impl SimSetup {
         self.mpms.sort_by_key(|m| m.id);
         self.smokes.sort_by_key(|s| s.id);
         self.whitewaters.sort_by_key(|w| w.id);
+        self.worlds
+            .sort_by(|a, b| (a.kind.as_str(), a.id).cmp(&(b.kind.as_str(), b.id)));
         self
     }
 
@@ -473,7 +508,9 @@ impl SimSetup {
         let trailing = (setup.rules.iter())
             .skip_while(|r| !on_white(r))
             .all(on_white);
-        if !setup.whitewater_reaches_out() {
+        // A registered world may read the whitewater: with one, a change
+        // to it is a change to everything.
+        if setup.worlds.is_empty() && !setup.whitewater_reaches_out() {
             setup.whitewaters.clear();
             if trailing {
                 setup.rules.retain(|r| !on_white(r));
@@ -484,8 +521,8 @@ impl SimSetup {
 
     /// Whether anything but the whitewater itself reads it, or it reads
     /// more than the liquid and the bodies: a smoke source follows it, an
-    /// emitter emits from it, or a rule on it reads a field (the smoke or
-    /// a body's distance). Then it can't be made again on its own.
+    /// emitter emits from it, a rule on it reads a field (the smoke or
+    /// a body's distance), or a Flow force pushes it with the smoke. Then it can't be made again on its own.
     pub fn whitewater_reaches_out(&self) -> bool {
         use crate::rules::RuleTarget;
         let followed = (self.smokes.iter().flat_map(|s| &s.sources))
@@ -501,7 +538,13 @@ impl SimSetup {
         });
         let fields = (self.rules.iter())
             .any(|r| matches!(r.target, RuleTarget::Whitewater(_)) && !r.fields.is_empty());
-        followed || emitted || fields
+        // A Flow force pushes it with the smoke's air.
+        let white = |b: &BodyId| self.whitewaters.iter().any(|w| w.id.0 == b.0);
+        let blown = (self.forces.iter()).any(|f| {
+            matches!(f.kind, ForceKind::Flow { .. })
+                && f.bodies.as_ref().is_none_or(|b| b.iter().any(white))
+        });
+        followed || emitted || fields || (blown && !self.whitewaters.is_empty())
     }
 
     /// Checks everything a solver relies on and says what is wrong.
@@ -560,10 +603,12 @@ impl SimSetup {
         self.validate_mpms(&ids)?;
         self.validate_smokes(&ids)?;
         self.validate_whitewaters(&ids)?;
+        crate::solver_registry::validate(&self.worlds)?;
         crate::rules::validate(&self.rules, |t| self.has_target(t))?;
         crate::rule_fields::validate(&self.rules, |f| match f {
             crate::rule_fields::FieldSource::Smoke(id) => self.smokes.iter().any(|s| s.id == id),
             crate::rule_fields::FieldSource::Body(id) => ids.binary_search(&id).is_ok(),
+            crate::rule_fields::FieldSource::Liquid(id) => self.flips.iter().any(|f| f.id == id),
         })
     }
 
@@ -920,7 +965,16 @@ impl SimSetup {
                     || flips.binary_search(&crate::flip::FlipId(b.0)).is_ok()
                     || mpms.binary_search(&crate::mpm::MpmId(b.0)).is_ok()
                     || smokes.binary_search(&crate::smoke::SmokeId(b.0)).is_ok()
+                    || self.whitewaters.iter().any(|w| w.id.0 == b.0)
             })?;
+            if let ForceKind::LiquidFlow { liquid } = force.kind
+                && flips.binary_search(&liquid).is_err()
+            {
+                return invalid(format!(
+                    "force {} reads liquid {}, which the setup doesn't have",
+                    force.id.0, liquid.0
+                ));
+            }
             if let ForceKind::Flow { domain } = force.kind
                 && smokes.binary_search(&domain).is_err()
             {

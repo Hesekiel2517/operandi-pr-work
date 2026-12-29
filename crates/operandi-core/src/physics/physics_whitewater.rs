@@ -77,6 +77,44 @@ pub struct Whitewater {
     pub max_particles: u32,
     /// Another seed gives another whitewater of the same kind.
     pub seed: u32,
+    /// A new particle's shown size (1: as the points and copies are), and
+    /// how much less or more each gets by chance, 0 to 1. It is the
+    /// particle's `scale` value, which a rule can read and change.
+    #[serde(skip_serializing_if = "is_one")]
+    pub size: f64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub size_random: f64,
+    /// Which kinds the item's points show: spray, foam, bubbles. Every
+    /// kind is simulated either way; a hidden one is left out of the
+    /// points, so a Replicator or Particle Surface on the item doesn't see
+    /// it either.
+    #[serde(skip_serializing_if = "all_shown")]
+    pub shown: [bool; 3],
+    /// Shows the points in colours by a value (only the drawing).
+    #[serde(skip_serializing_if = "crate::physics_point_values::ColorByValue::is_default")]
+    pub color_by: Box<crate::physics_point_values::ColorByValue>,
+}
+
+fn is_one(v: &f64) -> bool {
+    *v == 1.0
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
+fn all_shown(v: &[bool; 3]) -> bool {
+    *v == [true; 3]
+}
+
+/// The most a whitewater's Size row takes.
+pub const SIZE_LIMIT: f64 = 1000.0;
+
+/// Whether a scene has a whitewater with a size of its own or a kind
+/// hidden (`whitewater_look.feature`).
+pub(crate) fn has_whitewater_looks(scene: &Scene) -> bool {
+    (scene.items.iter().filter_map(Item::whitewater))
+        .any(|w| !is_one(&w.size) || !is_zero(&w.size_random) || !all_shown(&w.shown))
 }
 
 impl Default for Whitewater {
@@ -95,6 +133,10 @@ impl Default for Whitewater {
             spray_drag: 0.1,
             max_particles: 2_000_000,
             seed: 0,
+            size: 1.0,
+            size_random: 0.0,
+            shown: [true; 3],
+            color_by: Default::default(),
         }
     }
 }
@@ -119,6 +161,11 @@ pub enum WhitewaterEdit {
     SprayDrag(f64),
     MaxParticles(u32),
     Seed(u32),
+    Size(f64),
+    SizeRandom(f64),
+    /// Show one kind (0 spray, 1 foam, 2 bubbles) or not.
+    Show(usize, bool),
+    Color(crate::physics_point_values::ColorEdit),
 }
 
 fn between(name: &str, v: f64, lo: f64, hi: f64) -> Result<()> {
@@ -160,6 +207,12 @@ impl WhitewaterEdit {
             WhitewaterEdit::SprayDrag(_) => "Spray Drag",
             WhitewaterEdit::MaxParticles(_) => "Most Particles",
             WhitewaterEdit::Seed(_) => "Seed",
+            WhitewaterEdit::Size(_) => "Size",
+            WhitewaterEdit::SizeRandom(_) => "Size Random",
+            WhitewaterEdit::Show(0, _) => "Show Spray",
+            WhitewaterEdit::Show(1, _) => "Show Foam",
+            WhitewaterEdit::Show(_, _) => "Show Bubbles",
+            WhitewaterEdit::Color(c) => c.label(),
         }
     }
 
@@ -184,9 +237,16 @@ impl WhitewaterEdit {
             WhitewaterEdit::BubbleDrag(v) | WhitewaterEdit::SprayDrag(v) => {
                 between(name, *v, 0.0, DRAG_LIMIT)
             }
+            WhitewaterEdit::Color(c) => c.check(),
             WhitewaterEdit::MaxParticles(v) if *v > PARTICLE_LIMIT => {
                 Err(format!("{name} must be at most {PARTICLE_LIMIT}"))
             }
+            WhitewaterEdit::Size(v) => between(name, *v, 0.0, SIZE_LIMIT),
+            WhitewaterEdit::SizeRandom(v) => between(name, *v, 0.0, 1.0),
+            WhitewaterEdit::Show(kind, _) if *kind >= KINDS as usize => Err(format!(
+                "A whitewater has {KINDS} kinds, 0 to {}",
+                KINDS - 1
+            )),
             _ => Ok(()),
         }
     }
@@ -212,6 +272,14 @@ impl WhitewaterEdit {
             WhitewaterEdit::SprayDrag(v) => w.spray_drag = *v,
             WhitewaterEdit::MaxParticles(v) => w.max_particles = *v,
             WhitewaterEdit::Seed(v) => w.seed = *v,
+            WhitewaterEdit::Size(v) => w.size = *v,
+            WhitewaterEdit::SizeRandom(v) => w.size_random = *v,
+            WhitewaterEdit::Show(kind, v) => {
+                if let Some(s) = w.shown.get_mut(*kind) {
+                    *s = *v;
+                }
+            }
+            WhitewaterEdit::Color(c) => c.apply(&mut w.color_by),
         }
     }
 }
@@ -242,6 +310,11 @@ impl Item {
     /// Whether whitewater can be made from it: a liquid (a material body
     /// of type Liquid).
     pub fn can_make_whitewater(&self) -> bool {
+        self.is_liquid()
+    }
+    /// Whether it is a liquid (a material body of type Liquid), which a
+    /// Smoke Flow force can follow and rules can read as a field.
+    pub fn is_liquid(&self) -> bool {
         self.continuum().is_some_and(|c| c.kind.is_flip())
     }
 }

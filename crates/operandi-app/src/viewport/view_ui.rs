@@ -310,14 +310,14 @@ impl Operandi {
         let mut orbit_items = std::mem::take(&mut self.resident_cache.orbit_items);
         orbit_items.prepare(self, display_scene, live_item, resident_on);
         let mut sets = std::mem::take(&mut orbit_items.sets);
-        let display_hidden = &orbit_items.hidden;
+        let shown_items = &orbit_items.shown;
         let resident = &orbit_items.resident;
         let items = view_projected::ProjectedItems {
             display_scene,
             r,
             surface_cell: &surface_cell,
             resident,
-            display_hidden,
+            shown_items,
             orbit_items: &orbit_items,
             active_now: &orbit_items.active,
             live_item,
@@ -325,7 +325,7 @@ impl Operandi {
         let projected = self.project_view_geometry(&items, response.hover_pos());
         let mut resident_view =
             self.resident_view(ctx, &items, snapshots.lod_boxes(), resident_on, &mut sets);
-        let world = resident_on.then(|| {
+        let mut world = resident_on.then(|| {
             view_world::WorldFrame {
                 editor: &self.editor,
                 camera: &self.camera,
@@ -376,7 +376,9 @@ impl Operandi {
             }
             .build()
         });
-        let mut world = world;
+        let onion = self.onion_skins_shown();
+        self.onion_skins
+            .add_to_world(onion, &self.editor, ctx, world.as_mut());
         let (picture, triangles) =
             self.prepare_live_view_layers(world.as_mut(), background.picture, projected.triangles);
         if let Some(gpu) = &mut self.viewport_gpu {
@@ -444,13 +446,13 @@ impl Operandi {
         let r = response.rect;
         let painter = components.painter;
         let display_scene = components.display_scene;
-        let hud = components.hud;
         if !components.points_drawn {
             self.draw_view_particles(painter, r);
         }
-        if hud {
-            self.draw_view_hud(ui, ctx, painter, r);
+        if !components.hud {
+            return;
         }
+        self.draw_view_hud(ui, ctx, painter, r);
         self.draw_component_overlays(&components);
         self.draw_pointer_feedback(ui, painter, response, r);
         self.draw_plane_widget(painter, r, plane);
@@ -689,9 +691,12 @@ impl Operandi {
         }
         // The header's buttons float over the view's top edge, drawn
         // after (so over) the 3D view; presses on them stay theirs.
-        let pane = ui.max_rect();
-        self.view_dot(ui, self.drawing_view, r, pane);
-        self.view_header(ui, r);
+        // A playblast records the view without them (TL-71).
+        if !self.playblasting() {
+            let pane = ui.max_rect();
+            self.view_dot(ui, self.drawing_view, r, pane);
+            self.view_header(ui, r);
+        }
         if !self.view_passive {
             self.viewport_input(ui, response, r);
         }

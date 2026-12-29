@@ -3,7 +3,7 @@
 
 A kit can put its buttons where people already look: in Operandi's own
 menus, as a toolbox tab, at the end of the mode bar, in a pie menu, and in
-an item's or a tool's Properties. It can bring keys for its commands and
+item, tool and Material Properties. It can bring keys for its commands and
 pictures for its buttons too. All of it is data in the kit folder, with no
 code (`api_version = 2` or later).
 
@@ -127,8 +127,8 @@ button shows without it.
 
 ## Sections in Properties
 
-`[[properties]]` adds a section to the Properties of a kind of item, or of
-a tool:
+`[[properties]]` adds a section to the Properties of a kind of item, a tool
+or a [Material layer](#a-button-on-a-material-layer). For example, on a mesh:
 
 ```toml
 [[properties]]
@@ -152,7 +152,7 @@ icon = "icons/block.svg"
   that starts a tool (`tool:Bevel`). The kinds are the words
   `operandi.item.list` answers: `mesh`, `light`, `camera`, `locator` and so
   on. A kit's own kind works too (`item:splat.cloud`), and `item:any` is
-  every item.
+  every item. Use `material` for a single Material layer.
 - **`tab`** is a tab the item has, such as `Mesh`, or a new one. Without it
   the tab has your kit's name. A tool's Properties have no tabs.
 - **`when`** is a command line; the section shows only while it can run.
@@ -179,6 +179,127 @@ command:
 becomes the ids of the selected items, with commas between them:
 `command = "block_shop.stack items:{items}"`.
 
+### A button on a Material layer
+
+To open a kit editor for the Material someone is looking at, put a button
+on **Material Ref**. Try this small kit first. Its `kit.toml` reads:
+
+```toml
+[kit]
+id = "finish"
+name = "Finish"
+version = "1.0.0"
+api_version = 2
+licence = "MIT"
+
+[python]
+[[python.command]]
+name = "inspect"
+label = "Inspect"
+args = ["layer", "group", "tag"]
+
+[[properties]]
+target = "material"
+label = "Finish"
+# renderer = "moonray.moonray"
+
+[[properties.button]]
+label = "Inspect"
+command = "finish.inspect"
+material_context = true
+```
+
+Put this in `python/finish.py`:
+
+```python
+def inspect(layer=None, group=None, tag=None):
+    print("Layer", layer, "group", group, "tag", tag)
+```
+
+Turn the kit on, select one Material in the Shader Tree and click
+**Inspect** under **Finish**. Look in the Script Console. For a Material
+named *Blue finish* in a group tagged *Bottle glass*, the command might be
+`finish.inspect layer:7 group:6 tag:"Bottle glass"`.
+
+- `material_context = true` adds those named arguments to the command at
+  the time of the click. Leave their names free in `command`. The values
+  arrive as text. Use the layer id to tell layers with the same name apart.
+- `group` is the nearest Material Group, looking through folders. A Material
+  directly under Render gets only `layer`. Only a named, non-inverted
+  Material tag on that group supplies `tag`. Blank tags and tags with
+  control characters are left out. Never substitute a row name.
+- Uncomment `renderer` to show the section only while that renderer is
+  active. Use the full renderer id. The section stays hidden for multiple layers.
+- For an editor that stays open, keep the target from the click. Check the
+  document and layer again before applying an edit. The button adds no
+  storage to the scene.
+
+### Edit a renderer setting on a Material layer
+
+You can put fields directly on **Material Ref**. The renderer stores
+these values in the scene under the exact Material tag name. Groups
+with the same tag share the values.
+
+If you rename a tag, its old values stay under the old name. Rename it
+back to use them again. Copying or importing a material into another
+scene leaves its renderer settings behind. The copy uses the destination
+scene's values for that tag, or the defaults if the tag has none.
+
+In your renderer's API 3 or later [list response](renderers.md#renderer-settings),
+add a string setting to `settings`. Use an empty JSON object as its default.
+
+```json
+{"key":"finishes","label":"Finishes","type":"string","default":"{}"}
+```
+
+In `kit.toml`, add a section for your renderer. Replace `toy.fast`
+with its full id.
+
+```toml
+[[properties]]
+target = "material"
+renderer = "toy.fast"
+label = "Finish"
+material_map = "finishes"
+
+[[properties.field]]
+material = "polished"
+label = "Polished"
+kind = "check"
+hint = "Polish the surface of this material."
+
+[[properties.field]]
+material = "radius"
+label = "Radius"
+kind = "distance"
+min = 0.0
+max = 1.0
+enabled_by = "polished"
+hint = "Set the polishing radius."
+```
+
+Choose your renderer on the **Render** item. Select a single Material
+layer in a group tagged *Blue glass*. On **Material Ref**, turn on
+**Polished** and set **Radius** to 2 mm. If the group has no exact
+Material tag, the controls are grey. Hover over a row to see why.
+In your helper, parse the string at `render.renderer_settings.finishes`
+in the snapshot. For this example it holds
+`{"Blue glass":{"polished":true,"radius":0.002}}`.
+
+Use a separate setting for each section. Read missing fields at their
+defaults and a missing setting as an empty object. Distances use metres,
+angles use radians, percentages use fractions and choices use names.
+Resetting the last changed field removes the tag. Disabled fields keep
+their values, so check the controlling switch in your helper too.
+
+If a saved value no longer fits a field, the row shows the default.
+Hover over the field for an explanation. Edit the field to replace the
+saved value. Opening the panel leaves the scene unchanged.
+
+Scripts can read or replace the whole string with
+`operandi.render.rendererSetting key:finishes` and its `value` argument.
+Keep the map for these fields separate from any other renderer data.
+
 ## Keys
 
 ```toml
@@ -200,6 +321,10 @@ same key, the kit whose folder comes first by name has it.
 
 Most plain keys are taken, so pick one with several modifiers, or bring no
 key and let people choose. **Escape** can't be a kit's key.
+
+Every command of your kit has a row in the Input Map, so people can give it
+a key without your help. The row has the name your button, menu entry or
+`label` gives the command, with your kit's name.
 
 The [Input Map](../interface/input-map.md#keys-from-kits) lists every
 kit's keys, with what holds a taken one and a button to pick another.

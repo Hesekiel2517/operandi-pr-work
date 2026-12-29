@@ -94,7 +94,11 @@ pub fn body(id: u64, kind: BodyKind, position: Vec3) -> BodyDesc {
         start_velocity: Velocity::default(),
         may_sleep: true,
         start_asleep: false,
+        linear_damping: 0.0,
+        angular_damping: 0.0,
+        gravity_scale: 1.0,
         reshape: None,
+        temperature: 0.0,
     }
 }
 
@@ -140,6 +144,7 @@ pub fn falling_cubes(count: u64, frame_end: i32) -> SimSetup {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         rules: Vec::new(),
     }
 }
@@ -174,6 +179,7 @@ pub fn mixed_shapes(frame_end: i32) -> SimSetup {
         mpms: Vec::new(),
         smokes: Vec::new(),
         whitewaters: Vec::new(),
+        worlds: Vec::new(),
         rules: Vec::new(),
     };
     for (i, shape) in shapes.into_iter().enumerate() {

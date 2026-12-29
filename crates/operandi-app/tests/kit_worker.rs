@@ -10,7 +10,9 @@ use operandi_kit_worker::api::fixture::{Recording, Reply};
 use operandi_kit_worker::api::identity::{Sequence, SnapshotBasis};
 use operandi_kit_worker::{Event, WORKER_ARG, Worker};
 use std::fs;
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
 

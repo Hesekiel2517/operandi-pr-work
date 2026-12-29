@@ -133,6 +133,8 @@ impl Operandi {
     /// are on and stopping those of kits that went off; the kits in
     /// `restart` start again (a new version, `operandi.kit.reload`).
     fn reload_kits_restarting(&mut self, restart: &[String]) -> Vec<String> {
+        #[cfg(test)]
+        crate::render_kit_tests::check_turn();
         let paths = self.environment.paths();
         operandi_core::kits::kit_hydra::set_library_folders(
             crate::kits::kit_library_preferences::load_folders(paths),
@@ -163,6 +165,9 @@ impl Operandi {
         added.extend(self.sync_kit_sections(&found, &state));
         added.extend(self.sync_kit_keys(&found, &state));
         added.extend(self.sync_kit_tool_pictures(&found, &state));
+        if self.show_bindings {
+            self.note_input_map_kits();
+        }
         problems.extend(added.iter().map(|(id, why)| format!("Kit {id}: {why}")));
         self.kits.problems.extend(added);
         problems.extend(self.sync_kit_pythons(&found, &state, restart));
@@ -199,6 +204,8 @@ impl Operandi {
                 kit_jobs::forget(&id);
                 self.kit_pythons.changes.forget(&id);
                 kit_jobs::push(kit_jobs::stop_job(&id, &kit.name));
+                operandi_core::kit_write_folders::clear(&id);
+                operandi_core::volume_memory::forget_owner(&id);
                 operandi_core::kit_meshop::set_kit_on(&id, false);
                 changed_ops |= kit.meshops;
             }
@@ -210,15 +217,17 @@ impl Operandi {
             let py = m.python.as_ref().map_or("python", |p| p.path.as_str());
             let dir = kit.dir.to_string_lossy().into_owned();
             let py_dir = kit.dir.join(py).to_string_lossy().into_owned();
+            operandi_core::kit_write_folders::set(&id, &m.permissions.folders);
             kit_jobs::push(kit_jobs::start_job(&id, &m.kit.name, &dir, &py_dir));
             if !m.meshops.is_empty() {
                 kit_jobs::install_meshop_runner();
-                problems.extend(operandi_core::kit_meshop::register_kit_ops(
-                    &id,
-                    &m.kit.name,
-                    &m.meshops,
-                ));
             }
+            // Also without any: an updated kit may have dropped its last one.
+            problems.extend(operandi_core::kit_meshop::register_kit_ops(
+                &id,
+                &m.kit.name,
+                &m.meshops,
+            ));
             self.kit_pythons.running.insert(
                 id,
                 RunningKit {

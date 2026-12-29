@@ -79,7 +79,11 @@ extern "C" {
 /* v51 (smoke and fire in renders, physics stage 7): OcVolume and, at the
  * end of OcSettings, volumes / volume_count. A render without volumes
  * renders exactly as in v50. */
-#define OC_ABI_VERSION 51
+/* v52 (Flame Core): OcVolume fire_core_color, fire_core, fire_core_low and fire_core_high after
+ * fire_blackbody. A volume with fire_core 0 renders as in v51. */
+/* v53 (hair render): OcMesh curve_* at its end (strands as Cycles hair)
+ * and OcSurface.hair. A render without strands renders as in v52. */
+#define OC_ABI_VERSION 53
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
@@ -443,6 +447,12 @@ typedef struct OcSurface {
    * before the ops, so ops may read them and they may read ops. */
   const char *const *expr_sockets;
   uint32_t expr_socket_count;
+  /* 1 = the surface of strands (OcMesh curves, ABI 53): a Principled Hair
+   * BSDF (Chiang, direct colouring) with Color from the Base Color input
+   * and Roughness, Radial Roughness and IOR from the Roughness and IOR
+   * inputs, instead of the principled BSDF. Transparency, fog, the node
+   * material and the AOVs wrap it as they wrap the principled one. */
+  uint32_t hair;
 } OcSurface;
 
 enum {
@@ -506,11 +516,20 @@ typedef struct OcMesh {
    * shutter, open to close (odd; the middle one is the shutter's middle),
    * or 0. NULL, or a row-major 3x4 transform per sample (motion_steps * 12
    * floats); NULL, or the points at each sample (motion_steps *
-   * vertex_count * 3 floats; the mesh is then this render's own,
-   * geometry_key 0). */
+   * vertex_count * 3 floats, or curve_key_count for strands; the mesh is
+   * then this render's own, geometry_key 0). */
   const float *motion_transforms;
   const float *motion_positions;
   uint32_t motion_steps;
+  /* Strands (ABI 53): curve_count > 0 makes this mesh Cycles hair, round
+   * curves through curve_key_count keys of 4 floats (x, y, z in the mesh's
+   * space, radius); strand c uses keys curve_firsts[c] up to
+   * curve_firsts[c + 1] (curve_count + 1 entries). Such a mesh has no
+   * triangles. */
+  uint32_t curve_count;
+  const float *curve_keys;
+  const uint32_t *curve_firsts;
+  uint32_t curve_key_count;
 } OcMesh;
 
 /* One scene light. kind: 0 sun, 1 point, 2 spot, 3 area, 4 portal (an
@@ -736,6 +755,13 @@ typedef struct OcVolume {
   float fire_high;
   float fire_color[3];
   float fire_blackbody;
+  /* Flame Core: as the temperature grid goes from fire_core_low to
+   * fire_core_high (smoothstep) the fire's colour turns fire_core_color.
+   * fire_core 0 = none. */
+  float fire_core_color[3];
+  float fire_core;
+  float fire_core_low;
+  float fire_core_high;
   /* Ray-marching step, in voxels (Cycles' volume step size); 0 = automatic. */
   float step_scale;
   /* 1 = sample the grids with cubic interpolation (smooth), 0 = linear. */

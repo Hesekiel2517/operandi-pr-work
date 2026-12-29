@@ -35,7 +35,13 @@ impl Operandi {
     }
     /// The plane a shape is drawn on and its centre, in the shapes' axes.
     pub(crate) fn shape_plane(&self) -> (u8, DVec3) {
-        if self.editor.scene.workplane.fixed {
+        if self.camera.turned().is_some() {
+            // Front, Left and the others draw square to the view (WP-98).
+            // Counted in the shapes' axes, which stand up with an unturned
+            // plane that faces sideways; the view's don't.
+            let axes = DMat3::from_mat4(self.shape_frame());
+            (self.camera.plane_faced(axes), DVec3::ZERO)
+        } else if self.editor.scene.workplane.fixed {
             (OWN_GROUND, DVec3::ZERO)
         } else {
             (self.actual_plane(), self.workplane_center())
@@ -66,17 +72,27 @@ impl Operandi {
     }
     /// Where the pointer meets the plane the curve tools and the Pen draw
     /// on, moved to pass through `through`; in the world (WPT-17b, 17d).
+    /// With Align to Screen on that plane faces the view (GS-40).
     pub(crate) fn drawing_point(&self, pos: Pos2, r: Rect, through: DVec3) -> Option<DVec3> {
+        if self.facing_normal().is_some() {
+            return self.placed_point(pos, r, through);
+        }
         let (plane, _) = self.shape_plane();
         let at = self.shape_point(pos, r, plane, self.shape_from_world(through))?;
         Some(self.shape_to_world(at))
     }
     /// The world normal of the plane new points are drawn on.
     pub(crate) fn drawing_normal(&self) -> DVec3 {
-        self.shape_axis(plane_normal(self.shape_plane().0))
+        self.facing_normal()
+            .unwrap_or_else(|| self.shape_axis(plane_normal(self.shape_plane().0)))
     }
-    /// Its two world directions, in `plane_axes` order.
+    /// Its two world directions, in `plane_axes` order; the screen's own
+    /// while it faces the view.
     pub(crate) fn drawing_axes(&self) -> [DVec3; 2] {
+        if self.facing_normal().is_some() {
+            let (_, right, up, _) = self.camera.basis();
+            return [right, up];
+        }
         let turn = DMat3::from_mat4(self.shape_frame());
         crate::draw_tools::plane_axes(self.shape_plane().0).map(|axis| turn * axis)
     }

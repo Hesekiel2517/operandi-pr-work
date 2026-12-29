@@ -49,6 +49,11 @@ fn every_registry_command_is_understood_by_the_parser() {
     let mut failures = Vec::new();
     let commands = command_handlers::registry();
     for entry in commands.iter().map(|c| &c.entry) {
+        // operandi.kit.reload and the like replace every test's kits.
+        let _turn = entry
+            .name
+            .starts_with("operandi.kit.")
+            .then(crate::kits::kit_interface_tests::turn);
         for line in lines(entry) {
             let mut a = Operandi::empty();
             a.execute(&line);
@@ -1008,7 +1013,7 @@ fn shader_layer_edits_round_trip_through_commands() {
         a.shading.selected.clear();
         a.shading_add(layer);
     }
-    let nodes: Vec<Node> = a.editor.scene.shader_tree.nodes.clone();
+    let nodes: Vec<Node> = a.editor.scene.shader_tree.nodes.iter().cloned().collect();
     let (mut tried, mut matched) = (0, 0);
     let check = |a: &mut Operandi, edited: &Node| -> bool {
         let Some(line) = a.layer_edit_line(edited) else {
@@ -1773,6 +1778,12 @@ fn select_only(a: &mut Operandi, id: u64) {
 /// Shows every Properties tab of what is selected.
 fn every_property_tab(a: &mut Operandi, ctx: &Context, context: &str) {
     for tab in a.property_tabs() {
+        // Not counted yet: a texture layer's Texture Locator tab. This never
+        // drew it (it needed a second setting), and 31 of its rows still run
+        // no registered command. Remove this once they do.
+        if tab == crate::shading_panel::LOCATOR_TAB && a.shader_properties_active() {
+            continue;
+        }
         a.properties_tab = tab.to_owned();
         show(a, ctx, context);
     }

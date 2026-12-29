@@ -7,6 +7,7 @@ pub(crate) mod add_item_key;
 pub(crate) mod add_item_key_tests;
 #[cfg(test)]
 mod along_path_row_tests;
+pub(crate) mod array_generator_ui;
 pub(crate) mod cable_sim_ui;
 pub(crate) mod cage_ui;
 pub(crate) mod color_map_forms;
@@ -79,12 +80,14 @@ pub(crate) mod physics_awake;
 pub(crate) mod physics_cloth_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_cloth_ui_tests;
+pub(crate) mod physics_color_by_ui;
 pub(crate) mod physics_constraint_axes_ui;
 #[cfg(test)]
 mod physics_constraint_axes_ui_tests;
 pub(crate) mod physics_constraint_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_constraint_ui_tests;
+pub(crate) mod physics_continua_melting_ui;
 pub(crate) mod physics_continua_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_continua_ui_tests;
@@ -99,6 +102,7 @@ pub(crate) mod physics_rules_ui;
 pub(crate) mod physics_smoke_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_smoke_ui_tests;
+pub(crate) mod physics_strand_ui;
 pub(crate) mod physics_surface_prebuild;
 pub(crate) mod physics_surface_ui;
 #[cfg(all(test, feature = "physics"))]
@@ -113,7 +117,9 @@ pub(crate) mod physics_values_ui;
 pub(crate) mod physics_whitewater_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_whitewater_ui_tests;
+pub(crate) mod point_op_ui;
 pub(crate) mod push_apart_ui;
+pub(crate) mod python_meshop_log_ui;
 pub(crate) mod python_meshop_ui;
 pub(crate) mod replica_rows;
 #[cfg(test)]
@@ -124,6 +130,7 @@ pub(crate) mod rich_text_editor_tests;
 pub(crate) mod rich_text_editor_ui;
 #[cfg(test)]
 pub(crate) mod scene_panel_tests;
+pub(crate) mod section_cut_ui;
 pub(crate) mod splat_ui;
 pub(crate) mod static_mesh_ui;
 pub(crate) mod statistics_ui;
