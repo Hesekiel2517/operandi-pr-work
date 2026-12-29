@@ -296,6 +296,8 @@ mod cycles_outputs;
 mod cylinder_quad_grid;
 #[path = "damaged_files.rs"]
 mod damaged_files;
+#[path = "default_uv_map_name.rs"]
+mod default_uv_map_name;
 #[path = "deform_finish.rs"]
 mod deform_finish;
 #[path = "deform_presets.rs"]
