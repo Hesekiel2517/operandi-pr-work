@@ -381,6 +381,8 @@ fn case_08_and_17_clear_removes_every_value() {
     let mut e = cube();
     new_morph(&mut e, "M", MorphKind::Relative);
     move_points(&mut e, &[6], [0., 0.25, 0.]);
+    // CUM-03: with nothing selected; vertex_map_clear.rs has the rest.
+    select_points(&mut e, &[]);
     command_exec::run(
         &mut e,
         "operandi.statistics.clear",

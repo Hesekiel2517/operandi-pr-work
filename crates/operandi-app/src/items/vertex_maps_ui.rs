@@ -19,7 +19,8 @@
 //!   one out of the pick, and edits go to the first picked. The tool row's
 //!   New Map… adds weight and morph maps (MRF-10); a morph's menu has
 //!   Apply Morph… and Set Value… (vertex_map_forms.rs); every map's menu
-//!   has Clear, which removes its values (MRF-31).
+//!   has Clear, which removes the selection's values, or all of them
+//!   (MRF-31, CUM-01).
 //! - A weight map's menu has Edit Values: Clamp, Quantize, Jitter, Cull,
 //!   Normalize, Smooth and Math (weight_map_forms.rs, WX-xx).
 //! - Colour maps (SPEC-COLOUR-MAPS, CLR-10): a click picks the one that
@@ -233,12 +234,13 @@ impl TreeHooks<usize> for Hooks<'_> {
                 ui.close();
             }
         }
-        // MRF-31: Clear removes every value; the map stays, empty.
+        // MRF-31, CUM-01: Clear removes the selection's values, or all of
+        // them; the map stays.
         if !matches!(kind, MapKind::Normal | MapKind::Other)
             && ui
                 .button("Clear")
                 .on_hover_text(
-                    "Remove every value from this map on the selected meshes; the map stays, empty",
+                    "Remove this map's values from the selected points, edges or polygons, or all of them when nothing is selected; the map stays",
                 )
                 .clicked()
         {

@@ -388,3 +388,39 @@ fn a_new_absolute_morph_follows_init_value() {
         assert!(maps.absolute_morphs.contains(name));
     }
 }
+
+/// Most Edit Values forms start at settings that change nothing on a new
+/// weight map of 1 (WX-120). OK then says so and the form stays open; it
+/// closes once values changed.
+#[test]
+fn edit_values_says_when_nothing_changed() {
+    use operandi_core::weight_map_values::WeightMapEdit;
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    a.run(Command::NewWeightMap {
+        name: "One".into(),
+        value: Some(1.),
+    });
+    let steps = a.editor.history.undo.len();
+    let ok = |a: &mut Operandi, edit: WeightMapEdit| {
+        let closes = a.run_value_edit(&format!("{edit:?}"), |a| a.run_weight_edit("One", edit));
+        let note = a.vertex_maps.drafts.weight.note.clone();
+        (closes, note.map(|(_, why)| why))
+    };
+    let (closes, note) = ok(&mut a, WeightMapEdit::Clamp { cutoff: 1. });
+    assert!(!closes);
+    let why = "Nothing changed: no value is above Cutoff";
+    assert_eq!(note.as_deref(), Some(why));
+    assert_eq!(a.status, why);
+    // A refusal shows its reason the same way.
+    let (closes, note) = ok(&mut a, WeightMapEdit::Quantize { amount: 0. });
+    assert!(!closes);
+    assert_eq!(note.as_deref(), Some("Quantize needs an Amount above 0"));
+    assert_eq!(a.editor.history.undo.len(), steps);
+    let (closes, note) = ok(&mut a, WeightMapEdit::Clamp { cutoff: 0.4 });
+    assert!(closes, "{}", a.status);
+    assert_eq!(note, None);
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    let values = &mesh(&a).attributes.point_weights["One"];
+    assert!(values.values().all(|w| *w == 0.4));
+}

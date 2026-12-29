@@ -57,6 +57,24 @@ impl WeightMapEdit {
         }
     }
 
+    /// Why running this left every value as it was, for the person who
+    /// ran it: several of these start at settings that change nothing.
+    pub(crate) fn unchanged_note(self) -> &'static str {
+        match self {
+            Self::Clamp { .. } => "Nothing changed: no value is above Cutoff",
+            Self::Quantize { .. } => "Nothing changed: every value is already a multiple of Amount",
+            Self::Jitter { .. } => "Nothing changed: Amount is 0",
+            Self::Cull { .. } => "Nothing changed: no value to remove is below Cutoff",
+            Self::Normalize { .. } => {
+                "Nothing changed: there is no value, or they already run from Min to Max"
+            }
+            Self::Smooth { amount, count } if amount == 0. || count == 0 => {
+                "Nothing changed: Amount or Count is 0"
+            }
+            Self::Smooth { .. } => "Nothing changed: the values are already smooth",
+        }
+    }
+
     /// Refuses settings no value can be worked out from.
     pub fn validate(self) -> Result<()> {
         let numbers = match self {
