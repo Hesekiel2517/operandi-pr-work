@@ -9,8 +9,7 @@
 //! translation, rotation and scale (Q1b, NG-27); toggles are `boolean`, choices
 //! `integer`, strings `text`, everything else a `number`. Rig pieces read
 //! and write numbers, except constraints, which read their targets' world
-//! and write their item's world (`matrix`), and Intersect's Mesh input,
-//! which takes a mesh item by its world.
+//! and write their item's world (`matrix`).
 //!
 //! Plain lookups on the scene: nothing here changes the rig.
 
@@ -57,7 +56,6 @@ pub fn piece_port_type(piece: &Piece, port: &str, direction: Direction) -> PortT
     match direction {
         Direction::Output if reads_world => PortType::Matrix,
         Direction::Input if reads_world && port != "out" => PortType::Matrix,
-        Direction::Input if crate::rig::takes_mesh(&piece.kind, port) => PortType::Matrix,
         _ => PortType::Number,
     }
 }

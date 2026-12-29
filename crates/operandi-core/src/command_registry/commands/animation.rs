@@ -517,9 +517,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.rig.bindUserChannel channel:3:pos.Y target:4"),
-    script("operandi.rig.modifierAdd", Items, "Adds a modifier (RG-60..62): Expression, Linear Blend, Math, Math Multi, Logic, Clamp, Switch, Measure Distance, Random or Intersect; wired only as far as its arguments say (RG-71).")
+    script("operandi.rig.modifierAdd", Items, "Adds a modifier (RG-60..62): Expression, Linear Blend, Math, Math Multi, Logic, Clamp, Switch, Measure Distance or Random; wired only as far as its arguments say (RG-71).")
         .on_editor(
-            "Add a modifier, one undo step. kind expression, blend, math, mathMulti, logic, clamp, switch, measureDistance, random or intersect; output item:channel it drives (optional: a modifier added without one only exists until wired); inputs as name=item:channel,... (A, B, Blend, Min, Max, Index, Seed, AX to BZ, or an expression's variable names; up to 16), where <modifier id>:out reads another modifier's output. Intersect takes Mesh=<mesh item>:world, OX to OZ (the ray's start) and DX to DZ (its direction), and also has the outputs Distance, PosX to PosZ and NormalX to NormalZ; expr the expression (RG-60 syntax); op for math: add, subtract, multiply, divide, min, max or power; for mathMulti the same without power, and average; for logic: equal, notEqual, greaterThan, greaterThanOrEqual, lessThan, lessThanOrEqual, and, or.",
+            "Add a modifier, one undo step. kind expression, blend, math, mathMulti, logic, clamp, switch, measureDistance or random; output item:channel it drives (optional: a modifier added without one only exists until wired); inputs as name=item:channel,... (A, B, Blend, Min, Max, Index, Seed, AX to BZ, or an expression's variable names; up to 16), where <modifier id>:out reads another modifier's output; expr the expression (RG-60 syntax); op for math: add, subtract, multiply, divide, min, max or power; for mathMulti the same without power, and average; for logic: equal, notEqual, greaterThan, greaterThanOrEqual, lessThan, lessThanOrEqual, and, or.",
             &[
             jreq("kind", "string", "Modifier kind."),
             jopt("output", "string", "The driven channel, item:name."),

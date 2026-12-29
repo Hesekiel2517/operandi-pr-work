@@ -45,9 +45,9 @@ pub fn shows_values(scene: &crate::Scene, ws: u64) -> bool {
 
 /// The channel a node's port stands for: an item's (`item:<id>`), or a
 /// modifier's own output.
-fn item_channel(node: &str, port: &str, output: bool) -> Option<ChannelKey> {
+fn item_channel(node: &str, port: &str) -> Option<ChannelKey> {
     let id = match node.strip_prefix("piece:") {
-        Some(id) if output => id,
+        Some(id) if port == crate::rig::OUT => id,
         Some(_) => return None,
         None => node.strip_prefix("item:")?,
     };
@@ -67,16 +67,16 @@ pub fn port_value(
     port: &str,
     output: bool,
 ) -> Option<f64> {
-    if let Some(key) = item_channel(node, port, output)
+    if let Some(key) = item_channel(node, port)
         && let Some(v) = crate::animation::read(posed, &key).filter(|v| v.is_finite())
     {
         return Some(v);
     }
     let far = wires.iter().find_map(|w| {
         if output && w.from == node && w.from_port == port {
-            item_channel(&w.to, &w.to_port, false)
+            item_channel(&w.to, &w.to_port)
         } else if !output && w.to == node && w.to_port == port {
-            item_channel(&w.from, &w.from_port, true)
+            item_channel(&w.from, &w.from_port)
         } else {
             None
         }

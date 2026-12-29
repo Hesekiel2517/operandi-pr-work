@@ -1391,8 +1391,6 @@ mod replicator_move;
 mod rig_bake;
 #[path = "rig_expression.rs"]
 mod rig_expression;
-#[path = "rig_intersect.rs"]
-mod rig_intersect;
 #[path = "rig_links.rs"]
 mod rig_links;
 #[path = "rig_list.rs"]

@@ -48,14 +48,7 @@ pub fn connect_line(
     match (a.piece, b.piece) {
         // A channel into a modifier input (or a link's driver).
         (false, true) => {
-            let mesh = b
-                .kind
-                .as_deref()
-                .is_some_and(|k| rig::takes_mesh(k, to_port));
-            if mesh && from_port != WORLD {
-                return Err(format!("{to_port} takes a mesh item: wire its World"));
-            }
-            if (from_port == WORLD && !mesh) || from_port == ADD {
+            if from_port == WORLD || from_port == ADD {
                 return Err("Pick one of the item's channels to wire".into());
             }
             if b.kind.as_deref().is_some_and(|k| k.starts_with("mod.")) {
@@ -77,9 +70,7 @@ pub fn connect_line(
             }
             // It drives one channel itself; a further one takes a link
             // from its output, so the first wire stays.
-            // Outputs other than Out always do.
-            let taken = |w: &rig_schematic::Wire| w.from == from && w.piece == a.id;
-            if from_port != rig::OUT || s.wires.iter().any(taken) {
+            if s.wires.iter().any(|w| w.from == from && w.piece == a.id) {
                 return Ok(format!(
                     "operandi.rig.linkAdd driven:{}:{to_port} driver:{}:{from_port}",
                     b.id, a.id
@@ -107,14 +98,8 @@ pub fn connect_line(
                     .as_deref()
                     .is_some_and(|k| rig::modifier(k).is_some())
             };
-            let mesh = b
-                .kind
-                .as_deref()
-                .is_some_and(|k| rig::takes_mesh(k, to_port));
             if a.id == b.id {
                 Err("A node can't feed itself".into())
-            } else if mesh {
-                Err(format!("{to_port} takes a mesh item: wire its World"))
             } else if modifier(a) && modifier(b) {
                 Ok(format!(
                     "operandi.rig.modifierSet piece:{} inputs:{to_port}={}:{from_port}",
