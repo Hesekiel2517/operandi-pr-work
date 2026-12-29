@@ -129,6 +129,8 @@ mod select_through_tests;
 #[cfg(test)]
 mod selection_highlight_tests;
 #[cfg(test)]
+mod sketch_extrude_stroke_tests;
+#[cfg(test)]
 pub(crate) mod transform_switch_handles_tests;
 mod tweak_through;
 pub(crate) mod tweak_view;
