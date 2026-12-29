@@ -18,7 +18,7 @@ fn focus_distance(camera: &Camera, rect: Rect, normal: DVec3, center: DVec3) -> 
                 .max(camera.distance)
         })
         .unwrap_or(camera.distance)
-        .clamp(0.0001, 1e12)
+        .clamp(crate::camera::MIN_DISTANCE, 1e12)
 }
 thread_local! {
     /// Fixed grid square size (Preferences > Grid and Work Plane), if any.

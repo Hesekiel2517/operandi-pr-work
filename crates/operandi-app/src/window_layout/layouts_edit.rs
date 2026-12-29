@@ -1400,6 +1400,44 @@ impl Operandi {
     fn content_menu(&mut self, ui: &mut Ui, key: u32) {
         self.menu_owned_input = true;
         let mut chosen: Option<String> = None;
+        self.content_menu_views(ui, key, &mut chosen);
+        content_menu_panels(ui, key, &mut chosen);
+        ui.separator();
+        self.content_menu_pieces(ui, key, &mut chosen);
+        ui.gated(
+            Some("Tab groups in the view area come in a later stage"),
+            Button::new("Tabbed Viewport"),
+        );
+        ui.separator();
+        self.content_menu_saving(ui, key, &mut chosen);
+        ui.separator();
+        // That panel's own settings.
+        let is_3d = matches!(self.views.pane_with_key(key), Some(Pane::Viewport(_)));
+        if ui
+            .gated(
+                crate::unavailable::unless(is_3d, "This panel has no settings of its own"),
+                Button::new("Viewport Properties…"),
+            )
+            .clicked()
+        {
+            chosen = Some("viewport properties".into());
+        }
+        ui.menu_button("Layout", |ui| self.layout_menu_items(ui, &mut chosen));
+        if let Some(c) = chosen {
+            // Activating the slot first, so lines without panel: act on it.
+            if is_3d || matches!(self.views.pane_with_key(key), Some(Pane::Uv(_))) {
+                self.layouts
+                    .requests
+                    .push(format!("operandi.layout.focus {key}"));
+            }
+            self.layouts.requests.push(c);
+            ui.close();
+        }
+    }
+
+    /// The content arrow's first entries: the views, and the kit views of
+    /// the kits that are on.
+    fn content_menu_views(&mut self, ui: &mut Ui, key: u32, chosen: &mut Option<String>) {
         let panel = key.to_string();
         let current = self
             .views
@@ -1409,7 +1447,7 @@ impl Operandi {
         // The common kinds first (LAY-73).
         for kind in [VIEW_3D, UV_VIEW, EMPTY] {
             if ui.add(Button::selectable(current == kind, kind)).clicked() {
-                chosen = Some(line(
+                *chosen = Some(line(
                     "operandi.panel.kind",
                     &[("kind", kind), ("panel", &panel)],
                 ));
@@ -1426,7 +1464,7 @@ impl Operandi {
                     .on_hover_text(format!("From the {} kit", v.kit_name))
                     .clicked()
                 {
-                    chosen = Some(line(
+                    *chosen = Some(line(
                         "operandi.panel.kind",
                         &[("kind", &kind), ("panel", &panel)],
                     ));
@@ -1434,40 +1472,11 @@ impl Operandi {
             }
             ui.separator();
         }
-        ui.menu_button("All Panels", |ui| {
-            for category in panel_registry::Category::ALL {
-                let kinds: Vec<&panel_registry::PanelType> = panel_registry::REGISTRY
-                    .iter()
-                    .filter(|t| t.category == category)
-                    .collect();
-                let view_kinds: &[&str] = if category == panel_registry::Category::Views3d {
-                    &[VIEW_3D, UV_VIEW]
-                } else {
-                    &[]
-                };
-                if kinds.is_empty() && view_kinds.is_empty() {
-                    continue;
-                }
-                ui.menu_button(category.label(), |ui| {
-                    for kind in view_kinds {
-                        if ui.button(*kind).clicked() {
-                            chosen = Some(line(
-                                "operandi.panel.kind",
-                                &[("kind", kind), ("panel", &panel)],
-                            ));
-                        }
-                    }
-                    for t in kinds {
-                        // Provisional (LAY-Q11): side-column kinds stay there.
-                        ui.gated(
-                            Some("Opens in the side columns in this build"),
-                            Button::new(t.name),
-                        );
-                    }
-                });
-            }
-        });
-        ui.separator();
+    }
+
+    /// The saved viewports and viewport groups to put in the slot.
+    fn content_menu_pieces(&mut self, ui: &mut Ui, key: u32, chosen: &mut Option<String>) {
+        let panel = key.to_string();
         let groups: Vec<String> = self
             .layouts
             .pieces
@@ -1491,7 +1500,7 @@ impl Operandi {
                 ui.menu_button("Viewport Group", |ui| {
                     for name in &groups {
                         if ui.button(name).clicked() {
-                            chosen = Some(line(
+                            *chosen = Some(line(
                                 "operandi.viewport.use",
                                 &[("name", name), ("panel", &panel)],
                             ));
@@ -1515,7 +1524,7 @@ impl Operandi {
                         }
                         last = Some(category);
                         if ui.button(name).clicked() {
-                            chosen = Some(line(
+                            *chosen = Some(line(
                                 "operandi.viewport.use",
                                 &[("name", name), ("panel", &panel)],
                             ));
@@ -1524,11 +1533,10 @@ impl Operandi {
                 });
             },
         );
-        ui.gated(
-            Some("Tab groups in the view area come in a later stage"),
-            Button::new("Tabbed Viewport"),
-        );
-        ui.separator();
+    }
+
+    /// Saving what the slot shows as a piece, and reverting or deleting one.
+    fn content_menu_saving(&mut self, ui: &mut Ui, key: u32, chosen: &mut Option<String>) {
         if ui.button("Save Viewport As…").clicked() {
             self.layouts.dialog = Some(Dialog::SavePiece {
                 name: String::new(),
@@ -1563,10 +1571,10 @@ impl Operandi {
             )
             .clicked()
         {
-            chosen = Some("operandi.viewport.save".into());
+            *chosen = Some("operandi.viewport.save".into());
         }
         if ui.gated(why, Button::new("Revert Viewport")).clicked() {
-            chosen = Some("operandi.viewport.revert".into());
+            *chosen = Some("operandi.viewport.revert".into());
         }
         ui.gated_ui(
             crate::unavailable::unless(
@@ -1584,35 +1592,12 @@ impl Operandi {
                         .collect();
                     for name in names {
                         if ui.button(&name).clicked() {
-                            chosen = Some(line("operandi.viewport.delete", &[("name", &name)]));
+                            *chosen = Some(line("operandi.viewport.delete", &[("name", &name)]));
                         }
                     }
                 });
             },
         );
-        ui.separator();
-        // That panel's own settings.
-        let is_3d = matches!(self.views.pane_with_key(key), Some(Pane::Viewport(_)));
-        if ui
-            .gated(
-                crate::unavailable::unless(is_3d, "This panel has no settings of its own"),
-                Button::new("Viewport Properties…"),
-            )
-            .clicked()
-        {
-            chosen = Some("viewport properties".into());
-        }
-        ui.menu_button("Layout", |ui| self.layout_menu_items(ui, &mut chosen));
-        if let Some(c) = chosen {
-            // Activating the slot first, so lines without panel: act on it.
-            if is_3d || matches!(self.views.pane_with_key(key), Some(Pane::Uv(_))) {
-                self.layouts
-                    .requests
-                    .push(format!("operandi.layout.focus {key}"));
-            }
-            self.layouts.requests.push(c);
-            ui.close();
-        }
     }
 
     /// The Layout menu's own entries, for the content arrow's Layout
@@ -1664,6 +1649,44 @@ impl Operandi {
         self.layouts_saved_clear();
         self.persist_layout_file();
     }
+}
+
+/// The content arrow's All Panels: every panel kind by category.
+fn content_menu_panels(ui: &mut Ui, key: u32, chosen: &mut Option<String>) {
+    let panel = key.to_string();
+    ui.menu_button("All Panels", |ui| {
+        for category in panel_registry::Category::ALL {
+            let kinds: Vec<&panel_registry::PanelType> = panel_registry::REGISTRY
+                .iter()
+                .filter(|t| t.category == category)
+                .collect();
+            let view_kinds: &[&str] = if category == panel_registry::Category::Views3d {
+                &[VIEW_3D, UV_VIEW]
+            } else {
+                &[]
+            };
+            if kinds.is_empty() && view_kinds.is_empty() {
+                continue;
+            }
+            ui.menu_button(category.label(), |ui| {
+                for kind in view_kinds {
+                    if ui.button(*kind).clicked() {
+                        *chosen = Some(line(
+                            "operandi.panel.kind",
+                            &[("kind", kind), ("panel", &panel)],
+                        ));
+                    }
+                }
+                for t in kinds {
+                    // Provisional (LAY-Q11): side-column kinds stay there.
+                    ui.gated(
+                        Some("Opens in the side columns in this build"),
+                        Button::new(t.name),
+                    );
+                }
+            });
+        }
+    });
 }
 
 /// A frame with every slot's piece name taken off.

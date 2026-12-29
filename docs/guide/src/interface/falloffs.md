@@ -61,6 +61,9 @@ depends on the type.
 2. Click the line to add a key, up to eight.
 3. Drag the keys. Right-click one to remove it.
 
+With **Move**, **Rotate**, **Scale** or **Transform** open, the last drag
+follows the graph while you edit it.
+
 From a script, use `operandi.falloff.setCurve` and `operandi.falloff.getCurve`. See
 [Commands](../reference/commands.md).
 

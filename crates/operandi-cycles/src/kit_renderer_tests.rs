@@ -20,15 +20,15 @@ fn the_example_kit_renders_a_cube() {
         .status()
         .unwrap();
     assert!(packed.success());
-    let zip = std::fs::read_dir(&out)
+    let pack = std::fs::read_dir(&out)
         .unwrap()
         .filter_map(|e| e.ok())
         .map(|e| e.path())
-        .find(|p| p.extension().is_some_and(|e| e == "zip"))
-        .expect("a kit zip");
+        .find(|p| p.extension().is_some_and(|e| e == "opkit"))
+        .expect("a packed kit");
     let kits = out.join("Kits");
     assert_eq!(
-        kit_folder::install(&zip, &kits, false).unwrap(),
+        kit_folder::install(&pack, &kits, false).unwrap(),
         "snapshot_preview"
     );
     let mut state = KitState::default();
@@ -67,5 +67,18 @@ fn the_example_kit_renders_a_cube() {
         "the 1 m cube's front is 5.5 m away: {d}"
     );
     assert!(control.notes().iter().any(|n| n.contains("triangles")));
+    // Its own settings reach the helper: Normals shows the front face's
+    // normal (+Z) as a colour.
+    kit_render::set_kit_renderers(report.renderers.clone());
+    e.scene.render.renderer = renderer.id.clone();
+    let mode = renderer.setting("mode").unwrap();
+    let normals = mode.parse("Normals").unwrap();
+    kit_render::set_setting_value(&mut e.scene.render, &renderer.id, mode, &normals).unwrap();
+    let prepared = snapshot::prepare(&e.scene, &meshes, &settings, &names);
+    let image =
+        kit_renderer::render(&renderer, prepared, &meshes, &settings, None, &control).unwrap();
+    kit_render::set_kit_renderers(Vec::new());
+    let at = (15 * 40 + 20) * 4;
+    assert_eq!(&image.rgba[at..at + 4], [0.5, 0.5, 1.0, 1.0]);
     let _ = std::fs::remove_dir_all(&out);
 }

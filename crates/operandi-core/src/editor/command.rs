@@ -75,9 +75,6 @@ pub enum Command {
     /// Interactive Pen panel options (Type, Flip, Close, Select New).
     PenOptions(crate::PenOptions),
     BeginExtrude,
-    /// First viewport click of an Extrude when the I2 stage does not apply:
-    /// build the extrusion at zero distance (walls in place, caps unmoved).
-    StartExtrude,
     ConfigureSmoothShift(crate::SmoothShiftParameters),
     ResetSmoothShift,
     CloneSmoothShift,
@@ -813,6 +810,12 @@ pub enum Command {
     SelectionFill {
         item: u64,
         face: u32,
+    },
+    /// Shift + right-click on a point, edge or polygon: add it, and
+    /// everything between it and the last pick (select_between_click.rs).
+    SelectBetweenClick {
+        item: u64,
+        hit: crate::Component,
     },
     /// Edge-mode double-click: select edge `a`-`b` of `item` and its edge
     /// loop; `add` (Shift) adds the loop to the existing edge selection.

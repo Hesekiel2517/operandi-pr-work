@@ -957,7 +957,7 @@ def set_tag(item, kind, value):
     run("item.channel", item=item, name="tag:" + kind, value=value)
 
 
-def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matrices=None, maps=None):
+def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matrices=None, maps=None, job=None):
     """The evaluated scene for a bridge to an outside renderer, as a dict:
     time, render size, render camera, every mesh (id, name, parent, visible,
     world, revision), materials by tag, lights, Replicators as scatters and
@@ -976,11 +976,13 @@ def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matric
     (every one), "none", or scatter ids. Every scatter has a count and a
     revision, so a bridge that polls asks for rows only when one changed.
     transforms: True answers only where things are (camera, lights, meshes'
-    id, visible and world), cheap enough for every tick."""
+    id, visible and world), cheap enough for every tick. job: a render
+    job's id: the scene as it was when that frame started
+    (render_job(folder).scene_snapshot() passes it)."""
+    args = {} if job is None else {"job": str(job)}
     if transforms:
-        return query("operandi.scene.snapshot", transforms=True)
+        return query("operandi.scene.snapshot", transforms=True, **args)
 
-    args = {}
     if geometry is not None:
         if not isinstance(geometry, str):
             geometry = ",".join(str(int(g)) for g in geometry)
@@ -1429,6 +1431,7 @@ def forget_volume(path, kit=None):
 import collections as _collections
 import importlib as _importlib
 import itertools as _itertools
+import os as _os
 import sys as _sys
 import threading as _threading
 import time as _time
@@ -1478,6 +1481,109 @@ def post(fn, label="Kit", kit=None):
     with _kit_lock:
         _kit_posted.setdefault(kit, _collections.deque()).append(fn)
     _operandi.kit_post(kit, label)
+
+
+class RenderJob:
+    """One frame Operandi asks a kit's renderer for ([[renderer]] with
+    command). Reads the job folder the command was given; everything but
+    scene_snapshot() may be called from any thread."""
+
+    def __init__(self, folder):
+        self.folder = str(folder)
+        with open(_os.path.join(self.folder, "job.json"), encoding="utf-8") as f:
+            self.data = _json.load(f)
+        d, render = self.data, self.data["render"]
+        self.id = d["id"]
+        self.renderer = d["renderer"]
+        self.frame, self.time = d["frame"], d["time"]
+        self.width, self.height = render["width"], render["height"]
+        self.samples = render["samples"]
+        self.region = render["region"]
+        self.outputs = list(render["outputs"])
+        self.camera = d["camera"]
+        self.settings = d["settings"]
+        self.previews = d["previews"]
+        self.scene_folder = d["scene"]
+        self.output_folder = d["output"]
+        self.ended = False
+
+    def picture(self, output="combined"):
+        """The path to write that output's picture to."""
+        return _os.path.join(self.output_folder, str(output) + ".exr")
+
+    def scene_snapshot(self, **args):
+        """scene_snapshot() of the scene as it was when the frame started."""
+        return scene_snapshot(job=self.id, **args)
+
+    @property
+    def cancelled(self):
+        """True once the person cancels or finishes early, or the frame is
+        over: write what there is, call done() and stop."""
+        return (self.ended or not _os.path.isdir(self.output_folder)
+                or _os.path.exists(_os.path.join(self.output_folder, ".cancel")))
+
+    def _say(self, key, text):
+        # One write per line, so lines from two threads never mix.
+        line = "{}: {}\n".format(key, " ".join(str(text).split()))
+        try:
+            with open(_os.path.join(self.folder, "report.txt"), "a", encoding="utf-8") as f:
+                f.write(line)
+        except OSError:
+            # The frame is over and its folder gone.
+            self.ended = True
+
+    def progress(self, fraction):
+        """How far the frame is, 0 to 1."""
+        self._say("progress", float(fraction))
+
+    def status(self, text):
+        """The Render window's status."""
+        self._say("status", text)
+
+    def note(self, text):
+        """Shown with the render's notes when it ends."""
+        self._say("note", text)
+
+    def partial(self, name):
+        """A picture so far: the name of a file in the output folder."""
+        self._say("partial", name)
+
+    def _end(self, key, text):
+        if not self.ended:
+            self._say(key, text)
+            self.ended = True
+        with _kit_lock:
+            for jobs in _kit_renders.values():
+                jobs.discard(self.folder)
+
+    def done(self):
+        """The pictures are written."""
+        self._end("done", "")
+
+    def fail(self, why):
+        """The frame can't be rendered."""
+        self._end("failed", why)
+
+
+_kit_renders = {}
+
+
+def render_job(folder):
+    """The frame a kit's render command was asked for: its job argument."""
+    return RenderJob(folder)
+
+
+def _kit_render(kit, name, folder):
+    """Runs a renderer's command. It only starts the frame, so an error
+    here ends it: nothing else would."""
+    with _kit_lock:
+        _kit_renders.setdefault(kit, set()).add(folder)
+    try:
+        _as_kit(kit, _kit_function(kit, name), job=folder)
+    except BaseException as e:
+        text = str(e) if isinstance(e, CommandError) else "{}: {}".format(type(e).__name__, e)
+        RenderJob(folder).fail(text)
+        raise
 
 
 class _Timer:
@@ -1555,7 +1661,8 @@ _CHANGE_KINDS = (
     "history_changed", "item_added", "item_changed", "item_groups_changed",
     "item_removed", "layout_changed", "material_changed", "mode_changed",
     "node_selection_changed", "paint_changed", "playback",
-    "preferences_changed", "render_finished", "render_started",
+    "preferences_changed", "render_finished", "render_settings_changed",
+    "render_started",
     "scene_loaded", "scene_saved", "selection_changed", "settings_changed",
     "shader_selection_changed", "snapping_changed", "symmetry_changed",
     "time_changed", "tool_changed", "tool_values", "vertex_maps_changed",
@@ -1617,7 +1724,11 @@ def on(kind, fn, items=None, what=None, kit=None):
     playing. "scene_loaded" (opened, new, or another tab) and
     "scene_saved": path. "render_started": path. "render_finished": path,
     error (None when it worked) and seconds. "settings_changed": keys, of
-    this kit's own settings.
+    this kit's own settings. "render_settings_changed" (the Render item):
+    renderer, the one picked now; what, any of "renderer" (another was
+    picked), "settings" (a kit renderer's own) and "shared" (any other
+    row); and settings, the keys that changed by renderer id. Read a
+    value with query("operandi.render.rendererSetting", key=...).
     These carry nothing but the cause; ask the function named for what is
     there now: "action_center_changed" (action_center(); the mode, not the
     centre moving), "work_plane_changed", "symmetry_changed",
@@ -1780,6 +1891,18 @@ def panel_choices(panel, key, names):
         value=_json.dumps([str(n) for n in names]))
 
 
+def renderer_choices(key, choices, renderer=None):
+    """Gives the setting key of a kit's renderer new choices while the kit
+    runs (a colour config's views); the setting says choices_change = true.
+    choices is a list of values, or of {"value": ..., "label": ...} dicts,
+    and holds the setting's default. The scene keeps its value. renderer is
+    "<kit>.<renderer>", or just its name inside the kit's own code; without
+    it, the scene's renderer."""
+    args = {} if renderer is None else {"renderer": _panel(renderer)}
+    run("operandi.render.rendererChoices", key=key,
+        choices=_json.dumps(list(choices)), **args)
+
+
 def panel_hide(panel, keys):
     """Shows every value of a kit's panel but the ones in the list keys
     (a renderer's settings of another kernel); hidden values keep their
@@ -1843,10 +1966,24 @@ def _as_kit(kit, call, *args, **kw):
         _kit_local.kit = outer
 
 
+def _forget_submodules(mod):
+    """reload() runs only the package itself again: without this a kit
+    updated while Operandi runs kept its other modules' old code (#2875)."""
+    for name in [n for n in _sys.modules if n.startswith(mod.__name__ + ".")]:
+        old = _sys.modules.pop(name)
+        # `from . import part` takes the package's attribute if it has one
+        parent, _, part = name.rpartition(".")
+        if parent == mod.__name__ and getattr(mod, part, None) is old:
+            delattr(mod, part)
+
+
 def _kit_start(kit, name, folder, python_folder):
     if python_folder not in _sys.path:
         _sys.path.insert(0, python_folder)
     mod = _sys.modules.get(kit)
+    if mod:
+        _forget_submodules(mod)
+        _importlib.invalidate_caches()
     mod = _importlib.reload(mod) if mod else _importlib.import_module(kit)
     start = getattr(mod, "start", None)
     if start is not None:
@@ -1862,6 +1999,12 @@ def _kit_stop(kit):
     with _kit_lock:
         timers = _kit_timers.pop(kit, {})
         _kit_posted.pop(kit, None)
+        renders = _kit_renders.pop(kit, ())
+    for folder in renders:
+        try:
+            RenderJob(folder).fail("its kit was turned off or reloaded")
+        except (OSError, ValueError):
+            pass
     _kit_heard.pop(kit, None)
     for t in timers.values():
         t.stop()

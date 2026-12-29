@@ -599,7 +599,8 @@ pub fn sweep_geometry(
             ..tags(f.from)
         });
     }
-    mesh.uv_maps.insert("Texture".into(), texture);
+    mesh.uv_maps
+        .insert(crate::user_defaults::texture_map(), texture);
     for (fi, f) in faces.iter().enumerate() {
         if (!outward && !f.cap) != lathe.sweep.flip {
             reverse_corners(&mut mesh, fi);

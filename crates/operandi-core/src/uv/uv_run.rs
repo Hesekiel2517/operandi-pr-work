@@ -5,8 +5,8 @@
 use crate::topology::edge_key;
 use crate::uv_seams::{DEFAULT_SEAM_MAP, seam_maps};
 use crate::uv_tools::{
-    DEFAULT_UV_MAP, PackOptions, PackRegion, SeamSource, UnwrapOptions, UvPackPreset,
-    UvUnwrapPreset, finish_map, pack_mesh, pack_mesh_with, target_uv_map, unwrap_mesh_counting,
+    PackOptions, PackRegion, SeamSource, UnwrapOptions, UvPackPreset, UvUnwrapPreset, finish_map,
+    pack_mesh, pack_mesh_with, target_uv_map, unwrap_mesh_counting,
 };
 use crate::{Mesh, Mode, Result};
 use glam::DVec2;
@@ -300,7 +300,11 @@ impl crate::Editor {
             let ids: Vec<u64> = parts.iter().map(|p| p.item).collect();
             let name = options.new_name.trim();
             Some(if name.is_empty() {
-                self.free_map_name(&ids, crate::statistics::MapKind::Uv, DEFAULT_UV_MAP)
+                self.free_map_name(
+                    &ids,
+                    crate::statistics::MapKind::Uv,
+                    &crate::user_defaults::texture_map(),
+                )
             } else {
                 name.to_owned()
             })

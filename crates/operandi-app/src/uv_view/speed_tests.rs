@@ -366,13 +366,24 @@ fn uv_view_draws_on_the_graphics_card() {
         let i = ((p.y.round() as u32 * w + p.x.round() as u32) * 4) as usize;
         [pixels[i], pixels[i + 1], pixels[i + 2]]
     };
-    // The selected polygon's centre shows the selection fill; an
-    // unselected one's the tile; the wire between them neither.
-    let (selected, plain) = (at(DVec2::new(0.045, 0.045)), at(DVec2::new(0.081, 0.045)));
+    // A patch inside the selected polygon: one pixel in four has the full
+    // selection fill, the others the tile as on an unselected polygon
+    // (SFT-06). The wire between them is neither.
+    const PATCH: u32 = 16;
+    let fill = theme::viewport::selection_fill();
+    let fill = [fill.r(), fill.g(), fill.b()];
+    let plain = at(DVec2::new(0.081, 0.045));
     let wire = at(DVec2::new(0.072, 0.045));
-    assert_ne!(selected, plain, "the selection fill shows");
+    let middle = uv.to_screen(uv.rect, DVec2::new(0.045, 0.045));
+    let (x0, y0) = (middle.x as u32 - PATCH / 2, middle.y as u32 - PATCH / 2);
+    for (x, y) in (0..PATCH * PATCH).map(|i| (x0 + i % PATCH, y0 + i / PATCH)) {
+        let i = ((y * w + x) * 4) as usize;
+        let lit = (x + 2 * (y % 2)) % 4 == 0;
+        let want = if lit { fill } else { plain };
+        assert_eq!(pixels[i..i + 3], want, "pixel {x}, {y}");
+    }
     assert_ne!(wire, plain, "the wire shows");
-    assert_ne!(wire, selected);
+    assert_ne!(wire, fill);
 }
 
 fn render(

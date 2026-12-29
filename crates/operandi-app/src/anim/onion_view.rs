@@ -155,6 +155,12 @@ impl Operandi {
         on && !time_runs && !self.playblasting() && !self.advanced_widgets_hidden()
     }
 
+    /// Whether some actor has onion skins showing in the view being drawn.
+    pub(crate) fn onion_copies_shown(&self) -> bool {
+        let (scene, view) = (&self.editor.scene, self.editor.onion_view);
+        self.onion_skins_shown() && shown_actors(scene, view).next().is_some()
+    }
+
     /// The copies that aren't meshes: each looks as its item does now, with
     /// no tint and no fading (OS-09).
     pub(crate) fn draw_onion_locators(&self, painter: &egui::Painter, r: Rect) {

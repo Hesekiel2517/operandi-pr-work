@@ -51,6 +51,55 @@ impl Operandi {
             .map(|l| l.params.sketch_path.clone())
             .unwrap_or_default()
     }
+    /// A press with Sketch Extrude: starts a stroke on the plane through the
+    /// selected polygon that faces the view. A stroke drawn before is kept
+    /// first, so the new one carries on from its end caps (#2908).
+    pub(super) fn sketch_stroke_press(&mut self, pos: Pos2, rect: Rect) -> input::GestureKind {
+        self.keep_sketch_stroke();
+        let Some(live) = &self.editor.session.live else {
+            return input::GestureKind::Blocked;
+        };
+        let center = live
+            .base
+            .active()
+            .zip(live.base.selection.faces.first())
+            .map_or(DVec3::ZERO, |(item, &face)| item.mesh.center(face as usize));
+        let precision = live.params.sketch_precision;
+        let camera = self.camera.clone();
+        let normal = camera.basis().3;
+        let Some(anchor) = Self::sketch_plane_point(&camera, rect, pos, center, normal) else {
+            self.status = "Sketch Extrude cannot initialize its camera-facing plane".into();
+            return input::GestureKind::Blocked;
+        };
+        input::GestureKind::SketchStroke(input::SketchStroke {
+            camera,
+            rect,
+            plane_center: center,
+            plane_normal: normal,
+            last_sample: pos,
+            precision,
+            samples: vec![anchor],
+            current: anchor,
+            started: false,
+        })
+    }
+    /// Makes the drawn stroke an undo step of its own and starts a new stage
+    /// on its result. Does nothing while no stroke is drawn.
+    fn keep_sketch_stroke(&mut self) {
+        let Some(live) = self
+            .editor
+            .session
+            .live
+            .as_mut()
+            .filter(|l| l.applied && !l.params.sketch_path.is_empty())
+        else {
+            return;
+        };
+        // A stroke that ended on a refused point shows its last good shape;
+        // that shape is what is kept.
+        live.preview_error = None;
+        self.run(Command::Continue);
+    }
     pub(super) fn sketch_stroke_move(
         &mut self,
         stroke: &mut input::SketchStroke,

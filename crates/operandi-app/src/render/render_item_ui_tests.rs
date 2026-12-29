@@ -25,7 +25,7 @@ fn frames(a: &mut Operandi, ctx: &Context, events: Vec<Event>) {
     draw(a, ctx, SIZE, vec![]);
 }
 
-fn click(a: &mut Operandi, ctx: &Context, at: Pos2) {
+pub(super) fn click(a: &mut Operandi, ctx: &Context, at: Pos2) {
     frames(
         a,
         ctx,
@@ -48,7 +48,10 @@ fn render_row(a: &Operandi) -> Rect {
 }
 
 /// The field rects of the rows drawn now, by label.
-fn field_rects(a: &mut Operandi, ctx: &Context) -> std::collections::BTreeMap<String, Rect> {
+pub(super) fn field_rects(
+    a: &mut Operandi,
+    ctx: &Context,
+) -> std::collections::BTreeMap<String, Rect> {
     draw(a, ctx, SIZE, vec![]);
     crate::ui_inventory::take_rects();
     draw(a, ctx, SIZE, vec![]);
@@ -129,8 +132,9 @@ fn clicking_render_selects_it_and_shows_its_tabs() {
     assert_eq!(request.samples, 100);
     assert!((request.time_limit - 6.0).abs() < 1e-4);
     a.properties_tab = SETTINGS_TAB.into();
-    // A layer click leaves the Render item; the tab chosen is kept for
-    // when Render is picked again (UIC-21).
+    draw(&mut a, &ctx, SIZE, vec![]);
+    // A layer click leaves the Render item, and the layer has no Settings
+    // tab: Render picked again shows its first (PT-14b, UIC-101).
     let layer = *a.shading.row_rects.keys().next().unwrap();
     let at = a.shading.row_rects[&layer][1].center();
     click(&mut a, &ctx, at);
@@ -139,8 +143,8 @@ fn clicking_render_selects_it_and_shows_its_tabs() {
     let row = render_row(&a).center();
     click(&mut a, &ctx, row);
     assert!(a.render_item_selected());
-    assert_eq!(a.properties_tab, SETTINGS_TAB);
-    assert_ne!(a.properties_tab, FRAME_TAB);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert_eq!(a.properties_tab, FRAME_TAB);
 }
 
 #[test]
@@ -268,15 +272,10 @@ fn global_illumination_tab_turns_direct_caustics_on() {
     assert!(!a.editor.scene.render.direct_caustics.enabled);
 }
 
-fn renderer_panel() -> (Operandi, Context, operandi_core::kit_render::KitRenderer) {
+pub(super) fn renderer_panel() -> (Operandi, Context, operandi_core::kit_render::KitRenderer) {
     use operandi_core::kit_render::{KitRenderer, RendererSetting, SettingKind, SettingValue};
-    let setting = |key: &str, label: &str, kind, default| RendererSetting {
-        color: None,
-        key: key.into(),
-        label: label.into(),
-        kind,
-        default,
-    };
+    let setting =
+        |key: &str, label: &str, kind, default| RendererSetting::new(key, label, kind, default);
     let renderer = KitRenderer {
         id: "fake.fast".into(),
         name: "fast".into(),
@@ -306,6 +305,9 @@ fn renderer_panel() -> (Operandi, Context, operandi_core::kit_render::KitRendere
         kit_dir: std::env::temp_dir(),
         label: "Fast".into(),
         outputs: vec!["combined".into()],
+        command: None,
+        ignores: Vec::new(),
+        reads_snapshot: true,
         helper: Some(std::env::temp_dir().join("fake-helper")),
         timeout: std::time::Duration::from_secs(1),
         cancel_grace: std::time::Duration::from_secs(1),
@@ -313,6 +315,7 @@ fn renderer_panel() -> (Operandi, Context, operandi_core::kit_render::KitRendere
         env: Vec::new(),
         live: false,
         renderer_displacement: false,
+        buttons: Vec::new(),
     };
     let (mut a, ctx) = app();
     let row = render_row(&a).center();

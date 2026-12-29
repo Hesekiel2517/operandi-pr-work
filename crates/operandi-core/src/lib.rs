@@ -107,7 +107,8 @@ pub mod slicing;
 pub use slicing::add_loop_split::add_loop_with;
 #[allow(unused_imports)]
 pub use slicing::{
-    axis_slice, boolean, dicer, drill, multi_slice, path_slice, point_loop, slice, slice_solid,
+    axis_slice, boolean, dicer, drill, multi_slice, path_slice, point_loop,
+    primitive_slice_handles, slice, slice_solid,
 };
 #[allow(unused_imports)]
 pub(crate) use slicing::{
@@ -142,9 +143,9 @@ pub use meshops::{
     meshop_cage_commands, meshop_channels, meshop_conditional_loop, meshop_curve_source,
     meshop_deformer_influence, meshop_effector, meshop_effector_controls, meshop_effector_settings,
     meshop_lattice, meshop_morph_influence, meshop_screw, meshop_selection, meshop_selection_items,
-    meshop_stash, meshop_strand_grow, meshop_tool_chain, meshop_tool_pipe, meshop_types,
-    meshop_uv_transform, meshop_wrap, procedural, screw_parts, script_mesh, splat_stack,
-    stack_level, stack_steps, stack_values,
+    meshop_stash, meshop_strand_grow, meshop_strand_tubes, meshop_tool_chain, meshop_tool_pipe,
+    meshop_types, meshop_uv_transform, meshop_wrap, procedural, screw_parts, script_mesh,
+    splat_stack, stack_level, stack_steps, stack_values,
 };
 #[allow(unused_imports)]
 pub(crate) use meshops::{

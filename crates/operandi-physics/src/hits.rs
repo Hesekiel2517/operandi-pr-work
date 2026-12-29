@@ -221,10 +221,7 @@ impl HitRun {
         }
         let sheets = (setup.cloths.iter())
             .filter(|c| !particles.is_empty() && c.collide && !c.triangles.is_empty())
-            .map(|c| crate::flip_cloth::ClothSheet {
-                cloth: c.id,
-                triangles: c.triangles.clone(),
-            })
+            .map(crate::flip_cloth::ClothSheet::new)
             .collect();
         Some(HitRun {
             hits: Hits::new(setup, shapes),

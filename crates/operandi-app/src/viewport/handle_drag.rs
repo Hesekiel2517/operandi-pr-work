@@ -255,9 +255,7 @@ impl Operandi {
             let scale = self.camera.distance / (r.height() as f64 * 0.9);
             let d = p - start;
             if d == Vec2::ZERO {
-                // Nothing moved (a click, or its release): republishing the
-                // press's values would take back the in-place extrusion a
-                // fresh Extrude's press just made (DT-Q10).
+                // Nothing moved (a click, or its release).
                 return None;
             }
             let mut params = base;
@@ -619,7 +617,7 @@ impl Operandi {
         } else {
             FREE_HANDLE
         };
-        match i2_route::capture(&mut self.editor, axis, false) {
+        match i2_route::capture(&mut self.editor) {
             Ok((params, ticket)) => {
                 self.i2_gesture_ticket = ticket;
                 self.clear_fields();
@@ -639,22 +637,34 @@ impl Operandi {
         self.handle_constrain = modifiers.ctrl;
         self.handle_coarse = modifiers.shift;
         self.haul_axis = None;
+        self.handle_press_moved = false;
     }
-    /// DT-06: a middle press on a creation tool that has made nothing yet
-    /// acts as a left drag, but a click must still change nothing (MR-06).
-    /// So while nothing has changed and the pointer is still inside the
-    /// click's dead zone, the drag waits.
-    pub(super) fn middle_drag_waiting(&self, g: &input::Navigation, tool: Tool, pos: Pos2) -> bool {
-        let d = pos - g.start;
-        g.button == PointerButton::Middle
-            && tool.repeats_on_middle()
-            && d.x.abs().max(d.y.abs()) < operandi_core::haul::feel::AXIS_LOCK_PX
-            && self
-                .editor
-                .session
-                .live
-                .as_ref()
-                .is_some_and(|l| self.editor.scene == l.base)
+    /// UIC-77 (DT-06, MR-06 for the middle button): a click with a tool
+    /// that builds on the selection changes nothing. While this press has
+    /// only been a click so far, its drag waits: inside the click's dead
+    /// zone when the tool has made nothing yet, and until the pointer moves
+    /// at all when a drag adjusts what it made. Once it has moved it follows
+    /// the pointer all the way, back to the press too.
+    pub(super) fn still_a_click(&mut self, start: Pos2, tool: Tool, pos: Pos2) -> bool {
+        let builds = tool.repeats_on_middle()
+            || matches!(tool, Tool::TwistBevel | Tool::Chamfer | Tool::Push);
+        if self.handle_press_moved || !builds {
+            return false;
+        }
+        let d = pos - start;
+        let nothing_made = self
+            .editor
+            .session
+            .live
+            .as_ref()
+            .is_some_and(|l| self.editor.scene == l.base);
+        let still = if nothing_made {
+            d.x.abs().max(d.y.abs()) < operandi_core::haul::feel::AXIS_LOCK_PX
+        } else {
+            d == Vec2::ZERO
+        };
+        self.handle_press_moved = !still;
+        still
     }
     /// How fast this drag off the handles runs: Ctrl makes it ten times
     /// finer (DT-09), a Shift new step ten times faster (DT-10), a middle
@@ -970,6 +980,26 @@ impl Operandi {
         self.publish_handle_params(tool, params);
     }
     pub(super) fn publish_handle_params(&mut self, tool: Tool, params: Parameters) {
+        // An Extrude that has made nothing yet starts on the drag's first
+        // movement, never on the press (UIC-77).
+        if tool == Tool::Extrude
+            && !self.editor.i2_active()
+            && self.i2_gesture_ticket.is_none()
+            && self
+                .editor
+                .session
+                .live
+                .as_ref()
+                .is_some_and(|l| !l.applied)
+        {
+            match i2_route::begin_and_capture(&mut self.editor) {
+                Ok((_, ticket)) => self.i2_gesture_ticket = ticket,
+                Err(error) => {
+                    self.status = error;
+                    return;
+                }
+            }
+        }
         if tool == Tool::Extrude && (self.editor.i2_active() || self.i2_gesture_ticket.is_some()) {
             let Some(ticket) = self.i2_gesture_ticket else {
                 self.status = "Stale extrusion gesture; recapture the current handle".into();

@@ -11,7 +11,7 @@
 //!
 //! With a kit's live renderer chosen in the Render item (Storm, or another
 //! Hydra renderer), the Preview draws with that instead (preview_kit.rs).
-use crate::camera::View;
+use crate::camera::{View, zoomed_distance};
 use crate::input::NavigationKind;
 use crate::preview::{
     self, Effect, Elapsed, Lut, Options, Request, Saved, Shading, Status, StatusClick, Threads,
@@ -433,6 +433,7 @@ fn orbit_from(view: &operandi_cycles::View, distance: f64) -> Camera {
         own_view: None,
         lock: None,
         work_plane: None,
+        depth_reach: f64::INFINITY,
     }
 }
 
@@ -456,7 +457,7 @@ fn navigate(camera: &mut Camera, kind: NavigationKind, delta: Vec2, height: f32,
             camera.target += (-right * delta.x as f64 + up * delta.y as f64) * camera.distance
                 / (height.max(1.0) as f64 * camera.lens);
         }
-        NavigationKind::Zoom => camera.distance = (camera.distance * zoom).clamp(0.03, 1e7),
+        NavigationKind::Zoom => camera.distance = zoomed_distance(camera.distance, zoom),
         NavigationKind::Orbit => camera.orbit_by(delta.x as f64, delta.y as f64),
         NavigationKind::Look => camera.look_around(delta.x as f64, delta.y as f64),
         // The Preview window keeps its three gestures.
@@ -1014,6 +1015,7 @@ impl Operandi {
         if let Some(p) = position {
             builder = builder.with_position(p);
         }
+        let place = crate::floating::WindowPlace::new(ctx, preview_id(), position);
         ctx.show_viewport_immediate(preview_id(), builder, |ctx, _class| {
             // A field's Tab moves to the next field (UIC-51), never a shortcut.
             crate::numeric_tab::take_tab_in_window(ctx);
@@ -1026,7 +1028,7 @@ impl Operandi {
             if self.preview.settings_open {
                 self.preview_settings_window(ctx);
             }
-            let (inner, outer) = ctx.input(|i| (i.viewport().inner_rect, i.viewport().outer_rect));
+            let inner = ctx.input(|i| i.viewport().inner_rect);
             if let Some(r) = inner {
                 let size = [r.width(), r.height()];
                 if size != self.preview.saved.size && size.iter().all(|v| *v >= 100.) {
@@ -1034,12 +1036,10 @@ impl Operandi {
                     self.preview.mark_saved();
                 }
             }
-            if let Some(r) = outer {
-                let at = Some([r.left(), r.top()]);
-                if at != self.preview.saved.position {
-                    self.preview.saved.position = at;
-                    self.preview.mark_saved();
-                }
+            let at = place.now(ctx);
+            if at.is_some() && at != self.preview.saved.position {
+                self.preview.saved.position = at;
+                self.preview.mark_saved();
             }
             // App shortcuts work while the Preview has the focus.
             if ctx.input(|i| i.viewport().focused == Some(true)) {
@@ -1635,7 +1635,7 @@ impl Operandi {
 
     fn preview_zoom(&mut self, factor: f64) {
         if let Some(camera) = self.preview_nav_camera() {
-            camera.distance = (camera.distance * factor).clamp(0.03, 1e7);
+            camera.distance = zoomed_distance(camera.distance, factor);
         }
     }
 

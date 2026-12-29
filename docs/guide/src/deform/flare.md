@@ -9,9 +9,9 @@
 
 1. Select what you want to change, or nothing to work on the whole mesh.
 2. Click **Flare** in the **Scale Tools** section of the **Deform** tool tab.
-3. Click in the view to place the tool (and its falloff) there.
-4. Drag up to swell, down to shrink, or type **Distance**.
-5. Press **Q**, or click **Drop Tool**, to keep the change and close the tool. **Cancel** takes it back.
+   Its handles show at once, with the falloff fitted to the selection.
+3. Drag up to swell, down to shrink, or type **Distance**.
+4. Press **Q**, or click **Drop Tool**, to keep the change and close the tool. **Cancel** takes it back.
 
 ## Properties
 
