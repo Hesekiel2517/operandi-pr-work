@@ -466,6 +466,7 @@ fn only_lines_with_known_keys_are_read() {
 #[cfg(unix)]
 const LISTING_HELPER: &str = r#"#!/bin/sh
 if [ "$1" = list ]; then
+  [ "$OPERANDI_RENDER_PREVIEWS" = 1 ] || exit 8
   echo x >> "$OPERANDI_KIT_DIR/list-calls"
   cat <<'JSON'
 {"protocol": 2, "renderers": [
