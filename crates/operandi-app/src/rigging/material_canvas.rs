@@ -6,6 +6,7 @@
 //! `material_wires.rs`, new nodes `material_add.rs` and Arrange
 //! `material_arrange.rs` (NG-311e). The level's own ends are the columns at
 //! the canvas's edges (NG-272, `nodes/material_columns.rs`).
+use super::material_state::node_problem;
 use super::material_values::{self, Edits};
 use super::material_wires::Wires;
 use super::schematic_canvas::{PresetNav, rig_style};
@@ -41,13 +42,6 @@ const FIT_WORDS: FitWords = FitWords {
     fit_selected: "Fit Selected: frame the selected nodes (Frame Selection)",
 };
 
-/// Why the graph doesn't render, one line each.
-fn problem_lines(ui: &mut Ui, level: &GraphLevel) {
-    for p in &level.problems {
-        ui.colored_label(theme::error(), &p.reason);
-    }
-}
-
 /// `node` at page point `at`, drawn `width` wide, as the graph saves it.
 pub(super) fn placed(node: NodeAt, [x, y]: [f32; 2], width: f32) -> (NodeAt, [f64; 2], f64) {
     let [width, _] = to_mtlx_place([width.into(), 0.]);
@@ -68,7 +62,10 @@ impl Operandi {
         self.material_values_panel(ui, &level, &mut edits);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
-            .show_inside(ui, |ui| self.material_canvas(ui, &level, &mut edits));
+            .show_inside(ui, |ui| {
+                self.material_state_lines(ui, &level);
+                self.material_canvas(ui, &level, &mut edits);
+            });
         self.material_values_edit(&level, edits);
         self.material_input_list(ui);
         self.graph_window.level.shell.show_no_add(ui);
@@ -77,8 +74,8 @@ impl Operandi {
         self.material_release_held(ui);
     }
 
-    /// The panel on the right: the graph's name and state, and the selected
-    /// node's values.
+    /// The panel on the right: the graph's name, and the selected node's
+    /// values and problem.
     fn material_values_panel(&mut self, ui: &mut Ui, level: &GraphLevel, edits: &mut Edits) {
         let id = self.schematic_salt("node-graph-values");
         let w = &self.graph_window;
@@ -101,10 +98,9 @@ impl Operandi {
             .resizable(true)
             .show_inside(ui, |ui| {
                 ui.strong(&level.name);
-                if let Some(why) = &level.read_only {
-                    ui.weak(why);
+                if let Some(why) = node.and_then(|n| node_problem(level, &n.key)) {
+                    ui.colored_label(theme::error(), why);
                 }
-                problem_lines(ui, level);
                 ui.separator();
                 egui::ScrollArea::vertical().show(ui, |ui| match node {
                     _ if selected.len() > 1 => {
@@ -183,6 +179,19 @@ impl Operandi {
             )
             .show(|ui| ui.label(why));
         }
+        // Why the graph stops at the node under the pointer (NG-311f).
+        let hovered = (out.hover.node.as_ref())
+            .filter(|_| !ui.input(|i| i.pointer.any_down()))
+            .and_then(|id| level.graph.nodes.iter().find(|n| n.key.to_string() == id.0));
+        if let Some(why) = hovered.and_then(|n| node_problem(level, &n.key)) {
+            egui::Tooltip::always_open(
+                ui.ctx().clone(),
+                ui.layer_id(),
+                egui::Id::new("material-node-problem"),
+                egui::PopupAnchor::Pointer,
+            )
+            .show(|ui| ui.colored_label(theme::error(), why));
+        }
         let banks = model.boxes.iter().find(|b| b.id.0 == COLUMNS);
         let banks = banks.and_then(|b| b.banks);
         let pointer = self.graph_window.level.shell.pointer;
@@ -251,7 +260,12 @@ impl Operandi {
                     self.material_move(&moved);
                 }
             }
-            CanvasEvent::Refused(why) => self.status = why,
+            // A graph that can't be edited says why, and lights its line.
+            CanvasEvent::Refused(why) => {
+                if self.material_editable() {
+                    self.status = why;
+                }
+            }
             _ => {}
         }
     }
@@ -334,13 +348,15 @@ impl Operandi {
         Ok(NodeAt { nodegraph, name })
     }
 
-    /// Whether the graph can be edited; when it can't, says why.
+    /// Whether the graph can be edited; when it can't, says why and lights
+    /// the read-only line.
     pub(super) fn material_editable(&mut self) -> bool {
         let why = match self.material_level() {
             Ok(level) => level.read_only.clone(),
             Err(why) => Some(why),
         };
         let editable = why.is_none();
+        self.graph_window.level.refusal.asked |= !editable;
         self.status = why.unwrap_or_else(|| std::mem::take(&mut self.status));
         editable
     }

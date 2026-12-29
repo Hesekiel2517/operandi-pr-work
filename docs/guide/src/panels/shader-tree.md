@@ -98,9 +98,11 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   the layer without changing its graph and the graph goes too.
 - **Give a layer its own copy of a graph**: **Node Material** layers can
   share one graph (duplicating a layer does that), and a change to the graph
-  then shows on all of them. To split one off, run
-  `operandi.nodeMaterial.makeUnique layer:<id>` in the command line. The
-  layer looks the same and keeps its own values, and from then on you can
+  then shows on all of them. To split one off, select it,
+  open its graph in the
+  [Schematic](../rigging/schematic.md#layers-that-share-a-graph) and click
+  **Make Unique**, or run `operandi.nodeMaterial.makeUnique layer:<id>` in
+  the command line. The layer looks the same and keeps its own values, and from then on you can
   change its graph alone. If a locked **Library** material uses the graph,
   the graph can't be changed until you split your layer off or choose
   **Unlock Preset**.
