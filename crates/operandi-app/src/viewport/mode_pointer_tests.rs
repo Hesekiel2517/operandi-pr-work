@@ -109,16 +109,13 @@ fn navigation_wins_and_a_selection_drag_keeps_the_crosshair() {
     let ctx = Context::default();
     let mut a = app(Mode::Vertex, &ctx);
     let at = a.viewport_rect.center();
-    let gesture = |kind| {
-        Some(input::Navigation {
-            kind,
-            start: at,
-            last: at,
-            modifiers: Modifiers::NONE,
-            button: PointerButton::Primary,
-        })
-    };
-    a.navigation = gesture(input::GestureKind::Navigate(input::NavigationKind::Pan));
+    a.navigation = Some(input::Navigation {
+        kind: input::GestureKind::Navigate(input::NavigationKind::Pan),
+        start: at,
+        last: at,
+        modifiers: Modifiers::NONE,
+        button: PointerButton::Primary,
+    });
     assert_eq!(icon_at(&mut a, &ctx, at), CursorIcon::Move);
     a.navigation = None;
     let held = |pressed| Event::PointerButton {
