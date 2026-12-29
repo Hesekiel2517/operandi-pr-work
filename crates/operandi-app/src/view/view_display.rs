@@ -700,6 +700,17 @@ pub struct Settings {
     pub drawing: Drawing,
     pub active: Group,
     pub inactive: Group,
+    /// A playblast is recording and the inactive look is only the
+    /// preset's: every mesh draws like the active ones
+    /// (anim/playblast_look.rs). Never saved.
+    #[serde(skip)]
+    pub recording_one_look: bool,
+}
+impl Settings {
+    /// Whether inactive meshes draw like the active ones now.
+    pub fn one_look(&self) -> bool {
+        self.drawing.inactive_same_as_active || self.recording_one_look
+    }
 }
 
 /// A saved preset: the groups it was saved with.
@@ -843,19 +854,11 @@ pub struct ViewDisplay {
     pub settings: Settings,
     /// The preset picked last (preset_switch.rs).
     pub applied: Option<super::preset_switch::Applied>,
-    /// A playblast is recording and the inactive look is only the
-    /// preset's: every mesh draws like the active ones
-    /// (anim/playblast_look.rs). Never saved.
-    pub recording_one_look: bool,
 }
 impl ViewDisplay {
     /// The view header's Display button text: the active meshes' style.
     pub fn menu_label(&self) -> &'static str {
         self.settings.active.style.short_label()
-    }
-    /// Whether inactive meshes draw like the active ones now.
-    fn one_look(&self) -> bool {
-        self.settings.drawing.inactive_same_as_active || self.recording_one_look
     }
     /// The group an item draws with: active for the selected item.
     /// `None`: the item is hidden in this view.
@@ -865,7 +868,7 @@ impl ViewDisplay {
             Some(s.active)
         } else if s.drawing.inactive_invisible {
             None
-        } else if self.one_look() {
+        } else if s.one_look() {
             Some(s.active)
         } else {
             Some(s.inactive)
@@ -882,7 +885,8 @@ impl ViewDisplay {
             .wire_color
             .map(|[r, g, b]| eframe::egui::Color32::from_rgb(r, g, b))
             .or_else(|| {
-                (!active && !self.one_look()).then(crate::theme::viewport::inactive_wireframe)
+                (!active && !self.settings.one_look())
+                    .then(crate::theme::viewport::inactive_wireframe)
             })
             // VS-1: over a filled style the plain wire is the theme's
             // Shaded Wireframe (black); Wireframe keeps its own light wire,

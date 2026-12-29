@@ -23,7 +23,9 @@ fn recorded(a: &mut Operandi, name: &str) -> [Option<Group>; 2] {
     frame(a);
     assert!(a.playblasting(), "{}", a.status);
     let looks = a.projected_looks();
-    assert_eq!(a.display.settings, before.0, "the settings stay");
+    let mut settings = a.display.settings;
+    settings.recording_one_look = false;
+    assert_eq!(settings, before.0, "the settings stay");
     a.execute("operandi.render.cancelRange");
     frame(a);
     frame(a);
@@ -51,7 +53,7 @@ fn a_new_view_records_every_mesh_like_the_active_one() {
     assert_eq!(inactive, active);
     assert_eq!(active.unwrap().style, Style::Advanced);
 
-    a.display.recording_one_look = true;
+    a.display.settings.recording_one_look = true;
     let [active, inactive] = crate::gpu::Look::pair(&a.display, operandi_core::Mode::Item);
     assert_eq!(active.style, inactive.style);
     assert_eq!(active.plain_wire, inactive.plain_wire);
@@ -97,6 +99,6 @@ fn a_saved_presets_inactive_style_records_as_saved() {
 fn hidden_inactive_meshes_stay_hidden() {
     let mut a = fresh();
     a.display.settings.drawing.inactive_invisible = true;
-    a.display.recording_one_look = true;
+    a.display.settings.recording_one_look = true;
     assert_eq!(a.display.group(false), None);
 }

@@ -753,7 +753,7 @@ fn overrides_grey_the_inactive_tab_and_invisible_wins() {
     edit(&mut s, key::INVISIBLE, Value::Bool(true));
     let d = view_display::ViewDisplay {
         settings: s,
-        ..Default::default()
+        applied: None,
     };
     assert_eq!(d.group(false), None, "Invisible wins over Same as Active");
     // Wireframe greys the overlay rows.

@@ -804,7 +804,7 @@ impl Operandi {
                     key,
                     view_display::ViewDisplay {
                         settings,
-                        ..Default::default()
+                        applied: None,
                     },
                 );
             } else {
