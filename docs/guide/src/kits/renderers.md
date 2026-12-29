@@ -474,6 +474,7 @@ def draw(job, scene):
 | `outputs` | The output names asked for, `combined` first. |
 | `camera` | The view to render, in [the render snapshot's form](ors.md#camera). It is there even without a camera item. |
 | `settings` | Every setting you declared, by key, changed or not. |
+| `previews` | True when somebody watches: F9, or a region render. False for a **Render Range**, render passes and renders over MCP, where a kit can skip `partial()` and only write the final picture. |
 | `picture(name)` | Where to write that output; `combined` without a name. The [EXR rules](#helper-protocol-2) are a helper's: linear, full size, top row first. |
 | `scene_folder` | The [render snapshot](ors.md) on disk, or `None` with `snapshot = "none"`. |
 | `cancelled` | True once the person cancels or finishes early. Write what you have and call `done()`. |

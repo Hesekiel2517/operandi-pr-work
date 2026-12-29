@@ -1502,6 +1502,7 @@ class RenderJob:
         self.outputs = list(render["outputs"])
         self.camera = d["camera"]
         self.settings = d["settings"]
+        self.previews = d["previews"]
         self.scene_folder = d["scene"]
         self.output_folder = d["output"]
         self.ended = False

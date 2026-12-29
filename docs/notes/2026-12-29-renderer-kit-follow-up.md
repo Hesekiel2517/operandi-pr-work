@@ -14,4 +14,7 @@
 - Tests: `a_kit_hears_which_render_rows_changed`,
   `maximum_quality_greys_out_for_a_renderer_with_its_own_samples`, and
   `ignores` in `kit_command_renderers.rs`.
+- `previews` on the render job passes on the hint of PR #2901 to renderers
+  that run a command (`JobFile`, `RenderJob`). Test:
+  `only_a_watched_render_asks_the_kit_for_pictures_so_far`.
 - Left: a drag is told when it ends, as every other change is.

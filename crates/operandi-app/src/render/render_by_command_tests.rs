@@ -174,6 +174,21 @@ fn an_error_in_the_kit_ends_the_render_with_its_words() {
 }
 
 #[test]
+fn only_a_watched_render_asks_the_kit_for_pictures_so_far() {
+    let _turns = kit_table_and_python_turns();
+    let code = "import operandi\ndef renderFrame(job):\n    raise operandi.CommandError('previews ' + str(operandi.render_job(job).previews))\n";
+    let mut a = app("bycmd-previews", &kit_with("bycmd-previews", code));
+    // F9, then a render with overrides as Render Range, passes and MCP make.
+    a.viewport_rect = Rect::from_min_size(Pos2::ZERO, Vec2::splat(SIDE as f32));
+    a.begin_render(1.0, false);
+    finish(&mut a);
+    assert!(a.status.contains("previews True"), "{}", a.status);
+    start(&mut a);
+    finish(&mut a);
+    assert!(a.status.contains("previews False"), "{}", a.status);
+}
+
+#[test]
 fn turning_the_kit_off_ends_the_render() {
     let _turns = kit_table_and_python_turns();
     // A kit that starts frames and never says another word.

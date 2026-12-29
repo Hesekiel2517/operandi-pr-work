@@ -103,6 +103,12 @@ pub struct KitRenderer {
 pub const IGNORABLE_ROWS: &[&str] = &["samples"];
 
 impl KitRenderer {
+    /// Whether this frame is one somebody watches ([`PREVIEWS_ENV`]).
+    pub fn wants_previews(&self) -> bool {
+        let hint = self.env.iter().rev().find(|(key, _)| key == PREVIEWS_ENV);
+        hint.is_some_and(|(_, value)| value == "1")
+    }
+
     /// Whether it says it doesn't use the Render item's `row`.
     pub fn ignores(&self, row: &str) -> bool {
         self.ignores.iter().any(|r| r == row)
