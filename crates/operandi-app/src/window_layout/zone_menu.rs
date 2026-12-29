@@ -156,14 +156,14 @@ impl Operandi {
             let galley = ui.painter().layout_no_wrap(
                 content.label(),
                 crate::typography::standard_font(),
-                crate::theme::on_orange(),
+                theme::text(),
             );
             let at = pos2(
                 end - galley.size().x,
                 strip.center().y - galley.size().y / 2.,
             );
             end = at.x - NAME_GAP;
-            ui.painter().galley(at, galley, crate::theme::on_orange());
+            ui.painter().galley(at, galley, theme::text());
         }
         let chosen = egui::Popup::menu(&response)
             .id(id.with("popup"))
