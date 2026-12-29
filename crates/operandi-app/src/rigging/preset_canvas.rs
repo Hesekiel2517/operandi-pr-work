@@ -41,9 +41,9 @@ use operandi_core::tool_preset_user::{self as user, Table, Value};
 /// A box's least width, in page units (mockup `NW`).
 pub(super) const BOX_W: f32 = 176.;
 /// The header's height, in page units.
-const HEADER_H: f32 = 24.;
+pub(super) const HEADER_H: f32 = 24.;
 /// A row's height: the rig's (NG-75).
-const ROW_H: f32 = 20.75;
+pub(super) const ROW_H: f32 = 20.75;
 /// From one chain node's right edge to the next one's left.
 const GAP_X: f32 = 60.;
 /// From a falloff layer's bottom to its falloff node's top.
@@ -131,10 +131,10 @@ impl PresetLevel {
     }
 }
 
-/// A node's box height: its header and a row per port or note.
+/// A node's box height: its header and a row per port or line of a note.
 fn box_height(n: &PresetNode) -> f32 {
     let ports = usize::from(n.chain.0 || n.chain.1) + usize::from(n.falloff);
-    let rows = ports + n.rows.len() + n.notes.len();
+    let rows = ports + n.rows.len() + super::preset_notes::lines(n).len();
     HEADER_H + ROW_H * rows.max(1) as f32
 }
 
@@ -390,7 +390,12 @@ impl Operandi {
         };
         let cells = super::preset_values::cells(&g, &table, &model, &self.schematic.preset);
         let mut edits = Vec::new();
-        let mut extras = |ui: &mut Ui, f: BoxFrame| cells.show(ui, &f, &mut edits);
+        let mut extras = |ui: &mut Ui, f: BoxFrame| {
+            cells.show(ui, &f, &mut edits);
+            if let Some(n) = g.node(&f.canvas_box.id.0) {
+                super::preset_notes::paint(&f, n);
+            }
+        };
         let state = &mut self.schematic.preset;
         let out = state.shell.show(ui, &input, &mut extras);
         let over = ui.rect_contains_pointer(out.response.rect);
@@ -405,7 +410,6 @@ impl Operandi {
             .as_deref()
             .filter(|_| dragging_layer)
             .and_then(chain_place);
-        paint_notes(ui, &g, &table, &self.schematic.preset, out.transform);
         for event in out.events {
             if let Some(event) = self.schematic.preset.shell.take_selection(event) {
                 self.preset_event(&g, &table, event);
@@ -852,43 +856,5 @@ fn value_widget(ui: &mut Ui, key: &str, old: &Value, number: &mut Option<f64>) -
             ui.weak(pg::value_text(old));
             None
         }
-    }
-}
-
-/// The Preset node's lines, "From the user: …" and "Exposed: …"
-/// (NG-290, NG-292), in its rows.
-fn paint_notes(
-    ui: &Ui,
-    g: &PresetGraph,
-    table: &Table,
-    state: &PresetLevel,
-    transform: crate::node_canvas::view::Transform,
-) {
-    let at = places(g, table);
-    let Some((n, p)) = g
-        .nodes
-        .iter()
-        .zip(&at)
-        .find(|(n, _)| n.role == Role::Preset)
-    else {
-        return;
-    };
-    let p = match &state.drag {
-        Some((k, to)) if *k == n.key => *to,
-        _ => *p,
-    };
-    let first = usize::from(n.chain.0 || n.chain.1);
-    let zoom = state.shell.view.zoom;
-    let font = egui::FontId::proportional(11. * zoom);
-    for (i, note) in n.notes.iter().enumerate() {
-        let y = p.y + HEADER_H + ROW_H * ((first + i) as f32 + 0.5);
-        let pos = transform.to_screen(Pos2::new(p.x + 12., y));
-        ui.painter().text(
-            pos,
-            egui::Align2::LEFT_CENTER,
-            note,
-            font.clone(),
-            crate::node_canvas::schematic_look::PORT_TEXT,
-        );
     }
 }

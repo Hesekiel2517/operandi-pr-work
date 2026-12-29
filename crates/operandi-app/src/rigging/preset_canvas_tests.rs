@@ -550,3 +550,34 @@ fn ng297_tab_opens_the_shared_add_list() {
     assert!(why.1.contains("Every slot is used"), "{}", why.1);
     app.execute(&format!("operandi.toolPreset.delete preset:{id}"));
 }
+
+/// The Preset node's lines stay inside it: a preset with no layer lists
+/// all four slots, wider than the node on one line.
+#[test]
+fn ng290_the_preset_nodes_lines_fit_in_it() {
+    use super::preset_notes::{INSET, TEXT, lines};
+    use eframe::egui::{Color32, Context, FontId};
+    let mut app = box_app();
+    let id = copy_shown(&mut app, "xfrm.taper");
+    for (slot, _) in pg::SLOTS {
+        if slots(&id).iter().any(|s| s == slot) {
+            app.preset_change_for_test(&id, |t| pg::remove_layer(t, slot));
+        }
+    }
+    let g = pg::build(&id).unwrap();
+    let n = g.node(pg::PRESET).unwrap();
+    let shown = lines(n);
+    assert!(shown.len() > n.notes.len(), "{shown:?}");
+    assert_eq!(shown.join(" "), n.notes.join(" "), "nothing is left out");
+    let ctx = Context::default();
+    crate::theme::install(&ctx);
+    let _ = ctx.run(Default::default(), |ctx| {
+        let room = super::preset_values::box_width(n) - 2. * INSET;
+        for line in &shown {
+            let font = FontId::proportional(TEXT);
+            let text = ctx.fonts_mut(|f| f.layout_no_wrap(line.clone(), font, Color32::WHITE));
+            assert!(text.size().x <= room + INSET, "{line}: {}", text.size().x);
+        }
+    });
+    app.execute(&format!("operandi.toolPreset.delete preset:{id}"));
+}

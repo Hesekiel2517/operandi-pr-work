@@ -601,7 +601,7 @@ planned with the same format. The graph builds one recipe.
   and a `tool` output and adds its layer; the chain runs from the tool
   node to the Preset node, in pipe order. Slots the recipe doesn't name
   keep the user's own layers when the preset runs, and the Preset node
-  lists them as "from the user".
+  lists them as "from the user", on as many lines as fit its width.
 - **NG-291** **Falloff layers take a falloff.** A falloff layer node has
   a `falloff` input, so the same falloff nodes as the Mesh domain
   (NG-252) set its shape.

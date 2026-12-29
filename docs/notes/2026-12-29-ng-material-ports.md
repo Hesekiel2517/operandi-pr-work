@@ -12,6 +12,7 @@
   a search field, in place of its own small menu.
 - **On a Mesh Stack's selection, falloff and value wires**, adding a step
   now says why none fits, where the whole list opened before.
+- **The Preset node's text stays inside the node** in a tool preset's graph.
 
 ## Build log
 
