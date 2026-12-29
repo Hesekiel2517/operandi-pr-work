@@ -144,6 +144,7 @@ row's code has moved. It can't notice new state by itself.
 | A kit's own settings | `settings.get()` | `settings_changed` | `settings.set()` | - |
 | Paint tool and brush settings | `paint()` | `paint_changed` | `operandi.paint.set` | - |
 | Render settings | `render_settings_get()` | - | `render_settings_set()` | No event. |
+| Shot list, with each shot's passes and actions | `operandi.shot.exportCsv` | - | `operandi.shot.set` | No event. The list is read as a CSV file; the entered shot can't be read. |
 | Render in progress and finished | `render_status()` | `render_started`, `render_finished` | `render` | No event for progress: ask again. The finished picture is read from its file. |
 | Undo history | `history()` | `history_changed` | `undo()` | - |
 | Scene file | `scene_file()` | `scene_loaded`, `scene_saved` | `scene.save` | - |
