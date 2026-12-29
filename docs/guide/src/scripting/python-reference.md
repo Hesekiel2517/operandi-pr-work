@@ -468,6 +468,10 @@ Sets a value of a kit's panel ([[panel]] in kit.toml); key "status" sets its sta
 
 Gives choice value key of a kit's panel the names in the list names (a renderer's passes, a colour config's views); the chosen one stays when it is still there.
 
+### `operandi.renderer_choices(key, choices, renderer=None)`
+
+Gives the setting key of a kit's renderer new choices while the kit runs (a colour config's views); the setting says choices_change = true. choices is a list of values, or of {"value": ..., "label": ...} dicts, and holds the setting's default. The scene keeps its value. renderer is "<kit>.<renderer>", or just its name inside the kit's own code; without it, the scene's renderer.
+
 ### `operandi.panel_hide(panel, keys)`
 
 Shows every value of a kit's panel but the ones in the list keys (a renderer's settings of another kernel); hidden values keep their values. An empty list shows them all.

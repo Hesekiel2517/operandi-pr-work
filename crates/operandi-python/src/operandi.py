@@ -1890,6 +1890,18 @@ def panel_choices(panel, key, names):
         value=_json.dumps([str(n) for n in names]))
 
 
+def renderer_choices(key, choices, renderer=None):
+    """Gives the setting key of a kit's renderer new choices while the kit
+    runs (a colour config's views); the setting says choices_change = true.
+    choices is a list of values, or of {"value": ..., "label": ...} dicts,
+    and holds the setting's default. The scene keeps its value. renderer is
+    "<kit>.<renderer>", or just its name inside the kit's own code; without
+    it, the scene's renderer."""
+    args = {} if renderer is None else {"renderer": _panel(renderer)}
+    run("operandi.render.rendererChoices", key=key,
+        choices=_json.dumps(list(choices)), **args)
+
+
 def panel_hide(panel, keys):
     """Shows every value of a kit's panel but the ones in the list keys
     (a renderer's settings of another kernel); hidden values keep their

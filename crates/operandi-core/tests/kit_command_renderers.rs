@@ -55,6 +55,17 @@ fn a_command_stands_in_for_the_helper() {
     let plain = renderer("reads", "");
     assert!(plain.reads_snapshot && !plain.ignores("samples"));
     assert!(renderer("ignores", "ignores = [\"samples\"]\n").ignores("samples"));
+    let r = renderer(
+        "button",
+        "[[renderer.button]]\nlabel = \"Undo\"\ncommand = \"undo\"\nenabled_by = \"gone\"\n",
+    );
+    assert_eq!(r.buttons[0].command, "undo");
+    assert_eq!(r.buttons[0].enabled_by, None);
+    let button = |lines: &str| refused(KIT, &format!("{RENDERER}[[renderer.button]]\n{lines}"));
+    let why = button("label = \"Go\"\ncommand = \"moon.gone\"\n");
+    assert!(why.contains("Renderer \"fast\", button \"Go\""), "{why}");
+    let why = button("label = \"\"\ncommand = \"undo\"\n");
+    assert!(why.contains("needs a label"), "{why}");
 }
 
 #[test]

@@ -111,3 +111,53 @@ fn maximum_quality_greys_out_for_a_renderer_with_its_own_samples() {
     assert_eq!(why(&a), None);
     kit_render::set_kit_renderers(Vec::new());
 }
+
+#[test]
+fn a_file_row_has_a_browse_button_whose_choice_is_one_undo_step() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let (mut a, ctx, mut renderer) = renderer_panel();
+    renderer.settings = serde_json::from_str(
+        r#"[{"key": "lut", "label": "LUT", "type": "string", "default": "", "file": true},
+            {"key": "view", "label": "View", "type": "string", "default": "", "choices_change": true}]"#,
+    )
+    .unwrap();
+    renderer.settings[1].choices =
+        serde_json::from_str(r#"[{"value": "", "label": "Default"}]"#).unwrap();
+    renderer.buttons = serde_json::from_str(
+        r#"[{"label": "New Mesh", "command": "mesh.new"},
+            {"label": "Look Up", "command": "nobody.home"},
+            {"label": "Needs LUT", "command": "mesh.new", "enabled_by": "lut"}]"#,
+    )
+    .unwrap();
+    kit_render::set_kit_renderers(vec![renderer]);
+    a.execute("operandi.render.renderer name:fake.fast");
+    let steps = a.editor.history.undo.len();
+    let path = std::path::Path::new("/a folder/it's \"new\".cube");
+    a.renderer_setting_file_chosen("fake.fast", "lut", path);
+    let kept = SettingValue::Text(path.to_string_lossy().into_owned());
+    assert_eq!(stored(&a, "lut"), Some(kept));
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    a.run(Command::Undo);
+    assert_eq!(stored(&a, "lut"), None);
+    // A value the kit doesn't offer stays when the panel draws.
+    a.execute("operandi.render.rendererSetting key:view value:Filmic");
+    let rects = field_rects(&mut a, &ctx);
+    assert_eq!(
+        stored(&a, "view"),
+        Some(SettingValue::Text("Filmic".into()))
+    );
+    assert!(rects["Browse…"].top() > rects["LUT"].top());
+    assert!(rects["Browse…"].top() < rects["View"].top());
+    // Buttons come under the rows; a grey one takes no clicks.
+    let items = a.editor.scene.items.len();
+    for label in ["Look Up", "Needs LUT"] {
+        assert!(rects[label].top() > rects["View"].top());
+        click(&mut a, &ctx, rects[label].center());
+    }
+    assert_eq!(a.editor.scene.items.len(), items);
+    click(&mut a, &ctx, rects["New Mesh"].center());
+    kit_render::set_kit_renderers(Vec::new());
+    assert_eq!(a.editor.scene.items.len(), items + 1);
+}

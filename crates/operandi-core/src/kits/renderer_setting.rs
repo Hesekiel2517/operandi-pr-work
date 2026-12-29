@@ -515,7 +515,7 @@ impl super::kit_render::KitRenderer {
             buttons: Vec::new(),
         };
         let mut sections = vec![section(None)];
-        let mut place = |sections: &mut Vec<SettingSection>, name: &Option<String>| {
+        let place = |sections: &mut Vec<SettingSection>, name: &Option<String>| {
             let at = sections.iter().position(|o| o.name == *name);
             at.unwrap_or_else(|| {
                 sections.push(section(name.as_deref()));
@@ -563,10 +563,20 @@ impl super::kit_render::KitRenderer {
             let label = &master.label;
             match by {
                 EnabledBy::Switch(name) if name.starts_with('!') && on => {
-                    return Some(format!("Used while {label} is off"));
+                    let off = if master.kind == SettingKind::String {
+                        "empty"
+                    } else {
+                        "off"
+                    };
+                    return Some(format!("Used while {label} is {off}"));
                 }
                 EnabledBy::Switch(name) if !name.starts_with('!') && !on => {
-                    return Some(format!("Used while {label} is on"));
+                    let on = if master.kind == SettingKind::String {
+                        "set"
+                    } else {
+                        "on"
+                    };
+                    return Some(format!("Used while {label} is {on}"));
                 }
                 EnabledBy::Value { is, .. }
                     if !is.iter().any(|v| master.coerce(v).as_ref() == Some(&value)) =>

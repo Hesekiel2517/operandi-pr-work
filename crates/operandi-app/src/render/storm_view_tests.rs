@@ -588,7 +588,6 @@ fn render_exports_include_automatic_and_manual_card_memory_unloads() {
     let (eye, right, up, forward) = app.camera.basis();
     let hydra = super::storm_view::Job {
         renderer_displacement: false,
-        buttons: Vec::new(),
         scene: app
             .editor
             .evaluated(operandi_core::evaluate::Purpose::Display {

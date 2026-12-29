@@ -54,3 +54,12 @@ kit lives in `examples/kits/snapshot_preview`.
 14. With **Dots** picked, **Maximum Quality** is greyed and its tooltip says
     "Not used by Dots"; after F9 the Render window's Statistics has no
     Samples row. Pick Cycles: the row is live again with its old value.
+15. With **Dots** picked, make a text file with the lines `Sea 0 0.3 1` and
+    `Rust 0.6 0.2 0`. Under **Color**, **Read Palette Again** is grey. Click
+    **Browse…** under **Palette** and pick the file: the button turns live
+    and **Dot Color** offers White, Sea and Rust. Pick Sea and press F9: the
+    dots are blue.
+16. Take the Sea line out of the file and click **Read Palette Again**. **Dot
+    Color** shows "Sea (not in the list)" and offers White and Rust. Click
+    **Dots Defaults**: every row goes back to its default, and one undo
+    brings them all back.

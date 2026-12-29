@@ -64,6 +64,7 @@ A table's plain fields come before its sub-tables (a TOML rule):
 | `ignores` | `[]` | Rows of the Render item your renderer doesn't use, which then grey out with "Not used by MoonRay". Only `"samples"` (**Maximum Quality**) for now, for a renderer with a sample setting of its own. The Render window then counts no samples either. |
 | `command` | | The kit's command that renders, instead of a helper. See [Render with a command](#render-with-a-command). |
 | `[[renderer.setting]]` | | The renderer's own [settings](#renderer-settings), one table each. A list from a `discover` helper replaces them. |
+| `[[renderer.button]]` | | [Buttons](#add-buttons) among the settings, one table each. A list from a `discover` helper replaces them. |
 | `helper` | required without `command` | The helper per platform, with the same keys and path rules as an importer's (`any` for a script with a `#!` line). |
 
 The checks, each naming the field: `[[renderer]]` in an API 1 or 2
@@ -194,6 +195,7 @@ and `OPERANDI_KIT_CACHE` set, and reads one JSON document from stdout:
 | `reason` | | Why it can't run here. |
 | `outputs` | `["combined"]` | As the manifest's `outputs`. Unknown names are left out. |
 | `settings` | `[]` | The renderer's own settings (below). |
+| `buttons` | `[]` | [Buttons](#add-buttons) among them. |
 | `ignores` | the manifest's | As the manifest's `ignores`. |
 
 Each setting has a `key` (what the helper gets back), a `label` (shown
@@ -264,6 +266,10 @@ values it takes, never how the value travels.
 | `hint` | all | A sentence of help for the row's tooltip. |
 | `section` | all | The foldable section the row sits in. Rows without one come first. |
 | `tab` | all | A tab of its own on the Render item, right after **Settings**. Settings without one stay in **Settings**. |
+| `file` | `string` | `true` puts a **Browse…** button under the row and makes the value [a file's path](#pick-a-file). |
+| `extensions` | `file` | What **Browse…** offers, such as `["ocio"]`. Without it, every file. |
+| `folder` | `file` | `true` picks a folder instead of a file. |
+| `choices_change` | `int`, `string` | `true` lets your kit [change the choices](#choices-that-change) while it runs. |
 | `enabled_by` | all | Greys the row out until another setting allows it: `"use_fog"` while that switch is on, `"!use_fog"` while it is off, or `{"key": "mode", "is": ["path"]}` while it has one of those values. |
 
 ```json
@@ -293,6 +299,121 @@ values it takes, never how the value travels.
 
 The 3D view's Viewport Properties shows the same settings on one page while
 the view draws with your renderer.
+
+### Pick a file
+
+```toml
+[[renderer.setting]]
+key = "config"
+label = "OCIO Config"
+type = "string"
+default = ""
+file = true
+extensions = ["ocio"]
+```
+
+People type the path or click **Browse…**. You get the full path, or `""`
+while there is none. Check that the file is there: it may have been moved.
+
+- A file inside the scene's project is saved relative to it, so a copied
+  project still finds it. Your kit always gets the full path.
+- Operandi doesn't copy the file into the project, because a colour config
+  or a list of textures needs the files beside it.
+- `enabled_by = "config"` on another setting greys that one out until a
+  file is picked.
+
+### Choices that change
+
+Some lists are only known while your kit runs: the views in the colour
+config someone picked, or the devices your renderer finds. Say so in the
+setting, with the choices to show until then:
+
+```toml
+[[renderer.setting]]
+key = "view"
+label = "View"
+type = "string"
+default = ""
+choices = [{ value = "", label = "Config Default" }]
+choices_change = true
+enabled_by = "config"
+```
+
+Your kit's Python part then gives the list, as often as it likes:
+
+```python
+RENDERER = "octo.octo"
+
+
+def name_views():
+    path = operandi.query("operandi.render.rendererSetting",
+                          renderer=RENDERER, key="config")
+    names = views_in(path)  # your own reader
+    operandi.renderer_choices(
+        "view", [{"value": "", "label": "Config Default"}] + names, renderer="octo")
+
+
+def rows_changed(event):
+    if "config" in event["settings"].get(RENDERER, []):
+        name_views()
+
+
+def start(kit):
+    operandi.on("render_settings_changed", rows_changed)
+    operandi.on("scene_loaded", lambda event: name_views())
+    name_views()
+```
+
+- A choice is a plain value, or a value and a label as in `kit.toml`. The
+  list needs the setting's default.
+- **The scene keeps its value**, even one the new list doesn't have. The
+  row then shows it as "Filmic (not in the list)", and your renderer gets
+  `Filmic`. So a scene that opens before your kit has read its config
+  loses nothing. When your renderer can't use the value, say so in a
+  `note`.
+- For the same reason a script may set a value you haven't offered.
+- There is one list for the renderer, not one per scene. Give it again
+  when another scene opens, as above.
+- The list isn't saved. It goes when the kit is turned off.
+- Without a Python part the choices stay as you listed them.
+
+### Add buttons
+
+A button runs one of your commands, or any Operandi command:
+
+```toml
+[[renderer.button]]
+label = "Kernel Defaults"
+command = "octo.defaults tab:Kernel"
+tab = "Kernel"
+hint = "Put this tab's settings back to their defaults"
+```
+
+| Field | | What it does |
+|---|---|---|
+| `label` | required | The text on it. |
+| `command` | required | The line it runs. `{items}` in it becomes the ids of the selected items, with commas between them. |
+| `hint` | | A sentence of help for its tooltip. |
+| `tab`, `section` | | Where it sits, as for a setting. Buttons come under the rows there. |
+| `enabled_by` | | Greys it out, as for a setting. |
+
+A button is also grey while its command can't run. A command that changes
+several settings is one undo step:
+
+```python
+def defaults(tab):
+    line = "operandi.render.rendererSetting"
+    for setting in operandi.query(line, renderer=RENDERER):
+        if setting.get("tab") == tab:
+            operandi.run(line, renderer=RENDERER, key=setting["key"],
+                         value=setting["default"])
+```
+
+A helper lists the same fields as JSON objects in `buttons`. The commands
+still have to be in `kit.toml`.
+
+`examples/kits/dot_render` has a file, a list that follows it and two
+buttons.
 
 ### Show a tint as one colour field
 
@@ -548,10 +669,11 @@ or is turned off. Turn the kit on, or pick another renderer."
 | Command | Does |
 |---|---|
 | `operandi.render.renderer name:<id>` | Sets the renderer (one undo step); `name:?` reads it. Any well-formed id is kept, installed or not. |
-| `operandi.render.renderers` | Lists the Renderer choice as JSON: id, label, kit, available, missing, outputs, settings. |
+| `operandi.render.renderers` | Lists the Renderer choice as JSON: id, label, kit, available, missing, outputs, settings, buttons. |
 | `operandi.render.snapshot path:<folder> [frame:<n>]` | Writes the snapshot the scene's renderer would read, without rendering. Needs a render camera. Works headless and over the MCP bridge. |
 | `operandi.view.hydra on:true renderer:<id>` | Draws the active view live with a `live = true` renderer (`on:false` goes back to the shading style; bare toggles). |
 | `operandi.render.rendererSetting key:<key> value:<value>` | Sets one of the scene renderer's own settings (one undo step), or those of `renderer:<id>`. Without `value` it lists them as JSON (key, label, type, default, value), or with `key` reads that one. |
+| `operandi.render.rendererChoices key:<key> choices:<JSON list>` | Gives a setting with `choices_change` [new choices](#choices-that-change), of the scene's renderer or `renderer:<id>`. It changes nothing in the scene. |
 
 `operandi.render.snapshot` is the kit author's best friend: write
 snapshots of real scenes and develop your reader against them without
