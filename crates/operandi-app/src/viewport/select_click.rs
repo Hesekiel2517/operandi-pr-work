@@ -145,7 +145,7 @@ impl Operandi {
             return None;
         }
         // Taken, not peeked: after a double-click, a third press starts over.
-        let (first_time, first_pos) = self.last_component_press.take()?;
+        let (first_time, first_pos, _) = self.last_component_press.take()?;
         if mods.ctrl
             || mods.alt
             || mods.command
@@ -194,7 +194,7 @@ impl Operandi {
         delay: f64,
     ) -> Option<input::GestureKind> {
         // Taken, not peeked: after a double-click, a third press starts over.
-        let (first_time, first_pos) = self.last_component_press.take()?;
+        let (first_time, first_pos, _) = self.last_component_press.take()?;
         if self.editor.scene.selection.mode != Mode::Edge
             || mods.ctrl
             || mods.alt

@@ -122,6 +122,8 @@ mod action_center_scale_clean_spec;
 mod action_centers;
 #[path = "action_layers.rs"]
 mod action_layers;
+#[path = "action_query.rs"]
+mod action_query;
 #[path = "active_task.rs"]
 mod active_task;
 #[path = "actors.rs"]
@@ -144,6 +146,8 @@ mod animation_graph;
 mod animation_time_keys;
 #[path = "animation_timeline.rs"]
 mod animation_timeline;
+#[path = "axis_drill_step.rs"]
+mod axis_drill_step;
 #[cfg(operandi_specs)]
 #[path = "axis_slice_cases.rs"]
 mod axis_slice_cases;
@@ -180,6 +184,8 @@ mod big_mesh_probe;
 mod big_scene_save;
 #[path = "boolean_smoothed_cuts.rs"]
 mod boolean_smoothed_cuts;
+#[path = "boolean_types.rs"]
+mod boolean_types;
 #[path = "booleans.rs"]
 mod booleans;
 #[path = "borrowed_selection.rs"]
@@ -260,6 +266,8 @@ mod copy_deformed;
 mod copy_pick;
 #[path = "curve_boolean.rs"]
 mod curve_boolean;
+#[path = "curve_boolean_open.rs"]
+mod curve_boolean_open;
 #[path = "curve_commands.rs"]
 mod curve_commands;
 #[path = "curve_convert.rs"]
@@ -935,6 +943,9 @@ mod meshop_set_edge_weight;
 mod meshop_slicers_batch5;
 #[path = "meshop_stash.rs"]
 mod meshop_stash;
+#[path = "meshop_strand_grow.rs"]
+mod meshop_strand_grow;
+mod meshop_strand_tubes;
 #[path = "meshop_text.rs"]
 mod meshop_text;
 #[path = "meshop_thicken.rs"]
@@ -1114,6 +1125,8 @@ mod physics_constraints;
 mod physics_continua;
 #[path = "physics_continua_ground.rs"]
 mod physics_continua_ground;
+#[path = "physics_continua_melting.rs"]
+mod physics_continua_melting;
 #[path = "physics_continua_values.rs"]
 mod physics_continua_values;
 #[path = "physics_core.rs"]
@@ -1220,6 +1233,8 @@ mod physics_soft_sand;
 mod physics_solver_uses;
 #[path = "physics_start_size.rs"]
 mod physics_start_size;
+#[path = "physics_strands.rs"]
+mod physics_strands;
 #[path = "physics_surface.rs"]
 mod physics_surface;
 #[path = "physics_surface_blobs.rs"]
@@ -1238,6 +1253,10 @@ mod physics_whitewater;
 mod physics_whitewater_mist;
 #[path = "pick_order.rs"]
 mod pick_order;
+#[path = "point_attributes.rs"]
+mod point_attributes;
+#[path = "point_stream.rs"]
+mod point_stream;
 #[cfg(operandi_specs)]
 #[path = "poly_flip_clean_spec.rs"]
 mod poly_flip_clean_spec;

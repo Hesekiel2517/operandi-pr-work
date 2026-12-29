@@ -418,7 +418,7 @@ impl MaterialXGraph {
     pub fn same_picture(&self, other: &Self) -> bool {
         fn forget_places(elements: &mut [crate::materialx::doc::Element]) {
             for e in elements {
-                for place in ["xpos", "ypos"] {
+                for place in ["xpos", "ypos", crate::nodes::mtlx_graph::PLACED_WIDTH] {
                     e.attrs.remove(place);
                 }
                 forget_places(&mut e.children);

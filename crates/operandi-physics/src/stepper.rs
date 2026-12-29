@@ -1004,6 +1004,9 @@ impl Stepper {
         .with_liquids(self.liquid_fields.as_ref())
         .with_free_air(self.free_air.as_ref())
         .with_centres(&centres);
+        if let Some(world) = &self.mpms {
+            world.exchange_heat(&mut self.mpm_state, &fields);
+        }
         self.rules
             .apply_material(&mut self.mpm_state, frame, &fields);
         solved.state.mpms = self.mpm_state.clone();

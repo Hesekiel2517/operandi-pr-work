@@ -29,15 +29,16 @@ impl ShadingLook {
 }
 
 /// Every word the Display button can show, for its width.
-pub(crate) fn button_labels() -> impl Iterator<Item = &'static str> {
+pub(crate) fn button_labels() -> impl Iterator<Item = String> {
     Style::ALL
         .into_iter()
         .map(Style::short_label)
-        .chain([PERFORMANCE, QUALITY, QUALITY_EDITED])
+        .chain([PERFORMANCE, QUALITY])
+        .map(|label| format!("{label}{CHANGED}"))
 }
 
-/// Quality with Lux Options of the view's own.
-const QUALITY_EDITED: &str = "Quality*";
+/// After the name of a look whose settings aren't all its preset's.
+const CHANGED: &str = "*";
 
 impl Operandi {
     /// The Display menu's shading rows, each with whether it is the view's
@@ -61,24 +62,26 @@ impl Operandi {
             .collect()
     }
 
-    /// Pick a Display menu shading row for this view's active meshes.
+    /// Pick a Display menu shading row: the viewport preset of that look,
+    /// as the shading pie does (Jason 2026-12-29).
     pub(crate) fn pick_shading_look(&mut self, look: ShadingLook) {
-        self.set_storm(false);
-        self.stop_cycles_view(self.active_view);
-        let simple = self.display.settings.drawing.advanced.detail == Detail::Simple;
-        let (style, preset) = match look {
-            ShadingLook::Style(style) => (style, None),
-            ShadingLook::Performance => (Style::Advanced, Some(Preset::Simple)),
-            // At Performance's level, the style alone would leave the view
-            // on Performance. At a richer level, keep the view's own Lux
-            // Options.
-            ShadingLook::Quality => (Style::Advanced, simple.then_some(Preset::Lux)),
+        let preset = match look {
+            ShadingLook::Performance => Some(PERFORMANCE.to_owned()),
+            ShadingLook::Quality => Some(QUALITY.to_owned()),
+            ShadingLook::Style(style) => view_display::built_in()
+                .into_iter()
+                .find(|p| p.lux.is_none() && p.active.is_some_and(|g| g.style == style))
+                .map(|p| p.name),
         };
-        self.display.set_style(style, false);
-        if let Some(preset) = preset {
-            preset.apply(&mut self.display.settings);
+        if let Some(name) = preset {
+            self.apply_viewport_preset(&name);
+        } else if let ShadingLook::Style(style) = look {
+            // A retired style, listed because the view already has it.
+            self.set_storm(false);
+            self.stop_cycles_view(self.active_view);
+            self.display.set_style(style, false);
+            self.status = format!("Shading style: {}", look.label());
         }
-        self.status = format!("Shading style: {}", look.label());
     }
 
     /// Whether this view's active meshes show `preset`'s look now: Lux,
@@ -91,27 +94,22 @@ impl Operandi {
 
     /// The Display button's word: for a Lux view the preset it shows
     /// (Jason 2026-12-22: Performance and Quality, once Quick and Lux),
-    /// else the active meshes' style.
-    pub(crate) fn shading_button_label(&self) -> &'static str {
-        if self.lux_preset_is(Preset::Simple) {
+    /// else the active meshes' style. An asterisk says a setting differs
+    /// from the preset's (Jason 2026-12-20, every preset since 2026-12-29).
+    pub(crate) fn shading_button_label(&self) -> String {
+        let label = if self.lux_preset_is(Preset::Simple) {
             PERFORMANCE
-        } else if self.display.settings.active.style != Style::Advanced {
-            self.display.menu_label()
-        } else if self.lux_settings_match() {
+        } else if self.display.settings.active.style == Style::Advanced {
             QUALITY
         } else {
-            // Settings of its own (an older layout's, or edited in Lux
-            // Options): the asterisk says it isn't the preset's look (Jason
-            // 2026-12-20).
-            QUALITY_EDITED
-        }
-    }
-
-    /// Whether the view's Lux settings are the Quality preset's.
-    fn lux_settings_match(&self) -> bool {
-        let mut lux = self.display.settings;
-        Preset::Lux.apply(&mut lux);
-        lux.drawing.advanced == self.display.settings.drawing.advanced
+            self.display.menu_label()
+        };
+        let changed = if self.view_differs_from_preset() {
+            CHANGED
+        } else {
+            ""
+        };
+        format!("{label}{changed}")
     }
 
     /// The viewport preset named `name` (any case, quotes allowed), built-in
@@ -119,11 +117,14 @@ impl Operandi {
     /// pies, keys and scripts keep working.
     pub(crate) fn viewport_preset_named(&self, name: &str) -> Option<view_display::Preset> {
         let name = name.trim().trim_matches(['"', '{', '}']);
-        self.view_presets
-            .all()
+        self.viewport_presets()
             .into_iter()
             .find(|p| p.name.eq_ignore_ascii_case(name))
-            .or_else(|| view_display::renamed_built_in(name))
+            .or_else(|| {
+                let mut preset = view_display::renamed_built_in(name)?;
+                self.fit_to_preferences(&mut preset);
+                Some(preset)
+            })
     }
 
     /// Apply the viewport preset named `name` to this view.
@@ -132,17 +133,28 @@ impl Operandi {
             Some(preset) => {
                 self.set_storm(false);
                 self.stop_cycles_view(self.active_view);
-                self.display.apply(&preset);
+                let presets = self.viewport_presets();
+                self.display.switch_to(&preset, &presets);
                 self.status = format!("Viewport preset: {}", preset.name);
             }
             None => self.status = format!("No viewport preset named {}", name.trim()),
         }
     }
 
+    /// Apply a Lux Options preset. Performance is the viewport preset.
+    pub(crate) fn apply_lux_options(&mut self, preset: Preset) {
+        if preset == Preset::Simple {
+            self.apply_viewport_preset(PERFORMANCE);
+        } else {
+            let presets = self.viewport_presets();
+            self.display.apply_lux(preset, &presets);
+        }
+    }
+
     /// Switch the active meshes to Lux with `preset`.
     pub(crate) fn apply_lux_preset(&mut self, preset: Preset) {
         self.display.set_style(Style::Advanced, false);
-        preset.apply(&mut self.display.settings);
+        self.apply_lux_options(preset);
         let label = Preset::CHOICES
             .iter()
             .find(|(p, _)| *p == preset)

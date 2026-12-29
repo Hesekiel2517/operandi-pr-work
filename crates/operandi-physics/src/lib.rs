@@ -35,6 +35,7 @@ mod cloth_self;
 #[cfg(test)]
 mod cloth_strand_tests;
 mod cloth_strands;
+mod cloth_surface;
 mod cloth_tear;
 mod cloth_vbd;
 mod cloth_world;
@@ -86,6 +87,7 @@ mod mpm_fill;
 #[cfg(feature = "gpu")]
 mod mpm_gpu;
 mod mpm_material;
+mod mpm_melt;
 mod mpm_pb;
 mod mpm_swell;
 mod mpm_world;
@@ -135,6 +137,10 @@ mod solver_world_tests;
 mod spill;
 mod stepper;
 mod stepper_slices;
+mod strand_guides;
+mod strand_run;
+mod strand_volume;
+pub mod strands;
 mod usd_samples;
 pub mod values;
 pub mod water_float;
@@ -157,6 +163,7 @@ mod water_wake_tests;
 
 pub use cache::{CacheMemory, DEFAULT_CACHE_BUDGET};
 pub use cloth::{ClothAttachment, ClothDesc, ClothFrame, ClothId, ClothSolver, DEFAULT_VBD_PASSES};
+pub use cloth_surface::SurfaceTrack;
 pub use constraint::{
     ConstraintDesc, ConstraintId, ConstraintKind, ConstraintTrack, Motor, touching_pairs,
 };
@@ -178,6 +185,7 @@ pub use mpm::{
     DEFAULT_PB_ITERATIONS, MAX_MPM_GRID_NODES, MAX_MPM_POINTS, MAX_PB_ITERATIONS, MpmDesc,
     MpmFrame, MpmId, MpmMaterial, MpmSolver, MpmSource,
 };
+pub use mpm_melt::MpmMelting;
 pub use particles::{
     EmitterDesc, EmitterId, EmitterSource, ParticleFrame, ParticleSystemDesc, ParticleSystemId,
 };
@@ -199,6 +207,7 @@ pub use smoke::{
     SmokeFrame, SmokeFrom, SmokeId, SmokeShape, SmokeSource,
 };
 pub use stepper::{FrameStep, Stepped};
+pub use strands::{StrandDesc, StrandVolume};
 pub use whitewater::{
     BodyPush as WhitewaterBodyPush, DEPTH as WHITEWATER_DEPTH,
     DEPTH_REACH as WHITEWATER_DEPTH_REACH, KIND as WHITEWATER_KIND, MAX_WHITEWATER_PARTICLES,
@@ -211,6 +220,8 @@ pub use whitewater::{
 mod avbd_fast_tests;
 #[cfg(test)]
 mod avbd_tests;
+#[cfg(test)]
+mod body_damping_tests;
 #[cfg(test)]
 mod body_rules_tests;
 #[cfg(test)]
@@ -342,6 +353,8 @@ mod mpm_gpu_tests;
 #[cfg(test)]
 mod mpm_group_tests;
 #[cfg(test)]
+mod mpm_melt_tests;
+#[cfg(test)]
 mod mpm_pb_tests;
 #[cfg(test)]
 mod mpm_rest_tests;
@@ -417,6 +430,8 @@ mod stage1_tests;
 mod start_contact_tests;
 #[cfg(test)]
 mod step_cap_tests;
+#[cfg(test)]
+mod strand_tests;
 #[cfg(test)]
 mod test_scenes;
 #[cfg(test)]
