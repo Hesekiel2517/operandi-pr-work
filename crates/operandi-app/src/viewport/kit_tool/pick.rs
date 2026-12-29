@@ -87,7 +87,7 @@ impl ViewSample<'_> {
             // Perspective clipping is a plane at a camera-space depth.
             (self.camera.near() / forward.dot(direction), f64::MAX)
         } else {
-            (0., self.camera.ortho_depth().1)
+            (0., self.camera.ortho_slab().1)
         };
         WorldRay::new(origin, direction, near, far)
     }

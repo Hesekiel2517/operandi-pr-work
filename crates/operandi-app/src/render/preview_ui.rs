@@ -433,6 +433,7 @@ fn orbit_from(view: &operandi_cycles::View, distance: f64) -> Camera {
         own_view: None,
         lock: None,
         work_plane: None,
+        depth_reach: f64::INFINITY,
     }
 }
 
