@@ -151,6 +151,19 @@ pub fn with_body_shapes(scene: &Scene) -> Option<Scene> {
     Some(out)
 }
 
+/// Takes the shown simulation off `scene`: every item is where its own
+/// settings, keys and rig put it.
+#[cfg(feature = "physics")]
+pub(crate) fn clear(scene: &mut Scene) {
+    scene.physics_poses = Default::default();
+    scene.physics_motion = Default::default();
+    scene.particle_points = Default::default();
+    scene.cloth_points = Default::default();
+    scene.body_shapes = Default::default();
+    scene.water_wakes = Default::default();
+    scene.smoke_files = Default::default();
+}
+
 /// Everything the shown simulation is built from.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ShownKey {
