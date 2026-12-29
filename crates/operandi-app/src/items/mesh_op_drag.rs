@@ -84,28 +84,6 @@ fn unit(kind: &FieldKind) -> Unit {
     }
 }
 
-/// The slot `[[meshop]]` gives value `key` of operation type `type_id`.
-fn factory_slot(type_id: &str, key: &str) -> Option<Slot> {
-    let row = haul::meshop_row(type_id)?;
-    haul::overrides::SLOTS
-        .into_iter()
-        .find(|s| row.pair(s.button).get(s.axis).iter().any(|k| k == key))
-}
-
-/// The slot the drag table gives channel `key`, when it is a number of a
-/// Mesh Stack operation or of a deformer's effector (MSH-11: its row
-/// shows it).
-pub(crate) fn channel_slot(scene: &operandi_core::Scene, key: &ChannelKey) -> Option<Slot> {
-    if let Some(name) = key.channel.strip_prefix(settings::CHANNEL_PREFIX) {
-        return factory_slot(&settings::kind_of(scene, key.item)?, name);
-    }
-    let (op, name) = key.channel.strip_prefix("op")?.split_once('.')?;
-    let op: u64 = op.parse().ok()?;
-    let ops = &scene.item(key.item)?.mesh_stack.as_ref()?.ops;
-    let kind = &ops.iter().find(|o| o.id == op)?.kind;
-    factory_slot(kind.type_id(), name)
-}
-
 impl Operandi {
     fn mesh_op_kind(&self, op: OpRef) -> Option<&OpKind> {
         let ops = &self.editor.scene.item(op.item)?.mesh_stack.as_ref()?.ops;

@@ -78,8 +78,10 @@ impl Operandi {
         Some(RowHaul {
             mark: match (cell_mark(scene, keys, selected), keys) {
                 // MSH-11: what a drag on its mesh operation changes it with.
-                (CellMark::Empty, [key]) => crate::items::mesh_op_drag::channel_slot(scene, key)
-                    .map_or(CellMark::Empty, CellMark::One),
+                (CellMark::Empty, [key]) => {
+                    operandi_core::meshop_drag_slots::channel_slot(scene, key)
+                        .map_or(CellMark::Empty, CellMark::One)
+                }
                 (mark, _) => mark,
             },
             own: keys.iter().any(|k| hauls.contains_key(k)),
