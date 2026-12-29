@@ -48,6 +48,7 @@ pub(crate) use uv_gpu::UPLOAD_BYTES;
 mod uv_layers;
 mod uv_partners;
 mod uv_patch;
+mod uv_pointer;
 
 use uv_partners::UvMark;
 
@@ -109,6 +110,11 @@ pub(super) struct UvView {
     /// Tint each island its own soft colour (Jason 2026-12-17: a view
     /// option, off by default).
     pub show_islands: bool,
+    /// Show Image (#2622). `None` until the button is used: the image then
+    /// shows while a paint tool is on (PNT-215).
+    pub show_image: Option<bool>,
+    /// The image whose file couldn't be read, so it isn't tried every frame.
+    pub(super) unread_image: Option<u64>,
     /// UVT-114 Checker (approved Operandi extra, 2026-11-16): off by
     /// default.
     pub show_checker: bool,
@@ -264,6 +270,8 @@ impl Default for UvView {
             show_overlap: false,
             show_distortion: false,
             show_islands: false,
+            show_image: None,
+            unread_image: None,
             show_checker: false,
             show_flipped: false,
             coverage: std::cell::Cell::new(None),
@@ -818,6 +826,7 @@ impl Operandi {
         let painter = ui.painter_at(r);
         self.paint_uv_view(&painter, view, r, &uv);
         self.uv_view_header(ui, r, &mut uv);
+        self.show_uv_pointer(ui, &response, r, &uv);
         self.uv_views.insert(view, uv);
         if strip > 0. {
             self.uv_editor_strip(ui, whole);
@@ -1080,6 +1089,7 @@ impl Operandi {
                 space.proxy = None;
             }
             self.hold_pointer();
+            self.twist_bevel_turn = None;
             Drag::Tool {
                 handle,
                 start: at,
@@ -1455,7 +1465,7 @@ impl Operandi {
     /// the values the tool had at the press (`base`).
     #[allow(clippy::too_many_arguments)]
     fn uv_drag_params(
-        &self,
+        &mut self,
         r: Rect,
         uv: &UvView,
         handle: Handle,
@@ -1475,6 +1485,15 @@ impl Operandi {
         if let Some(space) = out.uv.as_mut() {
             space.grid_snap = self.snapping.enabled.then_some(0.1);
         }
+        let turning = matches!(
+            (tool, handle),
+            (Tool::Rotate, _) | (Tool::Transform, Handle::Ring)
+        );
+        let swept = if turning {
+            self.swept_turn(a - centre, b - centre)
+        } else {
+            0.
+        };
         let turn = |out: &mut operandi_core::Parameters, degrees: f64| {
             let degrees = if step {
                 self.handle_preferences.round_to_snap_angle(degrees)
@@ -1485,13 +1504,6 @@ impl Operandi {
                 Tool::Rotate => out.delta.z = base.delta.z + degrees,
                 _ => out.rotation_delta.z = base.rotation_delta.z + degrees,
             }
-        };
-        let angle = || {
-            let (u, v) = (a - centre, b - centre);
-            if u.length() < 1e-12 || v.length() < 1e-12 {
-                return 0.;
-            }
-            v.y.atan2(v.x).to_degrees() - u.y.atan2(u.x).to_degrees()
         };
         let scale_by = |out: &mut operandi_core::Parameters, f: DVec2| {
             let f = f.max(DVec2::splat(1e-3));
@@ -1528,7 +1540,7 @@ impl Operandi {
             }
             (Tool::Move | Tool::Transform, Handle::MoveU) => out.delta.x = base.delta.x + offset.x,
             (Tool::Move | Tool::Transform, Handle::MoveV) => out.delta.y = base.delta.y + offset.y,
-            (Tool::Rotate, _) | (Tool::Transform, Handle::Ring) => turn(&mut out, angle()),
+            (Tool::Rotate, _) | (Tool::Transform, Handle::Ring) => turn(&mut out, swept),
             (Tool::Scale | Tool::Transform, Handle::ScaleU) => {
                 scale_by(&mut out, DVec2::new(ratio(0), 1.))
             }
@@ -1930,7 +1942,9 @@ impl Operandi {
             self.paint_uv_checker(painter, r, uv);
         }
         // PNT-215: the paint target's image, flat behind the UV map.
-        self.paint_uv_backdrop(painter, tile);
+        if self.uv_shows_image(uv) {
+            self.paint_uv_backdrop(painter, tile);
+        }
         // Grid every 0.1 over the tile (spec §4 Grid, extent 0-1).
         let grid = Stroke::new(1.0_f32, palette::grid().gamma_multiply(0.35));
         for k in 0..=10 {
@@ -2424,6 +2438,7 @@ impl Operandi {
                 if let Some(edit) = pick {
                     self.run(Command::UvMap(edit));
                 }
+                self.uv_show_image_button(ui, uv);
                 crate::theme::lit::toggle(ui, &mut uv.show_overlap, "Overlap")
                     .on_hover_text("Tint polygons whose UVs overlap another's red");
                 crate::theme::lit::toggle(ui, &mut uv.show_islands, "Islands")

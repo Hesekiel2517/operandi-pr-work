@@ -913,7 +913,7 @@ fn tag_chunk(ch: &Chunk<'_>, r: &mut Reader<'_>, layer: &mut Layer, tags: &[Stri
     while !r.done() {
         let f = r.vx()?;
         let label = tags
-            .get(r.u16()? as usize)
+            .get(r.vx()? as usize)
             .ok_or_else(|| {
                 Error::new(
                     "invalid_tag_reference",

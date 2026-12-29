@@ -133,6 +133,8 @@ impl Operandi {
     /// are on and stopping those of kits that went off; the kits in
     /// `restart` start again (a new version, `operandi.kit.reload`).
     fn reload_kits_restarting(&mut self, restart: &[String]) -> Vec<String> {
+        #[cfg(test)]
+        crate::render_kit_tests::check_turn();
         let paths = self.environment.paths();
         operandi_core::kits::kit_hydra::set_library_folders(
             crate::kits::kit_library_preferences::load_folders(paths),
@@ -219,12 +221,13 @@ impl Operandi {
             kit_jobs::push(kit_jobs::start_job(&id, &m.kit.name, &dir, &py_dir));
             if !m.meshops.is_empty() {
                 kit_jobs::install_meshop_runner();
-                problems.extend(operandi_core::kit_meshop::register_kit_ops(
-                    &id,
-                    &m.kit.name,
-                    &m.meshops,
-                ));
             }
+            // Also without any: an updated kit may have dropped its last one.
+            problems.extend(operandi_core::kit_meshop::register_kit_ops(
+                &id,
+                &m.kit.name,
+                &m.meshops,
+            ));
             self.kit_pythons.running.insert(
                 id,
                 RunningKit {

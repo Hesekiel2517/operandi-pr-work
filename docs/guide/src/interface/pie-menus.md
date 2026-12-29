@@ -53,7 +53,7 @@ A pie can never hold itself, not even through one of its sub-pies.
 | Modeling (Extrude, Bevel, Edge Extend, Edge Knife, Loop Slice, Smooth Shift, Smooth, Soft Drag) | none |
 | Panels (pops out the Graph Editor, Items, Properties, Timeline or Toolbox) | **Control+3** |
 | Background Mesh Display (how this view draws the meshes that aren't active) | **Control+6** |
-| Layouts (your starred layouts) | **Control+` (backtick)** |
+| Layouts (your starred layouts) | **Control+Alt+` (backtick)** |
 | Shading (a second shading pie, with Toggle Verts) | none |
 | Viewport (a second view pie, with Maximize) | none |
 | Viewports (pops out Tools, Items, Info & Stats, the Graph Editor or the UV Editor) | none |
@@ -83,7 +83,8 @@ them all (up to eight).
   active tool. Pick a slot to change the brush's tip. The rest of the
   time **B** is Bevel, as always.
 - In the **Animate** layout, **Alt+Space** opens the **Animate** pie
-  instead of the Windows pie.
+  instead of the Windows pie. To switch to another layout from there, pick
+  **Layouts** at the lower left, then the layout you want.
 
 ### The Viewport Toggles pie
 
@@ -105,8 +106,11 @@ edges behind them),
 **Quality** (Lux with reflections, ambient occlusion and shadows on), **Materials** (turns image, normal and bump
 maps on or off together), **Performance** (Lux with only basic lighting, for
 speed), **Random** (a different colour per item), **VMap** and
-**Matcap**. Each one restyles selected and unselected meshes alike. A preset changes only how things draw. The view's lighting setup, background, direction,
-and perspective or orthographic stay as they are.
+**Matcap**. Each one restyles selected and unselected meshes alike, except
+**Quality** and **Performance**: they draw the unselected ones in **Wireframe**.
+Settings you've changed in **Viewport Properties** stay when you switch, and
+the rest follow the preset ([more](viewport-shading.md)). The view's direction
+and perspective or orthographic never change.
 
 ### Putting your own viewport preset on a pie
 

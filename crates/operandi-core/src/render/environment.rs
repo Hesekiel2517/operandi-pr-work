@@ -1251,13 +1251,15 @@ pub fn environment_starting_locator(
     source: &crate::shader_tree::TextureSource,
 ) -> crate::texture_locator::TextureLocator {
     use crate::shader_tree::{Projection, TextureSource};
-    match source {
+    // How the reference places a picture around a scene isn't measured.
+    let locator = match source {
         TextureSource::ImageMap { .. } => crate::texture_locator::TextureLocator {
             axis: 1,
             ..crate::texture_locator::TextureLocator::new(Projection::Spherical)
         },
         _ => crate::texture_locator::TextureLocator::new(Projection::Solid),
-    }
+    };
+    locator.placed_as_before()
 }
 
 /// Locator-frame directions into the picture's frame (+Y the pole) for

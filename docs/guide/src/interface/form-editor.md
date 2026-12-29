@@ -35,7 +35,8 @@ The window has a bar along the top and three columns under it.
   selected, at the end of the form.
   - **+ Button…** (**+ Menu Item…** in a menu): type a command line and
     press **Enter**, or pick one you ran recently. The new button is
-    selected, so the next one goes beside it.
+    selected, so the next one goes beside it. The box grows to show a
+    long command.
   - **+ Row** (toolbox tabs): an empty row of buttons side by side. It is
     selected, so **+ Button…** fills it. Every row also keeps a **+** at
     its end, however many buttons it holds, and you can drop a button
@@ -58,7 +59,8 @@ For a button:
   on the button's command, ready for you to press the keys; the Input Map
   warns if another command already uses them. **Shows Key Of** doesn't
   set a key: it names another command whose key the button shows
-  instead of its own.
+  instead of its own. The **Command** box grows to show a long command
+  whole; **Enter** sets it and **Esc** keeps the old one.
 - **Look** (not in menus): **Width**, **Toggle** and **Pop-up**.
 - **When It Shows**: the **Level** it shows from (Basic, Standard or
   Advanced). A section title, a row and a button stack can also show only
@@ -133,13 +135,16 @@ side; narrow, the buttons become icons. When it is too short for all its
 tools, scroll. Each toolbox opens at the size you left it, also after you
 restart. Press **Esc** while dragging to go back to the size it had.
 
-**Ctrl+`** opens the toolbox's own Dynamic Toolbox the same way, and it
-stays until you close it. For a quick visit, hold **Space** instead: the
-toolbox opens beside the pointer after a moment and closes when you let go.
+The toolbox comes with a Dynamic Toolbox of its own. Hold **Space** and it
+opens beside the pointer after a moment; it closes when you let go.
 Click a tool while you hold Space to start it. Click the circle at the top
 right before you let go to keep the toolbox open. If you turn off **Key
 Toggles** (**Edit > Preferences… > Input > Keys**), holding Space does
 nothing extra.
+
+To open it with a key of its own, so it stays until you close it, give
+`operandi.panel.popover panel:form.toolbox.dynamic` a key in **Edit > Input
+Map…**.
 
 You can edit that one here too.
 
@@ -198,7 +203,7 @@ workbench.
 
 You don't need the Form Editor to change a Dynamic Toolbox:
 
-1. Open it (**Ctrl+`**) and click the pencil at the left of its title
+1. Open it (hold **Space**) and click the pencil at the left of its title
    bar (**Edit Toolbox**). It pins itself and lists the tools for the
    selection mode you are in.
 2. Click **Pick to Add**, then click any tool in the toolbox, a menu entry

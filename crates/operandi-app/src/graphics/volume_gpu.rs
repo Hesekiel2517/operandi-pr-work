@@ -195,6 +195,10 @@ struct Volume {
   rest_dims: vec4<f32>,
   // The field's cells per axis; w how much it squeezes (empty jumps).
   field: vec4<f32>,
+  // Flame Core: (colour, 1 when on) and the temperature values it fades
+  // in between (from, to; the file's whole hot range, not Temp Min/Max).
+  core: vec4<f32>,
+  core_range: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> cam: Camera;
 @group(0) @binding(1) var<uniform> vol: Volume;
@@ -476,7 +480,11 @@ fn scene_distance(pixel: vec2<i32>, dir: vec3<f32>) -> f32 {
         let bb = textureSampleLevel(ramp, smooth_sampler, vec2<f32>(k, 0.5), 0.0).rgb;
         let flat_flame = vec3<f32>(1.0, 0.45, 0.12);
         // Squared falloff keeps the core hot and the fringes dim.
-        let fire = mix(flat_flame, bb, vol.fire.w) * k * k;
+        var tint = mix(flat_flame, bb, vol.fire.w);
+        if (vol.core.w > 0.0) {
+          tint = mix(tint, vol.core.rgb, smoothstep(vol.core_range.x, vol.core_range.y, s.y));
+        }
+        let fire = tint * k * k;
         acc = acc + trans * fire * vol.fire.x * step_vox;
       }
     }
@@ -633,6 +641,16 @@ fn uniform(
                 f.shrink.clamp(0.0, 1.0),
             ],
             None => vec![1.0, 1.0, 1.0, 1.0],
+        },
+        vec![
+            v.core_color[0] as f32,
+            v.core_color[1] as f32,
+            v.core_color[2] as f32,
+            if v.core > 0.0 { 1.0 } else { 0.0 },
+        ],
+        {
+            let [from, to] = v.core_range([t_lo, t_hi]);
+            vec![from, to, 0.0, 0.0]
         },
     ]
     .concat();
@@ -1263,7 +1281,7 @@ mod tests {
             compilation_options: Default::default(),
             cache: None,
         });
-        let mut uniform = [0.0f32; 76];
+        let mut uniform = [0.0f32; 84];
         uniform[36..39].copy_from_slice(&[1.0, 1.0, 1.0]); // atlas
         uniform[68..71].copy_from_slice(&[24.0, 8.0, 8.0]); // rest_dims
         let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {

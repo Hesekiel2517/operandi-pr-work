@@ -185,6 +185,29 @@ impl Editor {
         self.finish_transform_step(true, editable_in_fields)
     }
 
+    /// #2721: a press that starts a fresh drag with new falloff weights
+    /// (Soft Drag's circle, the Element falloff's pick) leaves the drags
+    /// before it alone: moving the falloff no longer reweights the last one.
+    /// A drag that moved nothing is put back to its start.
+    pub fn forget_transform_step(&mut self) {
+        self.session.last_transform_step = None;
+        if let Some(live) = self.session.live.as_mut()
+            && live.tool.transforms_items()
+            && live.applied
+            && live.preview_error.is_none()
+            && live.base == self.scene
+        {
+            live.params.delta = if live.tool == Tool::Scale {
+                glam::DVec3::ONE
+            } else {
+                glam::DVec3::ZERO
+            };
+            live.params.rotation_delta = glam::DVec3::ZERO;
+            live.params.scale_delta = glam::DVec3::ONE;
+            live.applied = false;
+        }
+    }
+
     /// HM-04: the live tool's values with the previous drag's amounts
     /// applied again from where the tool is now, for a middle-drag or
     /// middle-click. The caller previews them.
@@ -244,7 +267,7 @@ impl Editor {
         let item = self
             .scene
             .active()
-            .filter(|i| i.is_mesh() && self.scene.shows(i))
+            .filter(|i| i.is_mesh() && self.scene.shows_to_edit(i))
             .ok_or("Select a visible mesh to copy polygons from")?;
         let mesh = &item.mesh;
         // #799: loose points (a point cloud's) are copied on their own.

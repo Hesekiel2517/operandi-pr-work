@@ -42,10 +42,10 @@ impl Editor {
                 if next >= u64::MAX - 1 || self.scene.items.len() >= crate::MAX_SCENE_ITEMS {
                     return Err("Scene item/identity budget exhausted".into());
                 }
-                // Item list New: the selected item's parent (NM08),
-                // just above it in the list (the tester, 2026-11-27).
+                // Item list New: the parent of the item picked first (NM08,
+                // NI-11), just above it in the list (the tester, 2026-11-27).
                 let beside = match cmd {
-                    Command::NewMeshBeside => self.scene.selection.item,
+                    Command::NewMeshBeside => self.scene.picked_items().first().copied(),
                     _ => None,
                 };
                 let parent = beside
@@ -194,6 +194,9 @@ impl Editor {
             AddItemKind::Volume => {
                 self.scene.add_volume(Default::default())?;
             }
+            AddItemKind::SectionCut => {
+                self.scene.add_section_cut()?;
+            }
             AddItemKind::Splats => {
                 self.scene.add_splats(Default::default())?;
             }
@@ -213,6 +216,19 @@ impl Editor {
             }
             AddItemKind::PushApart => {
                 self.scene.add_push_apart()?;
+            }
+            AddItemKind::ArrayGenerator => {
+                self.scene
+                    .add_generator(crate::duplication::generator::GeneratorKind::Array)?;
+            }
+            AddItemKind::PointTransform => {
+                use crate::duplication::point_op::{OpKind, TransformOp};
+                self.scene
+                    .add_point_op(OpKind::Transform(TransformOp::default()))?;
+            }
+            AddItemKind::PointShade => {
+                use crate::duplication::point_op::{OpKind, ShadeOp};
+                self.scene.add_point_op(OpKind::Shade(ShadeOp::default()))?;
             }
             AddItemKind::StitchGenerator => {
                 self.scene.add_stitches()?;
@@ -236,12 +252,16 @@ impl Editor {
             AddItemKind::Locator => "New Locator",
             AddItemKind::Environment => "New Environment",
             AddItemKind::Volume => "New VDB Volume",
+            AddItemKind::SectionCut => "New Section Cut",
             AddItemKind::Splats => "New Gaussian Splats",
             AddItemKind::Muscle => "Add Muscle",
             AddItemKind::Replicator => "New Instancer",
             AddItemKind::SurfaceGenerator => "New Surface Generator",
             AddItemKind::CurveGenerator => "New Curve Generator",
             AddItemKind::PushApart => "New Push Apart",
+            AddItemKind::ArrayGenerator => "New Array Generator",
+            AddItemKind::PointTransform => "New Point Transform",
+            AddItemKind::PointShade => "New Point Shade",
             AddItemKind::StitchGenerator => "New Stitch Generator",
         })
     }
@@ -318,6 +338,11 @@ impl Editor {
                 next = self.scene.next_id;
                 self.next_item_id = next;
                 label
+            }
+            Command::EditSectionCut { item, cut } => {
+                self.scene.refuse_locked(&[item])?;
+                self.scene.set_section_cut(item, *cut)?;
+                "Section Cut"
             }
             Command::EditSplats { item, splats } => {
                 self.scene.refuse_locked(&[item])?;
@@ -595,6 +620,7 @@ impl Editor {
             }
             Command::LoadPhotometry { item, path } => {
                 let file = crate::photometry::Photometry::load(std::path::Path::new(&path))?;
+                crate::photometry::note_load(&path);
                 let target = self
                     .scene
                     .item_mut(item)

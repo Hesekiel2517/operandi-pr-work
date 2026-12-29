@@ -328,7 +328,7 @@ impl ActionContext {
             // parent or a fixed point (`item_pivots.rs`).
             return crate::item_pivots::handle_frame(self, scene, None);
         }
-        if !scene.shows(item) || scene.world_matrix(item.id)? != glam::DMat4::IDENTITY {
+        if !scene.shows_to_edit(item) || scene.world_matrix(item.id)? != glam::DMat4::IDENTITY {
             return Err(
                 "Component action centers require a visible identity world transform".into(),
             );

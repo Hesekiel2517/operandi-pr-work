@@ -188,6 +188,25 @@ const SIGHT: &[Sight] = &[
         anchor: ("crates/operandi-core/src/anim/anim_commands.rs", "\"playing\""),
     },
     Sight {
+        state: "Current actor, its active action and pose",
+        read: "operandi.actor.query",
+        hear: &[],
+        change: "operandi.action.activate",
+        gap: "No event. The actor itself is picked with operandi.actor.current.",
+        anchor: ("crates/operandi-core/src/anim/actors/mod.rs", "pub struct Actors"),
+    },
+    Sight {
+        state: "The timeline's sound",
+        read: "operandi.audio.query",
+        hear: &[],
+        change: "operandi.audio.settings",
+        gap: "No event. Whether its waveform shows can be set (operandi.anim.waveform) but not read.",
+        anchor: (
+            "crates/operandi-core/src/anim/timeline_audio.rs",
+            "pub struct TimelineAudio {",
+        ),
+    },
+    Sight {
         state: "Selected channels and keys",
         read: "operandi.anim.query",
         hear: &["channel_selection_changed"],
@@ -274,6 +293,14 @@ const SIGHT: &[Sight] = &[
         change: "render_settings_set()",
         gap: "No event.",
         anchor: ("crates/operandi-mcp/src/bridge.rs", "\"render_settings_get\""),
+    },
+    Sight {
+        state: "Shot list, with each shot's passes and actions",
+        read: "operandi.shot.exportCsv",
+        hear: &[],
+        change: "operandi.shot.set",
+        gap: "No event. The list is read as a CSV file; the entered shot can't be read.",
+        anchor: ("crates/operandi-core/src/shots/shot_list.rs", "pub struct Shots {"),
     },
     Sight {
         state: "Render in progress and finished",

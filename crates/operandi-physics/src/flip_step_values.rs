@@ -33,6 +33,11 @@ impl<'a> StepValues<'a> {
         StepValues { at, values, given }
     }
 
+    /// Whether some particle has `name` (or particles made later get it).
+    pub(crate) fn has(&self, name: &str) -> bool {
+        self.values.get(name).is_some() || self.given.iter().any(|(n, _)| n == name)
+    }
+
     /// What a particle made during the frame has.
     fn fresh(&self, name: &str) -> f32 {
         (self.given.iter())

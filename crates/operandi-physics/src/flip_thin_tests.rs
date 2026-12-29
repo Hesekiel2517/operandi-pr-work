@@ -4,7 +4,7 @@
 use crate::flip::{FlipDesc, FlipFrame};
 use crate::flip_tests::{BLOCK, DX, block_fill, fastest, liquid, run, scene, tank};
 use crate::setup::{BodyId, BodyKind, ColliderShape, KinematicTrack, Pose, SimSetup, Vec3};
-use crate::test_scenes::{body, collider};
+use crate::test_scenes::{body, both_solvers, collider};
 
 /// Frames for a splash to come to rest, near enough.
 const SETTLED: i32 = 60;
@@ -268,6 +268,105 @@ fn a_rocking_ground_keeps_the_liquid_on_it() {
             .filter(|p| p[1] < at[1] + slope * (p[0] - at[0]) - PAST)
             .count();
         assert_eq!(through, 0, "frame {frame}");
+    }
+}
+
+/// Points around each ring of [`cup`].
+const CUP_SIDES: usize = 32;
+/// The cup's outer radius, its height and how thick it is, metres: half
+/// a voxel.
+const CUP: [f32; 3] = [0.3, 0.5, 0.5 * DX];
+const CUP_AT: Vec3 = [0.0, 0.5, 0.0];
+
+/// A round cup, a closed mesh with thickness; its origin is the middle of
+/// its underside, away from its centre of mass.
+fn cup() -> ColliderShape {
+    let [r, h, wall] = CUP;
+    let ring = |radius: f32, y: f32| {
+        (0..CUP_SIDES).map(move |s| {
+            let (sin, cos) = (std::f32::consts::TAU * s as f32 / CUP_SIDES as f32).sin_cos();
+            [radius * cos, y, radius * sin]
+        })
+    };
+    // Up the outside, over the rim and down the inside.
+    let mut points: Vec<Vec3> = [(r, 0.0), (r, h), (r - wall, h), (r - wall, wall)]
+        .into_iter()
+        .flat_map(|(radius, y)| ring(radius, y))
+        .collect();
+    let under = points.len() as u32;
+    points.extend([[0.0; 3], [0.0, wall, 0.0]]);
+    let at = |ring: usize, s: usize| (ring * CUP_SIDES + s % CUP_SIDES) as u32;
+    let mut triangles = Vec::new();
+    for s in 0..CUP_SIDES {
+        for ring in 0..3 {
+            let (a, b) = (at(ring, s), at(ring, s + 1));
+            let (c, d) = (at(ring + 1, s + 1), at(ring + 1, s));
+            triangles.extend([[a, c, b], [a, d, c]]);
+        }
+        triangles.push([under, at(0, s), at(0, s + 1)]);
+        triangles.push([under + 1, at(3, s + 1), at(3, s)]);
+    }
+    ColliderShape::TriMesh { points, triangles }
+}
+
+/// Water in [`cup`], which turns about its origin to `degrees` over ten
+/// frames: none of it is ever under the cup or outside its lower half,
+/// where it can't get over the rim.
+fn a_cup_holds(degrees: f32) {
+    const END: i32 = 12;
+    let [r, h, wall] = CUP;
+    // Within the ring's flat sides.
+    let half = 0.65 * (r - wall);
+    let mut desc = FlipDesc::new(tank().id, [-1.2, -0.7, -1.2], [1.2, 1.7, 1.2], DX);
+    desc.fills.push(block_fill(
+        [-half, CUP_AT[1] + wall + 0.01, -half],
+        [half, CUP_AT[1] + 0.7 * h, half],
+    ));
+    desc.reseed = true;
+    desc.keep_sheets = true;
+    let mut setup = scene(desc, END);
+    setup.bodies.push(body(BLOCK, BodyKind::Kinematic, CUP_AT));
+    setup.colliders.push(collider(BodyId(BLOCK), cup()));
+    let turn = |frame: i32| degrees.to_radians() * ((frame - 1) as f32 / 10.0).min(1.0);
+    setup.kinematic_tracks.push(KinematicTrack {
+        body: BodyId(BLOCK),
+        first_frame: 1,
+        poses: (1..=END)
+            .map(|frame| Pose {
+                rotation: [
+                    (0.5 * turn(frame)).sin(),
+                    0.0,
+                    0.0,
+                    (0.5 * turn(frame)).cos(),
+                ],
+                ..Pose::at(CUP_AT)
+            })
+            .collect(),
+    });
+    let sim = run(setup, END);
+    let start = liquid(&sim, 1).len();
+    for frame in 1..=END {
+        let (sin, cos) = turn(frame).sin_cos();
+        let f = liquid(&sim, frame);
+        let out = (f.positions.iter())
+            .filter(|p| {
+                let (y, z) = (p[1] - CUP_AT[1], p[2]);
+                let (up, side) = (y * cos + z * sin, z * cos - y * sin);
+                up < -PAST || (up < 0.5 * h && p[0].hypot(side) > r + PAST)
+            })
+            .count();
+        assert_eq!(out, 0, "{degrees} degrees, frame {frame}");
+    }
+    assert!(liquid(&sim, END).len() as f32 > 0.95 * start as f32);
+}
+
+both_solvers! {
+    fn a_still_cup_thinner_than_a_voxel_holds_water() {
+        a_cup_holds(0.0);
+    }
+
+    fn a_tipping_cup_thinner_than_a_voxel_holds_water() {
+        a_cup_holds(-122.0);
     }
 }
 
