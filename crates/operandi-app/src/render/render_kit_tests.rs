@@ -75,6 +75,7 @@ fn stand_in(dir: &Path) -> KitRenderer {
         label: "Stand-in".into(),
         outputs: vec!["combined".into(), "depth".into()],
         command: None,
+        ignores: Vec::new(),
         reads_snapshot: true,
         helper: Some(helper),
         timeout: Duration::from_secs(60),

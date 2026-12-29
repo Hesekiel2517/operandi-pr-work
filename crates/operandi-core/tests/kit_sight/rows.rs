@@ -300,9 +300,9 @@ const SIGHT: &[Sight] = &[
     Sight {
         state: "Render settings",
         read: "render_settings_get()",
-        hear: &[],
+        hear: &["render_settings_changed"],
         change: "render_settings_set()",
-        gap: "No event.",
+        gap: "",
         anchor: ("crates/operandi-mcp/src/bridge.rs", "\"render_settings_get\""),
     },
     Sight {

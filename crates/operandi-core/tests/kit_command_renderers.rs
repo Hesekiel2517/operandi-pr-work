@@ -52,7 +52,9 @@ fn a_command_stands_in_for_the_helper() {
     assert!(r.runnable() && !r.reads_snapshot);
     assert_eq!(r.settings.len(), 1);
     assert_eq!(r.settings[0].default, SettingValue::Int(3));
-    assert!(renderer("reads", "").reads_snapshot);
+    let plain = renderer("reads", "");
+    assert!(plain.reads_snapshot && !plain.ignores("samples"));
+    assert!(renderer("ignores", "ignores = [\"samples\"]\n").ignores("samples"));
 }
 
 #[test]
@@ -82,6 +84,10 @@ fn a_manifest_that_cant_render_says_why() {
     says(
         refused(&KIT.replace("[\"job\"]", "[]"), RENDERER),
         "needs \"job\" in its args",
+    );
+    says(
+        refused(KIT, &format!("{RENDERER}ignores = [\"weather\"]\n")),
+        "ignores can't hold \"weather\"; it takes samples",
     );
     let setting =
         "[[renderer.setting]]\nkey = \"a\"\nlabel = \"A\"\ntype = \"bool\"\ndefault = true\n";

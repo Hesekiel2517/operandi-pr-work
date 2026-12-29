@@ -78,6 +78,8 @@ pub struct KitRenderer {
     /// The kit's command that renders a frame, for a renderer that has no
     /// helper program (kit_render_job.rs).
     pub command: Option<String>,
+    /// Shared rows of the Render item it doesn't use ([`IGNORABLE_ROWS`]).
+    pub ignores: Vec<String>,
     /// Each frame's render snapshot is written for it (`snapshot = "none"`
     /// says no).
     pub reads_snapshot: bool,
@@ -97,7 +99,15 @@ pub struct KitRenderer {
     pub renderer_displacement: bool,
 }
 
+/// The Render item's rows a renderer may say it doesn't use (`ignores`).
+pub const IGNORABLE_ROWS: &[&str] = &["samples"];
+
 impl KitRenderer {
+    /// Whether it says it doesn't use the Render item's `row`.
+    pub fn ignores(&self, row: &str) -> bool {
+        self.ignores.iter().any(|r| r == row)
+    }
+
     /// What the Renderer choice shows.
     pub fn choice_label(&self) -> String {
         if self.runnable() {
@@ -292,6 +302,7 @@ pub fn load(kits: &[FoundKit], state: &KitState, cache_root: &Path) -> LoadRepor
                 label: decl.label.clone(),
                 outputs: decl.output_names(),
                 command: decl.command.clone(),
+                ignores: decl.ignores.clone(),
                 reads_snapshot: decl.snapshot != "none",
                 helper,
                 timeout: Duration::from_secs(decl.timeout_seconds),
@@ -354,6 +365,9 @@ struct Listed {
     settings: Vec<serde_json::Value>,
     #[serde(default)]
     outputs: Vec<String>,
+    /// Words this Operandi doesn't know do nothing.
+    #[serde(default)]
+    ignores: Vec<String>,
 }
 fn listed_supported() -> bool {
     true
@@ -501,6 +515,11 @@ fn parse_list(declared: &KitRenderer, text: &str) -> Result<Vec<KitRenderer>> {
                     .unwrap_or_else(|| "its helper says it isn't supported here".into())
             }),
             outputs,
+            ignores: if l.ignores.is_empty() {
+                declared.ignores.clone()
+            } else {
+                l.ignores
+            },
             ..declared.clone()
         });
     }

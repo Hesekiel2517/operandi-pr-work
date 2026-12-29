@@ -1630,14 +1630,17 @@ impl Operandi {
                 "—".into()
             };
             render.push(("Estimated Remaining".into(), remaining));
-            render.push((
-                "Samples".into(),
-                format!(
-                    "{} of {}",
-                    p.samples_done,
-                    p.samples_total.max(job.samples_total)
-                ),
-            ));
+            // None when the renderer doesn't use the Render item's samples.
+            if job.samples_total > 0 {
+                render.push((
+                    "Samples".into(),
+                    format!(
+                        "{} of {}",
+                        p.samples_done,
+                        p.samples_total.max(job.samples_total)
+                    ),
+                ));
+            }
             if let Some(pic) = &self.render.picture {
                 picture.push((
                     "Resolution".into(),
@@ -1672,7 +1675,9 @@ impl Operandi {
                     if s.finished_early {
                         samples.push_str(" (finished early)");
                     }
-                    render.push(("Samples".into(), samples));
+                    if s.samples_total > 0 {
+                        render.push(("Samples".into(), samples));
+                    }
                     picture.push(("Camera".into(), s.camera.clone()));
                     picture.push((
                         "Polygons (after subdivision)".into(),
