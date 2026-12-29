@@ -99,6 +99,8 @@ mod element_handle;
 pub(crate) mod falloff_screen_view;
 pub(crate) mod falloff_view;
 #[cfg(test)]
+mod fill_between_click_tests;
+#[cfg(test)]
 pub(crate) mod handle_tracking_tests;
 #[cfg(test)]
 mod instancer_move_tests;
