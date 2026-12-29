@@ -51,3 +51,8 @@ kit lives in `examples/kits/snapshot_preview`.
 13. Still with **Dots**, render a range of a few frames of a moving mesh and
     drag another mesh meanwhile. The files follow the animation, and none
     shows the drag.
+14. Still with **Dots**, open the Preview (F8). It shows dots. Orbit the
+    view, drag the mesh and change **Dot Size**: the dots follow each time
+    and the status goes back to finished. Pause, change **Dot Size**, and
+    nothing moves until you resume. Turn the kit off: the Preview says why
+    it stopped.

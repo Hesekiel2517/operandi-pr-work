@@ -25,7 +25,7 @@ use super::kit_render::{
     CANCEL_FILE, FrameRun, HELPER_PROTOCOL, HelperLine, KitRenderer, parse_line, setting_value,
 };
 use super::render_snapshot::{Camera, RenderSection};
-use crate::render_settings::SettingValue;
+use crate::render_settings::{RenderSettings, SettingValue};
 use crate::{Result, Scene};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -81,6 +81,19 @@ impl FrozenScene {
         Self { id }
     }
 
+    /// One with nothing in it yet, for a live session to [`Self::replace`].
+    pub fn empty() -> Self {
+        Self::new(&Scene::default(), None, None)
+    }
+
+    /// Keeps `scene` in place of what was kept.
+    pub fn replace(&self, scene: Scene) {
+        FROZEN
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(self.id.clone(), Arc::new(scene));
+    }
+
     pub fn id(&self) -> &str {
         &self.id
     }
@@ -120,19 +133,21 @@ impl FrameScene {
         camera: Option<u64>,
         only: Option<&BTreeSet<u64>>,
     ) -> Self {
-        let settings = renderer
-            .settings
-            .iter()
-            .map(|s| {
-                let value = setting_value(&scene.render, &renderer.id, s);
-                (s.key.clone(), value)
-            })
-            .collect();
         Self {
             frozen: FrozenScene::new(scene, camera, only),
-            settings,
+            settings: all_settings(renderer, &scene.render),
         }
     }
+}
+
+/// Every setting `renderer` declares, changed in `render` or not.
+pub(super) fn all_settings(
+    renderer: &KitRenderer,
+    render: &RenderSettings,
+) -> BTreeMap<String, SettingValue> {
+    let value = |s| setting_value(render, &renderer.id, s);
+    let settings = renderer.settings.iter();
+    settings.map(|s| (s.key.clone(), value(s))).collect()
 }
 
 /// job.json.
@@ -202,12 +217,12 @@ pub fn fail(folder: &Path, why: &str) {
 }
 
 /// How the kit ended a frame.
-enum End {
+pub(super) enum End {
     Done,
     Failed(String),
 }
 
-fn end_line(line: &str) -> Option<End> {
+pub(super) fn end_line(line: &str) -> Option<End> {
     let (key, rest) = line.split_once(':')?;
     match key.trim() {
         "done" => Some(End::Done),

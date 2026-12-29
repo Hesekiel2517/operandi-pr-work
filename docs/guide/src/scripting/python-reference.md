@@ -440,9 +440,17 @@ Runs fn() on Operandi's turn, as its own undo step named label. Any thread may p
 
 One frame Operandi asks a kit's renderer for ([[renderer]] with command). Reads the job folder the command was given; everything but scene_snapshot() may be called from any thread.
 
+### `operandi.LiveSession`
+
+A live picture a kit's renderer draws ([[renderer]] with live_command): the Preview window's. Reads the session folder the command was given. Use one from one thread of yours.
+
 ### `operandi.render_job(folder)`
 
 The frame a kit's render command was asked for: its job argument.
+
+### `operandi.live_session(folder)`
+
+The live picture a kit's live command was asked for: its session argument.
 
 ### `operandi.every(seconds, fn, label="Kit", kit=None)`
 

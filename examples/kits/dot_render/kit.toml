@@ -3,7 +3,8 @@
 # (docs/guide/src/kits/renderers.md, "Render with a command").
 #   operandi.kit.install path:{examples/kits/dot_render}
 #   operandi.kit.enable id:dot_render
-# Then pick Dots as the Render item's Renderer and press F9.
+# Then pick Dots as the Render item's Renderer and press F9, or open the
+# Preview window (F8).
 
 [kit]
 id = "dot_render"
@@ -23,10 +24,17 @@ label = "Render Frame"
 description = "Renders the frame Operandi asks for (F9 and Render Range run it)."
 args = ["job"]
 
+[[python.command]]
+name = "drawLive"
+label = "Draw Live"
+description = "Draws the Preview window until it closes (the Preview runs it)."
+args = ["session"]
+
 [[renderer]]
 name = "dots"
 label = "Dots"
 command = "renderFrame"
+live_command = "drawLive"
 # It reads the scene with job.scene_snapshot(), so Operandi needn't write
 # the render snapshot's files.
 snapshot = "none"

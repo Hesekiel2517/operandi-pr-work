@@ -78,6 +78,9 @@ pub struct KitRenderer {
     /// The kit's command that renders a frame, for a renderer that has no
     /// helper program (kit_render_job.rs).
     pub command: Option<String>,
+    /// The kit's command that draws a live view, for a renderer without a
+    /// helper (kit_live_command.rs). `live` is on with it.
+    pub live_command: Option<String>,
     /// Each frame's render snapshot is written for it (`snapshot = "none"`
     /// says no).
     pub reads_snapshot: bool,
@@ -292,6 +295,7 @@ pub fn load(kits: &[FoundKit], state: &KitState, cache_root: &Path) -> LoadRepor
                 label: decl.label.clone(),
                 outputs: decl.output_names(),
                 command: decl.command.clone(),
+                live_command: decl.live_command.clone(),
                 reads_snapshot: decl.snapshot != "none",
                 helper,
                 timeout: Duration::from_secs(decl.timeout_seconds),
@@ -302,7 +306,7 @@ pub fn load(kits: &[FoundKit], state: &KitState, cache_root: &Path) -> LoadRepor
                 } else {
                     Vec::new()
                 },
-                live: decl.live,
+                live: decl.live || decl.live_command.is_some(),
                 renderer_displacement: false,
             };
             if !decl.discover || declared.helper.is_none() {
