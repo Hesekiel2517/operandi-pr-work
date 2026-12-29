@@ -31,7 +31,8 @@ Material Group drawn as boxes and wires that can be edited.
   `Gesture::Start`, then `Continue`, and `CancelGraphDrag` on Escape
   (`../editor/graph_drag.rs`). `graph_layer_wires.rs` has the edits that
   change its shape: wires (and what may connect), new and deleted nodes,
-  places. `graph_layer_commands.rs` is the same for scripts
+  places, and `graph_layer_check.rs` says what a wire may do without
+  changing anything. `graph_layer_commands.rs` is the same for scripts
   (`operandi.graph.set level:mtlx:<id>`) and answers `canConnect`.
   `graph_layer_groups.rs` has the ones that make, change and open groups,
   which are MaterialX node graphs.

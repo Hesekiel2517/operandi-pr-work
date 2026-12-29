@@ -164,6 +164,12 @@ fn sticking_particles_ride_the_body_they_land_on() {
                 &format!("operandi.physics.set item:{item} attr:{set}"),
             );
         }
+        // Frictionless particles too: friction and rolling resistance
+        // would carry loose ones along as well.
+        ok(
+            &mut e,
+            &format!("operandi.physics.particles.set item:{s} attr:friction value:0"),
+        );
         if stick {
             ok(
                 &mut e,

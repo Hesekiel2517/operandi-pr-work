@@ -9,8 +9,10 @@
 //! the same list within `radius` metres, which is how a value spreads,
 //! and what a field holds where the element is: `density(Smoke)`,
 //! `temperature(Smoke)`, `fuel(Smoke)`, `flowx(Smoke)`, `flowy(Smoke)`,
-//! `flowz(Smoke)` from a smoke domain, and `dist(Item)`, the distance to
-//! a body's surface (below 0 inside it)).
+//! `flowz(Smoke)` from a smoke domain, `dist(Item)`, the distance to
+//! a body's surface (below 0 inside it), and from a liquid
+//! `depth(Liquid)`, how deep under its surface (below 0 above it), and
+//! `flowx(Liquid)`, ... (liquid_field.rs)).
 //!
 //! The language is Operandi's own and *provisional* (PHYS-Q30).
 
@@ -66,6 +68,8 @@ pub enum FieldRead {
     Flow(usize),
     /// The distance to a body's surface, metres; below 0 inside.
     Distance,
+    /// How deep under a liquid's surface, metres; below 0 above it.
+    Depth,
 }
 
 impl FieldRead {
@@ -79,6 +83,7 @@ impl FieldRead {
             "flowy" => FieldRead::Flow(1),
             "flowz" => FieldRead::Flow(2),
             "dist" => FieldRead::Distance,
+            "depth" => FieldRead::Depth,
             _ => return None,
         })
     }
@@ -93,12 +98,36 @@ impl FieldRead {
             FieldRead::Flow(1) => "flowy",
             FieldRead::Flow(_) => "flowz",
             FieldRead::Distance => "dist",
+            FieldRead::Depth => "depth",
         }
     }
 
     /// Whether it reads a smoke domain (else a body).
     pub fn from_smoke(self) -> bool {
-        self != FieldRead::Distance
+        !matches!(self, FieldRead::Distance | FieldRead::Depth)
+    }
+
+    /// Whether it can read the field of `source`: a smoke domain's
+    /// density, temperature, fuel and flow, a body's distance, a liquid's
+    /// depth and flow.
+    pub fn reads(self, source: crate::rule_fields::FieldSource) -> bool {
+        use crate::rule_fields::FieldSource;
+        match source {
+            FieldSource::Smoke(_) => self.from_smoke(),
+            FieldSource::Body(_) => self == FieldRead::Distance,
+            FieldSource::Liquid(_) => matches!(self, FieldRead::Depth | FieldRead::Flow(_)),
+        }
+    }
+
+    /// What it reads, for a refusal: "a smoke domain", "a body" or
+    /// "a liquid".
+    pub fn wants(self) -> &'static str {
+        match self {
+            FieldRead::Distance => "a body",
+            FieldRead::Depth => "a liquid",
+            FieldRead::Flow(_) => "a smoke domain or a liquid",
+            _ => "a smoke domain",
+        }
     }
 }
 

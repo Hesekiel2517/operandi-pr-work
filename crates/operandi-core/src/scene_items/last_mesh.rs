@@ -141,6 +141,7 @@ impl crate::Editor {
                 | Command::SelectItem(_)
                 | Command::SelectItems(_)
                 | Command::Select { .. }
+                | Command::SelectBetweenClick { .. }
                 | Command::ClearSelection
                 | Command::DropItems { .. }
                 | Command::EndSelection { .. }

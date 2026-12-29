@@ -133,7 +133,7 @@ fn make_uvs() -> tf::Field<Parameters> {
         |p: &Parameters| p.make_uvs,
         |p, on| p.make_uvs = on,
     )
-    .tip("Add a basic UV layout to the \"Texture\" map (provisional layout)")
+    .tip("Add a basic UV layout to the default UV map (provisional layout)")
     .command(|app, p| app.run(Command::PrimitiveUvs(p.make_uvs)))
 }
 
@@ -555,7 +555,7 @@ pub(crate) fn polygon_type<P>(
     .otherwise("Unsupported Polyline")
 }
 
-/// The UV map a numeric primitive writes: none (the "Texture" map) or one
+/// The UV map a numeric primitive writes: none (the default map) or one
 /// of the active mesh's maps.
 pub(crate) fn uv_map<P>(
     app: &Operandi,
@@ -569,7 +569,11 @@ pub(crate) fn uv_map<P>(
         .active()
         .map(|item| operandi_core::vertex_map_order::ordered_uv_maps(&item.mesh))
         .unwrap_or_default();
-    let mut options: Vec<(Option<String>, &str)> = vec![(None, "Texture (no map selected)")];
+    let label = format!(
+        "{} (no map selected)",
+        operandi_core::user_defaults::texture_map()
+    );
+    let mut options: Vec<(Option<String>, &str)> = vec![(None, &label)];
     options.extend(names.iter().map(|n| (Some(n.clone()), n.as_str())));
     tf::choice(key, "UV Map", &options, get, set)
 }

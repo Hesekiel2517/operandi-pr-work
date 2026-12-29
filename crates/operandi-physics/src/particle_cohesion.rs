@@ -189,7 +189,7 @@ fn hold_pair((a, b): (&Grain, &Grain), c: f32, mu: f32, h: f32) -> Option<Held> 
 /// as the load). Returns the impulse along, the one across, and the
 /// load: what parting or sliding asked of the hold over what it could
 /// give, so above 1 the contact slips.
-fn grip(
+pub(crate) fn grip(
     relative: Vec3,
     normal: Vec3,
     closing: f32,

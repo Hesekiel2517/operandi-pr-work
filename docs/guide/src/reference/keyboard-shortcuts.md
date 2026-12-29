@@ -47,6 +47,8 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Wireframe Overlay None | **Numpad /** |
 | Wireframe Overlay Uniform | **Shift+Numpad /** |
 | Wireframe Overlay Colored | **Ctrl+Numpad /** |
+| Toggle Transparency | **Ctrl+Numpad 7** |
+| Toggle Analysis Views | **Ctrl+Numpad 8** |
 | New Mesh | **N** |
 | Delete Item | **Backspace** |
 | Delete Item Forward | **Delete** |

@@ -6,6 +6,12 @@ an item selected, tabs down its right side switch between pages of
 settings. The active tab has an accent-coloured name and a thin accent
 line on its right edge.
 
+To see several pages at once, hold **Ctrl** (on the Mac too) and click
+another tab. The pages stack in the order of the tabs, each under a bold
+heading; click a heading to fold that page away. **Ctrl**-click a tab again
+to take its page off, or click any tab without **Ctrl** to go back to one
+page. When you select another item, the pages it also has stay.
+
 To return from a Mesh Stack step's or selection step's Properties to its
 mesh's own tabs, click the mesh in **Items** again.
 
@@ -145,7 +151,8 @@ Simulations blur too. A simulated body follows its simulated frames through the 
   keep settings for the kind of thing selected (a mesh, a spot light, a
   material…). **One Tab** saves the values of the tab on show under a
   name you type ("(new for Spot Light)"); **All Tabs** saves every tab,
-  or only the tabs you tick. **All Tabs** is available when exactly one
+  or only the tabs you tick. With several tabs on show, **One Tab** loads
+  their presets but can't save a new one. **All Tabs** is available when exactly one
   item or shader layer is selected. Pick a saved preset from **One Tab**, **All
   Tabs** or **Presets** (every preset for this kind) to load it onto the
   selected items: each value goes onto the setting of the same name, and

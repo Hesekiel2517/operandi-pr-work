@@ -135,6 +135,10 @@ pub struct EdgeBevelOptions {
     /// panel's Reverse Depth; Keep Aspect and Inset aren't used here
     /// (Depth already sets the bulge).
     pub profile: crate::ProfilePick,
+    /// A Mesh Stack step rather than the tool: which polygon its new ones
+    /// copy wasn't measured (EBC-Q-MAT2). Never saved.
+    #[serde(skip)]
+    pub stack_step: bool,
 }
 impl Default for EdgeBevelOptions {
     fn default() -> Self {
@@ -151,6 +155,7 @@ impl Default for EdgeBevelOptions {
             boundary_extend: true,
             corner: CornerPattern::Balanced,
             profile: crate::ProfilePick::default(),
+            stack_step: false,
         }
     }
 }

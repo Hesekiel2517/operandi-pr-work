@@ -31,4 +31,11 @@ Daylight).
    spreadsheet set to German.
 10. Select a row: Move Up / Move Down, Duplicate (code "SH010 (2)"),
     Delete, and the Note field (commits when it loses focus).
-11. Save, quit, reopen: rows, columns, notes and the entered shot are back.
+11. Make an actor "Robot" with the actions Walk and Wave. Show Actor › Robot
+    adds a Robot column. Pick Wave on SH010, (none) on SH020 and leave Walk
+    playing. ▶ on SH010 plays Wave, ▶ on SH020 the animation outside every
+    action, ● leaves and Walk plays again. Cmd+Z takes back one step each.
+12. Render Marked renders each shot with its own action; afterwards Walk
+    plays and Cmd+Z history has no new step.
+13. Delete the action Wave: SH010 shows (as is).
+14. Save, quit, reopen: rows, columns, notes and the entered shot are back.
