@@ -128,11 +128,11 @@ fn the_manifest_names_a_command_that_takes_a_session() {
         "live_command = \"frame\"",
         "needs \"session\" in its args",
     );
-    refused(
-        "\ncommand = \"frame\"",
-        "",
-        "live_command needs a command too",
-    );
+    // Without its command it can't ask for no snapshot either.
+    let alone = KIT.replace("\ncommand = \"frame\"", "");
+    let alone = alone.replace("\nsnapshot = \"none\"", "");
+    let why = KitManifest::parse(&alone).unwrap_err();
+    assert!(why.contains("live_command needs a command too"), "{why}");
 }
 
 #[test]
