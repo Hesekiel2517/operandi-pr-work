@@ -1,5 +1,5 @@
 //! No UV map selected (rules CUM-20..35).
-use glam::DVec3;
+use glam::{DVec2, DVec3};
 use operandi_core::uv_maps::{UvMapEdit, current_map, none_selected, selected_map};
 use operandi_core::*;
 use serde_json::json;
@@ -18,7 +18,11 @@ fn cube(e: &mut Editor) {
         e.dispatch(Command::NewMesh).unwrap();
     }
     let mut mesh = mesh(e).clone();
-    let new = primitive::segmented_cube(DVec3::ZERO, DVec3::ONE, [1; 3]).unwrap();
+    let mut new = primitive::segmented_cube(DVec3::ZERO, DVec3::ONE, [1; 3]).unwrap();
+    let square = [(0., 0.), (1., 0.), (1., 1.), (0., 1.)];
+    let square = square.map(|(u, v)| Some(DVec2::new(u, v))).to_vec();
+    let rows = vec![square; new.faces.len()];
+    new.uv_maps.insert("Texture".into(), rows);
     primitive::append_geometry(&mut mesh, new).unwrap();
     e.scene.active_mut().unwrap().mesh = mesh.into();
     e.synchronize_identities().unwrap();
@@ -87,7 +91,7 @@ fn it_stays_that_way_over_saving_other_meshes_and_list_edits() {
 fn commands_on_the_selected_maps_uvs_are_refused() {
     // CUM-31.
     let mut e = let_go();
-    e.dispatch(Command::SetMode(Mode::Polygon)).unwrap();
+    e.scene.selection.mode = Mode::Polygon;
     let (steps, before) = (e.history.undo.len(), mesh(&e).clone());
     for (line, args) in [
         ("operandi.uv.copy", json!({})),

@@ -344,6 +344,7 @@ impl Operandi {
                         Selected::No
                     };
                     row.renamable = idle;
+                    // CUM-22: a click beside a picked map's name lets go of it.
                     row.lets_go = true;
                     // VMO-04 / UIC-143: drag within the group to reorder.
                     row.draggable = idle && self.on_active_mesh(*kind, name);
@@ -427,11 +428,6 @@ impl Operandi {
                     return;
                 }
                 self.pick_listed_map(panel, kind, &name, how);
-            }
-            // CUM-22: a click beside a selected map's name lets go of it.
-            TreeEvent::LetGo(key) => {
-                let how = ClickHow::Toggle;
-                self.vertex_maps_event(panel, list, TreeEvent::Click { key, how });
             }
             // UIC-207: a double-click on a UV map opens the UV Editor on it.
             TreeEvent::DoubleClick(key) => {

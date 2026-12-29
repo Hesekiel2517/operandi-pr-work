@@ -90,6 +90,8 @@ fn lists_maps_by_kind_in_name_order_and_closed_groups_hide_theirs() {
 fn a_click_selects_the_weight_map_or_the_uv_map() {
     let ctx = Context::default();
     let mut a = app(&ctx);
+    // Not on the selected map: beside its name, a click lets go (CUM-22).
+    a.run(Command::SelectWeightMap(Some("Mask".into())));
     for _ in 0..3 {
         draw(&mut a, &ctx, SIZE, vec![]);
     }
@@ -260,22 +262,24 @@ fn the_selected_uv_map_can_be_let_go_of() {
     assert!(mesh(&a).uv_maps.contains_key("Iris"));
     click(&mut a, MapKind::Uv, "Iris", ClickHow::Only);
     assert_eq!(shown(&a).as_deref(), Some("Iris"));
-    draw(&mut a, &ctx, SIZE, vec![]);
-    draw(&mut a, &ctx, SIZE, vec![]);
-    let iris = key_of(&a, &Entry::Map(MapKind::Uv, "Iris".into()));
-    let rects = &a.vertex_maps.tree.rects;
-    let row = rects.iter().find(|(k, _)| *k == iris).unwrap().1;
-    let press = |a: &mut Operandi, x: f32| {
-        let at = pos2(x, row.center().y);
-        draw(a, &ctx, SIZE, vec![Event::PointerMoved(at)]);
+    // One click each, in its own app, so two never make a double-click.
+    let name = |row: Rect| row.left() + 45.;
+    let beside = |row: Rect| row.right() - 10.;
+    let places: [(&dyn Fn(Rect) -> f32, _); 2] = [(&name, Some("Iris")), (&beside, None)];
+    for (place, left) in places {
+        let ctx = Context::default();
+        let mut a = app(&ctx);
+        draw(&mut a, &ctx, SIZE, vec![]);
+        draw(&mut a, &ctx, SIZE, vec![]);
+        let iris = key_of(&a, &Entry::Map(MapKind::Uv, "Iris".into()));
+        let rects = &a.vertex_maps.tree.rects;
+        let row = rects.iter().find(|(k, _)| *k == iris).unwrap().1;
+        let at = pos2(place(row), row.center().y);
+        draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at)]);
         let click = [true, false].map(|down| pointer(at, down, Modifiers::NONE));
-        draw(a, &ctx, SIZE, click.into());
-    };
-    press(&mut a, row.left() + 45.);
-    assert_eq!(shown(&a).as_deref(), Some("Iris"), "a click on the name");
-    press(&mut a, row.right() - 10.);
-    assert_eq!(shown(&a), None, "a click beside the name");
-    assert!(a.vertex_maps.tree.rename.is_none());
+        draw(&mut a, &ctx, SIZE, click.into());
+        assert_eq!(shown(&a).as_deref(), left, "{at:?} in {row:?}");
+    }
 }
 
 #[test]

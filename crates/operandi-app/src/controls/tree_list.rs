@@ -326,8 +326,8 @@ pub(crate) struct TreeRow<K> {
     /// Can it be dragged, renamed, selected?
     pub draggable: bool,
     pub renamable: bool,
-    /// A plain click beside the name while selected sends
-    /// [`TreeEvent::LetGo`]; one on the name works as ever (CUM-22).
+    /// A plain click beside the name while selected takes the row out of
+    /// the pick, as Ctrl-click does; one on the name works as ever (CUM-22).
     pub lets_go: bool,
     /// The editable name when the displayed label also carries a status.
     pub rename_text: Option<String>,
@@ -646,8 +646,6 @@ pub(crate) enum TreeEvent<K> {
         key: K,
         how: ClickHow,
     },
-    /// A click beside the name of a selected row that `lets_go`.
-    LetGo(K),
     /// UIC-38: a parent's double-click selects its children.
     DoubleClick(K),
     /// The disclosure triangle; Shift opens or closes the whole subtree
@@ -2028,7 +2026,10 @@ fn row_actions<K: Copy + Eq + Hash + Debug + 'static>(
                 .last_click
                 .is_some_and(|(k, t)| k == row.key && now - t >= delay && now - t < 4.);
         if lets_go {
-            events.push(TreeEvent::LetGo(row.key));
+            events.push(TreeEvent::Click {
+                key: row.key,
+                how: ClickHow::Toggle,
+            });
         } else if slow_again {
             state.start_rename(row.key, row.editable_name());
         } else {
