@@ -350,7 +350,7 @@ fn a_muscle_stays_on_its_joints_after_import() {
 
 /// Every id the physics settings of `item` name, by key.
 fn physics_links(item: &Item) -> Vec<(String, u64)> {
-    const KEYS: [&str; 18] = [
+    const KEYS: [&str; 19] = [
         "solver",
         "goal",
         "link",
@@ -360,6 +360,7 @@ fn physics_links(item: &Item) -> Vec<(String, u64)> {
         "bodyB",
         "follow",
         "bodies",
+        "bones",
         "surface",
         "domain",
         "water",
@@ -432,6 +433,11 @@ fn physics_settings_keep_their_links_after_import() {
         P::Cloth(physics_cloth::ClothSettings {
             solver: to(1),
             ride_on: to(12),
+            follow: physics_cloth_follow::FollowAnimation {
+                bones: vec![ids[3], ids[9]],
+                surface: ids[10],
+                ..Default::default()
+            },
             attachments: vec![physics_cloth::ClothAttach {
                 body: ids[2],
                 map: "Held".into(),
@@ -481,5 +487,5 @@ fn physics_settings_keep_their_links_after_import() {
         assert_eq!(physics_links(now), want);
         seen += want.len();
     }
-    assert_eq!(seen, 29, "every link was looked at");
+    assert_eq!(seen, 32, "every link was looked at");
 }

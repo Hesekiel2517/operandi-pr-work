@@ -59,6 +59,8 @@ fn relink(data: &mut PhysicsData, ids: &NewIds) {
         PhysicsData::Cloth(c) => {
             link(&mut c.solver);
             link(&mut c.ride_on);
+            ids.keep(&mut c.follow.bones);
+            c.follow.surface = ids.link(c.follow.surface);
             c.attachments.retain_mut(|a| {
                 a.body = ids.link(a.body);
                 a.body != 0
