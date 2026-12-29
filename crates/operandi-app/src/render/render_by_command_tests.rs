@@ -227,3 +227,54 @@ fn a_kit_that_isnt_running_refuses_the_frame() {
     let said = std::fs::read_to_string(folder.join(kit_render_job::REPORT_FILE)).unwrap();
     assert!(said.starts_with("failed: kit nobody"), "{said}");
 }
+
+/// What Dot Color offers.
+fn colors() -> Vec<String> {
+    let dots = operandi_core::kit_render::renderer("dot_render.dots").unwrap();
+    let choices = &dots.setting("color").unwrap().choices;
+    choices.iter().map(|c| c.label.clone()).collect()
+}
+
+#[test]
+fn the_example_kit_lists_the_colors_of_the_palette_someone_picks() {
+    let _turns = kit_table_and_python_turns();
+    let mut a = app("bycmd-palette", &example());
+    let ctx = Context::default();
+    let settle = |a: &mut Operandi| {
+        // One frame tells the kit, the next runs what it asked for.
+        for _ in 0..3 {
+            a.python_frame(&ctx);
+            run_python(a);
+        }
+    };
+    settle(&mut a);
+    assert_eq!(colors(), ["White"]);
+    let file = temp("bycmd-palette-file").join("palette.txt");
+    std::fs::write(&file, "Deep Sea 0 0.25 1\nRust 0.5 0.125 0\n").unwrap();
+    a.renderer_setting_file_chosen("dot_render.dots", "palette", &file);
+    settle(&mut a);
+    assert_eq!(colors(), ["White", "Deep Sea", "Rust"], "{}", a.status);
+    a.execute("operandi.render.rendererSetting key:color value:{Deep Sea}");
+    start(&mut a);
+    finish(&mut a);
+    let picture = a.render.picture.as_ref().expect("a picture");
+    let dot = picture.rgba.as_chunks::<4>().0.iter().find(|p| p[3] > 0.);
+    assert_eq!(dot, Some(&[0., 0.25, 1., 1.]));
+    // The file changes on disk, and the button reads it again.
+    std::fs::write(&file, "Moss 0 1 0\n").unwrap();
+    a.execute("dot_render.readPalette");
+    settle(&mut a);
+    assert_eq!(colors(), ["White", "Moss"]);
+    // The scene keeps its color, and one undo brings everything back.
+    let kept = a.editor.scene.render.renderer_settings.clone();
+    assert_eq!(kept["dot_render.dots"].len(), 2);
+    a.execute("dot_render.defaults");
+    settle(&mut a);
+    assert!(
+        a.editor.scene.render.renderer_settings.is_empty(),
+        "{}",
+        a.status
+    );
+    a.run(Command::Undo);
+    assert_eq!(a.editor.scene.render.renderer_settings, kept);
+}

@@ -8,6 +8,48 @@ import threading
 
 import operandi
 
+DOTS = "dot_render.dots"
+SETTING = "operandi.render.rendererSetting"
+
+
+def start(kit):
+    """Runs when the kit is turned on."""
+    operandi.on("render_settings_changed", _rows_changed)
+    operandi.on("scene_loaded", lambda event: readPalette())
+    readPalette()
+
+
+def _rows_changed(event):
+    if "palette" in event["settings"].get(DOTS, []):
+        readPalette()
+
+
+def readPalette():
+    """Lists the palette's colors in Dot Color. The scene keeps its color
+    whether or not this palette has it."""
+    path = operandi.query(SETTING, renderer=DOTS, key="palette")
+    white = {"value": "", "label": "White"}
+    operandi.renderer_choices("color", [white] + list(_palette(path)), renderer="dots")
+
+
+def defaults():
+    """One undo step, as everything one command does is."""
+    for setting in operandi.query(SETTING, renderer=DOTS):
+        operandi.run(SETTING, renderer=DOTS, key=setting["key"], value=setting["default"])
+
+
+def _palette(path):
+    """The colors in a palette file, by name; none if it can't be read."""
+    colors = {}
+    try:
+        with open(str(path), encoding="utf-8") as f:
+            for line in f:
+                name, *rgb = line.rsplit(None, 3)
+                colors[name] = [float(c) for c in rgb]
+    except (OSError, ValueError):
+        pass
+    return colors
+
 
 def renderFrame(job):
     """Starts one frame and returns at once: Operandi waits for this
@@ -56,6 +98,10 @@ def _dots(job, scene):
                     if light >= picture[i]:
                         picture[i:i + 4] = array.array("f", (light, light, light, 1.0))
         job.progress((n + 1) / len(meshes))
+    color = _palette(job.settings["palette"]).get(job.settings["color"])
+    for channel, amount in enumerate(color or ()):
+        tinted = (light * amount for light in picture[channel::4])
+        picture[channel::4] = array.array("f", tinted)
     job.note("Drew {} dots".format(drawn))
     return picture
 

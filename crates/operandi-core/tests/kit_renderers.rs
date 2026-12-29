@@ -287,6 +287,7 @@ fn renderer(tag: &str, script: &str) -> (KitRenderer, PathBuf, PathBuf) {
         env: Vec::new(),
         live: false,
         renderer_displacement: false,
+        buttons: Vec::new(),
     };
     (r, snapshot, output)
 }

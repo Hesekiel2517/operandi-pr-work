@@ -23,6 +23,7 @@
 //! `status:`, `picture:` lines) and exits 0 ([`run_frame`]).
 
 use super::helper_start::StartHelper;
+use super::renderer_setting::usable_buttons;
 use crate::Result;
 use crate::kit_folder::{FoundKit, KitState};
 use crate::kit_manifest::this_platform;
@@ -52,8 +53,8 @@ pub const KEEP_ENV: &str = "OPERANDI_KEEP_RENDER_SNAPSHOT";
 pub const RENDERER_ENV: &str = "OPERANDI_KIT_RENDERER";
 
 pub use super::renderer_setting::{
-    ColorHint, EnabledBy, RendererSetting, SettingChoice, SettingKind, SettingSection,
-    sent_settings, set_setting_value, setting_value,
+    ColorHint, EnabledBy, RendererButton, RendererSetting, SettingChoice, SettingKind,
+    SettingSection, sent_settings, set_setting_value, setting_value,
 };
 
 /// A renderer a turned-on kit adds.
@@ -66,6 +67,8 @@ pub struct KitRenderer {
     pub name: String,
     /// Settings it declares, in its order (renderers a helper lists).
     pub settings: Vec<RendererSetting>,
+    /// Buttons among them.
+    pub buttons: Vec<RendererButton>,
     /// Why it can't render on this computer although its helper is here
     /// (a listed renderer its helper says isn't supported).
     pub unavailable: Option<String>,
@@ -136,9 +139,18 @@ impl KitRenderer {
 
 static RENDERERS: RwLock<Vec<KitRenderer>> = RwLock::new(Vec::new());
 
-/// Replace the table of kit renderers.
-pub fn set_kit_renderers(renderers: Vec<KitRenderer>) {
-    *RENDERERS.write().unwrap_or_else(|e| e.into_inner()) = renderers;
+/// Replace the table of kit renderers. Choices a kit gave a setting while
+/// it runs stay while the setting does.
+pub fn set_kit_renderers(mut renderers: Vec<KitRenderer>) {
+    let mut table = RENDERERS.write().unwrap_or_else(|e| e.into_inner());
+    super::renderer_choices::keep(&mut renderers);
+    *table = renderers;
+}
+
+/// Changes the kit renderer `id` in the table; `None` when it isn't there.
+pub(super) fn change<R>(id: &str, change: impl FnOnce(&mut KitRenderer) -> R) -> Option<R> {
+    let mut table = RENDERERS.write().unwrap_or_else(|e| e.into_inner());
+    table.iter_mut().find(|r| r.id == id).map(change)
 }
 
 /// The kit renderers now in the table.
@@ -297,10 +309,12 @@ pub fn load(kits: &[FoundKit], state: &KitState, cache_root: &Path) -> LoadRepor
                     }
                 }
             };
+            let settings = decl.declared_settings();
             let declared = KitRenderer {
                 id: full,
                 name: decl.name.clone(),
-                settings: decl.declared_settings(),
+                buttons: usable_buttons(decl.buttons.clone(), &settings),
+                settings,
                 unavailable: None,
                 kit_id: id.clone(),
                 kit_name: manifest.kit.name.clone(),
@@ -328,7 +342,15 @@ pub fn load(kits: &[FoundKit], state: &KitState, cache_root: &Path) -> LoadRepor
             }
             match discover(&declared) {
                 Ok(listed) => {
-                    for r in listed {
+                    for mut r in listed {
+                        // The manifest's lines were checked with it.
+                        r.buttons.retain(|b| {
+                            let what = format!("its helper's button \"{}\"", b.label);
+                            let checked = manifest.check_line(&b.command, &what);
+                            let bad = checked.map_err(|why| format!("Kit {id}: {why}"));
+                            report.problems.extend(bad.clone().err());
+                            bad.is_ok()
+                        });
                         if report.renderers.iter().any(|o| o.id == r.id) {
                             report
                                 .problems
@@ -373,6 +395,9 @@ struct Listed {
     /// left out rather than refusing the list.
     #[serde(default)]
     settings: Vec<serde_json::Value>,
+    /// Read as the settings are.
+    #[serde(default)]
+    buttons: Vec<serde_json::Value>,
     #[serde(default)]
     outputs: Vec<String>,
     /// Words this Operandi doesn't know do nothing.
@@ -520,11 +545,14 @@ fn parse_list(declared: &KitRenderer, text: &str) -> Result<Vec<KitRenderer>> {
             }
         }
         let settings = super::renderer_setting::from_list(l.settings);
+        let buttons = l.buttons.into_iter();
+        let buttons = buttons.filter_map(|b| serde_json::from_value(b).ok());
         out.push(KitRenderer {
             id,
             name: l.name,
             renderer_displacement: l.renderer_displacement,
             label: l.label,
+            buttons: usable_buttons(buttons.collect(), &settings),
             settings,
             unavailable: (!l.supported).then(|| {
                 l.reason

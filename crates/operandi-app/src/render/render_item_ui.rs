@@ -81,6 +81,8 @@ impl Operandi {
             }
         };
         let mut camera_pick = None;
+        let kit = operandi_core::kit_render::renderer(&s.renderer);
+        let mut pressed = None;
         ui.spacing_mut().item_spacing.y = 2.;
         // RI-11: the Name row, greyed (the Render item isn't renamed).
         // Once when several tabs are on show (PT-10).
@@ -106,9 +108,10 @@ impl Operandi {
             let cycles_only = crate::unavailable::unless(!s.uses_kit_renderer(), CYCLES_ONLY);
             if tab == SETTINGS_TAB {
                 renderer_row(ui, &mut s, &mut note);
-                if let Some(renderer) = operandi_core::kit_render::renderer(&s.renderer) {
+                if let Some(renderer) = &kit {
                     let sections = renderer.setting_sections(None);
-                    renderer_settings_ui::rows(self, ui, &mut s, &renderer, &sections, &mut note);
+                    let rows = (renderer, &sections[..]);
+                    renderer_settings_ui::rows(self, ui, &mut s, rows, &mut pressed, &mut note);
                 }
                 let cameras = self.camera_items();
                 let unused = samples_unused(&s);
@@ -136,7 +139,8 @@ impl Operandi {
             } else if tab == PREVIEW_TAB {
                 preview_tab(ui, &mut s, &defaults, &mut note);
             } else if let Some((renderer, sections)) = renderer_settings_ui::tab_rows(&s, tab) {
-                renderer_settings_ui::rows(self, ui, &mut s, &renderer, &sections, &mut note);
+                let rows = (&renderer, &sections[..]);
+                renderer_settings_ui::rows(self, ui, &mut s, rows, &mut pressed, &mut note);
             } else {
                 camera_pick = self.frame_tab(ui, &mut s, &defaults, &mut note);
             }
@@ -145,6 +149,9 @@ impl Operandi {
             self.run(Command::SetRenderCamera(id));
         }
         self.commit_render_rows(ui, s, changed);
+        if let Some(renderer) = kit {
+            self.renderer_row_pressed(&renderer, pressed);
+        }
     }
 
     pub(super) fn commit_render_rows(

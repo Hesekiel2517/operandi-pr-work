@@ -48,6 +48,7 @@ fn storm(dir: &Path, script: &str) -> KitRenderer {
         env: Vec::new(),
         live: true,
         renderer_displacement: false,
+        buttons: Vec::new(),
     }
 }
 
