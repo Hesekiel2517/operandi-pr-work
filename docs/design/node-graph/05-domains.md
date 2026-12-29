@@ -48,11 +48,15 @@ disagree, the specs win until we've talked.
   the same thing in each (a falloff in the Mesh and Tool domains). It
   then has one name, one set of ports and one look everywhere.
 - **NG-253** **Value nodes** (Math, Clamp, Expression, Linear Blend,
-  Switch) work only on value types (NG-21). They form **one shared set**
-  every domain offers, with the same names, settings and behaviour
-  (Sylvain, 2026-12-13, Q23), so a Mesh level computes a bevel width the way a
-  rig computes a channel. Each domain only decides how they're stored
-  and evaluated (on materials, saved as the matching MaterialX nodes).
+  Switch) work only on value types (NG-21). They form **one shared set**,
+  with the same names, settings and behaviour in every domain that offers
+  them (Sylvain, 2026-12-13, Q23), so a Mesh level computes a bevel width
+  the way a rig computes a channel. Each domain decides how they're stored
+  and evaluated (on materials, saved as the matching MaterialX nodes), and
+  **offers the ones it can save** (Sylvain, 2026-12-29): a domain with no
+  way to save one leaves it out of its Add list. Expression, for example,
+  isn't offered on materials, because no MaterialX node does the same
+  (NG-271).
 
 ## 2. Rigging
 
