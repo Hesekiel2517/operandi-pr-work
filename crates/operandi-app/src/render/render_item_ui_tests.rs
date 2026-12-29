@@ -318,6 +318,7 @@ fn a_kit_renderer_s_settings_are_rows_under_the_renderer() {
         cache_dir: std::env::temp_dir(),
         env: Vec::new(),
         live: false,
+        renderer_displacement: false,
     };
     let _turn = crate::render_kit_tests::TABLE
         .lock()
