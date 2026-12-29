@@ -879,6 +879,7 @@ impl Operandi {
         if let Some(p) = position {
             builder = builder.with_position(p);
         }
+        let place = crate::floating::WindowPlace::new(ctx, id, position);
         ctx.show_viewport_immediate(id, builder, |ctx, _class| {
             // A field's Tab moves to the next field (UIC-51), never a shortcut.
             crate::numeric_tab::take_tab_in_window(ctx);
@@ -898,7 +899,8 @@ impl Operandi {
                 .frame(egui::Frame::NONE)
                 .show(ctx, |ui| self.render_window_panels(ui));
             self.save_image_dialog(ctx);
-            let (inner, outer) = ctx.input(|i| (i.viewport().inner_rect, i.viewport().outer_rect));
+            let inner = ctx.input(|i| i.viewport().inner_rect);
+            let at = place.now(ctx);
             let v = &mut self.render.viewer;
             if let Some(r) = inner {
                 let size = [r.width(), r.height()];
@@ -907,12 +909,9 @@ impl Operandi {
                     v.mark();
                 }
             }
-            if let Some(r) = outer {
-                let at = Some([r.left(), r.top()]);
-                if at != v.saved.position {
-                    v.saved.position = at;
-                    v.mark();
-                }
+            if at.is_some() && at != v.saved.position {
+                v.saved.position = at;
+                v.mark();
             }
             // Write the layout once the pointer lets go (not every
             // frame of a resize).

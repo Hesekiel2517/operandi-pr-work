@@ -58,7 +58,8 @@ pub(crate) fn dock_title_rect(ctx: &Context, source: DockWindow) -> Rect {
 /// window jitters), so a window keeps the size and place it opened with
 /// until it closes; the live size is still read back and saved. A window
 /// that isn't open yet (not in the integration's viewport list) takes the
-/// current values.
+/// current values, and one with no place, or a place on no screen any more,
+/// opens over the main window (`window_state::floating_place`).
 pub(crate) fn opening_place(
     ctx: &Context,
     id: egui::ViewportId,
@@ -66,13 +67,77 @@ pub(crate) fn opening_place(
     position: Option<[f32; 2]>,
 ) -> ([f32; 2], Option<[f32; 2]>) {
     let key = Id::new(("operandi-window-opening-place", id));
-    let open = ctx.input(|i| i.raw.viewports.contains_key(&id));
+    let (open, main, others) = ctx.input(|i| {
+        let all = &i.raw.viewports;
+        let others: Vec<Pos2> = all
+            .iter()
+            .filter(|(other, _)| **other != egui::ViewportId::ROOT && **other != id)
+            .filter_map(|(_, info)| Some(info.outer_rect?.min))
+            .collect();
+        let main = all.get(&egui::ViewportId::ROOT).and_then(|v| v.outer_rect);
+        (all.contains_key(&id), main, others)
+    });
+    let opening = (!open).then(|| {
+        let screens = window_state::screens(ctx.pixels_per_point());
+        window_state::floating_place(position, size, screens.as_deref(), main, &others)
+    });
     ctx.data_mut(|d| {
-        if !open {
-            d.insert_temp(key, (size, position));
+        if let Some(opening) = opening {
+            d.insert_temp(key, opening);
         }
         *d.get_temp_mut_or_insert_with(key, || (size, position))
     })
+}
+
+/// A floating window's place in the main window's points, the ones
+/// `opening_place` takes. Made in the main window's pass, before the
+/// floating window is shown; `now` is read inside it.
+///
+/// Only Windows needs it. There the system makes a new window on a screen of
+/// its own choosing and reads its place in that screen's scale, so with
+/// screens at different scales it opens in the wrong spot (often on the
+/// other screen). Its first frame then moves it to where it was meant to be.
+/// Elsewhere a point is the same on every screen.
+pub(crate) struct WindowPlace {
+    main_scale: Option<f32>,
+    /// Where it should open, on its first frame only.
+    opening: Option<[f32; 2]>,
+}
+
+impl WindowPlace {
+    pub(crate) fn new(ctx: &Context, id: egui::ViewportId, opens_at: Option<[f32; 2]>) -> Self {
+        ctx.input(|i| {
+            let all = &i.raw.viewports;
+            Self {
+                main_scale: all
+                    .get(&egui::ViewportId::ROOT)
+                    .and_then(|main| main.native_pixels_per_point)
+                    .filter(|_| cfg!(target_os = "windows")),
+                opening: opens_at.filter(|_| !all.contains_key(&id)),
+            }
+        })
+    }
+
+    /// The window's top-left now, once the system reported it.
+    pub(crate) fn now(&self, ctx: &Context) -> Option<[f32; 2]> {
+        let (rect, own_scale) = ctx.input(|i| {
+            let v = i.viewport();
+            (v.outer_rect, v.native_pixels_per_point)
+        });
+        let at: [f32; 2] = rect?.min.into();
+        let (Some(main), Some(own)) = (self.main_scale, own_scale) else {
+            return Some(at);
+        };
+        if main == own {
+            return Some(at);
+        }
+        if let Some(opening) = self.opening {
+            let to = window_state::rescale_place(opening, main, own);
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(to.into()));
+            return Some(opening);
+        }
+        Some(window_state::rescale_place(at, own, main))
+    }
 }
 
 /// How a floating OS window opens (`Operandi::os_window`).
@@ -238,6 +303,7 @@ impl Operandi {
         if let Some(at) = open_at {
             builder = builder.with_position(at);
         }
+        let place = WindowPlace::new(ctx, spec.id, open_at);
         let mut shown = OsWindowShown {
             open: true,
             size: None,
@@ -257,9 +323,7 @@ impl Operandi {
             // Drawn inside the main window (no native windows), it has no
             // place of its own.
             if !ctx.embed_viewports() {
-                shown.position = ctx
-                    .input(|i| i.viewport().outer_rect)
-                    .map(|r| [r.left(), r.top()]);
+                shown.position = place.now(ctx);
             }
             if ctx.input(|i| i.viewport().close_requested()) {
                 shown.open = false;
@@ -389,6 +453,37 @@ mod tests {
         // Closed and reopened: the latest saved values.
         let reopened = ([320., 600.], Some([40., -20.]));
         assert_eq!(frame(false, reopened.0, reopened.1), reopened);
+    }
+
+    /// A kit panel opened over a tester's browser, on another screen.
+    #[test]
+    fn a_new_window_opens_over_the_main_one() {
+        let ctx = Context::default();
+        let id = egui::ViewportId::from_hash_of("opening-over-main-test");
+        let frame = |open: bool, at: Option<[f32; 2]>| {
+            let mut raw = egui::RawInput::default();
+            let main = Rect::from_min_size(pos2(2000., 40.), vec2(1600., 900.));
+            raw.viewports.insert(
+                egui::ViewportId::ROOT,
+                egui::ViewportInfo {
+                    outer_rect: Some(main),
+                    ..Default::default()
+                },
+            );
+            if open {
+                raw.viewports.insert(id, Default::default());
+            }
+            let mut got = None;
+            let _ = ctx.run(raw, |ctx| {
+                got = Some(opening_place(ctx, id, [320., 360.], at))
+            });
+            got.unwrap().1
+        };
+        // Never placed: over the main window, and it isn't moved after that.
+        assert_eq!(frame(false, None), Some([2060., 160.]));
+        assert_eq!(frame(true, Some([500., 500.])), Some([2060., 160.]));
+        // Closed and opened again: where the user left it.
+        assert_eq!(frame(false, Some([500., 500.])), Some([500., 500.]));
     }
 
     #[test]

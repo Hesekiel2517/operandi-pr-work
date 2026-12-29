@@ -60,6 +60,10 @@ icon = "duplicate-item"     # optional: a built-in icon, by its icon-grid name
   Windows/Palettes** as `kit.<kit id>.<panel id>` while its kit is on. A
   window that was open opens again after a restart, or when its kit is
   turned back on.
+- The first time, a panel opens over the main window. After that it opens
+  where you left it. Choosing a panel that is already open brings it to the
+  front; its close button closes it. In a script, add `open:false` to the
+  line to close it.
 - It also docks like any of Operandi's own panels: see
   [Docking a kit's panel](#docking-a-kits-panel).
 - `operandi.panel.popover panel:kit.<kit id>.<panel id>` opens the panel
