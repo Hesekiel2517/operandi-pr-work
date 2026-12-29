@@ -12,6 +12,7 @@ pub(crate) use progressive_aa::{Aperture, DOF_FRAMES, ProgressiveSampling};
 mod render_device;
 mod render_stills;
 mod screen_reflections;
+pub(crate) mod selection_dots;
 mod ssao;
 pub(super) mod storm_marks;
 pub(crate) mod view_colour;
@@ -347,9 +348,23 @@ impl Look {
     /// (on, gone, full, -), then the glass row, then
     /// the plain vertex-map colour slim fill corners take
     /// (fill_slim.rs `plain_map`), the curvature row, two Advanced rows and
-    /// the colour space row, then the tints' colours (`tint_rows`).
-    const SIZE: u64 =
-        (2 + 2 + 1 + 2 + 1 + 3 + 13 + 1 + 1 + 1 + 1 + 3 + crate::gpu_scene::TINT_ROWS as u64) * 16;
+    /// the colour space row, then the tints' colours (`tint_rows`) and the
+    /// selection's (selection_dots.rs `rows`).
+    const SIZE: u64 = (2
+        + 2
+        + 1
+        + 2
+        + 1
+        + 3
+        + 13
+        + 1
+        + 1
+        + 1
+        + 1
+        + 3
+        + crate::gpu_scene::TINT_ROWS as u64
+        + selection_dots::ROWS as u64)
+        * 16;
     /// mode (style, smoothing, opacity, overlay), the colored wire, the
     /// live display-style colours and tuning (display_shading.rs), then
     /// `plain` (the Wireframe colour baked into edge vertices; w = 1 to
@@ -442,6 +457,7 @@ impl Look {
         ])
         .chain(self.advanced_uniform())
         .chain(crate::gpu_scene::tint_rows().into_iter().flatten())
+        .chain(selection_dots::rows().into_iter().flatten())
         .flat_map(|f| f.to_le_bytes())
         .collect()
     }
@@ -564,6 +580,9 @@ pub struct WorldDraw {
     /// Items drawn whole selected (Item mode) from geometry built
     /// unselected (`Selected`).
     pub whole_selected: std::collections::BTreeSet<u64>,
+    /// They are selected polygon by polygon (Polygons mode with every
+    /// polygon picked), so they show the dots, not Item mode's fill.
+    pub whole_dots: bool,
     /// Items pre-highlighted whole (Item mode rollover), drawn as a whole
     /// selected item is but in the rollover colours; a selected item
     /// shows selected.
@@ -735,6 +754,8 @@ struct Placement {
 struct Selected {
     /// Fill as selected.
     fill: bool,
+    /// The fill is the dots over the item's own surface (selection_dots.rs).
+    dots: bool,
     /// Strokes as the selection highlight.
     wire: bool,
     /// Mesh wire, which Fade Wireframe on Small Polygons may fade (not the
@@ -752,6 +773,7 @@ struct Selected {
 impl Selected {
     const NONE: Selected = Selected {
         fill: false,
+        dots: false,
         wire: false,
         mesh: false,
         least: 0.,
@@ -768,7 +790,7 @@ impl Selected {
     fn bytes(&self) -> Vec<u8> {
         let unit = |c: Color32| c.to_array().map(|v| f32::from(v) / 255.);
         [
-            f32::from(u8::from(self.fill)),
+            f32::from(u8::from(self.fill) + u8::from(self.fill && self.dots)),
             f32::from(u8::from(self.wire)),
             f32::from(u8::from(self.mesh)) + self.least,
             self.fill_strength,
@@ -1292,10 +1314,13 @@ struct WholeLooks {
     /// Selection Style Wires Only / Fill Opacity 0: no fill, the wire
     /// highlight stays (Preferences > Selection > Highlight).
     fill_strength: f32,
+    /// `WorldDraw::whole_dots`.
+    dots: bool,
 }
 impl WholeLooks {
-    fn now() -> Self {
+    fn now(dots: bool) -> Self {
         Self {
+            dots,
             fill_colour: crate::theme::viewport::selection_fill(),
             wire_colour: crate::theme::viewport::selection(),
             fill_strength: crate::theme::viewport::selection_fill_strength(),
@@ -1304,6 +1329,7 @@ impl WholeLooks {
     fn selected_as(&self, fill: bool, wire: bool) -> Selected {
         Selected {
             fill: fill && self.fill_strength > 0.,
+            dots: self.dots,
             wire,
             mesh: true,
             least: 0.,
@@ -1331,6 +1357,7 @@ impl WholeLooks {
     fn rollover_as(&self, fill: bool, wire: bool) -> Selected {
         Selected {
             fill,
+            dots: false,
             wire,
             mesh: true,
             least: 0.,
@@ -2330,7 +2357,7 @@ impl ViewportGpu {
             self.matcaps.ensure(&self.state.queue, look.matcap);
         }
         let sent = self.sync_items(&world.items) + self.sync_strokes(world);
-        let whole = WholeLooks::now();
+        let whole = WholeLooks::now(world.whole_dots);
         self.sync_item_placements(world, &whole);
         self.sync_shared_placements(world, &whole);
         self.bind_patch_placements(world);
@@ -2361,7 +2388,7 @@ impl ViewportGpu {
             sent += bytes;
             self.instance_lists.insert(list.id, now);
         }
-        let whole = WholeLooks::now();
+        let whole = WholeLooks::now(world.whole_dots);
         for boxes in &world.replica_boxes {
             let list = StrokeList {
                 id: boxes.id,
@@ -5466,6 +5493,7 @@ fn world_shader(materials: &str) -> String {
                 + crate::gpu_scene::TINT_WGSL
                 + crate::graphics::fill_slim::SLIM_NORMAL_WGSL
                 + &screen_reflections::world_shader()
+                + &selection_dots::wgsl()
                 + &storm_marks::wgsl()
                 + &wire_marks::wgsl()
                 + &view_colour::world_shader()),
@@ -5521,7 +5549,8 @@ struct Camera { eye: vec4<f32>, right: vec4<f32>, up: vec4<f32>, forward: vec4<f
 //{viewport_lighting}
 // Where the item's cached geometry is drawn (gpu.rs Placement): identity
 // unless a drag moved the whole item since it was built.
-// sel (gpu.rs Selected): x = fill as a whole selected item, y = strokes as
+// sel (gpu.rs Selected): x = fill as a whole selected item (1 in the
+// selection fill, 2 as dots over its own surface), y = strokes as
 // its selection highlight, z = mesh wire (the wire fade applies), w = how
 // much of sel_fill covers the polygon's own colour; sel_fill and sel_wire
 // are those colours.
@@ -5785,7 +5814,7 @@ fn copy_fill(in: LeanCopyOut) -> FillOut {
 // here from the per-pixel list, so it follows every drag. Corners without
 // a smooth normal (faceted polygons) stay put.
 fn displaced(p0: vec3<f32>, n: vec3<f32>, c: vec4<f32>, uv: vec2<f32>, program: u32) -> vec3<f32> {
-  if (i32(look.mode.x + 0.5) != 9 || look.advanced.x < 1.5 || look.advanced.y < 0.5 || op_leaves_out(1u) || op_leaves_out(4u) || program == 0u || place.sel.x > 0.5 || length(n) <= 0.0) { return p0; }
+  if (i32(look.mode.x + 0.5) != 9 || look.advanced.x < 1.5 || look.advanced.y < 0.5 || op_leaves_out(1u) || op_leaves_out(4u) || program == 0u || place.sel.x == 1.0 || length(n) <= 0.0) { return p0; }
   let ins = op_instances[program];
   let code = (ins.w & ~{material_curvature}u) >> 1u;
   if (code == 0u) { return p0; }
@@ -5803,8 +5832,8 @@ fn tint_own(slot: u32, tw: vec4<f32>, td: vec4<f32>) -> vec4<f32> {
   return td;
 }
 fn diffuse_vertex(slot: u32, p: vec3<f32>, n: vec3<f32>, c: vec4<f32>, m: vec4<f32>, uv: vec2<f32>, program: u32) -> FillOut {
-  // Marked component and locked fills keep their own baked highlight.
-  if (slot != 0u && m.a > 0.5) { return fill_vertex(p, n, vec4<f32>(op_clear[slot].rgb, 1.0), m, uv, slot); }
+  // Locked and rollover fills keep their own baked highlight.
+  if (slot != 0u && op_own_surface(m.a)) { return fill_vertex(p, n, vec4<f32>(op_clear[slot].rgb, 1.0), m, uv, slot); }
   return fill_vertex(p, n, c, m, uv, program);
 }
 fn fill_vertex(p0: vec3<f32>, n: vec3<f32>, c: vec4<f32>, m: vec4<f32>, uv: vec2<f32>, program: u32) -> FillOut {
@@ -5816,7 +5845,8 @@ fn fill_vertex(p0: vec3<f32>, n: vec3<f32>, c: vec4<f32>, m: vec4<f32>, uv: vec2
   let inst_t = transpose(inst_m); out.inst_r0 = inst_t[0]; out.inst_r1 = inst_t[1]; out.inst_r2 = inst_t[2];
   // A whole selected item: every polygon in the selection fill, marked as
   // a highlight, without its material program (gpu_scene.rs Source::base).
-  if (place.sel.x > 0.5) { out.color = mix(c, place.sel_fill, place.sel.w); out.map = vec4<f32>(m.rgb, 0.0); out.program = 0u; }
+  if (place.sel.x == 1.0) { out.color = mix(c, place.sel_fill, place.sel.w); out.map = vec4<f32>(m.rgb, 0.0); out.program = 0u; }
+  if (place.sel.x == 2.0) { out.map.a = op_whole_mark(m.a); }
   return out;
 }
 // sRGB encoding (egui's), so a program's linear colour lights like the
@@ -5870,7 +5900,7 @@ fn fill_pixel(in: FillOut) -> vec4<f32> {
   let ao = look.advanced_effects.w > 0.5;
   let marker = select(1.0, 0.0, ao);
   let alpha = select(marker, select(1.0, 2.0, ao) / 255.0, curvature);
-  let rgb = fill_rgb(in, true, true);
+  let rgb = op_with_dots(in, fill_rgb(in, true, true));
   return vec4<f32>(mix(rgb, look.hover_tint.rgb, look.hover_tint.a), alpha);
 }
 // Compact meshes and patch rollovers supply their own small triangle list.
@@ -5930,6 +5960,7 @@ fn fill_rgb(in: FillOut, solid: bool, opaque_pass: bool) -> vec3<f32> {
   var n = flat_normal(dwx, dwy, to_eye);
   var base = in.color.rgb;
   let style = i32(look.mode.x + 0.5);
+  let own_surface = op_own_surface(in.map.a);
   var curvature = 0.0;
   let strength = look.curvature.x;
   if (look.mode.x == 9.0 && strength != 0.0) {
@@ -5942,8 +5973,8 @@ fn fill_rgb(in: FillOut, solid: bool, opaque_pass: bool) -> vec3<f32> {
   if (strength < 0.0 && (ins.w & {material_curvature}u) == 0u) { curvature = 0.0; }
   let alternate = untextured_surface(ins);
   if (alternate) { base = op_encode(op_params[ins.z - 1u].rgb); }
-  // Use Shader Tree off (GS-45b); highlights (map alpha 0) keep theirs.
-  if (neutral && in.map.a >= 0.5) { base = op_neutral_grey; }
+  // Use Shader Tree off (GS-45b); highlights keep theirs.
+  if (neutral && own_surface) { base = op_neutral_grey; }
   // Random (viewport-modes trial): the item's own colour from its key.
   if (style == 10 && place.random_key != 0u) { base = op_random(place.random_key); }
   // UVT-114 Checker (approved Operandi extra): the numbered check through
@@ -5951,7 +5982,7 @@ fn fill_rgb(in: FillOut, solid: bool, opaque_pass: bool) -> vec3<f32> {
   if (look.glass.y > 0.5 && in.uv.x > -1.0e8) { base = op_checker(in.uv); }
   // HT-5/HT-6: the weight map's or UV distortion's tint, lit like the
   // colour it covers (gpu_scene.rs TINT_WGSL).
-  base = op_tint(base, in.tint_w, in.tint_d, in.map.a < 0.5);
+  base = op_tint(base, in.tint_w, in.tint_d, !own_surface);
   let clear = surface_clear(in.program);
   if (solid && clear.w > 0.0) { base = mix(base, clear.rgb * {solid_glass}, clear.w); }
   // The polygon's principled values for Advanced (blender_principled.rs),
@@ -5991,12 +6022,14 @@ fn fill_rgb(in: FillOut, solid: bool, opaque_pass: bool) -> vec3<f32> {
       if (length(cn) > 0.0) { surface.coat_n = normalize(cn); }
     }
   }
-  // Highlighted polygons (selection, locked, rollover) carry map alpha 0
-  // (gpu_scene.rs `marked`): the style first, the highlight on top.
-  if (opaque_pass && style == 9 && look.advanced.x > 0.5 && in.map.a >= 0.5) {
+  // Highlighted polygons (whole items, locked, rollover) are marked in
+  // their map alpha (gpu_scene.rs `marked`): the style first, the
+  // highlight on top. Selected ones are shaded as they are; their dots
+  // come after (selection_dots.rs).
+  if (opaque_pass && style == 9 && look.advanced.x > 0.5 && own_surface) {
     scene_reflection = screen_reflection(in.rel, to_eye, n, surface.roughness);
   }
-  var rgb = shade_marked(style, base, in.map.rgb, n, to_eye, in.world, true, in.map.a < 0.5, surface);
+  var rgb = shade_marked(style, base, in.map.rgb, n, to_eye, in.world, true, !own_surface, surface);
   if (curvature != 0.0) {
     let tone = select(vec3<f32>(0.0), vec3<f32>(1.0), curvature > 0.0);
     rgb = mix(rgb, tone, abs(curvature));
@@ -6033,7 +6066,8 @@ fn fs_glass_tint_value(in: FillOut) -> vec4<f32> {
   let c = surface_clear(in.program);
   let v = to_eye_of(in.rel);
   let rim = glass_rim(glass_normal(in, v), v);
-  return vec4<f32>(c.rgb * c.w * (1.0 - rim), 1.0);
+  // A selected polygon's dots hide what is behind them.
+  return vec4<f32>(c.rgb * c.w * (1.0 - rim) * (1.0 - op_dot_cover(in)), 1.0);
 }
 // Second pass: the surface's own styled colour for the share that doesn't
 // show through, plus its reflection and highlight (added). Alpha counts
@@ -6049,7 +6083,8 @@ fn fs_glass_light_value(in: FillOut) -> vec4<f32> {
   let rim = glass_rim(n, v);
   let spec = viewport_glass_specular(in.world, n, v, {glass_shine}, {glass_spec} / {head_strength});
   let rgb = body * (1.0 - c.w) + vec3<f32>(rim * {glass_rim_grey}) + spec;
-  return vec4<f32>(rgb, 1.0 - c.w * (1.0 - rim));
+  let lit = vec4<f32>(rgb, 1.0 - c.w * (1.0 - rim));
+  return mix(lit, vec4<f32>(op_dot_colour(in.map.a).rgb, 1.0), op_dot_cover(in));
 }
 // Refraction (VM-Q09, provisional): the near side shows what is behind it
 // shifted against its normal, by (IOR - 1) × {refraction} of the view's
@@ -6077,7 +6112,7 @@ fn glass_refracted(in: FillOut) -> vec3<f32> {
   let through = c.rgb * c.w * (1.0 - glass_rim(n, to_eye));
   let a = textureSampleLevel(op_behind, op_smp_l_c, here, 0.0).rgb;
   let b = textureSampleLevel(op_behind, op_smp_l_c, there, 0.0).rgb;
-  return (b - a) * through;
+  return (b - a) * through * (1.0 - op_dot_cover(in));
 }
 @fragment fn fs_glass_refract_add(in: FillOut) -> @location(0) vec4<f32> {
   return vec4<f32>(max(glass_refracted(in), vec3<f32>(0.0)), 0.0);
@@ -7711,8 +7746,9 @@ mod tests {
             .map(|b| f32::from_le_bytes(*b))
             .collect();
         assert_eq!(f.len() as u64 * 4, Look::SIZE);
-        // The tints' colours come last.
-        let f = &f[..f.len() - 4 * crate::gpu_scene::TINT_ROWS];
+        // The tints' colours and the selection's dots come last.
+        const LAST_ROWS: usize = crate::gpu_scene::TINT_ROWS + super::selection_dots::ROWS;
+        let f = &f[..f.len() - 4 * LAST_ROWS];
         assert_eq!(f[f.len() - 12..], look.advanced_uniform());
         let f = &f[..f.len() - 12];
         assert_eq!(&f[f.len() - 4..], &[0.; 4], "curvature off");
@@ -7776,8 +7812,10 @@ mod tests {
         let last = |l: &Look| {
             let b = l.bytes();
             // The glass row, before the plain map, curvature, two Advanced
-            // rows, the colour space row and the falloff and weight colours.
-            const GLASS_ROW_FROM_END: usize = (6 + crate::gpu_scene::TINT_ROWS) * 16;
+            // rows, the colour space row, the falloff and weight colours and
+            // the selection's dots.
+            const GLASS_ROW_FROM_END: usize =
+                (6 + crate::gpu_scene::TINT_ROWS + super::selection_dots::ROWS) * 16;
             f32::from_le_bytes(b[b.len() - GLASS_ROW_FROM_END..][..4].try_into().unwrap())
         };
         assert_eq!(last(&with(Style::Advanced)), 1.);

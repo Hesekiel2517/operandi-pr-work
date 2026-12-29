@@ -12,6 +12,8 @@ pub(crate) mod budget_depth;
 pub(crate) mod budget_visibility;
 pub(crate) mod build_behind;
 #[cfg(test)]
+pub(crate) mod close_zoom_grid_tests;
+#[cfg(test)]
 pub(crate) mod close_zoom_shading_tests;
 #[cfg(test)]
 pub(crate) mod copy_material_tests;
@@ -57,6 +59,7 @@ pub(crate) mod instance_draw_tests;
 pub(crate) mod instancer_frames_tests;
 pub(crate) mod item_kinds_gpu;
 pub(crate) mod item_outline_gpu;
+pub(crate) mod leave_now;
 #[cfg(test)]
 pub(crate) mod list_release_tests;
 pub(crate) mod matcap;
@@ -75,6 +78,8 @@ mod packed_dots_tests;
 pub(crate) mod particle_draw_tests;
 pub(crate) mod particle_gpu;
 pub(crate) mod process_memory;
+#[cfg(test)]
+mod selection_dots_tests;
 pub(crate) mod session_draw;
 #[cfg(test)]
 pub(crate) mod session_draw_tests;

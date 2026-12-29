@@ -263,6 +263,7 @@ impl Key {
             xray_edges,
             outline,
             whole_selected,
+            whole_dots,
             whole_rollover,
             outlined,
             outlined_rollover,
@@ -372,6 +373,7 @@ impl Key {
         self.strokes(xray_edges);
         self.flag(*outline);
         self.ids(whole_selected);
+        self.flag(*whole_dots);
         self.ids(whole_rollover);
         self.ids(outlined);
         self.ids(outlined_rollover);
@@ -426,6 +428,7 @@ mod tests {
             xray_edges: Vec::new(),
             outline: false,
             whole_selected: Default::default(),
+            whole_dots: false,
             whole_rollover: Default::default(),
             outlined: Default::default(),
             outlined_rollover: Default::default(),

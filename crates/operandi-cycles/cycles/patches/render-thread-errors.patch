@@ -1,0 +1,101 @@
+End the render with an error message when something in it throws.
+
+Cycles renders on a thread of its own and lets exceptions run off its end, which
+closes the whole application (std::terminate). Session::thread_run() now catches
+them and sets the session's error, the way a failed graphics card already does, so
+the caller gets a message. PathTrace::render() also clears its "rendering" flag
+when an exception passes through; PathTrace::cancel() would wait for it forever.
+
+diff --git a/src/integrator/path_trace.cpp b/src/integrator/path_trace.cpp
+index 782e9e7..ad0041a 100644
+--- a/src/integrator/path_trace.cpp
++++ b/src/integrator/path_trace.cpp
+@@ -170,15 +170,15 @@ void PathTrace::render(const RenderWork &render_work)
+     render_cancel_.is_rendering = true;
+   }
+ 
+-  render_pipeline(render_work);
+-
+   /* Indicate that rendering has finished, making it so thread which requested `cancel()` can carry
+-   * on. */
+-  {
++   * on. Operandi: also when an exception leaves the pipeline, or `cancel()` would wait forever. */
++  SCOPED_DEFER({
+     const thread_scoped_lock lock(render_cancel_.mutex);
+     render_cancel_.is_rendering = false;
+     render_cancel_.condition.notify_one();
+-  }
++  });
++
++  render_pipeline(render_work);
+ }
+ 
+ void PathTrace::render_pipeline(RenderWork render_work)
+diff --git a/src/session/session.cpp b/src/session/session.cpp
+index 26b4501..6f9dcc2 100644
+--- a/src/session/session.cpp
++++ b/src/session/session.cpp
+@@ -3,6 +3,8 @@
+  * SPDX-License-Identifier: Apache-2.0 */
+ 
+ #include <cstring>
++#include <exception>
++#include <new>
+ 
+ #include "device/cpu/device.h"
+ #include "device/device.h"
+@@ -254,8 +256,22 @@ void Session::thread_run()
+       }
+     }
+ 
+-    /* Execute a render. */
+-    thread_render();
++    /* Execute a render.
++     *
++     * Operandi: this is the last frame of the thread, so anything thrown past it closes the whole
++     * application. End the render with an error instead. */
++    try {
++      thread_render();
++    }
++    catch (const std::bad_alloc &) {
++      thread_render_failed("Out of memory");
++    }
++    catch (const std::exception &e) {
++      thread_render_failed(e.what());
++    }
++    catch (...) {
++      thread_render_failed("Unknown error");
++    }
+ 
+     /* Go back from rendering to waiting. */
+     {
+@@ -302,6 +318,16 @@ void Session::thread_render()
+   }
+ }
+ 
++void Session::thread_render_failed(const string &message)
++{
++  LOG_ERROR << "Render stopped by an error: " << message;
++
++  profiler.stop();
++
++  progress.set_error(message);
++  progress.set_update();
++}
++
+ bool Session::is_session_thread_rendering()
+ {
+   const thread_scoped_lock session_thread_lock(session_thread_mutex_);
+diff --git a/src/session/session.h b/src/session/session.h
+index f86f126..60e71f8 100644
+--- a/src/session/session.h
++++ b/src/session/session.h
+@@ -177,6 +177,8 @@ class Session {
+ 
+   void thread_run();
+   void thread_render();
++  /* Operandi: thread_render() threw. Report `message` as the render's error. */
++  void thread_render_failed(const string &message);
+ 
+   /* Check whether the session thread is in `SESSION_THREAD_RENDER` state.
+    * Returns true if it is so. */
