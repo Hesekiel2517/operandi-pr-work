@@ -26,7 +26,7 @@
 //! Provisional (see docs/SPECIFICATION_QUESTIONS.md BOOL-Q*): the Last
 //! Selected reading (Q1), no "Close holes and retry", no BOOL-30 named
 //! result sets, and no progress bar or Esc cancel (BOOL-22) yet.
-use crate::boolean_smoothing::{Kinds, set_kinds, split_notched};
+use crate::boolean_smoothing::{Kinds, command_kinds, set_kinds, split_notched};
 use crate::boolean_targets::{self, Changed};
 use crate::edge_commands::{CornerBlend, OutFace, rebuild};
 use crate::topology::edge_key;
@@ -1475,7 +1475,7 @@ impl Editor {
                         )
                     });
                 }
-                let (mesh, message) = boolean_with(g, o.op, &what, true, o.op.kinds(Kinds::Plain))?;
+                let (mesh, message) = boolean_with(g, o.op, &what, true, o.op.kinds(command_kinds(g)))?;
                 Ok(Changed {
                     item: g.target.item,
                     name: g.target.name.clone(),

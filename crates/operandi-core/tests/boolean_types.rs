@@ -771,12 +771,14 @@ fn pieces_that_take_no_part_may_be_open_curved_or_smoothed() {
     e.scene.selection.faces = vec![5].into();
     run(&mut e, BooleanOp::Subtract).unwrap();
     let m = mesh(&e, ids[0]);
-    assert_eq!(m.faces.len(), 5 + 9 + 6);
+    // Piece A stays smoothed too (BTY-83): its three sides with a notch are
+    // split in two, and the driver's three walls join in.
+    assert_eq!(m.faces.len(), 5 + 9 + 3 + 6);
     assert!((m.faces[..5].iter()).all(|f| f.material == "Open"));
     for (f, face) in m.faces.iter().enumerate() {
         let kind = m.attributes.representations.get(f).copied();
         let smooth = kind == Some(PolygonRepresentation::Subdivs);
-        assert_eq!(smooth, face.material == "Smooth", "{f}");
+        assert_eq!(smooth, face.material != "Open", "{f}");
     }
 }
 

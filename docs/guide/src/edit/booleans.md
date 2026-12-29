@@ -95,8 +95,10 @@ lying right on a side cuts that side.
 
 ## Subdivision and Catmull-Clark meshes
 
-- **The command** works on the mesh's own points and leaves plain polygons (all but **Union All**), so a smoothed mesh goes back to its blocky shape. To cut the smooth shape, [Freeze](freeze.md) the mesh first.
-- **The Boolean step** in a [Mesh Stack](../panels/mesh-stack-tool-steps.md) keeps the mesh smoothed. The cut walls join in, with a hard edge all round each one, so they stay flat and meet the smooth surface without a gap. With **Union All** its **Driver Surface** is optional: the step joins the mesh's own pieces, and the driver too when there is one.
+- A smoothed active mesh stays smoothed, in the command and in the Boolean step of a [Mesh Stack](../panels/mesh-stack-tool-steps.md). What comes from a plain driver, such as the cut walls, joins in with a hard edge all round each polygon, so it stays flat and meets the smooth surface without a gap.
+- The cut works on the mesh's own points, not on the smooth shape you see. To cut the smooth shape, [Freeze](freeze.md) the mesh first.
+- A plain active mesh cut by a smoothed driver stays plain with the command. The step makes it smoothed, with hard edges.
+- With **Union All** every polygon keeps its type, and the step's **Driver Surface** is optional: the step joins the mesh's own pieces, and the driver too when there is one.
 
 ## Texture coordinates
 
