@@ -500,3 +500,302 @@ fn union_all_keeps_the_later_meshes_selection() {
     check(&mesh(&e, ids[0]), 12, 15.);
     assert_eq!(*e.scene.selection.faces, [2]);
 }
+
+/// Boolean `op` with Last Selected as the driver.
+fn last_selected(e: &mut Editor, op: BooleanOp) -> Result<()> {
+    e.dispatch(Command::Boolean(BooleanOptions {
+        op,
+        drive: DriveMesh::LastSelected,
+        ..Default::default()
+    }))
+}
+fn pick(e: &mut Editor, ids: &[u64]) {
+    e.dispatch(Command::SelectItem(Some(ids[0]))).unwrap();
+    for &id in &ids[1..] {
+        e.dispatch(Command::ToggleItemSelection(id)).unwrap();
+    }
+    e.history.undo.clear();
+}
+
+#[test]
+fn the_mesh_picked_last_cuts_the_other() {
+    // BTY-13: T then D gives T minus D, D then T the other way round; the
+    // same in polygon mode.
+    for mode in [Mode::Item, Mode::Polygon] {
+        for (first, last) in [(0, 1), (1, 0)] {
+            let parts = [cube(-1., 1., "A"), cube(0., 2., "B")];
+            let (mut e, ids) = scene(parts.clone());
+            pick(&mut e, &[ids[first], ids[last]]);
+            e.scene.selection.mode = mode;
+            last_selected(&mut e, BooleanOp::Subtract).unwrap();
+            check(&mesh(&e, ids[first]), 9, 7.);
+            assert_eq!(mesh(&e, ids[last]), parts[last]);
+        }
+    }
+}
+
+#[test]
+fn every_other_picked_mesh_is_changed_on_its_own() {
+    // BTY-13, with one target moved and two that overlap each other. The
+    // background mesh isn't used.
+    let (mut e, ids) = scene([
+        cube(-1., 1., "A"),
+        cube(-1.5, 0.5, "B"),
+        cube(0., 2., "D"),
+        cube(-5., 5., "Background"),
+    ]);
+    e.scene.item_mut(ids[1]).unwrap().transform.translation = DVec3::splat(0.5);
+    pick(&mut e, &ids[..3]);
+    let before = e.scene.clone();
+    last_selected(&mut e, BooleanOp::Subtract).unwrap();
+    check(&mesh(&e, ids[0]), 9, 7.);
+    // Its own space: the world cube -1..1 lies at -1.5..0.5.
+    let b = mesh(&e, ids[1]);
+    check(&b, 9, 7.);
+    let low = b.vertices.iter().fold(DVec3::MAX, |a, &p| a.min(p));
+    assert!((low - DVec3::splat(-1.5)).length() < 1e-9, "{low}");
+    assert_eq!(mesh(&e, ids[2]), cube(0., 2., "D"));
+    assert_eq!(mesh(&e, ids[3]), cube(-5., 5., "Background"));
+    let note = e.boolean_note.clone().unwrap();
+    assert!(note.starts_with("Boolean Subtract: "), "{note}");
+    assert_eq!(note.matches("9 polygons").count(), 2, "{note}");
+    // One step back for all of them.
+    assert_eq!(e.history.undo.len(), 1);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene, before);
+}
+
+#[test]
+fn one_refused_mesh_leaves_every_picked_mesh_alone() {
+    let mut open = cube(-1., 1., "Open");
+    open.faces.pop();
+    let (mut e, ids) = scene([cube(-1., 1., "A"), open.clone(), cube(0., 2., "D")]);
+    pick(&mut e, &ids);
+    let err = last_selected(&mut e, BooleanOp::Subtract).unwrap_err();
+    assert!(err.contains("open edge"), "{err}");
+    assert_eq!(mesh(&e, ids[0]), cube(-1., 1., "A"));
+    assert_eq!(mesh(&e, ids[1]), open);
+    assert!(e.history.undo.is_empty());
+    let o = BooleanOptions {
+        op: BooleanOp::Subtract,
+        drive: DriveMesh::LastSelected,
+        ..Default::default()
+    };
+    assert_eq!(e.boolean_problem(&o).unwrap().item, ids[1]);
+}
+
+/// Polygon mode with `faces` selected on each of `ids`, all of them picked,
+/// the last one active.
+fn select_on(e: &mut Editor, ids: &[u64], faces: &[&[u32]]) {
+    pick(e, ids);
+    let selection = &mut e.scene.selection;
+    selection.mode = Mode::Polygon;
+    let (last, others) = faces.split_last().unwrap();
+    selection.faces = last.to_vec().into();
+    for (&id, &faces) in ids.iter().zip(others) {
+        let one = ComponentSelection {
+            faces: faces.to_vec().into(),
+            ..Default::default()
+        };
+        selection.others.insert(id, one);
+    }
+}
+
+#[test]
+fn selected_polygons_count_over_all_picked_meshes() {
+    // BTY-40..45. T1 holds two cubes, T2 one; D cuts into all three.
+    let t1 = || together([cube(-1., 1., "A"), cube(1.5, 3., "B")]);
+    let start = || scene([t1(), cube(-1., 1., "T2"), cube(0., 2., "D")]);
+    // One cube of T1: its neighbour and T2 stay whole. The uncut
+    // polygon stays selected, the cut one doesn't.
+    let (uncut, cut) = {
+        let m = cube(-1., 1., "A");
+        let side = |f: &u32| m.normal(*f as usize).max_element() > 0.5;
+        (
+            (0..6).find(|f| !side(f)).unwrap(),
+            (0..6).find(side).unwrap(),
+        )
+    };
+    let (mut e, ids) = start();
+    select_on(&mut e, &ids, &[&[uncut, cut], &[], &[4]]);
+    last_selected(&mut e, BooleanOp::Subtract).unwrap();
+    let m = mesh(&e, ids[0]);
+    assert_eq!(m.faces.len(), 9 + 6);
+    assert!((volume(&m) - 7. - 1.5f64.powi(3)).abs() < 1e-9);
+    assert_eq!(mesh(&e, ids[1]), cube(-1., 1., "T2"));
+    let left = e.scene.selection.faces_of(ids[0]).to_vec();
+    assert_eq!(left.len(), 1);
+    let (now, was) = (
+        m.normal(left[0] as usize),
+        cube(-1., 1., "A").normal(uncut as usize),
+    );
+    assert_eq!(now, was);
+    // The driver keeps its own.
+    assert_eq!(*e.scene.selection.faces, [4]);
+
+    // Intersect leaves nothing selected on what it cut.
+    let (mut e, ids) = start();
+    select_on(&mut e, &ids, &[&[0], &[1], &[]]);
+    last_selected(&mut e, BooleanOp::Intersect).unwrap();
+    assert!((volume(&mesh(&e, ids[0])) - 1. - 1.5f64.powi(3)).abs() < 1e-9);
+    check(&mesh(&e, ids[1]), 6, 1.);
+    assert!(e.scene.selection.faces_of(ids[0]).is_empty());
+
+    // Only the driver has some: no target takes part.
+    let (mut e, ids) = start();
+    select_on(&mut e, &ids, &[&[], &[], &[0]]);
+    let err = last_selected(&mut e, BooleanOp::Subtract).unwrap_err();
+    assert!(err.contains("picked last"), "{err}");
+    assert_eq!(mesh(&e, ids[0]), t1());
+    assert!(e.history.undo.is_empty());
+}
+
+#[test]
+fn union_all_takes_the_selected_pieces_of_every_picked_mesh() {
+    // BTY-46: the first mesh's other piece stays unjoined, the later mesh's
+    // isn't brought over.
+    let first = || together([cube(-1., 1., "A"), cube(-3., -0.5, "Rest")]);
+    let later = || together([cube(0., 2., "B"), cube(8., 9., "Left")]);
+    let has = |m: &Mesh, name: &str| m.faces.iter().filter(|f| f.material == name).count();
+    let (mut e, ids) = scene([first(), later()]);
+    select_on(&mut e, &ids, &[&[0], &[1]]);
+    run(&mut e, BooleanOp::UnionAll).unwrap();
+    let m = mesh(&e, ids[0]);
+    assert_eq!((has(&m, "Rest"), has(&m, "Left")), (6, 0));
+    assert!((volume(&m) - 15. - 2.5f64.powi(3)).abs() < 1e-9);
+    assert_eq!(mesh(&e, ids[1]), later());
+    assert_eq!(*e.scene.selection.faces, [1]);
+
+    // Nothing selected on the first: the piece goes in beside its own.
+    let (mut e, ids) = scene([first(), later()]);
+    select_on(&mut e, &ids, &[&[], &[1]]);
+    run(&mut e, BooleanOp::UnionAll).unwrap();
+    let m = mesh(&e, ids[0]);
+    assert_eq!(m.faces.len(), 18);
+    assert_eq!((has(&m, "B"), has(&m, "Left")), (6, 0));
+    assert_eq!(m.faces[0].material, "A");
+}
+
+#[test]
+fn selected_polygons_limit_what_is_cut() {
+    // BTY-16: A and B in one mesh, the driver runs into both. Only the one
+    // with a selected polygon is changed, in every operation.
+    let driver = || cube(-0.5, 0.5, "D");
+    for (op, vol) in [
+        (BooleanOp::Union, 8.),
+        (BooleanOp::Intersect, 1.),
+        (BooleanOp::Subtract, 7.),
+        (BooleanOp::Add, 9.),
+    ] {
+        for (selected, kept, moved) in
+            [(3, 6..12, cube(0., 2., "B")), (6, 0..6, cube(-1., 1., "A"))]
+        {
+            let (mut e, ids) = scene([a_and_b(), driver()]);
+            e.scene.selection.mode = Mode::Polygon;
+            e.scene.selection.faces = vec![selected].into();
+            run(&mut e, op).unwrap();
+            let m = mesh(&e, ids[0]);
+            // The other cube is there unchanged, on its own side of the list.
+            let other: Vec<usize> = (0..m.faces.len())
+                .filter(|&f| m.faces[f].material == moved.faces[0].material)
+                .collect();
+            assert_eq!(other.len(), kept.len());
+            let ends = [0, m.faces.len() - 1];
+            assert_eq!(
+                other[if selected == 3 { 5 } else { 0 }],
+                ends[(selected == 3) as usize]
+            );
+            for (&f, g) in other.iter().zip(&moved.faces) {
+                let at = |m: &Mesh, v: &[u32]| -> Vec<DVec3> {
+                    v.iter().map(|&v| m.vertices[v as usize]).collect()
+                };
+                assert_eq!(at(&m, &m.faces[f].vertices), at(&moved, &g.vertices));
+            }
+            if selected == 3 {
+                assert!(
+                    (volume(&m) - 8. - vol).abs() < 1e-9,
+                    "{op:?} {}",
+                    volume(&m)
+                );
+            }
+            assert!(e.scene.selection.faces.is_empty());
+        }
+    }
+}
+
+#[test]
+fn a_selection_outside_polygon_mode_limits_nothing() {
+    let (mut e, ids) = scene([a_and_b(), cube(-0.5, 0.5, "D")]);
+    e.scene.selection.mode = Mode::Item;
+    e.scene.selection.faces = vec![3].into();
+    run(&mut e, BooleanOp::Subtract).unwrap();
+    // One off A, an eighth off B.
+    assert!((volume(&mesh(&e, ids[0])) - 14.875).abs() < 1e-9);
+}
+
+#[test]
+fn union_all_joins_only_the_pieces_with_selected_polygons() {
+    // BTY-16: with one selected there's nothing to join.
+    let three = || together([cube(-1., 1., "A"), cube(0., 2., "B"), cube(1.5, 3., "C")]);
+    let (mut e, ids) = scene([three()]);
+    e.scene.selection.mode = Mode::Polygon;
+    e.scene.selection.faces = vec![0].into();
+    let err = run(&mut e, BooleanOp::UnionAll).unwrap_err();
+    assert!(err.contains("nothing to join"), "{err}");
+    assert_eq!(mesh(&e, ids[0]), three());
+    e.scene.selection.faces = vec![0, 6].into();
+    run(&mut e, BooleanOp::UnionAll).unwrap();
+    let m = mesh(&e, ids[0]);
+    assert_eq!(m.faces.len(), 12 + 6);
+    assert_eq!(item_merge::pieces(&m).len(), 2);
+    assert!((volume(&m) - 15. - 1.5f64.powi(3)).abs() < 1e-9);
+}
+
+#[test]
+fn pieces_that_take_no_part_may_be_open_curved_or_smoothed() {
+    // Only what takes part has to be a closed solid; the rest keeps its
+    // polygon kinds.
+    let mut open = cube(4., 6., "Open");
+    open.faces.pop();
+    let mut m = together([open, cube(-1., 1., "A"), cube(7., 8., "Smooth")]);
+    let kinds = &mut m.attributes.representations;
+    kinds.resize(5 + 12, PolygonRepresentation::Face);
+    for kind in &mut kinds[5..] {
+        *kind = PolygonRepresentation::Subdivs;
+    }
+    let (mut e, ids) = scene([m, cube(0., 2., "D")]);
+    let err = run(&mut e, BooleanOp::Subtract).unwrap_err();
+    assert!(err.contains("open edge"), "{err}");
+    e.scene.selection.mode = Mode::Polygon;
+    e.scene.selection.faces = vec![5].into();
+    run(&mut e, BooleanOp::Subtract).unwrap();
+    let m = mesh(&e, ids[0]);
+    assert_eq!(m.faces.len(), 5 + 9 + 6);
+    assert!((m.faces[..5].iter()).all(|f| f.material == "Open"));
+    for (f, face) in m.faces.iter().enumerate() {
+        let kind = m.attributes.representations.get(f).copied();
+        let smooth = kind == Some(PolygonRepresentation::Subdivs);
+        assert_eq!(smooth, face.material == "Smooth", "{f}");
+    }
+}
+
+#[test]
+fn a_selected_solid_brings_its_cavity() {
+    let hollow = together([
+        cube(-2., 2., "A"),
+        flipped(cube(-1., 1., "A")),
+        cube(10., 12., "B"),
+    ]);
+    let (mut e, ids) = scene([hollow, cube(0., 4., "D")]);
+    e.scene.selection.mode = Mode::Polygon;
+    e.scene.selection.faces = vec![0].into();
+    run(&mut e, BooleanOp::Subtract).unwrap();
+    let m = mesh(&e, ids[0]);
+    assert!(watertight(&m));
+    // 64 - 8, less the corner 0..2 without the cavity's 0..1.
+    assert!(
+        (volume(&m) - (56. - 7. + 8.)).abs() < 1e-9,
+        "{}",
+        volume(&m)
+    );
+}
