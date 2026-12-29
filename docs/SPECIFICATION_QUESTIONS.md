@@ -6519,15 +6519,18 @@ provisional until the measured v2.
   view direction; perspective: from the eye through the point). So a point
   drawn on the work plane inside the base mesh lands on its front, as the
   tutorial's Pen strips do. Is the search really one-way from the point?
-- **BG-Q7 Offset direction.** Along the surface normal, toward the side the
-  search came from.
+- **BG-Q7 Offset direction.** *Answered (CTO-01..04, 2026-12-29).* Out of
+  the background's front, along the normal of the triangle landed on, from
+  whichever side the point came. A smooth surface wasn't measured: its
+  pieces keep the normal they're drawn with.
 - **BG-Q8 Which tools.** Live tools apply it only when they move existing
   points without adding or removing any (Move, Rotate, Scale, Transform,
   Element Move, Slide, deformers); Extrude, Bevel and other point-adding
   tools are left alone, as is Item mode. Pen constrains every point it
   places or drags. Primitives and Draw tools aren't constrained.
-- **BG-Q9 Vector mode.** The line through the moved point along its own
-  motion; the hit nearest where the tool put it.
+- **BG-Q9 Vector mode.** *Answered (CTO-10, 2026-12-29).* The first place
+  the point's own move meets the background, between where it started and
+  where the tool put it. Nothing in between: it stays where the tool put it.
 - **BG-Q10 Esc.** Esc over a view clears it when no tool edit is in progress
   (no applied live tool, empty Pen draft, no Draw tool or brush) and does
   nothing else; an armed tool stays for the next Esc.
