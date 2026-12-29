@@ -416,21 +416,25 @@ pub fn filtered_scene(scene: &operandi_core::Scene, options: &Options) -> operan
     out
 }
 
-/// A light stores the group id. Editing its members leaves the light itself
-/// unchanged. Ignore renames and edits to unrelated groups.
+/// Lights (Light Linking) and Shaders (their Light Group) store a group's
+/// id. Editing its members leaves the light and the Shader themselves
+/// unchanged. Ignore renames and edits to groups neither uses.
 fn linked_members_differ(a: &operandi_core::Scene, b: &operandi_core::Scene) -> bool {
+    use operandi_core::shader_tree::NodeKind;
     if a.groups == b.groups {
         return false;
     }
-    a.items.iter().any(|item| {
-        let Some(link) = item.light.as_ref().and_then(|light| light.linking.as_ref()) else {
-            return false;
-        };
-        link.control
-            && link.group.is_some_and(|id| {
-                a.group(id).map(|g| &g.members) != b.group(id).map(|g| &g.members)
-            })
-    })
+    let light_groups = a.items.iter().filter_map(|item| {
+        let link = item.light.as_ref()?.linking.as_ref()?;
+        link.group.filter(|_| link.control)
+    });
+    let shader_groups = a.shader_tree.nodes.iter().filter_map(|n| match &n.kind {
+        NodeKind::Shader(s) => s.more.light_group,
+        _ => None,
+    });
+    light_groups
+        .chain(shader_groups)
+        .any(|id| a.group(id).map(|g| &g.members) != b.group(id).map(|g| &g.members))
 }
 
 /// Render-wide data shared by Preview and the live viewport.
@@ -690,6 +694,30 @@ mod tests {
             light.linking.as_mut().unwrap().control = false;
         }
         assert!(!renders_differently(&a, &b));
+    }
+
+    #[test]
+    fn a_shader_s_light_group_edit_refreshes_the_picture() {
+        use operandi_core::shader_tree::NodeKind;
+        let mut a = operandi_core::Scene::default();
+        a.new_mesh().unwrap();
+        let lamp = a.selection.item.unwrap();
+        let group = a.new_group(Some("Key"), &[]).unwrap();
+        let shader = a
+            .shader_tree
+            .nodes
+            .iter_mut()
+            .find_map(|n| match &mut n.kind {
+                NodeKind::Shader(s) => Some(s),
+                _ => None,
+            });
+        shader.unwrap().more.light_group = Some(group);
+        let mut b = a.clone();
+        b.rename_group(group, "Lamps").unwrap();
+        assert!(!renders_differently(&a, &b));
+        b.add_to_group(group, &[lamp]).unwrap();
+        assert!(renders_differently(&a, &b));
+        assert!(renders_differently(&b, &a));
     }
 
     #[test]
