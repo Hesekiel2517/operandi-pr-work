@@ -303,7 +303,7 @@ impl crate::Editor {
                 self.free_map_name(
                     &ids,
                     crate::statistics::MapKind::Uv,
-                    &crate::user_defaults::current().texture_map,
+                    &crate::user_defaults::texture_map(),
                 )
             } else {
                 name.to_owned()

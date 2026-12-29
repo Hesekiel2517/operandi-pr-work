@@ -72,7 +72,7 @@ impl Default for CreateUvMapOp {
             nseg: 6,
             iter: 2,
             world: true,
-            name: crate::user_defaults::current().texture_map,
+            name: "Texture".into(),
             newmap: true,
         }
     }

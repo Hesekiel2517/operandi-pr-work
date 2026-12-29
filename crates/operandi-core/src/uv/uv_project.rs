@@ -117,7 +117,7 @@ impl Default for ProjectOptions {
         const ATLAS_SEGMENTS: u32 = 6;
         const ATLAS_ITERATIONS: u32 = 2;
         Self {
-            uv_map: Some(crate::user_defaults::current().texture_map),
+            uv_map: Some(crate::user_defaults::texture_map()),
             create_new_map: true,
             world_space: true,
             kind: ProjectionKind::Planar,
@@ -374,7 +374,7 @@ pub fn project_mesh(scene: &Scene, faces: &[u32], o: &ProjectOptions) -> Result<
 }
 
 fn project_map(mesh: &Mesh, o: &ProjectOptions) -> Option<String> {
-    let default = crate::user_defaults::current().texture_map;
+    let default = crate::user_defaults::texture_map();
     let name = o.uv_map.as_deref().unwrap_or(&default);
     if o.create_new_map || mesh.uv_maps.contains_key(name) {
         return Some(name.to_owned());

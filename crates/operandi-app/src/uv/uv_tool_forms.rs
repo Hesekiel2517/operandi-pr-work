@@ -42,13 +42,8 @@ fn map_field(
         .unwrap_or_default();
     let fresh = mesh
         .as_ref()
-        .map(|m| {
-            operandi_core::uv_maps::free_name(
-                m,
-                &operandi_core::user_defaults::current().texture_map,
-            )
-        })
-        .unwrap_or_else(|| operandi_core::user_defaults::current().texture_map);
+        .map(|m| operandi_core::uv_maps::free_name(m, &operandi_core::user_defaults::texture_map()))
+        .unwrap_or_else(operandi_core::user_defaults::texture_map);
     let current = mesh
         .as_ref()
         .map(|m| operandi_core::uv_tools::target_uv_map(m, None));
@@ -100,7 +95,7 @@ fn project_map_fields(app: &Operandi, o: &ProjectOptions, f: &mut Form) {
         .as_ref()
         .map_or(&app.editor.scene, |live| &live.base);
     let mesh = scene.active().map(|item| &item.mesh);
-    let default = operandi_core::user_defaults::current().texture_map;
+    let default = operandi_core::user_defaults::texture_map();
     let selected = o.uv_map.as_deref().unwrap_or(&default);
     let mut names = vec![default.clone(), selected.to_owned()];
     if let Some(mesh) = mesh {
@@ -121,7 +116,7 @@ fn project_map_fields(app: &Operandi, o: &ProjectOptions, f: &mut Form) {
             "uvmap",
             "UV Map",
             &options,
-            |p| p.uv_project.uv_map.clone().unwrap_or_else(|| operandi_core::user_defaults::current().texture_map),
+            |p| p.uv_project.uv_map.clone().unwrap_or_else(operandi_core::user_defaults::texture_map),
             |p, name| p.uv_project.uv_map = Some(name),
         )
         .tip("Choose the UV map to write"),

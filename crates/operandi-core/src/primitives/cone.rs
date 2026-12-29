@@ -400,7 +400,7 @@ fn write_uvs(mesh: &mut Mesh, p: &ConeParameters, layout: UvLayout) -> Result<()
         let name = p
             .selected_uv_map
             .clone()
-            .unwrap_or_else(|| crate::user_defaults::current().texture_map);
+            .unwrap_or_else(|| "Texture".into());
         let mut next_cap_record = mesh.vertices.len() as u32;
         let records = mesh
             .faces
@@ -428,7 +428,7 @@ fn write_uvs(mesh: &mut Mesh, p: &ConeParameters, layout: UvLayout) -> Result<()
         mesh.uv_maps.insert(
             p.selected_uv_map
                 .clone()
-                .unwrap_or_else(|| crate::user_defaults::current().texture_map),
+                .unwrap_or_else(|| "Texture".into()),
             mesh.faces
                 .iter()
                 .map(|f| vec![None; f.vertices.len()])

@@ -571,7 +571,7 @@ pub(crate) fn uv_map<P>(
         .unwrap_or_default();
     let label = format!(
         "{} (no map selected)",
-        operandi_core::user_defaults::current().texture_map
+        operandi_core::user_defaults::texture_map()
     );
     let mut options: Vec<(Option<String>, &str)> = vec![(None, &label)];
     options.extend(names.iter().map(|n| (Some(n.clone()), n.as_str())));

@@ -69,7 +69,7 @@ pub fn current_map(mesh: &Mesh) -> Option<String> {
 pub fn free_name(mesh: &Mesh, base: &str) -> String {
     let base = base.trim();
     let base = if base.is_empty() {
-        &crate::user_defaults::current().texture_map
+        &crate::user_defaults::texture_map()
     } else {
         base
     };
@@ -92,7 +92,7 @@ pub fn ensure_map(mesh: &mut Mesh) -> String {
         return name;
     }
     let rows = empty_rows(mesh);
-    let name = crate::user_defaults::current().texture_map;
+    let name = crate::user_defaults::texture_map();
     mesh.uv_maps.insert(name.clone(), rows);
     mesh.attributes.current_uv_map = Some(name.clone());
     name
@@ -144,7 +144,7 @@ pub fn apply(
                     }
                     n
                 }
-                None => free_name(mesh, &crate::user_defaults::current().texture_map),
+                None => free_name(mesh, &crate::user_defaults::texture_map()),
             };
             let rows = empty_rows(mesh);
             mesh.uv_maps.insert(name.clone(), rows);
@@ -269,9 +269,8 @@ impl Editor {
         match edit {
             UvMapEdit::New(name) => {
                 ids.extend(others);
-                let name = name.map_or(Ok(crate::user_defaults::current().texture_map), |n| {
-                    check_name(&n)
-                })?;
+                let name =
+                    name.map_or(Ok(crate::user_defaults::texture_map()), |n| check_name(&n))?;
                 let name = self.free_map_name(&ids, MapKind::Uv, &name);
                 Ok((UvMapEdit::New(Some(name)), ids))
             }

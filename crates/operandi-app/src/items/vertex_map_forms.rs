@@ -64,7 +64,7 @@ impl NewMapType {
             NewMapType::Color(_) => operandi_core::color_maps::START_NAME.into(),
             NewMapType::Weight => "Weight".into(),
             NewMapType::Morph(_) => "Morph".into(),
-            NewMapType::Uv => operandi_core::user_defaults::current().texture_map,
+            NewMapType::Uv => operandi_core::user_defaults::texture_map(),
         }
     }
 }
