@@ -436,6 +436,8 @@ impl Operandi {
                 pick(ui, NewLayer::Procedural(*kind));
             }
         });
+        // The turned-on kits' materials and nodes, a sub-menu per kit.
+        let kit_layer = Self::kit_layer_submenus(ui);
         // ENV §8: a whole new environment item.
         let environment = ui.button("Environment").clicked();
         if environment {
@@ -449,6 +451,9 @@ impl Operandi {
             } else {
                 self.shading_add(layer);
             }
+        }
+        if let Some(kind) = kit_layer {
+            self.add_kit_layer(&kind);
         }
         if environment {
             self.create_environment();

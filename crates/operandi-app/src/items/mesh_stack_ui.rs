@@ -945,6 +945,7 @@ pub(crate) fn operator_catalog() -> crate::add_browser::Catalog {
         ],
         entries,
         plain: false,
+        noted_roots: Vec::new(),
     }
 }
 /// An op type's icon in the Add browser: its direct tool's icon from the

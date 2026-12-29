@@ -339,7 +339,11 @@ The material is still saved as standard MaterialX, so other MaterialX tools read
 
 ## Kit nodes (Material Groups)
 
-A renderer kit can add **node kinds**, such as a texture its renderer draws. Each one is a layer in the Material Group's Shader Tree (add it from the kit's menu), and on the board it is a box with an output and no mixing node. Drag from its output onto a row of another kit layer that takes that type, such as a kit material's **Base**: the kit's renderer then reads the node there. Rows only take wires of their own type, and the board refuses a wire that would make a loop. Each wire is one undo step.
+A renderer kit can add **node kinds**, such as a texture its renderer draws. Each one is a layer in the Material Group's Shader Tree (add it with **Add Layer ▾** or from the kit's menu, or on the board as below), and on the board it is a box with an output and no mixing node. Drag from its output onto a row of another kit layer that takes that type, such as a kit material's **Base**: the kit's renderer then reads the node there. Rows only take wires of their own type, and the board refuses a wire that would make a loop. Each wire is one undo step.
+
+To add one on the board, press **Tab** with the pointer over it, or right-click empty space and choose **Add Node…**. The browser lists the built-in nodes under **Nodes** and each kit under its own name, and its search covers all of them. Entries from a kit show the kit's name at the right end of the row, and their boxes show it above the box, unless the name already says it (**Octane Noise**). The new node lands where the pointer was. **Add** in the right-click menu has the same kit entries as sub-menus.
+
+A kit's nodes belong to a Material Group's board. The graph inside a **Node Material** layer is MaterialX, which Cycles renders, so **Add Node** there doesn't list them.
 
 Kit nodes don't change what Cycles and the 3D view show. You can sort them into Folders inside the Material Group in the Shader Tree; they stay on the board. See [Kit materials](../kits/materials.md#kit-nodes-and-ports) for how a kit declares them.
 

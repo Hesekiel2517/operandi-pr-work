@@ -153,15 +153,17 @@ pub(super) const COMMANDS: &[Entry] = &[
             ],
         )
         .example("operandi.shader.addGroup tag:Wood"),
-    script("operandi.shader.create", Shading, "Adds a material a turned-on kit declares (type: <kit>.<name>) to the Shader Tree, placed as Add Layer places a Material relative to layer: (default the top). One undo step.")
+    script("operandi.shader.create", Shading, "Adds a material a turned-on kit declares (type: <kit>.<name>) to the Shader Tree, placed as Add Layer places a Material relative to layer: (default the top). x: and y: place it on its Material Group's board. One undo step.")
         .operandi()
-        .args(&[arg("type", ArgType::Text, N), opt("layer", INT, N, None)])
+        .args(&[arg("type", ArgType::Text, N), opt("layer", INT, N, None), opt("x", FLOAT, N, None), opt("y", FLOAT, N, None)])
         .undo()
         .headless(
             "Add a kit's material (a renderer-owned material) to the Shader Tree.",
             &[
                 jreq("type", "string", "The kit material type, <kit id>.<name>."),
                 jopt("layer", "integer", "The selected layer it is placed relative to."),
+                jopt("x", "number", "Its place on the Material Group's board."),
+                jopt("y", "number", "Its place on the Material Group's board."),
             ],
         )
         .example("operandi.shader.create studio.paint"),

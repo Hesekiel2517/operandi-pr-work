@@ -209,6 +209,9 @@ impl Operandi {
                 .has_children(node.id)
                 .then(|| !s.collapsed.contains(&node.id));
             row.icon = RowIcon::Icon(type_icon(node));
+            // A kit's layer says whose it is: its name alone ("Noise")
+            // reads like one of Operandi's own.
+            row.suffix = tree.kit_name_of(node.id).map(|kit| format!("({kit})"));
             let has_locator = matches!(&node.kind, NodeKind::Texture(t) if t.locator.is_some());
             // UIC-36: a texture's Texture Locator is an attribute row.
             row.attributes = has_locator.then(|| s.locator_open.contains(&node.id));

@@ -575,7 +575,7 @@ impl Operandi {
         // moves with it.
         if over
             && self.schematic.stack.add_to.is_none()
-            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
+            && crate::add_browser::tab_pressed_over_graph(ui)
         {
             let to = self.schematic.stack.tab_target(&g);
             self.stack_add_open(to, self.schematic.stack.shell.pointer);

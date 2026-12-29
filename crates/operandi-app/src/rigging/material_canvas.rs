@@ -188,7 +188,7 @@ impl Operandi {
         // Taken before egui's focus moves with it.
         if ui.rect_contains_pointer(out.response.rect)
             && self.graph_window.level.adding.is_none()
-            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
+            && crate::add_browser::tab_pressed_over_graph(ui)
         {
             self.material_add_key();
         }

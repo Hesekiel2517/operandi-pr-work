@@ -1334,6 +1334,13 @@ fn built_in_lights_and_images(
         "operandi.shader.create" => Command::AddKitMaterial {
             kind: req_str(a, "type")?.into(),
             selected: opt_u64(a, "layer")?,
+            at: {
+                let number = |k: &str| a.get(k).and_then(Value::as_f64);
+                match (number("x"), number("y")) {
+                    (None, None) => None,
+                    (x, y) => Some([x.unwrap_or(0.), y.unwrap_or(0.)]),
+                }
+            },
         },
         "texture.delete" => {
             use crate::shader_tree::NodeKind;

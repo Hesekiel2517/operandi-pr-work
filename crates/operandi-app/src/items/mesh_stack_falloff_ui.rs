@@ -115,6 +115,7 @@ pub(crate) fn falloff_catalog(
         roots: vec!["New".into(), "Existing".into()],
         entries,
         plain: false,
+        noted_roots: Vec::new(),
     }
 }
 

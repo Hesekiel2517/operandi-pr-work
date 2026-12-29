@@ -281,6 +281,16 @@ pub enum NodeKind {
     NodeMaterial(NodeMaterialLayer),
 }
 
+/// Whether `label` already says it is `kit`'s: it has the first word of
+/// the kit's name ("Octane Noise" of Octane Live Bridge). A short first
+/// word ("My Kit") says nothing.
+pub fn names_kit(label: &str, kit: &str) -> bool {
+    const TELLING: usize = 4;
+    let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
+    let first = kit.split_whitespace().next().unwrap_or_default();
+    first.chars().count() >= TELLING && label.split_whitespace().any(|w| same(w, first))
+}
+
 /// The types Add Layer offers in this slice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NewLayer {

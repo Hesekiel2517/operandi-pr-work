@@ -399,7 +399,7 @@ impl Operandi {
         // NG-297: Tab opens the Add menu, into the selected wire or at the end.
         if over
             && self.schematic.preset.menu.is_none()
-            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
+            && crate::add_browser::tab_pressed_over_graph(ui)
         {
             let into = self.schematic.preset.selected_wire();
             self.preset_open_menu(&g, into, self.schematic.preset.shell.pointer);

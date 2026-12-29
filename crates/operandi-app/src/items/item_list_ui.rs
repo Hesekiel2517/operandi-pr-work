@@ -38,6 +38,7 @@ pub(crate) fn item_catalog() -> crate::add_browser::Catalog {
         roots: vec!["Items".into(), "Assemblies".into()],
         entries,
         plain: false,
+        noted_roots: Vec::new(),
     }
 }
 

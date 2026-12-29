@@ -3303,10 +3303,14 @@ impl Operandi {
         {
             return;
         }
+        // Plain Tab over a node graph opens its Add browser instead.
+        let to_graph = crate::add_browser::graph_takes_tab(ctx);
         let bound = |mods: &Modifiers| {
-            self.bindings
-                .values()
-                .any(|b| input::matches_chord(b, Key::Tab, *mods))
+            !(to_graph && mods.is_none())
+                && self
+                    .bindings
+                    .values()
+                    .any(|b| input::matches_chord(b, Key::Tab, *mods))
         };
         let mut held = Vec::new();
         input.events.retain(|event| match event {

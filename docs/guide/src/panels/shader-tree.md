@@ -96,6 +96,14 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   Double-click the layer to see its graph in the
   [Schematic](../rigging/schematic.md#levels-and-the-bar-at-the-top). Delete
   the layer without changing its graph and the graph goes too.
+- **Add a kit's material**: with a renderer kit turned on, **Add Layer ▾**
+  has a sub-menu with the kit's name. Its materials come first and its
+  nodes are under **Nodes**. The layer goes where any new layer goes:
+  inside the selected Material Group, or beside the selected layer. A kit
+  with many entries has a **Filter** field; type part of a name to list
+  every match. A kit's layer shows the kit's name in brackets, unless its own
+  name already says it.
+  See [Kit materials](../kits/materials.md).
 - **Give a layer its own copy of a graph**: **Node Material** layers can
   share one graph (duplicating a layer does that), and a change to the graph
   then shows on all of them. To split one off, run
