@@ -10,4 +10,5 @@
   `render/render_item_command.rs`. A UI command: no undo step, nothing
   saved. It never changes the renderer; a tab the picked renderer lacks is
   refused, and greys the button.
-- Tests: `render_item_command_tests.rs`. Not hand-checked.
+- Tests: `render_item_command_tests.rs`. Tried in the app on Linux with a
+  button in a copy of `dot_render`; not on a Mac.
