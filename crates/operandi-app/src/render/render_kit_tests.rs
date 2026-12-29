@@ -83,6 +83,7 @@ fn stand_in(dir: &Path) -> KitRenderer {
         env: Vec::new(),
         live: false,
         renderer_displacement: false,
+        buttons: Vec::new(),
     }
 }
 

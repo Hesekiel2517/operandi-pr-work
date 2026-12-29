@@ -924,6 +924,9 @@ pub struct RendererDecl {
     /// `list` gives them. What a `discover` helper lists wins.
     #[serde(default, rename = "setting")]
     pub settings: Vec<toml::Value>,
+    /// Buttons among them (`[[renderer.button]]`), likewise.
+    #[serde(default, rename = "button")]
+    pub buttons: Vec<crate::kit_render::RendererButton>,
     /// The helper program per platform, as for `[importer.helper]`.
     #[serde(default)]
     pub helper: BTreeMap<String, String>,
@@ -1672,6 +1675,13 @@ impl KitManifest {
         let mut names = std::collections::BTreeSet::new();
         for r in &self.renderers {
             r.check(self.kit.api_version)?;
+            for b in &r.buttons {
+                let what = format!("Renderer \"{}\", button \"{}\"", r.name, b.label);
+                if b.label.trim().is_empty() {
+                    return Err(format!("{what} needs a label"));
+                }
+                self.check_line(&b.command, &what)?;
+            }
             if let Some(name) = &r.command {
                 let who = format!("Renderer \"{}\"", r.name);
                 let commands = self.python.as_ref().map_or(&[][..], |p| &p.commands[..]);

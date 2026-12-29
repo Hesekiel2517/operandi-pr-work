@@ -314,6 +314,7 @@ pub(super) fn renderer_panel() -> (Operandi, Context, operandi_core::kit_render:
         env: Vec::new(),
         live: false,
         renderer_displacement: false,
+        buttons: Vec::new(),
     };
     let (mut a, ctx) = app();
     let row = render_row(&a).center();

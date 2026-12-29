@@ -70,6 +70,58 @@ pub struct RendererSetting {
     /// The setting that greys this one out (UIC-92, UIC-117).
     #[serde(default, deserialize_with = "hint", skip_serializing_if = "no")]
     pub enabled_by: Option<EnabledBy>,
+    /// `int` and `string`: the kit changes the choices while it runs
+    /// (`renderer_choices`), so a value that isn't among them stays.
+    #[serde(
+        default,
+        deserialize_with = "hint_or_default",
+        skip_serializing_if = "off"
+    )]
+    pub choices_change: bool,
+    /// `string`: the path of a file, with a Browse… button.
+    #[serde(
+        default,
+        deserialize_with = "hint_or_default",
+        skip_serializing_if = "off"
+    )]
+    pub file: bool,
+    /// `file`: the extensions Browse… offers; none offers every file.
+    #[serde(
+        default,
+        deserialize_with = "hint_or_default",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub extensions: Vec<String>,
+    /// `file`: Browse… asks for a folder instead of a file.
+    #[serde(
+        default,
+        deserialize_with = "hint_or_default",
+        skip_serializing_if = "off"
+    )]
+    pub folder: bool,
+}
+
+/// A button among a renderer's settings (`[[renderer.button]]`, or
+/// `buttons` in a helper's list), under the rows of its tab and section.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RendererButton {
+    pub label: String,
+    /// The line it runs: one of the kit's commands or Operandi's.
+    pub command: String,
+    /// A sentence of help, shown as its tooltip.
+    #[serde(default, deserialize_with = "hint", skip_serializing_if = "no")]
+    pub hint: Option<String>,
+    /// As a setting's.
+    #[serde(default, deserialize_with = "hint", skip_serializing_if = "no")]
+    pub tab: Option<String>,
+    #[serde(default, deserialize_with = "hint", skip_serializing_if = "no")]
+    pub section: Option<String>,
+    #[serde(default, deserialize_with = "hint", skip_serializing_if = "no")]
+    pub enabled_by: Option<EnabledBy>,
+}
+
+fn off(hint: &bool) -> bool {
+    !hint
 }
 
 fn no<T>(hint: &Option<T>) -> bool {
@@ -167,6 +219,10 @@ impl RendererSetting {
             tab: None,
             section: None,
             enabled_by: None,
+            choices_change: false,
+            file: false,
+            extensions: Vec::new(),
+            folder: false,
         }
     }
 
@@ -189,12 +245,18 @@ impl RendererSetting {
         }
     }
 
-    /// `value` when this setting takes it: its kind, one of its choices,
-    /// inside its range.
+    /// `value` when this setting takes it: its kind, one of its choices
+    /// (any value when the kit changes them: the list may not be the one
+    /// this scene needs yet), inside its range.
     fn accept(&self, value: &SettingValue) -> Option<SettingValue> {
         self.coerce(value)
-            .filter(|v| self.choices.is_empty() || self.choices.iter().any(|c| c.value == *v))
+            .filter(|v| self.choices_change || self.choices.is_empty() || self.offers(v))
             .filter(|v| v.number().is_none_or(|n| self.in_range(n)))
+    }
+
+    /// Whether `value` is one of its choices.
+    pub fn offers(&self, value: &SettingValue) -> bool {
+        self.choices.iter().any(|c| c.value == *value)
     }
 
     /// A value a scene holds, which another version of the kit may have
@@ -223,7 +285,10 @@ impl RendererSetting {
     pub fn parse(&self, text: &str) -> Option<SettingValue> {
         let t = text.trim();
         if !self.choices.is_empty() {
-            return self.choice_named(t).cloned();
+            let named = self.choice_named(t).cloned();
+            if named.is_some() || !self.choices_change {
+                return named;
+            }
         }
         let typed = match self.kind {
             SettingKind::String => return Some(SettingValue::Text(text.to_owned())),
@@ -275,6 +340,36 @@ impl RendererSetting {
         }
     }
 
+    fn takes_choices(&self) -> bool {
+        matches!(self.kind, SettingKind::Int | SettingKind::String)
+    }
+
+    /// The choices in `listed` this setting can show, each value once.
+    pub(super) fn usable_choices(&self, listed: Vec<SettingChoice>) -> Vec<SettingChoice> {
+        let mut choices: Vec<SettingChoice> = Vec::new();
+        for c in listed {
+            if let Some(value) = self.coerce(&c.value).filter(|_| self.takes_choices())
+                && !c.label.trim().is_empty()
+                && !choices.iter().any(|o| o.value == value)
+            {
+                choices.push(SettingChoice { value, ..c });
+            }
+        }
+        choices
+    }
+
+    fn default_choice(&self) -> SettingChoice {
+        let label = self.default.to_string();
+        SettingChoice {
+            value: self.default.clone(),
+            label: if label.trim().is_empty() {
+                "Default".into()
+            } else {
+                label
+            },
+        }
+    }
+
     /// Leaves out the hints that don't fit this setting's kind or default.
     fn check_hints(&mut self) {
         let numeric = matches!(self.kind, SettingKind::Int | SettingKind::Float);
@@ -286,36 +381,63 @@ impl RendererSetting {
         if !fits {
             (self.min, self.max) = (None, None);
         }
-        let listed = matches!(self.kind, SettingKind::Int | SettingKind::String);
-        let mut choices: Vec<SettingChoice> = Vec::new();
-        for c in std::mem::take(&mut self.choices) {
-            if let Some(value) = self.coerce(&c.value).filter(|_| listed)
-                && !c.label.trim().is_empty()
-                && !choices.iter().any(|o| o.value == value)
-            {
-                choices.push(SettingChoice { value, ..c });
-            }
-        }
+        let listed = std::mem::take(&mut self.choices);
+        let choices = self.usable_choices(listed);
+        self.choices_change &= self.takes_choices();
         if choices.iter().any(|c| c.value == self.default) {
+            self.choices = choices;
+        } else if self.choices_change {
+            // The kit names them later; until then there is the default.
+            self.choices = vec![self.default_choice()];
+        }
+        if !self.choices.is_empty() {
             // The list says which numbers it takes.
             (self.min, self.max) = (None, None);
-            self.choices = choices;
+        }
+        self.file &= self.kind == SettingKind::String && self.choices.is_empty();
+        self.folder &= self.file;
+        for extension in std::mem::take(&mut self.extensions) {
+            let extension = extension.trim().trim_start_matches('.');
+            if self.file && !self.folder && !extension.is_empty() {
+                self.extensions.push(extension.to_owned());
+            }
         }
         if !numeric || !self.choices.is_empty() {
             self.unit = None;
         }
-        for text in [
+        tidy([
             &mut self.unit,
             &mut self.hint,
             &mut self.tab,
             &mut self.section,
-        ] {
-            *text = text
-                .take()
-                .map(|t| t.trim().to_owned())
-                .filter(|t| !t.is_empty());
-        }
+        ]);
     }
+}
+
+/// Trims each text; one with nothing in it is left out.
+fn tidy<const N: usize>(texts: [&mut Option<String>; N]) {
+    for text in texts {
+        *text = text
+            .take()
+            .map(|t| t.trim().to_owned())
+            .filter(|t| !t.is_empty());
+    }
+}
+
+/// The buttons a helper's `list` or a manifest declares beside `settings`.
+/// One without a label or a command is left out.
+pub(super) fn usable_buttons(
+    listed: Vec<RendererButton>,
+    settings: &[RendererSetting],
+) -> Vec<RendererButton> {
+    let mut buttons = listed;
+    buttons.retain(|b| !b.label.trim().is_empty() && !b.command.trim().is_empty());
+    for b in &mut buttons {
+        tidy([&mut b.hint, &mut b.tab, &mut b.section]);
+        b.enabled_by
+            .take_if(|by| !settings.iter().any(|s| s.key == by.key()));
+    }
+    buttons
 }
 
 /// The settings a helper's `list` declares for one renderer. One that
@@ -363,13 +485,18 @@ pub struct SettingSection {
     pub tab: Option<String>,
     pub name: Option<String>,
     pub settings: Vec<RendererSetting>,
+    /// Under the rows.
+    pub buttons: Vec<RendererButton>,
 }
 
 impl super::kit_render::KitRenderer {
-    /// The tabs its settings name, in the order it first names them.
+    /// The tabs its settings and then its buttons name, in the order it
+    /// first names them.
     pub fn setting_tabs(&self) -> Vec<&str> {
         let mut tabs: Vec<&str> = Vec::new();
-        for tab in self.settings.iter().filter_map(|s| s.tab.as_deref()) {
+        let rows = self.settings.iter().map(|s| &s.tab);
+        let named = rows.chain(self.buttons.iter().map(|b| &b.tab));
+        for tab in named.filter_map(|tab| tab.as_deref()) {
             if !tabs.contains(&tab) {
                 tabs.push(tab);
             }
@@ -385,17 +512,25 @@ impl super::kit_render::KitRenderer {
             tab: tab.map(str::to_owned),
             name: name.map(str::to_owned),
             settings: Vec::new(),
+            buttons: Vec::new(),
         };
         let mut sections = vec![section(None)];
-        for s in self.settings.iter().filter(|s| s.tab.as_deref() == tab) {
-            let at = sections.iter().position(|o| o.name == s.section);
-            let at = at.unwrap_or_else(|| {
-                sections.push(section(s.section.as_deref()));
+        let mut place = |sections: &mut Vec<SettingSection>, name: &Option<String>| {
+            let at = sections.iter().position(|o| o.name == *name);
+            at.unwrap_or_else(|| {
+                sections.push(section(name.as_deref()));
                 sections.len() - 1
-            });
+            })
+        };
+        for s in self.settings.iter().filter(|s| s.tab.as_deref() == tab) {
+            let at = place(&mut sections, &s.section);
             sections[at].settings.push(s.clone());
         }
-        sections.retain(|s| !s.settings.is_empty());
+        for b in self.buttons.iter().filter(|b| b.tab.as_deref() == tab) {
+            let at = place(&mut sections, &b.section);
+            sections[at].buttons.push(b.clone());
+        }
+        sections.retain(|s| !s.settings.is_empty() || !s.buttons.is_empty());
         sections
     }
 
@@ -406,10 +541,19 @@ impl super::kit_render::KitRenderer {
         settings: &RenderSettings,
         setting: &RendererSetting,
     ) -> Option<String> {
-        let mut setting = setting;
+        self.not_enabled(settings, setting.enabled_by.as_ref())
+    }
+
+    /// Why what `rule` allows does nothing now; `None` while it applies.
+    pub fn not_enabled(
+        &self,
+        settings: &RenderSettings,
+        rule: Option<&EnabledBy>,
+    ) -> Option<String> {
+        let mut rule = rule;
         // At most once per setting, so rules that name each other end.
-        for _ in 0..self.settings.len() {
-            let by = setting.enabled_by.as_ref()?;
+        for _ in 0..=self.settings.len() {
+            let by = rule?;
             let master = self.setting(by.key())?;
             let value = setting_value(settings, &self.id, master);
             let on = match &value {
@@ -434,7 +578,7 @@ impl super::kit_render::KitRenderer {
                         .collect();
                     return Some(format!("Used while {label} is {}", names.join(" or ")));
                 }
-                _ => setting = master,
+                _ => rule = master.enabled_by.as_ref(),
             }
         }
         None

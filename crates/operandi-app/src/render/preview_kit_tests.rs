@@ -114,6 +114,7 @@ fn live_renderer(dir: &Path, live: bool) -> KitRenderer {
         env: Vec::new(),
         live,
         renderer_displacement: false,
+        buttons: Vec::new(),
     }
 }
 

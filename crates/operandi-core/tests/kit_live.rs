@@ -36,6 +36,7 @@ fn renderer(dir: &Path, helper: PathBuf) -> KitRenderer {
         env: Vec::new(),
         live: false,
         renderer_displacement: false,
+        buttons: Vec::new(),
     }
 }
 
