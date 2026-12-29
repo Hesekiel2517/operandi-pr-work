@@ -6,6 +6,7 @@
 //! its camera is swapped in and it takes no input (`view_passive`). A press
 //! inside a view makes it the active one.
 use crate::unavailable::Gate;
+use crate::window_layout::view_panels;
 use crate::*;
 use operandi_layout::Pane;
 
@@ -1053,10 +1054,14 @@ impl Operandi {
                     // stays as a blank cell beside the maximised view
                     // (Jason, 2026-11-19). A zone's 3D or UV view stays
                     // too: it stands beside the view area.
-                    _ => pane.key().is_some_and(|key| {
-                        maximized.is_some_and(|shown| shown != key)
-                            && !self.views.zone_views.contains_key(&key)
-                    }),
+                    // A panel in a view's place hides as that view would.
+                    _ => pane
+                        .key()
+                        .or_else(|| view_panels::view_area_key(&self.views, *pane))
+                        .is_some_and(|key| {
+                            maximized.is_some_and(|shown| shown != key)
+                                && !self.views.zone_views.contains_key(&key)
+                        }),
                 };
                 (hide && tree.tiles.is_visible(id)).then_some(id)
             })
@@ -1364,6 +1369,11 @@ impl Operandi {
         let kind = layouts::kind_named(&name).unwrap_or(panel_registry::PanelKind::Missing(0));
         // UIC-156: in a floating panel's tab row the tab is the header
         // (its menu has Float Tab and Close Tab).
+        // A panel in a view's place has its strip for one (view_panels.rs).
+        if view_panels::in_view_area(&self.views, pane) {
+            self.registry_panel_body(ui, area, body, kind, &name);
+            return;
+        }
         if self.dots.tabbed.contains(&pane) {
             self.panel_dot(ui, crate::panel_dot::Dot::Tab(key), area, None);
             self.registry_panel_body(ui, area, body, kind, &name);

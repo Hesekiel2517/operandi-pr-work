@@ -1131,7 +1131,14 @@ impl Operandi {
         if self.layouts.mixed_dock {
             for slot in views.dock_tabs.values_mut() {
                 if kind_named(&slot.kind) == Some(PanelKind::Items) {
-                    slot.settings = serde_json::json!({ "filter": self.item_list.filter });
+                    // Its other settings (a place in the view area) stay.
+                    let filter = serde_json::json!(self.item_list.filter);
+                    match slot.settings.as_object_mut() {
+                        Some(settings) => {
+                            settings.insert("filter".into(), filter);
+                        }
+                        None => slot.settings = serde_json::json!({ "filter": filter }),
+                    }
                 }
             }
             let (frame, windows) = views.to_dock_frames(

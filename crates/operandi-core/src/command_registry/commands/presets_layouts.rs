@@ -338,7 +338,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("name", TEXT, N)])
         .example("operandi.viewport.delete Front")
         .ui(),
-    script("operandi.panel.kind", View, "Makes view-area panel: (the active one without it) show kind: (3D View, UV View or Empty), in the same place (the content arrow, LAY-73).")
+    script("operandi.panel.kind", View, "Makes view-area panel: (the active one without it) show kind: (3D View, UV View, Empty, a kit's view as {Kit View <kit>.<view>}, or any panel by name, such as Properties or Schematic), in the same place (the content arrow, LAY-73).")
         .operandi()
         .args(&[arg("kind", TEXT, N), opt("panel", INT, N, None)])
         .example("operandi.panel.kind {UV View}")

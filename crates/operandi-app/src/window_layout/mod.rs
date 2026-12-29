@@ -156,6 +156,9 @@ pub(crate) mod toolbox_user_tabs;
 pub(crate) mod toolbox_user_tabs_tests;
 #[cfg(test)]
 pub(crate) mod tooltip_names_tests;
+pub(crate) mod view_panels;
+#[cfg(test)]
+pub(crate) mod view_panels_tests;
 pub(crate) mod view_tab_presets;
 pub(crate) mod views;
 pub(crate) mod window_pie;
