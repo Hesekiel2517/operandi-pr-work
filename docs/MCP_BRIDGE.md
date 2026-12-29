@@ -942,6 +942,10 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (integer, required): The mesh item whose stack it is.
   - `place` (string): Places, key@x/y,... (op:3@120/40).
   - `forget` (string): Keys whose places to forget, key,...
+- **`operandi.meshStack.end`** — End a mesh's stack at one of its steps
+  (`item:<mesh id> step:<step id or base>`): the steps after it keep their
+  order and settings but aren't evaluated. The last step turns them all on.
+  Undoable.
 - **`operandi.meshStack.unplug`** — Take a step off its Mesh Stack's chain: it keeps its settings but isn't evaluated, so the mesh passes through, and it moves to the top of the op list, shown under Unplugged. unplugged:false puts it back where it stands now (move it with item.parent first). One undo step.
   - `deformer` (string): The step, op:<item>:<op>; default the selected one.
   - `unplugged` (boolean): Off the chain (default true) or back on it.

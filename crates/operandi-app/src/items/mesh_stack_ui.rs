@@ -1450,6 +1450,13 @@ impl Operandi {
         } else {
             name
         };
+        // NG-467a: past the step the stack ends at, in its place but off.
+        let past_end = op.past_end && !op.unplugged;
+        let suffix = match suffix {
+            Some(s) if past_end => Some(format!("{s} · off")),
+            None if past_end => Some("· off".to_owned()),
+            s => s,
+        };
         let mut row = TreeRow::new(OpKey::Op(item.id, op.id), 0, name, 2);
         row.suffix = suffix;
         // Renaming edits the op's own label, not the shown short name.
@@ -1470,7 +1477,7 @@ impl Operandi {
         } else {
             Selected::No
         };
-        row.style.dimmed = !op.enabled || op.unplugged;
+        row.style.dimmed = !op.live();
         if let Some(OpStatus::Failed(reason)) = status {
             row.tint = Some(theme::error());
             row.tip = Some(format!("Failed, passed through: {reason}"));
@@ -1488,6 +1495,12 @@ impl Operandi {
         } else if op.unplugged {
             row.tip = Some(
                 "Unplugged: kept, not evaluated. Wire it into the chain on the Mesh Stack graph"
+                    .into(),
+            );
+        } else if past_end {
+            row.tip = Some(
+                "After the step wired to the stack's mesh output: kept, not evaluated. \
+                 Wire a later step to the output on the Mesh Stack graph to turn it on"
                     .into(),
             );
         } else if op.kind.takes_selection() && !op.selection.is_empty() {

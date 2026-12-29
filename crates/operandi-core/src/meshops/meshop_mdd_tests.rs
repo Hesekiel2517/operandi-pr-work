@@ -410,6 +410,7 @@ fn mdd_export_refuses_failed_or_topology_changing_stacks_before_publication() {
             falloffs: vec![],
             stash: None,
             unplugged: false,
+            past_end: false,
         }],
     });
     assert!(

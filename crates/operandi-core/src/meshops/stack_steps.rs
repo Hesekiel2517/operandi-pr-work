@@ -106,8 +106,9 @@ fn add_on_chain(g: &StackGraph, kind: &str, after: Option<&str>) -> Edit {
                 ))?;
             format!("op:{}:{op}", g.item)
         }
-        None => match steps(g).last() {
-            Some(top) => format!("op:{}:{top}", g.item),
+        // Right after the step the stack ends at (NG-467a).
+        None => match op_id(super::stack_level::end_node(g)) {
+            Some(end) => format!("op:{}:{end}", g.item),
             None => format!("op:{}:base", g.item),
         },
     };

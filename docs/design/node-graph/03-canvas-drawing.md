@@ -349,7 +349,7 @@ sizes are *provisional* and belong to the theme, not to this page.
     (light outlines on a dark theme): a mesh, a mesh with a Mesh Stack, a
     locator, a camera, each kind of light, a falloff item…;
   - a **mesh operation** (a stack step) takes its Mesh Stack list icon;
-  - on a stack level, **Base Mesh** takes the mesh icon, **Result** and a
+  - on a stack level, **Base Mesh** takes the mesh icon, a
     **linked mesh** the icon of a mesh with a stack (a linked mesh with no
     stack, the mesh icon), a **selection** node the selection set icon,
     a **falloff** node the falloff icon;
@@ -390,7 +390,7 @@ sizes are *provisional* and belong to the theme, not to this page.
   - **Mesh Stack level stripes**: step orange at 35%
     (`rgba(242,163,58,.35)`), selection `rgba(170,120,80,.8)`, falloff
     `rgba(180,160,230,.8)`, linked mesh `rgba(120,190,230,.8)`; Base Mesh
-    and Result a plainer header `#33353b`, no stripe, the padlock. On the
+    a plainer header `#33353b`, no stripe, the padlock. On the
     rig a mesh with a stack takes the linked mesh's blue; every other rig
     node keeps its family colour.
   - **Material levels** (plan 3.5): the same page, card, header band and

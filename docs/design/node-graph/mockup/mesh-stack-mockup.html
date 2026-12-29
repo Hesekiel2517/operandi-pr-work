@@ -1697,7 +1697,7 @@ function renderStage() {
   if (t.preset) renderPresetLevel(canvas, presetOf(t.preset)); else if (t.mat) renderMatBoard(canvas, S.mats[t.mat]); else if (t.mgraph) renderMtlGraph(canvas, S.mgraphs[t.mgraph]);
   else { const draw = () => (isRig() ? renderRig(canvas) : renderStack(canvas)), f = freshPort(); if (f) withMapped(f[0], f[1], f[2], draw); else draw(); }
   if (ui.menu) renderMenu(stage);
-  if (ui.snMenu && (!isRig() || ui.snMenu.key === 'result') && cur()) stage.append(stackNodeMenuEl());
+  if (ui.snMenu && !isRig() && cur()) stage.append(stackNodeMenuEl());
   if (ui.rigMenu && isRig()) stage.append(rigMenuEl());
   if (ui.prompt) stage.append(promptEl());
   if (ui.confirm) stage.append(confirmEl());
@@ -1787,7 +1787,7 @@ function drawStack(container, st, m, banks, cols) {
     if (n.kind === 'link' || n.kind === 'result') continue;
     const g = geo(n); const sel = mine && S.selected.includes(n.key); const NC = nodeC(n), off = nodeOff(n);
     const cls = { base: 'locked', result: 'locked', step: 'step', sel: 'selnode', falloff: 'falloff', link: 'link', ref: 'link' }[n.kind];
-    const el = h('div', { cls: 'node ' + cls + (sel ? ' sel' : '') + (NC ? ' compact' : '') + (n.raised && VS.C ? ' raised' : '') + (n.pin ? ' pinned' : '') + (up(n.key) ? ' lift' : '') + (offs.has(n.key) ? ' off' : ''), 'data-key': n.key, 'data-mesh': m, style: 'left:' + (n.x + off[0]) + 'px;top:' + (n.y + off[1]) + 'px;width:' + g.w + 'px;height:' + g.h + 'px' },
+    const el = h('div', { cls: 'node ' + cls + (sel ? ' sel' : '') + (NC ? ' compact' : '') + (n.raised && VS.C ? ' raised' : '') + (n.pin ? ' pinned' : '') + (up(n.key) ? ' lift' : '') + (offs.has(n.key) || n.off ? ' off' : ''), 'data-key': n.key, 'data-mesh': m, style: 'left:' + (n.x + off[0]) + 'px;top:' + (n.y + off[1]) + 'px;width:' + g.w + 'px;height:' + g.h + 'px' },
       h('div', { cls: 'hd', style: VS.V && !NC ? 'margin-top:' + RH + 'px;border-radius:0' : '', onmousedown: (e) => nodeDown(e, n, m), title: n.kind === 'link' ? 'Another mesh’s Result. Its go-in mark opens its stack.' : n.kind === 'ref' ? 'A rig item: on a Mesh Stack graph it only gives values (+ OUT). Its channels drive step values through rig links (NG-288d).' : n.kind === 'step' ? 'Drag anywhere: the place doesn’t change the order. Drop it on a chain wire to move it there.' : 'Drag anywhere.' }, ico(nodeIcon(n, m)), h('span', { cls: 'nm' }, n.label), n.kind === 'base' || n.kind === 'result' ? lockMark() : null,
         n.kind === 'link' ? h('span', { cls: 'gi', title: 'Open ' + meshName(n.mesh) + '’s stack in its tab (S8)', onmousedown: (e) => { e.stopPropagation(); openStackTab(n.mesh, meshName(n.mesh) + '’s stack opens in the unpinned stack tab (S8).'); render(); } }) : null));
     if (n.kind === 'step') { const i = order.indexOf(n.key); el.append(h('div', { cls: 'ord', title: offs.has(n.key) ? 'After the step wired to the mesh output: turned off, it keeps its place' : 'Its place in the stack (from the wires)' }, i < 0 ? '–' : String(i + 1))); }
@@ -1952,7 +1952,7 @@ function feedMesh(m, src, to) {
   commit('Connect', 'graph.connect level:stack:' + meshId(m) + ' from:' + key + '.mesh to:' + to.join('.'), meshName(src) + ' → ' + n.label + ' ' + to[1] + ': the same link as on the rig page (NG-467). One undo step.');
 }
 function openFeed(f, e) {
-  if (f.side === 'out' && f.port === 'mesh') { focusStack(f.m); ui.snMenu = { key: 'result', x: e.clientX, y: e.clientY }; return; }
+  if (f.side === 'out' && f.port === 'mesh') { say('', 'The stack ends at ' + node(S.stacks[f.m], outOf(S.stacks[f.m])).label + ': wire another step here to end it there.'); return; }
   if (f.side === 'out') { say('', 'Outputs are chosen on the rig page: wire this port to what it drives.'); return; }
   const q = f.port && colPorts(f.m).ins.find((x) => x.key === f.port);
   ui.feed = { m: f.m, x: e.clientX, y: e.clientY, to: q ? q.to : null, type: q ? q.type : null, q: '' };
@@ -3569,8 +3569,8 @@ function renderSide() {
   const st = S.stacks[m]; const order = chain(st);
   box.append(h('h4', {}, meshName(m) + ' · top first'));
   for (const k of order.slice().reverse()) {
-    const n = node(st, k), dim = isOff(st, k);
-    box.append(h('div', { cls: 'lrow' + (S.selected.includes(k) ? ' on' : ''), style: dim ? 'opacity:.45' : '', title: dim ? 'After the step wired to the mesh output: turned off' : '' }, '▤ ', n.label + (dim ? ' · off' : '')));
+    const n = node(st, k), dim = isOff(st, k) || !!n.off;
+    box.append(h('div', { cls: 'lrow' + (S.selected.includes(k) ? ' on' : ''), style: dim ? 'opacity:.45' : '', title: n.off ? 'Turned off: the mesh passes through' : dim ? 'After the step wired to the mesh output: turned off' : '' }, '▤ ', n.label + (dim ? ' · off' : '')));
     for (const port of ['sources', 'driver', 'selection', 'falloff']) {
       const rows = []; let at = st.wires.find((x) => x.to[0] === k && x.to[1] === port);
       if (port === 'sources' || port === 'driver') { for (const x of st.wires.filter((x) => x.to[0] === k && x.to[1] === port)) box.append(h('div', { cls: 'lrow sub' }, '↳ ' + node(st, x.from[0]).label)); continue; }
@@ -3855,17 +3855,18 @@ function stackNodeMenuEl() {
   if (n.kind === 'step') {
     item('Freeze', 'Bake this step and those below it into the Base Mesh\ndeformer.freeze', () => say(freeze, 'Froze ' + n.label + ' and the steps below it into the Base Mesh (one undo step).'));
     item('Duplicate and Freeze', 'A new mesh item with this step and those below it baked; this one is left as it is\ndeformer.freeze duplicate:true', () => say(freeze + ' duplicate:true', 'A new mesh item with ' + n.label + ' and the steps below it baked; this one is left as it is.'));
-    sep(); item('Delete', 'operandi.graph.delete', () => { S.selected = [n.key]; deleteSelected(); });
-  } else if (n.kind === 'result') {
-    const steps = st.nodes.filter((q) => q.kind === 'step');
-    if (steps.length) item('Freeze All', 'Bake the whole stack into the Base Mesh (NG-288)\ndeformer.freeze', () => say('deformer.freeze', 'The whole stack is baked into the Base Mesh.'));
-    else box.append(h('div', { cls: 'weak' }, 'The stack is empty'));
+    const all = S.selected.includes(n.key) ? S.selected.map((k) => node(st, k)).filter((q) => q && q.kind === 'step') : [n], to = !n.off;
+    sep(); item(to ? 'Turn Off' : 'Turn On', (to ? 'Pass the mesh through unchanged' : 'Work on the mesh again') + '\ndeformer.enable', () => { begin(); for (const q of all) q.off = to; commit(to ? 'Turn Off' : 'Turn On', 'deformer.enable enable:' + !to, all.map((q) => q.label).join(', ') + (to ? ' turned off: the mesh passes through.' : ' turned on.')); });
+    item('Delete', 'operandi.graph.delete', () => { S.selected = [n.key]; deleteSelected(); });
   } else if (n.kind === 'link') {
     item('Go In', 'This mesh’s own stack\noperandi.graph.openLevel', () => openStackTab(n.mesh, 'Went into ' + meshName(n.mesh) + '’s own stack.'));
     item('Unlink', 'operandi.graph.delete', () => { S.selected = [n.key]; deleteSelected(); });
   } else if (n.kind === 'sel' || n.kind === 'falloff') {
     item('Unlink', 'Take this row off its step\noperandi.graph.delete', () => { S.selected = [n.key]; deleteSelected(); });
-  } else if (n.kind === 'base') box.append(h('div', { cls: 'weak' }, 'Right-click a step to Freeze it'));
+  } else if (n.kind === 'base') {
+    if (live(st).length) item('Freeze All', 'Bake every step that runs into the Base Mesh (NG-288)\ndeformer.freeze', () => say('deformer.freeze', 'Every step that runs is baked into the Base Mesh.'));
+    else box.append(h('div', { cls: 'weak' }, 'No step runs: nothing to freeze'));
+  }
   item('Cancel', '', () => {});
   return box;
 }
@@ -4590,7 +4591,7 @@ function polysAt(m, key, seen) {
   if (n.kind === 'link') return seen.has(n.mesh) ? 0 : resultPolys(n.mesh, seen);
   const inW = st.wires.find((x) => x.to[0] === key && x.to[1] === 'mesh');
   let p = inW ? polysAt(m, inW.from[0], seen) : 0;
-  if (n.kind === 'result') return p;
+  if (n.kind === 'result' || n.off) return p;
   for (const x of st.wires.filter((x) => x.to[0] === key && (x.to[1] === 'sources' || x.to[1] === 'driver'))) p += polysAt(m, x.from[0], seen);
   const f = GROW[n.op]; return f ? f(p) : p;
 }
@@ -4853,7 +4854,7 @@ const AS_BUILT = [
   ['B12 Off the page.', 'Rig: Backspace or Remove from Page; its wires show as stubs, double-click one to bring the node back beside (SC-14). Material board: Remove from Page or Shift+Delete; stubs too, double-click shows the box again; Add to Page in the background menu.'],
   ['B13 Locks.', 'Mixing nodes show a padlock and refuse to be deleted or rewired. The Material Output refuses Delete too but shows no padlock. A factory preset shows a padlock on every node and the read-only banner.'],
   ['B14 Toolbar.', 'Rig: every group. Mesh Stack: Arrange, Fit, the zoom; Flow, Mode, Select, Pin, Show greyed. Presets: Arrange, Select (ng-level-shell), Fit, the zoom, Start; the rest greyed. Material: every group greyed, no zoom readout, Follow selection.'],
-  ['B15 Menus.', 'Rig node: Math operations or Edit Expression…, Delete Piece, Select, Remove from Page, Cancel; background: Add Note, Rename / Clear / Delete Workspace, Cancel. Mesh Stack node: Add Step After…, Freeze, Duplicate and Freeze, Delete (Freeze All on the stack’s mesh output port, Go In / Unlink on a linked mesh), Cancel. Material box: Delete Node, Remove from Page, Hide Node, Split / Join Output, Open; background: Add ▸ (Texture, Input, Color, Value, Adjust), Add to Page, Show All. Presets: Add a layer, Cancel.'],
+  ['B15 Menus.', 'Rig node: Math operations or Edit Expression…, Delete Piece, Select, Remove from Page, Cancel; background: Add Note, Rename / Clear / Delete Workspace, Cancel. Mesh Stack node: Add Step After…, Freeze, Duplicate and Freeze, Turn Off / Turn On, Delete (Freeze All on Base Mesh, Go In / Unlink on a linked mesh), Cancel. Material box: Delete Node, Remove from Page, Hide Node, Split / Join Output, Open; background: Add ▸ (Texture, Input, Color, Value, Adjust), Add to Page, Show All. Presets: Add a layer, Cancel.'],
   ['B16 Wires both ways.', 'Rig and material board: drag from an output or an unwired input. Mesh Stack: from either end. Presets: every drag refuses.'],
   ['B17 Groups (schematic_groups.rs, NG-53..59, NG-127, NG-216, NG-217).', 'Groups nest: a frame holds nodes and groups, a wire goes out through every frame round its source and in through every frame round its input, and a closed group stands for all it holds. Open: a dashed frame round its members, its title chip outside (▾, name, go-in mark), a bank on each side with a port per source whose wire crosses the edge, named after what it is wired to; wires go out through the ports. A “+ input” / “+ output” slot takes a drop (a port carrying that output) or a click (an empty port with its own value). Closed: one node at the frame’s top-left with the double contour, IN / OUT + buttons. Cmd+G groups, Cmd+Shift+G ungroups, a double-click on the title or the closed node opens or closes it; dragging the chip moves the members. A plain drag grows the frame; a Cmd-drag moves a node into the innermost open frame under it (“drop to move in”) or out onto the level (“drop to move out”) in one undo step; Cmd+G inside a group makes the new one there, Cmd+Shift+G gives what it held to the group round it. The go-in mark shows only what the group holds, its ports as bars along the canvas edges; the breadcrumb lists every group round it, Cmd+Up goes out one level, each level keeping its view. A selected group’s properties sit at the top right: name, ports with ▲ ▼ ✕, an own value.'],
   ['B18 Elbows, chains, Replace Wire, compact expand, minimap.', 'A double-click on a wire adds an elbow, on an elbow removes it; elbows drag, a clicked one goes with Delete, and they follow only when both ends move (NG-135c, NG-184b). Shift-drag moves the nodes a node feeds, Cmd+Shift-drag those feeding it (NG-210a). Wiring a taken input asks “Replace Wire” (Cancel: “Kept the wire that was there”; the same ports again: “Those ports are already wired”). On a compact page a double-click expands one node on top with a shadow (NG-76a). The minimap moves by its strip, resizes by its corner, hides with ✕ (preferences, NG-135a).'],
@@ -4886,7 +4887,7 @@ const NOTES = [
   ['S18 Wiring on the rig page.', false, 'Drag from any port dot of a node, or an open stack frame’s exposed port, to a port of another node or frame: an output to an input, started from either end. Types must fit (NG-22), else nothing changes and the status says why. An input takes one wire: a new one replaces it (the app asks first, NG-182; the mockup doesn’t), except a constraint’s own locked wire (RG-72). A mesh dropped on a stack’s port (Merge Meshes’ sources) adds that mesh to the step, as in the stack. One undo step (graph.connect). The + menu’s rows each have their port dot: drag from it to wire that channel straight away; drop on another node’s + and its menu opens to pick the other end. A wire dropped on a + opens that menu too; channels that don’t fit are faded. As the app does today (schematic_menu_wire.rs). (Sylvain, 2026-12-20.)'],
   ['S22 Step values and rig → mesh wires.', false, 'Hovering a step shows + IN and + OUT, placed as on the rig’s nodes; each opens the searchable channel menu next to the button, listing the step’s values by key (count, gap, size.X…), those already a port greyed. The value picked becomes a typed port on that side (graph.map … as:input|output); a mapped port with no wire shows its ✕ (as:none). A rig item is not a node here: it feeds a step through the left port column (S23). A wire from an item’s channel (or a step’s value output) into a step’s value is a rig link (rig.linkAdd driven:<mesh>:op<id>.<key> driver:<item>:<channel>): it is stored once and drawn on both levels, left column → step here, item → the mesh node’s op<id>.<key> port on the rig page. Numbers, counts and switches connect to each other; meshes, selections and falloffs don’t; a loop is refused. Unfolded on the rig page, the port sits in the frame’s bank like a field port: outer half on the frame’s edge, inner half wired to the step’s value. Deleting a step takes its value links and mapped values. (NG-288b, NG-288c; Sylvain, 2026-12-25.)'],
   ['S23 Port columns (NG-467; Sylvain, 2026-12-27; not in the app yet).', false, 'In its own tab a stack shows the ports of its frame in two columns held at the canvas’s edges: left, each mesh field and step value fed from outside; right, mesh and each step value that drives something outside. The stack ends in the mesh port, wired from a step (Base Mesh when the stack is empty): there is no Result node (Sylvain, 2026-12-29). That wire can’t be cut or deleted, only moved to another step (S25). The other wires are picked, lit, bent, cut and deleted like any wire, and the rig page follows. A port mapped with no wire yet shows a dashed one. Pointing at a port names what feeds it; a mesh with a stack has its go-in mark there.'],
-  ['S25 Ending the stack at a step (Sylvain, 2026-12-29; not in the app yet).', false, 'Wiring a step’s mesh output into the stack’s mesh port ends the stack there. The steps after it aren’t moved or unplugged: they keep their order, their wires and their settings, drawn dimmed and marked off in the Mesh Stack list, and aren’t evaluated. Wiring the last one to the port turns them all on again. A step added in the port’s wire goes right after the step wired to it, before the ones turned off. Base Mesh can be wired there too: every step is off. One undo step each.'],
+  ['S25 Ending the stack at a step (Sylvain, 2026-12-29).', false, 'Wiring a step’s mesh output into the stack’s mesh port ends the stack there. The steps after it aren’t moved or unplugged: they keep their order, their wires and their settings, drawn dimmed and marked off in the Mesh Stack list, and aren’t evaluated. Wiring the last one to the port turns them all on again. A step added in the port’s wire goes right after the step wired to it, before the ones turned off. Base Mesh can be wired there too: every step is off. One undo step each.'],
   ['S24 Choosing what feeds a step.', true, 'Right-click a left port: pick an item, then its channel (a mesh field lists only meshes). Right-click the empty left column: the same, then the step value that takes it. Drag from a left port to another step’s input, or onto its + IN, to feed it from the same source. Drag a step’s input to the empty left column to get the same list; drag a step’s output to the right column to make it an output of the stack.'],
   ['S13 Right mouse button.', false, 'A right click (released without moving) opens the Add menu where you clicked; a right-drag pans the whole graph, like Alt-drag or middle-drag. A right-drag never opens the menu. (Sylvain, 2026-12-19.)'],
 ];
