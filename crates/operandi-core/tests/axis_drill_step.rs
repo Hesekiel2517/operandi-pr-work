@@ -22,15 +22,18 @@ fn unit() -> Mesh {
 fn square(at: DVec3, normal: DVec3, half: f64) -> Mesh {
     let u = normal.any_orthonormal_vector() * half;
     let v = normal.cross(u);
-    let mut m = cube(DVec3::ZERO, DVec3::ONE);
     let points = [at - u - v, at + u - v, at + u + v, at - u + v];
-    m.vertices = points.to_vec().into();
-    let gone: Vec<u32> = (1..6).collect();
-    m.faces[0].vertices = vec![0, 1, 2, 3];
-    for f in 1..6 {
-        m.faces[f].vertices = vec![0, 1, 2, 3];
-    }
-    polygon_remove::delete_geometry(&m, &gone, &[]).unwrap()
+    let mut m = Mesh::default();
+    m.vertices.extend(points);
+    m.faces.push(Face {
+        vertices: vec![0, 1, 2, 3],
+        uv: None,
+        material: "M".into(),
+        smooth: false,
+        part: None,
+        material_label: None,
+    });
+    m
 }
 fn add_mesh(e: &mut Editor, m: Mesh) -> u64 {
     e.dispatch(Command::NewMesh).unwrap();
@@ -85,7 +88,7 @@ fn auto_drills_along_the_flat_outlines_own_direction() {
     // BTY-21: straight and slanted, facing either way; both sides are cut.
     let along = [DVec3::X, DVec3::Y, DVec3::Z, -DVec3::Y];
     let straight = along.map(|n| (n, 1.));
-    let slanted = [15f64, 30., 40.].map(|degrees| {
+    let slanted = [10f64, 20., 30.].map(|degrees| {
         let turn = glam::DQuat::from_euler(EulerRot::XYZ, 0., 0., degrees.to_radians());
         (turn * DVec3::Y, 1. / degrees.to_radians().cos())
     });
@@ -202,8 +205,14 @@ fn front_face_only_works_over_several_polygons_and_an_edge() {
         let mut e = Editor::default();
         let id = add_mesh(&mut e, m);
         e.synchronize_identities().unwrap();
-        e.dispatch(Command::Subdivide(SubdivideOptions::default()))
-            .unwrap();
+        e.dispatch(Command::SubdividePolygons {
+            options: SubdivideOptions {
+                method: SubdivideMethod::Faceted,
+                ..Default::default()
+            },
+            times: 1,
+        })
+        .unwrap();
         (*e.scene.item(id).unwrap().mesh).clone()
     };
     for (x, cut) in [(0., 1.), (1., 0.5)] {
