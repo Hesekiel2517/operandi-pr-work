@@ -13,6 +13,7 @@ mod copy_pick_click;
 pub(crate) mod creation_repeat;
 mod ctrl_shift_drags;
 mod dense_box;
+mod depth_span;
 mod drag_feel;
 mod edge_weight_labels;
 mod extend_handles;
