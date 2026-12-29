@@ -266,6 +266,8 @@ mod copy_deformed;
 mod copy_pick;
 #[path = "curve_boolean.rs"]
 mod curve_boolean;
+#[path = "curve_boolean_open.rs"]
+mod curve_boolean_open;
 #[path = "curve_commands.rs"]
 mod curve_commands;
 #[path = "curve_convert.rs"]
