@@ -151,25 +151,97 @@ fn area(mesh: &Mesh, f: usize) -> f64 {
     sum.length() / 2.
 }
 
-/// The command makes the whole result plain (measured), so it is closed.
+/// The command's result on `target` with `cutter` in the background; undo
+/// brings the target back.
+fn command(target: Mesh, cutter: Mesh, op: BooleanOp) -> Mesh {
+    let mut e = Editor::default();
+    item(&mut e, cutter);
+    let id = item(&mut e, target.clone());
+    let options = BooleanOptions {
+        op,
+        ..Default::default()
+    };
+    e.dispatch(Command::Boolean(options)).unwrap();
+    let done = (*e.scene.item(id).unwrap().mesh).clone();
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene.item(id).unwrap().mesh, target);
+    done
+}
+
+const CUTS: [BooleanOp; 3] = [BooleanOp::Union, BooleanOp::Intersect, BooleanOp::Subtract];
+
+fn all(mesh: &Mesh, kind: Kind) -> bool {
+    let kinds = &mesh.attributes.representations;
+    (0..mesh.faces.len()).all(|f| kinds.get(f).copied().unwrap_or_default() == kind)
+}
+
+/// BTY-83: the command leaves a smoothed target smoothed, and what comes
+/// from a plain driver joins it, creased, as in the step. No gaps, in the
+/// mesh or as drawn.
 #[test]
-fn the_command_leaves_plain_polygons() {
+fn the_command_keeps_a_smoothed_target_smoothed() {
     for kind in SMOOTHED {
         for cutter in [Kind::Face, kind] {
-            let mut e = Editor::default();
-            item(&mut e, solid(BAR, cutter));
-            let id = item(&mut e, solid(DVec3::ONE, kind));
-            e.dispatch(Command::Boolean(BooleanOptions {
-                op: BooleanOp::Subtract,
-                ..Default::default()
-            }))
-            .unwrap();
-            let mesh = &e.scene.item(id).unwrap().mesh;
-            assert!((mesh.attributes.representations.iter()).all(|k| *k == Kind::Face));
-            assert_eq!(gaps(&drawn(mesh)), 0);
-            e.dispatch(Command::Undo).unwrap();
-            let mesh = &e.scene.item(id).unwrap().mesh;
-            assert!((mesh.attributes.representations.iter()).all(|k| *k == kind));
+            for (mode, op) in CUTS.into_iter().enumerate() {
+                let out = command(solid(DVec3::ONE, kind), solid(BAR, cutter), op);
+                assert!(all(&out, kind), "{kind:?} {cutter:?} {op:?}");
+                assert_eq!(gaps(&out), 0, "{kind:?} {cutter:?} {op:?}");
+                assert_eq!(gaps(&drawn(&out)), 0, "{kind:?} {cutter:?} {op:?}");
+                let same = step(solid(DVec3::ONE, kind), solid(BAR, cutter), mode as u32);
+                assert_eq!(out.faces.len(), same.faces.len());
+                assert_eq!(out.attributes.creases, same.attributes.creases);
+            }
         }
     }
+}
+
+/// A plain target stays plain, also when a smoothed mesh cuts it.
+#[test]
+fn the_command_keeps_a_plain_target_plain() {
+    for cutter in SMOOTHED {
+        for op in CUTS {
+            let out = command(solid(DVec3::ONE, Kind::Face), solid(BAR, cutter), op);
+            assert!(all(&out, Kind::Face), "{cutter:?} {op:?}");
+            assert_eq!(gaps(&drawn(&out)), 0, "{cutter:?} {op:?}");
+        }
+    }
+}
+
+/// Two overlapping smoothed pieces in one mesh: joined to one skin, and each
+/// cut to closed pieces.
+#[test]
+fn overlapping_smoothed_pieces_join_and_cut_cleanly() {
+    for kind in SMOOTHED {
+        let mut pair = solid(DVec3::ONE, kind);
+        let mut other = cube_geometry(DVec3::splat(0.5), DVec3::ONE).unwrap();
+        other.attributes.representations = vec![kind; other.faces.len()];
+        append_mesh(&mut pair, other).unwrap();
+        let away = cube_geometry(DVec3::splat(9.), DVec3::ONE).unwrap();
+        let joined = command(pair.clone(), away, BooleanOp::UnionAll);
+        assert!(all(&joined, kind));
+        assert_eq!((gaps(&joined), gaps(&drawn(&joined))), (0, 0), "{kind:?}");
+        let corners = joined.vertices.iter().filter(|p| {
+            // The corners inside the other piece are gone.
+            **p == DVec3::splat(0.5) || **p == DVec3::ZERO
+        });
+        assert_eq!(corners.count(), 0, "{kind:?}");
+        let cut = command(pair, solid(BAR, Kind::Face), BooleanOp::Subtract);
+        assert!(all(&cut, kind));
+        assert_eq!(open_edges(&cut), 0, "{kind:?}");
+        assert_eq!(open_edges(&drawn(&cut)), 0, "{kind:?}");
+    }
+}
+
+/// Edges with a polygon on one side only, by point number: pieces that cross
+/// or touch each other don't count.
+fn open_edges(mesh: &Mesh) -> usize {
+    let mut uses = HashMap::new();
+    for face in mesh.faces.iter() {
+        let v = &face.vertices;
+        for i in 0..v.len() {
+            let (a, b) = (v[i], v[(i + 1) % v.len()]);
+            *uses.entry((a.min(b), a.max(b))).or_insert(0) += 1;
+        }
+    }
+    uses.values().filter(|&&n| n == 1).count()
 }

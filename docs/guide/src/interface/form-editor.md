@@ -11,7 +11,7 @@ The window has a bar along the top and three columns under it.
 |---|---|
 | **Top bar** | **Search** narrows the Library to forms whose name, id, buttons or commands match. **Find on Screen**: click any button in the window and its form opens here instead of the button running (**Esc** stops). **+ New** makes a form or a group. **Backup** saves all your forms to one file and reads them back. |
 | **Library** (left) | Every form, in groups. Each shows its name, with its id in grey after it. An orange dot means it has your changes. A sub-menu sits indented under the menu that opens it. Click a form to open it. |
-| **Canvas** (middle) | The open form, drawn the way it shows: a menu as a menu, a tool bar as a row of buttons, a pie as its ring, and a toolbox tab as it looks in the toolbox, with its icons, its rows of buttons and its section titles. You edit it right on the drawing. |
+| **Canvas** (middle) | The open form, drawn the way it shows: a menu as a menu, a tool bar as a row of buttons, a pie as its ring, and a toolbox tab as it looks in the toolbox, with its icons, its rows of buttons and its section titles. You edit it right on the drawing. A name too long to fit ends in "…"; point at it to read it whole, or widen the window. |
 | **Inspector** (right) | The settings of what you clicked on the canvas, in sections that fold. |
 
 ## Editing a form

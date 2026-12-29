@@ -5279,7 +5279,8 @@ All of these are the spec's [guess] defaults or my own; Jason corrects later.
 
 ## Booleans stage 1 — 2026-11-11 (branch booleans; spec booleans/BOOLEANS.md)
 
-- **BOOL-Q1 Last Selected** (spec Q1). Built as recommended: within the
+- **BOOL-Q1 Last Selected** (spec Q1; measured 2026-12-28, BTY-13..15, not
+  built yet). Built as recommended: within the
   active mesh, every connected piece holding a selected polygon is the
   driver and the rest is the target [provisional]. Needs Polygon mode with a
   selection; Include Children is greyed there.
@@ -5565,8 +5566,8 @@ The spec's VM-Q01..Q12 stand; these are the builds chosen.
   their engine doesn't use yet; they are kept and saved but not shown
   (hidden fields): Edge Bevel sharp/mitering/coplanar/boundExtend, most of
   Edge Chamfer's and Edge Relax's extras, Vertex Bevel Use Material,
-  Vertex Merge allowSelfMerge/mergeToClosest, Slice axis/snap/fast, Axis
-  Drill selectEdges/selectionSetName/frontOnly, Polygon Reduce Legacy
+  Vertex Merge allowSelfMerge/mergeToClosest, Slice axis/snap/fast (Axis
+  Drill's three were built 2026-12-29), Polygon Reduce Legacy
   Mode, Jitter's rigid and UV options, UV Unwrap's symmetry (projection and
   seam choices built 2026-12-24), Pack UVs' Direction (regions built
   2026-12-24), Transform UV tile and W [provisional].
@@ -8889,8 +8890,9 @@ Spec: SCATTER-UVRECT-TRANSFER-CONSTRAINT v1 (GO-xx). Built provisionally:
 
 Built as written for CB-10..19 (the six acceptance cases pass). Provisional:
 
-- **CB-Q1** Open curves, Close / Trim Open Curves, Self Intersection and the
-  Constraint Target / Offset aren't built; only closed curves take part.
+- **CB-Q1** Close Open Curves and the Constraint Target / Offset aren't built.
+  Open straight curves, Trim Open Curves and Self Intersection (Slice) are,
+  since 2026-12-29: `docs/questions/curve-boolean-open.md`.
 - **CB-Q2** Bezier and B-Spline curves are cut as their control polygons
   (straight segments) and the results are polylines.
 - **Driver Mesh** (Driver Curve = Driver Mesh Item, Include Children) isn't
@@ -9400,8 +9402,8 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
   (CC-10); Fill Steps, Edge Weight, UVs, curve range kept, not shown; no
   holes (CC-11). Most hidden reference channels aren't kept.
 - **MOQ-44 Curve Boolean op driver, provisional.** Driver = unselected
-  curves; no Selection = all cut each other. Close/Trim/Offset/Self
-  Intersection kept, not built.
+  curves; no Selection = all cut each other. Close and Offset
+  kept, not built.
 - **MOQ-45 Edges to Curves op lists: answered 2026-12-20** by spec
   edges-to-curves-types v1.1 (E2C-30..34): Curve Type Polyline / Spline
   Curve / Bezier Curve / B-Spline Curve, Curve Mode Single Curve / Curve

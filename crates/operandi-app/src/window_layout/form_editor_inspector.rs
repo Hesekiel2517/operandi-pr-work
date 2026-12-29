@@ -8,9 +8,24 @@
 //! (the head/tail slot), then Save to File. Text fields set on Enter or
 //! when they lose focus (UIC-51); each setting is an `operandi.form.set`
 //! line.
+use super::canvas::{fit_name, whole_name_tip};
 use super::*;
 use crate::form::inline_path as ip;
 use crate::form::rows;
+
+/// The most of the Inspector's top line the form's name takes, so what
+/// follows it still shows.
+const TITLE_SHARE: f32 = 0.5;
+
+/// The form a selected control sits in ("Create ›"), at most `share` of
+/// the line wide.
+fn inspector_title(ui: &mut Ui, title: &str, share: f32) {
+    let shown = fit_name(ui, title, ui.available_width() * share - TITLE_ARROW);
+    let r = ui.weak(format!("{shown} ›"));
+    whole_name_tip(r, title, &shown);
+}
+/// Room for the " ›" after it.
+const TITLE_ARROW: f32 = 16.;
 
 /// The selection modes When It Shows offers: the button and its
 /// `operandi.mode.is` word, in the mode bar's order.
@@ -99,12 +114,12 @@ impl Operandi {
         let title = super::canvas::form_title(&form);
         match index.and_then(|i| form.controls.get(i).cloned().map(|c| (i, c))) {
             Some((i, _)) if form.style == Style::Pie => {
-                ui.weak(format!("{title} ›"));
+                inspector_title(ui, &title, 1.);
                 self.pie_slot_editor(ui, &form, i);
             }
             Some((i, c)) => {
                 ui.horizontal(|ui| {
-                    ui.weak(format!("{title} ›"));
+                    inspector_title(ui, &title, TITLE_SHARE);
                     // Cut short with …: a long command would push the
                     // whole Inspector wider than its column (#2777).
                     let name = RichText::new(control_name(&c)).strong();
@@ -115,13 +130,16 @@ impl Operandi {
             None if index.is_some() && form.style == Style::Pie => {
                 // An empty pie slot past the stored controls.
                 let i = index.unwrap_or_default();
-                ui.weak(format!("{title} ›"));
+                inspector_title(ui, &title, 1.);
                 self.pie_slot_editor(ui, &form, i);
             }
             None => {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(&title).strong());
-                    ui.weak(&id);
+                    let width = ui.available_width() * TITLE_SHARE;
+                    let shown = fit_name(ui, &title, width);
+                    let r = ui.label(RichText::new(&shown).strong());
+                    whole_name_tip(r, &title, &shown);
+                    ui.add(egui::Label::new(RichText::new(&id).weak()).truncate());
                 });
                 self.inspect_form(ui, &form);
             }
@@ -277,8 +295,8 @@ impl Operandi {
             ui.horizontal(|ui| {
                 ui.add_sized([96., 18.], egui::Label::new("Opens"));
                 if ui
-                    .button(format!("{name} →"))
-                    .on_hover_text(sub.as_str())
+                    .add(Button::new(format!("{name} →")).truncate())
+                    .on_hover_text(format!("{name} · {sub}"))
                     .clicked()
                 {
                     self.form_editor.selected = Some((sub.clone(), None));
