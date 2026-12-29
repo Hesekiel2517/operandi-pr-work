@@ -492,9 +492,8 @@ struct UntilQuit {
     /// When the "Try Trackball Rotation?" note started to show
     /// (trackball_offer.rs).
     trackball_offer: Option<f64>,
-    /// The "Space for selection modes?" note: asked for, and when it
-    /// started to show (space_mode_keys.rs).
-    space_offer: Option<Option<f64>>,
+    /// The "Space for selection modes?" note (space_mode_keys.rs).
+    space_offer: Option<input_devices::space_mode_keys::SpaceNote>,
 }
 
 #[derive(Default)]
@@ -1374,6 +1373,8 @@ operandi_state! {
     /// Shift was held as the current drag began: a percent haul snaps to
     /// tens (PF-12, `percent_snap.rs`).
     handle_coarse: bool,
+    /// The held press has moved far enough to be a drag (`still_a_click`).
+    handle_press_moved: bool,
     /// The Planar locator's host item for World Coordinates off, memoised
     /// per locator and edit (planar_texture_ui.rs).
     planar_host: std::cell::RefCell<Option<(planar_texture_ui::HostKey, Option<u64>)>>,
@@ -1621,10 +1622,7 @@ impl Operandi {
         app.viewport_preferences = viewport_preferences::ViewportPreferences::load(
             &app.environment.paths().viewport_display(),
         );
-        app.input_preferences =
-            preferences::InputPreferences::load(&app.environment.paths().input_preferences());
-        app.input_preferences.options.apply_style(&cc.egui_ctx);
-        dialog_place::set_under_mouse(app.input_preferences.options.dialogs_under_mouse);
+        app.load_input_preferences(&cc.egui_ctx);
         app.selection_preferences = selection_preferences::SelectionPreferences::load(
             &app.environment.paths().selection_preferences(),
         );
@@ -3102,6 +3100,7 @@ impl Operandi {
         self.camera.distance = self
             .units_preferences
             .fit_distance((hi - lo).length(), w, h)
+            .max(camera::MIN_DISTANCE)
             * lens;
         // A framed view is back at a normal distance: the fixed near clip.
         self.camera.near_depth = f64::INFINITY;
@@ -4083,6 +4082,8 @@ impl Operandi {
 
 impl eframe::App for Operandi {
     fn on_exit(&mut self) {
+        // Renders start winding down while everything below is saved.
+        operandi_cycles::quit::stop_renders(std::time::Duration::ZERO);
         self.main_window
             .save(&self.environment.paths().main_window());
         // A quit during a camera drag keeps the view (persist_layout waits
@@ -4108,6 +4109,7 @@ impl eframe::App for Operandi {
         // (update_install.rs); everything above is saved by now.
         self.install_update_on_exit();
         files::out_of_memory::disarm();
+        graphics::leave_now::after_renders_stop();
     }
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
         self.input_preferences.options.adjust_input(input);

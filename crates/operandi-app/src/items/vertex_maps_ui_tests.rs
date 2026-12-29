@@ -5,7 +5,7 @@ use crate::tree_list::{ClickHow, DropAt, TreeEvent};
 use crate::vertex_maps_ui::{Entry, VertexMapsPanel, entries};
 use crate::*;
 use operandi_core::statistics::MapKind;
-use operandi_core::uv_maps::{UvMapEdit, current_map};
+use operandi_core::uv_maps::{UvMapEdit, current_map, selected_map};
 use std::collections::BTreeSet;
 
 const SIZE: Vec2 = vec2(1440., 1000.);
@@ -90,6 +90,8 @@ fn lists_maps_by_kind_in_name_order_and_closed_groups_hide_theirs() {
 fn a_click_selects_the_weight_map_or_the_uv_map() {
     let ctx = Context::default();
     let mut a = app(&ctx);
+    // Not on the selected map: beside its name, a click lets go (CUM-22).
+    a.run(Command::SelectWeightMap(Some("Mask".into())));
     for _ in 0..3 {
         draw(&mut a, &ctx, SIZE, vec![]);
     }
@@ -247,6 +249,39 @@ fn ctrl_click_unselects_the_selected_weight_map() {
     assert_eq!(a.editor.selected_weight_map.as_deref(), Some("Bend"));
 }
 
+/// CUM-20..22, 30: a UV map is let go of with Ctrl-click, or a click beside
+/// its name; the name's own click keeps it.
+#[test]
+fn the_selected_uv_map_can_be_let_go_of() {
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    let shown = |a: &Operandi| selected_map(mesh(a));
+    click(&mut a, MapKind::Uv, "Iris", ClickHow::Only);
+    click(&mut a, MapKind::Uv, "Iris", ClickHow::Toggle);
+    assert_eq!(shown(&a), None, "{}", a.status);
+    assert!(mesh(&a).uv_maps.contains_key("Iris"));
+    click(&mut a, MapKind::Uv, "Iris", ClickHow::Only);
+    assert_eq!(shown(&a).as_deref(), Some("Iris"));
+    // One click each, in its own app, so two never make a double-click.
+    let name = |row: Rect| row.left() + 45.;
+    let beside = |row: Rect| row.right() - 10.;
+    let places: [(&dyn Fn(Rect) -> f32, _); 2] = [(&name, Some("Iris")), (&beside, None)];
+    for (place, left) in places {
+        let ctx = Context::default();
+        let mut a = app(&ctx);
+        draw(&mut a, &ctx, SIZE, vec![]);
+        draw(&mut a, &ctx, SIZE, vec![]);
+        let iris = key_of(&a, &Entry::Map(MapKind::Uv, "Iris".into()));
+        let rects = &a.vertex_maps.tree.rects;
+        let row = rects.iter().find(|(k, _)| *k == iris).unwrap().1;
+        let at = pos2(place(row), row.center().y);
+        draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at)]);
+        let click = [true, false].map(|down| pointer(at, down, Modifiers::NONE));
+        draw(&mut a, &ctx, SIZE, click.into());
+        assert_eq!(shown(&a).as_deref(), left, "{at:?} in {row:?}");
+    }
+}
+
 #[test]
 fn drop_places_count_the_moved_map_out_first() {
     use crate::vertex_maps_ui::drop_place;
@@ -387,4 +422,40 @@ fn a_new_absolute_morph_follows_init_value() {
         assert_eq!(maps.relative_morphs[name].len(), filled);
         assert!(maps.absolute_morphs.contains(name));
     }
+}
+
+/// Most Edit Values forms start at settings that change nothing on a new
+/// weight map of 1 (WX-120). OK then says so and the form stays open; it
+/// closes once values changed.
+#[test]
+fn edit_values_says_when_nothing_changed() {
+    use operandi_core::weight_map_values::WeightMapEdit;
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    a.run(Command::NewWeightMap {
+        name: "One".into(),
+        value: Some(1.),
+    });
+    let steps = a.editor.history.undo.len();
+    let ok = |a: &mut Operandi, edit: WeightMapEdit| {
+        let closes = a.run_value_edit(&format!("{edit:?}"), |a| a.run_weight_edit("One", edit));
+        let note = a.vertex_maps.drafts.weight.note.clone();
+        (closes, note.map(|(_, why)| why))
+    };
+    let (closes, note) = ok(&mut a, WeightMapEdit::Clamp { cutoff: 1. });
+    assert!(!closes);
+    let why = "Nothing changed: no value is above Cutoff";
+    assert_eq!(note.as_deref(), Some(why));
+    assert_eq!(a.status, why);
+    // A refusal shows its reason the same way.
+    let (closes, note) = ok(&mut a, WeightMapEdit::Quantize { amount: 0. });
+    assert!(!closes);
+    assert_eq!(note.as_deref(), Some("Quantize needs an Amount above 0"));
+    assert_eq!(a.editor.history.undo.len(), steps);
+    let (closes, note) = ok(&mut a, WeightMapEdit::Clamp { cutoff: 0.4 });
+    assert!(closes, "{}", a.status);
+    assert_eq!(note, None);
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    let values = &mesh(&a).attributes.point_weights["One"];
+    assert!(values.values().all(|w| *w == 0.4));
 }

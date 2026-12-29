@@ -63,11 +63,30 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[
                 jopt("key", "string", "The setting's key (from the list)."),
                 jopt("value", "string", "The new value; leave out to read."),
+                jopt("renderer", "string", "The kit renderer's id (default the scene's own), so a kit can set its settings while another renderer is chosen."),
             ],
             crate::render_renderer::run,
         )
-        .args(&[opt("key", TEXT, N, None), opt("value", TEXT, N, None)])
+        .args(&[
+            opt("key", TEXT, N, None),
+            opt("value", TEXT, N, None),
+            opt("renderer", TEXT, N, None),
+        ])
         .example("operandi.render.rendererSetting"),
+    script(crate::render_renderer::CHOICES, Render, "Gives one of a kit renderer's settings new choices while the kit runs (key:<setting key> choices:<JSON list>), for a setting that says choices_change; for kits (docs/guide/src/kits/renderers.md). The scene keeps its value.")
+        .operandi()
+        .quiet()
+        .on_editor(
+            "Give one of a kit renderer's settings new choices: a JSON list of values, or of {value, label} objects, which holds the setting's default. The setting must say choices_change. Changes nothing in the scene.",
+            &[
+                jreq("key", "string", "The setting's key."),
+                jreq("choices", "string", "The choices, a JSON list."),
+                jopt("renderer", "string", "The kit renderer's id (default the scene's own)."),
+            ],
+            crate::render_renderer::run,
+        )
+        .args(&[arg("key", TEXT, N), arg("choices", TEXT, N), opt("renderer", TEXT, N, None)])
+        .example("operandi.render.rendererChoices key:view choices:[]"),
     script(crate::render_renderer::SNAPSHOT, Render, "Writes the render snapshot (ORS) the scene's renderer would read for the current frame (or frame:) into a folder, without rendering; for kit authors (docs/guide/src/kits/ors.md). Needs a render camera.")
         .operandi()
         .query()

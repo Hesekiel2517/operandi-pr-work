@@ -182,6 +182,10 @@ mod bevel_zero_weight_corners;
 mod big_mesh_probe;
 #[path = "big_scene_save.rs"]
 mod big_scene_save;
+#[path = "boolean_close_holes.rs"]
+mod boolean_close_holes;
+#[path = "boolean_hard_cases.rs"]
+mod boolean_hard_cases;
 #[path = "boolean_smoothed_cuts.rs"]
 mod boolean_smoothed_cuts;
 #[path = "boolean_types.rs"]
@@ -630,6 +634,8 @@ mod item_transforms_measured;
 mod join_symmetry;
 #[path = "kit_api_contract.rs"]
 mod kit_api_contract;
+#[path = "kit_command_renderers.rs"]
+mod kit_command_renderers;
 #[path = "kit_commands.rs"]
 mod kit_commands;
 #[path = "kit_compatibility.rs"]
@@ -664,6 +670,8 @@ mod kit_partial;
 mod kit_reach;
 #[path = "kit_reference.rs"]
 mod kit_reference;
+#[path = "kit_renderer_setting_hints.rs"]
+mod kit_renderer_setting_hints;
 #[path = "kit_renderers.rs"]
 mod kit_renderers;
 #[path = "kit_selection_steps.rs"]
@@ -1007,6 +1015,8 @@ mod multires;
 mod muscle;
 #[path = "native_wire_contract.rs"]
 mod native_wire_contract;
+#[path = "new_map_selection.rs"]
+mod new_map_selection;
 #[cfg(operandi_specs)]
 #[path = "new_mesh_clean_spec.rs"]
 mod new_mesh_clean_spec;
@@ -1707,6 +1717,8 @@ mod uv_copy_pick;
 mod uv_editing;
 #[path = "uv_errors.rs"]
 mod uv_errors;
+#[path = "uv_map_let_go.rs"]
+mod uv_map_let_go;
 #[path = "uv_map_paste.rs"]
 mod uv_map_paste;
 #[path = "uv_measured_rules.rs"]
@@ -1739,6 +1751,8 @@ mod vdb_write;
 mod vertex_bevel_round;
 #[path = "vertex_join_shared_polygon.rs"]
 mod vertex_join_shared_polygon;
+#[path = "vertex_map_clear.rs"]
+mod vertex_map_clear;
 #[path = "vertex_map_falloff.rs"]
 mod vertex_map_falloff;
 #[path = "vertex_map_list.rs"]

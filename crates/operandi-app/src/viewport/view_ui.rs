@@ -33,7 +33,7 @@ struct ResidentView {
 }
 
 /// Keep the scene variants alive through drawing so borrowed geometry remains valid.
-struct ViewSceneSnapshots {
+pub(super) struct ViewSceneSnapshots {
     preview: Option<Scene>,
     mesh_stack: Option<Scene>,
     /// The pose Storm's picture shows while it is behind (#1229).
@@ -264,6 +264,7 @@ impl Operandi {
             .storm_camera(r, crate::storm_view::live_view_pixels(ctx, r))
             .map(|shown| std::mem::replace(&mut self.camera, shown));
         self.paint_view_layers(ui, ctx, response, view_started, picture);
+        self.camera.depth_reach = f64::INFINITY;
         if let Some(camera) = own_camera {
             self.camera = camera;
         }
@@ -280,8 +281,8 @@ impl Operandi {
     ) {
         let r = response.rect;
         let painter = ui.painter_at(r);
+        let snapshots = self.measured_snapshots(ctx, picture.is_some());
         let background = self.paint_view_background_layers(ctx, &painter, r, picture);
-        let snapshots = self.view_scene_snapshots(ctx);
         let display_scene = snapshots.display(&self.editor.scene);
         // The picking surface is built only when something this frame
         // needs it (a drag on a large mesh changes it every frame, and
@@ -434,6 +435,48 @@ impl Operandi {
         self.resident_cache.orbit_items = orbit_items;
     }
 
+    /// The scene as this view shows it, with the camera's depth reaching as
+    /// far as that needs until the view is drawn (`paint_scene_view`).
+    fn measured_snapshots(&mut self, ctx: &Context, picture: bool) -> ViewSceneSnapshots {
+        let snapshots = self.view_scene_snapshots(ctx);
+        self.camera.depth_reach = self.view_depth_reach(&snapshots, picture);
+        snapshots
+    }
+
+    /// How far this view's depth buffer reaches while it draws
+    /// (depth_span.rs): the usual reach (infinite) for a live renderer's
+    /// picture, whose depths came with it, and while something draws that
+    /// isn't an item of the shown scene.
+    pub(super) fn view_depth_reach(
+        &mut self,
+        snapshots: &ViewSceneSnapshots,
+        picture: bool,
+    ) -> f64 {
+        if picture
+            || snapshots.boxed.is_some()
+            || snapshots.lod.is_some()
+            || self.storm_on(self.drawing_view)
+            || self.onion_copies_shown()
+            || self.editor.live_event_tool().is_some()
+        {
+            return f64::INFINITY;
+        }
+        let scene = snapshots.display(&self.editor.scene);
+        if !super::depth_span::helps(&self.camera, scene) {
+            return f64::INFINITY;
+        }
+        let live_item = self.primitive_live_item(scene);
+        let resident =
+            (self.viewport_gpu.is_some() || self.force_resident) && snapshots.preview.is_none();
+        let mut items = std::mem::take(&mut self.resident_cache.orbit_items);
+        items.prepare(self, scene, live_item, resident);
+        let mut span = std::mem::take(&mut items.depth);
+        let reach = span.reach(&self.camera, scene, &items);
+        items.depth = span;
+        self.resident_cache.orbit_items = items;
+        reach
+    }
+
     fn paint_view_overlays(
         &self,
         ui: &mut Ui,
@@ -462,7 +505,7 @@ impl Operandi {
         self.draw_channel_haul_overlay(painter, r);
     }
 
-    fn view_scene_snapshots(&mut self, ctx: &Context) -> ViewSceneSnapshots {
+    pub(super) fn view_scene_snapshots(&mut self, ctx: &Context) -> ViewSceneSnapshots {
         // Version-local immutable projected snapshot; GPU depth resolves occlusion.
         // A numeric tool's preview (Cone, Ellipsoid, the Shapes) stands
         // in for the scene; otherwise the Mesh Stack (MO-01): items with a

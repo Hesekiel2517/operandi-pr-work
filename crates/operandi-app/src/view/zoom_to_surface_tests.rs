@@ -127,7 +127,7 @@ fn switch_off_is_the_old_behaviour() {
     let mut off = behind(box_app());
     off.input_preferences.options.zoom_to_surface = false;
     same_zooms(off, behind(Operandi::empty()));
-    // The old wheel zoom stops 3 cm from the orbit centre.
+    // The old wheel zoom stops short of the orbit centre.
     let mut old = behind(box_app());
     old.input_preferences.options.zoom_to_surface = false;
     let r = view();
@@ -136,7 +136,7 @@ fn switch_off_is_the_old_behaviour() {
         old.wheel_zoom(Some(r.center()), scroll, r);
     }
     assert_eq!(old.camera.distance, camera::MIN_DISTANCE);
-    assert_eq!(old.camera.near(), camera::NEAR_CLIP);
+    assert!(old.camera.near() < camera::MIN_DISTANCE, "centre clipped");
 
     let mut ortho = behind(box_app());
     ortho.camera.view = View::Orthographic;
@@ -146,7 +146,7 @@ fn switch_off_is_the_old_behaviour() {
 }
 
 /// The stall Jason hit: with the orbit centre 5 m behind the box, the old
-/// drag zoom and keys stop 3 cm from that centre, far from the surface.
+/// drag zoom and keys stop at that centre, far from the surface.
 #[test]
 fn old_drag_and_keys_stall_at_the_orbit_centre() {
     let mut old = behind(box_app());
@@ -194,6 +194,47 @@ fn drag_zoom_reaches_the_surface_under_the_press() {
         last -= step;
     }
     assert!(depth(&a, hit) > 1e-2);
+}
+
+/// One zoom step in, aimed at a point of the view.
+type ZoomOnce = fn(&mut Operandi, Pos2, Rect);
+
+/// #2889: with nothing under the pointer every zoom goes on far past the
+/// old 3 cm stop: wheel, drag, keys, box zoom and the 3D mouse.
+#[test]
+fn every_zoom_over_empty_space_passes_3_cm() {
+    let r = view();
+    let p = r.center() + vec2(40., -30.);
+    let zooms: [(&str, ZoomOnce); 5] = [
+        ("wheel", |a, p, r| a.wheel_zoom(Some(p), wheel_in(a), r)),
+        ("drag", |a, p, r| {
+            let step = drag_in(a);
+            a.navigate_gesture(NavigationKind::Zoom, p, p, p + step, r);
+        }),
+        ("keys", |a, _, _| a.execute("Zoom In")),
+        ("box", |a, p, r| {
+            a.box_zoom(Rect::from_center_size(p, r.size() * 0.5), r);
+        }),
+        ("3D mouse", |a, _, _| {
+            let step = crate::space_mouse::motion::Step {
+                zoom: 0.8,
+                ..Default::default()
+            };
+            crate::space_mouse::motion::apply(&mut a.camera, step);
+        }),
+    ];
+    for (name, zoom) in zooms {
+        for flat in [View::Perspective, View::Front] {
+            let mut a = behind(Operandi::empty());
+            a.camera.view = flat;
+            for _ in 0..400 {
+                zoom(&mut a, p, r);
+            }
+            assert_eq!(a.camera.distance, camera::MIN_DISTANCE, "{name} {flat:?}");
+            let target = a.camera.target;
+            assert!(a.camera.project(target, r).is_some(), "{name} {flat:?}");
+        }
+    }
 }
 
 /// The Zoom In/Out keys and the header's Zoom button head for the surface

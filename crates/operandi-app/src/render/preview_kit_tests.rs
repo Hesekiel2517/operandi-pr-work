@@ -105,6 +105,9 @@ fn live_renderer(dir: &Path, live: bool) -> KitRenderer {
         kit_dir: dir.to_path_buf(),
         label: "Storm (Hydra)".into(),
         outputs: vec!["combined".into()],
+        command: None,
+        ignores: Vec::new(),
+        reads_snapshot: true,
         helper: Some(helper),
         timeout: Duration::from_secs(60),
         cancel_grace: Duration::from_secs(2),
@@ -112,6 +115,7 @@ fn live_renderer(dir: &Path, live: bool) -> KitRenderer {
         env: Vec::new(),
         live,
         renderer_displacement: false,
+        buttons: Vec::new(),
     }
 }
 

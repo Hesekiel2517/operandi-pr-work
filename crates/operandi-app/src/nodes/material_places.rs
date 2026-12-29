@@ -2,10 +2,11 @@
 //! (NG-311b, NG-311d): where the graph says, as people left them, with room
 //! made after a node that a new input has made wider. Moving nodes:
 //! `rigging/material_canvas.rs`.
-use crate::nodes::material_level::{NODE_W, inside_group};
+use crate::nodes::material_columns::is_end;
+use crate::nodes::material_level::NODE_W;
 use eframe::egui::{self, Pos2, Rect, Vec2};
-use operandi_core::nodes::graph_model::{Node, NodeKey, NodeRole};
-use operandi_core::nodes::mtlx_graph::{GraphLevel, INPUT_KEY};
+use operandi_core::nodes::graph_model::NodeKey;
+use operandi_core::nodes::mtlx_graph::GraphLevel;
 use std::collections::BTreeMap;
 
 /// Between two columns, and two nodes of a column, the layout makes.
@@ -16,12 +17,6 @@ const GAP_Y: f32 = 30.;
 pub(crate) const ROOM: f32 = 40.;
 /// A node this much wider than it was has grown.
 const GROWN: f32 = 1.;
-
-/// Whether `n` is one of a group's own two ends, which have no place of
-/// their own.
-pub(crate) fn is_end(level: &GraphLevel, n: &Node) -> bool {
-    inside_group(level) && n.role == NodeRole::Locked
-}
 
 /// How many wires lie between each node and the graph's end, at most.
 /// A loop stops counting after as many rounds as there are nodes.
@@ -80,14 +75,14 @@ fn shifts(at: &[Option<Pos2>], closed: &[Vec2], was: &[f32]) -> Vec<f32> {
     out
 }
 
-/// Where each node sits: where the graph puts it; a group's two ends on
-/// either side of what it holds; any other node in columns by its distance
-/// from the end, below the placed ones.
+/// Where each node sits: where the graph puts it; any other node in columns
+/// by its distance from the end, below the placed ones. The level's own
+/// ends are drawn as columns (NG-272), so they take no place here.
 pub(crate) fn places(level: &GraphLevel, sizes: &[Vec2], closed: &[Vec2]) -> Vec<Pos2> {
     let nodes = &level.graph.nodes;
     let mut at: Vec<Option<Pos2>> = nodes
         .iter()
-        .map(|n| level.places.get(&n.key))
+        .map(|n| level.places.get(&n.key).filter(|_| !is_end(level, n)))
         .map(|p| p.map(|[x, y]| Pos2::new(*x as f32, *y as f32)))
         .collect();
     let was: Vec<f32> = (nodes.iter())
@@ -126,16 +121,6 @@ pub(crate) fn places(level: &GraphLevel, sizes: &[Vec2], closed: &[Vec2]) -> Vec
         let x = (deepest - d) as f32 * (widest + GAP_X);
         at[i] = Some(origin + egui::vec2(x, below[d]));
         below[d] += sizes[i].y + GAP_Y;
-    }
-    let held = bounds(&at).unwrap_or(Rect::from_min_size(Pos2::ZERO, egui::Vec2::ZERO));
-    for (i, n) in nodes.iter().enumerate().filter(|(_, n)| is_end(level, n)) {
-        let y = held.center().y - sizes[i].y / 2.;
-        let x = if n.key.to_string() == INPUT_KEY {
-            held.left() - GAP_X - sizes[i].x
-        } else {
-            held.right() + GAP_X
-        };
-        at[i] = Some(Pos2::new(x, y));
     }
     at.into_iter().map(Option::unwrap_or_default).collect()
 }

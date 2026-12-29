@@ -266,10 +266,10 @@ impl Operandi {
         crate::dialog_place::modal(ctx, Id::new("Import Forms")).show(ctx, |ui| {
             ui.set_width(400.);
             ui.heading("Import Forms");
-            ui.label(format!(
-                "You have your own, different copies of: {}.",
-                pending.clashes.join(", ")
-            ));
+            let names = pending.clashes.join(", ");
+            crate::dialog_place::long_part(ui, |ui| {
+                ui.label(format!("You have your own, different copies of: {names}."))
+            });
             ui.label("Replace uses the file's; Keep Mine leaves yours and imports the rest.");
             ui.add_space(6.);
             ui.horizontal(|ui| {

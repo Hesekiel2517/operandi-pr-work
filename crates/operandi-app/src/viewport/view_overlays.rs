@@ -620,6 +620,13 @@ impl Operandi {
         {
             response.clone().on_hover_text(text);
         }
+        if let Some(text) = response
+            .hover_pos()
+            .filter(|_| self.navigation.is_none())
+            .and_then(|p| self.primitive_slice_tooltip(p, r))
+        {
+            response.clone().on_hover_text(text);
+        }
         // MN-09.1: falloff, camera/light, Tweak and Click to Start.
         if let Some(text) = response
             .hover_pos()

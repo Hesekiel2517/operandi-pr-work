@@ -198,7 +198,8 @@ impl Editor {
                     drivers: vec![driver],
                     aside: Vec::new(),
                     to_world,
-                };
+                }
+                .facing_out();
                 if limited {
                     let selected = self.selected_in(&g.target).collect();
                     limit_target(&mut g, &selected);

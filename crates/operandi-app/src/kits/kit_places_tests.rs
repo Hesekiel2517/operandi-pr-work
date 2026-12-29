@@ -779,20 +779,18 @@ max = 1.0
     let (mut a, ctx) = start(&root.0);
     assert!(a.kits.problems.is_empty(), "{:?}", a.kits.problems);
     let mut renderer = kit_render::renderer("toy.fast").unwrap();
-    renderer.settings.push(RendererSetting {
-        color: None,
-        key: "finishes".into(),
-        label: "Finishes".into(),
-        kind: SettingKind::String,
-        default: SettingValue::Text("{}".into()),
-    });
-    renderer.settings.push(RendererSetting {
-        color: None,
-        key: "passes".into(),
-        label: "Passes".into(),
-        kind: SettingKind::Int,
-        default: SettingValue::Int(1),
-    });
+    renderer.settings.push(RendererSetting::new(
+        "finishes",
+        "Finishes",
+        SettingKind::String,
+        SettingValue::Text("{}".into()),
+    ));
+    renderer.settings.push(RendererSetting::new(
+        "passes",
+        "Passes",
+        SettingKind::Int,
+        SettingValue::Int(1),
+    ));
     kit_render::set_kit_renderers(vec![renderer]);
     a.editor.scene.render.renderer = "toy.fast".into();
     (a, ctx)

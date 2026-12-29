@@ -14,11 +14,9 @@ use super::{LookGroup, PipelineParts, Runs, ViewportGpu, WorldDraw, wgpu};
 const BEHIND_OPACITY: f32 = 0.3;
 
 /// The vertex-map alpha of a locked polygon that isn't selected: a
-/// highlight to every other shader (under half), but not a selection.
+/// highlight to every other shader (under half), but not a selection
+/// (selection_dots.rs).
 pub(crate) const LOCKED_MARK: u8 = 64;
-
-/// Alpha under which a corner is a selection's (`LOCKED_MARK` is above).
-const SELECTED_BELOW: f32 = 0.125;
 
 /// The pull toward the eye, as the wire's (`storm_marks`).
 const PULL: wgpu::DepthBiasState = wgpu::DepthBiasState {
@@ -28,29 +26,25 @@ const PULL: wgpu::DepthBiasState = wgpu::DepthBiasState {
 };
 
 /// The fragment stages, spliced into the world shader (gpu.rs
-/// `world_shader`). Every fourth pixel of a row is lit, and the next row
-/// is the same moved two pixels sideways.
+/// `world_shader`). The pixels and colours are selection_dots.rs's.
 const WGSL: &str = concat!(
     "\n// Wireframe views (#2096, gpu/wire_marks.rs): selected polygons as dots.\n",
-    "fn op_wire_dot(in: FillOut) -> bool {\n",
-    "  let p = vec2<u32>(in.position.xy);\n",
-    "  return in.map.a < OP_SELECTED_BELOW && ((p.x + 2u * (p.y & 1u)) & 3u) == 0u;\n",
+    "fn op_wire_dot(in: FillOut, share: f32) -> vec4<f32> {\n",
+    "  let a = op_dot_cover(in) * share;\n",
+    "  if (a <= 0.0) { discard; }\n",
+    "  return vec4<f32>(op_dot_colour(in.map.a).rgb * a, a);\n",
     "}\n",
     "@fragment fn fs_wire_marks(in: FillOut) -> @location(0) vec4<f32> {\n",
-    "  if (!op_wire_dot(in)) { discard; }\n",
-    "  return vec4<f32>(in.color.rgb, 1.0);\n",
+    "  return op_wire_dot(in, 1.0);\n",
     "}\n",
     "@fragment fn fs_wire_marks_behind(in: FillOut) -> @location(0) vec4<f32> {\n",
-    "  if (!op_wire_dot(in)) { discard; }\n",
-    "  let a = OP_BEHIND_OPACITY;\n",
-    "  return vec4<f32>(in.color.rgb * a, a);\n",
+    "  return op_wire_dot(in, OP_BEHIND_OPACITY);\n",
     "}\n",
 );
 
 /// `WGSL` with its numbers filled in.
 pub(super) fn wgsl() -> String {
-    WGSL.replace("OP_SELECTED_BELOW", &format!("{SELECTED_BELOW:?}"))
-        .replace("OP_BEHIND_OPACITY", &format!("{BEHIND_OPACITY:?}"))
+    WGSL.replace("OP_BEHIND_OPACITY", &format!("{BEHIND_OPACITY:?}"))
 }
 
 /// The dots in the open and those behind a solid mesh, for one vertex
