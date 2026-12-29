@@ -431,7 +431,7 @@ pub fn copy_replicator(id: u64) -> Option<u64> {
 // ---------------------------------------------------------- random
 
 /// A repeatable value in [0, 1) for point `k`, channel `c` (splitmix64).
-fn random(seed: u32, k: usize, c: u64) -> f64 {
+pub(crate) fn random(seed: u32, k: usize, c: u64) -> f64 {
     let mut z = (seed as u64)
         .wrapping_mul(0x9E37_79B9_7F4A_7C15)
         .wrapping_add((k as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9))
@@ -443,7 +443,7 @@ fn random(seed: u32, k: usize, c: u64) -> f64 {
 }
 
 /// A repeatable value in [−1, 1].
-fn signed(seed: u32, k: usize, c: u64) -> f64 {
+pub(crate) fn signed(seed: u32, k: usize, c: u64) -> f64 {
     random(seed, k, c) * 2. - 1.
 }
 
@@ -628,12 +628,34 @@ pub(crate) fn timed_copies(
     super::instance_time::Poses<'_>,
     Vec<crate::time_tick::Tick>,
 ) {
-    let settings = scene.item(id).and_then(|i| i.replicator.as_deref());
-    let mut made = posed_copies(scene, id, display, None);
-    let (poses, times) = copy_poses(scene, &made, settings);
-    replace_at_own_times(scene, id, display, settings, &mut made, &times, &poses);
+    let (made, _, poses, times) = timed_copies_ex(scene, id, display);
     (made, poses, times)
 }
+
+/// [`timed_copies`] with what each copy's point carries besides its place
+/// (instance_set.rs), one per copy; `None` when the point stream carries
+/// none of it.
+pub(crate) fn timed_copies_ex(
+    scene: &Scene,
+    id: u64,
+    display: bool,
+) -> (
+    Vec<Copy>,
+    Extras,
+    super::instance_time::Poses<'_>,
+    Vec<crate::time_tick::Tick>,
+) {
+    let settings = scene.item(id).and_then(|i| i.replicator.as_deref());
+    let (mut made, extras) = posed_copies(scene, id, display, None);
+    let (poses, times) = copy_poses(scene, &made, extras.as_deref(), settings);
+    replace_at_own_times(scene, id, display, settings, &mut made, &times, &poses);
+    (made, extras, poses, times)
+}
+
+/// What each copy's point carries besides its place, one per copy, or
+/// `None` when the stream carries none of it (most clouds), so a plain
+/// Instancer pays nothing for it.
+pub(crate) type Extras = Option<Vec<super::instance_set::CopyExtra>>;
 
 /// With Use Source Transforms, places each copy again with its
 /// prototype's turn and size read at the copy's own time (#1957).
@@ -659,6 +681,7 @@ fn replace_at_own_times(
         poses.at(*time).world_matrix(member).ok()
     };
     let timed: crate::fxhash::FxHashMap<u64, Copy> = posed_copies(scene, id, display, Some(&own))
+        .0
         .into_iter()
         .map(|c| (c.id, c))
         .collect();
@@ -671,9 +694,14 @@ fn replace_at_own_times(
 
 /// The copies as [`copies`] gives them, with a copy's own turn and size
 /// read through `own` (copy id, item copied) when it answers.
-fn posed_copies(scene: &Scene, id: u64, display: bool, own: Option<OwnAt<'_>>) -> Vec<Copy> {
-    let Some((points, placed)) = place(scene, id, Some(display), None, own) else {
-        return Vec::new();
+fn posed_copies(
+    scene: &Scene,
+    id: u64,
+    display: bool,
+    own: Option<OwnAt<'_>>,
+) -> (Vec<Copy>, Extras) {
+    let Some((points, placed, mut extras)) = place(scene, id, Some(display), None, own) else {
+        return (Vec::new(), None);
     };
     let cloud_world = super::replica_carry::points_world(scene, id, points);
     // A simulated copy (physics stage 5) is where its body is.
@@ -683,14 +711,23 @@ fn posed_copies(scene: &Scene, id: u64, display: bool, own: Option<OwnAt<'_>>) -
             .then(|| scene.physics_poses.get(copy_id(id, c.id as usize)))
             .flatten()
     };
-    placed
+    // Collected in place, without a second list of every copy.
+    let mut copies: Vec<Copy> = placed
         .into_iter()
         .map(|(_, c)| Copy {
             world: pose(&c).unwrap_or(cloud_world * c.world),
             ..c
         })
-        .filter(|c| c.world.is_finite())
-        .collect()
+        .collect();
+    if copies.iter().any(|c| !c.world.is_finite()) {
+        let kept: Vec<bool> = copies.iter().map(|c| c.world.is_finite()).collect();
+        let mut row = 0..;
+        copies.retain(|c| c.world.is_finite());
+        if let Some(extras) = extras.as_mut() {
+            extras.retain(|_| row.next().is_some_and(|i| kept[i]));
+        }
+    }
+    (copies, extras)
 }
 
 /// A copy's prototype world matrix at the copy's own time: (copy id, item
@@ -707,7 +744,7 @@ pub(crate) fn placements(
     set: &super::point_set::PointSet,
 ) -> Vec<Option<(u64, DMat4)>> {
     let mut out = vec![None; set.len()];
-    if let Some((_, placed)) = place(scene, rep, None, Some(set), None) {
+    if let Some((_, placed, _)) = place(scene, rep, None, Some(set), None) {
         for (v, c) in placed {
             out[v] = Some((c.source, c.world));
         }
@@ -715,6 +752,9 @@ pub(crate) fn placements(
     out
 }
 
+/// The points' world matrix, the placed copies as (point index, copy)
+/// and what their points carry besides their place.
+type Placed = (DMat4, Vec<(usize, Copy)>, Extras);
 /// Which of a mesh Point Source's first `n` points Only Where keeps, by
 /// the mesh's weight map of the filter's name; empty (every point) without
 /// a filter, or for points that aren't the mesh's own (`n` is `None`).
@@ -747,7 +787,7 @@ fn place(
     display: Option<bool>,
     given: Option<&super::point_set::PointSet>,
     own_at: Option<OwnAt<'_>>,
-) -> Option<(DMat4, Vec<(usize, Copy)>)> {
+) -> Option<Placed> {
     let rep = scene.item(id).and_then(|i| i.replicator.as_deref())?;
     let cloud = scene
         .item(rep.point_source)
@@ -798,7 +838,12 @@ fn place(
     let set = match given {
         Some(set) => set,
         None => {
-            own_set = super::point_set::of_item(scene, cloud.id, MAX_COPIES)?;
+            own_set = super::point_set::of_item_reading(
+                scene,
+                cloud.id,
+                MAX_COPIES,
+                Some(&super::instance_set::INSTANCER_READS),
+            )?;
             &own_set
         }
     };
@@ -829,6 +874,8 @@ fn place(
         rep.pick
     };
     let mut out = Vec::with_capacity(set.len().min(MAX_COPIES));
+    let reads = super::instance_set::StreamReads::of(set);
+    let mut extras = reads.any().then(Vec::new);
     for (v, &id) in set.ids.iter().enumerate() {
         if out.len() >= MAX_COPIES {
             break;
@@ -836,6 +883,11 @@ fn place(
         // Randoms and Density follow the instance id, not the index.
         let k = id as usize;
         if (share < 1. && random(seed, k, 0) >= share) || kept.get(v) == Some(&false) {
+            continue;
+        }
+        // The point stream's `visible` attribute (a frozen stream, a
+        // cloud's own map) drops the copy.
+        if reads.hidden(v) {
             continue;
         }
         let from_map = || {
@@ -881,8 +933,11 @@ fn place(
                 offset,
             },
         ));
+        if let Some(extras) = extras.as_mut() {
+            extras.push(reads.extra(v));
+        }
     }
-    Some((cloud_world, out))
+    Some((cloud_world, out, extras))
 }
 
 fn random_transform(rep: &Replicator, k: usize) -> DMat4 {
@@ -1205,9 +1260,10 @@ fn push_flat_copies<'s>(
 pub(crate) fn copy_poses<'a>(
     scene: &'a Scene,
     copies: &[Copy],
+    extras: Option<&[super::instance_set::CopyExtra]>,
     settings: Option<&Replicator>,
 ) -> (super::instance_time::Poses<'a>, Vec<crate::time_tick::Tick>) {
-    let times = copy_times(scene, copies, settings);
+    let times = copy_times(scene, copies, extras, settings);
     let items = if times.is_empty() {
         Default::default()
     } else {
@@ -1221,17 +1277,27 @@ pub(crate) fn copy_poses<'a>(
 fn copy_times(
     scene: &Scene,
     copies: &[Copy],
+    extras: Option<&[super::instance_set::CopyExtra]>,
     settings: Option<&Replicator>,
 ) -> Vec<crate::time_tick::Tick> {
-    let timing = settings
-        .filter(|settings| !settings.time.is_default() && !scene.animation.channels.is_empty());
+    // The points' own time attributes count as per-instance time too.
+    let own_time = extras.is_some_and(|x| x.iter().any(|x| x.has_time()));
+    let plain = super::instance_set::CopyExtra::default();
+    let extra = |i: usize| extras.and_then(|x| x.get(i)).unwrap_or(&plain);
+    let timing = settings.filter(|settings| {
+        (own_time || !settings.time.is_default()) && !scene.animation.channels.is_empty()
+    });
     timing.map_or_else(Vec::new, |settings| {
         copies
             .iter()
-            .map(|copy| {
-                settings.time.copy_time(scene, |channel| {
-                    random(settings.seed, copy.id as usize, channel)
-                })
+            .enumerate()
+            .map(|(i, copy)| {
+                settings.time.copy_time_with(
+                    scene,
+                    |channel| random(settings.seed, copy.id as usize, channel),
+                    extra(i).time_offset,
+                    extra(i).time_scale,
+                )
             })
             .collect()
     })
@@ -1285,8 +1351,8 @@ fn planned_copies<'a>(
         let Some(settings) = scene.item(rep).and_then(|i| i.replicator.as_deref()) else {
             continue;
         };
-        let made = posed_copies(scene, rep, display, None);
-        let times = copy_times(scene, &made, Some(settings));
+        let (made, extras) = posed_copies(scene, rep, display, None);
+        let times = copy_times(scene, &made, extras.as_deref(), Some(settings));
         let times = if times.is_empty() {
             times
         } else {
@@ -1317,7 +1383,7 @@ pub fn shading_random(scene: &Scene, shown: u64) -> u32 {
         .map_or(0, |(_, random)| random)
 }
 
-fn copy_shading_random(seed: u32, rep: u64, instance: u64, child: Option<u64>) -> u32 {
+pub(crate) fn copy_shading_random(seed: u32, rep: u64, instance: u64, child: Option<u64>) -> u32 {
     // Use the full instance id. The evaluated item slot can change when
     // another visible point shares the same low bits.
     let key = instance ^ rep.rotate_left(24) ^ u64::from(seed).rotate_left(40);
