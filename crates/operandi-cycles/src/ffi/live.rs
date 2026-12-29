@@ -57,6 +57,12 @@ impl RawLive {
     pub fn id(&self) -> usize {
         self.raw as usize
     }
+
+    /// Makes Cycles read `command` (a test's `TEST_THROW_*`).
+    #[cfg(test)]
+    pub fn set_test_command(&mut self, command: &'static std::sync::atomic::AtomicU32) {
+        self.control.command = command.as_ptr();
+    }
 }
 
 impl Drop for RawLive {
