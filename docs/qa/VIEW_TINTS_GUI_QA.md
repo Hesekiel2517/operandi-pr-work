@@ -1,11 +1,16 @@
 # Show Weightmaps / Show UV Distortion — GUI checklist
 
+**Since 2026-12-28** these toggles are entries of the view header's Analysis
+button: right-click it and tick them. A click on the button turns every
+ticked one off, and the next click brings them back.
+
 Branch `viewport-weights-distortion` (HT-5, HT-6). For Jason or Codex; one
 pass in the QA app.
 
-1. A fresh view's header, after the separator: Weightmaps (small square
-   with a soft gradient), UV Distortion (three wavy strokes), Locators,
-   Inactive Invisible, Same As Active. The first two are off.
+1. A fresh view's header, after the separator: Analysis (a small bar chart),
+   Locators, Inactive Invisible, Same As Active. Analysis is off; its list
+   has Weightmaps, Edge Weights, UV Distortion, UV Checker, UV Boundaries
+   and Curvature.
 2. Box, then Vertex Map ▸ New Weight Map. Paint the top points to 1 with a
    Vertex Map tool. Click Weightmaps: the top reads red fading to
    grey-green at the bottom, with the light still shading the sides.
@@ -20,7 +25,7 @@ pass in the QA app.
    untinted. (HT-16, HT-17)
 6. Turn both on: where the weight map exists the weight colours show, not
    the distortion. (HT-19)
-7. Display ▸ Wireframe: both buttons grey out, with "Not with the
+7. Display ▸ Wireframe: both entries grey out, with "Not with the
    Wireframe style" in the tooltip. (HT-18)
 8. Viewport Properties ▸ Active Meshes: Show Weightmaps and Show UV
    Distortion follow the buttons, and the buttons follow the rows. Quit and

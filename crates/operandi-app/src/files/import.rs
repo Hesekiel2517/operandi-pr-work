@@ -40,7 +40,13 @@ pub(crate) fn item_mode_after_import(scene: &mut operandi_core::Scene) {
 
 impl Operandi {
     pub(crate) fn request_open_path(&mut self, path: PathBuf) {
-        if self.has_modal() {
+        if let Some(dialog) = self.open_dialog() {
+            // Said, so a script doesn't take it for an opened scene (#2788).
+            self.status = format!(
+                "Close the open dialog ({dialog}) before opening {}",
+                path.display()
+            );
+            self.last_failure = Some(self.status.clone());
             return;
         }
         // A kit package (Finder, a drop): what it adds, then install.

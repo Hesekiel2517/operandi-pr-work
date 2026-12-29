@@ -340,6 +340,7 @@ item-merge Merge
 item-mesh TreeMesh
 item-unmerge Unmerge
 jitter Jitter
+key-actor KeyActor
 key-channels KeyChannels
 key-items KeyItems
 key-keeping-shape KeyKeepingShape

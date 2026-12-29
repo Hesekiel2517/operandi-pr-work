@@ -676,6 +676,7 @@ impl TypedOp for EdgeBevelOp {
                 shape: bevel_shape(self.shape)?,
                 use_material: self.use_mat,
                 material: self.mat_name.clone(),
+                stack_step: true,
                 ..Default::default()
             },
         };
@@ -767,6 +768,7 @@ impl TypedOp for EdgeChamferOp {
                 boundary_extend: self.bound_extend,
                 corner: crate::edge_bevel::CornerPattern::Patch,
                 profile: Default::default(),
+                stack_step: true,
             },
         };
         let r = crate::edge_bevel::edge_bevel_with(ctx.input, &chosen_edges(ctx), &settings, None)?;

@@ -79,7 +79,7 @@ impl Editor {
         if !item.is_mesh() {
             return Err(LOCATOR_NO_GEOMETRY.into());
         }
-        if !self.scene.shows(item) {
+        if !self.scene.shows_to_edit(item) {
             return Err("Show Mesh with its eye before component editing".into());
         }
         self.scene.world_to_local(item.id).map(|_| ())

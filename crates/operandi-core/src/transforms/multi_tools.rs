@@ -23,7 +23,7 @@ impl Scene {
         if self.selection.mode != Mode::Item {
             return self.component_transform_meshes();
         }
-        let active = self.active_meshes();
+        let active = self.item_mode_edit_meshes();
         match active[..] {
             [] => None,
             [only] if Some(only) == self.selection.item => None,

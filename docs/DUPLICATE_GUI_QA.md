@@ -73,3 +73,22 @@ do this → expect that. Spec: `docs/specs/duplicate-tools/`.
    quads again, selected. Cmd+Z → triangles.
 2. Run it again on quads → status "No triangle pairs met the settings.",
    nothing changes.
+
+## Point stream: Array Generator, operators, Freeze Points
+
+1. Add Item ▾ › Particles › **Array Generator**; an Instancer with it as
+   Point Source and a cube as Prototype → 4 × 4 × 4 copies in a 1 m cube,
+   centred on the generator. Move the generator → every copy follows.
+   Layout **Circle** → 4 copies on a 1 m ring, turned outward; Offset 45°
+   turns them along it; **Centered** off moves the ring by 1 m along X.
+   **Line**, Step Rotation Y 20°, Step Scale 90 % → a shrinking, bending
+   row; Start At 2 drops the first two and still shows 4.
+2. Instancer tab › **Operators** › **Add Transform** → a *Point Transform*
+   row; its tab: Position Y 1 m → every copy moves 1 m along its own Y;
+   Strength 50 % → 0.5 m. Cmd+Z after each step undoes just that step.
+3. **Add Shade** → a *Point Shade* row above the transform; nothing
+   changes until **Mode** is Normal (then a gradient along the list).
+   **Up**/**Down** swap them; **Remove** takes one out and the copies keep
+   the other.
+4. **Freeze Points** on the generator's tab → a hidden "… Points" mesh,
+   the Instancer reads it, the copies don't move. Cmd+Z → back.

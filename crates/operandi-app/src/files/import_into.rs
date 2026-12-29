@@ -163,8 +163,10 @@ impl Operandi {
     /// Tells the user which materials of the scene just opened may look
     /// different than when it was saved (UIC-125's notice dialog).
     pub(crate) fn report_changed_materials(&mut self, names: &[String]) {
-        if let Some(message) = changed_materials_message(names) {
-            self.report_file_error("Open", message);
+        if let Some(message) = changed_materials_message(names)
+            && !self.told_in_status(&message)
+        {
+            self.show_file_notice("Open", message);
         }
     }
 

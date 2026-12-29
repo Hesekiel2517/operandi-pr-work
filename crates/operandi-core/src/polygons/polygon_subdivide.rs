@@ -2112,7 +2112,7 @@ impl crate::Editor {
             .filter(|id| {
                 self.scene.items.iter().any(|i| {
                     i.id == *id
-                        && self.scene.shows(i)
+                        && self.scene.shows_to_edit(i)
                         && i.backdrop.is_none()
                         && (0..i.mesh.faces.len()).any(|f| !i.mesh.is_polyline(f))
                 })

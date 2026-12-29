@@ -191,38 +191,15 @@ impl Arrows {
         let node = &f.canvas_box.id.0;
         let mut out = None;
         for a in self.0.get(node).into_iter().flatten() {
-            let y = f.rect.top() + a.y * zoom;
-            let half = ARROW_W / 2.;
-            let x = match a.side {
-                Side::Input => f.rect.left() + (ARROW_LEFT + half) * zoom,
-                Side::Output => f.rect.right() - (ARROW_LEFT + half) * zoom,
-            };
-            let rect = Rect::from_center_size(Pos2::new(x, y), vec2(ARROW_W, ARROW_W) * zoom);
-            let mut colour = crate::node_canvas::schematic_look::MARK;
-            if live && f.panel.contains_rect(rect) {
-                let id = ui.id().with(("split-port", node, &a.port));
-                let hit = ui.interact(rect, id, Sense::click());
-                if hit.hovered() {
-                    colour = Color32::WHITE;
-                    ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-                }
-                let every = ui.input(|i| i.modifiers.alt);
-                if hit.clicked() {
-                    out = Some(Split {
-                        node: node.clone(),
-                        port: (!every).then(|| a.port.clone()),
-                        on: !a.open,
-                    });
-                }
-                hit.on_hover_text(tip(a));
+            let id = ui.id().with(("split-port", node, &a.port));
+            let every = ui.input(|i| i.modifiers.alt);
+            if arrow(ui, f, (a.side, a.y, a.open), live.then_some(id), &a.port) {
+                out = Some(Split {
+                    node: node.clone(),
+                    port: (!every).then(|| a.port.clone()),
+                    on: !a.open,
+                });
             }
-            f.painter.text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                if a.open { "▾" } else { "▸" },
-                FontId::proportional(ARROW_SIZE * zoom),
-                colour,
-            );
             for (side, parts) in &a.badges {
                 badge(ui, f, (node, a), *side, parts);
             }
@@ -231,17 +208,55 @@ impl Arrows {
     }
 }
 
-fn tip(a: &Arrow) -> String {
-    let what = if a.open {
+/// Draws the arrow of composed port `port`, on the row at `y`, and answers
+/// whether it was clicked. Without an `id` it can't be.
+pub(super) fn arrow(
+    ui: &Ui,
+    f: &BoxFrame,
+    (side, y, open): (Side, f32, bool),
+    id: Option<Id>,
+    port: &str,
+) -> bool {
+    let zoom = f.transform.zoom;
+    if zoom < MIN_ZOOM {
+        return false;
+    }
+    let y = f.rect.top() + y * zoom;
+    let half = ARROW_W / 2.;
+    let x = match side {
+        Side::Input => f.rect.left() + (ARROW_LEFT + half) * zoom,
+        Side::Output => f.rect.right() - (ARROW_LEFT + half) * zoom,
+    };
+    let rect = Rect::from_center_size(Pos2::new(x, y), vec2(ARROW_W, ARROW_W) * zoom);
+    let mut colour = crate::node_canvas::schematic_look::MARK;
+    let mut clicked = false;
+    if let Some(id) = id.filter(|_| f.panel.contains_rect(rect)) {
+        let hit = ui.interact(rect, id, Sense::click());
+        if hit.hovered() {
+            colour = Color32::WHITE;
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        clicked = hit.clicked();
+        hit.on_hover_text(tip(port, open));
+    }
+    f.painter.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        if open { "▾" } else { "▸" },
+        FontId::proportional(ARROW_SIZE * zoom),
+        colour,
+    );
+    clicked
+}
+
+fn tip(port: &str, open: bool) -> String {
+    let what = if open {
         "one row again"
     } else {
         "a row per part, each with its value"
     };
-    let verb = if a.open { "Close" } else { "Open" };
-    format!(
-        "{verb} {}: {what} (Alt-click: every port of this node)",
-        a.port
-    )
+    let verb = if open { "Close" } else { "Open" };
+    format!("{verb} {port}: {what} (Alt-click: every port of this node)")
 }
 
 /// The parts wired behind a closed port, beside its dot (NG-122).

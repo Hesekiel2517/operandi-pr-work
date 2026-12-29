@@ -7908,7 +7908,7 @@ mod tests {
         for look in Look::pair(&d, Mode::Item) {
             assert!(look.wire());
             assert_eq!(look.overlay, crate::view_display::Overlay::Colored);
-            assert_eq!(look.opacity, 0.7);
+            assert_eq!(look.opacity, 0.2);
             assert_eq!(colored_row(&look), [0.; 3]);
         }
     }

@@ -2,6 +2,8 @@
 //! from the crate root with `#[path]`; the root re-exports them, so
 //! `crate::<module>` paths still work.
 
+pub(crate) mod action_layers_bar;
+pub(crate) mod actor_poses_bar;
 pub(crate) mod actors_bar;
 #[cfg(test)]
 pub(crate) mod actors_bar_tests;
@@ -46,11 +48,19 @@ pub(crate) mod channels_list_user_tests;
 pub(crate) mod channels_list_v11_tests;
 pub(crate) mod channels_list_values;
 pub(crate) mod clip_picker;
+pub(crate) mod driven_actions_menu;
 #[cfg(test)]
 pub(crate) mod morph_frames_tests;
+pub(crate) mod onion_skins_bar;
+#[cfg(test)]
+pub(crate) mod onion_skins_tests;
+pub(crate) mod onion_view;
 pub(crate) mod physics_cache_bar;
 pub(crate) mod playback_clock;
 pub(crate) mod playblast_alpha;
+pub(crate) mod playblast_look;
+#[cfg(test)]
+pub(crate) mod playblast_look_tests;
 pub(crate) mod playblast_output;
 pub(crate) mod properties_haul;
 #[cfg(test)]

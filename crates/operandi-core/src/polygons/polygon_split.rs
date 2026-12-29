@@ -103,7 +103,7 @@ impl Editor {
         let item = self
             .scene
             .active()
-            .filter(|i| self.scene.shows(i))
+            .filter(|i| self.scene.shows_to_edit(i))
             .ok_or("Select a visible mesh before Split")?;
         let item_id = item.id;
         let source_mesh: Mesh = (*item.mesh).clone();

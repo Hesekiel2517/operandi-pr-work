@@ -5,6 +5,7 @@
 pub mod graph_add_list;
 mod graph_components;
 mod graph_keys;
+pub mod graph_layer_check;
 pub mod graph_layer_commands;
 pub mod graph_layer_edit;
 mod graph_layer_groups;

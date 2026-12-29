@@ -612,6 +612,7 @@ impl Operandi {
             Some(i) if i.replicator.is_some() => vec![crate::replicator_ui::REPLICATOR_TAB],
             Some(i) if i.generator.is_some() => i.generator.iter().map(|g| g.kind.name()).collect(),
             Some(i) if i.push_apart.is_some() => vec![crate::items::push_apart_ui::PUSH_APART_TAB],
+            Some(i) if i.point_op.is_some() => i.point_op.iter().map(|o| o.kind.name()).collect(),
             Some(i) if i.volume.is_some() => vec![crate::volume_ui::VOLUME_TAB],
             Some(i) if i.section_cut.is_some() => {
                 vec![crate::items::section_cut_ui::SECTION_CUT_TAB]
@@ -1335,10 +1336,13 @@ impl Operandi {
             self.locator_shape_properties(ui, item);
         } else if item.replicator.is_some() {
             self.replicator_properties(ui, item);
+            self.instancer_operator_stack(ui, item);
         } else if item.generator.is_some() {
             self.generator_properties(ui, item);
         } else if item.push_apart.is_some() {
             self.push_apart_properties(ui, item);
+        } else if item.point_op.is_some() {
+            self.point_op_properties(ui, item);
         } else if item.volume.is_some() {
             self.volume_properties(ui, item);
         } else if item.section_cut.is_some() {
@@ -1593,15 +1597,8 @@ impl Operandi {
     pub(crate) fn command_entry(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.label("Command");
-            let response = ui.add(
-                crate::controls::field_edit::singleline(&mut self.command)
-                    .id(Id::new("command-entry"))
-                    .font(FontId::proportional(11.))
-                    .desired_width(ui.available_width())
-                    .hint_text("Tool, Undo, Redo, pen {…}…"),
-            );
+            let response = command_line_field(ui, &mut self.command);
             self.text_editors.insert(response.id);
-            crate::numeric_tab::register(ui, &response, Some(&self.command));
             if response.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
                 response.surrender_focus();
             }
@@ -2143,4 +2140,50 @@ fn channel_unit(prefix: &str) -> &'static str {
         "rotation" => "°",
         _ => "",
     }
+}
+
+fn command_line_field(ui: &mut Ui, command: &mut String) -> egui::Response {
+    let response = ui.add(
+        crate::controls::field_edit::singleline(command)
+            .id(Id::new("command-entry"))
+            .font(FontId::proportional(11.))
+            .desired_width(ui.available_width())
+            .hint_text("Tool, Undo, Redo, pen {…}…"),
+    );
+    crate::numeric_tab::register(ui, &response, Some(command));
+    if !command.is_empty() {
+        response.context_menu(|ui| {
+            if ui.button("Copy Command").clicked() {
+                ui.ctx().copy_text(command.clone());
+                ui.close();
+            }
+        });
+    }
+    response
+}
+
+#[test]
+fn command_entry_right_click_opens_copy_menu() {
+    let ctx = egui::Context::default();
+    let mut line = String::from("tool.set move on");
+    let mut pos = egui::Pos2::ZERO;
+    for pressed in [None, Some(true), Some(false)] {
+        let mut input = egui::RawInput::default();
+        if let Some(pressed) = pressed {
+            input.events.push(egui::Event::PointerMoved(pos));
+            input.events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+        }
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                pos = command_line_field(ui, &mut line).rect.center();
+            });
+        });
+    }
+    assert!(egui::Popup::is_any_open(&ctx));
+    assert_eq!(line, "tool.set move on");
 }
