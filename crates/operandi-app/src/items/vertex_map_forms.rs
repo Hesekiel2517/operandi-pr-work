@@ -59,12 +59,12 @@ impl NewMapType {
         }
     }
     /// The name the form starts with (MRF-10a, WX-120, CLR-03, VML-03a).
-    fn start_name(self) -> &'static str {
+    fn start_name(self) -> String {
         match self {
-            NewMapType::Color(_) => operandi_core::color_maps::START_NAME,
-            NewMapType::Weight => "Weight",
-            NewMapType::Morph(_) => "Morph",
-            NewMapType::Uv => operandi_core::uv_tools::DEFAULT_UV_MAP,
+            NewMapType::Color(_) => operandi_core::color_maps::START_NAME.into(),
+            NewMapType::Weight => "Weight".into(),
+            NewMapType::Morph(_) => "Morph".into(),
+            NewMapType::Uv => operandi_core::user_defaults::current().texture_map,
         }
     }
 }
@@ -99,7 +99,7 @@ impl Default for VertexMapDrafts {
         Self {
             kind: NewMapType::Weight,
             // WX-120: Weight, Init Value on, 1.
-            name: NewMapType::Weight.start_name().into(),
+            name: NewMapType::Weight.start_name(),
             init: true,
             value: 1.,
             color_init: true,
@@ -123,7 +123,7 @@ impl VertexMapDrafts {
     pub(crate) fn start(&mut self, kind: MapKind) {
         if let Some(kind) = NewMapType::of(kind) {
             self.kind = kind;
-            self.name = kind.start_name().into();
+            self.name = kind.start_name();
         }
     }
     /// What the form's OK runs.
@@ -226,7 +226,7 @@ impl Operandi {
                         {
                             // A name still at the old type's start follows the type.
                             if drafts.name == drafts.kind.start_name() || drafts.name.is_empty() {
-                                drafts.name = kind.start_name().into();
+                                drafts.name = kind.start_name();
                             }
                             drafts.kind = kind;
                         }

@@ -150,12 +150,12 @@ pub fn target_uv_map(mesh: &Mesh, preferred: Option<&str>) -> String {
     {
         return c.to_owned();
     }
-    if mesh.uv_maps.contains_key(DEFAULT_UV_MAP) || mesh.uv_maps.is_empty() {
-        return DEFAULT_UV_MAP.into();
+    let default = crate::user_defaults::current().texture_map;
+    if mesh.uv_maps.contains_key(&default) || mesh.uv_maps.is_empty() {
+        return default;
     }
     // VMO-05: the first map in list order.
-    crate::scene_items::vertex_map_order::first_uv_map(mesh)
-        .unwrap_or_else(|| DEFAULT_UV_MAP.into())
+    crate::scene_items::vertex_map_order::first_uv_map(mesh).unwrap_or(default)
 }
 
 fn mesh_face(scene: &crate::Scene, f: usize) -> Vec<u32> {
@@ -801,7 +801,7 @@ pub fn pack_mesh_with(
     }
     let target = if options.write_new {
         let name = if options.new_name.trim().is_empty() {
-            crate::uv_maps::free_name(mesh, DEFAULT_UV_MAP)
+            crate::uv_maps::free_name(mesh, &crate::user_defaults::current().texture_map)
         } else {
             options.new_name.trim().to_owned()
         };

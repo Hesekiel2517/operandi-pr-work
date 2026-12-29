@@ -295,7 +295,7 @@ fn ellipsoid_cage(parameters: &EllipsoidParameters) -> Result<Mesh> {
         let name = p
             .selected_uv_map
             .clone()
-            .unwrap_or_else(|| "Texture".into());
+            .unwrap_or_else(|| crate::user_defaults::current().texture_map);
         mesh.uv_maps.insert(name.clone(), uvs);
         mesh.attributes.uv_records.insert(name, records);
     }
