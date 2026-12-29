@@ -1154,6 +1154,13 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.actor.selectChannels`** — Select every channel of an actor that has keys now. Not an undo step.
   - `actor` (integer): Actor id (default the current actor).
 - **`operandi.actor.query`** — Answers with every actor, its items, channels and actions, the active action of each and the channels it holds, and its poses, as JSON. Changes nothing. No arguments.
+- **`operandi.action.query`** — Answers with one action's channels, each with its keys (frame, value, slopes) and its values at frames, as the action plays them, without making it active. action:none answers the actor's animation outside every action. With action layers the values are what all of them play and the keys are the active layer's, as in operandi.anim.query; layer:none answers the action without its layers and layer:<id> what one layer holds. A row's from says where it comes from: action, layer, scene (outside every action), setup or none; value is what a channel with no keys holds. Without channels or item it lists what the action holds; a channel named in channels is always listed. Changes nothing.
+  - `action` (string): Action id, or none (default the current actor's active action).
+  - `actor` (integer): With action:none: the actor (default the current one).
+  - `channels` (string): item:name,... of the actor (default every channel the action holds).
+  - `layer` (string): Layer id, or none for the action without its layers (default what plays).
+  - `item` (integer): Only the channels of this item.
+  - `frames` (string): Frames to evaluate each channel at, 0,12,24.
 - **`operandi.action.new`** — Make an action of the current actor and make it active, one undo step. With transfer:true the scene-level keys of the actor move into it; otherwise it starts empty and they show through.
   - `name` (string): Its name (default Action).
   - `transfer` (boolean): Move the scene-level keys into it (default false).

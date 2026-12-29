@@ -24,6 +24,7 @@ use crate::{Result, Scene};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod action_query;
 pub mod commands;
 mod copies;
 mod driven;
