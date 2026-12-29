@@ -28,7 +28,7 @@
 use crate::boolean_smoothing::{Kinds, set_kinds, split_notched};
 use crate::edge_commands::{CornerBlend, OutFace, rebuild};
 use crate::topology::edge_key;
-use crate::{Editor, Mesh, Mode, Result};
+use crate::{Editor, Mesh, Mode, Result, Scene};
 use glam::{DMat4, DVec3};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -1055,6 +1055,57 @@ fn separate_source_points(
 
 // ── The command ─────────────────────────────────────────────────────────
 
+/// Every item below `root` in the item tree, without `root`.
+fn descendants(scene: &Scene, root: u64) -> Vec<u64> {
+    let mut out = Vec::new();
+    let mut stack = vec![root];
+    while let Some(p) = stack.pop() {
+        for i in scene.items.iter().filter(|i| i.parent == Some(p)) {
+            if !out.contains(&i.id) && i.id != root {
+                out.push(i.id);
+                stack.push(i.id);
+            }
+        }
+    }
+    out
+}
+
+/// BOOL-08: the item itself is left alone; a copy of its geometry, without
+/// its selection sets, is added to `combined`, placed by `to_target` after
+/// its own world transform. `None` for an item with no polygons.
+fn append_item(
+    scene: &Scene,
+    id: u64,
+    to_target: DMat4,
+    combined: &mut Mesh,
+) -> Result<Option<Input>> {
+    let Some(d) = scene.item(id) else {
+        return Ok(None);
+    };
+    if !d.is_mesh() || d.mesh.faces.is_empty() {
+        return Ok(None);
+    }
+    let mut mesh: Mesh = (*d.mesh).clone();
+    let to_target = to_target * scene.world_matrix(id)?;
+    for v in &mut mesh.vertices {
+        *v = to_target.transform_point3(*v);
+    }
+    let a = &mut mesh.attributes;
+    a.vertex_sets.clear();
+    a.polygon_sets.clear();
+    a.edge_sets.clear();
+    a.set_groups.clear();
+    let point_offset = combined.vertices.len() as u32;
+    let first = combined.faces.len();
+    crate::append_mesh(combined, mesh)?;
+    Ok(Some(Input {
+        item: id,
+        name: d.name.clone(),
+        faces: (first..combined.faces.len()).collect(),
+        point_offset,
+    }))
+}
+
 /// What a successful Boolean wants to tell the user (status line).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BooleanReport {
@@ -1102,49 +1153,73 @@ impl Editor {
             point_offset: 0,
         };
         let mut drivers = Vec::new();
-        let descendants = |root: u64| -> Vec<u64> {
-            let mut out = Vec::new();
-            let mut stack = vec![root];
-            while let Some(p) = stack.pop() {
-                for i in scene.items.iter().filter(|i| i.parent == Some(p)) {
-                    if !out.contains(&i.id) && i.id != root {
-                        out.push(i.id);
-                        stack.push(i.id);
-                    }
-                }
+        if o.drive == DriveMesh::LastSelected {
+            drivers.push(self.split_off_selected(&mut target, &combined, what)?);
+        }
+        let inverse = to_world.inverse();
+        for id in self.driver_items(o, what)? {
+            if id != target_id {
+                drivers.extend(append_item(scene, id, inverse, &mut combined)?);
             }
-            out
-        };
+        }
+        if drivers.is_empty() {
+            if let Some(message) = no_driver {
+                return Err(message.to_owned());
+            }
+            return Err(match o.drive {
+                DriveMesh::Background => format!(
+                    "{what}: no driver. Show the meshes that should cut {}, and leave them unselected",
+                    item.name
+                ),
+                _ => format!("{what}: the chosen Surface Item has no polygons to cut with"),
+            });
+        }
+        Ok(Gathered {
+            combined,
+            target,
+            drivers,
+            to_world,
+        })
+    }
+
+    /// BOOL-06 Last Selected: takes the pieces holding selected polygons out
+    /// of `target` and returns them as the driver.
+    fn split_off_selected(&self, target: &mut Input, combined: &Mesh, what: &str) -> Result<Input> {
+        let selection = &self.scene.selection;
+        if selection.mode != Mode::Polygon || selection.faces.is_empty() {
+            return Err(format!(
+                "{what} with Last Selected needs selected polygons: the pieces they belong to cut the rest"
+            ));
+        }
+        let selected: HashSet<u32> = selection.faces.iter().copied().collect();
+        let (cut, kept): (Vec<Vec<usize>>, Vec<Vec<usize>>) = crate::item_merge::pieces(combined)
+            .into_iter()
+            .partition(|piece| piece.iter().any(|&f| selected.contains(&(f as u32))));
+        target.faces = kept.into_iter().flatten().collect();
+        target.faces.sort_unstable();
+        if target.faces.is_empty() {
+            return Err(format!(
+                "{what}: every piece of {} is selected, so nothing is left to cut",
+                target.name
+            ));
+        }
+        let mut faces: Vec<usize> = cut.into_iter().flatten().collect();
+        faces.sort_unstable();
+        Ok(Input {
+            item: target.item,
+            name: format!("The selected part of {}", target.name),
+            faces,
+            point_offset: 0,
+        })
+    }
+
+    /// BOOL-06: the items Drive Mesh names, with their children when asked.
+    /// None for Last Selected, whose driver is part of the target.
+    fn driver_items(&self, o: &BooleanOptions, what: &str) -> Result<Vec<u64>> {
+        let scene = &self.scene;
         let mut chosen: Vec<u64> = Vec::new();
         match o.drive {
-            DriveMesh::LastSelected => {
-                if scene.selection.mode != Mode::Polygon || scene.selection.faces.is_empty() {
-                    return Err(format!(
-                        "{what} with Last Selected needs selected polygons: the pieces they belong to cut the rest"
-                    ));
-                }
-                let selected: HashSet<u32> = scene.selection.faces.iter().copied().collect();
-                let (cut, kept): (Vec<Vec<usize>>, Vec<Vec<usize>>) =
-                    crate::item_merge::pieces(&combined)
-                        .into_iter()
-                        .partition(|piece| piece.iter().any(|&f| selected.contains(&(f as u32))));
-                target.faces = kept.into_iter().flatten().collect();
-                target.faces.sort_unstable();
-                if target.faces.is_empty() {
-                    return Err(format!(
-                        "{what}: every piece of {} is selected, so nothing is left to cut",
-                        item.name
-                    ));
-                }
-                let mut faces: Vec<usize> = cut.into_iter().flatten().collect();
-                faces.sort_unstable();
-                drivers.push(Input {
-                    item: target_id,
-                    name: format!("The selected part of {}", item.name),
-                    faces,
-                    point_offset: 0,
-                });
-            }
+            DriveMesh::LastSelected => return Ok(chosen),
             DriveMesh::Background => {
                 let selected = scene.selected_items();
                 chosen = scene
@@ -1169,67 +1244,20 @@ impl Editor {
                     chosen.push(id);
                 } else {
                     // A group or locator: its meshes drive.
-                    chosen.extend(descendants(id));
+                    chosen.extend(descendants(scene, id));
                 }
             }
         }
-        if o.children && o.drive != DriveMesh::LastSelected {
+        if o.children {
             for id in chosen.clone() {
-                for d in descendants(id) {
+                for d in descendants(scene, id) {
                     if !chosen.contains(&d) {
                         chosen.push(d);
                     }
                 }
             }
         }
-        let inverse = to_world.inverse();
-        for id in chosen {
-            let Some(d) = scene.item(id) else {
-                continue;
-            };
-            if id == target_id || !d.is_mesh() || d.mesh.faces.is_empty() {
-                continue;
-            }
-            // BOOL-08: the driver item itself is left alone; a copy of its
-            // geometry, without its selection sets, comes along.
-            let mut mesh: Mesh = (*d.mesh).clone();
-            let to_target = inverse * scene.world_matrix(id)?;
-            for v in &mut mesh.vertices {
-                *v = to_target.transform_point3(*v);
-            }
-            let a = &mut mesh.attributes;
-            a.vertex_sets.clear();
-            a.polygon_sets.clear();
-            a.edge_sets.clear();
-            a.set_groups.clear();
-            let offset = combined.vertices.len() as u32;
-            let first = combined.faces.len();
-            crate::append_mesh(&mut combined, mesh)?;
-            drivers.push(Input {
-                item: id,
-                name: d.name.clone(),
-                faces: (first..combined.faces.len()).collect(),
-                point_offset: offset,
-            });
-        }
-        if drivers.is_empty() {
-            if let Some(message) = no_driver {
-                return Err(message.to_owned());
-            }
-            return Err(match o.drive {
-                DriveMesh::Background => format!(
-                    "{what}: no driver. Show the meshes that should cut {}, and leave them unselected",
-                    item.name
-                ),
-                _ => format!("{what}: the chosen Surface Item has no polygons to cut with"),
-            });
-        }
-        Ok(Gathered {
-            combined,
-            target,
-            drivers,
-            to_world,
-        })
+        Ok(chosen)
     }
 
     /// The input Boolean with `o` would refuse now (BOOL-19/21), for the
