@@ -104,10 +104,11 @@ Pie…**. See [Pie menus](pie-menus.md).
 ### Dynamic Toolbox
 
 A **Dynamic Toolbox** shows different tools in each selection mode. It
-starts with five groups: **Vertices**, **Edges** and **Polygons** hold the
+starts with seven groups: **Vertices**, **Edges** and **Polygons** hold the
 standard Vertex, Edge and Polygon tools, **Items** holds the
-[item tools](#the-items-tools), and **Materials** holds the
-[material tools](#the-materials-tools). Each group shows only in its own mode (its **In Mode** setting), so switching
+[item tools](#the-items-tools), **Materials** holds the
+[material tools](#the-materials-tools), and **Center** and **Pivot** hold the
+[center and pivot tools](#the-center-and-pivot-tools). Each group shows only in its own mode (its **In Mode** setting), so switching
 to Edges mode swaps in the edge tools. The canvas draws every group
 open, with its modes beside its title and a **+ Row** button under it.
 Click a group's title to select it, then change its **In Mode** to share
@@ -188,6 +189,18 @@ most of these work on a whole material at once:
 The other polygon tools work in this mode too; they are on the **Polygon**
 tab. A Dynamic Toolbox without a **Materials** group shows its **Polygons**
 group here instead.
+
+### The Center and Pivot tools
+
+In **Center** mode these change the selected items' centers, in **Pivot**
+mode their pivots:
+
+| Section | What is there |
+|---|---|
+| **Center to Bounding Box** or **Pivot to Bounding Box** | **Middle**, **Top**, **Bottom**, **Left**, **Right**, **Front** and **Back** of each mesh's own bounding box |
+| **Match** | **Match Position** and **Match Rotation**: the centers or pivots take on that of the item you select last |
+
+See [Centers and Pivots](../modeling/center-pivot.md) for what moves along.
 
 ### Turning a form into a Dynamic Toolbox
 
