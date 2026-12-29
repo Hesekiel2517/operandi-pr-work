@@ -450,3 +450,53 @@ fn union_and_add_point_an_overlapping_target_to_union_all() {
         assert_eq!(mesh(&e, ids[0]), a_and_b());
     }
 }
+
+#[test]
+fn union_all_keeps_every_polygons_kind() {
+    // BTY-55/56: the cage is joined; a smoothed piece stays smoothed, a
+    // plain one plain, in the command and the step.
+    use PolygonRepresentation as Kind;
+    let mut m = a_and_b();
+    let kinds = &mut m.attributes.representations;
+    kinds.resize(12, Kind::Face);
+    kinds[..6].fill(Kind::Subdivs);
+    let same = |m: &Mesh| {
+        assert!(watertight(m) && (volume(m) - 15.).abs() < 1e-9);
+        for (f, face) in m.faces.iter().enumerate() {
+            let kind = m.attributes.representations.get(f).copied();
+            let smooth = kind == Some(Kind::Subdivs);
+            assert_eq!(smooth, face.material == "A", "{f}");
+        }
+        // Smoothed polygons with a notch are split; plain ones aren't.
+        let count = |name: &str| m.faces.iter().filter(|f| f.material == name).count();
+        assert!(count("A") > 6);
+        assert_eq!(count("B"), 6);
+    };
+    let (mut e, ids) = scene([m.clone()]);
+    run(&mut e, BooleanOp::UnionAll).unwrap();
+    same(&mesh(&e, ids[0]));
+    let (mut e, ids) = scene([m]);
+    e.dispatch(Command::MeshOpCreate(BOOLEAN_OP.into()))
+        .unwrap();
+    let stack = e.scene.item(ids[0]).unwrap().mesh_stack.as_ref().unwrap();
+    let op = mesh_stack_editor::OpRef {
+        item: ids[0],
+        op: stack.ops.last().unwrap().id,
+    };
+    let values = json!({ "mode": 4 }).as_object().unwrap().clone();
+    e.dispatch(Command::MeshOpSet { op, values }).unwrap();
+    let item = e.scene.item(ids[0]).unwrap();
+    same(&e.mesh_stack.current(&e.scene, item).unwrap().mesh);
+}
+
+#[test]
+fn union_all_keeps_the_later_meshes_selection() {
+    // BTY-47: with nothing selected in polygon mode all is joined; here in
+    // item mode, the later mesh keeps what was selected on it.
+    let (mut e, ids) = scene([cube(-1., 1., "A"), cube(0., 2., "B")]);
+    e.dispatch(Command::ToggleItemSelection(ids[1])).unwrap();
+    e.scene.selection.faces = vec![2].into();
+    run(&mut e, BooleanOp::UnionAll).unwrap();
+    check(&mesh(&e, ids[0]), 12, 15.);
+    assert_eq!(*e.scene.selection.faces, [2]);
+}

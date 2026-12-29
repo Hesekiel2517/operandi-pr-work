@@ -41,6 +41,8 @@ other options are greyed out.
   picked first. The others stay as they were.
 - Where two sides lie on each other, the piece that comes first in the mesh
   keeps its material.
+- Subdivision, Catmull-Clark and plain polygons each stay what they are. The
+  mesh's own points are joined, not the smooth shape you see.
 - Every piece must be closed. A single piece that passes through itself can't
   be joined.
 
@@ -56,7 +58,7 @@ A polygon that isn't flat is cut into flat pieces, one for each way it faces, so
 
 ## Subdivision and Catmull-Clark meshes
 
-- **The command** works on the mesh's own points and leaves plain polygons, so a smoothed mesh goes back to its blocky shape. To cut the smooth shape, [Freeze](freeze.md) the mesh first.
+- **The command** works on the mesh's own points and leaves plain polygons (all but **Union All**), so a smoothed mesh goes back to its blocky shape. To cut the smooth shape, [Freeze](freeze.md) the mesh first.
 - **The Boolean step** in a [Mesh Stack](../panels/mesh-stack-tool-steps.md) keeps the mesh smoothed. The cut walls join in, with a hard edge all round each one, so they stay flat and meet the smooth surface without a gap. With **Union All** its **Driver Surface** is optional: the step joins the mesh's own pieces, and the driver too when there is one.
 
 ## Texture coordinates

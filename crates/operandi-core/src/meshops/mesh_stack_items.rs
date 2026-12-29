@@ -76,7 +76,7 @@ impl TypedOp for BooleanMeshOp {
         let Some(g) = gather(ctx, self.use_world, !alone, &what)? else {
             return Ok(ctx.input.clone());
         };
-        Ok(boolean_with(&g, op, &what, true, Kinds::Join)?.0)
+        Ok(boolean_with(&g, op, &what, true, op.kinds(Kinds::Join))?.0)
     }
 }
 

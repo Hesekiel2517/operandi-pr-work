@@ -57,6 +57,14 @@ impl BooleanOp {
         Self::Add,
         Self::UnionAll,
     ];
+    /// What becomes of polygon kinds: Union All keeps them all (BTY-56), the
+    /// others do what the tool asking `usually` does.
+    pub(crate) fn kinds(self, usually: Kinds) -> Kinds {
+        match self {
+            Self::UnionAll => Kinds::Own,
+            _ => usually,
+        }
+    }
     pub fn label(self) -> &'static str {
         match self {
             Self::Union => "Union",
@@ -1460,7 +1468,8 @@ impl Editor {
                 g.target.name
             ));
         }
-        let (mesh, message) = boolean_with(&g, o.op, &what, true, Kinds::Plain)?;
+        let kinds = o.op.kinds(Kinds::Plain);
+        let (mesh, message) = boolean_with(&g, o.op, &what, true, kinds)?;
         Ok((g.target.item, mesh, message))
     }
 
@@ -1481,16 +1490,13 @@ impl Editor {
     }
 
     /// Union All's result on `item`, which needn't be the active mesh
-    /// (BTY-04), with no component left selected (BTY-08). One undo step.
+    /// (BTY-04), with no component of it left selected (BTY-08). The
+    /// other meshes keep their selection (BTY-47). One undo step.
     fn publish_union_all(&mut self, item: u64, mesh: Mesh, label: &str) -> Result<()> {
         let before = self.scene.clone();
         let ids_before = self.identities.current.clone();
         self.scene.item_mut(item).ok_or("Select a mesh")?.mesh = mesh.into();
-        let selection = &mut self.scene.selection;
-        selection.vertices.clear();
-        selection.edges.clear();
-        selection.faces.clear();
-        selection.others.clear();
+        self.scene.selection.take_components(item);
         if let Err(e) = self
             .scene
             .validate()
