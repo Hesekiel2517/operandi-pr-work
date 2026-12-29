@@ -492,9 +492,8 @@ struct UntilQuit {
     /// When the "Try Trackball Rotation?" note started to show
     /// (trackball_offer.rs).
     trackball_offer: Option<f64>,
-    /// The "Space for selection modes?" note: asked for, and when it
-    /// started to show (space_mode_keys.rs).
-    space_offer: Option<Option<f64>>,
+    /// The "Space for selection modes?" note (space_mode_keys.rs).
+    space_offer: Option<input_devices::space_mode_keys::SpaceNote>,
 }
 
 #[derive(Default)]
@@ -1621,10 +1620,7 @@ impl Operandi {
         app.viewport_preferences = viewport_preferences::ViewportPreferences::load(
             &app.environment.paths().viewport_display(),
         );
-        app.input_preferences =
-            preferences::InputPreferences::load(&app.environment.paths().input_preferences());
-        app.input_preferences.options.apply_style(&cc.egui_ctx);
-        dialog_place::set_under_mouse(app.input_preferences.options.dialogs_under_mouse);
+        app.load_input_preferences(&cc.egui_ctx);
         app.selection_preferences = selection_preferences::SelectionPreferences::load(
             &app.environment.paths().selection_preferences(),
         );
