@@ -274,7 +274,9 @@ mod tests {
                     pointer(empty, false, Modifiers::NONE),
                 ],
             );
-            assert!(a.editor.session.live.as_ref().unwrap().applied);
+            assert_eq!(a.editor.scene, source, "a click changes nothing");
+            let values = a.editor.session.live.as_ref().unwrap().params.clone();
+            a.run(Command::Preview(values));
             assert_ne!(a.editor.scene, source);
             a.execute("smooth shift offset 0.2m");
             let first = a.editor.scene.clone();

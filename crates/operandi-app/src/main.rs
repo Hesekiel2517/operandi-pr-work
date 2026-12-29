@@ -1374,6 +1374,8 @@ operandi_state! {
     /// Shift was held as the current drag began: a percent haul snaps to
     /// tens (PF-12, `percent_snap.rs`).
     handle_coarse: bool,
+    /// The held press has moved far enough to be a drag (`still_a_click`).
+    handle_press_moved: bool,
     /// The Planar locator's host item for World Coordinates off, memoised
     /// per locator and edit (planar_texture_ui.rs).
     planar_host: std::cell::RefCell<Option<(planar_texture_ui::HostKey, Option<u64>)>>,

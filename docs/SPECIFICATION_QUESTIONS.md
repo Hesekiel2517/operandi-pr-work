@@ -8281,7 +8281,11 @@ hand-written (menu_forms.rs).
     table has it. Pressing B showed the Tool Properties but no gizmo on the
     selection until a click in the view, which a tester reported as a bug.
     Vertex Bevel also gets its Inset arrow (see ACS-Q-HANDLE1), so all
-    three show a gizmo when picked. Edge Chamfer still waits for the click.
+    three show a gizmo when picked.
+  - **Closed 2026-12-29 (Jason, UIC-77):** Edge Chamfer starts at once too,
+    as do Extrude, Edge Extend, Smooth Shift, Thicken, Push and Flare. A tool
+    waits only when its click sets a point, and a click without a drag
+    changes nothing.
 - **CS-Q02** The first click lands on the mesh surface under the pointer
   even with snapping off (snapping on: the snapped point; off the mesh:
   the work plane). *Provisional.*
