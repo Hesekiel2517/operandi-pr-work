@@ -30,7 +30,7 @@ polygon you edited after dropping the tool stays as an ordinary polygon.
 |---|---|---|
 | **Edit Mode** | **Create / Move / Scale**: click to add nodes, drag to move and size them. **Destroy**: click a node to delete it. | Create / Move / Scale |
 | **Subdiv Mode** | **none**: plain polygons. **Level 1**: the shape as subdivision polygons. **Level 2**: smoothed once more (four times the polygons). Greyed until the first node exists. | Level 1 |
-| **Rotate Handles** | Shows rings round the current node. Drag one left or right to turn the node and swing the nodes after it. | Off |
+| **Rotate Handles** | Shows rings round the current node. Drag one left or right to turn the node and swing the nodes after it: red about X, green about Y, blue about Z. | Off |
 | **Current Node** | Which node the fields below edit. | the last one |
 | **Center** | The current node's position (X, Y, Z). | where you clicked |
 | **Size** | The current node's size (X, Y, Z). | 0.1 m |
