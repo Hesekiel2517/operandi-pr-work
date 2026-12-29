@@ -19,6 +19,7 @@ pub(crate) mod file_chooser;
 #[cfg(test)]
 pub(crate) mod file_chooser_tests;
 pub(crate) mod file_commands;
+pub(crate) mod file_error;
 #[cfg(test)]
 pub(crate) mod file_error_tests;
 #[cfg(test)]

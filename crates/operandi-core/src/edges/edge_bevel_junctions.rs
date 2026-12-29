@@ -1924,6 +1924,17 @@ struct Build {
     through_corner: BTreeSet<(u32, u32)>,
     /// Per strip polygon (the first new polygons): its edge and two sides.
     strips: Vec<(u32, u32, usize, usize)>,
+    /// Per new polygon after the strips: what it closes.
+    pieces: Vec<Piece>,
+}
+
+/// A new polygon that closes the opening around touched point `at`.
+#[derive(Clone)]
+struct Piece {
+    at: u32,
+    /// The source polygons it lies nearest to, several where it is as near
+    /// to each. Empty outside a corner patch.
+    near: Vec<usize>,
 }
 
 impl Build {
@@ -1947,6 +1958,7 @@ impl Build {
             strip_edges: BTreeSet::new(),
             through_corner: BTreeSet::new(),
             strips: Vec::new(),
+            pieces: Vec::new(),
         }
     }
 }
@@ -2637,6 +2649,42 @@ fn arch_outlines(facts: &Strips, build: &mut Build) -> Result<()> {
     Ok(())
 }
 
+/// Edge Bevel: the strips that read a picked profile from their other side, so
+/// that a whole chain starts it on the same side as its first strip. Edge keys
+/// sort by point number, so even a simple ring changes direction at its
+/// closing edge. Stops at branches, where there is no one next edge. Edge
+/// Chamfer has a measured rule instead (`Strips::profile_starts`).
+fn reversed_strips(selected: &BTreeSet<(u32, u32)>) -> BTreeSet<(u32, u32)> {
+    let mut neighbors: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    for &(a, b) in selected {
+        neighbors.entry(a).or_default().push(b);
+        neighbors.entry(b).or_default().push(a);
+    }
+    let mut visited = BTreeSet::new();
+    let mut reversed = BTreeSet::new();
+    for &(a, b) in selected {
+        if !visited.insert((a, b)) {
+            continue;
+        }
+        for (mut prev, mut v, forward) in [(a, b, true), (b, a, false)] {
+            while let &[left, right] = neighbors[&v].as_slice() {
+                let next = if left == prev { right } else { left };
+                let key = (v.min(next), v.max(next));
+                if !visited.insert(key) {
+                    break;
+                }
+                // Walking back from a, the strip runs against the walk.
+                if (v > next) == forward {
+                    reversed.insert(key);
+                }
+                prev = v;
+                v = next;
+            }
+        }
+    }
+    reversed
+}
+
 /// Strip ends: at each end of a selected edge, the F1-side and F2-side
 /// points with the profile rows between them, shared by pair.
 fn strip_ends(facts: &Strips, build: &mut Build) -> Result<()> {
@@ -2667,6 +2715,12 @@ fn strip_ends(facts: &Strips, build: &mut Build) -> Result<()> {
         strip_corner_point(facts, swept, inside, on_edge, c, v, toward)
     };
     let from_second = facts.profile_starts();
+    let mut reversed = BTreeSet::new();
+    let mut flipped = Vec::new();
+    if let Some(graph) = shaped {
+        reversed = reversed_strips(selected);
+        flipped.extend(graph.iter().rev().map(|q| DVec2::new(1. - q.y, 1. - q.x)));
+    }
     for &(x, y) in selected {
         let f1 = face_of[&(x, y)];
         let f2 = face_of[&(y, x)];
@@ -2718,7 +2772,11 @@ fn strip_ends(facts: &Strips, build: &mut Build) -> Result<()> {
                     rows,
                     depth,
                     square,
-                    shaped: shaped.as_deref(),
+                    shaped: if reversed.contains(&(x, y)) {
+                        Some(&flipped)
+                    } else {
+                        shaped.as_deref()
+                    },
                     // Edge Bevel's ends turn about the old point
                     // (EBC-Q-RND1); where the strip turns a corner its
                     // rows are mitred first (EB-FOLD-01).
@@ -3164,6 +3222,7 @@ fn is_row(defs: &BTreeMap<u32, Def>, id: &u32) -> bool {
 }
 
 /// Fill a three-way corner's opening by the Corner Pattern (EBC-Q-CP1).
+/// Returns whether it took the measured patch (`corner_patch`).
 fn fill_three_way(
     facts: &Strips,
     build: &mut Build,
@@ -3171,7 +3230,7 @@ fn fill_three_way(
     layout_ring: &[u32],
     n: usize,
     homes: &[usize],
-) -> Result<()> {
+) -> Result<bool> {
     let mesh = facts.mesh;
     let options = &facts.settings.options;
     let face_of = &facts.face_of;
@@ -3217,6 +3276,7 @@ fn fill_three_way(
             corner_patch_wrapped(layout_ring, n, pole, out, defs, new_faces, homes)?;
         } else {
             corner_patch(layout_ring, n, None, out, defs, new_faces, homes)?;
+            return Ok(true);
         }
     } else {
         corner_fill(
@@ -3231,7 +3291,24 @@ fn fill_three_way(
             homes,
         )?;
     }
-    Ok(())
+    Ok(false)
+}
+
+/// Per polygon of a corner patch where strips of `n` rows meet, in the order
+/// `corner_patch` makes them, the source polygons it lies nearest to. A
+/// corner's grid lies by that corner's polygon; with odd `n` the quads
+/// between two grids are as near to both, and the central polygon to all.
+/// `polygons` are the strip corners' polygons.
+fn patch_nearest(polygons: &[usize], n: usize) -> Vec<Vec<usize>> {
+    let m = n / 2;
+    let grids = polygons.iter().flat_map(|&p| vec![vec![p]; m * m]);
+    let mut near: Vec<Vec<usize>> = grids.collect();
+    if n % 2 == 1 {
+        let k = polygons.len();
+        near.extend((0..k).flat_map(|i| vec![vec![polygons[i], polygons[(i + 1) % k]]; m]));
+        near.push(polygons.to_vec());
+    }
+    near
 }
 
 /// Close one opening `ring` around touched point `v`: a patch of quads
@@ -3290,6 +3367,7 @@ fn fill_opening(facts: &Strips, build: &mut Build, v: u32, mut ring: Vec<u32>) -
         // Round corner; Patch is the measured one below.
         let three = layout_ring.len() == 3 * n && stand_ins.is_empty();
         let four = layout_ring.len() == 4 * n && stand_ins.is_empty();
+        let mut measured_patch = false;
         if !chamfer && !square && options.corner.rounds_outline() && four {
             // None with its rounded outline: an even n × n grid.
             corner_grid(&layout_ring, n, out, defs, new_faces, &homes)?;
@@ -3305,12 +3383,13 @@ fn fill_opening(facts: &Strips, build: &mut Build, v: u32, mut ring: Vec<u32>) -
             )
             && (options.corner != CornerPattern::Patch || stand_ins.is_empty())
         {
-            fill_three_way(facts, build, v, &layout_ring, n, &homes)?;
+            measured_patch = fill_three_way(facts, build, v, &layout_ring, n, &homes)?;
         } else {
             // Square keeps the corner sharp: the patch meets at the
             // original point (Depth ignored, EBS-03).
             let center = square.then_some((v, 1.));
             corner_patch(&layout_ring, n, center, out, defs, new_faces, &homes)?;
+            measured_patch = true;
             // Each stand-in's polygon takes its run's points instead,
             // in the opening's order.
             for (id, run) in &stand_ins {
@@ -3328,6 +3407,21 @@ fn fill_opening(facts: &Strips, build: &mut Build, v: u32, mut ring: Vec<u32>) -
                     face.splice(i..=i, ids);
                 }
             }
+        }
+        // Each strip corner's polygon, where every one lies inside one.
+        let polygon_of = |id: u32| {
+            let inside = |c: &&Corner| build.inside.get(&(c.face, v)) == Some(&id);
+            corners[&v].iter().find(inside).map(|c| c.face)
+        };
+        let polygons: Option<Vec<usize>> = layout_ring
+            .iter()
+            .step_by(n)
+            .map(|&id| polygon_of(id))
+            .collect();
+        if let Some(polygons) = polygons.filter(|_| measured_patch) {
+            let near = patch_nearest(&polygons, n);
+            let pieces = near.into_iter().map(|near| Piece { at: v, near });
+            build.pieces.extend(pieces);
         }
         return Ok(());
     }
@@ -3404,6 +3498,9 @@ fn close_openings(facts: &Strips, build: &mut Build) -> Result<()> {
                 }
             }
             fill_opening(facts, build, v, ring)?;
+            let pieces = build.new_faces.len() - build.strips.len();
+            let near = Vec::new();
+            build.pieces.resize(pieces, Piece { at: v, near });
         }
     }
     Ok(())
@@ -3430,6 +3527,7 @@ fn finish(
         new_faces,
         from_corner,
         strips,
+        pieces,
         on_edge,
         stopped,
         kept,
@@ -3437,7 +3535,8 @@ fn finish(
         mut through_corner,
         ..
     } = build;
-    let homes = append_new_faces(mesh, options, &mut out, new_faces);
+    let copied = copied_polygons(facts, &strips, &pieces);
+    let homes = append_new_faces(mesh, options, &mut out, new_faces, &copied);
     let rebuilt = Rebuilt {
         mesh,
         defs: &defs,
@@ -3513,19 +3612,79 @@ fn finish(
     Ok((result, now))
 }
 
-/// Append the new polygons, copying attributes from their first home.
+impl crate::edges::edge_strip_side::Bevelled for Strips<'_> {
+    fn chamfer(&self) -> bool {
+        self.shape.chamfer
+    }
+    fn rows(&self) -> usize {
+        self.shape.rows as usize
+    }
+    fn polygon_along(&self, a: u32, b: u32) -> usize {
+        self.face_of[&(a, b)]
+    }
+    fn next(&self, v: u32, other: u32) -> Option<u32> {
+        turn_partner(&self.corners[&v], other, |s| self.is_sel(v, s))
+    }
+    fn selected_at(&self, v: u32) -> BTreeSet<u32> {
+        let sides = self.corners[&v].iter().flat_map(|c| [c.prev, c.next]);
+        sides.filter(|&s| self.is_sel(v, s)).collect()
+    }
+    fn on_border(&self, v: u32) -> bool {
+        Strips::on_border(self, v)
+    }
+    fn around(&self, v: u32) -> BTreeSet<usize> {
+        self.corners[&v].iter().map(|c| c.face).collect()
+    }
+    fn corners(&self, polygon: usize) -> &[u32] {
+        &self.mesh.faces[polygon].vertices
+    }
+}
+
+/// Per new polygon, the polygon it copies its material, part and sets from,
+/// where that was measured (`edge_strip_side.rs`).
+fn copied_polygons(
+    facts: &Strips,
+    strips: &[(u32, u32, usize, usize)],
+    pieces: &[Piece],
+) -> Vec<Option<usize>> {
+    // Neither a Mesh Stack step nor Edge Chamfer with a profile was.
+    if facts.settings.options.stack_step || facts.shape.laid.is_some() {
+        return Vec::new();
+    }
+    let copied = crate::edges::edge_strip_side::Copied::new(facts, facts.selected);
+    let rows = facts.shape.rows as usize;
+    let of_strips = strips
+        .iter()
+        .enumerate()
+        .map(|(k, &(x, y, ..))| copied.strip((x, y), k % rows));
+    let of_pieces = pieces.iter().map(|p| copied.piece(p.at, &p.near));
+    of_strips.chain(of_pieces).collect()
+}
+
+/// Append the new polygons. Material, part and polygon sets come from the
+/// polygon in `copied`, or else, like the rest, from their first home.
 /// Returns each new polygon's homes (the source polygons it lies on).
 fn append_new_faces(
     mesh: &Mesh,
     options: &crate::edge_bevel::EdgeBevelOptions,
     out: &mut Mesh,
     new_faces: Vec<(Vec<u32>, Vec<usize>)>,
+    copied: &[Option<usize>],
 ) -> Vec<Vec<usize>> {
-    for (vertices, homes) in &new_faces {
+    let templates: Vec<usize> = new_faces
+        .iter()
+        .enumerate()
+        .map(|(k, (_, homes))| copied.get(k).copied().flatten().unwrap_or(homes[0]))
+        .collect();
+    for ((vertices, homes), &tagged) in new_faces.iter().zip(&templates) {
         let template = homes[0];
+        let tags = &mesh.faces[tagged];
         let mut face = Face {
             vertices: vertices.clone(),
             uv: None,
+            material: tags.material,
+            material_label: tags.material_label,
+            part: tags.part,
             ..mesh.faces[template].clone()
         };
         if options.use_material {
@@ -3546,12 +3705,11 @@ fn append_new_faces(
     }
     let homes: Vec<Vec<usize>> = new_faces.into_iter().map(|(_, h)| h).collect();
     // New polygons join the polygon sets of the polygon they copy
-    // (their first home, which also gives their material), as Edge
-    // Extrude's new polygons do.
-    for (k, from) in homes.iter().enumerate() {
+    // (which also gives their material), as Edge Extrude's new polygons do.
+    for (k, &from) in templates.iter().enumerate() {
         let index = (mesh.faces.len() + k) as u32;
         for set in out.attributes.polygon_sets.values_mut() {
-            if set.contains(&(from[0] as u32)) {
+            if set.contains(&(from as u32)) {
                 set.insert(index);
             }
         }

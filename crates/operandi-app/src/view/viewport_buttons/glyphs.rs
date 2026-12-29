@@ -13,6 +13,10 @@ pub(crate) enum Glyph {
     Weights,
     EdgeWeights,
     Distortion,
+    Checker,
+    UvBoundaries,
+    Curvature,
+    Analysis,
     Locators,
     InactiveInvisible,
     SameAsActive,
@@ -73,7 +77,80 @@ pub(super) fn paint_backing(ui: &Ui, rect: Rect, response: &Response, enabled: b
     );
 }
 
-/// A header glyph centred on `c` in `color` (also the Transparency list's
+/// A pop-up button's corner triangle (UIC-25).
+pub(super) fn paint_list_corner(ui: &Ui, rect: Rect, color: Color32) {
+    let corner = rect.right_bottom() + vec2(-1.5, -1.5);
+    ui.painter().add(egui::Shape::convex_polygon(
+        vec![corner, corner + vec2(-4., 0.), corner + vec2(0., -4.)],
+        color,
+        Stroke::NONE,
+    ));
+}
+
+/// A list entry's tick, centred on `c`.
+pub(super) fn paint_tick(painter: &Painter, c: Pos2, color: Color32) {
+    let stroke = Stroke::new(1.6_f32, color);
+    painter.line_segment([c + vec2(-3.5, 0.), c + vec2(-1., 2.5)], stroke);
+    painter.line_segment([c + vec2(-1., 2.5), c + vec2(3.5, -3.)], stroke);
+}
+
+/// The Analysis button and list glyphs drawn like the header's others
+/// (Jason, 2026-12-28: drawn icons, to match them).
+fn paint_analysis_glyph(painter: &Painter, c: Pos2, glyph: Glyph, color: Color32, stroke: Stroke) {
+    let square = Rect::from_center_size(c, Vec2::splat(10.));
+    match glyph {
+        // UV Checker: two dark and two light squares.
+        Glyph::Checker => {
+            for quarter in [
+                Rect::from_two_pos(square.left_top(), c),
+                Rect::from_two_pos(c, square.right_bottom()),
+            ] {
+                painter.rect_filled(quarter, 0., color);
+            }
+            painter.rect_stroke(square, 0., stroke, StrokeKind::Middle);
+        }
+        // UV Boundaries: a surface cut in two along a stepped seam.
+        Glyph::UvBoundaries => {
+            let seam = [(-1.5, -5.), (-1.5, -1.), (1.5, 1.), (1.5, 5.)];
+            for (dx, corners) in [
+                (-1.2, [square.left_bottom(), square.left_top()]),
+                (1.2, [square.right_bottom(), square.right_top()]),
+            ] {
+                let mut points: Vec<Pos2> =
+                    seam.iter().map(|&(x, y)| c + vec2(x + dx, y)).collect();
+                points.extend(corners);
+                painter.add(egui::Shape::closed_line(points, stroke));
+            }
+        }
+        // Curvature: a wave, a light over its crest, a dark in its dip.
+        Glyph::Curvature => {
+            let wave = (0..=16).map(|i| {
+                let t = i as f32 / 16.;
+                c + vec2(-6. + 12. * t, -3.2 * (t * std::f32::consts::TAU).sin())
+            });
+            painter.add(egui::Shape::line(wave.collect(), stroke));
+            painter.circle_filled(c + vec2(-3., 1.4), 1.5, color);
+            painter.circle_stroke(c + vec2(3., -1.4), 1.3, Stroke::new(1_f32, color));
+        }
+        // The button: a small chart, three bars on a base line.
+        _ => {
+            let base = c.y + 4.5;
+            painter.line_segment([pos2(c.x - 6., base), pos2(c.x + 5., base)], stroke);
+            for (dx, height) in [(-4., 4.), (-0.5, 9.), (3., 6.5)] {
+                painter.rect_filled(
+                    Rect::from_min_max(
+                        pos2(c.x + dx - 1.1, base - height),
+                        pos2(c.x + dx + 1.1, base),
+                    ),
+                    0.,
+                    color,
+                );
+            }
+        }
+    }
+}
+
+/// A header glyph centred on `c` in `color` (also the pop-up lists'
 /// entries).
 pub(crate) fn paint_glyph(painter: &Painter, c: Pos2, glyph: Glyph, color: Color32) {
     let stroke = Stroke::new(1.3_f32, color);
@@ -192,6 +269,9 @@ pub(crate) fn paint_glyph(painter: &Painter, c: Pos2, glyph: Glyph, color: Color
                     .collect();
                 painter.add(egui::Shape::line(points, stroke));
             }
+        }
+        Glyph::Checker | Glyph::UvBoundaries | Glyph::Curvature | Glyph::Analysis => {
+            paint_analysis_glyph(painter, c, glyph, color, stroke);
         }
         // HT-3, drawn shapes like the others. Locators: a small axis
         // tripod, three short strokes from one point.

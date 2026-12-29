@@ -46,6 +46,20 @@ fn the_row_shows_under_the_timeline_once_there_is_an_actor() {
 }
 
 #[test]
+fn key_actor_wears_its_own_icon() {
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    let drawn = |a: &mut Operandi| {
+        frames(a, &ctx, 2);
+        let out = draw(a, &ctx, SIZE, vec![]);
+        crate::button_badge::icon_count(&ctx, &out, icons::Icon::KeyActor)
+    };
+    assert_eq!(drawn(&mut a), 0, "no row, no button");
+    a.execute("operandi.actor.new name:Hero");
+    assert_eq!(drawn(&mut a), 1);
+}
+
+#[test]
 fn the_dialogs_make_and_delete_actors_and_actions() {
     use super::actors_bar::Ask;
     let ctx = Context::default();
@@ -72,6 +86,34 @@ fn the_dialogs_make_and_delete_actors_and_actions() {
     }
     answer(&mut a, &ctx, ask(Ask::DeleteActor(actor.id)), Key::Enter);
     assert!(a.editor.scene.animation.actors.list.is_empty());
+}
+
+/// PO-01, PO-07: the pose dialogs, with their choices left as they open.
+#[test]
+fn the_pose_dialogs_store_and_delete() {
+    use super::actor_poses_bar::AskPose;
+    use super::actors_bar::Ask;
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    a.execute("operandi.actor.new name:Hero");
+    let id = a.editor.scene.selected_items()[0];
+    a.execute(&format!("operandi.key.set channels:{id}:pos.X"));
+    let mut transform = a.editor.scene.item(id).unwrap().transform.clone();
+    transform.translation.x = 3.;
+    a.run(Command::ItemTransform {
+        item: id,
+        transform,
+    });
+    let ask = |ask| move |a: &mut Operandi| a.open_actors_dialog(Ask::Pose(ask));
+    answer(&mut a, &ctx, ask(AskPose::Store), Key::Enter);
+    let hero = a.editor.scene.animation.actors.list[0].clone();
+    assert_eq!((hero.poses.len(), hero.poses[0].values.len()), (1, 1));
+    let pose = hero.active_pose.unwrap();
+    answer(&mut a, &ctx, ask(AskPose::Duplicate(pose)), Key::Enter);
+    answer(&mut a, &ctx, ask(AskPose::Delete(pose)), Key::Enter);
+    let hero = &a.editor.scene.animation.actors.list[0];
+    assert_eq!(hero.poses.len(), 1);
+    assert_eq!(hero.poses[0].name, "Pose (2)");
 }
 
 /// AA-30: Auto Fit is the app's, not the scene's, and is kept in a file.
@@ -101,4 +143,66 @@ fn typing_replaces_the_suggested_name() {
     frames(&mut a, &ctx, 2);
     let actors = &a.editor.scene.animation.actors.list;
     assert_eq!(actors.first().map(|a| a.name.as_str()), Some("Hero"));
+}
+
+/// AL-05, AL-10: the layer dialogs, and the first mask's question.
+#[test]
+fn the_layer_dialogs_mask_and_delete() {
+    use super::action_layers_bar::AskLayer;
+    use super::actors_bar::Ask;
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    let id = a.editor.scene.selected_items()[0];
+    a.execute(&format!("operandi.key.set channels:{id}:pos.X"));
+    a.execute("operandi.actor.new name:Hero");
+    a.execute("operandi.action.new name:Walk transfer:true");
+    a.execute("operandi.actionLayer.new type:override");
+    let layer = |a: &Operandi| a.editor.scene.layer_or_active(None).unwrap().2.clone();
+    let first = layer(&a).id;
+    let ask = |ask| move |a: &mut Operandi| a.open_actors_dialog(Ask::Layer(ask));
+    let what = AskLayer::Mask {
+        layer: first,
+        items: true,
+    };
+    answer(&mut a, &ctx, ask(what), Key::Enter);
+    assert!(layer(&a).mask.unwrap().items.contains(&id));
+    answer(&mut a, &ctx, ask(AskLayer::Rename(first)), Key::Enter);
+    assert_eq!(layer(&a).name, "Override");
+    answer(&mut a, &ctx, ask(AskLayer::Delete(first)), Key::Escape);
+    assert_eq!(layer(&a).id, first);
+    answer(&mut a, &ctx, ask(AskLayer::Delete(first)), Key::Enter);
+    assert!(a.editor.scene.layer_or_active(None).is_err());
+}
+
+/// DA-07: the Graph Editor lists the drivers of the selected items' actor,
+/// by the actor's and action's names.
+#[test]
+fn the_graph_editor_lists_a_driven_actions_drivers() {
+    use operandi_core::animation::ChannelKey;
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    let id = a.editor.scene.selected_items()[0];
+    a.execute(&format!("operandi.key.set channels:{id}:pos.X"));
+    a.execute("operandi.actor.new name:Hero");
+    a.execute("operandi.action.new name:Walk transfer:true");
+    a.execute("operandi.drivenAction.set");
+    a.execute("operandi.drivenAction.keyForward");
+    let action = a.editor.scene.animation.actors.list[0].actions[0].id;
+    let driver = ChannelKey::new(action, "Driver");
+    let label = crate::anim::channel_panel_ui::row_label(&a.editor.scene, &driver);
+    assert_eq!(label, "Hero Walk : Driver");
+    a.graph.open = true;
+    let listed = |a: &mut Operandi| {
+        frames(a, &ctx, 2);
+        a.graph.shown_keys.contains(&driver.text())
+    };
+    assert!(listed(&mut a), "with the item selected");
+    a.editor.scene.selection.item = None;
+    a.editor.scene.selection.also.clear();
+    a.editor.anim.selected_channels.clear();
+    assert!(!listed(&mut a));
+    a.execute("operandi.drivenAction.selectDrivers");
+    assert!(listed(&mut a), "Select Drivers alone shows them");
+    let tracks = a.track_list();
+    assert!(tracks.iter().any(|t| t.label == "Hero Walk"));
 }

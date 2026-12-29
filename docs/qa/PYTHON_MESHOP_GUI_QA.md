@@ -59,3 +59,21 @@ folder. Model layout.
 19. **Recaman's Sequence** on an empty mesh: arcs along X. **ReOrient
     Mesh** on an imported tilted part: pick three point numbers; the
     part lies flat.
+
+### Script editor
+
+1. Load **Pyramid**: the editor shows line numbers on the left and
+   coloured keywords, strings, numbers and comments; long lines wrap
+   with one number per line.
+2. Change `return out` to `return out.points[999]` and Apply Script: the
+   failing line and its number turn red; **Log** shows the error with
+   "at line N". Edit any character: the mark goes away; Revert Script:
+   it comes back.
+3. In the Log, **Go to Line**: the cursor sits at the start of that
+   line, the editor focused. Type a character to check.
+4. Add `print("hi")` at the top of `run`, apply, and play the timeline
+   with a script that reads `scene_time`: the log shows one entry with
+   "and the next N" growing, not one per frame.
+5. **Clear Log**: the log empties; the next run is numbered on from the
+   last. Undo after Clear Log undoes the last real edit, not the clear.
+6. Light scheme (Preferences > Display): the colours stay readable.

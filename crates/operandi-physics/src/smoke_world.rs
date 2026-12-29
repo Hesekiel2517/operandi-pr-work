@@ -290,6 +290,17 @@ impl SmokeWorld {
         crate::rule_fields::sample_boxes(&self.runs[k].d, boxes, read, at)
     }
 
+    /// The highest temperature any domain holds at `at` in `grids`, 0
+    /// outside them all (`mpm_melt.rs`).
+    pub(crate) fn hottest(&self, grids: &[Vec<SmokeGrid>], at: crate::setup::Vec3) -> f32 {
+        (self.runs.iter().zip(grids))
+            .map(|(run, boxes)| {
+                let read = crate::expr::FieldRead::Temperature;
+                crate::rule_fields::sample_boxes(&run.d, boxes, read, at)
+            })
+            .fold(0.0, f32::max)
+    }
+
     /// How the air of domain `id` moves at `at` where `grids` hold the
     /// smoke: `None` outside the domain's box (or without the domain).
     pub(crate) fn flow(

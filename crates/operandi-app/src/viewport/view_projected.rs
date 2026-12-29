@@ -17,7 +17,7 @@ pub(super) struct ProjectedItems<'a> {
     /// Items the graphics card draws; they are left out here.
     pub resident: &'a operandi_core::fxhash::FxHashSet<u64>,
     /// Items whose Display Visible hides them (CP-D01).
-    pub display_hidden: &'a std::collections::BTreeSet<u64>,
+    pub shown_items: &'a operandi_core::scene_items::hidden_selected::ShownItems,
     /// Items that draw with the active look.
     pub active_now: &'a operandi_core::fxhash::FxHashSet<u64>,
     /// The item a primitive tool is drawing.
@@ -392,8 +392,7 @@ impl Operandi {
                 continue;
             };
             if items.resident.contains(&id)
-                || items.display_hidden.contains(&id)
-                || !item.visible
+                || !items.shown_items.has(item)
                 || self.show_meshes_hides(item)
                 || crate::gpu_scene::hidden_whole(item)
             {
@@ -760,14 +759,12 @@ impl Operandi {
         let ProjectedItems {
             display_scene,
             r,
-            display_hidden,
+            shown_items,
             active_now,
             ..
         } = *items;
         let hover = marks.hover;
-        let shown = |i: &operandi_core::Item| {
-            i.visible && !display_hidden.contains(&i.id) && !self.show_meshes_hides(i)
-        };
+        let shown = |i: &operandi_core::Item| shown_items.has(i) && !self.show_meshes_hides(i);
         // Straight line elements never enter the filled-face tessellator.
         let mut synthetic: u32 = FIRST_SYNTHETIC_KEY;
         let projector = self.camera.projector(r);

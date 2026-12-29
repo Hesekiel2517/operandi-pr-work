@@ -51,6 +51,13 @@ fn click_with(a: &mut Operandi, ctx: &Context, p: Pos2, keys: Modifiers) {
     draw(a, ctx, SIZE, vec![pointer(p, false, keys)]);
 }
 
+/// Long enough that the next click is no second press of a double-click.
+fn pause(a: &mut Operandi, ctx: &Context) {
+    for _ in 0..30 {
+        draw(a, ctx, SIZE, vec![]);
+    }
+}
+
 fn points(a: &Operandi) -> Vec<u32> {
     let mut points = a.editor.scene.selection.vertices.to_vec();
     points.sort_unstable();
@@ -97,6 +104,7 @@ fn elements_on_top_of_each_other_are_all_taken_again_and_again_in_one_undo_step(
     click_with(&mut a, &ctx, corner, Modifiers::NONE);
     assert_eq!(points(&a), [NEAR, FAR]);
     assert_eq!(a.editor.history.undo.len(), steps + 1);
+    pause(&mut a, &ctx);
     click_with(&mut a, &ctx, corner + vec2(1., 0.), Modifiers::NONE);
     assert_eq!(points(&a), [NEAR, FAR]);
 
@@ -172,6 +180,7 @@ fn a_click_stays_on_the_mesh_it_hits_first() {
         for (active, near, far) in [(other, clicked, 1.), (clicked, clicked, 1.)] {
             a.run(Command::SelectItem(Some(active)));
             a.run(Command::Mode(Mode::Vertex));
+            pause(&mut a, &ctx);
             click_with(&mut a, &ctx, from + vec2(far, 0.), Modifiers::NONE);
             assert_eq!(a.editor.scene.selection.item, Some(near), "{style:?}");
             assert_eq!(points(&a), [NEAR], "{style:?}");
@@ -245,6 +254,20 @@ fn double_clicking_a_far_edge_starts_from_that_edge() {
     let picked = edges(&a);
     assert!(picked.contains(&(4, 7)), "{picked:?}");
     assert!(picked.iter().all(|e| e.0 >= FAR), "{picked:?}");
+}
+
+/// Every piece the first click took a point of grows: both in Wireframe,
+/// only the front one in a shaded view.
+#[test]
+fn double_clicking_stacked_points_takes_the_pieces_the_click_reaches() {
+    for (style, count) in [(Style::Wireframe, 8), (Style::Shaded, 4)] {
+        let (mut a, ctx) = squares(Mode::Vertex, style, 0.);
+        let corner = spot(&a, -1., -1., 0.);
+        for _ in 0..2 {
+            click_with(&mut a, &ctx, corner, Modifiers::NONE);
+        }
+        assert_eq!(points(&a), (0..count).collect::<Vec<u32>>(), "{style:?}");
+    }
 }
 
 #[test]

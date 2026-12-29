@@ -1,17 +1,21 @@
 //! Actors of copied and arriving items: a duplicate joins its source's
 //! actors (AA-13), and an imported scene brings its own.
-use super::{Action, Actor, Held, change};
+use super::driven::copy_drivers;
+use super::onion::copy_markers;
+use super::{Action, Actor, Pose, change};
 use crate::animation::{self, ChannelKey};
 use crate::{Result, Scene};
 use std::collections::BTreeMap;
+use std::convert::Infallible;
 
 impl Scene {
     /// AA-13: item `to`, a copy of `from`, joins the same actors, with its
-    /// own copy of the values in every action, over the same setup values.
+    /// own copy of the values in every action and pose (PO-10), over the same setup values.
     pub(crate) fn join_actors_of(&mut self, from: u64, to: u64) -> Result<()> {
         let actors = &self.animation.actors.list;
         let held = |a: &Actor| {
-            let keys = a.actions.iter().flat_map(|x| x.values.keys());
+            let maps = a.actions.iter().flat_map(|x| x.maps());
+            let keys = maps.flat_map(|m| m.keys());
             keys.filter(|k| k.item == from).cloned().collect::<Vec<_>>()
         };
         let keys: Vec<ChannelKey> = actors.iter().flat_map(held).collect();
@@ -34,11 +38,14 @@ impl Scene {
                 let copies: Vec<_> = single.map(|k| ChannelKey::new(to, &k.channel)).collect();
                 actor.channels.extend(copies);
                 for action in &mut actor.actions {
-                    let ours = action.values.iter().filter(|(k, _)| k.item == from);
-                    let copies: Vec<(ChannelKey, Held)> = ours
-                        .map(|(k, held)| (ChannelKey::new(to, &k.channel), held.clone()))
+                    action.copy_item(from, to);
+                }
+                for pose in &mut actor.poses {
+                    let ours = pose.values.iter().filter(|(k, _)| k.item == from);
+                    let copies: Vec<(ChannelKey, f64)> = ours
+                        .map(|(k, v)| (ChannelKey::new(to, &k.channel), *v))
                         .collect();
-                    action.values.extend(copies);
+                    pose.values.extend(copies);
                 }
             }
             Ok(())
@@ -73,21 +80,36 @@ impl Scene {
                 continue;
             }
             let id = new_id(self);
+            copy_markers(self, &source.animation.markers, (actor.id, id));
             let mut active = None;
             let mut actions = Vec::with_capacity(actor.actions.len());
             for action in &actor.actions {
-                let id = new_id(self);
+                let item = |id| ids.get(&id).copied();
+                let new = action.moved(item, |_| true, || Ok::<_, Infallible>(new_id(self)));
+                let mut new: Action = match new {
+                    Ok(action) => action,
+                    Err(never) => match never {},
+                };
+                new.driven = action.driven;
+                copy_drivers(self, &source.animation, action.id, new.id);
+                copy_markers(self, &source.animation.markers, (action.id, new.id));
                 if actor.active == Some(action.id) {
-                    active = Some(id);
+                    active = Some(new.id);
                 }
-                let values = action.values.iter();
-                actions.push(Action {
+                actions.push(new);
+            }
+            let mut active_pose = None;
+            let mut poses = Vec::with_capacity(actor.poses.len());
+            for pose in &actor.poses {
+                let id = new_id(self);
+                if actor.active_pose == Some(pose.id) {
+                    active_pose = Some(id);
+                }
+                let values = pose.values.iter();
+                poses.push(Pose {
                     id,
-                    name: action.name.clone(),
-                    interpolation: action.interpolation,
-                    values: values
-                        .filter_map(|(k, held)| Some((moved(k)?, held.clone())))
-                        .collect(),
+                    name: pose.name.clone(),
+                    values: values.filter_map(|(k, v)| Some((moved(k)?, *v))).collect(),
                 });
             }
             let actors = &mut self.animation.actors;
@@ -99,6 +121,10 @@ impl Scene {
                 channels,
                 actions,
                 active,
+                poses,
+                active_pose,
+                driving_off: actor.driving_off,
+                onion: actor.onion.clone(),
             });
         }
         let parked = from.parked.iter();

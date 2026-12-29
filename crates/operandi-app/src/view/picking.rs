@@ -528,14 +528,22 @@ impl SurfaceCache {
     pub fn part_builds(&self) -> u64 {
         self.part_builds.get()
     }
+    /// Makes the surfaces anew on the next look, for a change to which items
+    /// show that isn't in the items themselves (the Items list's isolate).
+    /// The parts built for each item are kept.
+    pub fn forget_shown(&self) {
+        self.entry.borrow_mut().clear();
+        *self.rollover_seen.borrow_mut() = None;
+    }
     /// The kept surface of `scene`'s items, wherever its Instancers have
     /// moved their copies since. Stamps first: comparing the items with the
     /// other scene's surface goes over all of them, on every pointer move.
     fn kept(entry: &mut [(Picked, std::sync::Arc<Surface>)], scene: &Scene) -> Option<usize> {
         let stamp = scene.items.stamp();
+        let held = scene.held_to_pick();
         entry
             .iter()
-            .position(|(picked, _)| picked.stamp == stamp)
+            .position(|(picked, _)| picked.stamp == stamp && picked.held == held)
             .or_else(|| {
                 entry
                     .iter_mut()
@@ -554,7 +562,9 @@ impl SurfaceCache {
         // a lower level of detail), so its own stamp is asked before they
         // are compared: that went over every copy on each pointer move.
         let stamp = scene.items.stamp();
-        if seen.as_ref().is_some_and(|picked| picked.stamp == stamp) {
+        if (seen.as_ref())
+            .is_some_and(|picked| picked.stamp == stamp && picked.held == scene.held_to_pick())
+        {
             return true;
         }
         let current = Self::kept(&mut self.entry.borrow_mut(), scene).is_some();
@@ -655,11 +665,11 @@ fn small_waiting<'a>(
     smooth: Option<&crate::subdivision_view::SubdivisionCache>,
     parts: &std::collections::HashMap<u64, Vec<KeptPart>>,
 ) -> Vec<(&'a operandi_core::Item, glam::DMat4)> {
-    let display_hidden = scene.display_hidden();
+    let shown = scene.shown_to_pick();
     scene
         .items
         .iter()
-        .filter(|item| item.visible && !display_hidden.contains(&item.id))
+        .filter(|item| shown.has(item))
         .filter(|item| !operandi_core::subdivision::slot_has_smooth(&item.mesh))
         .filter_map(|item| Some((item, scene.kept_world_matrix(item.id).ok()?)))
         .filter(|(item, matrix)| {
@@ -807,14 +817,14 @@ impl SurfaceCache {
     /// part isn't kept or started yet. Parts started for meshes no longer
     /// shown are dropped.
     fn start_warming(&self, scene: &Scene) {
-        let display_hidden = scene.display_hidden();
+        let shown = scene.shown_to_pick();
         let shared = self.shared.borrow();
         let mut warming = self.warming.borrow_mut();
         let mut wanted: Vec<(SharedKey, Warming)> = Vec::new();
         for item in scene
             .items
             .iter()
-            .filter(|i| i.visible && !display_hidden.contains(&i.id))
+            .filter(|i| shown.has(i))
             .filter(|i| !operandi_core::subdivision::slot_has_smooth(&i.mesh))
         {
             let Ok(matrix) = scene.world_matrix(item.id) else {
@@ -1031,6 +1041,9 @@ struct Picked {
     items: Vec<operandi_core::Item>,
     /// What a moved Instancer carried its copies by (`Scene::carried`).
     carried: operandi_core::replica_carry::Carried,
+    /// The hidden meshes it picks because they were selected
+    /// (hidden_selected.rs): these change with no change to the items.
+    held: std::collections::BTreeSet<u64>,
 }
 impl Picked {
     fn of(scene: &Scene) -> Self {
@@ -1038,6 +1051,7 @@ impl Picked {
             stamp: scene.items.stamp(),
             items: picked_items(scene),
             carried: scene.carried.clone(),
+            held: scene.held_to_pick(),
         }
     }
     /// Whether `scene` still shows these items, wherever a moved Instancer
@@ -1047,6 +1061,9 @@ impl Picked {
     /// Another stamp only says the items were reachable for a change:
     /// they are compared, and a match keeps the new stamp.
     fn same_items(&mut self, scene: &Scene) -> bool {
+        if self.held != scene.held_to_pick() {
+            return false;
+        }
         if self.stamp == scene.items.stamp() {
             // Until workstream D's counters are trusted everywhere.
             debug_assert!(
@@ -1554,12 +1571,8 @@ impl Surface {
         let mut index = std::collections::HashMap::new();
         // CP-D01: items Display Visible hides aren't drawn, so they neither
         // pick nor hide what's behind them.
-        let display_hidden = scene.display_hidden();
-        for item in scene
-            .items
-            .iter()
-            .filter(|item| item.visible && !display_hidden.contains(&item.id))
-        {
+        let shown = scene.shown_to_pick();
+        for item in scene.items.iter().filter(|item| shown.has(item)) {
             let Ok(matrix) = scene.kept_world_matrix(item.id) else {
                 continue;
             };
@@ -2749,6 +2762,7 @@ mod tests {
             .unwrap()
             .into();
         scene.items[2].visible = false;
+        scene.selection.item = Some(scene.items[0].id);
         let surface = Surface::new(&scene);
         let reference = reference(&scene);
         let r = Rect::from_min_size(Pos2::ZERO, vec2(700., 700.));

@@ -111,9 +111,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .ui()
         .operandi()
         .example("operandi.actor.selectChannels"),
-    script("operandi.actor.query", Items, "Every actor and its actions, as JSON.")
+    script("operandi.actor.query", Items, "Every actor with its actions and poses, as JSON.")
         .on_editor(
-            "Answers with every actor, its items, channels and actions, the active action of each and the channels it holds, as JSON. Changes nothing.",
+            "Answers with every actor, its items, channels and actions, the active action of each and the channels it holds, and its poses, as JSON. Changes nothing.",
             &[],
             crate::anim::actors::commands::run_actor,
         )
@@ -121,6 +121,23 @@ pub(super) const COMMANDS: &[Entry] = &[
         .quiet()
         .operandi()
         .example("operandi.actor.query"),
+    script("operandi.action.query", Items, "An action's keys and values, whether it plays or not, as JSON.")
+        .on_editor(
+            "Answers with one action's channels, each with its keys (frame, value, slopes) and its values at frames, as the action plays them, without making it active. action:none answers the actor's animation outside every action. With action layers the values are what all of them play and the keys are the active layer's, as in operandi.anim.query; layer:none answers the action without its layers and layer:<id> what one layer holds. A row's from says where it comes from: action, layer, scene (outside every action), setup or none; value is what a channel with no keys holds. Without channels or item it lists what the action holds; a channel named in channels is always listed. Changes nothing.",
+            &[
+                jopt("action", "string", "Action id, or none (default the current actor's active action)."),
+                jopt("actor", "integer", "With action:none: the actor (default the current one)."),
+                jopt("channels", "string", "item:name,... of the actor (default every channel the action holds)."),
+                jopt("layer", "string", "Layer id, or none for the action without its layers (default what plays)."),
+                jopt("item", "integer", "Only the channels of this item."),
+                jopt("frames", "string", "Frames to evaluate each channel at, 0,12,24."),
+            ],
+            crate::anim::actors::commands::run_action,
+        )
+        .query()
+        .quiet()
+        .operandi()
+        .example("operandi.action.query action:9 frames:0,12,24"),
     script("operandi.action.new", Items, "New Action (AA-20): another version of the current actor's animation.")
         .on_editor(
             "Make an action of the current actor and make it active, one undo step. With transfer:true the scene-level keys of the actor move into it; otherwise it starts empty and they show through.",
@@ -229,6 +246,18 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.action.offset frames:12"),
+    script("operandi.action.move", Items, "Move an action up or down its actor's list (DA-05).")
+        .on_editor(
+            "Change the place of an action in the list, one undo step. Where two driven actions overlap, the higher one plays.",
+            &[
+                jopt("action", "integer", "Action id (default the current actor's active action)."),
+                jreq("by", "number", "Places to move down; negative moves up."),
+            ],
+            crate::anim::actors::commands::run_action,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.action.move by:-1"),
     script("operandi.action.autoFit", Items, "Auto Fit (AA-30): an action made active sets the current range to its keys.")
         .on_editor(
             "Turn Auto Fit on or off, for every actor and scene (a preference, not saved in the scene). While on, making an action active sets the current time range to its first and last key.",
@@ -240,4 +269,115 @@ pub(super) const COMMANDS: &[Entry] = &[
         .ui()
         .operandi()
         .example("operandi.action.autoFit on:true"),
+    script("operandi.actorPose.store", Items, "Store Pose (PO-01): the current actor's values now, to key anywhere later.")
+        .on_editor(
+            "Store the values showing at the current time as a pose of the current actor, one undo step; it becomes the active pose and nothing moves. A pose that would be empty is refused.",
+            &[
+                jopt("name", "string", "Its name (default Pose)."),
+                jopt("from", "string", "actor for all of it, or items (default actor, or items when items: is given)."),
+                jopt("items", "string", "Item ids, 1,2,3 (default the selected items)."),
+                jopt("channels", "string", "edited (not at the setup value), animated (with keys) or all (default edited)."),
+                jopt("transformsOnly", "boolean", "Only position, rotation and scale (default false)."),
+            ],
+            crate::anim::actors::commands::run_pose,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.actorPose.store name:Wave channels:all"),
+    script("operandi.actorPose.activate", Items, "Make a pose the active one of its actor, or none.")
+        .on_editor(
+            "Pick the pose Set applies, one undo step. Nothing moves.",
+            &[
+                jreq("pose", "string", "Pose id, or none."),
+                jopt("actor", "integer", "With pose:none: the actor (default the current one)."),
+            ],
+            crate::anim::actors::commands::run_pose,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.actorPose.activate pose:9"),
+    script("operandi.actorPose.set", Items, "Set Pose (PO-04): key the pose at the current time.")
+        .on_editor(
+            "Put a key at the key time on every channel the pose holds, in the actor's active action or at scene level, one undo step. Other channels are left alone.",
+            &[
+                jopt("pose", "integer", "Pose id (default the current actor's active pose)."),
+            ],
+            crate::anim::actors::commands::run_pose,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.actorPose.set"),
+    script("operandi.actorPose.update", Items, "Update Pose (PO-06): the pose takes the values showing now.")
+        .on_editor(
+            "Read the values of the channels the pose already holds again, one undo step.",
+            &[
+                jopt("pose", "integer", "Pose id (default the current actor's active pose)."),
+            ],
+            crate::anim::actors::commands::run_pose,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.actorPose.update"),
+    script("operandi.actorPose.add", Items, "Add items to a pose (PO-06).")
+        .on_editor(
+            "Add the values the selected (or given) items of the actor show now to a pose, one undo step.",
+            &[
+                jopt("pose", "integer", "Pose id (default the current actor's active pose)."),
+                jopt("from", "string", "items, or actor for all of it (default items)."),
+                jopt("items", "string", "Item ids, 1,2,3 (default the selected items)."),
+                jopt("channels", "string", "edited (not at the setup value), animated (with keys) or all (default edited)."),
+                jopt("transformsOnly", "boolean", "Only position, rotation and scale (default false)."),
+            ],
+            crate::anim::actors::commands::run_pose,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.actorPose.add items:5 channels:all"),
+    script("operandi.actorPose.remove", Items, "Take items out of a pose (PO-06).")
+        .on_editor(
+            "Take the selected (or given) items' values out of a pose, one undo step.",
+            &[
+                jopt("pose", "integer", "Pose id (default the current actor's active pose)."),
+                jopt("items", "string", "Item ids, 1,2,3 (default the selected items)."),
+            ],
+            crate::anim::actors::commands::run_pose,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.actorPose.remove items:5"),
+    script("operandi.actorPose.rename", Items, "Rename a pose.")
+        .on_editor(
+            "Rename a pose, one undo step; a name in use gets (2).",
+            &[
+                jopt("pose", "integer", "Pose id (default the current actor's active pose)."),
+                jreq("name", "string", "New name."),
+            ],
+            crate::anim::actors::commands::run_pose,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.actorPose.rename name:Wave"),
+    script("operandi.actorPose.duplicate", Items, "Duplicate a pose (PO-07); the copy becomes the active one.")
+        .on_editor(
+            "Copy a pose, one undo step; a name in use gets (2).",
+            &[
+                jopt("pose", "integer", "Pose id (default the current actor's active pose)."),
+                jopt("name", "string", "The copy's name (default the pose's own)."),
+            ],
+            crate::anim::actors::commands::run_pose,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.actorPose.duplicate name:Point"),
+    script("operandi.actorPose.delete", Items, "Delete a pose; its actor then has no active one (PO-07).")
+        .on_editor(
+            "Delete a pose, one undo step.",
+            &[
+                jopt("pose", "integer", "Pose id (default the current actor's active pose)."),
+            ],
+            crate::anim::actors::commands::run_pose,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.actorPose.delete pose:9"),
 ];

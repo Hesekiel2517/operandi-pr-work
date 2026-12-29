@@ -1,7 +1,7 @@
 <!-- help-ids: operandi.view.playblast, operandi.render.cancelRange ; template: tool ; since: 0.1.0 -->
 # Playblast
 
-A playblast records the 3D view over a frame range as a movie, so you can check timing and motion long before a full render. The overlays (the view's buttons, labels and axis widget, handles, selection, and the wireframe over a shaded style) are left out. To record wires, set the view's style to **Wireframe** or **Hidden Line** first.
+A playblast records the 3D view over a frame range as a movie, so you can check timing and motion long before a full render. The overlays (the view's buttons, labels and axis widget, handles, selection, and the wireframe over a shaded style) are left out. To record wires, set the view's style to **Wireframe** or **Hidden Line** first. Every mesh records in the look of the selected ones, even where the view draws unselected meshes in **Wireframe**. To record unselected meshes in a look of their own, change their **Shading Style** in **Viewport Properties** first. To record them in **Wireframe** beside shaded ones, save the view as a preset of your own and use that.
 
 ## Record a playblast
 

@@ -83,7 +83,8 @@ them all (up to eight).
   active tool. Pick a slot to change the brush's tip. The rest of the
   time **B** is Bevel, as always.
 - In the **Animate** layout, **Alt+Space** opens the **Animate** pie
-  instead of the Windows pie.
+  instead of the Windows pie. To switch to another layout from there, pick
+  **Layouts** at the lower left, then the layout you want.
 
 ### The Viewport Toggles pie
 
@@ -105,8 +106,11 @@ edges behind them),
 **Quality** (Lux with reflections, ambient occlusion and shadows on), **Materials** (turns image, normal and bump
 maps on or off together), **Performance** (Lux with only basic lighting, for
 speed), **Random** (a different colour per item), **VMap** and
-**Matcap**. Each one restyles selected and unselected meshes alike. A preset changes only how things draw. The view's lighting setup, background, direction,
-and perspective or orthographic stay as they are.
+**Matcap**. Each one restyles selected and unselected meshes alike, except
+**Quality** and **Performance**: they draw the unselected ones in **Wireframe**.
+Settings you've changed in **Viewport Properties** stay when you switch, and
+the rest follow the preset ([more](viewport-shading.md)). The view's direction
+and perspective or orthographic never change.
 
 ### Putting your own viewport preset on a pie
 

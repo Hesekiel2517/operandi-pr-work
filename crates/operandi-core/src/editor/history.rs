@@ -187,6 +187,11 @@ impl Editor {
                 .last()
                 .is_some_and(|record| record.resolved_kit_edit.is_some());
             self.settle_recorded_scene(&before, !explicit_kit_plan);
+            if self.anim.refused.is_some() && before == self.scene {
+                // An action layer put the whole edit back: nothing to undo.
+                self.history.pending_records = Default::default();
+                return;
+            }
         }
         // One gesture, one step: a later edit of the same gesture replaces
         // the previous step's result when nothing came in between.
@@ -253,7 +258,8 @@ impl Editor {
         }
         // AA-23, AA-24: an edit made while an action is active is that
         // action's (after Auto Key, so its keys go there too).
-        crate::anim::actors::settle(&mut self.scene, before);
+        let refused = crate::anim::actors::settle(&mut self.scene, before);
+        self.anim.say_refused(refused);
         // A key edit inside the active shot goes into its clip (after Auto
         // Key, so keys it adds go there too).
         crate::shots::shot_activate::sync(&mut self.scene);

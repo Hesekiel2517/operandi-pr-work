@@ -208,7 +208,8 @@ impl Operandi {
     /// TA-10: when the open scene's sound file is missing, says which and
     /// offers to choose another.
     pub(crate) fn report_missing_audio(&mut self) {
-        let missing = missing_message(&self.editor.scene);
+        let missing =
+            missing_message(&self.editor.scene).filter(|message| !self.told_in_status(message));
         self.anim_ui.sound.ui.missing = missing.map(|message| {
             form::Dialog::confirm("Missing Sound", &message)
                 .ok_label("Choose…")
