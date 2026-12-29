@@ -4,7 +4,7 @@
 
 pub mod contour;
 pub mod curve_boolean;
-pub(crate) mod curve_boolean_open;
+pub mod curve_boolean_open;
 pub mod curve_commands;
 pub mod curve_convert;
 pub mod curve_edge_pieces;

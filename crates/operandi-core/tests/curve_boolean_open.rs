@@ -385,7 +385,7 @@ fn what_is_not_measured_is_refused() {
     let mut smooth = m.clone();
     smooth.attributes.representations[1] = PolygonRepresentation::Polyline {
         closed: false,
-        curve: CurveKind::CatmullRom,
+        curve: CurveKind::Bezier,
     };
     fails(&smooth, &[0], options(Slice), "straight");
     let three = mesh(&[(square(), true), (line(), false), (line(), false)]);
