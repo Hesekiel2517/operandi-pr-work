@@ -19,8 +19,8 @@
 //! (`chanLinks`: from one of its channels into a channel of another
 //! item), its gradient channels as key lists and its keyed channels'
 //! keys. Values the action layers hold override the item's own: the
-//! setup layer's, then the scene layer's (the values Modo shows in
-//! animate mode); gradients and keys come from the item and both layers.
+//! setup layer's, then the scene layer's, then the edit layer's (LTL-160);
+//! gradients and keys come from the item and all three.
 use std::collections::BTreeMap;
 
 pub use crate::kept_records::{Kept, KeptChannelLink, KeptItem, KeptLink, KeptValue};
@@ -68,7 +68,7 @@ pub(super) fn gather(
             .filter_map(|(name, env)| Some((name.clone(), curve(env)?)))
             .collect();
         let mut keys = BTreeMap::new();
-        for layer in [&actions.setup, &actions.scene] {
+        for layer in [&actions.setup, &actions.scene, &actions.edit] {
             for (name, rec) in layer.records.get(&id).into_iter().flatten() {
                 match &rec.value {
                     Some(super::phase1::Value::Number(n)) => {
