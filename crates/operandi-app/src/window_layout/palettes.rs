@@ -6,7 +6,10 @@
 //!   window (UIC-183). One toggle opens and closes it: the menu item, the
 //!   panel header's Float entry and `layout.window hash:<id>` all run
 //!   [`Operandi::toggle_palette`]. Each palette exists once; opening an
-//!   open one brings it forward.
+//!   open one brings it forward. A kit's panel is never closed by asking
+//!   for it again: that brings it forward too, and its close button closes
+//!   it (Jason, 2026-12-29: a tester's panel had opened on another screen,
+//!   and asking again only closed it).
 //! - **Jason's correction, 2026-12-12 (#1191): picking a panel from the menu
 //!   opens a new floating instance even when it is already docked or in a
 //!   tab.** Panel palettes (Groups, Shading ...) always did; Toolbox, Items
@@ -497,7 +500,11 @@ impl Operandi {
             self.set_side_copy(hash, !self.palettes.copies.contains(hash));
             return;
         }
-        let open = self.palette_open(hash);
+        let kit_panel = self
+            .palettes
+            .find(hash)
+            .is_some_and(|p| matches!(p.content, Content::KitPanel(_)));
+        let open = self.palette_open(hash) && !kit_panel;
         // Hidden: the toggle shows them again rather than closing one the
         // user can't see (provisional, LAY-Q61).
         let open = !open || self.palettes.hidden;
@@ -635,6 +642,11 @@ impl Operandi {
         if let Some(hash) = self.palettes.focus.take()
             && let Some(id) = self.palette_viewport(&hash)
         {
+            // A minimised window can't take the focus.
+            let minimized = ctx.input(|i| i.raw.viewports.get(&id).and_then(|v| v.minimized));
+            if minimized == Some(true) {
+                ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Minimized(false));
+            }
             ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
         }
         // A view palette whose window was closed (its close button).
