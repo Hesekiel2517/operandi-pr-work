@@ -65,7 +65,6 @@
 165 crates/operandi-core/src/lxo/rig_import.rs plan
 163 crates/operandi-core/src/materials/shader_tree/channels.rs channels
 155 crates/operandi-core/src/meshblend/corpus/mod.rs all
-173 crates/operandi-core/src/meshblend/evaluate.rs evaluate
 329 crates/operandi-core/src/meshops/meshop_cable_geometry.rs run
 235 crates/operandi-core/src/meshops/meshop_cable_grow.rs run
 172 crates/operandi-core/src/meshops/meshop_lace.rs run
@@ -95,7 +94,6 @@
 162 crates/operandi-core/src/scene_items/statistics.rs build_topology
 169 crates/operandi-core/src/scene_items/statistics.rs count_mesh
 222 crates/operandi-core/src/selections/selection_polygon_loop.rs polygon_loops
-157 crates/operandi-core/src/slicing/boolean.rs preflight
 181 crates/operandi-core/src/slicing/drill.rs cut_polygon
 239 crates/operandi-core/src/slicing/path_slice.rs path_cut
 163 crates/operandi-core/src/slicing/slice.rs edge_slice_geometry
