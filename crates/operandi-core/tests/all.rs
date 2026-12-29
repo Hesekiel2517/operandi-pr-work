@@ -1713,6 +1713,8 @@ mod uv_copy_pick;
 mod uv_editing;
 #[path = "uv_errors.rs"]
 mod uv_errors;
+#[path = "uv_map_let_go.rs"]
+mod uv_map_let_go;
 #[path = "uv_map_paste.rs"]
 mod uv_map_paste;
 #[path = "uv_measured_rules.rs"]

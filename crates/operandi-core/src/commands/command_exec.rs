@@ -939,6 +939,9 @@ fn built_in_uv_maps_and_solids(
         "operandi.uv.align" => {
             Command::UvIsland(crate::uv_edit::align_args(a, &e.uv_island_memory)?)
         }
+        "operandi.uvMap.select" if !a.contains_key("name") => {
+            Command::UvMap(crate::uv_maps::UvMapEdit::LetGo)
+        }
         "operandi.uvMap.select" => Command::UvMap(crate::uv_maps::UvMapEdit::Select(
             req_str(a, "name")?.into(),
         )),

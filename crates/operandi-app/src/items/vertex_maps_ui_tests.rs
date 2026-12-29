@@ -5,7 +5,7 @@ use crate::tree_list::{ClickHow, DropAt, TreeEvent};
 use crate::vertex_maps_ui::{Entry, VertexMapsPanel, entries};
 use crate::*;
 use operandi_core::statistics::MapKind;
-use operandi_core::uv_maps::{UvMapEdit, current_map};
+use operandi_core::uv_maps::{UvMapEdit, current_map, selected_map};
 use std::collections::BTreeSet;
 
 const SIZE: Vec2 = vec2(1440., 1000.);
@@ -245,6 +245,37 @@ fn ctrl_click_unselects_the_selected_weight_map() {
     assert_eq!(a.editor.selected_weight_map, None);
     a.vertex_maps_event(&mut panel, &list, click());
     assert_eq!(a.editor.selected_weight_map.as_deref(), Some("Bend"));
+}
+
+/// CUM-20..22, 30: a UV map is let go of with Ctrl-click, or a click beside
+/// its name; the name's own click keeps it.
+#[test]
+fn the_selected_uv_map_can_be_let_go_of() {
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    let shown = |a: &Operandi| selected_map(mesh(a));
+    click(&mut a, MapKind::Uv, "Iris", ClickHow::Only);
+    click(&mut a, MapKind::Uv, "Iris", ClickHow::Toggle);
+    assert_eq!(shown(&a), None, "{}", a.status);
+    assert!(mesh(&a).uv_maps.contains_key("Iris"));
+    click(&mut a, MapKind::Uv, "Iris", ClickHow::Only);
+    assert_eq!(shown(&a).as_deref(), Some("Iris"));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let iris = key_of(&a, &Entry::Map(MapKind::Uv, "Iris".into()));
+    let rects = &a.vertex_maps.tree.rects;
+    let row = rects.iter().find(|(k, _)| *k == iris).unwrap().1;
+    let press = |a: &mut Operandi, x: f32| {
+        let at = pos2(x, row.center().y);
+        draw(a, &ctx, SIZE, vec![Event::PointerMoved(at)]);
+        let click = [true, false].map(|down| pointer(at, down, Modifiers::NONE));
+        draw(a, &ctx, SIZE, click.into());
+    };
+    press(&mut a, row.left() + 45.);
+    assert_eq!(shown(&a).as_deref(), Some("Iris"), "a click on the name");
+    press(&mut a, row.right() - 10.);
+    assert_eq!(shown(&a), None, "a click beside the name");
+    assert!(a.vertex_maps.tree.rename.is_none());
 }
 
 #[test]

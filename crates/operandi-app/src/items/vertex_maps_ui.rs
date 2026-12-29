@@ -38,7 +38,7 @@ use crate::tree_list::{self, Cell, ClickHow, Column, RowIcon, Selected, TreeEven
 use crate::tree_list::{DropAt, TreeRow, TreeSpec};
 use crate::*;
 use operandi_core::statistics::{MapKind, Row};
-use operandi_core::uv_maps::{UvMapEdit, current_map};
+use operandi_core::uv_maps::{UvMapEdit, selected_map};
 use operandi_core::vertex_map_names::combined;
 use std::collections::BTreeSet;
 
@@ -175,6 +175,13 @@ impl TreeHooks<usize> for Hooks<'_> {
             self.app.mirror_map_menu(ui, kind, &name);
             if self.app.editor.picked_morphs.first() == Some(&name) {
                 self.app.morph_set_value_menu(ui);
+            }
+        }
+        if kind == MapKind::Uv && self.app.current_uv_name().as_ref() == Some(&name) {
+            let tip = "Select no UV map; the map stays";
+            if ui.button("Unpick").on_hover_text(tip).clicked() {
+                self.app.run(Command::UvMap(UvMapEdit::LetGo));
+                ui.close();
             }
         }
         if kind == MapKind::Uv
@@ -337,6 +344,7 @@ impl Operandi {
                         Selected::No
                     };
                     row.renamable = idle;
+                    row.lets_go = true;
                     // VMO-04 / UIC-143: drag within the group to reorder.
                     row.draggable = idle && self.on_active_mesh(*kind, name);
                     row.tip = Some(format!("{} map {name}", kind.label()));
@@ -420,6 +428,11 @@ impl Operandi {
                 }
                 self.pick_listed_map(panel, kind, &name, how);
             }
+            // CUM-22: a click beside a selected map's name lets go of it.
+            TreeEvent::LetGo(key) => {
+                let how = ClickHow::Toggle;
+                self.vertex_maps_event(panel, list, TreeEvent::Click { key, how });
+            }
             // UIC-207: a double-click on a UV map opens the UV Editor on it.
             TreeEvent::DoubleClick(key) => {
                 if let Some(Entry::Map(MapKind::Uv, name)) = list.get(key) {
@@ -476,9 +489,13 @@ impl Operandi {
         pick_click(&mut names, name, how);
         match names.first() {
             Some(first) if before.as_ref() != Some(first) => self.select_vertex_map(kind, first),
-            // Ctrl-click on the only picked weight map lets go of it. A
-            // mesh always has a current UV map.
-            None if kind == MapKind::Weight => self.run(Command::SelectWeightMap(None)),
+            // The only picked weight or UV map is let go of (CUM-20).
+            None if before.is_some() && kind == MapKind::Weight => {
+                self.run(Command::SelectWeightMap(None));
+            }
+            None if before.is_some() && kind == MapKind::Uv => {
+                self.run(Command::UvMap(UvMapEdit::LetGo));
+            }
             _ => {}
         }
         panel.picked.retain(|(k, _)| *k != kind);
@@ -508,7 +525,7 @@ impl Operandi {
     /// The active mesh's current UV map.
     fn current_uv_name(&self) -> Option<String> {
         let item = self.editor.scene.active().filter(|i| i.is_mesh())?;
-        current_map(&item.mesh)
+        selected_map(&item.mesh)
     }
 
     /// Whether the active mesh has the map: Move Up, Move Down and dragging

@@ -727,7 +727,10 @@ impl Operandi {
             .as_ref()
             .filter(|live| live.tool == Tool::UvRelax)
             .and_then(|live| live.params.uv_relax.uv_map.as_deref());
-        (!mesh.uv_maps.is_empty()).then(|| target_uv_map(mesh, relax_map))
+        match relax_map {
+            Some(map) => (!mesh.uv_maps.is_empty()).then(|| target_uv_map(mesh, Some(map))),
+            None => operandi_core::uv_maps::selected_map(mesh),
+        }
     }
 
     /// A/Shift+A in a UV view: frame all UVs or the selection's. Returns
@@ -1892,6 +1895,10 @@ impl Operandi {
             return;
         };
         let Some(map) = self.uv_view_map(uv) else {
+            // CUM-30: only the grid while no map is selected.
+            if !item.mesh.uv_maps.is_empty() {
+                return;
+            }
             painter.text(
                 r.center_top() + vec2(0., 40.),
                 Align2::CENTER_TOP,
@@ -2416,6 +2423,15 @@ impl Operandi {
                 crate::controls::dropdown::ComboBox::from_id_salt(("uv-map", self.drawing_view))
                     .selected_text(title)
                     .show_ui(ui, |ui| {
+                        // CUM-27: lets go of the map.
+                        if !maps.is_empty()
+                            && ui
+                                .add(egui::Button::selectable(shown.is_none(), "(none)"))
+                                .on_hover_text("Select no UV map; the maps stay")
+                                .clicked()
+                        {
+                            pick = Some(UvMapEdit::LetGo);
+                        }
                         for m in &maps {
                             if ui
                                 .add(egui::Button::selectable(shown.as_deref() == Some(m), m))

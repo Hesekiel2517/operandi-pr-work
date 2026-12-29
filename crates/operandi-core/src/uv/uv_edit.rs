@@ -856,6 +856,9 @@ impl crate::Editor {
             .filter(|i| i.camera.is_none() && i.light.is_none())
             .ok_or_else(|| format!("Select a mesh for {}", op.label()))?;
         let mut mesh: Mesh = (*item.mesh).clone();
+        if crate::uv_maps::none_selected(&mesh) {
+            crate::uv_maps::need_selected_map(&mesh)?;
+        }
         let map = crate::uv_maps::ensure_map(&mut mesh);
         let plan = plan(&mesh, &map, &selection, &hidden, false)?;
         if plan.corners.is_empty() {
