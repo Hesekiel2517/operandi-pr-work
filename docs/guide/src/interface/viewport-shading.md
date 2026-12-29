@@ -18,8 +18,7 @@ up or down. Scroll over the tab strip to reach tabs below its edge.
 A new view draws the meshes you aren't working on in **Wireframe**. To
 change that, choose a **Shading Style** under **Inactive Meshes** in
 **Viewport Properties**, for example **Lux** to give them the same shading
-as the active mesh. Switching between **Quality** and **Performance** keeps
-your choice, and your **Wireframe Opacity**. Each viewport keeps its choices in its layout
+as the active mesh. Each viewport keeps its choices in its layout
 while Operandi runs. Every time Operandi starts, the views open on
 **Performance** (or your own **Default for 3D Viewport**), so a heavy scene
 never opens straight into **Quality**.
@@ -77,13 +76,31 @@ Choosing the **Quality** viewport preset sets **Full** materials, shadows, **Fas
 reflections, **Hybrid** ambient occlusion at 100% **AO Intensity**, **System**
 surface anti-aliasing and **Full** wireframe anti-aliasing.
 
-Switching to **Quality** or **Performance** keeps the view's own **Lighting Source**,
-**Ambient Intensity**, **Ambient Color** and **Background**. A new view starts
-with **Default + Environment** lighting, which leaves out the scene's own lights.
+Every setting in **Viewport Properties** except **Cycles Options** belongs to the preset. When you
+switch presets, from the pie or the **Display** menu:
+
+- A setting you've changed stays as you set it.
+- A setting you haven't touched follows the new preset.
+- The active meshes' **Shading Style**, and **Materials** in **Lux Options**,
+  always follow the preset. They are what tells the presets apart.
+
+A preset you saved yourself is applied whole, so it replaces your changes.
+
+To put everything back, open **Viewport Properties** (**O**) and choose
+**Presets > Reset to** and the preset's name. It resets every setting in the
+panel to the preset you're in, but not **Cycles Options**, which are saved in
+your preferences.
+
+Operandi forgets which settings you changed when it closes. To keep a look,
+save it as a preset or as your **Default for 3D Viewport**.
+
+Every preset starts with
+**Default + Environment** lighting, which leaves out the scene's own lights.
 To see the lights you place, set **Lighting Source** to **Scene** or
 **Scene + Environment**.
 
-The button reads **Quality\*** when the view has Lux settings of its own.
+The **Display** button adds an asterisk, as in **Quality\***, when a setting
+differs from the preset.
 
 In **Lux Options**, choose **Quality (AVP)** from **Presets** for Full materials, filtered High shadows
 with **x2** cascades, both kinds of surface detail, **Full** wireframe anti-aliasing

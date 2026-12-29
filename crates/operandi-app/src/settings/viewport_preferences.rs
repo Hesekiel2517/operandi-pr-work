@@ -213,15 +213,13 @@ impl crate::Operandi {
     /// all of it.
     pub(crate) fn new_view_display(&self) -> crate::view_display::ViewDisplay {
         let mut display = crate::view_display::ViewDisplay::default();
-        crate::view::advanced_view::start_lighting(&mut display.settings.drawing);
-        if let Some(simple) = crate::view_display::built_in()
+        if let Some(simple) = self
+            .viewport_presets()
             .into_iter()
             .find(|p| p.name == crate::view_display::STARTING_PRESET)
         {
             display.settings = simple.apply_to(display.settings);
         }
-        display.settings.inactive.style = crate::view_display::Style::Wireframe;
-        display.settings.drawing.grid = self.viewport_preferences.grid_visibility;
         if let Some(saved) = self.corner.properties.presets.default {
             display.settings = saved;
         }

@@ -467,11 +467,11 @@ impl Preset {
         self.apply_shading(&mut settings.drawing);
     }
 
-    /// Leaves the background alone: it is the user's own choice and must
-    /// not change when they switch modes. So is the lighting (Lighting
-    /// Source, Ambient Intensity and Color) for Quality and Performance, the
-    /// presets behind the viewport modes (Jason 2026-12-22). The Lux
-    /// Options presets Quality (AVP) and Simplified still set theirs.
+    /// Leaves the background alone, and for Quality and Performance the
+    /// lighting too (Lighting Source, Ambient Intensity and Color): their
+    /// viewport presets take both from `start_lighting` and the new-view
+    /// defaults (view_display.rs `built_in`). The Lux Options presets
+    /// Quality (AVP) and Simplified set their own lighting.
     fn apply_shading(self, drawing: &mut Drawing) {
         // Show Scene Lighting clears the source and speaks for it.
         let kept = drawing

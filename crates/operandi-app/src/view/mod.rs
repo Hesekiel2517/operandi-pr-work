@@ -69,8 +69,6 @@ pub(crate) mod orbit_selected;
 pub(crate) mod orbit_throw;
 #[cfg(test)]
 pub(crate) mod orbit_throw_tests;
-#[cfg(test)]
-pub(crate) mod own_look_tests;
 pub(crate) mod path_slice_view;
 pub(crate) mod path_tool_view;
 #[cfg(test)]
@@ -83,6 +81,9 @@ pub(crate) mod placement_snap_tests;
 #[cfg(test)]
 pub(crate) mod plane_handles_tests;
 pub(crate) mod preset_pie_menu;
+pub(crate) mod preset_switch;
+#[cfg(test)]
+pub(crate) mod preset_switch_tests;
 #[cfg(test)]
 pub(crate) mod ring_depth_tests;
 #[cfg(test)]

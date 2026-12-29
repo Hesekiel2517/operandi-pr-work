@@ -161,6 +161,7 @@ fn new_views_start_on_simple() {
 #[test]
 fn display_button_names_simple() {
     let mut a = box_app();
+    a.display = a.new_view_display();
     a.execute("Viewport Preset Performance");
     assert_eq!(a.shading_button_label(), "Performance");
     a.execute("Viewport Preset Quality");
@@ -248,11 +249,12 @@ fn hidden_line_fills_flat_with_the_wire_on() {
     assert_eq!(a.pie_status("Shading Hidden Line").mark, Mark::Choice(true));
 }
 
-/// Built-in presets restyle unselected meshes too (Jason 2026-12-19), all
-/// but Quality and Performance (own_look_tests.rs).
+/// Built-in presets restyle unselected meshes too (Jason 2026-12-19). In
+/// Quality and Performance those are Wireframe (preset_switch_tests.rs).
 #[test]
 fn built_in_presets_set_inactive_meshes_too() {
     let mut a = box_app();
+    a.display = a.new_view_display();
     for (name, style) in [
         ("Matcap", Style::Reflection),
         ("Random", Style::Random),
@@ -268,6 +270,7 @@ fn built_in_presets_set_inactive_meshes_too() {
 #[test]
 fn lux_with_its_own_settings_reads_lux_star() {
     let mut a = box_app();
+    a.display = a.new_view_display();
     a.execute("Viewport Preset Quality");
     assert_eq!(a.shading_button_label(), "Quality");
     a.display.settings.drawing.advanced.shadow_cascades =
@@ -318,12 +321,13 @@ fn presets_keep_the_background() {
     }
 }
 
-/// Switching viewport presets keeps the lighting the user set up, and it
-/// doesn't turn Quality into Quality* (Jason 2026-12-22).
+/// Switching viewport presets keeps the lighting the user set up. It belongs
+/// to the preset, so the name gets its asterisk (Jason 2026-12-29).
 #[test]
 fn presets_keep_the_lighting() {
     use crate::view::advanced_view::Lighting;
     let mut a = box_app();
+    a.display = a.new_view_display();
     for (lighting, _) in Lighting::CHOICES {
         let d = &mut a.display.settings.drawing;
         d.advanced.lighting = Some(*lighting);
@@ -339,7 +343,7 @@ fn presets_keep_the_lighting() {
             assert_eq!(d.ambient_color, [255, 200, 100], "{}", preset.name);
         }
         a.execute("Viewport Preset Quality");
-        assert_eq!(a.shading_button_label(), "Quality");
+        assert_eq!(a.shading_button_label(), "Quality*");
     }
 }
 
@@ -419,6 +423,7 @@ fn a_relaunch_starts_on_quick_whatever_the_layout_saved() {
 #[test]
 fn earlier_preset_names_still_work() {
     let mut a = box_app();
+    a.display = a.new_view_display();
     for (old, now) in [
         ("Quick", "Performance"),
         ("Lux", "Quality"),
