@@ -462,6 +462,7 @@ is in [renderers](renderers.md); the scene format the helper reads is
 | `cancel_grace_seconds` | integer | no | Default 5, at most 60. |
 | `discover` | true/false | no | The helper lists its renderers (`<helper> list`). |
 | `live` | true/false | no | The helper runs live sessions; the Preview window draws with it. |
+| `ignores` | list of text | no | Rows of the Render item it doesn't use: `"samples"`. |
 | `command` | text | no | The kit's `[[python.command]]` that [renders a frame](renderers.md#render-with-a-command), instead of a helper. |
 | `[[renderer.setting]]` | tables | no | The renderer's [settings](renderers.md#renderer-settings). |
 | `[renderer.helper]` | table | unless `command` | Platform keys and paths as for `[importer.helper]`. |

@@ -145,7 +145,7 @@ row's code has moved. It can't notice new state by itself.
 | Preferences | `pref()` | `preferences_changed` | `pref.value` | - |
 | A kit's own settings | `settings.get()` | `settings_changed` | `settings.set()` | - |
 | Paint tool and brush settings | `paint()` | `paint_changed` | `operandi.paint.set` | - |
-| Render settings | `render_settings_get()` | - | `render_settings_set()` | No event. |
+| Render settings | `render_settings_get()` | `render_settings_changed` | `render_settings_set()` | - |
 | Shot list, with each shot's passes and actions | `operandi.shot.exportCsv` | - | `operandi.shot.set` | No event. The list is read as a CSV file; the entered shot can't be read. |
 | Render in progress and finished | `render_status()` | `render_started`, `render_finished` | `render` | No event for progress: ask again. The finished picture is read from its file. |
 | Undo history | `history()` | `history_changed` | `undo()` | - |
@@ -1014,6 +1014,9 @@ changes (once the pointer is let go), so the panel applies itself.
   - `settings_changed` goes only to the kit whose settings they are, from
     its Preferences page, `pref.value`, Reset or its own code
     (`operandi.settings`). Its cause is `edit` or `kit:<id>`.
+  - `render_settings_changed` says which of the Render item's rows changed:
+    the renderer picked, a kit renderer's own settings (by renderer and
+    key), or any other row. Undo and redo tell it too.
   - Only the app looks for changes: `on` raises `CommandError` in the
     headless bridge. `scene_closing` is left out on purpose: a kit's turn
     comes after the scene is gone, and `scene_loaded` already says so.

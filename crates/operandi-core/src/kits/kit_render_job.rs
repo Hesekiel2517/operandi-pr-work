@@ -151,6 +151,8 @@ pub struct JobFile<'a> {
     /// The view to render, also without a camera in the scene.
     pub camera: &'a Camera,
     pub settings: &'a BTreeMap<String, SettingValue>,
+    /// Someone watches the Render window, so pictures so far are welcome.
+    pub previews: bool,
     /// The render snapshot's folder, or null (`snapshot = "none"`).
     pub scene: Option<PathBuf>,
     pub output: PathBuf,
@@ -173,6 +175,7 @@ impl<'a> JobFile<'a> {
             render: &snapshot.render,
             camera: &snapshot.camera,
             settings: &from.settings,
+            previews: renderer.wants_previews(),
             scene: renderer.reads_snapshot.then(|| folder.join(SCENE_FOLDER)),
             output: folder.join(OUTPUT_FOLDER),
         }

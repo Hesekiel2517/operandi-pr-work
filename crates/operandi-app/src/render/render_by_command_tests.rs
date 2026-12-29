@@ -94,6 +94,9 @@ fn f9_draws_with_the_example_kit() {
     // Eight corners, some behind each other at most.
     let small = drawn(&a);
     assert!((4..=8).contains(&small), "{small}");
+    // It ignores the Render item's samples, so Statistics counts none.
+    let slot = a.render.picture.as_ref().and_then(|p| p.slot).unwrap();
+    assert_eq!(a.render.history.get(slot).unwrap().stats.samples_total, 0);
     a.execute("operandi.render.rendererSetting key:size value:3");
     start(&mut a);
     finish(&mut a);
@@ -168,6 +171,21 @@ fn an_error_in_the_kit_ends_the_render_with_its_words() {
     finish(&mut a);
     let said = &a.status;
     assert!(said.contains("Dots: no licence today"), "{said}");
+}
+
+#[test]
+fn only_a_watched_render_asks_the_kit_for_pictures_so_far() {
+    let _turns = kit_table_and_python_turns();
+    let code = "import operandi\ndef renderFrame(job):\n    raise operandi.CommandError('previews ' + str(operandi.render_job(job).previews))\n";
+    let mut a = app("bycmd-previews", &kit_with("bycmd-previews", code));
+    // F9, then a render with overrides as Render Range, passes and MCP make.
+    a.viewport_rect = Rect::from_min_size(Pos2::ZERO, Vec2::splat(SIDE as f32));
+    a.begin_render(1.0, false);
+    finish(&mut a);
+    assert!(a.status.contains("previews True"), "{}", a.status);
+    start(&mut a);
+    finish(&mut a);
+    assert!(a.status.contains("previews False"), "{}", a.status);
 }
 
 #[test]

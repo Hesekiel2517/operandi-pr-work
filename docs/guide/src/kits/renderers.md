@@ -61,6 +61,7 @@ A table's plain fields come before its sub-tables (a TOML rule):
 | `cancel_grace_seconds` | 5 | How long a cancelled helper gets to write what it has; at most 60. |
 | `discover` | `false` | The helper lists its renderers itself (see [Listing renderers](#listing-renderers)). Each one it lists becomes its own Renderer entry; this entry's `name`, `label` and `outputs` stand in when the list can't be read. |
 | `live` | `false` | The helper runs [live sessions](#live-sessions): the Preview window draws with this renderer instead of Cycles, and the 3D view's Display menu lists it beside Storm. Every renderer a `discover` helper lists shares it. |
+| `ignores` | `[]` | Rows of the Render item your renderer doesn't use, which then grey out with "Not used by MoonRay". Only `"samples"` (**Maximum Quality**) for now, for a renderer with a sample setting of its own. The Render window then counts no samples either. |
 | `command` | | The kit's command that renders, instead of a helper. See [Render with a command](#render-with-a-command). |
 | `[[renderer.setting]]` | | The renderer's own [settings](#renderer-settings), one table each. A list from a `discover` helper replaces them. |
 | `helper` | required without `command` | The helper per platform, with the same keys and path rules as an importer's (`any` for a script with a `#!` line). |
@@ -199,6 +200,7 @@ and `OPERANDI_KIT_CACHE` set, and reads one JSON document from stdout:
 | `reason` | | Why it can't run here. |
 | `outputs` | `["combined"]` | As the manifest's `outputs`. Unknown names are left out. |
 | `settings` | `[]` | The renderer's own settings (below). |
+| `ignores` | the manifest's | As the manifest's `ignores`. |
 
 Each setting has a `key` (what the helper gets back), a `label` (shown
 in Title Case), a `type` (`bool`, `int`, `float` or `string`) and a
@@ -228,6 +230,32 @@ on the **Render** item.
 The snapshot sends the chosen renderer's changed values in
 `render.renderer_settings` ([ORS](ors.md#render)), by key. Read each as
 its declared type and ignore keys you don't know.
+
+### Hear when a setting changes
+
+A kit with a Python part that keeps a live picture can listen instead of
+asking again and again:
+
+```python
+def render_rows_changed(event):
+    keys = event["settings"].get("dot_render.dots", [])
+    if "renderer" in event["what"] or keys:
+        print("changed:", event["renderer"], keys)
+
+
+def start(kit):
+    operandi.on("render_settings_changed", render_rows_changed)
+```
+
+| In the event | |
+|---|---|
+| `renderer` | The renderer picked now. |
+| `what` | Any of `"renderer"` (another one was picked), `"settings"` (a kit renderer's own) and `"shared"` (any other row, such as the frame size). |
+| `settings` | The keys that changed, by renderer id. |
+
+Undo and redo tell it too. A drag is told once, when it ends. Read a value
+with `operandi.query("operandi.render.rendererSetting", key="size")`. A
+`scene_loaded` event means another scene, so read them all again.
 
 ### Lay out the settings
 
@@ -446,6 +474,7 @@ def draw(job, scene):
 | `outputs` | The output names asked for, `combined` first. |
 | `camera` | The view to render, in [the render snapshot's form](ors.md#camera). It is there even without a camera item. |
 | `settings` | Every setting you declared, by key, changed or not. |
+| `previews` | True when somebody watches: F9, or a region render. False for a **Render Range**, render passes and renders over MCP, where a kit can skip `partial()` and only write the final picture. |
 | `picture(name)` | Where to write that output; `combined` without a name. The [EXR rules](#helper-protocol-2) are a helper's: linear, full size, top row first. |
 | `scene_folder` | The [render snapshot](ors.md) on disk, or `None` with `snapshot = "none"`. |
 | `cancelled` | True once the person cancels or finishes early. Write what you have and call `done()`. |

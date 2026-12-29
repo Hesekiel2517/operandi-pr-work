@@ -90,3 +90,24 @@ fn the_render_row_is_named_after_the_kit_renderer() {
     assert_eq!(name(&a), "Render");
     kit_render::set_kit_renderers(Vec::new());
 }
+
+#[test]
+fn maximum_quality_greys_out_for_a_renderer_with_its_own_samples() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let (mut a, ctx) = panel();
+    a.properties_tab = SETTINGS_TAB.into();
+    let why = |a: &Operandi| crate::render_item_ui::samples_unused(&a.editor.scene.render);
+    let live = field_rects(&mut a, &ctx)["Maximum Quality"];
+    assert_eq!(why(&a), None);
+    let mut renderer = kit_render::renderer("fake.fast").unwrap();
+    renderer.ignores = vec!["samples".into()];
+    kit_render::set_kit_renderers(vec![renderer]);
+    assert_eq!(why(&a).as_deref(), Some("Not used by Fast"));
+    let grey = field_rects(&mut a, &ctx)["Maximum Quality"];
+    assert_eq!(live, grey, "rows never move (UIC-92)");
+    a.execute("operandi.render.renderer name:cycles");
+    assert_eq!(why(&a), None);
+    kit_render::set_kit_renderers(Vec::new());
+}

@@ -1502,6 +1502,7 @@ class RenderJob:
         self.outputs = list(render["outputs"])
         self.camera = d["camera"]
         self.settings = d["settings"]
+        self.previews = d["previews"]
         self.scene_folder = d["scene"]
         self.output_folder = d["output"]
         self.ended = False
@@ -1660,7 +1661,8 @@ _CHANGE_KINDS = (
     "history_changed", "item_added", "item_changed", "item_groups_changed",
     "item_removed", "layout_changed", "material_changed", "mode_changed",
     "node_selection_changed", "paint_changed", "playback",
-    "preferences_changed", "render_finished", "render_started",
+    "preferences_changed", "render_finished", "render_settings_changed",
+    "render_started",
     "scene_loaded", "scene_saved", "selection_changed", "settings_changed",
     "shader_selection_changed", "snapping_changed", "symmetry_changed",
     "time_changed", "tool_changed", "tool_values", "vertex_maps_changed",
@@ -1722,7 +1724,11 @@ def on(kind, fn, items=None, what=None, kit=None):
     playing. "scene_loaded" (opened, new, or another tab) and
     "scene_saved": path. "render_started": path. "render_finished": path,
     error (None when it worked) and seconds. "settings_changed": keys, of
-    this kit's own settings.
+    this kit's own settings. "render_settings_changed" (the Render item):
+    renderer, the one picked now; what, any of "renderer" (another was
+    picked), "settings" (a kit renderer's own) and "shared" (any other
+    row); and settings, the keys that changed by renderer id. Read a
+    value with query("operandi.render.rendererSetting", key=...).
     These carry nothing but the cause; ask the function named for what is
     there now: "action_center_changed" (action_center(); the mode, not the
     centre moving), "work_plane_changed", "symmetry_changed",
