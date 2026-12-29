@@ -365,8 +365,10 @@ impl crate::editor::Editor {
     }
 
     /// `Command::NewWeightMap` (VM-03): a weight map named `name` on every
-    /// active mesh, with no values or every point at `value`; it becomes
-    /// the selected map. A used name is numbered (VML-21). One undo step.
+    /// active mesh; it becomes the selected map. `value` goes on the
+    /// selection's points, or on every point with nothing selected; the
+    /// others have no value (new_map_points.rs). A used name is numbered (VML-21).
+    /// One undo step.
     pub(crate) fn new_weight_map(&mut self, name: String, value: Option<f64>) -> Result<()> {
         self.require_idle()?;
         let name = name.trim().to_owned();
@@ -381,14 +383,14 @@ impl crate::editor::Editor {
             return Err("Select a mesh to add a weight map to".into());
         }
         let name = self.free_map_name(&ids, crate::statistics::MapKind::Weight, &name);
+        let points = crate::new_map_points::new_map_points(&self.scene, &ids);
         let before = self.scene.clone();
-        for id in ids {
+        for (id, points) in points {
             let Some(item) = self.scene.item_mut(id) else {
                 continue;
             };
-            let n = item.mesh.vertices.len() as u32;
             let map: BTreeMap<u32, f64> = match value {
-                Some(v) => (0..n).map(|i| (i, v)).collect(),
+                Some(value) => points.into_iter().map(|v| (v, value)).collect(),
                 None => BTreeMap::new(),
             };
             item.mesh.attributes.point_weights.insert(name.clone(), map);

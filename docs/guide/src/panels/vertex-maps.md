@@ -54,9 +54,11 @@ keeps a current UV map.
 - **Pick several maps**: **Shift**-click or **Control**-click (**Cmd**-click
   on a Mac) more maps.
 - **Add a map**: click **New Map…**, choose a **Type**, type a **Name**
-  and click **OK**. A weight map can start with a value on every point
-  (**Init Value** and **Value**), and an RGB map with a color on every
-  point (**Init Value** and **Color**).
+  and click **OK**. With **Init Value** on, a weight map starts with a
+  **Value**, a color map with a **Color** and an absolute morph with each
+  point's position. They go on
+  [the selection](#start-a-map-from-the-selection), or on every point with
+  nothing selected.
 - **Change all of a weight map's values**: right-click it and open **Edit
   Values**. See [Edit weight map values](#edit-weight-map-values).
 - **Empty a map**: right-click it and choose **Clear**. Every value goes;
@@ -69,6 +71,24 @@ keeps a current UV map.
   right-click it and choose **Move Up** or **Move Down**. One **Undo**
   takes a move back. The order is saved with the scene and used when you
   export.
+
+### Start a map from the selection
+
+1. Select points, edges or polygons.
+2. Click **New Map…**, choose a weight, color or absolute morph map and
+   leave **Init Value** on.
+3. Click **OK**.
+
+The selected points, or the points of the selected edges or polygons,
+start with the value. The other points have no value at all, which isn't
+the same as 0. Only the current mode's selection counts.
+
+- With nothing selected, and in **Items** mode, every point gets the
+  value. In the point, edge and polygon modes, points that only hidden or
+  locked polygons use are left out.
+- With several meshes selected, a selection on any of them counts for all:
+  a mesh where nothing is selected gets the map without values.
+- Relative morphs and UV maps don't follow the selection.
 
 ## Tangent basis maps
 
@@ -164,8 +184,8 @@ map alone.
 A morph map is a second shape for the same mesh: a smile on a face, a
 door half open. A **relative** morph stores how far each point moves from
 the mesh's own shape, so it follows along when you edit the mesh. An
-**absolute** morph stores where each point is, and starts with every
-point where it is now.
+**absolute** morph stores where each point is, and starts with the
+selected points, or every point with nothing selected, where they are now.
 
 ### Shape a morph
 
@@ -275,9 +295,9 @@ A color map stores a color on each point. An **RGB** map holds red, green
 and blue; an **RGBA** map also holds alpha.
 
 1. Click **New Map…**, choose **RGB Map** or **RGBA Map**, name it and
-   click **OK**. The new map is picked. **Init Value** gives every point
-   the **Color** below it, light gray to start with; turn it off for an
-   empty map.
+   click **OK**. The new map is picked. **Init Value** gives the
+   selected points, or every point with nothing selected, the **Color**
+   below it, light gray to start with; turn it off for an empty map.
 2. To see it, choose **Vertex Map** from the 3D viewport's **Display**
    menu. The view shows the map you picked last, color or weight.
    Points with no color are black.

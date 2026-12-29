@@ -1561,7 +1561,7 @@ fn built_in_maps_and_scene(
                         .ok_or("value must be a number")?,
                 ),
             };
-            // A value fills every point; init alone fills with 0 (VM-03).
+            // Init alone starts at 0 (VM-03).
             let value = match (opt_bool(a, "init")?, value) {
                 (Some(false), _) => None,
                 (Some(true), v) => Some(v.unwrap_or(0.)),
