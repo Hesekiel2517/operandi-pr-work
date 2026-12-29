@@ -138,8 +138,9 @@ def compared_commits(old, new):
     return commits
 
 
-def landed_prs(old, new):
-    """Pull requests whose work arrived between two commits, oldest first."""
+def landed_prs(old, new, missed=()):
+    """Pull requests whose work arrived between two commits, oldest first,
+    plus the ones in `missed` (numbers an earlier post left out)."""
     try:
         commits = compared_commits(old, new)
     except urllib.error.HTTPError as e:
@@ -166,7 +167,7 @@ def landed_prs(old, new):
             pr = get(f"/repos/{REPO}/pulls/{m.group(1)}")
             if last_own_commit(pr) in shas or pr["head"]["sha"] in shas:
                 found[pr["number"]] = pr
-    for num in missed_prs():
+    for num in missed:
         if num not in found:
             found[num] = get(f"/repos/{REPO}/pulls/{num}")
     return sorted(found.values(), key=lambda p: p["number"])
@@ -188,7 +189,8 @@ def last_own_commit(pr):
 
 def missed_prs():
     """Pull requests an earlier post left out by mistake, listed one number
-    per line in discord-missed-prs.txt. The next post includes them; whoever
+    per line in discord-missed-prs.txt. The next test-build post includes them (not
+    the push posts, which say "Not in a test build yet"); whoever
     publishes empties the file once that post is out."""
     path = os.path.join(HERE, "discord-missed-prs.txt")
     if not os.path.exists(path):
@@ -299,7 +301,7 @@ def main(argv):
     if not old.strip("0") or not new or old == new:
         print("discord-updates: nothing new to compare; nothing posted")
         return
-    prs = landed_prs(old, new)
+    prs = landed_prs(old, new, missed_prs() if mode == "test-build" else ())
     items, issues = lines(prs, overrides(), names_pattern())
     if not items:
         print(f"discord-updates: {len(prs)} pull request(s), none for testers; nothing posted")
