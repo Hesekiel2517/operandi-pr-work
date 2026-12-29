@@ -278,6 +278,7 @@ fn renderer(tag: &str, script: &str) -> (KitRenderer, PathBuf, PathBuf) {
         label: "Test Renderer".into(),
         outputs: vec!["combined".into(), "depth".into(), "normal".into()],
         command: None,
+        ignores: Vec::new(),
         reads_snapshot: true,
         helper: Some(helper),
         timeout: Duration::from_secs(20),
@@ -286,6 +287,7 @@ fn renderer(tag: &str, script: &str) -> (KitRenderer, PathBuf, PathBuf) {
         env: Vec::new(),
         live: false,
         renderer_displacement: false,
+        buttons: Vec::new(),
     };
     (r, snapshot, output)
 }

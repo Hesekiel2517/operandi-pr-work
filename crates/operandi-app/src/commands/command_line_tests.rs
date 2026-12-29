@@ -545,7 +545,7 @@ fn acceptance_reset_and_lifecycle_shared_routes() {
         assert_eq!(a.command_active(), Some(6));
         assert!(a.editor.i2.selected.is_none());
         if phase > 0 {
-            let (_, ticket) = i2_route::capture(&mut a.editor, 2, true).unwrap();
+            let (_, ticket) = i2_route::begin_and_capture(&mut a.editor).unwrap();
             assert!(ticket.is_some(), "begin must acquire a stage ticket");
             assert_eq!(a.editor.i2.selected.as_ref().unwrap().cursor, 1);
             assert_eq!(

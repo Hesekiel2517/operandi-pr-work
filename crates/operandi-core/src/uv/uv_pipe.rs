@@ -826,8 +826,12 @@ impl crate::Editor {
                 let map = match name {
                     Some(n) if mesh.uv_maps.contains_key(&n) => n,
                     Some(n) => return Err(format!("The mesh has no UV map called {n}")),
-                    None => crate::uv_maps::current_map(mesh)
-                        .ok_or("The mesh has no UV map yet: UV Unwrap or New Map makes one")?,
+                    None if mesh.uv_maps.is_empty() => {
+                        return Err(
+                            "The mesh has no UV map yet: UV Unwrap or New Map makes one".into()
+                        );
+                    }
+                    None => crate::uv_maps::need_selected_map(mesh)?,
                 };
                 Some(map)
             }

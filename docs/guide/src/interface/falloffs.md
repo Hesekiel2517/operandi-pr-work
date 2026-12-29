@@ -54,6 +54,16 @@ depends on the type.
 | **Show Vertex**, **Show Edge** | Tints the mesh by strength |
 | **Draw in View** | Lets you drag a new one |
 
+## Drag more than once
+
+With a **Linear** or **Radial** falloff on, dragging a **Move**, **Rotate**,
+**Scale** or **Transform** handle again carries on from your last drag. Drag
+back by the same amount and the mesh is back where it started. You can change
+the falloff in between.
+
+To start fresh from the mesh as it is now, click in empty space, change the
+selection or drop the tool. **Undo** takes back one drag at a time.
+
 ## Start a falloff over
 
 Click **Falloff** and pick **Reset Falloff**. Its settings go back to their starting
@@ -74,6 +84,9 @@ From a script, use `Reset Falloff`, or `Reset Falloff 2` for the second one.
    right.
 2. Click the line to add a key, up to eight.
 3. Drag the keys. Right-click one to remove it.
+
+With **Move**, **Rotate**, **Scale** or **Transform** open, the last drag
+follows the graph while you edit it.
 
 From a script, use `operandi.falloff.setCurve` and `operandi.falloff.getCurve`. See
 [Commands](../reference/commands.md).

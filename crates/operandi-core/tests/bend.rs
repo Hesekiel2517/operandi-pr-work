@@ -243,9 +243,8 @@ fn axis_switching_turns_the_bend_and_keeps_centre_and_spine() {
     assert_eq!(after.turn_axis(glam::DMat3::IDENTITY), DVec3::X);
 }
 
-/// The ring's contract with the maths (BN-13): a positive Angle turns the
-/// spine's end the left-handed way about the ring's axis, i.e. toward
-/// spine × axis, so dragging the ring the way the end should go adds Angle.
+/// The sign of Angle: a positive one turns the spine's end the left-handed
+/// way about the ring's axis, i.e. toward spine × axis.
 #[test]
 fn positive_angle_turns_left_handed_about_the_ring_axis() {
     for axis in [0, 2] {

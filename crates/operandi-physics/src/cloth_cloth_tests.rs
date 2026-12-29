@@ -358,3 +358,114 @@ fn a_light_sheet_dropped_on_a_soft_ball_stays_on_it() {
         assert!(fastest(&s) < 5.0, "frame {f}: the sheet buzzes");
     }
 }
+
+/// A soft ball as the app makes one (Make Soft Body).
+fn app_ball(id: u64, at: [f32; 3], radius: f32) -> ClothDesc {
+    let (points, triangles) = ball(at, radius, 12);
+    let mut d = ClothDesc::new(ClothId(id), points, triangles);
+    d.mass_per_area = 1.0;
+    d.stretch_compliance = 0.001;
+    d.bend_compliance = 1.0;
+    d.shape_stiffness = 0.5;
+    d.thickness = 0.01;
+    d.friction = 0.3;
+    d.drag_normal = 0.2;
+    d.drag_tangent = 0.02;
+    d.damping = 0.1;
+    d.substeps = 20;
+    d.push_bodies = true;
+    d
+}
+
+/// Runs `balls` for `frames` and checks on each that every ball keeps at
+/// least half its volume (one inside out has none left) and none flies
+/// off faster than `most` m/s.
+fn stay_whole(balls: Vec<ClothDesc>, frames: i32, most: f32) -> Simulation {
+    let descs = balls.clone();
+    let mut balls = balls.into_iter();
+    let mut setup = scene(balls.next().expect("a ball"), frames);
+    setup.cloths.extend(balls);
+    let sim = run(setup, frames);
+    for f in 1..=frames {
+        for d in &descs {
+            let c = of(&sim, f, d.id.0);
+            let kept = volume(&c.positions, &d.triangles) / volume(&d.points, &d.triangles);
+            let fast = fastest(&c);
+            println!("frame {f}: ball {} keeps {kept:.2}, {fast:.1} m/s", d.id.0);
+            assert!(kept > 0.5, "frame {f}: ball {} crumpled: {kept}", d.id.0);
+            assert!(fast < most, "frame {f}: ball {} at {fast} m/s", d.id.0);
+        }
+    }
+    sim
+}
+
+/// Dropped from 1 m the upper ball comes in at 4.4 m/s. Both crumpled
+/// into each other at 20 m/s and more: points put back at the nearest
+/// triangle of a folded skin landed inside the other ball.
+#[test]
+fn a_soft_ball_dropped_on_another_bounces_off() {
+    let low = [0.0, 0.11, 0.0];
+    stay_whole(
+        vec![
+            app_ball(CLOTH + 40, low, 0.1),
+            app_ball(CLOTH + 41, [-0.05, 1.1, 0.0], 0.1),
+        ],
+        24,
+        8.0,
+    );
+}
+
+/// The same from 2 m and dead centre, where neither can roll away.
+#[test]
+fn a_soft_ball_dropped_from_high_on_the_middle_of_another_stays_whole() {
+    let low = [0.0, 0.11, 0.0];
+    stay_whole(
+        vec![
+            app_ball(CLOTH + 40, low, 0.1),
+            app_ball(CLOTH + 41, [0.0, 2.1, 0.0], 0.1),
+        ],
+        24,
+        10.0,
+    );
+}
+
+/// Five dropped at once in a heap, as in the app pass of PR 2496.
+#[test]
+fn five_soft_balls_dropped_in_a_heap_stay_whole() {
+    let at = [
+        [0.0, 0.11, 0.0],
+        [0.12, 0.35, 0.03],
+        [-0.1, 0.6, -0.05],
+        [0.05, 0.85, 0.1],
+        [-0.05, 1.1, 0.0],
+    ];
+    let balls = (at.iter().enumerate())
+        .map(|(k, a)| app_ball(CLOTH + 40 + k as u64, *a, 0.1))
+        .collect();
+    stay_whole(balls, 24, 8.0);
+}
+
+/// What a closed cloth holds from the start isn't put out of it: a small
+/// ball falls to the bottom of a big one and stays in there.
+#[test]
+fn a_ball_inside_a_closed_one_stays_inside() {
+    let frames = 24;
+    let sim = stay_whole(
+        vec![
+            app_ball(CLOTH + 40, [0.0, 0.31, 0.0], 0.3),
+            app_ball(CLOTH + 41, [0.0, 0.35, 0.0], 0.08),
+        ],
+        frames,
+        8.0,
+    );
+    let middle = |c: &ClothFrame| {
+        let n = c.positions.len() as f32;
+        [0, 1, 2].map(|a| c.positions.iter().map(|p| p[a]).sum::<f32>() / n)
+    };
+    for f in 1..=frames {
+        let (big, small) = (of(&sim, f, CLOTH + 40), of(&sim, f, CLOTH + 41));
+        let (b, s) = (middle(&big), middle(&small));
+        let off = (0..3).map(|a| (b[a] - s[a]).powi(2)).sum::<f32>().sqrt();
+        assert!(off < 0.26, "frame {f}: the small ball got out, {off} m off");
+    }
+}

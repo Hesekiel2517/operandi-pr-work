@@ -2,13 +2,17 @@
 //! renderer declares them (core `renderer_setting`): under the Renderer
 //! choice, and in tabs of their own for the settings that name one. A 3D
 //! view drawn by the renderer shows the same rows in Viewport Properties.
+use crate::file_chooser::{Choose, Purpose, panel_start};
 use crate::form::Unit;
-use crate::form::rows::{check_d, choice_d, number_keyed_d, section_keyed, text_d};
+use crate::form::rows::{
+    button_with_key, check_d, choice_d, number_keyed_d, section_keyed, text_d,
+};
 use crate::render_item_ui::TABS;
 use crate::unavailable::Gate;
 use crate::*;
+use operandi_core::command_record::quote_text;
 use operandi_core::kit_render::{
-    self, KitRenderer, RendererSetting, SettingKind, SettingSection, SettingValue,
+    self, KitRenderer, RendererButton, RendererSetting, SettingKind, SettingSection, SettingValue,
 };
 use operandi_core::render_settings::RenderSettings;
 use std::collections::BTreeSet;
@@ -68,12 +72,75 @@ pub(super) fn tab_rows(
     Some((renderer, sections))
 }
 
+/// A button pressed among the rows, run once the rows' own changes are in
+/// the scene.
+pub(super) enum Pressed {
+    /// Browse… under the file setting with this key.
+    Browse(String),
+    /// A button of the kit: its line.
+    Run(String),
+}
+
 impl Operandi {
+    /// Runs the button `pressed` among `renderer`'s rows.
+    pub(super) fn renderer_row_pressed(
+        &mut self,
+        renderer: &KitRenderer,
+        pressed: Option<Pressed>,
+    ) {
+        match pressed {
+            Some(Pressed::Run(line)) => self.execute(&line),
+            Some(Pressed::Browse(key)) => self.browse_renderer_setting(renderer, &key),
+            None => {}
+        }
+    }
+
+    /// Browse… under file setting `key`: a file panel that starts where the
+    /// path points.
+    fn browse_renderer_setting(&mut self, renderer: &KitRenderer, key: &str) {
+        let Some(setting) = renderer.setting(key) else {
+            return;
+        };
+        let render = &self.editor.scene.render;
+        let current = kit_render::setting_value(render, &renderer.id, setting).to_string();
+        let (folder, name) = panel_start(&current);
+        let request = Choose::KitFile {
+            folder,
+            name,
+            title: title_case(&setting.label),
+            extensions: setting.extensions.clone(),
+            save: false,
+            pick_folder: setting.folder,
+        };
+        let purpose = Purpose::RendererSettingFile(renderer.id.clone(), key.to_owned());
+        if !self.choose(request, purpose) {
+            self.status = format!("No file panel here: type the path into {}", setting.label);
+        }
+    }
+
+    /// The path chosen with Browse…, through the setting's command
+    /// (UIC-165). It isn't copied into the project: a colour config finds
+    /// the files beside it.
+    pub(crate) fn renderer_setting_file_chosen(
+        &mut self,
+        renderer: &str,
+        key: &str,
+        path: &std::path::Path,
+    ) {
+        let path = quote_text(&path.to_string_lossy());
+        self.execute(&format!(
+            "{} key:{} renderer:{renderer} value:{path}",
+            operandi_core::render_renderer::SETTING,
+            quote_text(key),
+        ));
+    }
+
     /// Viewport Properties edits this kit's scene values, even if the
     /// Render item has a different renderer selected for final pictures.
     pub(crate) fn live_renderer_rows(&mut self, ui: &mut Ui, renderer: KitRenderer) {
         let mut s = self.editor.scene.render.clone();
         let mut changed = None;
+        let mut pressed = None;
         ui.label("Shared by all views and renders using this renderer.");
         // One page: the tabs' sections one under the other, named after both.
         let mut sections = renderer.setting_sections(None);
@@ -85,12 +152,21 @@ impl Operandi {
                 section.name = Some(format!("{tab}: {name}"));
             }
         }
-        rows(self, ui, &mut s, &renderer, &sections, &mut |r| {
+        let mut note = |r: Response| {
             if r.changed() {
                 changed = Some(r);
             }
-        });
+        };
+        rows(
+            self,
+            ui,
+            &mut s,
+            (&renderer, &sections),
+            &mut pressed,
+            &mut note,
+        );
         self.commit_render_rows(ui, s, changed);
+        self.renderer_row_pressed(&renderer, pressed);
     }
 }
 
@@ -175,14 +251,14 @@ fn renderer_color_row(
 }
 
 /// `renderer`'s `sections`, each a foldable bar (UIC-105) with a row per
-/// setting. Values go into the scene through the same Render Settings
-/// undo step as every other row (RI-04).
+/// setting, then its buttons (UIC-116). Values go into the scene through
+/// the same Render Settings undo step as every other row (RI-04).
 pub(super) fn rows(
     app: &Operandi,
     ui: &mut Ui,
     s: &mut RenderSettings,
-    renderer: &KitRenderer,
-    sections: &[SettingSection],
+    (renderer, sections): (&KitRenderer, &[SettingSection]),
+    pressed: &mut Option<Pressed>,
     note: &mut impl FnMut(Response),
 ) {
     for section in sections {
@@ -193,7 +269,7 @@ pub(super) fn rows(
             .filter(|setting| !app.has_material_map(renderer, setting))
             .cloned()
             .collect();
-        if settings.is_empty() {
+        if settings.is_empty() && section.buttons.is_empty() {
             continue;
         }
         let tab = section.tab.as_deref();
@@ -215,12 +291,53 @@ pub(super) fn rows(
                         return true;
                     }
                     note(setting_row(ui, s, renderer, setting));
+                    // On the row right under its field (UIC-116).
+                    if setting.file && browse_button(ui, setting).clicked() {
+                        *pressed = Some(Pressed::Browse(setting.key.clone()));
+                    }
                     false
                 });
                 left = if colour.inner { &left[3..] } else { rest };
             }
+            for (i, button) in section.buttons.iter().enumerate() {
+                let line = app.with_items(&button.command);
+                if kit_button(app, ui, s, renderer, (i, button), &line).clicked() {
+                    *pressed = Some(Pressed::Run(line));
+                }
+            }
         });
     }
+}
+
+fn browse_button(ui: &mut Ui, setting: &RendererSetting) -> Response {
+    let what = if setting.folder { "folder" } else { "file" };
+    button_with_key(ui, &format!("browse:{}", setting.key), "Browse…").on_hover_text(format!(
+        "Pick the {what} for {}",
+        title_case(&setting.label)
+    ))
+}
+
+/// A button of the kit, the `i`-th of its section: grey while its line
+/// can't run or a setting rules it out.
+fn kit_button(
+    app: &Operandi,
+    ui: &mut Ui,
+    s: &RenderSettings,
+    renderer: &KitRenderer,
+    (i, button): (usize, &RendererButton),
+    line: &str,
+) -> Response {
+    let why = renderer.not_enabled(s, button.enabled_by.as_ref());
+    let why = why.or_else(|| match app.line_state(line) {
+        Some(state) => state.unavailable,
+        None => Some("This command isn't there now".into()),
+    });
+    let tip = button.hint.as_ref().unwrap_or(&button.command);
+    ui.gated_ui(why.as_deref(), |ui| {
+        button_with_key(ui, &format!("button:{i}:{}", button.label), &button.label)
+            .on_hover_text(tip)
+    })
+    .inner
 }
 
 /// One setting's row: a switch is a check box (UIC-50, UIC-115), a list of
@@ -249,11 +366,16 @@ fn setting_row(
     let response = ui
         .push_id((&renderer.id, &setting.key), |ui| {
             if !setting.choices.is_empty() {
-                let options: Vec<(SettingValue, &str)> = setting
+                let mut options: Vec<(SettingValue, &str)> = setting
                     .choices
                     .iter()
                     .map(|c| (c.value.clone(), c.label.as_str()))
                     .collect();
+                // The scene's value, which the kit doesn't offer (now).
+                let kept = format!("{current} (not in the list)");
+                if !setting.offers(&current) {
+                    options.push((current.clone(), &kept));
+                }
                 return choice_d(ui, &label, &mut value, &setting.default, &options, &tip);
             }
             match setting.kind {

@@ -1,8 +1,12 @@
-//! Tap or hold the Mini Properties key (Space on the factory map; the
-//! maintainer, 2026-12-25).
+//! Tap or hold Space (the maintainer, 2026-12-25; it stays on Space when
+//! Mini Properties moves to another key, 2026-12-29).
 //!
-//! - A tap shows or hides the floating Tool Properties panel (UIC-66), or
-//!   does what the Space Bar preference says (space_tap.rs). It acts when the key comes up: until then it may be a hold.
+//! - A tap runs what the Input Map has on Space: Mini Properties on the
+//!   factory map, or Select Next Mode (space_tap.rs). It acts when the key
+//!   comes up: until then it may be a hold.
+//! - Any other command on Space acts on the press and has no hold, so Drop
+//!   there keeps its own (drop_hold.rs). Mini Properties on another key
+//!   acts on the press too.
 //! - Holding the key for [`HOLD_SECONDS`] opens the Dynamic Toolbox beside
 //!   the pointer, with or without a tool on. Letting go closes it.
 //! - Clicking a tool in it starts the tool; the toolbox stays until the
@@ -18,6 +22,10 @@
 //!   press (as for the Drop key, drop_hold.rs).
 use crate::form_editor::dynamic::OPEN_LINE;
 use crate::input_devices::input;
+use crate::input_devices::key_dispatch::KeyPress;
+use crate::input_devices::keymap::KeyMap;
+use crate::input_devices::space_mode_keys::NEXT_MODE_ACTION;
+use crate::input_devices::space_tap::TapAction;
 use crate::panel_popover::{self, PopPanel};
 use crate::*;
 use std::time::Duration;
@@ -27,10 +35,12 @@ use std::time::Duration;
 /// taps.
 pub(crate) const HOLD_SECONDS: f64 = 0.2;
 
-/// The Mini Properties key while it is down.
+/// Space while it is down.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SpaceHold {
     key: Key,
+    /// What letting go runs if it was only a tap.
+    tap: TapAction,
     /// When it went down (egui's clock).
     pub(super) since: f64,
     /// It has been down long enough: letting go is no longer a tap.
@@ -41,48 +51,107 @@ pub(crate) struct SpaceHold {
     released: bool,
 }
 
+/// The chord the hold is on.
+const SPACE: &str = "Space";
+
+/// This frame's fresh press of `chord`, if any.
+fn pressed_chord(ctx: &Context, chord: &str) -> Option<(Modifiers, Key)> {
+    ctx.input(|i| {
+        i.events.iter().find_map(|event| match event {
+            Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                modifiers,
+                ..
+            } if input::matches_chord(chord, *key, *modifiers) => Some((*modifiers, *key)),
+            _ => None,
+        })
+    })
+}
+
 /// The toolbox the hold opens.
 fn toolbox() -> Option<PopPanel> {
     panel_popover::line_panel(OPEN_LINE)
 }
 
 impl Operandi {
-    /// The Mini Properties key's press, if this frame has one that no text
-    /// field or dialog owns. True when it took the key.
+    /// The press of Space or of the Mini Properties key, if this frame has
+    /// one that no text field or dialog owns. True when it took the key.
     pub(crate) fn space_hold_key(&mut self, ctx: &Context) -> bool {
-        let chord = self
+        let mini = self
             .bindings
             .get(mini_properties::ACTION)
             .cloned()
             .unwrap_or_default();
-        let hit = ctx.input(|i| {
-            i.events.iter().find_map(|event| match event {
-                Event::Key {
-                    key,
-                    pressed: true,
-                    repeat: false,
-                    modifiers,
-                    ..
-                } if input::matches_chord(&chord, *key, *modifiers) => Some((*modifiers, *key)),
-                _ => None,
-            })
-        });
-        let Some((modifiers, key)) = hit else {
-            return self.item_mode_key_drops(ctx);
-        };
-        if !ctx.input_mut(|i| i.consume_key(modifiers, key)) {
-            return false;
+        if let Some((modifiers, key)) = pressed_chord(ctx, &mini) {
+            ctx.input_mut(|i| i.consume_key(modifiers, key));
+            if input::same_chord(&mini, SPACE) {
+                self.space_pressed(ctx, key, TapAction::MiniProperties);
+            } else {
+                self.space_tapped(ctx, TapAction::MiniProperties);
+            }
+            return true;
         }
+        if self.item_mode_key_drops(ctx) {
+            return true;
+        }
+        let Some((modifiers, key)) = pressed_chord(ctx, SPACE) else {
+            return false;
+        };
+        let Some(tap) = self.space_tap_action(ctx, key, modifiers) else {
+            return false;
+        };
+        ctx.input_mut(|i| i.consume_key(modifiers, key));
+        self.space_pressed(ctx, key, tap);
+        true
+    }
+
+    /// What a tap of Space runs with Mini Properties on another key. None
+    /// when some other command has Space here: that one acts on the press.
+    fn space_tap_action(
+        &mut self,
+        ctx: &Context,
+        key: Key,
+        modifiers: Modifiers,
+    ) -> Option<TapAction> {
+        // Pies open outside the key map.
+        let pie = KeyMap::new(&self.bindings, &self.global_keys.extras)
+            .bindings
+            .iter()
+            .any(|b| pie_menu::is_pie(&b.command) && input::same_chord(&b.chord, SPACE));
+        if pie {
+            return None;
+        }
+        let press = KeyPress {
+            key,
+            modifiers,
+            digit: false,
+            location: None,
+        };
+        let scope = self.key_scope(ctx);
+        let commands = self.key_event_commands(&scope, press);
+        match commands.as_slice() {
+            [] => Some(TapAction::Nothing),
+            [command] if command == NEXT_MODE_ACTION => Some(TapAction::NextMode),
+            _ => None,
+        }
+    }
+
+    /// Space went down: a tap if it is up already (or holds are off), else
+    /// the start of a tap or a hold.
+    fn space_pressed(&mut self, ctx: &Context, key: Key, tap: TapAction) {
         // Pressed and let go within one slow frame is a tap too.
         let down = ctx.input(|i| i.key_down(key));
         if !down || !self.input_preferences.key_toggles {
-            self.space_tapped(ctx);
+            self.space_tapped(ctx, tap);
         } else if let Some(hold) = self.space_hold.as_mut().filter(|h| h.long) {
             // Down again while a press in the toolbox was finishing.
             hold.released = false;
         } else {
             self.space_hold = Some(SpaceHold {
                 key,
+                tap,
                 since: ctx.input(|i| i.time),
                 long: false,
                 props_shown: false,
@@ -90,7 +159,6 @@ impl Operandi {
             });
             ctx.request_repaint_after(Duration::from_secs_f64(HOLD_SECONDS));
         }
-        true
     }
 
     /// Before egui reads the frame's input: the held key's auto-repeats
@@ -123,7 +191,7 @@ impl Operandi {
             self.space_hold = None;
             // However late a slow frame reports it, nothing opened yet.
             if !left_window {
-                self.space_tapped(ctx);
+                self.space_tapped(ctx, hold.tap);
             }
             return;
         }

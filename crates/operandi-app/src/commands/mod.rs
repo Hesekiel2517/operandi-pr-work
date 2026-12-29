@@ -3,6 +3,8 @@
 //! `crate::<module>` paths still work.
 
 pub(crate) mod center_pivot_commands;
+#[cfg(test)]
+pub(crate) mod center_pivot_toolbox_tests;
 pub(crate) mod command;
 #[cfg(test)]
 pub(crate) mod command_contract_tests;

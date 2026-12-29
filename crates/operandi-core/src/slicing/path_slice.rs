@@ -1292,29 +1292,40 @@ impl PrimitiveSlice {
         }
         points
     }
+    /// How many clones there are each way, and the step between them.
+    fn clone_grid(&self) -> ((u32, u32), DVec2) {
+        let (hx, hy) = self.half_size();
+        let step = DVec2::new(
+            2. * hx.abs() + self.gap_x.max(0.),
+            2. * hy.abs() + self.gap_y.max(0.),
+        );
+        ((self.clone_x.clamp(1, 64), self.clone_y.clamp(1, 64)), step)
+    }
+    /// How far the first clone sits before the shape's place (Center).
+    pub(crate) fn clone_shift(&self) -> DVec2 {
+        if !self.center_clones {
+            return DVec2::ZERO;
+        }
+        let ((nx, ny), step) = self.clone_grid();
+        DVec2::new((nx - 1) as f64, (ny - 1) as f64) * step / 2.
+    }
+    /// Heading tilts about local X, then Pitch about local Y, then Bank
+    /// turns about the axis, all right-handed (PS-42; Heading and Pitch
+    /// signs provisional).
+    pub(crate) fn rotation(&self, place: &ShapePlace) -> glam::DQuat {
+        glam::DQuat::from_axis_angle(place.normal, self.bank.to_radians())
+            * glam::DQuat::from_axis_angle(place.y_axis(), self.pitch.to_radians())
+            * glam::DQuat::from_axis_angle(place.x_axis, self.heading.to_radians())
+    }
     /// Every outline to cut (one per clone), in world space.
     pub fn paths(&self) -> Vec<CutPath> {
         let Some(place) = self.place else {
             return Vec::new();
         };
         let outline = self.outline_2d();
-        let (hx, hy) = self.half_size();
-        let (nx, ny) = (self.clone_x.clamp(1, 64), self.clone_y.clamp(1, 64));
-        let step = DVec2::new(
-            2. * hx.abs() + self.gap_x.max(0.),
-            2. * hy.abs() + self.gap_y.max(0.),
-        );
-        let shift = if self.center_clones {
-            DVec2::new((nx - 1) as f64, (ny - 1) as f64) * step / 2.
-        } else {
-            DVec2::ZERO
-        };
-        // Heading tilts about local X, then Pitch about local Y, then Bank
-        // turns about the axis, all right-handed (PS-42; Heading and Pitch
-        // signs provisional).
-        let rotation = glam::DQuat::from_axis_angle(place.normal, self.bank.to_radians())
-            * glam::DQuat::from_axis_angle(place.y_axis(), self.pitch.to_radians())
-            * glam::DQuat::from_axis_angle(place.x_axis, self.heading.to_radians());
+        let ((nx, ny), step) = self.clone_grid();
+        let shift = self.clone_shift();
+        let rotation = self.rotation(&place);
         let (x, y) = (place.x_axis, place.y_axis());
         let mut out = Vec::new();
         for j in 0..ny {
