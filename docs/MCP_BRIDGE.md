@@ -68,7 +68,8 @@ target/debug/operandi-mcp --kits [DATA_FOLDER]
   Kit Manager. Their commands, Mesh Stack steps, channel drivers, timers,
   `start` and `stop` run. Tools, widgets and item drawings need the window.
 - From kits of API 1 to 3 it takes commands made of command lines, importers,
-  item kinds and materials. `[python]` parts and renderers aren't started.
+  item kinds, materials and renderers. A `[python]` part starts only if its
+  kit has a renderer that runs a `command`, which `render` then uses.
 - What kits print, and why one didn't start, goes to stderr.
 - It is off unless asked for, so a recipe gives the same result on every
   machine. Nothing in the session can approve a kit.

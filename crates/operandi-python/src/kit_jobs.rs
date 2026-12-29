@@ -121,6 +121,14 @@ pub fn next() -> Option<KitJob> {
     with_jobs(|jobs| jobs.pop_front())
 }
 
+/// The next job of `kit`; the others stay in their places.
+pub fn next_of(kit: &str) -> Option<KitJob> {
+    with_jobs(|jobs| {
+        let at = jobs.iter().position(|j| j.kit == kit)?;
+        jobs.remove(at)
+    })
+}
+
 /// Whether a job waits.
 pub fn waiting() -> bool {
     waiting_count() > 0
