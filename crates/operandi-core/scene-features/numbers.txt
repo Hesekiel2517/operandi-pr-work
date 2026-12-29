@@ -38,3 +38,10 @@
 238 ride_on_cloths
 239 strand_cloths
 240 strand_tubes
+241 body_damping
+242 body_gravity_scale
+243 body_temperature
+244 embedded_point_cache
+245 material_melting
+246 point_stream
+247 shot_actions
