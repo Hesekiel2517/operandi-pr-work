@@ -33,6 +33,37 @@ impl Operandi {
         true
     }
 
+    /// A right-click that didn't drag: Shift fills between, a mouse region
+    /// selects, anything else opens the selection menu.
+    pub(super) fn still_right_click(&mut self, p: Pos2, r: Rect, mods: Modifiers) {
+        if !self.fill_between_click(p, r, mods) && !self.mouse_region_click(p, r) {
+            self.selection_context_requested = true;
+        }
+    }
+
+    /// Shift + right-click without a drag, in Vertices, Edges and Polygons
+    /// mode (#2822, SRB-01): adds the element under the pointer and
+    /// everything between it and the last pick. Over empty space it does
+    /// nothing, and no menu opens (SRB-06). False when the click isn't one
+    /// of these: other keys, Items mode (SRB-07), or a tool that is on,
+    /// where this click isn't measured.
+    fn fill_between_click(&mut self, p: Pos2, r: Rect, mods: Modifiers) -> bool {
+        let shift_only = mods.shift && !(mods.ctrl || mods.alt || mods.command || mods.mac_cmd);
+        let mode = self.editor.scene.selection.mode;
+        if !shift_only || mode.is_item_selection() || self.tool_on_in_3d() {
+            return false;
+        }
+        // An Instancer's copy in front hides the element behind it.
+        if self.pick_replica_copy(p, r).is_none()
+            && let Some(&(item, hit)) = self.click_hits(p, r).first()
+            && hit != Component::Item
+            && self.run_ok(Command::SelectBetweenClick { item, hit })
+        {
+            self.selection_status();
+        }
+        true
+    }
+
     /// Runs `work`, whose commands make one undo step: a single click that
     /// switches the mode and selects is taken back by a single Undo.
     pub(crate) fn as_one_step(&mut self, work: impl FnOnce(&mut Self)) {
@@ -145,7 +176,7 @@ impl Operandi {
             return None;
         }
         // Taken, not peeked: after a double-click, a third press starts over.
-        let (first_time, first_pos) = self.last_component_press.take()?;
+        let (first_time, first_pos, _) = self.last_component_press.take()?;
         if mods.ctrl
             || mods.alt
             || mods.command
@@ -194,7 +225,7 @@ impl Operandi {
         delay: f64,
     ) -> Option<input::GestureKind> {
         // Taken, not peeked: after a double-click, a third press starts over.
-        let (first_time, first_pos) = self.last_component_press.take()?;
+        let (first_time, first_pos, _) = self.last_component_press.take()?;
         if self.editor.scene.selection.mode != Mode::Edge
             || mods.ctrl
             || mods.alt

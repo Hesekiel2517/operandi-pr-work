@@ -1,6 +1,7 @@
 //! Strand Tubes as a Mesh Stack op (`strand.tubes`): a thin tube round
 //! each polyline, as thick as its "widths", with UVs root to tip.
 use crate::mesh_stack_tools::{add, cube, ok, with_base};
+use operandi_core::CurveKind;
 use serde_json::json;
 
 fn tubed(grow: serde_json::Value, tubes: serde_json::Value) -> operandi_core::Mesh {
@@ -70,4 +71,63 @@ fn a_mesh_without_lines_passes_through() {
     let (mut e, id) = with_base(cube());
     add(&mut e, id, "strand.tubes", json!({}));
     assert_eq!(ok(&e, id), cube());
+}
+
+/// `points` as one line element, tubed with four sides, 10 mm thick.
+fn tubed_line(points: &[[f64; 3]], closed: bool, curve: CurveKind) -> operandi_core::Mesh {
+    let mut mesh = operandi_core::Mesh {
+        vertices: points.iter().map(|p| glam::DVec3::from(*p)).collect(),
+        ..Default::default()
+    };
+    mesh.faces.push(operandi_core::Face {
+        vertices: (0..points.len() as u32).collect(),
+        uv: None,
+        material: Default::default(),
+        smooth: false,
+        part: None,
+        material_label: None,
+    });
+    let line = operandi_core::PolygonRepresentation::Polyline { closed, curve };
+    mesh.attributes.representations.push(line);
+    let (mut e, id) = with_base(mesh);
+    add(
+        &mut e,
+        id,
+        "strand.tubes",
+        json!({ "sides": 4, "width": 0.01 }),
+    );
+    ok(&e, id)
+}
+
+const SQUARE: [[f64; 3]; 4] = [[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.]];
+
+#[test]
+fn a_closed_lines_tube_has_no_gap() {
+    let m = tubed_line(&SQUARE, true, CurveKind::Line);
+    assert_eq!(m.vertices.len(), 4 * 4);
+    assert_eq!(m.faces.len(), 4 * 4, "a span back to the first point");
+    // Every edge has a polygon on both sides.
+    let mut sides = std::collections::BTreeMap::new();
+    for f in &m.faces {
+        let v = &f.vertices;
+        for k in 0..v.len() {
+            let (a, b) = (v[k], v[(k + 1) % v.len()]);
+            *sides.entry((a.min(b), a.max(b))).or_insert(0) += 1;
+        }
+    }
+    assert!(sides.values().all(|n| *n == 2), "no open edge");
+    let open = tubed_line(&SQUARE, false, CurveKind::Line);
+    assert_eq!(open.faces.len(), 3 * 4, "an open line stays open");
+}
+
+#[test]
+fn a_curves_tube_follows_the_curve_not_its_control_points() {
+    // One Bezier span: its control points are 1 m up, the curve 0.75 m.
+    let bezier = [[0., 0., 0.], [0., 1., 0.], [1., 1., 0.], [1., 0., 0.]];
+    let m = tubed_line(&bezier, false, CurveKind::Bezier);
+    let top = m.vertices.iter().map(|p| p.y).fold(0.0, f64::max);
+    assert!((top - 0.755).abs() < 2e-3, "the tube tops out at {top}");
+    // A closed two-point Bezier draws nothing.
+    let none = tubed_line(&bezier[..2], true, CurveKind::Bezier);
+    assert!(none.faces.iter().all(|f| f.vertices.len() == 4));
 }

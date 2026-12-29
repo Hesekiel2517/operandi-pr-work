@@ -828,8 +828,10 @@ operandi_state! {
     upper_frame: panel_registry::PanelGroup = Self::upper_sidebar_tabs(),
     /// Shading tab state: selected rows, expanded rows, drags (not saved).
     shading: shading_panel::ShadingPanel,
-    /// The Properties panel's chosen category tab, and its tab rects (tests).
+    /// The Properties panel's last picked category tab, every picked one
+    /// (property_pages.rs), and its tab rects (tests).
     properties_tab: String,
+    property_pages: crate::window_layout::property_pages::PropertyPages,
     properties_tab_rects: Vec<Rect>,
     lower_frame: panel_registry::PanelGroup = Self::lower_sidebar_tabs(),
     scene_rect: Rect = Rect::NOTHING,
@@ -1326,9 +1328,9 @@ operandi_state! {
     menu_not_applicable: std::collections::BTreeMap<&'static str, String>,
     /// A Command-press waiting for its release to open the modeling menu.
     modeling_menu_pressed: bool,
-    /// Edge mode: time and place of the last ordinary select press, so the
-    /// next one can make it a double-click (Select Loop).
-    last_component_press: Option<(f64, Pos2)>,
+    /// Component modes: time, place and keys of the last ordinary select
+    /// press, so the next one can make it a double-click (Select Loop or Connected).
+    last_component_press: Option<(f64, Pos2, Modifiers)>,
     /// Item mode: time and place of the last press, so the next one can
     /// make it a double-click on an Instancer copy (Pick Copies).
     last_copy_press: Option<(f64, Pos2)>,

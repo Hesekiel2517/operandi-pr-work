@@ -208,7 +208,7 @@ fn cross(a: DVec2, b: DVec2) -> f64 {
 }
 
 /// Even-odd point-in-polygon test in the flat view.
-fn inside_polygon(p: DVec2, ring: &[DVec2]) -> bool {
+pub(crate) fn inside_polygon(p: DVec2, ring: &[DVec2]) -> bool {
     let n = ring.len();
     let mut inside = false;
     for i in 0..n {

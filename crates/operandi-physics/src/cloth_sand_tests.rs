@@ -8,7 +8,7 @@ const FRAMES: i32 = 48;
 
 /// A membrane `y` up across the whole slab domain, held all round, 31 × 7
 /// points, solved with `solver`.
-fn hammock(y: f32, solver: ClothSolver) -> ClothDesc {
+pub(crate) fn hammock(y: f32, solver: ClothSolver) -> ClothDesc {
     let (nx, nz) = (31usize, 7usize);
     let (lo, hi) = ([-1.05, -0.3], [1.05, 0.3]);
     let at: Vec<Vec3> = (0..nz)
@@ -318,7 +318,7 @@ fn a_sheet_dropped_on_resting_sand_lands_on_it() {
     let frames = 72;
     let mut sheet = loose_sheet(13, 0.3, 0.45);
     sheet.pinned.clear();
-    let setup = sandy([-0.6, 0.0, -0.25], [0.6, 0.2, 0.25], sheet, frames);
+    let setup = sandy([-0.6, 0.0, -0.15], [0.6, 0.2, 0.15], sheet, frames);
     let sim = run(setup, frames);
     let middle = |f: i32| cloth(&sim, f).positions[84][1];
     let top = |f: i32| {
@@ -355,7 +355,7 @@ fn an_app_sheet_dropped_on_resting_sand_lands_on_it() {
     sheet.stretch_compliance = 0.0;
     sheet.bend_compliance = 0.01;
     sheet.drag_normal = 0.2;
-    let setup = sandy([-0.6, 0.0, -0.25], [0.6, 0.2, 0.25], sheet, frames);
+    let setup = sandy([-0.6, 0.0, -0.15], [0.6, 0.2, 0.15], sheet, frames);
     let sim = run(setup, frames);
     for f in [12, 16, 20, 24, 30, frames] {
         let (middle, sheet) = (cloth(&sim, f).positions[84][1], cloth(&sim, f));
@@ -414,7 +414,7 @@ fn a_light_ribbon_dropped_on_resting_sand_comes_to_rest() {
     let frames = 48;
     let mut strip = ribbon(9, (0.8, 0.1), 0.3);
     strip.mass_per_area = 0.02;
-    let setup = sandy([-0.6, 0.0, -0.25], [0.6, 0.2, 0.25], strip, frames);
+    let setup = sandy([-0.6, 0.0, -0.15], [0.6, 0.2, 0.15], strip, frames);
     let sim = run(setup, frames);
     for f in [12, 24, 36, frames] {
         let strip = cloth(&sim, f);
