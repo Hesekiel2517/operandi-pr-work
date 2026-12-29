@@ -414,7 +414,7 @@ impl Editor {
         if element_counts(&mesh) != s.counts {
             return Ok(None);
         }
-        let mut picked: Vec<u32> = match (element, self.scene.selection.mode) {
+        let picked: Vec<u32> = match (element, self.scene.selection.mode) {
             (SelElement::Polygon, Mode::Polygon) => s.faces.to_vec(),
             (SelElement::Point, Mode::Vertex) => s.vertices.to_vec(),
             (SelElement::Edge, Mode::Edge) => {
@@ -433,8 +433,7 @@ impl Editor {
         if ops_below(stack, s.level) != Some(at) {
             return Err(OTHER_LEVEL_NOTE);
         }
-        picked.sort_unstable();
-        picked.dedup();
+        let picked = crate::mesh_stack::each_once(picked);
         Ok(Some((picked, element.count(&mesh) as u32)))
     }
 }

@@ -1590,6 +1590,35 @@ impl SelOp {
     }
 }
 
+/// `picked` (the polygons `rows` picked) in the order the Select by Index
+/// rows name them, then the rest by number (BMO-06).
+pub(crate) fn in_pick_order(rows: &[SelOp], picked: Vec<u32>) -> Vec<u32> {
+    fn take(rows: &[SelOp], left: &mut std::collections::BTreeSet<u32>, out: &mut Vec<u32>) {
+        for row in rows.iter().filter(|r| r.counts() && !r.invert) {
+            match &row.kind {
+                SelKind::Group { resolved, .. } => take(resolved, left, out),
+                SelKind::Index { index, .. }
+                    if row.convert.is_none_or(|c| c == SelElement::Polygon) =>
+                {
+                    let named = crate::mesh_stack::SelectByIndex::parse_in_order(index);
+                    out.extend(
+                        named
+                            .unwrap_or_default()
+                            .into_iter()
+                            .filter(|n| left.remove(n)),
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut left = picked.into_iter().collect();
+    let mut out = Vec::new();
+    take(rows, &mut left, &mut out);
+    out.extend(left);
+    out
+}
+
 /// A Select by Index row without its numbers at or past `count`, when it
 /// has any (MSS-44); `None` for every other row.
 fn within_count(s: &SelOp, count: usize) -> Option<SelOp> {
