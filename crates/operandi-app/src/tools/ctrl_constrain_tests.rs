@@ -1151,6 +1151,38 @@ fn fsd_editing_the_falloff_keeps_the_total() {
 }
 
 #[test]
+fn fsd_editing_the_curve_graph_keeps_the_total() {
+    use crate::window_layout::falloff_curve_ui::Edit;
+    use operandi_core::deformers::falloff_curve::FalloffCurve;
+    let mut rig = Rig::with_linear_falloff();
+    let start = rig.points();
+    rig.drag_up_handle(UP);
+    let total = rig.held();
+    for middle in [0.8, 0.3] {
+        let ctx = rig.ctx.clone();
+        let curve = FalloffCurve::new(&[[0., 1.], [0.5, middle], [1., 0.]]).unwrap();
+        rig.a.edit_tool_falloff_curve(&ctx, 0, Edit::Click(curve));
+        rig.frame(vec![]);
+        rig.assert_one_total(Tool::Move, &total, "the graph edit is live");
+    }
+    let saved = rig.a.editor.scene.tool_curve_stack.clone();
+    assert!(saved.is_some());
+    rig.drag_up_handle(HALF_BACK);
+    assert_eq!(
+        rig.a.editor.scene.tool_curve_stack, saved,
+        "newest curve saved"
+    );
+    rig.assert_one_total(Tool::Move, &rig.held(), "half back");
+    rig.a.run(Command::Undo);
+    assert_eq!(rig.a.editor.scene.tool_curve_stack, saved, "after Undo");
+    rig.assert_one_total(Tool::Move, &total, "Undo");
+    rig.a.run(Command::Redo);
+    rig.drag_up_handle(HALF_BACK);
+    rig.assert_points(&start, "back");
+    assert_eq!(rig.a.editor.scene.tool_curve_stack, saved, "still saved");
+}
+
+#[test]
 fn fsd_what_ends_the_total() {
     type End = fn(&mut Rig);
     let ends: [(&str, End); 5] = [

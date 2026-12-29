@@ -87,6 +87,11 @@ impl TransformStep {
     fn resume(&self, live: &Live) -> Live {
         let mut next = live.clone();
         next.base = self.base.clone();
+        // The saved falloff curves are not the drag's work: an edit since
+        // then stays.
+        next.base
+            .tool_curve_stack
+            .clone_from(&live.base.tool_curve_stack);
         next.params = self.params.clone();
         // Element Move's options are the next grab's; the element taken up
         // again keeps the weights of its own (`tweak_plan`).
