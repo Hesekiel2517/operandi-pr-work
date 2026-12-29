@@ -871,3 +871,88 @@ fn a_rotation_keeps_the_wire_on_storms_picture() {
     drop(a);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A view can use a different kit from the Render item. Follow a real
+/// click all the way to the helper's snapshot without switching F9.
+#[cfg(unix)]
+#[test]
+fn o_edits_the_live_renderers_settings_and_leaves_the_final_renderer_alone() {
+    use crate::tests::{key, pointer};
+    use egui::{Event, Key, Modifiers};
+    use operandi_core::kit_render::SettingValue;
+
+    let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = folder("view-options");
+    let mut kit = storm(&dir, "#!/bin/sh\ncat > commands.log\n");
+    kit.settings = serde_json::from_str(
+        r#"[{"key":"soft","type":"bool","label":"Soft shadows","default":false}]"#,
+    )
+    .unwrap();
+    let table = vec![kit];
+    let (mut a, ctx) = app();
+    let view = a.active_view;
+    let before = a.editor.scene.render.clone();
+    kit_render::set_kit_renderers(table.clone());
+    assert!(a.set_live_renderer(&table[0].id));
+    let frame = |a: &mut Operandi, events| {
+        kit_render::set_kit_renderers(table.clone());
+        draw(a, &ctx, Vec2::new(1440., 900.), events)
+    };
+    frame(&mut a, vec![]);
+    let over = a.corner.areas[&view].center();
+    frame(&mut a, vec![Event::PointerMoved(over), key(Key::O)]);
+    frame(&mut a, vec![]);
+    crate::ui_inventory::take_rects();
+    frame(&mut a, vec![]);
+    let rows = &a.corner.properties.rows;
+    assert!(rows.contains_key("tab Storm Options"), "{rows:?}");
+    assert!(rows.contains_key("tab Lux Options"));
+    assert_eq!(
+        rows.contains_key("tab Cycles Options"),
+        operandi_cycles::available()
+    );
+    assert!(!a.cycles_options_open());
+    assert_eq!(a.editor.scene.render, before);
+    let fields = crate::ui_inventory::take_rects();
+    let at = fields["Soft Shadows"].center();
+    let steps = a.editor.history.undo.len();
+    frame(&mut a, vec![Event::PointerMoved(at)]);
+    frame(&mut a, vec![pointer(at, true, Modifiers::NONE)]);
+    frame(&mut a, vec![pointer(at, false, Modifiers::NONE)]);
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    let edited = &a.editor.scene.render;
+    assert_eq!(edited.renderer, before.renderer);
+    assert_eq!(
+        edited.renderer_settings[&table[0].id]["soft"],
+        SettingValue::Bool(true)
+    );
+    frames_until(&mut a, &ctx, &table, "live setting", |_| {
+        helper_saw_soft_shadows(&dir)
+    });
+    a.run(operandi_core::Command::Undo);
+    assert_eq!(a.editor.scene.render, before);
+    a.stop_live_renderer();
+    frame(&mut a, vec![]);
+    assert!(!a.corner.properties.rows.contains_key("tab Storm Options"));
+    assert!(a.corner.properties.rows.contains_key("tab Lux Options"));
+    kit_render::set_kit_renderers(Vec::new());
+}
+
+#[cfg(unix)]
+fn helper_saw_soft_shadows(dir: &Path) -> bool {
+    use serde_json::Value;
+    let commands = std::fs::read_to_string(dir.join("commands.log")).unwrap_or_default();
+    commands.lines().any(|line| {
+        let Ok(cmd) = serde_json::from_str::<Value>(line) else {
+            return false;
+        };
+        let Some(path) = cmd["snapshot"].as_str() else {
+            return false;
+        };
+        let Ok(data) = std::fs::read(Path::new(path).join("scene.json")) else {
+            return false;
+        };
+        let scene: Value = serde_json::from_slice(&data).unwrap();
+        scene["render"]["renderer_settings"]["soft"] == true
+    })
+}

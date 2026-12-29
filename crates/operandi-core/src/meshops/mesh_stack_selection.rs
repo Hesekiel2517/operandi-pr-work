@@ -296,6 +296,7 @@ impl Editor {
         let (item, level, mesh) = self.stack_view()?;
         let aimed = match cmd {
             Command::Select { item: i, .. }
+            | Command::SelectBetweenClick { item: i, .. }
             | Command::SelectionFill { item: i, .. }
             | Command::SelectEdgeLoop { item: i, .. }
             | Command::SelectConnectedPolygons { item: i, .. } => *i == item,

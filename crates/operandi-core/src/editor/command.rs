@@ -814,6 +814,12 @@ pub enum Command {
         item: u64,
         face: u32,
     },
+    /// Shift + right-click on a point, edge or polygon: add it, and
+    /// everything between it and the last pick (select_between_click.rs).
+    SelectBetweenClick {
+        item: u64,
+        hit: crate::Component,
+    },
     /// Edge-mode double-click: select edge `a`-`b` of `item` and its edge
     /// loop; `add` (Shift) adds the loop to the existing edge selection.
     SelectEdgeLoop {

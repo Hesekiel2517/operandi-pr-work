@@ -10,6 +10,7 @@ pub(crate) mod bridge_runs;
 pub mod chamfer;
 pub mod diagonal_redirect;
 pub mod edge_bevel;
+mod edge_bevel_corner_surface;
 pub(crate) mod edge_bevel_junctions;
 pub(crate) mod edge_chamfer_mitering;
 pub(crate) mod edge_chamfer_profile;

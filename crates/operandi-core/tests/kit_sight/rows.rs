@@ -263,6 +263,17 @@ const SIGHT: &[Sight] = &[
         anchor: ("crates/operandi-app/src/commands/window_query.rs", "operandi.layout.query"),
     },
     Sight {
+        state: "Properties' picked tabs",
+        read: "",
+        hear: &[],
+        change: "",
+        gap: "The window owns the picked tabs, like the panel's layout.",
+        anchor: (
+            "crates/operandi-app/src/window_layout/property_pages.rs",
+            "pub(crate) struct PropertyPages",
+        ),
+    },
+    Sight {
         state: "Preferences",
         read: "pref()",
         hear: &["preferences_changed"],
