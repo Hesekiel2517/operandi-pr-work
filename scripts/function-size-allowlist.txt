@@ -98,8 +98,6 @@
 222 crates/operandi-core/src/selections/selection_polygon_loop.rs polygon_loops
 157 crates/operandi-core/src/slicing/boolean.rs preflight
 181 crates/operandi-core/src/slicing/drill.rs cut_polygon
-167 crates/operandi-core/src/slicing/drill.rs drill_mesh
-210 crates/operandi-core/src/slicing/drill.rs drill_pieces
 239 crates/operandi-core/src/slicing/path_slice.rs path_cut
 163 crates/operandi-core/src/slicing/slice.rs edge_slice_geometry
 194 crates/operandi-core/src/uv/uv_charts.rs charts
