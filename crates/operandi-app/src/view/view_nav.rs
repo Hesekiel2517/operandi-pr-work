@@ -287,7 +287,7 @@ impl Operandi {
         };
         let scale = (rect.width() / r.width()).max(rect.height() / r.height()) as f64;
         self.camera.target = centre;
-        self.camera.distance = (self.camera.distance * scale).clamp(0.03, 1e7);
+        self.camera.distance = zoomed_distance(self.camera.distance, scale);
     }
 
     /// Advance a turning view; any click or Esc stops it [OP].
