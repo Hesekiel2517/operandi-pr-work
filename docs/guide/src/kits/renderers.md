@@ -217,6 +217,30 @@ The snapshot sends the chosen renderer's changed values in
 `render.renderer_settings` ([ORS](ors.md#render)), by key. Read each as
 its declared type and ignore keys you don't know.
 
+### Show a tint as one colour field
+
+For a linear RGB colour between 0 and 1, list three consecutive `float`
+settings in red, green, blue order. On the red setting, add a `color` hint
+with the field label and the other two keys.
+
+```json
+[
+  {"key":"tint_r", "label":"Red", "type":"float", "default":1.0,
+   "color":{"label":"Tint", "green":"tint_g", "blue":"tint_b"}},
+  {"key":"tint_g", "label":"Green", "type":"float", "default":1.0},
+  {"key":"tint_b", "label":"Blue", "type":"float", "default":1.0}
+]
+```
+
+Click the swatch to pick a colour, or drag a number to adjust a component.
+**Reset to Default** restores all three defaults. The picker uses the normal
+colour display preferences. Commands, saved scenes and render snapshots
+still use the three separate linear values.
+
+Older versions show the number fields. You also see the separate fields
+if the hint is incomplete, the next two keys do not match, or any current
+value or default lies outside 0–1. Opening the panel leaves the values alone.
+
 ### Textures stay cheap
 
 Textures are where outside renderers lose time, so the hand-off is built
