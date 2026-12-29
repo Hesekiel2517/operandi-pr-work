@@ -55,7 +55,8 @@ editor uses yet, which fails the build once it is no longer needed.
   `group_moves` (a selected box drags the selection; Shift and Cmd+Shift
   drag chains, reported as `MovedWith` before the dragged box's
   `MoveEnded`) and `middle_cuts`. Only the rig Schematic opts in so far.
-- `lift.rs` (NG-76b): the boxes last dragged are drawn and hit above the
+- `lift.rs` (NG-76b, NG-76c): the boxes last dragged, or the selected
+  ones, are drawn and hit above the
   others, with their wires, until the next drag; display only.
 - `dots.rs` (node graph 1.5, #1387): where a box's port dots sit.
   Expanded boxes keep their rows; a `Display::Compact` box gets one dot

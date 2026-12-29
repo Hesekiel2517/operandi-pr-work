@@ -26,6 +26,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::{PhysicsError, Result};
+use crate::mpm_melt::MpmMelting;
 use crate::rest::RestLayers;
 use crate::setup::Vec3;
 use crate::smoke::GROW_REACH;
@@ -221,6 +222,11 @@ pub struct MpmDesc {
     /// start at their defaults.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub values: Vec<(String, f32)>,
+    /// A solid that melts when hot and sets when it cools
+    /// (`mpm_melt.rs`); MLS only. The points' start temperature is their
+    /// `temperature` value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub melting: Option<MpmMelting>,
 }
 
 /// How a material body's substeps are solved.
@@ -298,6 +304,7 @@ impl MpmDesc {
             rest: None,
             solver: MpmSolver::Mls,
             values: Vec::new(),
+            melting: None,
         }
     }
 
@@ -427,6 +434,15 @@ pub(crate) fn validate_mpm(m: &MpmDesc) -> Result<()> {
     crate::values::validate_given(&m.values, &format!("material body {id}"))?;
     if let Some(rest) = &m.rest {
         rest.validate(&format!("material body {id}"))?;
+    }
+    if let Some(melting) = &m.melting {
+        melting.validate().or_else(|why| bad(id, why))?;
+        if matches!(m.material, MpmMaterial::Liquid { .. }) {
+            return bad(id, "a liquid can't melt; melting is for solid materials");
+        }
+        if m.solver != MpmSolver::Mls {
+            return bad(id, "melting needs the MLS method");
+        }
     }
     if !(finite(&[m.spacing, m.cell_size]) && m.spacing > 0.0 && m.cell_size > 0.0) {
         return bad(id, "spacing and cell size are above 0");

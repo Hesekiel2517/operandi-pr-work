@@ -158,6 +158,8 @@ pub(crate) struct SceneState {
     bevel_ui: bevel_panel::BevelUi,
     /// Image save queue and file times (painting.rs).
     images: crate::painting::DocImages,
+    /// The Schematic panels' tabs, levels and views.
+    schematics: crate::SchematicLevels,
 }
 
 impl SceneState {
@@ -224,6 +226,7 @@ impl Operandi {
         swap(&mut self.bridge_ui, &mut s.bridge_ui);
         swap(&mut self.bevel_ui, &mut s.bevel_ui);
         swap(&mut self.painting.doc, &mut s.images);
+        self.schematic_swap_scene(&mut s.schematics);
     }
 
     /// True while a tool, Pen draft or selection gesture holds the scene.
@@ -338,6 +341,7 @@ impl Operandi {
             self.gpu_memory.manual_unloads.clear();
             // Image ids are per scene: the file's images are other ones.
             self.painting.doc = Default::default();
+            self.schematic_start_afresh();
         }
     }
 
@@ -506,6 +510,7 @@ impl Operandi {
             self.gpu_memory.clear_automatic_unloads();
             self.gpu_memory.manual_unloads.clear();
             self.initialize_new_document();
+            self.schematic_start_afresh();
             self.views_to_home();
             self.editor.revision = self.editor.revision.wrapping_add(1);
             self.scenes.tabs[0].untitled = 1;

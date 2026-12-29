@@ -298,6 +298,7 @@ item-merge satin-silver
 item-mesh satin-silver
 item-unmerge satin-silver
 jitter satin-silver
+key-actor satin-silver
 key-channels satin-wires
 key-items satin-wires
 key-keeping-shape satin-charcoal

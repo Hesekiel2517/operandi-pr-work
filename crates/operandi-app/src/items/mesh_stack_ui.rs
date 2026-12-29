@@ -1019,6 +1019,7 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "deform.pushInfluence.item" => "push",
         "deform.morphInfluence.item" => "vmap-set-value",
         "deform.mddPlayback.item" => "play",
+        "deform.pointCache.item" => "play",
         "physics.ocean" => "ocean",
         "deform.wrap.item" => "uv-unwrap",
         "deform.lattice.item" => "cube",
@@ -1061,6 +1062,10 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "cable.grow" => "cable-grow",
         "cable.sim" => "cable-sim",
         "cable.geometry" => "cable-geometry",
+        // Placeholder icon: strand.grow (borrowed until a studio icon).
+        "strand.grow" => "curve",
+        // Placeholder icon: strand.tubes (borrowed until a studio icon).
+        "strand.tubes" => "cable-geometry",
         "curve.clone.item" | "pen.clone.item" | "scatter.clone.item" => "clone",
         "surfaceConstraint.meshop.item" => "pen",
         "uvrect.meshop.item" | "uvfit.meshop.item" | "vertexmaptransfer" => "tree-uv-map",
@@ -2283,7 +2288,13 @@ impl Operandi {
         if def_id == operandi_core::meshop_python::PYTHON_MESHOP {
             let light = |name: &str| self.op_row_light(item.id, op_id, name);
             dragged |= crate::python_meshop_ui::sections(
-                ui, item.id, op_id, values, status, changes, &light,
+                ui,
+                (item.id, op_id),
+                values,
+                status,
+                &self.editor.mesh_stack,
+                changes,
+                &light,
             );
         }
         // DI-02: a deformer's Influence picks the points it moves.

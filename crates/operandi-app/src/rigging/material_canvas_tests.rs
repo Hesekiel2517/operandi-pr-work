@@ -9,6 +9,7 @@ use crate::nodes::schematic_editor::LEVEL_UP;
 use crate::tests::{box_app, pointer};
 use eframe::egui::{Context, Event, Modifiers, Pos2, Rect, pos2, vec2};
 use operandi_core::node_graph::MaterialXGraph;
+use operandi_core::nodes::graph_model::PortRef;
 use operandi_core::nodes::mtlx_graph::Step;
 
 /// The worked examples' graph (docs/design/node-graph).
@@ -22,7 +23,7 @@ const PANEL: Rect = Rect {
 };
 
 /// An app showing the sample graph, imported; its id.
-fn app() -> (Operandi, u64) {
+pub(in crate::rigging) fn app() -> (Operandi, u64) {
     let mut app = box_app();
     app.execute(&format!("operandi.materialx.import filename:\"{FILE}\""));
     let graphs = &app.editor.scene.shader_tree.node_graphs.graphs;
@@ -32,18 +33,18 @@ fn app() -> (Operandi, u64) {
     (app, id)
 }
 
-fn model(app: &mut Operandi) -> CanvasModel {
+pub(in crate::rigging) fn model(app: &mut Operandi) -> CanvasModel {
     let level = app.material_level().unwrap();
     app.graph_window.level.model(&level)
 }
 
-fn node<'a>(m: &'a CanvasModel, key: &str) -> &'a CanvasBox {
+pub(in crate::rigging) fn node<'a>(m: &'a CanvasModel, key: &str) -> &'a CanvasBox {
     let found = m.boxes.iter().find(|b| b.id.0 == key);
     found.unwrap_or_else(|| panic!("no {key}"))
 }
 
 fn names(b: &CanvasBox, side: Side) -> Vec<&str> {
-    let on = b.ports.iter().filter(|p| p.side == side);
+    let on = b.ports.iter().filter(|p| p.side == side && !p.button);
     on.map(|p| p.name.as_str()).collect()
 }
 
@@ -51,7 +52,7 @@ fn here(app: &Operandi) -> String {
     app.schematic_path().here().unwrap().address.to_string()
 }
 
-fn frame(app: &mut Operandi, ctx: &Context, events: Vec<Event>) {
+pub(in crate::rigging) fn frame(app: &mut Operandi, ctx: &Context, events: Vec<Event>) {
     let raw = egui::RawInput {
         screen_rect: Some(PANEL),
         events,
@@ -68,7 +69,7 @@ fn frame(app: &mut Operandi, ctx: &Context, events: Vec<Event>) {
 const CORNER: Pos2 = pos2(20., 20.);
 
 /// Where page point `p` is on screen, the graph drawn from `corner`.
-fn on_screen(app: &Operandi, p: Pos2) -> Pos2 {
+pub(in crate::rigging) fn on_screen(app: &Operandi, p: Pos2) -> Pos2 {
     let w = &app.graph_window;
     CORNER + p.to_vec2() * w.zoom + w.pan
 }
@@ -255,25 +256,7 @@ fn ng160_clicks_select_and_shift_click_adds() {
 }
 
 #[test]
-fn an_edit_is_refused_and_changes_nothing() {
-    let (mut app, _) = app();
-    app.material_level().unwrap();
-    let before = app.editor.revision;
-    app.graph_window.level.shell.selected = ["free:Mix".to_string()].into();
-    app.status.clear();
-    app.material_event(CanvasEvent::DeleteKey { backspace: false });
-    assert_eq!(app.status, VIEW_ONLY);
-    assert_eq!(app.graph_window.level.shell.selected.len(), 1, "kept");
-    app.status.clear();
-    app.material_event(CanvasEvent::Cut {
-        wires: vec!["free:Mix.fg".into()],
-    });
-    assert_eq!(app.status, VIEW_ONLY);
-    assert_eq!(app.editor.revision, before);
-}
-
-#[test]
-fn the_mouse_fits_selects_refuses_a_drag_and_goes_in() {
+fn the_mouse_fits_selects_moves_and_goes_in() {
     let (mut app, _) = app();
     let ctx = Context::default();
     frame(&mut app, &ctx, vec![]);
@@ -294,12 +277,18 @@ fn the_mouse_fits_selects_refuses_a_drag_and_goes_in() {
     press(&mut app, mix, mix);
     let selected = |app: &Operandi| app.graph_window.level.shell.selected.clone();
     assert_eq!(selected(&app), ["free:Mix".to_string()].into());
-    // A drag on a node moves neither it nor the view.
-    let (pan, revision) = (app.graph_window.pan, app.editor.revision);
-    app.status.clear();
-    press(&mut app, mix, mix + vec2(60., 30.));
-    assert_eq!(app.status, VIEW_ONLY);
-    assert_eq!((app.graph_window.pan, app.editor.revision), (pan, revision));
+    // A drag moves the node, not the view, in one undo step.
+    let (pan, zoom) = (app.graph_window.pan, app.graph_window.zoom);
+    let before = node(&m, "free:Mix").page_rect().min;
+    press(&mut app, mix, mix + vec2(0., 90.));
+    let after = node(&model(&mut app), "free:Mix").page_rect().min;
+    assert!(
+        (after - before - vec2(0., 90.) / zoom).length() < 1.,
+        "{after:?} from {before:?}"
+    );
+    assert_eq!(app.graph_window.pan, pan);
+    app.execute("app.undo");
+    assert_eq!(node(&model(&mut app), "free:Mix").page_rect().min, before);
     // A double-click on a group's go-in mark opens it (NG-153).
     let wear = node(&m, "group:Wear").page_rect();
     let mark = on_screen(&app, pos2(wear.right() - 12., wear.top() + 12.));
@@ -342,7 +331,7 @@ fn a_large_graph_is_laid_out_once_not_every_frame() {
     app.graph_window.level.model(&level);
     let kept = |app: &Operandi| {
         let drawn = app.graph_window.level.drawn.as_ref();
-        drawn.unwrap().2.boxes.as_ptr()
+        drawn.unwrap().model.boxes.as_ptr()
     };
     let first = kept(&app);
     // A selection is drawn without laying the graph out again.
@@ -420,4 +409,157 @@ fn another_scene_with_the_same_ids_shows_its_own_graph() {
             .iter()
             .any(|n| n.key.to_string() == "free:Other")
     );
+}
+
+/// Where every node of the level shown is drawn.
+fn drawn_at(app: &mut Operandi) -> Vec<(String, Pos2)> {
+    let m = model(app);
+    let at = m.boxes.iter().map(|b| (b.id.0.clone(), b.page_rect().min));
+    at.collect()
+}
+
+fn close(a: &[(String, Pos2)], b: &[(String, Pos2)]) {
+    assert_eq!(a.len(), b.len());
+    for (a, b) in a.iter().zip(b) {
+        assert!(a.0 == b.0 && a.1.distance(b.1) < 0.1, "{a:?}, {b:?}");
+    }
+}
+
+/// Sylvain, 2026-12-28: a graph someone arranged is saved as they left it,
+/// at its top and inside its groups.
+#[test]
+fn ng311d_moved_nodes_stay_after_save_and_reopen() {
+    let (mut app, graph) = app();
+    let mut kept = vec![];
+    for (level, key) in [
+        (format!("mtlx:{graph}"), "free:Mix"),
+        (format!("mtlxgroup:{graph}-n0"), "free:Half"),
+    ] {
+        app.execute(&format!("operandi.graph.openLevel level:{level}"));
+        let mut want = drawn_at(&mut app);
+        let (i, from) = (want.iter().enumerate())
+            .find_map(|(i, n)| (n.0 == key).then_some((i, n.1)))
+            .unwrap();
+        let to = from + vec2(-33., 700.);
+        want[i].1 = to;
+        app.material_event(CanvasEvent::MoveEnded {
+            id: BoxId::new(key),
+            from: from.into(),
+            to: to.into(),
+            end: MoveEnd::Finished,
+        });
+        let got = drawn_at(&mut app);
+        assert!(got[i].1.distance(to) < 0.1, "{:?} {}", got[i], app.status);
+        if key == "free:Mix" {
+            close(&got, &want);
+        }
+        kept.push((level, got));
+    }
+    let dir = std::env::temp_dir().join(format!("material-move-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("moved.opscene");
+    assert!(app.save(file.clone()), "{}", app.status);
+    let mut again = Operandi::empty();
+    again.open(file);
+    std::fs::remove_dir_all(&dir).unwrap();
+    for (level, want) in kept {
+        again.execute(&format!("operandi.graph.openLevel level:{level}"));
+        close(&drawn_at(&mut again), &want);
+    }
+}
+
+#[test]
+fn ng311d_a_cancelled_move_changes_nothing_and_a_selection_is_one_step() {
+    let (mut app, _) = app();
+    let before = drawn_at(&mut app);
+    let at = |key: &str| before.iter().find(|n| n.0 == key).unwrap().1;
+    let by = vec2(0., 800.);
+    let drag = |app: &mut Operandi, end| {
+        let (mix, noise) = (at("free:Mix"), at("free:Noise"));
+        app.material_event(CanvasEvent::MovedWith {
+            boxes: vec![(BoxId::new("free:Noise"), noise.into(), (noise + by).into())],
+            end,
+        });
+        app.material_event(CanvasEvent::MoveEnded {
+            id: BoxId::new("free:Mix"),
+            from: mix.into(),
+            to: (mix + by).into(),
+            end,
+        });
+    };
+    let revision = app.editor.revision;
+    drag(
+        &mut app,
+        MoveEnd::Cancelled(crate::node_canvas::events::CancelReason::Escape),
+    );
+    assert_eq!(app.editor.revision, revision);
+    drag(&mut app, MoveEnd::Finished);
+    let after = drawn_at(&mut app);
+    for (a, b) in before.iter().zip(&after) {
+        let moved = ["free:Mix", "free:Noise"].contains(&a.0.as_str());
+        let want = if moved { a.1 + by } else { a.1 };
+        assert!(b.1.distance(want) < 0.1, "{a:?} {b:?}");
+    }
+    app.execute("app.undo");
+    assert_eq!(drawn_at(&mut app), before);
+}
+
+#[test]
+fn ng311d_a_groups_ends_and_a_read_only_graph_dont_move() {
+    let (mut app, _) = app();
+    assert!(model(&mut app).boxes.iter().all(|b| b.movable));
+    app.material_go_in("group:Wear");
+    let m = model(&mut app);
+    assert!(node(&m, "free:Half").movable);
+    assert!(!node(&m, "level:input").movable && !node(&m, "level:output").movable);
+}
+
+/// Sylvain, 2026-12-28: once arranged by hand, nodes move only when a new
+/// input makes one wider; opening a colour or a drop on a node doesn't.
+#[test]
+fn ng311d_only_a_node_made_wider_by_an_input_moves_the_others() {
+    let (mut app, _) = app();
+    let at = |app: &mut Operandi, key: &str| {
+        let all = drawn_at(app);
+        all.into_iter().find(|n| n.0 == key).unwrap().1
+    };
+    let drop = |app: &mut Operandi, key: &str, from: Pos2, to: Pos2| {
+        app.material_event(CanvasEvent::MoveEnded {
+            id: BoxId::new(key),
+            from: from.into(),
+            to: to.into(),
+            end: MoveEnd::Finished,
+        });
+    };
+    // Dropped half over Surface, the output stays there.
+    let surface = at(&mut app, "free:Surface");
+    let end = at(&mut app, "level:output");
+    let over = surface + vec2(120., 10.);
+    drop(&mut app, "level:output", end, over);
+    assert!(at(&mut app, "level:output").distance(over) < 0.1);
+    let beside = surface + vec2(node(&model(&mut app), "free:Surface").rect[2] + 10., 0.);
+    drop(&mut app, "level:output", over, beside);
+    let before = drawn_at(&mut app);
+    // Opening Mix's colour makes it taller only.
+    let level = app.material_level().unwrap();
+    let mut nodes = level.graph.nodes.iter();
+    let mix = nodes.find(|n| n.key.to_string() == "free:Mix").unwrap();
+    let bg = PortRef::new(mix.key.clone(), "bg");
+    app.graph_window.level.split(vec![bg], true);
+    assert_eq!(drawn_at(&mut app), before);
+    // A long name with a value makes Surface wider.
+    let graph = app.graph_window.graph.unwrap();
+    app.execute(&format!(
+        "operandi.graph.set level:mtlx:{graph} port:free:Surface.specular_roughness_anisotropy value:0.4"
+    ));
+    let wide = node(&model(&mut app), "free:Surface").page_rect();
+    let after = at(&mut app, "level:output");
+    assert!(
+        (after.x - wide.right() - 10.).abs() < 0.2,
+        "{after:?} {wide:?} {}",
+        app.status
+    );
+    assert!(after.x > beside.x + 1.);
+    app.execute("app.undo");
+    assert_eq!(drawn_at(&mut app), before);
 }

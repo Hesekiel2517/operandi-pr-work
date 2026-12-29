@@ -223,6 +223,26 @@ impl Operandi {
         LevelPath(crumbs)
     }
 
+    /// The name of material level `level`: its Material Group's, or its
+    /// graph's layer's. `None` when this scene has no such level.
+    pub(crate) fn schematic_material_name(&self, level: &LevelAddress) -> Option<String> {
+        let tree = &self.editor.scene.shader_tree;
+        let id = level.number()?;
+        match level.domain() {
+            MATERIAL => tree
+                .get(id)
+                .filter(|n| matches!(n.kind, NodeKind::Group(_)))
+                .map(|n| n.name.clone()),
+            MTLX => {
+                let graph = tree.node_graphs.get(id)?;
+                let layer = graph_layer(tree, id, None).and_then(|l| tree.get(l));
+                let name = layer.map(|n| n.name.clone()).filter(|n| !n.is_empty());
+                Some(name.unwrap_or_else(|| graph.material.name.clone()))
+            }
+            _ => None,
+        }
+    }
+
     /// Whether the level shown is read only (NG-83): a node graph, or a
     /// Material Group "As rendered".
     fn schematic_read_only(&self, path: &LevelPath) -> bool {

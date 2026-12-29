@@ -147,11 +147,13 @@ both_solvers! {
         setup.particles[0].emitters[0].spread = 0.0;
         let sim = run(setup, SECOND);
         let p = particles(&sim, 12, SYSTEM);
-        // Friction turns sliding into rolling at 5/7 of the speed, then it
-        // rolls on.
+        // Friction turns sliding into rolling at 5/7 of the speed, then
+        // rolling resistance slows it (about 1 m/s² at Friction 0.5).
         let v = p.velocities[0][0];
         assert!((p.positions[0][1] - 0.05).abs() < 0.005, "on the floor: {:?}", p.positions[0]);
-        assert!((v - 2.0 * 5.0 / 7.0).abs() < 0.15, "{:?}", p.velocities[0]);
+        assert!(v > 0.7 && v < 2.0 * 5.0 / 7.0 - 0.2, "{:?}", p.velocities[0]);
+        let later = particles(&sim, SECOND, SYSTEM).velocities[0][0];
+        assert!(later < v - 0.2, "it slows down: {v} -> {later}");
         // Rolling along +X on a floor with normal +Y turns about -Z.
         assert!((p.spins[0][2] + v / 0.05).abs() < 2.0, "{:?}", p.spins[0]);
     }

@@ -149,7 +149,7 @@ impl Editor {
             .scene
             .active()
             .ok_or_else(|| format!("Select a mesh before {what}"))?;
-        if !self.scene.shows(item) {
+        if !self.scene.shows_to_edit(item) {
             return Err(format!("Show the mesh before {what}"));
         }
         Ok(kind)
