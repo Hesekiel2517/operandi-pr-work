@@ -5093,17 +5093,17 @@ fn smooth_patch(
     let Some(surface) = CornerSurface::new(ring, n, |id| out.vertices[id as usize]) else {
         return;
     };
-    let m = n / 2;
     for (corner, grid) in grids.iter().enumerate() {
-        for j in 1..=m {
-            for t in 1..=m {
+        // Row and column 0 are the rim's own points.
+        for (j, row) in grid.iter().enumerate().skip(1) {
+            for (t, &id) in row.iter().enumerate().skip(1) {
                 let comb = surface.point(corner, j, t);
                 let position = comb
                     .iter()
                     .map(|&(id, w)| out.vertices[id as usize] * w)
                     .sum::<DVec3>();
-                out.vertices[grid[j][t] as usize] = position;
-                defs.insert(grid[j][t], Def::Blend(comb));
+                out.vertices[id as usize] = position;
+                defs.insert(id, Def::Blend(comb));
             }
         }
     }
