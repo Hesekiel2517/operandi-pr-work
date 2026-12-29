@@ -17,6 +17,6 @@
   `ctrl_constrain_tests.rs`. Not hand-checked.
 - Still starts fresh: no falloff (FSD-06 says the amount goes on for Move; the
   mesh is the same either way), other falloffs, stacked falloffs, tool
-  presets, Rotate's free drag, Ctrl drags, items and UVs. After a Curve shape edit the
-  total needs PR #2925. No refit when a step ends (FSD-26): Linear and Radial
+  presets, Rotate's free drag, Ctrl drags, items and UVs. A Curve edited
+  between drags stays saved (`resume`; includes PR #2925). No refit when a step ends (FSD-26): Linear and Radial
   aren't placed by the program here.
