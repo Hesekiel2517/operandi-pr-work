@@ -50,6 +50,15 @@ pub(crate) struct ClothSheet {
 }
 
 impl ClothSheet {
+    /// The triangles of `d`.
+    pub fn new(d: &ClothDesc) -> ClothSheet {
+        ClothSheet {
+            cloth: d.id,
+            triangles: d.triangles.clone(),
+            closed: closed(&d.triangles),
+        }
+    }
+
     /// The cloths of `descs` that liquid that pushes bodies meets.
     pub fn of(descs: &[ClothDesc]) -> Vec<ClothSheet> {
         Self::kept(descs, |d| d.push_bodies && d.collide)
@@ -63,11 +72,7 @@ impl ClothSheet {
     fn kept(descs: &[ClothDesc], keep: impl Fn(&ClothDesc) -> bool) -> Vec<ClothSheet> {
         (descs.iter())
             .filter(|d| keep(d) && !d.triangles.is_empty())
-            .map(|d| ClothSheet {
-                cloth: d.id,
-                triangles: d.triangles.clone(),
-                closed: closed(&d.triangles),
-            })
+            .map(ClothSheet::new)
             .collect()
     }
 }
@@ -500,6 +505,31 @@ impl ClothWalls {
 }
 
 impl ClothWalls {
+    /// The nearest place on the cloth to `x` within `band` of a
+    /// triangle's plane, inside the triangle: where it is, the way from
+    /// the cloth towards `x` there, and the triangle's points and weights
+    /// (with no change), for particles that stick to cloth
+    /// (`particle_cloth.rs`).
+    pub fn nearest_hit(&self, x: Vector, band: f32) -> Option<(Vector, Vector, Hit)> {
+        if self.walls.is_empty() {
+            return None;
+        }
+        let pad = Vector::splat(band);
+        if (x + pad).cmplt(self.lo).any() || (x - pad).cmpgt(self.hi).any() {
+            return None;
+        }
+        let near = self.nearest(x, band)?;
+        let w = &self.walls[near.wall as usize];
+        let side = if near.side { near.normal } else { -near.normal };
+        let hit = Hit {
+            sheet: w.sheet,
+            points: w.points,
+            weights: near.weights,
+            change: Vector::ZERO,
+        };
+        Some((near.point, side, hit))
+    }
+
     /// The cloth went from `self` to `after` (the same triangles) over the
     /// frame while each particle went from where `from` has it (by id) to
     /// where it is: one that is now on the other side of the cloth than

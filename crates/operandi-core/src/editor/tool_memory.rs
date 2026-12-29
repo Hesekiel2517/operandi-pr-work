@@ -137,6 +137,9 @@ impl Parameters {
         if tool == Tool::UvBoxTransform {
             p.uv_box.pivot = None;
         }
+        // RAC-01, RAC-13: Radial Align's placed centre belongs to this
+        // selection; the next first click places its own.
+        p.hands_on.radial_center = rest.hands_on.radial_center;
         p.absolute_handles = rest.absolute_handles;
         p.slice = p.slice.options_only();
         p.duplicate = Box::new(p.duplicate.options_only());

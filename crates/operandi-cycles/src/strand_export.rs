@@ -6,20 +6,14 @@
 //! modeling curves always have.
 
 use crate::RenderMesh;
-use glam::DVec3;
-use operandi_core::curves::{CurveKind, sample};
+use operandi_core::Mesh;
 use operandi_core::meshop_strand_grow::WIDTHS_MAP;
-use operandi_core::{Mesh, PolygonRepresentation};
+use operandi_core::meshop_strand_tubes::drawn_strand;
 use std::borrow::Cow;
 
 /// The width of a strand point the map leaves out: Grow Strands' own
 /// default root width (1 mm).
 const DEFAULT_WIDTH: f64 = 0.001;
-
-/// Keys per span of a smooth curve. Fixed rather than by how far it turns,
-/// so a curve keeps its keys while it moves (motion blur matches them one
-/// to one); Cycles draws a smooth curve through the keys, so a few do.
-const SPAN_KEYS: usize = 6;
 
 /// Polyline `index` of `mesh` as curve keys (x, y, z, radius), or `None`
 /// when it isn't a strand: not a polyline, under two points, or a mesh
@@ -27,57 +21,18 @@ const SPAN_KEYS: usize = 6;
 /// closed one ends where it started.
 pub(crate) fn strand_keys(mesh: &Mesh, index: usize) -> Option<Vec<[f32; 4]>> {
     let widths = mesh.attributes.typed_maps.get(WIDTHS_MAP)?;
-    let Some(&PolygonRepresentation::Polyline { closed, curve }) =
-        mesh.attributes.representations.get(index)
-    else {
-        return None;
+    let width = |v: u32| {
+        let width = widths.points.get(&v).and_then(|w| w.first()).copied();
+        width.unwrap_or(DEFAULT_WIDTH)
     };
-    let points = &mesh.faces.get(index)?.vertices;
-    if points.len() < 2 {
-        return None;
-    }
-    let places: Vec<DVec3> = points.iter().map(|v| mesh.vertices[*v as usize]).collect();
-    let radii: Vec<f64> = points
-        .iter()
-        .map(|v| {
-            let width = widths.points.get(v).and_then(|w| w.first()).copied();
-            0.5 * width.unwrap_or(DEFAULT_WIDTH).max(0.0)
-        })
-        .collect();
-    let (places, radii) = drawn(places, radii, curve, closed);
-    let mut keys: Vec<[f32; 4]> = places
-        .iter()
-        .zip(&radii)
+    let line = drawn_strand(mesh, index, width)?;
+    let mut keys: Vec<[f32; 4]> = (line.points.iter().zip(&line.radii))
         .map(|(p, r)| [p.x as f32, p.y as f32, p.z as f32, *r as f32])
         .collect();
-    // A curve that draws fewer than two points has no strand to send
-    // (a closed two-point Bezier, or Start+End Control on two points).
-    if keys.len() < 2 {
-        return None;
-    }
-    if closed {
+    if line.closed {
         keys.push(keys[0]);
     }
     Some(keys)
-}
-
-/// The points and radii of the line `curve` draws through `places`. The
-/// radii follow the same spans, as USD's do.
-fn drawn(
-    places: Vec<DVec3>,
-    radii: Vec<f64>,
-    curve: CurveKind,
-    closed: bool,
-) -> (Vec<DVec3>, Vec<f64>) {
-    if curve.is_line() {
-        return (places, radii);
-    }
-    let line = sample(&places, curve, closed, SPAN_KEYS);
-    let as_points: Vec<DVec3> = radii.iter().map(|r| DVec3::new(*r, 0.0, 0.0)).collect();
-    let along = sample(&as_points, curve, closed, SPAN_KEYS);
-    // A smooth curve through the radii may swing below nothing.
-    let radii = along.iter().map(|r| r.x.max(0.0)).collect();
-    (line, radii)
 }
 
 /// Adds one strand's keys to a strand mesh (`curve_firsts` starts as
@@ -108,6 +63,10 @@ pub(crate) fn is_strands(r: &RenderMesh) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glam::DVec3;
+    use operandi_core::PolygonRepresentation;
+    use operandi_core::curves::CurveKind;
+    use operandi_core::meshop_strand_tubes::SPAN_POINTS;
 
     fn strand_mesh(widths: bool) -> Mesh {
         let mut mesh = Mesh::default();
@@ -174,14 +133,14 @@ mod tests {
     fn smooth_curves_render_as_they_draw_not_through_their_control_points() {
         for kind in [CurveKind::Bezier, CurveKind::BSpline] {
             let keys = strand_keys(&zigzag(kind, false), 0).unwrap();
-            assert_eq!(keys.len(), SPAN_KEYS + 1, "{kind:?}: one span");
+            assert_eq!(keys.len(), SPAN_POINTS + 1, "{kind:?}: one span");
             assert_eq!(keys[0][..3], [0.0, 0.0, 0.0]);
-            assert_eq!(keys[SPAN_KEYS][..3], [1.0, 0.0, 0.0]);
+            assert_eq!(keys[SPAN_POINTS][..3], [1.0, 0.0, 0.0]);
             // The cubic through these four rises to 3/4, its handles to 1.
             let top = keys.iter().map(|k| k[1]).fold(0.0, f32::max);
             assert!((top - 0.75).abs() < 1e-6, "{kind:?}: {top}");
             assert_eq!(keys[0][3], 0.001, "{kind:?}: half the first width");
-            assert_eq!(keys[SPAN_KEYS][3], 0.0005);
+            assert_eq!(keys[SPAN_POINTS][3], 0.0005);
             assert!(keys.windows(2).all(|k| k[1][3] <= k[0][3]), "{kind:?}");
         }
     }
@@ -197,7 +156,7 @@ mod tests {
         };
         for kind in [smooth, CurveKind::BSpline] {
             let keys = strand_keys(&zigzag(kind, true), 0).unwrap();
-            assert_eq!(keys.len(), 4 * SPAN_KEYS + 1, "{kind:?}: four spans");
+            assert_eq!(keys.len(), 4 * SPAN_POINTS + 1, "{kind:?}: four spans");
             assert_eq!(keys.first(), keys.last(), "{kind:?}");
         }
     }

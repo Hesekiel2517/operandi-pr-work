@@ -83,7 +83,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
     vec![Arc::new(Typed::<EdgesToCurvesOp>::new(
         "pmodel.edgeToCurve.item",
         "Edges to Curves",
-        "Curves",
+        "Edge",
         true,
         vec![
             check("remove", "Delete Geometry"),

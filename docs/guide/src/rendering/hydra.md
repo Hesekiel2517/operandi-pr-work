@@ -333,6 +333,18 @@ shows Wireframe. The choice isn't saved with the scene or the layout.
 `operandi.view.hydra on:true` (or `on:false`; bare toggles) does the
 same from a script for the active view.
 
+### Adjust a live renderer from the view
+
+Press **O** over a view drawn by a renderer kit. If it has settings to
+show, **Viewport Properties** opens on that renderer’s tab, for example
+**Storm Options**. You can still choose **Lux Options** or **Cycles
+Options** where available.
+
+You edit the same settings as on the **Render** item. Changes apply to
+every view using that renderer and to renders made with it. Undo works,
+and the settings save with the scene. You can keep a different renderer
+selected for **F9**.
+
 ### Other kits' live renderers
 
 A renderer kit whose renderer runs live (it says `live = true` in its

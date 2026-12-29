@@ -263,6 +263,17 @@ const SIGHT: &[Sight] = &[
         anchor: ("crates/operandi-app/src/commands/window_query.rs", "operandi.layout.query"),
     },
     Sight {
+        state: "Properties' picked tabs",
+        read: "",
+        hear: &[],
+        change: "",
+        gap: "The window owns the picked tabs, like the panel's layout.",
+        anchor: (
+            "crates/operandi-app/src/window_layout/property_pages.rs",
+            "pub(crate) struct PropertyPages",
+        ),
+    },
+    Sight {
         state: "Preferences",
         read: "pref()",
         hear: &["preferences_changed"],
@@ -293,6 +304,14 @@ const SIGHT: &[Sight] = &[
         change: "render_settings_set()",
         gap: "No event.",
         anchor: ("crates/operandi-mcp/src/bridge.rs", "\"render_settings_get\""),
+    },
+    Sight {
+        state: "Shot list, with each shot's passes and actions",
+        read: "operandi.shot.exportCsv",
+        hear: &[],
+        change: "operandi.shot.set",
+        gap: "No event. The list is read as a CSV file; the entered shot can't be read.",
+        anchor: ("crates/operandi-core/src/shots/shot_list.rs", "pub struct Shots {"),
     },
     Sight {
         state: "Render in progress and finished",

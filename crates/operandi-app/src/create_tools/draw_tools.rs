@@ -1193,6 +1193,16 @@ impl Operandi {
 
     // ------------------------------------------------------------- panel
 
+    /// Whether a press at `at` would take a placed point or handle of the
+    /// curve being drawn or edited.
+    pub(crate) fn draw_point_hit(&self, at: Pos2, r: Rect) -> bool {
+        let Some(tool) = self.draw.as_ref().filter(|t| t.kind.edits_points()) else {
+            return false;
+        };
+        let grips = self.draw_grips(tool.kind, &self.editable(tool), r);
+        Self::draw_hit(&grips, at).is_some()
+    }
+
     // ------------------------------------------------------------- draw
 
     /// What a press at `hover` would grab, for the hover highlight. None

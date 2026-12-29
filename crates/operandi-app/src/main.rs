@@ -463,6 +463,11 @@ struct FileDialog {
     path: String,
     overwrite: bool,
 }
+/// A Schematic panel's editor state: the rig's and the materials'
+/// (nodes/schematic_instances.rs).
+type PanelState = (schematic_ui::SchematicView, node_material_ui::GraphWindow);
+/// What the Schematic panels show of one open scene.
+type SchematicLevels = crate::nodes::schematic_instances::SceneLevels<PanelState>;
 /// Each mesh's edge list for edge picking, by item.
 type EdgeCache = std::collections::HashMap<
     u64,
@@ -823,8 +828,10 @@ operandi_state! {
     upper_frame: panel_registry::PanelGroup = Self::upper_sidebar_tabs(),
     /// Shading tab state: selected rows, expanded rows, drags (not saved).
     shading: shading_panel::ShadingPanel,
-    /// The Properties panel's chosen category tab, and its tab rects (tests).
+    /// The Properties panel's last picked category tab, every picked one
+    /// (property_pages.rs), and its tab rects (tests).
     properties_tab: String,
+    property_pages: crate::window_layout::property_pages::PropertyPages,
     properties_tab_rects: Vec<Rect>,
     lower_frame: panel_registry::PanelGroup = Self::lower_sidebar_tabs(),
     scene_rect: Rect = Rect::NOTHING,
@@ -1273,10 +1280,7 @@ operandi_state! {
     schematic: schematic_ui::SchematicView,
     /// Every Schematic panel; the current one's state is in `schematic`
     /// and `graph_window` (One Schematic step 5A).
-    schematics: crate::nodes::schematic_instances::Instances<(
-        schematic_ui::SchematicView,
-        node_material_ui::GraphWindow,
-    )>,
+    schematics: crate::nodes::schematic_instances::Instances<PanelState>,
     /// The Skeleton tool (skeleton_tool_ui.rs, SK-10).
     skeleton: skeleton_tool_ui::SkeletonTool,
     /// The Pose tool (pose_tool_ui.rs, IK-50).
@@ -1324,9 +1328,9 @@ operandi_state! {
     menu_not_applicable: std::collections::BTreeMap<&'static str, String>,
     /// A Command-press waiting for its release to open the modeling menu.
     modeling_menu_pressed: bool,
-    /// Edge mode: time and place of the last ordinary select press, so the
-    /// next one can make it a double-click (Select Loop).
-    last_component_press: Option<(f64, Pos2)>,
+    /// Component modes: time, place and keys of the last ordinary select
+    /// press, so the next one can make it a double-click (Select Loop or Connected).
+    last_component_press: Option<(f64, Pos2, Modifiers)>,
     /// Item mode: time and place of the last press, so the next one can
     /// make it a double-click on an Instancer copy (Pick Copies).
     last_copy_press: Option<(f64, Pos2)>,
@@ -1427,10 +1431,10 @@ fn prepare_data_folder(paths: &app_environment::AppPaths) {
     let _ = std::fs::create_dir_all(paths.data_root());
     crate::controls::colour_presets::set_folder(paths.presets().join("Colors"));
 }
-/// Input devices that start with the window: #1144's own orbit, pan and
-/// zoom pointers, and pen pressure under X11 (pen_x11.rs).
+/// Input devices that start with the window: Operandi's own pointers
+/// (navigation, #1144, and the selection modes), and pen pressure under X11 (pen_x11.rs).
 fn install_input_devices() {
-    crate::input_devices::nav_pointer::install();
+    crate::input_devices::pointer_art::install();
     #[cfg(target_os = "linux")]
     crate::input_devices::pen_x11::start();
 }

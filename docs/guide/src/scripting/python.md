@@ -269,6 +269,29 @@ print(operandi.query("operandi.anim.query", item=ball, frames="6")["channels"])
 Going to a frame is not an undo step; setting a channel and setting a key
 are.
 
+### Read an action
+
+`operandi.anim.query` reads what plays. `operandi.action.query` reads the keys
+of any [action](../animation/actors-and-actions.md), and leaves the one that
+plays alone:
+
+```python
+import operandi
+
+for actor in operandi.query("operandi.actor.query")["actors"]:
+    for action in actor["actions"]:
+        answer = operandi.query("operandi.action.query", action=action["id"], frames="0,12,24")
+        for row in answer["channels"]:
+            print(action["name"], row["channel"], len(row["keys"]), "keys", row["values"])
+```
+
+A channel without keys has its value in `value`. `action="none"` with
+`actor=` reads the animation outside every action.
+
+If the action has layers, `values` includes them and `keys` are those of the
+active layer. `layer="none"` reads the action without its layers, and `layer=`
+with a layer's id reads that layer alone.
+
 ## Undo
 
 A whole script is one undo step, so one **Ctrl+Z** takes back everything

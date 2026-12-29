@@ -58,7 +58,13 @@ pub(crate) mod onion_view;
 pub(crate) mod physics_cache_bar;
 pub(crate) mod playback_clock;
 pub(crate) mod playblast_alpha;
+pub(crate) mod playblast_look;
+#[cfg(test)]
+pub(crate) mod playblast_look_tests;
 pub(crate) mod playblast_output;
+pub(crate) mod playblast_view;
+#[cfg(test)]
+pub(crate) mod playblast_view_tests;
 pub(crate) mod properties_haul;
 #[cfg(test)]
 pub(crate) mod properties_haul_tests;

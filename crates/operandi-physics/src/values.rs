@@ -62,6 +62,11 @@ pub const BREAK_STRETCH: &str = "breakStretch";
 /// particles within reach and hold it against sliding
 /// (`particle_cohesion.rs`, PHYS-Q72).
 pub const COHESION: &str = "cohesion";
+/// Read by material bodies that melt (`mpm_melt.rs`): the point's
+/// temperature in kelvin above the ambient air; the solver also writes it
+/// as the point takes up heat from smoke and fire and shares it
+/// (PHYS-Q63).
+pub const TEMPERATURE: &str = "temperature";
 /// Material points (`mpm_water.rs`): 0 to 1, how wet the point is. It
 /// gets wetter while it touches a liquid (both with Push Bodies on) and
 /// stays so; a wet point of sand or soil loses that share of its

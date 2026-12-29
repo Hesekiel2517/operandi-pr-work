@@ -115,6 +115,25 @@ pub(crate) fn plain_values(animation: &Shared<Animation>) -> Arc<Vec<(ChannelKey
         .clone()
 }
 
+/// The curve `key` has outside every action, whatever plays now.
+pub(super) fn scene_level<'a>(scene: &'a Scene, key: &ChannelKey) -> Option<&'a Curve> {
+    let animation = &scene.animation;
+    if let Some(parked) = animation.actors.parked.get(key) {
+        return Some(parked);
+    }
+    let mut active = animation
+        .actors
+        .list
+        .iter()
+        .filter_map(Actor::active_action);
+    if active.any(|a| a.values.contains_key(key)) {
+        return None;
+    }
+    let live = animation.channels.get(key).map(|c| &c.curve);
+    // An override layer plays on channels its action doesn't hold (AL-04).
+    live.filter(|c| c.mix.is_none())
+}
+
 /// Runs `edit` on the actors and swaps what plays to match. Only channels
 /// whose source changed are touched, so an unkeyed edit elsewhere stays.
 pub(crate) fn change<R>(
@@ -237,6 +256,30 @@ pub(crate) fn keep_edits(scene: &mut Scene, actor: u64) {
     settle(scene, &before);
 }
 
+/// Each actor in `wanted` plays its action there (`None`: the scene
+/// level). An actor whose action changes keeps its edits first (AA-26);
+/// one that is gone is skipped.
+pub(crate) fn play_actions(scene: &mut Scene, wanted: &BTreeMap<u64, Option<u64>>) -> Result<()> {
+    let actors = &scene.animation.actors;
+    let changes: Vec<(u64, Option<u64>)> = wanted
+        .iter()
+        .filter(|(id, to)| actors.actor(**id).is_some_and(|a| a.active != **to))
+        .map(|(id, to)| (*id, *to))
+        .collect();
+    if changes.is_empty() {
+        return Ok(());
+    }
+    for (actor, _) in &changes {
+        keep_edits(scene, *actor);
+    }
+    change(scene, |actors| {
+        for (actor, to) in changes {
+            actors.actor_mut(actor)?.active = to;
+        }
+        Ok(())
+    })
+}
+
 /// `now` plays on `key`; the scene level's keys are parked unless another
 /// action already hid them.
 fn put(scene: &mut Scene, key: &ChannelKey, was_playing: bool, now: &Playing) {
@@ -253,7 +296,12 @@ fn put(scene: &mut Scene, key: &ChannelKey, was_playing: bool, now: &Playing) {
 
 /// The channel that plays for `now`, whose setup value is `rest`. Its curve
 /// has no keys for a plain value.
-fn live_channel(scene: &Scene, key: &ChannelKey, now: &Playing, rest: f64) -> AnimChannel {
+pub(super) fn live_channel(
+    scene: &Scene,
+    key: &ChannelKey,
+    now: &Playing,
+    rest: f64,
+) -> AnimChannel {
     let keyed = now.held.as_ref().and_then(Held::curve).cloned();
     let mut curve = keyed.unwrap_or_else(|| Curve {
         stepped: animation::is_stepped(scene, key),

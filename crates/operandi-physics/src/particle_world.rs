@@ -44,8 +44,12 @@ const ROLL_SHARE: f32 = 2.0 / 7.0;
 /// 1 m/s on level ground stops after about half a metre).
 const ROLL_RESIST: f32 = 0.2;
 
+#[path = "particle_cloth.rs"]
+mod cloth;
 #[path = "particle_couple.rs"]
 mod couple;
+#[path = "particle_rope.rs"]
+mod rope;
 use couple::Reaction;
 
 /// The graphics card's frame step (stage 7).
@@ -93,6 +97,19 @@ pub(crate) struct ParticleWorld {
     /// The dynamic bodies in id order, as `FrameState::body_values` has
     /// them (emitters that emit from bodies read them).
     dynamic_bodies: Vec<BodyId>,
+    /// The cloths particles meet (`particle_cloth.rs`), where the frame
+    /// before left them, and what the particles did to them this frame
+    /// (per sheet, point and impulse).
+    sheets: Vec<crate::flip_cloth::ClothSheet>,
+    cloths: Vec<crate::cloth::ClothFrame>,
+    cloth_pushes: std::sync::Mutex<Vec<(u32, u32, Vector)>>,
+    /// The largest Thickness of those cloths: particles keep it off them.
+    cloth_thickness: f32,
+    /// The ropes particles meet (`particle_rope.rs`), each rope's
+    /// Thickness, and what the particles did to them this frame.
+    strands: Vec<crate::cloth_strands::Strand>,
+    rope_thickness: Vec<(crate::cloth::ClothId, f32)>,
+    rope_pushes: std::sync::Mutex<Vec<(crate::cloth::ClothId, u32, Vector)>>,
     /// The graphics card, when the solver computes there (stage 7).
     #[cfg(feature = "gpu")]
     gpu: Option<std::sync::Arc<crate::particle_gpu::Gpu>>,
@@ -187,6 +204,8 @@ impl ParticleWorld {
         let floats = Floats::new(setup)?;
         let s = &setup.settings;
         let forces = ForceField::new(&setup.forces, &[], &Clock::new(s));
+        let (sheets, cloth_thickness) = cloth::sheets_of(&setup.cloths);
+        let (strands, rope_thickness) = rope::strands_of(&setup.cloths);
         #[cfg(feature = "gpu")]
         let (gpu, on_gpu) = {
             let gpu = (s.compute == crate::setup::Compute::Gpu)
@@ -206,6 +225,7 @@ impl ParticleWorld {
                         && !sys.keep_apart
                         && !sys.drag_by_size
                         && !(sys.push_bodies && sys.collide)
+                        && !(sys.collide && !(sheets.is_empty() && strands.is_empty()))
                         && !(setup.rules.iter())
                             .any(|r| r.target == crate::rules::RuleTarget::Particles(sys.id))
                         && (!sys.collide || colliders.iter().all(|c| c.gpu.is_some()))
@@ -230,6 +250,13 @@ impl ParticleWorld {
             clock: Clock::new(s),
             substeps: s.substeps.max(1),
             dynamic_bodies,
+            sheets,
+            cloths: Vec::new(),
+            cloth_pushes: Default::default(),
+            cloth_thickness,
+            strands,
+            rope_thickness,
+            rope_pushes: Default::default(),
             #[cfg(feature = "gpu")]
             gpu,
             #[cfg(feature = "gpu")]
@@ -317,6 +344,8 @@ impl ParticleWorld {
                 continue;
             }
             let cap = system.max_particles as usize;
+            let walls = self.cloth_walls(system, p);
+            let ropes = self.rope_pieces(system, p);
             for k in 0..self.substeps {
                 if abort.asked() {
                     return pushes;
@@ -342,6 +371,12 @@ impl ParticleWorld {
                     let keep = self.collide(system, p, &colliders[k as usize], ways, None);
                     self.stick_to_bodies(system, p, &colliders[k as usize], h);
                     self.keep_off_walls(p, &colliders[k as usize], starts.as_deref());
+                    if let (Some(walls), Some(from)) = (&walls, &starts) {
+                        self.meet_cloth(system, p, from, (walls, h));
+                    }
+                    if let Some(ropes) = &ropes {
+                        self.meet_ropes(system, p, ropes);
+                    }
                     retain(p, keep);
                 } else if system.collide {
                     // With bodies carried, every body where this substep
@@ -357,6 +392,12 @@ impl ParticleWorld {
                     reaction.hand_over(&mut afloat, h, &masses, p);
                     self.stick_to_bodies(system, p, &posed, h);
                     self.keep_off_walls(p, &posed, starts.as_deref());
+                    if let (Some(walls), Some(from)) = (&walls, &starts) {
+                        self.meet_cloth(system, p, from, (walls, h));
+                    }
+                    if let Some(ropes) = &ropes {
+                        self.meet_ropes(system, p, ropes);
+                    }
                     retain(p, keep);
                 }
                 age(p, h);
@@ -975,6 +1016,10 @@ fn ride(p: &mut ParticleFrame, i: usize, colliders: &[(usize, RPose, Vector, Vec
     let stuck = p.values.value(STUCK, i);
     if stuck <= 0.0 {
         return false;
+    }
+    if stuck >= cloth::ON_CLOTH {
+        // It rides a cloth (`particle_cloth.rs`).
+        return true;
     }
     let ci = stuck as usize - 1;
     let on = colliders.iter().find(|c| c.0 == ci);

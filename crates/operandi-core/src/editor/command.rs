@@ -193,6 +193,31 @@ pub enum Command {
         item: u64,
         settings: Box<crate::duplication::push_apart::PushApart>,
     },
+    /// A point operator's settings (Properties, point_op.rs).
+    SetPointOp {
+        item: u64,
+        settings: Box<crate::duplication::point_op::PointOp>,
+    },
+    /// Operators stack > Add: a new point operator just below an Instancer.
+    AddInstancerOperator {
+        item: u64,
+        kind: Box<crate::duplication::point_op::OpKind>,
+    },
+    /// Operators stack > Remove: a point operator out of its chains.
+    RemovePointOp {
+        item: u64,
+    },
+    /// Operators stack > Move Up / Move Down.
+    MovePointOp {
+        instancer: u64,
+        item: u64,
+        to: crate::duplication::point_op::StackMove,
+    },
+    /// Freeze Points: a generator's or operator's points as a points-only
+    /// mesh with its attributes as vertex maps (point_freeze.rs).
+    FreezePoints {
+        item: u64,
+    },
     /// Vertex Normal Tools (vertex_normals.rs, G9 VN-1..VN-10).
     VertexNormals(Box<crate::vertex_normals::NormalCommand>),
     /// The scene's Guides (guides.rs, G9 GD-1..GD-3).
@@ -788,6 +813,12 @@ pub enum Command {
     SelectionFill {
         item: u64,
         face: u32,
+    },
+    /// Shift + right-click on a point, edge or polygon: add it, and
+    /// everything between it and the last pick (select_between_click.rs).
+    SelectBetweenClick {
+        item: u64,
+        hit: crate::Component,
     },
     /// Edge-mode double-click: select edge `a`-`b` of `item` and its edge
     /// loop; `add` (Shift) adds the loop to the existing edge selection.

@@ -66,6 +66,7 @@ jobs:
           sparse-checkout: |
             scripts/discord-updates.py
             scripts/discord-changelog.py
+            scripts/discord-missed-prs.txt
             scripts/guide-name-check.sh
           sparse-checkout-cone-mode: false
 

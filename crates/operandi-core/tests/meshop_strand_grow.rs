@@ -383,6 +383,30 @@ fn combed_strands_follow_a_curved_surface() {
 }
 
 #[test]
+fn long_strands_on_a_fine_surface_hang_down_to_the_tip() {
+    // A ball 0.1 m round of some 32000 polygons, combed down with strands
+    // four times as long: far below it they still know where it is
+    // (before, past 24 of its polygons' lengths they turned away from it).
+    let mut ball = operandi_core::preset::matcap::sphere(256, 128, "").unwrap();
+    let scale = 0.1 / operandi_core::preset::matcap::RADIUS;
+    for p in ball.vertices.iter_mut() {
+        *p *= scale;
+    }
+    let m = grown_on(
+        ball,
+        json!({ "count": 100, "length": 0.4, "lengthRandom": 0.0, "segments": 12,
+                "lean": 1.0, "keepSurface": false }),
+    );
+    let strands = lines(&m);
+    assert_eq!(strands.len(), 100);
+    for s in &strands {
+        let last = &s[s.len() - 2..];
+        let way = (last[1] - last[0]).normalize();
+        assert!(way.y < -0.95, "from {:?} the tip goes {way:?}", s[0]);
+    }
+}
+
+#[test]
 fn hair_from_above_and_below_the_widest_point_meets_without_a_step() {
     // A ball combed down at Lean 0.6: how far each strand's middle points
     // out from the ball, in bands of root height. It changes smoothly

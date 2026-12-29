@@ -254,7 +254,12 @@ fn outcome(e: &Editor, r: OpRef) -> Value {
         "ok": matches!(status, Some(OpStatus::Ok | OpStatus::Noted(_))),
     });
     match &status {
-        Some(OpStatus::Failed(why)) => out["error"] = json!(why),
+        Some(OpStatus::Failed(why)) => {
+            out["error"] = json!(why);
+            if let Some(line) = operandi_core::meshop_python_log::error_line(why) {
+                out["error_line"] = json!(line);
+            }
+        }
         Some(OpStatus::Noted(notes)) => {
             let printed: Vec<&str> = notes
                 .iter()
@@ -292,7 +297,39 @@ fn describe(e: &Editor, r: OpRef) -> Value {
         Err(why) => out["unreadable"] = json!(why),
     }
     merge(&mut out, outcome(e, r));
+    if let Some(log) = e.mesh_stack.script_log(r.item, r.op) {
+        out["log"] = log_json(&log);
+    }
     out
+}
+
+/// The newest entries of the op's run log (the editor's Log section).
+fn log_json(log: &operandi_core::meshop_python_log::ScriptLog) -> Value {
+    const SHOWN: usize = 20;
+    let entries: Vec<Value> = log
+        .entries()
+        .rev()
+        .take(SHOWN)
+        .rev()
+        .map(|entry| {
+            let mut one = json!({
+                "run": entry.run,
+                "kind": match entry.kind {
+                    operandi_core::meshop_python_log::LogKind::Printed => "printed",
+                    operandi_core::meshop_python_log::LogKind::Error => "error",
+                },
+                "text": entry.text,
+            });
+            if let Some(line) = entry.line {
+                one["line"] = json!(line);
+            }
+            if entry.repeats > 0 {
+                one["repeats"] = json!(entry.repeats);
+            }
+            one
+        })
+        .collect();
+    json!({"runs": log.runs, "entries": entries, "more": log.entries().len().saturating_sub(SHOWN)})
 }
 
 fn merge(into: &mut Value, from: Value) {
