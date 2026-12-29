@@ -350,6 +350,15 @@ mod tests {
         }
     }
 
+    /// The panes under `tile`, left to right and top to bottom.
+    fn across(tree: &Tree<Pane>, tile: TileId) -> Vec<Pane> {
+        match tree.tiles.get(tile) {
+            Some(Tile::Pane(pane)) => vec![*pane],
+            Some(Tile::Container(c)) => c.children().flat_map(|&t| across(tree, t)).collect(),
+            None => Vec::new(),
+        }
+    }
+
     /// Views split side by side join the row of the side columns. A dock
     /// still stands beside the views, not at the window's edge.
     #[test]
@@ -392,7 +401,7 @@ mod tests {
             layout.validate().unwrap();
             let v0 = Pane::Viewport(0);
             let v1 = Pane::Viewport(1);
-            let order = panes_of(&layout.main);
+            let order = across(&layout.main, root);
             let expected = match side {
                 Side::Left => [Pane::Toolbox, pane, v0, v1, Pane::Items],
                 _ => [Pane::Toolbox, v0, v1, pane, Pane::Items],
