@@ -26,3 +26,18 @@ selection. Keys: 3 Polygon mode, Q drops a tool.
    outline.
 7. Select both squares (left-click A, Shift+left-click B), Union: one
    outline round both, and both originals are gone.
+
+## Open curves
+
+8. New mesh with one closed **Polyline** square and one open straight line
+   drawn right across it with the Pen's line type, both plain (frozen).
+   Polygon mode, select only the line. **Curve Boolean...**, **Subtract**,
+   OK: the two parts outside the square stay, the part inside is gone, the
+   square is unchanged. Cmd+Z: back in one step.
+9. The same with **Slice**, **Trim Open Curves** on and **Merge Curves** off:
+   only the part inside stays. With **Merge Curves** on the dialog says to
+   turn it off and nothing changes.
+10. Select only the square, **Slice**: it has a new point at both crossings
+    (press 1 to see them).
+11. A mesh with a single open curve that crosses itself: **Slice** with
+    **Self Intersection** on gives it a point there on both passes.

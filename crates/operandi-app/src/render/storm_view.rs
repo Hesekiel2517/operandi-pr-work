@@ -29,6 +29,7 @@ use eframe::egui::{self, Align2, Color32, FontId, Rect, Ui, Vec2, pos2, vec2};
 use operandi_core::kit_live::{LiveFrame, LiveSession, LiveState, LiveView};
 use operandi_core::kit_render::{self, KitRenderer};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -85,6 +86,7 @@ fn restart_id(view: u32) -> egui::Id {
 
 /// What a snapshot is built from: the evaluated scene seen from the view.
 pub(super) struct Job {
+    pub(super) renderer_displacement: bool,
     pub(super) scene: operandi_core::Scene,
     pub(super) view: operandi_cycles::View,
     pub(super) size: [u32; 2],
@@ -95,10 +97,14 @@ pub(super) struct Job {
 }
 
 impl Job {
-    pub(super) fn snapshot(
-        &self,
-    ) -> operandi_core::Result<operandi_core::render_snapshot::Snapshot> {
-        operandi_cycles::snapshot::live(&self.scene, self.view, self.size[0], self.size[1])
+    pub(super) fn snapshot(&self) -> operandi_cycles::live_snapshots::Built {
+        operandi_cycles::snapshot::live_for_renderer(
+            &self.scene,
+            self.view,
+            self.size[0],
+            self.size[1],
+            self.renderer_displacement,
+        )
     }
 }
 
@@ -115,6 +121,9 @@ pub(crate) struct StormView {
     jobs: Option<mpsc::Sender<Job>>,
     /// An error the builder met (shown like a stop).
     build_error: Arc<Mutex<Option<String>>>,
+    /// Pictures of the last scene's materials are being baked, and it will
+    /// be drawn again with them.
+    baking: Arc<AtomicBool>,
     /// The scene last sent, to see what changed.
     last_scene: Option<operandi_core::Scene>,
     last_check: Option<Instant>,
@@ -139,6 +148,7 @@ impl StormView {
             stopped: None,
             jobs: None,
             build_error: Default::default(),
+            baking: Default::default(),
             last_scene: None,
             last_check: None,
             picture: None,
@@ -164,9 +174,12 @@ impl StormView {
                 let worker_session = Arc::clone(&session);
                 let errors = Arc::clone(&self.build_error);
                 let sent = Arc::clone(&self.poses.sent);
+                // Its own: the last builder may still be ending.
+                self.baking = Default::default();
+                let baking = Arc::clone(&self.baking);
                 let spawned = std::thread::Builder::new()
                     .name("storm-snapshots".into())
-                    .spawn(move || build_snapshots(rx, worker_session, errors, sent));
+                    .spawn(move || build_snapshots(rx, worker_session, errors, sent, baking));
                 match spawned {
                     Ok(_) => {
                         self.session = Some(session);
@@ -230,20 +243,18 @@ impl Drop for StormView {
 }
 
 /// Builds each job's snapshot and sends it (only what changed) to the
-/// helper; jobs that queued up meanwhile are skipped for the newest. Each
-/// job sent is recorded in `sent` with its scene edit number, before the
+/// helper; jobs that queued up meanwhile are skipped for the newest, and one
+/// whose materials needed pictures baked is sent again with them. Each job
+/// sent is recorded in `sent` with its scene edit number, before the
 /// session is let go, so no picture of it can be taken unrecorded.
 fn build_snapshots(
     jobs: mpsc::Receiver<Job>,
     session: Arc<Mutex<LiveSession>>,
     errors: Arc<Mutex<Option<String>>>,
     sent: super::storm_pose::SentList,
+    baking: Arc<AtomicBool>,
 ) {
-    while let Ok(mut job) = jobs.recv() {
-        while let Ok(newer) = jobs.try_recv() {
-            job = newer;
-        }
-        let built = job.snapshot();
+    operandi_cycles::live_snapshots::run(jobs, &baking, Job::snapshot, |job, _, built| {
         let result = built.and_then(|snapshot| {
             let mut session = session.lock().unwrap_or_else(|e| e.into_inner());
             session.send_scene(snapshot)?;
@@ -252,7 +263,7 @@ fn build_snapshots(
             Ok(())
         });
         *errors.lock().unwrap_or_else(|e| e.into_inner()) = result.err();
-    }
+    });
 }
 
 /// Live renderer sessions keyed to their 3D views.
@@ -527,12 +538,13 @@ impl Operandi {
             return None;
         }
         let now = Instant::now();
-        let check = self
-            .storm_views
-            .views
-            .get(&view)?
-            .last_check
-            .is_none_or(|t| now.duration_since(t) >= SCENE_CHECK);
+        let check = !self.paint_stroke_running()
+            && self
+                .storm_views
+                .views
+                .get(&view)?
+                .last_check
+                .is_none_or(|t| now.duration_since(t) >= SCENE_CHECK);
         // The evaluated scene, only when it is time to look for changes.
         let scene = check.then(|| {
             self.editor
@@ -580,7 +592,10 @@ impl Operandi {
                 v.jobs = None;
             }
         }
-        if let Some(scene) = scene {
+        if let Some(mut scene) = scene {
+            // Snapshots read the selected renderer's settings. Select the
+            // live kit on this evaluated copy only, before comparing it.
+            scene.render.renderer.clone_from(&v.renderer.id);
             v.last_check = Some(now);
             let changed = v
                 .last_scene
@@ -590,7 +605,8 @@ impl Operandi {
             if changed && let Some(jobs) = &v.jobs {
                 let (eye, right, up, forward) = camera.basis();
                 let job = Job {
-                    scene: scene.clone(),
+                    renderer_displacement: v.renderer.renderer_displacement,
+                    scene: self.painting.files.view_scene(&self.editor, &scene),
                     view: operandi_cycles::View::perspective(eye, right, up, forward, 0.5),
                     size: pixels,
                     number: v.poses.next_job(),
@@ -612,6 +628,9 @@ impl Operandi {
         // Pictures come in on their own: keep looking while the helper
         // starts and for a while after each change or picture (textures
         // loading bring more), then let the view rest.
+        if v.baking.load(Ordering::Relaxed) {
+            v.last_activity = now;
+        }
         v.poses.update();
         if v.session.is_some()
             && (v.picture.is_none() || now.duration_since(v.last_activity) < LOOK_FOR)

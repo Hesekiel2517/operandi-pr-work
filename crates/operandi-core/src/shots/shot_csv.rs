@@ -5,7 +5,9 @@
 //! `name`, `frames` (`1-120` or one frame), `camera`, `status`, `note`,
 //! `render`, and one column per pass group, named like the group
 //! (`Material`). A pass group cell holds a pass name, or several split by
-//! `|` (`Oak|Walnut`) for one render per combination. Fields are
+//! `|` (`Oak|Walnut`) for one render per combination. An actor's column is
+//! `action:Robot`; its cell holds an action's name, `none` for the scene
+//! level, or nothing for no pick. Fields are
 //! separated by `,` or `;` (what a spreadsheet set to German saves); the
 //! list separator is `|` in both, so a list never splits a row. Any other
 //! column is kept on the shot for name templates (`{client}`); `#` lines
@@ -23,6 +25,9 @@ const FIXED: [&str; 7] = [
 ];
 /// Header prefix that makes a missing pass group on import with create.
 const NEW_GROUP_PREFIX: &str = "group:";
+
+/// Header prefix of an actor's column: its cells pick actions.
+const ACTION_PREFIX: &str = "action:";
 
 /// Returns whether `name` was a CSV or render command.
 pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<bool> {
@@ -80,6 +85,12 @@ pub fn export(scene: &Scene, semicolon: bool) -> String {
     }
     let mut head: Vec<String> = FIXED.iter().map(|s| s.to_string()).collect();
     head.extend(groups.iter().map(|(_, n)| n.clone()));
+    let actors = &scene.shots.actors;
+    head.extend(
+        actors
+            .iter()
+            .map(|a| format!("{ACTION_PREFIX}{}", actor_text(scene, *a))),
+    );
     head.extend(extra.iter().cloned());
     let mut out = String::new();
     let line = |cells: Vec<String>, out: &mut String| {
@@ -99,6 +110,10 @@ pub fn export(scene: &Scene, semicolon: bool) -> String {
                 .filter_map(|p| scene.pass_group(*g)?.pass(*p).map(|p| p.name.clone()))
                 .collect();
             cells.push(names.join(&LIST_SEPARATOR.to_string()));
+        }
+        for actor in actors {
+            let pick = sh.actions.get(actor);
+            cells.push(pick.map_or(String::new(), |x| action_text(scene, *actor, *x)));
         }
         for k in &extra {
             cells.push(sh.extra.get(k).cloned().unwrap_or_default());
@@ -137,6 +152,10 @@ enum Column {
     /// A `group:` column whose pass group doesn't exist, without create:
     /// reported and left out.
     MissingGroup(String),
+    /// An actor's column.
+    Action(u64),
+    /// An `action:` column whose actor doesn't exist: reported and left out.
+    MissingActor(String),
     Extra(String),
 }
 
@@ -146,6 +165,12 @@ fn columns(scene: &Scene, head: &[String], create: bool) -> Vec<Column> {
             let t = h.trim();
             if let Some(f) = FIXED.iter().find(|f| f.eq_ignore_ascii_case(t)) {
                 return Column::Fixed(f);
+            }
+            if let Some(name) = t.strip_prefix(ACTION_PREFIX).map(str::trim) {
+                return match find_actor(scene, name) {
+                    Some(id) => Column::Action(id),
+                    None => Column::MissingActor(name.to_owned()),
+                };
             }
             let named = t.strip_prefix(NEW_GROUP_PREFIX).map(str::trim);
             let name = named.unwrap_or(t);
@@ -186,6 +211,7 @@ pub fn import(e: &mut Editor, text: &str, create: bool, dry: bool) -> Result<Str
     for col in &cols {
         match col {
             Column::NewGroup(n) => report.created.push(format!("pass group {n}")),
+            Column::MissingActor(n) => report.missing.push(format!("actor {n}")),
             Column::MissingGroup(n) => report.unknown.push(format!("pass group {n}")),
             _ => {}
         }
@@ -238,6 +264,8 @@ struct Report {
     changed: usize,
     created: Vec<String>,
     unknown: Vec<String>,
+    /// Not found, and an import never makes them: actors and actions.
+    missing: Vec<String>,
 }
 
 impl Report {
@@ -252,6 +280,9 @@ impl Report {
                 "; not found (import with create to make them): {}",
                 self.unknown.join(", ")
             ));
+        }
+        if !self.missing.is_empty() {
+            t.push_str(&format!("; not in the scene: {}", self.missing.join(", ")));
         }
         t
     }
@@ -289,6 +320,7 @@ fn import_row(
         match col {
             Column::Fixed(f) => fixed_cell(s, id, f, value, report)?,
             Column::Group(g) => group_cell(s, id, *g, value, create, report)?,
+            Column::Action(actor) => action_cell(s, id, *actor, value, report)?,
             Column::Extra(k) => {
                 if k.len() > super::shot_list::MAX_TEXT || value.len() > super::shot_list::MAX_TEXT
                 {
@@ -301,7 +333,7 @@ fn import_row(
                     sh.extra.insert(k.clone(), value.to_owned());
                 }
             }
-            Column::NewGroup(_) | Column::MissingGroup(_) => {}
+            Column::NewGroup(_) | Column::MissingGroup(_) | Column::MissingActor(_) => {}
         }
     }
     Ok(())
@@ -386,6 +418,27 @@ fn group_cell(
     if old != picks {
         sh.skip.clear();
     }
+    Ok(())
+}
+
+/// The action shot `id` picks for `actor`, from its CSV cell.
+fn action_cell(s: &mut Scene, id: u64, actor: u64, value: &str, report: &mut Report) -> Result<()> {
+    if !s.shots.actors.contains(&actor) {
+        s.shots.actors.push(actor);
+    }
+    let pick = match value {
+        "" => None,
+        _ => find_shot_action(s, actor, value),
+    };
+    if pick.is_none() && !value.is_empty() {
+        let missing = format!("action {} {value}", actor_text(s, actor));
+        report.missing.push(missing);
+    }
+    let sh = shot_mut(s, id)?;
+    match pick {
+        Some(p) => sh.actions.insert(actor, p),
+        None => sh.actions.remove(&actor),
+    };
     Ok(())
 }
 

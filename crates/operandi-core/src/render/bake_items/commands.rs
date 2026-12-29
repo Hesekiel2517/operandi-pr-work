@@ -253,9 +253,9 @@ fn mesh_ids(scene: &Scene, a: &Args) -> Result<Vec<u64>> {
     let from = text_arg(a, "from")?.unwrap_or_else(|| "selected".into());
     let ids = match from.as_str() {
         "selected" => scene.selected_meshes(),
-        "active" => scene.active_meshes(),
+        "active" => scene.active_meshes_not_hidden(),
         "inactive" => {
-            let active = scene.active_meshes();
+            let active = scene.active_meshes_not_hidden();
             let inactive =
                 |i: &&crate::Item| i.is_mesh() && scene.shows(i) && !active.contains(&i.id);
             scene.items.iter().filter(inactive).map(|i| i.id).collect()

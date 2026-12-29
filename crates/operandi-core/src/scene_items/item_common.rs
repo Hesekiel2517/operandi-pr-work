@@ -163,6 +163,12 @@ pub struct ItemCommon {
     /// stays as it is. Native version 166.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion: Option<Box<crate::motion_blur::ItemMotion>>,
+    /// A mesh's points per sample time, played by a Point Cache Playback
+    /// row in its Mesh Stack (meshop_point_cache.rs). Kept here so every
+    /// item kind's constructor stays as it is. Scene feature
+    /// `embedded_point_cache`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub point_cache: Option<crate::meshops::meshop_point_cache::EmbeddedPointCache>,
 }
 
 fn is_default_extras(x: &crate::item_extras::ItemExtras) -> bool {

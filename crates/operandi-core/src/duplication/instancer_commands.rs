@@ -25,6 +25,31 @@ pub(crate) fn command(
                 e.scene.item(item).and_then(|i| i.push_apart.as_deref()),
             )?,
         },
+        "operandi.pointOp.set" => Command::SetPointOp {
+            item,
+            settings: settings(args, e.scene.item(item).and_then(|i| i.point_op.as_deref()))?,
+        },
+        "operandi.pointOp.remove" => Command::RemovePointOp { item },
+        "operandi.pointOp.move" => Command::MovePointOp {
+            item,
+            instancer: crate::command_exec::opt_u64(args, "instancer")?
+                .ok_or("instancer is required")?,
+            to: match args.get("direction").and_then(Value::as_str) {
+                Some("up") => crate::duplication::point_op::StackMove::Up,
+                Some("down") => crate::duplication::point_op::StackMove::Down,
+                _ => return Err("direction is up or down".into()),
+            },
+        },
+        "operandi.generator.freeze" => Command::FreezePoints { item },
+        "operandi.replicator.addOperator" => Command::AddInstancerOperator {
+            item,
+            kind: Box::new(
+                args.get("type")
+                    .and_then(Value::as_str)
+                    .and_then(crate::duplication::point_op::OpKind::parse)
+                    .ok_or("type is transform or shade")?,
+            ),
+        },
         "operandi.replicator.set" => Command::SetReplicator {
             item,
             settings: settings(

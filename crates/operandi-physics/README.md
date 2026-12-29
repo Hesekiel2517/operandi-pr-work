@@ -145,8 +145,9 @@ poured onto a plate and three pancakes at 1.2 mm voxels went from 100 to
 50 s for its first 24 frames (528 steps). A body without an inside the
 grid can see (a triangle mesh, a plate thinner than a voxel) counts as
 solid for two voxels on its dry side, and no particle hops through it
-(`flip_thin.rs`; static and kinematic bodies). Reseeding moves particles from crowded voxels to thin ones and
-never adds volume. The `.opsim` file keeps the particle
+(`flip_thin.rs`; static and kinematic bodies). Reseeding moves particles
+from crowded voxels to thin ones, never across such a body, and never
+adds volume. The `.opsim` file keeps the particle
 state in the `FLIP` chunk, with deep cells added in format 4.
 Per frame on the dam-break probe (single run on a busy
 machine, `flip_tests::flip_speed_probe`): 24 voxels a metre (2.6k

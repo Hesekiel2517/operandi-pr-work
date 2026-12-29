@@ -141,6 +141,7 @@ impl crate::Editor {
                 | Command::SelectItem(_)
                 | Command::SelectItems(_)
                 | Command::Select { .. }
+                | Command::SelectBetweenClick { .. }
                 | Command::ClearSelection
                 | Command::DropItems { .. }
                 | Command::EndSelection { .. }
@@ -205,6 +206,14 @@ fn item_level(cmd: &Command) -> bool {
             | Command::NewMesh
             | Command::NewMeshBeside
             | Command::NewNamedMesh(_)
+            // A Shift-clicked shape is a new item too: the mesh that was
+            // selected earlier has no say in its place (PCL-22).
+            | Command::InsertUnit {
+                destination: crate::UnitDestination::NewMesh,
+                ..
+            }
+            | Command::InsertShapeUnit(_, crate::UnitDestination::NewMesh)
+            | Command::InsertEllipsoidUnit(crate::UnitDestination::NewMesh)
             | Command::NewBackdrop
             | Command::BackdropLoadImage { .. }
             | Command::EditBackdrop { .. }

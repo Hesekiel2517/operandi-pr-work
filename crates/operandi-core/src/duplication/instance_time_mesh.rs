@@ -73,7 +73,15 @@ impl<'a> TimedMeshes<'a> {
         }
     }
 
-    fn mesh(&mut self, source: u64, time: Tick) -> Option<MeshSlot> {
+    /// The document at `time`.
+    pub(crate) fn posed(&mut self, time: Tick) -> &Scene {
+        let doc = self.doc;
+        self.posed.entry(time).or_insert_with(|| pose(doc, time))
+    }
+
+    /// The mesh `source`'s stack makes at `time`; `None` at the scene's own
+    /// time or without a stack.
+    pub(crate) fn mesh(&mut self, source: u64, time: Tick) -> Option<MeshSlot> {
         if time == self.doc.time.current
             || self
                 .doc
@@ -85,8 +93,7 @@ impl<'a> TimedMeshes<'a> {
         if let Some(known) = self.meshes.get(&(time, source)) {
             return known.clone();
         }
-        let doc = self.doc;
-        let posed = self.posed.entry(time).or_insert_with(|| pose(doc, time));
+        let posed = self.posed(time);
         let made = posed
             .item(source)
             .and_then(|item| runtime(time).current(posed, item))

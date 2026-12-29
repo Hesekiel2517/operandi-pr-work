@@ -55,6 +55,8 @@ Every layout keeps its own zones: which are open and what each one shows. Switch
 
 The other five buttons of the pie are your first layouts, as in the **Layouts** pie, with the open one marked. Pick one to switch to it.
 
+In the **Animate** layout, **Alt+Space** opens the **Animate** pie instead. Pick **Layouts** in it, then the layout you want.
+
 ## Tap instead of hold
 
 Tap **Alt+Space** without moving and the pie stays open. Click a button to run it, or press Esc or click elsewhere to close the pie and change nothing.

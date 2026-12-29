@@ -85,6 +85,7 @@ fn intersect(mesh: &Mesh, cutter: Mesh, what: &str) -> Result<Option<Mesh>> {
         combined,
         target,
         drivers: vec![driver],
+        aside: Vec::new(),
         to_world: DMat4::IDENTITY,
     };
     match boolean_gathered(&g, BooleanOp::Intersect, what) {

@@ -220,6 +220,8 @@ impl Editor {
         // TK-30: the drag's edit keys when it ends, not only on Drop.
         let base = std::mem::take(&mut next.base);
         self.auto_key_from(&base);
+        let refused = crate::anim::actors::settle(&mut self.scene, &base);
+        self.anim.say_refused(refused);
         step.after = self.scene.clone();
         self.session.last_transform_step = Some(Arc::new(step));
         next.base = self.scene.clone();
@@ -355,7 +357,7 @@ impl Editor {
     pub(super) fn handle_select_polygon_set(&mut self, name: String) -> Result<()> {
         self.require_idle()?;
         let item = self.scene.active().ok_or("Select a mesh")?;
-        if !self.scene.shows(item) {
+        if !self.scene.shows_to_edit(item) {
             return Err("Show the mesh before recalling components".into());
         }
         let members = item
@@ -620,9 +622,7 @@ impl Editor {
                 return Err("Scene item/identity budget exhausted".into());
             }
             scene.next_id = next;
-            scene.new_mesh()?;
-            // The new item is named after the shape (unit-primitive rule 10).
-            scene.active_mut().ok_or("Missing new mesh")?.name = tool.label().into();
+            scene.new_unit_mesh(tool.label())?;
         } else {
             // PNM-02..04, PNM-D1: the last selected mesh, else a new one,
             // in this same step (primitive_target.rs).
@@ -637,7 +637,12 @@ impl Editor {
         if !item.is_mesh() {
             return Err(LOCATOR_NO_GEOMETRY.into());
         }
-        if !scene.shows(item) {
+        let takes = if tool == Tool::Box {
+            scene.shows_to_add(item)
+        } else {
+            scene.shows(item)
+        };
+        if destination == UnitDestination::ExistingMesh && !takes {
             return Err("Unit insertion requires one visible mesh".into());
         }
         let item_id = item.id;

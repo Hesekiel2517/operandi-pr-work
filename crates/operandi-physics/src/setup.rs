@@ -200,6 +200,18 @@ pub enum MassSpec {
     Mass(f32),
 }
 
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+fn is_one(v: &f32) -> bool {
+    *v == 1.0
+}
+
 /// One body (one item made dynamic, kinematic or a collider).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BodyDesc {
@@ -214,12 +226,28 @@ pub struct BodyDesc {
     /// (gravity doesn't move it) until something hits it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub start_asleep: bool,
+    /// How fast the body's motion and spin die away as in still air (per
+    /// second, 0 for none): each step divides its velocity by 1 + step
+    /// length × damping.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub linear_damping: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub angular_damping: f32,
+    /// How much of the solver's gravity pulls the body (1 all, 0 none).
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub gravity_scale: f32,
     /// The body's shape changes during the run (reshape.rs): its polygons
     /// in its own frame at the start. It needs exactly one collider, a
     /// convex hull, which follows the shape the shape hook gives after
     /// each frame. Rapier only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reshape: Option<crate::reshape::BodyShape>,
+    /// Kelvin above the ambient air, as smoke's temperature: melting
+    /// material that touches the body takes on this temperature instead of
+    /// the air's (`mpm_melt.rs`). 0 (the default) is the air's own: the
+    /// body neither heats nor cools.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub temperature: f32,
 }
 
 /// A collision shape in the collider's own space, centred on its origin.
@@ -580,6 +608,7 @@ impl SimSetup {
         crate::rule_fields::validate(&self.rules, |f| match f {
             crate::rule_fields::FieldSource::Smoke(id) => self.smokes.iter().any(|s| s.id == id),
             crate::rule_fields::FieldSource::Body(id) => ids.binary_search(&id).is_ok(),
+            crate::rule_fields::FieldSource::Liquid(id) => self.flips.iter().any(|f| f.id == id),
         })
     }
 
@@ -938,6 +967,14 @@ impl SimSetup {
                     || smokes.binary_search(&crate::smoke::SmokeId(b.0)).is_ok()
                     || self.whitewaters.iter().any(|w| w.id.0 == b.0)
             })?;
+            if let ForceKind::LiquidFlow { liquid } = force.kind
+                && flips.binary_search(&liquid).is_err()
+            {
+                return invalid(format!(
+                    "force {} reads liquid {}, which the setup doesn't have",
+                    force.id.0, liquid.0
+                ));
+            }
             if let ForceKind::Flow { domain } = force.kind
                 && smokes.binary_search(&domain).is_err()
             {
