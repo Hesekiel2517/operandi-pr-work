@@ -122,6 +122,8 @@ mod action_center_scale_clean_spec;
 mod action_centers;
 #[path = "action_layers.rs"]
 mod action_layers;
+#[path = "action_query.rs"]
+mod action_query;
 #[path = "active_task.rs"]
 mod active_task;
 #[path = "actors.rs"]
@@ -937,6 +939,9 @@ mod meshop_set_edge_weight;
 mod meshop_slicers_batch5;
 #[path = "meshop_stash.rs"]
 mod meshop_stash;
+#[path = "meshop_strand_grow.rs"]
+mod meshop_strand_grow;
+mod meshop_strand_tubes;
 #[path = "meshop_text.rs"]
 mod meshop_text;
 #[path = "meshop_thicken.rs"]
@@ -1116,6 +1121,8 @@ mod physics_constraints;
 mod physics_continua;
 #[path = "physics_continua_ground.rs"]
 mod physics_continua_ground;
+#[path = "physics_continua_melting.rs"]
+mod physics_continua_melting;
 #[path = "physics_continua_values.rs"]
 mod physics_continua_values;
 #[path = "physics_core.rs"]
@@ -1222,6 +1229,8 @@ mod physics_soft_sand;
 mod physics_solver_uses;
 #[path = "physics_start_size.rs"]
 mod physics_start_size;
+#[path = "physics_strands.rs"]
+mod physics_strands;
 #[path = "physics_surface.rs"]
 mod physics_surface;
 #[path = "physics_surface_blobs.rs"]
@@ -1240,6 +1249,10 @@ mod physics_whitewater;
 mod physics_whitewater_mist;
 #[path = "pick_order.rs"]
 mod pick_order;
+#[path = "point_attributes.rs"]
+mod point_attributes;
+#[path = "point_stream.rs"]
+mod point_stream;
 #[cfg(operandi_specs)]
 #[path = "poly_flip_clean_spec.rs"]
 mod poly_flip_clean_spec;

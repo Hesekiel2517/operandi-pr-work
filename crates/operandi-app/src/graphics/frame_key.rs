@@ -481,7 +481,7 @@ mod tests {
             .filter(|p| matches!(p.name.as_str(), "Performance" | "Quality"))
         {
             let mut display = crate::view_display::ViewDisplay::default();
-            display.apply(preset);
+            display.settings = preset.apply_to(display.settings);
             let mut before = world();
             before.items[0].0 = item.id;
             before.looks = Look::pair(&display, operandi_core::Mode::Polygon);

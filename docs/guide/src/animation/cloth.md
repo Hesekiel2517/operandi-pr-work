@@ -23,6 +23,32 @@ A mesh's lines hang as ropes: polylines (for example drawn with the [Pen](../mod
 
 For cables between parts that should stay put after one bake, [Cable Sim](../curve/cable-sim.md) in the Mesh Stack is the other way.
 
+## Hair, fur and strands
+
+Turn **Strands** on in the Cloth tab's **Strands** section and the mesh's lines act as hair, fur or cables. Grow them with [Grow Strands](../curve/grow-strands.md), or draw them yourself. Each set of joined lines is one strand. Its root is its first pinned or attached point, or else its lowest-numbered end.
+
+1. Make the strands' mesh a cloth and turn **Strands** on.
+2. Attach the roots to the head's rigid body (the **Strand Roots** weight map from Grow Strands holds them), or pin them.
+3. Raise **Style Hold** until the hair keeps its shape as the head moves, and lower **Style Tip** so the tips stay loose.
+4. Turn **Volume** on so a mass of hair keeps its volume and moves together.
+
+| Row | What it does | Default |
+|---|---|---|
+| **Strands** | The mesh's lines act as strands. | Off |
+| **Twist Softness** | How easily strands twist about themselves, as a share of **Bend**: 1 twists as easily as it bends, 0 not at all. | 1 |
+| **Roots Follow** | Roots attached to a body turn with it, so each strand leaves the body in the direction it was made. Pinned roots turn with the item when the root and the point after it are both pinned. | On |
+| **Style Hold** | How much of the way back to its rest shape around its root a strand goes each frame, at the root. 0 is off: only Bend and Twist hold it. | 0 |
+| **Style Tip** | The style hold at the tips, as a share of the root's. It fades along the strand in between. | 1 |
+| **Volume** | Strands meet each other through a grid instead of one by one: cheap, even for many strands. | Off |
+| **Volume Cell** | The grid's cell size, about the width of a lock of hair. | 10 mm |
+| **Volume Friction** | How much strands that rub on each other move together. | 0.2 |
+| **Volume Repulsion** | How firmly strands packed tighter than they were made push apart, so hair keeps its volume. | 0.5 |
+| **Tube Sides** | Shows and renders the simulated strands as tubes of this many sides, as thick as their **widths** weight map (Grow Strands' **Width**), like [Strand Tubes](../curve/strand-tubes.md). The simulation still moves the lines. 0 shows plain lines; renders then draw them as round hair as thick as their widths. | 0 |
+
+When the mesh has a **Strand Guides** weight map (from Grow Strands' **Guide Every**), only the strands whose roots it weights are simulated. Every other strand follows the three guides nearest its root, bent and turned as they are, so thick hair costs about as much as its guides.
+
+Each row is a channel too (`clothStrands`, `clothStyleHold`, `clothVolumeFriction`…). Strands need the XPBD **Method**: with VBD, Style Hold and Volume still work, but Twist Softness and Roots Follow do nothing.
+
 ## Soft bodies
 
 A soft body is a closed mesh that keeps its form: it falls, lands, wobbles and tumbles, but doesn't collapse like an empty sack.
@@ -43,6 +69,10 @@ Pinned points don't fall: they move with the item.
 
 The pins are kept in a weight map called **Pin** (weight 1 is pinned), so you can also paint it. Animate the item (move or rotate it) and its pinned points follow while the rest of the cloth trails behind.
 
+### Ride on another mesh
+
+**Ride On** in the Cloth section picks another mesh whose surface the pinned points ride on, even as it bends, is skinned to a rig, morphs or changes through its Mesh Stack: hair rooted on a character's head, a dress stitched to a body. Each pinned point holds on to the part of the surface nearest it at the start frame and turns with it, so strand roots keep leaving the head in the direction they grew. **Its Own Item** (the default) lets them ride on the cloth's own item. The surface must keep its points while it plays.
+
 
 ## Attach points to bodies
 
@@ -52,7 +82,7 @@ Points can also hang on a rigid body: a rope on a crane's hook with a load at it
 2. Select the cloth's points to attach.
 3. On the Cloth tab, under **Attachments**, pick the body and choose **Attach Selected Points**.
 
-The points move with the body. On a Dynamic body the pull goes both ways: a load hangs from its rope, swings on it and stretches it no further than the rope is long, and a cloth tied to a box drags the box along. Each attached body gets a weight map (**Attach** and the body's id), so you can paint it too. **Detach** takes all of a body's points off again. An attached point isn't pinned, and a point hangs on one body only. A cloth doesn't collide with a body it is attached to, and cloths attached to the same body don't collide with each other, so leaves rooted in a lettuce core can start inside it and inside each other. They can also pass through each other further out. Ropes, cloth and soft bodies all attach the same way.
+The points move with the body. On a Dynamic body the pull goes both ways: a load hangs from its rope, swings on it and stretches it no further than the rope is long, and a cloth tied to a box drags the box along. Each attached body gets a weight map (**Attach** and the body's id), so you can paint it too. **Detach** takes all of a body's points off again. An attached point isn't pinned, and a point hangs on one body only. Points that start inside a body the cloth is attached to, or touching it, don't collide with that body, and cloths attached to the same body don't collide with each other, so leaves rooted in a lettuce core can start inside it and inside each other. They can also pass through each other further out. The rest of the cloth still collides with the body without pushing it, so hair rooted on a head lies on the head instead of swinging through it. Ropes, cloth and soft bodies all attach the same way.
 
 The command is `operandi.physics.cloth.attach body:<item>` (`points:`, `map:`, `attached:false`).
 

@@ -238,3 +238,106 @@ fn ng450_dragging_a_tab_with_the_mouse_moves_it() {
         [Tab::Stack(ids[1]), rig, Tab::Stack(ids[0])]
     );
 }
+
+const WOOD: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../fixtures/material-graph/painted-wood.mtlx"
+);
+const BRICK: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../fixtures/materialx-examples/StandardSurface/standard_surface_brick_procedural.mtlx"
+);
+
+/// Imports `file`, opens its graph in a tab, and returns the graph's id.
+fn material(app: &mut crate::Operandi, file: &str) -> u64 {
+    app.execute(&format!("operandi.materialx.import filename:\"{file}\""));
+    let graphs = &app.editor.scene.shader_tree.node_graphs.graphs;
+    let id = graphs.last().expect("imported").id;
+    app.execute(&format!("operandi.graph.openLevel level:mtlx:{id}"));
+    app.schematic_tabs_frame();
+    id
+}
+
+fn labels(app: &mut crate::Operandi) -> Vec<String> {
+    let all = tabs(app).tabs();
+    all.iter().map(|t| app.schematic_tab_label(t)).collect()
+}
+
+/// Sylvain, 2026-12-28: every material tab had the name of the one shown.
+#[test]
+fn ng450_each_material_tab_keeps_its_own_name() {
+    let mut app = box_app();
+    app.schematic_tabs_frame();
+    material(&mut app, WOOD);
+    material(&mut app, BRICK);
+    let before = labels(&mut app);
+    assert_eq!(before.len(), 3, "{before:?}");
+    assert_ne!(before[1], before[2]);
+    let first = tabs(&mut app).tabs()[1].clone();
+    app.schematic_show_tab(&first);
+    app.schematic_tabs_frame();
+    assert_eq!(labels(&mut app), before);
+    assert_eq!(tabs(&mut app).active, 1);
+}
+
+#[test]
+fn ng450_a_material_thats_gone_loses_its_tab() {
+    let mut app = box_app();
+    app.schematic_tabs_frame();
+    material(&mut app, WOOD);
+    assert_eq!(strip(&mut app), ["+rig", "*+material"]);
+    app.editor.scene.shader_tree = Default::default();
+    app.schematic_tabs_frame();
+    assert_eq!(strip(&mut app), ["*+rig"]);
+}
+
+/// Sylvain, 2026-12-28: ids start again in each scene, so a tab kept from
+/// one scene opened another scene's material, or none.
+#[test]
+fn each_open_scene_has_its_own_tabs() {
+    let mut app = box_app();
+    app.schematic_tabs_frame();
+    let wood = material(&mut app, WOOD);
+    app.new_scene_tab();
+    app.schematic_tabs_frame();
+    assert_eq!(strip(&mut app), ["*+rig"]);
+    assert_eq!(app.graph_window.graph, None);
+    material(&mut app, BRICK);
+    let brick = labels(&mut app);
+    // A pick made here isn't for the other scene.
+    app.schematics.list_picked(Some(1));
+    app.switch_scene_now(0);
+    app.schematic_tabs_frame();
+    assert_eq!(strip(&mut app), ["+rig", "*+material"]);
+    assert_eq!(app.graph_window.graph, Some(wood));
+    assert_ne!(labels(&mut app), brick);
+    app.switch_scene_now(1);
+    app.schematic_tabs_frame();
+    assert_eq!(labels(&mut app), brick);
+}
+
+/// A Schematic window's tabs, parked while another panel is current.
+#[test]
+fn a_parked_panels_tabs_stay_with_their_scene_too() {
+    let mut app = box_app();
+    app.schematic_tabs_frame();
+    material(&mut app, WOOD);
+    let docked = app.schematics.current();
+    app.schematic_new_window();
+    assert_ne!(app.schematics.current(), docked);
+    app.new_scene_tab();
+    app.schematic_checkout(docked);
+    app.schematic_tabs_frame();
+    assert_eq!(strip(&mut app), ["*+rig"]);
+}
+
+#[test]
+fn closing_the_last_scene_starts_the_tabs_afresh() {
+    let mut app = box_app();
+    app.schematic_tabs_frame();
+    material(&mut app, WOOD);
+    app.close_active_scene();
+    app.schematic_tabs_frame();
+    assert_eq!(strip(&mut app), ["*+rig"]);
+    assert_eq!(app.graph_window.graph, None);
+}

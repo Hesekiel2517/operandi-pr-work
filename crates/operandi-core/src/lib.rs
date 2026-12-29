@@ -43,20 +43,20 @@ mod physics;
 #[cfg(feature = "physics")]
 #[allow(unused_imports)]
 pub(crate) use physics::{
-    physics_adapter, physics_bake, physics_cloth_adapter, physics_continua_adapter,
-    physics_force_adapter, physics_particle_adapter, physics_replica_adapter,
-    physics_replica_links, physics_smoke_adapter, physics_smoke_output,
+    physics_adapter, physics_bake, physics_cloth_adapter, physics_cloth_surface,
+    physics_continua_adapter, physics_force_adapter, physics_particle_adapter,
+    physics_replica_adapter, physics_replica_links, physics_smoke_adapter, physics_smoke_output,
 };
 #[allow(unused_imports)]
 pub use physics::{
     physics_bond_strength, physics_cloth, physics_cloth_commands, physics_commands,
     physics_constraint_axes, physics_constraint_commands, physics_constraints, physics_continua,
-    physics_continua_commands, physics_estimate, physics_force_commands, physics_forces,
-    physics_items, physics_motion, physics_particle_commands, physics_particles,
+    physics_continua_commands, physics_continua_melting, physics_estimate, physics_force_commands,
+    physics_forces, physics_items, physics_motion, physics_particle_commands, physics_particles,
     physics_point_values, physics_replicas, physics_rules, physics_runtime, physics_shatter,
     physics_shatter_presets, physics_smoke, physics_smoke_commands, physics_start_size,
-    physics_surface, physics_surface_cache, physics_surface_commands, physics_surface_mesh,
-    physics_values, physics_whitewater, physics_whitewater_commands,
+    physics_strands, physics_surface, physics_surface_cache, physics_surface_commands,
+    physics_surface_mesh, physics_values, physics_whitewater, physics_whitewater_commands,
 };
 mod splats;
 #[allow(unused_imports)]
@@ -122,11 +122,13 @@ pub(crate) use meshops::meshop_cable_grow;
 pub use meshops::meshop_cable_sim;
 pub use meshops::meshop_kit_falloff;
 pub use meshops::meshop_mdd;
+pub use meshops::meshop_point_cache;
 #[allow(unused_imports)]
 pub use meshops::meshop_python;
 #[allow(unused_imports)]
 pub use meshops::meshop_python_data;
 pub use meshops::meshop_python_history;
+pub use meshops::meshop_python_log;
 pub use meshops::{frame_state, history_window};
 // Its own line: the app and tests name WeightMapFalloff (#1376).
 pub use meshops::meshop_weight_map_falloff;
@@ -139,9 +141,9 @@ pub use meshops::{
     meshop_cage_commands, meshop_channels, meshop_conditional_loop, meshop_curve_source,
     meshop_deformer_influence, meshop_effector, meshop_effector_controls, meshop_effector_settings,
     meshop_lattice, meshop_morph_influence, meshop_screw, meshop_selection, meshop_selection_items,
-    meshop_stash, meshop_tool_chain, meshop_tool_pipe, meshop_types, meshop_uv_transform,
-    meshop_wrap, procedural, screw_parts, script_mesh, splat_stack, stack_level, stack_steps,
-    stack_values,
+    meshop_stash, meshop_strand_grow, meshop_tool_chain, meshop_tool_pipe, meshop_types,
+    meshop_uv_transform, meshop_wrap, procedural, screw_parts, script_mesh, splat_stack,
+    stack_level, stack_steps, stack_values,
 };
 #[allow(unused_imports)]
 pub(crate) use meshops::{

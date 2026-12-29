@@ -1,6 +1,6 @@
 //! The Shots panel (PanelKind::Shots): one row per shot with its camera,
-//! frames, the passes it picks in each pass group column, status and
-//! renders, and below it the selected shot's note. Every edit is a typed
+//! frames, the passes it picks in each pass group column, the action it
+//! plays in each actor column, status and renders, and below it the selected shot's note. Every edit is a typed
 //! `operandi.shot.*` command, so buttons, the command line and scripts
 //! share one path (UIC-225). Shot logic lives in operandi-core `shots/`;
 //! this file only draws and sends lines.
@@ -50,6 +50,8 @@ struct Row {
     render: bool,
     /// Per shown pass group: (group, passes picked).
     picks: Vec<(u64, Vec<u64>)>,
+    /// Per shown actor: (actor, action picked; `Some(None)` is "(none)").
+    actions: Vec<(u64, Option<Option<u64>>)>,
     /// Renders a Render makes of this shot (pass combinations).
     renders: usize,
 }
@@ -68,6 +70,9 @@ fn row_of(scene: &Scene, sh: &Shot) -> Row {
             .groups
             .iter()
             .map(|g| (*g, sh.passes.get(g).cloned().unwrap_or_default()))
+            .collect(),
+        actions: (scene.shots.actors.iter())
+            .map(|a| (*a, sh.actions.get(a).copied()))
             .collect(),
         renders: shot_render::combinations(scene, sh).len(),
     }
@@ -115,6 +120,13 @@ impl Operandi {
             .filter(|g| !scene.shots.groups.contains(&g.id))
             .map(|g| (g.id, g.name.clone()))
             .collect();
+        let actors = &scene.animation.actors.list;
+        let hidden_actors: Vec<(u64, String)> = actors
+            .iter()
+            .filter(|a| !scene.shots.actors.contains(&a.id))
+            .map(|a| (a.id, a.name.clone()))
+            .collect();
+        let no_actors = actors.is_empty();
         ui.horizontal_wrapped(|ui| {
             if ui
                 .button("Add Shot")
@@ -137,6 +149,22 @@ impl Operandi {
                 })
                 .response
                 .on_hover_text("Show a pass group as a column: each shot picks its passes there");
+            crate::controls::dropdown::ComboBox::from_id_salt("shots-show-actor")
+                .selected_text("Show Actor")
+                .show_ui(ui, |ui| {
+                    if no_actors {
+                        ui.label("The scene has no actors");
+                    } else if hidden_actors.is_empty() {
+                        ui.label("Every actor is shown");
+                    }
+                    for (id, name) in &hidden_actors {
+                        if ui.selectable_label(false, name).clicked() {
+                            lines.push(format!("operandi.shot.showActor actor:{id}"));
+                        }
+                    }
+                })
+                .response
+                .on_hover_text("Show an actor as a column: each shot picks the action it plays");
             ui.separator();
             let why = if busy {
                 "A pass render is running"
@@ -191,7 +219,7 @@ impl Operandi {
     fn shot_template_field(&mut self, ui: &mut Ui, lines: &mut Vec<String>) {
         let current = self.editor.scene.shots.template.clone();
         ui.label("Names").on_hover_text(
-            "{code}, {name}, {status}, {passes}, a pass group's name, or a CSV column",
+            "{code}, {name}, {status}, {passes}, a pass group's or actor's name, or a CSV column",
         );
         let hint = shot_render::DEFAULT_TEMPLATE;
         if let Some(t) = self.shot_text(ui, "shots-template", &current, TEMPLATE_WIDTH, hint) {
@@ -247,6 +275,10 @@ impl Operandi {
                 )
             })
             .collect();
+        let actors: Vec<(u64, String)> = (scene.shots.actors.iter())
+            .filter_map(|id| scene.animation.actors.actor(*id))
+            .map(|a| (a.id, a.name.clone()))
+            .collect();
         let rows: Vec<Row> = scene
             .shots
             .shots
@@ -259,7 +291,7 @@ impl Operandi {
             .striped(true)
             .spacing([6.0, 2.0])
             .show(ui, |ui| {
-                shot_header(ui, &groups, lines);
+                shot_header(ui, &groups, &actors, lines);
                 for row in &rows {
                     self.shot_row(
                         ui,
@@ -292,10 +324,13 @@ impl Operandi {
         let (glyph, tip) = if active {
             (
                 "●",
-                "Leave this shot: the frame range and render camera come back",
+                "Leave this shot: the frame range, render camera and actions come back",
             )
         } else {
-            ("▶", "Enter this shot: its passes, camera and frames")
+            (
+                "▶",
+                "Enter this shot: its passes, actions, camera and frames",
+            )
         };
         if crate::theme::lit::label(ui, active, glyph)
             .on_hover_text(tip)
@@ -322,6 +357,9 @@ impl Operandi {
         self.shot_camera_cell(ui, id, row.camera, lines);
         for (g, picks) in &row.picks {
             self.shot_pass_cell(ui, id, *g, picks, lines);
+        }
+        for (actor, pick) in &row.actions {
+            self.shot_action_cell(ui, id, *actor, *pick, lines);
         }
         if let Some(s) = self.shot_text(ui, ("status", id), &row.status, NARROW, "") {
             lines.push(format!("operandi.shot.set shot:{id} status:{}", arg(&s)));
@@ -408,6 +446,54 @@ impl Operandi {
             })
             .response
             .on_hover_text("The pass this shot picks; none leaves the group as it is");
+    }
+
+    /// Actor `actor`'s cell of shot `id`: the action it plays there.
+    fn shot_action_cell(
+        &mut self,
+        ui: &mut Ui,
+        id: u64,
+        actor: u64,
+        pick: Option<Option<u64>>,
+        lines: &mut Vec<String>,
+    ) {
+        let Some(row) = self.editor.scene.animation.actors.actor(actor) else {
+            // Gone in a line this frame sent; the next one draws no column.
+            ui.label("");
+            return;
+        };
+        let shown = match pick {
+            None => "(as is)",
+            Some(None) => "(none)",
+            Some(Some(x)) => row.action(x).map_or("?", |a| a.name.as_str()),
+        };
+        crate::controls::dropdown::ComboBox::from_id_salt(("shot-action", id, actor))
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                let mut choice = |ui: &mut Ui, on: bool, name: &str, value: &str, tip: &str| {
+                    let r = ui.selectable_label(on, name);
+                    let r = if tip.is_empty() {
+                        r
+                    } else {
+                        r.on_hover_text(tip)
+                    };
+                    if r.clicked() && !on {
+                        lines.push(format!(
+                            "operandi.shot.set shot:{id} actor:{actor} action:{value}"
+                        ));
+                    }
+                };
+                let tip = "It plays what it played before the shot";
+                choice(ui, pick.is_none(), "(as is)", "{}", tip);
+                let tip = "The animation outside every action";
+                choice(ui, pick == Some(None), "(none)", "none", tip);
+                for a in &row.actions {
+                    let on = pick == Some(Some(a.id));
+                    choice(ui, on, &a.name, &a.id.to_string(), "");
+                }
+            })
+            .response
+            .on_hover_text("The action this actor plays while the shot is entered");
     }
 
     /// The selected shot: move, duplicate, delete, and its note.
@@ -570,9 +656,14 @@ impl Operandi {
     }
 }
 
-/// The header row: fixed columns, then one per shown group (right-click
-/// hides it).
-fn shot_header(ui: &mut Ui, groups: &[(u64, String)], lines: &mut Vec<String>) {
+/// The header row: fixed columns, then one per shown group and actor
+/// (right-click hides it).
+fn shot_header(
+    ui: &mut Ui,
+    groups: &[(u64, String)],
+    actors: &[(u64, String)],
+    lines: &mut Vec<String>,
+) {
     for h in ["", "", "Code", "Name", "Frames", "Camera"] {
         ui.label(RichText::new(h).strong());
     }
@@ -582,6 +673,16 @@ fn shot_header(ui: &mut Ui, groups: &[(u64, String)], lines: &mut Vec<String>) {
             .context_menu(|ui| {
                 if ui.button("Hide Column").clicked() {
                     lines.push(format!("operandi.shot.hideGroup group:{g}"));
+                    ui.close();
+                }
+            });
+    }
+    for (actor, name) in actors {
+        ui.label(RichText::new(name).strong())
+            .on_hover_text("Actor: each shot picks the action it plays here. Right-click to hide.")
+            .context_menu(|ui| {
+                if ui.button("Hide Column").clicked() {
+                    lines.push(format!("operandi.shot.hideActor actor:{actor}"));
                     ui.close();
                 }
             });
