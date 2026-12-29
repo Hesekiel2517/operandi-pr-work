@@ -8,8 +8,9 @@ use operandi_core::render_snapshot::{
 use operandi_core::{Command, Editor, kit_commands, kit_import, kit_render};
 use std::{fs, path::Path};
 
-const EXAMPLES: [(&str, u32); 5] = [
+const EXAMPLES: [(&str, u32); 6] = [
     ("command_macro", 2),
+    ("dot_render", 3),
     ("off_import", 1),
     ("procedural_volume", 2),
     ("snapshot_preview", 3),

@@ -304,6 +304,8 @@ pub(super) fn renderer_panel() -> (Operandi, Context, operandi_core::kit_render:
         kit_dir: std::env::temp_dir(),
         label: "Fast".into(),
         outputs: vec!["combined".into()],
+        command: None,
+        reads_snapshot: true,
         helper: Some(std::env::temp_dir().join("fake-helper")),
         timeout: std::time::Duration::from_secs(1),
         cancel_grace: std::time::Duration::from_secs(1),

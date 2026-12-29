@@ -623,6 +623,8 @@ mod item_transforms_measured;
 mod join_symmetry;
 #[path = "kit_api_contract.rs"]
 mod kit_api_contract;
+#[path = "kit_command_renderers.rs"]
+mod kit_command_renderers;
 #[path = "kit_commands.rs"]
 mod kit_commands;
 #[path = "kit_compatibility.rs"]

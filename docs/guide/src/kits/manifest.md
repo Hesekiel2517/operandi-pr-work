@@ -456,13 +456,15 @@ is in [renderers](renderers.md); the scene format the helper reads is
 |---|---|---|---|
 | `name` | text | yes | Shaped like a kit id; the full id is `<kit id>.<name>`. |
 | `label` | text | yes | Shown in the Renderer choice. |
-| `snapshot` | text | no | `"ors"` (the default and only value; `"usd"` is reserved and refused). |
+| `snapshot` | text | no | `"ors"` (the default), or `"none"` with a `command`. `"usd"` is reserved and refused. |
 | `outputs` | list of text | no | From the [output names](ors.md#outputs); `combined` is always implied. |
 | `timeout_seconds` | integer | no | Per frame; default 86400, at most 7 days. |
 | `cancel_grace_seconds` | integer | no | Default 5, at most 60. |
 | `discover` | true/false | no | The helper lists its renderers (`<helper> list`). |
 | `live` | true/false | no | The helper runs live sessions; the Preview window draws with it. |
-| `[renderer.helper]` | table | yes | Platform keys and paths as for `[importer.helper]`. |
+| `command` | text | no | The kit's `[[python.command]]` that [renders a frame](renderers.md#render-with-a-command), instead of a helper. |
+| `[[renderer.setting]]` | tables | no | The renderer's [settings](renderers.md#renderer-settings). |
+| `[renderer.helper]` | table | unless `command` | Platform keys and paths as for `[importer.helper]`. |
 
 ## [[item]]
 

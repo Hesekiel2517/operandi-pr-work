@@ -63,10 +63,15 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[
                 jopt("key", "string", "The setting's key (from the list)."),
                 jopt("value", "string", "The new value; leave out to read."),
+                jopt("renderer", "string", "The kit renderer's id (default the scene's own), so a kit can set its settings while another renderer is chosen."),
             ],
             crate::render_renderer::run,
         )
-        .args(&[opt("key", TEXT, N, None), opt("value", TEXT, N, None)])
+        .args(&[
+            opt("key", TEXT, N, None),
+            opt("value", TEXT, N, None),
+            opt("renderer", TEXT, N, None),
+        ])
         .example("operandi.render.rendererSetting"),
     script(crate::render_renderer::SNAPSHOT, Render, "Writes the render snapshot (ORS) the scene's renderer would read for the current frame (or frame:) into a folder, without rendering; for kit authors (docs/guide/src/kits/ors.md). Needs a render camera.")
         .operandi()

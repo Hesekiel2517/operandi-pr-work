@@ -13,6 +13,9 @@ of the evaluated scene, runs the helper on it, and reads the pictures it
 writes. The helper may use any language and any licence, and a crash in
 it never takes Operandi down.
 
+A renderer that can only be driven from outside has no helper: its kit
+[renders with a command](#render-with-a-command) instead.
+
 The snapshot format is on its own page: [The render snapshot
 (ORS)](ors.md). The example is
 [`examples/kits/snapshot_preview`](https://github.com/operandi3d/operandi/tree/main/examples/kits/snapshot_preview),
@@ -52,13 +55,15 @@ A table's plain fields come before its sub-tables (a TOML rule):
 |---|---|---|
 | `name` | required | The renderer's id within the kit: lower-case letters, digits and `_`, starting with a letter. Its full id is `<kit id>.<name>` (`moonray.moonray`); scenes store that. |
 | `label` | required | What the Renderer choice shows. |
-| `snapshot` | `"ors"` | The scene form the helper reads. Only `ors` exists; `usd` is reserved and refused for now ("snapshot = "usd" isn't available yet; use "ors""). |
+| `snapshot` | `"ors"` | The scene form the helper reads. `"none"` skips it, for a renderer with a `command`. `usd` is reserved and refused for now ("snapshot = "usd" isn't available yet; use "ors""). |
 | `outputs` | `["combined"]` | The pictures it can make, from the [output names](ors.md#outputs). `combined` is always implied. |
 | `timeout_seconds` | 86400 | How long one frame may take before the helper is stopped; at most 7 days. |
 | `cancel_grace_seconds` | 5 | How long a cancelled helper gets to write what it has; at most 60. |
 | `discover` | `false` | The helper lists its renderers itself (see [Listing renderers](#listing-renderers)). Each one it lists becomes its own Renderer entry; this entry's `name`, `label` and `outputs` stand in when the list can't be read. |
 | `live` | `false` | The helper runs [live sessions](#live-sessions): the Preview window draws with this renderer instead of Cycles, and the 3D view's Display menu lists it beside Storm. Every renderer a `discover` helper lists shares it. |
-| `helper` | required | The helper per platform, with the same keys and path rules as an importer's (`any` for a script with a `#!` line). |
+| `command` | | The kit's command that renders, instead of a helper. See [Render with a command](#render-with-a-command). |
+| `[[renderer.setting]]` | | The renderer's own [settings](#renderer-settings), one table each. A list from a `discover` helper replaces them. |
+| `helper` | required without `command` | The helper per platform, with the same keys and path rules as an importer's (`any` for a script with a `#!` line). |
 
 The checks, each naming the field: `[[renderer]]` in an API 1 or 2
 manifest is refused ("renderers need kit API 3"); unknown fields are
@@ -357,6 +362,118 @@ the sequence is the announced one before and after it reads.
 If the helper exits, Operandi says so in the view, with its last
 stderr lines, and offers to start it again.
 
+## Render with a command
+
+Some renderers are a program of their own that only accepts orders from
+outside, through its scripting or its network port. A helper program can't
+wrap those, but your kit's Python can drive them. Name one of your
+[Python commands](python.md) in place of the helper:
+
+```toml
+[python]
+
+[[python.command]]
+name = "renderFrame"
+label = "Render Frame"
+args = ["job"]
+
+[[renderer]]
+name = "dots"
+label = "Dots"
+command = "renderFrame"
+snapshot = "none"
+
+[[renderer.setting]]
+key = "size"
+label = "Dot Size"
+type = "int"
+default = 3
+min = 1
+```
+
+The **Renderer** choice, F9, **Render Range**, the Render window and saving
+work as they do for a helper. For each frame Operandi runs your command
+once, with a **job** folder:
+
+```python
+import threading
+
+import operandi
+
+
+def renderFrame(job):
+    job = operandi.render_job(job)
+    scene = job.scene_snapshot(geometry="all")
+    threading.Thread(target=draw, args=(job, scene), daemon=True).start()
+
+
+def draw(job, scene):
+    try:
+        write_picture(job.picture(), job.width, job.height, scene, job.settings)
+        job.done()
+    except Exception as e:
+        job.fail(str(e))
+```
+
+- **Start the frame and return.** The window waits while your command runs,
+  but not for the frame. Send the scene off, then carry on in a thread or a
+  `operandi.every` timer until the picture is there. Operandi's own
+  functions work in the command and in timers, not in a thread. Everything
+  on the job except `scene_snapshot()` works in both.
+- **Always end the frame** with `job.done()` or `job.fail("why")`. The
+  Render window shows the reason. An error in the command itself ends the
+  frame for you, and so does turning the kit off.
+- **The scene stands still.** `job.scene_snapshot()` takes what
+  [`operandi.scene_snapshot()`](scene-data.md) takes, but reads the scene
+  as it was when the frame started, through the camera being rendered. It
+  works until the frame ends. Edits made meanwhile never reach the picture,
+  in a Render Range either. If your kit also follows the scene live, pause
+  that until the frame is done, then catch up.
+
+### What a job holds
+
+| On `operandi.render_job(folder)` | |
+|---|---|
+| `frame`, `time` | The frame number, and its time in seconds. |
+| `width`, `height`, `samples` | The picture to make. The size must match exactly. |
+| `region` | The part that is wanted, `[x, y, width, height]` in pixels from the top left, or `None`. Still write the full picture. |
+| `outputs` | The output names asked for, `combined` first. |
+| `camera` | The view to render, in [the render snapshot's form](ors.md#camera). It is there even without a camera item. |
+| `settings` | Every setting you declared, by key, changed or not. |
+| `picture(name)` | Where to write that output; `combined` without a name. The [EXR rules](#helper-protocol-2) are a helper's: linear, full size, top row first. |
+| `scene_folder` | The [render snapshot](ors.md) on disk, or `None` with `snapshot = "none"`. |
+| `cancelled` | True once the person cancels or finishes early. Write what you have and call `done()`. |
+| `progress(0..1)`, `status(text)`, `note(text)` | The Render window's bar, its status, and a note for when it ends. |
+| `partial(file)` | An unfinished picture in the output folder to show meanwhile, by a helper's [rules](#helper-protocol-2). |
+
+`data` is the whole of the folder's `job.json`, if you'd rather read that.
+
+### What differs from a helper
+
+| | |
+|---|---|
+| `command` | One of this kit's `[[python.command]]`s, with `"job"` in its `args`. A renderer has a command or a helper, never both. |
+| `snapshot` | `"ors"` writes the render snapshot for each frame. `"none"` skips that work when you read the scene with `job.scene_snapshot()`. |
+| `[[renderer.setting]]` | One table per setting, with the fields in [Renderer settings](#renderer-settings) and [Lay out the settings](#lay-out-the-settings). A helper's kit may declare them here too. |
+| `timeout_seconds`, `cancel_grace_seconds` | As for a helper. After either, Operandi goes on without your picture and `cancelled` turns true. |
+| `discover`, `live` | Need a helper. |
+| Where it works | In the Operandi app only: without a window, Render refuses. |
+
+### Bring over settings kept elsewhere
+
+A kit that used to keep its render settings on a camera or an item can move
+them to the Render item when it meets an old scene. Give the renderer, so it
+works before anyone picks it:
+
+```python
+operandi.run("operandi.render.rendererSetting",
+             renderer="dot_render.dots", key="size", value=5)
+```
+
+The example is
+[`examples/kits/dot_render`](https://github.com/operandi3d/operandi/tree/main/examples/kits/dot_render):
+it draws every point of the scene as a dot, with nothing but Python.
+
 ## What the user sees
 
 The Render item's **Settings** tab starts with the **Renderer** choice.
@@ -406,7 +523,7 @@ or is turned off. Turn the kit on, or pick another renderer."
 | `operandi.render.renderers` | Lists the Renderer choice as JSON: id, label, kit, available, missing, outputs, settings. |
 | `operandi.render.snapshot path:<folder> [frame:<n>]` | Writes the snapshot the scene's renderer would read, without rendering. Needs a render camera. Works headless and over the MCP bridge. |
 | `operandi.view.hydra on:true renderer:<id>` | Draws the active view live with a `live = true` renderer (`on:false` goes back to the shading style; bare toggles). |
-| `operandi.render.rendererSetting key:<key> value:<value>` | Sets one of the scene renderer's own settings (one undo step). Without `value` it lists them as JSON (key, label, type, default, value), or with `key` reads that one. |
+| `operandi.render.rendererSetting key:<key> value:<value>` | Sets one of the scene renderer's own settings (one undo step), or those of `renderer:<id>`. Without `value` it lists them as JSON (key, label, type, default, value), or with `key` reads that one. |
 
 `operandi.render.snapshot` is the kit author's best friend: write
 snapshots of real scenes and develop your reader against them without
