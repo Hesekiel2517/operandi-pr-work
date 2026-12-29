@@ -102,7 +102,7 @@ fn follows(id: u64, setup: &op::SimSetup) -> Option<op::rules::PointSource> {
     })
 }
 
-/// Adds the smoke domains and bodies `parsed`'s field functions name to
+/// Adds the smoke domains, bodies and liquids `parsed`'s field functions name to
 /// `out` (each once); refuses an item that isn't one this solver
 /// simulates, and a function that reads the other kind.
 fn add_fields(
@@ -123,15 +123,14 @@ fn add_fields(
             FieldSource::Smoke(op::SmokeId(id))
         } else if setup.bodies.iter().any(|b| b.id.0 == id) {
             FieldSource::Body(op::BodyId(id))
+        } else if setup.flips.iter().any(|l| l.id.0 == id) {
+            FieldSource::Liquid(op::FlipId(id))
         } else {
             return Err(format!("{call}: {name} isn't simulated by this solver"));
         };
-        if read.from_smoke() != matches!(source, FieldSource::Smoke(_)) {
-            let wants = if read.from_smoke() {
-                "a Smoke Domain"
-            } else {
-                "a body"
-            };
+        if !read.reads(source) {
+            // Item types are capitalised in the app's words.
+            let wants = read.wants().replace("smoke domain", "Smoke Domain");
             return Err(format!("{call}: {name} isn't {wants}"));
         }
         if !out.iter().any(|f| f.name == *name) {

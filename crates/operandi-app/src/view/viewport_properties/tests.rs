@@ -1276,6 +1276,7 @@ fn the_display_menu_switches_between_performance_and_quality() {
     let mut a = box_app();
     let ctx = Context::default();
     settle(&mut a, &ctx);
+    a.display = a.new_view_display();
     a.execute("Viewport Preset Performance");
     for (from, to) in [("Performance", "Quality"), ("Quality", "Performance")] {
         assert_eq!(a.shading_button_label(), from);

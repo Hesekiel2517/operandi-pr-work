@@ -220,3 +220,54 @@ operandi.write_vdb({b}, (n, n, n), (0.5, -1, 2), 0.05, {g}, serve=True)
     );
     operandi_core::volume_memory::forget(&both);
 }
+
+/// The example kit (examples/kits/procedural_volume) makes its cloud: a
+/// VDB Volume item pointing at the file it wrote into its folder, served
+/// from memory, and a second update rewrites the same path.
+#[test]
+fn the_procedural_volume_example_kit_makes_and_updates_its_cloud() {
+    let _kits = super::KITS.lock().unwrap_or_else(|p| p.into_inner());
+    kit_jobs::own_queue_on_this_thread();
+    let kit = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/kits/procedural_volume");
+    let cache = tempfile::tempdir().unwrap();
+    operandi_core::kit_write_folders::set_expanded(
+        "procedural_volume",
+        vec![cache.path().to_path_buf()],
+    );
+    let mut e = Editor::default();
+    kit_jobs::push(kit_jobs::start_job(
+        "procedural_volume",
+        "Procedural Volume",
+        &kit.to_string_lossy(),
+        &kit.join("python").to_string_lossy(),
+    ));
+    let update = |resolution: &str, time_offset: &str| {
+        let mut args = serde_json::Map::new();
+        for (k, v) in [("resolution", resolution), ("time_offset", time_offset)] {
+            args.insert(k.into(), v.into());
+        }
+        kit_jobs::command_job("procedural_volume", "update", "Update Cloud", &args)
+    };
+    kit_jobs::push(update("0", "0"));
+    let outs = run_kit_jobs(&mut e);
+    assert!(outs.iter().all(|o| o.ok), "{outs:?}");
+    let volumes: Vec<_> = (e.scene.items.iter())
+        .filter_map(|i| i.volume.as_deref())
+        .collect();
+    assert_eq!(volumes.len(), 1);
+    let path = std::path::PathBuf::from(&volumes[0].file);
+    assert!(path.starts_with(cache.path()) && path.exists(), "{path:?}");
+    assert!(operandi_core::volume_memory::state(&path).0, "served");
+    let first = std::fs::metadata(&path).unwrap().len();
+    // The noise moved on: the same item and path, other voxels.
+    kit_jobs::push(update("0", "0.7"));
+    assert!(run_kit_jobs(&mut e).iter().all(|o| o.ok));
+    let count = e.scene.items.iter().filter(|i| i.volume.is_some()).count();
+    assert_eq!(count, 1);
+    assert_ne!(std::fs::metadata(&path).unwrap().len(), first);
+    kit_jobs::push(kit_jobs::stop_job("procedural_volume", "Procedural Volume"));
+    run_kit_jobs(&mut e);
+    operandi_core::volume_memory::forget_owner("procedural_volume");
+    operandi_core::kit_write_folders::clear("procedural_volume");
+}

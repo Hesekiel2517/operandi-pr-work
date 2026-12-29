@@ -796,10 +796,7 @@ impl Operandi {
         }
         if let Some(name) = lowered.strip_prefix("viewport preset ") {
             return match self.viewport_preset_named(name) {
-                Some(p) => {
-                    let lux = p.lux.is_none_or(|l| self.lux_preset_is(l));
-                    (None, Mark::Choice(lux && p.matches(&self.display.settings)))
-                }
+                Some(p) => (None, Mark::Choice(self.shows_viewport_preset(&p))),
                 None => (
                     Some(format!("No viewport preset named {}", name.trim())),
                     Mark::Plain,

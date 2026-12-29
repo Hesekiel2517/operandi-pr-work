@@ -185,6 +185,10 @@ impl Operandi {
                     .tip("Keep only the selected curves' own pieces, left open"),
                 Row::check("merge", "Merge Curves", true)
                     .tip("Join the pieces into closed outlines; off leaves them separate"),
+                Row::check("trim", "Trim Open Curves", false)
+                    .tip("Cut off the loose ends of open curves; needs Merge Curves off"),
+                Row::check("self_intersection", "Self Intersection", false)
+                    .tip("Slice also adds a point where a selected curve crosses itself"),
             ];
             let dialog = self.form_dialog("Curve Boolean", rows);
             self.curve_dialog = Some(CurveDialog::Boolean(dialog));
@@ -212,6 +216,8 @@ impl Operandi {
             axis,
             clip: truthy(named(rest, "clip"), false),
             merge: truthy(named(rest, "merge"), true),
+            trim: truthy(named(rest, "trim"), false),
+            self_intersection: truthy(named(rest, "selfInt"), false),
         }));
     }
 
@@ -285,6 +291,8 @@ impl Operandi {
                         axis: v.choice("axis") as u8,
                         clip: v.bool("clip"),
                         merge: v.bool("merge"),
+                        trim: v.bool("trim"),
+                        self_intersection: v.bool("self_intersection"),
                     };
                     let rows = form.rows.clone();
                     self.dialog_memory

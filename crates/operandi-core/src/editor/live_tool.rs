@@ -357,7 +357,7 @@ impl Editor {
     pub(super) fn handle_select_polygon_set(&mut self, name: String) -> Result<()> {
         self.require_idle()?;
         let item = self.scene.active().ok_or("Select a mesh")?;
-        if !self.scene.shows(item) {
+        if !self.scene.shows_to_edit(item) {
             return Err("Show the mesh before recalling components".into());
         }
         let members = item
@@ -637,7 +637,12 @@ impl Editor {
         if !item.is_mesh() {
             return Err(LOCATOR_NO_GEOMETRY.into());
         }
-        if destination == UnitDestination::ExistingMesh && !scene.shows(item) {
+        let takes = if tool == Tool::Box {
+            scene.shows_to_add(item)
+        } else {
+            scene.shows(item)
+        };
+        if destination == UnitDestination::ExistingMesh && !takes {
             return Err("Unit insertion requires one visible mesh".into());
         }
         let item_id = item.id;

@@ -254,7 +254,7 @@ pub(super) fn extend_tabs(tabs: &mut [panel::Tab]) {
             .tip("Samples per area or cylinder light. More samples improve highlights and take longer to shade")
             .when(When::All(vec![
                 When::ChoiceIn(DETAIL, vec![Detail::Basic.index(), Detail::Full.index()]),
-                When::ChoiceIn(LIGHTING, vec![Lighting::DefaultViewport.index(), Lighting::Scene.index(), Lighting::SceneEnvironment.index()]),
+                When::ChoiceIn(LIGHTING, vec![Lighting::Scene.index(), Lighting::SceneEnvironment.index()]),
             ]))
             .not_channel(),
         Row::check(
@@ -500,7 +500,7 @@ impl Operandi {
             ) {
                 Ok(index) => {
                     let (preset, label) = Preset::CHOICES[index];
-                    preset.apply(&mut self.display.settings);
+                    self.apply_lux_options(preset);
                     Ok(format!("Viewport preset: {label}"))
                 }
                 Err(error) => Err(error),

@@ -965,18 +965,6 @@ fn slow_second_click_and_other_modes_do_not_select_a_loop() {
     click(&mut a, &ctx, at, Modifiers::CTRL);
     click(&mut a, &ctx, at, Modifiers::CTRL);
     assert!(a.editor.scene.selection.edges.is_empty());
-
-    // Point 6 (a Polygon double-click selects the connected piece; see
-    // polygon_double_click_selects_the_connected_piece).
-    let r = a.viewport_rect;
-    a.editor.scene.selection.mode = Mode::Vertex;
-    a.run(Command::ClearSelection);
-    let at = a.camera.project(DVec3::new(-1., 0., -1.), r).unwrap().0;
-    click(&mut a, &ctx, at, Modifiers::NONE);
-    click(&mut a, &ctx, at, Modifiers::NONE);
-    let s = &a.editor.scene.selection;
-    assert_eq!(s.vertices.len(), 1, "Vertex: one pick");
-    assert!(s.edges.is_empty());
 }
 
 // Jason, 2026-11-10: in Polygons mode a double-click selects every polygon

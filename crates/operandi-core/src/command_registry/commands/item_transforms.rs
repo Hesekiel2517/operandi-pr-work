@@ -107,6 +107,16 @@ pub(super) const COMMANDS: &[Entry] = &[
         ],
         )
         .example("light.mesh mesh:none"),
+    script("light.photometryFile", Items, "Loads an IES photometry file into a Photometric light: sets its file, Radiant Intensity, Width and Height.")
+        .undo()
+        .headless(
+            "Load an IES photometry file into a Photometric light (Light Properties > Photometry File > Browse...). Sets the light's file, Radiant Intensity, Width and Height in one undo step; a file that can't be read changes nothing.",
+            &[
+            jreq("filename", "string", "The IES file's path. A relative path counts from the working folder."),
+            JSON_ITEM,
+        ],
+        )
+        .example("light.photometryFile filename:{/lights/downlight.ies}"),
     script("texture.setIMap", Shading, "Sets an Image Map layer's Image (scene image name or path, or none).")
         .undo()
         .headless(

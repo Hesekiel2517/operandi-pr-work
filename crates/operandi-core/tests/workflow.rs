@@ -391,11 +391,9 @@ fn m11_history_hidden_items_identity_and_scene_state() {
         assert_eq!(e.history.undo.len(), history);
     }
     e.dispatch(Command::Visibility(id)).unwrap();
-    assert!(
-        e.dispatch(Command::Activate(Tool::Move))
-            .unwrap_err()
-            .contains("Show Mesh")
-    );
+    // #2764: component tools work on a hidden mesh while it is selected.
+    e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    e.dispatch(Command::Drop).unwrap();
     e.dispatch(Command::Mode(Mode::Item)).unwrap();
     e.dispatch(Command::Activate(Tool::Move)).unwrap();
     let mesh = e.scene.active().unwrap().mesh.clone();
