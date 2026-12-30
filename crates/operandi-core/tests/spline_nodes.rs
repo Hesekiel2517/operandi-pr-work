@@ -206,8 +206,10 @@ fn the_command_makes_the_nodes_and_one_undo_step() {
     lift(&mut e, n[1], DVec3::Y * 0.3);
     let bent = shown(&e, id);
     let text = serde_json::to_string(&e.scene).unwrap();
-    let mut back = Editor::default();
-    back.scene = serde_json::from_str(&text).unwrap();
+    let mut back = Editor {
+        scene: serde_json::from_str(&text).unwrap(),
+        ..Editor::default()
+    };
     assert_eq!(shown(&back, id), bent);
     lift(&mut e, n[1], DVec3::Y * -0.3);
     e.dispatch(Command::Undo).unwrap();
