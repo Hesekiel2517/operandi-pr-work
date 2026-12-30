@@ -2,6 +2,7 @@
 
 - **Bend++** makes S-curves: double-click the curve to add a ring and drag its line round, and the mesh bends another way from there on. The top ring's line still twists; a ring in between twists from Tool Properties.
 - **Bend++** can start and stop its bend softly instead of stretching the mesh at the edge: raise **Falloff** on the bottom or the top ring. A middle-button drag up or down sets it (it used to change how many rings there are).
+- **Bend++** rings each have their own amount of **Bend**: from there to the next ring it bends less (0 % is straight) or more (200 % is twice as tight), and the other parts keep theirs. A middle-button drag up or down sets it on a ring in between.
 
 ## Build log
 
@@ -23,3 +24,10 @@
   `a_falloff_starts_the_bend_softly_and_keeps_its_turn_and_length`,
   `falloffs_ramp_the_turn_from_each_end`,
   `the_shading_follows_the_falloff_of_the_bend`.
+- Each ring's `bend` (Jason, 2026-12-30: "adjust the amount of bend per ring")
+  scales the tightness from it to the next ring away from the start. It comes
+  after the evening out, so one ring's amount leaves the other parts alone; two
+  amounts blend over a quarter of the way to the nearer neighbour. Last night's per-ring Bend was
+  taken out because rings in between didn't start a bend of their own then.
+  Tests: `a_rings_bend_acts_up_to_the_next_ring_and_leaves_the_rest`,
+  `amounts_of_bend_leave_no_corner_and_a_new_ring_keeps_them`.

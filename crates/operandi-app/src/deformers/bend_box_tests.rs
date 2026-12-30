@@ -257,6 +257,10 @@ fn ring_rows_step_add_and_remove() {
     assert!((turned.turn - 90.).abs() < 1e-9 && (turned.twist - 15.).abs() < 1e-9);
     // Only the end rings have a falloff.
     assert_eq!(set(&mut a, "ringFalloff 0.5").list[1].falloff, 0.);
+    // Each has its own amount of bend, but for the far end's.
+    assert!((set(&mut a, "ringBend 1.5").list[1].bend - 1.5).abs() < 1e-9);
+    set(&mut a, "ringCurrent 3");
+    assert_eq!(set(&mut a, "ringBend 0.5").list[3].bend, 1.);
     set(&mut a, "ringCurrent 0");
     assert!((set(&mut a, "ringFalloff 0.5").list[0].falloff - 0.5).abs() < 1e-9);
     set(&mut a, "ringCurrent 1");
@@ -287,6 +291,15 @@ fn rings_haul_with_the_middle_and_right_buttons() {
     // It stops at its ends instead of refusing.
     let o = go(&mut a, middle, vec2(0., 400.));
     assert_eq!(o.rings.list[0].falloff, 0., "{}", a.status);
+    assert_eq!(
+        o.rings.list[0].bend, 1.,
+        "the bottom ring's drag is its Falloff"
+    );
+    // On a ring in between the same drag is its Bend.
+    a.execute("tool.attr operandi.bendBox ringCurrent 1");
+    let o = go(&mut a, middle, vec2(0., -40.));
+    assert!(o.rings.list[1].bend > 1.1, "{:?}", o.rings);
+    a.execute("tool.attr operandi.bendBox ringCurrent 0");
     let o = go(&mut a, middle, vec2(300., 0.));
     assert_eq!(o.rings.current, o.rings.list.len() - 1);
     let o = go(&mut a, right, vec2(0., -40.));

@@ -324,7 +324,7 @@ impl Operandi {
         }
         // A third press starts over.
         self.last_curve_press = None;
-        if let Err(why) = params.bend_box.rings.add(share) {
+        if let Err(why) = params.bend_box.add_ring(share) {
             self.status = why.to_string();
             return Some(input::GestureKind::Blocked);
         }

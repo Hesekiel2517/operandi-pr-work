@@ -15,7 +15,7 @@
 //! Before it bends, the rings along the box (`bend_rings.rs`) widen, narrow
 //! and twist it. They can also turn the way it leans (`bend_curve.rs`).
 use crate::deformers::bend_curve::{BendCurve, Piece};
-use crate::deformers::bend_rings::{BendRings, RingReach, RingShape};
+use crate::deformers::bend_rings::{BendRings, MOST_RINGS, RingReach, RingShape};
 use crate::deformers::deform_box::DeformBox;
 use crate::{Mesh, Result};
 use glam::{DMat4, DVec3};
@@ -128,7 +128,7 @@ impl BendBoxOptions {
         let ring = self.rings.picked();
         let end = self.rings.is_end(self.rings.current);
         let shapes = ring.size != 1. || ring.twist != 0.;
-        let turns = !end && ring.turn != 0.;
+        let turns = !end && (ring.turn != 0. || ring.bend != 1.);
         let start = self.rings.turned_by(self.start_share());
         let whole = BendRamp {
             from: start,
@@ -180,13 +180,13 @@ impl BendBoxOptions {
             ..self.clone()
         };
         for ring in &mut o.rings.list {
-            (ring.size, ring.twist, ring.turn) = (1., 0., 0.);
+            (ring.size, ring.twist, ring.turn, ring.bend) = (1., 0., 0., 1.);
         }
         // Whether it shapes and whether it turns, not how much.
         let ring = self.rings.picked();
         let kept = o.rings.picked_mut();
         kept.size = f64::from(u8::from(ring.size == 1. && ring.twist == 0.));
-        kept.turn = f64::from(u8::from(ring.turn != 0.));
+        kept.turn = f64::from(u8::from(ring.turn != 0. || ring.bend != 1.));
         o
     }
 
@@ -226,6 +226,39 @@ impl BendBoxOptions {
         let passed = start.min(index)..=start.max(index);
         let turns = passed.filter(|&i| !self.rings.is_end(i));
         self.direction + turns.map(|i| self.rings.list[i].turn).sum::<f64>()
+    }
+
+    /// [`BendRings::add`] with the Bend of the stretch it lands in, so
+    /// nothing changes yet.
+    pub fn add_ring(&mut self, at: f64) -> Result<()> {
+        self.rings.add(at)?;
+        if self.origin == BendOrigin::Top {
+            // There a stretch belongs to the ring above it.
+            let above = self.rings.list[self.rings.current + 1].bend;
+            self.rings.picked_mut().bend = above;
+        }
+        Ok(())
+    }
+
+    /// [`Self::add_ring`] in the middle of the widest gap.
+    pub fn add_ring_in_widest_gap(&mut self) -> Result<()> {
+        self.add_ring(self.rings.widest_gap())
+    }
+
+    /// `count` rings: more go in the widest gaps, fewer drop from the top
+    /// down. The two on the ends always stay.
+    pub fn set_ring_count(&mut self, count: usize) -> Result<()> {
+        let count = count.clamp(2, MOST_RINGS);
+        while self.rings.list.len() < count {
+            self.add_ring_in_widest_gap()?;
+        }
+        self.rings.drop_to(count);
+        Ok(())
+    }
+
+    /// The ring on the end the bend runs to: nothing past it bends.
+    pub fn far_ring(&self) -> usize {
+        self.rings.list.len() - 1 - self.start_ring()
     }
 
     /// Where the bend starts, as a share of the box's length.
@@ -272,7 +305,7 @@ impl BendBoxOptions {
             } else {
                 !self.rings.turns(i)
             }
-        })
+        }) && list.iter().all(|ring| ring.bend == 1.)
     }
 
     /// The arcs from the bottom to the top for a bend of `turn` radians in
@@ -303,11 +336,14 @@ impl BendBoxOptions {
                 }
             })
             .collect();
-        // Where it bends less, the rest bends more: it turns by Strength in
-        // all, each way counted.
+        // Where a falloff or a turn takes some away, the rest bends more: it
+        // turns by Strength in all, each way counted. The rings' own Bend
+        // comes on top, so it leaves the other stretches as they are.
         let all: f64 = out.iter().map(|p| p.bend.abs() * (p.to - p.from)).sum();
         for piece in &mut out {
-            piece.bend *= turn / (all * self.area.length());
+            let middle = (piece.from + piece.to) / 2.;
+            let own = self.rings.bend_at(middle, self.origin == BendOrigin::Top);
+            piece.bend *= own * turn / (all * self.area.length());
         }
         out
     }
@@ -698,6 +734,7 @@ mod tests {
             twist,
             turn: 0.,
             falloff: 0.,
+            bend: 1.,
         }
     }
 
@@ -889,6 +926,83 @@ mod tests {
         assert_eq!([0, 1, 2].map(|i| o.direction_at(i)), [10., 70., 70.]);
         o.origin = BendOrigin::Top;
         assert_eq!([0, 1, 2].map(|i| o.direction_at(i)), [70., 70., 10.]);
+    }
+
+    /// Jason, 2026-12-30: "adjust the amount of bend per ring".
+    #[test]
+    fn a_rings_bend_acts_up_to_the_next_ring_and_leaves_the_rest() {
+        let degrees = |o: &BendBoxOptions, from: f64, to: f64| {
+            let [a, b] = [from, to].map(|s| o.curve_direction(s));
+            a.angle_between(b).to_degrees()
+        };
+        for origin in [BendOrigin::Bottom, BendOrigin::Top] {
+            let mut o = standing(90.);
+            o.origin = origin;
+            for at in [1. / 3., 2. / 3.] {
+                o.add_ring(at).unwrap();
+            }
+            // The middle stretch belongs to the ring nearer the start.
+            o.rings.list[if origin == BendOrigin::Top { 2 } else { 1 }].bend = 0.;
+            o.validate().unwrap();
+            assert!(degrees(&o, 0.45, 0.55) < 1e-5, "{origin:?}");
+            let even = 90. * 0.1;
+            for (from, to) in [(0., 0.1), (0.9, 1.)] {
+                assert!(
+                    (degrees(&o, from, to) - even).abs() < 0.2,
+                    "{origin:?} {from}"
+                );
+            }
+            // Twice as tight: that stretch turns twice as far.
+            o.rings.list[if origin == BendOrigin::Top { 2 } else { 1 }].bend = 2.;
+            assert!((degrees(&o, 0.45, 0.55) - even * 2.).abs() < 0.2);
+            assert!((degrees(&o, 0., 0.1) - even).abs() < 0.2);
+            // The far end's own does nothing.
+            let before = o.place(DVec3::new(0.2, 1.3, 0.1));
+            let far = o.far_ring();
+            o.rings.list[far].bend = 5.;
+            near(o.place(DVec3::new(0.2, 1.3, 0.1)), before);
+        }
+        // Everything at 50 % is half the Strength.
+        let mut o = standing(90.);
+        o.rings.list[0].bend = 0.5;
+        assert!((degrees(&o, 0., 1.) - 45.).abs() < 1e-6);
+        o.rings.list[0].bend = -1.;
+        assert!(o.validate().is_err());
+    }
+
+    #[test]
+    fn amounts_of_bend_leave_no_corner_and_a_new_ring_keeps_them() {
+        for origin in [
+            BendOrigin::Bottom,
+            BendOrigin::Top,
+            BendOrigin::CenterC,
+            BendOrigin::CenterS,
+        ] {
+            let mut o = with_turns(standing(150.), &[(0.3, 180.), (0.7, 60.)]);
+            o.origin = origin;
+            for (ring, bend) in o.rings.list.iter_mut().zip([0.5, 2., 1.5, 0.4]) {
+                ring.bend = bend;
+            }
+            {
+                let placer = o.placer();
+                for i in 0..1000 {
+                    let ends = [i, i + 1].map(|i| f64::from(i) / 1000.);
+                    let [a, b] = ends.map(|s| placer.on_curve(s, DVec3::ZERO));
+                    assert!((a.distance(b) - 0.002).abs() < 1e-7, "{origin:?} {i}");
+                    let [a, b] = ends.map(|s| placer.curve_direction(s));
+                    assert!(a.distance(b) < 0.015, "{origin:?} {i}");
+                }
+            }
+            // In the middle of a stretch, clear of the blends beside it.
+            let mut plain = standing(90.);
+            plain.origin = origin;
+            plain.rings.list[0].bend = 0.5;
+            plain.rings.list[1].bend = 0.7;
+            let was = plain.place(DVec3::new(0.2, 1.9, 0.));
+            plain.add_ring(0.4).unwrap();
+            plain.set_ring_count(4).unwrap();
+            near(plain.place(DVec3::new(0.2, 1.9, 0.)), was);
+        }
     }
 
     #[test]
