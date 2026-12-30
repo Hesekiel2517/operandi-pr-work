@@ -10,13 +10,14 @@
 //!   Added at a point on empty canvas, it stays unplugged there (NG-457);
 //!   added into a chain wire, it goes after the wire's source and the
 //!   nodes the canvas moved to make room keep their new places (NG-458),
-//!   all in the same undo step;
+//!   all in the same undo step. Added after a step past the stack's end,
+//!   it's off too: the end doesn't move (NG-467a);
 //! - **move** a step to a place in the stack (`item.parent ...
 //!   position:`), as dragging it in the list does.
 //!
 //! The level's `graph.kinds` lists the op types Add Operator lists.
 
-use super::stack_level::{BASE, StackGraph, chain_steps, unplug_line};
+use super::stack_level::{BASE, StackGraph, chain_steps, end_line, end_node, unplug_line};
 use crate::meshblend::MESHBLEND_OP;
 use crate::meshops::meshop_tool_pipe::FALLOFF_ID;
 use crate::meshops::meshop_types::{op_def, op_defs};
@@ -107,19 +108,26 @@ fn add_on_chain(g: &StackGraph, kind: &str, after: Option<&str>) -> Edit {
             format!("op:{}:{op}", g.item)
         }
         // Right after the step the stack ends at (NG-467a).
-        None => match op_id(super::stack_level::end_node(g)) {
+        None => match op_id(end_node(g)) {
             Some(end) => format!("op:{}:{end}", g.item),
             None => format!("op:{}:base", g.item),
         },
     };
-    Ok((
-        format!("Add {}", def.label()),
-        vec![
-            format!("select.item item:{}", g.item),
-            format!("select.item item:{row}"),
-            format!("meshop.create type:{kind}"),
-        ],
-    ))
+    let mut lines = vec![
+        format!("select.item item:{}", g.item),
+        format!("select.item item:{row}"),
+        format!("meshop.create type:{kind}"),
+    ];
+    // After a step that is off, `meshop.create` ends the stack at the new
+    // one. On the graph the end is a wire people see, so it stays, and the
+    // new step is off like its neighbours (NG-467a).
+    if after
+        .and_then(|key| g.node(key))
+        .is_some_and(|n| n.past_end)
+    {
+        lines.push(end_line(g.item, end_node(g)));
+    }
+    Ok((format!("Add {}", def.label()), lines))
 }
 
 /// Moving step `key` to `position` in the stack (0 = right above the

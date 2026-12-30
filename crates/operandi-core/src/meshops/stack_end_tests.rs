@@ -109,7 +109,9 @@ fn ng467a_a_step_added_at_the_end_runs_and_the_later_ones_stay_off() {
     let new = graph(&e, item).next_id - 1;
     assert_eq!(order(&e, item), [ops[0], ops[1], new, ops[2], ops[3]]);
     assert_eq!(running(&e, item), [ops[0], ops[1], new]);
-    // One added after a step that is off runs too: the stack ends at it.
+    // One added on the graph after a step that is off is off too: the end
+    // doesn't move.
+    let mark = e.history_mark();
     run(
         &mut e,
         &format!(
@@ -119,7 +121,8 @@ fn ng467a_a_step_added_at_the_end_runs_and_the_later_ones_stay_off() {
     )
     .unwrap();
     let last = new + 1;
-    assert_eq!(running(&e, item), [ops[0], ops[1], new, ops[2], last]);
+    assert_eq!(e.steps_since(mark), 1);
+    assert_eq!(running(&e, item), [ops[0], ops[1], new]);
     assert_eq!(order(&e, item), [ops[0], ops[1], new, ops[2], last, ops[3]]);
 }
 

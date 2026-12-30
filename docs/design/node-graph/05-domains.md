@@ -453,8 +453,9 @@ second view of that stack.
     are off. With none after it, no other node moves; in the tab the view
     moves just enough that the right column doesn't cover the new node.
     A step dropped on that wire (NG-461) goes there the same way. A step
-    added **after one that is off**, from the list or the graph, runs too:
-    the stack ends at it.
+    added **after one that is off** is off too on the graph, where the end
+    is a wire people see and move. From the list's Add Operator it runs:
+    the stack ends at it (Sylvain, 2026-12-30).
   - **Freeze** on a step that is off this way is refused, with the reason:
     it doesn't run, so nothing of it would be baked.
   - **Moving a step** along the chain, it runs or not as the steps around

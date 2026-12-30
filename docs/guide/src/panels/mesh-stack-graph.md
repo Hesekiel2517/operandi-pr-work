@@ -258,8 +258,9 @@ nodes:item:<id>` (add `on:true` or `on:false`; without it, it toggles).
   on again. To turn on just some of them, click a step's eye in the Mesh
   Stack panel: the stack then ends at that step. A step you add into that
   last wire goes right after the step wired to the output. A step you add
-  after one that's off, there or with **Add Operator**, runs too: the
-  stack then ends at it. It's one undo step, and it's saved with the scene.
+  after one that's off stays off too. With **Add Operator** in the panel it
+  runs: the stack then ends at it. It's one undo step, and it's saved with
+  the scene.
 - **Skip steps:** wire a step's (or the Base Mesh's) output into a later
   step's input. The steps in between come off the chain
   and stay where they are, unplugged: with A → B → C → D, wiring B into
