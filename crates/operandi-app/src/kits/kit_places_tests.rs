@@ -533,6 +533,102 @@ fn a_channel_the_item_lacks_is_grey_until_it_has_it() {
     assert_eq!(channel(&a, id, "crank"), "1", "{}", a.status);
 }
 
+const CREATED: &str = r#"
+[[setting]]
+key = "live"
+label = "Live"
+kind = "check"
+
+[[properties]]
+target = "item:light"
+tab = "Toy"
+label = "Beam"
+[[properties.field]]
+channel = "toy.halo"
+label = "Halo"
+kind = "check"
+create = true
+[[properties.field]]
+channel = "toy.tint"
+label = "Tint"
+kind = "color"
+default = [1.0, 1.0, 1.0]
+create = true
+[[properties.field]]
+channel = "visCamera"
+label = "Seen by Camera"
+kind = "check"
+create = true
+"#;
+
+/// `create`: the row works before the item has the channel, and the first
+/// change is one step that adds it and sets it.
+#[test]
+fn a_row_can_make_the_channel_it_needs() {
+    let _turn = turn();
+    let root = Root(data_root());
+    put_kit(&root.0, "toy", CREATED, &[]);
+    let (mut a, ctx) = start(&root.0);
+    assert!(a.kits.problems.is_empty(), "{:?}", a.kits.problems);
+    let id = on_a_light(&mut a, &ctx);
+    let sent = |a: &Operandi| {
+        let lights = operandi_core::render_snapshot::lights(&a.editor.scene, &mut Vec::new());
+        serde_json::to_value(&lights.iter().find(|l| l.id == id).unwrap().user_channels).unwrap()
+    };
+    let (before, steps) = (a.editor.scene.clone(), a.editor.history.undo.len());
+    assert_eq!(sent(&a), json!({}), "looking at a row adds nothing");
+
+    tick(&mut a, &ctx, &key("Beam", "toy.halo"));
+    assert_eq!(channel(&a, id, "toy.halo"), "1", "{}", a.status);
+    assert_eq!(sent(&a), json!({"toy.halo": 1.0}));
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    tick(&mut a, &ctx, &key("Beam", "toy.halo"));
+    assert_eq!(sent(&a), json!({"toy.halo": 0.0}), "it stays, switched off");
+    a.execute("Undo");
+    a.execute("Undo");
+    assert_eq!(a.editor.scene, before);
+
+    // One drag of a colour that isn't there yet, then another.
+    let drag = |a: &mut Operandi, down: bool, rgb: [f64; 3]| {
+        let mut lines = Vec::new();
+        if operandi_core::kits::kit_channel_rows::user_channel(&a.editor.scene, id, "toy.tint")
+            .is_none()
+        {
+            let kits = operandi_core::kits::kit_folder::discover(&root.0.join("Kits"));
+            let fields = &kits[0].manifest.as_ref().unwrap().properties[0].fields;
+            lines = fields[1].create_lines(id).unwrap();
+        }
+        lines.extend(operandi_core::kits::kit_channel_rows::set_lines(
+            id,
+            "toy.tint",
+            &json!(rgb),
+        ));
+        let _ = ctx.run(Default::default(), |ctx| {
+            CentralPanel::default().show(ctx, |ui| {
+                a.run_kit_channel_lines(ui, id, "toy.tint", &lines, down);
+            });
+        });
+    };
+    let steps = a.editor.history.undo.len();
+    drag(&mut a, true, [1., 0.5, 0.25]);
+    drag(&mut a, true, [1., 0.25, 0.]);
+    drag(&mut a, false, [1., 0.25, 0.]);
+    assert_eq!(sent(&a), json!({"toy.tint": [1.0, 0.25, 0.0]}));
+    assert_eq!(a.editor.history.undo.len(), steps + 1, "one drag, one step");
+    settle(&mut a, &ctx);
+    assert!(a.form_rects.contains_key(&key("Beam", "toy.tint")));
+    let saved = operandi_core::persistence::encode(&a.editor.scene).unwrap();
+    let opened = operandi_core::persistence::decode(&saved).unwrap();
+    assert_eq!(opened.item(id), a.editor.scene.item(id));
+    a.execute("Undo");
+    assert_eq!(a.editor.scene, before);
+
+    // A channel Operandi has itself is set, never made twice.
+    tick(&mut a, &ctx, &key("Beam", "visCamera"));
+    assert_eq!(channel(&a, id, "visCamera"), "true", "{}", a.status);
+    assert_eq!(sent(&a), json!({}));
+}
+
 #[test]
 fn a_locked_items_rows_are_grey() {
     let _turn = turn();

@@ -153,6 +153,7 @@ says about the light, under the same names and with the same values:
 | `visibility` | `camera`, `diffuse`, `specular`, `reflection`, `refraction`. |
 | `light_group` | The light's own pass name (LPE Label), if it has one. |
 | `links` | Light linking, if it is on: `mode` (`include` or `exclude`) and `items` (item IDs). |
+| `user_channels` | The light's user channels by name, if it has any: a number, a list with one number for each component, or text. |
 | `mesh`, `use_mesh_transform` | Mesh light: the item ID of the mesh that glows, or `null` without one, and whether the glow stays where that mesh is (otherwise the light's transform places the mesh's shape). A render draws that mesh as the light, not as itself: send the mesh or the light, not both. |
 | `radiance` | Dome light: the even light it adds from every direction, linear RGB (colour × intensity, with Dissolve and the light material's opacity applied). |
 

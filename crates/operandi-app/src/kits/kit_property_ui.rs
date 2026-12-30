@@ -32,7 +32,7 @@ pub(crate) struct KitSection {
 
 impl KitSection {
     /// Names one of its rows or buttons, for folding and tests.
-    fn key(&self, what: &str) -> String {
+    pub(super) fn key(&self, what: &str) -> String {
         format!("kit-properties:{}/{}/{what}", self.kit, self.decl.label)
     }
 
@@ -57,7 +57,7 @@ impl KitSection {
 
 /// What a channel's text means for `row`; its range doesn't matter here,
 /// as the value may be older than the kit's range.
-fn read_value(row: &SettingDecl, text: &str) -> Result<Value> {
+pub(super) fn read_value(row: &SettingDecl, text: &str) -> Result<Value> {
     // A user channel that is on or off is a number.
     let text = match (row.kind.as_str(), text) {
         ("check", "1") => "true",
@@ -73,7 +73,7 @@ fn read_value(row: &SettingDecl, text: &str) -> Result<Value> {
 }
 
 /// `value` inside `row`'s range.
-fn in_range(row: &SettingDecl, value: Value) -> Value {
+pub(super) fn in_range(row: &SettingDecl, value: Value) -> Value {
     match value.as_f64() {
         Some(x) if value.is_f64() => {
             let low = row.min.unwrap_or(f64::NEG_INFINITY);
@@ -397,6 +397,9 @@ impl Operandi {
             return;
         };
         let (id, locked) = (item.id, item.is_locked());
+        if field.create {
+            return self.kit_section_created(ui, section, field, id, locked);
+        }
         let value = channels::get(&self.editor.scene, Target::Item(id), channel)
             .map_err(|_| format!("This item has no channel {channel}"))
             .and_then(|text| {
@@ -460,6 +463,19 @@ impl Operandi {
                 quoted(&text)
             ),
         };
+        self.run_kit_channel_lines(ui, item, channel, &[line], dragged);
+    }
+
+    /// Runs the lines of one change of a channel row; a drag is one undo
+    /// step (SAFE-13), and so are the lines of one change.
+    pub(super) fn run_kit_channel_lines(
+        &mut self,
+        ui: &Ui,
+        item: u64,
+        channel: &str,
+        lines: &[String],
+        dragged: bool,
+    ) {
         let dragging = dragged || ui.input(|i| i.pointer.any_down());
         let memo = Id::new(("kit-section-gesture", item, channel));
         let gesture = match ui.data(|d| d.get_temp::<u64>(memo)) {
@@ -474,7 +490,9 @@ impl Operandi {
             }
         });
         let previous = self.editor.history.undo_fold.replace(gesture);
-        self.execute(&line);
+        for line in lines {
+            self.execute(line);
+        }
         self.editor.history.undo_fold = previous;
     }
 

@@ -452,6 +452,7 @@ pub(super) fn render_settings_differ(a: &operandi_core::Scene, b: &operandi_core
 /// True when two scenes would render differently: everything but the
 /// selection, the work plane and the import record.
 pub fn renders_differently(a: &operandi_core::Scene, b: &operandi_core::Scene) -> bool {
+    use operandi_core::kits::kit_channel_rows::user_values;
     if a.items.len() != b.items.len() || render_settings_differ(a, b) {
         return true;
     }
@@ -464,6 +465,8 @@ pub fn renders_differently(a: &operandi_core::Scene, b: &operandi_core::Scene) -
             || x.subdivision != y.subdivision
             || x.camera != y.camera
             || x.light != y.light
+            // A kit's renderer gets these with the light.
+            || x.light.is_some() && user_values(a, x.id) != user_values(b, y.id)
             || x.environment != y.environment
             || !(operandi_core::Shared::same(x.mesh.shared(), y.mesh.shared())
                 || *x.mesh == *y.mesh)
@@ -718,6 +721,31 @@ mod tests {
         b.add_to_group(group, &[lamp]).unwrap();
         assert!(renders_differently(&a, &b));
         assert!(renders_differently(&b, &a));
+    }
+
+    #[test]
+    fn a_light_s_user_channels_refresh_the_picture() {
+        use operandi_core::camera_light::{LightKind, LightSettings};
+        let mut e = operandi_core::Editor::default();
+        let mut item = || {
+            e.scene.new_mesh().unwrap();
+            e.scene.selection.item.unwrap()
+        };
+        let (mesh, lamp) = (item(), item());
+        e.scene.item_mut(lamp).unwrap().light = Some(LightSettings::new(LightKind::Area));
+        let mut differs = |line: &str| {
+            let before = e.scene.clone();
+            operandi_core::command_line::run_line(&mut e, line)
+                .unwrap()
+                .unwrap();
+            renders_differently(&before, &e.scene)
+        };
+        let add = |item| format!("operandi.rig.userChannelAdd item:{item} name:toy.x type:float");
+        assert!(differs(&add(lamp)));
+        assert!(differs(&format!(
+            "operandi.rig.userChannelSet item:{lamp} name:toy.x value:2"
+        )));
+        assert!(!differs(&add(mesh)), "only lights hand theirs on");
     }
 
     #[test]

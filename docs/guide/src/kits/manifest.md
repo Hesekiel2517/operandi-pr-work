@@ -382,10 +382,11 @@ Choose one of `channel`, `setting` or `material` for each `[[properties.field]]`
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `channel` | text | - | Items only: a channel's name, as `item.channel` takes it, or a user channel's. |
+| `create` | boolean | no | With `channel`: an item without the channel shows the row's `default`, and the first change adds it as a user channel. The name takes no colon or comma, and `choices` no commas. Default: `false`. See [rows that add their channel](forms-and-keys.md#rows-that-add-their-channel). |
 | `setting` | text | - | The `key` of a [`[[setting]]`](#setting). Only `label` and `hint` go with it. |
 | `material` | text | - | Only in a `material_map` section. Unique field name using letters, digits and underscores. These sections accept only `material` rows. |
 | `enabled_by` | text | no | Material fields only. Name an earlier check box in the section. Use `!inherit` to enable the row when **Inherit** is off. |
-| `label`, `kind`, `default`, `min`, `max`, `choices`, `hint` | - | - | For `channel` and `material`, as in `[[setting]]`. All kinds except `file`. `kind` is required. |
+| `label`, `kind`, `default`, `min`, `max`, `choices`, `hint` | - | - | For `channel` and `material`, as in `[[setting]]`. All kinds except `file`. `kind` is required. With `create`, also `color`: a linear RGB `default`, no `min` or `max`. |
 
 `[[properties.button]]`:
 
