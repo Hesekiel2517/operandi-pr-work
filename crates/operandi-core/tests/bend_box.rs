@@ -265,7 +265,7 @@ fn stories(mesh: &Mesh, count: usize) -> Mesh {
     let height = 4. / count as f64;
     let mut out = Mesh {
         vertices: Vec::new(),
-        faces: Vec::new(),
+        faces: Vec::new().into(),
         ..mesh.clone()
     };
     for story in 0..=count {

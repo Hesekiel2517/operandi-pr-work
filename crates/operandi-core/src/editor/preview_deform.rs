@@ -214,6 +214,11 @@ impl Editor {
         } else {
             move_points(&mut mesh, &points, world, weights, |q| bend.place(q))?;
         }
+        if !p.bend_box.rings.is_plain() {
+            // A ring sized to 0 brings a whole row to one spot: kept, as a
+            // scale to 0 is (AFS-06).
+            super::preview::mark_flat_polygons(&mut mesh, &list);
+        }
         scene.active_mut().unwrap().mesh = mesh.into();
         Ok(())
     }

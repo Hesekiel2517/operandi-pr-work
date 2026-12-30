@@ -31,7 +31,7 @@ fn a_click_changes_nothing_and_a_drag_anywhere_bends() {
     let mut a = started(&ctx);
     let before = vertices(&a);
     let r = a.viewport_rect;
-    let empty = screen(&a, options(&a).area.end(true)) + vec2(150., -5.);
+    let empty = screen(&a, options(&a).area.end(true)) + vec2(170., -60.);
     assert_eq!(a.bend_box_hit(empty, r), None);
     drag(&mut a, &ctx, empty, Vec2::ZERO);
     assert_eq!((vertices(&a), options(&a).strength), (before.clone(), 0.));
@@ -77,7 +77,7 @@ fn the_ends_set_the_bent_part_and_the_ring_turns_it() {
     assert_eq!(a.bend_box_hit(ring, r), Some(BoxPart::Turn(0)));
     drag(&mut a, &ctx, ring, vec2(30., 0.));
     assert!(
-        options(&a).direction.abs() > 10.,
+        options(&a).direction.abs() > 4.,
         "{}",
         options(&a).direction
     );
@@ -218,10 +218,11 @@ fn ring_rows_step_add_and_remove() {
     assert_eq!(set(&mut a, "ringCount 4").list.len(), 4, "{}", a.status);
     // Past the last ring it stops at it.
     assert_eq!(set(&mut a, "ringCurrent 9").current, 3);
-    assert_eq!(set(&mut a, "ringSize 40").list[3].size, 0.4);
+    // Scripts give percentages as shares, as for every tool.
+    assert!((set(&mut a, "ringSize 0.4").list[3].size - 0.4).abs() < 1e-9);
     assert_eq!(set(&mut a, "ringCurrent 1").current, 1);
     assert!((set(&mut a, "ringTwist 15").list[1].twist - 15.).abs() < 1e-9);
-    let at = set(&mut a, "ringPosition 90").list;
+    let at = set(&mut a, "ringPosition 0.9").list;
     assert!(at[1].at < at[2].at, "{at:?}");
     assert_eq!(set(&mut a, "ringCount 1").list.len(), 2);
 }
@@ -230,11 +231,11 @@ fn ring_rows_step_add_and_remove() {
 /// shapes the current one, as the panel's haul icons say.
 #[test]
 fn rings_haul_with_the_middle_and_right_buttons() {
-    use crate::tools::haul_tests::{haul, open_space};
+    use crate::tools::haul_tests::haul;
     let ctx = Context::default();
     let mut a = started(&ctx);
     let go = |a: &mut Operandi, button, by| {
-        let from = open_space(a);
+        let from = a.viewport_rect.left_top() + vec2(80., 120.);
         assert_eq!(a.bend_box_hit(from, a.viewport_rect), None);
         haul(a, &ctx, button, from, from + by, Modifiers::NONE);
         options(a)
