@@ -174,7 +174,7 @@ impl Operandi {
         }
         match self.drill_arguments(kind, args) {
             Ok(o) => self.run_drill(kind, o),
-            Err(e) => self.status = e,
+            Err(e) => self.refuse(&e),
         }
     }
 

@@ -658,7 +658,7 @@ fn image_map_layer(a: &mut Operandi, rest: &str) -> Option<u64> {
     };
     let layer = layer.filter(|&l| paint::layer_image(&a.editor.scene, l).is_some());
     if layer.is_none() {
-        a.status = "Name an Image Map layer with an image: layer:<id>".into();
+        a.refuse("Name an Image Map layer with an image: layer:<id>");
     }
     layer
 }
@@ -670,7 +670,7 @@ fn run_psd_layer(a: &mut Operandi, c: &Call<'_>) {
     let name = word(c.rest, "name", usize::MAX).filter(|n| !n.is_empty() && n != "Composite");
     let mut scene = a.editor.scene.clone();
     if let Err(e) = paint::set_psd_layer(&mut scene, layer, name) {
-        a.status = e;
+        a.refuse(&e);
         return;
     }
     let node = scene.shader_tree.get(layer).expect("checked").clone();

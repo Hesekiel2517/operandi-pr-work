@@ -45,7 +45,7 @@ impl Operandi {
                 let Some(path) =
                     named("filename").or_else(|| positional.first().map(|s| s.to_string()))
                 else {
-                    self.status = usage;
+                    self.refuse(&usage);
                     return true;
                 };
                 let layer = named("layer").and_then(|v| v.parse().ok());
@@ -83,7 +83,7 @@ impl Operandi {
                     .or(self.shading.graph);
                 match graph.filter(|g| tree.node_graphs.get(*g).is_some()) {
                     Some(g) => self.open_graph_window(g, layer),
-                    None => self.status = usage,
+                    None => self.refuse(&usage),
                 }
             }
             "operandi.nodematerial.setdefault" => {
@@ -95,7 +95,7 @@ impl Operandi {
                     pick("input", 1),
                     pick("value", 2),
                 ) else {
-                    self.status = usage;
+                    self.refuse(&usage);
                     return true;
                 };
                 let exposed = self
@@ -107,7 +107,7 @@ impl Operandi {
                     .and_then(|g| g.exposed(&input))
                     .cloned();
                 let Some(exposed) = exposed else {
-                    self.status = format!("Graph {graph} has no exposed input “{input}”");
+                    self.refuse(&format!("Graph {graph} has no exposed input “{input}”"));
                     return true;
                 };
                 if value.trim() == "?" {
@@ -130,10 +130,10 @@ impl Operandi {
                             continuing: false,
                         }))
                     }
-                    Err(_) => self.status = usage,
+                    Err(_) => self.refuse(&usage),
                 }
             }
-            _ => self.status = usage,
+            _ => self.refuse(&usage),
         }
         true
     }
