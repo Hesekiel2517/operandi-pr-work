@@ -486,8 +486,12 @@ fn mps_11_each_variant_offers_its_own_items() {
     let plane = e.scene.selection.item.unwrap();
     e.scene.item_mut(sphere).unwrap().visible = false;
     e.scene.add_default_camera_and_light().unwrap();
-    let camera = e.scene.items.iter().find(|i| i.camera.is_some());
-    let camera = camera.unwrap().id;
+    let of = |e: &Editor, wanted: fn(&Item) -> bool| {
+        let found = e.scene.items.iter().find(|i| wanted(i));
+        found.unwrap().id
+    };
+    let camera = of(&e, |i| i.camera.is_some());
+    let light = of(&e, |i| i.light.is_some());
     e.synchronize_identities().unwrap();
     e.scene.select_item(Some(plane));
     let on = MeshPaintSettings {
@@ -509,7 +513,7 @@ fn mps_11_each_variant_offers_its_own_items() {
     assert_eq!(offered(false, false), [plane, cube, sphere].into());
     assert_eq!(
         offered(true, false),
-        [plane, cube, sphere, instance, camera].into()
+        [plane, cube, sphere, instance, camera, light].into()
     );
     assert_eq!(offered(false, true), [plane, cube, sphere, instance].into());
 }
@@ -665,4 +669,107 @@ fn mps_25_instances_and_cameras_as_the_source() {
             .transform_point3(DVec3::ZERO)
             .abs_diff_eq(DVec3::new(1., 2., 3.), 1e-9)
     );
+}
+
+fn from(source: GeometrySource) -> MeshPaintSettings {
+    MeshPaintSettings {
+        source,
+        ..Default::default()
+    }
+}
+
+fn instances_of(e: &Editor, id: u64) -> Vec<&Item> {
+    let items = e.scene.items.iter();
+    items.filter(|i| i.instance_of == Some(id)).collect()
+}
+
+/// MPS-40: All BG gives an instance of every background mesh per point, all
+/// on the same spot; a hidden one is left out.
+#[test]
+fn mps_40_all_background_meshes_as_instances() {
+    let (mut e, cube, sphere, _) = cube_and_sphere();
+    e.scene.item_mut(sphere).unwrap().transform.translation = DVec3::X * 0.3;
+    let on = MeshPaintSettings {
+        instances: true,
+        ..from(GeometrySource::AllLayers)
+    };
+    let mut hidden = e.clone();
+    e.dispatch(stroke(on, twenty_points())).unwrap();
+    for id in [cube, sphere] {
+        let made = instances_of(&e, id);
+        assert_eq!(made.len(), 20);
+        for x in 0..20 {
+            let at = DVec3::new(f64::from(x), 0., 0.);
+            let stands = |i: &&Item| {
+                let world = e.scene.world_matrix(i.id).unwrap();
+                world.transform_point3(DVec3::ZERO).abs_diff_eq(at, 1e-9)
+            };
+            assert!(made.iter().any(stands), "{at}");
+        }
+    }
+    hidden.scene.item_mut(cube).unwrap().visible = false;
+    hidden.dispatch(stroke(on, twenty_points())).unwrap();
+    assert_eq!(instances_of(&hidden, cube).len(), 0);
+    assert_eq!(instances_of(&hidden, sphere).len(), 20);
+}
+
+/// MPS-43: Active with only the painted mesh selected copies it itself.
+#[test]
+fn mps_43_active_copies_the_painted_mesh() {
+    let (mut e, _, _, _) = cube_and_sphere();
+    let plane = e.scene.selection.item.unwrap();
+    let on = |instances, replicas| MeshPaintSettings {
+        instances,
+        replicas,
+        ..from(GeometrySource::Active)
+    };
+    let mut instances = e.clone();
+    instances
+        .dispatch(stroke(on(true, false), one_point()))
+        .unwrap();
+    assert_eq!(instances_of(&instances, plane).len(), 1);
+    let mut instancer = e.clone();
+    instancer
+        .dispatch(stroke(on(false, true), one_point()))
+        .unwrap();
+    let mut made = (instancer.scene.items.iter()).filter_map(|i| i.replicator.as_deref());
+    assert_eq!(made.next().unwrap().prototype, plane);
+    e.dispatch(stroke(on(false, false), one_point())).unwrap();
+    assert_eq!(target(&e).faces.len(), 2);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(target(&e).faces.len(), 1);
+}
+
+/// MPS-44, MPS-45: with two selected each gets a copy of itself, on the
+/// clicked spot though the second isn't at the origin; instances are one of
+/// each. Nothing selected paints nothing.
+#[test]
+fn mps_44_active_with_two_selected() {
+    let (mut e, cube, _, _) = cube_and_sphere();
+    let plane = e.scene.selection.item.unwrap();
+    e.scene.selection.also.push(cube);
+    e.scene.item_mut(cube).unwrap().transform.translation = DVec3::X * 4.;
+    let on = MeshPaintSettings {
+        instances: true,
+        ..from(GeometrySource::Active)
+    };
+    let mut instances = e.clone();
+    instances.dispatch(stroke(on, one_point())).unwrap();
+    assert_eq!(instances_of(&instances, plane).len(), 1);
+    assert_eq!(instances_of(&instances, cube).len(), 1);
+
+    e.dispatch(stroke(from(GeometrySource::Active), one_point()))
+        .unwrap();
+    assert_eq!(target(&e).faces.len(), 2);
+    let painted = e.scene.item(cube).unwrap();
+    assert_eq!(painted.mesh.faces.len(), 6 + 6);
+    let (lo, hi) = bounds(&painted.mesh.vertices[8..]);
+    let middle = (lo + hi) / 2. + DVec3::X * 4.;
+    assert!(middle.abs_diff_eq(DVec3::new(1., 2., 3.), 1e-9), "{middle}");
+
+    e.scene.select_item(None);
+    let before = e.scene.clone();
+    let err = e.dispatch(stroke(from(GeometrySource::Active), one_point()));
+    assert_eq!(err.unwrap_err(), NO_TARGET);
+    assert!(e.scene.items == before.items);
 }

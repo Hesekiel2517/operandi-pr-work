@@ -83,16 +83,20 @@ fn each_variant_has_its_own_words() {
             row(&s, &scene, "mp-source-mesh").0[0].clone(),
             source[1].clone(),
             source[2].clone(),
+            source[3].clone(),
         ]
     };
     assert_eq!(
         words(false, false),
-        ["Mesh Item", "Specific Mesh", "All BG"]
+        ["Mesh Item", "Active Meshes", "Specific Mesh", "All BG"]
     );
-    assert_eq!(words(true, false), ["Item", "Specific Item", "All BG"]);
+    assert_eq!(
+        words(true, false),
+        ["Item", "Active Items", "Specific Item", "All BG"]
+    );
     assert_eq!(
         words(false, true),
-        ["Item", "Specific Item", "All BG Meshes"]
+        ["Item", "Active Item", "Specific Item", "All BG Meshes"]
     );
 }
 

@@ -298,14 +298,15 @@ fn count_rows(f: &mut ToolForm<Utility>) {
 /// Geometry Source's choices, in the reference's words and order for the
 /// variant (MPS-01). Random from Group is our own (#53), and so is Random BG
 /// for the Instancer, which had it before.
-fn source_choices(s: &MeshPaintSettings) -> [(GeometrySource, &'static str); 4] {
+fn source_choices(s: &MeshPaintSettings) -> [(GeometrySource, &'static str); 5] {
     use GeometrySource as G;
-    let (specific, all) = match (s.replicas, s.instances) {
-        (true, _) => ("Specific Item", "All BG Meshes"),
-        (_, true) => ("Specific Item", "All BG"),
-        _ => ("Specific Mesh", "All BG"),
+    let (active, specific, all) = match (s.replicas, s.instances) {
+        (true, _) => ("Active Item", "Specific Item", "All BG Meshes"),
+        (_, true) => ("Active Items", "Specific Item", "All BG"),
+        _ => ("Active Meshes", "Specific Mesh", "All BG"),
     };
     [
+        (G::Active, active),
         (G::SpecificMesh, specific),
         (G::AllLayers, all),
         (G::RandomLayer, "Random BG"),
@@ -346,7 +347,7 @@ fn source_rows(f: &mut ToolForm<Utility>, s: &MeshPaintSettings, scene: &Scene) 
         )
         .enabled_if(
             s.source == GeometrySource::SpecificMesh,
-            format!("Set Geometry Source to {} first", choices[0].1),
+            format!("Set Geometry Source to {} first", choices[1].1),
         ),
     )
     .field(
