@@ -552,6 +552,37 @@ fn a_render_pass_listed_first_is_not_the_scene_layer() {
     assert_eq!(loc_b.channels["render"], KeptValue::Text("on".into()));
 }
 
+/// What was changed last sits in the edit action, over an older value in
+/// the setup action (LTL-160): an item's eye and a kept record's setting.
+#[test]
+fn the_edit_action_wins_over_an_older_setup_value() {
+    let mut f = File::new(&["Default"], &["visible", "mode"]);
+    f.layer("Shown", 10);
+    f.quad();
+    f.item("mesh", "Shown", 10, &[]);
+    f.item("plugin.thing", "Thing", 20, &[]);
+    for (action, id, eye, mode) in [("edit", 0, "on", "new"), ("setup", 2, "off", "old")] {
+        let records = [
+            owner(10),
+            action_string(0, eye),
+            owner(20),
+            action_string(1, mode),
+        ];
+        f.action(action, action, id, &records);
+    }
+    let c = import(&f.bytes());
+    assert!(
+        c.scene
+            .items
+            .iter()
+            .find(|i| i.name == "Shown")
+            .unwrap()
+            .visible
+    );
+    let thing = kept(&c.scene.lxo_kept.items, "plugin.thing");
+    assert_eq!(thing.channels["mode"], KeptValue::Text("new".into()));
+}
+
 #[test]
 fn a_mesh_instance_without_its_own_eye_takes_its_sources() {
     let mut f = File::new(&["Default"], &["visible"]);

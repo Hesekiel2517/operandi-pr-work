@@ -445,6 +445,10 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   user's choice beats the tool's built-in drag for that button, never its
   handles, and a click without a drag keeps its old job. [OP] (Jason
   2026-12-12, FreeHaul.)
+  A picked Mesh Stack operation hauls its own numbers with no tool on.
+  Meanwhile a plain left click selects nothing. **Q** or **Esc** ends that
+  and keeps the operation picked, with its handles; a press on empty space
+  then lets go of the operation only. [ref] (#2914, MSH-01..26.)
 - **UIC-326** Haul icon on number fields: every haulable number field in a
   tool's properties (Tool Properties and Mini Properties) has a narrow haul
   cell at its left edge, the same cell as the Channels panel's Haul column.

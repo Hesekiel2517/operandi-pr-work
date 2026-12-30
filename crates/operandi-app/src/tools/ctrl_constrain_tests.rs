@@ -1150,6 +1150,66 @@ fn fsd_editing_the_falloff_keeps_the_total() {
     rig.assert_points(&start, "back");
 }
 
+const RESET_FALLOFF: &str = "Reset Falloff";
+
+/// Dragged to the right twice and half back once, so the falloff's own fit
+/// differs before and after: the grid is 3 m across, then wider.
+fn dragged_sideways() -> (Rig, Vec<DVec3>) {
+    let mut rig = Rig::with_linear_falloff();
+    let start = rig.points();
+    for by in [60., 60., -30.] {
+        rig.drag_handle(0, vec2(by, 0.));
+    }
+    (rig, start)
+}
+
+fn right_side(points: &[DVec3]) -> f64 {
+    points.iter().map(|p| p.x).fold(f64::MIN, f64::max)
+}
+
+fn full_weight_at(rig: &Rig) -> f64 {
+    match rig.a.editor.spatial_falloff {
+        Some(operandi_core::Falloff::Linear(f)) => f.start.x,
+        other => panic!("{other:?}, {}", rig.a.status),
+    }
+}
+
+/// FRS-14/22 with several drags in one total: fitted to the points the first
+/// one began at, the total kept, and one Undo back.
+#[test]
+fn fsd_resetting_the_falloff_keeps_the_total() {
+    let (mut rig, start) = dragged_sideways();
+    let (total, dragged) = (rig.held(), rig.points());
+    let placed = rig.a.editor.spatial_falloff;
+    assert!(right_side(&dragged) > right_side(&start) + 0.1);
+    rig.a.execute(RESET_FALLOFF);
+    assert!((full_weight_at(&rig) - right_side(&start)).abs() < CLOSE);
+    rig.assert_one_total(Tool::Move, &total, "after the reset");
+
+    rig.a.run(Command::Undo);
+    assert_eq!(rig.a.editor.spatial_falloff, placed);
+    rig.assert_points(&dragged, "one Undo");
+    rig.a.run(Command::Redo);
+
+    rig.drag_handle(0, vec2(-90., 0.));
+    assert!(rig.held().delta.length() < CLOSE);
+    rig.assert_points(&start, "back");
+}
+
+/// FSD-20 then a reset: the drags before the empty click are done, so the
+/// mesh stays and the falloff is fitted to it as it is now.
+#[test]
+fn fsd_resetting_the_falloff_after_the_total_ended_leaves_the_mesh() {
+    let (mut rig, start) = dragged_sideways();
+    let dragged = rig.points();
+    let beside = rig.beside();
+    rig.click(beside);
+    rig.a.execute(RESET_FALLOFF);
+    rig.assert_points(&dragged, "the mesh stays");
+    assert!(right_side(&dragged) > right_side(&start) + 0.1);
+    assert!((full_weight_at(&rig) - right_side(&dragged)).abs() < CLOSE);
+}
+
 #[test]
 fn fsd_editing_the_curve_graph_keeps_the_total() {
     use crate::window_layout::falloff_curve_ui::Edit;

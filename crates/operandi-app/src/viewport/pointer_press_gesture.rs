@@ -124,6 +124,9 @@ impl Operandi {
         {
             // MeshBlend Pick Strips takes the press (#114).
             kind
+        } else if let Some(kind) = self.mesh_op_press(pos, r, modifiers) {
+            // MSH-12, MSH-17: the picked mesh operation takes the drag.
+            kind
         } else if let Some(kind) = self.fill_press(pos, r, modifiers) {
             kind
         } else if modeling_menu::wants_menu(modifiers) {
@@ -609,6 +612,8 @@ impl Operandi {
             // Bend v2: the ring bends, the spine's end moves
             // the spine, any other press moves the centre.
             self.begin_bend(pos, r)
+        } else if l.tool == Tool::BendBox && (modifiers.is_none() || ctrl_only(modifiers)) {
+            self.begin_bend_box(pos, r)
         } else if (modifiers.is_none()
             || (screen_rule && modifiers.shift_only())
             || (ctrl_only(modifiers) && ctrl_hauls_off_handle(l.tool)))
