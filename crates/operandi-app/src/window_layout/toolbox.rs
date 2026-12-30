@@ -102,10 +102,10 @@ impl ToolSet {
                 Category::Constraints,
                 Category::InverseKinematics,
                 Category::Weighting,
-                Category::Rename,
             ]
             .into_iter()
             .chain(rig)
+            .chain([Category::Rename])
             .collect(),
             Self::Animation => vec![Category::Animation],
             Self::Workbench => vec![Category::Workbench],
