@@ -107,6 +107,8 @@ pub(crate) mod renderer_settings_ui_tests;
 pub(crate) mod shots_ui;
 #[cfg(test)]
 pub(crate) mod smoke_render_tests;
+#[cfg(all(test, unix, feature = "python"))]
+mod storm_by_command_tests;
 pub(crate) mod storm_pose;
 pub(crate) mod storm_view;
 #[cfg(test)]

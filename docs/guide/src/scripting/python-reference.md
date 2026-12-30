@@ -442,7 +442,7 @@ One frame Operandi asks a kit's renderer for ([[renderer]] with command). Reads 
 
 ### `operandi.LiveSession`
 
-A live picture a kit's renderer draws ([[renderer]] with live_command): the Preview window's. Reads the session folder the command was given. Use one from one thread of yours.
+A live picture a kit's renderer draws ([[renderer]] with live_command): the Preview window's or a 3D view's. Reads the session folder the command was given. Use one from one thread of yours.
 
 ### `operandi.render_job(folder)`
 

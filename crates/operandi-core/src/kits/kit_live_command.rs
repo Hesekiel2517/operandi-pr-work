@@ -188,7 +188,6 @@ fn picture(folder: &Path, line: &str) -> Option<LiveFrame> {
         return None;
     }
     let (width, height, rgba) = READ_PICTURE.get()?(&folder.join(name)).ok()?;
-    let depth = f32::MAX.to_le_bytes();
     Some(LiveFrame {
         sequence: 0,
         width,
@@ -197,7 +196,7 @@ fn picture(folder: &Path, line: &str) -> Option<LiveFrame> {
         scene_seq,
         converged: finished == 1,
         rgba: srgb(&rgba),
-        depth: depth.repeat(width as usize * height as usize),
+        depth: Vec::new(),
     })
 }
 

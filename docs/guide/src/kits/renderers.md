@@ -63,7 +63,7 @@ A table's plain fields come before its sub-tables (a TOML rule):
 | `live` | `false` | The helper runs [live sessions](#live-sessions): the Preview window draws with this renderer instead of Cycles, and the 3D view's Display menu lists it beside Storm. Every renderer a `discover` helper lists shares it. |
 | `ignores` | `[]` | Rows of the Render item your renderer doesn't use, which then grey out with "Not used by MoonRay". Only `"samples"` (**Maximum Quality**) for now, for a renderer with a sample setting of its own. The Render window then counts no samples either. |
 | `command` | | The kit's command that renders, instead of a helper. See [Render with a command](#render-with-a-command). |
-| `live_command` | | The kit's command that draws the Preview window live. Needs `command`. See [Draw live with a command](#draw-live-with-a-command). |
+| `live_command` | | The kit's command that draws the Preview window and 3D views live. Needs `command`. See [Draw live with a command](#draw-live-with-a-command). |
 | `[[renderer.setting]]` | | The renderer's own [settings](#renderer-settings), one table each. A list from a `discover` helper replaces them. |
 | `[[renderer.button]]` | | [Buttons](#add-buttons) among the settings, one table each. A list from a `discover` helper replaces them. |
 | `helper` | required without `command` | The helper per platform, with the same keys and path rules as an importer's (`any` for a script with a `#!` line). |
@@ -531,7 +531,7 @@ count (2) and a `u64` slot capacity in bytes. From byte 32, each slot
 has a 64-byte header: `u64` sequence (odd while the helper writes the
 slot), `u32` width, `u32` height, `u64` view `seq`, `u64` scene `seq`,
 `u64` offset of its pixels, `u32` 1 when the renderer says the picture
-is finished. The pixels are `width × height` RGBA bytes (premultiplied,
+is finished, `u32` 1 when the picture has no distances (none follow). The pixels are `width × height` RGBA bytes (premultiplied,
 sRGB-encoded, top row first) followed by as many little-endian `f32`
 distances along the view axis in metres (`f32::MAX` where nothing was
 drawn). Write the slots in turn, set the sequence odd, write, set it
@@ -643,8 +643,8 @@ def draw(job, scene):
 ### Draw live with a command
 
 With a second command the Preview window draws with your renderer too,
-instead of Cycles. It follows the camera, edits and the renderer's settings
-for as long as it is open.
+instead of Cycles, and your renderer is listed in the 3D view's **Display**
+menu. The picture follows the camera, edits and the renderer's settings.
 
 ```toml
 [[python.command]]
@@ -660,7 +660,8 @@ live_command = "drawLive"
 snapshot = "none"
 ```
 
-Operandi runs it once per open Preview. It starts a thread and returns, as
+Operandi runs it once for an open Preview and once for each 3D view
+your renderer draws, so several sessions can run at the same time. It starts a thread and returns, as
 `renderFrame` does, and the thread draws until the session ends:
 
 ```python
@@ -691,15 +692,15 @@ and `quit`, and `update` too if you read render snapshots. Only the newest
 | On `operandi.live_session(folder)` | |
 |---|---|
 | `orders(wait)` | The new messages, as dicts. Waits up to that many seconds for one. |
-| `view`, `scene`, `paused` | The newest `view` message, the number of the newest scene, and whether the person paused the Preview. |
+| `view`, `scene`, `paused` | The newest `view` message, the number of the newest scene, and whether the person paused the Preview. A 3D view never pauses. |
 | `settings` | Every setting you declared, by key. A change comes with a new `scene`. |
-| `scene_snapshot()` | Takes what [`operandi.scene_snapshot()`](scene-data.md) takes and reads the newest scene, with the Preview's filters applied. Needs `snapshot = "none"`. This one works in your thread as well: it waits for Operandi's turn. |
-| `show(width, height, rgba, depth, finished)` | Shows a picture held in memory: 8-bit sRGB, premultiplied, top row first. `depth` is optional: one 32-bit float per pixel, meters along the view. |
+| `scene_snapshot()` | Takes what [`operandi.scene_snapshot()`](scene-data.md) takes and reads the newest scene, with the Preview's filters applied in the Preview. Needs `snapshot = "none"`. This one works in your thread as well: it waits for Operandi's turn. |
+| `show(width, height, rgba, depth, finished)` | Shows a picture held in memory: 8-bit sRGB, premultiplied, top row first. `depth` is optional: one 32-bit float per pixel, meters along the view, `f32::MAX` where nothing drew. See [below](#in-a-3d-view). |
 | `show_file(name, finished)` | Shows a picture your renderer saved in `folder`: an EXR (linear) or an 8-bit PNG. Follow the rules for a helper's [`partial:`](#helper-protocol-2) files. Add `view` and `scene` numbers if newer ones came while it rendered. |
 | `status(text)`, `note(text)` | What it is doing, and something it can't draw. |
 | `applied(number)` | With `snapshot = "ors"`: you have read that message's `snapshot` folder, so Operandi can delete it. |
-| `ended` | True once the Preview closes or starts afresh. Stop your renderer. |
-| `done()`, `fail(why)` | You stopped drawing. The Preview shows why. |
+| `ended` | True once the Preview or view closes or starts afresh. Stop your renderer. |
+| `done()`, `fail(why)` | You stopped drawing. The Preview or view shows why. |
 
 - Use a session from one thread of yours.
 - Say `finished=True` on the last picture of a view. The Preview's clock
@@ -707,6 +708,20 @@ and `quit`, and `update` too if you read render snapshots. Only the newest
 - A picture may be smaller than the view asks for. A quarter-size first one
   makes turning the view feel quick.
 - Turning the kit off ends its sessions.
+
+#### In a 3D view
+
+Operandi draws its grid, selection and handles over your picture. With
+`depth` they hide behind your surfaces. Without it, as with every
+`show_file` picture, they hide behind Operandi's own surfaces, which is
+right wherever both draw the same shapes. That costs Operandi a pass over
+the scene for each picture it shows, so give `depth` if your renderer has it.
+
+Leave the background clear (alpha 0) to show the view's own.
+
+If your renderer can draw one picture at a time, end the older session with
+`fail("Dots draws one view at a time")`. The view says so and offers
+**Restart**.
 
 ### Bring over settings kept elsewhere
 
@@ -754,7 +769,8 @@ Otherwise it keeps using Cycles and says "Preview uses Cycles; MoonRay
 previews come in a later update."
 
 **The 3D view's Display menu** lists every renderer that declares
-`live = true` and whose helper runs on this computer, right under
+`live = true` and whose helper runs on this computer, or that has a
+[`live_command`](#draw-live-with-a-command), right under
 Storm, by its label. Picking it draws that view live with it, with
 Operandi's grid, selection and handles on top (see
 [Other kits' live renderers](../rendering/hydra.md#other-kits-live-renderers)).

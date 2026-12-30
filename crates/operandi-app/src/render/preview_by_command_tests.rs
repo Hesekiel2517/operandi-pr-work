@@ -11,14 +11,14 @@ use crate::*;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const WAIT: Duration = Duration::from_secs(60);
+pub(super) const WAIT: Duration = Duration::from_secs(60);
 
-fn example() -> PathBuf {
+pub(super) fn example() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/kits/dot_render")
 }
 
 /// The example kit with its live command replaced by `code`.
-fn kit_with(tag: &str, code: &str) -> PathBuf {
+pub(super) fn kit_with(tag: &str, code: &str) -> PathBuf {
     let kit = temp(&format!("{tag}-kit"));
     std::fs::create_dir_all(kit.join("python/dot_render")).unwrap();
     std::fs::copy(example().join("kit.toml"), kit.join("kit.toml")).unwrap();

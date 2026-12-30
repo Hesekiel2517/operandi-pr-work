@@ -20,6 +20,7 @@ pub struct ViewportPicture {
     /// The picture's sequence number: a new one is uploaded.
     pub key: u64,
     /// Physical pixels per Cycles texel, anchored at the viewport origin.
+    /// [`STRETCHED`] fills the view, whatever the picture's size.
     pub pixel_size: u32,
     /// Skip raster scene overlays while the live camera is moving or settling.
     pub hide_overlays: bool,
@@ -27,7 +28,8 @@ pub struct ViewportPicture {
     pub height: u32,
     /// Premultiplied sRGB RGBA, top row first.
     pub rgba: Arc<Vec<u8>>,
-    /// Little-endian `f32` distances, top row first. Cycles keeps raster depth.
+    /// Little-endian `f32` distances, top row first. Without them (Cycles,
+    /// a kit's picture file) Operandi's own surfaces give the depth.
     pub depth: Option<Arc<Vec<u8>>>,
     /// Perspective (else orthographic) and the view's near clip
     /// (perspective) or depth range (orthographic), as `camera_uniform`.
@@ -39,6 +41,9 @@ pub struct ViewportPicture {
     /// style (Jason 2026-12-21).
     pub own_sky: bool,
 }
+
+/// A [`ViewportPicture::pixel_size`]: stretch the picture over the view.
+pub const STRETCHED: u32 = 0;
 
 const SHADER: &str = r#"
 struct Params { mode: vec4<f32> };
@@ -58,6 +63,7 @@ fn pixel(uv: vec2<f32>) -> vec2<i32> {
   return vec2<i32>(clamp(uv * size, vec2<f32>(0.0), size - 1.0));
 }
 @fragment fn fs_colour(in: Out) -> @location(0) vec4<f32> {
+  if (p.mode.z < 0.5) { return textureLoad(colour_tex, pixel(in.uv), 0); }
   // Fragment positions are physical pixel centres in this view's own target.
   let texel = vec2<u32>(in.pos.xy) / u32(p.mode.z);
   return textureLoad(colour_tex, min(texel, textureDimensions(colour_tex) - 1u), 0);
