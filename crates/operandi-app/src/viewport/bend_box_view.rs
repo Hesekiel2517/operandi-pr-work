@@ -136,11 +136,12 @@ impl Operandi {
             return Vec::new();
         };
         let ring = o.rings.list[index];
+        let placer = o.placer();
         (0..=RING_SEGMENTS)
             .filter_map(|i| {
                 let degrees = i as f64 * 360. / RING_SEGMENTS as f64;
                 let out = o.area.direction(degrees) * (radius * ring.size);
-                self.on_screen(o.on_curve(ring.at, out), r)
+                self.on_screen(placer.on_curve(ring.at, out), r)
             })
             .collect()
     }
@@ -180,10 +181,14 @@ impl Operandi {
     /// The curve up the middle as screen points with their shares of the
     /// box's length.
     fn bend_curve(&self, o: &BendBoxOptions, r: Rect) -> Vec<(f64, Pos2)> {
+        let placer = o.placer();
         (0..=CURVE_SEGMENTS)
             .filter_map(|i| {
                 let share = i as f64 / CURVE_SEGMENTS as f64;
-                Some((share, self.on_screen(o.on_curve(share, DVec3::ZERO), r)?))
+                Some((
+                    share,
+                    self.on_screen(placer.on_curve(share, DVec3::ZERO), r)?,
+                ))
             })
             .collect()
     }

@@ -222,6 +222,7 @@ fn ring_rows_step_add_and_remove() {
     assert!((set(&mut a, "ringSize 0.4").list[3].size - 0.4).abs() < 1e-9);
     assert_eq!(set(&mut a, "ringCurrent 1").current, 1);
     assert!((set(&mut a, "ringTwist 15").list[1].twist - 15.).abs() < 1e-9);
+    assert!((set(&mut a, "ringBend 0.25").list[1].bend - 0.25).abs() < 1e-9);
     let at = set(&mut a, "ringPosition 0.9").list;
     assert!(at[1].at < at[2].at, "{at:?}");
     assert_eq!(set(&mut a, "ringCount 1").list.len(), 2);

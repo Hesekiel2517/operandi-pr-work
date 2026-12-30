@@ -17,7 +17,7 @@ what Operandi does meanwhile (`bend_box.rs`, `deform_box.rs`).
 
 Operandi's own additions, not from that page: dragging the ends of the box,
 the drag away from the handles, falloffs and Symmetry, and the rings along
-the curve (`bend_rings.rs`; a click that sets the start; Jason's design, 2026-12-30): size and twist at
+the curve (`bend_rings.rs`; a click that sets the start; Jason's design, 2026-12-30): size, twist and bend at
 each ring, dragging the curve to move the box, and the warning when the mesh
 may fold.
 

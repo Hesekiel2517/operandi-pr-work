@@ -1,11 +1,11 @@
-//! Bend++'s rings (Jason, 2026-12-30): size and twist at places along the
+//! Bend++'s rings (Jason, 2026-12-30): size, twist and bend at places along the
 //! box, blended in between. One ring sits on each end of the box and more
 //! can go anywhere between them, so two rings taper, a third bulges.
 //!
 //! A ring's place is its share of the box's length, so the rings follow the
 //! box when it is made longer or fitted again. Size and twist act round the
 //! box's middle line and keep each point at its height; the bend comes after
-//! (`bend_box.rs`).
+//! (`bend_box.rs`, and `bend_curve.rs` where the rings' own Bend differs).
 use crate::Result;
 use glam::DVec3;
 
@@ -22,6 +22,12 @@ pub struct BendRing {
     pub size: f64,
     /// Degrees the mesh turns here round the box's Axis.
     pub twist: f64,
+    /// How much of Strength bends here; 1 is all of it, 0 straight.
+    #[serde(default = "all_of_it")]
+    pub bend: f64,
+}
+const fn all_of_it() -> f64 {
+    1.
 }
 impl BendRing {
     const fn plain(at: f64) -> Self {
@@ -29,11 +35,12 @@ impl BendRing {
             at,
             size: 1.,
             twist: 0.,
+            bend: all_of_it(),
         }
     }
 }
 
-/// How size and twist go from one ring to the next.
+/// How size, twist and bend go from one ring to the next.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum RingBlend {
@@ -48,7 +55,7 @@ pub enum RingBlend {
 #[serde(default)]
 pub struct BendRings {
     pub list: Vec<BendRing>,
-    /// The ring the panel's Position, Size and Twist belong to.
+    /// The ring the panel's Position, Size, Twist and Bend belong to.
     pub current: usize,
     pub blend: RingBlend,
 }
@@ -66,7 +73,11 @@ impl Default for BendRings {
 
 impl BendRings {
     pub fn validate(&self) -> Result<()> {
-        let finite = |r: &BendRing| r.at.is_finite() && r.size.is_finite() && r.twist.is_finite();
+        let finite = |r: &BendRing| {
+            [r.at, r.size, r.twist, r.bend]
+                .iter()
+                .all(|v| v.is_finite())
+        };
         if !self.list.iter().all(finite) {
             return Err("Bend++ ring values must be finite".into());
         }
@@ -86,9 +97,14 @@ impl BendRings {
         Ok(())
     }
 
-    /// The rings leave everything as it was.
+    /// The rings size and twist nothing.
     pub fn is_plain(&self) -> bool {
         self.list.iter().all(|r| r.size == 1. && r.twist == 0.)
+    }
+
+    /// Every ring bends by all of Strength.
+    pub fn bend_evenly(&self) -> bool {
+        self.list.iter().all(|r| r.bend == 1.)
     }
 
     pub fn is_end(&self, index: usize) -> bool {
@@ -104,8 +120,8 @@ impl BendRings {
         &mut self.list[index]
     }
 
-    /// A new ring at `at`, current, with the size and twist the mesh has
-    /// there already.
+    /// A new ring at `at`, current, with the size, twist and bend the
+    /// mesh has there already.
     pub fn add(&mut self, at: f64) -> Result<()> {
         if !at.is_finite() || self.list.iter().any(|r| (r.at - at).abs() < MIN_RING_GAP) {
             return Err("There is already a ring here".into());
@@ -118,6 +134,7 @@ impl BendRings {
             at,
             size: shape.size.value(at),
             twist: shape.twist.value(at),
+            bend: bend_blend(self)(at),
         };
         let index = self.list.partition_point(|r| r.at < at);
         self.list.insert(index, ring);
@@ -248,6 +265,7 @@ fn slopes(at: &[f64], value: &[f64]) -> Vec<f64> {
     slope
 }
 
+<<<<<<< HEAD
 /// How much of the current ring's size and twist shows at each share of the
 /// box: the blend of a ring at 1 with every other one at 0.
 pub(super) struct RingReach(Blend);
@@ -261,6 +279,12 @@ impl RingReach {
     pub fn value(&self, share: f64) -> f64 {
         self.0.value(share).clamp(0., 1.)
     }
+=======
+/// How much of Strength bends at a share of the box's length.
+pub(super) fn bend_blend(rings: &BendRings) -> impl Fn(f64) -> f64 {
+    let blend = Blend::new(rings, |r| r.bend);
+    move |share| blend.value(share)
+>>>>>>> bend-plus-plus-rings
 }
 
 /// The rings ready to move many points.
@@ -296,6 +320,7 @@ mod tests {
                     at,
                     size,
                     twist: 0.,
+                    bend: 1.,
                 })
                 .collect(),
             ..Default::default()
