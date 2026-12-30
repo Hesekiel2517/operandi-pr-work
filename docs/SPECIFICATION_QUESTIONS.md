@@ -7121,10 +7121,9 @@ Spec: falloff-2026-11-15 BEHAVIOR-FALLOFFS v1.1 (project files), batch 1.
 - **FO-Q09 (answered, Jason 2026-11-15: "ok for deviation").** The row is
   **Shape** on every falloff and on Tweak, where the reference says Shape
   Preset on the geometric ones. Approved bible deviation.
-- **FO-17 not reachable yet.** A tool that ignores falloff refuses to start
-  while a falloff is active (FAL-T, `falloff_refusal`), and the menu is greyed
-  while such a tool is open, so the greyed "This tool ignores falloff"
-  section never shows. Should such tools start and ignore the falloff instead?
+- **FO-17 (answered 2026-12-29, FET-01, FET-02).** The tools that ignore a
+  falloff start with one on, run as if it were off and leave it on; its
+  section is greyed with "This tool ignores falloff".
 - **FO-16.** With no tool open the falloff sections show under Tool
   Properties' "Select a tool" line (no separate empty header row).
 - **Unbuilt rows left out (UIC-117):** Use World Transforms (batch 3).

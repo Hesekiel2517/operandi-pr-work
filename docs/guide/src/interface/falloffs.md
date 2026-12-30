@@ -18,8 +18,12 @@ one to taper, bend or blend a shape.
 To change the falloff, drag its ends in the view. With a transform tool still on, the
 mesh updates as you do.
 
-You can also open the tool first and pick the falloff after. When **Falloff** says to
-drop the tool, that tool doesn't use one.
+You can also open the tool first and pick the falloff after.
+
+Some tools ignore a falloff: **Mirror**, **Array**, **Symmetrize**, **Pen**, **Arc**,
+**Tube**, **UV Project**, **UV Unwrap**, the clone tools and most slice tools. They
+work at full strength, and the falloff's settings turn grey. It stays on for your next
+tool.
 
 ## Pick a type
 

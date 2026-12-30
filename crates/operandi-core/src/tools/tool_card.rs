@@ -159,7 +159,8 @@ pub enum Constraint {
 pub struct Layers {
     pub action_centre: ActionCentre,
     /// Pipe layer 2: a falloff scales the tool's effect (FAL-M-02,
-    /// FAL-T-01..03). Without it the tool refuses an active falloff.
+    /// FAL-T-01..03). Without it the tool refuses an active falloff, or
+    /// runs without it (`Tool::ignores_falloff`).
     pub falloff: bool,
     /// Pipe layer 3: how the tool takes part in Symmetry.
     pub symmetry: SymmetrySupport,
@@ -828,12 +829,44 @@ impl Tool {
     pub fn card(self) -> ToolCard {
         card(self)
     }
+
+    /// The tool runs as if there were no falloff while one is on, and
+    /// leaves it on for the next tool (FET-01, FET-02, FET-20). The other
+    /// tools without the falloff layer refuse to start under one: what they
+    /// should do isn't measured or isn't built.
+    pub fn ignores_falloff(self) -> bool {
+        matches!(
+            self,
+            Tool::Mirror
+                | Tool::Array
+                | Tool::RadialArray
+                | Tool::Clone
+                | Tool::ScatterClone
+                | Tool::Lathe
+                | Tool::Symmetrize
+                | Tool::CurveClone
+                | Tool::CurveExtrude
+                | Tool::SketchExtrude
+                | Tool::PolygonSlice
+                | Tool::AxisSlice
+                | Tool::CurveSlice
+                | Tool::PrimitiveSlice
+                | Tool::LoopSlice
+                | Tool::EdgeSlice
+                | Tool::UvProject
+                | Tool::UvUnwrap
+        )
+    }
 }
 
 /// Every tool's card, in toolbox order.
 pub fn cards() -> impl Iterator<Item = ToolCard> {
     Tool::ALL.into_iter().map(card)
 }
+
+/// Why the falloff is greyed while a tool that runs without it is open
+/// (FO-17).
+pub const IGNORES_FALLOFF: &str = "This tool ignores falloff";
 
 /// What a tool without the falloff layer says when a falloff is active,
 /// naming the tools that have it.

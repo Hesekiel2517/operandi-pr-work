@@ -17,6 +17,7 @@ use operandi_core::{
 };
 
 use operandi_core::deformers::falloff_curve::FalloffCurve;
+use operandi_core::tool_card::IGNORES_FALLOFF;
 
 /// FO-30: the Shape choices, in menu order.
 const SHAPES: [FalloffShape; 6] = [
@@ -1498,7 +1499,15 @@ impl ToolFields for FalloffFields {
     fn form(app: &Operandi, p: &FalloffP) -> ToolForm<FalloffP> {
         let mut f = ToolForm::new();
         for (i, &(falloff, _)) in p.layers.iter().enumerate() {
-            f.section(section_name(falloff), false, layer_items(app, i, falloff));
+            let mut items = layer_items(app, i, falloff);
+            if app.editor.open_tool_ignores_falloff() {
+                items = items.into_iter().map(greyed_as_ignored).collect();
+            }
+            f.section(section_name(falloff), false, items);
+        }
+        if app.editor.open_tool_ignores_falloff() {
+            f.note(IGNORES_FALLOFF);
+            return f;
         }
         f.note("Esc in the view clears the falloff when no tool edit is in progress.");
         f
@@ -1524,6 +1533,15 @@ impl ToolFields for FalloffFields {
     }
     fn published(app: &mut Operandi) {
         app.status = "Falloff changed".into();
+    }
+}
+
+/// FO-17: a falloff row while the open tool ignores the falloff.
+fn greyed_as_ignored(item: tf::Item<FalloffP>) -> tf::Item<FalloffP> {
+    match item {
+        tf::Item::Field(f) => tf::Item::Field(Box::new(f.enabled_if(false, IGNORES_FALLOFF))),
+        tf::Item::Wide(b) => tf::Item::Wide(b.enabled_if(false, IGNORES_FALLOFF)),
+        other => other,
     }
 }
 
@@ -1602,7 +1620,9 @@ impl Operandi {
     pub(crate) fn falloff_menu(&mut self, ui: &mut Ui) {
         self.menu_owned_input = true;
         let enabled = self.editor.open_tool_takes_falloff();
-        if !enabled {
+        if self.editor.open_tool_ignores_falloff() {
+            ui.weak(format!("{IGNORES_FALLOFF}. Drop it to change the falloff."));
+        } else if !enabled {
             ui.weak("Drop the current tool to change the falloff.");
         }
         ui.gated_ui(
@@ -1847,6 +1867,7 @@ impl Operandi {
     /// (FO-02), as it does Constrain to Background.
     pub(crate) fn escape_clears_falloff(&self) -> bool {
         self.editor.spatial_falloff.is_some()
+            && self.editor.open_tool_takes_falloff()
             && !self.editor.session.live.as_ref().is_some_and(|l| l.applied)
             && self
                 .editor

@@ -243,7 +243,10 @@ fn falloff_weights(e: &Editor, a: &Map<String, Value>) -> Result<Value> {
             .ok_or("No active mesh; give item:")?,
         Some(v) => item_id(e, v)?,
     };
-    Ok(json!(e.falloff_weights(&e.scene, id)?))
+    // The falloff's own weights, also while a tool that ignores it is open.
+    let falloff = e.active_falloff();
+    let weights = falloff.map(|f| f.weights(&e.scene, id)).transpose()?;
+    Ok(json!(weights))
 }
 
 /// The maps edits go to. Weight, morph and colour maps are picked by name

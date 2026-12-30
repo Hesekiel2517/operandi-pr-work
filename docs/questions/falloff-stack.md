@@ -14,3 +14,9 @@
   *adding* a falloff in the reference ends the step and leaves what was made
   unweighted (TWF-21, TWF-22). Here it weights the last drag at once.
   Kept as it was.
+- **FO-Q19 (open).** Which tools beyond the measured ones ignore a falloff?
+  Measured for planar UV Project only, and not for Primitive Slice with a
+  rectangle. Both ignore it here for every projection and shape, since they
+  used to refuse to run at all. Not measured, and still refusing to start:
+  Vertex Tear, Vertex Create, Contour, Pen Slice, UV View Project, UV Peeler,
+  Symmetry (`tool_card.rs` `ignores_falloff`, 2026-12-30).
