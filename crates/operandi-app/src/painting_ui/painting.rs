@@ -820,14 +820,10 @@ impl Operandi {
         }
     }
 
-    /// An image by id or name.
+    /// An image by name, path or id.
     fn find_image(&self, word: &str) -> Option<u64> {
         let word = word.trim().trim_matches('"');
-        let images = &self.editor.scene.images;
-        word.parse::<u64>()
-            .ok()
-            .filter(|id| images.iter().any(|i| i.id == *id))
-            .or_else(|| images.iter().find(|i| i.name == word).map(|i| i.id))
+        self.editor.scene.image_called(word).ok().map(|i| i.id)
     }
 
     /// The line's `image:` or the current image; says why when neither.

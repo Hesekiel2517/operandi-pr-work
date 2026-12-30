@@ -119,6 +119,7 @@ row's code has moved. It can't notice new state by itself.
 | Current UV map | `vertex_maps()` | `vertex_maps_changed` | `operandi.uvMap.select` | - |
 | Current morph and colour maps | `vertex_maps()` | `vertex_maps_changed` | `select.vertexMap` | - |
 | Shader Tree layers and materials | `shader_tree_get()` | `material_changed` | `shader_layer_set()` | - |
+| Images | `image.list` | - | `operandi.clip.rename` | No event. Which image is picked in the Images panel can't be read. |
 | Shader Tree's selected layer | `shader_selection()` | `shader_selection_changed` | - | The window owns selection. `operandi.render.showItem` selects the Render item; no setter for the layers. A Material button can request `material_context` at click time for the displayed layer, group and tag. |
 | Renderer kit fields on Material Ref | `operandi.render.rendererSetting` | - | `operandi.render.rendererSetting` | No event. Read or replace the map for the active renderer. |
 | Render output settings | `render_outputs_get()` | `material_changed` | `render_output_set()` | - |
