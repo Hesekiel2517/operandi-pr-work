@@ -23,7 +23,7 @@ pub struct SourceChange {
 }
 
 /// The id in `value` (a number or a numeric string).
-fn id_of(value: &Value) -> Option<u64> {
+pub(crate) fn id_of(value: &Value) -> Option<u64> {
     value
         .as_u64()
         .or_else(|| value.as_str().and_then(|s| s.trim().parse().ok()))

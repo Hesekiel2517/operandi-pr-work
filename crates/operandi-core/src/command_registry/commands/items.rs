@@ -274,6 +274,43 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("item.instanceSource item:7"),
+    // Propagate kit port (h3d_propagate_tools, MIT; DEPENDENCIES.md):
+    // Operandi's own commands, no reference counterpart (PKT-Q01..Q09).
+    script("item.propagate", Items, "Propagate Item: a copy of the last-picked item at every other selected item, with its position and rotation; Mesh Instances of a mesh by default; one undo step.")
+        .on_editor(
+            "Copy the source (item: or the last-picked item) to every other selected item: each copy takes that item's world position and rotation, keeps the source's scale, and goes under that item's parent right after it. mode instance makes Mesh Instances of a mesh source (other items are copied); mode copy copies the source with all its children. group true puts the copies under a new Group Locator.",
+            &[
+            jopt("item", "item reference", "The source (default the last-picked item)."),
+            jopt("mode", "string", "instance (default) or copy."),
+            jopt("group", "boolean", "Put the copies under a new Group Locator named after the source (default false)."),
+        ],
+            crate::duplication::propagate_item::run,
+        )
+        .undo()
+        .operandi()
+        .example("item.propagate group:true"),
+    script("item.propagateChildren", Items, "Propagate Children: copies the last-picked item's children (with everything under them) under every other selected item, keeping their local transforms; mesh children become Mesh Instances; one undo step.")
+        .on_editor(
+            "Copy the children of the host (item: or the last-picked item) under every other selected item, keeping their local transforms. Mesh children become Mesh Instances. Refused when the host has no children.",
+            &[
+            jopt("item", "item reference", "The item whose children are copied (default the last-picked item)."),
+        ],
+            crate::duplication::propagate_children::run,
+        )
+        .undo()
+        .operandi()
+        .example("item.propagateChildren"),
+    script("item.replaceWithInstance", Items, "Replace with Instance: swaps every other selected item for a Mesh Instance of the last-picked mesh, which takes its name, parent, children and world transform; one undo step.")
+        .on_editor(
+            "Replace the selected items with Mesh Instances of the mesh (item: or the last-picked item). Each instance takes the replaced item's name, place in the Items list, parent, children and world position, rotation and scale. Group Locators, ancestors of the mesh and its own instances are left alone.",
+            &[
+            jopt("item", "item reference", "The mesh to instance (default the last-picked item)."),
+        ],
+            crate::duplication::replace_with_instance::run,
+        )
+        .undo()
+        .operandi()
+        .example("item.replaceWithInstance"),
     // Convert to Mesh (instance-to-mesh spec IM-01): the reference app runs a
     // general Change Type; ours only converts instances (IM-14).
     script("item.instanceToMesh", Items, "Convert to Mesh: turns the selected mesh instances into independent mesh items that look and sit as before; other selected items are left alone; one undo step.")

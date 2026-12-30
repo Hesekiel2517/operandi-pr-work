@@ -1384,6 +1384,8 @@ mod profile_library;
 mod project;
 #[path = "project_paths.rs"]
 mod project_paths;
+#[path = "propagate_kit.rs"]
+mod propagate_kit;
 #[path = "push_apart.rs"]
 mod push_apart;
 #[cfg(operandi_specs)]
