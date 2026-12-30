@@ -574,12 +574,30 @@ pub fn extended(uv: [f64; 2], extension: Tiling) -> Option<[f64; 2]> {
     crate::texture_locator::tile_uv(uv, [extension; 2])
 }
 
+/// How much red, green and blue count in [`Expr::Luma`].
+pub(super) const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
+/// The same in a layer mask (NMK-14).
+pub(super) const MASK_BRIGHTNESS: [f64; 3] = [0.30, 0.59, 0.11];
+
 fn luma(c: [f64; 3]) -> f64 {
-    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    LUMA[0] * c[0] + LUMA[1] * c[1] + LUMA[2] * c[2]
 }
 
 fn gamma(v: f64, power: f64) -> f64 {
     if v > 0. { v.powf(power) } else { v }
+}
+/// Whether a coverage may be above 1: a layer mask on Add makes its layer
+/// stronger than full (NMK-12, NMK-24).
+pub(super) fn can_pass_one(coverage: &Expr) -> bool {
+    match coverage {
+        Expr::Const(c) => c[0] > 1.,
+        Expr::Mix { mode, a, b, .. } => match mode {
+            Mix::Add => true,
+            Mix::Multiply | Mix::Lighten => can_pass_one(a) || can_pass_one(b),
+            _ => false,
+        },
+        _ => false,
+    }
 }
 
 /// A Modo-style layer blend of `layer` over `below` at `coverage` (§8 item
@@ -594,6 +612,12 @@ fn gamma(v: f64, power: f64) -> f64 {
 /// root (Gamma 0.5), the same expression in the eval fold and in Cycles.
 pub fn blend(mode: BlendMode, below: Expr, layer: Expr, coverage: Expr) -> Expr {
     use BlendMode as B;
+    if can_pass_one(&coverage) {
+        // A mix stops at 1 in every renderer; sums and products don't.
+        let full = blend(mode, below.clone(), layer, Expr::scalar(1.));
+        let kept = Expr::times(below, Expr::one_minus(coverage.clone()));
+        return Expr::plus(kept, Expr::times(full, coverage));
+    }
     let full =
         |m: Mix, below: &Expr, layer: Expr| Expr::mix(m, Expr::scalar(1.), below.clone(), layer);
     let m = match mode {

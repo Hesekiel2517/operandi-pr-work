@@ -184,6 +184,10 @@ pub struct Replicator {
     #[serde(skip_serializing_if = "VariantPick::is_default")]
     pub pick: VariantPick,
     pub use_source_transforms: bool,
+    /// A center edit of a copied mesh leaves the copies where they are,
+    /// instead of moving them against it (replica_center.rs).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub keep_copies_in_place: bool,
     /// Copies include the prototype's children.
     pub hierarchy: bool,
     /// Metres per axis.
@@ -220,6 +224,11 @@ pub struct Replicator {
     /// weight map of that name is in the range.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub only: Option<super::point_filter::PointFilter>,
+    /// What keeps the copies in place after their mesh's center moved, by
+    /// mesh item id (replica_center.rs): the last factor of each copy's
+    /// offset. Empty: the copies sit on their points by the mesh's center.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub center_offsets: std::collections::BTreeMap<u64, DMat4>,
 }
 
 impl Default for Replicator {
@@ -231,6 +240,7 @@ impl Default for Replicator {
             variants: Vec::new(),
             pick: VariantPick::default(),
             use_source_transforms: false,
+            keep_copies_in_place: false,
             hierarchy: false,
             random_position: DVec3::ZERO,
             random_rotation: DVec3::ZERO,
@@ -246,6 +256,7 @@ impl Default for Replicator {
             overrides: Default::default(),
             lod: Default::default(),
             only: None,
+            center_offsets: Default::default(),
         }
     }
 }
@@ -927,7 +938,8 @@ fn place(
         } else {
             DMat4::IDENTITY
         };
-        let offset = tweak * random_transform(rep, k) * own;
+        let kept = rep.center_offsets.get(&member).copied();
+        let offset = tweak * random_transform(rep, k) * own * kept.unwrap_or(DMat4::IDENTITY);
         out.push((
             v,
             Copy {
@@ -2110,9 +2122,12 @@ impl crate::Editor {
     }
 
     /// RP-2: Replicator `item`'s settings, one undo step.
-    pub(crate) fn set_replicator(&mut self, item: u64, settings: Replicator) -> Result<()> {
+    pub(crate) fn set_replicator(&mut self, item: u64, mut settings: Replicator) -> Result<()> {
         self.require_idle()?;
         settings.validate()?;
+        if !settings.keep_copies_in_place {
+            settings.center_offsets.clear();
+        }
         let before = self.scene.clone();
         let mut scene = self.scene.clone();
         let target = scene

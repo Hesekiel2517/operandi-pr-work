@@ -62,6 +62,7 @@ pub(super) fn build(
         return Ok(None);
     };
     let mut children = children_of(items, c)?;
+    let owned = nested_masks(render.id, items, &children, report);
     let source = Source::new(items, extras, report, c)?;
     let mut made = Made::default();
 
@@ -76,6 +77,8 @@ pub(super) fn build(
     let mut notes = BTreeSet::new();
     let mut nodes = BTreeMap::new();
     let mut lost = LostLayers::default();
+    // The masks nested in a layer that came in.
+    let mut masks = BTreeSet::new();
     while let Some((parent, item)) = pending.pop() {
         c.check("scene materials")?;
         if item.id == render.id {
@@ -99,6 +102,10 @@ pub(super) fn build(
             }
         };
         lost.kept(parent, id);
+        if let Some(mask) = owned.get(&item.id) {
+            masks.insert(mask.id);
+            pending.push((Some(id), mask));
+        }
         if matches!(node.kind, NodeKind::Group(_)) {
             pending.extend(
                 children
@@ -123,7 +130,8 @@ pub(super) fn build(
     // and loose ones with no parent at all.
     let loose = items
         .values()
-        .filter(|item| !item.links.iter().any(|(graph, _, _)| graph == "parent"));
+        .filter(|item| !item.links.iter().any(|(graph, _, _)| graph == "parent"))
+        .filter(|item| !masks.contains(&item.id));
     let unreached = children.values().flatten().map(|(_, item)| *item);
     for item in unreached.chain(loose) {
         if texture_import::is_picture_or_pattern(item) {
@@ -149,6 +157,52 @@ pub(super) fn build(
         source,
         made,
     }))
+}
+
+/// The texture layer that `item`'s `shadeLoc` graph points at, without a
+/// parent of its own (NMK-01..03): its nested mask, if it can have one. The
+/// graph also leads to a Texture Locator or a group's item. The first one
+/// counts (NMK-20).
+fn mask_link<'a>(item: &RawItem, items: &'a BTreeMap<u32, RawItem>) -> Option<&'a RawItem> {
+    item.links
+        .iter()
+        .filter(|(graph, _, _)| graph == "shadeLoc")
+        .filter_map(|(_, target, _)| items.get(target))
+        .find(|mask| mask.id != item.id && is_texture(mask) && mask.link("parent").is_none())
+}
+
+/// The nested mask of each layer inside `render`. A mask belongs to one
+/// layer: the lowest that points at it (NMK-34).
+fn nested_masks<'a>(
+    render: u32,
+    items: &'a BTreeMap<u32, RawItem>,
+    children: &Children<'_>,
+    report: &mut Report,
+) -> BTreeMap<u32, &'a RawItem> {
+    let mut owned = BTreeMap::new();
+    let mut taken = BTreeSet::new();
+    let mut seen = BTreeSet::from([render]);
+    // The next one is the last: bottom layers first.
+    let inside = |id: u32| children.get(&id).into_iter().flatten().rev();
+    let mut waiting: Vec<&RawItem> = inside(render).map(|(_, item)| *item).collect();
+    while let Some(item) = waiting.pop() {
+        if !seen.insert(item.id) {
+            continue;
+        }
+        waiting.extend(inside(item.id).map(|(_, child)| *child));
+        let Some(mask) = mask_link(item, items) else {
+            continue;
+        };
+        if !is_texture(item) && !MATERIAL_TYPES.contains(&item.kind.as_str()) {
+            report.omit(format!("layer masks nested in a {} (no effect)", item.kind));
+        } else if taken.insert(mask.id) {
+            owned.insert(item.id, mask);
+            waiting.push(mask);
+        } else {
+            report.omit("layer masks shared by two layers (the lowest one keeps it)");
+        }
+    }
+    owned
 }
 
 /// A scene may have none of the supported outputs or no explicit base
@@ -249,6 +303,12 @@ impl LostLayers {
         if gone.is_empty() {
             return;
         }
+        // The masks nested in them go too.
+        let inside: Vec<u64> = (tree.nodes.iter())
+            .filter(|n| gone.iter().any(|&id| tree.is_within(n.id, id)))
+            .map(|n| n.id)
+            .collect();
+        gone.extend(inside);
         for (item, _) in nodes.iter().filter(|(_, id)| gone.contains(id)) {
             report.omit(left_out(
                 &items[item].kind,
@@ -389,7 +449,12 @@ fn group_mask(
         None if tag_type == TagType::SelectionSet => TagMask::None,
         None => TagMask::All,
     };
-    let item = match item.link("shadeLoc") {
+    // A texture nested in a group does nothing there (NMK-15).
+    let limit = (item.links.iter())
+        .filter(|(graph, _, _)| graph == "shadeLoc")
+        .map(|(_, target, _)| *target)
+        .find(|target| !items.get(target).is_some_and(is_texture));
+    let item = match limit {
         Some(id)
             if items
                 .get(&id)

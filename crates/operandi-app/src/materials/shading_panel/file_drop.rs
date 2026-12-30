@@ -69,6 +69,11 @@ impl Operandi {
                 .is_some_and(|node| matches!(node.kind, NodeKind::Material(_)))
         {
             DropAt::Before(ShaderKey::Layer(id))
+        } else if let DropAt::On(ShaderKey::Layer(id)) = at
+            && self.takes_mask(id)
+        {
+            // Files don't become a layer's mask: they go above it.
+            DropAt::Before(ShaderKey::Layer(id))
         } else {
             at
         };

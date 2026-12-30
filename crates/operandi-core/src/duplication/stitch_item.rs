@@ -85,6 +85,7 @@ pub(super) fn keep_together(scene: &Scene, copy: &mut crate::Item, new_id: &BTre
     {
         r.point_source = to(r.point_source);
         r.prototype = to(r.prototype);
+        r.renumber_centers(|id| Some(to(id)));
     }
 }
 

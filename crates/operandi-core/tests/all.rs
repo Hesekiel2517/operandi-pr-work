@@ -1411,6 +1411,8 @@ mod render_outputs;
 mod render_outputs_d;
 #[path = "render_passes.rs"]
 mod render_passes;
+#[path = "replica_center.rs"]
+mod replica_center;
 #[path = "replicator.rs"]
 mod replicator;
 #[path = "replicator_any_item.rs"]
