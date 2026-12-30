@@ -30,6 +30,9 @@ impl Operandi {
         {
             // The selected primitive MeshOp's handles.
             input::GestureKind::MeshOpHandle(Box::new(grab))
+        } else if let Some(kind) = self.bend_step_press(&press) {
+            // The picked Bend++ step's handles.
+            kind
         } else if modifiers.is_none()
             && !self.free_handle_hit(pos, r)
             && let Some(axis) = self.center_grip_hit(pos, r)
@@ -660,7 +663,7 @@ impl Operandi {
 }
 
 /// Ctrl alone, no other modifier.
-fn ctrl_only(m: egui::Modifiers) -> bool {
+pub(super) fn ctrl_only(m: egui::Modifiers) -> bool {
     m.ctrl && !m.shift && !m.alt && !m.mac_cmd
 }
 

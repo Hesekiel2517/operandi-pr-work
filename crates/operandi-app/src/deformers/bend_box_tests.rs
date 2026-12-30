@@ -14,6 +14,9 @@ fn options(a: &Operandi) -> BendBoxOptions {
         .bend_box
         .clone()
 }
+fn shown(a: &Operandi) -> crate::viewport::bend_box_home::ShownBend {
+    a.shown_bend().unwrap()
+}
 fn vertices(a: &Operandi) -> Vec<DVec3> {
     a.editor.scene.active().unwrap().mesh.vertices.clone()
 }
@@ -46,13 +49,13 @@ fn the_ball_bends_the_way_it_is_dragged() {
     let ctx = Context::default();
     let mut a = started(&ctx);
     let r = a.viewport_rect;
-    let ball = screen(&a, a.bend_box_ball(&options(&a), r).unwrap());
+    let ball = screen(&a, a.bend_box_ball(&shown(&a), r).unwrap());
     assert_eq!(a.bend_box_hit(ball, r), Some(BoxPart::Strength));
     let fitted = options(&a).area;
     drag(&mut a, &ctx, ball, vec2(60., 0.));
     assert!(options(&a).strength > 5., "{}", options(&a).strength);
     // It leans to the right, and the ball went along.
-    let moved = screen(&a, a.bend_box_ball(&options(&a), r).unwrap());
+    let moved = screen(&a, a.bend_box_ball(&shown(&a), r).unwrap());
     assert!(moved.x > ball.x + 20., "{ball} to {moved}");
     drag(&mut a, &ctx, moved, vec2(-120., 0.));
     assert!(options(&a).strength < 0., "{}", options(&a).strength);
@@ -119,7 +122,7 @@ fn middle(a: &Operandi, ring: usize) -> Pos2 {
 fn green(a: &Operandi, ring: usize) -> Pos2 {
     screen(
         a,
-        a.bend_size_square(&options(a), ring, a.viewport_rect)
+        a.bend_size_square(&shown(a), ring, a.viewport_rect)
             .unwrap(),
     )
 }
@@ -212,14 +215,14 @@ fn the_ball_bends_an_s() {
     a.execute("tool.attr operandi.bendBox ringCurrent 1");
     a.execute("tool.attr operandi.bendBox ringTurn 180");
     assert_eq!(options(&a).rings.list[1].turn, 180., "{}", a.status);
-    let ball = screen(&a, a.bend_box_ball(&options(&a), r).unwrap());
+    let ball = screen(&a, a.bend_box_ball(&shown(&a), r).unwrap());
     drag(&mut a, &ctx, ball, vec2(40., 0.));
     let o = options(&a);
     assert!(o.strength > 5., "{}", o.strength);
     // The top leans over to the right but points straight up again.
     let up = o.curve_direction(0.);
     assert!((o.curve_direction(1.) - up).length() < 1e-9);
-    let moved = screen(&a, a.bend_box_ball(&o, r).unwrap());
+    let moved = screen(&a, a.bend_box_ball(&a.shown_bend().unwrap(), r).unwrap());
     assert!(moved.x > ball.x + 20., "{ball} to {moved}");
 }
 
@@ -402,7 +405,7 @@ fn a_ring_shows_its_handles_when_pointed_at() {
     let r = a.viewport_rect;
     let quiet = painted(&a, &ctx, None);
     let o = options(&a);
-    let square = |a: &Operandi, i| screen(a, a.bend_size_square(&options(a), i, r).unwrap());
+    let square = |a: &Operandi, i| screen(a, a.bend_size_square(&shown(a), i, r).unwrap());
     for (at, more) in [
         (screen(&a, o.on_curve(0., DVec3::ZERO)), true),
         (square(&a, 0), true),

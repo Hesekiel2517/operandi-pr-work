@@ -693,6 +693,7 @@ mod tests {
 
     fn ring(at: f64, size: f64, twist: f64) -> BendRing {
         BendRing {
+            id: 0,
             at,
             size,
             twist,

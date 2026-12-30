@@ -328,6 +328,7 @@ impl Editor {
         // A kit op's defaults could already name items (SAFE-07).
         self.refuse_loop(&before)?;
         self.attach_effector(id, op, &before)?;
+        self.fit_new_bend_box(OpRef { item: id, op });
         self.meshop_row = Some(OpRow {
             item: id,
             op: Some(op),

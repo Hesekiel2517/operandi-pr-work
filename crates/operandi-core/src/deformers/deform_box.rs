@@ -85,10 +85,15 @@ impl DeformBox {
                     .map(|&p| world.transform_point3(p)),
             );
         }
-        let straight = Self::round(&points, rotation_of(basis))
+        Self::fitted_to(&points, basis, tilts)
+    }
+
+    /// [`Self::fitted`] round `points`, in whatever space they are in.
+    pub fn fitted_to(points: &[DVec3], basis: DMat3, tilts: bool) -> Result<Self> {
+        let straight = Self::round(points, rotation_of(basis))
             .ok_or("There are no points to fit the box to")?;
         Ok(straight
-            .tilted_round(&points)
+            .tilted_round(points)
             .filter(|_| tilts)
             .unwrap_or(straight))
     }

@@ -14,6 +14,13 @@ use glam::DVec3;
 pub const MIN_RING_GAP: f64 = 1e-3;
 /// The most rings the Count field makes.
 pub const MOST_RINGS: usize = 100;
+/// Why a row or button about the rings is greyed.
+pub const TOO_MANY_RINGS: &str = "There is no room for another ring";
+pub const END_RING_STAYS: &str = "The rings on the box's ends stay there";
+pub const END_RING_TURN: &str =
+    "Only a ring between the ends turns the bend; Direction above turns all of it";
+pub const MIDDLE_FALLOFF: &str =
+    "Only the bottom and the top ring have a falloff: how softly the bend starts and stops";
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BendRing {
@@ -32,10 +39,15 @@ pub struct BendRing {
     /// ends use it.
     #[serde(default)]
     pub falloff: f64,
+    /// Its number, kept while other rings come and go: a Mesh Stack step's
+    /// ring values are keyed by it.
+    #[serde(default)]
+    pub id: u32,
 }
 impl BendRing {
-    const fn plain(at: f64) -> Self {
+    const fn plain(at: f64, id: u32) -> Self {
         Self {
+            id,
             at,
             size: 1.,
             twist: 0.,
@@ -63,15 +75,18 @@ pub struct BendRings {
     /// The ring the panel's Position, Size and Twist belong to.
     pub current: usize,
     pub blend: RingBlend,
+    /// The highest [`BendRing::id`] given so far, so none is used twice.
+    pub last_id: u32,
 }
 impl Default for BendRings {
     fn default() -> Self {
         Self {
-            list: vec![BendRing::plain(0.), BendRing::plain(1.)],
+            list: vec![BendRing::plain(0., 0), BendRing::plain(1., 1)],
             // The top one: sizing or twisting it is what a new bend needs
             // most, and the bottom one is where Direction is.
             current: 1,
             blend: RingBlend::Smooth,
+            last_id: 1,
         }
     }
 }
@@ -183,7 +198,10 @@ impl BendRings {
         }
         let shape = RingShape::new(self);
         let index = self.list.partition_point(|r| r.at < at);
+        // Rings from before they had numbers count too.
+        self.last_id = self.list.iter().map(|r| r.id).fold(self.last_id, u32::max) + 1;
         let ring = BendRing {
+            id: self.last_id,
             at,
             size: shape.size.value(at),
             twist: shape.twist.value(at),
@@ -363,6 +381,7 @@ mod tests {
             list: values
                 .iter()
                 .map(|&(at, size)| BendRing {
+                    id: 0,
                     at,
                     size,
                     twist: 0.,

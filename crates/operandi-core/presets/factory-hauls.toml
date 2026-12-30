@@ -225,6 +225,12 @@ left = { sideways = "angle" }
 middle = { sideways = "length", up = "radius" }
 
 [[meshop]]
+tool = "deform.bendBox.item"
+left = { sideways = "strength" }
+middle = { sideways = "ringCurrent", up = "ringFalloff" }
+right = { sideways = "ringTwist", up = "ringSize" }
+
+[[meshop]]
 tool = "deform.magnet.item"
 left = { sideways = "range" }
 

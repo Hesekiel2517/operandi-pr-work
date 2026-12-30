@@ -1015,6 +1015,8 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "pmodel.workplane.item" => "workplane",
         "falloff.meshop.item" => "falloff",
         "deform.bend.item" => "bend",
+        // The tool's icon, itself a stand-in until the studio one is made.
+        "deform.bendBox.item" => "bend",
         "deform.twist.item" => "twist",
         "deform.transform.item" => "transform",
         "deform.rotate.item" => "rotate",
@@ -2249,6 +2251,17 @@ impl Operandi {
                 "Falloff steps are retired: add a falloff with (Add Falloff) under the \
                  operation it should shape, and delete this step.",
             );
+        }
+        if def_id == operandi_core::meshop_bend_box::BEND_BOX_ID {
+            let op = OpRef {
+                item: item.id,
+                op: op_id,
+            };
+            if let Err(why) =
+                crate::deformers::bend_box_step_panel::section(ui, &self.editor, op, values, changes)
+            {
+                self.status = why;
+            }
         }
         if def_id == operandi_core::meshop_wrap::WRAP_ID
             && let Some(e) = wrap_section(ui, &self.editor.scene, values, item.id, op_id, changes)
