@@ -676,7 +676,7 @@ impl Operandi {
         let args = match tokens(trimmed) {
             Ok(v) => v,
             Err(e) => {
-                self.refuse(&e);
+                self.refuse(e);
                 return true;
             }
         };
