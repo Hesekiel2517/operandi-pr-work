@@ -174,16 +174,13 @@ impl Operandi {
     /// Whether a press should draw (Screen, Lasso: armed) or paint
     /// (Airbrush: always) the screen-space falloff.
     pub(crate) fn screen_falloff_press(&self) -> Option<Falloff> {
-        let (_, f) = self.screen_layer()?;
-        let tool_ok = self
-            .editor
-            .session
-            .live
-            .as_ref()
-            .is_none_or(|l| l.tool.card().layers.falloff);
+        let (layer, f) = self.screen_layer()?;
+        // A Draw button in another layer's section arms that layer.
+        let armed = self.falloff_draw_armed && self.falloff_draw_layer == layer;
+        let tool_ok = self.editor.open_tool_takes_falloff();
         match f {
             Falloff::Airbrush(_) if tool_ok => Some(f),
-            Falloff::Screen(_) | Falloff::Lasso(_) if tool_ok && self.falloff_draw_armed => Some(f),
+            Falloff::Screen(_) | Falloff::Lasso(_) if tool_ok && armed => Some(f),
             _ => None,
         }
     }
@@ -325,6 +322,8 @@ impl Operandi {
         }
         match self.editor.spatial_falloff? {
             Falloff::Linear(_) | Falloff::Radial(_) | Falloff::Cylinder(_) => {
+                // This drag sets up the first falloff (MN-03.2).
+                self.falloff_draw_layer = 0;
                 Some(self.begin_falloff_draw(pos, r))
             }
             Falloff::Screen(_) => {

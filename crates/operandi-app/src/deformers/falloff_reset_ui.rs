@@ -36,8 +36,7 @@ impl Operandi {
 
     /// Why falloff `layer` can't be reset now, if it can't.
     fn reset_falloff_why(&self, layer: usize) -> Option<&'static str> {
-        let live = self.editor.session.live.as_ref();
-        if live.is_some_and(|l| !self.editor.takes_falloff(l.tool)) {
+        if !self.editor.open_tool_takes_falloff() {
             return Some("The active tool has no falloff; drop it first");
         }
         let Some(stack) = FalloffP::of(&self.editor) else {

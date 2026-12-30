@@ -19,6 +19,10 @@
    **Q** to keep the result and turn Spike off. **Cancel** removes the
    spikes you're still changing.
 
+To make the spikes fade from one side to the other, pick a
+[falloff](../interface/falloffs.md), before or after you spike. Dragging its
+handles reshapes the spikes you just made.
+
 ## Properties
 
 | Name | What it does |

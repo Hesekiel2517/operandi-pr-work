@@ -128,7 +128,14 @@ impl Editor {
         if edit.before == after {
             return;
         }
-        if let Some(tweak) = edit.tweak {
+        if self.spike_result_live() {
+            // UIC-78: the edit reshaped the live Spike result, which stays
+            // one undo step.
+            self.join_falloff_to_live_step(FalloffChange {
+                before: edit.before,
+                after,
+            });
+        } else if let Some(tweak) = edit.tweak {
             // #743: store the matching mesh preview and repeat state in the
             // same in-tool step as the falloff settings.
             self.keep_falloff_tweak(tweak);
@@ -142,6 +149,16 @@ impl Editor {
                 }),
             );
         }
+    }
+
+    /// Makes the newest undo step also take back (and redo) `change`.
+    fn join_falloff_to_live_step(&mut self, change: FalloffChange) {
+        let Some(step) = self.history.undo.last_mut().map(Arc::make_mut) else {
+            return;
+        };
+        step.join_falloff(change);
+        self.history.history_serial = self.history.history_serial.wrapping_add(1);
+        self.history.history_mark += 1;
     }
 
     /// Soft Drag places its center as part of the transform press, like
@@ -167,7 +184,10 @@ impl Editor {
 
     pub fn cancel_falloff_edit(&mut self) -> Result<()> {
         if let Some(edit) = self.history.falloff_edit.take().map(Arc::unwrap_or_clone) {
-            if let Some(tweak) = edit.tweak {
+            if self.spike_result_live() {
+                edit.before.restore(self);
+                self.reshape_live_spike()?;
+            } else if let Some(tweak) = edit.tweak {
                 self.restore_snapshot(tweak)?;
             } else {
                 edit.before.restore(self);

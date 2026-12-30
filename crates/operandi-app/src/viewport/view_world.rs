@@ -428,6 +428,9 @@ impl<'a> WorldFrame<'a> {
         let all_flat = self.mesh_items_preferences.defer_smoothing
             && self.navigation.is_some()
             && self.editor.session.live.is_some();
+        if let Some(gpu) = self.viewport_gpu.as_ref() {
+            self.resident_cache.set_image_slots(gpu.image_slots());
+        }
         self.resident_cache.sync_materials(display_scene, all_flat);
         // While a tool or drag is live, an item whose placement alone
         // changed reuses its cached geometry through a matrix on the

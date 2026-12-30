@@ -32,6 +32,8 @@ pub(crate) mod falloff_panel_tests;
 #[cfg(test)]
 mod falloff_reset_tests;
 pub(crate) mod falloff_reset_ui;
+#[cfg(test)]
+mod falloff_stack_tests;
 pub(crate) mod kit_falloff_panel;
 #[cfg(test)]
 pub(crate) mod kit_falloff_tests;

@@ -48,8 +48,8 @@ impl Operandi {
         {
             // AAX-10/11: Automatic's axis handle turns the frame.
             input::GestureKind::AxisHandle(square, frame.basis)
-        } else if let (Some(handle), Some(field)) =
-            (self.falloff_hit(pos, r), self.editor.spatial_falloff)
+        } else if let Some(handle) = self.falloff_hit(pos, r)
+            && let Some((_, field, _)) = self.falloff_handle_layer(handle, r)
         {
             self.editor.begin_falloff_edit();
             self.path_drag_base = Some(self.editor.falloff_path.clone());

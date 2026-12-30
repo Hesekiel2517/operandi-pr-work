@@ -861,12 +861,7 @@ impl Operandi {
             };
             // As the Falloff menu: a live tool without falloff support
             // must be dropped first.
-            let ok = self
-                .editor
-                .session
-                .live
-                .as_ref()
-                .is_none_or(|l| self.editor.takes_falloff(l.tool));
+            let ok = self.editor.open_tool_takes_falloff();
             return (
                 unless(ok, "The active tool has no falloff; drop it first").map(str::to_owned),
                 Mark::Choice(active),

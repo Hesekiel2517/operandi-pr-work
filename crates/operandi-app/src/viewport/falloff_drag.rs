@@ -76,11 +76,14 @@ impl Operandi {
     /// (`falloff_tint`, FS-01); points the shading can't show keep their
     /// dots (`falloff_dots`).
     pub(super) fn draw_falloff(&self, painter: &egui::Painter, r: Rect) {
-        let Some(field) = self.shown_falloff() else {
+        let Some(first) = self.shown_falloff() else {
             return;
         };
-        self.draw_falloff_weights(painter, r, field);
-        self.draw_falloff_shape(painter, r, field);
+        self.draw_falloff_weights(painter, r, first);
+        // Every layer of the stack has its own shape and handles.
+        for (_, field) in self.falloff_layers() {
+            self.draw_falloff_shape(painter, r, field);
+        }
     }
 
     /// The weights surface shading can't show: Show Edge's lines and the

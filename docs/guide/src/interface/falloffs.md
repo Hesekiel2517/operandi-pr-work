@@ -18,6 +18,13 @@ one to taper, bend or blend a shape.
 To change the falloff, drag its ends in the view. With a transform tool still on, the
 mesh updates as you do.
 
+You can also open the tool first and pick the falloff after.
+
+Some tools ignore a falloff: **Mirror**, **Array**, **Symmetrize**, **Pen**, **Arc**,
+**Tube**, **UV Project**, **UV Unwrap**, the clone tools and most slice tools. They
+work at full strength, and the falloff's settings turn grey. It stays on for your next
+tool.
+
 ## Pick a type
 
 | Type | Where it's strong |
@@ -101,6 +108,9 @@ From a script, use `operandi.falloff.setCurve` and `operandi.falloff.getCurve`. 
 1. Pick the first one.
 2. Click **Falloff**, open **Add** and pick another.
 3. Set how they combine with **Mix Mode** in Tool Properties.
+
+Each falloff has its own handles in the view and in the UV view. Its **Draw in
+View** button draws that one again.
 
 **Invert** in the same menu swaps strong and weak. **Clear Falloffs** removes them
 all.
