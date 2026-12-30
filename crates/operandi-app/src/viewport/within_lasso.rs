@@ -32,7 +32,8 @@ impl Operandi {
                 return;
             }
         };
-        let selection = self.editor.scene.selection.clone();
+        let mode = self.editor.scene.selection.mode;
+        let before = self.editor.picked_count();
         // Comparable keys; an edge either way round is one edge.
         let key = |c: &Component| match *c {
             Component::Vertex(v) => (0u8, v, 0u32),
@@ -43,19 +44,21 @@ impl Operandi {
         let mut drop = Vec::new();
         for (item, hits) in meshes {
             let inside: BTreeSet<_> = hits.iter().map(key).collect();
-            let selected: Vec<Component> = match selection.mode {
-                Mode::Vertex => selection
-                    .vertices_of(item)
+            // On a Mesh Stack's result: the picks made there (MSS-30).
+            let picked = self.editor.picked_components(item);
+            let selected: Vec<Component> = match mode {
+                Mode::Vertex => picked
+                    .vertices
                     .iter()
                     .map(|&v| Component::Vertex(v))
                     .collect(),
-                Mode::Edge => selection
-                    .edges_of(item)
+                Mode::Edge => picked
+                    .edges
                     .iter()
                     .map(|&(a, b)| Component::Edge(a, b))
                     .collect(),
-                Mode::Polygon => selection
-                    .faces_of(item)
+                Mode::Polygon => picked
+                    .faces
                     .iter()
                     .map(|&f| Component::Polygon(f))
                     .collect(),
@@ -68,7 +71,7 @@ impl Operandi {
                     .map(|c| (item, c)),
             );
         }
-        let kept = selection.component_count().saturating_sub(drop.len());
+        let kept = before.saturating_sub(drop.len());
         for (item, component) in drop {
             self.click_select(Click {
                 hit: Some((item, component)),

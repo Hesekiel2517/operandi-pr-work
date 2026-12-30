@@ -27,6 +27,7 @@
 use crate::mesh_stack::MeshStack;
 use crate::mesh_stack_editor::OpRow;
 use crate::meshop_types::SelElement;
+use crate::selections::multi_active::ComponentSelection;
 use crate::selections::shared_list::SharedList;
 use crate::{Command, Editor, Mesh, Mode, Result, Scene, Shared};
 use std::borrow::Cow;
@@ -254,6 +255,51 @@ impl Editor {
         (element_counts(&mesh) == s.counts).then_some(s)
     }
 
+    /// The components picked on mesh `item` as the viewport numbers them:
+    /// on its Mesh Stack's geometry at the current level when it selects
+    /// there (MSS-30/31), else on its own mesh. Whatever asks "what is
+    /// selected?" to select more or less reads this, not
+    /// `Scene::selection`, which numbers the Base Mesh.
+    pub fn picked_components(&self, item: u64) -> ComponentSelection {
+        let selection = &self.scene.selection;
+        if selection.item == Some(item) && self.stack_level(item).is_some() {
+            return self
+                .stack_selection()
+                .map(|s| ComponentSelection {
+                    vertices: s.vertices.clone(),
+                    edges: s.edges.clone(),
+                    faces: s.faces.clone(),
+                })
+                .unwrap_or_default();
+        }
+        if selection.item == Some(item) {
+            // Shared lists: no copy of a big selection.
+            return ComponentSelection {
+                vertices: selection.vertices.clone(),
+                edges: selection.edges.clone(),
+                faces: selection.faces.clone(),
+            };
+        }
+        ComponentSelection {
+            vertices: selection.vertices_of(item).to_vec().into(),
+            edges: selection.edges_of(item).to_vec().into(),
+            faces: selection.faces_of(item).to_vec().into(),
+        }
+    }
+
+    /// How many components the selection mode has selected over every
+    /// active mesh, picks on a Mesh Stack's result included (MSS-30).
+    pub fn picked_count(&self) -> usize {
+        let selection = &self.scene.selection;
+        let on_stack = self.stack_selection().map_or(0, |s| match selection.mode {
+            Mode::Vertex => s.vertices.len(),
+            Mode::Edge => s.edges.len(),
+            Mode::Polygon => s.faces.len(),
+            Mode::Item | Mode::Center | Mode::Pivot => 0,
+        });
+        selection.component_count() + on_stack
+    }
+
     /// The viewport's view of the scene (Display and Pick, AR-01): the active mesh
     /// with a stack shows, and is picked on, its geometry at the current
     /// row, with the selection made there (MSS-31). `None` when nothing
@@ -295,6 +341,9 @@ impl Editor {
             Command::Selection(_)
             | Command::ClearSelection
             | Command::SelectSymmetrical
+            | Command::UseSelectionSet { .. }
+            | Command::SelectPolygonSet(_)
+            | Command::SelectPolygonIslands { uv_map: None, .. }
             | Command::SelectTool(_) => true,
             _ => false,
         };
