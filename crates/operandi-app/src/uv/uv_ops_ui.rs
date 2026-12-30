@@ -516,8 +516,8 @@ impl Operandi {
             self.status = "Select a mesh to export its UVs".into();
             return;
         };
-        if operandi_core::uv_maps::current_map(&item.mesh).is_none() {
-            self.status = "The mesh has no UV map yet".into();
+        if let Err(why) = operandi_core::uv_maps::need_selected_map(&item.mesh) {
+            self.status = why;
             return;
         }
         let name = format!("{} UVs.{}", item.name, if eps { "eps" } else { "svg" });
@@ -536,7 +536,7 @@ impl Operandi {
         let Some(item) = self.editor.scene.active() else {
             return;
         };
-        let Some(map) = operandi_core::uv_maps::current_map(&item.mesh) else {
+        let Some(map) = operandi_core::uv_maps::selected_map(&item.mesh) else {
             return;
         };
         let format = if eps {

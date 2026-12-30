@@ -22,12 +22,12 @@ Your choices last until you quit Operandi, unless you save them as the tool's de
 
 - A button you gave a value changes it, instead of the tool's own drag for that button. The tool's handles, its on-screen controls and navigation still come first, and **Shift** drags still do what they did.
 - A click without a drag does what it did before: with Move, Rotate, Scale or Transform a left or right click still places the Action Center, and a middle click still repeats the last step.
-- **Control** makes a left or right drag ten times finer. A percentage snaps instead: **Control** lands it on whole percents and **Shift** on tens, at full speed.
+- **Control** makes a left or right drag ten times finer. A percentage snaps instead: **Control** lands it on multiples of 5% and **Shift** on tens, at full speed.
 - A value that is greyed out, or that reaches its limit, stays where it is while the others go on changing.
 
 ### Typing the exact number after a drag
 
-While you drag, a small strip at the bottom of the view shows the values the drag is changing, up to three of them. It works for every tool with numbers and for the handles of a Mesh Stack step and its falloff, on its handles as well as away from them, so you can drag to roughly the right place and then type the exact number without going to the Tool Properties:
+While you drag, a small strip at the bottom of the view shows the values the drag is changing, up to three of them. It works for every tool with numbers, for drags that change a Mesh Stack operation and for the handles of a Mesh Stack step and its falloff, on its handles as well as away from them, so you can drag to roughly the right place and then type the exact number without going to the Tool Properties:
 
 1. Drag in the view, then let go.
 2. Press **Tab** (or **Enter**). The value you just dragged opens with its number selected; if the drag changed several, the first of them does.
@@ -64,6 +64,19 @@ The bottom of the same menu keeps each tool's hauling between sessions:
 | **Restore Factory Hauling** | Forgets the saved hauling and puts back the tool's own. |
 
 Changes you make after saving last until you quit, unless you save again.
+
+## Mesh Stack operations
+
+An operation picked in the **Mesh Stack** works the same way, with no tool on:
+
+1. Click the operation's row in the **Mesh Stack**, or add one.
+2. Drag anywhere in a 3D view, on the mesh or beside it. On a **Cube**, a left drag sideways changes its three sizes, a middle drag its **Radius**, and a right drag its **Segments**. On a **Polygon Bevel**, a left drag sideways changes **Inset** and up and down changes **Shift**.
+
+The operation's handles, if it has any, still come first. Each drag changes the numbers of one direction only, as one undo step, and the strip at the bottom of the view shows them.
+
+In **Properties**, the numbers a drag changes have a lit mouse with an arrow on their row. A deformer's are on its effector's Properties. Drag on a number's mouse icon to choose another button or direction for it; this also turns on [Channel Haul](../animation/channel-haul.md), so press **C** over the view to turn that off again. Operations that come without any, such as **Subdivide** and **Mirror**, can get one the same way.
+
+While an operation is picked, clicks in the view don't select. Press **Q** (or **Esc** over the view) to select again: the operation stays picked and keeps its handles, and a click on empty space then lets go of it. Click its row in the **Mesh Stack** to drag its numbers again.
 
 ## Related
 

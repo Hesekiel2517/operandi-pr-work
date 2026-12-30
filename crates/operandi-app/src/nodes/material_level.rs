@@ -18,8 +18,9 @@ use crate::node_canvas::model::{
     Side, Wire,
 };
 use crate::node_canvas::{port_icons, schematic_look};
+use crate::nodes::material_columns;
 use crate::nodes::material_look;
-use crate::nodes::material_places::{is_end, places};
+use crate::nodes::material_places::places;
 use crate::nodes::material_rows::{self, Fields, Row, Shown, rows};
 use crate::nodes::node_material_ui::GraphWindow;
 use crate::nodes::schematic_level::LevelShell;
@@ -47,9 +48,6 @@ pub(crate) const ROW_H: f32 = 20.75;
 /// Why nothing is wired or moved on a graph that can't be edited.
 pub(crate) const VIEW_ONLY: &str =
     "This graph can only be looked at: the panel on the right says why";
-/// Why a group's own two ends don't move.
-pub(crate) const ENDS_STAY: &str =
-    "Group Input and Group Output stay on either side of the group's nodes";
 
 /// One panel's Node Material level, kept in its `GraphWindow`.
 #[derive(Default)]
@@ -74,7 +72,8 @@ pub(crate) struct MaterialLevel {
     pub(crate) dragged: Option<ValueDrag>,
     /// The nodes that moved along with the dragged one, until it is let go.
     pub(crate) moved_with: Vec<(String, [f32; 2])>,
-    /// The node under the pointer this frame, where a wire may be let go.
+    /// The node, or the end a column stands for, under the pointer this
+    /// frame, where a wire may be let go.
     pub(crate) over: Option<String>,
     /// What has been asked about wires on the level last read.
     checks: Option<(Arc<GraphLevel>, Arc<Checks>)>,
@@ -184,11 +183,13 @@ impl MaterialLevel {
         let kept = self.drawn.take();
         let kept = kept.filter(|d| Arc::ptr_eq(&d.of, level) && d.text == text && d.shown == shown);
         let drawn = kept.unwrap_or_else(|| {
-            let model = material_model(level, &shown);
+            let mut model = material_model(level, &shown);
+            let fields = Arc::new(material_rows::fields(level, &shown, &model));
+            material_columns::draw(level, &mut model);
             Drawn {
                 of: level.clone(),
                 text,
-                fields: Arc::new(material_rows::fields(level, &shown, &model)),
+                fields,
                 shown,
                 model,
             }
@@ -263,11 +264,6 @@ pub(crate) fn port_name(p: &PortRef) -> String {
 
 fn canvas_port(p: &PortRef, side: Side) -> CanvasPort {
     CanvasPort::new(p.node.to_string(), port_name(p), side)
-}
-
-/// Whether `level` is a group's inside.
-pub(crate) fn inside_group(level: &GraphLevel) -> bool {
-    level.graph.level.starts_with(mtlx_graph::GROUP_DOMAIN)
 }
 
 fn box_size(level: &GraphLevel, n: &Node, shown: &Shown) -> Vec2 {
@@ -356,11 +352,6 @@ fn node_box(level: &GraphLevel, n: &Node, shown: &Shown, (at, size): (Pos2, Vec2
             contour: Some(schematic_look::STACK_CONTOUR),
             ..card
         }
-    } else if n.role == NodeRole::Locked {
-        BoxLook {
-            header: Some(schematic_look::LOCKED_HEADER),
-            ..card
-        }
     } else {
         card
     };
@@ -384,7 +375,7 @@ fn node_box(level: &GraphLevel, n: &Node, shown: &Shown, (at, size): (Pos2, Vec2
         header_h: HEADER_H,
         look,
         selected: false,
-        movable: level.read_only.is_none() && !is_end(level, n),
+        movable: level.read_only.is_none(),
         opens: group,
     }
 }

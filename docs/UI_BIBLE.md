@@ -249,7 +249,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   UIC-58) and read-only values that just display a number. A field greyed
   out because it doesn't apply keeps its arrows, greyed. Drag right raises the value, left lowers it.
   Click its right half to step up, its left half to step down. Holding
-  Shift makes it 10× faster; holding Ctrl makes it 10× slower. [ref] One
+  Shift makes it 10× faster; holding Ctrl makes it 10× slower. [ref] A
+  percentage doesn't slow down with Ctrl: it lands on multiples of 5 %
+  [Owner-approved, 2026-12-29]. One
   drag = one undo step [OP, matches mid-tool undo]. Step size: [Q].
 - **UIC-54** Detents: while dragging a mini-slider the value briefly sticks
   on "nice" numbers [ref]:
@@ -443,6 +445,10 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   user's choice beats the tool's built-in drag for that button, never its
   handles, and a click without a drag keeps its old job. [OP] (Jason
   2026-12-12, FreeHaul.)
+  A picked Mesh Stack operation hauls its own numbers with no tool on.
+  Meanwhile a plain left click selects nothing. **Q** or **Esc** ends that
+  and keeps the operation picked, with its handles; a press on empty space
+  then lets go of the operation only. [ref] (#2914, MSH-01..26.)
 - **UIC-326** Haul icon on number fields: every haulable number field in a
   tool's properties (Tool Properties and Mini Properties) has a narrow haul
   cell at its left edge, the same cell as the Channels panel's Haul column.

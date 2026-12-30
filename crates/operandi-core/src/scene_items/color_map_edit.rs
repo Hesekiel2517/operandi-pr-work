@@ -54,6 +54,25 @@ impl ColorMapEdit {
         }
     }
 
+    /// Why running this left every value as it was, for the person who
+    /// ran it.
+    fn unchanged_note(self) -> &'static str {
+        match self {
+            Self::Clamp { .. } => "Nothing changed: no component is above Cutoff",
+            Self::Quantize { .. } => {
+                "Nothing changed: every component is already a multiple of Amount"
+            }
+            Self::Jitter { .. } => "Nothing changed: Amount is 0",
+            Self::Smooth { amount, count } if amount == 0. || count == 0 => {
+                "Nothing changed: Amount or Count is 0"
+            }
+            Self::Smooth { .. } => "Nothing changed: the colors are already smooth",
+            Self::Unify { .. } => {
+                "Nothing changed: no polygon has its own color within Cutoff of a point's"
+            }
+        }
+    }
+
     /// Refuses settings no value can be worked out from.
     pub fn validate(self) -> Result<()> {
         let (Self::Clamp { cutoff: n }
@@ -362,6 +381,7 @@ impl Editor {
             self.record(edit.label().into(), before);
         } else {
             self.scene = before;
+            self.command_note = Some(edit.unchanged_note().into());
         }
         Ok(())
     }

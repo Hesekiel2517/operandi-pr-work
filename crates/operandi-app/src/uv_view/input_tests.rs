@@ -398,7 +398,7 @@ fn uv_radial_falloff_size_handle_drags_in_u() {
 }
 
 /// Bend in a UV view has the 3D view's handles, flattened (uv_bend.rs):
-/// the ring turns Angle, the marker moves the spine's end, and a press off
+/// dragging the ring sideways sets Angle (BRD-10), the marker moves the spine's end, and a press off
 /// both moves the centre (BN-10..31; Jason, 2026-12-17).
 #[test]
 fn uv_bend_ring_spine_and_centre_drag_in_uv() {
@@ -411,19 +411,19 @@ fn uv_bend_ring_spine_and_centre_drag_in_uv() {
     let c = input.screen(start.base.x, start.base.y);
     let uvs = input.app.editor.scene.active().unwrap().mesh.uv_maps["Texture"].clone();
 
-    // A clockwise quarter turn on screen (right to below) adds Angle.
+    // 100 pixels right adds 0.5 radians; the way down there doesn't count.
     let from = c + vec2(RING, 0.);
-    let to = c + vec2(0., RING);
+    let to = from + vec2(100., 0.);
     input.press(from, PointerButton::Primary, Modifiers::NONE);
     input.frame(
         Modifiers::NONE,
-        vec![Event::PointerMoved(from + vec2(-5., 20.))],
+        vec![Event::PointerMoved(from + vec2(40., 60.))],
     );
     assert!(matches!(input.uv.drag, Some(Drag::Bend { .. })));
     input.frame(Modifiers::NONE, vec![Event::PointerMoved(to)]);
     input.release(to, PointerButton::Primary, Modifiers::NONE);
     assert!(
-        (bend(&input).angle - 90.).abs() < 1e-4,
+        (bend(&input).angle - 0.5_f64.to_degrees()).abs() < 1e-4,
         "{:?}",
         bend(&input)
     );
@@ -553,7 +553,56 @@ fn uv_rotate_counts_whole_turns() {
     }
 }
 
-/// The same for Box Transform's rotation handle in a UV view.
+/// ROS-02: off its ring, UV Rotate takes a straight drag: right turns
+/// clockwise, left the other way, up and down nothing, wherever the press is.
+/// Each drag counts from 0, and Ctrl still turns in steps.
+#[test]
+fn uv_rotate_off_its_ring_takes_a_straight_drag() {
+    // The angle of each drag in turn, read before its release ends the step.
+    let drag = |offset: Vec2, moved: &[Vec2], mods: Modifiers| -> Vec<f64> {
+        let mut input = UvInput::new();
+        input.app.editor.scene.selection.faces = vec![0].into();
+        input.app.run(Command::Activate(Tool::Rotate));
+        input.frame(Modifiers::NONE, vec![]);
+        let mut angles = vec![];
+        for &by in moved {
+            let pivot = input.app.uv_tool_pivot().unwrap();
+            let start = input.screen(pivot.x, pivot.y) + offset;
+            input.press(start, PointerButton::Primary, mods);
+            // Two moves, so it isn't only the last step that counts.
+            input.frame(mods, vec![Event::PointerMoved(start + by * 0.5)]);
+            input.frame(mods, vec![Event::PointerMoved(start + by)]);
+            let live = input.app.editor.session.live.as_ref();
+            angles.push(live.unwrap().params.delta.z);
+            input.release(start + by, PointerButton::Primary, mods);
+        }
+        angles
+    };
+    let none = Modifiers::NONE;
+    // Above, below and on the centre: the side pressed makes no difference.
+    for offset in [vec2(0., -25.), vec2(0., 25.), Vec2::ZERO] {
+        let moved = [
+            vec2(100., 0.),
+            vec2(-100., 0.),
+            vec2(0., 80.),
+            vec2(50., -80.),
+        ];
+        let angles = drag(offset, &moved, none);
+        for (angle, degrees) in angles.iter().zip([-10., 10., 0., -5.]) {
+            assert!((angle - degrees).abs() < 1e-3, "{offset:?}: {angles:?}");
+        }
+    }
+    let far = vec2(200., 0.);
+    let step = UvInput::new()
+        .app
+        .handle_preferences
+        .round_to_snap_angle(-20.);
+    assert!(step != 0. && step != -20.);
+    let snapped = drag(vec2(0., -25.), &[far], PLATFORM_CMD)[0];
+    assert!((snapped - step).abs() < 1e-3, "{snapped} {step}");
+}
+
+/// TRN-01 for Box Transform's rotation handle in a UV view.
 #[test]
 fn uv_box_transform_counts_whole_turns() {
     let mut input = UvInput::new();

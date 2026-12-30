@@ -360,6 +360,9 @@ pub fn relax_mesh(scene: &Scene, o: &RelaxOptions, weights: Option<&[f64]>) -> R
     let item = scene.active().ok_or("Select a mesh")?;
     let mesh = &item.mesh;
     let map = crate::uv_tools::target_uv_map(mesh, o.uv_map.as_deref());
+    if o.uv_map.is_none() && crate::uv_maps::none_selected(mesh) {
+        crate::uv_maps::need_selected_map(mesh)?;
+    }
     if o.iterations == 0 {
         return Ok((**mesh).clone());
     }

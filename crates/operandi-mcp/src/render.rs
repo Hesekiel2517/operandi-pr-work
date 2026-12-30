@@ -17,6 +17,7 @@ use operandi_core::Result;
 use operandi_core::scene::Scene;
 use operandi_cycles::View;
 use serde_json::{Map, Value, json};
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 /// The arguments `render` takes, shared with the app's tool definition.
@@ -251,7 +252,8 @@ fn unlit(settings: &operandi_cycles::Settings) -> bool {
 
 /// Everything one render reads, worked out before it runs.
 struct Job<'a> {
-    scene: &'a Scene,
+    /// The scene as the rig poses it now: its camera and lights (#2952).
+    scene: Cow<'a, Scene>,
     meshes: Vec<operandi_cycles::RenderMesh>,
     settings: operandi_cycles::Settings,
     outputs: Vec<operandi_core::render_outputs::RenderOutput>,
@@ -309,7 +311,7 @@ fn job_with<'a>(
     request: &Request,
     kit: Option<operandi_core::kit_render::KitRenderer>,
 ) -> Result<(Job<'a>, Option<u64>)> {
-    let scene = &b.editor.scene;
+    let scene = b.editor.posed();
     let evaluated = b.editor.evaluated(operandi_core::evaluate::Purpose::Final);
     let mut meshes = operandi_cycles::scene_meshes(&evaluated)?;
     let mut outputs = scene.shading_tree().render_outputs();
@@ -323,12 +325,12 @@ fn job_with<'a>(
     if let Some(plan) = &plan {
         outputs = plan.outputs.clone();
     }
-    let (w, h, view, camera) = frame(scene, &meshes, request)?;
-    let mut settings = operandi_cycles::final_settings(scene, w, h, view, &outputs);
+    let (w, h, view, camera) = frame(&scene, &meshes, request)?;
+    let mut settings = operandi_cycles::final_settings(&scene, w, h, view, &outputs);
     if let Some(samples) = request.samples {
         settings.samples = samples;
     }
-    let context = operandi_cycles::OutputContext::of(scene, &settings);
+    let context = operandi_cycles::OutputContext::of(&scene, &settings);
     let mut notes =
         operandi_cycles::prepare_outputs(&mut settings, &mut meshes, &outputs, &context);
     if unlit(&settings) {
@@ -363,7 +365,7 @@ fn run(job: &mut Job) -> Result<operandi_cycles::Image> {
     let mut image = match &job.kit {
         Some((kit, names)) => {
             let prepared = operandi_cycles::snapshot::prepare_for_renderer(
-                job.scene,
+                &job.scene,
                 &job.meshes,
                 &job.settings,
                 names,
@@ -551,5 +553,38 @@ mod tests {
         let (job, _) = job_with(&b, &request, None).unwrap();
         let volumes = job.settings.volumes.len();
         assert_eq!(volumes, 1, "the fire's volume; notes: {:?}", job.notes);
+    }
+
+    /// #2952: the render looks through the camera and is lit by the lights
+    /// where a link has them, not where the document keeps them.
+    #[test]
+    fn a_linked_camera_and_light_render_where_the_rig_has_them() {
+        use operandi_core::camera_light::LightKind;
+        use operandi_core::item_list::AddItemKind;
+        const DRIVEN_X: f64 = 3.;
+        let mut b = Bridge::new();
+        let e = &mut b.editor;
+        let mut add = |kind| {
+            e.dispatch(Command::AddItem(kind)).unwrap();
+            e.scene.items.last().unwrap().id
+        };
+        let lead = add(AddItemKind::Locator);
+        let light = add(AddItemKind::Light(LightKind::Point));
+        let camera = add(AddItemKind::Camera);
+        e.scene.item_mut(lead).unwrap().transform.translation.x = DRIVEN_X;
+        for item in [light, camera] {
+            let link = format!("operandi.rig.linkAdd driven:{item}:pos.X driver:{lead}:pos.X");
+            command_line::run_line(e, &link).expect("headless").unwrap();
+        }
+        let args = json!({"path": std::env::temp_dir().join("linked.png"), "camera": camera});
+        let request = request(args.as_object().unwrap()).unwrap();
+        let (job, _) = job_with(&b, &request, None).unwrap();
+        assert!((job.settings.view.position.x - DRIVEN_X).abs() < 1e-6);
+        let lights = job.settings.lights.unwrap();
+        assert!(
+            lights
+                .iter()
+                .any(|l| (l.position.x - DRIVEN_X).abs() < 1e-6)
+        );
     }
 }

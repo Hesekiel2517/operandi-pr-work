@@ -90,7 +90,7 @@ pub fn run_command(
                 .ok_or("Missing index: (the map's new place, 0 = first)")?;
             crate::scene_items::vertex_map_order::move_command(e, &row, index as usize)?;
         }
-        "operandi.statistics.clear" => clear_map(e, &row)?,
+        "operandi.statistics.clear" => crate::scene_items::vertex_map_clear::clear_map(e, &row)?,
         "operandi.statistics.paste" => {
             let from = row_arg(a, "from")?;
             paste(e, &row, &from)?;
@@ -717,79 +717,6 @@ pub fn delete(e: &mut Editor, row: &Row) -> Result<()> {
     finish(e, before, format!("Delete {row} (Statistics)"))?;
     if let Row::VertexMap(kind, name) = row {
         e.unpick_deleted(*kind, name);
-    }
-    Ok(())
-}
-
-/// Clear (vertex maps, MRF-31): every value is removed, the map stays
-/// (empty). Until 2026-12-22 this set values to zero, which kept them and,
-/// for an absolute morph, would have moved every point to the origin.
-pub fn clear_map(e: &mut Editor, row: &Row) -> Result<()> {
-    e.require_idle()?;
-    let Row::VertexMap(kind, name) = row else {
-        return Err("Clear works on vertex maps".into());
-    };
-    let before = e.scene.clone();
-    for id in target_meshes(&e.scene) {
-        let Some(item) = e.scene.item_mut(id) else {
-            continue;
-        };
-        let m: &mut crate::Mesh = &mut item.mesh;
-        if let Err(err) = clear_values(m, *kind, name) {
-            e.scene = before;
-            return Err(err);
-        }
-    }
-    finish(e, before, format!("Clear {row} (Statistics)"))
-}
-
-/// Removes every value of `mesh`'s map `name` of `kind`; the map stays.
-fn clear_values(m: &mut crate::Mesh, kind: MapKind, name: &str) -> Result<()> {
-    fn none_corners<V>(rows: Option<&mut Vec<Vec<Option<V>>>>) {
-        rows.into_iter().flatten().flatten().for_each(|v| *v = None);
-    }
-    match kind {
-        MapKind::Weight => {
-            let a = &mut *m.attributes;
-            if let Some(w) = a.point_weights.get_mut(name) {
-                w.clear();
-            }
-            none_corners(a.corner_weights.get_mut(name));
-        }
-        MapKind::Color => {
-            let a = &mut *m.attributes;
-            if let Some(c) = a.point_colors.get_mut(name) {
-                c.clear();
-            }
-            none_corners(a.corner_colors.get_mut(name));
-        }
-        MapKind::Uv => {
-            none_corners(m.uv_maps.get_mut(name));
-            if let Some(uv) = m.attributes.point_uvs.get_mut(name) {
-                uv.clear();
-            }
-        }
-        MapKind::Morph => {
-            if let Some(d) = m.attributes.relative_morphs.get_mut(name) {
-                d.clear();
-            }
-        }
-        MapKind::Normal | MapKind::Other => {
-            return Err("Clear works on weight, UV, morph and colour maps".into());
-        }
-    }
-    if m.attributes
-        .typed_maps
-        .get(name)
-        .is_some_and(|t| MapKind::of_typed(&t.kind) == kind)
-    {
-        let t = m
-            .attributes
-            .typed_maps
-            .get_mut(name)
-            .expect("checked above");
-        t.points.clear();
-        t.corners.iter_mut().flatten().for_each(|v| *v = None);
     }
     Ok(())
 }

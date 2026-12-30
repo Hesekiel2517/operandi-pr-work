@@ -394,6 +394,8 @@ impl ToolDecl {
                     .iter()
                     .find(|f| f.haul == Some(Haul { button, axis }))
                     .map(|f| f.field.key.clone())
+                    .into_iter()
+                    .collect()
             };
             Pair {
                 sideways: key(Axis::Sideways),
