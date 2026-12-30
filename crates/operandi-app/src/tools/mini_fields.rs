@@ -42,7 +42,13 @@ const LIVE: &[(Tool, &[&str])] = &[
     (Tool::Bend, &["angle", "bothSides"]),
     (
         Tool::BendBox,
-        &["strength", "direction", "bendMode", "bendOrigin"],
+        &[
+            "strength",
+            "direction",
+            "ringCurrent",
+            "ringSize",
+            "ringTwist",
+        ],
     ),
     (Tool::Bevel, &["bevel_group"]),
     (

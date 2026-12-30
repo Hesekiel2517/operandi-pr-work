@@ -88,6 +88,7 @@ pub(crate) use work_plane_bookmarks_ui::WorkPlaneBookmarks;
 mod add_loop_gesture_tests;
 #[cfg(test)]
 mod auto_select_tests;
+pub(crate) mod bend_box_view;
 pub(crate) mod bend_view;
 #[cfg(test)]
 mod center_hover_tests;
@@ -96,7 +97,7 @@ pub(crate) mod click_start_view;
 mod copy_pick_click_tests;
 #[cfg(test)]
 mod copy_walks_tests;
-pub(crate) mod deform_box_view;
+mod deform_box_view;
 mod element_handle;
 pub(crate) mod falloff_screen_view;
 pub(crate) mod falloff_view;

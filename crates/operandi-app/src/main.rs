@@ -1333,6 +1333,9 @@ operandi_state! {
     /// Item mode: time and place of the last press, so the next one can
     /// make it a double-click on an Instancer copy (Pick Copies).
     last_copy_press: Option<(f64, Pos2)>,
+    /// The last press on Bend++'s curve, so the next one can make it a
+    /// double-click that adds a ring.
+    last_curve_press: Option<(f64, Pos2)>,
     polygon_click_seeds: Option<PolygonClickSeeds>,
     /// This press applied Bridge or Spike on mouse down (click_finish.rs),
     /// so its release isn't a second Apply.

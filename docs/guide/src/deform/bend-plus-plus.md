@@ -1,7 +1,7 @@
 <!-- help-ids: Bend++, operandi.bendBox ; template: tool ; since: 0.1.0 -->
 # Bend++
 
-**Bend++** bends the selection inside a box that fits itself round it. Every part of the bend has its own handle.
+**Bend++** bends, tapers, bulges and twists the selection inside a box that fits itself round it. A curve runs up the middle of the box, with a **ring** at each end; you can add more rings between them. Every part has its own handle.
 
 Bend++ is a trial. It sits beside [Bend](bend.md), which works as before.
 
@@ -11,12 +11,27 @@ Bend++ is a trial. It sits beside [Bend](bend.md), which works as before.
 2. Click **Bend++** in the **Rotate Tools** section of the **Deform** tool tab, right below **Bend**. The box and its handles show at once.
 3. Drag the handles:
    - **The ball** past the end of the box: drag it the way you want it to lean. This is **Strength**.
-   - **The ring** round the end that stays put: drag it to turn the way it bends. This is **Direction**; the arrow in the ring shows it.
-   - **The squares** on the two ends: drag them along the box to set where the bend starts and stops.
-4. Or drag left or right anywhere away from the handles to bend.
-5. Press **Q**, or click **Drop Tool**, to keep the change and close the tool. **Cancel** takes it back.
+   - **The bottom ring's line**: drag it to turn the way it bends. This is **Direction**; the arrow in the ring shows it.
+   - **The green square** on any ring: drag it out to make the mesh wider there, or in to make it narrower.
+   - **Any other ring's line**: drag it to twist the mesh there.
+   - **The red squares** on the two ends: drag them along the box to set where the bend starts and stops.
+   - **The curve**: drag it to move the whole box across the view, to change what the bend, the sizes and the twists turn round. Dragging moves it flat to the view, so check from the front and the side.
+4. Click a spot on the mesh to start the bend there. The far end of the box stays where it is, and a bend you already made follows.
+5. Double-click the curve to add a ring there. Drag its red square to slide it along the curve.
+6. Or drag anywhere away from the handles: the left button bends, the middle one steps through the rings (left or right) or adds and removes them (up or down), and the right one twists (left or right) or sizes (up or down) the current ring. The mouse icons beside the values in Tool Properties show this.
+7. Press **Q**, or click **Drop Tool**, to keep the change and close the tool. **Cancel** takes it back.
 
-Hold **Ctrl** on the ball or the ring to turn in steps of **Rotation Snap Angle**.
+Hold **Ctrl** on the ball or a ring to turn in steps of **Rotation Snap Angle**, and on a green square to size in steps of 5 %.
+
+### Shapes to try
+
+- **Taper**: drag the top ring's green square in.
+- **Bulge**: double-click the middle of the curve and drag the new ring's green square out.
+- **Twist**: drag the top ring's line round.
+
+### Only part of a mesh
+
+Select points, edges or polygons first: the box fits round them and nothing else moves. Polygons next to the selection stretch to follow; a falloff makes that softer. To pick something else while the tool is on, hold **Q**, pick, and let go: Bend++ starts again on the new selection.
 
 A bend is only as smooth as the mesh: give the bent part enough edge loops.
 
@@ -28,10 +43,23 @@ A bend is only as smooth as the mesh: give the bent part enough edge loops.
 | **Direction** | The way it bends, as a turn round the box's **Axis**. | 0° |
 | **Mode** | **Limited** bends the part between the box's ends and the rest follows along straight. **Within Box** bends only what is in the box; the rest stays put. **Unlimited** bends everything. | Limited |
 | **Origin** | Where the bend starts, the part that stays put: **Bottom**, **Top**, **Center C-Shape** (both ends lean the same way) or **Center S-Shape** (the ends lean opposite ways). | Bottom |
-| **Axis** | The side of the box that bends. | the longest side |
+| **Axis** | The side of the box that bends. | the longest side, or **Y** when it is nearly as long |
+| **Count** | How many rings there are. The two on the box's ends always stay. | 2 |
+| **Current** | The ring the next three values belong to; 0 is the bottom one. Clicking a ring picks it too. | the top one |
+| **Add Ring**, **Remove Ring** | Puts a ring in the widest gap, or takes the current one out. | |
+| **Position** | Where the current ring is, from the bottom of the box (0 %) to the top (100 %). | |
+| **Size** | How wide the mesh is at the current ring. | 100 % |
+| **Twist** | How far the mesh turns at the current ring. | 0° |
+| **Blend** | How size and twist go from ring to ring. **Smooth** is rounded and never goes past a ring's own value; **Straight** goes in straight lines. | Smooth |
 | **Size**, **Center** | The box's size and middle, under **Box**. | fitted |
 
+The box stands straight, except round something long and thin that lies at an angle, such as an arm: there it tilts along it. With an **Action Center** that sets its own axes, the box follows those instead.
+
 **Fit to Selection** puts the box back round the selection. The length of the bent part stays the same however far you bend it.
+
+Size is the same in both directions across the box, so a flat plank gets thicker as well as wider.
+
+Bend too tightly for how wide the mesh is and its inner side goes through itself. Tool Properties warns you when that may happen, and doesn't stop you.
 
 A falloff works as with the other Deform tools: each point goes its share of the way.
 

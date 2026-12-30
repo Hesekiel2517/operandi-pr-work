@@ -1,0 +1,14 @@
+## What's new
+
+- **Bend++** has rings along a curve up its middle: each one makes the mesh wider, narrower or twisted where it sits. Double-click the curve to add one. Dragging the curve moves the whole box, and a click on the mesh sets where the bend starts.
+- Four new tips show how to bend, taper, twist and bulge with **Bend++**.
+
+## Build log
+
+- Bend++ rings (Jason, 2026-12-30), on top of the pilot (#2958).
+  `deformers/bend_rings.rs`: rings and the blend between them (a monotone
+  cubic, so it never goes past a ring's value); `BendBoxOptions::placer`
+  shapes first, then bends. The app half of `deform_box_view.rs` that was
+  Bend++'s own is now `bend_box_view.rs`. Middle and right drags are in
+  `factory-hauls.toml`. Rings and their values start fresh each time, Blend
+  is remembered. Tests: `bend_rings`, `bend_box`, `bend_box_tests`.
