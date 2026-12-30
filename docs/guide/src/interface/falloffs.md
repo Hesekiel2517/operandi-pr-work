@@ -1,4 +1,4 @@
-<!-- help-ids: Falloff, operandi.falloff.setCurve, operandi.falloff.getCurve ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: Falloff, Reset Falloff, operandi.falloff.setCurve, operandi.falloff.getCurve ; template: concept ; since: 0.1.0 -->
 # Falloffs
 
 A falloff makes a tool work fully in one place and fade to nothing in another. Use
@@ -63,6 +63,20 @@ the falloff in between.
 
 To start fresh from the mesh as it is now, click in empty space, change the
 selection or drop the tool. **Undo** takes back one drag at a time.
+
+## Start a falloff over
+
+Click **Falloff** and pick **Reset Falloff**. Its settings go back to their starting
+values and it's fitted to the selection again, or to the whole mesh with nothing
+selected. With a transform tool still on, the mesh updates.
+
+- The tool keeps its values. To reset the tool and keep the falloff, press
+  **Ctrl+D**.
+- With more than one falloff, pick the one to reset from the list.
+- Weights you painted, a shape or path you drew and the weight map you picked all
+  stay.
+
+From a script, use `Reset Falloff`, or `Reset Falloff 2` for the second one.
 
 ## Draw a custom falloff curve
 
