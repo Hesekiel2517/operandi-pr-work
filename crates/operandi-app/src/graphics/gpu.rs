@@ -1593,8 +1593,9 @@ impl ViewportGpu {
         let device = &state.device;
         let samples = sample_count(&state.adapter);
         let placement_layout = placement_layout(device);
-        let (shadow_sample_layout, patch_scene_layout, shadow_pass_layout, shadow_pass) =
-            shadow_pipeline(device, &placement_layout);
+        let materials = crate::material_gpu::MaterialGpu::new(device, &state.queue);
+        let [shadow_sample_layout, patch_scene_layout] = scene_layouts(device, materials.room);
+        let (shadow_pass_layout, shadow_pass) = shadow_pipeline(device, &placement_layout);
         let (shadow_clear_layout, shadow_clear_pass) =
             shadow_clear_pipeline(device, &shadow_pass_layout, &placement_layout);
         let camera_layout = view_uniform_layout(device, "Operandi view camera");
@@ -1613,7 +1614,6 @@ impl ViewportGpu {
         let shadow_sampler = shadow_sampler(device);
         // A fallback layer keeps the depth binding valid without shadows.
         let shadow = ShadowMap::new(device, 1, 0, None);
-        let materials = crate::material_gpu::MaterialGpu::new(device, &state.queue);
         let matcaps = MatcapGpu::new(device, &state.queue);
         let env_light = EnvLightGpu::new(device, &state.queue);
         let behind = BehindGpu::new(device, [1, 1]);
@@ -1717,6 +1717,11 @@ impl ViewportGpu {
     #[cfg(test)]
     pub fn image_traffic(&self) -> (u64, u64) {
         (self.materials.uploads, self.materials.patches)
+    }
+    /// Picture slots the scene group has now (material_gpu.rs `room_for`).
+    #[cfg(test)]
+    pub fn image_room(&self) -> usize {
+        self.materials.room
     }
     /// How many images a scene's materials can read here (`image_slots`).
     pub fn image_slots(&self) -> usize {
@@ -4606,8 +4611,10 @@ fn shadow_sampler(device: &wgpu::Device) -> wgpu::Sampler {
     })
 }
 
+/// `images`: how many slots for the materials' pictures (material_gpu.rs
+/// `room_for`).
 fn scene_layout_entries(
-    device: &wgpu::Device,
+    images: usize,
 ) -> (wgpu::BindGroupLayoutEntry, Vec<wgpu::BindGroupLayoutEntry>) {
     let uniform_entry = wgpu::BindGroupLayoutEntry {
         binding: 0,
@@ -4652,10 +4659,7 @@ fn scene_layout_entries(
     ];
     // Image layers' resources share the group (wgpu's default limit is
     // four bind groups), and so do the Reflection matcaps.
-    scene_entries.extend(crate::material_gpu::layout_entries(
-        true,
-        crate::material_gpu::image_slots(&device.limits()),
-    ));
+    scene_entries.extend(crate::material_gpu::layout_entries(true, images));
     scene_entries.push(wgpu::BindGroupLayoutEntry {
         binding: crate::matcap::BINDING,
         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -4703,23 +4707,24 @@ fn scene_layout_entries(
     (uniform_entry, scene_entries)
 }
 
-/// The shadow map's depth-only pipeline and the two bind group layouts:
-/// the fill shader's (uniform, map, compare sampler) and the pass's
+/// The scene group's layout (shadow map, image layers) with `images`
+/// picture slots, and the patch pipelines' copy of it.
+fn scene_layouts(device: &wgpu::Device, images: usize) -> [wgpu::BindGroupLayout; 2] {
+    let (_, entries) = scene_layout_entries(images);
+    let scene = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("Operandi scene (shadow map, image layers)"),
+        entries: &entries,
+    });
+    [scene, patch_scene_layout(device, &entries)]
+}
+
+/// The shadow map's depth-only pipelines and the pass's bind group layout
 /// (uniform only).
 fn shadow_pipeline(
     device: &wgpu::Device,
     placement_layout: &wgpu::BindGroupLayout,
-) -> (
-    wgpu::BindGroupLayout,
-    wgpu::BindGroupLayout,
-    wgpu::BindGroupLayout,
-    [wgpu::RenderPipeline; 4],
-) {
-    let (uniform_entry, scene_entries) = scene_layout_entries(device);
-    let sample_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("Operandi scene (shadow map, image layers)"),
-        entries: &scene_entries,
-    });
+) -> (wgpu::BindGroupLayout, [wgpu::RenderPipeline; 4]) {
+    let (uniform_entry, _) = scene_layout_entries(0);
     let pass_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("Operandi shadow pass"),
         entries: &[uniform_entry],
@@ -4776,8 +4781,7 @@ fn shadow_pipeline(
         pipeline("vs_shadow_inst", &[FULL_FILL, copies.clone()]),
         pipeline("vs_shadow_inst", &[SLIM_FILL, copies]),
     ];
-    let patch_layout = patch_scene_layout(device, &scene_entries);
-    (sample_layout, patch_layout, pass_layout, pipelines)
+    (pass_layout, pipelines)
 }
 
 /// The patch pipelines' copy of the scene layout `scene_entries`. Their
@@ -7373,9 +7377,40 @@ impl ViewportGpu {
         })
     }
 
+    /// Makes the scene layouts again for the materials' new number of
+    /// picture slots, and every pipeline that uses them (at 12, 24 and 48
+    /// pictures, so a scene seldom pays for it).
+    fn remake_scene_layouts(&mut self) {
+        [self.shadow_sample_layout, self.patch_scene_layout] =
+            scene_layouts(&self.state.device, self.materials.room);
+        self.remake_raster_pipelines();
+        if let Some(mut other) = self.alternate_raster.take() {
+            std::mem::swap(&mut self.raster, &mut other);
+            self.remake_raster_pipelines();
+            std::mem::swap(&mut self.raster, &mut other);
+            self.alternate_raster = Some(other);
+        }
+        if let Some(patches) = &mut self.patch_pipelines {
+            patches.set_scene_layouts(
+                &self.state.device,
+                [
+                    &self.camera_layout,
+                    &self.look_layout,
+                    &self.patch_scene_layout,
+                ],
+            );
+        }
+        self.rebuild_scene_group();
+    }
+
     /// Bring the image layers' textures, parameters and fill pipeline up to
     /// this frame's materials (nothing to do while they are unchanged).
     fn sync_materials(&mut self, world: &WorldDraw) {
+        if let Some(m) = world.materials.as_deref()
+            && self.materials.make_room(&self.state.device, m)
+        {
+            self.remake_scene_layouts();
+        }
         let device = &self.state.device;
         let layout = &self.raster.world.layout;
         let samples = self.raster.samples;

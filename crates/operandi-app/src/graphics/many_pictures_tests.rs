@@ -194,3 +194,106 @@ fn the_view_draws_each_decal_in_its_place() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The playfield with `count` decals behind a sheet of glass and beside a
+/// smooth ball that just moved (so it draws as patches), in the view `a`
+/// already has. Every kind of drawing that uses the picture slots.
+fn show_with_glass(
+    a: &mut crate::Operandi,
+    ctx: &eframe::egui::Context,
+    count: usize,
+    dir: &std::path::Path,
+) -> Vec<u8> {
+    a.editor.scene = playfield(count, dir);
+    a.run(Command::NewMesh);
+    let mut glass = Mesh::box_mesh(DVec3::ZERO, DVec3::new(4., 4., 0.1), 0).unwrap();
+    for face in &mut glass.faces {
+        face.material = "Glass".into();
+    }
+    let item = a.editor.scene.active_mut().unwrap();
+    item.mesh = glass.into();
+    item.transform.translation.z = 1.;
+    let tree = &mut a.editor.scene.shader_tree;
+    let id = tree.ensure_material("Glass", &Default::default()).unwrap();
+    let mut node = tree.get(id).unwrap().clone();
+    let NodeKind::Material(m) = &mut node.kind else {
+        unreachable!()
+    };
+    m.transparent_amount = 0.6;
+    tree.replace(node).unwrap();
+    a.run(Command::NewMesh);
+    let ball = operandi_core::globe_geometry(
+        DVec3::new(3., 3., 1.),
+        operandi_core::radial::RadialParameters {
+            radius: DVec3::ONE,
+            sides: 24,
+            segments: 24,
+        },
+    )
+    .unwrap();
+    let smooth = operandi_core::subdivision::Toggle::Subdivision;
+    let ball = operandi_core::subdivision::toggle(&ball, &[], smooth).unwrap();
+    a.run(Command::Mode(operandi_core::Mode::Item));
+    a.camera.view = crate::camera::View::Perspective;
+    (a.camera.yaw, a.camera.pitch) = (0., 0.);
+    (a.camera.target, a.camera.distance) = (DVec3::ZERO, 16.);
+    let ball_item = a.editor.scene.active().unwrap().id;
+    a.editor.scene.select_item(None);
+    for shape in 0..3 {
+        let mut moved = ball.clone();
+        for p in &mut moved.vertices {
+            *p += DVec3::new(0.2, 0.1, 0.) * f64::from(shape);
+        }
+        let item = a.editor.scene.items.iter_mut().find(|i| i.id == ball_item);
+        item.unwrap().mesh = moved.into();
+        for _ in 0..3 {
+            let _ = crate::tests::draw(a, ctx, eframe::egui::vec2(600., 400.), vec![]);
+        }
+    }
+    let gpu = a.viewport_gpu.as_ref().unwrap();
+    assert!(gpu.patched_items() > 0, "the ball draws as patches");
+    assert!(gpu.peel_bytes() > 0, "the glass draws in layers");
+    gpu.read_views().remove(0).2
+}
+
+/// A view with room for 12 pictures makes room when a scene needs more, and
+/// gives it back after (every draw pays for the room), with glass and
+/// patches on screen: each picture is the one a fresh view draws.
+#[test]
+fn a_view_makes_room_for_pictures_only_while_they_need_it() {
+    let dir = scratch("room-for-decals");
+    let view = || {
+        let state = crate::performance_tests::headless_gpu()?;
+        let ctx = eframe::egui::Context::default();
+        crate::theme::install(&ctx);
+        let mut a = crate::Operandi::empty();
+        a.viewport_gpu = Some(crate::gpu::ViewportGpu::new(state));
+        for s in [
+            &mut a.display.settings.active,
+            &mut a.display.settings.inactive,
+        ] {
+            s.style = crate::view_display::Style::Advanced;
+        }
+        a.display.settings.drawing.grid = false;
+        a.execute("operandi.view3d.advancedTransparency Correct");
+        Some((a, ctx))
+    };
+    let Some((mut a, ctx)) = view() else {
+        println!("no graphics device; skipped");
+        return;
+    };
+    let most = a.viewport_gpu.as_ref().unwrap().image_slots();
+    let mut room = LEAST_IMAGES;
+    for count in [1, 14, 30, 1] {
+        let kept = show_with_glass(&mut a, &ctx, count, &dir);
+        room = crate::material_gpu::room_for(count, most);
+        assert_eq!(a.viewport_gpu.as_ref().unwrap().image_room(), room);
+        let (mut fresh, ctx) = view().unwrap();
+        let new = show_with_glass(&mut fresh, &ctx, count, &dir);
+        let apart = |(p, q): (&u8, &u8)| p.abs_diff(*q) > 2;
+        let far = kept.iter().zip(&new).filter(|&pair| apart(pair)).count();
+        assert!(far < 200, "{count} decals: {far} values differ");
+    }
+    assert_eq!(room, LEAST_IMAGES, "and gives it back");
+    let _ = std::fs::remove_dir_all(&dir);
+}

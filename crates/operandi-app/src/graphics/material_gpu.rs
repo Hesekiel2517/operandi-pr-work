@@ -84,10 +84,22 @@ pub fn bindings(materials: &str) -> String {
     out
 }
 
+/// How many slots to give materials that read `images` pictures, on a card
+/// with room for `most`: [`LEAST_IMAGES`], doubled until they fit. Every
+/// draw pays for every slot, used or not: 64 for all scenes turned views of
+/// many items 20 to 30% slower (Mac, 2026-12-30).
+pub fn room_for(images: usize, most: usize) -> usize {
+    let mut room = LEAST_IMAGES;
+    while room < images {
+        room *= 2;
+    }
+    room.min(most)
+}
+
 /// The scene bind group layout's material entries.
 /// `vertex`: the vertex stage reads them too (the fill's and the
-/// patches' displacement, VM-Q11). `images`: how many slots the graphics
-/// card has ([`image_slots`]).
+/// patches' displacement, VM-Q11). `images`: how many slots the scene
+/// has now ([`room_for`]).
 pub fn layout_entries(vertex: bool, images: usize) -> Vec<wgpu::BindGroupLayoutEntry> {
     let stages = if vertex {
         wgpu::ShaderStages::VERTEX_FRAGMENT
@@ -146,8 +158,8 @@ pub struct MaterialGpu {
     textures: HashMap<u64, wgpu::TextureView>,
     /// The image key in each slot.
     slots: Vec<u64>,
-    /// How many slots the scene group has ([`image_slots`]).
-    image_slots: usize,
+    /// How many slots the scene group has now ([`room_for`]).
+    pub room: usize,
     /// Compiled fill pipelines by generated source, most recent last.
     pipelines: Vec<(String, Arc<FillSet>)>,
     /// The pipeline the current materials draw with (`None`: the plain
@@ -246,7 +258,7 @@ impl MaterialGpu {
             blank,
             textures: HashMap::new(),
             slots: Vec::new(),
-            image_slots: image_slots(&device.limits()),
+            room: LEAST_IMAGES,
             pipelines: Vec::new(),
             current: None,
             compiles: 0,
@@ -463,6 +475,24 @@ impl MaterialGpu {
         true
     }
 
+    /// Gives the scene group the slots `materials` need. True when their
+    /// number changed: the caller then makes the scene layouts and every
+    /// pipeline using them again, and the ones kept here are dropped.
+    pub fn make_room(&mut self, device: &wgpu::Device, materials: &GpuMaterials) -> bool {
+        let room = room_for(materials.images.len(), image_slots(&device.limits()));
+        if room == self.room {
+            return false;
+        }
+        self.room = room;
+        self.pipelines.clear();
+        self.current = None;
+        self.pending = None;
+        // `sync` must go through everything, not only changed rows.
+        self.generation = 0;
+        self.snapshot = None;
+        true
+    }
+
     /// Bring the GPU side up to `materials`. Returns true when the scene
     /// bind group must be rebuilt (buffers or textures changed). `compile`
     /// makes the fill pipeline for a generated module.
@@ -640,7 +670,7 @@ impl MaterialGpu {
                     resource: wgpu::BindingResource::Sampler(s),
                 }),
         );
-        out.extend((0..self.image_slots).map(|k| {
+        out.extend((0..self.room).map(|k| {
             let view = self
                 .slots
                 .get(k)

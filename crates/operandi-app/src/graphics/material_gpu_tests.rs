@@ -1260,7 +1260,7 @@ fn principled_wgsl_matches_the_cpu() {
 /// gets [`shader_wgsl::MAX_IMAGES`], and the app asks for no more.
 #[test]
 fn image_slots_follow_the_graphics_card() {
-    use crate::material_gpu::{LEAST_IMAGES, WANTED_TEXTURES, image_slots};
+    use crate::material_gpu::{LEAST_IMAGES, WANTED_TEXTURES, image_slots, room_for};
     let with = |textures| wgpu::Limits {
         max_sampled_textures_per_shader_stage: textures,
         ..Default::default()
@@ -1269,4 +1269,9 @@ fn image_slots_follow_the_graphics_card() {
     assert_eq!(image_slots(&with(31)), 27);
     assert_eq!(image_slots(&with(WANTED_TEXTURES)), shader_wgsl::MAX_IMAGES);
     assert_eq!(image_slots(&with(1 << 20)), shader_wgsl::MAX_IMAGES);
+    // A scene gets only the room it needs.
+    let rooms = [0, 12, 13, 24, 25, 48, 49, 70].map(|n| room_for(n, shader_wgsl::MAX_IMAGES));
+    assert_eq!(rooms, [12, 12, 24, 24, 48, 48, 64, 64]);
+    assert_eq!(room_for(40, 27), 27);
+    assert_eq!(room_for(13, LEAST_IMAGES), LEAST_IMAGES);
 }
