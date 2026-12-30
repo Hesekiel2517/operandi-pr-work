@@ -161,6 +161,8 @@ Pies are edited in the **Form Editor** (**System > Form Editor**, see
      label gets the script's name. Operandi runs the file where it is, so if
      you move it, choose it again. See
      [Python scripting](../scripting/python.md).
+   - **Macro**: choose one of your stored macros in **Macro**. A slot
+     without a label gets the macro's name. See [Macros](macros.md).
    - **Empty**: the slot stays blank and keeps its place.
 3. Give the slot a **Label**, and an **Icon** if you like (below).
 4. To move a slot, drag it onto another slot: the two swap places and the
