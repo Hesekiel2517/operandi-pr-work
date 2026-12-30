@@ -19,6 +19,9 @@ pub struct ToolSession {
     /// CS-01: the live tool is armed: picked, values editable, nothing
     /// drawn and the mesh as it was, until the first click or Apply.
     pub armed: Option<Tool>,
+    /// The open tool was kept on by a mode's button, so closing it is no
+    /// undo step of its own (LSW-37, mode_button.rs).
+    pub(crate) kept_by_mode_button: bool,
     /// The live tool shows older falloff weights than its falloff asks for:
     /// a kit still works on them (`editor/preview_falloff.rs`).
     pub(crate) falloff_owed: crate::editor::preview_falloff::Owed,
