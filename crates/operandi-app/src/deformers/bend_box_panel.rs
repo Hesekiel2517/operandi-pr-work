@@ -165,7 +165,7 @@ fn ring_items(p: &Parameters) -> Vec<tf::Item<Parameters>> {
                 Ok(())
             },
         )
-        .tip("The ring that Position, Size and Twist change; 0 is the bottom one"),
+        .tip("The ring that Position, Size, Twist and Bend change; 0 is the bottom one"),
     )
     .buttons(vec![
         tf::Button::change("Add Ring", |p: &mut Parameters| {
@@ -223,6 +223,19 @@ fn ring_items(p: &Parameters) -> Vec<tf::Item<Parameters>> {
         .script_degrees(),
     )
     .field(
+        tf::percent(
+            "ringBend",
+            "Bend",
+            " %",
+            |p: &Parameters| p.bend_box.rings.picked().bend,
+            |p, v| {
+                p.bend_box.rings.picked_mut().bend = v / 100.;
+                Ok(())
+            },
+        )
+        .tip("How much of Strength bends the mesh at the current ring; 0 % is straight there"),
+    )
+    .field(
         pick(
             "ringBlend",
             "Blend",
@@ -233,7 +246,7 @@ fn ring_items(p: &Parameters) -> Vec<tf::Item<Parameters>> {
             |p| p.bend_box.rings.blend,
             |p, blend| p.bend_box.rings.blend = blend,
         )
-        .tip("How size and twist go from ring to ring. Smooth is rounded and never goes past a ring's own value"),
+        .tip("How size, twist and bend go from ring to ring. Smooth is rounded and never goes past a ring's own value"),
     );
     rows.items
 }
