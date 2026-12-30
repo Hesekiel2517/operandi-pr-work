@@ -1503,14 +1503,14 @@ impl Operandi {
         } else if past_end {
             row.tip = Some(
                 "After the step wired to the stack's mesh output: kept, not evaluated. \
-                 Wire a later step to the output on the Mesh Stack graph to turn it on"
+                 Click its eye to turn it on, with the steps before it"
                     .into(),
             );
         } else if op.kind.takes_selection() && !op.selection.is_empty() {
             row.tip = Some("Works on its Select by Index".into());
         }
         row.cells[0] = Cell::Toggle {
-            on: op.enabled,
+            on: op.eye(),
             tip: "On or off".into(),
             dimmed: false,
         };
@@ -1704,7 +1704,7 @@ impl Operandi {
                 key: OpKey::Op(item, op),
                 ..
             } => {
-                let on = ops.iter().find(|o| o.id == op).is_some_and(|o| o.enabled);
+                let on = ops.iter().find(|o| o.id == op).is_some_and(|o| o.eye());
                 self.run(Command::MeshOpEnable {
                     op: OpRef { item, op },
                     on: !on,

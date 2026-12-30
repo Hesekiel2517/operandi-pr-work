@@ -160,6 +160,13 @@ impl MeshOp {
     pub fn live(&self) -> bool {
         self.enabled && !self.unplugged && !self.past_end
     }
+
+    /// Whether its eye shows on. A step past the end shows it off, so one
+    /// click turns the step on again (NG-467a); an unplugged one shows its
+    /// own setting.
+    pub fn eye(&self) -> bool {
+        self.enabled && (self.unplugged || !self.past_end)
+    }
 }
 
 /// MO-53 Select by Index numbers (polygons, edges or points, as the op's

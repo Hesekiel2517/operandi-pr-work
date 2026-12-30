@@ -313,7 +313,8 @@ impl Editor {
         // Files from before deleting a step cleared these can hold some.
         forget_steps(&mut self.scene, id, &[op]);
         let stack = self.stack_mut(id);
-        let past_end = stack.past_at(at);
+        // Added after one that is off, it runs too: the stack ends at it.
+        let past = stack.past_at(at);
         stack.ops.insert(
             at,
             MeshOp {
@@ -325,9 +326,12 @@ impl Editor {
                 falloffs: Vec::new(),
                 stash: None,
                 unplugged: false,
-                past_end,
+                past_end: false,
             },
         );
+        if past {
+            stack.set_end(Some(op));
+        }
         // A kit op's defaults could already name items (SAFE-07).
         self.refuse_loop(&before)?;
         self.attach_effector(id, op, &before)?;
@@ -399,10 +403,9 @@ impl Editor {
         let i = self.op_index(r)?;
         let before = self.scene.clone();
         let stack = self.stack_mut(r.item);
-        if stack.ops[i].enabled == on {
+        if !stack.set_eye(i, on) {
             return Ok(());
         }
-        stack.ops[i].enabled = on;
         self.refuse_loop(&before)?;
         self.record(
             if on {
@@ -815,6 +818,13 @@ impl Editor {
         let i = self.op_index(r)?;
         let item = self.stack_item(r.item)?.clone();
         let stack = item.mesh_stack.as_ref().expect("checked");
+        if let Some(off) = stack.lost_by_freezing(i) {
+            return Err(format!(
+                "Can't freeze: {} is after the step the stack ends at, so it doesn't run. \
+                 Turn it on first",
+                off.kind.label()
+            ));
+        }
         let below = MeshStack {
             layout: Default::default(),
             elbows: Vec::new(),

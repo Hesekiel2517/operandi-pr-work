@@ -306,3 +306,43 @@ fn ng467a_a_frames_output_takes_only_its_own_stacks_mesh() {
     let rig_port = PortRef::new(format!("item:{other}"), MESH_OUT, Side::Output);
     assert!(!accepts(&rig_port, &inside));
 }
+
+#[test]
+fn ng467a_a_later_steps_eye_and_menu_turn_it_on_again() {
+    use crate::items::mesh_stack_ui::OpKey;
+    use crate::tree_list::{Cell, TreeEvent};
+    let (mut app, id, ops) = stacked(4);
+    let end = |app: &mut crate::Operandi| app.execute(&stack_level::end_line(id, &key(ops[1])));
+    let eyes = |app: &crate::Operandi| -> Vec<bool> {
+        let item = app.editor.scene.item(id).unwrap().clone();
+        let rows = app.mesh_stack_rows(&item, None, false);
+        let eye = |op: &u64| {
+            let row = rows.iter().find(|r| r.key == OpKey::Op(id, *op)).unwrap();
+            matches!(row.cells[0], Cell::Toggle { on: true, .. })
+        };
+        ops.iter().map(eye).collect()
+    };
+    end(&mut app);
+    assert_eq!(eyes(&app), [true, true, false, false]);
+    // One click on its eye: the step runs, with the ones before it.
+    let ctx = eframe::egui::Context::default();
+    let _ = ctx.run(Default::default(), |ctx| {
+        eframe::egui::CentralPanel::default().show(ctx, |ui| {
+            let list = app.editor.scene.item(id).unwrap().mesh_stack.clone();
+            let toggle = TreeEvent::Toggle {
+                key: OpKey::Op(id, ops[3]),
+                column: 0,
+                solo: false,
+                add: false,
+            };
+            app.mesh_stack_event(ui, toggle, &list.unwrap().ops);
+        });
+    });
+    assert_eq!(eyes(&app), [true; 4], "{}", app.status);
+    // The graph's menu does the same.
+    end(&mut app);
+    let g = graph(&app, id);
+    let n = g.node(&key(ops[2])).unwrap();
+    app.stack_run(super::stack_menu::enable_lines(&g, &BTreeSet::new(), n));
+    assert_eq!(eyes(&app), [true, true, true, false], "{}", app.status);
+}
