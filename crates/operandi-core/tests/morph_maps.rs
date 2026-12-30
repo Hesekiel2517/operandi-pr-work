@@ -987,7 +987,7 @@ fn angle_correction_matches_the_measured_lengths() {
             ..cube_mesh().faces[0].clone()
         };
         let mesh = Mesh {
-            vertices: points.into(),
+            vertices: points,
             faces: faces.into_iter().map(face).collect::<Vec<_>>().into(),
             ..cube_mesh()
         };
@@ -1003,7 +1003,7 @@ fn angle_correction_matches_the_measured_lengths() {
     for (bend, want) in [
         (30_f64, 1.06488),
         (60., 1.22474),
-        (90., 1.41421),
+        (90., 2_f64.sqrt()),
         (120., 1.22474),
         (150., 1.06488),
     ] {
