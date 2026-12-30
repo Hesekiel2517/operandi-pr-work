@@ -196,7 +196,9 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `poly.remove` | Removes the selected polygons, keeping their vertices. Undoable. | `poly.remove` |
 | `poly.setMaterial [name:text]` | Tags the selected polygons with a material, creating it if new; bare opens the dialog. Undoable.<br>`name` (string, required): Material name. | `poly.setMaterial Clay` |
 | `poly.setPart [name:text]` | Assigns a part name to the selected polygons; bare opens the dialog. Undoable.<br>`name` (string, required): Part name. | `poly.setPart Part` |
+| `poly.setSmooth [name:text]` | Replaces the selected polygons' smoothing group, a set of single characters (all polygons when none are selected); an empty name removes it. Bare opens the dialog. Undoable.<br>`name` (string, required): The group's characters, e.g. "AB". | `poly.setSmooth A` |
 | `poly.skeleton [mode:skeleton\|roof\|inset\|offset=skeleton] [height:number=0] [scale:number=100] [offset:number=0.1] [shift:number=0] [steps:int=1]` | Straight Skeleton: replaces each flat piece of the selected polygons (all with none selected) by its skeleton, a hip roof, a skeleton-based inset, or adds offset copies; bare, opens the dialog. Undoable. Also: `Straight Skeleton...`. | `poly.skeleton mode:roof scale:50 height:0.2` |
+| `poly.smgp smgp:text [mode:set\|add\|remove\|toggle=toggle] [set:bool]` | Turns single smoothing group characters on or off for the selected polygons (all polygons when none are selected): toggle takes them off when every polygon has them, else adds them. Mode set replaces the group, but an empty text changes nothing there. Undoable.<br>`smgp` (string, required): The characters.<br>`mode` (string): "toggle" (default), "set", "add" or "remove".<br>`set` (boolean): Accepted for ported scripts; does nothing. | `poly.smgp A` |
 | `poly.solidDrill mode:core\|tunnel\|stencil\|slice [material:text=Stencil] [cutmesh:background\|lastSelected\|item=background] [item:text] [children:bool=false]` | Solid Drill: cuts the active mesh's polygons with a closed driver (Core, Tunnel, Stencil, Slice); bare opens the dialog. Undoable.<br>`mode` (integer\|string, required): 0 core, 1 tunnel, 2 stencil, 3 slice (or the word).<br>`material` (string): Stencil's material for the inside pieces; default Stencil, created if missing.<br>`cutmesh` (integer\|string): Drivers: 0 background (default), 1 lastSelected, 2 item.<br>`item` (integer): Driver item id for cutmesh item.<br>`children` (boolean): Add the drivers' child meshes; default false. | `poly.solidDrill mode:tunnel` |
 | `poly.spinQuads` | Spins the shared edge of two selected polygons. Undoable. | `poly.spinQuads` |
 | `poly.split` | Connects consecutive selected vertices with a cut, adding points where it crosses shared edges on flat or curved surfaces. Undoable. | `poly.split` |
@@ -305,7 +307,9 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Set Material` | Opens Set Material. Needs the window. | `Set Material` |
 | `Set Part` | Opens Polygon Set Part. Needs the window. | `Set Part` |
 | `Set Position` | Opens Set Vertex Position. Needs the window. | `Set Position` |
+| `Set Smoothing Group` | Opens Set Smoothing Group: the selected polygons' smoothing group, or none. Needs the window. | `Set Smoothing Group` |
 | `Smooth Subdivide` | Subdivides the selection once (smooth). Undoable. | `Smooth Subdivide` |
+| `Smoothing Group Manager...` | Opens the Smoothing Group Manager palette: a button per group, and selecting by group. Needs the window. | `Smoothing Group Manager...` |
 | `Soften Vertex Normals [mode:vertices\|edges\|polygons\|all=all] [connected:bool=false]` | Takes edges out of the HardEdges set and rebuilds the normal map: mode vertices, edges, polygons, or all. Undoable. | `soften vertex normals mode:all` |
 | `Solid Drill` | Opens Solid Drill (bare poly.solidDrill). Needs the window. | `Solid Drill` |
 | `Sphere New Unit` | Adds a 1 m sphere as a new mesh item at the work plane's center, no drag (the Create tab's Shift-click). Undoable. | `Sphere New Unit` |
@@ -410,6 +414,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `select.nextMode [mode:int]` | Switches to the next selection mode (Vertices, Edges, Polygons). Undoable. | `select.nextMode` |
 | `select.ring` | Selects rings. Undoable. | `select.ring` |
 | `select.shortestPath` | Adds the shortest path between the first and last selected elements. Undoable. | `select.shortestPath` |
+| `select.smgp [mode:set\|add\|remove\|expand=set] [smgp:text] [exact:bool=false]` | Selects polygons on every selected mesh that share a character with smgp (exact: exactly those); empty smgp finds the ones without a group. Mode expand grows the selection over neighbors that share a character. Bare opens the dialog. Undoable.<br>`mode` (string): "set" (default), "add", "remove" or "expand".<br>`smgp` (string): The characters; empty: polygons without a group.<br>`exact` (boolean): Exactly these characters. Default false. | `select.smgp mode:set smgp:A` |
 | `select.symmetrical` | Selects the symmetrical counterparts of the selection. Undoable. | `select.symmetrical` |
 | `select.useSet name:text [mode:replace\|add\|remove=replace]` | Replaces, adds or removes a set's members in the selection; bare opens the dialog. Undoable.<br>`name` (string, required): Set name.<br>`mode` (string): "replace" (default), "add" or "remove". | `select.useSet Front` |
 | `select.vertexColinear [distance:number=0.000001]` | Selects points on the line through their outline neighbours; bare, opens the dialog. Undoable. Also: `Colinear Vertices...`. | `select.vertexColinear` |
@@ -435,6 +440,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Create Selection Set Group` | Opens Create Selection Set Group. Needs the window. | `Create Selection Set Group` |
 | `Delete Selection Set` | Opens Delete Selection Set. Needs the window. | `Delete Selection Set` |
 | `Edges` | Edge selection mode. Undoable. | `Edges` |
+| `Expand Selection by Smoothing Group` | Grows the polygon selection over neighbors that share a smoothing group. Undoable. | `Expand Selection by Smoothing Group` |
 | `Items` | Item selection mode. Undoable. | `Items` |
 | `Materials` | Toggles the polygon tag (Materials) selection mode. Undoable. | `Materials` |
 | `Next Loop` | Selects the next loop. Undoable. | `Next Loop` |
@@ -442,6 +448,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Pivot` | Select and edit item pivots. Needs the window. | `Pivot` |
 | `Polygons` | Polygon selection mode. Undoable. | `Polygons` |
 | `Previous Loop` | Selects the previous loop. Undoable. | `Previous Loop` |
+| `Select by Smoothing Group` | Opens Select by Smoothing Group: polygons that share a letter, or match exactly. Needs the window. | `Select by Smoothing Group` |
 | `Select Set name:text` | Selects a polygon set by name. Undoable. | `select set Front` |
 | `Select Symmetrical` | Selects the symmetrical elements. Undoable. | `Select Symmetrical` |
 | `Select Through` | Toggles Select Through: with a transform tool on, a press on something unselected selects it and drags it. Needs the window. | `Select Through` |
@@ -1773,7 +1780,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `file.delete [path:path]` | Deletes the selected Preset Browser entry from disk (the menu asks first). | `file.delete` |
 | `file.duplicate newName:text [path:path]` | Copies the selected Preset Browser entry under a new name. | `file.duplicate` |
 | `file.rename newName:text [path:path]` | Renames the selected Preset Browser entry (path: for scripts); a texture set's maps together. | `file.rename` |
-| `layout.window hash:presetBrowser\|uvEditor\|uvView\|toolbox\|items\|properties\|shading\|groups\|vertexMaps\|commandHistory\|formEditor\|vertexNormalTools [open:bool]` | Opens or closes a palette (its own window): presetBrowser, uvEditor, uvView, toolbox, items, properties, shading, groups, vertexMaps, commandHistory or vertexNormalTools. Bare open: toggles; open:true on an open one brings it forward. Needs the window. | `layout.window hash:uvEditor` |
+| `layout.window hash:presetBrowser\|uvEditor\|uvView\|toolbox\|items\|properties\|shading\|groups\|vertexMaps\|commandHistory\|formEditor\|vertexNormalTools\|smoothingGroups [open:bool]` | Opens or closes a palette (its own window): presetBrowser, uvEditor, uvView, toolbox, items, properties, shading, groups, vertexMaps, commandHistory, vertexNormalTools or smoothingGroups. Bare open: toggles; open:true on an open one brings it forward. Needs the window. | `layout.window hash:uvEditor` |
 | `operandi.materialx.export [filename:path] [item:text]` | Writes material or material group item: (id or name; without one, the selected one) as an OpenPBR MaterialX material, listing what it couldn't write. Not undoable. Without a filename opens the save panel. | `operandi.materialx.export` |
 | `operandi.materialx.import [filename:path] [layer:int]` | Imports a MaterialX material as a Material and Image Map layers, directly above layer: or at the top of the shader tree without one; one that needs Node Material is refused whole. One undo step. Without a filename opens the file panel. Undoable. | `operandi.materialx.import` |
 | `operandi.online.clearCache [source:polyhaven\|ambientcg]` | Removes the online libraries' downloaded files and thumbnails (one source:, or all); a source that's off loses its whole cached folder. Not undoable. | `operandi.online.clearCache` |

@@ -24,14 +24,14 @@ pub struct TagSelection {
 
 impl PolygonTagKind {
     /// Whether this kind can be chosen yet. Smoothing Group is listed but
-    /// greyed out (colour-nav decision): Operandi has no smoothing group
-    /// tags to author yet.
+    /// greyed out: what a click on a polygon in several groups selects
+    /// isn't measured yet (docs/questions/smoothing-groups.md).
     pub fn available(self) -> bool {
         self != Self::SmoothingGroup
     }
     /// Why an unavailable kind is greyed out.
     pub fn unavailable_reason(self) -> Option<&'static str> {
-        (!self.available()).then_some("no smoothing group tags yet")
+        (!self.available()).then_some("use the Smoothing Group Manager")
     }
 }
 

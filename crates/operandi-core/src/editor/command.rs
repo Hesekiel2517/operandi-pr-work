@@ -873,6 +873,8 @@ pub enum Command {
     /// One-shot Set Part on the selected polygons, or all of them when
     /// nothing is selected (SP-05).
     SetPart(crate::PartAssignment),
+    /// One-shot smoothing group change on the same polygons (SMG-10, SMG-21).
+    SmoothingLabel(crate::smoothing_groups::SmoothingLabelEdit),
     SetPosition(crate::PositionAssignment),
     EditCenterPivot(crate::scene_items::center_pivot_edit::Edit),
     /// One Absolute Scaling button press (absolute_scaling.rs).

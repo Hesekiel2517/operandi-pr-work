@@ -436,7 +436,7 @@ fn toggle_answers(r: &mut Commands) {
 fn polygon_answers(r: &mut Commands) {
     // The Polygon tab's sessions and dialogs light while they are open
     // (layouts stage 3 batch 5; the old rows read the state themselves).
-    let lit: [(&str, StateHandler); 9] = [
+    let lit: [(&str, StateHandler); 10] = [
         ("Polygon Pen", |a, _| {
             CommandState::lit(a.editor.session.pen_draft.is_some())
         }),
@@ -463,6 +463,15 @@ fn polygon_answers(r: &mut Commands) {
             )
         }),
         ("Set Part", |a, _| CommandState::lit(a.set_part.is_some())),
+        ("Set Smoothing Group", |a, _| {
+            use crate::smoothing_group_ui::Ask;
+            CommandState::lit(
+                a.smoothing_group
+                    .dialog
+                    .as_ref()
+                    .is_some_and(|(ask, _)| *ask == Ask::Set),
+            )
+        }),
         ("Set Material", |a, _| {
             CommandState::lit(a.set_material.is_some())
         }),
@@ -2246,6 +2255,7 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
         a.status = format!("Instancers: {}", d.replicators.label());
     });
     crate::vertex_normal_ui::register(r);
+    crate::smoothing_group_ui::register(r);
     crate::anim_ui::register(r);
     crate::channel_links_ui::register(r);
     crate::schematic_ui::register(r);

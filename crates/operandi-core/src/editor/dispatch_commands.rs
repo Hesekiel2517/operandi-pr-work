@@ -548,6 +548,7 @@ impl Editor {
             }
             Command::DeleteSelectionSetGroup(name) => self.delete_selection_set_group(name)?,
             Command::SetPart(assignment) => self.set_part(assignment)?,
+            Command::SmoothingLabel(edit) => self.edit_smoothing_labels(&edit)?,
             Command::QuadruplePolygon => unreachable!("Quadruple is handled before task routing"),
             Command::SpinQuads => unreachable!("Spin Quad is handled before task routing"),
             Command::AlignPolygons => unreachable!("Align is handled before task routing"),

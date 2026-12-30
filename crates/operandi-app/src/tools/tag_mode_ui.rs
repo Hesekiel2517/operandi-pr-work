@@ -172,8 +172,8 @@ impl Operandi {
     }
 
     /// The four tag types, each with its icon; the current one is selected.
-    /// Smoothing Group is listed but greyed out: there are no smoothing
-    /// group tags yet. Used by the modes bar list and Select > Polygon Tag
+    /// Smoothing Group is listed but greyed out: what a click selects by it
+    /// isn't measured yet (docs/questions/smoothing-groups.md). Used by the modes bar list and Select > Polygon Tag
     /// Type; returns the type picked this frame.
     pub(crate) fn tag_kind_list(&self, ui: &mut Ui) -> Option<PolygonTagKind> {
         let current = self.editor.polygon_tag_kind;

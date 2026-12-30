@@ -718,6 +718,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Catmull-Clark Level Down", "Alt+NumpadMinus"),
     // PART-005: no shipped default; remappable through the Input Map.
     ("Set Part", ""),
+    ("Set Smoothing Group", ""),
     ("Set Position", ""),
     ("Set Material", "M"),
     ("Split", "Ctrl+L"),
