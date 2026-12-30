@@ -5,7 +5,8 @@
 //! is always one the History shows. Lines that a line runs itself, queries
 //! and quiet lines never join. Undo takes the undone lines out again and
 //! Redo puts them back: each line remembers the undo step that holds it.
-use operandi_core::{ActionContext, CommandClass, CommandRecord, Editor, command_registry};
+use crate::{ActionContext, Falloff, MixMode, Symmetry};
+use operandi_core::{CommandClass, CommandRecord, Editor, command_registry};
 
 /// How lines that only change the interface are recorded.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,8 +57,10 @@ pub(crate) struct Recorder {
     lines: Vec<Line>,
     /// `Editor::history_mark` when it last looked.
     seen: u64,
-    /// The Action Center when it last looked: choosing one has no line.
-    context: Option<ActionContext>,
+    /// The tool settings when it last looked: their menus run no line.
+    settings: Option<Settings>,
+    /// The line that runs now joined the recording.
+    took: bool,
     /// Undo steps that no line made, by name: the recording lacks them.
     missed: Vec<(u64, String)>,
 }
@@ -68,7 +71,7 @@ impl Recorder {
         self.lines.clear();
         self.missed.clear();
         self.seen = editor.history_mark();
-        self.context = Some(editor.action_context);
+        self.settings = Some(Settings::of(editor));
     }
 
     /// Undo while it records takes lines out (MAC-13); from here on the
@@ -86,6 +89,7 @@ impl Recorder {
         if self.takes(record) {
             let line = self.line_of(record, editor);
             self.lines.push(line);
+            self.took = true;
         }
         self.seen = editor.history_mark();
     }
@@ -165,13 +169,39 @@ impl Recorder {
         }
         self.keep_newest(editor);
         self.seen = editor.history_mark();
+        // A recorded line's own settings come with it; those of a line that
+        // isn't recorded (`Symmetry x` counts as interface) don't.
+        if std::mem::take(&mut self.took) || undone {
+            self.settings = Some(Settings::of(editor));
+        }
+    }
+
+    /// An Action Center, falloff or Symmetry chosen from its menu since it
+    /// last looked: the line that chooses it again, or a mention that the
+    /// recording lacks it.
+    fn note_settings(&mut self, editor: &Editor) {
+        let now = Settings::of(editor);
+        let Some(before) = self.settings.replace(now.clone()) else {
+            return;
+        };
+        for (was, is) in before.lines().into_iter().zip(now.lines()) {
+            if !is.lines.is_empty() && is.lines != was.lines {
+                self.lines.extend(is.lines.into_iter().map(|text| Line {
+                    text,
+                    time: f64::NAN,
+                    place: Place::Free,
+                }));
+            } else if (is.changed)(&before, &now) {
+                self.missed.push((0, is.name.into()));
+            }
+        }
     }
 
     /// Undo steps that came without a line since the recorder last looked:
     /// (mark, label).
     pub(crate) fn note_missed(&mut self, editor: &Editor) {
-        if self.on && self.context.replace(editor.action_context) != Some(editor.action_context) {
-            self.missed.push((0, "Action Center".into()));
+        if self.on {
+            self.note_settings(editor);
         }
         if !self.on || !editor.recorded_since(self.seen) {
             return;
@@ -210,6 +240,58 @@ impl Recorder {
     pub(crate) fn missing(&self, editor: &Editor) -> Vec<&str> {
         let still = self.missed.iter().filter(|(mark, _)| done(*mark, editor));
         still.map(|(_, label)| label.as_str()).collect()
+    }
+}
+
+/// What the mode bar's menus set for every tool.
+#[derive(Clone, PartialEq)]
+struct Settings {
+    context: ActionContext,
+    falloffs: (Option<Falloff>, Vec<(Falloff, MixMode)>, MixMode),
+    symmetry: Symmetry,
+}
+
+/// One of the settings: the lines that choose it again.
+struct Setting {
+    name: &'static str,
+    lines: Vec<String>,
+    changed: fn(&Settings, &Settings) -> bool,
+}
+
+impl Settings {
+    fn of(editor: &Editor) -> Self {
+        let mix = editor.spatial_falloff_mix;
+        Self {
+            context: editor.action_context,
+            falloffs: (editor.spatial_falloff, editor.added_falloffs.clone(), mix),
+            symmetry: editor.symmetry,
+        }
+    }
+
+    fn lines(&self) -> [Setting; 3] {
+        let context = match self.context.named_mode() {
+            Some(mode) => vec![format!("action center {}", mode.phrase())],
+            None => crate::view::action_center_menu::lines(&self.context),
+        };
+        let falloff = crate::workbench::falloff_line(self.falloffs.0.as_ref());
+        let symmetry = crate::workbench::symmetry_line(self.symmetry.axis);
+        [
+            Setting {
+                name: "Action Center",
+                lines: context,
+                changed: |a, b| a.context != b.context,
+            },
+            Setting {
+                name: "Falloff",
+                lines: falloff.map(str::to_owned).into_iter().collect(),
+                changed: |a, b| a.falloffs != b.falloffs,
+            },
+            Setting {
+                name: "Symmetry",
+                lines: vec![symmetry.to_owned()],
+                changed: |a, b| a.symmetry != b.symmetry,
+            },
+        ]
     }
 }
 

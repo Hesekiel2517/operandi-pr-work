@@ -375,3 +375,111 @@ fn replayed_drags_give_the_same_mesh() {
         }
     }
 }
+
+#[test]
+fn settings_chosen_in_menus_are_recorded_as_their_lines() {
+    let mut a = app();
+    let ctx = window(&mut a);
+    a.execute("macro.record");
+    a.run(Command::ActionContext(ActionContext {
+        center: CenterMode::Selection,
+        axis: AxisOrientation::Selection,
+    }));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    a.execute("Symmetry x");
+    a.execute("tool.set TransformRotate on");
+    drag(&mut a, &ctx, vec2(60., 20.));
+    a.execute("tool.drop");
+    let dragged = points(&a);
+    // A setting no line chooses again is named when recording stops.
+    a.editor.symmetry.offset = 0.25;
+    a.execute("macro.record");
+    assert!(a.status.contains("Symmetry"), "{}", a.status);
+    let lines = recorded(&a);
+    assert_eq!(lines[0], "action center selection", "{lines:#?}");
+    assert_eq!(lines[1], "Symmetry x", "{lines:#?}");
+    a.execute("app.undo");
+    a.run(Command::ActionContext(Default::default()));
+    a.execute("Symmetry off");
+    a.editor.symmetry.offset = 0.;
+    a.execute("macro.replayRecorded");
+    for (p, q) in points(&a).iter().zip(&dragged) {
+        assert!((*p - *q).length() < 1e-6, "{lines:#?} {}", a.status);
+    }
+}
+
+/// UIC-234: the button on a workbench runs the macro it kept.
+#[test]
+fn a_recorded_macro_becomes_a_workbench_button() {
+    let mut a = app();
+    a.execute("attr.formWorkbenchAddRecordedMacro asFile:false name:Flip");
+    assert!(a.status.contains("Record"), "{}", a.status);
+    a.execute("macro.record");
+    a.execute("poly.flip");
+    a.execute("macro.record");
+    a.execute("attr.formWorkbenchAddRecordedMacro asFile:false name:{Flip it}");
+    let line = "@{Flip it}";
+    let form = a.forms.get(crate::workbench::TOOLBOX_WORKBENCH).unwrap();
+    let button = form.controls.last().unwrap();
+    assert_eq!(button.command.as_deref(), Some(line), "{}", a.status);
+    assert!(a.line_state(line).is_none_or(|s| s.unavailable.is_none()));
+    let steps = a.editor.history.undo.len();
+    a.execute(line);
+    assert_eq!(a.editor.history.undo.len(), steps + 1, "{}", a.status);
+}
+
+#[test]
+fn a_script_or_a_batch_cant_wait_inside_a_macro() {
+    let mut a = app();
+    store(&a, "Asks", &["poly.flip", "macro.storeRecorded"]);
+    store(&a, "Batch", &["cmds.batch c1:@Asks"]);
+    let before = a.editor.scene.clone();
+    a.execute("macro.record");
+    a.execute("poly.setPart Road");
+    a.execute("macro.record");
+    let before_run = a.editor.scene.clone();
+    a.execute("@Batch");
+    assert!(!a.history.log.records.back().unwrap().ok, "{}", a.status);
+    assert!(a.editor.scene == before_run && before != before_run);
+}
+
+/// Undoing one drag inside the open tool takes its lines out again.
+#[test]
+fn undo_inside_a_tool_takes_only_that_drag_out() {
+    let mut a = app();
+    a.camera.view = View::Front;
+    let ctx = window(&mut a);
+    a.execute("macro.record");
+    a.execute("tool.set TransformMove on");
+    drag(&mut a, &ctx, vec2(60., -40.));
+    let once = recorded(&a);
+    drag(&mut a, &ctx, vec2(30., 0.));
+    assert!(recorded(&a).len() > once.len());
+    a.execute("app.undo");
+    assert_eq!(recorded(&a), once);
+    a.execute("tool.drop");
+    let dragged = points(&a);
+    a.execute("macro.record");
+    a.execute("app.undo");
+    a.execute("macro.replayRecorded");
+    for (p, q) in points(&a).iter().zip(&dragged) {
+        assert!((*p - *q).length() < 1e-6, "{once:#?} {}", a.status);
+    }
+}
+
+#[test]
+fn the_strip_and_the_scripts_tab_draw_and_run() {
+    let mut a = app();
+    let ctx = window(&mut a);
+    store(&a, "Flip", &["poly.flip", "poly.setPart Road"]);
+    a.history.open_height = 260.;
+    a.history.tab = crate::command_history::Tab::Scripts;
+    a.macros.panel.strip = true;
+    for _ in 0..3 {
+        draw(&mut a, &ctx, SIZE, vec![]);
+    }
+    assert_eq!(a.macros.stored.len(), 1);
+    a.execute("macro.record");
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert!(a.macros.recorder.on);
+}

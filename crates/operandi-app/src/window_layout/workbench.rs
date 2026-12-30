@@ -290,6 +290,27 @@ pub(crate) fn inline_name(form: &Form) -> String {
     format!("{kind}: {}{more}", first.join(", "))
 }
 
+/// The line that chooses `falloff`'s kind again. Weight-map, Invert and
+/// Selection falloffs have none yet (provisional, LAY-Q51).
+pub(crate) fn falloff_line(falloff: Option<&Falloff>) -> Option<&'static str> {
+    match falloff {
+        None => Some("Falloff none"),
+        Some(Falloff::Linear(_)) => Some("Falloff linear"),
+        Some(Falloff::Radial(_)) => Some("Falloff radial"),
+        Some(_) => None,
+    }
+}
+
+/// The line that chooses the Symmetry axis `axis` again.
+pub(crate) fn symmetry_line(axis: Option<usize>) -> &'static str {
+    match axis {
+        Some(0) => "Symmetry x",
+        Some(1) => "Symmetry y",
+        Some(2) => "Symmetry z",
+        _ => "Symmetry off",
+    }
+}
+
 impl Operandi {
     // ------------------------------------------------------ frame hooks
 
@@ -605,20 +626,8 @@ impl Operandi {
         lines.extend(crate::view::action_center_menu::lines(
             &self.editor.action_context,
         ));
-        match &self.editor.spatial_falloff {
-            None => lines.push("Falloff none".into()),
-            Some(Falloff::Linear(_)) => lines.push("Falloff linear".into()),
-            Some(Falloff::Radial(_)) => lines.push("Falloff radial".into()),
-            // Weight-map, Invert and Selection falloffs have no line that
-            // puts them back yet (provisional, LAY-Q51).
-            Some(_) => {}
-        }
-        lines.push(match self.editor.symmetry.axis {
-            Some(0) => "Symmetry x".into(),
-            Some(1) => "Symmetry y".into(),
-            Some(2) => "Symmetry z".into(),
-            _ => "Symmetry off".into(),
-        });
+        lines.extend(falloff_line(self.editor.spatial_falloff.as_ref()).map(str::to_owned));
+        lines.push(symmetry_line(self.editor.symmetry.axis).to_owned());
         let line = tool_info::info(tool)
             .names
             .iter()
