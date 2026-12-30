@@ -938,6 +938,12 @@ operandi_state! {
         = [items::rename_tab::UTILITIES.to_owned()].into(),
     /// The Deformers tab's Lattice window (deformers_tab.rs).
     lattice_dialog: Option<items::deformers_tab::LatticeDialog>,
+    /// The Controls tab's switches and fields, and its Assign window
+    /// (controls_tab.rs).
+    controls_tab: items::controls_tab::ControlsTab,
+    assign_region_dialog: Option<items::controls_tab::AssignDialog>,
+    /// Which meshes have command regions (command_region_view.rs).
+    region_meshes: std::cell::RefCell<Option<(u64, Vec<u64>)>>,
     /// The Rename tab's fields (rename_tab.rs).
     rename_tab: items::rename_tab::RenameFields,
     /// The Duplicate tools' source bounds for their handles, remembered
@@ -3195,6 +3201,10 @@ impl Operandi {
             (self.set_part.is_some(), "Set Part dialog"),
             (self.lattice_dialog.is_some(), "Lattice dialog"),
             (
+                self.assign_region_dialog.is_some(),
+                "Assign Command Region dialog",
+            ),
+            (
                 self.shading.rename_material.is_some(),
                 "Rename Material dialog",
             ),
@@ -4030,6 +4040,7 @@ impl Operandi {
         self.save_sculpt_settings();
         self.scale_offset_dialog(ctx);
         self.show_lattice_dialog(ctx);
+        self.show_assign_region_dialog(ctx);
         self.work_plane_dialogs(ctx);
         self.solid_sketch_dialog(ctx);
         self.preferences_window(ctx);

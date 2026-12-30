@@ -95,6 +95,7 @@ pub(crate) const CONSTRAINTS_FORM: &str = "toolbox.setup.constraints";
 pub(crate) const IK_FORM: &str = "toolbox.setup.ik";
 pub(crate) const WEIGHTING_FORM: &str = "toolbox.setup.weighting";
 pub(crate) const DEFORMERS_FORM: &str = "toolbox.setup.deformers";
+pub(crate) const CONTROLS_FORM: &str = "toolbox.setup.controls";
 pub(crate) const RENAME_FORM: &str = "toolbox.setup.rename";
 /// The Game set's tabs (Jason, 2026-11-23).
 pub(crate) const GAME_VERTEX_MAP_FORM: &str = "toolbox.game.vertexmap";
@@ -920,6 +921,9 @@ impl Operandi {
             "acs.clayControls" => self.rig_clay_controls(ui),
             "acs.resolutionField" => self.acs_resolution_field(ui),
             "acs.spaceField" => self.acs_space_field(ui),
+            "controls.region" => self.command_region_fields(ui),
+            "controls.selectByName" => self.region_by_name(ui, false),
+            "controls.clearByName" => self.region_by_name(ui, true),
             "rename.fields" => self.rename_fields(ui),
             "uv.mapField" => self.uv_map_field(ui),
             "select.lassoStyle" => self.lasso_style_field(ui),

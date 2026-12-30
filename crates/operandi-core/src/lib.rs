@@ -96,7 +96,8 @@ mod commands;
 #[allow(unused_imports)]
 pub use commands::{
     clipboard, command_args, command_exec, command_line, command_names, command_record,
-    command_runtime, journal_parts, kit_falloff_line, persistence, scene_features, user_defaults,
+    command_region_line, command_runtime, journal_parts, kit_falloff_line, persistence,
+    scene_features, user_defaults,
 };
 #[allow(unused_imports)]
 pub(crate) use commands::{
@@ -169,15 +170,16 @@ pub mod scene_items;
 pub use clipboard::{Clipboard, PastePlacement};
 #[allow(unused_imports)]
 pub use scene_items::{
-    background_constraint, color_map_edit, color_maps, guides, identity, identity_block,
-    item_common, item_common_channels, item_delete, item_extras, item_groups, item_list,
-    item_merge, item_put, item_query, item_reference, item_shear, item_target, item_transform_ops,
-    kept_records, kit_item, kit_scene_data, last_mesh, morph_edit, morph_maps, polygon_groups,
-    profile, profile_preset, project, project_paths, rename_tools, scene, scene_index, scene_time,
-    splat_bake_sequence, splat_item, stamped_items, static_mesh, statistics, statistics_edit,
-    transform_stack, transform_stack_commands, usd_origin, vdb_write, vertex_color,
-    vertex_map_names, vertex_map_order, volume, volume_bricks, volume_memory, volume_sequence,
-    volume_write, weight_map_edit, weight_map_falloff, weight_map_math, weight_map_values,
+    background_constraint, color_map_edit, color_maps, command_regions, guides, identity,
+    identity_block, item_common, item_common_channels, item_delete, item_extras, item_groups,
+    item_list, item_merge, item_put, item_query, item_reference, item_shear, item_target,
+    item_transform_ops, kept_records, kit_item, kit_scene_data, last_mesh, morph_edit, morph_maps,
+    polygon_groups, profile, profile_preset, project, project_paths, rename_tools, scene,
+    scene_index, scene_time, splat_bake_sequence, splat_item, stamped_items, static_mesh,
+    statistics, statistics_edit, transform_stack, transform_stack_commands, usd_origin, vdb_write,
+    vertex_color, vertex_map_names, vertex_map_order, volume, volume_bricks, volume_memory,
+    volume_sequence, volume_write, weight_map_edit, weight_map_falloff, weight_map_math,
+    weight_map_values,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, new_map_points, splat_channels, volume_channels};

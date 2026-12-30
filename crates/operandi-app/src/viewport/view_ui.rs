@@ -588,7 +588,10 @@ impl Operandi {
         // AS-09 (#1844): under Element with a transform tool live, the
         // rollover is the polygon a click would pick.
         let element_hover = self.element_hover_shows();
-        let (hover, instancer) = if clay.is_some() {
+        let regions = (clay.is_none())
+            .then(|| self.command_region_marks(items.display_scene, hover_pos, r))
+            .flatten();
+        let (hover, instancer) = if clay.is_some() || regions.as_ref().is_some_and(|r| r.1) {
             (None, None)
         } else if element_hover {
             (self.element_hover(hover_pos, items.r), None)
@@ -627,6 +630,10 @@ impl Operandi {
             && (self.editor.session.live.is_none() || element_hover);
         let strips =
             clay.unwrap_or_else(|| self.view_strip_marks(items.display_scene, hover_pos, r));
+        let strips = match regions {
+            Some((marks, _)) if strips.is_empty() => marks,
+            _ => strips,
+        };
         let (triangles, outlines) = self.projected_geometry(
             items,
             &faces,

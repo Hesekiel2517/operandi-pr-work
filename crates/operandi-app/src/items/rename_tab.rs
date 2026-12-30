@@ -58,7 +58,7 @@ impl Default for RenameFields {
 
 /// `text` as one word of a command line, whatever is in it: quotes round
 /// it, and a quote mark inside goes in braces.
-fn word(text: &str) -> String {
+pub(crate) fn word(text: &str) -> String {
     format!("\"{}\"", text.replace('"', "\"{\"}\""))
 }
 

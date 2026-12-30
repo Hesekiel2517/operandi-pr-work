@@ -109,6 +109,9 @@ impl Editor {
         if let Command::AddDeformer(deformer) = cmd {
             return self.add_tab_deformer(deformer).map(|()| None);
         }
+        if let Command::CommandRegion(edit) = &cmd {
+            return self.edit_command_regions(edit).map(|()| None);
+        }
         if let Command::AddLattice(setup) = cmd {
             return self.add_lattice(setup).map(|()| None);
         }

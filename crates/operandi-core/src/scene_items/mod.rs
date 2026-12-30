@@ -7,6 +7,7 @@ pub mod center_pivot;
 pub mod center_pivot_edit;
 pub mod color_map_edit;
 pub mod color_maps;
+pub mod command_regions;
 pub mod guides;
 pub mod hidden_selected;
 pub mod identity;

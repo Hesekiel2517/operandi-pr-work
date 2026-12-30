@@ -875,6 +875,7 @@ fn build() -> Commands {
     super::center_pivot_commands::register(&mut r);
     crate::items::rename_tab::register(&mut r);
     crate::items::deformers_tab::register(&mut r);
+    crate::items::controls_tab::register(&mut r);
     super::mcp_setup::register(&mut r);
     crate::render::cycles_view::register(&mut r);
     crate::items::replicator_ui::register(&mut r);
