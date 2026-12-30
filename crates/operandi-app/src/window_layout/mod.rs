@@ -46,6 +46,8 @@ pub(crate) mod layout_keys;
 #[cfg(test)]
 pub(crate) mod layout_keys_tests;
 #[cfg(test)]
+mod layout_memory_tests;
+#[cfg(test)]
 pub(crate) mod layout_tests;
 pub(crate) mod layouts_edit;
 #[cfg(test)]

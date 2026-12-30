@@ -3511,6 +3511,7 @@ fn bottom_row_collapse_command_and_restart() {
     a.execute("operandi.bar.collapse bar:bottom on:true");
     idle(&mut a, &ctx);
     assert!(a.layouts.bottom_collapsed);
+    a.persist_layout(&ctx);
     let b = launch(&root, &ctx);
     assert!(b.layouts.bottom_collapsed);
     a.execute("operandi.bar.collapse bar:bottom");
