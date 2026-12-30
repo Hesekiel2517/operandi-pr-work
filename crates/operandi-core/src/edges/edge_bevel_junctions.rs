@@ -24,6 +24,7 @@ use crate::edge_bevel::{
     CornerPattern, EdgeBevelMode, EdgeBevelResult, EdgeBevelSettings, EdgeBevelShape, EdgeEnd,
 };
 use crate::edges::edge_bevel_corner_surface::CornerSurface;
+use crate::edges::edge_bevel_folds::{NewPoints, close_folds};
 use crate::edges::edge_chamfer_mitering::{Ahead, Around, Outline};
 use crate::edges::edge_chamfer_profile;
 use crate::topology::edge_key;
@@ -36,7 +37,7 @@ pub(super) type Comb = Vec<(u32, f64)>;
 
 /// How a new point was made, for its UVs.
 #[derive(Clone)]
-enum Def {
+pub(super) enum Def {
     /// `t` of the way from `v` to `s` along an edge.
     Edge { v: u32, s: u32, t: f64 },
     /// Inside `face`: `v` + `ta`·(`a` − `v`) + `tb`·(`b` − `v`).
@@ -64,7 +65,7 @@ enum Def {
 /// A point in the frame of polygon `face`'s two edges at a corner, the one
 /// toward `a` and a split edge ([`Def::OffSplit`]).
 #[derive(Clone, Copy)]
-struct Seen {
+pub(super) struct Seen {
     face: usize,
     a: u32,
     ta: f64,
@@ -865,7 +866,7 @@ fn ray_room(mesh: &Mesh, face: usize, v: u32, offset: DVec3, normal: DVec3) -> f
 /// (its two points passed each other), the edge drops out and its
 /// neighbours' lines meet instead, until none does. `None` when nothing ran
 /// backwards; else the edges left and the points between them.
-fn close_run(
+pub(super) fn close_run(
     lines: &[(DVec3, DVec3)],
     raw: &[DVec3],
     normal: DVec3,
@@ -967,25 +968,26 @@ fn collapse_rounds(
             }
             for (id, at) in placed {
                 out.vertices[id as usize] = at;
-                if let Some(Def::Inside {
-                    v, a, b, ta, tb, ..
-                }) = defs.get_mut(&id)
-                {
-                    let (x, ea, eb) = (at - p(*v), p(*a) - p(*v), p(*b) - p(*v));
-                    let (aa, ab, bb) = (ea.dot(ea), ea.dot(eb), eb.dot(eb));
-                    let det = aa * bb - ab * ab;
-                    if det.abs() > 1e-12 * aa * bb {
-                        *ta = (x.dot(ea) * bb - x.dot(eb) * ab) / det;
-                        *tb = (x.dot(eb) * aa - x.dot(ea) * ab) / det;
-                    }
-                }
+                move_def(defs, id, at, mesh);
             }
         }
     }
     closed
 }
 
-fn newell(mesh: &Mesh, face: usize) -> DVec3 {
+/// Says in `defs` that corner point `id` now lies at `at`.
+pub(super) fn move_def(defs: &mut BTreeMap<u32, Def>, id: u32, at: DVec3, mesh: &Mesh) {
+    let p = |v: u32| mesh.vertices[v as usize];
+    if let Some(Def::Inside {
+        v, a, b, ta, tb, ..
+    }) = defs.get_mut(&id)
+        && let Some(shares) = in_frame(p(*a) - p(*v), p(*b) - p(*v), at - p(*v))
+    {
+        (*ta, *tb) = shares;
+    }
+}
+
+pub(super) fn newell(mesh: &Mesh, face: usize) -> DVec3 {
     crate::geometry::polygon_maths::cross_sum_indexed(&mesh.vertices, &mesh.faces[face].vertices)
         .normalize_or_zero()
 }
@@ -1400,13 +1402,19 @@ fn general_with(
         Vec::new()
     } else {
         let is_sel = |a: u32, b: u32| facts.is_sel(a, b);
-        collapse_rounds(
+        let closed = collapse_rounds(
             mesh,
             &is_sel,
             &build.inside,
             &mut build.out,
             &mut build.defs,
-        )
+        );
+        let points = NewPoints {
+            mesh,
+            inside: &build.inside,
+            on_edge: &build.on_edge,
+        };
+        close_folds(points, &is_sel, &mut build.out, &mut build.defs, closed)
     };
     sweep_coves(&facts, &mut build)?;
     arch_outlines(&facts, &mut build)?;

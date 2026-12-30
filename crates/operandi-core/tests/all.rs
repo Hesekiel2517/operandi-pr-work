@@ -384,6 +384,8 @@ mod edge_bevel_miter_ring;
 mod edge_bevel_normal_map;
 #[path = "edge_bevel_options.rs"]
 mod edge_bevel_options;
+#[path = "edge_bevel_packed_points.rs"]
+mod edge_bevel_packed_points;
 #[path = "edge_bevel_pleat.rs"]
 mod edge_bevel_pleat;
 #[path = "edge_bevel_roundness.rs"]
