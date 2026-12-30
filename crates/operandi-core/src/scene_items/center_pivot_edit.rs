@@ -57,9 +57,19 @@ impl Edit {
             Self::Bounds { subject, .. } => subject,
             Self::CenterToPivot if mode == Mode::Item => Mode::Center,
             Self::CenterToPivot => return Err("Switch to Item mode to use Center to Pivot".into()),
-            Self::Set { .. } if mode.is_item_selection() => mode,
-            Self::Set { .. } => return Err("Use Item, Center or Pivot mode".into()),
+            Self::Set { .. } if mode.edits_item_frame() => mode,
+            // In Vertices, Edges or Polygons mode too, the item (SET-08).
+            Self::Set { .. } => Mode::Item,
         };
+        if let Self::Set {
+            part,
+            local: true,
+            value,
+        } = self
+            && subject == Mode::Item
+        {
+            return write_channels(scene, &targets, part, value);
+        }
         if matches!(self, Self::Bounds { .. }) {
             targets.retain(|&id| {
                 scene
@@ -117,9 +127,9 @@ impl Edit {
                     (Part::Position, true) => translated(start, basis * value),
                     (Part::Position, false) => DMat4::from_translation(value),
                     (Part::Rotation, true) => start * DMat4::from_quat(rotation(value)),
-                    // Measured with ITS-22: X turns first. The angles are
-                    // stored in the pivot's own order.
-                    (Part::Rotation, false) if scene.selection.mode == Mode::Pivot => {
+                    // Measured with ITS-22 and SET-05: X turns first. The
+                    // angles are stored in the item's or pivot's own order.
+                    (Part::Rotation, false) if scene.selection.mode != Mode::Center => {
                         DMat4::from_quat(RotationOrder::Xyz.quat(value))
                     }
                     (Part::Rotation, false) => DMat4::from_quat(rotation(value)),
@@ -129,6 +139,24 @@ impl Edit {
         };
         Ok((part, destination))
     }
+}
+
+/// Local on items: the typed values are the position or rotation inside the
+/// parent, not an offset (SET-03). Angles go straight into the channels, in
+/// each item's own order (SET-05, ours).
+fn write_channels(scene: &mut Scene, targets: &[u64], part: Part, value: DVec3) -> Result<()> {
+    if !value.is_finite() {
+        return Err("The values must be finite".into());
+    }
+    super::center_pivot::validate_targets(scene, targets)?;
+    for &id in targets {
+        let transform = &mut scene.item_mut(id).ok_or("Missing item")?.transform;
+        match part {
+            Part::Position => transform.translation = value,
+            Part::Rotation => transform.rotation = value,
+        }
+    }
+    Ok(())
 }
 
 impl Editor {

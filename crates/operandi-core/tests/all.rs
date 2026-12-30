@@ -1522,6 +1522,8 @@ mod set_material_existing;
 mod set_position_basic;
 #[path = "set_position_clean_spec.rs"]
 mod set_position_clean_spec;
+#[path = "set_position_rotation.rs"]
+mod set_position_rotation;
 #[cfg(operandi_specs)]
 #[path = "set_tags_clean_spec.rs"]
 mod set_tags_clean_spec;

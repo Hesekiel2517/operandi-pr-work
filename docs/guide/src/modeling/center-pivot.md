@@ -45,7 +45,9 @@ the **Command History** and choose **Map Command to Key…**.
 
 ## Set or match a frame
 
-In **Setup > Set**, choose **Position…** or **Rotation…** and enter X, Y and Z. **Local** adds an offset in the current frame. **World** sets an absolute position or rotation. The selection mode chooses the frame to change.
+In **Setup > Set**, choose **Position…** or **Rotation…** and enter X, Y and Z. **World** is the position or rotation in the scene, whatever the item's parent does. **Local** is the value inside the parent, the same numbers **Properties** shows. A field you leave at 0 is set to 0. The window opens at 0 and keeps your last numbers while the same items stay selected. With several items selected, each one gets the values.
+
+In **Center** or **Pivot** mode the center or pivot changes instead, and **Local** adds an offset in its current frame.
 
 Use [Set to Work Plane](../interface/work-plane.md#put-an-item-on-the-plane) in **Center** or **Pivot** mode to match that frame to the plane. In **Items** mode, **Center to Pivot** gives a mesh its pivot's position and rotation while the geometry stays in place. The item then has no separate pivot, so the pivot's values and keys are removed.
 

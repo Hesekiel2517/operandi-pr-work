@@ -778,6 +778,7 @@ operandi_state! {
     last_set_part: Option<String>,
     selection_set: Option<selection_set_dialog::SelectionSetDialog>,
     set_position: Option<set_position_dialog::PositionDialog>,
+    frame_memory: transforms::center_pivot_ui::FrameMemory,
     element_state: Option<element_states_ui::ElementStateDialog>,
     actors_ui: Box<anim::actors_bar::ActorsUi>,
     /// The onion skins the 3D views show (anim/onion_view.rs).

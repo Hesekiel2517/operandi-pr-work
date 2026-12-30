@@ -29,9 +29,11 @@ pub(crate) fn register(commands: &mut Commands) {
         commands
             .answer(name, |app, _| {
                 CommandState::unless(
-                    (!app.editor.scene.selection.mode.is_item_selection()
-                        || app.editor.scene.active().is_none())
-                    .then_some("Select an item in Item, Center or Pivot mode"),
+                    app.editor
+                        .scene
+                        .active()
+                        .is_none()
+                        .then_some("Select an item first"),
                 )
             })
             .unwrap_or_else(|error| panic!("{error}"));
