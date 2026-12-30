@@ -12,37 +12,9 @@
 //! Under a falloff (FET-14, FET-50, FET-51) a point goes only its own share of
 //! the way, and an edge the average of its two ends' shares ([`FalloffShare`]).
 
+use crate::weight_map_values::{FalloffShare, weight_over};
 use crate::{Mesh, MeshCrease, Result};
 use std::collections::BTreeSet;
-
-/// Each point's share of a new weight under the falloff; the whole of it
-/// without one.
-#[derive(Clone, Copy)]
-pub(crate) struct FalloffShare<'a>(pub Option<&'a [f64]>);
-
-impl FalloffShare<'_> {
-    pub(crate) fn point(self, v: u32) -> f64 {
-        self.0
-            .map_or(1., |w| w.get(v as usize).copied().unwrap_or(1.))
-    }
-
-    fn edge(self, (a, b): (u32, u32)) -> f64 {
-        self.0.map_or(1., |_| (self.point(a) + self.point(b)) / 2.)
-    }
-}
-
-/// `old` with `share` of `value` added (`additive`), or `share` of the way to
-/// `value`. The reference lifts a half-weighted edge more than a whole one
-/// with Additive on; ours treats edges as points (FET-51).
-pub(crate) fn weight_over(old: f64, value: f64, additive: bool, share: f64) -> f64 {
-    if additive {
-        old + share * value
-    } else if share == 1. {
-        value
-    } else {
-        old + share * (value - old)
-    }
-}
 
 /// Set (or with `additive`, add to) the weight of the selected edges of
 /// `mesh`.

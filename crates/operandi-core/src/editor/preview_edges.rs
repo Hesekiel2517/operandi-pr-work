@@ -178,7 +178,7 @@ impl Editor {
     pub(super) fn preview_edge_crease(&self, scene: &mut Scene, p: &Parameters) -> Result<()> {
         let item = scene.active().ok_or("Select a mesh for Edge Weight")?;
         let weights = self.falloff_weights(scene, item.id)?;
-        let share = crate::edge_crease::FalloffShare(weights.as_deref());
+        let share = crate::weight_map_values::FalloffShare(weights.as_deref());
         if let Some(name) = self.weight_tool_map() {
             let chosen = scene.selection.points(&item.mesh);
             let mut mesh = (*item.mesh).clone();
