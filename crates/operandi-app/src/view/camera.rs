@@ -1102,7 +1102,41 @@ pub struct Projector {
     lens: f64,
     r: Rect,
 }
+/// `Projector::project` for points of an item placed by a matrix, as numbers
+/// a shader works with.
+pub struct PlacedProjector {
+    /// What a point (x, y, z, 1) is dotted with for its distance from the eye
+    /// along the view's right, up and forward.
+    pub rows: [glam::DVec4; 3],
+    /// Pixels a metre covers, at depth 1 in perspective.
+    pub scale: f64,
+    pub perspective: bool,
+    /// The least depth drawn.
+    pub nearest: f64,
+}
 impl Projector {
+    /// This projection for points placed by `matrix`.
+    pub fn placed(&self, matrix: glam::DMat4) -> PlacedProjector {
+        let row = |axis: DVec3| {
+            let turned = matrix.transpose() * axis.extend(0.);
+            turned.truncate().extend(turned.w - axis.dot(self.eye))
+        };
+        let scale = self.r.height() as f64 * self.lens;
+        PlacedProjector {
+            rows: [self.right, self.up, self.forward].map(row),
+            scale: if self.perspective {
+                scale
+            } else {
+                scale / self.distance
+            },
+            perspective: self.perspective,
+            nearest: if self.perspective {
+                self.near
+            } else {
+                -self.ortho_offset
+            },
+        }
+    }
     /// The viewport rectangle this projects into.
     pub fn rect(&self) -> Rect {
         self.r

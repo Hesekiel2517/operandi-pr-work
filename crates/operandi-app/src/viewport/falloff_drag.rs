@@ -1,8 +1,19 @@
 //! Selection falloff right-drags (Steps and radius) and the falloff drawn on
 //! screen: its handles, shape and per-point weights (drawn as surface
 //! shading, FS-01).
-use super::falloff_weights::{FALLOFF_DOT_POINTS, FalloffWeights, shows};
+use super::falloff_marks_gpu::{Marks, MarksPaint};
+use super::falloff_weights::{FALLOFF_PAINTED_POINTS, FalloffWeights, shows};
 use super::*;
+
+/// Show Edge's line width, and a dot's radius at no weight and what full
+/// weight adds, in points.
+pub(super) const LINE_WIDTH: f32 = 1.5;
+pub(super) const DOT_RADIUS: [f32; 2] = [2., 2.];
+/// How strongly a mark shows at the falloff's edge.
+pub(super) const FAINTEST: f32 = 0.25;
+/// From this many the graphics card draws the marks. Fewer are painted as
+/// shapes, which costs nothing worth saving.
+const MARKS_ON_CARD: usize = 1_000;
 
 impl Operandi {
     /// Falloff handles in world space: Linear Start (0) and End (1); Radial
@@ -77,6 +88,7 @@ impl Operandi {
     /// dots (`falloff_dots`).
     pub(super) fn draw_falloff(&self, painter: &egui::Painter, r: Rect) {
         let Some(first) = self.shown_falloff() else {
+            self.falloff_marks_memo.release(self.viewport_gpu.as_ref());
             return;
         };
         self.draw_falloff_weights(painter, r, first);
@@ -87,40 +99,98 @@ impl Operandi {
     }
 
     /// The weights surface shading can't show: Show Edge's lines and the
-    /// points' dots (FS-02). `falloff_notes` says so when a mesh has too
-    /// many of them.
+    /// points' dots (FS-02).
     fn draw_falloff_weights(&self, painter: &egui::Painter, r: Rect, field: Falloff) {
         let (show_vertex, show_edge) = shows(field);
         let Some(shown) = self.falloff_weights() else {
             return;
         };
+        if show_edge {
+            self.draw_falloff_marks(painter, r, &shown, Marks::Edges);
+        }
+        if show_vertex {
+            self.draw_falloff_marks(painter, r, &shown, self.falloff_dots(&shown));
+        }
+    }
+
+    /// `marks` in the falloff's colours: by the graphics card when there are
+    /// many, else as shapes.
+    fn draw_falloff_marks(
+        &self,
+        painter: &egui::Painter,
+        r: Rect,
+        shown: &FalloffWeights,
+        marks: Marks,
+    ) {
         let Some(item) = self.editor.scene.item(shown.item) else {
             return;
         };
+        let count = match marks {
+            Marks::Points(points) => points.len(),
+            Marks::EveryPoint | Marks::Edges => item.mesh.vertices.len(),
+        };
+        let card = (count >= MARKS_ON_CARD).then(|| self.marks_paint(r, item, shown, marks));
+        if let Some(paint) = card.flatten() {
+            painter.add(egui_wgpu::Callback::new_paint_callback(r, paint));
+        } else if count <= FALLOFF_PAINTED_POINTS {
+            self.paint_falloff_marks(painter, r, item, shown, marks);
+        }
+    }
+
+    /// `draw_falloff_marks` for the graphics card; `None` without one.
+    pub(super) fn marks_paint(
+        &self,
+        r: Rect,
+        item: &operandi_core::Item,
+        shown: &FalloffWeights,
+        marks: Marks,
+    ) -> Option<MarksPaint> {
+        let format = self.viewport_gpu.as_ref()?.state.target_format;
+        Some(MarksPaint {
+            view: (self.drawing_view, marks == Marks::Edges),
+            projector: self.camera.projector(r),
+            world: self.editor.scene.world_matrix(item.id).ok()?,
+            format,
+            lists: (self.falloff_marks_memo).lists(item.mesh.shared(), &shown.weights, marks),
+        })
+    }
+
+    /// `draw_falloff_marks` as shapes, one by one.
+    pub(super) fn paint_falloff_marks(
+        &self,
+        painter: &egui::Painter,
+        r: Rect,
+        item: &operandi_core::Item,
+        shown: &FalloffWeights,
+        marks: Marks,
+    ) {
         let project = |v: u32| {
             let p = item.mesh.vertices.get(v as usize)?;
             let p = self.editor.scene.world_point(item.id, *p);
             self.camera.project(p, r).map(|(q, _)| q)
         };
         let at = |v: u32| shown.weights.get(v as usize).copied().unwrap_or(0.);
-        let colour = |w: f32| palette::falloff_weight(w).gamma_multiply(0.25 + 0.75 * w);
-        if show_edge && item.mesh.vertices.len() <= FALLOFF_DOT_POINTS {
-            for (a, b) in item.mesh.edges() {
-                let w = at(a).min(at(b));
-                if w > 0.
-                    && let (Some(qa), Some(qb)) = (project(a), project(b))
-                {
-                    painter.line_segment([qa, qb], Stroke::new(1.5_f32, colour(w)));
-                }
+        let colour =
+            |w: f32| palette::falloff_weight(w).gamma_multiply(FAINTEST + (1. - FAINTEST) * w);
+        let dot = |v: u32| {
+            let w = at(v);
+            if w > 0.
+                && let Some(q) = project(v)
+            {
+                painter.circle_filled(q, DOT_RADIUS[0] + DOT_RADIUS[1] * w, colour(w));
             }
-        }
-        if show_vertex {
-            for v in self.falloff_dots(&shown) {
-                let w = at(v);
-                if w > 0.
-                    && let Some(q) = project(v)
-                {
-                    painter.circle_filled(q, 2. + 2. * w, colour(w));
+        };
+        match marks {
+            Marks::EveryPoint => (0..item.mesh.vertices.len() as u32).for_each(dot),
+            Marks::Points(points) => points.iter().copied().for_each(dot),
+            Marks::Edges => {
+                for (a, b) in item.mesh.edges() {
+                    let w = at(a).min(at(b));
+                    if w > 0.
+                        && let (Some(qa), Some(qb)) = (project(a), project(b))
+                    {
+                        painter.line_segment([qa, qb], Stroke::new(LINE_WIDTH, colour(w)));
+                    }
                 }
             }
         }
@@ -131,19 +201,12 @@ impl Operandi {
     /// wireframe (no fill to shade), else points on no polygon (curves,
     /// loose points). Tester feedback via Jason, 2026-12-14: shading reads
     /// best on filled views, dots are still needed where nothing is filled.
-    pub(crate) fn falloff_dots(&self, shown: &FalloffWeights) -> Vec<u32> {
-        if !self.view_is_unfilled() {
-            let few = shown.loose.len() <= FALLOFF_DOT_POINTS;
-            return if few {
-                shown.loose.to_vec()
-            } else {
-                Vec::new()
-            };
+    pub(crate) fn falloff_dots<'a>(&self, shown: &'a FalloffWeights) -> Marks<'a> {
+        if self.view_is_unfilled() {
+            Marks::EveryPoint
+        } else {
+            Marks::Points(&shown.loose)
         }
-        if shown.weights.len() > FALLOFF_DOT_POINTS {
-            return Vec::new();
-        }
-        (0..shown.weights.len() as u32).collect()
     }
 
     /// FS-01: the falloff's weights as the views' surface shading, the
