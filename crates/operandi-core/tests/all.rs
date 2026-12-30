@@ -654,6 +654,8 @@ mod kit_hydra;
 mod kit_item_kinds;
 #[path = "kit_live.rs"]
 mod kit_live;
+#[path = "kit_live_commands.rs"]
+mod kit_live_commands;
 #[path = "kit_material_nodes.rs"]
 mod kit_material_nodes;
 #[path = "kit_materials.rs"]

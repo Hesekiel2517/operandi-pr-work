@@ -26,6 +26,8 @@ pub(crate) mod pass_list_ui;
 #[cfg(test)]
 pub(crate) mod pass_list_ui_tests;
 pub(crate) mod post_effects_ui;
+#[cfg(all(test, unix, feature = "python"))]
+mod preview_by_command_tests;
 pub(crate) mod render_by_command;
 #[cfg(all(test, feature = "python"))]
 pub(crate) mod render_by_command_tests;

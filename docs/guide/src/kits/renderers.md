@@ -63,6 +63,7 @@ A table's plain fields come before its sub-tables (a TOML rule):
 | `live` | `false` | The helper runs [live sessions](#live-sessions): the Preview window draws with this renderer instead of Cycles, and the 3D view's Display menu lists it beside Storm. Every renderer a `discover` helper lists shares it. |
 | `ignores` | `[]` | Rows of the Render item your renderer doesn't use, which then grey out with "Not used by MoonRay". Only `"samples"` (**Maximum Quality**) for now, for a renderer with a sample setting of its own. The Render window then counts no samples either. |
 | `command` | | The kit's command that renders, instead of a helper. See [Render with a command](#render-with-a-command). |
+| `live_command` | | The kit's command that draws the Preview window live. Needs `command`. See [Draw live with a command](#draw-live-with-a-command). |
 | `[[renderer.setting]]` | | The renderer's own [settings](#renderer-settings), one table each. A list from a `discover` helper replaces them. |
 | `[[renderer.button]]` | | [Buttons](#add-buttons) among the settings, one table each. A list from a `discover` helper replaces them. |
 | `helper` | required without `command` | The helper per platform, with the same keys and path rules as an importer's (`any` for a script with a `#!` line). |
@@ -635,8 +636,77 @@ def draw(job, scene):
 | `snapshot` | `"ors"` writes the render snapshot for each frame. `"none"` skips that work when you read the scene with `job.scene_snapshot()`. |
 | `[[renderer.setting]]` | One table per setting, with the fields in [Renderer settings](#renderer-settings) and [Lay out the settings](#lay-out-the-settings). A helper's kit may declare them here too. |
 | `timeout_seconds`, `cancel_grace_seconds` | As for a helper. After either, Operandi goes on without your picture and `cancelled` turns true. |
+| `live_command` | Another command, which [draws the Preview window live](#draw-live-with-a-command). |
 | `discover`, `live` | Need a helper. |
 | Where it works | In the Operandi app only: without a window, Render refuses. |
+
+### Draw live with a command
+
+With a second command the Preview window draws with your renderer too,
+instead of Cycles. It follows the camera, edits and the renderer's settings
+for as long as it is open.
+
+```toml
+[[python.command]]
+name = "drawLive"
+label = "Draw Live"
+args = ["session"]
+
+[[renderer]]
+name = "dots"
+label = "Dots"
+command = "renderFrame"
+live_command = "drawLive"
+snapshot = "none"
+```
+
+Operandi runs it once per open Preview. It starts a thread and returns, as
+`renderFrame` does, and the thread draws until the session ends:
+
+```python
+def drawLive(session):
+    live = operandi.live_session(session)
+    threading.Thread(target=follow, args=(live,), daemon=True).start()
+
+
+def follow(live):
+    try:
+        scene = None
+        while not live.ended:
+            orders = live.orders(wait=0.25)
+            if any(o["cmd"] == "scene" for o in orders):
+                scene = live.scene_snapshot(geometry="all")
+            if orders and scene and live.view and not live.paused:
+                w, h, rgba = draw(scene, live.view, live.settings)
+                live.show(w, h, rgba, finished=True)
+    except Exception as e:
+        live.fail(str(e))
+```
+
+`orders()` gives what Operandi said since the last call. They are the
+[live session](#live-sessions) messages: `scene`, `view`, `pause`, `resume`
+and `quit`, and `update` too if you read render snapshots. Only the newest
+`view` and `scene` matter, so skip the ones that queued up while you drew.
+
+| On `operandi.live_session(folder)` | |
+|---|---|
+| `orders(wait)` | The new messages, as dicts. Waits up to that many seconds for one. |
+| `view`, `scene`, `paused` | The newest `view` message, the number of the newest scene, and whether the person paused the Preview. |
+| `settings` | Every setting you declared, by key. A change comes with a new `scene`. |
+| `scene_snapshot()` | Takes what [`operandi.scene_snapshot()`](scene-data.md) takes and reads the newest scene, with the Preview's filters applied. Needs `snapshot = "none"`. This one works in your thread as well: it waits for Operandi's turn. |
+| `show(width, height, rgba, depth, finished)` | Shows a picture held in memory: 8-bit sRGB, premultiplied, top row first. `depth` is optional: one 32-bit float per pixel, meters along the view. |
+| `show_file(name, finished)` | Shows a picture your renderer saved in `folder`: an EXR (linear) or an 8-bit PNG. Follow the rules for a helper's [`partial:`](#helper-protocol-2) files. Add `view` and `scene` numbers if newer ones came while it rendered. |
+| `status(text)`, `note(text)` | What it is doing, and something it can't draw. |
+| `applied(number)` | With `snapshot = "ors"`: you have read that message's `snapshot` folder, so Operandi can delete it. |
+| `ended` | True once the Preview closes or starts afresh. Stop your renderer. |
+| `done()`, `fail(why)` | You stopped drawing. The Preview shows why. |
+
+- Use a session from one thread of yours.
+- Say `finished=True` on the last picture of a view. The Preview's clock
+  stops, and it stops asking for more.
+- A picture may be smaller than the view asks for. A quarter-size first one
+  makes turning the view feel quick.
+- Turning the kit off ends its sessions.
 
 ### Bring over settings kept elsewhere
 
@@ -651,7 +721,8 @@ operandi.run("operandi.render.rendererSetting",
 
 The example is
 [`examples/kits/dot_render`](https://github.com/operandi3d/operandi/tree/main/examples/kits/dot_render):
-it draws every point of the scene as a dot, with nothing but Python.
+it draws every point of the scene as a dot, live and with F9, with nothing
+but Python.
 
 ## What the user sees
 
@@ -677,7 +748,8 @@ A helper that sends neither shows the picture when the frame ends.
 
 **The Preview** draws with the kit's renderer when it declares
 `live = true`, through a live session (see
-[Storm in the Preview](../rendering/hydra.md#storm-in-the-preview)).
+[Storm in the Preview](../rendering/hydra.md#storm-in-the-preview)), or a
+[`live_command`](#draw-live-with-a-command).
 Otherwise it keeps using Cycles and says "Preview uses Cycles; MoonRay
 previews come in a later update."
 

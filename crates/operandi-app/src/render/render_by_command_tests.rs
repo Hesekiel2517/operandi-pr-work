@@ -220,7 +220,12 @@ fn a_kit_that_isnt_running_refuses_the_frame() {
     let a = app("bycmd-gone", &example());
     let folder = temp("bycmd-gone-job");
     let why = a
-        .run_kit_render("nobody", "renderFrame", folder.to_str().unwrap())
+        .run_kit_render(
+            "nobody",
+            "renderFrame",
+            folder.to_str().unwrap(),
+            operandi_python::kit_jobs::render_job,
+        )
         .unwrap_err();
     assert!(why.contains("isn't running"), "{why}");
     kit_render_job::fail(&folder, &why);

@@ -51,7 +51,12 @@ const RESTART_GAP: f32 = 8.;
 /// The kit renderer `id` when it can draw a view here: its kit is on, its
 /// helper runs on this computer and runs live sessions (`live = true`).
 pub(crate) fn live_renderer(id: &str) -> Option<KitRenderer> {
-    kit_render::renderer(id).filter(|r| r.runnable() && r.live)
+    kit_render::renderer(id).filter(draws_views)
+}
+
+/// A kit's `live_command` draws the Preview window only, so far.
+fn draws_views(r: &KitRenderer) -> bool {
+    r.runnable() && r.live && r.live_command.is_none()
 }
 
 /// Every kit renderer that can draw a view here, for the Display menu:
@@ -62,7 +67,7 @@ pub(crate) fn live_renderer(id: &str) -> Option<KitRenderer> {
 pub(crate) fn live_renderers() -> Vec<KitRenderer> {
     let mut all: Vec<KitRenderer> = kit_render::kit_renderers()
         .into_iter()
-        .filter(|r| r.runnable() && r.live)
+        .filter(draws_views)
         .collect();
     all.sort_by_cached_key(|r| (r.id != RENDERER, short_label(r).to_lowercase()));
     all

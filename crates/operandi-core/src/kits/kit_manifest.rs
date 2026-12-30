@@ -920,6 +920,10 @@ pub struct RendererDecl {
     /// of a helper program (`kit_render_job`).
     #[serde(default)]
     pub command: Option<String>,
+    /// Another of them, which draws the Preview window live, in place of a
+    /// helper with `live = true` (`kit_live_command`).
+    #[serde(default)]
+    pub live_command: Option<String>,
     /// Its settings (`[[renderer.setting]]`), with the fields a helper's
     /// `list` gives them. What a `discover` helper lists wins.
     #[serde(default, rename = "setting")]
@@ -951,6 +955,8 @@ fn default_cancel_grace() -> u64 {
 
 /// What a renderer's command gets its frame in.
 const RENDER_JOB_ARG: &str = "job";
+/// What a renderer's live command gets its session in.
+const LIVE_SESSION_ARG: &str = "session";
 
 /// Longest a renderer may ask for per frame: 7 days.
 const MAX_RENDER_TIMEOUT: u64 = 7 * MAX_TIMEOUT;
@@ -996,6 +1002,9 @@ impl RendererDecl {
     /// Either a helper program or a command of the kit renders its frames.
     fn check_program(&self, who: &str) -> Result<()> {
         if self.command.is_none() {
+            if self.live_command.is_some() {
+                return Err(format!("{who}: live_command needs a command too"));
+            }
             if self.helper.is_empty() {
                 return Err(format!("{who} names no helper and no command"));
             }
@@ -1006,7 +1015,7 @@ impl RendererDecl {
         }
         if self.discover || self.live {
             return Err(format!(
-                "{who}: discover and live need a helper, not a command"
+                "{who}: discover and live need a helper, not a command (a command draws live with live_command)"
             ));
         }
         Ok(())
@@ -1693,17 +1702,22 @@ impl KitManifest {
                 }
                 self.check_line(&b.command, &what)?;
             }
-            if let Some(name) = &r.command {
+            let runs = [
+                ("command", &r.command, RENDER_JOB_ARG),
+                ("live_command", &r.live_command, LIVE_SESSION_ARG),
+            ];
+            for (field, name, arg) in runs {
+                let Some(name) = name else { continue };
                 let who = format!("Renderer \"{}\"", r.name);
                 let commands = self.python.as_ref().map_or(&[][..], |p| &p.commands[..]);
                 let command = commands.iter().find(|c| c.name == *name).ok_or_else(|| {
                     format!(
-                        "{who}: command \"{name}\" must be one of this kit's [[python.command]]s"
+                        "{who}: {field} \"{name}\" must be one of this kit's [[python.command]]s"
                     )
                 })?;
-                if !command.args.iter().any(|a| a == RENDER_JOB_ARG) {
+                if !command.args.iter().any(|a| a == arg) {
                     return Err(format!(
-                        "{who}: command \"{name}\" needs \"{RENDER_JOB_ARG}\" in its args"
+                        "{who}: {field} \"{name}\" needs \"{arg}\" in its args"
                     ));
                 }
             }
