@@ -22,7 +22,7 @@ Bend++ is a trial. It sits beside [Bend](bend.md), which works as before.
 6. Or drag anywhere away from the handles: the left button bends, the middle one steps through the rings (left or right) or adds and removes them (up or down), and the right one twists (left or right) or sizes (up or down) the current ring. The mouse icons beside the values in Tool Properties show this.
 7. Press **Q**, or click **Drop Tool**, to keep the change and close the tool. **Cancel** takes it back.
 
-The current ring shows its arrow and green square. Point at another ring to see and use its own.
+The current ring shows its arrow and green square. Point at another ring to see and use its own; they stay up while the pointer is in or near that ring.
 
 Hold **Ctrl** on the ball or a ring to turn in steps of **Rotation Snap Angle**, and on a green square to size in steps of 5 %.
 

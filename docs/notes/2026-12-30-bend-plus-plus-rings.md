@@ -7,11 +7,14 @@
 ## Build log
 
 - Bend++ rings (Jason, 2026-12-30), on top of the pilot (#2958).
-  `deformers/bend_rings.rs`: rings and the blend between them (a monotone
-  cubic, so it never goes past a ring's value); `BendBoxOptions::placer`
-  shapes first, then bends. Past the start nothing changes (Limited mode). The app half of `deform_box_view.rs` that was
-  Bend++'s own is now `bend_box_view.rs`. Middle and right drags are in
-  `factory-hauls.toml`. Rings and their values start fresh each time, Blend
-  is remembered. A ring's Bend is a
-  share of Strength (`bend_curve.rs`; with all at 100 % the exact circle is
-  still used). Tests: `bend_rings`, `bend_box`, `bend_box_tests`.
+  `deformers/bend_rings.rs`: rings and the blend between them (a
+  monotone cubic, so it never goes past a ring's value);
+  `BendBoxOptions::placer` shapes first, then bends. Past the start
+  nothing changes (Limited mode). The app half of `deform_box_view.rs`
+  that was Bend++'s own is now `bend_box_view.rs`. Middle and right
+  drags are in `factory-hauls.toml`. Rings and their values start fresh
+  each time, Blend is remembered. A ring's Bend is a share of Strength
+  (`bend_curve.rs`; with all at 100 % the exact circle is still used).
+  Tests: `bend_rings`, `bend_box`, `bend_box_tests`. A ring's handles
+  show on the current ring and the one last pointed at, kept while the
+  pointer is in or near it (`ring_pointed_at`).
