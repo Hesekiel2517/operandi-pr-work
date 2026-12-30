@@ -105,16 +105,30 @@ fn falloff_weights_are_kept_until_something_changes() {
     assert!(a.falloff_weights_memo.0.borrow().is_none(), "holds a mesh");
 }
 
-/// A big mesh's shading waits for the end of a drag that changes the
-/// falloff; a small one's follows it.
+/// A drag that changes the falloff shades the mesh as it goes, big or
+/// small; only a falloff worked out by walking a big mesh waits for the end.
 #[test]
-fn a_big_meshes_shading_catches_up_when_the_drag_ends() {
-    for (side, live) in [(20, true), (320, false)] {
+fn shading_follows_a_falloffs_drag() {
+    let soft = |radius: f64| {
+        Falloff::SoftSelection(operandi_core::SoftSelectionFalloff {
+            radius,
+            ..Default::default()
+        })
+    };
+    for (side, from, to, live) in [
+        (20, linear(0.5), linear(0.2), true),
+        (320, linear(0.5), linear(0.2), true),
+        (20, soft(0.1), soft(0.3), true),
+        (320, soft(0.1), soft(0.3), false),
+    ] {
         let mut a = app(side);
-        assert_eq!((side + 1).pow(2) as usize <= FALLOFF_LIVE_POINTS, live);
+        a.editor.scene.selection.faces = vec![0].into();
+        if from != linear(0.5) {
+            a.run(Command::SpatialFalloff(Some(from)));
+        }
         let before = tint(&a);
         a.editor.begin_falloff_edit();
-        a.editor.spatial_falloff = Some(linear(0.2));
+        a.editor.spatial_falloff = Some(to);
         assert_eq!(tint(&a) != before, live, "during the drag");
         a.editor.finish_falloff_edit();
         assert!(tint(&a) != before, "after the drag");
@@ -136,11 +150,13 @@ fn a_view_says_what_it_leaves_out() {
     a.show_falloffs = true;
     a.display.set_style(Style::Shaded, false);
     a.editor.scene.active_mut().unwrap().mesh = Mesh {
-        vertices: vec![DVec3::ZERO; FALLOFF_TINT_POINTS + 1],
+        vertices: vec![DVec3::ZERO; 600_000],
         ..Default::default()
     }
     .into();
-    assert!(a.falloff_tint().is_none());
-    let notes = a.falloff_notes();
-    assert!(notes[0].contains("over 500,000 points"), "{notes:?}");
+    assert!(
+        a.falloff_tint().is_some(),
+        "500,000 points was once the most"
+    );
+    assert!(a.falloff_notes().is_empty());
 }

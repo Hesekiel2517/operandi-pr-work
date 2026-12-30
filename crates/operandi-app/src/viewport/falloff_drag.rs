@@ -131,7 +131,11 @@ impl Operandi {
     pub(crate) fn falloff_dots(&self, shown: &FalloffWeights) -> Vec<u32> {
         if !self.view_is_unfilled() {
             let few = shown.loose.len() <= FALLOFF_DOT_POINTS;
-            return if few { shown.loose.clone() } else { Vec::new() };
+            return if few {
+                shown.loose.to_vec()
+            } else {
+                Vec::new()
+            };
         }
         if shown.weights.len() > FALLOFF_DOT_POINTS {
             return Vec::new();
