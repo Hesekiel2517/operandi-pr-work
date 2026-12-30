@@ -213,7 +213,7 @@ fn a_point_in_a_dent_stays() {
 
 fn face(vertices: Vec<u32>) -> Face {
     Face {
-        vertices: vertices.into(),
+        vertices,
         uv: None,
         material: Default::default(),
         smooth: false,
