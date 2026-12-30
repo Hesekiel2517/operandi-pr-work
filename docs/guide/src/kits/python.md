@@ -191,6 +191,30 @@ The person sees these when they turn the kit on.
 Operandi doesn't stop a kit's Python from doing more than it declares.
 The list is your promise to the person, so keep it complete.
 
+## Load pictures and image sequences
+
+Loading a picture returns the image's id and name. Use either one to change
+it later:
+
+```python
+image = operandi.run("operandi.clip.addSequence", filename="/video/frame_0000.png")
+# {"id": 8, "name": "frame_[####]"}
+operandi.shader_layer_add("image_map", material="Screen",
+                          image=image["id"], effect="Diffuse Color")
+operandi.run("operandi.clip.sequence", image=image["id"], speed=0.4, end="hold")
+```
+
+- `clip.addStill` loads a single picture and returns the same.
+- Every command that takes an image accepts its **name**, its **file path**
+  or its **id**, in that order: an image named `9` wins over the image with
+  id 9. A number is never a place in the list.
+- The path of any file in a loaded sequence means the sequence. To put one
+  still frame on a layer, load it with `clip.addStill` first.
+- `operandi.query("image.list")["images"]` lists the scene's images: `id`,
+  `name`, `path`, `width`, `height` and `sequence` (`True` or `False`).
+- An image command that can't do what you asked raises `CommandError`. With
+  `check=False` it returns `False` instead.
+
 ## What Python can reach
 
 - A mesh with all its maps: [Whole meshes](mesh-packet.md).

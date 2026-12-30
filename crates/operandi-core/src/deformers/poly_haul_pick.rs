@@ -14,8 +14,9 @@
 //! * Slide: an edge slides on its neighbours' lines, no further than their
 //!   far points, and nothing is merged there. The reference moved it only
 //!   one way; why isn't known, so it goes both ways here (Q-PH-1932B).
+use super::poly_haul_falloff::is_still;
 use super::poly_haul_modes::{HaulAmount, HaulOutcome, HaulTarget, PolyHaulMode, keep};
-use crate::{ExtrudeMode, ExtrudeUvs, Mesh, Result};
+use crate::{Mesh, Result};
 use glam::DVec3;
 use std::collections::BTreeSet;
 
@@ -30,6 +31,7 @@ pub(super) fn picked_geometry(
     mode: PolyHaulMode,
     target: HaulTarget,
     amount: HaulAmount,
+    weights: Option<&[f64]>,
 ) -> Option<Result<HaulOutcome>> {
     use PolyHaulMode as M;
     if let Err(error) = check(source, target) {
@@ -40,14 +42,16 @@ pub(super) fn picked_geometry(
         (M::Bevel, target) if target != HaulTarget::None && amount.inset <= 0. => {
             Ok(keep(source.clone()))
         }
-        (M::Offset, HaulTarget::Polygon(f)) => offset(source, selected, f, amount.offset),
+        (M::Offset, HaulTarget::Polygon(f)) => offset(source, selected, f, amount.offset, weights),
         (M::Extrude, HaulTarget::Polygon(f)) => {
-            extrude(source, f, amount.offset).map(|(mesh, _)| hauled(source, selected, f, mesh))
+            extrude(source, f, amount.offset, weights).map(|mesh| hauled(source, selected, f, mesh))
         }
         (M::Bevel, HaulTarget::Polygon(f)) => {
-            crate::inset_geometry(source, &[f], amount.inset).map(|r| keep(r.mesh))
+            super::poly_haul_falloff::inset(source, f, amount.inset, weights).map(keep)
         }
-        (M::Bevel, HaulTarget::Point { point, .. }) => bevel_point(source, point, amount.inset),
+        (M::Bevel, HaulTarget::Point { point, .. }) => {
+            bevel_point(source, point, amount.inset, weights)
+        }
         (M::Scale, HaulTarget::Polygon(f)) => super::poly_haul_modes::poly_haul_mode_geometry(
             source,
             &[f],
@@ -128,29 +132,25 @@ fn normal(source: &Mesh, f: u32) -> Result<DVec3> {
         .ok_or_else(|| "Poly Haul: that polygon has no area".into())
 }
 
-/// `f` moved along its normal with a wall on every side, and its new slot.
-fn extrude(source: &Mesh, f: u32, distance: f64) -> Result<(Mesh, u32)> {
+/// `f` moved along its normal with a wall on every side.
+fn extrude(source: &Mesh, f: u32, distance: f64, weights: Option<&[f64]>) -> Result<Mesh> {
     if !distance.is_finite() {
         return Err("Poly Haul Offset must be finite".into());
     }
     if distance == 0. {
-        return Ok((source.clone(), f));
+        return Ok(source.clone());
     }
-    let r = crate::extrude_geometry(
-        source,
-        &[f],
-        normal(source, f)? * distance,
-        1,
-        ExtrudeMode::Auto,
-        ExtrudeUvs::default(),
-        None,
-        None,
-    )?;
-    let cap = r.caps.first().copied().unwrap_or(f);
-    Ok((r.mesh, cap))
+    let offset = normal(source, f)? * distance;
+    super::poly_haul_falloff::extruded(source, &[f], offset, weights).map(|r| r.mesh)
 }
 
-fn offset(source: &Mesh, selected: &[u32], f: u32, distance: f64) -> Result<HaulOutcome> {
+fn offset(
+    source: &Mesh,
+    selected: &[u32],
+    f: u32,
+    distance: f64,
+    weights: Option<&[f64]>,
+) -> Result<HaulOutcome> {
     let up = normal(source, f)?;
     // The sides that stretch, and whether every side has a neighbour.
     let ring = &source.faces[f as usize].vertices;
@@ -172,13 +172,15 @@ fn offset(source: &Mesh, selected: &[u32], f: u32, distance: f64) -> Result<Haul
     // and pushing in one with both kinds of side (Q-PH-1932A).
     let mixed = !stretch.is_empty() && stretch.len() < ring.len();
     if !surrounded || stretch.len() == ring.len() || (mixed && distance < 0.) {
-        let mesh = crate::poly_haul_geometry(source, &[f], distance)?;
+        let mesh = crate::poly_haul::poly_haul_weighted(source, &[f], distance, weights)?;
         return Ok(HaulOutcome {
             faces: selected.contains(&f).then(Vec::new),
             ..keep(mesh)
         });
     }
-    let (mut mesh, _) = extrude(source, f, distance)?;
+    let mut mesh = extrude(source, f, distance, weights)?;
+    // A side the falloff doesn't reach got no wall to join to its neighbour.
+    stretch.retain(|&(a, b)| !(is_still(weights, a) && is_still(weights, b)));
     if distance != 0. && !stretch.is_empty() {
         // A wall in line with its neighbour is that neighbour, stretched.
         mesh = crate::edge_delete_geometry(&mesh, &stretch)?;
@@ -193,8 +195,18 @@ fn has_edge(ring: &[u32], a: u32, b: u32) -> bool {
     })
 }
 
-fn bevel_point(source: &Mesh, point: u32, inset: f64) -> Result<HaulOutcome> {
-    let (mesh, points) = crate::vertex_bevel_geometry(source, &[point], inset)?;
+/// The point's own weight scales the whole bevel; none leaves it (FET-61).
+fn bevel_point(
+    source: &Mesh,
+    point: u32,
+    inset: f64,
+    weights: Option<&[f64]>,
+) -> Result<HaulOutcome> {
+    if is_still(weights, point) {
+        return Ok(keep(source.clone()));
+    }
+    let (mesh, points) =
+        crate::vertex_commands::vertex_bevel_geometry_weighted(source, &[point], inset, weights)?;
     Ok(HaulOutcome {
         points: Some(points),
         ..keep(mesh)

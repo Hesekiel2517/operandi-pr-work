@@ -442,6 +442,16 @@
       "label": "Convert to Mesh",
       "icon": "instance-to-mesh",
       "tooltip": "Convert to Mesh{binding} · the selected instances become independent meshes, looking the same"
+    },
+    {
+      "command": "item.propagate",
+      "label": "Propagate Item",
+      "tooltip": "Propagate Item{binding} · an instance of the mesh you picked last at every other selected item, in its place and turn"
+    },
+    {
+      "command": "item.replaceWithInstance",
+      "label": "Replace with Instance",
+      "tooltip": "Replace with Instance{binding} · the other selected items become instances of the mesh you picked last, keeping their names, places and children"
     }
   ]
 }

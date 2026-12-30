@@ -65,6 +65,8 @@ pub(crate) mod python_ui;
 pub(crate) mod python_ui_tests;
 #[cfg(feature = "qa")]
 pub(crate) mod qa;
+#[cfg(test)]
+mod refusal_tests;
 pub(crate) mod script_ask;
 #[cfg(all(test, feature = "python"))]
 mod script_ask_tests;

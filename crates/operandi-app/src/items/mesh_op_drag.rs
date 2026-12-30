@@ -24,6 +24,7 @@ use operandi_core::animation::ChannelKey;
 use operandi_core::haul::{self, Button, Slot};
 use operandi_core::mesh_stack::OpKind;
 use operandi_core::mesh_stack_editor::OpRef;
+use operandi_core::meshop_bend_box::ring_channel;
 use operandi_core::meshop_effector::{EffectorEdit, effector_of};
 use operandi_core::meshop_effector_settings as settings;
 use operandi_core::meshop_types::{Field, FieldKind, OpDef};
@@ -223,7 +224,9 @@ impl Operandi {
         };
         let own = |key: &str| {
             let hauls = &self.editor.scene.animation.hauls;
-            hauls.get(&n.home.channel(key)).copied()
+            // A Bend++ ring's numbers are assigned ring by ring.
+            let name = ring_channel(n.def.id(), &n.values, key);
+            hauls.get(&n.home.channel(&name)).copied()
         };
         let mut keys: Vec<String> = haul::meshop_row(n.def.id())
             .map(|r| r.pair(slot.button).get(slot.axis).to_vec())

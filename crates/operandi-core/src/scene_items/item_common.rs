@@ -169,6 +169,12 @@ pub struct ItemCommon {
     /// `embedded_point_cache`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub point_cache: Option<crate::meshops::meshop_point_cache::EmbeddedPointCache>,
+    /// On a mesh with Mesh Instances: a center edit leaves them where they
+    /// are, instead of moving their shape against it (center_pivot.rs). Kept
+    /// here so every item kind's constructor stays as it is. Scene feature
+    /// `instance_centers`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_copies_in_place: bool,
 }
 
 fn is_default_extras(x: &crate::item_extras::ItemExtras) -> bool {
@@ -211,6 +217,8 @@ pub enum ItemCommonEdit {
     StaticMesh(bool),
     /// A mesh's Render section motion blur rows (CP-27, CP-28).
     Motion(crate::motion_blur::ItemMotionEdit),
+    /// Keep Copies in Place, on a mesh with Mesh Instances (center_pivot.rs).
+    KeepCopies(bool),
 }
 
 impl ItemCommonEdit {
@@ -233,6 +241,7 @@ impl ItemCommonEdit {
             ItemCommonEdit::StaticMesh(true) => "Change Type to Static Mesh",
             ItemCommonEdit::StaticMesh(false) => "Change Type to Mesh",
             ItemCommonEdit::Motion(e) => e.label(),
+            ItemCommonEdit::KeepCopies(_) => "Keep Copies in Place",
         }
     }
 
@@ -299,6 +308,7 @@ impl ItemCommon {
             }
             ItemCommonEdit::Extra(e) => self.apply_extra(e)?,
             ItemCommonEdit::Motion(e) => self.motion = e.applied(self.motion.as_deref())?,
+            ItemCommonEdit::KeepCopies(on) => self.keep_copies_in_place = *on,
         }
         Ok(())
     }
@@ -514,6 +524,11 @@ impl Scene {
             }
             if matches!(edit, ItemCommonEdit::Motion(_)) && !self.items[index].is_mesh() {
                 return Err("Select a mesh item".into());
+            }
+            if matches!(edit, ItemCommonEdit::KeepCopies(_))
+                && !self.items[index].is_instance_source()
+            {
+                return Err("Select the mesh that the instances show".into());
             }
             let mut common = self.items[index].common.clone();
             common.apply(edit)?;

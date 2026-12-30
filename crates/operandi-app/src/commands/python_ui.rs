@@ -46,6 +46,8 @@ pub(crate) struct PythonConsole {
     pub(crate) kit_job: Option<String>,
     /// What the running script asks the person (script_ask.rs).
     pub(crate) ask: crate::script_ask::ScriptAsk,
+    /// What the line just run made, for the script that ran it.
+    pub(crate) answer: Option<serde_json::Value>,
     /// The last finished script, for tests and the bridge.
     pub(crate) last: Option<Outcome>,
 }
@@ -104,9 +106,13 @@ impl Host for AppHost<'_> {
         if let Some(refused) = operandi_python::check_undo_redo(&self.0.editor, line) {
             refused?;
         }
+        self.0.python.answer = None;
         self.0
             .execute_reporting(operandi_core::Source::Script, line)
             .map(|()| None)
+    }
+    fn answered(&mut self) -> Option<serde_json::Value> {
+        self.0.python.answer.take()
     }
     fn editor(&mut self) -> &mut operandi_core::Editor {
         &mut self.0.editor

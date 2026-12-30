@@ -501,7 +501,9 @@ impl Editor {
                 "Drop or Cancel Polygon Reduction before changing selection or context".into(),
             );
         }
+        // The falloff places the rings, before and after an Apply (FET-10).
         if self.session.bridge.is_some()
+            && !is_falloff_edit(cmd)
             && !matches!(
                 &cmd,
                 Command::ConfigureBridge(_)

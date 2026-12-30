@@ -13,8 +13,15 @@ const EDGE_TOLERANCE: f64 = 1e-6;
 /// The side a box gets when it is fitted to a single point.
 const POINT_BOX_SIDE: f64 = 1.;
 /// How much longer (as a share) a side must be than Y to be the fitted
-/// Axis instead of it, so a cube always runs up Y.
-const LONGER: f64 = 1e-6;
+/// Axis instead of it: a cube runs up Y, and so does a figure with its arms
+/// out, which is a little wider than it is tall.
+const LONGER: f64 = 0.25;
+/// A shape this many times longer than it is wide gets a tilted box...
+const THIN: f64 = 2.;
+/// ... when that is at most this share as wide as the straight one.
+const SNUGGER: f64 = 0.75;
+/// Rounds of finding the way points spread most; each brings it nearer.
+const SPREAD_ROUNDS: usize = 64;
 
 /// A box in world space. Its sides are `rotation`'s X, Y and Z.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -58,40 +65,83 @@ impl DeformBox {
     /// The box round everything the open tool would edit: the selection of
     /// every active mesh, or the whole meshes with nothing selected. Its
     /// sides follow `basis` (the action axes) and it runs along its longest
-    /// side.
-    pub fn fitted(scene: &Scene, basis: DMat3) -> Result<Self> {
-        let rotation = rotation_of(basis);
-        let back = rotation.inverse();
+    /// side, or up Y when that is nearly as long. With `tilts` a long thin
+    /// shape that lies at an angle (an arm, a slanted post) gets a box tilted
+    /// along itself instead.
+    pub fn fitted(scene: &Scene, basis: DMat3, tilts: bool) -> Result<Self> {
         let targets = match scene.component_transform_meshes() {
             Some(targets) => targets,
             None => vec![scene.active().ok_or("Select a mesh")?.id],
         };
-        let mut lo = DVec3::splat(f64::INFINITY);
-        let mut hi = DVec3::splat(f64::NEG_INFINITY);
+        let mut points = Vec::new();
         for id in targets {
             let world = scene.world_matrix(id)?;
             let mesh = &scene.item(id).ok_or("Missing mesh")?.mesh;
-            for v in scene.mesh_transform_vertices(id)? {
-                if let Some(&p) = mesh.vertices.get(v as usize) {
-                    let q = back * world.transform_point3(p);
-                    lo = lo.min(q);
-                    hi = hi.max(q);
-                }
-            }
+            let edited = scene.mesh_transform_vertices(id)?;
+            points.extend(
+                edited
+                    .into_iter()
+                    .filter_map(|v| mesh.vertices.get(v as usize))
+                    .map(|&p| world.transform_point3(p)),
+            );
+        }
+        Self::fitted_to(&points, basis, tilts)
+    }
+
+    /// [`Self::fitted`] round `points`, in whatever space they are in.
+    pub fn fitted_to(points: &[DVec3], basis: DMat3, tilts: bool) -> Result<Self> {
+        let straight = Self::round(points, rotation_of(basis))
+            .ok_or("There are no points to fit the box to")?;
+        Ok(straight
+            .tilted_round(points)
+            .filter(|_| tilts)
+            .unwrap_or(straight))
+    }
+
+    /// The box round `points` with its sides along `rotation`'s axes; `None`
+    /// without points.
+    fn round(points: &[DVec3], rotation: DQuat) -> Option<Self> {
+        let back = rotation.inverse();
+        let mut lo = DVec3::splat(f64::INFINITY);
+        let mut hi = DVec3::splat(f64::NEG_INFINITY);
+        for &p in points {
+            let q = back * p;
+            lo = lo.min(q);
+            hi = hi.max(q);
         }
         if !(lo.is_finite() && hi.is_finite()) {
-            return Err("There are no points to fit the box to".into());
+            return None;
         }
         let mut size = hi - lo;
         if size.max_element() <= MIN_BOX_SIDE {
             size = DVec3::splat(POINT_BOX_SIDE);
         }
-        Ok(Self {
+        Some(Self {
             center: rotation * ((lo + hi) / 2.),
             rotation,
             size,
             axis: longest_axis(size),
         })
+    }
+
+    /// The box round `points` tilted along the way they spread most, when
+    /// they are a long thin shape that it fits far better than this one.
+    fn tilted_round(&self, points: &[DVec3]) -> Option<Self> {
+        let along = spread_direction(points, self.center)?;
+        let local = self.rotation.inverse() * along;
+        // The side nearest that way tilts onto it, the shortest way round.
+        let axis = local.abs().max_position();
+        let local = local * local[axis].signum();
+        let tilt = DQuat::from_rotation_arc(unit(axis), local);
+        let mut tilted = Self::round(points, (self.rotation * tilt).normalize())?;
+        tilted.axis = axis;
+        let widest = tilted.size[(axis + 1) % 3].max(tilted.size[(axis + 2) % 3]);
+        let across = |b: &Self| {
+            let (one, two) = (b.size[(axis + 1) % 3], b.size[(axis + 2) % 3]);
+            one.hypot(two)
+        };
+        (tilted.size[axis] >= widest * THIN && across(&tilted) <= across(self) * SNUGGER)
+            .then_some(tilted)
     }
 
     /// The box's length along its Axis.
@@ -159,15 +209,33 @@ fn rotation_of(basis: DMat3) -> DQuat {
     DQuat::from_mat3(&DMat3::from_cols(x, y, x.cross(y))).normalize()
 }
 
-/// The longest side; Y when none is longer than it.
-fn longest_axis(size: DVec3) -> usize {
-    let mut best = 1;
-    for axis in [0, 2] {
-        if size[axis] > size[best] * (1. + LONGER) {
-            best = axis;
-        }
+/// The direction `points` spread most round `center`; `None` when they are
+/// all there.
+fn spread_direction(points: &[DVec3], center: DVec3) -> Option<DVec3> {
+    let mean = points.iter().map(|&p| p - center).sum::<DVec3>() / points.len() as f64;
+    let mut spread = DMat3::ZERO;
+    for &p in points {
+        let d = p - center - mean;
+        spread += DMat3::from_cols(d * d.x, d * d.y, d * d.z);
     }
-    best
+    // Start on the longest column: it can't be square to the answer.
+    let columns = [spread.x_axis, spread.y_axis, spread.z_axis];
+    let longest = |a: &DVec3, b: &DVec3| a.length_squared().total_cmp(&b.length_squared());
+    let mut way = columns.into_iter().max_by(longest)?.try_normalize()?;
+    for _ in 0..SPREAD_ROUNDS {
+        way = (spread * way).try_normalize()?;
+    }
+    Some(way)
+}
+
+/// The longest side; Y when none is clearly longer than it.
+fn longest_axis(size: DVec3) -> usize {
+    let across = if size.z > size.x { 2 } else { 0 };
+    if size[across] > size.y * (1. + LONGER) {
+        across
+    } else {
+        1
+    }
 }
 
 impl crate::Editor {
@@ -179,7 +247,26 @@ impl crate::Editor {
         let target = one_side.as_ref().unwrap_or(scene);
         let basis = Self::extrude_frame(self.action_context, tool, target)
             .map_or(DMat3::IDENTITY, |frame| frame.basis);
-        DeformBox::fitted(target, basis)
+        // Axes the user picked stay as picked (World is Automatic's).
+        let tilts = self.action_context.axis == crate::AxisOrientation::World;
+        DeformBox::fitted(target, basis, tilts)
+    }
+
+    /// The open Bend++'s values with the bend starting at `p`, a point of
+    /// the mesh as it shows. With Symmetry on, a point on either side does.
+    pub fn bend_box_started_at(&self, p: DVec3) -> Result<crate::BendBoxOptions> {
+        let live = self
+            .session
+            .live
+            .as_ref()
+            .filter(|l| l.tool == Tool::BendBox)
+            .ok_or("Activate Bend++ first")?;
+        let item = self.scene.active().ok_or("Select a mesh")?.id;
+        let world = self.scene.world_matrix(item)?;
+        let mirror = crate::symmetry_sides::WorldMirror::new(self.active_symmetry(), world);
+        live.params
+            .bend_box
+            .started_at(p, mirror.map(|m| m.point(p)))
     }
 
     /// `Command::FitDeformBox`: the open tool's box goes back round what it
@@ -231,10 +318,42 @@ mod tests {
         assert!(b.direction(37.).dot(b.along()).abs() < 1e-12);
     }
 
+    /// The corners of a box of `size` turned by `turn`, with some points
+    /// along it.
+    fn bar(size: DVec3, turn: DQuat) -> Vec<DVec3> {
+        let mut points = Vec::new();
+        for i in 0..=10 {
+            for (x, z) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+                points.push(turn * (DVec3::new(x, i as f64 / 10. - 0.5, z) * size));
+            }
+        }
+        points
+    }
+
+    #[test]
+    fn a_slanted_bar_gets_a_tilted_box_and_others_a_straight_one() {
+        let straight = |points: &[DVec3]| DeformBox::round(points, DQuat::IDENTITY).unwrap();
+        let size = DVec3::new(0.4, 2.4, 0.4);
+        for degrees in [20_f64, 40., 60., -35.] {
+            let turn = DQuat::from_rotation_z(degrees.to_radians());
+            let points = bar(size, turn);
+            let b = straight(&points).tilted_round(&points).expect("tilted");
+            assert!((b.length() - 2.4).abs() < 1e-6, "{degrees}: {b:?}");
+            assert!((b.along().dot(turn * DVec3::Y).abs() - 1.).abs() < 1e-9);
+            assert!(points.iter().all(|&p| b.contains(p)));
+        }
+        // Upright, or too stout to have a long way: straight.
+        let upright = bar(size, DQuat::IDENTITY);
+        assert_eq!(straight(&upright).tilted_round(&upright), None);
+        let stout = bar(DVec3::new(1., 1.3, 1.), DQuat::from_rotation_z(0.7));
+        assert_eq!(straight(&stout).tilted_round(&stout), None);
+    }
+
     #[test]
     fn a_cube_runs_up_y_and_a_plank_along_itself() {
         assert_eq!(longest_axis(DVec3::ONE), 1);
         assert_eq!(longest_axis(DVec3::new(3., 1., 2.)), 0);
         assert_eq!(longest_axis(DVec3::new(1., 0., 2.)), 2);
+        assert_eq!(longest_axis(DVec3::new(1.9, 1.83, 0.3)), 1, "arms out");
     }
 }

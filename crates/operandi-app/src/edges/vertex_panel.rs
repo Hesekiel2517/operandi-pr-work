@@ -531,7 +531,7 @@ impl Operandi {
                 Some("?") if args.len() == 3 => {
                     self.status = if self.vertex_weld { "1" } else { "0" }.into()
                 }
-                _ => self.status = "Use tool.set DragWeld on, off or ?".into(),
+                _ => self.refuse("Use tool.set DragWeld on, off or ?"),
             }
             return true;
         }
@@ -573,8 +573,8 @@ impl Operandi {
                 }
             }
             VertexLine::Command(command) => self.run_vertex_command(command),
-            VertexLine::Usage => self.status = usage,
-            VertexLine::Error(e) => self.status = e,
+            VertexLine::Usage => self.refuse(&usage),
+            VertexLine::Error(e) => self.refuse(&e),
         }
         true
     }

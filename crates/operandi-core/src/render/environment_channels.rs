@@ -584,13 +584,7 @@ pub(crate) static LAYER: &[Channel] = &[
             let picked = if name.eq_ignore_ascii_case("none") {
                 None
             } else {
-                Some(
-                    s.images
-                        .iter()
-                        .find(|i| i.name == name)
-                        .ok_or_else(|| format!("No scene image named {name}"))?
-                        .id,
-                )
+                Some(s.image_called(&name)?.id)
             };
             layer_edit(s, t, |n| {
                 if let NodeKind::Texture(tx) = &mut n.kind
