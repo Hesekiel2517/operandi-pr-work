@@ -40,10 +40,22 @@ fn linear(end: f64) -> Falloff {
     })
 }
 
+/// Draws until nothing is being built behind the frames; the milliseconds
+/// it took.
+fn built(b: &Bench, a: &mut Operandi) -> f64 {
+    let start = std::time::Instant::now();
+    while a.resident_cache.building_behind() {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        b.frame(a, vec![]);
+    }
+    start.elapsed().as_secs_f64() * 1000.
+}
+
 /// Whole-frame times on a big mesh with a falloff on, on a real graphics
 /// card: `cargo test --release -p operandi-app falloff_big_mesh_frames --
 /// --ignored --nocapture`. OPERANDI_FALLOFF_SIDES picks the grids (quads
-/// along a side).
+/// along a side); OPERANDI_FALLOFF_AS_APP builds giant meshes behind the
+/// frames, as the app does (tests build them in the frame).
 #[test]
 #[ignore = "opt-in whole-frame timings; run in release with --nocapture"]
 fn falloff_big_mesh_frames() {
@@ -60,6 +72,9 @@ fn falloff_big_mesh_frames() {
         };
         let mut a = Operandi::empty();
         a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
+        if std::env::var_os("OPERANDI_FALLOFF_AS_APP").is_some() {
+            a.gpu_memory.fill.time = Some(crate::gpu_memory::FILL_TIME);
+        }
         a.camera.view = crate::camera::View::Perspective;
         a.editor.scene.new_mesh().unwrap();
         a.editor.scene.active_mut().unwrap().mesh = grid(side).into();
@@ -67,6 +82,7 @@ fn falloff_big_mesh_frames() {
         for _ in 0..3 {
             b.frame(&mut a, vec![]);
         }
+        built(&b, &mut a);
         let points = a.editor.scene.active().unwrap().mesh.vertices.len();
         for on in [false, true] {
             let name = format!("{points}/{}", if on { "falloff" } else { "no_falloff" });
@@ -74,6 +90,8 @@ fn falloff_big_mesh_frames() {
                 a.run(Command::SpatialFalloff(Some(linear(0.5))));
                 one(&format!("{name}/turn_on"), b.frame(&mut a, vec![]));
                 println!("PERF {name}/shading_shows {}", a.falloff_tint().is_some());
+                let waited = built(&b, &mut a);
+                println!("PERF {name}/turn_on_built_behind {waited:.1} ms");
             }
             // Settled: later frames only show what is there.
             for _ in 0..5 {
