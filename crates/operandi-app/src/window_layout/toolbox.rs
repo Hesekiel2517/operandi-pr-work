@@ -2,6 +2,10 @@
 //! an extensible four-column primitive grid. No scene/model state is owned here.
 use crate::*;
 
+/// The key in `toolbox_rects` of the Compensation checkbox every Setup tab
+/// shows (the one in Hierarchy goes by its label).
+pub(crate) const SHARED_COMPENSATION: &str = "Shared Compensation";
+
 /// D-08, UIC-197: the set selects toolbox forms independently of docking.
 /// Picking a set never changes the layout (Jason, 2026-11-23): no view
 /// opens, closes or moves.
@@ -1199,6 +1203,7 @@ impl Operandi {
     /// bar's full width. As the bar narrows (Sylvain, 2026-12-02) the four
     /// wrap two to a row and the two commands stack; narrower than two
     /// icon cells they hide, as in Compact (their keys still work).
+    /// The Setup set adds Compensation under them.
     /// Returns the rows' rect, or `None` when hidden.
     fn shared_rows(&mut self, ui: &mut Ui, area: Rect) -> Option<Rect> {
         let spacing = 2.;
@@ -1234,10 +1239,33 @@ impl Operandi {
                 } else {
                     draw(ui);
                 }
+                if self.layouts.tool_set == ToolSet::Setup {
+                    self.compensation_check(ui);
+                }
             })
             .response
             .rect;
         Some(rect)
+    }
+
+    /// Setup's Compensation checkbox, in view whichever Setup tab is open
+    /// (#938, iKnut; Jason's OK 2026-12-30, TMB-28).
+    fn compensation_check(&mut self, ui: &mut Ui) {
+        let mut on = self.editor.rig_compensation;
+        let check = ui
+            .scope(|ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                ui.checkbox(&mut on, "Compensation")
+            })
+            .inner;
+        self.toolbox_rects
+            .insert(SHARED_COMPENSATION.into(), check.rect);
+        if check.clicked() && !self.has_modal() {
+            self.execute(&format!("operandi.rig.compensation on:{on}"));
+        }
+        check.on_hover_text(
+            "Compensation · items stay where they are when you parent, unparent or constrain them",
+        );
     }
 
     fn mesh_cleanup_button(&mut self, ui: &mut Ui, width: f32) {
