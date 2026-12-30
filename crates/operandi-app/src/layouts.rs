@@ -175,6 +175,39 @@ pub(super) fn camera_from_slot(slot: &Slot) -> Camera {
     }
 }
 
+/// Each view's camera and look, or UV navigation, as its slot saved them.
+#[allow(clippy::type_complexity)]
+fn view_states(
+    slots: &BTreeMap<u32, Slot>,
+) -> (
+    BTreeMap<u32, Camera>,
+    BTreeMap<u32, view_display::ViewDisplay>,
+    BTreeMap<u32, uv_view::UvView>,
+) {
+    let mut cameras = BTreeMap::new();
+    let mut displays = BTreeMap::new();
+    let mut uv_views = BTreeMap::new();
+    for (&key, slot) in slots {
+        if slot.kind == UV_VIEW {
+            uv_views.insert(key, uv_view_from_slot(slot));
+        } else if slot.kind == VIEW_3D {
+            cameras.insert(key, camera_from_slot(slot));
+            if let Ok(settings) =
+                serde_json::from_value::<view_display::Settings>(slot.settings["display"].clone())
+            {
+                displays.insert(
+                    key,
+                    view_display::ViewDisplay {
+                        settings,
+                        applied: None,
+                    },
+                );
+            }
+        }
+    }
+    (cameras, displays, uv_views)
+}
+
 /// At launch a saved 3D view opens at the default look for its type, not
 /// where it was left (view_home.rs).
 pub(super) fn views_open_at_home(frame: &mut Frame) {
@@ -1299,27 +1332,7 @@ impl Operandi {
             .find(|s| kind_named(&s.kind) == Some(PanelKind::Items))
             .and_then(|s| serde_json::from_value::<ListFilter>(s.settings["filter"].clone()).ok())
             .unwrap_or_default();
-        let mut cameras = BTreeMap::new();
-        let mut displays = BTreeMap::new();
-        let mut uv_views = BTreeMap::new();
-        for (&key, slot) in &built.slots {
-            if slot.kind == UV_VIEW {
-                uv_views.insert(key, uv_view_from_slot(slot));
-            } else if slot.kind == VIEW_3D {
-                cameras.insert(key, camera_from_slot(slot));
-                if let Ok(settings) = serde_json::from_value::<view_display::Settings>(
-                    slot.settings["display"].clone(),
-                ) {
-                    displays.insert(
-                        key,
-                        view_display::ViewDisplay {
-                            settings,
-                            applied: None,
-                        },
-                    );
-                }
-            }
-        }
+        let (cameras, displays, uv_views) = view_states(&built.slots);
         // The window's views are replaced: their state goes with them.
         for key in self.views.views() {
             self.cameras.remove(&key);
@@ -1375,6 +1388,13 @@ impl Operandi {
             ),
         });
         self.note_layout_windows();
+        self.open_layout_tools(doc);
+        Ok(())
+    }
+
+    /// The end of `apply_layout_doc`: the layout's open command, then the
+    /// toolbox tab it was left on.
+    fn open_layout_tools(&mut self, doc: &WindowLayout) {
         if let Some(line) = doc.open_command.as_deref().map(str::trim)
             && !line.is_empty()
         {
@@ -1395,7 +1415,6 @@ impl Operandi {
             };
             self.layouts.uv_tab = saved.uv_tab;
         }
-        Ok(())
     }
 
     fn toolbox_selection(&self) -> ToolboxSelection {
