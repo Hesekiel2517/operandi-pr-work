@@ -13,10 +13,12 @@
 //! choice comes from the stroke's seed, so undo, redo and reopen agree.
 use crate::{Editor, Mesh, Result, Scene};
 use glam::{DMat3, DMat4, DQuat, DVec3};
+use std::collections::HashSet;
 
 /// The refusal without a source to copy (MP-01, a reading).
 pub const NO_SOURCE: &str = "Mesh Paint needs a background mesh to copy.";
-/// The refusal with no mesh picked to copy, or one that's gone or empty.
+/// The refusal with nothing picked to copy, or a pick that's gone (MPS-20:
+/// our own rule, a stroke never paints an item nobody chose).
 pub const NO_PICKED_SOURCE: &str = "Mesh Paint: pick the mesh to copy in Tool Properties.";
 /// The refusal with no group picked to copy from, or one without a mesh.
 pub const NO_GROUP_SOURCE: &str =
@@ -87,7 +89,7 @@ pub enum PaintEffect {
 /// Geometry Source (MP-14, MPS-01).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum GeometrySource {
-    /// The one mesh named in `source_mesh` (#2211, MPS-04).
+    /// The one item named in `source_mesh` (#2211, MPS-04).
     SpecificMesh,
     /// One mesh of the item group `source_group`, at random per copy: our
     /// own addition (#53).
@@ -125,8 +127,8 @@ pub struct MeshPaintSettings {
     pub radial_count: u32,
     pub brush_3d: bool,
     pub source: GeometrySource,
-    /// The mesh `GeometrySource::SpecificMesh` copies. It only counts with
-    /// that choice.
+    /// The item `GeometrySource::SpecificMesh` copies, by id, so a rename
+    /// keeps it (MPS-30). It only counts with that choice.
     pub source_mesh: Option<u64>,
     /// The item group `GeometrySource::Group` copies from.
     pub source_group: Option<u64>,
@@ -376,15 +378,53 @@ pub fn has_polygons(item: &crate::Item) -> bool {
     item.is_mesh() && !item.mesh.faces.is_empty()
 }
 
+/// Whether the instance variant can copy `item` though it isn't a mesh: a
+/// locator or a camera, never a group (MPS-11, MPS-25). Lights wait for
+/// research (MPS-Q08).
+fn is_placeable(item: &crate::Item) -> bool {
+    item.camera.is_some() || item.locator == Some(crate::locator::LocatorKind::Plain)
+}
+
+/// Whether Geometry Source's own pick offers `item` (MPS-11): any mesh,
+/// hidden, empty or the painted one too. An instance only counts for the
+/// instance and instancer variants, a locator or camera only for the
+/// instance one, and without children: with them isn't measured (MPS-Q08).
+fn can_pick(item: &crate::Item, s: &MeshPaintSettings, is_parent: impl Fn(u64) -> bool) -> bool {
+    if item.is_mesh() {
+        return s.instances || s.replicas || item.instance_of.is_none();
+    }
+    s.instances && !s.replicas && is_placeable(item) && !is_parent(item.id)
+}
+
 impl Scene {
-    /// The meshes a stroke with settings `s` copies: every one of them per
+    /// Whether item `id` can be Geometry Source's own pick.
+    fn mesh_paint_can_pick(&self, id: u64, s: &MeshPaintSettings) -> bool {
+        let is_parent = |id| self.items.iter().any(|i| i.parent == Some(id));
+        self.item(id).is_some_and(|i| can_pick(i, s, is_parent))
+    }
+
+    /// The items Geometry Source's own pick offers with settings `s`: id
+    /// and name, in alphabetical order (MPS-10, MPS-11).
+    pub fn mesh_paint_choices(&self, s: &MeshPaintSettings) -> Vec<(u64, &str)> {
+        // Listed once: the panel asks every frame, and a big scene has
+        // thousands of items.
+        let parents: HashSet<u64> = self.items.iter().filter_map(|i| i.parent).collect();
+        let mut choices: Vec<(u64, &str)> = (self.items.iter())
+            .filter(|i| can_pick(i, s, |id| parents.contains(&id)))
+            .map(|i| (i.id, i.name.as_str()))
+            .collect();
+        choices.sort_by_cached_key(|(_, name)| name.to_lowercase());
+        choices
+    }
+
+    /// The items a stroke with settings `s` copies: every one of them per
     /// copy (`AllLayers`), or one of them at random. Refused when there is
     /// none.
     pub fn mesh_paint_sources(&self, s: &MeshPaintSettings) -> Result<Vec<u64>> {
         let (sources, none) = match s.source {
             GeometrySource::SpecificMesh => (
                 (s.source_mesh.into_iter())
-                    .filter(|&id| self.item(id).is_some_and(has_polygons))
+                    .filter(|&id| self.mesh_paint_can_pick(id, s))
                     .collect(),
                 NO_PICKED_SOURCE,
             ),
@@ -561,7 +601,7 @@ impl Editor {
                 .map(|&v| world.transform_point3(v).y)
                 .fold((f64::MAX, f64::MIN), |(lo, hi), y| (lo.min(y), hi.max(y)))
         };
-        // All BG Layers: every source as one mesh; the others: one per copy.
+        // All BG: every source as one mesh; the others: one per copy.
         let merged = if s.source == GeometrySource::AllLayers {
             let mut all = Mesh::default();
             for &id in &sources {
@@ -621,29 +661,22 @@ impl Editor {
         } else if s.instances {
             self.paint_instances(&mut scene, target, &placed, symmetry, s.parent)?;
         } else {
-            let to_local = scene.world_matrix(target)?.inverse();
-            let mut copies = Mesh::default();
-            for (source, m) in &placed {
-                let mut copy = match &merged {
-                    Some(all) => all.clone(),
-                    None => (*scene.item(*source).ok_or(NO_SOURCE)?.mesh).clone(),
-                };
-                let into = to_local * *m;
-                for v in &mut copy.vertices {
-                    *v = into.transform_point3(*v);
-                }
-                if into.determinant() < 0. {
-                    copy = turned_round(copy)?;
-                }
-                crate::append_mesh(&mut copies, copy)?;
+            let into = self.geometry_targets(&s, target);
+            if !paint_geometry(&mut scene, &into, &placed, merged.as_ref(), symmetry)? {
+                return Ok(None);
             }
-            // MP-17: with Symmetry on, each copy is mirrored too.
-            let copies = symmetry.doubled(copies)?;
-            let item = scene.item_mut(target).ok_or("Mesh Paint: select a mesh")?;
-            crate::append_mesh(&mut item.mesh, copies)?;
         }
         scene.validate()?;
         Ok(Some(scene))
+    }
+
+    /// The meshes a geometry stroke adds its copies to: the painted one,
+    /// and the picked mesh when it is selected as well (MPS-22).
+    fn geometry_targets(&self, s: &MeshPaintSettings, target: u64) -> Vec<u64> {
+        let picked = (s.source_mesh)
+            .filter(|_| s.source == GeometrySource::SpecificMesh)
+            .filter(|id| *id != target && self.scene.selection.also.contains(id));
+        std::iter::once(target).chain(picked).collect()
     }
 
     /// Mesh Paint Instance (MP-15): an instance item of each copy's
@@ -666,6 +699,9 @@ impl Editor {
         });
         let mut ids = crate::duplicate_items::Ids::starting(scene.next_id.max(self.next_item_id));
         for &(source, m) in placed {
+            // A locator or camera gives a second one, not an instance
+            // (MPS-25).
+            let instance = scene.item(source).is_some_and(|i| i.is_mesh());
             // place_items puts each placement on top of the source's own
             // world matrix; the copy's world is to be `m` (MP-13).
             let source_world = scene.world_matrix(source)?;
@@ -682,13 +718,55 @@ impl Editor {
                     parent,
                     hierarchy: false,
                 },
-                true,
+                instance,
                 &mut ids,
             )?;
         }
         scene.next_id = ids.next();
         Ok(())
     }
+}
+
+/// Adds the copies in `placed` to each mesh of `into`, at the same places in
+/// the world; `merged` is what every copy shows, when it isn't its own
+/// source. False when there was nothing to add (an empty mesh, MPS-24).
+fn paint_geometry(
+    scene: &mut Scene,
+    into: &[u64],
+    placed: &[(u64, DMat4)],
+    merged: Option<&Mesh>,
+    symmetry: crate::Symmetry,
+) -> Result<bool> {
+    let mut added = Vec::new();
+    for &target in into {
+        let to_local = scene.world_matrix(target)?.inverse();
+        let mut copies = Mesh::default();
+        for (source, m) in placed {
+            let mut copy = match merged {
+                Some(all) => all.clone(),
+                None => (*scene.item(*source).ok_or(NO_SOURCE)?.mesh).clone(),
+            };
+            let place = to_local * *m;
+            for v in &mut copy.vertices {
+                *v = place.transform_point3(*v);
+            }
+            if place.determinant() < 0. {
+                copy = turned_round(copy)?;
+            }
+            crate::append_mesh(&mut copies, copy)?;
+        }
+        if copies.vertices.is_empty() {
+            return Ok(false);
+        }
+        // MP-17: with Symmetry on, each copy is mirrored too.
+        added.push((target, symmetry.doubled(copies)?));
+    }
+    // After every copy is made: a target can be the source too (MPS-22).
+    for (target, copies) in added {
+        let item = scene.item_mut(target).ok_or("Mesh Paint: select a mesh")?;
+        crate::append_mesh(&mut item.mesh, copies)?;
+    }
+    Ok(true)
 }
 
 /// `n nᵀ`.

@@ -22,36 +22,78 @@ fn the_rows_keep_their_order() {
     assert_eq!(rows, ROWS);
 }
 
-/// The mesh list offers every mesh but the one being painted on, hidden ones
-/// too, and is only open with its own Geometry Source.
+/// The words of row `key` with settings `s`, its label first, and whether it
+/// is grey.
+fn row(s: &MeshPaintSettings, scene: &Scene, key: &str) -> (Vec<String>, bool) {
+    let mut form = ToolForm::new();
+    mesh_paint_form(&mut form, s, scene);
+    let field = form.field_mut(key).unwrap();
+    let Kind::Choice(options) = &field.row.kind else {
+        panic!("a dropdown")
+    };
+    let mut words = vec![field.row.label.to_string()];
+    words.extend(options.iter().map(|o| o.to_string()));
+    (words, field.disabled_tip.is_some())
+}
+
+/// MPS-10, MPS-11: the list is alphabetical and offers the hidden and the
+/// painted mesh too; it is only open with its own Geometry Source, and shows
+/// the pick while grey (MPS-04).
 #[test]
-fn the_mesh_row_lists_the_other_meshes() {
+fn the_mesh_row_lists_the_meshes_in_alphabetical_order() {
     let mut e = operandi_core::Editor::default();
     let mut ids = Vec::new();
-    for _ in 0..3 {
+    for name in ["pebble", "Rock", "Moss"] {
         e.dispatch(operandi_core::Command::InsertUnit {
             tool: operandi_core::Tool::Box,
             destination: operandi_core::UnitDestination::NewMesh,
         })
         .unwrap();
-        ids.push(e.scene.selection.item.unwrap());
+        let id = e.scene.selection.item.unwrap();
+        e.scene.item_mut(id).unwrap().name = name.into();
+        ids.push(id);
     }
     e.scene.item_mut(ids[0]).unwrap().visible = false;
-    let offered = |source| {
-        let mut form = ToolForm::new();
+    let mut s = MeshPaintSettings {
+        source: GeometrySource::SpecificMesh,
+        source_mesh: Some(ids[1]),
+        ..Default::default()
+    };
+    let (words, grey) = row(&s, &e.scene, "mp-source-mesh");
+    assert_eq!(words, ["Mesh Item", "(none)", "Moss", "pebble", "Rock"]);
+    assert!(!grey);
+    s.source = GeometrySource::RandomLayer;
+    let (words, grey) = row(&s, &e.scene, "mp-source-mesh");
+    assert_eq!(words, ["Mesh Item", "(none)", "Rock"]);
+    assert!(grey);
+}
+
+/// MPS-01, MPS-04: each variant's own words.
+#[test]
+fn each_variant_has_its_own_words() {
+    let words = |instances, replicas| {
         let s = MeshPaintSettings {
-            source,
+            instances,
+            replicas,
             ..Default::default()
         };
-        mesh_paint_form(&mut form, &s, &e.scene);
-        let field = form.field_mut("mp-source-mesh").unwrap();
-        let Kind::Choice(options) = &field.row.kind else {
-            panic!("a dropdown")
-        };
-        (options.len(), field.disabled_tip.is_some())
+        let scene = Scene::default();
+        let source = row(&s, &scene, "mp-source").0;
+        [
+            row(&s, &scene, "mp-source-mesh").0[0].clone(),
+            source[1].clone(),
+            source[2].clone(),
+        ]
     };
-    assert_eq!(offered(GeometrySource::SpecificMesh), (3, false));
-    assert_eq!(offered(GeometrySource::RandomLayer), (1, true));
+    assert_eq!(
+        words(false, false),
+        ["Mesh Item", "Specific Mesh", "All BG"]
+    );
+    assert_eq!(words(true, false), ["Item", "Specific Item", "All BG"]);
+    assert_eq!(
+        words(false, true),
+        ["Item", "Specific Item", "All BG Meshes"]
+    );
 }
 
 const ROWS: &[&str] = &[

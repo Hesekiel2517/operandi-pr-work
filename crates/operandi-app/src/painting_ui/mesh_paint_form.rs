@@ -295,9 +295,34 @@ fn count_rows(f: &mut ToolForm<Utility>) {
     ));
 }
 
-/// 3D Brush, and what is copied (MP-14, MPS-04, #53): the mesh and the group
-/// only count with their own Geometry Source, so they're grey with another.
+/// Geometry Source's choices, in the reference's words and order for the
+/// variant (MPS-01). Random from Group is our own (#53), and so is Random BG
+/// for the Instancer, which had it before.
+fn source_choices(s: &MeshPaintSettings) -> [(GeometrySource, &'static str); 4] {
+    use GeometrySource as G;
+    let (specific, all) = match (s.replicas, s.instances) {
+        (true, _) => ("Specific Item", "All BG Meshes"),
+        (_, true) => ("Specific Item", "All BG"),
+        _ => ("Specific Mesh", "All BG"),
+    };
+    [
+        (G::SpecificMesh, specific),
+        (G::AllLayers, all),
+        (G::RandomLayer, "Random BG"),
+        (G::Group, "Random from Group"),
+    ]
+}
+
+/// 3D Brush, and what is copied (MPS-01..11, #53): the item and the group
+/// only count with their own Geometry Source, so they're grey with another
+/// (UIC-117).
 fn source_rows(f: &mut ToolForm<Utility>, s: &MeshPaintSettings, scene: &Scene) {
+    let choices = source_choices(s);
+    let item_label = if s.instances || s.replicas {
+        "Item"
+    } else {
+        "Mesh Item"
+    };
     f.field(tf::check(
         "mp_3d",
         "3D Brush",
@@ -307,26 +332,21 @@ fn source_rows(f: &mut ToolForm<Utility>, s: &MeshPaintSettings, scene: &Scene) 
     .field(tf::choice(
         "mp-source",
         "Geometry Source",
-        &[
-            (GeometrySource::SpecificMesh, "Specific Mesh"),
-            (GeometrySource::Group, "Random from Group"),
-            (GeometrySource::AllLayers, "All BG Layers"),
-            (GeometrySource::RandomLayer, "Random BG Layer"),
-        ],
+        &choices,
         |u: &Utility| read(u).source,
         |u, g| edit(u, |s| s.source = g),
     ))
     .field(
         picker(
             "mp-source-mesh",
-            "Mesh",
-            source_meshes(scene, s),
+            item_label,
+            source_items(scene, s).into_iter(),
             |u: &Utility| read(u).source_mesh,
             |u, id| edit(u, |s| s.source_mesh = id),
         )
         .enabled_if(
             s.source == GeometrySource::SpecificMesh,
-            "Set Geometry Source to Specific Mesh first",
+            format!("Set Geometry Source to {} first", choices[0].1),
         ),
     )
     .field(
@@ -344,20 +364,16 @@ fn source_rows(f: &mut ToolForm<Utility>, s: &MeshPaintSettings, scene: &Scene) 
     );
 }
 
-/// The meshes that can be copied, but for the one being painted on. While
-/// the row is grey only the picked one: the panel is built every frame, and
-/// a big scene has thousands.
-fn source_meshes<'a>(
-    scene: &'a Scene,
-    s: &MeshPaintSettings,
-) -> impl Iterator<Item = (u64, &'a str)> {
-    let target = scene.selection.item;
-    let picked = s.source_mesh;
-    let all = s.source == GeometrySource::SpecificMesh;
-    (scene.items.iter())
-        .filter(move |i| all || Some(i.id) == picked)
-        .filter(move |i| Some(i.id) != target && operandi_core::mesh_paint::has_polygons(i))
+/// The items the pick offers. While the row is grey only the picked one: the
+/// panel is built every frame, and a big scene has thousands.
+fn source_items<'a>(scene: &'a Scene, s: &MeshPaintSettings) -> Vec<(u64, &'a str)> {
+    if s.source == GeometrySource::SpecificMesh {
+        return scene.mesh_paint_choices(s);
+    }
+    (s.source_mesh.and_then(|id| scene.item(id)))
         .map(|i| (i.id, i.name.as_str()))
+        .into_iter()
+        .collect()
 }
 
 /// A dropdown of `entries` (id and name) with "(none)" first. A pick that

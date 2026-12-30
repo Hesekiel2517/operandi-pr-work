@@ -957,9 +957,9 @@ operandi_state! {
     retopo_stroke: Vec<DVec3>,
     /// Mesh Paint's click or stroke in progress (mesh_paint_ui.rs).
     mesh_paint: mesh_paint_ui::Gesture,
-    /// Mesh Paint's settings from its last use this session (#46): the
-    /// next start picks them up.
-    mesh_paint_memory: Option<operandi_core::mesh_paint::MeshPaintSettings>,
+    /// Mesh Paint's settings from its last use this session (#46) and what
+    /// each variant copies: the next start picks them up.
+    mesh_paint_memory: painting_ui::mesh_paint_memory::Memory,
     /// Topology Pen's drag, weld and pre-highlight state.
     pen: topology_pen_ui::PenUi,
     /// Save Environment Preset…'s options dialog (environment_preset_ui.rs).
@@ -2844,6 +2844,7 @@ impl Operandi {
         // A big cache file is read on the build thread, with the window free.
         self.physics_build_on_a_thread();
         self.editor.physics_load_cache(&path);
+        self.mesh_paint_scene_opened(Some(path.clone()));
         self.path = Some(path);
         self.clear_fields();
         self.name = self
