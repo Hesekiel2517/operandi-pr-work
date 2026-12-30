@@ -301,3 +301,47 @@ fn a_tool_that_ignores_the_falloff_greys_it_and_keeps_it() {
     assert!(a.editor.open_tool_takes_falloff(), "{}", a.status);
     assert_eq!(a.falloff_layers().len(), 2);
 }
+
+/// FET-10: with Bridge open and its bridge made, a press on the falloff's
+/// handle moves the falloff and the bridge's rows. It must not bridge again
+/// or pick polygons.
+#[test]
+fn bridge_open_drags_a_falloff_handle_and_moves_its_rows() {
+    let ctx = Context::default();
+    let mut a = box_app();
+    a.run(Command::Mode(Mode::Polygon));
+    // Two opposite sides of the box, joined through its middle.
+    let mesh = a.editor.scene.active().unwrap().mesh.clone();
+    let side = |x: f64| {
+        (0..mesh.faces.len())
+            .find(|&f| mesh.normal(f).x * x > 0.9)
+            .unwrap() as u32
+    };
+    a.editor.scene.selection.faces = vec![side(1.), side(-1.)].into();
+    a.run(Command::ArmBridge);
+    a.run(Command::ConfigureBridge(operandi_core::BridgeParameters {
+        segments: 4,
+        ..Default::default()
+    }));
+    a.run(Command::Apply);
+    assert!(a.editor.bridge_result_live(), "{}", a.status);
+    assert!(a.editor.open_tool_takes_falloff(), "the menu offers one");
+    // Longer than the box, so both sides have some weight.
+    let long = LinearFalloff {
+        start: DVec3::X * 1.5,
+        end: DVec3::NEG_X * 3.,
+        ..Default::default()
+    };
+    a.run(Command::SpatialFalloff(Some(long.into())));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let before = a.editor.scene.active().unwrap().mesh.clone();
+    let (_, at) = handles_of(&a, 0)[0];
+    press_and_drag(&mut a, &ctx, at, vec2(40., -20.));
+    let now = &a.editor.scene.active().unwrap().mesh;
+    assert_ne!(a.editor.spatial_falloff, Some(long.into()), "{}", a.status);
+    assert_eq!(now.faces.len(), before.faces.len(), "bridged again");
+    assert_ne!(now.vertices, before.vertices, "{}", a.status);
+    assert!(a.editor.bridge_result_live());
+    a.run(Command::Undo);
+    assert!(a.editor.scene.active().unwrap().mesh == mesh);
+}

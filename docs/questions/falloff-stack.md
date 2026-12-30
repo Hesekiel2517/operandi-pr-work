@@ -20,3 +20,7 @@
   used to refuse to run at all. Not measured, and still refusing to start:
   Vertex Tear, Vertex Create, Contour, Pen Slice, UV View Project, UV Peeler,
   Symmetry (`tool_card.rs` `ignores_falloff`, 2026-12-30).
+- **FO-Q20 (open).** Bridge under a falloff (FET-10, FET-40..46) isn't measured
+  for Twist or uneven outlines inside a chain, or for other falloff types than
+  Linear. The same rule is used there: each joined pair by its own two weights.
+  The curve bridge (CM-07) has no rows, so it ignores the falloff.
