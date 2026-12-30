@@ -862,6 +862,8 @@ fn double_clicking_a_point_on_the_result_selects_its_piece() {
     let shown = a.editor.evaluated_display().unwrap();
     let corner = shown.item(id).unwrap().mesh.vertices[0];
     let p = a.camera.project(corner, a.viewport_rect).unwrap().0;
+    // MSH-20: until Q, clicks are the picked Cube's own drags.
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Q)]);
     for down in [true, false, true, false] {
         draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(p)]);
         draw(&mut a, &ctx, SIZE, vec![pointer(p, down, Modifiers::NONE)]);
