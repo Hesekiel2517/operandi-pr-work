@@ -46,10 +46,7 @@ pub fn render(
     control: &RenderControl,
 ) -> Result<Image> {
     if renderer.command.is_some() {
-        return Err(format!(
-            "{} renders only in the Operandi app",
-            renderer.label
-        ));
+        return Err(format!("{} needs its kit's Python running", renderer.label));
     }
     render_by(
         renderer,

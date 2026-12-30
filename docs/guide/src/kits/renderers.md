@@ -723,6 +723,29 @@ If your renderer can draw one picture at a time, end the older session with
 `fail("Dots draws one view at a time")`. The view says so and offers
 **Restart**.
 
+### Render with no window
+
+`operandi-mcp --kits` ([the MCP bridge's](../scripting/ai-apps.md) program,
+built from Operandi's source) renders with your kit without opening
+Operandi. It needs the kit installed and on, and nothing more from you: it
+starts the kit's Python and runs `command` as F9 does. `live_command` isn't
+used. This renders a saved scene:
+
+```json
+[{"tool": "scene_load", "arguments": {"path": "/scenes/car.opscene"}},
+ {"tool": "render", "arguments": {"path": "/renders/car.png",
+                                  "renderer": "dot_render.dots"}}]
+```
+
+```text
+operandi-mcp --kits --recipe car.json
+```
+
+Panels and tools don't exist there, so keep `start(kit)` free of them, or
+let it carry on when one is refused. `operandi.on` is fine there, but your
+function is never called: read what a frame needs in `command`, not in a
+listener.
+
 ### Bring over settings kept elsewhere
 
 A kit that used to keep its render settings on a camera or an item can move
