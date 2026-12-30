@@ -117,6 +117,7 @@ const RECORDED: &[&str] = &[
     "layout.restore",
     "cmds.batch",
     "cmds.undoTo",
+    "deform.bezier.create",
     "deform.lattice.create",
     "deform.spline.create",
     "deform.wrap.create",
