@@ -7,13 +7,17 @@
 //! processing plus Bloom and Glare on the saved picture. The renderer is
 //! the scene's, or the call's `renderer`: Cycles (needs a build with
 //! Cycles) or a kit renderer such as Storm from the bundled Hydra kit,
-//! whose helper renders without a window too and needs no Cycles. It
+//! whose helper renders without a window too and needs no Cycles. `--kits`
+//! adds the person's own renderer kits (kits.rs), those that render by a
+//! command too (render_by_command.rs). It
 //! differs from the app in that it blocks until the picture is done,
-//! writes only that picture (PNG, 8-bit sRGB), reads only the bundled
-//! kits, and without a render camera frames every mesh from Operandi's
+//! writes only that picture (PNG, 8-bit sRGB), and without a render camera frames every mesh from Operandi's
 //! default perspective angle instead of using a viewport.
 use crate::bridge::Bridge;
+use crate::{kits, render_by_command};
 use operandi_core::Result;
+use operandi_core::kit_folder::{KitState, discover_all};
+use operandi_core::kits::kit_render_job::FrameScene;
 use operandi_core::scene::Scene;
 use operandi_cycles::View;
 use serde_json::{Map, Value, json};
@@ -197,26 +201,34 @@ fn frame(
     Ok((w, h, view, Some(id)))
 }
 
+/// The person's Kits folder and which of its kits are on, with `--kits`.
+static OWN_KITS: std::sync::Mutex<Option<(PathBuf, KitState)>> = std::sync::Mutex::new(None);
+
+/// Makes the renderers of the kits in `folder` that `state` has on
+/// available to `render`. Call before the first render.
+pub(crate) fn use_own_kits(folder: PathBuf, state: KitState) {
+    *OWN_KITS.lock().unwrap_or_else(|e| e.into_inner()) = Some((folder, state));
+}
+
 /// The bundled kits' renderers (Storm), read once per process: the
 /// `OPERANDI_BUNDLED_KITS` folder or the kits beside the program, as the
-/// app finds them. The user's own Kits folder belongs to the app.
-fn load_kit_renderers() -> &'static [String] {
+/// app finds them. The person's own kits only with `--kits`.
+pub(crate) fn load_kit_renderers() -> &'static [String] {
     static PROBLEMS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     PROBLEMS.get_or_init(|| {
-        use operandi_core::kit_folder::{KitState, discover};
         let bundled = std::env::var_os("OPERANDI_BUNDLED_KITS")
             .map(PathBuf::from)
             .or_else(bundled_kits_beside_the_program);
-        let Some(bundled) = bundled else {
+        let own = OWN_KITS.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if bundled.is_none() && own.is_none() {
             return vec!["no bundled kits found (set OPERANDI_BUNDLED_KITS)".into()];
-        };
-        let mut found = discover(&bundled);
-        for kit in &mut found {
-            kit.bundled = true;
         }
+        // No kit is in a folder without a name.
+        let (folder, state) = own.unwrap_or_default();
+        let found = discover_all(&folder, bundled.as_deref());
         operandi_cycles::kit_renderer::install();
         let cache = std::env::temp_dir().join("operandi-mcp Kit Caches");
-        let report = operandi_core::kit_render::load(&found, &KitState::default(), &cache);
+        let report = operandi_core::kit_render::load(&found, &state, &cache);
         operandi_core::kit_render::set_kit_renderers(report.renderers);
         report.problems
     })
@@ -250,8 +262,10 @@ fn unlit(settings: &operandi_cycles::Settings) -> bool {
 }
 
 /// Everything one render reads, worked out before it runs.
-struct Job<'a> {
-    scene: &'a Scene,
+struct Job {
+    /// The scene as the rig poses it now: its camera and lights (#2952).
+    /// Shares the open scene's meshes.
+    scene: Scene,
     meshes: Vec<operandi_cycles::RenderMesh>,
     settings: operandi_cycles::Settings,
     outputs: Vec<operandi_core::render_outputs::RenderOutput>,
@@ -294,7 +308,7 @@ fn renderer_of(id: &str) -> Result<Option<operandi_core::kit_render::KitRenderer
 }
 
 /// Sets up a render of `b`'s scene as `request` asks.
-fn job<'a>(b: &'a Bridge, request: &Request) -> Result<(Job<'a>, Option<u64>)> {
+fn job(b: &Bridge, request: &Request) -> Result<(Job, Option<u64>)> {
     let scene = &b.editor.scene;
     let id = request
         .renderer
@@ -304,12 +318,12 @@ fn job<'a>(b: &'a Bridge, request: &Request) -> Result<(Job<'a>, Option<u64>)> {
 }
 
 /// `job` with its renderer found: `kit`, or Cycles for `None`.
-fn job_with<'a>(
-    b: &'a Bridge,
+fn job_with(
+    b: &Bridge,
     request: &Request,
     kit: Option<operandi_core::kit_render::KitRenderer>,
-) -> Result<(Job<'a>, Option<u64>)> {
-    let scene = &b.editor.scene;
+) -> Result<(Job, Option<u64>)> {
+    let scene = b.editor.posed();
     let evaluated = b.editor.evaluated(operandi_core::evaluate::Purpose::Final);
     let mut meshes = operandi_cycles::scene_meshes(&evaluated)?;
     let mut outputs = scene.shading_tree().render_outputs();
@@ -323,12 +337,12 @@ fn job_with<'a>(
     if let Some(plan) = &plan {
         outputs = plan.outputs.clone();
     }
-    let (w, h, view, camera) = frame(scene, &meshes, request)?;
-    let mut settings = operandi_cycles::final_settings(scene, w, h, view, &outputs);
+    let (w, h, view, camera) = frame(&scene, &meshes, request)?;
+    let mut settings = operandi_cycles::final_settings(&scene, w, h, view, &outputs);
     if let Some(samples) = request.samples {
         settings.samples = samples;
     }
-    let context = operandi_cycles::OutputContext::of(scene, &settings);
+    let context = operandi_cycles::OutputContext::of(&scene, &settings);
     let mut notes =
         operandi_cycles::prepare_outputs(&mut settings, &mut meshes, &outputs, &context);
     if unlit(&settings) {
@@ -344,7 +358,7 @@ fn job_with<'a>(
     }
     let kit = kit.zip(plan.map(|p| p.names));
     let job = Job {
-        scene,
+        scene: scene.as_ref().clone(),
         meshes,
         settings,
         outputs,
@@ -358,25 +372,40 @@ fn job_with<'a>(
 /// Runs `job`'s renderer (and the shadowless helper render an output may
 /// need) and returns the finished picture's pixels, processed as its
 /// first Final Color output says.
-fn run(job: &mut Job) -> Result<operandi_cycles::Image> {
+fn run(b: &mut Bridge, job: &mut Job, camera: Option<u64>) -> Result<operandi_cycles::Image> {
     let control = operandi_cycles::RenderControl::default();
     let mut image = match &job.kit {
         Some((kit, names)) => {
             let prepared = operandi_cycles::snapshot::prepare_for_renderer(
-                job.scene,
+                &job.scene,
                 &job.meshes,
                 &job.settings,
                 names,
                 kit.renderer_displacement,
             );
-            let image = operandi_cycles::kit_renderer::render(
-                kit,
-                prepared,
-                &job.meshes,
-                &job.settings,
-                None,
-                &control,
-            )?;
+            let image = match &kit.command {
+                Some(command) => {
+                    if !b.rendering_kits.contains(&kit.kit_id) {
+                        return Err(kits::not_running(kit));
+                    }
+                    let frame = render_by_command::Frame {
+                        scene: FrameScene::new(kit, &job.scene, camera, None),
+                        prepared,
+                        meshes: &job.meshes,
+                        settings: &job.settings,
+                    };
+                    let (editor, calls) = (&mut b.editor, &b.kits);
+                    render_by_command::render(editor, calls, kit, command, frame, &control)?
+                }
+                None => operandi_cycles::kit_renderer::render(
+                    kit,
+                    prepared,
+                    &job.meshes,
+                    &job.settings,
+                    None,
+                    &control,
+                )?,
+            };
             job.notes.extend(control.notes());
             image
         }
@@ -423,12 +452,12 @@ pub fn samples_note(asked: Option<u32>, taken: u32) -> Option<String> {
 
 /// `render`: renders the scene and saves the picture. Returns the answer
 /// and, when asked for, the picture as PNG bytes scaled to `max_size`.
-pub fn render(b: &Bridge, args: &Map<String, Value>) -> Result<(Value, Option<Vec<u8>>)> {
+pub fn render(b: &mut Bridge, args: &Map<String, Value>) -> Result<(Value, Option<Vec<u8>>)> {
     let request = request(args)?;
     let (mut job, camera) = job(b, &request)?;
     let start = std::time::Instant::now();
     let asked = request.samples;
-    let image = run(&mut job)?;
+    let image = run(b, &mut job, camera)?;
     let seconds = start.elapsed().as_secs_f64();
     let srgb = operandi_cycles::srgb8(&image.rgba);
     save_png(&request.path, image.width, image.height, &srgb)?;
@@ -551,5 +580,38 @@ mod tests {
         let (job, _) = job_with(&b, &request, None).unwrap();
         let volumes = job.settings.volumes.len();
         assert_eq!(volumes, 1, "the fire's volume; notes: {:?}", job.notes);
+    }
+
+    /// #2952: the render looks through the camera and is lit by the lights
+    /// where a link has them, not where the document keeps them.
+    #[test]
+    fn a_linked_camera_and_light_render_where_the_rig_has_them() {
+        use operandi_core::camera_light::LightKind;
+        use operandi_core::item_list::AddItemKind;
+        const DRIVEN_X: f64 = 3.;
+        let mut b = Bridge::new();
+        let e = &mut b.editor;
+        let mut add = |kind| {
+            e.dispatch(Command::AddItem(kind)).unwrap();
+            e.scene.items.last().unwrap().id
+        };
+        let lead = add(AddItemKind::Locator);
+        let light = add(AddItemKind::Light(LightKind::Point));
+        let camera = add(AddItemKind::Camera);
+        e.scene.item_mut(lead).unwrap().transform.translation.x = DRIVEN_X;
+        for item in [light, camera] {
+            let link = format!("operandi.rig.linkAdd driven:{item}:pos.X driver:{lead}:pos.X");
+            command_line::run_line(e, &link).expect("headless").unwrap();
+        }
+        let args = json!({"path": std::env::temp_dir().join("linked.png"), "camera": camera});
+        let request = request(args.as_object().unwrap()).unwrap();
+        let (job, _) = job_with(&b, &request, None).unwrap();
+        assert!((job.settings.view.position.x - DRIVEN_X).abs() < 1e-6);
+        let lights = job.settings.lights.unwrap();
+        assert!(
+            lights
+                .iter()
+                .any(|l| (l.position.x - DRIVEN_X).abs() < 1e-6)
+        );
     }
 }

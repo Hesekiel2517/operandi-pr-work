@@ -102,10 +102,7 @@ impl Operandi {
             changes.insert(settings::ENABLE_KEY.into(), on.into());
         }
         // The values as they read: the item's own over the type's defaults.
-        let mut values = defaults.clone();
-        for (k, v) in &own.settings {
-            values[k] = v.clone();
-        }
+        let values = self.effector_values(item.id, defaults);
         let def = settings::kind_of(&self.editor.scene, item.id)
             .as_deref()
             .and_then(operandi_core::meshop_types::op_def);
@@ -234,6 +231,50 @@ impl Operandi {
             .find(|o| o.id == op_id)?;
         let fx = operandi_core::meshop_effector::effector_of(&op.kind)?;
         self.editor.scene.item(fx).map(|_| fx)
+    }
+
+    /// Effector `fx`'s settings as they read: its own over the defaults.
+    fn effector_values(&self, fx: u64, defaults: &serde_json::Value) -> serde_json::Value {
+        let mut values = defaults.clone();
+        let item = self.editor.scene.item(fx);
+        if let Some(own) = item.and_then(|i| i.common.effector.as_deref()) {
+            for (k, v) in &own.settings {
+                values[k] = v.clone();
+            }
+        }
+        values
+    }
+
+    /// The numbers on effector `fx`'s form (the value strip watches them).
+    pub(crate) fn effector_numbers(&self, fx: u64) -> Vec<crate::tools::value_strip::StripNumber> {
+        let (fields, defaults) = settings::fields_of(&self.editor.scene, fx);
+        crate::items::mesh_stack_ui::field_numbers(&fields, &self.effector_values(fx, &defaults))
+    }
+
+    /// Settings `keys` of effector `fx` side by side (the value strip).
+    pub(crate) fn effector_strip_fields(
+        &mut self,
+        fx: u64,
+        ui: &mut Ui,
+        keys: &[String],
+        width: f32,
+    ) {
+        let (fields, defaults) = settings::fields_of(&self.editor.scene, fx);
+        let def = settings::kind_of(&self.editor.scene, fx)
+            .as_deref()
+            .and_then(operandi_core::meshop_types::op_def);
+        let values = self.effector_values(fx, &defaults);
+        let (changes, dragged) = crate::items::mesh_stack_ui::strip_rows(
+            ui,
+            &fields,
+            (&values, &defaults),
+            |key, values| def.as_ref()?.field_unavailable(key, values),
+            keys,
+            width,
+        );
+        if !changes.is_empty() {
+            self.run_effector_settings(ui, fx, changes, dragged);
+        }
     }
 
     /// Selects effector `fx` alone, in Items mode, so W, E and R move,

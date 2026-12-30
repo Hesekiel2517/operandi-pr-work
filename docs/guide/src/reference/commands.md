@@ -662,6 +662,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Radial Align` | Starts Radial Align: puts the selected loop, points or polygon border on a circle, arc or regular polygon. Starts a tool. Also: `Radial`. | `Radial Align` |
 | `Radial Array` | Starts Radial Array. Starts a tool. | `Radial Array` |
 | `Radial Sweep` | Starts Radial Sweep. Starts a tool. Also: `Lathe`. | `Radial Sweep` |
+| `Reset Falloff [layer:int=1]` | Puts one falloff's settings back to their starting values and fits it to the selection again; the tool and the other falloffs stay as they are. Undoable. | `Reset Falloff 2` |
 | `Reset Tool Attributes` | Puts the active tool's values back to the factory ones; the tool stays active. Undoable. | `Reset Tool Attributes` |
 | `Retopo Sketch` | Turns Retopo Sketch on or off: drag across a background mesh to draw a guide curve on it. Needs the window. | `Retopo Sketch` |
 | `Rotate` | Starts Rotate. Starts a tool. | `Rotate` |

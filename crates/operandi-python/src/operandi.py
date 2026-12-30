@@ -1433,6 +1433,7 @@ import importlib as _importlib
 import itertools as _itertools
 import os as _os
 import sys as _sys
+import struct as _struct
 import threading as _threading
 import time as _time
 import traceback as _traceback
@@ -1523,13 +1524,7 @@ class RenderJob:
                 or _os.path.exists(_os.path.join(self.output_folder, ".cancel")))
 
     def _say(self, key, text):
-        # One write per line, so lines from two threads never mix.
-        line = "{}: {}\n".format(key, " ".join(str(text).split()))
-        try:
-            with open(_os.path.join(self.folder, "report.txt"), "a", encoding="utf-8") as f:
-                f.write(line)
-        except OSError:
-            # The frame is over and its folder gone.
+        if not _report(self.folder, key, text):
             self.ended = True
 
     def progress(self, fraction):
@@ -1552,9 +1547,7 @@ class RenderJob:
         if not self.ended:
             self._say(key, text)
             self.ended = True
-        with _kit_lock:
-            for jobs in _kit_renders.values():
-                jobs.discard(self.folder)
+        _forget_render(self.folder)
 
     def done(self):
         """The pictures are written."""
@@ -1565,7 +1558,209 @@ class RenderJob:
         self._end("failed", why)
 
 
+class LiveSession:
+    """A live picture a kit's renderer draws ([[renderer]] with
+    live_command): the Preview window's or a 3D view's. Reads the session folder the
+    command was given. Use one from one thread of yours."""
+
+    _HEAD, _SLOT_HEAD, _SLOTS = 4096, 64, 2
+
+    def __init__(self, folder):
+        self.folder = str(folder)
+        with open(_os.path.join(self.folder, "session.json"), encoding="utf-8") as f:
+            self.data = _json.load(f)
+        self.kit, self.renderer = self.data["kit"], self.data["renderer"]
+        self.view = None       # the newest view order
+        self.scene = 0         # the newest scene order's seq
+        self.settings = {}
+        self.paused = False
+        self._over = False
+        self._orders, self._read, self._half = 1, 0, b""
+        self._files, self._capacity, self._slot, self._sequence = 0, 0, 0, 0
+
+    @property
+    def ended(self):
+        """True once the picture is closed, or the session failed: stop."""
+        return self._over or not _os.path.isdir(self.folder)
+
+    def orders(self, wait=0.0):
+        """What Operandi said since the last call, oldest first, as dicts;
+        view, scene, settings and paused follow. Waits up to `wait` seconds
+        for something to come."""
+        until = _time.monotonic() + wait
+        while True:
+            found = self._new_orders()
+            if found or self.ended or _time.monotonic() >= until:
+                return found
+            _time.sleep(0.005)
+
+    def _new_orders(self):
+        found, more = [], True
+        while more:
+            more = False
+            path = _os.path.join(self.folder, "orders-{}.jsonl".format(self._orders))
+            try:
+                with open(path, "rb") as f:
+                    f.seek(self._read)
+                    new = f.read()
+            except OSError:
+                break
+            self._read += len(new)
+            *lines, self._half = (self._half + new).split(b"\n")
+            for line in lines:
+                order = _json.loads(line)
+                cmd = order["cmd"]
+                if cmd == "more":
+                    self._orders, self._read, self._half, more = self._orders + 1, 0, b"", True
+                    break
+                if cmd == "view":
+                    self.view = order
+                elif cmd in ("scene", "update"):
+                    self.scene = order["seq"]
+                    self.settings = order.get("settings", self.settings)
+                elif cmd in ("pause", "resume"):
+                    self.paused = cmd == "pause"
+                elif cmd == "quit":
+                    self.done()
+                found.append(order)
+        return found
+
+    def scene_snapshot(self, **args):
+        """scene_snapshot() of the scene to draw, the newest sent. From a
+        thread it waits for Operandi's turn."""
+        args["job"] = self.data["id"]
+        if getattr(_kit_local, "kit", None):
+            return scene_snapshot(**args)
+        answer, ready = [], _threading.Event()
+
+        def read():
+            try:
+                answer.append((scene_snapshot(**args), None))
+            except BaseException as e:
+                answer.append((None, e))
+            ready.set()
+
+        post(read, "Read the scene", kit=self.kit)
+        while not ready.wait(0.2):
+            if self.ended:
+                raise CommandError("the live session is over")
+        found, error = answer[0]
+        if error is not None:
+            raise error
+        return found
+
+    def show(self, width, height, rgba, depth=None, finished=False):
+        """Shows a picture of the newest view and scene orders() gave.
+        rgba: bytes, 8-bit sRGB, alpha premultiplied, top row first. depth:
+        32-bit floats, meters along the view; without it a 3D view goes by
+        Operandi's own surfaces. finished: nothing better comes until
+        something changes."""
+        n = width * height
+        rgba = memoryview(rgba).cast("B")
+        depth = b"" if depth is None else memoryview(depth).cast("B")
+        if n == 0 or len(rgba) != n * 4 or len(depth) not in (0, n * 4):
+            raise ValueError("a {} x {} picture needs {} bytes".format(width, height, n * 4))
+        if self.ended or self.view is None:
+            return
+        try:
+            self._write_frame(width, height, rgba, depth, finished)
+        except OSError:
+            if not self.ended:
+                raise
+
+    def _write_frame(self, width, height, rgba, depth, finished):
+        pack = _struct.pack
+        size = len(rgba) * 2
+        path = _os.path.join(self.folder, "frames-{}.bin".format(self._files))
+        if size > self._capacity:
+            self._files, self._capacity = self._files + 1, size
+            path = _os.path.join(self.folder, "frames-{}.bin".format(self._files))
+            head = bytearray(self._HEAD)
+            _struct.pack_into("<8sIIQ", head, 0, b"OPHYLIV1", 1, self._SLOTS, size)
+            for k in range(self._SLOTS):
+                _struct.pack_into("<Q", head, 64 + self._SLOT_HEAD * k, self._HEAD + size * k)
+            with open(path, "wb") as f:
+                f.write(head)
+                f.truncate(self._HEAD + size * self._SLOTS)
+            _report(self.folder, "frames", path)
+        self._slot = (self._slot + 1) % self._SLOTS
+        at = 32 + self._SLOT_HEAD * self._slot
+        with open(path, "r+b", buffering=0) as f:
+            # An odd number says that the slot is being written.
+            f.seek(at)
+            f.write(pack("<Q", self._sequence + 1))
+            f.seek(self._HEAD + self._capacity * self._slot)
+            for part in (rgba, depth):
+                while part:
+                    part = part[f.write(part):]
+            f.seek(at + 8)
+            f.write(pack("<IIQQ", width, height, self.view["seq"], self.scene))
+            f.seek(at + 40)
+            f.write(pack("<II", bool(finished), not depth))
+            self._sequence += 2
+            f.seek(at)
+            f.write(pack("<Q", self._sequence))
+        self._say("frame", "{} {}".format(self._slot, self._sequence))
+
+    def show_file(self, name, finished=False, view=None, scene=None):
+        """Shows a picture your renderer saved in the session folder: an
+        EXR (linear) or 8-bit PNG file's name. view and scene: the seq of
+        the orders it shows, the newest unless given."""
+        view = self.view["seq"] if view is None and self.view else view or 0
+        self._say("picture", "{} {} {} {}".format(
+            int(view), int(self.scene if scene is None else scene), int(bool(finished)), name))
+
+    def applied(self, seq):
+        """The snapshot folder of that order has been read."""
+        self._say("applied", int(seq))
+
+    def status(self, text):
+        """What the renderer is doing, until its first picture."""
+        self._say("status", text)
+
+    def note(self, text):
+        """Something the renderer can't draw."""
+        self._say("note", text)
+
+    def done(self):
+        """Drawing has stopped."""
+        self._end("done", "")
+
+    def fail(self, why):
+        """Drawing can't go on; the person sees why."""
+        self._end("failed", why)
+
+    def _say(self, key, text):
+        if not self._over and not _report(self.folder, key, text):
+            self._over = True
+
+    def _end(self, key, text):
+        self._say(key, text)
+        self._over = True
+        _forget_render(self.folder)
+
+
+# Kit id -> the folders of its frames and live sessions that still go.
 _kit_renders = {}
+
+
+def _report(folder, key, text):
+    """Adds a line to a frame's or live session's report. False when it is
+    over and its folder gone."""
+    # One write per line, so lines from two threads never mix.
+    line = "{}: {}\n".format(key, " ".join(str(text).split()))
+    try:
+        with open(_os.path.join(folder, "report.txt"), "a", encoding="utf-8") as f:
+            f.write(line)
+    except OSError:
+        return False
+    return True
+
+
+def _forget_render(folder):
+    with _kit_lock:
+        for folders in _kit_renders.values():
+            folders.discard(folder)
 
 
 def render_job(folder):
@@ -1573,16 +1768,26 @@ def render_job(folder):
     return RenderJob(folder)
 
 
-def _kit_render(kit, name, folder):
-    """Runs a renderer's command. It only starts the frame, so an error
-    here ends it: nothing else would."""
+def live_session(folder):
+    """The live picture a kit's live command was asked for: its session
+    argument."""
+    return LiveSession(folder)
+
+
+def _kit_render(kit, name, **arg):
+    """Runs a renderer's command. It only starts the frame or the live
+    session, so an error here ends it: nothing else would."""
+    folder, = arg.values()
+    if not _os.path.isdir(folder):
+        return  # Closed or cancelled before its turn came.
     with _kit_lock:
         _kit_renders.setdefault(kit, set()).add(folder)
     try:
-        _as_kit(kit, _kit_function(kit, name), job=folder)
+        _as_kit(kit, _kit_function(kit, name), **arg)
     except BaseException as e:
         text = str(e) if isinstance(e, CommandError) else "{}: {}".format(type(e).__name__, e)
-        RenderJob(folder).fail(text)
+        _report(folder, "failed", text)
+        _forget_render(folder)
         raise
 
 
@@ -2001,10 +2206,7 @@ def _kit_stop(kit):
         _kit_posted.pop(kit, None)
         renders = _kit_renders.pop(kit, ())
     for folder in renders:
-        try:
-            RenderJob(folder).fail("its kit was turned off or reloaded")
-        except (OSError, ValueError):
-            pass
+        _report(folder, "failed", "its kit was turned off or reloaded")
     _kit_heard.pop(kit, None)
     for t in timers.values():
         t.stop()

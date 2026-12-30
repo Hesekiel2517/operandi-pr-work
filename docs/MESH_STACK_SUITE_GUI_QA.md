@@ -123,7 +123,8 @@ Properties, the eye turns it off, Undo removes it.
    press Set: nothing happens with an explanation (the quads were picked
    two rows down). Select the Triangulate row, pick triangles, select the
    Bevel row, press Set: they're used.
-6. Item mode: the full result shows. Edit Base Mesh: picks go to the Base
+6. Item mode: the picked row's result shows, as in the other modes
+   (#2922); pick the top row for the full result. Edit Base Mesh: picks go to the Base
    Mesh as before; leave it and the stack's selection is still there.
 7. Ctrl+Z after a pick: the pick is undone.
 

@@ -50,6 +50,10 @@ sky. If yours lost them, choose **Item > Create Environment**.
 
 You get one numbered picture per frame. Join them into a movie in a video editor.
 
+A camera or light moved by a link, a constraint or an expression renders where
+that puts it on each frame. The same goes for its other linked settings, such as
+**Focal Length** and a light's **Intensity**.
+
 ## Render only part of it
 
 - **Some items**: select them and press **Shift+F9**.

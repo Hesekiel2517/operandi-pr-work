@@ -29,6 +29,9 @@ pub(crate) mod falloff_noise_type_tests;
 pub(crate) mod falloff_panel;
 #[cfg(test)]
 pub(crate) mod falloff_panel_tests;
+#[cfg(test)]
+mod falloff_reset_tests;
+pub(crate) mod falloff_reset_ui;
 pub(crate) mod kit_falloff_panel;
 #[cfg(test)]
 pub(crate) mod kit_falloff_tests;
