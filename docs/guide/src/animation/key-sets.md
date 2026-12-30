@@ -6,9 +6,9 @@ A **key set** is a named group of channels that you key together, such as everyt
 ## Make a key set
 
 1. Click the labels of the rows you want in Properties (Shift-click adds more). A picked label is highlighted.
-2. On the timeline, open **Key Set**, type a name in **Name**, and choose **New From Selected Channels**.
+2. On the timeline, open **Channel Set** and choose **New Key Set From Selected Channels**.
 
-The new set is the current one. Its name shows on the **Key Set** button.
+A **Key Set** button appears beside **Channel Set** and shows the new set's name. To rename the set, or to make more, open **Key Set**.
 
 ## Key it
 

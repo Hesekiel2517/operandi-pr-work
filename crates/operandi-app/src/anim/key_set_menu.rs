@@ -12,9 +12,31 @@ const KEY: &str = "Key This Set";
 const NO_ITEMS: &str = "Select items first";
 
 impl Operandi {
-    /// The menu, and the Key button while a set is current.
+    /// Making the scene's first key set, in the Channel Set menu: the
+    /// button row has no room to spare for a menu with nothing in it.
+    pub(crate) fn first_key_set(&self, ui: &mut Ui, lines: &mut Vec<String>) {
+        if !self.editor.scene.animation.key_sets.is_empty() {
+            return;
+        }
+        ui.separator();
+        let picked = unless(!self.editor.anim.selected_channels.is_empty(), NO_PICK);
+        for (label, from, why) in [
+            ("New Key Set From Selected Channels", "channels", picked),
+            ("New Empty Key Set", "empty", None),
+        ] {
+            let r = ui.gated(why, egui::Button::new(label));
+            let tip = "Channels that key together. The Key Set menu then shows on the timeline";
+            if r.on_hover_text(tip).clicked() {
+                lines.push(format!("operandi.keySet.new from:{from}"));
+                ui.close();
+            }
+        }
+    }
+
+    /// The menu once the scene has a key set, and the Key button while one
+    /// is current.
     pub(crate) fn key_set_menu(&mut self, ui: &mut Ui) {
-        if !crate::anim_switch::enabled() {
+        if !crate::anim_switch::enabled() || self.editor.scene.animation.key_sets.is_empty() {
             return;
         }
         let current = self.editor.scene.current_key_set();
@@ -119,19 +141,23 @@ mod tests {
         text
     }
 
-    /// KYS-02: the menu shows the current set, and its Key button is there
-    /// only while there is one.
+    /// KYS-02: the menu shows the current set once there is one, and its
+    /// Key button only while one is current.
     #[test]
     fn the_timeline_shows_the_current_key_set() {
         let ctx = Context::default();
         let mut a = box_app();
         a.timeline.open = true;
         let text = drawn(&mut a, &ctx);
-        assert!(text.contains("Key Set: (none)"), "{text}");
+        assert!(!text.contains("Key Set:"), "{text}");
         assert!(!text.contains(KEY));
         a.execute("operandi.keySet.new name:Hands");
         let text = drawn(&mut a, &ctx);
         assert!(text.contains("Key Set: Hands"), "{text}");
         assert!(text.contains(KEY), "{text}");
+        a.execute("operandi.keySet.current set:none");
+        let text = drawn(&mut a, &ctx);
+        assert!(text.contains("Key Set: (none)"), "{text}");
+        assert!(!text.contains(KEY));
     }
 }

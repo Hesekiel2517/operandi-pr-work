@@ -302,6 +302,7 @@ impl Operandi {
                         ui.close();
                     }
                 }
+                self.first_key_set(ui, &mut lines);
             });
         for l in lines {
             self.execute(&l);
