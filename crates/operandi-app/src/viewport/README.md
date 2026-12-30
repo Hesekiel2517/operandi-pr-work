@@ -39,7 +39,8 @@ The owner file `../viewport.rs` declares the files and shared helpers.
   snap marker, Element's polygon highlight; #1844).
 - `pick.rs`, `pick_glyphs.rs`, `select_click.rs`, `lasso_select.rs`:
   picking and clicking. `wireframe_click.rs`: what a click takes, adds or removes
-  in a Wireframe view (both sides, WFP-01..14, 40, 41).
+  in a Wireframe view (both sides, WFP-01..14, 40, 41). `edge_on_polygons.rs`:
+  a Wireframe paint stroke takes polygons seen edge-on (#2972).
 - `gesture.rs`, `nav_cursor.rs`: navigation gestures and the pointer they
   show (its orbit, pan and zoom shapes: `input_devices/nav_pointer.rs`).
   `view_overlays.rs` `show_mode_pointer` shows the crosshair for
