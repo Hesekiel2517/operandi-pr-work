@@ -31,8 +31,8 @@ mod selections;
 #[allow(unused_imports)]
 pub use selections::{
     borrowed_selection, click_select, element_state, instance_select, mesh_picks, multi_active,
-    select_conditional, select_tools, selection, selection_inference, selection_sets,
-    tag_selection, uv_copy_selection,
+    non_adjacent_selection, select_conditional, select_tools, selection, selection_inference,
+    selection_sets, tag_selection, uv_copy_selection,
 };
 #[allow(unused_imports)]
 pub(crate) use selections::{

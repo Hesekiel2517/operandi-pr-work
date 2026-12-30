@@ -29,6 +29,10 @@
       "label": "Colinear by Angle..."
     },
     {
+      "command": "Select Non-Adjacent Polygons...",
+      "label": "Select Non-Adjacent Polygons..."
+    },
+    {
       "command": "Random Selection...",
       "label": "Random Selection..."
     }

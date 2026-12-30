@@ -11,6 +11,7 @@ pub(crate) mod mode_eligibility;
 #[cfg(test)]
 mod mode_undo_tests;
 pub mod multi_active;
+pub mod non_adjacent_selection;
 pub(crate) mod select_between_click;
 pub mod select_conditional;
 pub mod select_tools;

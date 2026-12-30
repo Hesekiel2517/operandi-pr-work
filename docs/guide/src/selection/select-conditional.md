@@ -1,4 +1,4 @@
-<!-- help-ids: Edges by Length..., Edges by Normal..., Edges by Direction..., Polygons by Area..., Random Selection..., Edges by Polygon Angle..., Colinear by Angle..., operandi.select.edgeLength, operandi.select.edgeNormal, operandi.select.edgeDirection, operandi.select.polygonArea, operandi.select.random, operandi.select.edgePolygonAngle, operandi.select.vertexColinearAngle ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: Edges by Length..., Edges by Normal..., Edges by Direction..., Polygons by Area..., Random Selection..., Select Non-Adjacent Polygons..., Edges by Polygon Angle..., Colinear by Angle..., operandi.select.edgeLength, operandi.select.edgeNormal, operandi.select.edgeDirection, operandi.select.polygonArea, operandi.select.random, operandi.select.nonAdjacent, operandi.select.edgePolygonAngle, operandi.select.vertexColinearAngle ; template: concept ; since: 0.1.0 -->
 # Conditional selection
 
 These commands select the elements that meet a measured condition: a length, a direction, an area, a chance, or an angle. They are in the Select > Conditional menu. Each opens a dialog with its settings first, and adds what it finds to the selection; **Deselect** removes it instead.
@@ -18,6 +18,12 @@ These commands select the elements that meet a measured condition: a length, a d
 Every dialog also has **Deselect**, which takes the matching elements out of the selection instead of adding them. Edges by Normal and Edges by Direction compare with the last edge you selected, so select one edge first.
 
 Lengths, areas and directions are measured in world space, so a scaled mesh is measured as you see it.
+
+## Select Non-Adjacent Polygons
+
+In **Select > Conditional**, choose **Select Non-Adjacent Polygons...** to replace the active mesh's polygon selection. **Number** requests a count. When it is 0, **Percentage** requests a share of the mesh's polygons instead. Percentage starts at 50% and is unavailable while Number is nonzero.
+
+By default, selected polygons share no points or edges. Turn on **Allow Shared Vertex** to let them touch at points while still excluding shared edges. **Seed** controls the random order and makes the result repeatable on the same mesh. The operation tries several orders and may select fewer polygons than requested when it cannot find enough that satisfy the adjacency rule.
 
 ## Related
 

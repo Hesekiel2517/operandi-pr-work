@@ -2368,6 +2368,9 @@ fn retopo_and_polygon_phrases(r: &mut Commands) {
         on_words(r, &["operandi.select.polygonArea"], |a, c| {
             a.select_tool_line(K::PolygonsByArea, c.rest)
         });
+        on_words(r, &["operandi.select.nonAdjacent"], |a, c| {
+            a.select_tool_line(K::NonAdjacent, c.rest)
+        });
         on_words(r, &["operandi.select.random"], |a, c| {
             a.select_tool_line(K::RandomSelection, c.rest)
         });
