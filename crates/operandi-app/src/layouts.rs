@@ -41,8 +41,8 @@ use crate::panel_dot::LayoutLocks;
 use crate::panel_registry::{PanelGroup, PanelKind};
 use operandi_core::item_list::ListFilter;
 use operandi_layout::{
-    DockPanel, EMPTY, Frame, Pane, Slot, TimelineState, ToolboxState, UV_VIEW, VIEW_3D,
-    WindowLayout,
+    CollapsedSides, DockPanel, EMPTY, Frame, Pane, Slot, TimelineState, ToolboxState, UV_VIEW,
+    VIEW_3D, WindowLayout,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -291,6 +291,7 @@ pub(super) struct Live {
     /// The timeline strip (UIC-195), and as the open command left it.
     timeline: TimelineState,
     timeline_default: TimelineState,
+    collapsed: CollapsedSides,
     uv_tab: bool,
     side: (f32, f32),
     tool_split: f32,
@@ -401,7 +402,8 @@ pub(super) struct Layouts {
     pub top_collapsed: bool,
     /// The docked side bars are collapsed to a line at their window edge
     /// (Jason 2026-11-18: a double-click on the resize line). Their width
-    /// stays in the panel state, so they reopen at it.
+    /// stays in the panel state, so they reopen at it. Each layout has its
+    /// own (UIC-195, UIC-198).
     pub left_collapsed: bool,
     pub right_collapsed: bool,
     /// The bottom panel row under the views is collapsed to a line at the
@@ -462,11 +464,13 @@ struct StateFile {
     // tabs.
     #[serde(default, skip_serializing_if = "is_false")]
     top_bar_collapsed: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
+    // The collapsed sides were app-wide until 2026-12-30. Read once, for
+    // the layout they were last seen in; its file keeps them now.
+    #[serde(default, skip_serializing)]
     left_collapsed: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing)]
     right_collapsed: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing)]
     bottom_collapsed: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     mru: Vec<String>,
@@ -515,6 +519,21 @@ impl Layouts {
     }
     pub fn set_collapsed(&mut self, bar: crate::collapse_line::Bar, on: bool) {
         *self.collapsed_mut(bar) = on;
+    }
+    /// The open layout's collapsed sides.
+    fn collapsed_sides(&self) -> CollapsedSides {
+        CollapsedSides {
+            left: self.left_collapsed,
+            right: self.right_collapsed,
+            bottom: self.bottom_collapsed,
+        }
+    }
+    fn set_collapsed_sides(&mut self, sides: CollapsedSides) {
+        self.left_collapsed = sides.left;
+        self.right_collapsed = sides.right;
+        self.bottom_collapsed = sides.bottom;
+        // A width meant for a side the last layout reopened.
+        self.side_reopen = None;
     }
 }
 
@@ -826,9 +845,6 @@ impl Operandi {
             }
             self.layouts.starred_only = state.starred_only;
             self.layouts.top_collapsed = state.top_bar_collapsed;
-            self.layouts.left_collapsed = state.left_collapsed;
-            self.layouts.right_collapsed = state.right_collapsed;
-            self.layouts.bottom_collapsed = state.bottom_collapsed;
             self.layouts.mru = state
                 .mru
                 .iter()
@@ -850,6 +866,11 @@ impl Operandi {
         // layout is chosen.
         match state {
             Some(state) => {
+                let old_sides = CollapsedSides {
+                    left: state.left_collapsed,
+                    right: state.right_collapsed,
+                    bottom: state.bottom_collapsed,
+                };
                 let name = state
                     .current
                     .filter(|n| self.layouts.find(n).is_some())
@@ -857,6 +878,9 @@ impl Operandi {
                 let status = self.status.clone();
                 self.open_layout_file(&name);
                 self.status = status;
+                if !old_sides.is_none() {
+                    self.layouts.set_collapsed_sides(old_sides);
+                }
                 let current = self.layouts.current.clone();
                 self.layouts.note_shown(&current);
             }
@@ -1065,9 +1089,9 @@ impl Operandi {
             ),
             starred_only: l.starred_only,
             top_bar_collapsed: l.top_collapsed,
-            left_collapsed: l.left_collapsed,
-            right_collapsed: l.right_collapsed,
-            bottom_collapsed: l.bottom_collapsed,
+            left_collapsed: false,
+            right_collapsed: false,
+            bottom_collapsed: false,
             mru: l.mru.clone(),
             locks: l.locks.clone(),
             tab_order: l.tab_order.clone(),
@@ -1212,6 +1236,7 @@ impl Operandi {
                 windows,
                 toolbox,
                 timeline,
+                collapsed: self.layouts.collapsed_sides(),
                 group_piece: self.layouts.group_piece.clone(),
                 mode_bar_bottom: self.layouts.mode_bar_bottom,
                 toolbar_mode: self.layouts.toolbar_mode.file_name(),
@@ -1242,6 +1267,7 @@ impl Operandi {
             windows,
             toolbox,
             timeline,
+            collapsed: self.layouts.collapsed_sides(),
             group_piece: self.layouts.group_piece.clone(),
             mode_bar_bottom: self.layouts.mode_bar_bottom,
             toolbar_mode: self.layouts.toolbar_mode.file_name(),
@@ -1416,6 +1442,7 @@ impl Operandi {
             // stay (UIC-195).
             timeline: crate::timeline::Timeline::hidden(),
             timeline_default: crate::timeline::Timeline::hidden(),
+            collapsed: doc.collapsed,
             side,
             tool_split: tool_split.clamp(0., 1.),
             scene_fraction: scene_fraction.clamp(0.25, 0.65),
@@ -1494,6 +1521,7 @@ impl Operandi {
             toolbox_default: self.layouts.toolbox_default,
             timeline: self.timeline.state(),
             timeline_default: self.layouts.timeline_default,
+            collapsed: self.layouts.collapsed_sides(),
             side: self.layouts.side,
             tool_split: self.tool_split,
             scene_fraction: self.scene_fraction,
@@ -1528,6 +1556,7 @@ impl Operandi {
         self.layouts.toolbox_default = live.toolbox_default;
         self.timeline.set_state(live.timeline);
         self.layouts.timeline_default = live.timeline_default;
+        self.layouts.set_collapsed_sides(live.collapsed);
         self.layouts.side = live.side;
         self.layouts.side_pending = true;
         self.tool_split = live.tool_split;

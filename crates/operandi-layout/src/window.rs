@@ -270,6 +270,10 @@ pub struct WindowLayout {
     /// (UIC-195, UIC-199); hidden for a layout without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeline: Option<TimelineState>,
+    /// The sides collapsed to a line at the window's edge (UIC-195). Files
+    /// without it open with nothing collapsed.
+    #[serde(default, skip_serializing_if = "CollapsedSides::is_none")]
+    pub collapsed: CollapsedSides,
     /// The built-in viewport looks draw every mesh shaded in this layout,
     /// not the ones being worked on alone (Animate; Jason, 2026-12-30).
     #[serde(default, skip_serializing_if = "is_false")]
@@ -313,6 +317,24 @@ pub struct TimelineState {
     pub open: bool,
     /// In points.
     pub height: f32,
+}
+
+/// Which sides of a layout are collapsed to a line at the window's edge.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CollapsedSides {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub left: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub right: bool,
+    /// The panel row under the views.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub bottom: bool,
+}
+
+impl CollapsedSides {
+    pub fn is_none(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// What makes a layout file a palette (LAY-50, LAY-51).
@@ -925,6 +947,7 @@ mod tests {
             palette: None,
             toolbox: None,
             timeline: None,
+            collapsed: CollapsedSides::default(),
             shade_every_mesh: false,
             mode_bar_bottom: false,
             toolbar_mode: None,
@@ -1073,6 +1096,7 @@ mod tests {
             palette: None,
             toolbox: None,
             timeline: None,
+            collapsed: CollapsedSides::default(),
             shade_every_mesh: false,
         };
         assert!(mk(0.169_44).same_as(&mk(0.169_444_4)));
