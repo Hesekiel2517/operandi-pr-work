@@ -1357,3 +1357,46 @@ fn wireframe_paint_takes_polygons_seen_edge_on_2972() {
     assert_eq!(expected.len(), 4);
     assert_eq!(faces, expected, "{}", a.status);
 }
+/// A box app whose mesh is a flat grid of `n` x `n` quads, one unit from
+/// the middle to its sides, facing the Front view (Wireframe, Polygons).
+fn wireframe_grid_app(n: u32) -> crate::Operandi {
+    let mut a = box_app();
+    let mut mesh = operandi_core::Mesh::default();
+    let at = |i: u32| i as f64 / n as f64 * 2. - 1.;
+    for j in 0..=n {
+        for i in 0..=n {
+            mesh.vertices.push(DVec3::new(at(i), at(j), 0.));
+        }
+    }
+    for j in 0..n {
+        for i in 0..n {
+            let v = j * (n + 1) + i;
+            mesh.faces.push(operandi_core::Face {
+                vertices: vec![v, v + 1, v + n + 2, v + n + 1],
+                uv: None,
+                material: Default::default(),
+                smooth: false,
+                part: None,
+                material_label: None,
+            });
+        }
+    }
+    let id = a.editor.scene.active().unwrap().id;
+    let items = &mut a.editor.scene.items;
+    items.iter_mut().find(|i| i.id == id).unwrap().mesh = mesh.into();
+    a.camera.view = View::Front;
+    a.display
+        .set_style(crate::view_display::Style::Wireframe, false);
+    a.editor.scene.selection.mode = Mode::Polygon;
+    a
+}
+#[test]
+fn tiny_polygons_facing_the_view_are_not_edge_on_2972() {
+    // Each quad is under a point across, but it faces the view: a stroke
+    // takes only what it crosses, not everything within the pick radius.
+    let a = wireframe_grid_app(1000);
+    let r = Rect::from_min_size(egui::pos2(0., 0.), vec2(1440., 900.));
+    let at = |x: f64| a.camera.project(DVec3::new(x, 0.1, 0.), r).unwrap().0;
+    assert!(at(2. / 1000.).x - at(0.).x < 1., "the quads must be tiny");
+    assert_eq!(a.edge_on_polygons_near(at(-0.5), at(-0.4), r), vec![]);
+}

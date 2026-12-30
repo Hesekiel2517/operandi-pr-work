@@ -10,12 +10,16 @@ use super::*;
 /// A polygon whose screen outline is thinner than this many points looks
 /// like a line.
 const EDGE_ON_THICKNESS: f32 = 1.;
+/// How far a polygon may lean out of the line of sight and still count as
+/// edge-on: the sine of the angle, about 6 degrees. Without it, a tiny
+/// polygon that faces the view (a dense mesh) would count as a line too.
+const EDGE_ON_LEAN: f64 = 0.1;
 
 impl Operandi {
     /// The polygons seen edge-on whose screen outline passes within the
     /// pick radius of the stroke `from`–`to`. Points are projected once
     /// per move, as for Edge mode's candidates.
-    pub(super) fn edge_on_polygons_near(&self, from: Pos2, to: Pos2, r: Rect) -> Vec<(u64, u32)> {
+    pub(crate) fn edge_on_polygons_near(&self, from: Pos2, to: Pos2, r: Rect) -> Vec<(u64, u32)> {
         let radius = self.pick_radius();
         let reach = Rect::from_two_pos(from, to).expand(radius);
         let projector = self.camera.projector(r);
@@ -25,6 +29,7 @@ impl Operandi {
             .editor
             .evaluated(operandi_core::evaluate::Purpose::Pick);
         let mut out = Vec::new();
+        let mut outline: Vec<Pos2> = Vec::new();
         for item in pick
             .items
             .iter()
@@ -58,17 +63,21 @@ impl Operandi {
                 {
                     continue;
                 }
-                let Some(outline) = face
-                    .vertices
-                    .iter()
-                    .map(|&v| projected.get(v as usize).copied().flatten())
-                    .collect::<Option<Vec<Pos2>>>()
-                else {
-                    continue;
-                };
-                if edge_on(&outline)
-                    && Rect::from_points(&outline).intersects(reach)
+                // Most polygons are nowhere near the stroke: drop them
+                // before anything costlier.
+                let mut bounds = Rect::NOTHING;
+                outline.clear();
+                outline.extend(
+                    face.vertices
+                        .iter()
+                        .map_while(|&v| projected.get(v as usize).copied().flatten())
+                        .inspect(|&q| bounds.extend_with(q)),
+                );
+                if outline.len() == face.vertices.len()
+                    && bounds.intersects(reach)
+                    && looks_like_a_line(&outline)
                     && outline_distance(&outline, from, to) < radius
+                    && self.leans_little(face, item, matrix, outline[0], r)
                 {
                     out.push((item.id, f as u32));
                 }
@@ -76,11 +85,35 @@ impl Operandi {
         }
         out
     }
+
+    /// Whether the line of sight at the screen point `at` runs along `face`,
+    /// give or take `EDGE_ON_LEAN`.
+    fn leans_little(
+        &self,
+        face: &operandi_core::Face,
+        item: &operandi_core::Item,
+        matrix: glam::DMat4,
+        at: Pos2,
+        r: Rect,
+    ) -> bool {
+        let corner = |i: usize| {
+            matrix.transform_point3(
+                item.mesh.vertices[face.vertices[i % face.vertices.len()] as usize],
+            )
+        };
+        let origin = corner(0);
+        let normal: DVec3 = (1..face.vertices.len())
+            .map(|i| (corner(i) - origin).cross(corner(i + 1) - origin))
+            .sum();
+        let (_, direction) = self.camera.ray(at, r);
+        normal.normalize_or_zero() != DVec3::ZERO
+            && normal.normalize().dot(direction).abs() < EDGE_ON_LEAN
+    }
 }
 
 /// Whether the screen `outline` is thinner than `EDGE_ON_THICKNESS`: its
 /// area over its longest extent.
-fn edge_on(outline: &[Pos2]) -> bool {
+fn looks_like_a_line(outline: &[Pos2]) -> bool {
     let n = outline.len();
     let twice_area: f32 = (0..n)
         .map(|i| {
