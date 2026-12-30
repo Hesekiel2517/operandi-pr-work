@@ -306,6 +306,7 @@ pub(super) fn renderer_panel() -> (Operandi, Context, operandi_core::kit_render:
         label: "Fast".into(),
         outputs: vec!["combined".into()],
         command: None,
+        live_command: None,
         ignores: Vec::new(),
         reads_snapshot: true,
         helper: Some(std::env::temp_dir().join("fake-helper")),

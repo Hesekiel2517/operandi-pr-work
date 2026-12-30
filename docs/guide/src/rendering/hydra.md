@@ -358,6 +358,10 @@ turning its kit off puts the view back to its shading style.
 `operandi.view.hydra on:true renderer:<kit id>.<name>` picks it from a
 script.
 
+A renderer that is its own program and draws live through its kit (it has
+a [`live_command`](../kits/renderers.md#draw-live-with-a-command)) is listed
+too, and works the same way.
+
 Arnold and 3Delight, which draw through the Hydra kit, are listed the
 same way once their own kits are installed (Get Arnold Kit…, Get
 3Delight Kit…), and not before.

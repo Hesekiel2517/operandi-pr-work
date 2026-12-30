@@ -373,3 +373,48 @@ fn a_sequence_is_not_painted_on() {
     assert!(e.image_pixels(id).unwrap_err().contains("image sequence"));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// CLN-20..25: a word names an image by its name, then its file, then its
+/// id, and is never a place in the list.
+#[test]
+fn a_word_finds_an_image_by_name_then_file_then_id() {
+    let dir = std::env::temp_dir().join(format!("operandi-image-called-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for n in 0..3 {
+        std::fs::write(dir.join(format!("frame_{n:04}.png")), b"").unwrap();
+    }
+    let file = |name: &str| dir.join(name).to_string_lossy().into_owned();
+    let mut scene = crate::Scene::default();
+    let mut add = |id: u64, name: &str, path: String, sequence| {
+        scene.images.push(crate::backdrop::SceneImage {
+            id,
+            name: name.into(),
+            path,
+            width: 4,
+            height: 2,
+            colorspace: Default::default(),
+            sequence,
+        });
+    };
+    let frames = ImageSequence::load(&dir.join("frame_0001.png")).unwrap();
+    add(8, "frame_[####]", file("frame_0001.png"), Some(frames));
+    add(9, "wall", file("wall.png"), None);
+    add(10, "9", file("9.png"), None);
+    let called = |scene: &crate::Scene, word: &str| scene.image_called(word).map(|i| i.id);
+    assert_eq!(called(&scene, "frame_[####]"), Ok(8));
+    // Any of its files, not only the one showing.
+    assert_eq!(called(&scene, &file("frame_0000.png")), Ok(8));
+    assert_eq!(called(&scene, &file("wall.png")), Ok(9));
+    assert_eq!(called(&scene, "8"), Ok(8));
+    assert_eq!(called(&scene, "9"), Ok(10), "the name wins");
+    for word in ["0", "1", "", "Wall", "frame_0000.png"] {
+        assert_eq!(called(&scene, word), Err(format!("No scene image {word}")));
+    }
+    for name in ["frame_0007.png", "frame_01.png", "frame_.png"] {
+        assert!(scene.image_called(&file(name)).is_err(), "{name}");
+    }
+    // A still of the same file is the one its path means.
+    let still = scene.image_for_path(&file("frame_0000.png"), 4, 2).unwrap();
+    assert_eq!(called(&scene, &file("frame_0000.png")), Ok(still));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

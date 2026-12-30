@@ -3,8 +3,8 @@
 //! the Shader Tree, their settings, pictures and Texture Locators, and the
 //! report's list of what stayed out.
 //!
-//! Every file here is written by this test from the format's layout; no
-//! saved scenes are used.
+//! Every file here is written by this test from the format's layout, but for
+//! the two decal scenes, which were made for these tests.
 use operandi_core::gradient::{GradientInput, KeyShape};
 use operandi_core::lxo::{self, Candidate, Control};
 use operandi_core::procedural::Pattern;
@@ -1135,4 +1135,149 @@ fn a_weave_comes_in() {
     };
     assert!((yarn_width - 0.6).abs() < 1e-6 && (roundness - 0.25).abs() < 1e-6);
     assert!(measured);
+}
+
+/// Two scenes saved by the format's own app, one made by script and one by
+/// hand, with a small decal and one twice its size (#2928): each is where
+/// it was put and shown once. The edit action holds what was set last; the
+/// setup action still has the UV projection a new image starts with. (Made
+/// for this project's tests.)
+#[test]
+fn saved_decals_keep_their_size_and_place() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lxo-decals");
+    for file in ["decal-basic.lxo", "decal-by-hand.lxo"] {
+        let bytes = std::fs::read(folder.join(file)).unwrap();
+        let mut proceed = |_: &str| true;
+        let mut control = Control::new(&mut proceed);
+        control.folder = Some(folder.clone());
+        let c = lxo::parse(&bytes, &mut control).unwrap();
+        for (name, size, place, picture) in [
+            ("DecalA", [0.1, 0.1, 0.1], [-0.2, 0., -0.15], "decal-a.png"),
+            ("DecalB", [0.2, 0.1, 0.2], [0.2, 0., 0.1], "decal-b.png"),
+        ] {
+            let (item, l) = locator(&c, name);
+            assert_eq!(l.projection, Projection::Planar, "{file} {name}");
+            assert_eq!(l.axis, 1, "{file} {name}");
+            assert_eq!(l.tiling, [Tiling::Reset; 2], "{file} {name}");
+            let near = |a: glam::DVec3, b: [f64; 3]| (a - glam::DVec3::from(b)).length() < 1e-6;
+            let t = &item.transform;
+            assert!(near(t.scale, size), "{file} {name}: {t:?}");
+            assert!(near(t.translation, place), "{file} {name}: {t:?}");
+            let TextureSource::ImageMap { image, .. } = &texture(&c, name).source else {
+                panic!("{name} is a picture");
+            };
+            let image = (c.scene.images.iter()).find(|i| Some(i.id) == *image);
+            assert_eq!(Path::new(&image.unwrap().path), folder.join(picture));
+        }
+    }
+}
+
+/// A texture's values and its locator's transforms: the edit action's
+/// first, then the scene's, then the setup's; a number only the item
+/// record has doesn't count (LTL-01, LTL-141).
+#[test]
+fn the_newest_action_decides_a_locators_values() {
+    let mut f = File::with_paint();
+    f.item(
+        "txtrLocator",
+        "",
+        21,
+        &[],
+        &[("projType", T("uv")), ("tileU", T("mirror"))],
+    );
+    let scale = [("scl.X", N(4.)), ("scl.Y", N(4.)), ("scl.Z", N(4.))];
+    f.item("scale", "", 22, &[("xfrmCore", 21, 0)], &scale);
+    f.item_with(
+        "translation",
+        "",
+        23,
+        &[("xfrmCore", 21, 1)],
+        &[("pos.X", N(7.))],
+        &[],
+    );
+    f.item(
+        "noise",
+        "Grain",
+        11,
+        &[("parent", 3, 1), ("shadeLoc", 21, 0)],
+        &[("effect", T("rough"))],
+    );
+    let records = [f.record("scl.X", &N(3.)), f.record("scl.Y", &N(2.))];
+    f.action("scene", 1, 22, &records);
+    let records = [
+        f.record("projType", &T("planar")),
+        f.record("tileU", &T("reset")),
+        f.record("tileV", &T("reset")),
+        (*b"ITEM", 22u32.to_be_bytes().to_vec()),
+        f.record("scl.X", &N(0.5)),
+    ];
+    f.action("edit", 0, 21, &records);
+    let c = f.import();
+    let (item, l) = locator(&c, "Grain");
+    assert_eq!(l.projection, Projection::Planar);
+    assert_eq!(l.tiling, [Tiling::Reset; 2]);
+    assert_eq!(item.transform.scale, glam::DVec3::new(0.5, 2., 4.));
+    assert_eq!(item.transform.translation, glam::DVec3::ZERO);
+}
+
+/// Groups above a texture locator scale, turn and move it, whatever they
+/// are called; with `worldXfrm` off they don't (LTL-151).
+#[test]
+fn groups_above_a_locator_move_it() {
+    // Each group from the locator up: scale, turn about Y, move.
+    type Group = (f64, f64, [f64; 3]);
+    let half_turn = std::f64::consts::FRAC_PI_2;
+    let half = (0.5, 0., [0.; 3]);
+    let cases: [(&str, &[Group], [f64; 3], f64); 3] = [
+        ("one", &[(0.1, 0., [0.; 3])], [0.02, 0., -0.01], 0.04),
+        ("nested", &[half, half], [0.05, 0., -0.025], 0.1),
+        (
+            "turned",
+            &[(0.5, half_turn, [0.2, 0., 0.])],
+            [0.15, 0., -0.1],
+            0.2,
+        ),
+    ];
+    let own = [0.2, 0., -0.1];
+    for (case, groups, middle, width) in cases {
+        for follows in [true, false] {
+            let mut f = File::with_paint();
+            let switch = [("worldXfrm", N(if follows { 1. } else { 0. }))];
+            f.item("txtrLocator", "", 21, &[("parent", 40, 0)], &switch);
+            put(&mut f, 21, 22, 0.4, 0., own);
+            for (k, (scale, turn, at)) in (0..).zip(groups) {
+                let id = 40 + k * 10;
+                let above = [("parent", id + 10, 0)];
+                let last = k as usize + 1 == groups.len();
+                let links = if last { &[][..] } else { &above[..] };
+                f.item("groupLocator", "Texture Group", id, links, &[]);
+                put(&mut f, id, id + 1, *scale, *turn, *at);
+            }
+            let links = [("parent", 3, 1), ("shadeLoc", 21, 0)];
+            f.item("noise", "Grain", 11, &links, &[("effect", T("rough"))]);
+            let c = f.import();
+            let (item, _) = locator(&c, "Grain");
+            let m = c.scene.world_matrix(item.id).unwrap();
+            let (middle, width) = if follows { (middle, width) } else { (own, 0.4) };
+            let off = (m.w_axis.truncate() - glam::DVec3::from(middle)).length();
+            assert!(off < 1e-6, "{case} {follows}: {}", m.w_axis);
+            let wide = m.x_axis.truncate().length();
+            assert!((wide - width).abs() < 1e-6, "{case} {follows}: {wide}");
+        }
+    }
+}
+
+/// Transform items for `owner`, numbered from `id`: an even scale, a turn
+/// about Y and a move.
+fn put(f: &mut File, owner: u32, id: u32, scale: f64, turn: f64, at: [f64; 3]) {
+    for (k, kind, base, v) in [
+        (0, "scale", "scl", [scale; 3]),
+        (1, "rotation", "rot", [0., turn, 0.]),
+        (2, "translation", "pos", at),
+    ] {
+        let names = ["X", "Y", "Z"].map(|axis| format!("{base}.{axis}"));
+        let mut channels: Vec<(&str, Set)> = vec![("type", T("core"))];
+        channels.extend(names.iter().zip(v).map(|(n, v)| (n.as_str(), N(v))));
+        f.item(kind, "", id + k, &[("xfrmCore", owner, k)], &channels);
+    }
 }

@@ -395,6 +395,7 @@ impl Editor {
                 p.bend = crate::bend::reset(p.bend, self.bend_axes(&self.scene));
                 self.dispatch(Command::Preview(p))?;
             }
+            Command::FitDeformBox => self.refit_deform_box()?,
             Command::ResetVertexMerge => {
                 let live = self
                     .session
@@ -598,6 +599,7 @@ impl Editor {
             | Command::MeshOpStash { .. }
             | Command::MeshStackPlace { .. }
             | Command::MeshStackUnplug { .. }
+            | Command::MeshStackEnd { .. }
             | Command::MeshOpEditBase { .. }
             | Command::SolidDrill(_)
             | Command::AxisDrill(_)

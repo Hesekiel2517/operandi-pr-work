@@ -35,31 +35,28 @@ fn is_component(mode: Mode) -> bool {
     matches!(mode, Mode::Vertex | Mode::Edge | Mode::Polygon)
 }
 
-/// The polygons of `mesh` whose points (`from` Vertex) or edges are all
-/// selected, the rule of Convert to Polygons.
+/// How many polygons of `mesh` have every corner selected (`from` Vertex)
+/// or on some selected edge: the rule of Convert to Polygons (CVS-01, 05).
 fn whole_polygons(
     mesh: &crate::Mesh,
     from: Mode,
     c: &crate::multi_active::ComponentSelection,
 ) -> usize {
-    if from == Mode::Vertex {
-        let mut picked = vec![false; mesh.vertices.len()];
-        for &v in &c.vertices {
-            if let Some(p) = picked.get_mut(v as usize) {
-                *p = true;
-            }
+    let mut picked = vec![false; mesh.vertices.len()];
+    let mut pick = |v: u32| {
+        if let Some(p) = picked.get_mut(v as usize) {
+            *p = true;
         }
-        let whole = |f: &&crate::Face| f.vertices.iter().all(|&v| picked[v as usize]);
-        return mesh.faces.iter().filter(whole).count();
-    }
-    let picked: crate::fxhash::FxHashSet<(u32, u32)> = c.edges.iter().copied().collect();
-    let whole = |f: &&crate::Face| {
-        let n = f.vertices.len();
-        (0..n).all(|i| {
-            let (a, b) = (f.vertices[i], f.vertices[(i + 1) % n]);
-            picked.contains(&(a.min(b), a.max(b)))
-        })
     };
+    if from == Mode::Vertex {
+        c.vertices.iter().for_each(|&v| pick(v));
+    } else {
+        for &(a, b) in c.edges.iter() {
+            pick(a);
+            pick(b);
+        }
+    }
+    let whole = |f: &&crate::Face| f.vertices.iter().all(|&v| picked[v as usize]);
     mesh.faces.iter().filter(whole).count()
 }
 

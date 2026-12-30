@@ -675,9 +675,15 @@ operandi_state! {
     show_locked: bool = true,
     /// View ▸ Show Falloffs: tint points by falloff weight (FO-06).
     show_falloffs: bool = true,
+    /// The shown falloff's weights, kept until they change.
+    falloff_weights_memo: viewport::FalloffWeightsMemo,
+    /// Bend++'s ring shading, the same way.
+    ring_reach_memo: viewport::RingReachMemo,
     /// FO-05: the next press off the handles draws the geometric falloff
     /// (armed when one is chosen, or by its Draw button).
     falloff_draw_armed: bool,
+    /// The falloff layer that press draws, 0 the first (its Draw button's).
+    falloff_draw_layer: usize,
     /// FO-52: the in-progress Lasso falloff outline, in view pixels.
     lasso_outline: Vec<glam::DVec2>,
     /// FO-54: the last browsed Image falloff picture, used for the picker folder.
@@ -1035,6 +1041,9 @@ operandi_state! {
     /// The Tool Chain falloff picked in the Mesh Stack list, with its op
     /// (mesh_stack_falloff_ui.rs): its handles show in the view.
     mesh_stack_falloff: Option<(operandi_core::mesh_stack_editor::OpRef, u64)>,
+    /// The picked Mesh Stack operation whose drags in the view Q or Esc
+    /// turned off (items/mesh_op_drag.rs).
+    mesh_op_drag_off: Option<operandi_core::mesh_stack_editor::OpRef>,
     /// The Mesh Stack list's input rows: which ops show their Selection and
     /// Falloffs the other way from the default, the Add Selection
     /// browser's op and the picked selection row (mesh_stack_selection_ui.rs).
@@ -1333,6 +1342,12 @@ operandi_state! {
     /// Item mode: time and place of the last press, so the next one can
     /// make it a double-click on an Instancer copy (Pick Copies).
     last_copy_press: Option<(f64, Pos2)>,
+    /// The last press on Bend++'s curve, so the next one can make it a
+    /// double-click that adds a ring.
+    last_curve_press: Option<(f64, Pos2)>,
+    /// The Bend++ ring last pointed at, whose handles stay up while the
+    /// pointer is near it.
+    bend_ring_pointed: std::cell::Cell<Option<usize>>,
     polygon_click_seeds: Option<PolygonClickSeeds>,
     /// This press applied Bridge or Spike on mouse down (click_finish.rs),
     /// so its release isn't a second Apply.
@@ -3268,6 +3283,7 @@ impl Operandi {
         self.release_idle_field_over_view(ctx);
         self.accept_item_field_on_press(ctx);
         self.drop_key_in_tool_field(ctx);
+        self.follow_mesh_op_pick();
         self.drop_paint_keys(ctx);
         self.drop_uv_brush_keys(ctx);
         self.frame_status = self.status.clone();
@@ -3435,6 +3451,10 @@ impl Operandi {
         }
         // DMN-01: Dimensions counts as a tool, so it goes before the clears.
         if self.dimensions_escape(ctx) {
+            return true;
+        }
+        // MSH-20: a picked mesh operation's drags drop like a tool.
+        if self.drop_mesh_op_drag_keys(ctx) {
             return true;
         }
         // SPEC-BACKGROUND-CONSTRAINT: Esc over a view with no tool edit in

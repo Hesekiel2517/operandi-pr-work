@@ -60,18 +60,20 @@ fn action_text(layer: &super::actions::Layer, id: u32) -> Option<&str> {
         })
 }
 
-/// An item's eye (`visible`): the scene action's value wins over the setup
-/// action's and the item's own (Modo keeps an eye switched in Animate mode
-/// there; LXA-01 layer order). A mesh instance that sets none has its
-/// source's: Modo shares the channels an instance doesn't change (a hidden
-/// source hides its untouched instances, as the reference renders them).
+/// An item's eye (`visible`): the edit action's value wins over the scene
+/// action's, the setup action's and the item's own (LTL-160; Modo keeps an
+/// eye switched in Animate mode in the scene action). A mesh instance that
+/// sets none has its source's: Modo shares the channels an instance doesn't
+/// change (a hidden source hides its untouched instances, as the reference
+/// renders them).
 pub(super) fn eye<'a>(
     id: u32,
     items: &'a BTreeMap<u32, RawItem>,
     extras: &'a Extras,
 ) -> Option<&'a str> {
     let eye_of = |id: u32| {
-        action_text(&extras.actions.scene, id)
+        action_text(&extras.actions.edit, id)
+            .or_else(|| action_text(&extras.actions.scene, id))
             .or_else(|| action_text(&extras.actions.setup, id))
             .or_else(|| items.get(&id).and_then(|i| text(i, "visible")))
     };

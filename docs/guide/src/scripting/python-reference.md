@@ -20,7 +20,7 @@ Raise it to end the script or kit job and undo everything it did, usually when a
 
 Runs a command line, e.g. run("operandi.time.set frame:12") or run("operandi.time.set", frame=12).
 
-Returns True, or the command's answer text for a line that answers. A kit command that answers (answers = true or effect = "query" in its kit.toml) runs at once, as part of this script, and returns its answer as a Python value. A command that refuses or fails raises CommandError with its own message; with check=False it returns False instead.
+Returns True, or the command's answer text for a line that answers. operandi.clip.addSequence and clip.addStill return the image they loaded: {"id": 8, "name": "frame_[####]"}. A kit command that answers (answers = true or effect = "query" in its kit.toml) runs at once, as part of this script, and returns its answer as a Python value. A command that refuses or fails raises CommandError with its own message; with check=False it returns False instead.
 
 ### `operandi.query(command, **args)`
 
@@ -440,9 +440,17 @@ Runs fn() on Operandi's turn, as its own undo step named label. Any thread may p
 
 One frame Operandi asks a kit's renderer for ([[renderer]] with command). Reads the job folder the command was given; everything but scene_snapshot() may be called from any thread.
 
+### `operandi.LiveSession`
+
+A live picture a kit's renderer draws ([[renderer]] with live_command): the Preview window's or a 3D view's. Reads the session folder the command was given. Use one from one thread of yours.
+
 ### `operandi.render_job(folder)`
 
 The frame a kit's render command was asked for: its job argument.
+
+### `operandi.live_session(folder)`
+
+The live picture a kit's live command was asked for: its session argument.
 
 ### `operandi.every(seconds, fn, label="Kit", kit=None)`
 
@@ -490,6 +498,7 @@ These commands answer a question and change nothing. Ask them with `operandi.que
 
 | Command | What it answers | Example |
 |---|---|---|
+| `image.list` | Reports the scene's images: id, name, file path, pixel size and whether each is an image sequence. A script gets them as JSON. | `image.list` |
 | `item.channel` | Sets (or with ? reads) one channel of an item or shader layer; one undo step. Channel names are Operandi's own for now. | `item.channel intensity ?` |
 | `operandi.acs.bindMap` | Reads a mesh's bind map as JSON: each joint of the rig and the weight map Bind from Maps would give it. | `operandi.acs.bindMap` |
 | `operandi.acs.query` | Reads the scene's character rigs as JSON: context, options, modules, guides, joints, controllers, the spline spine's items, controller spaces, bound meshes and retargeting. | `operandi.acs.query` |

@@ -12,11 +12,15 @@ part of the mesh it works on (see
 With nothing in its **Selection**, a step works on the whole mesh: every
 polygon, or every edge for the edge steps.
 
+With a step picked in the list and no tool on, you can also change its
+numbers by dragging in a 3D view: see
+[Mesh Stack operations](../interface/hauling.md#mesh-stack-operations).
+
 ## The steps
 
 | Step | Folder | Works on | What it does |
 |---|---|---|---|
-| **Bridge** | Edit | Edges | Joins two edge runs or loops with new polygons, as [Bridge](../duplicate/bridge.md). With nothing selected it bridges the mesh's open borders, so two loose pieces with one open border each join up. |
+| **Bridge** | Edit | Polygons or edges | Joins separate groups of polygons, or edge runs or loops, with new polygons, as [Bridge](../duplicate/bridge.md). **Selection Type** says which; see [Bridge step](#bridge-step). |
 | **Loop Slice** | Edit | Edges | Cuts loops across the ring of each chosen edge, as [Loop Slice](../edit/slice-tools.md). With a **Count** above 1 the loops are spaced evenly and **Position** is set aside. |
 | **Hard Edge** | Edit | Edges | Marks the chosen edges hard (or, with **Hardness** set to **Soft**, soft) and rebuilds the vertex normals. **Mode: By Angle** takes only the chosen edges sharper than **Angle**. **Clear Other Hard Edges** softens the rest. |
 | **Hard Edge Convert** | Edit | Edges | Turns every chosen edge where the shading splits into a hard edge; other edges keep what they had. It can also remove the normal map and the smoothing groups (always for the whole mesh). |
@@ -34,6 +38,29 @@ polygon, or every edge for the edge steps.
 | **Radial Sweep** | Duplicate | Edges | Spins a profile round an axis into a surface, as [Radial Sweep](../duplicate/radial-sweep.md). With nothing selected the whole mesh is the profile, and its lines and curves are used up. |
 | **Text** | Create / Primitives | Adds | Adds the letters of **Text** as flat polygons, as the [Text](../modeling/text.md) tool. Empty text adds nothing. |
 | **Arc** | Create / Primitives | Adds | Adds an arc-shaped polygon round **Center**, starting toward **Start** and turning **Angle** toward **End**, as the [Arc](../modeling/arc.md) tool. |
+
+## Bridge step
+
+**Selection Type** says what the step joins:
+
+- **Polygons**: each group of touching polygons is joined to the next by its
+  outline, and the chosen polygons are removed. Turn **Remove Polygons** off
+  to keep them.
+- **Edges**: edge runs or loops, such as open borders.
+
+Select polygons and add **Bridge** in Polygons mode, and the step starts with
+those polygons and **Selection Type** on **Polygons**. In every other mode it
+starts on **Edges**.
+
+The groups are joined in the order you picked them. **Select by Index** shows
+that order, for example `12,3,8`, and you can type another one. Selections
+made by a rule go by polygon number.
+
+With nothing in its **Selection**, the step bridges the mesh's open borders
+and removes nothing, so two loose pieces with one open border each join up.
+
+If you change **Selection Type** after picking, the old numbers don't fit any
+more: the step does nothing and says so. Select again and press **Set**.
 
 ## Clone steps
 
@@ -288,6 +315,7 @@ its effector when the scene opens; keys and links on them keep working.
 | Step | What it does |
 |---|---|
 | **Bend** | Curls the points into an arc, starting at its effector item. **Axis** is the direction the mesh runs along, and a positive **Angle** curls it towards the next axis round: an X Axis curls towards +Y, Y towards +Z and Z towards +X (a negative Angle curls the other way). Turning the effector turns the whole bend. With **Use Length** on, the arc covers **Length** of the mesh; with it off, **Radius** sets the arc's radius instead (it is greyed while Use Length is on). The mesh past the arc carries on straight in the bent direction; points behind the effector stay. A new Bend (Angle 0°) changes nothing. |
+| **Bend++** | The [Bend++](../deform/bend-plus-plus.md#bend-in-the-mesh-stack) tool as a step: a box that fits itself round the mesh, rings that bend, size and twist it, and the tool's handles in the view while the step is picked. It needs no effector item. **Fit to Mesh** fits the box again. |
 | **Twist** | Turns the points around a line through its effector item along **Axis** (the axis turns with the effector). **Twist Per Unit** turns them more for every metre along the axis; **Taper Per Unit** widens (or, below 0%, narrows) them for every metre along it; **Spiral Amount** turns them more the further they are from the axis, by the full amount at **Spiral Radius**. With **Spiral Decay** on, the spiral fades with distance along the axis. A new Twist changes nothing. |
 | **Transform Effector** | Moves, turns and scales the points by how far its effector item has moved, turned and scaled from its rest pose (see [Effector items](#effector-items)). Turning and scaling pivot at the effector. A new step changes nothing. |
 | **Rotation Effector** | Turns the points by how far its effector item has turned from its rest pose, around the effector's position. Moving or scaling the effector alone changes nothing. |

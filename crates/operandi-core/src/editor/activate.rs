@@ -38,7 +38,7 @@ impl Editor {
     pub(super) fn handle_activate_native(&mut self, t: Tool) -> Result<AfterCommand> {
         // RPT-08: a new tool session starts with nothing to repeat.
         self.session.last_transform_step = None;
-        if self.spatial_falloff.is_some() && !self.takes_falloff(t) {
+        if self.spatial_falloff.is_some() && !self.takes_falloff(t) && !t.ignores_falloff() {
             return Err(crate::tool_card::falloff_refusal());
         }
         // Another open tool was dropped first by `tool_switch`.
@@ -382,6 +382,14 @@ impl Editor {
                 None => fitted,
             };
             Parameters { bend, ..params }
+        } else if t == Tool::BendBox {
+            // The box is fitted to each new target; Mode, Origin and
+            // Direction stay as last used.
+            let bend_box = crate::BendBoxOptions {
+                area: self.fit_deform_box(t, &self.scene)?,
+                ..params.bend_box
+            };
+            Parameters { bend_box, ..params }
         } else {
             params
         };
@@ -530,7 +538,7 @@ impl Editor {
         if card.layers.action_centre == crate::tool_card::ActionCentre::Neutral
             && (!card.modes.contains(self.scene.selection.mode)
                 || self.action_context != crate::ActionContext::default()
-                || self.spatial_falloff.is_some())
+                || (self.spatial_falloff.is_some() && !card.layers.falloff && !t.ignores_falloff()))
         {
             return Err(format!(
                 "{} requires {} and neutral context",

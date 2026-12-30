@@ -1103,8 +1103,14 @@ pub(crate) fn field(
 /// A checkbox row: no left label, the box at the field column's start and
 /// its text to the right (UIC-115). Clicking either toggles it.
 pub(crate) fn check(ui: &mut Ui, label: &str, value: &mut bool) -> Response {
+    check_with_key(ui, label, label, value)
+}
+
+/// A checkbox with its own key when several rows have the same label (two
+/// falloffs' Use World Transforms).
+pub(crate) fn check_with_key(ui: &mut Ui, key: &str, label: &str, value: &mut bool) -> Response {
     let (rects, _) = frame(ui, None, "");
-    let row = Row::check(label, label, false);
+    let row = Row::check(key, label, false);
     let mut v = Value::Bool(*value);
     let (mixed, layers) = crate::value_display::take_mixed_layers();
     let mut response = field(ui, rects.field, &row, &mut v, mixed);

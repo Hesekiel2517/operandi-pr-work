@@ -263,19 +263,35 @@ impl Editor {
         }
     }
 
+    /// The released drag that a falloff change still works out again from the
+    /// points it began at (FSD-10). An ended one stays as it is.
+    fn reweighted_transform_step(&self) -> Option<(&Live, &TransformStep)> {
+        self.current_transform_step().filter(|(live, step)| {
+            !live.applied
+                && !step.ended
+                && step.base.selection.mode != Mode::Item
+                && step.params.uv.is_none()
+        })
+    }
+
+    /// Where the falloff's weights are read for the edit in progress: the
+    /// points the tool started from, or the ones the drags so far did while
+    /// a falloff change still updates them (`reapply_transform_falloff`).
+    /// Otherwise the mesh as it is now.
+    pub(crate) fn falloff_fit_scene(&self) -> &Scene {
+        if let Some(live) = self.session.live.as_ref().filter(|l| l.applied) {
+            return &live.base;
+        }
+        self.reweighted_transform_step()
+            .map_or(&self.scene, |(_, step)| &step.base)
+    }
+
     /// #741 / UIC-307: falloff changes update the open tool's latest drag.
     /// A pending transform already re-previews in the falloff command.
     pub(crate) fn reapply_transform_falloff(&mut self) -> Result<()> {
-        let Some((live, step)) = self.current_transform_step() else {
+        let Some((live, step)) = self.reweighted_transform_step() else {
             return Ok(());
         };
-        if live.applied
-            || step.ended
-            || step.base.selection.mode == Mode::Item
-            || step.params.uv.is_some()
-        {
-            return Ok(());
-        }
         let resumed = step.resume(live);
         let editable_in_fields = step.editable_in_fields;
         let params = resumed.params.clone();

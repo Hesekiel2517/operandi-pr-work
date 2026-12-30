@@ -1015,6 +1015,8 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         "pmodel.workplane.item" => "workplane",
         "falloff.meshop.item" => "falloff",
         "deform.bend.item" => "bend",
+        // The tool's icon, itself a stand-in until the studio one is made.
+        "deform.bendBox.item" => "bend",
         "deform.twist.item" => "twist",
         "deform.transform.item" => "transform",
         "deform.rotate.item" => "rotate",
@@ -1453,6 +1455,13 @@ impl Operandi {
         } else {
             name
         };
+        // NG-467a: past the step the stack ends at, in its place but off.
+        let past_end = op.past_end && !op.unplugged;
+        let suffix = match suffix {
+            Some(s) if past_end => Some(format!("{s} · off")),
+            None if past_end => Some("· off".to_owned()),
+            s => s,
+        };
         let mut row = TreeRow::new(OpKey::Op(item.id, op.id), 0, name, 2);
         row.suffix = suffix;
         // Renaming edits the op's own label, not the shown short name.
@@ -1473,7 +1482,7 @@ impl Operandi {
         } else {
             Selected::No
         };
-        row.style.dimmed = !op.enabled || op.unplugged;
+        row.style.dimmed = !op.live();
         if let Some(OpStatus::Failed(reason)) = status {
             row.tint = Some(theme::error());
             row.tip = Some(format!("Failed, passed through: {reason}"));
@@ -1493,11 +1502,17 @@ impl Operandi {
                 "Unplugged: kept, not evaluated. Wire it into the chain on the Mesh Stack graph"
                     .into(),
             );
+        } else if past_end {
+            row.tip = Some(
+                "After the step wired to the stack's mesh output: kept, not evaluated. \
+                 Click its eye to turn it on, with the steps before it"
+                    .into(),
+            );
         } else if op.kind.takes_selection() && !op.selection.is_empty() {
             row.tip = Some("Works on its Select by Index".into());
         }
         row.cells[0] = Cell::Toggle {
-            on: op.enabled,
+            on: op.eye(),
             tip: "On or off".into(),
             dimmed: false,
         };
@@ -1691,7 +1706,7 @@ impl Operandi {
                 key: OpKey::Op(item, op),
                 ..
             } => {
-                let on = ops.iter().find(|o| o.id == op).is_some_and(|o| o.enabled);
+                let on = ops.iter().find(|o| o.id == op).is_some_and(|o| o.eye());
                 self.run(Command::MeshOpEnable {
                     op: OpRef { item, op },
                     on: !on,
@@ -1810,6 +1825,8 @@ impl Operandi {
             }
         };
         if matches!(key, OpKey::Op(..)) {
+            // MSH-19: picking it again turns its drags back on.
+            self.mesh_op_drag_off = None;
             self.mesh_stack_falloff = None;
             self.mesh_stack_toggled.selection = None;
         }
@@ -2125,17 +2142,7 @@ impl Operandi {
         let Some(def) = kind.def() else {
             return Vec::new();
         };
-        let values = kind.values();
-        let mut group = None;
-        def.fields()
-            .iter()
-            .filter(|f| is_number_field(&f.kind))
-            .filter_map(|f| {
-                let label = crate::tool_form::label_alone(&f.label, &mut group);
-                let value = values.get(&*f.key)?.as_f64()?;
-                Some(StripNumber::new(&f.key, label, value))
-            })
-            .collect()
+        field_numbers(def.fields(), &kind.values())
     }
 
     /// Step `r`'s kind and name in its list.
@@ -2155,41 +2162,14 @@ impl Operandi {
         let Some(def) = kind.def() else {
             return;
         };
-        let (values, defaults) = (kind.values(), def.defaults());
-        let mut changes = serde_json::Map::new();
-        let mut dragged = false;
-        for n in self
-            .step_numbers(r)
-            .iter()
-            .filter(|n| keys.contains(&n.key))
-        {
-            let fields = def.fields();
-            let Some(f) = fields.iter().find(|f| *f.key == *n.key) else {
-                continue;
-            };
-            let value = values.get(&n.key).cloned().unwrap_or_default();
-            let default = defaults.get(&n.key).cloned().unwrap_or_default();
-            let row = FieldRow {
-                key: &n.key,
-                label: &n.label,
-                value: &value,
-                default: &default,
-                tip: "",
-            };
-            let size = vec2(width, crate::option_row::ROW_HEIGHT);
-            let why = def.field_unavailable(&n.key, &values);
-            ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
-                ui.set_width(width);
-                crate::form::rows::scope(ui, &format!("value-strip-{}", n.key), |ui| {
-                    crate::form::captions::with(ui, |ui| {
-                        let drawn = ui.gated_ui(why.as_deref(), |ui| {
-                            plain_field_row(ui, &f.kind, &row, &mut changes)
-                        });
-                        dragged |= drawn.inner.dragged();
-                    });
-                });
-            });
-        }
+        let (changes, dragged) = strip_rows(
+            ui,
+            def.fields(),
+            (&kind.values(), &def.defaults()),
+            |key, values| def.field_unavailable(key, values),
+            keys,
+            width,
+        );
         let edits = OpEdits {
             changes,
             dragged,
@@ -2284,6 +2264,21 @@ impl Operandi {
                 "Falloff steps are retired: add a falloff with (Add Falloff) under the \
                  operation it should shape, and delete this step.",
             );
+        }
+        if def_id == operandi_core::meshop_bend_box::BEND_BOX_ID {
+            let op = OpRef {
+                item: item.id,
+                op: op_id,
+            };
+            if let Err(why) = crate::deformers::bend_box_step_panel::section(
+                ui,
+                &self.editor,
+                op,
+                values,
+                changes,
+            ) {
+                self.status = why;
+            }
         }
         if def_id == operandi_core::meshop_wrap::WRAP_ID
             && let Some(e) = wrap_section(ui, &self.editor.scene, values, item.id, op_id, changes)
@@ -2470,6 +2465,71 @@ pub(crate) fn is_number_field(kind: &FieldKind) -> bool {
             | FieldKind::Angle
             | FieldKind::Percent
     )
+}
+
+/// The number fields among `fields` with their `values`, named as they
+/// stand alone, for the value strip.
+pub(crate) fn field_numbers(
+    fields: &[operandi_core::meshop_types::Field],
+    values: &serde_json::Value,
+) -> Vec<StripNumber> {
+    let mut group = None;
+    fields
+        .iter()
+        .filter(|f| is_number_field(&f.kind))
+        .filter_map(|f| {
+            let label = crate::tool_form::label_alone(&f.label, &mut group);
+            let value = values.get(&*f.key)?.as_f64()?;
+            Some(StripNumber::new(&f.key, label, value))
+        })
+        .collect()
+}
+
+/// The value strip's boxes for number fields `keys` of a step or its
+/// effector, each `width` wide. Returns what was changed and whether a box
+/// was dragged. `with` is the values and their defaults.
+pub(crate) fn strip_rows(
+    ui: &mut Ui,
+    fields: &[operandi_core::meshop_types::Field],
+    with: (&serde_json::Value, &serde_json::Value),
+    why: impl Fn(&str, &serde_json::Value) -> Option<String>,
+    keys: &[String],
+    width: f32,
+) -> (serde_json::Map<String, serde_json::Value>, bool) {
+    let (values, defaults) = with;
+    let mut changes = serde_json::Map::new();
+    let mut dragged = false;
+    for n in field_numbers(fields, values) {
+        if !keys.contains(&n.key) {
+            continue;
+        }
+        let Some(f) = fields.iter().find(|f| *f.key == *n.key) else {
+            continue;
+        };
+        let value = values.get(&n.key).cloned().unwrap_or_default();
+        let default = defaults.get(&n.key).cloned().unwrap_or_default();
+        let row = FieldRow {
+            key: &n.key,
+            label: &n.label,
+            value: &value,
+            default: &default,
+            tip: "",
+        };
+        let size = vec2(width, crate::option_row::ROW_HEIGHT);
+        let why = why(&n.key, values);
+        ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+            ui.set_width(width);
+            crate::form::rows::scope(ui, &format!("value-strip-{}", n.key), |ui| {
+                crate::form::captions::with(ui, |ui| {
+                    let drawn = ui.gated_ui(why.as_deref(), |ui| {
+                        plain_field_row(ui, &f.kind, &row, &mut changes)
+                    });
+                    dragged |= drawn.inner.dragged();
+                });
+            });
+        });
+    }
+    (changes, dragged)
 }
 
 /// One row of an op's form, drawn by its field kind.

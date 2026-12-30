@@ -27,6 +27,7 @@ impl Operandi {
             || self.meshop_handle_hit(at, r).is_some()
             || self.item_handle_hit(at, r).is_some()
             || self.bend_hit(at, r).is_some()
+            || self.bend_box_hit(at, r).is_some()
             || self.pen_hit(at, r).is_some()
             || self.tube_hit(at, r).is_some()
             || self.draw_point_hit(at, r)

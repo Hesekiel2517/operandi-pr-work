@@ -20,6 +20,7 @@ pub struct ViewportPicture {
     /// The picture's sequence number: a new one is uploaded.
     pub key: u64,
     /// Physical pixels per Cycles texel, anchored at the viewport origin.
+    /// [`STRETCHED`] fills the view, whatever the picture's size.
     pub pixel_size: u32,
     /// Skip raster scene overlays while the live camera is moving or settling.
     pub hide_overlays: bool,
@@ -27,7 +28,8 @@ pub struct ViewportPicture {
     pub height: u32,
     /// Premultiplied sRGB RGBA, top row first.
     pub rgba: Arc<Vec<u8>>,
-    /// Little-endian `f32` distances, top row first. Cycles keeps raster depth.
+    /// Little-endian `f32` distances, top row first. Without them (Cycles,
+    /// a kit's picture file) Operandi's own surfaces give the depth.
     pub depth: Option<Arc<Vec<u8>>>,
     /// Perspective (else orthographic) and the view's near clip
     /// (perspective) or depth range (orthographic), as `camera_uniform`.
@@ -39,6 +41,9 @@ pub struct ViewportPicture {
     /// style (Jason 2026-12-21).
     pub own_sky: bool,
 }
+
+/// A [`ViewportPicture::pixel_size`]: stretch the picture over the view.
+pub const STRETCHED: u32 = 0;
 
 const SHADER: &str = r#"
 struct Params { mode: vec4<f32> };
@@ -58,24 +63,50 @@ fn pixel(uv: vec2<f32>) -> vec2<i32> {
   return vec2<i32>(clamp(uv * size, vec2<f32>(0.0), size - 1.0));
 }
 @fragment fn fs_colour(in: Out) -> @location(0) vec4<f32> {
+  if (p.mode.z < 0.5) { return textureLoad(colour_tex, pixel(in.uv), 0); }
   // Fragment positions are physical pixel centres in this view's own target.
   let texel = vec2<u32>(in.pos.xy) / u32(p.mode.z);
   return textureLoad(colour_tex, min(texel, textureDimensions(colour_tex) - 1u), 0);
 }
+// A reduced frame covers several screen pixels per depth sample. A
+// constant depth across that footprint cuts holes in sloping item masks.
+// Interpolate in projected depth (affine on a plane). Limit each slope
+// to the smaller one-sided difference so a silhouette stays a step.
+fn slope(lo: f32, mid: f32, hi: f32) -> f32 {
+  let a = mid - lo;
+  let b = hi - mid;
+  return select(0.0, sign(a) * min(abs(a), abs(b)), a * b > 0.0);
+}
+fn project_depth(z: f32) -> f32 {
+  if (z >= 1e30) { return 1.0; }
+  if (p.mode.x > 0.5) { return 1.0 - p.mode.y / max(z, p.mode.y); }
+  return clamp(z / p.mode.y, 0.0, 1.0);
+}
+fn neighbour(at: vec2<i32>, last: vec2<i32>, centre: f32) -> f32 {
+  let z = textureLoad(depth_tex, clamp(at, vec2<i32>(0), last), 0).r;
+  return select(project_depth(z), centre, z >= 1e30);
+}
 struct Frag { @location(0) colour: vec4<f32>, @builtin(frag_depth) depth: f32 };
 @fragment fn fs(in: Out) -> Frag {
+  let size = textureDimensions(depth_tex);
+  let pos = in.uv * vec2<f32>(size);
+  // Allow for rounding in the interpolated UVs at native size.
+  const native_step = 0.999;
+  let enlarged = any(fwidth(pos) < vec2<f32>(native_step));
   let texel = pixel(in.uv);
   let c = textureLoad(colour_tex, texel, 0);
   let z = textureLoad(depth_tex, texel, 0).r;
-  var d = 1.0;
   // Nothing drawn here and no sky of its own: the view's background shows.
   if (z >= 1e30 && p.mode.w < 0.5) { discard; }
-  if (z < 1e30) {
-    if (p.mode.x > 0.5) {
-      d = 1.0 - p.mode.y / max(z, p.mode.y);
-    } else {
-      d = clamp(z / p.mode.y, 0.0, 1.0);
-    }
+  var d = project_depth(z);
+  if (enlarged && z < 1e30) {
+    let last = vec2<i32>(size) - vec2<i32>(1);
+    let x = vec2<i32>(1, 0);
+    let y = vec2<i32>(0, 1);
+    let sx = slope(neighbour(texel-x, last, d), d, neighbour(texel+x, last, d));
+    let sy = slope(neighbour(texel-y, last, d), d, neighbour(texel+y, last, d));
+    let offset = pos - (vec2<f32>(texel) + vec2<f32>(0.5));
+    d = clamp(d + dot(offset, vec2<f32>(sx, sy)), 0.0, 1.0);
   }
   var f: Frag;
   f.colour = c;

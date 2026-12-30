@@ -25,6 +25,16 @@ middle = { sideways = "loop_slice_current", up = "loop_slice_inset" }
 right = { sideways = "loop_slice_count" }
 
 [[tool]]
+tool = "BendBox"
+# Left is Bend++'s own drag (Strength). Middle steps through its rings, as
+# Loop Slice's does through its slices. Up and down it sets how softly the
+# bend starts or stops at an end one, and how much a ring in between bends.
+# Right shapes the current one. A double-click on the curve adds rings, so
+# Count has no drag of its own to start with.
+middle = { sideways = "ringCurrent", up = ["ringFalloff", "ringBend"] }
+right = { sideways = "ringTwist", up = "ringSize" }
+
+[[tool]]
 tool = "Bevel"
 right = { sideways = "bevel_segments" }
 
@@ -114,38 +124,266 @@ tool = "Tube"
 # (default-hauls-2026-12-19, Tube rows).
 right = { sideways = "tub_segments", up = "tub_sides" }
 
-# Mesh Stack primitive ops (GitHub #26): with the op's row selected and
-# no tool on, the same right-drag as the tool changes the op's own values
-# (`tool` is the op type, the values are its value names). The Cube
-# follows the Cube tool on the default work plane: X sideways, Z up.
+# Mesh Stack operations (GitHub #26, #2914): with the op picked and no
+# tool on, a drag in the view changes the op's own values (`tool` is the op
+# type, the values are its value names, a deformer's its effector's). They
+# follow the starting assignments of MESH-STACK-HAUL (MSH-10, MSH-24),
+# except the right button on the seven solid shapes: that is the create
+# tools' own (#26). An op that isn't here starts without any.
 
 [[meshop]]
 tool = "prim.capsule.item"
+left = { sideways = ["sizeX", "sizeY", "sizeZ"] }
+middle = { sideways = "endsegments", up = "endsize" }
 right = { sideways = "sides", up = "segments" }
 
 [[meshop]]
 tool = "prim.cone.item"
+left = { sideways = ["sizeX", "sizeY", "sizeZ"] }
 right = { sideways = "sides", up = "segments" }
 
 [[meshop]]
 tool = "prim.cube.item"
+left = { sideways = ["sizeX", "sizeY", "sizeZ"] }
+middle = { sideways = "radius", up = "segmentsR" }
 right = { sideways = "segmentsX", up = "segmentsZ" }
 
 [[meshop]]
 tool = "prim.cylinder.item"
+left = { sideways = ["sizeX", "sizeY", "sizeZ"] }
 right = { sideways = "sides", up = "segments" }
 
 [[meshop]]
 tool = "prim.ellipsoid.item"
+left = { sideways = ["sizeX", "sizeY", "sizeZ"] }
+middle = { sideways = ["bulgeTop", "bulgeSide"] }
 right = { sideways = "sides", up = "segments" }
 
 [[meshop]]
 tool = "prim.sphere.item"
+left = { sideways = ["sizeX", "sizeY", "sizeZ"] }
 right = { sideways = "sides", up = "segments" }
 
 [[meshop]]
 tool = "prim.toroid.item"
+middle = { sideways = "ringRadius", up = ["xSection", "height"] }
 right = { sideways = "sides", up = "segments" }
+
+[[meshop]]
+tool = "array.clone.item"
+left = { sideways = ["offX", "offZ"], up = "offY" }
+right = { sideways = ["numX", "numZ"], up = "numY" }
+
+[[meshop]]
+tool = "cRebuild.mOp"
+right = { sideways = "ptCount" }
+
+[[meshop]]
+tool = "chamfer.edit.item"
+left = { sideways = "offset" }
+middle = { sideways = "depth" }
+right = { sideways = "segments", up = "sourceSegs" }
+
+[[meshop]]
+tool = "curve.circle.item"
+left = { sideways = "radius" }
+
+[[meshop]]
+tool = "curve.diamond.item"
+left = { sideways = "size.X", up = "size.Y" }
+
+[[meshop]]
+tool = "curve.ellipse.item"
+left = { sideways = "size.X", up = "size.Y" }
+
+[[meshop]]
+tool = "curve.nsided.item"
+left = { sideways = ["size.X", "size.Y"] }
+right = { sideways = "sides" }
+
+[[meshop]]
+tool = "curve.rectangle.item"
+left = { sideways = ["size.X", "size.Y"] }
+
+[[meshop]]
+tool = "curve.star.item"
+left = { sideways = ["size.X", "size.Y"] }
+middle = { sideways = "scale" }
+right = { sideways = "sides" }
+
+[[meshop]]
+tool = "curve.sweep"
+middle = { sideways = "rotate" }
+right = { sideways = "steps" }
+
+[[meshop]]
+tool = "curveToBezier"
+left = { sideways = "length" }
+
+[[meshop]]
+tool = "deform.bend.item"
+left = { sideways = "angle" }
+middle = { sideways = "length", up = "radius" }
+
+[[meshop]]
+tool = "deform.bendBox.item"
+left = { sideways = "strength" }
+middle = { sideways = "ringCurrent", up = ["ringFalloff", "ringBend"] }
+right = { sideways = "ringTwist", up = "ringSize" }
+
+[[meshop]]
+tool = "deform.magnet.item"
+left = { sideways = "range" }
+
+[[meshop]]
+tool = "deform.pushInfluence.item"
+left = { sideways = "distance" }
+
+[[meshop]]
+tool = "deform.twist.item"
+left = { sideways = "twistPerUnit", up = "taperPerUnit" }
+middle = { sideways = "spiralRadius", up = "spiralAmount" }
+
+[[meshop]]
+tool = "detriangulate.meshop.item"
+left = { sideways = "flatness", up = "maxAngle" }
+
+[[meshop]]
+tool = "edge.bevel.item"
+left = { sideways = "inset" }
+middle = { sideways = "depth" }
+right = { sideways = "segments" }
+
+[[meshop]]
+tool = "edge.bridge.item"
+middle = { sideways = "tension", up = "twist" }
+right = { sideways = "segments" }
+
+[[meshop]]
+tool = "edge.chamfer.item"
+left = { sideways = "offset", up = "mitering" }
+middle = { sideways = "depth" }
+right = { sideways = "segments" }
+
+[[meshop]]
+tool = "edge.extrude.item"
+left = { sideways = "inset", up = "shift" }
+
+[[meshop]]
+tool = "edge.relax.item"
+left = { sideways = "offset" }
+
+[[meshop]]
+tool = "edge.slide.item"
+left = { sideways = "dist" }
+middle = { sideways = "tension" }
+right = { sideways = "segs" }
+
+[[meshop]]
+tool = "hardedge.meshop.item"
+left = { sideways = "angle" }
+
+[[meshop]]
+tool = "linear.clone.item"
+middle = { sideways = ["sclX", "sclY", "sclZ"] }
+right = { sideways = "num" }
+
+[[meshop]]
+tool = "pmodel.edge.subdivide"
+left = { sideways = "count" }
+
+[[meshop]]
+tool = "pmodel.splitEdges.item"
+left = { sideways = "gap" }
+
+[[meshop]]
+tool = "poly.bevel.item"
+left = { sideways = "inset", up = "shift" }
+right = { sideways = "segments" }
+
+[[meshop]]
+tool = "poly.extrude.item"
+right = { sideways = "segs" }
+
+[[meshop]]
+tool = "poly.julienne.item"
+middle = { sideways = ["sizX", "sizY", "sizZ"] }
+right = { sideways = ["numX", "numZ"], up = "numY" }
+
+[[meshop]]
+tool = "poly.knife.item"
+right = { sideways = "gap" }
+
+[[meshop]]
+tool = "poly.loopSlice.item"
+middle = { sideways = "depth" }
+right = { sideways = "count" }
+
+[[meshop]]
+tool = "poly.reduct.item"
+left = { sideways = "number" }
+middle = { sideways = "boundaryWeight", up = "materialWeight" }
+
+[[meshop]]
+tool = "poly.smshift.item"
+left = { sideways = "shift" }
+middle = { sideways = "scale", up = "maxAngle" }
+
+[[meshop]]
+tool = "poly.spikey.item"
+left = { sideways = "factor" }
+
+[[meshop]]
+tool = "radial.array.item"
+left = { up = "offset" }
+middle = { sideways = "end", up = "start" }
+right = { sideways = "sides" }
+
+[[meshop]]
+tool = "scatter.clone.item"
+left = { sideways = ["sizeZ", "sizeY", "sizeX"] }
+middle = { sideways = "scale", up = "varyS" }
+right = { sideways = "number" }
+
+[[meshop]]
+tool = "smooth.meshop.item"
+left = { sideways = "strn" }
+right = { sideways = "iter" }
+
+[[meshop]]
+tool = "surfaceConstraint.meshop.item"
+left = { sideways = "offset" }
+middle = { sideways = "strength", up = "maxDistance" }
+
+[[meshop]]
+tool = "symmetrize.meshop.item"
+left = { sideways = "offset" }
+
+[[meshop]]
+tool = "uvtransform"
+left = { sideways = "offset.U", up = "offset.V" }
+middle = { sideways = "scale", up = "push" }
+
+[[meshop]]
+tool = "vert.bevel.item"
+left = { sideways = "inset" }
+right = { sideways = "segments" }
+
+[[meshop]]
+tool = "vert.extrude.item"
+left = { sideways = "inset", up = "shift" }
+
+[[meshop]]
+tool = "vert.merge.item"
+left = { sideways = "dist" }
+
+[[meshop]]
+tool = "xfrm.jitter.item"
+left = { sideways = ["rangeX", "rangeY", "rangeZ"] }
+
+[[meshop]]
+tool = "xfrm.push.item"
+left = { sideways = "dist" }
 
 # Not wired yet (spec section 2):
 # - Left-button values of Polygon Bevel, Edge Bevel, Chamfer edit, Vertex

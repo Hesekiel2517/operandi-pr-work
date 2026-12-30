@@ -393,6 +393,14 @@ pub(super) const COMMANDS: &[Entry] = &[
         .quiet()
         .operandi()
         .example("operandi.shader.tree"),
-    script("image.list", Shading, "Reports the scene's images: name, file path and pixel size.")
-        .operandi().query(),
+    script("image.list", Shading, "Reports the scene's images: id, name, file path, pixel size and whether each is an image sequence. A script gets them as JSON.")
+        .on_editor(
+            "List the scene's images as JSON: images [{id, name, path, width, height, sequence}], in the Images list's order; sequence is true for numbered files that play. The commands that take an image take any of its name, path and id.",
+            &[],
+            crate::materials::image_query::run,
+        )
+        .query()
+        .quiet()
+        .operandi()
+        .example("image.list"),
 ];
