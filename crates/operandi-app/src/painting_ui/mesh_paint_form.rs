@@ -1,0 +1,376 @@
+//! Mesh Paint's Tool Properties (missing-tools-g6 G6-MESH-PAINT v1), one
+//! function per group of rows. The tool itself is in mesh_paint_ui.rs.
+use crate::create_utility::Utility;
+use crate::form::Unit;
+use crate::tool_form::{self as tf, ToolForm};
+use operandi_core::duplicate_items::ParentMode;
+use operandi_core::mesh_paint::{
+    GeometrySource, MeshPaintSettings, PaintEffect, PaintMode, PaintParameter, RotationMode,
+    SizeMode,
+};
+
+/// Mesh Paint's Tool Properties (the spec's settings).
+pub(crate) fn mesh_paint_form(f: &mut ToolForm<Utility>, s: &MeshPaintSettings) {
+    brush_rows(f);
+    f.separator();
+    size_rows(f);
+    f.separator();
+    rotation_rows(f, s);
+    f.separator();
+    parameter_rows(f);
+    f.separator();
+    count_rows(f);
+    f.separator();
+    copy_rows(f, s);
+    f.note(mode_note(s.mode));
+}
+
+/// The settings a row shows.
+fn read(u: &Utility) -> MeshPaintSettings {
+    match u {
+        Utility::MeshPaint(s) => *s,
+        _ => MeshPaintSettings::default(),
+    }
+}
+
+/// Changes one setting.
+fn edit(u: &mut Utility, change: impl FnOnce(&mut MeshPaintSettings)) {
+    if let Utility::MeshPaint(s) = u {
+        change(s);
+    }
+}
+
+/// A whole number of copies.
+fn count(v: f64, what: &str) -> std::result::Result<u32, String> {
+    if v.fract() != 0. || !(1. ..=1000.).contains(&v) {
+        return Err(format!("{what} must be a whole number from 1 to 1000"));
+    }
+    Ok(v as u32)
+}
+
+/// Paint Mode and the brush.
+fn brush_rows(f: &mut ToolForm<Utility>) {
+    f.field(tf::choice(
+        "mp-mode",
+        "Paint Mode",
+        &[
+            (PaintMode::Slide, "Slide"),
+            (PaintMode::Strokes, "Strokes"),
+            (PaintMode::Drop, "Drop"),
+            (PaintMode::DropNoScale, "Drop (no Scale)"),
+            (PaintMode::Linear, "Linear"),
+            (PaintMode::Array, "Array"),
+            (PaintMode::Radial, "Radial"),
+        ],
+        |u: &Utility| read(u).mode,
+        |u, m| edit(u, |s| s.mode = m),
+    ))
+    .field(tf::number(
+        "mp_brush_size",
+        "Brush Size",
+        Unit::Suffix(" px"),
+        |u: &Utility| read(u).brush_size,
+        |u, v| {
+            if v.is_nan() || v <= 0. {
+                return Err("Brush Size must be more than 0".into());
+            }
+            edit(u, |s| s.brush_size = v);
+            Ok(())
+        },
+    ))
+    .field(tf::number(
+        "mp_density",
+        "Brush Density",
+        Unit::Percent,
+        |u: &Utility| read(u).brush_density,
+        |u, v| {
+            if !(0. ..=100.).contains(&v) {
+                return Err("Brush Density is 0 to 100 %".into());
+            }
+            edit(u, |s| s.brush_density = v);
+            Ok(())
+        },
+    ));
+}
+
+/// How big each copy is (MP-11).
+fn size_rows(f: &mut ToolForm<Utility>) {
+    f.field(tf::choice(
+        "mp-size-mode",
+        "Size Mode",
+        &[
+            (SizeMode::Uniform, "Uniform"),
+            (SizeMode::Adaptive, "Adaptive"),
+            (SizeMode::Random, "Random"),
+            (SizeMode::AdaptiveRandom, "Adaptive + Random"),
+            (SizeMode::Locked, "Locked"),
+        ],
+        |u: &Utility| read(u).size_mode,
+        |u, m| edit(u, |s| s.size_mode = m),
+    ))
+    .fields_from(tf::vector(
+        "mp_size",
+        "Size",
+        Unit::Percent,
+        |u: &Utility| read(u).size,
+        |u, a, v| {
+            edit(u, |s| s.size[a] = v);
+            Ok(())
+        },
+    ))
+    .field(tf::number(
+        "mp_scale_increment",
+        "Scale Increment",
+        Unit::Percent,
+        |u: &Utility| read(u).scale_increment,
+        |u, v| {
+            edit(u, |s| s.scale_increment = v.max(0.));
+            Ok(())
+        },
+    ));
+}
+
+/// How each copy is turned and lifted (MP-09, MP-10).
+fn rotation_rows(f: &mut ToolForm<Utility>, s: &MeshPaintSettings) {
+    f.field(tf::choice(
+        "mp-rotation-mode",
+        "Rotation Mode",
+        &[
+            (RotationMode::Uniform, "Uniform"),
+            (RotationMode::SurfaceAlign, "Surface Align"),
+            (RotationMode::Random, "Random"),
+            (RotationMode::SurfaceAlignRandom, "Surface Align + Random"),
+            (RotationMode::SurfaceAlignTablet, "Surface Align + Tablet"),
+            (
+                RotationMode::SurfaceAlignTabletNoPitch,
+                "Surface Align + Tablet (no Pitch)",
+            ),
+            (RotationMode::ScreenAlignTablet, "Screen Align + Tablet"),
+            (
+                RotationMode::ScreenAlignTabletNoPitch,
+                "Screen Align + Tablet (no Pitch)",
+            ),
+        ],
+        |u: &Utility| read(u).rotation_mode,
+        |u, m| edit(u, |s| s.rotation_mode = m),
+    ))
+    .fields_from(tf::vector(
+        "mp_rotation",
+        "Rotation",
+        Unit::Angle,
+        |u: &Utility| read(u).rotation,
+        |u, a, v| {
+            edit(u, |s| s.rotation[a] = v);
+            Ok(())
+        },
+    ))
+    .field(tf::check(
+        "mp_rotation_snap",
+        "Rotation Snapping",
+        |u: &Utility| read(u).rotation_snap,
+        |u, on| edit(u, |s| s.rotation_snap = on),
+    ))
+    .field(
+        tf::number(
+            "mp_snap_angle",
+            "Angle",
+            Unit::Angle,
+            |u: &Utility| read(u).snap_angle,
+            |u, v| {
+                if v.is_nan() || v <= 0. {
+                    return Err("Angle must be more than 0°".into());
+                }
+                edit(u, |s| s.snap_angle = v);
+                Ok(())
+            },
+        )
+        .enabled_if(s.rotation_snap, "Turn Rotation Snapping on first"),
+    )
+    .field(tf::number(
+        "mp_offset",
+        "Offset",
+        Unit::Distance,
+        |u: &Utility| read(u).offset,
+        |u, v| {
+            edit(u, |s| s.offset = v);
+            Ok(())
+        },
+    ));
+}
+
+/// What changes the copies along the way (MP-12).
+fn parameter_rows(f: &mut ToolForm<Utility>) {
+    let parameters = [
+        (PaintParameter::Falloff, "Falloff"),
+        (PaintParameter::Pressure, "Pressure"),
+        (PaintParameter::Slope, "Slope"),
+        (PaintParameter::Altitude, "Altitude"),
+        (PaintParameter::InverseSlope, "1.0 − Slope"),
+        (PaintParameter::InverseAltitude, "1.0 − Altitude"),
+    ];
+    let effects = [
+        (PaintEffect::None, "(none)"),
+        (PaintEffect::Density, "Density"),
+        (PaintEffect::Size, "Size"),
+        (PaintEffect::Rotation, "Rotation"),
+        (PaintEffect::SizeDensity, "Size + Density"),
+    ];
+    f.field(tf::choice(
+        "mp-param1",
+        "Parameter 1",
+        &parameters,
+        |u: &Utility| read(u).parameter1.0,
+        |u, p| edit(u, |s| s.parameter1.0 = p),
+    ))
+    .field(tf::choice(
+        "mp-effect1",
+        "Effect 1",
+        &effects,
+        |u: &Utility| read(u).parameter1.1,
+        |u, e| edit(u, |s| s.parameter1.1 = e),
+    ))
+    .field(tf::choice(
+        "mp-param2",
+        "Parameter 2",
+        &parameters,
+        |u: &Utility| read(u).parameter2.0,
+        |u, p| edit(u, |s| s.parameter2.0 = p),
+    ))
+    .field(tf::choice(
+        "mp-effect2",
+        "Effect 2",
+        &effects,
+        |u: &Utility| read(u).parameter2.1,
+        |u, e| edit(u, |s| s.parameter2.1 = e),
+    ));
+}
+
+/// How many copies Linear, Array and Radial place.
+fn count_rows(f: &mut ToolForm<Utility>) {
+    f.field(tf::number(
+        "mp_linear",
+        "Linear Count",
+        Unit::Count,
+        |u: &Utility| f64::from(read(u).linear_count),
+        |u, v| {
+            let n = count(v, "Linear Count")?;
+            edit(u, |s| s.linear_count = n);
+            Ok(())
+        },
+    ))
+    .field(tf::number(
+        "mp_array_x",
+        "Array Count X",
+        Unit::Count,
+        |u: &Utility| f64::from(read(u).array_count[0]),
+        |u, v| {
+            let n = count(v, "Array Count X")?;
+            edit(u, |s| s.array_count[0] = n);
+            Ok(())
+        },
+    ))
+    .field(tf::number(
+        "mp_array_y",
+        "Array Count Y",
+        Unit::Count,
+        |u: &Utility| f64::from(read(u).array_count[1]),
+        |u, v| {
+            let n = count(v, "Array Count Y")?;
+            edit(u, |s| s.array_count[1] = n);
+            Ok(())
+        },
+    ))
+    .field(tf::number(
+        "mp_radial",
+        "Radial Count",
+        Unit::Count,
+        |u: &Utility| f64::from(read(u).radial_count),
+        |u, v| {
+            let n = count(v, "Radial Count")?;
+            edit(u, |s| s.radial_count = n);
+            Ok(())
+        },
+    ));
+}
+
+/// What is copied, and what each copy is (MP-14, MP-15).
+fn copy_rows(f: &mut ToolForm<Utility>, s: &MeshPaintSettings) {
+    f.field(tf::check(
+        "mp_3d",
+        "3D Brush",
+        |u: &Utility| read(u).brush_3d,
+        |u, on| edit(u, |s| s.brush_3d = on),
+    ))
+    .field(tf::choice(
+        "mp-source",
+        "Geometry Source",
+        &[
+            (GeometrySource::AllLayers, "All BG Layers"),
+            (GeometrySource::RandomLayer, "Random BG Layer"),
+        ],
+        |u: &Utility| read(u).source,
+        |u, g| edit(u, |s| s.source = g),
+    ))
+    .field(
+        tf::check(
+            "mp_instances",
+            "Create Instances",
+            |u: &Utility| read(u).instances,
+            |u, on| edit(u, |s| s.instances = on),
+        )
+        // #46.8: it had no tooltip, unlike Create Instancer below.
+        .tip("Each copy is a new instance item of its background mesh instead of geometry added to the selected mesh"),
+    )
+    .field(
+        tf::check(
+            "mp_replicas",
+            "Create Instancer",
+            |u: &Utility| read(u).replicas,
+            |u, on| edit(u, |s| s.replicas = on),
+        )
+        .tip(
+            "Each stroke makes one Instancer item, with a point per copy, instead of separate copies (G8 RP-7)",
+        ),
+    )
+    .field(
+        tf::choice(
+            "mp-parent",
+            "Parent",
+            &[
+                (ParentMode::Off, "Off"),
+                (ParentMode::Hierarchy, "Hierarchy"),
+                (ParentMode::Root, "Root"),
+                (ParentMode::Primary, "Primary"),
+            ],
+            |u: &Utility| read(u).parent,
+            |u, p| edit(u, |s| s.parent = p),
+        )
+        .enabled_if(
+            s.instances,
+            "Parent is for instances: turn Create Instances on",
+        ),
+    );
+}
+
+/// How to use `mode`.
+fn mode_note(mode: PaintMode) -> &'static str {
+    match mode {
+        PaintMode::Slide => {
+            "Press on the selected mesh, drag to slide the copy, release to place it. Ctrl first: the drag sizes it."
+        }
+        PaintMode::Strokes => {
+            "Drag over the selected mesh: copies scatter inside the brush along the stroke."
+        }
+        PaintMode::Drop => "Click to place; drag from it to size it and turn it about the surface.",
+        PaintMode::DropNoScale => "Click to place; drag from it to turn it about the surface.",
+        PaintMode::Linear => {
+            "Drag from A to B: Linear Count copies along the line. Shift: 45° steps."
+        }
+        PaintMode::Array => {
+            "Drag a rectangle: Array Count X × Y copies on its grid. Shift: a square."
+        }
+        PaintMode::Radial => {
+            "Click the centre and drag out: Radial Count copies in a ring. Shift: 45° start."
+        }
+    }
+}
