@@ -40,3 +40,31 @@ fn lattice_opens_its_window_and_its_values_make_the_line() {
     assert!(effector.is_effector(), "{}", a.status);
     assert_eq!(effector.parent, Some(mesh));
 }
+
+#[test]
+fn wrap_asks_for_the_cage_and_makes_the_step() {
+    let mut a = box_app();
+    a.run(Command::Mode(Mode::Item));
+    let mesh = a.editor.scene.selection.item.unwrap();
+    // One mesh only: greyed out, with why, and no window.
+    let why = state(&a, WRAP).unavailable;
+    assert!(why.unwrap().contains("second mesh"));
+    a.execute(WRAP);
+    assert!(a.wrap_dialog.is_none());
+    a.run(Command::DuplicateItem);
+    let cage = a.editor.scene.selection.item.unwrap();
+    assert_ne!(cage, mesh);
+    a.run(Command::SelectItem(Some(mesh)));
+    a.execute(WRAP);
+    let dialog = a.wrap_dialog.take();
+    let line = dialog
+        .unwrap_or_else(|| panic!("{}", a.status))
+        .line()
+        .unwrap();
+    assert_eq!(line, format!("deform.wrap.create cage:{cage}"));
+    a.execute(&line);
+    let stack = a.editor.scene.item(mesh).unwrap().mesh_stack.as_ref();
+    let op = &stack.unwrap().ops[0];
+    assert_eq!(op.kind.type_id(), "deform.meshWrap.item", "{}", a.status);
+    assert!(crate::cage_ui::binder(op.kind.type_id()).is_some());
+}

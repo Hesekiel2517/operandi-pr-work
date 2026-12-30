@@ -1,4 +1,4 @@
-<!-- help-ids: item.addDeformer, weightMap.addDeformer, deform.lattice.create, Lattice ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: item.addDeformer, weightMap.addDeformer, deform.lattice.create, Lattice, deform.wrap.create, Wrap ; template: panel ; since: 0.1.0 -->
 # Deformers
 
 A **deformer** bends, twists or moves a mesh without changing its own points, so
@@ -26,6 +26,7 @@ first the mesh looks the same, because the effector hasn't moved yet.
 | **Twist** | Twists the mesh around the effector |
 | **Magnet** | Pulls the points near the effector along with it |
 | **Lattice…** | Puts a cage of control points around the mesh |
+| **Wrap…** | Bends the mesh with a simpler mesh around it |
 | **Morph** | Blends in the morph map picked in the Vertex Maps list |
 | **MDD File…** | Plays a point cache file on the mesh |
 
@@ -45,6 +46,27 @@ Stack, after the ones it already has. Its settings are in
 
 The control points are locators under the cage. Select one or more and move them
 to shape the mesh.
+
+## The Wrap window
+
+**Wrap…** lets a simple mesh, the **cage**, bend a detailed one inside it.
+
+1. Make a closed mesh around the detailed one, for example a cube or a rough copy.
+2. Select the detailed mesh and click **Wrap…**.
+3. Pick the cage in **Cage Mesh** and click **OK**. Nothing is made until then.
+4. Move, turn or scale the cage's **points**. The mesh inside follows.
+
+- Moving the cage as an item does nothing. Only its points count.
+- Both meshes are lined up by their own coordinates, so keep their origins in the
+  same place.
+- Points outside the cage stay where they are.
+- The cage must be closed, with all its polygons facing the same way. If it isn't,
+  the step says so and the mesh stays as it is.
+- After adding or removing points on the cage, click **Rebind** in the step's
+  properties.
+
+If you want the mesh to follow the cage as an item too, use the
+[Cage Deformer](cage-deformer.md).
 
 ## Related
 

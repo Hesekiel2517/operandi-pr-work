@@ -44,6 +44,11 @@
       "tooltip": "Put a cage of control points around the mesh and shape it by moving them · deform.lattice.create"
     },
     {
+      "command": "deform.wrap.create",
+      "label": "Wrap…",
+      "tooltip": "Bend the mesh with a simpler closed mesh around it · deform.wrap.create"
+    },
+    {
       "command": "item.addDeformer morphDeform",
       "label": "Morph",
       "tooltip": "Blend in the picked morph map, with a Strength you can key · item.addDeformer morphDeform"

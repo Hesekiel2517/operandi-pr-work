@@ -1165,6 +1165,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `autoFit` (boolean): Default true: the lattice is exactly the mesh's box. False: the unit box at the mesh's origin.
   - `parent` (string): The item the lattice goes under, by id, or none; default the mesh.
   - `mesh` (string): Not supported: select the mesh instead.
+- **`deform.wrap.create`** — Add a Mesh Wrap step on top of the selected mesh's Mesh Stack: moving the points of the cage mesh bends the mesh inside it. The cage must be a closed mesh whose polygons all face the same way, and it is fitted as it is now.
+  - `cage` (string, required): The cage mesh item, by id.
+  - `level` (integer): 1 to 6. Accepted and not used: the result is always exact.
 - **`operandi.actionLayer.new`** — Add a layer to the active action, right above the active layer, and make it active, one undo step. An additive layer adds to what is below it; an override layer replaces it, for every channel of the actor until it has a mask.
   - `type` (string): additive or override (default additive).
   - `name` (string): Its name (default Additive or Override).

@@ -179,6 +179,7 @@ pub const FALLOFF_OPS: &[&str] = &[
     "deform.curveConstraint.item",
     "deform.lattice.item",
     "deform.magnet.item",
+    "deform.meshWrap.item",
     "deform.morphInfluence.item",
     "deform.pushInfluence.item",
     "deform.rotate.item",

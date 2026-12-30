@@ -112,6 +112,9 @@ impl Editor {
         if let Command::AddLattice(setup) = cmd {
             return self.add_lattice(setup).map(|()| None);
         }
+        if let Command::AddMeshWrap(cage) = cmd {
+            return self.add_mesh_wrap(cage).map(|()| None);
+        }
         if let Command::ShaderTree(edit) = &cmd {
             return self.edit_shader_tree(edit.clone()).map(|()| None);
         }

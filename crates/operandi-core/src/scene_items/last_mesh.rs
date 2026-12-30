@@ -263,6 +263,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::RenameTool(_)
             | Command::AddDeformer(_)
             | Command::AddLattice(_)
+            | Command::AddMeshWrap(_)
             | Command::Visibility { .. }
             | Command::SetItemsVisible { .. }
             | Command::VisibilityWithChildren { .. }

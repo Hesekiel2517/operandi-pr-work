@@ -938,6 +938,8 @@ operandi_state! {
         = [items::rename_tab::UTILITIES.to_owned()].into(),
     /// The Deformers tab's Lattice window (deformers_tab.rs).
     lattice_dialog: Option<items::deformers_tab::LatticeDialog>,
+    /// Its Wrap window.
+    wrap_dialog: Option<items::deformers_tab::WrapDialog>,
     /// The Rename tab's fields (rename_tab.rs).
     rename_tab: items::rename_tab::RenameFields,
     /// The Duplicate tools' source bounds for their handles, remembered
@@ -3194,6 +3196,7 @@ impl Operandi {
             (self.mesh_cleanup_notice.is_some(), "Mesh Cleanup result"),
             (self.set_part.is_some(), "Set Part dialog"),
             (self.lattice_dialog.is_some(), "Lattice dialog"),
+            (self.wrap_dialog.is_some(), "Wrap dialog"),
             (
                 self.shading.rename_material.is_some(),
                 "Rename Material dialog",
@@ -4030,6 +4033,7 @@ impl Operandi {
         self.save_sculpt_settings();
         self.scale_offset_dialog(ctx);
         self.show_lattice_dialog(ctx);
+        self.show_wrap_dialog(ctx);
         self.work_plane_dialogs(ctx);
         self.solid_sketch_dialog(ctx);
         self.preferences_window(ctx);

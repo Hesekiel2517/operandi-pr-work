@@ -55,6 +55,17 @@ fn lattice(a: &Map<String, Value>) -> crate::Result<Option<Command>> {
     })))
 }
 
+fn wrap(a: &Map<String, Value>) -> crate::Result<Option<Command>> {
+    let cage = req_str(a, "cage")?;
+    let cage = cage.trim().parse();
+    let cage = cage.map_err(|_| "cage must be a mesh item's id")?;
+    // The finer levels only come closer to what ours works out directly.
+    if opt_u64(a, "level")?.is_some_and(|n| !(1..=6).contains(&n)) {
+        return Err("level must be 1 to 6".into());
+    }
+    Ok(Some(Command::AddMeshWrap(cage)))
+}
+
 pub(super) const COMMANDS: &[Entry] = &[
     script("item.addDeformer", Modeling, "Adds a deformer to every selected mesh, with one effector item that moves them all.")
         .undo()
@@ -103,4 +114,16 @@ pub(super) const COMMANDS: &[Entry] = &[
             opt("mesh", TEXT, N, None),
         ])
         .example("deform.lattice.create 2 4 2"),
+    script("deform.wrap.create", Modeling, "Bends the selected mesh with another mesh around it; bare opens the Wrap dialog.")
+        .undo()
+        .on_editor(
+            "Add a Mesh Wrap step on top of the selected mesh's Mesh Stack: moving the points of the cage mesh bends the mesh inside it. The cage must be a closed mesh whose polygons all face the same way, and it is fitted as it is now.",
+            &[
+                jreq("cage", "string", "The cage mesh item, by id."),
+                jopt("level", "integer", "1 to 6. Accepted and not used: the result is always exact."),
+            ],
+            |_, _, a| wrap(a),
+        )
+        .args(&[opt("cage", TEXT, N, None), opt("level", INT, N, None)])
+        .example("deform.wrap.create 3"),
 ];

@@ -1,15 +1,17 @@
 # Deformers tab: open questions
 
-The rules are DEFORMERS.md (DFT-01..25).
+The rules are DEFORMERS.md (DFT-01..29).
 
 - **DFT-Q1 Spline, Bezier and Curve Constraint.** The reference makes an
   effector with node items (DFT-12, DFT-13, DFT-19). Ours follow a curve drawn
   in a mesh. Until it is decided how the buttons should work they are left out;
   the steps are in the Mesh Ops list.
-- **DFT-Q2 Wrap (DFT-15, DFT-20..25).** How a wrapped point follows is
-  measured for a cube as the cage only. Slanted, dented or open cages, turned
-  items and four-sided faces that aren't flat are still open, so there is no
-  button.
+- **DFT-Q2 Wrap: three cages without a known rule (DFT-29).** A point in a dent
+  of the cage, an open cage, and a cage with a polygon facing the other way.
+  Ours: such a point stays, and such a cage gets a message and bends nothing.
+- **DFT-Q6 Wrap's cage as wireframe (DFT-15).** The reference changes the cage's
+  drawing to wireframe. We have no such setting per item: ours draws like any
+  mesh that isn't active, which is wireframe in a new view.
 - **DFT-Q3 Lag and Slack.** We have no such steps, and what they do is not
   measured.
 - **DFT-Q4 Folders, containers and the two lists.** Normalizing and Deform

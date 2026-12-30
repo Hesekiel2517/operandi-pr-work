@@ -9,6 +9,7 @@ use crate::mesh_stack_editor::OpRow;
 use crate::meshop_bend::BEND_ID;
 use crate::meshop_lattice::LATTICE_ID;
 use crate::meshop_magnet::MAGNET_ID;
+use crate::meshop_mesh_wrap::{MESH_WRAP_ID, rest_of};
 use crate::meshop_morph_influence::MORPH_INFLUENCE_ID;
 use crate::meshop_rotate_effector::ROTATE_EFFECTOR_ID;
 use crate::meshop_transform_effector::TRANSFORM_EFFECTOR_ID;
@@ -259,6 +260,41 @@ impl Editor {
             Ok((op, effector))
         });
         self.finish_deformer(mesh, added, "Add Lattice".into(), before)
+    }
+
+    /// The meshes the Wrap window offers as the cage: every mesh that has
+    /// polygons but the one it bends.
+    pub fn wrap_cages(&self) -> Result<Vec<u64>> {
+        let mesh = self.lattice_target()?;
+        let cages: Vec<u64> = (self.scene.items.iter())
+            .filter(|i| i.id != mesh && i.is_mesh() && i.kit.is_none())
+            .filter(|i| i.mesh.polygon_count() > 0 || i.mesh_stack.is_some())
+            .map(|i| i.id)
+            .collect();
+        if cages.is_empty() {
+            return Err("Wrap needs a second mesh to be the cage".into());
+        }
+        Ok(cages)
+    }
+
+    /// `deform.wrap.create` (DFT-15): mesh `cage` bends the selected mesh,
+    /// fitted to its points as they are now.
+    pub(crate) fn add_mesh_wrap(&mut self, cage: u64) -> Result<()> {
+        self.require_idle()?;
+        let mesh = self.lattice_target()?;
+        if self.scene.item(mesh).is_some_and(|i| i.deformers_only())
+            && !crate::splat_stack::takes_op(MESH_WRAP_ID)
+        {
+            return Err(crate::splat_stack::NOT_A_DEFORMER.into());
+        }
+        let values = Map::from_iter([
+            ("cage".to_owned(), cage.into()),
+            ("rest".to_owned(), rest_of(&self.scene, mesh, cage)?),
+        ]);
+        let kind = OpKind::new(MESH_WRAP_ID)?.with_values(&values)?;
+        let before = self.scene.clone();
+        let added = add_steps(&mut self.scene, &[mesh], kind, None);
+        self.finish_deformer(mesh, added, "Add Mesh Wrap".into(), before)
     }
 
     /// The unit box around the origin, moved and sized to `mesh`'s box, in

@@ -206,6 +206,7 @@ fn the_add_browser_offers_the_specs_deformers() {
         "Bezier Deformer",
         "Curve Constraint",
         "Wrap",
+        "Mesh Wrap",
         "Push Influence",
         "Morph Influence",
         "Transform Effector",
