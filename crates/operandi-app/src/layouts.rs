@@ -569,7 +569,7 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
-fn read_layout(text: &str) -> Result<WindowLayout> {
+pub(super) fn read_layout(text: &str) -> Result<WindowLayout> {
     let mut doc = WindowLayout::from_json(text)?;
     dock::migrate(&mut doc.frame);
     Ok(doc)
@@ -1925,6 +1925,42 @@ impl Operandi {
         self.apply_layout_locks();
         self.write_layouts_state();
         Ok(())
+    }
+
+    /// Put `doc`, a layout someone shared, on the open layout. That one
+    /// keeps its name, its place in the list and its star, and its own keys
+    /// when `doc` has none.
+    pub(super) fn replace_open_layout(
+        &mut self,
+        mut doc: WindowLayout,
+    ) -> std::result::Result<(), String> {
+        if self.editor.session.live.is_some() || self.pointer_held {
+            return Err("drop the tool first".into());
+        }
+        self.note_torn_windows();
+        let name = self.layouts.current.clone();
+        let entry = self.layouts.find_mut(&name).ok_or("no layout is showing")?;
+        let before = entry.clone();
+        let own = before.doc();
+        doc.name = own.name.clone();
+        doc.order = own.order;
+        doc.starred = own.starred;
+        if doc.keys.is_empty() {
+            doc.keys = own.keys.clone();
+        }
+        entry.remember(doc.clone(), false);
+        // Floating windows go with the app, as on a switch (LAY-52).
+        let carried = self.take_floating();
+        let result = self.apply_layout_doc(&doc);
+        self.put_back_floating(carried);
+        if result.is_err()
+            && let Some(entry) = self.layouts.find_mut(&name)
+        {
+            *entry = before;
+        }
+        self.layouts.saved.clear();
+        self.refresh_bindings();
+        result
     }
 
     /// Put `name` back to its shipped arrangement (UIC-15, asked first by

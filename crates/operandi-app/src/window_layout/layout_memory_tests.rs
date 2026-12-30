@@ -6,7 +6,7 @@ use crate::panel_registry::PanelKind;
 use crate::window_pie::{Content, Saved, Zone, ZonePrefs};
 use crate::*;
 use operandi_layout::{CollapsedSides, WindowLayout};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Run each line, drawing two frames after it as the app does.
 fn run(a: &mut Operandi, ctx: &Context, lines: &[&str]) {
@@ -463,4 +463,129 @@ fn a_zone_on_an_unknown_panel_stays_in_the_file() {
     run(&mut a, &ctx, &["operandi.layout.zone zone:lower"]);
     assert!(zone(&a, Zone::Lower).0);
     assert_eq!(a.capture_layout().unwrap().zones["left"], state);
+}
+
+const SAVE_TO_PROJECT: &str = "operandi.project.savePreset preset:layout";
+const LOAD_FROM_PROJECT: &str = "operandi.project.loadPreset preset:layout";
+
+/// An app with a data folder and a project of its own to share layouts in.
+fn in_project(project: &Path, ctx: &Context) -> (Operandi, PathBuf) {
+    let root = data_root();
+    let mut a = launch(&root, ctx);
+    a.set_project(match Project::open(project) {
+        Ok(p) => p,
+        Err(_) => Project::create(project, "Shared").unwrap(),
+    });
+    frames(&mut a, ctx, 2);
+    (a, root)
+}
+
+/// A layout saved to a project is the whole layout, so a colleague gets the
+/// views, the zones and the folded sides too. It carried the side columns'
+/// tabs and widths only.
+#[test]
+fn a_project_shares_the_whole_layout() {
+    let project = data_root().join("project");
+    let ctx = Context::default();
+    let (mut a, _) = in_project(&project, &ctx);
+    run(&mut a, &ctx, &["layout.restore UV"]);
+    a.tool_split = 0.2;
+    run(&mut a, &ctx, &[OPEN_SHADER_TREE]);
+    run(&mut a, &ctx, &["operandi.bar.collapse bar:right on:true"]);
+    run(&mut a, &ctx, &[SAVE_TO_PROJECT]);
+    assert!(a.status.starts_with("Saved"), "{}", a.status);
+    let shared = a.capture_layout().unwrap();
+    drop(a);
+
+    let (mut b, root) = in_project(&project, &ctx);
+    let before = b.layouts.names();
+    run(&mut b, &ctx, &[LOAD_FROM_PROJECT]);
+    assert!(b.status.starts_with("Loaded"), "{}", b.status);
+    // It lands on the open layout, as before, which keeps its own name.
+    assert_eq!(b.layouts.current, "Model");
+    assert_eq!(b.layouts.names(), before);
+    let check = |b: &Operandi, when: &str| {
+        assert_eq!(sides(b), (false, true, false), "{when}");
+        assert_eq!(zone(b, Zone::Left), SHOWN, "{when}");
+        let mut now = b.capture_layout().unwrap();
+        now.name = shared.name.clone();
+        now.order = shared.order;
+        now.starred = shared.starred;
+        assert!(now.same_arrangement(&shared), "{when}: {}", now.to_json());
+    };
+    check(&b, "loaded");
+    run(&mut b, &ctx, &["layout.restore UV", "layout.restore Model"]);
+    check(&b, "after a switch");
+    drop(b);
+    let mut c = launch(&root, &ctx);
+    frames(&mut c, &ctx, 2);
+    check(&c, "after a restart");
+    c.reset_layout("Model");
+    frames(&mut c, &ctx, 2);
+    assert_eq!(
+        sides(&c),
+        NOTHING,
+        "Reset Layout still knows the shipped one"
+    );
+}
+
+/// A project saved by an older build sets the side columns, as it always
+/// did, and leaves the rest of the open layout alone. Older builds can read
+/// what this one saves.
+#[test]
+fn a_project_layout_from_an_older_build_still_loads() {
+    let project = data_root().join("project");
+    let ctx = Context::default();
+    let (mut a, _) = in_project(&project, &ctx);
+    run(&mut a, &ctx, &["layout.restore UV"]);
+    a.tool_split = 0.2;
+    a.scene_fraction = 0.4;
+    a.upper_frame.active = 1;
+    frames(&mut a, &ctx, 2);
+    let path = project.join("workspaces/layout.json");
+    std::fs::write(&path, a.layout_json(&ctx)).unwrap();
+    run(&mut a, &ctx, &[SAVE_TO_PROJECT]);
+    let read = |path: &Path| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    };
+    let old: serde_json::Value = serde_json::from_str(&a.layout_json(&ctx)).unwrap();
+    let new = read(&path);
+    for (key, value) in old.as_object().unwrap() {
+        assert_eq!(&new[key], value, "{key}");
+    }
+    std::fs::write(&path, old.to_string()).unwrap();
+    drop(a);
+
+    let (mut b, root) = in_project(&project, &ctx);
+    run(&mut b, &ctx, &["layout.restore UV"]);
+    run(&mut b, &ctx, &["operandi.bar.collapse bar:right on:true"]);
+    run(&mut b, &ctx, &[LOAD_FROM_PROJECT]);
+    assert!(b.status.starts_with("Loaded"), "{}", b.status);
+    assert!((b.tool_split - 0.2).abs() < 1e-3);
+    assert!((b.scene_fraction - 0.4).abs() < 1e-3);
+    assert_eq!(b.upper_frame.active, 1);
+    assert_eq!(sides(&b), (false, true, false));
+    drop(b);
+    let c = launch(&root, &ctx);
+    assert!((c.tool_split - 0.2).abs() < 1e-3, "after a restart");
+}
+
+/// A damaged file or one from a newer build changes nothing.
+#[test]
+fn a_project_layout_that_cant_be_read_changes_nothing() {
+    let project = data_root().join("project");
+    let ctx = Context::default();
+    let (mut a, _) = in_project(&project, &ctx);
+    let before = a.capture_layout().unwrap();
+    let mut newer = serde_json::to_value(&before).unwrap();
+    newer["version"] = 99.into();
+    let mut broken = serde_json::to_value(&before).unwrap();
+    broken["frame"] = "nothing".into();
+    let path = project.join("workspaces/layout.json");
+    for text in ["{not json".into(), newer.to_string(), broken.to_string()] {
+        std::fs::write(&path, text).unwrap();
+        run(&mut a, &ctx, &[LOAD_FROM_PROJECT]);
+        assert!(!a.status.starts_with("Loaded"), "{}", a.status);
+        assert!(a.capture_layout().unwrap().same_as(&before));
+    }
 }
