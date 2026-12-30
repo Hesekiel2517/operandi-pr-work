@@ -180,6 +180,7 @@ fn keep_geometry(
     if item.is_mesh() {
         rebase = inverse(actual)? * points * old;
         item.mesh = crate::item_transform_ops::bake_mesh(&item.mesh, rebase).into();
+        crate::replica_center::keep_copies(scene, id, old, actual, rebase);
     }
     for (child, world) in children {
         write_item_world(scene, child, family * world)?;
