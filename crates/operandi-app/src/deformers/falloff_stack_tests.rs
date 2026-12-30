@@ -232,3 +232,48 @@ fn an_added_radial_is_fitted_to_the_selection() {
     assert!(a.run_ok(Command::Undo), "{}", a.status);
     assert!(a.editor.added_falloffs.is_empty());
 }
+
+/// FO-17, FET-02: a tool that ignores the falloff starts with one on. Its
+/// section is greyed with the reason, the view shows no handles for it, Esc
+/// leaves it, and it is back for the next tool.
+#[test]
+fn a_tool_that_ignores_the_falloff_greys_it_and_keeps_it() {
+    let ctx = Context::default();
+    let mut a = box_app();
+    a.run(Command::Mode(Mode::Polygon));
+    stack(&mut a);
+    a.activate(Tool::Mirror);
+    assert_eq!(
+        a.editor.session.live.as_ref().map(|l| l.tool),
+        Some(Tool::Mirror),
+        "{}",
+        a.status
+    );
+    let shapes = draw(&mut a, &ctx, SIZE, vec![]).shapes;
+    let (_, at) = handles_of(&a, 0)[0];
+    assert!(!shapes.iter().any(|s| paints_a_handle(&s.shape, at)));
+    assert_eq!(a.falloff_hit(at, a.viewport_rect), None);
+    assert!(!a.escape_clears_falloff());
+
+    let p = crate::falloff_panel::FalloffFields::params(&a).unwrap();
+    let form = crate::falloff_panel::FalloffFields::form(&a, &p);
+    let mut rows = 0;
+    for item in &form.items {
+        let Item::Section { items, .. } = item else {
+            continue;
+        };
+        for item in items {
+            if let Item::Field(f) = item {
+                rows += 1;
+                let why = f.disabled_tip.as_deref();
+                assert_eq!(why, Some("This tool ignores falloff"));
+            }
+        }
+    }
+    assert!(rows > 10, "{rows}");
+
+    a.run(Command::Drop);
+    a.activate(Tool::Move);
+    assert!(a.editor.open_tool_takes_falloff(), "{}", a.status);
+    assert_eq!(a.falloff_layers().len(), 2);
+}

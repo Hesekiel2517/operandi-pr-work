@@ -14,6 +14,8 @@ type Values = fn(&mut Parameters);
 /// The mode a tool is used in and values that change the grid.
 enum Setup {
     Ready(Mode, Values),
+    /// Runs as if there were no falloff, and leaves it on (FET-01, FET-20).
+    Ignores(Mode, Values),
     /// Refuses a falloff, whatever its values.
     Refuses,
     /// Works with one, but needs a scene this grid isn't; why, and where
@@ -23,7 +25,7 @@ enum Setup {
 
 fn setup(tool: Tool) -> Setup {
     use Mode::{Edge, Polygon, Vertex};
-    use Setup::{Elsewhere, Ready, Refuses};
+    use Setup::{Elsewhere, Ignores, Ready, Refuses};
     match tool {
         Tool::Box | Tool::Sphere | Tool::Cylinder => Elsewhere("draws new points: shape_falloff"),
         Tool::Move | Tool::Transform => Ready(Polygon, |p| p.delta.z = 0.2),
@@ -73,35 +75,71 @@ fn setup(tool: Tool) -> Setup {
             Elsewhere("works on a UV map: uv tests")
         }
         Tool::Kit(_) => Elsewhere("the kit says so in its manifest: kit_tools"),
+        Tool::Mirror => Ignores(Polygon, |p| {
+            p.duplicate.mirror.center.x = 3.;
+            p.duplicate.placed = true;
+        }),
+        Tool::Array | Tool::RadialArray | Tool::Clone | Tool::ScatterClone | Tool::Lathe => {
+            Ignores(Polygon, |p| p.duplicate.placed = true)
+        }
+        Tool::Symmetrize | Tool::UvProject => Ignores(Polygon, |_| {}),
+        Tool::UvUnwrap => Ignores(Polygon, |p| {
+            p.uv_unwrap_applied = Some(p.uv_unwrap.clone());
+        }),
+        Tool::CurveExtrude => Ignores(Polygon, |p| draw_path(&mut p.duplicate.curve_extrude)),
+        Tool::CurveClone => Ignores(Polygon, |p| draw_path(&mut p.duplicate.curve_clone)),
+        Tool::SketchExtrude => Ignores(Polygon, |p| p.sketch_path = path()),
+        Tool::LoopSlice => Ignores(Edge, |_| {}),
+        Tool::EdgeSlice => Ignores(Polygon, |p| {
+            let half = |a, b| SlicePoint::Edge { a, b, t: 0.5 };
+            p.slice.edge_slice.points = vec![half(16, 17), half(23, 24)];
+        }),
+        Tool::PolygonSlice => Ignores(Polygon, |p| {
+            p.slice.polygon_slice.cuts = vec![slice::PlaneCut {
+                start: DVec3::new(-2., -0.2, 0.),
+                end: DVec3::new(2., -0.2, 0.),
+                up: DVec3::Z,
+            }];
+        }),
+        Tool::AxisSlice => Ignores(Polygon, |p| {
+            p.slice.axis_slice.number = [2, 0, 0];
+            p.slice.axis_slice.started = true;
+        }),
+        Tool::CurveSlice => Ignores(Polygon, |p| {
+            p.slice.curve_slice.plane_normal = DVec3::Z;
+            p.slice.curve_slice.cutter.axis = SliceAxis::Z;
+            p.slice.curve_slice.points = vec![
+                DVec3::new(-2., -0.2, 0.),
+                DVec3::new(0., 0.2, 0.),
+                DVec3::new(2., -0.2, 0.),
+            ];
+        }),
+        Tool::PrimitiveSlice => Ignores(Polygon, |p| {
+            let cut = &mut p.slice.primitive_slice;
+            cut.place = Some(ShapePlace::on(DVec3::ZERO, DVec3::Z));
+            cut.half_x = 0.4;
+            cut.half_y = 0.4;
+        }),
         Tool::PolyHaul
-        | Tool::SketchExtrude
         | Tool::SmartInset
         | Tool::EdgeCrease
         | Tool::VertexCreate
         | Tool::VertexTear
-        | Tool::UvProject
         | Tool::UvViewProject
         | Tool::UvPeeler
-        | Tool::UvUnwrap
         | Tool::SymmetryTool
-        | Tool::LoopSlice
-        | Tool::EdgeSlice
-        | Tool::PolygonSlice
-        | Tool::CurveSlice
-        | Tool::PrimitiveSlice
-        | Tool::AxisSlice
         | Tool::PenSlice
-        | Tool::Contour
-        | Tool::Mirror
-        | Tool::Array
-        | Tool::Lathe
-        | Tool::Clone
-        | Tool::RadialArray
-        | Tool::ScatterClone
-        | Tool::Symmetrize
-        | Tool::CurveExtrude
-        | Tool::CurveClone => Refuses,
+        | Tool::Contour => Refuses,
     }
+}
+
+fn path() -> Vec<DVec3> {
+    vec![DVec3::ZERO, DVec3::Z, DVec3::new(1., 0., 2.)]
+}
+
+fn draw_path(tool: &mut path_tools::PathTool) {
+    tool.curve.points = path();
+    tool.steps.number = 4;
 }
 
 /// 6 x 6 quads on a gentle wave, 0.5 m apart, centred on the origin.
@@ -235,11 +273,102 @@ fn every_falloff_tool_takes_one_while_it_is_open() {
                     failures.push(format!("{}: {e}", tool.label()));
                 }
             }
+            Setup::Ignores(..) => assert!(tool.ignores_falloff() && !takes, "{tool:?}"),
             Setup::Refuses => assert!(!takes, "{tool:?} is listed as refusing a falloff"),
             Setup::Elsewhere(_) => assert!(takes, "{tool:?} is listed as taking a falloff"),
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// FET-01, FET-02: with a falloff on, these tools make what they make
+/// without one, and the falloff is still there for the next tool.
+#[test]
+fn the_tools_that_ignore_a_falloff_run_as_if_it_were_off() {
+    let mut failures = Vec::new();
+    for tool in Tool::ALL {
+        let Setup::Ignores(mode, values) = setup(tool) else {
+            continue;
+        };
+        let outcome = (|| {
+            let mut plain = editor(Some(tool), mode);
+            let start = mesh(&plain);
+            run(&mut plain, tool, values)?;
+            if mesh(&plain) == start {
+                return Err("its values change nothing here".into());
+            }
+            let mut e = editor(Some(tool), mode);
+            pick(&mut e)?;
+            stack(&mut e)?;
+            run(&mut e, tool, values)?;
+            if mesh(&e) != mesh(&plain) {
+                return Err("the falloff changed the result".into());
+            }
+            for editor in [&mut e, &mut plain] {
+                editor.dispatch(Command::Drop)?;
+            }
+            if mesh(&e) != mesh(&plain) {
+                return Err("the falloff changed what was kept".into());
+            }
+            if e.spatial_falloff != Some(linear()) || e.added_falloffs.len() != 1 {
+                return Err("the falloff is gone".into());
+            }
+            Ok(())
+        })();
+        if let Err(e) = outcome {
+            let e: String = e;
+            failures.push(format!("{}: {e}", tool.label()));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// FET-01, FET-20: Arc, Tube and Pen draw the same shape with a falloff on.
+#[test]
+fn arc_tube_and_pen_draw_the_same_under_a_falloff() {
+    type Draw = fn(&mut Editor) -> Result<()>;
+    let shapes: [(&str, Draw); 3] = [
+        ("Arc", |e| {
+            e.dispatch(Command::ArmShape(ShapeKind::Arc))?;
+            let arc = ArcParameters {
+                center: DVec3::X * 4.,
+                ..Default::default()
+            };
+            e.dispatch(Command::ConfigureShape(ShapeParameters::Arc(arc)))
+        }),
+        ("Tube", |e| {
+            e.dispatch(Command::ArmShape(ShapeKind::Tube))?;
+            let tube = TubeParameters {
+                points: path(),
+                ..Default::default()
+            };
+            e.dispatch(Command::ConfigureShape(ShapeParameters::Tube(tube)))
+        }),
+        ("Pen", |e| {
+            e.dispatch(Command::PenStart)?;
+            for at in [DVec3::X * 3., DVec3::X * 4., DVec3::new(4., 1., 0.)] {
+                e.dispatch(Command::PenCapture(at))?;
+            }
+            Ok(())
+        }),
+    ];
+    for (name, draw) in shapes {
+        let mut plain = editor(None, Mode::Polygon);
+        let mut under = editor(None, Mode::Polygon);
+        pick(&mut under).unwrap();
+        for e in [&mut plain, &mut under] {
+            draw(e).unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
+        assert!(under.open_tool_ignores_falloff(), "{name}");
+        assert!(!under.open_tool_takes_falloff(), "{name}");
+        for e in [&mut plain, &mut under] {
+            e.dispatch(Command::Drop)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
+        assert!(mesh(&plain) != grid(), "{name} drew nothing");
+        assert!(mesh(&under) == mesh(&plain), "{name} differs");
+        assert_eq!(under.spatial_falloff, Some(linear()), "{name}");
+    }
 }
 
 /// A tool without a falloff refuses one while it is open: it says why, and
@@ -259,7 +388,12 @@ fn the_other_tools_refuse_one_and_change_nothing() {
         opened += 1;
         assert!(!e.open_tool_takes_falloff(), "{tool:?}");
         let before = e.clone();
-        assert_eq!(pick(&mut e).unwrap_err(), tool_card::falloff_refusal());
+        let said = pick(&mut e).unwrap_err();
+        if tool.ignores_falloff() {
+            assert!(said.starts_with(tool_card::IGNORES_FALLOFF), "{said}");
+        } else {
+            assert_eq!(said, tool_card::falloff_refusal());
+        }
         assert!(e == before, "{tool:?} changed something");
     }
     assert!(opened > 15, "only {opened} opened");
