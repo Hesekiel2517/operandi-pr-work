@@ -131,6 +131,7 @@ fn timed(def: &Arc<dyn OpDef>, values: &serde_json::Value, side: u32, runs: usiz
             falloffs: Vec::new(),
             stash: None,
             unplugged: false,
+            past_end: false,
         }],
         next_id: 2,
     };

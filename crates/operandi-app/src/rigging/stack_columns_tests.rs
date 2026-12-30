@@ -194,14 +194,16 @@ const LEFT: Pos2 = pos2(10., 20.);
 const RIGHT: Pos2 = pos2(890., 20.);
 
 #[test]
-fn ng467_result_is_always_wired_to_the_mesh_output() {
+fn ng467a_the_last_step_is_wired_to_the_mesh_output() {
     let mut t = tab();
     let c = t.columns();
     let names: Vec<&str> = c.ports.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["out:mesh"]);
     let m = t.model();
     let w = m.wires.iter().find(|w| w.to.node.0 == COLUMNS).unwrap();
-    assert_eq!((w.from.node.0.as_str(), w.dashed), ("result", false));
+    let last = format!("op:{}", t.steps[1]);
+    assert_eq!((w.from.node.0.as_str(), w.dashed), (last.as_str(), false));
+    assert!(m.boxes.iter().all(|b| b.id.0 != "result"), "not drawn");
     // Cutting or deleting it changes nothing, and says why.
     let (id, undo) = (w.id.clone(), t.undo_steps());
     t.event(CanvasEvent::Cut {
@@ -401,10 +403,14 @@ fn ng467_a_step_output_let_go_on_the_right_column_becomes_an_output() {
     t.drop(from, None, None, RIGHT);
     assert!(t.app.status.contains("already"), "{}", t.app.status);
     assert_eq!(t.undo_steps(), undo);
-    // The chain doesn't go there: only Result does.
+    // A step's mesh goes there too: the stack ends at it (NG-467a).
     let chain = t.step(0, stack_level::MESH, Side::Output);
     t.drop(chain, None, None, RIGHT);
-    assert!(t.app.status.contains("Only Result"), "{}", t.app.status);
+    assert_eq!(t.undo_steps(), undo + 1, "{}", t.app.status);
+    assert_eq!(
+        stack_level::end_node(&t.graph()),
+        format!("op:{}", t.steps[0])
+    );
     assert!(t.app.schematic.stack.add_to.is_none(), "no Add browser");
 }
 
@@ -547,7 +553,7 @@ fn ng467_the_columns_are_never_selected_or_deleted() {
         op: crate::node_canvas::marking::SelectOp::Replace,
     });
     let selected = &t.app.schematic.stack.shell.selected;
-    assert!(selected.contains("result") && !selected.contains(COLUMNS));
+    assert!(selected.contains("base") && !selected.contains(COLUMNS));
 }
 
 #[test]

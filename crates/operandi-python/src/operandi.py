@@ -68,7 +68,9 @@ def run(command, check=True, **args):
     """Runs a command line, e.g. run("operandi.time.set frame:12") or
     run("operandi.time.set", frame=12).
 
-    Returns True, or the command's answer text for a line that answers. A
+    Returns True, or the command's answer text for a line that answers.
+    operandi.clip.addSequence and clip.addStill return the image they
+    loaded: {"id": 8, "name": "frame_[####]"}. A
     kit command that answers (answers = true or effect = "query" in its kit.toml) runs at once,
     as part of this script, and returns its answer as a Python value.
     A command that refuses or fails raises CommandError with its own

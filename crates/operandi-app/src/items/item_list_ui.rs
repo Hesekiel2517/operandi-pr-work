@@ -261,10 +261,7 @@ impl crate::Operandi {
                     None if operandi_core::kits::kit_items::kind(given).is_some() => {
                         self.run(Command::CreateItem(given.to_owned()));
                     }
-                    None => {
-                        self.last_failure = Some(usage.clone());
-                        self.status = usage;
-                    }
+                    None => self.refuse(&usage),
                 }
             }
             ("item.pattern", 2 | 3) => {
@@ -276,11 +273,11 @@ impl crate::Operandi {
                         };
                         self.run(Command::ItemPattern { query, action });
                     }
-                    None => self.status = usage,
+                    None => self.refuse(&usage),
                 }
             }
             ("item.editorcolor", _) => self.editor_color_command(&args[1..]),
-            _ => self.status = usage,
+            _ => self.refuse(&usage),
         }
         true
     }

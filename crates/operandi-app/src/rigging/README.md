@@ -33,6 +33,8 @@ tab and the Schematic window. Core is
 - `stack_columns.rs`: the stack tab's port columns at the canvas's edges,
   in place of the items that feed it (NG-467): their ports, wires, drops,
   hints and go-in marks.
+- `stack_end_port.rs`: the wire into the stack's `mesh` output, in its tab
+  and its frame: the step it ends at, and what that turns off (NG-467a).
 - `stack_feed.rs`: the list of what can feed a step, opened from the left
   column (NG-467): item, channel, then the step value when none is known.
 - `split_ports.rs`: composed ports on the rig's nodes (NG-120..123): the

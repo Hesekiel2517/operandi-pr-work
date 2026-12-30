@@ -1841,29 +1841,27 @@ impl Operandi {
         let args = match command::tokens(rest) {
             Ok(args) => args,
             Err(e) => {
-                self.status = format!("layout.restore: {e}");
+                self.refuse(&format!("layout.restore: {e}"));
                 return;
             }
         };
         let name = match operandi_core::command_args::bind("layout.restore", &args, &["name"]) {
             Ok(b) => b[0].map(str::to_owned),
             Err(e) => {
-                self.status = e.to_string();
+                self.refuse(&e.to_string());
                 return;
             }
         };
         match name {
             Some(name) => {
                 if let Err(e) = self.restore_layout(&name) {
-                    self.status = e;
+                    self.refuse(&e);
                 }
             }
-            None => {
-                self.status = format!(
-                    "layout.restore needs a layout name: {}",
-                    self.layouts.names().join(", ")
-                )
-            }
+            None => self.refuse(&format!(
+                "layout.restore needs a layout name: {}",
+                self.layouts.names().join(", ")
+            )),
         }
     }
 

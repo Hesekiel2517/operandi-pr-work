@@ -8,7 +8,11 @@
 //! scene and drawn in the viewport. Positive weights crease smooth polygons
 //! (sharpness = 10 × weight, see `subdivision`); negative weights soften
 //! Subdivision (Tab) polygons only (EW2-04).
+//!
+//! Under a falloff (FET-14, FET-50, FET-51) a point goes only its own share of
+//! the way, and an edge the average of its two ends' shares ([`FalloffShare`]).
 
+use crate::weight_map_values::{FalloffShare, weight_over};
 use crate::{Mesh, MeshCrease, Result};
 use std::collections::BTreeSet;
 
@@ -20,11 +24,23 @@ pub fn edge_crease_geometry(
     weight: f64,
     additive: bool,
 ) -> Result<Mesh> {
+    edge_crease_weighted(mesh, edges, weight, additive, FalloffShare(None))
+}
+
+/// [`edge_crease_geometry`] under a falloff.
+pub(crate) fn edge_crease_weighted(
+    mesh: &Mesh,
+    edges: &[(u32, u32)],
+    weight: f64,
+    additive: bool,
+    share: FalloffShare,
+) -> Result<Mesh> {
     mesh.validate()?;
     if !weight.is_finite() {
         return Err("Edge Weight must be a number".into());
     }
-    let selected: BTreeSet<(u32, u32)> = edges.iter().map(|&(a, b)| (a.min(b), a.max(b))).collect();
+    let mut selected: BTreeSet<(u32, u32)> =
+        edges.iter().map(|&(a, b)| (a.min(b), a.max(b))).collect();
     if selected.is_empty() {
         return Err("Select edges to weight".into());
     }
@@ -32,17 +48,16 @@ pub fn edge_crease_geometry(
     if !selected.is_subset(&existing) {
         return Err("A selected edge no longer exists".into());
     }
+    // FET-14: nothing is written where the falloff is zero.
+    selected.retain(|&e| share.edge(e) != 0.);
     let mut out = mesh.clone();
     let creases = &mut out.attributes.creases;
     let current: std::collections::BTreeMap<(u32, u32), f64> =
         creases.iter().map(|c| ((c.a, c.b), c.weight)).collect();
     creases.retain(|c| !selected.contains(&(c.a, c.b)));
     for &(a, b) in &selected {
-        let weight = if additive {
-            current.get(&(a, b)).copied().unwrap_or(0.) + weight
-        } else {
-            weight
-        };
+        let old = current.get(&(a, b)).copied().unwrap_or(0.);
+        let weight = weight_over(old, weight, additive, share.edge((a, b)));
         if weight != 0. {
             creases.push(MeshCrease { a, b, weight });
         }
@@ -62,6 +77,17 @@ pub fn vertex_weight_geometry(
     weight: f64,
     additive: bool,
 ) -> Result<Mesh> {
+    vertex_weight_weighted(mesh, points, weight, additive, FalloffShare(None))
+}
+
+/// [`vertex_weight_geometry`] under a falloff.
+pub(crate) fn vertex_weight_weighted(
+    mesh: &Mesh,
+    points: &[u32],
+    weight: f64,
+    additive: bool,
+    share: FalloffShare,
+) -> Result<Mesh> {
     mesh.validate()?;
     if !weight.is_finite() {
         return Err("Edge Weight must be a number".into());
@@ -71,12 +97,9 @@ pub fn vertex_weight_geometry(
     }
     let mut out = mesh.clone();
     let weights = &mut out.attributes.vertex_weights;
-    for &v in points {
-        let w = if additive {
-            weights.get(&v).copied().unwrap_or(0.) + weight
-        } else {
-            weight
-        };
+    for &v in points.iter().filter(|&&v| share.point(v) != 0.) {
+        let old = weights.get(&v).copied().unwrap_or(0.);
+        let w = weight_over(old, weight, additive, share.point(v));
         if w == 0. {
             weights.remove(&v);
         } else {

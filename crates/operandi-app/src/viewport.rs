@@ -15,6 +15,7 @@ mod ctrl_shift_drags;
 mod dense_box;
 mod depth_span;
 mod drag_feel;
+mod edge_on_polygons;
 mod edge_weight_labels;
 mod extend_handles;
 mod falloff_drag;
@@ -69,6 +70,7 @@ mod work_plane_dialogs_tests;
 mod work_plane_moves;
 pub(crate) use crate::picking::PickCandidates;
 pub(crate) use base_memo::{BaseMemo, SymmetryMemo, VertexFrameMemo};
+pub(crate) use bend_ring_shading::RingReachMemo;
 use dense_box::{
     DENSE_BOX_POLYGONS, box_colour, box_corner_strokes, box_strokes, muscle_wire_color,
     too_dense_for_wire, wire_strokes,
@@ -89,6 +91,9 @@ pub(crate) use work_plane_bookmarks_ui::WorkPlaneBookmarks;
 mod add_loop_gesture_tests;
 #[cfg(test)]
 mod auto_select_tests;
+pub(crate) mod bend_box_home;
+pub(crate) mod bend_box_view;
+pub(crate) mod bend_ring_shading;
 pub(crate) mod bend_view;
 #[cfg(test)]
 mod center_hover_tests;
@@ -97,7 +102,7 @@ pub(crate) mod click_start_view;
 mod copy_pick_click_tests;
 #[cfg(test)]
 mod copy_walks_tests;
-pub(crate) mod deform_box_view;
+mod deform_box_view;
 mod element_handle;
 pub(crate) mod falloff_screen_view;
 pub(crate) mod falloff_view;

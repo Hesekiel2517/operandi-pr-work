@@ -43,7 +43,7 @@ pub(super) fn unfold(rig: &mut Rig, id: u64) {
 }
 
 /// The centre of every text shape reading `text`, on screen.
-fn texts(rig: &mut Rig, text: &str) -> Vec<Pos2> {
+pub(super) fn texts(rig: &mut Rig, text: &str) -> Vec<Pos2> {
     let (shapes, _) = rig.frame(vec![]);
     shapes
         .iter()
@@ -54,7 +54,7 @@ fn texts(rig: &mut Rig, text: &str) -> Vec<Pos2> {
         .collect()
 }
 
-fn text(rig: &mut Rig, t: &str) -> Pos2 {
+pub(super) fn text(rig: &mut Rig, t: &str) -> Pos2 {
     *texts(rig, t)
         .first()
         .unwrap_or_else(|| panic!("no \"{t}\" on the canvas"))
@@ -119,7 +119,7 @@ fn ng465_the_mark_opens_the_node_into_a_frame_in_its_place_and_folds_it_back() {
             ws(&rig)
         )
     );
-    // Its inside is arranged along the flow, Base Mesh first, Result last,
+    // Its inside is arranged along the flow, Base Mesh first,
     // then the nodes wired to it are arranged round it (NG-212h).
     let inside = lines.get(1).cloned().unwrap_or_default();
     assert!(
@@ -136,7 +136,7 @@ fn ng465_the_mark_opens_the_node_into_a_frame_in_its_place_and_folds_it_back() {
             .unwrap_or(f32::NAN)
     };
     assert!(
-        along("base") < along("op:1") && along("op:1") < along("result"),
+        along("base") < along("op:1") && !inside.contains("result"),
         "{inside}"
     );
     assert!(
@@ -153,7 +153,7 @@ fn ng465_the_mark_opens_the_node_into_a_frame_in_its_place_and_folds_it_back() {
         "title at {at:?}, node corner was {corner:?}"
     );
     assert!(rig.node_screen(&key).is_none(), "the node is the frame now");
-    for step in ["Base Mesh", "Result"] {
+    for step in ["Base Mesh", "Cube"] {
         assert_eq!(texts(&mut rig, step).len(), 1, "{step} in the frame");
     }
     // ▾ on the frame folds it, one undo step each way.
@@ -549,8 +549,8 @@ fn ng465_on_a_page_flowing_down_the_unfolded_stack_runs_down_too() {
     let at: std::collections::BTreeMap<String, Pos2> =
         inner_corners(&rig, id).into_iter().collect();
     assert!(
-        at["base"].y < at["op:1"].y && at["op:1"].y < at["result"].y,
-        "Base Mesh, the step and Result top to bottom: {at:?}"
+        at["base"].y < at["op:1"].y && !at.contains_key("result"),
+        "Base Mesh, then the step, top to bottom: {at:?}"
     );
     for (k, p) in &at {
         assert!(
@@ -717,7 +717,7 @@ fn ng465_a_node_moved_past_the_frames_left_grows_the_frame_that_way() {
         "{line}"
     );
     // Moved inside the content's bounds: nothing to grow.
-    let (rkey, rr) = f.inner.iter().find(|(k, _)| k == "result").unwrap().clone();
+    let (rkey, rr) = f.inner.iter().find(|(k, _)| k == "op:1").unwrap().clone();
     assert_eq!(
         rig.s
             .a
@@ -739,7 +739,7 @@ fn ng465_dragging_a_node_left_and_up_grows_the_frame_that_way_live() {
     let rect_of = |f: &super::stack_frames::Frame, k: &str| {
         f.inner.iter().find(|(key, _)| key == k).unwrap().1
     };
-    let result = rect_of(&before, "result");
+    let step_was = rect_of(&before, "op:1");
     let step = vec2(-30., -20.);
     rig.frame(vec![Event::PointerMoved(grab)]);
     rig.frame(vec![button(grab, LEFT, true, Modifiers::NONE)]);
@@ -749,8 +749,8 @@ fn ng465_dragging_a_node_left_and_up_grows_the_frame_that_way_live() {
     let during = rig.s.a.schematic.frames[0].clone();
     let close = |a: Pos2, b: Pos2| (a - b).length() < 0.6;
     assert!(
-        close(rect_of(&during, "result").min, result.min),
-        "result slid"
+        close(rect_of(&during, "op:1").min, step_was.min),
+        "the step slid"
     );
     assert!(
         during.rect.left() < before.rect.left() - 60.,
@@ -768,8 +768,8 @@ fn ng465_dragging_a_node_left_and_up_grows_the_frame_that_way_live() {
     rig.frame(vec![]);
     let after = rig.s.a.schematic.frames[0].clone();
     assert!(
-        close(rect_of(&after, "result").min, result.min),
-        "result moved on drop"
+        close(rect_of(&after, "op:1").min, step_was.min),
+        "the step moved on drop"
     );
     // The frame's corner went as far as the node did (the base node is
     // its content's top-left), its far corner stayed.
@@ -1200,7 +1200,7 @@ fn a_selection_node_dragged_in_a_frame_moves_alone_while_dragged() {
     let (mut rig, _, _, _, name) = frame_with_selection();
     let grab = text(&mut rig, &name);
     click(&mut rig, grab);
-    let result = text(&mut rig, "Result");
+    let cube = text(&mut rig, "Cube");
     let step = vec2(-10., 12.);
     rig.frame(vec![Event::PointerMoved(grab)]);
     rig.frame(vec![button(grab, LEFT, true, Modifiers::NONE)]);
@@ -1209,10 +1209,10 @@ fn a_selection_node_dragged_in_a_frame_moves_alone_while_dragged() {
     }
     let end = grab + step * 4.;
     let close = |a: Pos2, b: Pos2| (a - b).length() < 1.5;
-    let (sel_now, result_now) = (text(&mut rig, &name), text(&mut rig, "Result"));
+    let (sel_now, cube_now) = (text(&mut rig, &name), text(&mut rig, "Cube"));
     assert!(
-        close(result_now, result),
-        "Result went {result:?} -> {result_now:?}"
+        close(cube_now, cube),
+        "the step went {cube:?} -> {cube_now:?}"
     );
     assert!(
         close(sel_now, end),
@@ -1221,10 +1221,10 @@ fn a_selection_node_dragged_in_a_frame_moves_alone_while_dragged() {
     rig.frame(vec![button(end, LEFT, false, Modifiers::NONE)]);
     rig.frame(vec![]);
     rig.frame(vec![]);
-    let (sel_now, result_now) = (text(&mut rig, &name), text(&mut rig, "Result"));
+    let (sel_now, cube_now) = (text(&mut rig, &name), text(&mut rig, "Cube"));
     assert!(
-        close(result_now, result),
-        "Result went {result:?} -> {result_now:?}"
+        close(cube_now, cube),
+        "the step went {cube:?} -> {cube_now:?}"
     );
     assert!(
         close(sel_now, end),
@@ -1280,7 +1280,7 @@ fn ng465_a_frame_with_many_ports_stays_put_when_a_node_is_dropped() {
             "{content:?} {}",
             f.bank_room
         );
-        let grab = text(&mut rig, "Result");
+        let grab = text(&mut rig, "Cube");
         click(&mut rig, grab);
         let at = |rig: &Rig| {
             let f = &rig.s.a.schematic.frames[0];

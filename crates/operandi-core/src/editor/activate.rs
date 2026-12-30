@@ -538,7 +538,7 @@ impl Editor {
         if card.layers.action_centre == crate::tool_card::ActionCentre::Neutral
             && (!card.modes.contains(self.scene.selection.mode)
                 || self.action_context != crate::ActionContext::default()
-                || (self.spatial_falloff.is_some() && !t.ignores_falloff()))
+                || (self.spatial_falloff.is_some() && !card.layers.falloff && !t.ignores_falloff()))
         {
             return Err(format!(
                 "{} requires {} and neutral context",

@@ -7,15 +7,15 @@ use operandi_core::kit_falloff_weights::sparing;
 use operandi_core::{ActiveFalloff, ElementState, Mesh, Selection, Shared};
 use std::sync::Arc;
 
-/// Meshes with more points than this show no falloff shading, and the view
-/// says so (`falloff_notes`). A changed weight builds the whole mesh's
-/// drawing again: 0.2 s at this size, 0.9 s at 2,000,000 (M1 Max).
-pub(crate) const FALLOFF_TINT_POINTS: usize = 500_000;
+/// The most points the graphics card's list of weights holds: 67 million.
+/// Bigger meshes show no falloff shading, and the view says so
+/// (`falloff_notes`).
+pub(crate) const FALLOFF_TINT_POINTS: usize = crate::gpu::point_values::MOST;
 
 /// Meshes with more points than this keep the shading they have while the
-/// mouse button is down, and catch up on release: the views' geometry
-/// carries the weights, so each change builds the whole mesh's again
-/// (22 ms at 20,000 points, 46 ms at 100,000).
+/// mouse button is down, and catch up on release, under a falloff that is
+/// slow to work out (`walks_the_mesh`). Any other follows the drag on a mesh
+/// of any size: the card looks the weights up, so nothing is built again.
 pub(crate) const FALLOFF_LIVE_POINTS: usize = 20_000;
 
 /// Dots and Show Edge's lines are painted one by one every frame, so past
@@ -33,7 +33,10 @@ pub(crate) struct FalloffWeights {
     pub weights: Arc<[f32]>,
     /// The points on no polygon (curves, loose points), which no surface
     /// shading can show (FS-02).
-    pub loose: Vec<u32>,
+    pub loose: Arc<[u32]>,
+    /// The points the tool moves (PF-01); `None` in Item mode, where all of
+    /// them count.
+    acting: Option<Arc<[bool]>>,
 }
 
 /// What the weights were worked out from.
@@ -47,6 +50,19 @@ struct WeightsKey {
     selection: Selection,
     /// Hidden and locked points, which no tool moves.
     elements: ElementState,
+}
+
+impl WeightsKey {
+    /// Whether the tool moves the same points under `other`: a falloff's drag
+    /// changes none, and finding them takes longer than the weights.
+    fn moves_same_points(&self, other: &Self) -> bool {
+        self.item == other.item
+            && Shared::same(&self.mesh, &other.mesh)
+            && self.selection == other.selection
+            && self.elements == other.elements
+            && !self.stack.reaches()
+            && !other.stack.reaches()
+    }
 }
 
 impl PartialEq for WeightsKey {
@@ -149,29 +165,47 @@ impl Operandi {
             elements: start.elements.clone(),
         };
         if let Some((from, shown)) = &*memo.borrow()
-            && (*from == key || self.falloff_shading_waits(shown, id, key.mesh.vertices.len()))
+            && (*from == key || self.falloff_shading_waits(shown, &key))
         {
             return Some(shown.clone());
         }
         let prepared =
             kit_prepared.unwrap_or_else(|| key.stack.prepare(base, id).unwrap_or_default());
+        let last = memo.take();
+        let last = last.as_ref();
+        let loose = last
+            .filter(|(from, _)| Shared::same(&from.mesh, &key.mesh))
+            .map_or_else(|| loose_points(&key.mesh), |(_, shown)| shown.loose.clone());
+        // PF-01: only the points the tool moves get weight.
+        let acting = last
+            .filter(|(from, _)| from.moves_same_points(&key))
+            .map_or_else(
+                || key.stack.acting_points(base, id).map(Into::into),
+                |(_, shown)| shown.acting.clone(),
+            );
         let shown = Arc::new(FalloffWeights {
             item: id,
-            weights: weigh(base, &key, &prepared, kit).into(),
-            loose: loose_points(&key.mesh),
+            weights: weigh(&key, &prepared, acting.as_deref(), kit).into(),
+            loose,
+            acting,
         });
         *memo.borrow_mut() = Some((key, shown.clone()));
         Some(shown)
     }
 
     /// Whether a big mesh keeps the shading `shown` for now: a drag that
-    /// changes the falloff or the selection is under way.
-    fn falloff_shading_waits(&self, shown: &FalloffWeights, item: u64, points: usize) -> bool {
+    /// changes the falloff or the selection is under way, and the weights
+    /// are slow to work out.
+    fn falloff_shading_waits(&self, shown: &FalloffWeights, now: &WeightsKey) -> bool {
+        let points = now.mesh.vertices.len();
         let held = self.navigation.is_some()
             || self.editor.selection_start.is_some()
             || self.editor.falloff_edit_pending()
             || self.editor.session.tweak_held;
-        held && points > FALLOFF_LIVE_POINTS && shown.item == item && shown.weights.len() == points
+        held && points > FALLOFF_LIVE_POINTS
+            && now.stack.walks_the_mesh()
+            && shown.item == now.item
+            && shown.weights.len() == points
     }
 
     /// What the view leaves out of the falloff's drawing on a big mesh, in
@@ -224,7 +258,7 @@ pub(super) fn shows(first: Falloff) -> (bool, bool) {
     }
 }
 
-fn loose_points(mesh: &Mesh) -> Vec<u32> {
+fn loose_points(mesh: &Mesh) -> Arc<[u32]> {
     let used = mesh.used_points();
     (0..used.len() as u32)
         .filter(|&v| !used[v as usize])
@@ -234,9 +268,9 @@ fn loose_points(mesh: &Mesh) -> Vec<u32> {
 /// The whole stack's weight on each point, Vertex Map included, held to
 /// 0 to 1.
 fn weigh(
-    base: &Scene,
     key: &WeightsKey,
     prepared: &operandi_core::falloff::Prepared,
+    acting: Option<&[bool]>,
     kit: bool,
 ) -> Vec<f32> {
     let inputs = prepared.inputs();
@@ -244,10 +278,8 @@ fn weigh(
     // BF-02: Use World Transforms off reads the item's own space at its
     // world position.
     let own = operandi_core::falloff::own_space(world.unwrap_or_default());
-    // PF-01: only the points the tool moves get weight.
-    let acting = key.stack.acting_points(base, key.item);
     let weight = |(i, &v): (usize, &DVec3)| {
-        if (acting.as_ref()).is_some_and(|on| !on.get(i).copied().unwrap_or(false)) {
+        if acting.is_some_and(|on| !on.get(i).copied().unwrap_or(false)) {
             return 0.;
         }
         let at = world.map_or(DVec3::NAN, |m| m.transform_point3(v));

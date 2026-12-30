@@ -116,17 +116,17 @@ zoom 2: other Mesh(Mesh { indices: [0, 1, 2, 2, 1, 3], vertices: [Vertex { pos: 
 zoom 2: text (100.0,53.0) "Mesh" size 26.00 #E9_ED_F2_FF
 zoom 2: circle (256.1,110.8) r 14.00 fill #1B_1C_1F_FF stroke 0.0 #00_00_00_00
 zoom 2: circle (256.1,110.8) r 7.00 fill #F2_A3_3A_FF stroke 0.0 #00_00_00_00
-zoom 2: text (205.4,104.2) "pos.X" size 11.00 #B9_BB_C1_FF
+zoom 2: text (178.7,98.2) "pos.X" size 22.00 #B9_BB_C1_FF
 zoom 2: rect (44.0,94.8)-(156.0,126.8) round CornerRadius { nw: 6, ne: 6, sw: 6, se: 6 } fill #25_2A_31_FF stroke 0.0 #00_00_00_00 Outside
-zoom 2: text (91.2,104.2) "0 m" size 11.00 #E9_ED_F2_FF
+zoom 2: text (82.0,98.2) "0 m" size 22.00 #E9_ED_F2_FF
 zoom 2: other Mesh(Mesh { indices: [0, 1, 2, 2, 1, 3], vertices: [Vertex { pos: [1246.0 52.0], uv: [0.0 0.0], color: #FF_FF_FF_FF }, Vertex { pos: [1278.0 52.0], uv: [1.0 0.0], color: #FF_FF_FF_FF }, Vertex { pos: [1246.0 84.0], uv: [0.0 1.0], color: #FF_FF_FF_FF }, Vertex { pos: [1278.0 84.0], uv: [1.0 1.0], color: #FF_FF_FF_FF }], texture_id: Managed(2) })
 zoom 2: circle (1220.0,110.8) r 14.00 fill #1B_1C_1F_FF stroke 0.0 #00_00_00_00
 zoom 2: circle (1220.0,110.8) r 7.00 fill #F2_A3_3A_FF stroke 0.0 #00_00_00_00
-zoom 2: text (1244.0,104.2) "rot.Y" size 11.00 #B9_BB_C1_FF
+zoom 2: text (1244.0,98.2) "rot.Y" size 22.00 #B9_BB_C1_FF
 zoom 2: circle (1220.0,152.2) r 10.00 fill #00_00_00_00 stroke 1.5 #7F_B6_E6_FF
 zoom 2: circle (1220.0,152.2) r 14.00 fill #1B_1C_1F_FF stroke 0.0 #00_00_00_00
 zoom 2: circle (1220.0,152.2) r 7.00 fill #F2_A3_3A_FF stroke 0.0 #00_00_00_00
-zoom 2: text (1244.0,145.8) "scl.Z" size 11.00 #B9_BB_C1_FF
+zoom 2: text (1244.0,139.8) "scl.Z" size 22.00 #B9_BB_C1_FF
 zoom 2: rect (620.0,50.0)-(820.0,258.5) round CornerRadius { nw: 14, ne: 14, sw: 14, se: 14 } fill #00_00_00_59 stroke 0.0 #00_00_00_00 Outside
 zoom 2: rect (620.0,46.0)-(820.0,254.5) round CornerRadius { nw: 14, ne: 14, sw: 14, se: 14 } fill #2E_30_35_FF stroke 0.0 #00_00_00_00 Outside
 zoom 2: rect (620.0,46.0)-(820.0,90.0) round CornerRadius { nw: 14, ne: 14, sw: 0, se: 0 } fill #34_36_3C_FF stroke 0.0 #00_00_00_00 Outside
@@ -136,11 +136,11 @@ zoom 2: rect (620.0,46.0)-(820.0,254.5) round CornerRadius { nw: 14, ne: 14, sw:
 zoom 2: text (636.0,53.0) "Math" size 26.00 #E9_ED_F2_FF
 zoom 2: circle (620.0,138.8) r 14.00 fill #1B_1C_1F_FF stroke 0.0 #00_00_00_00
 zoom 2: circle (620.0,138.8) r 7.00 fill #F2_A3_3A_FF stroke 0.0 #00_00_00_00
-zoom 2: text (644.0,132.2) "A" size 11.00 #B9_BB_C1_FF
+zoom 2: text (644.0,126.2) "A" size 22.00 #B9_BB_C1_FF
 zoom 2: circle (620.0,180.2) r 14.00 fill #1B_1C_1F_FF stroke 0.0 #00_00_00_00
 zoom 2: circle (620.0,180.2) r 7.00 fill #61_41_17_66 stroke 0.0 #00_00_00_00
-zoom 2: text (644.0,173.8) "B" size 11.00 #B9_BB_C1_FF
+zoom 2: text (644.0,167.8) "B" size 22.00 #B9_BB_C1_FF
 zoom 2: circle (820.0,221.8) r 14.00 fill #1B_1C_1F_FF stroke 0.0 #00_00_00_00
 zoom 2: circle (820.0,221.8) r 7.00 fill #F2_A3_3A_FF stroke 0.0 #00_00_00_00
-zoom 2: text (779.8,215.2) "out" size 11.00 #B9_BB_C1_FF
+zoom 2: text (762.5,209.2) "out" size 22.00 #B9_BB_C1_FF
 zoom 2: text (632.0,86.0) "A + B" size 20.00 #AA_B3_BF_FF

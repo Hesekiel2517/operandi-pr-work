@@ -781,12 +781,12 @@ impl Operandi {
             match operandi_core::command_args::bind("pref.value", &args[1..], &["name", "value"]) {
                 Ok(b) => b,
                 Err(e) => {
-                    self.status = e;
+                    self.refuse(&e);
                     return true;
                 }
             };
         let (Some(name), Some(value)) = (bound[0], bound[1]) else {
-            self.status = "Use pref.value <name> <value|?>; command.list prefs lists none yet, help pref.value lists the names".into();
+            self.refuse("Use pref.value <name> <value|?>; command.list prefs lists none yet, help pref.value lists the names");
             return true;
         };
         if self.kit_pref_value(name, value) {
@@ -808,7 +808,7 @@ impl Operandi {
                         self.status = "Ready".into();
                     }
                     None => {
-                        self.status = format!("{name} takes #rrggbb or default, not \"{value}\"")
+                        self.refuse(&format!("{name} takes #rrggbb or default, not \"{value}\""))
                     }
                 }
             }
@@ -826,10 +826,10 @@ impl Operandi {
                     .iter()
                     .map(|(p, _)| format!("{group_name}.{p}"))
                     .collect();
-                self.status = format!(
+                self.refuse(&format!(
                     "No preference \"{name}\"; {group_name} has {}",
                     names.join(", ")
-                );
+                ));
                 return true;
             };
             let path = all
@@ -849,7 +849,7 @@ impl Operandi {
             let tries: Vec<serde_json::Value> = match stored_leaf(&key, value, leaf) {
                 Some(Ok(v)) => vec![v],
                 Some(Err(e)) => {
-                    self.status = e;
+                    self.refuse(&e);
                     return true;
                 }
                 None => serde_json::from_str::<serde_json::Value>(value)
@@ -869,7 +869,11 @@ impl Operandi {
                 && !(min..=max).contains(&v)
             {
                 let shown = |x: f64| map_text(&key, &serde_json::json!(x));
-                self.status = format!("{name} is {} to {}, not {value}", shown(min), shown(max));
+                self.refuse(&format!(
+                    "{name} is {} to {}, not {value}",
+                    shown(min),
+                    shown(max)
+                ));
                 return true;
             }
             let result = tries.into_iter().find_map(|leaf| {
@@ -883,12 +887,10 @@ impl Operandi {
                         self.status = "Ready".into();
                     }
                 }
-                None => {
-                    self.status = format!(
-                        "{name} doesn't take \"{value}\" (it is {})",
-                        leaf_text(leaf)
-                    )
-                }
+                None => self.refuse(&format!(
+                    "{name} doesn't take \"{value}\" (it is {})",
+                    leaf_text(leaf)
+                )),
             }
             return true;
         }
@@ -897,10 +899,10 @@ impl Operandi {
                 .iter()
                 .map(|p| format!("{} ({})", p.key, p.label))
                 .collect();
-            self.status = format!(
+            self.refuse(&format!(
                 "No preference \"{name}\"; pref.value knows {}",
                 names.join(", ")
-            );
+            ));
             return true;
         };
         if value == "?" {
@@ -914,7 +916,7 @@ impl Operandi {
                     self.status = "Ready".into();
                 }
             }
-            Err(e) => self.status = e,
+            Err(e) => self.refuse(&e),
         }
         true
     }
