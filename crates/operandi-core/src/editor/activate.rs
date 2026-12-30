@@ -382,6 +382,14 @@ impl Editor {
                 None => fitted,
             };
             Parameters { bend, ..params }
+        } else if t == Tool::BendBox {
+            // The box is fitted to each new target; Mode, Origin and
+            // Direction stay as last used.
+            let bend_box = crate::BendBoxOptions {
+                area: self.fit_deform_box(t, &self.scene)?,
+                ..params.bend_box
+            };
+            Parameters { bend_box, ..params }
         } else {
             params
         };

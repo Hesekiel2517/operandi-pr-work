@@ -71,6 +71,7 @@ fn setup(tool: Tool) -> Setup {
         Tool::LinearAlign => Elsewhere("needs a bent run of points: deform_finish"),
         Tool::VertexColor => Elsewhere("needs a picked colour map: color_maps"),
         Tool::Bend => Ready(Polygon, |p| p.bend.angle = 40.),
+        Tool::BendBox => Ready(Polygon, |p| p.bend_box.strength = 40.),
         Tool::UvBoxTransform | Tool::UvRelax | Tool::UvPelt => {
             Elsewhere("works on a UV map: uv tests")
         }

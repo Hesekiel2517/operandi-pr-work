@@ -47,6 +47,7 @@ pub fn memory_name(tool: Tool) -> String {
 /// switches, choice lists and profiles are kept. Dotted field paths.
 pub const PARAMETER_AMOUNTS: &[&str] = &[
     "bend.angle",
+    "bend_box.strength",
     "chamfer.offset",
     "delta",
     "edge_bevel.support",

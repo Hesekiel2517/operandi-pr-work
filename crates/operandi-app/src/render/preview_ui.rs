@@ -669,9 +669,9 @@ impl Operandi {
     }
 
     /// The view the preview looks through before navigation, and the
-    /// aspect of its render frame.
+    /// aspect of its render frame. A camera is where the rig has it now.
     fn preview_base_view(&self) -> Option<(operandi_cycles::View, f64)> {
-        let scene = &self.editor.scene;
+        let scene = &*self.editor.posed();
         let id = self
             .preview
             .camera

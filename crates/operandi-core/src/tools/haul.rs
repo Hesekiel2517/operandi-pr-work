@@ -85,23 +85,43 @@ impl Slot {
     };
 }
 
-/// One button's two values (field keys), either may be missing.
+/// What one button drives in each direction (field keys). A direction may
+/// drive several values together (a Cube step's three sizes, MSH-03); an
+/// empty list drives nothing. In the table one value may be a plain name.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Pair {
-    pub sideways: Option<String>,
-    pub up: Option<String>,
+    #[serde(default, deserialize_with = "one_or_more")]
+    pub sideways: Vec<String>,
+    #[serde(default, deserialize_with = "one_or_more")]
+    pub up: Vec<String>,
 }
 impl Pair {
-    pub fn get(&self, axis: Axis) -> Option<&str> {
+    pub fn get(&self, axis: Axis) -> &[String] {
         match axis {
-            Axis::Sideways => self.sideways.as_deref(),
-            Axis::Up => self.up.as_deref(),
+            Axis::Sideways => &self.sideways,
+            Axis::Up => &self.up,
         }
     }
     fn is_empty(&self) -> bool {
-        self.sideways.is_none() && self.up.is_none()
+        self.sideways.is_empty() && self.up.is_empty()
     }
+}
+
+/// `"sides"` or `["sizeX", "sizeY"]`.
+fn one_or_more<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Names {
+        One(String),
+        More(Vec<String>),
+    }
+    Ok(match Names::deserialize(d)? {
+        Names::One(name) => vec![name],
+        Names::More(names) => names,
+    })
 }
 
 /// One tool's row of the table.
@@ -140,8 +160,9 @@ struct File {
     /// an editor [`Tool`] (GitHub #13); `tool` names the [`Session`].
     #[serde(default)]
     session: Vec<Row>,
-    /// Mesh Stack primitive ops (GitHub #26): `tool` is the op type
-    /// (`prim.cylinder.item`) and the values are the op's own value names.
+    /// Mesh Stack ops (GitHub #26, #2914): `tool` is the op type
+    /// (`prim.cylinder.item`) and the values are the op's own value names
+    /// (a deformer's: its effector item's settings).
     #[serde(default)]
     meshop: Vec<Row>,
 }
@@ -354,7 +375,7 @@ pub struct Tracker {
 impl Tracker {
     /// A haul of `pair` starting at screen point `start` (y grows down).
     pub fn new(start: [f32; 2], pair: &Pair) -> Self {
-        let (sideways, up) = (pair.sideways.is_some(), pair.up.is_some());
+        let (sideways, up) = (!pair.sideways.is_empty(), !pair.up.is_empty());
         Self {
             start,
             // Provisional (DL-B01): a button with a single value takes any

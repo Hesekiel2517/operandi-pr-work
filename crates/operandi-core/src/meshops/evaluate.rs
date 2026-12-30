@@ -210,6 +210,9 @@ impl crate::Editor {
             Purpose::Final => None,
             // A caller's own Edit Base Mesh item shows its Base Mesh.
             Purpose::Display { base_edit } => self.stack_view_on(base, base_edit),
+            // Item picking uses the document mesh. The viewport builds
+            // its hit surface from the displayed level when isolated.
+            Purpose::Pick if self.scene.selection.mode == crate::Mode::Item => None,
             Purpose::Pick => self.stack_view_on(base, None),
         };
         let shown = shown_from(doc, rigged, &self.mesh_stack, purpose);

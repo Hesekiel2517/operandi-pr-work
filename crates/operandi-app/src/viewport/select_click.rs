@@ -388,6 +388,16 @@ impl Operandi {
             .flatten()
             .any(|c| selected(c) == remove)
     }
+    /// Whether a click at `p` would find anything, another mesh included.
+    pub(crate) fn press_is_on_something(&self, p: Pos2, r: Rect) -> bool {
+        self.glyph_at(p, r).is_some()
+            || self.pick_replica_copy(p, r).is_some()
+            || !self.click_hits(p, r).is_empty()
+            || self.pick_reference_member(p, r).is_some()
+            || self.pick_backdrop(p, r).is_some()
+            || self.on_other_mesh(p, r)
+    }
+
     /// Picks at `p` and applies the click; true when it hit a component.
     /// A click on an Instancer copy selects the whole Instancer (a
     /// double-click picks the copy alone, copy_pick_click.rs).

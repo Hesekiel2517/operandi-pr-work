@@ -1759,6 +1759,7 @@ fn phrases(r: &mut Commands) {
     subdivision_and_item_phrases(r);
     retopo_and_polygon_phrases(r);
     snapping_and_view_phrases(r);
+    super::falloff_reset_command::register(r);
 }
 
 /// Tools, primitives and their resets.

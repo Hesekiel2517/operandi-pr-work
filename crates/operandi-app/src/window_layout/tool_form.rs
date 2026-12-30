@@ -2174,6 +2174,7 @@ mod tests {
             | Tool::RadialAlign
             | Tool::LinearAlign
             | Tool::Bend
+            | Tool::BendBox
             | Tool::LoopSlice
             | Tool::EdgeSlice
             | Tool::PolygonSlice
@@ -2206,7 +2207,7 @@ mod tests {
         }
     }
 
-    const LIVE_TOOLS: [Tool; 65] = [
+    const LIVE_TOOLS: [Tool; 66] = [
         Tool::Inset,
         Tool::Shift,
         Tool::SmartInset,
@@ -2247,6 +2248,7 @@ mod tests {
         Tool::RadialAlign,
         Tool::LinearAlign,
         Tool::Bend,
+        Tool::BendBox,
         Tool::LoopSlice,
         Tool::EdgeSlice,
         Tool::PolygonSlice,

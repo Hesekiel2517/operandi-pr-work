@@ -57,7 +57,7 @@ fn every_session_row_names_a_number_field_on_its_panel() {
         let row = haul::session_row(session).expect("every session has a row");
         let a = app(&ctx, session);
         for axis in [haul::Axis::Sideways, haul::Axis::Up] {
-            if let Some(key) = row.right.get(axis) {
+            for key in row.right.get(axis) {
                 assert!(
                     a.haul_session_value(key).is_some(),
                     "{session:?} {axis:?}: no number field {key}"
@@ -75,7 +75,7 @@ fn right_drag_changes_sides_and_segments_in_whole_steps() {
         let mut a = app(&ctx, session);
         let row = haul::session_row(session).unwrap();
         let from = a.viewport_rect.center() + vec2(150., 120.);
-        let sideways = row.right.sideways.clone().unwrap();
+        let sideways = row.right.sideways[0].clone();
         let before = a.haul_session_value(&sideways).unwrap();
         right_drag(&mut a, &ctx, from, from + vec2(2. * px + 3., 0.));
         assert_eq!(
@@ -90,7 +90,7 @@ fn right_drag_changes_sides_and_segments_in_whole_steps() {
             Some(before),
             "{session:?}: one undo step"
         );
-        if let Some(up) = row.right.up.clone() {
+        for up in row.right.up.clone() {
             let before = a.haul_session_value(&up).unwrap();
             right_drag(&mut a, &ctx, from, from - vec2(0., px + 3.));
             assert_eq!(

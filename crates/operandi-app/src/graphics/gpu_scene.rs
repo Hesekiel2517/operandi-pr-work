@@ -183,10 +183,19 @@ impl Tints {
 /// point number. The views draw it over the surface: the mesh's own colour
 /// where the falloff leaves a point alone, the selection's where it moves it
 /// fully (Preferences > Display > Colors > Falloff Range changes both).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct FalloffTint {
     pub item: u64,
     pub weights: std::sync::Arc<[f32]>,
+}
+impl PartialEq for FalloffTint {
+    /// The same list first: every item and view asks every frame, and a big
+    /// mesh's weights are a million numbers.
+    fn eq(&self, other: &Self) -> bool {
+        self.item == other.item
+            && (std::sync::Arc::ptr_eq(&self.weights, &other.weights)
+                || self.weights == other.weights)
+    }
 }
 
 /// Whether this frame's geometry carries a falloff tint (FS-01), so the

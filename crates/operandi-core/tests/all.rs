@@ -163,6 +163,8 @@ mod bake_items;
 mod bake_textures;
 #[path = "bend.rs"]
 mod bend;
+#[path = "bend_box.rs"]
+mod bend_box;
 #[path = "bend_spine_fit.rs"]
 mod bend_spine_fit;
 #[path = "bend_v21.rs"]
@@ -834,6 +836,8 @@ mod meshop_bevel_options;
 mod meshop_bevel_regions;
 #[path = "meshop_bridge.rs"]
 mod meshop_bridge;
+#[path = "meshop_bridge_polygons.rs"]
+mod meshop_bridge_polygons;
 #[path = "meshop_cable_geometry.rs"]
 mod meshop_cable_geometry;
 #[path = "meshop_cable_grow.rs"]
