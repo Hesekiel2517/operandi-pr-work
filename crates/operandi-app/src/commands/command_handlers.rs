@@ -464,13 +464,7 @@ fn polygon_answers(r: &mut Commands) {
         }),
         ("Set Part", |a, _| CommandState::lit(a.set_part.is_some())),
         ("Set Smoothing Group", |a, _| {
-            use crate::smoothing_group_ui::Ask;
-            CommandState::lit(
-                a.smoothing_group
-                    .dialog
-                    .as_ref()
-                    .is_some_and(|(ask, _)| *ask == Ask::Set),
-            )
+            CommandState::lit(a.smoothing_group.asks_to_set())
         }),
         ("Set Material", |a, _| {
             CommandState::lit(a.set_material.is_some())
@@ -2255,7 +2249,7 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
         a.status = format!("Instancers: {}", d.replicators.label());
     });
     crate::vertex_normal_ui::register(r);
-    crate::smoothing_group_ui::register(r);
+    super::smoothing_group_commands::register(r);
     crate::anim_ui::register(r);
     crate::channel_links_ui::register(r);
     crate::schematic_ui::register(r);

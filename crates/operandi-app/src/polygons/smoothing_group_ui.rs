@@ -4,13 +4,12 @@
 //!
 //! Every button and dialog runs its registry command (UIC-164), so a typed
 //! line, the MCP bridge and the palette do the same thing.
-use crate::command_handlers::{Commands, on, on_words};
 use crate::*;
 use operandi_core::command_record::quote_text;
 use operandi_core::smoothing_groups::{LETTERS, LetterState, LetterStates, typed};
 
 /// The palette's hash (palettes/smoothing-groups.json).
-pub(crate) const PALETTE: &str = "smoothingGroups";
+const PALETTE: &str = "smoothingGroups";
 
 /// Letter buttons in a row (SMG-20).
 const PER_ROW: usize = 6;
@@ -98,8 +97,24 @@ fn click_line(letter: char, keys: egui::Modifiers) -> String {
     }
 }
 
+impl SmoothingGroupUi {
+    /// Whether Set Smoothing Group's dialog is open.
+    pub(crate) fn asks_to_set(&self) -> bool {
+        matches!(self.dialog, Some((Ask::Set, _)))
+    }
+}
+
 impl Operandi {
-    pub(crate) fn open_smoothing_group(&mut self, ask: Ask) {
+    pub(crate) fn toggle_smoothing_groups(&mut self) {
+        self.toggle_palette(PALETTE);
+    }
+    pub(crate) fn ask_set_smoothing_group(&mut self) {
+        self.open_smoothing_group(Ask::Set);
+    }
+    pub(crate) fn ask_select_smoothing_group(&mut self) {
+        self.open_smoothing_group(Ask::Select);
+    }
+    fn open_smoothing_group(&mut self, ask: Ask) {
         if self.smoothing_group.dialog.is_some() {
             return;
         }
@@ -242,36 +257,6 @@ fn letter_grid(ui: &mut Ui, letters: &[char], lights: LetterStates, line: &mut O
             }
         });
     }
-}
-
-pub(crate) fn register(r: &mut Commands) {
-    on(r, &["smoothing group manager..."], |a, _| {
-        a.toggle_palette(PALETTE)
-    });
-    on(r, &["set smoothing group"], |a, _| {
-        a.open_smoothing_group(Ask::Set)
-    });
-    on(r, &["select by smoothing group"], |a, _| {
-        a.open_smoothing_group(Ask::Select)
-    });
-    on(r, &["expand selection by smoothing group"], |a, _| {
-        a.execute("select.smgp mode:expand")
-    });
-    // Bare, the script commands open their dialogs, as poly.setPart does.
-    on_words(r, &["poly.setSmooth"], |a, c| {
-        if c.rest.trim().is_empty() {
-            a.open_smoothing_group(Ask::Set);
-        } else {
-            a.headless_command(c.line);
-        }
-    });
-    on_words(r, &["select.smgp"], |a, c| {
-        if c.rest.trim().is_empty() {
-            a.open_smoothing_group(Ask::Select);
-        } else {
-            a.headless_command(c.line);
-        }
-    });
 }
 
 #[cfg(test)]
