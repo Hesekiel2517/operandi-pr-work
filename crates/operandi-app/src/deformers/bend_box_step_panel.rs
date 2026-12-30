@@ -38,7 +38,7 @@ pub(crate) fn section(
             "Add Ring",
             "Puts a ring in the middle of the widest gap",
         ) {
-            done = o.rings.add_in_widest_gap();
+            done = o.add_ring_in_widest_gap();
             changes.extend(changes_to(&o));
         }
         if button(

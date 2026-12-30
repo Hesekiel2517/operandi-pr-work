@@ -319,7 +319,7 @@ impl Operandi {
         }
         // A third press starts over.
         self.last_curve_press = None;
-        if let Err(why) = b.options.rings.add(share) {
+        if let Err(why) = b.options.add_ring(share) {
             self.status = why.to_string();
             return Some(input::GestureKind::Blocked);
         }

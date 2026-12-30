@@ -20,7 +20,7 @@ Bend++ is a trial. It sits beside [Bend](bend.md), which works as before.
 4. Click a spot on the mesh to start the bend there. The far end of the box stays where it is, and a bend you already made follows.
    Whatever is past the start, below the bottom ring, stays exactly as it was, even when you size or twist that ring. For a soft start of a size, leave the bottom ring at 100 % and size the next one. For a soft start of the bend, raise the bottom ring's **Falloff**.
 5. Double-click the curve to add a ring there. Drag its red square to slide it along the curve. It carries on the way the ring below it leans until you turn it, so a new ring changes nothing by itself. To twist the mesh at a ring in between, use **Twist** in Tool Properties.
-6. Or drag anywhere away from the handles: the left button bends, the middle one steps through the rings (left or right) or sets the **Falloff** of the bottom or top one (up or down), and the right one twists (left or right) or sizes (up or down) the current ring. The mouse icons beside the values in Tool Properties show this.
+6. Or drag anywhere away from the handles: the left button bends, the middle one steps through the rings (left or right) or, up and down, sets the **Falloff** of the bottom or top one and the **Bend** of one in between, and the right one twists (left or right) or sizes (up or down) the current ring. The mouse icons beside the values in Tool Properties show this.
 7. Press **Q**, or click **Drop Tool**, to keep the change and close the tool. **Cancel** takes it back.
 
 The current ring shows its arrow and green square. Point at another ring to see and use its own; they stay up while the pointer is in or near that ring.
@@ -35,6 +35,7 @@ The mesh is shaded where the current ring acts. With a ring on one of the ends c
 - **Bulge**: double-click the middle of the curve and drag the new ring's green square out.
 - **Twist**: drag the top ring's line round.
 - **S-curve**: double-click the middle of the curve, drag the new ring's line half round (hold **Ctrl** for even steps), then drag the ball. The top ends up pointing the way it started, so an S takes more **Strength** than a plain bend. Turn the bottom ring to swing the whole S round.
+- **A gentle curve with a tight hook**: add a ring where the hook starts and raise its **Bend**. Or set it to 0 % to keep that part straight, for a pipe with two elbows.
 - **A bend that eases in and out**: the rows of the mesh stretch where a bend starts or stops all at once. Pick the bottom ring and raise its **Falloff** to start softly, and the top ring's to end softly.
 - **Snake or tentacle**: add more rings and turn each one a different way.
 
@@ -55,13 +56,14 @@ A bend is only as smooth as the mesh: give the bent part enough edge loops.
 | **Axis** | The side of the box that bends. | the longest side, or **Y** when it is nearly as long |
 | **Show Box** | Draws the outline of the box round the mesh. The handles show either way. | off |
 | **Count** | How many rings there are. The two on the box's ends always stay. | 2 |
-| **Current** | The ring the next five values belong to; 0 is the bottom one. Clicking a ring picks it too. | the top one |
+| **Current** | The ring the next six values belong to; 0 is the bottom one. Clicking a ring picks it too. | the top one |
 | **Add Ring**, **Remove Ring** | Puts a ring in the widest gap, or takes the current one out. | |
 | **Position** | Where the current ring is, from the bottom of the box (0 %) to the top (100 %). | |
 | **Size** | How wide the mesh is at the current ring. | 100 % |
+| **Bend** | How tightly it bends from the current ring to the next one, as a share of what **Strength** gives. 0 % keeps that part straight, 200 % bends it twice as tightly. The other parts keep their own, so the whole then turns more or less than **Strength**. The ring at the far end has none. | 100 % |
 | **Turn** | How far the way it bends turns from the current ring on, counted from the ring before it. 180° bends back the other way. Only for rings between the ends. | 0° |
 | **Twist** | How far the mesh turns at the current ring. | 0° |
-| **Falloff** | How gradually the bend starts at the bottom ring, or stops at the top one: from next to nothing at the ring to full over this share of the box. The rest bends a little more, so it still turns by **Strength**. Rings in between have none. | 0 % |
+| **Falloff** | How gradually the bend starts at the bottom ring, or stops at the top one: from next to nothing at the ring to full over this share of the box. The rest bends a little more, so it turns as far as before. Rings in between have none. | 0 % |
 | **Blend** | How size and twist go from ring to ring. **Smooth** is rounded and never goes past a ring's own value; **Straight** goes in straight lines. | Smooth |
 | **Size**, **Center** | The box's size and middle, under **Box**. | fitted |
 
@@ -88,7 +90,7 @@ The step's values are the ones above, under **Properties**: the ring rows show t
 - The box is in the mesh's own space, so the bend moves, turns and scales with the mesh.
 - To bend only part of the mesh, use the step's **Influence** (a weight map, selection set, material or part) or a falloff. A click on the mesh doesn't move the start; drag the red squares.
 - **Fit to Mesh** puts the box back round the mesh as the step gets it.
-- Every number can hold keys. A ring's **Position**, **Size**, **Turn**, **Twist** and **Falloff** are keyed for that ring, and stay with it when you add or remove others.
+- Every number can hold keys. A ring's **Position**, **Size**, **Bend**, **Turn**, **Twist** and **Falloff** are keyed for that ring, and stay with it when you add or remove others.
 - The view isn't shaded where a ring acts.
 
 ## Related

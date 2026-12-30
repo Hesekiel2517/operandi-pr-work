@@ -27,10 +27,11 @@ right = { sideways = "loop_slice_count" }
 [[tool]]
 tool = "BendBox"
 # Left is Bend++'s own drag (Strength). Middle steps through its rings, as
-# Loop Slice's does through its slices, and sets how softly the bend starts
-# or stops at an end one; right shapes the current one. A double-click on the curve adds rings, so Count has
-# no drag of its own to start with.
-middle = { sideways = "ringCurrent", up = "ringFalloff" }
+# Loop Slice's does through its slices. Up and down it sets how softly the
+# bend starts or stops at an end one, and how much a ring in between bends.
+# Right shapes the current one. A double-click on the curve adds rings, so
+# Count has no drag of its own to start with.
+middle = { sideways = "ringCurrent", up = ["ringFalloff", "ringBend"] }
 right = { sideways = "ringTwist", up = "ringSize" }
 
 [[tool]]
@@ -227,7 +228,7 @@ middle = { sideways = "length", up = "radius" }
 [[meshop]]
 tool = "deform.bendBox.item"
 left = { sideways = "strength" }
-middle = { sideways = "ringCurrent", up = "ringFalloff" }
+middle = { sideways = "ringCurrent", up = ["ringFalloff", "ringBend"] }
 right = { sideways = "ringTwist", up = "ringSize" }
 
 [[meshop]]

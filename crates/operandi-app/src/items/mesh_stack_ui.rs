@@ -2257,9 +2257,13 @@ impl Operandi {
                 item: item.id,
                 op: op_id,
             };
-            if let Err(why) =
-                crate::deformers::bend_box_step_panel::section(ui, &self.editor, op, values, changes)
-            {
+            if let Err(why) = crate::deformers::bend_box_step_panel::section(
+                ui,
+                &self.editor,
+                op,
+                values,
+                changes,
+            ) {
                 self.status = why;
             }
         }

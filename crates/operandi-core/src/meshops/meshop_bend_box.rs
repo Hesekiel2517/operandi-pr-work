@@ -34,6 +34,8 @@ const ORIGINS: [BendOrigin; 4] = [
     BendOrigin::CenterC,
     BendOrigin::CenterS,
 ];
+/// Top's place in [`ORIGINS`].
+const TOP: u64 = 1;
 const BLENDS: [RingBlend; 2] = [RingBlend::Smooth, RingBlend::Straight];
 
 const RINGS: &str = "rings";
@@ -49,7 +51,7 @@ struct RingNumber {
     get: fn(&BendRing) -> f64,
     set: fn(&mut BendRings, f64),
 }
-const RING_NUMBERS: [RingNumber; 5] = [
+const RING_NUMBERS: [RingNumber; 6] = [
     RingNumber {
         key: "ringPosition",
         ending: "Position",
@@ -61,6 +63,12 @@ const RING_NUMBERS: [RingNumber; 5] = [
         ending: "Size",
         get: |r| r.size,
         set: |rings, v| rings.picked_mut().size = v.max(0.),
+    },
+    RingNumber {
+        key: "ringBend",
+        ending: "Bend",
+        get: |r| r.bend,
+        set: |rings, v| rings.picked_mut().bend = v.max(0.),
     },
     RingNumber {
         key: "ringTurn",
@@ -96,6 +104,7 @@ pub struct BendBoxOp {
     pub ring_current: u32,
     pub ring_position: f64,
     pub ring_size: f64,
+    pub ring_bend: f64,
     pub ring_turn: f64,
     pub ring_twist: f64,
     pub ring_falloff: f64,
@@ -120,6 +129,7 @@ impl From<&BendBoxOptions> for BendBoxOp {
         let [
             ring_position,
             ring_size,
+            ring_bend,
             ring_turn,
             ring_twist,
             ring_falloff,
@@ -135,6 +145,7 @@ impl From<&BendBoxOptions> for BendBoxOp {
             ring_current: o.rings.current as u32,
             ring_position,
             ring_size,
+            ring_bend,
             ring_turn,
             ring_twist,
             ring_falloff,
@@ -178,11 +189,19 @@ impl TypedOp for BendBoxOp {
         self.options().map(|_| ())
     }
     fn field_unavailable(key: &str, values: &Value) -> Option<String> {
-        use crate::deformers::bend_rings::{END_RING_STAYS, END_RING_TURN, MIDDLE_FALLOFF};
+        use crate::deformers::bend_rings::{
+            END_RING_STAYS, END_RING_TURN, FAR_RING_BEND, MIDDLE_FALLOFF,
+        };
         let rings = rings_of(values)?;
+        let far = if values.get("origin").and_then(Value::as_u64) == Some(TOP) {
+            0
+        } else {
+            rings.list.len() - 1
+        };
         let end = rings.is_end(rings.current);
         match key {
             "ringPosition" if end => Some(END_RING_STAYS.into()),
+            "ringBend" if rings.current == far => Some(FAR_RING_BEND.into()),
             "ringTurn" if end => Some(END_RING_TURN.into()),
             "ringFalloff" if !end => Some(MIDDLE_FALLOFF.into()),
             _ => None,
@@ -242,7 +261,17 @@ pub(crate) fn rings_follow(
         .map_err(|e| e.to_string())?;
     rings.validate()?;
     if let Some(n) = given(COUNT)? {
-        rings.set_count(n.max(0.) as usize)?;
+        // New rings carry on the bend they land in, which Origin decides.
+        let origin = map.get("origin").and_then(Value::as_u64);
+        let mut o = BendBoxOptions {
+            origin: *ORIGINS
+                .get(origin.unwrap_or(0) as usize)
+                .ok_or("Bend++ has no such choice")?,
+            rings,
+            ..Default::default()
+        };
+        o.set_ring_count(n.max(0.) as usize)?;
+        rings = o.rings;
     }
     if let Some(n) = given(BLEND)? {
         let blend = BLENDS.get(n.max(0.) as usize);
@@ -408,6 +437,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
             count(CURRENT, "Current Ring", 0, most - 1),
             percent("ringPosition", "Ring Position"),
             percent("ringSize", "Ring Size"),
+            percent("ringBend", "Ring Bend"),
             angle("ringTurn", "Ring Turn"),
             angle("ringTwist", "Ring Twist"),
             percent("ringFalloff", "Ring Falloff"),

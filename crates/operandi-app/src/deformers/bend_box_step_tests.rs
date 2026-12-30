@@ -55,7 +55,7 @@ fn the_handles_sit_on_a_moved_and_sized_mesh() {
     let item = op(&a).item;
     let was = bend(&a).in_view(bend(&a).options.area.end(true));
     let i = a.editor.scene.item_mut(item).unwrap();
-    i.transform.position += DVec3::X * 0.5;
+    i.transform.translation += DVec3::X * 0.5;
     i.transform.scale *= 0.5;
     let now = bend(&a);
     let top = now.in_view(now.options.area.end(true));
@@ -95,8 +95,41 @@ fn a_ring_row_hauls_and_keys_its_own_ring() {
     assert!(f.greyed.is_none() && f.value == 0.);
     a.op_haul_set(op, 7, &[("ringTurn".into(), 90.)]).unwrap();
     assert!((bend(&a).options.rings.picked().turn - 90.).abs() < 1e-9);
+    a.op_haul_set(op, 9, &[("ringBend".into(), 250.)]).unwrap();
+    assert!((bend(&a).options.rings.picked().bend - 2.5).abs() < 1e-9);
     // An end ring has no turn; its row says so.
     a.op_haul_set(op, 8, &[("ringCurrent".into(), 0.)]).unwrap();
     assert!(a.op_haul_field(op, "ringTurn").unwrap().greyed.is_some());
     assert!(a.op_row_light(op.item, op.op, "ringTwist").is_some());
+}
+
+/// Middle and right drags do the rings as with the tool, one undo step each.
+#[test]
+fn the_middle_and_right_buttons_do_the_rings() {
+    use crate::tools::haul_tests::haul;
+    let ctx = Context::default();
+    let mut a = picked(&ctx);
+    let mut o = bend(&a).options;
+    o.set_ring_count(3).unwrap();
+    assert!(a.set_bend(bend(&a).home, o));
+    let empty = a.viewport_rect.min + vec2(30., 60.);
+    let mut go = |button, by: Vec2| {
+        let steps = undo_steps(&a);
+        haul(&mut a, &ctx, button, empty, empty + by, Modifiers::NONE);
+        assert_eq!(undo_steps(&a), steps + 1, "{}", a.status);
+        bend(&a).options.rings
+    };
+    let (middle, right) = (PointerButton::Middle, PointerButton::Secondary);
+    let rings = go(middle, vec2(-300., 0.));
+    assert_eq!(rings.current, 0);
+    let rings = go(middle, vec2(0., -40.));
+    assert!(rings.list[0].falloff > 0.1 && rings.list[0].bend == 1.);
+    let rings = go(middle, vec2(30., 0.));
+    assert_eq!(rings.current, 1);
+    let rings = go(middle, vec2(0., -40.));
+    assert!(rings.list[1].bend > 1.1 && rings.list[1].falloff == 0.);
+    let rings = go(right, vec2(60., 0.));
+    assert!(rings.list[1].twist > 1.);
+    let rings = go(right, vec2(0., -40.));
+    assert!(rings.list[1].size > 1.1);
 }

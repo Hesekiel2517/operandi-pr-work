@@ -73,6 +73,7 @@ fn the_step_bends_as_the_tool_does() {
     o.rings.add(0.5).unwrap();
     o.rings.picked_mut().turn = 180.;
     o.rings.picked_mut().size = 1.5;
+    o.rings.picked_mut().bend = 0.4;
     o.rings.list[0].falloff = 0.4;
     o.origin = BendOrigin::Top;
     e.dispatch(Command::MeshOpSet {
@@ -143,6 +144,19 @@ fn the_ring_rows_follow_the_current_ring() {
     set(&mut e, op, json!({ "ringCurrent": 1 })).unwrap();
     assert!((row(&e, "ringTurn") - 1.).abs() < 1e-12);
     assert_eq!(row(&e, "ringTwist"), 0.);
+    // Rings added by count carry on the bend they land in, from the top too.
+    set(
+        &mut e,
+        op,
+        json!({ "origin": 1, "ringCurrent": 2, "ringBend": 0.3 }),
+    )
+    .unwrap();
+    set(&mut e, op, json!({ "ringCount": 4 })).unwrap();
+    let o = options_of(&values(&e, op)).unwrap();
+    let bends: Vec<f64> = o.rings.list.iter().map(|r| r.bend).collect();
+    assert_eq!(bends.last(), Some(&0.3));
+    assert_eq!(bends.iter().filter(|&&b| b == 1.).count() + 1, 4);
+    set(&mut e, op, json!({ "origin": 0, "ringCount": 3 })).unwrap();
     // Out of reach: it stops at the last one.
     set(&mut e, op, json!({ "ringCurrent": 50 })).unwrap();
     assert_eq!(row(&e, "ringCurrent"), 2.);

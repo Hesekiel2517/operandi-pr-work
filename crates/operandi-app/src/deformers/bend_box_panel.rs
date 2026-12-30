@@ -5,7 +5,7 @@ use crate::live_fields::pick;
 use crate::tool_form::{self as tf, ToolForm};
 use crate::*;
 use operandi_core::deformers::bend_rings::{
-    END_RING_STAYS, END_RING_TURN, MIDDLE_FALLOFF, MOST_RINGS, TOO_MANY_RINGS,
+    END_RING_STAYS, END_RING_TURN, FAR_RING_BEND, MIDDLE_FALLOFF, MOST_RINGS, TOO_MANY_RINGS,
 };
 use operandi_core::{BendMode, BendOrigin, RingBlend};
 
@@ -146,7 +146,7 @@ fn ring_items(p: &Parameters) -> Vec<tf::Item<Parameters>> {
                 // Past a limit it stops there instead of refusing, as Loop
                 // Slice's Current does.
                 let count = v.round().clamp(2., MOST_RINGS as f64) as usize;
-                p.bend_box.rings.set_count(count).map_err(|e| e.to_string())
+                p.bend_box.set_ring_count(count).map_err(|e| e.to_string())
             },
         )
         .tip("How many rings there are along the box. The two on its ends always stay"),
@@ -169,7 +169,7 @@ fn ring_items(p: &Parameters) -> Vec<tf::Item<Parameters>> {
     .buttons(vec![
         tf::Button::change("Add Ring", |p: &mut Parameters| {
             // Greyed when there is no room, so it can't be refused.
-            let _ = p.bend_box.rings.add_in_widest_gap();
+            let _ = p.bend_box.add_ring_in_widest_gap();
         })
         .tip("Puts a ring in the middle of the widest gap")
         .enabled_if(rings.list.len() < MOST_RINGS, TOO_MANY_RINGS),
@@ -206,6 +206,20 @@ fn ring_items(p: &Parameters) -> Vec<tf::Item<Parameters>> {
             },
         )
         .tip("How wide the mesh is at the current ring; 100 % leaves it as it was"),
+    )
+    .field(
+        tf::percent(
+            "ringBend",
+            "Bend",
+            " %",
+            |p: &Parameters| p.bend_box.rings.picked().bend,
+            |p, v| {
+                p.bend_box.rings.picked_mut().bend = v.max(0.) / 100.;
+                Ok(())
+            },
+        )
+        .tip("How tightly it bends from the current ring to the next one: 0 % keeps that part straight, 200 % bends it twice as tightly. The other parts keep their own")
+        .enabled_if(rings.current != p.bend_box.far_ring(), FAR_RING_BEND),
     )
     .field(
         tf::number(
