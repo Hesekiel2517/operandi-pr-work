@@ -69,7 +69,7 @@ impl ToolFields for UtilityFields {
             U::GroundAlign(_) => ground_align_form(&mut f, app),
             U::QuickAlign(_) => quick_align_form(&mut f),
             U::Tack(_) => crate::topology_tools_ui::tack_form(&mut f),
-            U::MeshPaint(s) => crate::mesh_paint_ui::mesh_paint_form(&mut f, s),
+            U::MeshPaint(s) => crate::painting_ui::mesh_paint_form::mesh_paint_form(&mut f, s),
             U::Guides(e) => crate::guides_ui::guides_form(&mut f, e),
             U::WorkPlane(_) => crate::create_tools::work_plane_tool::work_plane_tool_form(&mut f),
             U::RetopoSketch => {

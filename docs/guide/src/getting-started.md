@@ -229,7 +229,8 @@ angle, however you left the view last time.
 bottom of the window.
 
 > **Tip:** If your hand already knows another set of navigation gestures,
-> **Edit > Preferences…** (**Ctrl+,**) has other presets under **Input**,
+> **System > Preferences…** (**Ctrl+,**; on a Mac, **Operandi >
+> Preferences…**) has other presets under **Input**,
 > such as middle-button navigation without **Alt**.
 
 ## Undo and redo

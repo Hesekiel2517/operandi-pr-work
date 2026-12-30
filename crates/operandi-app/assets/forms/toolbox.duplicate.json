@@ -416,6 +416,20 @@
       }
     },
     {
+      "command": "Instance",
+      "label": "Instance",
+      "tooltip": "Instance{binding} · a copy of each selected mesh with its children, sharing the original's shape: edit one and they all change\n{variants}",
+      "icon": "instance-clone",
+      "variants": {
+        "alt": {
+          "line": "Instance Without Children",
+          "label": "Instance Without Children",
+          "icon": "instance-clone",
+          "tooltip": "Instance Without Children{binding} · the same, leaving the children out\n{variants}"
+        }
+      }
+    },
+    {
       "heading": "Instances",
       "id": "Duplicate Instances"
     },

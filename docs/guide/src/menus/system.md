@@ -9,6 +9,9 @@ The entries of the **System** menu, in order. A **▸** opens a submenu. Keys in
 - **Run Script…** · `operandi.python.runScript`
 - **Kits…** · `operandi.kit.manager`
 - **Install Kit…** · `operandi.kit.install`
+- **Input Map…** · `operandi.inputMap`
+- **Preferences…** (**Ctrl+,**) · `Preferences`
+- **Reset Preferences…** · `Reset Preferences`
 
 ## Related
 

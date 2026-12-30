@@ -2,6 +2,10 @@
 use super::gang;
 use super::*;
 
+/// Why a nested mask's Effect is grey (NMK-32).
+const NESTED_MASK_EFFECT: &str =
+    "This texture masks the layer it is inside. Drag it out to use its own effect again";
+
 impl Operandi {
     /// A Shader's settings by section (shader item v1, §1): each section's
     /// rows grey while its control switch is off (the section then comes
@@ -482,6 +486,9 @@ impl Operandi {
         // NM-13: the Node Inputs heading lists the exposed inputs
         // of the Node Materials below.
         let inputs = self.editor.scene.shader_tree.node_inputs_for(id);
+        // A nested mask masks whatever its effect, which it has again once
+        // it is dragged out (NMK-32).
+        let nested = self.editor.scene.shader_tree.is_nested_mask(id);
         // The Effect is the effect and the Node Input together.
         gang::custom::<Node>(Box::new(|from, to| {
             let (NodeKind::Texture(a), NodeKind::Texture(b)) = (&from.kind, &mut to.kind) else {
@@ -498,6 +505,8 @@ impl Operandi {
             let mixed = crate::value_display::take_mixed_layers().0;
             let shown = if mixed {
                 crate::value_display::MIXED.to_owned()
+            } else if nested {
+                TextureEffect::LayerMask.label().to_owned()
             } else {
                 t.node_input
                     .as_deref()
@@ -509,34 +518,36 @@ impl Operandi {
                     crate::value_display::note_mixed_commit();
                 }
             };
-            ComboBox::from_id_salt("shader-texture-effect")
-                .selected_text(shown)
-                .height(400.)
-                .show_ui(ui, |ui| {
-                    for (section, effects) in TextureEffect::MENU {
-                        ui.weak(*section);
-                        for &e in *effects {
-                            let on = !mixed && t.node_input.is_none() && t.effect == e;
-                            if ui.selectable_label(on, e.label()).clicked() {
-                                note();
-                                t.effect = e;
-                                t.node_input = None;
+            ui.gated_ui(nested.then_some(NESTED_MASK_EFFECT), |ui| {
+                ComboBox::from_id_salt("shader-texture-effect")
+                    .selected_text(shown)
+                    .height(400.)
+                    .show_ui(ui, |ui| {
+                        for (section, effects) in TextureEffect::MENU {
+                            ui.weak(*section);
+                            for &e in *effects {
+                                let on = !mixed && t.node_input.is_none() && t.effect == e;
+                                if ui.selectable_label(on, e.label()).clicked() {
+                                    note();
+                                    t.effect = e;
+                                    t.node_input = None;
+                                }
                             }
                         }
-                    }
-                    if !inputs.is_empty() {
-                        ui.weak("Node Inputs");
-                        for e in &inputs {
-                            let on = !mixed
-                                && t.node_input.as_deref().map(String::as_str)
-                                    == Some(e.name.as_str());
-                            if ui.selectable_label(on, &e.name).clicked() {
-                                note();
-                                t.node_input = Some(Box::new(e.name.clone()));
+                        if !inputs.is_empty() {
+                            ui.weak("Node Inputs");
+                            for e in &inputs {
+                                let on = !mixed
+                                    && t.node_input.as_deref().map(String::as_str)
+                                        == Some(e.name.as_str());
+                                if ui.selectable_label(on, &e.name).clicked() {
+                                    note();
+                                    t.node_input = Some(Box::new(e.name.clone()));
+                                }
                             }
                         }
-                    }
-                });
+                    });
+            });
         });
         if let operandi_core::shader_tree::TextureSource::ImageMap { settings, .. } = &mut t.source
         {

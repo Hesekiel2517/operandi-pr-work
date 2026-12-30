@@ -451,20 +451,22 @@ pub struct Node {
     pub extras: crate::shader_layer_menu::LayerExtras,
 }
 impl Node {
-    /// Groups and Folders hold other layers. Materials, Shaders and Render
-    /// Outputs don't (Q-42).
+    /// Groups and Folders hold other layers. Shaders and Render Outputs
+    /// don't (Q-42); a Material holds only its mask.
     pub fn is_container(&self) -> bool {
         matches!(self.kind, NodeKind::Group(_) | NodeKind::Folder)
             && self.extras.reference.is_none()
     }
     /// Whether `child` may sit inside this layer: anything in a Group or
-    /// Folder; only textures (its layer masks, which may have masks of
-    /// their own) inside a texture (§5.4, v0.1). Dropping a texture onto a
-    /// texture to make a mask comes with ST-3.
+    /// Folder; only textures inside a texture or a Material, where the
+    /// first one is its layer mask (`nested_mask.rs`; an older file may
+    /// hold more).
     pub fn can_hold(&self, child: &Node) -> bool {
-        self.is_container()
-            || (matches!(self.kind, NodeKind::Texture(_))
-                && matches!(child.kind, NodeKind::Texture(_)))
+        self.is_container() || (self.takes_mask() && matches!(child.kind, NodeKind::Texture(_)))
+    }
+    /// Whether a layer mask can be nested in this layer (NMK-15).
+    pub fn takes_mask(&self) -> bool {
+        matches!(self.kind, NodeKind::Texture(_) | NodeKind::Material(_))
     }
     /// The type's name, for tooltips and the Properties header.
     pub fn type_label(&self) -> &'static str {

@@ -243,3 +243,45 @@ fn narrowing_the_tool_bar_never_throws_the_mode_bar_right() {
         "once narrower than the message line, it stays put: {lefts:?}"
     );
 }
+
+/// #938: Compensation sits under Mesh Cleanup and New Mesh on every Setup
+/// tab, and only there; a click turns it on and off.
+#[test]
+fn compensation_shows_on_every_setup_tab() {
+    use crate::toolbox::{SHARED_COMPENSATION, ToolSet};
+    let (mut a, ctx) = model();
+    assert!(!a.toolbox_rects.contains_key(SHARED_COMPENSATION), "Model");
+    a.select_tool_set(ToolSet::Setup);
+    let mut place = None;
+    for tab in a.set_tabs(ToolSet::Setup) {
+        assert!(a.show_toolbox_tab(tab), "{tab:?}");
+        a.toolbox_rects.clear();
+        idle(&mut a, &ctx, SIZE);
+        let check = a.toolbox_rects[SHARED_COMPENSATION];
+        assert!(check.top() >= a.toolbox_rects["New Mesh"].bottom());
+        assert_eq!(*place.get_or_insert(check), check, "{tab:?}: same place");
+    }
+    let at = place.unwrap().center();
+    for on in [true, false] {
+        for down in [true, false] {
+            draw(
+                &mut a,
+                &ctx,
+                SIZE,
+                vec![
+                    Event::PointerMoved(at),
+                    crate::tests::pointer(at, down, Modifiers::NONE),
+                ],
+            );
+        }
+        idle(&mut a, &ctx, SIZE);
+        assert_eq!(a.editor.rig_compensation, on, "{}", a.status);
+    }
+    // A narrow bar keeps it inside; narrower still, it hides with the rest.
+    drag_to_width(&mut a, &ctx, 120.);
+    let check = a.toolbox_rects[SHARED_COMPENSATION];
+    assert!(
+        check.right() <= leaf(&a, Pane::Toolbox).right(),
+        "{check:?}"
+    );
+}

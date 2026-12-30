@@ -152,6 +152,10 @@ impl Editor {
         // #542: a command that took the selection off a mesh lets go of
         // its picked Mesh Stack op (meshop_row_leave.rs).
         self.leave_op_row_of_deselected_mesh();
+        // LSW-32: a tool started in Items mode gives the selection back.
+        if self.session.dispatch_depth == 0 {
+            self.settle_whole_mesh();
+        }
         // HS-11: what the command read-opened of a packed mesh goes back,
         // also when it failed and in the undo steps that share the items.
         if self.session.dispatch_depth == 0 {
@@ -167,6 +171,10 @@ impl Editor {
         cmd: Command,
         report: &mut Option<crate::history_completion::HistoryReport>,
     ) -> Result<()> {
+        // Built from whole commands, each with its own step (mode_button.rs).
+        if let Command::ModeButton(mode) = cmd {
+            return self.dispatch_mode_button(mode);
+        }
         // UIC-307: a top-level command an open tool would refuse settles
         // the tool, runs, and starts the tool again (tool_yield.rs).
         if self.session.dispatch_depth == 0

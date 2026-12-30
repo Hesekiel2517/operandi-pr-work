@@ -367,6 +367,8 @@ pub(super) struct Live {
 /// Layout switching and dock state.
 #[derive(Clone)]
 pub(super) struct Layouts {
+    /// The opening layout's own command is running.
+    pub(crate) opening: bool,
     /// Every layout, by switcher order then name.
     pub list: Vec<Entry>,
     /// The layout showing.
@@ -718,6 +720,7 @@ impl Layouts {
             confirm_reset_keys: false,
             uv_tab: false,
             tool_set: ToolSet::Model,
+            opening: false,
             toolbox_default: MODEL_TOOLS,
             timeline_default: crate::timeline::Timeline::hidden(),
             side: (
@@ -1625,7 +1628,9 @@ impl Operandi {
             && !line.is_empty()
         {
             // UIC-221: an unknown line only reports its error.
+            self.layouts.opening = true;
             self.execute(line);
+            self.layouts.opening = false;
         }
         self.layouts.toolbox_default = self.toolbox_selection();
         self.layouts.timeline_default = self.timeline.state();

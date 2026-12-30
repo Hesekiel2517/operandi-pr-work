@@ -115,7 +115,7 @@ impl Editor {
     }
     /// One live tool preview on the primary mesh.
     pub(crate) fn preview_one(&mut self, mut p: Parameters, apply: bool) -> Result<()> {
-        let inferred = self.inferred_mode();
+        let inferred = self.tool_mode();
         let live = self.session.live.as_ref().ok_or("No active tool")?;
         let mut scene = live.base.clone();
         // An inferred start: the tool and every layer see its own mode.

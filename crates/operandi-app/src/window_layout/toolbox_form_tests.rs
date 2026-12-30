@@ -1758,3 +1758,25 @@ fn brush_vertex_maps_use_dedicated_art_in_both_themes() {
         }
     }
 }
+
+/// #1907: Instance sits with Duplicate on the Duplicate tab and brings the
+/// children; held Alt, it leaves them out.
+#[test]
+fn duplicate_tab_instance_button_brings_children_and_alt_leaves_them() {
+    let ctx = Context::default();
+    for (modifiers, new_items) in [(Modifiers::NONE, 2), (Modifiers::ALT, 1)] {
+        let mut a = box_app(&ctx, toolbox::Category::Duplicate, Mode::Item);
+        let parent = a.editor.scene.items[0].id;
+        a.run(Command::NewMesh);
+        let child = a.editor.scene.selection.item.unwrap();
+        a.editor.scene.item_mut(child).unwrap().parent = Some(parent);
+        a.run(Command::SelectItem(Some(parent)));
+        draw(&mut a, &ctx, TALL, vec![]);
+        let before = a.editor.scene.items.len();
+        click_tall(&mut a, &ctx, "Instance", modifiers);
+        let scene = &a.editor.scene;
+        assert_eq!(scene.items.len(), before + new_items, "{}", a.status);
+        let copy = scene.selection.item.unwrap();
+        assert_eq!(scene.instance_source(copy), Some(parent));
+    }
+}

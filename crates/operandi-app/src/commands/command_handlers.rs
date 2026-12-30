@@ -633,6 +633,13 @@ fn edit_answers(r: &mut Commands) {
         ))
     })
     .unwrap_or_else(|e| panic!("{e}"));
+    r.answer("operandi.menuBar.is", |a, c| {
+        CommandState::unless(crate::unavailable::unless(
+            a.menu_bar_is(c.rest),
+            "The menus aren't there",
+        ))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
     // Subdivide and Center wait for the active tool, as their buttons did.
     for name in [
         "SDS Subdivide",
@@ -2040,10 +2047,10 @@ fn history_and_view_phrases(r: &mut Commands) {
     on(r, &[viewport_properties::TOGGLE_ORBIT_SELECTED], |a, _| {
         a.view3d_canonical(viewport_properties::TOGGLE_ORBIT_SELECTED_LINE);
     });
-    on(r, &["vertices"], |a, _| a.run(Command::Mode(Mode::Vertex)));
-    on(r, &["edges"], |a, _| a.run(Command::Mode(Mode::Edge)));
-    on(r, &["polygons"], |a, _| a.run(Command::Mode(Mode::Polygon)));
-    on(r, &["items"], |a, _| a.run(Command::Mode(Mode::Item)));
+    on(r, &["vertices"], |a, _| a.mode_command(Mode::Vertex));
+    on(r, &["edges"], |a, _| a.mode_command(Mode::Edge));
+    on(r, &["polygons"], |a, _| a.mode_command(Mode::Polygon));
+    on(r, &["items"], |a, _| a.mode_command(Mode::Item));
     on(r, &["materials"], |a, _| a.toggle_tag_mode(false));
     on(r, &["select next mode"], |a, _| a.select_next_mode());
     on(r, &["toggle item mode"], |a, _| a.toggle_item_mode());
@@ -2208,6 +2215,13 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
             format!("The selection mode is one of: {}", c.rest.trim())
         } else {
             format!("The selection mode isn't any of: {}", c.rest.trim())
+        };
+    });
+    on_words(r, &["operandi.menuBar.is"], |a, _| {
+        a.status = if a.menus_in_system_bar() {
+            "The menus are in the system's menu bar".into()
+        } else {
+            "The menus are in Operandi's window".into()
         };
     });
     on(r, &["faceted subdivide"], |a, _| {
