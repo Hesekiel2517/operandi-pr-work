@@ -13,14 +13,9 @@
 //! Direction.
 //!
 //! Before it bends, the rings along the box (`bend_rings.rs`) widen, narrow
-<<<<<<< HEAD
-//! and twist it.
-use crate::deformers::bend_rings::{BendRings, RingReach, RingShape};
-=======
 //! and twist it. They can also bend it less in places (`bend_curve.rs`).
 use crate::deformers::bend_curve::BendCurve;
-use crate::deformers::bend_rings::{BendRings, RingShape, bend_blend};
->>>>>>> bend-plus-plus-rings
+use crate::deformers::bend_rings::{BendRings, RingReach, RingShape, bend_blend};
 use crate::deformers::deform_box::DeformBox;
 use crate::{Mesh, Result};
 use glam::{DMat4, DVec3};
