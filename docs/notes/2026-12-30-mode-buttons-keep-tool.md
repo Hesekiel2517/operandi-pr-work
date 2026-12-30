@@ -1,4 +1,9 @@
-# Mode buttons keep your tool on
+## What's new
+
+- Clicking Vertices, Edges, Polygons or Items finishes what your tool made and
+  keeps the tool on.
+
+## Build log
 
 - Clicking **Vertices**, **Edges**, **Polygons** or **Items** with a tool on
   finishes its result and leaves the tool on; its next use starts a new result
